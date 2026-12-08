@@ -2381,15 +2381,42 @@ export function checkCharOrder(db: Database = DBState.db) {
  * @returns {string} The formatted request log.
  */
 export function getRequestLog() {
-    let logString = ''
-    const b = '\n\`\`\`json\n'
-    const bend = '\n\`\`\`\n'
-
     // Entries are redacted when captured; the pass here covers an entry that was not.
     const redact = fetchLogRedactor()
-    for (const log of fetchLog) {
-        logString += `## ${log.date}\n\n* Request URL\n\n${b}${redact('url', log.url)}${bend}\n\n* Request Body\n\n${b}${redact('body', log.body)}${bend}\n\n* Request Header\n\n${b}${redact('header', log.header)}${bend}\n\n`
-            + `* Response Body\n\n${b}${redact('response', log.response)}${bend}\n\n* Response Success\n\n${b}${log.success}${bend}\n\n`
+    const entries = fetchLog.map((log) => ({
+        date: log.date,
+        url: String(redact('url', log.url)),
+        body: String(redact('body', log.body)),
+        header: String(redact('header', log.header)),
+        response: String(redact('response', log.response)),
+        success: String(log.success),
+    }))
+
+    // The fence is longer than the backtick total of every line of every field. The
+    // passes that run before markdown only delete inside a line or join lines around
+    // inserted markup, so no line can come to hold a closing run as long as the fence.
+    let maxLineBackticks = 0
+    for (const entry of entries) {
+        for (const field of [entry.url, entry.body, entry.header, entry.response, entry.success]) {
+            for (const line of field.split('\n')) {
+                let count = 0
+                for (const char of line) {
+                    if (char === '`') {
+                        count++
+                    }
+                }
+                maxLineBackticks = Math.max(maxLineBackticks, count)
+            }
+        }
+    }
+    const fence = '`'.repeat(Math.max(3, maxLineBackticks + 1))
+    const b = `\n${fence}json\n`
+    const bend = `\n${fence}\n`
+
+    let logString = ''
+    for (const entry of entries) {
+        logString += `## ${entry.date}\n\n* Request URL\n\n${b}${entry.url}${bend}\n\n* Request Body\n\n${b}${entry.body}${bend}\n\n* Request Header\n\n${b}${entry.header}${bend}\n\n`
+            + `* Response Body\n\n${b}${entry.response}${bend}\n\n* Response Success\n\n${b}${entry.success}${bend}\n\n`
     }
     return logString
 }

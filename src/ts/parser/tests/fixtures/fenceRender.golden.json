@@ -1,0 +1,579 @@
+{
+ "baseSha": "2558dcc5cbee200abd803516a0ebe6ec7ec7d999",
+ "rows": [
+  {
+   "id": "fence:bash",
+   "input": "```bash\na < b && \"q\" <img src=https://a.invalid/b> 's'\n```\n",
+   "cbs": false,
+   "notrim": "<pre class=\"hljs\" x-hl-lang=\"sh\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">&quot;q&quot;</span> &lt;img src=https://a.invalid/b&gt; <span class=\"hljs-string\">&#x27;s&#x27;</span>\n</code></pre>\n",
+   "sanitized": "<pre class=\"hljs\" x-hl-lang=\"sh\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">\"q\"</span> &lt;img src=https://a.invalid/b&gt; <span class=\"hljs-string\">'s'</span>\n</code></pre>\n"
+  },
+  {
+   "id": "cbs:bash",
+   "input": "{{codeblock::bash::a < b && \"q\" <img src=https://a.invalid/b> 's'}}",
+   "cbs": true,
+   "notrim": "<p><pre class=\"hljs\" x-hl-lang=\"sh\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=https://a.invalid/b&amp;gt; <span class=\"hljs-string\">&#x27;s&#x27;</span></code></pre></p>\n",
+   "sanitized": "<p></p><pre class=\"hljs\" x-hl-lang=\"sh\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=https://a.invalid/b&amp;gt; <span class=\"hljs-string\">'s'</span></code></pre><p></p>\n"
+  },
+  {
+   "id": "fence:c",
+   "input": "```c\na < b && \"q\" <img src=https://a.invalid/b> 's'\n```\n",
+   "cbs": false,
+   "notrim": "<pre class=\"hljs\" x-hl-lang=\"c\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">&quot;q&quot;</span> &lt;img src=https:<span class=\"hljs-comment\">//a.invalid/b&gt; &#x27;s&#x27;</span>\n</code></pre>\n",
+   "sanitized": "<pre class=\"hljs\" x-hl-lang=\"c\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">\"q\"</span> &lt;img src=https:<span class=\"hljs-comment\">//a.invalid/b&gt; 's'</span>\n</code></pre>\n"
+  },
+  {
+   "id": "cbs:c",
+   "input": "{{codeblock::c::a < b && \"q\" <img src=https://a.invalid/b> 's'}}",
+   "cbs": true,
+   "notrim": "<p><pre class=\"hljs\" x-hl-lang=\"c\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=https:<span class=\"hljs-comment\">//a.invalid/b&amp;gt; &#x27;s&#x27;</span></code></pre></p>\n",
+   "sanitized": "<p></p><pre class=\"hljs\" x-hl-lang=\"c\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=https:<span class=\"hljs-comment\">//a.invalid/b&amp;gt; 's'</span></code></pre><p></p>\n"
+  },
+  {
+   "id": "fence:cpp",
+   "input": "```cpp\na < b && \"q\" <img src=https://a.invalid/b> 's'\n```\n",
+   "cbs": false,
+   "notrim": "<pre class=\"hljs\" x-hl-lang=\"cpp\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">&quot;q&quot;</span> &lt;img src=https:<span class=\"hljs-comment\">//a.invalid/b&gt; &#x27;s&#x27;</span>\n</code></pre>\n",
+   "sanitized": "<pre class=\"hljs\" x-hl-lang=\"cpp\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">\"q\"</span> &lt;img src=https:<span class=\"hljs-comment\">//a.invalid/b&gt; 's'</span>\n</code></pre>\n"
+  },
+  {
+   "id": "cbs:cpp",
+   "input": "{{codeblock::cpp::a < b && \"q\" <img src=https://a.invalid/b> 's'}}",
+   "cbs": true,
+   "notrim": "<p><pre class=\"hljs\" x-hl-lang=\"cpp\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=https:<span class=\"hljs-comment\">//a.invalid/b&amp;gt; &#x27;s&#x27;</span></code></pre></p>\n",
+   "sanitized": "<p></p><pre class=\"hljs\" x-hl-lang=\"cpp\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=https:<span class=\"hljs-comment\">//a.invalid/b&amp;gt; 's'</span></code></pre><p></p>\n"
+  },
+  {
+   "id": "fence:cs",
+   "input": "```cs\na < b && \"q\" <img src=https://a.invalid/b> 's'\n```\n",
+   "cbs": false,
+   "notrim": "<pre class=\"hljs\" x-hl-lang=\"cs\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">&quot;q&quot;</span> &lt;img src=https:<span class=\"hljs-comment\">//a.invalid/b&gt; &#x27;s&#x27;</span>\n</code></pre>\n",
+   "sanitized": "<pre class=\"hljs\" x-hl-lang=\"cs\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">\"q\"</span> &lt;img src=https:<span class=\"hljs-comment\">//a.invalid/b&gt; 's'</span>\n</code></pre>\n"
+  },
+  {
+   "id": "cbs:cs",
+   "input": "{{codeblock::cs::a < b && \"q\" <img src=https://a.invalid/b> 's'}}",
+   "cbs": true,
+   "notrim": "<p><pre class=\"hljs\" x-hl-lang=\"cs\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=https:<span class=\"hljs-comment\">//a.invalid/b&amp;gt; &#x27;s&#x27;</span></code></pre></p>\n",
+   "sanitized": "<p></p><pre class=\"hljs\" x-hl-lang=\"cs\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=https:<span class=\"hljs-comment\">//a.invalid/b&amp;gt; 's'</span></code></pre><p></p>\n"
+  },
+  {
+   "id": "fence:csharp",
+   "input": "```csharp\na < b && \"q\" <img src=https://a.invalid/b> 's'\n```\n",
+   "cbs": false,
+   "notrim": "<pre class=\"hljs\" x-hl-lang=\"cs\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">&quot;q&quot;</span> &lt;img src=https:<span class=\"hljs-comment\">//a.invalid/b&gt; &#x27;s&#x27;</span>\n</code></pre>\n",
+   "sanitized": "<pre class=\"hljs\" x-hl-lang=\"cs\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">\"q\"</span> &lt;img src=https:<span class=\"hljs-comment\">//a.invalid/b&gt; 's'</span>\n</code></pre>\n"
+  },
+  {
+   "id": "cbs:csharp",
+   "input": "{{codeblock::csharp::a < b && \"q\" <img src=https://a.invalid/b> 's'}}",
+   "cbs": true,
+   "notrim": "<p><pre class=\"hljs\" x-hl-lang=\"cs\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=https:<span class=\"hljs-comment\">//a.invalid/b&amp;gt; &#x27;s&#x27;</span></code></pre></p>\n",
+   "sanitized": "<p></p><pre class=\"hljs\" x-hl-lang=\"cs\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=https:<span class=\"hljs-comment\">//a.invalid/b&amp;gt; 's'</span></code></pre><p></p>\n"
+  },
+  {
+   "id": "fence:css",
+   "input": "```css\na < b && \"q\" <img src=https://a.invalid/b> 's'\n```\n",
+   "cbs": false,
+   "notrim": "<pre class=\"hljs\" x-hl-lang=\"css\"><code><span class=\"hljs-selector-tag\">a</span> &lt; <span class=\"hljs-selector-tag\">b</span> &amp;&amp; &quot;<span class=\"hljs-selector-tag\">q</span>&quot; &lt;<span class=\"hljs-selector-tag\">img</span> <span class=\"hljs-attribute\">src</span>=https://a.invalid/b&gt; <span class=\"hljs-string\">&#x27;s&#x27;</span>\n</code></pre>\n",
+   "sanitized": "<pre class=\"hljs\" x-hl-lang=\"css\"><code><span class=\"hljs-selector-tag\">a</span> &lt; <span class=\"hljs-selector-tag\">b</span> &amp;&amp; \"<span class=\"hljs-selector-tag\">q</span>\" &lt;<span class=\"hljs-selector-tag\">img</span> <span class=\"hljs-attribute\">src</span>=https://a.invalid/b&gt; <span class=\"hljs-string\">'s'</span>\n</code></pre>\n"
+  },
+  {
+   "id": "cbs:css",
+   "input": "{{codeblock::css::a < b && \"q\" <img src=https://a.invalid/b> 's'}}",
+   "cbs": true,
+   "notrim": "<p><pre class=\"hljs\" x-hl-lang=\"css\"><code><span class=\"hljs-selector-tag\">a</span> &amp;lt; <span class=\"hljs-selector-tag\">b</span> &amp;amp;&amp;amp; &amp;quot;<span class=\"hljs-selector-tag\">q</span>&amp;quot; &amp;lt;<span class=\"hljs-selector-tag\">img</span> <span class=\"hljs-attribute\">src</span>=https://a.invalid/b&amp;gt; &#x27;s&#x27;</code></pre></p>\n",
+   "sanitized": "<p></p><pre class=\"hljs\" x-hl-lang=\"css\"><code><span class=\"hljs-selector-tag\">a</span> &amp;lt; <span class=\"hljs-selector-tag\">b</span> &amp;amp;&amp;amp; &amp;quot;<span class=\"hljs-selector-tag\">q</span>&amp;quot; &amp;lt;<span class=\"hljs-selector-tag\">img</span> <span class=\"hljs-attribute\">src</span>=https://a.invalid/b&amp;gt; 's'</code></pre><p></p>\n"
+  },
+  {
+   "id": "fence:dart",
+   "input": "```dart\na < b && \"q\" <img src=https://a.invalid/b> 's'\n```\n",
+   "cbs": false,
+   "notrim": "<pre class=\"hljs\" x-hl-lang=\"dart\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">&quot;q&quot;</span> &lt;img src=https:<span class=\"hljs-comment\">//a.invalid/b&gt; &#x27;s&#x27;</span>\n</code></pre>\n",
+   "sanitized": "<pre class=\"hljs\" x-hl-lang=\"dart\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">\"q\"</span> &lt;img src=https:<span class=\"hljs-comment\">//a.invalid/b&gt; 's'</span>\n</code></pre>\n"
+  },
+  {
+   "id": "cbs:dart",
+   "input": "{{codeblock::dart::a < b && \"q\" <img src=https://a.invalid/b> 's'}}",
+   "cbs": true,
+   "notrim": "<p><pre class=\"hljs\" x-hl-lang=\"dart\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=https:<span class=\"hljs-comment\">//a.invalid/b&amp;gt; &#x27;s&#x27;</span></code></pre></p>\n",
+   "sanitized": "<p></p><pre class=\"hljs\" x-hl-lang=\"dart\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=https:<span class=\"hljs-comment\">//a.invalid/b&amp;gt; 's'</span></code></pre><p></p>\n"
+  },
+  {
+   "id": "fence:html",
+   "input": "```html\na < b && \"q\" <img src=https://a.invalid/b> 's'\n```\n",
+   "cbs": false,
+   "notrim": "<pre class=\"hljs\" x-hl-lang=\"html\"><code>a &lt; b &amp;&amp; &quot;q&quot; <span class=\"hljs-tag\">&lt;<span class=\"hljs-name\">img</span> <span class=\"hljs-attr\">src</span>=<span class=\"hljs-string\">https://a.invalid/b</span>&gt;</span> &#x27;s&#x27;\n</code></pre>\n",
+   "sanitized": "<pre class=\"hljs\" x-hl-lang=\"html\"><code>a &lt; b &amp;&amp; \"q\" <span class=\"hljs-tag\">&lt;<span class=\"hljs-name\">img</span> <span class=\"hljs-attr\">src</span>=<span class=\"hljs-string\">https://a.invalid/b</span>&gt;</span> 's'\n</code></pre>\n"
+  },
+  {
+   "id": "cbs:html",
+   "input": "{{codeblock::html::a < b && \"q\" <img src=https://a.invalid/b> 's'}}",
+   "cbs": true,
+   "notrim": "<p><pre class=\"hljs\" x-hl-lang=\"html\"><code>a <span class=\"hljs-symbol\">&amp;lt;</span> b <span class=\"hljs-symbol\">&amp;amp;</span><span class=\"hljs-symbol\">&amp;amp;</span> <span class=\"hljs-symbol\">&amp;quot;</span>q<span class=\"hljs-symbol\">&amp;quot;</span> <span class=\"hljs-symbol\">&amp;lt;</span>img src=https://a.invalid/b<span class=\"hljs-symbol\">&amp;gt;</span> &#x27;s&#x27;</code></pre></p>\n",
+   "sanitized": "<p></p><pre class=\"hljs\" x-hl-lang=\"html\"><code>a <span class=\"hljs-symbol\">&amp;lt;</span> b <span class=\"hljs-symbol\">&amp;amp;</span><span class=\"hljs-symbol\">&amp;amp;</span> <span class=\"hljs-symbol\">&amp;quot;</span>q<span class=\"hljs-symbol\">&amp;quot;</span> <span class=\"hljs-symbol\">&amp;lt;</span>img src=https://a.invalid/b<span class=\"hljs-symbol\">&amp;gt;</span> 's'</code></pre><p></p>\n"
+  },
+  {
+   "id": "fence:svg",
+   "input": "```svg\na < b && \"q\" <img src=https://a.invalid/b> 's'\n```\n",
+   "cbs": false,
+   "notrim": "<pre class=\"hljs\" x-hl-lang=\"svg\"><code>a &lt; b &amp;&amp; &quot;q&quot; <span class=\"hljs-tag\">&lt;<span class=\"hljs-name\">img</span> <span class=\"hljs-attr\">src</span>=<span class=\"hljs-string\">https://a.invalid/b</span>&gt;</span> &#x27;s&#x27;\n</code></pre>\n",
+   "sanitized": "<pre class=\"hljs\" x-hl-lang=\"svg\"><code>a &lt; b &amp;&amp; \"q\" <span class=\"hljs-tag\">&lt;<span class=\"hljs-name\">img</span> <span class=\"hljs-attr\">src</span>=<span class=\"hljs-string\">https://a.invalid/b</span>&gt;</span> 's'\n</code></pre>\n"
+  },
+  {
+   "id": "cbs:svg",
+   "input": "{{codeblock::svg::a < b && \"q\" <img src=https://a.invalid/b> 's'}}",
+   "cbs": true,
+   "notrim": "<p><pre class=\"hljs\" x-hl-lang=\"svg\"><code>a <span class=\"hljs-symbol\">&amp;lt;</span> b <span class=\"hljs-symbol\">&amp;amp;</span><span class=\"hljs-symbol\">&amp;amp;</span> <span class=\"hljs-symbol\">&amp;quot;</span>q<span class=\"hljs-symbol\">&amp;quot;</span> <span class=\"hljs-symbol\">&amp;lt;</span>img src=https://a.invalid/b<span class=\"hljs-symbol\">&amp;gt;</span> &#x27;s&#x27;</code></pre></p>\n",
+   "sanitized": "<p></p><pre class=\"hljs\" x-hl-lang=\"svg\"><code>a <span class=\"hljs-symbol\">&amp;lt;</span> b <span class=\"hljs-symbol\">&amp;amp;</span><span class=\"hljs-symbol\">&amp;amp;</span> <span class=\"hljs-symbol\">&amp;quot;</span>q<span class=\"hljs-symbol\">&amp;quot;</span> <span class=\"hljs-symbol\">&amp;lt;</span>img src=https://a.invalid/b<span class=\"hljs-symbol\">&amp;gt;</span> 's'</code></pre><p></p>\n"
+  },
+  {
+   "id": "fence:xml",
+   "input": "```xml\na < b && \"q\" <img src=https://a.invalid/b> 's'\n```\n",
+   "cbs": false,
+   "notrim": "<pre class=\"hljs\" x-hl-lang=\"xml\"><code>a &lt; b &amp;&amp; &quot;q&quot; <span class=\"hljs-tag\">&lt;<span class=\"hljs-name\">img</span> <span class=\"hljs-attr\">src</span>=<span class=\"hljs-string\">https://a.invalid/b</span>&gt;</span> &#x27;s&#x27;\n</code></pre>\n",
+   "sanitized": "<pre class=\"hljs\" x-hl-lang=\"xml\"><code>a &lt; b &amp;&amp; \"q\" <span class=\"hljs-tag\">&lt;<span class=\"hljs-name\">img</span> <span class=\"hljs-attr\">src</span>=<span class=\"hljs-string\">https://a.invalid/b</span>&gt;</span> 's'\n</code></pre>\n"
+  },
+  {
+   "id": "cbs:xml",
+   "input": "{{codeblock::xml::a < b && \"q\" <img src=https://a.invalid/b> 's'}}",
+   "cbs": true,
+   "notrim": "<p><pre class=\"hljs\" x-hl-lang=\"xml\"><code>a <span class=\"hljs-symbol\">&amp;lt;</span> b <span class=\"hljs-symbol\">&amp;amp;</span><span class=\"hljs-symbol\">&amp;amp;</span> <span class=\"hljs-symbol\">&amp;quot;</span>q<span class=\"hljs-symbol\">&amp;quot;</span> <span class=\"hljs-symbol\">&amp;lt;</span>img src=https://a.invalid/b<span class=\"hljs-symbol\">&amp;gt;</span> &#x27;s&#x27;</code></pre></p>\n",
+   "sanitized": "<p></p><pre class=\"hljs\" x-hl-lang=\"xml\"><code>a <span class=\"hljs-symbol\">&amp;lt;</span> b <span class=\"hljs-symbol\">&amp;amp;</span><span class=\"hljs-symbol\">&amp;amp;</span> <span class=\"hljs-symbol\">&amp;quot;</span>q<span class=\"hljs-symbol\">&amp;quot;</span> <span class=\"hljs-symbol\">&amp;lt;</span>img src=https://a.invalid/b<span class=\"hljs-symbol\">&amp;gt;</span> 's'</code></pre><p></p>\n"
+  },
+  {
+   "id": "fence:java",
+   "input": "```java\na < b && \"q\" <img src=https://a.invalid/b> 's'\n```\n",
+   "cbs": false,
+   "notrim": "<pre class=\"hljs\" x-hl-lang=\"java\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">&quot;q&quot;</span> &lt;<span class=\"hljs-type\">img</span> <span class=\"hljs-variable\">src</span><span class=\"hljs-operator\">=</span>https:<span class=\"hljs-comment\">//a.invalid/b&gt; &#x27;s&#x27;</span>\n</code></pre>\n",
+   "sanitized": "<pre class=\"hljs\" x-hl-lang=\"java\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">\"q\"</span> &lt;<span class=\"hljs-type\">img</span> <span class=\"hljs-variable\">src</span><span class=\"hljs-operator\">=</span>https:<span class=\"hljs-comment\">//a.invalid/b&gt; 's'</span>\n</code></pre>\n"
+  },
+  {
+   "id": "cbs:java",
+   "input": "{{codeblock::java::a < b && \"q\" <img src=https://a.invalid/b> 's'}}",
+   "cbs": true,
+   "notrim": "<p><pre class=\"hljs\" x-hl-lang=\"java\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;<span class=\"hljs-type\">img</span> <span class=\"hljs-variable\">src</span><span class=\"hljs-operator\">=</span>https:<span class=\"hljs-comment\">//a.invalid/b&amp;gt; &#x27;s&#x27;</span></code></pre></p>\n",
+   "sanitized": "<p></p><pre class=\"hljs\" x-hl-lang=\"java\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;<span class=\"hljs-type\">img</span> <span class=\"hljs-variable\">src</span><span class=\"hljs-operator\">=</span>https:<span class=\"hljs-comment\">//a.invalid/b&amp;gt; 's'</span></code></pre><p></p>\n"
+  },
+  {
+   "id": "fence:js",
+   "input": "```js\na < b && \"q\" <img src=https://a.invalid/b> 's'\n```\n",
+   "cbs": false,
+   "notrim": "<pre class=\"hljs\" x-hl-lang=\"js\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">&quot;q&quot;</span> &lt;img src=<span class=\"hljs-attr\">https</span>:<span class=\"hljs-comment\">//a.invalid/b&gt; &#x27;s&#x27;</span>\n</code></pre>\n",
+   "sanitized": "<pre class=\"hljs\" x-hl-lang=\"js\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">\"q\"</span> &lt;img src=<span class=\"hljs-attr\">https</span>:<span class=\"hljs-comment\">//a.invalid/b&gt; 's'</span>\n</code></pre>\n"
+  },
+  {
+   "id": "cbs:js",
+   "input": "{{codeblock::js::a < b && \"q\" <img src=https://a.invalid/b> 's'}}",
+   "cbs": true,
+   "notrim": "<p><pre class=\"hljs\" x-hl-lang=\"js\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=<span class=\"hljs-attr\">https</span>:<span class=\"hljs-comment\">//a.invalid/b&amp;gt; &#x27;s&#x27;</span></code></pre></p>\n",
+   "sanitized": "<p></p><pre class=\"hljs\" x-hl-lang=\"js\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=<span class=\"hljs-attr\">https</span>:<span class=\"hljs-comment\">//a.invalid/b&amp;gt; 's'</span></code></pre><p></p>\n"
+  },
+  {
+   "id": "fence:jsx",
+   "input": "```jsx\na < b && \"q\" <img src=https://a.invalid/b> 's'\n```\n",
+   "cbs": false,
+   "notrim": "<pre class=\"hljs\" x-hl-lang=\"js\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">&quot;q&quot;</span> &lt;img src=<span class=\"hljs-attr\">https</span>:<span class=\"hljs-comment\">//a.invalid/b&gt; &#x27;s&#x27;</span>\n</code></pre>\n",
+   "sanitized": "<pre class=\"hljs\" x-hl-lang=\"js\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">\"q\"</span> &lt;img src=<span class=\"hljs-attr\">https</span>:<span class=\"hljs-comment\">//a.invalid/b&gt; 's'</span>\n</code></pre>\n"
+  },
+  {
+   "id": "cbs:jsx",
+   "input": "{{codeblock::jsx::a < b && \"q\" <img src=https://a.invalid/b> 's'}}",
+   "cbs": true,
+   "notrim": "<p><pre class=\"hljs\" x-hl-lang=\"js\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=<span class=\"hljs-attr\">https</span>:<span class=\"hljs-comment\">//a.invalid/b&amp;gt; &#x27;s&#x27;</span></code></pre></p>\n",
+   "sanitized": "<p></p><pre class=\"hljs\" x-hl-lang=\"js\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=<span class=\"hljs-attr\">https</span>:<span class=\"hljs-comment\">//a.invalid/b&amp;gt; 's'</span></code></pre><p></p>\n"
+  },
+  {
+   "id": "fence:javascript",
+   "input": "```javascript\na < b && \"q\" <img src=https://a.invalid/b> 's'\n```\n",
+   "cbs": false,
+   "notrim": "<pre class=\"hljs\" x-hl-lang=\"js\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">&quot;q&quot;</span> &lt;img src=<span class=\"hljs-attr\">https</span>:<span class=\"hljs-comment\">//a.invalid/b&gt; &#x27;s&#x27;</span>\n</code></pre>\n",
+   "sanitized": "<pre class=\"hljs\" x-hl-lang=\"js\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">\"q\"</span> &lt;img src=<span class=\"hljs-attr\">https</span>:<span class=\"hljs-comment\">//a.invalid/b&gt; 's'</span>\n</code></pre>\n"
+  },
+  {
+   "id": "cbs:javascript",
+   "input": "{{codeblock::javascript::a < b && \"q\" <img src=https://a.invalid/b> 's'}}",
+   "cbs": true,
+   "notrim": "<p><pre class=\"hljs\" x-hl-lang=\"js\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=<span class=\"hljs-attr\">https</span>:<span class=\"hljs-comment\">//a.invalid/b&amp;gt; &#x27;s&#x27;</span></code></pre></p>\n",
+   "sanitized": "<p></p><pre class=\"hljs\" x-hl-lang=\"js\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=<span class=\"hljs-attr\">https</span>:<span class=\"hljs-comment\">//a.invalid/b&amp;gt; 's'</span></code></pre><p></p>\n"
+  },
+  {
+   "id": "fence:json",
+   "input": "```json\na < b && \"q\" <img src=https://a.invalid/b> 's'\n```\n",
+   "cbs": false,
+   "notrim": "<pre class=\"hljs\" x-hl-lang=\"json\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">&quot;q&quot;</span> &lt;img src=https<span class=\"hljs-punctuation\">:</span><span class=\"hljs-comment\">//a.invalid/b&gt; &#x27;s&#x27;</span>\n</code></pre>\n",
+   "sanitized": "<pre class=\"hljs\" x-hl-lang=\"json\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">\"q\"</span> &lt;img src=https<span class=\"hljs-punctuation\">:</span><span class=\"hljs-comment\">//a.invalid/b&gt; 's'</span>\n</code></pre>\n"
+  },
+  {
+   "id": "cbs:json",
+   "input": "{{codeblock::json::a < b && \"q\" <img src=https://a.invalid/b> 's'}}",
+   "cbs": true,
+   "notrim": "<p><pre class=\"hljs\" x-hl-lang=\"json\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=https<span class=\"hljs-punctuation\">:</span><span class=\"hljs-comment\">//a.invalid/b&amp;gt; &#x27;s&#x27;</span></code></pre></p>\n",
+   "sanitized": "<p></p><pre class=\"hljs\" x-hl-lang=\"json\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=https<span class=\"hljs-punctuation\">:</span><span class=\"hljs-comment\">//a.invalid/b&amp;gt; 's'</span></code></pre><p></p>\n"
+  },
+  {
+   "id": "fence:lua",
+   "input": "```lua\na < b && \"q\" <img src=https://a.invalid/b> 's'\n```\n",
+   "cbs": false,
+   "notrim": "<pre class=\"hljs\" x-hl-lang=\"lua\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">&quot;q&quot;</span> &lt;img src=https://a.invalid/b&gt; <span class=\"hljs-string\">&#x27;s&#x27;</span>\n</code></pre>\n",
+   "sanitized": "<pre class=\"hljs\" x-hl-lang=\"lua\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">\"q\"</span> &lt;img src=https://a.invalid/b&gt; <span class=\"hljs-string\">'s'</span>\n</code></pre>\n"
+  },
+  {
+   "id": "cbs:lua",
+   "input": "{{codeblock::lua::a < b && \"q\" <img src=https://a.invalid/b> 's'}}",
+   "cbs": true,
+   "notrim": "<p><pre class=\"hljs\" x-hl-lang=\"lua\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=https://a.invalid/b&amp;gt; <span class=\"hljs-string\">&#x27;s&#x27;</span></code></pre></p>\n",
+   "sanitized": "<p></p><pre class=\"hljs\" x-hl-lang=\"lua\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=https://a.invalid/b&amp;gt; <span class=\"hljs-string\">'s'</span></code></pre><p></p>\n"
+  },
+  {
+   "id": "fence:markdown",
+   "input": "```markdown\na < b && \"q\" <img src=https://a.invalid/b> 's'\n```\n",
+   "cbs": false,
+   "notrim": "<pre class=\"hljs\" x-hl-lang=\"md\"><code>a &lt; b &amp;&amp; &quot;q&quot; <span class=\"language-xml\"><span class=\"hljs-tag\">&lt;<span class=\"hljs-name\">img</span> <span class=\"hljs-attr\">src</span>=<span class=\"hljs-string\">https://a.invalid/b</span>&gt;</span></span> &#x27;s&#x27;\n</code></pre>\n",
+   "sanitized": "<pre class=\"hljs\" x-hl-lang=\"md\"><code>a &lt; b &amp;&amp; \"q\" <span class=\"x-risu-language-xml\"><span class=\"hljs-tag\">&lt;<span class=\"hljs-name\">img</span> <span class=\"hljs-attr\">src</span>=<span class=\"hljs-string\">https://a.invalid/b</span>&gt;</span></span> 's'\n</code></pre>\n"
+  },
+  {
+   "id": "cbs:markdown",
+   "input": "{{codeblock::markdown::a < b && \"q\" <img src=https://a.invalid/b> 's'}}",
+   "cbs": true,
+   "notrim": "<p><pre class=\"hljs\" x-hl-lang=\"md\"><code>a <span class=\"hljs-literal\">&amp;lt;</span> b <span class=\"hljs-literal\">&amp;amp;</span><span class=\"hljs-literal\">&amp;amp;</span> <span class=\"hljs-literal\">&amp;quot;</span>q<span class=\"hljs-literal\">&amp;quot;</span> <span class=\"hljs-literal\">&amp;lt;</span>img src=https://a.invalid/b<span class=\"hljs-literal\">&amp;gt;</span> &#x27;s&#x27;</code></pre></p>\n",
+   "sanitized": "<p></p><pre class=\"hljs\" x-hl-lang=\"md\"><code>a <span class=\"hljs-literal\">&amp;lt;</span> b <span class=\"hljs-literal\">&amp;amp;</span><span class=\"hljs-literal\">&amp;amp;</span> <span class=\"hljs-literal\">&amp;quot;</span>q<span class=\"hljs-literal\">&amp;quot;</span> <span class=\"hljs-literal\">&amp;lt;</span>img src=https://a.invalid/b<span class=\"hljs-literal\">&amp;gt;</span> 's'</code></pre><p></p>\n"
+  },
+  {
+   "id": "fence:md",
+   "input": "```md\na < b && \"q\" <img src=https://a.invalid/b> 's'\n```\n",
+   "cbs": false,
+   "notrim": "<pre class=\"hljs\" x-hl-lang=\"md\"><code>a &lt; b &amp;&amp; &quot;q&quot; <span class=\"language-xml\"><span class=\"hljs-tag\">&lt;<span class=\"hljs-name\">img</span> <span class=\"hljs-attr\">src</span>=<span class=\"hljs-string\">https://a.invalid/b</span>&gt;</span></span> &#x27;s&#x27;\n</code></pre>\n",
+   "sanitized": "<pre class=\"hljs\" x-hl-lang=\"md\"><code>a &lt; b &amp;&amp; \"q\" <span class=\"x-risu-language-xml\"><span class=\"hljs-tag\">&lt;<span class=\"hljs-name\">img</span> <span class=\"hljs-attr\">src</span>=<span class=\"hljs-string\">https://a.invalid/b</span>&gt;</span></span> 's'\n</code></pre>\n"
+  },
+  {
+   "id": "cbs:md",
+   "input": "{{codeblock::md::a < b && \"q\" <img src=https://a.invalid/b> 's'}}",
+   "cbs": true,
+   "notrim": "<p><pre class=\"hljs\" x-hl-lang=\"md\"><code>a <span class=\"hljs-literal\">&amp;lt;</span> b <span class=\"hljs-literal\">&amp;amp;</span><span class=\"hljs-literal\">&amp;amp;</span> <span class=\"hljs-literal\">&amp;quot;</span>q<span class=\"hljs-literal\">&amp;quot;</span> <span class=\"hljs-literal\">&amp;lt;</span>img src=https://a.invalid/b<span class=\"hljs-literal\">&amp;gt;</span> &#x27;s&#x27;</code></pre></p>\n",
+   "sanitized": "<p></p><pre class=\"hljs\" x-hl-lang=\"md\"><code>a <span class=\"hljs-literal\">&amp;lt;</span> b <span class=\"hljs-literal\">&amp;amp;</span><span class=\"hljs-literal\">&amp;amp;</span> <span class=\"hljs-literal\">&amp;quot;</span>q<span class=\"hljs-literal\">&amp;quot;</span> <span class=\"hljs-literal\">&amp;lt;</span>img src=https://a.invalid/b<span class=\"hljs-literal\">&amp;gt;</span> 's'</code></pre><p></p>\n"
+  },
+  {
+   "id": "fence:py",
+   "input": "```py\na < b && \"q\" <img src=https://a.invalid/b> 's'\n```\n",
+   "cbs": false,
+   "notrim": "<pre class=\"hljs\" x-hl-lang=\"py\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">&quot;q&quot;</span> &lt;img src=https://a.invalid/b&gt; <span class=\"hljs-string\">&#x27;s&#x27;</span>\n</code></pre>\n",
+   "sanitized": "<pre class=\"hljs\" x-hl-lang=\"py\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">\"q\"</span> &lt;img src=https://a.invalid/b&gt; <span class=\"hljs-string\">'s'</span>\n</code></pre>\n"
+  },
+  {
+   "id": "cbs:py",
+   "input": "{{codeblock::py::a < b && \"q\" <img src=https://a.invalid/b> 's'}}",
+   "cbs": true,
+   "notrim": "<p><pre class=\"hljs\" x-hl-lang=\"py\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=https://a.invalid/b&amp;gt; <span class=\"hljs-string\">&#x27;s&#x27;</span></code></pre></p>\n",
+   "sanitized": "<p></p><pre class=\"hljs\" x-hl-lang=\"py\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=https://a.invalid/b&amp;gt; <span class=\"hljs-string\">'s'</span></code></pre><p></p>\n"
+  },
+  {
+   "id": "fence:python",
+   "input": "```python\na < b && \"q\" <img src=https://a.invalid/b> 's'\n```\n",
+   "cbs": false,
+   "notrim": "<pre class=\"hljs\" x-hl-lang=\"py\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">&quot;q&quot;</span> &lt;img src=https://a.invalid/b&gt; <span class=\"hljs-string\">&#x27;s&#x27;</span>\n</code></pre>\n",
+   "sanitized": "<pre class=\"hljs\" x-hl-lang=\"py\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">\"q\"</span> &lt;img src=https://a.invalid/b&gt; <span class=\"hljs-string\">'s'</span>\n</code></pre>\n"
+  },
+  {
+   "id": "cbs:python",
+   "input": "{{codeblock::python::a < b && \"q\" <img src=https://a.invalid/b> 's'}}",
+   "cbs": true,
+   "notrim": "<p><pre class=\"hljs\" x-hl-lang=\"py\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=https://a.invalid/b&amp;gt; <span class=\"hljs-string\">&#x27;s&#x27;</span></code></pre></p>\n",
+   "sanitized": "<p></p><pre class=\"hljs\" x-hl-lang=\"py\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=https://a.invalid/b&amp;gt; <span class=\"hljs-string\">'s'</span></code></pre><p></p>\n"
+  },
+  {
+   "id": "fence:rust",
+   "input": "```rust\na < b && \"q\" <img src=https://a.invalid/b> 's'\n```\n",
+   "cbs": false,
+   "notrim": "<pre class=\"hljs\" x-hl-lang=\"rs\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">&quot;q&quot;</span> &lt;img src=https:<span class=\"hljs-comment\">//a.invalid/b&gt; &#x27;s&#x27;</span>\n</code></pre>\n",
+   "sanitized": "<pre class=\"hljs\" x-hl-lang=\"rs\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">\"q\"</span> &lt;img src=https:<span class=\"hljs-comment\">//a.invalid/b&gt; 's'</span>\n</code></pre>\n"
+  },
+  {
+   "id": "cbs:rust",
+   "input": "{{codeblock::rust::a < b && \"q\" <img src=https://a.invalid/b> 's'}}",
+   "cbs": true,
+   "notrim": "<p><pre class=\"hljs\" x-hl-lang=\"rs\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=https:<span class=\"hljs-comment\">//a.invalid/b&amp;gt; &#x27;s&#x27;</span></code></pre></p>\n",
+   "sanitized": "<p></p><pre class=\"hljs\" x-hl-lang=\"rs\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=https:<span class=\"hljs-comment\">//a.invalid/b&amp;gt; 's'</span></code></pre><p></p>\n"
+  },
+  {
+   "id": "fence:shell",
+   "input": "```shell\na < b && \"q\" <img src=https://a.invalid/b> 's'\n```\n",
+   "cbs": false,
+   "notrim": "<pre class=\"hljs\" x-hl-lang=\"sh\"><code>a &lt; b &amp;&amp; &quot;q&quot; &lt;img src=https://a.invalid/b&gt; &#x27;s&#x27;\n</code></pre>\n",
+   "sanitized": "<pre class=\"hljs\" x-hl-lang=\"sh\"><code>a &lt; b &amp;&amp; \"q\" &lt;img src=https://a.invalid/b&gt; 's'\n</code></pre>\n"
+  },
+  {
+   "id": "cbs:shell",
+   "input": "{{codeblock::shell::a < b && \"q\" <img src=https://a.invalid/b> 's'}}",
+   "cbs": true,
+   "notrim": "<p><pre class=\"hljs\" x-hl-lang=\"sh\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=https://a.invalid/b&amp;gt; &#x27;s&#x27;</code></pre></p>\n",
+   "sanitized": "<p></p><pre class=\"hljs\" x-hl-lang=\"sh\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=https://a.invalid/b&amp;gt; 's'</code></pre><p></p>\n"
+  },
+  {
+   "id": "fence:ts",
+   "input": "```ts\na < b && \"q\" <img src=https://a.invalid/b> 's'\n```\n",
+   "cbs": false,
+   "notrim": "<pre class=\"hljs\" x-hl-lang=\"ts\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">&quot;q&quot;</span> &lt;img src=<span class=\"hljs-attr\">https</span>:<span class=\"hljs-comment\">//a.invalid/b&gt; &#x27;s&#x27;</span>\n</code></pre>\n",
+   "sanitized": "<pre class=\"hljs\" x-hl-lang=\"ts\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">\"q\"</span> &lt;img src=<span class=\"hljs-attr\">https</span>:<span class=\"hljs-comment\">//a.invalid/b&gt; 's'</span>\n</code></pre>\n"
+  },
+  {
+   "id": "cbs:ts",
+   "input": "{{codeblock::ts::a < b && \"q\" <img src=https://a.invalid/b> 's'}}",
+   "cbs": true,
+   "notrim": "<p><pre class=\"hljs\" x-hl-lang=\"ts\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=<span class=\"hljs-attr\">https</span>:<span class=\"hljs-comment\">//a.invalid/b&amp;gt; &#x27;s&#x27;</span></code></pre></p>\n",
+   "sanitized": "<p></p><pre class=\"hljs\" x-hl-lang=\"ts\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=<span class=\"hljs-attr\">https</span>:<span class=\"hljs-comment\">//a.invalid/b&amp;gt; 's'</span></code></pre><p></p>\n"
+  },
+  {
+   "id": "fence:tsx",
+   "input": "```tsx\na < b && \"q\" <img src=https://a.invalid/b> 's'\n```\n",
+   "cbs": false,
+   "notrim": "<pre class=\"hljs\" x-hl-lang=\"ts\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">&quot;q&quot;</span> &lt;img src=<span class=\"hljs-attr\">https</span>:<span class=\"hljs-comment\">//a.invalid/b&gt; &#x27;s&#x27;</span>\n</code></pre>\n",
+   "sanitized": "<pre class=\"hljs\" x-hl-lang=\"ts\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">\"q\"</span> &lt;img src=<span class=\"hljs-attr\">https</span>:<span class=\"hljs-comment\">//a.invalid/b&gt; 's'</span>\n</code></pre>\n"
+  },
+  {
+   "id": "cbs:tsx",
+   "input": "{{codeblock::tsx::a < b && \"q\" <img src=https://a.invalid/b> 's'}}",
+   "cbs": true,
+   "notrim": "<p><pre class=\"hljs\" x-hl-lang=\"ts\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=<span class=\"hljs-attr\">https</span>:<span class=\"hljs-comment\">//a.invalid/b&amp;gt; &#x27;s&#x27;</span></code></pre></p>\n",
+   "sanitized": "<p></p><pre class=\"hljs\" x-hl-lang=\"ts\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=<span class=\"hljs-attr\">https</span>:<span class=\"hljs-comment\">//a.invalid/b&amp;gt; 's'</span></code></pre><p></p>\n"
+  },
+  {
+   "id": "fence:typescript",
+   "input": "```typescript\na < b && \"q\" <img src=https://a.invalid/b> 's'\n```\n",
+   "cbs": false,
+   "notrim": "<pre class=\"hljs\" x-hl-lang=\"ts\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">&quot;q&quot;</span> &lt;img src=<span class=\"hljs-attr\">https</span>:<span class=\"hljs-comment\">//a.invalid/b&gt; &#x27;s&#x27;</span>\n</code></pre>\n",
+   "sanitized": "<pre class=\"hljs\" x-hl-lang=\"ts\"><code>a &lt; b &amp;&amp; <span class=\"hljs-string\">\"q\"</span> &lt;img src=<span class=\"hljs-attr\">https</span>:<span class=\"hljs-comment\">//a.invalid/b&gt; 's'</span>\n</code></pre>\n"
+  },
+  {
+   "id": "cbs:typescript",
+   "input": "{{codeblock::typescript::a < b && \"q\" <img src=https://a.invalid/b> 's'}}",
+   "cbs": true,
+   "notrim": "<p><pre class=\"hljs\" x-hl-lang=\"ts\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=<span class=\"hljs-attr\">https</span>:<span class=\"hljs-comment\">//a.invalid/b&amp;gt; &#x27;s&#x27;</span></code></pre></p>\n",
+   "sanitized": "<p></p><pre class=\"hljs\" x-hl-lang=\"ts\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=<span class=\"hljs-attr\">https</span>:<span class=\"hljs-comment\">//a.invalid/b&amp;gt; 's'</span></code></pre><p></p>\n"
+  },
+  {
+   "id": "fence:txt",
+   "input": "```txt\na < b && \"q\" <img src=https://a.invalid/b> 's'\n```\n",
+   "cbs": false,
+   "notrim": "<pre class=\"hljs\" x-hl-lang=\"txt\"><code>a &lt; b &amp;&amp; &quot;q&quot; &lt;img src=https://a.invalid/b&gt; &#x27;s&#x27;\n</code></pre>\n",
+   "sanitized": "<pre class=\"hljs\" x-hl-lang=\"txt\"><code>a &lt; b &amp;&amp; \"q\" &lt;img src=https://a.invalid/b&gt; 's'\n</code></pre>\n"
+  },
+  {
+   "id": "cbs:txt",
+   "input": "{{codeblock::txt::a < b && \"q\" <img src=https://a.invalid/b> 's'}}",
+   "cbs": true,
+   "notrim": "<p><pre class=\"hljs\" x-hl-lang=\"txt\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=https://a.invalid/b&amp;gt; &#x27;s&#x27;</code></pre></p>\n",
+   "sanitized": "<p></p><pre class=\"hljs\" x-hl-lang=\"txt\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=https://a.invalid/b&amp;gt; 's'</code></pre><p></p>\n"
+  },
+  {
+   "id": "fence:vtt",
+   "input": "```vtt\na < b && \"q\" <img src=https://a.invalid/b> 's'\n```\n",
+   "cbs": false,
+   "notrim": "<pre class=\"hljs\" x-hl-lang=\"vtt\"><code>a &lt; b &amp;&amp; &quot;q&quot; &lt;img src=https://a.invalid/b&gt; &#x27;s&#x27;\n</code></pre>\n",
+   "sanitized": "<pre class=\"hljs\" x-hl-lang=\"vtt\"><code>a &lt; b &amp;&amp; \"q\" &lt;img src=https://a.invalid/b&gt; 's'\n</code></pre>\n"
+  },
+  {
+   "id": "cbs:vtt",
+   "input": "{{codeblock::vtt::a < b && \"q\" <img src=https://a.invalid/b> 's'}}",
+   "cbs": true,
+   "notrim": "<p><pre class=\"hljs\" x-hl-lang=\"vtt\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=https://a.invalid/b&amp;gt; &#x27;s&#x27;</code></pre></p>\n",
+   "sanitized": "<p></p><pre class=\"hljs\" x-hl-lang=\"vtt\"><code>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=https://a.invalid/b&amp;gt; 's'</code></pre><p></p>\n"
+  },
+  {
+   "id": "fence:yaml",
+   "input": "```yaml\na < b && \"q\" <img src=https://a.invalid/b> 's'\n```\n",
+   "cbs": false,
+   "notrim": "<pre class=\"hljs\" x-hl-lang=\"yml\"><code><span class=\"hljs-string\">a</span> <span class=\"hljs-string\">&lt;</span> <span class=\"hljs-string\">b</span> <span class=\"hljs-string\">&amp;&amp;</span> <span class=\"hljs-string\">&quot;q&quot;</span> <span class=\"hljs-string\">&lt;img</span> <span class=\"hljs-string\">src=https://a.invalid/b&gt;</span> <span class=\"hljs-string\">&#x27;s&#x27;</span>\n</code></pre>\n",
+   "sanitized": "<pre class=\"hljs\" x-hl-lang=\"yml\"><code><span class=\"hljs-string\">a</span> <span class=\"hljs-string\">&lt;</span> <span class=\"hljs-string\">b</span> <span class=\"hljs-string\">&amp;&amp;</span> <span class=\"hljs-string\">\"q\"</span> <span class=\"hljs-string\">&lt;img</span> <span class=\"hljs-string\">src=https://a.invalid/b&gt;</span> <span class=\"hljs-string\">'s'</span>\n</code></pre>\n"
+  },
+  {
+   "id": "cbs:yaml",
+   "input": "{{codeblock::yaml::a < b && \"q\" <img src=https://a.invalid/b> 's'}}",
+   "cbs": true,
+   "notrim": "<p><pre class=\"hljs\" x-hl-lang=\"yml\"><code><span class=\"hljs-string\">a</span> <span class=\"hljs-string\">&amp;lt;</span> <span class=\"hljs-string\">b</span> <span class=\"hljs-string\">&amp;amp;&amp;amp;</span> <span class=\"hljs-string\">&amp;quot;q&amp;quot;</span> <span class=\"hljs-string\">&amp;lt;img</span> <span class=\"hljs-string\">src=https://a.invalid/b&amp;gt;</span> <span class=\"hljs-string\">&#x27;s&#x27;</span></code></pre></p>\n",
+   "sanitized": "<p></p><pre class=\"hljs\" x-hl-lang=\"yml\"><code><span class=\"hljs-string\">a</span> <span class=\"hljs-string\">&amp;lt;</span> <span class=\"hljs-string\">b</span> <span class=\"hljs-string\">&amp;amp;&amp;amp;</span> <span class=\"hljs-string\">&amp;quot;q&amp;quot;</span> <span class=\"hljs-string\">&amp;lt;img</span> <span class=\"hljs-string\">src=https://a.invalid/b&amp;gt;</span> <span class=\"hljs-string\">'s'</span></code></pre><p></p>\n"
+  },
+  {
+   "id": "fence:risuerror",
+   "input": "```risuerror\na < b && \"q\" <img src=https://a.invalid/b> 's'\n```\n",
+   "cbs": false,
+   "notrim": "<div class=\"risu-error\"><h1>Error</h1>a &lt; b &amp;&amp; &quot;q&quot; &lt;img src=https://a.invalid/b&gt; 's'\n</div>\n",
+   "sanitized": "<div class=\"x-risu-risu-error\"><h1>Error</h1>a &lt; b &amp;&amp; \"q\" &lt;img src=https://a.invalid/b&gt; 's'\n</div>\n"
+  },
+  {
+   "id": "cbs:risuerror",
+   "input": "{{codeblock::risuerror::a < b && \"q\" <img src=https://a.invalid/b> 's'}}",
+   "cbs": true,
+   "notrim": "<p><div class=\"risu-error\"><h1>Error</h1>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=https://a.invalid/b&amp;gt; 's'</div></p>\n",
+   "sanitized": "<p></p><div class=\"x-risu-risu-error\"><h1>Error</h1>a &amp;lt; b &amp;amp;&amp;amp; &amp;quot;q&amp;quot; &amp;lt;img src=https://a.invalid/b&amp;gt; 's'</div><p></p>\n"
+  },
+  {
+   "id": "fence:nolang",
+   "input": "```\nplain <i>x</i> & y\n```\n",
+   "cbs": false,
+   "notrim": "<pre><code>plain &lt;i&gt;x&lt;/i&gt; &amp; y\n</code></pre>\n",
+   "sanitized": "<pre><code>plain &lt;i&gt;x&lt;/i&gt; &amp; y\n</code></pre>\n"
+  },
+  {
+   "id": "fence:unknown",
+   "input": "```zz\n<b>q</b>\n```\n",
+   "cbs": false,
+   "notrim": "<pre><code>&lt;b&gt;q&lt;/b&gt;\n</code></pre>\n",
+   "sanitized": "<pre><code>&lt;b&gt;q&lt;/b&gt;\n</code></pre>\n"
+  },
+  {
+   "id": "fence:tilde",
+   "input": "~~~js\nx < y\n~~~\n",
+   "cbs": false,
+   "notrim": "<pre class=\"hljs\" x-hl-lang=\"js\"><code>x &lt; y\n</code></pre>\n",
+   "sanitized": "<pre class=\"hljs\" x-hl-lang=\"js\"><code>x &lt; y\n</code></pre>\n"
+  },
+  {
+   "id": "fence:title",
+   "input": "```js title\nx < y\n```\n",
+   "cbs": false,
+   "notrim": "<pre class=\"hljs\" x-hl-lang=\"js\"><code>x &lt; y\n</code></pre>\n",
+   "sanitized": "<pre class=\"hljs\" x-hl-lang=\"js\"><code>x &lt; y\n</code></pre>\n"
+  },
+  {
+   "id": "fence:leadspace",
+   "input": "```  js\nx < y\n```\n",
+   "cbs": false,
+   "notrim": "<pre class=\"hljs\" x-hl-lang=\"js\"><code>x &lt; y\n</code></pre>\n",
+   "sanitized": "<pre class=\"hljs\" x-hl-lang=\"js\"><code>x &lt; y\n</code></pre>\n"
+  },
+  {
+   "id": "fence:entity",
+   "input": "```&#106;s\nx < y\n```\n",
+   "cbs": false,
+   "notrim": "<pre class=\"hljs\" x-hl-lang=\"js\"><code>x &lt; y\n</code></pre>\n",
+   "sanitized": "<pre class=\"hljs\" x-hl-lang=\"js\"><code>x &lt; y\n</code></pre>\n"
+  },
+  {
+   "id": "fence:list",
+   "input": "- item\n  ```js\n  x < y\n  ```\n\n- next\n",
+   "cbs": false,
+   "notrim": "<ul>\n<li>\n<p>item</p>\n<pre class=\"hljs\" x-hl-lang=\"js\"><code>x &lt; y\n</code></pre>\n</li>\n<li>\n<p>next</p>\n</li>\n</ul>\n",
+   "sanitized": "<ul>\n<li>\n<p>item</p>\n<pre class=\"hljs\" x-hl-lang=\"js\"><code>x &lt; y\n</code></pre>\n</li>\n<li>\n<p>next</p>\n</li>\n</ul>\n"
+  },
+  {
+   "id": "fence:quote",
+   "input": "> ```js\n> x < y\n> ```\n",
+   "cbs": false,
+   "notrim": "<blockquote>\n<pre class=\"hljs\" x-hl-lang=\"js\"><code>x &lt; y\n</code></pre>\n</blockquote>\n",
+   "sanitized": "<blockquote>\n<pre class=\"hljs\" x-hl-lang=\"js\"><code>x &lt; y\n</code></pre>\n</blockquote>\n"
+  },
+  {
+   "id": "fence:duplicates",
+   "input": "```js\nsame\n```\n\n```js\nsame\n```\n\n```py\nsame\n```\n\n```js\nsame\n```\n",
+   "cbs": false,
+   "notrim": "<pre class=\"hljs\" x-hl-lang=\"js\"><code>same\n</code></pre>\n<pre class=\"hljs\" x-hl-lang=\"js\"><code>same\n</code></pre>\n<pre class=\"hljs\" x-hl-lang=\"py\"><code>same\n</code></pre>\n<pre class=\"hljs\" x-hl-lang=\"js\"><code>same\n</code></pre>\n",
+   "sanitized": "<pre class=\"hljs\" x-hl-lang=\"js\"><code>same\n</code></pre>\n<pre class=\"hljs\" x-hl-lang=\"js\"><code>same\n</code></pre>\n<pre class=\"hljs\" x-hl-lang=\"py\"><code>same\n</code></pre>\n<pre class=\"hljs\" x-hl-lang=\"js\"><code>same\n</code></pre>\n"
+  },
+  {
+   "id": "fence:pua",
+   "input": "```js\nvar s = q + x + 1 + z\n```\n",
+   "cbs": false,
+   "notrim": "<pre class=\"hljs\" x-hl-lang=\"js\"><code><span class=\"hljs-keyword\">var</span> s = <span class=\"language-xml\"><span class=\"hljs-tag\">&lt;<span class=\"hljs-name\">mark</span> <span class=\"hljs-attr\">risu-mark</span>=<span class=\"hljs-string\">&quot;quote2&quot;</span>&gt;</span>“q”<span class=\"hljs-tag\">&lt;/<span class=\"hljs-name\">mark</span>&gt;</span></span> + {x} + (<span class=\"hljs-number\">1</span>) + <span class=\"language-xml\"><span class=\"hljs-tag\">&lt;<span class=\"hljs-name\">mark</span> <span class=\"hljs-attr\">risu-mark</span>=<span class=\"hljs-string\">&quot;quote1&quot;</span>&gt;</span>‘z’<span class=\"hljs-tag\">&lt;/<span class=\"hljs-name\">mark</span>&gt;</span></span>\n</code></pre>\n",
+   "sanitized": "<pre class=\"hljs\" x-hl-lang=\"js\"><code><span class=\"hljs-keyword\">var</span> s = <span class=\"x-risu-language-xml\"><span class=\"hljs-tag\">&lt;<span class=\"hljs-name\">mark</span> <span class=\"hljs-attr\">risu-mark</span>=<span class=\"hljs-string\">\"quote2\"</span>&gt;</span>“q”<span class=\"hljs-tag\">&lt;/<span class=\"hljs-name\">mark</span>&gt;</span></span> + {x} + (<span class=\"hljs-number\">1</span>) + <span class=\"x-risu-language-xml\"><span class=\"hljs-tag\">&lt;<span class=\"hljs-name\">mark</span> <span class=\"hljs-attr\">risu-mark</span>=<span class=\"hljs-string\">\"quote1\"</span>&gt;</span>‘z’<span class=\"hljs-tag\">&lt;/<span class=\"hljs-name\">mark</span>&gt;</span></span>\n</code></pre>\n"
+  },
+  {
+   "id": "fence:quotes",
+   "input": "she said “hi” and ‘yo’\n\n```js\nvar a = 'x'\n```\n",
+   "cbs": false,
+   "notrim": "<p>she said <mark risu-mark=\"quote2\">“hi”</mark> and <mark risu-mark=\"quote1\">‘yo’</mark></p>\n<pre class=\"hljs\" x-hl-lang=\"js\"><code><span class=\"hljs-keyword\">var</span> a = <span class=\"hljs-string\">&#x27;x&#x27;</span>\n</code></pre>\n",
+   "sanitized": "<p>she said <mark risu-mark=\"quote2\">“hi”</mark> and <mark risu-mark=\"quote1\">‘yo’</mark></p>\n<pre class=\"hljs\" x-hl-lang=\"js\"><code><span class=\"hljs-keyword\">var</span> a = <span class=\"hljs-string\">'x'</span>\n</code></pre>\n"
+  },
+  {
+   "id": "fence:katex",
+   "input": "a $$x^2$$ b\n\n```js\nq\n```\n",
+   "cbs": false,
+   "notrim": "<p>a $$x^2$$ b</p>\n<pre class=\"hljs\" x-hl-lang=\"js\"><code>q\n</code></pre>\n",
+   "sanitized": "<p>a $$x^2$$ b</p>\n<pre class=\"hljs\" x-hl-lang=\"js\"><code>q\n</code></pre>\n"
+  },
+  {
+   "id": "fence:mixed",
+   "input": "# Title\n\ntext **bold** `inline`\n\n```json\n{\"a\": 1}\n```\n\n> quote\n\n```\nplain\n```\n\n```bash\necho hi\n```\n\n1. one\n2. two\n",
+   "cbs": false,
+   "notrim": "<h1>Title</h1>\n<p>text <strong>bold</strong> <code>inline</code></p>\n<pre class=\"hljs\" x-hl-lang=\"json\"><code><span class=\"hljs-punctuation\">{</span><span class=\"hljs-attr\">&quot;a&quot;</span><span class=\"hljs-punctuation\">:</span> <span class=\"hljs-number\">1</span><span class=\"hljs-punctuation\">}</span>\n</code></pre>\n<blockquote>\n<p>quote</p>\n</blockquote>\n<pre><code>plain\n</code></pre>\n<pre class=\"hljs\" x-hl-lang=\"sh\"><code><span class=\"hljs-built_in\">echo</span> hi\n</code></pre>\n<ol>\n<li>one</li>\n<li>two</li>\n</ol>\n",
+   "sanitized": "<h1>Title</h1>\n<p>text <strong>bold</strong> <code>inline</code></p>\n<pre class=\"hljs\" x-hl-lang=\"json\"><code><span class=\"hljs-punctuation\">{</span><span class=\"hljs-attr\">\"a\"</span><span class=\"hljs-punctuation\">:</span> <span class=\"hljs-number\">1</span><span class=\"hljs-punctuation\">}</span>\n</code></pre>\n<blockquote>\n<p>quote</p>\n</blockquote>\n<pre><code>plain\n</code></pre>\n<pre class=\"hljs\" x-hl-lang=\"sh\"><code><span class=\"hljs-built_in\">echo</span> hi\n</code></pre>\n<ol>\n<li>one</li>\n<li>two</li>\n</ol>\n"
+  },
+  {
+   "id": "cbs:codeblock-html",
+   "input": "{{codeblock::js::<a b=\"c\">}}",
+   "cbs": true,
+   "notrim": "<p><pre class=\"hljs\" x-hl-lang=\"js\"><code>&amp;lt;a b=&amp;quot;c&amp;quot;&amp;gt;</code></pre></p>\n",
+   "sanitized": "<p></p><pre class=\"hljs\" x-hl-lang=\"js\"><code>&amp;lt;a b=&amp;quot;c&amp;quot;&amp;gt;</code></pre><p></p>\n"
+  },
+  {
+   "id": "cbs:codeblock-nolang",
+   "input": "{{codeblock::x}}",
+   "cbs": true,
+   "notrim": "<pre><code>x</code></pre>",
+   "sanitized": "<pre><code>x</code></pre>"
+  },
+  {
+   "id": "cbs:empty-alone",
+   "input": "{{codeblock::js::}}",
+   "cbs": true,
+   "notrim": "<p><pre-hljs-placeholder lang=\"js\"></pre-hljs-placeholder></p>\n",
+   "sanitized": "<p></p>\n"
+  },
+  {
+   "id": "cbs:two-first-empty",
+   "input": "{{codeblock::js::}} and {{codeblock::js::b}}",
+   "cbs": true,
+   "notrim": "<p><pre class=\"hljs\" x-hl-lang=\"js\"><code>&lt;/pre-hljs-placeholder&gt; and &lt;pre-hljs-placeholder lang=<span class=\"hljs-string\">&quot;js&quot;</span>&gt;b</code></pre></p>\n",
+   "sanitized": "<p></p><pre class=\"hljs\" x-hl-lang=\"js\"><code>&lt;/pre-hljs-placeholder&gt; and &lt;pre-hljs-placeholder lang=<span class=\"hljs-string\">\"js\"</span>&gt;b</code></pre><p></p>\n"
+  },
+  {
+   "id": "cbs:cbs-fence-cbs",
+   "input": "{{codeblock::js::a}}\n\n```js\nb\n```\n\n{{codeblock::js::c}}",
+   "cbs": true,
+   "notrim": "<p><pre class=\"hljs\" x-hl-lang=\"js\"><code>a</code></pre></p>\n<pre class=\"hljs\" x-hl-lang=\"js\"><code>b\n</code></pre>\n<p><pre class=\"hljs\" x-hl-lang=\"js\"><code>c</code></pre></p>\n",
+   "sanitized": "<p></p><pre class=\"hljs\" x-hl-lang=\"js\"><code>a</code></pre><p></p>\n<pre class=\"hljs\" x-hl-lang=\"js\"><code>b\n</code></pre>\n<p></p><pre class=\"hljs\" x-hl-lang=\"js\"><code>c</code></pre><p></p>\n"
+  },
+  {
+   "id": "cbs:nolang-fence-inside",
+   "input": "{{codeblock::md::x\n```\ny\n```\nz}}",
+   "cbs": true,
+   "notrim": "<p><pre class=\"hljs\" x-hl-lang=\"md\"><code>x<span class=\"language-xml\"><span class=\"hljs-tag\">&lt;/<span class=\"hljs-name\">p</span>&gt;</span></span>\n<span class=\"language-xml\"><span class=\"hljs-tag\">&lt;<span class=\"hljs-name\">pre</span>&gt;</span></span><span class=\"language-xml\"><span class=\"hljs-tag\">&lt;<span class=\"hljs-name\">code</span>&gt;</span></span>y\n<span class=\"language-xml\"><span class=\"hljs-tag\">&lt;/<span class=\"hljs-name\">code</span>&gt;</span></span><span class=\"language-xml\"><span class=\"hljs-tag\">&lt;/<span class=\"hljs-name\">pre</span>&gt;</span></span>\n<span class=\"language-xml\"><span class=\"hljs-tag\">&lt;<span class=\"hljs-name\">p</span>&gt;</span></span>z</code></pre></p>\n",
+   "sanitized": "<p></p><pre class=\"hljs\" x-hl-lang=\"md\"><code>x<span class=\"x-risu-language-xml\"><span class=\"hljs-tag\">&lt;/<span class=\"hljs-name\">p</span>&gt;</span></span>\n<span class=\"x-risu-language-xml\"><span class=\"hljs-tag\">&lt;<span class=\"hljs-name\">pre</span>&gt;</span></span><span class=\"x-risu-language-xml\"><span class=\"hljs-tag\">&lt;<span class=\"hljs-name\">code</span>&gt;</span></span>y\n<span class=\"x-risu-language-xml\"><span class=\"hljs-tag\">&lt;/<span class=\"hljs-name\">code</span>&gt;</span></span><span class=\"x-risu-language-xml\"><span class=\"hljs-tag\">&lt;/<span class=\"hljs-name\">pre</span>&gt;</span></span>\n<span class=\"x-risu-language-xml\"><span class=\"hljs-tag\">&lt;<span class=\"hljs-name\">p</span>&gt;</span></span>z</code></pre><p></p>\n"
+  },
+  {
+   "id": "typed:X",
+   "input": "<pre-hljs-placeholder lang=\"js\">a</pre-hljs-placeholder><b id=t>u</b></pre-hljs-placeholder>",
+   "cbs": false,
+   "notrim": "<p><pre class=\"hljs\" x-hl-lang=\"js\"><code>a</code></pre><b id=t>u</b></pre-hljs-placeholder></p>\n",
+   "sanitized": "<p></p><pre class=\"hljs\" x-hl-lang=\"js\"><code>a</code></pre><b id=\"t\">u</b><p></p>\n"
+  },
+  {
+   "id": "chat:MC-2335",
+   "input": "<a href=\"https://a.invalid/\" onclick=\"x()\">l</a> <img src=\"https://a.invalid/c\" onerror=\"y()\"> <iframe src=\"https://a.invalid/f\"></iframe> <button risu-btn=\"go\">b</button> <div x-hl-lang=\"js\" style=\"color:red\">z</div> <mark risu-mark=\"quote1\">m</mark>",
+   "cbs": false,
+   "notrim": "<p><a href=\"https://a.invalid/\" onclick=\"x()\">l</a> <img src=\"https://a.invalid/c\" onerror=\"y()\"> <iframe src=\"https://a.invalid/f\"></iframe> <button risu-btn=\"go\">b</button> <div x-hl-lang=\"js\" style=\"color:red\">z</div> <mark risu-mark=\"quote1\">m</mark></p>\n",
+   "sanitized": "<p><a href=\"https://a.invalid/\" target=\"_blank\">l</a> <img src=\"https://a.invalid/c\" loading=\"lazy\" decoding=\"async\">  <button risu-btn=\"go\">b</button> </p><div x-hl-lang=\"js\" style=\"color:red\">z</div> <mark risu-mark=\"quote1\">m</mark><p></p>\n"
+  }
+ ],
+ "requestLog": {
+  "entries": [
+   {
+    "date": "t2",
+    "url": "https://api.example.invalid/v1/chat?stream=1",
+    "body": "{\n  \"messages\": [\n    { \"role\": \"user\", \"content\": \"use `code` here\" }\n  ]\n}",
+    "header": "{\n  \"Content-Type\": \"application/json\"\n}",
+    "response": "first ``\nsecond ``\n`third`\n\n  ``indented line",
+    "success": true
+   },
+   {
+    "date": "t1",
+    "url": "https://api.example.invalid/v1/other",
+    "body": "plain body\nwith ~~~ tilde and `one`",
+    "header": "{}",
+    "response": "{\n  \"ok\": false,\n  \"note\": \"``\"\n}",
+    "success": false
+   }
+  ],
+  "expected": "## t2\n\n* Request URL\n\n\n```json\nhttps://api.example.invalid/v1/chat?stream=1\n```\n\n\n* Request Body\n\n\n```json\n{\n  \"messages\": [\n    { \"role\": \"user\", \"content\": \"use `code` here\" }\n  ]\n}\n```\n\n\n* Request Header\n\n\n```json\n{\n  \"Content-Type\": \"application/json\"\n}\n```\n\n\n* Response Body\n\n\n```json\nfirst ``\nsecond ``\n`third`\n\n  ``indented line\n```\n\n\n* Response Success\n\n\n```json\ntrue\n```\n\n\n## t1\n\n* Request URL\n\n\n```json\nhttps://api.example.invalid/v1/other\n```\n\n\n* Request Body\n\n\n```json\nplain body\nwith ~~~ tilde and `one`\n```\n\n\n* Request Header\n\n\n```json\n{}\n```\n\n\n* Response Body\n\n\n```json\n{\n  \"ok\": false,\n  \"note\": \"``\"\n}\n```\n\n\n* Response Success\n\n\n```json\nfalse\n```\n\n\n"
+ }
+}
