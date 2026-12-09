@@ -49,7 +49,8 @@ export async function ensureModulesForOrigin(origin: Origin, signal?: AbortSigna
     try {
         for(const slot of unloadedModulesOf(subject)){
             try {
-                await acquireModule(slot.id, signal)
+                // Residency is all that is wanted here: the hold ends at once, a run is protected by the in-use rules.
+                (await acquireModule(slot.id, signal))?.release()
             } catch (error) {
                 if(signal?.aborted){
                     throw signal.reason
@@ -185,7 +186,7 @@ export async function ensurePlaygroundModulesOrAlert(): Promise<boolean> {
     try {
         for(const slot of unloadedModulesOf()){
             try {
-                await acquireModule(slot.id)
+                (await acquireModule(slot.id))?.release()
             } catch {
                 names.push(slot.name)
             }
@@ -335,7 +336,7 @@ async function loadSlotsInBackground(slots: RisuModule[]): Promise<void> {
     try {
         for(const slot of slots){
             try {
-                await acquireModule(slot.id)
+                (await acquireModule(slot.id))?.release()
             } catch (error) {
                 failedSlots.set(slot, slot.id)
                 if(!(error instanceof ModuleLoadError && error.reason === 'edited')){

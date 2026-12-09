@@ -116,8 +116,8 @@ function clearPending(exit: CandidateExit): void {
     }
 }
 
-/** Whether this database may put characters back at all: archiving on and a database at the block format version. */
-function putBackMayRun(): boolean {
+/** Whether this database may put characters back at all: archiving on and a database at the block format version. The module put-back uses the same switch. */
+export function putBackMayRun(): boolean {
     const db = DBState.db
     return !!db
         && db.archiveCharacters !== false

@@ -48,6 +48,11 @@ interface Flight {
 
 const flights = new Map<string, Flight>()
 
+/** True while a load of the module `id` (handle `id#0`) is in flight, from its start to its install and end. */
+export function moduleFlightActive(id: string): boolean {
+    return flights.has(`${id}#0`)
+}
+
 function idOfHandle(handle: string): string {
     return handle.slice(0, handle.lastIndexOf('#'))
 }

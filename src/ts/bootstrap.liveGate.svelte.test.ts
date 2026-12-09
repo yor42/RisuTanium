@@ -26,6 +26,7 @@ const getDatabaseMock = vi.hoisted(() => vi.fn(() => ({}) as Record<string, unkn
 const saveDbMock = vi.hoisted(() => vi.fn(async () => { }))
 const sleepForeverMock = vi.hoisted(() => vi.fn(async () => { }))
 const putBackMock = vi.hoisted(() => vi.fn())
+const modulePutBackMock = vi.hoisted(() => vi.fn())
 
 //#endregion
 
@@ -138,6 +139,10 @@ vi.mock(import('src/ts/process/modules'), () => ({
 vi.mock(import('src/ts/process/memory/characterPutBack'), () => ({
     startCharacterPutBack: putBackMock,
 }) as unknown as typeof import('src/ts/process/memory/characterPutBack'))
+
+vi.mock(import('src/ts/process/memory/modulePutBack'), () => ({
+    startModulePutBack: modulePutBackMock,
+}) as unknown as typeof import('src/ts/process/memory/modulePutBack'))
 
 vi.mock(import('src/ts/process/coldstorage.svelte'), () => ({
     readColdStorageItem: vi.fn(async () => ({ status: 'missing' as const })),
@@ -307,6 +312,7 @@ beforeEach(() => {
     saveDbMock.mockReset().mockResolvedValue(undefined)
     sleepForeverMock.mockReset().mockResolvedValue(undefined)
     putBackMock.mockReset()
+    modulePutBackMock.mockReset()
     dbState.current = baseDb()
     setDatabaseMock.mockReset().mockImplementation((data: Record<string, unknown>) => {
         dbState.current = { ...dbState.baseline(), ...data }
@@ -382,6 +388,7 @@ describe('loadData(): the live gate (T2-LIVE)', () => {
             expect(run.alerts.filter(alert => alert.type === 'normal')).toEqual([])
             expect(saveDbMock).not.toHaveBeenCalled()
             expect(putBackMock).not.toHaveBeenCalled()
+            expect(modulePutBackMock).not.toHaveBeenCalled()
         },
     )
 })

@@ -15,6 +15,7 @@
     import { onDestroy } from "svelte";
     import { importMCPModule } from "src/ts/process/mcp/mcp";
     import { useModuleRow } from "src/ts/process/moduleUse";
+    import { holdModule } from "src/ts/storage/store2/moduleHolds";
     import { createWindowHost } from "src/ts/windowing/windowHost.svelte";
     import WindowedSegment from "src/lib/UI/Windowed/WindowedSegment.svelte";
     import { matchingModulePositions, moduleListScroller, moduleRowKeys } from "./moduleListWindow";
@@ -201,6 +202,8 @@
                 id: v4(),
             }
             DBState.db.modules.push(tempModule)
+            // The create editor edits tempModule in place until it closes, so it is held like the edit editor's module.
+            editorRelease = holdModule(tempModule.id)
             mode = 1
         }}>
             <PlusIcon aria-hidden="true" />

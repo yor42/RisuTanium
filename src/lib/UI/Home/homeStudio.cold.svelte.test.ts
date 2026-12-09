@@ -815,6 +815,7 @@ describe('a store2 page (a residency is registered)', () => {
             harness.verdictCalls.push(String((target as { chaId?: unknown }).chaId))
             return 'clean'
         },
+        moduleVerdict: () => ({ verdict: 'unknown' }),
         stubFor: (target) => ({
             chaId: target.chaId,
             name: target.name,

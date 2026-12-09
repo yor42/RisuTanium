@@ -9,7 +9,8 @@ import { postToast } from './toast/toastHost.svelte'
 
 /**
  * What one import action created, kept in memory for its result card's Undo. Every entry is the exact reactive slot the
- * commit read in the same synchronous stretch as its write, so Undo finds it again by reference. Nothing is persisted.
+ * commit read in the same synchronous stretch as its write, so Undo finds it again by reference; a module whose slot
+ * object was replaced is found by its id. Nothing is persisted.
  */
 export interface ImportUndoRecord {
     /** The `DBState.db` object at the first commit; a replaced database (a restore) refuses the Undo. */
@@ -56,10 +57,37 @@ function uniqueUntrashed(list: readonly (character | groupChat)[], chaId: string
 }
 
 /**
+ * The list index of an imported module: its recorded slot by reference, else the only slot holding its id, stub or
+ * resident (a put-back, a reload or a Studio write replaced the slot object). Import ids are minted fresh, so the id
+ * names the imported module; an id held by none or by several slots is not found, so another module is never removed.
+ * A Studio-edited import is removed too, as the classic editor's in-place edits already are (MC-2571). A duplicate id
+ * made later (a plugin `setDatabase` or an upstream duplicate) makes Undo count the module as missing.
+ */
+function moduleIndexOf(entry: { slot: RisuModule, id: string }): number {
+    const modules = DBState.db.modules
+    const byReference = modules.indexOf(entry.slot)
+    if (byReference !== -1) {
+        return byReference
+    }
+    let found = -1
+    for (let index = 0; index < modules.length; index++) {
+        if (modules[index].id !== entry.id) {
+            continue
+        }
+        if (found !== -1) {
+            return -1
+        }
+        found = index
+    }
+    return found
+}
+
+/**
  * Undoes one action: its characters move to the Trash and its modules leave the module list, in one synchronous stretch
  * after the dynamic imports resolve. It refuses while a restore runs or after the database object was replaced. A slot
  * is found by reference; a character whose reference is gone falls back to the one untrashed slot with its chaId (an
- * archive or restore swap), and anything else counts as missing. No asset, inlay, unit or store call is made.
+ * archive or restore swap), a module to the one slot with its id, and anything else counts as missing. No asset,
+ * inlay, unit or store call is made.
  */
 export async function undoImport(record: ImportUndoRecord): Promise<UndoResult> {
     const { trashImportedCharacters } = await import('./characters')
@@ -84,7 +112,7 @@ export async function undoImport(record: ImportUndoRecord): Promise<UndoResult> 
     let removed = 0
     const removedIds = new Set<string>()
     for (const entry of record.modules) {
-        const at = DBState.db.modules.indexOf(entry.slot)
+        const at = moduleIndexOf(entry)
         if (at === -1) {
             missing++
             continue

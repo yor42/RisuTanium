@@ -3,6 +3,7 @@ import { alertError } from '../alert'
 import { isModuleStub } from '../storage/moduleStub'
 import { DBState } from '../stores.svelte'
 import { acquireModule } from '../storage/store2/moduleAcquire'
+import { holdModule } from '../storage/store2/moduleHolds'
 import { ASSET_RETAINED_KEY } from '../studio/assets/assetOwnerKeys'
 import type { RisuModule } from './modules'
 
@@ -12,17 +13,15 @@ export interface UsableModule {
     release: () => void
 }
 
-function releaseNothing(): void {
-}
-
 /**
  * Makes the module behind a clicked list row usable. A row that is not a module stub is returned as it is, so the
- * caller keeps the row's identity; a stub is loaded by id and the live slot is returned. A failure is shown to the
- * user, naming the module, and resolves null: the caller stops and does nothing with the module.
+ * caller keeps the row's identity; a stub is loaded by id and the live slot is returned. Either way the module is held
+ * in use until `release`, so it is not put back while the caller works on it. A failure is shown to the user, naming
+ * the module, and resolves null: the caller stops and does nothing with the module.
  */
 export async function useModuleRow(row: RisuModule): Promise<UsableModule | null> {
     if (!isModuleStub(row)) {
-        return { module: row, release: releaseNothing }
+        return { module: row, release: holdModule(row.id) }
     }
     return await acquireForUse(row.id, row.name)
 }
