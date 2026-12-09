@@ -206,7 +206,7 @@ async function openDropdown(target: HTMLElement): Promise<void> {
 }
 
 const HEADER_CLOSED = 'modal-header(modal-title modal-controls(modal-action modal-action modal-action modal-action modal-action modal-action modal-close))'
-const HEADER_OPEN = 'modal-header(modal-title modal-controls(modal-action modal-action modal-action modal-action modal-action modal-action modal-list(modal-action modal-action modal-action modal-action) modal-close))'
+const HEADER_OPEN = 'modal-header(modal-title modal-controls(modal-action modal-action modal-action modal-action modal-action modal-action modal-list(modal-action modal-action modal-action modal-action modal-action) modal-close))'
 const CARD = 'modal-row(modal-text modal-text modal-action modal-controls(modal-action modal-action modal-action modal-action modal-action) modal-field modal-action modal-action)'
 
 const CONVERSION = {

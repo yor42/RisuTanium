@@ -4133,7 +4133,16 @@ export const languageSpanish = {
         "importFromLorebookDone": (count: number) => count === 1 ? "Se añadió 1 resumen." : `Se añadieron ${count} resúmenes.`,
         "exportToLorebookNothing": "No hay nada nuevo que exportar: no hay resúmenes, o todos los resúmenes ya están en el Libro de Lore de este chat.",
         "importFromLorebookNothing": "No hay nada nuevo que importar: el Libro de Lore de este chat no tiene entradas con texto que aún no sean resúmenes.",
-        "lorebookEntryComment": "Resumen de HypaV3 #{index}"
+        "lorebookEntryComment": "Resumen de HypaV3 #{index}",
+        "keepNewestLabel": "Conservar solo los resúmenes más recientes",
+        "keepNewestPrompt": "¿Cuántos de los resúmenes más recientes deben quedarse? Los marcados con estrella siempre se quedan.",
+        "keepNewestInvalid": "Introduce un número entero de 1 o más.",
+        "keepNewestNothing": "No hay resúmenes que quitar.",
+        "keepNewestConfirm": (removed: number, kept: number, starred: number) => `¿Quitar ${removed === 1 ? '1 resumen antiguo' : `${removed} resúmenes antiguos`}? Se quedan ${kept}${starred > 0 ? `, incluidos ${starred} antiguos con estrella` : ''}. Podrás deshacerlo justo después.`,
+        "keepNewestChanged": "Los resúmenes cambiaron mientras decidías, así que no se quitó nada.",
+        "keepNewestDone": (count: number) => count === 1 ? "Se quitó 1 resumen." : `Se quitaron ${count} resúmenes.`,
+        "keepNewestUndone": (count: number) => count === 1 ? "Se devolvió 1 resumen." : `Se devolvieron ${count} resúmenes.`,
+        "keepNewestUndoRefused": "No se puede deshacer: los resúmenes han cambiado desde entonces."
     },
     "bulkEnabling": "Habilitación Masiva de Libro de Lore",
     "showTranslationLoading": "Mostrar Cargando Traducción",

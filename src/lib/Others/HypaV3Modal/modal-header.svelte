@@ -14,6 +14,7 @@
     TagIcon,
     BookUpIcon,
     BookDownIcon,
+    ListEndIcon,
   } from "@lucide/svelte";
   import { language } from "src/lang";
   import {
@@ -38,6 +39,7 @@
     onOpenCategoryManager?: () => void;
     onExportToLorebook?: () => Promise<void>;
     onImportFromLorebook?: () => Promise<void>;
+    onKeepNewest?: () => Promise<void>;
   }
 
   let {
@@ -55,6 +57,7 @@
     onOpenCategoryManager,
     onExportToLorebook,
     onImportFromLorebook,
+    onKeepNewest,
   }: Props = $props();
 
 
@@ -251,6 +254,19 @@
                 onclick={async () => await onImportFromLorebook()}
               >
                 <BookDownIcon class="w-6 h-6" aria-hidden="true" />
+              </button>
+            {/if}
+
+            <!-- Keep Newest Summaries Button -->
+            {#if onKeepNewest}
+              <button data-part="modal-action"
+                class="p-2 transition-colors text-textcolor2 hover:text-textcolor"
+                tabindex="-1"
+                title={language.hypaV3Modal.keepNewestLabel}
+                aria-label={language.hypaV3Modal.keepNewestLabel}
+                onclick={async () => await onKeepNewest()}
+              >
+                <ListEndIcon class="w-6 h-6" aria-hidden="true" />
               </button>
             {/if}
 

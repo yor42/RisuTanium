@@ -4127,7 +4127,16 @@ export const languageVietnamese = {
         "importFromLorebookDone": (count: number) => `Đã thêm ${count} bản tóm tắt.`,
         "exportToLorebookNothing": "Không có gì mới để xuất: không có bản tóm tắt nào, hoặc mọi bản tóm tắt đều đã có trong Lorebook của cuộc trò chuyện này.",
         "importFromLorebookNothing": "Không có gì mới để nhập: Lorebook của cuộc trò chuyện này không có mục nào có văn bản mà chưa là bản tóm tắt.",
-        "lorebookEntryComment": "Tóm tắt HypaV3 #{index}"
+        "lorebookEntryComment": "Tóm tắt HypaV3 #{index}",
+        "keepNewestLabel": "Chỉ giữ các bản tóm tắt mới nhất",
+        "keepNewestPrompt": "Giữ lại bao nhiêu bản tóm tắt mới nhất? Các bản có gắn sao luôn được giữ.",
+        "keepNewestInvalid": "Nhập một số nguyên từ 1 trở lên.",
+        "keepNewestNothing": "Không có bản tóm tắt nào để xóa.",
+        "keepNewestConfirm": (removed: number, kept: number, starred: number) => `Xóa ${removed} bản tóm tắt cũ hơn? Sẽ giữ lại ${kept} bản${starred > 0 ? `, gồm ${starred} bản cũ có gắn sao` : ''}. Bạn có thể hoàn tác ngay sau đó.`,
+        "keepNewestChanged": "Các bản tóm tắt đã thay đổi trong lúc bạn cân nhắc, nên không có gì bị xóa.",
+        "keepNewestDone": (count: number) => `Đã xóa ${count} bản tóm tắt.`,
+        "keepNewestUndone": (count: number) => `Đã khôi phục ${count} bản tóm tắt.`,
+        "keepNewestUndoRefused": "Không thể hoàn tác: các bản tóm tắt đã thay đổi kể từ đó."
     },
     "bulkEnabling": "Bật hàng loạt Lorebook",
     "showTranslationLoading": "Hiển thị đang tải bản dịch",

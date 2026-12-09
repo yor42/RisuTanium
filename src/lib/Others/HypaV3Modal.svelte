@@ -8,7 +8,8 @@
     type SerializableSummary, 
     summarize,
   } from "src/ts/process/memory/hypav3";
-  import { alertConfirm, alertNormalWait } from "src/ts/alert";
+  import { alertConfirm, alertInput, alertNormalWait } from "src/ts/alert";
+  import { postToast, postUndoToast } from "src/ts/toast/toastHost.svelte";
   import { isImeComposing } from "src/ts/ime/compositionGuard";
   import { DBState, selectedCharID, hypaV3ModalOpen } from "src/ts/stores.svelte";
   import { language } from "src/lang";
@@ -24,6 +25,13 @@
     importChatLoreAsSummaries,
   } from "src/ts/process/memory/hypav3Lorebook";
   import { alertConfirmTwice } from "./HypaV3Modal/utils";
+  import {
+    applyKeepNewest,
+    parseKeepCount,
+    planKeepNewest,
+    undoKeepNewest,
+    type KeepNewestRecord,
+  } from "./HypaV3Modal/keepNewest";
   import ModalHeader from "./HypaV3Modal/modal-header.svelte";
   import ModalSummaryItem from "./HypaV3Modal/modal-summary-item.svelte";
   import ModalFooter from "./HypaV3Modal/modal-footer.svelte";
@@ -488,6 +496,81 @@
     }
   }
 
+  // Names the chat's summary data the run touched, so Undo can find it again without the modal's selection.
+  function currentHolder(chaId: string, chat: unknown) {
+    const char = DBState.db.characters.find((c) => c.chaId === chaId);
+
+    if (!char || !char.chats.includes(chat as never)) return null;
+
+    return (chat as { hypaV3Data?: { summaries: SerializableSummary[] } }).hypaV3Data ?? null;
+  }
+
+  async function handleKeepNewest() {
+    const char = DBState.db.characters[$selectedCharID];
+    const chat = char?.chats?.[char.chatPage];
+    const holder = chat?.hypaV3Data;
+
+    if (!char || !chat || !holder || holder.summaries.length === 0) {
+      postToast({ kind: "info", text: language.hypaV3Modal.keepNewestNothing });
+      return;
+    }
+
+    const answer = await alertInput(language.hypaV3Modal.keepNewestPrompt, undefined, "", { cancel: "" });
+    const keepCount = parseKeepCount(answer ?? "");
+
+    if (keepCount === null) {
+      if (answer) postToast({ kind: "warning", text: language.hypaV3Modal.keepNewestInvalid });
+      return;
+    }
+
+    const plan = planKeepNewest(holder.summaries, keepCount);
+
+    if (plan.removedCount === 0) {
+      postToast({ kind: "info", text: language.hypaV3Modal.keepNewestNothing });
+      return;
+    }
+
+    if (!(await alertConfirm(language.hypaV3Modal.keepNewestConfirm(plan.removedCount, plan.keep.length, plan.starredOutsideNewest)))) return;
+
+    // The dialog was open: the data, the character or the summaries may have changed meanwhile.
+    if (
+      !DBState.db.characters.includes(char) ||
+      !char.chats.includes(chat) ||
+      chat.hypaV3Data !== holder ||
+      planKeepNewest(holder.summaries, keepCount).keep.length !== plan.keep.length ||
+      planKeepNewest(holder.summaries, keepCount).keep.some((s, i) => s !== plan.keep[i])
+    ) {
+      postToast({ kind: "warning", text: language.hypaV3Modal.keepNewestChanged });
+      return;
+    }
+
+    const record: KeepNewestRecord | null = applyKeepNewest(holder, plan);
+
+    if (!record) return;
+
+    markCharacterForSave(char.chaId);
+    handleSummariesRemoved();
+
+    postUndoToast({
+      text: language.hypaV3Modal.keepNewestDone(plan.removedCount),
+      actionLabel: language.uiCommon.undo,
+      action: {
+        id: "hypa-keep-newest",
+        failedText: language.hypaV3Modal.keepNewestUndoRefused,
+        run: () => {
+          if (!undoKeepNewest(record, currentHolder(char.chaId, chat))) {
+            return { ok: false, text: language.hypaV3Modal.keepNewestUndoRefused };
+          }
+
+          markCharacterForSave(char.chaId);
+          handleSummariesRemoved();
+
+          return { ok: true, text: language.hypaV3Modal.keepNewestUndone(plan.removedCount) };
+        },
+      },
+    });
+  }
+
   function handleSummariesRemoved() {
     supersedeBulkRun();
     bulkResummaryState = null;
@@ -844,6 +927,7 @@
           onOpenCategoryManager={handleOpenCategoryManager}
           onExportToLorebook={handleExportToLorebook}
           onImportFromLorebook={handleImportFromLorebook}
+          onKeepNewest={handleKeepNewest}
         />
 
         <!-- Scrollable Container -->
