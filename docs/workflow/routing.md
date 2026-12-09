@@ -18,6 +18,8 @@ A new ticket orchestrator is Sonnet by default (MC-3765). It is Opus when any of
 - it changes a critical contract;
 - it is large multi-stage or cross-subsystem work.
 
+An "Opus session" means an Opus orchestrator and designer with `opus-reviewer` gates; the code is still written by `sonnet-coder` (the controller has no Opus coder route, MC-894, MC-895). Opus tickets run one at a time; Sonnet tickets batch (maintainer decision 2026-12-09).
+
 Lane A stays on Opus. The designer does not follow that default: it is Opus, or Sonnet for a clear ticket (MC-3643, MC-3765). The test of a clear ticket is derived. A ticket is **clear** when all of these hold:
 
 - its acceptance is settled, with no open product question;
