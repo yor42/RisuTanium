@@ -28,6 +28,7 @@ import {
     type SurvivorDeps,
 } from '../edit/assetSetters'
 import { buildGreetingAppendMany, buildGreetingMove, buildGreetingSwap } from '../edit/greetingListOps'
+import { buildAssetBulkRename } from '../assets/bulkRename'
 import { buildPortraitAdd, buildPortraitMakeMain, buildPortraitRemove } from '../edit/portraitSetters'
 import { buildScreenModeSwitch, type ScreenModeChange } from '../edit/screenModeFill'
 import {
@@ -368,6 +369,7 @@ export interface OwnerHistoryService {
     assetRemoveExtras(owner: OwnerKey, array: AssetArrayName, name: string, indexes: readonly number[], survivors: SurvivorDeps): StudioResult
     assetMerge(owner: OwnerKey, model: MergePreview, survivors: SurvivorDeps): StudioResult
     assetRename(owner: OwnerKey, array: AssetArrayName, index: number, newName: string): StudioResult
+    assetBulkRename(owner: OwnerKey, array: AssetArrayName, renames: readonly { index: number; newName: string }[]): StudioResult
     // The step is always labelled as an addition with its row count.
     assetInsert(owner: OwnerKey, array: AssetArrayName, tuples: readonly (readonly string[])[]): StudioResult
     assetFolder(owner: OwnerKey, intent: FolderIntent): StudioResult
@@ -1895,6 +1897,7 @@ export function createOwnerHistoryService(deps: OwnerHistoryDeps): OwnerHistoryS
             applyStudioWrite(owner, { kind: 'asset', build: (live) => buildAssetRemoveExtras(array, name, indexes, live, survivors) }),
         assetMerge: (owner, model, survivors) => applyStudioWrite(owner, { kind: 'asset', build: (live) => buildAssetMerge(model, live, survivors) }),
         assetRename: (owner, array, index, newName) => applyStudioWrite(owner, { kind: 'asset', build: (live) => buildAssetRename(array, index, newName, live) }),
+        assetBulkRename: (owner, array, renames) => applyStudioWrite(owner, { kind: 'asset', build: (live) => buildAssetBulkRename(array, renames, live) }),
         assetInsert: (owner, array, tuples) => applyStudioWrite(owner, { kind: 'asset', build: (live) => buildAssetInsert(array, tuples, live) }),
         assetFolder: (owner, intent) => applyStudioWrite(owner, { kind: 'asset', build: (live) => buildFolderIntent(intent, live) }),
         portraitAdd(owner, path, chunks) {
