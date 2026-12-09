@@ -527,19 +527,41 @@ function resetLiveMarks(seg: string): void {
     for (const s of tracked) if (!s.disposed && isPersistable(s) && segOfSource(s) === seg) s.resetPersistMarks()
 }
 
-async function runPersist(source: PersistSource, given: PersistRow[] | null, seg: string): Promise<boolean> {
+/**
+ * What a persist did. `written` and `nothing-to-write` mean the page holds nothing more it could write for this store
+ * (a store may then be dropped); `not-persisted` means unwritten rows may remain, either deferred (`not-loaded`,
+ * `gated`: the request is remembered), in conflict with the folder, or failed.
+ */
+export type PersistOutcome =
+    | { kind: 'written' }
+    | { kind: 'nothing-to-write', reason: 'unpersistable' | 'disposed' | 'not-wanted' | 'clean' | 'unwritable' }
+    | { kind: 'not-persisted', reason: 'not-loaded' | 'gated' | 'foreign' | 'generation' | 'head-moved' | 'failed' }
+
+const NOT_LOADED: PersistOutcome = { kind: 'not-persisted', reason: 'not-loaded' }
+const GATED: PersistOutcome = { kind: 'not-persisted', reason: 'gated' }
+
+function nothing(reason: Extract<PersistOutcome, { kind: 'nothing-to-write' }>['reason']): PersistOutcome {
+    return { kind: 'nothing-to-write', reason }
+}
+
+/** Only deferred requests are remembered for a later drain; conflicts and failures are not. */
+function isDeferred(outcome: PersistOutcome): boolean {
+    return outcome.kind === 'not-persisted' && (outcome.reason === 'not-loaded' || outcome.reason === 'gated')
+}
+
+async function runPersist(source: PersistSource, given: PersistRow[] | null, seg: string): Promise<PersistOutcome> {
     const modelKey = source.modelKey
-    if (!isPersistable(source) || modelKey === null) return true
-    if (given === null && source.disposed) return true
-    if (!source.loaded) return false
+    if (!isPersistable(source) || modelKey === null) return nothing('unpersistable')
+    if (given === null && source.disposed) return nothing('disposed')
+    if (!source.loaded) return NOT_LOADED
     const gate = await openGate(true)
-    if (gate === 'skip') return true
-    if (gate === 'gated') return false
+    if (gate === 'skip') return nothing('not-wanted')
+    if (gate === 'gated') return GATED
     const store = gate.store
     const all = given ?? source.snapshot()
-    if (all.length === 0 || all.every((r) => r.seq > 0)) return true
+    if (all.length === 0 || all.every((r) => r.seq > 0)) return nothing('clean')
     const dim = all[0].vec.length
-    if (dim < 1 || dim > MAX_DIM) return true
+    if (dim < 1 || dim > MAX_DIM) return nothing('unwritable')
     const rows = all.filter((r) => r.vec.length === dim)
     const model = rawHash(modelKey)
     const folder = folderPrefix(seg)
@@ -550,9 +572,9 @@ async function runPersist(source: PersistSource, given: PersistRow[] | null, seg
     }
     const headBytes = (await store.read(headKey(seg))).bytes
     const cls = classifyHead(headBytes)
-    if (cls.kind === 'foreign') return true
+    if (cls.kind === 'foreign') return { kind: 'not-persisted', reason: 'foreign' }
     const head = cls.kind === 'readable' ? cls.head : null
-    if (head !== null && source.persistedG !== null && head.g !== source.persistedG) return true
+    if (head !== null && source.persistedG !== null && head.g !== source.persistedG) return { kind: 'not-persisted', reason: 'generation' }
     if (head === null && source.persistedG !== null) source.resetPersistMarks()
     const full = head === null || source.persistedG === null || head.model !== model || head.owner !== source.owner || head.chat !== source.chat || head.dim !== dim
     let compact = full
@@ -561,7 +583,7 @@ async function runPersist(source: PersistSource, given: PersistRow[] | null, seg
         compact = dead > rows.length || grammar.length > 2 * Math.ceil(rows.length / unitsPerChunk(dim)) + 8
     }
     const writeRows = compact ? rows : rows.filter((r) => r.seq === 0)
-    if (writeRows.length === 0) return true
+    if (writeRows.length === 0) return nothing('clean')
     let next = 1
     for (const n of head?.chunks ?? []) next = Math.max(next, n + 1)
     for (const n of grammar) next = Math.max(next, n + 1)
@@ -572,8 +594,8 @@ async function runPersist(source: PersistSource, given: PersistRow[] | null, seg
         written.push({ n: next, rows: group.rows })
         next++
     }
-    if (written.length === 0) return true
-    if (!sameBytes((await store.read(headKey(seg))).bytes, headBytes)) return true
+    if (written.length === 0) return nothing('unwritable')
+    if (!sameBytes((await store.read(headKey(seg))).bytes, headBytes)) return { kind: 'not-persisted', reason: 'head-moved' }
     const chunks = compact ? written.map((w) => w.n) : [...source.persistedChunks, ...written.map((w) => w.n)]
     const newHead: VectorHead = { f: MAGIC, v: 1, g: (head?.g ?? 0) + 1, w: (await databaseModule()).appVer, owner: source.owner, chat: source.chat, model, label: labelOf(modelKey), dim, chunks, at: Date.now() }
     await store.write(headKey(seg), encodeHead(newHead), 'unconditional')
@@ -591,7 +613,7 @@ async function runPersist(source: PersistSource, given: PersistRow[] | null, seg
     } catch (e) {
         console.warn('chromemory vector cleanup failed', e)
     }
-    return true
+    return { kind: 'written' }
 }
 
 /**
@@ -603,10 +625,29 @@ export function requestPersist(source: PersistSource, rows: PersistRow[] | null 
         if (!isPersistable(source)) return
         trackVectorSource(source)
         const seg = segOfSource(source)
-        void enqueue({ id: `persist:${seg}`, run: () => runPersist(source, rows, seg) })
+        void enqueue({ id: `persist:${seg}`, run: async () => !isDeferred(await runPersist(source, rows, seg)) })
     } catch {
         // Persistence is optional; the caller's work is unaffected.
     }
+}
+
+/**
+ * Queues a persist of a store's current rows on the shared chain and resolves with what it did. A request that
+ * cannot run yet is remembered like `requestPersist`'s. Never rejects; a throw reports `not-persisted: failed`.
+ */
+export async function persistWithOutcome(source: PersistSource): Promise<PersistOutcome> {
+    if (!isPersistable(source)) return nothing('unpersistable')
+    trackVectorSource(source)
+    const seg = segOfSource(source)
+    let out: PersistOutcome = { kind: 'not-persisted', reason: 'failed' }
+    await enqueue({
+        id: `persist:${seg}`,
+        run: async () => {
+            out = await runPersist(source, null, seg)
+            return !isDeferred(out)
+        },
+    })
+    return out
 }
 
 /**

@@ -4,7 +4,9 @@ import type { OpenAIChat } from '../../index.svelte'
 import { ChatUnitIndex, RARE_SHARE, recordKeysOf, type IndexedUnit, type Reconcile } from './chatIndex'
 import {
     DENSE_CHAT_CAP,
+    DENSE_EVICT_RETRY_MS,
     DENSE_LOAD_WAIT_MS,
+    DENSE_RELEASE_IDLE_MS,
     DenseStore,
     QUERY_TIMEOUT_MS,
     currentDensePause,
@@ -27,7 +29,7 @@ import { FIRST_MESSAGE_ID, firstRecordOf, priorUserRefs, recordOf, recordTextOf,
 import { readLtmSettings } from './settings'
 import { chroMemoryDiscarded, chroMemoryTrace } from './traceStore'
 import { UNIT_CHARS, splitRecord, type Piece } from './units'
-import { loadVectors, requestDeleteFolder, requestPersist, resetVectorPersistForTests, trackVectorSource } from './vectorPersist'
+import { loadVectors, persistWithOutcome, requestDeleteFolder, requestPersist, resetVectorPersistForTests, trackVectorSource, type PersistOutcome } from './vectorPersist'
 import { persistTargetOf } from '../../../chatDraftsModel'
 
 /** The most line texts the slot's count cache holds; it is cleared before a pack that could pass this. */
@@ -191,17 +193,158 @@ function denseStoreFor(chatKey: string, persist: { chaId: string, chatId: string
         startVectorLoad(store)
     }
     denseStores.set(chatKey, store)
-    while (denseStores.size > DENSE_CHAT_CAP) {
-        const oldest = denseStores.keys().next().value
-        if (oldest === undefined) break
-        const evicted = denseStores.get(oldest)
-        // The snapshot is taken before the dispose empties the store, so what it holds still persists.
-        if (evicted && evicted.hasUnpersisted()) requestPersist(evicted, evicted.snapshot())
-        evicted?.dispose()
-        prefetchOnly.delete(oldest)
-        denseStores.delete(oldest)
-    }
+    enforceCap(chatKey)
     return store
+}
+
+/**
+ * Residency of a chat's store: how many sends hold it and when it was last used. A record exists only for a held key
+ * or a key in `denseStores`. One timer per record ends in `fire`; a release persists first and drops the store only
+ * after the persist wrote or had nothing to write, in one synchronous block, so a send that arrives meanwhile reuses
+ * the live store and cancels the release.
+ */
+interface Residency {
+    holds: number
+    /** Bumped by every use; a release that started before a use does not complete. */
+    epoch: number
+    lastUse: number
+    /** The earliest time of the next attempt after a persist that did not complete. */
+    retryAt: number
+    /** Over the cap: released as soon as its persist completes, retried every `DENSE_EVICT_RETRY_MS`. */
+    evict: boolean
+    timer: ReturnType<typeof setTimeout> | null
+    /** A release attempt is awaiting its persist. */
+    releasing: boolean
+}
+
+const residency = new Map<string, Residency>()
+
+function clearTimer(rec: Residency): void {
+    if (rec.timer !== null) clearTimeout(rec.timer)
+    rec.timer = null
+}
+
+function residencyOf(key: string): Residency {
+    let rec = residency.get(key)
+    if (!rec) {
+        rec = { holds: 0, epoch: 0, lastUse: Date.now(), retryAt: 0, evict: false, timer: null, releasing: false }
+        residency.set(key, rec)
+    }
+    return rec
+}
+
+function dropResidency(key: string): void {
+    const rec = residency.get(key)
+    if (!rec) return
+    clearTimer(rec)
+    residency.delete(key)
+}
+
+/** The time of the first attempt: N after the later of the last use and the last vector write, never before `retryAt`. */
+function dueOf(rec: Residency, store: DenseStore): number {
+    if (rec.evict) return rec.retryAt
+    return Math.max(rec.lastUse + DENSE_RELEASE_IDLE_MS, store.lastWriteAt + DENSE_RELEASE_IDLE_MS, rec.retryAt)
+}
+
+function beginUse(key: string): Residency {
+    const rec = residencyOf(key)
+    rec.holds++
+    rec.epoch++
+    clearTimer(rec)
+    if (rec.evict) {
+        rec.evict = false
+        enforceCap(key)
+    }
+    return rec
+}
+
+/** Never throws. A discard may have replaced the record meanwhile: then only the current record is armed. */
+function endUse(key: string, rec: Residency): void {
+    try {
+        if (residency.get(key) === rec) {
+            rec.holds--
+            if (rec.holds === 0) rec.lastUse = Date.now()
+        }
+        arm(key)
+    } catch {
+        // Residency bookkeeping never fails a send.
+    }
+}
+
+function arm(key: string): void {
+    const rec = residency.get(key)
+    if (!rec) return
+    clearTimer(rec)
+    const store = denseStores.get(key)
+    if (!store) {
+        if (rec.holds === 0) residency.delete(key)
+        return
+    }
+    if (rec.holds > 0 || rec.releasing) return
+    // An unused prefetch is released only by its chat's exit.
+    if (prefetchOnly.has(key) && !rec.evict) return
+    rec.timer = setTimeout(() => fire(key, rec), Math.max(0, dueOf(rec, store) - Date.now()))
+}
+
+function fire(key: string, rec: Residency): void {
+    if (residency.get(key) !== rec) return
+    rec.timer = null
+    if (rec.holds > 0 || rec.releasing) return
+    const store = denseStores.get(key)
+    if (!store) {
+        residency.delete(key)
+        return
+    }
+    if (Date.now() < dueOf(rec, store)) {
+        arm(key)
+        return
+    }
+    void attempt(key, rec, store)
+}
+
+async function attempt(key: string, rec: Residency, store: DenseStore): Promise<void> {
+    const epoch = rec.epoch
+    const writes = store.writeCount
+    let outcome: PersistOutcome
+    if (!store.hasUnpersisted()) {
+        // Nothing to write, and no await: no send can slip in before the release below.
+        outcome = { kind: 'nothing-to-write', reason: 'clean' }
+    } else {
+        rec.releasing = true
+        outcome = await persistWithOutcome(store)
+        // A discard replaced or deleted the record and owns what is left.
+        if (residency.get(key) !== rec) return
+        rec.releasing = false
+    }
+    if (rec.epoch !== epoch || rec.holds > 0 || denseStores.get(key) !== store || store.disposed || store.writeCount !== writes) {
+        arm(key)
+        return
+    }
+    if (outcome.kind === 'written' || outcome.kind === 'nothing-to-write') {
+        denseStores.delete(key)
+        prefetchOnly.delete(key)
+        if (slot?.dense === store) slot.dense = null
+        store.dispose()
+        residency.delete(key)
+        return
+    }
+    rec.retryAt = Date.now() + (rec.evict ? DENSE_EVICT_RETRY_MS : DENSE_RELEASE_IDLE_MS)
+    arm(key)
+}
+
+/** Marks the oldest stores over the cap for release by the same timer; it never starts an attempt itself. */
+function enforceCap(requested: string): void {
+    let live = 0
+    for (const key of denseStores.keys()) if (!residency.get(key)?.evict) live++
+    for (const key of denseStores.keys()) {
+        if (live <= DENSE_CHAT_CAP) break
+        if (key === requested || residency.get(key)?.evict) continue
+        const rec = residencyOf(key)
+        rec.evict = true
+        rec.retryAt = Date.now()
+        arm(key)
+        live--
+    }
 }
 
 /** Chats whose store was opened by a prefetch and no send has used yet; only these are released by the chat's exit. */
@@ -239,6 +382,7 @@ export function releaseChroMemoryPrefetch(ownerId: string, chatId: string | unde
         if (store.hasUnpersisted()) requestPersist(store, store.snapshot())
         store.dispose()
         denseStores.delete(chatKey)
+        dropResidency(chatKey)
     } catch {
         // Nothing here may reach the UI.
     }
@@ -371,26 +515,32 @@ function publishTrace(trace: ChroMemoryTrace, measure: boolean): void {
  * the history is spliced the block is returned whatever fails afterwards.
  */
 async function runChroMemoryCore(input: ShadowInput, deps: ShadowDeps): Promise<CoreResult> {
-    const countCap = input.countVaries ? VARYING_COUNT_CAP : SHADOW_COUNT_CAP
-    const at = safeNow(deps)
-    const trace = blankTrace(input.chatKey, input.inject ? 'inject' : 'shadow', input.budgetTokens, countCap, at)
-    const state: { spliced: boolean, block: string | null } = { spliced: false, block: null }
-    if (input.hybridShadow) trace.dense = { state: 'off', reason: 'shadow-mode', vectors: 0, units: 0, queryMs: 0, ms: 0 }
+    // The chat's store is held for the whole core, so no idle release can take it from under the send.
+    const use = beginUse(input.chatKey)
     try {
-        const { before, kept } = input
-        const dropped = before.length - kept.length
-        if (kept.length > 0 && kept[0] !== before[dropped]) throw new Error('kept set is not a suffix')
-        if (dropped > 0) await shadowOver(input, deps, trace, dropped, countCap, state)
-    } catch (e) {
+        const countCap = input.countVaries ? VARYING_COUNT_CAP : SHADOW_COUNT_CAP
+        const at = safeNow(deps)
+        const trace = blankTrace(input.chatKey, input.inject ? 'inject' : 'shadow', input.budgetTokens, countCap, at)
+        const state: { spliced: boolean, block: string | null } = { spliced: false, block: null }
+        if (input.hybridShadow) trace.dense = { state: 'off', reason: 'shadow-mode', vectors: 0, units: 0, queryMs: 0, ms: 0 }
         try {
-            trace.outcome = 'error'
-            trace.error = messageOf(e)
-        } catch {
-            // The result below is already decided.
+            const { before, kept } = input
+            const dropped = before.length - kept.length
+            if (kept.length > 0 && kept[0] !== before[dropped]) throw new Error('kept set is not a suffix')
+            if (dropped > 0) await shadowOver(input, deps, trace, dropped, countCap, state)
+        } catch (e) {
+            try {
+                trace.outcome = 'error'
+                trace.error = messageOf(e)
+            } catch {
+                // The result below is already decided.
+            }
         }
+        trace.ms = Math.max(0, safeNow(deps) - at)
+        return { trace, block: state.spliced ? state.block : null }
+    } finally {
+        endUse(input.chatKey, use)
     }
-    trace.ms = Math.max(0, safeNow(deps) - at)
-    return { trace, block: state.spliced ? state.block : null }
 }
 
 /** The engine core, published; returns the published trace. */
@@ -763,6 +913,7 @@ export function markChroMemoryDroppedAtRecheck(chatKey: string): void {
  */
 export function discardChroMemoryIndex(chatKey: string): void {
     if (slot && slot.index.chatKey === chatKey) slot = null
+    dropResidency(chatKey)
     prefetchOnly.delete(chatKey)
     const store = denseStores.get(chatKey)
     if (store) {
@@ -783,6 +934,8 @@ export function resetChroMemoryShadowForTests(): void {
     for (const store of denseStores.values()) store.dispose()
     denseStores.clear()
     prefetchOnly.clear()
+    for (const rec of residency.values()) clearTimer(rec)
+    residency.clear()
     resetDensePauseForTests()
     resetDenseIndexerForTests()
     resetVectorPersistForTests()
@@ -793,4 +946,9 @@ export function resetChroMemoryShadowForTests(): void {
 
 export function shadowLineCacheSizeForTests(): number {
     return slot?.lineCache.size ?? 0
+}
+
+/** The chat keys that hold a store, oldest first. */
+export function denseStoreKeysForTests(): string[] {
+    return [...denseStores.keys()]
 }
