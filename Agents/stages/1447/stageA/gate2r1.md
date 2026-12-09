@@ -1,0 +1,75 @@
+[REJECT]
+
+# #1447 Stage A, Gate 2 round 1 (opus-reviewer, fresh), [workflow-dispatch:1447a-g2r1]
+
+## Summary
+
+Changed contract: the security boundary of the pure-script sandbox (MC-9730 time bound by terminate, MC-9731 hard 32 MiB counted heap and 128 MiB linear memory in one sandbox allocator, MC-9737 replaceable host, I5/I6/I13/I14/I-A of stageA-plan.md).
+
+The implementation matches the plan and the 12-item checklist closely, the targeted suite passes (182/182), four scratch mutants of my own were each killed by the intended test, a normal production build into scratch passes `check:dist`, and the Worker chunk holds no app module. One SUBSTANTIVE defect, executed: the bounded allocator reads Lua's `size_t` arguments as signed i32, so a single request of 2 GiB or more (reachable from a script with one multi-operand `..`) skips `growthRefusal` entirely and goes to dlmalloc. Today the call still ends `memory-cap`, but only because wasmoon 1.16.0's emscripten heap limit is exactly 2 GiB; the sandbox's own bound is bypassed (refusedHeap 0, refusedLinear 0, emscripten logs "Cannot enlarge memory, requested 2236692424 bytes"). The fix is two lines plus one stub row; I verified it in a scratch copy (suite green, the same probe then refuses by the heap bound). Everything else is EDITORIAL.
+
+Snapshot: worktree C:/Projects/RisuAI/.claude/worktrees/1447-stage-a, HEAD 2afae710e, tracked diff identical to stageA-tracked.diff (Compare-Object count 0); all 15 `src/ts/process/mcp/script/**` files and 7 of 9 harness files match stageA-hashes.txt. `Agents/Tools/lua-worker/README.md` and `pc-run.mjs` changed at 10:02:12 after the hash list (09:58:36), presumably by the concurrent P1 work; I reviewed their current content, and they are CI-skipped harness, not application code.
+
+## Findings
+
+1. SUBSTANTIVE, fix-in-this-PR, plan-level: no (plan section 2 "Allocator"; implementation defect against I6). Contract: MC-9731 / I6 "one sandbox allocator refuses a growing request that would take the counted heap past 32 MiB". The allocator callback is registered with `addFunction(fn, 'iiiii')`, so wasm passes `osize`/`nsize` (C `size_t`, unsigned) as signed JavaScript numbers. In `installBoundedAllocator` (src/ts/process/mcp/script/scriptSandbox.ts:132-157) a request of 2^31 bytes or more arrives with `nsize < 0`, so `delta = nsize` is negative, the `if (delta > 0)` refusal block (scriptSandbox.ts:142) is skipped, and `mod._realloc(ptr, blockClass(nsize))` (scriptSandbox.ts:153; `blockClass` returns the negative input unchanged because it is `< 4096`, scriptSandbox.ts:103) hands dlmalloc the full unsigned size. Reachable from a script: Lua 5.4's `luaV_concat` allows a total of up to `MAX_SIZE` = 2^32-1 on wasm32 and allocates the result once, so `local s = string.rep('x', 15*1048576) local r = s..s..(140 operands) return #r` issues one ~2.05 GiB request.
+   - Executed (probe.mjs against the worktree source, Node 24.19.0, wasmoon 1.16.0): reply `memory` but `refusedHeap 0, refusedLinear 0`, and emscripten printed `Cannot enlarge memory, requested 2236692424 bytes, but the limit is 2147483648 bytes!`. The same script with 120 operands (< 2^31) shows `refusedHeap 2` (the sandbox refused it). So for this request class the bound is held by wasmoon's heap maximum (index.js:1353, `if(2147483648<a)return ... !1`), not by the sandbox; a wasmoon build with a larger `MAXIMUM_MEMORY` would grow linear memory past 128 MiB, and no test would notice (A4(b)/(d) never issue such a request).
+   - Fix (verified in scratch copy mut/FIX-unsigned-sizes): at the top of `fn`, `const osize = osizeRaw >>> 0` and `const nsize = nsizeRaw >>> 0`. With it, the 140-operand probe ends `memory` with `refusedHeap 2` and no dlmalloc growth attempt, and 5 test files / 158 tests pass. Required reproducer: an A14(4) stub row `fn(0, 0, 4, -2147483631)` (the i32 form of 2 GiB + 17) expecting `0`, `refusedHeap === 1` and no `_realloc` call; it fails on the current code (the stub's `_realloc` is called and returns 8192) and passes after. Optionally an A4 in-process leg with the concat source asserting `refusedHeap >= 1`.
+   - After the fix `blockClass` can see `n >= 2^31` only for a granted request, which the 32 MiB heap rule already excludes; a one-line comment on the unsigned conversion is enough (state the invariant, no history).
+
+2. EDITORIAL, known-limitation. The 1 MiB input ceiling (checklist item 3; `requestProblem`, scriptSandbox.ts:188-216) counts the source and string values but not argument key names, and `lua.lua_setfield(L, -2, key)` (scriptSandbox.ts:328) copies the key through wasmoon's `ccall` string conversion onto the emscripten stack (`stackAlloc`, index.js:1376). Executed (keyprobe.mjs): keys up to about 1 048 339 bytes work; at about 1 049 023 bytes the call throws `RuntimeError: memory access out of bounds`, which the Worker shell maps to `unavailable`. The stack sits below the heap (first `_malloc` at 1 083 944), so the overflow traps rather than corrupting memory. No bound is lost; worth one line in the PR body, or count key bytes into the same ceiling.
+
+3. EDITORIAL, fix-in-this-PR is not required (wording). Stale comment after the section 7 stop rule: scriptSandbox.ts:54 says "the measurement Worker passes only `onMemory`", but `scriptMeasure.worker.ts` no longer exists; `onMemory` is now used only by tests. Reword to "Test-only seams: the production Worker shell never passes them."
+
+4. EDITORIAL, known-limitation. `createScriptHost.run` (scriptHost.ts:187-195) adds an `abort` listener that is never removed when the call finishes. With a long-lived signal, each finished job (its request, up to about 1 MiB of source and arguments) stays reachable until the signal aborts or is collected. Remove the listener in `finish`, or note that C1 passes a per-call signal.
+
+5. EDITORIAL, known-limitation. A `portFactory` that throws (not the production one: `createScriptWorkerPort` catches construction failure, scriptHost.ts:77-82) leaves `busy` true and stalls the host. Only test or MEASURE factories could throw, and scriptMeasure.ts wraps the production factory, so no production path reaches it.
+
+6. EDITORIAL, record for the stage handoff (checklist item 5, F5). The expectation that Vite 8.3.5 drops dead worker bundles is refuted: a normal build emits `assets/script.worker-C_YvkBis.js` (115 616 B) even though no other emitted asset references it (grep over dist found no referrer), as it emitted `scriptMeasure.worker-*.js` before the stop rule (build.out/checkdist.out in the review folder). The stop rule was applied correctly. The cross-stage note for C1's C11(a) (match by entry name `script.worker-*.js`) therefore stands.
+
+Rebuttals from a previous round: none (round 1).
+
+## Failure scenarios from the brief
+
+- (1) Time: `start` (scriptHost.ts:138-177) calls `portFactory()` (Worker construction) and then sets the single `timeMs` timer before `listen`/`post`; start-up counts. `finish` is guarded by `ended`, so terminate runs exactly once per port (zero for a null port), and each job builds a new port. T1 executes shapes A, B, C' and D at 1500 ms over real `worker_threads`, each `time-cap` with one terminate and the thread exiting. No Lua on the main thread: scriptHost.ts imports `./scriptSandbox` as types only, and scriptMeasure.ts imports only scriptHost (A11(e), executed). Not falsified. A queued call's time starts at its own spawn, as the plan requires.
+- (2) Allocator: installed immediately after `createEngine` (scriptSandbox.ts:241-247), and a null result returns before any Lua runs (A5(c)). Shrinks and frees are never refused (A14(4)). The count stays in Lua sizes (A5(a) exact equality). `blockClass >= n` for every positive i32 below 2^31. NaN or missing caps are refused before `createEngine` (glue test legs; mutant MB killed). Inputs are at most 1 MiB, against a 16 MiB initial memory. FALSIFIED for requests of 2^31 bytes or more: Finding 1.
+- (3) Closure and messages: the normal build's `script.worker-*.js` has 0 hits for localStorage, indexedDB, DBState, `__TAURI`, tauri, keystore, consent and `import(`; its fetch/XHR/importScripts text is the emscripten loader, and the only asset it names is `glue-Dlydm7r2.wasm`. The host posts exactly five fields, with the three caps (A10 F2 leg; mutant MD killed). Replies: `text` is capped by `capResult` at a fixed 64 KiB regardless of `caps.resultBytes` (serverToolText.ts:129-131); `detail` is clipped to 1000 code points; reads are bounded to 4096 B (error), 64 B (type name) and resultBytes + 4. `args`/`schema` cross as given, so any extra nested schema fields cross too; the plan bounds only the top-level fields and the Worker validates args against the schema. Not falsified.
+- (4) Replaceability: consumers see `ScriptHost`, `ScriptRunRequest` and `ScriptRunResult`; `ScriptWorkerPort` and `createScriptWorkerPort` are the v1 implementation's seam. Not falsified.
+- (5) MEASURE: the normal build into scratch passes `checkReleaseDist` (795 files, no markers), with no `scriptMeasure.worker` chunk. The marker `__risuScriptMeasure` is a property name the minifier keeps, and the A12 synthetic-dist leg shows the check exits 1 with it. Not falsified.
+- (6) Stage A boundary: `git diff --name-only` lists only maintenance.ts and checkReleaseDist.mjs. Neither forbidden file list (database.svelte.ts, bootstrap.ts, bootDispatch.ts, rtb/sealed/restore, vite.config.ts, ci.yml, locales) is touched. Both edited files keep CRLF; the new files are LF. Not falsified.
+
+## Checklist (checklist.md items 1-12) against the diff
+
+1 yes (scan bans `(?<!_)lua_tolstring\(`; dynamic `import(`/`require(` counted; host imports the sandbox as types only). 2 yes (extra `apiKey` and `caps.extra`; mutant MD killed). 3 yes for source and values; keys excluded (Finding 2). 4 yes ("one running Worker per host instance", one module-level host required of C1; `runWithMemory` removed by the stop rule). 5 the stop rule was applied; the observation needs recording (Finding 6). 6 yes (`\u` escapes; scan test; my scan: 0 invisible characters in 24 files). 7 yes (README labels). 8 yes (`cut = len > limit || capped !== text`). 9 yes (comments plus the scan test; Node type stripping loads both files in T1). 10 yes (C-1 A3 types; C' shape; C-4 not applied, A12 names maintenance.ts only). 11 yes (24 validation legs, LuaFactory never constructed; mutant MB killed). 12 yes.
+
+Tests are meaningful: each of my four mutants failed exactly the intended rows. Comments state invariants, with no history or repository line numbers (grep for `.ts:N`, "previously", "no longer", MC/F/M ids: 0 hits) apart from Finding 3. There is no lazy `any`. `unknown` appears only at the message and request boundaries, followed by narrowing. The casts `value as string`/`as number` in `runLoaded` follow `requestProblem` validation, and `lua.module as SandboxModule` is the plan's typing. Lua 5.4 maps `error('not enough memory', 0)` to LUA_ERRMEM in `lua_error` (executed: `memory`), consistent with plan N9.
+
+## Evidence
+
+All runs on Windows 11, Node v24.19.0, wasmoon 1.16.0 (node_modules/.pnpm/wasmoon@1.16.0), worktree snapshot as in Summary.
+
+- `node node_modules/vitest/vitest.mjs run src/ts/process/mcp/script` (in the worktree): EXIT 0, 8 files, 182 tests passed (g2scratch/vitest-folder.out).
+- `node probe.mjs <worktree script dir> misc`: EXIT 0. `error('not enough memory',0)` gives `memory`; `xpcall` handler error gives ok "error in error handling"; `<close>` works; the string metatable has 9 keys (`__index` plus the 8 string-arithmetic metamethods) and `__index` 13 members; a table result is `bad-result table` (misc.out).
+- `node probe.mjs <worktree script dir> concat`: EXIT 0, Finding 1 numbers (concat.out).
+- `node probe.mjs <worktree script dir> keys` and `node keyprobe.mjs`: EXIT 0, Finding 2 numbers (keys.out, keyprobe.out).
+- `node node_modules/vite/bin/vite.js build --outDir <g2scratch>\dist --emptyOutDir` (repo vite.config.ts, no VITE_RISU_MEASURE): BUILD EXIT 0; `node util/checkReleaseDist.mjs <g2scratch>\dist`: "OK, 795 files scanned ... no forbidden markers", EXIT 0. `git status --short` afterwards: unchanged (2 M, 2 ??).
+- Mutants (mutants.ps1; scratch copies of the script folder plus serverToolText.ts and mcplib.ts, with a junction to the worktree node_modules and a minimal vitest config; the worktree was not mutated):
+  - control: EXIT 0, 104/104.
+  - MA (the host skips terminate on an ok ending): EXIT 1. Killed by A10 "a done reply ... one terminate", "reply after the ending ... nothing terminates twice", "one Worker at a time", and T1 "a script runs and its result crosses the thread".
+  - MB (`isPositiveInteger` accepts any number): EXIT 1. Killed by the glue legs: heap cap NaN, linear cap zero, result cap negative, result cap fraction.
+  - MC (heap rule `>=`): EXIT 1. Killed by the A14(2) rows at exactly 32 MiB (three rows).
+  - MD (the host spreads the request into `post`): EXIT 1. Killed by the A10 five-fields leg.
+  - In the mutant runs, two scriptMeasure.test.ts legs ("only caller ... maintenance.ts", "a build without it passes") also fail in every scratch copy, because the copy has no `src/ts/storage` or `util/`. These are environment artifacts, not kills.
+  - FIX-unsigned-sizes (Finding 1 remedy): EXIT 0, 5 files, 158 tests. `probe.mjs <fix copy> concat`: `refusedHeap 2`, no "Cannot enlarge memory" line (concat-fix.out).
+- Hash check: Get-FileHash SHA256 prefix against stageA-hashes.txt gives 2 mismatches (README.md, pc-run.mjs; see Summary). Tracked diff: identical.
+- `$env:NODE_OPTIONS='--max-old-space-size=8192'; node node_modules/svelte-check/bin/svelte-check --tsconfig ./tsconfig.json --threshold error` (worktree): EXIT 0, "COMPLETED 11021 FILES 0 ERRORS 6 WARNINGS 4 FILES_WITH_PROBLEMS" (svelte-check.out; warnings not enumerated).
+
+## Open items
+
+- Finding 1 needs the two-line fix and the A14(4) reproducer row (red on the current code, green after). Gate 2 remediation is then a targeted check of that diff.
+- Record in the stage handoff: Vite emits the unreferenced `script.worker-*.js` in a normal build (Finding 6), and D-pre is still owed (C-4).
+- P1 and the device rows are not judged here. The current pc-run.mjs fails non-loopback requests only where `Fetch.enable` succeeds on a Worker session; where it is rejected, Worker requests are only observed (`observedOutside`). Whoever judges P1 should check that the glue leg and the zero-outside-requests leg treat an observed outside request as a failure.
+
+## Artifacts (all outside the repository)
+
+C:\Users\yor42\AppData\Local\Temp\risu-b715\1447a\g2scratch\: probe.mjs, keyprobe.mjs, mutants.ps1, vitest-folder.out, misc.out, concat.out, concat-fix.out, keys.out, keyprobe.out, build.out, dist\ (normal build output), tracked-now.diff, svelte-check.out, mut\{control,MA-ok-skips-terminate,MB-caps-any-number,MC-heap-ge,MD-post-spread,FIX-unsigned-sizes}\ (each with a `node_modules` junction to the worktree's node_modules; remove only the junction link, never recursively through it) and mut\*.out.
