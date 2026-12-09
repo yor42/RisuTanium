@@ -4128,7 +4128,16 @@ export const languageKorean = {
         "importFromLorebookDone": (count: number) => `요약본 ${count}개를 추가했습니다.`,
         "exportToLorebookNothing": "내보낼 새 항목이 없습니다. 요약본이 없거나, 모든 요약본이 이미 이 채팅의 로어북에 있습니다.",
         "importFromLorebookNothing": "가져올 새 항목이 없습니다. 이 채팅의 로어북에 이미 요약본이 된 항목을 제외하고 텍스트가 있는 항목이 없습니다.",
-        "lorebookEntryComment": "HypaV3 요약본 #{index}"
+        "lorebookEntryComment": "HypaV3 요약본 #{index}",
+        "keepNewestLabel": "최신 요약본만 남기기",
+        "keepNewestPrompt": "최신 요약본을 몇 개 남길까요? 별표 표시한 요약본은 항상 남습니다.",
+        "keepNewestInvalid": "1 이상의 정수를 입력하세요.",
+        "keepNewestNothing": "삭제할 요약본이 없습니다.",
+        "keepNewestConfirm": (removed: number, kept: number, starred: number) => `오래된 요약본 ${removed}개를 삭제할까요? ${kept}개가 남습니다${starred > 0 ? `(오래되었지만 별표 표시한 ${starred}개 포함)` : ''}. 삭제 직후에는 되돌릴 수 있습니다.`,
+        "keepNewestChanged": "선택하는 동안 요약본이 바뀌어서 아무것도 삭제하지 않았습니다.",
+        "keepNewestDone": (count: number) => `요약본 ${count}개를 삭제했습니다.`,
+        "keepNewestUndone": (count: number) => `요약본 ${count}개를 되돌렸습니다.`,
+        "keepNewestUndoRefused": "되돌릴 수 없습니다. 그 사이 요약본이 바뀌었습니다."
     },
     "bulkEnabling": "한번에 로어북 활성화 버튼",
     "showTranslationLoading": "번역 로딩 보이기",

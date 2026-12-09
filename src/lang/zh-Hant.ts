@@ -4173,7 +4173,16 @@ export const languageChineseTraditional = {
         "importFromLorebookDone": (count: number) => `已加入 ${count} 份摘要。`,
         "exportToLorebookNothing": "沒有可匯出的新內容：沒有摘要，或每份摘要都已在此聊天的 Lorebook 中。",
         "importFromLorebookNothing": "沒有可匯入的新內容：此聊天的 Lorebook 中沒有含有文字且尚未成為摘要的條目。",
-        "lorebookEntryComment": "HypaV3 摘要 #{index}"
+        "lorebookEntryComment": "HypaV3 摘要 #{index}",
+        "keepNewestLabel": "只保留最新的摘要",
+        "keepNewestPrompt": "要保留幾份最新的摘要？加星號的摘要一律保留。",
+        "keepNewestInvalid": "請輸入 1 以上的整數。",
+        "keepNewestNothing": "沒有可刪除的摘要。",
+        "keepNewestConfirm": (removed: number, kept: number, starred: number) => `刪除 ${removed} 份較舊的摘要？會保留 ${kept} 份${starred > 0 ? `（包含 ${starred} 份較舊但加了星號的）` : ''}。刪除後可立即復原。`,
+        "keepNewestChanged": "你選擇期間摘要已有變動，因此沒有刪除任何內容。",
+        "keepNewestDone": (count: number) => `已刪除 ${count} 份摘要。`,
+        "keepNewestUndone": (count: number) => `已還原 ${count} 份摘要。`,
+        "keepNewestUndoRefused": "無法復原：摘要在這段期間已有變動。"
     },
     "bulkEnabling": "Lorebook 批次啟用",
     "showTranslationLoading": "顯示「翻譯中」提示",

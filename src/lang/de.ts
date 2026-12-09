@@ -4133,7 +4133,16 @@ export const languageGerman = {
         "importFromLorebookDone": (count: number) => count === 1 ? "1 Zusammenfassung wurde hinzugefügt." : `${count} Zusammenfassungen wurden hinzugefügt.`,
         "exportToLorebookNothing": "Nichts Neues zu exportieren: Es gibt keine Zusammenfassungen, oder jede Zusammenfassung ist bereits im Lore-Buch dieses Chats.",
         "importFromLorebookNothing": "Nichts Neues zu importieren: Das Lore-Buch dieses Chats enthält keine Einträge mit Text, die nicht bereits Zusammenfassungen sind.",
-        "lorebookEntryComment": "HypaV3-Zusammenfassung #{index}"
+        "lorebookEntryComment": "HypaV3-Zusammenfassung #{index}",
+        "keepNewestLabel": "Nur die neuesten Zusammenfassungen behalten",
+        "keepNewestPrompt": "Wie viele der neuesten Zusammenfassungen sollen bleiben? Mit Stern markierte bleiben immer.",
+        "keepNewestInvalid": "Gib eine ganze Zahl ab 1 ein.",
+        "keepNewestNothing": "Keine Zusammenfassungen zu entfernen.",
+        "keepNewestConfirm": (removed: number, kept: number, starred: number) => `${removed === 1 ? '1 ältere Zusammenfassung' : `${removed} ältere Zusammenfassungen`} entfernen? ${kept} bleiben${starred > 0 ? `, darunter ${starred} ältere mit Stern` : ''}. Danach kannst du es rückgängig machen.`,
+        "keepNewestChanged": "Die Zusammenfassungen haben sich geändert, während du entschieden hast. Es wurde nichts entfernt.",
+        "keepNewestDone": (count: number) => count === 1 ? "1 Zusammenfassung entfernt." : `${count} Zusammenfassungen entfernt.`,
+        "keepNewestUndone": (count: number) => count === 1 ? "1 Zusammenfassung zurückgelegt." : `${count} Zusammenfassungen zurückgelegt.`,
+        "keepNewestUndoRefused": "Rückgängig nicht möglich: Die Zusammenfassungen haben sich inzwischen geändert."
     },
     "bulkEnabling": "Lorebook-Massenaktivierung",
     "showTranslationLoading": "Übersetzungsladen anzeigen",

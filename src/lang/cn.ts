@@ -4127,7 +4127,16 @@ export const languageChinese = {
         "importFromLorebookDone": (count: number) => `已添加 ${count} 条总结。`,
         "exportToLorebookNothing": "没有可导出的新内容：没有总结，或每条总结都已在此聊天的世界书中。",
         "importFromLorebookNothing": "没有可导入的新内容：此聊天的世界书中没有包含文本且尚未成为总结的条目。",
-        "lorebookEntryComment": "HypaV3 总结 #{index}"
+        "lorebookEntryComment": "HypaV3 总结 #{index}",
+        "keepNewestLabel": "只保留最新的总结",
+        "keepNewestPrompt": "要保留多少条最新的总结？加星标的总结始终保留。",
+        "keepNewestInvalid": "请输入不小于 1 的整数。",
+        "keepNewestNothing": "没有可删除的总结。",
+        "keepNewestConfirm": (removed: number, kept: number, starred: number) => `删除 ${removed} 条较旧的总结？将保留 ${kept} 条${starred > 0 ? `（包括 ${starred} 条较旧但加了星标的）` : ''}。删除后可立即撤销。`,
+        "keepNewestChanged": "你选择期间总结已发生变化，因此没有删除任何内容。",
+        "keepNewestDone": (count: number) => `已删除 ${count} 条总结。`,
+        "keepNewestUndone": (count: number) => `已恢复 ${count} 条总结。`,
+        "keepNewestUndoRefused": "无法撤销：总结在此期间已发生变化。"
     },
     "bulkEnabling": "批量启用世界书",
     "showTranslationLoading": "显示翻译加载中",
