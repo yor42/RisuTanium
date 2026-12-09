@@ -160,7 +160,8 @@ export interface Store2Backend {
      * `PUT_UNITS_MAX` units, or more than `PUT_UNITS_MAX_BYTES` of summed bytes, is a `RangeError` before any write. The
      * bytes are copied before the first await. Units are written in order and never overwrite. `flushed` is `true` only
      * when the store said so. After the first outcome that is not `written` with `flushed === true`, every later outcome
-     * is `skipped`, so the written units are an in-order prefix.
+     * is `skipped`, so the written units are an in-order prefix. (The native Linux/Android routine reports a batch it
+     * abandoned before or during renaming as `failed` for the units it did not write; the page stops at the first such outcome.)
      *
      * A rejection (always a `Store2BackendError`) means the outcome of every unit is unknown. The step is not atomic:
      * written units stay, named by no commit.

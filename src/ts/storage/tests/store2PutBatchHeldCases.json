@@ -1,0 +1,913 @@
+{
+ "stepTraces": {
+  "description": "Ordered durability steps of one put_store2_units_b64 call on the held routine (the shipped routine where the writeback kick is usable), per fault case. Rust asserts its recorded trace equals every entry (verifiedBy \"rust\"). Same entry fields as store2PutBatchCases.json stepTraces, with these ops: is_file, create_held (a temp written without any flush and kept open; carries the temp as \"<dir>/<tmp>\"), kick (a writeback kick of one held file; carries its temp; it covers no data), sync_held (the one flush of the whole set of held files, issued concurrently; it carries the first temp; it makes the data of every held temp created before it durable), rename, sync_dir, remove. fault may also carry errno (what an injected kick failure returns) and index (which file of the set a sync_held fault fails). Coverage: a rename may follow only a sync_held that came after every create_held; a sync_dir makes durable the entries of that directory. A call may reply only after the last step. This file has no TypeScript replay: the reply of a batch abandoned before its renames differs from the plain routine's (every unit reports an error, and the page parser accepts that), and the held order is proven in Rust (R-CS and the crash-state checker).",
+  "entries": [
+   {
+    "name": "held_three_units_existing_dir",
+    "mode": "held",
+    "verifiedBy": "rust",
+    "why": "three units: staged unflushed and held, one kick each, one flush of the whole set, then the renames behind a second present check, one directory flush",
+    "units": [
+     "store2/a",
+     "store2/b",
+     "store2/c"
+    ],
+    "outcomes": [
+     {
+      "k": "ok",
+      "flushed": true
+     },
+     {
+      "k": "ok",
+      "flushed": true
+     },
+     {
+      "k": "ok",
+      "flushed": true
+     }
+    ],
+    "steps": [
+     {
+      "op": "is_file",
+      "path": "store2/a"
+     },
+     {
+      "op": "create_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/b"
+     },
+     {
+      "op": "create_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/c"
+     },
+     {
+      "op": "create_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "kick",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "kick",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "kick",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "sync_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/a"
+     },
+     {
+      "op": "rename",
+      "path": "store2/a"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/b"
+     },
+     {
+      "op": "rename",
+      "path": "store2/b"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/c"
+     },
+     {
+      "op": "rename",
+      "path": "store2/c"
+     },
+     {
+      "op": "sync_dir",
+      "path": "store2"
+     }
+    ]
+   },
+   {
+    "name": "held_three_units_fresh_store2",
+    "mode": "held",
+    "verifiedBy": "rust",
+    "why": "store2 does not exist: its entry in the data root is flushed after the directory flush",
+    "units": [
+     "store2/a",
+     "store2/b",
+     "store2/c"
+    ],
+    "freshStore2": true,
+    "outcomes": [
+     {
+      "k": "ok",
+      "flushed": true
+     },
+     {
+      "k": "ok",
+      "flushed": true
+     },
+     {
+      "k": "ok",
+      "flushed": true
+     }
+    ],
+    "steps": [
+     {
+      "op": "is_file",
+      "path": "store2/a"
+     },
+     {
+      "op": "create_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/b"
+     },
+     {
+      "op": "create_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/c"
+     },
+     {
+      "op": "create_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "kick",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "kick",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "kick",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "sync_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/a"
+     },
+     {
+      "op": "rename",
+      "path": "store2/a"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/b"
+     },
+     {
+      "op": "rename",
+      "path": "store2/b"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/c"
+     },
+     {
+      "op": "rename",
+      "path": "store2/c"
+     },
+     {
+      "op": "sync_dir",
+      "path": "store2"
+     },
+     {
+      "op": "sync_dir",
+      "path": "."
+     }
+    ]
+   },
+   {
+    "name": "held_write_fails",
+    "mode": "held",
+    "verifiedBy": "rust",
+    "why": "unit 2 cannot be written: the failed cut temp and the first temp are removed, every unit reports the cause, nothing is renamed",
+    "units": [
+     "store2/a",
+     "store2/b",
+     "store2/c"
+    ],
+    "fault": {
+     "step": "create_held",
+     "nth": 2
+    },
+    "outcomes": [
+     {
+      "k": "error"
+     },
+     {
+      "k": "error"
+     },
+     {
+      "k": "error"
+     }
+    ],
+    "steps": [
+     {
+      "op": "is_file",
+      "path": "store2/a"
+     },
+     {
+      "op": "create_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/b"
+     },
+     {
+      "op": "create_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "remove",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "remove",
+      "path": "store2/<tmp>"
+     }
+    ]
+   },
+   {
+    "name": "held_kick_fails",
+    "mode": "held",
+    "verifiedBy": "rust",
+    "why": "a kick fails with an error that is not ENOSYS or EPERM: no flush, no rename, every temp removed",
+    "units": [
+     "store2/a",
+     "store2/b",
+     "store2/c"
+    ],
+    "fault": {
+     "step": "kick",
+     "nth": 2,
+     "errno": 5
+    },
+    "outcomes": [
+     {
+      "k": "error"
+     },
+     {
+      "k": "error"
+     },
+     {
+      "k": "error"
+     }
+    ],
+    "steps": [
+     {
+      "op": "is_file",
+      "path": "store2/a"
+     },
+     {
+      "op": "create_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/b"
+     },
+     {
+      "op": "create_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/c"
+     },
+     {
+      "op": "create_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "kick",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "kick",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "remove",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "remove",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "remove",
+      "path": "store2/<tmp>"
+     }
+    ]
+   },
+   {
+    "name": "held_fsync_fails_middle",
+    "mode": "held",
+    "verifiedBy": "rust",
+    "why": "the flush of the middle file fails: no rename, every temp removed",
+    "units": [
+     "store2/a",
+     "store2/b",
+     "store2/c"
+    ],
+    "fault": {
+     "step": "sync_held",
+     "nth": 1,
+     "index": 1
+    },
+    "outcomes": [
+     {
+      "k": "error"
+     },
+     {
+      "k": "error"
+     },
+     {
+      "k": "error"
+     }
+    ],
+    "steps": [
+     {
+      "op": "is_file",
+      "path": "store2/a"
+     },
+     {
+      "op": "create_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/b"
+     },
+     {
+      "op": "create_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/c"
+     },
+     {
+      "op": "create_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "kick",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "kick",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "kick",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "sync_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "remove",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "remove",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "remove",
+      "path": "store2/<tmp>"
+     }
+    ]
+   },
+   {
+    "name": "held_fsync_fails_last",
+    "mode": "held",
+    "verifiedBy": "rust",
+    "why": "the flush of the last file fails: no rename, every temp removed",
+    "units": [
+     "store2/a",
+     "store2/b",
+     "store2/c"
+    ],
+    "fault": {
+     "step": "sync_held",
+     "nth": 1,
+     "index": 2
+    },
+    "outcomes": [
+     {
+      "k": "error"
+     },
+     {
+      "k": "error"
+     },
+     {
+      "k": "error"
+     }
+    ],
+    "steps": [
+     {
+      "op": "is_file",
+      "path": "store2/a"
+     },
+     {
+      "op": "create_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/b"
+     },
+     {
+      "op": "create_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/c"
+     },
+     {
+      "op": "create_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "kick",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "kick",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "kick",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "sync_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "remove",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "remove",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "remove",
+      "path": "store2/<tmp>"
+     }
+    ]
+   },
+   {
+    "name": "held_existing_target",
+    "mode": "held",
+    "verifiedBy": "rust",
+    "why": "unit b exists: nothing for it is written, the temp of unit a is removed, no rename",
+    "units": [
+     "store2/a",
+     "store2/b",
+     "store2/c"
+    ],
+    "existing": [
+     "store2/b"
+    ],
+    "outcomes": [
+     {
+      "k": "error"
+     },
+     {
+      "k": "exists"
+     },
+     {
+      "k": "error"
+     }
+    ],
+    "steps": [
+     {
+      "op": "is_file",
+      "path": "store2/a"
+     },
+     {
+      "op": "create_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/b"
+     },
+     {
+      "op": "remove",
+      "path": "store2/<tmp>"
+     }
+    ]
+   },
+   {
+    "name": "held_second_present_check_fails",
+    "mode": "held",
+    "verifiedBy": "rust",
+    "why": "the second present check of unit b errors: unit a stays renamed and its directory is flushed, the temps of b and c are removed",
+    "units": [
+     "store2/a",
+     "store2/b",
+     "store2/c"
+    ],
+    "fault": {
+     "step": "is_file",
+     "nth": 5
+    },
+    "outcomes": [
+     {
+      "k": "ok",
+      "flushed": true
+     },
+     {
+      "k": "error"
+     },
+     {
+      "k": "error"
+     }
+    ],
+    "steps": [
+     {
+      "op": "is_file",
+      "path": "store2/a"
+     },
+     {
+      "op": "create_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/b"
+     },
+     {
+      "op": "create_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/c"
+     },
+     {
+      "op": "create_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "kick",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "kick",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "kick",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "sync_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/a"
+     },
+     {
+      "op": "rename",
+      "path": "store2/a"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/b"
+     },
+     {
+      "op": "remove",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "remove",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "sync_dir",
+      "path": "store2"
+     }
+    ]
+   },
+   {
+    "name": "held_rename_fails",
+    "mode": "held",
+    "verifiedBy": "rust",
+    "why": "the rename of unit b fails: unit a stays renamed and flushed, the temps of b and c are removed",
+    "units": [
+     "store2/a",
+     "store2/b",
+     "store2/c"
+    ],
+    "fault": {
+     "step": "rename",
+     "nth": 2
+    },
+    "outcomes": [
+     {
+      "k": "ok",
+      "flushed": true
+     },
+     {
+      "k": "error"
+     },
+     {
+      "k": "error"
+     }
+    ],
+    "steps": [
+     {
+      "op": "is_file",
+      "path": "store2/a"
+     },
+     {
+      "op": "create_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/b"
+     },
+     {
+      "op": "create_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/c"
+     },
+     {
+      "op": "create_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "kick",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "kick",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "kick",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "sync_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/a"
+     },
+     {
+      "op": "rename",
+      "path": "store2/a"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/b"
+     },
+     {
+      "op": "rename",
+      "path": "store2/b"
+     },
+     {
+      "op": "remove",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "remove",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "sync_dir",
+      "path": "store2"
+     }
+    ]
+   },
+   {
+    "name": "held_dir_sync_fails",
+    "mode": "held",
+    "verifiedBy": "rust",
+    "why": "the directory flush fails: every renamed unit is reported unflushed",
+    "units": [
+     "store2/a",
+     "store2/b",
+     "store2/c"
+    ],
+    "fault": {
+     "step": "sync_dir",
+     "nth": 1
+    },
+    "outcomes": [
+     {
+      "k": "ok",
+      "flushed": false
+     },
+     {
+      "k": "ok",
+      "flushed": false
+     },
+     {
+      "k": "ok",
+      "flushed": false
+     }
+    ],
+    "steps": [
+     {
+      "op": "is_file",
+      "path": "store2/a"
+     },
+     {
+      "op": "create_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/b"
+     },
+     {
+      "op": "create_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/c"
+     },
+     {
+      "op": "create_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "kick",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "kick",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "kick",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "sync_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/a"
+     },
+     {
+      "op": "rename",
+      "path": "store2/a"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/b"
+     },
+     {
+      "op": "rename",
+      "path": "store2/b"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/c"
+     },
+     {
+      "op": "rename",
+      "path": "store2/c"
+     },
+     {
+      "op": "sync_dir",
+      "path": "store2"
+     }
+    ]
+   },
+   {
+    "name": "held_kick_unavailable",
+    "mode": "held",
+    "verifiedBy": "rust",
+    "why": "the first kick answers ENOSYS: the rest of the kicks are skipped and the batch commits with its per-file flushes",
+    "units": [
+     "store2/a",
+     "store2/b",
+     "store2/c"
+    ],
+    "fault": {
+     "step": "kick",
+     "nth": 1,
+     "errno": 38
+    },
+    "outcomes": [
+     {
+      "k": "ok",
+      "flushed": true
+     },
+     {
+      "k": "ok",
+      "flushed": true
+     },
+     {
+      "k": "ok",
+      "flushed": true
+     }
+    ],
+    "steps": [
+     {
+      "op": "is_file",
+      "path": "store2/a"
+     },
+     {
+      "op": "create_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/b"
+     },
+     {
+      "op": "create_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/c"
+     },
+     {
+      "op": "create_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "kick",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "sync_held",
+      "path": "store2/<tmp>"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/a"
+     },
+     {
+      "op": "rename",
+      "path": "store2/a"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/b"
+     },
+     {
+      "op": "rename",
+      "path": "store2/b"
+     },
+     {
+      "op": "is_file",
+      "path": "store2/c"
+     },
+     {
+      "op": "rename",
+      "path": "store2/c"
+     },
+     {
+      "op": "sync_dir",
+      "path": "store2"
+     }
+    ]
+   }
+  ]
+ }
+}

@@ -20,8 +20,10 @@ export const ABSENT_IN_RELEASE = [
   'risu-bakeoff-arm-p',
   'risu-bakeoff-arm-s',
   'risu-measure-put-step1',
+  'risu-measure-put-step2',
   'measure_bakeoff_run',
   'measure_put_step1',
+  'measure_put_step2',
 ]
 
 /** What a measurement build must contain: as above, with the arm markers in their ';'-terminated form. */
@@ -37,8 +39,10 @@ export const PRESENT_IN_MEASURE = [
   'risu-bakeoff-arm-p;',
   'risu-bakeoff-arm-s;',
   'risu-measure-put-step1',
+  'risu-measure-put-step2',
   'measure_bakeoff_run',
   'measure_put_step1',
+  'measure_put_step2',
 ]
 
 /** Production commands every build carries; they prove the scan reads a real library. */

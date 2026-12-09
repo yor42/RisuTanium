@@ -65,7 +65,8 @@ import { bytesTokenOf, checkPutUnits, checkRemoveBatch, checkUnitKey, checkUnitK
  * (`store2PutBatchAvailable`), decided once when the backend is created; a backend without it is exactly the per-unit
  * path above, and `putUnits` never falls back to `putUnit` per key. One call is one hold of the mutex and one native
  * write of up to `PUT_UNITS_MAX` units, which the native side writes in order, never overwriting, and stops at the first
- * unit that is not written and flushed. An existing file is `Store2OverwriteRefusedError`, as from `putUnit`; a unit the
+ * unit that is not written and flushed (the Linux/Android held routine instead answers a batch it abandoned before
+ * renaming with an error for every unit, carrying the lowest failing unit's cause). An existing file is `Store2OverwriteRefusedError`, as from `putUnit`; a unit the
  * native side failed to check or write, and a rejected call, are `Store2UnknownOutcomeError` (a refused key stays a
  * definite failure). Every one of them stops the batch.
  */
