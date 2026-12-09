@@ -10,7 +10,7 @@ import { describe, expect, test, vi } from 'vitest'
 const order = vi.hoisted(() => [] as string[])
 
 vi.mock('./ts/polyfill', () => ({}))
-vi.mock('core-js/actual', () => ({}))
+vi.mock('./ts/corejsTargeted', () => ({}))
 vi.mock('./ts/storage/database.svelte', () => ({}))
 vi.mock('./ts/globalApi.svelte', () => ({ holdsOwnTabPresence: () => true }))
 vi.mock('./App.svelte', () => ({ default: {} }))

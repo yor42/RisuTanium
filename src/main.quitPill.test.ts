@@ -21,7 +21,7 @@ const seen = vi.hoisted(() => ({
 }))
 
 vi.mock('./ts/polyfill', () => ({}))
-vi.mock('core-js/actual', () => ({}))
+vi.mock('./ts/corejsTargeted', () => ({}))
 vi.mock('./ts/storage/database.svelte', () => ({}))
 vi.mock('./ts/globalApi.svelte', () => ({ holdsOwnTabPresence: () => true }))
 vi.mock('./App.svelte', () => ({ default: () => {} }))

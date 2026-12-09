@@ -1,7 +1,7 @@
 import { MEASURE } from "./ts/process/memory/measureFlag";
 import { bootMark } from "./ts/bootMarks";
 import "./ts/polyfill";
-import "core-js/actual"
+import "./ts/corejsTargeted"
 import "./ts/storage/database.svelte"
 import App from "./App.svelte";
 import { loadData } from "./ts/bootstrap";
