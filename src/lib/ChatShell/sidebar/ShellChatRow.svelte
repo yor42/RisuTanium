@@ -1,7 +1,7 @@
 <script lang="ts">
     import { onDestroy, untrack } from "svelte";
     import { afterFlush } from "../../../ts/afterFlush";
-    import { ChevronDownIcon, ChevronUpIcon, EllipsisIcon, GripVerticalIcon, PencilIcon } from "@lucide/svelte";
+    import { CheckIcon, ChevronDownIcon, ChevronUpIcon, EllipsisIcon, GripVerticalIcon, PencilIcon } from "@lucide/svelte";
     import { language } from "src/lang";
     import { appIntlTag } from "src/ts/appIntl.svelte";
     import type { Chat } from "src/ts/storage/database.svelte";
@@ -37,9 +37,13 @@
         last?: boolean;
         onstep?: (dir: 'up' | 'down') => void;
         onhandle?: (event: PointerEvent) => void;
+        // Select mode: a press toggles the row instead of opening it, and the menu and hold are off. An archived row cannot be picked.
+        selecting?: boolean;
+        picked?: boolean;
+        ontoggle?: () => void;
     }
 
-    let { chat, chaId, index, open, tabbable, level, posinset, setsize, editing, onopen, reordering = false, dragging = false, first = false, last = false, onstep, onhandle }: Props = $props();
+    let { chat, chaId, index, open, tabbable, level, posinset, setsize, editing, onopen, reordering = false, dragging = false, first = false, last = false, onstep, onhandle, selecting = false, picked = false, ontoggle }: Props = $props();
 
     // A row only reads what the chat already holds: an archived chat shows a placeholder and is never loaded here.
     const archived = $derived(isArchivedChat(chat));
@@ -69,7 +73,7 @@
     });
 
     function openMenu(opener: HTMLElement | undefined, at?: { x: number; y: number }) {
-        if (opener) {
+        if (opener && !selecting) {
             editing.openChatMenu(chat, opener, at);
         }
     }
@@ -77,6 +81,9 @@
     function onContextMenu(event: MouseEvent) {
         event.preventDefault();
         hold.stop();
+        if (selecting) {
+            return;
+        }
         // A keyboard-initiated menu has no pointer position; the menu then anchors to the row.
         openMenu(rowButton, event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : undefined);
     }
@@ -90,6 +97,12 @@
 
     function onRowClick(event: MouseEvent) {
         if (hold.takeClick()) {
+            return;
+        }
+        if (selecting) {
+            if (!archived) {
+                ontoggle?.();
+            }
             return;
         }
         onopen(chat, event);
@@ -186,25 +199,33 @@
             role="treeitem"
             data-part="chat-row"
             data-index={index}
-            class="flex h-full w-full select-none flex-col justify-center gap-0.5 rounded-md {reordering ? 'pe-28' : writing ? 'pe-20' : 'pe-10'} text-start text-nexus-text hover:bg-selected cursor-pointer"
-            class:bg-selected={open}
+            class="flex h-full w-full select-none flex-col justify-center gap-0.5 rounded-md {reordering ? 'pe-28' : selecting ? 'pe-2' : writing ? 'pe-20' : 'pe-10'} text-start text-nexus-text hover:bg-selected cursor-pointer"
+            class:bg-selected={selecting ? picked : open}
+            class:opacity-50={selecting && archived}
             style:padding-inline-start={level === 2 ? "1.5rem" : "0.5rem"}
             tabindex={tabbable ? 0 : -1}
             aria-level={level}
             aria-posinset={posinset}
             aria-setsize={setsize}
-            aria-selected={open}
+            aria-selected={selecting ? picked : open}
+            aria-disabled={selecting && archived ? "true" : undefined}
+            aria-label={selecting ? language.chatShellSelectChat(name) : undefined}
             aria-current={open ? "page" : undefined}
             data-current={open ? 'true' : undefined}
             onclick={onRowClick}
             oncontextmenu={onContextMenu}
             onkeydown={onRowKeydown}
-            onpointerdown={hold.down}
+            onpointerdown={(event) => { if (!selecting) hold.down(event); }}
             onpointermove={hold.move}
             onpointerup={hold.stop}
             onpointercancel={hold.stop}
         >
             <span data-part="chat-row-name-line" class="flex items-baseline gap-2">
+                {#if selecting}
+                    <span data-part="chat-row-check" data-picked={picked ? "" : undefined} aria-hidden="true" class="flex size-4 shrink-0 items-center justify-center self-center rounded-sm border border-(--nexus-edge) {picked ? 'bg-selected text-nexus-text' : ''}">
+                        {#if picked}<CheckIcon size={12} />{/if}
+                    </span>
+                {/if}
                 <span data-part="chat-row-name" class="grow truncate font-medium">{chat.name || language.settingsPage.unnamed}</span>
                 {#if writing && reordering}
                     <span data-part="reply-writing-badge" role="img" aria-label={language.chatWritingBadge} class="shrink-0 self-center animate-pulse text-textcolor2"><PencilIcon size={14} /></span>
@@ -262,7 +283,7 @@
                     <GripVerticalIcon size={18} />
                 </span>
             </div>
-        {:else}
+        {:else if !selecting}
             {#if writing}
                 <!-- A sibling of the row button, never inside it: a tap stops this chat's reply and does not open the row. -->
                 <ReplyStopButton
