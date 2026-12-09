@@ -4,6 +4,7 @@ import { classifyImage, type ImageClass } from './imageClass'
 import { DBState } from '../stores.svelte'
 import type { Database, folder } from '../storage/database.svelte'
 import { asBuffer } from '../util'
+import { collectCharMetaAssetRefs } from '../characterMetaRefs'
 import { isNodeServer, isTauri } from '../platform'
 import { getAppStore } from '../storage/store/appStore'
 import { ANDROID_DEFERRED_WHOLE_READ_MIN_BYTES, ANDROID_WHOLE_READ_URL_LIMIT_BYTES, androidAssetSizeVerdict, androidWholeReadQueue, knownStoredAssetSize } from '../storage/assetUrlGate'
@@ -1495,6 +1496,7 @@ export function buildThumbKeepSet(db: Database): Set<string> {
             }
         }
     }
+    collectCharMetaAssetRefs(db?.risutaniumCharMeta, (path) => keep.add(path))
     return keep
 }
 

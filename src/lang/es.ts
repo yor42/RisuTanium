@@ -2068,6 +2068,7 @@ export const languageSpanish = {
     "emptyTrashConfirmAll": (count: number) => count === 1 ? `¿Eliminar permanentemente el 1 personaje de la papelera?` : `¿Eliminar permanentemente los ${count} personajes de la papelera?`,
     "emptyTrashConfirmMatching": (count: number) => count === 1 ? `¿Eliminar permanentemente 1 personaje coincidente?` : `¿Eliminar permanentemente los ${count} personajes coincidentes?`,
     "emptyTrashCannotUndo": "Esta acción no se puede deshacer.",
+    "charMetaUnreadable": "Las notas de personaje y las miniaturas de la biblioteca están guardadas en un formato que esta versión no puede editar. No se cambió nada.",
     "backupLoadWorkInProgress": "Todavía hay algo en ejecución (una respuesta del chat, una importación o exportación, una imagen o un recurso que se está añadiendo, una limpieza o una solicitud de un plugin), por lo que no se cargó el respaldo. Espera a que termine o deténlo, y luego vuelve a intentarlo. Recargar la página también finaliza todo el trabajo.",
     "backupLoadRefusedLine": "No se cargó otro respaldo: todavía hay otro trabajo en ejecución.",
     "backupRestoreLoading": "Cargando respaldo...",

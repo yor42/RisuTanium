@@ -1,6 +1,8 @@
 import type { JsonObject, JsonValue } from '../../blockFrame'
+import { KNOWN_IMPORT_SOURCES, LOG_MAX, readCharMeta, type CharMetaEntry, type CharMetaLogRow, type CharMetaRead } from '../../../characterMeta'
 import { isJsonObject, sameJsonValue } from '../codec'
 import type { ChatEntry, ShardEntry } from '../format'
+import type { ConflictChoice } from './records'
 import {
     changedRecords, fingerprintOf, isWholeEntry, mergeChatList, recordRefs, RECORD_CHAT_LIST, RECORD_VIEW,
     type RecordSide,
@@ -635,4 +637,247 @@ export function classifyTrash(input: TrashInput): TrashDecision {
         trashOrigins: threeWay(base.trashOrigins, mine.trashOrigins, theirs.trashOrigins),
         characterOrder: classifyCharacterOrder(base.characterOrder, mine.characterOrder, theirs.characterOrder),
     }
+}
+
+/** Which side of a meta conflict holds a value this build cannot read; computed from mine and theirs only. */
+export type CharMetaUnreadableSide = 'none' | 'mine' | 'theirs' | 'both'
+
+export type CharMetaDecision =
+    | { kind: 'keep' }
+    /** `value` undefined removes the field. */
+    | { kind: 'take', value: Value }
+    | { kind: 'conflict', preferMine: Value, preferTheirs: Value, unreadable: CharMetaUnreadableSide }
+
+/**
+ * The chaIds each side's slot list carries (the carriage predicate's `String` form): this page's list now, the peer's list,
+ * and the list the fast-forward's result leaves.
+ */
+export interface CharMetaSlots {
+    readonly mine: ReadonlySet<string>
+    readonly theirs: ReadonlySet<string>
+    readonly result: ReadonlySet<string>
+}
+
+/**
+ * The answers a meta conflict offers. A side this build cannot read is never discarded: only the answers that keep it, live
+ * or as the restore point, are offered. Both sides unreadable leaves "both" alone, which keeps this page's value live and the
+ * peer's value in the restore point.
+ */
+export function charMetaChoices(unreadable: CharMetaUnreadableSide): readonly ConflictChoice[] {
+    switch (unreadable) {
+        case 'theirs': return ['theirs', 'both']
+        case 'mine': return ['mine', 'both']
+        case 'both': return ['both']
+        case 'none': return ['mine', 'theirs', 'both']
+    }
+}
+
+type Prefer = 'mine' | 'theirs'
+
+function unreadableSide(mine: CharMetaRead, theirs: CharMetaRead): CharMetaUnreadableSide {
+    const here = mine.kind === 'unreadable'
+    const there = theirs.kind === 'unreadable'
+    if (here && there) {
+        return 'both'
+    }
+    return here ? 'mine' : there ? 'theirs' : 'none'
+}
+
+function entriesOf(read: CharMetaRead): CharMetaEntry[] {
+    return read.kind === 'readable' ? read.value.entries : []
+}
+
+function importsOf(read: CharMetaRead): JsonObject | undefined {
+    return read.kind === 'readable' ? read.value.imports : undefined
+}
+
+function byChaId(entries: readonly CharMetaEntry[]): Map<string, CharMetaEntry> {
+    return new Map(entries.map(entry => [entry.chaId, entry]))
+}
+
+/** A fresh plain copy of an entry, so no returned value shares structure with an input. */
+function entryJson(entry: CharMetaEntry): JsonObject {
+    const out: JsonObject = { chaId: entry.chaId }
+    if (entry.memo !== undefined) {
+        out.memo = entry.memo
+    }
+    if (entry.thumb !== undefined) {
+        out.thumb = entry.thumb
+    }
+    if (entry.log !== undefined) {
+        out.log = entry.log.map(row => [...row])
+    }
+    return out
+}
+
+function setOwn(target: JsonObject, key: string, value: JsonValue): void {
+    Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true })
+}
+
+/**
+ * The log of two sides: the union of both row lists, rows equal by content kept once, ordered by time and then by first
+ * appearance (mine's rows first), keeping the newest `LOG_MAX`.
+ */
+function unionLog(mine: readonly CharMetaLogRow[] | undefined, theirs: readonly CharMetaLogRow[] | undefined): CharMetaLogRow[] {
+    const seen = new Set<string>()
+    const rows: CharMetaLogRow[] = []
+    for (const row of [...(mine ?? []), ...(theirs ?? [])]) {
+        const key = JSON.stringify(row)
+        if (!seen.has(key)) {
+            seen.add(key)
+            rows.push([...row] as CharMetaLogRow)
+        }
+    }
+    rows.sort((a, b) => a[0] - b[0])
+    return rows.length > LOG_MAX ? rows.slice(rows.length - LOG_MAX) : rows
+}
+
+function filterEntries(root: JsonObject, keep: ReadonlySet<string>): JsonObject {
+    const entries = root.entries
+    if (!Array.isArray(entries)) {
+        return root
+    }
+    const out: JsonObject = {}
+    for (const key of Object.keys(root)) {
+        setOwn(out, key, key === 'entries' ? entries.filter(entry => isJsonObject(entry) && typeof entry.chaId === 'string' && keep.has(entry.chaId)) : root[key])
+    }
+    return out
+}
+
+/**
+ * The meta field of `risutaniumCharMeta`, merged per entry (a pure function of its four inputs; no input is changed and every
+ * returned value is a fresh plain tree).
+ *
+ * 1. A side that is unreadable (base included) decides the whole value with `threeWay`, with no membership filter. A conflict
+ *    names which of mine and theirs is unreadable; an unreadable base alone leaves the tag `'none'`.
+ * 2'. Per chaId a side's entry is its own when that side's slot set holds the chaId, else base's: a side with no slot made no
+ *    meta change, because its absence is a membership effect. An absent side reads as an empty v1. An entry absent on a side
+ *    that holds the slot reads as all fields absent, so a conflict needs the same field changed on both sides.
+ * 3. `memo` and `thumb` merge per field with `threeWay`; both sides changing one field differently is a conflict.
+ * 4. `log` is the union of both sides' rows, deduplicated, ordered by time and capped to the newest rows.
+ * 5'. After the merge and after every conflict is known, the merged value, `preferMine` and `preferTheirs` keep only the
+ *    entries `slots.result` carries. A merge may therefore take a filtered value while theirs equals base: it drops only the
+ *    entries no result slot carries, once.
+ * 6. `imports` merges per source and per known marker key; an unknown source merges as one value.
+ * 7. Entry order: theirs' order, then entries only mine has, in mine's order.
+ * 8. No conflict: a result equal to mine (or empty while mine is absent) is `keep`, otherwise `take`. A conflict carries
+ *    `preferMine` and `preferTheirs`: every conflicting item resolved as that side has it, the rest merged as above.
+ */
+export function classifyCharMeta(base: Value, mine: Value, theirs: Value, slots: CharMetaSlots): CharMetaDecision {
+    const readBase = readCharMeta(base)
+    const readMine = readCharMeta(mine)
+    const readTheirs = readCharMeta(theirs)
+    if (readBase.kind === 'unreadable' || readMine.kind === 'unreadable' || readTheirs.kind === 'unreadable') {
+        const decision = threeWay<Value>(base, mine, theirs)
+        if (decision.kind === 'keep') {
+            return { kind: 'keep' }
+        }
+        if (decision.kind === 'take') {
+            return { kind: 'take', value: structuredCopy(decision.value) }
+        }
+        return { kind: 'conflict', preferMine: structuredCopy(mine), preferTheirs: structuredCopy(theirs), unreadable: unreadableSide(readMine, readTheirs) }
+    }
+
+    const baseEntries = byChaId(entriesOf(readBase))
+    const mineEntries = byChaId(entriesOf(readMine))
+    const theirsEntries = byChaId(entriesOf(readTheirs))
+    const ids = [...new Set([...theirsEntries.keys(), ...mineEntries.keys(), ...baseEntries.keys()])]
+    const baseImports = importsOf(readBase)
+    const mineImports = importsOf(readMine)
+    const theirsImports = importsOf(readTheirs)
+
+    const merge = (prefer: Prefer): { value: JsonObject, conflicted: boolean } => {
+        let conflicted = false
+        /** The three-way pick of one item; a conflict resolves to the preferred side and is remembered. */
+        const resolve = <T>(b: T, m: T, t: T): T => {
+            if (sameJsonValue(t, b)) {
+                return m
+            }
+            if (sameJsonValue(m, b)) {
+                return t
+            }
+            if (sameJsonValue(m, t)) {
+                return m
+            }
+            conflicted = true
+            return prefer === 'mine' ? m : t
+        }
+        const entries: JsonObject[] = []
+        for (const id of ids) {
+            const b = baseEntries.get(id)
+            const m = slots.mine.has(id) ? mineEntries.get(id) : b
+            const t = slots.theirs.has(id) ? theirsEntries.get(id) : b
+            if (m === undefined && t === undefined) {
+                continue
+            }
+            const memo = resolve(b?.memo, m?.memo, t?.memo)
+            const thumb = resolve(b?.thumb, m?.thumb, t?.thumb)
+            const log = unionLog(m?.log, t?.log)
+            if (memo === undefined && thumb === undefined && log.length === 0) {
+                continue
+            }
+            entries.push(entryJson({ chaId: id, ...(memo === undefined ? {} : { memo }), ...(thumb === undefined ? {} : { thumb }), ...(log.length === 0 ? {} : { log }) }))
+        }
+        const root: JsonObject = { v: 1, entries }
+        const imports = mergeImports(baseImports, mineImports, theirsImports, resolve)
+        if (imports !== undefined) {
+            root.imports = imports
+        }
+        return { value: root, conflicted }
+    }
+
+    const forMine = merge('mine')
+    if (!forMine.conflicted) {
+        const merged = filterEntries(forMine.value, slots.result)
+        const emptyAbsent = readMine.kind === 'absent' && Array.isArray(merged.entries) && merged.entries.length === 0 && !Object.hasOwn(merged, 'imports')
+        if (emptyAbsent || (readMine.kind === 'readable' && sameJsonValue(merged, mine))) {
+            return { kind: 'keep' }
+        }
+        return { kind: 'take', value: merged }
+    }
+    return {
+        kind: 'conflict',
+        preferMine: filterEntries(forMine.value, slots.result),
+        preferTheirs: filterEntries(merge('theirs').value, slots.result),
+        unreadable: 'none',
+    }
+}
+
+const KNOWN_SOURCES: readonly string[] = KNOWN_IMPORT_SOURCES
+
+/** Rule 6 over the three `imports` objects; `resolve` is the caller's pick that remembers a conflict. */
+function mergeImports(base: JsonObject | undefined, mine: JsonObject | undefined, theirs: JsonObject | undefined, resolve: <T>(b: T, m: T, t: T) => T): JsonObject | undefined {
+    const names = [...new Set([...Object.keys(theirs ?? {}), ...Object.keys(mine ?? {}), ...Object.keys(base ?? {})])]
+    const out: JsonObject = {}
+    const own = (source: JsonObject | undefined, name: string): JsonValue | undefined => source !== undefined && Object.hasOwn(source, name) ? source[name] : undefined
+    for (const name of names) {
+        const b = own(base, name)
+        const m = own(mine, name)
+        const t = own(theirs, name)
+        let value: JsonValue | undefined
+        if (KNOWN_SOURCES.includes(name) && isJsonObject(m) && isJsonObject(t) && !sameJsonValue(t, b) && !sameJsonValue(m, b) && !sameJsonValue(m, t)) {
+            const bMarker = isJsonObject(b) ? b : undefined
+            const marker: JsonObject = {}
+            for (const key of new Set([...Object.keys(m), ...Object.keys(t), ...Object.keys(bMarker ?? {})])) {
+                const item = resolve<JsonValue | undefined>(own(bMarker, key), own(m, key), own(t, key))
+                if (item !== undefined) {
+                    setOwn(marker, key, item)
+                }
+            }
+            value = marker
+        } else {
+            value = resolve<JsonValue | undefined>(b, m, t)
+        }
+        if (value !== undefined) {
+            setOwn(out, name, structuredCopy(value))
+        }
+    }
+    if (Object.keys(out).length === 0 && (mine === undefined || theirs === undefined)) {
+        return undefined
+    }
+    return out
+}
+
+function structuredCopy(value: Value): Value {
+    return value === undefined ? undefined : structuredClone(value)
 }

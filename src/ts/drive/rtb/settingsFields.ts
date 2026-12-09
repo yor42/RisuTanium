@@ -214,6 +214,8 @@ const EXCLUDED_BY_NAME = [
     'utilityMcpServers',
     // the custom slash commands
     'slashCommands',
+    // per-character memos and library thumbnails: a profile field, carried by the full `.rtb` and the `.bin`
+    'risutaniumCharMeta',
 ] as const satisfies readonly (keyof StoredDatabase)[]
 
 /** The credential fields of the database: every `SECRET_FIELDS` entry that is not a look-alike flagged `notCredential`. */

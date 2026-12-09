@@ -55,6 +55,9 @@ export const PARITY_ASSETS = {
     loadoutIcon: asset('loadouts.icons', hashed('1b2c3e4f', 'png')),
     libraryEntry: { kind: 'utilityLibrary', ref: `assets/sk-${'c3e4f506'.repeat(8)}.risuskill`, name: `sk-${'c3e4f506'.repeat(8)}.risuskill` },
     libraryUnreadable: { kind: 'utilityLibrary (unreadable record)', ref: `assets/sk-${'d4f50617'.repeat(8)}.risuskill`, name: `sk-${'d4f50617'.repeat(8)}.risuskill` },
+    charMetaThumb: asset('risutaniumCharMeta.entries.thumb', hashed('2c3e4f50', 'jpg')),
+    /** Held only by the value this build cannot read (`parityCharMetaUnreadable`), under a field no reader names. */
+    charMetaExtra: asset('risutaniumCharMeta (unreadable value)', hashed('3e4f5061', 'png')),
 } satisfies Record<string, ParityAsset>
 
 /** Assets nothing in the database refers to. */
@@ -89,6 +92,7 @@ export function parityDatabase(): Database {
             { v: 9, id: 'skill-two', future: { archive: A.libraryUnreadable.ref } },
         ],
         loadouts: [{ id: 'loadout-one', icons: parityLoadoutIcons() }],
+        risutaniumCharMeta: { v: 1, entries: [{ chaId: 'cha-main', thumb: A.charMetaThumb.ref }] },
         characterOrder: [{ imgFile: A.folderImage.ref, data: [], name: 'folder' }, 'cha-main', 'cha-trashed', 'grp-main'],
         characters: [
             {
@@ -128,6 +132,13 @@ export function parityDatabase(): Database {
             },
         }],
     }
+    return db as unknown as Database
+}
+
+/** The same database with the meta value of a later version: this build cannot read it, so it keeps every path-form string. */
+export function parityCharMetaUnreadable(): Database {
+    const db = parityDatabase() as unknown as Record<string, unknown>
+    db.risutaniumCharMeta = { v: 99, entries: [{ chaId: 'cha-main', thumb: A.charMetaThumb.ref, x: { pic: A.charMetaExtra.ref } }] }
     return db as unknown as Database
 }
 

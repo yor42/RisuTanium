@@ -2064,6 +2064,7 @@ export const languageVietnamese = {
     "emptyTrashConfirmAll": (count: number) => count === 1 ? `Bạn có chắc muốn xóa vĩnh viễn 1 nhân vật trong thùng rác không?` : `Bạn có chắc muốn xóa vĩnh viễn tất cả ${count} nhân vật trong thùng rác không?`,
     "emptyTrashConfirmMatching": (count: number) => `Bạn có chắc muốn xóa vĩnh viễn ${count} nhân vật khớp không?`,
     "emptyTrashCannotUndo": "Không thể hoàn tác thao tác này.",
+    "charMetaUnreadable": "Ghi chú nhân vật và ảnh thu nhỏ trong thư viện được lưu ở định dạng mà phiên bản này không thể chỉnh sửa. Không có gì bị thay đổi.",
     "backupLoadWorkInProgress": "Vẫn còn tác vụ đang chạy (phản hồi trò chuyện, nhập hoặc xuất, hình ảnh hoặc tài nguyên đang được thêm, dọn dẹp, hoặc yêu cầu của plugin), nên bản sao lưu chưa được tải. Hãy đợi tác vụ hoàn tất hoặc dừng nó, rồi thử lại. Tải lại trang cũng sẽ kết thúc mọi tác vụ.",
     "backupLoadRefusedLine": "Một bản sao lưu khác chưa được tải: vẫn còn tác vụ khác đang chạy.",
     "backupRestoreLoading": "Đang tải bản sao lưu...",

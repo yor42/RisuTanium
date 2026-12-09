@@ -29,6 +29,7 @@ import { createSendSubject, hasWorkIn, originOf, stopWorkIn } from "./process/ch
 import { beginBusy } from "./process/memory/busyActions";
 import { queueInlayCleanupForChat, queueInlayCleanupForCharacters } from "./process/files/inlayCleanup";
 import { forgetChatDrafts, reconcileChatDraftsNow } from "./chatDraftStore";
+import { reconcileCharMeta } from "./characterMeta";
 import { migrateLoreEntryToV2 } from "./process/loreEntryMigration";
 import { escapeHtmlText } from "./htmlEscape";
 import { keepChatPageOf, openChatOf } from "./chatShell/chatOpen";
@@ -1407,8 +1408,10 @@ export async function removeChar(identifier:string|number|character|groupChat,na
     markCharacterForSave(removedChaId)
     queueInlayCleanupForCharacters(removed)
     if(type !== 'normal'){
-        // A trashed character keeps its unsent edits until it is deleted for good.
+        // Invariant: every permanent-removal path calls the inlay cleanup, `reconcileChatDraftsNow` and `reconcileCharMeta`.
+        // A trashed character keeps its unsent edits and its meta entry until it is deleted for good.
         reconcileChatDraftsNow()
+        reconcileCharMeta(DBState.db)
     }
     selectedCharID.set(-1)
     if(reported){
@@ -1484,7 +1487,9 @@ export async function removeTrashedCharacters(refs: (character | groupChat)[], o
         markCharacterForSave(ref.chaId)
     }
     queueInlayCleanupForCharacters([...doomed])
+    // Same invariant as `removeChar`: the inlay cleanup, `reconcileChatDraftsNow` and `reconcileCharMeta` go together.
     reconcileChatDraftsNow()
+    reconcileCharMeta(DBState.db)
     if(selectedRef){
         selectedCharID.set(doomed.has(selectedRef) ? -1 : DBState.db.characters.indexOf(selectedRef))
     }

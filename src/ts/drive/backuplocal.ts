@@ -39,6 +39,8 @@ import { binKeySnapshot, confirmExportKeys, exportKeysLateText } from "./exportK
 import { readArchivedUnitCharacter } from "./restoreReplace";
 import { repairCharacterTree } from "../storage/characterTreeRepair";
 import { language } from "src/lang";
+import { readCharMeta } from "../characterMeta";
+import { carriedCharId, collectCharMetaAssetRefs } from "../characterMetaRefs";
 import { confirmRestoreWithoutTabCheck } from "./restoreNoLockWarning";
 import { collectColdStorageBackupPayloads, confirmIncompleteColdStorageOperation, getColdStorageBackupKey, type ColdStorageBackupCollection } from "../process/coldstorage.svelte";
 import { characterListNeedsRepair, kvBlockNamesOf, collectBackupColdStorage, inlinedCharacter, exportForkOnlyLabels, inlinedFromMinted, lateSettledKeys, mergePluginStorage, pluginStorageForExport, stubEntriesInTree, stubWithMintedKey, leaveOutOversizePayloads, takeStubReadStats, beginModuleSnapshotMark, endModuleSnapshotMark, clearModuleSnapshotMarks, unpackStubEntry, UPSTREAM_HARD_LIMIT_BYTES, type BackupColdStorage, type ExportCollectionOptions, type MintedStubEntry, type OversizeItem } from "./exportInline";
@@ -2190,7 +2192,19 @@ async function writePartialLocalBackupWithModules(session: ExportSession, option
             }
         }
     }
-    
+
+    // Library thumbnails of the per-character meta, after every other source: a thumbnail a character also uses as its
+    // profile image keeps that label. A path of a value this build cannot read is listed too, under a generic name.
+    const metaRead = readCharMeta(db.risutaniumCharMeta)
+    collectCharMetaAssetRefs(db.risutaniumCharMeta, (path) => {
+        if (assetMap.has(path)) {
+            return
+        }
+        const entry = metaRead.kind === 'readable' ? metaRead.value.entries.find((candidate) => candidate.thumb === path) : undefined
+        const slot = entry ? db.characters?.find((candidate) => candidate && carriedCharId(Reflect.get(candidate, 'chaId')) === entry.chaId) : undefined
+        assetMap.set(path, { charName: slot ? (slot.name ?? 'Unknown Character') : 'Character', assetName: 'Library Thumbnail' })
+    })
+
     const missingAssets: string[] = []
 
     const store = await getAppStore()
