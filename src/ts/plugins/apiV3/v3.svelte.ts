@@ -947,6 +947,86 @@ function sameChat(target: WaitTarget): boolean {
     return context !== null && context.owner === getCurrentCharacter() && context.chat === getCurrentChat()
 }
 
+// Host concurrency limits of one plugin instance (MC-9952): extra calls queue
+// first in, first out, with no length limit and no time-out for a waiting call.
+// A call that keeps its slot longer than HOST_SLOT_HANDOFF_MS passes the slot to
+// the oldest waiter without being stopped (MC-9980); its own release is then a no-op.
+const READ_IMAGE_LIMIT = 6
+const SAVE_ASSET_LIMIT = 4
+const HOST_SLOT_HANDOFF_MS = 60_000
+
+type HostLimiter = {
+    // Resolves to the release function of the call: a no-op for a call that
+    // bypassed the cap, was handed on, or already released.
+    acquire: () => Promise<() => void>
+    // From now on every call, queued or new, runs uncounted (MC-9957).
+    lift: () => void
+}
+
+const noHostSlotRelease = () => {}
+
+const makeHostLimiter = (limit: number): HostLimiter => {
+    let running = 0
+    let lifted = false
+    const waiters: ((release: () => void) => void)[] = []
+    const timers = new Set<ReturnType<typeof setTimeout>>()
+
+    // Gives a counted slot to the oldest waiter, or frees it when nobody waits.
+    const passSlot = () => {
+        const next = waiters.shift()
+        if(next){
+            next(grant())
+            return
+        }
+        running--
+    }
+
+    // `running` already includes the slot being granted.
+    function grant(): () => void {
+        let held = true
+        const timer = setTimeout(handOn, HOST_SLOT_HANDOFF_MS)
+        timers.add(timer)
+        function handOn(){
+            timers.delete(timer)
+            if(held){
+                held = false
+                passSlot()
+            }
+        }
+        return () => {
+            if(held){
+                held = false
+                clearTimeout(timer)
+                timers.delete(timer)
+                passSlot()
+            }
+        }
+    }
+
+    return {
+        acquire: () => {
+            if(lifted){
+                return Promise.resolve(noHostSlotRelease)
+            }
+            if(running < limit){
+                running++
+                return Promise.resolve(grant())
+            }
+            return new Promise<() => void>((resolve) => { waiters.push(resolve) })
+        },
+        lift: () => {
+            lifted = true
+            for(const timer of timers){
+                clearTimeout(timer)
+            }
+            timers.clear()
+            for(const resolve of waiters.splice(0)){
+                resolve(noHostSlotRelease)
+            }
+        },
+    }
+}
+
 // Exported (only) so CHORE-07 stage 7c-1's `sendChat` cold-chat guard can be
 // driven directly in tests without going through the iframe/SandboxHost
 // bridge -- see `src/ts/process/tests/pluginSendChatColdGuard.svelte.test.ts`.
@@ -961,6 +1041,23 @@ export const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
     let pluginUnloaded = false
     const unloadScope = getUnloadScope(plugin.name)
     addPluginUnloadCallback(unloadScope, () => { pluginUnloaded = true })
+    // Per-instance host caps; a reloaded instance gets fresh limiters.
+    const readImageLimiter = makeHostLimiter(READ_IMAGE_LIMIT)
+    const saveAssetLimiter = makeHostLimiter(SAVE_ASSET_LIMIT)
+    addPluginUnloadCallback(unloadScope, () => {
+        readImageLimiter.lift()
+        saveAssetLimiter.lift()
+    })
+    // The V2 call runs inside the async body so a synchronous throw also releases the slot.
+    const withHostSlot = async <T>(limiter: HostLimiter, run: () => T | Promise<T>): Promise<T> => {
+        const release = (pluginUnloaded || unloadScope.closed) ? noHostSlotRelease : await limiter.acquire()
+        try{
+            return await run()
+        }
+        finally{
+            release()
+        }
+    }
     // Fork-specific: unlike the V2 `setChar`, which ignores an archived-character
     // placeholder that may not replace the selected character, the V3 call
     // rejects.
@@ -1173,7 +1270,7 @@ export const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
             return lightCharacterEntries(DBState.db.characters)
         },
         loadPlugins: oldApis.loadPlugins,
-        readImage: oldApis.readImage,
+        readImage: (...args: Parameters<typeof oldApis.readImage>) => withHostSlot(readImageLimiter, () => oldApis.readImage(...args)),
         readInlay: async (id: string) => {
             const conf = await getPermission('inlay');
             if(!conf){
@@ -1189,7 +1286,7 @@ export const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
             }
             return read.asset;
         },
-        saveAsset: oldApis.saveAsset,
+        saveAsset: (...args: Parameters<typeof oldApis.saveAsset>) => withHostSlot(saveAssetLimiter, () => oldApis.saveAsset(...args)),
         //Same functionality, but new implementation
         getDatabase: async (includeOnly:string[]|'all' = 'all') => {
             const rec = MEASURE ? startPluginRecord('read') : null
