@@ -77,5 +77,284 @@
         "body": "***",
         "refused": "bad base64"
     }
-    ]
+    ],
+    "stepTraces": {
+        "description": "Ordered durability steps of one put_store2_units_b64 call, per mode and fault case. Rust asserts its recorded trace equals the perFile entries (verifiedBy \"rust\"); the TypeScript disk model replays the same steps. step2 entries (verifiedBy names the Rust test of the Step 2 routine) are the plan target; the Step 2 routine ticket confirms them against its own trace and amends this fixture if they differ. Entry fields: name, mode, why, verifiedBy, units (keys, each written with arbitrary bytes), existing (keys that hold a file before the call), freshStore2 (the store2 directory does not exist before the call), fault ({step, nth}: the nth occurrence of that op fails; absent means none), outcomes (the reply objects; an error reply is checked by k alone), steps. Step: {op, path}; op is one of is_file, create_synced, rename, sync_dir, remove. Paths are relative to the data root with forward slashes; \".\" is the root itself. is_file and rename carry the target path (rename moves the most recent create_synced temp to it); create_synced and remove carry the temp as \"<dir>/<tmp>\" (the random risu-write name); sync_dir carries the directory. Coverage semantics: create_synced makes that temp data durable (a file fsync covers that file data); a rename makes a name only in the page cache; sync_dir makes durable the entries of that directory (renames into it, and the creation of its child directories). A rename never covers data, and a sync_dir never covers data. A call may reply only after the last step; a unit is reported flushed only if every sync_dir that covers its name succeeded.",
+        "entries": [
+        {
+            "name": "perFile_three_units_existing_dir",
+            "mode": "perFile",
+            "verifiedBy": "rust",
+            "why": "three units in an existing store2 directory: one directory sync per unit",
+            "units": ["store2/a","store2/b","store2/c"],
+            "outcomes": [{ "k": "ok", "flushed": true }, { "k": "ok", "flushed": true }, { "k": "ok", "flushed": true }],
+            "steps": [
+                { "op": "is_file", "path": "store2/a" },
+                { "op": "create_synced", "path": "store2/<tmp>" },
+                { "op": "rename", "path": "store2/a" },
+                { "op": "sync_dir", "path": "store2" },
+                { "op": "is_file", "path": "store2/b" },
+                { "op": "create_synced", "path": "store2/<tmp>" },
+                { "op": "rename", "path": "store2/b" },
+                { "op": "sync_dir", "path": "store2" },
+                { "op": "is_file", "path": "store2/c" },
+                { "op": "create_synced", "path": "store2/<tmp>" },
+                { "op": "rename", "path": "store2/c" },
+                { "op": "sync_dir", "path": "store2" }
+            ]
+        },
+        {
+            "name": "perFile_three_units_fresh_store2",
+            "mode": "perFile",
+            "verifiedBy": "rust",
+            "why": "store2 does not exist: the first unit also syncs the data root, where the new directory has its entry",
+            "freshStore2": true,
+            "units": ["store2/a","store2/b","store2/c"],
+            "outcomes": [{ "k": "ok", "flushed": true }, { "k": "ok", "flushed": true }, { "k": "ok", "flushed": true }],
+            "steps": [
+                { "op": "is_file", "path": "store2/a" },
+                { "op": "create_synced", "path": "store2/<tmp>" },
+                { "op": "rename", "path": "store2/a" },
+                { "op": "sync_dir", "path": "store2" },
+                { "op": "sync_dir", "path": "." },
+                { "op": "is_file", "path": "store2/b" },
+                { "op": "create_synced", "path": "store2/<tmp>" },
+                { "op": "rename", "path": "store2/b" },
+                { "op": "sync_dir", "path": "store2" },
+                { "op": "is_file", "path": "store2/c" },
+                { "op": "create_synced", "path": "store2/<tmp>" },
+                { "op": "rename", "path": "store2/c" },
+                { "op": "sync_dir", "path": "store2" }
+            ]
+        },
+        {
+            "name": "perFile_unit_write_fails",
+            "mode": "perFile",
+            "verifiedBy": "rust",
+            "why": "the second unit temp write fails: its temp is removed, the batch stops",
+            "fault": { "step": "create_synced", "nth": 2 },
+            "units": ["store2/a","store2/b","store2/c"],
+            "outcomes": [{ "k": "ok", "flushed": true }, { "k": "error" }, { "k": "skipped" }],
+            "steps": [
+                { "op": "is_file", "path": "store2/a" },
+                { "op": "create_synced", "path": "store2/<tmp>" },
+                { "op": "rename", "path": "store2/a" },
+                { "op": "sync_dir", "path": "store2" },
+                { "op": "is_file", "path": "store2/b" },
+                { "op": "create_synced", "path": "store2/<tmp>" },
+                { "op": "remove", "path": "store2/<tmp>" }
+            ]
+        },
+        {
+            "name": "perFile_dir_sync_fails",
+            "mode": "perFile",
+            "verifiedBy": "rust",
+            "why": "the second unit directory sync fails: that unit is written but unflushed, the batch stops",
+            "fault": { "step": "sync_dir", "nth": 2 },
+            "units": ["store2/a","store2/b","store2/c"],
+            "outcomes": [{ "k": "ok", "flushed": true }, { "k": "ok", "flushed": false }, { "k": "skipped" }],
+            "steps": [
+                { "op": "is_file", "path": "store2/a" },
+                { "op": "create_synced", "path": "store2/<tmp>" },
+                { "op": "rename", "path": "store2/a" },
+                { "op": "sync_dir", "path": "store2" },
+                { "op": "is_file", "path": "store2/b" },
+                { "op": "create_synced", "path": "store2/<tmp>" },
+                { "op": "rename", "path": "store2/b" },
+                { "op": "sync_dir", "path": "store2" }
+            ]
+        },
+        {
+            "name": "perFile_existing_target",
+            "mode": "perFile",
+            "verifiedBy": "rust",
+            "why": "a file already stands at the second key: nothing is written for it, the batch stops",
+            "existing": ["store2/b"],
+            "units": ["store2/a","store2/b","store2/c"],
+            "outcomes": [{ "k": "ok", "flushed": true }, { "k": "exists" }, { "k": "skipped" }],
+            "steps": [
+                { "op": "is_file", "path": "store2/a" },
+                { "op": "create_synced", "path": "store2/<tmp>" },
+                { "op": "rename", "path": "store2/a" },
+                { "op": "sync_dir", "path": "store2" },
+                { "op": "is_file", "path": "store2/b" }
+            ]
+        },
+        {
+            "name": "perFile_new_parent_sync_fails",
+            "mode": "perFile",
+            "verifiedBy": "rust",
+            "why": "store2 is new and the data root sync fails: the unit is unflushed, the batch stops",
+            "freshStore2": true,
+            "fault": { "step": "sync_dir", "nth": 2 },
+            "units": ["store2/a","store2/b","store2/c"],
+            "outcomes": [{ "k": "ok", "flushed": false }, { "k": "skipped" }, { "k": "skipped" }],
+            "steps": [
+                { "op": "is_file", "path": "store2/a" },
+                { "op": "create_synced", "path": "store2/<tmp>" },
+                { "op": "rename", "path": "store2/a" },
+                { "op": "sync_dir", "path": "store2" },
+                { "op": "sync_dir", "path": "." }
+            ]
+        },
+        {
+            "name": "perFile_two_directories",
+            "mode": "perFile",
+            "verifiedBy": "rust",
+            "why": "a unit under a new nested directory: its directory, then the parent holding the new entry",
+            "units": ["store2/a","store2/sub/b"],
+            "outcomes": [{ "k": "ok", "flushed": true }, { "k": "ok", "flushed": true }],
+            "steps": [
+                { "op": "is_file", "path": "store2/a" },
+                { "op": "create_synced", "path": "store2/<tmp>" },
+                { "op": "rename", "path": "store2/a" },
+                { "op": "sync_dir", "path": "store2" },
+                { "op": "is_file", "path": "store2/sub/b" },
+                { "op": "create_synced", "path": "store2/sub/<tmp>" },
+                { "op": "rename", "path": "store2/sub/b" },
+                { "op": "sync_dir", "path": "store2/sub" },
+                { "op": "sync_dir", "path": "store2" }
+            ]
+        },
+        {
+            "name": "step2_three_units_existing_dir",
+            "mode": "step2",
+            "verifiedBy": "T2 R-S2a",
+            "why": "three units in an existing store2 directory: one directory sync for the batch",
+            "units": ["store2/a","store2/b","store2/c"],
+            "outcomes": [{ "k": "ok", "flushed": true }, { "k": "ok", "flushed": true }, { "k": "ok", "flushed": true }],
+            "steps": [
+                { "op": "is_file", "path": "store2/a" },
+                { "op": "create_synced", "path": "store2/<tmp>" },
+                { "op": "rename", "path": "store2/a" },
+                { "op": "is_file", "path": "store2/b" },
+                { "op": "create_synced", "path": "store2/<tmp>" },
+                { "op": "rename", "path": "store2/b" },
+                { "op": "is_file", "path": "store2/c" },
+                { "op": "create_synced", "path": "store2/<tmp>" },
+                { "op": "rename", "path": "store2/c" },
+                { "op": "sync_dir", "path": "store2" }
+            ]
+        },
+        {
+            "name": "step2_three_units_fresh_store2",
+            "mode": "step2",
+            "verifiedBy": "T2 R-S2a",
+            "why": "store2 does not exist: one store2 sync, then one data root sync",
+            "freshStore2": true,
+            "units": ["store2/a","store2/b","store2/c"],
+            "outcomes": [{ "k": "ok", "flushed": true }, { "k": "ok", "flushed": true }, { "k": "ok", "flushed": true }],
+            "steps": [
+                { "op": "is_file", "path": "store2/a" },
+                { "op": "create_synced", "path": "store2/<tmp>" },
+                { "op": "rename", "path": "store2/a" },
+                { "op": "is_file", "path": "store2/b" },
+                { "op": "create_synced", "path": "store2/<tmp>" },
+                { "op": "rename", "path": "store2/b" },
+                { "op": "is_file", "path": "store2/c" },
+                { "op": "create_synced", "path": "store2/<tmp>" },
+                { "op": "rename", "path": "store2/c" },
+                { "op": "sync_dir", "path": "store2" },
+                { "op": "sync_dir", "path": "." }
+            ]
+        },
+        {
+            "name": "step2_unit_write_fails",
+            "mode": "step2",
+            "verifiedBy": "T2 R-S2c",
+            "why": "the second unit temp write fails: its temp is removed, earlier renames are still synced before the reply",
+            "fault": { "step": "create_synced", "nth": 2 },
+            "units": ["store2/a","store2/b","store2/c"],
+            "outcomes": [{ "k": "ok", "flushed": true }, { "k": "error" }, { "k": "skipped" }],
+            "steps": [
+                { "op": "is_file", "path": "store2/a" },
+                { "op": "create_synced", "path": "store2/<tmp>" },
+                { "op": "rename", "path": "store2/a" },
+                { "op": "is_file", "path": "store2/b" },
+                { "op": "create_synced", "path": "store2/<tmp>" },
+                { "op": "remove", "path": "store2/<tmp>" },
+                { "op": "sync_dir", "path": "store2" }
+            ]
+        },
+        {
+            "name": "step2_dir_sync_fails",
+            "mode": "step2",
+            "verifiedBy": "T2 R-S2b",
+            "why": "the one directory sync fails: every unit renamed into that directory is unflushed",
+            "fault": { "step": "sync_dir", "nth": 1 },
+            "units": ["store2/a","store2/b","store2/c"],
+            "outcomes": [{ "k": "ok", "flushed": false }, { "k": "ok", "flushed": false }, { "k": "ok", "flushed": false }],
+            "steps": [
+                { "op": "is_file", "path": "store2/a" },
+                { "op": "create_synced", "path": "store2/<tmp>" },
+                { "op": "rename", "path": "store2/a" },
+                { "op": "is_file", "path": "store2/b" },
+                { "op": "create_synced", "path": "store2/<tmp>" },
+                { "op": "rename", "path": "store2/b" },
+                { "op": "is_file", "path": "store2/c" },
+                { "op": "create_synced", "path": "store2/<tmp>" },
+                { "op": "rename", "path": "store2/c" },
+                { "op": "sync_dir", "path": "store2" }
+            ]
+        },
+        {
+            "name": "step2_existing_target",
+            "mode": "step2",
+            "verifiedBy": "T2 R-S2d",
+            "why": "a file already stands at the second key: the first rename is still synced before the reply",
+            "existing": ["store2/b"],
+            "units": ["store2/a","store2/b","store2/c"],
+            "outcomes": [{ "k": "ok", "flushed": true }, { "k": "exists" }, { "k": "skipped" }],
+            "steps": [
+                { "op": "is_file", "path": "store2/a" },
+                { "op": "create_synced", "path": "store2/<tmp>" },
+                { "op": "rename", "path": "store2/a" },
+                { "op": "is_file", "path": "store2/b" },
+                { "op": "sync_dir", "path": "store2" }
+            ]
+        },
+        {
+            "name": "step2_new_parent_sync_fails",
+            "mode": "step2",
+            "verifiedBy": "T2 R-S2f",
+            "why": "store2 is new and the data root sync fails: every unit at or below it is unflushed",
+            "freshStore2": true,
+            "fault": { "step": "sync_dir", "nth": 2 },
+            "units": ["store2/a","store2/b","store2/c"],
+            "outcomes": [{ "k": "ok", "flushed": false }, { "k": "ok", "flushed": false }, { "k": "ok", "flushed": false }],
+            "steps": [
+                { "op": "is_file", "path": "store2/a" },
+                { "op": "create_synced", "path": "store2/<tmp>" },
+                { "op": "rename", "path": "store2/a" },
+                { "op": "is_file", "path": "store2/b" },
+                { "op": "create_synced", "path": "store2/<tmp>" },
+                { "op": "rename", "path": "store2/b" },
+                { "op": "is_file", "path": "store2/c" },
+                { "op": "create_synced", "path": "store2/<tmp>" },
+                { "op": "rename", "path": "store2/c" },
+                { "op": "sync_dir", "path": "store2" },
+                { "op": "sync_dir", "path": "." }
+            ]
+        },
+        {
+            "name": "step2_two_directories",
+            "mode": "step2",
+            "verifiedBy": "T2 R-S2e",
+            "why": "two distinct rename directories: one sync each, matched by path, then the parent sync of the created one",
+            "units": ["store2/a","store2/sub/b"],
+            "outcomes": [{ "k": "ok", "flushed": true }, { "k": "ok", "flushed": true }],
+            "steps": [
+                { "op": "is_file", "path": "store2/a" },
+                { "op": "create_synced", "path": "store2/<tmp>" },
+                { "op": "rename", "path": "store2/a" },
+                { "op": "is_file", "path": "store2/sub/b" },
+                { "op": "create_synced", "path": "store2/sub/<tmp>" },
+                { "op": "rename", "path": "store2/sub/b" },
+                { "op": "sync_dir", "path": "store2" },
+                { "op": "sync_dir", "path": "store2/sub" },
+                { "op": "sync_dir", "path": "store2" }
+            ]
+        }
+        ]
+    }
 }

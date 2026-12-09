@@ -158,22 +158,28 @@ mod tests {
     }
 
     /// The real file system with one injected fault (a step name and which
-    /// occurrence of it fails, counting from 1) and a record of every step.
+    /// occurrence of it fails, counting from 1) and a record of every step, with
+    /// the path each step names.
     struct Faulty {
         fail: Option<(&'static str, usize)>,
         steps: RefCell<Vec<&'static str>>,
+        paths: RefCell<Vec<PathBuf>>,
     }
 
     impl Faulty {
         fn new() -> Self {
-            Faulty { fail: None, steps: RefCell::new(Vec::new()) }
+            Faulty { fail: None, steps: RefCell::new(Vec::new()), paths: RefCell::new(Vec::new()) }
         }
         fn failing(step: &'static str, nth: usize) -> Self {
-            Faulty { fail: Some((step, nth)), steps: RefCell::new(Vec::new()) }
+            Faulty { fail: Some((step, nth)), steps: RefCell::new(Vec::new()), paths: RefCell::new(Vec::new()) }
+        }
+        fn note(&self, step: &'static str, path: &Path) {
+            self.steps.borrow_mut().push(step);
+            self.paths.borrow_mut().push(path.to_path_buf());
         }
         /// Records `step` and says whether this occurrence is the injected fault.
-        fn hit(&self, step: &'static str) -> bool {
-            self.steps.borrow_mut().push(step);
+        fn hit(&self, step: &'static str, path: &Path) -> bool {
+            self.note(step, path);
             match self.fail {
                 Some((name, nth)) => name == step && self.steps.borrow().iter().filter(|s| **s == step).count() == nth,
                 None => false,
@@ -185,6 +191,30 @@ mod tests {
         fn recorded(&self) -> Vec<&'static str> {
             self.steps.borrow().clone()
         }
+        /// Every step with its path, as the shared fixture writes it: relative to
+        /// `base` with forward slashes, the root as ".", and a temp name as "<tmp>".
+        fn recorded_trace(&self, base: &Path) -> Vec<(String, String)> {
+            let steps = self.steps.borrow();
+            let paths = self.paths.borrow();
+            steps
+                .iter()
+                .zip(paths.iter())
+                .map(|(step, path)| {
+                    let relative = path.strip_prefix(base).expect("a step stays under the data root");
+                    let mut parts: Vec<String> = relative
+                        .components()
+                        .map(|part| part.as_os_str().to_string_lossy().into_owned())
+                        .collect();
+                    if let Some(last) = parts.last_mut() {
+                        if last.starts_with("risu-write-") && last.ends_with(".tmp") {
+                            *last = "<tmp>".to_string();
+                        }
+                    }
+                    let text = if parts.is_empty() { ".".to_string() } else { parts.join("/") };
+                    (step.to_string(), text)
+                })
+                .collect()
+        }
         fn fault() -> io::Error {
             io::Error::new(io::ErrorKind::Other, "injected fault")
         }
@@ -192,7 +222,7 @@ mod tests {
 
     impl FileOps for Faulty {
         fn create_synced(&self, temp: &Path, bytes: &[u8]) -> io::Result<()> {
-            if self.hit("create_synced") {
+            if self.hit("create_synced", temp) {
                 // A cut temp file is left behind, as a full disk leaves one.
                 let _ = RealOps.create_unflushed(temp, &bytes[..bytes.len() / 2]);
                 return Err(Self::fault());
@@ -200,7 +230,7 @@ mod tests {
             RealOps.create_synced(temp, bytes)
         }
         fn create_unflushed(&self, temp: &Path, bytes: &[u8]) -> io::Result<()> {
-            self.steps.borrow_mut().push("create_unflushed");
+            self.note("create_unflushed", temp);
             RealOps.create_synced(temp, bytes)
         }
         fn create_empty(&self, temp: &Path) -> io::Result<()> {
@@ -213,19 +243,19 @@ mod tests {
             RealOps.sync_file(path)
         }
         fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
-            if self.hit("rename") {
+            if self.hit("rename", to) {
                 return Err(io::Error::from_raw_os_error(1));
             }
             RealOps.rename(from, to)
         }
         fn sync_dir(&self, dir: &Path) -> io::Result<()> {
-            if self.hit("sync_dir") {
+            if self.hit("sync_dir", dir) {
                 return Err(Self::fault());
             }
             RealOps.sync_dir(dir)
         }
         fn remove(&self, path: &Path) -> io::Result<()> {
-            self.steps.borrow_mut().push("remove");
+            self.note("remove", path);
             RealOps.remove(path)
         }
         fn sleep_ms(&self, _ms: u64) {}
@@ -233,7 +263,7 @@ mod tests {
             RealOps.temp_name()
         }
         fn is_file(&self, path: &Path) -> io::Result<bool> {
-            if self.hit("is_file") {
+            if self.hit("is_file", path) {
                 return Err(io::Error::new(io::ErrorKind::PermissionDenied, "metadata refused"));
             }
             RealOps.is_file(path)
@@ -466,6 +496,67 @@ mod tests {
 
     fn hex(text: &str) -> Vec<u8> {
         (0..text.len() / 2).map(|n| u8::from_str_radix(&text[n * 2..n * 2 + 2], 16).unwrap()).collect()
+    }
+
+    #[test]
+    fn store2_put_batch_r14_the_per_file_trace_equals_the_shared_fixture() {
+        let fixture: Value = serde_json::from_str(CASES).expect("the shared cases are JSON");
+        let entries = fixture["stepTraces"]["entries"].as_array().expect("a stepTraces entries list");
+        let mut checked = 0;
+        for entry in entries.iter().filter(|entry| entry["mode"] == "perFile") {
+            let name = entry["name"].as_str().unwrap();
+            assert_eq!(entry["verifiedBy"], "rust", "{name}");
+            let base = scratch("r14");
+            if entry["freshStore2"] != true {
+                fs::create_dir_all(base.join("store2")).unwrap();
+            }
+            for key in entry["existing"].as_array().into_iter().flatten() {
+                let target = base.join(key.as_str().unwrap());
+                fs::create_dir_all(target.parent().unwrap()).unwrap();
+                fs::write(target, b"OLD").unwrap();
+            }
+            let ops = match entry["fault"].as_object() {
+                Some(fault) => {
+                    let step = match fault["step"].as_str().unwrap() {
+                        "create_synced" => "create_synced",
+                        "sync_dir" => "sync_dir",
+                        "rename" => "rename",
+                        "is_file" => "is_file",
+                        other => panic!("{name}: no fault step {other}"),
+                    };
+                    Faulty::failing(step, fault["nth"].as_u64().unwrap() as usize)
+                }
+                None => Faulty::new(),
+            };
+            let units: Vec<(&str, &[u8])> = entry["units"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|key| (key.as_str().unwrap(), b"DATA" as &[u8]))
+                .collect();
+            let outcomes = run(&ops, &base, &units).unwrap_or_else(|e| panic!("{name}: {e}"));
+
+            // An error reply is compared by its kind alone.
+            let reply: Vec<Value> = outcomes
+                .iter()
+                .map(|outcome| match outcome {
+                    UnitOutcome::Failed(_) => json!({ "k": "error" }),
+                    other => other.to_json(),
+                })
+                .collect();
+            assert_eq!(Value::Array(reply), entry["outcomes"], "{name}");
+
+            let expected: Vec<(String, String)> = entry["steps"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|step| (step["op"].as_str().unwrap().to_string(), step["path"].as_str().unwrap().to_string()))
+                .collect();
+            assert_eq!(ops.recorded_trace(&base), expected, "{name}");
+            let _ = fs::remove_dir_all(&base);
+            checked += 1;
+        }
+        assert!(checked >= 7, "the fixture lists the per-file cases: {checked}");
     }
 
     #[test]

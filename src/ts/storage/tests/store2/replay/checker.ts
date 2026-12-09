@@ -109,7 +109,8 @@
 import { isStore2Key } from 'src/ts/storage/store/keyRules'
 import { sameBytes, type MemoryBackend } from 'src/ts/storage/store2/backend'
 import { classifyCommitRead } from 'src/ts/storage/store2/commitKey'
-import { keyOfTail, readUnit, refsOf, UNIT_TYPE, type CommitKey, type FenceRecord, type UnitType } from 'src/ts/storage/store2/format'
+import { keyOfTail, orderRecoveryCandidates, readUnit, refsOf, UNIT_TYPE, type CommitKey, type FenceRecord, type UnitType } from 'src/ts/storage/store2/format'
+import { judgeTree, planTree } from 'src/ts/storage/store2/tree'
 import { COMMIT_KEY, FENCE_KEY } from 'src/ts/storage/store2/format/keys'
 import type { NodeSemanticStore } from './nodeSemanticStore'
 import type { ActorContext, Expect, OperationKind, RawEntry, RawState, StepInfo } from './scheduler'
@@ -129,7 +130,7 @@ function commitAllowsDeletion(bytes: Uint8Array | null): boolean {
  * The result's bytes may differ from the actor's write when a peer rewrote the key keeping the same current; they must not
  * name another current, which is what an install whose own write was superseded would carry.
  */
-export type PropertyId = 'I1' | 'b' | 'I2' | 'I3' | 'h' | 'h2' | 'G1' | 'G10' | 'i' | 'p' | 'r' | 'I4' | 'INST'
+export type PropertyId = 'I1' | 'b' | 'I2' | 'I3' | 'h' | 'h2' | 'G1' | 'G10' | 'i' | 'p' | 'r' | 'I4' | 'INST' | 'I-B1'
 
 export interface Violation {
     property: PropertyId
@@ -705,4 +706,78 @@ export function createChecker(read: () => RawState): Checker {
     }
 
     return { observe, installed, violations, consent: (event) => { consents.push({ ...event, after: lastStep }) } }
+}
+
+// ---- I-B1: the batched unit write across a restart ----
+
+/** Why the tree of `manifestKey` is not whole over `state`, or null when `judgeTree` reads it ok and the refs walk finds every unit. */
+function treeFault(state: RawState, manifestKey: string): string | null {
+    const planned = planTree(manifestKey, bytesOfKey(state, manifestKey))
+    if ('read' in planned) {
+        return `${planned.read.status} manifest`
+    }
+    const units = new Map<string, Uint8Array | null>()
+    for (const key of planned.plan.expectations.keys()) {
+        units.set(key, bytesOfKey(state, key))
+    }
+    const { read } = judgeTree(planned.plan, units)
+    if (read.status !== 'ok') {
+        return `${read.status}: ${'keys' in read ? read.keys.join(', ') : ''}`
+    }
+    const walk = walkManifest(state, manifestKey)
+    return walk.missing.length > 0 || walk.unreadable.length > 0 ? `walk: ${[...walk.missing, ...walk.unreadable].join(', ')}` : null
+}
+
+function breach(detail: string): Violation {
+    return { property: 'I-B1', step: 0, actor: 'restart', detail }
+}
+
+/**
+ * I-B1, after any restart (the first two clauses): the committed state, read through `judgeTree` and the refs walk, reports no
+ * missing or damaged unit for any manifest the commit key names, and every recovery candidate the listing offers judges clean.
+ * An absent or unparsable commit key is not judged here (the restart's allowance is I4's).
+ */
+export function judgeRestart(state: RawState): Violation[] {
+    const found: Violation[] = []
+    const commit = parsedCommitOf(bytesOfKey(state, COMMIT_KEY))
+    if (commit !== null) {
+        for (const manifestKey of manifestsNamed(commit)) {
+            const fault = treeFault(state, manifestKey)
+            if (fault !== null) {
+                found.push(breach(`the committed manifest ${manifestKey} is not whole after the restart: ${fault}`))
+            }
+        }
+    }
+    const listing = [...state].filter(([key, entry]) => isStore2Key(key) && entry.bytes !== null).map(([key]) => key)
+    for (const candidate of orderRecoveryCandidates(listing, commit?.staging?.prefix ?? null)) {
+        const fault = treeFault(state, candidate)
+        if (fault !== null) {
+            found.push(breach(`the recovery candidate ${candidate} does not judge clean: ${fault}`))
+        }
+    }
+    return found
+}
+
+/**
+ * I-B1, after a marker clear and a Tauri collection pass (the third clause): no file of the abandoned prefix other than a picked
+ * candidate's (`keep`) and no temp file remains, and every unit of the committed closure does.
+ */
+export function judgeAfterCollection(state: RawState, temps: readonly string[], abandonedPrefix: string, keep: readonly string[] = []): Violation[] {
+    const found: Violation[] = []
+    for (const [key, entry] of state) {
+        if (entry.bytes !== null && key.startsWith(abandonedPrefix) && !keep.includes(key)) {
+            found.push(breach(`${key} of the abandoned prefix remains after the collection pass`))
+        }
+    }
+    for (const temp of temps) {
+        found.push(breach(`the temp file ${temp} remains`))
+    }
+    const commit = parsedCommitOf(bytesOfKey(state, COMMIT_KEY))
+    for (const manifestKey of commit === null ? [] : manifestsNamed(commit)) {
+        const fault = treeFault(state, manifestKey)
+        if (fault !== null) {
+            found.push(breach(`the committed closure of ${manifestKey} lost a unit in the collection pass: ${fault}`))
+        }
+    }
+    return found
 }
