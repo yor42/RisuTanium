@@ -39,11 +39,28 @@ export interface Store2Lineage {
     base: LineageBase | 'unknown'
 }
 
+/** What first needed the acknowledged encoding: the first Home frame, a save-loop iteration, or any other consumer. */
+export type DeferredPreviousReason = 'frame' | 'loop' | 'demand'
+
+export type DeferredPreviousState = 'pending' | 'ready' | 'failed'
+
+/**
+ * The part of the deferred acknowledged encoding the page and the loop drive. `settle` builds it when pending and never
+ * throws; `ensure` does the same and answers whether it is ready, `false` meaning the build failed and nothing may be saved.
+ */
+export interface DeferredPreviousHandle {
+    settle(reason: DeferredPreviousReason): void
+    ensure(reason: DeferredPreviousReason): boolean
+    state(): DeferredPreviousState
+}
+
 export interface Store2SaveContext {
     /** The part of the session the loop uses: the committer, and the kind that decides whether Save mine is offered. */
     session: Pick<Store2Session, 'kind' | 'committer'>
-    /** The acknowledged encoding of the tree the page booted from. */
+    /** The acknowledged encoding of the tree the page booted from; on a booted page, reading it builds a deferred encoding. */
     previous: PreviousEncoding
+    /** Present when the encoding is built after the boot: the loop builds it before its first pass and stops saving when it cannot. */
+    deferredPrevious?: DeferredPreviousHandle
     /**
      * The encoder the loop saves through, created by the dispatch so that a residency shares the loop's acknowledged
      * encoding. Absent, the loop creates its own from `previous`, `lists` and `env`; present, those three are the

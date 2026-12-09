@@ -9,12 +9,12 @@ import { COMMIT_KEY } from 'src/ts/storage/store2/format/keys'
 import {
     createMemoryBackend, type MemoryBackend, type Store2Backend, type Store2WriteResult,
 } from 'src/ts/storage/store2/backend'
-import { assembleDatabase, encodeDatabase, previousFrom, type EncodedTree, type ListDerivation } from 'src/ts/storage/store2/codec'
+import { assembleDatabase, encodeDatabase, previousFrom, type EncodedTree, type ListDerivation, type PreviousEncoding } from 'src/ts/storage/store2/codec'
 import { createCommitter, IMPORT_REPLACES_BASE, type Committer } from 'src/ts/storage/store2/commit'
 import { classifyCommitRead, firstCommitKey } from 'src/ts/storage/store2/commitKey'
 import { freshOwnerId, type Staging } from 'src/ts/storage/store2/owner'
 import { createResidency, type Residency } from 'src/ts/storage/store2/residency'
-import { previousOfTree } from 'src/ts/storage/store2/previousOfTree'
+import { previousOfTree, type StoredTree } from 'src/ts/storage/store2/previousOfTree'
 import { createSaveEncoder, type SaveEncoder } from 'src/ts/storage/store2/saveEncoder'
 import { readTreeBytes } from 'src/ts/storage/store2/treeBytes'
 import {
@@ -26,7 +26,8 @@ import type { IdleNetOptions, PeerLiveState, PeerOffer, PeerParkPrompt, Store2Pe
 import type { Database } from 'src/ts/storage/database.svelte'
 import type { AppStoreKind } from 'src/ts/storage/store/appStore'
 import type { World } from './saveLoopWorld'
-import type { Store2BootNotice, Store2BootResult } from 'src/ts/storage/store2/bootActive'
+import type { BlockedReason, Store2BootNotice, Store2BootResult } from 'src/ts/storage/store2/bootActive'
+import type { DeferredPreviousHint } from 'src/ts/storage/store2/deferredPrevious'
 import type { Store2BootUi } from 'src/ts/storage/store2/bootDispatch'
 import { bytesOf, fakeLists } from './store2/codecFixtures'
 
@@ -524,6 +525,8 @@ export interface DispatchedBoot {
     peer: PeerDouble
     /** How many times the boot UI's foreign-marker question was asked. */
     foreignMarkerAsked: number
+    /** The reason of every `ui.blocked` call, in order; absent from a boot a fixture assembled itself. */
+    blocked?: BlockedReason[]
 }
 
 /**
@@ -532,15 +535,17 @@ export interface DispatchedBoot {
  * raises. The dispatch loads in the caller's own module graph on first use. Backups, the main file and the legacy cold
  * units are all absent. Mocked storage here says nothing about a native backend.
  */
-export async function bootThroughDispatch(backend: Store2Backend, options: { lists?: ListDerivation, env?: KeyEnv, kind?: AppStoreKind, flagged?: 'continue' | 'decline', markerOwnerProbe?: (kind: AppStoreKind) => MarkerOwnerProbe | null, maxRounds?: number, expectReadOnly?: boolean } = {}): Promise<DispatchedBoot> {
+export async function bootThroughDispatch(backend: Store2Backend, options: { lists?: ListDerivation, env?: KeyEnv, kind?: AppStoreKind, flagged?: 'continue' | 'decline', markerOwnerProbe?: (kind: AppStoreKind) => MarkerOwnerProbe | null, maxRounds?: number, expectReadOnly?: boolean, previousCompute?: (tree: StoredTree) => PreviousEncoding, previousHint?: DeferredPreviousHint } = {}): Promise<DispatchedBoot> {
     const { dispatchStore2Boot } = await import('src/ts/storage/store2/bootDispatch')
     const { createMemoryByteStore } = await import('src/ts/process/files/tests/memoryByteStore')
+    const { createMemoryPreviousHint } = await import('src/ts/storage/store2/deferredPrevious')
     const notices: Store2BootNotice[] = []
+    const blocked: BlockedReason[] = []
     const peer = createPeerDouble()
     let foreignMarkerAsked = 0
     const ui: Store2BootUi = {
         notice: (notice) => { notices.push(notice) },
-        blocked: async () => { },
+        blocked: async (entry) => { blocked.push(entry.reason) },
         offerRestoreOrImport: async () => 'import',
         confirmConvert: async () => false,
         declined: async () => 'import',
@@ -563,14 +568,17 @@ export async function bootThroughDispatch(backend: Store2Backend, options: { lis
         upstreamMainFile: async () => false,
         readColdStorageItem: async () => ({ status: 'missing' }),
         listBackupTimes: async () => [],
-    }, { ui, kind, backend: async () => backend, keyEnv: options.env, lists: options.lists ?? fakeLists, markerOwnerProbe: options.markerOwnerProbe, maxRounds: options.maxRounds })
+    }, { ui, kind, backend: async () => backend, keyEnv: options.env, lists: options.lists ?? fakeLists, markerOwnerProbe: options.markerOwnerProbe, maxRounds: options.maxRounds,
+        // A fresh in-memory hint: a suite never reads or writes the page's `localStorage`.
+        previousCompute: options.previousCompute, previousHint: options.previousHint ?? createMemoryPreviousHint(),
+    })
     // A fixture world is a writable page: a read-only boot would silently turn every save assertion into a no-op, so a test
     // whose subject is a read-only boot says so with `expectReadOnly`.
     const { getPageStorageMode } = await import('src/ts/storage/pageStorageMode')
     if (options.expectReadOnly !== true && (result.kind === 'legacy-readonly' || getPageStorageMode().kind === 'read-only')) {
         throw new Error(`The fixture boot came to a read-only page (${result.kind}).`)
     }
-    return { result, notices, peer, foreignMarkerAsked }
+    return { result, notices, peer, foreignMarkerAsked, blocked }
 }
 
 /**

@@ -167,6 +167,7 @@ describe('SavePopupIcon -- the read-only page and the stop reasons of the block 
         ['replaced', () => language.savingStoppedReplacedMessage],
         ['conversion-failed', () => language.savingStoppedConversionFailedMessage],
         ['unconfirmed', () => language.savingStoppedUnconfirmedMessage],
+        ['stored-unreadable', () => language.savingStoppedStoredUnreadableMessage],
     ])('says its own words for the stop reason %s', async (reason, expected) => {
         setPageStorageMode({ kind: 'unset' })
         savingStoppedReasonStore.set(reason)

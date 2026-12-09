@@ -51,6 +51,7 @@ import { getAppStore, readMainFile } from "./storage/store/appStore";
 import { StoreNotBinaryError } from "./storage/store/errors";
 import { getStore2Boot, type Store2BootNotice, type Store2BootResult } from "./storage/store2/bootActive";
 import { getActiveStore2Save } from "./storage/store2/saveActive";
+import { scheduleAfterFirstFrame } from "./storage/store2/afterFirstFrame";
 import { startStore2Maintenance } from "./storage/store2/maintenance";
 import { nativeImportAtBoot } from "./drive/nativeImport";
 import { nativeExportAtBoot } from "./drive/nativeExport";
@@ -457,6 +458,12 @@ export async function loadData() {
             await whenVaultReady()
             if (MEASURE) bootMark('loadedStore-set')
             loadedStore.set(true)
+            // The acknowledged encoding of the stored tree is built after the first Home frame; a hidden page never
+            // paints, and the save loop's first iteration builds it instead.
+            scheduleAfterFirstFrame(() => {
+                if (MEASURE) bootMark('home-first-frame')
+                getActiveStore2Save()?.deferredPrevious?.settle('frame')
+            })
             void vault?.afterLoad()
             selectedCharID.set(-1)
             startObserveDom()

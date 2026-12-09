@@ -4895,6 +4895,7 @@ export const languageChinese = {
         `此标签页已停止保存。自托管服务器对每个已保存的数据部分（例如角色、聊天或设置）最多接受 ${formatByteLimit(limitBytes)}（如果服务器前的代理设置了更低的限制，则以更低的为准），而${what ? `这部分超出了该限制：${what}` : '您的部分数据超出了该限制；服务器没有说明是哪一部分'}。资源文件（图片、音频和视频）各有单独的限制，每个文件为 ${formatByteLimit(assetLimitBytes)}，它们不是原因。自上次成功保存以来的更改将在重新加载时丢失。请缩减该部分的大小，例如删除其中的聊天或内容。`,
     "savingStoppedConversionFailedMessage": "此标签页已停止保存。将您的数据迁移到新的保存格式在多次尝试后仍未成功，且已保存的数据没有任何更改。自上次成功保存以来的更改将在重新加载时丢失。请重新加载页面以重试。",
     "savingStoppedUnconfirmedMessage": "此标签页已停止保存。RisuTanium 无法确认哪一份保存是当前的。请重新加载页面，查看加载的是哪一份；此标签页中自上次成功保存以来所做的更改可能已丢失。",
+    "savingStoppedStoredUnreadableMessage": "此标签页已停止保存，因为无法读取您已保存的数据。自应用打开以来所做的更改将不会被保留，您已保存的数据未被更改。",
     "savingStoppedInvalidDataMessage": (what: string) =>
         `此标签页已停止保存。${what ? `${what}` : '您的部分数据'}无法写入为 RisuTanium 能够重新加载的存档，因此没有写入任何内容，已保存的数据没有更改。自上次成功保存以来的更改将在重新加载时丢失。如需保留此标签页的数据，请导出备份。`,
     "savingHeldMessage": (names: string, archived: boolean) =>
