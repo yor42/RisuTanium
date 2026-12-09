@@ -5,7 +5,8 @@
     import { ChevronDownIcon, EllipsisIcon, HomeIcon, SettingsIcon } from "@lucide/svelte";
     import { language } from "src/lang";
     import { DBState, DynamicGUI, OpenRealmStore, PlaygroundStore, selIdState, selectedCharID, settingsOpen, sideBarClosing, sideBarStore } from "src/ts/stores.svelte";
-    import { alertConfirm } from "src/ts/alert";
+    import { alertConfirm, alertError, alertSelect } from "src/ts/alert";
+    import { v4 } from "uuid";
     import { backCloseHandler, registerBackHandler } from "src/ts/backHandlers";
     import { createDebouncedValue } from "src/ts/gui/characterSearch.svelte";
     import { createNewChat, exportAllChats, exportChat, importChat, removeChatConfirmed } from "src/ts/characters";
@@ -19,6 +20,7 @@
     import { installShellSidebarKeys } from "../../../ts/chatShell/shellSidebarKeys";
     import { createFolder, deleteFolder, duplicateChat, moveChat, renameChat, renameFolder, setFolderColor, type ListEditing, type MenuTarget } from "../../../ts/chatShell/chatListEdits";
     import { isArchivedChat } from "../../../ts/chatShell/chatListModel";
+    import { applyBulkPersona, planBulkPersona, type BulkPersonaMode } from "../../../ts/chatShell/bulkPersona";
     import { placeChat, placeFolder, type ChatOrdering } from "../../../ts/chatShell/chatOrder";
     import { searchSidebar } from "../../../ts/chatShell/chatSearch";
     import type { PatternAnswer } from "../../Nexus/pattern/patternWarning";
@@ -227,7 +229,101 @@
     }
 
     function toggleReorder() {
+        picking = null;
         reorder = reorder ? null : { selId: selIdState.selId };
+    }
+
+    // Select mode: the chats picked for one bulk action. Like Edit order it belongs to the selection it was entered under, is
+    // off while search results replace the list, and never outlives the panel.
+    let picking = $state.raw<{ selId: number; picked: ReadonlySet<Chat> } | null>(null);
+    let bulkPersona = $state("");
+    let bulkStatus = $state("");
+    let bulkBusy = $state(false);
+    const selecting = $derived(picking !== null && picking.selId === selIdState.selId && results === null);
+
+    function toggleSelect() {
+        bulkStatus = "";
+        reorder = null;
+        picking = picking ? null : { selId: selIdState.selId, picked: new Set() };
+    }
+
+    function togglePicked(chat: Chat) {
+        if (!picking || !selecting || isArchivedChat(chat)) {
+            return;
+        }
+        const next = new Set(picking.picked);
+        if (!next.delete(chat)) {
+            next.add(chat);
+        }
+        picking = { selId: picking.selId, picked: next };
+    }
+
+    const selection = $derived(selecting && picking ? { picked: picking.picked, toggle: togglePicked } : null);
+
+    // A stale mode (another character, search results, a closed panel) is dropped, so a hidden pick can never be applied.
+    $effect(() => {
+        if (picking && !selecting) {
+            untrack(() => { picking = null; bulkStatus = ""; });
+        }
+    });
+    $effect(() => {
+        if ($sideBarClosing || !$sideBarStore) {
+            untrack(() => { picking = null; bulkStatus = ""; });
+        }
+    });
+    onDestroy(() => { picking = null; });
+
+    function personaChoice(): { id: string; name: string } | null {
+        if (bulkPersona === "") {
+            return { id: "", name: language.chatShellPersonaDefault };
+        }
+        const persona = DBState.db.personas?.[Number(bulkPersona)];
+        if (!persona) {
+            return null;
+        }
+        if (!persona.id) {
+            persona.id = v4();
+        }
+        return { id: persona.id, name: persona.name || language.settingsPage.unnamed };
+    }
+
+    // One ask, and only when some picked chat is bound to a different persona; the count is those chats alone.
+    async function applyPersona() {
+        const target = owner;
+        const current = picking;
+        const choice = personaChoice();
+        if (!target || !current || !selecting || !choice || bulkBusy || current.picked.size === 0) {
+            return;
+        }
+        const selId = current.selId;
+        const plan = planBulkPersona([...current.picked], choice.id);
+        let mode: BulkPersonaMode = "replace";
+        if (plan.other > 0) {
+            bulkBusy = true;
+            const answer = await alertSelect(
+                [language.cancel, language.chatShellBulkPersonaReplace, language.chatShellBulkPersonaKeep],
+                language.chatShellBulkPersonaAsk(plan.other, choice.name),
+                { cancel: "0" },
+            );
+            bulkBusy = false;
+            // A selection change while the question was open answers it as dismissed.
+            if (selIdState.selId !== selId || answer === "0") {
+                return;
+            }
+            mode = answer === "2" ? "keep" : "replace";
+        }
+        const result = applyBulkPersona(target.chaId, plan.eligible, choice.id, mode);
+        if (!result) {
+            alertError(language.chatShellEditNotSaved);
+            return;
+        }
+        const parts = [result.bound > 0 ? language.chatShellBulkPersonaDone(result.bound, choice.name) : language.chatShellBulkPersonaNone];
+        const archived = plan.archived + result.archived;
+        if (archived > 0) {
+            parts.push(language.chatShellBulkPersonaArchived(archived));
+        }
+        bulkStatus = parts.join(" ");
+        picking = { selId, picked: new Set() };
     }
 
     $effect(() => {
@@ -581,6 +677,15 @@
                     <option value="manual">{language.chatShellSortManual}</option>
                 </select>
                 <span id="{uid}-sort-help" data-part="sidebar-sort-help" class="text-xs text-textcolor2">{language.chatShellOnThisDevice}</span>
+                {#if results === null}
+                    <button
+                        type="button"
+                        data-part="sidebar-select"
+                        class="rounded-md border border-(--nexus-edge) bg-(--nexus-surface-raised) px-2 py-1 text-nexus-text hover:bg-selected cursor-pointer"
+                        aria-pressed={selecting}
+                        onclick={toggleSelect}
+                    >{selecting ? language.chatShellDoneEditing : language.chatShellSelect}</button>
+                {/if}
                 {#if orderAvailable}
                     <button
                         type="button"
@@ -605,9 +710,36 @@
     {#if !results}
         <div data-part="chat-sidebar-list" class="min-h-0 flex-1 overflow-hidden">
             {#if owner}
-                <ShellChatList {owner} {sort} {editing} {ordering} onopen={openRow} />
+                <ShellChatList {owner} {sort} {editing} {ordering} {selection} onopen={openRow} />
             {/if}
         </div>
+        {#if selecting && picking}
+            <div data-part="chat-bulk-bar" class="flex flex-col gap-2 rounded-md border border-(--nexus-edge) bg-(--nexus-surface-raised) p-2">
+                <span data-part="chat-bulk-count" role="status" aria-live="polite" class="text-sm text-textcolor2">{language.chatShellSelectedCount(picking.picked.size)}</span>
+                <div class="flex gap-1">
+                    <select
+                        data-part="chat-bulk-persona"
+                        class="min-w-0 grow rounded-md border border-(--nexus-edge) bg-(--nexus-surface) px-2 py-1 text-nexus-text"
+                        aria-label={language.chatShellBulkPersonaPick}
+                        value={bulkPersona}
+                        onchange={(event) => { bulkPersona = event.currentTarget.value; }}
+                    >
+                        <option value="">{language.chatShellPersonaDefault}</option>
+                        {#each DBState.db.personas ?? [] as persona, index (persona.id ?? index)}
+                            <option value={String(index)}>{persona.name || language.settingsPage.unnamed}</option>
+                        {/each}
+                    </select>
+                    <button
+                        type="button"
+                        data-part="chat-bulk-apply"
+                        class="shrink-0 rounded-md bg-selected px-3 py-1 text-nexus-text cursor-pointer disabled:opacity-40 disabled:cursor-default"
+                        disabled={picking.picked.size === 0 || bulkBusy}
+                        onclick={() => void applyPersona()}
+                    >{language.chatShellBulkPersonaApply}</button>
+                </div>
+            </div>
+        {/if}
+        <div data-part="chat-bulk-status" role="status" aria-live="polite" class={bulkStatus ? "text-sm text-textcolor2" : "sr-only"}>{bulkStatus}</div>
     {/if}
     <div data-part="chat-sidebar-footer" class="flex gap-1 border-t border-(--nexus-edge) pt-2">
         <button data-part="sidebar-home" class={footerClass} onclick={goHome}>

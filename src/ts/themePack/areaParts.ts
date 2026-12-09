@@ -24,7 +24,7 @@ export const SHARED_CHAT_PARTS: readonly string[] = [
 export const LEGACY_CHAT_PARTS: readonly string[] = ['chat-messages']
 
 const CHAT_PART_NAMES: readonly string[] = [
-    'chat-action-group', 'chat-ai-law-notice', 'chat-announcer', 'chat-attaching-chip', 'chat-attaching-text', 'chat-attachment-chip', 'chat-code-menu', 'chat-code-menu-copy', 'chat-code-menu-download', 'chat-cold-loading', 'chat-cold-notice', 'chat-composer',
+    'chat-action-group', 'chat-ai-law-notice', 'chat-announcer', 'chat-attaching-chip', 'chat-attaching-text', 'chat-attachment-chip', 'chat-bulk-apply', 'chat-bulk-bar', 'chat-bulk-count', 'chat-bulk-persona', 'chat-bulk-status', 'chat-code-menu', 'chat-code-menu-copy', 'chat-code-menu-download', 'chat-cold-loading', 'chat-cold-notice', 'chat-composer',
     'chat-composer-attaching', 'chat-composer-enter-scope', 'chat-composer-host', 'chat-composer-input', 'chat-composer-persona', 'chat-composer-plus', 'chat-composer-progress',
     'chat-composer-row', 'chat-composer-stop', 'chat-composer-tools', 'chat-composer-translate', 'chat-critical-action', 'chat-critical-body', 'chat-critical-handle',
     'chat-critical-header', 'chat-critical-title', 'chat-customize-action', 'chat-customize-preview', 'chat-drag-handle', 'chat-drop-indicator', 'chat-extras-strip',
@@ -40,7 +40,7 @@ const CHAT_PART_NAMES: readonly string[] = [
     'chat-message-name', 'chat-message-name-row', 'chat-message-render-failed', 'chat-message-retranslate', 'chat-message-spacer', 'chat-message-stage',
     'chat-message-stop-tts', 'chat-message-text', 'chat-message-translate', 'chat-message-translation-edit', 'chat-message-translation-editor', 'chat-message-tts',
     'chat-move-down', 'chat-move-up', 'chat-new-message', 'chat-order-status', 'chat-partial-actions', 'chat-partial-buttons', 'chat-partial-cancel', 'chat-partial-confidence', 'chat-partial-context', 'chat-partial-count', 'chat-partial-delete', 'chat-partial-dismiss', 'chat-partial-edit', 'chat-partial-failed', 'chat-partial-field', 'chat-partial-header', 'chat-partial-hint', 'chat-partial-list', 'chat-partial-match', 'chat-partial-message', 'chat-partial-meta', 'chat-partial-option', 'chat-partial-option-meta', 'chat-partial-option-text', 'chat-partial-save', 'chat-partial-scrim', 'chat-partial-start-delete', 'chat-partial-start-edit', 'chat-partial-title', 'chat-persona-settings', 'chat-plugin-panel', 'chat-plugin-panels', 'chat-preset-chip', 'chat-return-chip', 'chat-row',
-    'chat-row-actions', 'chat-row-draft', 'chat-row-editing', 'chat-row-host', 'chat-row-menu', 'chat-row-meta', 'chat-row-name', 'chat-row-name-input', 'chat-row-name-line', 'chat-row-preview', 'chat-row-time',
+    'chat-row-actions', 'chat-row-check', 'chat-row-draft', 'chat-row-editing', 'chat-row-host', 'chat-row-menu', 'chat-row-meta', 'chat-row-name', 'chat-row-name-input', 'chat-row-name-line', 'chat-row-preview', 'chat-row-time',
     'chat-save-guard', 'chat-scrubber', 'chat-scrubber-bubble', 'chat-scrubber-thumb', 'chat-scrubber-track', 'chat-search-character', 'chat-search-character-name', 'chat-search-chat', 'chat-search-chat-name', 'chat-search-chat-preview', 'chat-search-group', 'chat-search-results', 'chat-search-scroller', 'chat-search-status', 'chat-send',
     'chat-sheet', 'chat-sheet-body', 'chat-sheet-handle', 'chat-sheet-item', 'chat-sheet-item-value', 'chat-sheet-layer', 'chat-sheet-scrim', 'chat-sheet-title',
     'chat-shell', 'chat-sidebar', 'chat-sidebar-export-all', 'chat-sidebar-footer', 'chat-sidebar-header', 'chat-sidebar-heading', 'chat-sidebar-import', 'chat-sidebar-list',
@@ -52,7 +52,7 @@ const CHAT_PART_NAMES: readonly string[] = [
     'plus-chip-options', 'plus-chip-options-head', 'plus-chip-row', 'plus-chips', 'plus-chips-head', 'plus-live', 'reply-running-notice', 'row-menu', 'row-menu-colour-option', 'row-menu-delete', 'row-menu-duplicate',
     'row-menu-export', 'row-menu-folder-colour', 'row-menu-folder-delete', 'row-menu-folder-option', 'row-menu-folder-rename', 'row-menu-group', 'row-menu-move', 'row-menu-new-folder', 'row-menu-no-folder',
     'row-menu-reason', 'row-menu-rename',
-    'sidebar-edit-order', 'sidebar-home', 'sidebar-more', 'sidebar-more-panel', 'sidebar-settings', 'sidebar-sort', 'sidebar-sort-help', 'sidebar-sort-label', 'strip-all', 'strip-avatar', 'strip-group-glyph',
+    'sidebar-edit-order', 'sidebar-home', 'sidebar-more', 'sidebar-more-panel', 'sidebar-select', 'sidebar-settings', 'sidebar-sort', 'sidebar-sort-help', 'sidebar-sort-label', 'strip-all', 'strip-avatar', 'strip-group-glyph',
     'strip-name', 'this-chat-all-settings', 'this-chat-body', 'this-chat-delete', 'this-chat-delete-reason', 'this-chat-export', 'this-chat-field', 'this-chat-group',
     'this-chat-hide-names', 'this-chat-jailbreak', 'this-chat-jump', 'this-chat-memory', 'this-chat-memory-view', 'this-chat-modules', 'this-chat-name-input', 'this-chat-note',
     'this-chat-persona', 'this-chat-plugin', 'this-chat-rename', 'this-chat-row', 'this-chat-scope-tag', 'this-chat-search', 'this-chat-stats', 'this-chat-status', 'this-chat-studio',

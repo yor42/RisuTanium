@@ -24,9 +24,11 @@
         onopen: (chat: Chat, event: MouseEvent) => void;
         // Present only while Edit order is on for this owner: it shows the handles and buttons and takes the moves.
         ordering?: ChatOrdering | null;
+        // Present only while Select is on for this owner: rows toggle into `picked` instead of opening.
+        selection?: { picked: ReadonlySet<Chat>; toggle: (chat: Chat) => void } | null;
     }
 
-    let { owner, sort, editing, onopen, ordering = null }: Props = $props();
+    let { owner, sort, editing, onopen, ordering = null, selection = null }: Props = $props();
 
     // Used until the first layout gives the real height.
     const FALLBACK_VIEWPORT = 640;
@@ -491,6 +493,9 @@
                     {editing}
                     {onopen}
                     reordering={ordering !== null}
+                    selecting={selection !== null}
+                    picked={selection?.picked.has(item.chat) ?? false}
+                    ontoggle={() => selection?.toggle(item.chat)}
                     dragging={drag?.item === item.chat}
                     first={edges?.get(item.chat)?.first ?? false}
                     last={edges?.get(item.chat)?.last ?? false}
