@@ -15,6 +15,7 @@ import { clearAbandonedMarker, type MarkerLiveness, type MarkerOwnerProbe } from
 import type { Staging } from './owner'
 import type { ConflictAnswers, ConflictChoice, ConflictRecord, GuardEntry } from './fastForward'
 import type { CommitKey } from './format'
+import { PreviousUnavailableError } from './deferredPrevious'
 import type { Store2SaveContext } from './saveActive'
 import { createSaveEncoder, type NetScan, type SavePassRequest, type SavePlan } from './saveEncoder'
 import {
@@ -344,6 +345,12 @@ export interface Store2LoopPort {
      * test ports of other behaviours need not declare it.
      */
     notifyTooLarge?(label: string): void
+    /**
+     * The acknowledged encoding of the saved data could not be built and this tab stopped saving: tells the person once.
+     * Not a save failure: it records none and promises no retry. Optional so that the many test ports of other behaviours
+     * need not declare it.
+     */
+    notifyStoredUnreadable?(): void
     /**
      * Shows or clears the informational line that this tab waits for a running reply before it takes a peer's changes. It is
      * not a stop: saving continues. Optional so that the many test ports of other behaviours need not declare it.
@@ -748,7 +755,17 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
     let moduleHold: ModuleHold = NO_MODULE_HOLD
     let park: Park | null = null
     readParked = () => park !== null
-    readOwnBase = () => encoder.pendingKey === null && !encoder.fastForwarded ? encoder.manifestKey : null
+    readOwnBase = () => {
+        try {
+            return encoder.pendingKey === null && !encoder.fastForwarded ? encoder.manifestKey : null
+        } catch (error) {
+            // A failed build of the acknowledged encoding leaves no base of this page's own.
+            if (error instanceof PreviousUnavailableError) {
+                return null
+            }
+            throw error
+        }
+    }
     /** Set once by a too-large refusal and never cleared: no pass, idle net or park handling runs again on this page load. */
     let stopped = false
     /** The stop followed a bulk commit whose own marker may still stand: the stopped loop keeps clearing it until it is gone. */
@@ -1752,6 +1769,20 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
     }
 
     /**
+     * Stops this tab's saving for the rest of the page load because the acknowledged encoding could not be built: no pass
+     * runs, so nothing is written over the saved data; the edits stay in memory and the tab stays dirty.
+     */
+    function stopForUnreadable(): void {
+        if (stopped) {
+            return
+        }
+        clearPeerWaiting()
+        stopped = true
+        port.setStopped('stored-unreadable')
+        port.notifyStoredUnreadable?.()
+    }
+
+    /**
      * Folds the plan of an attempt whose commit landed into `unsavable` and tells the port when the set changed. `newly` is read
      * from the final set, so a character deleted while the pass committed gets no notice.
      */
@@ -2734,6 +2765,11 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
     async function loop(): Promise<never> {
         await port.wait(1000)
         while (true) {
+            // The acknowledged encoding is built before anything else runs in an iteration, so no pass plans over a
+            // provisional one; one that cannot be built stops saving, before the stopped branch below.
+            if (context.deferredPrevious?.ensure('loop') === false) {
+                stopForUnreadable()
+            }
             port.sweep()
             if (stopped) {
                 // Nothing else runs: only this page load's own marker is still released, on the retry interval.

@@ -14,6 +14,8 @@
     import NexusNetworkBackground from '../../Nexus/network/NexusNetworkBackground.svelte'
     import { chatSurface } from '../../ChatScreens/chatSurface.svelte'
     import { coversPage } from 'src/ts/alertEscape'
+    import { MEASURE } from 'src/ts/process/memory/measureFlag'
+    import { bootMark } from 'src/ts/bootMarks'
     import { DBState, OpenRealmStore, PlaygroundStore, alertStore, selectedCharID, sideBarStore } from 'src/ts/stores.svelte'
     import HomeDrawer from './HomeDrawer.svelte'
     import HomeStoryShelf from './HomeStoryShelf.svelte'
@@ -113,6 +115,7 @@
         let idleHandle = 0
         let timer: ReturnType<typeof setTimeout> | undefined
         const mountLibrary = () => {
+            if (MEASURE) bootMark('home-library-mount')
             libraryMounted = true
         }
         const onScroll = () => {

@@ -39,6 +39,8 @@
         return language.savingStoppedConversionFailedMessage
       case 'unconfirmed':
         return language.savingStoppedUnconfirmedMessage
+      case 'stored-unreadable':
+        return language.savingStoppedStoredUnreadableMessage
       case 'invalid-data':
         return language.savingStoppedInvalidDataMessage(getSavingStoppedDetail())
       default:

@@ -3,11 +3,12 @@ import type { character, groupChat } from '../database.svelte'
 import type { Store2Backend } from './backend/types'
 import {
     assembleCharacter, assembleModule, characterMatchesAcknowledged, CodecAssembleError, IDENTITY, moduleHandles, overlayStub, payloadIsStored, storedPrintHolds, stubFromEntry,
-    type AcknowledgedVerdict, type UnitSource,
+    type AcknowledgedVerdict, type PreviousEncoding, type UnitSource,
 } from './codec'
 import { payloadPrint, type StoredPayloadPrint } from './codec/payloadPrint'
 import { defaultKeyEnv, FRAME_HEADER_BYTES, keyOfRef, type ModuleEntry, type ShardEntry } from './format'
 import { createLeafFallback } from './leafFallback'
+import { PreviousUnavailableError } from './deferredPrevious'
 import { checkedBytes, hydrateEntityDigests, hydrateModuleDigests } from './previousOfTree'
 import type { Store2SaveContext } from './saveActive'
 import type { SaveEncoder } from './saveEncoder'
@@ -107,8 +108,34 @@ export function createResidency(options: ResidencyOptions): Residency {
     let indexedShards: unknown = null
     let entries = new Map<string, ShardEntry>()
 
+    // After a failed build of the acknowledged encoding there is nothing to answer from: every answer below is the
+    // fail-safe one (not found, unknown, a store failure), never `damaged`, which would invite a discard.
+    function acknowledgedOrNull(): PreviousEncoding | null {
+        try {
+            return encoder.acknowledged()
+        } catch (error) {
+            if (error instanceof PreviousUnavailableError) {
+                return null
+            }
+            throw error
+        }
+    }
+
+    /** The failure of the build, or null while the acknowledged encoding is available. */
+    function unavailableOf(): PreviousUnavailableError | null {
+        try {
+            encoder.acknowledged()
+            return null
+        } catch (error) {
+            if (error instanceof PreviousUnavailableError) {
+                return error
+            }
+            throw error
+        }
+    }
+
     function entryOf(u: string): ShardEntry | null {
-        const shards = encoder.acknowledged().objects?.shards
+        const shards = acknowledgedOrNull()?.objects?.shards
         if (shards === undefined) {
             return null
         }
@@ -125,6 +152,10 @@ export function createResidency(options: ResidencyOptions): Residency {
     }
 
     async function readCharacter(u: string): Promise<ResidencyRead> {
+        const unavailable = unavailableOf()
+        if (unavailable !== null) {
+            return { status: 'error', error: unavailable }
+        }
         const entry = entryOf(u)
         if (entry === null) {
             return { status: 'error', kind: 'damaged', error: new Error(`The acknowledged encoding holds no entity ${u}.`) }
@@ -156,7 +187,10 @@ export function createResidency(options: ResidencyOptions): Residency {
     }
 
     function hydrate(read: Extract<ResidencyRead, { status: 'ok' }>): void {
-        hydrateEntityDigests(encoder.acknowledged(), read.entry, read.source)
+        const previous = acknowledgedOrNull()
+        if (previous !== null) {
+            hydrateEntityDigests(previous, read.entry, read.source)
+        }
     }
 
     // Module entries by handle, rebuilt only when the acknowledged encoding's module index is a different object.
@@ -164,7 +198,7 @@ export function createResidency(options: ResidencyOptions): Residency {
     let moduleEntries = new Map<string, ModuleEntry>()
 
     function moduleEntryOf(handle: string): ModuleEntry | null {
-        const index = encoder.acknowledged().objects?.moduleIndex
+        const index = acknowledgedOrNull()?.objects?.moduleIndex
         if (index === undefined) {
             return null
         }
@@ -177,6 +211,10 @@ export function createResidency(options: ResidencyOptions): Residency {
     }
 
     async function readModule(handle: string): Promise<ResidencyModuleRead> {
+        const unavailable = unavailableOf()
+        if (unavailable !== null) {
+            return { status: 'error', reason: 'unreadable', error: unavailable }
+        }
         const entry = moduleEntryOf(handle)
         if (entry === null) {
             return { status: 'error', reason: 'no-entry', error: new Error(`The acknowledged encoding holds no module ${handle}.`) }
@@ -205,7 +243,10 @@ export function createResidency(options: ResidencyOptions): Residency {
     const prints = new Map<string, StoredPayloadPrint>()
 
     function hydrateModule(read: Extract<ResidencyModuleRead, { status: 'ok' }>): void {
-        const previous = encoder.acknowledged()
+        const previous = acknowledgedOrNull()
+        if (previous === null) {
+            return
+        }
         hydrateModuleDigests(previous, read.entry, read.handle, read.source)
         try {
             const unit = previous.units.get(`${IDENTITY.module}${read.handle}`)
@@ -262,9 +303,21 @@ export function createResidency(options: ResidencyOptions): Residency {
         hydrate,
         // A save attempt whose outcome is unknown may have landed with newer units than the acknowledged encoding holds, so
         // the acknowledged encoding is not yet what a stub made from it would be carried against: no character is judged then.
-        verdict: slot => encoder.pendingKey === null ? characterMatchesAcknowledged(slot, { env, lists, previous: encoder.acknowledged() }) : 'unknown',
+        verdict(slot) {
+            try {
+                return encoder.pendingKey === null ? characterMatchesAcknowledged(slot, { env, lists, previous: encoder.acknowledged() }) : 'unknown'
+            } catch (error) {
+                if (error instanceof PreviousUnavailableError) {
+                    return 'unknown'
+                }
+                throw error
+            }
+        },
         stubFor(slot) {
-            const previous = encoder.acknowledged()
+            const previous = acknowledgedOrNull()
+            if (previous === null) {
+                return null
+            }
             const chaId = String((slot as { chaId?: unknown }).chaId ?? '')
             const u = previous.entities.get(`${chaId}#0`)
             const entry = u === undefined || previous.entities.has(`${chaId}#1`) ? null : entryOf(u)

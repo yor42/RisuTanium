@@ -4939,6 +4939,7 @@ export const languageChineseTraditional = {
         `此分頁已停止儲存。自架伺服器對每個已儲存的資料部分（例如角色、聊天或設定）最多接受 ${formatByteLimit(limitBytes)}（如果伺服器前的代理設定了更低的限制，則以更低的為準），而${what ? `這部分超出了該限制：${what}` : '您的部分資料超出了該限制；伺服器沒有說明是哪一部分'}。資源檔案（圖片、音訊和影片）各有單獨的限制，每個檔案為 ${formatByteLimit(assetLimitBytes)}，它們不是原因。自上次成功儲存以來的變更將在重新載入時遺失。請縮減該部分的大小，例如刪除其中的聊天或內容。`,
     "savingStoppedConversionFailedMessage": "此分頁已停止儲存。將您的資料遷移到新的儲存格式在多次嘗試後仍未成功，且已儲存的資料沒有任何變更。自上次成功儲存以來的變更將在重新載入時遺失。請重新載入頁面以重試。",
     "savingStoppedUnconfirmedMessage": "此分頁已停止儲存。RisuTanium 無法確認哪一份儲存是目前的。請重新載入頁面，查看載入的是哪一份；此分頁中自上次成功儲存以來所做的變更可能已遺失。",
+    "savingStoppedStoredUnreadableMessage": "此分頁已停止儲存，因為無法讀取您已儲存的資料。自應用程式開啟以來所做的變更將不會被保留，您已儲存的資料未被變更。",
     "savingStoppedInvalidDataMessage": (what: string) =>
         `此分頁已停止儲存。${what ? `${what}` : '您的部分資料'}無法寫入為 RisuTanium 能夠重新載入的存檔，因此沒有寫入任何內容，已儲存的資料沒有變更。自上次成功儲存以來的變更將在重新載入時遺失。如需保留此分頁的資料，請匯出備份。`,
     "savingHeldMessage": (names: string, archived: boolean) =>

@@ -4895,6 +4895,7 @@ export const languageKorean = {
         `이 탭은 저장을 멈췄습니다. 셀프 호스팅 서버는 캐릭터, 채팅, 설정처럼 저장되는 데이터 한 부분당 최대 ${formatByteLimit(limitBytes)}까지만 받으며(서버 앞의 프록시가 더 낮은 한도를 설정했다면 그보다 작게), ${what ? `이 부분이 그 한도를 넘었습니다: ${what}` : '데이터의 일부가 그 한도를 넘었지만, 서버가 어느 부분인지는 알려주지 않았습니다'}. 에셋 파일(이미지, 오디오, 영상)에는 파일당 ${formatByteLimit(assetLimitBytes)}라는 별도 한도가 있으며, 이것은 원인이 아닙니다. 마지막으로 성공한 저장 이후의 변경 사항은 새로고침하면 사라집니다. 채팅이나 콘텐츠를 삭제하는 등으로 해당 부분의 크기를 줄이세요.`,
     savingStoppedConversionFailedMessage: "이 탭은 저장을 멈췄습니다. 데이터를 새 저장 형식으로 옮기려고 여러 번 시도했지만 성공하지 못했으며, 저장된 데이터는 전혀 변경되지 않았습니다. 마지막으로 성공한 저장 이후의 변경 사항은 새로고침하면 사라집니다. 페이지를 새로고침하여 다시 시도하세요.",
     savingStoppedUnconfirmedMessage: "이 탭은 저장을 멈췄습니다. RisuTanium이 어느 저장본이 현재 것인지 확인하지 못했습니다. 페이지를 새로고침하여 어느 것이 불러와졌는지 확인하세요. 이 탭에서 마지막으로 성공한 저장 이후에 한 변경 사항은 사라졌을 수 있습니다.",
+    savingStoppedStoredUnreadableMessage: "이 탭은 저장된 데이터를 읽을 수 없어 저장을 멈췄습니다. 앱을 연 이후의 변경 사항은 유지되지 않으며, 저장된 데이터는 변경되지 않았습니다.",
     savingStoppedInvalidDataMessage: (what: string) =>
         `이 탭은 저장을 멈췄습니다. ${what ? `${what}을(를)` : '데이터의 일부를'} RisuTanium이 다시 불러올 수 있는 저장본으로 기록할 수 없어 아무것도 기록되지 않았으며, 저장된 데이터는 변경되지 않았습니다. 마지막으로 성공한 저장 이후의 변경 사항은 새로고침하면 사라집니다. 이 탭의 데이터를 보존하려면 백업을 내보내세요.`,
     savingHeldMessage: (names: string, archived: boolean) =>

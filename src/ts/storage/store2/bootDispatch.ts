@@ -9,7 +9,7 @@ import { reflushTopLevel, Store2Session, takeBootTreeUnits } from './session'
 import { activateStore2Save, setModuleLoader, type ModuleStubLoad, type Store2Lineage, type Store2SaveContext } from './saveActive'
 import type { RisuModule } from '../../process/modules'
 import type { Store2PeerHandler } from './saveLoop'
-import { createSaveEncoder, type SaveEncoder, type SaveEncoderOptions } from './saveEncoder'
+import type { SaveEncoder, SaveEncoderOptions } from './saveEncoder'
 import { isStaticsNodeTracked } from '../dbWriteHook'
 import { staticsWriteGeneration } from '../staticsWriteSignal'
 import { createResidency } from './residency'
@@ -18,13 +18,16 @@ import { registerResidency } from './residencyActive'
 import { residentModuleHandlesOf, residentSetOf } from './residencyPolicy'
 import { moduleStubOf } from './moduleStubMatch'
 import { clearAbandonedMarker, type MarkerOwnerProbe } from './abandonedMarker'
-import { assembleCharacter, assembleDatabase, assembleModule, CodecAssembleError, stubFromEntry, type ListDerivation } from './codec'
+import { assembleCharacter, assembleDatabase, assembleModule, CodecAssembleError, stubFromEntry, type ListDerivation, type PreviousEncoding } from './codec'
 import { createListDerivation } from './lists/derive'
 import { lineIdOf, replacedStamp } from './commitKey'
 import { defaultKeyEnv, UNIT_TYPE, type CommitKey, type KeyEnv } from './format'
 import { firstLifeGrant, type FirstLifeLabel, type GrantResult } from './firstLife'
 import { isOwnMarker, type Staging } from './owner'
-import { previousOfTree } from './previousOfTree'
+import type { StoredTree } from './previousOfTree'
+import {
+    createDeferredPrevious, createDeferredSaveEncoder, createLocalStoragePreviousHint, PreviousUnavailableError, type DeferredPreviousHint,
+} from './deferredPrevious'
 import { probeNumberedBackups, seedStore2Profile } from './bootSeed'
 import { setStore2BootSession, type BlockedReason, type Store2BootEnv, type Store2BootNotice, type Store2BootResult, type Store2LegacyReadOnlyReason } from './bootActive'
 import { createBootImportTarget, type BootImportEnd, type BootImportTarget } from './legacy/bootImport'
@@ -140,6 +143,10 @@ export interface Store2DispatchDeps {
     markerOwnerProbe?: (kind: AppStoreKind) => MarkerOwnerProbe | null
     /** The statics write generation and tracking predicate of the page's encoder; the write hook's own by default (the tests' seam). */
     staticsWatch?: SaveEncoderOptions['staticsWatch']
+    /** The build of the acknowledged encoding, in place of `previousOfTree` (the tests' seam). */
+    previousCompute?: (tree: StoredTree) => PreviousEncoding
+    /** The device-local flag of a tree whose acknowledged encoding failed to build; the page's `localStorage` by default (the tests' seam). */
+    previousHint?: DeferredPreviousHint
 }
 
 /** The state a round hands the next: open a new session and classify again. */
@@ -315,7 +322,6 @@ export async function dispatchStore2Boot(env: Store2BootEnv, deps: Store2Dispatc
         }
         if (MEASURE) bootMark('store2-treeRead-end')
         let database: Database
-        let previous
         let fallback: LeafFallback | null = null
         try {
             if (read.flagged.length > 0) {
@@ -339,13 +345,39 @@ export async function dispatchStore2Boot(env: Store2BootEnv, deps: Store2Dispatc
                 placeholderConversations: read.kept === undefined ? undefined : new Set(read.kept.map(unit => unit.key)),
             })
             if (MEASURE) bootMark('store2-assemble-end')
-            previous = previousOfTree(read.tree)
-            if (MEASURE) bootMark('store2-previousOfTree-end')
         } catch (error) {
             if (error instanceof CodecAssembleError) {
                 return stop('assemble-failed', error.message)
             }
             throw error
+        }
+        // The acknowledged encoding is built after the first Home frame, or by the first consumer. A tree whose last build
+        // failed (the hint names its manifest) is built here instead, so a known-unreadable tree is refused before it opens;
+        // a hint that names another manifest is stale and removed.
+        const hint = deps.previousHint ?? createLocalStoragePreviousHint()
+        const deferred = createDeferredPrevious({ tree: read.tree, compute: deps.previousCompute, hint })
+        const flagged = hint.get()
+        if (flagged === read.tree.manifestKey) {
+            try {
+                deferred.get('demand')
+            } catch (error) {
+                const cause = error instanceof PreviousUnavailableError ? error.cause : error
+                if (cause instanceof CodecAssembleError) {
+                    return stop('assemble-failed', cause.message)
+                }
+                throw cause
+            }
+            try {
+                hint.clear()
+            } catch (error) {
+                console.error(error)
+            }
+        } else if (flagged !== null) {
+            try {
+                hint.clear()
+            } catch (error) {
+                console.error(error)
+            }
         }
         if (fallback !== null) {
             const answer = await ui.confirmFlaggedOpen(fallback.items())
@@ -380,9 +412,13 @@ export async function dispatchStore2Boot(env: Store2BootEnv, deps: Store2Dispatc
         // handed back, and neither the encoder, the lists nor the environment are replaced afterwards.
         const context: Store2SaveContext & { encoder: SaveEncoder } = {
             session,
-            previous,
-            encoder: createSaveEncoder({
-                previous, lists, env: keyEnv,
+            // Reading it builds the deferred encoding, as every member of the encoder does.
+            get previous() {
+                return deferred.get('demand')
+            },
+            deferredPrevious: deferred,
+            encoder: createDeferredSaveEncoder(deferred, {
+                lists, env: keyEnv,
                 staticsWatch: deps.staticsWatch ?? { signal: staticsWriteGeneration, tracked: isStaticsNodeTracked },
             }),
             lists,

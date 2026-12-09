@@ -1566,6 +1566,9 @@ async function saveDbStore2(active: Store2SaveContext): Promise<never> {
         notifyTooLarge(label) {
             alertToast(language.savingStoppedTooLargeBlockMessage(label, NODE_BODY_LIMIT_BYTES, storeAssetLimitBytes()))
         },
+        notifyStoredUnreadable() {
+            alertToast(language.savingStoppedStoredUnreadableMessage)
+        },
         reportFailure(error, attempts) {
             const storageFull = isQuotaExceededError(error) || isQuotaExceededError(error instanceof Error ? error.cause : undefined)
             saveFailureStore.set({ class: saveFailureClassOf(error, storageFull), attempts })
