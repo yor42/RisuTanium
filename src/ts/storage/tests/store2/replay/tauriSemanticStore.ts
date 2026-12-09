@@ -38,15 +38,18 @@
  *
  * Test hooks live on the returned handle, never on the `ByteStore`.
  */
-import type { ByteStore, DeleteEntry, ReadResult, StoreCondition, WriteResult } from 'src/ts/storage/store/contract'
+import type { ByteStore, DeleteEntry, ReadResult, StoreCondition, UnitBatchEntry, UnitBatchOutcome, WriteResult } from 'src/ts/storage/store/contract'
 import { StoreDeleteManyError, StoreInvalidKeyError, StoreStaleGenerationError, type DeleteReportEntry } from 'src/ts/storage/store/errors'
 import { checkBytes, checkCondition, checkNoDuplicateKeys } from 'src/ts/storage/store/guards'
 import { STORE2_PREFIX, tauriAddressableViolation, tauriCreatableViolation } from 'src/ts/storage/store/keyRules'
 import type { FilePlatform } from 'src/ts/storage/store/keyRules'
 import { COMMIT_KEY, FENCE_KEY } from 'src/ts/storage/store2/format/keys'
+import { createBatchDisk, type BatchConfig, type BatchDisk } from './batchModel'
 import type { Landing, RawEntry, RawState, TwoStepPageGate } from './scheduler'
 
 export interface TauriSemanticOptions {
+    /** The batched unit write's disk model (`batchModel.ts`): its mode and the broken variants of the diagnostic. */
+    batch?: Partial<BatchConfig>
     /** False removes the gate: decisive calls apply without a generation check and registration never waits. */
     gate?: boolean
     /** `'allow'` lets the plain write, delete and deleteMany touch the gated keys; the default refuses them as the native guards do. */
@@ -75,8 +78,14 @@ export interface TauriSemanticStore {
      * The page is gone and a new one starts on the same device. With `drop`, every unflushed write is dropped first (what lay
      * beneath it is put back), and the dropped keys are returned, sorted. The native generation and lock stay; the store object
      * is new, so the backend built on it has a mutex of its own.
+     *
+     * The batched unit write is part of the same model: with `drop`, the names no directory sync covered and the data no
+     * fsync covered are dropped too (every one, or a subset chosen by `seed`; see `batchModel.ts`), and the dropped unit keys
+     * are in the returned list. Boot then sweeps the batch's temp files, with or without `drop`.
      */
-    restart(drop: boolean): string[]
+    restart(drop: boolean, seed?: number): string[]
+    /** The disk model of the batched unit write: its configuration, traces, temp files and not-yet-durable names. */
+    readonly batch: BatchDisk
     /** The generation the next decisive call must present. */
     readonly generation: number
     /** Whether a decisive call holds the lock right now. */
@@ -116,6 +125,20 @@ export function createTauriSemanticStore(options: TauriSemanticOptions = {}): Ta
     // The keys whose last write was reported not flushed, each with what lies beneath that write.
     const notFlushed = new Map<string, Uint8Array | null>()
     let generation = 0
+    const disk = createBatchDisk({
+        has: (path) => values.has(path),
+        set: (path, bytes) => { values.set(path, bytes.slice()) },
+        get: (path) => values.get(path),
+        delete: (path) => { values.delete(path) },
+        anyUnder: (dir) => [...values.keys()].some((key) => key.startsWith(`${dir}/`)),
+        removeUnder: (dir) => {
+            const gone = [...values.keys()].filter((key) => key.startsWith(`${dir}/`))
+            for (const key of gone) {
+                values.delete(key)
+            }
+            return gone
+        },
+    }, options.batch)
 
     // The native lock. A release hands the lock straight to the first waiter, so the lock never reads free in between.
     let held = false
@@ -198,6 +221,7 @@ export function createTauriSemanticStore(options: TauriSemanticOptions = {}): Ta
         values.delete(key)
         beneath.delete(key)
         notFlushed.delete(key)
+        disk.forget(key)
     }
 
     function applyWrite(key: string, bytes: Uint8Array): WriteResult {
@@ -382,6 +406,22 @@ export function createTauriSemanticStore(options: TauriSemanticOptions = {}): Ta
                 checkAddressable(key)
                 return values.has(key)
             },
+
+            async writeUnitBatch(units: readonly UnitBatchEntry[]): Promise<UnitBatchOutcome[]> {
+                const seen = new Set<string>()
+                for (const unit of units) {
+                    checkCreatable(unit.key)
+                    if (!unit.key.startsWith(STORE2_PREFIX)) {
+                        throw new StoreInvalidKeyError(unit.key, 'a unit batch writes only store2/ keys')
+                    }
+                    checkBytes(unit.bytes)
+                    if (seen.has(unit.key)) {
+                        throw new StoreInvalidKeyError(unit.key, 'a key repeats in the batch')
+                    }
+                    seen.add(unit.key)
+                }
+                return disk.write(units.map((unit) => ({ key: unit.key, bytes: unit.bytes.slice() })))
+            },
         }
     }
 
@@ -420,8 +460,13 @@ export function createTauriSemanticStore(options: TauriSemanticOptions = {}): Ta
         unflushed() {
             return [...notFlushed.keys()].sort()
         },
-        restart(drop) {
-            const dropped: string[] = []
+        batch: disk,
+        restart(drop, seed) {
+            const dropped: string[] = disk.restart(drop, seed)
+            for (const key of dropped) {
+                beneath.delete(key)
+                notFlushed.delete(key)
+            }
             if (drop) {
                 for (const [key, below] of notFlushed) {
                     if (below === null) {
