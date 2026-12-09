@@ -4,7 +4,7 @@
  * approvals store imports nothing from the script folder and loads the app store only inside calls. Sources are read through
  * `fs`; no module under test is imported, so the first test runs against any build.
  */
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, test } from 'vitest'
@@ -69,18 +69,39 @@ function closureOf(entry: string): Map<string, string> {
     return reached
 }
 
+/** The modules a script's module closure must never reach: consent, approvals, keys, the database and the app stores. */
+const BANNED = [
+    'scriptApprovals.ts', 'scriptRecords.ts', 'toolGrants.ts', 'stdioApproval.ts', 'folderConsent.ts', 'appStore.ts',
+    'scriptTool.ts', 'runScriptTools.ts', 'keyAccess.ts', 'keyVaultStore.svelte.ts', 'database.svelte.ts', 'stores.svelte.ts',
+]
+
 describe('the script Worker closure', () => {
     test('reaches no consent store, no app store, no record reader and no `consent/` key', () => {
         const reached = closureOf(WORKER)
         const names = [...reached.keys()].map(file => relative(ROOT, file).replace(/\\/g, '/'))
         expect(names).toContain('src/ts/process/mcp/script/scriptSandbox.ts')
-        for (const banned of [
-            'scriptApprovals.ts', 'scriptRecords.ts', 'toolGrants.ts', 'stdioApproval.ts', 'folderConsent.ts', 'appStore.ts',
-        ]) {
+        for (const banned of BANNED) {
             expect(names.filter(name => name.endsWith(`/${banned}`)), banned).toEqual([])
         }
         for (const [file, text] of reached) {
             expect(text, relative(ROOT, file)).not.toContain('consent/')
+        }
+    })
+
+    test('every source of the script folder has a closure with none of the banned modules and no `consent/` text', () => {
+        const folder = join(MCP, 'script')
+        const files = readdirSync(folder).filter(name => name.endsWith('.ts') && !/\.test\./.test(name))
+        expect(files).toContain('scriptHost.ts')
+        expect(files).toContain('scriptSandbox.ts')
+        for (const name of files) {
+            const reached = closureOf(join(folder, name))
+            const names = [...reached.keys()].map(file => relative(ROOT, file).replace(/\\/g, '/'))
+            for (const banned of BANNED) {
+                expect(names.filter(reachedName => reachedName.endsWith(`/${banned}`)), `${name} reaches ${banned}`).toEqual([])
+            }
+            for (const [file, text] of reached) {
+                expect(text, `${name} reaches ${relative(ROOT, file)}`).not.toContain('consent/')
+            }
         }
     })
 })

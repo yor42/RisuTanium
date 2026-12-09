@@ -10,6 +10,7 @@ import type { UsageSinkEntry } from '../../usage/usageCapture'
 import { personaOf, type TaskPreset } from './taskPreset'
 import { advertisedFor, type AdvertisedTool } from './advertisedFor'
 import { listWorkspaceServerTools, type ServerNotice } from './runServerTools'
+import { listWorkspaceScriptTools } from './runScriptTools'
 import { endRunServerClients } from '../mcp/runServerClients'
 import { runInstructionToggles, runSkillCandidates } from './library/runSkills'
 import { noteActiveConversation } from '../mcp/serverChatGrants.svelte'
@@ -1294,9 +1295,14 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
             // The workspace's HTTP servers list their tools now: after the loop state exists (its clients belong to this run and
             // close in the `finally` below) and before any workspace text is read, so the tool set is still fixed first. A
             // run without a workspace lists nothing. Hybrid reaches the same code.
+            // The approved scripts of the workspace are listed first: a script keeps its name against a server tool of the same
+            // name. A script is offered only with a workspace, in Utility and in Hybrid alike.
             let serverTools: AdvertisedTool[] = []
+            let scriptTools: AdvertisedTool[] = []
             if (workspaceId !== null) {
-                const listing = await listWorkspaceServerTools({ mode, workspaceId, toolLoop })
+                const scripts = await listWorkspaceScriptTools(workspaceId)
+                scriptTools = scripts.tools
+                const listing = await listWorkspaceServerTools({ mode, workspaceId, toolLoop, reservedNames: scripts.names })
                 serverTools = listing.tools
                 if (utilityConversation.runId === run.id) {
                     utilityConversation.serverNotices = listing.notices
@@ -1325,7 +1331,7 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
                 }
             }
             // The folder and the advertised set that holds its tools are set together, so no call sees one without the other.
-            const { tools, advertised } = advertisedFor({ mode, workspace: workspaceId === null ? null : { id: workspaceId }, folder: runFolder, skills, servers: serverTools })
+            const { tools, advertised } = advertisedFor({ mode, workspace: workspaceId === null ? null : { id: workspaceId }, folder: runFolder, skills, scripts: scriptTools, servers: serverTools })
             toolLoop.advertised = advertised
             if (runFolder !== null) {
                 toolLoop.folder = runFolder

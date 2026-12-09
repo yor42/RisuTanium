@@ -568,6 +568,18 @@ describe('T26 caps and collisions in reference order', () => {
         expect(listing.tools.map((offered) => [offered.name, offered.mcpURL])).toEqual([['shared', wsUrlOf('srv-a')], ['own', wsUrlOf('srv-b')]])
         expect(textOf(listing, 'skippedTools:srv-b')).toBe('Skipped 1 tool from Beta: invalid or duplicate name.')
     })
+
+    test('a name that an approved script of the run holds is skipped, counted once, and the other tools are offered', async () => {
+        add('srv-a', 'Alpha', `${ORIGIN_A}/mcp`)
+        enable('w', 'srv-a')
+        rig.handlers.set(ORIGIN_A, server([tool('fetch_x'), tool('y')]))
+
+        const listing = await listWorkspaceServerTools({ mode: 'utility', workspaceId: 'w', toolLoop, reservedNames: new Set(['fetch_x']) }, seams())
+
+        expect(listing.tools.map((offered) => offered.name)).toEqual(['y'])
+        expect(keys(listing).filter((key) => key.startsWith('skippedTools:'))).toEqual(['skippedTools:srv-a'])
+        expect(textOf(listing, 'skippedTools:srv-a')).toBe('Skipped 1 tool from Alpha: invalid or duplicate name.')
+    })
 })
 
 describe('Stop, run end and the budget', () => {

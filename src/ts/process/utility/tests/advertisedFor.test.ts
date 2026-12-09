@@ -107,4 +107,39 @@ describe('advertisedFor', () => {
         expect(tools).toEqual([])
         expect(advertised.size).toBe(0)
     })
+
+    const SCRIPT_TOOL = { name: 'add_two', description: 'd', inputSchema: { type: 'object' }, mcpURL: 'internal:script' }
+
+    test('a run with no scripts offers exactly the tools of a build without scripts, in the same order', () => {
+        const withFolder = advertisedFor({ mode: 'utility', workspace: { id: 'w1' }, folder: FOLDER, servers: [SERVER_TOOL] })
+        const hybrid = advertisedFor({ mode: 'hybrid', workspace: { id: 'w1' }, servers: [SERVER_TOOL] })
+
+        expect(withFolder.tools.map(tool => `${tool.mcpURL}#${tool.name}`)).toEqual([
+            ...['list_files', 'read_file', 'search_files', 'write_file', 'edit_file', 'delete_file', 'move_file'].map(name => `internal:workspace#${name}`),
+            ...['folder_list', 'folder_read', 'folder_search', 'folder_write', 'folder_edit', 'folder_move', 'folder_delete'].map(name => `internal:folder#${name}`),
+            `${SERVER_URL}#lookup`,
+        ])
+        expect(hybrid.tools.map(tool => `${tool.mcpURL}#${tool.name}`)).toEqual([
+            ...['list_files', 'read_file', 'search_files', 'write_file', 'edit_file', 'delete_file', 'move_file'].map(name => `internal:workspace#${name}`),
+            `${SERVER_URL}#lookup`,
+        ])
+        expect(advertisedFor({ mode: 'utility', workspace: { id: 'w1' }, scripts: [] }).tools).toEqual(advertisedFor({ mode: 'utility', workspace: { id: 'w1' } }).tools)
+    })
+
+    test.each(['utility', 'hybrid'] as const)('%s with a workspace appends the scripts after the workspace and folder tools and before the server tools, keyed by the script client', (mode) => {
+        const { tools, advertised } = advertisedFor({ mode, workspace: { id: 'w1' }, folder: FOLDER, scripts: [SCRIPT_TOOL], servers: [SERVER_TOOL] })
+
+        const names = tools.map(tool => tool.name)
+        expect(names.slice(-2)).toEqual(['add_two', 'lookup'])
+        expect(names.indexOf('add_two')).toBe(names.length - 2)
+        expect(advertised.has(advertisedToolKey('add_two', 'internal:script'))).toBe(true)
+        expect(advertised.has(advertisedToolKey('add_two', 'internal:workspace'))).toBe(false)
+    })
+
+    test('no workspace offers no script', () => {
+        const { tools, advertised } = advertisedFor({ mode: 'utility', workspace: null, scripts: [SCRIPT_TOOL] })
+
+        expect(tools).toEqual([])
+        expect(advertised.size).toBe(0)
+    })
 })

@@ -136,6 +136,10 @@ jobs:
       - name: Check the build has no measurement code
         run: pnpm check:dist
 
+      # The script Worker must load the glue the app ships: one worker chunk, one glue asset with the installed bytes, no Blob URL.
+      - name: Check the script worker and its glue
+        run: node util/checkScriptWorkerDist.mjs
+
   node-server:
     name: Node server smoke test
     needs: changes

@@ -48,6 +48,7 @@ describe('auditServer (never the raw URL)', () => {
         ['internal:workspace', 'internal:workspace'],
         ['internal:folder', 'internal:folder'],
         ['internal:risuai', 'internal:risuai'],
+        ['internal:script', 'internal:script'],
         ['internal:something-new', 'internal:unknown'],
         ['https://u:CANARY@host.example:8443/path?k=CANARY#CANARY', 'https://host.example:8443'],
         ['http://host.example/mcp', 'http://host.example'],

@@ -99,6 +99,15 @@ describe('TS-5 every listed tool has a class', () => {
         expect(isToolClassified('internal:workspace', 'read_skill')).toBe(true)
     })
 
+    test('the script client is classified code-run for every tool name, including names that are object keys', () => {
+        expect(classifiedInternalUrls()).toContain('internal:script')
+        for(const name of ['add_two', 'list_files', 'fs_read_file', '__proto__', 'constructor', 'toString', '']) {
+            expect(isToolClassified('internal:script', name), name).toBe(true)
+            expect(baseCapability('internal:script', name), name).toBe('code-run')
+            expect(classifyCapability('internal:script', name, { path: 'AGENTS.md' }), name).toBe('code-run')
+        }
+    })
+
     test('every classified internal url and listed name is non-unknown, and internal:fs writers are fs-write', () => {
         expect(classifiedInternalUrls().length).toBeGreaterThan(5)
         for(const name of ['fs_write_file', 'fs_create_directory', 'fs_delete_file', 'fs_copy_file', 'fs_move_file']) {
@@ -157,6 +166,8 @@ describe('legacy classifyTool equivalence', () => {
             read: ['risu-get-chat-history', 'risu-get-character-info', 'risu-list-character-lorebooks', 'risu-get-character-lorebook', 'risu-get-character-regex-scripts', 'risu-get-character-additional-assets', 'risu-get-character-lua-script', 'iris-read-skill', 'iris-read-creator-notes', 'iris-read-triggers', 'iris-read-lorebook-entries'],
             free: ['iris-propose-character-edit', 'iris-propose-script-edit', 'iris-propose-lorebook-edit', 'iris-propose-regex-edit', 'iris-propose-greeting-edit'],
         },
+        // Every name of the script client is mutating, as every unlisted internal name always was.
+        'internal:script': {},
     }
 
     function legacyClassify(url: string, name: string): ToolClass {
@@ -361,9 +372,13 @@ describe('TS-20 flags', () => {
         }
     })
 
-    test('auditRequired is exactly folder-write, folder-delete and instruction-write', () => {
+    test('auditRequired is exactly code-run, folder-write, folder-delete and instruction-write', () => {
         const audited = CAPABILITY_CLASSES.filter((cls: CapabilityClass) => capabilityFlags(cls).auditRequired)
-        expect([...audited].sort()).toEqual(['folder-delete', 'folder-write', 'instruction-write'])
+        expect([...audited].sort()).toEqual(['code-run', 'folder-delete', 'folder-write', 'instruction-write'])
+    })
+
+    test('code-run prompts every call, is never remembered, elevated or auto-approved, and is audit-required', () => {
+        expect(capabilityFlags('code-run')).toEqual({ prompt: true, always: false, elevate: false, autoApprove: false, auditRequired: true })
     })
 
     test('an id outside the table gets the strictest flags', () => {

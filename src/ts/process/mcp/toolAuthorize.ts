@@ -4,7 +4,7 @@ import type { RunSubject } from '../chatOrigin'
 import { advertisedToolKey, denyListedToolContent, folderMissingToolContent, hookDeniedContent, hookLockedContent, refusedToolContent, reportToolStep, type ToolLoopState, type ToolRefusalReason, type ToolStepOutcome, type ToolStepVia } from '../request/toolLoop'
 import { escapeBidiControls } from './bidiEscape'
 import { classifyTool } from './toolPermission'
-import { baseCapability, capabilityFlags, classifyCapability, type CapabilityClass } from './toolCapability'
+import { baseCapability, capabilityFlags, classifyCapability, SCRIPT_URL, type CapabilityClass } from './toolCapability'
 import { denyPathMatches, getWorkspacePolicyView, type WorkspacePolicyView } from '../utility/workspace/workspacePolicy'
 import { hookRefuses, hookToolAuditKey, hookWorkspaceIdOf, type HookToolRefusal } from '../utility/workspace/hookEngine'
 import { askToolApproval, TOOL_SUMMARY_LIMIT, type ToolApprovalRequest } from './toolApproval'
@@ -429,6 +429,13 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
         return refusal(refusedToolContent(name), 'unadvertised', cap)
     }
     if(wsmcp && !info.toolLoop?.workspace) {
+        return refusal(refusedToolContent(name), 'no-workspace', cap)
+    }
+    // A script tool exists only in a run that listed it for its workspace, so it is refused before the policy view is read.
+    if(url === SCRIPT_URL && advertised === undefined) {
+        return refusal(refusedToolContent(name), 'unadvertised', cap)
+    }
+    if(url === SCRIPT_URL && !info.toolLoop?.workspace) {
         return refusal(refusedToolContent(name), 'no-workspace', cap)
     }
     // A folder call needs the workspace's saved consent for the very root this run holds; nothing below runs without it.

@@ -2,6 +2,7 @@ import { alertConfirm, alertToolApproval, type ToolApprovalActionPart, type Tool
 import { language } from 'src/lang'
 import { parseMcpUrl, quoteForConsent, stdioSpecHash } from './stdioSpec'
 import { isWorkspaceServerUrl, parseWorkspaceServerUrl } from './workspaceServerUrl'
+import { SCRIPT_URL } from './toolCapability'
 
 /** What the user is asked to decide about one model-driven tool call. */
 export type ToolApprovalRequest = {
@@ -38,6 +39,9 @@ export type ToolApprovalRequest = {
  * shows its scheme, host and port; one that cannot be read shows a fixed marker.
  */
 export async function describeServer(url: string): Promise<string> {
+    if(url === SCRIPT_URL) {
+        return 'workspace script'
+    }
     if(isWorkspaceServerUrl(url)) {
         return await describeWorkspaceServer(url)
     }
