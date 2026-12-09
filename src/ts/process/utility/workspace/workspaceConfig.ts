@@ -13,6 +13,10 @@ import {
     HOOK_MODES, HOOK_RULES_WRITE_MAX, HOOK_TEXT_MAX, HOOK_WHEN_KEYS, HOOKS_BYTES_MAX, isHookEventId, isHookVerb, readHooks,
     type HookEventId, type HooksRead, type HookVerb, type HookWhenKey,
 } from './hookRules'
+import { revokeScriptApproval } from '../../mcp/scriptApprovals'
+import {
+    cleanScriptDraft, readScripts, SCRIPT_LIMITS, SCRIPTS_BYTES_MAX, type ScriptDraft, type ScriptsRead,
+} from './scriptRecords'
 import {
     classifyConfig, DENY_ENTRY_MAX, denyPathKey, isPlainObject, parseDenyPath, parseDenyTool, readDenyList,
     type ConfigUnreadableReason, type DenyListName, type DenyRead,
@@ -1171,6 +1175,223 @@ export function applyHookPreset(workspaceId: string, preset: HookPresetInput, at
     const from = { preset: preset.id, version: preset.version }
     const rules = cleaned.map(clean => newStoredRule(newRuleId(taken), clean, at, from))
     return writeHooks(ctx, [...ctx.oldRules, ...rules], extra)
+}
+
+// ---- scripts ----
+
+export type ScriptRefusal = ConfigRefusal | 'scripts-newer'
+
+export type ScriptMutationResult =
+    | { ok: true }
+    | { ok: false, reason: ScriptRefusal }
+    | { ok: false, reason: 'scripts-too-large', usedBytes: number, limitBytes: number }
+
+type ScriptRefused = Exclude<ScriptMutationResult, { ok: true }>
+
+interface ScriptEditContext {
+    blockCorrupt: false
+    target: Target
+    read: ScriptsRead
+    /** The stored `scripts` object, or undefined when the config has none. */
+    oldScripts: Record<string, unknown> | undefined
+    /** A copy of the stored entry list; every element, readable or not, is the stored value. */
+    oldEntries: unknown[]
+}
+
+type ScriptContext = ScriptEditContext | { blockCorrupt: true, target: Target, read: ScriptsRead }
+
+function scriptRefuse(reason: ScriptRefusal): ScriptRefused {
+    return { ok: false, reason }
+}
+
+function isScriptRefusal(value: ScriptContext | ScriptRefused): value is ScriptRefused {
+    return 'ok' in value
+}
+
+/**
+ * The one step every script mutator starts with, after `liveTarget`'s refusals. A block a later build wrote
+ * (`scripts-newer`) and a block the read threw on (`config-unreadable`) are refused in both modes. A corrupt block is
+ * refused in `edit` mode (`list-unreadable`) and handed to the repair as `blockCorrupt`, which carries no entry data.
+ */
+function scriptTarget(workspaceId: string, mode: 'edit'): ScriptEditContext | ScriptRefused
+function scriptTarget(workspaceId: string, mode: 'repair'): ScriptContext | ScriptRefused
+function scriptTarget(workspaceId: string, mode: 'edit' | 'repair'): ScriptContext | ScriptRefused {
+    const target = liveTarget(workspaceId)
+    if (isRefusal(target)) {
+        return target
+    }
+    const read = readScripts(target.stored)
+    if (read.state === 'newer') {
+        return scriptRefuse('scripts-newer')
+    }
+    if (read.state === 'config') {
+        return scriptRefuse('config-unreadable')
+    }
+    if (read.state === 'corrupt') {
+        return mode === 'edit' ? scriptRefuse('list-unreadable') : { blockCorrupt: true, target, read }
+    }
+    const stored = target.stored?.scripts
+    const oldScripts = isPlainObject(stored) ? stored : undefined
+    const oldEntries: unknown[] = []
+    if (oldScripts !== undefined && Array.isArray(oldScripts.entries)) {
+        for (let i = 0; i < oldScripts.entries.length; i++) {
+            oldEntries.push(oldScripts.entries[i])
+        }
+    }
+    return { blockCorrupt: false, target, read, oldScripts, oldEntries }
+}
+
+/**
+ * Writes the entry list. The `scripts` block keeps every key it had. Its 24 KiB budget refuses growth only, so a block that
+ * is already over it can still shrink.
+ */
+function writeScripts(ctx: ScriptEditContext, nextEntries: unknown[]): ScriptMutationResult {
+    const nextScripts = { ...(ctx.oldScripts ?? { v: 1 }), entries: nextEntries }
+    const after = jsonBytes(nextScripts)
+    const before = jsonBytes(ctx.oldScripts)
+    if (after === null || before === null) {
+        return scriptRefuse('config-unreadable')
+    }
+    if (after > before && after > SCRIPTS_BYTES_MAX) {
+        return { ok: false, reason: 'scripts-too-large', usedBytes: after, limitBytes: SCRIPTS_BYTES_MAX }
+    }
+    return commitConfig(ctx.target, { ...baseOf(ctx.target), scripts: nextScripts })
+}
+
+/** The entry at `index`, once it is still the entry the caller saw and this build can read it. */
+function pickScript(ctx: ScriptEditContext, index: number, expected: unknown): ScriptRefused | { entry: unknown } {
+    if (!Number.isInteger(index) || index < 0 || index >= ctx.oldEntries.length || !sameValue(ctx.oldEntries[index], expected)) {
+        return scriptRefuse('changed')
+    }
+    const state = ctx.read.entries[index]?.state
+    if (state === 'newer') {
+        return scriptRefuse('scripts-newer')
+    }
+    if (state === 'corrupt' || state === undefined) {
+        return scriptRefuse('unreadable-entry')
+    }
+    return { entry: ctx.oldEntries[index] }
+}
+
+/** Adds a script with a new id. `at` is the time of the add. */
+export function addScript(workspaceId: string, draft: ScriptDraft, at: number = Date.now()): ScriptMutationResult {
+    const ctx = scriptTarget(workspaceId, 'edit')
+    if (isScriptRefusal(ctx)) {
+        return ctx
+    }
+    const clean = cleanScriptDraft(draft)
+    if (clean === null) {
+        return scriptRefuse('bad-entry')
+    }
+    if (ctx.oldEntries.length >= SCRIPT_LIMITS.entriesWrite) {
+        return scriptRefuse('too-many')
+    }
+    if (ctx.oldEntries.some(entry => isPlainObject(entry) && entry.name === clean.name)) {
+        return scriptRefuse('duplicate')
+    }
+    const entry = {
+        id: newRuleId(takenIds(ctx.oldEntries)),
+        name: clean.name,
+        description: clean.description,
+        input: clean.input,
+        source: clean.source,
+        at,
+    }
+    return writeScripts(ctx, [...ctx.oldEntries, entry])
+}
+
+/**
+ * Replaces the content of the script at `index` while it still equals `expected`. The entry keeps its id and `meta`. A change
+ * of a hashed field takes back the old approval (best effort: the content hash still binds an approval that could not be
+ * removed).
+ */
+export function updateScript(workspaceId: string, index: number, expected: unknown, draft: ScriptDraft, at: number = Date.now()): ScriptMutationResult {
+    const ctx = scriptTarget(workspaceId, 'edit')
+    if (isScriptRefusal(ctx)) {
+        return ctx
+    }
+    const picked = pickScript(ctx, index, expected)
+    if ('ok' in picked) {
+        return picked
+    }
+    const clean = cleanScriptDraft(draft)
+    if (clean === null || !isPlainObject(picked.entry)) {
+        return scriptRefuse('bad-entry')
+    }
+    if (ctx.oldEntries.some((entry, position) => position !== index && isPlainObject(entry) && entry.name === clean.name)) {
+        return scriptRefuse('duplicate')
+    }
+    const old = picked.entry
+    const changed = !sameValue(old.name, clean.name) || !sameValue(old.description, clean.description)
+        || !sameValue(old.input, clean.input) || !sameValue(old.source, clean.source)
+    const copy: Record<string, unknown> = { ...old }
+    copy.name = clean.name
+    copy.description = clean.description
+    copy.input = clean.input
+    copy.source = clean.source
+    copy.at = at
+    const entries = [...ctx.oldEntries]
+    entries[index] = copy
+    const result = writeScripts(ctx, entries)
+    if (result.ok && changed && typeof old.id === 'string') {
+        void revokeScriptApproval(workspaceId, old.id)
+    }
+    return result
+}
+
+/** Removes the script at `index` while it still equals `expected`, and takes back its approval (best effort). */
+export function removeScript(workspaceId: string, index: number, expected: unknown): ScriptMutationResult {
+    const ctx = scriptTarget(workspaceId, 'edit')
+    if (isScriptRefusal(ctx)) {
+        return ctx
+    }
+    const picked = pickScript(ctx, index, expected)
+    if ('ok' in picked) {
+        return picked
+    }
+    const result = writeScripts(ctx, ctx.oldEntries.filter((_, position) => position !== index))
+    if (result.ok && isPlainObject(picked.entry) && typeof picked.entry.id === 'string') {
+        void revokeScriptApproval(workspaceId, picked.entry.id)
+    }
+    return result
+}
+
+export type UnreadableScriptsExpected =
+    | { kind: 'block' }
+    | { kind: 'entries', entries: readonly { index: number, entry: unknown }[] }
+
+/**
+ * Removes what this build cannot read and a later build did not write: a corrupt `scripts` block as a whole, or the corrupt
+ * entries, but only while they are exactly what the caller saw. Newer and held entries and a newer block are never touched.
+ */
+export function removeUnreadableScripts(workspaceId: string, expected: UnreadableScriptsExpected): ScriptMutationResult {
+    const ctx = scriptTarget(workspaceId, 'repair')
+    if (isScriptRefusal(ctx)) {
+        return ctx
+    }
+    const seen: unknown = expected
+    if (ctx.blockCorrupt === true) {
+        if (!isPlainObject(seen) || seen.kind !== 'block') {
+            return scriptRefuse('changed')
+        }
+        const next = baseOf(ctx.target)
+        delete next.scripts
+        return commitConfig(ctx.target, next)
+    }
+    const corrupt = ctx.read.entries.filter(read => read.state === 'corrupt')
+    if (!isPlainObject(seen) || seen.kind !== 'entries' || !Array.isArray(seen.entries)
+        || corrupt.length === 0 || seen.entries.length !== corrupt.length) {
+        return scriptRefuse('changed')
+    }
+    const listed: unknown[] = seen.entries
+    for (let i = 0; i < corrupt.length; i++) {
+        const item = listed[i]
+        if (!isPlainObject(item) || item.index !== corrupt[i].index || !sameValue(item.entry, corrupt[i].entry)) {
+            return scriptRefuse('changed')
+        }
+    }
+    const drop = new Set(corrupt.map(read => read.index))
+    return writeScripts(ctx, ctx.oldEntries.filter((_, position) => !drop.has(position)))
 }
 
 // ---- remembered preset ----

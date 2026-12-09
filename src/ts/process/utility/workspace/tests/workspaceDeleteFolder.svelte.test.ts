@@ -100,7 +100,7 @@ describe('F15 / F39 delete', () => {
         await vi.waitFor(() => expect(narrowing()).toEqual([['forget', X], ['retain', []]]))
     })
 
-    test.each(['android', 'linux'] as const)('%s: only the desktop transports call the folder commands (android makes none, and no consent is read)', async (os) => {
+    test.each(['android', 'linux'] as const)('%s: only the desktop transports call the folder commands (android makes none, and no folder consent is read)', async (os) => {
         useOs(os)
         const reads = vi.spyOn(store, 'read')
 
@@ -108,7 +108,7 @@ describe('F15 / F39 delete', () => {
 
         if (os === 'android') {
             expect(fw.calls).toEqual([])
-            expect(reads).not.toHaveBeenCalled()
+            expect(reads.mock.calls.map((call) => call[0])).not.toContain(FOLDER_CONSENT_KEY)
         }
         expect(DBState.db.utilityWorkspaces?.map((workspace) => workspace.id)).toEqual(['w2'])
     })

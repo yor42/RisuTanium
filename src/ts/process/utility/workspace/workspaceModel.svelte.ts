@@ -2,6 +2,7 @@ import type { UtilityWorkspace, UtilityWorkspaceFile } from '../../../storage/da
 import { DBState } from '../../../stores.svelte'
 import { invalidateServerClients } from '../../mcp/runServerClients'
 import { removeWorkspaceToolGrants } from '../../mcp/toolGrants'
+import { removeWorkspaceScriptApprovals } from '../../mcp/scriptApprovals'
 import { normalizeWorkspacePath, workspacePathKey, type WorkspacePathRefusal } from './paths'
 import { checkWorkspaceText, utf8ByteLength, type TextGuardRefusal } from './textGuard'
 
@@ -214,6 +215,7 @@ function deleteWorkspaceNow(workspaceId: string): { deleted: boolean, settled: P
     DBState.db.utilityWorkspaces = list.filter(candidate => candidate.id !== workspaceId)
     // The saved "always" approvals of that workspace go with it; the call never rejects.
     void removeWorkspaceToolGrants(workspaceId)
+    void removeWorkspaceScriptApprovals(workspaceId)
     return { deleted: true, settled: removeFolderConsentOnDelete(workspaceId) }
 }
 

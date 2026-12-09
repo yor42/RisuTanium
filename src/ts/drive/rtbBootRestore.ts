@@ -20,6 +20,7 @@ import { clearPluginGrants, rereadUnits } from './rtbRestoreInstall'
 import { clearToolGrantsForRestore, type ToolGrantsClear } from '../process/mcp/toolGrants'
 import { clearWorkspaceStdioApprovalsForRestore, type WorkspaceStdioClear } from '../process/mcp/stdioApproval'
 import { clearFolderConsentForRestore } from '../process/mcp/folder/folderConsent'
+import { clearScriptApprovalsForRestore } from '../process/mcp/scriptApprovals'
 import { auditRestore } from '../process/mcp/toolAudit'
 import { realVerifyDeps, verifyAndConfirm, type PickedRtb, type RtbVerifyDeps, type RtbVerifyEnd, type VerifiedRtb } from './rtbRestorePlan'
 
@@ -37,8 +38,9 @@ import { realVerifyDeps, verifyAndConfirm, type PickedRtb, type RtbVerifyDeps, t
  *   caller that may open a profile on this page, and a write lock kept closed would make every save of that page wait forever.
  * - Nothing is written to the profile before every question is answered. The busy re-check is the gate (`beforeFirstWrite`),
  *   the last check before the installer call; it never runs inside `build`, where a throw would leave the marker standing.
- *   The gate then clears the saved tool approvals (MC-3415; a failed clear keeps its own text and the gate returns `false`, so
- *   nothing is installed and neither the plugin grants nor the staging ran), then the plugin grants, and stages `side.connection-keys` (add-only), so every staging record is durable
+ *   The gate then clears the saved tool approvals (MC-3415), the workspace stdio approvals, the folder links and the script
+ *   approvals, in that order (a failed clear keeps its own text and the gate returns `false`, so nothing is installed and
+ *   neither the plugin grants nor the staging ran), then the plugin grants, and stages `side.connection-keys` (add-only), so every staging record is durable
  *   before the profile commit can land; every other side section runs after the install landed, and the finish never applies a
  *   connection-keys `restore`. A staging that fails is named in the notice and does not stop the install.
  *   After the gate returned `true` the installer has been handed control: a throw then ends `reclassify`, and the boot
@@ -78,6 +80,8 @@ export interface RtbBootDeps {
     clearStdioApprovals(): Promise<WorkspaceStdioClear>
     /** Clears the folder links of every workspace and seals them, right after the stdio clear; never rejects. Native calls only on the desktop. */
     clearFolderConsent(): Promise<ToolGrantsClear>
+    /** Clears the script approvals and seals them, right after the folder clear; never rejects. */
+    clearScriptApprovals(): Promise<ToolGrantsClear>
     /** Appends the restore's entry to the tool approval log, awaited; a failure is logged and never changes the end. */
     auditRestore(kind: 'restore' | 'restore-stopped'): Promise<boolean>
     clearGrants(plan: RtbBootPlan): Promise<void>
@@ -147,6 +151,7 @@ function realBootDeps(box: CardBox): RtbBootDeps {
         clearToolGrants: clearToolGrantsForRestore,
         clearStdioApprovals: clearWorkspaceStdioApprovalsForRestore,
         clearFolderConsent: clearFolderConsentForRestore,
+        clearScriptApprovals: clearScriptApprovalsForRestore,
         auditRestore,
         clearGrants: (plan) => clearPluginGrants(plan, defaultSideBackends),
         stageKeys: (plan) => stageConnectionKeys(plan, realSideDeps()),
@@ -224,6 +229,8 @@ export async function runRtbBootRestore(picked: PickedRtb, target: BootImportTar
     let stdioKept: string | null = null
     // The seal of the folder links clear.
     let folderSeal: (() => void) | null = null
+    // The seal of the script approvals clear.
+    let scriptSeal: (() => void) | null = null
     // The approval log's entry of this restore: set once the restore is known to have landed (or may have), and the label a
     // stop after the approvals clear gets when it is still unset. A failure of the entry is logged and never changes an end.
     let auditLabel: 'restore' | 'restore-stopped' | null = null
@@ -349,6 +356,13 @@ export async function runRtbBootRestore(picked: PickedRtb, target: BootImportTar
                     return false
                 }
                 folderSeal = folder.release
+                const scripts = await deps.clearScriptApprovals()
+                if (scripts.ok === false) {
+                    console.error(scripts.detail)
+                    grantsText = language.restoreScriptsClearFailed(scripts.detail)
+                    return false
+                }
+                scriptSeal = scripts.release
                 await deps.clearGrants(plan)
                 staged = await deps.stageKeys(plan)
                 gatePassed = true
@@ -458,6 +472,11 @@ export async function runRtbBootRestore(picked: PickedRtb, target: BootImportTar
             }
             try {
                 folderSeal?.()
+            } catch (error) {
+                console.error(error)
+            }
+            try {
+                scriptSeal?.()
             } catch (error) {
                 console.error(error)
             }

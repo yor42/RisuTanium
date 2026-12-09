@@ -166,7 +166,27 @@ const FOLDER_CANON = 'C:\\canary-folder-root-8e41c7'
 const FOLDER_CONSENT_FILE = 'consent/folder-bindings.json'
 const FOLDER_LABEL = 'label-canary-2d9f40'
 
-async function exportsWithAGrant(options: { folder?: boolean } = {}) {
+const SCRIPT_WORKSPACE_ID = 'ws-script-marker-3c8d17'
+const SCRIPT_SOURCE_MARKER = 'script-canary-7f31'
+const SCRIPT_APPROVALS_FILE = 'consent/script-approvals.json'
+const SCRIPT_HASH = '931b725c0952f3f44273d527d98dfde14d8b9e93ae8389759bba6442c824a82f'
+const SCRIPT_APPROVAL_BYTES = `{"v":1,"approvals":{"${SCRIPT_WORKSPACE_ID}":{"aaaaaaaa":{"hash":"${SCRIPT_HASH}","at":1700000000000}}}}`
+const SCRIPT_CONFIG = {
+    v: 1,
+    scripts: {
+        v: 1,
+        entries: [{
+            id: 'aaaaaaaa',
+            name: 'add_two',
+            description: 'Adds two numbers.',
+            input: { type: 'object', properties: { a: { type: 'number', description: 'First' }, b: { type: 'number' } }, required: ['a', 'b'] },
+            source: `-- ${SCRIPT_SOURCE_MARKER}\nlocal args = ...\nreturn args.a + args.b\n`,
+            at: 1700000000000,
+        }],
+    },
+}
+
+async function exportsWithAGrant(options: { folder?: boolean, scripts?: boolean } = {}) {
     const locks = new FakeLockManagerCore()
     Object.defineProperty(window.navigator, 'locks', { value: new FakeTabLockManagerView(locks, 'this'), configurable: true })
     h.db = makeDb('base', ['alpha'])
@@ -199,6 +219,16 @@ async function exportsWithAGrant(options: { folder?: boolean } = {}) {
         expect(setWorkspaceFolderLabel(FOLDER_WORKSPACE_ID, FOLDER_LABEL)).toEqual({ ok: true })
         // The record the writer produced carries the label only, in the v1 shape.
         expect(JSON.parse(JSON.stringify(stored.utilityWorkspaces?.[0].config))).toEqual({ v: 1, folder: { v: 1, label: FOLDER_LABEL } })
+    }
+
+    if (options.scripts === true) {
+        // Raw bytes and a raw record, so this leg names no script module and runs against any build.
+        await store.write(SCRIPT_APPROVALS_FILE, new TextEncoder().encode(SCRIPT_APPROVAL_BYTES), 'unconditional')
+        expect(await store.has(SCRIPT_APPROVALS_FILE)).toBe(true)
+        const scriptStored = (stores.DBState as { db: Database }).db
+        scriptStored.utilityWorkspaces = [{ id: SCRIPT_WORKSPACE_ID, name: 'Script canary', createdAt: 1, files: [], config: SCRIPT_CONFIG as unknown as NonNullable<Database['utilityWorkspaces']>[number]['config'] }]
+        // The canary is in the page's record before the export, so the assertions below cannot pass because a harness change dropped it.
+        expect(JSON.parse(JSON.stringify(scriptStored.utilityWorkspaces?.[0].config))).toEqual(SCRIPT_CONFIG)
     }
 
     const { appendAudit, flushAudit, resetToolAuditForTests } = await import('src/ts/process/mcp/toolAudit')
@@ -285,5 +315,32 @@ describe('the saved tool grants are in neither export format', () => {
             expect(latin1.decode(entry.data), entry.name).not.toContain(FOLDER_LABEL)
         }
         expect(result.databaseText).not.toContain(FOLDER_LABEL)
+    })
+
+    test('(CG, raw bytes) a script approval and a workspace with a scripts block are in neither export: no entry names the approvals key or holds the workspace id, the source or the hash', async () => {
+        const result = await exportsWithAGrant({ scripts: true })
+        const latin1 = new TextDecoder('latin1')
+        const utf8 = new TextDecoder()
+        const absent = ['script-approvals', SCRIPT_WORKSPACE_ID, SCRIPT_SOURCE_MARKER, SCRIPT_HASH]
+
+        expect(result.bin.length).toBeGreaterThan(0)
+        for (const entry of result.bin) {
+            for (const marker of absent) {
+                expect(latin1.decode(entry.data), `${entry.name} ${marker}`).not.toContain(marker)
+                expect(utf8.decode(entry.data), `${entry.name} ${marker}`).not.toContain(marker)
+            }
+            expect(entry.name).not.toContain('script-approvals')
+        }
+        for (const marker of absent) {
+            expect(result.databaseText, marker).not.toContain(marker)
+        }
+        // The `.rtb` is built from the store2 units of the page before the canary workspace exists, so only the side sections
+        // are guarded here: the approvals file is not a side section and no side section names it.
+        const rtbText = latin1.decode(result.rtb)
+        expect(result.rtb.length).toBeGreaterThan(0)
+        expect(rtbText).not.toContain('script-approvals')
+        expect(rtbText).not.toContain('consent/')
+        expect(rtbText).not.toContain(SCRIPT_HASH)
+        expect(result.sideIds.join(',')).not.toContain('script')
     })
 })

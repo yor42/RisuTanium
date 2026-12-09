@@ -156,6 +156,7 @@ function rig(options: Options = {}): Rig {
         clearToolGrants: async () => { log.push('gate:clear-tool-grants'); return { ok: true, release: () => { log.push('grants-seal-released') } } },
         clearStdioApprovals: async () => ({ ok: true, release: () => { } }),
         clearFolderConsent: async () => ({ ok: true, release: () => { } }),
+        clearScriptApprovals: async () => ({ ok: true, release: () => { } }),
         clearGrants: async () => { log.push('gate:clear-grants') },
         stageKeys: async () => { log.push('gate:stage-keys'); return options.staged ?? null },
         applySides: async (_plan, staged) => { log.push('sides'); stagedSeen.push(staged); return [] },
