@@ -5066,6 +5066,7 @@ export const languageChinese = {
     "rtbRestoreCopiedKept": "备份中的部分图片或聊天媒体可能已被添加或替换。它们会保留在此设备上，再次恢复同一备份时会跳过已存在的内容。",
     "toolGrantsClearFailed": (detail: string) => `备份未恢复。工作区工具已保存的“始终允许”批准无法清除（${detail}），而恢复必须先清除它们，这样恢复后的工作区才会再次询问。您当前的数据未做任何更改。您可以重试。`,
     "restoreFolderClearFailed": (detail: string) => `备份未恢复。工作区的文件夹关联无法清除（${detail}），而恢复必须先清除它们，这样恢复后的工作区才不会关联到此设备上的文件夹。工作区工具和工作区服务器程序已保存的“始终允许”批准已被清除，已关联的文件夹可能需要重新选择。您当前的其他数据未做任何更改。您可以重试。`,
+    "restoreScriptsClearFailed": (detail: string) => `备份未恢复。此设备上的脚本批准无法清除（${detail}），而恢复必须先清除它们，这样恢复后的脚本才会在运行前再次需要批准。工作区工具和工作区服务器程序已保存的“始终允许”批准已被清除，工作区的文件夹关联也已被清除，因此已关联的文件夹可能需要重新选择。您当前的其他数据未做任何更改。您可以重试。`,
     "mcpStdioApprovalsClearFailed": (detail: string) => `备份未恢复。启动工作区服务器程序的已保存批准无法清除（${detail}），而恢复必须先清除它们，这样恢复后的工作区服务器才会在启动程序前再次询问。工作区工具已保存的“始终允许”批准已被清除。您当前的其他数据未做任何更改。您可以重试。`,
     "rtbRestoreLeftOut": (lines: string[]) => `备份已恢复，但以下内容除外：\n\n${lines.join('\n')}`,
     "rtbRestoreLineNewerParts": (names: string[]) => `- 由更新版本的 RisuTanium 创建的部分。这些部分未被恢复，仅保留在备份文件中：${names.join(', ')}`,

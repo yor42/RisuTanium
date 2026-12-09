@@ -5110,6 +5110,7 @@ export const languageChineseTraditional = {
     "rtbRestoreCopiedKept": "備份中的部分圖片或聊天媒體可能已被新增或取代。它們會保留在此裝置上，再次還原同一份備份時會略過已存在的內容。",
     "toolGrantsClearFailed": (detail: string) => `備份未還原。工作區工具已儲存的「一律允許」核准無法清除（${detail}），而還原必須先清除它們，這樣還原後的工作區才會再次詢問。您目前的資料未做任何變更。您可以重試。`,
     "restoreFolderClearFailed": (detail: string) => `備份未還原。工作區的資料夾連結無法清除（${detail}），而還原必須先清除它們，這樣還原後的工作區才不會連結到此裝置上的資料夾。工作區工具和工作區伺服器程式已儲存的「一律允許」核准已被清除，已連結的資料夾可能需要重新選擇。您目前的其他資料未做任何變更。您可以重試。`,
+    "restoreScriptsClearFailed": (detail: string) => `備份未還原。此裝置上的指令碼核准無法清除（${detail}），而還原必須先清除它們，這樣還原後的指令碼才會在執行前再次需要核准。工作區工具和工作區伺服器程式已儲存的「一律允許」核准已被清除，工作區的資料夾連結也已被清除，因此已連結的資料夾可能需要重新選擇。您目前的其他資料未做任何變更。您可以重試。`,
     "mcpStdioApprovalsClearFailed": (detail: string) => `備份未還原。啟動工作區伺服器程式的已儲存核准無法清除（${detail}），而還原必須先清除它們，這樣還原後的工作區伺服器才會在啟動程式前再次詢問。工作區工具已儲存的「一律允許」核准已被清除。您目前的其他資料未做任何變更。您可以重試。`,
     "rtbRestoreLeftOut": (lines: string[]) => `備份已還原，但以下內容除外：\n\n${lines.join('\n')}`,
     "rtbRestoreLineNewerParts": (names: string[]) => `- 由較新版本的 RisuTanium 建立的部分。這些部分未被還原，僅保留在備份檔案中：${names.join(', ')}`,

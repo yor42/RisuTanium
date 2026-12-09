@@ -86,6 +86,26 @@ function workspaces(): Entry[] {
                 },
             },
         },
+        {
+            id: 'w-scripts', name: 'Scripts', createdAt: 5, files: [],
+            config: {
+                v: 1,
+                scripts: {
+                    v: 1, futureBlock: { k: [1, { deep: true }] },
+                    entries: [
+                        {
+                            id: 'aaaaaaaa', name: 'add_two', description: 'Adds two numbers.',
+                            input: { type: 'object', properties: { a: { type: 'number', description: 'First' }, b: { type: 'number' } }, required: ['a', 'b'] },
+                            source: 'local args = ...\nreturn args.a + args.b\n', at: 1700000000000,
+                        },
+                        {
+                            id: 'newer001', name: 'later', description: '한국어 note', input: { type: 'object', properties: {} },
+                            source: 'return 1', at: 2, futureKey: [1, { deep: true }],
+                        },
+                    ],
+                },
+            },
+        },
     ]
 }
 
@@ -96,6 +116,7 @@ function expectSame(actual: unknown, expected: Entry[]): void {
     expect(list[0].config).toStrictEqual(expected[0].config)
     expect(list[1].config).toStrictEqual(expected[1].config)
     expect(list[3].config).toStrictEqual(expected[3].config)
+    expect(list[4].config).toStrictEqual(expected[4].config)
 }
 
 describe('T2/T46 the full .rtb export and restore', () => {

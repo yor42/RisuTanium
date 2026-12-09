@@ -16,6 +16,7 @@ import { stageConnectionKeys } from './rtbRestoreFinish'
 import { clearToolGrantsForRestore, type ToolGrantsClear } from '../process/mcp/toolGrants'
 import { clearWorkspaceStdioApprovalsForRestore, type WorkspaceStdioClear } from '../process/mcp/stdioApproval'
 import { clearFolderConsentForRestore } from '../process/mcp/folder/folderConsent'
+import { clearScriptApprovalsForRestore } from '../process/mcp/scriptApprovals'
 import { auditRestore } from '../process/mcp/toolAudit'
 import type { RestorePlan } from './rtbRestorePlan'
 import type { Store2ImportRefusal } from './storeImport'
@@ -43,8 +44,8 @@ import type { Store2ImportRefusal } from './storeImport'
  *   connection-keys `absent`/`newer` clear, runs after the commit landed; the finish never applies a connection-keys `restore`.
  * - The plugin grants are cleared after the guard, the plan and the staging, immediately before the commit, and not before.
  * - The saved tool approvals are cleared after the plan and before anything is staged or cleared. A clear that fails stops the
- *   restore with nothing replaced, before the plugin grants and the commit. The workspace stdio approvals and then the folder
- *   links are cleared right after, with the same stop. Each seal is released on every `stopped` end and stays on after
+ *   restore with nothing replaced, before the plugin grants and the commit. The workspace stdio approvals, then the folder
+ *   links and then the script approvals are cleared right after, with the same stop. Each seal is released on every `stopped` end and stays on after
  *   `landed` or `unconfirmed` until the page reloads.
  * - Every stop after the copy began names what the copy left on this device, unless its message already says so.
  */
@@ -59,6 +60,7 @@ export type RtbInstallCause =
     | 'grants-unwritable'
     | 'stdio-approvals-unwritable'
     | 'folder-consent-unwritable'
+    | 'script-approvals-unwritable'
 
 export type RtbInstallEnd =
     /** The commit landed; the hold is still held and the finish stage releases it. `staged` is the connection-keys staging done before the commit, null when that action is not a `restore`. `stdioApprovalsKept` names the approvals file that could not be read and was left untouched. */
@@ -89,6 +91,8 @@ export interface RtbInstallDeps {
     clearStdioApprovals(): Promise<WorkspaceStdioClear>
     /** Clears the folder links of every workspace and seals them, right after the stdio clear; never rejects. Native calls only on the desktop. */
     clearFolderConsent(): Promise<ToolGrantsClear>
+    /** Clears the script approvals and seals them, right after the folder clear; never rejects. */
+    clearScriptApprovals(): Promise<ToolGrantsClear>
     /** Appends the restore's entry to the tool approval log, awaited; a failure is logged and never changes the end. */
     auditRestore(kind: 'restore' | 'restore-stopped'): Promise<boolean>
     error(text: string): void
@@ -104,6 +108,7 @@ function realInstallDeps(): Omit<RtbInstallDeps, 'copy'> {
         clearToolGrants: clearToolGrantsForRestore,
         clearStdioApprovals: clearWorkspaceStdioApprovalsForRestore,
         clearFolderConsent: clearFolderConsentForRestore,
+        clearScriptApprovals: clearScriptApprovalsForRestore,
         auditRestore,
         error: alertError,
         wait: alertWait,
@@ -198,6 +203,7 @@ export async function installRtbRestore(plan: RtbInstallPlan, hold: RestoreHold,
     let grantsSeal: (() => void) | null = null
     let stdioSeal: (() => void) | null = null
     let folderSeal: (() => void) | null = null
+    let scriptSeal: (() => void) | null = null
     let stdioKept: string | null = null
     const decided: Decided = { end: null, message: null }
     const stop = (outcome: 'nothing-replaced' | 'failed', cause: RtbInstallCause, text: string | null): RtbInstallEnd => {
@@ -328,6 +334,15 @@ export async function installRtbRestore(plan: RtbInstallPlan, hold: RestoreHold,
         }
         folderSeal = folder.release
 
+        // The script approvals go right after the folder links, for the same reason: an approval that survived would match the
+        // restored scripts again after the reload. A failed clear stops the restore here, with nothing replaced.
+        const scripts = await deps.clearScriptApprovals()
+        if (scripts.ok === false) {
+            console.error(scripts.detail)
+            return keptStop('nothing-replaced', 'script-approvals-unwritable', language.restoreScriptsClearFailed(scripts.detail))
+        }
+        scriptSeal = scripts.release
+
         // The installing wait shows first so the staging time reads as part of the load.
         if (deps.installing !== undefined) {
             deps.installing()
@@ -376,6 +391,7 @@ export async function installRtbRestore(plan: RtbInstallPlan, hold: RestoreHold,
                 grantsSeal?.()
                 stdioSeal?.()
                 folderSeal?.()
+                scriptSeal?.()
                 await hold.release(false)
             } else if (end.kind === 'unconfirmed') {
                 await hold.release(true)
