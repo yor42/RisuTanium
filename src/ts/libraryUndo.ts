@@ -73,7 +73,7 @@ export function postTrashUndo(batch: TrashedBatch): void {
 
 export type OrderCopy = (string | folder)[]
 
-export type OrderUndoKind = 'grouped' | 'merged' | 'folderRemoved' | 'movedIntoFolder' | 'ungrouped' | 'folderDeleted'
+export type OrderUndoKind = 'grouped' | 'merged' | 'folderRemoved' | 'movedIntoFolder' | 'ungrouped' | 'folderDeleted' | 'repaired'
 
 /**
  * A fresh plain copy of the saved order. It is deep because `checkCharOrder` splices a folder's member list in
@@ -153,6 +153,7 @@ function orderUndoText(kind: OrderUndoKind, count: number): string {
         case 'movedIntoFolder': return language.othersUi.libraryUndoMovedIntoFolder(count)
         case 'ungrouped': return language.othersUi.libraryUndoUngrouped
         case 'folderDeleted': return language.othersUi.libraryUndoFolderDeleted
+        case 'repaired': return language.othersUi.libraryUndoOrderRepaired
     }
 }
 

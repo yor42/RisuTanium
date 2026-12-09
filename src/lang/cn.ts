@@ -5568,6 +5568,8 @@ export const languageChinese = {
         "editDone": "完成",
         "editMoveToTrash": "移至垃圾桶",
         "editGroup": "归入新文件夹",
+        "editMoveToFolder": "移至文件夹",
+        "editMoveSkipped": (count: number) => `已跳过 ${count} 项。文件夹不能放入文件夹,不在已保存顺序中的角色无法移动。`,
         "editSelectedCount": (count: number) => `已选择 ${count} 个`,
         "editFolderToggle": "打开或关闭文件夹",
         "editTrashConfirm": (count: number) => (`将 ${count} 个角色移至垃圾桶吗？`)
@@ -5602,8 +5604,20 @@ export const languageChinese = {
         "libraryUndoUngrouped": "已取消文件夹分组",
         "libraryUndoFolderDeleted": "文件夹已删除；其中的角色仍保留在列表中",
         "libraryUndoOrderRestored": "已恢复顺序",
+        "libraryUndoOrderRepaired": "已修复角色库顺序",
         "libraryUndoOrderRefused": "无法撤销：此后角色列表的顺序已发生变化。",
-        "libraryUndoOrderFailed": "无法撤销该更改。"
+        "libraryUndoOrderFailed": "无法撤销该更改。",
+        "orderCheckButton": "检查顺序",
+        "orderCheckClean": "未发现角色库顺序的问题。",
+        "orderCheckSaving": "正在等待角色保存,暂时无法检查或修复顺序。",
+        "orderCheckReport": (facts: { ghosts: number, duplicates: { name: string, places: (string | null)[] }[], sameName: { name: string, count: number }[] }, repairable: boolean) => {
+            const lines: string[] = []
+            if (facts.ghosts > 0) lines.push(facts.ghosts === 1 ? `有 1 个条目指向已不存在的角色。` : `有 ${facts.ghosts} 个条目指向已不存在的角色。`)
+            if (facts.duplicates.length > 0) lines.push(`重复列出:` + facts.duplicates.map((item) => `${item.name} (${item.places.map((place) => place ?? `顶层`).join(', ')})`).join(', '))
+            if (facts.sameName.length > 0) lines.push(`名称相同但角色不同:` + facts.sameName.map((item) => `${item.name} (${item.count})`).join(', ') + `。 这些项目不会被更改。`)
+            if (repairable) lines.push(`修复会保留每个角色的第一条记录,并移除其他重复记录、指向缺失角色的条目和空文件夹。可以撤销。现在修复吗?`)
+            return lines.join('\n')
+        },
     },
     "uiCommon": {
         "delete": "删除",

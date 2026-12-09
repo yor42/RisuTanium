@@ -308,3 +308,38 @@ describe('buildGridEntries: what is read', () => {
 })
 
 //#endregion
+
+describe('buildGridEntries: a query with and without folders (#1661 T1)', () => {
+    // Slots 0 a, 1 b, 2 c, 3 d. Folder f1 holds a, b and c; d is at the top. A query matched b and d only.
+    const all = [match(0, 'a'), match(1, 'b'), match(2, 'c'), match(3, 'd')]
+    const matching = [match(1, 'b'), match(3, 'd')]
+    const order: OrderEntry[] = [makeFolder('f1', ['a', 'b', 'c']), 'd']
+
+    test('(N) T1-N7 with folders kept, a folder with a matching member is an open tile followed by only its matching members', () => {
+        const entries = buildGridEntries({ live: matching, order, openFolderIds: none, sort: 'order', searching: true, foldersInSearch: true })
+        expect(entries.map(label)).toEqual(['[f1:1 open]', '1', '3'])
+        const members = entries.filter((entry) => entry.kind === 'char' && entry.folderId === 'f1')
+        expect(members.map((entry) => entry.kind === 'char' && entry.index)).toEqual([1])
+    })
+
+    test('(N) a folder with no matching member has no tile', () => {
+        const entries = buildGridEntries({ live: [match(3, 'd')], order, openFolderIds: none, sort: 'order', searching: true, foldersInSearch: true })
+        expect(entries.map(label)).toEqual(['3'])
+    })
+
+    test('(G) T1-G2 without the option a query stays flat: no folder tile, each member naming its folder', () => {
+        const entries = buildGridEntries({ live: matching, order, openFolderIds: none, sort: 'order', searching: true })
+        expect(entries.map(label)).toEqual(['1', '3'])
+        expect(entries.map((entry) => entry.kind === 'char' ? entry.folderName : 'folder')).toEqual(['name-f1', undefined])
+    })
+
+    test('(G) the option changes nothing without a query, and no folder opens by itself then', () => {
+        const entries = buildGridEntries({ live: all, order, openFolderIds: none, sort: 'order', searching: false, foldersInSearch: true })
+        expect(entries.map(label)).toEqual(['[f1:3]', '3'])
+    })
+
+    test('(G) under Recent and Name the option is ignored', () => {
+        const entries = buildGridEntries({ live: matching, order, openFolderIds: none, sort: 'name', searching: true, foldersInSearch: true, nameOf: (index) => String(index) })
+        expect(entries.every((entry) => entry.kind === 'char')).toBe(true)
+    })
+})

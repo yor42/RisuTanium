@@ -5733,6 +5733,8 @@ export const languageEnglish = {
         editDone: "Done",
         editMoveToTrash: "Move to trash",
         editGroup: "Group into new folder",
+        editMoveToFolder: "Move to folder",
+        editMoveSkipped: (count: number) => `Skipped ${count}. Folders can't go into folders, and characters not in the saved order can't be moved.`,
         editSelectedCount: (count: number) => `${count} selected`,
         editFolderToggle: "Open or close folder",
         editTrashConfirm: (count: number) => (count === 1
@@ -5771,9 +5773,21 @@ export const languageEnglish = {
         libraryUndoFolderRemoved: "Moved; a folder was removed, its characters were kept",
         libraryUndoUngrouped: "Folder ungrouped",
         libraryUndoFolderDeleted: "Folder deleted; its characters stay in the list",
+        libraryUndoOrderRepaired: "Repaired the library order",
         libraryUndoOrderRestored: "Order restored",
         libraryUndoOrderRefused: "Can't undo: the library order has changed since.",
         libraryUndoOrderFailed: "Couldn't undo the change.",
+        orderCheckButton: "Check order",
+        orderCheckClean: "No problems found in the library order.",
+        orderCheckSaving: "Saving is waiting on a character, so the order can't be checked or repaired now.",
+        orderCheckReport: (facts: { ghosts: number, duplicates: { name: string, places: (string | null)[] }[], sameName: { name: string, count: number }[] }, repairable: boolean) => {
+            const lines: string[] = []
+            if (facts.ghosts > 0) lines.push(facts.ghosts === 1 ? `1 entry points to a character that no longer exists.` : `${facts.ghosts} entries point to characters that no longer exist.`)
+            if (facts.duplicates.length > 0) lines.push(`Listed more than once: ` + facts.duplicates.map((item) => `${item.name} (${item.places.map((place) => place ?? `top level`).join(', ')})`).join(', '))
+            if (facts.sameName.length > 0) lines.push(`Same name, different characters: ` + facts.sameName.map((item) => `${item.name} (${item.count})`).join(', ') + `. These are never changed.`)
+            if (repairable) lines.push(`Repair keeps the first listing of each character, and removes the other listings, entries for missing characters and empty folders. You can undo it. Repair now?`)
+            return lines.join('\n')
+        },
     },
     uiCommon: {
         delete: "Delete",

@@ -12,7 +12,8 @@ import { describe, expect, test } from 'vitest'
 import type { character, folder } from '../../ts/storage/database.svelte'
 import type { CharacterMatch } from '../../ts/gui/characterSearch'
 import { buildGridEntries, type GridEntry } from './charListOrder'
-import { actingPicks, canEdit, chooseRowForms, dragPlan, gestureRef, groupPlan, menuPlan, resolvePicked, samePick, stalePickedKeys, type Picked } from './charListEdit'
+import { actingPicks, canEdit, chooseRowForms, dragPlan, gestureRef, groupPlan, menuPlan, moveIntoFolder, moveToFolderPlan, resolvePicked, samePick, stalePickedKeys, type Picked } from './charListEdit'
+import { groupIntoFolder, type FolderRef, type OrderEntry } from '../SideBars/sidebarOrder'
 
 const makeChar = (chaId: string, name: string): character => ({ chaId, name, type: 'character' }) as unknown as character
 const match = (index: number, chaId: string, n = 0): CharacterMatch => ({ index, chaId, key: JSON.stringify(['s', chaId, n]) })
@@ -497,5 +498,91 @@ describe('dragPlan', () => {
             keys: new Set([slotKey('a')]),
             count: 1,
         })
+    })
+})
+
+describe('moveToFolderPlan and moveIntoFolder (#1661 T1; class N, the evidence is the mutant that fails them)', () => {
+    // Characters a..e. Two folders made by the real group operation: f1 (b, c) and f2 (d); a and e stay at the top.
+    const characters = ['a', 'b', 'c', 'd', 'e'].map((id) => makeChar(id, id.toUpperCase()))
+    const live = characters.map((c, index) => match(index, c.chaId))
+    const grouped = (): (string | folder)[] => {
+        const base: (string | folder)[] = ['a', 'b', 'c', 'd', 'e']
+        const one = groupIntoFolder(base, [{ kind: 'char', id: 'b', occurrence: 0 }, { kind: 'char', id: 'c', occurrence: 0 }], { id: 'f1', name: 'F1' })
+        return groupIntoFolder(one, [{ kind: 'char', id: 'd', occurrence: 0 }], { id: 'f2', name: 'F2' })
+    }
+    const f2: FolderRef = { kind: 'folder', id: 'f2', occurrence: 0 }
+    const shape = (order: readonly OrderEntry[]): string[] => order.map((entry) => typeof entry === 'string' ? entry : entry === null ? 'null' : `${entry.id}[${entry.data.join(',')}]`)
+
+    function select(order: (string | folder)[], keysInPickOrder: string[], open: string[] = ['f1']): { selection: Map<string, Picked>, entryByKey: Map<string, GridEntry> } {
+        const entryByKey = tiles(live, order, open)
+        const selection = new Map<string, Picked>()
+        for (const key of keysInPickOrder) {
+            const picked = resolvePicked(entryByKey.get(key)!, characters, order)
+            selection.set(key, picked!)
+        }
+        return { selection, entryByKey }
+    }
+    const charKey = (id: string, index: number): string => match(index, id).key
+    const folderKey = (id: string): string => [...tiles(live, grouped(), []).values()].find((entry) => entry.kind === 'folder' && entry.id === id)!.key
+
+    test('(N) T1-N4 a folder pick is skipped and counted; the characters keep pick order', () => {
+        const order = grouped()
+        const { selection, entryByKey } = select(order, [charKey('e', 4), folderKey('f1'), charKey('a', 0)])
+        const plan = moveToFolderPlan(selection, entryByKey, characters, order)
+        expect(plan).toEqual({ ok: true, skipped: 1, sources: [{ kind: 'char', id: 'e', occurrence: 0 }, { kind: 'char', id: 'a', occurrence: 0 }] })
+    })
+
+    test('(N) T1-N4 only folders picked leaves nothing to move, still counted', () => {
+        const order = grouped()
+        const { selection, entryByKey } = select(order, [folderKey('f1'), folderKey('f2')])
+        expect(moveToFolderPlan(selection, entryByKey, characters, order)).toEqual({ ok: false, reason: 'empty', skipped: 2 })
+    })
+
+    test('(N) a character without an order entry is counted as skipped, a stale pick is not', () => {
+        const order = grouped().filter((entry) => entry !== 'e')
+        const entryByKey = tiles(live, order, [])
+        const selection = new Map<string, Picked>([
+            [charKey('e', 4), { kind: 'char', char: characters[4] }],
+            [charKey('a', 0), { kind: 'char', char: characters[0] }],
+            [charKey('c', 2), { kind: 'char', char: makeChar('c', 'another object') }],
+        ])
+        const plan = moveToFolderPlan(selection, entryByKey, characters, order)
+        expect(plan).toEqual({ ok: true, skipped: 1, sources: [{ kind: 'char', id: 'a', occurrence: 0 }] })
+    })
+
+    test('(N) T1-N6 the moved characters land at the end of the folder in pick order and leave their old place, nothing is nested', () => {
+        const order = grouped()
+        const { selection, entryByKey } = select(order, [charKey('e', 4), folderKey('f1'), charKey('a', 0)])
+        const plan = moveToFolderPlan(selection, entryByKey, characters, order)
+        if (!plan.ok) {
+            throw new Error('plan')
+        }
+        const result = moveIntoFolder(order, plan.sources, f2)
+        expect(result.moved).toBe(2)
+        expect(shape(result.order)).toEqual(['f1[b,c]', 'f2[d,e,a]'])
+        const ids = result.order.flatMap((entry) => typeof entry === 'string' ? [entry] : typeof entry === 'object' && entry !== null ? entry.data : [])
+        expect(ids.filter((id) => id === 'a')).toHaveLength(1)
+        expect(ids.filter((id) => id === 'e')).toHaveLength(1)
+        expect(result.order.every((entry) => typeof entry === 'string' || (typeof entry === 'object' && entry !== null && entry.data.every((member) => typeof member === 'string')))).toBe(true)
+        expect(shape(order)).toEqual(['a', 'f1[b,c]', 'f2[d]', 'e'])
+    })
+
+    test('(N) a member of another folder moves out of it, and a folder it empties goes with it', () => {
+        const order = grouped()
+        const result = moveIntoFolder(order, [{ kind: 'member', folder: { kind: 'folder', id: 'f2', occurrence: 0 }, id: 'd', occurrence: 0 }], { kind: 'folder', id: 'f1', occurrence: 0 })
+        expect(shape(result.order)).toEqual(['a', 'f1[b,c,d]', 'e'])
+    })
+
+    test('(G) a source that already is the last member changes nothing and the same array comes back', () => {
+        const order = grouped()
+        const result = moveIntoFolder(order, [{ kind: 'member', folder: f2, id: 'd', occurrence: 0 }], f2)
+        expect(result.moved).toBe(0)
+        expect(result.order).toBe(order)
+    })
+
+    test('(G) a folder that is gone moves nothing', () => {
+        const order = grouped()
+        const result = moveIntoFolder(order, [{ kind: 'char', id: 'a', occurrence: 0 }], { kind: 'folder', id: 'missing', occurrence: 0 })
+        expect(result).toEqual({ order, moved: 0 })
     })
 })

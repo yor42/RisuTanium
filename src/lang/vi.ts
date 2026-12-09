@@ -5567,6 +5567,8 @@ export const languageVietnamese = {
         editDone: "Xong",
         editMoveToTrash: "Chuyển vào thùng rác",
         editGroup: "Gom vào thư mục mới",
+        editMoveToFolder: "Chuyển vào thư mục",
+        editMoveSkipped: (count: number) => `Đã bỏ qua ${count} mục. Thư mục không thể đưa vào thư mục khác, và nhân vật không có trong thứ tự đã lưu thì không thể di chuyển.`,
         editSelectedCount: (count: number) => `Đã chọn ${count}`,
         editFolderToggle: "Mở hoặc đóng thư mục",
         editTrashConfirm: (count: number) => (`Chuyển ${count} nhân vật vào thùng rác?`)
@@ -5601,8 +5603,20 @@ export const languageVietnamese = {
         libraryUndoUngrouped: "Đã bỏ nhóm thư mục",
         libraryUndoFolderDeleted: "Đã xóa thư mục; các nhân vật trong đó vẫn ở trong danh sách",
         libraryUndoOrderRestored: "Đã khôi phục thứ tự",
+        libraryUndoOrderRepaired: "Đã sửa thứ tự thư viện",
         libraryUndoOrderRefused: "Không thể hoàn tác: thứ tự thư viện đã thay đổi kể từ đó.",
-        libraryUndoOrderFailed: "Không thể hoàn tác thay đổi."
+        libraryUndoOrderFailed: "Không thể hoàn tác thay đổi.",
+        orderCheckButton: "Kiểm tra thứ tự",
+        orderCheckClean: "Không phát hiện vấn đề nào trong thứ tự thư viện.",
+        orderCheckSaving: "Đang chờ lưu một nhân vật nên hiện không thể kiểm tra hoặc sửa thứ tự.",
+        orderCheckReport: (facts: { ghosts: number, duplicates: { name: string, places: (string | null)[] }[], sameName: { name: string, count: number }[] }, repairable: boolean) => {
+            const lines: string[] = []
+            if (facts.ghosts > 0) lines.push(facts.ghosts === 1 ? `Có 1 mục trỏ tới nhân vật không còn tồn tại.` : `Có ${facts.ghosts} mục trỏ tới nhân vật không còn tồn tại.`)
+            if (facts.duplicates.length > 0) lines.push(`Xuất hiện nhiều lần: ` + facts.duplicates.map((item) => `${item.name} (${item.places.map((place) => place ?? `cấp cao nhất`).join(', ')})`).join(', '))
+            if (facts.sameName.length > 0) lines.push(`Cùng tên nhưng khác nhân vật: ` + facts.sameName.map((item) => `${item.name} (${item.count})`).join(', ') + `. Các mục này sẽ không bị thay đổi.`)
+            if (repairable) lines.push(`Sửa sẽ giữ lần liệt kê đầu tiên của mỗi nhân vật, đồng thời xóa các lần liệt kê khác, các mục trỏ tới nhân vật bị thiếu và thư mục trống. Bạn có thể hoàn tác. Sửa ngay?`)
+            return lines.join('\n')
+        },
     },
     uiCommon: {
         delete: "Xóa",

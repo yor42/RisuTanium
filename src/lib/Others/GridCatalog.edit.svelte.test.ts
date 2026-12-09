@@ -706,7 +706,7 @@ describe('Grid edit mode: selecting', () => {
                 vi.useRealTimers()
             }
             await settleFrame()
-            expect(tileNames(target)).toEqual(['Char B'])
+            expect(tileNames(target)).toEqual(['F1', 'Char B'])
             await tap(target, 'Char B')
             expect(countText(target)).toBe(language.othersUi.editSelectedCount(1))
             expect(changeCharSpy).not.toHaveBeenCalled()

@@ -1,5 +1,5 @@
 import type { character, folder, groupChat } from '../../ts/storage/database.svelte'
-import { folderEntryAt, type FolderRef, type ItemRef, type OrderEntry } from '../SideBars/sidebarOrder'
+import { folderEntryAt, moveManyToGap, type FolderRef, type ItemRef, type MemberRef, type OrderEntry } from '../SideBars/sidebarOrder'
 import type { GridEntry, SortMode } from './charListOrder'
 
 /**
@@ -196,6 +196,70 @@ export function menuPlan(
         }
     }
     return { kind: 'bulk' }
+}
+
+export type MoveToFolderPlan =
+    | { ok: true, sources: ItemRef[], skipped: number }
+    | { ok: false, reason: 'empty', skipped: number }
+
+/**
+ * What "Move to folder" would move, from the live picks. A stale pick is skipped silently, as in
+ * `groupPlan`. A folder pick is never moved (folders do not nest) and a character pick without an order
+ * entry cannot be placed; both are counted in `skipped` so the action reports them once. Sources keep
+ * pick order, which is the order they land in. Nothing is written.
+ */
+export function moveToFolderPlan(
+    selection: ReadonlyMap<string, Picked>,
+    entryByKey: ReadonlyMap<string, GridEntry>,
+    characters: readonly (character | groupChat)[],
+    order: readonly OrderEntry[] | undefined,
+): MoveToFolderPlan {
+    const stale = new Set(stalePickedKeys(selection, entryByKey, characters, order))
+    const sources: ItemRef[] = []
+    let skipped = 0
+    for (const [key, pick] of selection) {
+        if (stale.has(key)) {
+            continue
+        }
+        const ref = entryByKey.get(key)?.ref
+        if (pick.kind === 'folder' || !ref) {
+            skipped++
+            continue
+        }
+        sources.push(ref)
+    }
+    return sources.length === 0 ? { ok: false, reason: 'empty', skipped } : { ok: true, sources, skipped }
+}
+
+/**
+ * Appends `sources` to the end of the folder `target`, one after the other in the given order, so they
+ * land in pick order whatever their places in the order. A source that already is the last member stays
+ * where it is. A source whose folder this empties takes that folder with it, as `moveManyToGap` does.
+ * Returns the same array when nothing moved, and `moved` counts the sources that changed place.
+ */
+export function moveIntoFolder(order: readonly OrderEntry[], sources: readonly ItemRef[], target: FolderRef): { order: readonly OrderEntry[], moved: number } {
+    let current = order
+    let moved = 0
+    for (const source of sources) {
+        const entry = folderEntryAt(current, target)
+        if (!entry) {
+            break
+        }
+        let after: MemberRef | null = null
+        for (let at = entry.data.length - 1; at >= 0; at--) {
+            const id = entry.data[at]
+            if (typeof id === 'string') {
+                after = { kind: 'member', folder: target, id, occurrence: entry.data.slice(0, at).filter((member) => member === id).length }
+                break
+            }
+        }
+        const next = moveManyToGap(current, [source], { in: 'folder', folder: target, after })
+        if (next !== current) {
+            current = next
+            moved++
+        }
+    }
+    return { order: current, moved }
 }
 
 export type DragPlan =

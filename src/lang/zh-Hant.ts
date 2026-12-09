@@ -5612,6 +5612,8 @@ export const languageChineseTraditional = {
         "editDone": "完成",
         "editMoveToTrash": "移至垃圾桶",
         "editGroup": "歸入新資料夾",
+        "editMoveToFolder": "移至資料夾",
+        "editMoveSkipped": (count: number) => `已略過 ${count} 項。資料夾不能放入資料夾,不在已儲存順序中的角色無法移動。`,
         "editSelectedCount": (count: number) => `已選取 ${count} 個`,
         "editFolderToggle": "開啟或關閉資料夾",
         "editTrashConfirm": (count: number) => (`要將 ${count} 個角色移至垃圾桶嗎？`)
@@ -5646,8 +5648,20 @@ export const languageChineseTraditional = {
         "libraryUndoUngrouped": "已取消資料夾群組",
         "libraryUndoFolderDeleted": "資料夾已刪除；其中的角色仍保留在清單中",
         "libraryUndoOrderRestored": "已恢復順序",
+        "libraryUndoOrderRepaired": "已修復角色庫順序",
         "libraryUndoOrderRefused": "無法復原：此後角色列表的順序已有變動。",
-        "libraryUndoOrderFailed": "無法復原該變更。"
+        "libraryUndoOrderFailed": "無法復原該變更。",
+        "orderCheckButton": "檢查順序",
+        "orderCheckClean": "未發現角色庫順序的問題。",
+        "orderCheckSaving": "正在等待角色儲存,目前無法檢查或修復順序。",
+        "orderCheckReport": (facts: { ghosts: number, duplicates: { name: string, places: (string | null)[] }[], sameName: { name: string, count: number }[] }, repairable: boolean) => {
+            const lines: string[] = []
+            if (facts.ghosts > 0) lines.push(facts.ghosts === 1 ? `有 1 個項目指向已不存在的角色。` : `有 ${facts.ghosts} 個項目指向已不存在的角色。`)
+            if (facts.duplicates.length > 0) lines.push(`重複列出:` + facts.duplicates.map((item) => `${item.name} (${item.places.map((place) => place ?? `最上層`).join(', ')})`).join(', '))
+            if (facts.sameName.length > 0) lines.push(`名稱相同但角色不同:` + facts.sameName.map((item) => `${item.name} (${item.count})`).join(', ') + `。 這些項目不會被變更。`)
+            if (repairable) lines.push(`修復會保留每個角色的第一筆記錄,並移除其他重複記錄、指向缺失角色的項目和空資料夾。可以復原。現在修復嗎?`)
+            return lines.join('\n')
+        },
     },
     "uiCommon": {
         "delete": "刪除",

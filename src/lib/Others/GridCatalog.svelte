@@ -8,12 +8,15 @@
     import { useCharImageLookups } from "../../ts/media/charImageLookups";
     import { isAndroidTransport } from "../../ts/storage/tauriByteTransport";
     import { checkCharOrder } from "src/ts/globalApi.svelte";
-    import { alertConfirm, alertError, alertNormal, alertSelect } from "src/ts/alert";
+    import { alertConfirm, alertError, alertNormal, alertSelect, alertToast } from "src/ts/alert";
+    import { get } from "svelte/store";
+    import { heldSaveStore } from "src/ts/storage/saveHold";
+    import { checkOrder, repairOrder, type OrderPlace } from "./orderCheck";
     import { resolveLiveTarget } from "../../ts/cardUpdate";
     import { cardUpdateRefusalText, runCardUpdate } from "../../ts/cardUpdateFlow";
     import { selectFileByDom } from "../../ts/util";
     import { DBState } from 'src/ts/stores.svelte';
-    import { ArrowLeft, User, Users, LayoutPanelLeftIcon, TrashIcon, FolderIcon, FolderOpenIcon, FolderPlusIcon, PencilIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon } from "@lucide/svelte";
+    import { ArrowLeft, User, Users, LayoutPanelLeftIcon, TrashIcon, FolderIcon, FolderOpenIcon, FolderPlusIcon, FolderInputIcon, PencilIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon } from "@lucide/svelte";
     import { selectedCharID } from "../../ts/stores.svelte";
     import TextInput from "../UI/GUI/TextInput.svelte";
     import Button from "../UI/GUI/Button.svelte";
@@ -43,7 +46,7 @@
     import { computeLayout, type LayoutItem } from "../SideBars/railLayout";
     import type { RailGeometry } from "../SideBars/railResolver";
     import { NO_TARGET, type Target } from "../SideBars/railTarget";
-    import { actingPicks, canEdit, chooseRowForms, dragPlan, gestureRef, groupPlan, menuPlan, resolvePicked, samePick, stalePickedKeys, type DragPlan, type Picked, type RowMeasure } from "./charListEdit";
+    import { actingPicks, canEdit, chooseRowForms, dragPlan, gestureRef, groupPlan, menuPlan, moveIntoFolder, moveToFolderPlan, resolvePicked, samePick, stalePickedKeys, type DragPlan, type Picked, type RowMeasure } from "./charListEdit";
     import { runFolderMenu, type FolderMenuTarget } from "../SideBars/folderMenu";
     import { appendGap, buildDropModel, gapOf, resolveGridTarget, zoneCandidateAt as gridZoneCandidateAt, type GridDropModel, type GridResolved, type GridSlot } from "./gridDrop";
     import { directionOfKey, gridKeyMove, tileKeyOfRef } from "./gridKeyboard";
@@ -172,7 +175,8 @@
 
     // The Grid tab's tiles, built once per change: the live characters in the saved order with their
     // folders. The Grid writes the database only through the bulk move to the trash (`trashPicked`, whose
-    // `trashCharacters` also edits the order), the group into a new folder (`groupPicked`) and the drop of
+    // `trashCharacters` also edits the order), the group into a new folder (`groupPicked`), the move into a
+    // folder (`chooseFolderAndMove`), the repair of the order (`repairOrderNow`, offered by Check order) and the drop of
     // dragged tiles (`commitDrop`) and the keyboard move of one tile (`moveFocusedTile`), which assign characterOrder and repair it as the rail does,
     // and through the folder menu (`runFolderMenu`, the rail's own code): its rename, colour and picture
     // edits each assign characterOrder once and never repair it, the picture's asset is saved before that
@@ -182,13 +186,16 @@
     // searching, opening folders, choosing a sort, entering and leaving edit mode, selecting and every
     // cancelled or refused action (Cancel in the folder menu included) write nothing, never assign
     // characterOrder and never repair the order; the order is the rail's.
-    // A timestamp is read only under Recent.
+    // A timestamp is read only under Recent. Edit mode (declared here because the entries read it) keeps
+    // the folders in a search result; outside it a query is flat.
+    let editing = $state(false)
     const entries = $derived(buildGridEntries({
         live: found.live,
         order: DBState.db.characterOrder,
         openFolderIds,
         sort,
         searching: found.searching,
+        foldersInSearch: editing,
         nameOf: (index) => DBState.db.characters[index]?.name || language.settingsPage.unnamed,
         interactionOf: (index) => DBState.db.characters[index]?.lastInteraction || 0,
     }))
@@ -344,11 +351,14 @@
     // the screen closes. Every way out clears the selection. A pick holds the object its tile stood for
     // (`charListEdit`), and a tile reads the selection only through `has(key)`, so a toggle repaints
     // that one tile.
-    let editing = $state(false)
     const picks = new SvelteMap<string, Picked>()
     let trashing = $state(false)
     // Whether Group would act on the live selection; the row button and the menu share `groupPlan`.
     const groupAvailable = $derived(groupPlan(picks, entryByKey, DBState.db.characters, DBState.db.characterOrder).ok)
+    // Whether Move to folder would act: a pick that can move and a folder tile to move it into. The row
+    // button and the menu share `moveToFolderPlan`.
+    const moveAvailable = $derived(moveToFolderPlan(picks, entryByKey, DBState.db.characters, DBState.db.characterOrder).ok && entries.some((entry) => entry.kind === 'folder'))
+    let checkingOrder = false
 
     // The edit row has three forms, chosen by `chooseRowForms` (charListEdit): the count as its full
     // localized text or just its number, and Move to trash as its labelled button or an icon. Every input
@@ -358,6 +368,7 @@
     // trash button are never measured.
     let rowEl: HTMLDivElement | undefined = $state()
     let groupBtn: HTMLButtonElement | undefined = $state()
+    let moveBtn: HTMLButtonElement | undefined = $state()
     let countProbe: HTMLSpanElement | undefined = $state()
     let numberProbe: HTMLSpanElement | undefined = $state()
     let labelProbe: HTMLSpanElement | undefined = $state()
@@ -371,14 +382,16 @@
             return
         }
         const width = (element: Element) => element.getBoundingClientRect().width
+        const gap = parseFloat(getComputedStyle(rowEl).columnGap) || 0
         rowMeasure = {
             fullWidth: width(countProbe),
             numberWidth: width(numberProbe),
             rowWidth: width(rowEl),
-            groupWidth: width(groupBtn),
+            // The two icon buttons (Group and Move to folder) and the gap between them count as one item.
+            groupWidth: width(groupBtn) + (moveBtn ? width(moveBtn) + gap : 0),
             labelWidth: width(labelProbe),
             iconWidth: width(groupBtn),
-            gap: parseFloat(getComputedStyle(rowEl).columnGap) || 0,
+            gap,
         }
     }
 
@@ -388,6 +401,7 @@
         void language.othersUi.editMoveToTrash
         void rowEl
         void groupBtn
+        void moveBtn
         void countProbe
         void numberProbe
         void labelProbe
@@ -397,7 +411,7 @@
     // Measured again when the row or any probe changes size. Disconnected when the row goes away.
     $effect(() => {
         const row = rowEl
-        const probes = [countProbe, numberProbe, labelProbe, groupBtn]
+        const probes = [countProbe, numberProbe, labelProbe, groupBtn, moveBtn]
         if (!row || typeof ResizeObserver === 'undefined') {
             return
         }
@@ -663,6 +677,120 @@
         void scrollToNewFolder(spec.id, groupGeneration)
     }
 
+    // Moves the picked characters to the end of a folder chosen from the folder tiles on screen, in pick
+    // order. A folder pick is never moved and is counted with any pick that has no order entry in one
+    // notice. The picks and the folder are resolved again after the answer, because the order may have
+    // changed while the list was open; the snapshot for Undo is taken before the write. The caller holds
+    // the menu guard.
+    async function chooseFolderAndMove() {
+        const targets = entries.flatMap((entry) => entry.kind === 'folder' ? [entry] : [])
+        if (!moveToFolderPlan(picks, entryByKey, DBState.db.characters, DBState.db.characterOrder).ok || targets.length === 0) {
+            return
+        }
+        const labels = [...targets.map((target) => target.name || language.sidebarUi.defaultFolderName), language.cancel]
+        const answer = parseInt(await alertSelect(labels, undefined, { cancel: String(labels.length - 1) }))
+        const chosen = targets[answer]
+        const target = chosen ? entryByKey.get(chosen.key) : undefined
+        if (!chosen || target?.kind !== 'folder' || target.id !== chosen.id) {
+            return
+        }
+        const plan = moveToFolderPlan(picks, entryByKey, DBState.db.characters, DBState.db.characterOrder)
+        if (!plan.ok) {
+            if (plan.skipped > 0) {
+                alertToast(language.othersUi.editMoveSkipped(plan.skipped))
+            }
+            return
+        }
+        groupGeneration++
+        const orderBefore = copyOrder(DBState.db.characterOrder)
+        let moved = 0
+        if (applyGridOrderChange((order) => {
+            const result = moveIntoFolder(order, plan.sources, target.ref)
+            moved = result.moved
+            return result.order as typeof order
+        })) {
+            postOrderUndo('movedIntoFolder', orderBefore, copyOrder(DBState.db.characterOrder), moved)
+            picks.clear()
+        }
+        if (plan.skipped > 0) {
+            alertToast(language.othersUi.editMoveSkipped(plan.skipped))
+        }
+    }
+
+    async function moveToFolderPicked() {
+        if (menuOpen) {
+            return
+        }
+        menuOpen = true
+        try {
+            await chooseFolderAndMove()
+        } finally {
+            menuOpen = false
+        }
+    }
+
+    function describePlace(place: OrderPlace): string | null {
+        return place.kind === 'root' ? null : (place.name || language.sidebarUi.defaultFolderName)
+    }
+
+    // Reports the stored order's problems; a repair is offered only when it would change something. Nothing
+    // runs while saving holds, and the repair re-checks that at the write.
+    async function checkOrderNow() {
+        if (checkingOrder) {
+            return
+        }
+        checkingOrder = true
+        try {
+            const result = checkOrder({ order: DBState.db.characterOrder ?? [], characters: DBState.db.characters, savingHeld: savingHeld() })
+            if (!result.ok) {
+                alertNormal(language.othersUi.orderCheckSaving)
+                return
+            }
+            const { ghosts, duplicates, sameName } = result.report
+            if (ghosts.length === 0 && duplicates.length === 0 && sameName.length === 0 && !result.repairable) {
+                alertNormal(language.othersUi.orderCheckClean)
+                return
+            }
+            const text = language.othersUi.orderCheckReport({
+                ghosts: ghosts.length,
+                duplicates: duplicates.map((item) => ({ name: item.name || item.id, places: item.places.map(describePlace) })),
+                sameName: sameName.map((item) => ({ name: item.name, count: item.chaIds.length })),
+            }, result.repairable)
+            if (!result.repairable) {
+                alertNormal(text)
+                return
+            }
+            if (await alertConfirm(text)) {
+                repairOrderNow()
+            }
+        } finally {
+            checkingOrder = false
+        }
+    }
+
+    // Whether the save loop is waiting on a character (`heldSaveStore`); the order is then neither checked nor repaired.
+    const savingHeld = () => get(heldSaveStore).length > 0
+
+    function repairOrderNow() {
+        const orderBefore = copyOrder(DBState.db.characterOrder)
+        let held = false
+        const changed = applyGridOrderChange((order) => {
+            const repaired = repairOrder({ order, characters: DBState.db.characters, savingHeld: savingHeld() })
+            if (!repaired.ok) {
+                held = true
+                return order
+            }
+            return repaired.order as typeof order
+        })
+        if (held) {
+            alertNormal(language.othersUi.orderCheckSaving)
+            return
+        }
+        if (changed) {
+            postOrderUndo('repaired', orderBefore, copyOrder(DBState.db.characterOrder))
+        }
+    }
+
     // The one character the selection holds when the Home library offers Open in Studio for it: exactly
     // one pick, a character, and Studio can open its slot now. Held as the object, never as an index.
     function studioPick(): { key: string, char: character | groupChat } | null {
@@ -708,7 +836,7 @@
         // Update from file releases the guard before the native file chooser, as the folder menu does.
         let released = false
         try {
-            const actions: ('studio' | 'update' | 'group' | 'trash' | 'cancel')[] = []
+            const actions: ('studio' | 'update' | 'group' | 'move' | 'trash' | 'cancel')[] = []
             const labels: string[] = []
             const toStudio = studioPick()
             if (toStudio) {
@@ -723,6 +851,10 @@
             if (groupAvailable) {
                 actions.push('group')
                 labels.push(language.othersUi.editGroup)
+            }
+            if (moveAvailable) {
+                actions.push('move')
+                labels.push(language.othersUi.editMoveToFolder)
             }
             actions.push('trash', 'cancel')
             labels.push(language.othersUi.editMoveToTrash, language.cancel)
@@ -749,6 +881,9 @@
             }
             else if (chosen === 'group') {
                 groupPicked()
+            }
+            else if (chosen === 'move') {
+                await chooseFolderAndMove()
             }
             else if (chosen === 'trash') {
                 void trashPicked()
@@ -1887,6 +2022,11 @@
                     <span class="text-textcolor2 text-sm">{found.trash.length}</span>
                 </div>
                 <div class="grow"></div>
+                {#if selected === 0 && editing}
+                    <Button styled="outlined" size="sm" className="shrink-0 whitespace-nowrap" onclick={() => { void checkOrderNow() }}>
+                        {language.othersUi.orderCheckButton}
+                    </Button>
+                {/if}
                 <span class="text-textcolor2 text-sm">
                     {language.libraryCharacterCount(selected === 2 ? found.trash.length : found.live.length)}
                 </span>
@@ -1911,6 +2051,16 @@
                             onclick={() => { groupPicked() }}
                         >
                             <FolderPlusIcon size={16} />
+                        </button>
+                        <button
+                            bind:this={moveBtn}
+                            class="shrink-0 flex items-center justify-center h-8 w-8 rounded-md border border-darkborderc bg-darkbutton text-textcolor hover:bg-selected transition-colors duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                            aria-label={language.othersUi.editMoveToFolder}
+                            title={language.othersUi.editMoveToFolder}
+                            disabled={!moveAvailable || trashing}
+                            onclick={() => { void moveToFolderPicked() }}
+                        >
+                            <FolderInputIcon size={16} />
                         </button>
                         {#if rowForms.iconTrash}
                             <button
