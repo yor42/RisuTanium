@@ -8,6 +8,7 @@ import { getStore2BootSession } from './bootActive'
 import { batchPaceOf, runOldDataDeletion } from './oldData/delete'
 import type { Store2Session } from './session'
 import { installImportBench } from '../../drive/importBench'
+import { installScriptMeasure } from '../../process/mcp/script/scriptMeasure'
 import { runAutoGc, type AutoGcFacts } from './gc/autoGc'
 import { installGcMeasure } from './gc/gcMeasure'
 import { buildNodeGcAge } from './gc/unitAge'
@@ -263,6 +264,7 @@ export function startStore2Maintenance(env: MaintenanceEnv, seams: MaintenanceSe
             installSweepDryRunMeasure({ session, store: env.store })
             installGcMeasure({ session, store: env.store, deletionActive: () => stepActive || manualActive })
             installImportBench()
+            installScriptMeasure()
         }
         if (session === null || !bootDidNotInstall(session)) {
             return null
