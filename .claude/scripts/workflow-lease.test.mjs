@@ -463,6 +463,7 @@ test('H8 a full run: start, a run-installed helper appears, end removes it and r
   resetStart(hOpts(root, 'rs1', d)); d.pkgs.add('dev.risu.run1');
   const out = resetEnd(hOpts(root, 'rs1', d));
   assert.deepEqual([out.status, out.released, out.needsReset], ['ok', 'released', false]); assert.deepEqual(out.removedHelpers, ['dev.risu.run1']);
+  assert.equal(d.mutations.filter(m => m === 'shell pm clear io.github.yor42.risutanium').length, 2); assert.equal(out.baseline, 'equal');
   assert.equal(leases(root).requests.rs1.releaseCensus, out.census); assert.equal(leases(root).members[PHONE1].needsReset, false);
   assert.equal((await acquire(root, 'next')).resetRequired, false);
 });
@@ -483,7 +484,24 @@ test('H9 end refuses the clean release when the census differs, a package is unc
   const noStart = resetEnd(hOpts(root, 'rs1', phone([...STANDING])));
   assert.deepEqual([noStart.status, noStart.needsReset], ['stop', true]); assert.match(noStart.reasons.join(), /still owes its reset/);
   const { root: r2 } = fixture(t); await acquire(r2, 'plain');
-  const noBase = resetEnd(hOpts(r2, 'plain', phone([...STANDING]))); assert.match(noBase.reasons.join(), /no start baseline/); assert.equal(noBase.needsReset, true);
+  const noBaseD = phone([...STANDING, 'dev.risu.run1', 'com.example.mystery']);
+  const noBase = resetEnd(hOpts(r2, 'plain', noBaseD)); assert.match(noBase.reasons.join(), /unclassed/); assert.equal(noBase.needsReset, true);
+  assert.ok(noBaseD.mutations.includes(`shell pm clear ${'io.github.yor42.risutanium'}`));
+});
+test('H13 end with no start baseline clears the app, removes helpers and releases clean with the reason recorded; a failed clear or an owed reset does not', async t => {
+  const { root } = fixture(t); await acquire(root, 'plain');
+  const d = phone([...STANDING, KEEP, 'dev.risu.run1']);
+  const out = resetEnd(hOpts(root, 'plain', d));
+  assert.deepEqual([out.status, out.released, out.needsReset, out.baseline], ['ok', 'released', false, 'absent']);
+  assert.deepEqual(d.mutations, ['shell pm clear io.github.yor42.risutanium', 'uninstall dev.risu.run1']);
+  assert.match(fs.readFileSync(path.join(root, 'run', 'reset-end-evidence.md'), 'utf8'), /No start baseline in the run folder/);
+  assert.equal((await acquire(root, 'next')).resetRequired, false);
+  const { root: r2 } = fixture(t); await acquire(r2, 'plain');
+  const bad = resetEnd(hOpts(r2, 'plain', phone([...STANDING], { failOn: ['shell pm clear io.github.yor42.risutanium'] })));
+  assert.deepEqual([bad.status, bad.needsReset], ['stop', true]); assert.match(bad.reasons.join(), /pm clear .* failed/);
+  const { root: r3 } = fixture(t); await resetGrant(r3);
+  const owed = phone([...STANDING]); const stop = resetEnd(hOpts(r3, 'rs1', owed));
+  assert.equal(stop.status, 'stop'); assert.deepEqual(owed.mutations, ['shell pm clear io.github.yor42.risutanium']);
 });
 test('H10 the 2026-11-27 failure: a clean release straight after a lapse is refused and the helper path leaves the phone clean', async t => {
   const { root, evidence } = fixture(t); await resetGrant(root);
@@ -492,12 +510,12 @@ test('H10 the 2026-11-27 failure: a clean release straight after a lapse is refu
   assert.equal(resetEnd(hOpts(root, 'rs1', d)).needsReset, false);
   assert.equal(leases(root).members[PHONE1].needsReset, false);
 });
-test('H11 an end run refuses a baseline that belongs to another request or phone', async t => {
+test('H11 an end run ignores a baseline that belongs to another request or phone and judges the census by class', async t => {
   for (const patch of [{ request: 'someone-else' }, { serial: NOTE9[1] }]) {
     const { root } = fixture(t); await resetGrant(root);
     const d = phone([...STANDING]); resetStart(hOpts(root, 'rs1', d));
     const file = path.join(root, 'run', 'reset-state.json'); fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), ...patch }));
-    const out = resetEnd(hOpts(root, 'rs1', d)); assert.match(out.reasons.join(), /no start baseline/); assert.equal(out.needsReset, true);
+    const out = resetEnd(hOpts(root, 'rs1', d)); assert.equal(out.baseline, 'absent'); assert.equal(out.needsReset, false);
   }
 });
 test('H12 a run folder outside %TEMP% is refused before any guard call', async t => {
