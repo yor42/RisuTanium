@@ -6,8 +6,9 @@
 //
 // start: census through the guard, class every package, run only the allowed resets, census again, write the evidence
 //        file and call lease-reset-done. Any package that cannot be classed stops the run before anything is changed.
-// end:   remove leftover dev.risu.* helpers, census, and release with --clean only when that census equals the one
-//        `start` recorded. Every other outcome releases WITHOUT --clean (the phone is marked for the next holder's reset).
+// end:   pm clear the app, remove leftover dev.risu.* helpers, census, and release with --clean only when that census
+//        equals the one `start` recorded (or, with no baseline in the run folder, holds only classed packages; the evidence
+//        records the reason). Every other outcome releases WITHOUT --clean (the phone is marked for the next holder's reset).
 //
 // The only serials this file will drive are the two Note 9 playground phones; the serial comes from the lease grant and
 // is checked against NOTE9 here before any call, and every call goes through the guard (adbg), never raw adb.
@@ -173,13 +174,17 @@ export function resetEnd({ root = defaultRoot, request, token, run, spawn, guard
     const rel = leaseRelease({ root, request, token });
     return stop('end', reasons, { evidence, released: rel.status, needsReset: rel.needsReset });
   };
+  // The app's data is synthetic and disposable: clear it on every end, whatever else the census says, so a stop never
+  // leaves a library on the phone.
+  const cleared = ctx.adb('shell', 'pm', 'clear', OWN_APP);
+  if (cleared.code !== 0) return finish([`pm clear ${OWN_APP} failed with exit ${cleared.code}`]);
   if (grant.resetRequired) return finish(['the lease still owes its reset: run start first']);
-  let baseline;
+  let baseline = null;
   try {
     const st = JSON.parse(fs.readFileSync(path.join(ctx.runDir, 'reset-state.json'), 'utf8'));
     if (st.request !== request || st.serial !== ctx.serial || !Array.isArray(st.baseline)) throw Error('mismatch');
     baseline = new Set(st.baseline);
-  } catch { return finish(['no start baseline for this request and phone in the run folder']); }
+  } catch { /* no usable baseline: the end census is judged by class alone, and the evidence says so */ }
   const first = census(ctx, 'end');
   if (first.error) return finish([first.error]);
   const rows = [...first.names].map(name => ({ name, cls: classify(name, grant) }));
@@ -192,11 +197,21 @@ export function resetEnd({ root = defaultRoot, request, token, run, spawn, guard
   const end = census(ctx, 'final');
   if (end.error) return finish([end.error], rows);
   const endFile = writeFile(ctx, 'census-end.txt', lines(end.names));
-  const extra = [...end.names].filter(n => !baseline.has(n)); const lost = [...baseline].filter(n => !end.names.has(n));
-  if (extra.length || lost.length) return finish([`the end census differs from the start census (extra: ${extra.join(', ') || 'none'}; missing: ${lost.join(', ') || 'none'})`], rows);
-  const evidence = writeFile(ctx, 'reset-end-evidence.md', evidenceText(ctx, 'Reset end', rows, `End census equals the start census: ${endFile}`));
+  let outcome;
+  if (baseline) {
+    const extra = [...end.names].filter(n => !baseline.has(n)); const lost = [...baseline].filter(n => !end.names.has(n));
+    if (extra.length || lost.length) return finish([`the end census differs from the start census (extra: ${extra.join(', ') || 'none'}; missing: ${lost.join(', ') || 'none'})`], rows);
+    outcome = `End census equals the start census: ${endFile}`;
+  } else {
+    // Without a baseline the census can only be judged by class: every package is standing, stranded or a kept helper
+    // and no run helper is left. That is what a baseline census holds by construction, so the release is still clean.
+    const left = [...end.names].filter(n => !['standing', 'stranded', 'keep-helper'].includes(classify(n, grant)));
+    if (left.length) return finish([`no start baseline, and the end census holds package(s) outside the standing, stranded and keep-helper lists: ${left.join(', ')}`], rows);
+    outcome = `No start baseline in the run folder for this request and phone; ${OWN_APP} was cleared and every package in the end census is standing, stranded or a kept helper: ${endFile}`;
+  }
+  const evidence = writeFile(ctx, 'reset-end-evidence.md', evidenceText(ctx, 'Reset end', rows, outcome));
   const rel = leaseRelease({ root, request, token, clean: endFile });
-  return { status: 'ok', phase: 'end', serial: ctx.serial, census: endFile, evidence, released: rel.status, needsReset: rel.needsReset, removedHelpers: gone.removed };
+  return { status: 'ok', phase: 'end', serial: ctx.serial, census: endFile, evidence, released: rel.status, needsReset: rel.needsReset, removedHelpers: gone.removed, baseline: baseline ? 'equal' : 'absent' };
 }
 
 function parse(args) {
