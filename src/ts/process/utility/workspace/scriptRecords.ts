@@ -379,7 +379,8 @@ export function cleanScriptDraft(draft: unknown): ScriptDraft | null {
     const properties = {} as ScriptInput['properties']
     for (const key of keys) {
         const property = given[key]
-        if (!SCRIPT_KEY_PATTERN.test(key) || !isPlainObject(property) || !PARAM_TYPES.includes(property.type as string)
+        // A written parameter may not be named `__proto__`: a stored one still reads, but no build writes a new one.
+        if (key === '__proto__' || !SCRIPT_KEY_PATTERN.test(key) || !isPlainObject(property) || !PARAM_TYPES.includes(property.type as string)
             || Object.keys(property).some(field => !PROPERTY_KEYS.includes(field))) {
             return null
         }
@@ -413,6 +414,19 @@ export function cleanScriptDraft(draft: unknown): ScriptDraft | null {
         return null
     }
     return { name, description, input: cleanInput, source }
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+    return a.length === b.length && a.every((byte, index) => byte === b[index])
+}
+
+/**
+ * Whether two scripts agree on the four fields `scriptHash` covers, so equal fields give equal hashes. `input` is compared
+ * by its canonical bytes, so key insertion order does not matter. `id`, `at` and `meta` are not compared.
+ */
+export function sameHashedFields(a: Pick<Script, 'name' | 'description' | 'input' | 'source'>, b: Pick<Script, 'name' | 'description' | 'input' | 'source'>): boolean {
+    return a.name === b.name && a.description === b.description && a.source === b.source
+        && sameBytes(encodeCanonicalJson(a.input), encodeCanonicalJson(b.input))
 }
 
 /**

@@ -1,6 +1,5 @@
 import { DBState } from 'src/ts/stores.svelte'
-import { encodeCanonicalJson } from 'src/ts/storage/store2/format/canonicalJson'
-import { BUILT_IN_TOOL_NAMES, readScripts, scriptHash, type Script } from '../utility/workspace/scriptRecords'
+import { BUILT_IN_TOOL_NAMES, readScripts, sameHashedFields, scriptHash, type Script } from '../utility/workspace/scriptRecords'
 import type { ToolLoopState } from '../request/toolLoop'
 import { SCRIPT_CAPS, createScriptHost, type ScriptHost, type ScriptRunRequest } from './script/scriptHost'
 import { lookupScriptApproval } from './scriptApprovals'
@@ -119,10 +118,6 @@ function snapshotOf(name: string, args: unknown, workspaceId: string): Snapshot 
     return { workspaceId, script, args: copy }
 }
 
-function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
-    return a.length === b.length && a.every((byte, index) => byte === b[index])
-}
-
 /** Whether the stored entry with `snapshot`'s id still reads `ok` with the very fields that were hashed. Synchronous. */
 function unchanged(snapshot: Snapshot): boolean {
     const block = readScripts(workspaceConfigOf(snapshot.workspaceId))
@@ -134,9 +129,7 @@ function unchanged(snapshot: Snapshot): boolean {
     if (read === undefined || read.state !== 'ok' || now === undefined || BUILT_IN_TOOL_NAMES.has(now.name)) {
         return false
     }
-    const was = snapshot.script
-    return now.name === was.name && now.description === was.description && now.source === was.source
-        && sameBytes(encodeCanonicalJson(now.input), encodeCanonicalJson(was.input))
+    return sameHashedFields(now, snapshot.script)
 }
 
 async function runOnTurn(snapshot: Snapshot, signal: AbortSignal | null): Promise<ScriptCallResult> {

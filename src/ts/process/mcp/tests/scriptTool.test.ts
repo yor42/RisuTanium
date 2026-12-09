@@ -199,9 +199,14 @@ describe('the arguments of a call', () => {
     })
 
     test('a parameter named __proto__ stays an own key of the host copy', async () => {
-        // Parsed, because an object literal's `__proto__` sets the prototype instead of making a key.
-        const input: ScriptDraft['input'] = JSON.parse('{"type":"object","properties":{"__proto__":{"type":"string"}}}')
-        await addApproved({ ...TYPED, name: 'proto', input })
+        // The writer refuses this key, so the entry is written with a clean name and the stored shape is then edited raw: a
+        // stored entry with the key still reads and runs. The approval is created after the edit so its hash covers it.
+        const input: ScriptDraft['input'] = { type: 'object', properties: { clean: { type: 'string' } } }
+        expect(m.config.addScript(WS, { ...TYPED, name: 'proto', input }, 1).ok).toBe(true)
+        const stored = (configOf() as { scripts: { entries: Array<{ input: { properties: object } }> } }).scripts.entries[0]
+        delete (stored.input.properties as Record<string, unknown>).clean
+        Object.defineProperty(stored.input.properties, '__proto__', { value: { type: 'string' }, enumerable: true, writable: true, configurable: true })
+        await approve('proto')
 
         const result = await call('proto', JSON.parse('{"__proto__":"x"}'))
 

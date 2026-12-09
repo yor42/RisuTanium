@@ -187,6 +187,20 @@ describe('routes to an MCP client', () => {
             ])
             expect(callersOf(/['"`][^'"`]*script\.worker\.ts['"`]/)).toEqual(['ts/process/mcp/script/scriptHost.ts'])
         })
+
+        test('(g) the approvals writers are called only by their module, the script actions and the config mutators, never by a component', () => {
+            const actions = 'ts/process/utility/workspace/scriptActions.ts'
+            expect(callersOf(/\bapproveScript\(/)).toEqual(['ts/process/mcp/scriptApprovals.ts', actions])
+            expect(callersOf(/\bresetCorruptScriptApprovals\(/)).toEqual(['ts/process/mcp/scriptApprovals.ts', actions])
+            expect(callersOf(/\brevokeScriptApproval\(/)).toEqual([
+                'ts/process/mcp/scriptApprovals.ts',
+                actions,
+                'ts/process/utility/workspace/workspaceConfig.ts',
+            ])
+            for (const pattern of [/\bapproveScript\(/, /\bresetCorruptScriptApprovals\(/, /\brevokeScriptApproval\(/]) {
+                expect(callersOf(pattern).filter((path) => path.endsWith('.svelte')), String(pattern)).toEqual([])
+            }
+        })
     })
 
     test('the model-driven request paths reach tools through callTool, which is callMCPTool', () => {

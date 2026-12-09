@@ -229,6 +229,17 @@ describe('assertAllConsequencesShown', () => {
     })
 })
 
+describe('the workspaces configured line', () => {
+    test('names hooks and scripts among what a workspace carries, with the count and the names', () => {
+        const one = language.settingsShellDataLeaveOutWorkspacesConfigured(1, ['Notes'], 0)
+        expect(one).toContain('hooks')
+        expect(one).toContain('scripts')
+        expect(one).toContain('1 carries')
+        expect(one).toContain('Notes')
+        expect(language.settingsShellDataLeaveOutWorkspacesConfigured(3, ['A', 'B'], 1)).toContain('3 carry')
+    })
+})
+
 describe('leftOutKindLabels', () => {
     test('one label per entry, in order', () => {
         expect(leftOutKindLabels(ALL)).toEqual([

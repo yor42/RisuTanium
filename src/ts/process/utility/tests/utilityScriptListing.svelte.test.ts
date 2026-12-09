@@ -63,7 +63,7 @@ beforeEach(async () => {
     h.scripts.mockReset()
     h.scripts.mockImplementation(async () => {
         h.order.push('scripts')
-        return { tools: [SCRIPT_TOOL], names: new Set(['add_two']) }
+        return { tools: [SCRIPT_TOOL], names: new Set(['add_two']), notices: [] }
     })
     h.servers.mockReset()
     h.servers.mockImplementation(async () => {
@@ -105,6 +105,19 @@ describe('the script listing of a send', () => {
             ['srv_tool', SERVER_URL],
         ])
         expect(sent().toolLoop?.advertised?.has(advertisedToolKey('add_two', 'internal:script'))).toBe(true)
+    })
+
+    test('a script notice comes first among the notices of the run, before the server notices', async () => {
+        h.scripts.mockImplementation(async () => ({
+            tools: [], names: new Set(), notices: [{ key: 'scriptApprovals:corrupt', text: 'script notice' }],
+        }))
+        h.servers.mockImplementation(async () => ({ tools: [], notices: [{ key: 'server:x', text: 'server notice' }] }))
+        setUtilityWorkspace('w1')
+
+        await sendUtility('p1', 'go')
+
+        expect(utilityConversation.serverNotices.map((notice) => notice.key)).toEqual(['scriptApprovals:corrupt', 'server:x'])
+        expect(utilityConversation.serverNotices[0].text).toBe('script notice')
     })
 
     test.each(['utility', 'hybrid'] as const)('a %s send without a workspace lists no script and offers none', async (mode) => {

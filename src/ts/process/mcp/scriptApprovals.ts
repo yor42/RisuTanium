@@ -237,6 +237,50 @@ export async function readScriptApprovalsStatus(): Promise<ScriptApprovalsStatus
     }
 }
 
+export type ScriptApprovalsView = { status: ScriptApprovalsStatus, hashes: ReadonlyMap<string, string> }
+
+/**
+ * What the stored file approves for one workspace, for display only: the status of the file and, when it is `ok`, the
+ * approved hash of each script this build honours. The read is ordered after every write already queued on the chain, so
+ * it never overtakes a revoke an edit or removal has just queued. It puts no step on the chain, so it never delays a write.
+ * `sealed` is answered at once and re-checked after the wait and after the read. Never rejects and never writes.
+ */
+export async function readScriptApprovalsForWorkspace(workspaceId: string): Promise<ScriptApprovalsView> {
+    const none = new Map<string, string>()
+    if (sealed) {
+        return { status: 'sealed', hashes: none }
+    }
+    const queued = chain
+    let bytes: Uint8Array | null
+    try {
+        await queued
+        if (sealed) {
+            return { status: 'sealed', hashes: none }
+        }
+        const store = await getAppStore()
+        bytes = (await store.read(SCRIPT_APPROVALS_KEY)).bytes
+    } catch {
+        return { status: 'read-failed', hashes: none }
+    }
+    if (sealed) {
+        return { status: 'sealed', hashes: none }
+    }
+    const decoded = decode(bytes)
+    if (decoded.state !== 'ok') {
+        return { status: decoded.state, hashes: none }
+    }
+    const hashes = new Map<string, string>()
+    const scripts = decoded.approvals[workspaceId]
+    if (scripts !== undefined) {
+        for (const [scriptId, entry] of Object.entries(scripts)) {
+            if (isRecord(entry) && Object.keys(entry).every(key => ENTRY_KEYS.includes(key)) && typeof entry.hash === 'string') {
+                hashes.set(scriptId, entry.hash)
+            }
+        }
+    }
+    return { status: 'ok', hashes }
+}
+
 export type ResetResult = { ok: true } | { ok: false, reason: 'sealed' | 'newer' | 'not-corrupt' | 'write-failed' }
 
 /**

@@ -26,6 +26,7 @@ vi.mock('../workspace/scriptRecords', async (importOriginal) => {
     return { ...actual, BUILT_IN_TOOL_NAMES: new Set([...actual.BUILT_IN_TOOL_NAMES, 'later_builtin']) }
 })
 
+import { language } from 'src/lang'
 import { DBState } from 'src/ts/stores.svelte'
 import { approveScript, clearScriptApprovalsForRestore, resetScriptApprovalsForTests, SCRIPT_APPROVALS_KEY } from '../../mcp/scriptApprovals'
 import { addScript, updateScript } from '../workspace/workspaceConfig'
@@ -195,13 +196,77 @@ describe('what a run offers', () => {
 
 describe('a workspace that has nothing to offer reads no approvals', () => {
     test('a workspace without scripts, an unknown workspace and a block with only a held entry make no approvals read', async () => {
-        expect(await listWorkspaceScriptTools(WS)).toEqual({ tools: [], names: new Set() })
-        expect(await listWorkspaceScriptTools('missing')).toEqual({ tools: [], names: new Set() })
+        expect(await listWorkspaceScriptTools(WS)).toEqual({ tools: [], names: new Set(), notices: [] })
+        expect(await listWorkspaceScriptTools('missing')).toEqual({ tools: [], names: new Set(), notices: [] })
 
         expect(addScript(WS, DRAFT, 1).ok).toBe(true)
         storedScripts().entries[0].source = `${String(storedScripts().entries[0].source)}‮`
-        expect(await listWorkspaceScriptTools(WS)).toEqual({ tools: [], names: new Set() })
+        expect(await listWorkspaceScriptTools(WS)).toEqual({ tools: [], names: new Set(), notices: [] })
 
         expect(approvalReads()).toBe(0)
+    })
+})
+
+describe('the notice for an approvals file that keeps every script from being offered', () => {
+    const NEWER = '{"v":2,"approvals":{}}'
+    const put = (text: string): void => { store.files.set(SCRIPT_APPROVALS_KEY, new TextEncoder().encode(text)) }
+
+    test.each([
+        ['a damaged file', '{', 'corrupt'],
+        ['a newer file', NEWER, 'newer'],
+    ] as const)('an ok, unreserved, unique script and %s give exactly one notice', async (_label, bytes, status) => {
+        expect(addScript(WS, DRAFT, 1).ok).toBe(true)
+        put(bytes)
+
+        const listing = await listWorkspaceScriptTools(WS)
+
+        expect(listing.tools).toEqual([])
+        expect(listing).toMatchObject({ notices: [{ key: `scriptApprovals:${status}` }] })
+        expect(listing.notices).toHaveLength(1)
+        expect(listing.notices[0].text).toBe(language.utility.scripts.notice[status])
+    })
+
+    test('a script offered, an ok file, no file, a seal and a failed read give no notice', async () => {
+        await addApproved()
+        expect((await listWorkspaceScriptTools(WS)).notices).toEqual([])
+
+        // An offered listing makes one approvals read for its one candidate and no status read.
+        const before = approvalReads()
+        await listWorkspaceScriptTools(WS)
+        expect(approvalReads() - before).toBe(1)
+
+        store.files.delete(SCRIPT_APPROVALS_KEY)
+        expect((await listWorkspaceScriptTools(WS)).notices).toEqual([])
+        put('{"v":1,"approvals":{}}')
+        expect((await listWorkspaceScriptTools(WS)).notices).toEqual([])
+
+        store.failRead = (key) => key === SCRIPT_APPROVALS_KEY ? new Error('read failed') : null
+        expect((await listWorkspaceScriptTools(WS)).notices).toEqual([])
+        store.failRead = null
+
+        put('{')
+        await clearScriptApprovalsForRestore()
+        expect((await listWorkspaceScriptTools(WS)).notices).toEqual([])
+    })
+
+    test('a workspace with only held, reserved, newer or duplicate-name entries, or none, gives no notice', async () => {
+        put('{')
+        expect((await listWorkspaceScriptTools(WS)).notices).toEqual([])
+
+        expect(addScript(WS, DRAFT, 1).ok).toBe(true)
+        storedScripts().entries[0].source = `${String(storedScripts().entries[0].source)}\u202E`
+        expect((await listWorkspaceScriptTools(WS)).notices).toEqual([])
+
+        storedScripts().entries[0].source = 'return 1'
+        storedScripts().entries[0].name = 'read_file'
+        expect((await listWorkspaceScriptTools(WS)).notices).toEqual([])
+
+        storedScripts().entries[0].name = 'add_two'
+        storedScripts().entries.push({ ...storedScripts().entries[0], id: 'zzzzzzzz' })
+        expect((await listWorkspaceScriptTools(WS)).notices).toEqual([])
+
+        storedScripts().entries.pop()
+        storedScripts().entries[0].extra = true
+        expect((await listWorkspaceScriptTools(WS)).notices).toEqual([])
     })
 })
