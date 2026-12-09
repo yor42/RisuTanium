@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { DenseEmbedder } from '../dense'
 import { tokenize } from '../lexical'
 import { discardChroMemoryIndex, getLastChroMemoryTrace, resetChroMemoryShadowForTests, runChroMemorySafely, type ChroMemoryTrace, type ShadowDeps } from '../shadow'
+import { flushVectorPersist } from '../vectorPersist'
 import { DIMS, buildSend, conceptEmbedder, deps, directIndexer, len, ltmOf, paraphraseChat, sharedTokens, type ConceptEmbedder } from './denseFixtures'
 
 const hooks = vi.hoisted(() => ({ fuseThrows: false }))
@@ -402,6 +403,10 @@ describe('G-ping chats switch without re-embedding, and only two chats keep vect
         const storeA = r.indexer.jobs[0].store
         expect(storeA.disposed).toBe(false)
         await r.send({ chatId: 'C' })
+        // The eviction runs from a timer and completes after the queued persist.
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        await flushVectorPersist()
+        await new Promise((resolve) => setTimeout(resolve, 0))
         expect(storeA.disposed).toBe(true)
         const back = await r.send({ chatId: 'A' })
         expect(back.trace.dense).toMatchObject({ state: 'building', vectors: 0 })

@@ -268,7 +268,11 @@ describe('G-idx-err provider errors pause the indexer', () => {
         await send(auth.embedder)
         await vi.advanceTimersByTimeAsync(DENSE_IDLE_MS)
         expect(auth.calls).toHaveLength(1)
-        await vi.advanceTimersByTimeAsync(PAUSE_AUTH_MS - 1)
+        // A send in mid-pause is a use of the chat: it moves the idle release past the pause end.
+        await vi.advanceTimersByTimeAsync(PAUSE_AUTH_MS / 2)
+        await send(auth.embedder)
+        expect(auth.calls).toHaveLength(1)
+        await vi.advanceTimersByTimeAsync(PAUSE_AUTH_MS / 2 - 1)
         expect(auth.calls).toHaveLength(1)
         await vi.advanceTimersByTimeAsync(1)
         expect(auth.calls).toHaveLength(2)

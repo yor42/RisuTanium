@@ -21,6 +21,10 @@ export const PAUSE_AUTH_MS = 10 * 60_000
 export const PAUSE_ERROR_MS = 60_000
 /** The most chats whose vectors are held in memory at once. */
 export const DENSE_CHAT_CAP = 2
+/** How long a chat's store stays in memory after its last use or vector write (MC-9860). */
+export const DENSE_RELEASE_IDLE_MS = 10 * 60_000
+/** The wait before a retry when an evicted store's persist did not complete. */
+export const DENSE_EVICT_RETRY_MS = 30_000
 /** The longest a send waits for a chat's persisted vectors before it goes out on the keyword order. */
 export const DENSE_LOAD_WAIT_MS = 1000
 /** The longest the indexer waits for the persisted vectors before it embeds what is missing. */
@@ -119,6 +123,14 @@ export class DenseStore implements LoadTarget {
     persistedRows = 0
     private entries = new Map<string, (Entry | undefined)[]>()
     private count = 0
+    private writes = 0
+    /** When the last `set` landed (ms since the epoch); 0 before any. */
+    lastWriteAt = 0
+
+    /** How many `set` calls this store accepted; a change tells a release that rows arrived meanwhile. */
+    get writeCount(): number {
+        return this.writes
+    }
 
     /** Entries held, whether or not their units are still current. */
     get size(): number {
@@ -146,6 +158,8 @@ export class DenseStore implements LoadTarget {
 
     set(unit: IndexedUnit, vec: Float32Array): void {
         if (this.disposed) return
+        this.writes++
+        this.lastWriteAt = Date.now()
         let row = this.entries.get(unit.key)
         if (!row) {
             row = []

@@ -286,12 +286,23 @@ describe('the in-memory cap', () => {
         const e = conceptEmbedder()
         await send(e, { chatId: 'a' })
         const stored = lastJob!
+        const headOfA = headKey(segOf(chatKeyOf(OWNER, 'a')))
+        let atDispose: string | undefined
+        const dispose = stored.store.dispose.bind(stored.store)
+        vi.spyOn(stored.store, 'dispose').mockImplementation(() => {
+            atDispose = mem.writes.at(-1)
+            dispose()
+        })
         stored.units().slice(0, 3).forEach((u) => stored.store.set(u, conceptVector(u.text)))
         await send(e, { chatId: 'b' })
         await send(e, { chatId: 'c' })
-        expect(stored.store.disposed).toBe(true)
+        // The eviction is a timer: the persist completes, then the store is disposed.
+        await vi.advanceTimersByTimeAsync(0)
         await flushVectorPersist()
-        const head = parseHead(mem.files.get(headKey(segOf(chatKeyOf(OWNER, 'a')))) ?? null)
+        await vi.advanceTimersByTimeAsync(0)
+        expect(stored.store.disposed).toBe(true)
+        expect(atDispose).toBe(headOfA)
+        const head = parseHead(mem.files.get(headOfA) ?? null)
         expect(head?.chat).toBe('a')
         expect(head?.chunks).toHaveLength(1)
     })
