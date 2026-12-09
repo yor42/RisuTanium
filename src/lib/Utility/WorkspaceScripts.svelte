@@ -509,7 +509,7 @@
             <ul class="flex flex-col gap-2" aria-label={text.heading}>
                 {#each table.rows as row (row.index)}
                     <li class="flex flex-wrap items-center gap-2 rounded-md border border-darkborderc px-3 py-2" data-testid="workspace-script-row">
-                        <div class="flex min-w-0 flex-1 flex-col">
+                        <div class="flex min-w-0 flex-1 basis-48 flex-col">
                             {#if row.id !== null}
                                 <bdi class="break-words font-bold" data-testid="workspace-script-name">{nameOf(row.index)}</bdi>
                             {/if}
