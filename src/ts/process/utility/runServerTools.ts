@@ -259,13 +259,13 @@ function stdioListingNotice(ref: OfferedRef, outcome: Exclude<WorkspaceStdioList
 }
 
 export async function listWorkspaceServerTools(
-    input: { mode: 'utility' | 'hybrid', workspaceId: string, toolLoop: ToolLoopState },
+    input: { mode: 'utility' | 'hybrid', workspaceId: string, toolLoop: ToolLoopState, reservedNames?: ReadonlySet<string> },
     seams: ServerListingSeams = {},
 ): Promise<ServerListing> {
     const notices: ServerNotice[] = []
     const tools: AdvertisedTool[] = []
     try {
-        await listInto(input.workspaceId, input.toolLoop, seams, tools, notices)
+        await listInto(input.workspaceId, input.toolLoop, seams, tools, notices, input.reservedNames)
     } catch (error) {
         console.error('Utility: Failed to list the workspace servers:', error)
         return { tools: [], notices }
@@ -273,7 +273,7 @@ export async function listWorkspaceServerTools(
     return { tools, notices }
 }
 
-async function listInto(workspaceId: string, toolLoop: ToolLoopState, seams: ServerListingSeams, tools: AdvertisedTool[], notices: ServerNotice[]): Promise<void> {
+async function listInto(workspaceId: string, toolLoop: ToolLoopState, seams: ServerListingSeams, tools: AdvertisedTool[], notices: ServerNotice[], reservedNames?: ReadonlySet<string>): Promise<void> {
     const servers = language.utility.servers
     const tauri = seams.isTauri ?? platformIsTauri
     const desktop = seams.desktop ?? (tauri && !isAndroidTransport())
@@ -421,7 +421,8 @@ async function listInto(workspaceId: string, toolLoop: ToolLoopState, seams: Ser
     }
 
     // Results in reference order, so the caps and the name collisions never depend on which server answered first.
-    const taken = new Set<string>(WORKSPACE_TOOL_NAMES)
+    // A name that an approved script of this run already holds is taken too, so the script wins over a server tool.
+    const taken = new Set<string>([...WORKSPACE_TOOL_NAMES, ...(reservedNames ?? [])])
     let overRunCap = 0
     const offer = (ref: OfferedRef, value: unknown[]): void => {
         const admitted = admitTools(value, taken, SERVER_TOOL_LIMITS.perRun - tools.length)

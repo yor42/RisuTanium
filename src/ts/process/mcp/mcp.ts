@@ -24,6 +24,7 @@ import { isWorkspaceServerUrl, parseWorkspaceServerUrl } from "./workspaceServer
 import { getRunServerClient } from "./runServerClients";
 import { capResult } from "./serverToolText";
 import { spawnStdioClient, stdioSpawnRefusal } from "./stdioSpawn";
+import { SCRIPT_URL } from "./toolCapability";
 
 export type MCPToolWithURL = MCPTool & {
     mcpURL: string;
@@ -592,7 +593,50 @@ async function callWorkspaceStdioServer(mcpURL:string, methodName:string, args:a
     }
 }
 
+/**
+ * A call to an approved workspace script. The script exists only in a run that has a workspace, so a call with no run (the
+ * Playground) finds nothing. The run itself, with its approvals read and its checks, lives in `scriptTool`; the model only
+ * ever sees the texts below, and script text never decides the step's outcome.
+ */
+async function callScriptServer(methodName:string, args:any, toolLoop:ToolLoopState | undefined):Promise<RPCToolCallContent[]> {
+    if(toolLoop === undefined || toolLoop.workspace === undefined) {
+        return [{ type: 'text', text: `Tool ${methodName} not found on any MCP` }];
+    }
+    const { runScriptCall } = await import('./scriptTool');
+    const outcome = await runScriptCall(methodName, args, toolLoop);
+    switch(outcome.kind) {
+        case 'ran':
+            return tagged(capResult([{ type: 'text', text: outcome.text }]), 'ran');
+        case 'refused':
+            return tagged([{ type: 'text', text: `${methodName} was not run: this script is not approved on this device. Do not retry it.` }], 'refused');
+        case 'bad-args':
+            return tagged([{ type: 'text', text: `Error calling ${methodName}: the arguments do not match the script's parameters (${outcome.detail}).` }], 'error');
+        case 'stopped':
+            return tagged([{ type: 'text', text: stoppedBeforeText(methodName) }], 'stopped');
+        case 'failed':
+            return tagged([{ type: 'text', text: `Error calling ${methodName}: ${scriptFailureText(outcome.reason, outcome.detail)}` }], 'error');
+    }
+}
+
+function scriptFailureText(reason:'time-cap' | 'memory-cap' | 'lua-error' | 'bad-result' | 'unavailable', detail:string | undefined):string {
+    switch(reason) {
+        case 'time-cap':
+            return `the script ran longer than ${detail ?? 'the allowed'} seconds and was stopped.`;
+        case 'memory-cap':
+            return 'the script ran out of memory.';
+        case 'lua-error':
+            return `the script failed: ${detail ?? 'unknown error'}`;
+        case 'bad-result':
+            return `the script returned ${detail ?? 'a value'} instead of text or a number.`;
+        case 'unavailable':
+            return 'the script could not start.';
+    }
+}
+
 async function dispatchToClient(mcpURL:string | undefined, methodName:string, args:any, subject:RunSubject | undefined, toolLoop:ToolLoopState | undefined, approvedSnapshot?:string):Promise<RPCToolCallContent[]> {
+    if(mcpURL === SCRIPT_URL) {
+        return await callScriptServer(methodName, args, toolLoop);
+    }
     if(mcpURL !== undefined && isWorkspaceServerUrl(mcpURL)) {
         return await callWorkspaceServer(mcpURL, methodName, args, toolLoop);
     }

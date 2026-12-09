@@ -65,7 +65,7 @@ const FLAGS: Readonly<Record<CapabilityClass, CapabilityFlags>> = {
     'instruction-write': { prompt: true, always: false, elevate: false, autoApprove: false, auditRequired: true },
     'overwrite-move': STRICTEST,
     'fs-write': STRICTEST,
-    'code-run': STRICTEST,
+    'code-run': { prompt: true, always: false, elevate: false, autoApprove: false, auditRequired: true },
     'network-mcp': { prompt: true, always: true, elevate: true, autoApprove: false, auditRequired: false },
     'stdio-call': { prompt: true, always: true, elevate: true, autoApprove: false, auditRequired: false },
     'data-write': STRICTEST,
@@ -187,13 +187,24 @@ const INTERNAL_CAPABILITIES: Readonly<Record<string, ClassRows>> = {
     },
 }
 
-/** The URLs of the built-in clients that have a classification table. */
-export function classifiedInternalUrls(): string[] {
-    return Object.keys(INTERNAL_CAPABILITIES)
+/** The client URL of approved workspace scripts. */
+export const SCRIPT_URL = 'internal:script'
+
+/** Clients whose every tool name has one class, because their tools are not known when the app is built. */
+const INTERNAL_URL_CAPABILITIES: Readonly<Record<string, CapabilityClass>> = {
+    [SCRIPT_URL]: 'code-run',
 }
 
-/** Whether `name` is listed in the table of the built-in client `url`. */
+/** The URLs of the built-in clients that have a classification. */
+export function classifiedInternalUrls(): string[] {
+    return [...Object.keys(INTERNAL_CAPABILITIES), ...Object.keys(INTERNAL_URL_CAPABILITIES)]
+}
+
+/** Whether `name` is classified for the built-in client `url`: listed in its table, or any name of a whole-client row. */
 export function isToolClassified(url: string, name: string): boolean {
+    if(Object.hasOwn(INTERNAL_URL_CAPABILITIES, url)) {
+        return true
+    }
     const table = Object.hasOwn(INTERNAL_CAPABILITIES, url) ? INTERNAL_CAPABILITIES[url] : undefined
     return table !== undefined && Object.hasOwn(table, name)
 }
@@ -205,6 +216,9 @@ export function baseCapability(url: string, name: string): CapabilityClass {
             return 'stdio-call'
         }
         return 'network-mcp'
+    }
+    if(Object.hasOwn(INTERNAL_URL_CAPABILITIES, url)) {
+        return INTERNAL_URL_CAPABILITIES[url]
     }
     if(!isToolClassified(url, name)) {
         return 'unknown'

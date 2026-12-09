@@ -123,6 +123,72 @@ describe('routes to an MCP client', () => {
         expect(text, path).not.toMatch(/XMLHttpRequest|WebSocket/)
     })
 
+    // The script host is reachable only along one chain: scriptTool, called from the script branch of the gated dispatcher.
+    describe('the script host', () => {
+        const MCP_TEXT = () => readFileSync(join(ROOT, 'ts/process/mcp/mcp.ts'), 'utf8')
+        const SCRIPT_BRANCH = (text: string) => text.slice(text.indexOf('async function callScriptServer('), text.indexOf('async function dispatchToClient('))
+
+        test('(a) runScriptCall is called only from the script branch of mcp.ts, which only dispatchToClient calls', () => {
+            expect(callersOf(/\brunScriptCall\(/)).toEqual(['ts/process/mcp/mcp.ts', 'ts/process/mcp/scriptTool.ts'])
+            const text = MCP_TEXT()
+            expect(text.match(/\brunScriptCall\(/g)?.length).toBe(1)
+            expect(SCRIPT_BRANCH(text).match(/\brunScriptCall\(/g)?.length).toBe(1)
+            expect(text.match(/\bcallScriptServer\(/g)?.length).toBe(2)
+        })
+
+        test('(b) the script branch is the first statement of dispatchToClient and needs the run workspace before it runs a script', () => {
+            const text = MCP_TEXT()
+            const head = ':Promise<RPCToolCallContent[]> {'
+            const start = text.indexOf(head, text.indexOf('async function dispatchToClient('))
+            expect(start).toBeGreaterThan(-1)
+            expect(text.slice(start + head.length).replace(/\s+/g, '').startsWith('if(mcpURL===SCRIPT_URL){returnawaitcallScriptServer(')).toBe(true)
+            const branch = SCRIPT_BRANCH(text)
+            expect(branch).toMatch(/toolLoop\??\.workspace/)
+            expect(branch.indexOf('not found on any MCP')).toBeGreaterThan(-1)
+            expect(branch.indexOf('not found on any MCP')).toBeLessThan(branch.indexOf('runScriptCall('))
+            expect(branch).not.toMatch(/ensureMCP\(|createMCPClient\(|registerMCP\(/)
+        })
+
+        test('(c) the script host is created only by the host module, the measurement entry and scriptTool, once, with the shared caps', () => {
+            expect(callersOf(/\bcreateScriptHost\(/)).toEqual([
+                'ts/process/mcp/script/scriptHost.ts',
+                'ts/process/mcp/script/scriptMeasure.ts',
+                'ts/process/mcp/scriptTool.ts',
+            ])
+            const text = readFileSync(join(ROOT, 'ts/process/mcp/scriptTool.ts'), 'utf8')
+            expect(text.match(/\bcreateScriptHost\(/g)?.length).toBe(1)
+            expect(text).toMatch(/\bSCRIPT_CAPS\b/)
+        })
+
+        test('(d) only mcp.ts imports scriptTool, and scriptTool has one value export, runScriptCall', () => {
+            expect(callersOf(/['"`][^'"`]*\bscriptTool['"`]/)).toEqual(['ts/process/mcp/mcp.ts'])
+            const text = readFileSync(join(ROOT, 'ts/process/mcp/scriptTool.ts'), 'utf8')
+            const exported = [...text.matchAll(/^export\s+(?!type\b|interface\b)(?:async\s+)?(?:function|const|let|class)\s+(\w+)/gm)].map((match) => match[1])
+            expect(exported).toEqual(['runScriptCall'])
+            expect(text).not.toMatch(/^export\s*\{/m)
+        })
+
+        test('(e) the script listing is called only by the run owner, and the approvals lookup only by the listing, scriptTool and its own module', () => {
+            expect(callersOf(/\blistWorkspaceScriptTools\(/)).toEqual([
+                'ts/process/utility/runScriptTools.ts',
+                'ts/process/utility/utilityConversation.svelte.ts',
+            ])
+            expect(callersOf(/\blookupScriptApproval\(/)).toEqual([
+                'ts/process/mcp/scriptApprovals.ts',
+                'ts/process/mcp/scriptTool.ts',
+                'ts/process/utility/runScriptTools.ts',
+            ])
+        })
+
+        test('(f) the Worker port and the Worker entry are named only by the host module and the measurement entry', () => {
+            expect(callersOf(/\bcreateScriptWorkerPort\b/)).toEqual([
+                'ts/process/mcp/script/scriptHost.ts',
+                'ts/process/mcp/script/scriptMeasure.ts',
+            ])
+            expect(callersOf(/['"`][^'"`]*script\.worker\.ts['"`]/)).toEqual(['ts/process/mcp/script/scriptHost.ts'])
+        })
+    })
+
     test('the model-driven request paths reach tools through callTool, which is callMCPTool', () => {
         const text = readFileSync(join(ROOT, 'ts/process/mcp/mcp.ts'), 'utf8')
         expect(text).toMatch(/export async function callTool\([^)]*\)\s*\{\s*return await callMCPTool\(/)
