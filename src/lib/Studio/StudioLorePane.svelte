@@ -495,6 +495,8 @@
             onexpand={expand}
             ontoggle={toggleFolder}
             onfocused={() => { focusRequest = null }}
+            chaId={ownerType === 'module' ? null : chaId}
+            ownerLabel={ownerType === 'module' ? (moduleBody?.name ?? '') : (character?.name ?? '')}
         />
     {:else if openRow !== null}
         {#key open.formToken}
