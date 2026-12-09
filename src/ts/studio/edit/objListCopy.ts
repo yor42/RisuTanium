@@ -83,7 +83,10 @@ export function loreStepText(label: ObjLabel | PropLabel): string {
     switch (label.action) {
         case 'add': return language.studioLoreStepAdd(name)
         case 'delete': return language.studioLoreStepDelete(name)
-        case 'edit': return label.field === 'probability' ? language.studioLoreStepProbability(name) : language.studioLoreStepEdit(fieldText(label.field), name)
+        case 'edit':
+            // A find and replace spans several fields, so its label carries a count and no field.
+            if (label.field === undefined && label.count !== undefined) return language.studioLoreStepFindReplace(label.count, label.name)
+            return label.field === 'probability' ? language.studioLoreStepProbability(name) : language.studioLoreStepEdit(fieldText(label.field), name)
         case 'move': return language.studioLoreStepMove(name)
         case 'duplicate': return language.studioLoreStepDuplicate(name)
         case 'import': return language.studioLoreStepImport(count)

@@ -13,7 +13,7 @@
 </script>
 
 <script lang="ts">
-    import { ChevronDownIcon, ChevronRightIcon, EllipsisIcon, FileTextIcon, FolderIcon, FolderOpenIcon, GripVerticalIcon, LinkIcon, PlusIcon, FolderPlusIcon, TriangleAlertIcon, UploadIcon, DownloadIcon } from '@lucide/svelte'
+    import { ChevronDownIcon, ChevronRightIcon, EllipsisIcon, FileTextIcon, FolderIcon, FolderOpenIcon, GripVerticalIcon, LinkIcon, PlusIcon, FolderPlusIcon, TriangleAlertIcon, UploadIcon, DownloadIcon, ListChecksIcon, CopyIcon, ClipboardPasteIcon, ReplaceIcon, UserPlusIcon } from '@lucide/svelte'
     import { onDestroy, untrack } from 'svelte'
     import { afterFlush } from '../../ts/afterFlush'
     import { language } from '../../lang'
@@ -49,7 +49,12 @@
         type LorePlace,
     } from '../../ts/studio/edit/loreListOps'
     import type { LoreHost } from '../../ts/studio/edit/loreListModel'
+    import { loreImportPicked, loreReplaceApply, lorePaste, type LorePasteSummary, type LoreRegexPreview } from '../../ts/studio/edit/loreBulk'
+    import { copyLoreRows, readLoreClipboard } from '../../ts/studio/edit/loreClipboard.svelte'
+    import type { LoreRegexRunOptions } from '../../ts/studio/edit/loreRegexClient'
+    import type { ObjEntry } from '../../ts/studio/history/objectListOps'
     import type { StudioResult } from '../../ts/studio/history/ownerHistory.svelte'
+    import { postToast } from '../../ts/toast/toastHost.svelte'
     import { loreIndexOfItemId, loreItemIdOf } from '../../ts/studio/ownerModel'
     import { openStudioListRow, studioScreen, takeStudioListReveal } from '../../ts/studio/studioScreen.svelte'
     import { menuStyle, placeRowMenu, readViewport, type MenuPlacement } from '../../ts/studio/menuPlacement'
@@ -60,6 +65,8 @@
     import { createWindowHost } from '../../ts/windowing/windowHost.svelte'
     import WindowedSegment from '../UI/Windowed/WindowedSegment.svelte'
     import Help from '../Others/Help.svelte'
+    import StudioLoreFindReplace from './StudioLoreFindReplace.svelte'
+    import StudioLoreImportFrom from './StudioLoreImportFrom.svelte'
 
     // One row: the 44 px touch target of a single truncated line. Rows are measured, so a larger font only moves the spacers.
     const LORE_ROW_FALLBACK_PX = 44
@@ -86,9 +93,15 @@
         onexpand: (keys: readonly string[]) => void
         ontoggle: (key: string) => void
         onfocused: () => void
+        // Where Copy says the rows came from: the character (for a chat, the one that holds it) or null for a module.
+        chaId?: string | null
+        ownerLabel?: string
+        // Tests inject a regex port and a short debounce.
+        regexOptions?: LoreRegexRunOptions
+        regexDebounceMs?: number
     }
 
-    let { ownerKey, ownerId, host, readLive, editable, bulkEnabling, listToken, expanded, focusRequest, surfaceIsLive, runOwn, requestDelete, onexpand, ontoggle, onfocused }: Props = $props()
+    let { ownerKey, ownerId, host, readLive, editable, bulkEnabling, listToken, expanded, focusRequest, surfaceIsLive, runOwn, requestDelete, onexpand, ontoggle, onfocused, chaId = null, ownerLabel = '', regexOptions = {}, regexDebounceMs }: Props = $props()
 
     const rows = $derived(readLive())
     const visible = $derived(loreListRows(rows, expanded))
@@ -597,6 +610,218 @@
         drag.start(event, { surface, block: new Set(block), parents: displayParentKeys(rows) })
     }
 
+    // ---------------------------------------------------------------- select, copy, paste, import from, find and replace
+
+    // The selection is held by tracked identity, so a list change that removes a row drops it and a moved row stays picked.
+    interface Picked {
+        target: LoreTracked
+        hint: number
+    }
+    let selecting = $state(false)
+    let picked = $state.raw<readonly Picked[]>([])
+
+    function resolvedIndexes(list: readonly Picked[]): Set<number> {
+        const found = new Set<number>()
+        for (const pick of list) {
+            const at = resolveTracked(rows, pick.target, pick.hint)
+            if (at !== null) found.add(at)
+        }
+        return found
+    }
+
+    const pickedIndexes = $derived(resolvedIndexes(picked))
+    function isEntryAt(index: number): boolean {
+        const element = rows[index]
+        return isLoreRow(element) && !isFolderRow(element) && element.mode !== 'folder' && !isLinkRow(element)
+    }
+    const pickedEntryCount = $derived([...pickedIndexes].filter(isEntryAt).length)
+
+    // A row that left the list drops out of the held selection, and the survivors take their current places.
+    $effect(() => {
+        const live = pickedIndexes
+        untrack(() => {
+            if (live.size === picked.length) return
+            const next: Picked[] = []
+            for (const at of live) {
+                const target = trackedOf(rows, at)
+                if (target !== null) next.push({ target, hint: at })
+            }
+            picked = next
+        })
+    })
+
+    function checkState(row: LoreListRow): 'all' | 'some' | 'none' {
+        const block = subtreeIndexes(rows, row.index)
+        if (block.length === 0) return 'none'
+        const count = block.filter((index) => pickedIndexes.has(index)).length
+        return count === 0 ? 'none' : count === block.length ? 'all' : 'some'
+    }
+
+    // A folder stands for its whole subtree: ticking it picks every row inside, unticking it drops them all.
+    function togglePick(row: LoreListRow): void {
+        const block = subtreeIndexes(rows, row.index)
+        if (block.length === 0) return
+        const all = checkState(row) === 'all'
+        const next = new Map<number, Picked>()
+        for (const index of pickedIndexes) {
+            const target = trackedOf(rows, index)
+            if (target !== null) next.set(index, { target, hint: index })
+        }
+        for (const index of block) {
+            if (all) next.delete(index)
+            else if (!next.has(index)) {
+                const target = trackedOf(rows, index)
+                if (target !== null) next.set(index, { target, hint: index })
+            }
+        }
+        picked = [...next.values()]
+    }
+
+    function pickAll(): void {
+        const next: Picked[] = []
+        for (let index = 0; index < rows.length; index++) {
+            const target = isLoreRow(rows[index]) ? trackedOf(rows, index) : null
+            if (target !== null) next.push({ target, hint: index })
+        }
+        picked = next
+    }
+
+    function clearPicked(): void {
+        picked = []
+    }
+
+    function setSelecting(on: boolean): void {
+        selecting = on
+        picked = []
+    }
+
+    // Leaving the owner or the right to edit ends what was picked; an owner change also leaves select mode.
+    $effect(() => {
+        void ownerKey
+        untrack(() => {
+            setSelecting(false)
+            closeBulkDialogs(false)
+        })
+    })
+    $effect(() => {
+        if (editable) return
+        untrack(() => {
+            picked = []
+            closeBulkDialogs(false)
+        })
+    })
+
+    function newSurface(): LoreSurface {
+        return { token: { from: 'list', n: listToken }, target: null, hint: -1 }
+    }
+
+    const clipboard = $derived(readLoreClipboard())
+
+    function copySelected(): void {
+        const count = copyLoreRows(readLive(), [...pickedIndexes], { kind: host, chaId, label: ownerLabel })
+        postToast({ kind: 'info', text: count === 0 ? language.studioLoreCopyNone : language.studioLoreCopied(count) })
+    }
+
+    // One notice for a paste or an import: what landed, and what was left out and why.
+    function bulkNotice(summary: LorePasteSummary | null, result: StudioResult, verb: 'paste' | 'import'): void {
+        if (summary === null) return
+        if (summary.restricted > 0) {
+            postToast({ kind: 'warning', text: language.studioLorePasteRestricted })
+            return
+        }
+        if (!result.ok) return
+        const sub = summary.skipped > 0 ? language.studioLoreImportSkipped(summary.skipped) : undefined
+        if (result.unchanged === true || summary.count === 0) {
+            postToast({ kind: 'info', text: language.studioLorePasteNone, sub })
+            return
+        }
+        postToast({ kind: 'info', text: verb === 'paste' ? language.studioLorePasted(summary.count) : language.studioLoreImported(summary.count), sub })
+    }
+
+    function pasteClipboard(): void {
+        const held = readLoreClipboard()
+        if (!editable || held === null) return
+        const op = lorePaste(host, held)
+        const result = runOwn(op, 'same', newSurface())
+        bulkNotice(op.summary(), result, 'paste')
+    }
+
+    // The two dialogs hold the list token they opened under and write only while that surface is live. Focus returns to the
+    // button that opened them.
+    interface BulkDialog {
+        surface: LoreSurface
+        // The rows a find and replace is scoped to, by identity; null for every entry.
+        scope: readonly Picked[] | null
+        opener: HTMLElement | null
+    }
+    let importDialog = $state.raw<BulkDialog | null>(null)
+    let replaceDialog = $state.raw<BulkDialog | null>(null)
+
+    function openerOf(): HTMLElement | null {
+        return document.activeElement instanceof HTMLElement ? document.activeElement : null
+    }
+
+    function openImportFrom(): void {
+        if (!editable) return
+        importDialog = { surface: newSurface(), scope: null, opener: openerOf() }
+    }
+
+    function openReplace(scoped: boolean): void {
+        if (!editable) return
+        replaceDialog = { surface: newSurface(), scope: scoped ? picked : null, opener: openerOf() }
+    }
+
+    function closeBulkDialogs(returnFocus: boolean): void {
+        const opener = importDialog?.opener ?? replaceDialog?.opener ?? null
+        if (importDialog === null && replaceDialog === null) return
+        importDialog = null
+        replaceDialog = null
+        if (!returnFocus) return
+        void afterFlush().then(() => {
+            if (opener?.isConnected) opener.focus()
+            else focusRootIfLost()
+        })
+    }
+
+    // A dialog whose surface ended writes nothing and closes.
+    $effect(() => {
+        const open = importDialog ?? replaceDialog
+        if (open === null || surfaceIsLive(open.surface)) return
+        untrack(() => closeBulkDialogs(false))
+    })
+
+    registerStudioBackLayer({ isOpen: () => importDialog !== null, close: () => closeBulkDialogs(true) })
+    registerStudioBackLayer({ isOpen: () => replaceDialog !== null, close: () => closeBulkDialogs(true) })
+
+    function importPicked(entries: ObjEntry[]): void {
+        const dialog = importDialog
+        if (dialog === null) return
+        if (!editable || !surfaceIsLive(dialog.surface)) {
+            closeBulkDialogs(false)
+            return
+        }
+        const op = loreImportPicked(host, entries)
+        const result = runOwn(op, 'same', dialog.surface)
+        closeBulkDialogs(true)
+        bulkNotice(op.summary(), result, 'import')
+    }
+
+    const replaceScope = $derived(replaceDialog?.scope ?? null)
+    const replaceIndexes = $derived(replaceScope === null ? null : [...resolvedIndexes(replaceScope)].sort((a, b) => a - b))
+    const replaceCount = $derived(replaceIndexes === null ? null : replaceIndexes.filter(isEntryAt).length)
+
+    function replacePreviewed(preview: Extract<LoreRegexPreview, { status: 'ok' }>): void {
+        const dialog = replaceDialog
+        if (dialog === null) return
+        if (!editable || !surfaceIsLive(dialog.surface)) {
+            closeBulkDialogs(false)
+            return
+        }
+        const result = runOwn(loreReplaceApply(preview.changes), 'same', dialog.surface)
+        closeBulkDialogs(true)
+        if (result.ok && result.unchanged !== true) postToast({ kind: 'info', text: language.studioLoreReplaced(preview.changedEntries) })
+    }
+
     const buttonClass = 'min-h-11 rounded-md border border-darkborderc px-3 hover:bg-selected cursor-pointer disabled:cursor-default disabled:opacity-50'
     const iconButtonClass = 'flex min-h-11 min-w-11 items-center justify-center rounded-md hover:bg-selected cursor-pointer disabled:cursor-default disabled:opacity-50'
     const itemClass = 'min-h-11 w-full px-3 text-left hover:bg-selected cursor-pointer disabled:cursor-default disabled:opacity-50'
@@ -614,6 +839,10 @@
         <button type="button" data-part="studio-lore-add-folder" class="{buttonClass} flex items-center gap-1" disabled={!editable} onclick={addFolder}><FolderPlusIcon size={16} aria-hidden="true" /><span>{language.studioLoreAddFolder}</span></button>
         <button type="button" data-part="studio-lore-import" class="{buttonClass} flex items-center gap-1" disabled={!editable || importing} onclick={importFiles}><UploadIcon size={16} aria-hidden="true" /><span>{language.import}</span></button>
         <button type="button" data-part="studio-lore-export" class="{buttonClass} flex items-center gap-1" disabled={rows.length === 0} onclick={exportFile}><DownloadIcon size={16} aria-hidden="true" /><span>{language.export}</span></button>
+        <button type="button" data-part="studio-lore-paste" class="{buttonClass} flex items-center gap-1" disabled={!editable || clipboard === null} onclick={pasteClipboard}><ClipboardPasteIcon size={16} aria-hidden="true" /><span>{language.studioLorePaste(clipboard?.entries.length ?? 0)}</span></button>
+        <button type="button" data-part="studio-lore-import-from" class="{buttonClass} flex items-center gap-1" disabled={!editable} onclick={openImportFrom}><UserPlusIcon size={16} aria-hidden="true" /><span>{language.studioLoreImportFrom}</span></button>
+        <button type="button" data-part="studio-lore-replace-open" class="{buttonClass} flex items-center gap-1" disabled={!editable || rows.length === 0} onclick={() => openReplace(false)}><ReplaceIcon size={16} aria-hidden="true" /><span>{language.studioLoreReplace}</span></button>
+        <button type="button" data-part="studio-lore-select" class="{buttonClass} flex items-center gap-1 {selecting ? 'bg-selected' : ''}" aria-pressed={selecting} disabled={rows.length === 0 && !selecting} onclick={() => setSelecting(!selecting)}><ListChecksIcon size={16} aria-hidden="true" /><span>{language.studioLoreSelect}</span></button>
         {#if bulkEnabling}
             <button
                 type="button"
@@ -627,6 +856,16 @@
             ><EllipsisIcon size={18} aria-hidden="true" /></button>
         {/if}
     </div>
+    {#if selecting}
+        <div data-part="studio-lore-select-bar" class="flex flex-wrap items-center gap-2 rounded-md border border-darkborderc bg-darkbg p-2">
+            <span role="status" aria-live="polite" data-part="studio-lore-selected-count" class="me-auto min-w-0 text-sm">{language.studioLoreSelectedCount(pickedEntryCount)}</span>
+            <button type="button" data-part="studio-lore-select-all" class={buttonClass} onclick={pickAll}>{language.studioLoreSelectAll}</button>
+            <button type="button" data-part="studio-lore-select-none" class={buttonClass} disabled={picked.length === 0} onclick={clearPicked}>{language.studioLoreSelectNone}</button>
+            <button type="button" data-part="studio-lore-copy" class="{buttonClass} flex items-center gap-1" disabled={pickedIndexes.size === 0} onclick={copySelected}><CopyIcon size={16} aria-hidden="true" /><span>{language.studioLoreCopy}</span></button>
+            <button type="button" data-part="studio-lore-select-replace" class="{buttonClass} flex items-center gap-1" disabled={!editable || pickedIndexes.size === 0} onclick={() => openReplace(true)}><ReplaceIcon size={16} aria-hidden="true" /><span>{language.studioLoreReplace}</span></button>
+            <button type="button" data-part="studio-lore-select-done" class="{buttonClass} bg-selected" onclick={() => setSelecting(false)}>{language.studioLoreSelectDone}</button>
+        </div>
+    {/if}
     {#if rows.length === 0}
         <p data-part="studio-lore-empty" class="text-textcolor2">{language.studioLoreEmpty}</p>
     {/if}
@@ -664,6 +903,19 @@
             >
                 {#if row.kind === 'nonEntry'}
                     <span aria-hidden="true" class="min-w-11"></span>
+                {:else if selecting}
+                    {@const check = checkState(row)}
+                    <label class="flex min-h-11 min-w-11 cursor-pointer items-center justify-center">
+                        <input
+                            type="checkbox"
+                            data-part="studio-lore-row-check"
+                            class="size-5"
+                            aria-label={language.studioLoreRowCheck(labelOf(row))}
+                            checked={check === 'all'}
+                            indeterminate={check === 'some'}
+                            onchange={() => togglePick(row)}
+                        />
+                    </label>
                 {:else}
                     <button
                         type="button"
@@ -695,7 +947,7 @@
                         type="button"
                         data-part="studio-lore-row-name"
                         class="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-2 text-start"
-                        onclick={() => openRow(row)}
+                        onclick={() => { if (selecting) togglePick(row); else openRow(row) }}
                     >
                         {#if row.kind === 'folder'}
                             {#if row.expanded}
@@ -783,6 +1035,21 @@
             <button type="button" role="menuitem" data-part="studio-lore-bulk-on" class={itemClass} onclick={() => bulkAction(true)}>{language.studioLoreBulkActive}</button>
             <button type="button" role="menuitem" data-part="studio-lore-bulk-off" class={itemClass} onclick={() => bulkAction(false)}>{language.studioLoreBulkKeys}</button>
         </div>
+    {/if}
+    {#if importDialog !== null}
+        <StudioLoreImportFrom excludeChaId={host === 'module' ? null : chaId} onimport={importPicked} onclose={() => closeBulkDialogs(true)} />
+    {/if}
+    {#if replaceDialog !== null}
+        <StudioLoreFindReplace
+            readRows={readLive}
+            readScope={() => replaceIndexes}
+            scopeCount={replaceCount}
+            {editable}
+            onreplace={replacePreviewed}
+            onclose={() => closeBulkDialogs(true)}
+            runOptions={regexOptions}
+            debounceMs={regexDebounceMs}
+        />
     {/if}
     {#if sheet !== null}
         <div class="fixed inset-0 z-50 flex items-end justify-center bg-bgcolor/60 sm:items-center" data-part="studio-lore-sheet-backdrop">
