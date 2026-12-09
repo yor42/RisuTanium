@@ -1,16 +1,16 @@
 import { appFsMkdirAll } from "./storage/appFs"
 import { MEASURE } from "./process/memory/measureFlag"
 import { bootMark } from "./bootMarks"
-import { changeFullscreen, checkNullish, sleepForever } from "./util"
+import { changeFullscreen, sleepForever } from "./util"
 import { markAppInitiatedReload } from "./reloadGuard"
 import localforage from "localforage"
 import { get } from "svelte/store";
-import { setDatabase, defaultSdDataFunc, getDatabase, type Database } from "./storage/database.svelte";
+import { setDatabase, prepareDatabase, getDatabase, type Database } from "./storage/database.svelte";
 import { applyUsageRetention } from "./usage/usageRetention";
 import { reconcileChatDraftsAtBoot } from "./chatDraftStore";
 import { sweepVectorsAtBoot } from "./process/memory/chroMemory/vectorPersist";
 import { folderJournalAtBoot } from "./process/mcp/folder/folderUndo";
-import { repairBotPresetsId } from "./storage/botPresetRepair";
+import { repairBootDatabase } from "./storage/bootRepair";
 import { takePresetIdsMinted } from "./storage/presetMeta";
 import { takeConnectionsMigrated } from "./connections/migrate";
 import { takeStoredVertexTokenDropped } from "./storage/legacyVertexToken";
@@ -30,7 +30,6 @@ import { androidOpenedFilesImport } from "./android/openedFiles";
 import { startLaunchNavigation } from "./android/launchTarget";
 import { keepAliveHost } from "./android/hostBridge";
 import { settlePackDecision, startLaunchOptions } from "./android/launchOptions";
-import { defaultJailbreak, defaultMainPrompt, oldJailbreak, oldMainPrompt } from "./storage/defaultPrompts";
 import { decodeRisuSave, decodeRisuSaveReporting, encodeRisuSaveLegacy, type SalvageOmittedBlock } from "./storage/risuSave";
 import { legacyPartialFact, legacyPartialNoticeText, setLegacyPartialSave, type LegacyPartialSave } from "./storage/legacyPartialSave";
 import { getPageStorageMode, pageMayGoLive, setPageStorageMode } from "./storage/pageStorageMode";
@@ -41,12 +40,10 @@ import { markBootWrite } from "./bootWindow";
 import { startObserveDom } from "./observer.svelte";
 import { updateGuisize } from "./gui/guisize";
 import { startRootAttributeMirror } from "./gui/rootAttributes";
-import { repairModuleListLorebooks } from "./process/moduleLorebookRepair";
 import { startCharacterPutBack } from "./process/memory/characterPutBack";
 import { moduleUpdate } from "./process/modules";
 import { repairDatabaseIds } from "./process/chatIds";
-import { repairCharacterTree, repairPersonas } from "./storage/characterTreeRepair";
-import { stampPersonaIds } from "./personaList";
+import { repairCharacterTree } from "./storage/characterTreeRepair";
 import { sweepAllWriteTemps } from "./storage/tauriAtomicWrite";
 import { startInlayCopy } from "./process/files/inlayCopy";
 import { queueInlayCleanupForCharacters } from "./process/files/inlayCleanup";
@@ -62,8 +59,6 @@ import { noticeText } from "./storage/store2/ui/bootText";
 import { LEGACY_MAIN_FILE_KEY } from "./storage/blockKeys";
 import { listBackupTimes } from "./drive/backupList";
 import { clearArchiveMemo } from "./storage/bootArchiveMemo";
-import { applyCharacterDefaults } from "./storage/characterDefaults";
-import { isTrashPurgeDue } from "./storage/trashPurge";
 import { startAvatarThumbSweep } from "./media/avatarThumb";
 import {
     afterNextSaveCommit,
@@ -106,6 +101,8 @@ export async function loadData() {
         // installed: entries that are not characters left out, ids that are
         // missing or cannot be saved replaced. Told once, after the install.
         const bootRepairs: BootRepairs = { dropped: 0, changed: 0 }
+        // What the store2 install pass repaired and left open, or null on a legacy read-only page.
+        let installRecord: { purged: Database['characters'], questionPending: boolean } | null = null
         try {
             // First, before any store is touched: a page that is neither Tauri nor served by the Node server has no
             // byte store to open, so it refuses, reads and writes nothing, and stays unloaded. The UI language is not
@@ -150,7 +147,7 @@ export async function loadData() {
                 }
                 store2Notices = store2Boot.notices
                 if (store2Boot.kind === 'store2') {
-                    await installStore2Profile(store2Boot, bootRepairs)
+                    installRecord = await installStore2Profile(store2Boot, bootRepairs)
                 } else {
                     // The legacy profile is only read, never written: no numbered backup is pruned.
                     LoadingStatusState.text = "Reading Save File..."
@@ -222,8 +219,11 @@ export async function loadData() {
                 postStore2Notices(store2Notices)
                 postLegacyPartialNotice(legacyPartial)
                 LoadingStatusState.text = "Checking Update..."
+                if (MEASURE) bootMark('updateCheck-start')
                 await checkRisuUpdate()
+                if (MEASURE) bootMark('updateCheck-end')
                 await changeFullscreen()
+                if (MEASURE) bootMark('fullscreen-end')
 
             }
             else {
@@ -236,7 +236,7 @@ export async function loadData() {
                 }
                 store2Notices = store2Boot.notices
                 if (store2Boot.kind === 'store2') {
-                    await installStore2Profile(store2Boot, bootRepairs)
+                    installRecord = await installStore2Profile(store2Boot, bootRepairs)
                 } else {
                     // The legacy profile is only read, never written: no numbered backup is pruned.
                     LoadingStatusState.text = "Loading Local Save File..."
@@ -394,9 +394,11 @@ export async function loadData() {
             } catch (error) {
                 console.error(error)
             }
+            if (MEASURE) bootMark('pluginAsk-end')
             try {
                 await loadPlugins()
             } catch (error) { }
+            if (MEASURE) bootMark('loadPlugins-end')
             try {
                 //@ts-expect-error navigator.standalone is iOS Safari non-standard property, not in Navigator interface
                 const isInStandaloneMode = (window.matchMedia('(display-mode: standalone)').matches) || (window.navigator.standalone) || document.referrer.includes('android-app://');
@@ -406,11 +408,19 @@ export async function loadData() {
             } catch (error) {
 
             }
+            if (MEASURE) bootMark('storagePersist-end')
             LoadingStatusState.text = "Checking For Format Update..."
             if (MEASURE) bootMark('checkNewFormat-start')
-            await checkNewFormat()
+            // A store2 install already ran the repairs on the raw tree. The live pass runs only on a legacy read-only
+            // page or when the install pass left a lorebook question, which is asked here, after the page may go live.
+            if (installRecord !== null && !installRecord.questionPending) {
+                finishBootRepairs(installRecord.purged)
+            } else {
+                if (MEASURE) bootMark('bootRepair-live')
+                await checkNewFormat(installRecord?.purged ?? [])
+            }
             if (MEASURE) bootMark('checkNewFormat-end')
-            // Starts the connection-key vault right after the last boot `setDatabase`; its budget bounds the wait before `loadedStore`.
+            // Starts the connection-key vault right after the boot repairs and the last boot install; its budget bounds the wait before `loadedStore`.
             let vault: VaultBootHandle | undefined
             try {
                 vault = vaultBoot()
@@ -590,14 +600,25 @@ async function readColdUnitForConversion(key: string) {
  * Installs the open store2 profile. The repairs the legacy boot makes to a decoded tree apply to the assembled one the same way.
  * Reports the library step: the repairs, the install and the notices the caller posts after it run under that text.
  */
-async function installStore2Profile(boot: Extract<Store2BootResult, { kind: 'store2' }>, repairs: BootRepairs) {
+async function installStore2Profile(boot: Extract<Store2BootResult, { kind: 'store2' }>, repairs: BootRepairs): Promise<{ purged: Database['characters'], questionPending: boolean }> {
     LoadingStatusState.text = "Decoding Save File..."
     await repairBootTree(boot.database, repairs)
     // The saved language's table loads before the install so the first Home paint is in it; a failed chunk shows English.
     await loadLocale(boot.database.language)
+    // The format repairs run on the raw decoded tree, so the install is the only walk of the library through the reactive
+    // proxy. `prepareDatabase` runs first so the dialogs and toasts of the repairs are in the saved language, and so
+    // the connections migration has run before a repair appends a preset. A lorebook question is not asked here; the
+    // caller asks it on the live list.
+    if (MEASURE) bootMark('bootRepair-start')
+    prepareDatabase(boot.database)
+    const { purged, questionPending } = await repairBootDatabase(boot.database, { ask: false })
+    checkCharOrder(boot.database)
+    if (MEASURE) bootMark('bootRepair-end')
     if (MEASURE) bootMark('setDatabase-start')
+    // Nothing writes the raw tree after this install: once a proxy source exists, a raw write is hidden from it.
     setDatabase(boot.database)
     if (MEASURE) bootMark('setDatabase-end')
+    return { purged, questionPending }
 }
 
 /** The bytes of numbered backup `backup`; a backup that is not stored is an error, as an undecodable one is. */
@@ -740,129 +761,25 @@ async function repairBootTree(tree: unknown, tally: BootRepairs): Promise<void> 
 }
 
 /**
- * Checks and updates the database format to the latest version.
+ * Checks and updates the database format to the latest version on the installed tree: a legacy read-only page, or a
+ * store2 boot whose lorebook question the install pass could not ask. `installPurged` are the characters the store2
+ * install pass already purged; they are queued with this pass's own.
  */
-async function checkNewFormat(): Promise<void> {
+async function checkNewFormat(installPurged: Database['characters']): Promise<void> {
     let db = getDatabase();
-
-    // A database that has just been loaded may name
-    // no preset: the working settings are kept as a new one, never over another.
-    repairBotPresetsId(db);
-
-    // Check data integrity
-    db.characters = db.characters.map((v) => {
-        if (!v) {
-            return null;
-        }
-        return applyCharacterDefaults(v);
-    }).filter((v) => {
-        return v !== null;
-    });
-
-    // Sequential and live-list safe; see repairModuleListLorebooks.
-    await repairModuleListLorebooks(db);
-
-    // Fork-specific: after the repair the list is a non-empty list of objects
-    // and the selected persona is an index into it, so the pass below cannot
-    // throw and every reader finds a selected persona. The repair runs before
-    // the id pass so a persona it adds gets an id. It changes only the in-memory
-    // database; the mark makes the boot's normal save write it, and a read-only
-    // page keeps it in memory.
-    const personaRepair = repairPersonas(db);
-    // Ids are stamped here (missing, empty or repeated), not when the Personas page opens: the
-    // loadout save and the chat bindings resolve a persona by id.
-    const stampedPersonaIds = stampPersonaIds(db);
-    const personaNotices: string[] = []
-    if (personaRepair.dropped > 0) {
-        personaNotices.push(language.personasRepairedNotice(personaRepair.dropped))
-    }
-    if (personaRepair.added === 'empty') {
-        personaNotices.push(language.personaListEmptyNotice)
-    } else if (personaRepair.added === 'buffer') {
-        personaNotices.push(language.personaSelectionMissingNotice)
-    }
-    if (stampedPersonaIds || personaNotices.length > 0) {
-        markBootWrite()
-    }
-    if (personaNotices.length > 0) {
-        alertToast(personaNotices.join(' '))
-    }
-
-    if (!db.formatversion) {
-        function checkClean(data: string) {
-
-            if (data.startsWith('assets') || (data.length < 3)) {
-                return data
-            }
-            else {
-                const d = 'assets/' + (data.replace(/\\/g, '/').split('assets/')[1])
-                if (!d) {
-                    return data
-                }
-                return d;
-            }
-        }
-
-        db.customBackground = checkClean(db.customBackground);
-        db.userIcon = checkClean(db.userIcon);
-
-        for (let i = 0; i < db.characters.length; i++) {
-            if (db.characters[i].image) {
-                db.characters[i].image = checkClean(db.characters[i].image);
-            }
-            if (db.characters[i].emotionImages) {
-                for (let i2 = 0; i2 < db.characters[i].emotionImages.length; i2++) {
-                    if (db.characters[i].emotionImages[i2] && db.characters[i].emotionImages[i2].length >= 2) {
-                        db.characters[i].emotionImages[i2][1] = checkClean(db.characters[i].emotionImages[i2][1]);
-                    }
-                }
-            }
-        }
-
-        db.formatversion = 2;
-    }
-    if (db.formatversion < 3) {
-        for (let i = 0; i < db.characters.length; i++) {
-            let cha = db.characters[i];
-            if (cha.type === 'character') {
-                if (checkNullish(cha.sdData)) {
-                    cha.sdData = defaultSdDataFunc();
-                }
-            }
-        }
-
-        db.formatversion = 3;
-    }
-    if (db.formatversion < 4) {
-        //migration removed due to issues
-        db.formatversion = 4;
-    }
-    if (db.formatversion < 5) {
-        if (db.loreBookToken < 8000) {
-            db.loreBookToken = 8000;
-        }
-        db.formatversion = 5;
-    }
-    if (!db.characterOrder) {
-        db.characterOrder = [];
-    }
-    if (db.mainPrompt === oldMainPrompt) {
-        db.mainPrompt = defaultMainPrompt;
-    }
-    if (db.mainPrompt === oldJailbreak) {
-        db.mainPrompt = defaultJailbreak;
-    }
-    const purged: typeof db.characters = [];
-    for (let i = 0; i < db.characters.length; i++) {
-        if (isTrashPurgeDue(db.characters[i].trashTime, Date.now())) {
-            purged.push(...db.characters.splice(i, 1));
-            i--;
-        }
-    }
+    const { purged } = await repairBootDatabase(db, { ask: true });
     setDatabase(db);
-    // Ids minted by any setDatabase of the boot, and the id of a preset the repair appended, exist only in memory
-    // until the boot's normal save writes them; the mark makes it write, so the ids are the same on the next load.
-    // The connections migration rewrites the config and preset units the same way; the same mark persists it.
+    checkCharOrder();
+    finishBootRepairs([...installPurged, ...purged]);
+}
+
+/**
+ * The tail every boot ends its repairs with, the only copy of it. Ids minted by any setDatabase of the boot, and the id
+ * of a preset the repair appended, exist only in memory until the boot's normal save writes them; the mark makes it
+ * write, so the ids are the same on the next load. The connections migration rewrites the config and preset units the
+ * same way; the same mark persists it. Every purged character is queued for inlay cleanup once.
+ */
+function finishBootRepairs(purged: Database['characters']): void {
     const presetIdsMinted = takePresetIdsMinted();
     const connectionsMigrated = takeConnectionsMigrated();
     // A Vertex token an older build stored in plain text is cleared in memory by setDatabase; the mark writes that out.
@@ -870,7 +787,6 @@ async function checkNewFormat(): Promise<void> {
     if (presetIdsMinted || connectionsMigrated || vertexTokenDropped) {
         markBootWrite();
     }
-    checkCharOrder();
     queueInlayCleanupForCharacters(purged);
 }
 

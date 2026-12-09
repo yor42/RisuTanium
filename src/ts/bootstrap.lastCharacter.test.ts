@@ -88,6 +88,7 @@ const dbState = { current: {} as Record<string, unknown> }
 vi.mock(import('src/ts/storage/database.svelte'), () => ({
     getDatabase: vi.fn(() => dbState.current),
     setDatabase: vi.fn((data: Record<string, unknown>) => { dbState.current = data }),
+    prepareDatabase: vi.fn(),
     defaultSdDataFunc: vi.fn(() => ({})),
     presetTemplate: { name: 'test-preset' },
 }) as unknown as typeof import('src/ts/storage/database.svelte'))

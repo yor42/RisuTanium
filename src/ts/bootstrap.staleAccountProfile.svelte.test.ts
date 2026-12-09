@@ -147,6 +147,7 @@ vi.mock(import('src/ts/storage/database.svelte'), () => ({
     // unmocked here) throw on `db.characters.map(...)` before ever reaching
     // this file's own assertions.
     setDatabase: setDatabaseMock,
+    prepareDatabase: vi.fn((data: Record<string, unknown>) => { Object.assign(data, { ...dbState.baseline(), ...data }) }),
     defaultSdDataFunc: vi.fn(() => ({})),
     presetTemplate: { name: 'test-preset' },
 }) as unknown as typeof import('src/ts/storage/database.svelte'))

@@ -85,7 +85,13 @@ export function normalizeLoadoutApplyOptions(value: Partial<Record<keyof Databas
     }
 }
 
-export function setDatabase(data:StoredDatabase){
+/**
+ * `setDatabase` without the install: fills the defaults, changes the language and migrates the connections on `data`,
+ * and installs nothing. It mutates only the object it is given, so a boot can repair a raw decoded tree before the
+ * install. It must never be given the raw object of a tree that is already installed: a raw write after the install is
+ * hidden from the reactive graph. An installed tree is passed only as the proxy `getDatabase()` returns.
+ */
+export function prepareDatabase(data:StoredDatabase){
     // Drop any upstream RisuAccount token before it ever reaches `DBState.db`
     // (MC-080): no later save, backup, export or plugin read may carry it
     // forward once a database has passed through here.
@@ -786,6 +792,10 @@ export function setDatabase(data:StoredDatabase){
     changeLanguage(data.language)
     if (MEASURE) bootMark('changeLanguage-end')
     migrateConnectionsOnLoad(data)
+}
+
+export function setDatabase(data:StoredDatabase){
+    prepareDatabase(data)
     setDatabaseLite(data)
 }
 

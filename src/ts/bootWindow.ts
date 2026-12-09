@@ -31,7 +31,7 @@ let markUnsavedAfterWindow: (() => void) | null = null
 
 /**
  * Every import in characterCards.ts, modules.ts and dropImport.ts that is about to add a character, module or preset calls this,
- * and so does the boot's persona repair in bootstrap.ts (a repaired persona list is a boot-time write to the database that only the normal save persists)
+ * and so does the boot's persona repair in storage/bootRepair.ts (a repaired persona list is a boot-time write to the database that only the normal save persists)
  * and the theme pack turn-off of the boot banner (turnOff.ts) and the plugin turn-off of the boot question after a crash (pluginBootAsk.ts), for the whole page life. Before the window closes the write is remembered for
  * the window's answer, because an effect's first run cannot tell it from the
  * state the effects started from. After the window closes the save loop is asked

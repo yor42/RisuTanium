@@ -86,6 +86,7 @@ vi.mock(import('src/ts/reloadGuard'), () => ({
 vi.mock(import('src/ts/storage/database.svelte'), () => ({
     getDatabase: vi.fn(() => dbState.current),
     setDatabase: setDatabaseMock,
+    prepareDatabase: vi.fn(),
     defaultSdDataFunc: vi.fn(() => ({})),
     presetTemplate: { name: 'test-preset' },
     presetFromWorkingSettings: vi.fn((_db: unknown, name: string, image: string) => ({ name, image })),
