@@ -1,4 +1,4 @@
-/** How long a character stays in the trash before the startup purge (`checkNewFormat` in bootstrap.ts) removes it for good: 30 days in this fork, where upstream and older builds purge at 3 days; the trash texts in src/lang name this age. */
+/** How long a character stays in the trash before the startup purge (`repairBootDatabase` in storage/bootRepair.ts) removes it for good: 30 days in this fork, where upstream and older builds purge at 3 days; the trash texts in src/lang name this age. */
 export const TRASH_PURGE_AGE_MS = 1000 * 60 * 60 * 24 * 30
 
 /**

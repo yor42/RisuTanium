@@ -114,10 +114,16 @@ vi.mock(import('src/ts/gui/systemBars'), () => ({
 }) as unknown as typeof import('src/ts/gui/systemBars'))
 
 vi.mock(import('src/ts/process/moduleLorebookRepair'), () => ({
-    repairModuleListLorebooks: vi.fn(async () => {
+    repairModuleListLorebooks: vi.fn(async (_db: unknown, options?: { ask?: boolean }) => {
         if (h.repairRejects) {
+            // The install pass leaves a question pending, so the boot takes the live pass after plugin load,
+            // and that pass is the step that fails after the probe.
+            if (options?.ask === false) {
+                return { questionPending: true }
+            }
             throw new Error('module list repair failed')
         }
+        return { questionPending: false }
     }),
 }) as unknown as typeof import('src/ts/process/moduleLorebookRepair'))
 
@@ -270,6 +276,7 @@ function mockGraph(g: BootGraphState, installPhase: boolean): void {
     vi.doMock('src/ts/storage/database.svelte', () => ({
         getDatabase: g.getDatabase,
         setDatabase: installPhase ? vi.fn() : g.setDatabase,
+        prepareDatabase: vi.fn(),
         defaultSdDataFunc: vi.fn(() => ({})),
         presetTemplate: { name: 'test-preset' },
     }))

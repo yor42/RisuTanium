@@ -95,14 +95,27 @@ describe('lazy locale tables', () => {
 })
 
 describe('boot order', () => {
-    // Guard of the order rule (I-4): a database install is preceded by the load of its saved language's table.
+    // Guard of the order rule (I-4): every call that applies a decoded database's language (its install, and on a store2
+    // boot the `prepareDatabase` that precedes the boot repairs) comes after the load of its saved language's table in the
+    // same function. The look-back is bounded so one install site cannot borrow the loader of another.
     test('A3: every boot install of a decoded database awaits the loader first', () => {
         const lines = readFileSync(join(__dirname, '..', 'ts', 'bootstrap.ts'), 'utf8').split(/\r?\n/)
-        const installs = lines.flatMap((line, i) => /^\s*setDatabase\((decodedTree|backupDecoded\.db|boot\.database)\)/.test(line) ? [i] : [])
+        const tree = String.raw`(decodedTree|backupDecoded\.db|boot\.database)`
+        const installs = lines.flatMap((line, i) => new RegExp(String.raw`^\s*setDatabase\(${tree}\)`).test(line) ? [i] : [])
         expect(installs.length).toBe(5)
-        for (const i of installs) {
-            const prior = lines.slice(Math.max(0, i - 4), i).join('\n')
-            expect(prior, lines[i]).toMatch(/await loadLocale\(/)
+        const applies = lines.flatMap((line, i) => new RegExp(String.raw`^\s*(setDatabase|prepareDatabase)\(${tree}\)`).test(line) ? [i] : [])
+        for (const i of applies) {
+            let loaded = false
+            for (let j = i - 1; j >= Math.max(0, i - 14); j--) {
+                if (/^\s*(export\s+)?(async\s+)?function\s/.test(lines[j])) {
+                    break
+                }
+                if (/await loadLocale\(/.test(lines[j])) {
+                    loaded = true
+                    break
+                }
+            }
+            expect(loaded, lines[i]).toBe(true)
         }
     })
 })

@@ -77,11 +77,23 @@ export function lorebookRepairNeed(body: RisuModule | null | undefined): 'none' 
  *
  * The first save pass starts only after this function returns. Bodies still in the live list were migrated in place
  * before that pass, so it saves them as migrated; nothing is saved while a question is open.
+ *
+ * With `ask: false` a body that needs the question is left as it is and the result reports `questionPending: true`;
+ * bodies that migrate without a question are migrated and the tidy runs as above. Absent or `true` asks as described.
  */
-export async function repairModuleListLorebooks(db: Pick<Database, 'modules' | 'formatversion'>): Promise<void> {
+export async function repairModuleListLorebooks(
+    db: Pick<Database, 'modules' | 'formatversion'>,
+    options?: { ask?: boolean },
+): Promise<{ questionPending: boolean }> {
+    const ask = options?.ask !== false
+    let questionPending = false
     const slots: unknown = db.modules
     if (Array.isArray(slots)) {
         for (const body of [...(slots as RisuModule[])]) {
+            if (!ask && lorebookRepairNeed(body) === 'ask') {
+                questionPending = true
+                continue
+            }
             await repairModuleLorebook(body, { formatVersion: db.formatversion })
         }
     }
@@ -91,6 +103,7 @@ export async function repairModuleListLorebooks(db: Pick<Database, 'modules' | '
     } else if (Array.isArray(live) && live.some((body) => body === null || body === undefined)) {
         db.modules = (live as RisuModule[]).filter((body) => body !== null && body !== undefined)
     }
+    return { questionPending }
 }
 
 async function askAboutCorruptedLorebook(body: RisuModule, formatVersion: number | undefined): Promise<{ changed: boolean }> {

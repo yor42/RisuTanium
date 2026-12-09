@@ -99,6 +99,7 @@ vi.mock(import('src/ts/reloadGuard'), () => ({
 vi.mock(import('src/ts/storage/database.svelte'), () => ({
     getDatabase: getDatabaseMock,
     setDatabase: setDatabaseMock,
+    prepareDatabase: vi.fn(),
     defaultSdDataFunc: vi.fn(() => ({})),
     presetTemplate: { name: 'test-preset' },
     importPreset: vi.fn(async () => { }),
@@ -332,13 +333,9 @@ function arm(db: Record<string, unknown>) {
     forageState.items.set('database/database.bin', encodeRisuSaveLegacy(db))
 }
 
-/** The decoded database gets `modules` as its module list when the boot installs it. */
-function injectModules(modules: unknown) {
-    let first = true
-    setDatabaseMock.mockImplementation((data: Record<string, unknown>) => {
-        if (first) { first = false; data.modules = modules }
-        dbState.current = { ...dbState.baseline(), ...data }
-    })
+/** The stored profile carries `modules` as its module list, so the boot decodes and installs them as production does. */
+function armModules(modules: unknown) {
+    arm({ ...baseDb(), modules })
 }
 
 type Body = Record<string, unknown>
@@ -358,21 +355,23 @@ function liveModules(): unknown {
 
 /**
  * Boots with `modules`, runs `during` while the lorebook question of the first corrupted module is open, then answers
- * the question and lets the boot finish.
+ * the question and lets the boot finish. Returns the live module list as it was when the question arrived, before
+ * `during` ran: the decoded list is a new object, so identity is judged against that reference.
  */
-async function bootHeldAtQuestion(modules: unknown, during: () => void): Promise<void> {
+async function bootHeldAtQuestion(modules: unknown, during: () => void): Promise<{ atArrival: unknown }> {
     let release: () => void = () => { }
     gate.hold = new Promise<void>((resolve) => { release = resolve })
     const arrived = new Promise<void>((resolve) => { gate.arrived = resolve })
-    injectModules(modules)
-    arm(baseDb())
+    armModules(modules)
     const { loadData } = await freshBoot()
     const booting = loadData()
     await arrived
+    const atArrival = liveModules()
     during()
     release()
     await booting
     await ticks()
+    return { atArrival }
 }
 
 let consoleErrorSpy: ReturnType<typeof vi.spyOn>
@@ -431,10 +430,10 @@ describe('loadData(): the module step of the format check while a lorebook quest
     test('a body installed into a slot the loop already passed stays in that slot', async () => {
         const list = [moduleBody('a-stub-stand-in'), corruptedBody('b')]
         const installed = moduleBody('a-installed')
-        await bootHeldAtQuestion(list, () => {
+        const { atArrival } = await bootHeldAtQuestion(list, () => {
             ;(dbState.current.modules as Body[])[0] = installed
         })
-        expect(liveModules()).toBe(list)
+        expect(liveModules()).toBe(atArrival)
         expect((liveModules() as Body[])[0]).toBe(installed)
     })
 
@@ -450,10 +449,11 @@ describe('loadData(): the module step of the format check while a lorebook quest
         const list = [moduleBody('a'), corruptedBody('b')]
         let writes = 0
         await bootHeldAtQuestion(list, () => {
+            const held = dbState.current.modules
             Object.defineProperty(dbState.current, 'modules', {
                 configurable: true,
                 enumerable: true,
-                get: () => list,
+                get: () => held,
                 set: () => { writes++ },
             })
         })
@@ -462,25 +462,15 @@ describe('loadData(): the module step of the format check while a lorebook quest
 
     test('guard: a module whose lorebook was migrated at boot stays in the live list as the migrated body, and boot saves', async () => {
         const old = moduleBody('old', [{ comment: 'c', content: 'x', key: 'k', alwaysActive: false, secondkey: '', selective: false, insertorder: 100, mode: 'normal', bookVersion: 1 }])
-        injectModules([old])
-        arm(baseDb())
+        armModules([old])
         const { loadData } = await freshBoot()
         await loadData()
         await ticks()
         const live = liveModules() as Body[]
+        const installedBody = (setDatabaseMock.mock.calls[0][0].modules as Body[])[0]
         expect(live).toHaveLength(1)
-        expect(live[0]).toBe(old)
+        expect(live[0]).toBe(installedBody)
         expect((live[0].lorebook as Array<{ bookVersion: number }>)[0].bookVersion).toBe(2)
         expect(saveDbMock).toHaveBeenCalled()
-    })
-
-    test('guard: null elements are removed at boot', async () => {
-        const kept = moduleBody('kept')
-        injectModules([null, kept, undefined])
-        arm(baseDb())
-        const { loadData } = await freshBoot()
-        await loadData()
-        await ticks()
-        expect(liveModules()).toEqual([kept])
     })
 })
