@@ -11,6 +11,7 @@
     import { moduleRowKeys } from '../Setting/Pages/Module/moduleListWindow'
     import { moduleListOf, moduleRefIdsOf } from '../../ts/process/moduleRefList'
     import { isModuleStub } from '../../ts/storage/moduleStub'
+    import { holdModule } from '../../ts/storage/store2/moduleHolds'
     import { isStudioModuleLoading, requestStudioModuleLoad } from '../../ts/studio/assets/moduleStubLoad.svelte'
     import { clearOpenModuleId, clearWithdrawnOpenModuleId, moduleRowOf, publishOpenModuleId, withdrawOpenModuleId, withdrawnOpenModuleId } from '../../ts/studio/assets/openModuleForm.svelte'
     import { moduleSlotsWithId } from '../../ts/studio/edit/assetSetters'
@@ -77,6 +78,14 @@
     // nothing else, so a rebuild of the model that leaves the key as it was does not ask for the load again.
     const stubToLoad = $derived(owner?.type === 'module' && owner.stub && !owner.restricted ? owner.key : null)
     const stubLoading = $derived(stubToLoad !== null && isStudioModuleLoading(moduleRawId))
+
+    // The selected module (a stub, a loaded one, a private one or a later copy) is held in use while it is selected, so
+    // the put-back never swaps out a module whose object the forms below edit. The effect reads only the raw id.
+    $effect(() => {
+        const id = moduleRawId
+        if (id === null) return
+        return holdModule(id)
+    })
 
     // A module that is not loaded is loaded when it is selected. A refused load leaves it as it is and asks no more.
     $effect(() => {

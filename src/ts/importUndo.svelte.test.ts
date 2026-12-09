@@ -188,6 +188,10 @@ import { installCharacterSaveMarks, resetCharacterSaveMarksForTest } from 'src/t
 import { registerDbChangeEffects } from 'src/ts/storage/dbChangeEffects.svelte'
 import { risumBytes } from 'src/ts/process/tests/risumFixtures'
 import type { Database } from 'src/ts/storage/database.svelte'
+import type { JsonObject } from 'src/ts/storage/blockFrame'
+import { moduleEntryFields } from 'src/ts/storage/store2/codec/modules'
+import type { ModuleEntry } from 'src/ts/storage/store2/format/types'
+import { moduleStubOf } from 'src/ts/storage/store2/moduleStubMatch'
 import type { toSaveType } from 'src/ts/storage/risuSave'
 import type { TaskClock } from 'src/lib/Nexus/pattern/taskProgress'
 import { language } from 'src/lang'
@@ -370,6 +374,40 @@ describe('the Undo action on the result card', () => {
         await done
         expect(DBState.db.modules.map((m) => m.name)).toEqual(['Outside'])
         expect($state.snapshot(DBState.db.enabledModules)).toEqual(['dup'])
+    })
+
+    async function importedModuleThenUndo(replace: (slot: Mod) => void, afterReplace?: () => void): Promise<void> {
+        h.files = [new File([risumBytes({ module: { name: 'Mod One' } })], 'one.risum')]
+        const done = importModule()
+        expect(await untilResult(done)).toBe(true)
+        expect(DBState.db.modules.map((m) => m.name)).toEqual(['Mod One'])
+        replace(DBState.db.modules[0])
+        afterReplace?.()
+        answerTask({ kind: 'action', id: 'undo' })
+        await done
+    }
+
+    test('T2-6a reproducer: Undo removes an imported module whose slot object was replaced by a copy of itself', async () => {
+        await importedModuleThenUndo((slot) => { DBState.db.modules[0] = { ...slot } })
+        expect(DBState.db.modules).toEqual([])
+        expect(h.toasts[0].text).toBe('Removed 1 module')
+    })
+
+    test('T2-6b reproducer: Undo removes an imported module whose slot was swapped for the stub of its id', async () => {
+        await importedModuleThenUndo((slot) => {
+            const entry: ModuleEntry = { ...moduleEntryFields($state.snapshot(slot) as unknown as JsonObject), unit: ['t', 1, 1, 1], al: ['a', 1, 1, 1], il: null }
+            DBState.db.modules[0] = moduleStubOf(entry) as unknown as Mod
+        })
+        expect(DBState.db.modules).toEqual([])
+        expect(h.toasts[0].text).toBe('Removed 1 module')
+    })
+
+    test('T2-6c guard: with a second slot holding the id, neither is removed and one is counted as not undone', async () => {
+        await importedModuleThenUndo((slot) => { DBState.db.modules[0] = { ...slot } }, () => {
+            DBState.db.modules.push({ ...DBState.db.modules[0], name: 'Twin' })
+        })
+        expect(DBState.db.modules.map((m) => m.name)).toEqual(['Mod One', 'Twin'])
+        expect(h.toasts[0].text).toBe(language.importUndoDone(0, 0, 1))
     })
 
     test('T6 guard (defensive): a stub swapped for a live object with the same chaId is trashed; so is a live slot swapped for a stub', async () => {

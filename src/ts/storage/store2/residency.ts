@@ -2,8 +2,8 @@ import type { JsonObject } from '../blockFrame'
 import type { character, groupChat } from '../database.svelte'
 import type { Store2Backend } from './backend/types'
 import {
-    assembleCharacter, assembleModule, characterMatchesAcknowledged, CodecAssembleError, IDENTITY, moduleHandles, overlayStub, payloadIsStored, storedPrintHolds, stubFromEntry,
-    type AcknowledgedVerdict, type PreviousEncoding, type UnitSource,
+    assembleCharacter, assembleModule, characterMatchesAcknowledged, CodecAssembleError, IDENTITY, moduleHandles, moduleMatchesAcknowledged, overlayStub, payloadIsStored, storedPrintHolds, stubFromEntry,
+    type AcknowledgedVerdict, type ModuleVerdict, type PreviousEncoding, type UnitSource,
 } from './codec'
 import { payloadPrint, type StoredPayloadPrint } from './codec/payloadPrint'
 import { defaultKeyEnv, FRAME_HEADER_BYTES, keyOfRef, type ModuleEntry, type ShardEntry } from './format'
@@ -89,6 +89,14 @@ export interface Residency {
     verdict(slot: Slot): AcknowledgedVerdict
     /** The stub of the acknowledged entry of `slot`, with the fields a stub may change taken from `slot`; null when the encoding cannot stand a stub in for it. */
     stubFor(slot: Slot): JsonObject | null
+    /**
+     * Whether the resident module `slot`, the holder of `handle`, is the acknowledged module: `clean` means the next pass
+     * would reuse its unit and carry its lists, and a stub minted from the returned `entry` (`moduleStubOf`) is one the
+     * save carries. `body` is a plain JSON copy of the slot taken for the verdict. `liveHandles` is the unique-handle set
+     * of the live module list (`uniqueIdHandles`). `unknown` for every module while a save attempt of unknown outcome is
+     * pending (`SaveEncoder.pendingKey`), and whenever the acknowledged encoding cannot answer; it never throws for either.
+     */
+    moduleVerdict(slot: unknown, handle: string, liveHandles: ReadonlySet<string>): ModuleVerdict
 }
 
 export interface ResidencyOptions {
@@ -322,6 +330,19 @@ export function createResidency(options: ResidencyOptions): Residency {
             const u = previous.entities.get(`${chaId}#0`)
             const entry = u === undefined || previous.entities.has(`${chaId}#1`) ? null : entryOf(u)
             return entry === null ? null : stubFromEntry(overlayStub(entry, slot))
+        },
+        // Same guard as `verdict`: a pending attempt may have landed newer units than the acknowledged encoding names.
+        moduleVerdict(slot, handle, liveHandles) {
+            try {
+                return encoder.pendingKey === null
+                    ? moduleMatchesAcknowledged(slot, handle, liveHandles, { env, lists, previous: encoder.acknowledged() })
+                    : { verdict: 'unknown' }
+            } catch (error) {
+                if (error instanceof PreviousUnavailableError) {
+                    return { verdict: 'unknown' }
+                }
+                throw error
+            }
         },
     }
 }

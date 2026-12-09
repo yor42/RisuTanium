@@ -93,6 +93,7 @@ import { language } from 'src/lang'
 import { ALERT_SELECT_CANCEL } from 'src/ts/alertCancel'
 import { MODULE_STUB_KEY, MODULE_STUB_VALUE, isModuleStub } from 'src/ts/storage/moduleStub'
 import * as acquire from 'src/ts/storage/store2/moduleAcquire'
+import { moduleHeld, resetModuleHoldsForTest } from 'src/ts/storage/store2/moduleHolds'
 import ModuleSettings from './ModuleSettings.svelte'
 
 //#region helpers
@@ -491,5 +492,63 @@ describe('module list over a module stub', () => {
         expect(DBState.db.modules.map((m) => m.name)).toEqual(['Mb'])
         expect(DBState.db.enabledModules).toEqual([])
         expect(loader).not.toHaveBeenCalled()
+    })
+})
+
+describe('the editors hold the module in use (T2-4)', () => {
+    beforeEach(() => { resetModuleHoldsForTest() })
+
+    test('the edit editor holds a resident module until it closes', async () => {
+        installDb([residentOf('Ma')])
+        const target = await mountModules()
+        expect(moduleHeld('id-Ma')).toBe(false)
+        await click(rowButtons(target, 'Ma')[EDIT])
+        expect(editorOpen(target)).toBe(true)
+        expect(moduleHeld('id-Ma')).toBe(true)
+        await click(saveButton(target))
+        expect(moduleHeld('id-Ma')).toBe(false)
+    })
+
+    test('the edit editor holds a loaded stub until it closes, and a destroyed component lets go', async () => {
+        installDb([stubOf('Ma')])
+        registerInstalling({ 'id-Ma': bodyOf('Ma') })
+        const target = await mountModules()
+        await click(rowButtons(target, 'Ma')[EDIT])
+        expect(moduleHeld('id-Ma')).toBe(true)
+        await unmountAll()
+        expect(moduleHeld('id-Ma')).toBe(false)
+    })
+
+    test('the create editor holds the new module until it closes', async () => {
+        installDb([residentOf('Ma')])
+        const target = await mountModules()
+        await click(Array.from(target.querySelectorAll('div.flex.mr-2.mt-4 > button'))[0] as HTMLButtonElement)
+        const created = DBState.db.modules[1]
+        expect(target.textContent).toContain(language.createModule)
+        expect(moduleHeld(created.id)).toBe(true)
+        const close = Array.from(target.querySelectorAll('button')).find((b) => b.textContent?.trim() === language.createModule) as HTMLButtonElement
+        await click(close)
+        expect(moduleHeld(created.id)).toBe(false)
+    })
+
+    test('the create editor lets go when the component is destroyed while it is open', async () => {
+        installDb([])
+        const target = await mountModules()
+        await click(Array.from(target.querySelectorAll('div.flex.mr-2.mt-4 > button'))[0] as HTMLButtonElement)
+        const id = DBState.db.modules[0].id
+        expect(moduleHeld(id)).toBe(true)
+        await unmountAll()
+        expect(moduleHeld(id)).toBe(false)
+    })
+
+    test('an export of a resident module holds it until the export ends', async () => {
+        installDb([residentOf('Ma')])
+        let heldDuring = false
+        const exporting = await import('src/ts/process/modules')
+        vi.mocked(exporting.exportModule).mockImplementationOnce(async () => { heldDuring = moduleHeld('id-Ma') })
+        const target = await mountModules()
+        await click(rowButtons(target, 'Ma')[SHARE])
+        expect(heldDuring).toBe(true)
+        expect(moduleHeld('id-Ma')).toBe(false)
     })
 })

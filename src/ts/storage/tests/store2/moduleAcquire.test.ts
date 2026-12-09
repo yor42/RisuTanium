@@ -6,6 +6,7 @@ vi.mock('../../../stores.svelte', () => ({ DBState: { db: undefined } }))
 import {
     acquireModule, ModuleAcquireError, ModuleAmbiguousError, ModuleLoaderMissingError, registerModuleLoader, unregisterModuleLoader,
 } from '../../store2/moduleAcquire'
+import { moduleHeld, resetModuleHoldsForTest } from '../../store2/moduleHolds'
 import { MODULE_STUB_KEY, MODULE_STUB_VALUE } from '../../moduleStub'
 import { DBState } from '../../../stores.svelte'
 import type { Database } from '../../database.svelte'
@@ -23,6 +24,7 @@ let before: Database
 beforeEach(() => {
     before = DBState.db
     unregisterModuleLoader()
+    resetModuleHoldsForTest()
 })
 
 afterEach(() => {
@@ -134,5 +136,50 @@ describe('acquireModule', () => {
         registerModuleLoader(async () => full('z'))
         unregisterModuleLoader()
         await expect(acquireModule('z')).rejects.toBeInstanceOf(ModuleLoaderMissingError)
+    })
+})
+
+describe('acquireModule holds the module in use (T2-1)', () => {
+    test('a resident module is held from the call until release, and a double release counts once', async () => {
+        setModules([full('a')])
+        const first = await acquireModule('a')
+        const second = await acquireModule('a')
+        expect(moduleHeld('a')).toBe(true)
+        first?.release()
+        first?.release()
+        expect(moduleHeld('a'), 'the second acquirer still holds').toBe(true)
+        second?.release()
+        expect(moduleHeld('a')).toBe(false)
+    })
+
+    test('a stub is held before the loader runs and until release', async () => {
+        setModules([stub('s')])
+        let heldInsideLoader = false
+        registerModuleLoader(async () => {
+            heldInsideLoader = moduleHeld('s')
+            return full('s')
+        })
+        const got = await acquireModule('s')
+        expect(heldInsideLoader).toBe(true)
+        expect(moduleHeld('s')).toBe(true)
+        got?.release()
+        expect(moduleHeld('s')).toBe(false)
+    })
+
+    test('an absent id, a null load and every rejection leave no hold', async () => {
+        setModules([stub('n'), stub('x'), full('x', 'Other X'), stub('t')])
+        await acquireModule('nope')
+        expect(moduleHeld('nope')).toBe(false)
+        registerModuleLoader(async () => null)
+        await expect(acquireModule('n')).resolves.toBeNull()
+        expect(moduleHeld('n')).toBe(false)
+        await expect(acquireModule('x')).rejects.toBeInstanceOf(ModuleAmbiguousError)
+        expect(moduleHeld('x')).toBe(false)
+        registerModuleLoader(async () => { throw new Error('load failed') })
+        await expect(acquireModule('t')).rejects.toThrow('load failed')
+        expect(moduleHeld('t')).toBe(false)
+        unregisterModuleLoader()
+        await expect(acquireModule('t')).rejects.toBeInstanceOf(ModuleLoaderMissingError)
+        expect(moduleHeld('t')).toBe(false)
     })
 })

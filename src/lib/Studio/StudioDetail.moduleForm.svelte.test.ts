@@ -83,6 +83,7 @@ import { openStudioModuleId, publishOpenModuleId, resetOpenModuleIdForTests } fr
 import type { AssetSizeJob, StoredSize } from '../../ts/studio/assets/assetSizes'
 import { setSessionAssetSizeJobForTests } from './assets/StudioAssetList.svelte'
 import StudioDetail from './StudioDetail.svelte'
+import { moduleHeld, resetModuleHoldsForTest } from '../../ts/storage/store2/moduleHolds'
 
 // No size is ever read: the production size job is not loaded.
 const noSizes: AssetSizeJob = { peek: () => undefined, snapshot: () => new Map<string, StoredSize>(), ensure: async () => true }
@@ -607,5 +608,33 @@ describe('the id the detail publishes for the selected module', () => {
         rebuild()
         expect(openStudioModuleId()).toBe('M1')
         expect(publishes()).toBe(before)
+    })
+})
+
+describe('the selected module is held in use (T2-5)', () => {
+    beforeEach(() => { resetModuleHoldsForTest() })
+
+    test('a selected loaded module and a selected stub are held, and a new selection or the unmount lets go', async () => {
+        setWorld([stubModule('S1'), loadedM1()])
+        loader.load.mockResolvedValue({ ok: false })
+        await show(M1, 'display')
+        expect(moduleHeld('M1')).toBe(true)
+        expect(moduleHeld('S1')).toBe(false)
+        setStudioSelection(S1, null, null)
+        flushSync()
+        await settle()
+        expect(moduleHeld('S1')).toBe(true)
+        expect(moduleHeld('M1')).toBe(false)
+        setStudioSelection('character:cha-1', null, null)
+        flushSync()
+        await settle()
+        expect(moduleHeld('S1')).toBe(false)
+        setStudioSelection(M1, 'display', null)
+        flushSync()
+        await settle()
+        expect(moduleHeld('M1')).toBe(true)
+        await unmount(app!)
+        app = undefined
+        expect(moduleHeld('M1')).toBe(false)
     })
 })

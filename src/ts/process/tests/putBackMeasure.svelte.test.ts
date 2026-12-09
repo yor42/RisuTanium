@@ -140,6 +140,7 @@ const residency: Residency = {
     load: async () => ({ status: 'error', error: new Error('unused') }),
     hydrate: () => { },
     verdict: () => 'clean',
+    moduleVerdict: () => ({ verdict: 'unknown' }),
     stubFor: (live) => {
         const chaId = String((live as { chaId?: unknown }).chaId)
         return { chaId, name: live.name, type: 'character', coldstorage: `u-${chaId}`, chatPage: 0 } as never

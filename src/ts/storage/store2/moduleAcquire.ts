@@ -1,6 +1,7 @@
 import type { RisuModule } from '../../process/modules'
 import { DBState } from '../../stores.svelte'
 import { isModuleStub } from '../moduleStub'
+import { holdModule } from './moduleHolds'
 import { getModuleLoader, setModuleLoader, type ModuleLoader } from './saveActive'
 
 export type { ModuleLoader }
@@ -58,7 +59,9 @@ export function unregisterModuleLoader(): void {
  * and the first holder of an id wins, as the `find` it replaces did.
  *
  * Resolves null when no module holds `id` (the loader is not called) or when the loader returns null; a loader failure
- * is a rejection. `release` is a no-op until a module can be swapped out again.
+ * is a rejection. The returned `release` ends the module's in-use hold, which is taken synchronously, before the first
+ * await, so the module cannot be put back between its install and the caller's continuation. A null result and a
+ * rejection leave no hold; release is idempotent.
  */
 export async function acquireModule(
     id: string, signal?: AbortSignal,
@@ -68,19 +71,26 @@ export async function acquireModule(
     if (first === undefined) {
         return null
     }
-    if (!isModuleStub(first)) {
-        return { module: first, release: releaseNothing }
+    const release = holdModule(id)
+    try {
+        if (!isModuleStub(first)) {
+            return { module: first, release }
+        }
+        if (modules.some((module) => module !== first && module.id === id)) {
+            throw new ModuleAmbiguousError(id, first.name)
+        }
+        const loader = getModuleLoader()
+        if (loader === null) {
+            throw new ModuleLoaderMissingError(id, first.name)
+        }
+        const loaded = await loader(`${id}#0`, signal)
+        if (loaded === null) {
+            release()
+            return null
+        }
+        return { module: loaded, release }
+    } catch (error) {
+        release()
+        throw error
     }
-    if (modules.some((module) => module !== first && module.id === id)) {
-        throw new ModuleAmbiguousError(id, first.name)
-    }
-    const loader = getModuleLoader()
-    if (loader === null) {
-        throw new ModuleLoaderMissingError(id, first.name)
-    }
-    const loaded = await loader(`${id}#0`, signal)
-    return loaded === null ? null : { module: loaded, release: releaseNothing }
-}
-
-function releaseNothing(): void {
 }

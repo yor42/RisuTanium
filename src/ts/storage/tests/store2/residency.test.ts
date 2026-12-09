@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { Sha256 } from 'src/ts/assetHash'
 import { crc32, type JsonObject } from 'src/ts/storage/blockFrame'
@@ -7,8 +9,10 @@ import {
     createMemoryBackend, Store2BackendFailureError, type MemoryBackend, type Store2Backend,
 } from 'src/ts/storage/store2/backend'
 import {
-    assembleCharacter, assembleDatabase, CodecAssembleError, IDENTITY, moduleHandles, stubFromEntry, unitDigest, type ListDerivation, type PluginBody, type UnitSource,
+    assembleCharacter, assembleDatabase, CodecAssembleError, hasCurrentEntryFields, IDENTITY, moduleBodyOf, moduleHandles, moduleListsCarriable, stubFromEntry, uniqueIdHandles, unitDigest,
+    UnitSink, type ListDerivation, type PluginBody, type UnitSource,
 } from 'src/ts/storage/store2/codec'
+import { PreviousUnavailableError } from 'src/ts/storage/store2/deferredPrevious'
 import { createKeyMint } from 'src/ts/storage/store2/commit'
 import {
     encodeUnit, FRAME_HEADER_BYTES, keyOfRef, newUnitKey, randomId26, refOfFrame, UNIT_TYPE, type KeyEnv, type Ref, type ShardEntry,
@@ -971,5 +975,233 @@ describe('contract: storedPrintOf hands out the recorded print only while it sti
         expect(booted.residency.storedPrintOf(handles[1])).toBeNull()
         read.entry.al[3] = version
         expect(booted.residency.storedPrintOf(handles[1])).not.toBeNull()
+    })
+})
+describe('contract: moduleVerdict judges a resident module against the acknowledged encoding', () => {
+    /** A boot with the real list derivation whose module units carry no digest; one module is then read and hydrated, as a loader does. */
+    async function loadedModule(options: { hydrate?: boolean } = {}) {
+        const booted = await bootOf(archiving(2), { lists: createListDerivation() })
+        const index = booted.encoder.acknowledged().objects?.moduleIndex
+        if (index === undefined) {
+            throw new Error('The boot holds no module index.')
+        }
+        const handles = moduleHandles(index.entries)
+        for (const handle of handles) {
+            for (const prefix of [IDENTITY.module, IDENTITY.alModule, IDENTITY.ilModule]) {
+                delete booted.encoder.acknowledged().units.get(`${prefix}${handle}`)?.digest
+            }
+        }
+        const read = await booted.residency.readModule(handles[1])
+        if (read.status !== 'ok') {
+            throw new Error(`The module read ${read.status}.`)
+        }
+        if (options.hydrate !== false) {
+            booted.residency.hydrateModule(read)
+        }
+        const handle = handles[1]
+        return { booted, index, handles, handle, read, live: uniqueIdHandles(index.entries), slot: structuredClone(read.value) }
+    }
+
+    const unitOf = (booted: Booted, identity: string) => {
+        const unit = booted.encoder.acknowledged().units.get(identity)
+        if (unit === undefined) {
+            throw new Error(`${identity} is not registered.`)
+        }
+        return unit
+    }
+
+    /** Writes the module list of `db` as one pass and acknowledges it, as the save loop's commit does. */
+    async function commitModules(booted: Booted): Promise<void> {
+        const pass = await booted.encoder.plan(booted.db, { marked: new Set(), modules: true, whole: false })
+        const { mint } = createKeyMint(seededEnv(901), null)
+        const built = await pass.commitRequest().build({ mint, seq: 2, now: NOW })
+        for (const unit of built.units) {
+            await booted.memory.putUnit(unit.key, unit.bytes)
+        }
+        pass.acknowledge()
+    }
+
+    test('T1-1 an unedited loaded module is clean, with the acknowledged entry and a body that is a copy', async () => {
+        const { booted, handle, slot, live } = await loadedModule()
+        const verdict = booted.residency.moduleVerdict(slot, handle, live)
+        if (verdict.verdict !== 'clean') {
+            throw new Error(`The verdict was ${verdict.verdict}.`)
+        }
+        expect(verdict.entry).toEqual(booted.residency.moduleEntryOf(handle))
+        expect(verdict.body).toEqual(slot)
+        expect(verdict.body).not.toBe(slot)
+        const before = structuredClone(verdict.body)
+        ;(slot as Obj).name = 'changed after the verdict'
+        expect(verdict.body).toEqual(before)
+        // The verdict reads and writes nothing of the acknowledged encoding.
+        expect(booted.residency.moduleEntryOf(handle)).toEqual(verdict.entry)
+    })
+
+    test('T1-1 the stub minted from the clean verdict is one the next pass carries without a write', async () => {
+        const booted = await bootOf(archiving(2), { lists: createListDerivation() })
+        const index = booted.encoder.acknowledged().objects?.moduleIndex
+        const handles = moduleHandles(index?.entries ?? [])
+        const live = uniqueIdHandles(index?.entries ?? [])
+        const slots = (booted.db as unknown as { modules: Obj[] }).modules
+        const verdict = booted.residency.moduleVerdict(structuredClone(slots[1]), handles[1], live)
+        if (verdict.verdict !== 'clean') {
+            throw new Error(`The verdict was ${verdict.verdict}.`)
+        }
+        slots[1] = moduleStubOf(verdict.entry) as Obj
+        const pass = await booted.encoder.plan(booted.db, { marked: new Set(), modules: true, whole: false })
+        expect(pass.unchanged).toBe(true)
+    })
+
+    test('T1-2 an edit that a commit has landed is clean against the new acknowledged unit; an edit not yet committed is dirty', async () => {
+        const { booted, handle, read, live } = await loadedModule()
+        const slots = (booted.db as unknown as { modules: Obj[] }).modules
+        const edited = { ...structuredClone(read.value), description: 'edited and saved' } as Obj
+        expect(booted.residency.moduleVerdict(edited, handle, live).verdict).toBe('dirty')
+        expect(booted.residency.moduleVerdict(structuredClone(read.value), handle, live).verdict).toBe('clean')
+        slots[1] = edited
+        await commitModules(booted)
+        const verdict = booted.residency.moduleVerdict(structuredClone(edited), handle, live)
+        if (verdict.verdict !== 'clean') {
+            throw new Error(`The verdict was ${verdict.verdict}.`)
+        }
+        expect(verdict.entry.description).toBe('edited and saved')
+        expect(verdict.entry).toBe(booted.residency.moduleEntryOf(handle))
+        // The payload print recorded when the module was read describes the unit before the edit, so it cannot prove this one.
+        expect(booted.residency.moduleIsStored(handle, structuredClone(edited))).toBe(false)
+        // The earlier body is no longer the stored one.
+        expect(booted.residency.moduleVerdict(structuredClone(read.value), handle, live).verdict).toBe('dirty')
+    })
+
+    test('T1-2 a body field outside the entry fields is dirty too', async () => {
+        const { booted, handle, read, live } = await loadedModule()
+        const edited = { ...structuredClone(read.value), cjs: 'a script nobody saved' } as Obj
+        expect(booted.residency.moduleVerdict(edited, handle, live).verdict).toBe('dirty')
+    })
+
+    test('T1-3 a save attempt of unknown outcome makes every module unknown, and an adopted one lifts it', async () => {
+        const { booted, handle, read, live } = await loadedModule()
+        const slots = (booted.db as unknown as { modules: Obj[] }).modules
+        expect(booted.residency.moduleVerdict(structuredClone(read.value), handle, live).verdict).toBe('clean')
+        slots[1] = { ...slots[1], description: 'attempt of unknown outcome' }
+        const pass = await booted.encoder.plan(booted.db, { marked: new Set(), modules: true, whole: false })
+        const { mint } = createKeyMint(seededEnv(902), null)
+        await pass.commitRequest().build({ mint, seq: 2, now: NOW })
+        pass.keepAsPending()
+        expect(booted.encoder.pendingKey).not.toBeNull()
+        expect(booted.residency.moduleVerdict(structuredClone(read.value), handle, live).verdict).toBe('unknown')
+    })
+
+    test('T1-4 unknown when the units carry no digest: a module not hydrated on this page', async () => {
+        const { booted, handle, slot, live } = await loadedModule({ hydrate: false })
+        expect(booted.residency.moduleVerdict(slot, handle, live).verdict).toBe('unknown')
+    })
+
+    test('T1-4 unknown when the asset list or the inlay list has no digest although the module unit has one', async () => {
+        const { booted, handle, slot, live } = await loadedModule()
+        for (const prefix of [IDENTITY.alModule, IDENTITY.ilModule]) {
+            const unit = unitOf(booted, `${prefix}${handle}`)
+            const digest = unit.digest
+            delete unit.digest
+            expect(booted.residency.moduleVerdict(slot, handle, live).verdict, prefix).toBe('unknown')
+            unit.digest = digest
+            expect(booted.residency.moduleVerdict(slot, handle, live).verdict, prefix).toBe('clean')
+        }
+    })
+
+    test('T1-4 unknown when the acknowledged index holds a second module of the id', async () => {
+        const { booted, index, handle, slot, live } = await loadedModule()
+        const entry = booted.residency.moduleEntryOf(handle)
+        if (entry === null) {
+            throw new Error('The module has no entry.')
+        }
+        index.entries.push({ ...entry, unit: [...entry.unit], al: [...entry.al], il: entry.il === null ? null : [...entry.il] })
+        expect(moduleHandles(index.entries)).toContain(`${entry.id}#1`)
+        expect(booted.residency.moduleVerdict(slot, handle, live).verdict).toBe('unknown')
+        index.entries.pop()
+        expect(booted.residency.moduleVerdict(slot, handle, live).verdict).toBe('clean')
+    })
+
+    test('T1-4 unknown when the live module list holds the id twice, and for a handle that is not the first occurrence or not held', async () => {
+        const { booted, handle, slot, live } = await loadedModule()
+        const without = new Set([...live].filter(held => held !== handle))
+        expect(booted.residency.moduleVerdict(slot, handle, without).verdict).toBe('unknown')
+        expect(booted.residency.moduleVerdict(slot, handle.replace(/#0$/, '#1'), live).verdict).toBe('unknown')
+        expect(booted.residency.moduleVerdict(slot, 'no-such-module#0', live).verdict).toBe('unknown')
+    })
+
+    test('T1-4 unknown when an entry list version is not the one this build carries', async () => {
+        const { booted, handle, slot, live } = await loadedModule()
+        const entry = booted.residency.moduleEntryOf(handle)
+        if (entry === null || entry.il === null) {
+            throw new Error('The module has no inlay list entry.')
+        }
+        for (const list of [entry.al, entry.il]) {
+            const version = list[3]
+            list[3] = version + 1000
+            expect(booted.residency.moduleVerdict(slot, handle, live).verdict).toBe('unknown')
+            list[3] = version
+        }
+        expect(booted.residency.moduleVerdict(slot, handle, live).verdict).toBe('clean')
+    })
+
+    test('T1-4 unknown for a stub slot, a slot that cannot be read as JSON and a slot that is not an object', async () => {
+        const { booted, handle, slot, live } = await loadedModule()
+        const entry = booted.residency.moduleEntryOf(handle)
+        if (entry === null) {
+            throw new Error('The module has no entry.')
+        }
+        expect(booted.residency.moduleVerdict(moduleStubOf(entry), handle, live).verdict).toBe('unknown')
+        const unreadable = { ...slot }
+        Object.defineProperty(unreadable, 'lorebook', { enumerable: true, get() { throw new Error('a getter that throws') } })
+        expect(booted.residency.moduleVerdict(unreadable, handle, live).verdict).toBe('unknown')
+        expect(booted.residency.moduleVerdict(5, handle, live).verdict).toBe('unknown')
+        expect(booted.residency.moduleVerdict(null, handle, live).verdict).toBe('unknown')
+    })
+
+    test('T1-4 unknown for an entry written before the entry-fields tag, which a stub could not be carried for (frozen pre-tag tree)', async () => {
+        interface FixtureFile { manifestKey: string, units: { key: string, bytes: string }[] }
+        const fixture = JSON.parse(readFileSync(path.join(process.cwd(), 'src/ts/storage/tests/store2/moduleIndexPreB1.fixture.json'), 'utf8')) as FixtureFile
+        const memory = createMemoryBackend()
+        for (const unit of fixture.units) {
+            await memory.putUnit(unit.key, new Uint8Array(Buffer.from(unit.bytes, 'base64')))
+        }
+        const tree = await readTreeBytes(memory, fixture.manifestKey)
+        if (tree.status !== 'ok') {
+            throw new Error(`The fixture tree read ${tree.status}.`)
+        }
+        const lists = createListDerivation()
+        const context = { lists, env: seededEnv(77), encoder: createSaveEncoder({ previous: previousOfTree(tree.tree), lists, env: seededEnv(77), now: () => NOW }) }
+        const residency = createResidency({ backend: memory, context })
+        const index = context.encoder.acknowledged().objects?.moduleIndex
+        if (index === undefined) {
+            throw new Error('The fixture holds no module index.')
+        }
+        const handle = 'plain#0'
+        const read = await residency.readModule(handle)
+        if (read.status !== 'ok') {
+            throw new Error(`The module read ${read.status}.`)
+        }
+        residency.hydrateModule(read)
+        const entry = residency.moduleEntryOf(handle)
+        if (entry === null) {
+            throw new Error('The fixture holds no entry for the module.')
+        }
+        const live = uniqueIdHandles(index.entries)
+        // Everything but the entry-fields tag holds: the lists are carriable, the unit is reused, the id is unique.
+        expect(hasCurrentEntryFields(entry)).toBe(false)
+        expect(live.has(handle)).toBe(true)
+        expect(moduleListsCarriable(context.encoder.acknowledged(), entry, handle, lists.moduleListVersions)).not.toBeNull()
+        const sink = new UnitSink(context.env, context.encoder.acknowledged(), undefined, { reuseOnly: true })
+        expect(sink.put(`${IDENTITY.module}${handle}`, UNIT_TYPE.module, moduleBodyOf(read.value)).reused).toBe(true)
+        expect(residency.moduleVerdict(structuredClone(read.value), handle, live).verdict).toBe('unknown')
+    })
+
+    test('T1-5 an acknowledged encoding that could not be built is unknown, never a throw', () => {
+        const encoder = {
+            get pendingKey() { return null },
+            acknowledged(): never { throw new PreviousUnavailableError(new Error('cannot build')) },
+        } as unknown as SaveEncoder
+        const residency = createResidency({ backend: createMemoryBackend(), context: { lists: createListDerivation(), env: seededEnv(77), encoder } })
+        expect(residency.moduleVerdict({ id: 'a', name: 'a' }, 'a#0', new Set(['a#0']))).toEqual({ verdict: 'unknown' })
     })
 })

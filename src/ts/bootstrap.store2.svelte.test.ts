@@ -50,6 +50,7 @@ const setDatabaseMock = vi.hoisted(() => vi.fn((_data: Record<string, unknown>):
 const getDatabaseMock = vi.hoisted(() => vi.fn(() => ({}) as Record<string, unknown>))
 const sleepForeverMock = vi.hoisted(() => vi.fn(async () => { }))
 const putBackMock = vi.hoisted(() => vi.fn())
+const modulePutBackMock = vi.hoisted(() => vi.fn())
 const checkUpdateMock = vi.hoisted(() => vi.fn(async () => { }))
 const readColdStorageItemMock = vi.hoisted(() => vi.fn(async (_key: string): Promise<{ status: 'missing' }> => ({ status: 'missing' })))
 
@@ -172,6 +173,10 @@ vi.mock(import('src/ts/process/modules'), () => ({
 vi.mock(import('src/ts/process/memory/characterPutBack'), () => ({
     startCharacterPutBack: putBackMock,
 }) as unknown as typeof import('src/ts/process/memory/characterPutBack'))
+
+vi.mock(import('src/ts/process/memory/modulePutBack'), () => ({
+    startModulePutBack: modulePutBackMock,
+}) as unknown as typeof import('src/ts/process/memory/modulePutBack'))
 
 vi.mock(import('src/ts/process/coldstorage.svelte'), () => ({
     readColdStorageItem: readColdStorageItemMock,
@@ -483,6 +488,7 @@ beforeEach(() => {
     moduleUpdateMock.mockReset().mockResolvedValue(undefined)
     sleepForeverMock.mockReset().mockResolvedValue(undefined)
     putBackMock.mockReset()
+    modulePutBackMock.mockReset()
     checkUpdateMock.mockReset().mockResolvedValue(undefined)
     readColdStorageItemMock.mockClear()
     dbState.current = baseDb()
@@ -673,6 +679,7 @@ describe('loadData(): a normal store2 profile', () => {
         expect(getPageStorageMode()).toEqual({ kind: 'store2' })
         // The profile has stubs, so the put-back that unloads a loaded character runs on this page.
         expect(putBackMock, 'the store2 put-back starts').toHaveBeenCalledTimes(1)
+        expect(modulePutBackMock, 'the module put-back starts beside it').toHaveBeenCalledTimes(1)
         expect(storeEffects(store)).toEqual({ writes: [], deletes: [] })
         expect(backupTimesOf(store)).toHaveLength(21)
         expect(saveDbMock, 'the save loop starts through saveDb after the install').toHaveBeenCalled()

@@ -41,6 +41,7 @@ import { startObserveDom } from "./observer.svelte";
 import { updateGuisize } from "./gui/guisize";
 import { startRootAttributeMirror } from "./gui/rootAttributes";
 import { startCharacterPutBack } from "./process/memory/characterPutBack";
+import { startModulePutBack } from "./process/memory/modulePutBack";
 import { moduleUpdate } from "./process/modules";
 import { repairDatabaseIds } from "./process/chatIds";
 import { repairCharacterTree } from "./storage/characterTreeRepair";
@@ -472,6 +473,12 @@ export async function loadData() {
             if (getPageStorageMode().kind !== 'read-only') {
                 try {
                     startCharacterPutBack()
+                } catch (error) {
+                    console.error(error)
+                }
+                // Modules leave memory the same way, through their own verdict and the same switch.
+                try {
+                    startModulePutBack()
                 } catch (error) {
                     console.error(error)
                 }

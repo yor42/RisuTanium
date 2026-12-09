@@ -73,6 +73,7 @@ import {
 } from '../moduleEnsure'
 import { hasModuleStubs, moduleLoadFailedText } from '../moduleRefList'
 import { ModuleLoadError, registerModuleLoader, unregisterModuleLoader } from '../../storage/store2/moduleAcquire'
+import { moduleHeld, resetModuleHoldsForTest } from '../../storage/store2/moduleHolds'
 
 type Plain = Record<string, unknown>
 
@@ -773,5 +774,28 @@ describe('selectedModulesPending', () => {
         await settleTasks()
         expect(insideLoader).toBe(true)
         expect(selectedModulesPending()).toBe(false)
+    })
+})
+
+describe('T2-3 the ensure paths release the hold their acquire took', () => {
+    test('the run path, the playground path and the background load leave no hold', async () => {
+        resetModuleHoldsForTest()
+        installDb([stub('m1', 'Alpha'), stub('m3', 'Gamma')], { chatModules: ['m1'] })
+        registerInstallingLoader()
+        await ensureModulesForOrigin(ORIGIN)
+        expect(calls).toEqual(['m1'])
+        expect(moduleHeld('m1')).toBe(false)
+
+        installDb([stub('m3', 'Gamma')], { enabled: ['m3'] })
+        h.state.db.characters = []
+        await ensurePlaygroundModulesOrAlert()
+        expect(calls).toEqual(['m1', 'm3'])
+        expect(moduleHeld('m3')).toBe(false)
+
+        installDb([stub('m2', 'Beta')], { enabled: ['m2'] })
+        ensureSelectedModules(true)
+        await settleTasks()
+        expect(calls).toContain('m2')
+        expect(moduleHeld('m2')).toBe(false)
     })
 })

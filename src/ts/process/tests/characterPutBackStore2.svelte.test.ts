@@ -86,6 +86,7 @@ const residency: Residency = {
         h.verdictCalls.push(chaId)
         return h.verdicts.get(chaId) ?? 'clean'
     },
+    moduleVerdict: () => ({ verdict: 'unknown' }),
     stubFor: (slot) => {
         h.stubCalls.push(slot)
         const chaId = String((slot as { chaId?: unknown }).chaId)
