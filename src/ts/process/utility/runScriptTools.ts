@@ -1,6 +1,8 @@
+import { language } from 'src/lang'
 import { DBState } from '../../stores.svelte'
 import { SCRIPT_URL } from '../mcp/toolCapability'
-import { lookupScriptApproval } from '../mcp/scriptApprovals'
+import { lookupScriptApproval, readScriptApprovalsStatus } from '../mcp/scriptApprovals'
+import type { ServerNotice } from './runServerTools'
 import { cleanToolDescription } from '../mcp/serverToolText'
 import { BUILT_IN_TOOL_NAMES, readScripts, scriptHash } from './workspace/scriptRecords'
 import type { AdvertisedTool } from './advertisedFor'
@@ -19,9 +21,11 @@ export type ScriptListing = {
     tools: AdvertisedTool[]
     /** The names of the offered scripts only: a script that is not offered reserves nothing. */
     names: ReadonlySet<string>
+    /** One line when scripts exist but a `newer` or `corrupt` approvals file keeps every one of them from being offered. */
+    notices: ServerNotice[]
 }
 
-const NONE = (): ScriptListing => ({ tools: [], names: new Set() })
+const NONE = (): ScriptListing => ({ tools: [], names: new Set(), notices: [] })
 
 function workspaceConfigOf(workspaceId: string): unknown {
     const list: unknown = DBState.db.utilityWorkspaces
@@ -63,7 +67,14 @@ export async function listWorkspaceScriptTools(workspaceId: string): Promise<Scr
                 tools.push({ name: script.name, description: cleanToolDescription(script.description), inputSchema: script.input, mcpURL: SCRIPT_URL })
             }
         }
-        return { tools, names }
+        const notices: ServerNotice[] = []
+        if (candidates.length > 0 && tools.length === 0) {
+            const status = await readScriptApprovalsStatus()
+            if (status === 'newer' || status === 'corrupt') {
+                notices.push({ key: `scriptApprovals:${status}`, text: language.utility.scripts.notice[status] })
+            }
+        }
+        return { tools, names, notices }
     } catch (error) {
         console.error('Utility: Failed to list the workspace scripts:', error)
         return NONE()

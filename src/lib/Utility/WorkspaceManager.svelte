@@ -57,6 +57,7 @@
     import LibrarySheet from './LibrarySheet.svelte'
     import McpServerSheet from './McpServerSheet.svelte'
     import WorkspaceHooks from './WorkspaceHooks.svelte'
+    import WorkspaceScripts from './WorkspaceScripts.svelte'
     import WorkspaceServers from './WorkspaceServers.svelte'
     import FolderUndoPanel from './FolderUndoPanel.svelte'
     import { createFolderUndoController, folderUndoBlocked, folderUndoBusy, loadFolderUndoModules } from './folderUndoRun.svelte'
@@ -76,6 +77,7 @@
     }
 
     let selectedId = $state<string | null>(null)
+    let scriptsSection = $state<ReturnType<typeof WorkspaceScripts> | undefined>(undefined)
     let newName = $state('')
     let notice = $state('')
     let refused = $state<ZipRefusedEntry[]>([])
@@ -282,20 +284,42 @@
         }
     }
 
+    // A changed script form asks before it is discarded; an unchanged one lets the change run at once, in the same tick.
+    function afterScriptsLeave(apply: () => void) {
+        const leave = scriptsSection?.confirmLeave() ?? true
+        if (leave === true) {
+            apply()
+        } else {
+            void leave.then((ok) => {
+                if (ok) {
+                    apply()
+                }
+            })
+        }
+    }
+
     function createNew() {
-        const id = createWorkspace(newName.trim() || text.defaultName)
-        newName = ''
-        selectedId = id
-        notice = ''
-        refused = []
+        afterScriptsLeave(() => {
+            const id = createWorkspace(newName.trim() || text.defaultName)
+            newName = ''
+            selectedId = id
+            notice = ''
+            refused = []
+        })
     }
 
     function select(id: string) {
-        selectedId = id
-        notice = ''
-        refused = []
-        libraryView = 'none'
-        configNotice = ''
+        // The workspace already shown is not left, so a changed script form is not put to the discard question.
+        if (id === selectedId) {
+            return
+        }
+        afterScriptsLeave(() => {
+            selectedId = id
+            notice = ''
+            refused = []
+            libraryView = 'none'
+            configNotice = ''
+        })
     }
 
     function rename(id: string, value: string) {
@@ -922,6 +946,10 @@
             {/each}
 
             <WorkspaceHooks workspaceId={selected.id} workspaceName={selected.name} />
+
+            {#key selected.id}
+                <WorkspaceScripts bind:this={scriptsSection} workspaceId={selected.id} workspaceName={selected.name} />
+            {/key}
 
             <h3 class="font-bold">{text.files}</h3>
             {#if files.length === 0}

@@ -1305,7 +1305,7 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
                 const listing = await listWorkspaceServerTools({ mode, workspaceId, toolLoop, reservedNames: scripts.names })
                 serverTools = listing.tools
                 if (utilityConversation.runId === run.id) {
-                    utilityConversation.serverNotices = listing.notices
+                    utilityConversation.serverNotices = [...scripts.notices, ...listing.notices]
                 }
                 if (run.signal.aborted) {
                     turn.state = 'stopped'

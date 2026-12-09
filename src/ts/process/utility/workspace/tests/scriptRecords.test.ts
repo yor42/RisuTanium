@@ -5,7 +5,7 @@ import type { ScriptArgSchema } from 'src/ts/process/mcp/script/scriptSandbox'
 vi.mock('../../../../stores.svelte', () => ({ DBState: { db: {} } }))
 
 import {
-    forbiddenCharIn, readScripts, scriptHash, SCRIPT_HASH_TAG, type Script, type ScriptsRead,
+    forbiddenCharIn, readScripts, sameHashedFields, scriptHash, SCRIPT_HASH_TAG, type Script, type ScriptsRead,
 } from '../scriptRecords'
 
 // The reader of the `scripts` block: block rows, entry states in the order newer -> corrupt -> held -> ok, and the content
@@ -286,5 +286,36 @@ describe('the content hash', () => {
         expect(await hashOf((entry) => {
             inputOf(entry).properties = { b: { type: 'number' }, a: { description: 'First', type: 'number' } }
         })).toBe(GOLDEN_HASH)
+    })
+})
+
+describe('the shared comparator of the hashed fields', () => {
+    const scriptOf = (change: (entry: Obj) => void = () => { }): Script => readScripts(config(changed(change))).entries[0].script!
+
+    test('a structural clone is equal to its original', () => {
+        const script = scriptOf()
+        expect(sameHashedFields(script, structuredClone(script))).toBe(true)
+    })
+
+    test.each<[string, (entry: Obj) => void]>([
+        ['name', (entry) => { entry.name = 'add_three' }],
+        ['description', (entry) => { entry.description = 'Adds.' }],
+        ['source', (entry) => { entry.source = 'return 1' }],
+        ['a parameter type', (entry) => { propsOf(entry).b.type = 'integer' }],
+        ['a parameter description', (entry) => { propsOf(entry).a.description = 'Second' }],
+        ['a required entry', (entry) => { inputOf(entry).required = ['a'] }],
+    ])('a change to the %s makes the scripts differ', (_name, apply) => {
+        expect(sameHashedFields(scriptOf(), scriptOf(apply))).toBe(false)
+        expect(sameHashedFields(scriptOf(apply), scriptOf())).toBe(false)
+    })
+
+    test('the key order of the input does not matter, and id, at and meta are not compared', () => {
+        const reordered = scriptOf((entry) => {
+            inputOf(entry).properties = { b: { type: 'number' }, a: { description: 'First', type: 'number' } }
+            entry.id = 'bbbbbbbb'
+            entry.at = 5
+            entry.meta = { x: 1 }
+        })
+        expect(sameHashedFields(scriptOf(), reordered)).toBe(true)
     })
 })
