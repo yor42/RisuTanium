@@ -126,7 +126,7 @@
     import { assetListUse, createWholeReadBudget, isRowAssetUrlCurrent, rowAssetUrl, storeRowAssetUrl, type AssetUse, type RowAssetUrl } from '../../../ts/storage/assetUrlGate'
     import { textMatches } from '../../../ts/chatShell/toggleSearch'
     import { ASSET_FOLDER_KEY } from '../../../ts/studio/assets/assetOwnerKeys'
-    import { assetPresentationOf, assetRowExt, type AssetPresentation, type UsedInPort } from '../../../ts/studio/assets/assetPresentation'
+    import { assetPresentationOf, assetRowExt, assetTagOf, type AssetPresentation, type UsedInPort } from '../../../ts/studio/assets/assetPresentation'
     import { assetPoolKey, folderNameKey, folderOf, readFolderDoc } from '../../../ts/studio/assets/folderCodec'
     import type { DuplicateGroup } from '../../../ts/studio/assets/duplicateGroups'
     import type { MergeSource } from '../../../ts/studio/assets/mergeCommit'
@@ -152,6 +152,7 @@
     import StudioAssetFolderHeader from './StudioAssetFolderHeader.svelte'
     import StudioAssetMergePreview from './StudioAssetMergePreview.svelte'
     import StudioAssetRow, { type MoveChoice } from './StudioAssetRow.svelte'
+    import StudioAssetViewer, { type ViewerRow } from './StudioAssetViewer.svelte'
     import StudioImportEntries from './StudioImportEntries.svelte'
 
     // The additional assets of one character, read by id: rows with their thumbnail or type tile, the name field that
@@ -719,6 +720,62 @@
         moreButtonOf(row.key)?.focus()
     }
 
+    // ---------------------------------------------------------------- viewer and copy tag
+
+    // The row whose menu opened the viewer gets focus back when it closes; the viewer's own row is the fallback.
+    let viewerKey = $state<string | null>(null)
+    let viewerOpener: string | null = null
+    // The answer of the last Copy tag from a row menu, shown until the next one or the next viewer.
+    let tagAnswer = $state<boolean | null>(null)
+    const viewerRows = $derived(shownRows.map((row): ViewerRow => ({ key: row.key, name: row.name, path: row.path, ext: row.ext, shown: row.presentation.shown })))
+
+    function openViewer(row: ListRow): void {
+        menuKey = null
+        tagAnswer = null
+        viewerOpener = row.key
+        viewerKey = row.key
+    }
+
+    function closeViewer(): void {
+        const current = viewerKey
+        if (current === null) return
+        viewerKey = null
+        void afterFlush().then(() => {
+            const target = (viewerOpener !== null ? moreButtonOf(viewerOpener) : null) ?? moreButtonOf(current)
+            if (target) target.focus()
+            else container?.focus()
+        })
+    }
+
+    // A row that leaves the displayed rows (deleted, filtered out, its folder folded) takes the viewer with it.
+    $effect(() => {
+        if (viewerKey !== null && !displayedKeys.has(viewerKey)) untrack(closeViewer)
+    })
+
+    async function writeTag(row: { name: string, presentation?: AssetPresentation, shown?: ViewerRow['shown'] }): Promise<boolean> {
+        const tag = assetTagOf(row.name, row.shown ?? row.presentation?.shown ?? 'tile')
+        if (tag === null) return false
+        try {
+            await navigator.clipboard.writeText(tag)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    async function copyTagFromMenu(row: ListRow): Promise<void> {
+        menuKey = null
+        tagAnswer = null
+        moreButtonOf(row.key)?.focus()
+        tagAnswer = await writeTag(row)
+    }
+
+    function loadViewerUrl(row: ViewerRow): Promise<string> {
+        const use = assetListUse(assetPresentationOf(row.ext).element)
+        if (use === null) return Promise.resolve('')
+        return storeApi().then(({ getFileSrc }) => getFileSrc(row.path, use))
+    }
+
     // ---------------------------------------------------------------- filter and selection
 
     // The selection is cleared here, where the filter is typed, and nowhere else: a clear written by an effect would also run
@@ -1085,6 +1142,8 @@
             oncommit={(value) => rename(row, value)}
             ondelete={() => remove(row)}
             onpreview={() => preview(row)}
+            onview={() => openViewer(row)}
+            oncopytag={() => { void copyTagFromMenu(row) }}
             ontoggleexclude={() => toggleExclude(row)}
             onmenutoggle={() => toggleMenu(row)}
             onmenuclose={() => closeMenu(row)}
@@ -1101,6 +1160,9 @@
         {/if}
         {#if loadFailed}
             <p role="status" data-part="studio-asset-banner" data-banner="failed" class="rounded-md border border-darkborderc p-2 text-sm text-textcolor2">{language.studioBannerFailed}</p>
+        {/if}
+        {#if tagAnswer !== null}
+            <p role="status" data-part="studio-asset-tag-answer" class="text-sm text-textcolor2">{tagAnswer ? language.studioAssetTagCopied : language.studioAssetTagCopyFailed}</p>
         {/if}
         {#if banner}
             <p role="status" data-part="studio-asset-banner" data-banner={view?.banner} class="rounded-md border border-darkborderc p-2 text-sm text-textcolor2">{banner}</p>
@@ -1236,4 +1298,15 @@
             <p role="alert" data-part="studio-asset-refusal" class="text-sm text-draculared">{refusal}</p>
         {/if}
     </section>
+    {#if viewerKey !== null}
+        <StudioAssetViewer
+            rows={viewerRows}
+            currentKey={viewerKey}
+            isOpen={() => viewerKey !== null}
+            loadUrl={loadViewerUrl}
+            oncopy={writeTag}
+            onnavigate={(key) => { viewerKey = key }}
+            onclose={closeViewer}
+        />
+    {/if}
 {/if}

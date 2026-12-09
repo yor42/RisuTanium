@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { assetPresentationOf, assetRowExt, assetSizeText } from './assetPresentation'
+import { assetPresentationOf, assetRowExt, assetTagOf, assetSizeText } from './assetPresentation'
 
 describe('assetPresentationOf', () => {
     test.each([
@@ -57,5 +57,17 @@ describe('assetSizeText', () => {
         [3 * 1024 * 1024 * 1024, '3.0 GB'],
     ])('%d bytes read as %s', (bytes, text) => {
         expect(assetSizeText(bytes)).toBe(text)
+    })
+})
+
+describe('assetTagOf', () => {
+    test('names the macro by what the row shows', () => {
+        expect(assetTagOf('happy', 'thumb')).toBe('{{image::happy}}')
+        expect(assetTagOf('theme', 'audio')).toBe('{{audio::theme}}')
+        expect(assetTagOf('intro', 'video')).toBe('{{video::intro}}')
+    })
+
+    test('a tile has no macro of its own', () => {
+        expect(assetTagOf('notes', 'tile')).toBeNull()
     })
 })
