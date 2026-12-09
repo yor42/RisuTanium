@@ -10,21 +10,10 @@
  */
 import { describe, expect, test } from 'vitest'
 import table from '../../store2PutBatchCases.json'
-import type { BatchFault, BatchMode, BatchStep } from './batchModel'
+import { traceEntriesOf, type TraceEntry } from './batchModel'
 import { createTauriSemanticStore, type TauriSemanticStore } from './tauriSemanticStore'
 
-interface TraceEntry {
-    name: string
-    mode: BatchMode
-    units: string[]
-    existing?: string[]
-    freshStore2?: boolean
-    fault?: BatchFault
-    outcomes: Array<{ k: string, flushed?: boolean }>
-    steps: BatchStep[]
-}
-
-const entries = table.stepTraces.entries as unknown as TraceEntry[]
+const entries = traceEntriesOf(table.stepTraces.entries)
 const exercised = new Set<string>()
 const crashesFired = { count: 0 }
 
@@ -184,7 +173,7 @@ describe('row 2.4: Step 3 torn temps before the data commit point are swept and 
 
 describe('no fixture entry is dead', () => {
     test('every stepTraces entry was exercised by the replay above, and the crashes fired', () => {
-        expect(entries.length).toBe(14)
+        expect(entries.length).toBe(15)
         expect([...exercised].sort()).toEqual(entries.map((entry) => entry.name).sort())
         expect(crashesFired.count).toBeGreaterThan(entries.length * RESTARTS.length)
     })

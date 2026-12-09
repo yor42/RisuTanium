@@ -118,6 +118,9 @@ for (const os of OSES) {
                         h.fs.plant(key, bytes)
                     }
                 },
+                failBatchFlushes: () => {
+                    h.desktop.chunk.rewritePutReply((reply) => reply.map(() => ({ k: 'ok', flushed: false })))
+                },
             }
         }, { compare: 'bytes', atomicUnits: false, putUnits: true })
 

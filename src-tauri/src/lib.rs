@@ -17,6 +17,8 @@ mod free_space;
 mod fs_boundary_tests;
 mod fs_guard;
 mod launch_inputs;
+#[cfg(feature = "measure")]
+mod measure_bakeoff;
 mod native_asset;
 mod native_export;
 mod native_import;
@@ -232,12 +234,14 @@ async fn put_assets_batch_b64(app: AppHandle, body: String) -> Result<Value, Str
         .map_err(|e| format!("the write task failed: {}", e))?
 }
 
-/// Writes up to 256 framed store2 units, one after the other, each through the
-/// single-file durable write: the temp file is flushed, renamed into place and
-/// the directory is flushed, before the next unit starts and before the reply. A
-/// unit whose key already holds a file is kept and reported `exists`; the batch
-/// stops at the first unit that is not written and flushed, and every later unit
-/// is `skipped`. `body` is the standard base64 of the `put_assets_batch` frames.
+/// Writes up to 256 framed store2 units, one after the other: each unit's temp
+/// file is flushed and renamed into place, then, after all renames, one directory
+/// flush runs per distinct directory (and one for the parent of each directory the
+/// batch created), all before the reply. A unit whose key already holds a file is
+/// kept and reported `exists`; the batch stops only at an `exists` or an error,
+/// and every later unit is `skipped`. A unit whose directory flush failed is
+/// reported written with `flushed: false` and does not stop the batch.
+/// `body` is the standard base64 of the `put_assets_batch` frames.
 /// A refused key, a repeated key, a malformed body or more than 256 units is a
 /// whole-call error before any disk access (see `store2_put_batch`). The reply is
 /// one object per unit and stays under Tauri's 8192-byte JSON eval threshold,
@@ -865,7 +869,11 @@ pub fn run() {
             #[cfg(feature = "measure")]
             native_measure::measure_put_status,
             #[cfg(feature = "measure")]
-            native_measure::measure_put_reset
+            native_measure::measure_put_reset,
+            #[cfg(feature = "measure")]
+            native_measure::measure_put_step1,
+            #[cfg(feature = "measure")]
+            measure_bakeoff::measure_bakeoff_run
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

@@ -62,14 +62,15 @@ mod on {
     use super::{Stage, Value};
     use crate::durable_write::{is_temp_name, FileOps, FsCommitFd, RealOps};
     use crate::native_import::ImportOps;
+    use crate::store2_put_batch::UnitOutcome;
     use serde::Deserialize;
     use serde_json::json;
-    use std::cell::Cell;
-    use std::collections::HashSet;
+    use std::cell::{Cell, RefCell};
+    use std::collections::{HashSet, VecDeque};
     use std::fs::OpenOptions;
     use std::io::{self, Write};
     use std::path::{Path, PathBuf};
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::Mutex;
     use std::time::Instant;
 
@@ -311,11 +312,41 @@ mod on {
         timing: &'a Timing,
         /// Nanoseconds the timed steps of this put added up to.
         staged: Cell<u64>,
+        /// Calls of the file flush (inside `create_synced` and `sync_file`).
+        file_syncs: Cell<u64>,
+        /// Calls of the directory flush.
+        dir_syncs: Cell<u64>,
+        renames: Cell<u64>,
+        /// Every step with its path, kept only when a test asks for it.
+        trace: Option<RefCell<Vec<(&'static str, PathBuf)>>>,
     }
 
     impl<'a> PutOps<'a> {
         pub(crate) fn new(timing: &'a Timing) -> PutOps<'a> {
-            PutOps { timing, staged: Cell::new(0) }
+            PutOps {
+                timing,
+                staged: Cell::new(0),
+                file_syncs: Cell::new(0),
+                dir_syncs: Cell::new(0),
+                renames: Cell::new(0),
+                trace: None,
+            }
+        }
+
+        /// As `new`, and every step is recorded for `steps`.
+        pub(crate) fn traced(timing: &'a Timing) -> PutOps<'a> {
+            PutOps { trace: Some(RefCell::new(Vec::new())), ..PutOps::new(timing) }
+        }
+
+        fn note(&self, step: &'static str, path: &Path) {
+            if let Some(trace) = &self.trace {
+                trace.borrow_mut().push((step, path.to_path_buf()));
+            }
+        }
+
+        /// The recorded steps, in order; empty unless built with `traced`.
+        pub(crate) fn steps(&self) -> Vec<(&'static str, PathBuf)> {
+            self.trace.as_ref().map(|trace| trace.borrow().clone()).unwrap_or_default()
         }
 
         fn timed<T>(&self, stage: Stage, run: impl FnOnce() -> T) -> T {
@@ -330,8 +361,10 @@ mod on {
 
     impl FileOps for PutOps<'_> {
         fn create_synced(&self, temp: &Path, bytes: &[u8]) -> io::Result<()> {
+            self.note("create_synced", temp);
             let mut file = self.timed(Stage::Create, || OpenOptions::new().write(true).create_new(true).open(temp))?;
             self.timed(Stage::Write, || file.write_all(bytes))?;
+            self.file_syncs.set(self.file_syncs.get() + 1);
             self.timed(Stage::Sync, || file.sync_all())
         }
         fn create_empty(&self, temp: &Path) -> io::Result<()> {
@@ -341,16 +374,26 @@ mod on {
             self.timed(Stage::Write, || RealOps.append(temp, offset, bytes))
         }
         fn sync_file(&self, path: &Path) -> io::Result<()> {
+            self.file_syncs.set(self.file_syncs.get() + 1);
             self.timed(Stage::Sync, || RealOps.sync_file(path))
         }
         fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+            self.note("rename", to);
+            self.renames.set(self.renames.get() + 1);
             self.timed(Stage::Rename, || RealOps.rename(from, to))
         }
         fn sync_dir(&self, dir: &Path) -> io::Result<()> {
+            self.note("sync_dir", dir);
+            self.dir_syncs.set(self.dir_syncs.get() + 1);
             self.timed(Stage::DirSync, || RealOps.sync_dir(dir))
         }
         fn remove(&self, path: &Path) -> io::Result<()> {
+            self.note("remove", path);
             RealOps.remove(path)
+        }
+        fn is_file(&self, path: &Path) -> io::Result<bool> {
+            self.note("is_file", path);
+            RealOps.is_file(path)
         }
         fn sleep_ms(&self, ms: u64) {
             RealOps.sleep_ms(ms)
@@ -375,20 +418,115 @@ mod on {
         put_write_into(&PUT_TIMING, base, key, bytes)
     }
 
-    /// One unit of a store2 batch put on timed operations: the same write as
-    /// `write_durable_with` on an already resolved `target`, with the closure's
-    /// wall and its stages recorded. The batch core has already applied the key
-    /// rules and the present check.
-    pub(crate) fn put_target_into(timing: &Timing, target: &Path, bytes: &[u8]) -> Result<bool, String> {
-        let ops = PutOps::new(timing);
-        let started = Instant::now();
-        let result = crate::durable_write::write_durable_with(&ops, target, bytes);
-        timing.file_done(started.elapsed().as_nanos() as u64, ops.staged.get());
-        result
+    /// Call rows the status keeps.
+    const BATCH_ROWS: usize = 200;
+
+    /// The last `BATCH_ROWS` store2 batch calls, newest last, and how many ran.
+    #[derive(Default)]
+    pub(crate) struct BatchRows {
+        total: u64,
+        rows: VecDeque<Value>,
     }
 
-    pub(crate) fn put_target(target: &Path, bytes: &[u8]) -> Result<bool, String> {
-        put_target_into(&PUT_TIMING, target, bytes)
+    static PUT_BATCHES: Mutex<BatchRows> = Mutex::new(BatchRows { total: 0, rows: VecDeque::new() });
+
+    /// What one batch call did, from the same core the release build runs.
+    pub(crate) struct BatchRun {
+        pub(crate) outcomes: Vec<UnitOutcome>,
+        /// The steps of the call, empty unless the run was traced (read by tests).
+        #[cfg_attr(not(test), allow(dead_code))]
+        pub(crate) steps: Vec<(&'static str, PathBuf)>,
+        /// Calls of the file flush, the directory flush and the rename.
+        pub(crate) file_syncs: u64,
+        pub(crate) dir_syncs: u64,
+        pub(crate) renames: u64,
+    }
+
+    /// Whether `put_batch` runs the Step 1 reference routine (one flush of the
+    /// directory per unit) instead of the batch routine. Off at start and after
+    /// every restart; only `measure_put_step1` changes it.
+    static STEP1: AtomicBool = AtomicBool::new(false);
+
+    pub(crate) fn put_step1_set(enabled: bool) {
+        STEP1.store(enabled, Ordering::SeqCst);
+    }
+
+    pub(crate) fn put_step1_enabled() -> bool {
+        STEP1.load(Ordering::SeqCst)
+    }
+
+    /// Held by every test that reads or changes the global put state (the Step 1
+    /// switch, the call rows), so parallel tests do not see each other's toggles.
+    #[cfg(test)]
+    pub(crate) static TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    /// One `put_store2_units_b64` call on timed operations: the same core as the
+    /// release build (key rules, present check, stop rule, directory flushes and
+    /// outcome list), with the call's counts and wall recorded. Per-unit
+    /// accounting: each unit that renamed counts one file in `timing`, and the
+    /// call's wall and staged time are split evenly across those units, because
+    /// the directory flushes belong to the call and not to a unit. A call that
+    /// wrote no unit counts no file. The call row keeps the units written, the
+    /// file flushes, the directory flushes, the renames and the wall.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn put_batch_into(
+        timing: &Timing,
+        batches: &Mutex<BatchRows>,
+        base: &Path,
+        body: &str,
+        traced: bool,
+    ) -> Result<BatchRun, String> {
+        put_batch_routine(timing, batches, base, body, traced, false)
+    }
+
+    /// As `put_batch_into`; `step1` runs the Step 1 reference routine on the same
+    /// timed operations and the same call rows, so both routines are read from the
+    /// same counters.
+    pub(crate) fn put_batch_routine(
+        timing: &Timing,
+        batches: &Mutex<BatchRows>,
+        base: &Path,
+        body: &str,
+        traced: bool,
+        step1: bool,
+    ) -> Result<BatchRun, String> {
+        let ops = if traced { PutOps::traced(timing) } else { PutOps::new(timing) };
+        let started = Instant::now();
+        let outcomes = if step1 {
+            crate::store2_put_batch::put_store2_units_per_file(&ops, base, body)?
+        } else {
+            crate::store2_put_batch::put_store2_units_core(&ops, base, body)?
+        };
+        let wall_ns = started.elapsed().as_nanos() as u64;
+        let written = outcomes.iter().filter(|outcome| matches!(outcome, UnitOutcome::Written(_))).count() as u64;
+        for _ in 0..written {
+            timing.file_done(wall_ns / written, ops.staged.get() / written);
+        }
+        let mut rows = batches.lock().unwrap_or_else(|p| p.into_inner());
+        let index = rows.total;
+        rows.total += 1;
+        if rows.rows.len() >= BATCH_ROWS {
+            rows.rows.pop_front();
+        }
+        rows.rows.push_back(json!({
+            "i": index,
+            "units": written,
+            "fileSyncs": ops.file_syncs.get(),
+            "dirSyncs": ops.dir_syncs.get(),
+            "renames": ops.renames.get(),
+            "wallUs": micros(wall_ns),
+        }));
+        Ok(BatchRun {
+            outcomes,
+            steps: ops.steps(),
+            file_syncs: ops.file_syncs.get(),
+            dir_syncs: ops.dir_syncs.get(),
+            renames: ops.renames.get(),
+        })
+    }
+
+    pub(crate) fn put_batch(base: &Path, body: &str) -> Result<Vec<UnitOutcome>, String> {
+        put_batch_routine(&PUT_TIMING, &PUT_BATCHES, base, body, false, put_step1_enabled()).map(|run| run.outcomes)
     }
 
     /// One `write_chunk` call on timed operations: the same key rules, decode and
@@ -443,10 +581,18 @@ mod on {
     pub(crate) fn put_reset() {
         PUT_TIMING.reset();
         PUT_COMMAND.clear();
+        let mut batches = PUT_BATCHES.lock().unwrap_or_else(|p| p.into_inner());
+        batches.total = 0;
+        batches.rows.clear();
     }
 
     pub(crate) fn put_status() -> Value {
         let mut status = PUT_TIMING.status();
+        {
+            let batches = PUT_BATCHES.lock().unwrap_or_else(|p| p.into_inner());
+            status["batches"] = json!({ "total": batches.total, "rows": batches.rows.iter().cloned().collect::<Vec<Value>>() });
+        }
+        status["step1"] = json!(put_step1_enabled());
         status["command"] = json!({
             "n": PUT_COMMAND.count.load(Ordering::Relaxed),
             "us": micros(PUT_COMMAND.ns.load(Ordering::Relaxed)),
@@ -920,6 +1066,7 @@ mod on {
 
         #[test]
         fn the_put_status_carries_the_command_wall_and_a_reset_clears_it() {
+            let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
             put_reset();
             put_command_done(5_000);
             put_command_done(9_000);
@@ -929,6 +1076,52 @@ mod on {
             assert_eq!(status["command"]["maxUs"], 9);
             put_reset();
             assert_eq!(put_status()["command"]["n"], 0);
+        }
+
+        fn step1_body(units: &[(&str, &[u8])]) -> String {
+            use base64::{engine::general_purpose, Engine as _};
+            let mut raw = Vec::new();
+            for (key, data) in units {
+                raw.extend_from_slice(&(key.len() as u32).to_le_bytes());
+                raw.extend_from_slice(key.as_bytes());
+                raw.extend_from_slice(&(data.len() as u32).to_le_bytes());
+                raw.extend_from_slice(data);
+            }
+            general_purpose::STANDARD.encode(raw)
+        }
+
+        #[test]
+        fn the_step1_switch_selects_the_per_file_routine_and_shows_in_the_status() {
+            let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+            let units: [(&str, &[u8]); 3] = [("store2/a", b"AAA"), ("store2/b", b"BBB"), ("store2/c", b"CCC")];
+            let dir = std::env::temp_dir().join(format!("risu-measure-{}", uuid::Uuid::new_v4().simple()));
+            std::fs::create_dir_all(dir.join("store2")).unwrap();
+            put_reset();
+            assert!(!put_step1_enabled());
+            assert_eq!(put_status()["step1"], json!(false));
+
+            put_step1_set(true);
+            assert_eq!(put_status()["step1"], json!(true));
+            let outcomes = put_batch(&dir, &step1_body(&units)).unwrap();
+            put_step1_set(false);
+            assert_eq!(outcomes, vec![UnitOutcome::Written(true), UnitOutcome::Written(true), UnitOutcome::Written(true)]);
+            let status = put_status();
+            assert_eq!(status["step1"], json!(false));
+            let row = &status["batches"]["rows"][0];
+            // One directory flush per unit, one file flush per unit.
+            assert_eq!(row["units"], json!(3), "{status}");
+            assert_eq!(row["fileSyncs"], json!(3), "{status}");
+            assert_eq!(row["dirSyncs"], json!(3), "{status}");
+            assert_eq!(row["renames"], json!(3), "{status}");
+
+            let other: [(&str, &[u8]); 3] = [("store2/d", b"DDD"), ("store2/e", b"EEE"), ("store2/f", b"FFF")];
+            put_batch(&dir, &step1_body(&other)).unwrap();
+            let status = put_status();
+            let row = &status["batches"]["rows"][1];
+            assert_eq!(row["dirSyncs"], json!(1), "{status}");
+            assert_eq!(row["fileSyncs"], json!(3), "{status}");
+            put_reset();
+            std::fs::remove_dir_all(&dir).unwrap();
         }
 
         #[test]
@@ -956,6 +1149,20 @@ pub async fn measure_put_status() -> Value {
 #[tauri::command]
 pub async fn measure_put_reset() {
     put_reset()
+}
+
+/// Names the Step 1 switch in the reply and in the binary, so a release-absence
+/// scan finds it in a measurement build and never in a release build.
+#[cfg(feature = "measure")]
+const STEP1_MARKER: &str = "risu-measure-put-step1";
+
+/// Switches `put_store2_units_b64` between the batch routine (off, the default)
+/// and the Step 1 reference routine (on). Registered only in a measurement build.
+#[cfg(feature = "measure")]
+#[tauri::command]
+pub async fn measure_put_step1(enabled: bool) -> Value {
+    put_step1_set(enabled);
+    serde_json::json!({ "step1": put_step1_enabled(), "marker": STEP1_MARKER, "command": "measure_put_step1" })
 }
 
 #[cfg(all(test, not(feature = "measure")))]

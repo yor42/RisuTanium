@@ -5,18 +5,26 @@ import {
     PUT_UNITS_MAX,
     PUT_UNITS_MAX_BYTES,
     REMOVE_BATCH_MAX,
+    Store2BackendFailureError,
     Store2CommitConflictError,
     Store2FenceConflictError,
     Store2OverwriteRefusedError,
+    Store2UnknownOutcomeError,
     type CompareToken,
     type Store2Backend,
     type UnitWrite,
 } from 'src/ts/storage/store2/backend'
+import { IMPORT_REPLACES_BASE } from 'src/ts/storage/store2/commit'
 
 /** One empty backend under test, and a way to plant an entry the backend itself never writes (the sweep key, sibling prefixes). */
 export interface BackendFixture {
     backend: Store2Backend
     plant(key: string, bytes: Uint8Array): Promise<void>
+    /**
+     * Makes every later batch put report all its units written and not flushed, as a failed directory sync does. Offered
+     * only by a backend whose native side can be made to report it; the case that needs it is skipped otherwise.
+     */
+    failBatchFlushes?(): void
 }
 
 export type BackendFixtureFactory = () => Promise<BackendFixture>
@@ -540,6 +548,43 @@ export function runBackendConformance(name: string, makeFixture: BackendFixtureF
                 const one = [{ key: unitKey(PUT_UNITS_MAX + 1), bytes: new Uint8Array(PUT_UNITS_MAX_BYTES) }]
                 expect((await putUnits(one))[0].status).toBe('written')
                 expect((await backend.listStore2()).length).toBe(PUT_UNITS_MAX + 1)
+            })
+
+            test('a reply with every unit unflushed abandons the attempt with the flush-failed wording and the marker cleared', async (context) => {
+                const { backend, failBatchFlushes } = await makeFixture()
+                if (failBatchFlushes === undefined) {
+                    context.skip('the backend cannot be made to report a failed directory sync')
+                    return
+                }
+                // Loaded only by a case that runs: the commit fixtures reach the node server fixture, which needs a node environment.
+                const { buildTree, committerOf, createClock, parsedCommit, seedStore, testEnv, treeUnitCount } = await import('./commitFixtures')
+                const clock = createClock()
+                const m0 = await seedStore(backend, testEnv(clock, 1))
+                const committer = committerOf(backend, clock, 100)
+                const built: { first: string, manifest: string } = { first: '', manifest: '' }
+                failBatchFlushes()
+                const result = await committer.commit(await committer.readCommit(), {
+                    newUnits: treeUnitCount(60),
+                    label: 'import',
+                    carry: IMPORT_REPLACES_BASE,
+                    build: (ctx) => {
+                        const tree = buildTree(60, ctx, 'flush')
+                        built.first = tree.units[0].key
+                        built.manifest = tree.manifest.key
+                        return tree
+                    },
+                })
+
+                expect(result).toMatchObject({ status: 'abandoned', reason: 'upload-failed', cleared: { status: 'cleared' } })
+                const cause = result.status === 'abandoned' ? result.cause : undefined
+                expect(cause).toBeInstanceOf(Store2BackendFailureError)
+                expect(cause).not.toBeInstanceOf(Store2UnknownOutcomeError)
+                expect(cause?.message).toBe(`The unit ${built.first} was written but its flush failed or was not reported as done, so the bulk commit was abandoned.`)
+                expect(cause?.message).not.toContain('may or may not')
+                const after = await parsedCommit(backend)
+                expect(after.staging).toBeNull()
+                expect(after.current?.key).toBe(m0)
+                expect((await backend.readUnits([built.manifest])).get(built.manifest) ?? null).toBeNull()
             })
 
             test('the caller changing its buffer after the call started does not change what was stored', async () => {
