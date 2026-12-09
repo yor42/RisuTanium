@@ -14,11 +14,13 @@
         previewAction: 'leave' | 'include' | null
         onselectall: (on: boolean) => void
         onmove: (folder: string | null) => void
+        // Offered only by a list that has a rename tool.
+        onrename?: () => void
         ondelete: () => void
         onpreview: () => void
     }
 
-    let { count, shown, editable, moveChoices, previewAction, onselectall, onmove, ondelete, onpreview }: Props = $props()
+    let { count, shown, editable, moveChoices, previewAction, onselectall, onmove, onrename, ondelete, onpreview }: Props = $props()
 
     let moveOpen = $state(false)
     const none = $derived(count === 0 || !editable)
@@ -41,6 +43,9 @@
     <span data-part="studio-asset-selected-count" role="status" class="text-sm text-textcolor2">{language.studioAssetSelectedCount(count)}</span>
     {#if moveChoices.length > 0}
         <button type="button" data-part="studio-asset-bulk-move" class={buttonClass} aria-expanded={moveOpen} disabled={none} onclick={() => { moveOpen = !moveOpen }}>{language.studioAssetMoveToFolder}</button>
+    {/if}
+    {#if onrename}
+        <button type="button" data-part="studio-asset-bulk-rename-open" class={buttonClass} disabled={none} onclick={onrename}>{language.studioAssetBulkRename}</button>
     {/if}
     <button type="button" data-part="studio-asset-bulk-delete" class={buttonClass} disabled={none} onclick={ondelete}>{language.studioAssetDelete}</button>
     {#if previewAction !== null}

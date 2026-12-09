@@ -148,6 +148,8 @@
     import WindowedSegment from '../../UI/Windowed/WindowedSegment.svelte'
     import { FOCUS_ADD, focusTargetAfterRemoval } from './assetRemovalFocus'
     import StudioAssetBulkBar from './StudioAssetBulkBar.svelte'
+    import StudioAssetBulkRename from './StudioAssetBulkRename.svelte'
+    import type { PlannedRename } from '../../../ts/studio/assets/bulkRename'
     import StudioAssetFinder, { type FinderArray, type FinderRow } from './StudioAssetFinder.svelte'
     import StudioAssetFolderHeader from './StudioAssetFolderHeader.svelte'
     import StudioAssetMergePreview from './StudioAssetMergePreview.svelte'
@@ -309,6 +311,7 @@
     let renamingFolder = $state<string | null>(null)
     let newFolderOpen = $state(false)
     let finderOpen = $state(false)
+    let bulkRenameOpen = $state(false)
     // The line that follows a bulk delete: how many of the removed names are still used in text, and the first of them.
     let stillUsed = $state<{ text: string, name: string } | null>(null)
 
@@ -964,6 +967,20 @@
         toasts.postAssetAction(owner, result.stepId, language.studioAssetDeletedMany(targets.length), sub === '' ? undefined : sub)
     }
 
+    // The panel lists the renames it planned; the write re-checks them over the live rows, so a stale selection lands nothing.
+    function bulkRename(renames: PlannedRename[]): void {
+        if (!service || renames.length === 0) return
+        const result = service.assetBulkRename(owner, arrayId, renames.map((rename) => ({ index: rename.index, newName: rename.to })))
+        if (result.ok === false) {
+            refusal = refusalTextOf(result)
+            return
+        }
+        refusal = null
+        bulkRenameOpen = false
+        if (result.unchanged === true || result.stepId === undefined) return
+        toasts.postAssetAction(owner, result.stepId, language.studioAssetBulkRenamed(renames.length))
+    }
+
     function bulkMove(folder: string | null): void {
         const targets = selectedRows
         if (targets.length === 0) return
@@ -1219,8 +1236,18 @@
                     {previewAction}
                     onselectall={selectAll}
                     onmove={bulkMove}
+                    onrename={() => { bulkRenameOpen = !bulkRenameOpen }}
                     ondelete={bulkDelete}
                     onpreview={bulkPreview}
+                />
+            {/if}
+            {#if selecting && bulkRenameOpen && selectedRows.length > 0}
+                <StudioAssetBulkRename
+                    selected={selectedRows.map((row) => ({ index: row.index, name: row.name }))}
+                    all={rows.map((row) => [row.name])}
+                    targetOwner={mergeSource.targetOwner}
+                    onapply={bulkRename}
+                    oncancel={() => { bulkRenameOpen = false }}
                 />
             {/if}
             {#if stillUsed}
