@@ -5531,6 +5531,8 @@ export const languageSpanish = {
         editDone: "Listo",
         editMoveToTrash: "Mover a la papelera",
         editGroup: "Agrupar en carpeta nueva",
+        editMoveToFolder: "Mover a carpeta",
+        editMoveSkipped: (count: number) => `Se omitieron ${count}. Las carpetas no pueden ir dentro de carpetas, y los personajes que no están en el orden guardado no se pueden mover.`,
         editSelectedCount: (count: number) => count === 1 ? `1 seleccionado` : `${count} seleccionados`,
         editFolderToggle: "Abrir o cerrar la carpeta",
         editTrashConfirm: (count: number) => (count === 1
@@ -5569,8 +5571,20 @@ export const languageSpanish = {
         libraryUndoUngrouped: "Carpeta desagrupada",
         libraryUndoFolderDeleted: "Carpeta eliminada; sus personajes siguen en la lista",
         libraryUndoOrderRestored: "Orden restaurado",
+        libraryUndoOrderRepaired: "Se reparó el orden de la biblioteca",
         libraryUndoOrderRefused: "No se puede deshacer: el orden de la biblioteca ha cambiado desde entonces.",
-        libraryUndoOrderFailed: "No se pudo deshacer el cambio."
+        libraryUndoOrderFailed: "No se pudo deshacer el cambio.",
+        orderCheckButton: "Comprobar orden",
+        orderCheckClean: "No se encontraron problemas en el orden de la biblioteca.",
+        orderCheckSaving: "El guardado está esperando a un personaje, así que ahora no se puede comprobar ni reparar el orden.",
+        orderCheckReport: (facts: { ghosts: number, duplicates: { name: string, places: (string | null)[] }[], sameName: { name: string, count: number }[] }, repairable: boolean) => {
+            const lines: string[] = []
+            if (facts.ghosts > 0) lines.push(facts.ghosts === 1 ? `1 entrada apunta a un personaje que ya no existe.` : `${facts.ghosts} entradas apuntan a personajes que ya no existen.`)
+            if (facts.duplicates.length > 0) lines.push(`Aparece más de una vez: ` + facts.duplicates.map((item) => `${item.name} (${item.places.map((place) => place ?? `nivel superior`).join(', ')})`).join(', '))
+            if (facts.sameName.length > 0) lines.push(`Mismo nombre, personajes distintos: ` + facts.sameName.map((item) => `${item.name} (${item.count})`).join(', ') + `. Estos nunca se modifican.`)
+            if (repairable) lines.push(`La reparación conserva la primera aparición de cada personaje y elimina las demás apariciones, las entradas de personajes que faltan y las carpetas vacías. Se puede deshacer. ¿Reparar ahora?`)
+            return lines.join('\n')
+        },
     },
     uiCommon: {
         delete: "Eliminar",

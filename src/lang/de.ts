@@ -5548,6 +5548,8 @@ export const languageGerman = {
         "editDone": "Fertig",
         "editMoveToTrash": "In den Papierkorb verschieben",
         "editGroup": "In neuen Ordner gruppieren",
+        "editMoveToFolder": "In Ordner verschieben",
+        "editMoveSkipped": (count: number) => `${count} übersprungen. Ordner können nicht in Ordner verschoben werden, und Charaktere, die nicht in der gespeicherten Reihenfolge stehen, lassen sich nicht verschieben.`,
         "editSelectedCount": (count: number) => `${count} ausgewählt`,
         "editFolderToggle": "Ordner öffnen oder schließen",
         "editTrashConfirm": (count: number) => (count === 1
@@ -5586,8 +5588,20 @@ export const languageGerman = {
         "libraryUndoUngrouped": "Ordnergruppierung aufgehoben",
         "libraryUndoFolderDeleted": "Ordner gelöscht; die Charaktere bleiben in der Liste",
         "libraryUndoOrderRestored": "Reihenfolge wiederhergestellt",
+        "libraryUndoOrderRepaired": "Reihenfolge der Bibliothek repariert",
         "libraryUndoOrderRefused": "Rückgängig nicht möglich: Die Reihenfolge der Bibliothek hat sich seitdem geändert.",
-        "libraryUndoOrderFailed": "Die Änderung konnte nicht rückgängig gemacht werden."
+        "libraryUndoOrderFailed": "Die Änderung konnte nicht rückgängig gemacht werden.",
+        "orderCheckButton": "Reihenfolge prüfen",
+        "orderCheckClean": "Keine Probleme in der Reihenfolge der Bibliothek gefunden.",
+        "orderCheckSaving": "Das Speichern wartet auf einen Charakter, daher kann die Reihenfolge jetzt weder geprüft noch repariert werden.",
+        "orderCheckReport": (facts: { ghosts: number, duplicates: { name: string, places: (string | null)[] }[], sameName: { name: string, count: number }[] }, repairable: boolean) => {
+            const lines: string[] = []
+            if (facts.ghosts > 0) lines.push(facts.ghosts === 1 ? `1 Eintrag verweist auf einen Charakter, der nicht mehr existiert.` : `${facts.ghosts} Einträge verweisen auf Charaktere, die nicht mehr existieren.`)
+            if (facts.duplicates.length > 0) lines.push(`Mehrfach aufgeführt: ` + facts.duplicates.map((item) => `${item.name} (${item.places.map((place) => place ?? `oberste Ebene`).join(', ')})`).join(', '))
+            if (facts.sameName.length > 0) lines.push(`Gleicher Name, verschiedene Charaktere: ` + facts.sameName.map((item) => `${item.name} (${item.count})`).join(', ') + `. Diese werden nie geändert.`)
+            if (repairable) lines.push(`Die Reparatur behält die erste Auflistung jedes Charakters und entfernt die übrigen Auflistungen, Einträge für fehlende Charaktere und leere Ordner. Sie kann rückgängig gemacht werden. Jetzt reparieren?`)
+            return lines.join('\n')
+        },
     },
     "uiCommon": {
         "delete": "Löschen",

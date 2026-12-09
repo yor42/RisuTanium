@@ -353,6 +353,7 @@ async function answer(choice: string): Promise<void> {
 
 const UPDATE = language.cardUpdate.menuUpdate
 const GROUP = language.othersUi.editGroup
+const MOVE = language.othersUi.editMoveToFolder
 const TRASH = language.othersUi.editMoveToTrash
 const CANCEL = language.cancel
 
@@ -404,10 +405,10 @@ describe('Grid group: the hold menu', () => {
         await withMounted(async (target) => {
             await enter(target)
             await hold(target, 'Char U', 3, 2)
-            expect(menus).toEqual([[UPDATE, GROUP, TRASH, CANCEL]])
+            expect(menus).toEqual([[UPDATE, GROUP, MOVE, TRASH, CANCEL]])
             expect(pressed(target, 'Char U')).toBe('true')
             expect(countText(target)).toBe(language.othersUi.editSelectedCount(1))
-            await answer('3')
+            await answer('4')
             expect(pressed(target, 'Char U')).toBe('true')
             expect(isEditing(target)).toBe(true)
         })
@@ -467,7 +468,7 @@ describe('Grid group: the hold menu', () => {
             await enter(target)
             await tap(target, 'Char A')
             await hold(target, 'Char U', 3, 2)
-            await answer('1')
+            await answer('2')
             expect(trashCharactersSpy).toHaveBeenCalledTimes(1)
             const acting = trashCharactersSpy.mock.calls[0][0] as { characters: { chaId: string }[], folders: unknown[] }
             expect(acting.characters.map((c) => c.chaId).sort()).toEqual(['A', 'U'])
@@ -590,7 +591,7 @@ describe('Grid group: right-click and the context-menu key', () => {
             const event = contextMenu(charTile(target, 'Char U')!)
             await settle()
             expect(event.defaultPrevented).toBe(true)
-            expect(menus).toEqual([[GROUP, TRASH, CANCEL]])
+            expect(menus).toEqual([[GROUP, MOVE, TRASH, CANCEL]])
             expect(pressed(target, 'Char U')).toBe('true')
             expect(picked(target)).toBe(2)
             await answer('0')
@@ -702,7 +703,7 @@ describe('Grid group: the menu choice and what changes while it is open', () => 
             expect(groupButton(target)!.disabled).toBe(false)
             contextMenu(charTile(target, 'Char Z')!)
             await settle()
-            expect(menus).toEqual([[TRASH, CANCEL]])
+            expect(menus).toEqual([[MOVE, TRASH, CANCEL]])
             expect(groupButton(target)!.disabled).toBe(true)
         })
     })
@@ -718,8 +719,8 @@ describe('Grid group: the menu choice and what changes while it is open', () => 
             contextMenu(charTile(target, 'Char B')!)
             await settle()
             expect(picked(target)).toBe(2)
-            expect(menus).toEqual([[TRASH, CANCEL]])
-            await answer('2')
+            expect(menus).toEqual([[MOVE, TRASH, CANCEL]])
+            await answer('3')
             expect(DBState.db.characterOrder).toBe(order)
             expect(checkCharOrderSpy).not.toHaveBeenCalled()
         })
@@ -731,11 +732,11 @@ describe('Grid group: the menu choice and what changes while it is open', () => 
             await enter(target)
             contextMenu(charTile(target, 'Char U')!)
             await settle()
-            await answer('2')
+            await answer('3')
             expect(trashCharactersSpy).toHaveBeenCalledTimes(1)
             contextMenu(charTile(target, 'Char U')!)
             await settle()
-            await answer('3')
+            await answer('4')
             expect(trashCharactersSpy).toHaveBeenCalledTimes(1)
             expect(checkCharOrderSpy).not.toHaveBeenCalled()
         })
@@ -860,7 +861,7 @@ describe('Grid group: the menu choice and what changes while it is open', () => 
             await enter(target)
             contextMenu(charTile(target, 'Char U')!)
             await settle()
-            await answer('3')
+            await answer('4')
             contextMenu(charTile(target, 'Char U')!)
             await settle()
             await answer('')
@@ -995,7 +996,7 @@ describe('Grid group: the edit row button', () => {
         })
     })
 
-    test('(F) under search the results are flat: a member of a closed folder and a character group into the order', async () => {
+    test('(F) under search the folder stays as an open tile with its matching members: a member of a closed folder and a character group into the order', async () => {
         fixture()
         await withMounted(async (target) => {
             await enter(target)
@@ -1010,14 +1011,14 @@ describe('Grid group: the edit row button', () => {
                 vi.useRealTimers()
             }
             await settleFrame()
-            expect(tileNames(target)).toEqual(['Char A', 'Char B', 'Char C', 'Char U'])
+            expect(tileNames(target)).toEqual(['Char A', 'F1', 'Char B', 'Char C', 'Char U'])
             await tap(target, 'Char B')
             await tap(target, 'Char U')
             groupButton(target)!.click()
             await settle()
             expect(shape()).toEqual(['A', `${NEW_FOLDER}[B,U]`, 'F1[C]'])
             // The result tiles are still on screen, so only the explicit clear empties the selection.
-            expect(tileNames(target)).toEqual(['Char A', 'Char B', 'Char U', 'Char C'])
+            expect(tileNames(target)).toEqual(['Char A', NEW_FOLDER, 'Char B', 'Char U', 'F1', 'Char C'])
             expect(picked(target)).toBe(0)
             expect(countText(target)).toBe(language.othersUi.editSelectedCount(0))
         })
@@ -1385,7 +1386,7 @@ describe('Grid group: scrolling to the new folder', () => {
         })
     })
 
-    test('(G) under search there is no folder tile to scroll to, so nothing scrolls', async () => {
+    test('(G) under search the folder tile is not the new one to scroll to, so nothing scrolls', async () => {
         tallFixture()
         await withMounted(async (target) => {
             const scroller = scrollerOf(target)
@@ -1402,7 +1403,7 @@ describe('Grid group: scrolling to the new folder', () => {
                 vi.useRealTimers()
             }
             await settleFrame()
-            expect(tileNames(target)).toEqual(['Member 1', 'Member 2'])
+            expect(tileNames(target)).toEqual(['F1', 'Member 1', 'Member 2'])
             await tap(target, 'Member 1')
             await tap(target, 'Member 2')
             groupButton(target)!.click()

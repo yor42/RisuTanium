@@ -234,6 +234,8 @@ import { copyOrder, foldersLost, orderUndoAction, postOrderUndo, sameOrder, type
 import { editFolder, groupIntoFolder, ungroupFolder, moveManyToGap, type FolderRef } from 'src/lib/SideBars/sidebarOrder'
 import { resetToastHostForTests, toastHost } from 'src/ts/toast/toastHost.svelte'
 import { language } from 'src/lang'
+import { moveIntoFolder } from 'src/lib/Others/charListEdit'
+import { repairOrder } from 'src/lib/Others/orderCheck'
 import { installCharacterSaveMarks, resetCharacterSaveMarksForTest } from 'src/ts/storage/characterSaveMarks'
 import type { Database, folder } from 'src/ts/storage/database.svelte'
 import type { toSaveType } from 'src/ts/storage/risuSave'
@@ -424,5 +426,56 @@ describe('order undo', () => {
         const trashed = orderNow()
         await toastHost.activate(toastHost.visible[0].id)
         expect(orderNow()).toEqual(trashed)
+    })
+})
+
+describe('order undo: move into a folder and repair order (#1669)', () => {
+    // The strings of the new kinds arrive with the translator's keys; a stand-in keeps the toast text defined until then.
+    const ui = language.othersUi as unknown as Record<string, unknown>
+    ui.libraryUndoOrderRepaired ??= 'Repaired the library order'
+
+    test('(N) T1-N1 Undo of a move into a folder puts the order from before the move back, and the toast carries the count', async () => {
+        install(['A', 'B', 'C', F('f', 'D')], ['A', 'B', 'C', 'D'])
+        const start = orderNow()
+        const target: FolderRef = { kind: 'folder', id: 'f', occurrence: 0 }
+        const moved = { moved: 0 }
+        const { before, after } = act((order) => {
+            const result = moveIntoFolder(order, [ch('C'), ch('A')], target)
+            moved.moved = result.moved
+            return result.order as OrderEntry[]
+        })
+        expect(orderNow()).toEqual(['B', F('f', 'D', 'C', 'A')])
+        postOrderUndo('movedIntoFolder', before, after, moved.moved)
+        expect(toastHost.visible[0].text).toBe(language.othersUi.libraryUndoMovedIntoFolder(2))
+        await toastHost.activate(toastHost.visible[0].id)
+        expect(orderNow()).toEqual(start)
+    })
+
+    test('(N) T1-N1 a member of another folder leaves it, and Undo restores that folder with its fields', async () => {
+        const rich: folder = { id: 'g', name: 'Fancy', color: 'red', imgFile: 'asset:pic', data: ['B', 'C'] }
+        install(['A', rich, F('f', 'D')], ['A', 'B', 'C', 'D'])
+        const start = orderNow()
+        const target: FolderRef = { kind: 'folder', id: 'f', occurrence: 0 }
+        const { before, after } = act((order) => moveIntoFolder(order, [{ kind: 'member', folder: { kind: 'folder', id: 'g', occurrence: 0 }, id: 'B', occurrence: 0 }], target).order as OrderEntry[])
+        expect(orderNow()).toEqual(['A', { ...rich, data: ['C'] }, F('f', 'D', 'B')])
+        postOrderUndo('movedIntoFolder', before, after, 1)
+        await toastHost.activate(toastHost.visible[0].id)
+        expect(orderNow()).toEqual(start)
+    })
+
+    test('(N) T1-N2 Undo of a repair restores the removed duplicate; the hosts\' own checkCharOrder prunes ghosts again', async () => {
+        install(['A', F('f', 'B', 'ghost'), 'A', F('empty', 'ghost2')], ['A', 'B'])
+        const { before, after } = act((order) => {
+            const repaired = repairOrder({ order, characters: DBState.db.characters, savingHeld: false })
+            if (!repaired.ok) {
+                throw new Error('held')
+            }
+            return repaired.order as OrderEntry[]
+        })
+        expect(orderNow()).toEqual(['A', F('f', 'B')])
+        postOrderUndo('repaired', before, after)
+        expect(toastHost.visible[0].kind).toBe('undo')
+        await toastHost.activate(toastHost.visible[0].id)
+        expect(orderNow()).toEqual(['A', F('f', 'B'), 'A'])
     })
 })

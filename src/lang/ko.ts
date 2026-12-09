@@ -5523,6 +5523,8 @@ export const languageKorean = {
         editDone: "완료",
         editMoveToTrash: "휴지통으로 이동",
         editGroup: "새 폴더로 묶기",
+        editMoveToFolder: "폴더로 이동",
+        editMoveSkipped: (count: number) => `${count}개를 건너뛰었습니다. 폴더는 다른 폴더로 옮길 수 없고, 저장된 순서에 없는 캐릭터는 이동할 수 없습니다.`,
         editSelectedCount: (count: number) => `${count}개 선택됨`,
         editFolderToggle: "폴더 열기 또는 닫기",
         editTrashConfirm: (count: number) => (`캐릭터 ${count}개를 휴지통으로 이동하시겠습니까?`)
@@ -5557,8 +5559,20 @@ export const languageKorean = {
         libraryUndoUngrouped: "폴더 묶음을 해제했습니다",
         libraryUndoFolderDeleted: "폴더를 삭제했습니다. 폴더 안의 캐릭터는 목록에 남아 있습니다",
         libraryUndoOrderRestored: "순서를 되돌렸습니다",
+        libraryUndoOrderRepaired: "라이브러리 순서를 복구했습니다",
         libraryUndoOrderRefused: "실행 취소할 수 없습니다. 그 사이 라이브러리 순서가 바뀌었습니다.",
-        libraryUndoOrderFailed: "변경을 실행 취소하지 못했습니다."
+        libraryUndoOrderFailed: "변경을 실행 취소하지 못했습니다.",
+        orderCheckButton: "순서 검사",
+        orderCheckClean: "라이브러리 순서에 문제가 없습니다.",
+        orderCheckSaving: "캐릭터 저장을 기다리는 중이라 지금은 순서를 검사하거나 복구할 수 없습니다.",
+        orderCheckReport: (facts: { ghosts: number, duplicates: { name: string, places: (string | null)[] }[], sameName: { name: string, count: number }[] }, repairable: boolean) => {
+            const lines: string[] = []
+            if (facts.ghosts > 0) lines.push(facts.ghosts === 1 ? `존재하지 않는 캐릭터를 가리키는 항목이 1개 있습니다.` : `존재하지 않는 캐릭터를 가리키는 항목이 ${facts.ghosts}개 있습니다.`)
+            if (facts.duplicates.length > 0) lines.push(`여러 번 나열됨: ` + facts.duplicates.map((item) => `${item.name} (${item.places.map((place) => place ?? `최상위`).join(', ')})`).join(', '))
+            if (facts.sameName.length > 0) lines.push(`이름은 같지만 다른 캐릭터: ` + facts.sameName.map((item) => `${item.name} (${item.count})`).join(', ') + `. 이 항목은 변경되지 않습니다.`)
+            if (repairable) lines.push(`복구하면 각 캐릭터의 첫 번째 항목만 남기고, 나머지 중복 항목과 없는 캐릭터의 항목, 빈 폴더를 제거합니다. 실행 취소할 수 있습니다. 지금 복구할까요?`)
+            return lines.join('\n')
+        },
     },
     uiCommon: {
         delete: "삭제",

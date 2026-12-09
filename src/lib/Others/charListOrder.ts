@@ -63,6 +63,11 @@ export interface GridEntryInput {
     sort: SortMode
     /** A query is active: the result is flat, with each member carrying its folder's name. */
     searching: boolean
+    /**
+     * With a query and 'order', keep the folders: each folder with a matching member is an open tile
+     * followed by only its matching members. Without it a query is flat.
+     */
+    foldersInSearch?: boolean
     /** The displayed name of a slot; read under 'name', and under 'recent' to break ties. */
     nameOf?: (index: number) => string
     /** The last interaction of a slot; read only under 'recent', so other modes depend on no timestamp. */
@@ -194,11 +199,12 @@ export function buildGridEntries(input: GridEntryInput): GridEntry[] {
         if (members.length === 0) {
             continue
         }
-        if (searching) {
+        const keepFolder = !searching || input.foldersInSearch === true
+        if (!keepFolder) {
             entries.push(...members)
             continue
         }
-        const open = openFolderIds.has(row.id)
+        const open = searching || openFolderIds.has(row.id)
         entries.push({
             kind: 'folder',
             key: refKey(row.ref),

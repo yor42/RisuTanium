@@ -5671,6 +5671,8 @@ export const languageJapanese = {
         editDone: "完了",
         editMoveToTrash: "ゴミ箱に移動",
         editGroup: "新しいフォルダにまとめる",
+        editMoveToFolder: "フォルダに移動",
+        editMoveSkipped: (count: number) => `${count}件をスキップしました。フォルダはフォルダに入れられず、保存された順序にないキャラクターは移動できません。`,
         editSelectedCount: (count: number) => `${count}件選択中`,
         editFolderToggle: "フォルダを開閉",
         editTrashConfirm: (count: number) => (count === 1
@@ -5710,8 +5712,20 @@ export const languageJapanese = {
         libraryUndoUngrouped: "フォルダのグループ化を解除しました",
         libraryUndoFolderDeleted: "フォルダを削除しました。中のキャラクターはリストに残ります",
         libraryUndoOrderRestored: "順序を元に戻しました",
+        libraryUndoOrderRepaired: "ライブラリの順序を修復しました",
         libraryUndoOrderRefused: "元に戻せません。その後ライブラリの順序が変更されています。",
         libraryUndoOrderFailed: "変更を元に戻せませんでした。",
+        orderCheckButton: "順序をチェック",
+        orderCheckClean: "ライブラリの順序に問題はありません。",
+        orderCheckSaving: "キャラクターの保存待ちのため、現在は順序のチェックも修復もできません。",
+        orderCheckReport: (facts: { ghosts: number, duplicates: { name: string, places: (string | null)[] }[], sameName: { name: string, count: number }[] }, repairable: boolean) => {
+            const lines: string[] = []
+            if (facts.ghosts > 0) lines.push(facts.ghosts === 1 ? `存在しないキャラクターを指す項目が1件あります。` : `存在しないキャラクターを指す項目が${facts.ghosts}件あります。`)
+            if (facts.duplicates.length > 0) lines.push(`複数回登録されています: ` + facts.duplicates.map((item) => `${item.name} (${item.places.map((place) => place ?? `トップレベル`).join(', ')})`).join(', '))
+            if (facts.sameName.length > 0) lines.push(`名前が同じで別のキャラクター: ` + facts.sameName.map((item) => `${item.name} (${item.count})`).join(', ') + `。 これらは変更されません。`)
+            if (repairable) lines.push(`修復すると、各キャラクターの最初の登録だけを残し、それ以外の重複登録、存在しないキャラクターの項目、空のフォルダを削除します。元に戻せます。今すぐ修復しますか?`)
+            return lines.join('\n')
+        },
     },
     uiCommon: {
         delete: "削除",
