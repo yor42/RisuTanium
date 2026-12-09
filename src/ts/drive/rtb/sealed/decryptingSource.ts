@@ -14,7 +14,8 @@ import { RtbCouldNotReadError, type RangeSource } from '../rangeSource'
 import { selectAead, type AeadBackend, type AeadKey } from './aead'
 import { RtbSealedAuthError } from './errors'
 import { chunkNonce, FIXED_LEN, layoutOf, MAGIC, parseFixedPart, parseSlotTable, TAG_LEN, type FixedHeader, type Layout, type PasswordSlot, type Refusal } from './format'
-import { deriveKek, type Kdf } from './kdf'
+import type { Kdf } from './kdf'
+import { workerKdf } from './kdfClient'
 import { commitEquals, keyCommit, payloadKey } from './keys'
 import { passwordBytes } from './password'
 import { DEFAULT_CAPS, type SealedCaps } from './policy'
@@ -30,7 +31,7 @@ export type SealedEndClass = 'damaged' | 'newer' | 'could-not-read' | 'canceled'
 export interface OpenDeps {
     /** The password text, or `null` when the person cancelled. */
     askPassword(reason: AskReason): Promise<string | null>
-    /** Runs before each key derivation, which is one synchronous call, so a wait message can paint first. */
+    /** Runs before each key derivation, which holds the thread whenever it runs on the main thread (no worker, a worker that failed, or memory above the worker ceiling), so a wait message can paint first. */
     beforeDerive?(): Promise<void>
     kdf?: Kdf
     aead?: AeadBackend
@@ -257,7 +258,7 @@ export async function openSealedRtb(outer: RangeSource, deps: OpenDeps): Promise
     const layout = layoutResult.value
 
     const aead = deps.aead ?? selectAead()
-    const kdf = deps.kdf ?? deriveKek
+    const kdf = deps.kdf ?? workerKdf
     let reason: AskReason = 'first'
     let master: Uint8Array
     for (;;) {
