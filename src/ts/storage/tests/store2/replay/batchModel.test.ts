@@ -8,21 +8,10 @@
 import { describe, expect, test } from 'vitest'
 import table from '../../store2PutBatchCases.json'
 import type { UnitBatchOutcome } from 'src/ts/storage/store/contract'
-import type { BatchFault, BatchMode, BatchStep } from './batchModel'
+import { isTraceEntry, traceEntriesOf, type BatchFault, type BatchMode } from './batchModel'
 import { createTauriSemanticStore } from './tauriSemanticStore'
 
-interface TraceEntry {
-    name: string
-    mode: BatchMode
-    units: string[]
-    existing?: string[]
-    freshStore2?: boolean
-    fault?: BatchFault
-    outcomes: Array<{ k: string, flushed?: boolean }>
-    steps: BatchStep[]
-}
-
-const entries = table.stepTraces.entries as unknown as TraceEntry[]
+const entries = traceEntriesOf(table.stepTraces.entries)
 
 function bytesOf(key: string): Uint8Array {
     return new TextEncoder().encode(`bytes of ${key}`)
@@ -133,6 +122,51 @@ describe('what a step makes durable', () => {
         expect(fake.list('store2/')).toEqual(['store2/a'])
         expect(fake.restart(true)).toEqual(['store2/a'])
         expect(fake.list('store2/')).toEqual([])
+    })
+
+    async function crashBetweenDirectorySyncs(coversAll: boolean) {
+        const fake = storeFor('step2')
+        fake.batch.config.syncDirCoversAll = coversAll
+        fake.batch.config.onBoundary = (boundary) => {
+            // After the sync of store2, before the sync of store2/sub.
+            if (boundary.step?.op === 'sync_dir' && boundary.step.path === 'store2/sub') {
+                throw new Error('crash')
+            }
+        }
+        await expect(put(fake, ['store2/a', 'store2/sub/b'])).rejects.toThrow('crash')
+        return fake
+    }
+
+    test('a directory sync makes durable the entries of its own directory only', async () => {
+        const fake = await crashBetweenDirectorySyncs(false)
+        expect(fake.batch.lastTrace().map((step) => step.op)).toEqual(['is_file', 'create_synced', 'rename', 'is_file', 'create_synced', 'rename', 'sync_dir'])
+        expect(fake.batch.pending()).toEqual(['store2/sub/b'])
+        const dropped = fake.restart(true)
+        expect(dropped).toContain('store2/sub/b')
+        expect(dropped).not.toContain('store2/a')
+    })
+
+    test('the model that lets a directory sync cover every directory is told apart by the same scenario', async () => {
+        const broken = await crashBetweenDirectorySyncs(true)
+        // The assertion of the test above fails on this model: store2/sub/b already counts as durable.
+        expect(broken.batch.pending()).toEqual([])
+        expect(broken.batch.pending()).not.toEqual(['store2/sub/b'])
+    })
+
+    test('a batch whose first unit fails before any rename runs no directory sync', async () => {
+        const fake = storeFor('step2', { fault: { step: 'create_synced', nth: 1 } })
+        const outcomes = await put(fake, ['store2/sub/a', 'store2/b'])
+        expect(outcomes.map((outcome) => outcome.k)).toEqual(['error', 'skipped'])
+        expect(fake.batch.lastTrace().some((step) => step.op === 'sync_dir')).toBe(false)
+    })
+
+    test('the fixture boundary guard accepts every entry and names a malformed one', () => {
+        expect(table.stepTraces.entries.every(isTraceEntry)).toBe(true)
+        const broken = { ...table.stepTraces.entries[0], steps: [{ op: 'fsync', path: 'x' }] }
+        expect(isTraceEntry(broken)).toBe(false)
+        expect(() => traceEntriesOf([{ ...table.stepTraces.entries[0] }, broken])).toThrow(/entry 1/)
+        expect(isTraceEntry({ ...table.stepTraces.entries[0], mode: 'batch' })).toBe(false)
+        expect(isTraceEntry(null)).toBe(false)
     })
 
     test('a seeded restart drops a subset: different seeds drop different sets, one seed always the same', async () => {

@@ -9,8 +9,9 @@
  *  - a rename never covers data and a `sync_dir` never covers data (the fixture's coverage semantics).
  * Which steps a call issues, in which order, is decided by `mode` (`perFile`: one directory sync per unit, today's
  * routine; `step2`: one directory sync per distinct directory after the loop). `batchModel.test.ts` asserts that the
- * recorded steps and outcomes of every fixture entry equal the fixture's, so the modelled sync points are the shipped ones for every fixture entry (branches without an entry, such as a failed directory sync on a fresh store2, are not pinned)
- * and the planned ones named there.
+ * recorded steps and outcomes of every fixture entry equal the fixture's, and the Rust tests assert the same entries
+ * against the shipped routines, so the modelled sync points are the shipped ones for every fixture entry (a branch
+ * without an entry is not pinned).
  *
  * `restart(drop)` is a power loss: every name no sync_dir covered and every data no fsync covered is dropped, as a seeded
  * subset (or all of them without a seed). A dropped name leaves the temp; dropped data leaves a zero-length or half-length
@@ -29,6 +30,65 @@ export type BatchOp = 'is_file' | 'create_synced' | 'rename' | 'sync_dir' | 'rem
 export interface BatchStep {
     op: BatchOp
     path: string
+}
+
+/** One entry of `stepTraces` in `store2PutBatchCases.json`. */
+export interface TraceEntry {
+    name: string
+    mode: BatchMode
+    units: string[]
+    existing?: string[]
+    freshStore2?: boolean
+    fault?: BatchFault
+    outcomes: Array<{ k: string, flushed?: boolean }>
+    steps: BatchStep[]
+}
+
+const BATCH_OPS: readonly string[] = ['is_file', 'create_synced', 'rename', 'sync_dir', 'remove']
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isStringArray(value: unknown): value is string[] {
+    return Array.isArray(value) && value.every((each) => typeof each === 'string')
+}
+
+export function isTraceEntry(value: unknown): value is TraceEntry {
+    if (!isRecord(value)) {
+        return false
+    }
+    if (typeof value.name !== 'string' || (value.mode !== 'perFile' && value.mode !== 'step2') || !isStringArray(value.units)) {
+        return false
+    }
+    if (value.existing !== undefined && !isStringArray(value.existing)) {
+        return false
+    }
+    if (value.freshStore2 !== undefined && typeof value.freshStore2 !== 'boolean') {
+        return false
+    }
+    if (value.fault !== undefined) {
+        const fault = value.fault
+        if (!isRecord(fault) || typeof fault.nth !== 'number'
+            || (fault.step !== 'create_synced' && fault.step !== 'rename' && fault.step !== 'sync_dir')) {
+            return false
+        }
+    }
+    if (!Array.isArray(value.outcomes) || !value.outcomes.every((each) => isRecord(each) && typeof each.k === 'string')) {
+        return false
+    }
+    return Array.isArray(value.steps)
+        && value.steps.every((each) => isRecord(each) && typeof each.op === 'string' && BATCH_OPS.includes(each.op) && typeof each.path === 'string')
+}
+
+/** The fixture's `stepTraces.entries`, checked at the JSON boundary: a malformed entry throws by name. */
+export function traceEntriesOf(raw: readonly unknown[]): TraceEntry[] {
+    return raw.map((entry, index) => {
+        if (!isTraceEntry(entry)) {
+            throw new Error(`stepTraces entry ${index} (${isRecord(entry) ? String(entry.name) : 'not an object'}) does not have the entry shape.`)
+        }
+        return entry
+    })
 }
 
 /** The nth occurrence of `step` fails. */
@@ -53,6 +113,8 @@ export interface BatchConfig {
     fsyncData: boolean
     /** False: boot does not sweep temps. A broken model. */
     sweep: boolean
+    /** True: a directory sync makes durable the entries of every directory, not only its own. A broken model. */
+    syncDirCoversAll: boolean
 }
 
 /** The visible files of the store the disk model writes into. */
@@ -130,7 +192,7 @@ function seededCoin(seed: number | undefined): () => boolean {
 
 export function createBatchDisk(volume: BatchVolume, initial: Partial<BatchConfig> = {}): BatchDisk {
     const config: BatchConfig = {
-        mode: 'perFile', fault: null, onBoundary: null, replyEarly: false, fsyncData: true, sweep: true, ...initial,
+        mode: 'perFile', fault: null, onBoundary: null, replyEarly: false, fsyncData: true, sweep: true, syncDirCoversAll: false, ...initial,
     }
     const entries = new Map<string, Entry>()
     const temps = new Map<string, TempFile>()
@@ -146,7 +208,7 @@ export function createBatchDisk(volume: BatchVolume, initial: Partial<BatchConfi
 
     function applySyncDir(dir: string): void {
         for (const entry of entries.values()) {
-            if (entry.dir === dir) {
+            if (entry.dir === dir || config.syncDirCoversAll) {
                 entry.nameDurable = true
             }
         }
@@ -236,12 +298,12 @@ export function createBatchDisk(volume: BatchVolume, initial: Partial<BatchConfi
             entries.set(key, { temp, dir, nameDurable: false, dataDurable: file.dataDurable })
             outcomes[i] = { k: 'ok', flushed: true }
             if (config.mode === 'perFile') {
+                // Every owed sync is attempted, as the native routine does: a failed directory sync does not skip the parents.
                 let ok = await syncDir(dir)
                 for (const made of createdHere) {
-                    if (!ok) {
-                        break
+                    if (!await syncDir(parentOf(made))) {
+                        ok = false
                     }
-                    ok = await syncDir(parentOf(made))
                 }
                 if (!ok) {
                     flushed[i] = false
@@ -257,7 +319,8 @@ export function createBatchDisk(volume: BatchVolume, initial: Partial<BatchConfi
             }
         }
 
-        if (config.mode === 'step2') {
+        // Nothing renamed means no name to make durable: the native routine runs no sync then.
+        if (config.mode === 'step2' && renamedDirs.length > 0) {
             for (const dir of renamedDirs) {
                 if (!await syncDir(dir)) {
                     for (const index of renamedIn.get(dir) ?? []) {

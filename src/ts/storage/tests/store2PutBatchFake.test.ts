@@ -65,15 +65,37 @@ describe('T1 the page side of the shared cases', () => {
     test.each([
         ['an ok after an error', [{ k: 'error', message: 'x' }, { k: 'ok', flushed: true }]],
         ['an error after exists', [{ k: 'exists' }, { k: 'error', message: 'x' }]],
-        ['an ok after an unflushed ok', [{ k: 'ok', flushed: false }, { k: 'ok', flushed: true }]],
-        ['an exists after an unflushed ok', [{ k: 'ok', flushed: false }, { k: 'exists' }]],
+        ['an ok after a skipped entry', [{ k: 'ok', flushed: false }, { k: 'skipped' }, { k: 'ok', flushed: true }]],
+        ['a skipped entry after only flushed oks', [{ k: 'ok', flushed: true }, { k: 'skipped' }]],
+        ['an ok after an exists', [{ k: 'ok', flushed: false }, { k: 'exists' }, { k: 'ok', flushed: false }]],
+        ['a skipped entry before an exists', [{ k: 'skipped' }, { k: 'exists' }]],
     ])('the reply parser refuses %s', (_name, reply) => {
         expect(() => parseStore2PutReply(reply, reply.length)).toThrow()
     })
 
-    test('the reply parser accepts only skipped after a stop, and reads a missing flushed as not flushed', () => {
-        expect(parseStore2PutReply([{ k: 'ok', flushed: false }, { k: 'skipped' }], 2)).toEqual([{ k: 'ok', flushed: false }, { k: 'skipped' }])
+    test.each([
+        ['an ok after an unflushed ok', [{ k: 'ok', flushed: false }, { k: 'ok', flushed: true }]],
+        ['an exists after an unflushed ok', [{ k: 'ok', flushed: false }, { k: 'exists' }]],
+        ['every unit unflushed', [{ k: 'ok', flushed: false }, { k: 'ok', flushed: false }, { k: 'ok', flushed: false }]],
+        ['an unflushed ok between flushed ones, then exists and skipped', [{ k: 'ok', flushed: true }, { k: 'ok', flushed: false }, { k: 'exists' }, { k: 'skipped' }]],
+        ['a skipped entry after an unflushed ok (the per-file stop)', [{ k: 'ok', flushed: true }, { k: 'ok', flushed: false }, { k: 'skipped' }]],
+        ['an unflushed ok then an error and skipped',[{ k: 'ok', flushed: false }, { k: 'error', message: 'x' }, { k: 'skipped' }]],
+    ])('the reply parser accepts %s', (_name, reply) => {
+        expect(parseStore2PutReply(reply, reply.length)).toEqual(reply)
+    })
+
+    test('the reply parser accepts only skipped after the terminal entry, and reads a missing flushed as not flushed', () => {
+        expect(parseStore2PutReply([{ k: 'exists' }, { k: 'skipped' }], 2)).toEqual([{ k: 'exists' }, { k: 'skipped' }])
         expect(parseStore2PutReply([{ k: 'ok' }], 1)).toEqual([{ k: 'ok', flushed: false }])
+    })
+
+    test('the reply parser accepts the outcomes of every trace of the shared table, in every mode', () => {
+        const entries = (table as { stepTraces: { entries: { name: string, outcomes: { k: string }[] }[] } }).stepTraces.entries
+        expect(entries.length).toBeGreaterThanOrEqual(15)
+        for (const entry of entries) {
+            const parsed = parseStore2PutReply(entry.outcomes, entry.outcomes.length)
+            expect(parsed.map((outcome) => outcome.k), entry.name).toEqual(entry.outcomes.map((outcome) => outcome.k))
+        }
     })
 })
 
