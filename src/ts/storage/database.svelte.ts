@@ -1435,6 +1435,8 @@ export interface Database{
     hideUnusedModes: boolean
     /** Where each trashed character sat, so a restore can put it back. See `src/ts/trashOrigin.ts`. */
     trashOrigins?: TrashOrigin[]
+    /** Per-character memo, library thumbnail and change log; any shape may be stored. Read only through `readCharMeta`. See `src/ts/characterMeta.ts`. */
+    risutaniumCharMeta?: unknown
     longPressToPopupEditor?: boolean
     loadouts: Loadout[]
     loadoutApplyOptions: {

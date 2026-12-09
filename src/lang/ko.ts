@@ -2064,6 +2064,7 @@ export const languageKorean = {
     "emptyTrashConfirmAll": (count: number) => `휴지통에 있는 캐릭터 ${count}개를 모두 영구 삭제하시겠습니까?`,
     "emptyTrashConfirmMatching": (count: number) => `일치하는 캐릭터 ${count}개를 영구 삭제하시겠습니까?`,
     "emptyTrashCannotUndo": "이 작업은 되돌릴 수 없습니다.",
+    "charMetaUnreadable": "캐릭터 메모와 라이브러리 썸네일은 이 버전에서 편집할 수 없는 형식으로 저장되어 있습니다. 변경된 내용은 없습니다.",
     "backupLoadWorkInProgress": "아직 실행 중인 작업(채팅 응답, 임포트 또는 내보내기, 이미지나 에셋 추가, 정리 작업, 플러그인 요청)이 있어 백업을 불러오지 않았습니다. 작업이 끝날 때까지 기다리거나 작업을 중지한 뒤 다시 시도하세요. 페이지를 새로고침해도 모든 작업이 종료됩니다.",
     "backupLoadRefusedLine": "다른 백업을 불러오지 않았습니다: 다른 작업이 아직 실행 중입니다.",
     "backupRestoreLoading": "백업을 불러오는 중...",

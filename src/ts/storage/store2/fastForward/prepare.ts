@@ -1,4 +1,5 @@
 import { v4 } from 'uuid'
+import { carriedCharId } from '../../../characterMetaRefs'
 import type { JsonObject, JsonValue } from '../../blockFrame'
 import type { Database, character, groupChat } from '../../database.svelte'
 import {
@@ -12,9 +13,10 @@ import type { StoredTree } from '../previousOfTree'
 import { checkedBytes, registerEntityUnits } from '../previousOfTree'
 import { residentSetOf } from '../residencyPolicy'
 import {
-    classifyCharacter, classifyCharacterOrder, classifyCharacterRecords, classifyConfig, classifyMembership, classifyMovedFields, completeOrder, decideDeleteRow,
-    editedForDelete, editedThereForDelete, membershipInDomain, membershipTarget, mergeMembership, mergeStatics, movedFieldsOf, placeInsertions,
-    type KeptCharacter, type Member, type MovedFields, type OrderEntry, type RecordDecision,
+    charMetaChoices, classifyCharacter, classifyCharacterOrder, classifyCharacterRecords, classifyCharMeta, classifyConfig, classifyMembership, classifyMovedFields,
+    completeOrder, decideDeleteRow, editedForDelete, editedThereForDelete, membershipInDomain, membershipTarget, mergeMembership, mergeStatics, movedFieldsOf,
+    placeInsertions,
+    type CharMetaSlots, type KeptCharacter, type Member, type MovedFields, type OrderEntry, type RecordDecision,
 } from './delta'
 import type { DeferClass } from './defer'
 import type { GuardEntry } from './guard'
@@ -38,6 +40,9 @@ import {
  */
 
 type Value = JsonValue | undefined
+
+/** The fork-only per-character meta field: it has its own per-entry merge and is never decided as one whole config field. */
+const CHAR_META = 'risutaniumCharMeta'
 type Slot = character | groupChat
 
 /** What a send is writing: the characters it may write into and, by owner, the chats it writes. */
@@ -649,6 +654,14 @@ function deleteRow(input: { id: string, label: ConflictRecord['label'], row: 'de
     }
 }
 
+/** The conflict row of a config field both sides changed: the whole values, the peer's tree kept as a restore point by "both". */
+function configConflictRecord(name: string, mineValue: Value, theirsValue: Value, choices: readonly ConflictChoice[] = ['mine', 'theirs', 'both']): ConflictRecord {
+    return {
+        id: `config:${name}`, label: { kind: 'setting', name }, choices, keepBoth: 'restore-point', preselect: 'both',
+        fingerprint: { mine: valueFingerprint(mineValue), theirs: valueFingerprint(theirsValue) }, legacy: `config:${name}`,
+    }
+}
+
 /**
  * A loaded character the peer changed. Each record (core, lore, scripts, chat, chat list, view) is decided from
  * what this page changed against the acknowledged encoding and what the peer changed; taken content is written into
@@ -934,7 +947,7 @@ export function prepareFastForward(input: PrepareInput): Prepared {
 
     // Config, outside the two switchable records.
     const recordFields = new Set<string>([
-        ...PRESET_RECORD_FIELDS, 'botPresetsId', 'personas', 'selectedPersona', ...PERSONA_RECORD_FIELDS,
+        ...PRESET_RECORD_FIELDS, 'botPresetsId', 'personas', 'selectedPersona', ...PERSONA_RECORD_FIELDS, CHAR_META,
     ])
     const config = classifyConfig(baseConfig, mineConfig, theirsConfig, recordFields)
     const collect = input.collect === true
@@ -960,10 +973,7 @@ export function prepareFastForward(input: PrepareInput): Prepared {
     for (const name of config.park) {
         const mineValue = Object.hasOwn(mineConfig, name) ? mineConfig[name] : undefined
         const theirsValue = Object.hasOwn(theirsConfig, name) ? theirsConfig[name] : undefined
-        const record: ConflictRecord = {
-            id: `config:${name}`, label: { kind: 'setting', name }, choices: ['mine', 'theirs', 'both'], keepBoth: 'restore-point', preselect: 'both',
-            fingerprint: { mine: valueFingerprint(mineValue), theirs: valueFingerprint(theirsValue) }, legacy: `config:${name}`,
-        }
+        const record = configConflictRecord(name, mineValue, theirsValue)
         const verdict = settle(record)
         if (verdict.kind === 'park') {
             return parked(record.legacy)
@@ -1204,6 +1214,8 @@ export function prepareFastForward(input: PrepareInput): Prepared {
     /** The characters this page removed whose peer-side change a row already decided (collect mode). */
     const handledHere = new Set<string>()
     let ordered: string[] | null = null
+    /** The chaIds of the characters an out-of-domain append adds, as the meta field's result set needs them. */
+    const appendedIds: unknown[] = []
     const inDomain = membershipInDomain(baseMembers, mineMembers, theirsMembers)
     if (!inDomain) {
         const membership = classifyMembership(baseMembers, mineMembers, theirsMembers, chaId => residentChaIds.has(chaId))
@@ -1220,6 +1232,7 @@ export function prepareFastForward(input: PrepareInput): Prepared {
                 if (typeof entry.chaId !== 'string') {
                     return parked('membership:no-entry')
                 }
+                appendedIds.push(entry.chaId)
                 const cell: Placed = { slot: undefined }
                 steps.push({
                     apply() {
@@ -1360,6 +1373,56 @@ export function prepareFastForward(input: PrepareInput): Prepared {
                 membershipSteps.push(insertionStep(db, host, () => stubSlotOf(entry), placement.before))
             }
             membershipSteps.push(orderVerifyStep(db, target))
+        }
+    }
+
+    // The meta field, per entry, once the membership is known: the slots the result carries decide which entries stay.
+    {
+        const metaOf = (config: JsonObject): Value => Object.hasOwn(config, CHAR_META) ? config[CHAR_META] : undefined
+        const carriedBy = (ids: Iterable<unknown>): Set<string> => {
+            const out = new Set<string>()
+            for (const id of ids) {
+                const carried = carriedCharId(id)
+                if (carried !== null) {
+                    out.add(carried)
+                }
+            }
+            return out
+        }
+        const mineIds = carriedBy(slots.map(slot => typeof slot === 'object' && slot !== null ? Reflect.get(slot, 'chaId') : undefined))
+        const theirsIds = carriedBy(theirsMembers.map(member => member.chaId))
+        const resultIds = carriedBy(ordered !== null ? ordered : [...mineIds, ...appendedIds])
+        const metaSlots: CharMetaSlots = {
+            mine: mineIds, theirs: theirsIds, result: new Set([...resultIds].filter(id => mineIds.has(id) || theirsIds.has(id))),
+        }
+        const mineMeta = metaOf(mineConfig)
+        const theirsMeta = metaOf(theirsConfig)
+        const decision = classifyCharMeta(metaOf(baseConfig), mineMeta, theirsMeta, metaSlots)
+        // A stale writer holds this page's live value, not the acknowledged one, so the guard's `before` is mine whole.
+        const takeMeta = (value: Value): void => {
+            steps.push(fieldStep(db, CHAR_META, value))
+            guard.push({ kind: 'field', path: CHAR_META, before: mineMeta, expected: value })
+        }
+        if (decision.kind === 'take') {
+            takeMeta(decision.value)
+        } else if (decision.kind === 'conflict') {
+            const record = configConflictRecord(CHAR_META, mineMeta, theirsMeta, charMetaChoices(decision.unreadable))
+            const verdict = settle(record)
+            if (verdict.kind === 'park') {
+                return parked(record.legacy)
+            }
+            if (verdict.kind === 'answered') {
+                if (verdict.choice === 'theirs') {
+                    takeMeta(decision.preferTheirs)
+                } else {
+                    if (!sameJsonValue(decision.preferMine, mineMeta)) {
+                        takeMeta(decision.preferMine)
+                    }
+                    if (verdict.choice === 'both') {
+                        restorePoint = true
+                    }
+                }
+            }
         }
     }
 

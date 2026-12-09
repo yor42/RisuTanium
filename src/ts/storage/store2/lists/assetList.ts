@@ -2,6 +2,7 @@ import { ASSET_REF_V, assetRefKey, hexStemToBase64url, type AssetList } from '..
 import { ASSET_RETAINED_KEY } from '../../../studio/assets/assetOwnerKeys'
 import { collectLibraryAssetRefs } from '../../../process/utility/library/libraryRefs'
 import { collectPackAssetRefs } from '../../../themePack/packRefs'
+import { collectCharMetaAssetRefs } from '../../../characterMetaRefs'
 import { isPlainRecord, sortedUnique, type PlainRecord } from './scan'
 
 /**
@@ -9,7 +10,8 @@ import { isPlainRecord, sortedUnique, type PlainRecord } from './scan'
  * the boot-time keep-set collector (`getUncleanablesSync`) reads is read here, so
  * a list never holds fewer assets than that collector would keep. The installed
  * theme packs' stored archives (`themePacks`, any entry shape) and the skill library's
- * (`utilityLibrary`, any record shape) are among them.
+ * (`utilityLibrary`, any record shape) and the per-character meta's thumbnails (`risutaniumCharMeta`, any value shape) are
+ * among them.
  */
 
 const HEX_STEM = /^[0-9a-f]{64}$/
@@ -225,6 +227,7 @@ export function collectConfigAssets(
     }
     collectPackAssetRefs(db.themePacks, (name) => collector.add(name))
     collectLibraryAssetRefs(db.utilityLibrary, (name) => collector.add(name))
+    collectCharMetaAssetRefs(db.risutaniumCharMeta, (name) => collector.add(name))
 }
 
 export function deriveCharacterAssets(character: object): AssetList {

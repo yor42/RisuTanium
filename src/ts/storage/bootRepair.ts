@@ -6,6 +6,7 @@ import { repairModuleListLorebooks } from "../process/moduleLorebookRepair"
 import { repairPersonas } from "./characterTreeRepair"
 import { stampPersonaIds } from "../personaList"
 import { markBootWrite } from "../bootWindow"
+import { reconcileCharMeta } from "../characterMeta"
 import { alertToast } from "../alert"
 import { language } from "src/lang"
 import { defaultJailbreak, defaultMainPrompt, oldJailbreak, oldMainPrompt } from "./defaultPrompts"
@@ -132,6 +133,11 @@ export async function repairBootDatabase(db: Database, options: { ask: boolean }
             purged.push(...db.characters.splice(i, 1));
             i--;
         }
+    }
+    // Every boot clears the entries no slot carries: the purge above, and orphans that an older build or an upstream round
+    // trip left. This runs on the raw tree, so the change reaches the store only through the boot write.
+    if (reconcileCharMeta(db)) {
+        markBootWrite()
     }
     return { purged, questionPending }
 }

@@ -2203,6 +2203,7 @@ export const languageEnglish = {
     emptyTrashConfirmAll: (count: number) => count === 1 ? `Delete the 1 character in the trash permanently?` : `Delete all ${count} characters in the trash permanently?`,
     emptyTrashConfirmMatching: (count: number) => count === 1 ? `Delete 1 matching character permanently?` : `Delete ${count} matching characters permanently?`,
     emptyTrashCannotUndo: "This cannot be undone.",
+    charMetaUnreadable: "Character memos and library thumbnails are stored in a format this version can't edit. Nothing was changed.",
     backupLoadWorkInProgress: "Something is still running (a chat reply, an import or export, an image or asset being added, a clean-up, or a plugin request), so the backup was not loaded. Wait for it to finish or stop it, then try again. Reloading the page also ends all work.",
     backupLoadRefusedLine: "Another backup was not loaded: other work is still running.",
     backupRestoreLoading: "Loading backup...",

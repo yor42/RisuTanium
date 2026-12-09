@@ -2064,6 +2064,7 @@ export const languageChinese = {
     "emptyTrashConfirmAll": (count: number) => count === 1 ? `确定要永久删除垃圾桶中的 1 个角色吗？` : `确定要永久删除垃圾桶中的全部 ${count} 个角色吗？`,
     "emptyTrashConfirmMatching": (count: number) => `确定要永久删除匹配的 ${count} 个角色吗？`,
     "emptyTrashCannotUndo": "此操作无法撤销。",
+    "charMetaUnreadable": "角色备注和资料库缩略图以此版本无法编辑的格式存储。未做任何更改。",
     "backupLoadWorkInProgress": "仍有操作正在运行（聊天回复、导入或导出、正在添加的图片或资源、清理操作，或插件请求），因此未读取备份。请等待其完成或将其停止，然后重试。重新加载页面也会结束所有操作。",
     "backupLoadRefusedLine": "未读取另一个备份：仍有其他操作正在运行。",
     "backupRestoreLoading": "正在加载备份...",

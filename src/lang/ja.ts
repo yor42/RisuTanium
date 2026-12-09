@@ -2197,6 +2197,7 @@ export const languageJapanese = {
     emptyTrashConfirmAll: (count: number) => count === 1 ? `ゴミ箱にある1体のキャラクターを完全に削除しますか？` : `ゴミ箱にある ${count} 体のキャラクターをすべて完全に削除しますか？`,
     emptyTrashConfirmMatching: (count: number) => count === 1 ? `一致する1体のキャラクターを完全に削除しますか？` : `一致する ${count} 体のキャラクターを完全に削除しますか？`,
     emptyTrashCannotUndo: "この操作は取り消せません。",
+    charMetaUnreadable: "キャラクターメモとライブラリのサムネイルは、このバージョンでは編集できない形式で保存されています。変更はありません。",
     backupLoadWorkInProgress: "現在実行中の処理（チャット応答、インポートまたはエクスポート、画像やアセットの追加、クリーンアップ、プラグインリクエスト）があるため、バックアップは読み込まれませんでした。処理が完了するのを待つか停止してから、もう一度お試しください。ページを再読み込みしてもすべての処理が終了します。",
     backupLoadRefusedLine: "別のバックアップは読み込まれませんでした：他の処理がまだ実行中です。",
     backupRestoreLoading: "バックアップを読み込み中...",

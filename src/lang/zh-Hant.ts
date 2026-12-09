@@ -2109,6 +2109,7 @@ export const languageChineseTraditional = {
     "emptyTrashConfirmAll": (count: number) => count === 1 ? `確定要永久刪除垃圾桶中的 1 個角色嗎？` : `確定要永久刪除垃圾桶中的全部 ${count} 個角色嗎？`,
     "emptyTrashConfirmMatching": (count: number) => `確定要永久刪除符合的 ${count} 個角色嗎？`,
     "emptyTrashCannotUndo": "此操作無法復原。",
+    "charMetaUnreadable": "角色備註和資料庫縮圖以此版本無法編輯的格式儲存。未做任何變更。",
     "backupLoadWorkInProgress": "仍有作業正在執行（對話回覆、匯入或匯出、正在新增的圖片或資源、清理作業，或外掛請求），因此未載入備份。請等待其完成或將其停止，然後再試一次。重新載入頁面也會結束所有作業。",
     "backupLoadRefusedLine": "未載入另一個備份：仍有其他作業正在執行。",
     "backupRestoreLoading": "正在載入備份...",

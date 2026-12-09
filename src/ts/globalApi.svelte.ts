@@ -16,6 +16,7 @@ import { ExportCancelledError, type ExportCancelToken } from "./exportCancel";
 import { type Database, defaultSdDataFunc, getDatabase, appVer, getCurrentCharacter, type character, type groupChat, type Chat, appSubVer } from "./storage/database.svelte";
 import { collectPackAssetRefs } from "./themePack/packRefs";
 import { collectLibraryAssetRefs } from "./process/utility/library/libraryRefs";
+import { collectCharMetaAssetRefs } from "./characterMetaRefs";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { checkRisuUpdate } from "./update";
 import { botMakerMode, DBState, LoadingStatusState, selIdState, selectedCharID, ReloadGUIPointer, savingStoppedReason, peerWaitingStatus, frozenSaveKeysStore } from "./stores.svelte";
@@ -2290,6 +2291,8 @@ export function getUncleanablesSync(db: Database, options?:{
     collectPackAssetRefs(db.themePacks, addUncleanable);
     // A skill library record keeps its stored archive the same way, whatever the record's version or shape.
     collectLibraryAssetRefs(db.utilityLibrary, addUncleanable);
+    // The per-character meta's thumbnails are kept the same way: any value shape, whether or not this build reads it.
+    collectCharMetaAssetRefs(db.risutaniumCharMeta, addUncleanable);
     return Array.from(uncleanable);
 }
 

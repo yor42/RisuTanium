@@ -35,7 +35,7 @@ import type { Database } from 'src/ts/storage/database.svelte'
 import { createSaveEncoder } from 'src/ts/storage/store2/saveEncoder'
 import { createClock, seedTree, startStore2, testEnv, type Store2Kit } from 'src/ts/storage/tests/store2SaveKit'
 import { flushConfirming } from './flushConfirmBackend'
-import { PARITY_ASSETS, PARITY_ORPHANS, parityDatabase, parityLoadoutIcons } from './sweepParityFixture'
+import { PARITY_ASSETS, PARITY_ORPHANS, parityCharMetaUnreadable, parityDatabase, parityLoadoutIcons } from './sweepParityFixture'
 
 const DAY = 24 * 60 * 60 * 1000
 const T0 = 1_900_000_000_000
@@ -86,13 +86,23 @@ function expectedKeep(db: Database): string[] {
 describe('the sweep keeps what the boot-time collector keeps', () => {
     test('precondition: the fixture puts every field kind into the collector\'s keep list', () => {
         const kept = new Set(expectedKeep(parityDatabase()))
+        const keptUnreadable = new Set(expectedKeep(parityCharMetaUnreadable()))
         for (const [label, asset] of Object.entries(PARITY_ASSETS)) {
+            if (label === 'charMetaExtra') {
+                expect(kept.has(asset.name), `${label} is named only by the unreadable value`).toBe(false)
+                expect(keptUnreadable.has(asset.name), `${label} (${asset.kind}) is kept by the collector`).toBe(true)
+                continue
+            }
             expect(kept.has(asset.name), `${label} (${asset.kind}) is kept by the collector`).toBe(true)
+            expect(keptUnreadable.has(asset.name), `${label} (${asset.kind}) is kept for the unreadable value`).toBe(true)
         }
     })
 
-    test('guard D4: two passes a day apart delete only the orphans of a stored tree that holds every field kind', async () => {
-        const db = parityDatabase()
+    test.each([
+        ['a readable meta value', parityDatabase],
+        ['a meta value this build cannot read', parityCharMetaUnreadable],
+    ])('guard D4: two passes a day apart delete only the orphans of a stored tree that holds every field kind (%s)', async (_label, build) => {
+        const db = build()
         const keep = expectedKeep(db)
         const clock = createClock()
         const memory = createMemoryBackend()
@@ -286,7 +296,7 @@ describe('G1: every field the collector reads is read by the list derivation', (
         for (const path of [
             '.characters[].image', '.characters[].emotionImages[][]', '.characters[].vits.files.*', '.modules[].icon',
             '.personas[].embeddedModule.assets[][]', '.characterOrder[].imgFile', '.themePacks',
-            '.utilityLibrary',
+            '.utilityLibrary', '.risutaniumCharMeta',
         ]) {
             expect([...reads].some(read => read === path || read.startsWith(path)), path).toBe(true)
         }
