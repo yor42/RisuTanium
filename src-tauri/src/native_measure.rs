@@ -317,6 +317,11 @@ mod on {
         /// Calls of the directory flush.
         dir_syncs: Cell<u64>,
         renames: Cell<u64>,
+        /// Writeback kicks issued by the held routine.
+        kicks: Cell<u64>,
+        /// Whether the held routine may run (`RealOps` still decides whether the
+        /// platform can kick).
+        held: bool,
         /// Every step with its path, kept only when a test asks for it.
         trace: Option<RefCell<Vec<(&'static str, PathBuf)>>>,
     }
@@ -329,6 +334,8 @@ mod on {
                 file_syncs: Cell::new(0),
                 dir_syncs: Cell::new(0),
                 renames: Cell::new(0),
+                kicks: Cell::new(0),
+                held: false,
                 trace: None,
             }
         }
@@ -336,6 +343,12 @@ mod on {
         /// As `new`, and every step is recorded for `steps`.
         pub(crate) fn traced(timing: &'a Timing) -> PutOps<'a> {
             PutOps { trace: Some(RefCell::new(Vec::new())), ..PutOps::new(timing) }
+        }
+
+        /// Lets the held routine run on this ops (the release routine).
+        pub(crate) fn held(mut self) -> PutOps<'a> {
+            self.held = true;
+            self
         }
 
         fn note(&self, step: &'static str, path: &Path) {
@@ -401,6 +414,30 @@ mod on {
         fn temp_name(&self) -> String {
             RealOps.temp_name()
         }
+        fn writeback_kicks(&self) -> bool {
+            self.held && RealOps.writeback_kicks()
+        }
+        fn disable_writeback_kicks(&self) {
+            RealOps.disable_writeback_kicks()
+        }
+        fn create_held(&self, temp: &Path, bytes: &[u8]) -> io::Result<std::fs::File> {
+            self.note("create_held", temp);
+            let mut file = self.timed(Stage::Create, || OpenOptions::new().write(true).create_new(true).open(temp))?;
+            self.timed(Stage::Write, || file.write_all(bytes))?;
+            Ok(file)
+        }
+        fn kick_writeback(&self, file: &std::fs::File, path: &Path) -> io::Result<()> {
+            self.note("kick", path);
+            self.kicks.set(self.kicks.get() + 1);
+            RealOps.kick_writeback(file, path)
+        }
+        fn sync_held(&self, files: &[crate::writeback::HeldTemp]) -> Vec<io::Result<()>> {
+            if let Some(first) = files.first() {
+                self.note("sync_held", &first.temp);
+            }
+            self.file_syncs.set(self.file_syncs.get() + files.len() as u64);
+            self.timed(Stage::Sync, || RealOps.sync_held(files))
+        }
     }
 
     /// One `write_durable` put on timed operations: the same key checks and the
@@ -442,10 +479,43 @@ mod on {
         pub(crate) renames: u64,
     }
 
+    /// Which routine a batch call runs. `Held` is the release routine (held temps,
+    /// kick, one flush per file, one directory flush per batch); `Step2` keeps the
+    /// per-file flush with one directory flush per batch; `Step1` also flushes the
+    /// directory per unit.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(crate) enum PutRoutine {
+        Step1,
+        Step2,
+        Held,
+    }
+
     /// Whether `put_batch` runs the Step 1 reference routine (one flush of the
     /// directory per unit) instead of the batch routine. Off at start and after
     /// every restart; only `measure_put_step1` changes it.
     static STEP1: AtomicBool = AtomicBool::new(false);
+    /// Whether `put_batch` runs the Step 2 routine instead of the held routine, for
+    /// an A/B read on the same build. Off at start and after every restart; only
+    /// `measure_put_step2` changes it.
+    static STEP2: AtomicBool = AtomicBool::new(false);
+
+    pub(crate) fn put_step2_set(enabled: bool) {
+        STEP2.store(enabled, Ordering::SeqCst);
+    }
+
+    pub(crate) fn put_step2_enabled() -> bool {
+        STEP2.load(Ordering::SeqCst)
+    }
+
+    fn put_routine() -> PutRoutine {
+        if put_step1_enabled() {
+            PutRoutine::Step1
+        } else if put_step2_enabled() {
+            PutRoutine::Step2
+        } else {
+            PutRoutine::Held
+        }
+    }
 
     pub(crate) fn put_step1_set(enabled: bool) {
         STEP1.store(enabled, Ordering::SeqCst);
@@ -476,7 +546,7 @@ mod on {
         body: &str,
         traced: bool,
     ) -> Result<BatchRun, String> {
-        put_batch_routine(timing, batches, base, body, traced, false)
+        put_batch_routine(timing, batches, base, body, traced, PutRoutine::Step2)
     }
 
     /// As `put_batch_into`; `step1` runs the Step 1 reference routine on the same
@@ -488,11 +558,12 @@ mod on {
         base: &Path,
         body: &str,
         traced: bool,
-        step1: bool,
+        routine: PutRoutine,
     ) -> Result<BatchRun, String> {
         let ops = if traced { PutOps::traced(timing) } else { PutOps::new(timing) };
+        let ops = if routine == PutRoutine::Held { ops.held() } else { ops };
         let started = Instant::now();
-        let outcomes = if step1 {
+        let outcomes = if routine == PutRoutine::Step1 {
             crate::store2_put_batch::put_store2_units_per_file(&ops, base, body)?
         } else {
             crate::store2_put_batch::put_store2_units_core(&ops, base, body)?
@@ -514,6 +585,7 @@ mod on {
             "fileSyncs": ops.file_syncs.get(),
             "dirSyncs": ops.dir_syncs.get(),
             "renames": ops.renames.get(),
+            "kicks": ops.kicks.get(),
             "wallUs": micros(wall_ns),
         }));
         Ok(BatchRun {
@@ -526,7 +598,7 @@ mod on {
     }
 
     pub(crate) fn put_batch(base: &Path, body: &str) -> Result<Vec<UnitOutcome>, String> {
-        put_batch_routine(&PUT_TIMING, &PUT_BATCHES, base, body, false, put_step1_enabled()).map(|run| run.outcomes)
+        put_batch_routine(&PUT_TIMING, &PUT_BATCHES, base, body, false, put_routine()).map(|run| run.outcomes)
     }
 
     /// One `write_chunk` call on timed operations: the same key rules, decode and
@@ -593,6 +665,7 @@ mod on {
             status["batches"] = json!({ "total": batches.total, "rows": batches.rows.iter().cloned().collect::<Vec<Value>>() });
         }
         status["step1"] = json!(put_step1_enabled());
+        status["step2"] = json!(put_step2_enabled());
         status["command"] = json!({
             "n": PUT_COMMAND.count.load(Ordering::Relaxed),
             "us": micros(PUT_COMMAND.ns.load(Ordering::Relaxed)),
@@ -1091,6 +1164,36 @@ mod on {
         }
 
         #[test]
+        fn the_default_routine_is_the_held_one_and_the_step_switches_select_the_others() {
+            let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+            put_reset();
+            put_step1_set(false);
+            put_step2_set(false);
+            assert_eq!(put_routine(), PutRoutine::Held);
+            put_step2_set(true);
+            assert_eq!(put_routine(), PutRoutine::Step2);
+            assert_eq!(put_status()["step2"], json!(true));
+            put_step1_set(true);
+            assert_eq!(put_routine(), PutRoutine::Step1);
+            put_step1_set(false);
+            put_step2_set(false);
+
+            // The held routine on the real platform: one file flush per unit and one
+            // directory flush per batch either way; kicks only where they exist.
+            let units: [(&str, &[u8]); 3] = [("store2/a", b"AAA"), ("store2/b", b"BBB"), ("store2/c", b"CCC")];
+            let dir = std::env::temp_dir().join(format!("risu-measure-{}", uuid::Uuid::new_v4().simple()));
+            std::fs::create_dir_all(dir.join("store2")).unwrap();
+            let run = put_batch_routine(&PUT_TIMING, &PUT_BATCHES, &dir, &step1_body(&units), true, PutRoutine::Held).unwrap();
+            assert_eq!(run.outcomes, vec![UnitOutcome::Written(true), UnitOutcome::Written(true), UnitOutcome::Written(true)]);
+            assert_eq!((run.file_syncs, run.dir_syncs, run.renames), (3, 1, 3));
+            let kicked = run.steps.iter().filter(|(step, _)| *step == "kick").count();
+            let expected = if crate::writeback::kicks_usable() { 3 } else { 0 };
+            assert!(kicked == expected || kicked == 1, "kicks {kicked}");
+            put_reset();
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[test]
         fn the_step1_switch_selects_the_per_file_routine_and_shows_in_the_status() {
             let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
             let units: [(&str, &[u8]); 3] = [("store2/a", b"AAA"), ("store2/b", b"BBB"), ("store2/c", b"CCC")];
@@ -1163,6 +1266,19 @@ const STEP1_MARKER: &str = "risu-measure-put-step1";
 pub async fn measure_put_step1(enabled: bool) -> Value {
     put_step1_set(enabled);
     serde_json::json!({ "step1": put_step1_enabled(), "marker": STEP1_MARKER, "command": "measure_put_step1" })
+}
+
+#[cfg(feature = "measure")]
+const STEP2_MARKER: &str = "risu-measure-put-step2";
+
+/// Switches `put_store2_units_b64` between the held routine (off, the default, the
+/// release routine) and the Step 2 routine (on), for an A/B read on one build.
+/// Registered only in a measurement build.
+#[cfg(feature = "measure")]
+#[tauri::command]
+pub async fn measure_put_step2(enabled: bool) -> Value {
+    put_step2_set(enabled);
+    serde_json::json!({ "step2": put_step2_enabled(), "marker": STEP2_MARKER, "command": "measure_put_step2" })
 }
 
 #[cfg(all(test, not(feature = "measure")))]

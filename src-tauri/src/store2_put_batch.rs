@@ -1,5 +1,15 @@
 //! `put_store2_units_b64`: writes many framed store2 units in one call.
 //!
+//! On Linux and Android the release routine is the held-temp routine
+//! (`commit_held`): every temp is written unflushed and kept open, each gets a
+//! writeback kick, every file is flushed (one checked fsync per file, concurrently),
+//! and only then do the renames run, each behind a second present check, followed
+//! by the directory flushes. A failure before the first rename answers `Failed`
+//! for every unit, with the cause of the lowest failing unit, and leaves no
+//! rename and no temp. A kick that reports itself unavailable switches this and
+//! every later batch to the Step 2 routine below. Windows and macOS always run
+//! Step 2.
+//!
 //! The batch routine (Step 2) stages the units one after the other: a fail-closed
 //! present check, the missing directories, a temp file written and flushed
 //! (`create_synced`), and the rename. The loop stops at the first unit that does
@@ -29,6 +39,7 @@
 
 use crate::asset_batch::{decode_b64_body, parse_frames, Frame};
 use crate::durable_write::{rename_with_retry, resolve_key, FileOps};
+use crate::writeback::{kick_is_unavailable, HeldTemp};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::io;
@@ -40,7 +51,7 @@ pub(crate) const STORE2_PUT_BATCH_MAX_UNITS: usize = 256;
 const STORE2_PREFIX: &str = "store2/";
 
 /// What happened to one unit of a batch.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum UnitOutcome {
     /// Written. The flag is whether every directory flush after the rename succeeded.
     Written(bool),
@@ -48,7 +59,8 @@ pub(crate) enum UnitOutcome {
     Exists,
     /// The unit could not be checked or written.
     Failed(String),
-    /// Never started: an earlier unit was `Exists` or `Failed`. An unflushed unit does
+    /// Never started: an earlier unit was `Exists` or `Failed` (the held routine
+    /// answers `Failed` for those instead). An unflushed unit does
     /// not stop the batch in the Step 2 routine; only the measurement reference routine
     /// stops there.
     Skipped,
@@ -92,6 +104,27 @@ fn missing_ancestors(dir: &Path) -> Vec<PathBuf> {
     missing
 }
 
+/// Creates the parent directory of `target` and any missing ancestor, noting in
+/// `created` the directories this batch brought into being (outermost first, each
+/// once). A directory counts as created when it exists now and did not before,
+/// even if the call failed part-way.
+fn make_directory<'t, O: FileOps>(ops: &O, target: &'t Path, created: &mut Vec<PathBuf>) -> Result<&'t Path, String> {
+    let Some(directory) = target.parent() else {
+        return Err("the target has no parent directory".to_string());
+    };
+    let missing = missing_ancestors(directory);
+    let made = ops.create_dir_all(directory);
+    for dir in missing {
+        if dir.exists() && !created.contains(&dir) {
+            created.push(dir);
+        }
+    }
+    match made {
+        Ok(()) => Ok(directory),
+        Err(error) => Err(format!("failed to create {}: {}", directory.display(), error)),
+    }
+}
+
 /// One unit up to its rename: present check, directories, temp written and
 /// flushed, rename. No directory flush happens here. `created` collects the
 /// directories this batch brought into being, outermost first and each once.
@@ -108,21 +141,10 @@ fn stage_unit<O: FileOps>(
         Err(error) => return Staged::Failed(format!("failed to check {}: {}", key, error)),
         Ok(false) => {}
     }
-    let Some(directory) = target.parent() else {
-        return Staged::Failed("the target has no parent directory".to_string());
+    let directory = match make_directory(ops, target, created) {
+        Ok(directory) => directory,
+        Err(message) => return Staged::Failed(message),
     };
-    let missing = missing_ancestors(directory);
-    let made = ops.create_dir_all(directory);
-    // A directory counts as created by this batch when it exists now and did not
-    // before, even if the call failed part-way.
-    for dir in missing {
-        if dir.exists() && !created.contains(&dir) {
-            created.push(dir);
-        }
-    }
-    if let Err(error) = made {
-        return Staged::Failed(format!("failed to create {}: {}", directory.display(), error));
-    }
     let temp = directory.join(ops.temp_name());
     if let Err(error) = ops.create_synced(&temp, bytes) {
         // An existing temp is not this call's file and is left alone.
@@ -179,7 +201,11 @@ fn prepare_batch(base: &Path, body: &str) -> Result<Batch, String> {
 /// flush order and the outcome list live only here, so a timed run (the same
 /// routine on timed operations) cannot skip them.
 pub(crate) fn put_store2_units_core<O: FileOps>(ops: &O, base: &Path, body: &str) -> Result<Vec<UnitOutcome>, String> {
-    let Batch { bytes, frames, targets } = prepare_batch(base, body)?;
+    let batch = prepare_batch(base, body)?;
+    if ops.writeback_kicks() {
+        return Ok(commit_held(ops, &batch));
+    }
+    let Batch { bytes, frames, targets } = batch;
     let mut outcomes: Vec<UnitOutcome> = Vec::with_capacity(frames.len());
     // The renamed units (index into `outcomes`) with the directory each went into.
     let mut renamed: Vec<(usize, PathBuf)> = Vec::new();
@@ -203,12 +229,19 @@ pub(crate) fn put_store2_units_core<O: FileOps>(ops: &O, base: &Path, body: &str
         outcomes.push(outcome);
     }
 
-    // Nothing renamed means no name to make durable. Otherwise every owed flush
-    // runs, in order, even after one failed, and only then the list is returned.
+    flush_owed(ops, &renamed, &created, &mut outcomes);
+    Ok(outcomes)
+}
+
+/// The directory flushes a batch owes after its renames. Nothing renamed means no
+/// name to make durable. Otherwise every owed flush runs, in order, even after one
+/// failed, and only then the outcomes are settled: a renamed unit is `Written(true)`
+/// only when every flush covering its name succeeded.
+fn flush_owed<O: FileOps>(ops: &O, renamed: &[(usize, PathBuf)], created: &[PathBuf], outcomes: &mut [UnitOutcome]) {
     if !renamed.is_empty() {
         let mut unflushed = vec![false; outcomes.len()];
         let mut directories: Vec<&PathBuf> = Vec::new();
-        for (_, directory) in &renamed {
+        for (_, directory) in renamed {
             if !directories.contains(&directory) {
                 directories.push(directory);
             }
@@ -216,18 +249,18 @@ pub(crate) fn put_store2_units_core<O: FileOps>(ops: &O, base: &Path, body: &str
         for directory in directories {
             if let Err(error) = ops.sync_dir(directory) {
                 eprintln!("directory flush after rename failed for {}: {}", directory.display(), error);
-                for (unit, unit_dir) in &renamed {
+                for (unit, unit_dir) in renamed {
                     if unit_dir == directory {
                         unflushed[*unit] = true;
                     }
                 }
             }
         }
-        for dir in &created {
+        for dir in created {
             if let Some(parent) = dir.parent() {
                 if let Err(error) = ops.sync_dir(parent) {
                     eprintln!("directory flush for a new directory failed for {}: {}", parent.display(), error);
-                    for (unit, unit_dir) in &renamed {
+                    for (unit, unit_dir) in renamed {
                         if unit_dir.starts_with(dir) {
                             unflushed[*unit] = true;
                         }
@@ -235,11 +268,153 @@ pub(crate) fn put_store2_units_core<O: FileOps>(ops: &O, base: &Path, body: &str
                 }
             }
         }
-        for (unit, _) in &renamed {
+        for (unit, _) in renamed {
             outcomes[*unit] = UnitOutcome::Written(!unflushed[*unit]);
         }
     }
-    Ok(outcomes)
+}
+
+/// The outcome list for a failure before any rename: unit `k` gets `own`, every
+/// other unit `Failed` with the same cause, because no unit of this call is on
+/// disk under its final name and the page's first-outcome scan must carry unit
+/// `k`'s cause.
+fn failed_before_renames(count: usize, k: usize, own: UnitOutcome, cause: &str) -> Vec<UnitOutcome> {
+    let mut outcomes: Vec<UnitOutcome> = (0..count).map(|_| UnitOutcome::Failed(cause.to_string())).collect();
+    outcomes[k] = own;
+    outcomes
+}
+
+/// Closes every held descriptor, then removes every temp from `from` on.
+fn drop_temps<O: FileOps>(ops: &O, temps: &mut Vec<HeldTemp>, from: usize) {
+    let paths: Vec<PathBuf> = temps[from..].iter().map(|held| held.temp.clone()).collect();
+    temps.truncate(from);
+    for path in paths {
+        let _ = ops.remove(&path);
+    }
+}
+
+/// The held-temp routine (every caller where the kick is usable). Per batch:
+/// 1. every unit in order: present check, directories, temp written without a
+///    flush and kept open;
+/// 2. a writeback kick on each held file, result checked (`ENOSYS`, `EPERM` or an
+///    unresolved symbol ends the kicks of this batch and every later batch runs
+///    the plain routine; any other kick error fails the batch);
+/// 3. one flush per held file, every result checked (the set may run
+///    concurrently, `FileOps::sync_held`);
+/// 4. only then the renames, each behind a second present check, and the
+///    directory flushes the batch owes.
+/// A name is therefore never made before every file of the batch is flushed, and a
+/// failure before step 4 leaves no final name and no temp. A failure at unit k
+/// during the renames keeps the renamed prefix, as the plain routine does.
+fn commit_held<O: FileOps>(ops: &O, batch: &Batch) -> Vec<UnitOutcome> {
+    let Batch { bytes, frames, targets } = batch;
+    let count = frames.len();
+    let mut temps: Vec<HeldTemp> = Vec::with_capacity(count);
+    let mut created: Vec<PathBuf> = Vec::new();
+
+    // 1. Stage.
+    for (at, (frame, target)) in frames.iter().zip(targets).enumerate() {
+        match ops.is_file(target) {
+            Ok(true) => {
+                let cause = format!("{} already exists", frame.key);
+                drop_temps(ops, &mut temps, 0);
+                return failed_before_renames(count, at, UnitOutcome::Exists, &cause);
+            }
+            Err(error) => {
+                let cause = format!("failed to check {}: {}", frame.key, error);
+                drop_temps(ops, &mut temps, 0);
+                return failed_before_renames(count, at, UnitOutcome::Failed(cause.clone()), &cause);
+            }
+            Ok(false) => {}
+        }
+        let directory = match make_directory(ops, target, &mut created) {
+            Ok(directory) => directory,
+            Err(cause) => {
+                drop_temps(ops, &mut temps, 0);
+                return failed_before_renames(count, at, UnitOutcome::Failed(cause.clone()), &cause);
+            }
+        };
+        let temp = directory.join(ops.temp_name());
+        match ops.create_held(&temp, &bytes[frame.start..frame.end]) {
+            Ok(file) => temps.push(HeldTemp { temp, file }),
+            Err(error) => {
+                // An existing temp is not this call's file and is left alone.
+                if error.kind() != io::ErrorKind::AlreadyExists {
+                    let _ = ops.remove(&temp);
+                }
+                let cause = format!("failed to write {}: {}", temp.display(), error);
+                drop_temps(ops, &mut temps, 0);
+                return failed_before_renames(count, at, UnitOutcome::Failed(cause.clone()), &cause);
+            }
+        }
+    }
+
+    // 2. Kick.
+    for (at, held) in temps.iter().enumerate() {
+        match ops.kick_writeback(&held.file, &held.temp) {
+            Ok(()) => {}
+            Err(error) if kick_is_unavailable(&error) => {
+                ops.disable_writeback_kicks();
+                break;
+            }
+            Err(error) => {
+                let cause = format!("writeback kick of {} failed: {}", held.temp.display(), error);
+                drop_temps(ops, &mut temps, 0);
+                return failed_before_renames(count, at, UnitOutcome::Failed(cause.clone()), &cause);
+            }
+        }
+    }
+
+    // 3. Flush every file; every result is checked, the lowest failing index names the cause.
+    let results = ops.sync_held(&temps);
+    if results.len() != temps.len() {
+        let cause = format!("the sync set returned {} results for {} files", results.len(), temps.len());
+        drop_temps(ops, &mut temps, 0);
+        return failed_before_renames(count, 0, UnitOutcome::Failed(cause.clone()), &cause);
+    }
+    if let Some((at, error)) = results.iter().enumerate().find_map(|(at, result)| result.as_ref().err().map(|error| (at, error))) {
+        let cause = format!("failed to flush {}: {}", temps[at].temp.display(), error);
+        drop_temps(ops, &mut temps, 0);
+        return failed_before_renames(count, at, UnitOutcome::Failed(cause.clone()), &cause);
+    }
+
+    // 4. Renames. The descriptors are closed first.
+    let named: Vec<PathBuf> = temps.iter().map(|held| held.temp.clone()).collect();
+    temps.clear();
+    let mut outcomes: Vec<UnitOutcome> = Vec::with_capacity(count);
+    let mut renamed: Vec<(usize, PathBuf)> = Vec::new();
+    let mut stopped_at: Option<usize> = None;
+    for (at, (frame, target)) in frames.iter().zip(targets).enumerate() {
+        let temp = &named[at];
+        let outcome = match ops.is_file(target) {
+            Ok(true) => UnitOutcome::Exists,
+            Err(error) => UnitOutcome::Failed(format!("failed to check {}: {}", frame.key, error)),
+            Ok(false) => match rename_with_retry(ops, temp, target) {
+                Ok(()) => {
+                    renamed.push((at, target.parent().map(Path::to_path_buf).unwrap_or_default()));
+                    UnitOutcome::Written(true)
+                }
+                Err(error) => UnitOutcome::Failed(format!("failed to rename {} to {}: {}", temp.display(), target.display(), error)),
+            },
+        };
+        let stop = !matches!(outcome, UnitOutcome::Written(_));
+        outcomes.push(outcome);
+        if stop {
+            stopped_at = Some(at);
+            break;
+        }
+    }
+    if let Some(at) = stopped_at {
+        // This unit's temp and every later one are still unrenamed temps.
+        for temp in &named[at..] {
+            let _ = ops.remove(temp);
+        }
+        while outcomes.len() < count {
+            outcomes.push(UnitOutcome::Failed("not renamed".to_string()));
+        }
+    }
+    flush_owed(ops, &renamed, &created, &mut outcomes);
+    outcomes
 }
 
 /// The Step 1 routine, kept in measurement builds as the reference the Step 2
@@ -287,7 +462,7 @@ pub(crate) fn run_put_batch(base: &Path, body: &str) -> Result<Value, String> {
     }
 }
 
-/// The release command's work on any file operations: the Step 2 core and the JSON
+/// The release command's work on any file operations: the batch core (held on Linux and Android, else Step 2) and the JSON
 /// reply. `run_put_batch` calls it with the real file system in a release build, so
 /// a test on injected operations covers the routine the command runs.
 #[cfg(any(not(feature = "measure"), test))]
@@ -300,13 +475,15 @@ pub(crate) fn run_put_batch_on<O: FileOps>(ops: &O, base: &Path, body: &str) -> 
 mod tests {
     use super::*;
     use crate::durable_write::{write_durable_with, RealOps};
+    use crate::writeback::HeldTemp;
     use base64::{engine::general_purpose, Engine};
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::fs;
     use std::io;
     use std::path::PathBuf;
 
     const CASES: &str = include_str!("../../src/ts/storage/tests/store2PutBatchCases.json");
+    const HELD_CASES: &str = include_str!("../../src/ts/storage/tests/store2PutBatchHeldCases.json");
 
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("risu-store2-batch-{}-{}", name, uuid::Uuid::new_v4().simple()));
@@ -334,11 +511,47 @@ mod tests {
         fail_dir: Option<PathBuf>,
         steps: RefCell<Vec<&'static str>>,
         paths: RefCell<Vec<PathBuf>>,
+        /// Runs the held routine (`writeback_kicks` is true) until a kick says it
+        /// is unavailable.
+        held: bool,
+        kicks_off: Cell<bool>,
+        /// The errno an injected kick fault returns; 0 returns `ErrorKind::Unsupported`
+        /// (the kick symbol is missing).
+        kick_errno: i32,
+        /// Which file of the set the injected `sync_held` fault fails (the last
+        /// when `None`).
+        sync_fail_at: Option<usize>,
+        /// Further indices the injected `sync_held` fault also fails.
+        sync_fail_more: Vec<usize>,
+        /// Plants this file at the target of the nth `is_file` (counting from 1)
+        /// right before answering, as a writer racing the batch would.
+        plant_at_is_file: Option<(usize, PathBuf)>,
+        /// A `sync_held` that returns one result too few.
+        short_sync_set: bool,
     }
 
     impl Faulty {
         fn new() -> Self {
-            Faulty { fail: None, fail_dir: None, steps: RefCell::new(Vec::new()), paths: RefCell::new(Vec::new()) }
+            Faulty {
+                fail: None,
+                fail_dir: None,
+                steps: RefCell::new(Vec::new()),
+                paths: RefCell::new(Vec::new()),
+                held: false,
+                kicks_off: Cell::new(false),
+                kick_errno: 5,
+                sync_fail_at: None,
+                sync_fail_more: Vec::new(),
+                plant_at_is_file: None,
+                short_sync_set: false,
+            }
+        }
+        /// The held routine, with one injected fault.
+        fn held_failing(step: &'static str, nth: usize) -> Self {
+            Faulty { fail: Some((step, nth)), held: true, ..Faulty::new() }
+        }
+        fn held() -> Self {
+            Faulty { held: true, ..Faulty::new() }
         }
         fn failing(step: &'static str, nth: usize) -> Self {
             Faulty { fail: Some((step, nth)), ..Faulty::new() }
@@ -346,6 +559,16 @@ mod tests {
         /// Every `sync_dir` of exactly `dir` fails.
         fn failing_dir(dir: PathBuf) -> Self {
             Faulty { fail_dir: Some(dir), ..Faulty::new() }
+        }
+        /// The temp paths `create_held` was given, in creation (and so set) order.
+        fn temps_named(&self) -> Vec<String> {
+            self.paths
+                .borrow()
+                .iter()
+                .zip(self.steps.borrow().iter())
+                .filter(|(_, step)| **step == "create_held")
+                .map(|(path, _)| path.display().to_string())
+                .collect()
         }
         fn note(&self, step: &'static str, path: &Path) {
             self.steps.borrow_mut().push(step);
@@ -440,7 +663,52 @@ mod tests {
             if self.hit("is_file", path) {
                 return Err(io::Error::new(io::ErrorKind::PermissionDenied, "metadata refused"));
             }
+            if let Some((nth, planted)) = &self.plant_at_is_file {
+                if self.count("is_file") == *nth {
+                    fs::write(planted, b"PLANTED").unwrap();
+                }
+            }
             RealOps.is_file(path)
+        }
+        fn writeback_kicks(&self) -> bool {
+            self.held && !self.kicks_off.get()
+        }
+        fn disable_writeback_kicks(&self) {
+            self.kicks_off.set(true);
+        }
+        fn create_held(&self, temp: &Path, bytes: &[u8]) -> io::Result<fs::File> {
+            if self.hit("create_held", temp) {
+                // A cut temp file is left behind, as a full disk leaves one.
+                let _ = crate::writeback::create_held(temp, &bytes[..bytes.len() / 2]);
+                return Err(Self::fault());
+            }
+            crate::writeback::create_held(temp, bytes)
+        }
+        fn kick_writeback(&self, _file: &fs::File, path: &Path) -> io::Result<()> {
+            if self.hit("kick", path) {
+                if self.kick_errno == 0 {
+                    return Err(io::Error::from(io::ErrorKind::Unsupported));
+                }
+                return Err(io::Error::from_raw_os_error(self.kick_errno));
+            }
+            Ok(())
+        }
+        fn sync_held(&self, files: &[HeldTemp]) -> Vec<io::Result<()>> {
+            let failing = self.hit("sync_held", files.first().map(|held| held.temp.as_path()).unwrap_or(Path::new("")));
+            let at = self.sync_fail_at.unwrap_or(files.len().saturating_sub(1));
+            let mut targets: Vec<PathBuf> = files.get(at).map(|held| held.temp.clone()).into_iter().collect();
+            targets.extend(self.sync_fail_more.iter().filter_map(|more| files.get(*more)).map(|held| held.temp.clone()));
+            let mut results = crate::writeback::sync_concurrently(files, |held| {
+                if failing && targets.contains(&held.temp) {
+                    Err(Self::fault())
+                } else {
+                    held.file.sync_all()
+                }
+            });
+            if self.short_sync_set {
+                results.pop();
+            }
+            results
         }
     }
 
@@ -576,7 +844,12 @@ mod tests {
         let base = with_store2("r5m");
         fs::write(base.join("store2/b"), b"OLD").unwrap();
         crate::native_measure::put_reset();
-        let reply = run_put_batch(&base, &body_of(&THREE)).unwrap();
+        // The default measured routine is the held one on Linux and Android; this
+        // test is about the Step 2 reply shape, so it selects Step 2 explicitly.
+        crate::native_measure::put_step2_set(true);
+        let reply = run_put_batch(&base, &body_of(&THREE));
+        crate::native_measure::put_step2_set(false);
+        let reply = reply.unwrap();
         assert_eq!(
             reply,
             json!([{ "k": "ok", "flushed": true }, { "k": "exists" }, { "k": "skipped" }])
@@ -795,9 +1068,19 @@ mod tests {
     fn check_fixture_with(
         mode: &str,
         routine: impl Fn(&Faulty, &Path, &[(&str, &[u8])]) -> Vec<UnitOutcome>,
+        inspect: impl FnMut(&Value, &[(String, String)], &[UnitOutcome]),
+    ) -> usize {
+        check_fixture_in(CASES, mode, routine, inspect)
+    }
+
+    /// As `check_fixture_with`, reading the entries from the fixture text `text`.
+    fn check_fixture_in(
+        text: &str,
+        mode: &str,
+        routine: impl Fn(&Faulty, &Path, &[(&str, &[u8])]) -> Vec<UnitOutcome>,
         mut inspect: impl FnMut(&Value, &[(String, String)], &[UnitOutcome]),
     ) -> usize {
-        let fixture: Value = serde_json::from_str(CASES).expect("the shared cases are JSON");
+        let fixture: Value = serde_json::from_str(text).expect("the shared cases are JSON");
         let entries = fixture["stepTraces"]["entries"].as_array().expect("a stepTraces entries list");
         let mut checked = 0;
         for entry in entries.iter().filter(|entry| entry["mode"] == mode) {
@@ -819,10 +1102,23 @@ mod tests {
                         "sync_dir" => "sync_dir",
                         "rename" => "rename",
                         "is_file" => "is_file",
+                        "create_held" => "create_held",
+                        "kick" => "kick",
+                        "sync_held" => "sync_held",
                         other => panic!("{name}: no fault step {other}"),
                     };
-                    Faulty::failing(step, fault["nth"].as_u64().unwrap() as usize)
+                    let mut ops = if mode == "held" {
+                        Faulty::held_failing(step, fault["nth"].as_u64().unwrap() as usize)
+                    } else {
+                        Faulty::failing(step, fault["nth"].as_u64().unwrap() as usize)
+                    };
+                    if let Some(errno) = fault.get("errno").and_then(Value::as_i64) {
+                        ops.kick_errno = errno as i32;
+                    }
+                    ops.sync_fail_at = fault.get("index").and_then(Value::as_u64).map(|at| at as usize);
+                    ops
                 }
+                None if mode == "held" => Faulty::held(),
                 None => Faulty::new(),
             };
             let units: Vec<(&str, &[u8])> = entry["units"]
@@ -986,6 +1282,13 @@ mod tests {
                 }
             }
         }
+        assert_names_synced(name, trace, created);
+    }
+
+    /// The reply-side half of R-CS: every rename has a later `sync_dir` of its
+    /// directory, and every created directory with a rename at or below it a later
+    /// `sync_dir` of its parent.
+    fn assert_names_synced(name: &str, trace: &[(String, String)], created: &[String]) {
         for (at, (op, path)) in trace.iter().enumerate() {
             if op != "rename" {
                 continue;
@@ -1022,6 +1325,200 @@ mod tests {
             });
         }
         assert!(seen >= 15, "{seen}");
+    }
+
+    /// Crash-state enumeration over one trace of the held routine (R-CS for the
+    /// shipped routine). A kick covers nothing; `sync_held` makes durable the data
+    /// of every temp created before it. For every prefix, a final name exists only
+    /// after a rename, so a rename must come after a `sync_held` that follows every
+    /// `create_held` before the rename; the reply half is `assert_names_synced`.
+    fn assert_held_crash_states_safe(name: &str, trace: &[(String, String)], created: &[String]) {
+        let mut created_temps = 0;
+        let mut covered = 0;
+        for (op, path) in trace {
+            match op.as_str() {
+                "create_held" => created_temps += 1,
+                "sync_held" => covered = created_temps,
+                "rename" => assert!(
+                    created_temps > 0 && covered == created_temps,
+                    "{name}: the name {path} appears while {} of {created_temps} held temps are not covered by a flush",
+                    created_temps - covered
+                ),
+                _ => {}
+            }
+        }
+        assert_names_synced(name, trace, created);
+    }
+
+    #[test]
+    fn store2_put_batch_r_s3_the_held_trace_equals_the_fixture_and_every_failure_leaves_the_disk_as_the_plan_says() {
+        let checked = check_fixture_in(
+            HELD_CASES,
+            "held",
+            |ops, base, units| run(ops, base, units).unwrap_or_else(|e| panic!("the fixture batch was refused: {e}")),
+            |entry, trace, _| assert_held_crash_states_safe(entry["name"].as_str().unwrap(), trace, &created_dirs(entry)),
+        );
+        assert!(checked >= 11, "the held fixture lists its cases: {checked}");
+    }
+
+    #[test]
+    fn store2_put_batch_r_s3_a_held_batch_leaves_no_temp_and_no_final_name_unless_it_renamed() {
+        let committed = |fault: Option<(&'static str, usize)>| {
+            let base = with_store2("s3-disk");
+            let ops = match fault {
+                Some((step, nth)) => Faulty::held_failing(step, nth),
+                None => Faulty::held(),
+            };
+            let outcomes = run(&ops, &base, &THREE).unwrap();
+            let names = names_in(&base.join("store2"));
+            let _ = fs::remove_dir_all(&base);
+            (outcomes, names)
+        };
+        let (all, names) = committed(None);
+        assert_eq!(all, vec![UnitOutcome::Written(true); 3]);
+        assert_eq!(names, vec!["a", "b", "c"]);
+        for (step, nth) in [("create_held", 1), ("create_held", 3), ("kick", 1), ("kick", 3), ("sync_held", 1)] {
+            let (outcomes, names) = committed(Some((step, nth)));
+            assert!(outcomes.iter().all(is_error), "{step} {nth}: {outcomes:?}");
+            assert!(names.is_empty(), "{step} {nth}: {names:?}");
+        }
+        // A rename that fails at unit 2 keeps unit 1 and leaves no temp.
+        let (outcomes, names) = committed(Some(("rename", 2)));
+        assert_eq!(outcomes[0], UnitOutcome::Written(true));
+        assert!(is_error(&outcomes[1]) && is_error(&outcomes[2]), "{outcomes:?}");
+        assert_eq!(names, vec!["a"]);
+    }
+
+    #[test]
+    fn store2_put_batch_r_s3_every_failure_before_a_rename_carries_the_cause_of_the_lowest_failing_unit() {
+        let base = with_store2("s3-cause");
+        let mut ops = Faulty::held_failing("sync_held", 1);
+        ops.sync_fail_at = Some(2);
+        ops.sync_fail_more = vec![1];
+        let outcomes = run(&ops, &base, &THREE).unwrap();
+        let messages: Vec<&str> = outcomes
+            .iter()
+            .map(|outcome| match outcome {
+                UnitOutcome::Failed(message) => message.as_str(),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert!(messages[0].contains("injected fault") && messages.iter().all(|m| *m == messages[0]), "{messages:?}");
+        // The cause names the lowest failing file (index 1), not the highest (index 2).
+        assert!(messages[0].contains(&ops.temps_named()[1]), "{messages:?}");
+        let _ = fs::remove_dir_all(&base);
+
+        let base = with_store2("s3-exists");
+        fs::write(base.join("store2/b"), b"OLD").unwrap();
+        let outcomes = run(&Faulty::held(), &base, &THREE).unwrap();
+        assert!(is_error(&outcomes[0]) && outcomes[1] == UnitOutcome::Exists && is_error(&outcomes[2]), "{outcomes:?}");
+        assert_eq!(fs::read(base.join("store2/b")).unwrap(), b"OLD");
+        assert_eq!(names_in(&base.join("store2")), vec!["b"]);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn store2_put_batch_r_s3_a_short_sync_set_fails_the_batch_before_any_rename() {
+        let base = with_store2("s3-short");
+        let mut ops = Faulty::held();
+        ops.short_sync_set = true;
+        let outcomes = run(&ops, &base, &THREE).unwrap();
+        assert!(outcomes.iter().all(is_error), "{outcomes:?}");
+        assert!(names_in(&base.join("store2")).is_empty());
+        assert_eq!(ops.count("rename"), 0);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn store2_put_batch_r_s3_a_kick_that_is_not_available_commits_this_batch_and_later_batches_run_the_plain_routine() {
+        // errno 0 stands for a kick symbol that does not resolve (`Unsupported`).
+        for (errno, nth) in [(38, 1), (1, 1), (0, 1), (38, 2), (1, 3), (0, 2)] {
+            let base = with_store2("s3-fallback");
+            let mut ops = Faulty::held_failing("kick", nth);
+            ops.kick_errno = errno;
+            let first = run(&ops, &base, &THREE).unwrap();
+            assert_eq!(first, vec![UnitOutcome::Written(true); 3], "errno {errno} kick {nth}");
+            assert_eq!(names_in(&base.join("store2")), vec!["a", "b", "c"], "errno {errno} kick {nth}");
+            assert_eq!(ops.count("sync_held"), 1, "the batch kept its per-file flushes");
+            assert_eq!(ops.count("kick"), nth, "the rest of the kicks were skipped");
+            let before = ops.recorded().len();
+            let second = run(&ops, &base, &[("store2/d", b"D"), ("store2/e", b"E")]).unwrap();
+            assert_eq!(second, vec![UnitOutcome::Written(true); 2]);
+            let later: Vec<&str> = ops.recorded()[before..].to_vec();
+            assert_eq!(later, vec!["is_file", "create_synced", "rename", "is_file", "create_synced", "rename", "sync_dir"], "errno {errno} kick {nth}");
+            let _ = fs::remove_dir_all(&base);
+        }
+    }
+
+    #[test]
+    fn store2_put_batch_r_s3_a_target_that_appears_before_its_rename_is_never_overwritten() {
+        // The second present check of unit b (the 5th is_file: 3 staging checks, then
+        // a, b) finds a file a racing writer planted there.
+        let base = with_store2("s3-second-check");
+        let mut ops = Faulty::held();
+        ops.plant_at_is_file = Some((5, base.join("store2/b")));
+        let outcomes = run(&ops, &base, &THREE).unwrap();
+        assert_eq!(outcomes[0], UnitOutcome::Written(true), "{outcomes:?}");
+        assert_eq!(outcomes[1], UnitOutcome::Exists, "{outcomes:?}");
+        assert!(matches!(&outcomes[2], UnitOutcome::Failed(message) if message == "not renamed"), "{outcomes:?}");
+        assert_eq!(fs::read(base.join("store2/b")).unwrap(), b"PLANTED");
+        assert_eq!(names_in(&base.join("store2")), vec!["a", "b"]);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn store2_put_batch_r_s3_units_in_two_directories_are_flushed_once_each_after_the_last_rename() {
+        let base = with_store2("s3-dirs");
+        fs::create_dir_all(base.join("store2/sub")).unwrap();
+        let ops = Faulty::held();
+        let outcomes = run(&ops, &base, &[("store2/a", b"A"), ("store2/sub/b", b"B"), ("store2/c", b"C")]).unwrap();
+        assert_eq!(outcomes, vec![UnitOutcome::Written(true); 3]);
+        let trace = ops.recorded_trace(&base);
+        let dirs: Vec<&str> = trace.iter().filter(|(op, _)| op == "sync_dir").map(|(_, path)| path.as_str()).collect();
+        assert_eq!(dirs, vec!["store2", "store2/sub"]);
+        let last_rename = trace.iter().rposition(|(op, _)| op == "rename").unwrap();
+        let first_dir = trace.iter().position(|(op, _)| op == "sync_dir").unwrap();
+        assert!(first_dir > last_rename);
+        let _ = fs::remove_dir_all(&base);
+
+        // A failed flush of the new directory's parent marks every unit at or below it.
+        let base = scratch("s3-fresh-parent");
+        let ops = Faulty { held: true, ..Faulty::failing_dir(base.clone()) };
+        let outcomes = run(&ops, &base, &[("store2/a", b"A"), ("store2/sub/b", b"B")]).unwrap();
+        assert_eq!(outcomes, vec![UnitOutcome::Written(false); 2]);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn store2_put_batch_r_s3_the_real_ops_run_the_held_routine_only_where_the_kick_exists() {
+        assert_eq!(RealOps.writeback_kicks(), cfg!(any(target_os = "linux", target_os = "android")));
+        // A substitute that does not model the held routine keeps the plain one.
+        assert!(!Faulty::new().writeback_kicks());
+    }
+
+    #[test]
+    fn store2_put_batch_r_cs_the_held_checker_rejects_traces_that_break_the_order() {
+        let step = |op: &str, path: &str| (op.to_string(), path.to_string());
+        let rename_before_flush = vec![
+            step("create_held", "store2/<tmp>"),
+            step("kick", "store2/<tmp>"),
+            step("rename", "store2/a"),
+            step("sync_held", "store2/<tmp>"),
+            step("sync_dir", "store2"),
+        ];
+        let kick_only = vec![step("create_held", "store2/<tmp>"), step("kick", "store2/<tmp>"), step("rename", "store2/a"), step("sync_dir", "store2")];
+        let late_temp = vec![
+            step("create_held", "store2/<tmp>"),
+            step("sync_held", "store2/<tmp>"),
+            step("create_held", "store2/<tmp>"),
+            step("rename", "store2/a"),
+            step("sync_dir", "store2"),
+        ];
+        let no_dir_sync = vec![step("create_held", "store2/<tmp>"), step("sync_held", "store2/<tmp>"), step("rename", "store2/a")];
+        for (name, trace) in [("rename before the flush", &rename_before_flush), ("kick only", &kick_only), ("temp after the flush", &late_temp), ("no directory flush", &no_dir_sync)] {
+            let broken = std::panic::catch_unwind(|| assert_held_crash_states_safe(name, trace, &[]));
+            assert!(broken.is_err(), "{name} must be rejected");
+        }
     }
 
     #[test]

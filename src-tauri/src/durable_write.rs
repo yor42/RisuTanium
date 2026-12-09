@@ -183,6 +183,30 @@ pub trait FileOps {
     fn rename_open(&self, file: &fs::File, from: &Path, to: &Path) -> io::Result<()> {
         rename_open_file(file, from, to)
     }
+    /// Whether the store2 batch routine holds its temps open and kicks writeback
+    /// before the per-file flushes (the held routine). `false` runs the plain
+    /// per-file routine. A substitute keeps the default unless it models the held
+    /// routine.
+    fn writeback_kicks(&self) -> bool {
+        false
+    }
+    /// Records that a kick said it is not available, so later batches run the
+    /// plain routine.
+    fn disable_writeback_kicks(&self) {}
+    /// Creates `temp` (it must not exist), writes `bytes` without any flush and
+    /// keeps it open for the held routine.
+    fn create_held(&self, temp: &Path, bytes: &[u8]) -> io::Result<fs::File> {
+        crate::writeback::create_held(temp, bytes)
+    }
+    /// Starts writeback of `file`; the result is checked by the caller.
+    fn kick_writeback(&self, file: &fs::File, _path: &Path) -> io::Result<()> {
+        crate::writeback::kick(file)
+    }
+    /// Flushes every held file and returns one result per file in input order. The
+    /// caller checks every result.
+    fn sync_held(&self, files: &[crate::writeback::HeldTemp]) -> Vec<io::Result<()>> {
+        crate::writeback::sync_concurrently(files, |held| held.file.sync_all())
+    }
 }
 
 /// A descriptor on a directory of the file system that `FileOps::sync_fs`
@@ -271,6 +295,14 @@ impl FileOps for RealOps {
     fn temp_name(&self) -> String {
         let id = uuid::Uuid::new_v4().simple().to_string();
         format!("risu-write-{}.tmp", &id[..16])
+    }
+
+    fn writeback_kicks(&self) -> bool {
+        crate::writeback::kicks_usable()
+    }
+
+    fn disable_writeback_kicks(&self) {
+        crate::writeback::disable_kicks();
     }
 }
 

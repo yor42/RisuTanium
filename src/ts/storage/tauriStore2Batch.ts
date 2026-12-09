@@ -287,12 +287,13 @@ export function encodeStore2PutFrames(units: readonly UnitBatchEntry[]): Uint8Ar
 
 /**
  * Reads a `put_store2_units_b64` reply for `count` units. Throws unless it is an array of exactly `count` entries of a
- * known kind, in this order: any number of `ok` entries (flushed or not), then at most one `exists` or `error`, then only
- * `skipped`. A unit whose directory flush failed is answered `ok` with `flushed: false` after every rename, so an unflushed
+ * known kind, in this order: any number of `ok` entries (flushed or not), then any number of `exists` or `error` entries
+ * (the held routine reports every unit of a batch it abandoned before its renames as `error`, and the plain routine
+ * reports one), then only `skipped`. A unit whose directory flush failed is answered `ok` with `flushed: false` after every rename, so an unflushed
  * `ok` may be followed by further `ok` entries and by the terminal entry; the caller stops at the first entry that is not
  * `ok` with `flushed: true`. The per-file routine stops at an unflushed unit instead, so `skipped` may also follow an
- * unflushed `ok`. `skipped` with no earlier terminal or unflushed entry, and any non-`skipped` entry once the stop was
- * reached by `exists`, `error` or `skipped`, is refused. An `ok` without a boolean `flushed` is not flushed.
+ * unflushed `ok`. `skipped` with no earlier terminal or unflushed entry, an `ok` after any `exists` or `error`, and any
+ * non-`skipped` entry after a `skipped`, is refused. An `ok` without a boolean `flushed` is not flushed.
  */
 export function parseStore2PutReply(value: unknown, count: number): UnitBatchOutcome[] {
     if (!Array.isArray(value) || value.length !== count) {
@@ -300,6 +301,7 @@ export function parseStore2PutReply(value: unknown, count: number): UnitBatchOut
     }
     const outcomes: UnitBatchOutcome[] = []
     let stopped = false
+    let skipped = false
     let unflushed = false
     for (const entry of value as unknown[]) {
         const item = typeof entry === 'object' && entry !== null ? entry as { k?: unknown, flushed?: unknown, message?: unknown } : {}
@@ -320,7 +322,7 @@ export function parseStore2PutReply(value: unknown, count: number): UnitBatchOut
             default:
                 throw new Error('put_store2_units_b64 returned an unreadable result')
         }
-        if (stopped && outcome.k !== 'skipped') {
+        if ((stopped && outcome.k === 'ok') || (skipped && outcome.k !== 'skipped')) {
             throw new Error('put_store2_units_b64 answered a unit after a stop')
         }
         if (outcome.k === 'skipped' && !stopped && !unflushed) {
@@ -328,6 +330,7 @@ export function parseStore2PutReply(value: unknown, count: number): UnitBatchOut
         }
         if (outcome.k === 'skipped' || outcome.k === 'exists' || outcome.k === 'error') {
             stopped = true
+            skipped = skipped || outcome.k === 'skipped'
         } else if (!outcome.flushed) {
             unflushed = true
         }

@@ -32,6 +32,7 @@ mod store2_gate;
 mod store2_put_batch;
 mod store_keys;
 mod streamed_fetch;
+mod writeback;
 use launch_inputs::LaunchInputs;
 use std::sync::Mutex;
 
@@ -872,6 +873,8 @@ pub fn run() {
             native_measure::measure_put_reset,
             #[cfg(feature = "measure")]
             native_measure::measure_put_step1,
+            #[cfg(feature = "measure")]
+            native_measure::measure_put_step2,
             #[cfg(feature = "measure")]
             measure_bakeoff::measure_bakeoff_run
         ])

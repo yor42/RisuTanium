@@ -22,7 +22,8 @@
 //! recording double.
 
 use crate::durable_write::{FileOps, RealOps};
-use crate::native_measure::{put_batch_routine, BatchRows, Timing, WINDOW};
+use crate::writeback::sync_concurrently;
+use crate::native_measure::{put_batch_routine, BatchRows, PutRoutine, Timing, WINDOW};
 use crate::store2_put_batch::UnitOutcome;
 use serde_json::{json, Value};
 use std::fs::{self, File, OpenOptions};
@@ -38,8 +39,6 @@ const MAX_UNITS: u32 = 64;
 const MAX_BYTES: u32 = 65536;
 /// Total size of the unrelated file the loaded run keeps writing.
 const LOAD_TOTAL_MIB: u64 = 256;
-/// Worker threads of the concurrent fsync arm.
-const WORKERS: usize = 4;
 
 /// `sync_file_range` flags (the same values on every Linux and Android ABI).
 #[cfg_attr(not(unix), allow(dead_code))]
@@ -443,62 +442,6 @@ fn kick_all<K: BakeKernel>(kernel: &K, held: &[Held]) -> Result<(), String> {
     Ok(())
 }
 
-/// Runs `per_file` on every item from worker threads (items distributed by
-/// index) and returns one result per item, in input order. Every worker is joined
-/// before it returns. A worker that cannot be started, or that panics, leaves
-/// failed results for its items. The caller must check every result.
-pub(crate) fn sync_concurrently<T: Sync>(items: &[T], per_file: impl Fn(&T) -> io::Result<()> + Sync) -> Vec<io::Result<()>> {
-    sync_concurrently_with(items, per_file, WORKERS, None)
-}
-
-/// `sync_concurrently` with the worker count given and, for a test, one worker
-/// whose start is refused.
-fn sync_concurrently_with<T: Sync>(
-    items: &[T],
-    per_file: impl Fn(&T) -> io::Result<()> + Sync,
-    workers: usize,
-    refuse_start: Option<usize>,
-) -> Vec<io::Result<()>> {
-    let count = items.len();
-    let workers = workers.max(1).min(count.max(1));
-    let mut slots: Vec<Option<io::Result<()>>> = Vec::with_capacity(count);
-    slots.resize_with(count, || None);
-    let per_file = &per_file;
-    std::thread::scope(|scope| {
-        let mut started = Vec::with_capacity(workers);
-        for worker in 0..workers {
-            let spawned = if refuse_start == Some(worker) {
-                Err(io::Error::new(io::ErrorKind::WouldBlock, "the worker thread was not started"))
-            } else {
-                std::thread::Builder::new().spawn_scoped(scope, move || {
-                    (worker..count).step_by(workers).map(|at| (at, per_file(&items[at]))).collect::<Vec<_>>()
-                })
-            };
-            started.push((worker, spawned));
-        }
-        for (worker, spawned) in started {
-            match spawned {
-                Ok(handle) => {
-                    if let Ok(done) = handle.join() {
-                        for (at, result) in done {
-                            slots[at] = Some(result);
-                        }
-                    }
-                }
-                Err(error) => {
-                    for at in (worker..count).step_by(workers) {
-                        slots[at] = Some(Err(io::Error::new(error.kind(), format!("sync worker not started: {}", error))));
-                    }
-                }
-            }
-        }
-    });
-    slots
-        .into_iter()
-        .map(|slot| slot.unwrap_or_else(|| Err(io::Error::new(io::ErrorKind::Other, "a sync worker ended without a result"))))
-        .collect()
-}
-
 /// The first failed result of a per-file sync set as an error text, and an error
 /// when the set does not hold one result per file.
 fn check_sync_results(results: &[io::Result<()>], held: &[Held]) -> Result<(), String> {
@@ -782,7 +725,7 @@ fn run_with<K: BakeKernel>(
         if matches!(arm, Arm::Step1 | Arm::Step2) {
             let body = frames_body(&made);
             let started = Instant::now();
-            let result = put_batch_routine(&timing, &rows, &scratch.0, &body, false, arm == Arm::Step1);
+            let result = put_batch_routine(&timing, &rows, &scratch.0, &body, false, if arm == Arm::Step1 { PutRoutine::Step1 } else { PutRoutine::Step2 });
             totals.batch_ms.push(millis(started.elapsed()));
             match result {
                 Ok(run) => {
@@ -1153,51 +1096,6 @@ mod tests {
         assert_eq!(flushes, vec!["sync_dir:store2".to_string(), "sync_dir:sub".to_string()]);
         assert!(recorder.first_with("sync_dir:").unwrap() > recorder.last_with("rename:").unwrap());
         let _ = fs::remove_dir_all(&base);
-    }
-
-    #[test]
-    fn sync_concurrently_returns_one_result_per_item_in_input_order() {
-        let items: Vec<usize> = (0..9).collect();
-        let results = sync_concurrently(&items, |_| Ok(()));
-        assert_eq!(results.len(), 9);
-        assert!(results.iter().all(|result| result.is_ok()));
-        assert!(sync_concurrently::<usize>(&[], |_| Ok(())).is_empty());
-        // The result of item i is the one the step returned for item i.
-        let tagged = sync_concurrently(&items, |at| Err(io::Error::from_raw_os_error(*at as i32 + 100)));
-        for (at, result) in tagged.iter().enumerate() {
-            assert_eq!(result.as_ref().unwrap_err().raw_os_error(), Some(at as i32 + 100));
-        }
-    }
-
-    #[test]
-    fn sync_concurrently_reports_an_error_at_exactly_its_index() {
-        let items: Vec<usize> = (0..10).collect();
-        for failing in [9usize, 4, 0] {
-            let results = sync_concurrently(&items, |at| if *at == failing { Err(io::Error::new(io::ErrorKind::Other, "boom")) } else { Ok(()) });
-            let failed: Vec<usize> = results.iter().enumerate().filter(|(_, result)| result.is_err()).map(|(at, _)| at).collect();
-            assert_eq!(failed, vec![failing]);
-        }
-    }
-
-    #[test]
-    fn sync_concurrently_maps_a_refused_worker_start_to_failed_results_and_still_joins_the_rest() {
-        let items: Vec<usize> = (0..10).collect();
-        let calls = AtomicU64::new(0);
-        let results = sync_concurrently_with(
-            &items,
-            |_| {
-                std::thread::sleep(Duration::from_millis(5));
-                calls.fetch_add(1, Ordering::SeqCst);
-                Ok(())
-            },
-            3,
-            Some(1),
-        );
-        assert_eq!(results.len(), 10);
-        let failed: Vec<usize> = results.iter().enumerate().filter(|(_, result)| result.is_err()).map(|(at, _)| at).collect();
-        assert_eq!(failed, vec![1, 4, 7]);
-        // Every worker that did start has finished by the time the call returned.
-        assert_eq!(calls.load(Ordering::SeqCst), 7);
     }
 
     #[test]
