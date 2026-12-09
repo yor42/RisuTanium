@@ -148,6 +148,10 @@ Each PR session runs its own device rows through fresh subagents under a lease a
 
 **Dispatches.** A device or build dispatch that names a pool phone, a port in its range or the build path registers with `lease` (the request id) and `leaseToken` (checked at registration and never stored in the receipt). See [ownership](ownership.md).
 
+## Batching device work per lease (2026-12-09)
+
+Device rows of several tickets that need the same phone are batched into one lease: one APK build, one install, one reset and one `end` for the batch, instead of a campaign per ticket. At most two device tracks run at once (`scheduling.maxDeviceTracks`, 2026-12-09), one per phone.
+
 ## Repeated rows (MC-3768)
 
 Repeated device rows run through guarded scripts or batched commands instead of one model request per step. The screenshots are still checked. The accepted risks are script upkeep and false passes.
