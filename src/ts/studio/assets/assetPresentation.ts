@@ -42,6 +42,14 @@ export function assetRowExt(row: readonly string[]): string {
     return dot === -1 ? '' : path.slice(dot + 1)
 }
 
+/** The macro that places the asset `name` in text, by what the row shows; null for a tile, which has no kind of its own. */
+export function assetTagOf(name: string, shown: AssetShown): string | null {
+    if (shown === 'thumb') return `{{image::${name}}}`
+    if (shown === 'audio') return `{{audio::${name}}}`
+    if (shown === 'video') return `{{video::${name}}}`
+    return null
+}
+
 /** A stored size as text: bytes below 1 KB, then one decimal of KB, MB or GB (1024-based units). */
 export function assetSizeText(bytes: number): string {
     if (bytes < 1024) {

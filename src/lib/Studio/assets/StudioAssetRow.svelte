@@ -9,7 +9,7 @@
 <script lang="ts">
     import { FileIcon, FileMusicIcon } from '@lucide/svelte'
     import { language } from '../../../lang'
-    import { assetSizeText, type AssetShown, type UsedInPort } from '../../../ts/studio/assets/assetPresentation'
+    import { assetSizeText, assetTagOf, type AssetShown, type UsedInPort } from '../../../ts/studio/assets/assetPresentation'
     import StudioAssetMedia from './StudioAssetMedia.svelte'
 
     // One row of a character's asset list. It shows what the list hands it and reports what the person did; every
@@ -49,6 +49,8 @@
         oncommit: (value: string) => string
         ondelete: () => void
         onpreview: () => void
+        onview?: () => void
+        oncopytag?: () => void
         ontoggleexclude: () => void
         onmenutoggle: () => void
         onmenuclose: () => void
@@ -56,7 +58,7 @@
         onselect?: (on: boolean) => void
     }
 
-    let { rowKey, name, ext, shown, size, thumbUrl, mediaUrl, previewing, excludeShown, excluded, editable, menuOpen, renamedFrom, usedIn, moveChoices = [], moveNote, joinNote = null, selecting = false, selected = false, oncommit, ondelete, onpreview, ontoggleexclude, onmenutoggle, onmenuclose, onmove, onselect }: Props = $props()
+    let { rowKey, name, ext, shown, size, thumbUrl, mediaUrl, previewing, excludeShown, excluded, editable, menuOpen, renamedFrom, usedIn, moveChoices = [], moveNote, joinNote = null, selecting = false, selected = false, oncommit, ondelete, onpreview, onview, oncopytag, ontoggleexclude, onmenutoggle, onmenuclose, onmove, onselect }: Props = $props()
 
     // The move choices are shown in place of the menu's own items until the person picks one or closes the menu.
     let moveOpen = $state(false)
@@ -73,6 +75,7 @@
     })
 
     const meta = $derived(typeof size === 'number' ? `${ext} · ${assetSizeText(size)}` : ext)
+    const tag = $derived(assetTagOf(name, shown))
     const playable = $derived(shown === 'audio' || shown === 'video')
 
     function commit(field: HTMLInputElement): void {
@@ -182,6 +185,12 @@
     {/if}
     {#if menuOpen}
         <div role="menu" data-part="studio-row-menu" tabindex="-1" class="flex flex-col rounded-md border border-darkborderc bg-darkbg p-1" onkeydown={onMenuKeydown}>
+            {#if onview}
+                <button type="button" role="menuitem" data-part="studio-asset-menu-view" class={itemClass} onclick={onview}>{language.studioAssetView}</button>
+            {/if}
+            {#if oncopytag && tag !== null}
+                <button type="button" role="menuitem" data-part="studio-asset-menu-copy-tag" class={itemClass} onclick={oncopytag}>{language.studioAssetCopyTag}</button>
+            {/if}
             {#if moveChoices.length > 0}
                 <button type="button" role="menuitem" data-part="studio-asset-menu-move" class={itemClass} aria-expanded={moveOpen} disabled={!editable} onclick={() => { moveOpen = !moveOpen }}>{language.studioAssetMoveToFolder}</button>
                 {#if moveOpen}
