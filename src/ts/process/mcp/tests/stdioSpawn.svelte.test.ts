@@ -1,11 +1,11 @@
 /**
  * The stdio transport of `spawnStdioClient`. The workspace branch speaks the stdio framing of the MCP specification (one
  * message per write, ended by `\n`; one stdout event per line, trimmed) and answers or ignores what a server sends on
- * its own; the module branch keeps today's bytes (MC-175).
+ * its own; the module branch now speaks the same framing (#1455).
  *
  * Real: `spawnStdioClient`, `classifyStdioLine`, `MCPClient`. MOCKED: the shell plugin. Its workspace child is the SDK
- * framed child of `stdioFraming.ts`; its module child takes each write as a whole message, which is what the module
- * branch writes. Nothing here says anything about a native process.
+ * framed child of `stdioFraming.ts`; its "whole" child takes each write as a whole message, like a program that parses bare text,
+ * and the module branch still starts it. Nothing here says anything about a native process.
  *
  * Tests whose title says "passes before and after" pin behaviour that must be preserved.
  */
@@ -159,25 +159,37 @@ describe('the handshake of a spec-compliant stdio server, which never answers a 
         client.destroy()
     })
 
-    test('T63h the module branch keeps its hang on the notification (passes before and after)', async () => {
-        sh.behaviour.framing = 'whole'
-        const pending = spawnStdioClient('stdio:m', 'cmd', [], {})
+    test('T63h the module branch starts against a newline framed program that never answers the notification (reproducer: hung before the fix)', async () => {
+        const client = await spawnStdioClient('stdio:m', 'cmd', [], {})
 
-        expect(await settledState(pending)).toBe('pending')
-        expect(methodsOf(children()[0]).at(-1)).toBe('notifications/initialized')
+        const tools = await client.getToolList()
+
+        expect(tools.map((tool) => tool.name)).toEqual(['real_tool'])
+        expect(methodsOf(children()[0])).toEqual(['ping', 'initialize', 'notifications/initialized', 'tools/list'])
+        client.destroy()
+        expect(children()[0].killed).toBe(1)
     })
 
-    test('T63u the module branch writes each message as bare JSON with no newline (passes before and after)', async () => {
-        sh.behaviour.framing = 'whole'
-        const pending = spawnStdioClient('stdio:m', 'cmd', [], {})
-        await settledState(pending)
+    test('T63u the module branch writes each message as one JSON text and a newline (reproducer: no newline before the fix)', async () => {
+        const client = await spawnStdioClient('stdio:m', 'cmd', [], {})
+        await client.getToolList()
 
         const raw = children()[0].raw
-        expect(raw.length).toBeGreaterThanOrEqual(3)
+        expect(raw.length).toBeGreaterThanOrEqual(4)
         for (const write of raw) {
-            expect(write).toBe(JSON.stringify(JSON.parse(write)))
-            expect(write).not.toContain('\n')
+            expect(write).toBe(JSON.stringify(JSON.parse(write)) + '\n')
         }
+        client.destroy()
+    })
+
+    test('T63x a module program that parses each write as a whole message still starts; the trailing newline is harmless to it (compatibility guard)', async () => {
+        sh.behaviour.framing = 'whole'
+        const client = await spawnStdioClient('stdio:m', 'cmd', [], {})
+
+        const tools = await client.getToolList()
+
+        expect(tools.map((tool) => tool.name)).toEqual(['real_tool'])
+        client.destroy()
     })
 
     test('T63s the module branch does not answer a server request (passes before and after)', async () => {
