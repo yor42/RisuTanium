@@ -3483,6 +3483,31 @@ export const languageSpanish = {
     studioAssetFoldersNewer: "Carpetas de una versión más reciente; no se modificaron",
     studioAssetRenameJoins: (f: string, y: string) => `Une la carpeta ${f} con las demás filas llamadas ${y}`,
     studioAssetImportJoins: (f: string, x: string) => `Añadido a ${f} junto con las demás filas llamadas ${x}`,
+    studioZipImport: "Importar ZIP",
+    studioZipExport: "Exportar ZIP",
+    studioZipExportPicked: (n: number) => `Exportar ${n} como ZIP`,
+    studioZipNotArchive: "Esto no es un archivo ZIP, o no se pudo leer nada de su contenido.",
+    studioZipLarge: (mb: number) => `Este archivo pesa unos ${mb} MB. ¿Continuar?`,
+    studioZipClash: (n: number) => (n === 1 ? "1 archivo tiene el mismo nombre que un recurso de esta lista." : `${n} archivos tienen el mismo nombre que un recurso de esta lista.`),
+    studioZipClashSkip: "Omitirlos",
+    studioZipClashRename: "Renombrar los archivos nuevos",
+    studioZipClashReplace: "Reemplazar los archivos de la lista",
+    studioZipImported: (n: number, m: number) => (m === 0 ? (n === 1 ? "Se añadió 1 archivo del ZIP" : `Se añadieron ${n} archivos del ZIP`) : `Se añadieron ${n} del ZIP, ${m} omitidos`),
+    studioZipExported: (n: number, m: number) => (m === 0 ? (n === 1 ? "Se exportó 1 archivo" : `Se exportaron ${n} archivos`) : `Se exportaron ${n}, ${m} omitidos`),
+    studioZipSkipMore: (n: number) => `y ${n} más`,
+    studioZipSkipReason: (reason: string) => {
+        switch (reason) {
+            case 'unsafe-path': return "ruta no segura"
+            case 'type': return "no es un tipo de recurso"
+            case 'exists': return "el nombre ya está en la lista"
+            case 'replaced-later': return "reemplazado por un archivo posterior"
+            case 'truncated': return "el archivo comprimido se corta aquí"
+            case 'encrypted': return "cifrado"
+            case 'unsupported': return "entrada no compatible"
+            case 'too-large': return "demasiado grande"
+            default: return "dañado o ilegible"
+        }
+    },
     studioAssetSelect: "Seleccionar",
     studioAssetSelectAll: "Seleccionar todo lo mostrado",
     studioAssetSelectedCount: (n: number) => `${n} seleccionados`,

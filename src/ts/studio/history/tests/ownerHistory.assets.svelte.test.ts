@@ -1254,3 +1254,33 @@ describe('a row whose file is gone is left out of an undo or a redo and named', 
         expect(live().additionalAssets.map((row) => row[0])).toEqual(['smile', 'grin', 'wave', 'smile2'])
     })
 })
+
+describe('assetInsertPlaced (T6c-N6)', () => {
+    const folderDoc = (): unknown => live().extentions?.[ASSET_FOLDER_KEY]
+    const fresh = (name: string): Row => [name, `assets/${name}.png`, 'png']
+
+    test('rows from two directories and their folders are one step; one Undo restores the list and the folder document', async () => {
+        await ready(A)
+        const before = JSON.stringify([live().additionalAssets, folderDoc() ?? null])
+        const result = harness.service.assetInsertPlaced(A, 'additionalAssets', [fresh('a'), fresh('b'), fresh('c')], [{ folder: 'Faces', names: ['a', 'b'] }, { folder: 'Faces / Old', names: ['c'] }])
+        expect(result.ok).toBe(true)
+        expect(harness.service.view(A).done).toHaveLength(1)
+        expect(harness.service.view(A).done[0].label).toEqual({ kind: 'assetAdd', count: 3 })
+        expect(live().additionalAssets.map((row) => row[0])).toEqual(['smile', 'grin', 'wave', 'smile2', 'a', 'b', 'c'])
+        expect(JSON.stringify(folderDoc())).toContain('Faces / Old')
+        expect(harness.service.undo(A).ok).toBe(true)
+        expect(JSON.stringify([live().additionalAssets, folderDoc() ?? null])).toBe(before)
+        expect(harness.service.redo(A).ok).toBe(true)
+        expect(live().additionalAssets).toHaveLength(7)
+    })
+
+    test('a replacement swaps the file of the named row in the same step and a row that changed name is refused', async () => {
+        await ready(A)
+        const stale = harness.service.assetInsertPlaced(A, 'additionalAssets', [], [], [{ index: 1, name: 'not-grin', path: 'assets/new.png', ext: 'png' }])
+        expect(stale).toEqual({ ok: false, reason: 'precondition' })
+        const result = harness.service.assetInsertPlaced(A, 'additionalAssets', [fresh('a')], [], [{ index: 1, name: 'Grin', path: 'assets/new.png', ext: 'png' }])
+        expect(result.ok).toBe(true)
+        expect(live().additionalAssets[1]).toEqual(['grin', 'assets/new.png', 'png'])
+        expect(harness.service.view(A).done).toHaveLength(1)
+    })
+})

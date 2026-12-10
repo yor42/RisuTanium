@@ -3477,6 +3477,31 @@ export const languageVietnamese = {
     "studioAssetFoldersNewer": "Thư mục từ phiên bản mới hơn; không thay đổi",
     "studioAssetRenameJoins": (f: string, y: string) => `Gộp thư mục ${f} với các hàng khác có tên ${y}`,
     "studioAssetImportJoins": (f: string, x: string) => `Đã thêm vào ${f} cùng với các hàng khác có tên ${x}`,
+    "studioZipImport": "Nhập ZIP",
+    "studioZipExport": "Xuất ZIP",
+    "studioZipExportPicked": (n: number) => `Xuất ${n} thành ZIP`,
+    "studioZipNotArchive": "Đây không phải tệp lưu trữ ZIP, hoặc không đọc được gì trong đó.",
+    "studioZipLarge": (mb: number) => `Tệp lưu trữ này khoảng ${mb} MB. Tiếp tục?`,
+    "studioZipClash": (n: number) => (n === 1 ? "1 tệp trùng tên với một tài nguyên trong danh sách này." : `${n} tệp trùng tên với tài nguyên trong danh sách này.`),
+    "studioZipClashSkip": "Bỏ qua",
+    "studioZipClashRename": "Đổi tên các tệp mới",
+    "studioZipClashReplace": "Thay thế các tệp trong danh sách",
+    "studioZipImported": (n: number, m: number) => (m === 0 ? (n === 1 ? "Đã thêm 1 tệp từ ZIP" : `Đã thêm ${n} tệp từ ZIP`) : `Đã thêm ${n} từ ZIP, ${m} bị loại`),
+    "studioZipExported": (n: number, m: number) => (m === 0 ? (n === 1 ? "Đã xuất 1 tệp" : `Đã xuất ${n} tệp`) : `Đã xuất ${n}, ${m} bị loại`),
+    "studioZipSkipMore": (n: number) => `và ${n} mục nữa`,
+    "studioZipSkipReason": (reason: string) => {
+        switch (reason) {
+            case 'unsafe-path': return "đường dẫn không an toàn"
+            case 'type': return "không phải loại tài nguyên"
+            case 'exists': return "tên đã có trong danh sách"
+            case 'replaced-later': return "bị thay bởi tệp sau"
+            case 'truncated': return "tệp lưu trữ bị cắt ở đây"
+            case 'encrypted': return "đã mã hóa"
+            case 'unsupported': return "mục không được hỗ trợ"
+            case 'too-large': return "quá lớn"
+            default: return "hỏng hoặc không đọc được"
+        }
+    },
     "studioAssetSelect": "Chọn",
     "studioAssetSelectAll": "Chọn tất cả mục đang hiển thị",
     "studioAssetSelectedCount": (n: number) => `Đã chọn ${n}`,

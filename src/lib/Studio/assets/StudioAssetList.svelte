@@ -25,9 +25,25 @@
         land(names: readonly string[]): { landed: boolean, notes: string[], refusal: string | null }
     }
 
+    /** The landing of an archive import, which also needs the rows the list holds to find names that clash. */
+    export interface ZipLanding extends ImportLanding {
+        existingRows(): readonly { index: number, name: string }[]
+    }
+
+    /** One row of a ZIP export: the name, the stored file, its extension and the Studio folder it is in. */
+    export interface ZipExportRow {
+        name: string
+        path: string
+        ext: string
+        folder: string | null
+    }
+
     /** A picker that also takes the landing. A picker that ignores it leaves its imports in "No folder". */
     export interface FolderAwarePicker extends AssetPickerPort {
         open(landing?: ImportLanding): void
+        // Only a list of additional assets offers archives.
+        openZip?(landing: ZipLanding): void
+        exportZip?(rows: readonly ZipExportRow[]): void
     }
 
     // The store layer that makes asset URLs, loaded when the first URL is asked for. It is a dynamic import because a
@@ -1032,6 +1048,21 @@
         picker?.open({ folder, land: (names) => landImported(names, folder) })
     }
 
+    // The archive import places its own rows and folders in one step, so the landing only reports what the list holds.
+    function openZipPicker(): void {
+        picker?.openZip?.({
+            folder: focusedFolder,
+            land: () => ({ landed: false, notes: [], refusal: null }),
+            existingRows: () => rows.map((row) => ({ index: row.index, name: row.name })),
+        })
+    }
+
+    // The picked rows when a selection is open, else every row of the list, not only the ones the filter shows.
+    function exportZip(): void {
+        const source = selecting && selectedRows.length > 0 ? selectedRows : rows
+        picker?.exportZip?.(source.map((row) => ({ name: row.name, path: row.path, ext: row.ext, folder: row.folder })))
+    }
+
     // ---------------------------------------------------------------- the duplicate panel
 
     const finderArrays = $derived.by((): FinderArray[] => {
@@ -1187,7 +1218,12 @@
         <div class="flex items-center justify-between gap-2">
             <p data-part="studio-asset-help" class="min-w-0 text-sm text-textcolor2">{language.studioAssetHelp}</p>
             {#if picker}
-                <button type="button" data-part="studio-asset-add" class="min-h-11 shrink-0 rounded-md border border-darkborderc px-3 hover:bg-selected cursor-pointer" onclick={openPicker}>{language.add}</button>
+                <div class="flex shrink-0 flex-wrap gap-2">
+                    {#if picker.openZip && editable}
+                        <button type="button" data-part="studio-asset-import-zip" class="min-h-11 shrink-0 rounded-md border border-darkborderc px-3 hover:bg-selected cursor-pointer" onclick={openZipPicker}>{language.studioZipImport}</button>
+                    {/if}
+                    <button type="button" data-part="studio-asset-add" class="min-h-11 shrink-0 rounded-md border border-darkborderc px-3 hover:bg-selected cursor-pointer" onclick={openPicker}>{language.add}</button>
+                </div>
             {/if}
         </div>
         <StudioImportEntries {owner} array="additionalAssets" />
@@ -1213,6 +1249,9 @@
                 />
                 <button type="button" data-part="studio-asset-new-folder" class="min-h-11 rounded-md border border-darkborderc px-3 hover:bg-selected cursor-pointer disabled:cursor-default disabled:opacity-50" aria-expanded={newFolderOpen} disabled={!editable} onclick={openNewFolder}>{language.studioAssetNewFolder}</button>
                 <button type="button" data-part="studio-asset-select-toggle" class="min-h-11 rounded-md border border-darkborderc px-3 hover:bg-selected cursor-pointer" aria-pressed={selecting} onclick={toggleSelecting}>{language.studioAssetSelect}</button>
+                {#if picker?.exportZip}
+                    <button type="button" data-part="studio-asset-export-zip" class="min-h-11 rounded-md border border-darkborderc px-3 hover:bg-selected cursor-pointer" onclick={exportZip}>{selecting && selectedRows.length > 0 ? language.studioZipExportPicked(selectedRows.length) : language.studioZipExport}</button>
+                {/if}
                 <button type="button" data-part="studio-asset-find-duplicates" class="min-h-11 rounded-md border border-darkborderc px-3 hover:bg-selected cursor-pointer" aria-expanded={finderOpen} onclick={() => { finderOpen = !finderOpen }}>{language.studioAssetFindDuplicates}</button>
             </div>
             {#if newFolderOpen}

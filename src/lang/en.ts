@@ -3618,6 +3618,31 @@ export const languageEnglish = {
     studioAssetFoldersNewer: "Folders from a newer version; not changed",
     studioAssetRenameJoins: (f: string, y: string) => `Joins folder ${f} with the other rows named ${y}`,
     studioAssetImportJoins: (f: string, x: string) => `Added to ${f} with the other rows named ${x}`,
+    studioZipImport: "Import ZIP",
+    studioZipExport: "Export ZIP",
+    studioZipExportPicked: (n: number) => `Export ${n} as ZIP`,
+    studioZipNotArchive: "This isn't a ZIP archive, or nothing in it could be read.",
+    studioZipLarge: (mb: number) => `This archive is about ${mb} MB. Continue?`,
+    studioZipClash: (n: number) => (n === 1 ? "1 file has the same name as an asset in this list." : `${n} files have the same name as an asset in this list.`),
+    studioZipClashSkip: "Skip them",
+    studioZipClashRename: "Rename the new files",
+    studioZipClashReplace: "Replace the files in the list",
+    studioZipImported: (n: number, m: number) => (m === 0 ? (n === 1 ? "Added 1 file from the ZIP" : `Added ${n} files from the ZIP`) : `Added ${n} from the ZIP, ${m} left out`),
+    studioZipExported: (n: number, m: number) => (m === 0 ? (n === 1 ? "Exported 1 file" : `Exported ${n} files`) : `Exported ${n}, ${m} left out`),
+    studioZipSkipMore: (n: number) => `and ${n} more`,
+    studioZipSkipReason: (reason: string) => {
+        switch (reason) {
+            case 'unsafe-path': return "unsafe path"
+            case 'type': return "not an asset type"
+            case 'exists': return "name already in the list"
+            case 'replaced-later': return "replaced by a later file"
+            case 'truncated': return "the archive is cut off here"
+            case 'encrypted': return "encrypted"
+            case 'unsupported': return "unsupported entry"
+            case 'too-large': return "too large"
+            default: return "damaged or unreadable"
+        }
+    },
     studioAssetSelect: "Select",
     studioAssetSelectAll: "Select all shown",
     studioAssetSelectedCount: (n: number) => `${n} selected`,

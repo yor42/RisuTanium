@@ -9,13 +9,17 @@
 import { untrack } from 'svelte'
 import { language } from '../../../lang'
 import { toastHost, type PlainToastInit } from '../../toast/toastHost.svelte'
-import type { FolderAwarePicker, ImportLanding } from '../../../lib/Studio/assets/StudioAssetList.svelte'
+import type { FolderAwarePicker, ImportLanding, ZipExportRow, ZipLanding } from '../../../lib/Studio/assets/StudioAssetList.svelte'
 import { addRefusalNotice, badTypeNotice, emotionNameOf } from '../edit/studioToasts'
 import type { OwnerHistoryService, StudioRefusal, StudioResult } from '../history/ownerHistory.svelte'
 import type { OwnerKey } from '../history/ownerPhase'
 import { getStudioHistoryService } from '../history/studioHistoryService.svelte'
 import { studioScreen } from '../studioScreen.svelte'
 import type { PickKind, PickOutcome } from './filePicker'
+import {
+    clashingNames, exportPaths, planZipImport, readZipDirectory, readZipEntry, resolveClashes, ZIP_CONFIRM_BYTES, zipFiles, ZipEntryError,
+    type ClashChoice, type SkippedEntry,
+} from './assetZip'
 
 export type ImportArray = 'additionalAssets' | 'emotionImages'
 
@@ -383,11 +387,227 @@ export function dropImportEntry(batchId: string, entryId: string): void {
     disposeIfEmpty(batch)
 }
 
+// ---------------------------------------------------------------- ZIP import and export (MC-9962, MC-9969.3)
+
+export interface ZipDeps {
+    pickZip(): Promise<File | null>
+    allowedExtensions(): Promise<readonly string[]>
+    limitBytes(): Promise<number>
+    storeAsset(blob: Blob, ext: string): Promise<string>
+    readAsset(path: string): Promise<Uint8Array>
+    download(name: string, bytes: Uint8Array): Promise<boolean>
+    confirmLarge(bytes: number): Promise<boolean>
+    // One answer for every name that clashes; 'cancel' stops the import before anything is stored.
+    askClash(count: number): Promise<ClashChoice | 'cancel'>
+    service(): Pick<OwnerHistoryService, 'assetInsertPlaced' | 'view'> | null
+    toastHost: { post(init: PlainToastInit): unknown }
+    beginBusy(kind: PickKind): { end(): void }
+}
+
+const defaultZipDeps: ZipDeps = {
+    async pickZip() {
+        const { selectSingleFileObject } = await import('../../util')
+        return selectSingleFileObject(['zip'])
+    },
+    async allowedExtensions() {
+        return (await loadPicker()).pickExtensions('asset')
+    },
+    async limitBytes() {
+        return (await import('../../globalApi.svelte')).pickedAssetLimitBytes()
+    },
+    async storeAsset(blob, ext) {
+        const { saveAssetFromBlob } = await import('../../globalApi.svelte')
+        return saveAssetFromBlob(blob, ext)
+    },
+    async readAsset(path) {
+        const { readImage } = await import('../../globalApi.svelte')
+        return readImage(path)
+    },
+    async download(name, bytes) {
+        const { downloadFile } = await import('../../globalApi.svelte')
+        return downloadFile(name, bytes)
+    },
+    async confirmLarge(bytes) {
+        const { alertConfirm } = await import('../../alert')
+        return alertConfirm(language.studioZipLarge(Math.round(bytes / (1024 * 1024))))
+    },
+    async askClash(count) {
+        const { alertSelect } = await import('../../alert')
+        const answer = parseInt(await alertSelect([language.cancel, language.studioZipClashSkip, language.studioZipClashRename, language.studioZipClashReplace], language.studioZipClash(count), { cancel: '0' }))
+        return answer === 1 ? 'skip' : answer === 2 ? 'rename' : answer === 3 ? 'replace' : 'cancel'
+    },
+    service: getStudioHistoryService,
+    toastHost,
+    beginBusy: (kind) => pickerLoaded?.beginPickBusy(kind) ?? { end: () => {} },
+}
+
+const SKIP_LINES_SHOWN = 5
+
+// Every entry left out is named with its reason; a long list is cut after a few lines with the count of the rest.
+export function skippedSummary(skipped: readonly SkippedEntry[]): string | undefined {
+    if (skipped.length === 0) {
+        return undefined
+    }
+    const lines = skipped.slice(0, SKIP_LINES_SHOWN).map((item) => `${item.name}: ${language.studioZipSkipReason(item.reason)}`)
+    if (skipped.length > SKIP_LINES_SHOWN) {
+        lines.push(language.studioZipSkipMore(skipped.length - SKIP_LINES_SHOWN))
+    }
+    return lines.join('\n')
+}
+
+// Picks an archive and adds its files to the character or module asset list as one history step: the rows, the folders
+// that the archive's directories name, and the files a Replace swaps. What cannot be added is listed, never dropped quietly.
+export async function startZipImport(owner: OwnerKey, landing: ZipLanding, deps: ZipDeps = defaultZipDeps): Promise<void> {
+    if (deps.service()?.view(owner).editable !== true) {
+        return
+    }
+    const visit = studioScreen.visitId
+    const stillHere = () => studioScreen.open && studioScreen.visitId === visit
+    const file = await deps.pickZip()
+    if (file === null) {
+        return
+    }
+    const directory = await readZipDirectory(file)
+    if (directory === null) {
+        deps.toastHost.post({ kind: 'warning', text: language.studioZipNotArchive })
+        return
+    }
+    const plan = planZipImport(directory.entries, await deps.allowedExtensions())
+    const skipped: SkippedEntry[] = [...plan.skipped]
+    const existing = landing.existingRows()
+    let choice: ClashChoice = 'skip'
+    if (clashingNames(plan.files, existing).length > 0) {
+        const answer = await deps.askClash(clashingNames(plan.files, existing).length)
+        if (answer === 'cancel') {
+            return
+        }
+        choice = answer
+    }
+    const resolution = resolveClashes(plan.files, existing, choice)
+    skipped.push(...resolution.skipped)
+    const chosen = [...resolution.inserts.map((item) => ({ file: item, existingIndex: -1 })), ...resolution.replaces.map((item) => ({ file: item.file, existingIndex: item.existingIndex }))]
+    const total = chosen.reduce((sum, item) => sum + item.file.entry.uncompressedSize, 0)
+    if (total > ZIP_CONFIRM_BYTES && !(await deps.confirmLarge(total))) {
+        return
+    }
+    if (!stillHere()) {
+        deps.toastHost.post({ kind: 'warning', text: language.studioImportNotAdded(chosen.length) })
+        return
+    }
+    const limit = await deps.limitBytes()
+    const busy = deps.beginBusy('asset')
+    const stored: { name: string, folder: string | null, path: string, ext: string, existingIndex: number }[] = []
+    let unstarted = 0
+    try {
+        for (const [at, item] of chosen.entries()) {
+            if (!stillHere()) {
+                unstarted = chosen.length - at
+                break
+            }
+            const ext = (item.file.name.split('.').pop() ?? '').toLowerCase()
+            try {
+                const bytes = await readZipEntry(file, item.file.entry, limit)
+                const path = await deps.storeAsset(new Blob([bytes as BlobPart]), ext)
+                stored.push({ name: item.file.name, folder: item.file.folder, path, ext, existingIndex: item.existingIndex })
+            } catch (error) {
+                skipped.push({ name: item.file.entry.name, reason: error instanceof ZipEntryError ? error.reason : 'corrupt' })
+            }
+        }
+    } finally {
+        busy.end()
+    }
+    if (!stillHere()) {
+        deps.toastHost.post({ kind: 'warning', text: language.studioImportNotAdded(stored.length + unstarted) })
+        return
+    }
+    const service = deps.service()
+    const inserts = stored.filter((item) => item.existingIndex < 0)
+    const groups = new Map<string, string[]>()
+    for (const item of inserts) {
+        if (item.folder !== null) {
+            const key = item.folder.toLowerCase()
+            const group = groups.get(key)
+            if (group) {
+                group.push(item.name)
+            } else {
+                groups.set(key, [item.name])
+            }
+        }
+    }
+    // One folder name per group: the first spelling the archive used.
+    const placements = [...groups.entries()].map(([key, names]) => ({ folder: inserts.find((item) => item.folder?.toLowerCase() === key)?.folder as string, names }))
+    const replacements = stored.filter((item) => item.existingIndex >= 0).map((item) => ({ index: item.existingIndex, name: item.name, path: item.path, ext: item.ext }))
+    if (stored.length > 0) {
+        const result: StudioResult = service === null
+            ? { ok: false, reason: 'loading' }
+            : service.assetInsertPlaced(owner, 'additionalAssets', inserts.map((item) => [item.name, item.path, item.ext]), placements, replacements)
+        if (result.ok === false) {
+            deps.toastHost.post({ kind: 'warning', text: language.studioImportRefused(stored.length), sub: addRefusalNotice(true, result).kind === 'refusal' ? (addRefusalNotice(true, result) as { text: string }).text : undefined })
+            return
+        }
+    }
+    deps.toastHost.post({
+        kind: skipped.length === 0 ? 'success' : 'warning',
+        text: language.studioZipImported(stored.length, skipped.length),
+        ...(skippedSummary(skipped) === undefined ? {} : { sub: skippedSummary(skipped) }),
+    })
+}
+
+// Writes the given rows to one archive, a directory per folder. A row whose file cannot be read is left out and listed.
+export async function exportAssetsZip(rows: readonly ZipExportRow[], deps: ZipDeps = defaultZipDeps): Promise<void> {
+    if (rows.length === 0) {
+        return
+    }
+    const paths = exportPaths(rows.map((row) => ({ name: row.name, ext: row.ext, folder: row.folder })))
+    const files: { path: string, bytes: Uint8Array }[] = []
+    const skipped: SkippedEntry[] = []
+    let total = 0
+    let asked = false
+    const busy = deps.beginBusy('asset')
+    try {
+        for (const [at, item] of paths.entries()) {
+            try {
+                const bytes = await deps.readAsset(rows[at].path)
+                if (!bytes) {
+                    throw new Error('no data')
+                }
+                total += bytes.length
+                if (total > ZIP_CONFIRM_BYTES && !asked) {
+                    asked = true
+                    if (!(await deps.confirmLarge(total))) {
+                        return
+                    }
+                }
+                files.push({ path: item.path, bytes })
+            } catch (error) {
+                console.error(error)
+                skipped.push({ name: item.row.name, reason: 'corrupt' })
+            }
+        }
+    } finally {
+        busy.end()
+    }
+    if (files.length === 0) {
+        deps.toastHost.post({ kind: 'warning', text: language.studioZipExported(0, skipped.length), sub: skippedSummary(skipped) })
+        return
+    }
+    const saved = await deps.download('assets.zip', zipFiles(files))
+    if (saved) {
+        deps.toastHost.post({
+            kind: skipped.length === 0 ? 'success' : 'warning',
+            text: language.studioZipExported(files.length, skipped.length),
+            ...(skipped.length === 0 ? {} : { sub: skippedSummary(skipped) }),
+        })
+    }
+}
+
 // The picker of one list: Add opens the chooser and runs the job for `owner`'s `array`.
 export function createImportPicker(owner: OwnerKey, array: ImportArray, deps?: ImportDeps): FolderAwarePicker {
     return {
         open(landing) {
             void startImport(owner, array, landing, deps)
         },
+        openZip: array === 'additionalAssets' ? (landing) => { void startZipImport(owner, landing) } : undefined,
+        exportZip: array === 'additionalAssets' ? (rows) => { void exportAssetsZip(rows) } : undefined,
     }
 }

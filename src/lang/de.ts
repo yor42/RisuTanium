@@ -3483,6 +3483,31 @@ export const languageGerman = {
     "studioAssetFoldersNewer": "Ordner aus einer neueren Version; nicht geändert",
     "studioAssetRenameJoins": (f: string, y: string) => `Führt Ordner ${f} mit den anderen Zeilen namens ${y} zusammen`,
     "studioAssetImportJoins": (f: string, x: string) => `Zu ${f} hinzugefügt, zusammen mit den anderen Zeilen namens ${x}`,
+    "studioZipImport": "ZIP importieren",
+    "studioZipExport": "ZIP exportieren",
+    "studioZipExportPicked": (n: number) => `${n} als ZIP exportieren`,
+    "studioZipNotArchive": "Das ist kein ZIP-Archiv, oder es konnte nichts darin gelesen werden.",
+    "studioZipLarge": (mb: number) => `Dieses Archiv ist etwa ${mb} MB groß. Fortfahren?`,
+    "studioZipClash": (n: number) => (n === 1 ? "1 Datei hat denselben Namen wie ein Asset in dieser Liste." : `${n} Dateien haben denselben Namen wie ein Asset in dieser Liste.`),
+    "studioZipClashSkip": "Überspringen",
+    "studioZipClashRename": "Neue Dateien umbenennen",
+    "studioZipClashReplace": "Dateien in der Liste ersetzen",
+    "studioZipImported": (n: number, m: number) => (m === 0 ? (n === 1 ? "1 Datei aus dem ZIP hinzugefügt" : `${n} Dateien aus dem ZIP hinzugefügt`) : `${n} aus dem ZIP hinzugefügt, ${m} ausgelassen`),
+    "studioZipExported": (n: number, m: number) => (m === 0 ? (n === 1 ? "1 Datei exportiert" : `${n} Dateien exportiert`) : `${n} exportiert, ${m} ausgelassen`),
+    "studioZipSkipMore": (n: number) => `und ${n} weitere`,
+    "studioZipSkipReason": (reason: string) => {
+        switch (reason) {
+            case 'unsafe-path': return "unsicherer Pfad"
+            case 'type': return "kein Asset-Typ"
+            case 'exists': return "Name bereits in der Liste"
+            case 'replaced-later': return "durch eine spätere Datei ersetzt"
+            case 'truncated': return "das Archiv ist hier abgeschnitten"
+            case 'encrypted': return "verschlüsselt"
+            case 'unsupported': return "nicht unterstützter Eintrag"
+            case 'too-large': return "zu groß"
+            default: return "beschädigt oder nicht lesbar"
+        }
+    },
     "studioAssetSelect": "Auswählen",
     "studioAssetSelectAll": "Alle angezeigten auswählen",
     "studioAssetSelectedCount": (n: number) => `${n} ausgewählt`,

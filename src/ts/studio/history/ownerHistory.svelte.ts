@@ -14,6 +14,7 @@ import type { AssetArrayName, MergePreview } from '../assets/mergePreview'
 import {
     buildAssetDelete,
     buildAssetInsert,
+    buildAssetInsertPlaced,
     buildAssetMerge,
     buildAssetRemoveExtras,
     buildAssetRename,
@@ -24,6 +25,8 @@ import {
     removesAssetRow,
     touchesAssets,
     type AssetBuildResult,
+    type AssetPlacement,
+    type AssetReplacement,
     type FolderIntent,
     type SurvivorDeps,
 } from '../edit/assetSetters'
@@ -372,6 +375,8 @@ export interface OwnerHistoryService {
     assetBulkRename(owner: OwnerKey, array: AssetArrayName, renames: readonly { index: number; newName: string }[]): StudioResult
     // The step is always labelled as an addition with its row count.
     assetInsert(owner: OwnerKey, array: AssetArrayName, tuples: readonly (readonly string[])[]): StudioResult
+    // Inserts rows, places them in folders (a missing folder is created) and swaps the file of `replacements`, as one step.
+    assetInsertPlaced(owner: OwnerKey, array: AssetArrayName, tuples: readonly (readonly string[])[], placements: readonly AssetPlacement[], replacements?: readonly AssetReplacement[]): StudioResult
     assetFolder(owner: OwnerKey, intent: FolderIntent): StudioResult
     // The portrait intents of a character owner, each one step labelled for what it did. An add makes `path` the main
     // photo, moves the old main to the alternates and copies `chunks` (the picture's allowed PNG text notes) into the exif
@@ -1899,6 +1904,8 @@ export function createOwnerHistoryService(deps: OwnerHistoryDeps): OwnerHistoryS
         assetRename: (owner, array, index, newName) => applyStudioWrite(owner, { kind: 'asset', build: (live) => buildAssetRename(array, index, newName, live) }),
         assetBulkRename: (owner, array, renames) => applyStudioWrite(owner, { kind: 'asset', build: (live) => buildAssetBulkRename(array, renames, live) }),
         assetInsert: (owner, array, tuples) => applyStudioWrite(owner, { kind: 'asset', build: (live) => buildAssetInsert(array, tuples, live) }),
+        assetInsertPlaced: (owner, array, tuples, placements, replacements) =>
+            applyStudioWrite(owner, { kind: 'asset', build: (live) => buildAssetInsertPlaced(array, tuples, placements, live, replacements) }),
         assetFolder: (owner, intent) => applyStudioWrite(owner, { kind: 'asset', build: (live) => buildFolderIntent(intent, live) }),
         portraitAdd(owner, path, chunks) {
             let copied = 0
