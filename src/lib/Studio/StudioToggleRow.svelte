@@ -37,6 +37,8 @@
     const name = $derived(view.type === 'unreadable' || view.type === 'groupEnd' ? line.raw : view.label !== '' ? view.label : language.studioTgUnnamed)
 </script>
 
+<!-- Enter and Space on a row are handled by the enclosing tree's keydown (StudioToggleList), which activates the focused row. -->
+<!-- svelte-ignore a11y_click_events_have_key_events -->
 <div
     role="treeitem"
     tabindex={tabbable ? 0 : -1}
