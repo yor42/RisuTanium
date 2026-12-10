@@ -104,6 +104,8 @@ export async function askForeignMarkerQuestion(marker: Staging): Promise<'wait' 
 
 const SHOWN_NAMES_MAX = 5
 const SHOWN_NAME_LENGTH_MAX = 40
+/** The config-root field of the per-character memos and thumbnails; a conflict on it is shown by a display name. */
+const CHAR_META_SETTING_NAME = 'risutaniumCharMeta'
 
 /**
  * The names as one line each in a select title. The title and the buttons are joined with `||` and split on it again,
@@ -191,7 +193,7 @@ function shownName(name: string): string {
 export function conflictLabelText(label: ConflictLabel): string {
     const text = language.store2Boot
     switch (label.kind) {
-        case 'setting': return text.peerRecordSetting.replace('{name}', () => shownName(label.name))
+        case 'setting': return label.name === CHAR_META_SETTING_NAME ? text.peerRecordCharMeta : text.peerRecordSetting.replace('{name}', () => shownName(label.name))
         case 'presets': return text.peerRecordPresets
         case 'personas': return text.peerRecordPersonas
         case 'loadouts': return text.peerRecordLoadouts

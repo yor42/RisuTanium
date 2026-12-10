@@ -16,6 +16,11 @@
     import { runBulkDuplicate, runBulkExport } from "../../ts/characterBulk";
     import { cardUpdateRefusalText, runCardUpdate } from "../../ts/cardUpdateFlow";
     import { selectFileByDom } from "../../ts/util";
+    import { charMetaEntry, charMetaIndex } from "../../ts/characterMeta";
+    import { announceCharMetaUnreadable } from "../../ts/characterMetaNotice";
+    import { clearLibraryThumbnail, pickLibraryThumbnail } from "../../ts/characterMetaThumb";
+    import { libraryThumbOf, metaMenuActions } from "./charMetaMenu";
+    import CharacterMemoDialog from "./CharacterMemoDialog.svelte";
     import { DBState } from 'src/ts/stores.svelte';
     import { ArrowLeft, User, Users, LayoutPanelLeftIcon, TrashIcon, FolderIcon, FolderOpenIcon, FolderPlusIcon, FolderInputIcon, PencilIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon } from "@lucide/svelte";
     import { selectedCharID } from "../../ts/stores.svelte";
@@ -201,6 +206,14 @@
         interactionOf: (index) => DBState.db.characters[index]?.lastInteraction || 0,
     }))
     const entryByKey = $derived(new Map(entries.map((entry) => [entry.key, entry])))
+    // One validation of the per-character meta; a tile and a row read their library thumbnail from it.
+    const metaIndex = $derived(charMetaIndex(DBState.db))
+    // The character whose memo dialog is open, held as its id and found again in the live list.
+    let memoFor: string | null = $state(null)
+    const memoTarget = $derived(memoFor === null ? undefined : DBState.db.characters.find((candidate) => candidate && !candidate.trashTime && candidate.chaId === memoFor))
+    // Aborts a running thumbnail render when the screen goes away.
+    const thumbAbort = new AbortController()
+    onDestroy(() => thumbAbort.abort())
     // The Grid tab builds its rows from the column count its container reports. An open folder is a
     // section of rows of its own.
     const gridRowsFor = (columns: number) => gridSectionRows(entries, columns)
@@ -841,6 +854,26 @@
         return picked.char
     }
 
+    // The one character or group the selection holds when the menu offers the memo and library thumbnail entries: exactly
+    // one pick that is not a folder. Held as the list object, never as an index; each action finds it again by identity.
+    function metaPick(): character | groupChat | null {
+        if (picks.size !== 1) {
+            return null
+        }
+        const [, picked] = [...picks][0]
+        return picked.kind === 'char' ? picked.char : null
+    }
+
+    // Set library thumbnail: the guard is released before the native chooser, the character is found again by identity after
+    // it, and a render still running when the screen closes is aborted.
+    async function setLibraryThumb(target: character | groupChat) {
+        const files = await selectFileByDom(['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif'], 'single')
+        if (!files || files.length === 0 || !DBState.db.characters.includes(target)) {
+            return
+        }
+        await pickLibraryThumbnail(target.chaId, files[0], undefined, thumbAbort.signal)
+    }
+
     // The control the menu was opened from, for Studio to return focus to; the tile if it is still drawn.
     function tileOpener(key: string): HTMLElement {
         const tile = Array.from(gridScroller?.querySelectorAll('[data-charlist-key]') ?? []).find((el) => el.getAttribute('data-charlist-key') === key)
@@ -860,7 +893,7 @@
         // Update from file releases the guard before the native file chooser, as the folder menu does.
         let released = false
         try {
-            const actions: ('studio' | 'update' | 'group' | 'move' | 'duplicate' | 'export' | 'trash' | 'cancel')[] = []
+            const actions: ('studio' | 'update' | 'memo' | 'thumbSet' | 'thumbClear' | 'group' | 'move' | 'duplicate' | 'export' | 'trash' | 'cancel')[] = []
             const labels: string[] = []
             const toStudio = studioPick()
             if (toStudio) {
@@ -871,6 +904,12 @@
             if (toUpdate) {
                 actions.push('update')
                 labels.push(language.cardUpdate.menuUpdate)
+            }
+            const toMeta = metaPick()
+            const metaLabels = { memo: language.charMemoMenu, thumbSet: language.charThumbSetMenu, thumbClear: language.charThumbClearMenu }
+            for (const action of metaMenuActions({ pickCount: picks.size, pickIsCharacter: toMeta !== null, hasThumb: toMeta !== null && libraryThumbOf(metaIndex, toMeta.chaId) !== undefined })) {
+                actions.push(action)
+                labels.push(metaLabels[action])
             }
             if (groupAvailable) {
                 actions.push('group')
@@ -909,6 +948,26 @@
                     if (files && files.length > 0) {
                         await runCardUpdate(toUpdate, files[0])
                     }
+                }
+            }
+            else if (chosen === 'memo' && toMeta) {
+                if (DBState.db.characters.includes(toMeta)) {
+                    memoFor = toMeta.chaId
+                }
+            }
+            else if (chosen === 'thumbSet' && toMeta) {
+                if (metaIndex.kind === 'unreadable') {
+                    announceCharMetaUnreadable()
+                }
+                else if (DBState.db.characters.includes(toMeta)) {
+                    menuOpen = false
+                    released = true
+                    await setLibraryThumb(toMeta)
+                }
+            }
+            else if (chosen === 'thumbClear' && toMeta) {
+                if (DBState.db.characters.includes(toMeta)) {
+                    clearLibraryThumbnail(toMeta.chaId)
                 }
             }
             else if (chosen === 'group') {
@@ -1799,7 +1858,7 @@
             if (clickedLink(event) || (!clickedButton(event) && selectedInside(event.currentTarget, window.getSelection()))) { return }
             pick(index)
         }}>
-            <CharListAvatar src={char.image} {visible} busy={openingIndex === index} />
+            <CharListAvatar src={char.image} thumb={libraryThumbOf(metaIndex, char.chaId)} {visible} busy={openingIndex === index} />
             <div class="flex-1 flex flex-col ml-2 min-w-0">
                 <h4 class="text-textcolor font-bold text-lg mb-1 break-words"><button class="text-start font-bold cursor-pointer rounded-sm focus-visible:outline-hidden risu-focus-ring" aria-busy={openingIndex === index ? 'true' : undefined}><CharacterNameRow chaId={char.chaId} name={char.name || language.settingsPage.unnamed} /></button><CharacterReplyStop chaId={char.chaId} name={char.name || language.settingsPage.unnamed} class="ms-1 inline-flex align-middle" /></h4>
                 <CharacterDescription
@@ -1959,6 +2018,7 @@
             >
                 <CharListAvatar
                     src={char.image}
+                    thumb={libraryThumbOf(metaIndex, char.chaId)}
                     {visible}
                     large={homeVariant}
                     fallbackStyle={char.image ? '' : index === $selectedCharID ? 'background:var(--color-selected)' : ''}
@@ -2172,4 +2232,7 @@
             </div>
         {/if}
     </div>
+    {#if memoTarget}
+        <CharacterMemoDialog chaId={memoTarget.chaId} name={memoTarget.name || language.settingsPage.unnamed} initial={charMetaEntry(DBState.db, memoTarget.chaId)?.memo ?? ''} unreadable={metaIndex.kind === 'unreadable'} onclose={() => { memoFor = null }} />
+    {/if}
 </div>

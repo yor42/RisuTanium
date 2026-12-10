@@ -352,6 +352,8 @@ async function answer(choice: string): Promise<void> {
 }
 
 const UPDATE = language.cardUpdate.menuUpdate
+const MEMO = language.charMemoMenu
+const THUMB_SET = language.charThumbSetMenu
 const GROUP = language.othersUi.editGroup
 const MOVE = language.othersUi.editMoveToFolder
 const DUPLICATE = language.charDuplicateMenu
@@ -407,10 +409,10 @@ describe('Grid group: the hold menu', () => {
         await withMounted(async (target) => {
             await enter(target)
             await hold(target, 'Char U', 3, 2)
-            expect(menus).toEqual([[UPDATE, GROUP, MOVE, DUPLICATE, EXPORT, TRASH, CANCEL]])
+            expect(menus).toEqual([[UPDATE, MEMO, THUMB_SET, GROUP, MOVE, DUPLICATE, EXPORT, TRASH, CANCEL]])
             expect(pressed(target, 'Char U')).toBe('true')
             expect(countText(target)).toBe(language.othersUi.editSelectedCount(1))
-            await answer('6')
+            await answer('8')
             expect(pressed(target, 'Char U')).toBe('true')
             expect(isEditing(target)).toBe(true)
         })
@@ -459,7 +461,7 @@ describe('Grid group: the hold menu', () => {
         await withMounted(async (target) => {
             await enter(target)
             await hold(target, 'Char U', 3, 2)
-            await answer('1')
+            await answer('3')
             expect(shape()).toEqual(['A', 'F1[B,C]', `${NEW_FOLDER}[U]`])
         })
     })
@@ -684,13 +686,13 @@ describe('Grid group: the menu choice and what changes while it is open', () => 
             expect(tileNames(target)).toContain('Char Z')
             contextMenu(charTile(target, 'Char Z')!)
             await settle()
-            expect(menus).toEqual([[UPDATE, DUPLICATE, EXPORT, TRASH, CANCEL]])
-            await answer('3')
+            expect(menus).toEqual([[UPDATE, MEMO, THUMB_SET, DUPLICATE, EXPORT, TRASH, CANCEL]])
+            await answer('5')
             expect(trashCharactersSpy).toHaveBeenCalledTimes(1)
 
             contextMenu(charTile(target, 'Char Z')!)
             await settle()
-            await answer('4')
+            await answer('6')
             expect(trashCharactersSpy).toHaveBeenCalledTimes(1)
             expect(shape()).toEqual(['A', 'F1[B,C]', 'U'])
             expect(checkCharOrderSpy).not.toHaveBeenCalled()
@@ -734,11 +736,11 @@ describe('Grid group: the menu choice and what changes while it is open', () => 
             await enter(target)
             contextMenu(charTile(target, 'Char U')!)
             await settle()
-            await answer('5')
+            await answer('7')
             expect(trashCharactersSpy).toHaveBeenCalledTimes(1)
             contextMenu(charTile(target, 'Char U')!)
             await settle()
-            await answer('6')
+            await answer('8')
             expect(trashCharactersSpy).toHaveBeenCalledTimes(1)
             expect(checkCharOrderSpy).not.toHaveBeenCalled()
         })
@@ -750,12 +752,12 @@ describe('Grid group: the menu choice and what changes while it is open', () => 
             await enter(target)
             contextMenu(charTile(target, 'Char Z')!)
             await settle()
-            expect(menus).toEqual([[UPDATE, DUPLICATE, EXPORT, TRASH, CANCEL]])
+            expect(menus).toEqual([[UPDATE, MEMO, THUMB_SET, DUPLICATE, EXPORT, TRASH, CANCEL]])
             // Drop the unlisted pick and pick a listed one: Group is available now, and index 3 was "Move to trash".
             await tap(target, 'Char Z')
             await tap(target, 'Char A')
             expect(groupButton(target)!.disabled).toBe(false)
-            await answer('3')
+            await answer('5')
             expect(shape()).toEqual(['A', 'F1[B,C]', 'U'])
             expect(checkCharOrderSpy).not.toHaveBeenCalled()
             expect(trashCharactersSpy).toHaveBeenCalledTimes(1)
@@ -787,7 +789,7 @@ describe('Grid group: the menu choice and what changes while it is open', () => 
             await settle()
             DBState.db.characterOrder = ['A', 'B', makeFolder('f1', 'F1', ['C']), 'U'] as unknown as OrderFixture
             await settle()
-            await answer('1')
+            await answer('3')
             expect(shape()).toEqual(['A', `${NEW_FOLDER}[B]`, 'F1[C]', 'U'])
         })
     })
@@ -834,7 +836,7 @@ describe('Grid group: the menu choice and what changes while it is open', () => 
             DBState.db.characterOrder = ['A', 'D'] as unknown as OrderFixture
             await settle()
             const before = DBState.db.characterOrder
-            await answer('1')
+            await answer('3')
             expect(DBState.db.characterOrder).toBe(before)
             expect(order).not.toBe(before)
             expect(checkCharOrderSpy).not.toHaveBeenCalled()
@@ -849,7 +851,7 @@ describe('Grid group: the menu choice and what changes while it is open', () => 
             await settle()
             DBState.db.characterOrder = undefined as unknown as OrderFixture
             await settle()
-            await answer('1')
+            await answer('3')
             expect(DBState.db.characterOrder).toBeUndefined()
             expect(checkCharOrderSpy).not.toHaveBeenCalled()
         })
@@ -863,7 +865,7 @@ describe('Grid group: the menu choice and what changes while it is open', () => 
             await enter(target)
             contextMenu(charTile(target, 'Char U')!)
             await settle()
-            await answer('6')
+            await answer('8')
             contextMenu(charTile(target, 'Char U')!)
             await settle()
             await answer('')
@@ -872,7 +874,7 @@ describe('Grid group: the menu choice and what changes while it is open', () => 
             await settle()
             clickButton(target, language.othersUi.editDone)
             await settle()
-            await answer('1')
+            await answer('3')
             // A lone folder is not groupable: the row button is disabled and a click does nothing.
             await enter(target)
             await tap(target, 'F1')
