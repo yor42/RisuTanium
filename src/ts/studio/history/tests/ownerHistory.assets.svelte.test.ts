@@ -1284,3 +1284,20 @@ describe('assetInsertPlaced (T6c-N6)', () => {
         expect(harness.service.view(A).done).toHaveLength(1)
     })
 })
+
+describe('assetInsertPlaced on a module owner (T6d-N14)', () => {
+    const fresh = (name: string): Row => [name, `assets/${name}.png`, 'png']
+
+    test('rows pasted from two folders are one step in the module history; one Undo removes the rows and the folder entries', async () => {
+        harness.openModule = 'M1'
+        await ready(M1)
+        const before = JSON.stringify([liveModule().assets, liveModule()[ASSET_FOLDER_KEY] ?? null])
+        const result = harness.service.assetInsertPlaced(M1, 'assets', [fresh('a'), fresh('b'), fresh('c')], [{ folder: 'Faces', names: ['a', 'b'] }, { folder: 'Hats', names: ['c'] }])
+        expect(result.ok).toBe(true)
+        expect(harness.service.view(M1).done).toHaveLength(1)
+        expect(JSON.stringify(liveModule()[ASSET_FOLDER_KEY])).toContain('Hats')
+        expect(harness.service.undo(M1).ok).toBe(true)
+        expect(JSON.stringify([liveModule().assets, liveModule()[ASSET_FOLDER_KEY] ?? null])).toBe(before)
+        expect(harness.service.view(M1).done).toHaveLength(0)
+    })
+})

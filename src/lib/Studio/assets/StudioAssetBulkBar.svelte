@@ -18,9 +18,13 @@
         onrename?: () => void
         ondelete: () => void
         onpreview: () => void
+        // The clipboard actions. Copy is offered by every list that has a clipboard; Cut only where the rows may move (a
+        // character). Paste is the list's own button, so it is reachable in an empty list too.
+        oncopy?: () => void
+        oncut?: () => void
     }
 
-    let { count, shown, editable, moveChoices, previewAction, onselectall, onmove, onrename, ondelete, onpreview }: Props = $props()
+    let { count, shown, editable, moveChoices, previewAction, onselectall, onmove, onrename, ondelete, onpreview, oncopy, oncut }: Props = $props()
 
     let moveOpen = $state(false)
     const none = $derived(count === 0 || !editable)
@@ -46,6 +50,12 @@
     {/if}
     {#if onrename}
         <button type="button" data-part="studio-asset-bulk-rename-open" class={buttonClass} disabled={none} onclick={onrename}>{language.studioAssetBulkRename}</button>
+    {/if}
+    {#if oncopy}
+        <button type="button" data-part="studio-asset-bulk-copy" class={buttonClass} disabled={count === 0} onclick={oncopy}>{language.studioAssetCopy}</button>
+    {/if}
+    {#if oncut}
+        <button type="button" data-part="studio-asset-bulk-cut" class={buttonClass} disabled={none} onclick={oncut}>{language.studioAssetCut}</button>
     {/if}
     <button type="button" data-part="studio-asset-bulk-delete" class={buttonClass} disabled={none} onclick={ondelete}>{language.studioAssetDelete}</button>
     {#if previewAction !== null}
