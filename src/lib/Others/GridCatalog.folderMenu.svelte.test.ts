@@ -478,6 +478,8 @@ const FOLDER_MENU = [
 const UPDATE = language.cardUpdate.menuUpdate
 const GROUP = language.othersUi.editGroup
 const MOVE = language.othersUi.editMoveToFolder
+const DUPLICATE = language.charDuplicateMenu
+const EXPORT = language.charBulkExportMenu
 const TRASH = language.othersUi.editMoveToTrash
 const CANCEL = language.cancel
 const RENAME = '0'
@@ -572,7 +574,7 @@ describe('Grid folder menu: opening', () => {
             await tap(rig.target, 'F1')
             contextMenu(charTile(rig.target, 'Char U')!)
             await settle()
-            expect(menus).toEqual([[GROUP, MOVE, TRASH, CANCEL]])
+            expect(menus).toEqual([[GROUP, MOVE, DUPLICATE, EXPORT, TRASH, CANCEL]])
             expect(picked(rig.target)).toBe(2)
         })
     })
@@ -618,7 +620,7 @@ describe('Grid folder menu: opening', () => {
         await withGrid({}, async (rig) => {
             contextMenu(charTile(rig.target, 'Char U')!)
             await settle()
-            expect(menus).toEqual([[UPDATE, GROUP, MOVE, TRASH, CANCEL]])
+            expect(menus).toEqual([[UPDATE, GROUP, MOVE, DUPLICATE, EXPORT, TRASH, CANCEL]])
         })
     })
 
@@ -1089,7 +1091,7 @@ describe('Grid folder menu: the guard and the native file chooser', () => {
             contextMenu(charTile(rig.target, 'Char U')!)
             await settle()
             expect(menus).toHaveLength(4)
-            expect(menus[3]).toEqual([GROUP, MOVE, TRASH, CANCEL])
+            expect(menus[3]).toEqual([GROUP, MOVE, DUPLICATE, EXPORT, TRASH, CANCEL])
         })
     })
 

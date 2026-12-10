@@ -378,6 +378,8 @@ async function answer(choice: string): Promise<void> {
 const UPDATE = language.cardUpdate.menuUpdate
 const GROUP = language.othersUi.editGroup
 const MOVE = language.othersUi.editMoveToFolder
+const DUPLICATE = language.charDuplicateMenu
+const EXPORT = language.charBulkExportMenu
 const TRASH = language.othersUi.editMoveToTrash
 const CANCEL = language.cancel
 
@@ -458,7 +460,7 @@ describe('Grid move to folder: the menu and the edit row', () => {
             await tap(target, 'Bravo')
             contextMenu(charTile(target, 'Bravo')!)
             await settle()
-            expect(menus[0]).toEqual([GROUP, MOVE, TRASH, CANCEL])
+            expect(menus[0]).toEqual([GROUP, MOVE, DUPLICATE, EXPORT, TRASH, CANCEL])
             await answer('1')
             // The picker lists the folder tiles on screen, then Cancel.
             expect(menus[1]).toEqual(['F1', 'F2', CANCEL])

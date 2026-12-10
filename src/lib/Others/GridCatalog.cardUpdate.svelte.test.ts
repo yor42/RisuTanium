@@ -322,6 +322,8 @@ async function menuOn(target: HTMLElement, name: string): Promise<string[]> {
 const UPDATE = language.cardUpdate.menuUpdate
 const GROUP = language.othersUi.editGroup
 const MOVE = language.othersUi.editMoveToFolder
+const DUPLICATE = language.charDuplicateMenu
+const EXPORT = language.charBulkExportMenu
 const TRASH = language.othersUi.editMoveToTrash
 const CANCEL = language.cancel
 
@@ -371,7 +373,7 @@ describe('when the menu offers Update from file', () => {
         fixture()
         await withMounted(async (target) => {
             await enter(target)
-            expect(await menuOn(target, 'Char U')).toEqual([UPDATE, GROUP, MOVE, TRASH, CANCEL])
+            expect(await menuOn(target, 'Char U')).toEqual([UPDATE, GROUP, MOVE, DUPLICATE, EXPORT, TRASH, CANCEL])
         })
     })
 
@@ -390,7 +392,7 @@ describe('when the menu offers Update from file', () => {
         await withMounted(async (target) => {
             await enter(target)
             await tap(target, 'Char A')
-            expect(await menuOn(target, 'Char U')).toEqual([GROUP, MOVE, TRASH, CANCEL])
+            expect(await menuOn(target, 'Char U')).toEqual([GROUP, MOVE, DUPLICATE, EXPORT, TRASH, CANCEL])
         })
     })
 
@@ -516,7 +518,7 @@ describe('choosing Update from file', () => {
         await withMounted(async (target) => {
             await enter(target)
             await menuOn(target, 'Char U')
-            await answer('3')
+            await answer('5')
             expect(h.trashCharactersSpy).toHaveBeenCalledTimes(1)
             expect(h.selectFileSpy).not.toHaveBeenCalled()
             expect(h.runUpdateSpy).not.toHaveBeenCalled()

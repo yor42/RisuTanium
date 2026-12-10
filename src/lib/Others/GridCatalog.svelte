@@ -13,6 +13,7 @@
     import { heldSaveStore } from "src/ts/storage/saveHold";
     import { checkOrder, repairOrder, type OrderPlace } from "./orderCheck";
     import { resolveLiveTarget } from "../../ts/cardUpdate";
+    import { runBulkDuplicate, runBulkExport } from "../../ts/characterBulk";
     import { cardUpdateRefusalText, runCardUpdate } from "../../ts/cardUpdateFlow";
     import { selectFileByDom } from "../../ts/util";
     import { DBState } from 'src/ts/stores.svelte';
@@ -729,6 +730,29 @@
         }
     }
 
+    // Duplicate and Export resolve the picks again at this moment, after the menu answer; the caller holds the
+    // menu guard, so no second bulk action starts while one runs. The selection is cleared and edit mode stays.
+    async function duplicatePicked() {
+        const acting = actingPicks(picks, entryByKey, DBState.db.characters, DBState.db.characterOrder)
+        if (acting.characters.length === 0 && acting.folders.length === 0) {
+            return
+        }
+        await runBulkDuplicate(acting)
+        picks.clear()
+    }
+
+    // A dismissed format, confirm or save dialog wrote nothing and keeps the selection; so does a cancelled or
+    // failed run, which the export's own card reports.
+    async function exportPicked() {
+        const acting = actingPicks(picks, entryByKey, DBState.db.characters, DBState.db.characterOrder)
+        if (acting.characters.length === 0 && acting.folders.length === 0) {
+            return
+        }
+        if ((await runBulkExport(acting)).outcome === 'done') {
+            picks.clear()
+        }
+    }
+
     function describePlace(place: OrderPlace): string | null {
         return place.kind === 'root' ? null : (place.name || language.sidebarUi.defaultFolderName)
     }
@@ -836,7 +860,7 @@
         // Update from file releases the guard before the native file chooser, as the folder menu does.
         let released = false
         try {
-            const actions: ('studio' | 'update' | 'group' | 'move' | 'trash' | 'cancel')[] = []
+            const actions: ('studio' | 'update' | 'group' | 'move' | 'duplicate' | 'export' | 'trash' | 'cancel')[] = []
             const labels: string[] = []
             const toStudio = studioPick()
             if (toStudio) {
@@ -855,6 +879,14 @@
             if (moveAvailable) {
                 actions.push('move')
                 labels.push(language.othersUi.editMoveToFolder)
+            }
+            if (actingPicks(picks, entryByKey, DBState.db.characters, DBState.db.characterOrder).characters.some((char) => char.type !== 'group')) {
+                actions.push('duplicate')
+                labels.push(language.charDuplicateMenu)
+            }
+            if (picks.size > 0) {
+                actions.push('export')
+                labels.push(language.charBulkExportMenu)
             }
             actions.push('trash', 'cancel')
             labels.push(language.othersUi.editMoveToTrash, language.cancel)
@@ -884,6 +916,12 @@
             }
             else if (chosen === 'move') {
                 await chooseFolderAndMove()
+            }
+            else if (chosen === 'duplicate') {
+                await duplicatePicked()
+            }
+            else if (chosen === 'export') {
+                await exportPicked()
             }
             else if (chosen === 'trash') {
                 void trashPicked()
