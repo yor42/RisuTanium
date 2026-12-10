@@ -371,6 +371,8 @@ async function pickRow(root: ParentNode, name: string): Promise<void> {
 const OPEN_IN_STUDIO = language.studioOpenIn
 const UPDATE = language.cardUpdate.menuUpdate
 const GROUP = language.othersUi.editGroup
+const DUPLICATE = language.charDuplicateMenu
+const EXPORT = language.charBulkExportMenu
 const TRASH = language.othersUi.editMoveToTrash
 const CANCEL = language.cancel
 
@@ -438,7 +440,7 @@ describe('HomeLibrary: the controls for an archived character', { timeout: 60_00
             contextMenu(charTile(target, 'Bob')!)
             await settle()
 
-            expect(menus).toEqual([[OPEN_IN_STUDIO, UPDATE, GROUP, TRASH, CANCEL]])
+            expect(menus).toEqual([[OPEN_IN_STUDIO, UPDATE, GROUP, DUPLICATE, EXPORT, TRASH, CANCEL]])
         })
     })
 
