@@ -29,7 +29,9 @@ import { createSendSubject, hasWorkIn, originOf, stopWorkIn } from "./process/ch
 import { beginBusy } from "./process/memory/busyActions";
 import { queueInlayCleanupForChat, queueInlayCleanupForCharacters } from "./process/files/inlayCleanup";
 import { forgetChatDrafts, reconcileChatDraftsNow } from "./chatDraftStore";
-import { reconcileCharMeta } from "./characterMeta";
+import { copyEntry, reconcileCharMeta, type CharMetaWrite } from "./characterMeta";
+import { markBootWrite } from "./bootWindow";
+import { safeStructuredClone } from "./polyfill";
 import { migrateLoreEntryToV2 } from "./process/loreEntryMigration";
 import { escapeHtmlText } from "./htmlEscape";
 import { keepChatPageOf, openChatOf } from "./chatShell/chatOpen";
@@ -43,6 +45,41 @@ export function createNewCharacter() {
     DBState.db.characters.push(createBlankChar())
     checkCharOrder()
     return DBState.db.characters.length - 1
+}
+
+/**
+ * Puts an independent copy of `source` into the character list: its own chat list (one empty chat), a new `chaId`,
+ * the "(copy)" name, and no trash, realm, interaction, retained-asset or cold-storage state. `source` may be a live
+ * slot or a copy read from cold storage; it is never written. The copy is pushed, marked for save and given the
+ * source's memo and thumbnail in one synchronous stretch, so nothing can observe a clone without its place or meta.
+ * `placeOrder` returns the new `characterOrder` for the pushed `chaId`; without it the clone goes to the end.
+ * `meta` is `unreadable` when the stored meta cannot be edited: the clone is kept and the caller says so once.
+ */
+export function duplicateCharacter(source: character, placeOrder?: (order: (string | folder)[], cloneChaId: string) => (string | folder)[]): { clone: character, meta: CharMetaWrite } {
+    const draft = safeStructuredClone({ ...source, chats: [] as Chat[] })
+    draft.chats = [{ id: uuidv4(), message: [], note: '', name: 'Chat 1', localLore: [] }]
+    draft.chatPage = 0
+    draft.chatFolders = []
+    draft.chaId = uuidv4()
+    draft.name = language.charDuplicateName(source.name)
+    delete draft.trashTime
+    delete draft.realmId
+    delete draft.lastInteraction
+    delete draft.risutanium_asset_retained
+    delete draft.coldstorage
+    delete draft.coldStoragedChats
+    delete draft.coldVersion
+    delete draft.coldChatCount
+    markBootWrite()
+    const slot = DBState.db.characters.push(draft) - 1
+    const clone = DBState.db.characters[slot] as character
+    markCharacterForSave(clone.chaId)
+    const meta = copyEntry(DBState.db, source.chaId, clone.chaId)
+    if (placeOrder) {
+        DBState.db.characterOrder = placeOrder(DBState.db.characterOrder ?? [], clone.chaId)
+    }
+    checkCharOrder()
+    return { clone, meta }
 }
 
 export function createNewGroup(){
@@ -955,20 +992,23 @@ export async function importChat(){
     }
 }
 
+/** The bytes of an all-chats file: every chat of the character or group and its chat folders, as risuAllChats version 2. */
+export function allChatsPayload(char:Pick<character, 'chats'|'chatFolders'>):Buffer {
+    return Buffer.from(JSON.stringify({
+        type: 'risuAllChats',
+        ver: 2,
+        data: char.chats,
+        folders: char.chatFolders
+    }), 'utf-8')
+}
+
 export async function exportAllChats() {
     try {
         const selectedID = get(selectedCharID)
         const db = getDatabase()
         const char = db.characters[selectedID]
         const date = new Date().toISOString().replace(/[:.]/g, "-")
-        const allChats = char.chats
-        const allFolders = char.chatFolders
-        const stringl = Buffer.from(JSON.stringify({
-            type: 'risuAllChats',
-            ver: 2,
-            data: allChats,
-            folders: allFolders
-        }), 'utf-8')
+        const stringl = allChatsPayload(char)
         const saved = await downloadFile(`${char.name}_all_chats_${date}`.replace(/[<>:"/\\|?*.,]/g, "") + '.json', stringl)
         if(!saved){
             return

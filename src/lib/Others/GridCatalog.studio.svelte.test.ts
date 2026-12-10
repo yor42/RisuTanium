@@ -304,6 +304,8 @@ const OPEN_IN_STUDIO = language.studioOpenIn
 const UPDATE = language.cardUpdate.menuUpdate
 const GROUP = language.othersUi.editGroup
 const MOVE = language.othersUi.editMoveToFolder
+const DUPLICATE = language.charDuplicateMenu
+const EXPORT = language.charBulkExportMenu
 const TRASH = language.othersUi.editMoveToTrash
 const CANCEL = language.cancel
 
@@ -413,7 +415,7 @@ describe('without the studio prop (the App-level grid host)', { timeout: 60_000 
             await enter(target)
             contextMenu(charTile(target, 'Char U')!)
             await settle()
-            expect(menus).toEqual([[UPDATE, GROUP, MOVE, TRASH, CANCEL]])
+            expect(menus).toEqual([[UPDATE, GROUP, MOVE, DUPLICATE, EXPORT, TRASH, CANCEL]])
             expect(menus[0]).not.toContain(OPEN_IN_STUDIO)
         })
     })
@@ -441,7 +443,7 @@ describe('Grid tab: the tile menu item', { timeout: 60_000 }, () => {
             await enter(target)
             contextMenu(charTile(target, 'Char U')!)
             await settle()
-            expect(menus).toEqual([[OPEN_IN_STUDIO, UPDATE, GROUP, MOVE, TRASH, CANCEL]])
+            expect(menus).toEqual([[OPEN_IN_STUDIO, UPDATE, GROUP, MOVE, DUPLICATE, EXPORT, TRASH, CANCEL]])
             await answer('0')
             expect(openSpy).toHaveBeenCalledTimes(1)
             expect(openSpy.mock.calls[0][0]).toBe(3)
@@ -456,7 +458,7 @@ describe('Grid tab: the tile menu item', { timeout: 60_000 }, () => {
             await enter(target)
             contextMenu(charTile(target, 'Char U')!)
             await settle()
-            await answer('4')
+            await answer('6')
             expect(trashCharactersSpy).toHaveBeenCalledTimes(1)
             expect(openSpy).not.toHaveBeenCalled()
         })
@@ -469,7 +471,7 @@ describe('Grid tab: the tile menu item', { timeout: 60_000 }, () => {
             await tap(target, 'Char A')
             contextMenu(charTile(target, 'Char U')!)
             await settle()
-            expect(menus).toEqual([[GROUP, MOVE, TRASH, CANCEL]])
+            expect(menus).toEqual([[GROUP, MOVE, DUPLICATE, EXPORT, TRASH, CANCEL]])
         })
     })
 
@@ -492,7 +494,7 @@ describe('Grid tab: the tile menu item', { timeout: 60_000 }, () => {
             await enter(target)
             contextMenu(charTile(target, 'Char U')!)
             await settle()
-            expect(menus).toEqual([[UPDATE, GROUP, MOVE, TRASH, CANCEL]])
+            expect(menus).toEqual([[UPDATE, GROUP, MOVE, DUPLICATE, EXPORT, TRASH, CANCEL]])
         })
     })
 

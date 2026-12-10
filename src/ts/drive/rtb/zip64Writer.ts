@@ -143,6 +143,18 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
     return true
 }
 
+/** How `addStreamedOrAbandon` ended: written, or abandoned because the piece source failed (`error` is its failure). */
+export type EntryOutcome = { abandoned: false } | { abandoned: true, error: unknown }
+
+/** Carries an iterator failure through the unchanged descriptor-form writer so it is not mistaken for a sink failure. */
+class SourceFailure extends Error {
+    readonly reason: unknown
+    constructor(reason: unknown) {
+        super('the entry source failed')
+        this.reason = reason
+    }
+}
+
 async function* singleChunk(bytes: Uint8Array): AsyncGenerator<ZipPiece> {
     yield bytes
 }
@@ -206,6 +218,51 @@ export class Zip64Writer {
                 await this.writeDescriptorForm(nameBytes, method, pieces, knownSize, name)
             }
         })
+    }
+
+    /**
+     * A streamed entry in descriptor form that survives its own source failing: an error thrown by the iterator's
+     * `next()` ends the entry as `abandoned` and the writer stays usable. The bytes already written stay in the file
+     * as an unnamed region (no central record is added, and `position` counts them), so a reader of the central
+     * directory never sees the entry; a reader that walks local headers in sequence stops at it. A sink error, a length
+     * error or any other failure is fatal, as in `addStreamed`.
+     */
+    addStreamedOrAbandon(name: string, method: ZipMethod, pieces: AsyncIterable<ZipPiece>, knownSize: number | null): Promise<EntryOutcome> {
+        let sourceFailure: SourceFailure | null = null
+        const guarded: AsyncIterable<ZipPiece> = {
+            [Symbol.asyncIterator]() {
+                const inner = pieces[Symbol.asyncIterator]()
+                return {
+                    async next() {
+                        try {
+                            return await inner.next()
+                        } catch (error) {
+                            sourceFailure = new SourceFailure(error)
+                            throw sourceFailure
+                        }
+                    },
+                    async return(value?: unknown) {
+                        if (inner.return) {
+                            return await inner.return(value)
+                        }
+                        return { done: true as const, value: undefined }
+                    },
+                }
+            },
+        }
+        let outcome: EntryOutcome = { abandoned: false }
+        return this.run(async () => {
+            const nameBytes = this.encoder.encode(name)
+            try {
+                await this.writeDescriptorForm(nameBytes, method, guarded, knownSize, name)
+            } catch (error) {
+                if (error instanceof SourceFailure && error === sourceFailure) {
+                    outcome = { abandoned: true, error: error.reason }
+                    return
+                }
+                throw error
+            }
+        }).then(() => outcome)
     }
 
     /** Writes the central directory and the end records. The writer is closed afterwards. */

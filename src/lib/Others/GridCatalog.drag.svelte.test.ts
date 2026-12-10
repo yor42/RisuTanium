@@ -1350,14 +1350,14 @@ describe('Grid drag: gating, the hold menu, announcements and the no-op oracle',
             expect(alertSelectSpy).toHaveBeenCalledTimes(1)
             expect(DBState.db.characterOrder).toBe(before)
             expect(checkCharOrderSpy).not.toHaveBeenCalled()
-            menuOpen.shift()!('2')
+            menuOpen.shift()!('4')
             await settle()
 
             await gesture(rig, { from: press, to: { x: press.x, y: press.y + 9 } })
             expect(alertSelectSpy).toHaveBeenCalledTimes(2)
             expect(DBState.db.characterOrder).toBe(before)
             expect(checkCharOrderSpy).not.toHaveBeenCalled()
-            menuOpen.shift()!('2')
+            menuOpen.shift()!('4')
             await settle()
 
             // 10 px to the right of A's centre is the gap after A: the selection gathers there.
@@ -1628,13 +1628,13 @@ describe('Grid drag: the lift haptic', () => {
             await gesture(rig, { from: centre(0, 3), to: centre(0, 3) })
             expect(vibrate).not.toHaveBeenCalled()
             expect(alertSelectSpy).toHaveBeenCalledTimes(1)
-            menuOpen.shift()!('2')
+            menuOpen.shift()!('4')
             await settle()
             // Control: a draggable tile vibrates.
             await gesture(rig, { from: centre(0, 0), to: centre(0, 0) })
             expect(vibrate).toHaveBeenCalledTimes(1)
             expect(alertSelectSpy).toHaveBeenCalledTimes(2)
-            menuOpen.shift()!('2')
+            menuOpen.shift()!('4')
             await settle()
             await search(rig.target, 'Char')
             await gesture(rig, { from: centre(0, 1), to: centre(0, 1) })
@@ -1689,7 +1689,7 @@ describe('Grid drag: what the drag looks like', () => {
             expect(dimmed(rig.target)).toBe(base)
             firePointer('pointerup', window, centre(0, 0))
             await settle()
-            menuOpen.shift()!('2')
+            menuOpen.shift()!('4')
             await settle()
 
             await gesture(rig, { from: centre(0, 0), to: edge(1, 2, 'before'), release: false })

@@ -1450,13 +1450,23 @@ function convertOffSpecCards(fields:OldCardFields):character{
     }
 }
 
+/**
+ * The copy a card export works on: writeCharacterCard empties image and createBaseV3 writes loreExt on the character it is
+ * given, so the source is never passed. Cards carry no chats, so the copy has none.
+ */
+export function cardExportCopy(char:character):character {
+    return safeStructuredClone({...char, chats: []})
+}
+
 export async function exportChar(charaID:number):Promise<string> {
     const db = getDatabase({snapshot: true})
-    let char = safeStructuredClone(db.characters[charaID])
+    const source = db.characters[charaID]
 
-    if(char.type === 'group'){
+    if(source.type === 'group'){
         return ''
     }
+
+    let char = cardExportCopy(source)
 
     if(!char.image){
         const res = await fetch('/none.webp')
@@ -1507,7 +1517,7 @@ export async function openRealmUpload(target: string): Promise<void> {
     ShowRealmFrameStore.set(target)
 }
 
-async function readCardExportImage(image?: string) {
+export async function readCardExportImage(image?: string) {
     if(image){
         try{
             const img = await readImage(image)
