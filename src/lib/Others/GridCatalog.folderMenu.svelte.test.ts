@@ -620,7 +620,7 @@ describe('Grid folder menu: opening', () => {
         await withGrid({}, async (rig) => {
             contextMenu(charTile(rig.target, 'Char U')!)
             await settle()
-            expect(menus).toEqual([[UPDATE, GROUP, MOVE, DUPLICATE, EXPORT, TRASH, CANCEL]])
+            expect(menus).toEqual([[UPDATE, language.charMemoMenu, language.charThumbSetMenu, GROUP, MOVE, DUPLICATE, EXPORT, TRASH, CANCEL]])
         })
     })
 

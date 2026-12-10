@@ -71,6 +71,7 @@
     import { untrack, type Snippet } from "svelte";
     import { getCharImage } from "src/ts/characters";
     import { DBState } from "src/ts/stores.svelte";
+    import { CHAR_META_ASSET_PATH } from "src/ts/characterMetaRefs";
 
     interface Props {
         // The image location of the character; empty for none. The thumbnail lookup runs in
@@ -90,9 +91,20 @@
         busy?: boolean;
         // The Home library's larger square (GRID_HOME.tileRem); the default is the 56 px tile.
         large?: boolean;
+        // The library thumbnail path of the character, from its meta entry. Only a path in the stored asset form is
+        // asked for; anything else counts as absent. The library views pass it, the rail, chat header and strips do not.
+        thumb?: string;
     }
 
-    let { src, fallbackStyle = "", onclick, label, class: className = "", children, visible, busy = false, large = false }: Props = $props();
+    let { src, fallbackStyle = "", onclick, label, class: className = "", children, visible, busy = false, large = false, thumb }: Props = $props();
+
+    const thumbPath = $derived(thumb !== undefined && CHAR_META_ASSET_PATH.test(thumb) ? thumb : "");
+
+    // A failed lookup resolves to a style holding an empty URL (or to nothing), never to an empty style; the empty style is
+    // what hide-all-images resolves to for every location.
+    function isUsableStyle(result: string | null): result is string {
+        return result !== null && result !== "" && !result.includes('url("")');
+    }
 
     // The lookup effect reads no visibility itself: the queue calls this later, and a change of `visible`
     // must not look the image up again.
@@ -102,18 +114,21 @@
     // the previous character's picture, and the element itself is never re-created: a button
     // that holds focus keeps it when its picture arrives.
     // The hide-all-images setting changes what a location resolves to, so it is part of the key.
-    const key = $derived(src ? `${DBState.db?.hideAllImages ? 1 : 0}|${src}` : "");
+    // The thumbnail is part of the key, so a thumbnail set after the avatar rendered, or cleared, looks the picture up again.
+    const key = $derived(src || thumbPath ? `${DBState.db?.hideAllImages ? 1 : 0}|${thumbPath}|${src}` : "");
     let resolved = $state(untrack(() => {
         const hit = key ? cachedStyle(key) : undefined;
         return { key: hit === undefined ? "" : key, style: hit ?? "" };
     }));
-    const style = $derived(src ? (resolved.key === key ? resolved.style : "") : fallbackStyle);
+    // With no avatar location a thumbnail that resolved to no picture leaves the fallback style, as an absent image does.
+    const style = $derived(key ? (resolved.key === key && (src ? resolved.style : isUsableStyle(resolved.style) && resolved.style) ? resolved.style : (src ? "" : fallbackStyle)) : fallbackStyle);
 
     // An avatar style may still be loading or may have failed to load: either way the avatar shows without it.
     $effect(() => {
         const location = src;
+        const preferred = thumbPath;
         const lookupKey = key;
-        if (!location) {
+        if (!location && !preferred) {
             return;
         }
         const hit = cachedStyle(lookupKey);
@@ -124,7 +139,19 @@
         let current = true;
         let queued = false;
         const controller = new AbortController();
-        getCharImage(location, "thumbcss", { signal: controller.signal, visible: isVisible, onWholeReadQueued: () => { queued = true; } }).then((result) => {
+        const ask = (where: string) => getCharImage(where, "thumbcss", { signal: controller.signal, visible: isVisible, onWholeReadQueued: () => { queued = true; } });
+        // The thumbnail is asked first; when it resolves to no picture the avatar location is asked instead, so a
+        // thumbnail whose asset is gone leaves the library showing the avatar.
+        const lookup = async (): Promise<string | null | ThumbAborted> => {
+            if (preferred) {
+                const first = await ask(preferred);
+                if (!isResolvedStyle(first) || isUsableStyle(first) || !location || DBState.db?.hideAllImages) {
+                    return first;
+                }
+            }
+            return ask(location);
+        };
+        lookup().then((result) => {
             // An abandoned lookup leaves no trace: nothing is painted or remembered, whatever value arrived.
             if (controller.signal.aborted || !isResolvedStyle(result)) {
                 return;

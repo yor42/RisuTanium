@@ -27,6 +27,8 @@
     import CharacterReplyStop from "./CharacterReplyStop.svelte";
     import { SIMPLE_ROW_FALLBACK_PX, listRows } from "./charListRows";
     import { compareRecent } from "./charListOrder";
+    import { charMetaIndex } from "src/ts/characterMeta";
+    import { libraryThumbOf } from "./charMetaMenu";
 
     interface Props {
         endGrid?: () => void;
@@ -110,6 +112,8 @@
         return entries.sort(compareRecent);
     });
     const entryByKey = $derived(new Map(sorted.map((entry) => [entry.key, entry])));
+    // One validation of the per-character meta; a row reads its own library thumbnail from it.
+    const metaIndex = $derived(charMetaIndex(DBState.db));
     const rows = $derived(listRows(sorted.filter((entry) => found.matched.has(entry.i)).map((entry) => entry.key)));
 </script>
 {#snippet card(cardKey: string, position: number, visible: () => boolean)}
@@ -133,7 +137,7 @@
                 void changeCharOrAlert('list.pick', index)
                 endGrid()
             }}>
-                <CharListAvatar src={c.image} {visible} {busy} class="hover:bg-selected transition-colors duration-150" />
+                <CharListAvatar src={c.image} thumb={libraryThumbOf(metaIndex, c.chaId)} {visible} {busy} class="hover:bg-selected transition-colors duration-150" />
                 <div class="flex flex-1 w-full flex-col justify-start items-start text-start">
                     <CharacterNameRow chaId={c.chaId} name={entry.name} />
                     <div class="text-sm text-textcolor2 flex items-center w-full flex-wrap">
