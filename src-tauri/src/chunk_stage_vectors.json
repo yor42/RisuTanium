@@ -1,0 +1,26 @@
+[
+  {
+    "name": "small",
+    "seq": 1,
+    "id": "0123456789abcdef",
+    "offset": 0,
+    "bodyHex": "010203",
+    "frameHex": "52535447010000000123456789abcdef00000000000000000300000001000000010203"
+  },
+  {
+    "name": "offset above 2^32 and a-f id",
+    "seq": 4294967294,
+    "id": "abcdefabcdefabcd",
+    "offset": 5000000000,
+    "bodyHex": "",
+    "frameHex": "5253544701000000abcdefabcdefabcd00f2052a0100000000000000feffffff"
+  },
+  {
+    "name": "seq 1 body 9",
+    "seq": 1,
+    "id": "fedcba9876543210",
+    "offset": 8388608,
+    "bodyHex": "00ff10204080070809",
+    "frameHex": "5253544701000000fedcba98765432100000800000000000090000000100000000ff10204080070809"
+  }
+]

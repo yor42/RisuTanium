@@ -24,6 +24,10 @@ export const ABSENT_IN_RELEASE = [
   'measure_bakeoff_run',
   'measure_put_step1',
   'measure_put_step2',
+  'measure_stage_commit',
+  'measure_stage_status',
+  'NativeStreams_stageChunk',
+  'NativeStreams_stageAvailable',
 ]
 
 /** What a measurement build must contain: as above, with the arm markers in their ';'-terminated form. */
@@ -43,6 +47,10 @@ export const PRESENT_IN_MEASURE = [
   'measure_bakeoff_run',
   'measure_put_step1',
   'measure_put_step2',
+  'measure_stage_commit',
+  'measure_stage_status',
+  'NativeStreams_stageChunk',
+  'NativeStreams_stageAvailable',
 ]
 
 /** Production commands every build carries; they prove the scan reads a real library. */

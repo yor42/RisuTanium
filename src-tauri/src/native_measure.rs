@@ -646,6 +646,37 @@ mod on {
         put_chunk_into(&PUT_TIMING, base, key, id, offset, data, last, durable, final_key)
     }
 
+    /// One `measure_stage_commit` call on timed operations: the memory-staged body
+    /// goes through `write_staged_key_with`, which ends in the same
+    /// `write_chunk_key_with` write as `put_chunk_into`, with no decode stage.
+    pub(crate) fn put_staged_chunk(
+        base: &Path,
+        key: &str,
+        id: &str,
+        offset: u64,
+        length: u64,
+        last: bool,
+        durable: bool,
+        final_key: Option<&str>,
+    ) -> Result<bool, String> {
+        let ops = PutOps::new(&PUT_TIMING);
+        let started = Instant::now();
+        let result = crate::chunk_stage::write_staged_key_with(
+            &ops,
+            crate::chunk_stage::process_stage(),
+            base,
+            key,
+            id,
+            offset,
+            length,
+            last,
+            durable,
+            final_key,
+        );
+        PUT_TIMING.file_done(started.elapsed().as_nanos() as u64, ops.staged.get());
+        result
+    }
+
     pub(crate) fn put_command_done(ns: u64) {
         PUT_COMMAND.add(ns);
     }
@@ -1227,6 +1258,47 @@ mod on {
             std::fs::remove_dir_all(&dir).unwrap();
         }
 
+        // Guard for #1696. `put_staged_chunk` takes the process stage, so this is the one test that touches it,
+        // under a write id no other test uses and under TEST_LOCK for the shared put timing.
+        #[test]
+        fn a_staged_commit_records_the_write_steps_without_a_decode_and_writes_the_staged_bytes() {
+            let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+            let dir = std::env::temp_dir().join(format!("risu-measure-{}", uuid::Uuid::new_v4().simple()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let id = "5ca1ab1e5ca1ab1e";
+            let stage = crate::chunk_stage::process_stage();
+            stage.drop_id(id);
+            let header = crate::chunk_stage::FrameHeader { id: id.to_string(), offset: 0, length: PAYLOAD.len(), seq: 1 };
+            stage
+                .put_with(&header, std::time::Instant::now(), |body| {
+                    body.copy_from_slice(PAYLOAD);
+                    Ok(())
+                })
+                .unwrap();
+            put_reset();
+
+            let plain = crate::durable_write::write_key_durable(&dir, "store2/plain", PAYLOAD).unwrap();
+            let staged = put_staged_chunk(&dir, "store2/staged", id, 0, PAYLOAD.len() as u64, true, true, None).unwrap();
+            assert_eq!(plain, staged);
+            assert_eq!(std::fs::read(dir.join("store2").join("staged")).unwrap(), PAYLOAD);
+            assert!(temp_names_in(&dir.join("store2")).iter().all(|name| !name.contains("5ca1ab1e")));
+
+            let status = put_status();
+            assert_eq!(status["files"], 1);
+            for stage_name in ["create", "write", "sync", "rename", "other", "wall"] {
+                assert_eq!(status["totals"][stage_name]["n"], 1, "stage {}", stage_name);
+            }
+            assert_eq!(status["totals"]["decode"]["n"], 0, "a staged body is never decoded");
+            assert_eq!(status["totals"]["sourceRead"]["n"], 0);
+
+            // The stage was consumed by the commit, so a second commit finds nothing and writes nothing.
+            let again = put_staged_chunk(&dir, "store2/again", id, 0, PAYLOAD.len() as u64, true, true, None);
+            assert!(again.is_err());
+            assert!(!dir.join("store2").join("again").exists());
+            put_reset();
+            stage.drop_id(id);
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
         #[test]
         fn a_file_system_commit_is_counted_and_follows_the_release_operations() {
             let ops = MeasuredOps::new(Knobs::default());
@@ -1252,6 +1324,45 @@ pub async fn measure_put_status() -> Value {
 #[tauri::command]
 pub async fn measure_put_reset() {
     put_reset()
+}
+
+/// Commits one memory-staged chunk (#1696) as `write_chunk` commits a base64 one,
+/// and answers `{flushed}`. The page-born bytes were staged over the WebView
+/// message channel; `length` must equal the staged length. Registered only in a
+/// measurement build.
+#[cfg(feature = "measure")]
+#[tauri::command]
+pub async fn measure_stage_commit(
+    app: tauri::AppHandle,
+    key: String,
+    id: String,
+    offset: u64,
+    length: u64,
+    last: bool,
+    durable: bool,
+    final_key: Option<String>,
+) -> Result<Value, String> {
+    use tauri::Manager as _;
+    let entered = std::time::Instant::now();
+    let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let flushed = tauri::async_runtime::spawn_blocking(move || {
+        put_staged_chunk(&base, &key, &id, offset, length, last, durable, final_key.as_deref())
+    })
+    .await
+    .map_err(|e| format!("the write task failed: {}", e))??;
+    put_command_done(entered.elapsed().as_nanos() as u64);
+    Ok(serde_json::json!({ "flushed": flushed }))
+}
+
+/// The memory stage's pending entry and byte counts. An error means the stage
+/// lock was poisoned. Registered only in a measurement build.
+#[cfg(feature = "measure")]
+#[tauri::command]
+pub async fn measure_stage_status() -> Result<Value, String> {
+    let (entries, bytes) = crate::chunk_stage::process_stage()
+        .status()
+        .map_err(|_| "the memory stage is unavailable".to_string())?;
+    Ok(serde_json::json!({ "entries": entries, "bytes": bytes }))
 }
 
 /// Names the Step 1 switch in the reply and in the binary, so a release-absence
