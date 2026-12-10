@@ -24,7 +24,7 @@ type ClientOptions = NonNullable<ConstructorParameters<typeof MCPClient>[1]>;
 export class StdioStartCancelled extends Error {}
 
 /**
- * The workspace branch of the spawn. Without these options the spawn is the module's, unchanged.
+ * The workspace branch of the spawn. Without these options the spawn is the module's: same transport, no life hooks.
  * - `signal` is the life of the start: its end kills the child, whenever it comes.
  * - `beforeCreate` is asked synchronously after the shell loaded and right before `Command.create`; `false` creates nothing.
  * - `onClose` runs when the program exits by itself.
@@ -83,8 +83,8 @@ function loadPluginShell():Promise<ShellModule> {
 }
 
 /**
- * Starts a program and returns its handshaken client. Without `opts` this is the module path: no hooks, no close
- * listener, no abort listener, no kill when a step fails and an unbounded handshake. With `opts` it is a workspace
+ * Starts a program and returns its handshaken client. Without `opts` this is the module path: the same stdio framing
+ * and notification settling, but no hooks, no close listener, no abort listener, no kill when a step fails and an unbounded handshake. With `opts` it is a workspace
  * server's start: every step after the program started is abandoned when `opts.signal` aborts, the child is killed
  * exactly once (by the first of the abort, a failed step and the client's destroy), and a failure is thrown.
  */
@@ -101,10 +101,11 @@ export async function spawnStdioClient(clientUrl:string, command:string, args:st
     let pingIds: string[] = [];
     // Set once `spawn()` returned; a server request that arrives earlier is dropped.
     let started: Awaited<ReturnType<typeof cmd.spawn>> | null = null;
-    // The workspace branch speaks the stdio framing of the MCP specification: one message per write, ended by a newline.
+    // Both branches speak the stdio framing of the MCP specification: one message per write, ended by a newline. The
+    // newline is JSON whitespace, so a program that parses the bare text still reads it.
     const writeMessage = (message: object): Promise<void> => {
         const text = JSON.stringify(message);
-        return started!.write(opts ? text + '\n' : text);
+        return started!.write(text + '\n');
     };
     const receive = (line: string) => {
         const parsed = classifyStdioLine(line);
@@ -178,9 +179,9 @@ export async function spawnStdioClient(clientUrl:string, command:string, args:st
         send: async (data) => {
             console.log('Sending data to MCP:', data);
             await writeMessage(data)
-            if(opts && data.id === undefined){
+            if(data.id === undefined){
                 // A compliant server never answers a notification, yet the client waits for a message without an id. The
-                // workspace transport settles it once the write resolved; a request keeps waiting for its own reply. No
+                // transport settles it once the write resolved; a request keeps waiting for its own reply. No
                 // server message settles it: only a response with an id reaches the listeners.
                 for(const listener of [...listeners]) {
                     listener({ jsonrpc: '2.0', id: data.id });
