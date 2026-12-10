@@ -221,8 +221,10 @@ export function restoreLines(port: ToggleTextPort, removed: RemovedLines): EditO
 }
 
 export function createToggleBuilder(port: ToggleTextPort, options: BuilderOptions) {
-    let def = $state.raw<Definition>(parseDefinition(port.read()))
-    const visitKeys = valueKeysOf(def)
+    // The definition as the page opened it: `visitKeys`, `baselineDef` and `t0` are fixed to it on purpose and do not follow `def`.
+    const opened = parseDefinition(port.read())
+    let def = $state.raw<Definition>(opened)
+    const visitKeys = valueKeysOf(opened)
     let editor = $state.raw<OpenEditor | null>(null)
     let pending = $state.raw<PendingRow | null>(null)
     let collapsed = $state.raw<ReadonlySet<LineId>>(new Set())
@@ -233,8 +235,8 @@ export function createToggleBuilder(port: ToggleTextPort, options: BuilderOption
     // The saved-values question. `baselineDef` is the definition the saved values were written under; `t0` is the text this
     // instance started the window with. Everything here is instance memory except the record `writePending` keeps.
     const deps = options.carry
-    let baselineDef = def
-    let t0 = def
+    let baselineDef = opened
+    let t0 = opened
     // Lines the list created in this window: never a rename target. Only `typePending` and `duplicate` add to it, and
     // only a text-view write or a resync (rows re-derived from text) empties it, besides a new window.
     const listCreated = new Set<LineId>()
