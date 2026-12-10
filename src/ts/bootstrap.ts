@@ -1,5 +1,6 @@
 import { appFsMkdirAll } from "./storage/appFs"
 import { MEASURE } from "./process/memory/measureFlag"
+import { installStageBench } from "./android/stageBench"
 import { bootMark } from "./bootMarks"
 import { changeFullscreen, sleepForever } from "./util"
 import { markAppInitiatedReload } from "./reloadGuard"
@@ -91,6 +92,7 @@ const appWindow = isTauriDesktop ? getCurrentWebviewWindow() : null
  * Loads the application data.
  */
 export async function loadData() {
+    if (MEASURE) installStageBench()
     if (MEASURE) bootMark('loadData-start')
     const loaded = get(loadedStore)
     if (!loaded) {

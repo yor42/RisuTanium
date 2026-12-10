@@ -131,6 +131,10 @@ class HostMessageListener(
   }
 
   private fun dispatch(message: WebMessageCompat, replyProxy: JavaScriptReplyProxy) {
+    if (message.type == WebMessageCompat.TYPE_ARRAY_BUFFER) {
+      stage(message, replyProxy)
+      return
+    }
     if (message.type != WebMessageCompat.TYPE_STRING) return
     val text = message.data ?: return
     val request = JSONObject(text)
@@ -140,6 +144,14 @@ class HostMessageListener(
     val id = request.opt("id").takeUnless { it === JSONObject.NULL }
     val command = toCommand(bridge, method, copyOf(args), id) ?: return
     run(command, replyProxy)
+  }
+
+  // The measurement-only binary stage (#1696). Without the native export the frame is dropped
+  // unread and nothing replies. Otherwise the bytes go to Rust unparsed and the ack answers on the
+  // main thread. A throwing read or export is turned into a status by stageOnce.
+  private fun stage(message: WebMessageCompat, replyProxy: JavaScriptReplyProxy) {
+    if (!NativeStreams.stageAvailableOrFalse) return
+    reply(replyProxy, stageOnce({ message.arrayBuffer }, NativeStreams::stageChunk, System::nanoTime))
   }
 
   // JSON null becomes Kotlin null; nested values stay as org.json objects, which toCommand rejects.

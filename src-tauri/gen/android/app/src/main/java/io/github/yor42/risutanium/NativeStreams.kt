@@ -75,4 +75,19 @@ object NativeStreams {
       Log.w("NativeReplyNotices", "Native $name unavailable", error)
       -1
     }
+
+  // The measurement-only binary stage (#1696). Only a library built with the Rust `measure` feature
+  // exports these two; any other build answers LinkageError. stageAvailable answers 1. stageChunk takes
+  // one frame, stages it in memory and answers the sequence number in the high 32 bits and a status in
+  // the low 32 (see StageBridge.kt). Neither is called except through stageAvailableOrFalse.
+  @JvmStatic
+  external fun stageAvailable(): Int
+
+  @JvmStatic
+  external fun stageChunk(frame: ByteArray): Long
+
+  // One probe and at most one log line per process.
+  val stageAvailableOrFalse: Boolean by lazy {
+    stageProbe(::stageAvailable) { Log.w("KeepAliveService", it) }
+  }
 }
