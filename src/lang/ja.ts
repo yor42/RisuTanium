@@ -3612,6 +3612,31 @@ export const languageJapanese = {
     studioAssetFoldersNewer: "新しいバージョンのフォルダーのため、変更していません",
     studioAssetRenameJoins: (f: string, y: string) => `フォルダー ${f} を、${y} という名前の他の行と統合します`,
     studioAssetImportJoins: (f: string, x: string) => `${x} という名前の他の行と一緒に ${f} に追加しました`,
+    studioZipImport: "ZIP をインポート",
+    studioZipExport: "ZIP をエクスポート",
+    studioZipExportPicked: (n: number) => `${n} 件を ZIP でエクスポート`,
+    studioZipNotArchive: "ZIP アーカイブではないか、中身を読み取れませんでした。",
+    studioZipLarge: (mb: number) => `このアーカイブは約 ${mb} MB です。続行しますか?`,
+    studioZipClash: (n: number) => (n === 1 ? "リスト内のアセットと同じ名前のファイルが 1 件あります。" : `リスト内のアセットと同じ名前のファイルが ${n} 件あります。`),
+    studioZipClashSkip: "スキップ",
+    studioZipClashRename: "新しいファイルの名前を変更",
+    studioZipClashReplace: "リスト内のファイルを置き換え",
+    studioZipImported: (n: number, m: number) => (m === 0 ? (n === 1 ? "ZIP から 1 件のファイルを追加しました" : `ZIP から ${n} 件のファイルを追加しました`) : `ZIP から ${n} 件を追加しました(${m} 件は除外)`),
+    studioZipExported: (n: number, m: number) => (m === 0 ? (n === 1 ? "1 件のファイルをエクスポートしました" : `${n} 件のファイルをエクスポートしました`) : `${n} 件をエクスポートしました(${m} 件は除外)`),
+    studioZipSkipMore: (n: number) => `ほか ${n} 件`,
+    studioZipSkipReason: (reason: string) => {
+        switch (reason) {
+            case 'unsafe-path': return "安全でないパス"
+            case 'type': return "アセットの種類ではありません"
+            case 'exists': return "同じ名前がリストにあります"
+            case 'replaced-later': return "後のファイルで置き換えられました"
+            case 'truncated': return "アーカイブがここで途切れています"
+            case 'encrypted': return "暗号化されています"
+            case 'unsupported': return "未対応のエントリ"
+            case 'too-large': return "大きすぎます"
+            default: return "破損または読み取り不可"
+        }
+    },
     studioAssetSelect: "選択",
     studioAssetSelectAll: "表示中をすべて選択",
     studioAssetSelectedCount: (n: number) => `${n} 件選択中`,

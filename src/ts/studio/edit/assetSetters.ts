@@ -3,7 +3,7 @@
 // The history service lands a build through its one marked write path, which also decides removal refusals, the
 // folder result and the retained-path recompute with the helpers below.
 
-import { assetPoolKey, carryFolderOnRename, createFolder, deleteFolder, dropFolderEntries, moveManyToFolder, renameFolder, reorderFolders, type FolderOp, type FolderRefusal } from '../assets/folderCodec'
+import { applyFolderOps, assetPoolKey, carryFolderOnRename, createFolder, deleteFolder, dropFolderEntries, moveManyToFolder, renameFolder, reorderFolders, type FolderOp, type FolderRefusal } from '../assets/folderCodec'
 import type { HashCache } from '../assets/assetHashJob'
 import type { AssetArrayName, MergePreview } from '../assets/mergePreview'
 import { spliceTextEdits, type TextEdit } from '../assets/referenceRewrite'
@@ -284,6 +284,86 @@ export function buildAssetInsert(array: AssetArrayName, tuples: readonly (readon
         rows.push([...tuple])
     }
     return { ok: true, label: { kind: 'assetAdd', count: tuples.length }, ops }
+}
+
+// The folder a group of inserted names goes into. A folder that is not listed yet is created in the same step.
+export interface AssetPlacement {
+    folder: string
+    names: readonly string[]
+}
+
+// A row whose file is swapped for another one: the row keeps its name and folder entry.
+export interface AssetReplacement {
+    index: number
+    // The name the row had when the swap was planned; a row that is no longer that name is not touched.
+    name: string
+    path: string
+    ext: string
+}
+
+// Inserts rows and places them in folders as one step: the row ops, then the folder ops, as one list. Existing op kinds
+// only, so one Undo restores the list and the folder document together. A replacement sets the file of an existing row.
+export function buildAssetInsertPlaced(
+    array: AssetArrayName,
+    tuples: readonly (readonly string[])[],
+    placements: readonly AssetPlacement[],
+    live: LiveReader,
+    replacements: readonly AssetReplacement[] = [],
+): AssetBuildResult {
+    if (tuples.length === 0 && replacements.length === 0) {
+        return { ok: false, reason: 'unchanged' }
+    }
+    const rows = copyRows(live, array)
+    if (rows === null) {
+        return { ok: false, reason: 'precondition' }
+    }
+    const ops: Op[] = []
+    const replaced = new Set<number>()
+    for (const replacement of replacements) {
+        const row = rows[replacement.index]
+        if (!row || replaced.has(replacement.index) || assetPoolKey(row[0]) !== assetPoolKey(replacement.name)) {
+            return { ok: false, reason: 'precondition' }
+        }
+        replaced.add(replacement.index)
+        const after = [row[0], replacement.path, replacement.ext]
+        ops.push({ op: 'assetRowSet', array, index: replacement.index, before: [...row], after })
+        rows[replacement.index] = after
+    }
+    for (const tuple of tuples) {
+        ops.push({ op: 'assetRowInsert', array, index: rows.length, tuple: [...tuple], count: countOf(rows, tuple) })
+        rows.push([...tuple])
+    }
+    if (hasFolders(array)) {
+        let stored: unknown = live.folderValue ? live.folderValue() : undefined
+        const apply = (folderOps: FolderOp[]): boolean => {
+            const applied = applyFolderOps(stored, folderOps)
+            if (applied.ok === false) {
+                return false
+            }
+            stored = applied.doc ?? undefined
+            ops.push(...folderOps.map(fromFolderOp))
+            return true
+        }
+        for (const placement of placements) {
+            const created = createFolder(stored, placement.folder)
+            if (created.ok === false) {
+                // A folder that exists is the common case; any other refusal (a newer document, a bad name) stops the step.
+                if (created.reason !== 'nameTaken') {
+                    return { ok: false, reason: 'precondition', folderRefusal: created.reason }
+                }
+            } else if (!apply(created.ops)) {
+                return { ok: false, reason: 'precondition' }
+            }
+            const moved = moveManyToFolder(stored, placement.names, placement.folder)
+            if (moved.ok === false) {
+                return { ok: false, reason: 'precondition', folderRefusal: moved.reason }
+            }
+            if (!apply(moved.ops)) {
+                return { ok: false, reason: 'precondition' }
+            }
+        }
+    }
+    return { ok: true, label: { kind: 'assetAdd', count: tuples.length + replacements.length }, ops }
 }
 
 export type FolderIntent =

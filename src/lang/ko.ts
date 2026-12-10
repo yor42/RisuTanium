@@ -3477,6 +3477,31 @@ export const languageKorean = {
     "studioAssetFoldersNewer": "더 새로운 버전에서 만든 폴더라서 변경하지 않았어요",
     "studioAssetRenameJoins": (f: string, y: string) => `${f} 폴더를 이름이 ${y}인 다른 행과 합쳐요`,
     "studioAssetImportJoins": (f: string, x: string) => `이름이 ${x}인 다른 행과 함께 ${f}에 추가했어요`,
+    "studioZipImport": "ZIP 임포트",
+    "studioZipExport": "ZIP 내보내기",
+    "studioZipExportPicked": (n: number) => `${n}개를 ZIP으로 내보내기`,
+    "studioZipNotArchive": "ZIP 압축 파일이 아니거나 안의 내용을 읽을 수 없어요.",
+    "studioZipLarge": (mb: number) => `이 압축 파일은 약 ${mb}MB예요. 계속할까요?`,
+    "studioZipClash": (n: number) => (n === 1 ? "이 목록의 에셋과 이름이 같은 파일이 1개 있어요." : `이 목록의 에셋과 이름이 같은 파일이 ${n}개 있어요.`),
+    "studioZipClashSkip": "건너뛰기",
+    "studioZipClashRename": "새 파일 이름 바꾸기",
+    "studioZipClashReplace": "목록의 파일 바꾸기",
+    "studioZipImported": (n: number, m: number) => (m === 0 ? (n === 1 ? "ZIP에서 파일 1개를 추가했어요" : `ZIP에서 파일 ${n}개를 추가했어요`) : `ZIP에서 ${n}개를 추가했고 ${m}개는 제외했어요`),
+    "studioZipExported": (n: number, m: number) => (m === 0 ? (n === 1 ? "파일 1개를 내보냈어요" : `파일 ${n}개를 내보냈어요`) : `${n}개를 내보냈고 ${m}개는 제외했어요`),
+    "studioZipSkipMore": (n: number) => `외 ${n}개`,
+    "studioZipSkipReason": (reason: string) => {
+        switch (reason) {
+            case 'unsafe-path': return "안전하지 않은 경로"
+            case 'type': return "에셋 형식이 아님"
+            case 'exists': return "같은 이름이 목록에 이미 있음"
+            case 'replaced-later': return "나중 파일로 대체됨"
+            case 'truncated': return "압축 파일이 여기서 끊김"
+            case 'encrypted': return "암호화됨"
+            case 'unsupported': return "지원하지 않는 항목"
+            case 'too-large': return "너무 큼"
+            default: return "손상되었거나 읽을 수 없음"
+        }
+    },
     "studioAssetSelect": "선택",
     "studioAssetSelectAll": "표시된 항목 모두 선택",
     "studioAssetSelectedCount": (n: number) => `${n}개 선택됨`,

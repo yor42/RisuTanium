@@ -430,6 +430,26 @@ describe('the optional ports', () => {
         expect(picker.open).toHaveBeenCalledTimes(1)
     })
 
+    test('an archive-capable picker adds Import ZIP and Export ZIP, and a plain one adds neither', async () => {
+        await show({ picker: { open: vi.fn() } })
+        expect(parts('studio-asset-import-zip')).toHaveLength(0)
+        expect(parts('studio-asset-export-zip')).toHaveLength(0)
+        for (const entry of mounted.splice(0)) {
+            await unmount(entry.app)
+            entry.host.remove()
+        }
+        const picker = { open: vi.fn(), openZip: vi.fn(), exportZip: vi.fn() }
+        await show({ picker })
+        parts('studio-asset-import-zip')[0].click()
+        expect(picker.openZip).toHaveBeenCalledTimes(1)
+        const landing = picker.openZip.mock.calls[0][0]
+        expect(landing.existingRows().length).toBeGreaterThan(0)
+        parts('studio-asset-export-zip')[0].click()
+        const sent = picker.exportZip.mock.calls[0][0]
+        expect(sent.length).toBe(landing.existingRows().length)
+        expect(Object.keys(sent[0]).sort()).toEqual(['ext', 'folder', 'name', 'path'])
+    })
+
     test('without a UsedInPort no used-in button and no count is shown', async () => {
         await show()
         expect(parts('studio-asset-used')).toHaveLength(0)

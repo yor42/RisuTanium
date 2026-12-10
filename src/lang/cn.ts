@@ -3477,6 +3477,31 @@ export const languageChinese = {
     "studioAssetFoldersNewer": "这些文件夹来自较新的版本，未做更改",
     "studioAssetRenameJoins": (f: string, y: string) => `将文件夹 ${f} 与其他名为 ${y} 的行合并`,
     "studioAssetImportJoins": (f: string, x: string) => `已与其他名为 ${x} 的行一起添加到 ${f}`,
+    "studioZipImport": "导入 ZIP",
+    "studioZipExport": "导出 ZIP",
+    "studioZipExportPicked": (n: number) => `将 ${n} 项导出为 ZIP`,
+    "studioZipNotArchive": "这不是 ZIP 压缩包,或其中没有可读取的内容。",
+    "studioZipLarge": (mb: number) => `此压缩包约 ${mb} MB。是否继续?`,
+    "studioZipClash": (n: number) => (n === 1 ? "有 1 个文件与此列表中的素材同名。" : `有 ${n} 个文件与此列表中的素材同名。`),
+    "studioZipClashSkip": "跳过",
+    "studioZipClashRename": "重命名新文件",
+    "studioZipClashReplace": "替换列表中的文件",
+    "studioZipImported": (n: number, m: number) => (m === 0 ? (n === 1 ? "已从 ZIP 添加 1 个文件" : `已从 ZIP 添加 ${n} 个文件`) : `已从 ZIP 添加 ${n} 个,${m} 个被排除`),
+    "studioZipExported": (n: number, m: number) => (m === 0 ? (n === 1 ? "已导出 1 个文件" : `已导出 ${n} 个文件`) : `已导出 ${n} 个,${m} 个被排除`),
+    "studioZipSkipMore": (n: number) => `以及另外 ${n} 项`,
+    "studioZipSkipReason": (reason: string) => {
+        switch (reason) {
+            case 'unsafe-path': return "不安全的路径"
+            case 'type': return "不是素材类型"
+            case 'exists': return "列表中已有同名项"
+            case 'replaced-later': return "被后面的文件替换"
+            case 'truncated': return "压缩包在此处被截断"
+            case 'encrypted': return "已加密"
+            case 'unsupported': return "不支持的条目"
+            case 'too-large': return "过大"
+            default: return "已损坏或无法读取"
+        }
+    },
     "studioAssetSelect": "选择",
     "studioAssetSelectAll": "全选已显示项",
     "studioAssetSelectedCount": (n: number) => `已选择 ${n} 项`,
