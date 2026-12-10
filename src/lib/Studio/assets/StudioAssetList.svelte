@@ -165,7 +165,8 @@
     import { FOCUS_ADD, focusTargetAfterRemoval } from './assetRemovalFocus'
     import StudioAssetBulkBar from './StudioAssetBulkBar.svelte'
     import StudioAssetBulkRename from './StudioAssetBulkRename.svelte'
-    import type { PlannedRename } from '../../../ts/studio/assets/bulkRename'
+    import { countReferencingFields, type PlannedRename, type ReferenceCount } from '../../../ts/studio/assets/bulkRename'
+    import { clearPendingMove, copyToClipboard, finishMove, getAssetClipboard, getPendingMove, pasteClipboard, productionFinishDeps, productionLoopDeps, type FinishOutcome, type PasteOutcome } from '../../../ts/studio/assets/assetClipboard.svelte'
     import StudioAssetFinder, { type FinderArray, type FinderRow } from './StudioAssetFinder.svelte'
     import StudioAssetFolderHeader from './StudioAssetFolderHeader.svelte'
     import StudioAssetMergePreview from './StudioAssetMergePreview.svelte'
@@ -1063,6 +1064,84 @@
         picker?.exportZip?.(source.map((row) => ({ name: row.name, path: row.path, ext: row.ext, folder: row.folder })))
     }
 
+    // ---------------------------------------------------------------- clipboard (copy, cut, paste, finish move)
+
+    const clip = $derived(getAssetClipboard())
+    const pasteShown = $derived(clip !== null && clip.owner !== owner && editable)
+    // The finish offer is shown in the source once the paste's mark is committed.
+    const offer = $derived.by(() => {
+        const move = getPendingMove()
+        return move !== null && move.committed && move.source === owner ? move : null
+    })
+    const ownerLabel = $derived(forModule ? (moduleSlot?.name ?? moduleId ?? '') : (live?.name ?? chaId))
+    let clipboardNotice = $state<string | null>(null)
+    let finishCount = $state.raw<ReferenceCount | null>(null)
+
+    function copyPicked(cut: boolean): void {
+        if (!service || selectedRows.length === 0) return
+        const stored = (forModule ? moduleSlot?.assets : live?.additionalAssets) ?? []
+        const result = copyToClipboard(service, { owner, label: ownerLabel, cut, rows: selectedRows.map((row) => ({ tuple: stored[row.index] ?? [row.name, row.path, row.ext], folder: row.folder })) })
+        if (result.ok === false) {
+            clipboardNotice = result.reason === 'restricted' ? language.studioAssetCopyRestricted : null
+            return
+        }
+        clipboardNotice = cut ? language.studioAssetCutDone(selectedRows.length, ownerLabel) : language.studioAssetCopied(selectedRows.length, ownerLabel)
+    }
+
+    async function askPasteClash(count: number): Promise<'skip' | 'rename' | 'replace' | 'cancel'> {
+        const { alertSelect } = await import('../../../ts/alert')
+        const answer = parseInt(await alertSelect([language.cancel, language.studioZipClashSkip, language.studioZipClashRename, language.studioZipClashReplace], language.studioZipClash(count), { cancel: '0' }))
+        return answer === 1 ? 'skip' : answer === 2 ? 'rename' : answer === 3 ? 'replace' : 'cancel'
+    }
+
+    function pasteNotice(outcome: PasteOutcome): string | null {
+        if (outcome.ok !== false) return language.studioAssetPasted(outcome.pasted, outcome.skipped)
+        switch (outcome.reason) {
+            case 'restricted': return language.studioAssetPasteRestricted
+            case 'refused': return outcome.result?.ok === false ? refusalTextOf(outcome.result) : language.studioAssetPasteRefused
+            default: return null
+        }
+    }
+
+    async function pasteHere(): Promise<void> {
+        if (!service) return
+        const commit = await productionLoopDeps()
+        const outcome = await pasteClipboard({ target: owner, targetLabel: ownerLabel, service, existingRows: () => rows.map((row) => ({ index: row.index, name: row.name })), askClash: askPasteClash, commit })
+        clipboardNotice = pasteNotice(outcome)
+    }
+
+    function finishNotice(outcome: FinishOutcome, target: string, source: string): string {
+        if (outcome.ok !== false) {
+            const done = language.studioAssetFinishDone(outcome.removed)
+            return outcome.changedInSource + outcome.missingInTarget === 0 ? done : `${done}. ${language.studioAssetFinishSkipped(outcome.changedInSource, outcome.missingInTarget, source, target)}`
+        }
+        switch (outcome.notice) {
+            case 'gone': return language.studioAssetFinishGone(target)
+            case 'many': return language.studioAssetFinishMany(target)
+            case 'open': return language.studioAssetFinishOpen(target)
+            case 'notSaved': return language.studioAssetFinishNotSaved
+            case 'refused': return outcome.result?.ok === false ? refusalTextOf(outcome.result) : language.studioAssetFinishRefused
+        }
+    }
+
+    // One Finish wait at a time: a second tap while the first waits would re-match an already reduced source.
+    let finishRunning = false
+
+    async function finishHere(): Promise<void> {
+        const move = offer
+        if (move === null || !service || finishRunning) return
+        finishRunning = true
+        try {
+            const deps = await productionFinishDeps(await productionLoopDeps(), getStudioHistoryService)
+            const outcome = await finishMove(move, deps)
+            clipboardNotice = finishNotice(outcome, move.targetLabel, move.sourceLabel)
+            // A removal that ran (even a partial one) ends the move; a refusal keeps the offer for another try.
+            if (outcome.ok) clearPendingMove()
+        } finally {
+            finishRunning = false
+        }
+    }
+
     // ---------------------------------------------------------------- the duplicate panel
 
     const finderArrays = $derived.by((): FinderArray[] => {
@@ -1160,6 +1239,19 @@
         ),
         characterName: (id) => DBState.db.characters?.find((candidate) => candidate?.chaId === id)?.name ?? id,
     }
+
+    // The Finish preview counts the fields of the source that mention the moved names; it never rewrites.
+    $effect(() => {
+        const names = offer?.rows.map((row) => row.name) ?? []
+        finishCount = null
+        const source = untrack(() => mergeSource.targetOwner())
+        if (source === null || names.length === 0) return
+        const controller = new AbortController()
+        void countReferencingFields(source, names, { signal: controller.signal }).then((result) => {
+            if (!controller.signal.aborted) finishCount = result
+        })
+        return () => controller.abort()
+    })
 </script>
 
 {#snippet assetItem(key: string)}
@@ -1227,6 +1319,32 @@
             {/if}
         </div>
         <StudioImportEntries {owner} array="additionalAssets" />
+        {#if pasteShown && clip}
+            <div class="flex flex-wrap items-center gap-2">
+                <button type="button" data-part="studio-asset-paste" class="min-h-11 rounded-md border border-darkborderc px-3 hover:bg-selected cursor-pointer" onclick={() => { void pasteHere() }}>{language.studioAssetPaste(clip.rows.length)}</button>
+            </div>
+        {/if}
+        {#if offer}
+            <div data-part="studio-asset-finish" class="flex flex-col gap-2 rounded-md border border-darkborderc p-2">
+                <p class="text-sm">{language.studioAssetFinishOffer(offer.rows.length, offer.sourceLabel)}</p>
+                <p data-part="studio-asset-finish-count" class="text-sm text-textcolor2">
+                    {#if finishCount === null}
+                        {language.studioAssetFinishCounting}
+                    {:else if finishCount.count === 0}
+                        {language.studioAssetFinishNoRefs}
+                    {:else}
+                        {language.studioAssetFinishRefs(finishCount.count)}
+                    {/if}
+                </p>
+                <p class="text-sm text-textcolor2">{language.studioAssetBulkLimits}</p>
+                <div>
+                    <button type="button" data-part="studio-asset-finish-button" class="min-h-11 rounded-md border border-darkborderc px-3 hover:bg-selected cursor-pointer" onclick={() => { void finishHere() }}>{language.studioAssetFinishButton}</button>
+                </div>
+            </div>
+        {/if}
+        {#if clipboardNotice}
+            <p role="status" data-part="studio-asset-clipboard-notice" class="text-sm text-textcolor2">{clipboardNotice}</p>
+        {/if}
         {#if emotionCount > 0}
             <p data-part="studio-asset-emotions" class="text-sm text-textcolor2">{language.studioAssetEmotionsElsewhere(emotionCount)}</p>
         {/if}
@@ -1278,6 +1396,8 @@
                     onrename={() => { bulkRenameOpen = !bulkRenameOpen }}
                     ondelete={bulkDelete}
                     onpreview={bulkPreview}
+                    oncopy={() => copyPicked(false)}
+                    oncut={forModule ? undefined : () => copyPicked(true)}
                 />
             {/if}
             {#if selecting && bulkRenameOpen && selectedRows.length > 0}
