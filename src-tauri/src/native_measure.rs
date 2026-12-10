@@ -1355,14 +1355,16 @@ pub async fn measure_stage_commit(
 }
 
 /// The memory stage's pending entry and byte counts. An error means the stage
-/// lock was poisoned. Registered only in a measurement build.
+/// lock was poisoned. Registered only in a measurement build. The reply names
+/// the command so its string is in the binary: the handler match alone compiles
+/// to integer compares, and a release-absence scan would never find it.
 #[cfg(feature = "measure")]
 #[tauri::command]
 pub async fn measure_stage_status() -> Result<Value, String> {
     let (entries, bytes) = crate::chunk_stage::process_stage()
         .status()
         .map_err(|_| "the memory stage is unavailable".to_string())?;
-    Ok(serde_json::json!({ "entries": entries, "bytes": bytes }))
+    Ok(serde_json::json!({ "entries": entries, "bytes": bytes, "command": "measure_stage_status" }))
 }
 
 /// Names the Step 1 switch in the reply and in the binary, so a release-absence
