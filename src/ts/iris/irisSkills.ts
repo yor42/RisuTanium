@@ -14,7 +14,12 @@ export interface IrisSkill {
 
 export type IrisSkillIndexEntry = Pick<IrisSkill, 'name' | 'description'>
 
-export const IRIS_SKILLS: readonly IrisSkill[] = bundledFor('iris').map(({ name, description, body }) => ({ name, description, body }))
+let irisSkillsMemo: readonly IrisSkill[] | undefined
+
+/** The Iris skills in prompt order, read from the bundled registry on first use so importing this module parses nothing. */
+export function irisSkills(): readonly IrisSkill[] {
+    return irisSkillsMemo ??= bundledFor('iris').map(({ name, description, body }) => ({ name, description, body }))
+}
 
 /** The most distinct skills one reply may load, which bounds the skill text one reply can add to the request. */
 export const IRIS_SKILL_LOAD_MAX = 3
@@ -25,7 +30,7 @@ const SKILL_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/
 /** Which skills each run has already loaded; a new run, such as the next turn, starts empty. */
 const loadedByRun = new WeakMap<ToolLoopState, Set<string>>()
 
-export function irisSkillIndex(skills: readonly IrisSkill[] = IRIS_SKILLS): IrisSkillIndexEntry[] {
+export function irisSkillIndex(skills: readonly IrisSkill[] = irisSkills()): IrisSkillIndexEntry[] {
     return skills.map(({ name, description }) => ({ name, description }))
 }
 
@@ -45,7 +50,7 @@ function shownName(value: unknown): string {
  * with a short note and costs nothing; the run's first `IRIS_SKILL_LOAD_MAX` distinct loads are served and later
  * ones refused. A call with no run state is served uncached.
  */
-export function readIrisSkill(args: unknown, toolLoop?: ToolLoopState, skills: readonly IrisSkill[] = IRIS_SKILLS): string {
+export function readIrisSkill(args: unknown, toolLoop?: ToolLoopState, skills: readonly IrisSkill[] = irisSkills()): string {
     const name = typeof args === 'object' && args !== null ? (args as Record<string, unknown>).name : undefined
     if (typeof name !== 'string' || name.length > SHOWN_NAME_MAX || !SKILL_NAME.test(name)) {
         return `Error: "${shownName(name)}" is not a skill name. Skills: ${listOf(skills)}.`

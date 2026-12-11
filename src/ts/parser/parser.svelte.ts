@@ -48,46 +48,62 @@ const markdownItOptions = {
     quotes: '\u{E9b0}\u{E9b1}\u{E9b2}\u{E9b3}', //placeholder characters to convert to real quotes
 }
 
-const md = markdownit(markdownItOptions)
-const mdHighlight = markdownit(markdownItOptions)
-
-// Renders text that is not markup: html:false makes markdown-it escape `<`, and
-// the entity rule is off so `&name;` stays text.
-const mdLiteral = markdownit({ ...markdownItOptions, html: false })
-
-md.disable(['code'])
-mdHighlight.disable(['code'])
-mdLiteral.disable(['code', 'entity'])
-
-md.use(sceneBreakPlugin)
-mdHighlight.use(sceneBreakPlugin)
-mdLiteral.use(sceneBreakPlugin)
-
-// The DOM translator uses the break element itself as the line boundary.
-for (const renderer of [md.renderer, mdHighlight.renderer]) {
-    for (const name of ['softbreak', 'hardbreak'] as const) {
-        const renderBreak = renderer.rules[name]!
-        renderer.rules[name] = (tokens, index, options, env, self) => {
-            const html = renderBreak(tokens, index, options, env, self)
-            return env.omitMarkdownBreakNewline ? html.replace(/\n$/, '') : html
-        }
-    }
+interface MarkdownRenderers {
+    md: markdownit
+    mdHighlight: markdownit
+    mdLiteral: markdownit
 }
 
-// A fenced block with a language becomes a marker-delimited span when the render carries
-// a capture; renderHighlightableMarkdown turns each span into its final block. The language
-// is read the way markdown-it reads it and is kept in the capture, never in the markup.
-const defaultFence = mdHighlight.renderer.rules.fence!
-mdHighlight.renderer.rules.fence = (tokens, index, options, env, self) => {
-    const token = tokens[index]
-    const info = token.info ? mdHighlight.utils.unescapeAll(token.info).trim() : ''
-    const lang = info ? info.split(/(\s+)/g)[0] : ''
-    const capture: FenceCapture | undefined = env?.fenceCapture
-    if(!capture || !lang){
-        return defaultFence(tokens, index, options, env, self)
+let markdownRenderers: MarkdownRenderers | undefined
+
+/** Built on first use, not at import: constructing and configuring the three instances stays out of cold start. */
+function getMarkdownRenderers(): MarkdownRenderers {
+    if(markdownRenderers){
+        return markdownRenderers
     }
-    const captured = capture.langs.push(lang) - 1
-    return fenceStartMarker(capture.nonce, captured) + token.content + fenceEndMarker(capture.nonce, captured) + '\n'
+    const md = markdownit(markdownItOptions)
+    const mdHighlight = markdownit(markdownItOptions)
+
+    // Renders text that is not markup: html:false makes markdown-it escape `<`, and
+    // the entity rule is off so `&name;` stays text.
+    const mdLiteral = markdownit({ ...markdownItOptions, html: false })
+
+    md.disable(['code'])
+    mdHighlight.disable(['code'])
+    mdLiteral.disable(['code', 'entity'])
+
+    md.use(sceneBreakPlugin)
+    mdHighlight.use(sceneBreakPlugin)
+    mdLiteral.use(sceneBreakPlugin)
+
+    // The DOM translator uses the break element itself as the line boundary.
+    for (const renderer of [md.renderer, mdHighlight.renderer]) {
+        for (const name of ['softbreak', 'hardbreak'] as const) {
+            const renderBreak = renderer.rules[name]!
+            renderer.rules[name] = (tokens, index, options, env, self) => {
+                const html = renderBreak(tokens, index, options, env, self)
+                return env.omitMarkdownBreakNewline ? html.replace(/\n$/, '') : html
+            }
+        }
+    }
+
+    // A fenced block with a language becomes a marker-delimited span when the render carries
+    // a capture; renderHighlightableMarkdown turns each span into its final block. The language
+    // is read the way markdown-it reads it and is kept in the capture, never in the markup.
+    const defaultFence = mdHighlight.renderer.rules.fence!
+    mdHighlight.renderer.rules.fence = (tokens, index, options, env, self) => {
+        const token = tokens[index]
+        const info = token.info ? mdHighlight.utils.unescapeAll(token.info).trim() : ''
+        const lang = info ? info.split(/(\s+)/g)[0] : ''
+        const capture: FenceCapture | undefined = env?.fenceCapture
+        if(!capture || !lang){
+            return defaultFence(tokens, index, options, env, self)
+        }
+        const captured = capture.langs.push(lang) - 1
+        return fenceStartMarker(capture.nonce, captured) + token.content + fenceEndMarker(capture.nonce, captured) + '\n'
+    }
+    markdownRenderers = { md, mdHighlight, mdLiteral }
+    return markdownRenderers
 }
 
 type Purifier = typeof DOMPurify
@@ -346,7 +362,7 @@ function fenceEndMarker(nonce:string, index:number){
 // language that cannot be used, a module that fails to load and a highlight
 // error all give the plain escaped block, never the raw body.
 async function highlightBlock(rawLang:string, code:string):Promise<string>{
-    const plainBlock = () => `<pre><code>${md.utils.escapeHtml(code)}</code></pre>`
+    const plainBlock = () => `<pre><code>${getMarkdownRenderers().md.utils.escapeHtml(code)}</code></pre>`
     try {
         if(!/^[A-Za-z0-9_+#.-]+$/.test(rawLang)){
             return plainBlock()
@@ -522,7 +538,7 @@ async function highlightBlock(rawLang:string, code:string):Promise<string>{
             return plainBlock()
         }
         if(lang === 'error'){
-            return `<div class="risu-error"><h1>${language.error}</h1>${md.utils.escapeHtml(code)}</div>`
+            return `<div class="risu-error"><h1>${language.error}</h1>${getMarkdownRenderers().md.utils.escapeHtml(code)}</div>`
         }
         const highlighted = hljs.highlight(code, {
             language: lang,
@@ -541,7 +557,7 @@ async function renderHighlightableMarkdown(data:string, forTranslation = false) 
         nonce: Array.from(nonceBytes, (byte) => byte.toString(16).padStart(2, '0')).join(''),
         langs: [],
     }
-    let rendered = renderMarkdown(mdHighlight, data, { forTranslation, fenceCapture: capture })
+    let rendered = renderMarkdown(getMarkdownRenderers().mdHighlight, data, { forTranslation, fenceCapture: capture })
 
     if(capture.langs.length > 0){
         // The spans are cut out by position and the pieces joined, never substituted
@@ -555,7 +571,7 @@ async function renderHighlightableMarkdown(data:string, forTranslation = false) 
             const start = rendered.indexOf(startMarker, cursor)
             const end = start < 0 ? -1 : rendered.indexOf(endMarker, start + startMarker.length)
             if(start < 0 || end < 0){
-                return md.utils.escapeHtml(rendered)
+                return getMarkdownRenderers().md.utils.escapeHtml(rendered)
             }
             assembled += rendered.slice(cursor, start)
                 + await highlightBlock(capture.langs[index], rendered.slice(start + startMarker.length, end))
@@ -563,7 +579,7 @@ async function renderHighlightableMarkdown(data:string, forTranslation = false) 
         }
         assembled += rendered.slice(cursor)
         if(assembled.includes(capture.nonce)){
-            return md.utils.escapeHtml(rendered)
+            return getMarkdownRenderers().md.utils.escapeHtml(rendered)
         }
         rendered = assembled
     }
@@ -1321,7 +1337,7 @@ export function parseMarkdownSafe(data:string, arg:{
     forbidTags?: string[],
     forTranslation?: boolean,
 } = {}) {
-    return sanitizeMarkdownSafe(renderMarkdown(md, data, { forTranslation: arg.forTranslation }), arg)
+    return sanitizeMarkdownSafe(renderMarkdown(getMarkdownRenderers().md, data, { forTranslation: arg.forTranslation }), arg)
 }
 
 
@@ -2287,7 +2303,7 @@ export function applyMarkdownToNode(node: Node) {
     if (node.nodeType === Node.TEXT_NODE) {
         const text = node.textContent;
         if (text) {
-            let markdown = renderMarkdown(mdLiteral, text, { literalText: true });
+            let markdown = renderMarkdown(getMarkdownRenderers().mdLiteral, text, { literalText: true });
             if (markdown !== text) {
                 const span = node.ownerDocument.createElement('span');
                 span.innerHTML = markdown;

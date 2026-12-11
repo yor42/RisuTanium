@@ -58,20 +58,25 @@ function bundle(file: string, text: string, audience: readonly SkillAudience[]):
     return skill
 }
 
-// The order is the order the Iris prompt lists its skills in.
-const BUNDLED: readonly BundledSkill[] = [
-    bundle('bundled/cbs-basics/SKILL.md', cbsBasics, IRIS_ONLY),
-    bundle('bundled/cbs-common/SKILL.md', cbsCommon, IRIS_ONLY),
-    bundle('bundled/cbs-functions/SKILL.md', cbsFunctions, IRIS_ONLY),
-    bundle('bundled/triggers-and-scripts/SKILL.md', triggersAndScripts, IRIS_ONLY),
-    bundle('bundled/regex-scripts/SKILL.md', regexScripts, IRIS_ONLY),
-    bundle('bundled/lorebook/SKILL.md', lorebook, IRIS_ONLY),
-    bundle('bundled/lua-api/SKILL.md', luaApi, IRIS_ONLY),
-    bundle('bundled/bot-patterns/SKILL.md', botPatterns, IRIS_ONLY),
-    bundle('bundled/modules/SKILL.md', modules, IRIS_ONLY),
-    bundle('bundled/app-howto/SKILL.md', appHowto, IRIS_ONLY),
-]
+// The order is the order the Iris prompt lists its skills in. Built on the first `bundledFor` call, not at import,
+// so the ten YAML parses and SHA-256 runs stay out of cold start.
+let bundled: readonly BundledSkill[] | undefined
+
+function bundledSkills(): readonly BundledSkill[] {
+    return bundled ??= [
+        bundle('bundled/cbs-basics/SKILL.md', cbsBasics, IRIS_ONLY),
+        bundle('bundled/cbs-common/SKILL.md', cbsCommon, IRIS_ONLY),
+        bundle('bundled/cbs-functions/SKILL.md', cbsFunctions, IRIS_ONLY),
+        bundle('bundled/triggers-and-scripts/SKILL.md', triggersAndScripts, IRIS_ONLY),
+        bundle('bundled/regex-scripts/SKILL.md', regexScripts, IRIS_ONLY),
+        bundle('bundled/lorebook/SKILL.md', lorebook, IRIS_ONLY),
+        bundle('bundled/lua-api/SKILL.md', luaApi, IRIS_ONLY),
+        bundle('bundled/bot-patterns/SKILL.md', botPatterns, IRIS_ONLY),
+        bundle('bundled/modules/SKILL.md', modules, IRIS_ONLY),
+        bundle('bundled/app-howto/SKILL.md', appHowto, IRIS_ONLY),
+    ]
+}
 
 export function bundledFor(audience: SkillAudience): readonly BundledSkill[] {
-    return BUNDLED.filter((skill) => skill.audience.includes(audience))
+    return bundledSkills().filter((skill) => skill.audience.includes(audience))
 }
