@@ -7,7 +7,7 @@ import { getCurrentCharacter, getCurrentChat, getDatabase, setDatabase, type Cha
 import { get } from "svelte/store";
 import { ReloadChatPointer, selectedCharID } from "../stores.svelte";
 import { redrawGuiSoft } from "./softRedraw";
-import { alertSelect, alertError, alertInput, alertNormal, alertConfirm } from "../alert";
+import { alertSelect, alertError, alertInput, alertNormal, alertConfirm, alertToast } from "../alert";
 import { HypaProcesser } from "./memory/hypamemory";
 import { generateAIImage, type ImageGenerationOptions } from "./stableDiff";
 import { isNAICharacterList } from "./naiCharacterPrompts";
@@ -30,6 +30,8 @@ import { countLuaScripts } from "./luaScriptCount";
 import { detach } from "./abortRace";
 import { MEASURE } from "./memory/measureFlag";
 import { noteLuaCall } from "./chatPhaseRing";
+import { installLuaTimeCap, runLuaChunk, settleLuaCall, type LuaTimeCap } from "./luaTimeCap";
+import { language } from "../../lang";
 let luaFactory:LuaFactory | undefined
 let ScriptingSafeIds = new Set<string>()
 let ScriptingEditDisplayIds = new Set<string>()
@@ -160,6 +162,8 @@ interface LuaScriptingEngineState extends BasicScriptingEngineState {
     // the engine created for that code, so new code starts with an empty set.
     editListeners?: Set<string>;
     engine?: LuaEngine;
+    // The engine's time cap; it lives and dies with `engine`.
+    cap?: LuaTimeCap;
     type: 'lua';
 }
 
@@ -227,6 +231,10 @@ export async function runScripted(code:string, arg:{
             return { stopSending: false, chat, res: undefined }
         }
         const ScriptingEngineState = resolveEngineState(modeRecord, type, code, arg.liveScripts)
+        // An engine whose cap tripped outside any run (a script-built continuation) is never reused.
+        if (ScriptingEngineState.type === 'lua' && ScriptingEngineState.cap?.tripped) {
+            closeEngineState(ScriptingEngineState)
+        }
 
         // A call with an origin and no explicit override resolves `setChatVar`/
         // `getChatVar` through it, never the selection; a call with no origin
@@ -252,7 +260,7 @@ export async function runScripted(code:string, arg:{
 
             if(ScriptingEngineState.type === 'lua'){
                 console.log('Creating new Lua engine for mode:', mode) 
-                ScriptingEngineState.engine?.global.close()
+                closeEngineState(ScriptingEngineState)
                 ScriptingEngineState.code = code
                 const factory = luaFactory
                 if(!factory){
@@ -260,6 +268,11 @@ export async function runScripted(code:string, arg:{
                 }
                 ScriptingEngineState.engine = await factory.createEngine({injectObjects: true, enableProxy: false})
                 const luaEngine = ScriptingEngineState.engine
+                // The notice names the character whose run built this engine, fixed now rather than read at trip time.
+                const builderName = char.type === 'simple' ? '' : char.name
+                ScriptingEngineState.cap = installLuaTimeCap(luaEngine, {
+                    onTrip: () => alertToast(language.luaTriggerStopped(builderName)),
+                })
                 const editListeners = new Set<string>()
                 ScriptingEngineState.editListeners = editListeners
                 luaEngine.global.set('__registerEditListener', (eventType: string) => {
@@ -1331,7 +1344,22 @@ export async function runScripted(code:string, arg:{
                 declareAPI('__risuChatRowsAt', MEASURE ? luaRowsTimed('getChatRows', rowsAt) : rowsAt)
                 declareAPI('__risuChatRowsRecent', MEASURE ? luaRowsTimed('getRecentChatsRows', rowsRecent) : rowsRecent)
                 declareAPI('__risuChatRowsFull', MEASURE ? luaRowsTimed('getFullChatRows', rowsFull) : rowsFull)
-                await ScriptingEngineState.engine?.doString(luaCodeWrapper(code))
+                const chunkEngine = ScriptingEngineState.engine
+                const chunkCap = ScriptingEngineState.cap
+                if(chunkEngine){
+                    try {
+                        await settleLuaCall(chunkCap, () => runLuaChunk(chunkEngine, luaCodeWrapper(code), () => !!chunkCap?.tripped))
+                    } catch (error) {
+                        if(!chunkCap?.tripped){
+                            throw error
+                        }
+                        // A stopped chunk ends the run as a script error does: the engine is discarded and
+                        // the call carries on with what the run already holds.
+                        closeEngineState(ScriptingEngineState)
+                        chat = currentChatFor(ScriptingEngineState) ?? ScriptingEngineState.chat
+                        return { stopSending: !!ScriptingEngineState.stopSending, chat, res: undefined }
+                    }
+                }
             }
             if(ScriptingEngineState.type === 'py'){
                 await ScriptingEngineState.pyodide?.init(code)
@@ -1364,6 +1392,10 @@ export async function runScripted(code:string, arg:{
         }
         const onAbandon = () => detach('A script run revocation', revokeAccess)
         arg.signal?.addEventListener('abort', onAbandon, { once: true })
+        // The run's own cap, held locally: a discard clears the state's reference. At the trip the id is revoked
+        // synchronously, so no id-gated API acts for this run afterwards.
+        const cap = ScriptingEngineState.type === 'lua' ? ScriptingEngineState.cap : undefined
+        const disarm = cap?.armRun(revokeAccess)
         let res:any
         try {
             if(ScriptingEngineState.type === 'lua'){
@@ -1373,35 +1405,35 @@ export async function runScripted(code:string, arg:{
                         case 'input':{
                             const func = luaEngine.global.get('onInput')
                             if(func){
-                                res = MEASURE ? await timedLuaCall(() => func(accessKey), `mode:${mode}`) : await func(accessKey)
+                                res = MEASURE ? await timedLuaCall(() => settleLuaCall(cap, () => func(accessKey)), `mode:${mode}`) : await settleLuaCall(cap, () => func(accessKey))
                             }
                             break
                         }
                         case 'output':{
                             const func = luaEngine.global.get('onOutput')
                             if(func){
-                                res = MEASURE ? await timedLuaCall(() => func(accessKey), `mode:${mode}`) : await func(accessKey)
+                                res = MEASURE ? await timedLuaCall(() => settleLuaCall(cap, () => func(accessKey)), `mode:${mode}`) : await settleLuaCall(cap, () => func(accessKey))
                             }
                             break
                         }
                         case 'start':{
                             const func = luaEngine.global.get('onStart')
                             if(func){
-                                res = MEASURE ? await timedLuaCall(() => func(accessKey), `mode:${mode}`) : await func(accessKey)
+                                res = MEASURE ? await timedLuaCall(() => settleLuaCall(cap, () => func(accessKey)), `mode:${mode}`) : await settleLuaCall(cap, () => func(accessKey))
                             }
                             break
                         }
                         case 'onButtonClick':{
                             const func = luaEngine.global.get('onButtonClick')
                             if(func){
-                                res = MEASURE ? await timedLuaCall(() => func(accessKey, data), `mode:${mode}`) : await func(accessKey, data)
+                                res = MEASURE ? await timedLuaCall(() => settleLuaCall(cap, () => func(accessKey, data)), `mode:${mode}`) : await settleLuaCall(cap, () => func(accessKey, data))
                             }
                             break
                         }
                         case 'onFormSubmit':{
                             const func = luaEngine.global.get('onFormSubmit')
                             if(func){
-                                res = MEASURE ? await timedLuaCall(() => func(accessKey, data, JSON.stringify(meta)), `mode:${mode}`) : await func(accessKey, data, JSON.stringify(meta))
+                                res = MEASURE ? await timedLuaCall(() => settleLuaCall(cap, () => func(accessKey, data, JSON.stringify(meta))), `mode:${mode}`) : await settleLuaCall(cap, () => func(accessKey, data, JSON.stringify(meta)))
                             }
                             break
                         }
@@ -1428,8 +1460,8 @@ export async function runScripted(code:string, arg:{
                                     : stringifyListenArgs()
 
                                 res = MEASURE
-                                    ? await timedLuaCall(() => func(mode, accessKey, value, serializedMeta), `listen:lua:${mode}`, `mode:${mode}`)
-                                    : await func(mode, accessKey, value, serializedMeta)
+                                    ? await timedLuaCall(() => settleLuaCall(cap, () => func(mode, accessKey, value, serializedMeta)), `listen:lua:${mode}`, `mode:${mode}`)
+                                    : await settleLuaCall(cap, () => func(mode, accessKey, value, serializedMeta))
                                 if (!directString) {
                                     res = MEASURE
                                         ? timedLuaSync('listen:parse', () => JSON.parse(res), () => (typeof res === 'string' ? res.length : 0))
@@ -1441,7 +1473,7 @@ export async function runScripted(code:string, arg:{
                         default:{
                             const func = luaEngine.global.get(mode)
                             if(func){
-                                res = MEASURE ? await timedLuaCall(() => func(accessKey), `mode:${mode}`) : await func(accessKey)
+                                res = MEASURE ? await timedLuaCall(() => settleLuaCall(cap, () => func(accessKey)), `mode:${mode}`) : await settleLuaCall(cap, () => func(accessKey))
                             }
                             break
                         }
@@ -1451,6 +1483,12 @@ export async function runScripted(code:string, arg:{
                     }
                 } catch (error) {
                     console.error(error)
+                }
+                // A call that settled while the cap was tripped is a stop, whatever it returned or threw:
+                // it yields no result, and the engine is discarded.
+                if(cap?.tripped){
+                    res = undefined
+                    closeEngineState(ScriptingEngineState)
                 }
             }
             if(ScriptingEngineState.type === 'py'){
@@ -1491,6 +1529,7 @@ export async function runScripted(code:string, arg:{
             // rejected Python call, a result that fails to parse) revokes it here,
             // so a script that kept the id cannot use it from a later run. Only
             // this run's id is removed; concurrent runs of other modes keep theirs.
+            disarm?.()
             arg.signal?.removeEventListener('abort', onAbandon)
             revokeAccess()
         }
@@ -1599,7 +1638,14 @@ if(MEASURE){
 
 function closeEngineState(state: ScriptingEngineState) {
     if (state.type === 'lua') {
+        // Closes the engine, then frees its hook pointer, once. The run fields (`stopSending`, `chat`,
+        // `subject`, `char`, `setVar`, `getVar`) are left as they are: the run still reads them.
         state.engine?.global.close()
+        state.cap?.dispose()
+        state.engine = undefined
+        state.code = undefined
+        state.editListeners = undefined
+        state.cap = undefined
     }
     else {
         state.pyodide?.close()

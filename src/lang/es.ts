@@ -595,6 +595,7 @@ export const languageSpanish = {
     parkedReplyDiscard: "Descartar",
     parkedReplyLater: "Más tarde",
     replyStoppedElsewhere: "La respuesta de {name} se detuvo",
+    luaTriggerStopped: (name: string) => name ? `El script de activación de ${name} se detuvo porque tardó demasiado en ejecutarse.` : 'El script de activación se detuvo porque tardó demasiado en ejecutarse.',
     replyErrorChatLabel: "{name}: {chat}",
     chatWritingBadge: "Escribiendo una respuesta",
     chatNewReplyDot: "Respuesta nueva",
