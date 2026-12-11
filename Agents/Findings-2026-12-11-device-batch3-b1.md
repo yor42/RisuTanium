@@ -15,12 +15,12 @@ Date: 2026-12-11 to 2026-12-12. Session: #1831 ticket session. Nothing here is a
 | Row | Verdict | Evidence |
 |---|---|---|
 | T27 DV11: kill during "Copy files", asset state | PASS (observation), partial-copy state not reached | r1b, r4b, r4c |
-| T33 DV-S8-2 step 2: delete the export file in the assets phase | PASS (final run r3f); four earlier attempts INCONCLUSIVE/NOT RUN | r3a..r3f |
+| T33 DV-S8-2 step 2: delete the export file in the assets phase | PASS (final run r3f); five earlier attempts (r3a-r3e) INCONCLUSIVE/NOT RUN | r3a..r3f |
 | #1634 S-C restore rows | PASS | r1c |
 | #1634 S-E sealed restore (small golden) | PASS | r3h |
 | #1634 S-E sealed export at real size | NOT RUN | r3g |
 | Plain-HTTP Chrome row (#1798/MC-10406) | NOT RUN (infeasible) | see below |
-| #1740 D1 cold start | RAN, no improvement vs baseline (soft bar) | r2a |
+| #1740 D1 cold start | RAN; no pre-change baseline captured (soft bar) | r2a |
 | #1740 D2 (a) portrait relaunch, (d) Hybrid remembered | PASS | r2b |
 | #1740 D2 (b) rail, (c) remembered rail scroll | NOT RUN (landscape not obtainable) | r2b |
 | #1793 DV-back1 B1-B4 | PASS | r2c |
@@ -53,15 +53,15 @@ Arms: W = worker default; M = knob `risu-measure-rtb-block=main` (forced main th
 
 | Arm | Block ring note | Copy files | Load the backup | memory-YES to Home | PSS min / max |
 |---|---|---|---|---|---|
-| W | `worker=38 main=13` | 11.7 s | 12.9 s | about 25.7 s | 190.8 / 250.0 MB |
+| W | `worker=38 main=13` | 11.7 s | 12.9 s | 27.2 s | 190.8 / 250.0 MB |
 | M | `worker=0 main=35 reason=disabled` | 11.9 s | 16.2 s | 30.6 s | 201.4 / 299.1 MB |
 | W2 | `worker=38 main=13` | 11.7 s | 18.3 s | 32.5 s | 200.1 / 269.2 MB |
 
 - Worker routing is observable: 38 blocks inflate in the worker, 13 stay on the main thread; the knob forces all 35 to main.
-- Peak memory is lower with workers (250 / 269 MB vs 299 MB). Wall time is mixed: W beat M, W2 did not (thermal state differed, TYPE_CPU 32 vs 38 before W2). One sample per arm; no conclusion on time.
-- Longest main-thread long tasks in the restore window: W five entries 51-173 ms; M 154-197 ms; W2 99-167 ms. Commit note in M/W2: 4742 units in 103 calls, invoke 14.1 s / 16.3 s.
+- PSS minima include the idle wait before the YES (arm W especially). Peak memory is lower with workers (250 / 269 MB vs 299 MB). Wall time is mixed: W beat M, W2 did not (thermal state differed, TYPE_CPU 32 vs 38 before W2). One sample per arm; no conclusion on time.
+- Longest main-thread long tasks in the restore window: W five entries 51-173 ms; M 150-197 ms; W2 99-167 ms. Commit note in M/W2: 4742 units in 103 calls, invoke 14.1 s / 16.3 s.
 - The ring and long-task tail of arm W was lost to the page reload (poller without history); the arm W block note was read before the YES.
-- Compared with Dec-7 R4 total about 162.7 s (a different, earlier build and larger kill-prone path), the current whole restore is about 26-33 s from the memory confirm to Home.
+- Compared with Dec-7 R4 total about 162.7 s (a different, earlier build and larger kill-prone path), the current whole restore is about 27-33 s from the memory confirm to Home.
 
 ## #1634 S-E
 
@@ -83,7 +83,7 @@ Long task starting at `loadedStore-set` (page ms), six cold starts:
 | unprofiled 1/2/3 | 443 / 453 / 450 | 463 / 470 / 467 |
 
 - Profiled top self-time functions in that window: `n@settingsOrigin` about 60 ms, then `yt@shared`, `Zr@shared`, `ve@index`, GC. The lattice draw and rail viewport read names from the brief (`Oe`, `se`, `cV`) are absent from the minified profile; they were not mapped to other identifiers.
-- No pre-change baseline was captured in this batch, so "no improvement" means the long task is still about 0.45-0.53 s on this phone; against the Dec-7 numbers it is not smaller. Soft bar only.
+- No pre-change baseline was captured in this batch, so no improvement or regression is claimed: the long task is about 0.45-0.53 s on this phone. Soft bar only.
 
 ## #1740 D2
 
@@ -95,7 +95,7 @@ B1 Utility then Back leaves to Home. B2: preset editor Back closes the editor th
 
 ## #1762 D4
 
-Script tool driven end to end (mock server on a reverse, tool call `rtn`). Marks in `no_backup/exit-record/marks.cur`: p=1 and p=2 plain `am start -S`: `bm=L`; p=3 started with `--ez io.github.yor42.risutanium.FORCE_LEGACY_BRIDGES true`: `bm=G`. Tool runs returned "Tool steps of this run rtn ran {}" in all three. PASS. Crash-record view of `bridge=legacy`/`bridge=listener`: NOT RUN (not located).
+Script tool driven end to end (mock server on a reverse, tool call `rtn`). Marks in `no_backup/exit-record/marks.cur`: p=1 (plain relaunch) and p=2 (plain `am start -S`): `bm=L`; p=3 started with `--ez io.github.yor42.risutanium.FORCE_LEGACY_BRIDGES true`: `bm=G`. Tool runs returned "Tool steps of this run rtn ran {}" in all three. PASS. Crash-record view of `bridge=legacy`/`bridge=listener`: NOT RUN (not located).
 
 Observation to hand to the owner: on the legacy-flag start Home showed "This device cannot read the saved key of: 127.0.0.1:6250, mockd4. Enter the key again for each of them. The old saved key is left untouched until you do." It was not seen after the plain start (that start was not screenshot-checked on Home). The debug build had just replaced the test-key install via the MC-3874 uninstall, so the Keystore key from the earlier install is gone; that is the most likely cause but I did not investigate. I tapped OK and did not re-enter keys.
 
@@ -118,3 +118,4 @@ NOT RUN. It was not part of any dispatched run in this batch.
 - The native file picker opened once (R1a ordering error); one Back, no input to it. Fixed by running `pick.mjs --click-text YES`.
 - The reset helper `end` ran: released, `needsReset: false`, baseline equal. The build lease and phone lease are released; scratch worktree removed (jniLibs link deleted first).
 - Raw evidence is in `%TEMP%` only and will not survive a temp cleanup.
+- Also undisclosed above: `pm clear` ran twice (r1a, r4c, to a first-run state before F1s), the first-run wizard "Skip setup" was tapped after the sealed restores (r3h), and a runner `logcat -d` call hung as a leftover background task.
