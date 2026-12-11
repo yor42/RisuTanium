@@ -1,0 +1,65 @@
+import { isPlaceholder, readOnlyReason, type Conversation, type SavedConversation } from 'src/ts/process/utility/conversations/conversationModel'
+import { hasPersona, type TaskPreset } from 'src/ts/process/utility/taskPreset'
+import type { UtilityWorkspace } from 'src/ts/storage/database.svelte'
+
+/** How many recent Hybrid conversations the Hybrid Home lists. */
+export const HYBRID_RECENT_LIMIT = 5
+/** How many workspace chips, and separately how many persona-preset chips, the Hybrid Home lists. */
+export const HYBRID_CHIP_LIMIT = 4
+
+/**
+ * 'newer': this build cannot run the conversation (a newer build saved it). 'workspace': its workspace was deleted, so it
+ * opens read-only. null: it resumes normally.
+ */
+export type HybridRowNote = 'newer' | 'workspace' | null
+
+export interface HybridRow {
+    id: string
+    /** The stored title; '' when it is absent or not a string, so the caller shows the untitled label. */
+    title: string
+    updatedAt: number
+    note: HybridRowNote
+}
+
+function noteOf(conversation: Conversation, workspaceIds: ReadonlySet<string>): HybridRowNote {
+    if (readOnlyReason(conversation) !== null) {
+        return 'newer'
+    }
+    const workspaceId = conversation.record.workspaceId
+    return typeof workspaceId === 'string' && !workspaceIds.has(workspaceId) ? 'workspace' : null
+}
+
+/**
+ * The newest Hybrid conversations by `updatedAt`, newest first. Placeholders and other modes are skipped; read-only ones
+ * stay listed with their note. The input list is never mutated.
+ */
+export function recentHybridRows(saved: readonly SavedConversation[], workspaceIds: ReadonlySet<string>): HybridRow[] {
+    const rows: HybridRow[] = []
+    for (const item of saved) {
+        if (isPlaceholder(item) || item.record.mode !== 'hybrid') {
+            continue
+        }
+        rows.push({
+            id: item.id,
+            title: typeof item.record.title === 'string' ? item.record.title : '',
+            updatedAt: item.record.updatedAt,
+            note: noteOf(item, workspaceIds),
+        })
+    }
+    return rows.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, HYBRID_RECENT_LIMIT)
+}
+
+/** Whether any saved conversation (of either mode) is readable, which is what the screen's history lists. */
+export function hasReadableConversation(saved: readonly SavedConversation[]): boolean {
+    return saved.some((item) => !isPlaceholder(item))
+}
+
+/** The newest workspaces by `createdAt`, newest first. The input list is never mutated. */
+export function workspaceChips(workspaces: readonly UtilityWorkspace[]): UtilityWorkspace[] {
+    return [...workspaces].sort((a, b) => b.createdAt - a.createdAt).slice(0, HYBRID_CHIP_LIMIT)
+}
+
+/** The first presets, in list order, that carry persona text. */
+export function personaChips(presets: readonly TaskPreset[]): TaskPreset[] {
+    return presets.filter((preset) => hasPersona(preset)).slice(0, HYBRID_CHIP_LIMIT)
+}

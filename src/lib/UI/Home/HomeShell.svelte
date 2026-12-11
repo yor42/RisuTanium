@@ -1,4 +1,6 @@
 <script lang="ts">
+    import { untrack } from 'svelte'
+    import HomeHybrid from './HomeHybrid.svelte'
     import HomeRoleplay from './HomeRoleplay.svelte'
     import '../../../styles/home-tokens.css'
     import '../../../styles/home-roles.css'
@@ -12,9 +14,11 @@
     import HomeTopBar from './HomeTopBar.svelte'
     import { holdHomeChrome } from './homeChrome.svelte'
     import { homeBand } from './homeLayout'
-    import { BUILT_HOME_MODES, resolveHomeMode } from './homeSwitcher'
-    import { beginHomeMode, homeMode } from './homeMode.svelte'
-    import { startHomeView } from './homeView.svelte'
+    import { BUILT_HOME_MODES, availableHomeModes, resolveHomeMode } from './homeSwitcher'
+    import { beginHomeMode, homeMode, switchHomeMode } from './homeMode.svelte'
+    import { homeView, startHomeView } from './homeView.svelte'
+    import { pageStorageModeStore } from 'src/ts/storage/pageStorageMode'
+    import { utilityVisible } from '../../Utility/utilityGate'
     import { ColorSchemeTypeStore } from 'src/ts/gui/surfaceTone'
     import { modalLayerOpen } from 'src/lib/Nexus/pattern/modalLayers.svelte'
     import { declareSurface } from '../../../ts/themePack/surfaceGate.svelte'
@@ -36,13 +40,40 @@
         return pending
     }
 
-    // The mode Home shows: the requested mode clamped live to the modes that are shown and built, so hiding the
-    // shown mode falls back at once. The fallback is never stored.
+    // The built modes that can run now: Hybrid only while Utility is available. It follows the page mode live,
+    // because the page mode can change after this shell mounts.
+    const built = $derived(availableHomeModes(BUILT_HOME_MODES, utilityVisible($pageStorageModeStore)))
+
+    // The mode Home shows: the requested mode clamped live to the modes that are shown and available, so hiding the
+    // shown mode or losing Utility falls back at once. The fallback is never stored.
     const mode = $derived(resolveHomeMode(
         homeMode.selected,
         { visibleModes: DBState.db.visibleModes, hideUnusedModes: DBState.db.hideUnusedModes },
-        BUILT_HOME_MODES,
+        built,
     ))
+
+    // A library request while another mode shows is a deliberate choice of the library, so Home switches to Roleplay
+    // (the one writer of the remembered mode besides the pill) and the Roleplay Home created by that switch takes the
+    // one-shot resume and reveals the library. Only the resolved mode counts, and with Roleplay hidden or unavailable
+    // there is no Roleplay Home to reveal, so nothing happens and nothing is written.
+    function routeLibraryToRoleplay(): void {
+        if (untrack(() => mode) === 'rp') return
+        const state = untrack(() => ({ visibleModes: DBState.db.visibleModes, hideUnusedModes: DBState.db.hideUnusedModes }))
+        if (resolveHomeMode('rp', state, untrack(() => built)) !== 'rp') return
+        resumePending = true
+        switchHomeMode('rp')
+    }
+
+    // A shell created by a Studio return while another mode is remembered routes at creation. A counter value
+    // raised before this creation is no request: the seen value is read here, never set to a constant.
+    if (resumedLibrary) routeLibraryToRoleplay()
+    let seenRequest = untrack(() => homeView.libraryRequest)
+    $effect(() => {
+        const request = homeView.libraryRequest
+        if (request === seenRequest) return
+        seenRequest = request
+        untrack(routeLibraryToRoleplay)
+    })
 
     // Home's width band is read here and nowhere else; the chat shell keeps its own bands.
     let viewportWidth = $state(window.innerWidth)
@@ -151,6 +182,8 @@
     {/if}
     {#if mode === 'rp'}
         <HomeRoleplay {band} {takeResume} />
+    {:else if mode === 'hybrid'}
+        <HomeHybrid {band} />
     {/if}
     {#if drawerOpen && phoneLanding}
         <HomeDrawer

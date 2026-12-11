@@ -2,8 +2,9 @@
 
 /**
  * `HomeModeSwitcher.svelte`: a radiogroup of `button[role=radio]` options with a decorative thumb.
- * Roleplay is current; Hybrid and Utility open the Utility screen while it is available (navigable) and
- * answer with a silent toast while held. The component never writes the mode fields and follows `DBState.db`.
+ * Roleplay is current; while Utility is available Hybrid switches Home to Hybrid and Utility opens the Utility
+ * screen (navigable); both answer with a silent toast while held. The component writes only the remembered mode,
+ * through a switch, and follows `DBState.db`.
  *
  * Classes (plan "Required tests"): S = specification of the new structure, G = compatibility guard that may pass
  * on the base, R = regression reproducer of a base defect (the base has separate disabled radios and no settle).
@@ -20,7 +21,7 @@ import { flushSync, mount, unmount } from 'svelte'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { language } from 'src/lang'
 
-type ModeFields = { visibleModes: string[]; hideUnusedModes: boolean }
+type ModeFields = { visibleModes: string[]; hideUnusedModes: boolean; lastHomeMode?: string }
 
 vi.mock(import('src/ts/stores.svelte'), () => {
     const state = $state({
@@ -49,6 +50,7 @@ import { openUtilityEntry } from 'src/lib/Utility/hybridEntry'
 import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage/pageStorageMode'
 import { resetToastHostForTests, setToastSoundSink, toastHost } from 'src/ts/toast/toastHost.svelte'
 import HomeModeSwitcher from './HomeModeSwitcher.svelte'
+import { homeMode } from './homeMode.svelte'
 
 const mountedInstances: unknown[] = []
 
@@ -91,6 +93,8 @@ const db = (): ModeFields => DBState.db as unknown as ModeFields
 beforeEach(() => {
     db().visibleModes = ['rp', 'hybrid', 'utility']
     db().hideUnusedModes = false
+    delete db().lastHomeMode
+    homeMode.selected = undefined
     h.desktop = true
     vi.mocked(openUtilityEntry).mockClear()
     resetToastHostForTests()
@@ -383,12 +387,20 @@ describe('HomeModeSwitcher keyboard and tab stop (A-4)', () => {
         expect(optionsOf(root).map((o) => o.getAttribute('tabindex'))).toEqual(['0', '-1', '-1'])
     })
 
-    test('A-4: Enter-style activation is a native click on the focused option', () => {
+    test('A-4: Enter-style activation is a native click on the focused option: Hybrid switches, Utility opens', async () => {
+        vi.useFakeTimers()
         makeUtilityAvailable()
         const root = mountSwitcher()
         option(root, 'hybrid').focus()
         click(option(root, 'hybrid'))
-        expect(openUtilityEntry).toHaveBeenCalledExactlyOnceWith('hybrid')
+        expect(openUtilityEntry).not.toHaveBeenCalled()
+        expect(db().lastHomeMode).toBe('hybrid')
+
+        vi.advanceTimersByTime(500)
+        option(root, 'utility').focus()
+        click(option(root, 'utility'))
+        expect(openUtilityEntry).toHaveBeenCalledExactlyOnceWith('utility')
+        await settleMicrotasks()
     })
 })
 
@@ -412,25 +424,57 @@ describe('HomeModeSwitcher activation', () => {
         expect(JSON.stringify(DBState.db)).toBe(before)
     })
 
-    // A-8, class G: the U10 buttons keep working in the radio markup.
-    test('A-8: clicking Hybrid and Utility opens the Utility entry in that mode, Roleplay stays checked and no field is written', async () => {
+    // A-8, class G for Utility (the U10 button keeps opening in the radio markup); the Hybrid half is T3 below.
+    test('A-8: clicking Utility opens the Utility entry, Roleplay stays checked and no field is written', async () => {
         vi.useFakeTimers()
         makeUtilityAvailable()
         const before = JSON.stringify(DBState.db)
         const root = mountSwitcher()
 
-        click(option(root, 'hybrid'))
-        expect(openUtilityEntry).toHaveBeenCalledExactlyOnceWith('hybrid')
-        await settleMicrotasks()
-        vi.advanceTimersByTime(500)
         click(option(root, 'utility'))
-        expect(openUtilityEntry).toHaveBeenCalledTimes(2)
-        expect(openUtilityEntry).toHaveBeenLastCalledWith('utility')
+        expect(openUtilityEntry).toHaveBeenCalledExactlyOnceWith('utility')
+        await settleMicrotasks()
 
         expect(option(root, 'rp').getAttribute('aria-checked')).toBe('true')
         expect(option(root, 'hybrid').getAttribute('aria-checked')).toBe('false')
         expect(option(root, 'utility').getAttribute('aria-checked')).toBe('false')
         expect(JSON.stringify(DBState.db)).toBe(before)
+    })
+
+    // T3, class R: the base opens the Utility entry for Hybrid and never stores it.
+    test('T3: with Utility available, tapping Hybrid switches Home: stored hybrid, thumb on Hybrid, no Utility entry opened', () => {
+        makeUtilityAvailable()
+        const root = mountSwitcher()
+        expect(trackOf(root).style.getPropertyValue('--pill-i')).toBe('0')
+
+        click(option(root, 'hybrid'))
+
+        expect(openUtilityEntry).not.toHaveBeenCalled()
+        expect(db().lastHomeMode).toBe('hybrid')
+        expect(homeMode.selected).toBe('hybrid')
+        expect(trackOf(root).style.getPropertyValue('--pill-i')).toBe('1')
+        expect(option(root, 'hybrid').getAttribute('aria-checked')).toBe('true')
+        expect(option(root, 'rp').getAttribute('aria-checked')).toBe('false')
+        expect(toastHost.visible).toHaveLength(0)
+    })
+
+    // T5, class R: the base lists Hybrid as navigable once store2 is decided, so a tap opens the screen.
+    test('T5: Hybrid is held while the page mode is unset and becomes switchable once store2 is decided, without a remount', () => {
+        vi.useFakeTimers()
+        const root = mountSwitcher()
+
+        click(option(root, 'hybrid'))
+        expect(toastHost.visible).toHaveLength(1)
+        expect(db().lastHomeMode).toBeUndefined()
+        vi.advanceTimersByTime(500)
+
+        setPageStorageMode({ kind: 'store2' })
+        flushSync()
+        click(option(root, 'hybrid'))
+
+        expect(openUtilityEntry).not.toHaveBeenCalled()
+        expect(db().lastHomeMode).toBe('hybrid')
+        expect(option(root, 'hybrid').getAttribute('aria-checked')).toBe('true')
     })
 
     // A-9, class S (the base had disabled radios and no toast, so it is not a reproducer of one defect).
@@ -462,19 +506,21 @@ describe('HomeModeSwitcher activation', () => {
     })
 
     // A-10, class R: the base opened on every click; the settle (400 ms) lets one activation through.
-    test('A-10: two navigable clicks inside 400 ms open once; one after 400 ms opens again; an ignored click does not extend the window', async () => {
+    test('A-10: two activations inside 400 ms open once and ignore the Hybrid switch; one after 400 ms acts again; an ignored click does not extend the window', async () => {
         vi.useFakeTimers()
         makeUtilityAvailable()
         const root = mountSwitcher()
 
-        click(option(root, 'hybrid'))
+        click(option(root, 'utility'))
         await settleMicrotasks()
         vi.advanceTimersByTime(200)
         click(option(root, 'utility'))
+        click(option(root, 'hybrid'))
         await settleMicrotasks()
-        expect(openUtilityEntry).toHaveBeenCalledExactlyOnceWith('hybrid')
+        expect(openUtilityEntry).toHaveBeenCalledExactlyOnceWith('utility')
+        expect(db().lastHomeMode).toBeUndefined()
 
-        // 450 ms after the first activation, 250 ms after the ignored one: the window ran from the first.
+        // 450 ms after the first activation, 250 ms after the ignored ones: the window ran from the first.
         vi.advanceTimersByTime(250)
         click(option(root, 'utility'))
         expect(openUtilityEntry).toHaveBeenCalledTimes(2)
@@ -510,7 +556,7 @@ describe('HomeModeSwitcher activation', () => {
     })
 
     // A-14, class G: the R3 rule that a tap on the current option never starts the settle.
-    test('A-14: tapping Roleplay and then Hybrid 100 ms later still opens Hybrid once', async () => {
+    test('A-14: tapping Roleplay and then Hybrid 100 ms later still switches to Hybrid once', async () => {
         vi.useFakeTimers()
         makeUtilityAvailable()
         const root = mountSwitcher()
@@ -520,7 +566,22 @@ describe('HomeModeSwitcher activation', () => {
         click(option(root, 'hybrid'))
         await settleMicrotasks()
 
-        expect(openUtilityEntry).toHaveBeenCalledExactlyOnceWith('hybrid')
+        expect(db().lastHomeMode).toBe('hybrid')
+        expect(openUtilityEntry).not.toHaveBeenCalled()
+    })
+
+    test('A-14: tapping the current Roleplay and then Utility 100 ms later still opens Utility once', async () => {
+        vi.useFakeTimers()
+        makeUtilityAvailable()
+        const root = mountSwitcher()
+
+        click(option(root, 'rp'))
+        vi.advanceTimersByTime(100)
+        click(option(root, 'utility'))
+        await settleMicrotasks()
+
+        expect(openUtilityEntry).toHaveBeenCalledExactlyOnceWith('utility')
+        expect(db().lastHomeMode).toBeUndefined()
     })
 
     test('A-14: a held tap then Roleplay then a held tap after the settle keeps working', () => {
@@ -541,11 +602,12 @@ describe('HomeModeSwitcher activation', () => {
         const root = mountSwitcher()
         trackOf(root).style.setProperty('--home-mode-settle', '0ms')
 
-        click(option(root, 'hybrid'))
-        await settleMicrotasks()
         click(option(root, 'utility'))
+        await settleMicrotasks()
+        click(option(root, 'hybrid'))
 
-        expect(openUtilityEntry).toHaveBeenCalledTimes(2)
+        expect(openUtilityEntry).toHaveBeenCalledExactlyOnceWith('utility')
+        expect(db().lastHomeMode).toBe('hybrid')
     })
 
     test('A-13: --home-mode-settle read from the track: 2s ignores a click at 1000 ms', async () => {
@@ -554,14 +616,16 @@ describe('HomeModeSwitcher activation', () => {
         const root = mountSwitcher()
         trackOf(root).style.setProperty('--home-mode-settle', '2s')
 
-        click(option(root, 'hybrid'))
+        click(option(root, 'utility'))
         await settleMicrotasks()
         vi.advanceTimersByTime(1000)
-        click(option(root, 'utility'))
+        click(option(root, 'hybrid'))
+        expect(db().lastHomeMode).toBeUndefined()
         expect(openUtilityEntry).toHaveBeenCalledTimes(1)
         vi.advanceTimersByTime(1100)
-        click(option(root, 'utility'))
-        expect(openUtilityEntry).toHaveBeenCalledTimes(2)
+        click(option(root, 'hybrid'))
+        expect(db().lastHomeMode).toBe('hybrid')
+        expect(openUtilityEntry).toHaveBeenCalledTimes(1)
     })
 })
 

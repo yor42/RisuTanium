@@ -9,9 +9,10 @@
     import HomeLibrary from './HomeLibrary.svelte'
     import { MEASURE } from 'src/ts/process/memory/measureFlag'
     import { bootMark } from 'src/ts/bootMarks'
-    import { DBState, OpenRealmStore, PlaygroundStore, selectedCharID } from 'src/ts/stores.svelte'
+    import { DBState, OpenRealmStore } from 'src/ts/stores.svelte'
     import HomeStoryShelf from './HomeStoryShelf.svelte'
-    import ActivityGrid from '../Usage/ActivityGrid.svelte'
+    import HomeActivity from './HomeActivity.svelte'
+    import { openHomePlayground } from './homeDrawerItems'
     import { hasLibraryContent, liveCharacterCount } from './homeEmpties'
     import type { HomeBand } from './homeLayout'
     import { freezeStories, resolveFrozen } from './homeStories'
@@ -42,14 +43,8 @@
     // reachable. With none, the Create/Import hero is the only content and there is no library to enter.
     const libraryShown = $derived(hasLibraryContent(DBState.db.characters))
 
-    // The same entry contract as the drawer's Playground row and the sidebar rail.
-    function openPlayground(): void {
-        selectedCharID.set(-1)
-        PlaygroundStore.set(1)
-    }
     const uid = $props.id()
     const libraryHeadingId = `${uid}-home-library`
-    const activityHeadingId = `${uid}-home-activity`
 
     // The embedded library mounts after the landing has painted, so its mount cost is not part of the first
     // frames: until then the section holds a placeholder of the same height. Once true it stays true for this
@@ -201,7 +196,7 @@
             <button
                 type="button"
                 class="flex items-center gap-2 rounded-md border border-borderc/10 bg-darkbg px-4 py-2 text-textcolor hover:bg-selected/50"
-                onclick={openPlayground}
+                onclick={openHomePlayground}
             >
                 <ToolboxIcon size={18} />
                 {language.playground.playground}
@@ -210,10 +205,7 @@
     {/if}
     <!-- The compact token grid: shown with the library, since a Home with only the Create/Import hero has no usage yet. -->
     {#if libraryShown}
-        <section data-part="home-activity" aria-labelledby={activityHeadingId} class="mt-4">
-            <h2 id={activityHeadingId} data-part="home-heading" class="mb-[var(--home-space-4)] text-[length:var(--home-text-sm)] font-bold text-[color:var(--home-ink-2)]">{language.usageStats.activityTitle}</h2>
-            <ActivityGrid variant="compact" />
-        </section>
+        <HomeActivity />
     {/if}
     <HomeEmptyHero />
 {/snippet}

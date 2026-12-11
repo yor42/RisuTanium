@@ -1,19 +1,10 @@
 <script lang="ts">
     import { language } from 'src/lang'
-    import { hasPersona } from 'src/ts/process/utility/taskPreset'
-    import {
-        getUtilityMode,
-        getUtilityWorkspace,
-        isUtilityWorkspaceLocked,
-        setUtilityWorkspace,
-        utilityConversation,
-        utilitySelection,
-    } from 'src/ts/process/utility/utilityConversation.svelte'
-    import { applyWorkspacePreset } from 'src/ts/process/utility/workspace/workspaceConfig'
+    import { getUtilityWorkspace, isUtilityWorkspaceLocked, setUtilityWorkspace } from 'src/ts/process/utility/utilityConversation.svelte'
     import { createWorkspace, listWorkspaces } from 'src/ts/process/utility/workspace/workspaceModel.svelte'
-    import { DBState } from 'src/ts/stores.svelte'
     import Button from '../UI/GUI/Button.svelte'
     import SelectInput from '../UI/GUI/SelectInput.svelte'
+    import { pickUtilityWorkspace } from './workspacePick'
 
     // The choice is read and written only through the conversation's accessor pair, so this component never knows where
     // the conversation keeps it. Once the conversation has turns or a run is live the accessor refuses a change; the
@@ -29,20 +20,7 @@
 
     function pick(value: string | number) {
         const id = value === '' ? null : String(value)
-        presetMissing = false
-        if (!setUtilityWorkspace(id) || id === null) {
-            return
-        }
-        // The turn count is read after the pick, so a conversation with turns (which cannot change workspace) is never touched.
-        const stored = DBState.db.utilityWorkspaces?.find((workspace) => workspace.id === id)
-        presetMissing = applyWorkspacePreset({
-            config: stored?.config,
-            messageCount: utilityConversation.turns.length,
-            presetIds: (DBState.db.taskPresets ?? []).map((preset) => preset.id),
-            selection: utilitySelection,
-            mode: getUtilityMode(),
-            personaPresetIds: (DBState.db.taskPresets ?? []).filter((preset) => hasPersona(preset)).map((preset) => preset.id),
-        }) === 'preset-missing'
+        presetMissing = pickUtilityWorkspace(id) === 'preset-missing'
     }
 
     // One tap makes a workspace and binds it, so a conversation that needs one never sends the person to another screen.

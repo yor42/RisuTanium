@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 
 /**
- * The Hybrid row of the Home menu (#1271 S2). RR = regression reproducer (red on the pre-change base by assertion: the
- * base has no `hybrid-card`), CG = compatibility guard (the Utility row is unchanged).
+ * The Home menu keeps no Hybrid row (the pill switches to the Hybrid Home instead). RR = regression reproducer (red on the
+ * pre-change base: it renders `hybrid-card` when the toggle is on and Utility is available), CG = compatibility guard (the
+ * Utility row is unchanged).
  *
  * REAL: `MainMenu.svelte`, the Hybrid entry, the conversation engine, the page-mode store. MOCKED: the desktop-transport
  * probe, the model request, the confirm dialog, `DBState` (a `$state` object), the hub fetch and the realm view.
@@ -99,60 +100,61 @@ afterEach(async () => {
     resetPageStorageModeForTests()
 })
 
-describe('U10 (RR): the Hybrid row shows iff the Hybrid toggle is on and Utility is available', () => {
-    for (const [name, toggle, desktop, hybridShown] of [
-        ['toggle on, Utility available', IN, true, true],
-        ['toggle off, Utility available', OUT, true, false],
-        ['toggle on, Utility unavailable', IN, false, false],
-        ['toggle off, Utility unavailable', OUT, false, false],
+describe('T33: the Home menu has no Hybrid row; the Utility row shows iff Utility is available', () => {
+    for (const [name, toggle, desktop] of [
+        ['toggle on, Utility available', IN, true],
+        ['toggle off, Utility available', OUT, true],
+        ['toggle on, Utility unavailable', IN, false],
+        ['toggle off, Utility unavailable', OUT, false],
     ] as const) {
-        test(`${name}: Hybrid row ${hybridShown}, Utility row ${desktop} (CG for the Utility row)`, () => {
+        // RR for the Hybrid half (the base renders `hybrid-card` when the toggle is on and Utility is available); CG for the Utility row.
+        test(`${name}: no Hybrid row, Utility row ${desktop}`, () => {
             h.desktop = desktop
             seed(toggle)
             const root = openMenu()
 
-            expect(card(root, 'hybrid-card') !== null).toBe(hybridShown)
+            expect(card(root, 'hybrid-card')).toBeNull()
             expect(card(root, 'utility-card') !== null).toBe(desktop)
         })
     }
 
-    test('RR: the row carries the Hybrid name and the ruled description', () => {
-        const row = card(openMenu(), 'hybrid-card')!
-
-        expect(row.textContent).toContain(language.settingsShellModesNameHybrid)
-        expect(row.textContent).toContain(language.settingsShellModesDescHybrid)
-        expect(row.classList.contains('min-h-11')).toBe(true)
-    })
-
-    test('RR: the row follows the page mode after mount, like the Utility row', () => {
+    test('RR: no Hybrid row appears or reappears when the page mode changes after mount; the Utility row follows it', () => {
         resetPageStorageModeForTests()
         const root = openMenu()
         expect(card(root, 'hybrid-card')).toBeNull()
+        expect(card(root, 'utility-card')).toBeNull()
 
         setPageStorageMode({ kind: 'store2' })
         flushSync()
-        expect(card(root, 'hybrid-card')).not.toBeNull()
+        expect(card(root, 'hybrid-card')).toBeNull()
+        expect(card(root, 'utility-card')).not.toBeNull()
 
         setPageStorageMode({ kind: 'read-only', reason: 'too-new', source: 'manifest' } as never)
         flushSync()
         expect(card(root, 'hybrid-card')).toBeNull()
+        expect(card(root, 'utility-card')).toBeNull()
     })
 
-    test('RR: tapping the row opens the Utility screen in Hybrid', async () => {
-        const root = openMenu()
-
-        card(root, 'hybrid-card')!.click()
-        await vi.waitFor(() => expect(get(utilityOpen)).toBe(true))
-
-        expect(getUtilityMode()).toBe('hybrid')
-    })
-
-    test('CG: tapping the Utility row still opens Utility and leaves the mode alone', () => {
+    test('CG: tapping the Utility row opens Utility and leaves the mode alone', () => {
         const root = openMenu()
 
         card(root, 'utility-card')!.click()
 
         expect(get(utilityOpen)).toBe(true)
         expect(getUtilityMode()).toBe('utility')
+    })
+
+    test('CG: the Utility row carries its name, and the Hybrid name is not on the menu', () => {
+        const root = openMenu()
+        const row = card(root, 'utility-card')!
+        // Only the menu cards are inspected, so Realm or Community text cannot satisfy or break the absence check.
+        const rows = Array.from(root.querySelectorAll<HTMLElement>('[data-testid$="-card"]'))
+
+        expect(rows).toContain(row)
+        for (const each of rows) {
+            expect(each.textContent).not.toContain(language.settingsShellModesNameHybrid)
+        }
+        expect(row.textContent).toContain(language.homeLinkUtilityTitle)
+        expect(row.classList.contains('min-h-11')).toBe(true)
     })
 })

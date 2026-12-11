@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { HomeMode, ModeState } from 'src/ts/storage/homeModes'
-import { BUILT_HOME_MODES, resolveHomeMode, switcherEntries } from './homeSwitcher'
+import { BUILT_HOME_MODES, availableHomeModes, resolveHomeMode, switcherEntries } from './homeSwitcher'
 
 /**
  * `switcherEntries`: the switcher's entries come from `shownModes` only. Fixtures are stored-value
@@ -29,14 +29,13 @@ describe('switcherEntries', () => {
         expect(modes(switcherEntries(hidingOff))).toEqual(['rp', 'hybrid', 'utility'])
     })
 
-    test('Roleplay is current and built; Hybrid and Utility are held', () => {
+    test('the default (Roleplay-only) built list: Roleplay is current and built; Hybrid and Utility are held', () => {
         const entries = switcherEntries({ visibleModes: ['rp', 'hybrid', 'utility'], hideUnusedModes: false })
         expect(entries).toEqual([
             { mode: 'rp', held: false, current: true },
             { mode: 'hybrid', held: true, current: false },
             { mode: 'utility', held: true, current: false },
         ])
-        expect(BUILT_HOME_MODES).toEqual(['rp'])
     })
 
     test('one shown mode gives no switcher', () => {
@@ -74,8 +73,8 @@ describe('switcherEntries', () => {
 describe('a navigable mode (U12)', () => {
     const all: ModeState = { visibleModes: ['rp', 'hybrid', 'utility'], hideUnusedModes: false }
 
-    test('CG: U12: BUILT_HOME_MODES stays Roleplay only', () => {
-        expect(BUILT_HOME_MODES).toEqual(['rp'])
+    test('CG: U12: BUILT_HOME_MODES lists Roleplay and Hybrid (Hybrid usable only while Utility is available)', () => {
+        expect(BUILT_HOME_MODES).toEqual(['rp', 'hybrid'])
     })
 
     test('NEW-API: U12: an unbuilt navigable mode is a navigate entry: not held, not current, flagged', () => {
@@ -154,6 +153,28 @@ describe('resolveHomeMode', () => {
 
     test('the default built list is Roleplay only', () => {
         expect(resolveHomeMode('hybrid', SHOW_ALL)).toBe('rp')
+    })
+})
+
+describe('availableHomeModes (NEW-API)', () => {
+    test('Roleplay is always available; every other built mode only while Utility is', () => {
+        expect(availableHomeModes(['rp', 'hybrid'], true)).toEqual(['rp', 'hybrid'])
+        expect(availableHomeModes(['rp', 'hybrid'], false)).toEqual(['rp'])
+        expect(availableHomeModes(['rp'], true)).toEqual(['rp'])
+        expect(availableHomeModes(['hybrid'], false)).toEqual([])
+        expect(availableHomeModes([], true)).toEqual([])
+    })
+
+    test('the input list is not modified', () => {
+        const built: readonly HomeMode[] = ['rp', 'hybrid']
+        const result = availableHomeModes(built, false)
+        expect(built).toEqual(['rp', 'hybrid'])
+        expect(result).not.toBe(built)
+    })
+
+    test('the real built list with Utility unavailable is Roleplay only', () => {
+        expect(availableHomeModes(BUILT_HOME_MODES, false)).toEqual(['rp'])
+        expect(availableHomeModes(BUILT_HOME_MODES, true)).toEqual(['rp', 'hybrid'])
     })
 })
 

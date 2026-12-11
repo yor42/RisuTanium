@@ -1,0 +1,48 @@
+import { hasPersona } from 'src/ts/process/utility/taskPreset'
+import { getUtilityMode, setUtilityWorkspace, utilityConversation, utilitySelection } from 'src/ts/process/utility/utilityConversation.svelte'
+import { applyWorkspacePreset, type WorkspacePresetOutcome } from 'src/ts/process/utility/workspace/workspaceConfig'
+import { DBState } from 'src/ts/stores.svelte'
+
+/**
+ * Binds the open conversation to workspace `id` (null: none) and applies the workspace's remembered task preset to an
+ * empty conversation. 'refused' means the conversation could not change workspace (turns, a send or a live run); 'none'
+ * means no workspace was picked, so no preset applies. Otherwise the outcome of the preset rule.
+ */
+export function pickUtilityWorkspace(id: string | null): 'refused' | 'none' | WorkspacePresetOutcome {
+    if (!setUtilityWorkspace(id)) {
+        return 'refused'
+    }
+    if (id === null) {
+        return 'none'
+    }
+    // The turn count is read after the pick, so a conversation with turns (which cannot change workspace) is never touched.
+    const stored = DBState.db.utilityWorkspaces?.find((workspace) => workspace.id === id)
+    return applyWorkspacePreset({
+        config: stored?.config,
+        messageCount: utilityConversation.turns.length,
+        presetIds: (DBState.db.taskPresets ?? []).map((preset) => preset.id),
+        selection: utilitySelection,
+        mode: getUtilityMode(),
+        personaPresetIds: (DBState.db.taskPresets ?? []).filter((preset) => hasPersona(preset)).map((preset) => preset.id),
+    })
+}
+
+/**
+ * Whether the target of a Home start chip still exists: a persona chip needs a preset that exists and carries a persona,
+ * a workspace chip needs the workspace record. Absent lists read as empty. The engine binds any workspace id without
+ * checking it, so the entry asks this before it clears anything.
+ */
+export function hybridStartTargetExists(target: { workspaceId?: string, presetId?: string }): boolean {
+    if (target.presetId !== undefined) {
+        const preset = (DBState.db.taskPresets ?? []).find((candidate) => candidate.id === target.presetId)
+        if (preset === undefined || !hasPersona(preset)) {
+            return false
+        }
+    }
+    if (target.workspaceId !== undefined) {
+        if (!(DBState.db.utilityWorkspaces ?? []).some((workspace) => workspace.id === target.workspaceId)) {
+            return false
+        }
+    }
+    return true
+}
