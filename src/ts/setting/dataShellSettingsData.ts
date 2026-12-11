@@ -30,7 +30,7 @@ function cleanUpOffered(): boolean {
     return cleanUpOfferedFor(get(pageStorageModeStore));
 }
 
-/** The five action rows, as search sees them. They have no stored value: each one starts a flow. */
+/** The six action rows, as search sees them. They have no stored value: each one starts a flow. */
 export const DATA_ACTION_ITEMS: readonly SettingItem[] = [
     {
         id: 'data.backup',
@@ -63,6 +63,13 @@ export const DATA_ACTION_ITEMS: readonly SettingItem[] = [
         keywords: ['clean', 'unused', 'files', 'delete', 'storage'],
         condition: cleanUpOffered,
     },
+    {
+        // Always listed: on a page that cannot save, a tap explains why instead of the row going missing.
+        id: 'data.pluginImport',
+        type: 'button',
+        labelKey: 'pluginImportRow',
+        keywords: ['plugin', 'import', 'memo', 'folder', 'CMv5', 'AssetGod'],
+    },
 ];
 
 /** The action item of a row id; a missing id throws, so a renamed id fails loudly. */
@@ -92,6 +99,7 @@ export const DATA_SHELL_SECTIONS: readonly ShellSection[] = [
         rows: [
             { kind: 'shell', id: 'data.dataset', component: 'DataDatasetRow' },
             { kind: 'shell', id: 'data.cleanUp', component: 'DataCleanUpRow', condition: cleanUpOffered },
+            { kind: 'shell', id: 'data.pluginImport', component: 'DataPluginImportRow' },
             { kind: 'setting', item: legacyAccessibility('acc.goCharacterOnImport') },
         ],
     },

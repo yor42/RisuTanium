@@ -3,7 +3,7 @@
 // The history service lands a build through its one marked write path, which also decides removal refusals, the
 // folder result and the retained-path recompute with the helpers below.
 
-import { applyFolderOps, assetPoolKey, carryFolderOnRename, createFolder, deleteFolder, dropFolderEntries, moveManyToFolder, renameFolder, reorderFolders, type FolderOp, type FolderRefusal } from '../assets/folderCodec'
+import { applyFolderOps, assetPoolKey, carryFolderOnRename, createFolder, deleteFolder, dropFolderEntries, folderOf, moveManyToFolder, readFolderDoc, renameFolder, reorderFolders, type FolderOp, type FolderRefusal } from '../assets/folderCodec'
 import type { HashCache } from '../assets/assetHashJob'
 import type { AssetArrayName, MergePreview } from '../assets/mergePreview'
 import { spliceTextEdits, type TextEdit } from '../assets/referenceRewrite'
@@ -372,6 +372,58 @@ export type FolderIntent =
     | { kind: 'delete'; name: string }
     | { kind: 'move'; names: readonly string[]; folder: string | null }
     | { kind: 'reorder'; order: readonly string[] }
+    // Files the names now in "No folder" into `folder`, creating it when it is not listed: one placement, one step.
+    | { kind: 'fileUnfiled'; folder: string; names: readonly string[] }
+
+// Creates `folder` when absent and moves only the names that show in "No folder" now. The step holds at most one folder
+// order op (the create) and is labelled as a move of the names it moved. No name left to move is no step.
+function buildFileUnfiled(folder: string, names: readonly string[], live: LiveReader): AssetBuildResult {
+    const stored = live.folderValue ? live.folderValue() : undefined
+    const read = readFolderDoc(stored)
+    if (read.state === 'unreadable') {
+        return { ok: false, reason: 'precondition', folderRefusal: 'newerVersion' }
+    }
+    const seen = new Set<string>()
+    const unfiled: string[] = []
+    for (const name of names) {
+        const key = assetPoolKey(name)
+        if (!seen.has(key) && folderOf(read.doc, name) === null) {
+            seen.add(key)
+            unfiled.push(name)
+        }
+    }
+    if (unfiled.length === 0) {
+        return { ok: false, reason: 'unchanged' }
+    }
+    const ops: FolderOp[] = []
+    let running: unknown = stored
+    const apply = (folderOps: FolderOp[]): boolean => {
+        const applied = applyFolderOps(running, folderOps)
+        if (applied.ok === false) {
+            return false
+        }
+        running = applied.doc ?? undefined
+        ops.push(...folderOps)
+        return true
+    }
+    const created = createFolder(running, folder)
+    if (created.ok === false) {
+        // A folder that exists is the common case; any other refusal (a bad name) refuses the intent.
+        if (created.reason !== 'nameTaken') {
+            return { ok: false, reason: 'precondition', folderRefusal: created.reason }
+        }
+    } else if (!apply(created.ops)) {
+        return { ok: false, reason: 'precondition' }
+    }
+    const moved = moveManyToFolder(running, unfiled, folder)
+    if (moved.ok === false) {
+        return { ok: false, reason: 'precondition', folderRefusal: moved.reason }
+    }
+    if (!apply(moved.ops)) {
+        return { ok: false, reason: 'precondition' }
+    }
+    return ops.length === 0 ? { ok: false, reason: 'unchanged' } : { ok: true, label: { kind: 'assetMove', count: unfiled.length, folder: folder.trim() }, ops: ops.map(fromFolderOp) }
+}
 
 // An explicit folder action. A codec refusal (a newer document, a taken name) refuses the intent; no ops is no step.
 // A created folder is labelled with its name as the codec stores it (trimmed, never case-folded).
@@ -398,6 +450,8 @@ export function buildFolderIntent(intent: FolderIntent, live: LiveReader): Asset
             break
         case 'reorder':
             return buildFolderReorder(intent.order, live)
+        case 'fileUnfiled':
+            return buildFileUnfiled(intent.folder, intent.names, live)
     }
     if (!result.ok) {
         return { ok: false, reason: 'precondition', folderRefusal: result.reason }

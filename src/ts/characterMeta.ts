@@ -229,7 +229,8 @@ function clipMemo(text: string): string {
 
 /**
  * Runs `edit` once against the value, synchronously, after one validation and one read of the slot set. Every writer is an
- * `editCharMeta` call with one operation, so there is one root writer.
+ * `editCharMeta` call with one operation, except `clearImportMarker`, a second standalone root writer that edits the
+ * live value itself.
  *
  * Ordering rule for callers: write meta only after the slot is in `host.characters`. A write for a chaId no slot carries
  * returns 'gone' and writes nothing: T4 Duplicate writes after the clone is inserted, an import after the character is
@@ -415,6 +416,26 @@ export function setImportMarker(host: CharMetaHost, source: ImportSource, key: '
     let result: 'written' | 'unchanged' = 'unchanged'
     const status = editCharMeta(host, (batch) => { result = batch.setImportMarker(source, key, at) })
     return status === 'unreadable' ? status : result
+}
+
+/**
+ * Removes `imports[source].done` only when it still equals `ifAt`, so an undo never clears the `done` of a later run. Nothing
+ * else changes: other sources, the other key and the entries stay byte-equal, and an unreadable value is left as it is.
+ */
+export function clearImportMarker(host: CharMetaHost, source: ImportSource, key: 'done', ifAt: number): 'written' | 'unchanged' | 'unreadable' {
+    const read = inspect(host.risutaniumCharMeta)
+    if (read.kind === 'unreadable') {
+        return 'unreadable'
+    }
+    if (read.kind === 'absent') {
+        return 'unchanged'
+    }
+    const marker = markerOf(read.value, source) as CharMetaImportMarker | undefined
+    if (marker === undefined || marker[key] !== ifAt) {
+        return 'unchanged'
+    }
+    delete marker[key]
+    return 'written'
 }
 
 /**

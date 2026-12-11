@@ -6,6 +6,7 @@
     import DataBackupRow from './data/DataBackupRow.svelte'
     import DataCleanUpRow from './data/DataCleanUpRow.svelte'
     import DataDatasetRow from './data/DataDatasetRow.svelte'
+    import DataPluginImportRow from './data/DataPluginImportRow.svelte'
     import DataRestoreFileRow from './data/DataRestoreFileRow.svelte'
     import DataRestoreSnapshotRow from './data/DataRestoreSnapshotRow.svelte'
 
@@ -16,6 +17,7 @@
         DataRestoreSnapshotRow,
         DataDatasetRow,
         DataCleanUpRow,
+        DataPluginImportRow,
     }
 
     let sectionsPage = $state<ReturnType<typeof ShellSectionsPage>>()

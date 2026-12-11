@@ -173,6 +173,7 @@
     import StudioAssetRow, { type MoveChoice } from './StudioAssetRow.svelte'
     import StudioAssetViewer, { type ViewerRow } from './StudioAssetViewer.svelte'
     import StudioImportEntries from './StudioImportEntries.svelte'
+    import StudioPluginImportOffer from './StudioPluginImportOffer.svelte'
 
     // The additional assets of one character, read by id: rows with their thumbnail or type tile, the name field that
     // renames, and a menu with delete, preview and the exclude toggle. Every row change goes through the history
@@ -1319,6 +1320,7 @@
             {/if}
         </div>
         <StudioImportEntries {owner} array="additionalAssets" />
+        <StudioPluginImportOffer {owner} {chaId} moduleId={forModule ? moduleId : undefined} {editable} />
         {#if pasteShown && clip}
             <div class="flex flex-wrap items-center gap-2">
                 <button type="button" data-part="studio-asset-paste" class="min-h-11 rounded-md border border-darkborderc px-3 hover:bg-selected cursor-pointer" onclick={() => { void pasteHere() }}>{language.studioAssetPaste(clip.rows.length)}</button>

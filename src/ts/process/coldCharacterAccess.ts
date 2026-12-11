@@ -88,36 +88,70 @@ function soleHolder(chaId: string): { status: 'found', index: number, holder: Sl
  * save them, and the next open fills them again.
  */
 export async function restoreArchivedForWrite(chaId: string): Promise<ColdWriteTarget> {
+    let failure: ColdAccessFailure | null = null
+    const result = await restoreForWriteCore(chaId, (holder, reason) => {
+        failure = alertNamedRestoreFailure(holder, reason)
+    })
+    if (result.status === 'refused') {
+        return failure ?? { status: 'failed', message: '' }
+    }
+    if (result.status === 'gone') {
+        return { status: 'gone' }
+    }
+    return { status: 'ready', character: result.character, index: result.index }
+}
+
+export type QuietWriteTarget =
+    /** `restoredHere` is true when the holder was a stub at entry. */
+    | { status: 'ready', character: Slot, index: number, restoredHere: boolean }
+    /** No full holder is left to write into; `holderRemains` is true when a placeholder still holds the `chaId`. */
+    | { status: 'gone', holderRemains: boolean }
+    | { status: 'refused', reason: ColdRestoreFailure }
+
+/** `restoreArchivedForWrite` for a caller that reports every outcome itself: the user is never alerted by it. */
+export function restoreArchivedForWriteQuiet(chaId: string): Promise<QuietWriteTarget> {
+    return restoreForWriteCore(chaId, () => {})
+}
+
+/** The one restore-for-write path; `report` is called once, with the holder and the reason, for each refusal and ambiguity. */
+async function restoreForWriteCore(
+    chaId: string,
+    report: (holder: Slot, reason: ColdRestoreFailure) => void,
+): Promise<QuietWriteTarget> {
     const before = soleHolder(chaId)
     if (before.status === 'gone') {
-        return before
+        return { status: 'gone', holderRemains: false }
     }
     if (before.status === 'ambiguous') {
-        return alertNamedRestoreFailure(before.holder, 'ambiguous')
+        report(before.holder, 'ambiguous')
+        return { status: 'refused', reason: 'ambiguous' }
     }
-    if (before.holder.coldstorage) {
+    const restoredHere = !!before.holder.coldstorage
+    if (restoredHere) {
         const outcome = await restoreColdCharacter(before.holder, { byChaId: true, quiet: true })
         if (outcome.status === 'gone') {
-            return { status: 'gone' }
+            return { status: 'gone', holderRemains: findChaIdHolders(chaId).length > 0 }
         }
         if (outcome.status === 'refused') {
-            return alertNamedRestoreFailure(before.holder, outcome.reason)
+            report(before.holder, outcome.reason)
+            return { status: 'refused', reason: outcome.reason }
         }
     }
     const after = soleHolder(chaId)
     if (after.status === 'gone') {
-        return after
+        return { status: 'gone', holderRemains: false }
     }
     if (after.status === 'ambiguous') {
-        return alertNamedRestoreFailure(after.holder, 'ambiguous')
+        report(after.holder, 'ambiguous')
+        return { status: 'refused', reason: 'ambiguous' }
     }
     if (after.holder.coldstorage) {
         // A placeholder has no full data to write into.
-        return { status: 'gone' }
+        return { status: 'gone', holderRemains: true }
     }
     // The installed character may lack fields the caller reads. Filling them
     // here is a memory change: it is saved when the caller's write marks the
     // character, and the next open fills them again.
     applyCharacterDefaults(after.holder)
-    return { status: 'ready', character: after.holder, index: after.index }
+    return { status: 'ready', character: after.holder, index: after.index, restoredHere }
 }
