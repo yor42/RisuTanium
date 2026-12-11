@@ -144,8 +144,8 @@ describe('lua call totals', () => {
         const snapshot = ringOf()!.snapshot()
         expect(snapshot.map(record => record.kind)).toEqual(['select', 'cbs', 'lua', 'lua', 'lua'])
         const lua = snapshot.flatMap(record => record.kind === 'lua' ? [record] : [])
-        expect(lua.find(record => record.entry === 'getFullChatMain')).toEqual({ kind: 'lua', entry: 'getFullChatMain', count: 2, ms: 5, chars: 150 })
-        expect(lua.find(record => record.entry === 'mode:start')).toEqual({ kind: 'lua', entry: 'mode:start', count: 1, ms: 4, chars: 0 })
+        expect(lua.find(record => record.entry === 'getFullChatMain')).toEqual({ kind: 'lua', entry: 'getFullChatMain', count: 2, ms: 5, maxMs: 3, chars: 150 })
+        expect(lua.find(record => record.entry === 'mode:start')).toEqual({ kind: 'lua', entry: 'mode:start', count: 1, ms: 4, maxMs: 4, chars: 0 })
         expect(lua.find(record => record.entry === 'getChat')?.count).toBe(CHAT_PHASE_RING_LIMIT + 500)
     })
 

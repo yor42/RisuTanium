@@ -30,7 +30,7 @@ import { countLuaScripts } from "./luaScriptCount";
 import { detach } from "./abortRace";
 import { MEASURE } from "./memory/measureFlag";
 import { noteLuaCall } from "./chatPhaseRing";
-let luaFactory:LuaFactory
+let luaFactory:LuaFactory | undefined
 let ScriptingSafeIds = new Set<string>()
 let ScriptingEditDisplayIds = new Set<string>()
 let ScriptingLowLevelIds = new Set<string>()
@@ -254,7 +254,11 @@ export async function runScripted(code:string, arg:{
                 console.log('Creating new Lua engine for mode:', mode) 
                 ScriptingEngineState.engine?.global.close()
                 ScriptingEngineState.code = code
-                ScriptingEngineState.engine = await luaFactory.createEngine({injectObjects: true, enableProxy: false})
+                const factory = luaFactory
+                if(!factory){
+                    throw new Error('The Lua factory is not ready')
+                }
+                ScriptingEngineState.engine = await factory.createEngine({injectObjects: true, enableProxy: false})
                 const luaEngine = ScriptingEngineState.engine
                 const editListeners = new Set<string>()
                 ScriptingEngineState.editListeners = editListeners
@@ -1549,6 +1553,48 @@ function getOrCreateModeRecord(mode: string): ScriptingModeRecord {
         ScriptingModes.set(mode, record);
     }
     return record;
+}
+
+/**
+ * The measurement hook of the trigger-Lua wasm memory (#1715). `linearBytes` is the byte length of the shared wasm
+ * linear memory the factory's module owns (`null` before the factory exists or after a release); it is the module's own
+ * high water, not process memory. `release` closes every engine state under its mode mutex and drops the factory so the
+ * module can be collected; the next Lua run builds a new factory. Call it only while no Lua run is in flight: a run
+ * that already passed the factory check and then meets the dropped factory throws and leaves its state without an engine.
+ * A measurement build only: the call sits under `MEASURE`
+ * and a normal build folds it away.
+ */
+function installLuaMemoryMeter(target: object = globalThis){
+    const meter = {
+        async linearBytes(): Promise<number | null> {
+            const factory = luaFactory
+            if(!factory){
+                return null
+            }
+            return (await factory.getLuaModule()).module.HEAPU8.byteLength
+        },
+        async release(): Promise<{ closed: number, before: number | null }> {
+            const before = await meter.linearBytes()
+            let closed = 0
+            for(const record of ScriptingModes.values()){
+                await record.mutex.runExclusive(async () => {
+                    for(const state of record.engines.get('lua')?.values() ?? []){
+                        closeEngineState(state)
+                        closed++
+                    }
+                    record.engines.delete('lua')
+                })
+            }
+            luaFactory = undefined
+            luaFactoryPromise = null
+            return { closed, before }
+        },
+    }
+    ;(target as { __risuLuaMem?: typeof meter }).__risuLuaMem = meter
+}
+
+if(MEASURE){
+    installLuaMemoryMeter()
 }
 
 function closeEngineState(state: ScriptingEngineState) {
