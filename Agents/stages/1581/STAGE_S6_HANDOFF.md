@@ -53,5 +53,25 @@
   - The Utility row gone.
 - Results are recorded on the PR when run. A row that cannot run becomes a follow-up issue (MC-10635).
 
+## Device results (2026-12-11 and 2026-12-12, after PR #1841 merged)
+- Setup: Note 9 SM-N960N `29f3cde9193f7ece` under note9 leases `s6-n9` (run 1) and `s6-n9b` (run 2, controller lease log), one device-tester per run.
+  - Builds: the release APK of 2118c4982 (unsigned SHA-256 3C66D463…C9411), installed over a pre-S5 profile (the S5 PRE APK of 217067de4, SHA-256 D9F72D79…A74A8), both re-signed with the test key.
+  - Data: synthetic only. The mock model ran on the PC at 127.0.0.1:6250 through an adb reverse.
+  - Reports: `%TEMP%\risu-b715\1581-s6\device\run1\result.md` and `run2\result.md` (local scratch). The reset helper ended both runs with the baseline equal and the lease released.
+- Controller device claims:
+  - S5 DV1 on screen and counts: **pass**. After the upgrade Home is Roleplay, and the characters and their chats are unchanged.
+  - S5 DV1 persisted absence: **inconclusive**, follow-up #1859. On Android the page's fs gate (`src-tauri/src/fs_guard.rs`) refuses every store2 read by design: `read_file` is not an allowed command, and `open` accepts only another app's `content://` link. So no page-side probe can read the field.
+  - S5 V3 read-only Hybrid row: **pass**. After its workspace was deleted, the row shows "Its workspace was deleted, so it can only be opened to read.", and opening it shows the read-only note. The composer itself was not disabled (Send was disabled only while it was empty; sending text was not tried). The Hybrid Home offered no "Create a persona preset" (its quick start listed the task preset under persona presets); the persona was set on that preset.
+  - S6 U1 empty Utility Home: **pass**. It shows the heading, both empty notes and "Create a task preset", with no sideways scroll (411/411). The button opens the new task-preset editor. The chips list workspaces and task presets.
+  - S6 U2 pill and the Utility row: **pass**. The pill offers Roleplay, Hybrid and Utility; the menu lists Home, Character, Playground and Settings, with no Utility row.
+  - S6 U3 remembered Utility: **pass**. A cold start goes blank, then the splash, then Utility Home, with no Roleplay frame in run 1's five samples; run 2 showed Utility Home after the relaunch (one screenshot).
+  - S6 U4 library route: **pass**. The menu's Character entry on Utility Home switches to Roleplay with the character list.
+  - S6 U5 run card: **pass** (run 2; in run 1 the replies finished in seconds and no card was seen).
+    - During a 30 s mock delay the card read "hello / Reply in progress / Stop". Open showed the waiting conversation, and the card was gone once the reply arrived.
+    - Stop removed the card within 2 s, and the conversation shows "(stopped)". This is the UI stop: the mock still answered 30 s after the send, and it logs no connection close, so whether the HTTP request itself was cancelled was not observed.
+    - The Preparing status was never seen: no card at 147 ms after Back, "Reply in progress" at 208 ms.
+- Not run: the cap question over Home mid-run (MC-10639) needs a multi-round tool run past a cap. Follow-up #1860; unit tests cover the holder.
+- Observed, not S6: the hardware Back key did nothing on the Utility screen in the S6 build, and in a chat on the pre-S5 build (#1793; its fix #1820 is not in this build). With Custom API the app sends `stream: false`, so a mock reply finishes in seconds unless the mock delays it.
+
 ## Next
-- No further #1581 stage. Leftovers go to their own issues.
+- No further #1581 stage. Leftovers have their own issues: #1859, #1860.
