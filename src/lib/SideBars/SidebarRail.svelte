@@ -967,7 +967,11 @@
   function railBinding(node: HTMLDivElement) {
     binding = bindRail(node, machine)
     resizeObserver?.observe(node)
-    readViewport(node)
+    // The observer reports the container once after its first layout, and that report reads the viewport. Reading
+    // here as well would force a layout in the middle of the first mount; without an observer this read is the only one.
+    if (resizeObserver === null) {
+      readViewport(node)
+    }
     const onViewportScroll = () => {
       if (viewFrame === null) {
         viewFrame = requestAnimationFrame(() => {
