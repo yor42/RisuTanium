@@ -74,7 +74,7 @@ jobs:
           bundle=src-tauri/target/release/bundle
           listing=$(dpkg-deb -c "$bundle"/deb/*.deb)
           grep -q 'usr/share/mime/packages/risutanium.xml' <<< "$listing"
-          appimage=$(ls "$bundle"/appimage/*.AppImage)
+          appimage=$(realpath "$bundle"/appimage/*.AppImage)
           chmod +x "$appimage"
           mkdir "$RUNNER_TEMP/extract"
           (cd "$RUNNER_TEMP/extract" && "$appimage" --appimage-extract >/dev/null)
