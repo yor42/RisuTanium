@@ -136,20 +136,34 @@ describe('the confirm and the run (T-S9-5)', () => {
         await startRtbExport(deps)
         expect(deps.calls.confirm).toHaveBeenCalledWith(`${language.rtbExportConfirm(bin)}
 
+${language.settingsShellDataScopeFullRtbHint}
+
 ${language.rtbExportVectorsNote(3, 94)}`)
         expect(language.rtbExportVectorsNote(3, 94)).toMatch(/3[\s\S]*94/)
     })
 
-    test('guard: no saved vectors leaves the confirm text unchanged', async () => {
+    test('guard: no saved vectors adds no vectors note', async () => {
         const deps = entryDeps({ vectors: async () => ({ chats: 0, bytes: 0 }) })
         await startRtbExport(deps)
-        expect(deps.calls.confirm).toHaveBeenCalledWith(language.rtbExportConfirm(bin))
+        expect(deps.calls.confirm).toHaveBeenCalledWith(`${language.rtbExportConfirm(bin)}
+
+${language.settingsShellDataScopeFullRtbHint}`)
+    })
+
+    test('reproducer (MC-7503): the classic confirm says saved Utility and Hybrid conversations are included', async () => {
+        const deps = entryDeps()
+        await startRtbExport(deps)
+        const [message] = deps.calls.confirm.mock.calls[0]
+        expect(message).toContain(language.settingsShellDataScopeFullRtbHint)
+        expect(language.settingsShellDataScopeFullRtbHint).toMatch(/Utility and Hybrid conversations/)
     })
 
     test('the confirm names the .bin button and the run gets the progress texts', async () => {
         const deps = entryDeps()
         await startRtbExport(deps)
-        expect(deps.calls.confirm).toHaveBeenCalledWith(language.rtbExportConfirm(bin))
+        expect(deps.calls.confirm).toHaveBeenCalledWith(`${language.rtbExportConfirm(bin)}
+
+${language.settingsShellDataScopeFullRtbHint}`)
         expect(deps.calls.run).toHaveBeenCalledWith({ progressText: rtbProgressText, card: expect.objectContaining({ def: expect.any(Object), savedEnding: expect.any(Function) }) })
     })
 
