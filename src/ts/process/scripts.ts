@@ -17,6 +17,7 @@ import { createRunSubject, type Origin, type RunSubject } from "./chatOrigin";
 import { leadingLazyDotCannotMatch } from "./regexEarlyReject";
 import { MEASURE } from "./memory/measureFlag";
 import { noteScriptPass, type ScriptCacheOutcome } from "./chatPhaseRing";
+import { noteEditDisplayTrigger } from "./editDisplayMeasure";
 import { firstMessageOf } from "./firstMessage";
 import { effectiveRegexFlag } from "./effectiveRegexFlag";
 
@@ -458,6 +459,9 @@ async function runScriptPass(char:character|groupChat|simpleCharacterArgument, d
                 })
     
                 data = d?.displayData ?? data
+                if(MEASURE){
+                    noteEditDisplayTrigger(performance.now() - perf)
+                }
                 console.log('Trigger time', performance.now() - perf)
             }
             catch(e){

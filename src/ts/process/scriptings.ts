@@ -30,6 +30,7 @@ import { countLuaScripts } from "./luaScriptCount";
 import { detach } from "./abortRace";
 import { MEASURE } from "./memory/measureFlag";
 import { noteLuaCall } from "./chatPhaseRing";
+import { noteEditDisplayCall, noteEditDisplayPass, type EditDisplaySink } from "./editDisplayMeasure";
 import { installLuaTimeCap, runLuaChunk, settleLuaCall, type LuaTimeCap } from "./luaTimeCap";
 import { language } from "../../lang";
 let luaFactory:LuaFactory | undefined
@@ -209,6 +210,8 @@ export async function runScripted(code:string, arg:{
     // Aborts when the caller abandons this run. An abandoned run never starts, or loses its
     // access id at once, so it can no longer change the chat. Never persisted.
     signal?: AbortSignal,
+    // Measurement builds only: receives whether the editDisplay listener ran. Never persisted.
+    measureSink?: EditDisplaySink,
 }){
     const type: 'lua'|'py' = arg.type ?? 'lua'
     const char = arg.char ?? getCurrentCharacter()
@@ -1444,6 +1447,9 @@ export async function runScripted(code:string, arg:{
                             // Code that never subscribed to this edit event returns the
                             // input unchanged, without a Lua call or a JSON round trip.
                             if (!ScriptingEngineState.editListeners?.has(mode)) {
+                                if (MEASURE && arg.measureSink) {
+                                    arg.measureSink.outcome = 'skip'
+                                }
                                 res = data
                                 break
                             }
@@ -1459,9 +1465,16 @@ export async function runScripted(code:string, arg:{
                                     ? timedLuaSync('listen:stringify', stringifyListenArgs, (args) => (typeof args.value === 'string' ? args.value.length : 0) + (args.serializedMeta ?? '').length)
                                     : stringifyListenArgs()
 
+                                const listenStartT = MEASURE ? performance.now() : 0
+                                if (MEASURE && arg.measureSink) {
+                                    arg.measureSink.outcome = 'listen'
+                                }
                                 res = MEASURE
                                     ? await timedLuaCall(() => settleLuaCall(cap, () => func(mode, accessKey, value, serializedMeta)), `listen:lua:${mode}`, `mode:${mode}`)
                                     : await settleLuaCall(cap, () => func(mode, accessKey, value, serializedMeta))
+                                if (MEASURE && arg.measureSink) {
+                                    arg.measureSink.listenMs = performance.now() - listenStartT
+                                }
                                 if (!directString) {
                                     res = MEASURE
                                         ? timedLuaSync('listen:parse', () => JSON.parse(res), () => (typeof res === 'string' ? res.length : 0))
@@ -2050,6 +2063,10 @@ export async function runLuaEditTrigger<T extends string|OpenAIChat[]>(char:char
             return { ...v, lowLevelAccess: false }
         }).concat(getModuleTriggers(subject)))
         const liveScripts = countLuaScripts(triggers)
+        const passStartT = MEASURE && mode === 'editDisplay' ? performance.now() : 0
+        let passLuaCount = 0
+        let passListenCount = 0
+        const passRow = MEASURE ? ((meta as { index?: number } | undefined)?.index ?? -1) : -1
 
         let luaOrigin = origin
         let luaSubject: RunSubject | undefined
@@ -2064,6 +2081,8 @@ export async function runLuaEditTrigger<T extends string|OpenAIChat[]>(char:char
                     luaSubject = createRunSubject(luaOrigin)
                 }
                 const varSubject = luaSubject
+                const measureSink: EditDisplaySink | undefined = MEASURE && mode === 'editDisplay' ? { listenMs: 0 } : undefined
+                const callStartT = MEASURE ? performance.now() : 0
                 const runResult = await runScripted(trigger.effect[0].code, {
                     char: char,
                     lowLevelAccess: false,
@@ -2074,11 +2093,21 @@ export async function runLuaEditTrigger<T extends string|OpenAIChat[]>(char:char
                     liveScripts,
                     getVar: varSubject ? (key: string) => getChatVar(key, varSubject) : undefined,
                     signal,
+                    measureSink,
                 })
                 data = runResult.res ?? data
+                if (MEASURE && measureSink) {
+                    passLuaCount++
+                    if (measureSink.outcome === 'listen') {
+                        passListenCount++
+                    }
+                    noteEditDisplayCall(passRow, callStartT, performance.now() - callStartT, measureSink)
+                }
             }
         }
-
+        if (MEASURE && mode === 'editDisplay') {
+            noteEditDisplayPass(performance.now() - passStartT, triggers.length, passLuaCount, passListenCount)
+        }
 
         return data
     } catch (error) {
