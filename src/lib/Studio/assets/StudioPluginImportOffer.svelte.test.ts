@@ -249,6 +249,21 @@ describe('T5-N27 the Studio offer files folders as Studio steps', () => {
         expect(h.postUndoToast).not.toHaveBeenCalled()
         expect(h.alertToast).toHaveBeenCalledWith(language.pluginImportOfferDoneFolders(2, 0))
     })
+    test('a loaded character and a loaded module without the AssetGod key show nothing and never ask the offer core', async () => {
+        const bare = { ...character('A', '{}'), extentions: {} }
+        db.db.characters = [bare]
+        await show()
+        expect(part('studio-plugin-import-offer')).toBeNull()
+        expect(vi.mocked(offerState)).not.toHaveBeenCalled()
+
+        props.owner = moduleOwnerKey('M')
+        props.moduleId = 'M'
+        db.db.modules = [{ id: 'M', name: 'Module M', lorebook: [], regex: [], assets: [['smile', 'assets/smile.png', 'png']] }]
+        flushSync()
+        await settle()
+        expect(part('studio-plugin-import-offer')).toBeNull()
+        expect(vi.mocked(offerState)).not.toHaveBeenCalled()
+    })
     test('not shown when the list is not editable', async () => {
         props.editable = false
         await show()

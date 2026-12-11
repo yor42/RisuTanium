@@ -35,7 +35,37 @@
         return moduleId !== undefined ? { kind: 'module', id: moduleId } : { kind: 'character', chaId }
     }
 
+    function hasAssetGodKey(slot: object): boolean {
+        return ['extentions', 'extensions'].some((spelling) => {
+            const extensions = Object.hasOwn(slot, spelling) ? (slot as Record<string, unknown>)[spelling] : undefined
+            return typeof extensions === 'object' && extensions !== null && Object.hasOwn(extensions, 'assetGod')
+        })
+    }
+
+    // True when AssetGod data can exist: the owner is held by exactly one loaded slot (not a group, not cold, not a module
+    // stub) that carries the key under either spelling. offerState answers 'hidden' for every other owner, so the offer
+    // core is not loaded for them.
+    function mayHaveAssetGod(ref: OwnerRef): boolean {
+        if (ref.kind === 'character') {
+            const characters = DBState.db.characters
+            const holders = Array.isArray(characters) ? characters.filter((character) => character?.chaId === ref.chaId) : []
+            if (holders.length !== 1) {
+                return false
+            }
+            const holder = holders[0]
+            return holder.type !== 'group' && !holder.coldstorage && hasAssetGodKey(holder)
+        }
+        const slots = moduleSlotsWithId(DBState.db.modules, ref.id)
+        if (slots.length !== 1 || isModuleStub(slots[0].module)) {
+            return false
+        }
+        return hasAssetGodKey(slots[0].module as object)
+    }
+
     async function answerOf(ref: OwnerRef): Promise<OfferState> {
+        if (!mayHaveAssetGod(ref)) {
+            return 'hidden'
+        }
         let offerModule: typeof import('../../../ts/pluginImport/offer')
         try {
             offerModule = await import('../../../ts/pluginImport/offer')
@@ -53,7 +83,8 @@
         if (!shown) {
             return
         }
-        void answerOf(ref).then((state) => {
+        // The pre-check reads the library; untracked, so the offer is asked again only when the owner or editability changes.
+        void untrack(() => answerOf(ref)).then((state) => {
             if (mine === token) {
                 offer = state
             }

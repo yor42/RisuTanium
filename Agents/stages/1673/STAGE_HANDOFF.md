@@ -29,7 +29,8 @@
     - E1-E5 editorial.
   - Re-check round 2 [EDITORIAL]: F1-F3 fixed, E1-E4 done, plus E-R1..E-R4.
     - E-R2 and E-R3 were applied after the re-check: two test titles, and a cancelled load now counts its own owner as not reached. A separate independent review covered that change.
-  - Records: `gates/gate2-r1.md`, `gates/gate2-r2.md`.
+  - Records: `gates/gate2-r1.md`, `gates/gate2-r2.md`, `gates/gate2-r2-er3.md`.
+- After the rebase, the wider `src/lib` sweep found one regression: `StudioDetail.moduleForm.svelte.test.ts` failed 30/31. The Studio offer's lazy import of `pluginImport/offer` pulled `parser.svelte.ts` into that suite, whose `process/modules` mock has no `getModuleAssets`. Fix: `mayHaveAssetGod`, a synchronous, untracked pre-check. The offer core loads only for an owner held by exactly one loaded slot carrying an AssetGod key; `offerState` answers hidden for every other owner. Reviewed independently [ACCEPT] in `gates/offer-precheck-review.md`. Its two editorial notes (untrack the pre-check; guard a non-array character list) were applied.
 - Files outside the batch plan, approved by lane A:
   - `src/ts/studio/edit/assetSetters.ts`: the `fileUnfiled` intent;
   - `src/ts/characterMeta.ts`: `clearImportMarker`, a self-contained block; the header names it as a second root writer.
@@ -64,7 +65,8 @@
 - Tests:
   - New test files: `src/ts/pluginImport/tests/` (14 files, incl. `cancelDuringLoad`, `runPutBackReal`, `runResidency`); the offer and row component tests; `coldCharacterAccess.quiet.test.ts`; `characterPutBack.nominate.svelte.test.ts`.
   - The F1 reproducer failed on the pre-fix code: the AbortError rejected out of `runPluginImport`. The phase-fault guard also failed then: a synthetic fault rejected out.
-  - Repo-wide source-scan set and svelte-check after the rebase are recorded in the PR body.
+  - After the rebase and the pre-check fix: src/lib/Studio + src/lib/Others + src/ts/pluginImport 396 files / 6930 tests passed; all of src/lib before the fix 1207 files with only StudioDetail.moduleForm failing (fixed since, 31/31); the repo-wide source-scan set 205 files / 6862 passed, 3 skipped; svelte-check 11202 files, 0 errors, 5 pre-existing warnings.
+- Seen once under load before the pre-check fix, not reproduced in later runs: `StudioAssetList.urls.svelte.test.ts` 2 tests with a module-initialization ReferenceError. The pre-check keeps the offer core out of that suite's graph.
 - Mutants:
   - Gate 2 r2 killed MF1-no-abort-mapping, MF2-no-stale-check and MF2-both.
   - Equivalent in tests:
