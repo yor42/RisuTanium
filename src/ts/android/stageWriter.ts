@@ -387,7 +387,7 @@ function createState(options: StageWriterTestOptions = {}): StageState {
             state.slots.switchAll()
         },
     }
-    if (typeof document !== 'undefined') {
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
         document.addEventListener('visibilitychange', state.onVisibility)
     }
     return state
@@ -624,7 +624,7 @@ export function stageObserver(): StageObserver | null {
  */
 export function resetStageWriterForTests(options?: StageWriterTestOptions): void {
     if (current !== null) {
-        if (typeof document !== 'undefined') {
+        if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
             document.removeEventListener('visibilitychange', current.onVisibility)
         }
         current.listeningOn?.removeEventListener?.('message', current.onAck)

@@ -6,7 +6,7 @@
  * Every test is a new-rule guard: the module is new, so none has a pre-fix base. The writer-level rows (frames,
  * commits, the switch) live in the transport tests.
  */
-import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import {
     acquireSlot,
     binaryCandidate,
@@ -494,5 +494,19 @@ describe('ack waits (B-12, B-13)', () => {
         resetStageWriterForTests(harness().options)
         const first = nextStageSeq()
         expect(nextStageSeq()).toBe(first + 1)
+    })
+})
+
+describe('a page document without listener methods', () => {
+    test('a document that carries only its visibility still opens the writer state, and a reset does not throw', () => {
+        resetStageWriterForTests()
+        vi.stubGlobal('document', { visibilityState: 'visible' })
+        try {
+            expect(() => binaryCandidate(10)).not.toThrow()
+            expect(binaryStageState().latched).toBe(false)
+            expect(() => resetStageWriterForTests()).not.toThrow()
+        } finally {
+            vi.unstubAllGlobals()
+        }
     })
 })
