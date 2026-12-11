@@ -39,7 +39,7 @@ describe('desktop restore picker cancel', () => {
         expect(h.alertError).not.toHaveBeenCalled()
     })
 
-    test('a second pick after a cancel opens the dialog again (the cancel leaves nothing busy)', async () => {
+    test('a second pick after a cancel opens the dialog again (the router keeps no state of its own)', async () => {
         h.open.mockResolvedValue(null)
         await loadBackupFromPicker({}, {})
         await loadBackupFromPicker({}, {})
