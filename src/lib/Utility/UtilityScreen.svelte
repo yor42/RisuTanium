@@ -65,6 +65,8 @@
     import { listWorkspaces } from 'src/ts/process/utility/workspace/workspaceModel.svelte'
     import { formatUsd } from 'src/ts/usage/usageView'
     import { DBState } from 'src/ts/stores.svelte'
+    import { backCloseHandler, registerBackHandler } from 'src/ts/backHandlers'
+    import { get } from 'svelte/store'
     import { pageStorageModeStore } from 'src/ts/storage/pageStorageMode'
     import SlashSuggest from '../ChatScreens/SlashSuggest.svelte'
     import Button from '../UI/GUI/Button.svelte'
@@ -94,6 +96,22 @@
     let unsavedWhy = $state<UnsavedNotice | null>(null)
     // Each tap on "create a persona preset" remounts the editor once with a new preset; 0 means none was asked for.
     let newPresetTaps = $state(landing === 'newPreset' ? 1 : 0)
+
+    // Back does what the screen's own controls do: each open panel closes like its toggle, then the screen like
+    // its Back button. The screen's effect is declared first, so the panels registered after it run before it.
+    $effect(() => registerBackHandler(backCloseHandler({ isOpen: () => get(utilityOpen), snapshot: () => get(utilityOpen), close: () => utilityOpen.set(false) })))
+    $effect(() => {
+        if (!historyOpen) return
+        return registerBackHandler(backCloseHandler({ isOpen: () => historyOpen, snapshot: () => historyOpen, close: () => { historyOpen = false } }))
+    })
+    $effect(() => {
+        if (!managing) return
+        return registerBackHandler(backCloseHandler({ isOpen: () => managing, snapshot: () => managing, close: () => { managing = false } }))
+    })
+    $effect(() => {
+        if (!editing) return
+        return registerBackHandler(backCloseHandler({ isOpen: () => editing, snapshot: () => editing, close: () => { editing = false; newPresetTaps = 0 } }))
+    })
 
     const mode = $derived(getUtilityMode())
     const hybrid = $derived(mode === 'hybrid')
