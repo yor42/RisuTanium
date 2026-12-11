@@ -11,7 +11,7 @@ vi.mock(import('src/ts/stores.svelte'), () => ({
     CurrentTriggerIdStore: writable(null),
 }) as unknown as typeof import('src/ts/stores.svelte'))
 
-import { IRIS_SKILLS, IRIS_SKILL_LOAD_MAX, irisSkillIndex, readIrisSkill, type IrisSkill } from '../irisSkills'
+import { irisSkills, IRIS_SKILL_LOAD_MAX, irisSkillIndex, readIrisSkill, type IrisSkill } from '../irisSkills'
 import { newToolLoop } from '../../process/request/toolLoop'
 import { splitSkillText } from '../../skills/frontmatter'
 import { checkCbs } from '../../studio/longText/cbsCheck'
@@ -41,13 +41,13 @@ const four: IrisSkill[] = ['one', 'two', 'three', 'four'].map((name) => ({ name,
 
 describe('iris-read-skill', () => {
     test('T-K1 a known name returns the body', () => {
-        expect(readIrisSkill({ name: 'cbs-basics' })).toBe(IRIS_SKILLS[0].body)
+        expect(readIrisSkill({ name: 'cbs-basics' })).toBe(irisSkills()[0].body)
     })
 
     test('T-K2 an unknown name is an Error that lists the skills', () => {
         const text = readIrisSkill({ name: 'nosuchskill' })
         expect(text).toMatch(/^Error: No skill named "nosuchskill"/)
-        for (const skill of IRIS_SKILLS) {
+        for (const skill of irisSkills()) {
             expect(text).toContain(skill.name)
         }
     })
@@ -55,7 +55,7 @@ describe('iris-read-skill', () => {
     test.each([['../x'], ['a/b'], ['cbs-basics.md'], [''], [42], [null], ['CBS-Basics'], ['x'.repeat(200)]])('T-K3 %j is not a skill name', (name) => {
         const text = readIrisSkill({ name })
         expect(text).toMatch(/^Error: ".*" is not a skill name\. Skills: /)
-        expect(text.endsWith(`Skills: ${IRIS_SKILLS.map((skill) => skill.name).join(', ')}.`)).toBe(true)
+        expect(text.endsWith(`Skills: ${irisSkills().map((skill) => skill.name).join(', ')}.`)).toBe(true)
     })
 
     test('T-K3 missing arguments are not a skill name either', () => {
@@ -65,9 +65,9 @@ describe('iris-read-skill', () => {
 
     test('T-K4 a repeat in one run is a note, a new run gets the body again', () => {
         const loop = newToolLoop(null)
-        expect(readIrisSkill({ name: 'cbs-basics' }, loop)).toBe(IRIS_SKILLS[0].body)
+        expect(readIrisSkill({ name: 'cbs-basics' }, loop)).toBe(irisSkills()[0].body)
         expect(readIrisSkill({ name: 'cbs-basics' }, loop)).toBe('Skill cbs-basics is already loaded earlier in this reply; use that text.')
-        expect(readIrisSkill({ name: 'cbs-basics' }, newToolLoop(null))).toBe(IRIS_SKILLS[0].body)
+        expect(readIrisSkill({ name: 'cbs-basics' }, newToolLoop(null))).toBe(irisSkills()[0].body)
     })
 
     test('T-K5 the fourth distinct load in a run is refused, and repeats never count', () => {
@@ -85,7 +85,7 @@ describe('the shipped skills', () => {
     const index = createMacroIndex(collectMacroEntries())
 
     test('T-K7 every body and description stays in budget and the registry equals the shipped files', () => {
-        for (const skill of IRIS_SKILLS) {
+        for (const skill of irisSkills()) {
             expect(skill.name).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/)
             expect(skill.name.length).toBeLessThanOrEqual(40)
             expect(skill.body.length).toBeLessThanOrEqual(skill.name === 'cbs-functions' ? GENERATED_BODY_MAX : BODY_MAX)
@@ -95,23 +95,23 @@ describe('the shipped skills', () => {
             expect(skill.body).not.toContain('[[')
         }
         const shipped = Object.keys(loadedFiles).map(skillNameOf).sort()
-        expect(IRIS_SKILLS.map((skill) => skill.name).sort()).toEqual(shipped)
+        expect(irisSkills().map((skill) => skill.name).sort()).toEqual(shipped)
         for (const [path, text] of Object.entries(loadedFiles)) {
             const name = skillNameOf(path)
-            expect(IRIS_SKILLS.find((skill) => skill.name === name)?.body).toBe(bodyOf(text))
+            expect(irisSkills().find((skill) => skill.name === name)?.body).toBe(bodyOf(text))
         }
-        expect(irisSkillIndex().map((entry) => entry.name)).toEqual(IRIS_SKILLS.map((skill) => skill.name))
+        expect(irisSkillIndex().map((entry) => entry.name)).toEqual(irisSkills().map((skill) => skill.name))
     })
 
     test('T-K7 the generated cbs-common skill stays under the ordinary body budget', () => {
-        const common = IRIS_SKILLS.find((skill) => skill.name === 'cbs-common')
+        const common = irisSkills().find((skill) => skill.name === 'cbs-common')
         expect(common, 'cbs-common').toBeDefined()
         expect(common!.body.length).toBeLessThanOrEqual(BODY_MAX)
     })
 
     test('T-K6 every CBS example in a body is valid against the real registry and checker', () => {
         let examples = 0
-        for (const skill of IRIS_SKILLS.filter((candidate) => !GENERATED.includes(candidate.name))) {
+        for (const skill of irisSkills().filter((candidate) => !GENERATED.includes(candidate.name))) {
             const fenced = [...skill.body.matchAll(/```[^\n]*\n([\s\S]*?)```/g)].map((match) => match[1])
             const inline = [...skill.body.matchAll(/`([^`\n]*\{\{[^`\n]*)`/g)].map((match) => match[1])
             for (const example of [...fenced, ...inline]) {

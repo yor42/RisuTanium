@@ -5,15 +5,15 @@
  */
 import { describe, expect, test } from 'vitest'
 import { getIrisSystemPrompt } from '../../iris'
-import { IRIS_SKILLS, irisSkillIndex, type IrisSkillIndexEntry } from '../irisSkills'
+import { irisSkills, irisSkillIndex, type IrisSkillIndexEntry } from '../irisSkills'
 
 const base = { characterName: 'Alice', group: false, afterCap: false }
 
 describe('getIrisSystemPrompt', () => {
     test('T-K8 the Skills lines equal the registry, in order', async () => {
         const prompt = await getIrisSystemPrompt({ ...base, skills: irisSkillIndex() })
-        const lines = prompt.split('\n').filter((line) => line.startsWith('- ') && IRIS_SKILLS.some((skill) => line.startsWith(`- ${skill.name}:`)))
-        expect(lines).toEqual(IRIS_SKILLS.map((skill) => `- ${skill.name}: ${skill.description}`))
+        const lines = prompt.split('\n').filter((line) => line.startsWith('- ') && irisSkills().some((skill) => line.startsWith(`- ${skill.name}:`)))
+        expect(lines).toEqual(irisSkills().map((skill) => `- ${skill.name}: ${skill.description}`))
         expect(prompt).toContain('iris-read-skill')
         expect(prompt).not.toContain('inputSchema')
     })
