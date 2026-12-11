@@ -1,4 +1,4 @@
-//! Measurement-only memory stage for page-born bytes (#1696). The page posts one
+//! Memory stage for page-born bytes (#1696, #1709), present in every Android build. The page posts one
 //! binary frame (a 32-byte header and a body of at most `MAX_CHUNK_BYTES`) over
 //! the WebView message channel; Kotlin hands the byte array unread to a JNI export
 //! that calls `stage_frame_with`, and the body waits in memory under its write id
@@ -8,8 +8,9 @@
 //! the stage never holds a final name.
 //!
 //! A stage entry is dropped when it is taken, when its write aborts, when the page
-//! sweeps its write temps at boot, and after `MAX_AGE`. A poisoned lock is never
-//! recovered: every call then refuses until the process restarts.
+//! sweeps its write temps at boot, and when it is older than `MAX_AGE` at the next
+//! put; no timer runs. A poisoned lock is never recovered: every call then refuses
+//! until the process restarts. On desktop nothing ever puts, so every take misses.
 //!
 //! Frame layout, little-endian:
 //!
@@ -22,12 +23,14 @@
 //! | 16-23 | offset |
 //! | 24-27 | body length, equal to frame length - 32 |
 //! | 28-31 | page-global sequence number, 0 meaning unknown |
-#![cfg_attr(not(feature = "measure"), allow(dead_code))]
+#![cfg_attr(not(target_os = "android"), allow(dead_code))]
 
 use crate::chunked_io::{write_chunk_key_with, MAX_CHUNK_BYTES};
 use crate::durable_write::FileOps;
 use std::collections::HashMap;
+#[cfg(test)]
 use std::path::Path;
+use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -40,9 +43,15 @@ pub const MAX_AGE: Duration = Duration::from_secs(60);
 /// Pending bodies per write id.
 pub const MAX_PER_ID: usize = 2;
 /// Pending bodies in the whole stage.
-pub const MAX_ENTRIES: usize = 8;
+pub const MAX_ENTRIES: usize = 12;
 /// Pending body bytes in the whole stage.
-pub const MAX_TOTAL_BYTES: usize = 32 * 1024 * 1024;
+pub const MAX_TOTAL_BYTES: usize = 64 * 1024 * 1024;
+
+/// The commit fault texts the page recognises (`src/ts/android/stageContract.json`
+/// carries the same strings; a test keeps the two equal).
+pub const FAULT_MISSING: &str = "no staged chunk for this write id and offset";
+pub const FAULT_LENGTH: &str = "the staged chunk is not the length the commit named";
+pub const FAULT_UNAVAILABLE: &str = "the memory stage is unavailable";
 
 pub const STATUS_OK: i32 = 0;
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
@@ -215,7 +224,8 @@ impl Stage {
         }
     }
 
-    /// The pending entry count and body bytes.
+    /// The pending entry count and body bytes. Only the measurement status command reads it.
+    #[cfg_attr(not(feature = "measure"), allow(dead_code))]
     pub fn status(&self) -> Result<(usize, usize), Poisoned> {
         let entries = self.entries.lock().map_err(|_| Poisoned)?;
         Ok((entries.len(), entries.values().map(|staged| staged.bytes.len()).sum()))
@@ -259,11 +269,27 @@ pub fn stage_frame_with(
     }
 }
 
+/// Takes the body staged for (id, offset) and checks its length against `length`.
+/// The stage is consumed whatever follows. A missing stage, a poisoned stage or a
+/// body whose length differs from `length` fails before any disk step. Error text
+/// carries no bytes.
+pub fn take_checked(stage: &Stage, id: &str, offset: u64, length: u64) -> Result<Vec<u8>, String> {
+    let bytes = match stage.take(id, offset) {
+        Err(Poisoned) => return Err(FAULT_UNAVAILABLE.to_string()),
+        Ok(None) => return Err(FAULT_MISSING.to_string()),
+        Ok(Some(bytes)) => bytes,
+    };
+    if bytes.len() as u64 != length {
+        return Err(FAULT_LENGTH.to_string());
+    }
+    Ok(bytes)
+}
+
 /// Commits the body staged for (id, offset) through `write_chunk_key_with`, so the
 /// key rules, the final-key rules and the commit order are those of `write_chunk`.
-/// The stage is taken first and is consumed whatever follows. A missing stage, a
-/// poisoned stage or a body whose length differs from `length` fails before any
-/// disk step. Error text carries no bytes.
+/// The stage is taken first, before `base` is asked for the data directory, and is
+/// consumed whatever follows.
+#[cfg(test)]
 pub fn write_staged_key_with<O: FileOps>(
     ops: &O,
     stage: &Stage,
@@ -276,15 +302,37 @@ pub fn write_staged_key_with<O: FileOps>(
     durable: bool,
     final_key: Option<&str>,
 ) -> Result<bool, String> {
-    let bytes = match stage.take(id, offset) {
-        Err(Poisoned) => return Err("the memory stage is unavailable".to_string()),
-        Ok(None) => return Err("no staged chunk for this write id and offset".to_string()),
-        Ok(Some(bytes)) => bytes,
-    };
-    if bytes.len() as u64 != length {
-        return Err("the staged chunk is not the length the commit named".to_string());
-    }
+    let bytes = take_checked(stage, id, offset, length)?;
     write_chunk_key_with(ops, move |_| Ok(bytes), base, key, id, offset, "", last, durable, final_key)
+}
+
+/// The production commit: `take_checked` first, then `base()` (the data directory
+/// lookup, which may fail), then the `write_chunk_key_with` write. A failing lookup
+/// still leaves the stage consumed, so no answer leaves an entry behind. A
+/// measurement build commits through `take_checked` and its timed write instead.
+#[cfg_attr(feature = "measure", allow(dead_code))]
+pub fn commit_staged_with<O: FileOps>(
+    ops: &O,
+    stage: &Stage,
+    base: impl FnOnce() -> Result<PathBuf, String>,
+    key: &str,
+    id: &str,
+    offset: u64,
+    length: u64,
+    last: bool,
+    durable: bool,
+    final_key: Option<&str>,
+) -> Result<bool, String> {
+    let bytes = take_checked(stage, id, offset, length)?;
+    let base = base()?;
+    write_chunk_key_with(ops, move |_| Ok(bytes), &base, key, id, offset, "", last, durable, final_key)
+}
+
+/// Drops every body of `id` before `then` runs, so a failing `then` (a path lookup)
+/// still leaves no stage behind.
+pub fn drop_first<T>(stage: &Stage, id: &str, then: impl FnOnce() -> T) -> T {
+    stage.drop_id(id);
+    then()
 }
 
 #[cfg(test)]
@@ -674,17 +722,18 @@ mod tests {
         assert_eq!(fills.get(), MAX_ENTRIES);
         assert_eq!(stage.status(), Ok((MAX_ENTRIES, MAX_ENTRIES)));
 
-        // Bytes: exactly 32 MiB in total is accepted, one byte more is refused.
+        // Bytes: exactly the byte cap in total is accepted, one byte more is refused.
         let stage = Stage::new();
         fills.set(0);
-        for n in 0..4 {
+        let full = MAX_TOTAL_BYTES / MAX_CHUNK_BYTES;
+        for n in 0..full {
             put_counting(&stage, &id_n(n), 0, MAX_CHUNK_BYTES, now, &fills).unwrap();
         }
-        assert_eq!(stage.status(), Ok((4, MAX_TOTAL_BYTES)));
-        assert_eq!(put_counting(&stage, &id_n(4), 0, 1, now, &fills), Err(StageRefusal::ByteCap));
+        assert_eq!(stage.status(), Ok((full, MAX_TOTAL_BYTES)));
+        assert_eq!(put_counting(&stage, &id_n(full), 0, 1, now, &fills), Err(StageRefusal::ByteCap));
         assert_eq!(put_counting(&stage, &id_n(0), 1, 0, now, &fills), Ok(()), "an empty body adds no bytes");
-        assert_eq!(fills.get(), 5);
-        assert_eq!(stage.status(), Ok((5, MAX_TOTAL_BYTES)));
+        assert_eq!(fills.get(), full + 1);
+        assert_eq!(stage.status(), Ok((full + 1, MAX_TOTAL_BYTES)));
     }
 
     #[test]
@@ -1009,5 +1058,156 @@ mod tests {
         assert!(ops.steps.borrow().is_empty());
         assert!(names_in(&dir).is_empty());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // ---- #1709 S2a: the page contract and the production commit ----
+
+    fn contract() -> serde_json::Value {
+        serde_json::from_str(include_str!("../../src/ts/android/stageContract.json")).unwrap()
+    }
+
+    // New-rule guard: the page reads its budget from the JSON, so the Rust consts must equal it.
+    #[test]
+    fn the_contract_caps_equal_the_rust_consts() {
+        let caps = &contract()["caps"];
+        assert_eq!(caps["frameMaxBytes"].as_u64(), Some(MAX_CHUNK_BYTES as u64));
+        assert_eq!(caps["maxPerId"].as_u64(), Some(MAX_PER_ID as u64));
+        assert_eq!(caps["maxEntries"].as_u64(), Some(MAX_ENTRIES as u64));
+        assert_eq!(caps["maxTotalBytes"].as_u64(), Some(MAX_TOTAL_BYTES as u64));
+        assert_eq!(caps["maxAgeMs"].as_u64(), Some(MAX_AGE.as_millis() as u64));
+    }
+
+    // New-rule guard: the page recognises a commit fault by its text.
+    #[test]
+    fn the_contract_faults_equal_the_rust_texts() {
+        let faults: Vec<String> = contract()["faults"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|text| text.as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(faults, vec![FAULT_MISSING, FAULT_LENGTH, FAULT_UNAVAILABLE]);
+    }
+
+    fn commit_counting<O: FileOps>(
+        ops: &O,
+        stage: &Stage,
+        base: &Path,
+        looked_up: &Cell<usize>,
+        offset: u64,
+        length: u64,
+    ) -> Result<bool, String> {
+        commit_staged_with(
+            ops,
+            stage,
+            || {
+                looked_up.set(looked_up.get() + 1);
+                Ok(base.to_path_buf())
+            },
+            "blocks/x",
+            ID,
+            offset,
+            length,
+            true,
+            true,
+            None,
+        )
+    }
+
+    // New-rule guard: the stage is taken before the data directory is asked for.
+    #[test]
+    fn a_commit_takes_before_it_looks_up_the_base_and_refuses_a_bad_commit_before_the_lookup() {
+        let dir = scratch("commit-order");
+        let ops = Faulty::new();
+        let looked_up = Cell::new(0);
+
+        let stage = Stage::new();
+        assert_eq!(commit_counting(&ops, &stage, &dir, &looked_up, 0, 4), Err(FAULT_MISSING.to_string()));
+
+        for named in [0u64, 3, 5] {
+            put_ok(&stage, ID, 0, b"abcd", Instant::now()).unwrap();
+            assert_eq!(commit_counting(&ops, &stage, &dir, &looked_up, 0, named), Err(FAULT_LENGTH.to_string()));
+            assert_eq!(stage.status(), Ok((0, 0)), "a refused commit consumes the stage");
+        }
+
+        put_ok(&stage, ID, 0, b"abcd", Instant::now()).unwrap();
+        assert_eq!(commit_counting(&ops, &stage, &dir, &looked_up, 4, 4), Err(FAULT_MISSING.to_string()));
+        assert_eq!(stage.status(), Ok((1, 4)), "another offset leaves the staged body alone");
+
+        assert_eq!(looked_up.get(), 0);
+        assert!(ops.steps.borrow().is_empty());
+        assert!(names_in(&dir).is_empty());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // New-rule guard: a failing lookup has already consumed the stage.
+    #[test]
+    fn a_failing_base_lookup_still_consumes_the_stage() {
+        let ops = Faulty::new();
+        let stage = Stage::new();
+        put_ok(&stage, ID, 0, b"abcd", Instant::now()).unwrap();
+        let result = commit_staged_with(
+            &ops,
+            &stage,
+            || Err("no data directory".to_string()),
+            "blocks/x",
+            ID,
+            0,
+            4,
+            true,
+            true,
+            None,
+        );
+        assert_eq!(result, Err("no data directory".to_string()));
+        assert_eq!(stage.status(), Ok((0, 0)));
+        assert!(ops.steps.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_poisoned_stage_refuses_a_commit_before_the_lookup() {
+        let stage = Arc::new(Stage::new());
+        let poisoner = Arc::clone(&stage);
+        assert!(std::thread::spawn(move || {
+            let _held = poisoner.entries.lock().unwrap();
+            panic!("poison the stage lock");
+        })
+        .join()
+        .is_err());
+        let dir = scratch("commit-poison");
+        let ops = Faulty::new();
+        let looked_up = Cell::new(0);
+        assert_eq!(commit_counting(&ops, &stage, &dir, &looked_up, 0, 4), Err(FAULT_UNAVAILABLE.to_string()));
+        assert_eq!(looked_up.get(), 0);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // Compatibility guard: the production commit writes the staged bytes like the test seam.
+    #[test]
+    fn a_commit_writes_the_staged_bytes_to_the_key_under_the_looked_up_base() {
+        let dir = scratch("commit-writes");
+        let stage = Stage::new();
+        put_ok(&stage, ID, 0, b"abcd", Instant::now()).unwrap();
+        let looked_up = Cell::new(0);
+        let flushed = commit_counting(&RealOps, &stage, &dir, &looked_up, 0, 4).unwrap();
+        assert!(flushed);
+        assert_eq!(looked_up.get(), 1);
+        assert_eq!(fs::read(dir.join("blocks").join("x")).unwrap(), b"abcd");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // New-rule guard: the drop precedes the path lookup, also when the lookup fails.
+    #[test]
+    fn drop_first_drops_before_then_runs_and_also_when_then_fails() {
+        let stage = Stage::new();
+        put_ok(&stage, ID, 0, b"abcd", Instant::now()).unwrap();
+        put_ok(&stage, ID, 4, b"efgh", Instant::now()).unwrap();
+        put_ok(&stage, "fedcba9876543210", 0, b"zz", Instant::now()).unwrap();
+        let seen = drop_first(&stage, ID, || stage.status());
+        assert_eq!(seen, Ok((1, 2)), "then observes the stage already dropped, other ids kept");
+
+        put_ok(&stage, ID, 0, b"abcd", Instant::now()).unwrap();
+        let result: Result<(), String> = drop_first(&stage, ID, || Err("no data directory".to_string()));
+        assert!(result.is_err());
+        assert_eq!(stage.status(), Ok((1, 2)));
     }
 }

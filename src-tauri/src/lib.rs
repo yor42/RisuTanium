@@ -7,7 +7,6 @@ use tauri_plugin_fs::FsExt;
 mod app_fs;
 mod asset_batch;
 pub mod avatar_preview;
-#[cfg(any(test, feature = "measure"))]
 mod chunk_stage;
 mod chunked_io;
 mod durable_write;
@@ -156,12 +155,59 @@ async fn write_chunk(
 #[tauri::command]
 async fn abort_chunked(app: AppHandle, key: String, id: String) -> Result<(), String> {
     // Before the path lookup, so a failing lookup still drops the memory stage.
-    #[cfg(feature = "measure")]
-    chunk_stage::process_stage().drop_id(&id);
-    let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let base = chunk_stage::drop_first(chunk_stage::process_stage(), &id, || app.path().app_data_dir().map_err(|e| e.to_string()))?;
     tauri::async_runtime::spawn_blocking(move || chunked_io::abort_chunk_key(&base, &key, &id))
         .await
         .map_err(|e| format!("the abort task failed: {}", e))?
+}
+
+/// Commits one memory-staged chunk (#1709) as `write_chunk` commits a base64 one,
+/// and answers `{ "flushed": bool }`. The page posted the bytes over the WebView
+/// message channel; `length` must equal the staged length. The stage is taken
+/// before the data directory is looked up (see `chunk_stage::commit_staged_with`),
+/// so any answer, an error included, leaves no entry behind. Registered on every
+/// target; nothing stages on desktop, so there it answers the first fault.
+#[tauri::command]
+async fn stage_commit_chunk(
+    app: AppHandle,
+    key: String,
+    id: String,
+    offset: u64,
+    length: u64,
+    last: bool,
+    durable: bool,
+    final_key: Option<String>,
+) -> Result<Value, String> {
+    #[cfg(feature = "measure")]
+    let entered = std::time::Instant::now();
+    let flushed = tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(feature = "measure")]
+        {
+            let bytes = chunk_stage::take_checked(chunk_stage::process_stage(), &id, offset, length)?;
+            let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
+            native_measure::put_staged_chunk(&base, &key, &id, offset, bytes, last, durable, final_key.as_deref())
+        }
+        #[cfg(not(feature = "measure"))]
+        {
+            chunk_stage::commit_staged_with(
+                &durable_write::RealOps,
+                chunk_stage::process_stage(),
+                || app.path().app_data_dir().map_err(|e| e.to_string()),
+                &key,
+                &id,
+                offset,
+                length,
+                last,
+                durable,
+                final_key.as_deref(),
+            )
+        }
+    })
+        .await
+        .map_err(|e| format!("the write task failed: {}", e))??;
+    #[cfg(feature = "measure")]
+    native_measure::put_command_done(entered.elapsed().as_nanos() as u64);
+    Ok(json!({ "flushed": flushed }))
 }
 
 /// One piece of a file under the app data directory, followed by the file's
@@ -449,8 +495,7 @@ async fn app_fs_remove(app: AppHandle, key: String) -> Result<(), String> {
 /// after it finished.
 #[tauri::command]
 async fn app_fs_sweep_write_temps(app: AppHandle, directories: Vec<String>) -> Result<app_fs::SweepReport, String> {
-    // A page load drops every memory-staged chunk of an earlier page.
-    #[cfg(feature = "measure")]
+    // A page load drops every memory-staged chunk of an earlier page, before any path lookup.
     chunk_stage::process_stage().clear();
     // Taken before anything else: an earlier arrival only keeps more temps.
     let arrival = std::time::SystemTime::now();
@@ -702,28 +747,28 @@ pub extern "system" fn Java_io_github_yor42_risutanium_NativeStreams_nativeExpor
     std::panic::catch_unwind(native_export::active_bytes).unwrap_or(-1)
 }
 
-// The measurement-only binary stage (#1696). The exports exist only in a build
-// with the `measure` feature; a build without them answers `UnsatisfiedLinkError`,
-// which the Kotlin probe turns into "unavailable". `stageChunk` copies the frame
+// The binary stage (#1696, #1709). The exports exist in every Android build; a
+// build whose library lacks them answers `UnsatisfiedLinkError`, which the Kotlin
+// probe turns into "unavailable". `stageChunk` copies the frame
 // out of the Java array and stages it (see `chunk_stage::stage_frame_with`). The
 // answer packs the page's sequence number and the status. A JNI failure clears
 // any pending exception and answers a read failure. Bytes are never logged.
 
 /// The same bytes as `buf`, typed as the signed bytes JNI copies into. `u8` and
 /// `i8` match in size, alignment and validity, and the borrow is the same.
-#[cfg(all(target_os = "android", feature = "measure"))]
+#[cfg(target_os = "android")]
 fn as_jbytes(buf: &mut [u8]) -> &mut [i8] {
     unsafe { std::slice::from_raw_parts_mut(buf.as_mut_ptr().cast::<i8>(), buf.len()) }
 }
 
-#[cfg(all(target_os = "android", feature = "measure"))]
+#[cfg(target_os = "android")]
 fn clear_pending_exception(env: &jni::JNIEnv) {
     if env.exception_check().unwrap_or(false) {
         let _ = env.exception_clear();
     }
 }
 
-#[cfg(all(target_os = "android", feature = "measure"))]
+#[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_io_github_yor42_risutanium_NativeStreams_stageAvailable(
     _env: jni::JNIEnv,
@@ -732,7 +777,7 @@ pub extern "system" fn Java_io_github_yor42_risutanium_NativeStreams_stageAvaila
     1
 }
 
-#[cfg(all(target_os = "android", feature = "measure"))]
+#[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_io_github_yor42_risutanium_NativeStreams_stageChunk(
     env: jni::JNIEnv,
@@ -755,6 +800,7 @@ pub extern "system" fn Java_io_github_yor42_risutanium_NativeStreams_stageChunk(
     }))
     .unwrap_or_else(|_| chunk_stage::pack_result(0, chunk_stage::STATUS_PANIC))
 }
+
 /// The plugins every target registers, in registration order. This is the only place the fs plugin is registered: a
 /// later registration under the same name would replace it.
 pub fn app_plugins<R: tauri::Runtime>(builder: tauri::Builder<R>, target_os: &str) -> tauri::Builder<R> {
@@ -879,6 +925,7 @@ pub fn run() {
             app_data_dir_path,
             free_space::app_data_free_bytes,
             write_chunk,
+            stage_commit_chunk,
             abort_chunked,
             read_range,
             read_range_text,
@@ -938,8 +985,6 @@ pub fn run() {
             native_measure::measure_put_step2,
             #[cfg(feature = "measure")]
             measure_bakeoff::measure_bakeoff_run,
-            #[cfg(feature = "measure")]
-            native_measure::measure_stage_commit,
             #[cfg(feature = "measure")]
             native_measure::measure_stage_status
         ])
