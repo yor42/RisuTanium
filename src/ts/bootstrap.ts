@@ -16,6 +16,7 @@ import { repairBootDatabase } from "./storage/bootRepair";
 import { takePresetIdsMinted } from "./storage/presetMeta";
 import { takeConnectionsMigrated } from "./connections/migrate";
 import { takeStoredVertexTokenDropped } from "./storage/legacyVertexToken";
+import { yieldToEventLoop } from "./chatShell/yieldToEventLoop";
 import { whenVaultReady } from "./connections/keyVaultStore.svelte";
 import { vaultBoot, type VaultBootHandle } from "./connections/vaultBoot";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -461,6 +462,9 @@ export async function loadData() {
             }
             if (MEASURE) bootMark('vault-wait-start')
             await whenVaultReady()
+            // The vault wait resolves inside an IndexedDB callback task. The first Home mount that loadedStore starts must not run in that task:
+            // the yield ends the callback first, lets input run before the mount, and makes the mount the long task on its own. Nothing is persisted or reordered here.
+            await yieldToEventLoop()
             if (MEASURE) bootMark('loadedStore-set')
             loadedStore.set(true)
             // The acknowledged encoding of the stored tree is built after the first Home frame; a hidden page never

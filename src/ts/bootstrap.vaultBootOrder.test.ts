@@ -384,6 +384,45 @@ describe('loadData() and the vault boot order', () => {
         await vi.importActual('src/ts/storage/database.svelte')
     }, COLD_TRANSFORM_HOOK_MS)
 
+    // Regression guard (#1742): the vault wait resolves inside an IndexedDB callback task; loadedStore.set (which starts the Home
+    // first mount) must not run in that same task. A held scheduler.yield stands in for the task boundary: until the host
+    // releases it, loadedStore stays false. Removing the yield makes loadedStore true right after vaultReady.
+    test('loadedStore is not set in the same task as the vault-wait callback', async () => {
+        let releaseVault: () => void = () => { }
+        vaultOrder.gate = new Promise<void>((resolve) => { releaseVault = resolve })
+        let releaseYield: () => void = () => { }
+        vi.stubGlobal('scheduler', {
+            yield: vi.fn(() => {
+                world.events.push('yield')
+                return new Promise<void>((resolve) => { releaseYield = resolve })
+            }),
+        })
+        armLegacy(baseDb())
+        const booted = await freshLoadData()
+        booted.loadedStore.subscribe((value) => { if (value) { world.events.push('loadedStore') } })
+
+        const running = booted.loadData()
+        await vi.waitFor(() => expect(world.events).toContain('whenVaultReady'))
+        releaseVault()
+        await vi.waitFor(() => expect(world.events).toContain('vaultReady'))
+        // Let every microtask the vault callback queued run; only a task boundary may separate it from loadedStore.set.
+        await Promise.resolve()
+        await Promise.resolve()
+        await new Promise<void>((resolve) => setTimeout(resolve, 0))
+
+        expect(world.events).toContain('yield')
+        expect(get(booted.loadedStore)).toBe(false)
+        expect(world.events).not.toContain('loadedStore')
+        expect(world.events).not.toContain('afterLoad')
+
+        releaseYield()
+        await running
+        const at = (name: string) => world.events.lastIndexOf(name)
+        expect(at('yield')).toBeGreaterThan(at('vaultReady'))
+        expect(at('loadedStore')).toBeGreaterThan(at('yield'))
+        expect(at('afterLoad')).toBeGreaterThan(at('loadedStore'))
+    })
+
     test('vaultBoot runs after checkNewFormat, loadedStore waits for whenVaultReady, afterLoad follows loadedStore', async () => {
         let release: () => void = () => { }
         vaultOrder.gate = new Promise<void>((resolve) => { release = resolve })
