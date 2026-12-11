@@ -719,3 +719,45 @@ describe('chatRowsOf', () => {
     expect(chatRowsOf([{ role: 'user', data: 'a😀b', time: 1 }])).toEqual(['user', 'a😀b', 1, false])
   })
 })
+
+// --- the readers after an idle release ----------------------------------------------------------
+
+// An array at the top level, so `json.encode` order does not depend on a table's hash seed.
+const TT3_CARD = `function onStart(id) return json.encode({getFullChat(id), getRecentChats(id, 5), getChat(id, 0)}) end -- TT3 parity`
+
+describe('readers after an idle release (TL-2)', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  // Compares parsed values: pairs() order differs between any two engines, so the encoded text may too.
+  // Compatibility guard: the parity assertion passes without a release, too; the `engine:create` count shows that
+  // the second pair of runs built a new engine, and the rebuilt json.lua mount is what `json.encode` needs.
+  test('TT3 the fast path and the JSON main path return the same values from a rebuilt engine', async () => {
+    flag.measure = true
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldClearNativeTimers: true })
+    const cases: { messages: Msg[], first: number }[] = [
+      { messages: ELIGIBLE_LIST, first: ELIGIBLE_LIST.length },
+      { messages: [withField('time', 1e20)], first: 1 },
+    ]
+    const before: unknown[] = []
+    for (const { messages } of cases) {
+      before.push(await runCard(TT3_CARD, messages))
+    }
+    vi.advanceTimersByTime(300000 + 1)
+    resetRing()
+    const after: unknown[] = []
+    for (const { messages } of cases) {
+      after.push(await runCard(TT3_CARD, messages))
+    }
+    expect(entryOf('engine:create')?.count ?? 0).toBeGreaterThanOrEqual(1)
+    cases.forEach(({ first }, i) => {
+      expect(typeof before[i]).toBe('string')
+      expect(typeof after[i]).toBe('string')
+      const parsed = JSON.parse(after[i] as string) as unknown[][]
+      expect(parsed).toHaveLength(3)
+      expect(parsed[0]).toHaveLength(first)
+      expect(parsed).toEqual(JSON.parse(before[i] as string))
+    })
+  })
+})
