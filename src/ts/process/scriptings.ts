@@ -202,6 +202,11 @@ export const LUA_IDLE_RELEASE_MS = 5 * 60 * 1000
 // Lua calls between the first statement of the Lua path of `runScripted` and its outermost `finally`. A release
 // proceeds only at 0.
 let luaCallsInFlight = 0
+// The exact text of every Lua script whose time cap tripped (chunk, handler, edit listener or a stray continuation),
+// written synchronously at the trip by the cap's `onTripSync`. No later call of a recorded script runs it: its calls return
+// what a script without the handler returns. It lives for the module, keyed by the exact text only (no mode, character
+// or chat), and nothing clears it, not an idle release, an eviction or a close; an edited text is a new script.
+const trippedCodes = new Set<string>()
 let luaIdleTimer: ReturnType<typeof setTimeout> | undefined
 // The `globalThis` accessors the current factory's build added or replaced; each getter retains the module.
 let luaFactoryGlobals: AccessorRecord[] = []
@@ -240,7 +245,8 @@ export async function runScripted(code:string, arg:{
         luaCallsInFlight++
     }
     try {
-    if(type === 'lua'){
+    // A recorded script needs no factory, so a skipped call never builds one.
+    if(type === 'lua' && !trippedCodes.has(code)){
         await ensureLuaFactory()
     }
     const modeRecord = getOrCreateModeRecord(mode);
@@ -249,6 +255,12 @@ export async function runScripted(code:string, arg:{
         // A run abandoned while it waited for the mode mutex never builds an engine or runs code.
         if(arg.signal?.aborted){
             return { stopSending: false, chat, res: undefined }
+        }
+        // A script whose cap tripped, in any mode, is skipped before any state is looked up, so the skip inserts
+        // no state and evicts no other engine. This mode's own state of it is closed here, under the mode's mutex.
+        if(type === 'lua' && trippedCodes.has(code)){
+            forgetLuaState(modeRecord, code)
+            return backedOffResult(mode, data, chat, arg.origin, arg.measureSink)
         }
         const ScriptingEngineState = resolveEngineState(modeRecord, type, code, arg.liveScripts)
         // An engine whose cap tripped outside any run (a script-built continuation) is never reused.
@@ -287,11 +299,26 @@ export async function runScripted(code:string, arg:{
                     throw new Error('The Lua factory is not ready')
                 }
                 ScriptingEngineState.engine = await factory.createEngine({injectObjects: true, enableProxy: false})
+                // A trip of another engine of this script during the build records it: this engine never runs.
+                if(trippedCodes.has(code)){
+                    forgetLuaState(modeRecord, code)
+                    return backedOffResult(mode, data, chat, arg.origin, arg.measureSink)
+                }
                 const luaEngine = ScriptingEngineState.engine
                 // The notice names the character whose run built this engine, fixed now rather than read at trip time.
                 const builderName = char.type === 'simple' ? '' : char.name
+                // Only the trip that records the script posts the notice: one notice per script for the app run.
+                let recordedByThisTrip = false
                 ScriptingEngineState.cap = installLuaTimeCap(luaEngine, {
-                    onTrip: () => alertToast(language.luaTriggerStopped(builderName)),
+                    onTripSync: () => {
+                        recordedByThisTrip = !trippedCodes.has(code)
+                        trippedCodes.add(code)
+                    },
+                    onTrip: () => {
+                        if(recordedByThisTrip){
+                            alertToast(language.luaTriggerStopped(builderName))
+                        }
+                    },
                 })
                 const editListeners = new Set<string>()
                 ScriptingEngineState.editListeners = editListeners
@@ -1367,11 +1394,27 @@ export async function runScripted(code:string, arg:{
                 const chunkEngine = ScriptingEngineState.engine
                 const chunkCap = ScriptingEngineState.cap
                 if(chunkEngine){
+                    // Set when another engine's trip recorded this script while the chunk was suspended: the chunk
+                    // stops at its next resume, which is a skip and not an error.
+                    let backedOffMidChunk = false
                     try {
-                        await settleLuaCall(chunkCap, () => runLuaChunk(chunkEngine, luaCodeWrapper(code), () => !!chunkCap?.tripped))
+                        await settleLuaCall(chunkCap, () => runLuaChunk(chunkEngine, luaCodeWrapper(code), () => {
+                            if(chunkCap?.tripped){
+                                return true
+                            }
+                            if(trippedCodes.has(code)){
+                                backedOffMidChunk = true
+                                return true
+                            }
+                            return false
+                        }))
                     } catch (error) {
-                        if(!chunkCap?.tripped){
+                        if(!chunkCap?.tripped && !backedOffMidChunk){
                             throw error
+                        }
+                        if(backedOffMidChunk){
+                            forgetLuaState(modeRecord, code)
+                            return backedOffResult(mode, data, chat, arg.origin, arg.measureSink)
                         }
                         // A stopped chunk ends the run as a script error does: the engine is discarded and
                         // the call carries on with what the run already holds.
@@ -1394,6 +1437,12 @@ export async function runScripted(code:string, arg:{
         // exist without a listener that can revoke it.
         if(arg.signal?.aborted){
             return { stopSending: false, chat, res: undefined }
+        }
+        // A trip of another engine of this script while this chunk finished records it: no handler is called.
+        // Nothing awaits between this check and the handler call.
+        if(ScriptingEngineState.type === 'lua' && trippedCodes.has(code)){
+            forgetLuaState(modeRecord, code)
+            return backedOffResult(mode, data, chat, arg.origin, arg.measureSink)
         }
         let accessKey = v4()
         if(mode === 'editDisplay'){
@@ -1706,6 +1755,39 @@ function installLuaMemoryMeter(target: object = globalThis){
 
 if(MEASURE){
     installLuaMemoryMeter()
+}
+
+/**
+ * Closes and removes this mode's state of a recorded script, if it has one. Called only under the mode's mutex.
+ * It looks the state up without refreshing its recency and touches no other state.
+ */
+function forgetLuaState(record: ScriptingModeRecord, code: string) {
+    const states = record.engines.get('lua')
+    const state = states?.get(code)
+    if (states && state) {
+        closeEngineState(state)
+        states.delete(code)
+    }
+}
+
+function isEditMode(mode: string): boolean {
+    return mode === 'editRequest' || mode === 'editDisplay' || mode === 'editInput' || mode === 'editOutput'
+}
+
+/**
+ * What a call of a recorded script returns: the same as a script without the handler. An edit mode returns the
+ * defaulted input unchanged, every other mode returns no result, and nothing sets the stop flag.
+ */
+function backedOffResult(mode: string, data: string|OpenAIChat[], chat: Chat, origin: Origin|undefined, measureSink: EditDisplaySink|undefined) {
+    const edit = isEditMode(mode)
+    if (MEASURE && edit && measureSink) {
+        measureSink.outcome = 'skip'
+    }
+    return {
+        stopSending: false,
+        chat: origin ? (createRunSubject(origin).resolve()?.chat ?? chat) : chat,
+        res: edit ? data : undefined,
+    }
 }
 
 function closeEngineState(state: ScriptingEngineState) {
