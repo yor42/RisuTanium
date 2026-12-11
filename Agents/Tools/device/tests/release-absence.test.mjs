@@ -79,6 +79,27 @@ describe('release-absence scan', () => {
     }
   })
 
+  test('no control contains a marker and no marker contains a control, so a control can never fail a release scan', () => {
+    const markers = [...ABSENT_IN_RELEASE, ...PRESENT_IN_MEASURE]
+    for (const control of CONTROLS) {
+      for (const marker of markers) {
+        expect(control.includes(marker), `${control} contains ${marker}`).toBe(false)
+        expect(marker.includes(control), `${marker} contains ${control}`).toBe(false)
+      }
+    }
+  })
+
+  test('the binary stage exports are controls: a release library carries them, and one without them fails', () => {
+    for (const name of ['NativeStreams_stageChunk', 'NativeStreams_stageAvailable']) {
+      expect(CONTROLS).toContain(name)
+      expect(ABSENT_IN_RELEASE).not.toContain(name)
+      expect(PRESENT_IN_MEASURE).not.toContain(name)
+      const result = scan(library(CONTROLS.filter((control) => control !== name)), 'release')
+      expect(result.ok, name).toBe(false)
+      expect(result.lines).toContain(`FAIL ${name} hits=0 expected=present (control)`)
+    }
+  })
+
   test('countHits counts overlapping occurrences and none in an empty buffer', () => {
     expect(countHits(Buffer.from('aaaa'), 'aa')).toBe(3)
     expect(countHits(Buffer.alloc(0), 'aa')).toBe(0)

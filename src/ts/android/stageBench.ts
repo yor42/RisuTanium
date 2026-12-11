@@ -1,5 +1,5 @@
 /**
- * The page side of the measurement-only binary stage (#1696). It exists only in a measurement build: `bootstrap.ts`
+ * The page side of the measurement-only bench of the binary stage (#1696). It exists only in a measurement build: `bootstrap.ts`
  * calls `installStageBench` only under `if (MEASURE)`, so a normal build folds the call away and drops this module and the global name with it.
  *
  * `globalThis.__risuStageBench` exposes the steps of one binary write as separate primitives, so a device script can
@@ -7,7 +7,7 @@
  *
  * - `stage(id, offset, piece, ackTimeoutMs)` posts one frame on the host channel and waits for the ack with its seq;
  *   the ack means the bytes are in memory, never on disk.
- * - `commit(key, id, offset, length, last, durable, finalKey?)` writes the staged piece through `measure_stage_commit`.
+ * - `commit(key, id, offset, length, last, durable, finalKey?)` writes the staged piece through `stage_commit_chunk`.
  *   Success of a write is only the answer of its last commit.
  * - `abort(key, id)`, `stageStatus()`, `putStatus()`, `putReset()` and the frame sampler `rafStart()` / `rafStop()`.
  *
@@ -177,7 +177,7 @@ export async function commit(
     finalKey?: string,
 ): Promise<CommitResult> {
     const startedAt = performance.now()
-    const answer = await invoke<unknown>('measure_stage_commit', {
+    const answer = await invoke<unknown>('stage_commit_chunk', {
         key, id, offset, length, last, durable,
         ...(last && finalKey !== undefined ? { finalKey } : {}),
     })

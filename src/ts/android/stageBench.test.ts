@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 /**
- * The page side of the measurement-only binary stage (#1696) against a fake host channel and a mocked `invoke`. A pass says
+ * The page side of the measurement-only bench of the binary stage (#1696) against a fake host channel and a mocked `invoke`. A pass says
  * nothing about the native listener, JNI or a real WebView. Every test is a guard: the module is new.
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -101,14 +101,14 @@ interface CommitLog {
     maxInFlight: () => number
 }
 
-/** Answers `measure_stage_commit` after `commitDelayMs`, records overlap, and answers the other commands with `{}`. */
+/** Answers `stage_commit_chunk` after `commitDelayMs`, records overlap, and answers the other commands with `{}`. */
 function mockCommands(commitDelayMs = 0, answer: (args: Record<string, unknown>) => unknown = () => ({ flushed: true })): CommitLog {
     const calls: CommitLog['calls'] = []
     let inFlight = 0
     let maxInFlight = 0
     invokeMock.mockImplementation(async (command, args = {}) => {
         calls.push({ command, args })
-        if (command !== 'measure_stage_commit') {
+        if (command !== 'stage_commit_chunk') {
             return {}
         }
         const offset = args.offset as number
@@ -226,10 +226,10 @@ function frameFieldSeqAfter(fake: ChannelFake): () => number {
 }
 
 describe('commit', () => {
-    test('invokes measure_stage_commit with the exact arguments and reads flushed from the answer', async () => {
+    test('invokes stage_commit_chunk with the exact arguments and reads flushed from the answer', async () => {
         const log = mockCommands(0, () => ({ flushed: true }))
         const result = await commit('modeldata/k', ID, 8, 5, true, true, 'modeldata/final')
-        expect(log.calls).toEqual([{ command: 'measure_stage_commit', args: { key: 'modeldata/k', id: ID, offset: 8, length: 5, last: true, durable: true, finalKey: 'modeldata/final' } }])
+        expect(log.calls).toEqual([{ command: 'stage_commit_chunk', args: { key: 'modeldata/k', id: ID, offset: 8, length: 5, last: true, durable: true, finalKey: 'modeldata/final' } }])
         expect(result.flushed).toBe(true)
         expect(result.commitMs).toBeGreaterThanOrEqual(0)
     })
@@ -273,7 +273,7 @@ describe('writeStaged', () => {
             ['modeldata/risu-1696-w', id, 8, 8, false, true, undefined],
             ['modeldata/risu-1696-w', id, 16, 4, true, true, 'modeldata/risu-1696-final'],
         ])
-        expect(log.calls.every(({ command }) => command === 'measure_stage_commit')).toBe(true)
+        expect(log.calls.every(({ command }) => command === 'stage_commit_chunk')).toBe(true)
     })
 
     test('a zero-length write is one empty last chunk', async () => {
@@ -335,7 +335,7 @@ describe('writeStaged', () => {
         const log = mockCommands()
         await expect(writeStaged('modeldata/risu-1696-w', bytesOf(20), { ...OPTIONS, depth: 1 })).rejects.toMatchObject({ status: -9 })
         const id = frameField(fake.frames[0]).id
-        expect(log.calls.filter(({ command }) => command === 'measure_stage_commit')).toHaveLength(1)
+        expect(log.calls.filter(({ command }) => command === 'stage_commit_chunk')).toHaveLength(1)
         expect(log.calls[log.calls.length - 1]).toEqual({ command: 'abort_chunked', args: { key: 'modeldata/risu-1696-w', id } })
     })
 
@@ -360,7 +360,7 @@ describe('writeStaged', () => {
         install(createChannel())
         const log = mockCommands()
         await writeStaged('modeldata/risu-1696-w', bytesOf(9), { ...OPTIONS, depth: 1 })
-        expect(new Set(log.calls.map(({ command }) => command))).toEqual(new Set(['measure_stage_commit']))
+        expect(new Set(log.calls.map(({ command }) => command))).toEqual(new Set(['stage_commit_chunk']))
     })
 })
 

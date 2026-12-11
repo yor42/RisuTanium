@@ -1,0 +1,14 @@
+{
+  "caps": {
+    "frameMaxBytes": 8388608,
+    "maxPerId": 2,
+    "maxEntries": 12,
+    "maxTotalBytes": 67108864,
+    "maxAgeMs": 60000
+  },
+  "faults": [
+    "no staged chunk for this write id and offset",
+    "the staged chunk is not the length the commit named",
+    "the memory stage is unavailable"
+  ]
+}

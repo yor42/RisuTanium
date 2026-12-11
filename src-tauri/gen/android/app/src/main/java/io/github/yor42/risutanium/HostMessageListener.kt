@@ -146,7 +146,7 @@ class HostMessageListener(
     run(command, replyProxy)
   }
 
-  // The measurement-only binary stage (#1696). Without the native export the frame is dropped
+  // The binary stage (#1696, #1709). Without the native export the frame is dropped
   // unread and nothing replies. Otherwise the bytes go to Rust unparsed and the ack answers on the
   // main thread. A throwing read or export is turned into a status by stageOnce.
   private fun stage(message: WebMessageCompat, replyProxy: JavaScriptReplyProxy) {

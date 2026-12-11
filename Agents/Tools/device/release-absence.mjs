@@ -1,6 +1,6 @@
 // node release-absence.mjs <path-to-libalib.so> --expect release|measure
 // Scans the bytes of a native library for the strings only a measurement build carries.
-//   release: every measure marker must have ZERO hits and the two production controls must be present.
+//   release: every measure marker must have ZERO hits and the production controls must be present.
 //   measure: every measure marker must be present and the controls too.
 // Exit 0 when the expectation holds, 1 when it does not, 2 on a usage error. One line per marker.
 // Arm markers end in ';' so that no marker is a prefix of another: `h` is told from `hc`, `s` from `step1`.
@@ -24,10 +24,7 @@ export const ABSENT_IN_RELEASE = [
   'measure_bakeoff_run',
   'measure_put_step1',
   'measure_put_step2',
-  'measure_stage_commit',
   'measure_stage_status',
-  'NativeStreams_stageChunk',
-  'NativeStreams_stageAvailable',
 ]
 
 /** What a measurement build must contain: as above, with the arm markers in their ';'-terminated form. */
@@ -47,14 +44,11 @@ export const PRESENT_IN_MEASURE = [
   'measure_bakeoff_run',
   'measure_put_step1',
   'measure_put_step2',
-  'measure_stage_commit',
   'measure_stage_status',
-  'NativeStreams_stageChunk',
-  'NativeStreams_stageAvailable',
 ]
 
-/** Production commands every build carries; they prove the scan reads a real library. */
-export const CONTROLS = ['write_chunk', 'put_store2_units_b64']
+/** Production commands and JNI exports every Android build carries (the binary stage ships in release, #1709); they prove the scan reads a real library. */
+export const CONTROLS = ['write_chunk', 'put_store2_units_b64', 'stage_commit_chunk', 'NativeStreams_stageChunk', 'NativeStreams_stageAvailable']
 
 /** Number of (possibly overlapping) occurrences of `needle` in `bytes`. */
 export function countHits(bytes, needle) {

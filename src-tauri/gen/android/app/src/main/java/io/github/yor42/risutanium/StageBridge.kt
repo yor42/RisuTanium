@@ -1,6 +1,6 @@
 package io.github.yor42.risutanium
 
-// The pure seams of the measurement-only binary stage (#1696): no android imports, so a JVM
+// The pure seams of the binary stage (#1696, #1709): no android imports, so a JVM
 // test runs them. The frame is never parsed here; Rust owns the layout and the size caps.
 // A build without the Rust export answers LinkageError, which both seams turn into a plain
 // status, so no Error leaves onPostMessage from the binary branch.

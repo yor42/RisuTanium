@@ -76,8 +76,8 @@ object NativeStreams {
       -1
     }
 
-  // The measurement-only binary stage (#1696). Only a library built with the Rust `measure` feature
-  // exports these two; any other build answers LinkageError. stageAvailable answers 1. stageChunk takes
+  // The binary stage (#1696, #1709). Every Android build of the Rust library exports these two; a
+  // library without them answers LinkageError. stageAvailable answers 1. stageChunk takes
   // one frame, stages it in memory and answers the sequence number in the high 32 bits and a status in
   // the low 32 (see StageBridge.kt). Neither is called except through stageAvailableOrFalse.
   @JvmStatic
