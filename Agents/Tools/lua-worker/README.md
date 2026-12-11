@@ -15,6 +15,7 @@ The Lua sources are the ones the unit tests use: `src/ts/process/mcp/script/test
 | `device-run.mjs` | one device or PC row through `__risuScriptMeasure` over CDP |
 | `device-procstat.mjs` | the D3 loop over `/proc/<pid>/task/*/stat` |
 | `rss.mjs` | renderer RSS by pid |
+| `webview2-run.mjs` | D2, D4 and D5 on the desktop MEASURE release exe (WebView2), over CDP (#1719); see `Agents/Findings-2026-12-11-1719-webview2-worker-rows.md` |
 
 Device calls go through the guard (`docs/workflow/live-checks.md`): set `LUA_HARNESS_ADB` to the JSON array of the `adbg.mjs` command line up to and including its `--`. The tools never call `adb` directly. Lease the device, use synthetic data only, and run one device-runner subagent per run.
 
