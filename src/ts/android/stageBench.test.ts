@@ -10,6 +10,7 @@ const invokeMock = vi.hoisted(() => vi.fn<(command: string, args?: Record<string
 const encodeSpy = vi.hoisted(() => ({ onEncode: (): void => undefined }))
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }))
+vi.mock('@tauri-apps/plugin-os', () => ({ type: () => 'android' }))
 vi.mock('./stageFrame', async (importOriginal) => {
     const original = await importOriginal<typeof import('./stageFrame')>()
     return {
@@ -22,7 +23,7 @@ vi.mock('./stageFrame', async (importOriginal) => {
 })
 
 import { resetStageWriterForTests, binaryStageState, stageSlotStats } from './stageWriter'
-import { abort, commit, installStageBench, newWriteId, rafStart, rafStop, stage, StageRefused, stageStatus, STAGE_ACK_TIMEOUT_STATUS, writeStaged } from './stageBench'
+import { abort, commit, commitBatch, installStageBench, newWriteId, observe, rafStart, rafStop, stage, StageRefused, stageStatus, STAGE_ACK_TIMEOUT_STATUS, writeAssetBatch, writeStaged } from './stageBench'
 
 const ID = '0123456789abcdef'
 const SENTINEL = 'sentinel-onmessage'
@@ -414,7 +415,67 @@ describe('the other primitives', () => {
         const target: { __risuStageBench?: Record<string, unknown> } = {}
         const handle = installStageBench(target)
         expect(target.__risuStageBench).toBe(handle)
-        expect(Object.keys(handle).sort()).toEqual(['abort', 'binaryStageState', 'commit', 'forceBase64ForMeasure', 'newWriteId', 'observe', 'putReset', 'putStatus', 'rafStart', 'rafStop', 'stage', 'stageStatus', 'writeProduction', 'writeStaged'])
+        expect(Object.keys(handle).sort()).toEqual(['abort', 'binaryStageState', 'commit', 'commitBatch', 'forceBase64ForMeasure', 'newWriteId', 'observe', 'putReset', 'putStatus', 'rafStart', 'rafStop', 'stage', 'stageStatus', 'writeAssetBatch', 'writeProduction', 'writeStaged'])
+    })
+})
+
+describe('the asset batch primitives', () => {
+    const MIB = 1024 * 1024
+
+    /** Answers `stage_commit_assets_batch` with one outcome per entry and records every invoke. */
+    function mockBatchCommands(): Array<{ command: string, args: Record<string, unknown> }> {
+        const calls: Array<{ command: string, args: Record<string, unknown> }> = []
+        invokeMock.mockImplementation(async (command, args = {}) => {
+            calls.push({ command, args })
+            if (command === 'stage_commit_assets_batch') {
+                events.push('commit')
+                return [{ k: 'ok' }, { k: 'ok' }]
+            }
+            return {}
+        })
+        return calls
+    }
+
+    test('commitBatch sends exactly the id and the length and frees the slot the stage took', async () => {
+        const calls = mockBatchCommands()
+        install(createChannel())
+        await stage(ID, 0, bytesOf(5), 1000)
+        expect(stageSlotStats()).toMatchObject({ entries: 1, bytes: 5 })
+        const result = await commitBatch(ID, 5)
+        expect(calls).toEqual([{ command: 'stage_commit_assets_batch', args: { id: ID, length: 5 } }])
+        expect(result.outcomes).toEqual([{ k: 'ok' }, { k: 'ok' }])
+        expect(result.commitMs).toBeGreaterThanOrEqual(0)
+        expect(stageSlotStats()).toMatchObject({ entries: 0, bytes: 0 })
+    })
+
+    test('a rejected commitBatch rethrows and still frees the slot', async () => {
+        invokeMock.mockImplementation(async () => {
+            throw 'no staged chunk for this write id and offset'
+        })
+        install(createChannel())
+        await stage(ID, 0, bytesOf(5), 1000)
+        await expect(commitBatch(ID, 5)).rejects.toBe('no staged chunk for this write id and offset')
+        expect(stageSlotStats()).toMatchObject({ entries: 0, bytes: 0 })
+    })
+
+    test('writeAssetBatch is the production route: one frame, one commit, and the observer hooks run in order', async () => {
+        const calls = mockBatchCommands()
+        const fake = createChannel()
+        install(fake)
+        observe({
+            afterFramePost: () => { events.push('afterFramePost') },
+            onFrameAcked: () => { events.push('onFrameAcked') },
+            beforeCommit: () => { events.push('beforeCommit') },
+            onCommitAnswered: () => { events.push('onCommitAnswered') },
+        })
+        const entries = [0, 1].map((i) => ({ key: `assets/bench-${i}`, data: bytesOf(MIB) }))
+        const results = await writeAssetBatch(entries, 8 * MIB - 256 * 1024)
+        observe(null)
+        expect(results).toEqual([{ k: 'ok' }, { k: 'ok' }])
+        expect(fake.frames).toHaveLength(1)
+        expect(calls.map(({ command }) => command)).toEqual(['stage_commit_assets_batch'])
+        expect(calls[0].args).toEqual({ id: frameField(fake.frames[0]).id, length: frameField(fake.frames[0]).length })
+        expect(events).toEqual(['post@0', 'afterFramePost', 'ack@0', 'onFrameAcked', 'beforeCommit', 'commit', 'onCommitAnswered'])
     })
 })
 

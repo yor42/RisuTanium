@@ -601,8 +601,9 @@ const ANDROID_BATCH_FRAME_RESERVE_BYTES = 256 * 1024
 
 /**
  * The Android pipeline's limits. A call carries at most `batchBytes` of entry
- * bytes (one Android chunk less the frame reserve) as base64 text through the
- * JSON bridge, and `maxFlights` calls overlap beside two streams. A stream
+ * bytes (one Android chunk less the frame reserve) as one binary frame where the
+ * stage is usable, else as base64 text through the JSON bridge, and
+ * `maxFlights` calls overlap beside two streams. A stream
  * reads slices of the writer's chunk size. The budget is `(maxFlights + 1)`
  * batches, so it never binds: the calls in flight and the batch being
  * assembled fit. What is held at once is those entry bytes (at most 40 MiB),
@@ -628,6 +629,9 @@ export const ANDROID_ASSET_BATCH_LIMITS: AssetBatchLimits = {
  * The most bytes the Android restore holds at once under `limits`, counting every copy: entry bytes within the budget,
  * per flight the frames buffer (`encodePutFrames`, one batch), the base64 text (4/3 of the batch) and the bridge's copy of it (counted at one byte per character), per stream one slice, the base64 text of the chunk the
  * writer holds back, that of the chunk in flight and the bridge's copy. An upper bound, not a measurement.
+ * It counts the base64 arm of a batch call, which bounds the binary arm too: a staged call holds the frames and, only
+ * while it is posted, one stage copy and the channel's copy, and that copy is unreachable once the post returns, so a
+ * resend to base64 never holds it beside the base64 text.
  */
 export function androidAssetPeakBytes(limits: AssetBatchLimits): number {
     const base64 = (bytes: number): number => Math.ceil(bytes / 3) * 4

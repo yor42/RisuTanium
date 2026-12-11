@@ -18,6 +18,7 @@
 //!
 //! Error text may hold absolute paths; it is for the console, not for the UI.
 
+use crate::chunk_stage::{take_checked, Stage};
 use crate::chunked_io::{abort_chunk_with, temp_name_for, write_chunk_final_with, MAX_CHUNK_BYTES};
 use crate::durable_write::{
     decode_key_header, is_temp_name, rename_with_retry, resolve_key, FileOps, RealOps, KEY_HEADER,
@@ -566,6 +567,27 @@ pub fn decode_b64_body(encoded: &str) -> Result<Vec<u8>, String> {
 pub fn put_assets_batch_b64(base: &Path, encoded: &str) -> Result<Value, String> {
     let body = decode_b64_body(encoded)?;
     put_assets_batch(base, &body)
+}
+
+/// `put_assets_batch_b64` for a batch the page staged as one binary frame (#1709):
+/// the frame body is the same frames, taken from the memory stage at (`id`, 0).
+/// The stage is taken first and consumed whatever follows, then the length the
+/// page named, the batch size cap and the data directory lookup are checked, all
+/// before any disk step, so no answer leaves an entry behind. The write is
+/// `put_assets_batch` on the taken bytes: key rules, outcomes and flushes are those
+/// of the base64 path. The three stage faults are the texts of `take_checked`.
+pub fn put_staged_assets_batch_with(
+    stage: &Stage,
+    base: impl FnOnce() -> Result<PathBuf, String>,
+    id: &str,
+    length: u64,
+) -> Result<Value, String> {
+    let bytes = take_checked(stage, id, 0, length)?;
+    if bytes.len() > MAX_B64_BODY_BYTES {
+        return Err("the batch is larger than a batch may be".to_string());
+    }
+    let base = base()?;
+    put_assets_batch(&base, &bytes)
 }
 
 // ---------------------------------------------------------------------------
@@ -1576,6 +1598,127 @@ mod tests {
         assert!(!b64_base.join("blocks").exists());
         fs::remove_dir_all(&raw_base).unwrap();
         fs::remove_dir_all(&b64_base).unwrap();
+    }
+
+    // ----- staged body ------------------------------------------------------------
+
+    const STAGED_ID: &str = "0123456789abcdef";
+    const STAGED_ID_BYTES: [u8; 8] = [0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef];
+
+    /// Stages `body` at (`STAGED_ID`, 0) from a frame laid out as the page's `encodeStageFrame` does, and asserts the ack is 0.
+    fn stage_batch(stage: &Stage, body: &[u8]) {
+        let mut stage_frame = Vec::with_capacity(crate::chunk_stage::HEADER_BYTES + body.len());
+        stage_frame.extend_from_slice(b"RSTG");
+        stage_frame.extend_from_slice(&[1, 0, 0, 0]);
+        stage_frame.extend_from_slice(&STAGED_ID_BYTES);
+        stage_frame.extend_from_slice(&0u64.to_le_bytes());
+        stage_frame.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        stage_frame.extend_from_slice(&7u32.to_le_bytes());
+        stage_frame.extend_from_slice(body);
+        let packed = crate::chunk_stage::stage_frame_with(stage, std::time::Instant::now(), stage_frame.len(), |start, buf| {
+            buf.copy_from_slice(&stage_frame[start..start + buf.len()]);
+            Ok(())
+        });
+        assert_eq!(packed, crate::chunk_stage::pack_result(7, crate::chunk_stage::STATUS_OK));
+    }
+
+    fn data_dir(base: &Path) -> impl FnOnce() -> Result<PathBuf, String> + '_ {
+        move || Ok(base.to_path_buf())
+    }
+
+    /// Every file under `dir` with its bytes, by relative path.
+    fn files(dir: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+        tree(dir)
+            .into_iter()
+            .filter(|path| !path.ends_with('/'))
+            .map(|path| {
+                let bytes = fs::read(dir.join(&path)).unwrap();
+                (path, bytes)
+            })
+            .collect()
+    }
+
+    fn patterned(len: usize) -> Vec<u8> {
+        (0..len).map(|i| (i * 7 % 251) as u8).collect()
+    }
+
+    #[test]
+    fn a_staged_body_gives_the_outcomes_and_file_bytes_of_the_base64_body() {
+        let large = patterned(7 * 1024 * 1024 + 512 * 1024);
+        let entries: [(&str, &[u8]); 5] = [
+            ("assets/a", b"one"),
+            ("assets/d/e/b", b"two"),
+            ("blocks/x", b"no"),
+            ("assets/c", b""),
+            ("assets/large", &large),
+        ];
+        let staged_body = body(&entries);
+        let stage = Stage::new();
+        stage_batch(&stage, &staged_body);
+        let staged_base = scratch("staged-commit");
+        let b64_base = scratch("staged-b64");
+        let staged = put_staged_assets_batch_with(&stage, data_dir(&staged_base), STAGED_ID, staged_body.len() as u64).unwrap();
+        let encoded = put_assets_batch_b64(&b64_base, &b64(&staged_body)).unwrap();
+        assert_eq!(staged, encoded);
+        assert_eq!(staged[2]["k"], "invalid");
+        let staged_files = files(&staged_base);
+        assert_eq!(staged_files, files(&b64_base));
+        assert_eq!(staged_files["assets/d/e/b"], b"two");
+        assert_eq!(staged_files["assets/large"], large);
+        assert!(!staged_base.join("blocks").exists());
+        assert_eq!(stage.status(), Ok((0, 0)));
+        fs::remove_dir_all(&staged_base).unwrap();
+        fs::remove_dir_all(&b64_base).unwrap();
+    }
+
+    #[test]
+    fn every_refused_staged_commit_consumes_the_entry_and_writes_nothing() {
+        use crate::chunk_stage::{FrameHeader, FAULT_LENGTH, FAULT_MISSING, FAULT_UNAVAILABLE};
+        let good = body(&[("assets/a", b"abc")]);
+        let mut cut = frame("assets/b", b"abcdef");
+        cut.truncate(cut.len() - 2);
+        let base = scratch("staged-refused");
+
+        // Nothing staged: the first fault.
+        let stage = Stage::new();
+        assert_eq!(put_staged_assets_batch_with(&stage, data_dir(&base), STAGED_ID, 3).unwrap_err(), FAULT_MISSING);
+
+        // A length the entry does not have: the second fault, and the entry is taken.
+        stage_batch(&stage, &good);
+        assert_eq!(put_staged_assets_batch_with(&stage, data_dir(&base), STAGED_ID, good.len() as u64 + 1).unwrap_err(), FAULT_LENGTH);
+        assert_eq!(stage.take(STAGED_ID, 0), Ok(None));
+
+        // A poisoned stage: the third fault. A panicking fill poisons the stage lock and is never recovered.
+        let poisoned = Stage::new();
+        let header = FrameHeader { id: STAGED_ID.to_string(), offset: 0, length: 1, seq: 0 };
+        let joined = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = poisoned.put_with(&header, std::time::Instant::now(), |_| panic!("poison the stage lock"));
+        }));
+        assert!(joined.is_err());
+        assert_eq!(put_staged_assets_batch_with(&poisoned, data_dir(&base), STAGED_ID, 1).unwrap_err(), FAULT_UNAVAILABLE);
+
+        // A body above the batch cap: refused, and the entry is taken. Only `put_with` can stage it, because a frame is capped.
+        let over = FrameHeader { id: STAGED_ID.to_string(), offset: 0, length: MAX_B64_BODY_BYTES + 1, seq: 0 };
+        stage.put_with(&over, std::time::Instant::now(), |_| Ok(())).unwrap();
+        let error = put_staged_assets_batch_with(&stage, data_dir(&base), STAGED_ID, over.length as u64).unwrap_err();
+        assert!(error.contains("larger"), "{}", error);
+        assert_eq!(stage.take(STAGED_ID, 0), Ok(None));
+
+        // A failing data directory lookup: its error, and the entry is taken.
+        stage_batch(&stage, &good);
+        let lookup = put_staged_assets_batch_with(&stage, || Err("no data directory".to_string()), STAGED_ID, good.len() as u64);
+        assert_eq!(lookup.unwrap_err(), "no data directory");
+        assert_eq!(stage.take(STAGED_ID, 0), Ok(None));
+
+        // A malformed body: `malformed:` with nothing written, and the entry is taken.
+        let malformed = [frame("assets/a", b"abc"), cut].concat();
+        stage_batch(&stage, &malformed);
+        let error = put_staged_assets_batch_with(&stage, data_dir(&base), STAGED_ID, malformed.len() as u64).unwrap_err();
+        assert!(error.starts_with("malformed:"), "{}", error);
+        assert_eq!(stage.take(STAGED_ID, 0), Ok(None));
+
+        assert!(tree(&base).is_empty());
+        fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]

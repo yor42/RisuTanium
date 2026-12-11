@@ -210,6 +210,27 @@ async fn stage_commit_chunk(
     Ok(json!({ "flushed": flushed }))
 }
 
+/// Commits one memory-staged asset batch (#1709) as `put_assets_batch_b64` commits
+/// a base64 one, and answers the same outcome list. The page posted the batch's
+/// frames over the WebView message channel; `length` must equal the staged length.
+/// The stage is taken before the data directory is looked up (see
+/// `asset_batch::put_staged_assets_batch_with`), so any answer, an error included,
+/// leaves no entry behind. Registered on every target; nothing stages on desktop,
+/// so there it answers the first fault, and the page never calls it there.
+#[tauri::command]
+async fn stage_commit_assets_batch(app: AppHandle, id: String, length: u64) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        asset_batch::put_staged_assets_batch_with(
+            chunk_stage::process_stage(),
+            || app.path().app_data_dir().map_err(|e| e.to_string()),
+            &id,
+            length,
+        )
+    })
+        .await
+        .map_err(|e| format!("the write task failed: {}", e))?
+}
+
 /// One piece of a file under the app data directory, followed by the file's
 /// total size and identity (see `chunked_io::TRAILER_BYTES`). The response is a
 /// raw `Response`; the bridge delivers it as bytes, except that it serialises it
@@ -926,6 +947,7 @@ pub fn run() {
             free_space::app_data_free_bytes,
             write_chunk,
             stage_commit_chunk,
+            stage_commit_assets_batch,
             abort_chunked,
             read_range,
             read_range_text,

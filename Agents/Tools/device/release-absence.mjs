@@ -48,7 +48,7 @@ export const PRESENT_IN_MEASURE = [
 ]
 
 /** Production commands and JNI exports every Android build carries (the binary stage ships in release, #1709); they prove the scan reads a real library. */
-export const CONTROLS = ['write_chunk', 'put_store2_units_b64', 'stage_commit_chunk', 'NativeStreams_stageChunk', 'NativeStreams_stageAvailable']
+export const CONTROLS = ['write_chunk', 'put_store2_units_b64', 'stage_commit_chunk', 'stage_commit_assets_batch', 'NativeStreams_stageChunk', 'NativeStreams_stageAvailable']
 
 /** Number of (possibly overlapping) occurrences of `needle` in `bytes`. */
 export function countHits(bytes, needle) {

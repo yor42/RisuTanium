@@ -9,8 +9,9 @@
  *   the ack means the bytes are in memory, never on disk.
  * - `commit(key, id, offset, length, last, durable, finalKey?)` writes the staged piece through `stage_commit_chunk`.
  *   Success of a write is only the answer of its last commit.
+ * - `commitBatch(id, length)` commits an asset batch staged at (id, 0) through `stage_commit_assets_batch`.
  * - `abort(key, id)`, `stageStatus()`, `putStatus()`, `putReset()` and the frame sampler `rafStart()` / `rafStop()`.
- * - `writeProduction`, `binaryStageState`, `forceBase64ForMeasure` (the latch, for controls) and `observe`, which reach the
+ * - `writeProduction` and `writeAssetBatch` (one asset batch through the page's own route), `binaryStageState`, `forceBase64ForMeasure` (the latch, for controls) and `observe`, which reach the
  *   production writer in `stageWriter.ts`.
  *
  * The bench shares the page's ack listener, sequence counter and slot budget with the production writer
@@ -19,6 +20,7 @@
  */
 import { invoke } from '@tauri-apps/api/core'
 import { createChunkedWriter } from '../storage/tauriByteTransport'
+import { writeAssetBatchB64, type AssetPutEntry, type AssetPutResult } from '../storage/tauriAssetBatch'
 import { encodeStageFrame, STAGE_MAX_BODY_BYTES } from './stageFrame'
 import {
     acquireSlot,
@@ -190,6 +192,28 @@ function freeBenchSlot(id: string, offset: number): void {
     }
 }
 
+export interface CommitBatchResult {
+    /** The command's answer: one outcome per frame of the staged batch. */
+    outcomes: unknown
+    commitMs: number
+}
+
+/**
+ * Commits the asset batch staged at (id, 0) through `stage_commit_assets_batch`. `length` must equal the staged length.
+ * It is the late-commit primitive: a call for an id that no longer has a staged entry rejects with the first stage fault.
+ */
+export async function commitBatch(id: string, length: number): Promise<CommitBatchResult> {
+    const startedAt = performance.now()
+    let outcomes: unknown
+    try {
+        outcomes = await invoke<unknown>('stage_commit_assets_batch', { id, length })
+    } finally {
+        // The command takes the staged entry before any other step, so its slot is free at any answer.
+        freeBenchSlot(id, 0)
+    }
+    return { outcomes, commitMs: performance.now() - startedAt }
+}
+
 export async function abort(key: string, id: string): Promise<void> {
     await invoke('abort_chunked', { key, id })
     // The drop call resolved, so every frame staged for this id is gone; a rejected call leaves the orphan expiry.
@@ -314,14 +338,19 @@ export async function writeProduction(key: string, bytes: Uint8Array, options: W
     return { startMs, endMs: performance.now(), bytes: bytes.byteLength, flushed: writer.flushed }
 }
 
+/** One whole asset batch through the production writer, so the route (one binary frame or base64 text) is the page's own decision. */
+export async function writeAssetBatch(entries: readonly AssetPutEntry[], maxEntryBytes: number): Promise<AssetPutResult[]> {
+    return writeAssetBatchB64(entries, maxEntryBytes)
+}
+
 /** Installs (or with null removes) the hooks a measurement run places between the steps of a production write. */
 export function observe(observer: StageObserver | null): void {
     setStageObserver(observer)
 }
 
 const handle = {
-    newWriteId, stage, commit, abort, stageStatus, putStatus, putReset, rafStart, rafStop, writeStaged,
-    writeProduction, binaryStageState, forceBase64ForMeasure, observe,
+    newWriteId, stage, commit, commitBatch, abort, stageStatus, putStatus, putReset, rafStart, rafStop, writeStaged,
+    writeProduction, writeAssetBatch, binaryStageState, forceBase64ForMeasure, observe,
 }
 
 export type StageBenchHandle = typeof handle
