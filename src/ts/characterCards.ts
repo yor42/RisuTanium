@@ -39,6 +39,7 @@ import { refuseImportWhileRestoring } from "./drive/backupWorkGuard"
 import { outcomeOfError, runImportBatch, showOutcome, type ImportItem, type ImportOutcome } from "./importBatch"
 import { DOWNLOAD_IMPORT_STEPS, IMPORT_STEPS, ImportCancelled, NO_IMPORT_PROGRESS, responseBlobWithProgress, sourceWithProgress, type ImportProgress } from "./importProgress"
 import { markBootWrite } from "./bootWindow"
+import { logChange } from "./characterMetaLog"
 import { filterBlockedRealmCards, isRealmCreatorBlocked, realmBlockListKey } from "./realmBlocking"
 import { normalizeOnboarding } from "./onboardingData"
 import { splitLoreKeys } from "./process/loreKeys"
@@ -65,6 +66,7 @@ async function addImportedCharacter(char:character, progress:ImportProgress = NO
     progress.beforeWrite()
     markBootWrite()
     const index = DBState.db.characters.push(char) - 1
+    logChange(DBState.db.characters[index].chaId, 'import')
     progress.committed({kind: 'character', slot: DBState.db.characters[index]})
     return index
 }

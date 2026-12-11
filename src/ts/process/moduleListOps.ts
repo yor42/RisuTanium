@@ -2,6 +2,7 @@ import { v4 } from 'uuid'
 import { language } from 'src/lang'
 import { alertConfirm, alertError } from '../alert'
 import { checkCharOrder } from '../globalApi.svelte'
+import { logChange } from '../characterMetaLog'
 import { convertModuleToCharacter } from '../interchangeability'
 import type { character, Database } from '../storage/database.svelte'
 import { DBState } from '../stores.svelte'
@@ -154,6 +155,7 @@ export async function convertModuleRow(row: RisuModule): Promise<character | nul
         }
         DBState.db.characters.push(made)
         checkCharOrder()
+        logChange(made.chaId, 'new')
         return made
     } finally {
         used.release()

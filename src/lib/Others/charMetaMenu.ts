@@ -1,4 +1,4 @@
-// The memo and library-thumbnail entries of the Grid bulk menu, as a pure function of the selection so the rule is tested
+// The memo, change log and library-thumbnail entries of the Grid bulk menu, as a pure function of the selection so the rule is tested
 // without a component: they are offered only for exactly one pick, and only when that pick is a character or a group.
 
 import type { CharMetaIndex } from '../../ts/characterMeta'
@@ -8,7 +8,7 @@ export function libraryThumbOf(index: CharMetaIndex, chaId: string): string | un
     return index.kind === 'readable' ? index.entry(chaId)?.thumb : undefined
 }
 
-export type CharMetaMenuAction = 'memo' | 'thumbSet' | 'thumbClear'
+export type CharMetaMenuAction = 'memo' | 'log' | 'thumbSet' | 'thumbClear'
 
 export interface CharMetaMenuInput {
     /** How many tiles are picked. */
@@ -23,5 +23,5 @@ export function metaMenuActions(input: CharMetaMenuInput): CharMetaMenuAction[] 
     if (input.pickCount !== 1 || !input.pickIsCharacter) {
         return []
     }
-    return input.hasThumb ? ['memo', 'thumbSet', 'thumbClear'] : ['memo', 'thumbSet']
+    return input.hasThumb ? ['memo', 'log', 'thumbSet', 'thumbClear'] : ['memo', 'log', 'thumbSet']
 }

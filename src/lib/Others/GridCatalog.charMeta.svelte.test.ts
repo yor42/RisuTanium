@@ -291,6 +291,7 @@ async function menuOn(target: HTMLElement, name: string): Promise<string[]> {
 }
 
 const MEMO = language.charMemoMenu
+const LOG = language.charLogMenu
 const THUMB_SET = language.charThumbSetMenu
 const THUMB_CLEAR = language.charThumbClearMenu
 
@@ -488,6 +489,70 @@ describe('the Grid bulk menu entries (U-11, U-11b)', () => {
             expect(window.__risuTaniumBack?.()).toBe(true)
             await settle()
             expect(entryOf('A')?.memo).toBe('new memo')
+            expect(target.querySelector('[role="dialog"]')).toBeNull()
+        })
+    })
+})
+
+describe('the Grid change log entry (T3-U2)', () => {
+    const LOGGED = { v: 1, entries: [{ chaId: 'A', log: [[1_000_000, 'new'], [2_000_000, 'trash']] }, { chaId: 'B', log: [[3_000_000, 'update']] }] }
+
+    test('(N) T3-U2 one pick lists Change log right after Memo; two picks do not list it', async () => {
+        fixture(LOGGED)
+        await withGrid(async (target) => {
+            await enter(target)
+            const one = await menuOn(target, 'Alpha')
+            expect(one.indexOf(LOG)).toBe(one.indexOf(MEMO) + 1)
+            await answer(String(one.length - 1))
+            // Alpha stays picked after Cancel, so a menu on Bravo holds two picks.
+            const two = await menuOn(target, 'Bravo')
+            expect(two).not.toContain(LOG)
+        })
+    })
+
+    test('(N) T3-U2 the dialog opens with that character\'s rows, newest first, and Escape closes it', async () => {
+        fixture(LOGGED)
+        await withGrid(async (target) => {
+            await enter(target)
+            const labels = await menuOn(target, 'Bravo')
+            await answer(String(labels.indexOf(LOG)))
+            const dialog = target.querySelector('[role="dialog"]')
+            expect(dialog).not.toBeNull()
+            expect(dialog!.querySelector('h2')?.textContent).toBe(language.charLogTitle('Bravo'))
+            const rows = Array.from(dialog!.querySelectorAll('li'))
+            expect(rows).toHaveLength(1)
+            expect(rows[0].textContent).toContain(language.charLogUpdate)
+            window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+            await settle()
+            expect(target.querySelector('[role="dialog"]')).toBeNull()
+        })
+    })
+
+    test('(N) T3-U2 a character with no entry shows the empty text; Back closes the dialog', async () => {
+        fixture(LOGGED)
+        await withGrid(async (target) => {
+            await enter(target)
+            const labels = await menuOn(target, 'Charlie')
+            await answer(String(labels.indexOf(LOG)))
+            expect(target.querySelector('[role="dialog"]')?.textContent).toContain(language.charLogEmpty)
+            expect(window.__risuTaniumBack?.()).toBe(true)
+            await settle()
+            expect(target.querySelector('[role="dialog"]')).toBeNull()
+        })
+    })
+
+    test('(N) T3-U2 the dialog follows the character by id: it closes when the character leaves the live list', async () => {
+        fixture(LOGGED)
+        await withGrid(async (target) => {
+            await enter(target)
+            const labels = await menuOn(target, 'Bravo')
+            await answer(String(labels.indexOf(LOG)))
+            expect(target.querySelector('[role="dialog"]')).not.toBeNull()
+            DBState.db.characters.splice(0, 1)
+            await settle()
+            expect(target.querySelector('[role="dialog"]')?.querySelector('h2')?.textContent).toBe(language.charLogTitle('Bravo'))
+            DBState.db.characters.splice(0, 1)
+            await settle()
             expect(target.querySelector('[role="dialog"]')).toBeNull()
         })
     })

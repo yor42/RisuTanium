@@ -31,6 +31,7 @@ import { queueInlayCleanupForChat, queueInlayCleanupForCharacters } from "./proc
 import { forgetChatDrafts, reconcileChatDraftsNow } from "./chatDraftStore";
 import { copyEntry, reconcileCharMeta, type CharMetaWrite } from "./characterMeta";
 import { markBootWrite } from "./bootWindow";
+import { logChange, logChanges } from "./characterMetaLog";
 import { safeStructuredClone } from "./polyfill";
 import { migrateLoreEntryToV2 } from "./process/loreEntryMigration";
 import { escapeHtmlText } from "./htmlEscape";
@@ -44,7 +45,9 @@ import { buildTavernTree, chatNameFromFile, detectJsonChatFormat, readAgnaiChat,
 export function createNewCharacter() {
     DBState.db.characters.push(createBlankChar())
     checkCharOrder()
-    return DBState.db.characters.length - 1
+    const slot = DBState.db.characters.length - 1
+    logChange(DBState.db.characters[slot].chaId, 'new')
+    return slot
 }
 
 /**
@@ -75,6 +78,7 @@ export function duplicateCharacter(source: character, placeOrder?: (order: (stri
     const clone = DBState.db.characters[slot] as character
     markCharacterForSave(clone.chaId)
     const meta = copyEntry(DBState.db, source.chaId, clone.chaId)
+    logChange(clone.chaId, 'dup')
     if (placeOrder) {
         DBState.db.characterOrder = placeOrder(DBState.db.characterOrder ?? [], clone.chaId)
     }
@@ -110,7 +114,9 @@ export function createNewGroup(){
         realmId: ''
     })
     checkCharOrder()
-    return DBState.db.characters.length - 1
+    const slot = DBState.db.characters.length - 1
+    logChange(DBState.db.characters[slot].chaId, 'new')
+    return slot
 }
 
 /**
@@ -307,6 +313,7 @@ export async function selectCharImg(charIndex:number) {
         dumpCharImage(index)
         target.image = imgp
         markCharacterForSave(target.chaId)
+        logChange(target.chaId, 'avatar')
     } finally {
         busy.end()
     }
@@ -335,6 +342,7 @@ export function changeCharImage(charIndex:number,changeIndex:number) {
     dumpCharImage(charIndex)
     char.image = image
     DBState.db.characters[charIndex] = char
+    logChange(char.chaId, 'avatar')
 }
 
 
@@ -1294,6 +1302,7 @@ export async function makeGroupImage() {
         canvas.remove()
         group.image = await saveImage(dataURLtoBuffer(uri));
         markCharacterForSave(group.chaId)
+        logChange(group.chaId, 'avatar')
         alertStore.set({
             type: 'none',
             msg: ''
@@ -1455,6 +1464,7 @@ export async function removeChar(identifier:string|number|character|groupChat,na
     }
     selectedCharID.set(-1)
     if(reported){
+        logChanges(reported.chaIds, 'trash')
         reportTrashed(report, reported)
     }
 }
@@ -1622,6 +1632,7 @@ export async function trashFolderMembers(entry: folder, folderName: string, repo
     if(selectedRef && doomed.includes(selectedRef)){
         selectedCharID.set(-1)
     }
+    logChanges(batch.chaIds, 'trash')
     reportTrashed(report, batch)
     return doomed.length
 }
@@ -1711,6 +1722,7 @@ function trashSlotsNow(doomed: (character | groupChat)[], folders: readonly fold
     if(selectedRef && doomed.includes(selectedRef)){
         selectedCharID.set(-1)
     }
+    logChanges(batch.chaIds, 'trash')
     reportTrashed(report, batch)
     return doomed.length
 }
@@ -1879,6 +1891,9 @@ export function restoreCharacterFromTrash(identifier: string | character | group
         releaseTrashOrigin(DBState.db, restored.chaId, trashedAt)
     }
     markCharacterForSave(restored.chaId)
+    if(typeof trashedAt === 'number'){
+        logChange(restored.chaId, 'restore')
+    }
 }
 
 export async function addCharacter(arg:{

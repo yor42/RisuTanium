@@ -199,13 +199,21 @@ describe('duplicateCharacter', () => {
         expect(clone.chaId).not.toBe(source.chaId)
     })
 
-    test('T4-N7: one empty chat, same memo and thumbnail path, no log, and the cleared fields are absent', () => {
+    test('T4-N7: one empty chat, same memo and thumbnail path, only its own dup row, and the cleared fields are absent', () => {
         installDb([makeSource()], {
             v: 1,
             entries: [{ chaId: 'src', memo: 'a memo', thumb: 'assets/thumb0123456789.jpg', log: [[1, 'chat']] }],
         })
+        vi.useFakeTimers()
+        vi.setSystemTime(7000)
 
-        const { clone, meta } = duplicateCharacter(first())
+        let result: ReturnType<typeof duplicateCharacter>
+        try {
+            result = duplicateCharacter(first())
+        } finally {
+            vi.useRealTimers()
+        }
+        const { clone, meta } = result
 
         expect(meta).toBe('written')
         expect(DBState.db.characters).toHaveLength(2)
@@ -224,9 +232,24 @@ describe('duplicateCharacter', () => {
         const entry = metaEntry(clone.chaId)
         expect(entry?.memo).toBe('a memo')
         expect(entry?.thumb).toBe('assets/thumb0123456789.jpg')
-        expect(entry?.log, 'the log is never copied').toBeUndefined()
+        expect(entry?.log, 'the source log is never copied; the clone has exactly its dup row').toEqual([[7000, 'dup']])
         expect(metaEntry('src')?.log).toEqual([[1, 'chat']])
         expect(DBState.db.characters[0].chats).toHaveLength(3)
+    })
+
+    test('T3-N5: a source with no meta entry still gives the clone one dup row, and the source gets none', () => {
+        installDb([makeSource()], { v: 1, entries: [] })
+        vi.useFakeTimers()
+        vi.setSystemTime(8000)
+        let cloneId: string
+        try {
+            cloneId = duplicateCharacter(first()).clone.chaId
+        } finally {
+            vi.useRealTimers()
+        }
+
+        expect(metaEntry(cloneId)).toEqual({ chaId: cloneId, log: [[8000, 'dup']] })
+        expect(metaEntry('src')).toBeUndefined()
     })
 
     test('T4-N3: the push is reactive and marked for save', () => {

@@ -396,6 +396,34 @@ describe('Update and Restore on the library the application holds', () => {
         expect(DBState.db.characters).toHaveLength(2)
     })
 
+    test('T3-N6: an applied update writes one update row on the live character, none on the Trash snapshot and none for the read or the Undo', async () => {
+        const slot = await install(await exportBuilt('v2', riskV2()))
+        const metaOf = () => (DBState.db as unknown as { risutaniumCharMeta?: { entries: { chaId: string, log?: unknown[] }[] } }).risutaniumCharMeta
+        const { done } = await open(slot, await exportBuilt('v2', riskV2B()))
+        expect(metaOf(), 'reading the card file for the update writes no row').toBeUndefined()
+        press('card-update-apply')
+        await done
+
+        const snapshot = DBState.db.characters[1]
+        expect(snapshot.trashTime).toBeTruthy()
+        expect(snapshot.chaId).not.toBe(slot.chaId)
+        expect(metaOf()?.entries).toEqual([{ chaId: slot.chaId, log: [[expect.any(Number), 'update']] }])
+
+        const outcome = await (h.toasts[0] as UndoToastInit).action.run()
+        expect(outcome.ok).toBe(true)
+        expect(metaOf()?.entries, 'Undo adds no row').toEqual([{ chaId: slot.chaId, log: [[expect.any(Number), 'update']] }])
+    })
+
+    test('T3-N6: a refused update writes no row', async () => {
+        const slot = await install(await exportBuilt('v2', riskV2()))
+        const { done } = await open(slot, await exportBuilt('v2', riskV2B()))
+        slot.trashTime = 9
+        press('card-update-apply')
+        await done
+
+        expect((DBState.db as unknown as { risutaniumCharMeta?: unknown }).risutaniumCharMeta).toBeUndefined()
+    })
+
     test('(RR M33) Undo after the card was edited says so and writes nothing', async () => {
         const slot = await install(await exportBuilt('v2', riskV2()))
         const { done } = await open(slot, await exportBuilt('v2', riskV2B()))

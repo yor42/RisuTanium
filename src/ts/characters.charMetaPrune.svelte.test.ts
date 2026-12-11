@@ -193,6 +193,8 @@ function installDb(characters: CharacterFixture[], meta: unknown): void {
 
 const metaIds = () => ((DBState.db as unknown as { risutaniumCharMeta: { entries: { chaId: string }[] } }).risutaniumCharMeta.entries).map((entry) => entry.chaId)
 
+const entryOf = (chaId: string) => ((DBState.db as unknown as { risutaniumCharMeta: { entries: { chaId: string, memo?: string, log?: unknown[] }[] } }).risutaniumCharMeta.entries).find((entry) => entry.chaId === chaId)
+
 async function answer(value: boolean): Promise<void> {
     const next = confirms.pending.shift()
     if (!next) throw new Error('no confirmation is open')
@@ -302,6 +304,8 @@ describe('moving to the trash', () => {
 
         expect(DBState.db.characters[0].trashTime).toBeTypeOf('number')
         expect(metaIds(), 'trash prunes nothing, not even an entry no slot carries').toEqual(['live', 'other', 'orphan'])
+        expect(entryOf('live'), 'the entry keeps its memo and gains exactly the trash row').toMatchObject({ memo: 'memo of live', log: [[expect.any(Number), 'trash']] })
+        expect(entryOf('other')?.log, 'a character that was not trashed gets no row').toBeUndefined()
     })
 
     test('N3 guard: trashCharacters keeps the entry', async () => {
@@ -316,5 +320,6 @@ describe('moving to the trash', () => {
 
         expect(DBState.db.characters[0].trashTime).toBeTypeOf('number')
         expect(metaIds()).toEqual(['live', 'other', 'orphan'])
+        expect(entryOf('live')).toMatchObject({ memo: 'memo of live', log: [[expect.any(Number), 'trash']] })
     })
 })

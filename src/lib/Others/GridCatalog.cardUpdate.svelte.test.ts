@@ -321,6 +321,7 @@ async function menuOn(target: HTMLElement, name: string): Promise<string[]> {
 
 const UPDATE = language.cardUpdate.menuUpdate
 const MEMO = language.charMemoMenu
+const LOG = language.charLogMenu
 const THUMB_SET = language.charThumbSetMenu
 const GROUP = language.othersUi.editGroup
 const MOVE = language.othersUi.editMoveToFolder
@@ -375,7 +376,7 @@ describe('when the menu offers Update from file', () => {
         fixture()
         await withMounted(async (target) => {
             await enter(target)
-            expect(await menuOn(target, 'Char U')).toEqual([UPDATE, MEMO, THUMB_SET, GROUP, MOVE, DUPLICATE, EXPORT, TRASH, CANCEL])
+            expect(await menuOn(target, 'Char U')).toEqual([UPDATE, MEMO, LOG, THUMB_SET, GROUP, MOVE, DUPLICATE, EXPORT, TRASH, CANCEL])
         })
     })
 
@@ -520,7 +521,7 @@ describe('choosing Update from file', () => {
         await withMounted(async (target) => {
             await enter(target)
             await menuOn(target, 'Char U')
-            await answer('7')
+            await answer('8')
             expect(h.trashCharactersSpy).toHaveBeenCalledTimes(1)
             expect(h.selectFileSpy).not.toHaveBeenCalled()
             expect(h.runUpdateSpy).not.toHaveBeenCalled()

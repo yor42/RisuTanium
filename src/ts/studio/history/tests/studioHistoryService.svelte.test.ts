@@ -725,6 +725,47 @@ describe('the service the accessor builds checks files and ends asset toasts', (
     })
 })
 
+describe('the service the accessor builds writes an avatar row for a main portrait change', () => {
+    const MAIN = `assets/${'m'.repeat(64)}.png`
+    const NEXT = `assets/${'n'.repeat(64)}.png`
+
+    async function builtWithPortrait() {
+        const m = await fresh()
+        const db = m.stores.DBState.db as unknown as { risutaniumCharMeta?: unknown }
+        db.risutaniumCharMeta = { v: 1, entries: [] }
+        ;(m.stores.DBState.db.characters[0] as unknown as { image: string }).image = MAIN
+        const service = await m.accessor.loadStudioHistoryService()
+        const owner = m.phase.characterOwnerKey('A')
+        await service.whenReady(owner)
+        const rows = (): unknown[] => ((db.risutaniumCharMeta as { entries: { chaId: string, log?: unknown[] }[] }).entries.find((entry) => entry.chaId === 'A')?.log ?? [])
+        return { service, owner, rows }
+    }
+
+    test('T3-N8c: a portrait add through the production wiring writes one avatar row on the character, and Undo adds none', async () => {
+        const { service, owner, rows } = await builtWithPortrait()
+
+        expect(service.portraitAdd(owner, NEXT, {}).ok).toBe(true)
+        await drainMicrotasks()
+        expect(rows()).toEqual([[expect.any(Number), 'avatar']])
+
+        expect(service.undo(owner).ok).toBe(true)
+        await drainMicrotasks()
+        expect(rows()).toHaveLength(1)
+    })
+
+    test('T3-N8c: a chat owner portrait intent through the production wiring writes no row on the character', async () => {
+        const { service, rows } = await builtWithPortrait()
+        const chatOwner = 'chat:A/c1' as const
+
+        service.useOwner(chatOwner)
+        await service.whenReady(chatOwner)
+        service.portraitAdd(chatOwner, NEXT, {})
+        await drainMicrotasks()
+
+        expect(rows()).toEqual([])
+    })
+})
+
 describe('the service the accessor builds writes a module only while the detail has that module selected', () => {
     async function builtWithModule() {
         const m = await fresh()

@@ -295,6 +295,9 @@ export interface OwnerHistoryDeps {
     // Called after every landed action of any kind (edit, undo, redo, revert, restore point, restore of a deleted
     // item, and a step that only moved or was dropped) with the id of the step now on top of `done`, or null.
     onLanded?: (owner: OwnerKey, topStepId: string | null) => void
+    // Called once after a portrait intent that landed and changed the owner's main image (add, make main, remove main).
+    // Undo, redo, revert and replay are not intents and never call it. Default: nothing.
+    onPortraitChange?: (owner: OwnerKey) => void
     // Opens the reader of file states that `replay` asks before it puts an asset row back. Present: a row is put back
     // only over a file read as present, a gone file's row is left out, and anything else refuses (a synchronous
     // undo, redo or revert never has an answer, so it refuses every insert). Absent: nothing is checked (suites that
@@ -1917,10 +1920,26 @@ export function createOwnerHistoryService(deps: OwnerHistoryDeps): OwnerHistoryS
                     return built
                 },
             })
+            if (result.ok) {
+                deps.onPortraitChange?.(owner)
+            }
             return result.ok && copied > 0 ? { ...result, pngChunks: copied } : result
         },
-        portraitMakeMain: (owner, index) => applyStudioWrite(owner, { kind: 'asset', build: (live) => buildPortraitMakeMain(index, live) }),
-        portraitRemove: (owner, target) => applyStudioWrite(owner, { kind: 'asset', build: (live) => buildPortraitRemove(target, live) }),
+        portraitMakeMain(owner, index) {
+            const result = applyStudioWrite(owner, { kind: 'asset', build: (live) => buildPortraitMakeMain(index, live) })
+            if (result.ok) {
+                deps.onPortraitChange?.(owner)
+            }
+            return result
+        },
+        portraitRemove(owner, target) {
+            const result = applyStudioWrite(owner, { kind: 'asset', build: (live) => buildPortraitRemove(target, live) })
+            // Removing an alternate leaves the main image alone: only the main image is an avatar change.
+            if (result.ok && target === 'main') {
+                deps.onPortraitChange?.(owner)
+            }
+            return result
+        },
         closeOpenStep(owner) {
             const slot = slots.get(owner)
             if (slot) {

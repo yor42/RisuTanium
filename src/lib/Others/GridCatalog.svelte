@@ -21,6 +21,8 @@
     import { clearLibraryThumbnail, pickLibraryThumbnail } from "../../ts/characterMetaThumb";
     import { libraryThumbOf, metaMenuActions } from "./charMetaMenu";
     import CharacterMemoDialog from "./CharacterMemoDialog.svelte";
+    import CharacterLogDialog from "./CharacterLogDialog.svelte";
+    import { logRows } from "src/ts/characterMetaLog";
     import { DBState } from 'src/ts/stores.svelte';
     import { ArrowLeft, User, Users, LayoutPanelLeftIcon, TrashIcon, FolderIcon, FolderOpenIcon, FolderPlusIcon, FolderInputIcon, PencilIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon } from "@lucide/svelte";
     import { selectedCharID } from "../../ts/stores.svelte";
@@ -211,6 +213,9 @@
     // The character whose memo dialog is open, held as its id and found again in the live list.
     let memoFor: string | null = $state(null)
     const memoTarget = $derived(memoFor === null ? undefined : DBState.db.characters.find((candidate) => candidate && !candidate.trashTime && candidate.chaId === memoFor))
+    // The character whose change log dialog is open, held the same way as the memo target.
+    let logFor: string | null = $state(null)
+    const logTarget = $derived(logFor === null ? undefined : DBState.db.characters.find((candidate) => candidate && !candidate.trashTime && candidate.chaId === logFor))
     // Aborts a running thumbnail render when the screen goes away.
     const thumbAbort = new AbortController()
     onDestroy(() => thumbAbort.abort())
@@ -893,7 +898,7 @@
         // Update from file releases the guard before the native file chooser, as the folder menu does.
         let released = false
         try {
-            const actions: ('studio' | 'update' | 'memo' | 'thumbSet' | 'thumbClear' | 'group' | 'move' | 'duplicate' | 'export' | 'trash' | 'cancel')[] = []
+            const actions: ('studio' | 'update' | 'memo' | 'log' | 'thumbSet' | 'thumbClear' | 'group' | 'move' | 'duplicate' | 'export' | 'trash' | 'cancel')[] = []
             const labels: string[] = []
             const toStudio = studioPick()
             if (toStudio) {
@@ -906,7 +911,7 @@
                 labels.push(language.cardUpdate.menuUpdate)
             }
             const toMeta = metaPick()
-            const metaLabels = { memo: language.charMemoMenu, thumbSet: language.charThumbSetMenu, thumbClear: language.charThumbClearMenu }
+            const metaLabels = { memo: language.charMemoMenu, log: language.charLogMenu, thumbSet: language.charThumbSetMenu, thumbClear: language.charThumbClearMenu }
             for (const action of metaMenuActions({ pickCount: picks.size, pickIsCharacter: toMeta !== null, hasThumb: toMeta !== null && libraryThumbOf(metaIndex, toMeta.chaId) !== undefined })) {
                 actions.push(action)
                 labels.push(metaLabels[action])
@@ -953,6 +958,11 @@
             else if (chosen === 'memo' && toMeta) {
                 if (DBState.db.characters.includes(toMeta)) {
                     memoFor = toMeta.chaId
+                }
+            }
+            else if (chosen === 'log' && toMeta) {
+                if (DBState.db.characters.includes(toMeta)) {
+                    logFor = toMeta.chaId
                 }
             }
             else if (chosen === 'thumbSet' && toMeta) {
@@ -2234,5 +2244,8 @@
     </div>
     {#if memoTarget}
         <CharacterMemoDialog chaId={memoTarget.chaId} name={memoTarget.name || language.settingsPage.unnamed} initial={charMetaEntry(DBState.db, memoTarget.chaId)?.memo ?? ''} unreadable={metaIndex.kind === 'unreadable'} onclose={() => { memoFor = null }} />
+    {/if}
+    {#if logTarget}
+        <CharacterLogDialog name={logTarget.name || language.settingsPage.unnamed} rows={logRows(charMetaEntry(DBState.db, logTarget.chaId))} onclose={() => { logFor = null }} />
     {/if}
 </div>
