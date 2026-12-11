@@ -9,7 +9,8 @@ import { omittedTailsOf, planRestore, RtbRestoreError, type RestorePlanInput, ty
 import { applySideAction, defaultSideBackends, type SideBackends, type SideRestoreResult } from './rtb/sideStores'
 import { decodeBlock } from './rtb/unitBlocks'
 import { RtbCouldNotReadError } from './rtb/rangeSource'
-import { readEntry } from './rtb/zip64Reader'
+import { readEntry, readEntryOffMain, type PassInflater } from './rtb/zip64Reader'
+import { liveBlockInflater } from './rtbBlockClient'
 import { copyRtbEntries, landedFactsOf, withCopiedKept, type CopyEnd, type RtbCopyCause, type RtbCopyDeps, type RtbCopyPlan, type RtbInstallFacts } from './rtbRestoreCopy'
 import { checkAuthoritativeBase, isRtbBusyAbort, rtbGuardedCommitter, type RestoreHold } from './rtbRestoreHold'
 import { stageConnectionKeys } from './rtbRestoreFinish'
@@ -122,7 +123,17 @@ function emptyFacts(): RtbInstallFacts {
 }
 
 /** The units of the file's blocks as the verification saw them, or the reason they are not. */
-export async function rereadUnits(plan: Pick<RestorePlan, 'source' | 'index' | 'store2'>): Promise<{ kind: 'ok', frames: Map<string, Uint8Array> } | { kind: 'changed', detail: string }> {
+export async function rereadUnits(plan: Pick<RestorePlan, 'source' | 'index' | 'store2'>, makeInflater?: () => PassInflater): Promise<{ kind: 'ok', frames: Map<string, Uint8Array> } | { kind: 'changed', detail: string }> {
+    const inflater = makeInflater?.() ?? null
+    try {
+        return await rereadBlocks(plan, inflater)
+    } finally {
+        // The worker ends with the re-read, whichever way it ends.
+        inflater?.terminate()
+    }
+}
+
+async function rereadBlocks(plan: Pick<RestorePlan, 'source' | 'index' | 'store2'>, inflater: PassInflater | null): Promise<{ kind: 'ok', frames: Map<string, Uint8Array> } | { kind: 'changed', detail: string }> {
     const frames = new Map<string, Uint8Array>()
     const seenTails = new Set<string>()
     for (const block of plan.store2.blocks) {
@@ -130,15 +141,22 @@ export async function rereadUnits(plan: Pick<RestorePlan, 'source' | 'index' | '
         const bytes = new Uint8Array(entry.uncompressedSize)
         let at = 0
         let overflowed = false
+        const sink = (chunk: Uint8Array): void => {
+            if (at + chunk.length > bytes.length) {
+                overflowed = true
+                return
+            }
+            bytes.set(chunk, at)
+            at += chunk.length
+        }
         try {
-            const read = await readEntry(plan.source, plan.index, block, (chunk) => {
-                if (at + chunk.length > bytes.length) {
-                    overflowed = true
-                    return
-                }
-                bytes.set(chunk, at)
-                at += chunk.length
-            })
+            const read = inflater === null
+                ? await readEntry(plan.source, plan.index, block, sink)
+                : await readEntryOffMain(plan.source, plan.index, block, inflater, () => {
+                    at = 0
+                    overflowed = false
+                    return sink
+                })
             if (read.ok === false || overflowed) {
                 return { kind: 'changed', detail: `${entry.name} no longer reads as it did` }
             }
@@ -255,7 +273,7 @@ export async function installRtbRestore(plan: RtbInstallPlan, hold: RestoreHold,
         }
 
         // I0: the units are read again and must be the ones the file check saw.
-        const units = await rereadUnits(plan)
+        const units = await rereadUnits(plan, liveBlockInflater)
         if (units.kind === 'changed') {
             console.error(units.detail)
             return stop('nothing-replaced', 'could-not-read', language.backupFileChangedWhileReading)

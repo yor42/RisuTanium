@@ -55,6 +55,15 @@ export const DEFAULT_BUFFER_LIMIT = 16 * 1024 * 1024
 const FILL_CHUNK = 1024 * 1024
 const DIRECTORY_CHUNK = 1024 * 1024
 
+export type DeflateLevel = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
+
+/**
+ * Deflates a whole local-form body off the calling thread. It never detaches or changes `data` and resolves with bytes
+ * equal to `deflateSync(data, { level })`; it rejects only to abort the write (a cancel), never to report a worker
+ * failure, which the deflater absorbs by deflating on the calling thread.
+ */
+export type BlockDeflater = (data: Uint8Array, level: DeflateLevel) => Promise<Uint8Array>
+
 export interface Zip64WriterOptions {
     sink: ZipSink
     /** Export start in ms; the DOS stamp of every entry (information only). */
@@ -64,7 +73,13 @@ export interface Zip64WriterOptions {
     /** M6 branch: write 0, not `0xFFFFFFFF`, in the local size fields of a descriptor entry. */
     m6ZeroLocalSizes?: boolean
     /** fflate level for method 8. Not part of the format. */
-    deflateLevel?: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
+    deflateLevel?: DeflateLevel
+    /**
+     * Deflates local-form method-8 bodies instead of `deflateSync` on the calling thread. The write of an entry still
+     * waits for the result, so entries are emitted one at a time in the same order. Descriptor-form bodies stream
+     * through `Deflate` on the calling thread.
+     */
+    deflate?: BlockDeflater
 }
 
 /** The finished central directory, in the order it will be written. */
@@ -164,7 +179,8 @@ export class Zip64Writer {
     private readonly dos: DosStamp
     private readonly bufferLimit: number
     private readonly m6ZeroLocalSizes: boolean
-    private readonly deflateLevel: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
+    private readonly deflateLevel: DeflateLevel
+    private readonly deflater: BlockDeflater | null
     private readonly directory = new PackedDirectory()
     private readonly encoder = new TextEncoder()
     private offset = 0
@@ -182,6 +198,7 @@ export class Zip64Writer {
         this.bufferLimit = limit
         this.m6ZeroLocalSizes = options.m6ZeroLocalSizes ?? false
         this.deflateLevel = options.deflateLevel ?? 1
+        this.deflater = options.deflate ?? null
     }
 
     /** Bytes written to the sink so far. */
@@ -355,14 +372,30 @@ export class Zip64Writer {
     }
 
     private async writeLocalForm(nameBytes: Uint8Array, method: ZipMethod, data: Uint8Array): Promise<void> {
-        const body = method === 8 ? deflateSync(data, { level: this.deflateLevel }) : data
+        let body: Uint8Array
+        let crc: number
+        if (method === 8 && this.deflater !== null) {
+            // The CRC runs on the calling thread while the deflater works; the offset is read only after the wait,
+            // with `busy` held, so no other entry can move it.
+            const job = this.deflater(data, this.deflateLevel)
+            try {
+                crc = crc32Final(crc32Update(CRC32_INIT, data))
+            } catch (error) {
+                job.catch(() => undefined)
+                throw error
+            }
+            body = await job
+        } else {
+            body = method === 8 ? deflateSync(data, { level: this.deflateLevel }) : data
+            crc = crc32Final(crc32Update(CRC32_INIT, data))
+        }
         const record: EntryRecord = {
             nameBytes,
             method,
             form: 'local',
             offset: this.offset,
             dos: this.dos,
-            crc: crc32Final(crc32Update(CRC32_INIT, data)),
+            crc,
             compressedSize: body.length,
             uncompressedSize: data.length,
         }

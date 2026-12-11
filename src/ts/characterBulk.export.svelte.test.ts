@@ -10,7 +10,7 @@
  */
 import { writable } from 'svelte/store'
 import { unzipSync } from 'fflate'
-import { beforeEach, describe, test, expect, vi } from 'vitest'
+import { afterEach, beforeEach, describe, test, expect, vi } from 'vitest'
 import type { Database, folder } from './storage/database.svelte'
 import type { ExportByteWriter } from './exportWriters'
 
@@ -27,6 +27,32 @@ const h = vi.hoisted(() => {
         cancelledCount: { n: 0 },
         failedCount: { n: 0 },
         closedCount: { n: 0 },
+    }
+})
+
+// Every `deflateSync` is recorded with whether it ran on the calling thread and whether the run was cancelled by then.
+const deflateProbe = vi.hoisted(() => ({ inWorker: (): boolean => false, cancelled: (): boolean => false, calls: [] as { size: number, inWorker: boolean, cancelled: boolean }[] }))
+vi.mock('fflate', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('fflate')>()
+    return {
+        ...actual,
+        deflateSync: (data: Uint8Array, options?: Parameters<typeof actual.deflateSync>[1]) => {
+            deflateProbe.calls.push({ size: data.length, inWorker: deflateProbe.inWorker(), cancelled: deflateProbe.cancelled() })
+            return actual.deflateSync(data, options)
+        },
+    }
+})
+
+// The page's own deflater of the chats export, counted; it deflates through the same client over the fake worker.
+const liveProbe = vi.hoisted(() => ({ made: 0 }))
+vi.mock('./drive/rtbBlockClient', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('./drive/rtbBlockClient')>()
+    return {
+        ...actual,
+        liveBlockDeflater: (cancel: Parameters<typeof actual.liveBlockDeflater>[0]) => {
+            liveProbe.made += 1
+            return actual.createBlockDeflater({ cancel })
+        },
     }
 })
 
@@ -286,6 +312,8 @@ import { allChatsPayload } from 'src/ts/characters'
 import { cardExportCopy, exportCharacterCard } from 'src/ts/characterCards'
 import { runBulkExport, type BulkExportDeps, type BulkExportFormat, type BulkExportResult } from './characterBulk'
 import { bytesSource, parseZip, readBody } from './drive/tests/rtb/zipTestParser'
+import { createBlockDeflater, type BlockDeflaterHandle } from './drive/rtbBlockClient'
+import { installFakeBlockWorker, type FakeBlockController, type FakeBlockOptions } from './drive/tests/fakeBlockWorker'
 
 //#region fixtures and helpers
 
@@ -395,6 +423,9 @@ beforeEach(() => {
     h.failedCount.n = 0
     h.closedCount.n = 0
     vi.mocked(alertError).mockClear()
+    deflateProbe.calls.length = 0
+    deflateProbe.inWorker = () => false
+    deflateProbe.cancelled = () => false
 })
 
 //#endregion
@@ -600,5 +631,165 @@ describe('runBulkExport', () => {
         expect((await run('charxBare', sink, { characters: [a] }, { confirmBare: async () => false })).outcome).toBe('declined')
         expect((await run('json', sink, { characters: [a] }, { openSink: async () => null })).outcome).toBe('declined')
         expect(sink.chunks).toHaveLength(0)
+    })
+})
+
+describe('the chats payload through the block worker (T-B1 to T-B4)', () => {
+    const BLOCK_MIN = 256 * 1024
+
+    function bigChats(seed: number): Record<string, unknown> {
+        const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 '
+        let state = seed
+        const chars: string[] = []
+        for (let i = 0; i < 400_000; i++) {
+            state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+            chars.push(alphabet[state >>> 26])
+        }
+        return { chats: [{ id: `c${seed}`, message: [{ role: 'char', data: chars.join(''), time: 1 }], note: '', name: 'Big', localLore: [] }] }
+    }
+
+    let controller: FakeBlockController | null = null
+    let handles: BlockDeflaterHandle[] = []
+    let tokens: ExportCancelToken[] = []
+
+    beforeEach(() => {
+        handles = []
+        tokens = []
+        liveProbe.made = 0
+        deflateProbe.cancelled = () => tokens[0]?.cancelled ?? false
+    })
+
+    function fake(options: FakeBlockOptions = {}): FakeBlockController {
+        controller?.uninstall()
+        controller = installFakeBlockWorker(options)
+        deflateProbe.inWorker = controller.inWorker
+        return controller
+    }
+
+    afterEach(() => {
+        controller?.uninstall()
+        controller = null
+    })
+
+    const withWorker: NonNullable<BulkExportDeps['blockDeflater']> = (cancel) => {
+        const handle = createBlockDeflater({ cancel })
+        handles.push(handle)
+        return handle
+    }
+
+    async function runChats(sink: Sink, characters: CharacterFixture[], extra: Partial<BulkExportDeps> = {}): Promise<BulkExportResult> {
+        const live = characters.map((pick) => DBState.db.characters.find((slot) => slot.chaId === pick.chaId) as CharacterFixture)
+        const { deps } = depsFor(sink, 'chats', {
+            ...extra,
+            openSink: async (cancel, busy) => {
+                tokens.push(cancel)
+                return await depsFor(sink, 'chats').deps.openSink!(cancel, busy)
+            },
+        })
+        return await runBulkExport({ characters: live, folders: [] }, deps)
+    }
+
+    const mainDeflates = () => deflateProbe.calls.filter((call) => !call.inWorker)
+
+    function rawEntries(sink: Sink) {
+        const zip = parseZip(bytesSource(sinkBytes(sink)))
+        return zip.entries.map((entry) => ({
+            name: entry.name,
+            crc: entry.crc,
+            body: Buffer.from(zip.source.read(entry.local.dataStart, entry.compressedSize)),
+        }))
+    }
+
+    test('the chats export without an injected deflater takes the page\'s own (liveBlockDeflater)', async () => {
+        const a = makeChar('a', 'Ann', bigChats(1))
+        installDb([a])
+        fake()
+        const sink = newSink()
+        expect((await runChats(sink, [a])).outcome).toBe('done')
+        expect(liveProbe.made).toBe(1)
+    })
+
+    test('T-B1 the payloads deflate in the worker and no payload of at least 256 KiB deflates on the calling thread', async () => {
+        const a = makeChar('a', 'Ann', bigChats(1))
+        const b = makeChar('b', 'Bob', bigChats(2))
+        installDb([a, b])
+        const worker = fake()
+        const sink = newSink()
+        const result = await runChats(sink, [a, b], { blockDeflater: withWorker })
+        expect(result.outcome).toBe('done')
+        expect(worker.deflateJobs()).toBe(2)
+        expect(worker.posts.every((post) => post.length >= BLOCK_MIN)).toBe(true)
+        expect(mainDeflates().filter((call) => call.size >= BLOCK_MIN)).toEqual([])
+        expect(worker.terminations()).toBe(worker.spawns())
+    })
+
+    test('T-B2 the entries equal the main-thread run entry by entry (guard)', async () => {
+        const a = makeChar('a', 'Ann', bigChats(1))
+        const b = makeChar('b', 'Bob', bigChats(2))
+        installDb([a, b])
+        const plain = newSink()
+        expect((await runChats(plain, [a, b])).outcome).toBe('done')
+        fake()
+        const sink = newSink()
+        expect((await runChats(sink, [a, b], { blockDeflater: withWorker })).outcome).toBe('done')
+        const want = rawEntries(plain)
+        const got = rawEntries(sink)
+        expect(got.map((entry) => `${entry.name}:${entry.crc}`)).toEqual(want.map((entry) => `${entry.name}:${entry.crc}`))
+        for (const [at, entry] of got.entries()) {
+            expect(entry.body.equals(want[at].body), entry.name).toBe(true)
+        }
+        expect(Buffer.from(entryBody(sink, 'Ann_all_chats.json')).equals(allChatsPayload(a))).toBe(true)
+    })
+
+    test('T-B3a a cancel that arrives while the next pick is read cold deflates nothing on the calling thread', async () => {
+        const a = makeChar('a', 'Ann', bigChats(1))
+        const stub = makeChar('b', 'Bob', { coldstorage: 'cold-b' })
+        const cold = makeChar('b', 'Bob', bigChats(2))
+        installDb([a, stub])
+        const worker = fake()
+        const sink = newSink()
+        const result = await runChats(sink, [a, stub], {
+            blockDeflater: withWorker,
+            readCold: async () => {
+                tokens[0].cancel()
+                return { status: 'ok', character: cold } as unknown as Awaited<ReturnType<NonNullable<BulkExportDeps['readCold']>>>
+            },
+        })
+        expect(result.outcome).toBe('cancelled')
+        expect(deflateProbe.calls.filter((call) => call.cancelled)).toEqual([])
+        expect(worker.deflateJobs()).toBe(1)
+        expect(worker.terminations()).toBe(worker.spawns())
+    })
+
+    test('T-B3b a cancel while the payload job is pending ends cancelled, deflates nothing on main and ends the worker', async () => {
+        const a = makeChar('a', 'Ann', bigChats(1))
+        installDb([a])
+        const worker = fake({ policy: 'hold' })
+        const sink = newSink()
+        const running = runChats(sink, [a], { blockDeflater: withWorker })
+        const sawPending = await worker.whenPending(50)
+        expect(sawPending).toBe(true)
+        tokens[0].cancel()
+        const result = await running
+        expect(result.outcome).toBe('cancelled')
+        expect(deflateProbe.calls.filter((call) => call.cancelled)).toEqual([])
+        expect(worker.terminations()).toBe(worker.spawns())
+        expect(worker.spawns()).toBe(1)
+    })
+
+    test('T-B4 the worker ends once on success and once on a failure of the destination', async () => {
+        const a = makeChar('a', 'Ann', bigChats(1))
+        installDb([a])
+        const worker = fake()
+        const ok = newSink()
+        expect((await runChats(ok, [a], { blockDeflater: withWorker })).outcome).toBe('done')
+        expect(worker.spawns()).toBe(1)
+        expect(worker.terminations()).toBe(1)
+        const failing = newSink()
+        failing.failAt = 1
+        expect((await runChats(failing, [a], { blockDeflater: withWorker })).outcome).toBe('failed')
+        expect(worker.spawns()).toBe(2)
+        expect(worker.terminations()).toBe(2)
+        expect(handles).toHaveLength(2)
     })
 })

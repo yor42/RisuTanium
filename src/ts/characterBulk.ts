@@ -6,6 +6,7 @@ import type { LocalWriter } from './globalApi.svelte'
 import type { BusyHandle } from './process/memory/busyActions'
 import type { PreflightResult } from './drive/exportPreflight'
 import type { ZipEntryChannel } from './exportZipEntry'
+import type { BlockDeflaterHandle } from './drive/rtbBlockClient'
 import { alertConfirm, alertNormal, alertSelect } from './alert'
 import { ALERT_SELECT_CANCEL } from './alertCancel'
 import { language } from '../lang'
@@ -191,6 +192,8 @@ export interface BulkExportDeps {
         progress: ExportTask<ExportStep>
     }) => Promise<boolean>
     preflight?: (copy: character, type: 'png' | 'json' | 'charx', portraitBytes: number) => Promise<PreflightResult>
+    /** Builds the deflater of the all-chats payloads; terminated on every exit of the run. Defaults to the block worker's, for the chats format only. */
+    blockDeflater?: (cancel: ExportCancelToken) => BlockDeflaterHandle
 }
 
 /**
@@ -342,6 +345,7 @@ export async function runBulkExport(
         import('./characterCards'),
     ])
     const readCold = deps.readCold ?? readColdCopyOnly
+    const makeDeflater = deps.blockDeflater ?? (format === 'chats' ? (await import('./drive/rtbBlockClient')).liveBlockDeflater : undefined)
     const isCancel = (error: unknown) => error instanceof CancelledError
     const cardType = format === 'png' ? 'png' : format === 'json' ? 'json' : 'charx'
 
@@ -366,8 +370,13 @@ export async function runBulkExport(
         })
         task.useToken(token)
         task.open()
+        const blocks = makeDeflater?.(token)
+        if (blocks !== undefined) {
+            // A cancel ends the worker at once, so a pending payload deflate settles and rejects as cancelled.
+            token.onCancel(() => blocks.terminate())
+        }
         try {
-            const zip = new Zip64Writer({ sink: { write: (chunk) => outer.write(chunk) }, createdAt: Date.now() })
+            const zip = new Zip64Writer({ sink: { write: (chunk) => outer.write(chunk) }, createdAt: Date.now(), deflate: blocks?.deflate })
             const usedNames = new Set<string>()
             task.step('characters')
             task.count(0, targets.length)
@@ -421,6 +430,7 @@ export async function runBulkExport(
             task.endOnError(error, outer)
             return { ...result, outcome: token.cancelled || isCancel(error) ? 'cancelled' : 'failed' }
         } finally {
+            blocks?.terminate()
             task.close()
         }
     })

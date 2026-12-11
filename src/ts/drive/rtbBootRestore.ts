@@ -16,6 +16,7 @@ import { skippedNoticesOf } from './backuplocal'
 import { copyRtbEntries, landedFactsOf, withCopiedKept, type CopyEnd, type RtbCopyDeps } from './rtbRestoreCopy'
 import { leftOutLines, realSideDeps, restoreSides, stageConnectionKeys } from './rtbRestoreFinish'
 import { acquireRestoreHold, type HoldAcquire, type HoldOptions, type RestoreHold } from './rtbRestoreHold'
+import { liveBlockInflater } from './rtbBlockClient'
 import { clearPluginGrants, rereadUnits } from './rtbRestoreInstall'
 import { clearToolGrantsForRestore, type ToolGrantsClear } from '../process/mcp/toolGrants'
 import { clearWorkspaceStdioApprovalsForRestore, type WorkspaceStdioClear } from '../process/mcp/stdioApproval'
@@ -146,7 +147,7 @@ function realBootDeps(box: CardBox): RtbBootDeps {
         acquireHold: (busy) => acquireRestoreHold(busy, bootHoldOptions(box.card)),
         verify: (picked) => verifyAndConfirm(picked, box.card === null ? realVerifyDeps() : { ...realVerifyDeps(), ...bootCardWiring(box.card).verifyDeps }, { newerBase: null }),
         copy: (plan, hold) => copyRtbEntries(plan, hold, box.card === null ? {} : bootCardWiring(box.card).copyDeps),
-        reread: (plan) => rereadUnits(plan),
+        reread: (plan) => rereadUnits(plan, liveBlockInflater),
         planRestore,
         clearToolGrants: clearToolGrantsForRestore,
         clearStdioApprovals: clearWorkspaceStdioApprovalsForRestore,

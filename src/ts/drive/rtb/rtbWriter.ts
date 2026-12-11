@@ -29,7 +29,7 @@ import { RTB_MIMETYPE } from './sniff'
 import { groupBlocks, type BlockUnit } from './unitBlocks'
 import { readDirectory } from './zip64Reader'
 import { buildEndRecords } from './zip64Format'
-import { DEFAULT_BUFFER_LIMIT, Zip64Writer, type ZipDirectoryView, type ZipPiece, type ZipSink } from './zip64Writer'
+import { DEFAULT_BUFFER_LIMIT, Zip64Writer, type BlockDeflater, type ZipDirectoryView, type ZipPiece, type ZipSink } from './zip64Writer'
 
 /** Longest entry name writer v1 emits; a longer one sends its item to `omitted` with reason `name`. */
 export const MAX_WRITE_NAME_BYTES = 1024
@@ -124,6 +124,8 @@ interface RtbWriteBase {
     bufferLimit?: number
     manifestCap?: number
     m6ZeroLocalSizes?: boolean
+    /** Deflates local-form method-8 bodies off the calling thread; without it they deflate on the calling thread. */
+    deflate?: BlockDeflater
 }
 
 /** The source is required, unless `late` supplies it when the manifest is built. */
@@ -315,7 +317,7 @@ export async function writeRtb(input: RtbWriteInput): Promise<RtbWriteResult> {
     }
 
     const limit = input.bufferLimit ?? DEFAULT_BUFFER_LIMIT
-    const zip = new Zip64Writer({ sink: input.sink, createdAt, bufferLimit: input.bufferLimit, m6ZeroLocalSizes: input.m6ZeroLocalSizes })
+    const zip = new Zip64Writer({ sink: input.sink, createdAt, bufferLimit: input.bufferLimit, m6ZeroLocalSizes: input.m6ZeroLocalSizes, deflate: input.deflate })
     const own: OmittedEntry[] = []
     const rows: WrittenRow[] = []
 

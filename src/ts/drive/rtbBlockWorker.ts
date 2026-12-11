@@ -1,0 +1,195 @@
+import { deflateSync, Inflate } from 'fflate'
+
+/**
+ * The block worker of the `.rtb` writer and reader (`drive/rtbBlockClient.ts` is its page side). It imports only fflate, so it
+ * carries no database, store or measurement code. Every message names an operation in `op`; the handler answers each
+ * message with exactly one reply, and a message it does not know with an error reply, so a page that is newer than its
+ * worker fails over to the calling thread instead of waiting.
+ *
+ * `deflate` runs `deflateSync` at the level the page names, so the compressed bytes are those the calling thread gives.
+ * `inflate` feeds a body to one `Inflate` per session in 16 KiB slices, as the page's own reader does, and caps the
+ * output at the entry's declared size. It judges nothing about the entry: the page checks size and CRC and redoes any
+ * entry the worker could not complete, so every finding comes from the page's reader.
+ */
+
+export type BlockDeflateLevel = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
+
+/** One whole body to deflate. `bytes` is a copy the page posted; the worker owns it. */
+export interface BlockDeflateRequest {
+    op: 'deflate'
+    id: number
+    bytes: Uint8Array
+    level: BlockDeflateLevel
+}
+
+/**
+ * One read of a deflated body. The worker keeps one `Inflate` per `session`, created by its first request. `final` is
+ * set by the page on the read that carries the entry's last compressed byte and applies only to the last slice of that
+ * read; `declared` is the entry's uncompressed size, which the output never passes.
+ */
+export interface BlockInflateRequest {
+    op: 'inflate'
+    id: number
+    session: number
+    declared: number
+    bytes: Uint8Array
+    final: boolean
+}
+
+/** Drops a session's state; the handler gives no reply. */
+export interface BlockEndRequest {
+    op: 'end'
+    session: number
+}
+
+/** Every operation the worker knows. */
+export type BlockRequest = BlockDeflateRequest | BlockInflateRequest | BlockEndRequest
+
+export type BlockReply =
+    | { id: number, packed: Uint8Array }
+    | { id: number, parts: Uint8Array[], overflow: boolean }
+    /** fflate refused the stream; the session state is dropped. */
+    | { id: number, inflateError: string }
+    | { id: number, error: string }
+
+/** Bytes fed to `Inflate` per push, so output stays in bounded parts. */
+const INFLATE_FEED = 16 * 1024
+
+function idOf(data: unknown): number {
+    return typeof data === 'object' && data !== null && typeof (data as { id?: unknown }).id === 'number' ? (data as { id: number }).id : -1
+}
+
+function isLevel(value: unknown): value is BlockDeflateLevel {
+    return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 9
+}
+
+function parseRequest(data: unknown): BlockRequest | null {
+    if (typeof data !== 'object' || data === null) {
+        return null
+    }
+    const candidate = data as { op?: unknown, id?: unknown, bytes?: unknown, level?: unknown, session?: unknown, declared?: unknown, final?: unknown }
+    if (candidate.op === 'end') {
+        return typeof candidate.session === 'number' && Number.isInteger(candidate.session) ? { op: 'end', session: candidate.session } : null
+    }
+    if (typeof candidate.id !== 'number' || !Number.isInteger(candidate.id)) {
+        return null
+    }
+    if (candidate.op === 'deflate' && candidate.bytes instanceof Uint8Array && isLevel(candidate.level)) {
+        return { op: 'deflate', id: candidate.id, bytes: candidate.bytes, level: candidate.level }
+    }
+    if (
+        candidate.op === 'inflate' && candidate.bytes instanceof Uint8Array && typeof candidate.final === 'boolean'
+        && typeof candidate.session === 'number' && Number.isInteger(candidate.session)
+        && typeof candidate.declared === 'number' && Number.isSafeInteger(candidate.declared) && candidate.declared >= 0
+    ) {
+        return { op: 'inflate', id: candidate.id, session: candidate.session, declared: candidate.declared, bytes: candidate.bytes, final: candidate.final }
+    }
+    return null
+}
+
+/** What the worker keeps of one body between its reads. */
+interface InflateState {
+    inflater: Inflate
+    declared: number
+    produced: number
+    overflow: boolean
+    /** Output of the push in progress; the handler hands it out and empties it after each read. */
+    parts: Uint8Array[]
+}
+
+function startSession(declared: number): InflateState {
+    const state: InflateState = {
+        inflater: new Inflate((chunk) => {
+            if (state.overflow) {
+                return
+            }
+            const room = state.declared - state.produced
+            if (chunk.length > room) {
+                if (room > 0) {
+                    state.parts.push(chunk.subarray(0, room))
+                }
+                state.produced += room
+                state.overflow = true
+            } else {
+                state.parts.push(chunk)
+                state.produced += chunk.length
+            }
+        }),
+        declared,
+        produced: 0,
+        overflow: false,
+        parts: [],
+    }
+    return state
+}
+
+/** The compressed bytes in a buffer of their own size, so the reply moves exactly the bytes it carries. */
+function exactlySized(bytes: Uint8Array): Uint8Array {
+    return bytes.byteOffset === 0 && bytes.buffer.byteLength === bytes.length ? bytes : bytes.slice()
+}
+
+/** The handler of one worker: a reply for every message, an error reply for a malformed one or a throw. */
+export function createBlockHandler(): (data: unknown) => BlockReply | null {
+    const sessions = new Map<number, InflateState>()
+    const inflate = (request: BlockInflateRequest): BlockReply => {
+        let state = sessions.get(request.session)
+        if (state === undefined) {
+            state = startSession(request.declared)
+            sessions.set(request.session, state)
+        }
+        const { bytes, final } = request
+        for (let s = 0; s < bytes.length && !state.overflow; s += INFLATE_FEED) {
+            const slice = bytes.subarray(s, Math.min(s + INFLATE_FEED, bytes.length))
+            try {
+                // `final` reaches only the last slice of the read, so the stream's end is checked on the entry's last byte.
+                state.inflater.push(slice, final && s + slice.length === bytes.length)
+            } catch (error) {
+                sessions.delete(request.session)
+                return { id: request.id, inflateError: error instanceof Error ? error.message : String(error) }
+            }
+        }
+        const parts = state.parts
+        state.parts = []
+        return { id: request.id, parts, overflow: state.overflow }
+    }
+    return (data) => {
+        const request = parseRequest(data)
+        if (request === null) {
+            return { id: idOf(data), error: 'malformed block message' }
+        }
+        if (request.op === 'end') {
+            sessions.delete(request.session)
+            return null
+        }
+        try {
+            if (request.op === 'inflate') {
+                return inflate(request)
+            }
+            return { id: request.id, packed: exactlySized(deflateSync(request.bytes, { level: request.level })) }
+        } catch (error) {
+            return { id: request.id, error: error instanceof Error ? error.message : 'the block could not be processed' }
+        }
+    }
+}
+
+/** The buffers a reply moves back by transfer. */
+export function blockReplyTransfer(reply: BlockReply): ArrayBuffer[] {
+    if ('packed' in reply) {
+        return [reply.packed.buffer as ArrayBuffer]
+    }
+    if ('parts' in reply) {
+        return [...new Set(reply.parts.map((part) => part.buffer as ArrayBuffer))]
+    }
+    return []
+}
+
+// Wires the handler only inside a worker; a page or a test that imports this module for the handler is untouched.
+if (typeof document === 'undefined' && typeof self !== 'undefined' && typeof self.postMessage === 'function') {
+    const handle = createBlockHandler()
+    self.onmessage = (event: MessageEvent<unknown>) => {
+        const reply = handle(event.data)
+        if (reply !== null) {
+            self.postMessage(reply, { transfer: blockReplyTransfer(reply) })
+        }
+    }
+}

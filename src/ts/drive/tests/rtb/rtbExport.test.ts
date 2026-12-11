@@ -32,7 +32,7 @@ import { language } from 'src/lang'
 import { endOfExport } from 'src/ts/drive/operationEnd'
 import { liveRtbExportConversations } from 'src/ts/drive/exportConversations'
 import { rtbSavedNotice } from 'src/ts/drive/rtbExportEntry'
-import { rtbExportRefusal, runRtbExportGuarded, type RtbExportDeps, type RtbExportProgress, type RtbExportResult } from 'src/ts/drive/rtbExport'
+import { liveRtbExportDeps, rtbExportRefusal, runRtbExportGuarded, type RtbExportDeps, type RtbExportProgress, type RtbExportResult } from 'src/ts/drive/rtbExport'
 import { rangeSourceOfBytes } from './sparseSource'
 import { buildSmall, type Obj } from 'src/ts/storage/tests/store2/codecFixtures'
 import {
@@ -40,6 +40,23 @@ import {
     RTB_TEST_CLOCK, rtbManifestOf, rtbWorld, type RtbDepsOptions, type RtbWorld,
 } from 'src/ts/storage/tests/store2/rtbFixtures'
 import { createMemoryByteStore, type MemoryByteStore } from 'src/ts/process/files/tests/memoryByteStore'
+import { createBlockDeflater, liveBlockDeflater, type BlockDeflaterHandle } from 'src/ts/drive/rtbBlockClient'
+import { installFakeBlockWorker, type FakeBlockController, type FakeBlockOptions } from 'src/ts/drive/tests/fakeBlockWorker'
+import { referenceOpen, sequenceRandom, VECTOR_INPUT } from './sealed/sealedReference'
+import { bytesSource, parseZip } from './zipTestParser'
+import { MANIFEST_ENTRY } from 'src/ts/drive/rtb/entryNames'
+// Every `deflateSync` is recorded with whether it ran on the calling thread and whether the export was cancelled by then.
+const deflateProbe = vi.hoisted(() => ({ inWorker: (): boolean => false, cancelled: (): boolean => false, calls: [] as { size: number, inWorker: boolean, cancelled: boolean }[] }))
+vi.mock('fflate', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('fflate')>()
+    return {
+        ...actual,
+        deflateSync: (data: Uint8Array, options?: Parameters<typeof actual.deflateSync>[1]) => {
+            deflateProbe.calls.push({ size: data.length, inWorker: deflateProbe.inWorker(), cancelled: deflateProbe.cancelled() })
+            return actual.deflateSync(data, options)
+        },
+    }
+})
 const layout = vi.hoisted(() => ({ MODULE_INDEX_LAYOUT: 1 }))
 vi.mock('src/ts/storage/store2/codec/moduleIndexParams', () => ({ MODULE_INDEX_PARAMS: layout }))
 
@@ -1118,5 +1135,253 @@ describe('unreadable saved Utility conversations (T42 c-e, MC-7208)', () => {
         expect([...two.conversationIds].sort()).toEqual(['a', 'b'])
         expect(rtbSavedNotice(two, false)).toContain(language.rtbExportConversationsLeftOut(2))
         expect(two.omitted.every((entry) => Object.keys(entry).sort().join() === 'kind,name,reason')).toBe(true)
+    })
+})
+
+describe('the block worker in the export (T-E1 to T-E5)', () => {
+    const BLOCK_MIN = 256 * 1024
+
+    function randomText(length: number, seed: number): string {
+        const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+        let state = (seed >>> 0) || 1
+        const chars: string[] = []
+        for (let i = 0; i < length; i++) {
+            state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+            chars.push(alphabet[state >>> 26])
+        }
+        return chars.join('')
+    }
+
+    let bigWorld: RtbWorld
+    beforeAll(async () => {
+        // Each character carries one message of about 2.4 MB of incompressible-ish text, so the walk makes blocks of its own.
+        bigWorld = await rtbWorld({
+            layout: 1,
+            database: profile((db) => {
+                for (const [at, character] of (db.characters as Obj[]).entries()) {
+                    ;((character.chats as Obj[])[0].message as Obj[]).push({ role: 'char', data: randomText(2_400_000, 17 + at), time: 5 })
+                }
+            }),
+        })
+    })
+
+    /** Every entry but the manifest, which carries run-specific ids, equal in name, method, CRC, sizes, offset and compressed bytes. */
+    function expectSameEntries(actual: Uint8Array, expected: Uint8Array): void {
+        const entriesOf = (bytes: Uint8Array) => {
+            const zip = parseZip(bytesSource(bytes))
+            return zip.entries.filter((entry) => entry.name !== MANIFEST_ENTRY).map((entry) => ({
+                head: [entry.name, entry.method, entry.crc, entry.compressedSize, entry.uncompressedSize, entry.offset].join('|'),
+                body: Buffer.from(zip.source.read(entry.local.dataStart, entry.compressedSize)),
+            }))
+        }
+        const want = entriesOf(expected)
+        const got = entriesOf(actual)
+        expect(got.map((entry) => entry.head)).toEqual(want.map((entry) => entry.head))
+        for (const [at, entry] of got.entries()) {
+            expect(entry.body.equals(want[at].body), entry.head).toBe(true)
+        }
+        expect(got.length).toBeGreaterThan(5)
+    }
+
+    let installed: FakeBlockController | null = null
+    let handles: BlockDeflaterHandle[] = []
+    let afterCancelCalls = 0
+
+    beforeEach(() => {
+        deflateProbe.calls.length = 0
+        deflateProbe.inWorker = () => false
+        deflateProbe.cancelled = () => false
+        handles = []
+        afterCancelCalls = 0
+    })
+
+    afterEach(() => {
+        installed?.uninstall()
+        installed = null
+    })
+
+    function fake(options: FakeBlockOptions = {}): FakeBlockController {
+        installed = installFakeBlockWorker(options)
+        deflateProbe.inWorker = installed.inWorker
+        return installed
+    }
+
+    /** The deflater factory of the deps: the real client over the fake worker, recording each handle and each call that follows a cancel. */
+    function withWorker(): NonNullable<RtbExportDeps['blockDeflater']> {
+        return (cancel) => {
+            const handle = createBlockDeflater({ cancel })
+            const counted: BlockDeflaterHandle = {
+                ...handle,
+                deflate: (data, level) => {
+                    if (cancel.cancelled) {
+                        afterCancelCalls++
+                    }
+                    return handle.deflate(data, level)
+                },
+            }
+            handles.push(counted)
+            return counted
+        }
+    }
+
+    async function exportBig(over: Partial<RtbExportDeps> = {}, options: { password?: string, writer?: FakeLocalWriter } = {}) {
+        const backend = await bigWorld.open()
+        const built = rtbDeps({ backend, env: bigWorld.env, files: FILES, iris: { a: { x: 1 }, b: 'two' }, ...inlays(), writer: options.writer, over })
+        deflateProbe.cancelled = () => built.writer.cancel?.cancelled ?? false
+        const result = await runRtbExportGuarded(built.deps, { fileName: 'test.rtb', password: options.password })
+        return { ...built, result }
+    }
+
+    const mainBigDeflates = () => deflateProbe.calls.filter((call) => !call.inWorker && call.size >= BLOCK_MIN)
+
+    test('T-E1 the blocks deflate in the worker, none of at least 256 KiB on the calling thread', async () => {
+        const controller = fake()
+        const { result } = await exportBig({ blockDeflater: withWorker() })
+        saved(result)
+        expect(controller.deflateJobs()).toBeGreaterThanOrEqual(2)
+        expect(controller.posts.every((post) => post.length >= BLOCK_MIN)).toBe(true)
+        expect(mainBigDeflates()).toEqual([])
+        expect(controller.terminations()).toBe(controller.spawns())
+        expect(handles[0].stats().worker).toBe(controller.deflateJobs())
+    })
+
+    test('the live export deps carry the page\'s block deflater (liveBlockDeflater)', () => {
+        expect(liveRtbExportDeps().blockDeflater).toBe(liveBlockDeflater)
+    })
+
+    test('T-E1 the realistic block: a block of over 2 MB goes through the worker whole', async () => {
+        const controller = fake()
+        const { result } = await exportBig({ blockDeflater: withWorker() })
+        saved(result)
+        expect(Math.max(...controller.posts.map((post) => post.length))).toBeGreaterThan(2_000_000)
+    })
+
+    test('T-E2 the file equals the main-thread export byte for byte (guard)', async () => {
+        const main = await exportBig()
+        saved(main.result)
+        fake()
+        const worker = await exportBig({ blockDeflater: withWorker() })
+        saved(worker.result)
+        expectSameEntries(worker.writer.bytes(), main.writer.bytes())
+    })
+
+    function sealOver(): NonNullable<RtbExportDeps['seal']> {
+        return { params: { m: 256, t: 2, chunkSize: 4096 }, random: sequenceRandom([VECTOR_INPUT.master, VECTOR_INPUT.salt, VECTOR_INPUT.wrapNonce, VECTOR_INPUT.fileId]) }
+    }
+
+    test('T-E3 a sealed export with the worker saves, and its opened plaintext equals the main export (guard)', async () => {
+        const main = await exportBig({ seal: sealOver() }, { password: 'rtb-test-pw' })
+        saved(main.result)
+        fake()
+        const worker = await exportBig({ seal: sealOver(), blockDeflater: withWorker() }, { password: 'rtb-test-pw' })
+        saved(worker.result)
+        expectSameEntries(referenceOpen(Buffer.from(worker.writer.bytes()), 'rtb-test-pw'), referenceOpen(Buffer.from(main.writer.bytes()), 'rtb-test-pw'))
+    })
+
+    test('T-E3b a sealed export whose jobs are delivered one at a time saves with no overlap', async () => {
+        const main = await exportBig({ seal: sealOver() }, { password: 'rtb-test-pw' })
+        const controller = fake({ policy: 'hold' })
+        let done = false
+        const running = exportBig({ seal: sealOver(), blockDeflater: withWorker() }, { password: 'rtb-test-pw' }).finally(() => {
+            done = true
+        })
+        while (!done) {
+            if (controller.pendingCount() > 0) {
+                controller.deliver()
+            }
+            await new Promise((resolve) => setTimeout(resolve, 0))
+        }
+        const worker = await running
+        saved(worker.result)
+        expect(controller.deflateJobs()).toBeGreaterThanOrEqual(2)
+        expectSameEntries(referenceOpen(Buffer.from(worker.writer.bytes()), 'rtb-test-pw'), referenceOpen(Buffer.from(main.writer.bytes()), 'rtb-test-pw'))
+    })
+
+    /** The 0-based unit batch whose consumption starts the first block deflate (a worker job, or on a base without the seam a calling-thread deflate): the batch a cancel must precede to catch a block mid-deflate. */
+    async function batchOfFirstBlockJob(): Promise<number> {
+        const controller = fake()
+        let calls = 0
+        let first = -1
+        const { result } = await exportBig({
+            blockDeflater: withWorker(),
+            afterUnitBatch: async () => {
+                if (first < 0 && controller.deflateJobs() + deflateProbe.calls.filter((call) => call.size >= BLOCK_MIN).length > 0) {
+                    first = calls
+                }
+                calls++
+            },
+        })
+        saved(result)
+        installed?.uninstall()
+        installed = null
+        deflateProbe.calls.length = 0
+        handles = []
+        // The job was posted while the previous batch was being consumed.
+        expect(first).toBeGreaterThan(0)
+        return first - 1
+    }
+
+    test('T-E4a a cancel while the consumer still deflates the batch it took: no block deflates on the calling thread after it', async () => {
+        const cancelAt = await batchOfFirstBlockJob()
+        const controller = fake()
+        const writer = new FakeLocalWriter()
+        let calls = 0
+        const { result } = await exportBig({
+            blockDeflater: withWorker(),
+            afterUnitBatch: async () => {
+                if (calls++ === cancelAt) {
+                    writer.cancel?.cancel()
+                }
+            },
+        }, { writer })
+        expect(result).toMatchObject({ status: 'ended', outcome: { status: 'declined', cause: 'export-cancelled' }, report: null })
+        expect(deflateProbe.calls.filter((call) => !call.inWorker && call.cancelled)).toEqual([])
+        expect(afterCancelCalls, 'the deflater was asked for a block after the cancel').toBeGreaterThanOrEqual(1)
+        expect(controller.terminations()).toBe(controller.spawns())
+    })
+
+    test('T-E4b a cancel while a block job is pending ends cancelled, deflates nothing on main and ends the worker', async () => {
+        const controller = fake({ policy: 'hold' })
+        const writer = new FakeLocalWriter()
+        let sawPending = false
+        let cancelledOnce = false
+        const { result } = await exportBig({
+            blockDeflater: withWorker(),
+            afterUnitBatch: async () => {
+                if (!cancelledOnce) {
+                    sawPending = await controller.whenPending(20)
+                    if (sawPending) {
+                        cancelledOnce = true
+                        writer.cancel?.cancel()
+                    }
+                }
+            },
+        }, { writer })
+        expect(sawPending).toBe(true)
+        expect(result).toMatchObject({ status: 'ended', outcome: { status: 'declined', cause: 'export-cancelled' }, report: null })
+        expect(deflateProbe.calls.filter((call) => !call.inWorker && call.cancelled)).toEqual([])
+        expect(controller.terminations()).toBe(controller.spawns())
+    })
+
+    test('T-E5 the worker ends on success, on a writer failure and on a cancel', async () => {
+        for (const how of ['saved', 'failed', 'cancelled'] as const) {
+            const controller = fake()
+            const writer = new FakeLocalWriter(how === 'failed' ? { failWriteNumber: 3 } : {})
+            let batches = 0
+            const { result } = await exportBig({
+                blockDeflater: withWorker(),
+                afterUnitBatch: async () => {
+                    batches++
+                    if (how === 'cancelled' && batches === 2) {
+                        writer.cancel?.cancel()
+                    }
+                },
+            }, { writer })
+            expect(result.status === 'ended' && result.outcome.status, how).toBe(how === 'saved' ? 'saved' : how === 'failed' ? 'failed' : 'declined')
+            expect(controller.terminations(), how).toBe(controller.spawns())
+            expect(controller.pendingCount(), how).toBe(0)
+            installed?.uninstall()
+            installed = null
+        }
     })
 })

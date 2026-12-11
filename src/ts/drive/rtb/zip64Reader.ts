@@ -850,6 +850,110 @@ export async function readEntry(source: RangeSource, index: ZipIndex, i: number,
     return { ok: true, size: produced }
 }
 
+/** What one read of a deflated body came to in a block inflater. */
+export type InflateStep =
+    | { kind: 'out', parts: Uint8Array[], overflow: boolean }
+    /** The inflater judged the stream damaged; the caller decides by redoing the entry itself. */
+    | { kind: 'negative' }
+    /** The inflater could not answer (worker error, timeout, hidden page). */
+    | { kind: 'failed' }
+
+/** One entry's body in an inflater, read by read. */
+export interface InflateSession {
+    /** Never rejects. `bytes` is read, never kept or detached; `final` is set only on the read that ends the body. */
+    push(bytes: Uint8Array, final: boolean): Promise<InflateStep>
+    /** Ends a session whose body was inflated to its end. */
+    close(): void
+    /** Ends a session that stops early. `untrusted` marks an inflater whose answer the caller had to reject: it serves no later entry. Never throws. */
+    abandon(untrusted?: boolean): void
+}
+
+export interface BlockInflater {
+    /** A session for an entry of `declared` uncompressed bytes, or null when the entry is to be read on the calling thread. */
+    open(declared: number): InflateSession | null
+}
+
+/** An inflater that lives for one pass over a file and is terminated when the pass ends. */
+export interface PassInflater extends BlockInflater {
+    /** Ends the inflater and its worker; safe to call more than once. */
+    terminate(): void
+}
+
+/**
+ * `readEntry` with the inflate of a method-8 body moved into `inflater`. Every finding still comes from `readEntry`:
+ * the result is ok only when the inflater's output is within the declared size, equals it and matches the central
+ * CRC-32 (checked here), and anything else redoes the entry with `readEntry` and a fresh sink from `sinkFor`. Size and
+ * CRC do not show that the stream ends where it should, so `final` is computed here with `readEntry`'s own condition
+ * (the read that holds the entry's last compressed byte) and the inflater applies it to that read's last slice.
+ */
+export async function readEntryOffMain(
+    source: RangeSource,
+    index: ZipIndex,
+    i: number,
+    inflater: BlockInflater | null,
+    sinkFor: () => BodySink,
+): Promise<EntryReadResult> {
+    const entry = index.entry(i)
+    if (inflater === null || index.unusable(i) || (entry.flags & FLAGS_REFUSED) !== 0 || entry.method !== 8 || entry.compressedSize === 0) {
+        return readEntry(source, index, i, sinkFor())
+    }
+    const local = await readLocal(source, index, i)
+    if (local.ok === false) {
+        return readEntry(source, index, i, sinkFor())
+    }
+    const session = inflater.open(entry.uncompressedSize)
+    if (session === null) {
+        return readEntry(source, index, i, sinkFor())
+    }
+    const end = local.dataStart + entry.compressedSize
+    const sink = sinkFor()
+    let ended = false
+    let untrusted = false
+    try {
+        let crc = CRC32_INIT
+        let produced = 0
+        let whole = true
+        for (let at = local.dataStart; at < end; ) {
+            const block = await source.read(at, Math.min(BODY_READ_BLOCK, end - at))
+            const step = await session.push(block, at + block.length === end)
+            if (step.kind !== 'out') {
+                whole = false
+                break
+            }
+            const size = step.parts.reduce((sum, part) => sum + part.length, 0)
+            if (produced + size > entry.uncompressedSize) {
+                untrusted = true
+                whole = false
+                break
+            }
+            if (step.overflow) {
+                // The body inflates past its declared size; `readEntry` reports it.
+                whole = false
+                break
+            }
+            for (const part of step.parts) {
+                crc = crc32Update(crc, part)
+                produced += part.length
+                await sink(part)
+            }
+            at += block.length
+        }
+        if (whole) {
+            if (produced === entry.uncompressedSize && crc32Final(crc) === entry.crc) {
+                ended = true
+                session.close()
+                return { ok: true, size: produced }
+            }
+            untrusted = true
+        }
+    } finally {
+        if (!ended) {
+            session.abandon(untrusted)
+        }
+    }
+    return readEntry(source, index, i, sinkFor())
+}
+
 export type OpenResult =
     | { kind: 'not-an-rtb' }
     | { kind: 'sealed', envelopeVersion: number }

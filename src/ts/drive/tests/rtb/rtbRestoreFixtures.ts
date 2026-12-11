@@ -13,7 +13,7 @@ import { readDirectory, readEntry } from 'src/ts/drive/rtb/zip64Reader'
 import { RtbCouldNotReadError, type RangeSource } from 'src/ts/drive/rtb/rangeSource'
 import { writeRtb, type AssetInput, type InlayInput, type RtbSource, type SideInput } from 'src/ts/drive/rtb/rtbWriter'
 import type { OmittedEntry } from 'src/ts/drive/rtb/manifest'
-import { Zip64Writer, type ZipMethod, type ZipPiece } from 'src/ts/drive/rtb/zip64Writer'
+import { Zip64Writer, type BlockDeflater, type ZipMethod, type ZipPiece } from 'src/ts/drive/rtb/zip64Writer'
 import type { InlayRecord } from 'src/ts/process/files/inlayStore'
 import { readUnit, refOfFrame, tailOfKey, UNIT_TYPE, type KeyEnv, type Manifest } from 'src/ts/storage/store2/format'
 import type { RtbWorld } from 'src/ts/storage/tests/store2/rtbFixtures'
@@ -65,6 +65,8 @@ export interface RtbBuild {
     metaRoot?: readonly [string, number, number]
     /** Tests only: the `meta.req` copy. */
     req?: readonly string[]
+    /** The writer's block deflater; a test uses it to write the damage a real producer could leave in a `u/` body. */
+    deflate?: BlockDeflater
 }
 
 export interface BuiltFile {
@@ -123,6 +125,7 @@ export async function writeRtbFile(build: RtbBuild): Promise<BuiltFile> {
         inlays: iterate(inlays),
         sides: build.sides,
         omitted: build.omitted,
+        ...(build.deflate === undefined ? {} : { deflate: build.deflate }),
     })
     return { bytes: sink.toBytes(), root, frames }
 }
@@ -144,6 +147,8 @@ export interface Amend {
     replace?: Readonly<Record<string, Uint8Array>>
     /** Entries left out, by name. */
     remove?: readonly string[]
+    /** Added to the `bytes` a row states after they are recomputed, by row prefix; for a file whose directory sizes are then patched. */
+    rowBytesDelta?: Readonly<Record<string, number>>
 }
 
 /**
@@ -187,7 +192,7 @@ export async function repackRtb(base: Uint8Array, amend: Amend): Promise<Uint8Ar
     for (const row of rows) {
         const under = ordered.filter((item) => item.name.startsWith(row.prefix))
         row.entries = under.length
-        row.bytes = under.reduce((sum, item) => sum + item.bytes.length, 0)
+        row.bytes = under.reduce((sum, item) => sum + item.bytes.length, 0) + (amend.rowBytesDelta?.[row.prefix] ?? 0)
     }
     ordered[manifestAt] = { name: 'manifest.json', method: 8, bytes: encoder.encode(JSON.stringify(manifest)) }
 
@@ -251,6 +256,14 @@ export async function withBrokenCrc(bytes: Uint8Array, name: string): Promise<Ui
     const view = new DataView(out.buffer, out.byteOffset, out.byteLength)
     setU32(out, where.local + 14, view.getUint32(where.local + 14, true) ^ 0xA5A5A5A5)
     setU32(out, where.central + 16, view.getUint32(where.central + 16, true) ^ 0xA5A5A5A5)
+    return out
+}
+
+/** A copy of the file whose entry `name` states `size` uncompressed bytes in its central record. */
+export async function withDeclaredSize(bytes: Uint8Array, name: string, size: number): Promise<Uint8Array> {
+    const out = bytes.slice()
+    const where = await locate(out, name)
+    setU32(out, where.central + 24, size)
     return out
 }
 
