@@ -3,7 +3,7 @@
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import type { LuaEngine } from 'wasmoon'
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { character, triggerscript } from '../storage/database.svelte'
 
 vi.mock('../parser/parser.svelte', () => ({
@@ -54,9 +54,21 @@ vi.mock('./request/request', () => ({ requestChatData: vi.fn() }))
 vi.mock('./stableDiff', () => ({ generateAIImage: vi.fn() }))
 
 const createdEngines = vi.hoisted((): LuaEngine[] => [])
+// `constructed` counts factories that finished their constructor; `failNext` makes the next construction throw
+// before any glue runs, as a wasm load failure does.
+const factoryControl = vi.hoisted(() => ({ constructed: 0, failNext: false }))
 vi.mock('wasmoon', async (importOriginal) => {
   const wasmoon = await importOriginal<typeof import('wasmoon')>()
   class RecordingLuaFactory extends wasmoon.LuaFactory {
+    constructor(...args: ConstructorParameters<typeof wasmoon.LuaFactory>) {
+      if (factoryControl.failNext) {
+        factoryControl.failNext = false
+        throw new Error('synthetic wasm load failure')
+      }
+      super(...args)
+      factoryControl.constructed++
+    }
+
     async createEngine(...args: Parameters<InstanceType<typeof wasmoon.LuaFactory>['createEngine']>) {
       const engine = await super.createEngine(...args)
       createdEngines.push(engine)
@@ -81,6 +93,8 @@ beforeEach(async () => {
   }
   vi.resetModules()
   createdEngines.length = 0
+  factoryControl.constructed = 0
+  factoryControl.failNext = false
   vi.stubGlobal('fetch', vi.fn(async () => new Response(jsonLua, { status: 200 })))
   scriptings = await import('./scriptings')
   requestChatData = (await import('./request/request')).requestChatData
@@ -341,5 +355,196 @@ describe('production callers pass their own script count (A9)', () => {
       await scriptings.runLuaEditTrigger(char, 'editinput', 'text')
     }
     expectEveryScriptPersisted(floor + 1, 3)
+  })
+})
+
+// The timer functions of the node process, captured before any fake clock is installed.
+const realSetTimeout = setTimeout
+
+function realDelay(ms: number): Promise<void> {
+  return new Promise((res) => { realSetTimeout(res, ms) })
+}
+
+// Polls with macrotasks, so it also works while the fake clock is installed (`vi.waitFor` would advance it).
+async function untilReal(cond: () => boolean, ms = 5000): Promise<void> {
+  let expired = false
+  realSetTimeout(() => { expired = true }, ms)
+  while (!cond()) {
+    if (expired) {
+      throw new Error('untilReal: condition not met in time')
+    }
+    await new Promise<void>((res) => setImmediate(res))
+  }
+}
+
+describe('idle release (TL-2)', () => {
+  // The literal value, not `LUA_IDLE_RELEASE_MS`: a changed constant must not hide behind the test.
+  const IDLE = 300000
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  function fakeClock() {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldClearNativeTimers: true })
+  }
+
+  function heldArgs() {
+    return {
+      char: {} as never,
+      chat: { message: [] } as never,
+      setVar: () => false,
+      getVar: () => 'null',
+      lowLevelAccess: true,
+      mode: 'start',
+    }
+  }
+
+  test('TT1 an engine idle for five minutes is closed, and the next call rebuilds a factory with reset globals', async () => {
+    fakeClock()
+    const mode = 'probe_idle_tt1'
+    const code = counter(mode, 'TT1')
+    expect((await run(mode, code)).res).toBe(1)
+    vi.advanceTimersByTime(IDLE + 1)
+    expect(createdEngines[0].global.isClosed()).toBe(true)
+    expect((await run(mode, code)).res).toBe(1)
+    expect(factoryControl.constructed).toBe(2)
+  })
+
+  test('TT1g a release removes the accessors the build added and restores the ones it replaced', async () => {
+    fakeClock()
+    const snapshot = new Map<string | symbol, PropertyDescriptor>()
+    for (const key of Reflect.ownKeys(globalThis)) {
+      const descriptor = Object.getOwnPropertyDescriptor(globalThis, key)
+      if (descriptor) snapshot.set(key, descriptor)
+    }
+    const mode = 'probe_idle_tt1g'
+    await run(mode, counter(mode, 'TT1g'))
+    const touched: (string | symbol)[] = []
+    for (const key of Reflect.ownKeys(globalThis)) {
+      const get = Object.getOwnPropertyDescriptor(globalThis, key)?.get
+      if (get && get !== snapshot.get(key)?.get) touched.push(key)
+    }
+    expect(touched.length).toBeGreaterThanOrEqual(1)
+    vi.advanceTimersByTime(IDLE + 1)
+    for (const key of touched) {
+      const was = snapshot.get(key)
+      const now = Object.getOwnPropertyDescriptor(globalThis, key)
+      if (was) {
+        expect(now?.get, String(key)).toBe(was.get)
+      } else {
+        expect(now, String(key)).toBeUndefined()
+      }
+    }
+  })
+
+  test('TT2 a call held across the countdown keeps its engine, and the countdown restarts at its end', async () => {
+    fakeClock()
+    const hold = deferred<{ type: 'success'; result: string }>()
+    vi.mocked(requestChatData).mockImplementationOnce(() => hold.promise as never)
+    await run('start', 'function onStart(id) return 0 end -- TT2 A')
+    vi.advanceTimersByTime(IDLE - 1000)
+    const held = scriptings.runScripted(
+      'onStart = async(function(id) simpleLLM(id, "p"):await() return 1 end) -- TT2 B',
+      heldArgs(),
+    )
+    await untilReal(() => vi.mocked(requestChatData).mock.calls.length > 0)
+    expect(vi.getTimerCount()).toBeGreaterThanOrEqual(1)
+    vi.advanceTimersByTime(2000)
+    expect(createdEngines[1].global.isClosed()).toBe(false)
+    hold.resolve({ type: 'success', result: 'r' })
+    const res = await Promise.race([held, realDelay(5000).then(() => 'UNSETTLED' as const)])
+    expect(res === 'UNSETTLED' ? res : res.res).toBe(1)
+    vi.advanceTimersByTime(IDLE + 1)
+    expect(createdEngines[1].global.isClosed()).toBe(true)
+  })
+
+  test('TT4 each call restarts the countdown', async () => {
+    fakeClock()
+    const mode = 'probe_idle_tt4'
+    const code = counter(mode, 'TT4')
+    await run(mode, code)
+    vi.advanceTimersByTime(299000)
+    await run(mode, code)
+    vi.advanceTimersByTime(2000)
+    expect(createdEngines[0].global.isClosed()).toBe(false)
+    vi.advanceTimersByTime(IDLE)
+    expect(createdEngines[0].global.isClosed()).toBe(true)
+  })
+
+  test('TT5a a call that has entered but not reached its mutex holds the release off', async () => {
+    fakeClock()
+    const mode = 'probe_idle_tt5a'
+    const code = counter(mode, 'TT5a')
+    await run(mode, code)
+    vi.advanceTimersByTime(IDLE - 1)
+    const second = run(mode, code)
+    vi.advanceTimersByTime(2)
+    expect((await second).res).toBe(2)
+    expect(factoryControl.constructed).toBe(1)
+  })
+
+  test('TT5b the same for a call entering a mode never used before', async () => {
+    fakeClock()
+    const first = 'probe_idle_tt5b_a'
+    const second = 'probe_idle_tt5b_b'
+    await run(first, counter(first, 'TT5b A'))
+    vi.advanceTimersByTime(IDLE - 1)
+    const pending = run(second, counter(second, 'TT5b B'))
+    vi.advanceTimersByTime(2)
+    expect((await pending).res).toBe(1)
+    expect(factoryControl.constructed).toBe(1)
+  })
+
+  test('TT5c a call started right after the release rebuilds, and one factory stays live', async () => {
+    fakeClock()
+    const mode = 'probe_idle_tt5c'
+    const code = counter(mode, 'TT5c')
+    await run(mode, code)
+    vi.advanceTimersByTime(IDLE + 1)
+    const next = run(mode, code)
+    expect((await next).res).toBe(1)
+    expect(factoryControl.constructed).toBe(2)
+    expect(openEngines().length).toBe(1)
+  })
+
+  test('TT8a a call that throws still lets the next idle period release', async () => {
+    fakeClock()
+    await expect(run('probe_idle_tt8a', "error('TT8a synthetic') -- TT8a")).rejects.toThrow()
+    vi.advanceTimersByTime(IDLE + 1)
+    expect(createdEngines[0].global.isClosed()).toBe(true)
+    const mode = 'probe_idle_tt8a_next'
+    expect((await run(mode, counter(mode, 'TT8a next'))).res).toBe(1)
+    expect(factoryControl.constructed).toBe(2)
+  })
+
+  test('TT8b a call that takes the abort early return still lets the idle period release', async () => {
+    fakeClock()
+    const mode = 'probe_idle_tt8b'
+    const code = counter(mode, 'TT8b')
+    await run(mode, code)
+    const aborted = await scriptings.runScripted(code, {
+      char: {} as never,
+      chat: { message: [] } as never,
+      mode,
+      signal: AbortSignal.abort(),
+    })
+    expect(aborted.res).toBeUndefined()
+    vi.advanceTimersByTime(IDLE + 1)
+    expect(createdEngines[0].global.isClosed()).toBe(true)
+    expect((await run(mode, code)).res).toBe(1)
+    expect(factoryControl.constructed).toBe(2)
+  })
+
+  test('TT8c a call whose factory build fails still lets the next idle period release', async () => {
+    fakeClock()
+    factoryControl.failNext = true
+    const mode = 'probe_idle_tt8c'
+    await expect(run(mode, counter(mode, 'TT8c A'))).rejects.toThrow('synthetic wasm load failure')
+    expect((await run(mode, counter(mode, 'TT8c B'))).res).toBe(1)
+    vi.advanceTimersByTime(IDLE + 1)
+    expect(createdEngines[0].global.isClosed()).toBe(true)
+    expect((await run(mode, counter(mode, 'TT8c B'))).res).toBe(1)
+    expect(factoryControl.constructed).toBe(2)
   })
 })

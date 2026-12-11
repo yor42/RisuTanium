@@ -10,6 +10,8 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { resolve } from 'node:path'
+import v8 from 'node:v8'
+import vm from 'node:vm'
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ChatPhaseRecord, ChatPhaseRingHandle } from '../chatPhaseRing'
 
@@ -59,9 +61,64 @@ vi.mock('../memory/hypamemory', () => ({ HypaProcesser: vi.fn() }))
 vi.mock('../request/request', () => ({ requestChatData: vi.fn() }))
 vi.mock('../stableDiff', () => ({ generateAIImage: vi.fn() }))
 
-type MeterGlobal = { __risuLuaMem?: { linearBytes(): Promise<number | null>, release(): Promise<{ closed: number, before: number | null }> } }
+// `constructed` counts finished factory constructions; `module` is a weak reference to the newest factory's module, so
+// the mock itself never keeps a module alive.
+const factoryControl = vi.hoisted(() => ({ constructed: 0, module: undefined as WeakRef<object> | undefined }))
+vi.mock('wasmoon', async (importOriginal) => {
+  const wasmoon = await importOriginal<typeof import('wasmoon')>()
+  class RecordingLuaFactory extends wasmoon.LuaFactory {
+    constructor(...args: ConstructorParameters<typeof wasmoon.LuaFactory>) {
+      super(...args)
+      factoryControl.constructed++
+    }
+
+    async getLuaModule() {
+      const luaWasm = await super.getLuaModule()
+      factoryControl.module = new WeakRef(luaWasm.module)
+      return luaWasm
+    }
+  }
+  return { ...wasmoon, LuaFactory: RecordingLuaFactory }
+})
+
+type MeterGlobal = {
+  __risuLuaMem?: {
+    linearBytes(): Promise<number | null>
+    release(): Promise<{ released: boolean, closed: number, before: number | null }>
+    moduleRef(): Promise<WeakRef<object> | null>
+  }
+}
 
 let runScripted: typeof import('../scriptings').runScripted
+let jsonLua = ''
+
+// The accessors of `globalThis` as the file started, taken after the import and before any run. A sentinel stands for
+// an accessor a release must never touch.
+let baseline = new Map<string | symbol, () => unknown>()
+const SENTINEL = '__tl2G1Sentinel'
+
+function accessorsOfGlobal(): Map<string | symbol, () => unknown> {
+  const accessors = new Map<string | symbol, () => unknown>()
+  for (const key of Reflect.ownKeys(globalThis)) {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, key)
+    if (descriptor?.get && descriptor.configurable) {
+      accessors.set(key, descriptor.get)
+    }
+  }
+  return accessors
+}
+
+// A macrotask poll that works with real timers only; its deadline is a real timer too.
+async function untilReal(cond: () => boolean, ms = 5000): Promise<void> {
+  let expired = false
+  setTimeout(() => { expired = true }, ms)
+  while (!cond()) {
+    if (expired) {
+      throw new Error('untilReal: condition not met in time')
+    }
+    await new Promise<void>((res) => setImmediate(res))
+  }
+}
 
 function run(tag: string, mode: string) {
   return runScripted(`-- ${tag}
@@ -75,9 +132,11 @@ function onStart(id) return 'ok' end`, {
 const meter = () => (globalThis as MeterGlobal).__risuLuaMem!
 
 beforeAll(async () => {
-  const jsonLua = await readFile(resolve(process.cwd(), 'public/lua/json.lua'), 'utf8')
+  jsonLua = await readFile(resolve(process.cwd(), 'public/lua/json.lua'), 'utf8')
   vi.stubGlobal('fetch', vi.fn(async () => new Response(jsonLua, { status: 200 })))
   runScripted = (await import('../scriptings')).runScripted
+  Object.defineProperty(globalThis, SENTINEL, { configurable: true, get: () => 'sentinel' })
+  baseline = accessorsOfGlobal()
 })
 
 describe('Lua memory meter', () => {
@@ -108,6 +167,61 @@ describe('Lua memory meter', () => {
     const entry = ((globalThis as { __risuChatPhases?: { snapshot(): { kind: string, entry?: string, maxMs?: number }[] } }).__risuChatPhases)
       ?.snapshot().find(record => record.entry === 'mode:x')
     expect(entry?.maxMs).toBe(9)
+  })
+})
+
+describe('release and the wasmoon globals (TL-2)', () => {
+  test('G1 a release removes every accessor the build added and leaves the ones that were there', async () => {
+    await run('G1', 'g1')
+    const built = accessorsOfGlobal()
+    const added = [...built].filter(([key, get]) => baseline.get(key) !== get)
+    expect(added.length).toBeGreaterThanOrEqual(100)
+    const released = await meter().release()
+    const after = accessorsOfGlobal()
+    for (const [key] of after) {
+      expect(baseline.has(key), `${String(key)} survived the release`).toBe(true)
+    }
+    for (const [key, get] of baseline) {
+      expect(after.get(key), `${String(key)} lost its getter`).toBe(get)
+    }
+    expect(after.has(SENTINEL)).toBe(true)
+    expect(released.released).toBe(true)
+  })
+
+  test('G2 after a release the module is unreachable', async () => {
+    await meter().release()
+    await run('G2', 'g2')
+    const ref = factoryControl.module!
+    expect(ref.deref() !== undefined).toBe(true)
+    const released = await meter().release()
+    v8.setFlagsFromString('--expose-gc')
+    const gc = vm.runInNewContext('gc') as () => void
+    for (let i = 0; i < 10 && ref.deref() !== undefined; i++) {
+      await new Promise<void>((res) => setImmediate(res))
+      gc()
+    }
+    // A boolean, so a failure never prints the module object (its accessors abort when read).
+    expect(ref.deref() === undefined, 'the module is still reachable').toBe(true)
+    expect(released.released).toBe(true)
+  })
+
+  test('TT7 a release during a factory build declines, and the build stays single-flight', async () => {
+    await meter().release()
+    const c0 = factoryControl.constructed
+    const fetchMock = vi.mocked(fetch)
+    const fetchesBefore = fetchMock.mock.calls.length
+    let resolveHeld!: (response: Response) => void
+    const held = new Promise<Response>((res) => { resolveHeld = res })
+    fetchMock.mockImplementationOnce(() => held)
+    const p = run('TT7 P', 'start')
+    await untilReal(() => fetchMock.mock.calls.length > fetchesBefore)
+    const released = await meter().release()
+    const q = run('TT7 Q', 'start')
+    resolveHeld(new Response(jsonLua, { status: 200 }))
+    const results = [await p, await q]
+    expect(factoryControl.constructed - c0).toBe(1)
+    expect(released.released).toBe(false)
+    expect(results.map((result) => result.res)).toEqual(['ok', 'ok'])
   })
 })
 

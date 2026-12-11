@@ -33,6 +33,7 @@ import { noteLuaCall } from "./chatPhaseRing";
 import { noteEditDisplayCall, noteEditDisplayPass, type EditDisplaySink } from "./editDisplayMeasure";
 import { installLuaTimeCap, runLuaChunk, settleLuaCall, type LuaTimeCap } from "./luaTimeCap";
 import { language } from "../../lang";
+import { captureAddedAccessors, restoreAccessors, type AccessorRecord } from "./luaWasmGlobals";
 let luaFactory:LuaFactory | undefined
 let ScriptingSafeIds = new Set<string>()
 let ScriptingEditDisplayIds = new Set<string>()
@@ -193,6 +194,18 @@ interface ScriptingModeRecord {
 let ScriptingModes = new Map<string, ScriptingModeRecord>()
 let luaFactoryPromise: Promise<void> | null = null;
 
+/**
+ * How long no Lua call may be in flight before `releaseIdleLua` closes every Lua engine and drops the factory, so
+ * the wasm module can be collected. The next Lua call builds a new factory; Lua globals start over as after a reload.
+ */
+export const LUA_IDLE_RELEASE_MS = 5 * 60 * 1000
+// Lua calls between the first statement of the Lua path of `runScripted` and its outermost `finally`. A release
+// proceeds only at 0.
+let luaCallsInFlight = 0
+let luaIdleTimer: ReturnType<typeof setTimeout> | undefined
+// The `globalThis` accessors the current factory's build added or replaced; each getter retains the module.
+let luaFactoryGlobals: AccessorRecord[] = []
+
 export async function runScripted(code:string, arg:{
     char?:character|groupChat|simpleCharacterArgument,
     chat?:Chat
@@ -223,6 +236,10 @@ export async function runScripted(code:string, arg:{
     let stopSending = false
     let lowLevelAccess = arg.lowLevelAccess ?? false
 
+    if(type === 'lua'){
+        luaCallsInFlight++
+    }
+    try {
     if(type === 'lua'){
         await ensureLuaFactory()
     }
@@ -1553,12 +1570,22 @@ export async function runScripted(code:string, arg:{
             stopSending, chat, res
         }
     })
+    } finally {
+        if(type === 'lua'){
+            noteLuaCallExit()
+        }
+    }
 }
 
 async function makeLuaFactory(){
     // The build ships glue.wasm as an app asset; without a URI wasmoon fetches it
     // from unpkg.com in a browser or WebView, so Lua would fail offline.
-    const _luaFactory = new LuaFactory(luaWasmUrl)
+    // The glue's `globalThis` accessors are recorded while the build runs, so a release can remove them.
+    const { value: _luaFactory, records } = await captureAddedAccessors(
+        globalThis,
+        () => new LuaFactory(luaWasmUrl),
+        (factory) => factory.getLuaModule(),
+    )
     async function mountFile(name:string){
         let code = ''
         for(let i = 0; i < 3; i++){
@@ -1575,6 +1602,42 @@ async function makeLuaFactory(){
 
     await mountFile('json.lua')
     luaFactory = _luaFactory
+    luaFactoryGlobals = records
+}
+
+// Runs in the outermost `finally` of every counted Lua call. A countdown already running is restarted, so it measures
+// the time since the last call ended.
+function noteLuaCallExit() {
+    luaCallsInFlight--
+    if (luaCallsInFlight === 0 && luaFactory) {
+        clearTimeout(luaIdleTimer)
+        luaIdleTimer = setTimeout(releaseIdleLua, LUA_IDLE_RELEASE_MS)
+    }
+}
+
+/**
+ * Closes every Lua engine state, drops the factory and removes the `globalThis` accessors its build added, in one
+ * synchronous step, and only while no Lua call is in flight. A call that starts afterwards finds no factory and builds
+ * a new one. It never touches `luaFactoryPromise`, so a build in progress stays single-flight.
+ */
+function releaseIdleLua(): { released: boolean, closed: number } {
+    if (luaCallsInFlight > 0 || !luaFactory) {
+        return { released: false, closed: 0 }
+    }
+    let closed = 0
+    for (const record of ScriptingModes.values()) {
+        for (const state of record.engines.get('lua')?.values() ?? []) {
+            closeEngineState(state)
+            closed++
+        }
+        record.engines.delete('lua')
+    }
+    luaFactory = undefined
+    restoreAccessors(globalThis, luaFactoryGlobals)
+    luaFactoryGlobals = []
+    clearTimeout(luaIdleTimer)
+    luaIdleTimer = undefined
+    return { released: true, closed }
 }
 
 async function ensureLuaFactory() {
@@ -1610,9 +1673,10 @@ function getOrCreateModeRecord(mode: string): ScriptingModeRecord {
 /**
  * The measurement hook of the trigger-Lua wasm memory (#1715). `linearBytes` is the byte length of the shared wasm
  * linear memory the factory's module owns (`null` before the factory exists or after a release); it is the module's own
- * high water, not process memory. `release` closes every engine state under its mode mutex and drops the factory so the
- * module can be collected; the next Lua run builds a new factory. Call it only while no Lua run is in flight: a run
- * that already passed the factory check and then meets the dropped factory throws and leaves its state without an engine.
+ * high water, not process memory. `release` is the idle release (`releaseIdleLua`) run now: it closes every engine state,
+ * drops the factory and its `globalThis` accessors so the module can be collected, and declines while a Lua call is in
+ * flight; the next Lua run builds a new factory. `moduleRef` is a WeakRef to the current factory's module (`null` without
+ * a factory), for checking that a release made it collectable.
  * A measurement build only: the call sits under `MEASURE`
  * and a normal build folds it away.
  */
@@ -1625,21 +1689,16 @@ function installLuaMemoryMeter(target: object = globalThis){
             }
             return (await factory.getLuaModule()).module.HEAPU8.byteLength
         },
-        async release(): Promise<{ closed: number, before: number | null }> {
+        async release(): Promise<{ released: boolean, closed: number, before: number | null }> {
             const before = await meter.linearBytes()
-            let closed = 0
-            for(const record of ScriptingModes.values()){
-                await record.mutex.runExclusive(async () => {
-                    for(const state of record.engines.get('lua')?.values() ?? []){
-                        closeEngineState(state)
-                        closed++
-                    }
-                    record.engines.delete('lua')
-                })
+            return { ...releaseIdleLua(), before }
+        },
+        async moduleRef(): Promise<WeakRef<object> | null> {
+            const factory = luaFactory
+            if(!factory){
+                return null
             }
-            luaFactory = undefined
-            luaFactoryPromise = null
-            return { closed, before }
+            return new WeakRef((await factory.getLuaModule()).module)
         },
     }
     ;(target as { __risuLuaMem?: typeof meter }).__risuLuaMem = meter
