@@ -59,3 +59,8 @@
 -keep class io.github.yor42.risutanium.ImportPickBridge {
     @android.webkit.JavascriptInterface public <methods>;
 }
+
+# The page writes script-call marks into the exit record through this object by name.
+-keep class io.github.yor42.risutanium.ExitMarksBridge {
+    @android.webkit.JavascriptInterface public <methods>;
+}

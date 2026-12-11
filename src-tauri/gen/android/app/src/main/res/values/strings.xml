@@ -6,4 +6,9 @@
     <string name="reply_channel_description">A reply finished in a chat you were not looking at.</string>
     <string name="shortcut_no_pack_short">No theme pack</string>
     <string name="shortcut_no_pack_long">Start without theme pack</string>
+    <string name="shortcut_exit_record_short">Crash record</string>
+    <string name="shortcut_exit_record_long">Crash record</string>
+    <string name="exit_record_title">Crash record</string>
+    <string name="exit_record_copy">Copy</string>
+    <string name="exit_record_copied">Copied</string>
 </resources>

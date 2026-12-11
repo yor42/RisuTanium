@@ -175,6 +175,12 @@ class MainActivity : TauriActivity() {
     AppUpdateService.init(applicationContext)
     AppUpdateService.shared.attach(updateLaunchers)
     AppUpdateService.shared.processStart()
+    // The exit record is diagnostics: it starts before the WebView exists, and a failure in it never blocks the start.
+    try {
+      ExitRecorder.startProcess(applicationContext)
+    } catch (error: Throwable) {
+      Log.w("ExitRecord", "start failed", error)
+    }
     // Every creation, a restored instance included, reads the crash-loop flag before the WebView
     // exists, so no ask of the page can be answered before the session knows it.
     packSafeSession.loadNextStart { lossPrefs().getBoolean(KEY_PACK_FREE_NEXT_START, false) }
@@ -344,6 +350,7 @@ class MainActivity : TauriActivity() {
     ImportPick.capture.newPage()
     // Until the page paints, the WebView shows the loading screen's colour, so no white or black frame appears.
     webView.setBackgroundColor(ContextCompat.getColor(this, R.color.loading_background))
+    webView.addJavascriptInterface(ExitMarksBridge(), "__risuTaniumExitMarks")
     hostListener = null
     if (bridgeMode() == BridgeMode.LISTENER) {
       val listener = HostMessageListener(
@@ -420,6 +427,15 @@ class MainActivity : TauriActivity() {
     }
 
     override fun persist(value: String, crashLoop: Boolean): Boolean = persistLossTimes(lossPrefs(), value, crashLoop)
+
+    override fun recordLoss(
+      didCrash: Boolean,
+      action: RendererLossAction?,
+      crashLoop: Boolean?,
+      foreground: Boolean?,
+      durable: Boolean,
+      okBefore: Boolean
+    ) = ExitRecorder.appendLoss(applicationContext, didCrash, action, crashLoop, foreground, durable, okBefore)
 
     override fun stopKeepAlive() = KeepAliveService.stop(applicationContext)
 

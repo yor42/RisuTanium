@@ -11,4 +11,15 @@
             android:targetPackage="io.github.yor42.risutanium"
             android:targetClass="io.github.yor42.risutanium.PackSafeLaunchActivity" />
     </shortcut>
+    <shortcut
+        android:shortcutId="crash_record"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_exit_record"
+        android:shortcutShortLabel="@string/shortcut_exit_record_short"
+        android:shortcutLongLabel="@string/shortcut_exit_record_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="io.github.yor42.risutanium"
+            android:targetClass="io.github.yor42.risutanium.ExitRecordActivity" />
+    </shortcut>
 </shortcuts>
