@@ -14,6 +14,7 @@
     import { charGridOpen } from './ts/charGridOpen';
     import { leaveStudio } from './ts/studio/studioBack.svelte';
     import { backCloseHandler, registerBackHandler } from './ts/backHandlers';
+    import { registerChatLeaveBack } from './ts/chatLeaveBack';
     import { get } from 'svelte/store';
     import { showRealmInfoStore } from './ts/characterCards';
     import { getDatabase, setDatabase } from './ts/storage/database.svelte';
@@ -134,6 +135,9 @@
     const loadCustomSidebarConfig = lazySurface(() => import('./lib/Others/CustomSidebarConfig.svelte'), () => { customSideBarConfigDialogStore.open = false })
     // The legal notice has no surface to fall back to; the report is the usable result, and a reload retries.
     const loadLegal = lazySurface(() => import('./lib/Others/Legal.svelte'), () => {})
+
+    // Script-level on purpose: it must register before any child, so every surface sits above it.
+    registerChatLeaveBack()
 
     // While the flag is set the visit can be left with Back before the lazy chunk has mounted and registered
     // Studio's own layers. The bridge ends the visit as Studio's top layer does. It registers when the flag
