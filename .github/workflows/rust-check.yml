@@ -1,7 +1,9 @@
 name: Rust check
 
 # Compiles and tests the Tauri backend on Linux. Runs only when src-tauri changes,
-# weekly (Cargo.lock is not tracked, so dependency drift shows up here), or on demand.
+# weekly, or on demand. Cargo.lock is tracked: the build steps run with --locked, so a
+# Cargo.toml change without its regenerated lock fails here. The weekly run also lists
+# the newer compatible crate versions the lock holds back (drift probe, report only).
 on:
   push:
     branches: [main]
@@ -71,16 +73,16 @@ jobs:
 
       - name: cargo check
         working-directory: src-tauri
-        run: cargo check --all-targets
+        run: cargo check --all-targets --locked
 
       - name: cargo test
         working-directory: src-tauri
-        run: cargo test --lib
+        run: cargo test --lib --locked
 
       # The allocation rows measure one process-wide peak, so they run one at a time.
       - name: cargo test avatar preview allocations
         working-directory: src-tauri
-        run: cargo test --test avatar_preview_alloc -- --test-threads=1
+        run: cargo test --test avatar_preview_alloc --locked -- --test-threads=1
 
       # The avatar preview's peak prediction assumes jpeg-decoder's rayon worker (rows are
       # handled synchronously, no detached threads or unbounded queue). If the feature is
@@ -97,3 +99,13 @@ jobs:
         working-directory: src-tauri
         continue-on-error: true
         run: cargo clippy --all-targets
+
+      # Drift probe, not an advisory check: it lists the newer compatible crate versions
+      # that the tracked lock holds back, in the run summary. Nothing is written to the lock.
+      - name: Dependency drift probe (report only)
+        if: github.event_name == 'schedule'
+        working-directory: src-tauri
+        continue-on-error: true
+        run: |
+          echo "### Crates the tracked Cargo.lock holds back (drift probe, not an advisory check)" >> "$GITHUB_STEP_SUMMARY"
+          cargo update --dry-run 2>&1 | grep -E '^\s*(Updating|Adding|Removing|Locking) ' >> "$GITHUB_STEP_SUMMARY" || true

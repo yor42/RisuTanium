@@ -4,7 +4,7 @@ Read only the part needed by the task. Source and resolved dependencies override
 
 ## Architecture and entry points
 
-RisuAI is a cross-platform AI chat application: Svelte 5/TypeScript frontend, Tauri 2/Rust desktop and Android backend, Vite/Tailwind tooling and pnpm. The self-hosted server lives in `server/node/`. Check [package.json](../../package.json), [Cargo.toml](../../src-tauri/Cargo.toml), the actual build's `src-tauri/Cargo.lock` and relevant installed sources before version-specific claims. Cargo minimum/range specifications do not pin the resolution, and the lock is gitignored.
+RisuAI is a cross-platform AI chat application: Svelte 5/TypeScript frontend, Tauri 2/Rust desktop and Android backend, Vite/Tailwind tooling and pnpm. The self-hosted server lives in `server/node/`. Check [package.json](../../package.json), [Cargo.toml](../../src-tauri/Cargo.toml), the tracked `src-tauri/Cargo.lock` and relevant installed sources before version-specific claims. Cargo minimum/range specifications do not pin the resolution; the lock does (tracked since #1830, MC-10718), and a PR that changes `Cargo.toml` dependencies commits the regenerated lock or `rust-check --locked` fails. `node util/checkVersionAgreement.mjs` (run in CI's `check` job) asserts that `package.json`, `tauri.conf.json`, `Cargo.toml`, the lock's `risuai` entry, `appVer` and `version.json` name one version, and that `version.json`'s suffix equals `appSubVer`.
 
 | Question | Authoritative source / entry point |
 |---|---|

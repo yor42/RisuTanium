@@ -50,8 +50,6 @@ dist.zip
 /server/node/ssl/certificate
 
 
-# Due to Cargo.lock makes the project build fail, we ignore it
-Cargo.lock
 # Third-party community plugin bundles kept locally as investigation evidence.
 # Not ours to redistribute: this fork's origin is a public repo, and committing a
 # community plugin here would republish it. Read them in the working tree; never

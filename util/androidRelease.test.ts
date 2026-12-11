@@ -79,6 +79,9 @@ describe('G-5: the version rule', () => {
     const result = releaseVersion(confText, contractText)
     expect(result.code).toBe(Number(result.version.split('.')[0]) * 1000000 + Number(result.version.split('.')[1]) * 1000 + Number(result.version.split('.')[2]))
   })
+  test('the real configuration is above the installed MVP version code 1000, so an install over it is an upgrade', () => {
+    expect(releaseVersion(confText, contractText).code).toBeGreaterThan(1000)
+  })
 })
 
 // ---------------------------------------------------------------- guard CLI against a mock API (G-1..G-4)

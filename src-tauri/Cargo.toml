@@ -1,6 +1,6 @@
 [package]
 name = "risuai"
-version = "0.1.0"
+version = "0.1.1"
 description = "Risutanium (RisuTanium), a fork of RisuAI"
 authors = ["yor42"]
 license = ""
@@ -26,8 +26,8 @@ futures = "0.3.30"
 url = "2.2"
 uuid = { version = "1.9.1", features = [ "v4" ] }
 # Every crate with an npm counterpart stays on that package's major.minor (tilde
-# range): the Tauri CLI refuses to build when the two differ, and Cargo.lock is
-# not tracked, so a caret range would pull a newer minor on a fresh checkout.
+# range): the Tauri CLI refuses to build when the two differ, and a lock refresh
+# must stay inside them, so a caret range would let a refresh pull a newer minor.
 tauri-plugin-fs = "~2.6.0"
 tauri-plugin-os = "~2.4.0"
 tauri-plugin-dialog = "~2.8.1"
@@ -36,7 +36,7 @@ tauri-plugin-shell = "~2.4.0"
 tauri-plugin-opener = "2.7.3"
 tauri-plugin-http = "~2.8.0"
 # Native avatar preview (avatar_preview module). Direct crates are pinned; the
-# transitive inflate and rayon crates float until Cargo.lock is tracked.
+# transitive inflate and rayon crates are held by the tracked Cargo.lock.
 png = "=0.18.1"
 jpeg-decoder = { version = "=0.3.2", default-features = false, features = ["platform_independent", "rayon"] }
 # SHA-256 of a natively filled asset (native_asset, #1145): runtime-dispatched

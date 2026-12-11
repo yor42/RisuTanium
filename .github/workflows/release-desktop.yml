@@ -24,8 +24,9 @@ name: Desktop draft release
 # collide with an existing release; nothing is ever deleted or overwritten, a conflict prints the commands for you.
 # The signed APK artifact lasts 3 days here: "Re-run failed jobs" after that fails at the download, so run everything again.
 #
-# Cargo.lock is untracked (as upstream has it), so each build resolves its own crate versions. Every build therefore
-# uploads the lock it resolved as a workflow artifact (cargo-lock-<target>, cargo-lock-android-all), and attach-locks
+# Cargo.lock is tracked, but these builds do not pass --locked, so cargo could still rewrite it if Cargo.toml and the
+# lock disagreed (rust-check's --locked run catches that on the PR). Every build therefore uploads the lock it used as a
+# workflow artifact (cargo-lock-<target>, cargo-lock-android-all), and attach-locks
 # attaches them all to the draft as Cargo.lock-<target> and Cargo.lock-android-all (MC-4410). The security-relevant
 # resolved versions (tauri, tauri-plugin-fs, tauri-plugin-dialog, wry, url) of a release are read from those files.
 # attach-locks runs last, after the six builds (and the Android attach when includeAndroid is on) all succeeded, and
