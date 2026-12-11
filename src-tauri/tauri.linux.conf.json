@@ -1,6 +1,7 @@
 {
   "bundle": {
     "linux": {
+      "appimage": {"files": {"/usr/share/mime/packages/risutanium.xml": "risutanium-mime.xml"}},
       "deb": {"files": {"/usr/share/mime/packages/risutanium.xml": "risutanium-mime.xml"}},
       "rpm": {"files": {"/usr/share/mime/packages/risutanium.xml": "risutanium-mime.xml"}}
     },
