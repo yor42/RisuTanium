@@ -30,7 +30,7 @@ env:
 
 jobs:
   bundle:
-    name: Bundle a Linux deb
+    name: Bundle a Linux deb and AppImage
     runs-on: ubuntu-latest
     timeout-minutes: 40
 
@@ -62,6 +62,22 @@ jobs:
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
-      # --bundles deb replaces bundle.targets for this run; the AppImage tool download is the flaky part.
-      - name: Build the deb bundle
-        run: pnpm tauri build --config src-tauri/tauri.test-build.conf.json --bundles deb
+      # --bundles replaces bundle.targets for this run. The AppImage tool download is the flaky part,
+      # but the AppImage must carry the MIME XML (issue 1850), so it is built here too.
+      - name: Build the deb and AppImage bundles
+        run: pnpm tauri build --config src-tauri/tauri.test-build.conf.json --bundles deb,appimage
+
+      # The deb and the AppImage must both ship the shared-mime-info file that maps the four
+      # extensions to their types. --appimage-extract needs no FUSE.
+      - name: Check the MIME XML in the bundles
+        run: |
+          bundle=src-tauri/target/release/bundle
+          listing=$(dpkg-deb -c "$bundle"/deb/*.deb)
+          grep -q 'usr/share/mime/packages/risutanium.xml' <<< "$listing"
+          appimage=$(realpath "$bundle"/appimage/*.AppImage)
+          chmod +x "$appimage"
+          mkdir "$RUNNER_TEMP/extract"
+          (cd "$RUNNER_TEMP/extract" && "$appimage" --appimage-extract >/dev/null)
+          xml="$RUNNER_TEMP/extract/squashfs-root/usr/share/mime/packages/risutanium.xml"
+          test -f "$xml"
+          for ext in risum risup charx byaf; do grep -q "\*\.$ext" "$xml"; done

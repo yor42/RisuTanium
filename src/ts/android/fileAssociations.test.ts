@@ -124,7 +124,7 @@ describe('the platform files', () => {
     })
 
     // The desktop entry only lists a type; the shipped XML is what makes the file manager map the extension to it.
-    test('the Linux MIME XML defines every custom type and glob, and deb and rpm install it', () => {
+    test('the Linux MIME XML defines every custom type and glob, and deb, rpm and the AppImage carry it', () => {
         const xml = readFileSync(tauriDir('risutanium-mime.xml'), 'utf8')
         const linux = effectiveAssociations('tauri.linux.conf.json')
         for (const ext of ['risum', 'risup', 'charx', 'byaf']) {
@@ -134,7 +134,7 @@ describe('the platform files', () => {
             expect(xml, ext).toContain('<glob pattern="*.' + ext + '"/>')
         }
         const bundle = JSON.parse(readFileSync(tauriDir('tauri.linux.conf.json'), 'utf8')).bundle.linux
-        for (const kind of ['deb', 'rpm']) {
+        for (const kind of ['deb', 'rpm', 'appimage']) {
             expect(bundle[kind].files['/usr/share/mime/packages/risutanium.xml'], kind).toBe('risutanium-mime.xml')
         }
     })
