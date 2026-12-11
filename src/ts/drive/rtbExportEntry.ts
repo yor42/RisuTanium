@@ -145,7 +145,10 @@ async function liveSavedVectors(): Promise<SavedVectorsSummary> {
 
 /** The confirm text: the fixed question, then, when search vectors are saved, how many chats and about how much they add. */
 export function rtbConfirmText(vectors: SavedVectorsSummary): string {
-    const base = language.rtbExportConfirm(language.saveBackupLocal)
+    // A .rtb carries saved Utility and Hybrid conversations, including quoted file text; this confirm is the only notice the classic button gives before saving.
+    const base = `${language.rtbExportConfirm(language.saveBackupLocal)}
+
+${language.settingsShellDataScopeFullRtbHint}`
     if (vectors.chats <= 0) {
         return base
     }

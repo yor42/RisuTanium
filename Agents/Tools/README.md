@@ -21,6 +21,15 @@ Generates deterministic RisuAI save data at four sizes and measures the cost of
   It is not collected by `pnpm test`. Its matching reply source is `device/mock-openai.mjs --reply-bytes`.
 - **Tiny-asset .bin (#1154 N1).** `node Agents/Tools/save-gen/synth-bin-gen.mjs --out <path outside the repo> --scale assets-only --assets 150000 --asset-bytes 2048-6144 --seed 1337` writes 150,000 additional assets of 2 to 6 KiB (one number after `--asset-bytes` is a fixed size, minimum 256) next to a 20-character database and nothing else; the same seed gives the same file, and `--assets` / `--asset-bytes` also override any other scale. Its test: `pnpm vitest run Agents/Tools/save-gen/synth-bin-gen.assets.test.mjs`.
 
+### Utility-conversation `.rtb` fixtures (#1266, device row D7 / T22)
+
+`utility-conversations-rtb.harness.ts` writes a real, restorable `.rtb` (the real encoder, `runRtbExportGuarded` writer and restore plan) holding many saved Utility and Hybrid conversations, for "Load Backup Locally" on a device. It generates only when `RTB_GENERATE=1`, only under a fresh `rtb-utility-conv-*` directory in the OS temp folder (printed), with one `<tier>/utility-conversations-<tier>.rtb` and `manifest.json` (tier, count, turns, bytes, seed, SHA-256, generator commit) per tier. Each file is read back with `verifyRtb` and `planRestore` and every turn text is compared. Tiers: `default` (200 x 8 x 62 KiB, default limits), `2x` (400, every limit doubled in `utilityHistoryLimits`), `5000` (5000 x 4 x 5000 B, count limit raised to 5000). Same seed gives the same SHA-256. Parameters: `RTB_TIER` (`default`, `2x`, `5000`, `all`, comma list), `RTB_CONVERSATIONS`, `RTB_TURNS`, `RTB_TURN_BYTES`, `RTB_SEED`, `RTB_MODE_MIX` (`utility=1,hybrid=1`), `RTB_DETERMINISM=1`. See the file header.
+
+```
+$env:RTB_GENERATE = '1'; $env:RTB_TIER = 'all'; $env:NODE_OPTIONS = '--max-old-space-size=8192'
+node node_modules/vitest/vitest.mjs run --config Agents/Tools/vitest.harness.config.ts Agents/Tools/save-gen/utility-conversations-rtb.harness.ts
+```
+
 ### Running it
 
 ```
