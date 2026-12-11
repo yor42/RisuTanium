@@ -490,7 +490,8 @@ describe('the bytes of a stub unit entry', () => {
             }
             expect(seen.sort()).toEqual([...stubIds].sort())
             if (worker !== null) {
-                expect(worker.posted.length).toBe(stubIds.length)
+                // One pack post per stub character; the export's gzip job spawns the same fake and is not counted here.
+                expect(worker.postedTo('stubPackWorker')).toBe(stubIds.length)
             }
         } finally {
             restore?.()

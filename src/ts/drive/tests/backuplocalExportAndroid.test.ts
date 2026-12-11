@@ -671,6 +671,8 @@ describe('the export phases', () => {
     const LAST_FIXED = [
         'export inlays done',
         'export cold payloads done',
+        // The test environment has no Worker, so the database entry is gzipped on the calling thread.
+        'export database gzip via=main reason=no-worker',
         'export database encoded',
         'export stub and late payloads done',
         'export database written',
@@ -691,7 +693,8 @@ describe('the export phases', () => {
         expect(recorded.find((phase) => phase.startsWith('export cold collected'))).toContain('stubChars=')
         expect(recorded.find((phase) => phase.startsWith('export closed'))).toContain('writeCalls=')
         expect(recorded.find((phase) => phase.startsWith('export closed'))).toContain('appendSynced=')
-        const phases = recorded.map((phase) => phase.replace(/ (?:stubChars|writeCalls)=.*$/, ''))
+        expect(recorded.find((phase) => phase.startsWith('export database gzip'))).toMatch(/ rawBytes=\d+ compressed=\d+ batches=0 waitMs=\d+$/)
+        const phases = recorded.map((phase) => phase.replace(/ (?:stubChars|writeCalls|rawBytes)=.*$/, ''))
         expect(phases).toEqual([
             ...FIRST_FIXED,
             `export listed, ${small.length + 1} assets`,
