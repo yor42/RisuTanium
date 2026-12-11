@@ -471,6 +471,7 @@ const FOLDER_MENU = [
     language.renameFolder,
     language.changeFolderColor,
     language.changeFolderImage,
+    language.charBulkExportMenu,
     language.ungroupFolder,
     language.deleteFolder,
     language.cancel,
@@ -485,9 +486,10 @@ const CANCEL = language.cancel
 const RENAME = '0'
 const COLOUR = '1'
 const PICTURE = '2'
-const UNGROUP = '3'
-const DELETE = '4'
-const CANCEL_TOP = '5'
+const FOLDER_EXPORT = '3'
+const UNGROUP = '4'
+const DELETE = '5'
+const CANCEL_TOP = '6'
 const BLUE = '2'
 
 const file = new File([new Uint8Array([1, 2, 3])], 'p.png')

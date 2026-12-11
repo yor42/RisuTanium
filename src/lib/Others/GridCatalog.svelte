@@ -1037,6 +1037,7 @@
                     write()
                     repickKeptFolders(kept)
                 },
+                exportFolder: exportPicked,
             })
         } finally {
             if (!released) {

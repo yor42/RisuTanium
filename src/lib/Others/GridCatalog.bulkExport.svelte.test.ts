@@ -410,6 +410,49 @@ describe('Grid bulk Export', () => {
         })
     })
 
+    test('(N) #1710 a lone folder opens the folder menu with Export between Change picture and Ungroup; its members become the entries and the pick is cleared', async () => {
+        fixture()
+        await withMounted(async (target) => {
+            await enter(target)
+            await tap(target, 'F1')
+            contextMenu(folderTile(target, 'F1')!)
+            await settle()
+            expect(menus[0]).toEqual([
+                language.renameFolder,
+                language.changeFolderColor,
+                language.changeFolderImage,
+                EXPORT,
+                language.ungroupFolder,
+                language.deleteFolder,
+                CANCEL,
+            ])
+            await answer('3')
+            await answer('3')
+            await vi.waitFor(() => expect(exportState.closed).toBe(true))
+            const files = unzipSync(zipBytes())
+            const ids = Object.keys(files).map((name) => (JSON.parse(new TextDecoder().decode(files[name])) as { chaId: string }).chaId).sort()
+            expect(ids).toEqual(['C', 'K'])
+            await settle()
+            expect(picked(target)).toBe(0)
+            expect(isEditing(target)).toBe(true)
+        })
+    })
+
+    test('(G) a dismissed format dialog from the folder menu writes nothing and keeps the folder picked', async () => {
+        fixture()
+        await withMounted(async (target) => {
+            await enter(target)
+            await tap(target, 'F1')
+            contextMenu(folderTile(target, 'F1')!)
+            await settle()
+            await answer('3')
+            await answer(ALERT_SELECT_CANCEL)
+            await settle()
+            expect(exportState.chunks).toHaveLength(0)
+            expect(picked(target)).toBe(1)
+        })
+    })
+
     test('(G) a dismissed format dialog writes nothing and keeps the picks', async () => {
         fixture()
         await withMounted(async (target) => {
