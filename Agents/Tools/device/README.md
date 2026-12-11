@@ -407,6 +407,28 @@ line on stderr and no DROP line, so a refusal never reads as `app`. `-ChromePid`
   a real sanitised phone 2 capture; a different phone or Android release may print other labels, which the parser reports as
   `null` instead of guessing.
 
+### Heap source for MEASURE probes and device rows (#1760)
+
+`performance.memory.usedJSHeapSize` is **not** a heap source on the Note 9s: it reads 21,700,000 at idle and after every
+allocation or release (proved again on phone 2, WebView 156.0.8078.47). Use these instead, in this order:
+
+1. **JS heap: `heap-read.mjs` over the CDP forward** (`Runtime.getHeapUsage`). It follows V8 allocation (300,000 small
+   objects moved `usedSize` from 13.8 MB to 26.5 MB, +12.7 MB) and reads the renderer's own heap. Read-to-read noise is about 0.1 MB (13.26 to
+   13.34 MB over five reads after a collection; 13.79 and 13.82 MB for two reads before one); `--gc` first (`HeapProfiler.collectGarbage`) removes garbage and gives the retained
+   size, which is the comparable figure between runs. It does not see ArrayBuffer or other off-heap memory.
+2. **Whole-renderer memory: `meminfo-snapshot.ps1`, the `sandbox` block** (`dumpsys meminfo`, owned WebView sandbox pid,
+   `totalPssKb`). JS, ArrayBuffer and renderer native memory land in its `privateOtherKb` and `totalPssKb`, not in its `javaHeapKb` row, which stayed near 1 MB (50 MiB of ArrayBuffers moved sandbox PSS by
+   about 43 MB; the `app` block did not move). Noise is large: three settled reads 5 s apart gave 152.3, 138.2 and 138.3 MB, so take
+   the median of at least three and compare differences above about 15 MB only. Use `pss-sampler.ps1` for a peak during a run.
+3. Row recipe: forward once (`forward --no-rebind tcp:<own port> localabstract:webview_devtools_remote_<app pid>`, guard form
+   already allowed on the two Note 9s), then `node Agents\Tools\device\heap-read.mjs <port> --label <text> [--gc]` before, after
+   and, for a retained-size claim, after `--gc`; `meminfo-snapshot.ps1 -Serial <serial> -Label <text> -GuardLog <run>\adb-commands.log`
+   beside it. A row that owes a "peak heap" reports the heap-read peak of its own samples plus the sandbox PSS peak, and names
+   both. Do not read during a frame run; `heap-read.mjs` is a few ms but the PSS dump is not.
+4. Not usable here: `/proc/<pid>/smaps_rollup` (the guard allows `oom_score_adj`, `cgroup` and `stat` under `/proc` only; a guard
+   change is not part of this item), `performance.measureUserAgentSpecificMemory` (needs cross-origin isolation; the app's headers
+   are not changed for a probe), `performance.memory` (constant, above). Evidence: `Agents/Findings-2026-12-11-1760-heap-source.md`.
+
 ### snapshot.ps1 and restore-snapshot.ps1
 
 `snapshot.ps1`: `-OutDir`, `-Id` (both required), `-Profile test`, `-SnapshotRoot` (default `<ScratchRoot>\device-snapshots`),
