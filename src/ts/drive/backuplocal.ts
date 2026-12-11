@@ -10,8 +10,9 @@ import { isAppInitiatedReload } from "../reloadGuard";
 import { isNodeServer, isTauri } from "src/ts/platform"
 import { backupNoticeHeader, downloadNotice } from "../exportNotice";
 import type { StreamedRisuSave } from "../storage/risuSave";
-import { awaitDatabaseGzip, startDatabaseGzip, type GzipFreezeWatch } from "./exportGzipClient";
-import { writeRisuSaveV0 } from "../storage/risuSaveV0";
+import { startDatabaseGzip, type GzipFreezeWatch } from "./exportGzipClient";
+import { planRisuSaveV0 } from "../storage/risuSaveV0";
+import { startV0Gzip } from "./exportV0GzipClient";
 import { assertNoModuleStubs } from "../storage/moduleStub";
 import { translateTaskParameters, type TaskParameterLeaveOut } from "../storage/taskParameterModes";
 import { assertNoForeignModuleStubs, snapshotModuleList } from "./exportModules";
@@ -121,15 +122,15 @@ async function encodeDatabaseWithLateColdStorage(db: Database, cold: BackupColdS
     // to the same bytes as a tree without the field.
     const kvBlocks = db.upstreamKvBlocks
     delete dbWithoutAccount.upstreamKvBlocks
-    // The V0 form is one buffer, written as before. The streamed form is gzipped by a worker while the late collection
-    // below runs; the job holds exact copies of the encoded pieces, so the tree may change after this call returns.
-    const encoded = typeof kvBlocks === 'object' && kvBlocks !== null && Object.keys(kvBlocks).length > 0
-        ? writeRisuSaveV0(dbWithoutAccount, kvBlocks)
-        : startDatabaseGzip(dbWithoutAccount, { disabled: MEASURE && exportGzipOnMainKnob(), freeze: exportGzipFreezeWatch() })
-    const job = encoded instanceof Uint8Array ? null : encoded
+    // Both forms plan or encode synchronously and keep exact copies, then gzip on a worker while the late collection below
+    // runs, so the tree may change after this call returns. The V0 form (upstream's block format) gzips each block.
+    const gzipOptions = { disabled: MEASURE && exportGzipOnMainKnob(), freeze: exportGzipFreezeWatch() }
+    const job = typeof kvBlocks === 'object' && kvBlocks !== null && Object.keys(kvBlocks).length > 0
+        ? startV0Gzip(planRisuSaveV0(dbWithoutAccount, kvBlocks), gzipOptions)
+        : startDatabaseGzip(dbWithoutAccount, gzipOptions)
     // From here on every exit, a throw or a cancel included, ends the job: a worker never outlives the export.
     try {
-        cancel.onCancel(() => job?.abort())
+        cancel.onCancel(() => job.abort())
         const stubPayloads = stubEntriesInTree(dbWithoutAccount.characters, cold.stubEntries)
         // An entity the first collection could not read stays a stub in the copy; the late collection does not read it again.
         // A minted uuid names an entry this export writes, never a unit of the page's store.
@@ -143,14 +144,18 @@ async function encodeDatabaseWithLateColdStorage(db: Database, cold: BackupColdS
         const lateChats = lateForkOnlyChats([...omittedChatData, ...(late.omittedChatData ?? [])], confirmedForkOnly)
         const lateAlternatives = lateChats.alternatives
         const lateForkChatData = lateChats.other.map((chat) => forkChatDataLine(chat.text, chat.kinds))
-        const dbData = encoded instanceof Uint8Array ? encoded : await awaitDatabaseGzip(encoded, cancel, onPendingWait)
-        if (MEASURE && job !== null) {
+        if (onPendingWait && job.pending()) {
+            onPendingWait()
+        }
+        const gzipped: Promise<{ data: Uint8Array | StreamedRisuSave }> = job.result()
+        const dbData = (await cancel.race(gzipped)).data
+        if (MEASURE) {
             const gzip = await job.result()
-            noteImportPhase(`export database gzip via=${gzip.via}${gzip.reason === undefined ? '' : ` reason=${gzip.reason}`} rawBytes=${gzip.rawBytes} compressed=${gzip.data.length} batches=${gzip.batches} waitMs=${gzip.waitMs}`)
+            noteImportPhase(`export database gzip via=${gzip.via}${gzip.reason === undefined ? '' : ` reason=${gzip.reason}`} rawBytes=${gzip.rawBytes} compressed=${gzip.data.length}${'batches' in gzip ? ` batches=${gzip.batches} waitMs=${gzip.waitMs}` : ''}`)
         }
         return { dbData, late, repairNotice, stubPayloads, lateAlternatives, lateForkChatData, lateConnectionKeys: omittedConnectionKeys }
     } catch (e) {
-        job?.abort()
+        job.abort()
         throw e
     }
 }

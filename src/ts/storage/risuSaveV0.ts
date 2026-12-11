@@ -55,6 +55,24 @@ interface PlannedBlock {
     gzip: boolean;
 }
 
+/** One block of a plan: its framing fields and the UTF-8 JSON bytes that are gzipped when `gzip` is set. */
+export interface V0Block {
+    type: number;
+    name: string;
+    gzip: boolean;
+    raw: Uint8Array;
+}
+
+/** The blocks of a save in write order, each still uncompressed. Building one is the only step that reads the tree. */
+export interface V0Plan {
+    blocks: V0Block[];
+}
+
+/** The gzip of one block's JSON. Every route (worker, main thread, `writeRisuSaveV0`) must use exactly this call. */
+export function gzipV0Block(raw: Uint8Array): Uint8Array {
+    return gzipSync(raw, { mtime: 0 });
+}
+
 function concat(parts: Uint8Array[]): Uint8Array {
     let total = 0;
     for (const part of parts) {
@@ -77,13 +95,8 @@ function jsonOf(value: unknown, what: string): string {
     return json;
 }
 
-function frame(block: PlannedBlock): Uint8Array {
+function frame(block: V0Block, data: Uint8Array): Uint8Array {
     const name = utf8.encode(block.name);
-    if (name.length > MAX_NAME_BYTES) {
-        throw new Error(`block name "${block.name}" does not fit the one-byte name length`);
-    }
-    const raw = utf8.encode(block.json);
-    const data = block.gzip ? gzipSync(raw, { mtime: 0 }) : raw;
     if (data.length > MAX_DATA_BYTES) {
         throw new Error(`block "${block.name}" does not fit the four-byte data length`);
     }
@@ -94,6 +107,37 @@ function frame(block: PlannedBlock): Uint8Array {
     head.set(name, 3);
     new DataView(head.buffer).setUint32(3 + name.length, data.length, true);
     return concat([head, data]);
+}
+
+function toBlock(block: PlannedBlock): V0Block {
+    if (utf8.encode(block.name).length > MAX_NAME_BYTES) {
+        throw new Error(`block name "${block.name}" does not fit the one-byte name length`);
+    }
+    return { type: block.type, name: block.name, gzip: block.gzip, raw: utf8.encode(block.json) };
+}
+
+/** The raw JSON of the blocks that are gzipped, in write order; `assembleRisuSaveV0` takes their gzips in the same order. */
+export function v0GzipInputs(plan: V0Plan): Uint8Array[] {
+    return plan.blocks.filter((block) => block.gzip).map((block) => block.raw);
+}
+
+/** Frames the plan; `gzipped[i]` is the gzip of the i-th entry of `v0GzipInputs(plan)`. */
+export function assembleRisuSaveV0(plan: V0Plan, gzipped: readonly Uint8Array[]): Uint8Array {
+    let next = 0;
+    const framed = plan.blocks.map((block) => {
+        if (!block.gzip) {
+            return frame(block, block.raw);
+        }
+        const data = gzipped[next++];
+        if (data === undefined) {
+            throw new Error("a gzipped block is missing");
+        }
+        return frame(block, data);
+    });
+    if (next !== gzipped.length) {
+        throw new Error("more gzipped blocks than gzip blocks in the plan");
+    }
+    return concat([HEADER_BYTES, ...framed]);
 }
 
 /**
@@ -107,7 +151,7 @@ function frame(block: PlannedBlock): Uint8Array {
  * and no directory entry. The root block holds every other top-level key and a
  * `__directory` naming exactly the non-root blocks written, once each.
  */
-export function writeRisuSaveV0(db: object, kv: Readonly<Record<string, unknown>>): Uint8Array {
+export function planRisuSaveV0(db: object, kv: Readonly<Record<string, unknown>>): V0Plan {
     const tree = db as Record<string, unknown>;
     assertNoModuleStubs(tree.modules, "writeRisuSaveV0");
     const planned: PlannedBlock[] = [];
@@ -162,9 +206,16 @@ export function writeRisuSaveV0(db: object, kv: Readonly<Record<string, unknown>
     }
     root.__directory = [...kindOfName.keys()];
 
-    return concat([
-        HEADER_BYTES,
-        ...planned.map(frame),
-        frame({ type: BLOCK_TYPE.root, name: "root", kind: "root", json: jsonOf(root, "the root block"), gzip: false }),
-    ]);
+    return {
+        blocks: [
+            ...planned.map(toBlock),
+            toBlock({ type: BLOCK_TYPE.root, name: "root", kind: "root", json: jsonOf(root, "the root block"), gzip: false }),
+        ],
+    };
+}
+
+/** Plans and gzips on the calling thread. The export's worker route plans the same way and gzips the same inputs elsewhere. */
+export function writeRisuSaveV0(db: object, kv: Readonly<Record<string, unknown>>): Uint8Array {
+    const plan = planRisuSaveV0(db, kv);
+    return assembleRisuSaveV0(plan, v0GzipInputs(plan).map(gzipV0Block));
 }
