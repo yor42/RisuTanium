@@ -11,6 +11,9 @@ export const STAGE_HEADER_BYTES = 32
 /** The largest body one frame carries: the chunk size of `write_chunk`. */
 export const STAGE_MAX_BODY_BYTES = 8 * 1024 * 1024
 
+/** The most body bytes one streamed write frame carries; the probe frame has a body of this size. */
+export const STAGE_FRAME_BYTES = 4 * 1024 * 1024
+
 const MAX_SEQ = 0xFFFFFFFF
 const ID_PATTERN = /^[0-9a-f]{16}$/
 
@@ -38,6 +41,23 @@ export function encodeStageFrame(seq: number, id: string, offset: number, piece:
     view.setUint32(24, piece.byteLength, true)
     view.setUint32(28, seq, true)
     bytes.set(piece, STAGE_HEADER_BYTES)
+    return buffer
+}
+
+/**
+ * The probe frame: a header with version 2 and a zero body of `STAGE_FRAME_BYTES`, one allocation. Rust refuses the
+ * version at the header, before any reserve, and answers (seq, -3): that answer proves the channel carries a frame of
+ * this size, and stages nothing.
+ */
+export function encodeStageProbeFrame(seq: number): ArrayBuffer {
+    if (!Number.isInteger(seq) || seq < 1 || seq > MAX_SEQ) {
+        throw new RangeError('stage seq must be an integer from 1 to 2^32-1')
+    }
+    const buffer = new ArrayBuffer(STAGE_HEADER_BYTES + STAGE_FRAME_BYTES)
+    const view = new DataView(buffer)
+    new Uint8Array(buffer).set([0x52, 0x53, 0x54, 0x47, 2, 0, 0, 0], 0)
+    view.setUint32(24, STAGE_FRAME_BYTES, true)
+    view.setUint32(28, seq, true)
     return buffer
 }
 

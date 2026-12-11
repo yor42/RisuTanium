@@ -4,6 +4,27 @@ import type { NativeFillRequest, NativeFillResult, NativeFillTimings } from './s
 import { StoreInvalidKeyError } from './store/errors'
 import { tauriAddressableViolation, tauriCreatableViolation } from './store/keyRules'
 import { MEASURE } from '../process/memory/measureFlag'
+import { encodeStageFrame, STAGE_HEADER_BYTES } from '../android/stageFrame'
+import {
+    acquireSlot,
+    binaryCandidate,
+    binaryUsable,
+    isStageFault,
+    kickProbeIfUnknown,
+    latchBinary,
+    nextStageSeq,
+    orphanSlot,
+    postStageFrame,
+    releaseSlot,
+    stageError,
+    stageFrameBytes,
+    stageObserver,
+    STAGE_POST_STATUS,
+    STAGE_TIMEOUT_STATUS,
+    type AckResult,
+    type AckWait,
+    type StageSlot,
+} from '../android/stageWriter'
 
 /**
  * Byte transport between the page and the Rust side for files that do not fit
@@ -328,11 +349,36 @@ export interface ChunkedWriterOptions {
     chunkBytes?: number
 }
 
-/** One chunk waiting to be sent: its bytes, or (base64 path) its encoding with the bytes let go. */
+/** One chunk waiting to be sent: its bytes, or (base64 path) its encoding with the bytes let go, or (binary path) its frames. */
 interface HeldChunk {
     length: number
     piece: Uint8Array | null
     encoded: string | null
+    /** A framed chunk: every frame is encoded at hold, as a copy of the caller's bytes. */
+    frames: HeldFrame[] | null
+}
+
+/** One frame of a framed chunk: the encoded frame (header and body) and where its body lands in the file. */
+interface HeldFrame {
+    seq: number
+    offset: number
+    length: number
+    buffer: ArrayBuffer
+}
+
+/**
+ * How an Android writer sends. `form` is fixed at the first hold. `transport` starts as `binary` for a framed writer
+ * and moves to `base64` at most once, only in the post step; a plain writer is on `base64` for good.
+ */
+interface WriterRoute {
+    form: 'framed' | 'plain'
+    transport: 'binary' | 'base64'
+}
+
+/** A posted frame that no commit has taken over yet: its slot follows the orphan rule if the writer fails. */
+interface UncommittedFrame {
+    slot: StageSlot
+    acked: boolean
 }
 
 /**
@@ -344,7 +390,10 @@ interface HeldChunk {
  * A failure of chunk 0 aborts nothing: the command removes a temp file it
  * created itself, and a temp file that already existed is not this write's.
  * A later failure asks the command to remove the temp file; that request's own
- * failure never replaces the original error.
+ * failure never replaces the original error. The exception is a write that
+ * staged a frame on the Android binary channel: it sends the abort even when
+ * chunk 0 failed, because the abort is what drops its staged entries; with a
+ * random 64-bit id the temp file is this write's.
  */
 export function createChunkedWriter(key: string, options: ChunkedWriterOptions): ChunkedWriter {
     const kind = transportKind()
@@ -369,9 +418,26 @@ export function createChunkedWriter(key: string, options: ChunkedWriterOptions):
     let fillBegun = false
     let anyUnflushed = false
     let anyUnreported = false
+    // Android route state. `route` is null until the first hold decides it, and stays null on desktop and Node.
+    let route: WriterRoute | null = null
+    let holdCursor = 0
+    let stagedAny = false
+    let pendingAck: Promise<AckResult> | null = null
+    const frameSignal = new AbortController()
+    // Framed writers only: the settlement of the latest unanswered disk command, and the first rejection of any.
+    let lastDiskPending: Promise<void> | null = null
+    let lastDiskError: { error: unknown } | null = null
+    const uncommitted: UncommittedFrame[] = []
+    let framedCleanup: Promise<void> | null = null
 
     /** The flush status the command answered for one chunk; `undefined` when it answered none. */
     async function sendChunk(held: HeldChunk, last: boolean, finalKey: string | undefined): Promise<boolean | undefined> {
+        if (held.frames !== null) {
+            return await sendFramed(held, last, finalKey)
+        }
+        if (route !== null && route.form === 'framed' && route.transport === 'binary') {
+            throw new Error('a held chunk lost its frames')
+        }
         if (kind === 'desktop' && !rawChunksUnavailable) {
             const piece = held.piece
             if (piece === null) {
@@ -404,11 +470,83 @@ export function createChunkedWriter(key: string, options: ChunkedWriterOptions):
 
     async function sendBase64(held: HeldChunk, last: boolean, finalKey: string | undefined): Promise<boolean | undefined> {
         const data = held.encoded ?? (held.piece === null ? '' : bytesToBase64(held.piece))
-        const answer = await invoke<unknown>(WRITE_CHUNK_COMMAND, {
-            key, id, offset, data, last, durable,
+        return await sendWriteChunk(data, offset, last, finalKey)
+    }
+
+    /**
+     * The one `write_chunk` sender: the base64 chunks of every writer, the desktop fallback and the converted frames of
+     * a framed writer. A framed writer's disk commands are serial (see `gateDisk`); every other writer invokes in this
+     * function's synchronous prefix, exactly where the call was always made, so `flushPending` still issues it before
+     * it holds the next chunk.
+     */
+    async function sendWriteChunk(data: string, at: number, last: boolean, finalKey: string | undefined): Promise<boolean | undefined> {
+        const framed = route !== null && route.form === 'framed'
+        if (framed) {
+            gateDisk()
+            while (lastDiskPending !== null) {
+                await lastDiskPending
+                gateDisk()
+            }
+        }
+        const call = invoke<unknown>(WRITE_CHUNK_COMMAND, {
+            key, id, offset: at, data, last, durable,
             ...(last && finalKey !== undefined ? { finalKey } : {}),
         })
-        return readFlushed(answer)
+        if (!framed) {
+            return readFlushed(await call)
+        }
+        await trackDisk(call)
+        return finishSend()
+    }
+
+    /**
+     * A framed writer's send ends with the writer's first error: a failure (a caller abort, or an error already
+     * thrown) wins over whatever the awaited command answered, and a rejection of any command is rethrown unchanged.
+     */
+    function gateDisk(): void {
+        if (route !== null && route.form === 'framed' && failure !== null) {
+            throw failure.error
+        }
+        if (lastDiskError !== null) {
+            throw lastDiskError.error
+        }
+    }
+
+    /** After an await inside a framed send: throws the first error when there is one, else the send is neutral. */
+    function finishSend(): true {
+        gateDisk()
+        return true
+    }
+
+    /**
+     * Attaches the settlement handler of one disk command of a framed writer, when the command is created. An answer
+     * sets `started` and folds its flush status; a rejection is recorded once and latches binary iff its text is one
+     * of the stage faults. `settled` never rejects and is the writer's `lastDiskPending` until it settles.
+     */
+    function trackDisk(call: Promise<unknown>, onSettled?: () => void | Promise<void>): Promise<void> {
+        const settled: Promise<void> = call.then(
+            (answer) => {
+                started = true
+                const status = readFlushed(answer)
+                if (status === false) {
+                    anyUnflushed = true
+                } else if (status === undefined) {
+                    anyUnreported = true
+                }
+            },
+            (error: unknown) => {
+                lastDiskError ??= { error }
+                if (isStageFault(errorText(error))) {
+                    latchBinary()
+                }
+            },
+        ).then(onSettled).then(() => {
+            if (lastDiskPending === settled) {
+                lastDiskPending = null
+            }
+        })
+        lastDiskPending = settled
+        return settled
     }
 
     /** The classified answer of `native_asset_fill` for this writer's temp; a rejected call is `invoke`. */
@@ -423,6 +561,11 @@ export function createChunkedWriter(key: string, options: ChunkedWriterOptions):
     }
 
     async function removeTemp(): Promise<void> {
+        // A writer that never held (route null) and a plain writer take the plain path: nothing was staged.
+        if (route !== null && route.form === 'framed') {
+            framedCleanup ??= runFramedCleanup()
+            return framedCleanup
+        }
         if (!started || cleaned) {
             return
         }
@@ -435,15 +578,215 @@ export function createChunkedWriter(key: string, options: ChunkedWriterOptions):
     }
 
     /**
+     * The failure path of a framed writer, run once. The caller has set `failure`; the signal ends a queued `acquire`.
+     * It waits for the pending ack (bounded by its own timer) and for the writer's last disk command, whatever either
+     * answered, and only then sends `abort_chunked`, which also drops this write's staged entries. It is sent when a
+     * frame was posted or a disk command answered. Posted frames no commit took over go to the orphan rule: a frame
+     * acked 0 is freed once the drop call resolved, any other waits for its expiry.
+     */
+    async function runFramedCleanup(): Promise<void> {
+        cleaned = true
+        frameSignal.abort()
+        if (pendingAck !== null) {
+            await pendingAck
+        }
+        while (lastDiskPending !== null) {
+            await lastDiskPending
+        }
+        let dropped = false
+        if (stagedAny || started) {
+            try {
+                await invoke<void>(ABORT_CHUNKED_COMMAND, { key, id })
+                dropped = true
+            } catch {
+                // The leftover temp is removed by the boot sweep; the staged entries expire.
+            }
+        }
+        for (const entry of uncommitted.splice(0)) {
+            if (dropped && entry.acked) {
+                releaseSlot(entry.slot)
+            } else {
+                orphanSlot(entry.slot)
+            }
+        }
+    }
+
+    /**
+     * Decides the route at the first hold of an Android writer: `framed` iff the page may use the binary channel for a
+     * piece of this size and no native fill has begun; otherwise `plain`. A visible first hold while the probe is
+     * unknown starts the probe and is plain. The form never changes afterwards.
+     */
+    function decideRoute(length: number): WriterRoute {
+        let form: WriterRoute['form'] = 'plain'
+        if (!fillBegun) {
+            if (binaryCandidate(length)) {
+                form = 'framed'
+            } else {
+                kickProbeIfUnknown()
+            }
+        }
+        if (MEASURE) {
+            stageObserver()?.onFirstHold?.(length, form)
+        }
+        return { form, transport: form === 'framed' ? 'binary' : 'base64' }
+    }
+
+    /**
      * Holds one chunk for sending. Where the chunk travels as base64 the text is
      * made now and the bytes are let go, so the held chunk and the one in flight
      * are two encodings and no raw copy; where it travels raw the bytes stay.
+     * A framed chunk on the binary transport is encoded now as frames of at most one frame size, each a copy: the
+     * caller may reuse its array after `write()` returns. Later holds read only the writer's route and cursor, never
+     * the page state.
      */
     function hold(piece: Uint8Array): HeldChunk {
         if (kind === 'desktop' && !rawChunksUnavailable) {
-            return { length: piece.length, piece, encoded: null }
+            return { length: piece.length, piece, encoded: null, frames: null }
         }
-        return { length: piece.length, piece: null, encoded: bytesToBase64(piece) }
+        if (kind === 'android') {
+            route ??= decideRoute(piece.length)
+            const cursor = holdCursor
+            holdCursor += piece.length
+            if (route.form === 'framed' && route.transport === 'binary') {
+                const frameBytes = stageFrameBytes()
+                const frames: HeldFrame[] = []
+                let start = 0
+                do {
+                    const end = Math.min(start + frameBytes, piece.length)
+                    const seq = nextStageSeq()
+                    frames.push({ seq, offset: cursor + start, length: end - start, buffer: encodeStageFrame(seq, id, cursor + start, piece.subarray(start, end)) })
+                    start = end
+                } while (start < piece.length)
+                return { length: piece.length, piece: null, encoded: null, frames }
+            }
+        }
+        return { length: piece.length, piece: null, encoded: bytesToBase64(piece), frames: null }
+    }
+
+    /**
+     * Sends a framed chunk. On the binary transport each frame goes through the post step, its own-seq ack and its
+     * commit; a frame the post step refuses moves the writer to the base64 transport, and that frame and every later
+     * unposted one go as `write_chunk` of the frame's body at the frame's offset. A chunk met by the base64 transport
+     * goes that way from its first frame. A send on the binary transport ends right after its last frame's commit is
+     * invoked (the commit stays unanswered), except for the last chunk, which awaits it.
+     */
+    async function sendFramed(held: HeldChunk, last: boolean, finalKey: string | undefined): Promise<true> {
+        const frames = held.frames
+        if (frames === null || route === null || route.form !== 'framed') {
+            throw new Error('a framed send needs a framed route')
+        }
+        const watcher = MEASURE ? stageObserver() : null
+        let index = 0
+        if (route.transport === 'binary') {
+            for (; index < frames.length; index++) {
+                const frame = frames[index]
+                const finalFrame = index === frames.length - 1
+                const info = { id, offset: frame.offset, length: frame.length }
+                const answer = await acquireSlot(frame.length, frameSignal.signal)
+                // From here to the post there is no await: the checks and the post see one page state.
+                if (failure !== null) {
+                    if (answer !== 'switch') {
+                        releaseSlot(answer)
+                    }
+                    throw failure.error
+                }
+                if (answer === 'switch' || !binaryUsable()) {
+                    if (answer !== 'switch') {
+                        releaseSlot(answer)
+                    }
+                    route.transport = 'base64'
+                    if (watcher !== null) {
+                        await watcher.onRouteSwitch?.({ id })
+                    }
+                    break
+                }
+                stagedAny = true
+                let wait: AckWait
+                try {
+                    wait = postStageFrame(answer, frame.buffer, frame.seq)
+                } catch {
+                    latchBinary()
+                    orphanSlot(answer)
+                    throw stageError(STAGE_POST_STATUS)
+                }
+                const entry: UncommittedFrame = { slot: answer, acked: false }
+                uncommitted.push(entry)
+                const classified = wait.done.then((result) => {
+                    if (result.kind === 'timeout') {
+                        latchBinary()
+                    } else if (result.status !== 0) {
+                        latchBinary()
+                        uncommitted.splice(uncommitted.indexOf(entry), 1)
+                        releaseSlot(entry.slot)
+                    } else {
+                        entry.acked = true
+                    }
+                    return result
+                })
+                pendingAck = classified
+                if (watcher !== null) {
+                    await watcher.afterFramePost?.(info)
+                }
+                const result = await classified
+                pendingAck = null
+                if (failure !== null) {
+                    throw failure.error
+                }
+                if (result.kind === 'timeout') {
+                    throw stageError(STAGE_TIMEOUT_STATUS)
+                }
+                if (result.status !== 0) {
+                    throw stageError(result.status)
+                }
+                if (watcher !== null) {
+                    await watcher.onFrameAcked?.(info)
+                    await watcher.beforeCommit?.(info)
+                }
+                await sendCommit(frame, entry, last && finalFrame, finalKey, watcher)
+            }
+        }
+        for (; index < frames.length; index++) {
+            const frame = frames[index]
+            const finalBody = last && index === frames.length - 1
+            await sendWriteChunk(bytesToBase64(new Uint8Array(frame.buffer, STAGE_HEADER_BYTES)), frame.offset, finalBody, finalKey)
+        }
+        return true
+    }
+
+    /**
+     * Invokes `stage_commit_chunk` for one acked frame. The slot is freed at the commit's settlement, answered or
+     * rejected: the command takes the staged entry before any other step, so at any answer Rust holds nothing for that
+     * frame. The last frame of the last chunk (`lastFrame`) awaits its commit; every other commit stays unanswered when
+     * the send returns, and the next disk command waits for it.
+     */
+    async function sendCommit(
+        frame: HeldFrame,
+        entry: UncommittedFrame,
+        lastFrame: boolean,
+        finalKey: string | undefined,
+        watcher: ReturnType<typeof stageObserver>,
+    ): Promise<void> {
+        gateDisk()
+        while (lastDiskPending !== null) {
+            await lastDiskPending
+            gateDisk()
+        }
+        uncommitted.splice(uncommitted.indexOf(entry), 1)
+        const info = { id, offset: frame.offset, length: frame.length }
+        const call = invoke<unknown>('stage_commit_chunk', {
+            key, id, offset: frame.offset, length: frame.length, last: lastFrame, durable,
+            ...(lastFrame && finalKey !== undefined ? { finalKey } : {}),
+        })
+        const settled = trackDisk(call, async () => {
+            releaseSlot(entry.slot)
+            if (watcher !== null) {
+                await watcher.onCommitAnswered?.(info)
+            }
+        })
+        if (lastFrame) {
+            await settled
+            finishSend()
+        }
     }
 
     /**
@@ -570,7 +913,13 @@ export function createChunkedWriter(key: string, options: ChunkedWriterOptions):
                     throw error
                 }
             }
-            pending ??= { length: 0, piece: new Uint8Array(0), encoded: null }
+            if (pending === null) {
+                pending = { length: 0, piece: new Uint8Array(0), encoded: null, frames: null }
+                if (kind === 'android') {
+                    // A finish with nothing held is plain: the empty last chunk is one base64 call.
+                    route ??= { form: 'plain', transport: 'base64' }
+                }
+            }
             await flushPending(true, finalKey)
             completed = true
         },

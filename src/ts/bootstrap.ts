@@ -1,6 +1,7 @@
 import { appFsMkdirAll } from "./storage/appFs"
 import { MEASURE } from "./process/memory/measureFlag"
 import { installStageBench } from "./android/stageBench"
+import { startBinaryStageProbe } from "./android/stageWriter"
 import { bootMark } from "./bootMarks"
 import { changeFullscreen, sleepForever } from "./util"
 import { markAppInitiatedReload } from "./reloadGuard"
@@ -144,6 +145,7 @@ export async function loadData() {
                 // the native sweep command leaves `assets/` out, so a reload
                 // never removes the temp of a copy that is still writing.
                 await sweepAllWriteTemps()
+                if (isAndroidTransport()) startBinaryStageProbe()
                 const store2Boot = await runStore2Boot()
                 if (store2Boot.kind === 'stopped') {
                     await sleepForever()

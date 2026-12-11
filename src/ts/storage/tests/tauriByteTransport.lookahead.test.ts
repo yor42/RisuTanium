@@ -38,7 +38,7 @@ function leftoverTemps(): string[] {
 
 /** Holds each `write_chunk` call until the test releases it, in the order the calls arrive. */
 function gatedChunks() {
-    const writes: { offset: number, last: boolean, release: () => void, fail: (message: string) => void }[] = []
+    const writes: { offset: number, last: boolean, decodesAtArrival: number, release: () => void, fail: (message: string) => void }[] = []
     const log: string[] = []
     h.state.override = (command, args) => {
         if (command !== 'write_chunk') {
@@ -51,6 +51,7 @@ function gatedChunks() {
             writes.push({
                 offset: call.offset,
                 last: call.last,
+                decodesAtArrival: decodes,
                 release: () => { h.chunk.invoke(command, args).then(resolve, reject) },
                 fail: (message) => { reject(new Error(message)) },
             })
@@ -112,6 +113,28 @@ describe('encode look-ahead', () => {
         await finishing
         expect(stored(KEY)).toEqual(Array.from(patterned(12)))
         expect(leftoverTemps()).toEqual([])
+    })
+
+    // Compatibility guard (B-LA): passes before and after the binary route. A plain Android writer (no stage host, so the
+    // probe never answers on) issues each chunk's call in the synchronous prefix of its send, before the next chunk is
+    // encoded; a send that executed an await first would let the next encode run ahead of the call.
+    test('a plain writer issues chunk N call before chunk N+1 is encoded', async () => {
+        const { writes } = gatedChunks()
+        const writer = createChunkedWriter(KEY, { durable: false, chunkBytes: 4 })
+        const done = writer.write(patterned(12))
+        await settle()
+        writes[0].release()
+        await settle()
+        writes[1].release()
+        await done
+        const finishing = writer.finish()
+        await settle()
+        writes[2].release()
+        await finishing
+
+        expect(writes.map((call) => call.offset)).toEqual([0, 4, 8])
+        expect(writes.map((call) => call.decodesAtArrival)).toEqual([1, 2, 3])
+        expect(stored(KEY)).toEqual(Array.from(patterned(12)))
     })
 
     test('failure on chunk N while N+1 is already encoded: temp removed, original error, nothing sent after', async () => {
