@@ -21,7 +21,7 @@ import { flushSync, mount, unmount } from 'svelte'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { language } from 'src/lang'
 
-type ModeFields = { visibleModes: string[]; hideUnusedModes: boolean }
+type ModeFields = { visibleModes: string[]; hideUnusedModes: boolean; lastHomeMode?: string }
 
 vi.mock(import('src/ts/stores.svelte'), () => {
     const state = $state({
@@ -48,6 +48,7 @@ import { openUtilityEntry } from 'src/lib/Utility/hybridEntry'
 import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage/pageStorageMode'
 import { resetToastHostForTests, toastHost } from 'src/ts/toast/toastHost.svelte'
 import HomeModeSwitcher from './HomeModeSwitcher.svelte'
+import { homeMode } from './homeMode.svelte'
 
 // Test environments without a PointerEvent still need pointerId and pointerType on the events.
 if (typeof globalThis.PointerEvent === 'undefined') {
@@ -152,9 +153,24 @@ function makeUtilityAvailable(): void {
 
 const advance = (ms: number) => vi.advanceTimersByTimeAsync(ms)
 
+/** A completed Hybrid activation with Utility available switches Home: the mode is stored and no Utility entry opens. */
+function expectSwitchedToHybrid(root: ParentNode): void {
+    expect(openUtilityEntry).not.toHaveBeenCalled()
+    expect(db().lastHomeMode).toBe('hybrid')
+    expect(option(root, 'hybrid').getAttribute('aria-checked')).toBe('true')
+}
+
+/** No Hybrid switch and no Utility entry happened: nothing was stored. */
+function expectNothingActivated(): void {
+    expect(openUtilityEntry).not.toHaveBeenCalled()
+    expect(db().lastHomeMode).toBeUndefined()
+}
+
 beforeEach(() => {
     db().visibleModes = ['rp', 'hybrid', 'utility']
     db().hideUnusedModes = false
+    delete db().lastHomeMode
+    homeMode.selected = undefined
     h.desktop = true
     vi.mocked(openUtilityEntry).mockClear()
     resetToastHostForTests()
@@ -173,7 +189,7 @@ afterEach(async () => {
 
 describe('HomeModeSwitcher touch drag release', () => {
     // DR-1, class R: the base has no drag.
-    test('DR-1: dragging the thumb to Hybrid and releasing opens Hybrid once and the thumb returns', async () => {
+    test('DR-1: dragging the thumb to Hybrid and releasing switches to Hybrid once and the thumb rests on Hybrid', async () => {
         makeUtilityAvailable()
         const before = JSON.stringify(DBState.db)
         const root = mountWithRects()
@@ -184,21 +200,20 @@ describe('HomeModeSwitcher touch drag release', () => {
         fire(option(root, 'rp'), 'pointermove', C.hybrid)
         expect(dragPx(root)).toBe(C.hybrid - C.rp)
         expect(option(root, 'hybrid').hasAttribute('data-near')).toBe(true)
-        expect(openUtilityEntry).not.toHaveBeenCalled()
+        expect(db().lastHomeMode).toBeUndefined()
 
         fire(option(root, 'rp'), 'pointerup', C.hybrid)
         await advance(0)
 
-        expect(openUtilityEntry).toHaveBeenCalledExactlyOnceWith('hybrid')
+        expectSwitchedToHybrid(root)
         expectAtRest(root)
-        expect(option(root, 'rp').getAttribute('aria-checked')).toBe('true')
-        expect(option(root, 'hybrid').getAttribute('aria-checked')).toBe('false')
-        expect(trackOf(root).style.getPropertyValue('--pill-i')).toBe('0')
-        expect(JSON.stringify(DBState.db)).toBe(before)
+        expect(option(root, 'rp').getAttribute('aria-checked')).toBe('false')
+        expect(trackOf(root).style.getPropertyValue('--pill-i')).toBe('1')
+        expect(JSON.parse(JSON.stringify(DBState.db))).toEqual({ ...JSON.parse(before), lastHomeMode: 'hybrid' })
     })
 
     // DR-2, class G: a tap with jitter stays a tap.
-    test('DR-2: jitter within the slop is no drag; the click on the pressed option opens once', async () => {
+    test('DR-2: jitter within the slop is no drag; the click on the pressed option switches once', async () => {
         makeUtilityAvailable()
         const root = mountWithRects()
 
@@ -206,11 +221,27 @@ describe('HomeModeSwitcher touch drag release', () => {
         expectAtRest(root)
         fire(option(root, 'hybrid'), 'pointerup', 146)
         expectAtRest(root)
-        expect(openUtilityEntry).not.toHaveBeenCalled()
+        expectNothingActivated()
         click(option(root, 'hybrid'))
         await advance(0)
 
-        expect(openUtilityEntry).toHaveBeenCalledExactlyOnceWith('hybrid')
+        expectSwitchedToHybrid(root)
+    })
+
+    // The same tap on Utility opens, since Utility is a navigable mode that is not built.
+    test('DR-2: jitter within the slop on Utility, then the click, opens Utility once', async () => {
+        makeUtilityAvailable()
+        const root = mountWithRects()
+
+        press(root, 'utility', [C.utility + 4, C.utility - 3])
+        expectAtRest(root)
+        fire(option(root, 'utility'), 'pointerup', C.utility - 3)
+        expectNothingActivated()
+        click(option(root, 'utility'))
+        await advance(0)
+
+        expect(openUtilityEntry).toHaveBeenCalledExactlyOnceWith('utility')
+        expect(db().lastHomeMode).toBeUndefined()
     })
 
     // DR-3, class R: nearest centre with unequal widths.
@@ -238,7 +269,7 @@ describe('HomeModeSwitcher touch drag release', () => {
         expectMidDrag(root)
         fire(option(root, 'rp'), 'pointerup', C.hybrid)
 
-        expect(openUtilityEntry).not.toHaveBeenCalled()
+        expectNothingActivated()
         expect(toastHost.visible.map((t) => t.text)).toEqual([language.homeModeHeldToast(language.settingsShellModesNameHybrid)])
         expect(toastHost.visible[0].kind).toBe('info')
         expectAtRest(root)
@@ -258,7 +289,7 @@ describe('HomeModeSwitcher touch drag release', () => {
         fire(option(root, 'rp'), 'pointerup', C.rp)
         await advance(0)
 
-        expect(openUtilityEntry).not.toHaveBeenCalled()
+        expectNothingActivated()
         expect(toastHost.visible).toHaveLength(0)
         expectAtRest(root)
     })
@@ -268,13 +299,14 @@ describe('HomeModeSwitcher touch drag release', () => {
         makeUtilityAvailable()
         const root = mountWithRects()
 
-        press(root, 'rp', [80, C.hybrid])
+        press(root, 'rp', [80, C.utility])
         expectMidDrag(root)
-        fire(option(root, 'rp'), 'pointerup', C.hybrid)
+        fire(option(root, 'rp'), 'pointerup', C.utility)
         await advance(0)
-        expect(openUtilityEntry).toHaveBeenCalledTimes(1)
+        expect(openUtilityEntry).toHaveBeenCalledExactlyOnceWith('utility')
         expectAtRest(root)
         expect(option(root, 'rp').getAttribute('aria-checked')).toBe('true')
+        expect(db().lastHomeMode).toBeUndefined()
 
         await advance(500)
         press(root, 'rp', [80, C.utility])
@@ -303,15 +335,15 @@ describe('HomeModeSwitcher touch drag filtering and aborts', () => {
         expectAtRest(root)
         // A late pointerup of the cancelled pointer is ignored.
         fire(option(root, 'rp'), 'pointerup', C.hybrid)
-        expect(openUtilityEntry).not.toHaveBeenCalled()
+        expectNothingActivated()
         // No click follows a cancel, so nothing is left to swallow.
         click(option(root, 'hybrid'))
         await advance(0)
-        expect(openUtilityEntry).toHaveBeenCalledExactlyOnceWith('hybrid')
+        expectSwitchedToHybrid(root)
     })
 
     // DR-6b, class R: capture events are never a session signal.
-    test('DR-6b: lostpointercapture and gotpointercapture at an option do not abort; the release still opens Hybrid', async () => {
+    test('DR-6b: lostpointercapture and gotpointercapture at an option do not abort; the release still switches to Hybrid', async () => {
         makeUtilityAvailable()
         const root = mountWithRects()
         const rp = option(root, 'rp')
@@ -328,7 +360,7 @@ describe('HomeModeSwitcher touch drag filtering and aborts', () => {
         expect(dragPx(root)).toBe(C.hybrid - C.rp)
         fire(rp, 'pointerup', C.hybrid)
         await advance(0)
-        expect(openUtilityEntry).toHaveBeenCalledExactlyOnceWith('hybrid')
+        expectSwitchedToHybrid(root)
         expectAtRest(root)
 
         // Capture events and pointer events after the end are ignored.
@@ -337,7 +369,7 @@ describe('HomeModeSwitcher touch drag filtering and aborts', () => {
         fire(rp, 'pointermove', C.utility)
         fire(rp, 'pointerup', C.utility)
         await advance(0)
-        expect(openUtilityEntry).toHaveBeenCalledTimes(1)
+        expectSwitchedToHybrid(root)
         expectAtRest(root)
     })
 
@@ -360,11 +392,11 @@ describe('HomeModeSwitcher touch drag filtering and aborts', () => {
         fire(option(root, 'utility'), 'pointercancel', C.utility, { id: 2 })
         expectMidDrag(root)
         expect(dragPx(root)).toBe(offset)
-        expect(openUtilityEntry).not.toHaveBeenCalled()
+        expectNothingActivated()
 
         fire(rp, 'pointerup', C.hybrid)
         await advance(0)
-        expect(openUtilityEntry).toHaveBeenCalledExactlyOnceWith('hybrid')
+        expectSwitchedToHybrid(root)
     })
 
     // DR-8, class R: a touch drag is the control that the same moves do drag.
@@ -383,11 +415,11 @@ describe('HomeModeSwitcher touch drag filtering and aborts', () => {
             fire(option(root, 'rp'), 'pointerup', C.utility, { id: 7, type })
             expectAtRest(root)
         }
-        expect(openUtilityEntry).not.toHaveBeenCalled()
+        expectNothingActivated()
 
         click(option(root, 'hybrid'))
         await advance(0)
-        expect(openUtilityEntry).toHaveBeenCalledExactlyOnceWith('hybrid')
+        expectSwitchedToHybrid(root)
     })
 
     // DR-9, class R (precondition asserted).
@@ -505,7 +537,7 @@ describe('HomeModeSwitcher touch drag filtering and aborts', () => {
 
 describe('HomeModeSwitcher trailing click after a drag', () => {
     // DR-11, class R.
-    test('DR-11: a drag from Hybrid released over Roleplay swallows the trailing click on Hybrid; a click 500 ms later opens', async () => {
+    test('DR-11: a drag from Hybrid released over Roleplay swallows the trailing click on Hybrid; a click 500 ms later switches', async () => {
         makeUtilityAvailable()
         const root = mountWithRects()
         const hybrid = option(root, 'hybrid')
@@ -514,20 +546,20 @@ describe('HomeModeSwitcher trailing click after a drag', () => {
         expectMidDrag(root)
         fire(hybrid, 'pointermove', C.rp)
         fire(hybrid, 'pointerup', C.rp)
-        expect(openUtilityEntry).not.toHaveBeenCalled()
+        expectNothingActivated()
 
         click(hybrid)
         await advance(0)
-        expect(openUtilityEntry).not.toHaveBeenCalled()
+        expectNothingActivated()
         expect(toastHost.visible).toHaveLength(0)
 
         await advance(500)
         click(hybrid)
         await advance(0)
-        expect(openUtilityEntry).toHaveBeenCalledExactlyOnceWith('hybrid')
+        expectSwitchedToHybrid(root)
     })
 
-    test('DR-11: with no trailing click the swallow expires, so a keyboard click 500 ms after the drag opens', async () => {
+    test('DR-11: with no trailing click the swallow expires, so a keyboard click 500 ms after the drag switches', async () => {
         makeUtilityAvailable()
         const root = mountWithRects()
         const hybrid = option(root, 'hybrid')
@@ -540,11 +572,11 @@ describe('HomeModeSwitcher trailing click after a drag', () => {
 
         click(hybrid)
         await advance(0)
-        expect(openUtilityEntry).toHaveBeenCalledExactlyOnceWith('hybrid')
+        expectSwitchedToHybrid(root)
     })
 
-    // DR-11b, class R: the release opens once and the trailing click does not open again.
-    test('DR-11b: a drag out and back released over Hybrid opens once; the trailing click inside 400 ms adds nothing', async () => {
+    // DR-11b, class R: the release switches once and the trailing click adds no second write.
+    test('DR-11b: a drag out and back released over Hybrid switches once; the trailing click inside 400 ms adds nothing', async () => {
         makeUtilityAvailable()
         const root = mountWithRects()
         const hybrid = option(root, 'hybrid')
@@ -553,12 +585,13 @@ describe('HomeModeSwitcher trailing click after a drag', () => {
         expectMidDrag(root)
         fire(hybrid, 'pointerup', C.hybrid)
         await advance(0)
-        expect(openUtilityEntry).toHaveBeenCalledExactlyOnceWith('hybrid')
+        expectSwitchedToHybrid(root)
 
+        // Roleplay is the only other built mode, so a swallowed or ignored trailing click leaves Hybrid stored.
         await advance(50)
         click(hybrid)
         await advance(0)
-        expect(openUtilityEntry).toHaveBeenCalledTimes(1)
+        expectSwitchedToHybrid(root)
     })
 
     // DR-11c: the swallow is re-armed at release even if a second finger's pointerdown cleared it mid-drag.
@@ -576,12 +609,12 @@ describe('HomeModeSwitcher trailing click after a drag', () => {
 
         click(hybrid)
         await advance(0)
-        expect(openUtilityEntry).not.toHaveBeenCalled()
+        expectNothingActivated()
     })
 
     // Gate 1 amendment 4: the swallow clears on the next pointerdown of any pointerType.
     for (const type of ['mouse', 'pen', 'touch']) {
-        test(`amendment 4: a ${type} pointerdown after a drag clears the swallow, so the next click opens`, async () => {
+        test(`amendment 4: a ${type} pointerdown after a drag clears the swallow, so the next click switches`, async () => {
             makeUtilityAvailable()
             const root = mountWithRects()
             const hybrid = option(root, 'hybrid')
@@ -597,13 +630,13 @@ describe('HomeModeSwitcher trailing click after a drag', () => {
             }
             click(hybrid)
             await advance(0)
-            expect(openUtilityEntry).toHaveBeenCalledExactlyOnceWith('hybrid')
+            expectSwitchedToHybrid(root)
         })
     }
 })
 
 describe('HomeModeSwitcher stale session (Gate 1 amendment 3)', () => {
-    test('a session with no event for over 1000 ms is replaced by a new pointerdown, which then drags and opens', async () => {
+    test('a session with no event for over 1000 ms is replaced by a new pointerdown, which then drags and switches', async () => {
         makeUtilityAvailable()
         const root = mountWithRects()
         const rp = option(root, 'rp')
@@ -617,7 +650,7 @@ describe('HomeModeSwitcher stale session (Gate 1 amendment 3)', () => {
         fire(rp, 'pointerup', C.hybrid, { id: 2 })
         await advance(0)
 
-        expect(openUtilityEntry).toHaveBeenCalledExactlyOnceWith('hybrid')
+        expectSwitchedToHybrid(root)
         expectAtRest(root)
     })
 
@@ -651,6 +684,44 @@ describe('HomeModeSwitcher stale session (Gate 1 amendment 3)', () => {
     })
 })
 
+describe('HomeModeSwitcher release swallow when the release activates (DR-15)', () => {
+    // DR-15, class R: a releasing pointerup arms the click swallow even when the release itself activated a switch.
+    // The settle window is 0 ms so a trailing click on the pressed option is not rescued by the settle guard; only
+    // the swallow keeps the stored Hybrid. Fails if the swallow is armed only when the release activates nothing.
+    test('DR-15: with a 0 ms settle window, a drag from Roleplay released over Hybrid swallows the trailing click on Roleplay', async () => {
+        makeUtilityAvailable()
+        const root = mountWithRects()
+        trackOf(root).style.setProperty('--home-mode-settle', '0ms')
+
+        press(root, 'rp', [120, C.hybrid])
+        expectMidDrag(root)
+        fire(option(root, 'rp'), 'pointerup', C.hybrid)
+        await advance(0)
+        expectSwitchedToHybrid(root)
+
+        await advance(50)
+        click(option(root, 'rp'))
+        await advance(0)
+        expectSwitchedToHybrid(root)
+    })
+
+    // DR-15 control, class G: without a drag nothing is swallowed, so the same 0 ms settle lets a click switch back.
+    test('DR-15 control: with a 0 ms settle window and no drag, a click on Roleplay after a Hybrid tap switches back', async () => {
+        makeUtilityAvailable()
+        const root = mountWithRects()
+        trackOf(root).style.setProperty('--home-mode-settle', '0ms')
+
+        click(option(root, 'hybrid'))
+        await advance(0)
+        expectSwitchedToHybrid(root)
+
+        await advance(50)
+        click(option(root, 'rp'))
+        await advance(0)
+        expect(db().lastHomeMode).toBe('rp')
+    })
+})
+
 describe('HomeModeSwitcher pointer capture (DR-14)', () => {
     // Class G: passes on the base trivially; documents that no explicit capture is taken.
     test('DR-14: setPointerCapture is never called on the track or an option during a tap or a drag', async () => {
@@ -674,12 +745,14 @@ describe('HomeModeSwitcher pointer capture (DR-14)', () => {
             click(option(root, 'hybrid'))
             await advance(500)
             // A drag.
-            press(root, 'rp', [80, C.hybrid])
+            press(root, 'rp', [80, C.utility])
             expectMidDrag(root)
-            fire(option(root, 'rp'), 'pointerup', C.hybrid)
+            fire(option(root, 'rp'), 'pointerup', C.utility)
             await advance(0)
 
-            expect(openUtilityEntry).toHaveBeenCalledTimes(2)
+            // The tap switched to Hybrid; the drag opened Utility.
+            expect(db().lastHomeMode).toBe('hybrid')
+            expect(openUtilityEntry).toHaveBeenCalledExactlyOnceWith('utility')
             expect(capture).not.toHaveBeenCalled()
             expect(own).not.toHaveBeenCalled()
         } finally {

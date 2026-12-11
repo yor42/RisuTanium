@@ -18,6 +18,8 @@ import { flushSync, mount, unmount } from 'svelte'
 import { writable } from 'svelte/store'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { HomeMode } from 'src/ts/storage/homeModes'
+import { language } from 'src/lang'
+import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage/pageStorageMode'
 
 // The hero opens the chooser through selectFileByDom; the real module pulls in the parser, which these stores mocks do not cover.
 vi.mock('src/ts/util', () => ({ selectFileByDom: vi.fn(async () => null) }))
@@ -26,7 +28,13 @@ import { resetBackHandlersForTests } from 'src/ts/backHandlers'
 
 //#region module mocks
 
-const box = vi.hoisted(() => ({ built: ['rp'] as string[] }))
+const box = vi.hoisted(() => ({ built: ['rp'] as string[], desktop: true }))
+
+// Hybrid counts as built only while Utility is available: a desktop transport on a store2 page.
+vi.mock('src/ts/storage/tauriByteTransport', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('src/ts/storage/tauriByteTransport')>()),
+    isDesktopTransport: () => box.desktop,
+}))
 
 vi.mock('./homeSwitcher', async (importOriginal) => ({
     ...(await importOriginal<typeof import('./homeSwitcher')>()),
@@ -208,8 +216,11 @@ function mountShell(): HTMLElement {
     return target
 }
 
-const greeting = (root: ParentNode) => root.querySelector('[data-part="home-greeting-title"]')
 const library = (root: ParentNode) => root.querySelector('[data-part="home-library"]')
+// The greeting title part exists on both Homes, so the Roleplay marker is the library section (the fixture has characters)
+// and the Hybrid marker is the greeting title carrying the Hybrid heading.
+const greeting = library
+const hybridShown = (root: ParentNode) => root.querySelector('[data-part="home-greeting-title"]')?.textContent === language.homeHybridHeading
 const chip = (root: ParentNode) => root.querySelector('[data-part="home-persona-chip"]')
 const topbar = (root: ParentNode) => root.querySelector('[data-part="home-topbar"]')
 const stubs = (root: ParentNode) => root.querySelectorAll('[data-testid="library-stub"]')
@@ -223,6 +234,7 @@ const tap = (root: ParentNode, mode: string) => { radios(root, mode)[0].click();
 
 beforeEach(() => {
     box.built = ['rp']
+    box.desktop = true
     homeMode.selected = undefined
     localStorage.setItem(UPSTREAM_AGREEMENT_KEY, 'accepted')
     resetUpstreamAgreementForTests()
@@ -248,6 +260,7 @@ afterEach(async () => {
     startHomeView()
     delete (Element.prototype as { scrollTo?: unknown }).scrollTo
     vi.unstubAllGlobals()
+    resetPageStorageModeForTests()
     localStorage.removeItem(UPSTREAM_AGREEMENT_KEY)
     resetUpstreamAgreementForTests()
 })
@@ -296,6 +309,7 @@ describe('while Roleplay is the only built mode', () => {
 describe('with a second built mode', () => {
     beforeEach(() => {
         box.built = ['rp', 'hybrid']
+        setPageStorageMode({ kind: 'store2' })
     })
 
     test('R: a stored Hybrid opens a Home with no Roleplay body, the thumb on Hybrid and no persona chip', () => {
@@ -304,6 +318,7 @@ describe('with a second built mode', () => {
         settle()
 
         expect(topbar(root)).not.toBeNull()
+        expect(hybridShown(root)).toBe(true)
         expect(greeting(root)).toBeNull()
         expect(library(root)).toBeNull()
         expect(chip(root)).toBeNull()
@@ -420,6 +435,7 @@ describe('the persona chip in the phone band', () => {
 
     beforeEach(() => {
         box.built = ['rp', 'hybrid']
+        setPageStorageMode({ kind: 'store2' })
         Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 400 })
     })
 
@@ -450,6 +466,7 @@ describe('the persona chip in the phone band', () => {
 describe('the per-Roleplay-Home state', () => {
     beforeEach(() => {
         box.built = ['rp', 'hybrid']
+        setPageStorageMode({ kind: 'store2' })
     })
 
     test('D: a round trip rp, hybrid, rp re-creates Roleplay: the library placeholder is back and the stub waits for frames and idle', () => {

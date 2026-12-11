@@ -6,7 +6,7 @@
     import { dismissToast, postToast, type ToastId } from 'src/ts/toast/toastHost.svelte'
     import { utilityVisible } from '../../Utility/utilityGate'
     import { openUtilityEntry } from '../../Utility/hybridEntry'
-    import { BUILT_HOME_MODES, switcherEntries, type SwitcherEntry } from './homeSwitcher'
+    import { BUILT_HOME_MODES, availableHomeModes, switcherEntries, type SwitcherEntry } from './homeSwitcher'
     import { homeMode, switchHomeMode } from './homeMode.svelte'
     import {
         activationOf,
@@ -21,12 +21,13 @@
 
     // The entries follow the stored mode fields through `shownModes`; nothing here writes them, and a
     // switch stores only the remembered mode, through `switchHomeMode`. The thumb rests on the mode
-    // Home shows and follows a switch to a built mode. It never follows an open (Hybrid and Utility
-    // open the Utility screen while Utility is available) or a held response (a silent toast).
+    // Home shows and follows a switch to a built mode (Hybrid switches while Utility is available).
+    // It never follows an open (Utility opens the Utility screen) or a held response (a silent toast).
+    const utilityAvailable = $derived(utilityVisible($pageStorageModeStore))
     const entries = $derived(switcherEntries({
         visibleModes: DBState.db.visibleModes,
         hideUnusedModes: DBState.db.hideUnusedModes,
-    }, BUILT_HOME_MODES, utilityVisible($pageStorageModeStore) ? ['hybrid', 'utility'] : [], homeMode.selected))
+    }, availableHomeModes(BUILT_HOME_MODES, utilityAvailable), utilityAvailable ? ['hybrid', 'utility'] : [], homeMode.selected))
 
     // Two switchers can be mounted together, so the description ids carry the instance id.
     const uid = $props.id()

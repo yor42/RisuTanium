@@ -115,6 +115,11 @@ afterEach(async () => {
 })
 
 describe('a built mode other than the current one', () => {
+    // Hybrid is built only while Utility is available, which needs a decided store2 page on this desktop transport.
+    beforeEach(() => {
+        setPageStorageMode({ kind: 'store2' })
+    })
+
     test('R: tapping Hybrid moves the thumb and the checked radio to Hybrid and stores it, without opening or toasting', () => {
         const root = mountSwitcher()
         expect(checked(root)).toEqual(['rp'])
@@ -190,9 +195,12 @@ describe('a built mode other than the current one', () => {
 })
 
 describe('a navigable mode that is not built', () => {
+    beforeEach(() => {
+        setPageStorageMode({ kind: 'store2' })
+    })
+
     test('G: Utility still opens its own screen, the thumb stays and nothing is written', async () => {
         vi.useFakeTimers()
-        setPageStorageMode({ kind: 'store2' })
         const root = mountSwitcher()
         const writes = watchWrites()
 
@@ -206,7 +214,6 @@ describe('a navigable mode that is not built', () => {
 
     test('S: after a switch to Hybrid, opening Utility leaves the thumb on Hybrid', async () => {
         vi.useFakeTimers()
-        setPageStorageMode({ kind: 'store2' })
         const root = mountSwitcher()
         click(option(root, 'hybrid'))
         vi.advanceTimersByTime(500)

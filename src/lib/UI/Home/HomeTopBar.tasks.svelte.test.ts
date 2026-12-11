@@ -675,7 +675,8 @@ describe('the Tasks dialog', () => {
     // Regression reproducers (F-1, F-2): the focus memory and restore accept every option of the switcher, not only a radio input.
     // The option is focused with `.focus()`, never ArrowRight, so a fixed-up key path cannot mask the defect.
     describe.each([
-        ['F-1: a navigable Hybrid option', 'hybrid', true],
+        ['F-1: a switchable Hybrid option (Utility available)', 'hybrid', true],
+        ['F-1b: a navigable Utility option', 'utility', true],
         ['F-2: a held Hybrid option', 'hybrid', false],
         ['F-2b: a held Utility option', 'utility', false],
     ] as const)('%s', (_label, mode, navigable) => {

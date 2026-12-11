@@ -7,7 +7,8 @@ import { afterFlush } from '../../../ts/afterFlush'
  * `libraryEngaged` is true once, during this HomeShell visit, the library was opened, requested or touched,
  * and a pending last-character restore reads it (a restore must never win over the user). Reset by every
  * `startHomeView`. `libraryRequest` counts explicit requests to reveal the library; the Roleplay Home
- * (HomeRoleplay) reveals on each rise, and ignores the value it read at its own creation.
+ * (HomeRoleplay) reveals on each rise, and ignores the value it read at its own creation. HomeShell also
+ * routes a rise: while another mode shows, it switches Home to Roleplay so the reveal has a library to reach.
  */
 export const homeView: { libraryEngaged: boolean, libraryRequest: number } = $state({ libraryEngaged: false, libraryRequest: 0 })
 

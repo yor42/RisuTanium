@@ -75,7 +75,7 @@
     import InstructionSources from './InstructionSources.svelte'
     import TaskPresetEditor from './TaskPresetEditor.svelte'
     import ToolStepList from './ToolStepList.svelte'
-    import { hybridEntryVisible } from './hybridEntry'
+    import { hybridEntryVisible, takeUtilityLanding } from './hybridEntry'
     import { utilityOpen } from './utilityGate'
     import WorkspaceManager from './WorkspaceManager.svelte'
     import WorkspacePicker from './WorkspacePicker.svelte'
@@ -85,13 +85,15 @@
     let slash = $state<{ handleKey: (event: KeyboardEvent) => boolean }>()
     let slashOpen = $state(false)
     let slashActiveId = $state<string | undefined>(undefined)
-    let editing = $state(false)
+    // The entry that opened the screen may ask for a panel once; read at creation, so a remount lands nowhere.
+    const landing = takeUtilityLanding()
+    let editing = $state(landing === 'newPreset')
     let managing = $state(false)
-    let historyOpen = $state(false)
+    let historyOpen = $state(landing === 'history')
     let notice = $state('')
     let unsavedWhy = $state<UnsavedNotice | null>(null)
     // Each tap on "create a persona preset" remounts the editor once with a new preset; 0 means none was asked for.
-    let newPresetTaps = $state(0)
+    let newPresetTaps = $state(landing === 'newPreset' ? 1 : 0)
 
     const mode = $derived(getUtilityMode())
     const hybrid = $derived(mode === 'hybrid')

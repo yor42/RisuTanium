@@ -17,6 +17,12 @@ export interface HomeDrawerItem {
     run: () => void
 }
 
+/** Opens the Playground: the one entry contract shared by the drawer row, the Home buttons and the sidebar rail. */
+export function openHomePlayground(): void {
+    selectedCharID.set(-1)
+    PlaygroundStore.set(1)
+}
+
 /**
  * The drawer's rows, in order: Home (current: the drawer exists only on the landing), Characters,
  * Playground, the plugin entries, Settings. Stores are read when this runs, never at import, so a
@@ -33,10 +39,7 @@ export function homeDrawerItems(): HomeDrawerItem[] {
             icon: ToolboxIcon,
             plugin: null,
             current: false,
-            run: () => {
-                selectedCharID.set(-1)
-                PlaygroundStore.set(1)
-            },
+            run: openHomePlayground,
         },
     ]
     for (const entry of additionalHamburgerMenu) {
