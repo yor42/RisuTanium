@@ -141,8 +141,8 @@ export function assembleRisuSaveV0(plan: V0Plan, gzipped: readonly Uint8Array[])
 }
 
 /**
- * Writes `db` and the SaveKV namespaces `kv` (namespace -> block content, written
- * verbatim) as an upstream-format save.
+ * Plans `db` and the SaveKV namespaces `kv` (namespace -> block content, written
+ * verbatim) as an upstream-format save; nothing is gzipped or framed until `assembleRisuSaveV0`.
  *
  * Block order is upstream's: preset, modules, loadouts, plugins, pluginStorage, one
  * block per character in list order (named by its `chaId`; a repeated id is written
