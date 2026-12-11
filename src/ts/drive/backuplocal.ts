@@ -9,7 +9,8 @@ import { LocalWriter, dbWriteLock, tabPresenceLockAcquired, acquireExclusiveStor
 import { isAppInitiatedReload } from "../reloadGuard";
 import { isNodeServer, isTauri } from "src/ts/platform"
 import { backupNoticeHeader, downloadNotice } from "../exportNotice";
-import { encodeRisuSaveStreamed, type StreamedRisuSave } from "../storage/risuSave";
+import type { StreamedRisuSave } from "../storage/risuSave";
+import { awaitDatabaseGzip, startDatabaseGzip, type GzipFreezeWatch } from "./exportGzipClient";
 import { writeRisuSaveV0 } from "../storage/risuSaveV0";
 import { assertNoModuleStubs } from "../storage/moduleStub";
 import { translateTaskParameters, type TaskParameterLeaveOut } from "../storage/taskParameterModes";
@@ -20,7 +21,7 @@ import { getAppStore, getAppStoreKind } from "../storage/store/appStore";
 import type { ByteStore } from "../storage/store/contract";
 import { StoreInvalidKeyError, UploadCapacityError, UploadGoneError } from "../storage/store/errors";
 import { assetBatchWriteMode, isAssetBatchAvailable, isAssetBatchReadAvailable, listAssetsSized, readAssetBatch, writeAssetBatch, writeAssetBatchB64, type AssetBatchWriteMode, type AssetPutEntry, type AssetPutResult, type SizedAssetKey } from "../storage/tauriAssetBatch";
-import { CHUNK_MAX, createChunkedWriter, takeRangeReadStats, transportKind, WRITE_CHUNK_BYTES, type ChunkedWriter } from "../storage/tauriByteTransport";
+import { CHUNK_MAX, createChunkedWriter, shouldBypassFrozenPagePaths, takeRangeReadStats, transportKind, WRITE_CHUNK_BYTES, type ChunkedWriter } from "../storage/tauriByteTransport";
 import { takeStore2BatchStats } from "../storage/tauriStore2Batch";
 import { nodeAddressableViolation, nodeAssetRouteViolation, tauriAddressableViolation, tauriCreatableViolation } from "../storage/store/keyRules";
 import { nodeServerAuthHeader, serverExportAvailable } from "../storage/nodeStorage";
@@ -102,14 +103,14 @@ function getBasename(data:string){
  * after it (for example a plugin storage key created while the assets were
  * copied), and error-text roots whose unit was absent then and may exist now.
  * The roots are listed from the very object that is encoded, with no await
- * between the listing and the encode (the streamed encode is synchronous, so
- * that holds for the whole of it), so every unit key the written database
+ * between the listing and the encode (`startDatabaseGzip` encodes and copies every piece synchronously, so
+ * that holds for the whole of it; the gzip itself may finish later on a worker), so every unit key the written database
  * holds is carried, reported, or an error-text root left out by rule (its
  * unit is absent, or its key is one a restore could not place). The caller writes the returned units before the
  * database entry. `stubPayloads` are the entries of the stubs that are in the encoded tree, in `stub` mode: an entry
  * exists exactly when a stub with its uuid is written, so a character loaded while the export ran leaves no orphan.
  */
-async function encodeDatabaseWithLateColdStorage(db: Database, cold: BackupColdStorage, modules: RisuModule[] | null, confirmedForkOnly: ReadonlySet<string>, keys: ExportKeyReader){
+async function encodeDatabaseWithLateColdStorage(db: Database, cold: BackupColdStorage, modules: RisuModule[] | null, confirmedForkOnly: ReadonlySet<string>, keys: ExportKeyReader, cancel: ExportCancelToken, onPendingWait?: () => void){
     const { tree: exportCopy, notice: repairNotice, omittedChatData, omittedConnectionKeys } = await exportCopyOf(db, cold.inlined, cold.stubEntries, modules, confirmedForkOnly, keys)
     // Plugin values of a store2 page become units here; the exported copy carries no plain key for them.
     const plugin = pluginStorageForExport(exportCopy, cold.collected.settledKeys)
@@ -120,23 +121,63 @@ async function encodeDatabaseWithLateColdStorage(db: Database, cold: BackupColdS
     // to the same bytes as a tree without the field.
     const kvBlocks = db.upstreamKvBlocks
     delete dbWithoutAccount.upstreamKvBlocks
-    const dbData = typeof kvBlocks === 'object' && kvBlocks !== null && Object.keys(kvBlocks).length > 0
+    // The V0 form is one buffer, written as before. The streamed form is gzipped by a worker while the late collection
+    // below runs; the job holds exact copies of the encoded pieces, so the tree may change after this call returns.
+    const encoded = typeof kvBlocks === 'object' && kvBlocks !== null && Object.keys(kvBlocks).length > 0
         ? writeRisuSaveV0(dbWithoutAccount, kvBlocks)
-        : encodeRisuSaveStreamed(dbWithoutAccount)
-    const stubPayloads = stubEntriesInTree(dbWithoutAccount.characters, cold.stubEntries)
-    // An entity the first collection could not read stays a stub in the copy; the late collection does not read it again.
-    // A minted uuid names an entry this export writes, never a unit of the page's store.
-    const lateCollected = await collectColdStorageBackupPayloads(dbWithoutAccount, {
-        roots: lateRoots,
-        settledKeys: lateSettledKeys(cold.collected, cold.failedKeys, cold.stubEntries),
-    })
-    const late = mergePluginStorage(lateCollected, plugin)
-    // Fork-only chat data found only now (a character loaded or a unit first referenced after the prompts, or a kind a
-    // named chat gained) was not named in them; each kind of each chat is judged on its own.
-    const lateChats = lateForkOnlyChats([...omittedChatData, ...(late.omittedChatData ?? [])], confirmedForkOnly)
-    const lateAlternatives = lateChats.alternatives
-    const lateForkChatData = lateChats.other.map((chat) => forkChatDataLine(chat.text, chat.kinds))
-    return { dbData, late, repairNotice, stubPayloads, lateAlternatives, lateForkChatData, lateConnectionKeys: omittedConnectionKeys }
+        : startDatabaseGzip(dbWithoutAccount, { disabled: MEASURE && exportGzipOnMainKnob(), freeze: exportGzipFreezeWatch() })
+    const job = encoded instanceof Uint8Array ? null : encoded
+    // From here on every exit, a throw or a cancel included, ends the job: a worker never outlives the export.
+    try {
+        cancel.onCancel(() => job?.abort())
+        const stubPayloads = stubEntriesInTree(dbWithoutAccount.characters, cold.stubEntries)
+        // An entity the first collection could not read stays a stub in the copy; the late collection does not read it again.
+        // A minted uuid names an entry this export writes, never a unit of the page's store.
+        const lateCollected = await collectColdStorageBackupPayloads(dbWithoutAccount, {
+            roots: lateRoots,
+            settledKeys: lateSettledKeys(cold.collected, cold.failedKeys, cold.stubEntries),
+        })
+        const late = mergePluginStorage(lateCollected, plugin)
+        // Fork-only chat data found only now (a character loaded or a unit first referenced after the prompts, or a kind a
+        // named chat gained) was not named in them; each kind of each chat is judged on its own.
+        const lateChats = lateForkOnlyChats([...omittedChatData, ...(late.omittedChatData ?? [])], confirmedForkOnly)
+        const lateAlternatives = lateChats.alternatives
+        const lateForkChatData = lateChats.other.map((chat) => forkChatDataLine(chat.text, chat.kinds))
+        const dbData = encoded instanceof Uint8Array ? encoded : await awaitDatabaseGzip(encoded, cancel, onPendingWait)
+        if (MEASURE && job !== null) {
+            const gzip = await job.result()
+            noteImportPhase(`export database gzip via=${gzip.via}${gzip.reason === undefined ? '' : ` reason=${gzip.reason}`} rawBytes=${gzip.rawBytes} compressed=${gzip.data.length} batches=${gzip.batches} waitMs=${gzip.waitMs}`)
+        }
+        return { dbData, late, repairNotice, stubPayloads, lateAlternatives, lateForkChatData, lateConnectionKeys: omittedConnectionKeys }
+    } catch (e) {
+        job?.abort()
+        throw e
+    }
+}
+
+const GZIP_MEASURE_KEY = 'risu-measure-export-gzip'
+
+/** Measurement builds only (`MEASURE`): whether the stored knob `main` keeps the database gzip on the main thread. */
+function exportGzipOnMainKnob(): boolean {
+    try {
+        return typeof localStorage !== 'undefined' && localStorage.getItem(GZIP_MEASURE_KEY) === 'main'
+    } catch {
+        return false
+    }
+}
+
+/** A hidden Android page may be frozen with its worker, so the gzip then stays on the main thread. */
+function exportGzipFreezeWatch(): GzipFreezeWatch {
+    return {
+        frozen: shouldBypassFrozenPagePaths,
+        onChange: (callback) => {
+            if (typeof document === 'undefined') {
+                return () => undefined
+            }
+            document.addEventListener('visibilitychange', callback)
+            return () => document.removeEventListener('visibilitychange', callback)
+        },
+    }
 }
 
 /**
@@ -1550,7 +1591,7 @@ async function writeNativeBackup(session: ExportSession, local: LocalWriter, tau
     const staging: NativeExportWriter[] = []
     try {
         session.progress.phase('nativeDatabase', language.backupSaveDatabase)
-        const encoded = await encodeDatabaseWithLateColdStorage(db, cold, modules, forkOnlyConfirmKeys(forkOnlyLabels), exportKeyReader(keySnapshot))
+        const encoded = await encodeDatabaseWithLateColdStorage(db, cold, modules, forkOnlyConfirmKeys(forkOnlyLabels), exportKeyReader(keySnapshot), session.cancel)
         session.cancel.throwIfCancelled()
         noteImportPhase('export database encoded')
         const { dbData, late, repairNotice, stubPayloads, lateAlternatives, lateForkChatData, lateConnectionKeys } = encoded
@@ -1950,7 +1991,7 @@ async function writeLocalBackupWithModules(session: ExportSession, options: Back
         // The write counts of the notes below start here, so they hold the stub, late and database writes only.
         takeExportWriteStats()
     }
-    const { dbData, late, repairNotice, stubPayloads, lateAlternatives, lateForkChatData, lateConnectionKeys } = await encodeDatabaseWithLateColdStorage(db, cold, modules, forkOnlyConfirmKeys(forkOnlyLabels), exportKeyReader(keySnapshot))
+    const { dbData, late, repairNotice, stubPayloads, lateAlternatives, lateForkChatData, lateConnectionKeys } = await encodeDatabaseWithLateColdStorage(db, cold, modules, forkOnlyConfirmKeys(forkOnlyLabels), exportKeyReader(keySnapshot), session.cancel, () => session.progress.count('cold', coldStoragePayloads.payloads.length, coldStoragePayloads.payloads.length, language.backupSaveDatabase))
     session.cancel.throwIfCancelled()
     noteImportPhase('export database encoded')
     await writeStubPayloadsAndRelease(writer, cold, stubPayloads, (done, total) => language.backupSaveColdData(done, total), (done, total, text) => session.progress.count('cold', done, total, text))
@@ -2318,7 +2359,7 @@ async function writePartialLocalBackupWithModules(session: ExportSession, option
         await writer.writeBackup(payload.backupName, payload.encoded)
     }
 
-    const { dbData, late, repairNotice, stubPayloads, lateAlternatives, lateForkChatData, lateConnectionKeys } = await encodeDatabaseWithLateColdStorage(db, cold, modules, forkOnlyConfirmKeys(forkOnlyLabels), exportKeyReader(keySnapshot))
+    const { dbData, late, repairNotice, stubPayloads, lateAlternatives, lateForkChatData, lateConnectionKeys } = await encodeDatabaseWithLateColdStorage(db, cold, modules, forkOnlyConfirmKeys(forkOnlyLabels), exportKeyReader(keySnapshot), session.cancel, () => session.progress.count('cold', coldStoragePayloads.payloads.length, coldStoragePayloads.payloads.length, language.backupSavePartialDatabase))
     session.cancel.throwIfCancelled()
     await writeStubPayloadsAndRelease(writer, cold, stubPayloads, (done, total) => language.backupSavePartialColdData(done, total), (done, total, text) => session.progress.count('cold', done, total, text))
     for(let i=0;i<late.payloads.length;i++){

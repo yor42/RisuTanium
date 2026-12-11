@@ -10,7 +10,7 @@
  */
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest'
 import { writable } from 'svelte/store'
-import { decompressSync } from 'fflate'
+import { Gzip, decompressSync } from 'fflate'
 import type { Database } from 'src/ts/storage/database.svelte'
 
 //#region module mocks
@@ -226,6 +226,33 @@ vi.mock(import('src/ts/process/modules'), () => ({
     moduleUpdate: vi.fn(async () => { }),
 }) as unknown as typeof import('src/ts/process/modules'))
 
+/** What the cards of this file's exports were told, in order: a step reached, or a count line. */
+type TaskLogEntry = ['step', string] | ['count', number, number]
+const taskLog = vi.hoisted(() => ({ entries: [] as TaskLogEntry[] }))
+
+// A pass-through: every task behaves as before and also records the steps and counts it is given, because the card
+// progress drops its text and the rendered card is not under test here.
+vi.mock(import('src/ts/exportTask'), async (importOriginal) => {
+    const original = await importOriginal()
+    const create = original.createExportTask as unknown as (def: unknown) => ReturnType<typeof original.createExportTask>
+    const wrapped = (def: unknown) => {
+        const task = create(def)
+        const step = task.step as (id: string) => void
+        const count = task.count
+        return Object.assign(task, {
+            step: (id: string) => {
+                taskLog.entries.push(['step', id])
+                step(id)
+            },
+            count: (done: number, total: number) => {
+                taskLog.entries.push(['count', done, total])
+                count(done, total)
+            },
+        })
+    }
+    return { ...original, createExportTask: wrapped as unknown as typeof original.createExportTask }
+})
+
 /** The characters a store2 entity stub reads back, by entity key; any other stub reads through the real unit store. */
 const entityBox = vi.hoisted(() => ({ characters: new Map<string, unknown>() }))
 
@@ -290,12 +317,16 @@ Object.defineProperty(globalThis.navigator, 'storage', {
 
 //#endregion
 
-import { SaveLocalBackup, SavePartialLocalBackup } from 'src/ts/drive/backuplocal'
+import { SaveLocalBackup, SavePartialLocalBackup, exportThisTabBackup } from 'src/ts/drive/backuplocal'
 import { dbWriteLock, LocalWriter } from 'src/ts/globalApi.svelte'
 import { encodeRisuSaveLegacy } from 'src/ts/storage/risuSave'
 import { writeRisuSaveV0 } from 'src/ts/storage/risuSaveV0'
 import { injectAppStore } from 'src/ts/storage/store/appStore'
 import { createForageBackedStore } from 'src/ts/storage/tests/forageBackedStore'
+import { alertWait } from 'src/ts/alert'
+import { resetTaskHostForTests } from 'src/ts/alertTask.svelte'
+import { language } from 'src/lang'
+import { installFakeGzipWorker, withoutWorker, type FakeGzipController, type FakeGzipOptions } from './fakeGzipWorker'
 
 //#region helpers
 
@@ -465,3 +496,239 @@ describe.each([
         expect(headerSpy.mock.calls.some((c) => c[0] === 'database.risudat')).toBe(false)
     })
 })
+
+//#region the database gzip on a worker
+
+const exportRoutes = [
+    ['SaveLocalBackup', SaveLocalBackup],
+    ['SavePartialLocalBackup', SavePartialLocalBackup],
+] as const
+
+const undoers: Array<() => void> = []
+
+function installWorker(options: FakeGzipOptions = {}): FakeGzipController {
+    const controller = installFakeGzipWorker(options)
+    undoers.push(() => controller.uninstall())
+    return controller
+}
+
+function removeWorker(): void {
+    undoers.push(withoutWorker())
+}
+
+/** Counts the gzip pushes made while the fake is not running its handler, i.e. on the calling thread. */
+function countMainPushes(controller: FakeGzipController): { count: () => number } {
+    const original = Gzip.prototype.push
+    let count = 0
+    vi.spyOn(Gzip.prototype, 'push').mockImplementation(function (this: InstanceType<typeof Gzip>, chunk: Uint8Array, final?: boolean) {
+        if (!controller.inWorker()) {
+            count += 1
+        }
+        return original.call(this, chunk, final)
+    })
+    return { count: () => count }
+}
+
+function waitCalls(text: string): number {
+    return vi.mocked(alertWait).mock.calls.filter((call) => call[0] === text).length
+}
+
+/** The count lines reported while the card was on the `cold` step. */
+function coldCounts(): Array<[number, number]> {
+    let step = ''
+    const out: Array<[number, number]> = []
+    for (const entry of taskLog.entries) {
+        if (entry[0] === 'step') {
+            step = entry[1]
+        } else if (step === 'cold') {
+            out.push([entry[1], entry[2]])
+        }
+    }
+    return out
+}
+
+function settleWithin<T>(promise: Promise<T>, ms: number): Promise<T | 'timeout'> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const limit = new Promise<'timeout'>((resolve) => {
+        timer = setTimeout(() => resolve('timeout'), ms)
+    })
+    return Promise.race([promise, limit]).finally(() => clearTimeout(timer))
+}
+
+function wholeControl(db: Database): Buffer {
+    return inflated(encodeRisuSaveLegacy({ ...db, account: undefined }, 'compression'))
+}
+
+describe('the database gzip on a worker', () => {
+    beforeEach(() => {
+        vi.mocked(alertWait).mockReset()
+        taskLog.entries.length = 0
+        resetTaskHostForTests()
+    })
+
+    afterEach(() => {
+        for (const undo of undoers.splice(0).reverse()) {
+            undo()
+        }
+        vi.unstubAllGlobals()
+        vi.mocked(alertWait).mockReset()
+    })
+
+    describe.each(exportRoutes)('%s', (_name, run) => {
+        // The bytes half is a compatibility guard (it passes with or without the worker wiring, because the bytes of the entry
+        // do not depend on who gzips); the spawn and terminate counts need the wiring.
+        test('T2 guard: the worker export writes the bytes the no-worker export writes, as one header and the legacy encoding\'s tree', async () => {
+            const db = largeDatabase()
+            getDatabaseMock.mockImplementation(() => db)
+            const headerSpy = vi.spyOn(LocalWriter.prototype, 'writeBackupHeader')
+            removeWorker()
+            await run()
+            const inline = databaseEntry()
+            undoers.pop()?.()
+            backupSink.writes.length = 0
+            headerSpy.mockClear()
+            const controller = installWorker()
+
+            await run()
+
+            const viaWorker = databaseEntry()
+            expect(Buffer.from(viaWorker).equals(Buffer.from(inline))).toBe(true)
+            expect(inflated(viaWorker).equals(wholeControl(db))).toBe(true)
+            expect(headerSpy.mock.calls.filter((c) => c[0] === 'database.risudat').length).toBe(1)
+            expect(controller.spawns()).toBe(1)
+            expect(controller.terminations()).toBe(1)
+        })
+
+        // Compatibility guard: the V0 branch never starts a job, whatever the page offers.
+        test('T2 guard: the V0 kv-block profile spawns no gzip worker', async () => {
+            const kv = { 'kv:bar': { version: 1, entries: [] } }
+            const db = databaseWith({ characters: [makeLiveCharacter('a', 'A')], characterOrder: ['a'], upstreamKvBlocks: kv })
+            getDatabaseMock.mockImplementation(() => db)
+            const controller = installWorker()
+
+            await run()
+
+            const { upstreamKvBlocks: _field, ...withoutKv } = db as unknown as Record<string, unknown>
+            expect(Buffer.from(databaseEntry()).equals(Buffer.from(writeRisuSaveV0({ ...withoutKv, account: undefined }, kv)))).toBe(true)
+            expect(controller.spawns()).toBe(0)
+        })
+
+        // Regression reproducer: on the tree where the export still gzips through `encodeRisuSaveStreamed`, the calling
+        // thread makes every push and no worker is spawned.
+        test('T4 reproducer: with a working worker no gzip push happens on the calling thread', async () => {
+            const db = largeDatabase()
+            getDatabaseMock.mockImplementation(() => db)
+            const controller = installWorker()
+            const pushes = countMainPushes(controller)
+
+            await run()
+
+            expect(pushes.count()).toBe(0)
+            expect(controller.spawns()).toBe(1)
+            expect(controller.terminations()).toBe(1)
+            expect(inflated(databaseEntry()).equals(wholeControl(db))).toBe(true)
+        })
+    })
+
+    // The partial route without a card, because only its cancellable wait dialog calls `alertWait(text, onCancel)`.
+    describe('exportThisTabBackup (no card)', () => {
+        test('T8 guard: a cancel while the worker holds the job terminates it at once and writes no database entry', async () => {
+            getDatabaseMock.mockImplementation(() => largeDatabase())
+            const controller = installWorker({ policy: 'hold' })
+
+            const running = exportThisTabBackup()
+            await vi.waitFor(() => expect(waitCalls(language.backupSavePartialDatabase)).toBe(1))
+            const onCancel = vi.mocked(alertWait).mock.calls.find((call) => call[0] === language.backupSavePartialDatabase)?.[1]
+            expect(typeof onCancel).toBe('function')
+            ;(onCancel as () => void)()
+            // Synchronously inside the cancel: the registration aborts the job before the race rejects.
+            expect(controller.terminations()).toBe(1)
+
+            const outcome = await settleWithin(running, 2000)
+            expect(outcome).toMatchObject({ status: 'declined', cause: 'export-cancelled' })
+            expect(writtenEntries().some((entry) => entry.name === 'database.risudat')).toBe(false)
+            const before = backupSink.writes.length
+            controller.deliver()
+            expect(backupSink.writes.length).toBe(before)
+            expect(controller.terminations()).toBe(1)
+        })
+
+        test('T13 guard: a throw between the start and the race ends the job and fails the export', async () => {
+            getDatabaseMock.mockImplementation(() => largeDatabase())
+            const controller = installWorker({ policy: 'hold' })
+            const sentinel = new Error('the wait dialog failed')
+            vi.mocked(alertWait).mockImplementation((text: string) => {
+                if (text === language.backupSavePartialDatabase) {
+                    throw sentinel
+                }
+                return undefined as never
+            })
+
+            const outcome = await settleWithin(exportThisTabBackup(), 2000)
+
+            expect(outcome).toMatchObject({ status: 'failed', cause: sentinel })
+            expect(controller.terminations()).toBe(1)
+            expect(writtenEntries().some((entry) => entry.name === 'database.risudat')).toBe(false)
+            const before = backupSink.writes.length
+            controller.deliver()
+            expect(backupSink.writes.length).toBe(before)
+        })
+
+        // Mutants: the partial caller passes no callback or `backupSaveDatabase`; the seam calls the callback for an inline job.
+        test('T14 guard: the wait text shows only while the job is pending, and is the partial text', async () => {
+            const db = largeDatabase()
+            getDatabaseMock.mockImplementation(() => db)
+            const controller = installWorker({ policy: 'hold' })
+
+            const running = exportThisTabBackup()
+            await vi.waitFor(() => expect(waitCalls(language.backupSavePartialDatabase)).toBe(1))
+            expect(waitCalls(language.backupSaveDatabase)).toBe(0)
+            controller.deliver()
+            await running
+
+            expect(waitCalls(language.backupSavePartialDatabase)).toBe(2)
+            expect(waitCalls(language.backupSaveDatabase)).toBe(0)
+            expect(inflated(databaseEntry()).equals(wholeControl(db))).toBe(true)
+        })
+
+        test('T14 guard: an inline job switches nothing', async () => {
+            getDatabaseMock.mockImplementation(() => largeDatabase())
+            removeWorker()
+
+            await exportThisTabBackup()
+
+            expect(waitCalls(language.backupSavePartialDatabase)).toBe(1)
+            expect(waitCalls(language.backupSaveDatabase)).toBe(0)
+        })
+    })
+
+    // The full route runs on a card, which drops the text: its switch shows as the `cold` step with the count (n, n).
+    // The call lines' count arguments are not pinned when n is 0 (surviving by design); Gate 2 reads them.
+    describe('SaveLocalBackup (card)', () => {
+        test('T14 guard: the card reaches the cold step with a complete count while the job is pending, not before the database phase', async () => {
+            const db = largeDatabase()
+            getDatabaseMock.mockImplementation(() => db)
+            const controller = installWorker({ policy: 'hold' })
+
+            const running = SaveLocalBackup()
+            await vi.waitFor(() => expect(coldCounts()).toEqual([[0, 0]]))
+            expect(taskLog.entries.some((entry) => entry[0] === 'step' && entry[1] === 'database')).toBe(false)
+            controller.deliver()
+            await running
+
+            expect(inflated(databaseEntry()).equals(wholeControl(db))).toBe(true)
+        })
+
+        test('T14 guard: an inline job reports no cold count and goes to the database step', async () => {
+            getDatabaseMock.mockImplementation(() => largeDatabase())
+            removeWorker()
+
+            await SaveLocalBackup()
+
+            expect(coldCounts()).toEqual([])
+            expect(taskLog.entries).toContainEqual(['step', 'database'])
+        })
+    })
+})
+
+//#endregion
