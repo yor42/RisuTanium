@@ -11,7 +11,8 @@
  * working, so one damaged chunk costs only the sections whose bytes lie in it.
  */
 import { RtbCouldNotReadError, type RangeSource } from '../rangeSource'
-import { selectAead, type AeadBackend, type AeadKey } from './aead'
+import type { AeadBackend, AeadKey } from './aead'
+import { selectSealedAead } from './aeadClient'
 import { RtbSealedAuthError } from './errors'
 import { chunkNonce, FIXED_LEN, layoutOf, MAGIC, parseFixedPart, parseSlotTable, TAG_LEN, type FixedHeader, type Layout, type PasswordSlot, type Refusal } from './format'
 import type { Kdf } from './kdf'
@@ -257,7 +258,7 @@ export async function openSealedRtb(outer: RangeSource, deps: OpenDeps): Promise
     }
     const layout = layoutResult.value
 
-    const aead = deps.aead ?? selectAead()
+    const aead = deps.aead ?? selectSealedAead()
     const kdf = deps.kdf ?? workerKdf
     let reason: AskReason = 'first'
     let master: Uint8Array

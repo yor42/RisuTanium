@@ -9,7 +9,8 @@
  * sealed once: payload key and nonces depend only on (master key, file id, F) and the chunk
  * index, so sealing other plaintext needs a new `prepareSeal`.
  */
-import { selectAead, type AeadBackend } from './aead'
+import type { AeadBackend } from './aead'
+import { selectSealedAead } from './aeadClient'
 import { SealedPasswordError } from './errors'
 import { EncryptingSink, type SealContext } from './encryptingSink'
 import { chunkCount, encodeFixedPart, encodeHeader, encodeSlotPrefix, MASTER_KEY_LEN, sealedFileSize, V1_HEADER_LEN } from './format'
@@ -67,7 +68,7 @@ export async function prepareSeal(passwordText: string, params: SealParams, deps
     }
     const random = deps.random ?? systemRandom
     const kdf = deps.kdf ?? workerKdf
-    const aead = deps.aead ?? selectAead()
+    const aead = deps.aead ?? selectSealedAead()
     // Copies: the writer zeroes its key material, and an injected source may hand out shared arrays.
     const master = new Uint8Array(random(MASTER_KEY_LEN))
     const salt = new Uint8Array(random(16))
