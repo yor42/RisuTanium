@@ -1,5 +1,5 @@
 /**
- * The page side of the measurement-only binary stage (#1696). It exists only in a measurement build: `bootstrap.ts`
+ * The page side of the measurement-only bench of the binary stage (#1696). It exists only in a measurement build: `bootstrap.ts`
  * calls `installStageBench` only under `if (MEASURE)`, so a normal build folds the call away and drops this module and the global name with it.
  *
  * `globalThis.__risuStageBench` exposes the steps of one binary write as separate primitives, so a device script can

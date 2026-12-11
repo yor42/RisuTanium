@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 /**
- * The page side of the measurement-only binary stage (#1696) against a fake host channel and a mocked `invoke`. A pass says
+ * The page side of the measurement-only bench of the binary stage (#1696) against a fake host channel and a mocked `invoke`. A pass says
  * nothing about the native listener, JNI or a real WebView. Every test is a guard: the module is new.
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'

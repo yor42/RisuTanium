@@ -285,10 +285,9 @@ pub fn take_checked(stage: &Stage, id: &str, offset: u64, length: u64) -> Result
     Ok(bytes)
 }
 
-/// Commits the body staged for (id, offset) through `write_chunk_key_with`, so the
-/// key rules, the final-key rules and the commit order are those of `write_chunk`.
-/// The stage is taken first, before `base` is asked for the data directory, and is
-/// consumed whatever follows.
+/// The commit tests' entry over a fixed base: it delegates to `commit_staged_with`,
+/// so every commit test guards the production commit's offset, `last` and
+/// final-key forwarding rather than a copy of it.
 #[cfg(test)]
 pub fn write_staged_key_with<O: FileOps>(
     ops: &O,
@@ -302,8 +301,7 @@ pub fn write_staged_key_with<O: FileOps>(
     durable: bool,
     final_key: Option<&str>,
 ) -> Result<bool, String> {
-    let bytes = take_checked(stage, id, offset, length)?;
-    write_chunk_key_with(ops, move |_| Ok(bytes), base, key, id, offset, "", last, durable, final_key)
+    commit_staged_with(ops, stage, || Ok(base.to_path_buf()), key, id, offset, length, last, durable, final_key)
 }
 
 /// The production commit: `take_checked` first, then `base()` (the data directory
@@ -1181,7 +1179,7 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
-    // Compatibility guard: the production commit writes the staged bytes like the test seam.
+    // Guard: a successful commit asks for the base once and writes the staged bytes under it.
     #[test]
     fn a_commit_writes_the_staged_bytes_to_the_key_under_the_looked_up_base() {
         let dir = scratch("commit-writes");
