@@ -4,8 +4,10 @@
  * the constants that make a batch one frame (C-8). These rows prove the page's wire and ordering, not the native bridge or
  * the Rust commit (`asset_batch.rs` tests). Every test installs the fake's wire-order check in `afterEach`.
  *
- * Class: every row is a new-rule guard except where the row says it also passes before the staged route (C-3's route
- * cases, C-8, C-9: compatibility guards); the evidence of a guard is the mutant it kills.
+ * Class: every row is a new-rule guard except where the row says it also passes before the staged route (C-3's floor,
+ * unknown, off, hidden, latched and latch-on-a-full-budget cases, C-8 and C-9: compatibility guards). C-3's queued-hide and
+ * same-turn grant-and-hide cases fail before the staged route and are new-rule guards. The evidence of a guard is the
+ * mutant it kills.
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import contract from 'src/ts/android/stageContract.json'
@@ -379,7 +381,14 @@ describe('C-4 the stage and commit outcomes of a batch', () => {
         const thrown = new Error('hook')
         const observer: StageObserver = { [hook]: () => { throw thrown } }
         setStageObserver(observer)
+        if (hook === 'afterFramePost') {
+            h.stage.holdAcks(true)
+        }
         await expect(writeAssetBatchB64(batchEntries(), BATCH_ENTRY_BYTES)).rejects.toBe(thrown)
+        if (hook === 'afterFramePost') {
+            // The ack is still outstanding: the throw cancels its waiter, so its timeout timer is not left armed.
+            expect(clock.armed()).toBe(0)
+        }
         setStageObserver(null)
         await settle()
         expect(h.stage.callsOf('stage_commit_assets_batch')).toHaveLength(0)
@@ -402,11 +411,12 @@ describe('C-6 the batch slot is in the shared budget', () => {
         const running = writeAssetBatchB64(batchEntries(), BATCH_ENTRY_BYTES)
         const outcome = running.then(() => 'resolved', () => 'rejected')
         await untilCommitted()
-        let granted: StageSlot | 'switch' | null = null
-        void acquireSlot(16).then((answer) => { granted = answer })
+        const grant = acquireSlot(16)
+        let granted = false
+        void grant.then(() => { granted = true })
         await settle()
         expect(stageSlotStats().queued).toBe(1)
-        expect(granted).toBeNull()
+        expect(granted).toBe(false)
         if (settledAs === 'resolved') {
             h.stage.releaseNext('stage_commit_assets_batch')
         } else {
@@ -414,10 +424,13 @@ describe('C-6 the batch slot is in the shared budget', () => {
         }
         expect(await outcome).toBe(settledAs)
         await settle()
-        expect(granted).not.toBeNull()
-        expect(granted).not.toBe('switch')
+        expect(granted).toBe(true)
+        const answer = await grant
+        if (answer === 'switch') {
+            throw new Error('the queued request was refused')
+        }
         expect(budget()).toEqual({ entries: 1, bytes: 16 })
-        releaseSlot(granted as unknown as StageSlot)
+        releaseSlot(answer)
         expect(budget()).toEqual({ entries: 0, bytes: 0 })
     })
 })

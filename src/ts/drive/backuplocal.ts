@@ -630,8 +630,8 @@ export const ANDROID_ASSET_BATCH_LIMITS: AssetBatchLimits = {
  * per flight the frames buffer (`encodePutFrames`, one batch), the base64 text (4/3 of the batch) and the bridge's copy of it (counted at one byte per character), per stream one slice, the base64 text of the chunk the
  * writer holds back, that of the chunk in flight and the bridge's copy. An upper bound, not a measurement.
  * It counts the base64 arm of a batch call, which bounds the binary arm too: a staged call holds the frames and, only
- * while it is posted, one stage copy and the channel's copy, and that copy is unreachable once the post returns, so a
- * resend to base64 never holds it beside the base64 text.
+ * while it is posted, one stage copy; that copy is unreachable once the post returns, so a resend to base64 never holds
+ * it beside the base64 text. The channel's own native copy of a posted frame is outside this model.
  */
 export function androidAssetPeakBytes(limits: AssetBatchLimits): number {
     const base64 = (bytes: number): number => Math.ceil(bytes / 3) * 4

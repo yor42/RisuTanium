@@ -335,8 +335,8 @@ async function writeAssetBatchStaged(frames: Uint8Array, count: number): Promise
             await watcher.beforeCommit?.(info)
         }
     } catch (error) {
-        // Only a measurement hook throws here, and it does so before any commit was sent: the frame stays staged, so
-        // the slot is orphaned, and nothing is resent.
+        // Only a measurement hook throws here, and it does so before any commit was sent: the frame may be staged, so
+        // the slot is orphaned and nothing is resent.
         post.wait.cancel()
         orphanSlot(slot)
         throw error

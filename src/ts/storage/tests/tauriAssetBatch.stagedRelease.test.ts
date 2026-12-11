@@ -92,6 +92,7 @@ async function run(holdStrongly: boolean): Promise<{ alive: boolean, base64Durin
     }
     expect(h.stage.frames()).toHaveLength(1)
     await settleAndCollect()
+    expect(reference, 'the probe never captured a posted frame').not.toBeNull()
     const alive = (reference as WeakRef<ArrayBuffer> | null)?.deref() !== undefined
     const base64DuringWait = h.stage.callsOf('put_assets_batch_b64').length
 

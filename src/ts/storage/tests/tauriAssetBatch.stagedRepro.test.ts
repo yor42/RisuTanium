@@ -5,6 +5,7 @@
  * code without it.
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { STAGE_HEADER_BYTES } from 'src/ts/android/stageFrame'
 import { patterned, settle } from 'src/ts/storage/tests/androidStageFake'
 
 const h = await vi.hoisted(async () => {
@@ -28,11 +29,13 @@ type BatchModule = typeof import('src/ts/storage/tauriAssetBatch')
 
 let transport: TransportModule
 let batch: BatchModule
+const originalPost = h.stage.host.postMessage
 
 beforeEach(async () => {
     h.fs.reset()
     h.chunk.reset()
     h.stage.reset()
+    h.stage.host.postMessage = originalPost
     vi.resetModules()
     h.stage.install()
     transport = await import('../tauriByteTransport')
@@ -40,6 +43,7 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
+    h.stage.host.postMessage = originalPost
     h.stage.assertWireOrder()
     h.stage.uninstall()
 })
@@ -55,6 +59,13 @@ describe('C-R1 a staged asset batch', () => {
 
         const entries = [0, 1, 2].map((i) => ({ key: `assets/c-r1-${i}`, data: patterned(MIB) }))
         const framesBefore = h.stage.frames().length
+        const postedBuffers: ArrayBuffer[] = []
+        h.stage.host.postMessage = (message: string | ArrayBuffer): void => {
+            if (typeof message !== 'string') {
+                postedBuffers.push(message)
+            }
+            originalPost(message)
+        }
         const results = await batch.writeAssetBatchB64(entries, BATCH_ENTRY_BYTES)
 
         const base64Invokes = h.stage.callsOf('put_assets_batch_b64').length
@@ -62,5 +73,8 @@ describe('C-R1 a staged asset batch', () => {
         expect(h.stage.frames().length - framesBefore).toBe(1)
         expect(h.stage.callsOf('stage_commit_assets_batch')).toHaveLength(1)
         expect(results).toEqual([{ k: 'ok' }, { k: 'ok' }, { k: 'ok' }])
+        // The frame carries the same bytes the base64 route would send.
+        expect(postedBuffers).toHaveLength(1)
+        expect(new Uint8Array(postedBuffers[0]).subarray(STAGE_HEADER_BYTES)).toEqual(batch.encodePutFrames(entries))
     })
 })
