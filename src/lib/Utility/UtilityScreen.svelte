@@ -326,15 +326,17 @@
     }
 </script>
 
-<div class="flex h-full w-full flex-col items-center overflow-y-auto" data-testid="utility-screen">
-    <div class="flex w-full max-w-4xl flex-col gap-3 p-4 text-textcolor">
-        <div class="flex items-center gap-2">
-            <button class="mr-2 flex min-h-11 min-w-11 items-center justify-center text-textcolor2 hover:text-green-500" aria-label={language.utility.back} onclick={() => utilityOpen.set(false)}>
-                <ArrowLeft />
-            </button>
-            <h1 class="text-2xl font-bold">{hybrid ? language.utility.titleHybrid : language.utility.title}</h1>
-            <AllowanceChip />
-        </div>
+<div class="flex h-full w-full flex-col items-center" data-testid="utility-screen">
+    <!-- Outside the scrolling body so Back and the allowance chip stay on screen. The left inset clears the floating Sidebar arrow (48 px wide) that overlays this corner. -->
+    <div class="flex w-full max-w-4xl shrink-0 flex-wrap items-center gap-2 py-2 pr-4 pl-14 text-textcolor" data-testid="utility-header">
+        <button class="flex min-h-11 min-w-11 items-center justify-center text-textcolor2 hover:text-green-500" aria-label={language.utility.back} onclick={() => utilityOpen.set(false)}>
+            <ArrowLeft />
+        </button>
+        <h1 class="text-2xl font-bold">{hybrid ? language.utility.titleHybrid : language.utility.title}</h1>
+        <AllowanceChip />
+    </div>
+    <div class="flex min-h-0 w-full grow flex-col items-center overflow-y-auto" data-testid="utility-body">
+    <div class="flex w-full max-w-4xl flex-col gap-3 p-4 pt-1 text-textcolor">
 
         {#if showModeSwitch}
             <fieldset class="flex flex-wrap items-center gap-3 border-0 p-0" data-testid="utility-mode-switch">
@@ -605,4 +607,5 @@
             {/if}
         </div>
     </div>
+</div>
 </div>
