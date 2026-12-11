@@ -5,6 +5,7 @@ import strip from '@rollup/plugin-strip';
 import tailwindcss from '@tailwindcss/vite'
 import { svelteProxyPatch } from './patches/svelte-5.57.3/plugin.mjs'
 import { nodeDevPlugin } from './util/devServerNode.mjs'
+import { moduleTimingEnabled, moduleTimingPlugin } from './util/moduleTimingPlugin.mjs'
 // https://vitejs.dev/config/
 export default defineConfig(({command, mode}) => {
   return {
@@ -28,6 +29,8 @@ export default defineConfig(({command, mode}) => {
       wasm(),
       // Set only by `pnpm dev:server` (util/devServer.mjs); plain `pnpm dev`, which Tauri runs, is unchanged.
       process.env.RISU_DEV_NODE_TARGET ? nodeDevPlugin(process.env.RISU_DEV_NODE_TARGET) : null,
+      // Per-module top-level timing, measurement build only (Agents/Tools/module-timing-measure.md).
+      moduleTimingEnabled(command, process.env) ? moduleTimingPlugin(process.cwd()) : null,
       command === 'build' ? strip({
         include: '**/*.(mjs|js|svelte|ts)'
       }) : null

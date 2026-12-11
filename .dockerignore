@@ -42,8 +42,9 @@ Agents
 docs
 src-tauri
 util
-# vite.config.ts imports the dev:server plugin, so every build needs it.
+# vite.config.ts imports these plugins, so every build needs them (util/viteConfigDockerContext.test.ts).
 !util/devServerNode.mjs
+!util/moduleTimingPlugin.mjs
 *.md
 t.py
 server.sh
