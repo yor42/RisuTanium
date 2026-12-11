@@ -58,6 +58,7 @@
  */
 
 import { markAppInitiatedReload } from "../reloadGuard"
+import { randomUuid } from "../util/randomUuid"
 
 /** The name of the Web Lock shared by every tab's presence hold and by an exclusive storage-backend switch. */
 export const STORAGE_TAB_LOCK_NAME = 'risu-storage-tab-presence'
@@ -448,7 +449,7 @@ export function createStorageTabLocks(locks: LockManager | undefined, writeLock:
         }
 
         try {
-            const freshToken = crypto.randomUUID()
+            const freshToken = randomUuid()
             epochStore.setItem(STORAGE_EPOCH_KEY, freshToken)
             recordedEpoch = freshToken
             hasRecordedEpoch = true

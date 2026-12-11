@@ -47,6 +47,7 @@ import {
     beforeSendAuditKey, evaluateBeforeSend, fitHookContextItems, hookContextAt, hookSystemBlock, type BeforeSendDecision, type HookContextItem,
 } from './workspace/hookEngine'
 import { appendAudit } from '../mcp/toolAudit'
+import { randomUuid } from '../../util/randomUuid'
 
 /**
  * What a workspace's real folder is on this device right now. `unavailable`: this page cannot use a folder (no consent read,
@@ -195,7 +196,7 @@ export const utilityConversation: UtilityConversationState = $state({
     steps: [],
     instructions: null,
     serverNotices: [],
-    conversationId: crypto.randomUUID(),
+    conversationId: randomUuid(),
     createdAt: Date.now(),
     turnMeta: [],
     readOnly: null,
@@ -814,7 +815,7 @@ export function getUtilityUsage(): UtilityUsageView {
 }
 
 function newId(): string {
-    return crypto.randomUUID()
+    return randomUuid()
 }
 
 /** The turn as the store keeps it, from a shown turn and its meta. An unfinished turn is stored as stopped. */

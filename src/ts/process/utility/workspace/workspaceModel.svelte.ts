@@ -5,6 +5,7 @@ import { removeWorkspaceToolGrants } from '../../mcp/toolGrants'
 import { removeWorkspaceScriptApprovals } from '../../mcp/scriptApprovals'
 import { normalizeWorkspacePath, workspacePathKey, type WorkspacePathRefusal } from './paths'
 import { checkWorkspaceText, utf8ByteLength, type TextGuardRefusal } from './textGuard'
+import { randomUuid } from '../../../util/randomUuid'
 
 const MIB = 1024 * 1024
 
@@ -42,7 +43,7 @@ export interface WorkspaceEnv {
 
 const defaultEnv: WorkspaceEnv = {
     now: () => Date.now(),
-    newId: () => crypto.randomUUID(),
+    newId: () => randomUuid(),
 }
 
 export interface WorkspaceSummary {
