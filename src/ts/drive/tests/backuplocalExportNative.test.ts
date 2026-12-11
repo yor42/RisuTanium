@@ -16,7 +16,7 @@
  * one; the export then runs through the JS route, the asset reads show asset bytes in the call log, and the order
  * assertions fail on the absent commands. The restore leg is a compatibility guard: it holds on both routes.
  */
-import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, test, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest'
 import { writable } from 'svelte/store'
 import type { Database } from 'src/ts/storage/database.svelte'
 
@@ -419,9 +419,37 @@ function databaseWith(fields: Record<string, unknown>): Database {
     return { characters: [], personas: [], characterOrder: [], botPresets: [], ...fields } as unknown as Database
 }
 
+/**
+ * The page's database as the scenarios below need it: one character whose retained paths (`risutanium_asset_retained` rows,
+ * the paths a character keeps for Undo) name every file planted under `assets/` when the export starts (a reference the
+ * export's report does not name by asset, so a skipped file stays named by its key). A store2 export writes the referenced assets only, so
+ * the planted files must be referenced, as a stored character references its files.
+ */
+function databaseReferencingPlanted(fields: Record<string, unknown>): Database {
+    const names = [...fakeFs.files.keys()].filter((key) => key.startsWith('assets/')).map((key) => key.slice('assets/'.length))
+    return databaseWith({ ...fields, characters: [{ chaId: 'planted-character', name: 'Planted', type: 'character', chatPage: 0, chats: [{ id: 'planted-chat', message: [], note: '', name: '', localLore: [] }], risutanium_asset_retained: names.map((name, index) => [`planted-${index}`, `assets/${name}`]) }] })
+}
+
 let capturedInput: HTMLInputElement | null = null
 let createElementSpy: ReturnType<typeof vi.spyOn>
 let dbWriteLockSpy: ReturnType<typeof vi.spyOn>
+
+// msgpackr 1.10.1 passes a length past the buffer's end to `Buffer.prototype.utf8Write` for a string of 64 or more
+// characters (the pack key the database now references is one), which the Node running the tests rejects; the browser build
+// has no `Buffer`, so production is unaffected. Clamping the length to the room left changes no byte written.
+interface Utf8Writer {
+    utf8Write(this: Uint8Array, text: string, position: number, length: number): number
+}
+const utf8WriterProto = Buffer.prototype as unknown as Utf8Writer
+const nativeUtf8Write = utf8WriterProto.utf8Write
+
+beforeAll(() => {
+    utf8WriterProto.utf8Write = function (text, position, length) {
+        return nativeUtf8Write.call(this, text, position, Math.min(length, this.length - position))
+    }
+})
+
+afterAll(() => { utf8WriterProto.utf8Write = nativeUtf8Write })
 
 async function restoreBytes(bytes: Uint8Array): Promise<void> {
     LoadLocalBackup()
@@ -454,7 +482,7 @@ beforeEach(() => {
     resetStore2ShellBox(shell)
     vi.spyOn(console, 'error').mockImplementation(() => { })
     injectRestoreStore(createTauriFilesStore({ platform: 'posix' }))
-    getDatabaseMock.mockImplementation(() => databaseWith({ username: 't1-user' }))
+    getDatabaseMock.mockImplementation(() => databaseReferencingPlanted({ username: 't1-user' }))
     dbWriteLockSpy = vi.spyOn(dbWriteLock, 'acquire').mockResolvedValue(() => { })
     capturedInput = null
     const realCreateElement = document.createElement.bind(document)

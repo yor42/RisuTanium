@@ -329,6 +329,7 @@ import { inlayLimits } from 'src/ts/process/files/inlayStore'
 import { cacheInlayRender, cachedInlayRender } from 'src/ts/process/files/inlayRenderCache'
 import { runInlayCopy } from 'src/ts/process/files/inlayCopy'
 import { language } from 'src/lang'
+import { characterOf } from './referencedAssetFixtures'
 import { inlayEntryName, inlayIdHash, partsFor } from 'src/ts/drive/inlayBackupCodec'
 
 /**
@@ -867,9 +868,11 @@ describe('hardening: a partial backup includes every referenced asset whatever i
 describe('a backup written by SaveLocalBackup restores every asset with identical bytes', () => {
     onStore2Page()
     const ROUND_TRIP = ['a.png', 'b.mp3', 'c.webp']
+    // A store2 export writes the assets the database references, so one character holds every round-trip name.
+    const roundTripDb = () => databaseWith({ characters: [characterOf({ chaId: 'asset-holder', additionalAssets: ROUND_TRIP })] })
 
     test('web: assets/b.mp3 and assets/c.webp return to storage', async () => {
-        getDatabaseMock.mockImplementation(() => databaseWith({}))
+        getDatabaseMock.mockImplementation(roundTripDb)
         serveAssets(ROUND_TRIP)
         forageGetItemMock.mockImplementation(async (key) => bytesFor(key))
         expect(await outcomeOf(SaveLocalBackup)).toBeNull()
@@ -886,7 +889,7 @@ describe('a backup written by SaveLocalBackup restores every asset with identica
     test.each(ASSET_PATHS)('compatibility guard, $label: assets/b.mp3 and assets/c.webp are written back to the assets directory', async ({ batched }) => {
         platformBox.isTauri = true
         batchFake.ctl.available = batched
-        getDatabaseMock.mockImplementation(() => databaseWith({}))
+        getDatabaseMock.mockImplementation(roundTripDb)
         serveAssets(ROUND_TRIP)
         expect(await outcomeOf(SaveLocalBackup)).toBeNull()
         const backupBytes = concat(backupSink.writes)

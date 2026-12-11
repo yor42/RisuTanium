@@ -353,6 +353,7 @@ import { resetBusyActionsForTest } from 'src/ts/process/memory/busyActions'
 import { CHUNK_MAX, resetByteTransportForTests } from 'src/ts/storage/tauriByteTransport'
 import { collectColdStorageBackupPayloads } from 'src/ts/process/coldstorage.svelte'
 import { getInlayAsset, setInlayAsset } from 'src/ts/process/files/inlays'
+import { characterOf } from './referencedAssetFixtures'
 
 //#region helpers
 
@@ -1284,6 +1285,10 @@ describe('a restore with several large-entry streams at once', () => {
      */
     async function exportedBackup(largeNames: string[]): Promise<Uint8Array> {
         batchFake.ctl.sizeOf = (key) => fakeFs.files.get(key)?.length
+        // A store2 export writes the assets the database references, so one character holds every planted name.
+        getDatabaseMock.mockImplementation(() => databaseWith({
+            characters: [characterOf({ chaId: 'asset-holder', additionalAssets: [...SMALL_NAMES, ...largeNames] })],
+        }))
         for (const name of SMALL_NAMES) {
             fakeFs.plant(`assets/${name}`, smallBody(name))
         }

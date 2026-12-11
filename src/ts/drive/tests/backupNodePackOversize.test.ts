@@ -265,6 +265,7 @@ vi.mock(import('src/ts/process/coldstorage.svelte'), async () => {
 import { SaveLocalBackup } from 'src/ts/drive/backuplocal'
 import { getAppStore, injectAppStore } from 'src/ts/storage/store/appStore'
 import { createForageBackedStore } from 'src/ts/storage/tests/forageBackedStore'
+import { setPageStorageMode, resetPageStorageModeForTests } from 'src/ts/storage/pageStorageMode'
 
 //#region helpers
 
@@ -385,5 +386,35 @@ describe('SaveLocalBackup, Node store, a skill library archive above 100 MiB', (
         expect(entryNames()).toContain('small')
         expect(entryNames().filter((name) => name.startsWith('sk-'))).toEqual([])
         expect(webFiles.has(LIBRARY_KEY)).toBe(true)
+    })
+})
+
+describe('SaveLocalBackup, Node store of a store2 page, an unreferenced file above 100 MiB', () => {
+    afterEach(() => {
+        resetPageStorageModeForTests()
+    })
+
+    test('R4: the server listing answers an unreferenced file at 150 MiB; no upstream-oversize prompt names it and the file holds no entry for it', async () => {
+        injectAppStore({
+            ...createForageBackedStore({
+                getItem: async (key) => webFiles.get(key) ?? null,
+                setItem: async (key, value) => { webFiles.set(key, value) },
+                keys: async () => [...webFiles.keys()],
+                removeItem: async (key) => { webFiles.delete(key) },
+            }),
+        }, 'node')
+        webFiles.set('assets/small', lengthLike(10))
+        webFiles.set('assets/unreferenced-big', lengthLike(150 * MIB))
+        const store = await getAppStore()
+        store.listSized = vi.fn(async () => [{ key: 'assets/unreferenced-big', size: 150 * MIB }])
+        getDatabaseMock.mockImplementation(() => ({ characters: [{ chaId: 'cha-1', name: 'Alice', type: 'character', chatPage: 0, chats: [{ id: 'chat-1', message: [], note: '', name: '', localLore: [] }], image: 'assets/small' }], personas: [], characterOrder: [], botPresets: [] }) as unknown as Database)
+        setPageStorageMode({ kind: 'store2' })
+
+        const outcome = await SaveLocalBackup()
+
+        expect(outcome).toMatchObject({ status: 'saved' })
+        expect(upstreamPrompts()).toEqual([])
+        expect(entryNames()).toContain('small')
+        expect(entryNames()).not.toContain('unreferenced-big')
     })
 })

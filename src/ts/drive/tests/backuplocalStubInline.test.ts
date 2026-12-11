@@ -296,6 +296,7 @@ import { createResidency } from 'src/ts/storage/store2/residency'
 import { registerResidency, resetResidencyForTest } from 'src/ts/storage/store2/residencyActive'
 import { createSaveEncoder } from 'src/ts/storage/store2/saveEncoder'
 import { readTreeBytes } from 'src/ts/storage/store2/treeBytes'
+import { setPageStorageMode, resetPageStorageModeForTests } from 'src/ts/storage/pageStorageMode'
 import { createClock, seedTree, testEnv } from 'src/ts/storage/tests/store2SaveKit'
 import { buildSmall, fakeLists, seededEnv, type Obj } from 'src/ts/storage/tests/store2/codecFixtures'
 
@@ -410,11 +411,12 @@ interface Page {
 }
 
 /** A store2 page: the first character resident, the others stubs of their entities, the residency registered. */
-async function pageOf(options: { backend?: (memory: MemoryBackend) => Store2Backend, group?: boolean, unseenReply?: boolean } = {}): Promise<Page> {
+async function pageOf(options: { backend?: (memory: MemoryBackend) => Store2Backend, group?: boolean, unseenReply?: boolean, characterEdit?: (characters: Obj[]) => void } = {}): Promise<Page> {
     const memory = createMemoryBackend()
     const clock = createClock()
     const env = testEnv(clock, 4242)
     const fixture = { ...(shortened(buildSmall(3)) as Obj), archiveCharacters: true } as unknown as Database
+    options.characterEdit?.(fixture.characters as unknown as Obj[])
     if (options.unseenReply === true) {
         for (const slot of fixture.characters) {
             ;((slot as unknown as Obj).chats as Obj[])[0].unseenReply = 'reply'
@@ -869,5 +871,95 @@ describe.each([
         } else {
             expect((await exportedCharacters())[2].coldstorage).toBeUndefined()
         }
+    })
+})
+
+// A full export of a store2 page writes only the assets its data references. A stub's body-only references (its emotion and
+// additional assets live only in its entity) are read from the entity the export reads anyway.
+describe('SaveLocalBackup of a store2 page that holds stubs: the referenced assets only', () => {
+    const IMAGE = 'stub-image.png'
+    const EMOTION = 'stub-emotion.webp'
+    const EXTRA = 'stub-extra.mp3'
+    const RESIDENT = 'resident-image.png'
+    const ORPHAN = '0-orphan.png'
+    const STORED = [ORPHAN, IMAGE, EMOTION, EXTRA, RESIDENT]
+
+    /** The entity of the second character holds its emotion and additional assets; only its image is an index field. */
+    const editCharacters = (characters: Obj[]): void => {
+        Object.assign(characters[0], { image: `assets/${RESIDENT}` })
+        Object.assign(characters[1], { image: `assets/${IMAGE}`, emotionImages: [['happy', `assets/${EMOTION}`]], additionalAssets: [['bgm', `assets/${EXTRA}`, 'mp3']] })
+    }
+
+    function storeAssets(): void {
+        forageKeysMock.mockImplementation(async () => STORED.map((name) => `assets/${name}`))
+        forageGetItemMock.mockImplementation(async (key) => key.startsWith('assets/') ? new TextEncoder().encode(`bytes of ${key}`) : null)
+    }
+
+    const assetNames = (): string[] => entryNames().filter((name) => !name.startsWith('coldstorage_') && name !== 'database.risudat')
+
+    beforeEach(() => {
+        setPageStorageMode({ kind: 'store2' })
+    })
+
+    afterEach(() => {
+        resetPageStorageModeForTests()
+    })
+
+    test('R9 the default stub mode: the assets only the entity body names are entries, the unreferenced one is not, and the stub entry is minted', async () => {
+        await pageOf({ characterEdit: editCharacters })
+        storeAssets()
+
+        await SaveLocalBackup()
+
+        const names = assetNames()
+        expect(unitEntryNames().length, 'the stub mode was taken').toBeGreaterThan(0)
+        expect(names).toContain(EMOTION)
+        expect(names).toContain(EXTRA)
+        expect(names).toContain(IMAGE)
+        expect(names).toContain(RESIDENT)
+        expect(names).not.toContain(ORPHAN)
+        expect(new Set(entryNames()).size, 'every entry name occurs once').toBe(entryNames().length)
+    })
+
+    test.each([['stub'], ['inline']] as const)('G3 reproducer: a stub-only character\'s emotion and additional assets are exported in %s mode', async (mode) => {
+        await pageOf({ characterEdit: editCharacters })
+        storeAssets()
+
+        await SaveLocalBackup({ mode })
+
+        expect(assetNames()).toEqual(expect.arrayContaining([EMOTION, EXTRA, IMAGE, RESIDENT]))
+        expect(assetNames()).not.toContain(ORPHAN)
+    })
+
+    test('G3 reproducer: a trashed stub is exported whole and its assets are exported', async () => {
+        const page = await pageOf({ characterEdit: editCharacters })
+        storeAssets()
+        ;(page.db.characters[1] as unknown as Obj).trashTime = 1_700_000_123_456
+
+        await SaveLocalBackup()
+
+        expect(assetNames()).toEqual(expect.arrayContaining([EMOTION, EXTRA, IMAGE]))
+        expect(assetNames()).not.toContain(ORPHAN)
+    })
+
+    test('F2 guard: an entity that cannot be read gives every listed asset', async () => {
+        const page = await pageOf({ characterEdit: editCharacters })
+        storeAssets()
+        page.memory.poke(keyOfRef(page.entries[1].chats[0].chunks[0]), null)
+
+        await SaveLocalBackup()
+
+        expect(assetNames()).toContain(ORPHAN)
+        expect(assetNames()).toContain(IMAGE)
+    })
+
+    test('F2 guard: a slot with a legacy unit key (no entity) gives every listed asset', async () => {
+        const page = await pageOf({ characterEdit: editCharacters })
+        storeAssets()
+        ;(page.db.characters[2] as unknown as Obj).coldstorage = 'legacy-unit-key'
+
+        await SaveLocalBackup()
+
+        expect(assetNames()).toContain(ORPHAN)
     })
 })

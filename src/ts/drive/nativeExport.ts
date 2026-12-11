@@ -1,6 +1,6 @@
 /**
  * The page side of the native `.bin` export (`src-tauri/src/native_export.rs`, desktop and Android): Rust opens the file the person
- * picked, copies every `assets/**` file into it and appends the staged database last, so no asset byte travels through the
+ * picked, copies the asset keys the page pushed (the ones a full export selects) into it and appends the staged database last, so no asset byte travels through the
  * page. The page keeps the prompts, the omissions, the database encode and the notices; its own bytes (the database, the
  * inlays, cold payloads and stub entries) go through the shared chunked writer into `derived/export-staging/`, and Rust
  * appends them to the output. Everything here is a driver over nine commands with injected waits, so a test runs it over a
