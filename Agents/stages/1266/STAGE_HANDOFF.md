@@ -20,5 +20,17 @@ The staging brief assumed nothing was built. In fact the plan and S1-S4 were mer
 - svelte-check: 0 errors, 6 warnings, all already on main.
 - Generator: all three tiers built and round-tripped; same seed gives the same SHA-256 twice; a run without the env var writes nothing (report `%TEMP%/risu-b715/1266close/d7-gen-report.md`).
 
-## Owed
-- D7 on a Note 9: restore each tier through Load Backup Locally and record memory (dumpsys meminfo) and History/save timings. Diagnostic only; perf bars are soft (MC-10715). Both phones were leased by other tickets when this PR opened. Fixture files: `%TEMP%/rtb-utility-conv-zlTjQt/{default,2x,5000}/` (SHA-256 prefixes c456a144, 911c3ae6, c118c7f5). The result goes in a findings file and this PR's thread.
+## Device rows
+- D7 Note 9 phone 2: PASS (diagnostic). Pinned APK: release MEASURE build of ab7af4e96 (contains S1-S4), test-signed, SHA-256 BF781708...94C7. Fixtures `%TEMP%/rtb-utility-conv-bduv5O/` (default c190f075, 5000 f83e974b, 2x 37c5daa7). Each tier was restored through Load Backup Locally by CDP file-chooser injection, with Wi-Fi off; the lease ended clean (census equal to baseline). Result: `%TEMP%/risu-b715/1266close/dev/d7-result.md`.
+
+| Tier | Confirm to home | PSS at home | History open | After relaunch | Resume first row |
+|---|---|---|---|---|---|
+| default, 200 | 24.3 s | 215,048 KB | 354 ms | 200 kept, 483 ms | 512 ms |
+| 5000 | 42.9 s | 226,420 KB | 3,616 ms | 5000 kept, 4,051 ms | 825 ms |
+| 2x, 400 | 46.4 s | 222,280 KB | 625 ms | 400 kept, 615 ms | 546 ms |
+
+- The first run landed on the first-run Welcome steps because the fixture left `didFirstSetup` false. The generator was fixed (second commit) and every tier was rerun.
+- Leftover: History open time at 5000 rows goes to #1845 (MC-10754).
+
+## Next
+Nothing is owed for #1266. Lane A merges #1836 (merge commit) and removes the worktree.
