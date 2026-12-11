@@ -2,7 +2,8 @@ import { BLOCKS_PREFIX, HEAD_KEY, PRE_BLOCKS_PREFIX } from '../../blockKeys'
 import type { AppStoreKind } from '../../store/appStore'
 import type { ByteStore } from '../../store/contract'
 import { StoreInvalidKeyError } from '../../store/errors'
-import { yieldToEventLoop } from '../../saveYield'
+import { createYieldBudget, yieldToEventLoop, type YieldBudget } from '../../saveYield'
+import { shouldBypassFrozenPagePaths } from '../../tauriByteTransport'
 import type { Store2Backend } from '../backend'
 import type { GateRefusal } from '../boot'
 import { unitDigest } from '../codec/reuse'
@@ -85,6 +86,15 @@ export const NODE_BATCH_PACE_MS = 100
  */
 export function batchPaceOf(kind: AppStoreKind, sleep: (ms: number) => Promise<void> = defaultSleep): () => Promise<void> {
     return kind === 'node' ? () => sleep(NODE_BATCH_PACE_MS) : yieldToEventLoop
+}
+
+/**
+ * The yield budget of a read-only scan of the startup clean-up (the mark, the keep-set walks, the candidate and listing
+ * loops): the default 8 ms and one event-loop turn, skipped on a hidden Android page whose event loop the system may freeze
+ * mid-yield, so such a page runs its scans unsplit.
+ */
+export function scanBudgetOf(): YieldBudget {
+    return createYieldBudget({ skip: shouldBypassFrozenPagePaths })
 }
 
 function defaultSleep(ms: number): Promise<void> {

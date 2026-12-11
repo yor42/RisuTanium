@@ -2,7 +2,7 @@ import { MEASURE } from '../../../process/memory/measureFlag'
 import { getPageStorageMode } from '../../pageStorageMode'
 import { liveLockQuery, soleTabAnswer } from '../../soleTab'
 import type { ByteStore } from '../../store/contract'
-import { batchPaceOf } from '../oldData/delete'
+import { batchPaceOf, scanBudgetOf } from '../oldData/delete'
 import type { Store2Session } from '../session'
 import type { GcPageFacts } from './gcMeasure'
 import { meterGcBackend, noteMeasuredGcResult, type GcMeter } from './gcMeter'
@@ -34,7 +34,7 @@ import { buildNodeGcAge } from './unitAge'
  * - A page restored from the back/forward cache holds no valid presence claim (`holdsOwnTabPresence` is false), so the
  *   sole-tab proof refuses there. A restore run (a backup load) ends the pass at the next batch on every kind.
  * - It runs only on a store2 page with a backend; the synchronous checks come first and the page facts are resolved only
- *   after them. With injected facts the pass awaits nothing but backend calls and the pace; a measurement build then
+ *   after them. With injected facts the pass awaits nothing but backend calls, the pace and the yields of the mark's scan; a measurement build then
  *   awaits the ring note after the pass.
  * - The pass gets the session's own backend (the flush tracker) and reads `session.idleReason` live at every attempt: a
  *   top-level write that is not known to be flushed makes the pass refuse `idle`, and nothing retries it. A copy of the
@@ -139,6 +139,7 @@ export async function runAutoGc(session: Store2Session, facts?: AutoGcFacts, sto
     if (deps === null) {
         return null
     }
+    deps.scanBudget = scanBudgetOf()
     if (session.kind === 'node' && deps.age === undefined) {
         const refused: GcResult = {
             status: 'refused', reason: 'capability-missing',

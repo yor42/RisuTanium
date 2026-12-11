@@ -19,5 +19,8 @@ export const NODE_RECORD_CAP = 500
 /** Assets in one guarded remove on Node. */
 export const NODE_REMOVE_BATCH = 25
 
+/** Names or keys a scan loop works through between two yields to the event loop. */
+export const SCAN_CHUNK = 256
+
 /** Asset count above which the sweep runs only from the Settings button: a placeholder until measured. */
 export const SWEEP_AUTO_LIMIT = 50_000

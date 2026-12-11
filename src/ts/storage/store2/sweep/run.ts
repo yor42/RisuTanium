@@ -1,3 +1,4 @@
+import type { YieldBudget } from '../../saveYield'
 import type { ByteStore, CheckOnlyEntry, GuardedOperations } from '../../store/contract'
 import { StoreVersionConflictError } from '../../store/errors'
 import { AssetDeleteHoldOverlapError } from '../../assetDeleteHold'
@@ -15,7 +16,7 @@ import { checkFences } from './fences'
 import { gateFreshness } from './fresh'
 import { buildClosureAssetKeepSet, legacyFilesOf } from './keepSet'
 import { decideAutoSweep, type AssetCount } from './limit'
-import { SWEEP_FUTURE_SKEW_MS, SWEEP_MIN_AGE_MS } from './params'
+import { SCAN_CHUNK, SWEEP_FUTURE_SKEW_MS, SWEEP_MIN_AGE_MS } from './params'
 import { readSweepRecord, writeSweepRecord } from './record'
 
 /**
@@ -118,6 +119,8 @@ export interface AssetSweepEnv {
     sampleClock?(): Promise<AgeClock>
     /** Present only for the manual clean-up; absent means the automatic pass. */
     manual?: ManualSweep
+    /** Yields to the event loop inside the read-only scans (the keep-set walk and the candidate loop); absent means none. */
+    scanBudget?: YieldBudget
 }
 
 export type SweepStopReason =
@@ -351,6 +354,7 @@ async function runRound(env: AssetSweepEnv, backend: Store2Backend, tally: Tally
         reader,
         residentRefs: env.residentRefs(),
         writtenThisPage: env.writtenThisPage(),
+        scanBudget: env.scanBudget,
     })
     if (keepResult.status === 'incomplete') {
         throw refused('keep-incomplete')
@@ -371,9 +375,17 @@ async function runRound(env: AssetSweepEnv, backend: Store2Backend, tally: Tally
         throw refused('fences')
     }
 
-    const candidates: AgeCandidate[] = listed.names
-        .filter(name => !keep.holds(name))
-        .map(name => ({ name, rev: listed.revisions?.get(name) ?? null }))
+    const candidates: AgeCandidate[] = []
+    for (let at = 0; at < listed.names.length; at += SCAN_CHUNK) {
+        if (env.scanBudget !== undefined) {
+            await env.scanBudget.maybeYield()
+        }
+        for (const name of listed.names.slice(at, at + SCAN_CHUNK)) {
+            if (!keep.holds(name)) {
+                candidates.push({ name, rev: listed.revisions?.get(name) ?? null })
+            }
+        }
+    }
     tally.candidates = candidates.length
     let decision: AgeDecision
     if (nodeRecord !== null) {

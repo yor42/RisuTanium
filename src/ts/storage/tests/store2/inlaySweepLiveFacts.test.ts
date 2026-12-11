@@ -285,3 +285,41 @@ describe('the live facts of the inlay sweep', () => {
         expect(store.files.has(body)).toBe(false)
     })
 })
+
+describe('the scan yields of the inlay sweep', () => {
+    test('R2: a library of many inlays, every id still listed by the legacy store, yields inside the listing and the keep-set and deletes nothing', async () => {
+        const store = createMemoryByteStore()
+        for (let n = 0; n < 600; n++) {
+            const id = `0a1b2c3d-1111-4222-8333-${String(n + 100).padStart(12, '0')}`
+            await inlayStore.writeAppInlay(store, id, inlayValue('payload'))
+            legacy.map.set(id, 'a legacy entry')
+        }
+        clearWrittenSet()
+        const trace: string[] = []
+        const list = store.list.bind(store)
+        store.list = async prefix => {
+            const keys = await list(prefix)
+            if (prefix === 'inlays/') {
+                trace.push('inlays-listed')
+            }
+            return keys
+        }
+        // Every budget check finds its 8 ms elapsed, and a yield is one entry of the trace.
+        let clock = 0
+        vi.spyOn(performance, 'now').mockImplementation(() => (clock += 10))
+        vi.stubGlobal('scheduler', { yield: async () => { trace.push('yield') } })
+
+        let lines: string[]
+        try {
+            ;({ lines } = await runStep(store))
+        } finally {
+            vi.unstubAllGlobals()
+        }
+
+        // Every id is listed by the legacy store, so nothing is pending: no lock, no resident walk and no pace follows the listing.
+        expect(lines).toEqual(['store2 inlay sweep: status=done candidates=0 deleted=0 bodies=0 failed=0 kept-live=0 kept-legacy=600 batches=0'])
+        const listed = trace.indexOf('inlays-listed')
+        expect(listed).toBeGreaterThanOrEqual(0)
+        expect(trace.slice(listed + 1).filter(event => event === 'yield').length, 'yields after the inlay listing, to the end of the step').toBeGreaterThan(0)
+    })
+})

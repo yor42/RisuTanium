@@ -1,3 +1,4 @@
+import type { YieldBudget } from '../../saveYield'
 import {
     ASSET_REF_V, IL_REF_V, splitHashStems,
     type AssetList, type CommitKey, type InlayList, type LegacyList, type Manifest, type ModuleBucket, type ModuleEntry, type ModuleIndex, type ShardEntry,
@@ -26,6 +27,8 @@ export interface KeepSetInput {
     reader: ClosureReader
     /** Re-derives a stale list from the owner's core; absent means "cannot", so a stale list makes the result incomplete. */
     rederive?: Rederive
+    /** Yields to the event loop between the walk's sink calls; absent means the walk yields nowhere. */
+    scanBudget?: YieldBudget
 }
 
 export interface AssetKeepSetInput extends KeepSetInput {
@@ -130,17 +133,24 @@ async function walkManifests(input: KeepSetInput, walk: Walk, sinks: Sinks): Pro
         return
     }
     const { reader } = walk
+    const { scanBudget } = input
     for (const key of keepManifestKeys(input.commitKey)) {
         const manifest = walk.value(await walk.read('manifest', key, () => reader.manifest(key)), `manifest ${key}`)
         if (manifest === null) {
             continue
         }
         const config: OwnerRef = { kind: 'config', id: '', manifest: key }
+        if (scanBudget !== undefined) {
+            await scanBudget.maybeYield()
+        }
         await sinks.config(manifest, config)
 
         for (const [index, ref] of manifest.shards.entries()) {
             const shard = walk.value(await walk.read('shard', ref[0], () => reader.shard(ref)), `shard ${index} of ${key}`)
             for (const entry of shard?.entries ?? []) {
+                if (scanBudget !== undefined) {
+                    await scanBudget.maybeYield()
+                }
                 await sinks.character(entry, { kind: 'character', id: entry.u, manifest: key })
             }
         }
@@ -170,6 +180,9 @@ async function walkManifests(input: KeepSetInput, walk: Walk, sinks: Sinks): Pro
             }
         }
         for (const entry of index?.entries ?? []) {
+            if (scanBudget !== undefined) {
+                await scanBudget.maybeYield()
+            }
             await sinks.module(entry, { kind: 'module', id: entry.id, manifest: key })
         }
 
@@ -187,6 +200,9 @@ async function walkManifests(input: KeepSetInput, walk: Walk, sinks: Sinks): Pro
                 owner,
             )
             if (unit !== null) {
+                if (scanBudget !== undefined) {
+                    await scanBudget.maybeYield()
+                }
                 await sinks.legacy(unit, owner)
             }
         }

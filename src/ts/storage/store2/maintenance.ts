@@ -5,7 +5,7 @@ import { getPageStorageMode } from '../pageStorageMode'
 import { liveLockQuery, soleTabAnswer } from '../soleTab'
 import { recordStartupCleanup } from '../startupCleanupState'
 import { getStore2BootSession } from './bootActive'
-import { batchPaceOf, runOldDataDeletion } from './oldData/delete'
+import { batchPaceOf, runOldDataDeletion, scanBudgetOf } from './oldData/delete'
 import type { Store2Session } from './session'
 import { installImportBench } from '../../drive/importBench'
 import { installScriptMeasure } from '../../process/mcp/script/scriptMeasure'
@@ -126,7 +126,7 @@ async function runStore2AssetSweep(env: MaintenanceEnv, session: Store2Session, 
     // The clocks of a Node page are the unit pass's own: the server's and the page's, read together. Without the server's
     // guarded clock there is none, and the pass ends `no-server-time` before it reads anything.
     const sampleClock = sweepClockOf(session, store)
-    const result = await runAssetSweep({ session, store, pace: batchPaceOf(session.kind), sampleClock, ...live })
+    const result = await runAssetSweep({ session, store, pace: batchPaceOf(session.kind), sampleClock, scanBudget: scanBudgetOf(), ...live })
     console.info(formatSweepResult(result))
 }
 
@@ -183,7 +183,7 @@ async function runStore2InlaySweep(env: MaintenanceEnv, session: Store2Session, 
     }
     const live = facts ?? await loadInlayFacts()
     const store = await env.store()
-    const result = await runInlaySweep({ session, store, pace: batchPaceOf(session.kind), ...live })
+    const result = await runInlaySweep({ session, store, pace: batchPaceOf(session.kind), scanBudget: scanBudgetOf(), ...live })
     console.info(formatInlaySweepResult(result))
 }
 
