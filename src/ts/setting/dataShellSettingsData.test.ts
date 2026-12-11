@@ -41,9 +41,10 @@ describe('Data page sections', () => {
 
     test('the rows come in the specified order and every one is found by the section lookup', () => {
         expect(dataShellRowIds()).toEqual([
-            'data.backup', 'data.restoreFile', 'data.restoreSnapshot', 'data.dataset', 'data.cleanUp', 'acc.goCharacterOnImport', 'adv.coldstorage',
+            'data.backup', 'data.restoreFile', 'data.restoreSnapshot', 'data.dataset', 'data.cleanUp', 'data.pluginImport', 'acc.goCharacterOnImport', 'adv.coldstorage',
         ])
         expect(dataSectionOfRow('data.cleanUp')).toBe('data.transfer')
+        expect(dataSectionOfRow('data.pluginImport')).toBe('data.transfer')
         expect(dataSectionOfRow('data.restoreSnapshot')).toBe('data.backup')
         expect(dataSectionOfRow('acc.goCharacterOnImport')).toBe('data.transfer')
         expect(dataSectionOfRow('adv.coldstorage')).toBe('data.storage')
@@ -75,8 +76,21 @@ describe('Data page rows', () => {
         offer.cleanUp = true
     })
 
-    test('the five action items are buttons with a keyword list and an English label', () => {
-        expect(DATA_ACTION_ITEMS.map((item) => item.id)).toEqual(['data.backup', 'data.restoreFile', 'data.restoreSnapshot', 'data.dataset', 'data.cleanUp'])
+    test('T5-G3: the plugin import row and its search item have no visibility rule, so the row stays on a page that cannot save', () => {
+        const ctx = {} as unknown as SettingContext
+        const row = DATA_SHELL_SECTIONS.flatMap((section) => section.rows).find((candidate) => candidate.kind !== 'setting' && candidate.id === 'data.pluginImport')
+        expect(row?.kind).toBe('shell')
+        expect(row?.kind === 'shell' ? row.condition : 'none').toBeUndefined()
+        expect(dataActionItem('data.pluginImport').condition).toBeUndefined()
+        offer.cleanUp = false
+        expect(dataShellRowIds()).toContain('data.pluginImport')
+        expect(dataActionItem('data.pluginImport').condition?.(ctx) ?? true).toBe(true)
+        offer.cleanUp = true
+        expect(dataActionItem('data.pluginImport').keywords).toEqual(expect.arrayContaining(['plugin', 'import', 'memo', 'folder', 'CMv5', 'AssetGod']))
+    })
+
+    test('the six action items are buttons with a keyword list and an English label', () => {
+        expect(DATA_ACTION_ITEMS.map((item) => item.id)).toEqual(['data.backup', 'data.restoreFile', 'data.restoreSnapshot', 'data.dataset', 'data.cleanUp', 'data.pluginImport'])
         for (const item of DATA_ACTION_ITEMS) {
             expect(item.type, item.id).toBe('button')
             expect(item.keywords?.length, item.id).toBeGreaterThan(0)

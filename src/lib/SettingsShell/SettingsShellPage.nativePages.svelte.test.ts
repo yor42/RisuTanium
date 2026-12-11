@@ -183,7 +183,7 @@ describe('reveal on the native pages', () => {
     test('S1-R5: the Data page at index 0 reveals its action rows and the two rows that moved in, and nothing else', async () => {
         const page = show(0)
         await settle()
-        for (const id of ['data.backup', 'data.restoreFile', 'data.restoreSnapshot', 'data.dataset', 'adv.coldstorage', 'acc.goCharacterOnImport']) {
+        for (const id of ['data.backup', 'data.restoreFile', 'data.restoreSnapshot', 'data.dataset', 'data.pluginImport', 'adv.coldstorage', 'acc.goCharacterOnImport']) {
             expect((await page.reveal(id))?.dataset.settingRow, id).toBe(id)
         }
         expect(await page.reveal('adv.genTime')).toBeNull()

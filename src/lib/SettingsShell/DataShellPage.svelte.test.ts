@@ -26,6 +26,7 @@ const engines = vi.hoisted(() => ({
     restoreInternal: vi.fn(),
     dataset: vi.fn(),
     cleanUp: vi.fn(),
+    pluginImport: vi.fn(),
 }))
 const offer = vi.hoisted(() => ({ cleanUp: true }))
 
@@ -72,6 +73,7 @@ vi.mock('src/ts/storage/cleanUpUnusedFiles', () => ({
     cleanUpOfferedFor: () => offer.cleanUp,
     startCleanUpUnusedFiles: engines.cleanUp,
 }))
+vi.mock('src/ts/pluginImport/run', () => ({ runPluginImport: engines.pluginImport }))
 
 import { language } from '../../lang'
 import type { BackupExportOptions } from '../../ts/drive/backuplocal'
@@ -129,6 +131,7 @@ beforeEach(() => {
     engines.restoreInternal.mockResolvedValue(undefined)
     engines.dataset.mockResolvedValue(undefined)
     engines.cleanUp.mockResolvedValue(undefined)
+    engines.pluginImport.mockResolvedValue(undefined)
     offer.cleanUp = true
 })
 
@@ -139,13 +142,13 @@ afterEach(() => {
 })
 
 describe('the page', () => {
-    test('S1-R6: three sections in order and the four action rows', () => {
+    test('S1-R6: three sections in order and the six action rows', () => {
         const target = show()
         expect(target.querySelector('[data-part="settings-data-page"]')).not.toBeNull()
         const headings = [...target.querySelectorAll('[data-part="settings-section-heading"]')].map((el) => el.textContent?.trim())
         expect(headings).toEqual([language.settingsShellDataBackup, language.settingsShellDataTransfer, language.settingsShellDataStorage])
-        expect(target.querySelectorAll('[data-part="settings-data-action"]')).toHaveLength(5)
-        for (const id of ['data.backup', 'data.restoreFile', 'data.restoreSnapshot', 'data.dataset', 'data.cleanUp', 'acc.goCharacterOnImport', 'adv.coldstorage']) {
+        expect(target.querySelectorAll('[data-part="settings-data-action"]')).toHaveLength(6)
+        for (const id of ['data.backup', 'data.restoreFile', 'data.restoreSnapshot', 'data.dataset', 'data.cleanUp', 'data.pluginImport', 'acc.goCharacterOnImport', 'adv.coldstorage']) {
             expect(target.querySelector(`[data-setting-row="${id}"]`), id).not.toBeNull()
         }
     })
@@ -154,7 +157,8 @@ describe('the page', () => {
         offer.cleanUp = false
         const target = show()
         expect(target.querySelector('[data-setting-row="data.cleanUp"]')).toBeNull()
-        expect(target.querySelectorAll('[data-part="settings-data-action"]')).toHaveLength(4)
+        expect(target.querySelectorAll('[data-part="settings-data-action"]')).toHaveLength(5)
+        expect(target.querySelector('[data-setting-row="data.pluginImport"]'), 'the plugin import row stays when saving is off').not.toBeNull()
     })
 })
 
@@ -410,7 +414,7 @@ describe('the backup chooser', () => {
 describe('the action rows', () => {
     test('S1-R10: each row calls its function once', async () => {
         show()
-        for (const [id, spy] of [['data.restoreFile', engines.restoreFile], ['data.restoreSnapshot', engines.restoreInternal], ['data.dataset', engines.dataset], ['data.cleanUp', engines.cleanUp]] as const) {
+        for (const [id, spy] of [['data.restoreFile', engines.restoreFile], ['data.restoreSnapshot', engines.restoreInternal], ['data.dataset', engines.dataset], ['data.cleanUp', engines.cleanUp], ['data.pluginImport', engines.pluginImport]] as const) {
             rowButton(id)!.click()
             await settle()
             expect(spy, id).toHaveBeenCalledTimes(1)
@@ -424,15 +428,17 @@ describe('the action rows', () => {
         rowButton('data.restoreFile')!.click()
         await settle()
         expect(dataSheetState.running).toBe(true)
-        for (const id of ['data.backup', 'data.restoreFile', 'data.restoreSnapshot', 'data.dataset', 'data.cleanUp']) {
+        for (const id of ['data.backup', 'data.restoreFile', 'data.restoreSnapshot', 'data.dataset', 'data.cleanUp', 'data.pluginImport']) {
             expect(rowButton(id)!.getAttribute('aria-disabled'), id).toBe('true')
         }
         rowButton('data.restoreFile')!.click()
         rowButton('data.restoreSnapshot')!.click()
         rowButton('data.dataset')!.click()
         rowButton('data.cleanUp')!.click()
+        rowButton('data.pluginImport')!.click()
         rowButton('data.backup')!.click()
         await settle()
+        expect(engines.pluginImport).not.toHaveBeenCalled()
         expect(engines.restoreFile).toHaveBeenCalledTimes(1)
         expect(engines.restoreInternal).not.toHaveBeenCalled()
         expect(engines.dataset).not.toHaveBeenCalled()

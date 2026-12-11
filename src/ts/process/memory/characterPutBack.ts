@@ -325,6 +325,36 @@ function collectStore2Candidates(chaId: string | null): void {
     }
 }
 
+/**
+ * Asks to put the character `chaId` back at the next commit and answers at once what became of the request: `not-running`
+ * for a page that cannot put back, `gone` when the id is not held by exactly one character, `not-loaded` when the holder
+ * is not a character this session loaded, `kept` when the keep-set holds it. Otherwise it is a candidate (`nominated`);
+ * the verdict, the swap and every other check are unchanged and run in `fire`. It requests no save: the caller that
+ * needs the character put back saves.
+ */
+export function nominateForPutBack(chaId: string): 'nominated' | 'not-running' | 'gone' | 'not-loaded' | 'kept' {
+    if (getResidency() === null || !putBackMayRun()) {
+        return 'not-running'
+    }
+    const holders = findChaIdHolders(chaId)
+    if (holders.length !== 1) {
+        return 'gone'
+    }
+    if (!loadedRecordOf(DBState.db.characters[holders[0]])) {
+        return 'not-loaded'
+    }
+    if (putBackKeepSet().has(chaId)) {
+        return 'kept'
+    }
+    dirtyVerdicts.delete(chaId)
+    pending.add(chaId)
+    if (MEASURE) {
+        noteCandidate(chaId)
+    }
+    arm()
+    return 'nominated'
+}
+
 /** Adds every loaded character outside the keep-set to the pending set and waits for the next commit. */
 function onSelection(index: number): void {
     const chaId = chaIdAt(index)

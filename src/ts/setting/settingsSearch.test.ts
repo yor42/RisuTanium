@@ -414,9 +414,9 @@ describe('source lists and view targets (T-A5)', () => {
         }
     })
 
-    test('S1-R4: the four Data action rows are searchable and open the Data page at their row', () => {
+    test('S1-R4: the Data action rows (the plugin import row too) are searchable and open the Data page at their row', () => {
         const byId = new Map(everything.map((source) => [source.id, source]))
-        for (const id of ['data.backup', 'data.restoreFile', 'data.restoreSnapshot', 'data.dataset']) {
+        for (const id of ['data.backup', 'data.restoreFile', 'data.restoreSnapshot', 'data.dataset', 'data.pluginImport']) {
             expect(byId.get(id)?.target, id).toEqual({ index: 0, rowId: id })
         }
     })

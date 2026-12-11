@@ -5,6 +5,7 @@
     import { MEMO_MAX } from "src/ts/characterMeta";
     import { createMemoController } from "src/ts/characterMetaMemo";
     import { announceCharMetaUnreadable } from "src/ts/characterMetaNotice";
+    import CharacterMetaImportOffer from "./CharacterMetaImportOffer.svelte";
     import { isTopmostShell, makeInert, registerShell, returnFocus, trapTab, watchFocus } from "src/lib/Nexus/pattern/patternFocus";
 
     interface Props {
@@ -131,6 +132,9 @@
            
             class="risu-focus-ring min-h-40 w-full resize-y rounded-lg border border-borderc bg-darkbg px-3 py-2 text-sm text-textcolor placeholder:text-textcolor2"
         ></textarea>
+        {#if !unreadable}
+            <CharacterMetaImportOffer {chaId} commitTyped={() => controller.blur()} onMemo={(text) => { value = text; }} />
+        {/if}
         <div class="flex items-center gap-3">
             <span class="flex-1 text-xs text-textcolor2" aria-live="off">{language.charMemoCounter(value.length, MEMO_MAX)}</span>
             <button
