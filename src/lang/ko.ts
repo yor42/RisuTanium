@@ -591,6 +591,7 @@ export const languageKorean = {
     parkedReplyDiscard: "버리기",
     parkedReplyLater: "나중에",
     replyStoppedElsewhere: "{name}의 답변이 중지되었습니다",
+    luaTriggerStopped: (name: string) => name ? `${name}의 트리거 스크립트가 실행 시간이 너무 길어 중지되었습니다.` : '트리거 스크립트가 실행 시간이 너무 길어 중지되었습니다.',
     replyErrorChatLabel: "{name}: {chat}",
     chatWritingBadge: "답변 작성 중",
     chatNewReplyDot: "새 답변",

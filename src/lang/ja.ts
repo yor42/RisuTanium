@@ -591,6 +591,7 @@ export const languageJapanese = {
     parkedReplyDiscard: "破棄",
     parkedReplyLater: "後で",
     replyStoppedElsewhere: "{name}の返信が停止されました",
+    luaTriggerStopped: (name: string) => name ? `${name}のトリガースクリプトは、実行時間が長すぎるため停止されました。` : 'トリガースクリプトは、実行時間が長すぎるため停止されました。',
     replyErrorChatLabel: "{name}: {chat}",
     chatWritingBadge: "返信を作成中",
     chatNewReplyDot: "新しい返信",

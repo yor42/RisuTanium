@@ -591,6 +591,7 @@ export const languageVietnamese = {
     parkedReplyDiscard: "Bỏ",
     parkedReplyLater: "Để sau",
     replyStoppedElsewhere: "Phản hồi của {name} đã bị dừng",
+    luaTriggerStopped: (name: string) => name ? `Tập lệnh kích hoạt của ${name} đã bị dừng vì chạy quá lâu.` : 'Tập lệnh kích hoạt đã bị dừng vì chạy quá lâu.',
     replyErrorChatLabel: "{name}: {chat}",
     chatWritingBadge: "Đang viết phản hồi",
     chatNewReplyDot: "Phản hồi mới",

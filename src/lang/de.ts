@@ -619,6 +619,7 @@ export const languageGerman = {
     "parkedReplyDiscard": "Verwerfen",
     "parkedReplyLater": "Später",
     "replyStoppedElsewhere": "Die Antwort von {name} wurde gestoppt",
+    "luaTriggerStopped": (name: string) => name ? `Das Auslösungsskript von ${name} wurde gestoppt, weil es zu lange lief.` : 'Das Auslösungsskript wurde gestoppt, weil es zu lange lief.',
     "replyErrorChatLabel": "{name}: {chat}",
     "chatWritingBadge": "Antwort wird geschrieben",
     "chatNewReplyDot": "Neue Antwort",
