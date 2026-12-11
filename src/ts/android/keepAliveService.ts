@@ -314,7 +314,11 @@ export function createKeepAliveConsumer(deps: KeepAliveDeps): KeepAliveConsumer 
     let countTimer: ReturnType<typeof setInterval> | null = null
     // When the latest start or update went to the host; the stream-note pushes are spaced from it (MC-1499).
     let lastNoticeAt = 0
-    const numberFormat = new Intl.NumberFormat()
+    // Built on the first count that needs it, once: the constructor costs real time on the cold-start path.
+    let numberFormatMemo: Intl.NumberFormat | null = null
+    const numberFormat = {
+        format: (value: number): string => (numberFormatMemo ??= new Intl.NumberFormat()).format(value),
+    }
 
     const cancelLinger = (): void => {
         if (lingerTimer !== null) {

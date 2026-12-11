@@ -1464,6 +1464,31 @@ describe('contract v2: the live character count (C2b)', () => {
         expect(host.updateState).not.toHaveBeenCalled()
     })
 
+    test('the number formatter is built on the first count, once, not at consumer creation', () => {
+        const real = Intl.NumberFormat
+        const built = vi.fn()
+        class Counting extends real {
+            constructor(...args: ConstructorParameters<typeof Intl.NumberFormat>) {
+                super(...args)
+                built()
+            }
+        }
+        vi.stubGlobal('Intl', { ...Intl, NumberFormat: Counting })
+        try {
+            const count = { value: 1204 as number | null }
+            const host = generating(count)
+            expect(built).not.toHaveBeenCalled()
+
+            beginInFlight('chat', { target: CHAT_TARGET })
+            expect(liveNotice(host).text).toBe(`${new real().format(1204)} characters`)
+            count.value = 2204
+            vi.advanceTimersByTime(5000)
+            expect(built).toHaveBeenCalledTimes(1)
+        } finally {
+            vi.unstubAllGlobals()
+        }
+    })
+
     test('the count is formatted for the reader, with grouping', () => {
         const count = { value: 1204 as number | null }
         const host = generating(count)
