@@ -30,7 +30,7 @@ env:
 
 jobs:
   bundle:
-    name: Bundle a Linux deb
+    name: Bundle a Linux deb and AppImage
     runs-on: ubuntu-latest
     timeout-minutes: 40
 
@@ -72,7 +72,8 @@ jobs:
       - name: Check the MIME XML in the bundles
         run: |
           bundle=src-tauri/target/release/bundle
-          dpkg-deb -c "$bundle"/deb/*.deb | grep -q 'usr/share/mime/packages/risutanium.xml'
+          listing=$(dpkg-deb -c "$bundle"/deb/*.deb)
+          grep -q 'usr/share/mime/packages/risutanium.xml' <<< "$listing"
           appimage=$(ls "$bundle"/appimage/*.AppImage)
           chmod +x "$appimage"
           mkdir "$RUNNER_TEMP/extract"
