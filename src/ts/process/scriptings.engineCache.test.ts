@@ -54,8 +54,8 @@ vi.mock('./request/request', () => ({ requestChatData: vi.fn() }))
 vi.mock('./stableDiff', () => ({ generateAIImage: vi.fn() }))
 
 const createdEngines = vi.hoisted((): LuaEngine[] => [])
-// `constructed` counts factories that finished their constructor; `failNext` makes the next construction throw
-// before any glue runs, as a wasm load failure does.
+// `constructed` counts factories that finished their constructor; `failNext` makes the next construction throw,
+// so the factory build fails before any glue runs.
 const factoryControl = vi.hoisted(() => ({ constructed: 0, failNext: false }))
 vi.mock('wasmoon', async (importOriginal) => {
   const wasmoon = await importOriginal<typeof import('wasmoon')>()
@@ -534,6 +534,31 @@ describe('idle release (TL-2)', () => {
     expect(createdEngines[0].global.isClosed()).toBe(true)
     expect((await run(mode, code)).res).toBe(1)
     expect(factoryControl.constructed).toBe(2)
+  })
+
+  test('TT8d after an abort early return, a held call still keeps its engine open past the countdown', async () => {
+    fakeClock()
+    const mode = 'probe_idle_tt8d'
+    const code = counter(mode, 'TT8d')
+    await run(mode, code)
+    await scriptings.runScripted(code, {
+      char: {} as never,
+      chat: { message: [] } as never,
+      mode,
+      signal: AbortSignal.abort(),
+    })
+    const hold = deferred<{ type: 'success'; result: string }>()
+    vi.mocked(requestChatData).mockImplementationOnce(() => hold.promise as never)
+    const held = scriptings.runScripted(
+      'onStart = async(function(id) simpleLLM(id, "p"):await() return 1 end) -- TT8d held',
+      heldArgs(),
+    )
+    await untilReal(() => vi.mocked(requestChatData).mock.calls.length > 0)
+    vi.advanceTimersByTime(IDLE + 1)
+    expect(createdEngines[1].global.isClosed()).toBe(false)
+    hold.resolve({ type: 'success', result: 'r' })
+    const res = await Promise.race([held, realDelay(5000).then(() => 'UNSETTLED' as const)])
+    expect(res === 'UNSETTLED' ? res : res.res).toBe(1)
   })
 
   test('TT8c a call whose factory build fails still lets the next idle period release', async () => {
