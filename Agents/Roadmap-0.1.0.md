@@ -1,4 +1,4 @@
-# Roadmap to 0.1.0 (opened 2026-12-11; tracker #1825)
+# Roadmap to 0.1.1, first public release (opened 2026-12-11; tracker #1825)
 
 Written by lane A on the maintainer's instruction of 2026-12-11: "we are now slowly moving toward 0.1.0 release. Create roadmap and start staging the ticket accordingly. No hard deadline but sooner the better. Fix as much of the currently open issues as possible before release." Rulings behind it are MC-10711 to MC-10715 in `Agents/mc/laneA-1211.md`. GitHub issues on yor42/RisuTanium stay the ticket authority; this file orders them. `Agents/Roadmap.md` stays scope history.
 
@@ -63,3 +63,10 @@ Written by lane A on the maintainer's instruction of 2026-12-11: "we are now slo
 - Serialize only real shared files or contracts: persisted-format tickets (T3, T4, #1634, #1709), `fieldRegistry`/history core, Home/Utility screens.
 - Every critical-contract PR uses opus-reviewer. Red CI always goes to the maintainer.
 - A ticket that cannot finish before release is labelled `post-0.1.0` after the maintainer agrees; nothing is dropped silently.
+
+## Amendments (2026-12-11, later the same day)
+- **Release number:** the release is **0.1.1** (MC-10716), not 0.1.0; "0.1.0" above is the working name from the opening request. Labels `release:0.1.1` and `post-0.1.1` (#1835).
+- **Epic status:** the Utility and Hybrid tickets were largely built before this roadmap (see MC-10719 block in `Agents/mc/laneA-1211.md`); remaining work is stage-level and runs through their own sessions.
+- **Readiness audit done** (#1823, `Agents/Findings-2026-12-11-0.1.0-readiness.md`): version bump merged (#1846); open: signed candidate APK for the MC-350 install-over check and in-app update E2E (T1/T3, need the maintainer's release key), release environments and secrets (#515), macOS runners (#1855), identity copy proposals (`Agents/stages/1832/PROPOSALS.md`).
+- **Device batches:** the #349 triage (`Agents/Findings-2026-12-11-349-triage.md`) collapsed 36 rows into B1 (#1831), B2+B4 (#1842) and B3 (#1843); the post-0.1.1 list was approved.
+- **Desktop:** smoke done on the PC (`Agents/Findings-2026-12-11-desktop-smoke.md`); hardware-owed rows: Linux runtime, arm64, macOS, Windows arm64.
