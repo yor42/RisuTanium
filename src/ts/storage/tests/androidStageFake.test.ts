@@ -163,6 +163,28 @@ describe('androidStageFake fidelity', () => {
         stage.assertWireOrder()
     })
 
+    test('(C-F) a batch commit takes (id, 0) first, rejects with the string faults, and answers one ok per frame', async () => {
+        const frames = new Uint8Array([
+            ...new Uint8Array(new Uint32Array([1]).buffer), 97, ...new Uint8Array(new Uint32Array([2]).buffer), 1, 2,
+            ...new Uint8Array(new Uint32Array([1]).buffer), 98, ...new Uint8Array(new Uint32Array([0]).buffer),
+        ])
+        expect(await post(1, 0, frames)).toBe(0)
+        await expect(stage.invoke('stage_commit_assets_batch', { id: ID, length: frames.length + 1 })).rejects.toBe(contract.faults[1])
+        // the entry was taken first, so a second commit of the id is the first fault
+        await expect(stage.invoke('stage_commit_assets_batch', { id: ID, length: frames.length })).rejects.toBe(contract.faults[0])
+        expect(await post(2, 0, frames)).toBe(0)
+        await expect(stage.invoke('stage_commit_assets_batch', { id: ID, length: frames.length })).resolves.toEqual([{ k: 'ok' }, { k: 'ok' }])
+        expect(stage.staged().entries).toBe(0)
+    })
+
+    test('(C-F) put_assets_batch_b64 decodes the text and answers one ok per frame, and a cut body is malformed', async () => {
+        const frames = new Uint8Array([
+            ...new Uint8Array(new Uint32Array([1]).buffer), 97, ...new Uint8Array(new Uint32Array([1]).buffer), 5,
+        ])
+        await expect(stage.invoke('put_assets_batch_b64', { body: b64(frames) })).resolves.toEqual([{ k: 'ok' }])
+        await expect(stage.invoke('put_assets_batch_b64', { body: b64(frames.subarray(0, frames.length - 1)) })).rejects.toMatch(/^malformed:/)
+    })
+
     test('held acks and held commits wait for their release, and a rejected hold has no effect', async () => {
         stage.holdAcks()
         stage.host.postMessage(encodeStageFrame(1, ID, 0, patterned(4)))

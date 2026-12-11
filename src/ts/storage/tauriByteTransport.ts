@@ -209,7 +209,7 @@ export function bytesToBase64(bytes: Uint8Array): string {
     return parts.join('')
 }
 
-function randomWriteId(): string {
+export function randomWriteId(): string {
     const random = crypto.getRandomValues(new Uint8Array(8))
     let id = ''
     for (const byte of random) {

@@ -11,6 +11,10 @@
  *   come before any disk step), then appends through the chunk fake's `write_chunk`, so the append rules are those of
  *   `write_chunk`: chunk 0 creates the temp and refuses an existing one, any other chunk must start at the temp's length
  *   and a failed append removes the temp. `abort_chunked` drops the id's staged entries first, then removes the temp.
+ * - `stage_commit_assets_batch` takes the staged entry `(id, 0)` first, in the same order (the missing fault, then the
+ *   wrong-length fault of `stageContract.json`, both as the string rejection Tauri gives), then answers one `{k:'ok'}` per
+ *   frame of the taken body. `put_assets_batch_b64` decodes its text and answers the same way, so a staged batch and a
+ *   base64 one can be compared. Neither writes files: the key rules and the files belong to the Rust tests.
  * - Every other command goes to the chunk fake.
  *
  * API, for the tests that drive a writer through it:
@@ -26,11 +30,12 @@
  *   unidentified-frame answer). `frameFault(fn)` decides per frame: `{ack: status}` refuses it (nothing staged, that
  *   status), `'silent'` stages it and never acks, `undefined` follows the rules. `postFault(fn)` makes
  *   `postMessage` throw the returned error before the frame is staged.
- * - Disk commands: `hold(command, on)` holds every invoke of `stage_commit_chunk`, `write_chunk` or `abort_chunked`
- *   after its validation and before its effect; `held(command)` lists them (`answer()` runs the effect and resolves,
+ * - Disk commands: `hold(command, on)` holds every invoke of `stage_commit_chunk`, `stage_commit_assets_batch`,
+ *   `write_chunk` or `abort_chunked` after its validation and before its effect; `held(command)` lists them (`answer()` runs the effect and resolves,
  *   `reject(message)` rejects without any effect). `releaseAll(command)` answers them all. `failInvoke(fn)` rejects
- *   the invokes for which `fn({command, args, nth})` returns a text, before any effect (the IPC-layer failure).
- * - Wire order: a disk command (`stage_commit_chunk`, `write_chunk`, `abort_chunked`) for an id that arrives while
+ *   the invokes for which `fn({command, args, nth})` returns a text, before any effect (the IPC-layer failure);
+ *   `failInvokeText(fn)` does the same but rejects with the plain text, as Tauri gives a command's `Err(String)`.
+ * - Wire order: a disk command (`stage_commit_chunk`, `stage_commit_assets_batch`, `write_chunk`, `abort_chunked`) for an id that arrives while
  *   another disk command for that id is unanswered is recorded in `violations` (an `abort_chunked` only counts for an
  *   id that staged a frame). `assertWireOrder()` is the `afterEach` check.
  * - `reset()` clears the stage, logs, holds and faults; the caller resets the fs and the chunk fake.
@@ -46,7 +51,7 @@ import type { FakeTauriFs } from './tauriFsFake'
 
 const MAGIC = [0x52, 0x53, 0x54, 0x47]
 const MAX_BODY_BYTES = 8 * 1024 * 1024
-const DISK_COMMANDS = ['stage_commit_chunk', 'write_chunk', 'abort_chunked'] as const
+const DISK_COMMANDS = ['stage_commit_chunk', 'stage_commit_assets_batch', 'write_chunk', 'abort_chunked'] as const
 export type DiskCommand = typeof DISK_COMMANDS[number]
 
 export const STATUS = {
@@ -183,6 +188,28 @@ function base64Of(bytes: Uint8Array): string {
     return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64')
 }
 
+/** One `{k:'ok'}` per frame of a batch body (`[u32 key length][key][u32 data length][data]`...); a body that does not end on a frame is `malformed:`. */
+function batchOutcomes(body: Uint8Array): unknown[] {
+    const view = new DataView(body.buffer, body.byteOffset, body.byteLength)
+    const out: unknown[] = []
+    let at = 0
+    while (at < body.length) {
+        if (body.length - at < 4) {
+            throw 'malformed: a frame ends inside its key length'
+        }
+        at += 4 + view.getUint32(at, true)
+        if (body.length - at < 4) {
+            throw 'malformed: a frame ends inside its data length'
+        }
+        at += 4 + view.getUint32(at, true)
+        if (at > body.length) {
+            throw 'malformed: a frame ends inside its data'
+        }
+        out.push({ k: 'ok' })
+    }
+    return out
+}
+
 function hexOf(bytes: Uint8Array): string {
     return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
@@ -214,6 +241,7 @@ export function createAndroidStageFake(options: AndroidStageFakeOptions) {
     let frameFaultFn: ((frame: PostedMessage) => FrameFault | undefined) | undefined
     let postFaultFn: ((frame: PostedMessage & { index: number }) => Error | undefined) | undefined
     let invokeFaultFn: ((call: { command: string, args: Record<string, unknown>, nth: number }) => string | undefined) | undefined
+    let invokeTextFaultFn: ((call: { command: string, args: Record<string, unknown>, nth: number }) => string | undefined) | undefined
 
     const keyOf = (id: string, offset: number): string => `${id}@${offset}`
 
@@ -393,6 +421,21 @@ export function createAndroidStageFake(options: AndroidStageFakeOptions) {
                     }
                 }
                 return await chunk.invoke('abort_chunked', named)
+            case 'stage_commit_assets_batch': {
+                const length = named.length as number
+                const taken = entries.get(keyOf(id, 0))
+                entries.delete(keyOf(id, 0))
+                if (taken === undefined) {
+                    throw contract.faults[0]
+                }
+                if (taken.bytes.length !== length) {
+                    throw contract.faults[1]
+                }
+                await gate('stage_commit_assets_batch', named)
+                return batchOutcomes(taken.bytes)
+            }
+            case 'put_assets_batch_b64':
+                return batchOutcomes(new Uint8Array(Buffer.from(named.body as string, 'base64')))
             default:
                 return await chunk.invoke(command, named)
         }
@@ -418,6 +461,11 @@ export function createAndroidStageFake(options: AndroidStageFakeOptions) {
             const fault = invokeFaultFn?.({ command, args: named, nth })
             if (fault !== undefined) {
                 throw new Error(fault)
+            }
+            const textFault = invokeTextFaultFn?.({ command, args: named, nth })
+            if (textFault !== undefined) {
+                // Tauri rejects a command with the plain text its Rust side returned, not an Error.
+                throw textFault
             }
             return await run(command, named)
         } finally {
@@ -512,6 +560,10 @@ export function createAndroidStageFake(options: AndroidStageFakeOptions) {
         failInvoke(fn: ((call: { command: string, args: Record<string, unknown>, nth: number }) => string | undefined) | undefined): void {
             invokeFaultFn = fn
         },
+        /** Like `failInvoke`, but the rejection is the plain text itself, as Tauri gives a command's `Err(String)`. */
+        failInvokeText(fn: ((call: { command: string, args: Record<string, unknown>, nth: number }) => string | undefined) | undefined): void {
+            invokeTextFaultFn = fn
+        },
         assertWireOrder(): void {
             expect(violations).toEqual([])
         },
@@ -532,6 +584,7 @@ export function createAndroidStageFake(options: AndroidStageFakeOptions) {
             frameFaultFn = undefined
             postFaultFn = undefined
             invokeFaultFn = undefined
+            invokeTextFaultFn = undefined
         },
     }
 }

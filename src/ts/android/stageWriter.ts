@@ -1,7 +1,7 @@
 /**
  * The page side of the production binary write path (#1709): the page-global state of the binary stage channel, its
- * probe, its slot budget and its ack routing. `tauriByteTransport.ts` (streamed writes) and `stageBench.ts` (the
- * measurement bench) are the callers; nothing here touches storage.
+ * probe, its slot budget and its ack routing. `tauriByteTransport.ts` (streamed writes), `tauriAssetBatch.ts` (asset
+ * batches) and `stageBench.ts` (the measurement bench) are the callers; nothing here touches storage.
  *
  * A frame is posted on the host channel and the host answers each one with an ack. An ack means the bytes are in memory,
  * never on disk: success of a write is only the answer of its commit command. Rust (`chunk_stage.rs`) enforces the caps

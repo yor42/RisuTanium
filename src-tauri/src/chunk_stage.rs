@@ -2,10 +2,11 @@
 //! binary frame (a 32-byte header and a body of at most `MAX_CHUNK_BYTES`) over
 //! the WebView message channel; Kotlin hands the byte array unread to a JNI export
 //! that calls `stage_frame_with`, and the body waits in memory under its write id
-//! and offset. A later Tauri command takes the stage once, checks its length and
-//! writes it through `write_chunk_key_with`, so key rules, commit order and flush
-//! order are the ones of `write_chunk`. Nothing is written to disk by staging, and
-//! the stage never holds a final name.
+//! and offset. A later Tauri command takes the stage once and checks its length.
+//! A streamed chunk is written through `write_chunk_key_with`, so key rules, commit
+//! order and flush order are the ones of `write_chunk`; an asset batch (offset 0)
+//! is written through `put_assets_batch`, so those of `put_assets_batch_b64`.
+//! Nothing is written to disk by staging, and the stage never holds a final name.
 //!
 //! A stage entry is dropped when it is taken, when its write aborts, when the page
 //! sweeps its write temps at boot, and when it is older than `MAX_AGE` at the next
