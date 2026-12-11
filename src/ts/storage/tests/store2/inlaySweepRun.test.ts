@@ -12,6 +12,7 @@
  */
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { createMemoryByteStore, type MemoryByteStore } from 'src/ts/process/files/tests/memoryByteStore'
+import { createYieldBudget, type YieldBudget } from 'src/ts/storage/saveYield'
 import { inlayBodyKey, inlayMetaKey } from 'src/ts/process/files/inlayKeys'
 import { cacheInlayRender, cachedInlayRender } from 'src/ts/process/files/inlayRenderCache'
 import {
@@ -30,6 +31,7 @@ import {
     inlaySweepKind, runInlaySweep,
     type AssetSweepSession, type InlayResident, type InlaySweepEnv, type InlaySweepResult,
 } from 'src/ts/storage/store2/sweep'
+import { SCAN_CHUNK } from 'src/ts/storage/store2/sweep/params'
 import { assetListOf, commitKeyOf, inlayListOf, manifestKey, unitTail } from './sweepFixtures'
 
 const legacy = vi.hoisted(() => ({
@@ -550,5 +552,131 @@ describe('stops before and between deletes', () => {
         expect(result.stopped).toBeUndefined()
         expect(present(world, O)).toBe(true)
         expect(present(world, A)).toBe(true)
+    })
+})
+
+/** A budget that is always elapsed, so every `maybeYield` yields; each yield pushes `'yield'` to `trace`. */
+function elapsedBudget(trace: string[]): YieldBudget {
+    let t = 0
+    return createYieldBudget({ now: () => (t += 10), yieldFn: async () => { trace.push('yield') } })
+}
+
+/** Replaces every function of `target` with one that first pushes `op:<name>` to `trace`. */
+function traceOps<T extends object>(target: T, trace: string[]): void {
+    const record = target as Record<string, unknown>
+    for (const name of Object.keys(record)) {
+        const original = record[name]
+        if (typeof original === 'function') {
+            record[name] = (...args: unknown[]) => {
+                trace.push(`op:${name}`)
+                return (original as (...rest: unknown[]) => unknown).apply(target, args)
+            }
+        }
+    }
+}
+
+/** Marks the page's stop checks and the id lock in `trace`, in the order the pass makes them. */
+function traceProtectedCalls(world: World, trace: string[]): void {
+    const { shouldStop, lock } = world.env
+    world.env.shouldStop = () => {
+        trace.push('stop')
+        return shouldStop()
+    }
+    world.env.lock = async (id, work) => {
+        trace.push('hold:start')
+        try {
+            return await lock(id, work)
+        } finally {
+            trace.push('hold:end')
+        }
+    }
+}
+
+/** No yield directly follows a stop check, none runs inside the id lock, and none lies between a fence read and the commit probe. */
+function expectNoYieldInProtectedRuns(trace: string[]): void {
+    let open = 0
+    let fenceRead = false
+    for (const [index, event] of trace.entries()) {
+        if (event === 'stop') {
+            let next = index + 1
+            while (trace[next] === 'stop') {
+                next += 1
+            }
+            expect(trace[next], `after the stop check at ${index}`).not.toBe('yield')
+        } else if (event === 'hold:start') {
+            open += 1
+        } else if (event === 'hold:end') {
+            open -= 1
+        } else if (event === 'op:readFence') {
+            // Only a fence read made right after a stop check counts (the freshness read of a batch): the gate's own fence read is followed by the scans.
+            fenceRead = trace[index - 1] === 'stop'
+        } else if (event === 'op:casCommit') {
+            fenceRead = false
+        } else if (event === 'yield') {
+            expect(open, 'a yield inside the id lock').toBe(0)
+            expect(fenceRead, 'a yield between a fence read and the commit probe').toBe(false)
+        }
+    }
+}
+
+describe('scan yields', () => {
+    const manyOrphans = (): string[] => Array.from({ length: 600 }, (_, i) => uuid(100 + i))
+
+    test('T4: from the listing to the legacy listing the pass yields before each chunk of listed keys, in both listing loops', async () => {
+        const world = await libraryWorld(manyOrphans())
+        const trace: string[] = []
+        world.env.scanBudget = elapsedBudget(trace)
+        let listedKeys = 0
+        const list = world.store.list.bind(world.store)
+        world.store.list = async prefix => {
+            const keys = await list(prefix)
+            if (prefix === 'inlays/') {
+                listedKeys = keys.length
+                trace.push('listed')
+            }
+            return keys
+        }
+        world.env.legacyInlayIds = async () => {
+            trace.push('legacy-listed')
+            return world.legacyIds
+        }
+
+        done(await runInlaySweep(world.env))
+
+        const segment = trace.slice(trace.indexOf('listed') + 1, trace.indexOf('legacy-listed'))
+        expect(listedKeys).toBeGreaterThan(1000)
+        expect(segment.every(event => event === 'yield')).toBe(true)
+        expect(segment).toHaveLength(2 * Math.ceil(listedKeys / SCAN_CHUNK))
+    })
+
+    test('E3: a budgeted pass returns the same result and deletes the same keys in the same order, every orphan', async () => {
+        // The digest suffix of a body key differs between two worlds written separately, so a delete is compared without it.
+        const runs: { result: InlaySweepResult, deletes: string[] }[] = []
+        const traces: string[][] = []
+        for (const budgeted of [false, true]) {
+            const world = await libraryWorld(manyOrphans())
+            const trace: string[] = []
+            traces.push(trace)
+            if (budgeted) {
+                world.env.scanBudget = elapsedBudget(trace)
+                traceOps(world.store, trace)
+                traceOps(world.backend, trace)
+                traceProtectedCalls(world, trace)
+            }
+            world.store.deletes.length = 0
+
+            runs.push({ result: done(await runInlaySweep(world.env)), deletes: world.store.deletes.map(key => String(key).replace(/\.[0-9a-f]{16}$/, '.<digest>')) })
+            for (const id of manyOrphans()) {
+                expect(present(world, id)).toBe(false)
+            }
+            expect(present(world, A) && present(world, R)).toBe(true)
+        }
+
+        expect(runs[1]).toEqual(runs[0])
+        expect(runs[0].result).toMatchObject({ deleted: 600, failed: 0 })
+        expect(traces[1].filter(event => event === 'yield').length).toBeGreaterThan(0)
+        expect(traces[1].filter(event => event === 'stop').length).toBeGreaterThan(2)
+        expect(traces[1].filter(event => event === 'hold:start').length).toBeGreaterThan(2)
+        expectNoYieldInProtectedRuns(traces[1])
     })
 })

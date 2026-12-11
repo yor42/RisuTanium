@@ -13,6 +13,7 @@
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createMemoryByteStore, type MemoryByteStore } from 'src/ts/process/files/tests/memoryByteStore'
+import { createYieldBudget, type YieldBudget } from 'src/ts/storage/saveYield'
 import { AssetDeleteHoldOverlapError, assetDeletionSettled, holdAssetDeletion, isAssetDeletionHeld, resetAssetDeleteHoldForTests } from 'src/ts/storage/assetDeleteHold'
 import type { AppStoreKind } from 'src/ts/storage/store/appStore'
 import { createMemoryBackend, type MemoryBackend } from 'src/ts/storage/store2/backend'
@@ -25,6 +26,9 @@ import {
     SWEEP_MIN_AGE_MS, peersAllow, readSweepRecord, runAssetSweep,
     type AssetSweepEnv, type AssetSweepResult, type AssetSweepSession,
 } from 'src/ts/storage/store2/sweep'
+import { createBackendClosureReader } from 'src/ts/storage/store2/sweep/backendReader'
+import { buildClosureAssetKeepSet } from 'src/ts/storage/store2/sweep/keepSet'
+import { SCAN_CHUNK } from 'src/ts/storage/store2/sweep/params'
 import { assetListOf, commitKeyOf, inlayListOf, manifestKey, unitTail } from './sweepFixtures'
 
 const NOW = 1_900_000_000_000
@@ -803,5 +807,179 @@ describe('peersAllow', () => {
             expect(peersAllow(kind, 'others', manual)).toBe('other-tab')
             expect(peersAllow(kind, 'unsupported', manual)).toBe(kind === 'node' && manual !== undefined ? 'go' : 'no-web-locks')
         }
+    })
+})
+
+/** A budget that is always elapsed, so every `maybeYield` yields; each yield pushes `'yield'` to `trace`. */
+function elapsedBudget(trace: string[]): YieldBudget {
+    let t = 0
+    return createYieldBudget({ now: () => (t += 10), yieldFn: async () => { trace.push('yield') } })
+}
+
+/** Replaces every function of `target` with one that first pushes `op:<name>` to `trace`. */
+function traceOps<T extends object>(target: T, trace: string[]): void {
+    const record = target as Record<string, unknown>
+    for (const name of Object.keys(record)) {
+        const original = record[name]
+        if (typeof original === 'function') {
+            record[name] = (...args: unknown[]) => {
+                trace.push(`op:${name}`)
+                return (original as (...rest: unknown[]) => unknown).apply(target, args)
+            }
+        }
+    }
+}
+
+/** Marks the page's stop checks, tab proof and deletion hold in `trace`, in the order the pass makes them. */
+function traceProtectedCalls(world: World, trace: string[]): void {
+    const { shouldStop, peers, hold } = world.env
+    world.env.shouldStop = () => {
+        trace.push('stop')
+        return shouldStop()
+    }
+    world.env.peers = () => {
+        trace.push('stop')
+        return peers()
+    }
+    world.env.hold = async remove => {
+        trace.push('hold:start')
+        try {
+            await hold(remove)
+        } finally {
+            trace.push('hold:end')
+        }
+    }
+}
+
+/** No yield directly follows a stop check, none runs inside a hold, and none lies between a fence read and the commit probe. */
+function expectNoYieldInProtectedRuns(trace: string[]): void {
+    let open = 0
+    let fenceRead = false
+    // Only a fence read made right after a stop check counts (the freshness read of a delete batch): the gate's own fence read is followed by the scans.
+    for (const [index, event] of trace.entries()) {
+        if (event === 'stop') {
+            let next = index + 1
+            while (trace[next] === 'stop') {
+                next += 1
+            }
+            expect(trace[next], `after the stop check at ${index}`).not.toBe('yield')
+            fenceRead = false
+        } else if (event === 'hold:start') {
+            open += 1
+        } else if (event === 'hold:end') {
+            open -= 1
+        } else if (event === 'op:readFence') {
+            fenceRead = trace[index - 1] === 'stop'
+        } else if (event === 'op:casCommit') {
+            fenceRead = false
+        } else if (event === 'yield') {
+            expect(open, 'a yield inside a deletion hold').toBe(0)
+            expect(fenceRead, 'a yield between a fence read and the commit probe').toBe(false)
+        }
+    }
+}
+
+describe('scan yields', () => {
+    const SPEC = [10, 10, 10]
+
+    /** Three manifests of ten characters each, published as current, retained and pinned. */
+    async function walkWorld(): Promise<{ world: World, commitKey: ReturnType<typeof commitKeyOf>, sinks: number }> {
+        const world = newWorld()
+        let sinks = 0
+        for (const [m, count] of SPEC.entries()) {
+            const characters = Array.from({ length: count }, (_, i) => ({ u: 'abc'[m].repeat(24) + String(i).padStart(2, '0'), assets: [`m${m}c${i}.png`] }))
+            await addManifest(world, { config: [`cfg${m}.png`], characters }, m + 1)
+            // One config sink per walked manifest plus one per shard entry; the world has no module or legacy entries.
+            sinks += 1 + characters.length
+        }
+        const commitKey = commitKeyOf({
+            current: manifestKey(1),
+            retained: [{ key: manifestKey(2), at: 0 }],
+            pins: [{ key: manifestKey(3), reason: 'test' }],
+        })
+        return { world, commitKey, sinks }
+    }
+
+    test('T3: the keep-set walk yields once before each config, character, module and legacy sink call', async () => {
+        const { world, commitKey, sinks } = await walkWorld()
+        const trace: string[] = []
+
+        const result = await buildClosureAssetKeepSet({ commitKey, reader: createBackendClosureReader(world.backend), scanBudget: elapsedBudget(trace) })
+
+        expect(result.status).toBe('complete')
+        expect(sinks).toBeGreaterThan(30)
+        expect(trace).toHaveLength(sinks)
+    })
+
+    test('O1: a keep-set walk without a budget never yields to the event loop', async () => {
+        const { world, commitKey } = await walkWorld()
+        const yielded = vi.fn(async () => {})
+        vi.stubGlobal('scheduler', { yield: yielded })
+        try {
+            const result = await buildClosureAssetKeepSet({ commitKey, reader: createBackendClosureReader(world.backend) })
+
+            expect(result.status).toBe('complete')
+            expect(yielded).not.toHaveBeenCalled()
+        } finally {
+            vi.unstubAllGlobals()
+        }
+    })
+
+    test('T4: from the listing to the record read the pass yields at each keep-set sink and each candidate chunk', async () => {
+        const world = await libraryWorld(orphanNames(600))
+        const trace: string[] = []
+        world.env.scanBudget = elapsedBudget(trace)
+        const list = world.store.list.bind(world.store)
+        world.store.list = async prefix => {
+            const keys = await list(prefix)
+            if (prefix === 'assets/') {
+                trace.push('listed')
+            }
+            return keys
+        }
+        const read = world.store.read.bind(world.store)
+        world.store.read = async key => {
+            if (key === SWEEP_KEY) {
+                trace.push('record-read')
+            }
+            return read(key)
+        }
+
+        done(await runAssetSweep(world.env))
+
+        const segment = trace.slice(trace.indexOf('listed') + 1, trace.indexOf('record-read'))
+        // Each of the three manifests of libraryWorld has a config sink and one character sink.
+        const sinks = 3 * (1 + 1)
+        const names = [...world.store.files.keys()].filter(key => key.startsWith('assets/')).length
+        expect(names).toBe(REFERENCED.length + 600)
+        expect(segment.filter(event => event === 'yield')).toHaveLength(sinks + Math.ceil(names / SCAN_CHUNK))
+        expect(segment.every(event => event === 'yield')).toBe(true)
+    })
+
+    test('E2: a budgeted pass returns the same result and deletes the same names in the same order, all 600 orphans', async () => {
+        const runs: { result: ReturnType<typeof done>, deletes: string[] }[] = []
+        const traces: string[][] = []
+        for (const budgeted of [false, true]) {
+            const world = await libraryWorld(orphanNames(600))
+            const trace: string[] = []
+            traces.push(trace)
+            if (budgeted) {
+                world.env.scanBudget = elapsedBudget(trace)
+                traceOps(world.store, trace)
+                traceOps(world.backend, trace)
+                traceProtectedCalls(world, trace)
+            }
+            await recordThenAge(world)
+
+            runs.push({ result: done(await runAssetSweep(world.env)), deletes: world.store.deletes.map(String) })
+        }
+
+        expect(runs[1]).toEqual(runs[0])
+        expect(runs[0].result.deleted).toBe(600)
+        expect(new Set(runs[0].deletes).size).toBe(600)
+        expect(traces[1].filter(event => event === 'yield').length).toBeGreaterThan(0)
+        expect(traces[1].filter(event => event === 'stop').length).toBeGreaterThan(2)
+        expect(traces[1].filter(event => event === 'hold:start').length).toBeGreaterThan(2)
+        expectNoYieldInProtectedRuns(traces[1])
     })
 })

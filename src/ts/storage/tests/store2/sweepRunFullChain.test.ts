@@ -60,7 +60,7 @@ import { isAssetDeletionHeld, resetAssetDeleteHoldForTests } from 'src/ts/storag
 import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage/pageStorageMode'
 import { getStartupCleanup, resetStartupCleanupForTests } from 'src/ts/storage/startupCleanupState'
 import type { ByteStore } from 'src/ts/storage/store/contract'
-import { createMemoryBackend } from 'src/ts/storage/store2/backend'
+import { createMemoryBackend, type Store2Backend } from 'src/ts/storage/store2/backend'
 import { encodeUnit, SWEEP_KEY, UNIT_TYPE } from 'src/ts/storage/store2/format'
 import { SEEN_BEFORE } from 'src/ts/storage/store2/sweep/ageRecord'
 import { formatSweepResult, resetMaintenanceForTests, startStore2Maintenance, type MaintenanceSeams } from 'src/ts/storage/store2/maintenance'
@@ -68,6 +68,7 @@ import type { OldDataDeletionResult } from 'src/ts/storage/store2/oldData/delete
 import { Store2Session } from 'src/ts/storage/store2/session'
 import { writeSweepRecord } from 'src/ts/storage/store2/sweep'
 import type { Database } from 'src/ts/storage/database.svelte'
+import { makeDb } from 'src/ts/storage/tests/saveLoopSupport'
 import { createClock, seedTree, testEnv } from 'src/ts/storage/tests/store2SaveKit'
 import { STORAGE_TAB_LOCK_NAME } from 'src/ts/storage/storageTabLocks'
 import { flushConfirming, nodeWorld } from './flushConfirmBackend'
@@ -121,10 +122,11 @@ const SEED_DB = {
     pluginCustomStorage: {}, mainPrompt: 'chain', characters: [],
 }
 
-/** A `tauri` session over the seeded store; the backend confirms its flushes, so the session is not idle. */
-async function openTauriSession(): Promise<Store2Session> {
+/** A `tauri` session over the seeded store; the backend confirms its flushes, so the session is not idle. `onBackend` may wrap the memory backend before the session takes it. */
+async function openTauriSession(db: Database = SEED_DB as unknown as Database, onBackend?: (backend: Store2Backend) => void): Promise<Store2Session> {
     const backend = createMemoryBackend()
-    await seedTree(backend, SEED_DB as unknown as Database, testEnv(createClock(), 3))
+    await seedTree(backend, db, testEnv(createClock(), 3))
+    onBackend?.(backend)
     const session = await Store2Session.open(createMemoryByteStore(), { kind: 'tauri', backend: flushConfirming(backend).backend, upstreamMainFile: async () => false })
     expect(session.idleReason, 'a flush-confirming tauri session is not idle').toBeNull()
     return session
@@ -349,5 +351,63 @@ describe('the live sole-tab proof of a Node page', () => {
         expect(line).toContain('stopped=other-tab')
         const held = await Promise.all([ORPHAN, second].map(name => store.has(`assets/${name}`)))
         expect(held.filter(Boolean), 'exactly one orphan survives').toHaveLength(1)
+    })
+})
+
+describe('the scan yields of the startup clean-up', () => {
+    test('R1: with a tree of many characters the step yields inside the mark and inside the asset scans, not only between its IPC calls', async () => {
+        const trace: string[] = []
+        const names = Array.from({ length: 40 }, (_, i) => `cha-${i}`)
+        const session = await openTauriSession(makeDb('chain', names) as unknown as Database, backend => {
+            const { readUnits, readFence } = backend
+            backend.readUnits = (keys) => {
+                trace.push('op:readUnits')
+                return readUnits.call(backend, keys)
+            }
+            backend.readFence = () => {
+                trace.push('op:readFence')
+                return readFence.call(backend)
+            }
+        })
+        const store = await plantedStore()
+        const list = store.list.bind(store)
+        store.list = async prefix => {
+            const keys = await list(prefix)
+            if (prefix === 'assets/') {
+                trace.push('assets-listed')
+            }
+            return keys
+        }
+        const read = store.read.bind(store)
+        store.read = async key => {
+            if (key === SWEEP_KEY) {
+                trace.push('record-read')
+            }
+            return read(key)
+        }
+        // Every budget check finds its 8 ms elapsed, and a yield is one entry of the trace.
+        let clock = 0
+        vi.spyOn(performance, 'now').mockImplementation(() => (clock += 10))
+        vi.stubGlobal('scheduler', { yield: async () => { trace.push('yield') } })
+        trace.length = 0
+
+        try {
+            expect(await runStep(store, session)).toContain('status=done')
+        } finally {
+            vi.unstubAllGlobals()
+        }
+
+        const fence = trace.indexOf('op:readFence')
+        const lastUnits = trace.lastIndexOf('op:readUnits', fence)
+        expect(fence, 'the collector reads the fence after its mark').toBeGreaterThan(0)
+        expect(lastUnits).toBeGreaterThanOrEqual(0)
+        const markYields = trace.slice(lastUnits + 1, fence).filter(event => event === 'yield')
+        expect(markYields.length, 'yields between the last unit read of the mark and the fence read').toBeGreaterThan(0)
+        const listed = trace.indexOf('assets-listed')
+        const recorded = trace.indexOf('record-read')
+        expect(listed).toBeGreaterThanOrEqual(0)
+        expect(recorded).toBeGreaterThan(listed)
+        const assetYields = trace.slice(listed + 1, recorded).filter(event => event === 'yield')
+        expect(assetYields.length, 'yields between the asset listing and the record read').toBeGreaterThan(0)
     })
 })

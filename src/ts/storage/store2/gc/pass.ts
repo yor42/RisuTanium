@@ -1,3 +1,4 @@
+import type { YieldBudget } from '../../saveYield'
 import type { AppStoreKind } from '../../store/appStore'
 import type { GuardedCapabilities } from '../../store/contract'
 import {
@@ -129,6 +130,11 @@ export interface GcDeps {
      * minimum age bounds a reader that no tab proof covers, and still refuses or stops on `'others'`.
      */
     age?: GcAgeDeps
+    /**
+     * The yield budget of the mark's in-memory scan; absent means the mark yields nowhere. It is spent only before the
+     * fence is read, never between a stop check and the deletes it guards.
+     */
+    scanBudget?: YieldBudget
 }
 
 type Attempt =
@@ -249,7 +255,7 @@ async function attemptPass(deps: GcDeps, round: number): Promise<Attempt> {
         }
     }
 
-    const mark = await markLiveKeys(backend, commitRead)
+    const mark = await markLiveKeys(backend, commitRead, deps.scanBudget)
     if (mark.status === 'refused') {
         // A refused mark can carry an all-ok or empty closure, so the gate never sees it.
         return { status: 'refused', reason: 'mark-refused', detail: `${mark.reason}: ${mark.detail}` }

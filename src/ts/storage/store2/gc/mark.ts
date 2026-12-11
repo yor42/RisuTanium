@@ -1,7 +1,8 @@
+import type { YieldBudget } from '../../saveYield'
 import { isStore2Key } from '../../store/keyRules'
 import type { CompareToken, Store2Backend, Store2Read } from '../backend/types'
 import { classifyCommitRead } from '../commitKey'
-import { keyOfTail, refsOf, UNIT_TYPE, type CommitKey, type RefTarget } from '../format'
+import { keyOfTail, readUnit, refsOf, UNIT_TYPE, type CommitKey, type RefTarget } from '../format'
 import {
     checkManifestKey, judgeTree, planTree, readBatch,
     type ParentNode, type ParseMemo, type TreePlan, type TreeRead,
@@ -70,8 +71,13 @@ function parentsOf(reads: readonly { parents: ParentNode[] }[]): ParentNode[] {
  * Marks from `commitRead`. Two batched reads at most, each over the distinct keys
  * of all manifests (`readUnits` bounds its own parallelism): the manifests, then
  * every unit of the tree positions a manifest opens.
+ *
+ * With a `budget` the in-memory loops yield to the event loop once the budget has elapsed, each at the top of an iteration
+ * so that none follows the last one: the caller reads the fence in the same continuation as the mark's return. Before the
+ * judge, a budgeted mark parses the units of the tree positions into the shared memo, under the key and expected type
+ * `judgeTree` uses, so the judge finds the parses ready and decides exactly as it would have. Without a budget the mark yields nowhere and parses only in the judge.
  */
-export async function markLiveKeys(backend: Store2Backend, commitRead: Store2Read): Promise<MarkResult> {
+export async function markLiveKeys(backend: Store2Backend, commitRead: Store2Read, budget?: YieldBudget): Promise<MarkResult> {
     const parsed = classifyCommitRead(commitRead)
     if (parsed.status !== 'parsed') {
         return refused('commit-unusable', parsed.status === 'absent' ? 'The commit key is absent.' : parsed.reason)
@@ -167,8 +173,32 @@ export async function markLiveKeys(backend: Store2Backend, commitRead: Store2Rea
     }
 
     const memo: ParseMemo = new Map()
+    if (budget !== undefined && second !== null && second.status === 'read') {
+        for (const plan of plans) {
+            for (const [key, wanted] of plan.expectations) {
+                const bytes = second.units.get(key) ?? null
+                if (bytes === null) {
+                    continue
+                }
+                for (const expected of wanted) {
+                    await budget.maybeYield()
+                    const memoKey = `${expected.type}|${key}`
+                    if (!memo.has(memoKey)) {
+                        try {
+                            memo.set(memoKey, readUnit(bytes, expected.type))
+                        } catch {
+                            // Left unset: the judge parses the unit itself and meets the same throw where it would have.
+                        }
+                    }
+                }
+            }
+        }
+    }
     const judged: { parents: ParentNode[] }[] = []
     for (const plan of plans) {
+        if (budget !== undefined) {
+            await budget.maybeYield()
+        }
         const result = judgeTree(plan, second !== null && second.status === 'read' ? second.units : new Map(), memo)
         reads.set(plan.manifestKey, result.read)
         judged.push(result)
@@ -182,6 +212,9 @@ export async function markLiveKeys(backend: Store2Backend, commitRead: Store2Rea
 
     try {
         for (const read of closure) {
+            if (budget !== undefined) {
+                await budget.maybeYield()
+            }
             if (read.status !== 'ok') {
                 continue
             }
@@ -191,6 +224,9 @@ export async function markLiveKeys(backend: Store2Backend, commitRead: Store2Rea
             }
         }
         for (const parent of parentsOf(judged)) {
+            if (budget !== undefined) {
+                await budget.maybeYield()
+            }
             const bad = addTargets(live, refsOf(parent.type, parent.body))
             if (bad !== null) {
                 return refused('malformed', `${bad} is not a store2 unit key.`, closure)

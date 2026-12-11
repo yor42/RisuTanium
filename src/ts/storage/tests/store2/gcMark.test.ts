@@ -5,19 +5,21 @@
  * name, from one validated read of each node; the closure it returns is the one
  * the deleter gate takes.
  */
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import { crc32 } from 'src/ts/storage/blockFrame'
+import { createYieldBudget, type YieldBudget } from 'src/ts/storage/saveYield'
 import { Store2BackendFailureError, createMemoryBackend, type Store2Backend, type Store2Read } from 'src/ts/storage/store2/backend'
 import { evaluateDeleterGate } from 'src/ts/storage/store2/boot'
 import { firstCommitKey } from 'src/ts/storage/store2/commitKey'
 import { readFenceVerdict } from 'src/ts/storage/store2/fence'
 import {
-    encodeUnit, keyOfTail, newManifestKey, newShardKey, newUnitKey, refOfFrame, REFS_TABLE, UNIT_TYPE,
+    encodeUnit, keyOfTail, newManifestKey, newShardKey, newUnitKey, PARENT_UNIT_TYPES, refOfFrame, REFS_TABLE, UNIT_TYPE,
     type KeyEnv, type ListRef, type Manifest, type Ref, type RefRow, type UnitType,
 } from 'src/ts/storage/store2/format'
 import { markLiveKeys, type MarkResult } from 'src/ts/storage/store2/gc/mark'
-import { readTree } from 'src/ts/storage/store2/tree'
+import { planTree, readTree, type TreePlan } from 'src/ts/storage/store2/tree'
 import { createClock, hooked, testEnv } from './commitFixtures'
+import { plantTree, type PlantOptions, type Planted } from './recoveryFixtures'
 
 interface Fx {
     backend: Store2Backend
@@ -493,6 +495,48 @@ describe('refusals', () => {
         expect(result.status === 'refused' && result.reason).toBe('malformed')
     })
 
+    test('a budgeted mark returns exactly the unbudgeted result on the mark and refusal fixtures', async () => {
+        const outcomes: string[] = []
+        const same = async (backend: Store2Backend, read: Store2Read): Promise<void> => {
+            const plain = await markLiveKeys(backend, read)
+            const budgeted = await markLiveKeys(backend, read, elapsedBudget())
+            expect(budgeted).toEqual(plain)
+            outcomes.push(plain.status === 'marked' ? 'marked' : plain.reason)
+        }
+
+        for (const which of ['shard', 'moduleIndex', 'bucket'] as const) {
+            const world = await buildWorld(60)
+            const key = which === 'shard' ? keyOfTail(world.pinned.shared.shard[0]) : which === 'moduleIndex' ? keyOfTail(world.pinned.shared.moduleIndex[0]) : keyOfTail(world.pinned.shared.bucket[0])
+            await same(await altered(world, key, bytes => {
+                const broken = new Uint8Array(bytes)
+                broken[17] ^= 0xFF
+                return broken
+            }), world.read)
+        }
+        const tooNewShard = await buildWorld(61)
+        await same(await altered(tooNewShard, keyOfTail(tooNewShard.retained.shared.shard[0]), bytes => withCodec(bytes, 1)), tooNewShard.read)
+        const tooNewManifest = await buildWorld(62)
+        await same(await altered(tooNewManifest, tooNewManifest.pinned.manifestKey, bytes => withCodec(bytes, 1)), tooNewManifest.read)
+        const newer = newFx(63)
+        const newerTree = await buildTree(newer, { tag: 'newer', configAlBody: { v: 99, h: '', l: [] } })
+        await same(newer.backend, await publish(newer, { current: newerTree.manifestKey }))
+        const schema = await buildWorld(64)
+        await same(await altered(schema, keyOfTail(schema.pinned.shared.moduleIndex[0]), () => encodeUnit(UNIT_TYPE.moduleIndex, { v: 1, entries: 'not a list' })), schema.read)
+        const wrong = await plantedWorld('configAl')
+        await same(wrong.fx.backend, wrong.read)
+        const shared = newFx(65)
+        const first = await buildTree(shared, { tag: 'a' })
+        const second = await buildTree(shared, { tag: 'b', shared: first.shared })
+        await same(shared.backend, await publish(shared, { current: first.manifestKey, retained: [second.manifestKey, first.manifestKey], pins: [second.manifestKey] }))
+        const multi = await buildWorld(66, true)
+        await same(multi.fx.backend, multi.read)
+
+        expect(outcomes).toEqual([
+            'closure-not-ok', 'closure-not-ok', 'closure-not-ok', 'closure-not-ok', 'closure-not-ok',
+            'marked', 'closure-not-ok', 'closure-not-ok', 'marked', 'marked',
+        ])
+    })
+
     test('an absent commit key and a damaged one are refused before any read', async () => {
         const fx = newFx(20)
         const watched = hooked(fx.backend)
@@ -535,5 +579,157 @@ describe('the closure is what the deleter gate takes', () => {
         })
 
         expect(gate.status === 'refused' && gate.reason).toBe('closure-unreadable')
+    })
+})
+
+/** A budget that is always elapsed, so every `maybeYield` yields; `trace` receives one entry per yield. */
+function elapsedBudget(trace: string[] = []): YieldBudget {
+    let t = 0
+    return createYieldBudget({ now: () => (t += 10), yieldFn: async () => { trace.push('yield') } })
+}
+
+/** One planted tree published as current; `wrongType` stores the first unit of that role under another frame type. */
+async function plantedWorld(wrongType?: PlantOptions['wrongType']): Promise<{ fx: Fx, planted: Planted, read: Store2Read }> {
+    const fx = newFx(31)
+    const planted = await plantTree(fx.backend, fx.env, wrongType === undefined ? {} : { wrongType })
+    const read = await publish(fx, { current: planted.manifestKey })
+    return { fx, planted, read }
+}
+
+describe('scan yields', () => {
+    async function plansOf(world: World): Promise<TreePlan[]> {
+        const keys = [world.current, world.retained, world.pinned, ...(world.bucketed === null ? [] : [world.bucketed])].map(tree => tree.manifestKey)
+        const stored = await world.fx.backend.readUnits(keys)
+        return keys.map(key => {
+            const planned = planTree(key, stored.get(key) ?? null)
+            if (!('plan' in planned)) {
+                throw new Error(`The manifest ${key} did not plan.`)
+            }
+            return planned.plan
+        })
+    }
+
+    test('a budgeted mark yields once per expectation, plan, closure entry and parent', async () => {
+        const world = await buildWorld(41, true)
+        const plans = await plansOf(world)
+        const stored = await world.fx.backend.readUnits([...new Set(plans.flatMap(plan => [...plan.expectations.keys()]))])
+        let expectations = 0
+        const parentKeys = new Set<string>()
+        for (const plan of plans) {
+            for (const [key, wanted] of plan.expectations) {
+                expect(stored.get(key) ?? null, key).not.toBeNull()
+                expectations += wanted.length
+                if (wanted.some(expected => PARENT_UNIT_TYPES.has(expected.type))) {
+                    parentKeys.add(key)
+                }
+            }
+        }
+        const trace: string[] = []
+
+        const result = marked(await markLiveKeys(world.fx.backend, world.read, elapsedBudget(trace)))
+
+        expect(plans).toHaveLength(4)
+        expect(result.closure).toHaveLength(plans.length)
+        expect(trace.length).toBe(expectations + plans.length + result.closure.length + parentKeys.size)
+        expect(parentKeys.size).toBeGreaterThan(0)
+    })
+
+    test('a budgeted mark of a three-manifest world yields exactly the count of the four loops, so none follows the last parent', async () => {
+        const world = await buildWorld(42)
+        const plans = await plansOf(world)
+        const parentKeys = new Set<string>()
+        let expectations = 0
+        for (const plan of plans) {
+            for (const [key, wanted] of plan.expectations) {
+                expectations += wanted.length
+                if (wanted.some(expected => PARENT_UNIT_TYPES.has(expected.type))) {
+                    parentKeys.add(key)
+                }
+            }
+        }
+        const trace: string[] = []
+
+        marked(await markLiveKeys(world.fx.backend, world.read, elapsedBudget(trace)))
+
+        expect(trace).toHaveLength(expectations + plans.length + plans.length + parentKeys.size)
+    })
+
+    test('a budgeted mark parses each distinct type and key once, and the unbudgeted mark parses the same number', async () => {
+        const world = await buildWorld(43, true)
+        const plans = await plansOf(world)
+        const pairs = new Set<string>()
+        for (const plan of plans) {
+            for (const [key, wanted] of plan.expectations) {
+                for (const expected of wanted) {
+                    pairs.add(`${expected.type}|${key}`)
+                }
+            }
+        }
+        const counts: number[] = []
+        for (const budget of [elapsedBudget(), undefined]) {
+            const spy = vi.spyOn(JSON, 'parse')
+            let calls = 0
+            const watched = hooked(world.fx.backend)
+            const inner = watched.backend.readUnits
+            watched.backend.readUnits = async (keys) => {
+                const units = await inner(keys)
+                calls += 1
+                if (calls === 2) {
+                    spy.mockClear()
+                }
+                return units
+            }
+            try {
+                marked(await markLiveKeys(watched.backend, world.read, budget))
+                counts.push(spy.mock.calls.length)
+            } finally {
+                spy.mockRestore()
+            }
+        }
+
+        expect(pairs.size).toBeGreaterThan(10)
+        expect(counts).toEqual([pairs.size, pairs.size])
+    })
+
+    test('a wrong-type unit at a tree position refuses the budgeted mark as it refuses the unbudgeted one', async () => {
+        const control = await plantedWorld()
+        const world = await plantedWorld('configAl')
+        const stored = world.planted.byRole.get('configAl')?.[0] as string
+
+        const controlMark = await markLiveKeys(control.fx.backend, control.read, elapsedBudget())
+        const budgeted = await markLiveKeys(world.fx.backend, world.read, elapsedBudget())
+        const plain = await markLiveKeys(world.fx.backend, world.read)
+
+        expect(controlMark.status).toBe('marked')
+        for (const result of [budgeted, plain]) {
+            expect(result.status === 'refused' && result.reason).toBe('closure-not-ok')
+            expect(result.status === 'refused' && result.closure[0].status).toBe('damaged')
+            expect(result.status === 'refused' && result.closure[0].status === 'damaged' && result.closure[0].keys).toContain(stored)
+        }
+    })
+
+    test('a mark without a budget never yields to the event loop', async () => {
+        const yielded = vi.fn(async () => {})
+        vi.stubGlobal('scheduler', { yield: yielded })
+        try {
+            const world = await buildWorld(44, true)
+
+            marked(await markLiveKeys(world.fx.backend, world.read))
+            marked(await markLiveKeys(world.fx.backend, world.read, undefined))
+
+            expect(yielded).not.toHaveBeenCalled()
+        } finally {
+            vi.unstubAllGlobals()
+        }
+    })
+
+    test('a yield that rejects rejects the mark, so a failed yield is never read as a parse failure', async () => {
+        const world = await buildWorld(45)
+        let t = 0
+        let yields = 0
+        // Only the first yield fails, so a mark that swallowed it would still finish through the later, unguarded yields.
+        const budget = createYieldBudget({ now: () => (t += 10), yieldFn: async () => { if (yields++ === 0) { throw new Error('the yield was aborted') } } })
+
+        await expect(markLiveKeys(world.fx.backend, world.read, budget)).rejects.toThrow('the yield was aborted')
     })
 })

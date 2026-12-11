@@ -1,3 +1,4 @@
+import type { YieldBudget } from '../../saveYield'
 import { inlayIdFromBodyKey, inlayIdFromMetaKey, INLAY_PREFIX } from 'src/ts/process/files/inlayKeys'
 import type { InlayVeto, RemoveUnusedInlayResult } from 'src/ts/process/files/inlayStore'
 import type { ByteStore } from '../../store/contract'
@@ -9,6 +10,7 @@ import { checkFences } from './fences'
 import { gateFreshness, type GateFreshness } from './fresh'
 import { decideInlayDeletions } from './inlayRule'
 import { buildInlayKeepSet, legacyFilesOf } from './keepSet'
+import { SCAN_CHUNK } from './params'
 import type { AssetSweepSession } from './run'
 
 /**
@@ -74,6 +76,8 @@ export interface InlaySweepEnv {
     lock<T>(id: string, work: () => Promise<T>): Promise<T>
     /** Awaited between batches. */
     pace?(): Promise<void>
+    /** Yields to the event loop inside the read-only scans (the listing loops and the keep-set walk); absent means none. */
+    scanBudget?: YieldBudget
 }
 
 export type InlaySweepRefusal =
@@ -143,25 +147,35 @@ interface InlayListing {
     bodiesById: Map<string, string[]>
 }
 
-async function listInlays(store: ByteStore): Promise<InlayListing> {
+async function listInlays(store: ByteStore, budget?: YieldBudget): Promise<InlayListing> {
     const keys = await store.list(INLAY_PREFIX)
     const ids: string[] = []
-    for (const key of keys) {
-        const id = inlayIdFromMetaKey(key)
-        if (id !== null) {
-            ids.push(id)
+    for (let at = 0; at < keys.length; at += SCAN_CHUNK) {
+        if (budget !== undefined) {
+            await budget.maybeYield()
+        }
+        for (const key of keys.slice(at, at + SCAN_CHUNK)) {
+            const id = inlayIdFromMetaKey(key)
+            if (id !== null) {
+                ids.push(id)
+            }
         }
     }
     const listed = new Set(ids)
     const bodiesById = new Map<string, string[]>()
-    for (const key of keys) {
-        const id = inlayIdFromBodyKey(key)
-        if (id !== null && listed.has(id)) {
-            const bodies = bodiesById.get(id)
-            if (bodies === undefined) {
-                bodiesById.set(id, [key])
-            } else {
-                bodies.push(key)
+    for (let at = 0; at < keys.length; at += SCAN_CHUNK) {
+        if (budget !== undefined) {
+            await budget.maybeYield()
+        }
+        for (const key of keys.slice(at, at + SCAN_CHUNK)) {
+            const id = inlayIdFromBodyKey(key)
+            if (id !== null && listed.has(id)) {
+                const bodies = bodiesById.get(id)
+                if (bodies === undefined) {
+                    bodiesById.set(id, [key])
+                } else {
+                    bodies.push(key)
+                }
             }
         }
     }
@@ -187,7 +201,7 @@ async function runRound(env: InlaySweepEnv, backend: Store2Backend, tally: Tally
     // Listed before the keep-set is built: an inlay written after this point is never a candidate.
     let listing: InlayListing
     try {
-        listing = await listInlays(store)
+        listing = await listInlays(store, env.scanBudget)
     } catch {
         throw refused('listing-failed')
     }
@@ -199,7 +213,7 @@ async function runRound(env: InlaySweepEnv, backend: Store2Backend, tally: Tally
     }
 
     const reader = createBackendClosureReader(backend)
-    const keepResult = await buildInlayKeepSet({ commitKey: gate.commit, reader })
+    const keepResult = await buildInlayKeepSet({ commitKey: gate.commit, reader, scanBudget: env.scanBudget })
     if (keepResult.status === 'incomplete') {
         throw refused('keep-incomplete')
     }
