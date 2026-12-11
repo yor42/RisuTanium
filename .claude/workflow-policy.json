@@ -1,11 +1,11 @@
 {
   "version": 1,
-  "revision": "2026-12-09.1",
-  "previousRevision": "2026-11-21.1",
+  "revision": "2026-12-11.1",
+  "previousRevision": "2026-12-09.1",
   "authority": "MC-1036; cap MC-2753; native-first routes and opt-in MC-2748; designer model choice MC-3643",
   "parentModel": "sonnet",
   "maxCorrectionAttempts": 1,
-  "maxImplementationTracks": 4,
+  "maxImplementationTracks": 6,
   "scheduling": {
     "amendment": "2026-11-03-parallel-records",
     "authority": "docs/workflow/2026-11-03-parallel-tracks.md",
