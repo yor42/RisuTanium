@@ -69,7 +69,7 @@ Observations plus verdicts for the PC-runnable rows of #1833 (Agents/Findings-20
 
 ### Static look at the Linux artifacts (not run)
 
-Archive listings of the same CI run: the `.deb` contains `/usr/share/mime/packages/risutanium.xml` and a `.desktop` whose `MimeType=` lists the four `application/x-risutanium-*` types, `image/png`, `image/jpeg`, `application/json` and the two `x-scheme-handler` entries; the AppImage root `.desktop` carries the identical `MimeType=` line but the extracted image (7-Zip extraction, 370 files) contains no path with `mime` in it (no `risutanium.xml`). For the deb and the AppImage this matches what `tauri.linux.conf.json:3-6` says (the XML is bundled for deb and rpm only); the rpm half rests on that config alone, because the rpm artifact was downloaded but not extracted. It is archive inspection of one older CI artifact, not a runtime check.
+Archive listings of the same CI run: the `.deb` contains `/usr/share/mime/packages/risutanium.xml` and a `.desktop` whose `MimeType=` lists the four `application/x-risutanium-*` types, `image/png`, `image/jpeg`, `application/json` and the two `x-scheme-handler` entries; the AppImage root `.desktop` carries the identical `MimeType=` line but the extracted image (extracted tree of 370 files) contains no path with `mime` in it (no `risutanium.xml`). For the deb and the AppImage this matches what `tauri.linux.conf.json:3-6` says (the XML is bundled for deb and rpm only); the rpm half rests on that config alone, because the rpm artifact was downloaded but not extracted. It is archive inspection of one older CI artifact, not a runtime check.
 
 ## Findings
 
