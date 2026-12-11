@@ -1,0 +1,138 @@
+<script lang="ts">
+    import { PlusIcon, ToolboxIcon } from '@lucide/svelte'
+    import { language } from 'src/lang'
+    import { DBState } from 'src/ts/stores.svelte'
+    import MainMenu from '../MainMenu.svelte'
+    import { formatWhen } from '../../Utility/formatWhen'
+    import { openHomeConversation, openTaskPresetEditor, openUtilityHistory, startUtilityConversation } from '../../Utility/hybridEntry'
+    import HomeActivity from './HomeActivity.svelte'
+    import HomeGreeting from './HomeGreeting.svelte'
+    import HomeRunCard from './HomeRunCard.svelte'
+    import { openHomePlayground } from './homeDrawerItems'
+    import { hasReadableConversation, recentModeRows, taskPresetChips, workspaceChips } from './homeHybrid'
+    import type { HomeBand } from './homeLayout'
+
+    interface Props {
+        band: HomeBand
+    }
+
+    let { band }: Props = $props()
+
+    const uid = $props.id()
+    const recentHeadingId = `${uid}-home-utility-recent`
+    const startHeadingId = `${uid}-home-utility-start`
+
+    // Absent lists read as empty: a profile that never used Utility has none of the three fields.
+    const saved = $derived(DBState.db.utilityConversations ?? [])
+    const workspaces = $derived(DBState.db.utilityWorkspaces ?? [])
+    const presets = $derived(DBState.db.taskPresets ?? [])
+    const workspaceIds = $derived(new Set(workspaces.map((workspace) => workspace.id)))
+    const rows = $derived(recentModeRows(saved, workspaceIds, 'utility'))
+    const showAll = $derived(hasReadableConversation(saved))
+    const workspaceList = $derived(workspaceChips(workspaces))
+    const presetList = $derived(taskPresetChips(presets))
+
+    // One action runs at a time: a tap while another is still asking or preparing is dropped, as the pill's pending flag does.
+    let busy = false
+    async function run(action: () => Promise<boolean>): Promise<void> {
+        if (busy) return
+        busy = true
+        try {
+            await action()
+        } finally {
+            busy = false
+        }
+    }
+
+    const buttonClass = 'risu-focus-ring flex min-h-11 items-center gap-2 rounded-md border border-borderc/10 bg-darkbg px-4 py-2 text-textcolor hover:bg-selected/50'
+    const chipClass = 'risu-focus-ring min-h-11 max-w-full rounded-md border border-borderc/10 bg-darkbg px-4 py-2 text-left text-textcolor [overflow-wrap:anywhere] hover:bg-selected/50'
+    const headingClass = 'mb-[var(--home-space-8)] text-[length:var(--home-text-lg)] font-bold tracking-[var(--home-tracking-h1)]'
+    const groupLabelClass = 'mb-[var(--home-space-4)] text-[length:var(--home-text-sm)] font-bold text-[color:var(--home-ink-2)]'
+</script>
+
+{#snippet homeHeader()}
+    <HomeGreeting eyebrow={language.settingsShellModesNameUtility} title={language.homeUtilityHeading} />
+    <!-- On the phone the drawer carries the Playground entry. -->
+    <div class="mt-2 flex flex-wrap gap-2">
+        <button type="button" data-testid="utility-home-new" class={buttonClass} onclick={() => run(() => startUtilityConversation({}))}>
+            <PlusIcon size={18} />
+            {language.homeUtilityNew}
+        </button>
+        {#if band !== 'phone'}
+            <button type="button" class={buttonClass} onclick={openHomePlayground}>
+                <ToolboxIcon size={18} />
+                {language.playground.playground}
+            </button>
+        {/if}
+    </div>
+    <HomeActivity />
+{/snippet}
+
+{#snippet homeStage()}
+    <HomeRunCard {saved} />
+    <section data-part="home-tasks-panel" aria-labelledby={recentHeadingId}>
+        <h2 id={recentHeadingId} data-part="home-heading" class={headingClass}>{language.homeHybridRecentHeading}</h2>
+        {#if rows.length > 0}
+            <ul class="flex flex-col gap-[var(--home-space-4)]">
+                {#each rows as row (row.id)}
+                    <li class="min-w-0">
+                        <button
+                            type="button"
+                            data-part="home-thread-row"
+                            class="{chipClass} flex w-full flex-col items-start"
+                            onclick={() => run(() => openHomeConversation(row.id))}
+                        >
+                            <span data-part="home-thread-title" class="font-bold [overflow-wrap:anywhere]">{row.title === '' ? language.utility.history.untitled : row.title}</span>
+                            <time data-part="home-thread-time" class="text-[length:var(--home-text-sm)] text-[color:var(--home-ink-3)]">{language.utility.history.updated(formatWhen(row.updatedAt))}</time>
+                            {#if row.note === 'newer'}
+                                <span class="text-[length:var(--home-text-sm)] text-draculared">{language.utility.history.needsNewer}</span>
+                            {:else if row.note === 'workspace'}
+                                <span class="text-[length:var(--home-text-sm)] text-draculared">{language.utility.history.workspaceGone}</span>
+                            {/if}
+                        </button>
+                    </li>
+                {/each}
+            </ul>
+        {:else}
+            <p class="text-[color:var(--home-ink-2)]">{language.homeUtilityRecentEmpty}</p>
+        {/if}
+        {#if showAll}
+            <button type="button" data-testid="utility-home-all" class="{buttonClass} mt-[var(--home-space-6)]" onclick={openUtilityHistory}>
+                {language.homeHybridSeeAll}
+            </button>
+        {/if}
+    </section>
+    <section aria-labelledby={startHeadingId}>
+        <h2 id={startHeadingId} data-part="home-heading" class={headingClass}>{language.homeHybridStartHeading}</h2>
+        {#if workspaceList.length > 0}
+            <div class="mb-[var(--home-space-8)]">
+                <p class={groupLabelClass}>{language.utility.workspaces.heading}</p>
+                <div role="group" aria-label={language.utility.workspaces.heading} data-part="home-quick-list" class="flex flex-wrap gap-[var(--home-space-4)]">
+                    {#each workspaceList as workspace (workspace.id)}
+                        <button type="button" data-part="home-quick-start" class={chipClass} onclick={() => run(() => startUtilityConversation({ workspaceId: workspace.id }))}>{workspace.name}</button>
+                    {/each}
+                </div>
+            </div>
+        {/if}
+        {#if presetList.length > 0}
+            <div class="mb-[var(--home-space-8)]">
+                <p class={groupLabelClass}>{language.utility.editor.heading}</p>
+                <div role="group" aria-label={language.utility.editor.heading} data-part="home-quick-list" class="flex flex-wrap gap-[var(--home-space-4)]">
+                    {#each presetList as preset (preset.id)}
+                        <button type="button" data-part="home-quick-start" class={chipClass} onclick={() => run(() => startUtilityConversation({ presetId: preset.id }))}>{preset.name === '' ? language.utility.editor.untitled : preset.name}</button>
+                    {/each}
+                </div>
+            </div>
+        {/if}
+        {#if workspaceList.length === 0 && presetList.length === 0}
+            <p class="mb-[var(--home-space-6)] text-[color:var(--home-ink-2)]">{language.homeUtilityStartEmpty}</p>
+            <button type="button" data-testid="utility-home-create-preset" class={buttonClass} onclick={() => run(openTaskPresetEditor)}>
+                {language.homeUtilityCreateTaskPreset}
+            </button>
+        {/if}
+    </section>
+{/snippet}
+
+<div class="min-h-0 flex-1">
+    <MainMenu header={homeHeader} stage={homeStage} />
+</div>

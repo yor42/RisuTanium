@@ -9,6 +9,7 @@ import { requestChatDataMain, type requestDataResponse } from '../request/reques
 import type { UsageSinkEntry } from '../../usage/usageCapture'
 import { personaOf, type TaskPreset } from './taskPreset'
 import { advertisedFor, type AdvertisedTool } from './advertisedFor'
+import { heldUtilityPrompts } from './utilityPromptHost'
 import { listWorkspaceServerTools, type ServerNotice } from './runServerTools'
 import { listWorkspaceScriptTools } from './runScriptTools'
 import { endRunServerClients } from '../mcp/runServerClients'
@@ -536,14 +537,20 @@ export interface UtilityPrompts {
 }
 
 const DECLINING_PROMPTS: UtilityPrompts = { confirmDeleteOldest: async () => false, confirmCap: async () => false }
-let prompts: UtilityPrompts = DECLINING_PROMPTS
+let promptsOverride: UtilityPrompts | null = null
 
 /**
- * Installs the prompts a send may need (the screen supplies them; tests supply stubs). Without one, the question is
- * answered No, so nothing is ever deleted unasked. Pass null to remove them.
+ * Installs the prompts a send may need (tests supply stubs; the screen and Home hold theirs through utilityPromptHost).
+ * The override wins over a holder. With neither, the question is answered No, so nothing is ever deleted unasked.
+ * Pass null to remove the override.
  */
 export function setUtilityPrompts(next: Partial<UtilityPrompts> | null): void {
-    prompts = { ...DECLINING_PROMPTS, ...next }
+    promptsOverride = next === null ? null : { ...DECLINING_PROMPTS, ...next }
+}
+
+// Read at question time, so a holder that appears or goes away between sends is honoured.
+function activePrompts(): UtilityPrompts {
+    return promptsOverride ?? heldUtilityPrompts() ?? DECLINING_PROMPTS
 }
 
 function refused(reason: SendRefusal, message: string): SendResult {
@@ -1058,7 +1065,7 @@ async function prepareSend(presetId: string, text: string, again: { userTurnId: 
     const used = usedTokens(utilityConversation.usage)
     const limit = capLimit(utilityConversation.cap)
     if (limit !== null && capReached(used, utilityConversation.cap)) {
-        const keepGoing = await prompts.confirmCap({ phase: 'pre-send', used, limit })
+        const keepGoing = await activePrompts().confirmCap({ phase: 'pre-send', used, limit })
         if (!keepGoing) {
             return { kind: 'refused', result: refused('cap-stopped', '') }
         }
@@ -1108,7 +1115,7 @@ async function prepareSend(presetId: string, text: string, again: { userTurnId: 
         return go({})
     }
     const oldest = candidates[0]
-    const yes = await prompts.confirmDeleteOldest({ reason, title: oldest.record.title, updatedAt: oldest.record.updatedAt, remove })
+    const yes = await activePrompts().confirmDeleteOldest({ reason, title: oldest.record.title, updatedAt: oldest.record.updatedAt, remove })
     if (!yes) {
         // Declined: a new conversation runs unsaved and the question comes again at the next send. A saved conversation
         // cannot run unsaved without its stored copy falling behind, so it is not sent.
@@ -1352,7 +1359,7 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
                 if (limit === null || !capReached(used, utilityConversation.cap)) {
                     return 'go'
                 }
-                const keepGoing = await prompts.confirmCap({ phase: 'in-run', used, limit, signal: run.signal })
+                const keepGoing = await activePrompts().confirmCap({ phase: 'in-run', used, limit, signal: run.signal })
                 if (!keepGoing || run.signal.aborted || utilityConversation.conversationId !== conversationId) {
                     abortUtilityRun(run.id)
                     return 'stop'

@@ -6,7 +6,7 @@ import { HOME_MODES, shownModes, type HomeMode, type ModeState } from 'src/ts/st
  * is usable only while Utility is available, so a caller that renders Home filters this list
  * through `availableHomeModes`.
  */
-export const BUILT_HOME_MODES: readonly HomeMode[] = ['rp', 'hybrid']
+export const BUILT_HOME_MODES: readonly HomeMode[] = ['rp', 'hybrid', 'utility']
 
 /**
  * Roleplay only, with no availability. A caller that renders a mode passes `availableHomeModes(...)`

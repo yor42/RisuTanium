@@ -1,16 +1,12 @@
 <script lang="ts">
     import Hub from "./Realm/RealmMain.svelte";
     import { OpenRealmStore } from "src/ts/stores.svelte";
-    import { Wrench } from "@lucide/svelte";
     import { language } from "src/lang";
     import { createRealmPreview } from "./Realm/realmPreview.svelte";
     import { handleHubHtmlClick, sanitizeHubHtml } from "src/ts/hubHtml";
     import { upstreamAccepted, verifyUpstreamAccepted } from "src/ts/upstreamAgreement";
     import RealmPanel from "./Realm/RealmPanel.svelte";
     import CommunityList from "./CommunityList.svelte";
-    import { pageStorageModeStore } from "src/ts/storage/pageStorageMode";
-    import { utilityVisible } from "../Utility/utilityGate";
-    import { openUtilityScreen } from "../Utility/hybridEntry";
     import type { Snippet } from "svelte";
     import { get } from "svelte/store";
     import { backCloseHandler, registerBackHandler } from "src/ts/backHandlers";
@@ -72,28 +68,11 @@
           <div data-part="home-stage" class="flex min-w-0 flex-col gap-[var(--home-space-15)]">{@render stage()}</div>
         {/if}
         <!--
-          Order: the Utility row, the RisuRealm panel, the Community and source list (version at its
+          Order: the RisuRealm panel, the Community and source list (version at its
           foot), then the announcement. The announcement arriving after the fetch appends below
           everything and moves no other block.
         -->
         <aside data-part="home-side" aria-label={language.homeSideLabel} class="flex flex-col gap-[var(--home-space-11)] {sideColumn} {sideTwoUp}">
-          {#if utilityVisible($pageStorageModeStore)}
-            <!-- Reads the reactive page-mode store, so the row follows the mode after mount: the app mounts before boot decides it. -->
-            <button
-              type="button"
-              class="risu-focus-ring col-span-full flex min-h-11 w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-[var(--home-radius-3)] px-2 py-2 text-left text-textcolor hover:bg-darkbutton"
-              data-testid="utility-card"
-              onclick={openUtilityScreen}
-            >
-              <span aria-hidden="true" data-part="home-row-icon" class="shrink-0 text-[color:var(--home-ink-2)]">
-                <Wrench class="h-4 w-4" strokeWidth={1.5} />
-              </span>
-              <span data-part="home-utility-text" class="flex max-w-full flex-1 flex-col [overflow-wrap:break-word]">
-                <span class="text-[length:var(--home-text-md)] font-bold">{language.homeLinkUtilityTitle}</span>
-                <span class="text-[length:var(--home-text-sm)] text-[color:var(--home-ink-2)]">{language.homeLinkUtilityDescription}</span>
-              </span>
-            </button>
-          {/if}
           {#if !preview.hidden}
             <RealmPanel {preview} />
           {/if}

@@ -30,7 +30,16 @@ vi.mock(import('src/ts/stores.svelte'), () => {
     return { DBState: state } as unknown as typeof import('src/ts/stores.svelte')
 })
 
-const h = vi.hoisted(() => ({ desktop: true }))
+const h = vi.hoisted(() => ({ desktop: true, built: ['rp', 'hybrid'] as string[] }))
+
+// Utility is built as Home content, so its tap switches. These tests pin the open path of a navigable mode that is not
+// built, so the built list is faked to Roleplay and Hybrid (the real list is pinned in homeSwitcher.test.ts).
+vi.mock('./homeSwitcher', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('./homeSwitcher')>()),
+    get BUILT_HOME_MODES() {
+        return h.built as import('src/ts/storage/homeModes').HomeMode[]
+    },
+}))
 
 vi.mock('src/ts/storage/tauriByteTransport', async (importOriginal) => ({
     ...(await importOriginal<typeof import('src/ts/storage/tauriByteTransport')>()),
