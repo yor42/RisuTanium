@@ -28,3 +28,12 @@ describe('canvasEncode', () => {
         expect(canvasToBase64({ toDataURL: () => 'data:image/png;base64,' }, 'image/png')).toBeNull()
     })
 })
+
+describe('canvasEncode quality', () => {
+    test('a given quality reaches toDataURL as its second argument and the bytes are unchanged', () => {
+        const jpeg = [0xff, 0xd8, 0xff, 0xe0]
+        const canvas = { toDataURL: vi.fn(() => `data:image/jpeg;base64,${b64(jpeg)}`) }
+        expect(Array.from(canvasToBytes(canvas, 'image/jpeg', 0.74) ?? [])).toEqual(jpeg)
+        expect(canvas.toDataURL).toHaveBeenCalledWith('image/jpeg', 0.74)
+    })
+})

@@ -9,8 +9,9 @@ export interface DataUrlCanvas {
 }
 
 /** Base64 payload of the canvas encoded as `type`; `null` when the browser returned another format or no data. */
-export function canvasToBase64(canvas: DataUrlCanvas, type: 'image/png' | 'image/jpeg'): string | null {
-    const url = canvas.toDataURL(type)
+export function canvasToBase64(canvas: DataUrlCanvas, type: 'image/png' | 'image/jpeg', quality?: number): string | null {
+    // `quality` is passed only when given, so callers without one keep the single-argument call.
+    const url = quality === undefined ? canvas.toDataURL(type) : canvas.toDataURL(type, quality)
     const prefix = `data:${type};base64,`
     // An unsupported type makes toDataURL fall back to png, and a zero-sized canvas yields "data:,".
     if(!url.startsWith(prefix) || url.length === prefix.length){
@@ -20,8 +21,8 @@ export function canvasToBase64(canvas: DataUrlCanvas, type: 'image/png' | 'image
 }
 
 /** The canvas encoded as `type`, as bytes; `null` when the encode produced nothing usable. */
-export function canvasToBytes(canvas: DataUrlCanvas, type: 'image/png' | 'image/jpeg'): Uint8Array | null {
-    const base64 = canvasToBase64(canvas, type)
+export function canvasToBytes(canvas: DataUrlCanvas, type: 'image/png' | 'image/jpeg', quality?: number): Uint8Array | null {
+    const base64 = canvasToBase64(canvas, type, quality)
     if(base64 === null){
         return null
     }

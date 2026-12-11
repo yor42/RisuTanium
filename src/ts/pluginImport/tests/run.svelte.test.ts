@@ -438,6 +438,7 @@ describe('T5-N1 / N4 / N9 / N25 the CMv5 and AssetGod thumbnails in the run', ()
 
         expect(report.imported).toEqual({ memos: 1, thumbs: 2, folders: 0 })
         expect(report.kept).toBe(1)
+        expect(alerts.wait.map((m) => m.match(/\d+ of \d+$/)?.[0])).toContain('1 of 1')
         // A's AssetGod thumbnail is skipped because CMv5 has one for A; B's is imported.
         expect(report.skips.map((skip) => [skip.reason, skip.count])).toEqual([['not-found', 1], ['cmv5-first', 1]])
         const byId = new Map((metaOf(page)?.entries ?? []).map((entry) => [entry.chaId, entry]))
