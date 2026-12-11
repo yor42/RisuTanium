@@ -5,6 +5,7 @@
     import { tokenizeAccurate } from "../../ts/tokenizer";
     import { getCurrentCharacter, type character, type groupChat } from "../../ts/storage/database.svelte";
     import { DBState } from 'src/ts/stores.svelte';
+    import { logChange } from 'src/ts/characterMetaLog';
     import { untrack } from 'svelte';
     import { CharConfigSubMenu, selectedCharID, hypaV3ModalOpen } from "../../ts/stores.svelte";
     import { PlusIcon, SmileIcon, TrashIcon, UserIcon, ActivityIcon, BookIcon, User, Braces, Volume2Icon, DownloadIcon, HardDriveUploadIcon, Share2Icon, ImageIcon, ImageOffIcon, ArrowUp, ArrowDown, FileMusicIcon } from '@lucide/svelte'
@@ -472,6 +473,10 @@
                             DBState.db.characters[$selectedCharID].image = ''
                             if((DBState.db.characters[$selectedCharID] as character).ccAssets && (DBState.db.characters[$selectedCharID] as character).ccAssets.length > 0){
                                 changeCharImage($selectedCharID, 0)
+                            }
+                            else{
+                                //changeCharImage logs its own row; with no alternate image the removal is logged here
+                                logChange(DBState.db.characters[$selectedCharID].chaId, 'avatar')
                             }
                             iconRemoveMode = false
                         }

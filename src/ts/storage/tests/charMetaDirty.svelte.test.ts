@@ -11,6 +11,7 @@ import type { Database } from '../database.svelte'
 import type { toSaveType } from '../risuSave'
 import { registerDbChangeEffects } from '../dbChangeEffects.svelte'
 import { appendLog, readCharMeta, setMemo } from '../../characterMeta'
+import { logChange, logChanges } from '../../characterMetaLog'
 
 // The stand-in of `stores.svelte.ts` the change effects read: a reactive state without the write hook.
 vi.mock(import('../../stores.svelte'), () => {
@@ -75,6 +76,30 @@ describe('char meta writes mark the page dirty', () => {
         expect(appendLog(DBState.db, 'A', 'new', undefined, 9)).toBe('written')
         flushSync()
         expect(markChanged).toHaveBeenCalledWith(true)
+    })
+
+    test('T3-N17: logChange and logChanges write through the reactive database and each mark a top-level change', () => {
+        const markChanged = startEffects(profile({ v: 1, entries: [{ chaId: 'A', memo: 'old' }] }))
+
+        logChange('A', 'avatar')
+        flushSync()
+        expect(markChanged).toHaveBeenCalledWith(true)
+        markChanged.mockClear()
+
+        logChanges(['A'], 'trash')
+        flushSync()
+        expect(markChanged).toHaveBeenCalledWith(true)
+        expect((DBState.db as unknown as { risutaniumCharMeta: { entries: { log: unknown[][] }[] } }).risutaniumCharMeta.entries[0].log.map((row) => row[1])).toEqual(['avatar', 'trash'])
+    })
+
+    test('T3-N17: logChange creating the field on a profile that lacks it marks a top-level change', () => {
+        const markChanged = startEffects(profile())
+
+        logChange('A', 'new')
+        flushSync()
+
+        expect(markChanged).toHaveBeenCalledWith(true)
+        expect(readCharMeta(DBState.db.risutaniumCharMeta).kind).toBe('readable')
     })
 
     test('a write into a $state.snapshot copy does not mark (the premise the writers rely on)', () => {

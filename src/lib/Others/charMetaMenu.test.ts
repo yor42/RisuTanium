@@ -10,8 +10,8 @@ import { libraryThumbOf, metaMenuActions } from './charMetaMenu'
 
 describe('metaMenuActions', () => {
     test('(N) one character pick offers Memo and Set, and Remove only with a thumbnail', () => {
-        expect(metaMenuActions({ pickCount: 1, pickIsCharacter: true, hasThumb: false })).toEqual(['memo', 'thumbSet'])
-        expect(metaMenuActions({ pickCount: 1, pickIsCharacter: true, hasThumb: true })).toEqual(['memo', 'thumbSet', 'thumbClear'])
+        expect(metaMenuActions({ pickCount: 1, pickIsCharacter: true, hasThumb: false })).toEqual(['memo', 'log', 'thumbSet'])
+        expect(metaMenuActions({ pickCount: 1, pickIsCharacter: true, hasThumb: true })).toEqual(['memo', 'log', 'thumbSet', 'thumbClear'])
     })
 
     test('(N) several picks offer none of them', () => {

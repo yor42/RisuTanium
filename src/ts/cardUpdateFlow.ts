@@ -5,6 +5,7 @@ import CardUpdateSheet from "../lib/UI/Home/CardUpdateSheet.svelte"
 import { alertNormal } from "./alert"
 import { importCharacterFile } from "./characterCards"
 import { applyCardUpdate, resolveLiveTarget, restorePrevious, shapeIncoming, summarizeUpdate, type CardApplyRefusal, type CardCarriage, type CardTargetRefusal, type CardUpdateClone, type CardUpdateResult, type CardUpdateSectionId } from "./cardUpdate"
+import { logChange } from "./characterMetaLog"
 import { runImportBatch } from "./importBatch"
 import { safeStructuredClone } from "./polyfill"
 import type { character } from "./storage/database.svelte"
@@ -132,5 +133,6 @@ export async function runCardUpdate(ref:character, file:File):Promise<void> {
         alertNormal(cardUpdateRefusalText(applied.reason))
         return
     }
+    logChange(applied.result.chaId, 'update')
     postRestoreToast(applied.result)
 }

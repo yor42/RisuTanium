@@ -198,6 +198,11 @@ describe('runBulkDuplicate', () => {
         expect(notices[0]).toContain('Duplicated 2 characters.')
         expect(notices[0]).toContain('Box: folder')
         expect(notices[0]).toContain('Crew: group')
+        const entries = (DBState.db as unknown as { risutaniumCharMeta: { entries: { chaId: string, log?: unknown[] }[] } }).risutaniumCharMeta.entries
+        expect(entries.map((entry) => entry.chaId).sort(), 'one entry per clone, none for a source').toEqual([ann.chaId, bob.chaId].sort())
+        for (const entry of entries) {
+            expect(entry.log, entry.chaId).toEqual([[expect.any(Number), 'dup']])
+        }
     })
 
     test('T4-N2: a stub is cloned from the full copy read from cold storage; the stub is unchanged and nothing is installed', async () => {

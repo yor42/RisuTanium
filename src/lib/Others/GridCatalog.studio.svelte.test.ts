@@ -303,6 +303,7 @@ async function answer(choice: string): Promise<void> {
 const OPEN_IN_STUDIO = language.studioOpenIn
 const UPDATE = language.cardUpdate.menuUpdate
 const MEMO = language.charMemoMenu
+const LOG = language.charLogMenu
 const THUMB_SET = language.charThumbSetMenu
 const GROUP = language.othersUi.editGroup
 const MOVE = language.othersUi.editMoveToFolder
@@ -417,7 +418,7 @@ describe('without the studio prop (the App-level grid host)', { timeout: 60_000 
             await enter(target)
             contextMenu(charTile(target, 'Char U')!)
             await settle()
-            expect(menus).toEqual([[UPDATE, MEMO, THUMB_SET, GROUP, MOVE, DUPLICATE, EXPORT, TRASH, CANCEL]])
+            expect(menus).toEqual([[UPDATE, MEMO, LOG, THUMB_SET, GROUP, MOVE, DUPLICATE, EXPORT, TRASH, CANCEL]])
             expect(menus[0]).not.toContain(OPEN_IN_STUDIO)
         })
     })
@@ -445,7 +446,7 @@ describe('Grid tab: the tile menu item', { timeout: 60_000 }, () => {
             await enter(target)
             contextMenu(charTile(target, 'Char U')!)
             await settle()
-            expect(menus).toEqual([[OPEN_IN_STUDIO, UPDATE, MEMO, THUMB_SET, GROUP, MOVE, DUPLICATE, EXPORT, TRASH, CANCEL]])
+            expect(menus).toEqual([[OPEN_IN_STUDIO, UPDATE, MEMO, LOG, THUMB_SET, GROUP, MOVE, DUPLICATE, EXPORT, TRASH, CANCEL]])
             await answer('0')
             expect(openSpy).toHaveBeenCalledTimes(1)
             expect(openSpy.mock.calls[0][0]).toBe(3)
@@ -460,7 +461,7 @@ describe('Grid tab: the tile menu item', { timeout: 60_000 }, () => {
             await enter(target)
             contextMenu(charTile(target, 'Char U')!)
             await settle()
-            await answer('8')
+            await answer('9')
             expect(trashCharactersSpy).toHaveBeenCalledTimes(1)
             expect(openSpy).not.toHaveBeenCalled()
         })
@@ -496,7 +497,7 @@ describe('Grid tab: the tile menu item', { timeout: 60_000 }, () => {
             await enter(target)
             contextMenu(charTile(target, 'Char U')!)
             await settle()
-            expect(menus).toEqual([[UPDATE, MEMO, THUMB_SET, GROUP, MOVE, DUPLICATE, EXPORT, TRASH, CANCEL]])
+            expect(menus).toEqual([[UPDATE, MEMO, LOG, THUMB_SET, GROUP, MOVE, DUPLICATE, EXPORT, TRASH, CANCEL]])
         })
     })
 

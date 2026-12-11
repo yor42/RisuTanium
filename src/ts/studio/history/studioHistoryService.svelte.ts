@@ -110,6 +110,11 @@ async function build(): Promise<Loaded> {
         import('../edit/saveAck.svelte'),
         import('../../platform'),
     ])
+    // Loaded with the service so this file keeps no static database import; a failed load loses an avatar row, never the write.
+    const meta = await import('../../characterMetaLog').catch((error: unknown) => {
+        console.error(error)
+        return null
+    })
     let store = failedStore
     let claim = failedClaim
     try {
@@ -135,6 +140,7 @@ async function build(): Promise<Loaded> {
             openAssetFileReader: async () => (await import('../assets/assetFileState')).openAssetFileReader(),
             // Any landed step ends the Undo toasts of that owner that are no longer on top, whichever instance posted them.
             onLanded: retireAssetToasts,
+            onPortraitChange: (owner) => meta?.logOwnerAvatar(owner),
         }),
         createAck: () => ack.createSaveAck(ack.productionSaveAckDeps(pageClock)),
         createModuleAck: () => ack.createSaveAck(ack.productionSaveAckDeps(pageClock), ack.productionModuleAckSubject()),
