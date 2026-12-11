@@ -21,6 +21,7 @@ import type { RangeSource } from './rtb/rangeSource'
 import type { ZipIndex } from './rtb/zip64Reader'
 import { planAssets, type AssetPlanDeps, type AssetsPlan, type CreatableRule, type InlaysPlan, type SizedListing } from './rtb/rtbAssetPlan'
 import { verifyRtb, type NewerItem, type RtbVerdict, type SidePlanItem, type Store2Plan, type VerifiedSettings, type VerifyOptions } from './rtb/rtbVerify'
+import { liveBlockInflater } from './rtbBlockClient'
 import type { ImportSource } from '../importSource'
 import { nodePieceStore } from './assetPieces'
 import { ExportCancelledError } from '../exportCancel'
@@ -223,6 +224,11 @@ export function realAssetDeps(): AssetPlanDeps {
     }
 }
 
+/** `verifyRtb` with the units pass inflating its blocks in the block worker; the verdict is the same as on the calling thread. */
+function verifyWithBlockWorker(source: RangeSource, options: VerifyOptions): Promise<RtbVerdict> {
+    return verifyRtb(source, { inflater: liveBlockInflater, ...options })
+}
+
 function realDeps(): RtbPrepareDeps {
     return {
         refuseOnReadOnlyPage,
@@ -234,7 +240,7 @@ function realDeps(): RtbPrepareDeps {
         checkImport: checkStore2Import,
         saveFirst,
         acquireHold: acquireRestoreHold,
-        verify: verifyRtb,
+        verify: verifyWithBlockWorker,
         password: askRtbPassword,
         assetDeps: realAssetDeps,
         confirmScale: confirmImportScale,
@@ -281,7 +287,7 @@ export type RtbVerifyEnd = { kind: 'ok', verified: VerifiedRtb } | RtbSettingsFi
 /** The verification and prompt calls of the real page; the start-up restore uses the same ones. */
 export function realVerifyDeps(): RtbVerifyDeps {
     return {
-        verify: verifyRtb,
+        verify: verifyWithBlockWorker,
         password: askRtbPassword,
         assetDeps: realAssetDeps,
         confirmScale: confirmImportScale,

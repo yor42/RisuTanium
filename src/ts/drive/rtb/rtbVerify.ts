@@ -28,7 +28,7 @@ import { decideSideSections, type SideAction } from './sideDecision'
 import { decodeSideLines, SIDE_LINE_MAX_BYTES } from './sideLines'
 import { RTB_SIDE_TAGS } from './sideTags'
 import { decodeBlock } from './unitBlocks'
-import { readEntry, type ZipIndex } from './zip64Reader'
+import { readEntry, readEntryOffMain, type PassInflater, type ZipIndex } from './zip64Reader'
 
 /** A block over this many uncompressed bytes is damaged (A3.1). */
 export const BLOCK_MAX_BYTES = 1024 * 1024 * 1024
@@ -37,6 +37,11 @@ export interface VerifyOptions {
     manifestCap?: number
     /** Called as the units pass advances, with a whole percent of the blocks read. */
     onProgress?: (percent: number) => void
+    /**
+     * Inflates the `u/` blocks of the units pass off the calling thread. Created once per pass and always terminated
+     * when the pass ends, however it ends. Every finding is still `readEntry`'s.
+     */
+    inflater?: () => PassInflater
 }
 
 /** What made the file newer, structured so the refusal can name it. */
@@ -171,7 +176,17 @@ interface UnitsPass {
 }
 
 /** The units pass: every block once, the first newer and the first damaged finding kept, the pass always finished. */
-async function readUnits(source: RangeSource, index: ZipIndex, blocks: readonly number[], root: Ref, onProgress?: (percent: number) => void): Promise<UnitsPass> {
+async function readUnits(source: RangeSource, index: ZipIndex, blocks: readonly number[], root: Ref, onProgress?: (percent: number) => void, makeInflater?: () => PassInflater): Promise<UnitsPass> {
+    const inflater = makeInflater?.() ?? null
+    try {
+        return await readUnitBlocks(source, index, blocks, root, onProgress, inflater)
+    } finally {
+        // The worker ends with the pass, whether it finished, stopped on a read failure or was cancelled from `onProgress`.
+        inflater?.terminate()
+    }
+}
+
+async function readUnitBlocks(source: RangeSource, index: ZipIndex, blocks: readonly number[], root: Ref, onProgress: ((percent: number) => void) | undefined, inflater: PassInflater | null): Promise<UnitsPass> {
     const pass: UnitsPass = { tails: new Map(), edges: new Map(), unreadableLists: [], req: [], newer: null, damaged: null, units: 0 }
     const newer = (item: NewerItem): void => {
         pass.newer ??= item
@@ -189,10 +204,16 @@ async function readUnits(source: RangeSource, index: ZipIndex, blocks: readonly 
         }
         const bytes = new Uint8Array(entry.uncompressedSize)
         let at = 0
-        const read = await readEntry(source, index, block, (chunk) => {
+        const sink = (chunk: Uint8Array): void => {
             bytes.set(chunk, at)
             at += chunk.length
-        })
+        }
+        const read = inflater === null
+            ? await readEntry(source, index, block, sink)
+            : await readEntryOffMain(source, index, block, inflater, () => {
+                at = 0
+                return sink
+            })
         if (read.ok === false) {
             damaged(`${entry.name}: ${read.finding.code}: ${read.finding.detail}`)
             continue
@@ -368,7 +389,7 @@ async function verifyUnguarded(source: RangeSource, options: VerifyOptions): Pro
     }
 
     const blocks = entriesUnder(index, 0x75, 0x2F)
-    const pass = await readUnits(source, index, blocks, root, options.onProgress)
+    const pass = await readUnits(source, index, blocks, root, options.onProgress, options.inflater)
     if (pass.newer !== null) {
         return { kind: 'newer', item: pass.newer }
     }

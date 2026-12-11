@@ -62,7 +62,9 @@ import {
     livePlatform, openRtbWriter, rtbAssetInputs, rtbBackupFileName, rtbInlayInputs,
     type RtbAssetDeps, type RtbExportProgress, type RtbInlayDeps, type RtbPlatform, type RtbSectionContext,
 } from './rtbExportSources'
+import { liveBlockDeflater, type BlockDeflaterHandle } from './rtbBlockClient'
 import { saveFirst, SAVE_FIRST_BOUND_MS } from './storeRestore'
+import type { ExportCancelToken } from '../exportCancel'
 
 export type { RtbExportProgress } from './rtbExportSources'
 
@@ -123,6 +125,11 @@ export interface RtbExportDeps {
      * caller cannot drop the confirm by omission.
      */
     conversations: RtbExportConversations | null
+    /**
+     * The deflater of this export's store2 blocks and other local-form entries, built once the writer is about to run;
+     * it is terminated on every exit. Without it the blocks deflate on the calling thread.
+     */
+    blockDeflater?: (cancel: ExportCancelToken) => BlockDeflaterHandle
     /** Tests only: runs between two unit batches, inside the walk. */
     afterUnitBatch?: () => Promise<void>
     /** Tests only: the key-derivation cost and the injected seams of the seal; live uses the policy defaults. */
@@ -333,9 +340,15 @@ async function writeExport(deps: RtbExportDeps, options: RtbExportOptions, sessi
         const enc = seal === null ? null : seal.sink((sealed) => writer.write(sealed))
         const sink = new CoalescingSink((chunk) => (enc === null ? writer.write(chunk) : enc.write(chunk)))
         let result: RtbWriteResult
+        // A cancel ends the worker at once, so a pending block deflate settles and rejects as cancelled.
+        const blocks = deps.blockDeflater?.(session.cancel)
+        if (blocks !== undefined) {
+            session.cancel.onCancel(() => blocks.terminate())
+        }
         try {
             result = await writeRtb({
                 sink,
+                deflate: blocks?.deflate,
                 writer: deps.writerInfo,
                 clock: deps.clock,
                 keyEnv: deps.keyEnv,
@@ -363,6 +376,7 @@ async function writeExport(deps: RtbExportDeps, options: RtbExportOptions, sessi
                 assets: assets(),
             })
         } finally {
+            blocks?.terminate()
             bridge.abort()
             await walk.promise
         }
@@ -509,6 +523,7 @@ export function liveRtbExportDeps(): RtbExportDeps {
         clock: Date.now,
         keys: liveRtbExportKeys(),
         conversations: liveRtbExportConversations(),
+        blockDeflater: liveBlockDeflater,
     }
 }
 
