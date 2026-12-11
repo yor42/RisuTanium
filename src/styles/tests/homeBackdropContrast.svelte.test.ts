@@ -218,6 +218,7 @@ beforeAll(async () => {
     Element.prototype.scrollTo ??= vi.fn()
     tailwind = await compileAppStyles(classCandidates(
         readRepoFile('src/lib/UI/Home/HomeShell.svelte'),
+        readRepoFile('src/lib/UI/Home/HomeRoleplay.svelte'),
         readRepoFile('src/lib/UI/MainMenu.svelte'),
         readRepoFile('src/lib/UI/Home/HomeTopBar.svelte'),
         readRepoFile('src/lib/UI/Home/HomeGreeting.svelte'),

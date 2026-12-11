@@ -6,7 +6,8 @@
     import { dismissToast, postToast, type ToastId } from 'src/ts/toast/toastHost.svelte'
     import { utilityVisible } from '../../Utility/utilityGate'
     import { openUtilityEntry } from '../../Utility/hybridEntry'
-    import { switcherEntries, type SwitcherEntry } from './homeSwitcher'
+    import { BUILT_HOME_MODES, switcherEntries, type SwitcherEntry } from './homeSwitcher'
+    import { homeMode, switchHomeMode } from './homeMode.svelte'
     import {
         activationOf,
         clampCentre,
@@ -18,14 +19,14 @@
         type PillGesture,
     } from './homeSwitcherPill'
 
-    // Read-only: the entries follow the stored mode fields through `shownModes` and nothing here
-    // writes them. The thumb rests on the current mode (Roleplay while it is the only built one);
-    // Hybrid and Utility open the Utility screen in that mode while Utility is available, and a held
-    // mode answers with a silent toast instead. The thumb never follows an activation.
+    // The entries follow the stored mode fields through `shownModes`; nothing here writes them, and a
+    // switch stores only the remembered mode, through `switchHomeMode`. The thumb rests on the mode
+    // Home shows and follows a switch to a built mode. It never follows an open (Hybrid and Utility
+    // open the Utility screen while Utility is available) or a held response (a silent toast).
     const entries = $derived(switcherEntries({
         visibleModes: DBState.db.visibleModes,
         hideUnusedModes: DBState.db.hideUnusedModes,
-    }, undefined, utilityVisible($pageStorageModeStore) ? ['hybrid', 'utility'] : []))
+    }, BUILT_HOME_MODES, utilityVisible($pageStorageModeStore) ? ['hybrid', 'utility'] : [], homeMode.selected))
 
     // Two switchers can be mounted together, so the description ids carry the instance id.
     const uid = $props.id()
@@ -90,6 +91,10 @@
             return
         }
         lastActivationAt = now
+        if (action === 'switch') {
+            switchHomeMode(entry.mode)
+            return
+        }
         if (action === 'open') {
             if (pending) {
                 return

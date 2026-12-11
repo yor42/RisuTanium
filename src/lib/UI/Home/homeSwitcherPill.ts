@@ -142,13 +142,16 @@ export function createPillGesture(options: { slop: number }): PillGesture {
     }
 }
 
-/** What activating an entry does: nothing, open its screen, or the held (inert) response. */
-export function activationOf(entry: SwitcherEntry): 'none' | 'open' | 'held' {
+/**
+ * What activating an entry does: nothing (the current one), open its own screen, the held (inert)
+ * response, or switch Home to that built mode.
+ */
+export function activationOf(entry: SwitcherEntry): 'none' | 'open' | 'held' | 'switch' {
     if (entry.current) {
         return 'none'
     }
     if (entry.navigable) {
         return 'open'
     }
-    return entry.held ? 'held' : 'none'
+    return entry.held ? 'held' : 'switch'
 }

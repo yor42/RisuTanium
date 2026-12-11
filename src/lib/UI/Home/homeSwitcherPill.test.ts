@@ -204,7 +204,14 @@ describe('activationOf', () => {
         expect(activationOf(held[2])).toBe('held')
     })
 
-    test('a non-current, non-held, non-navigable entry does nothing', () => {
-        expect(activationOf({ mode: 'hybrid', held: false, current: false })).toBe('none')
+    test('a built, non-current, non-navigable entry switches', () => {
+        expect(activationOf({ mode: 'hybrid', held: false, current: false })).toBe('switch')
+    })
+
+    test('entries from a built list: the non-current built one switches, the current one does nothing', () => {
+        const built = switcherEntries({ visibleModes: [...state.visibleModes], hideUnusedModes: state.hideUnusedModes }, ['rp', 'hybrid'])
+        expect(built.map(activationOf)).toEqual(['none', 'switch', 'held'])
+        const hybridCurrent = switcherEntries({ visibleModes: [...state.visibleModes], hideUnusedModes: state.hideUnusedModes }, ['rp', 'hybrid'], [], 'hybrid')
+        expect(hybridCurrent.map(activationOf)).toEqual(['switch', 'none', 'held'])
     })
 })

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { HomeMode, ModeState } from 'src/ts/storage/homeModes'
-import { BUILT_HOME_MODES, switcherEntries } from './homeSwitcher'
+import { BUILT_HOME_MODES, resolveHomeMode, switcherEntries } from './homeSwitcher'
 
 /**
  * `switcherEntries`: the switcher's entries come from `shownModes` only. Fixtures are stored-value
@@ -110,5 +110,91 @@ describe('a navigable mode (U12)', () => {
         expect(switcherEntries(all, ['rp', 'hybrid'], ['hybrid'])[1]).toEqual({ mode: 'hybrid', held: false, current: false })
         const hidden: ModeState = { visibleModes: ['rp', 'utility'], hideUnusedModes: true }
         expect(modes(switcherEntries(hidden, undefined, ['hybrid']))).toEqual(['rp', 'utility'])
+    })
+})
+
+const RP_HYBRID: readonly HomeMode[] = ['rp', 'hybrid']
+const SHOW_ALL: ModeState = { visibleModes: ['rp', 'hybrid', 'utility'], hideUnusedModes: false }
+
+describe('resolveHomeMode', () => {
+    test('a selected mode that is shown and built wins', () => {
+        expect(resolveHomeMode('hybrid', SHOW_ALL, RP_HYBRID)).toBe('hybrid')
+        expect(resolveHomeMode('rp', SHOW_ALL, RP_HYBRID)).toBe('rp')
+    })
+
+    test('a selected mode that is not built falls back to the first built one', () => {
+        expect(resolveHomeMode('hybrid', SHOW_ALL, ['rp'])).toBe('rp')
+        expect(resolveHomeMode('utility', SHOW_ALL, RP_HYBRID)).toBe('rp')
+    })
+
+    test('a selected mode that is hidden falls back to the first shown built one', () => {
+        const hidden: ModeState = { visibleModes: ['rp', 'utility'], hideUnusedModes: true }
+        expect(resolveHomeMode('hybrid', hidden, RP_HYBRID)).toBe('rp')
+        const rpHidden: ModeState = { visibleModes: ['hybrid', 'utility'], hideUnusedModes: true }
+        expect(resolveHomeMode('rp', rpHidden, RP_HYBRID)).toBe('hybrid')
+    })
+
+    test('no selection gives the first shown built mode', () => {
+        expect(resolveHomeMode(undefined, SHOW_ALL, RP_HYBRID)).toBe('rp')
+        const rpHidden: ModeState = { visibleModes: ['hybrid', 'utility'], hideUnusedModes: true }
+        expect(resolveHomeMode(undefined, rpHidden, RP_HYBRID)).toBe('hybrid')
+    })
+
+    test('no shown built mode gives Roleplay', () => {
+        const onlyUtility: ModeState = { visibleModes: ['utility'], hideUnusedModes: true }
+        expect(resolveHomeMode(undefined, onlyUtility, RP_HYBRID)).toBe('rp')
+        expect(resolveHomeMode('hybrid', onlyUtility, RP_HYBRID)).toBe('rp')
+    })
+
+    test('while Roleplay is the only built mode it is kept even when hidden', () => {
+        const rpHidden: ModeState = { visibleModes: ['hybrid', 'utility'], hideUnusedModes: true }
+        expect(resolveHomeMode('hybrid', rpHidden, ['rp'])).toBe('rp')
+        expect(resolveHomeMode(undefined, rpHidden)).toBe('rp')
+    })
+
+    test('the default built list is Roleplay only', () => {
+        expect(resolveHomeMode('hybrid', SHOW_ALL)).toBe('rp')
+    })
+})
+
+describe('switcherEntries with a selected mode', () => {
+    test('the current entry follows the selection when it is built and shown', () => {
+        const entries = switcherEntries(SHOW_ALL, RP_HYBRID, [], 'hybrid')
+        expect(entries.map((entry) => [entry.mode, entry.current])).toEqual([
+            ['rp', false],
+            ['hybrid', true],
+            ['utility', false],
+        ])
+    })
+
+    test('a selection that is not built leaves the first built mode current', () => {
+        const entries = switcherEntries(SHOW_ALL, ['rp'], [], 'hybrid')
+        expect(entries.find((entry) => entry.current)?.mode).toBe('rp')
+    })
+
+    test('a selection that is hidden leaves the first shown built mode current', () => {
+        const hidden: ModeState = { visibleModes: ['rp', 'utility'], hideUnusedModes: true }
+        const entries = switcherEntries(hidden, RP_HYBRID, [], 'hybrid')
+        expect(entries.map((entry) => entry.mode)).toEqual(['rp', 'utility'])
+        expect(entries.find((entry) => entry.current)?.mode).toBe('rp')
+    })
+
+    test('CG: an undefined selection equals the three-argument call over every state and built list', () => {
+        const visibleSets: HomeMode[][] = [['rp'], ['hybrid'], ['rp', 'utility'], ['hybrid', 'utility'], ['rp', 'hybrid', 'utility']]
+        for (const visibleModes of visibleSets) {
+            for (const hideUnusedModes of [false, true]) {
+                for (const built of [['rp'], ['rp', 'hybrid']] as HomeMode[][]) {
+                    for (const navigable of [[], ['hybrid', 'utility']] as HomeMode[][]) {
+                        const state: ModeState = { visibleModes, hideUnusedModes }
+                        expect(switcherEntries(state, built, navigable, undefined)).toEqual(switcherEntries(state, built, navigable))
+                    }
+                }
+            }
+        }
+    })
+
+    test('a navigable mode is never current, even when selected', () => {
+        const entries = switcherEntries(SHOW_ALL, ['rp'], ['hybrid', 'utility'], 'utility')
+        expect(entries.find((entry) => entry.current)?.mode).toBe('rp')
     })
 })

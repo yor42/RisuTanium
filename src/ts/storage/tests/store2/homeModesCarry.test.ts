@@ -42,3 +42,29 @@ describe('the mode fields in the store2 config unit', () => {
         expect('hideUnusedModes' in assembled).toBe(false)
     })
 })
+
+describe('lastHomeMode in the store2 config unit', () => {
+    function withLast(value: unknown) {
+        return asDatabase({ ...(JSON.parse(JSON.stringify(buildSmall(2))) as Obj), lastHomeMode: value })
+    }
+
+    test.each(['hybrid', 'future-mode'])('guard: the decoded config body holds %s and encode and assemble return it', (token) => {
+        const tree = encodeWith(withLast(token))
+        const checked = checkUnit(unitMapSource(tree.units), tree.manifest.fixed.config, UNIT_TYPE.configRoot)
+        expect(checked.status).toBe('ok')
+        const fields = (checked as unknown as { body: { f: Record<string, unknown> } }).body.f
+        expect(fields.lastHomeMode).toBe(token)
+        const assembled = assembleDatabase(tree.manifest, unitMapSource(tree.units)) as unknown as Record<string, unknown>
+        expect(assembled.lastHomeMode).toBe(token)
+    })
+
+    test('guard: a database without the field assembles without it and the config body has no such key', () => {
+        const tree = encodeWith(buildSmall(2))
+        const checked = checkUnit(unitMapSource(tree.units), tree.manifest.fixed.config, UNIT_TYPE.configRoot)
+        const fields = (checked as unknown as { body: { f: Record<string, unknown> } }).body.f
+        expect(Object.hasOwn(fields, 'lastHomeMode')).toBe(false)
+        const assembled = assembleDatabase(tree.manifest, unitMapSource(tree.units)) as unknown as Record<string, unknown>
+        expect(Object.hasOwn(assembled, 'lastHomeMode')).toBe(false)
+        expect('lastHomeMode' in assembled).toBe(false)
+    })
+})

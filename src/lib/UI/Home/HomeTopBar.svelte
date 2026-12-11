@@ -11,6 +11,7 @@
     import SeasonalBrand from 'src/lib/UI/Seasonal/SeasonalBrand.svelte'
     import { WIDE_BAR_MIN, type HomeBand } from './homeLayout'
     import { switcherEntries } from './homeSwitcher'
+    import type { HomeMode } from 'src/ts/storage/homeModes'
 
     interface Props {
         band: HomeBand
@@ -20,9 +21,11 @@
         /** The drawer panel's id; referenced by aria-controls only while the drawer is open. */
         drawerId?: string
         onmenu?: () => void
+        /** The mode Home shows; the persona chip is Roleplay content and renders only for 'rp'. */
+        mode?: HomeMode
     }
 
-    let { band, menuButton = $bindable(null), drawerOpen = false, drawerId, onmenu }: Props = $props()
+    let { band, menuButton = $bindable(null), drawerOpen = false, drawerId, onmenu, mode = 'rp' }: Props = $props()
 
     // The brand mark is decorative and static: it carries no status region, unlike the live status
     // mark, so the wordmark beside it is the only text alternative. The seasonal logo (SeasonalBrand)
@@ -241,7 +244,9 @@
             </button>
             {@render brand()}
             <HomeTasks bind:open={tasksOpen} bind:tab={tasksTab} class="ms-auto" />
-            <HomePersonaChip compact />
+            {#if mode === 'rp'}
+                <HomePersonaChip compact />
+            {/if}
         </div>
         {#if hasSwitcher}
             {@render switcherRow('phone')}
@@ -251,10 +256,12 @@
         {#if layout === 'wide'}
             {@render switcherRow('wide')}
         {/if}
-        <!-- Roleplay content: while Roleplay is the only built mode (BUILT_HOME_MODES) the landing is Roleplay. -->
+        <!-- The chip is Roleplay content and shows only while Home shows Roleplay. -->
         <div class={chipClass[chipLayout]}>
             <HomeTasks bind:open={tasksOpen} bind:tab={tasksTab} />
-            <HomePersonaChip />
+            {#if mode === 'rp'}
+                <HomePersonaChip />
+            {/if}
         </div>
         {#if layout === 'mid' && hasSwitcher}
             <!-- Omitted when empty so the mid grid never adds an empty row gap. -->

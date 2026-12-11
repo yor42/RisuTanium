@@ -218,3 +218,41 @@ describe('dirty tracking of the mode visibility fields', () => {
         cleanup()
     })
 })
+
+describe('plugin exposure of the remembered Home mode', () => {
+    function installWithMode(): void {
+        installDb()
+        DBState.db.lastHomeMode = 'hybrid'
+    }
+
+    test('guard: lastHomeMode is not an allowed plugin database key', () => {
+        expect(allowedDbKeys).not.toContain('lastHomeMode')
+    })
+
+    test('guard: the V2 getDatabase proxy neither answers nor lists lastHomeMode', () => {
+        installWithMode()
+        const pluginDb = getV2PluginAPIs().getDatabase() as unknown as Record<string, unknown>
+
+        expect(pluginDb.lastHomeMode).toBeUndefined()
+        expect(Object.keys(pluginDb)).not.toContain('lastHomeMode')
+        expect(Object.getOwnPropertyNames(pluginDb)).not.toContain('lastHomeMode')
+    })
+
+    test('guard: a V2 proxy write, setDatabase and setDatabaseLite land in plugin storage and leave the field untouched', async () => {
+        installWithMode()
+        const api = getV2PluginAPIs()
+        const pluginDb = api.getDatabase() as unknown as Record<string, unknown>
+
+        pluginDb.lastHomeMode = 'utility'
+        expect(DBState.db.lastHomeMode).toBe('hybrid')
+        expect(DBState.db.pluginCustomStorage.lastHomeMode).toBe('utility')
+
+        await api.setDatabase({ lastHomeMode: 'rp' })
+        expect(DBState.db.lastHomeMode).toBe('hybrid')
+        expect(DBState.db.pluginCustomStorage.lastHomeMode).toBe('rp')
+
+        await api.setDatabaseLite({ lastHomeMode: 'future-mode' })
+        expect(DBState.db.lastHomeMode).toBe('hybrid')
+        expect(DBState.db.pluginCustomStorage.lastHomeMode).toBe('future-mode')
+    })
+})

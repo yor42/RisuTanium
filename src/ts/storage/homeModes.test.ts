@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, test } from 'vitest'
 import {
-    canShowAll, defaultVisibleModes, HOME_MODES, isRepairState, lockOf, normalizeHideUnusedModes, normalizeVisibleModes,
+    canShowAll, defaultVisibleModes, HOME_MODES, isRepairState, lockOf, normalizeHideUnusedModes, normalizeLastHomeMode, normalizeVisibleModes,
     setHideUnusedModes, setVisibleModes, shownModes, showAllModes, withModeToggled,
     type HomeMode, type ModeState,
 } from './homeModes'
@@ -175,5 +175,31 @@ describe('setters', () => {
         expect(target.visibleModes).not.toBe(old)
         expect(target.hideUnusedModes).toBe(false)
         expect(old).toEqual(['hybrid'])
+    })
+})
+
+describe('normalizeLastHomeMode', () => {
+    test.each(ALL)('the known token %s is kept', (mode) => {
+        expect(normalizeLastHomeMode(mode)).toBe(mode)
+    })
+
+    test.each([
+        ['an unknown string', 'future-mode'],
+        ['a wrong-case token', 'RP'],
+        ['an empty string', ''],
+        ['a number', 42],
+        ['null', null],
+        ['an object', { mode: 'rp' }],
+        ['an array holding a token', ['rp']],
+        ['undefined', undefined],
+    ])('%s gives undefined', (_label, value) => {
+        expect(normalizeLastHomeMode(value)).toBeUndefined()
+    })
+
+    test('the read never assigns: an object input is not modified', () => {
+        const input = { mode: 'future-mode' }
+        const before = JSON.stringify(input)
+        normalizeLastHomeMode(input)
+        expect(JSON.stringify(input)).toBe(before)
     })
 })
