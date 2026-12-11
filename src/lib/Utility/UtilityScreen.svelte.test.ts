@@ -198,7 +198,7 @@ describe('the Home card follows the desktop transport and the page mode', () => 
 
         setPageStorageMode({ kind: 'store2' })
         flushSync()
-        expect(root.querySelector('[data-testid="utility-card"]')).not.toBeNull()
+        expect(root.querySelector('[data-testid="utility-card"]')).toBeNull()
 
         setPageStorageMode({ kind: 'read-only', reason: 'too-new', source: 'manifest' } as never)
         flushSync()
@@ -217,10 +217,10 @@ describe('the Home card follows the desktop transport and the page mode', () => 
         expect(root.querySelector('[data-testid="utility-card"]')).toBeNull()
     })
 
-    test('(R) clicking the card opens the Utility screen', () => {
+    test('(R) the Home menu has no card to click, so it does not open the Utility screen', () => {
         const root = open(MainMenu)
-        byId<HTMLButtonElement>(root, 'utility-card').click()
-        expect(get(utilityOpen)).toBe(true)
+        expect(root.querySelector('[data-testid="utility-card"]')).toBeNull()
+        expect(get(utilityOpen)).toBe(false)
     })
 })
 

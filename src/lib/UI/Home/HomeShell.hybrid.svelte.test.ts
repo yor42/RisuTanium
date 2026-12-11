@@ -331,7 +331,7 @@ describe('the Hybrid Home parts', () => {
         expect(byTestId(root, 'hybrid-home-create-preset')).not.toBeNull()
         expect(partsOf(root, 'home-quick-list')).toHaveLength(0)
         expect(root.querySelector('[data-part="home-side"]')).not.toBeNull()
-        expect(byTestId(root, 'utility-card')).not.toBeNull()
+        expect(byTestId(root, 'utility-card')).toBeNull()
         expect(byTestId(root, 'hybrid-card')).toBeNull()
         expect(roleplayShown(root)).toBe(false)
         expect(stubs(root)).toHaveLength(0)

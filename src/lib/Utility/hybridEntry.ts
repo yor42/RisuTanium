@@ -3,7 +3,7 @@ import { shownModes, type ModeState } from '../../ts/storage/homeModes'
 import type { PageStorageMode } from '../../ts/storage/pageStorageMode'
 import { utilityOpen, utilityVisible } from './utilityGate'
 
-/** Where the Utility screen lands once when it mounts: its history panel or the new-persona-preset editor. */
+/** Where the Utility screen lands once when it mounts: its history panel or the new-preset editor. */
 export type UtilityLanding = 'history' | 'newPreset'
 
 let pendingLanding: UtilityLanding | null = null
@@ -53,26 +53,26 @@ export function openUtilityScreen(): void {
 }
 
 /**
- * Starts a fresh Hybrid conversation from Home and opens the screen. `workspaceId` binds that workspace (applying its
- * remembered preset the way the picker does); `presetId` selects that persona preset with no workspace. A target that
- * no longer exists, a send being prepared or a declined ask changes nothing and resolves false. The ask is the engine's:
- * only a live run or an unsaved non-empty conversation is asked about.
+ * Starts a fresh conversation in `mode` from Home and opens the screen. `workspaceId` binds that workspace (applying its
+ * remembered preset the way the picker does); `presetId` selects that preset with no workspace (in Hybrid, a persona
+ * preset). A target that no longer exists, a send being prepared or a declined ask changes nothing and resolves false.
+ * The ask is the engine's: only a live run or an unsaved non-empty conversation is asked about.
  */
-export async function startHybridConversation(target: { workspaceId?: string, presetId?: string } = {}): Promise<boolean> {
+export async function startHomeConversation(mode: 'hybrid' | 'utility', target: { workspaceId?: string, presetId?: string } = {}): Promise<boolean> {
     const engine = await import('../../ts/process/utility/utilityConversation.svelte')
     const { alertConfirm } = await import('../../ts/alert')
-    const { hybridStartTargetExists, pickUtilityWorkspace } = await import('./workspacePick')
+    const { homeStartTargetExists, pickUtilityWorkspace } = await import('./workspacePick')
     if (engine.utilityConversation.preparing) {
         return false
     }
     // Before New: a vanished target must neither ask nor clear anything.
-    if (!hybridStartTargetExists(target)) {
+    if (!homeStartTargetExists(mode, target)) {
         return false
     }
     if (!(await engine.newUtilityConversation(() => alertConfirm(language.utility.newConversationConfirm)))) {
         return false
     }
-    if (!engine.setUtilityMode('hybrid')) {
+    if (!engine.setUtilityMode(mode)) {
         return false
     }
     if (target.presetId !== undefined) {
@@ -85,8 +85,18 @@ export async function startHybridConversation(target: { workspaceId?: string, pr
     return true
 }
 
+/** Starts a fresh Hybrid conversation from Home (see `startHomeConversation`). */
+export function startHybridConversation(target: { workspaceId?: string, presetId?: string } = {}): Promise<boolean> {
+    return startHomeConversation('hybrid', target)
+}
+
+/** Starts a fresh Utility conversation from Home (see `startHomeConversation`). */
+export function startUtilityConversation(target: { workspaceId?: string, presetId?: string } = {}): Promise<boolean> {
+    return startHomeConversation('utility', target)
+}
+
 /** Opens saved conversation `id` on the screen. The engine's ask applies; declined or unavailable leaves the screen closed. */
-export async function openHybridConversation(id: string): Promise<boolean> {
+export async function openHomeConversation(id: string): Promise<boolean> {
     const engine = await import('../../ts/process/utility/utilityConversation.svelte')
     const { alertConfirm } = await import('../../ts/alert')
     if (engine.utilityConversation.preparing) {
@@ -100,6 +110,11 @@ export async function openHybridConversation(id: string): Promise<boolean> {
     return true
 }
 
+/** Opens saved conversation `id` on the screen; the engine adopts the record's mode (see `openHomeConversation`). */
+export function openHybridConversation(id: string): Promise<boolean> {
+    return openHomeConversation(id)
+}
+
 /** Opens the Utility screen with its history panel open, changing no mode. */
 export function openUtilityHistory(): void {
     openScreen('history')
@@ -108,4 +123,9 @@ export function openUtilityHistory(): void {
 /** Opens the Utility screen in Hybrid with the new-persona-preset editor open. */
 export function openPersonaPresetEditor(): Promise<boolean> {
     return openUtilityEntry('hybrid', 'newPreset')
+}
+
+/** Opens the Utility screen in Utility mode with the new-preset editor open. */
+export function openTaskPresetEditor(): Promise<boolean> {
+    return openUtilityEntry('utility', 'newPreset')
 }

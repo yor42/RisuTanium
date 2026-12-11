@@ -2,6 +2,7 @@
     import { untrack } from 'svelte'
     import HomeHybrid from './HomeHybrid.svelte'
     import HomeRoleplay from './HomeRoleplay.svelte'
+    import HomeUtility from './HomeUtility.svelte'
     import '../../../styles/home-tokens.css'
     import '../../../styles/home-roles.css'
     import '../../../styles/home-pack-base.css'
@@ -19,6 +20,7 @@
     import { homeView, startHomeView } from './homeView.svelte'
     import { pageStorageModeStore } from 'src/ts/storage/pageStorageMode'
     import { utilityVisible } from '../../Utility/utilityGate'
+    import { holdUtilityQuestions, lazyAlertConfirm } from '../../Utility/utilityQuestions.svelte'
     import { ColorSchemeTypeStore } from 'src/ts/gui/surfaceTone'
     import { modalLayerOpen } from 'src/lib/Nexus/pattern/modalLayers.svelte'
     import { declareSurface } from '../../../ts/themePack/surfaceGate.svelte'
@@ -31,6 +33,10 @@
     // Every creation reads the remembered mode afresh; the read never writes the stored value back.
     beginHomeMode()
 
+    // The Utility questions (cap, delete-oldest) are asked over Home while a run goes on with the screen closed. Held for
+    // the shell's whole life, so the Home/screen swap always has a holder.
+    holdUtilityQuestions(lazyAlertConfirm)
+
     // One-shot: the Roleplay Home that exists when the Studio visit ends takes the reveal, and a Roleplay Home
     // created later by a mode switch never repeats it.
     let resumePending = resumedLibrary
@@ -40,7 +46,7 @@
         return pending
     }
 
-    // The built modes that can run now: Hybrid only while Utility is available. It follows the page mode live,
+    // The built modes that can run now: Hybrid and Utility only while Utility is available. It follows the page mode live,
     // because the page mode can change after this shell mounts.
     const built = $derived(availableHomeModes(BUILT_HOME_MODES, utilityVisible($pageStorageModeStore)))
 
@@ -189,6 +195,8 @@
         <HomeRoleplay {band} {takeResume} />
     {:else if mode === 'hybrid'}
         <HomeHybrid {band} />
+    {:else if mode === 'utility'}
+        <HomeUtility {band} />
     {/if}
     {#if drawerOpen && phoneLanding}
         <HomeDrawer

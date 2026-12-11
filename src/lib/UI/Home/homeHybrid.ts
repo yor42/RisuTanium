@@ -30,13 +30,13 @@ function noteOf(conversation: Conversation, workspaceIds: ReadonlySet<string>): 
 }
 
 /**
- * The newest Hybrid conversations by `updatedAt`, newest first. Placeholders and other modes are skipped; read-only ones
- * stay listed with their note. The input list is never mutated.
+ * The newest conversations of `mode` by `updatedAt`, newest first. Placeholders and other modes are skipped; read-only
+ * ones stay listed with their note. The input list is never mutated.
  */
-export function recentHybridRows(saved: readonly SavedConversation[], workspaceIds: ReadonlySet<string>): HybridRow[] {
+export function recentModeRows(saved: readonly SavedConversation[], workspaceIds: ReadonlySet<string>, mode: 'hybrid' | 'utility'): HybridRow[] {
     const rows: HybridRow[] = []
     for (const item of saved) {
-        if (isPlaceholder(item) || item.record.mode !== 'hybrid') {
+        if (isPlaceholder(item) || item.record.mode !== mode) {
             continue
         }
         rows.push({
@@ -47,6 +47,11 @@ export function recentHybridRows(saved: readonly SavedConversation[], workspaceI
         })
     }
     return rows.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, HYBRID_RECENT_LIMIT)
+}
+
+/** The newest Hybrid conversations (see `recentModeRows`). */
+export function recentHybridRows(saved: readonly SavedConversation[], workspaceIds: ReadonlySet<string>): HybridRow[] {
+    return recentModeRows(saved, workspaceIds, 'hybrid')
 }
 
 /** Whether any saved conversation (of either mode) is readable, which is what the screen's history lists. */
@@ -62,4 +67,9 @@ export function workspaceChips(workspaces: readonly UtilityWorkspace[]): Utility
 /** The first presets, in list order, that carry persona text. */
 export function personaChips(presets: readonly TaskPreset[]): TaskPreset[] {
     return presets.filter((preset) => hasPersona(preset)).slice(0, HYBRID_CHIP_LIMIT)
+}
+
+/** The first presets, in list order, persona ones included: a persona preset runs in Utility mode too. */
+export function taskPresetChips(presets: readonly TaskPreset[]): TaskPreset[] {
+    return presets.slice(0, HYBRID_CHIP_LIMIT)
 }

@@ -27,3 +27,15 @@
 ## Device rows owed (Note 9, synthetic data only, device-runner subagent; Fold 7 never)
 - MC-350: DV1 install the S5 build over a pre-S5 synthetic profile: Home is Roleplay, `lastHomeMode` absent after launch and after a library visit. DV2 tap Hybrid, force-stop, relaunch: Hybrid Home returns; counts of characters, conversations, workspaces and presets unchanged. DV3 drawer Characters on Hybrid: Roleplay with the library; relaunch: Roleplay. DV4 Back from a screen opened by New returns to Hybrid Home.
 - Visual at phone width: V1 Hybrid Home layout (no horizontal scroll), V2 empty profile notes and the create action, V3 a read-only row, V4 pill switching and the drawer, V5 diagnostic cold start with Hybrid remembered (expect no Roleplay flash).
+
+## Device results (run 1, 2026-12-11; folded in by S6)
+Note 9 SM-N960N, lease s5-n9, device-tester subagent, synthetic profile (S5SynthA, S5SynthB, workspace S5WS, preset S5Preset), PRE build D9F72D79 then S5 build D220C6F6 (sourceRevision fb44228f2), both release-signed with the test key (debuggable=False). Evidence: `%TEMP%\risu-b715\1581-s5\device\run1\result.md` and its screenshots.
+- DV1 PARTIAL: the S5 build installed over the PRE profile opens on Roleplay Home, and the library visit keeps Roleplay; counts unchanged (2 characters, 1 chat, 1 workspace, 1 preset). The persisted absence of `lastHomeMode` was NOT observed: the probe read the app data root, which the page's fs scope refuses (`src-tauri/capabilities/android.json` allows only named subfolders such as `$APPDATA/store2`). Owed to S6 through a store2 read.
+- DV2 PASS on screen: tapping Hybrid shows Hybrid Home; force-stop and relaunch return to Hybrid Home; workspace count unchanged (persisted value not read, same probe failure).
+- DV3 PASS on screen: drawer Character on Hybrid opens Roleplay with the library; relaunch opens Roleplay.
+- DV4 PASS through the in-app Back button; hardware Back did not leave the Utility screen (filed as #1793, not S5's).
+- V1 PASS: no horizontal scroll (scrollWidth 411 = clientWidth 411); aside stacks below the stage. Observation: S5Preset had no persona, so no persona chip appeared, as designed (MC-10396).
+- V2 PASS: empty profile shows both empty notes and "Create a persona preset", which opens a new preset in the editor.
+- V3 NOT RUN: no saved Hybrid conversation existed. Owed to S6 (needs a saved conversation with a mock model reply).
+- V4 PASS: the pill offers Roleplay, Hybrid and Utility; drawer items Home, Character, Playground, Settings.
+- V5 PASS (diagnostic): a cold start with Hybrid remembered showed a blank first frame, then Hybrid Home; Roleplay was never seen.

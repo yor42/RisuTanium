@@ -28,14 +28,14 @@ export function pickUtilityWorkspace(id: string | null): 'refused' | 'none' | Wo
 }
 
 /**
- * Whether the target of a Home start chip still exists: a persona chip needs a preset that exists and carries a persona,
- * a workspace chip needs the workspace record. Absent lists read as empty. The engine binds any workspace id without
- * checking it, so the entry asks this before it clears anything.
+ * Whether the target of a Home start chip still exists: a preset chip needs a preset that exists (in Hybrid, one that
+ * carries a persona), a workspace chip needs the workspace record. Absent lists read as empty. The engine binds any
+ * workspace id without checking it, so the entry asks this before it clears anything.
  */
-export function hybridStartTargetExists(target: { workspaceId?: string, presetId?: string }): boolean {
+export function homeStartTargetExists(mode: 'hybrid' | 'utility', target: { workspaceId?: string, presetId?: string }): boolean {
     if (target.presetId !== undefined) {
         const preset = (DBState.db.taskPresets ?? []).find((candidate) => candidate.id === target.presetId)
-        if (preset === undefined || !hasPersona(preset)) {
+        if (preset === undefined || (mode === 'hybrid' && !hasPersona(preset))) {
             return false
         }
     }
@@ -45,4 +45,9 @@ export function hybridStartTargetExists(target: { workspaceId?: string, presetId
         }
     }
     return true
+}
+
+/** `homeStartTargetExists` for the Hybrid Home. */
+export function hybridStartTargetExists(target: { workspaceId?: string, presetId?: string }): boolean {
+    return homeStartTargetExists('hybrid', target)
 }

@@ -73,8 +73,8 @@ describe('switcherEntries', () => {
 describe('a navigable mode (U12)', () => {
     const all: ModeState = { visibleModes: ['rp', 'hybrid', 'utility'], hideUnusedModes: false }
 
-    test('CG: U12: BUILT_HOME_MODES lists Roleplay and Hybrid (Hybrid usable only while Utility is available)', () => {
-        expect(BUILT_HOME_MODES).toEqual(['rp', 'hybrid'])
+    test('RR: U12: BUILT_HOME_MODES lists Roleplay, Hybrid and Utility (the last two usable only while Utility is available)', () => {
+        expect(BUILT_HOME_MODES).toEqual(['rp', 'hybrid', 'utility'])
     })
 
     test('NEW-API: U12: an unbuilt navigable mode is a navigate entry: not held, not current, flagged', () => {
@@ -174,7 +174,7 @@ describe('availableHomeModes (NEW-API)', () => {
 
     test('the real built list with Utility unavailable is Roleplay only', () => {
         expect(availableHomeModes(BUILT_HOME_MODES, false)).toEqual(['rp'])
-        expect(availableHomeModes(BUILT_HOME_MODES, true)).toEqual(['rp', 'hybrid'])
+        expect(availableHomeModes(BUILT_HOME_MODES, true)).toEqual(['rp', 'hybrid', 'utility'])
     })
 })
 

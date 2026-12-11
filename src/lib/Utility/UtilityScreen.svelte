@@ -52,7 +52,6 @@
         sendUtility,
         setUtilityCap,
         setUtilityMode,
-        setUtilityPrompts,
         restoreUtilitySelection,
         stopUtility,
         utilityConversation,
@@ -72,13 +71,14 @@
     import Button from '../UI/GUI/Button.svelte'
     import SelectInput from '../UI/GUI/SelectInput.svelte'
     import AllowanceChip from './AllowanceChip.svelte'
-    import ConversationHistory, { formatWhen } from './ConversationHistory.svelte'
+    import ConversationHistory from './ConversationHistory.svelte'
     import ConversationLimits from './ConversationLimits.svelte'
     import InstructionSources from './InstructionSources.svelte'
     import TaskPresetEditor from './TaskPresetEditor.svelte'
     import ToolStepList from './ToolStepList.svelte'
     import { hybridEntryVisible, takeUtilityLanding } from './hybridEntry'
     import { utilityOpen } from './utilityGate'
+    import { holdUtilityQuestions } from './utilityQuestions.svelte'
     import WorkspaceManager from './WorkspaceManager.svelte'
     import WorkspacePicker from './WorkspacePicker.svelte'
 
@@ -137,27 +137,9 @@
     const canRun = $derived(!running && !utilityConversation.preparing && !readOnly && chosen !== undefined && chosenProblems.length === 0)
     const canSend = $derived(canRun && draft.trim() !== '')
 
-    // The delete-oldest question of a count or total limit is asked here, so the engine never deletes unasked.
-    $effect(() => {
-        setUtilityPrompts({
-            confirmDeleteOldest: (info) => {
-                const when = formatWhen(info.updatedAt)
-                const title = info.title === '' ? language.utility.history.untitled : info.title
-                return alertConfirm(info.remove > 1
-                    ? language.utility.deleteOldestConfirmMany(info.remove, title, when)
-                    : language.utility.deleteOldestConfirm(title, when))
-            },
-            // Yes continues, No stops; a dismissed dialog (the run was stopped or the conversation deleted) answers No.
-            confirmCap: (info) => {
-                const used = info.used.toLocaleString()
-                const limit = info.limit.toLocaleString()
-                return alertConfirm(info.phase === 'pre-send'
-                    ? language.utility.capReachedPreSend(used, limit)
-                    : language.utility.capReachedInRun(used, limit), { signal: info.signal })
-            },
-        })
-        return () => setUtilityPrompts(null)
-    })
+    // The delete-oldest and token-cap questions are asked here, so the engine never deletes or continues unasked. The hold
+    // is made at creation and released on destroy.
+    holdUtilityQuestions(alertConfirm)
 
     const compaction = $derived(getUtilityCompaction())
     const pinnedSkill = $derived(getUtilityPinnedSkill())

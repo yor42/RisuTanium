@@ -21,8 +21,9 @@
 
     // The entries follow the stored mode fields through `shownModes`; nothing here writes them, and a
     // switch stores only the remembered mode, through `switchHomeMode`. The thumb rests on the mode
-    // Home shows and follows a switch to a built mode (Hybrid switches while Utility is available).
-    // It never follows an open (Utility opens the Utility screen) or a held response (a silent toast).
+    // Home shows and follows a switch to a built mode (Hybrid and Utility switch while Utility is available).
+    // It never follows an open (a navigable mode that is not built as Home content opens its screen) or a held
+    // response (a silent toast).
     const utilityAvailable = $derived(utilityVisible($pageStorageModeStore))
     const entries = $derived(switcherEntries({
         visibleModes: DBState.db.visibleModes,

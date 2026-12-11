@@ -203,11 +203,8 @@ describe('the Community and source list rows', () => {
         const target = mountMainMenu()
         openDisclosure(target, language.homeLinkGithubTitle)
         const aside = target.querySelector('aside[data-part="home-side"]')!
-        const titles = [
-            ...Array.from(aside.querySelectorAll<HTMLElement>('[data-part="home-community-title"]')),
-            aside.querySelector<HTMLElement>('[data-part="home-utility-text"]')!,
-        ]
-        expect(titles.length).toBe(5)
+        const titles = Array.from(aside.querySelectorAll<HTMLElement>('[data-part="home-community-title"]'))
+        expect(titles.length).toBe(4)
         for (const title of titles) {
             const classes = title.className
             expect(title.classList.contains('flex-1'), classes).toBe(true)
@@ -236,25 +233,21 @@ describe('the Community and source list rows', () => {
 })
 
 describe('the side block order (MC-2831)', () => {
-    test('(R) S2b1-R3: with Utility shown, the Utility row precedes RisuRealm, which precedes the Community list', () => {
+    test('(R) S2b1-R3: with Utility shown there is no Utility row, and RisuRealm precedes the Community list', () => {
         showUtility()
         const target = mountMainMenu()
-        const utility = target.querySelector('[data-testid="utility-card"]')!
         const realm = realmTitleButton(target)!
-        expect(utility).toBeTruthy()
+        expect(target.querySelector('[data-testid="utility-card"]')).toBeNull()
         expect(realm).toBeTruthy()
-        expect(follows(utility, realm)).toBe(true)
         expect(follows(realm, titleSpan(target, language.homeLinkDiscordTitle))).toBe(true)
-        expect(follows(utility, titleSpan(target, language.homeLinkDiscordTitle))).toBe(true)
     })
 
-    test('(R) S2b1-R4: with hideRealm the Utility row still precedes the list and nothing is fetched', () => {
+    test('(R) S2b1-R4: with hideRealm there is still no Utility row, the list shows and nothing is fetched', () => {
         showUtility()
         DBState.db.hideRealm = true
         const target = mountMainMenu()
-        const utility = target.querySelector('[data-testid="utility-card"]')!
-        expect(utility).toBeTruthy()
-        expect(follows(utility, titleSpan(target, language.homeLinkDiscordTitle))).toBe(true)
+        expect(target.querySelector('[data-testid="utility-card"]')).toBeNull()
+        expect(titleSpan(target, language.homeLinkDiscordTitle)).toBeTruthy()
         expect(realmTitleButton(target)).toBeNull()
         expect(h.getRisuHub).not.toHaveBeenCalled()
     })
@@ -393,7 +386,6 @@ describe('the page grid, the Realm panel and the list container (S2b-2)', () => 
         const aside = shown.querySelector('aside[data-part="home-side"]')!
         expect(has(aside, '@min-[1000px]:col-start-2')).toBe(true)
         expect(has(aside, '@min-[768px]:@max-[1000px]:grid', '@min-[768px]:@max-[1000px]:grid-cols-2', '@min-[768px]:@max-[1000px]:items-start')).toBe(true)
-        expect(has(shown.querySelector('[data-testid="utility-card"]'), 'col-span-full')).toBe(true)
         expect(columns.lastElementChild).toBe(aside)
         shown.remove()
 
@@ -405,8 +397,7 @@ describe('the page grid, the Realm panel and the list container (S2b-2)', () => 
         expect(hiddenColumns.className).not.toMatch(forbidden)
         expect(hiddenAside.className).not.toMatch(forbidden)
         expect(hiddenColumns.lastElementChild).toBe(hiddenAside)
-        const utility = hidden.querySelector('[data-testid="utility-card"]')!
-        expect(follows(utility, titleSpan(hidden, language.homeLinkDiscordTitle))).toBe(true)
+        expect(titleSpan(hidden, language.homeLinkDiscordTitle)).toBeTruthy()
     })
 
     test('(R) #1611: with no stage the side block is the only column, two across from 768 up, with no blank first track', () => {
