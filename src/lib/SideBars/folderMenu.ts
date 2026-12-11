@@ -37,6 +37,11 @@ export interface FolderMenuHost {
     closeFolder(id: string): void
     beforeFilePicker?(): void
     wrapFieldWrite?(write: () => void): void
+    /**
+     * Offers Export in the menu when present; the menu awaits it. The surface resolves the folder again when it
+     * runs, so a folder that changed while the menu waited exports its members as they are then.
+     */
+    exportFolder?(): Promise<void>
 }
 
 // Finds the folder by id at the moment of writing, so an edit that waited
@@ -111,20 +116,33 @@ async function deleteFolderMenu(host: FolderMenuHost, ref: FolderRef, folderName
  */
 export async function runFolderMenu(target: FolderMenuTarget, host: FolderMenuHost) {
     const { ref, id: folderId, name: folderName } = target
-    const sel = parseInt(await alertSelect([language.renameFolder,language.changeFolderColor,language.changeFolderImage,language.ungroupFolder,language.deleteFolder,language.cancel], undefined, { cancel: '5' }))
-    if(sel === 3){
+    // The choices are fixed when the menu opens and the chosen index is read against that list. Export is
+    // offered only to a host that supplies it, so the other surfaces keep their list.
+    const actions: ('rename' | 'color' | 'image' | 'export' | 'ungroup' | 'delete' | 'cancel')[] = ['rename', 'color', 'image']
+    const labels = [language.renameFolder, language.changeFolderColor, language.changeFolderImage]
+    if(host.exportFolder){
+        actions.push('export')
+        labels.push(language.charBulkExportMenu)
+    }
+    actions.push('ungroup', 'delete', 'cancel')
+    labels.push(language.ungroupFolder, language.deleteFolder, language.cancel)
+    const chosen = actions[parseInt(await alertSelect(labels, undefined, { cancel: String(labels.length - 1) }))]
+    if(chosen === 'ungroup'){
         ungroup(host, ref, 'ungrouped')
     }
-    else if(sel === 4){
+    else if(chosen === 'export'){
+        await host.exportFolder?.()
+    }
+    else if(chosen === 'delete'){
         await deleteFolderMenu(host, ref, folderName)
     }
-    else if(sel === 0){
+    else if(chosen === 'rename'){
         const v = await alertInput(language.changeFolderName, [], folderName, { cancel: '' })
         if(v){
             editFolderById(host, folderId, (entry) => { entry.name = v })
         }
     }
-    else if(sel === 1){
+    else if(chosen === 'color'){
         const sel = parseInt(await alertSelect(getFolderColorLabels(), undefined, { cancel: ALERT_SELECT_CANCEL }))
         const colorValue = getFolderColorValue(sel)
         if(colorValue === undefined){
@@ -132,7 +150,7 @@ export async function runFolderMenu(target: FolderMenuTarget, host: FolderMenuHo
         }
         editFolderById(host, folderId, (entry) => { entry.color = colorValue })
     }
-    else if(sel === 2) {
+    else if(chosen === 'image') {
         const sel = parseInt(await alertSelect([language.alerts.resetToDefaultImage, language.alerts.selectImageFile], undefined, { cancel: ALERT_SELECT_CANCEL }))
 
         switch (sel) {

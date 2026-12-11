@@ -578,6 +578,7 @@ describe('Grid group: the hold menu', () => {
                 language.renameFolder,
                 language.changeFolderColor,
                 language.changeFolderImage,
+                language.charBulkExportMenu,
                 language.ungroupFolder,
                 language.deleteFolder,
                 language.cancel,
