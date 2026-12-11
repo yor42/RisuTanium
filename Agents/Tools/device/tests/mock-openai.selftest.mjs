@@ -304,6 +304,30 @@ try {
     await stopServer(identity)
   }
 
+  // --tool-call: one tool call for an offered function, prose once a tool result is in the conversation or the function is not offered.
+  const toolServer = await startServer('toolcall', ['--tool-call', 'my_script', '--tool-args', '{"n":3}'])
+  const toolOffered = [{ type: 'function', function: { name: 'my_script', parameters: { type: 'object', properties: {} } } }]
+  const toolUser = [{ role: 'user', content: 'hi' }]
+  const toolAsked = await send(toolServer.port, 'POST', '/v1/chat/completions', { body: { model: 'x', stream: false, messages: toolUser, tools: toolOffered } })
+  const askedChoice = JSON.parse(toolAsked.body).choices[0]
+  assert(askedChoice.finish_reason === 'tool_calls' && askedChoice.message.tool_calls[0].function.name === 'my_script' && askedChoice.message.tool_calls[0].function.arguments === '{"n":3}', 'tool-call: an offered function gets one tool call with the given arguments (JSON)')
+  const toolStream = await send(toolServer.port, 'POST', '/v1/chat/completions', { body: { model: 'x', stream: true, messages: toolUser, tools: toolOffered } })
+  const toolDeltas = dataEvents(toolStream.body).map((e) => e.choices[0]).filter((c) => c.delta && c.delta.tool_calls)
+  assert(toolDeltas.length === 2 && toolDeltas[0].delta.tool_calls[0].function.name === 'my_script' && toolDeltas[1].delta.tool_calls[0].function.arguments === '{"n":3}' && toolStream.body.includes('"finish_reason":"tool_calls"') && toolStream.body.endsWith('data: [DONE]\n\n'), 'tool-call: the stream carries the name, then the arguments, then finish_reason tool_calls')
+  const afterResult = await send(toolServer.port, 'POST', '/v1/chat/completions', { body: { model: 'x', stream: false, messages: [...toolUser, { role: 'assistant', content: null, tool_calls: [] }, { role: 'tool', content: 'ok' }], tools: toolOffered } })
+  assert(JSON.parse(afterResult.body).choices[0].message.content.startsWith('[mock-reply]'), 'tool-call: a conversation that already holds the tool result gets prose, so the loop ends')
+  const notOffered = await send(toolServer.port, 'POST', '/v1/chat/completions', { body: { model: 'x', stream: false, messages: toolUser, tools: [{ type: 'function', function: { name: 'other' } }] } })
+  assert(JSON.parse(notOffered.body).choices[0].message.content.startsWith('[mock-reply]'), 'tool-call: a request that does not offer the function gets prose')
+  const toolLog = await waitForLog(toolServer, (lines) => lines.filter((l) => l.event === 'request').length >= 4)
+  const toolEntries = toolLog.filter((l) => l.path === '/v1/chat/completions')
+  assert(toolEntries[0].toolCall === true && toolEntries[0].toolOffered === true && toolEntries[2].toolCall === undefined && toolEntries[3].toolOffered === false, 'tool-call: the log marks each request with toolCall and toolOffered')
+  const toolKeys = new Set(toolEntries.flatMap((l) => Object.keys(l)))
+  assert([...toolKeys].every((k) => ['t', 'event', 'method', 'path', 'stream', 'auth', 'bodyBytes', 'messages', 'status', 'toolOffered', 'toolCall'].includes(k)), 'tool-call: a log entry holds only the known keys, never the function name or arguments')
+  await stopServer(toolServer)
+  let badToolArgs = null
+  await new Promise((resolve) => { const c = spawn(process.execPath, [serverPath, '--port', '0', '--tool-call', 'x', '--tool-args', '[1]'], { stdio: 'ignore' }); c.on('exit', (code) => { badToolArgs = code; resolve() }) })
+  assert(badToolArgs === 1, 'tool-call: --tool-args that is not a JSON object is refused with exit 1')
+
   // SIGINT shutdown cannot be delivered to a child on Windows (the child is terminated at once), so it is only asserted elsewhere.
   if (process.platform !== 'win32') {
     const sig = await startServer('sig')

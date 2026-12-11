@@ -98,10 +98,10 @@ class ExitRecordWorker(
   }
 
   // Marks and losses run on the caller's thread (the JavaBridge or main thread).
-  fun mark(t: Long, e: Long, call: Int, kind: Int, used: Double, limit: Double) {
+  fun mark(t: Long, e: Long, call: Int, kind: Int, used: Double, limit: Double, bm: BridgeMode?) {
     if (failure != null) return
     try {
-      sink.appendMark(t, e, call, kind, used, limit)
+      sink.appendMark(t, e, call, kind, used, limit, bm)
     } catch (error: Throwable) {
       fail("mark", error)
     }

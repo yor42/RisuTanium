@@ -102,9 +102,9 @@ object ExitRecorder {
   }
 
   // The caller reads both clocks; a no-op before startProcess.
-  fun mark(wall: Long, elapsed: Long, call: Int, kind: Int, used: Double, limit: Double) {
+  fun mark(wall: Long, elapsed: Long, call: Int, kind: Int, used: Double, limit: Double, bm: BridgeMode?) {
     try {
-      worker?.mark(wall, elapsed, call, kind, used, limit)
+      worker?.mark(wall, elapsed, call, kind, used, limit, bm)
     } catch (error: Throwable) {
       try {
         Log.w(TAG, "mark not recorded", error)

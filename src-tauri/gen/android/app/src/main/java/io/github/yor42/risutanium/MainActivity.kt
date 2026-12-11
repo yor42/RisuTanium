@@ -350,9 +350,10 @@ class MainActivity : TauriActivity() {
     ImportPick.capture.newPage()
     // Until the page paints, the WebView shows the loading screen's colour, so no white or black frame appears.
     webView.setBackgroundColor(ContextCompat.getColor(this, R.color.loading_background))
-    webView.addJavascriptInterface(ExitMarksBridge(), "__risuTaniumExitMarks")
+    val mode = bridgeMode()
+    webView.addJavascriptInterface(ExitMarksBridge(mode), "__risuTaniumExitMarks")
     hostListener = null
-    if (bridgeMode() == BridgeMode.LISTENER) {
+    if (mode == BridgeMode.LISTENER) {
       val listener = HostMessageListener(
         APP_ORIGIN,
         gestureInsets,

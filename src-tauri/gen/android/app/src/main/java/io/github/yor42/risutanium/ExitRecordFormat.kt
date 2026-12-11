@@ -50,7 +50,9 @@ data class ExitMark(
   val k: Int,
   val u: Long?,
   val l: Long?,
-  val d: Int = 0
+  val d: Int = 0,
+  // The bridge mode of the process that wrote the mark; absent on a line an older build wrote.
+  val bm: BridgeMode? = null
 )
 
 data class ExitLoss(
@@ -165,6 +167,14 @@ private class Fields(private val map: Map<String, String>) {
   fun intOrDefault(key: String, default: Int): Int =
     map[key]?.let { it.toIntOrNull() ?: throw DamagedLine() } ?: default
 
+  // An absent key, or a value that is not exactly one of the two codes, reads as null: a mode this build does not know is
+  // not damage.
+  fun bridgeModeOrNull(key: String): BridgeMode? = when (map[key]) {
+    "L" -> BridgeMode.LISTENER
+    "G" -> BridgeMode.LEGACY
+    else -> null
+  }
+
   fun longOrNullIfAbsent(key: String): Long? =
     map[key]?.let { if (it == "-") null else it.toLongOrNull() ?: throw DamagedLine() }
 
@@ -249,13 +259,18 @@ object ExitRecordFormat {
 
   fun encodeMark(m: ExitMark): String {
     val base = "t=${m.t} e=${m.e} p=${m.p} s=${m.s} c=${m.c} k=${m.k} u=${n(m.u)} l=${n(m.l)}"
-    return if (m.d > 0) "$base d=${m.d}" else base
+    val withDropped = if (m.d > 0) "$base d=${m.d}" else base
+    return when (m.bm) {
+      null -> withDropped
+      BridgeMode.LISTENER -> "$withDropped bm=L"
+      BridgeMode.LEGACY -> "$withDropped bm=G"
+    }
   }
 
   fun parseMark(payload: String): ExitMark? = build(payload) { f ->
     ExitMark(
       t = f.long("t"), e = f.long("e"), p = f.int("p"), s = f.long("s"), c = f.int("c"), k = f.int("k"),
-      u = f.longOrNull("u"), l = f.longOrNull("l"), d = f.intOrDefault("d", 0)
+      u = f.longOrNull("u"), l = f.longOrNull("l"), d = f.intOrDefault("d", 0), bm = f.bridgeModeOrNull("bm")
     )
   }
 
@@ -495,6 +510,11 @@ object ExitRecordFormat {
     for (m in snap.marks.sortedWith(compareBy<ExitMark>({ -it.p }, { -it.s }))) {
       out.append("  ${time(m.t)} p=${m.p} s=${m.s} call=${m.c} ${kindName(m.k)} heap=${m.u ?: "-"}/${m.l ?: "-"}")
       if (m.d > 0) out.append(" dropped=${m.d}")
+      when (m.bm) {
+        BridgeMode.LISTENER -> out.append(" bridge=listener")
+        BridgeMode.LEGACY -> out.append(" bridge=legacy")
+        null -> {}
+      }
       out.append('\n')
     }
 
