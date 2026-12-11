@@ -86,6 +86,8 @@ export type ChatPhaseRecord =
         count: number
         /** Milliseconds summed over those calls. */
         ms: number
+        /** The longest single call since the last reset, in milliseconds. */
+        maxMs: number
         /** UTF-16 code units of the JSON string that crossed the boundary; 0 where none does. */
         chars: number
     }
@@ -109,7 +111,7 @@ export const CHAT_PHASE_RING_LIMIT = 2000
 
 type CbsTotals = { count: number, ms: number, chars: number, earlyReturns: number, fullScans: number }
 
-type LuaTotals = { count: number, ms: number, chars: number }
+type LuaTotals = { count: number, ms: number, maxMs: number, chars: number }
 
 const sweepSizeTotals = { count: 0, names: 0, ms: 0 }
 
@@ -248,11 +250,12 @@ export function noteLuaCall(entry: string, ms: number, chars: number, target: ob
         ;(target as { __risuChatPhases?: ChatPhaseRingHandle }).__risuChatPhases = handle
         let totals = luaTotals.get(entry)
         if (!totals) {
-            totals = { count: 0, ms: 0, chars: 0 }
+            totals = { count: 0, ms: 0, maxMs: 0, chars: 0 }
             luaTotals.set(entry, totals)
         }
         totals.count++
         totals.ms += ms
+        totals.maxMs = Math.max(totals.maxMs, ms)
         totals.chars += chars
     } catch {
         // A measurement failure never reaches the Lua call.
