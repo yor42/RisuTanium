@@ -55,7 +55,7 @@ describe('the Home components render the parts the sheet names', () => {
     it('the greeting h1 carries home-greeting-title', () => {
         expect(read('HomeGreeting.svelte')).toMatch(/<h1 data-part="home-greeting-title"/)
     })
-    it.each(['HomeShell.svelte', 'HomeStoryShelf.svelte', 'HomeEmptyHero.svelte'])('%s h2 carries home-heading', (name) => {
+    it.each(['HomeRoleplay.svelte', 'HomeStoryShelf.svelte', 'HomeEmptyHero.svelte'])('%s h2 carries home-heading', (name) => {
         const text = read(name)
         const h2s = text.match(/<h2[\s\S]*?>/g) ?? []
         expect(h2s.length).toBeGreaterThan(0)

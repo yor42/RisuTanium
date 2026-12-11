@@ -32,6 +32,15 @@ export function normalizeVisibleModes(value: unknown): HomeMode[] {
     return kept.length > 0 ? kept : defaultVisibleModes()
 }
 
+/**
+ * Read-time narrowing of the remembered Home mode. Anything that is not one of
+ * the known tokens is undefined. It never assigns: the stored value stays as
+ * written, so a token a newer build stored survives this build.
+ */
+export function normalizeLastHomeMode(value: unknown): HomeMode | undefined {
+    return HOME_MODES.find((mode) => mode === value)
+}
+
 /** True only for the stored boolean `true`. */
 export function normalizeHideUnusedModes(value: unknown): boolean {
     return value === true

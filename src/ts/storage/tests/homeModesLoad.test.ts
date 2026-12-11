@@ -202,3 +202,40 @@ describe('restore of a database written by an upstream build', () => {
         expect(db.hideUnusedModes).toBe(false)
     })
 })
+
+describe('setDatabase lastHomeMode', () => {
+    const has = (db: Database) => Object.hasOwn(db as unknown as Record<string, unknown>, 'lastHomeMode')
+
+    test('guard: an absent field stays absent through a load, a second load and a reload of the live database', () => {
+        const first = loadWith({})
+        expect(has(first)).toBe(false)
+        expect('lastHomeMode' in first).toBe(false)
+        expect(has(loadWith({}))).toBe(false)
+        setDatabase(getDatabase())
+        expect(has(getDatabase())).toBe(false)
+        expect('lastHomeMode' in getDatabase()).toBe(false)
+    })
+
+    test.each([
+        ['a known token', 'hybrid'],
+        ['a token a newer build wrote', 'future-mode'],
+        ['an empty string', ''],
+        ['a number', 42],
+        ['null', null],
+        ['an object', { mode: 'hybrid' }],
+    ])('guard: %s is kept exactly as stored by a load, a second load and a reload of the live database', (_label, stored) => {
+        expect(Object.hasOwn(loadWith({ lastHomeMode: stored }), 'lastHomeMode')).toBe(true)
+        expect(getDatabase().lastHomeMode).toEqual(stored)
+        expect(loadWith({ lastHomeMode: stored }).lastHomeMode).toEqual(stored)
+        setDatabase(getDatabase())
+        const db = getDatabase()
+        expect(Object.hasOwn(db, 'lastHomeMode')).toBe(true)
+        expect(db.lastHomeMode).toEqual(stored)
+    })
+
+    test('guard: a load of the other mode fields does not touch the stored token', () => {
+        const db = loadWith({ lastHomeMode: 'future-mode', visibleModes: ['rp'], hideUnusedModes: true })
+        expect(db.lastHomeMode).toBe('future-mode')
+        expect(db.visibleModes).toEqual(['rp'])
+    })
+})

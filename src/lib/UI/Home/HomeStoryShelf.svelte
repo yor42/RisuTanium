@@ -13,7 +13,7 @@
     import { STORY_DATE_OPTIONS, STORY_RELATIVE_OPTIONS, storyDateTime, storyTime } from './storyTime'
 
     interface Props {
-        // Resolved against the live list by HomeShell: the order and the text are the snapshot, the
+        // Resolved against the live list by HomeRoleplay: the order and the text are the snapshot, the
         // entry, its archived state and its time are live.
         stories: ShelfStory[]
         band: HomeBand

@@ -5,7 +5,7 @@
     import { cancelHomeStudioOpen, homeStudioAvailable, startStudioFromHome } from './homeStudio.svelte'
 
     // The landing's library: the Home variant of the grid. It has no Back handler and no Realm effect: it is part
-    // of the landing, and the Realm view unmounts the landing, and this with it. HomeShell moves the focus when
+    // of the landing, and the Realm view unmounts the landing, and this with it. HomeRoleplay moves the focus when
     // the library is revealed.
 
     // The Home library is the only host that offers Open in Studio. Availability is read from the slot at

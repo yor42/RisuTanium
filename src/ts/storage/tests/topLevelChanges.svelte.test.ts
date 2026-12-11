@@ -129,6 +129,14 @@ describe('settings-level change counter', () => {
         expect(countAfter(() => { DBState.db.pluginCustomStorage['k'] = 'v' })).toBeGreaterThan(0)
     })
 
+    test('a top-level key absent at registration counts when it is first assigned, and not when the same value is assigned again', () => {
+        register()
+        expect(Object.hasOwn(DBState.db, 'lastHomeMode')).toBe(false)
+        expect(countAfter(() => { DBState.db.lastHomeMode = 'hybrid' })).toBeGreaterThan(0)
+        expect(countAfter(() => { DBState.db.lastHomeMode = 'hybrid' })).toBe(0)
+        expect(countAfter(() => { DBState.db.lastHomeMode = 'rp' })).toBeGreaterThan(0)
+    })
+
     test('a character field write counts nothing', () => {
         register()
         expect(countAfter(() => { DBState.db.characters[0].name = 'Renamed' })).toBe(0)

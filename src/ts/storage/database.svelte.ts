@@ -1433,6 +1433,13 @@ export interface Database{
     keepSessionAlive: KeepSessionAliveMode
     visibleModes: HomeMode[]
     hideUnusedModes: boolean
+    /**
+     * A HomeMode token chosen by the user's last Home switch. Absent means none chosen.
+     * Fork-only profile config in the store2 config unit and the .bin root. Read only through
+     * `normalizeLastHomeMode`. A token this build does not know is kept as stored. Never
+     * normalised or defaulted on load.
+     */
+    lastHomeMode?: string
     /** Where each trashed character sat, so a restore can put it back. See `src/ts/trashOrigin.ts`. */
     trashOrigins?: TrashOrigin[]
     /** Per-character memo, library thumbnail and change log; any shape may be stored. Read only through `readCharMeta`. See `src/ts/characterMeta.ts`. */
