@@ -31,6 +31,9 @@ export interface FakePackOptions {
 export interface FakePackController {
     /** The ids of the messages posted, in order. Plain numbers: no message is kept. */
     readonly posted: number[]
+    /** How many posts went to workers spawned from this script name (for example `stubPackWorker`); any worker spawned
+     * while the fake is installed, including the export's gzip worker, is this fake. */
+    postedTo(script: string): number
     readonly terminated: () => number
     /** Messages the worker received and has not answered. */
     readonly heldCount: () => number
@@ -69,6 +72,7 @@ export function installFakePackWorker(options: FakePackOptions): FakePackControl
     const random = seededRandom(options.seed ?? 1)
     const previous = (globalThis as { Worker?: unknown }).Worker
     const posted: number[] = []
+    const postedScripts: string[] = []
     let terminatedCount = 0
     let held: Held[] = []
     let last: FakeWorker | null = null
@@ -78,11 +82,13 @@ export function installFakePackWorker(options: FakePackOptions): FakePackControl
         onerror: ((event: Event) => void) | null = null
         onmessageerror: ((event: MessageEvent<unknown>) => void) | null = null
         private ended = false
+        private readonly script: string
 
-        constructor(_url: unknown, _options?: unknown) {
+        constructor(url: unknown, _options?: unknown) {
             if (options.throwOnSpawn === true) {
                 throw new Error('no module workers here')
             }
+            this.script = /([A-Za-z0-9_]+)\.[jt]s(?:[?#]|$)/.exec(String(url))?.[1] ?? ''
             last = this
         }
 
@@ -91,6 +97,7 @@ export function installFakePackWorker(options: FakePackOptions): FakePackControl
             const data = structuredClone(message, { transfer: list })
             const id = idOf(data)
             posted.push(id)
+            postedScripts.push(this.script)
             const failure = options.failure
             if (failure !== undefined && failure.after === posted.length) {
                 this.fail(failure.kind)
@@ -150,6 +157,7 @@ export function installFakePackWorker(options: FakePackOptions): FakePackControl
     ;(globalThis as { Worker?: unknown }).Worker = FakeWorker
     return {
         posted,
+        postedTo: (script) => postedScripts.filter((name) => name === script).length,
         terminated: () => terminatedCount,
         heldCount: () => held.length,
         release(id) {
