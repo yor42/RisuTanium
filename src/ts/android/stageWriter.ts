@@ -288,6 +288,7 @@ export interface AckWait {
 
 interface Waiter {
     resolve(ack: { status: number, holdUs: number }): void
+    cancel(): void
 }
 
 interface StageState {
@@ -468,6 +469,7 @@ function awaitAck(state: StageState, seq: number, timeoutMs: number): AckWait {
             stop()
             settle({ kind: 'ack', status: ack.status, holdUs: ack.holdUs })
         },
+        cancel: stop,
     })
     arm(timeoutMs)
     return { done, cancel: stop }
@@ -627,6 +629,9 @@ export function resetStageWriterForTests(options?: StageWriterTestOptions): void
         }
         current.listeningOn?.removeEventListener?.('message', current.onAck)
         current.slots.switchAll()
+        for (const waiter of [...current.waiters.values()]) {
+            waiter.cancel()
+        }
     }
     current = createState(options)
 }

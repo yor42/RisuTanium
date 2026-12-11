@@ -521,7 +521,7 @@ export function createChunkedWriter(key: string, options: ChunkedWriterOptions):
     /**
      * Attaches the settlement handler of one disk command of a framed writer, when the command is created. An answer
      * sets `started` and folds its flush status; a rejection is recorded once and latches binary iff its text is one
-     * of the stage faults. `settled` never rejects and is the writer's `lastDiskPending` until it settles.
+     * of the stage faults. `settled` never rejects, unless a MEASURE observer hook throws, and is the writer's `lastDiskPending` until it settles.
      */
     function trackDisk(call: Promise<unknown>, onSettled?: () => void | Promise<void>): Promise<void> {
         const settled: Promise<void> = call.then(

@@ -4,7 +4,8 @@
  * chunk and fs fakes, so these rows prove the page's wire and ordering, not the native bridge or the Rust stage. Every
  * test installs the fake's wire-order check in `afterEach`.
  *
- * Classes: B-1 is a compatibility guard (passes before and after the route), except its last case; B-2..B-6b and
+ * Classes: B-1 is a compatibility guard by behaviour (the writer before S2b never frames; this file cannot run at that base),
+ * except the probe-kick assertion and its last case, which are new-rule guards; B-2..B-6b and
  * B-A3 are new-rule guards, whose evidence is the mutant each kills.
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -428,6 +429,16 @@ describe('B-4 stage faults', () => {
         await acquireSlot(1)
         expect(stageSlotStats().entries).toBe(0)
     })
+
+    // E-5: the first frame counts as staged before its post, so a post that throws still gets its drop.
+    test('a post that throws on the first frame rejects and sends exactly one abort_chunked after the rejection', async () => {
+        h.stage.postFault((frame) => (frame.index === 0 ? new Error('the channel refused the frame') : undefined))
+        const writer = createChunkedWriter(KEY, { durable: false })
+        await writer.write(patterned(CHUNK))
+        await expect(writer.finish()).rejects.toThrow('the write could not be handed to the app (status -31)')
+        expect(h.stage.callsOf('abort_chunked')).toHaveLength(1)
+        expect(h.stage.callsOf('write_chunk')).toEqual([])
+    })
 })
 
 describe('B-5 write-path rejections and caller abort', () => {
@@ -633,7 +644,7 @@ describe('B-A3 the caller may reuse its array once write() resolves', () => {
     })
 })
 
-describe('B-7 cleanup order, final key placement, native fill and a failure during the wait for a commit', () => {
+describe('Survivor kills: cleanup waits for the ack (MP14), final key on the last frame (MP19), a fill does not kick the probe (MP21), abort before the move (MP59)', () => {
     test('an abort while a frame ack is held and no disk command is pending: abort_chunked waits for the ack, then drops and frees the slot', async () => {
         h.stage.holdAcks()
         const writer = createChunkedWriter(KEY, { durable: false })
