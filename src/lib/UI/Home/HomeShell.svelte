@@ -117,19 +117,24 @@
 
     let landingRoot: HTMLElement | null = $state(null)
 
-    // The network lattice exists from two animation frames after the shell's creation on, so its cost is not
-    // part of the first frames. Once armed it stays armed for the shell's life.
+    // The network lattice exists from the task after the second animation frame on: its first draw is a per-node loop,
+    // so it must not share a frame with the first Home paint or the callbacks that follow it. Once armed it stays
+    // armed for the shell's life.
     let latticeArmed = $state(false)
     $effect(() => {
         let second = 0
+        let later: ReturnType<typeof setTimeout> | undefined
         const first = requestAnimationFrame(() => {
             second = requestAnimationFrame(() => {
-                latticeArmed = true
+                later = setTimeout(() => {
+                    latticeArmed = true
+                }, 0)
             })
         })
         return () => {
             cancelAnimationFrame(first)
             cancelAnimationFrame(second)
+            clearTimeout(later)
         }
     })
 

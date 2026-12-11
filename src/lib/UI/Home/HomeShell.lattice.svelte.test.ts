@@ -172,11 +172,18 @@ function mountShellAt(width: number): HTMLElement {
     return target
 }
 
-/** Mounts and runs the two arming frames. */
+/** Runs the task that follows the second arming frame. */
+function runArmTask(): void {
+    vi.advanceTimersByTime(0)
+    flushSync()
+}
+
+/** Mounts and runs the two arming frames and the task after them. */
 function armedShellAt(width: number): HTMLElement {
     const root = mountShellAt(width)
     runFrame()
     runFrame()
+    runArmTask()
     return root
 }
 
@@ -193,6 +200,7 @@ beforeEach(() => {
     resetBackHandlersForTests()
     startHomeView()
     installSchedulers()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     Object.defineProperty(Element.prototype, 'scrollTo', { configurable: true, writable: true, value: vi.fn() })
     setCharacters([warm('a'), warm('b'), warm('c')])
 })
@@ -211,6 +219,7 @@ afterEach(async () => {
     resetBackHandlersForTests()
     startHomeView()
     delete (Element.prototype as { scrollTo?: unknown }).scrollTo
+    vi.useRealTimers()
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
     localStorage.removeItem(UPSTREAM_AGREEMENT_KEY)
@@ -218,13 +227,17 @@ afterEach(async () => {
 })
 
 describe('arming and bands', () => {
-    test('L1: nothing of the lattice exists in the first render; it appears two frames later and animates when wide', () => {
+    test('L1: nothing of the lattice exists in the first render; it appears in the task after the second frame and animates when wide', () => {
         const root = mountShellAt(1400)
         expect(partOf(root)).toBeNull()
         expect(created).toHaveLength(0)
         runFrame()
         expect(partOf(root)).toBeNull()
         runFrame()
+        // The first draw never shares a frame with the second arming callback.
+        expect(partOf(root)).toBeNull()
+        expect(created).toHaveLength(0)
+        runArmTask()
         expect(partOf(root)).not.toBeNull()
         expect(live()).toHaveLength(1)
         expect(frozen(lastOptions())).toBe(false)
@@ -309,6 +322,13 @@ describe('pausing', () => {
         expect(frames.size).toBe(0)
         expect(created).toHaveLength(0)
 
+        mountShellAt(1400)
+        runFrame()
+        runFrame()
+        await unmount(instances.pop() as never)
+        runArmTask()
+        expect(created).toHaveLength(0)
+
         armedShellAt(1400)
         expect(created.length).toBeGreaterThan(0)
         await unmount(instances.pop() as never)
@@ -326,11 +346,13 @@ describe('pausing', () => {
         flushSync()
         runFrame()
         runFrame()
+        runArmTask()
         expect(live()).toHaveLength(1)
         props.epoch = 1
         flushSync()
         runFrame()
         runFrame()
+        runArmTask()
         expect(live()).toHaveLength(1)
         expect(target.querySelectorAll('[data-part="home-network"]')).toHaveLength(1)
         await unmount(instances.pop() as never)

@@ -262,6 +262,31 @@ const savedScroll = (): unknown => JSON.parse(localStorage.getItem(RAIL_SCROLL_K
 const seedScroll = (key: string, offset: number, px: number): void => localStorage.setItem(RAIL_SCROLL_KEY, JSON.stringify({ key, offset, px }))
 const railTotal = (): number => Number(scrollerOf(root).getAttribute('data-rail-total'))
 
+/** Counts reads of the rail container's scroll geometry from now on; the stub is removed with the layout stubs. */
+function countRailGeometryReads(): () => number {
+    let count = 0
+    for (const name of ['scrollTop', 'clientHeight'] as const) {
+        let owner: object | null = HTMLElement.prototype
+        while (owner && !Object.getOwnPropertyDescriptor(owner, name)) {
+            owner = Object.getPrototypeOf(owner)
+        }
+        if (!owner) throw new Error(`no ${name} on the element prototype`)
+        const original = Object.getOwnPropertyDescriptor(owner, name)
+        layoutStubOwners.push({ owner, name, original })
+        Object.defineProperty(owner, name, {
+            configurable: true,
+            get(this: Element) {
+                if (this.matches('[data-rail-scroll]')) count++
+                return original?.get?.call(this)
+            },
+            set(this: Element, value: number) {
+                original?.set?.call(this, value)
+            },
+        })
+    }
+    return () => count
+}
+
 class FakeResizeObserver {
     static instances: FakeResizeObserver[] = []
     readonly observed = new Set<Element>()
@@ -418,6 +443,16 @@ describe('remembered scroll position', () => {
             expect(geo.scrollTop).not.toBe(target)
         })
 
+        test('(R) the mount reads no scroll geometry of the container; the first observer report does', async () => {
+            const reads = countRailGeometryReads()
+            await mountRail(ids(200), null)
+            expect(reads()).toBe(0)
+
+            observer().report([[scrollerOf(root), VIEWPORT]])
+            await settle()
+            expect(reads()).toBeGreaterThan(0)
+        })
+
         test('(G) a rail mounted hidden restores when it is shown, and nothing is written while it is hidden', async () => {
             seedScroll(charKey('c100'), 5, 0)
             await mountRail(ids(200), null)
@@ -455,6 +490,13 @@ describe('remembered scroll position', () => {
             await realWait(300)
             expect(savedScroll()).toEqual(before)
         })
+    })
+
+    test('(G) without a ResizeObserver the mount reads the container once, as it is the only read there is (compatibility guard: passes before and after)', async () => {
+        vi.stubGlobal('ResizeObserver', undefined)
+        const reads = countRailGeometryReads()
+        await mountRail(ids(200), null)
+        expect(reads()).toBeGreaterThan(0)
     })
 
     test('(G) a position beyond the scrollable range clamps once, with no retry', async () => {
