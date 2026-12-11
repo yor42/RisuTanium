@@ -8,7 +8,7 @@ import java.io.IOException
 // What the worker calls. The store implements it; a test fake stands in for it.
 interface ExitRecordSink {
   fun ingestExits(rows: List<ExitRow>)
-  fun appendMark(t: Long, e: Long, call: Int, kind: Int, used: Double, limit: Double)
+  fun appendMark(t: Long, e: Long, call: Int, kind: Int, used: Double, limit: Double, bm: BridgeMode?)
   fun appendLoss(input: LossInput)
   fun snapshot(): ExitRecordSnapshot
 }
@@ -99,7 +99,7 @@ class ExitRecordStore(
     }
   }
 
-  override fun appendMark(t: Long, e: Long, call: Int, kind: Int, used: Double, limit: Double) {
+  override fun appendMark(t: Long, e: Long, call: Int, kind: Int, used: Double, limit: Double, bm: BridgeMode?) {
     synchronized(lock) {
       ensureOpen()
       val valid = ExitRecordFormat.validateMark(call, kind, used, limit) ?: return
@@ -109,7 +109,7 @@ class ExitRecordStore(
         return
       }
       seq++
-      val mark = ExitMark(t, e, p, seq, valid.c, valid.k, valid.u, valid.l, pendingDropped)
+      val mark = ExitMark(t, e, p, seq, valid.c, valid.k, valid.u, valid.l, pendingDropped, bm)
       if (appendLine(marks, mark)) pendingDropped = 0
     }
   }

@@ -45,7 +45,7 @@ class ExitRecordStoreTest {
 
   private fun file(name: String) = File(dir, name)
 
-  private fun mark(store: ExitRecordSink, i: Int) = store.appendMark(i * 1_000L, i * 1_000L, 1, 0, 10.0, 20.0)
+  private fun mark(store: ExitRecordSink, i: Int) = store.appendMark(i * 1_000L, i * 1_000L, 1, 0, 10.0, 20.0, null)
 
   private fun loss(store: ExitRecordSink, e: Long = 1L, md: Boolean = false) = store.appendLoss(
     LossInput(
@@ -439,24 +439,24 @@ class ExitRecordStoreTest {
   @Test
   fun droppedMarksAreCountedAndCarriedByTheNextMarkAndEveryLossUntilThen() {
     val s = store()
-    repeat(41) { s.appendMark(it.toLong(), 0L, 1, 0, 10.0, 20.0) }
+    repeat(41) { s.appendMark(it.toLong(), 0L, 1, 0, 10.0, 20.0, null) }
     assertEquals(40, s.snapshot().marks.size)
     loss(s, 1L)
     loss(s, 2L)
     assertEquals(listOf(1, 1), s.snapshot().losses.map { it.md })
-    s.appendMark(5L, 1_000_000L, 1, 1, 10.0, 20.0)
+    s.appendMark(5L, 1_000_000L, 1, 1, 10.0, 20.0, null)
     assertEquals(1, s.snapshot().marks.last().d)
     loss(s, 3L)
     assertEquals(0, s.snapshot().losses.last().md)
-    s.appendMark(6L, 1_000_001L, 1, 1, 10.0, 20.0)
+    s.appendMark(6L, 1_000_001L, 1, 1, 10.0, 20.0, null)
     assertEquals(0, s.snapshot().marks.last().d)
   }
 
   @Test
   fun invalidMarksAreIgnoredWithoutCountingAsDropped() {
     val s = store()
-    s.appendMark(1, 1, 1, 9, 1.0, 1.0)
-    s.appendMark(1, 1, 0, 0, 1.0, 1.0)
+    s.appendMark(1, 1, 1, 9, 1.0, 1.0, null)
+    s.appendMark(1, 1, 0, 0, 1.0, 1.0, null)
     loss(s)
     assertEquals(0, s.snapshot().marks.size)
     assertEquals(0, s.snapshot().losses[0].md)
@@ -612,5 +612,27 @@ class ExitRecordStoreTest {
     val snap = store().snapshot()
     assertEquals(3, snap.disabled.size)
     assertNotNull(snap.disabled["marks"])
+  }
+
+  // ---- bridge mode key ----
+
+  @Test
+  fun aMarkKeepsItsBridgeModeAcrossProcessesBesideAnOlderLine() {
+    val old = ExitRecordFormat.headerBytes(RING_MARKS) +
+      ExitRecordFormat.encodeLine("t=1700000000000 e=4000 p=1 s=1 c=1 k=1 u=450 l=1000")
+    dir.mkdirs()
+    file("marks.cur").writeBytes(old)
+
+    val first = nextProcess()
+    first.appendMark(10L, 1_000L, 1, 0, 10.0, 20.0, BridgeMode.LEGACY)
+    first.appendMark(11L, 2_000L, 1, 1, 10.0, 20.0, null)
+    first.appendMark(12L, 3_000L, 2, 0, 10.0, 20.0, BridgeMode.LISTENER)
+
+    val snap = nextProcess().snapshot()
+    assertEquals(listOf(BridgeMode.LEGACY, null, BridgeMode.LISTENER, null), snap.marks.sortedBy { it.t }.map { it.bm })
+    assertEquals(0, snap.damaged["marks"])
+    val text = String(file("marks.cur").readBytes(), Charsets.UTF_8)
+    assertEquals(2, Regex(" bm=").findAll(text).count())
+    assertFalse(text.contains("bm=-"))
   }
 }

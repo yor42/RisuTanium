@@ -38,6 +38,7 @@ class ExitRecordWorkerTest {
     var snapshotFault: Throwable? = null
     val ingested = CopyOnWriteArrayList<List<ExitRow>>()
     val marks = CopyOnWriteArrayList<Int>()
+    val modes = CopyOnWriteArrayList<BridgeMode?>()
     val losses = CopyOnWriteArrayList<Long>()
     val snapshots = CopyOnWriteArrayList<Int>()
 
@@ -46,9 +47,10 @@ class ExitRecordWorkerTest {
       ingested.add(rows)
     }
 
-    override fun appendMark(t: Long, e: Long, call: Int, kind: Int, used: Double, limit: Double) {
+    override fun appendMark(t: Long, e: Long, call: Int, kind: Int, used: Double, limit: Double, bm: BridgeMode?) {
       markFault?.let { throw it }
       marks.add(call)
+      modes.add(bm)
     }
 
     override fun appendLoss(input: LossInput) {
@@ -81,7 +83,7 @@ class ExitRecordWorkerTest {
     drain()
     assertTrue(uncaught.isEmpty())
     assertNull(worker.failedClass())
-    worker.mark(1, 1, 1, 0, 1.0, 1.0)
+    worker.mark(1, 1, 1, 0, 1.0, 1.0, null)
     assertEquals(listOf(1), sink.marks.toList())
     assertTrue(render(worker).contains("exit reasons unavailable: SecurityException"))
     assertEquals(1, sink.ingested.size)
@@ -106,7 +108,7 @@ class ExitRecordWorkerTest {
     drain()
     assertTrue(uncaught.isEmpty())
     assertEquals("StackOverflowError", worker.failedClass())
-    worker.mark(1, 1, 1, 0, 1.0, 1.0)
+    worker.mark(1, 1, 1, 0, 1.0, 1.0, null)
     worker.loss(loss)
     assertTrue(sink.marks.isEmpty())
     assertTrue(sink.losses.isEmpty())
@@ -118,7 +120,7 @@ class ExitRecordWorkerTest {
   fun aSinkFaultOnTheCallersThreadDoesNotPropagateAndFailsTheRecord() {
     val sink = FakeSink().also { it.markFault = IllegalStateException("x") }
     val worker = ExitRecordWorker(executor, sink) { _, _ -> }
-    worker.mark(1, 1, 1, 0, 1.0, 1.0)
+    worker.mark(1, 1, 1, 0, 1.0, 1.0, null)
     assertEquals("IllegalStateException", worker.failedClass())
     worker.loss(loss)
     assertTrue(sink.losses.isEmpty())
@@ -129,14 +131,14 @@ class ExitRecordWorkerTest {
   fun anErrorFromTheSinkOnTheCallersThreadIsContainedByMarkAndByLoss() {
     val markSink = FakeSink().also { it.markFault = StackOverflowError() }
     val markWorker = ExitRecordWorker(executor, markSink) { _, _ -> }
-    markWorker.mark(1, 1, 1, 0, 1.0, 1.0)
+    markWorker.mark(1, 1, 1, 0, 1.0, 1.0, null)
     assertEquals("StackOverflowError", markWorker.failedClass())
 
     val lossSink = FakeSink().also { it.lossFault = StackOverflowError() }
     val lossWorker = ExitRecordWorker(executor, lossSink) { _, _ -> }
     lossWorker.loss(loss)
     assertEquals("StackOverflowError", lossWorker.failedClass())
-    lossWorker.mark(1, 1, 1, 0, 1.0, 1.0)
+    lossWorker.mark(1, 1, 1, 0, 1.0, 1.0, null)
     assertTrue(lossSink.marks.isEmpty())
   }
 
@@ -200,5 +202,14 @@ class ExitRecordWorkerTest {
     assertTrue(text.contains("exit reasons ("))
     worker.loss(loss)
     assertEquals(listOf(1L), sink.losses.toList())
+  }
+
+  @Test
+  fun theBridgeModeOfAMarkReachesTheSink() {
+    val sink = FakeSink()
+    val worker = ExitRecordWorker(executor, sink) { _, _ -> }
+    worker.mark(1, 1, 1, 0, 1.0, 1.0, BridgeMode.LEGACY)
+    worker.mark(2, 2, 1, 1, 1.0, 1.0, null)
+    assertEquals(listOf<BridgeMode?>(BridgeMode.LEGACY, null), sink.modes.toList())
   }
 }

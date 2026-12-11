@@ -571,6 +571,27 @@ pwsh -NoProfile -File Agents\Tools\device\mock-reverse.ps1 -OutDir $env:TEMP\ris
   data-line rule in `getTranStream` (`src/ts/process/request/openAI/requests.ts`); the real app remains the authority against drift.
   On Windows the SIGINT case is skipped, because Node cannot deliver SIGINT to a child process there.
 
+### Script-tool row with `--tool-call` (#1762)
+
+`--tool-call NAME [--tool-args '<json object>']` makes the mock answer every request that offers a function called NAME and does not
+end in a tool result with one tool call (JSON or SSE, `finish_reason` `tool_calls`), and every request whose last message is a tool result, or that does not offer
+NAME, with the usual prose. A model-driven chat therefore runs the real script tool end to end: tool listing, approval dialog, the
+Worker run and its start and end marks in the exit record. The log adds `toolOffered` (the request offered NAME) and `toolCall`
+(this reply was the tool call); it never holds the arguments. Test: `tests/mock-openai.selftest.mjs`.
+
+Row recipe for a device-tester on a leased Note 9 (synthetic data, Wi-Fi off, never the Fold 7):
+
+1. `node Agents\Tools\device\mock-openai.mjs --port 6250 --tool-call <script name> --log <scratch>\mock.jsonl`, then `mock-reverse.ps1` as above.
+2. In the app, set a custom OpenAI-compatible endpoint `http://127.0.0.1:6250/v1`, open a chat that has a workspace with an approved script named
+   as `--tool-call` (one `return` script; build it through the workspace UI, never by editing app files), send one message and approve the call
+   when the dialog shows (a CDP tap is allowed on a Note 9).
+3. Start each mode row from a cold process (`am start -S ...`; the bridge mode is latched per process) and read the marks of the newest process
+   (highest `p`). Read the exit record through the guard (`run-as ... cat no_backup/exit-record/marks.cur`) or the "Crash record" launcher shortcut: a start and
+   an end mark for call 1, each carrying `bm=` (`L` listener, `G` legacy). For the legacy row launch with
+   `--ez io.github.yor42.risutanium.FORCE_LEGACY_BRIDGES true` (debug build) and expect `G`; without it expect `L` on a WebView that supports the listener.
+4. Pass: the mock log shows a `toolCall:true` request followed by a request with the tool result; the marks of call 1 are present with the expected `bm`.
+   A call with no marks, or marks without `bm`, is a FAIL of this row, not of the mock.
+
 ## Shared defaults and hazards
 
 - **RISK - port defaults.** `cold-start.ps1` and `import-bin.ps1` default to `-PortMin 6330 -PortMax 6399`. `Agents/Lanes/README.md`

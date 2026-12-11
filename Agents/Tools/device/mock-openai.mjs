@@ -1,5 +1,8 @@
 // node mock-openai.mjs [--port <n>] [--delay-ms <n>] [--chunk-delay-ms <n>] [--fail-every <n>] [--seed <n>] [--log <path>] [--pid-file <path>]
-//                      [--reply-bytes <n>] [--chunk-bytes <n>]
+//                      [--reply-bytes <n>] [--chunk-bytes <n>] [--tool-call <name> [--tool-args <json object>]]
+// --tool-call NAME answers a request that offers a function named NAME, and whose last message is not a tool result, with one
+// tool call of that name and the --tool-args object (default {}); every other request gets the canned prose, so the next turn after
+// the tool result is a plain reply and the loop ends. A request that does not offer NAME gets prose too and is logged toolOffered:false.
 // A canned OpenAI-style chat endpoint for synthetic-device checks. Node built-ins only; bound to 127.0.0.1.
 // --reply-bytes N (N >= 12) answers every request with the same deterministic ASCII prose of exactly N bytes that starts with
 // REPLY_MARKER, with a blank line about every 600 bytes; --seed picks the first word. --chunk-bytes N splits the streamed content
@@ -29,11 +32,20 @@ const SIZED_PARAGRAPH_BYTES = 600
 
 function usage(text) {
   console.error(text)
-  console.error('usage: node mock-openai.mjs [--port <n>] [--delay-ms <n>] [--chunk-delay-ms <n>] [--fail-every <n>] [--seed <n>] [--log <path>] [--pid-file <path>] [--reply-bytes <n>] [--chunk-bytes <n>]')
+  console.error('usage: node mock-openai.mjs [--port <n>] [--delay-ms <n>] [--chunk-delay-ms <n>] [--fail-every <n>] [--seed <n>] [--log <path>] [--pid-file <path>] [--reply-bytes <n>] [--chunk-bytes <n>] [--tool-call <name> [--tool-args <json object>]]')
   process.exit(1)
 }
 
-const options = { port: 6250, delayMs: 0, chunkDelayMs: 0, failEvery: 0, seed: 0, log: null, pidFile: null, replyBytes: 0, chunkBytes: 0 }
+function isJsonObject(text) {
+  try {
+    const parsed = JSON.parse(text)
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+  } catch {
+    return false
+  }
+}
+
+const options = { port: 6250, delayMs: 0, chunkDelayMs: 0, failEvery: 0, seed: 0, log: null, pidFile: null, replyBytes: 0, chunkBytes: 0, toolCall: null, toolArgs: '{}' }
 const argv = process.argv.slice(2)
 for (let i = 0; i < argv.length; i++) {
   const name = argv[i]
@@ -47,6 +59,8 @@ for (let i = 0; i < argv.length; i++) {
   else if (name === '--seed' && wholeNumber) options.seed = number
   else if (name === '--reply-bytes' && wholeNumber && number >= REPLY_MARKER.length) options.replyBytes = number
   else if (name === '--chunk-bytes' && wholeNumber && number >= 1) options.chunkBytes = number
+  else if (name === '--tool-call' && value && /^[A-Za-z0-9_-]{1,64}$/.test(value)) options.toolCall = value
+  else if (name === '--tool-args' && value && isJsonObject(value)) options.toolArgs = value
   else if (name === '--log' && value) options.log = value
   else if (name === '--pid-file' && value) options.pidFile = value
   else usage('bad argument ' + name + (value === undefined ? '' : ' ' + value))
@@ -129,9 +143,24 @@ function sendJson(request, response, status, value, entry) {
   response.end(text)
 }
 
-function sseEvents(index) {
+// A tool call is due when --tool-call names a function the request offers and the conversation has not yet returned a tool result.
+function wantsToolCall(parsed) {
+  if (options.toolCall === null || !parsed || !Array.isArray(parsed.tools) || !Array.isArray(parsed.messages)) return false
+  const offered = parsed.tools.some((tool) => tool && ((tool.function && tool.function.name) === options.toolCall || tool.name === options.toolCall))
+  const last = parsed.messages[parsed.messages.length - 1]
+  return offered && !(last && last.role === 'tool')
+}
+
+function sseEvents(index, toolCall) {
   const base = { id: 'mock-' + index, object: 'chat.completion.chunk', created: 0, model: 'mock-model' }
   const events = [{ ...base, choices: [{ index: 0, delta: { role: 'assistant' } }] }]
+  if (toolCall) {
+    const id = 'call_mock' + index
+    events.push({ ...base, choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id, type: 'function', function: { name: options.toolCall, arguments: '' } }] } }] })
+    events.push({ ...base, choices: [{ index: 0, delta: { tool_calls: [{ index: 0, function: { arguments: options.toolArgs } }] } }] })
+    events.push({ ...base, choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] })
+    return events
+  }
   for (const piece of contentPieces(replyFor(index))) {
     events.push({ ...base, choices: [{ index: 0, delta: { content: piece } }] })
   }
@@ -139,10 +168,10 @@ function sseEvents(index) {
   return events
 }
 
-async function streamReply(request, response, index, entry) {
+async function streamReply(request, response, index, entry, toolCall) {
   log({ event: 'request', ...entry, status: 200 })
   response.writeHead(200, { ...corsHeaders(request), 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' })
-  const events = sseEvents(index)
+  const events = sseEvents(index, toolCall)
   for (let i = 0; i < events.length; i++) {
     const line = 'data: ' + JSON.stringify(events[i]) + '\n\n'
     if (i === 2) {
@@ -195,14 +224,28 @@ async function handle(request, response) {
     if (parsed && typeof parsed === 'object') {
       entry.stream = parsed.stream === true
       if (Array.isArray(parsed.messages)) entry.messages = parsed.messages.length
+      if (options.toolCall !== null) entry.toolOffered = Array.isArray(parsed.tools) && parsed.tools.some((tool) => tool && ((tool.function && tool.function.name) === options.toolCall || tool.name === options.toolCall))
     }
     const index = chatCount++
     if (options.failEvery > 0 && (index + 1) % options.failEvery === 0) {
       sendJson(request, response, 500, { error: { message: 'mock failure', type: 'mock_error' } }, entry)
       return
     }
+    const toolCall = wantsToolCall(parsed)
+    if (toolCall) entry.toolCall = true
     if (entry.stream) {
-      await streamReply(request, response, index, entry)
+      await streamReply(request, response, index, entry, toolCall)
+      return
+    }
+    if (toolCall) {
+      sendJson(request, response, 200, {
+        id: 'mock-' + index,
+        object: 'chat.completion',
+        created: 0,
+        model: 'mock-model',
+        choices: [{ index: 0, message: { role: 'assistant', content: null, tool_calls: [{ id: 'call_mock' + index, type: 'function', function: { name: options.toolCall, arguments: options.toolArgs } }] }, finish_reason: 'tool_calls' }],
+        usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 }
+      }, entry)
       return
     }
     const content = replyFor(index)

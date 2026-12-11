@@ -281,4 +281,80 @@ class ExitRecordFormatTest {
     val text = ExitRecordFormat.render(header, utc, snapshot(marks = listOf(m(1, 0, 1, 1, p = 1)), losses = listOf(loss)), ExitsStatus.Ok())
     assertTrue(text.contains("last mark: none in this process"))
   }
+
+  // ---- bridge mode key ----
+
+  // A mark line exactly as the build before the bm key wrote it.
+  private val oldMarkPayload = "t=1700000000000 e=4000 p=3 s=7 c=2 k=1 u=450 l=1000 d=4"
+
+  private fun markPayloadWith(bm: String) = "$oldMarkPayload bm=$bm"
+
+  private fun roundTrip(payload: String): ExitMark? =
+    ExitRecordFormat.parseMark(payloadOf(ExitRecordFormat.encodeLine(payload)))
+
+  @Test
+  fun aMarkLineWithTheListenerOrLegacyCodeRendersItsBridgeMode() {
+    val listener = roundTrip(markPayloadWith("L"))!!
+    val legacy = roundTrip(markPayloadWith("G"))!!.copy(p = 4)
+    assertEquals(BridgeMode.LISTENER, listener.bm)
+    assertEquals(BridgeMode.LEGACY, legacy.bm)
+    val text = ExitRecordFormat.render(header, utc, snapshot(marks = listOf(listener, legacy)), ExitsStatus.Ok())
+    assertTrue(text, text.contains("p=3 s=7 call=2 ran heap=450/1000 dropped=4 bridge=listener\n"))
+    assertTrue(text, text.contains("p=4 s=7 call=2 ran heap=450/1000 dropped=4 bridge=legacy\n"))
+  }
+
+  @Test
+  fun aMarkLineWrittenBeforeTheBridgeModeKeyReadsAndRendersAsItDid() {
+    val parsed = roundTrip(oldMarkPayload)!!
+    assertNull(parsed.bm)
+    assertEquals(mark, parsed)
+    assertEquals(oldMarkPayload, ExitRecordFormat.encodeMark(parsed))
+    val text = ExitRecordFormat.render(header, utc, snapshot(marks = listOf(parsed)), ExitsStatus.Ok())
+    assertTrue(text, text.contains("p=3 s=7 call=2 ran heap=450/1000 dropped=4\n"))
+    assertFalse(text.contains("bridge="))
+  }
+
+  @Test
+  fun theWrittenMarkLineEndsWithTheModeCodeAndRoundTrips() {
+    assertEquals("$oldMarkPayload bm=L", ExitRecordFormat.encodeMark(mark.copy(bm = BridgeMode.LISTENER)))
+    assertEquals("$oldMarkPayload bm=G", ExitRecordFormat.encodeMark(mark.copy(bm = BridgeMode.LEGACY)))
+    for (mode in BridgeMode.values()) {
+      assertEquals(mark.copy(bm = mode), roundTrip(ExitRecordFormat.encodeMark(mark.copy(bm = mode))))
+    }
+    assertEquals("t=1 e=2 p=3 s=4 c=5 k=1 u=- l=- bm=L", ExitRecordFormat.encodeMark(ExitMark(1, 2, 3, 4, 5, 1, null, null, 0, BridgeMode.LISTENER)))
+  }
+
+  @Test
+  fun anUnknownBridgeModeValueIsIgnoredAndTheLineIsNotDamaged() {
+    val header = ExitRecordFormat.headerBytes(RING_MARKS)
+    for (value in listOf("X", "", "listener", "l", "LG")) {
+      val parsed = roundTrip(markPayloadWith(value))
+      assertNotNull(value, parsed)
+      assertNull(value, parsed!!.bm)
+      val segment = ExitRecordFormat.parseSegment(
+        header + ExitRecordFormat.encodeLine(markPayloadWith(value)), RING_MARKS, ExitRecordFormat::parseMark
+      )
+      assertEquals(value, 1, segment.items.size)
+      assertEquals(value, 0, segment.damaged)
+      val text = ExitRecordFormat.render(this.header, utc, snapshot(marks = segment.items), ExitsStatus.Ok())
+      assertFalse(value, text.contains("bridge="))
+    }
+  }
+
+  @Test
+  fun aBridgeModeCodeEditedAfterWritingFailsTheLineCheck() {
+    val line = String(ExitRecordFormat.encodeLine(markPayloadWith("L")), Charsets.UTF_8).removeSuffix("\n")
+    assertNull(ExitRecordFormat.decodeLine(line.removeSuffix("L") + "G"))
+    val bytes = ExitRecordFormat.headerBytes(RING_MARKS) + (line.removeSuffix("L") + "G\n").toByteArray()
+    val segment = ExitRecordFormat.parseSegment(bytes, RING_MARKS, ExitRecordFormat::parseMark)
+    assertEquals(0, segment.items.size)
+    assertEquals(1, segment.damaged)
+  }
+
+  // The reader of the build before the key ignores a key it does not know; this is the same rule for the fields it reads.
+  @Test
+  fun theFieldsAnOlderReaderUsesAreUnchangedByTheBridgeModeKey() {
+    val parsed = roundTrip(markPayloadWith("G"))!!
+    assertEquals(mark, parsed.copy(bm = null))
+  }
 }
