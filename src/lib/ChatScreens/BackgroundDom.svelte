@@ -99,7 +99,7 @@
 
         // The teardown marks this run dead, so only the latest run of a live instance commits.
         let live = true
-        ParseMarkdown(input, chara, 'back').then((md) => {
+        ParseMarkdown(input, chara, 'back', -1, {}, 'use', { isCurrent: () => live }).then((md) => {
             if(!live){
                 return
             }

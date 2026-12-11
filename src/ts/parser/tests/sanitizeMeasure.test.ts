@@ -3,8 +3,8 @@
 // false fails loudly instead of passing vacuously.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { writable } from 'svelte/store'
-import { trimMarkdown } from '../parser.svelte'
-import { noteSanitize, type SanitizeHandle, type SanitizeSource } from '../sanitizeMeasure'
+import { ParseMarkdown, trimMarkdown } from '../parser.svelte'
+import { memoVerifyEnabled, noteMemoMismatch, noteSanitize, noteSanitizeSuperseded, type SanitizeHandle, type SanitizeSource } from '../sanitizeMeasure'
 import { MEASURE } from '../../process/memory/measureFlag'
 
 //#region module mocks
@@ -147,6 +147,36 @@ describe('noteSanitize counter', () => {
     expect(target.__risuSanitize!.snapshot()[0].repeatCount).toBe(0)
   })
 
+  it('a skipped superseded sanitize raises only supersededCount and its row stays in the snapshot', () => {
+    const target = freshTarget()
+    noteSanitizeSuperseded('parse', target)
+    noteSanitizeSuperseded('parse', target)
+    noteSanitize('row-run', 'abc', 1, false, false, target)
+    const snap = target.__risuSanitize!.snapshot()
+    expect(snap.find((s) => s.source === 'parse')).toMatchObject({ count: 0, chars: 0, supersededCount: 2 })
+    expect(snap.find((s) => s.source === 'row-run')).toMatchObject({ count: 1, supersededCount: 0 })
+  })
+
+  it('a memo hit raises memoHitCount and memoHitMs on top of the call totals, and a mismatch is counted apart', () => {
+    const target = freshTarget()
+    noteSanitize('row-run', 'abc', 4, false, false, target)
+    noteSanitize('row-run', 'abc', 1, false, false, target, true)
+    noteMemoMismatch('row-run', target)
+    const snap = target.__risuSanitize!.snapshot()
+    expect(snap.find((s) => s.source === 'row-run')).toMatchObject({ count: 2, ms: 5, memoHitCount: 1, memoHitMs: 1, memoMismatchCount: 1, supersededCount: 0 })
+  })
+
+  it('the memo shadow check is off by default, verifyMemo switches it, and reset leaves it as set', () => {
+    const target = freshTarget()
+    expect(memoVerifyEnabled()).toBe(false)
+    target.__risuSanitize!.verifyMemo(true)
+    expect(memoVerifyEnabled()).toBe(true)
+    target.__risuSanitize!.reset()
+    expect(memoVerifyEnabled()).toBe(true)
+    target.__risuSanitize!.verifyMemo(false)
+    expect(memoVerifyEnabled()).toBe(false)
+  })
+
   it('snapshot returns copies', () => {
     const target = freshTarget()
     noteSanitize('parse', 'x', 1, false, false, target)
@@ -194,6 +224,15 @@ describe('trimMarkdown measurement', () => {
     expect(snap.find((s) => s.source === 'row-run')).toMatchObject({ count: 1, repeatCount: 0 })
     expect(snap.find((s) => s.source === 'stream')).toMatchObject({ count: 1, risuStyleCount: 1, deferredCount: 1 })
     expect(snap.find((s) => s.source === 'other')).toMatchObject({ count: 1, repeatCount: 1 })
+  })
+
+  it('a superseded ParseMarkdown run is counted as skipped, not as a sanitize call', async () => {
+    const handle = (globalThis as Holder).__risuSanitize
+    handle?.reset()
+    const result = await ParseMarkdown('<p>a</p>', null, 'back', -1, {}, 'use', { isCurrent: () => false })
+    expect(result).toBe('')
+    const row = (globalThis as Holder).__risuSanitize!.snapshot().find((s) => s.source === 'parse')
+    expect(row).toMatchObject({ count: 0, supersededCount: 1 })
   })
 
   it('a throwing sanitize still throws with measurement on', () => {

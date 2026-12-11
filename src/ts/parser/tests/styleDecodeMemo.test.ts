@@ -10,6 +10,7 @@
  * that must not change; `diagnostic:` tests only describe the memo's bounds.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { clearSanitizeMemo } from '../sanitizeMemo'
 import { writable } from 'svelte/store'
 
 const h = vi.hoisted(() => ({
@@ -153,7 +154,9 @@ describe('style decode memo', () => {
     }
     expect(h.parses).toBe(STYLE_MEMO_MAX + 1)
 
-    // The oldest entry was evicted to make room, so it is parsed again.
+    // The oldest entry was evicted to make room, so it is parsed again. The sanitize memo is emptied so only the style
+    // decode memo is measured.
+    clearSanitizeMemo()
     await render(make(0))
     expect(h.parses).toBe(STYLE_MEMO_MAX + 2)
 
@@ -161,6 +164,7 @@ describe('style decode memo', () => {
     const padding = '/*' + 'x'.repeat(STYLE_MEMO_MAX_KEY) + '*/'
     const big = `<style>.${base}big{color:red}${padding}</style>`
     await render(big)
+    clearSanitizeMemo()
     await render(big)
     expect(h.parses).toBe(2)
   })

@@ -36,7 +36,8 @@ import { registerGuiReloadHook } from '../guiReloadHooks'
 import { untrack } from 'svelte'
 import { sha256Hex } from '../assetHash'
 import { MEASURE } from '../process/memory/measureFlag'
-import { noteSanitize, type SanitizeSource } from './sanitizeMeasure'
+import { memoVerifyEnabled, noteMemoMismatch, noteSanitize, noteSanitizeSuperseded, type SanitizeSource } from './sanitizeMeasure'
+import { noteSanitizeMemoImpureSkip, sanitizeMemoLookup, sanitizeMemoStore } from './sanitizeMemo'
 import { cbsCallerOf, noteCbsParse } from '../process/chatPhaseRing'
 import { dateTimeFormat } from './dateTimeFormat'
 
@@ -144,6 +145,12 @@ export { DEFERRED_IMAGE_PLACEHOLDER_SRC }
 // Set for the synchronous body of one `trimMarkdown` call that asked for large asset images to wait for the load queue.
 let deferLargeAssetImagesActive = false
 
+// Set only while a memoized `trimMarkdown` miss or its measurement-only shadow check runs; null otherwise, so the
+// default instance's hook runs only test it for null. A sanitize that read state outside its input, the defer flag and `hideAllImages` marks
+// the record impure, and an impure output is never stored in the sanitize memo.
+type SanitizePurity = { pure: boolean }
+let sanitizePurity: SanitizePurity | null = null
+
 const deferredImageHook: ElementHook = (node) => {
     if(!deferLargeAssetImagesActive || node.nodeName !== 'IMG'){
         return
@@ -151,6 +158,10 @@ const deferredImageHook: ElementHook = (node) => {
     const src = node.getAttribute('src')
     if(!src){
         return
+    }
+    // The size registry is the only state this hook reads besides the defer flag.
+    if(sanitizePurity){
+        sanitizePurity.pure = false
     }
     const bytes = wholeReadBytesOfUrl(src)
     if(bytes !== undefined && bytes >= ANDROID_DEFERRED_WHOLE_READ_MIN_BYTES){
@@ -213,6 +224,9 @@ const keepLocalMediaSrcHook: UponSanitizeAttributeHook = (node, data) => {
     }
 }
 
+// A hook that reads state other than the node, `deferLargeAssetImagesActive` and `DBState.db.hideAllImages` must mark
+// `sanitizePurity` impure or add that state to the sanitize memo key, otherwise a memo hit could return an output a
+// fresh sanitize would not.
 function registerTrimHooks(purifier: Purifier){
     purifier.addHook('uponSanitizeElement', trimElementHook)
     purifier.addHook('afterSanitizeAttributes', deferredImageHook)
@@ -1088,7 +1102,9 @@ export async function ParseMarkdown(
     // serves nor keeps it. The last text of a legacy 'off'-mode stream is also parsed this way, so the first later
     // display parse of that message misses once and then stores.
     scriptCache:'use'|'bypass' = 'use',
-    { forTranslation = false } = {},
+    // `isCurrent` lets a caller that discards a superseded result skip its final sanitize. Only that step is skipped:
+    // the asset and script passes before it keep their side effects.
+    { forTranslation = false, isCurrent }: { forTranslation?: boolean, isCurrent?: () => boolean } = {},
 ) {
     let firstParsed = ''
     const additionalAssetMode = (mode === 'back') ? 'back' : 'normal'
@@ -1123,7 +1139,13 @@ export async function ParseMarkdown(
             return data
         }
     }
-    return trimMarkdown(data, { measureSource: 'parse' })
+    if(isCurrent && !isCurrent()){
+        if(MEASURE){
+            noteSanitizeSuperseded('parse')
+        }
+        return ''
+    }
+    return trimMarkdown(data, { measureSource: 'parse', memo: mode === 'back' })
 }
 
 const trimPurifyConfig = {
@@ -1167,18 +1189,69 @@ export function trimMarkdown(data:string, opts?: {
     deferLargeAssetImages?: boolean
     /** Measurement only: names the caller in the sanitize counter. It never affects the output. */
     measureSource?: SanitizeSource
+    /**
+     * Opts in to the sanitize memo: the result for the same input and flags is reused. A memo call always reads
+     * `hideAllImages`, so a reactive caller keeps that dependency on a hit. Without it nothing is memoized.
+     */
+    memo?: boolean
 }){
     const measureStart = MEASURE ? performance.now() : 0
     const previous = deferLargeAssetImagesActive
-    deferLargeAssetImagesActive = opts?.deferLargeAssetImages === true
+    const previousPurity = sanitizePurity
+    let memoHit = false
     try{
+        if(opts?.memo === true){
+            const hideAll = !!DBState.db?.hideAllImages
+            if(typeof data === 'string' && data !== ''){
+                const defer = opts.deferLargeAssetImages === true
+                const stored = sanitizeMemoLookup(data, defer, hideAll)
+                if(stored !== undefined){
+                    memoHit = true
+                    if(MEASURE && memoVerifyEnabled()){
+                        verifyMemoHit(data, defer, stored, opts.measureSource ?? 'other')
+                    }
+                    return stored
+                }
+                const record: SanitizePurity = { pure: true }
+                sanitizePurity = record
+                deferLargeAssetImagesActive = defer
+                const output = sanitizeTrimmed(data)
+                if(record.pure){
+                    sanitizeMemoStore(data, defer, hideAll, output)
+                }
+                else{
+                    noteSanitizeMemoImpureSkip()
+                }
+                return output
+            }
+        }
+        deferLargeAssetImagesActive = opts?.deferLargeAssetImages === true
         return sanitizeTrimmed(data)
     }
     finally{
         deferLargeAssetImagesActive = previous
+        sanitizePurity = previousPurity
         if(MEASURE){
-            noteSanitize(opts?.measureSource ?? 'other', data ?? '', performance.now() - measureStart, typeof data === 'string' && data.includes('<risu-style'), opts?.deferLargeAssetImages === true)
+            noteSanitize(opts?.measureSource ?? 'other', data ?? '', performance.now() - measureStart, typeof data === 'string' && data.includes('<risu-style'), opts?.deferLargeAssetImages === true, undefined, memoHit)
         }
+    }
+}
+
+// Measurement only: re-sanitizes a memo hit and reports a difference. It runs under its own purity record, so its hook
+// marks never reach an outer record, and it neither stores nor counts as a sanitize call.
+function verifyMemoHit(data: string, defer: boolean, stored: string, source: SanitizeSource){
+    const outer = sanitizePurity
+    const outerDefer = deferLargeAssetImagesActive
+    sanitizePurity = { pure: true }
+    deferLargeAssetImagesActive = defer
+    try{
+        if(sanitizeTrimmed(data) !== stored){
+            noteMemoMismatch(source)
+        }
+    }
+    finally{
+        sanitizePurity = outer
+        deferLargeAssetImagesActive = outerDefer
     }
 }
 
@@ -1399,6 +1472,11 @@ const styleDecodeMemo = new Map<string, string>()
 function decodeStyleContent(hexText:string):{css?:string, fallback?:string}{
     try {
         let text = Buffer.from(hexText, 'hex').toString('utf-8')
+        // The sanitize memo stores only a body CBS leaves unchanged: `isCbsIdentityText` is the check `risuChatParser`
+        // itself uses to return its input as is, and it must see the text before CBS runs.
+        if(sanitizePurity && !isCbsIdentityText(text)){
+            sanitizePurity.pure = false
+        }
         // CBS runs on every decode; the memo is keyed by its output, so a changed variable yields a new key.
         text = risuChatParser(text)
         const memoized = styleDecodeMemo.get(text)
@@ -1428,6 +1506,10 @@ function decodeStyleContent(hexText:string):{css?:string, fallback?:string}{
         }
         return { css: decoded }
     } catch (error) {
+        // The failure text depends on `returnCSSError`, which is not part of the memo key.
+        if(sanitizePurity){
+            sanitizePurity.pure = false
+        }
         if(DBState.db.returnCSSError){
             return { fallback: `CSS ERROR: ${error}` }
         }

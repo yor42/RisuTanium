@@ -528,7 +528,9 @@
         const done = resolution
         return done && done.run === markParsingResult && typeof done.md === 'string' ? 'row-run' : 'row-pending'
     })
-    let sanitized = $derived(addMetadataToElement(trimMarkdown(sanitizeInput, { deferLargeAssetImages: untrack(() => bodyRoot !== undefined), measureSource: MEASURE ? measureSourceOf() : undefined }), modelShortName))
+    // A streaming tail releases a new string on every step, so it never uses the sanitize memo; settled rows do.
+    // `runStreamingTail` is plain, so reading it adds no dependency.
+    let sanitized = $derived(addMetadataToElement(trimMarkdown(sanitizeInput, { deferLargeAssetImages: untrack(() => bodyRoot !== undefined), measureSource: MEASURE ? measureSourceOf() : undefined, memo: untrack(() => !runStreamingTail) }), modelShortName))
 
     $effect(() => {
         if(shouldRenderRawStreaming){
