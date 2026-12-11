@@ -2,7 +2,7 @@
 //! prompt, omission, encode and notice; this module owns the output file. The
 //! page hands it the bytes it produced itself (the sealed database and the
 //! page entries) as files under `derived/export-staging/` and the asset keys by
-//! name; Rust copies every `assets/**` file into the output without the bytes
+//! name; Rust copies the pushed asset keys into the output without the bytes
 //! crossing the invoke bridge, then appends the sealed database last.
 //!
 //! Output order: page entries (appended by `take`), then the assets in key

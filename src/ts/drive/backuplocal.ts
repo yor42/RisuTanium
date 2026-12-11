@@ -27,7 +27,7 @@ import { takeStore2BatchStats } from "../storage/tauriStore2Batch";
 import { nodeAddressableViolation, nodeAssetRouteViolation, tauriAddressableViolation, tauriCreatableViolation } from "../storage/store/keyRules";
 import { nodeServerAuthHeader, serverExportAvailable } from "../storage/nodeStorage";
 import { ServerExportWriter, submitDownloadForm } from "./serverExportWriter";
-import { ASSET_BATCH_MAX_ENTRIES, ASSET_MAX_STREAMS, ExportAssetReader, RestoreAssetPipeline, parseCopyMeasureKnob, streamAssetEntry, type AssetBatchLimits, type StreamedAssetEntry } from "./assetBatchPipeline";
+import { ASSET_BATCH_MAX_ENTRIES, ASSET_MAX_STREAMS, ExportAssetReader, RestoreAssetPipeline, parseCopyMeasureKnob, streamAssetEntry, type AssetBatchLimits, type ExportAssetTake, type StreamedAssetEntry } from "./assetBatchPipeline";
 import { MEASURE } from "../process/memory/measureFlag";
 import { peekNetTickStats, residentCharacterCount, resetNetTickStats } from "../storage/measureExportHold";
 import { NodeHttpError } from "../storage/store/nodeHttpStore";
@@ -45,7 +45,7 @@ import { readCharMeta } from "../characterMeta";
 import { carriedCharId, collectCharMetaAssetRefs } from "../characterMetaRefs";
 import { confirmRestoreWithoutTabCheck } from "./restoreNoLockWarning";
 import { collectColdStorageBackupPayloads, confirmIncompleteColdStorageOperation, getColdStorageBackupKey, type ColdStorageBackupCollection } from "../process/coldstorage.svelte";
-import { characterListNeedsRepair, kvBlockNamesOf, collectBackupColdStorage, inlinedCharacter, exportForkOnlyLabels, inlinedFromMinted, lateSettledKeys, mergePluginStorage, pluginStorageForExport, stubEntriesInTree, stubWithMintedKey, leaveOutOversizePayloads, takeStubReadStats, beginModuleSnapshotMark, endModuleSnapshotMark, clearModuleSnapshotMarks, unpackStubEntry, UPSTREAM_HARD_LIMIT_BYTES, type BackupColdStorage, type ExportCollectionOptions, type MintedStubEntry, type OversizeItem } from "./exportInline";
+import { characterListNeedsRepair, kvBlockNamesOf, collectBackupColdStorage, inlinedCharacter, exportForkOnlyLabels, inlinedFromMinted, lateSettledKeys, mergePluginStorage, pluginStorageForExport, stubEntriesInTree, stubWithMintedKey, leaveOutOversizePayloads, entityStubAssetList, mintedStubAssetList, takeStubReadStats, beginModuleSnapshotMark, endModuleSnapshotMark, clearModuleSnapshotMarks, unpackStubEntry, UPSTREAM_HARD_LIMIT_BYTES, type BackupColdStorage, type ExportCollectionOptions, type MintedStubEntry, type OversizeItem } from "./exportInline";
 import { listColdBackupRoots } from "../process/coldstorageData";
 import { v4 } from "uuid";
 import { BACKUP_ENCRYPTION_MARKER_NAME, BACKUP_NAME_PREFIX_BYTES, MAX_MARKER_NAME_BYTES, backupCopyWindowBytes, createBlobWindowReader, decodeEntryName, indexBackupEntries, parseBackupEntryHeader, type BackupEntryHeader, type BackupIndexEntry, type BackupWalkResult, type BinFile } from "./backupContainer";
@@ -64,6 +64,7 @@ import { closeNativeJobQuietly, firstIndexDifference, nativeImportWorkers, openN
 import { chainHeldPieces, createHeldAssetJudge, type HeldAssetJudge, type HeldListingEntry, type HeldSource } from "./binAssetHeld";
 import { ANDROID_EXPORT_PIECE_BYTES, ANDROID_PIECE_SOURCE, DESKTOP_PIECE_SOURCE, desktopStreamingUsable, exportTauriPieceSource, nodeAssetPieceSource, nodePieceStore, type AssetPieceSource } from "./assetPieces";
 import { findOversizeAssets, formatMiB, shownPromptNames, UPSTREAM_PROMPT_NAMES_SHOWN } from "./backupUpstreamSizes";
+import { NO_LATE_ASSETS, filterAssetListing, lateAssetsOf, selectBinAssets, type AssetTopUp, type LateAssets } from "./binAssetSelection";
 import { InlayRestoreCollector, listOversizedInlays, restoreCollectedInlays, type InlaySkipped } from "./inlayBackupImport";
 import { RESTORE_EXCLUSIVE_LOCK_TIMEOUT_MS } from "./restoreLock";
 import { reloadOntoRestoredState } from "./internalBackup";
@@ -110,8 +111,11 @@ function getBasename(data:string){
  * unit is absent, or its key is one a restore could not place). The caller writes the returned units before the
  * database entry. `stubPayloads` are the entries of the stubs that are in the encoded tree, in `stub` mode: an entry
  * exists exactly when a stub with its uuid is written, so a character loaded while the export ran leaves no orphan.
+ * With `assetTopUp` (the full export), the assets the encoded tree references are selected again, synchronously from that
+ * same tree before the encode starts, and every listed key the early selection dropped that the tree holds is returned
+ * as `lateAssets`; the partial export passes none and computes nothing.
  */
-async function encodeDatabaseWithLateColdStorage(db: Database, cold: BackupColdStorage, modules: RisuModule[] | null, confirmedForkOnly: ReadonlySet<string>, keys: ExportKeyReader, cancel: ExportCancelToken, onPendingWait?: () => void){
+async function encodeDatabaseWithLateColdStorage(db: Database, cold: BackupColdStorage, modules: RisuModule[] | null, confirmedForkOnly: ReadonlySet<string>, keys: ExportKeyReader, cancel: ExportCancelToken, onPendingWait?: () => void, assetTopUp?: AssetTopUp){
     const { tree: exportCopy, notice: repairNotice, omittedChatData, omittedConnectionKeys } = await exportCopyOf(db, cold.inlined, cold.stubEntries, modules, confirmedForkOnly, keys)
     // Plugin values of a store2 page become units here; the exported copy carries no plain key for them.
     const plugin = pluginStorageForExport(exportCopy, cold.collected.settledKeys)
@@ -122,6 +126,11 @@ async function encodeDatabaseWithLateColdStorage(db: Database, cold: BackupColdS
     // to the same bytes as a tree without the field.
     const kvBlocks = db.upstreamKvBlocks
     delete dbWithoutAccount.upstreamKvBlocks
+    // From the tree that is encoded, with no await before the encode starts: a character that gained a reference after
+    // the early selection is seen here, and every minted stub resolves through the list recorded when it was read.
+    const lateAssets: LateAssets = assetTopUp === undefined
+        ? NO_LATE_ASSETS
+        : lateAssetsOf(assetTopUp, selectBinAssets({ pageMode: 'store2', db: dbWithoutAccount, modules: dbWithoutAccount.modules ?? modules, stubList: mintedStubAssetList(cold.stubEntries, cold.assetLists) }))
     // Both forms plan or encode synchronously and keep exact copies, then gzip on a worker while the late collection below
     // runs, so the tree may change after this call returns. The V0 form (upstream's block format) gzips each block.
     const gzipOptions = { disabled: MEASURE && exportGzipOnMainKnob(), freeze: exportGzipFreezeWatch() }
@@ -153,7 +162,7 @@ async function encodeDatabaseWithLateColdStorage(db: Database, cold: BackupColdS
             const gzip = await job.result()
             noteImportPhase(`export database gzip via=${gzip.via}${gzip.reason === undefined ? '' : ` reason=${gzip.reason}`} rawBytes=${gzip.rawBytes} compressed=${gzip.data.length}${'batches' in gzip ? ` batches=${gzip.batches} waitMs=${gzip.waitMs}` : ''}`)
         }
-        return { dbData, late, repairNotice, stubPayloads, lateAlternatives, lateForkChatData, lateConnectionKeys: omittedConnectionKeys }
+        return { dbData, late, repairNotice, stubPayloads, lateAlternatives, lateForkChatData, lateConnectionKeys: omittedConnectionKeys, lateAssets }
     } catch (e) {
         job.abort()
         throw e
@@ -1464,6 +1473,8 @@ interface NativeBackupInput {
     modules: RisuModule[] | null
     cold: BackupColdStorage
     listing: { keys: string[] }
+    /** The early selection and the unfiltered listing: the encode adds the keys it references that the early filter dropped. */
+    assetTopUp: AssetTopUp
     leftOut: string[]
     assetMap: ReadonlyMap<string, { charName: string, assetName: string }>
     forkOnlyLabels: ReturnType<typeof exportForkOnlyLabels>
@@ -1554,7 +1565,7 @@ async function settleRejectedNativeOpen(local: LocalWriter, tauriWriter: TauriWr
  * on one target). Everything else is a failure thrown to `runExport`, whose file outcome is the abort's answer.
  */
 async function writeNativeBackup(session: ExportSession, local: LocalWriter, tauriWriter: TauriWriter, input: NativeBackupInput, knob: NativeExportKnob): Promise<ExportOutcome | null> {
-    const { db, modules, cold, listing, leftOut, assetMap, forkOnlyLabels, keySnapshot, store } = input
+    const { db, modules, cold, listing, assetTopUp, leftOut, assetMap, forkOnlyLabels, keySnapshot, store } = input
     const documentArm = tauriWriter.documentExists
     let opened: NativeExportOpen
     try {
@@ -1600,10 +1611,10 @@ async function writeNativeBackup(session: ExportSession, local: LocalWriter, tau
     const staging: NativeExportWriter[] = []
     try {
         session.progress.phase('nativeDatabase', language.backupSaveDatabase)
-        const encoded = await encodeDatabaseWithLateColdStorage(db, cold, modules, forkOnlyConfirmKeys(forkOnlyLabels), exportKeyReader(keySnapshot), session.cancel)
+        const encoded = await encodeDatabaseWithLateColdStorage(db, cold, modules, forkOnlyConfirmKeys(forkOnlyLabels), exportKeyReader(keySnapshot), session.cancel, undefined, assetTopUp)
         session.cancel.throwIfCancelled()
         noteImportPhase('export database encoded')
-        const { dbData, late, repairNotice, stubPayloads, lateAlternatives, lateForkChatData, lateConnectionKeys } = encoded
+        const { dbData, late, repairNotice, stubPayloads, lateAlternatives, lateForkChatData, lateConnectionKeys, lateAssets } = encoded
 
         const databaseStage = new NativeExportWriter({ keyOf: () => exportDatabaseStagingKey(job), pieceBytes: null, onFinished: async () => { } })
         staging.push(databaseStage)
@@ -1618,7 +1629,8 @@ async function writeNativeBackup(session: ExportSession, local: LocalWriter, tau
         if (await nativeExportSeal(job) === 'refusedIo') {
             throw new NativeRouteRefusal('seal')
         }
-        for (const page of pageExportKeys(listing.keys)) {
+        // The keys the encode found referenced after the early selection follow the early ones; the two sets are disjoint.
+        for (const page of pageExportKeys([...listing.keys, ...lateAssets.lateKeys])) {
             if ((await nativeExportKeys(job, page)).kind === 'overBound') {
                 throw new NativeRouteRefusal('overBound')
             }
@@ -1688,7 +1700,7 @@ async function writeNativeBackup(session: ExportSession, local: LocalWriter, tau
         target.known = null
         setNativeExportJob(false)
         noteImportPhase('export closed')
-        return reportBackupSaved(session, { missingAssets: end.missing, assetMap, late, inlayResult, unavailableKeys: cold.unavailableKeys, leftOut, repairNotice, lateAlternatives, lateForkChatData, lateConnectionKeys, snapshotNote: true })
+        return reportBackupSaved(session, { missingAssets: [...end.missing, ...lateAssets.lateTooLarge], assetMap, late, inlayResult, unavailableKeys: cold.unavailableKeys, leftOut, repairNotice, lateAlternatives, lateForkChatData, lateConnectionKeys, snapshotNote: true })
     } catch (error) {
         const inWindow = !started && outputBytes === 0 && (error instanceof NativeStagingError || error instanceof NativeRouteRefusal)
         // Live staging writers give up their temp files first, in the window or not.
@@ -1823,8 +1835,13 @@ async function writeLocalBackupWithModules(session: ExportSession, options: Back
     // reads as absent or fails to read is reported as missing and the backup goes on.
     const store = await getAppStore()
     // Before the left-out prompt, so no pack file is named in it and none is written; the upstream-oversize prompt filters pack keys itself.
-    let listing = withoutPackAssets(await listAssetsForBackup(store))
-    noteImportPhase(`export listed, ${listing.keys.length} assets`)
+    const fullListing = withoutPackAssets(await listAssetsForBackup(store))
+    // On a store2 page the file carries only the assets the written data references; this one filtered listing feeds the
+    // JS route, the Node pin route, both size prompts and the native push. A selection that cannot judge keeps every key.
+    const early = selectBinAssets({ pageMode: getPageStorageMode().kind, db, modules, stubList: entityStubAssetList(cold.assetLists) })
+    let listing = early.mode === 'filter' ? filterAssetListing(fullListing, early.holds) : fullListing
+    // Counts and the mode only; a page that is not store2 keeps the plain note.
+    noteImportPhase(`export listed, ${fullListing.keys.length} assets${early.mode === 'filter' ? `, selected ${listing.keys.length} referenced` : early.reason === 'page-not-store2' ? '' : `, selected all (${early.reason})`}`)
     if (!await confirmUncheckedSizes(session, listing.sized)) {
         return { status: 'declined', cause: 'oversize-declined' }
     }
@@ -1834,6 +1851,7 @@ async function writeLocalBackupWithModules(session: ExportSession, options: Back
     // writes nothing. Continuing leaves the items out, and the asset keys and sizes are filtered in one step because the
     // batch reader below finds an asset by its index in the sized list.
     const limitBytes = options.limitBytes ?? UPSTREAM_HARD_LIMIT_BYTES
+    const assetTopUp: AssetTopUp = { early, fullListing, limitBytes }
     const oversizeAssets = listing.sized?.filter((item) => item.size >= limitBytes) ?? []
     const oversizePayloads = leaveOutOversizePayloads(cold, limitBytes)
     const leftOut = oversizeNames(assetMap, oversizeAssets, oversizePayloads.items)
@@ -1849,7 +1867,7 @@ async function writeLocalBackupWithModules(session: ExportSession, options: Back
 
     // Everything the 4 GiB prompt did not remove but an upstream Node server cannot restore (over 100 MiB) is named in
     // a second prompt before the writer opens; confirming keeps it in the file, declining writes nothing.
-    const upstreamOversize = await upstreamOversizeNames(session, store, listing, null, assetMap)
+    const upstreamOversize = await upstreamOversizeNames(session, store, listing, early.mode === 'filter' ? listing.keys : null, assetMap)
     if (!await confirmUpstreamOversize(session, upstreamOversize)) {
         return { status: 'declined', cause: 'oversize-declined' }
     }
@@ -1891,7 +1909,7 @@ async function writeLocalBackupWithModules(session: ExportSession, options: Back
     // Read once per export: the knob's switches follow the same answer.
     const nativeKnob = readNativeExportKnob()
     if (nativeExportEligible(serverExport) && writer.writer instanceof TauriWriter) {
-        const native = await writeNativeBackup(session, writer, writer.writer, { db, modules, cold, listing, leftOut, assetMap, forkOnlyLabels, keySnapshot, store }, nativeKnob)
+        const native = await writeNativeBackup(session, writer, writer.writer, { db, modules, cold, listing, assetTopUp, leftOut, assetMap, forkOnlyLabels, keySnapshot, store }, nativeKnob)
         if (native !== null) {
             return native
         }
@@ -1916,6 +1934,36 @@ async function writeLocalBackupWithModules(session: ExportSession, options: Back
     const nodeSource = streamAssets ? null : await nodeAssetPieceSource()
     let batchedAssets = 0
     let fallbackAssets = 0
+    // One asset entry: the bytes a batch delivered, else the route this export's reader takes (the server splice, the
+    // streamed ranged reader, or the page's whole read). The late top-up passes no batch result, so a key it writes is
+    // never read by index.
+    const writeAssetEntry = async (key: string, taken: ExportAssetTake | null): Promise<'written' | 'missing'> => {
+        const serverRoute = serverExport && writer.splices ? serverAssetRoute(key) : 'page'
+        if (taken?.kind === 'bytes') {
+            await writer.writeBackup(key, taken.bytes)
+            return 'written'
+        }
+        if (taken?.kind === 'missing' || serverRoute === 'missing') {
+            return 'missing'
+        }
+        if (serverRoute === 'pin') {
+            return await writeAssetSpliced(writer, key)
+        }
+        if (tauriSource !== null || nodeSource !== null) {
+            return await writeAssetStreamed(writer, key, tauriSource ?? nodeSource!)
+        }
+        let data: Uint8Array | null = null
+        try {
+            data = (await store.read(key)).bytes
+        } catch (e) {
+            console.error(e)
+        }
+        if (!data) {
+            return 'missing'
+        }
+        await writer.writeBackup(key, data)
+        return 'written'
+    }
     try {
         for(let i=0;i<assetKeys.length;i++){
             const key = assetKeys[i]
@@ -1930,38 +1978,14 @@ async function writeLocalBackupWithModules(session: ExportSession, options: Back
             session.cancel.throwIfCancelled()
             session.progress.count('assets', i, assetKeys.length, message)
 
-            let outcome: 'written' | 'missing'
             const taken = assetReader ? await assetReader.take(i) : null
             if (taken?.kind !== 'bytes' && taken?.kind !== 'missing') {
                 fallbackAssets += 1
             }
-            const serverRoute = serverExport && writer.splices ? serverAssetRoute(key) : 'page'
             if (taken?.kind === 'bytes') {
                 batchedAssets += 1
-                await writer.writeBackup(key, taken.bytes)
-                outcome = 'written'
-            } else if (taken?.kind === 'missing') {
-                outcome = 'missing'
-            } else if (serverRoute === 'missing') {
-                outcome = 'missing'
-            } else if (serverRoute === 'pin') {
-                outcome = await writeAssetSpliced(writer, key)
-            } else if (tauriSource !== null || nodeSource !== null) {
-                outcome = await writeAssetStreamed(writer, key, tauriSource ?? nodeSource!)
-            } else {
-                let data: Uint8Array | null = null
-                try {
-                    data = (await store.read(key)).bytes
-                } catch (e) {
-                    console.error(e)
-                }
-                if (data) {
-                    await writer.writeBackup(key, data)
-                    outcome = 'written'
-                } else {
-                    outcome = 'missing'
-                }
             }
+            const outcome = await writeAssetEntry(key, taken)
             if (outcome === 'missing') {
                 missingAssets.push(key)
             }
@@ -2000,9 +2024,23 @@ async function writeLocalBackupWithModules(session: ExportSession, options: Back
         // The write counts of the notes below start here, so they hold the stub, late and database writes only.
         takeExportWriteStats()
     }
-    const { dbData, late, repairNotice, stubPayloads, lateAlternatives, lateForkChatData, lateConnectionKeys } = await encodeDatabaseWithLateColdStorage(db, cold, modules, forkOnlyConfirmKeys(forkOnlyLabels), exportKeyReader(keySnapshot), session.cancel, () => session.progress.count('cold', coldStoragePayloads.payloads.length, coldStoragePayloads.payloads.length, language.backupSaveDatabase))
+    const { dbData, late, repairNotice, stubPayloads, lateAlternatives, lateForkChatData, lateConnectionKeys, lateAssets } = await encodeDatabaseWithLateColdStorage(db, cold, modules, forkOnlyConfirmKeys(forkOnlyLabels), exportKeyReader(keySnapshot), session.cancel, () => session.progress.count('cold', coldStoragePayloads.payloads.length, coldStoragePayloads.payloads.length, language.backupSaveDatabase), assetTopUp)
     session.cancel.throwIfCancelled()
     noteImportPhase('export database encoded')
+    // Keys the encoded data references that the early selection dropped: written before the stub payloads and the database,
+    // by key (never by the batch reader's index). A late key at or over the limit is only reported.
+    if (lateAssets.lateKeys.length > 0) {
+        session.progress.phase('assets', null)
+        for (let j = 0; j < lateAssets.lateKeys.length; j++) {
+            session.cancel.throwIfCancelled()
+            session.progress.count('assets', j, lateAssets.lateKeys.length, language.backupSaveProgress(j + 1, lateAssets.lateKeys.length))
+            if (await writeAssetEntry(lateAssets.lateKeys[j], null) === 'missing') {
+                missingAssets.push(lateAssets.lateKeys[j])
+            }
+        }
+        session.progress.count('assets', lateAssets.lateKeys.length, lateAssets.lateKeys.length, null)
+    }
+    missingAssets.push(...lateAssets.lateTooLarge)
     await writeStubPayloadsAndRelease(writer, cold, stubPayloads, (done, total) => language.backupSaveColdData(done, total), (done, total, text) => session.progress.count('cold', done, total, text))
     for(let i=0;i<late.payloads.length;i++){
         const payload = late.payloads[i]

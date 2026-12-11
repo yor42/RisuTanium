@@ -295,8 +295,9 @@ const realNow = Date.now.bind(Date)
  * Every asset the chain stores, by role. Each has its own bytes and is saved once, except `O_t`, which W2 saves again.
  * - Keep witnesses held only through a keep-set class, never resident on a step page (NR): `K_cold` (a character list),
  *   `K_lit` (a literal name, in a character list), `K_mod` (a module list), `K_ret` (a retained manifest only), `K_bak` (the
- *   legacy list only: a numbered backup names it), `K_cfgL` (a loadout icon, in the config list only).
- * - Keep witnesses held by residency (RH): `K_gold` (a stub keeps its `image`), `K_cfg` (`userIcon`).
+ *   legacy list only: a numbered backup names it).
+ * - Keep witnesses held by residency (RH): `K_gold` (a stub keeps its `image`), `K_cfg` (`userIcon`), `K_cfgL` (a loadout
+ *   icon: the resident collector keeps it, as upstream's does).
  * - `A_main`: named by the converted main file, so by the legacy list and a retained manifest.
  * - Orphans: `O_up` (an upstream leftover), `O_t` (an upstream leftover W2 touches), `X0`-`X3` (referenced by a manifest
  *   an edit made and a later edit dropped).
@@ -310,8 +311,8 @@ const SEED: Record<Exclude<Witness, 'K_gold'>, number> = {
     X0: 11, X1: 12, X2: 13, X3: 14,
 }
 
-const NR: readonly Witness[] = ['K_cold', 'K_lit', 'K_mod', 'K_ret', 'K_bak', 'K_cfgL']
-const RH: readonly Witness[] = ['K_gold', 'K_cfg']
+const NR: readonly Witness[] = ['K_cold', 'K_lit', 'K_mod', 'K_ret', 'K_bak']
+const RH: readonly Witness[] = ['K_gold', 'K_cfg', 'K_cfgL']
 const KW: readonly Witness[] = [...NR, ...RH, 'A_main']
 
 /** Distinct synthetic bytes per witness. */

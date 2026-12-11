@@ -2286,6 +2286,16 @@ export function getUncleanablesSync(db: Database, options?:{
             }
         })
     }
+    // A loadout's icons are asset names too; the store2 config list holds them, so the keep-set reads them as well.
+    if (Array.isArray(db.loadouts)) {
+        for (const loadout of db.loadouts) {
+            if (Array.isArray(loadout?.icons)) {
+                for (const icon of loadout.icons) {
+                    addUncleanable(icon);
+                }
+            }
+        }
+    }
     // An installed theme pack keeps its stored archive. Every entry is walked, whatever its version or shape, so an
     // entry this build cannot read still keeps its files.
     collectPackAssetRefs(db.themePacks, addUncleanable);

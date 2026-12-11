@@ -14,6 +14,9 @@ import { MEASURE } from '../process/memory/measureFlag'
 import { deflateSync, inflateSync } from 'fflate'
 import { shouldBypassFrozenPagePaths } from '../storage/tauriByteTransport'
 import { createStubPackClient, type PackResult } from './stubPackClient'
+import { deriveCharacterAssets } from '../storage/store2/lists/assetList'
+import type { AssetList } from '../storage/store2/format'
+import type { StubAssetList } from './binAssetSelection'
 
 /**
  * A `.bin` carries each character whole, or as an upstream-shaped stub with a unit payload. A store2 page may hold a
@@ -166,6 +169,8 @@ export interface StubsForExport {
     stubEntries: ReadonlyMap<string, MintedStubEntry>
     /** The entities whose read did not give a character. */
     failedKeys: string[]
+    /** The asset names each read character holds, by `inlineKeyOf`, whatever became of it (a stub, whole, or a failed pack). */
+    assetLists: ReadonlyMap<string, AssetList>
 }
 
 /** Where the stub reads of one export spent their time, as a measurement build records it. */
@@ -455,9 +460,10 @@ export async function readStubsForExport(db: Pick<Database, 'characters' | 'upst
     const inlined = new Map<string, Slot>()
     const stubEntries = new Map<string, MintedStubEntry>()
     const failedKeys: string[] = []
+    const assetLists = new Map<string, AssetList>()
     const list: unknown = db.characters
     if (!Array.isArray(list)) {
-        return { inlined, stubEntries, failedKeys }
+        return { inlined, stubEntries, failedKeys, assetLists }
     }
     let waitedMs = 0
     let retries = 0
@@ -618,6 +624,8 @@ export async function readStubsForExport(db: Pick<Database, 'characters' | 'upst
                 }
                 continue
             }
+            // Before every outcome (a stub entry, whole, a null body, a failed pack): the selection of the export's assets reads it.
+            assetLists.set(key, deriveCharacterAssets(copy.character))
             const coldRootsAt = MEASURE && mode === 'stub' && !slot.trashTime ? stubMark() : 0
             const asStub = mode === 'stub' && !slot.trashTime && !hasColdRoots(copy.character)
             if (MEASURE && mode === 'stub' && !slot.trashTime) {
@@ -705,7 +713,7 @@ export async function readStubsForExport(db: Pick<Database, 'characters' | 'upst
                 throw new Error('Internal error: a stub packing job was still pending after the drain.')
             }
         }
-        return { inlined, stubEntries, failedKeys }
+        return { inlined, stubEntries, failedKeys, assetLists }
     } catch (error) {
         aborted = true
         throw error
@@ -800,6 +808,38 @@ export interface BackupColdStorage {
     failedKeys: readonly string[]
     /** Every key the backup cannot carry; the incomplete-data prompt names them. */
     unavailableKeys: string[]
+    /** The asset names of every stub's read character, by `inlineKeyOf`; a cold object without it selects every asset. */
+    assetLists?: ReadonlyMap<string, AssetList>
+}
+
+/**
+ * The asset list of a stub slot as the page holds it: a slot naming a store2 entity resolves to the list recorded when the
+ * export read that entity. Any other stub, or an entity that was not read, is `null`.
+ */
+export function entityStubAssetList(assetLists: ReadonlyMap<string, AssetList> | undefined): StubAssetList {
+    return (slot) => {
+        const { coldstorage: u, chaId } = slot as { coldstorage?: unknown, chaId?: unknown }
+        if (assetLists === undefined || typeof u !== 'string' || !isEntityUnitKey(u)) {
+            return null
+        }
+        return assetLists.get(inlineKeyOf(u, chaId)) ?? null
+    }
+}
+
+/**
+ * The asset list of a stub slot of the encoded tree: a slot whose `coldstorage` is the uuid minted for an entity maps back
+ * to that entity's recorded list. Any other stub (an entity left unminted, a legacy unit) is `null`.
+ */
+export function mintedStubAssetList(stubEntries: ReadonlyMap<string, MintedStubEntry>, assetLists: ReadonlyMap<string, AssetList> | undefined): StubAssetList {
+    const keyOfUuid = new Map<string, string>()
+    for (const [key, entry] of stubEntries) {
+        keyOfUuid.set(entry.uuid, key)
+    }
+    return (slot) => {
+        const u = (slot as { coldstorage?: unknown }).coldstorage
+        const key = typeof u === 'string' ? keyOfUuid.get(u) : undefined
+        return key === undefined || assetLists === undefined ? null : assetLists.get(key) ?? null
+    }
 }
 
 /**
@@ -808,7 +848,7 @@ export interface BackupColdStorage {
  * a payload name.
  */
 export async function collectBackupColdStorage(db: Database, options: ExportCollectionOptions = {}): Promise<BackupColdStorage> {
-    const { inlined, stubEntries, failedKeys } = await readStubsForExport(db, options)
+    const { inlined, stubEntries, failedKeys, assetLists } = await readStubsForExport(db, options)
     const legacyAt = MEASURE ? stubMark() : 0
     const plugin = pluginStorageForExport(db)
     const collected = await collectColdStorageBackupPayloads(db, {
@@ -819,7 +859,7 @@ export async function collectBackupColdStorage(db: Database, options: ExportColl
     if (MEASURE) {
         stubStats.legacyCollectMs = stubElapsed(legacyAt)
     }
-    return { collected: merged, inlined, stubEntries, failedKeys, unavailableKeys: [...merged.missingKeys, ...merged.invalidKeys, ...failedKeys] }
+    return { collected: merged, inlined, stubEntries, failedKeys, assetLists, unavailableKeys: [...merged.missingKeys, ...merged.invalidKeys, ...failedKeys] }
 }
 
 export interface PluginStorageForExport {

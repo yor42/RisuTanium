@@ -330,6 +330,7 @@ import { createTauriFilesStore } from 'src/ts/storage/store/tauriFilesStore'
 import { encodeBackupEntryHeader } from 'src/ts/exportWriters'
 import { createNativeExportFake, STAGING_DIR } from './nativeExportFake'
 import { injectRestoreStore } from './restoreSupport'
+import { characterOf } from './referencedAssetFixtures'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -503,6 +504,11 @@ describe('native export cross-language goldens', () => {
                 captured.keys.push(...(a.keys ?? []))
             }
         }
+        // A store2 export writes the assets the database references: one character holds every fixture asset as an additionalAssets row.
+        getDatabaseMock.mockImplementation(() => ({
+            characters: [characterOf({ chaId: 'golden-asset-holder', additionalAssets: FIXTURE_ASSETS.map((asset) => getBasename(asset.key)) })],
+            personas: [], characterOrder: [], botPresets: [], username: 'golden-user',
+        }) as unknown as Database)
         useStore2RestorePage(createTauriFilesStore({ platform: 'posix' }))
 
         const outcome = await SaveLocalBackup({ limitBytes: LIMIT_BYTES })

@@ -78,12 +78,19 @@ function storedNames(store: MemoryByteStore): string[] {
     return [...store.files.keys()].filter(key => key.startsWith('assets/')).map(key => key.slice('assets/'.length)).sort()
 }
 
-/** What the collector keeps for `db`, and the loadout icons it does not read (the config list holds them). */
+/** What the collector keeps for `db`: the config list holds the loadout icons and the collector reads them too. */
 function expectedKeep(db: Database): string[] {
-    return [...new Set([...getUncleanablesSync(db), ...parityLoadoutIcons().map(getBasename)])].sort()
+    return [...new Set(getUncleanablesSync(db))].sort()
 }
 
 describe('the sweep keeps what the boot-time collector keeps', () => {
+    test('R6: the collector keeps the icons of every loadout', () => {
+        const kept = new Set(getUncleanablesSync(parityDatabase()))
+        for (const icon of parityLoadoutIcons()) {
+            expect(kept.has(getBasename(icon)), icon).toBe(true)
+        }
+    })
+
     test('precondition: the fixture puts every field kind into the collector\'s keep list', () => {
         const kept = new Set(expectedKeep(parityDatabase()))
         const keptUnreadable = new Set(expectedKeep(parityCharMetaUnreadable()))
