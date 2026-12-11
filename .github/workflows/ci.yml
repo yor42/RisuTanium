@@ -120,6 +120,11 @@ jobs:
           node-version: 24
           cache: pnpm
 
+      # package.json, tauri.conf.json, Cargo.toml, Cargo.lock, appVer and version.json must name one version.
+      # Node built-ins only, so it runs before the install.
+      - name: Check the version files agree
+        run: node util/checkVersionAgreement.mjs
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 

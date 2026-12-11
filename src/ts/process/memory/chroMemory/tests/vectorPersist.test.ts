@@ -191,6 +191,17 @@ describe('the head classes', () => {
         expect(parseHead(encodeHead(parsed))).toEqual(parsed)
     })
 
+    test('guard: a head is readable whichever app version wrote it, and a missing writer reads as empty', () => {
+        for (const w of ['0.1.0', '0.1.1']) {
+            const cls = classifyHead(head({ w }))
+            expect(cls.kind, `writer ${w}`).toBe('readable')
+            if (cls.kind === 'readable') expect(cls.head.w).toBe(w)
+        }
+        const absent = classifyHead(head({ w: undefined }))
+        expect(absent.kind).toBe('readable')
+        if (absent.kind === 'readable') expect(absent.head.w).toBe('')
+    })
+
     test('guard: a newer version is foreign, anything else invalid is damaged', () => {
         expect(classifyHead(head({ v: 2 })).kind).toBe('foreign')
         expect(classifyHead(head({ v: 7, dim: 'x', unknown: 1 })).kind).toBe('foreign')

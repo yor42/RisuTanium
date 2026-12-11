@@ -23,10 +23,10 @@ The fork has its own name and its own app-data folder, so it does not overwrite 
 
 - The product name is Risutanium.
 - The identifier of the desktop app is `io.github.yor42.risutanium`. The app data folder is new on purpose.
-- The version follows SemVer and starts at `0.1.0`. The upstream version that this fork is based on is a suffix. For example, the Version line on the home screen shows `0.1.0-up2026.10.294`.
+- The version follows SemVer and restarted at `0.1.x`, independent of upstream's year-based numbers. The upstream version that this fork is based on is a suffix. For example, the Version line on the home screen shows `0.1.1-up2026.10.295`.
 - The desktop app registers two deep-link schemes: `risutaniumlocal` and `risuailocal`. The second scheme stays so that the open-in-app links from upstream Realm still reach the app.
 - The in-app updater is off until the first release.
-- The CBS version tags report the version of this fork. `{{version}}` returns `0.1.0` and `{{majorversion}}` returns `0`. An upstream card that compares them with a 2026 version behaves differently.
+- The CBS version tags report the version of this fork. `{{version}}` returns `0.1.1` and `{{majorversion}}` returns `0`. An upstream card that compares them with a 2026 version behaves differently.
 
 ## Where your API key goes
 

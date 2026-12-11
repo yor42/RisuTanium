@@ -735,8 +735,8 @@ describe('D7: the header carries the publish checklist', () => {
 })
 
 // ---------------------------------------------------------------- L1: every release build records its resolved Cargo.lock (#814)
-// Cargo.lock is untracked, so each release build resolves its own crate versions; the lock it resolved is uploaded as an
-// artifact and attached to the draft, which is how the resolved tauri, plugin, wry and url versions of a release are read.
+// Cargo.lock is tracked, and a release build records the lock it actually used: it is uploaded as an artifact and
+// attached to the draft, which is how the resolved tauri, plugin, wry and url versions of a release are read.
 const isTauriBuild = (step: Obj) => /^tauri-apps\/tauri-action@/.test(String(step.uses ?? '')) || /\bpnpm tauri\b/.test(String(step.run ?? ''))
 const isLockUpload = (step: Obj) => /^actions\/upload-artifact@/.test(String(step.uses ?? '')) && String(asObj(step.with).name ?? '').startsWith('cargo-lock-')
 const isLockCopy = (step: Obj) => /\bcp src-tauri\/Cargo\.lock /.test(String(step.run ?? ''))

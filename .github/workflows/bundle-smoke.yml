@@ -1,0 +1,67 @@
+name: Bundle smoke
+
+# Builds one Linux .deb with the release bundle configuration, so a change that breaks
+# bundling shows up on its PR instead of at release dispatch. Not a required check: it is
+# path-filtered, and a path-filtered workflow does not report on every PR (ci-gate.md).
+# Nothing is uploaded and no secret is used: tauri.test-build.conf.json turns
+# createUpdaterArtifacts off, so the build needs no updater signing key.
+on:
+  pull_request:
+    paths:
+      - 'src-tauri/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/bundle-smoke.yml'
+  schedule:
+    - cron: '30 4 * * 3'
+  workflow_dispatch: {}
+
+concurrency:
+  group: bundle-smoke-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# onnxruntime-node's install script downloads its CUDA binaries on Linux x64 when nvcc is absent.
+# The build never uses the CUDA provider, and that download can fail, so the install skips it.
+env:
+  ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+
+jobs:
+  bundle:
+    name: Bundle a Linux deb
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # The pnpm version comes from the packageManager field in package.json.
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install Linux libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf xdg-utils
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      # --bundles deb replaces bundle.targets for this run; the AppImage tool download is the flaky part.
+      - name: Build the deb bundle
+        run: pnpm tauri build --config src-tauri/tauri.test-build.conf.json --bundles deb

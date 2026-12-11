@@ -41,6 +41,14 @@ describe('a valid manifest', () => {
         expect(result.manifest.sections.length).toBe(1)
         expect(result.manifest.omitted).toEqual([])
     })
+
+    test('guard: a manifest is accepted whichever app version wrote it', () => {
+        for (const version of ['0.1.0', '0.1.1']) {
+            const result = parseManifest(bytesOf({ ...valid(), writer: { app: 'risutanium', version, build: 'test' } }))
+            expect(result.kind, `writer version ${version}`).toBe('ok')
+            if (result.kind === 'ok') expect(result.manifest.writer.version).toBe(version)
+        }
+    })
 })
 
 describe('T-rtb the version number decides first', () => {
