@@ -1,0 +1,5 @@
+# #1767 stage handoff
+
+- **Change.** `canvasEncodeJpeg` (`src/ts/characterMetaThumb.ts`) encodes through `canvasToBytes(canvas, 'image/jpeg', quality)` (`src/ts/media/canvasEncode.ts`, new optional `quality`, passed to `toDataURL` only when given) instead of `canvas.toBlob`. Same browser encoder and format; no stored byte contract change. `run.ts` calls `progress(at + 1, entries.length)` before each CMv5 `thumbOne` (MC-10530).
+- **Tests.** `characterMetaThumbEncode.test.ts` (red on the pre-fix `characterMetaThumb.ts`: 2 fail; a toBlob that throws), `canvasEncode.test.ts` quality row, `run.svelte.test.ts` progress assertion (red without the progress line). Targeted run: 357 files / 5651 tests pass (media, pluginImport, process/memory, Others, SettingsShell, localeParity, areaParts, provider, fieldRegistry, characterMeta); svelte-check 0 errors.
+- **Owed.** Note 9 F4 import device row (tap to notice well under 60 s, no toBlob in the hook log). The other 14 toBlob/toDataURL callers stay a separate survey ticket.

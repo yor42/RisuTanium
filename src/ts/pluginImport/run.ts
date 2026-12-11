@@ -564,6 +564,7 @@ async function cmv5Phase(ctx: Ctx): Promise<void> {
                 ctx.report.notReached += entries.length - at
                 break
             }
+            progress(at + 1, entries.length)
             await thumbOne(ctx, 'cmv5', entries[at][0], entries[at][1])
         }
     }

@@ -10,6 +10,7 @@ import { decode, type Decoded } from './chatCardImage'
 import { announceCharMetaUnreadable } from './characterMetaNotice'
 import { charMetaIndex, setThumb, setThumbAfterSave, type CharMetaHost, type CharMetaWrite } from './characterMeta'
 import { saveAsset } from './globalApi.svelte'
+import { canvasToBytes } from './media/canvasEncode'
 import { DBState } from './stores.svelte'
 
 export const THUMB_MAX_WIDTH = 480
@@ -71,11 +72,8 @@ async function canvasEncodeJpeg(source: CanvasImageSource, crop: ThumbCrop, qual
         context.fillStyle = '#ffffff'
         context.fillRect(0, 0, crop.dw, crop.dh)
         context.drawImage(source, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, crop.dw, crop.dh)
-        const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality))
-        if (blob === null || blob.size === 0 || blob.type !== 'image/jpeg') {
-            return null
-        }
-        return new Uint8Array(await blob.arrayBuffer())
+        // toDataURL, not toBlob: toBlob costs about a second per call on the Android WebView.
+        return canvasToBytes(canvas, 'image/jpeg', quality)
     } finally {
         canvas.width = 0
         canvas.height = 0
