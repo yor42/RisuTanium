@@ -576,8 +576,8 @@ export async function requestOpenAI(arg:RequestDataArgumentExtended):Promise<req
         "Content-Type": "application/json"
     }
     if(aiModel === 'openrouter'){
-        headers["X-Title"] = 'RisuAI'
-        headers["HTTP-Referer"] = 'https://risuai.xyz'
+        headers["X-Title"] = 'RisuTanium'
+        headers["HTTP-Referer"] = 'https://github.com/yor42/RisuTanium'
     }
     if(aiModel === 'nanogpt' && db.nanogptProvider){
         headers["X-Provider"] = db.nanogptProvider

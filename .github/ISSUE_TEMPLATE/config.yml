@@ -8,4 +8,4 @@ contact_links:
     about: How to move your data between upstream RisuAI and this fork, in both directions.
   - name: Report a bug in upstream RisuAI
     url: https://github.com/kwaroran/RisuAI/issues
-    about: Problems that also happen in upstream RisuAI belong to the upstream project.
+    about: If a problem also happens in upstream RisuAI, report it there.
