@@ -10,25 +10,33 @@
  * - `commit(key, id, offset, length, last, durable, finalKey?)` writes the staged piece through `stage_commit_chunk`.
  *   Success of a write is only the answer of its last commit.
  * - `abort(key, id)`, `stageStatus()`, `putStatus()`, `putReset()` and the frame sampler `rafStart()` / `rafStop()`.
+ * - `writeProduction`, `binaryStageState`, `forceBase64ForMeasure` (the latch, for controls) and `observe`, which reach the
+ *   production writer in `stageWriter.ts`.
  *
- * Acks arrive through `addEventListener('message')` only. Assigning `onmessage` would replace the handler of
- * `hostBridge.ts` on the same channel. A failure aborts the write and rethrows; there is no fallback to base64.
+ * The bench shares the page's ack listener, sequence counter and slot budget with the production writer
+ * (`stageWriter.ts`), and needs the probe `on`: `stage` throws when binary is off or the page is hidden. A failure
+ * aborts the write and rethrows; there is no fallback to base64.
  */
 import { invoke } from '@tauri-apps/api/core'
-import { encodeStageFrame, parseStageAck, STAGE_MAX_BODY_BYTES } from './stageFrame'
+import { createChunkedWriter } from '../storage/tauriByteTransport'
+import { encodeStageFrame, STAGE_MAX_BODY_BYTES } from './stageFrame'
+import {
+    acquireSlot,
+    binaryStageState,
+    binaryUsable,
+    forceBase64ForMeasure,
+    listenForAcks,
+    nextStageSeq,
+    orphanSlot,
+    postStageFrame,
+    releaseSlot,
+    setStageObserver,
+    type BinaryHostChannel,
+    type StageObserver,
+    type StageSlot,
+} from './stageWriter'
 
-interface BinaryHostMessageEvent {
-    data: unknown
-}
-
-type BinaryHostListener = (event: BinaryHostMessageEvent) => void
-
-/** The host channel as this bench uses it: frames out as `ArrayBuffer`, acks in as strings. */
-export interface BinaryHostChannel {
-    postMessage(message: string | ArrayBuffer): void
-    addEventListener?(type: 'message', listener: BinaryHostListener): void
-    removeEventListener?(type: 'message', listener: BinaryHostListener): void
-}
+export type { BinaryHostChannel } from './stageWriter'
 
 /** The status a timed-out `stage` throws with; the host never answers it. */
 export const STAGE_ACK_TIMEOUT_STATUS = -1000
@@ -77,16 +85,10 @@ export interface FrameSample {
     frames: number
 }
 
-interface PendingAck {
-    resolve(ack: { seq: number, status: number, holdUs: number }): void
-    reject(error: Error): void
-}
-
 const DEFAULT_CHUNK_BYTES = STAGE_MAX_BODY_BYTES
 
-let nextSeq = 1
-const pending = new Map<number, PendingAck>()
-let listeningOn: BinaryHostChannel | null = null
+/** The slots of frames staged and waiting for a manual commit, by write id and offset. */
+const benchSlots = new Map<string, StageSlot>()
 
 function hostChannel(): BinaryHostChannel {
     const channel = (window as unknown as { __risuTaniumHost?: BinaryHostChannel }).__risuTaniumHost
@@ -99,31 +101,8 @@ function hostChannel(): BinaryHostChannel {
     return channel
 }
 
-function onAck(event: BinaryHostMessageEvent): void {
-    const ack = parseStageAck(event.data)
-    if (ack === null) {
-        return
-    }
-    const waiter = pending.get(ack.seq)
-    if (waiter !== undefined) {
-        pending.delete(ack.seq)
-        waiter.resolve(ack)
-        return
-    }
-    // The host answers seq 0 when it could not read the frame's header; at most one ack is awaited, so it is that one's.
-    if (ack.seq === 0 && ack.status !== 0 && pending.size === 1) {
-        const [seq, only] = [...pending.entries()][0]
-        pending.delete(seq)
-        only.resolve(ack)
-    }
-}
-
-function listen(channel: BinaryHostChannel): void {
-    if (listeningOn === channel) {
-        return
-    }
-    channel.addEventListener?.('message', onAck)
-    listeningOn = channel
+function benchSlotKey(id: string, offset: number): string {
+    return `${id}:${offset}`
 }
 
 /** 16 lowercase hex digits, the shape `write_chunk` accepts for a write id. */
@@ -136,33 +115,43 @@ export function newWriteId(): string {
     return id
 }
 
-/** Posts one frame and resolves with its ack when the host staged it. A refusal or a timeout throws `StageRefused`. */
+/**
+ * Posts one frame and resolves with its ack when the host staged it. It takes a slot of the shared budget like a
+ * production write and needs the channel usable: when binary is off or the page is hidden it throws, measures nothing
+ * and latches nothing. A refusal or a timeout throws `StageRefused`. A staged frame keeps its slot until its commit
+ * settles, a drop call resolves, or the orphan expiry.
+ */
 export async function stage(id: string, offset: number, piece: Uint8Array, ackTimeoutMs: number): Promise<StageResult> {
     const channel = hostChannel()
-    listen(channel)
-    const seq = nextSeq++
+    listenForAcks(channel)
+    const seq = nextStageSeq()
     const frame = encodeStageFrame(seq, id, offset, piece)
+    const slot = await acquireSlot(piece.byteLength)
+    if (slot === 'switch' || !binaryUsable()) {
+        if (slot !== 'switch') {
+            releaseSlot(slot)
+        }
+        throw new Error('the bench stage is unavailable: binary is off or the page is hidden')
+    }
     const sentAt = performance.now()
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const acked = new Promise<{ seq: number, status: number, holdUs: number }>((resolve, reject) => {
-        pending.set(seq, { resolve, reject })
-        timer = setTimeout(() => {
-            if (pending.delete(seq)) {
-                reject(new StageRefused(STAGE_ACK_TIMEOUT_STATUS))
-            }
-        }, ackTimeoutMs)
-    })
-    let ack: { seq: number, status: number, holdUs: number }
+    let wait: ReturnType<typeof postStageFrame>
     try {
-        channel.postMessage(frame)
-        ack = await acked
-    } finally {
-        clearTimeout(timer)
-        pending.delete(seq)
+        wait = postStageFrame(slot, frame, seq, ackTimeoutMs)
+    } catch (error) {
+        orphanSlot(slot)
+        throw error
+    }
+    const ack = await wait.done
+    if (ack.kind === 'timeout') {
+        orphanSlot(slot)
+        throw new StageRefused(STAGE_ACK_TIMEOUT_STATUS)
     }
     if (ack.status !== 0) {
+        releaseSlot(slot)
         throw new StageRefused(ack.status)
     }
+    orphanSlot(slot)
+    benchSlots.set(benchSlotKey(id, offset), slot)
     return { seq, holdUs: ack.holdUs, postToAckMs: performance.now() - sentAt }
 }
 
@@ -177,17 +166,42 @@ export async function commit(
     finalKey?: string,
 ): Promise<CommitResult> {
     const startedAt = performance.now()
-    const answer = await invoke<unknown>('stage_commit_chunk', {
-        key, id, offset, length, last, durable,
-        ...(last && finalKey !== undefined ? { finalKey } : {}),
-    })
+    let answer: unknown
+    try {
+        answer = await invoke<unknown>('stage_commit_chunk', {
+            key, id, offset, length, last, durable,
+            ...(last && finalKey !== undefined ? { finalKey } : {}),
+        })
+    } finally {
+        // The command takes the staged entry before any other step, so its slot is free at any answer.
+        freeBenchSlot(id, offset)
+    }
     const commitMs = performance.now() - startedAt
     const flushed = typeof answer === 'object' && answer !== null && (answer as { flushed?: unknown }).flushed === true
     return { flushed, commitMs }
 }
 
+function freeBenchSlot(id: string, offset: number): void {
+    const name = benchSlotKey(id, offset)
+    const slot = benchSlots.get(name)
+    if (slot !== undefined) {
+        benchSlots.delete(name)
+        releaseSlot(slot)
+    }
+}
+
 export async function abort(key: string, id: string): Promise<void> {
     await invoke('abort_chunked', { key, id })
+    // The drop call resolved, so every frame staged for this id is gone; a rejected call leaves the orphan expiry.
+    for (const name of [...benchSlots.keys()]) {
+        if (name.startsWith(`${id}:`)) {
+            const slot = benchSlots.get(name)
+            benchSlots.delete(name)
+            if (slot !== undefined) {
+                releaseSlot(slot)
+            }
+        }
+    }
 }
 
 export async function stageStatus(): Promise<unknown> {
@@ -278,8 +292,36 @@ export async function writeStaged(key: string, bytes: Uint8Array, options: Write
     return { flushed, startMs, endMs: performance.now(), bytes: bytes.byteLength, chunks }
 }
 
+export interface WriteProductionOptions {
+    durable: boolean
+    chunkBytes?: number
+    finalKey?: string
+}
+
+export interface WriteProductionResult {
+    startMs: number
+    endMs: number
+    bytes: number
+    flushed: boolean | undefined
+}
+
+/** One whole write through the production writer, so the route (binary or base64) is the page's own decision. */
+export async function writeProduction(key: string, bytes: Uint8Array, options: WriteProductionOptions): Promise<WriteProductionResult> {
+    const startMs = performance.now()
+    const writer = createChunkedWriter(key, { durable: options.durable, chunkBytes: options.chunkBytes })
+    await writer.write(bytes)
+    await writer.finish(options.finalKey)
+    return { startMs, endMs: performance.now(), bytes: bytes.byteLength, flushed: writer.flushed }
+}
+
+/** Installs (or with null removes) the hooks a measurement run places between the steps of a production write. */
+export function observe(observer: StageObserver | null): void {
+    setStageObserver(observer)
+}
+
 const handle = {
     newWriteId, stage, commit, abort, stageStatus, putStatus, putReset, rafStart, rafStop, writeStaged,
+    writeProduction, binaryStageState, forceBase64ForMeasure, observe,
 }
 
 export type StageBenchHandle = typeof handle

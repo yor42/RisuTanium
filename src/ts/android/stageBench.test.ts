@@ -21,6 +21,7 @@ vi.mock('./stageFrame', async (importOriginal) => {
     }
 })
 
+import { resetStageWriterForTests, binaryStageState, stageSlotStats } from './stageWriter'
 import { abort, commit, installStageBench, newWriteId, rafStart, rafStop, stage, StageRefused, stageStatus, STAGE_ACK_TIMEOUT_STATUS, writeStaged } from './stageBench'
 
 const ID = '0123456789abcdef'
@@ -133,6 +134,7 @@ function bytesOf(length: number): Uint8Array {
 
 beforeEach(() => {
     events = []
+    resetStageWriterForTests({ probe: 'on' })
     invokeMock.mockReset()
     encodeSpy.onEncode = () => undefined
 })
@@ -180,11 +182,21 @@ describe('stage', () => {
         await expect(stage(ID, 0, bytesOf(1), 1000)).rejects.toMatchObject({ name: 'StageRefused', status: -7 })
     })
 
-    test('an ack with seq 0 and a non-zero status fails the single frame awaiting an ack', async () => {
+    test('an ack with seq 0 and a non-zero status latches binary and fails no pending frame: the frame times out alone', async () => {
         install(createChannel(() => ({ seq: 0, status: -12 })))
-        const failure = await stage(ID, 0, bytesOf(1), 1000).catch((error: unknown) => error)
+        const failure = await stage(ID, 0, bytesOf(1), 30).catch((error: unknown) => error)
         expect(failure).toBeInstanceOf(StageRefused)
-        expect((failure as StageRefused).status).toBe(-12)
+        expect((failure as StageRefused).status).toBe(STAGE_ACK_TIMEOUT_STATUS)
+        expect(binaryStageState()).toEqual({ probe: 'off', latched: true })
+    })
+
+    test('stage throws, posts nothing and latches nothing when binary is off', async () => {
+        const fake = createChannel()
+        install(fake)
+        resetStageWriterForTests({ probe: 'off' })
+        await expect(stage(ID, 0, bytesOf(1), 50)).rejects.toThrow(/bench stage is unavailable/)
+        expect(fake.frames).toHaveLength(0)
+        expect(binaryStageState().latched).toBe(false)
     })
 
     test('a missing ack times out as StageRefused with the timeout status and leaves nothing pending', async () => {
@@ -402,6 +414,22 @@ describe('the other primitives', () => {
         const target: { __risuStageBench?: Record<string, unknown> } = {}
         const handle = installStageBench(target)
         expect(target.__risuStageBench).toBe(handle)
-        expect(Object.keys(handle).sort()).toEqual(['abort', 'commit', 'newWriteId', 'putReset', 'putStatus', 'rafStart', 'rafStop', 'stage', 'stageStatus', 'writeStaged'])
+        expect(Object.keys(handle).sort()).toEqual(['abort', 'binaryStageState', 'commit', 'forceBase64ForMeasure', 'newWriteId', 'observe', 'putReset', 'putStatus', 'rafStart', 'rafStop', 'stage', 'stageStatus', 'writeProduction', 'writeStaged'])
+    })
+})
+
+describe('the bench stage budget', () => {
+    test('a staged frame holds a budget slot until its commit settles, and a drop call frees it too', async () => {
+        install(createChannel())
+        mockCommands()
+        await stage(ID, 0, bytesOf(3), 1000)
+        expect(stageSlotStats()).toMatchObject({ entries: 1, bytes: 3 })
+        await commit('modeldata/k', ID, 0, 3, true, false)
+        expect(stageSlotStats()).toMatchObject({ entries: 0, bytes: 0 })
+
+        await stage(ID, 4096, bytesOf(5), 1000)
+        expect(stageSlotStats()).toMatchObject({ entries: 1, bytes: 5 })
+        await abort('modeldata/k', ID)
+        expect(stageSlotStats()).toMatchObject({ entries: 0, bytes: 0 })
     })
 })

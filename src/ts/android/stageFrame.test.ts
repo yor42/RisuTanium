@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { encodeStageFrame, parseStageAck, STAGE_HEADER_BYTES, STAGE_MAX_BODY_BYTES } from './stageFrame'
+import { encodeStageFrame, encodeStageProbeFrame, parseStageAck, STAGE_FRAME_BYTES, STAGE_HEADER_BYTES, STAGE_MAX_BODY_BYTES } from './stageFrame'
 
 interface FrameVector {
     name: string
@@ -105,6 +105,34 @@ describe('encodeStageFrame refusals', () => {
         const constructions = arrayBufferConstructions()
         encodeStageFrame(1, ID, 0, new Uint8Array(3))
         expect(constructions.count()).toBe(1)
+    })
+})
+
+describe('encodeStageProbeFrame', () => {
+    test('the probe is one allocation: version 2, a zero body of the frame size, the seq at offset 28', () => {
+        const constructions = (() => {
+            let constructed = 0
+            vi.stubGlobal('ArrayBuffer', new Proxy(ArrayBuffer, {
+                construct(target, args, newTarget) {
+                    constructed++
+                    return Reflect.construct(target, args, newTarget)
+                },
+            }))
+            return () => constructed
+        })()
+        const frame = encodeStageProbeFrame(77)
+        expect(constructions()).toBe(1)
+        const bytes = new Uint8Array(frame)
+        expect(bytes.byteLength).toBe(STAGE_HEADER_BYTES + STAGE_FRAME_BYTES)
+        expect([...bytes.subarray(0, 8)]).toEqual([0x52, 0x53, 0x54, 0x47, 2, 0, 0, 0])
+        const view = new DataView(frame)
+        expect(view.getUint32(24, true)).toBe(STAGE_FRAME_BYTES)
+        expect(view.getUint32(28, true)).toBe(77)
+        expect(bytes.subarray(STAGE_HEADER_BYTES).every((byte) => byte === 0)).toBe(true)
+    })
+
+    test.each([[0], [1.5], [2 ** 32]])('seq %s is refused before anything is allocated', (seq) => {
+        expect(() => encodeStageProbeFrame(seq)).toThrow(RangeError)
     })
 })
 
