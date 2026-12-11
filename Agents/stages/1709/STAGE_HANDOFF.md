@@ -1,59 +1,104 @@
-# #1709 stage handoff: S2a (release builds carry the binary stage, native only)
+# #1709 stage handoff: S2b (page production writer: page-born bytes go to the native stage as binary frames)
 
-Date: 2026-12-11. Ticket: yor42/RisuTanium #1709 (parent #1696). Branch `claude/1709`. This PR: "Refs #1709" (S2a of S2a, S2b, S3, S4).
+Date: 2026-12-11. Ticket: yor42/RisuTanium #1709 (parent #1696). Branch `claude/1709-s2b`. This PR: "Refs #1709" (S2b of S2a, S2b, S3, S4). S2a merged as PR #1725.
 
 ## Completed in this PR
 
-- S2a from plan r3 (budget contract; S2a section unchanged in r4/r4a). Gate 1 passed at round 4 after a senior-advisor escalation (three rejects, one root: a decision taken before an await and used after it); plan r4a (E-1..E-9) is the S2b plan of record.
-- Rust: `chunk_stage` is ungated. The JNI exports `stageAvailable`/`stageChunk` are `cfg(target_os = "android")` and exist in every Android build. `stage_commit_chunk` is registered on every target and commits through `commit_staged_with` over `RealOps`: take first, then the data-directory lookup, then `write_chunk_key_with`. The caps are 12 entries / 64 MiB. jni 0.21.1 is a non-optional Android dependency; `measure = []`.
-- `src/ts/android/stageContract.json` is the caps and faults parity file (Rust tests A-1/A-2 read it). The page reads it from S2b on.
-- `release-absence.mjs` treats the stage exports and `stage_commit_chunk` as release CONTROLS.
-- Production page writes stay base64. Only the measure bench calls `stage_commit_chunk`.
+- S2b from plan r4a (`%TEMP%\risu-b715\r1709\plan\plan-r4a.md`, sha256 9C838DF3...8C5E): route contract RC-1..RC-9, N1..N6, budget contract BC-1..BC-6.
+- `src/ts/android/stageWriter.ts` (new):
+  - the page slot budget `StageSlots`, whose caps come from `stageContract.json`;
+  - the boot probe, which answers `on` only on an own-seq -3 ack;
+  - ack routing; the latch; the observer hooks, which are measure only;
+  - `resetStageWriterForTests`.
+- `src/ts/storage/tauriByteTransport.ts`, the Android branch of `createChunkedWriter`:
+  - the route is fixed at a writer's first hold;
+  - frames are 4 MiB (`STAGE_FRAME_BYTES`), and each frame is committed with `stage_commit_chunk` after its ack;
+  - the commit for frame k+1 waits for frame k's answer, and the final key goes only with the last commit;
+  - a hide, or a latch met at the next post step, moves the rest of the write to `write_chunk`. The move waits for the unanswered commit, never resends a committed frame, and never sends `write_chunk` after a rejected commit;
+  - a fault on the writer's own frame or commit fails that write;
+  - every fault latches the page to base64 for the session. A seq-0 ack latches and fails no writer by itself;
+  - nothing frames below the 1 MiB floor, while hidden, for native fills, or before the probe answers.
+- `bootstrap.ts` starts the probe on the Android transport, after `sweepAllWriteTemps`.
+- `stageFrame.ts` gains the probe frame. The bench in `stageBench.ts` gains `writeProduction`, `forceBase64ForMeasure` and `observe`, and goes through the budget.
+- Desktop, web, the Node server and `.bin` are unchanged.
 
 ## Decisions
 
-- The take runs inside `spawn_blocking` (coder deviation 1, accepted at Gate 2): every answer implies its entry is gone.
-- `write_staged_key_with` is a `#[cfg(test)]` adaptor that delegates to `commit_staged_with`, so the #1696 commit tests T4-T10/T22 guard the production commit (Gate 2 G2-1).
-- MC entries: `Agents/mc/1709.md` (MC-10200..10209 and three pending ids, MC-1709-PA/PB/PC). Owed from lane A: real ids for PA/PB/PC; an MC superseding MC-10152 (jni no longer optional, stage in release, MC-10151 "dark" no longer covers the Rust stage, MC-10150 Kotlin branch live in release, caps 8/32 MiB -> 12/64 MiB); a follow-up issue for stage F (MC-1709-PC).
+- Gate 2 accepted the coder deviations D1-D5:
+  - D1: `acquire` answers a token or `'switch'`;
+  - D2: the ack waiter is registered before `postMessage`;
+  - D3: `acquire` runs expire/serveHead first;
+  - D4: the probe starts from bootstrap;
+  - D5: there is no probe kick for a fill.
+  It also accepted D-1, E-7 and NI-1.
+- MC entries in `Agents/mc/1709.md`:
+  - the PA/PB/PC headers are renamed to MC-10280/10281/10282;
+  - MC-10283: the stage ships in release, superseding MC-10152;
+  - MC-10284: DV-b1 closes on the probe ack, and its UI-write part is owed.
+- Commits:
+  - 210098f03 (the APK source, before the rebase: d2e11ed6e);
+  - a714ebfc5, the Gate 2 editorial fixes. It changes tests, one comment and the test-only reset, so the APKs stand.
+  - a records commit (MC-10284 and this file).
 
 ## Tests and evidence
 
-- cargo test --lib: 955 pass; --features measure: 992 pass. chunk_stage: 39.
-- Android check and release builds pass.
-- Mutants (scratch):
-  - Rust: MR1..MR4 killed. MG1 offset->0, MG2 last->true and MG3 final_key->None are killed after the G2-1 fix (7, 5 and 2 tests fail).
-  - Lib: MA1 killed (release-absence FAILED release on a lib with measure-gated exports).
-  - MA2 killed.
-- A-R1 reproducer: the #1696 plain lib fails release-absence (FAILED release).
-- APKs built from ff83aa9b6 (the G2-1 fix and wording changes alter test code and comments only):
+- Pre-push on a714ebfc5: 245 vitest files, 7634 tests pass and 3 are skipped. These cover every readFileSync source-scan test, localeParity, StudioPresetAdvancedForm.provider, fieldRegistry, areaParts and the S2b set. svelte-check: 0 errors, the same 5 warnings.
+- B-R1 regression reproducer: it fails on the pre-fix transport with "expected 0 write_chunk invokes, got 1" and passes after the fix. B-LA is a compatibility guard and passes on the base.
+- Mutants, in scratch: MP1..MP62 were run. 57 were killed in the first pass; MP40 hung in the transport files and was killed cleanly by `stageWriter.test.ts`. The survivors MP14, MP19, MP21, MP27 and MP59 were killed by 5 added tests. The Gate 2 reviewer's mutant A (`stagedAny` set after the post) is killed by the added B-4 case.
+- Gate 2: opus-reviewer at xhigh, [EDITORIAL], no blockers (F1-F6). F1, F2, F4, F5 and F6 are fixed in a714ebfc5. F3, a commit-message overstatement, is corrected in a714ebfc5's message and in the PR body.
+- APKs built from d2e11ed6e. The lock is 2739691756694A9C...54E6, the same as S2a.
 
   | APK | sha256 | lib | release-absence | dyn-syms |
   |---|---|---|---|---|
-  | PR (pure release) | E517EFD6...D9020A | 82200506...EC913 | OK release | both exports present |
-  | RS (`-Measure`, no Rust measure feature) | A1A1E2B3...E717FE | 93BEF4DF...694968 | OK release | both exports present |
+  | PR (pure release) | 9935C146...D3C4 | CFD97CB0...3732 | OK release | both exports present |
+  | RS (`-Measure`, no Rust measure feature) | AEC51ADB...4801 | E83BE670...DEB6 | OK release | both exports present |
 
-- Device rows, Note 9 phone 1, lease r1709-n9f (result `%TEMP%\risu-b715\r1709\device\s2a\result-s2a.md`):
-  - DV-a1 (PR, debuggable=False): the probe frame got ack -3 with its own seq. A 1 MiB stage plus `stage_commit_chunk` read back exactly.
-  - DV-a2 (3 runs): after a reload, the old-id commit got exactly "no staged chunk for this write id and offset", with no file, no temp and the same pid, at about 26 s.
-  - DV-a3 (2 runs): after an abort, a late commit got the same fault.
-  - DV-a4: `writeStaged` 64 MiB (8 chunks, depth 2) read back exactly in 647 ms. 8 bench acks, and 0 acks in a 30 s idle window. That window is a proxy for "production posts no frames"; the static fact is that only the bench calls the stage.
+- Device rows: Note 9 phone 1, lease r1709-n9g, synthetic data. Results are in `%TEMP%\risu-b715\r1709\device\s2b-l1b`, `s2b-l2`, `s2b-l3` and `s2b-l4`; the harness is `device\scripts\run-s2b.ps1`.
+
+  | Row | Result |
+  |---|---|
+  | DV-b1 (PR build) | Probe posted and acked (-3) on the pure release build. The UI write is not run (MC-10284). |
+  | DV-b2 | pass |
+  | DV-b3 R-S1 | 3/3 V0 |
+  | DV-b4 R-S3 | 3/3 V1 |
+  | DV-b5 R-S2-last | 3/3 |
+  | DV-b6 R-S4 | 3/3: V0, the old commit refused with the exact text, same pid |
+  | DV-b7 R-S5 | 3/3 |
+  | DV-b8 R-S6 | 2/2: rejects, the late commit is refused with the exact text, no temp, V0 |
+  | DV-b9 | latch on the fault; the next write has 0 frames and is exact; `on` after a reload |
+  | DV-b10 | a refused finalKey rejects; the probe stays `on`; the next write frames |
+  | DV-b11 | a hidden write has 0 frames and is exact |
+  | DV-b12 | 3/3: HOME after 35-47 of 64 frames, one switch, 0 frames after the hide, exact, `on` |
+  | DV-b13 | diagnostic: 0 hits in 10 (MC-10159) |
+  | DV-b14 | controls pass (base64-loop fallback, see below) |
+  | DV-b15 | soft: binary 110-124 MiB/s against base64 25-26 MiB/s for 256 MiB; longest rAF gap about 200-234 ms against 518-702 ms |
+  | DV-b16 | NOT RUN (diagnostic; no caller class can be driven from CDP) |
+  | DV-b17 | pass, 2/2: 4 x 32 MiB + 64 MiB concurrent, all exact |
 
 ## Incidents
 
-- During S2a coding, the coder's relative-path PowerShell edit changed the main checkout's `src-tauri/src/lib.rs`. The coder reverted it, and `git hash-object` equals the HEAD blob.
-- Lost lease tokens. r1709-n9a earlier, then r1709-n9e (phone 2, granted 2026-12-11T01:25Z): the token file was not on disk after the acquire, so the lease stayed stranded until its TTL ran out. Fix used since: write the token with `[IO.File]::WriteAllText`, verify it, and only then acquire.
+- Three harness defects were found by the rows and fixed in scratch; none is a product defect:
+  - a dot-sourced helper overwrote the driver's port, serial and lease parameters, so the first runner stopped on port 6271;
+  - `measure_stage_status` does not exist without the Rust measure feature (b8, b6);
+  - the frame count assumed 8 MiB frames, which was wrong for 4 MiB frames: b4's first kill landed mid-write and correctly read V0, and b12's mid-write check was wrong.
+- A stale token of the already released lease r1709-n9f was printed to the session transcript while a dispatch file was edited. There was no exposure outside the transcript.
 
-## Known limitations
+## Known limitations and leftovers
 
-- K3: an orphan stage of up to 64 MiB stays until the next put after 60 s or a page load. This now applies in release.
-- K4: CI does not build Android, JNI, Kotlin or `measure`.
-- G2-2: `rust-check.yml` does not trigger on `src/ts/android/stageContract.json`. This fails closed, and S3 edits Rust in the same PR.
-- `StageBridgeTest.kt` keeps "measurement-only" wording and was not run (the Kotlin diff is comments only).
-- R8 keep rules are inherited, and DV-a1's ack shows they hold.
+- Owed device rows:
+  - DV-b1's UI-driven write of 4 MiB or more, with data present after a restart, on a release install (MC-10284);
+  - DV-b16, the frames per caller class.
+- DV-b14's controls ran on the base64-loop fallback, because the `__TAURI_INTERNALS__.invoke` wrapper could not be installed. They exercise the base64 transport, not the production writer's latched path.
+- K1/K1b: the hide-rule residuals; stage F (#1726) removes them.
+- K3: orphans last up to about 70 s, bounded by the caps.
+- K4: CI is blind to Android and `measure`.
+- K13: a seq-0'd frame costs its writer one ack timeout.
+- F5: `trackDisk`'s settled promise can reject only if a MEASURE observer hook throws. The comment says so.
+- F6 is fixed. G2-2 from S2a still applies: `rust-check.yml` does not trigger on `stageContract.json`.
 
-## Next stage (S2b, page production writer)
+## Next stage (S3, asset batch staged commit)
 
-- Start from plan r4a (`%TEMP%\risu-b715\r1709\plan\plan-r4a.md`, sha256 9C838DF36D40506D9ACBF642082A76D7D4603E54ACE7F112CA3FF217B18D8C5E; Gate 1 round 4 result 667224EE...), only after this PR merges.
-- Route contract RC-1..RC-9 and budget contract BC-1..BC-6; tests B-*, MP52..MP62, the B-LA guard.
-- Then S3 (batch routes) and S4/DV-s4 (the store2 bridge-share measurement for MC-10207, before the store2 batch stage is built).
+- Start from plan r4a S3 (and r3/r2 by reference): rows C-1..C-6, MS1..MS13, DV-c1..c5. The S3 PR touches Rust (`asset_batch.rs`, lib.rs), so G2-2 can be closed in the same PR.
+- Then S4/DV-s4, the store2 bridge-share measurement for MC-10207, and ask the maintainer before any store2 batch stage.
+- The device harness for S3 can reuse `run-s2b.ps1`. Keep the parameter-capture fix and 4 MiB frame counting.
 - Ask the maintainer before starting the next stage (MC-3621).
