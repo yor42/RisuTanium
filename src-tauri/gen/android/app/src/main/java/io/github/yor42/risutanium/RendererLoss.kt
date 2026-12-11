@@ -100,6 +100,14 @@ interface RendererLossEffects {
   fun logOutcome(durable: Boolean, ok: Boolean, relaunchCalled: Boolean)
   fun warn(step: String, error: Exception)
   fun persist(value: String, crashLoop: Boolean): Boolean
+  fun recordLoss(
+    didCrash: Boolean,
+    action: RendererLossAction?,
+    crashLoop: Boolean?,
+    foreground: Boolean?,
+    durable: Boolean,
+    okBefore: Boolean
+  )
   fun stopKeepAlive()
   fun relaunch()
   fun exitProcess()
@@ -126,12 +134,29 @@ fun runRendererLoss(isLiveView: Boolean, didCrash: Boolean, fx: RendererLossEffe
     }
 
     var decision: RendererLossDecision? = null
-    step("decide") { decision = decideRendererLoss(fx.load(), fx.foreground(), fx.now()) }
+    var foregroundSeen: Boolean? = null
+    step("decide") {
+      val stored = fx.load()
+      val foreground = fx.foreground()
+      foregroundSeen = foreground
+      decision = decideRendererLoss(stored, foreground, fx.now())
+    }
     val chosen = decision
     step("log") { fx.log(chosen?.action, didCrash) }
     var durable = false
     if (chosen != null) {
       step("persist") { durable = fx.persist(chosen.storedAfter, chosen.crashLoop) }
+    }
+    // The record is diagnostics only and is not a step: nothing it throws, an Error included, may
+    // clear `ok` or remove the relaunch. It runs after the history is persisted and before the
+    // keep-alive stop, so the row is written before the process is ended.
+    try {
+      fx.recordLoss(didCrash, chosen?.action, chosen?.crashLoop, foregroundSeen, durable, ok)
+    } catch (error: Throwable) {
+      try {
+        fx.warn("exitRecord", error as? Exception ?: RuntimeException(error))
+      } catch (_: Throwable) {
+      }
     }
     step("stopKeepAlive") { fx.stopKeepAlive() }
     var relaunchCalled = false

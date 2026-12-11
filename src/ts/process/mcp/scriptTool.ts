@@ -1,8 +1,9 @@
 import { DBState } from 'src/ts/stores.svelte'
 import { BUILT_IN_TOOL_NAMES, readScripts, sameHashedFields, scriptHash, type Script } from '../utility/workspace/scriptRecords'
 import type { ToolLoopState } from '../request/toolLoop'
-import { SCRIPT_CAPS, createScriptHost, type ScriptHost, type ScriptRunRequest } from './script/scriptHost'
+import { SCRIPT_CAPS, createScriptHost, type ScriptHost, type ScriptRunRequest, type ScriptRunResult } from './script/scriptHost'
 import { lookupScriptApproval } from './scriptApprovals'
+import { markScriptEnd, markScriptStart } from '../../android/exitMarks'
 
 /**
  * Runs one approved workspace script for a model call. It is reached only from the dispatch of `mcp.ts`, after the gate has
@@ -134,6 +135,7 @@ function unchanged(snapshot: Snapshot): boolean {
 
 async function runOnTurn(snapshot: Snapshot, signal: AbortSignal | null): Promise<ScriptCallResult> {
     if (signal?.aborted === true) {
+        markScriptEnd(0, 'stopped-unstarted')
         return { kind: 'stopped' }
     }
     const { script, workspaceId } = snapshot
@@ -145,16 +147,26 @@ async function runOnTurn(snapshot: Snapshot, signal: AbortSignal | null): Promis
     if (!unchanged(snapshot)) {
         return { kind: 'refused' }
     }
+    // The start mark is synchronous, so it sits between the re-check and the run without an await in between.
+    const call = markScriptStart()
     const request: ScriptRunRequest = {
         source: script.source,
         args: snapshot.args,
         schema: script.input,
         caps: SCRIPT_CAPS,
     }
-    const result = await scriptHostOnce().run(request, signal ?? undefined)
+    let result: ScriptRunResult
+    try {
+        result = await scriptHostOnce().run(request, signal ?? undefined)
+    } catch (error) {
+        markScriptEnd(call, 'unavailable')
+        throw error
+    }
     if (result.kind === 'ok') {
+        markScriptEnd(call, 'ran')
         return { kind: 'ran', text: result.text }
     }
+    markScriptEnd(call, result.reason)
     if (result.reason === 'stopped') {
         return { kind: 'stopped' }
     }
@@ -165,6 +177,7 @@ async function runOnTurn(snapshot: Snapshot, signal: AbortSignal | null): Promis
 export async function runScriptCall(name: string, args: unknown, toolLoop: ToolLoopState): Promise<ScriptCallResult> {
     try {
         if (toolLoop.signal?.aborted === true) {
+            markScriptEnd(0, 'stopped-unstarted')
             return { kind: 'stopped' }
         }
         if (toolLoop.workspace === undefined) {

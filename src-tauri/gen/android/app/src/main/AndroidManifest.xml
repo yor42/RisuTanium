@@ -105,6 +105,14 @@
             android:noHistory="true"
             android:exported="true" />
 
+        <!-- The crash record view, opened by the launcher shortcut. Not exported: the launcher starts it by publisher identity. Keep it self-closing: the build inserts the generated file intent-filters before every closing activity tag. -->
+        <activity
+            android:name=".ExitRecordActivity"
+            android:label="@string/exit_record_title"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:exported="false" />
+
         <service
             android:name=".KeepAliveService"
             android:exported="false"

@@ -199,6 +199,7 @@ class RendererLossTest {
     val events = mutableListOf<String>()
     val outcomes = mutableListOf<String>()
     val logged = mutableListOf<String>()
+    val recorded = mutableListOf<String>()
     val prefs = FakePrefs(true)
 
     private fun record(name: String) {
@@ -223,6 +224,17 @@ class RendererLossTest {
       val committed = persistLossTimes(prefs, value, crashLoop)
       if (persistResult) stored = value
       return persistResult && committed
+    }
+    override fun recordLoss(
+      didCrash: Boolean,
+      action: RendererLossAction?,
+      crashLoop: Boolean?,
+      foreground: Boolean?,
+      durable: Boolean,
+      okBefore: Boolean
+    ) {
+      record("xr")
+      recorded.add("$didCrash/$action/$crashLoop/$foreground/$durable/$okBefore")
     }
     override fun stopKeepAlive() { record("stop") }
     override fun relaunch() { record("relaunch") }
@@ -363,6 +375,43 @@ class RendererLossTest {
     val fx = FakeEffects(throwing = mutableMapOf("stop" to StackOverflowError()))
     assertThrows(StackOverflowError::class.java) { runRendererLoss(true, true, fx) }
     assertEquals(listOf("persist", "stop", "exit"), fx.effects())
+  }
+
+  private fun FakeEffects.withRecord() = events.filter { it in effectNames || it == "xr" }
+
+  @Test
+  fun theLossIsRecordedAfterThePersistAndBeforeTheStopRelaunchAndExit() {
+    val fx = FakeEffects()
+    runRendererLoss(true, true, fx)
+    assertEquals(listOf("persist", "xr", "stop", "relaunch", "exit"), fx.withRecord())
+    assertEquals(listOf("true/RELAUNCH/false/true/true/true"), fx.recorded)
+  }
+
+  @Test
+  fun aRecordThatThrowsAnExceptionKeepsTheRelaunchAndIsWarnedAbout() {
+    val fx = FakeEffects(throwing = mutableMapOf("xr" to boom))
+    runRendererLoss(true, true, fx)
+    assertEquals(listOf("persist", "stop", "relaunch", "exit"), fx.effects())
+    assertEquals(listOf("durable=true ok=true relaunch=true"), fx.outcomes)
+    assertTrue(fx.events.contains("warn"))
+  }
+
+  @Test
+  fun aRecordThatThrowsAnErrorAndAWarningThatDoesToo() {
+    for (error in listOf<Throwable>(StackOverflowError(), ExceptionInInitializerError())) {
+      val fx = FakeEffects(throwing = mutableMapOf("xr" to error, "warn" to StackOverflowError()))
+      runRendererLoss(true, true, fx)
+      assertEquals(listOf("persist", "stop", "relaunch", "exit"), fx.effects())
+      assertEquals(listOf("durable=true ok=true relaunch=true"), fx.outcomes)
+    }
+  }
+
+  @Test
+  fun aFailedDecisionStillRecordsWithUnknownValuesAndDoesNotRelaunch() {
+    val fx = FakeEffects(throwing = mutableMapOf("load" to boom))
+    runRendererLoss(true, true, fx)
+    assertEquals(listOf("xr", "stop", "exit"), fx.withRecord())
+    assertEquals(listOf("true/null/null/null/false/false"), fx.recorded)
   }
 
   // ---- persistLossTimes ----
