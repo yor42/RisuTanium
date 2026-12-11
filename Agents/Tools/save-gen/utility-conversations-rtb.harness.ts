@@ -300,6 +300,8 @@ async function build(tier: string): Promise<Built> {
 
     const database = JSON.parse(JSON.stringify(buildSmall(1))) as Obj
     database.archiveCharacters = false
+    // Without it the restored app opens on the first-run Welcome steps instead of home.
+    database.didFirstSetup = true
     database.utilityConversations = JSON.parse(JSON.stringify(conversations))
     if (limits !== null) {
         database.utilityHistoryLimits = { ...limits } satisfies UtilityHistoryLimits
