@@ -21,15 +21,21 @@ import java.util.zip.CRC32
 const val RING_MARKS = "marks"
 const val RING_LOSSES = "losses"
 const val RING_EXITS = "exits"
+const val RING_STALLS = "stalls"
 const val MARKS_CAP = 200
 const val LOSSES_CAP = 50
 const val EXITS_CAP = 20
+const val STALLS_CAP = 20
 const val EXIT_PROC_CAP = 64
 const val EXIT_DESC_CAP = 160
 
 // A file of a known ring name with the right header is read only up to this size; a bigger one is
 // not ours and is kept aside whole.
 const val RING_FILE_MAX_BYTES = 1 shl 20
+
+// Stall kinds: the codes a stall line stores. Any other code still reads and renders as "kind<k>".
+const val STALL_KIND_UNRESPONSIVE = 0
+const val STALL_KIND_RESPONSIVE = 1
 
 const val MARK_KIND_START = 0
 const val MARK_KIND_STOPPED_UNSTARTED = 8
@@ -105,6 +111,24 @@ data class LossInput(
   val thr: Long?
 )
 
+// One renderer-unresponsive episode event: `k` is a stall kind code, `n` the reports the episode
+// had raised when it was written (1 at the first report, the episode's total when responsive again).
+data class ExitStall(
+  val t: Long,
+  val e: Long,
+  val p: Int,
+  val k: Int,
+  val n: Int
+)
+
+// What a stall event carries before the store adds its process ordinal.
+data class StallInput(
+  val t: Long,
+  val e: Long,
+  val k: Int,
+  val n: Int
+)
+
 class ValidMark(val c: Int, val k: Int, val u: Long?, val l: Long?)
 
 enum class HeaderState { OK, PREFIX, UNKNOWN }
@@ -128,7 +152,8 @@ class ExitRecordSnapshot(
   val damaged: Map<String, Int>,
   val torn: Map<String, Int>,
   val kept: List<String>,
-  val disabled: Map<String, String>
+  val disabled: Map<String, String>,
+  val stalls: List<ExitStall> = emptyList()
 )
 
 // Marks pass through this bucket under the store's lock, one instance per process: a full bucket
@@ -298,6 +323,12 @@ object ExitRecordFormat {
       loop = f.boolOrNull("loop"), fg = f.boolOrNull("fg"), dur = f.bool("dur"), okb = f.bool("okb"),
       av = f.longOrNull("av"), tot = f.longOrNull("tot"), thr = f.longOrNull("thr"), md = f.int("md")
     )
+  }
+
+  fun encodeStall(x: ExitStall): String = "t=${x.t} e=${x.e} p=${x.p} k=${x.k} n=${x.n}"
+
+  fun parseStall(payload: String): ExitStall? = build(payload) { f ->
+    ExitStall(t = f.long("t"), e = f.long("e"), p = f.int("p"), k = f.int("k"), n = f.int("n"))
   }
 
   fun encodeExit(x: ExitRow): String =
@@ -506,6 +537,18 @@ object ExitRecordFormat {
         .append(derivedLine(x, snap.marks)).append('\n')
     }
 
+    out.append('\n').append("renderer unresponsive (${snap.stalls.size}):\n")
+    for (s in snap.stalls.sortedWith(compareBy<ExitStall>({ -it.p }, { -it.e }))) {
+      out.append("  ${time(s.t)} p=${s.p} ")
+        .append(
+          when (s.k) {
+            STALL_KIND_UNRESPONSIVE -> "unresponsive"
+            STALL_KIND_RESPONSIVE -> "responsive again, ${s.n} ${if (s.n == 1) "report" else "reports"}"
+            else -> "kind${s.k}"
+          }
+        ).append('\n')
+    }
+
     out.append('\n').append("marks (${snap.marks.size}):\n")
     for (m in snap.marks.sortedWith(compareBy<ExitMark>({ -it.p }, { -it.s }))) {
       out.append("  ${time(m.t)} p=${m.p} s=${m.s} call=${m.c} ${kindName(m.k)} heap=${m.u ?: "-"}/${m.l ?: "-"}")
@@ -519,7 +562,7 @@ object ExitRecordFormat {
     }
 
     out.append('\n').append("damaged and torn lines:\n")
-    for (ring in listOf(RING_MARKS, RING_LOSSES, RING_EXITS)) {
+    for (ring in listOf(RING_MARKS, RING_LOSSES, RING_EXITS, RING_STALLS)) {
       out.append("  $ring damaged=${snap.damaged[ring] ?: 0} torn=${snap.torn[ring] ?: 0}\n")
     }
     out.append("kept files: ").append(if (snap.kept.isEmpty()) "none" else snap.kept.joinToString(", ")).append('\n')
