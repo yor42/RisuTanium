@@ -40,7 +40,7 @@ vi.mock('../../globalApi.svelte', () => ({
     },
 }))
 vi.mock('../../exportWriters', () => ({ cancelledFileState: vi.fn(), webWriterNeedsGesture: vi.fn(() => false) }))
-vi.mock('@tauri-apps/plugin-fs', () => ({ remove: vi.fn(async () => { }) }))
+vi.mock('@tauri-apps/plugin-fs', () => ({ remove: vi.fn(async () => { }), exists: vi.fn(async () => true) }))
 vi.mock('../exportDialogBusy', () => ({ openOutsideBusy: async <T>(_busy: unknown, open: () => Promise<T>) => await open() }))
 vi.mock('../exportModules', () => ({
     ExportModuleUnreadableError: class extends Error {
@@ -55,7 +55,7 @@ vi.mock('../inlayBackupExport', () => ({
 }))
 vi.mock('src/ts/platform', () => ({ get isTauri() { return platformBox.isTauri } }))
 
-import { remove } from '@tauri-apps/plugin-fs'
+import { exists, remove } from '@tauri-apps/plugin-fs'
 import { language } from 'src/lang'
 import { alertMd } from '../../alert'
 import { requestTaskCancel, resetTaskHostForTests, setTaskClockForTests, taskHostView, taskShown } from '../../alertTask.svelte'
@@ -185,8 +185,8 @@ const sampleFirst = (sampled: { view: ReturnType<typeof taskHostView> }) => asyn
 }
 
 /** A desktop output file this run touched: the shell removes it before it reports a failure. */
-function desktopFileOf(): LocalWriter {
-    return Object.assign(new LocalWriter(), { writer: new TauriWriter('out.bin') })
+function desktopFileOf(path = 'out.bin'): LocalWriter {
+    return Object.assign(new LocalWriter(), { writer: new TauriWriter(path) })
 }
 
 describe('runExport with a card (SH1-SH10)', () => {
@@ -254,6 +254,33 @@ describe('runExport with a card (SH1-SH10)', () => {
             vi.spyOn(console, 'error').mockImplementation(() => { })
             vi.mocked(remove).mockRejectedValueOnce(new Error('locked'))
             await runExport(failing(new Error('boom'), desktopFileOf()), undefined, CARD)
+            expect(taskHostView()?.failure?.detail).toBe(language.backupFailedFileKept(null))
+        })
+
+        test('(b2) a file that is not there when the remove fails is untouched, not kept', async () => {
+            vi.spyOn(console, 'error').mockImplementation(() => { })
+            vi.mocked(remove).mockRejectedValueOnce(new Error('failed to get metadata of path (os error 2)'))
+            vi.mocked(exists).mockResolvedValueOnce(false)
+            const outcome = await runExport(failing(new Error('boom'), desktopFileOf()), undefined, CARD)
+            expect(outcome).toMatchObject({ status: 'failed', file: 'untouched' })
+            expect(taskHostView()?.failure?.detail).toBe(language.backupFailedNothingWritten())
+        })
+
+        test('(b3) a file whose existence cannot be checked is kept', async () => {
+            vi.spyOn(console, 'error').mockImplementation(() => { })
+            vi.mocked(remove).mockRejectedValueOnce(new Error('locked'))
+            vi.mocked(exists).mockRejectedValueOnce(new Error('forbidden path'))
+            await runExport(failing(new Error('boom'), desktopFileOf()), undefined, CARD)
+            expect(taskHostView()?.failure?.detail).toBe(language.backupFailedFileKept(null))
+        })
+
+        test('(b4) a content:// document is kept without asking whether it exists', async () => {
+            vi.spyOn(console, 'error').mockImplementation(() => { })
+            vi.mocked(remove).mockRejectedValueOnce(new Error('refused'))
+            vi.mocked(exists).mockClear()
+            vi.mocked(exists).mockResolvedValueOnce(false)
+            await runExport(failing(new Error('boom'), desktopFileOf('content://doc/1')), undefined, CARD)
+            expect(exists).not.toHaveBeenCalled()
             expect(taskHostView()?.failure?.detail).toBe(language.backupFailedFileKept(null))
         })
 

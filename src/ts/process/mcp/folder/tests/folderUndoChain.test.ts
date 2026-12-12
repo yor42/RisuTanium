@@ -91,6 +91,28 @@ async function chosen(pre: FolderUndoPrecheck, choice: 'restore-anyway' | 'skip'
     return result
 }
 
+describe('the reply undo is offered only when a step of the reply is undoable', () => {
+    test('a reply whose only step is a delete with no kept copy has no reply undo', async () => {
+        const rootKey = await folderRootKey(rig.canon)
+        putIndex(rig.store, [entryOf({ op: 'delete', rel: 'big.txt', rootKey, preKey: null })])
+        expect(await replyUndoAvailable('ws1', rig.canon, 'r1')).toBe(false)
+    })
+
+    test('a reply whose only step has a copy the store cannot read has no reply undo', async () => {
+        const rootKey = await folderRootKey(rig.canon)
+        putIndex(rig.store, [entryOf({ op: 'delete', rel: 'a.md', rootKey, preKey: `${FOLDER_UNDO_BLOB_PREFIX}missing`, preHash: sha('v0') })])
+        expect(await replyUndoAvailable('ws1', rig.canon, 'r1')).toBe(false)
+    })
+
+    test('a no-copy delete next to a restorable edit keeps the reply undo', async () => {
+        const rootKey = await folderRootKey(rig.canon)
+        const kept = entryOf({ op: 'replace', rel: 'a.md', rootKey, preKey: `${FOLDER_UNDO_BLOB_PREFIX}kept`, preHash: sha('v0'), postHash: sha('v1') })
+        rig.store.files.set(kept.preKey as string, enc('v0'))
+        putIndex(rig.store, [kept, entryOf({ op: 'delete', rel: 'big.txt', rootKey, preKey: null })])
+        expect(await replyUndoAvailable('ws1', rig.canon, 'r1')).toBe(true)
+    })
+})
+
 describe('an over-limit current content on a plain undo (J12)', () => {
     test('a matching over-limit file proceeds without a copy and names the path', async () => {
         // The write path refuses a body this large, so the matching file is seeded: the user's own big file is the step's result.
