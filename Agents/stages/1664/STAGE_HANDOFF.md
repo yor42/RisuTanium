@@ -1,4 +1,4 @@
-# #1664 stage handoff: measurement done, build approved, plan in progress (2026-12-12)
+# #1664 stage handoff: implemented, Gate 2 passed, Note 9 row passed, PR #1951 open (2026-12-12)
 
 ## Completed
 
@@ -47,10 +47,53 @@
 - The reproducers fail on `b90a6cef1`, and the plan's mutants are killed, except M21, which the plan classes as equivalent. The reports are in `%TEMP%\risu-b715\1664\` (`impl.md`, `remed1.md`).
 - D1 (PC): the walk costs 0.22× the single clone on uniform data and 0.42× on skewed data.
 
-## In progress
+## Note 9 device row (PLAN.md section 6), 2026-12-12
 
-- The Note 9 device row (PLAN.md section 6): MEASURE builds of the base and the fix, on the uniform and the skewed library.
+**Setup**
+- Builds:
+  - MEASURE release (`VITE_RISU_MEASURE=1`) of the base `b90a6cef1`, unsigned sha256 `F9564F0A…D6B31`;
+  - the fix `2fecdd8e6`, unsigned `03A491BD…2F95B`.
+  - Both were re-signed with the test key. The source diff ignoring CR was empty for both.
+- Devices: the base ran on Note 9 phone 1, the fix on phone 2; same model, WebView 156.0.8078.47, Wi-Fi off.
+- Data: synthetic libraries of 500 characters, imported through the app.
+  - Uniform: 13.9 MiB; largest character 0.31 MiB.
+  - Skewed: 13.9 MiB, with one character holding a 6.9 MiB chat.
+- Plugin: a synthetic V3 plugin calls each getter 5 times, plus two concurrent `getDatabase` calls.
+- Raw runs: `%TEMP%\risu-b715\1664\dev3-base\result.md` and `dev3-fix\result.md` (not committed).
+
+**Binding: pass**
+- Every result hash, key count and item count on the fix equals the base, for all getters on both libraries.
+- Every call resolved, with no error lines.
+- Unloading the plugin about 300 ms into a split `getDatabase` gave no `Malformed`, `Uncaught` or unhandled line.
+- Sending the app to the background (HOME) during a split transfer and returning: all five calls resolved with the base hash.
+
+**Soft bars (MC-7895)**
+
+Worst host frame gap during the call (rAF), base → fix:
+
+| Getter | Uniform | Skewed |
+|---|---|---|
+| `getDatabase` ×5 | 853 → 234 ms | 752 → 200 ms |
+| `getCharacterFromIndex` | small, not split | 200 → 100 ms |
+| `getChatFromIndex` | small, not split | 200 → 84 ms |
+| two concurrent `getDatabase` | 772 → 217 ms | 384 → 167 ms |
+
+- The remaining `getDatabase` gap is mostly the host copy: `snapshotMs` 93–229 ms, kept as one task by MC-11271. The delivery-only gap is not separated from it. The base's long tasks were 500–840 ms, the fix's at most 162 ms apart from the first copy.
+- `resultPlanMs` against the copy:
+  - uniform: 6.5–21.8 ms against 115–229 ms, about 5–10 %;
+  - skewed: 6–29 ms against 93–171 ms. Median about 8 %; one call reached 27 %.
+- Peak `JSHeapUsedSize` for two concurrent `getDatabase` calls:
+  - uniform: +37 MiB on the fix (base flat at about 149 MiB, with a GC in between);
+  - skewed: +44 MiB on the base, +46 MiB on the fix.
+  - Neither build uses more than the other.
+- The whole `getDatabase` call is now at worst about 0.23 s on the Note 9, not the expected 0.5 s. The base's single long task was the copy and the plugin frame's read together.
+
+**Deviations**
+- The base used `getChatFromIndex` for the unload test, the fix used `getDatabase`. The unload toggle landed 579 ms after the call on the base and 300 ms on the fix, not 150 ms.
+- The base's HOME key came 1.9 s after the tap, the fix's 0.65 s.
+- Files went in through the in-page File route: the guard's file-chooser verb hit `NotReadableError` on a cleared app.
 
 ## Unresolved
 
-- The host copy of `getDatabase` (about 0.4–0.5 s on the Note 9, #1660) stays one task by MC-11271.
+- The host copy of `getDatabase` (about 0.1–0.23 s per call on this run) stays one task by MC-11271.
+- Auto-fix could not be turned on from this session: the repository is not attached to the session's PR-activity tool. Lane A or the maintainer turns it on.
