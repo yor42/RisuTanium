@@ -11,6 +11,7 @@
  */
 import { describe, test, expect } from 'vitest'
 import {
+    GPT5MaxParameters,
     GPT5XHighParameters,
     ClaudeParameters,
     LLMFlags,
@@ -714,6 +715,16 @@ describe('buildAddedModel', () => {
         expect(buildAddedModel('openai', 'gpt-9').flags).toEqual(OPENAI_FLAGS)
         expect(buildAddedModel('openai', 'gpt-9').parameters).toEqual(GPT5XHighParameters)
         expect(GPT5XHighParameters).toEqual(sharedBefore)
+    })
+
+    test('(F) added gpt-5.6 ids get Max effort on both OpenAI variants, other ids stay XHigh', () => {
+        for (const id of ['gpt-5.6', 'gpt-5.6-sol', 'gpt-5.6-luna']) {
+            expect(buildAddedModel('openai', id).parameters).toEqual(GPT5MaxParameters)
+            expect(buildAddedModel('openai', id, undefined, 'response-api').parameters).toEqual(GPT5MaxParameters)
+        }
+        for (const id of ['gpt-5.5', 'gpt-5.60', 'gpt-5x6']) {
+            expect(buildAddedModel('openai', id).parameters).toEqual(GPT5XHighParameters)
+        }
     })
 
     test('(F) the display name is cleaned and the internalID is only the id', () => {

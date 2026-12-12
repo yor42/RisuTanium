@@ -1,5 +1,6 @@
 import {
     ClaudeParameters,
+    GPT5MaxParameters,
     GPT5XHighParameters,
     LLMFlags,
     LLMFormat,
@@ -415,6 +416,8 @@ export function buildAddedModel(family: AddedFamily, id: string, displayName?: s
             tokenizer: LLMTokenizer.Claude,
         }
     }
+    // The built-in gpt-5.6 family accepts the Max effort (4); an added one must too.
+    const openaiParameters = /^gpt-5\.6(?:-|$)/i.test(id) ? GPT5MaxParameters : GPT5XHighParameters
     const flags = [LLMFlags.hasStreaming, LLMFlags.OAICompletionTokens, LLMFlags.hasFullSystemPrompt, LLMFlags.hasImageInput, LLMFlags.DeveloperRole]
     if (variant === 'response-api') {
         return {
@@ -426,7 +429,7 @@ export function buildAddedModel(family: AddedFamily, id: string, displayName?: s
             provider: LLMProvider.OpenAI,
             format: LLMFormat.OpenAIResponseAPI,
             flags: [...flags, LLMFlags.hasPrefill],
-            parameters: [...GPT5XHighParameters],
+            parameters: [...openaiParameters],
             tokenizer: LLMTokenizer.tiktokenO200Base,
         }
     }
@@ -439,7 +442,7 @@ export function buildAddedModel(family: AddedFamily, id: string, displayName?: s
         provider: LLMProvider.OpenAI,
         format: LLMFormat.OpenAICompatible,
         flags,
-        parameters: [...GPT5XHighParameters],
+        parameters: [...openaiParameters],
         tokenizer: LLMTokenizer.tiktokenO200Base,
     }
 }
