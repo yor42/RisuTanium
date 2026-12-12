@@ -9,6 +9,14 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 
 const getEmotion = vi.hoisted(() => vi.fn())
 vi.mock('../../ts/util', () => ({ getEmotion }))
+vi.mock('../../ts/stores.svelte', async () => {
+    const { writable } = await import('svelte/store')
+    return {
+        DBState: { db: {} },
+        CharEmotion: writable({}),
+        ViewBoxsize: writable({ width: 192, height: 192 }),
+    }
+})
 vi.mock('../../ts/media/charImageLookups', () => ({ useCharImageLookups: () => ({}) }))
 vi.mock('./TransitionImage.svelte', () => ({ default: () => ({}) }))
 
@@ -48,6 +56,11 @@ describe('ResizeBox frame', () => {
 
     test('RB2 an empty result renders no frame', async () => {
         const target = await render([])
+        expect(target.querySelector('.box')).toBeNull()
+    })
+
+    test('RB4 a marker with only empty image entries renders no frame', async () => {
+        const target = await render(['normal', ''])
         expect(target.querySelector('.box')).toBeNull()
     })
 

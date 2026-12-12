@@ -17,7 +17,7 @@
     $effect(() => {
         const request = emotion;
         let current = true;
-        request.then((result) => { if (current) hasImage = result.length > 1 }, () => { if (current) hasImage = false });
+        request.then((result) => { if (current) hasImage = result.slice(1).some((image) => image.length > 0) }, () => { if (current) hasImage = false });
         return () => { current = false };
     });
     let isResizing = false;
