@@ -36,6 +36,8 @@ class ExitRecordWorkerTest {
     var markFault: Throwable? = null
     var lossFault: Throwable? = null
     var snapshotFault: Throwable? = null
+    var stallFault: Throwable? = null
+    val stalls = CopyOnWriteArrayList<StallInput>()
     val ingested = CopyOnWriteArrayList<List<ExitRow>>()
     val marks = CopyOnWriteArrayList<Int>()
     val modes = CopyOnWriteArrayList<BridgeMode?>()
@@ -56,6 +58,11 @@ class ExitRecordWorkerTest {
     override fun appendLoss(input: LossInput) {
       lossFault?.let { throw it }
       losses.add(input.t)
+    }
+
+    override fun appendStall(input: StallInput) {
+      stallFault?.let { throw it }
+      stalls.add(input)
     }
 
     override fun snapshot(): ExitRecordSnapshot {
@@ -211,5 +218,56 @@ class ExitRecordWorkerTest {
     worker.mark(1, 1, 1, 0, 1.0, 1.0, BridgeMode.LEGACY)
     worker.mark(2, 2, 1, 1, 1.0, 1.0, null)
     assertEquals(listOf<BridgeMode?>(BridgeMode.LEGACY, null), sink.modes.toList())
+  }
+
+  // ---- stalls ----
+
+  private val stallInput = StallInput(t = 1L, e = 2L, k = 0, n = 1)
+
+  @Test
+  fun aStallIsWrittenByTheExecutorNotOnTheCallersThread() {
+    val queued = ArrayList<Runnable>()
+    val sink = FakeSink()
+    val worker = ExitRecordWorker({ queued.add(it) }, sink) { _, _ -> }
+    worker.stall(stallInput)
+    assertTrue(sink.stalls.isEmpty())
+    assertEquals(1, queued.size)
+    queued.single().run()
+    assertEquals(listOf(stallInput), sink.stalls.toList())
+  }
+
+  @Test
+  fun aStallSinkFaultFailsTheRecordWithoutReachingTheCallerOrTheExecutor() {
+    val sink = FakeSink().also { it.stallFault = StackOverflowError() }
+    val worker = ExitRecordWorker(executor, sink) { _, _ -> }
+    worker.stall(stallInput)
+    drain()
+    assertTrue(uncaught.isEmpty())
+    assertEquals("StackOverflowError", worker.failedClass())
+  }
+
+  @Test
+  fun aStallIsDroppedOnceTheRecordHasFailedEvenIfItWasPostedBefore() {
+    val queued = ArrayList<Runnable>()
+    val sink = FakeSink()
+    val worker = ExitRecordWorker({ queued.add(it) }, sink) { _, _ -> }
+    worker.stall(stallInput)
+    sink.markFault = IllegalStateException("x")
+    worker.mark(1, 1, 1, 0, 1.0, 1.0, null)
+    assertEquals("IllegalStateException", worker.failedClass())
+    queued.single().run()
+    assertTrue(sink.stalls.isEmpty())
+    worker.stall(stallInput)
+    assertEquals(1, queued.size)
+  }
+
+  @Test
+  fun aRejectedStallPostIsContained() {
+    executor.shutdownNow()
+    val sink = FakeSink()
+    val worker = ExitRecordWorker(executor, sink) { _, _ -> }
+    worker.stall(stallInput)
+    assertTrue(sink.stalls.isEmpty())
+    assertEquals("RejectedExecutionException", worker.failedClass())
   }
 }

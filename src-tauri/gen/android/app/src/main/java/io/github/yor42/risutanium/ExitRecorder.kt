@@ -113,6 +113,18 @@ object ExitRecorder {
     }
   }
 
+  // The caller reads both clocks; a no-op before startProcess. The write happens on the worker's thread.
+  fun stall(kind: Int, reports: Int) {
+    try {
+      worker?.stall(StallInput(System.currentTimeMillis(), SystemClock.elapsedRealtime(), kind, reports))
+    } catch (error: Throwable) {
+      try {
+        Log.w(TAG, "stall not recorded", error)
+      } catch (_: Throwable) {
+      }
+    }
+  }
+
   // Delivers the view text on the worker's thread; always delivers something.
   fun render(header: String, tz: TimeZone, deliver: (String) -> Unit) {
     try {

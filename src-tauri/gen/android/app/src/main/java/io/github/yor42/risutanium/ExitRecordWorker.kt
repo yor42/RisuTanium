@@ -115,4 +115,24 @@ class ExitRecordWorker(
       fail("loss", error)
     }
   }
+
+  // Stall callbacks arrive on the main thread, so the write is posted to the executor; no file I/O
+  // runs on the caller's thread.
+  fun stall(input: StallInput) {
+    if (failure != null) return
+    try {
+      executor.execute { runStall(input) }
+    } catch (error: Throwable) {
+      fail("stall post", error)
+    }
+  }
+
+  private fun runStall(input: StallInput) {
+    if (failure != null) return
+    try {
+      sink.appendStall(input)
+    } catch (error: Throwable) {
+      fail("stall", error)
+    }
+  }
 }

@@ -54,7 +54,9 @@ class ExitRecordStoreTest {
     )
   )
 
-  private fun row(t: Long, pid: Int = 1) = ExitRow(t, pid, 3, 0, 100, "proc", "desc")
+  private fun stall(store: ExitRecordSink, i: Int) = store.appendStall(StallInput(i * 1_000L, i.toLong(), 0, 1))
+
+  private fun row(t: Long, pid: Int = 1) =ExitRow(t, pid, 3, 0, 100, "proc", "desc")
 
   private fun lineCount(name: String): Int = file(name).readBytes().count { it == '\n'.code.toByte() } - 1
 
@@ -334,6 +336,8 @@ class ExitRecordStoreTest {
     syncs.clear()
     mark(s, 1)
     assertTrue(syncs.isEmpty())
+    stall(s, 1)
+    assertTrue(syncs.isEmpty())
     s.ingestExits(listOf(row(1), row(2), row(3)))
     assertEquals(listOf("exits.cur"), syncs)
     syncs.clear()
@@ -583,8 +587,9 @@ class ExitRecordStoreTest {
     loss(s, 5L)
     mark(s, 2)
     s.ingestExits(listOf(row(1)))
+    s.appendStall(StallInput(1L, 1L, 0, 1))
     val snap = s.snapshot()
-    assertEquals(setOf("marks", "losses", "exits"), snap.disabled.keys)
+    assertEquals(setOf("marks", "losses", "exits", "stalls"), snap.disabled.keys)
     assertEquals("open scan failed (IOException)", snap.disabled["losses"])
     assertEquals(before, dir.list()!!.sorted())
     assertTrue(file("marks.cur").isDirectory)
@@ -610,7 +615,7 @@ class ExitRecordStoreTest {
     val blocker = File(temp.root, "exit-record")
     blocker.writeBytes(byteArrayOf(1))
     val snap = store().snapshot()
-    assertEquals(3, snap.disabled.size)
+    assertEquals(4, snap.disabled.size)
     assertNotNull(snap.disabled["marks"])
   }
 
@@ -634,5 +639,167 @@ class ExitRecordStoreTest {
     val text = String(file("marks.cur").readBytes(), Charsets.UTF_8)
     assertEquals(2, Regex(" bm=").findAll(text).count())
     assertFalse(text.contains("bm=-"))
+  }
+
+  // ---- renderer stalls ----
+
+  // Lines exactly as the store writes them: the ring header, then encodeLine of the payload.
+  private fun stallsFile(vararg payloads: String): ByteArray =
+    payloads.fold(ExitRecordFormat.headerBytes("stalls")) { acc, p -> acc + ExitRecordFormat.encodeLine(p) }
+
+  private val utc = java.util.TimeZone.getTimeZone("UTC")
+
+  private fun viewOf(s: ExitRecordSink): String =
+    ExitRecordFormat.render("HEAD", utc, s.snapshot(), ExitsStatus.Ok())
+
+  @Test
+  fun stallLinesOfAFolderShowInTheViewNewestFirstWithTheirKinds() {
+    dir.mkdirs()
+    file("stalls.cur").writeBytes(
+      stallsFile("t=100 e=50 p=1 k=0 n=1", "t=1000 e=500 p=2 k=0 n=1", "t=5000 e=4500 p=2 k=1 n=3")
+    )
+    val text = viewOf(store())
+    assertTrue(text, text.contains("renderer unresponsive (3):"))
+    val again = text.indexOf("p=2 responsive again, 3 reports")
+    val first = text.indexOf("p=2 unresponsive")
+    val older = text.indexOf("p=1 unresponsive")
+    assertTrue(text, again >= 0 && first > again && older > first)
+  }
+
+  @Test
+  fun aStallLineCountsTowardsTheProcessOrdinal() {
+    dir.mkdirs()
+    file("stalls.cur").writeBytes(stallsFile("t=1 e=1 p=5 k=0 n=1"))
+    assertEquals(6, store().snapshot().p)
+  }
+
+  @Test
+  fun aDamagedAndATornStallLineAreCountedBesideTheGoodOne() {
+    dir.mkdirs()
+    val good = ExitRecordFormat.encodeLine("t=1 e=1 p=1 k=0 n=1")
+    val bad = ExitRecordFormat.encodeLine("t=2 e=2 p=1 k=1 n=1").also { it[it.size - 3] = (it[it.size - 3].toInt() xor 1).toByte() }
+    val torn = ExitRecordFormat.encodeLine("t=3 e=3 p=1 k=1 n=1").let { it.copyOf(it.size - 4) }
+    file("stalls.cur").writeBytes(ExitRecordFormat.headerBytes("stalls") + good + bad + torn)
+    val s = store()
+    val text = viewOf(s)
+    assertTrue(text, text.contains("renderer unresponsive (1):"))
+    assertTrue(text, text.contains("stalls damaged=1 torn=1"))
+    assertEquals(1, s.snapshot().stalls.size)
+  }
+
+  @Test
+  fun aStallFileWithAnUnknownHeaderIsKeptByteIdenticalAndTheRingStartsFresh() {
+    dir.mkdirs()
+    val alien = "RTXR9 stalls\nsomething else\n".toByteArray()
+    file("stalls.cur").writeBytes(alien)
+    val snap = store().snapshot()
+    assertEquals(listOf("stalls.cur.1000"), snap.kept)
+    assertArrayEquals(alien, File(dir, "kept/stalls.cur.1000").readBytes())
+    assertTrue(snap.disabled.isEmpty())
+    assertArrayEquals(ExitRecordFormat.headerBytes("stalls"), file("stalls.cur").readBytes())
+  }
+
+  @Test
+  fun anOversizedStallFileIsKeptWhole() {
+    dir.mkdirs()
+    val big = ExitRecordFormat.headerBytes("stalls") + ByteArray(RING_FILE_MAX_BYTES + 1)
+    file("stalls.cur").writeBytes(big)
+    val snap = store().snapshot()
+    assertEquals(1, snap.kept.size)
+    assertEquals(big.size.toLong(), File(dir, "kept/" + snap.kept[0]).length())
+  }
+
+  @Test
+  fun aStallsNewFileWithMoreThanTheHeaderIsKeptAndOneWithOnlyAHeaderIsDeleted() {
+    dir.mkdirs()
+    val more = ExitRecordFormat.headerBytes("stalls") + "payload".toByteArray()
+    file("stalls.new").writeBytes(more)
+    val snap = store().snapshot()
+    assertEquals(listOf("stalls.new.1000"), snap.kept)
+    assertArrayEquals(more, File(dir, "kept/stalls.new.1000").readBytes())
+    assertFalse(file("stalls.new").exists())
+    assertArrayEquals(ExitRecordFormat.headerBytes("stalls"), file("stalls.cur").readBytes())
+
+    val clean = File(temp.root, "clean-record")
+    clean.mkdirs()
+    File(clean, "stalls.new").writeBytes(ExitRecordFormat.headerBytes("stalls"))
+    val other = ExitRecordStore(clean, { _, _ -> }, { f, append -> FileOutputStream(f, append) }, { 1_000L }).also { opened.add(it) }
+    assertTrue(other.snapshot().kept.isEmpty())
+    assertFalse(File(clean, "stalls.new").exists())
+  }
+
+  @Test
+  fun theStallRingKeepsAtMostTwentyLinesNewestFirstAcrossProcesses() {
+    val a = store()
+    repeat(15) { stall(a, it + 1) }
+    val ordinalA = a.snapshot().p
+    val b = nextProcess()
+    val ordinalB = b.snapshot().p
+    assertEquals(ordinalA + 1, ordinalB)
+    repeat(15) { stall(b, it + 16) }
+
+    val snap = nextProcess().snapshot()
+    assertTrue(snap.stalls.size <= STALLS_CAP)
+    val kept = snap.stalls.map { it.e }.toSet()
+    assertTrue(kept.containsAll((21L..30L).toList()))
+    assertFalse(kept.contains(1L))
+    assertTrue(snap.stalls.filter { it.e > 15L }.all { it.p == ordinalB })
+    assertTrue(snap.stalls.filter { it.e <= 15L }.all { it.p == ordinalA })
+  }
+
+  @Test
+  fun aStallIsWrittenToItsFileAndReadByTheNextProcess() {
+    val a = store()
+    a.appendStall(StallInput(t = 7_000L, e = 700L, k = 1, n = 4))
+    assertEquals(listOf(ExitStall(7_000L, 700L, a.snapshot().p, 1, 4)), a.snapshot().stalls)
+    val b = nextProcess().snapshot()
+    assertEquals(listOf(ExitStall(7_000L, 700L, 1, 1, 4)), b.stalls)
+    assertEquals(2, b.p)
+  }
+
+  @Test
+  fun aFolderWithoutStallFilesGetsAHeaderOnlyStallsFileAndItsOtherFilesStayIntact() {
+    val before = store()
+    mark(before, 1)
+    loss(before)
+    before.ingestExits(listOf(row(5)))
+    val files = listOf("marks.cur", "losses.cur", "exits.cur")
+    val bytes = files.map { file(it).readBytes() }
+    before.close()
+    file("stalls.cur").delete()
+
+    val items = nextProcess().snapshot()
+    assertEquals(1, items.marks.size)
+    assertEquals(1, items.losses.size)
+    assertEquals(1, items.exits.size)
+    assertTrue(items.stalls.isEmpty())
+    assertEquals(bytes.map { it.toList() }, files.map { file(it).readBytes().toList() })
+    assertArrayEquals(ExitRecordFormat.headerBytes("stalls"), file("stalls.cur").readBytes())
+  }
+
+  // Compatibility guard: a folder the base build wrote, with a mark line from before the bm key, reads
+  // identically and its files' bytes are unchanged by the open.
+  @Test
+  fun aFolderTheBaseBuildWroteReadsIdenticallyAndItsBytesAreUnchangedByTheOpen() {
+    val first = store()
+    mark(first, 1)
+    mark(first, 2)
+    loss(first, 3L)
+    first.ingestExits(listOf(row(5), row(6)))
+    first.close()
+    val legacy = ExitRecordFormat.encodeLine("t=1700000000000 e=4000 p=1 s=9 c=1 k=1 u=450 l=1000")
+    file("marks.cur").appendBytes(legacy)
+    val files = listOf("marks.cur", "losses.cur", "exits.cur")
+    val bytes = files.map { file(it).readBytes().toList() }
+
+    val s = nextProcess()
+    val snap = s.snapshot()
+    assertEquals(3, snap.marks.size)
+    assertEquals(1, snap.losses.size)
+    assertEquals(2, snap.exits.size)
+    assertEquals(0, snap.damaged["marks"])
+    assertEquals(bytes, files.map { file(it).readBytes().toList() })
+    s.close()
+    assertEquals(bytes, files.map { file(it).readBytes().toList() })
   }
 }
