@@ -14,7 +14,8 @@ import { isNAICharacterList } from "./naiCharacterPrompts";
 import { writeInlayImage } from "./files/inlays";
 import { multimodalsOfInlays } from "./files/inlayMultimodals";
 import type { OpenAIChat } from "./index.svelte";
-import { requestChatData, type StreamResponseChunk } from "./request/request";
+import type { StreamResponseChunk } from "./request/request";
+import { requestChatDataLazy } from "./sendChunk";
 import { v4 } from "uuid";
 import { getModuleLorebooks, getModuleTriggers } from "./modules";
 import { Mutex } from "../mutex";
@@ -903,7 +904,7 @@ export async function runScripted(code:string, arg:{
                 }
 
                 const options = parseLuaOptions(optionsStr) as { streaming?: boolean }
-                const result = await requestChatData({
+                const result = await requestChatDataLazy({
                     formated: promptbody,
                     bias: {},
                     useStreaming: options.streaming === true,
@@ -950,7 +951,7 @@ export async function runScripted(code:string, arg:{
                 if(!ScriptingLowLevelIds.has(id)){
                     return
                 }
-                const result = await requestChatData({
+                const result = await requestChatDataLazy({
                     formated: [{
                         role: 'user',
                         content: prompt
@@ -1286,7 +1287,7 @@ export async function runScripted(code:string, arg:{
                         success: false
                     })
                 }
-                const result = await requestChatData({
+                const result = await requestChatDataLazy({
                     formated: promptbody,
                     bias: {},
                     useStreaming: options.streaming === true,

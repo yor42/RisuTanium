@@ -32,8 +32,29 @@ describe('send pipeline and chat shell leave the eager module graph', () => {
             'ts/chatShell/findSession.ts',
             'ts/chatShell/scrubber.ts',
             'ts/chatShell/streamSpans.ts',
+            'ts/process/request/request.ts',
+            'ts/process/request/openAI/requests.ts',
+            'ts/process/request/anthropic.ts',
+            'ts/process/request/google.ts',
+            'ts/process/templates/chatTemplate.ts',
+            'ts/process/mcp/mcp.ts',
+            'ts/process/mcp/toolAudit.ts',
+            'ts/process/mcp/stdioSpec.ts',
+            'ts/usage/usageCapture.ts',
+            'ts/usage/usageMeter.ts',
+            'ts/process/nativeReply/ownedStream.ts',
+            'ts/process/prompt.ts',
+            'ts/process/stringlize.ts',
         ]) expect(reached).not.toContain(heavy)
-        // The lazy-load seams themselves are leaves of the entry's graph.
+        // The request chunk's importers stay eager and reach it through the lazy seam only.
+        for (const kept of [
+            'ts/process/scriptings.ts',
+            'ts/translator/translator.ts',
+            'ts/process/stableDiff.ts',
+            'ts/process/suggestionRequest.ts',
+            'ts/plugins/apiV3/v3.svelte.ts',
+        ]) expect(reached).toContain(kept)
+        // The lazy-load seams themselves stay in the entry's graph, free of the send and request pipelines.
         expect(reached).toContain('ts/process/sendChunk.ts')
         expect(reached).toContain('ts/chunkLoader.ts')
     }, 60000)

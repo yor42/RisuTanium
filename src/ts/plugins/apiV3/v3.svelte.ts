@@ -50,13 +50,12 @@ import { getLLMCache, searchLLMCache } from "src/ts/translator/translator";
 import { hasher, risuChatParser, type CbsConditions } from "src/ts/parser/parser.svelte";
 import localforage from "localforage";
 import { LLMFlags, LLMFormat, LLMProvider, LLMTokenizer, type LLMModel } from "src/ts/model/types";
-import { loadSendModule, peekSendModule } from "src/ts/process/sendChunk";
+import { loadRequestModule, loadSendModule, peekRequestModule, peekSendModule } from "src/ts/process/sendChunk";
 import { chatKeyOf, starterRefusalIn } from "src/ts/process/sendAdmission";
 import { beginWork } from "src/ts/process/chatOrigin";
 import { processScriptFull } from "src/ts/process/scripts";
 import { getModelInfo } from "src/ts/model/modellist";
 import type { ModelModeExtended } from "src/ts/process/request/shared";
-import { requestChatDataMain } from "src/ts/process/request/request";
 import { getModuleLorebooks } from "src/ts/process/modules";
 import { markPluginPanelHidden, markPluginPanelShown } from "src/ts/process/memory/busyActions";
 import { clearSupaMemoryIfEmpty, clearSupaMemoryIfEmptyIn } from "src/ts/process/memory/supaResume";
@@ -2061,6 +2060,7 @@ export const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
             staticModel?: string
             allowPlugins?: boolean
         }) => {
+            const { requestChatDataMain } = peekRequestModule() ?? await loadRequestModule()
             return requestChatDataMain({
                 formated: options.messages,
                 bias: {},

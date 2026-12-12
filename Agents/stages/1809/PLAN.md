@@ -215,3 +215,194 @@ Unchanged from round 0: the request loader in sendChunk.ts; convert v3:59, stabl
 - O6: Gate 1 round 2 may confirm that eviction honours `isWriting` (P9). If it does not, sendMain also re-runs `refuseColdSelectedChat()` in the post-load re-check, at no other cost.
 
 Scratch artifacts (outside the repo, C:/Users/yor42/AppData/Local/Temp/risu-b715/1809/): this file plan-r2.md. Round-0 scratch is unchanged.
+
+## Stage B plan (C8: request.ts and the provider modules leave the eager graph)
+
+Designer, round 0 of stage B. Base d66fd5e17 (stage A on origin/main 8b1d8c886, which includes #1808), worktree C:/Projects/RisuAI/.claude/worktrees/1809, clean. Read-only; scratch under C:/Users/yor42/AppData/Local/Temp/risu-b715/1809/. The orchestrator merges this into Agents/stages/1809/PLAN.md.
+
+### Summary
+- MEASURED (port of eagerGraphKit, b-graph.mjs): the eager graph has 1078 files and 223 package specifiers. Cutting the static edges into request.ts gives 1022 files and 217 specifiers: 56 files and 6 packages leave. Every C8 target leaves, and no other edge keeps any of them eager.
+- Exactly 6 eager value edges must change, all into request.ts: v3.svelte.ts:59, translator.ts:17, scriptings.ts:17, triggers.ts:16, stableDiff.ts:4, suggestionRequest.ts:5. Nothing new appeared since sizing.
+- Mechanism: the request loader in sendChunk.ts (`loadRequestModule`/`peekRequestModule`) plus one helper, `requestChatDataLazy`. On a warm module it calls `requestChatData` synchronously. When the load fails, it alerts once per failed attempt and resolves the request's own `fail` shape, so each Lua and trigger caller's existing failure branch handles it.
+- translator, stableDiff, suggestionRequest and v3 use the plain `peek ?? await load` pattern, each with its own defined result.
+- triggers.ts stays eager. scriptings.ts changes only its request import line and three call names (MC-11183).
+- No module-level state in the leaving set is read before first use (scan below). There is no persisted, storage, dirty-tracking or migration change.
+- Open product question O-B1 (suggestion bar: silent on a chunk failure, recommended). Everything else is settled by MC-11181 and the existing failure paths.
+
+### Requirements and scope
+- RB1: `src/main.ts` stops statically reaching ts/process/request/request.ts and the 55 other files listed in b-graph-out.txt. These include openAI/requests, anthropic, google, templates/chatTemplate (@huggingface/jinja), mcp/mcp, toolAudit, stdioSpec, usage/usageCapture, usageMeter, nativeReply/ownedStream, prompt.ts, stringlize.ts and utility/workspace/*. It also stops reaching the packages @aws-crypto/sha256-js, @huggingface/jinja, @noble/hashes/sha2.js, @smithy/protocol-http, @smithy/signature-v4 and ollama/dist/browser.mjs.
+- RB2: once loaded, behaviour is unchanged. That covers streaming, abort, retries, provider selection, request logging (globalApi.svelte.ts `addFetchLog`, which stays eager), the native path (globalApi `fetchNative`, also eager; #1899 is Rust-side only, MC-11060), Lua callbacks, triggers, the translator, stableDiff, suggestions and v3 `runLLMModel`. No code moves.
+- RB3 (MC-11181): a failed request-chunk load has a defined result at every entry and never loses typed text. The next use re-runs `import()`. There is no idle prefetch.
+- Out of scope: triggers.ts leaving the graph, cbs.ts, and the Lua files other than scriptings.ts (luaTimeCap.ts, luaWasmGlobals.ts, luaScriptCount.ts, luaMonaco.ts, luaRuntime.ts; MC-11183), the I-8 files, and en.ts or the locales (no new copy).
+
+### Approach and stages
+One step on top of stage A. Each sub-step leaves `pnpm check` green.
+1. sendChunk.ts (edit):
+   - `export type RequestModule = typeof import('./request/request')` (a type query, so no edge).
+   - `const requestLoader = createChunkLoader<RequestModule>(() => import('./request/request'))`.
+   - `loadRequestModule(report?)` and `peekRequestModule()`, mirroring the send pair.
+   - `export function createRequestCaller(loader: ChunkLoader<Pick<RequestModule,'requestChatData'>>, report: (error: unknown) => void)` returns a function with `requestChatData`'s parameters:
+     - `peek()` non-null: return `loaded.requestChatData(...args)` in the same turn (not `async`; no added await).
+     - Otherwise return `loader.load(report).then((m) => m.requestChatData(...args), (error) => ({ type: 'fail', result: asError(error).message }))`.
+     - The mapping is the second argument of `then`, so a rejection or throw of `requestChatData` itself still propagates unchanged.
+   - `export const requestChatDataLazy = createRequestCaller(requestLoader, (error) => alertError(asError(error)))`, with `import { alertError } from '../alert'` (alert.ts is already eager: main > database.svelte > alert). The factory is the injectable seam for T10.
+   - Types: `import type { requestDataResponse } from './request/request'` where needed.
+2. scriptings.ts (MC-11183, the only Lua file touched):
+   - `import { requestChatData, type StreamResponseChunk } from "./request/request"` becomes `import type { StreamResponseChunk } from "./request/request"` plus `import { requestChatDataLazy } from "./sendChunk"`.
+   - The three calls in the async callbacks `LLMMain`, `simpleLLM` and the axLLM callback (currently :906, :953, :1289) call `requestChatDataLazy` with the same arguments. Nothing else changes.
+   - The inline `type` must not stay: under verbatimModuleSyntax `import { type X }` keeps a side-effect import (kit regex: eagerGraphKit.ts:9).
+3. triggers.ts: import line :16 becomes `import { requestChatDataLazy } from "./sendChunk"`. The `runLLM`/`runAxLLM` (:1692) and `v2RunLLM` (:2158) calls are renamed. The display and request modes never reach them (displayAllowList and requestAllowList at :1031-1044 exclude them; filter at :1510-1515).
+4. translator.ts, in `translateLLM` right before the request (:697), after the cache and module checks:
+   - `let request: RequestModule; try { request = peekRequestModule() ?? await loadRequestModule((e) => alertError(asError(e))) } catch { return TRANSLATE_STOPPED }`
+   - then `request.requestChatData(...)`, unchanged.
+   - Why STOPPED and not the `fail` branch: the fail branch returns `text`, and `runTranslatorUntracked` then pushes text-to-text into the session cache (:150-159), so the same text would never retry (violates MC-11181). STOPPED returns the text untranslated with nothing cached (:132-135, :187-188, :414-415), which is the existing module-load-failure path.
+   - Drop the static import (:17).
+5. stableDiff.ts, in `stableDiff()` before the request (:75):
+   - `try { ({ requestChatData } = peekRequestModule() ?? await loadRequestModule()) } catch (error) { if(!signal?.aborted) alertError(asError(error)); return false }`
+   - This keeps "a stopped step raises no alert" (:86-89). It is only reached inside a send, so it is warm in practice.
+6. suggestionRequest.ts: `request()` becomes:
+   - `peekRequestModule()` non-null: call in the same turn (keeps the doc's "no await added").
+   - Otherwise `loadRequestModule().then((m) => signal?.aborted || !isCurrent() ? null : m.requestChatData(...))`, the same stale and abort rule the module wait applies.
+   - A rejection propagates to Suggestion.svelte's existing `.catch`, which logs unless the request was aborted (:138-141) and clears `progress` (:142-147). No report is passed (O-B1).
+   - `type requestDataResponse` moves to `import type`.
+7. v3.svelte.ts: extend the sendChunk import (:53) and drop :59. In `runLLMModel` (:2058) the first statement is `const { requestChatDataMain } = peekRequestModule() ?? await loadRequestModule()`. A rejection goes to the plugin with no host alert, the same as stage A's v3 `sendChat` row.
+
+### Entries on a rejected or pending request chunk
+| entry | result |
+|---|---|
+| Lua `LLM`/`LLMMain`, `simpleLLM`, `axLLM` | One alertError per failed attempt. The callback returns its existing fail shape (`success:false`, `result:'Error: '+message`) to the script, as for a provider failure. No request was sent, so nothing is duplicated. The next call retries. A pending load is an await, which never counts against the Lua cap (luaTimeCap.ts:8-12). |
+| Trigger `runLLM`/`runAxLLM` | One alert per attempt. The variable gets `'Error: '+message` (:1700-1702); later effects run as after a provider failure. |
+| Trigger `v2RunLLM` | One alert per attempt. The variable gets `'null'` (:2169-2170), after the existing `refreshSubject()` check. |
+| Translator (display, HTML, composer input, `translateWholeText`) | One alert per attempt, however many renders wait on it. The text comes back untranslated, with no LLM cache or session cache write, so the next translate retries. Composer input translation writes the untranslated source into the other field, exactly as it does today for a module-load stop. The typed field is untouched. |
+| stableDiff (send image step) | Alert (none if aborted). Returns false, the same as a provider failure. |
+| Suggestion bar | O-B1: silent. The rejection is logged by the existing catch, the bar stops its progress, and the next request retries. |
+| v3 `runLLMModel` | Rejects to the plugin. No host alert. |
+| Any chunk failure in a production build | Also the page-level notice: main.ts:25 `installPreloadErrorAlert`, once per page. Vite 8.3.5 `__vitePreload` runs `baseModule().catch(handlePreloadError)`, which dispatches `vite:preloadError` (node_modules/vite/dist/node/chunks/node.js). Inherited from #1808 and unchanged. |
+
+The composer send path needs no new row. index.svelte.ts imports request.ts statically, so a loaded send chunk has request.ts evaluated. Request loads inside a send resolve from the module map, and a send-chunk failure is stage A's row.
+
+### Module-level side effects in the leaving set (item 3)
+Method: a column-0 statement scan of the 56 files (b-toplevel.mjs, output b-toplevel.txt), plus a grep for `let`/`const`/calls at the top level of request.ts, anthropic.ts, openAI/requests.ts, prompt.ts, openrouter.ts, the usage files and wholeCharacterStream.ts.
+- No listener, timer start, store subscription, global assignment or registry registration at module level.
+- request.ts, the usage files (usageCapture, usageMeter, usageParse, usagePurpose, streamUsageHosts) and the provider files have no module state. The only top-level binding in openAI/requests.ts is `__testOpenAIChatStream` at :1019.
+- Lazily filled state: mcp.ts:790 `localforage.createInstance`, toolAudit.ts:97-384 (launchId, pending, timer variable), stdioApproval.ts:33-41 and toolGrants.ts:47-51 (`statePromise` loaded on first use), vertexToken.ts:41-46 token cache, ownedStream.ts:13 `ownedProbes`, and toolAllowance.svelte.ts:20-23. Each is read only through functions of modules in the leaving set.
+- No eager file imports any of them, so none is read before first use. The 6 boundary edges are the only edges from eager files into the leaving set.
+- Readers outside the eager graph load them themselves: ModuleSettings/StudioModuleList/PlaygroundMCP import mcp.ts, and bootstrap.ts:899/:913 dynamic-imports usageMeter/usageCapture.
+- One module instance is shared: Vite dedupes request.ts and ownedStream.ts between the send chunk (index.svelte imports `endOwnedRead`) and the request chunk.
+- Verdict: safe to defer; no split is needed.
+
+### Expected files
+- Edited source: src/ts/process/sendChunk.ts, src/ts/process/scriptings.ts, src/ts/process/triggers.ts, src/ts/translator/translator.ts, src/ts/process/stableDiff.ts, src/ts/process/suggestionRequest.ts, src/ts/plugins/apiV3/v3.svelte.ts
+- New tests:
+  - src/ts/process/requestChunk.laziness.svelte.test.ts (T9)
+  - src/ts/process/sendChunk.request.test.ts (T10)
+  - src/ts/process/scriptings.requestChunk.test.ts (T11)
+  - src/ts/process/triggers.requestChunk.svelte.test.ts (T12)
+  - src/ts/translator/tests/translatorRequestChunk.test.ts (T13)
+  - src/ts/process/tests/stableDiffRequestChunk.test.ts (T14)
+  - src/ts/plugins/apiV3/v3.runLLMModelChunk.svelte.test.ts (T16)
+- Edited tests: src/ts/process/sendEagerGraph.test.ts (T1), src/ts/process/tests/suggestionRequest.test.ts (T15 rows plus a `beforeAll` preload so its G row "no-stubs-adds-no-await" at :187 stays same-turn)
+- At-risk tests (run all; edit only for timing, by a `beforeAll(() => loadRequestModule())` preload or an await after the trigger):
+  - src/lib/ChatScreens/Chat.partialEditModuleWait.svelte.test.ts
+  - src/lib/ChatScreens/Chat.translationEditModuleWait.svelte.test.ts
+  - src/lib/ChatScreens/ChatBody.translatorModuleWait.svelte.test.ts
+  - src/lib/ChatScreens/chatRowInertKeys.test.ts (reads translator.ts source)
+  - src/lib/Playground/fieldNames.svelte.test.ts
+  - src/lib/Utility/UtilityScreen.slash.svelte.test.ts
+  - src/ts/iris/tests/irisScriptSession.svelte.test.ts
+  - src/ts/process/request/secretRefText.test.ts
+  - src/ts/process/scriptings.accessIds.test.ts, scriptings.engineCache.test.ts, scriptings.test.ts, scriptings.timeCap.test.ts, scriptings.untrustedFetch.test.ts
+  - src/ts/process/serviceKeyErrors.test.ts, src/ts/process/stableDiff.test.ts
+  - src/ts/process/tests/: botPatternsLua.test.ts, connectionsNonChat.test.ts, inFlightWork.units.test.ts, luaInlayReads.svelte.test.ts, scriptings.chatReaders.test.ts, scriptings.luaMeasure.test.ts, scriptings.luaMemory.test.ts, scriptingsSetFullChat.test.ts, scriptPassAbandon.test.ts, scriptRunAbandon.test.ts, stableDiffStop.test.ts, stableDiffVaultKey.test.ts, requestOriginLua.svelte.test.ts, requestOrigin.svelte.test.ts, requestOriginTools.svelte.test.ts, toolLoopNested.svelte.test.ts, deleteDuringTriggerRun.svelte.test.ts
+  - src/ts/translator/tests/translateWholeText.test.ts, src/ts/translator/tests/translatorModuleWait.test.ts
+  - src/ts/process/triggerOriginWrites.svelte.test.ts, src/ts/plugins/apiV3/v3.hostCap.svelte.test.ts, src/ts/usage/usageCallSites.test.ts
+  - stage A tests that mock './sendChunk' without the new exports, run only: command.firstLoad.svelte.test.ts, composerActions.firstSend.svelte.test.ts, previewRunner.firstLoad.test.ts, sendChunk.laziness.svelte.test.ts
+  - src/ts/process/luaEagerGraph.test.ts (run)
+- Source of the list: b-atrisk.txt (28 files that mock request/request and touch a converted site), plus files that drive the real sites (grep LLMMain/simpleLLM/runLLM/runLLMModel/requestSuggestionData), plus the sendChunk mockers. 284 test files mention request/request (b-reqmock.txt). The rest mock it for subjects that do not reach a converted site: PARTIAL by design, and CI covers them.
+- Not touched: luaTimeCap.ts, luaWasmGlobals.ts, luaScriptCount.ts, luaMonaco.ts, luaRuntime.ts, request.ts and every module in the leaving set, index.svelte.ts, cbs.ts, en.ts and the locales.
+
+### Invariants and compatibility
+- IB1: once `peekRequestModule()` is non-null, no converted site adds an await. The helper returns the module's own promise in the same turn.
+- IB2: only the load failure is mapped. `requestChatData` results, rejections and abort behaviour pass through unchanged.
+- IB3: one alert per failed attempt across all reporting callers (loader report, chunkLoader I3b). v3 and the suggestion bar never report.
+- IB4: a failed attempt is forgotten. The translator caches nothing on a load failure, so every entry retries on next use.
+- IB5: triggers.ts, scriptings.ts, translator.ts, stableDiff.ts, suggestionRequest.ts and v3.svelte.ts stay eager. Only their request edge changes.
+- IB6: Lua: one import line and three call names in scriptings.ts (MC-11183). The time cap and engine lifecycle are untouched.
+- IB7: no stored format, dirty-tracking, migration or security-enforcement change. The MCP approval and audit modules move unedited, so there is no opus-reviewer trigger. The plugin load place is unchanged (MC-4711). MC-175/223/350/774 are unaffected.
+
+### Acceptance scenarios
+- AB1: the eager graph lacks request.ts and the C8 list and the 6 packages. It keeps triggers.ts, scriptings.ts, translator.ts, stableDiff.ts, suggestionRequest.ts, v3.svelte.ts and sendChunk.ts.
+- AB2: importing the 6 converted importers does not evaluate request.ts. The first `loadRequestModule()` does, once.
+- AB3: helper. Warm: same-turn call with the same arguments. Cold reject: `fail` with the message, one report for concurrent callers, the next call retries. A rejection of `requestChatData` itself propagates.
+- AB4: a Lua script whose callback hits a rejected load sees `success=false` with 'Error: '+message, and one alert. After a successful retry it sees the reply.
+- AB5: triggers: `runLLM` writes 'Error: '+message and `v2RunLLM` writes 'null', with one alert.
+- AB6: translator: untranslated text, one alert for two concurrent HTML translations, and no cache write. The next `translate` of the same text loads again.
+- AB7: stableDiff: alert and false; aborted during the load: false and no alert.
+- AB8: suggestion: a cold load with the run stale or aborted makes no request. Warm stays same-turn.
+- AB9: v3 `runLLMModel` rejects with no alertError. A retry succeeds.
+- AB10 (device, owed): D6-D10.
+
+### Required tests
+| id | scenario | class | pre-fix base d66fd5e17 and expected failure | fixture |
+|---|---|---|---|---|
+| T1 sendEagerGraph.test.ts (extend) | AB1 | regression reproducer, DESIGNED, NOT DEMONSTRATED | fails at `not.toContain('ts/process/request/request.ts')`. Port evidence: base walk reaches it via main > database.svelte > model/modellist > plugins/apiV3/v3.svelte > request.ts | add to the heavy list: request.ts, openAI/requests.ts, anthropic.ts, google.ts, templates/chatTemplate.ts, mcp/mcp.ts, mcp/toolAudit.ts, mcp/stdioSpec.ts, usage/usageCapture.ts, usage/usageMeter.ts, nativeReply/ownedStream.ts. Packages do not contain the 6 specifiers. Add toContain for scriptings.ts, translator.ts, stableDiff.ts, suggestionRequest.ts, plugins/apiV3/v3.svelte.ts |
+| T9 requestChunk.laziness.svelte.test.ts | AB2 | regression reproducer, DESIGNED, NOT DEMONSTRATED | fails at `expect(evaluated.count).toBe(0)`: translator.ts:17 (and the five others) import request.ts statically | T3 style: `vi.mock('./request/request', counting factory)`. Import ../translator/translator, ./triggers, ./scriptings, ./stableDiff, ./suggestionRequest and ../plugins/apiV3/v3.svelte, with the mock set of scriptings.test.ts for engine-side imports. If v3 cannot be imported in this environment, drop it from T9 (T1 covers its edge) and say so. Second row: `loadRequestModule()` evaluates once, then peek returns it |
+| T10 sendChunk.request.test.ts | AB3, IB1-IB3 | compatibility guard (new seam; on base an import failure, which does not qualify) | n/a | `createRequestCaller(createChunkLoader(thunk), reportSpy)`. (a) warm: the spy has been called before any await, with (arg, model, signal), and the result is passed through. (b) two concurrent calls on one rejecting attempt: both resolve `{type:'fail', result: message}`, reportSpy once, the module spy 0. (c) the next call re-runs the thunk and calls the spy once. (d) a loaded module whose `requestChatData` rejects: the call rejects with that error and reportSpy is 0. (e) cold success: the spy is called once with the same args |
+| T11 scriptings.requestChunk.test.ts | AB4 | compatibility guard (no base equivalent) | n/a | harness from scriptings.test.ts. `vi.mock('./sendChunk', importOriginal)` keeps the real module but replaces `requestChatDataLazy` with `real.createRequestCaller(injectedLoader, alertSpy)`. A character with `lowLevelAccess: true` and a Lua trigger stored as the trigger editor writes it (MC-329), whose `onStart` stores `simpleLLM(...)` and `LLM(...)` results in chat vars. (i) reject: both vars hold success=false and 'Error: '+message, alertSpy once. (ii) the next run resolves: the vars hold the stub reply |
+| T12 triggers.requestChunk.svelte.test.ts | AB5 | compatibility guard | n/a | harness from triggerOriginWrites.svelte.test.ts, sendChunk mocked as in T11. Triggers stored as the editor writes them, one v1 `runLLM` and one `v2RunLLM` (lowLevelAccess). Reject: the vars are 'Error: '+message and 'null', alert once |
+| T13 translatorRequestChunk.test.ts | AB6 | compatibility guard | n/a | harness from translatorModuleWait.test.ts (translatorType 'llm'). Mock './sendChunk' (path from translator: '../../process/sendChunk') with an injectable loader. (a) reject: `translate(x)` returns x and LLMCacheStorage.setItem is not called. (b) two concurrent `translateHTML` share one attempt: alertError once. (c) after (a), `translate(x)` again calls the thunk again (count 2) |
+| T14 stableDiffRequestChunk.test.ts | AB7 | compatibility guard | n/a | harness from stableDiffStop.test.ts. (a) reject: alertError once, false, no image call. (b) abort the signal while pending, then reject: false, no alert |
+| T15 suggestionRequest.test.ts (add rows) | AB8 | compatibility guard | n/a | a fresh loader per row via the './sendChunk' mock. (a) cold, `isCurrent` false at resolve: null and the request is not called. (b) cold, aborted signal: null. (c) the existing G row stays same-turn after the preload |
+| T16 v3.runLLMModelChunk.svelte.test.ts | AB9 | compatibility guard | n/a | harness from usageCallSites.test.ts 'V3 runLLMModel'. Reject: the call rejects with the error and alertError is 0. The next call resolves through `requestChatDataMain` |
+
+T1 and T9 are the red-on-base reproducers of this stage's defect (an eager graph). The failure-path rows cannot be red on base, because base has no load (stage A O5 precedent).
+
+### Mutants to kill
+| mutant | test that must fail |
+|---|---|
+| B1 translator keeps the static request import | T1, T9 |
+| B2 scriptings keeps `import { type StreamResponseChunk }` inline with the value removed | T1 |
+| B3 suggestionRequest keeps `import { type requestDataResponse }` inline | T1 |
+| B4 triggers keeps the static import | T1, T9 |
+| B5 v3 keeps `requestChatDataMain` static | T1 |
+| B6 the helper always awaits the load (no peek) | T10a, T15c |
+| B7 the helper maps every rejection (try around the whole call) | T10d |
+| B8 the helper passes no report | T10b, T11(i), T12 |
+| B9 the helper alerts in its rejection handler (per caller) | T10b (two callers, one report) |
+| B10 the helper memoizes the rejected attempt | T10c |
+| B11 the translator maps the load failure to `return text` (fail path) | T13c |
+| B12 the translator alerts per caller (catch with alertError, no report) | T13b |
+| B13 stableDiff alerts when aborted | T14b |
+| B14 suggestion has no stale/abort check after a cold load | T15a, T15b |
+| B15 a Lua callback awaits `loadRequestModule()` without mapping (rejection escapes) | T11(i) |
+| B16 the v3 load passes an alerting report | T16 |
+
+### Risks and trade-offs
+- The first LLM use after boot pays the request chunk. Inside a send it is already evaluated with the send chunk. Outside a send the first cold users are a Lua or trigger model call, a translation, the suggestion bar at chat open, or a plugin. This is MC-11181's "other first use" and MC-7895's soft bar.
+- In production a chunk failure can show two notices: the page-level preload notice (once per page, #1808) and our alertError. Stage A has the same overlap.
+- A display translation that keeps failing alerts once per render pass (one attempt per pass), as a failing provider does today.
+- Test-side: sendChunk's memo survives across tests that swap request mocks with `vi.doMock` without `vi.resetModules`. A stale module would then be served. The at-risk run catches this, and the fix is a reset or a per-test loader.
+- The Vite chunk layout is not measured (U4 of sizing). Byte savings stay unquantified; a bundle visualiser run would settle them.
+
+### Premises
+- PB1 REOPENED, MEASURED: eager edges and counts. b-graph.mjs, a line-for-line port of eagerGraphKit.ts (regex and resolver read at eagerGraphKit.ts:9-21), run on d66fd5e17 gives 1078 -> 1022 files, 223 -> 217 specifiers, 6 boundary edges and the chains above. Output: b-graph-out.txt.
+- PB2 REOPENED: the call sites and their failure branches: v3.svelte.ts:53-59, :2058-2079; translator.ts:68-202, :379-423, :641-718; scriptings.ts:17, :825-947, :949-975, :1280-1315, :1540-1570 (a Lua error is only console.error), :1705-1730; triggers.ts:993-1044, :1115-1128, :1508-1515, :1681-1708, :2149-2183; stableDiff.ts:47-107; suggestionRequest.ts:1-29; Suggestion.svelte:112-147; composerActions.svelte.ts:1139-1191; luaTimeCap.ts:8-12.
+- PB3 REOPENED: stage A code: chunkLoader.ts, sendChunk.ts, sendEagerGraph.test.ts, sendChunk.laziness.svelte.test.ts, previewRunner.firstLoad.test.ts, and the v3 diff in d66fd5e17.
+- PB4 REOPENED: Vite 8.3.5 preload helper (installed node_modules) and main.ts:23-25.
+- PB5 REOPENED: side-effect scan (b-toplevel.txt); request logging lives in globalApi.svelte.ts:1776.
+- PB6 INHERITED FROM SIZING: U5 (`vi.mock` applies to dynamic import). Stage A's passed Gate 2 relied on it.
+- PB7 INHERITED: MC-11180..11183 (Agents/mc/1809.md read), MC-11060 (#1899 is Rust-side), MC-4711, MC-7895.
+
+### Device rows owed (not run)
+- D6: Note 9 cold start, open a chat, first send with streaming. One reply, no alert.
+- D7: abort mid-stream on that first reply.
+- D8: cold start, then before any send a button or manual trigger with Lua `simpleLLM`. The result arrives; Lua and request chunks both load.
+- D9: cold start, LLM translator, translate a message before any send. Translated, no alert.
+- D10 (optional): auto-suggest on, cold chat open. Suggestions arrive.
+
+### Open items
+- O-B1 RESOLVED (MC-11184, maintainer 2026-12-12: stay silent): on a request-chunk failure, the suggestion bar stays silent: no alert, the error logged, retry on the next request. This is recommended, matching the documented module-load rule in suggestionRequest.ts:7-12 ("background nicety"). The alternative is one alertError per attempt. MC-11181's "defined alert" does not name background requests. Only suggestionRequest.ts and T15 depend on the answer.
+- O-B2 CONFIRMED by the orchestrator: v3 `runLLMModel` inherits stage A's v3 row (reject to the plugin, no host alert).
+- O-B3: T1 and T9 red on d66fd5e17 are owed by the implementer, by assertion.
+
+Scratch artifacts (C:/Users/yor42/AppData/Local/Temp/risu-b715/1809/): planB.md (this file), b-graph.mjs, b-graph-out.txt, b-graph-out-cut.txt, b-toplevel.mjs, b-toplevel.txt, b-reqmock.txt, b-atrisk.txt. Nothing was written in the repository.

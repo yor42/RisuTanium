@@ -9,6 +9,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { writable } from 'svelte/store'
 import { MODULE_STUB_KEY } from '../../storage/moduleStub'
+import { createChunkLoader, type ChunkLoader } from '../../chunkLoader'
 
 //#region module mocks
 
@@ -16,6 +17,7 @@ const h = vi.hoisted(() => ({
     state: { db: {} as Record<string, unknown> },
     alerts: [] as string[],
     request: vi.fn(),
+    loader: null as unknown as ChunkLoader<{ requestChatData: unknown }>,
 }))
 
 vi.mock(import('../../stores.svelte'), () => ({
@@ -45,6 +47,12 @@ vi.mock(import('../request/request'), () => ({
     requestChatData: h.request,
 }) as unknown as typeof import('../request/request'))
 
+// The request chunk is whatever loader the row installs: warm by default, a fresh cold one for the load rows.
+vi.mock(import('../sendChunk'), () => ({
+    peekRequestModule: () => h.loader.peek(),
+    loadRequestModule: (report?: (error: unknown) => void) => h.loader.load(report),
+}) as unknown as typeof import('../sendChunk'))
+
 //#endregion
 
 import { requestSuggestionData } from '../suggestionRequest'
@@ -58,6 +66,23 @@ const CHAR = { chaId: 'a' } as unknown as character
 const RESPONSE = { type: 'success' as const, result: '- one' }
 let loaderCalls: string[] = []
 let release: (() => void) | null = null
+
+function warmLoader(): typeof h.loader {
+    const module = { requestChatData: h.request }
+    return { peek: () => module, load: async () => module }
+}
+
+/** A cold request chunk whose import settles when `settle` runs. */
+function coldLoader(fails = false) {
+    let settle: () => void = () => {}
+    const gate = new Promise<void>((resolve) => { settle = resolve })
+    h.loader = createChunkLoader(async () => {
+        await gate
+        if (fails) throw new Error('chunk failed')
+        return { requestChatData: h.request }
+    })
+    return settle
+}
 
 function installDb(modules: Plain[]) {
     h.state.db = {
@@ -104,6 +129,7 @@ beforeEach(() => {
     h.alerts.length = 0
     h.request.mockReset()
     h.request.mockResolvedValue(RESPONSE)
+    h.loader = warmLoader()
 })
 
 afterEach(() => {
@@ -193,5 +219,57 @@ describe('requestSuggestionData without module stubs', () => {
         expect(h.request).toHaveBeenCalledTimes(1)
         expect(loaderCalls).toEqual([])
         return expect(result).resolves.toBe(RESPONSE)
+    })
+})
+
+describe('requestSuggestionData on a request chunk that is still loading', () => {
+    test('R suggestion-cold-chunk-with-a-stale-run-makes-no-request', async () => {
+        installDb([{ id: 'm1', name: 'Alpha', description: '', lorebook: [] }])
+        const settle = coldLoader()
+        let current = true
+
+        const result = requestSuggestionData(PROMPT, CHAR, null, () => current)
+        current = false
+        settle()
+
+        await expect(result).resolves.toBeNull()
+        expect(h.request).not.toHaveBeenCalled()
+    })
+
+    test('R suggestion-cold-chunk-with-an-aborted-signal-makes-no-request', async () => {
+        installDb([{ id: 'm1', name: 'Alpha', description: '', lorebook: [] }])
+        const settle = coldLoader()
+        const controller = new AbortController()
+
+        const result = requestSuggestionData(PROMPT, CHAR, controller.signal, () => true)
+        controller.abort()
+        settle()
+
+        await expect(result).resolves.toBeNull()
+        expect(h.request).not.toHaveBeenCalled()
+    })
+
+    test('G suggestion-cold-chunk-requests-once-loaded', async () => {
+        installDb([{ id: 'm1', name: 'Alpha', description: '', lorebook: [] }])
+        const settle = coldLoader()
+
+        const result = requestSuggestionData(PROMPT, CHAR, null, () => true)
+        expect(h.request).not.toHaveBeenCalled()
+        settle()
+
+        await expect(result).resolves.toBe(RESPONSE)
+        expect(h.request).toHaveBeenCalledTimes(1)
+    })
+
+    test('G suggestion-chunk-failure-rejects-without-an-alert', async () => {
+        installDb([{ id: 'm1', name: 'Alpha', description: '', lorebook: [] }])
+        const settle = coldLoader(true)
+
+        const result = requestSuggestionData(PROMPT, CHAR, null, () => true)
+        settle()
+
+        await expect(result).rejects.toThrow('chunk failed')
+        expect(h.alerts).toEqual([])
+        expect(h.request).not.toHaveBeenCalled()
     })
 })

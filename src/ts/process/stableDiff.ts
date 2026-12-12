@@ -1,7 +1,8 @@
 import { get } from "svelte/store"
 import { getDatabase, type character } from "../storage/database.svelte"
 import { withInFlight } from "./inFlightWork"
-import { requestChatData } from "./request/request"
+import { loadRequestModule, peekRequestModule, type RequestModule } from "./sendChunk"
+import { asError } from "../chunkLoader"
 import { alertError } from "../alert"
 import { fetchNative, globalFetch, readImage } from "../globalApi.svelte"
 import { CharEmotion } from "../stores.svelte"
@@ -72,7 +73,18 @@ export async function stableDiff(currentChar:character,prompt:string,subject?:Ru
         },
     ]
 
-    const rq = await requestChatData({
+    // A request chunk that cannot load is a failed step; a stopped step raises no alert.
+    let request: RequestModule
+    try{
+        request = peekRequestModule() ?? await loadRequestModule()
+    }
+    catch(error){
+        if(!signal?.aborted){
+            alertError(asError(error))
+        }
+        return false
+    }
+    const rq = await request.requestChatData({
         formated: promptbody,
         currentChar: currentChar,
         temperature: 0.2,
