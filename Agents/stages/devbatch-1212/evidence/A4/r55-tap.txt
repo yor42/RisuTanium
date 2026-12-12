@@ -1,0 +1,21 @@
+tapped GOBTN | L6Llm
+Chat 1
+L
+L6Llm
+
+SLLM-DONE nil
+
+1 / 1
+New reply
+L
+L6Llm
+
+Hello from L6Llm. GOBTN
+
+as Synthetic User
+Post File
+Enter key
+Automatic
+Send
+New line
+On this device

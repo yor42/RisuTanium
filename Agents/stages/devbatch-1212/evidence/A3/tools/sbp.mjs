@@ -1,0 +1,1 @@
+export default async ({ev})=>ev(`JSON.stringify({parts:[...new Set([...document.querySelectorAll("[data-part]")].map(x=>x.getAttribute("data-part")).filter(p=>/sidebar|chat-row|chat-list/.test(p)))],rows:[...document.querySelectorAll("[data-part=chat-row]")].map(r=>r.textContent.trim().slice(0,40))})`)

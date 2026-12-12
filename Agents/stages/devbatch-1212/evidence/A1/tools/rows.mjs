@@ -1,0 +1,1 @@
+export default async ({ev}) => ev(`JSON.stringify([...document.querySelectorAll('[data-part*=library-row],[class*=library-row],[data-testid*=library-row]')].map(e=>({d:e.dataset.part||e.className.toString().slice(0,30),t:e.innerText.split('\\n')[0],vis:!!e.offsetParent})))`)

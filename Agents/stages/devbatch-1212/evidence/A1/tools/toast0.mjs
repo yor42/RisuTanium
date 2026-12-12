@@ -1,0 +1,1 @@
+export default async ({send,ev}) => ev(`(async()=>{const m=await import('/assets/toastHost.svelte-CO82wDJl.js');return JSON.stringify({keys:Object.keys(m),live:[...document.querySelectorAll('[data-part^=toast-live]')].map(e=>e.dataset.part+':'+JSON.stringify(e.textContent)),region:!!document.querySelector('[role=region]')})})()`)

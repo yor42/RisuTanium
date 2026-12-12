@@ -1,0 +1,1 @@
+export default async ({ev})=>ev(`(()=>{const s=[...document.querySelectorAll("select")].find(s=>[...s.options].some(o=>o.text.trim()==="Waifulike"));return JSON.stringify({vals:[...s.options].map(o=>o.value+"="+o.text.trim()),cur:s.value})})()`)

@@ -1,0 +1,13 @@
+{"t":"2026-12-12T13:40:13.073Z","vis":"hidden","marker":4,"gen":2,"n":39,"lastLen":119}
+{"t":"2026-12-12T13:40:18.100Z","vis":"hidden","marker":4,"gen":2,"n":39,"lastLen":119}
+{"t":"2026-12-12T13:40:23.191Z","vis":"hidden","marker":4,"gen":2,"n":39,"lastLen":119}
+{"t":"2026-12-12T13:40:28.247Z","vis":"hidden","marker":4,"gen":2,"n":39,"lastLen":119}
+{"t":"2026-12-12T13:40:33.277Z","vis":"hidden","marker":4,"gen":2,"n":39,"lastLen":119}
+{"t":"2026-12-12T13:40:38.298Z","vis":"hidden","marker":4,"gen":2,"n":39,"lastLen":119}
+{"t":"2026-12-12T13:40:43.337Z","vis":"hidden","marker":4,"gen":2,"n":39,"lastLen":119}
+{"t":"2026-12-12T13:40:48.365Z","vis":"hidden","marker":5,"gen":0,"n":39,"lastLen":119}
+{"t":"2026-12-12T13:40:53.402Z","vis":"hidden","marker":5,"gen":0,"n":39,"lastLen":119}
+{"t":"2026-12-12T13:40:58.432Z","vis":"hidden","marker":5,"gen":0,"n":39,"lastLen":119}
+{"t":"2026-12-12T13:41:03.476Z","vis":"hidden","marker":5,"gen":0,"n":39,"lastLen":119}
+{"t":"2026-12-12T13:41:08.511Z","vis":"hidden","marker":5,"gen":0,"n":39,"lastLen":119}
+done

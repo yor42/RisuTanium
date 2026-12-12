@@ -1,0 +1,1 @@
+export default async ({ev}) => ev(`JSON.stringify({studio:localStorage.getItem('risuStudio.enabled'),cbs:[...document.querySelectorAll('input[type=checkbox]')].filter(i=>/Studio/.test(i.closest('label')?.innerText||'')).map(i=>i.checked)})`)

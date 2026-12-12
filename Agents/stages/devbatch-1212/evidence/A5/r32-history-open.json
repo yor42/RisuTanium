@@ -1,0 +1,21 @@
+{
+ "name": "r32-history-open",
+ "tl": [
+  [
+   0,
+   0,
+   null
+  ],
+  [
+   307,
+   50,
+   "5000 saved conversations"
+  ]
+ ],
+ "st": {
+  "rows": 50,
+  "total": "5000 saved conversations",
+  "more": "Show 4950 more",
+  "unreadable": false
+ }
+}

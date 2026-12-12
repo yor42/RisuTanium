@@ -1,0 +1,43 @@
+{
+ "sum": {
+  "taps": 3,
+  "minMs": 306,
+  "maxMs": 338,
+  "medMs": 337,
+  "noDraw": 0,
+  "final": {
+   "rows": 200,
+   "total": "5000 saved conversations",
+   "more": true
+  }
+ },
+ "lat": [
+  {
+   "tap": 1,
+   "labelBefore": "Show 4950 more",
+   "rowsBefore": 50,
+   "done": [
+    306,
+    100
+   ]
+  },
+  {
+   "tap": 2,
+   "labelBefore": "Show 4900 more",
+   "rowsBefore": 100,
+   "done": [
+    338,
+    150
+   ]
+  },
+  {
+   "tap": 3,
+   "labelBefore": "Show 4850 more",
+   "rowsBefore": 150,
+   "done": [
+    337,
+    200
+   ]
+  }
+ ]
+}

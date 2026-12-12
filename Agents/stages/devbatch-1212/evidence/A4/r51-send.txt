@@ -1,0 +1,29 @@
+{
+ "before": {
+  "msgs": [
+   "L L5Vis Hello from L5Vis. [DISP-LUA]"
+  ],
+  "draft": "",
+  "gen": 0,
+  "toast": [
+   "Contents will be AI generated and may contain inaccuracies or biases."
+  ],
+  "dlg": []
+ },
+ "typed": "r51 first",
+ "after": {
+  "msgs": [
+   "L L5Vis LUA-OUT-RAN [DISP-LUA] 1 / 1 New reply",
+   "L L5Vis 11:05 PM Custom-mock-model [mock-reply] Hello from the mock en",
+   "S Synthetic User 11:05 PM r51 first [DISP-LUA]",
+   "L L5Vis LUA-IN-RAN [DISP-LUA]",
+   "L L5Vis Hello from L5Vis. [DISP-LUA]"
+  ],
+  "draft": "",
+  "gen": 0,
+  "toast": [
+   "Reply finished"
+  ],
+  "dlg": []
+ }
+}

@@ -1,0 +1,4 @@
+{
+ "a": true,
+ "tail": "cord\nUpstream\n(Upstream)\nWebsite\nUpstream\n(Upstream)\nSource and issues\nEmail\n\nVersion 0.1.1-up2026.10.295\n\nImported 2 items\nImporting characters\n\nFile 2 of 2: EmoWithNeutral.json\n\nImported 2 items\n\nImported 2 items\n\nImported Character\n\nUndo import\nOK"
+}

@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "checkId": "fixture-push",
+  "commit": {
+    "head": "4bffb2f3f9504a50fb703ec511cc71fdb3a4db30",
+    "dirty": true,
+    "branch": "main"
+  },
+  "build": {
+    "kind": "none",
+    "apkSha256": null,
+    "versionName": null
+  },
+  "device": {
+    "serial": "29f3cde9193f7ece",
+    "model": "SM-N960N",
+    "android": "10",
+    "webview": null,
+    "battery": {
+      "level": null,
+      "tempC": null,
+      "charging": null
+    },
+    "dataFreeKB": null
+  },
+  "data": {
+    "fixture": "c664-scene.bin",
+    "bytes": 2579269,
+    "ceilingBytes": 629145600
+  },
+  "startedAt": "2026-12-12T22:21:22.496+09:00",
+  "endedAt": "2026-12-12T22:21:23.583+09:00",
+  "durationSec": 1.09,
+  "capSec": 1200,
+  "phases": [],
+  "verdict": "pass",
+  "reason": "removed /sdcard/Download/c664-scene.bin",
+  "evidence": {
+    "log": "C:\\Users\\yor42\\AppData\\Local\\Temp\\devbatch-1212\\runs\\A1\\push-rm\\adb\\adb-commands.log",
+    "logcat": null,
+    "screenshots": [],
+    "phasesJson": null,
+    "consoleTxt": null
+  },
+  "snapshot": null,
+  "warnings": [],
+  "push": {
+    "removed": true,
+    "remotePath": "/sdcard/Download/c664-scene.bin"
+  }
+}

@@ -1,0 +1,27 @@
+{
+ "before": {
+  "msgs": [
+   "L L1Err Hello from L1Err."
+  ],
+  "draft": "",
+  "gen": 0,
+  "toast": [
+   "Contents will be AI generated and may contain inaccuracies or biases."
+  ],
+  "dlg": []
+ },
+ "typed": "dv1 first",
+ "after": {
+  "msgs": [
+   "L L1Err Hello from L1Err."
+  ],
+  "draft": "dv1 first",
+  "gen": 0,
+  "toast": [
+   "Contents will be AI generated and may contain inaccuracies or biases."
+  ],
+  "dlg": [
+   "Error [string \"...\"]:233: synthetic boom\nstack traceback:\n\t[string \"...\"]:233: in main chunk  Show Error Details       O"
+  ]
+ }
+}

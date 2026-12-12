@@ -1,0 +1,20 @@
+[
+ [
+  "start",
+  38,
+  "{\"polite\":\"\",\"assertive\":\"\",\"vis\":[]}"
+ ],
+ [
+  "posted",
+  3
+ ],
+ [
+  "after post",
+  580,
+  "{\"polite\":\"R68 toast one\",\"assertive\":\"\",\"vis\":[\"R68 toast one\"]}"
+ ],
+ [
+  "dom",
+  "[{\"tag\":\"DIV\",\"par\":\"min-w-0 flex-1 break-words\",\"btns\":[]}]"
+ ]
+]

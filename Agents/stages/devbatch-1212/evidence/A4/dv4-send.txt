@@ -1,0 +1,27 @@
+{
+ "before": {
+  "msgs": [
+   "L L4Ok Hello from L4Ok."
+  ],
+  "draft": "",
+  "gen": 0,
+  "toast": [
+   "Contents will be AI generated and may contain inaccuracies or biases."
+  ],
+  "dlg": []
+ },
+ "typed": "dv4 ok",
+ "after": {
+  "msgs": [
+   "L L4Ok 11:04 PM Custom-mock-model [mock-reply] A short canned answer f",
+   "S Synthetic User 11:04 PM dv4 ok",
+   "L L4Ok Hello from L4Ok."
+  ],
+  "draft": "",
+  "gen": 0,
+  "toast": [
+   "Reply finished"
+  ],
+  "dlg": []
+ }
+}

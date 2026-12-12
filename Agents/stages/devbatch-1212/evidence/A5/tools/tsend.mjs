@@ -1,0 +1,1 @@
+export default async ({touch,sleep,ev})=>{await touch(50.6845245361328,683.714294433594); await sleep(4000); return await ev('JSON.stringify({t:document.body.innerText.slice(0,2500),btn:[...document.querySelectorAll("button")].filter(b=>b.getBoundingClientRect().width>0).map(b=>(b.getAttribute("aria-label")||b.textContent.trim()).slice(0,50))})')}

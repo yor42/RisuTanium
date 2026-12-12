@@ -1,0 +1,19 @@
+Largest saved message or reply (KiB)
+Off
+Largest summary (KiB)
+Off
+Largest saved conversation (KiB)
+Off
+All saved conversations together (KiB)
+Off
+Token cap
+Tokens this conversation may use before asking. 0 turns the cap off.
+Type a message
+Send
+New conversation
+Copy as Markdown
+Save as .md
+Confirm
+Delete all 5000 saved conversations? They are removed from this device's history; older backup files keep a copy.
+NO
+YES

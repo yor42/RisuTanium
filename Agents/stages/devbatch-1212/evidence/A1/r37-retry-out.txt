@@ -1,0 +1,5 @@
+{
+ "a": "tapped 확인",
+ "b": "tapped 다시 시도",
+ "s": "{\"href\":\"http://tauri.localhost/\",\"body\":\"7단계 중 1단계 · 환영\\n\\n7단계 중 1단계 · 환영\\n\\nRisuTanium에 오신 것을 환영합니다\\n\\n언어를 선택해 주세요. 나중에 설정에서 언제든 바꿀 수 있어요.\\n\\n언어\\nDeutsch\\nEnglish\\n한국어\\n브라우저 기본값\\n中文\\nTiếng Việt\\n中文(繁體)\\nEspañol\\n日本語\\n설정 시작\\n백업 복원\\n설정 건너뛰기\"}"
+}

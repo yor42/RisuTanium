@@ -1,0 +1,4 @@
+function onInput(id)
+  addChat(id, 'char', 'ONINPUT-RAN')
+end
+

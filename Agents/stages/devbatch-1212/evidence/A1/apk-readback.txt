@@ -1,0 +1,1 @@
+package=io.github.yor42.risutanium base_apk_sha256=0a10ff36e2845bacba0c550c984fb06591c74307275d848ddebc2024c3b3cdd3

@@ -1,0 +1,880 @@
+{
+ "sum": {
+  "taps": 96,
+  "minMs": 287,
+  "maxMs": 1810,
+  "medMs": 609,
+  "noDraw": 0,
+  "final": {
+   "rows": 5000,
+   "total": "5000 saved conversations",
+   "more": false
+  }
+ },
+ "lat": [
+  {
+   "tap": 1,
+   "labelBefore": "Show 4800 more",
+   "rowsBefore": 200,
+   "done": [
+    338,
+    250
+   ]
+  },
+  {
+   "tap": 2,
+   "labelBefore": "Show 4750 more",
+   "rowsBefore": 250,
+   "done": [
+    360,
+    300
+   ]
+  },
+  {
+   "tap": 3,
+   "labelBefore": "Show 4700 more",
+   "rowsBefore": 300,
+   "done": [
+    400,
+    350
+   ]
+  },
+  {
+   "tap": 4,
+   "labelBefore": "Show 4650 more",
+   "rowsBefore": 350,
+   "done": [
+    339,
+    400
+   ]
+  },
+  {
+   "tap": 5,
+   "labelBefore": "Show 4600 more",
+   "rowsBefore": 400,
+   "done": [
+    366,
+    450
+   ]
+  },
+  {
+   "tap": 6,
+   "labelBefore": "Show 4550 more",
+   "rowsBefore": 450,
+   "done": [
+    287,
+    500
+   ]
+  },
+  {
+   "tap": 7,
+   "labelBefore": "Show 4500 more",
+   "rowsBefore": 500,
+   "done": [
+    405,
+    550
+   ]
+  },
+  {
+   "tap": 8,
+   "labelBefore": "Show 4450 more",
+   "rowsBefore": 550,
+   "done": [
+    377,
+    600
+   ]
+  },
+  {
+   "tap": 9,
+   "labelBefore": "Show 4400 more",
+   "rowsBefore": 600,
+   "done": [
+    392,
+    650
+   ]
+  },
+  {
+   "tap": 10,
+   "labelBefore": "Show 4350 more",
+   "rowsBefore": 650,
+   "done": [
+    403,
+    700
+   ]
+  },
+  {
+   "tap": 11,
+   "labelBefore": "Show 4300 more",
+   "rowsBefore": 700,
+   "done": [
+    364,
+    750
+   ]
+  },
+  {
+   "tap": 12,
+   "labelBefore": "Show 4250 more",
+   "rowsBefore": 750,
+   "done": [
+    384,
+    800
+   ]
+  },
+  {
+   "tap": 13,
+   "labelBefore": "Show 4200 more",
+   "rowsBefore": 800,
+   "done": [
+    405,
+    850
+   ]
+  },
+  {
+   "tap": 14,
+   "labelBefore": "Show 4150 more",
+   "rowsBefore": 850,
+   "done": [
+    419,
+    900
+   ]
+  },
+  {
+   "tap": 15,
+   "labelBefore": "Show 4100 more",
+   "rowsBefore": 900,
+   "done": [
+    437,
+    950
+   ]
+  },
+  {
+   "tap": 16,
+   "labelBefore": "Show 4050 more",
+   "rowsBefore": 950,
+   "done": [
+    470,
+    1000
+   ]
+  },
+  {
+   "tap": 17,
+   "labelBefore": "Show 4000 more",
+   "rowsBefore": 1000,
+   "done": [
+    447,
+    1050
+   ]
+  },
+  {
+   "tap": 18,
+   "labelBefore": "Show 3950 more",
+   "rowsBefore": 1050,
+   "done": [
+    474,
+    1100
+   ]
+  },
+  {
+   "tap": 19,
+   "labelBefore": "Show 3900 more",
+   "rowsBefore": 1100,
+   "done": [
+    463,
+    1150
+   ]
+  },
+  {
+   "tap": 20,
+   "labelBefore": "Show 3850 more",
+   "rowsBefore": 1150,
+   "done": [
+    458,
+    1200
+   ]
+  },
+  {
+   "tap": 21,
+   "labelBefore": "Show 3800 more",
+   "rowsBefore": 1200,
+   "done": [
+    501,
+    1250
+   ]
+  },
+  {
+   "tap": 22,
+   "labelBefore": "Show 3750 more",
+   "rowsBefore": 1250,
+   "done": [
+    298,
+    1300
+   ]
+  },
+  {
+   "tap": 23,
+   "labelBefore": "Show 3700 more",
+   "rowsBefore": 1300,
+   "done": [
+    428,
+    1350
+   ]
+  },
+  {
+   "tap": 24,
+   "labelBefore": "Show 3650 more",
+   "rowsBefore": 1350,
+   "done": [
+    460,
+    1400
+   ]
+  },
+  {
+   "tap": 25,
+   "labelBefore": "Show 3600 more",
+   "rowsBefore": 1400,
+   "done": [
+    468,
+    1450
+   ]
+  },
+  {
+   "tap": 26,
+   "labelBefore": "Show 3550 more",
+   "rowsBefore": 1450,
+   "done": [
+    481,
+    1500
+   ]
+  },
+  {
+   "tap": 27,
+   "labelBefore": "Show 3500 more",
+   "rowsBefore": 1500,
+   "done": [
+    484,
+    1550
+   ]
+  },
+  {
+   "tap": 28,
+   "labelBefore": "Show 3450 more",
+   "rowsBefore": 1550,
+   "done": [
+    485,
+    1600
+   ]
+  },
+  {
+   "tap": 29,
+   "labelBefore": "Show 3400 more",
+   "rowsBefore": 1600,
+   "done": [
+    495,
+    1650
+   ]
+  },
+  {
+   "tap": 30,
+   "labelBefore": "Show 3350 more",
+   "rowsBefore": 1650,
+   "done": [
+    513,
+    1700
+   ]
+  },
+  {
+   "tap": 31,
+   "labelBefore": "Show 3300 more",
+   "rowsBefore": 1700,
+   "done": [
+    532,
+    1750
+   ]
+  },
+  {
+   "tap": 32,
+   "labelBefore": "Show 3250 more",
+   "rowsBefore": 1750,
+   "done": [
+    550,
+    1800
+   ]
+  },
+  {
+   "tap": 33,
+   "labelBefore": "Show 3200 more",
+   "rowsBefore": 1800,
+   "done": [
+    544,
+    1850
+   ]
+  },
+  {
+   "tap": 34,
+   "labelBefore": "Show 3150 more",
+   "rowsBefore": 1850,
+   "done": [
+    703,
+    1900
+   ]
+  },
+  {
+   "tap": 35,
+   "labelBefore": "Show 3100 more",
+   "rowsBefore": 1900,
+   "done": [
+    421,
+    1950
+   ]
+  },
+  {
+   "tap": 36,
+   "labelBefore": "Show 3050 more",
+   "rowsBefore": 1950,
+   "done": [
+    533,
+    2000
+   ]
+  },
+  {
+   "tap": 37,
+   "labelBefore": "Show 3000 more",
+   "rowsBefore": 2000,
+   "done": [
+    504,
+    2050
+   ]
+  },
+  {
+   "tap": 38,
+   "labelBefore": "Show 2950 more",
+   "rowsBefore": 2050,
+   "done": [
+    557,
+    2100
+   ]
+  },
+  {
+   "tap": 39,
+   "labelBefore": "Show 2900 more",
+   "rowsBefore": 2100,
+   "done": [
+    597,
+    2150
+   ]
+  },
+  {
+   "tap": 40,
+   "labelBefore": "Show 2850 more",
+   "rowsBefore": 2150,
+   "done": [
+    575,
+    2200
+   ]
+  },
+  {
+   "tap": 41,
+   "labelBefore": "Show 2800 more",
+   "rowsBefore": 2200,
+   "done": [
+    563,
+    2250
+   ]
+  },
+  {
+   "tap": 42,
+   "labelBefore": "Show 2750 more",
+   "rowsBefore": 2250,
+   "done": [
+    571,
+    2300
+   ]
+  },
+  {
+   "tap": 43,
+   "labelBefore": "Show 2700 more",
+   "rowsBefore": 2300,
+   "done": [
+    499,
+    2350
+   ]
+  },
+  {
+   "tap": 44,
+   "labelBefore": "Show 2650 more",
+   "rowsBefore": 2350,
+   "done": [
+    692,
+    2400
+   ]
+  },
+  {
+   "tap": 45,
+   "labelBefore": "Show 2600 more",
+   "rowsBefore": 2400,
+   "done": [
+    771,
+    2450
+   ]
+  },
+  {
+   "tap": 46,
+   "labelBefore": "Show 2550 more",
+   "rowsBefore": 2450,
+   "done": [
+    497,
+    2500
+   ]
+  },
+  {
+   "tap": 47,
+   "labelBefore": "Show 2500 more",
+   "rowsBefore": 2500,
+   "done": [
+    623,
+    2550
+   ]
+  },
+  {
+   "tap": 48,
+   "labelBefore": "Show 2450 more",
+   "rowsBefore": 2550,
+   "done": [
+    609,
+    2600
+   ]
+  },
+  {
+   "tap": 49,
+   "labelBefore": "Show 2400 more",
+   "rowsBefore": 2600,
+   "done": [
+    621,
+    2650
+   ]
+  },
+  {
+   "tap": 50,
+   "labelBefore": "Show 2350 more",
+   "rowsBefore": 2650,
+   "done": [
+    665,
+    2700
+   ]
+  },
+  {
+   "tap": 51,
+   "labelBefore": "Show 2300 more",
+   "rowsBefore": 2700,
+   "done": [
+    628,
+    2750
+   ]
+  },
+  {
+   "tap": 52,
+   "labelBefore": "Show 2250 more",
+   "rowsBefore": 2750,
+   "done": [
+    600,
+    2800
+   ]
+  },
+  {
+   "tap": 53,
+   "labelBefore": "Show 2200 more",
+   "rowsBefore": 2800,
+   "done": [
+    584,
+    2850
+   ]
+  },
+  {
+   "tap": 54,
+   "labelBefore": "Show 2150 more",
+   "rowsBefore": 2850,
+   "done": [
+    625,
+    2900
+   ]
+  },
+  {
+   "tap": 55,
+   "labelBefore": "Show 2100 more",
+   "rowsBefore": 2900,
+   "done": [
+    738,
+    2950
+   ]
+  },
+  {
+   "tap": 56,
+   "labelBefore": "Show 2050 more",
+   "rowsBefore": 2950,
+   "done": [
+    538,
+    3000
+   ]
+  },
+  {
+   "tap": 57,
+   "labelBefore": "Show 2000 more",
+   "rowsBefore": 3000,
+   "done": [
+    576,
+    3050
+   ]
+  },
+  {
+   "tap": 58,
+   "labelBefore": "Show 1950 more",
+   "rowsBefore": 3050,
+   "done": [
+    663,
+    3100
+   ]
+  },
+  {
+   "tap": 59,
+   "labelBefore": "Show 1900 more",
+   "rowsBefore": 3100,
+   "done": [
+    700,
+    3150
+   ]
+  },
+  {
+   "tap": 60,
+   "labelBefore": "Show 1850 more",
+   "rowsBefore": 3150,
+   "done": [
+    630,
+    3200
+   ]
+  },
+  {
+   "tap": 61,
+   "labelBefore": "Show 1800 more",
+   "rowsBefore": 3200,
+   "done": [
+    661,
+    3250
+   ]
+  },
+  {
+   "tap": 62,
+   "labelBefore": "Show 1750 more",
+   "rowsBefore": 3250,
+   "done": [
+    686,
+    3300
+   ]
+  },
+  {
+   "tap": 63,
+   "labelBefore": "Show 1700 more",
+   "rowsBefore": 3300,
+   "done": [
+    683,
+    3350
+   ]
+  },
+  {
+   "tap": 64,
+   "labelBefore": "Show 1650 more",
+   "rowsBefore": 3350,
+   "done": [
+    728,
+    3400
+   ]
+  },
+  {
+   "tap": 65,
+   "labelBefore": "Show 1600 more",
+   "rowsBefore": 3400,
+   "done": [
+    1057,
+    3450
+   ]
+  },
+  {
+   "tap": 66,
+   "labelBefore": "Show 1550 more",
+   "rowsBefore": 3450,
+   "done": [
+    574,
+    3500
+   ]
+  },
+  {
+   "tap": 67,
+   "labelBefore": "Show 1500 more",
+   "rowsBefore": 3500,
+   "done": [
+    647,
+    3550
+   ]
+  },
+  {
+   "tap": 68,
+   "labelBefore": "Show 1450 more",
+   "rowsBefore": 3550,
+   "done": [
+    711,
+    3600
+   ]
+  },
+  {
+   "tap": 69,
+   "labelBefore": "Show 1400 more",
+   "rowsBefore": 3600,
+   "done": [
+    736,
+    3650
+   ]
+  },
+  {
+   "tap": 70,
+   "labelBefore": "Show 1350 more",
+   "rowsBefore": 3650,
+   "done": [
+    696,
+    3700
+   ]
+  },
+  {
+   "tap": 71,
+   "labelBefore": "Show 1300 more",
+   "rowsBefore": 3700,
+   "done": [
+    753,
+    3750
+   ]
+  },
+  {
+   "tap": 72,
+   "labelBefore": "Show 1250 more",
+   "rowsBefore": 3750,
+   "done": [
+    755,
+    3800
+   ]
+  },
+  {
+   "tap": 73,
+   "labelBefore": "Show 1200 more",
+   "rowsBefore": 3800,
+   "done": [
+    947,
+    3850
+   ]
+  },
+  {
+   "tap": 74,
+   "labelBefore": "Show 1150 more",
+   "rowsBefore": 3850,
+   "done": [
+    624,
+    3900
+   ]
+  },
+  {
+   "tap": 75,
+   "labelBefore": "Show 1100 more",
+   "rowsBefore": 3900,
+   "done": [
+    667,
+    3950
+   ]
+  },
+  {
+   "tap": 76,
+   "labelBefore": "Show 1050 more",
+   "rowsBefore": 3950,
+   "done": [
+    792,
+    4000
+   ]
+  },
+  {
+   "tap": 77,
+   "labelBefore": "Show 1000 more",
+   "rowsBefore": 4000,
+   "done": [
+    773,
+    4050
+   ]
+  },
+  {
+   "tap": 78,
+   "labelBefore": "Show 950 more",
+   "rowsBefore": 4050,
+   "done": [
+    789,
+    4100
+   ]
+  },
+  {
+   "tap": 79,
+   "labelBefore": "Show 900 more",
+   "rowsBefore": 4100,
+   "done": [
+    799,
+    4150
+   ]
+  },
+  {
+   "tap": 80,
+   "labelBefore": "Show 850 more",
+   "rowsBefore": 4150,
+   "done": [
+    797,
+    4200
+   ]
+  },
+  {
+   "tap": 81,
+   "labelBefore": "Show 800 more",
+   "rowsBefore": 4200,
+   "done": [
+    1071,
+    4250
+   ]
+  },
+  {
+   "tap": 82,
+   "labelBefore": "Show 750 more",
+   "rowsBefore": 4250,
+   "done": [
+    666,
+    4300
+   ]
+  },
+  {
+   "tap": 83,
+   "labelBefore": "Show 700 more",
+   "rowsBefore": 4300,
+   "done": [
+    708,
+    4350
+   ]
+  },
+  {
+   "tap": 84,
+   "labelBefore": "Show 650 more",
+   "rowsBefore": 4350,
+   "done": [
+    799,
+    4400
+   ]
+  },
+  {
+   "tap": 85,
+   "labelBefore": "Show 600 more",
+   "rowsBefore": 4400,
+   "done": [
+    748,
+    4450
+   ]
+  },
+  {
+   "tap": 86,
+   "labelBefore": "Show 550 more",
+   "rowsBefore": 4450,
+   "done": [
+    817,
+    4500
+   ]
+  },
+  {
+   "tap": 87,
+   "labelBefore": "Show 500 more",
+   "rowsBefore": 4500,
+   "done": [
+    841,
+    4550
+   ]
+  },
+  {
+   "tap": 88,
+   "labelBefore": "Show 450 more",
+   "rowsBefore": 4550,
+   "done": [
+    853,
+    4600
+   ]
+  },
+  {
+   "tap": 89,
+   "labelBefore": "Show 400 more",
+   "rowsBefore": 4600,
+   "done": [
+    1131,
+    4650
+   ]
+  },
+  {
+   "tap": 90,
+   "labelBefore": "Show 350 more",
+   "rowsBefore": 4650,
+   "done": [
+    737,
+    4700
+   ]
+  },
+  {
+   "tap": 91,
+   "labelBefore": "Show 300 more",
+   "rowsBefore": 4700,
+   "done": [
+    738,
+    4750
+   ]
+  },
+  {
+   "tap": 92,
+   "labelBefore": "Show 250 more",
+   "rowsBefore": 4750,
+   "done": [
+    875,
+    4800
+   ]
+  },
+  {
+   "tap": 93,
+   "labelBefore": "Show 200 more",
+   "rowsBefore": 4800,
+   "done": [
+    848,
+    4850
+   ]
+  },
+  {
+   "tap": 94,
+   "labelBefore": "Show 150 more",
+   "rowsBefore": 4850,
+   "done": [
+    866,
+    4900
+   ]
+  },
+  {
+   "tap": 95,
+   "labelBefore": "Show 100 more",
+   "rowsBefore": 4900,
+   "done": [
+    828,
+    4950
+   ]
+  },
+  {
+   "tap": 96,
+   "labelBefore": "Show 50 more",
+   "rowsBefore": 4950,
+   "done": [
+    1810,
+    5000
+   ]
+  }
+ ]
+}

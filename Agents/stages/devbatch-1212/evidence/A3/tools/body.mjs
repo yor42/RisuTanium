@@ -1,0 +1,1 @@
+export default async ({ev})=>ev(`JSON.stringify({parts:[...new Set([...document.querySelectorAll("[data-part]")].map(x=>x.getAttribute("data-part")))].length,txt:document.body.innerText.slice(0,500)})`)

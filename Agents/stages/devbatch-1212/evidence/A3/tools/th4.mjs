@@ -1,0 +1,1 @@
+export default async ({ev,sleep})=>{const r=await ev(`(()=>{const s=[...document.querySelectorAll("select")].find(s=>[...s.options].some(o=>o.text.trim()==="Waifulike"));s.value=${JSON.stringify(process.env.VAL)};s.dispatchEvent(new Event("change",{bubbles:true}));s.dispatchEvent(new Event("input",{bubbles:true}));return s.value})()`);await sleep(800);return r}

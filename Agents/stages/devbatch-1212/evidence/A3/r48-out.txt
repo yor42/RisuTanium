@@ -1,0 +1,13 @@
+warm1 : {"t0":154599.70000004768,"first":620.8999999761581,"full":620.8999999761581,"msgs":41,"res":[]}
+warm2 : {"t0":164476.70000004768,"first":624.7999999523163,"full":624.8999999761581,"msgs":41,"res":[]}
+warm3 : {"t0":174249.30000007153,"first":601.6999999284744,"full":601.6999999284744,"msgs":31,"res":[]}
+cold1 home=True : 
+  resources n=
+cold2 home= : 
+  resources n=
+cold3 home= : 
+  resources n=
+--- cold series (earlier loop attempt superseded: variable clash, no measurement)
+cold1 home=True : {"t0":5605.899999976158,"first":1284.6000000238419,"full":1284.6000000238419,"msgs":41,"res":[]}
+cold2 home=True : {"t0":4879.399999976158,"first":1325.4000000953674,"full":1325.5,"msgs":41,"res":[]}
+cold3 home=True : {"t0":4770.5,"first":1314,"full":1314,"msgs":41,"res":[]}

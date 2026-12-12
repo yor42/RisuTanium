@@ -1,0 +1,1 @@
+export default async ({ev})=>ev(`(async()=>{const names=performance.getEntriesByType("resource").map(e=>e.name).filter(n=>n.endsWith(".js"));for(const n of names){try{const t=await (await fetch(n)).text();const m=t.match(/softRedraw-[A-Za-z0-9_-]+\\.js/);if(m)return JSON.stringify({from:n.split("/").pop(),m:m[0]})}catch(e){}}return "none"})()`)

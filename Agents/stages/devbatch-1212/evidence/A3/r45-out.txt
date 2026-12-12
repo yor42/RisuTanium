@@ -1,0 +1,14 @@
+--- classic (Standard Risu theme), legacy screen, C664 N30
+rep1 to-N30: {"before":1,"passes":30,"displayRuns":30,"rowsAfter":30,"header":"Chat | Character | New Chat | New Chat 2 | C664 N30 chat | Toggle Jail"}
+rep1 to-new: {"before":30,"passes":1,"displayRuns":1,"rowsAfter":1,"header":"Chat | Character | New Chat | New Chat 2 | C664 N30 chat | Toggle Jail"}
+rep2 to-N30: {"before":1,"passes":30,"displayRuns":30,"rowsAfter":30,"header":"Chat | Character | New Chat | New Chat 2 | C664 N30 chat | Toggle Jail"}
+rep2 to-new: {"before":30,"passes":1,"displayRuns":1,"rowsAfter":1,"header":"Chat | Character | New Chat | New Chat 2 | C664 N30 chat | Toggle Jail"}
+rep3 to-N30: {"before":1,"passes":30,"displayRuns":30,"rowsAfter":30,"header":"Chat | Character | New Chat | New Chat 2 | C664 N30 chat | Toggle Jail"}
+rep3 to-new: {"before":30,"passes":1,"displayRuns":1,"rowsAfter":1,"header":"Chat | Character | New Chat | New Chat 2 | C664 N30 chat | Toggle Jail"}
+--- waifu theme (Waifulike), legacy screen, C664 N30
+rep1 to-N30: miss row
+rep1 to-new: miss row
+rep2 to-N30: miss row
+rep2 to-new: miss row
+rep3 to-N30: miss row
+rep3 to-new: miss row

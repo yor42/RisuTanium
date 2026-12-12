@@ -1,0 +1,99 @@
+{
+ "chipSeen": true,
+ "top": {
+  "label": "body-at-top",
+  "vw": 360,
+  "docScrollW": 360,
+  "header": {
+   "x": 0,
+   "y": 0,
+   "w": 360,
+   "h": 114,
+   "right": 360
+  },
+  "back": {
+   "x": 56,
+   "y": 8,
+   "w": 44,
+   "h": 44,
+   "right": 100
+  },
+  "h1": {
+   "x": 108,
+   "y": 14,
+   "w": 63.2,
+   "h": 32,
+   "right": 171.2
+  },
+  "chip": {
+   "x": 63,
+   "y": 60,
+   "w": 281,
+   "h": 46,
+   "right": 344
+  },
+  "chipText": "Allowed for this reply: file writes|End",
+  "endBtn": {
+   "x": 281.4,
+   "y": 61,
+   "w": 49.6,
+   "h": 44,
+   "right": 331
+  },
+  "endBtnHitIsEnd": true,
+  "bodyScrollTop": 0,
+  "bodyScrollH": 2757,
+  "bodyClientH": 554,
+  "backHit": true,
+  "backHitTag": "path|",
+  "chipWrapped": true
+ },
+ "scrolled": {
+  "label": "body-scrolled-to-bottom",
+  "vw": 360,
+  "docScrollW": 360,
+  "header": {
+   "x": 0,
+   "y": 0,
+   "w": 360,
+   "h": 114,
+   "right": 360
+  },
+  "back": {
+   "x": 56,
+   "y": 8,
+   "w": 44,
+   "h": 44,
+   "right": 100
+  },
+  "h1": {
+   "x": 108,
+   "y": 14,
+   "w": 63.2,
+   "h": 32,
+   "right": 171.2
+  },
+  "chip": {
+   "x": 63,
+   "y": 60,
+   "w": 281,
+   "h": 46,
+   "right": 344
+  },
+  "chipText": "Allowed for this reply: file writes|End",
+  "endBtn": {
+   "x": 281.4,
+   "y": 61,
+   "w": 49.6,
+   "h": 44,
+   "right": 331
+  },
+  "endBtnHitIsEnd": true,
+  "bodyScrollTop": 2203,
+  "bodyScrollH": 2757,
+  "bodyClientH": 554,
+  "backHit": true,
+  "backHitTag": "path|",
+  "chipWrapped": true
+ }
+}

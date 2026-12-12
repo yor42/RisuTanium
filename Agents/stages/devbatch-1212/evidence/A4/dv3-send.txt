@@ -1,0 +1,28 @@
+{
+ "before": {
+  "msgs": [
+   "L L1Err Hello from L1Err."
+  ],
+  "draft": "dv1 first",
+  "gen": 0,
+  "toast": [
+   "Contents will be AI generated and may contain inaccuracies or biases."
+  ],
+  "dlg": []
+ },
+ "typed": "dv1 first",
+ "after": {
+  "msgs": [
+   "L L1Err 11:01 PM Custom-mock-model [mock-reply] Hello from the mock en",
+   "S Synthetic User 11:01 PM dv1 first",
+   "L L1Err ONINPUT-RAN",
+   "L L1Err Hello from L1Err."
+  ],
+  "draft": "",
+  "gen": 0,
+  "toast": [
+   "Reply finished"
+  ],
+  "dlg": []
+ }
+}

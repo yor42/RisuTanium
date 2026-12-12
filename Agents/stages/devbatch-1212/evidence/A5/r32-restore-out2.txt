@@ -1,0 +1,10 @@
+{
+ "log": [
+  "tap load true",
+  "btns Load Backup Locally|Load Internal Backup|Export Save as Dataset|Clean Up Unused Files|NO|YES | Backup & Files / Save Backup Locally / Save RisuTanium Backup (.rtb) / Save Partial Backup Locally (Excluding Character Assets) / Load Backup Locally / Load Internal Backup / Export Save as Dataset / Clean Up Unused Files / Confirm / Load this backup? All current data will be lost. / NO / YES",
+  "tapped YES",
+  "btns Load Backup Locally|Load Internal Backup|Export Save as Dataset|Clean Up Unused Files|NO|YES | Backup & Files / Save Backup Locally / Save RisuTanium Backup (.rtb) / Save Partial Backup Locally (Excluding Character Assets) / Load Backup Locally / Load Internal Backup / Export Save as Dataset / Clean Up Unused Files / Confirm / Are you sure? All current data will be lost. / NO / YES",
+  "tapped YES",
+  "chooser mode selectSingle"
+ ]
+}

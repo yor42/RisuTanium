@@ -1,0 +1,44 @@
+{
+ "before": {
+  "n": 37,
+  "marker": 3,
+  "replyMsgs": 3,
+  "gen": 0,
+  "alerts": [],
+  "vis": "visible",
+  "pager": [
+   "1 / 1"
+  ]
+ },
+ "tapAt": "2026-12-12T13:35:03.663Z",
+ "timeline": [
+  "1s n=36 marker=2 replyMsgs=2 gen=1 alerts=0 pager=",
+  "2s n=37 marker=2 replyMsgs=2 gen=2 alerts=0 pager=2 / 2",
+  "3s n=37 marker=3 replyMsgs=3 gen=2 alerts=0 pager=2 / 2",
+  "4s n=37 marker=3 replyMsgs=3 gen=2 alerts=0 pager=2 / 2",
+  "5s n=37 marker=3 replyMsgs=3 gen=2 alerts=0 pager=2 / 2",
+  "6s n=37 marker=3 replyMsgs=3 gen=2 alerts=0 pager=2 / 2",
+  "7s n=37 marker=3 replyMsgs=3 gen=2 alerts=0 pager=2 / 2",
+  "8s n=37 marker=3 replyMsgs=3 gen=2 alerts=0 pager=2 / 2",
+  "9s n=37 marker=3 replyMsgs=3 gen=2 alerts=0 pager=2 / 2",
+  "10s n=37 marker=3 replyMsgs=3 gen=2 alerts=0 pager=2 / 2",
+  "11s n=37 marker=3 replyMsgs=3 gen=2 alerts=0 pager=2 / 2",
+  "12s n=37 marker=3 replyMsgs=3 gen=2 alerts=0 pager=2 / 2",
+  "13s n=37 marker=3 replyMsgs=3 gen=2 alerts=0 pager=2 / 2",
+  "14s n=37 marker=3 replyMsgs=3 gen=2 alerts=0 pager=2 / 2",
+  "15s n=37 marker=3 replyMsgs=3 gen=2 alerts=0 pager=2 / 2",
+  "16s n=37 marker=3 replyMsgs=3 gen=0 alerts=0 pager=2 / 2"
+ ],
+ "final": {
+  "n": 37,
+  "marker": 3,
+  "replyMsgs": 3,
+  "gen": 0,
+  "alerts": [],
+  "vis": "visible",
+  "pager": [
+   "2 / 2"
+  ]
+ },
+ "dialogs": []
+}
