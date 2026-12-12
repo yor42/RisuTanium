@@ -1,0 +1,1 @@
+wifi_enabled=off associated=no validated=no

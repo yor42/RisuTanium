@@ -1,0 +1,58 @@
+model=SM-N960N
+=== f4c ===
+thermal f4c-a1 battery_tenths=335
+thermal f4c-a1 final battery_tenths=335 cool_steps=0
+net exit 0 wifi_enabled=off associated=no validated=no
+6311
+fwd exit 0
+drive exit 0
+pid after kill=''
+net exit 0 wifi_enabled=off associated=no validated=no
+Starting: Intent { cmp=io.github.yor42.risutanium/.MainActivity }
+start exit 0
+pid=23837
+6311
+fwd exit 0
+RESULT DV-f4c attempt 1 : MISS
+thermal f4c-a2 battery_tenths=335
+thermal f4c-a2 final battery_tenths=335 cool_steps=0
+net exit 0 wifi_enabled=off associated=no validated=no
+fwd exit 0
+drive exit 0
+pid after kill=''
+net exit 0 wifi_enabled=off associated=no validated=no
+Starting: Intent { cmp=io.github.yor42.risutanium/.MainActivity }
+start exit 0
+pid=24288
+6311
+fwd exit 0
+RESULT DV-f4c attempt 2 : MISS
+thermal f4c-a3 battery_tenths=335
+thermal f4c-a3 final battery_tenths=335 cool_steps=0
+net exit 0 wifi_enabled=off associated=no validated=no
+fwd exit 0
+drive exit 0
+pid after kill=''
+net exit 0 wifi_enabled=off associated=no validated=no
+Starting: Intent { cmp=io.github.yor42.risutanium/.MainActivity }
+start exit 0
+pid=24592
+6311
+fwd exit 0
+RESULT DV-f4c attempt 3 : HIT-PASS
+thermal f4c-a4 battery_tenths=334
+thermal f4c-a4 final battery_tenths=334 cool_steps=0
+net exit 0 wifi_enabled=off associated=no validated=no
+fwd exit 0
+drive exit 0
+pid after kill=''
+net exit 0 wifi_enabled=off associated=no validated=no
+Starting: Intent { cmp=io.github.yor42.risutanium/.MainActivity }
+start exit 0
+pid=24887
+6311
+fwd exit 0
+RESULT DV-f4c attempt 4 : HIT-PASS
+SUMMARY f4c : PASS
+shot f-end exit 0
+unfwd exit 0

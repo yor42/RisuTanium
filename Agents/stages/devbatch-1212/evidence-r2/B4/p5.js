@@ -1,0 +1,1 @@
+JSON.stringify({knob:localStorage.getItem("risu-measure-store2-put-batch"),ls:Object.keys(localStorage).slice(0,30),put:(()=>{try{return __risuStageBench.putStatus()}catch(e){return String(e)}})(),stage:(()=>{try{return __risuStageBench.binaryStageState()}catch(e){return String(e)}})()})

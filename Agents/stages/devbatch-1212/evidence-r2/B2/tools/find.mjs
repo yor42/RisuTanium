@@ -1,0 +1,1 @@
+export default async ({ev})=>ev(`JSON.stringify({t:[...document.querySelectorAll("*")].filter(e=>e.children.length===0&&/auxil|Ax|sub ?model|Translat/i.test(e.textContent)).map(e=>e.textContent.trim().slice(0,60)).slice(0,20),sel:[...document.querySelectorAll("select")].map(s=>s.value+"|"+s.options.length)})`)

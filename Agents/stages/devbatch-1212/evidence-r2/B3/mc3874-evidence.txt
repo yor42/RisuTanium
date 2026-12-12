@@ -1,0 +1,1 @@
+MC-3874: install failed signature-mismatch (install-out.txt); pinned debug.apk sha256 B6E965F4878B659AEA696738683975A4F9A9DD068FBB855F78715C24A53EC5C2; phone 2 holds synthetic data only (B1/B2 results); applying -AllowClear

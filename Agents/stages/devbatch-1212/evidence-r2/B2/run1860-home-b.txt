@@ -1,0 +1,10 @@
+send ok 291
+back ok 1358
+1883 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+2415 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+2943 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+3461 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+3987 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+4507 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+5029 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+5554 ["Confirm\nThis conversation has used 5,001 tokens, which reaches its limit of 1,000. Yes lets the reply continue. No stops it.\nNO\nYES"] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d

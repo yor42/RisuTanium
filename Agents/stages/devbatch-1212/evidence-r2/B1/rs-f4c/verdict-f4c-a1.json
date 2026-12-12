@@ -1,0 +1,32 @@
+{
+ "row": "DV-f4c",
+ "outcome": "MISS",
+ "landing": false,
+ "newKeyPresent": null,
+ "oldTargetExact": null,
+ "newKeyExact": true,
+ "tmpPresent": false,
+ "stageEmpty": true,
+ "stageStatus": {
+  "bytes": 0,
+  "command": "measure_stage_status",
+  "entries": 0,
+  "waitTimeouts": 0,
+  "waited": 0,
+  "waiters": 0
+ },
+ "waitersZeroWithin1s": null,
+ "pidBefore": "23370",
+ "pidAfter": "23837",
+ "pidChanged": true,
+ "marks": [
+  "183.302 meta {\"id\":\"a5d143b946c5ef39\",\"key\":\"modeldata/risu-1726-f-r6b1d69f3-f4c-a1-new\",\"oldKey\":null,\"bytes\":1048576,\"row\":\"c\",\"waitMs\":10000}",
+  "184.059 commit sent",
+  "252.169 waiters 1",
+  "2234.491 frame acked",
+  "2283.53 commit answered"
+ ],
+ "notes": [
+  "no CDP disconnect"
+ ]
+}

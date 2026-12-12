@@ -1,0 +1,1 @@
+MC-3874 rule applied 2026-12-13T01:09:11.5078839+09:00: install of RS sha256 22CAE828... over debug build (B3) failed signature-mismatch; phone 2 held only synthetic data (c664 fixture, B3 result). Reinstall with -AllowClear (uninstall).

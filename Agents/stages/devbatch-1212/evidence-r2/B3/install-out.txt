@@ -1,0 +1,1 @@
+verdict=fail reason=signature-mismatch: the installed package is signed with a different key; nothing was changed. Uninstalling wipes the app data and needs -AllowClear result=C:\Users\yor42\AppData\Local\Temp\devbatch-1212\runs\B3\install\result.json

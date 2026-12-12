@@ -1,0 +1,5 @@
+{
+ "ok": true,
+ "rows": "[\"C664 N30\",\"C664 N300\",\"C664 N600\",\"C664 N600 Prose\",\"C664 R1\",\"C664 N10000\"]",
+ "body": "RisuTanium\nRisuTanium\nTasks\nPersona: Synthetic User\nUsed for chats without one\nManage in Settings › Personas\nRoleplay\nHy"
+}

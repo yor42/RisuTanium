@@ -1,0 +1,9 @@
+{
+ "log": [
+  "noop",
+  "btns Start setup|Restore a backup|Skip setup|NO|YES",
+  "tapped YES",
+  "tapped YES",
+  "chooser mode selectSingle"
+ ]
+}

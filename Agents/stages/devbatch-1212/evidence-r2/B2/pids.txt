@@ -1,0 +1,4 @@
+39424 mock r1860 --tool-call list_files --tool-args {} --usage-tokens 5000 --delay-ms 3000
+41408 mock r1860-homeA --tool-call list_files --tool-args {} --usage-tokens 5000 --delay-ms 5000
+50068 mock dv2b --delay-ms 15000 --drop-after-bytes 60
+11512 mock r1899 --non-ascii-header --delay-ms 1500

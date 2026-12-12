@@ -1,0 +1,93 @@
+{
+  "schema": 1,
+  "checkId": "sign-install-release",
+  "commit": {
+    "head": "71ae287a4239956ef55253d7d8ea117a0aa271a0",
+    "dirty": false,
+    "branch": "claude/devbatch-1212-r2"
+  },
+  "build": {
+    "kind": "release",
+    "apkSha256": "FCAC93617E46C92DC6C2ECB394098DC3132AB16EF9821CA3EF666234A930290B",
+    "versionName": null
+  },
+  "device": {
+    "serial": "2ac80128013f7ece",
+    "model": "SM-N960N",
+    "android": "10",
+    "webview": null,
+    "battery": {
+      "level": null,
+      "tempC": null,
+      "charging": null
+    },
+    "dataFreeKB": null
+  },
+  "data": {
+    "fixture": null,
+    "bytes": null,
+    "ceilingBytes": null
+  },
+  "startedAt": "2026-12-13T01:09:13.465+09:00",
+  "endedAt": "2026-12-13T01:10:15.308+09:00",
+  "durationSec": 61.84,
+  "capSec": 600,
+  "phases": [
+    {
+      "name": "adb",
+      "startedAt": "2026-12-13T01:09:14.298+09:00",
+      "endedAt": "2026-12-13T01:09:15.860+09:00",
+      "durationSec": 1.56,
+      "note": ""
+    },
+    {
+      "name": "sign",
+      "startedAt": "2026-12-13T01:09:15.912+09:00",
+      "endedAt": "2026-12-13T01:09:20.100+09:00",
+      "durationSec": 4.19,
+      "note": "test keystore kept"
+    },
+    {
+      "name": "verify-signature",
+      "startedAt": "2026-12-13T01:09:20.101+09:00",
+      "endedAt": "2026-12-13T01:09:21.368+09:00",
+      "durationSec": 1.27,
+      "note": ""
+    },
+    {
+      "name": "install",
+      "startedAt": "2026-12-13T01:09:21.369+09:00",
+      "endedAt": "2026-12-13T01:10:14.890+09:00",
+      "durationSec": 53.52,
+      "note": "Performing Incremental Install\r\nPerforming Streamed Install\r\nSuccess"
+    },
+    {
+      "name": "verify-install",
+      "startedAt": "2026-12-13T01:10:14.891+09:00",
+      "endedAt": "2026-12-13T01:10:15.303+09:00",
+      "durationSec": 0.41,
+      "note": ""
+    }
+  ],
+  "verdict": "pass",
+  "reason": "installed, debuggable=False",
+  "evidence": {
+    "log": null,
+    "logcat": null,
+    "screenshots": [],
+    "phasesJson": null,
+    "consoleTxt": null
+  },
+  "snapshot": null,
+  "install": {
+    "apk": "C:\\Users\\yor42\\AppData\\Local\\Temp\\devbatch-1212\\build-rs\\rs-unsigned.apk",
+    "resigned": true,
+    "testKeystore": "C:\\Users\\yor42\\AppData\\Local\\risu-test-signing\\test-release.p12",
+    "testKeyCreated": false,
+    "testKeySha256": "69c387cd7c3fbc161f5551228da6049d91ef044e347c972e1a84a38b69a29aaf",
+    "pmPath": "package:/data/app/io.github.yor42.risutanium-tyMmAQsvF619Dqs8ASSL6g==/base.apk",
+    "runAs": "run-as: package not debuggable: io.github.yor42.risutanium",
+    "debuggable": false,
+    "installOutput": "Performing Incremental Install\r\nPerforming Streamed Install\r\nSuccess"
+  }
+}

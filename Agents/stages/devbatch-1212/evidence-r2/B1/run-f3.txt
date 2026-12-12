@@ -1,0 +1,40 @@
+model=SM-N960N
+=== f3 ===
+thermal f3 battery_tenths=331
+thermal f3 final battery_tenths=331 cool_steps=0
+net exit 0 wifi_enabled=off associated=no validated=no
+net exit 0 wifi_enabled=off associated=no validated=no
+Starting: Intent { cmp=io.github.yor42.risutanium/.MainActivity }
+start exit 0
+pid=20044
+adb.exe: error: listener 'tcp:6311' not found
+6311
+fwd exit 0
+sleep exit 0
+Warning: Activity not started, intent has been delivered to currently running top-most instance.
+force-stop exit 0
+net exit 0 wifi_enabled=off associated=no validated=no
+Starting: Intent { cmp=io.github.yor42.risutanium/.MainActivity }
+start exit 0
+pid=20464
+6311
+fwd exit 0
+f3 status=PASS landed=True writeOk=True exact=True (diagnostic: never acceptance of A1)
+shot f3-end exit 0
+thermal f3z battery_tenths=332
+thermal f3z final battery_tenths=332 cool_steps=0
+net exit 0 wifi_enabled=off associated=no validated=no
+fwd exit 0
+force-stop exit 0
+net exit 0 wifi_enabled=off associated=no validated=no
+Starting: Intent { cmp=io.github.yor42.risutanium/.MainActivity }
+start exit 0
+pid=23370
+6311
+fwd exit 0
+f3z status=PASS landed=True writeOk=True exact=True (diagnostic: never acceptance of A1)
+shot f3z-end exit 0
+SUMMARY f3 : PASS
+SUMMARY f3z : PASS
+shot f-end exit 0
+unfwd exit 0

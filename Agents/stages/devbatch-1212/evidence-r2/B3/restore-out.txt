@@ -1,0 +1,16 @@
+{
+ "log": [
+  "tap restore false",
+  "btns Start setup|Restore a backup|Skip setup|OK",
+  "btns Start setup|Restore a backup|Skip setup|OK",
+  "btns Start setup|Restore a backup|Skip setup|OK",
+  "btns Start setup|Restore a backup|Skip setup|OK",
+  "btns Start setup|Restore a backup|Skip setup|OK",
+  "btns Start setup|Restore a backup|Skip setup|OK",
+  "btns Start setup|Restore a backup|Skip setup|OK",
+  "btns Start setup|Restore a backup|Skip setup|OK",
+  "btns Start setup|Restore a backup|Skip setup|OK",
+  "btns Start setup|Restore a backup|Skip setup|OK"
+ ],
+ "err": "NO CHOOSER"
+}

@@ -1,0 +1,63 @@
+Android: native done/failed notice for an owned reply (CHORE-722 stage 3)
+## CHORE-722 stage 3: Android native done/failed notice
+
+Stages 1 (#141) and 2 (#289) let a native-owned non-stream reply survive a hidden or frozen page. With this stage, the native side also **announces** the outcome while the app is hidden. Before, the "Replied" notice waited for a page that may be frozen.
+
+### What changes
+- **Rust** (`reply_notice.rs`, `streamed_fetch.rs`, `reply_store.rs`, `lib.rs`):
+  - An in-memory token hub with the host visibility atomic. Tokens go through arm, bind, decide, publish and poll.
+  - A pure `announce` decision:
+    - hidden, armed and opted in, with a stored 2xx → "Replied";
+    - a transport failure or a stored 4xx/5xx → failed (MC-2397);
+    - everything else → quiet.
+  - A `NoticeLink` guard publishes a code on every exit. The end is durable before the publish.
+  - An additive `announced` field goes into end.json, the listing and the stamp, alongside the real visibility value. The v1 fixture is unchanged (MC-350).
+  - Three Android JNI functions: `setHostVisibility`, `armReplyNotice` and `pollReplyOutcome`.
+- **Kotlin**:
+  - `NativeReplyNoticePolicy` / `NativeReplyNotices` parse the page's v1 arm and poll every 500 ms.
+  - Notices post through `ReplyNotifier` with the page's own key, channel and chime rule (MC-1463).
+  - The failed notice is the silent "Reply failed" (MC-2395, MC-2396).
+  - The keep-alive card shows "Finishing up…" without Stop after a native done (MC-2398).
+  - A per-token stop mark skips "Replied" after a Stop for that chat (MC-2399).
+- **TS**:
+  - The arm payload comes from the same builder as the page's own notice.
+  - The page arms through both bridge routes (`hostBridge` gains `armNative`) before the fetch invoke, and passes `noticeToken`.
+  - The page skips its own post exactly when `announced` reaches it.
+  - Finality comes only from an announced failure or an announced non-2xx done. A failure the visible page receives stays retryable.
+
+Desktop, web and ineligible sends carry no token and no arm, so they behave exactly as in stage 2. No new strings.
+
+### Gates and evidence
+- **Gate 1:** r1 REJECT, r2 REJECT (the Stop mechanism was rethought), r3 EDITORIAL.
+- **Gate 2** (opus, xhigh): EDITORIAL; it required no code change.
+- **Mutants:** every Rust mutant on the plan list killed. Kotlin and TS: 33 of 36 killed.
+  - M20b is equivalent.
+  - M24b' now has a new T2 row.
+  - M20c is a recorded gap: after a cleared Stop, a non-stoppable Generating card is not closed by a native outcome. No test covers this.
+- **Tests:**
+  - `cargo test --lib`: 450 passed.
+  - Kotlin `:app:testUniversalDebugUnitTest`: 298 passed (JDK 17).
+  - After merging origin/main, targeted vitest: 97 files / 4616 tests passed (localeParity and themePack included).
+  - `pnpm check`: 0 errors.
+  - Full `pnpm test` runs on CI.
+- **Not covered by tests:**
+  - The page-JSON → Kotlin `org.json` parse. Android's JVM org.json is a stub, so only DV1 proves it end to end; a mismatch fails safe, with the page posting as before.
+  - `KeepAliveService.enterStopTap` → `onStopTap`. It was checked by reading the diff; no JVM test reaches the service.
+
+### Known limits
+- A Stop on a Speaking card, or on a new send's card, within about 500 ms after a "Replied" publish can skip that notice (R4b).
+- `announced` is a prediction. If notifications are revoked after the arm, or Kotlin dies, the failure becomes final without a system notice. The page still shows the failure on return.
+- With the opt-in off at arm time, there is no post and the Generating card is unchanged until the page's own outcome.
+
+### Device rows (owed to lane B; synthetic profile, local stub)
+- DV1: hidden for over 60 s, then a 2xx. Expect one chime and the Finishing card; no second chime on return; tapping opens the chat. Confirm in logcat that the post was native.
+- DV2: stub 500. Expect a silent failed notice and a stub request count of 1.
+- DV2b: the stub drops mid-body while hidden. Expect a failed notice and a count of 1.
+- DV3: hidden for under 60 s. Expect one post.
+- DV4: notifications off at arm. Expect no post, and the card unchanged until the page's outcome.
+- DV5a, DV5b, DV5c: the Stop-vs-done race. Expect no "Replied" after a Stop. A new send after the Stop still posts once.
+- DV6: latency and main-thread cost, screen on and screen off.
+- DV7: kill between the end and the post. Expect the relaunch to note it once.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+

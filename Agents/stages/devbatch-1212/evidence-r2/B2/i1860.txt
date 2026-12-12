@@ -1,0 +1,9 @@
+Live check: a Utility cap question appears over Home mid-run (MC-10639)
+Follow-up from #1581 S6 (MC-10635, MC-10639): one device row was not staged.
+
+**Row.** A Utility question raised while the Utility screen is closed and Home is mounted appears over Home instead of being answered No silently (MC-10639). This covers the in-run token-cap question (`confirmCap` with phase `in-run`) and, where it can arise mid-run, the delete-oldest question.
+
+**Why it did not run.** The in-run cap question needs a run that crosses its token cap between tool-loop rounds: a workspace conversation, a model that returns tool calls over several rounds, reported usage, and a low conversation cap. The 2026-12-11 device runs (Note 9, S6 head 2118c4982, mock model `Agents/Tools/device/mock-openai.mjs`) did not stage that. The Home run card, its Open and its Stop were checked on device (claim `1581-S6-U5-run-card-open-stop`, pass).
+
+**Needed.** A device or desktop live check that drives one run past its cap while Home shows: the mock's `--tool-call` with a workspace tool, a reported-usage reply and a small cap, then go to Home before the cap round. Expected: the cap question shows over Home; Continue resumes the run, Stop ends it. Unit coverage: `utilityQuestions` and `promptHolders` tests in S6.
+

@@ -1,0 +1,43 @@
+{
+ "row": "DV-f3",
+ "diagnostic": true,
+ "status": "PASS",
+ "a1": "NOT OBSERVED is never acceptance of A1; DV-f5 is the binding A1 row",
+ "landed": true,
+ "writeOk": true,
+ "dataExactAfterRestart": true,
+ "wrongBytes": false,
+ "observed": {
+  "hiddenAt": 1797089452596,
+  "shownAt": 1797089473135,
+  "sleepMs": 1797089456651,
+  "wakeMs": 1797089477206,
+  "lifecycle": [],
+  "visChanges": 4,
+  "postsTotal": 592,
+  "postsAtSleep": 32,
+  "postsWhileHidden": 0,
+  "acks": 592,
+  "commits": 592,
+  "answered": 592,
+  "longestGapMs": {
+   "posts": 21205,
+   "acks": 21219,
+   "commits": 21205,
+   "answered": 20840
+  },
+  "commitAnsweredBeforeAckOffsets": [],
+  "commitAnsweredWithNoAckOffsets": [],
+  "latchedAtEnd": false,
+  "stageStatusAfter": {
+   "bytes": 0,
+   "command": "measure_stage_status",
+   "entries": 0,
+   "waitTimeouts": 0,
+   "waited": 0,
+   "waiters": 0
+  }
+ },
+ "freeze": null,
+ "notes": []
+}

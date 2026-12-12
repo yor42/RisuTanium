@@ -1,0 +1,86 @@
+{
+  "schema": 1,
+  "checkId": "sign-install-debug",
+  "commit": {
+    "head": "71ae287a4239956ef55253d7d8ea117a0aa271a0",
+    "dirty": false,
+    "branch": "claude/devbatch-1212-r2"
+  },
+  "build": {
+    "kind": "debug",
+    "apkSha256": "B6E965F4878B659AEA696738683975A4F9A9DD068FBB855F78715C24A53EC5C2",
+    "versionName": null
+  },
+  "device": {
+    "serial": "2ac80128013f7ece",
+    "model": "SM-N960N",
+    "android": "10",
+    "webview": null,
+    "battery": {
+      "level": null,
+      "tempC": null,
+      "charging": null
+    },
+    "dataFreeKB": null
+  },
+  "data": {
+    "fixture": null,
+    "bytes": null,
+    "ceilingBytes": null
+  },
+  "startedAt": "2026-12-13T00:57:29.604+09:00",
+  "endedAt": "2026-12-13T00:59:01.004+09:00",
+  "durationSec": 91.4,
+  "capSec": 600,
+  "phases": [
+    {
+      "name": "adb",
+      "startedAt": "2026-12-13T00:57:30.049+09:00",
+      "endedAt": "2026-12-13T00:57:31.506+09:00",
+      "durationSec": 1.46,
+      "note": ""
+    },
+    {
+      "name": "verify-signature",
+      "startedAt": "2026-12-13T00:57:31.561+09:00",
+      "endedAt": "2026-12-13T00:57:34.333+09:00",
+      "durationSec": 2.77,
+      "note": ""
+    },
+    {
+      "name": "install",
+      "startedAt": "2026-12-13T00:57:34.335+09:00",
+      "endedAt": "2026-12-13T00:59:00.530+09:00",
+      "durationSec": 86.2,
+      "note": "Performing Streamed Install\r\nSuccess"
+    },
+    {
+      "name": "verify-install",
+      "startedAt": "2026-12-13T00:59:00.530+09:00",
+      "endedAt": "2026-12-13T00:59:00.998+09:00",
+      "durationSec": 0.47,
+      "note": ""
+    }
+  ],
+  "verdict": "pass",
+  "reason": "installed, debuggable=True",
+  "evidence": {
+    "log": null,
+    "logcat": null,
+    "screenshots": [],
+    "phasesJson": null,
+    "consoleTxt": null
+  },
+  "snapshot": null,
+  "install": {
+    "apk": "C:\\Users\\yor42\\AppData\\Local\\Temp\\devbatch-1212\\build-dbg\\debug.apk",
+    "resigned": false,
+    "testKeystore": null,
+    "testKeyCreated": false,
+    "testKeySha256": null,
+    "pmPath": "package:/data/app/io.github.yor42.risutanium-Uv4KnPdPDvk-_TMO0Y0Qwg==/base.apk",
+    "runAs": "uid=10468(u0_a468) gid=10468(u0_a468) groups=10468(u0_a468),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3009(readproc),3011(uhid),50468(all_a468) context=u:r:runas_app:s0:c212,c257,c512,c768",
+    "debuggable": true,
+    "installOutput": "Performing Streamed Install\r\nSuccess"
+  }
+}
