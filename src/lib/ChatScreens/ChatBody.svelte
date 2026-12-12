@@ -24,6 +24,7 @@
     import { UNRESOLVED_IMAGE_SELECTOR } from "./imageRepairSelector";
     import { createDeferredImageLoader } from "./deferredAssetImages";
     import { noteRowBodyRendered } from "src/ts/gui/rowBodySettle";
+    import { rowRelease, type RowHandle } from "src/ts/chatShell/rowRelease";
     import { MEASURE } from "src/ts/process/memory/measureFlag";
     import type { SanitizeSource } from "src/ts/parser/sanitizeMeasure";
     import {
@@ -56,6 +57,8 @@
         takeStartTranslated?: () => boolean
         /** The rebuild epoch of the enclosing surface row, fixed when that row was created; null outside the chat surface. */
         surfaceEpoch?: number | null
+        /** Surface rows only: whether this row's display write is released at once during a chat's opening batch instead of waiting for the drain. */
+        opensFirst?: (idx: number) => boolean
     }
 
     let {
@@ -76,6 +79,7 @@
         translationHold = false,
         takeStartTranslated = undefined,
         surfaceEpoch = null,
+        opensFirst = undefined,
     }: Props =  $props()
 
     const SPINNER_HTML = `<div style="display:flex;justify-content:center;align-items:center;height:48px;"><div style="animation: spin 1s linear infinite; border-radius: 50%; height: 32px; width: 32px; border: 2px solid #3b82f6; border-top: 2px solid transparent;"></div></div><style>@keyframes spin { to { transform: rotate(360deg); } }</style>`
@@ -100,8 +104,12 @@
     let sanitizeTick = $state(0)
     let released = ''
     const cadence = createSanitizeCadence({ onDue: () => { if(!destroyed){ sanitizeTick++ } } })
+    // The display write of the latest run while it waits for the list's drain; at most one is held.
+    let held: RowHandle | null = null
     onDestroy(() => {
         destroyed = true
+        held?.cancel()
+        held = null
         cadence.dispose()
         loader.dispose()
     })
@@ -415,6 +423,19 @@
             if(runFingerprint){
                 record(runFingerprint, md)
             }
+        }
+        held?.cancel()
+        held = null
+        // Parse, `shown` and the cache record are done above; only this write, which drives sanitize and the DOM, can wait.
+        // A streaming tail and a body outside the surface write at once.
+        if(surfaceEpoch !== null && opensFirst !== undefined && !runStreamingTail){
+            held = rowRelease.submit({
+                priority: idx,
+                immediate: untrack(() => opensFirst(idx)),
+                alive: () => currentRun === run && !destroyed,
+                release: () => { resolution = { run, md } },
+            })
+            return
         }
         resolution = { run, md }
     }

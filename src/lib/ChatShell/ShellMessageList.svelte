@@ -23,6 +23,7 @@
     import { offscreenRowCounts } from '../../ts/chatShell/offscreenRows'
     import { claimRowKey } from '../../ts/chatShell/messageRowKey'
     import { asShellFocus } from '../../ts/chatShell/shellFocus'
+    import { rowRelease } from '../../ts/chatShell/rowRelease'
     import { alignDelta, appendedReplies, createTravel, distanceFromEnd, isAtBottom, isFar, jumpReach, matchAlignDelta, parseInset, travelPlan, travelReach, type JumpAlign, type JumpOptions, type JumpOrigin, type JumpResult, type JumpStatus } from '../../ts/chatShell/jumpTarget'
     import { settleBand, type SettleReach } from '../../ts/chatShell/settleBand'
     import { recordCaughtError } from '../../ts/caughtErrors'
@@ -121,6 +122,11 @@
     const pinned = { start: 0 }
     // The mounted window: the one source of the first row, last row, first-message presence and pin for every reader below.
     let win = $derived(shellWindow({ fold: chatFoldedStateMessageIndex.index, length: messages.length, bottom, pages: loadPages, pin, pinnedStart: pinned.start, holdCap: STEP_HOLD_MOUNT_CAP }))
+    // The rows that show their text first when a chat opens: the OPEN_ROWS newest mounted ones. `win.start` is the newest mounted row
+    // (the fold point under a fold, the slid bottom, else the last message), and the first message (-1) counts on a short window.
+    // Read when a row commits, so a fold applied in the same task as the chat switch is already in it.
+    const OPEN_ROWS = 3
+    const opensFirst = (idx: number): boolean => idx > untrack(() => win.start) - OPEN_ROWS
     let intentSeq = 0
     const requestFrame = (callback: () => void): number => typeof requestAnimationFrame === 'function' ? requestAnimationFrame(callback) : window.setTimeout(callback, 16)
     const cancelFrame = (id: number): void => { if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(id); else window.clearTimeout(id) }
@@ -267,7 +273,8 @@
         const key = chatWindowKey(character.chaId, chat)
         untrack(() => {
             // Every chat the list opens, the first one included, holds its warm images until the rows have placed and rendered.
-            if (key !== heldKey) takeOpenWarmHold()
+            // The rows of the opening batch are split: the newest show their text at once, the rest fill in later tasks.
+            if (key !== heldKey) { takeOpenWarmHold(); rowRelease.arm() }
             // A hold pending across a chat change would commit the old chat's pin against the new chat's rows, so it is dropped before the new window renders.
             // The other chat opens at its newest message, so a window slid in this chat is not carried over.
             if (heldKey !== undefined && key !== heldKey) { hold.cancel(); realign.cancel(); bottom = null }
@@ -310,6 +317,8 @@
         if (installed && chatSurface.rebuildEpoch !== rebuildEpoch) {
             // The hold comes before `rebuildEpoch` re-keys the rows, so every remounted row's loader waits for it.
             takeOpenWarmHold()
+            // The remounted rows are never batched, even inside an open batch.
+            rowRelease.releaseAll()
             rebuildEpoch = chatSurface.rebuildEpoch
             guiPointer = chatSurface.heldGui
             rowPointers = chatSurface.heldChat
@@ -409,6 +418,8 @@
         const index = ScrollToMessageStore.value
         if (index < 0) return
         ScrollToMessageStore.value = -1
+        // The jump reads the target row after the flush, so no row may still be waiting for the drain.
+        rowRelease.releaseAll()
         untrack(() => settlePendingJump('cancelled'))
         // A target far from the newest message slides the window around it instead of mounting every row between.
         // While an editor is open nothing unmounts, so a window the jump would slide stays where it is and the target scrolls only when it is already mounted.
@@ -726,6 +737,8 @@
         if (abandoned() || !host) return outcome('cancelled')
         const scroller = host
         realign.cancel()
+        // The target and the `aim` read row DOM after the flush, so no row may still be waiting for the drain.
+        rowRelease.releaseAll()
         const from = recordOrigin ? captureOrigin(scroller) : null
         // A target far from the newest message slides the window around it. While an editor is open nothing unmounts,
         // so a window the jump would slide stays where it is and only a target that is already mounted can be reached.
@@ -941,7 +954,7 @@
                         character={createSimpleCharacter(character)} totalLength={messages.length} isLastMemory={Boolean(row.message.chatId && row.message.chatId === chat?.supaMemoryCoveredId)}
                         rerollIcon="dynamic" largePortrait={row.message.role === 'user' ? false : character.largePortrait ?? false}
                         messageGenerationInfo={row.message.generationInfo} role={row.message.role} isComment={row.message.isComment ?? false}
-                        disabled={row.message.disabled ?? false} run={runAt(row.idx)} expectedId={row.message.chatId} surface={true}
+                        disabled={row.message.disabled ?? false} run={runAt(row.idx)} expectedId={row.message.chatId} surface={true} {opensFirst}
                         streamingOptimizationMode={chat?.activeStreamingDisplayOptimizationMode ?? DBState.db.streamingDisplayOptimizationMode ?? 'off'}
                         rawStreamingText={row.message.data} isOptimizedStreamingMessage={chat?.isStreaming === true && row.idx === messages.length - 1 && row.message.role === 'char'}
                         streaming={chat?.isStreaming === true && row.idx === messages.length - 1 && row.message.role === 'char' && isActiveStreamReply(row.message.chatId)}
@@ -960,7 +973,7 @@
         {#if chat && win.firstMounted && character.type === 'character'}
             <div data-part="chat-first-message" class:search-hit={searchHit !== null && searchHit.message === null}>
                 <svelte:boundary onerror={(error) => recordCaughtError('chat.message', error)}>
-                    <ShellMessage idx={-1} message={{ role: 'char', data: firstMessageOf(character, chat) }} name={character.name} img={character.image} character={createSimpleCharacter(character)} firstMessage getTreeView={firstMessageTreeView} neighbourText={(index) => chat ? firstMessageOf(character, { fmIndex: index - 2 }) : null} onReroll={() => stepFirstMessage(1)} unReroll={() => stepFirstMessage(-1)} stepRow={runStep} {onOpenActions} {onCloseActions} {onOpenCustomize} />
+                    <ShellMessage idx={-1} message={{ role: 'char', data: firstMessageOf(character, chat) }} name={character.name} img={character.image} character={createSimpleCharacter(character)} firstMessage getTreeView={firstMessageTreeView} neighbourText={(index) => chat ? firstMessageOf(character, { fmIndex: index - 2 }) : null} onReroll={() => stepFirstMessage(1)} unReroll={() => stepFirstMessage(-1)} stepRow={runStep} {opensFirst} {onOpenActions} {onCloseActions} {onOpenCustomize} />
                     {#snippet failed(_error, reset)}<div role="note">{language.messageRenderFailed}<button onclick={reset}>{language.messageRenderRetry}</button></div>{/snippet}
                 </svelte:boundary>
                 {#if searchHit !== null && searchHit.message === null}<p class="search-hit-note" role="note">{searchHitNote}</p>{/if}

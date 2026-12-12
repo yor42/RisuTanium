@@ -140,6 +140,8 @@
         renderWhenComplete?: boolean
         run?: 'first' | 'middle' | 'last' | 'single'
         guiRevision?: number
+        // The list's rule for which rows show their text first when a chat opens; forwarded to the row body.
+        opensFirst?: (idx: number) => boolean
         onReroll?: () => void
         unReroll?: () => void
         // Runs an alternative step for this row inside the list's hold; a row mounted on its own runs the step directly.
@@ -158,7 +160,7 @@
     }
     let { idx, message, chatId, name, img = '', character = null, firstMessage = false, expectedId, stepRow, onBranch, getTreeView, neighbourText, getBusy, onReroll, unReroll, onOpenActions, onCloseActions, onOpenCustomize, onOverlay,
         isLastMemory = false, messageGenerationInfo, interrupted = message.interrupted === true, replyRunning = false,
-        deferAutoTranslate = false, streaming = false, renderWhenComplete = false, run = 'single', disabled = false, guiRevision = 0 }: Props = $props()
+        deferAutoTranslate = false, streaming = false, renderWhenComplete = false, run = 'single', disabled = false, guiRevision = 0, opensFirst = undefined }: Props = $props()
     let translated = $state(false)
     let translating = $state(false)
     let retranslate = $state(false)
@@ -901,7 +903,7 @@
             {:else}
                 <ChatBody {character} {firstMessage} {idx} {msgDisplay} {name} role={message.role}
                     {bodyRoot} {modelShortName} renderRevision={guiRevision + bodyRevision} {deferAutoTranslate}
-                    {surfaceEpoch} bind:translated bind:translating bind:retranslate />
+                    {surfaceEpoch} {opensFirst} bind:translated bind:translating bind:retranslate />
             {/if}
         </div>
         {#if commitMark}<span data-part="chat-swipe-commit-mark" aria-hidden="true" onanimationend={() => { commitMark = false }}></span>{/if}
