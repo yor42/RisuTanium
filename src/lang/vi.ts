@@ -592,6 +592,7 @@ export const languageVietnamese = {
     parkedReplyLater: "Để sau",
     replyStoppedElsewhere: "Phản hồi của {name} đã bị dừng",
     luaTriggerStopped: (name: string) => name ? `Tập lệnh kích hoạt của ${name} đã bị dừng vì chạy quá lâu.` : 'Tập lệnh kích hoạt đã bị dừng vì chạy quá lâu.',
+    luaEngineLoadFailed: 'Không thể chạy các tập lệnh kích hoạt vì công cụ Lua chưa được tải. Hệ thống sẽ thử lại vào lần chạy tiếp theo.',
     replyErrorChatLabel: "{name}: {chat}",
     chatWritingBadge: "Đang viết phản hồi",
     chatNewReplyDot: "Phản hồi mới",

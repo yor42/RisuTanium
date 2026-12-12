@@ -1,4 +1,9 @@
-import { LuaEventMasks, LuaReturn, type LuaEngine } from 'wasmoon'
+import type { LuaEngine } from 'wasmoon'
+
+// The lua.h values of LUA_MASKCOUNT and LUA_YIELD, kept here so this eager module imports no wasmoon value; the
+// test pins them to wasmoon's `LuaEventMasks.Count` and `LuaReturn.Yield`.
+export const LUA_MASK_COUNT = 8
+export const LUA_YIELD = 1
 
 /**
  * The longest one synchronous stretch of trigger Lua may run on the main thread. A stretch ends at
@@ -94,16 +99,16 @@ export function installLuaTimeCap(engine: LuaEngine, options: { onTrip: () => vo
             queueMicrotask(() => callListener(options.onTrip))
         }
         if (tripped && L !== globalAddress) {
-            lua.lua_sethook(L, hook, LuaEventMasks.Count, 1)
+            lua.lua_sethook(L, hook, LUA_MASK_COUNT, 1)
             lua.lua_pushstring(L, LUA_STOP_MESSAGE)
             lua.lua_error(L)
         }
     }, 'vii')
 
-    lua.lua_sethook(globalAddress, hook, LuaEventMasks.Count, HOOK_COUNT)
+    lua.lua_sethook(globalAddress, hook, LUA_MASK_COUNT, HOOK_COUNT)
     const contexts = callbackContextAddresses(global)
     if (contexts.length === 1) {
-        lua.lua_sethook(contexts[0], hook, LuaEventMasks.Count, HOOK_COUNT)
+        lua.lua_sethook(contexts[0], hook, LUA_MASK_COUNT, HOOK_COUNT)
     }
     else {
         console.error(`Lua time cap: expected one callback context, found ${contexts.length}`)
@@ -182,7 +187,7 @@ export async function runLuaChunk(engine: LuaEngine, code: string, stopped: () =
     try {
         thread.loadString(code)
         let resumed = thread.resume(0)
-        while (resumed.result === LuaReturn.Yield) {
+        while (resumed.result === LUA_YIELD) {
             if (resumed.resultCount > 0) {
                 const last = thread.getValue(-1)
                 thread.pop(resumed.resultCount)

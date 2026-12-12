@@ -597,6 +597,7 @@ export const languageEnglish = {
     parkedReplyLater: 'Later',
     replyStoppedElsewhere: '{name}\'s reply was stopped',
     luaTriggerStopped: (name: string) => name ? `${name}'s trigger script was stopped because it ran too long.` : 'The trigger script was stopped because it ran too long.',
+    luaEngineLoadFailed: 'Trigger scripts couldn\'t run because the Lua engine didn\'t load. They\'ll try again the next time they run.',
     replyErrorChatLabel: '{name}: {chat}',
     chatWritingBadge: 'Writing a reply',
     chatNewReplyDot: 'New reply',

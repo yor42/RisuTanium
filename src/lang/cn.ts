@@ -592,6 +592,7 @@ export const languageChinese = {
     "parkedReplyLater": "稍后",
     "replyStoppedElsewhere": "{name} 的回复已停止",
     "luaTriggerStopped": (name: string) => name ? `${name} 的触发器脚本因运行时间过长而被停止。` : '触发器脚本因运行时间过长而被停止。',
+    "luaEngineLoadFailed": '由于 Lua 引擎未能加载，触发器脚本无法运行。下次运行时将重试。',
     "replyErrorChatLabel": "{name}:{chat}",
     "chatWritingBadge": "正在撰写回复",
     "chatNewReplyDot": "新回复",

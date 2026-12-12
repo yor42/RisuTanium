@@ -1,7 +1,7 @@
 import { asBuffer } from 'src/ts/util';
 import { getChatVar, getGlobalChatVar, setChatVar } from "../parser/chatVar.svelte";
 import { hasher, type simpleCharacterArgument, risuChatParser } from "../parser/parser.svelte";
-import { LuaEngine, LuaFactory } from "wasmoon";
+import type { LuaEngine, LuaFactory } from "wasmoon";
 import luaWasmUrl from "wasmoon/dist/glue.wasm?url";
 import { getCurrentCharacter, getCurrentChat, getDatabase, setDatabase, type Chat, type character, type Message, type groupChat, type triggerscript } from "../storage/database.svelte";
 import { get } from "svelte/store";
@@ -210,6 +210,9 @@ const trippedCodes = new Set<string>()
 let luaIdleTimer: ReturnType<typeof setTimeout> | undefined
 // The `globalThis` accessors the current factory's build added or replaced; each getter retains the module.
 let luaFactoryGlobals: AccessorRecord[] = []
+// Set by the first failed factory build and cleared by the next successful one, so a streak of failures posts one
+// notice. Only the building caller reads or writes it.
+let luaLoadFailureShown = false
 
 export async function runScripted(code:string, arg:{
     char?:character|groupChat|simpleCharacterArgument,
@@ -1629,12 +1632,15 @@ export async function runScripted(code:string, arg:{
 }
 
 async function makeLuaFactory(){
+    // The engine package is a lazy chunk. Reading the export here makes a failed import reject before the capture
+    // below, so there is nothing to restore.
+    const { LuaFactory: RuntimeLuaFactory } = await import('./luaRuntime')
     // The build ships glue.wasm as an app asset; without a URI wasmoon fetches it
     // from unpkg.com in a browser or WebView, so Lua would fail offline.
     // The glue's `globalThis` accessors are recorded while the build runs, so a release can remove them.
     const { value: _luaFactory, records } = await captureAddedAccessors(
         globalThis,
-        () => new LuaFactory(luaWasmUrl),
+        () => new RuntimeLuaFactory(luaWasmUrl),
         (factory) => factory.getLuaModule(),
     )
     async function mountFile(name:string){
@@ -1651,7 +1657,12 @@ async function makeLuaFactory(){
         await _luaFactory.mountFile(name,code)
     }
 
-    await mountFile('json.lua')
+    try {
+        await mountFile('json.lua')
+    } catch (error) {
+        restoreAccessors(globalThis, records)
+        throw error
+    }
     luaFactory = _luaFactory
     luaFactoryGlobals = records
 }
@@ -1706,6 +1717,13 @@ async function ensureLuaFactory() {
     try {
         luaFactoryPromise = makeLuaFactory();
         await luaFactoryPromise;
+        luaLoadFailureShown = false;
+    } catch (error) {
+        if (!luaLoadFailureShown) {
+            luaLoadFailureShown = true;
+            alertToast(language.luaEngineLoadFailed);
+        }
+        throw error;
     } finally {
         luaFactoryPromise = null;
     }

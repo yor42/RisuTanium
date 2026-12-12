@@ -30,6 +30,7 @@ vi.mock('../../alert', () => ({
   alertInput: vi.fn(),
   alertNormal: vi.fn(),
   alertSelect: vi.fn(),
+  alertToast: vi.fn(),
 }))
 vi.mock('../../globalApi.svelte', () => ({ fetchNative: vi.fn(), readImage: vi.fn() }))
 vi.mock('../../tokenizer', () => ({ tokenize: vi.fn() }))
@@ -63,7 +64,14 @@ vi.mock('../stableDiff', () => ({ generateAIImage: vi.fn() }))
 
 // `constructed` counts finished factory constructions; `module` is a weak reference to the newest factory's module, so
 // the mock itself never keeps a module alive.
-const factoryControl = vi.hoisted(() => ({ constructed: 0, module: undefined as WeakRef<object> | undefined }))
+// `failMountNext` makes the next mountFile throw after the glue has run; `onMountFailure` lets a test observe the
+// globals at that moment.
+const factoryControl = vi.hoisted(() => ({
+  constructed: 0,
+  module: undefined as WeakRef<object> | undefined,
+  failMountNext: false,
+  onMountFailure: undefined as (() => void) | undefined,
+}))
 vi.mock('wasmoon', async (importOriginal) => {
   const wasmoon = await importOriginal<typeof import('wasmoon')>()
   class RecordingLuaFactory extends wasmoon.LuaFactory {
@@ -76,6 +84,15 @@ vi.mock('wasmoon', async (importOriginal) => {
       const luaWasm = await super.getLuaModule()
       factoryControl.module = new WeakRef(luaWasm.module)
       return luaWasm
+    }
+
+    async mountFile(...args: Parameters<InstanceType<typeof wasmoon.LuaFactory>['mountFile']>) {
+      if (factoryControl.failMountNext) {
+        factoryControl.failMountNext = false
+        factoryControl.onMountFailure?.()
+        throw new Error('synthetic mount failure')
+      }
+      return super.mountFile(...args)
     }
   }
   return { ...wasmoon, LuaFactory: RecordingLuaFactory }
@@ -203,6 +220,34 @@ describe('release and the wasmoon globals (TL-2)', () => {
     // A boolean, so a failure never prints the module object (its accessors abort when read).
     expect(ref.deref() === undefined, 'the module is still reachable').toBe(true)
     expect(released.released).toBe(true)
+  })
+
+  test('H1 a failed json.lua mount restores the accessors the build added', async () => {
+    await meter().release()
+    let addedAtFailure = 0
+    factoryControl.onMountFailure = () => {
+      addedAtFailure = [...accessorsOfGlobal()].filter(([key, get]) => baseline.get(key) !== get).length
+    }
+    factoryControl.failMountNext = true
+    try {
+      await expect(run('H1 A', 'start')).rejects.toThrow('synthetic mount failure')
+    } finally {
+      factoryControl.onMountFailure = undefined
+    }
+    expect(addedAtFailure).toBeGreaterThanOrEqual(100)
+    const after = accessorsOfGlobal()
+    for (const [key] of after) {
+      expect(baseline.has(key), `${String(key)} survived the failed build`).toBe(true)
+    }
+    for (const [key, get] of baseline) {
+      expect(after.get(key), `${String(key)} lost its getter`).toBe(get)
+    }
+    expect(await meter().linearBytes()).toBeNull()
+    expect((await run('H1 B', 'start')).res).toBe('ok')
+    await meter().release()
+    for (const [key] of accessorsOfGlobal()) {
+      expect(baseline.has(key), `${String(key)} survived the release`).toBe(true)
+    }
   })
 
   test('TT7 a release during a factory build declines, and the build stays single-flight', async () => {

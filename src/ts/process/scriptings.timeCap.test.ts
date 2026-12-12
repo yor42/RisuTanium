@@ -73,7 +73,19 @@ const rig = vi.hoisted(() => ({
   onCross: null as (() => void) | null,
   // One entry per `__rigGate()` call from Lua, in call order, across engines.
   gates: [] as { resolve: (value: string) => void }[],
+  // Reads of the runtime module's `LuaFactory` export, which the factory build makes once per build.
+  runtimeReads: 0,
 }))
+
+vi.mock('./luaRuntime', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./luaRuntime')>()
+  return {
+    get LuaFactory() {
+      rig.runtimeReads++
+      return actual.LuaFactory
+    },
+  }
+})
 
 vi.mock('wasmoon', async (importOriginal) => {
   const wasmoon = await importOriginal<typeof import('wasmoon')>()
@@ -155,6 +167,7 @@ beforeEach(async () => {
   rig.closedCalls.removes = 0
   rig.clock.ms = 0
   rig.factories = 0
+  rig.runtimeReads = 0
   rig.costMs = 0.1
   rig.createGate = null
   rig.createGateReached = 0
@@ -618,6 +631,23 @@ describe('a tripped code stays off until its text changes', () => {
     expect(rig.factories).toBe(1)
     expect(rig.engines.length).toBe(2)
     expectOneStopNotice('Alice')
+  })
+
+  // Compatibility guard (passes before and after): a skipped tripped code never loads or builds the engine.
+  test('T-B5b a tripped code after an idle release neither reads the runtime nor builds a factory', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldClearNativeTimers: true })
+    const flush = () => new Promise<void>((res) => setImmediate(res))
+    const IDLE = 300000
+    const tripped = `${RW} function onInput(id) return 'ok' end -- T-B5b X`
+    await run('input', tripped)
+    await flush()
+    const readsAfterBuild = rig.runtimeReads
+    expect(rig.factories).toBe(1)
+    vi.advanceTimersByTime(IDLE + 1)
+    expect((await run('input', tripped)).res).toBeUndefined()
+    await flush()
+    expect(rig.runtimeReads).toBe(readsAfterBuild)
+    expect(rig.factories).toBe(1)
   })
 
   test('T-B6 a cached engine of a tripped code is closed by the next call of its mode, which is skipped', async () => {
