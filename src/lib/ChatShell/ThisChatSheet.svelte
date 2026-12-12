@@ -11,6 +11,7 @@
     import { exportChat, removeChatConfirmed } from '../../ts/characters'
     import { effectiveJailbreak, effectiveMemory, writeChatJailbreak, writeChatMemory } from '../../ts/parser/chatToggleScope'
     import { chatStats, normalizeChatName, promptHasJailbreakToggle, relativeTime, setChatHideNames, writeChatName, writeChatNote } from '../../ts/chatShell/thisChatEdits'
+    import { shownPersonaName } from '../../ts/personaList'
     import { isImeComposing } from '../../ts/ime/compositionGuard'
     import { chroMemoryOn, legacyEngineFields, showsMemoryToggle } from '../../ts/process/memory/memoryEngine'
     import { memoryToggleLabel } from '../../ts/process/memory/memoryLabels'
@@ -226,8 +227,8 @@
         void edits
         const personas = DBState.db.personas ?? []
         const bound = session?.chat.bindedPersona
-        const persona = bound ? personas.find((entry) => entry.id === bound) : personas[DBState.db.selectedPersona]
-        return persona?.name ?? DBState.db.username
+        const boundAt = bound ? personas.findIndex((entry) => entry.id === bound) : -1
+        return boundAt >= 0 ? shownPersonaName(DBState.db, boundAt) : DBState.db.username
     })
     let moduleCount = $derived.by(() => {
         void edits

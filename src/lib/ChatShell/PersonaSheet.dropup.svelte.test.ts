@@ -28,7 +28,7 @@ vi.mock('../../ts/stores.svelte', async () => {
         ] }],
         personas: [{ id: 'p1', name: 'Ann' }, { id: 'p2', name: 'Bea' }, { id: 'p3', name: LONG_NAME }],
         selectedPersona: 0,
-        sendWithEnter: true, useAutoTranslateInput: false, translator: '', username: 'User', longPressToPopupEditor: false,
+        sendWithEnter: true, useAutoTranslateInput: false, translator: '', username: 'Ann', longPressToPopupEditor: false,
         useAutoSuggestions: false, subModel: '', autoSuggestClean: false,
     } as Record<string, unknown> })
     const selIdState = $state({ selId: 0 })
@@ -77,7 +77,7 @@ afterEach(async () => {
     drafts.resetComposerDraftsForTests()
     for (const chat of DBState.db.characters[0].chats) chat.bindedPersona = ''
     DBState.db.selectedPersona = 0
-    DBState.db.username = 'User'
+    DBState.db.username = 'Ann'
     settingsOpen.set(false)
     SettingsMenuIndex.set(-1)
     vi.unstubAllGlobals()
@@ -138,7 +138,7 @@ describe('PersonaSheet dropup variant', () => {
         expect(panel.getAttribute('data-mode')).toBe('wide-menu')
         expect(panel.getAttribute('aria-label')).toBe('Choose persona')
         expect(panel.querySelector('h2')).toBeNull()
-        expect(radios(node).map((item) => nameOf(item))).toEqual(['User', 'Ann', 'Bea', LONG_NAME])
+        expect(radios(node).map((item) => nameOf(item))).toEqual(['Ann', 'Ann', 'Bea', LONG_NAME])
         const last = panel.querySelector('[role="menu"] > div')!.lastElementChild!
         expect(last.getAttribute('data-part')).toBe('chat-persona-settings')
         expect(last.getAttribute('role')).toBe('menuitem')
@@ -163,14 +163,14 @@ describe('PersonaSheet dropup variant', () => {
         expect(shown.bindedPersona).toBe('p2')
         expect(other.bindedPersona).toBe('')
         expect(DBState.db.selectedPersona).toBe(0)
-        expect(DBState.db.username).toBe('User')
+        expect(DBState.db.username).toBe('Ann')
         expect(onclose).toHaveBeenCalledTimes(1)
         await tick()
         expect(document.activeElement).toBe(opener)
 
         view.open = true
         flushSync()
-        radios(node).find((item) => nameOf(item) === 'User')!.click()
+        radios(node).find((item) => nameOf(item) === 'Ann')!.click()
         flushSync()
         expect(shown.bindedPersona).toBe('')
         expect(onclose).toHaveBeenCalledTimes(2)
@@ -219,7 +219,7 @@ describe('PersonaSheet dropup variant', () => {
                 const node = await showSheet()
                 const rows = Array.from(node.querySelectorAll<HTMLElement>(variant === 'dropup' ? '[role="menuitemradio"]' : '[data-part="chat-sheet-item"]'))
                 const attr = variant === 'dropup' ? 'aria-checked' : 'aria-pressed'
-                expect(rows.filter((row) => row.getAttribute(attr) === 'true').map((row) => nameOf(row))).toEqual(['User'])
+                expect(rows.filter((row) => row.getAttribute(attr) === 'true').map((row) => nameOf(row))).toEqual(['Ann'])
             }
         } finally {
             DBState.db.personas = personas
@@ -229,8 +229,8 @@ describe('PersonaSheet dropup variant', () => {
 
     test('T5: exactly one entry is checked and it takes the initial focus', async () => {
         const node = await showSheet()
-        expect(checked(node)).toEqual(['User'])
-        expect(nameOf(document.activeElement)).toBe('User')
+        expect(checked(node)).toEqual(['Ann'])
+        expect(nameOf(document.activeElement)).toBe('Ann')
         expect(node.querySelectorAll('[data-sheet-initial]')).toHaveLength(1)
         await unmount(mounted.pop()!.app)
         node.remove()
@@ -246,7 +246,19 @@ describe('PersonaSheet dropup variant', () => {
         DBState.db.characters[0].chats[0].bindedPersona = 'gone'
         DBState.db.selectedPersona = 1
         const missing = await showSheet()
-        expect(checked(missing)).toEqual(['User'])
+        expect(checked(missing)).toEqual(['Ann'])
+    })
+
+    // Regression reproducer (#1839, #1866): the selected persona's list row and the default row both name the same persona after a
+    // Settings rename, and the checked row is the one the tab names. Before the change the list row kept the entry's old name.
+    test('#1866: after a Settings rename the selected persona reads its new name in the list row and the checked entry', async () => {
+        DBState.db.username = 'Renamed'
+        const node = await showSheet()
+        expect(radios(node).map((item) => nameOf(item))).toEqual(['Renamed', 'Renamed', 'Bea', LONG_NAME])
+        DBState.db.characters[0].chats[0].bindedPersona = 'p1'
+        flushSync()
+        expect(checked(node)).toEqual(['Renamed'])
+        expect(radios(node).findIndex((item) => item.getAttribute('aria-checked') === 'true')).toBe(1)
     })
 
     test('T6: the settings entry closes the menu, returns focus to the opener, then opens Settings on the Personas page', async () => {
@@ -264,17 +276,17 @@ describe('PersonaSheet dropup variant', () => {
     test('T7: arrows wrap, Home and End jump, Escape closes and focus returns to the opener', async () => {
         const node = await showSheet()
         const active = () => nameOf(document.activeElement)
-        expect(active()).toBe('User')
+        expect(active()).toBe('Ann')
         pressKey('ArrowUp')
         expect(active()).toBe('Persona settings')
         pressKey('ArrowDown')
-        expect(active()).toBe('User')
+        expect(active()).toBe('Ann')
         pressKey('ArrowDown')
         expect(active()).toBe('Ann')
         pressKey('End')
         expect(active()).toBe('Persona settings')
         pressKey('Home')
-        expect(active()).toBe('User')
+        expect(active()).toBe('Ann')
         pressKey('Escape')
         await tick()
         expect(onclose).toHaveBeenCalledTimes(1)

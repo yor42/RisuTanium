@@ -63,6 +63,15 @@ export function adoptMirror(db: PersonaStore): boolean {
     return changed
 }
 
+/**
+ * The name to show for the entry at this index. The selected entry's name lives in the mirror until the
+ * legacy page copies it, so the mirror is what every chat-screen label reads for that entry; other
+ * entries have no mirror and read their own name.
+ */
+export function shownPersonaName(db: Pick<PersonaStore, 'personas' | 'selectedPersona' | 'username'>, index: number): string {
+    return index === db.selectedPersona ? db.username : (db.personas[index]?.name ?? '')
+}
+
 /** Copies the selected entry into the mirror, as `changeUserPersona` does. Returns whether anything changed. */
 export function syncMirror(db: PersonaStore): boolean {
     const entry = db.personas[db.selectedPersona]
