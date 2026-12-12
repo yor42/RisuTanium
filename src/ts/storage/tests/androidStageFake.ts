@@ -15,6 +15,9 @@
  *   wrong-length fault of `stageContract.json`, both as the string rejection Tauri gives), then answers one `{k:'ok'}` per
  *   frame of the taken body. `put_assets_batch_b64` decodes its text and answers the same way, so a staged batch and a
  *   base64 one can be compared. Neither writes files: the key rules and the files belong to the Rust tests.
+ * - `stage_commit_store2_units` takes the staged entry `(id, 0)` first, with the same string faults, then runs the chunk fake's
+ *   `put_store2_units_b64` on the taken bytes (as base64), so the chunk fake's refusals, files and reply apply to a staged
+ *   store2 batch exactly as to a base64 one.
  * - Every other command goes to the chunk fake.
  *
  * API, for the tests that drive a writer through it:
@@ -31,11 +34,13 @@
  *   status), `'silent'` stages it and never acks, `undefined` follows the rules. `postFault(fn)` makes
  *   `postMessage` throw the returned error before the frame is staged.
  * - Disk commands: `hold(command, on)` holds every invoke of `stage_commit_chunk`, `stage_commit_assets_batch`,
- *   `write_chunk` or `abort_chunked` after its validation and before its effect; `held(command)` lists them (`answer()` runs the effect and resolves,
+ *   `stage_commit_store2_units`, `write_chunk` or `abort_chunked` after its validation and before its effect; `held(command)` lists them (`answer()` runs the effect and resolves,
  *   `reject(message)` rejects without any effect). `releaseAll(command)` answers them all. `failInvoke(fn)` rejects
  *   the invokes for which `fn({command, args, nth})` returns a text, before any effect (the IPC-layer failure);
  *   `failInvokeText(fn)` does the same but rejects with the plain text, as Tauri gives a command's `Err(String)`.
- * - Wire order: a disk command (`stage_commit_chunk`, `stage_commit_assets_batch`, `write_chunk`, `abort_chunked`) for an id that arrives while
+ *   `rejectAfterEffect(command, text)` lets every invoke of `command` run its effect and then rejects it with the plain
+ *   `text` (a join error after the write); `undefined` clears it.
+ * - Wire order: a disk command (`stage_commit_chunk`, `stage_commit_assets_batch`, `stage_commit_store2_units`, `write_chunk`, `abort_chunked`) for an id that arrives while
  *   another disk command for that id is unanswered is recorded in `violations` (an `abort_chunked` only counts for an
  *   id that staged a frame). `assertWireOrder()` is the `afterEach` check.
  * - `reset()` clears the stage, logs, holds and faults; the caller resets the fs and the chunk fake.
@@ -51,7 +56,7 @@ import type { FakeTauriFs } from './tauriFsFake'
 
 const MAGIC = [0x52, 0x53, 0x54, 0x47]
 const MAX_BODY_BYTES = 8 * 1024 * 1024
-const DISK_COMMANDS = ['stage_commit_chunk', 'stage_commit_assets_batch', 'write_chunk', 'abort_chunked'] as const
+const DISK_COMMANDS = ['stage_commit_chunk', 'stage_commit_assets_batch', 'stage_commit_store2_units', 'write_chunk', 'abort_chunked'] as const
 export type DiskCommand = typeof DISK_COMMANDS[number]
 
 export const STATUS = {
@@ -242,6 +247,7 @@ export function createAndroidStageFake(options: AndroidStageFakeOptions) {
     let postFaultFn: ((frame: PostedMessage & { index: number }) => Error | undefined) | undefined
     let invokeFaultFn: ((call: { command: string, args: Record<string, unknown>, nth: number }) => string | undefined) | undefined
     let invokeTextFaultFn: ((call: { command: string, args: Record<string, unknown>, nth: number }) => string | undefined) | undefined
+    const rejectAfter = new Map<string, string>()
 
     const keyOf = (id: string, offset: number): string => `${id}@${offset}`
 
@@ -434,6 +440,19 @@ export function createAndroidStageFake(options: AndroidStageFakeOptions) {
                 await gate('stage_commit_assets_batch', named)
                 return batchOutcomes(taken.bytes)
             }
+            case 'stage_commit_store2_units': {
+                const length = named.length as number
+                const taken = entries.get(keyOf(id, 0))
+                entries.delete(keyOf(id, 0))
+                if (taken === undefined) {
+                    throw contract.faults[0]
+                }
+                if (taken.bytes.length !== length) {
+                    throw contract.faults[1]
+                }
+                await gate('stage_commit_store2_units', named)
+                return await chunk.invoke('put_store2_units_b64', { body: base64Of(taken.bytes) })
+            }
             case 'put_assets_batch_b64':
                 return batchOutcomes(new Uint8Array(Buffer.from(named.body as string, 'base64')))
             default:
@@ -467,7 +486,12 @@ export function createAndroidStageFake(options: AndroidStageFakeOptions) {
                 // Tauri rejects a command with the plain text its Rust side returned, not an Error.
                 throw textFault
             }
-            return await run(command, named)
+            const reply = await run(command, named)
+            const afterEffect = rejectAfter.get(command)
+            if (afterEffect !== undefined) {
+                throw afterEffect
+            }
+            return reply
         } finally {
             if (isDisk) {
                 const open = outstanding.get(id) ?? []
@@ -564,6 +588,14 @@ export function createAndroidStageFake(options: AndroidStageFakeOptions) {
         failInvokeText(fn: ((call: { command: string, args: Record<string, unknown>, nth: number }) => string | undefined) | undefined): void {
             invokeTextFaultFn = fn
         },
+        /** Every invoke of `command` runs its effect and then rejects with the plain `text`, as a join error after the write does; `undefined` clears it. */
+        rejectAfterEffect(command: string, text: string | undefined): void {
+            if (text === undefined) {
+                rejectAfter.delete(command)
+            } else {
+                rejectAfter.set(command, text)
+            }
+        },
         assertWireOrder(): void {
             expect(violations).toEqual([])
         },
@@ -585,6 +617,7 @@ export function createAndroidStageFake(options: AndroidStageFakeOptions) {
             postFaultFn = undefined
             invokeFaultFn = undefined
             invokeTextFaultFn = undefined
+            rejectAfter.clear()
         },
     }
 }

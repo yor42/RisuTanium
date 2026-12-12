@@ -1,6 +1,8 @@
 import { invoke } from '@tauri-apps/api/core'
 import { MEASURE } from '../process/memory/measureFlag'
+import { binaryUsable } from '../android/stageWriter'
 import { bridgeReplyBytes, bytesToBase64, shouldBypassFrozenPagePaths, transportKind, type TransportKind } from './tauriByteTransport'
+import { commitStagedBatch } from './stagedBatch'
 import type { UnitBatchEntry, UnitBatchOutcome } from './store/contract'
 import { PUT_UNITS_MAX } from './store2/backend/types'
 
@@ -201,24 +203,28 @@ export const STORE2_PUT_BATCH_TRANSPORTS: readonly TransportKind[] = ['android',
 export const PUT_KNOB_KEY = 'risu-measure-store2-put-batch'
 
 const PUT_COMMAND = 'put_store2_units_b64'
+/** The command that commits a store2 batch the page staged as one binary frame. */
+const PUT_STAGED_COMMAND = 'stage_commit_store2_units'
 /** `MAX_B64_BODY_BYTES` of `asset_batch.rs`: the most decoded bytes of frames one call carries. */
 const PUT_BODY_MAX_BYTES = 8 * 1024 * 1024
 const MAX_U32 = 0xffffffff
 
 /** The put calls since the last take, as a measurement build counts them. */
 export interface Store2PutBatchStats {
-    /** `put_store2_units_b64` invokes made, whatever they came to. */
+    /** `writeStore2UnitBatch` calls that reached a route (staged, base64, or staged and then resent on base64), whatever they came to. A resend does not count twice. */
     calls: number
-    /** Units those invokes carried. */
+    /** Units those calls carried. */
     units: number
-    /** Milliseconds spent building the frames and the base64 text. */
+    /** Calls that took the staged route and were not resent on base64 (a measurement hook that throws before the commit counts here). */
+    staged: number
+    /** Milliseconds spent building the frames, plus the base64 text on the direct base64 route. */
     encodeMs: number
-    /** Milliseconds the invokes took. */
+    /** Milliseconds from the start of the route to its settlement; a resend's base64 text and invoke fall inside it. */
     invokeMs: number
 }
 
 function emptyPutStats(): Store2PutBatchStats {
-    return { calls: 0, units: 0, encodeMs: 0, invokeMs: 0 }
+    return { calls: 0, units: 0, staged: 0, encodeMs: 0, invokeMs: 0 }
 }
 
 let putStats: Store2PutBatchStats = emptyPutStats()
@@ -297,7 +303,7 @@ export function encodeStore2PutFrames(units: readonly UnitBatchEntry[]): Uint8Ar
  */
 export function parseStore2PutReply(value: unknown, count: number): UnitBatchOutcome[] {
     if (!Array.isArray(value) || value.length !== count) {
-        throw new Error('put_store2_units_b64 returned a result list of the wrong length')
+        throw new Error('the store2 put batch returned a result list of the wrong length')
     }
     const outcomes: UnitBatchOutcome[] = []
     let stopped = false
@@ -320,13 +326,13 @@ export function parseStore2PutReply(value: unknown, count: number): UnitBatchOut
                 outcome = { k: 'skipped' }
                 break
             default:
-                throw new Error('put_store2_units_b64 returned an unreadable result')
+                throw new Error('the store2 put batch returned an unreadable result')
         }
         if ((stopped && outcome.k === 'ok') || (skipped && outcome.k !== 'skipped')) {
-            throw new Error('put_store2_units_b64 answered a unit after a stop')
+            throw new Error('the store2 put batch answered a unit after a stop')
         }
         if (outcome.k === 'skipped' && !stopped && !unflushed) {
-            throw new Error('put_store2_units_b64 skipped a unit before any stop')
+            throw new Error('the store2 put batch skipped a unit before any stop')
         }
         if (outcome.k === 'skipped' || outcome.k === 'exists' || outcome.k === 'error') {
             stopped = true
@@ -340,10 +346,12 @@ export function parseStore2PutReply(value: unknown, count: number): UnitBatchOut
 }
 
 /**
- * Writes `units` in one `put_store2_units_b64` call and answers one outcome per unit. `checkKey` throws for a key the
- * store refuses (`StoreInvalidKeyError`), before anything is sent. A call over the caps (`PUT_UNITS_MAX` units or the
- * command's body size) is a `RangeError`, also before anything is sent. It does not look at the transport or the knob:
- * that was decided when the backend was created. Any rejection after the invoke started may follow written units.
+ * Writes `units` in one call and answers one outcome per unit. `checkKey` throws for a key the store refuses
+ * (`StoreInvalidKeyError`), before anything is sent. A call over the caps (`PUT_UNITS_MAX` units or the command's body
+ * size) is a `RangeError`, also before anything is sent. On a visible, probed, unlatched Android page the frames are
+ * committed through the binary stage (`stage_commit_store2_units`) and fall back to one `put_store2_units_b64` call under
+ * the shared resend rule of `commitStagedBatch`; any other page sends base64. The batch knob was decided when the
+ * backend was created. Any rejection after the commit or the invoke started may follow written units.
  */
 export async function writeStore2UnitBatch(units: readonly UnitBatchEntry[], checkKey: (key: string) => void): Promise<UnitBatchOutcome[]> {
     for (const unit of units) {
@@ -356,18 +364,51 @@ export async function writeStore2UnitBatch(units: readonly UnitBatchEntry[], che
         return []
     }
     const encodeStart = MEASURE ? performance.now() : 0
-    const body = bytesToBase64(encodeStore2PutFrames(units))
+    const frames = encodeStore2PutFrames(units)
+    if (MEASURE) {
+        putStats.encodeMs += performance.now() - encodeStart
+    }
+    const count = units.length
+    if (transportKind() === 'android' && binaryUsable()) {
+        const invokeStart = MEASURE ? performance.now() : 0
+        let resent = false
+        try {
+            return await commitStagedBatch(frames, {
+                command: PUT_STAGED_COMMAND,
+                sendB64: () => {
+                    resent = true
+                    return sendStore2B64(frames, count)
+                },
+                parse: (value) => parseStore2PutReply(value, count),
+            })
+        } finally {
+            if (MEASURE) {
+                putStats.calls += 1
+                putStats.units += count
+                putStats.staged += resent ? 0 : 1
+                putStats.invokeMs += performance.now() - invokeStart
+            }
+        }
+    }
+    const textStart = MEASURE ? performance.now() : 0
+    const body = bytesToBase64(frames)
     const invokeStart = MEASURE ? performance.now() : 0
     if (MEASURE) {
-        putStats.encodeMs += invokeStart - encodeStart
+        putStats.encodeMs += invokeStart - textStart
     }
     try {
-        return parseStore2PutReply(await invoke<unknown>(PUT_COMMAND, { body }), units.length)
+        return parseStore2PutReply(await invoke<unknown>(PUT_COMMAND, { body }), count)
     } finally {
         if (MEASURE) {
             putStats.calls += 1
-            putStats.units += units.length
+            putStats.units += count
             putStats.invokeMs += performance.now() - invokeStart
         }
     }
+}
+
+/** The base64 call. It sends `frames` only, never the stage frame, which carries a header. */
+async function sendStore2B64(frames: Uint8Array, count: number): Promise<UnitBatchOutcome[]> {
+    const body = bytesToBase64(frames)
+    return parseStore2PutReply(await invoke<unknown>(PUT_COMMAND, { body }), count)
 }

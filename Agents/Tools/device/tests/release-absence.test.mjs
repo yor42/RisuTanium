@@ -100,6 +100,15 @@ describe('release-absence scan', () => {
     }
   })
 
+  test('the staged store2 commit is a control: a release library carries it, and one without it fails', () => {
+    const name = 'stage_commit_store2_units'
+    expect(CONTROLS).toContain(name)
+    expect(ABSENT_IN_RELEASE).not.toContain(name)
+    expect(PRESENT_IN_MEASURE).not.toContain(name)
+    const result = scan(library(CONTROLS.filter((control) => control !== name)), 'release')
+    expect(result.ok).toBe(false)
+    expect(result.lines).toContain('FAIL stage_commit_store2_units hits=0 expected=present (control)')
+  })
   test('countHits counts overlapping occurrences and none in an empty buffer', () => {
     expect(countHits(Buffer.from('aaaa'), 'aa')).toBe(3)
     expect(countHits(Buffer.alloc(0), 'aa')).toBe(0)

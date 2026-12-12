@@ -23,7 +23,7 @@ vi.mock('./stageFrame', async (importOriginal) => {
 })
 
 import { resetStageWriterForTests, binaryStageState, stageSlotStats } from './stageWriter'
-import { abort, commit, commitBatch, installStageBench, newWriteId, observe, rafStart, rafStop, stage, StageRefused, stageStatus, STAGE_ACK_TIMEOUT_STATUS, writeAssetBatch, writeStaged } from './stageBench'
+import { abort, commit, commitBatch, commitStore2Batch, installStageBench, newWriteId, observe, rafStart, rafStop, stage, StageRefused, stageStatus, STAGE_ACK_TIMEOUT_STATUS, writeAssetBatch, writeStaged, writeStore2Batch, store2PutStats } from './stageBench'
 
 const ID = '0123456789abcdef'
 const SENTINEL = 'sentinel-onmessage'
@@ -415,7 +415,7 @@ describe('the other primitives', () => {
         const target: { __risuStageBench?: Record<string, unknown> } = {}
         const handle = installStageBench(target)
         expect(target.__risuStageBench).toBe(handle)
-        expect(Object.keys(handle).sort()).toEqual(['abort', 'binaryStageState', 'commit', 'commitBatch', 'forceBase64ForMeasure', 'newWriteId', 'observe', 'putReset', 'putStatus', 'rafStart', 'rafStop', 'stage', 'stageStatus', 'writeAssetBatch', 'writeProduction', 'writeStaged'])
+        expect(Object.keys(handle).sort()).toEqual(['abort', 'binaryStageState', 'commit', 'commitBatch', 'commitStore2Batch', 'forceBase64ForMeasure', 'newWriteId', 'observe', 'putReset', 'putStatus', 'rafStart', 'rafStop', 'stage', 'stageStatus', 'store2PutStats', 'writeAssetBatch', 'writeProduction', 'writeStaged', 'writeStore2Batch'])
     })
 })
 
@@ -476,6 +476,66 @@ describe('the asset batch primitives', () => {
         expect(calls.map(({ command }) => command)).toEqual(['stage_commit_assets_batch'])
         expect(calls[0].args).toEqual({ id: frameField(fake.frames[0]).id, length: frameField(fake.frames[0]).length })
         expect(events).toEqual(['post@0', 'afterFramePost', 'ack@0', 'onFrameAcked', 'beforeCommit', 'commit', 'onCommitAnswered'])
+    })
+})
+
+describe('the store2 batch primitives', () => {
+    const unitsOf = (count: number): Array<{ key: string, bytes: Uint8Array }> =>
+        Array.from({ length: count }, (_, i) => ({ key: `store2/bench-${i}`, bytes: bytesOf(16 + i) }))
+
+    function mockStore2Commands(): Array<{ command: string, args: Record<string, unknown> }> {
+        const calls: Array<{ command: string, args: Record<string, unknown> }> = []
+        invokeMock.mockImplementation(async (command, args = {}) => {
+            calls.push({ command, args })
+            if (command === 'stage_commit_store2_units' || command === 'put_store2_units_b64') {
+                return [{ k: 'ok', flushed: true }, { k: 'ok', flushed: true }]
+            }
+            return {}
+        })
+        return calls
+    }
+
+    test('commitStore2Batch sends exactly the id and the length to the store2 command and frees the slot the stage took', async () => {
+        const calls = mockStore2Commands()
+        install(createChannel())
+        await stage(ID, 0, bytesOf(5), 1000)
+        expect(stageSlotStats()).toMatchObject({ entries: 1, bytes: 5 })
+        const result = await commitStore2Batch(ID, 5)
+        expect(calls).toEqual([{ command: 'stage_commit_store2_units', args: { id: ID, length: 5 } }])
+        expect(result.outcomes).toEqual([{ k: 'ok', flushed: true }, { k: 'ok', flushed: true }])
+        expect(stageSlotStats()).toMatchObject({ entries: 0, bytes: 0 })
+    })
+
+    test('a rejected commitStore2Batch rethrows and still frees the slot', async () => {
+        invokeMock.mockImplementation(async () => {
+            throw 'no staged chunk for this write id and offset'
+        })
+        install(createChannel())
+        await stage(ID, 0, bytesOf(5), 1000)
+        await expect(commitStore2Batch(ID, 5)).rejects.toBe('no staged chunk for this write id and offset')
+        expect(stageSlotStats()).toMatchObject({ entries: 0, bytes: 0 })
+    })
+
+    test('writeStore2Batch is the production route: one frame, one store2 commit, and the staged count follows', async () => {
+        const calls = mockStore2Commands()
+        const fake = createChannel()
+        install(fake)
+        const before = store2PutStats()?.staged ?? 0
+        const results = await writeStore2Batch(unitsOf(2))
+        expect(results).toEqual([{ k: 'ok', flushed: true }, { k: 'ok', flushed: true }])
+        expect(fake.frames).toHaveLength(1)
+        expect(calls.map(({ command }) => command)).toEqual(['stage_commit_store2_units'])
+        expect(calls[0].args).toEqual({ id: frameField(fake.frames[0]).id, length: frameField(fake.frames[0]).length })
+        expect((store2PutStats()?.staged ?? 0) - before).toBe(1)
+    })
+
+    test('writeStore2Batch refuses a key outside store2/ before anything is sent', async () => {
+        const calls = mockStore2Commands()
+        const fake = createChannel()
+        install(fake)
+        await expect(writeStore2Batch([{ key: 'assets/x', bytes: bytesOf(1) }])).rejects.toThrow('store2 units only')
+        expect(fake.frames).toHaveLength(0)
+        expect(calls).toEqual([])
     })
 })
 

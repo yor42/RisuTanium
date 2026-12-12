@@ -185,6 +185,38 @@ describe('androidStageFake fidelity', () => {
         await expect(stage.invoke('put_assets_batch_b64', { body: b64(frames.subarray(0, frames.length - 1)) })).rejects.toMatch(/^malformed:/)
     })
 
+    test('(S5-9) a store2 commit takes (id, 0) first with the string faults, then runs the chunk fake\'s put on the taken bytes', async () => {
+        const unit = (key: string, data: number[]): number[] => [
+            ...new Uint8Array(new Uint32Array([key.length]).buffer), ...Buffer.from(key),
+            ...new Uint8Array(new Uint32Array([data.length]).buffer), ...data,
+        ]
+        const frames = new Uint8Array([...unit('store2/a', [1, 2]), ...unit('store2/b', [3])])
+        expect(await post(1, 0, frames)).toBe(0)
+        await expect(stage.invoke('stage_commit_store2_units', { id: ID, length: frames.length + 1 })).rejects.toBe(contract.faults[1])
+        // the entry was taken first, so a second commit of the id is the first fault, and nothing was written
+        await expect(stage.invoke('stage_commit_store2_units', { id: ID, length: frames.length })).rejects.toBe(contract.faults[0])
+        expect(fs.files.has('store2/a')).toBe(false)
+        expect(await post(2, 0, frames)).toBe(0)
+        await expect(stage.invoke('stage_commit_store2_units', { id: ID, length: frames.length })).resolves.toEqual([
+            { k: 'ok', flushed: true },
+            { k: 'ok', flushed: true },
+        ])
+        expect(Array.from(fs.files.get('store2/a') ?? [])).toEqual([1, 2])
+        expect(stage.staged().entries).toBe(0)
+        // the chunk fake's refusals apply to the taken bytes: a repeated key refuses the whole call
+        expect(await post(3, 0, new Uint8Array([...unit('store2/c', [1]), ...unit('store2/c', [2])]))).toBe(0)
+        await expect(stage.invoke('stage_commit_store2_units', { id: ID, length: 2 * unit('store2/c', [1]).length })).rejects.toMatch(/^refused key/)
+        expect(fs.files.has('store2/c')).toBe(false)
+    })
+
+    test('(S5-9) rejectAfterEffect runs the effect and then rejects with the plain text', async () => {
+        const body = new Uint8Array([1, 0, 0, 0, 97, 1, 0, 0, 0, 5])
+        stage.rejectAfterEffect('put_assets_batch_b64', 'the write task failed: join')
+        await expect(stage.invoke('put_assets_batch_b64', { body: b64(body) })).rejects.toBe('the write task failed: join')
+        stage.rejectAfterEffect('put_assets_batch_b64', undefined)
+        await expect(stage.invoke('put_assets_batch_b64', { body: b64(body) })).resolves.toEqual([{ k: 'ok' }])
+    })
+
     test('held acks and held commits wait for their release, and a rejected hold has no effect', async () => {
         stage.holdAcks()
         stage.host.postMessage(encodeStageFrame(1, ID, 0, patterned(4)))

@@ -134,7 +134,7 @@ export async function putSplitNote(cumulative = false): Promise<string> {
     }
     const page = putTallySnapshot()
     const batch = peekStore2PutBatchStats()
-    const batchNote = batch === null || batch.calls === 0 ? '' : `, batch ${batch.calls} calls ${batch.units} units, encode ${ms(batch.encodeMs)} ms, invoke ${ms(batch.invokeMs)} ms`
+    const batchNote = batch === null || batch.calls === 0 ? '' : `, batch ${batch.calls} calls${batch.staged > 0 ? ` (${batch.staged} staged)` : ''} ${batch.units} units, encode ${ms(batch.encodeMs)} ms, invoke ${ms(batch.invokeMs)} ms`
     const head = `commit: put split${cumulative ? ' (cumulative)' : ''}, ${page.puts} puts, has ${ms(page.hasMs)} ms (max ${ms(page.hasMaxMs)}), write ${ms(page.writeMs)} ms (max ${ms(page.writeMaxMs)})${batchNote}`
     const native = await readNativePutStatus()
     if (native === null) {

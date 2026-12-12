@@ -169,11 +169,10 @@ struct Batch {
     targets: Vec<PathBuf>,
 }
 
-/// Decodes the body and validates every key before any disk access. Shared by the
-/// batch routine and the measurement build's per-file reference routine, so both
-/// refuse exactly the same calls.
-fn prepare_batch(base: &Path, body: &str) -> Result<Batch, String> {
-    let bytes = decode_b64_body(body)?;
+/// Validates every key of the frame `bytes` before any disk access. Shared by the
+/// batch routine and the measurement build's per-file reference routine, and by the
+/// base64 and the staged entries, so all refuse exactly the same calls.
+fn prepare_batch_bytes(base: &Path, bytes: Vec<u8>) -> Result<Batch, String> {
     let frames = parse_frames(&bytes)?;
     if frames.len() > STORE2_PUT_BATCH_MAX_UNITS {
         return Err(format!("the batch holds more than {} units", STORE2_PUT_BATCH_MAX_UNITS));
@@ -195,13 +194,20 @@ fn prepare_batch(base: &Path, body: &str) -> Result<Batch, String> {
     Ok(Batch { bytes, frames, targets })
 }
 
-/// The whole job of a batch: decode, validate every key, stage the units in frame
-/// order on `ops`, then run the directory flushes the batch owes before the
+/// Decodes the base64 body, then runs `put_store2_units_core_bytes`.
+pub(crate) fn put_store2_units_core<O: FileOps>(ops: &O, base: &Path, body: &str) -> Result<Vec<UnitOutcome>, String> {
+    put_store2_units_core_bytes(ops, base, decode_b64_body(body)?)
+}
+
+/// The whole job of a batch, on the frame bytes: validate every key, stage the units
+/// in frame order on `ops`, then run the directory flushes the batch owes before the
 /// outcome list is returned. The key rules, the present check, the stop rule, the
 /// flush order and the outcome list live only here, so a timed run (the same
-/// routine on timed operations) cannot skip them.
-pub(crate) fn put_store2_units_core<O: FileOps>(ops: &O, base: &Path, body: &str) -> Result<Vec<UnitOutcome>, String> {
-    let batch = prepare_batch(base, body)?;
+/// routine on timed operations) cannot skip them. The base64 command runs it after
+/// its decode and the staged command on the bytes it took from the stage, so both
+/// reach disk through this one routine.
+pub(crate) fn put_store2_units_core_bytes<O: FileOps>(ops: &O, base: &Path, bytes: Vec<u8>) -> Result<Vec<UnitOutcome>, String> {
+    let batch = prepare_batch_bytes(base, bytes)?;
     if ops.writeback_kicks() {
         return Ok(commit_held(ops, &batch));
     }
@@ -425,7 +431,13 @@ fn commit_held<O: FileOps>(ops: &O, batch: &Batch) -> Vec<UnitOutcome> {
 /// written and flushed. Never compiled into a release build.
 #[cfg(feature = "measure")]
 pub(crate) fn put_store2_units_per_file<O: FileOps>(ops: &O, base: &Path, body: &str) -> Result<Vec<UnitOutcome>, String> {
-    let Batch { bytes, frames, targets } = prepare_batch(base, body)?;
+    put_store2_units_per_file_bytes(ops, base, decode_b64_body(body)?)
+}
+
+/// `put_store2_units_per_file` on the frame bytes themselves.
+#[cfg(feature = "measure")]
+pub(crate) fn put_store2_units_per_file_bytes<O: FileOps>(ops: &O, base: &Path, bytes: Vec<u8>) -> Result<Vec<UnitOutcome>, String> {
+    let Batch { bytes, frames, targets } = prepare_batch_bytes(base, bytes)?;
     let mut outcomes: Vec<UnitOutcome> = Vec::with_capacity(frames.len());
     let mut stopped = false;
     for (frame, target) in frames.iter().zip(&targets) {
@@ -468,6 +480,29 @@ pub(crate) fn run_put_batch(base: &Path, body: &str) -> Result<Value, String> {
 #[cfg(any(not(feature = "measure"), test))]
 pub(crate) fn run_put_batch_on<O: FileOps>(ops: &O, base: &Path, body: &str) -> Result<Value, String> {
     let outcomes = put_store2_units_core(ops, base, body)?;
+    Ok(Value::Array(outcomes.iter().map(UnitOutcome::to_json).collect()))
+}
+
+/// The staged store2 batch (#1709): the frame body the page staged at (`id`, 0) is
+/// taken first and consumed whatever follows, then the length the page named, the
+/// batch size cap and the data directory lookup are checked, all before any disk
+/// step, so no answer leaves an entry behind. The write is `write` on the taken
+/// bytes (the release command passes `put_store2_units_core_bytes`), and the reply
+/// is the outcome list of the base64 command. The three stage faults are the texts
+/// of `take_checked`; no later refusal uses one of them.
+pub(crate) fn put_staged_store2_units_with(
+    stage: &crate::chunk_stage::Stage,
+    base: impl FnOnce() -> Result<PathBuf, String>,
+    id: &str,
+    length: u64,
+    write: impl FnOnce(&Path, Vec<u8>) -> Result<Vec<UnitOutcome>, String>,
+) -> Result<Value, String> {
+    let bytes = crate::chunk_stage::take_checked(stage, id, 0, length)?;
+    if bytes.len() > crate::asset_batch::MAX_B64_BODY_BYTES {
+        return Err("the batch is larger than a batch may be".to_string());
+    }
+    let base = base()?;
+    let outcomes = write(&base, bytes)?;
     Ok(Value::Array(outcomes.iter().map(UnitOutcome::to_json).collect()))
 }
 
@@ -1695,5 +1730,289 @@ mod tests {
         let reply = Value::Array(outcomes.iter().map(UnitOutcome::to_json).collect());
         let text = serde_json::to_string(&reply).unwrap();
         assert!(text.len() < 8192, "{}", text.len());
+    }
+
+    // ----- staged entry (#1709) ---------------------------------------------------
+
+    const STAGE_ID: &str = "0123456789abcdef";
+    const STAGE_ID_BYTES: [u8; 8] = [0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef];
+
+    /// The frames of `units` as the page encodes them, undecorated.
+    fn raw_of(units: &[(&str, &[u8])]) -> Vec<u8> {
+        general_purpose::STANDARD.decode(body_of(units)).unwrap()
+    }
+
+    /// Stages `raw` at (`STAGE_ID`, 0) from a frame laid out as the page's `encodeStageFrame` does, and asserts the ack is 0.
+    fn stage_raw(stage: &crate::chunk_stage::Stage, raw: &[u8]) {
+        let mut frame = Vec::with_capacity(crate::chunk_stage::HEADER_BYTES + raw.len());
+        frame.extend_from_slice(b"RSTG");
+        frame.extend_from_slice(&[1, 0, 0, 0]);
+        frame.extend_from_slice(&STAGE_ID_BYTES);
+        frame.extend_from_slice(&0u64.to_le_bytes());
+        frame.extend_from_slice(&(raw.len() as u32).to_le_bytes());
+        frame.extend_from_slice(&7u32.to_le_bytes());
+        frame.extend_from_slice(raw);
+        let packed = crate::chunk_stage::stage_frame_with(stage, std::time::Instant::now(), frame.len(), |start, buf| {
+            buf.copy_from_slice(&frame[start..start + buf.len()]);
+            Ok(())
+        });
+        assert_eq!(packed, crate::chunk_stage::pack_result(7, crate::chunk_stage::STATUS_OK));
+    }
+
+    /// Every entry under `dir`, directories with a trailing slash, by relative path.
+    fn tree(dir: &Path) -> Vec<String> {
+        fn walk(dir: &Path, prefix: &str, out: &mut Vec<String>) {
+            let Ok(entries) = fs::read_dir(dir) else { return };
+            for entry in entries {
+                let entry = entry.unwrap();
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let rel = if prefix.is_empty() { name } else { format!("{}/{}", prefix, name) };
+                if entry.file_type().unwrap().is_dir() {
+                    out.push(format!("{}/", rel));
+                    walk(&entry.path(), &rel, out);
+                } else {
+                    out.push(rel);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(dir, "", &mut out);
+        out.sort();
+        out
+    }
+
+    /// Every file under `dir` with its bytes, by relative path.
+    fn files(dir: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+        tree(dir)
+            .into_iter()
+            .filter(|path| !path.ends_with('/'))
+            .map(|path| {
+                let bytes = fs::read(dir.join(&path)).unwrap();
+                (path, bytes)
+            })
+            .collect()
+    }
+
+    fn patterned(len: usize) -> Vec<u8> {
+        (0..len).map(|i| (i * 7 % 251) as u8).collect()
+    }
+
+    /// The outcome list a reply array carries.
+    fn outcomes_of_reply(reply: &Value) -> Vec<UnitOutcome> {
+        reply
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| match item["k"].as_str().unwrap() {
+                "ok" => UnitOutcome::Written(item["flushed"] == true),
+                "exists" => UnitOutcome::Exists,
+                "error" => UnitOutcome::Failed(item["message"].as_str().unwrap().to_string()),
+                "skipped" => UnitOutcome::Skipped,
+                other => panic!("an unknown reply kind {other}"),
+            })
+            .collect()
+    }
+
+    /// Runs `units` through the staged entry on `staged_ops` and, on a second root,
+    /// through the base64 entry on `b64_ops`, with `plant` written first into both
+    /// roots. Returns both replies, both roots and the stage.
+    fn both_routes<O: FileOps>(
+        staged_ops: &O,
+        b64_ops: &O,
+        units: &[(&str, &[u8])],
+        plant: Option<(&str, &[u8])>,
+    ) -> (Result<Value, String>, Result<Value, String>, PathBuf, PathBuf, crate::chunk_stage::Stage) {
+        let staged_root = scratch("s5-staged");
+        let b64_root = scratch("s5-b64");
+        if let Some((key, bytes)) = plant {
+            for root in [&staged_root, &b64_root] {
+                let target = root.join(key);
+                fs::create_dir_all(target.parent().unwrap()).unwrap();
+                fs::write(target, bytes).unwrap();
+            }
+        }
+        let raw = raw_of(units);
+        let stage = crate::chunk_stage::Stage::new();
+        stage_raw(&stage, &raw);
+        let staged = put_staged_store2_units_with(
+            &stage,
+            || Ok(staged_root.clone()),
+            STAGE_ID,
+            raw.len() as u64,
+            |base, bytes| put_store2_units_core_bytes(staged_ops, base, bytes),
+        );
+        let encoded = run_put_batch_on(b64_ops, &b64_root, &body_of(units));
+        (staged, encoded, staged_root, b64_root, stage)
+    }
+
+    #[test]
+    fn store2_put_batch_s5_1_every_refused_staged_commit_consumes_the_entry_and_writes_nothing() {
+        use crate::chunk_stage::{FrameHeader, Stage, FAULT_LENGTH, FAULT_MISSING, FAULT_UNAVAILABLE};
+        let base = scratch("s5-1");
+        let writes = Cell::new(0usize);
+        let write = |base: &Path, bytes: Vec<u8>| {
+            writes.set(writes.get() + 1);
+            put_store2_units_core_bytes(&Faulty::new(), base, bytes)
+        };
+        let good = raw_of(&[("store2/a", b"abc")]);
+        let data_dir = || Ok(base.clone());
+
+        // Stage faults come first and each is its own text; none is a later refusal's.
+        let stage = Stage::new();
+        assert_eq!(put_staged_store2_units_with(&stage, data_dir, STAGE_ID, 3, &write).unwrap_err(), FAULT_MISSING);
+        stage_raw(&stage, &good);
+        assert_eq!(put_staged_store2_units_with(&stage, data_dir, STAGE_ID, good.len() as u64 + 1, &write).unwrap_err(), FAULT_LENGTH);
+        assert_eq!(stage.take(STAGE_ID, 0), Ok(None));
+        let poisoned = Stage::new();
+        let header = FrameHeader { id: STAGE_ID.to_string(), offset: 0, length: 1, seq: 0 };
+        let joined = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = poisoned.put_with(&header, std::time::Instant::now(), |_| panic!("poison the stage lock"));
+        }));
+        assert!(joined.is_err());
+        assert_eq!(put_staged_store2_units_with(&poisoned, data_dir, STAGE_ID, 1, &write).unwrap_err(), FAULT_UNAVAILABLE);
+
+        // A body above the batch cap: the base64 command's text, the entry taken. Only `put_with` can stage it.
+        let over = FrameHeader { id: STAGE_ID.to_string(), offset: 0, length: crate::asset_batch::MAX_B64_BODY_BYTES + 1, seq: 0 };
+        stage.put_with(&over, std::time::Instant::now(), |_| Ok(())).unwrap();
+        let oversize = put_staged_store2_units_with(&stage, data_dir, STAGE_ID, over.length as u64, &write).unwrap_err();
+        let by_b64 = run_put_batch_on(&Faulty::new(), &base, &general_purpose::STANDARD.encode(vec![0u8; over.length])).unwrap_err();
+        assert_eq!(oversize, by_b64);
+        assert_eq!(stage.take(STAGE_ID, 0), Ok(None));
+
+        // A failing data directory lookup: its error, the entry taken.
+        stage_raw(&stage, &good);
+        let lookup = put_staged_store2_units_with(&stage, || Err("no data directory".to_string()), STAGE_ID, good.len() as u64, &write);
+        assert_eq!(lookup.unwrap_err(), "no data directory");
+        assert_eq!(stage.take(STAGE_ID, 0), Ok(None));
+        assert_eq!(writes.get(), 0, "no write runs before the base lookup");
+
+        // The refusals of the shared key and frame rules answer the base64 command's text.
+        let mut cut = raw_of(&[("store2/a", b"abc"), ("store2/b", b"abcdef")]);
+        cut.truncate(cut.len() - 2);
+        let keys: Vec<String> = (0..STORE2_PUT_BATCH_MAX_UNITS + 1).map(|n| format!("store2/k{n:04}")).collect();
+        let too_many: Vec<(&str, &[u8])> = keys.iter().map(|key| (key.as_str(), b"x" as &[u8])).collect();
+        let mut cases: Vec<(String, Vec<u8>)> = ["assets/x", "store2-commit", "store2-fence", "native-reply/x", "Store2/x", "store2/", "store2/../x"]
+            .iter()
+            .map(|bad| (bad.to_string(), raw_of(&[("store2/a", b"AAA"), (bad, b"X")])))
+            .collect();
+        cases.push(("a repeated key".to_string(), raw_of(&[("store2/a", b"AAA"), ("store2/b", b"BBB"), ("store2/a", b"AAA")])));
+        cases.push(("257 units".to_string(), raw_of(&too_many)));
+        cases.push(("malformed frames".to_string(), cut));
+        for (name, raw) in &cases {
+            stage_raw(&stage, raw);
+            let staged = put_staged_store2_units_with(&stage, data_dir, STAGE_ID, raw.len() as u64, &write).unwrap_err();
+            let shared = run_put_batch_on(&Faulty::new(), &base, &general_purpose::STANDARD.encode(raw)).unwrap_err();
+            assert_eq!(staged, shared, "{name}");
+            assert!(![FAULT_MISSING, FAULT_LENGTH, FAULT_UNAVAILABLE].contains(&staged.as_str()), "{name}");
+            assert_eq!(stage.take(STAGE_ID, 0), Ok(None), "{name}");
+        }
+        assert!(tree(&base).is_empty(), "{:?}", tree(&base));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn store2_put_batch_s5_2_the_staged_entry_equals_the_shared_fixture_on_both_routines() {
+        for (text, mode) in [(CASES, "step2"), (HELD_CASES, "held")] {
+            let checked = check_fixture_in(
+                text,
+                mode,
+                |ops, base, units| {
+                    let raw = raw_of(units);
+                    let stage = crate::chunk_stage::Stage::new();
+                    stage_raw(&stage, &raw);
+                    let reply = put_staged_store2_units_with(
+                        &stage,
+                        || Ok(base.to_path_buf()),
+                        STAGE_ID,
+                        raw.len() as u64,
+                        |base, bytes| put_store2_units_core_bytes(ops, base, bytes),
+                    )
+                    .unwrap_or_else(|e| panic!("the fixture batch was refused: {e}"));
+                    assert_eq!(stage.status(), Ok((0, 0)));
+                    outcomes_of_reply(&reply)
+                },
+                |_, _, _| {},
+            );
+            assert!(checked >= 7, "the {mode} fixture lists its cases: {checked}");
+        }
+    }
+
+    #[test]
+    fn store2_put_batch_s5_2b_a_clean_staged_batch_writes_the_bytes_of_the_base64_batch() {
+        let mid = patterned(64 * 1024 + 3);
+        let large = patterned(1024 * 1024);
+        let units: [(&str, &[u8]); 4] = [("store2/a", b"one"), ("store2/d/e/b", b"two"), ("store2/mid", &mid), ("store2/large", &large)];
+        let expected: std::collections::BTreeMap<String, Vec<u8>> = [
+            ("store2/a".to_string(), b"one".to_vec()),
+            ("store2/d/e/b".to_string(), b"two".to_vec()),
+            ("store2/mid".to_string(), mid.clone()),
+            ("store2/large".to_string(), large.clone()),
+        ]
+        .into_iter()
+        .collect();
+        let all_ok = json!([{"k": "ok", "flushed": true}, {"k": "ok", "flushed": true}, {"k": "ok", "flushed": true}, {"k": "ok", "flushed": true}]);
+        let (held_staged, held_b64, step2_staged, step2_b64) = (Faulty::held(), Faulty::held(), Faulty::new(), Faulty::new());
+        let variants: [(&str, (Result<Value, String>, Result<Value, String>, PathBuf, PathBuf, crate::chunk_stage::Stage)); 3] = [
+            ("real", both_routes(&RealOps, &RealOps, &units, None)),
+            ("held", both_routes(&held_staged, &held_b64, &units, None)),
+            ("step2", both_routes(&step2_staged, &step2_b64, &units, None)),
+        ];
+        // Each variant ran the routine it names, on both routes: the held routine creates held temps, Step 2 flushed temps.
+        for ops in [&held_staged, &held_b64] {
+            assert_eq!((ops.count("create_held"), ops.count("create_synced")), (4, 0));
+        }
+        for ops in [&step2_staged, &step2_b64] {
+            assert_eq!((ops.count("create_held"), ops.count("create_synced")), (0, 4));
+        }
+        for (name, (staged, encoded, staged_root, b64_root, stage)) in variants {
+            assert_eq!(staged.unwrap(), all_ok, "{name}");
+            assert_eq!(encoded.unwrap(), all_ok, "{name}");
+            assert_eq!(files(&staged_root), expected, "{name}");
+            assert_eq!(files(&b64_root), expected, "{name}");
+            assert_eq!(stage.status(), Ok((0, 0)), "{name}");
+            let _ = fs::remove_dir_all(&staged_root);
+            let _ = fs::remove_dir_all(&b64_root);
+        }
+    }
+
+    #[test]
+    fn store2_put_batch_s5_2c_a_planted_key_gives_the_base64_replies_on_both_routines() {
+        let mid = patterned(64 * 1024 + 3);
+        let units: [(&str, &[u8]); 5] =
+            [("store2/a", b"one"), ("store2/d/e/b", b"two"), ("store2/mid", &mid), ("store2/pre", b"NEW"), ("store2/after", b"late")];
+        let plant = Some(("store2/pre", b"OLD" as &[u8]));
+        let ok = json!({"k": "ok", "flushed": true});
+        let held_error = json!({"k": "error", "message": "store2/pre already exists"});
+
+        let (staged, encoded, staged_root, b64_root, stage) = both_routes(&Faulty::new(), &Faulty::new(), &units, plant);
+        let step2 = json!([ok, ok, ok, {"k": "exists"}, {"k": "skipped"}]);
+        assert_eq!(staged.unwrap(), step2);
+        assert_eq!(encoded.unwrap(), step2);
+        let kept: std::collections::BTreeMap<String, Vec<u8>> = [
+            ("store2/a".to_string(), b"one".to_vec()),
+            ("store2/d/e/b".to_string(), b"two".to_vec()),
+            ("store2/mid".to_string(), mid.clone()),
+            ("store2/pre".to_string(), b"OLD".to_vec()),
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(files(&staged_root), kept);
+        assert_eq!(files(&b64_root), kept);
+        assert_eq!(tree(&staged_root), tree(&b64_root));
+        assert_eq!(stage.status(), Ok((0, 0)));
+        let _ = fs::remove_dir_all(&staged_root);
+        let _ = fs::remove_dir_all(&b64_root);
+
+        let (staged, encoded, staged_root, b64_root, stage) = both_routes(&Faulty::held(), &Faulty::held(), &units, plant);
+        let held = json!([held_error, held_error, held_error, {"k": "exists"}, held_error]);
+        assert_eq!(staged.unwrap(), held);
+        assert_eq!(encoded.unwrap(), held);
+        let only_pre: std::collections::BTreeMap<String, Vec<u8>> = [("store2/pre".to_string(), b"OLD".to_vec())].into_iter().collect();
+        assert_eq!(files(&staged_root), only_pre);
+        assert_eq!(files(&b64_root), only_pre);
+        assert_eq!(tree(&staged_root), tree(&b64_root));
+        assert_eq!(stage.status(), Ok((0, 0)));
+        let _ = fs::remove_dir_all(&staged_root);
+        let _ = fs::remove_dir_all(&b64_root);
     }
 }

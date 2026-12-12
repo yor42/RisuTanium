@@ -560,14 +560,49 @@ mod on {
         traced: bool,
         routine: PutRoutine,
     ) -> Result<BatchRun, String> {
+        run_put_batch_rows(timing, batches, base, traced, routine, |ops, base| {
+            if routine == PutRoutine::Step1 {
+                crate::store2_put_batch::put_store2_units_per_file(ops, base, body)
+            } else {
+                crate::store2_put_batch::put_store2_units_core(ops, base, body)
+            }
+        })
+    }
+
+    /// `put_batch_routine` for a batch that arrives as frame bytes (the staged
+    /// command): the same timed operations, routine choice and call row, with no
+    /// base64 decode in the timed wall.
+    pub(crate) fn put_batch_routine_bytes(
+        timing: &Timing,
+        batches: &Mutex<BatchRows>,
+        base: &Path,
+        bytes: Vec<u8>,
+        traced: bool,
+        routine: PutRoutine,
+    ) -> Result<BatchRun, String> {
+        run_put_batch_rows(timing, batches, base, traced, routine, |ops, base| {
+            if routine == PutRoutine::Step1 {
+                crate::store2_put_batch::put_store2_units_per_file_bytes(ops, base, bytes)
+            } else {
+                crate::store2_put_batch::put_store2_units_core_bytes(ops, base, bytes)
+            }
+        })
+    }
+
+    /// The timed run both entries share: the ops choice, the wall, the per-unit
+    /// file accounting and the call row. `core` is the routine on the timed ops.
+    fn run_put_batch_rows(
+        timing: &Timing,
+        batches: &Mutex<BatchRows>,
+        base: &Path,
+        traced: bool,
+        routine: PutRoutine,
+        core: impl FnOnce(&PutOps, &Path) -> Result<Vec<UnitOutcome>, String>,
+    ) -> Result<BatchRun, String> {
         let ops = if traced { PutOps::traced(timing) } else { PutOps::new(timing) };
         let ops = if routine == PutRoutine::Held { ops.held() } else { ops };
         let started = Instant::now();
-        let outcomes = if routine == PutRoutine::Step1 {
-            crate::store2_put_batch::put_store2_units_per_file(&ops, base, body)?
-        } else {
-            crate::store2_put_batch::put_store2_units_core(&ops, base, body)?
-        };
+        let outcomes = core(&ops, base)?;
         let wall_ns = started.elapsed().as_nanos() as u64;
         let written = outcomes.iter().filter(|outcome| matches!(outcome, UnitOutcome::Written(_))).count() as u64;
         for _ in 0..written {
@@ -599,6 +634,11 @@ mod on {
 
     pub(crate) fn put_batch(base: &Path, body: &str) -> Result<Vec<UnitOutcome>, String> {
         put_batch_routine(&PUT_TIMING, &PUT_BATCHES, base, body, false, put_routine()).map(|run| run.outcomes)
+    }
+
+    /// The bytes counterpart of `put_batch`, for the staged command.
+    pub(crate) fn put_batch_bytes(base: &Path, bytes: Vec<u8>) -> Result<Vec<UnitOutcome>, String> {
+        put_batch_routine_bytes(&PUT_TIMING, &PUT_BATCHES, base, bytes, false, put_routine()).map(|run| run.outcomes)
     }
 
     /// One `write_chunk` call on timed operations: the same key rules, decode and
@@ -1222,6 +1262,29 @@ mod on {
             assert!(kicked == expected || kicked == 1, "kicks {kicked}");
             put_reset();
             let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[test]
+        fn the_bytes_entry_runs_the_routine_of_the_text_entry_with_the_same_counts() {
+            let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+            put_reset();
+            let units: [(&str, &[u8]); 3] = [("store2/a", b"AAA"), ("store2/b", b"BBB"), ("store2/c", b"CCC")];
+            let body = step1_body(&units);
+            let raw = crate::asset_batch::decode_b64_body(&body).unwrap();
+            for routine in [PutRoutine::Held, PutRoutine::Step2, PutRoutine::Step1] {
+                let text_dir = std::env::temp_dir().join(format!("risu-measure-{}", uuid::Uuid::new_v4().simple()));
+                let bytes_dir = std::env::temp_dir().join(format!("risu-measure-{}", uuid::Uuid::new_v4().simple()));
+                let text = put_batch_routine(&PUT_TIMING, &PUT_BATCHES, &text_dir, &body, true, routine).unwrap();
+                let bytes = put_batch_routine_bytes(&PUT_TIMING, &PUT_BATCHES, &bytes_dir, raw.clone(), true, routine).unwrap();
+                assert_eq!(bytes.outcomes, text.outcomes, "{routine:?}");
+                assert_eq!((bytes.file_syncs, bytes.dir_syncs, bytes.renames), (text.file_syncs, text.dir_syncs, text.renames), "{routine:?}");
+                let ops: Vec<&str> = bytes.steps.iter().map(|(step, _)| *step).collect();
+                assert_eq!(ops, text.steps.iter().map(|(step, _)| *step).collect::<Vec<_>>(), "{routine:?}");
+                assert_eq!(std::fs::read(bytes_dir.join("store2/c")).unwrap(), b"CCC");
+                let _ = std::fs::remove_dir_all(&text_dir);
+                let _ = std::fs::remove_dir_all(&bytes_dir);
+            }
+            put_reset();
         }
 
         #[test]
