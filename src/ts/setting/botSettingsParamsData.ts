@@ -280,7 +280,8 @@ export const modelSpecificParameterItems: SettingItem[] = [
             ctx.modelInfo.parameters.includes('reasoning_effort') ||
             ctx.modelInfo.parameters.includes('reasoning_effort_min_medium') ||
             ctx.modelInfo.parameters.includes('reasoning_effort_none') ||
-            ctx.modelInfo.parameters.includes('reasoning_effort_xhigh'),
+            ctx.modelInfo.parameters.includes('reasoning_effort_xhigh') ||
+            ctx.modelInfo.parameters.includes('reasoning_effort_max'),
         options: {
             segmentOptions: [
                 { value: -1, label: 'Minimal', labelKey: 'optMinimal', condition: (ctx) => !ctx.modelInfo.parameters.includes('reasoning_effort_none') && !ctx.modelInfo.parameters.includes('reasoning_effort_min_medium') },
@@ -289,9 +290,10 @@ export const modelSpecificParameterItems: SettingItem[] = [
                 { value: 1, label: 'Medium', labelKey: 'optMedium' },
                 { value: 2, label: 'High', labelKey: 'optHigh' },
                 { value: 3, label: 'XHigh', condition: (ctx) => ctx.modelInfo.parameters.includes('reasoning_effort_xhigh') },
+                { value: 4, label: 'Max', condition: (ctx) => ctx.modelInfo.parameters.includes('reasoning_effort_max') },
             ]
         },
-        keywords: ['reasoning', 'effort', 'xhigh'],
+        keywords: ['reasoning', 'effort', 'xhigh', 'max'],
     },
     {
         id: 'params.verbosity',

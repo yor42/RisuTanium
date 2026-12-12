@@ -80,7 +80,8 @@ const hasReasoningEffort = (info: SepModelInfo): boolean =>
     hasParameter(info, 'reasoning_effort') ||
     hasParameter(info, 'reasoning_effort_min_medium') ||
     hasParameter(info, 'reasoning_effort_none') ||
-    hasParameter(info, 'reasoning_effort_xhigh');
+    hasParameter(info, 'reasoning_effort_xhigh') ||
+    hasParameter(info, 'reasoning_effort_max');
 
 // In the order of the classic editor.
 export const SEP_PARAM_ROWS: readonly SepRow[] = [
@@ -139,6 +140,7 @@ export const SEP_PARAM_ROWS: readonly SepRow[] = [
                 { value: 1, label: { key: 'optMedium' } },
                 { value: 2, label: { key: 'optHigh' } },
                 ...(hasParameter(info, 'reasoning_effort_xhigh') ? [{ value: 3, label: { literal: 'XHigh' } }] : []),
+                ...(hasParameter(info, 'reasoning_effort_max') ? [{ value: 4, label: { literal: 'Max' } }] : []),
             ];
         },
         visible: hasReasoningEffort,
@@ -214,10 +216,13 @@ export function sepPurposeModel(purpose: SepPurpose, seperateModels: { readonly 
 
 // ---- Clamps --------------------------------------------------------------------------------------------------------
 
-// Without the xhigh parameter a 3 is a 2; with `reasoning_effort_min_medium` anything below 1 is a 1. `Number` keeps classic's
+// Without the max parameter a 4 steps down to a 3 when xhigh exists, else a 2; without the xhigh parameter a 3 is a 2; with `reasoning_effort_min_medium` anything below 1 is a 1. `Number` keeps classic's
 // coercion, which turns `null` into 1 there; `undefined` and NaN compare false and pass through.
 export function clampReasoningEffort<T extends number | null | undefined>(value: T, parameters: readonly LLMParameter[]): T | number {
     let next: T | number = value;
+    if (!parameters.includes('reasoning_effort_max') && next === 4) {
+        next = parameters.includes('reasoning_effort_xhigh') ? 3 : 2;
+    }
     if (!parameters.includes('reasoning_effort_xhigh') && next === 3) {
         next = 2;
     }

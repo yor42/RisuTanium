@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
     models: {
         'm-re-mm': { parameters: ['reasoning_effort_min_medium'], claudeX: false },
         'm-re-xhigh': { parameters: ['reasoning_effort_xhigh'], claudeX: false },
+        'm-re-max': { parameters: ['reasoning_effort_xhigh', 'reasoning_effort_max'], claudeX: false },
         'm-claude-x': { parameters: ['temperature'], claudeX: true },
     } as Record<string, { parameters: string[]; claudeX: boolean }>,
 }))
@@ -242,6 +243,23 @@ describe('MC-6012: a null is stored as a foreign null and never clamped', () => 
         // -1000 and other numbers are never clamped.
         expect(importText(1, 'otherAx', JSON.stringify({ reasoning_effort: -1000, temperature: -1000 }))).toEqual({ ok: true })
         expect(blockOf(1, 'otherAx')).toEqual({ temperature: -1000, reasoning_effort: -1000 })
+    })
+
+    test('an upstream Max (4) round-trips on a max model and is clamped, never turned into medium, on others', () => {
+        slotBag(1).seperateModels = { memory: 'm-re-max', emotion: '', translate: 'm-re-xhigh', otherAx: 'm-re-mm' }
+        makeOwn(1, 'memory', {})
+        makeOwn(1, 'translate', {})
+        makeOwn(1, 'otherAx', {})
+        const file = JSON.stringify({ reasoning_effort: 4 })
+        expect(importText(1, 'memory', file)).toEqual({ ok: true })
+        expect(blockOf(1, 'memory').reasoning_effort).toBe(4)
+        // The fork's own export of that block is a file upstream reads as 4 again.
+        const out = exportText(ids[1], 'memory')
+        expect(JSON.parse(out ?? '{}').reasoning_effort).toBe(4)
+        expect(importText(1, 'translate', file)).toEqual({ ok: true })
+        expect(blockOf(1, 'translate').reasoning_effort).toBe(3)
+        expect(importText(1, 'otherAx', file)).toEqual({ ok: true })
+        expect(blockOf(1, 'otherAx').reasoning_effort).toBe(2)
     })
 
     test('an absent key and a file null: the null is written as a foreign null; null over null drops the op', () => {

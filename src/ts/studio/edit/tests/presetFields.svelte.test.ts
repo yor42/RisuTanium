@@ -285,6 +285,9 @@ describe('S4a-T15: enum values', () => {
         expect(presetValueAllowed('presetGroupOtherBotRole', 'system')).toBe(true)
         expect(presetValueAllowed('presetSystemRoleReplacement', 'system')).toBe(false)
         expect(presetValueAllowed('presetSendName', 'true')).toBe(false)
+        expect(presetValueAllowed('presetReasonEffort', 4)).toBe(true)
+        expect(presetValueAllowed('presetReasonEffort', 5)).toBe(false)
+        expect(presetValueAllowed('presetSepParamMemoryReasoningEffort', 4)).toBe(true)
         slotBag(1).groupOtherBotRole = 'bot'
         expect(readPresetField(ids[1], 'presetGroupOtherBotRole')).toEqual({ had: true, value: 'bot' })
         expect(presetAdapter.write(ids[1], [setOp('presetGroupOtherBotRole', 'bot')])).toBe(true)
