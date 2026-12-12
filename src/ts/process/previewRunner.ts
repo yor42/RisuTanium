@@ -5,7 +5,8 @@ import { alertClear, alertMd, alertWait, type alertData } from "../alert"
 import { alertStore } from "../stores.svelte"
 import { alertIdle, promptWaiting } from "../alertPrompts"
 import { taskShown } from "../alertTask.svelte"
-import { sendChat, type PreviewResult, type SendChatArg } from "./index.svelte"
+import type { PreviewResult, SendChatArg } from "./index.svelte"
+import { loadSendModule, peekSendModule } from "./sendChunk"
 import { selectedChatKey, starterRefusalIn } from "./sendAdmission"
 import { watchSelectedChat } from "./previewSelectionWatch.svelte"
 
@@ -130,6 +131,11 @@ export async function runPreview(
     })
 
     try {
+        const { sendChat } = peekSendModule() ?? await loadSendModule()
+        // The wait notice's Cancel already closed the notice and aborted the controller while the module loaded.
+        if (cancelled) {
+            return
+        }
         const completed = await sendChat(-1, { ...arg, signal: controller.signal, previewResult: result })
         if (cancelled) {
             return

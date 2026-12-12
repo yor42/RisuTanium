@@ -2,7 +2,7 @@ import { alertInput, alertMd, alertNormal, alertSelect, alertToast } from "../al
 import { sayTTS } from "./tts";
 import { stripThoughtsForCopy } from "../chatCopy";
 import { risuChatParser } from "../parser/parser.svelte";
-import { sendChat } from "./index.svelte";
+import { loadSendModule, peekSendModule } from "./sendChunk";
 import { loadLoreBookV3Prompt } from "./lorebook.svelte";
 import { runTrigger } from "./triggers";
 import { createRunSubject, createSendSubject, isShownChat, registerWork, type Origin, type OriginHint, type RunSubject } from "./chatOrigin";
@@ -23,6 +23,15 @@ import * as composerDrafts from "./composerDrafts.svelte";
 import { liveMember, memberName } from "./groupMembers";
 import { DBState } from "../stores.svelte";
 import type { Message } from "../storage/database.svelte";
+
+/**
+ * Whether a line posts its message and then asks for replies: no send holds the chat, no native reply targets it and no window
+ * is open in it, unless the line is the work that opened the composer's window.
+ */
+function generatesIn(line: CommandLine): boolean {
+    const chatKey = { chaId: line.subject.origin.chaId, chatId: line.subject.origin.chatId }
+    return sendRefusalIn(chatKey) === null && (line.ownsWindow === true || !composerWindowFor(chatKey))
+}
 
 /**
  * Where a command line came from: the user's own composer, or a trigger's
@@ -514,8 +523,14 @@ async function runCommand(command:string, pipe:string, ctx:CommandContext, line:
             // holds the chat throughout, or nothing can take it: no task runs
             // between one segment's settling and the next push. Another
             // chat's work does not matter here.
-            const chatKey = { chaId: subject.origin.chaId, chatId: subject.origin.chatId }
-            const generates = sendRefusalIn(chatKey) === null && (line.ownsWindow === true || !composerWindowFor(chatKey))
+            // A line that would generate loads the send module first, so the read below stays synchronous with the first push.
+            // A line aborted during the load posts nothing: the loop's own abort check ends it before its first push.
+            if(peekSendModule() === null && generatesIn(line)){
+                await loadSendModule()
+            }
+            const generates = generatesIn(line)
+            // A generating line has the module loaded by the check above.
+            const sendModule = generates ? peekSendModule() : null
             for(const e of splited){
                 if(ctx.signal?.aborted){
                     break
@@ -537,7 +552,7 @@ async function runCommand(command:string, pipe:string, ctx:CommandContext, line:
                     data: e
                 })
                 subject.mark()
-                if(generates && !(await sendChat(-1, { origin: subject.origin, originHint: line.hint, signal: ctx.signal }))){
+                if(sendModule && !(await sendModule.sendChat(-1, { origin: subject.origin, originHint: line.hint, signal: ctx.signal }))){
                     break
                 }
             }
@@ -676,20 +691,29 @@ async function runTextCustom(custom:ActiveCustom, rawArg:string, ctx:CommandCont
         }
     }
     const subject = line.subject
+    // A line that would generate loads the send module before the chat is resolved and the rule below is read, so those
+    // reads stay synchronous with the post.
+    if(peekSendModule() === null && generatesIn(line)){
+        await loadSendModule()
+        if(ctx.signal?.aborted){
+            return false
+        }
+    }
     const resolved = subject.resolve()
     if(!resolved){
         return false
     }
     // Replies are generated under the rule `/multisend` uses, read before the post.
-    const chatKey = { chaId: subject.origin.chaId, chatId: subject.origin.chatId }
-    const generates = sendRefusalIn(chatKey) === null && (line.ownsWindow === true || !composerWindowFor(chatKey))
+    const generates = generatesIn(line)
+    // A generating line has the module loaded by the check above.
+    const sendModule = generates ? peekSendModule() : null
     resolved.chat.message.push({
         role: 'user',
         data: fillSlots(custom.expansion, rawArg),
     })
     subject.mark()
-    if(generates){
-        await sendChat(-1, { origin: subject.origin, originHint: line.hint, signal: ctx.signal })
+    if(sendModule){
+        await sendModule.sendChat(-1, { origin: subject.origin, originHint: line.hint, signal: ctx.signal })
     }
     noteInnerEffect(line, `/${custom.name}`, 'ran')
     return ''

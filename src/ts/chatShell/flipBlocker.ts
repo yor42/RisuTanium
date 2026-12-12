@@ -1,6 +1,6 @@
 import { get } from 'svelte/store'
 import { DBState, selIdState } from '../stores.svelte'
-import { doingChat } from '../process/index.svelte'
+import { activeUnits } from '../process/activeUnits'
 import { isAutoModeActive, isComposerBusy } from '../process/composerActions.svelte'
 import { isWriting } from '../process/chatOrigin'
 import { hasMessageEditorDrafts } from '../localDrafts'
@@ -17,7 +17,7 @@ export type FlipBlock =
     | { kind: 'uploading', reasonKey: 'chatShellFlipRefusedUploading' }
 
 export function shellFlipBlocker(): FlipBlock | null {
-    if (get(doingChat) || isComposerBusy() || isAutoModeActive()) {
+    if (get(activeUnits.active) || isComposerBusy() || isAutoModeActive()) {
         return { kind: 'generating', reasonKey: 'chatShellFlipRefusedGenerating' }
     }
     const character = DBState.db.characters?.[selIdState.selId]

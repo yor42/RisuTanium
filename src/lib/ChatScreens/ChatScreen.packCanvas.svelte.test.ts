@@ -289,6 +289,8 @@ async function mountChat(options: ChatOptions = {}): Promise<HTMLElement> {
     DBState.db.classicMaxWidth = options.classicMaxWidth === true
     DBState.db.theme = options.theme ?? ''
     fixtureCharacter().backgroundHTML = options.card ?? ''
+    // The shell chunk is loaded before the mount, so a mount shows the shell in its first flush.
+    await (await import('./chatShellChunk')).loadChatShell()
     const { default: ChatScreen } = await import('./ChatScreen.svelte')
     const target = document.createElement('div')
     document.body.appendChild(target)
