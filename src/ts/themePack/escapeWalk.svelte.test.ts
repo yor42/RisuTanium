@@ -116,18 +116,25 @@ afterEach(() => {
     vi.restoreAllMocks()
 })
 
+// The shell sidebar is a lazy chunk; wait for its Settings button to render.
+async function shellSidebarReady(): Promise<void> {
+    await vi.waitFor(() => expect(container.querySelector('[data-part="sidebar-settings"]')).not.toBeNull(), { timeout: 15000 })
+}
+
 describe('F1 the chat shell sidebar', () => {
-    test('phone (overlay): the settings button is a marked escape element', () => {
+    test('phone (overlay): the settings button is a marked escape element', async () => {
         setViewport(400)
         DynamicGUI.set(true)
         mountSidebar()
+        await shellSidebarReady()
         escapeElements('sidebar-settings', { count: 1, marked: true })
     })
 
-    test('wide (docked): the settings button is a marked escape element', () => {
+    test('wide (docked): the settings button is a marked escape element', async () => {
         setViewport(1000)
         DynamicGUI.set(false)
         mountSidebar()
+        await shellSidebarReady()
         escapeElements('sidebar-settings', { count: 1, marked: true })
     })
 })

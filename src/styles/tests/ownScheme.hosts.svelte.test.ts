@@ -170,8 +170,10 @@ function drawer(): HTMLElement {
     return container.querySelector<HTMLElement>('[data-part="home-drawer-settings"]')!
 }
 
-function railOrShell(part: string): HTMLElement {
+// The shell sidebar is a lazy chunk requested at the first open; mount it before any host that closes it (an open Home drawer does).
+async function railOrShell(part: string): Promise<HTMLElement> {
     mountHost(Sidebar)
+    await vi.waitFor(() => expect(container.querySelector(`[data-part="${part}"]`)).not.toBeNull(), { timeout: 15000 })
     return container.querySelector<HTMLElement>(`[data-part="${part}"]`)!
 }
 
@@ -227,10 +229,10 @@ function subtreeReading(model: CascadeModel, host: Element): Record<string, Reco
 }
 
 describe('inert without a failing pack', () => {
-    test('no host carries the island with no pack applied', () => {
+    test('no host carries the island with no pack applied', async () => {
         paintScheme(false)
+        const rail = await railOrShell('sidebar-settings')
         const button = drawer()
-        const rail = railOrShell('sidebar-settings')
         const failed = card()
         for (const el of [button.parentElement!, rail, failed]) {
             expect(el.hasAttribute('data-own-scheme')).toBe(false)
@@ -250,17 +252,17 @@ describe('the island is on the right element', () => {
         expect(button.hasAttribute('data-own-scheme')).toBe(false)
     })
 
-    test('the chat shell sidebar: the Settings button', () => {
+    test('the chat shell sidebar: the Settings button', async () => {
         paintScheme(true)
-        expect(railOrShell('sidebar-settings').getAttribute('data-own-scheme')).toBe('escape')
+        expect((await railOrShell('sidebar-settings')).getAttribute('data-own-scheme')).toBe('escape')
     })
 
-    test('the legacy rail: the Settings button', () => {
+    test('the legacy rail: the Settings button', async () => {
         shellFlag.eligible = false
         paintScheme(true)
         DBState.db.menuSideBar = true
         flushSync()
-        expect(railOrShell('rail-settings').getAttribute('data-own-scheme')).toBe('escape')
+        expect((await railOrShell('rail-settings')).getAttribute('data-own-scheme')).toBe('escape')
     })
 
     test('the failed-send card: the card root, as a prompt', () => {
@@ -284,9 +286,9 @@ describe('regression: the Home drawer Settings item under a failing pack', () =>
 })
 
 describe('isolation: each host paints what it paints with no pack', () => {
-    function compare(build: () => HTMLElement, sheets: (el: HTMLElement) => ModelSheet[] = () => []): void {
+    async function compare(build: () => HTMLElement | Promise<HTMLElement>, sheets: (el: HTMLElement) => ModelSheet[] = () => []): Promise<void> {
         paintScheme(false)
-        const baseHost = build()
+        const baseHost = await build()
         const baseline = subtreeReading(new CascadeModel(rulesOf(...sheets(baseHost))), baseHost)
         for (const app of mounted) unmount(app)
         mounted = []
@@ -295,7 +297,7 @@ describe('isolation: each host paints what it paints with no pack', () => {
         resetOwnColoursForTests()
 
         paintScheme(true)
-        const host = build()
+        const host = await build()
         const model = new CascadeModel(rulesOf(...sheets(host)))
         const reading = subtreeReading(model, host)
         expect(reading).toEqual(baseline)
@@ -307,9 +309,9 @@ describe('isolation: each host paints what it paints with no pack', () => {
 
     test('the Home drawer Settings item', () => compare(drawer))
     test('the chat shell sidebar Settings button', () => compare(() => railOrShell('sidebar-settings')))
-    test('the legacy rail Settings button', () => {
+    test('the legacy rail Settings button', async () => {
         shellFlag.eligible = false
-        compare(() => {
+        await compare(() => {
             DBState.db.menuSideBar = true
             flushSync()
             return railOrShell('rail-settings')

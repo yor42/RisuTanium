@@ -269,6 +269,8 @@ const HOSTS: Host[] = [
         name: 'the chat shell sidebar Settings button',
         build: async () => {
             await mountHost(Sidebar)
+            // The shell sidebar is a lazy chunk; wait for its Settings button to render.
+            await vi.waitFor(() => expect(container.querySelector('[data-part="sidebar-settings"]')).not.toBeNull(), { timeout: 15000 })
             return container.querySelector<HTMLElement>('[data-part="sidebar-settings"]')!
         },
     },
