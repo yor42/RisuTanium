@@ -34,4 +34,6 @@ declare module 'svelte/internal/client' {
     export const state_records: WeakMap<object, StateRecord>
     export function record_of(proxy: object): StateRecord
     export const PATCH_ID: string
+    /** A state proxy's get trap returns the proxy itself for this key, without tracking or creating a source. */
+    export const STATE_REF: unique symbol
 }
