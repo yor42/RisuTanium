@@ -46,11 +46,24 @@ import { referenceOpen, sequenceRandom, VECTOR_INPUT } from './sealed/sealedRefe
 import { bytesSource, parseZip } from './zipTestParser'
 import { MANIFEST_ENTRY } from 'src/ts/drive/rtb/entryNames'
 // Every `deflateSync` is recorded with whether it ran on the calling thread and whether the export was cancelled by then.
-const deflateProbe = vi.hoisted(() => ({ inWorker: (): boolean => false, cancelled: (): boolean => false, calls: [] as { size: number, inWorker: boolean, cancelled: boolean }[] }))
+const deflateProbe = vi.hoisted(() => ({
+    inWorker: (): boolean => false,
+    cancelled: (): boolean => false,
+    calls: [] as { size: number, inWorker: boolean, cancelled: boolean }[],
+    // Every streaming `Deflate.push`, with whether it ran on the calling thread.
+    pushes: [] as { size: number, inWorker: boolean }[],
+}))
 vi.mock('fflate', async (importOriginal) => {
     const actual = await importOriginal<typeof import('fflate')>()
+    class CountingDeflate extends actual.Deflate {
+        push(chunk: Uint8Array, final?: boolean): void {
+            deflateProbe.pushes.push({ size: chunk.length, inWorker: deflateProbe.inWorker() })
+            super.push(chunk, final)
+        }
+    }
     return {
         ...actual,
+        Deflate: CountingDeflate,
         deflateSync: (data: Uint8Array, options?: Parameters<typeof actual.deflateSync>[1]) => {
             deflateProbe.calls.push({ size: data.length, inWorker: deflateProbe.inWorker(), cancelled: deflateProbe.cancelled() })
             return actual.deflateSync(data, options)
@@ -1189,6 +1202,7 @@ describe('the block worker in the export (T-E1 to T-E5)', () => {
 
     beforeEach(() => {
         deflateProbe.calls.length = 0
+        deflateProbe.pushes.length = 0
         deflateProbe.inWorker = () => false
         deflateProbe.cancelled = () => false
         handles = []
@@ -1224,9 +1238,9 @@ describe('the block worker in the export (T-E1 to T-E5)', () => {
         }
     }
 
-    async function exportBig(over: Partial<RtbExportDeps> = {}, options: { password?: string, writer?: FakeLocalWriter } = {}) {
+    async function exportBig(over: Partial<RtbExportDeps> = {}, options: { password?: string, writer?: FakeLocalWriter, iris?: Record<string, unknown> } = {}) {
         const backend = await bigWorld.open()
-        const built = rtbDeps({ backend, env: bigWorld.env, files: FILES, iris: { a: { x: 1 }, b: 'two' }, ...inlays(), writer: options.writer, over })
+        const built = rtbDeps({ backend, env: bigWorld.env, files: FILES, iris: options.iris ?? { a: { x: 1 }, b: 'two' }, ...inlays(), writer: options.writer, over })
         deflateProbe.cancelled = () => built.writer.cancel?.cancelled ?? false
         const result = await runRtbExportGuarded(built.deps, { fileName: 'test.rtb', password: options.password })
         return { ...built, result }
@@ -1245,6 +1259,22 @@ describe('the block worker in the export (T-E1 to T-E5)', () => {
         expect(handles[0].stats().worker).toBe(controller.deflateJobs())
     })
 
+    test('T-E4 a side section over the buffer limit streams its spill through the worker, and the file equals the main export', async () => {
+        const iris: Record<string, unknown> = {}
+        for (let i = 0; i < 18; i++) {
+            iris[`k${i}`] = `v${i}: ${'lorem ipsum dolor sit amet, '.repeat(Math.ceil(1024 * 1024 / 28)).slice(0, 1024 * 1024)}`
+        }
+        const main = await exportBig({}, { iris })
+        saved(main.result)
+        deflateProbe.pushes.length = 0
+        const controller = fake()
+        const worker = await exportBig({ blockDeflater: withWorker() }, { iris })
+        saved(worker.result)
+        expect(controller.streamJobs()).toBeGreaterThanOrEqual(1)
+        expect(deflateProbe.pushes.filter((push) => !push.inWorker && push.size >= BLOCK_MIN)).toEqual([])
+        expect(controller.terminations()).toBe(controller.spawns())
+        expectSameEntries(worker.writer.bytes(), main.writer.bytes())
+    })
     test('the live export deps carry the page\'s block deflater (liveBlockDeflater)', () => {
         expect(liveRtbExportDeps().blockDeflater).toBe(liveBlockDeflater)
     })

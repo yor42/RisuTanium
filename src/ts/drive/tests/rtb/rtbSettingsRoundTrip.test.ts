@@ -16,7 +16,9 @@ import { PRESET_FIELD_RULE, EXCLUDED_FIELDS, SETTINGS_FIELDS } from 'src/ts/driv
 import { readSettingsPayload, rebuildJson, type SettingsSource } from 'src/ts/drive/rtb/settingsPayload'
 import { verifyRtb } from 'src/ts/drive/rtb/rtbVerify'
 import { UI_PREFS_KEYS } from 'src/ts/drive/rtb/sideStoreConfig'
-import { runSettingsRtbExportGuarded, settingsBackupFileName, settingsExportKeys, type SettingsRtbDeps } from 'src/ts/drive/rtbSettingsExport'
+import { liveSettingsRtbDeps, runSettingsRtbExportGuarded, settingsBackupFileName, settingsExportKeys, type SettingsRtbDeps } from 'src/ts/drive/rtbSettingsExport'
+import { createBlockDeflater, liveBlockDeflater, type BlockDeflaterHandle } from 'src/ts/drive/rtbBlockClient'
+import { installFakeBlockWorker, type FakeBlockController, type FakeBlockOptions } from 'src/ts/drive/tests/fakeBlockWorker'
 import { startSettingsRtbExport } from 'src/ts/drive/rtbExportEntry'
 import { SECRET_FIELDS } from 'src/ts/secretFields'
 import { SHARE_ENDPOINT_FIELDS } from 'src/ts/shareStrip'
@@ -28,6 +30,19 @@ import type { ExportCancelToken } from 'src/ts/exportCancel'
 import { rangeSourceOfBytes } from './sparseSource'
 import { referenceOpen, sequenceRandom, VECTOR_INPUT } from './sealed/sealedReference'
 import { realisticDb } from './settingsTestKit'
+
+// Every streaming `Deflate.push` is recorded with whether it ran on the calling thread; the fake worker runs the real handler.
+const deflateProbe = vi.hoisted(() => ({ inWorker: (): boolean => false, pushes: [] as { size: number, inWorker: boolean }[] }))
+vi.mock('fflate', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('fflate')>()
+    class CountingDeflate extends actual.Deflate {
+        push(chunk: Uint8Array, final?: boolean): void {
+            deflateProbe.pushes.push({ size: chunk.length, inWorker: deflateProbe.inWorker() })
+            super.push(chunk, final)
+        }
+    }
+    return { ...actual, Deflate: CountingDeflate }
+})
 
 // The real `setDatabase`, `presetFromWorkingSettings` and `saveCurrentPreset` run; only the modules whose import graph
 // would start effects (the reactive stores and the global API) are replaced by plain stand-ins.
@@ -493,5 +508,147 @@ describe('the entry (guard)', () => {
         expect(seen[0].password).toBe('p')
         const card = seen[0].card as { def: { steps: { id: string }[] } }
         expect(card.def.steps.map((step) => step.id)).toEqual(['prepare', 'side', 'finish'])
+    })
+})
+
+describe('a section that spills past the buffer limit streams through the worker (#1786)', () => {
+    const BLOCK_MIN = 256 * 1024
+    const HUGE = 17 * 1024 * 1024
+    let fake: FakeBlockController | null = null
+    let handles: BlockDeflaterHandle[] = []
+
+    afterEach(() => {
+        for (const handle of handles) {
+            handle.terminate()
+        }
+        handles = []
+        fake?.uninstall()
+        fake = null
+        deflateProbe.inWorker = () => false
+        deflateProbe.pushes.length = 0
+    })
+
+    function install(options: FakeBlockOptions = {}): FakeBlockController {
+        fake = installFakeBlockWorker(options)
+        const installed = fake
+        deflateProbe.inWorker = () => installed.inWorker()
+        return installed
+    }
+
+    function makeDeflater(): NonNullable<SettingsRtbDeps['blockDeflater']> {
+        return (cancel) => {
+            const handle = createBlockDeflater({ cancel })
+            handles.push(handle)
+            return handle
+        }
+    }
+
+    const mainBig = () => deflateProbe.pushes.filter((push) => !push.inWorker && push.size >= BLOCK_MIN)
+
+    /** A value of `length` characters that compresses and is not constant. */
+    function bulk(length: number): string {
+        return 'lorem ipsum dolor sit amet, '.repeat(Math.ceil(length / 28)).slice(0, length)
+    }
+
+    const bigPrefs = () => ({ [UI_PREFS_KEYS[0]]: bulk(HUGE) })
+
+    test('R-T the interface-preference section over 16 MiB streams in the worker and the file equals the main-thread export', async () => {
+        const db = realisticDb()
+        const plain = await run(db, undefined, { local: bigPrefs() })
+        deflateProbe.pushes.length = 0
+        const controller = install()
+        const sent = await run(db, undefined, { local: bigPrefs(), over: { blockDeflater: makeDeflater() } })
+        expect(mainBig()).toEqual([])
+        expect(controller.streamJobs()).toBeGreaterThanOrEqual(1)
+        expect(controller.terminations()).toBe(controller.spawns())
+        expect(sent.bytes.equals(plain.bytes)).toBe(true)
+        const { verdict } = await verified(sent.bytes)
+        expect(verdict.verified.uiPrefs?.length).toBe(1)
+    })
+
+    test('R-T a carried value over 16 MiB streams in the worker and the file equals the main-thread export', async () => {
+        const db = realisticDb()
+        ;(db as unknown as Obj).customCSS = bulk(HUGE)
+        const plain = await run(db)
+        deflateProbe.pushes.length = 0
+        const controller = install()
+        const sent = await run(db, undefined, { over: { blockDeflater: makeDeflater() } })
+        expect(mainBig()).toEqual([])
+        expect(controller.streamJobs()).toBeGreaterThanOrEqual(1)
+        expect(sent.bytes.equals(plain.bytes)).toBe(true)
+    })
+
+    test('T-ST1 a small export spawns nothing, a declined dialog never builds a handle, and a saved, failed and cancelled spill each end the worker', async () => {
+        const db = realisticDb()
+        const controller = install()
+        let built = 0
+        const counting: NonNullable<SettingsRtbDeps['blockDeflater']> = (cancel) => {
+            built += 1
+            return makeDeflater()(cancel)
+        }
+        await run(db, undefined, { over: { blockDeflater: counting } })
+        expect(controller.spawns()).toBe(0)
+
+        built = 0
+        const declined = depsFor(db, { over: { openWriter: async () => null, blockDeflater: counting } })
+        await runSettingsRtbExportGuarded(declined.deps, {})
+        expect(built).toBe(0)
+
+        await run(db, undefined, { local: bigPrefs(), over: { blockDeflater: makeDeflater() } })
+        expect(controller.spawns()).toBe(1)
+        expect(controller.terminations()).toBe(1)
+        expect(controller.pendingCount()).toBe(0)
+
+        let writes = 0
+        const failing = depsFor(db, {
+            local: bigPrefs(),
+            over: {
+                blockDeflater: makeDeflater(),
+                openWriter: async (session) => {
+                    const writer = {
+                        write: async () => {
+                            writes += 1
+                            if (writes > 0) {
+                                throw new Error('disk full')
+                            }
+                        },
+                        close: async () => { },
+                    }
+                    session.writer = writer as never
+                    return writer
+                },
+            },
+        })
+        const failed = await runSettingsRtbExportGuarded(failing.deps, {})
+        expect(failed.status === 'ended' && failed.outcome.status).not.toBe('saved')
+        expect(controller.terminations()).toBe(controller.spawns())
+        expect(controller.pendingCount()).toBe(0)
+    })
+
+    test('T-ST2 a cancel while a spill batch is held ends the export as cancelled without a deflate on the calling thread', async () => {
+        const db = realisticDb()
+        const controller = install({ policy: 'hold' })
+        const built = depsFor(db, { local: bigPrefs(), over: { blockDeflater: makeDeflater() } })
+        const running = runSettingsRtbExportGuarded(built.deps, {})
+        expect(await controller.whenPending(300)).toBe(true)
+        deflateProbe.pushes.length = 0
+        built.writer.cancel?.cancel()
+        const result = await Promise.race([running, new Promise<'stuck'>((resolve) => setTimeout(() => resolve('stuck'), 5000))])
+        expect(result).not.toBe('stuck')
+        expect(result !== 'stuck' && result.status === 'ended' && result.outcome).toMatchObject({ status: 'declined', cause: 'export-cancelled' })
+        expect(mainBig()).toEqual([])
+        expect(controller.terminations()).toBe(controller.spawns())
+    })
+
+    test('T-ST3 a sealed spill opens to the plain export', async () => {
+        const db = realisticDb()
+        const plain = await run(db, undefined, { local: bigPrefs() })
+        install()
+        const sealed = await run(db, PASSWORD, { local: bigPrefs(), over: { blockDeflater: makeDeflater() } })
+        expect(referenceOpen(sealed.bytes, PASSWORD).equals(plain.bytes)).toBe(true)
+    })
+
+    test('T-ST4 the live settings deps carry the page\'s block deflater', () => {
+        expect(liveSettingsRtbDeps().blockDeflater).toBe(liveBlockDeflater)
     })
 })

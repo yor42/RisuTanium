@@ -19,20 +19,22 @@ export type FakeBlockPolicy = 'auto' | 'hold'
 
 /**
  * What goes wrong with a job. `malformed` replies with the named field wrong. `falseNegative`, `corruptByte` and
- * `oversize` change an inflate reply only: a false `inflateError`, a flipped byte in the output, and output longer than
+ * `oversize` change an inflate reply: a false `inflateError`, a flipped byte in the output, and output longer than
  * the declared size. `falseNegative` also changes a gunzip reply (a false `inflateError`) and a decompress reply. The
- * gunzip-only failures are `falseMember` (member forced true) and `falseFinal` (final inverted); `malformed` can also
- * name `member`, `final` (gunzip replies) and `inflated` (decompress replies).
+ * gunzip-only failures are `falseMember` (member forced true) and `falseFinal` (final inverted); `falseEnded` inverts a deflate stream reply's well-formed `ended`; `malformed` can also
+ * name `member`, `final` (gunzip replies), `inflated` (decompress replies) and `ended` (deflate stream replies).
+ * `falseNegative`, `corruptByte` and `oversize` also change a deflate stream reply (a false `inflateError`, a flipped
+ * byte in its first part, a 16-byte part appended).
  */
 export type FakeBlockFailure =
     | 'error' | 'messageerror' | 'silent' | 'errorReply' | 'falseNegative' | 'corruptByte' | 'oversize'
-    | 'falseMember' | 'falseFinal'
-    | { malformed: 'id' | 'packed' | 'empty' | 'parts' | 'member' | 'final' | 'inflated' }
+    | 'falseMember' | 'falseFinal' | 'falseEnded'
+    | { malformed: 'id' | 'packed' | 'empty' | 'parts' | 'member' | 'final' | 'inflated' | 'ended' }
 
 export interface FakeBlockOptions {
     policy?: FakeBlockPolicy
     failure?: FakeBlockFailure
-    /** The 1-based job (deflate, inflate, gunzip and decompress together) from which `failure` applies; 1 when absent. */
+    /** The 1-based job (deflate, inflate, gunzip, decompress and deflate stream together) from which `failure` applies; 1 when absent. */
     failFrom?: number
     /**
      * The 1-based spawn to which `failure` is limited. When set, `failFrom` counts the jobs posted to that spawn's
@@ -41,7 +43,7 @@ export interface FakeBlockOptions {
     failInSpawn?: number
     /** Construction throws, as a platform without module workers does. */
     throwOnSpawn?: boolean
-    /** The 1-based post (deflate and inflate together, `end` excluded) whose `postMessage` throws. */
+    /** The 1-based post (every op together, `end` excluded) whose `postMessage` throws. */
     postThrowsAt?: number
 }
 
@@ -73,9 +75,23 @@ export interface FakeDecompressPost {
     bufferBytes: number
 }
 
+export interface FakeStreamPost {
+    session: number
+    /** The byte length of the posted bytes. */
+    length: number
+    /** The number of pieces (cuts) the batch carried. */
+    pieces: number
+    end: boolean
+    level: number
+    /** The byte length of the buffer they arrived in: equal to `length` only for an exactly sized transfer. */
+    bufferBytes: number
+}
+
 export interface FakeBlockController {
     /** The deflate posts. */
     readonly posts: FakeBlockPost[]
+    /** The deflate stream posts, in order. */
+    readonly streamPosts: FakeStreamPost[]
     /** The inflate posts, in order. */
     readonly inflatePosts: FakeInflatePost[]
     /** The gunzip posts, in post order. */
@@ -94,6 +110,8 @@ export interface FakeBlockController {
     readonly gunzipJobs: () => number
     /** Decompress jobs posted to a worker, whether or not it answered. */
     readonly decompressJobs: () => number
+    /** Deflate stream batches posted to a worker, whether or not it answered. */
+    readonly streamJobs: () => number
     /** Sessions whose state a live worker still holds. */
     readonly openSessions: () => number
     /** `end` messages a live worker received. */
@@ -114,12 +132,18 @@ const WORKER_URL_SUFFIX = '/rtbBlockWorker.ts'
 
 const realSetTimeout = globalThis.setTimeout
 
-function mutateReply(reply: BlockReply, field: 'id' | 'packed' | 'empty' | 'parts' | 'member' | 'final' | 'inflated'): BlockReply {
+function mutateReply(reply: BlockReply, field: 'id' | 'packed' | 'empty' | 'parts' | 'member' | 'final' | 'inflated' | 'ended'): BlockReply {
     if ('error' in reply || 'inflateError' in reply) {
         return reply
     }
     if (field === 'id') {
         return { ...reply, id: reply.id + 999 }
+    }
+    if ('ended' in reply) {
+        if (field === 'ended') {
+            return { ...reply, ended: 'yes' as unknown as boolean }
+        }
+        return field === 'parts' ? { ...reply, parts: 'not parts' as unknown as Uint8Array[] } : reply
     }
     if ('inflated' in reply) {
         return field === 'inflated' ? { id: reply.id, inflated: 'not bytes' as unknown as Uint8Array } : reply
@@ -161,6 +185,7 @@ export function installFakeBlockWorker(options: FakeBlockOptions = {}): FakeBloc
     const policy = options.policy ?? 'auto'
     const previous = (globalThis as { Worker?: unknown }).Worker
     const posts: FakeBlockPost[] = []
+    const streamPosts: FakeStreamPost[] = []
     const inflatePosts: FakeInflatePost[] = []
     const gunzipPosts: FakeGunzipPost[] = []
     const decompressPosts: FakeDecompressPost[] = []
@@ -172,6 +197,7 @@ export function installFakeBlockWorker(options: FakeBlockOptions = {}): FakeBloc
     let inflateCount = 0
     let gunzipCount = 0
     let decompressCount = 0
+    let streamCount = 0
     let endCount = 0
     let postCount = 0
     let running = false
@@ -228,6 +254,8 @@ export function installFakeBlockWorker(options: FakeBlockOptions = {}): FakeBloc
                     gunzipPosts.push({ session: -1, length: -1, final: false })
                 } else if (op === 'decompress') {
                     decompressPosts.push({ length: -1, bufferBytes: -1 })
+                } else if (op === 'deflateStream') {
+                    streamPosts.push({ session: -1, length: -1, pieces: -1, end: false, level: -1, bufferBytes: -1 })
                 } else {
                     posts.push({ length: -1, bufferBytes: -1, level: -1 })
                 }
@@ -235,8 +263,20 @@ export function installFakeBlockWorker(options: FakeBlockOptions = {}): FakeBloc
             }
             postCount += 1
             const list = Array.isArray(transfer) ? transfer : transfer?.transfer ?? []
-            const data = structuredClone(message, { transfer: list }) as { bytes?: Uint8Array, level?: number, session?: number, declared?: number, final?: boolean }
-            if (op === 'inflate') {
+            const data = structuredClone(message, { transfer: list }) as {
+                bytes?: Uint8Array, level?: number, session?: number, declared?: number, final?: boolean, cuts?: number[], end?: boolean,
+            }
+            if (op === 'deflateStream') {
+                streamCount += 1
+                streamPosts.push({
+                    session: data.session ?? -1,
+                    length: data.bytes?.length ?? -1,
+                    pieces: data.cuts?.length ?? -1,
+                    end: data.end === true,
+                    level: data.level ?? -1,
+                    bufferBytes: data.bytes?.buffer.byteLength ?? -1,
+                })
+            } else if (op === 'inflate') {
                 inflateCount += 1
                 inflatePosts.push({ session: data.session ?? -1, declared: data.declared ?? -1, length: data.bytes?.length ?? -1, final: data.final === true })
             } else if (op === 'gunzip') {
@@ -257,7 +297,7 @@ export function installFakeBlockWorker(options: FakeBlockOptions = {}): FakeBloc
             this.keys.add(key)
             open.add(key)
             this.ownJobs += 1
-            if (op === 'inflate' || op === 'gunzip') {
+            if (op === 'inflate' || op === 'gunzip' || op === 'deflateStream') {
                 sessions.add(this.sessionKey(data.session as number))
             }
             running = true
@@ -271,10 +311,11 @@ export function installFakeBlockWorker(options: FakeBlockOptions = {}): FakeBloc
                 this.close(key)
                 return
             }
-            if ('inflateError' in reply) {
+            if ('inflateError' in reply || (op === 'deflateStream' && ('error' in reply || data.end === true))) {
+                // The handler drops a stream's state when it ends or fails.
                 sessions.delete(this.sessionKey(data.session as number))
             }
-            const jobsSoFar = options.failInSpawn === undefined ? deflateCount + inflateCount + gunzipCount + decompressCount : this.ownJobs
+            const jobsSoFar = options.failInSpawn === undefined ? deflateCount + inflateCount + gunzipCount + decompressCount + streamCount : this.ownJobs
             if (options.failure !== undefined && (options.failInSpawn === undefined || options.failInSpawn === this.spawnNo) && jobsSoFar >= (options.failFrom ?? 1)) {
                 this.fail(options.failure, reply, key, data.session)
                 return
@@ -321,6 +362,8 @@ export function installFakeBlockWorker(options: FakeBlockOptions = {}): FakeBloc
                 }
             } else if (failure === 'falseMember') {
                 this.route('member' in reply ? { ...reply, member: true } : reply, key)
+            } else if (failure === 'falseEnded') {
+                this.route('ended' in reply ? { ...reply, ended: !reply.ended } : reply, key)
             } else if (failure === 'falseFinal') {
                 this.route('member' in reply ? { ...reply, final: !reply.final } : reply, key)
             } else if (failure === 'corruptByte') {
@@ -362,6 +405,7 @@ export function installFakeBlockWorker(options: FakeBlockOptions = {}): FakeBloc
     ;(globalThis as { Worker?: unknown }).Worker = FakeWorker
     return {
         posts,
+        streamPosts,
         inflatePosts,
         gunzipPosts,
         decompressPosts,
@@ -372,6 +416,7 @@ export function installFakeBlockWorker(options: FakeBlockOptions = {}): FakeBloc
         inflateJobs: () => inflateCount,
         gunzipJobs: () => gunzipCount,
         decompressJobs: () => decompressCount,
+        streamJobs: () => streamCount,
         openSessions: () => sessions.size,
         sessionEnds: () => endCount,
         pendingCount: () => open.size,

@@ -376,7 +376,7 @@ export async function runBulkExport(
             token.onCancel(() => blocks.terminate())
         }
         try {
-            const zip = new Zip64Writer({ sink: { write: (chunk) => outer.write(chunk) }, createdAt: Date.now(), deflate: blocks?.deflate })
+            const zip = new Zip64Writer({ sink: { write: (chunk) => outer.write(chunk) }, createdAt: Date.now(), deflate: blocks?.deflate, streamDeflate: format === 'chats' ? blocks?.stream : undefined })
             const usedNames = new Set<string>()
             task.step('characters')
             task.count(0, targets.length)

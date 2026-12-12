@@ -64,6 +64,46 @@ export type DeflateLevel = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
  */
 export type BlockDeflater = (data: Uint8Array, level: DeflateLevel) => Promise<Uint8Array>
 
+/**
+ * One descriptor-form method-8 entry's deflate stream. `push` and `finish` resolve with the compressed parts that
+ * `new Deflate({ level })` would have produced for the same sequence of `push(piece)` calls and the closing
+ * `push(empty, true)`; the writer emits those parts in order before it pulls the next piece. `close` ends the stream and
+ * never throws; the writer calls it on every exit of the entry.
+ */
+export interface StreamDeflater {
+    push(piece: Uint8Array): Promise<Uint8Array[]>
+    finish(): Promise<Uint8Array[]>
+    close(): void
+}
+
+/** Opens the deflate stream of one entry. */
+export type StreamDeflaterFactory = (level: DeflateLevel) => StreamDeflater
+
+/** The deflate stream of the calling thread: fflate's `Deflate`, one `push` per piece. */
+export function mainStreamDeflater(level: DeflateLevel): StreamDeflater {
+    let pending: Uint8Array[] = []
+    const deflater = new Deflate({ level })
+    deflater.ondata = (chunk) => {
+        pending.push(chunk)
+    }
+    const take = (): Uint8Array[] => {
+        const out = pending
+        pending = []
+        return out
+    }
+    return {
+        push: async (piece) => {
+            deflater.push(piece)
+            return take()
+        },
+        finish: async () => {
+            deflater.push(new Uint8Array(0), true)
+            return take()
+        },
+        close: () => undefined,
+    }
+}
+
 export interface Zip64WriterOptions {
     sink: ZipSink
     /** Export start in ms; the DOS stamp of every entry (information only). */
@@ -77,9 +117,15 @@ export interface Zip64WriterOptions {
     /**
      * Deflates local-form method-8 bodies instead of `deflateSync` on the calling thread. The write of an entry still
      * waits for the result, so entries are emitted one at a time in the same order. Descriptor-form bodies stream
-     * through `Deflate` on the calling thread.
+     * through `Deflate` on the calling thread unless `streamDeflate` is given.
      */
     deflate?: BlockDeflater
+    /**
+     * Opens the deflate stream of each descriptor-form method-8 entry instead of `Deflate` on the calling thread. Its
+     * parts equal the calling thread's, so the entry's bytes do not depend on it. The stream may keep references to the
+     * pieces it was given until the entry ends, so a piece source must not change a yielded piece before then.
+     */
+    streamDeflate?: StreamDeflaterFactory
 }
 
 /** The finished central directory, in the order it will be written. */
@@ -181,6 +227,7 @@ export class Zip64Writer {
     private readonly m6ZeroLocalSizes: boolean
     private readonly deflateLevel: DeflateLevel
     private readonly deflater: BlockDeflater | null
+    private readonly streamDeflate: StreamDeflaterFactory
     private readonly directory = new PackedDirectory()
     private readonly encoder = new TextEncoder()
     private offset = 0
@@ -199,6 +246,7 @@ export class Zip64Writer {
         this.m6ZeroLocalSizes = options.m6ZeroLocalSizes ?? false
         this.deflateLevel = options.deflateLevel ?? 1
         this.deflater = options.deflate ?? null
+        this.streamDeflate = options.streamDeflate ?? mainStreamDeflater
     }
 
     /** Bytes written to the sink so far. */
@@ -420,57 +468,49 @@ export class Zip64Writer {
         let crc = CRC32_INIT
         let uncompressed = 0
         let compressed = 0
-        let pending: Uint8Array[] = []
-        let deflater: Deflate | null = null
-        if (method === 8) {
-            deflater = new Deflate({ level: this.deflateLevel })
-            deflater.ondata = (chunk) => {
-                pending.push(chunk)
-            }
-        }
-        const drain = async () => {
-            const out = pending
-            pending = []
-            for (const chunk of out) {
+        const stream = method === 8 ? this.streamDeflate(this.deflateLevel) : null
+        const drain = async (parts: Uint8Array[]) => {
+            for (const chunk of parts) {
                 await this.emit(chunk)
                 compressed += chunk.length
             }
         }
 
-        for await (const piece of pieces) {
-            const length = piece.length
-            if (knownSize !== null && uncompressed + length > knownSize) {
-                throw new RangeError(`${name}: body is longer than the declared ${knownSize} bytes`)
-            }
-            if (piece instanceof Uint8Array) {
-                crc = crc32Update(crc, piece)
-                if (deflater) {
-                    deflater.push(piece)
-                    await drain()
+        try {
+            for await (const piece of pieces) {
+                const length = piece.length
+                if (knownSize !== null && uncompressed + length > knownSize) {
+                    throw new RangeError(`${name}: body is longer than the declared ${knownSize} bytes`)
+                }
+                if (piece instanceof Uint8Array) {
+                    crc = crc32Update(crc, piece)
+                    if (stream) {
+                        await drain(await stream.push(piece))
+                    } else {
+                        await this.emit(piece)
+                        compressed += length
+                    }
+                } else if (stream) {
+                    const chunk = new Uint8Array(Math.min(length, FILL_CHUNK)).fill(piece.fillByte)
+                    let left = length
+                    while (left > 0) {
+                        const part = left >= chunk.length ? chunk : chunk.subarray(0, left)
+                        crc = crc32Update(crc, part)
+                        await drain(await stream.push(part))
+                        left -= part.length
+                    }
                 } else {
-                    await this.emit(piece)
+                    crc = crc32UpdateFill(crc, piece.fillByte, length)
+                    await this.emitFill(piece.fillByte, length)
                     compressed += length
                 }
-            } else if (deflater) {
-                const chunk = new Uint8Array(Math.min(length, FILL_CHUNK)).fill(piece.fillByte)
-                let left = length
-                while (left > 0) {
-                    const part = left >= chunk.length ? chunk : chunk.subarray(0, left)
-                    crc = crc32Update(crc, part)
-                    deflater.push(part)
-                    await drain()
-                    left -= part.length
-                }
-            } else {
-                crc = crc32UpdateFill(crc, piece.fillByte, length)
-                await this.emitFill(piece.fillByte, length)
-                compressed += length
+                uncompressed += length
             }
-            uncompressed += length
-        }
-        if (deflater) {
-            deflater.push(new Uint8Array(0), true)
-            await drain()
+            if (stream) {
+                await drain(await stream.finish())
+            }
+        } finally {
+            stream?.close()
         }
         if (knownSize !== null && uncompressed < knownSize) {
             throw new RangeError(`${name}: body is ${uncompressed} bytes, declared ${knownSize}`)

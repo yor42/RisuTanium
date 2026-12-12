@@ -31,11 +31,24 @@ const h = vi.hoisted(() => {
 })
 
 // Every `deflateSync` is recorded with whether it ran on the calling thread and whether the run was cancelled by then.
-const deflateProbe = vi.hoisted(() => ({ inWorker: (): boolean => false, cancelled: (): boolean => false, calls: [] as { size: number, inWorker: boolean, cancelled: boolean }[] }))
+const deflateProbe = vi.hoisted(() => ({
+    inWorker: (): boolean => false,
+    cancelled: (): boolean => false,
+    calls: [] as { size: number, inWorker: boolean, cancelled: boolean }[],
+    // Every streaming `Deflate.push`, with whether it ran on the calling thread.
+    pushes: [] as { size: number, inWorker: boolean }[],
+}))
 vi.mock('fflate', async (importOriginal) => {
     const actual = await importOriginal<typeof import('fflate')>()
+    class CountingDeflate extends actual.Deflate {
+        push(chunk: Uint8Array, final?: boolean): void {
+            deflateProbe.pushes.push({ size: chunk.length, inWorker: deflateProbe.inWorker() })
+            super.push(chunk, final)
+        }
+    }
     return {
         ...actual,
+        Deflate: CountingDeflate,
         deflateSync: (data: Uint8Array, options?: Parameters<typeof actual.deflateSync>[1]) => {
             deflateProbe.calls.push({ size: data.length, inWorker: deflateProbe.inWorker(), cancelled: deflateProbe.cancelled() })
             return actual.deflateSync(data, options)
@@ -656,6 +669,7 @@ describe('the chats payload through the block worker (T-B1 to T-B4)', () => {
         handles = []
         tokens = []
         liveProbe.made = 0
+        deflateProbe.pushes.length = 0
         deflateProbe.cancelled = () => tokens[0]?.cancelled ?? false
     })
 
@@ -739,6 +753,56 @@ describe('the chats payload through the block worker (T-B1 to T-B4)', () => {
             expect(entry.body.equals(want[at].body), entry.name).toBe(true)
         }
         expect(Buffer.from(entryBody(sink, 'Ann_all_chats.json')).equals(allChatsPayload(a))).toBe(true)
+    })
+
+    /** A chats payload of more than 16 MiB that compresses: one long message of seeded text. */
+    function hugeChats(seed: number): Record<string, unknown> {
+        const bytes = new Uint8Array(17 * 1024 * 1024)
+        let state = seed
+        for (let i = 0; i < bytes.length; i++) {
+            state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+            bytes[i] = 97 + (state >>> 29)
+        }
+        return { chats: [{ id: `c${seed}`, message: [{ role: 'char', data: new TextDecoder().decode(bytes), time: 1 }], note: '', name: 'Huge', localLore: [] }] }
+    }
+
+    test('T-B5 a chats payload over 16 MiB held whole deflates in the worker in one batch, with the main run\'s bytes', async () => {
+        const a = makeChar('a', 'Ann', hugeChats(3))
+        installDb([a])
+        const plain = newSink()
+        expect((await runChats(plain, [a])).outcome).toBe('done')
+        deflateProbe.pushes.length = 0
+        const worker = fake()
+        const sink = newSink()
+        expect((await runChats(sink, [a], { blockDeflater: withWorker })).outcome).toBe('done')
+        expect(deflateProbe.pushes.filter((push) => !push.inWorker && push.size >= BLOCK_MIN)).toEqual([])
+        expect(worker.streamPosts.map((post) => post.end)).toEqual([true])
+        expect(worker.terminations()).toBe(worker.spawns())
+        const want = rawEntries(plain)
+        const got = rawEntries(sink)
+        expect(got.map((entry) => `${entry.name}:${entry.crc}`)).toEqual(want.map((entry) => `${entry.name}:${entry.crc}`))
+        for (const [at, entry] of got.entries()) {
+            expect(entry.body.equals(want[at].body), entry.name).toBe(true)
+        }
+    })
+
+    test('T-B6 a json card export never uses the stream deflater, even with an injected handle (guard)', async () => {
+        const a = makeChar('a', 'Ann', { desc: 'lorem ipsum dolor sit amet, '.repeat(30_000) })
+        installDb([a])
+        const plain = newSink()
+        expect((await run('json', plain, { characters: [a] })).outcome).toBe('done')
+        const worker = fake()
+        const sink = newSink()
+        expect((await run('json', sink, { characters: [a] }, { blockDeflater: withWorker })).outcome).toBe('done')
+        expect(worker.streamJobs()).toBe(0)
+        // Each run stamps its entries with Date.now() at 2-second DOS resolution, so whole files can differ
+        // across a boundary; the entry names, CRCs and stored bodies must not.
+        const want = rawEntries(plain)
+        const got = rawEntries(sink)
+        expect(got.map((entry) => `${entry.name}:${entry.crc}`)).toEqual(want.map((entry) => `${entry.name}:${entry.crc}`))
+        for (const [at, entry] of got.entries()) {
+            expect(entry.body.equals(want[at].body), entry.name).toBe(true)
+        }
     })
 
     test('T-B3a a cancel that arrives while the next pick is read cold deflates nothing on the calling thread', async () => {

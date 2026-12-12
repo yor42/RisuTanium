@@ -1,4 +1,4 @@
-import { decompressSync, deflateSync, Gunzip, Inflate } from 'fflate'
+import { decompressSync, Deflate, deflateSync, Gunzip, Inflate } from 'fflate'
 
 /**
  * The block worker of the `.rtb` writer and reader (`drive/rtbBlockClient.ts` is its page side). It imports only fflate, so it
@@ -13,6 +13,8 @@ import { decompressSync, deflateSync, Gunzip, Inflate } from 'fflate'
  * `gunzip` feeds each request's bytes to one `Gunzip` per session in a single push, so the stream's state changes exactly
  * as the page's own would; the reply states only facts (the output parts, whether a further gzip member began, whether
  * the output ended) and never a verdict. `decompress` runs `decompressSync` on one whole body.
+ * `deflateStream` keeps one `Deflate` per session and pushes each cut of a request on its own, in the page's order, then
+ * a final empty push when the request ends the stream, so the parts are those of the page's own piece-by-piece stream.
  */
 
 export type BlockDeflateLevel = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
@@ -58,6 +60,21 @@ export interface BlockDecompressRequest {
     bytes: Uint8Array
 }
 
+/**
+ * One batch of a deflate stream. The worker keeps one `Deflate` per `session`, created by its first request at `level`.
+ * `bytes` is the concatenation of the page's pieces and `cuts` their lengths, which sum to `bytes.length`; each cut is
+ * pushed on its own, empty ones included. `end` adds the closing push and drops the session.
+ */
+export interface BlockDeflateStreamRequest {
+    op: 'deflateStream'
+    id: number
+    session: number
+    level: BlockDeflateLevel
+    bytes: Uint8Array
+    cuts: number[]
+    end: boolean
+}
+
 /** Drops a session's state; the handler gives no reply. */
 export interface BlockEndRequest {
     op: 'end'
@@ -65,7 +82,7 @@ export interface BlockEndRequest {
 }
 
 /** Every operation the worker knows. */
-export type BlockRequest = BlockDeflateRequest | BlockInflateRequest | BlockGunzipRequest | BlockDecompressRequest | BlockEndRequest
+export type BlockRequest = BlockDeflateRequest | BlockInflateRequest | BlockGunzipRequest | BlockDecompressRequest | BlockDeflateStreamRequest | BlockEndRequest
 
 export type BlockReply =
     | { id: number, packed: Uint8Array }
@@ -79,6 +96,11 @@ export type BlockReply =
     | { id: number, inflated: Uint8Array }
     /** fflate refused the stream; the session state is dropped. */
     | { id: number, inflateError: string }
+    /**
+     * The compressed parts of one deflate stream batch; `ended` repeats the request's `end`. `overflow` is always false; it keeps the
+     * shape of an inflate reply's parts.
+     */
+    | { id: number, parts: Uint8Array[], overflow: false, ended: boolean }
     | { id: number, error: string }
 
 /** Bytes fed to `Inflate` per push, so output stays in bounded parts. */
@@ -92,11 +114,32 @@ function isLevel(value: unknown): value is BlockDeflateLevel {
     return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 9
 }
 
+/** Cut lengths that are non-negative safe integers summing to exactly `total`. */
+function isCuts(value: unknown, total: number): value is number[] {
+    if (!Array.isArray(value)) {
+        return false
+    }
+    let sum = 0
+    for (const cut of value) {
+        if (typeof cut !== 'number' || !Number.isSafeInteger(cut) || cut < 0) {
+            return false
+        }
+        sum += cut
+        if (sum > total) {
+            return false
+        }
+    }
+    return sum === total
+}
+
 function parseRequest(data: unknown): BlockRequest | null {
     if (typeof data !== 'object' || data === null) {
         return null
     }
-    const candidate = data as { op?: unknown, id?: unknown, bytes?: unknown, level?: unknown, session?: unknown, declared?: unknown, final?: unknown }
+    const candidate = data as {
+        op?: unknown, id?: unknown, bytes?: unknown, level?: unknown, session?: unknown, declared?: unknown, final?: unknown,
+        cuts?: unknown, end?: unknown,
+    }
     if (candidate.op === 'end') {
         return typeof candidate.session === 'number' && Number.isInteger(candidate.session) ? { op: 'end', session: candidate.session } : null
     }
@@ -108,6 +151,12 @@ function parseRequest(data: unknown): BlockRequest | null {
     }
     if (candidate.op === 'decompress' && candidate.bytes instanceof Uint8Array) {
         return { op: 'decompress', id: candidate.id, bytes: candidate.bytes }
+    }
+    if (
+        candidate.op === 'deflateStream' && candidate.bytes instanceof Uint8Array && isLevel(candidate.level) && typeof candidate.end === 'boolean'
+        && typeof candidate.session === 'number' && Number.isInteger(candidate.session) && isCuts(candidate.cuts, candidate.bytes.length)
+    ) {
+        return { op: 'deflateStream', id: candidate.id, session: candidate.session, level: candidate.level, bytes: candidate.bytes, cuts: candidate.cuts, end: candidate.end }
     }
     if (
         candidate.op === 'gunzip' && candidate.bytes instanceof Uint8Array && typeof candidate.final === 'boolean'
@@ -187,6 +236,25 @@ function startGunzip(): GunzipState {
     return state
 }
 
+/** What the worker keeps of one deflate stream between its batches; `parts` is the output of the batch in progress. */
+interface DeflateStreamState {
+    deflater: Deflate
+    level: BlockDeflateLevel
+    parts: Uint8Array[]
+}
+
+function startDeflateStream(level: BlockDeflateLevel): DeflateStreamState {
+    const state: DeflateStreamState = {
+        deflater: new Deflate({ level }),
+        level,
+        parts: [],
+    }
+    state.deflater.ondata = (chunk) => {
+        state.parts.push(chunk)
+    }
+    return state
+}
+
 /** The bytes in a buffer of their own size, so the reply moves exactly the bytes it carries. */
 function exactlySized(bytes: Uint8Array): Uint8Array {
     return bytes.byteOffset === 0 && bytes.buffer.byteLength === bytes.length ? bytes : bytes.slice()
@@ -196,6 +264,35 @@ function exactlySized(bytes: Uint8Array): Uint8Array {
 export function createBlockHandler(): (data: unknown) => BlockReply | null {
     const sessions = new Map<number, InflateState>()
     const gunzips = new Map<number, GunzipState>()
+    const streams = new Map<number, DeflateStreamState>()
+    const deflateStream = (request: BlockDeflateStreamRequest): BlockReply => {
+        let state = streams.get(request.session)
+        if (state !== undefined && state.level !== request.level) {
+            streams.delete(request.session)
+            return { id: request.id, error: 'the deflate stream changed level' }
+        }
+        if (state === undefined) {
+            state = startDeflateStream(request.level)
+            streams.set(request.session, state)
+        }
+        try {
+            let at = 0
+            for (const cut of request.cuts) {
+                state.deflater.push(request.bytes.subarray(at, at + cut))
+                at += cut
+            }
+            if (request.end) {
+                state.deflater.push(new Uint8Array(0), true)
+                streams.delete(request.session)
+            }
+        } catch (error) {
+            streams.delete(request.session)
+            return { id: request.id, error: error instanceof Error ? error.message : 'the block could not be processed' }
+        }
+        const parts = state.parts
+        state.parts = []
+        return { id: request.id, parts, overflow: false, ended: request.end }
+    }
     const gunzip = (request: BlockGunzipRequest): BlockReply => {
         let state = gunzips.get(request.session)
         if (state === undefined) {
@@ -243,9 +340,13 @@ export function createBlockHandler(): (data: unknown) => BlockReply | null {
         if (request.op === 'end') {
             sessions.delete(request.session)
             gunzips.delete(request.session)
+            streams.delete(request.session)
             return null
         }
         try {
+            if (request.op === 'deflateStream') {
+                return deflateStream(request)
+            }
             if (request.op === 'inflate') {
                 return inflate(request)
             }
