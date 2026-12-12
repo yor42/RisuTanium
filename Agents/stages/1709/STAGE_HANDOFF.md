@@ -50,7 +50,7 @@ Notes:
 ## Decisions
 
 - MC-10289: no size floor; every usable Android store2 put batch is staged.
-- 2026-12-12, maintainer, by AskUserQuestion: the S5 PR uses "Refs #1709"; next comes a short S6 audit ("Refs + short S6 audit (Recommended)"). The MC id is pending, because block 10280..10289 is used up and lane A is asked for a new one.
+- 2026-12-12, maintainer, by AskUserQuestion: the S5 PR uses "Refs #1709"; next comes a short S6 audit ("Refs + short S6 audit (Recommended)"). Recorded as MC-11190.
 
 ## Unresolved
 
@@ -59,7 +59,7 @@ Notes:
 
 ## Instructions for S6 (audit of the remaining #1696 candidates)
 
-1. Start from origin/main after this PR merges, in a new worktree and branch. One PR: "Closes #1709" if every candidate is covered or has its own issue.
+1. Lane A starts S6 in a new session, from origin/main after this PR merges, in a new worktree and branch. One PR: "Closes #1709" if every candidate is covered or has its own issue.
 2. Read-only audit, Tier 1. For each of export staging, ChroMemory and LTM writes, plugin `saveAsset` and backup page writes, trace the Android write path from the page and name the command it reaches. It either already goes through a staged route (S2 `write_chunk` staging, S3 asset batch, S5 store2 batch) or stays on base64.
 3. Each candidate still on base64 becomes its own follow-up issue, with the measured S4/S5 figures as the reason. Ask the maintainer before filing issues if the count is large.
 4. The S5 scratch harness stays at `%TEMP%\risu-b715\r1709\device\scripts`: `run-s5.ps1`, `README-s5.md`, `s5-*`, `preludes5.js`, `verdict-s5.mjs`, `cdp-s5cap.mjs`.
