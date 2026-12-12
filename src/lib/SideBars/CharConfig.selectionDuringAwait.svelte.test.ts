@@ -244,7 +244,7 @@ async function clickAssetAdd(): Promise<void> {
     const views = root.querySelectorAll('button.flex-1')
     ;(views[2] as HTMLButtonElement).click()
     flushSync()
-    ;(root.querySelector('th.cursor-pointer button') as HTMLButtonElement).click()
+    ;(root.querySelector('[data-part="asset-add"]') as HTMLButtonElement).click()
     await settle()
 }
 

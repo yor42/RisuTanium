@@ -239,7 +239,7 @@ describe('the Additional Assets add button', () => {
         if (views.length < 3) throw new Error('the Display tab views are not shown')
         ;(views[2] as HTMLButtonElement).click()
         flushSync()
-        const button = root.querySelector('th.cursor-pointer button') as HTMLButtonElement | null
+        const button = root.querySelector('[data-part="asset-add"]') as HTMLButtonElement | null
         if (!button) throw new Error('the add button is not shown')
         return button
     }

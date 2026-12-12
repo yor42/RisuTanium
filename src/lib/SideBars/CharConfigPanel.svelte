@@ -6,10 +6,13 @@
     import { getCurrentCharacter, type character, type groupChat } from "../../ts/storage/database.svelte";
     import { DBState } from 'src/ts/stores.svelte';
     import { logChange } from 'src/ts/characterMetaLog';
-    import { untrack } from 'svelte';
+    import { onDestroy, untrack } from 'svelte';
     import { CharConfigSubMenu, selectedCharID, hypaV3ModalOpen } from "../../ts/stores.svelte";
     import { PlusIcon, SmileIcon, TrashIcon, UserIcon, ActivityIcon, BookIcon, User, Braces, Volume2Icon, DownloadIcon, HardDriveUploadIcon, Share2Icon, ImageIcon, ImageOffIcon, ArrowUp, ArrowDown, FileMusicIcon } from '@lucide/svelte'
-    import { assetListElement, assetListUse, createWholeReadBudget, rowAssetUrl, storeRowAssetUrl, type RowAssetUrl, type WholeReadBudget } from 'src/ts/storage/assetUrlGate'
+    import { assetListElement, assetListUse, createWholeReadBudget, isRowAssetUrlCurrent, rowAssetUrl, storeRowAssetUrl, type AssetUse, type RowAssetUrl, type WholeReadBudget } from 'src/ts/storage/assetUrlGate'
+    import { createWindowHost } from 'src/ts/windowing/windowHost.svelte'
+    import { pruneHeights } from 'src/ts/windowing/listWindow'
+    import WindowedSegment from '../UI/Windowed/WindowedSegment.svelte'
     import Check from "../UI/GUI/CheckInput.svelte";
     import { useCharImageLookups } from "../../ts/media/charImageLookups";
     import { addCharEmotion, addingEmotion, getCharImage, rmCharEmotion, selectCharImg, makeGroupImage, removeChar, changeCharImage } from "../../ts/characters";
@@ -100,8 +103,23 @@
     }
 
 
-    let assetFileExtensions:string[] = $state([])
     let assetUrls:(RowAssetUrl|undefined)[] = $state([])
+    let assetsBox: HTMLElement | undefined = $state()
+    // Only the rows near the view are mounted: a character can hold tens of thousands of assets.
+    const assetWindow = createWindowHost({ root: () => assetsBox ?? null })
+    onDestroy(() => assetWindow.dispose())
+    const ASSET_ROW_FALLBACK_PX = 86
+    const assetRowHeights = new Map<string, number>()
+    // Row keys are the data indexes: a tuple has no id of its own.
+    const assetKeys = $derived.by(() => {
+        const chara = DBState.db.characters[$selectedCharID]
+        const count = chara?.type === 'character' ? chara.additionalAssets?.length ?? 0 : 0
+        return Array.from({ length: count }, (_, i) => String(i))
+    })
+    $effect(() => {
+        const live = assetKeys
+        untrack(() => pruneHeights(assetRowHeights, live))
+    })
     let licensed = $state((DBState.db.characters[$selectedCharID].type === 'character') ? (DBState.db.characters[$selectedCharID] as character).license : '')
 
     $effect.pre(() => {
@@ -119,38 +137,78 @@
         })
     });
 
+    function assetExtension(tuple: string[]): string | undefined {
+        return tuple.length > 2 && tuple[2] ? tuple[2] : tuple[1].split('.').pop()
+    }
+
     // Not reactive: it only numbers the runs of the effect below, so a run that was superseded cannot store a URL.
     let assetRunId = 0
 
+    function settleAssetUrl(runId: number, index: number, entry: RowAssetUrl) {
+        if(runId !== assetRunId){
+            return
+        }
+        // Read when the URL settles: the row may name another asset by now.
+        const nowChar = DBState.db.characters[$selectedCharID]
+        const nowTuple = nowChar?.type === 'character' ? nowChar.additionalAssets?.[index] : undefined
+        const nowUse = nowTuple ? assetListUse(assetListElement(assetExtension(nowTuple), { knownImagesOnly: true })) : null
+        storeRowAssetUrl(assetUrls, index, entry, nowTuple?.[1], nowUse)
+    }
+
     $effect.pre(() => {
         const runId = ++assetRunId
-        // One budget per run: the whole reads of the list's images together stay within the Android heap.
-        const budget = createWholeReadBudget()
-        if(DBState.db.characters[$selectedCharID].type ==='character' && DBState.db.useAdditionalAssetsPreview){
-            if((DBState.db.characters[$selectedCharID] as character).additionalAssets){
-                for(let i = 0; i < (DBState.db.characters[$selectedCharID] as character).additionalAssets.length; i++){
-                    if((DBState.db.characters[$selectedCharID] as character).additionalAssets[i].length > 2 && (DBState.db.characters[$selectedCharID] as character).additionalAssets[i][2]) {
-                        assetFileExtensions[i] = (DBState.db.characters[$selectedCharID] as character).additionalAssets[i][2]
-                    } else
-                        assetFileExtensions[i] = (DBState.db.characters[$selectedCharID] as character).additionalAssets[i][1].split('.').pop()
-                    const use = assetListUse(assetListElement(assetFileExtensions[i], { knownImagesOnly: true }))
-                    if(use !== null){
-                        const path = (DBState.db.characters[$selectedCharID] as character).additionalAssets[i][1]
-                        const urlPromise = use === 'whole' ? getFileSrc(path, use, budget) : getFileSrc(path, use)
-                        urlPromise.then((url) => {
-                            if(runId !== assetRunId){
-                                return
-                            }
-                            // Read when the URL settles: the row may name another asset by now.
-                            const nowChar = DBState.db.characters[$selectedCharID]
-                            const nowPath = nowChar?.type === 'character' ? nowChar.additionalAssets?.[i]?.[1] : undefined
-                            const nowUse = assetListUse(assetListElement(assetFileExtensions[i], { knownImagesOnly: true }))
-                            storeRowAssetUrl(assetUrls, i, { path, use, url }, nowPath, nowUse)
-                        })
-                    }
+        // Only the rows the window holds ask for a URL: a row off screen asks for nothing until it scrolls near.
+        const near = assetWindow.mountedKeys
+        const chara = DBState.db.characters[$selectedCharID]
+        const wanted: { index: number, path: string, use: AssetUse }[] = []
+        if(chara?.type === 'character' && DBState.db.useAdditionalAssetsPreview && chara.additionalAssets){
+            for(const key of near){
+                const index = Number(key)
+                const tuple = chara.additionalAssets[index]
+                if(!tuple){
+                    continue
+                }
+                const use = assetListUse(assetListElement(assetExtension(tuple), { knownImagesOnly: true }))
+                if(use !== null){
+                    wanted.push({ index, path: tuple[1], use })
                 }
             }
+            wanted.sort((a, b) => a.index - b.index)
         }
+        untrack(() => {
+            // One budget per run: the whole reads of the mounted rows together stay within the Android heap.
+            // A row that already holds its URL joins the budget first, so a scroll cannot add reads on top of it.
+            const budget = createWholeReadBudget()
+            const known = new Map<string, RowAssetUrl>()
+            for(const entry of assetUrls){
+                if(entry){
+                    known.set(`${entry.use} ${entry.path}`, entry)
+                }
+            }
+            const missing: typeof wanted = []
+            for(const row of wanted){
+                if(isRowAssetUrlCurrent(assetUrls[row.index], row.path, row.use)){
+                    if(row.use === 'whole' && assetUrls[row.index]?.url){
+                        void budget.admit(row.path)
+                    }
+                    continue
+                }
+                // A row that moved keeps the URL made for its file.
+                const reused = known.get(`${row.use} ${row.path}`)
+                if(reused){
+                    storeRowAssetUrl(assetUrls, row.index, reused, row.path, row.use)
+                    if(row.use === 'whole' && reused.url){
+                        void budget.admit(row.path)
+                    }
+                    continue
+                }
+                missing.push(row)
+            }
+            for(const { index, path, use } of missing){
+                const urlPromise = use === 'whole' ? getFileSrc(path, use, budget) : getFileSrc(path, use)
+                urlPromise.then((url) => settleAssetUrl(runId, index, { path, use, url }))
+            }
+        })
     });
 
     let emotionUrls:(RowAssetUrl|undefined)[] = $state([])
@@ -686,64 +744,60 @@
                 <OptionInput value="">{language.static}</OptionInput>
                 <OptionInput value="dynamic">{language.dynamic}</OptionInput>
             </SelectInput>
-            <div class="w-full max-w-full border border-selected rounded-md p-2 mt-2">
-                <table class="contain w-full max-w-full tabler mt-2">
-                <tbody>
-                    <tr>
-                        <th class="font-medium">{language.value}</th>
-                        <th class="font-medium cursor-pointer w-10">
-                            <button class="hover:text-textcolor2" aria-label={language.add} onclick={async () => {
-                                if(DBState.db.characters[$selectedCharID].type === 'character'){
-                                    const chaId = DBState.db.characters[$selectedCharID].chaId
-                                    const da = await selectMultipleFileObjects(['png', 'webp', 'mp4', 'mp3', 'gif', 'jpeg', 'jpg', 'ttf', 'otf', 'css', 'webm', 'woff', 'woff2', 'svg', 'avif'], { nativeSource: true })
-                                    if(!da){
-                                        return
-                                    }
-                                    const limit = await pickedAssetLimitBytes()
-                                    const { within, refused } = splitByAssetLimit(da, limit)
-                                    if(within.length === 0){
-                                        reportRefusedAssets(refused, limit)
-                                        return
-                                    }
-                                    const busy = beginBusy('assetAdd')
-                                    try {
-                                        for(const f of within){
-                                            const name = f.name
-                                            const extension = name.split('.').pop().toLowerCase()
-                                            const imgp = await saveAssetFromBlob(f, extension)
-                                            const landed = writeLiveCharacter(chaId, (c) => {
-                                                if(c.type === 'character'){
-                                                    c.additionalAssets ??= []
-                                                    c.additionalAssets.push([name, imgp, extension])
-                                                }
-                                            })
-                                            if(!landed){
-                                                break
-                                            }
+            <div class="w-full max-w-full border border-selected rounded-md p-2 mt-2" bind:this={assetsBox}>
+                <div class="flex items-center justify-between mt-2">
+                    <span class="font-medium">{language.value}</span>
+                    <button class="hover:text-textcolor2" data-part="asset-add" aria-label={language.add} onclick={async () => {
+                        if(DBState.db.characters[$selectedCharID].type === 'character'){
+                            const chaId = DBState.db.characters[$selectedCharID].chaId
+                            const da = await selectMultipleFileObjects(['png', 'webp', 'mp4', 'mp3', 'gif', 'jpeg', 'jpg', 'ttf', 'otf', 'css', 'webm', 'woff', 'woff2', 'svg', 'avif'], { nativeSource: true })
+                            if(!da){
+                                return
+                            }
+                            const limit = await pickedAssetLimitBytes()
+                            const { within, refused } = splitByAssetLimit(da, limit)
+                            if(within.length === 0){
+                                reportRefusedAssets(refused, limit)
+                                return
+                            }
+                            const busy = beginBusy('assetAdd')
+                            try {
+                                for(const f of within){
+                                    const name = f.name
+                                    const extension = name.split('.').pop().toLowerCase()
+                                    const imgp = await saveAssetFromBlob(f, extension)
+                                    const landed = writeLiveCharacter(chaId, (c) => {
+                                        if(c.type === 'character'){
+                                            c.additionalAssets ??= []
+                                            c.additionalAssets.push([name, imgp, extension])
                                         }
-                                    } catch (error) {
-                                        warnRefusedAssets(refused, limit)
-                                        throw error
-                                    } finally {
-                                        busy.end()
+                                    })
+                                    if(!landed){
+                                        break
                                     }
-                                    reportRefusedAssets(refused, limit)
                                 }
-                            }}>
-                                <PlusIcon aria-hidden="true" />
-                            </button>
-                        </th>
-                    </tr>
-                    {#if (!DBState.db.characters[$selectedCharID].additionalAssets) || DBState.db.characters[$selectedCharID].additionalAssets.length === 0}
-                        <tr>
-                            <td class="text-textcolor2"> {language.sidebarUi.noAssets}</td>
-                        </tr>
-                    {:else}
-                        {#each DBState.db.characters[$selectedCharID].additionalAssets as assets, i}
-                            <tr>
-                                <td class="font-medium truncate">
+                            } catch (error) {
+                                warnRefusedAssets(refused, limit)
+                                throw error
+                            } finally {
+                                busy.end()
+                            }
+                            reportRefusedAssets(refused, limit)
+                        }
+                    }}>
+                        <PlusIcon aria-hidden="true" />
+                    </button>
+                </div>
+                {#if (!DBState.db.characters[$selectedCharID].additionalAssets) || DBState.db.characters[$selectedCharID].additionalAssets.length === 0}
+                    <div class="text-textcolor2 mt-2">{language.sidebarUi.noAssets}</div>
+                {:else}
+                    {#snippet assetRow(key: string, i: number)}
+                        {@const assets = DBState.db.characters[$selectedCharID].additionalAssets?.[i]}
+                        {#if assets}
+                            <div class="flex items-start gap-2">
+                                <div class="font-medium truncate min-w-0 flex-1" data-part="asset-cell">
                                     {#if DBState.db.useAdditionalAssetsPreview}
-                                        {@const element = assetListElement(assetFileExtensions[i], { knownImagesOnly: true })}
+                                        {@const element = assetListElement(assetExtension(assets), { knownImagesOnly: true })}
                                         {@const url = rowAssetUrl(assetUrls[i], assets[1], assetListUse(element))}
                                         <!-- A URL still being made, or made for another asset or use, is undefined and shows nothing; '' is a URL that was withheld or could not be made, and shows the name box. -->
                                         {#if element !== 'none' && url === ''}
@@ -763,9 +817,8 @@
                                         {/if}
                                     {/if}
                                     <TextInput size="sm" marginBottom label={language.name} bind:value={DBState.db.characters[$selectedCharID].additionalAssets[i][0]} placeholder="..." />
-                                </td>
-                                
-                                <th class="font-medium cursor-pointer w-10">
+                                </div>
+                                <div class="font-medium w-10 flex flex-col items-center">
                                     <button class="hover:text-textcolor2" aria-label={language.remove} onclick={() => {
                                         if(DBState.db.characters[$selectedCharID].type === 'character'){
                                             DBState.db.characters[$selectedCharID].chats[DBState.db.characters[$selectedCharID].chatPage].fmIndex = -1
@@ -776,30 +829,28 @@
                                     }}>
                                         <TrashIcon aria-hidden="true" />
                                     </button>
-                                    {#if DBState.db.useAdditionalAssetsPreview}
-                                        <!-- The excluded state rests on textcolor2, so its hover goes up to textcolor; the included state goes down to textcolor2. -->
-                                        <button class:hover:text-textcolor2={!DBState.db.characters[$selectedCharID].prebuiltAssetExclude?.includes?.(assets[1])} class:hover:text-textcolor={DBState.db.characters[$selectedCharID].prebuiltAssetExclude?.includes?.(assets[1])} class:text-textcolor2={DBState.db.characters[$selectedCharID].prebuiltAssetExclude?.includes?.(assets[1])} aria-label={language.assetInPrompt} aria-pressed={!DBState.db.characters[$selectedCharID].prebuiltAssetExclude?.includes?.(assets[1])} onclick={() => {
-                                            DBState.db.characters[$selectedCharID].prebuiltAssetExclude ??= []
-                                            if(DBState.db.characters[$selectedCharID].prebuiltAssetExclude.includes(assets[1])){
-                                                DBState.db.characters[$selectedCharID].prebuiltAssetExclude = DBState.db.characters[$selectedCharID].prebuiltAssetExclude.filter((e) => e !== assets[1])
-                                            }
-                                            else {
-                                                DBState.db.characters[$selectedCharID].prebuiltAssetExclude.push(assets[1])
-                                            }
-                                        }}>
-                                            {#if DBState.db.characters[$selectedCharID]?.prebuiltAssetExclude?.includes?.(assets[1])}
-                                                <ImageOffIcon aria-hidden="true" />
-                                            {:else}
-                                                <ImageIcon aria-hidden="true" />
-                                            {/if}
-                                        </button>
-                                    {/if}
-                                </th>
-                            </tr>
-                        {/each}
-                    {/if}
-                </tbody>
-                </table>
+                                    <!-- The excluded state rests on textcolor2, so its hover goes up to textcolor; the included state goes down to textcolor2. -->
+                                    <button class:hover:text-textcolor2={!DBState.db.characters[$selectedCharID].prebuiltAssetExclude?.includes?.(assets[1])} class:hover:text-textcolor={DBState.db.characters[$selectedCharID].prebuiltAssetExclude?.includes?.(assets[1])} class:text-textcolor2={DBState.db.characters[$selectedCharID].prebuiltAssetExclude?.includes?.(assets[1])} aria-label={language.assetInPrompt} aria-pressed={!DBState.db.characters[$selectedCharID].prebuiltAssetExclude?.includes?.(assets[1])} onclick={() => {
+                                        DBState.db.characters[$selectedCharID].prebuiltAssetExclude ??= []
+                                        if(DBState.db.characters[$selectedCharID].prebuiltAssetExclude.includes(assets[1])){
+                                            DBState.db.characters[$selectedCharID].prebuiltAssetExclude = DBState.db.characters[$selectedCharID].prebuiltAssetExclude.filter((e) => e !== assets[1])
+                                        }
+                                        else {
+                                            DBState.db.characters[$selectedCharID].prebuiltAssetExclude.push(assets[1])
+                                        }
+                                    }}>
+                                        {#if DBState.db.characters[$selectedCharID]?.prebuiltAssetExclude?.includes?.(assets[1])}
+                                            <ImageOffIcon aria-hidden="true" />
+                                        {:else}
+                                            <ImageIcon aria-hidden="true" />
+                                        {/if}
+                                    </button>
+                                </div>
+                            </div>
+                        {/if}
+                    {/snippet}
+                    <WindowedSegment host={assetWindow} tag="ul" class="flex flex-col gap-2 mt-2" keys={assetKeys} height={{ fallback: ASSET_ROW_FALLBACK_PX, heights: assetRowHeights }} item={assetRow} />
+                {/if}
             </div>
     {/if}
 {:else if $CharConfigSubMenu === 3}

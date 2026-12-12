@@ -237,7 +237,7 @@ async function openRows(assets: string[][]): Promise<HTMLElement[]> {
     flushSync()
     await new Promise((resolve) => setTimeout(resolve, 20))
     flushSync()
-    return Array.from(target.querySelectorAll('table td.font-medium')) as HTMLElement[]
+    return Array.from(target.querySelectorAll('[data-part="asset-cell"]')) as HTMLElement[]
 }
 
 beforeEach(() => {
@@ -302,7 +302,7 @@ describe('a row whose asset changes', () => {
         flushSync()
         await new Promise((resolve) => setTimeout(resolve, 20))
         flushSync()
-        return Array.from(document.querySelectorAll('table td.font-medium')) as HTMLElement[]
+        return Array.from(document.querySelectorAll('[data-part="asset-cell"]')) as HTMLElement[]
     }
 
     function setAssets(assets: string[][]): void {
@@ -384,7 +384,9 @@ describe('the whole-read budget of the additional-assets list on Android', () =>
         setAndroidSizes(rows, 6 * MIB)
         const cells = await openRows(rows)
 
-        expect(countIn(cells)).toEqual({ images: 10, boxes: 2 })
+        // The list is windowed: only the rows near the view are mounted, and the budget covers those.
+        expect(cells.length).toBeGreaterThan(10)
+        expect(countIn(cells)).toEqual({ images: 10, boxes: cells.length - 10 })
     })
 
     test('guard: off Android every image shows', async () => {
@@ -413,7 +415,7 @@ describe('the whole-read budget of the additional-assets list on Android', () =>
         await settleAll()
         for (const release of h.hung.get('assets/b') ?? []) release()
         await settleAll()
-        const cells = Array.from(document.querySelectorAll('table td.font-medium')) as HTMLElement[]
+        const cells = Array.from(document.querySelectorAll('[data-part="asset-cell"]')) as HTMLElement[]
 
         expect(cells[1].querySelector('img')).toBeNull()
         expect(cells[1].querySelectorAll('[data-part="asset-name-box"]').length).toBe(1)
@@ -438,7 +440,7 @@ describe('the whole-read budget of the additional-assets list on Android', () =>
         await settleAll()
         DBState.db.useAdditionalAssetsPreview = true
         await settleAll()
-        const cells = Array.from(document.querySelectorAll('table td.font-medium')) as HTMLElement[]
+        const cells = Array.from(document.querySelectorAll('[data-part="asset-cell"]')) as HTMLElement[]
 
         // Row 1 waits for its own run; the late URL of the run before the preview was turned off is not shown.
         expect(cells[1].querySelector('img')).toBeNull()
@@ -528,5 +530,34 @@ describe('the whole-read budget of the emotion image table on Android', () => {
 
         expect(cells[1].querySelector('img')).toBeNull()
         expect(cells[1].querySelectorAll('[data-part="asset-name-box"]').length).toBe(1)
+    })
+})
+
+describe('a character with thousands of additional assets', () => {
+    const COUNT = 2000
+
+    test('reproducer: only the rows near the view are mounted, not one per asset', async () => {
+        const cells = await openRows(rowsOfSize(COUNT, 'many', 'png'))
+
+        expect(cells.length).toBeGreaterThan(0)
+        expect(cells.length).toBeLessThan(60)
+        expect(document.querySelectorAll('input').length).toBeLessThan(80)
+    })
+
+    test('guard: only the mounted rows ask for a URL (every row is mounted before the window)', async () => {
+        const cells = await openRows(rowsOfSize(COUNT, 'many', 'png'))
+
+        expect(h.getFileSrc.mock.calls.length).toBeGreaterThan(0)
+        expect(new Set(h.getFileSrc.mock.calls.map((call) => call[0])).size).toBeLessThanOrEqual(cells.length)
+    })
+
+    test('guard: the list keeps its list role and every mounted row reports its place in the whole', async () => {
+        await openRows(rowsOfSize(COUNT, 'many', 'png'))
+        const list = document.querySelector('ul[data-window-list], ul')!
+        const rows = Array.from(document.querySelectorAll('li[aria-posinset]'))
+
+        expect(list).not.toBeNull()
+        expect(rows.length).toBeGreaterThan(0)
+        expect(rows[0].getAttribute('aria-setsize')).toBe(String(COUNT))
     })
 })
