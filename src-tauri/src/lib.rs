@@ -231,6 +231,44 @@ async fn stage_commit_assets_batch(app: AppHandle, id: String, length: u64) -> R
         .map_err(|e| format!("the write task failed: {}", e))?
 }
 
+/// Commits one memory-staged store2 batch (#1709) as `put_store2_units_b64` commits a
+/// base64 one, and answers the same outcome list. The page posted the batch's frames
+/// over the WebView message channel; `length` must equal the staged length. The stage
+/// is taken before the length, the size cap and the data directory are checked (see
+/// `store2_put_batch::put_staged_store2_units_with`), so any answer, an error
+/// included, leaves no entry behind. The write is the base64 command's routine on
+/// the taken bytes, with its key rules and held or Step 2 choice. Registered on every
+/// target; nothing stages on desktop, so there it answers the first fault, and the
+/// page never calls it there.
+#[tauri::command]
+async fn stage_commit_store2_units(app: AppHandle, id: String, length: u64) -> Result<Value, String> {
+    #[cfg(feature = "measure")]
+    let entered = std::time::Instant::now();
+    let reply = tauri::async_runtime::spawn_blocking(move || {
+        store2_put_batch::put_staged_store2_units_with(
+            chunk_stage::process_stage(),
+            || app.path().app_data_dir().map_err(|e| e.to_string()),
+            &id,
+            length,
+            |base, bytes| {
+                #[cfg(feature = "measure")]
+                {
+                    native_measure::put_batch_bytes(base, bytes)
+                }
+                #[cfg(not(feature = "measure"))]
+                {
+                    store2_put_batch::put_store2_units_core_bytes(&durable_write::RealOps, base, bytes)
+                }
+            },
+        )
+    })
+        .await
+        .map_err(|e| format!("the write task failed: {}", e))??;
+    #[cfg(feature = "measure")]
+    native_measure::put_command_done(entered.elapsed().as_nanos() as u64);
+    Ok(reply)
+}
+
 /// One piece of a file under the app data directory, followed by the file's
 /// total size and identity (see `chunked_io::TRAILER_BYTES`). The response is a
 /// raw `Response`; the bridge delivers it as bytes, except that it serialises it
@@ -948,6 +986,7 @@ pub fn run() {
             write_chunk,
             stage_commit_chunk,
             stage_commit_assets_batch,
+            stage_commit_store2_units,
             abort_chunked,
             read_range,
             read_range_text,

@@ -9,9 +9,10 @@
  *   the ack means the bytes are in memory, never on disk.
  * - `commit(key, id, offset, length, last, durable, finalKey?)` writes the staged piece through `stage_commit_chunk`.
  *   Success of a write is only the answer of its last commit.
- * - `commitBatch(id, length)` commits an asset batch staged at (id, 0) through `stage_commit_assets_batch`.
+ * - `commitBatch(id, length)` commits an asset batch staged at (id, 0) through `stage_commit_assets_batch`;
+ *   `commitStore2Batch(id, length)` does the same for a store2 unit batch through `stage_commit_store2_units`.
  * - `abort(key, id)`, `stageStatus()`, `putStatus()`, `putReset()` and the frame sampler `rafStart()` / `rafStop()`.
- * - `writeProduction` and `writeAssetBatch` (one asset batch through the page's own route), `binaryStageState`, `forceBase64ForMeasure` (the latch, for controls) and `observe`, which reach the
+ * - `writeProduction`, `writeAssetBatch` and `writeStore2Batch` (one asset or store2 batch through the page's own route), `store2PutStats`, `binaryStageState`, `forceBase64ForMeasure` (the latch, for controls) and `observe`, which reach the
  *   production writer in `stageWriter.ts`.
  *
  * The bench shares the page's ack listener, sequence counter and slot budget with the production writer
@@ -21,6 +22,8 @@
 import { invoke } from '@tauri-apps/api/core'
 import { createChunkedWriter } from '../storage/tauriByteTransport'
 import { writeAssetBatchB64, type AssetPutEntry, type AssetPutResult } from '../storage/tauriAssetBatch'
+import { peekStore2PutBatchStats, writeStore2UnitBatch, type Store2PutBatchStats } from '../storage/tauriStore2Batch'
+import type { UnitBatchEntry, UnitBatchOutcome } from '../storage/store/contract'
 import { encodeStageFrame, STAGE_MAX_BODY_BYTES } from './stageFrame'
 import {
     acquireSlot,
@@ -214,6 +217,39 @@ export async function commitBatch(id: string, length: number): Promise<CommitBat
     return { outcomes, commitMs: performance.now() - startedAt }
 }
 
+/**
+ * One store2 unit batch through the page's own route, so the route (one binary frame or base64 text) is the page's decision.
+ * The checker refuses keys outside `store2/`; Rust refuses the same keys again.
+ */
+export async function writeStore2Batch(units: readonly UnitBatchEntry[]): Promise<UnitBatchOutcome[]> {
+    return writeStore2UnitBatch(units, (key) => {
+        if (!key.startsWith('store2/')) {
+            throw new Error(`the bench writes store2 units only: ${key}`)
+        }
+    })
+}
+
+/**
+ * Commits the store2 batch staged at (id, 0) through `stage_commit_store2_units`. `length` must equal the staged length.
+ * It is the late-commit primitive: a call for an id that no longer has a staged entry rejects with the first stage fault.
+ */
+export async function commitStore2Batch(id: string, length: number): Promise<CommitBatchResult> {
+    const startedAt = performance.now()
+    let outcomes: unknown
+    try {
+        outcomes = await invoke<unknown>('stage_commit_store2_units', { id, length })
+    } finally {
+        // The command takes the staged entry before any other step, so its slot is free at any answer.
+        freeBenchSlot(id, 0)
+    }
+    return { outcomes, commitMs: performance.now() - startedAt }
+}
+
+/** The store2 put counts so far (measurement builds), left in place. */
+export function store2PutStats(): Store2PutBatchStats | null {
+    return peekStore2PutBatchStats()
+}
+
 export async function abort(key: string, id: string): Promise<void> {
     await invoke('abort_chunked', { key, id })
     // The drop call resolved, so every frame staged for this id is gone; a rejected call leaves the orphan expiry.
@@ -349,8 +385,8 @@ export function observe(observer: StageObserver | null): void {
 }
 
 const handle = {
-    newWriteId, stage, commit, commitBatch, abort, stageStatus, putStatus, putReset, rafStart, rafStop, writeStaged,
-    writeProduction, writeAssetBatch, binaryStageState, forceBase64ForMeasure, observe,
+    newWriteId, stage, commit, commitBatch, commitStore2Batch, abort, stageStatus, putStatus, putReset, rafStart, rafStop, writeStaged,
+    writeProduction, writeAssetBatch, writeStore2Batch, store2PutStats, binaryStageState, forceBase64ForMeasure, observe,
 }
 
 export type StageBenchHandle = typeof handle

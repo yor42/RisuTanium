@@ -5,7 +5,9 @@
 //! and offset. A later Tauri command takes the stage once and checks its length.
 //! A streamed chunk is written through `write_chunk_key_with`, so key rules, commit
 //! order and flush order are the ones of `write_chunk`; an asset batch (offset 0)
-//! is written through `put_assets_batch`, so those of `put_assets_batch_b64`.
+//! is written through `put_assets_batch`, so those of `put_assets_batch_b64`, and
+//! a store2 batch (offset 0) through `put_store2_units_core_bytes`, which
+//! `put_store2_units_b64` also runs after its decode.
 //! Nothing is written to disk by staging, and the stage never holds a final name.
 //!
 //! A stage entry is dropped when it is taken, when its write aborts, when the page
