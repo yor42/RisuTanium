@@ -5,6 +5,8 @@ use tauri::{AppHandle, Emitter};
 use tauri_plugin_fs::FsExt;
 
 mod app_fs;
+#[cfg(any(target_os = "linux", test))]
+mod appimage_register;
 mod asset_batch;
 pub mod avatar_preview;
 mod chunk_stage;
@@ -946,6 +948,8 @@ pub fn run() {
 
     app_plugins(builder, std::env::consts::OS)
         .setup(|app| {
+            #[cfg(target_os = "linux")]
+            appimage_register::run(app.handle());
             // The write-temp walk starts with the process so that the boot does not wait on it.
             // The base is resolved on the worker: on Android that waits for the UI thread.
             #[cfg(any(desktop, target_os = "android"))]
