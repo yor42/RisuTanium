@@ -9,6 +9,10 @@ import {
 import { BinFileChangedError } from '../storage/store2/legacy/binReader'
 import { BACKUP_ENCRYPTION_MARKER_NAME, parseBackupEntryHeader, type BackupIndexEntry, type BinFile } from './backupContainer'
 import { CRC32_INIT, crc32Final, crc32Update } from './rtb/crc32Running'
+import {
+    createBlockGunzipper, liveBlockGunzipper,
+    type BlockClientOptions, type BlockGunzipperHandle, type GunzipSession, type GunzipStep,
+} from './rtbBlockClient'
 
 /**
  * The database entry of a `.bin` read once, front to back, in bounded chunks, and handed out as it decodes: every
@@ -66,6 +70,8 @@ export interface BinStreamOptions {
     /** Awaited after every chunk read and every character handed out; the module has no default. */
     yieldToMain: () => Promise<void>
     chunkBytes?: number
+    /** Test seam: the options of the gzip worker client. Production callers omit it and get the page's live client. */
+    gunzipWorker?: BlockClientOptions
 }
 
 export interface BinStreamDone {
@@ -512,9 +518,20 @@ interface EntryTrailer {
     tail: Uint8Array
 }
 
+/** Where a push sits in the entry, so that a consumer can read the bytes before it again. */
+interface PushPosition {
+    /** The entry-relative offset of the push's first byte; 0 for the head push, which may hold several reads. */
+    offset: number
+    /** The running CRC-32 of the entry's bytes before this push's first byte. */
+    crcBefore: number
+}
+
+/** The entry's bytes `[0, length)` read again, one read at a time, in the reads the pass itself made. */
+type EntryReader = (length: number) => AsyncGenerator<Uint8Array>
+
 /** One format's reading of the entry's bytes, fed in order. */
 interface EntryConsumer {
-    push(bytes: Uint8Array, last: boolean): Promise<void>
+    push(bytes: Uint8Array, last: boolean, position: PushPosition): Promise<void>
     finish(trailer: EntryTrailer): Promise<void>
     /** Stops any open stream after a failed read; never throws. */
     dispose(): void
@@ -536,6 +553,13 @@ class MsgpackConsumer implements EntryConsumer {
     private gunzipFinal = false
     private secondMember = false
 
+    /** The gzip driver is chosen once, at the first gunzip push: a worker session, or the calling thread's Gunzip. */
+    private driverChosen = false
+    private workerClient: BlockGunzipperHandle | null = null
+    private workerSession: GunzipSession | null = null
+    /** The length of every slice the worker answered and the pass accepted, in order. */
+    private answered: number[] = []
+
     private writer: WritableStreamDefaultWriter<BufferSource> | null = null
     private reader: ReadableStreamDefaultReader<Uint8Array> | null = null
     private pump: Promise<void> | null = null
@@ -546,11 +570,14 @@ class MsgpackConsumer implements EntryConsumer {
         private readonly kind: MsgpackKind,
         private readonly sink: BinStreamSink,
         private readonly yieldToMain: () => Promise<void>,
+        private readonly dataLength: number,
+        private readonly gunzipWorker: BlockClientOptions | undefined,
+        private readonly reread: EntryReader,
     ) {
         this.scanner = new RootScanner(kind === 'compressed' ? decodeMsgpackDefault : decodeMsgpackInt64Number)
     }
 
-    async push(bytes: Uint8Array, last: boolean): Promise<void> {
+    async push(bytes: Uint8Array, last: boolean, position: PushPosition): Promise<void> {
         if (this.skipBytes > 0) {
             const count = Math.min(this.skipBytes, bytes.length)
             bytes = bytes.subarray(count)
@@ -567,30 +594,52 @@ class MsgpackConsumer implements EntryConsumer {
             this.gzipChecked = true
         }
         if (this.kind === 'compressed') {
-            await this.pushGunzip(bytes, last)
+            await this.pushGunzip(bytes, last, position)
         } else {
             await this.pushStream(bytes)
         }
     }
 
-    private async pushGunzip(bytes: Uint8Array, last: boolean): Promise<void> {
-        if (this.gunzip === null) {
-            const gunzip = new fflate.Gunzip((data, final) => {
-                this.gunzipOut.push(data)
-                this.inflatedTotal += data.length
-                if (final) this.gunzipFinal = true
-            })
-            gunzip.onmember = () => {
-                this.secondMember = true
+    /** The calling thread's Gunzip delivers its output and its second-member event here. */
+    private readonly onGunzipData = (data: Uint8Array, final: boolean): void => {
+        this.gunzipOut.push(data)
+        this.inflatedTotal += data.length
+        if (final) this.gunzipFinal = true
+    }
+
+    private readonly onGunzipMember = (): void => {
+        this.secondMember = true
+    }
+
+    /** Picks the worker session or the calling thread; a setup that throws, or a refusal, leaves the pass on the calling thread. */
+    private chooseGunzipDriver(): void {
+        this.driverChosen = true
+        let client: BlockGunzipperHandle | null = null
+        try {
+            client = this.gunzipWorker === undefined ? liveBlockGunzipper() : createBlockGunzipper(this.gunzipWorker)
+            const session = client.open(this.dataLength)
+            if (session !== null) {
+                this.workerClient = client
+                this.workerSession = session
+                return
             }
-            this.gunzip = gunzip
+        } catch {
+            // The pass inflates on the calling thread.
         }
-        const gunzip = this.gunzip
+        client?.terminate()
+    }
+
+    private async pushGunzip(bytes: Uint8Array, last: boolean, position: PushPosition): Promise<void> {
+        if (!this.driverChosen) this.chooseGunzipDriver()
         let at = 0
         do {
             const end = Math.min(at + INFLATE_PUSH_BYTES, bytes.length)
             const final = last && end === bytes.length
-            guarded('inflate', () => gunzip.push(bytes.subarray(at, end), final))
+            if (this.workerSession !== null) {
+                await this.pushWorkerSlice(bytes, at, end, final, position)
+            } else {
+                this.pushMainSlice(bytes.subarray(at, end), final)
+            }
             if (this.secondMember) throw new StreamDecline('second-member')
             const produced = this.gunzipOut
             this.gunzipOut = []
@@ -599,6 +648,125 @@ class MsgpackConsumer implements EntryConsumer {
             }
             at = end
         } while (at < bytes.length)
+    }
+
+    /** One push on the calling thread, whose failure is the entry's own shape failing. */
+    private pushMainSlice(slice: Uint8Array, final: boolean): void {
+        if (this.gunzip === null) {
+            const gunzip = new fflate.Gunzip(this.onGunzipData)
+            gunzip.onmember = this.onGunzipMember
+            this.gunzip = gunzip
+        }
+        const gunzip = this.gunzip
+        guarded('inflate', () => gunzip.push(slice, final))
+    }
+
+    /**
+     * One push through the worker. Only a clean reply (no further member, the final flag as requested) is taken: its
+     * parts are fed as the calling thread's own output would be. Any other outcome never reaches a verdict: the stream so
+     * far is replayed on the calling thread, which then takes this slice and every later one.
+     */
+    private async pushWorkerSlice(bytes: Uint8Array, at: number, end: number, final: boolean, position: PushPosition): Promise<void> {
+        const slice = bytes.subarray(at, end)
+        const session = this.workerSession
+        let step: GunzipStep = { kind: 'failed' }
+        if (session !== null) {
+            try {
+                step = await session.push(slice, final)
+            } catch {
+                step = { kind: 'failed' }
+            }
+        }
+        if (step.kind === 'out' && !step.member && step.final === final) {
+            this.answered.push(slice.length)
+            for (const part of step.parts) {
+                this.gunzipOut.push(part)
+                this.inflatedTotal += part.length
+            }
+            if (step.final) this.gunzipFinal = true
+            return
+        }
+        // Not guarded: a changed file is a read error, never a decline.
+        await this.replayAnswered(bytes, at, position)
+        this.pushMainSlice(slice, final)
+    }
+
+    /** The recorded prefix's bytes in order: the entry before this push, re-read, then this push's bytes before the slice in flight. */
+    private async *replaySource(held: Uint8Array, position: PushPosition): AsyncGenerator<Uint8Array> {
+        let crc = CRC32_INIT
+        let skip = MSGPACK_SAVE_HEADER_BYTES
+        for await (const chunk of this.reread(position.offset)) {
+            crc = crc32Update(crc, chunk)
+            const dropped = Math.min(skip, chunk.length)
+            skip -= dropped
+            if (dropped < chunk.length) yield chunk.subarray(dropped)
+        }
+        if (crc !== position.crcBefore) throw new BinFileChangedError('content', DATABASE_ENTRY_NAME)
+        if (held.length > 0) yield held
+    }
+
+    /**
+     * Ends the worker and gives this consumer a Gunzip on the calling thread that holds exactly the state the answered
+     * slices left: a fresh one is fed the same bytes at the same cuts and its output is discarded, so the sink sees
+     * nothing twice. The prefix is read again one read at a time and checked against the CRC of the first read; a stream
+     * that does not reproduce what the worker answered is a changed file.
+     */
+    private async replayAnswered(bytes: Uint8Array, sliceStart: number, position: PushPosition): Promise<void> {
+        this.workerClient?.terminate()
+        this.workerClient = null
+        this.workerSession = null
+        const changed = (cause?: unknown) => new BinFileChangedError('content', DATABASE_ENTRY_NAME, cause === undefined ? undefined : { cause })
+        let replayed = 0
+        let secondMember = false
+        const gunzip = new fflate.Gunzip((data) => {
+            replayed += data.length
+        })
+        gunzip.onmember = () => {
+            secondMember = true
+        }
+        const source = this.replaySource(bytes.subarray(0, sliceStart), position)
+        let pending: Uint8Array = new Uint8Array(0)
+        const take = async (length: number): Promise<Uint8Array> => {
+            if (pending.length < length) {
+                const parts = [pending]
+                let have = pending.length
+                while (have < length) {
+                    const next = await source.next()
+                    if (next.done === true) throw new Error('The replayed prefix is shorter than the answered slices.')
+                    parts.push(next.value)
+                    have += next.value.length
+                }
+                const joined = new Uint8Array(have)
+                let offset = 0
+                for (const part of parts) {
+                    joined.set(part, offset)
+                    offset += part.length
+                }
+                pending = joined
+            }
+            const piece = pending.subarray(0, length)
+            pending = pending.subarray(length)
+            return piece
+        }
+        for (const length of this.answered) {
+            const piece = await take(length)
+            try {
+                gunzip.push(piece, false)
+            } catch (cause) {
+                throw changed(cause)
+            }
+            if (secondMember) throw changed()
+            await this.yieldToMain()
+        }
+        // The source ends exactly with the answered slices; draining it also completes the CRC check.
+        if (pending.length > 0 || (await source.next()).done !== true) {
+            throw new Error('The replayed prefix is longer than the answered slices.')
+        }
+        if (replayed !== this.inflatedTotal) throw changed()
+        gunzip.ondata = this.onGunzipData
+        gunzip.onmember = this.onGunzipMember
+        this.gunzip = gunzip
+        this.answered = []
     }
 
     private async pushStream(bytes: Uint8Array): Promise<void> {
@@ -688,6 +856,9 @@ class MsgpackConsumer implements EntryConsumer {
     }
 
     dispose(): void {
+        this.workerClient?.terminate()
+        this.workerClient = null
+        this.workerSession = null
         if (this.writer !== null) this.writer.abort().catch(noop)
         if (this.reader !== null) this.reader.cancel().catch(noop)
     }
@@ -889,13 +1060,16 @@ async function readChunk(file: BinFile, start: number, length: number): Promise<
     return bytes
 }
 
-function createConsumer(bytes: Uint8Array, dataLength: number, sink: BinStreamSink, yieldToMain: () => Promise<void>): EntryConsumer {
+function createConsumer(
+    bytes: Uint8Array, dataLength: number, sink: BinStreamSink, yieldToMain: () => Promise<void>,
+    gunzipWorker: BlockClientOptions | undefined, reread: EntryReader,
+): EntryConsumer {
     const header = checkHeader(bytes)
     switch (header) {
         case 'raw':
         case 'compressed':
         case 'stream':
-            return new MsgpackConsumer(header, sink, yieldToMain)
+            return new MsgpackConsumer(header, sink, yieldToMain, dataLength, gunzipWorker, reread)
         case 'risusave':
             return new BlocksConsumer(dataLength, sink, yieldToMain)
         default:
@@ -914,6 +1088,11 @@ export async function streamBinDatabase(file: BinFile, entry: BackupIndexEntry, 
     await readIndexedHeader(file, entry)
     const start = entry.headerOffset + entry.headerLength
     const end = start + entry.dataLength
+    const reread: EntryReader = async function* (length) {
+        for (let done = 0; done < length; done += chunkBytes) {
+            yield await readChunk(file, start + done, Math.min(chunkBytes, length - done))
+        }
+    }
     let consumer: EntryConsumer | null = null
     try {
         const first = new ByteBuilder(64)
@@ -923,17 +1102,19 @@ export async function streamBinDatabase(file: BinFile, entry: BackupIndexEntry, 
             const length = Math.min(chunkBytes, end - at)
             const last = at + length >= end
             const chunk = await readChunk(file, at, length)
+            const crcBefore = crc
             crc = crc32Update(crc, chunk)
             tail = chunk.length >= 4 ? chunk.slice(chunk.length - 4) : Uint8Array.from([...tail, ...chunk]).slice(-4)
             if (consumer === null) {
                 first.appendAll(chunk)
                 if (first.length >= COMPRESSED_PROBE_BYTES || last) {
                     const head = first.toBytes()
-                    consumer = createConsumer(head, entry.dataLength, sink, yieldToMain)
-                    await consumer.push(head, last)
+                    consumer = createConsumer(head, entry.dataLength, sink, yieldToMain, options.gunzipWorker, reread)
+                    // The head holds every read so far, so it starts at the entry's start.
+                    await consumer.push(head, last, { offset: 0, crcBefore: CRC32_INIT })
                 }
             } else {
-                await consumer.push(chunk, last)
+                await consumer.push(chunk, last, { offset: at - start, crcBefore })
             }
             await yieldToMain()
         }

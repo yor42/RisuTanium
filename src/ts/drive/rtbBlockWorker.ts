@@ -1,4 +1,4 @@
-import { deflateSync, Inflate } from 'fflate'
+import { decompressSync, deflateSync, Gunzip, Inflate } from 'fflate'
 
 /**
  * The block worker of the `.rtb` writer and reader (`drive/rtbBlockClient.ts` is its page side). It imports only fflate, so it
@@ -10,6 +10,9 @@ import { deflateSync, Inflate } from 'fflate'
  * `inflate` feeds a body to one `Inflate` per session in 16 KiB slices, as the page's own reader does, and caps the
  * output at the entry's declared size. It judges nothing about the entry: the page checks size and CRC and redoes any
  * entry the worker could not complete, so every finding comes from the page's reader.
+ * `gunzip` feeds each request's bytes to one `Gunzip` per session in a single push, so the stream's state changes exactly
+ * as the page's own would; the reply states only facts (the output parts, whether a further gzip member began, whether
+ * the output ended) and never a verdict. `decompress` runs `decompressSync` on one whole body.
  */
 
 export type BlockDeflateLevel = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
@@ -36,6 +39,25 @@ export interface BlockInflateRequest {
     final: boolean
 }
 
+/**
+ * One push of a gzip stream. The worker keeps one `Gunzip` per `session`, created by its first request, and pushes
+ * `bytes` into it once, whole. `final` is passed to that push as given.
+ */
+export interface BlockGunzipRequest {
+    op: 'gunzip'
+    id: number
+    session: number
+    bytes: Uint8Array
+    final: boolean
+}
+
+/** One whole zlib, gzip or raw deflate body to inflate with `decompressSync`. `bytes` is a copy the page posted. */
+export interface BlockDecompressRequest {
+    op: 'decompress'
+    id: number
+    bytes: Uint8Array
+}
+
 /** Drops a session's state; the handler gives no reply. */
 export interface BlockEndRequest {
     op: 'end'
@@ -43,11 +65,18 @@ export interface BlockEndRequest {
 }
 
 /** Every operation the worker knows. */
-export type BlockRequest = BlockDeflateRequest | BlockInflateRequest | BlockEndRequest
+export type BlockRequest = BlockDeflateRequest | BlockInflateRequest | BlockGunzipRequest | BlockDecompressRequest | BlockEndRequest
 
 export type BlockReply =
     | { id: number, packed: Uint8Array }
     | { id: number, parts: Uint8Array[], overflow: boolean }
+    /**
+     * The facts of one gunzip push: its output, whether a further gzip member began during it and whether the output
+     * ended during it. `overflow` is always false; it keeps the shape of an inflate reply's parts.
+     */
+    | { id: number, parts: Uint8Array[], overflow: false, member: boolean, final: boolean }
+    /** The whole body inflated, in a buffer of exactly its size. */
+    | { id: number, inflated: Uint8Array }
     /** fflate refused the stream; the session state is dropped. */
     | { id: number, inflateError: string }
     | { id: number, error: string }
@@ -76,6 +105,15 @@ function parseRequest(data: unknown): BlockRequest | null {
     }
     if (candidate.op === 'deflate' && candidate.bytes instanceof Uint8Array && isLevel(candidate.level)) {
         return { op: 'deflate', id: candidate.id, bytes: candidate.bytes, level: candidate.level }
+    }
+    if (candidate.op === 'decompress' && candidate.bytes instanceof Uint8Array) {
+        return { op: 'decompress', id: candidate.id, bytes: candidate.bytes }
+    }
+    if (
+        candidate.op === 'gunzip' && candidate.bytes instanceof Uint8Array && typeof candidate.final === 'boolean'
+        && typeof candidate.session === 'number' && Number.isInteger(candidate.session)
+    ) {
+        return { op: 'gunzip', id: candidate.id, session: candidate.session, bytes: candidate.bytes, final: candidate.final }
     }
     if (
         candidate.op === 'inflate' && candidate.bytes instanceof Uint8Array && typeof candidate.final === 'boolean'
@@ -123,7 +161,33 @@ function startSession(declared: number): InflateState {
     return state
 }
 
-/** The compressed bytes in a buffer of their own size, so the reply moves exactly the bytes it carries. */
+/** What the worker keeps of one gzip stream between its pushes; the flags describe the push in progress. */
+interface GunzipState {
+    gunzip: Gunzip
+    parts: Uint8Array[]
+    member: boolean
+    final: boolean
+}
+
+function startGunzip(): GunzipState {
+    const state: GunzipState = {
+        gunzip: new Gunzip((chunk, final) => {
+            state.parts.push(chunk)
+            if (final) {
+                state.final = true
+            }
+        }),
+        parts: [],
+        member: false,
+        final: false,
+    }
+    state.gunzip.onmember = () => {
+        state.member = true
+    }
+    return state
+}
+
+/** The bytes in a buffer of their own size, so the reply moves exactly the bytes it carries. */
 function exactlySized(bytes: Uint8Array): Uint8Array {
     return bytes.byteOffset === 0 && bytes.buffer.byteLength === bytes.length ? bytes : bytes.slice()
 }
@@ -131,6 +195,25 @@ function exactlySized(bytes: Uint8Array): Uint8Array {
 /** The handler of one worker: a reply for every message, an error reply for a malformed one or a throw. */
 export function createBlockHandler(): (data: unknown) => BlockReply | null {
     const sessions = new Map<number, InflateState>()
+    const gunzips = new Map<number, GunzipState>()
+    const gunzip = (request: BlockGunzipRequest): BlockReply => {
+        let state = gunzips.get(request.session)
+        if (state === undefined) {
+            state = startGunzip()
+            gunzips.set(request.session, state)
+        }
+        try {
+            state.gunzip.push(request.bytes, request.final)
+        } catch (error) {
+            gunzips.delete(request.session)
+            return { id: request.id, inflateError: error instanceof Error ? error.message : String(error) }
+        }
+        const { parts, member, final } = state
+        state.parts = []
+        state.member = false
+        state.final = false
+        return { id: request.id, parts, overflow: false, member, final }
+    }
     const inflate = (request: BlockInflateRequest): BlockReply => {
         let state = sessions.get(request.session)
         if (state === undefined) {
@@ -159,11 +242,22 @@ export function createBlockHandler(): (data: unknown) => BlockReply | null {
         }
         if (request.op === 'end') {
             sessions.delete(request.session)
+            gunzips.delete(request.session)
             return null
         }
         try {
             if (request.op === 'inflate') {
                 return inflate(request)
+            }
+            if (request.op === 'gunzip') {
+                return gunzip(request)
+            }
+            if (request.op === 'decompress') {
+                try {
+                    return { id: request.id, inflated: exactlySized(decompressSync(request.bytes)) }
+                } catch (error) {
+                    return { id: request.id, inflateError: error instanceof Error ? error.message : String(error) }
+                }
             }
             return { id: request.id, packed: exactlySized(deflateSync(request.bytes, { level: request.level })) }
         } catch (error) {
@@ -179,6 +273,9 @@ export function blockReplyTransfer(reply: BlockReply): ArrayBuffer[] {
     }
     if ('parts' in reply) {
         return [...new Set(reply.parts.map((part) => part.buffer as ArrayBuffer))]
+    }
+    if ('inflated' in reply) {
+        return [reply.inflated.buffer as ArrayBuffer]
     }
     return []
 }
