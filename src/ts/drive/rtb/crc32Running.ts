@@ -9,16 +9,12 @@
  * logarithmic number of steps; the writer uses this for a 4 GiB fill that no memory
  * ever holds.
  */
-import { crc32Table } from '../../storage/blockFrame'
+import { crc32UpdateRaw } from '../../storage/blockFrame'
 
 export const CRC32_INIT = 0xFFFFFFFF
 
 export function crc32Update(state: number, data: Uint8Array): number {
-    let crc = state
-    for (let i = 0; i < data.length; i++) {
-        crc = crc32Table[(crc ^ data[i]) & 0xFF] ^ (crc >>> 8)
-    }
-    return crc >>> 0
+    return crc32UpdateRaw(state, data) >>> 0
 }
 
 export function crc32Final(state: number): number {
