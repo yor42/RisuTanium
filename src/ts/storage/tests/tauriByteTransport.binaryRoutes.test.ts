@@ -10,22 +10,39 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import {
     acquireSlot,
     binaryStageState,
+    orphanSlot,
     releaseSlot,
     resetStageWriterForTests,
     SLOT_ORPHAN_HOLD_MS,
-    STAGE_ACK_TIMEOUT_MS,
+    STAGE_COMMIT_WAIT_MS,
     stageSlotStats,
     type StageCaps,
     type StageSlot,
 } from 'src/ts/android/stageWriter'
+import contract from 'src/ts/android/stageContract.json'
 import { isAppStorageFull } from 'src/ts/storage/appStorageFull'
 import { createManualClock, createVisibilityStub, patterned, settle } from 'src/ts/storage/tests/androidStageFake'
 
 const h = await vi.hoisted(async () => {
     const fs = (await import('src/ts/storage/tests/tauriFsFake')).createFakeTauriFs({ strict: true })
     const chunk = (await import('src/ts/storage/tests/tauriChunkFake')).createChunkedInvoke(fs)
-    const state: { now: () => number } = { now: () => performance.now() }
-    const stage = (await import('src/ts/storage/tests/androidStageFake')).createAndroidStageFake({ fs, chunk, now: () => state.now() })
+    // The clock and timers the fake's commit wait uses follow the test's manual clock through these indirections.
+    const state: {
+        now: () => number
+        setTimer: (callback: () => void, ms: number) => ReturnType<typeof setTimeout>
+        clearTimer: (handle: ReturnType<typeof setTimeout>) => void
+    } = {
+        now: () => performance.now(),
+        setTimer: (callback, ms) => setTimeout(callback, ms),
+        clearTimer: (handle) => clearTimeout(handle),
+    }
+    const stage = (await import('src/ts/storage/tests/androidStageFake')).createAndroidStageFake({
+        fs,
+        chunk,
+        now: () => state.now(),
+        setTimer: (callback, ms) => state.setTimer(callback, ms),
+        clearTimer: (handle) => state.clearTimer(handle),
+    })
     return { fs, chunk, stage, state }
 })
 
@@ -61,6 +78,8 @@ beforeEach(() => {
     h.stage.install()
     clock = createManualClock()
     h.state.now = clock.now
+    h.state.setTimer = clock.setTimer
+    h.state.clearTimer = clock.clearTimer
     resetStageWriterForTests({ probe: 'on' })
 })
 
@@ -133,29 +152,36 @@ describe('B-7 a hide at a boundary moves the rest of the write to write_chunk', 
         const writer = createChunkedWriter(KEY, { durable: false })
         const writing = writer.write(data.subarray(0, 16 * MIB))
         await settle()
-        expect(h.stage.heldAcks()).toHaveLength(1)
+        // I8: frame 1 is posted while commit 0 is unanswered, so both frames of chunk 0 are out before the hide.
+        expect(h.stage.heldAcks()).toHaveLength(2)
         visibility.hide()
-        h.stage.releaseAck()
+        h.stage.releaseAcks()
         await settle()
         expect(heldOffsets('stage_commit_chunk')).toEqual([0])
         expect(writeChunkOffsets()).toEqual([])
         h.stage.releaseNext('stage_commit_chunk')
         await settle()
+        expect(heldOffsets('stage_commit_chunk')).toEqual([FRAME])
+        h.stage.releaseNext('stage_commit_chunk')
+        await settle()
         await writing
-        expect(h.stage.frames()).toHaveLength(1)
-        expect(commitOffsets()).toEqual([0])
-        expect(writeChunkOffsets()).toEqual([FRAME])
+        expect(h.stage.frames()).toHaveLength(2)
+        expect(commitOffsets()).toEqual([0, FRAME])
+        expect(writeChunkOffsets()).toEqual([])
         expect(binaryStageState()).toEqual({ probe: 'on', latched: false })
 
-        // p1 (chunk 1, framed f2 and f3 at its hold) is still pending when the page is shown again.
-        visibility.show()
+        // p1 (chunk 1, framed f2 and f3 at its hold) is still pending: its first frame meets the hidden page, so
+        // the writer moves to write_chunk there, and stays moved after the show.
         await writer.write(data.subarray(16 * MIB, 24 * MIB))
+        visibility.show()
         await writer.write(data.subarray(24 * MIB))
         await writer.finish()
-        expect(h.stage.frames()).toHaveLength(1)
-        expect(commitOffsets()).toEqual([0])
-        expect(writeChunkOffsets()).toEqual([FRAME, CHUNK, CHUNK + FRAME, 2 * CHUNK, 3 * CHUNK])
-        expect(h.stage.trace.indexOf('answer stage_commit_chunk@0')).toBeLessThan(h.stage.trace.indexOf(`invoke write_chunk@${FRAME}`))
+        expect(h.stage.frames()).toHaveLength(2)
+        expect(commitOffsets()).toEqual([0, FRAME])
+        // Chunk 2 was held (as frames) before chunk 1's first frame met the hidden page, so it converts frame by frame;
+        // chunk 3 was held after the move and goes whole.
+        expect(writeChunkOffsets()).toEqual([CHUNK, CHUNK + FRAME, 2 * CHUNK, 2 * CHUNK + FRAME, 3 * CHUNK])
+        expect(h.stage.trace.indexOf(`answer stage_commit_chunk@${FRAME}`)).toBeLessThan(h.stage.trace.indexOf(`invoke write_chunk@${CHUNK}`))
         expect(sameBytes(KEY, data)).toBe(true)
         expect(leftoverTemps()).toEqual([])
         expect(stageSlotStats().entries).toBe(0)
@@ -192,6 +218,7 @@ describe('B-7b..B-7f the move needs no free slot', () => {
     })
 
     test('B-7c a latch by writer A moves writer B at its next boundary, nothing is resent', async () => {
+        useClock()
         const dataB = patterned(16 * MIB)
         h.stage.hold('stage_commit_chunk')
         const b = runWrite(KEY, dataB)
@@ -201,14 +228,17 @@ describe('B-7b..B-7f the move needs no free slot', () => {
         expect(heldOffsets('stage_commit_chunk')).toEqual([0])
         h.stage.frameFault((frame) => (frame.id !== idB ? { ack: -21 } : undefined))
         const a = runWrite(KEY_A, patterned(2 * MIB))
+        await settle()
+        // A's commit was invoked before its refusal arrived (T-1), so the refusal reaches A when that commit's wait ends.
+        expect(binaryStageState().latched).toBe(true)
+        clock.advance(STAGE_COMMIT_WAIT_MS)
         const errorA = await a.outcome
         expect((errorA as Error).message).toBe('the write could not be handed to the app (status -21)')
-        expect(binaryStageState().latched).toBe(true)
         await drainAll([b.outcome])
         expect(await b.outcome).toBeNull()
         expect(h.stage.frames()).toHaveLength(3)
         expect(h.stage.frames().filter((frame) => frame.id === idB)).toHaveLength(2)
-        expect(commitOffsets()).toEqual([0, FRAME])
+        expect(h.stage.callsOf('stage_commit_chunk').filter((call) => call.args.id === idB).map((call) => call.args.offset)).toEqual([0, FRAME])
         expect(writeChunkOffsets()).toEqual([CHUNK, CHUNK + FRAME])
         expect(sameBytes(KEY, dataB)).toBe(true)
         expect(stored(KEY_A)).toBeUndefined()
@@ -240,11 +270,13 @@ describe('B-7b..B-7f the move needs no free slot', () => {
 
     test('B-7e the budget full of orphans and one live commit: the move needs no release, B resolves before any orphan expires', async () => {
         useClock({ maxTotalBytes: 9 * MIB })
-        h.stage.frameFault((frame) => (frame.length === FRAME ? 'silent' : undefined))
-        const c = runWrite(KEY_C, patterned(FRAME))
-        const d = runWrite(KEY_D, patterned(FRAME))
-        await settle()
-        expect(h.stage.frames()).toHaveLength(2)
+        // Two frames of writers that failed with no commit to take them over: orphans (an ack timeout no longer makes
+        // one, MC-11231), held to their expiry.
+        for (let orphan = 0; orphan < 2; orphan++) {
+            const slot = await acquireSlot(FRAME)
+            expect(slot).not.toBe('switch')
+            orphanSlot(slot as StageSlot)
+        }
         h.stage.hold('stage_commit_chunk')
         const dataB = Uint8Array.from([...patterned(MIB), ...patterned(FRAME)])
         const b = createChunkedWriter(KEY, { durable: false })
@@ -254,9 +286,8 @@ describe('B-7b..B-7f the move needs no free slot', () => {
         expect(heldOffsets('stage_commit_chunk')).toEqual([0])
         expect(stageSlotStats()).toMatchObject({ entries: 3, bytes: 9 * MIB })
 
-        clock.advance(STAGE_ACK_TIMEOUT_MS)
-        expect(((await c.outcome) as Error).message).toBe('the write could not be handed to the app (status -30)')
-        expect(((await d.outcome) as Error).message).toBe('the write could not be handed to the app (status -30)')
+        h.stage.sendAck(0, -21)
+        await settle()
         expect(binaryStageState().latched).toBe(true)
 
         const finishing = b.finish()
@@ -267,7 +298,7 @@ describe('B-7b..B-7f the move needs no free slot', () => {
         expect(clock.now()).toBeLessThan(SLOT_ORPHAN_HOLD_MS)
         expect(writeChunkOffsets()).toEqual([MIB])
         expect(commitOffsets()).toEqual([0])
-        expect(h.stage.frames()).toHaveLength(3)
+        expect(h.stage.frames()).toHaveLength(1)
         expect(sameBytes(KEY, dataB)).toBe(true)
         expect(stageSlotStats()).toMatchObject({ entries: 2, queued: 0 })
         clock.advance(SLOT_ORPHAN_HOLD_MS)
@@ -320,8 +351,11 @@ describe('B-7g a commit rejection met at the switch', () => {
         const writing = writer.write(data)
         const outcome = writing.then(() => null, (error: unknown) => error)
         await settle()
+        // I8: frame 1 is posted while commit 0 is unanswered; both acks arrive before the rejection, so frame 1 is
+        // released, not orphaned, by the cleanup.
+        expect(h.stage.heldAcks()).toHaveLength(2)
         visibility.hide()
-        h.stage.releaseAck()
+        h.stage.releaseAcks()
         await settle()
         expect(heldOffsets('stage_commit_chunk')).toEqual([0])
         expect(h.stage.callsOf('write_chunk')).toEqual([])
@@ -396,10 +430,17 @@ describe('B-9 releases of the page-side budget', () => {
     })
 
     test('a non-zero own-seq ack frees the slot at once', async () => {
+        useClock()
         h.stage.frameFault(() => ({ ack: -9 }))
         const writer = createChunkedWriter(KEY, { durable: false })
         await writer.write(patterned(2 * MIB))
-        await expect(writer.finish()).rejects.toThrow('(status -9)')
+        const finishing = writer.finish()
+        const outcome = expect(finishing).rejects.toThrow('(status -9)')
+        await settle()
+        // The commit is already waiting for the refused frame; the slot is free before it answers.
+        expect(stageSlotStats().entries).toBe(0)
+        clock.advance(STAGE_COMMIT_WAIT_MS)
+        await outcome
         expect(stageSlotStats().entries).toBe(0)
     })
 
@@ -500,36 +541,44 @@ describe('B-10 the slots a writer keeps and the writers waiting for one', () => 
 })
 
 describe('B-13 a seq-0 ack across three writers with one frame pending each', () => {
-    test('it latches at once and fails nobody; W1 and W2 switch at their next boundary, W3 rejects at its own timeout', async () => {
+    // MC-11231: the first frame of W3 never arrives; W3 is the only writer that fails, at the wait of its commit.
+    test('it latches at once and fails nobody; W1 and W2 switch at their next boundary, W3 rejects at its own commit wait', async () => {
         useClock()
         h.stage.holdAcks()
+        h.stage.hold('stage_commit_chunk')
+        const ids: string[] = []
+        h.stage.frameFault((frame) => {
+            if (!ids.includes(frame.id)) {
+                ids.push(frame.id)
+            }
+            return ids.indexOf(frame.id) === 2 && frame.offset === 0 ? 'lost' : undefined
+        })
         const keys = [KEY, KEY_A, KEY_C]
         const datas = keys.map((_key, index) => patterned(12 * MIB + index))
         const runs = keys.map((key, index) => runWrite(key, datas[index]))
         const settled = [false, false, false]
         runs.forEach((run, index) => { void run.outcome.then(() => { settled[index] = true }) })
         await settle()
-        const seqs = h.stage.heldAcks().map((ack) => ack.seq)
-        expect(seqs).toHaveLength(3)
-        expect(h.stage.frames()).toHaveLength(3)
+        // Two frames of each writer are posted (I8); the lost frame has no ack.
+        expect(h.stage.heldAcks()).toHaveLength(5)
+        expect(h.stage.frames()).toHaveLength(6)
+        expect(h.stage.waiting()).toBe(1)
 
         h.stage.sendAck(0, -21)
         await settle()
         expect(binaryStageState().latched).toBe(true)
         expect(settled).toEqual([false, false, false])
 
-        h.stage.releaseAck(seqs[0])
-        h.stage.releaseAck(seqs[1])
-        await settle()
+        await drainAll([runs[0].outcome, runs[1].outcome])
         expect(await runs[0].outcome).toBeNull()
         expect(await runs[1].outcome).toBeNull()
         expect(settled).toEqual([true, true, false])
         expect(sameBytes(keys[0], datas[0])).toBe(true)
         expect(sameBytes(keys[1], datas[1])).toBe(true)
-        expect(h.stage.frames()).toHaveLength(3)
+        expect(h.stage.frames()).toHaveLength(6)
 
-        clock.advance(STAGE_ACK_TIMEOUT_MS)
-        expect(((await runs[2].outcome) as Error).message).toBe('the write could not be handed to the app (status -30)')
+        clock.advance(STAGE_COMMIT_WAIT_MS)
+        expect(((await runs[2].outcome) as Error).message).toBe(contract.faults[0])
         expect(h.stage.callsOf('abort_chunked')).toHaveLength(1)
         expect(stored(keys[2])).toBeUndefined()
         expect(leftoverTemps()).toEqual([])

@@ -12,7 +12,8 @@
 //!
 //! A stage entry is dropped when it is taken, when its write aborts, when the page
 //! sweeps its write temps at boot, and when it is older than `MAX_AGE` at the next
-//! put; no timer runs. A poisoned lock is never recovered: every call then refuses
+//! put; no timer runs. A commit may wait, bounded, for its body to arrive (take_wait); clear and
+//! drop_id cancel that wait. A poisoned lock is never recovered: every call then refuses
 //! until the process restarts. On desktop nothing ever puts, so every take misses.
 //!
 //! Frame layout, little-endian:
@@ -34,7 +35,7 @@ use std::collections::HashMap;
 #[cfg(test)]
 use std::path::Path;
 use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 pub const HEADER_BYTES: usize = 32;
@@ -49,6 +50,10 @@ pub const MAX_PER_ID: usize = 2;
 pub const MAX_ENTRIES: usize = 12;
 /// Pending body bytes in the whole stage.
 pub const MAX_TOTAL_BYTES: usize = 64 * 1024 * 1024;
+/// The longest a commit waits for its frame (`stageContract.json` `caps.maxWaitMs`).
+pub const MAX_WAIT: Duration = Duration::from_secs(10);
+/// Commits waiting for a frame at once; each holds one blocking thread.
+pub const MAX_WAITERS: usize = MAX_ENTRIES;
 
 /// The commit fault texts the page recognises (`src/ts/android/stageContract.json`
 /// carries the same strings; a test keeps the two equal).
@@ -160,27 +165,57 @@ struct Staged {
     at: Instant,
 }
 
-/// Bodies waiting for their commit, by (write id, offset).
+/// A commit waiting for the body of one (write id, offset). `cancelled` is set by
+/// `clear` and `drop_id`; the waiter then misses.
+struct Waiter {
+    cancelled: bool,
+}
+
+struct Inner {
+    entries: HashMap<(String, u64), Staged>,
+    waiters: HashMap<(String, u64), Waiter>,
+    /// Waiters registered because their entry was absent.
+    waited: u64,
+    /// Waiters whose deadline passed with no body.
+    timed_out: u64,
+}
+
+/// Bodies waiting for their commit, by (write id, offset), and the commits
+/// waiting for a body.
 pub struct Stage {
-    entries: Mutex<HashMap<(String, u64), Staged>>,
+    inner: Mutex<Inner>,
+    arrived: Condvar,
+}
+
+/// The deadline of a commit that may wait: none when `wait_ms` is absent or 0,
+/// else `now` plus `wait_ms` clamped to `MAX_WAIT`. The clock is monotonic.
+pub fn wait_deadline(wait_ms: Option<u64>, now: Instant) -> Option<Instant> {
+    match wait_ms {
+        None | Some(0) => None,
+        Some(ms) => Some(now + Duration::from_millis(ms).min(MAX_WAIT)),
+    }
 }
 
 impl Stage {
     pub fn new() -> Stage {
-        Stage { entries: Mutex::new(HashMap::new()) }
+        Stage {
+            inner: Mutex::new(Inner { entries: HashMap::new(), waiters: HashMap::new(), waited: 0, timed_out: 0 }),
+            arrived: Condvar::new(),
+        }
     }
 
     /// Stages one body. Everything runs under the lock, in this order: evict old
     /// entries, void the id on a duplicate (id, offset), refuse at a cap, reserve,
     /// fill. Every refusal comes before the reserve and before `fill`. The entry is
-    /// inserted only when `fill` succeeds.
+    /// inserted only when `fill` succeeds, and then every waiting commit is woken.
     pub fn put_with(
         &self,
         header: &FrameHeader,
         now: Instant,
         fill: impl FnOnce(&mut [u8]) -> Result<(), ()>,
     ) -> Result<(), StageRefusal> {
-        let mut entries = self.entries.lock().map_err(|_| StageRefusal::Poisoned)?;
+        let mut inner = self.inner.lock().map_err(|_| StageRefusal::Poisoned)?;
+        let entries = &mut inner.entries;
         entries.retain(|_, staged| match now.checked_duration_since(staged.at) {
             Some(age) => age <= MAX_AGE,
             None => true,
@@ -204,34 +239,96 @@ impl Stage {
         bytes.resize(header.length, 0);
         fill(&mut bytes).map_err(|_| StageRefusal::ReadFailed)?;
         entries.insert((header.id.clone(), header.offset), Staged { bytes, at: now });
+        self.arrived.notify_all();
         Ok(())
     }
 
     /// Removes and returns the body staged for (id, offset). A body is taken once.
     pub fn take(&self, id: &str, offset: u64) -> Result<Option<Vec<u8>>, Poisoned> {
-        let mut entries = self.entries.lock().map_err(|_| Poisoned)?;
-        Ok(entries.remove(&(id.to_string(), offset)).map(|staged| staged.bytes))
+        self.take_wait(id, offset, None)
     }
 
-    /// Drops every body of one write id. A poisoned stage does nothing.
-    pub fn drop_id(&self, id: &str) {
-        if let Ok(mut entries) = self.entries.lock() {
-            entries.retain(|(entry_id, _), _| entry_id != id);
+    /// `take`, and with a `deadline` a miss waits for a put of exactly (id, offset).
+    /// It returns `None` at the deadline, when `clear` or `drop_id` cancels the
+    /// wait, when `MAX_WAITERS` commits already wait, or when another commit already
+    /// waits for the same key. No lock is held while waiting, and the waiter is
+    /// deregistered on every exit.
+    pub fn take_wait(&self, id: &str, offset: u64, deadline: Option<Instant>) -> Result<Option<Vec<u8>>, Poisoned> {
+        let key = (id.to_string(), offset);
+        let mut inner = self.inner.lock().map_err(|_| Poisoned)?;
+        if let Some(staged) = inner.entries.remove(&key) {
+            return Ok(Some(staged.bytes));
+        }
+        let deadline = match deadline {
+            Some(deadline) => deadline,
+            None => return Ok(None),
+        };
+        if inner.waiters.contains_key(&key) || inner.waiters.len() >= MAX_WAITERS {
+            return Ok(None);
+        }
+        inner.waiters.insert(key.clone(), Waiter { cancelled: false });
+        inner.waited += 1;
+        loop {
+            if inner.waiters.get(&key).map_or(true, |waiter| waiter.cancelled) {
+                inner.waiters.remove(&key);
+                return Ok(None);
+            }
+            if let Some(staged) = inner.entries.remove(&key) {
+                inner.waiters.remove(&key);
+                return Ok(Some(staged.bytes));
+            }
+            let now = Instant::now();
+            if now >= deadline {
+                inner.waiters.remove(&key);
+                inner.timed_out += 1;
+                return Ok(None);
+            }
+            inner = match self.arrived.wait_timeout(inner, deadline - now) {
+                Ok((guard, _)) => guard,
+                Err(_) => return Err(Poisoned),
+            };
         }
     }
 
-    /// Drops every body. A poisoned stage does nothing.
+    /// Drops every body of one write id and cancels its waiting commits. A
+    /// poisoned stage does nothing.
+    pub fn drop_id(&self, id: &str) {
+        if let Ok(mut inner) = self.inner.lock() {
+            inner.entries.retain(|(entry_id, _), _| entry_id != id);
+            for ((waiter_id, _), waiter) in inner.waiters.iter_mut() {
+                if waiter_id == id {
+                    waiter.cancelled = true;
+                }
+            }
+            self.arrived.notify_all();
+        }
+    }
+
+    /// Drops every body and cancels every waiting commit. A poisoned stage does
+    /// nothing.
     pub fn clear(&self) {
-        if let Ok(mut entries) = self.entries.lock() {
-            entries.clear();
+        if let Ok(mut inner) = self.inner.lock() {
+            inner.entries.clear();
+            for waiter in inner.waiters.values_mut() {
+                waiter.cancelled = true;
+            }
+            self.arrived.notify_all();
         }
     }
 
     /// The pending entry count and body bytes. Only the measurement status command reads it.
     #[cfg_attr(not(feature = "measure"), allow(dead_code))]
     pub fn status(&self) -> Result<(usize, usize), Poisoned> {
-        let entries = self.entries.lock().map_err(|_| Poisoned)?;
-        Ok((entries.len(), entries.values().map(|staged| staged.bytes.len()).sum()))
+        let inner = self.inner.lock().map_err(|_| Poisoned)?;
+        Ok((inner.entries.len(), inner.entries.values().map(|staged| staged.bytes.len()).sum()))
+    }
+
+    /// The waiting commit count, the commits that waited and the waits that timed
+    /// out. Only the measurement status command reads them.
+    #[cfg_attr(not(feature = "measure"), allow(dead_code))]
+    pub fn wait_stats(&self) -> Result<(usize, u64, u64), Poisoned> {
+        let inner = self.inner.lock().map_err(|_| Poisoned)?;
+        Ok((inner.waiters.len(), inner.waited, inner.timed_out))
     }
 }
 
@@ -277,7 +374,13 @@ pub fn stage_frame_with(
 /// body whose length differs from `length` fails before any disk step. Error text
 /// carries no bytes.
 pub fn take_checked(stage: &Stage, id: &str, offset: u64, length: u64) -> Result<Vec<u8>, String> {
-    let bytes = match stage.take(id, offset) {
+    take_checked_wait(stage, id, offset, length, None)
+}
+
+/// `take_checked`, and with a `deadline` a missing body is waited for (see
+/// `Stage::take_wait`). A wait that ends without the body fails `FAULT_MISSING`.
+pub fn take_checked_wait(stage: &Stage, id: &str, offset: u64, length: u64, deadline: Option<Instant>) -> Result<Vec<u8>, String> {
+    let bytes = match stage.take_wait(id, offset, deadline) {
         Err(Poisoned) => return Err(FAULT_UNAVAILABLE.to_string()),
         Ok(None) => return Err(FAULT_MISSING.to_string()),
         Ok(Some(bytes)) => bytes,
@@ -304,10 +407,11 @@ pub fn write_staged_key_with<O: FileOps>(
     durable: bool,
     final_key: Option<&str>,
 ) -> Result<bool, String> {
-    commit_staged_with(ops, stage, || Ok(base.to_path_buf()), key, id, offset, length, last, durable, final_key)
+    commit_staged_with(ops, stage, || Ok(base.to_path_buf()), key, id, offset, length, None, last, durable, final_key)
 }
 
-/// The production commit: `take_checked` first, then `base()` (the data directory
+/// The production commit: `take_checked_wait` first (it waits for the body only
+/// with a `deadline`), then `base()` (the data directory
 /// lookup, which may fail), then the `write_chunk_key_with` write. A failing lookup
 /// still leaves the stage consumed, so no answer leaves an entry behind. A
 /// measurement build commits through `take_checked` and its timed write instead.
@@ -320,11 +424,12 @@ pub fn commit_staged_with<O: FileOps>(
     id: &str,
     offset: u64,
     length: u64,
+    deadline: Option<Instant>,
     last: bool,
     durable: bool,
     final_key: Option<&str>,
 ) -> Result<bool, String> {
-    let bytes = take_checked(stage, id, offset, length)?;
+    let bytes = take_checked_wait(stage, id, offset, length, deadline)?;
     let base = base()?;
     write_chunk_key_with(ops, move |_| Ok(bytes), &base, key, id, offset, "", last, durable, final_key)
 }
@@ -1036,7 +1141,7 @@ mod tests {
         put_ok(&stage, ID, 0, b"abcd", now).unwrap();
         let poisoner = Arc::clone(&stage);
         let joined = std::thread::spawn(move || {
-            let _held = poisoner.entries.lock().unwrap();
+            let _held = poisoner.inner.lock().unwrap();
             panic!("poison the stage lock");
         })
         .join();
@@ -1109,6 +1214,7 @@ mod tests {
             ID,
             offset,
             length,
+            None,
             true,
             true,
             None,
@@ -1155,6 +1261,7 @@ mod tests {
             ID,
             0,
             4,
+            None,
             true,
             true,
             None,
@@ -1169,7 +1276,7 @@ mod tests {
         let stage = Arc::new(Stage::new());
         let poisoner = Arc::clone(&stage);
         assert!(std::thread::spawn(move || {
-            let _held = poisoner.entries.lock().unwrap();
+            let _held = poisoner.inner.lock().unwrap();
             panic!("poison the stage lock");
         })
         .join()
@@ -1210,5 +1317,260 @@ mod tests {
         let result: Result<(), String> = drop_first(&stage, ID, || Err("no data directory".to_string()));
         assert!(result.is_err());
         assert_eq!(stage.status(), Ok((1, 2)));
+    }
+
+    // ---- #1726: a commit waits for its frame ----
+
+    const FIVE_S: Duration = Duration::from_secs(5);
+
+    /// Blocks until `count` commits wait on the stage; the waiters are registered
+    /// before the caller acts, so no test depends on thread scheduling.
+    fn wait_for_waiters(stage: &Stage, count: usize) {
+        let started = Instant::now();
+        while stage.wait_stats().unwrap().0 != count {
+            assert!(started.elapsed() < FIVE_S, "waiters never reached {}", count);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    type Taken = Result<Option<Vec<u8>>, Poisoned>;
+
+    /// A commit that waits on its own thread; the answer carries how long the call took.
+    fn spawn_waiter(stage: &Arc<Stage>, id: &str, offset: u64, ms: u64) -> std::thread::JoinHandle<(Taken, Duration)> {
+        let stage = Arc::clone(stage);
+        let id = id.to_string();
+        std::thread::spawn(move || {
+            let started = Instant::now();
+            let taken = stage.take_wait(&id, offset, wait_deadline(Some(ms), started));
+            (taken, started.elapsed())
+        })
+    }
+
+    // New-rule guard (MF2, MF18): a put wakes the waiter, which takes the body and deregisters.
+    #[test]
+    fn a_put_after_the_wait_began_is_taken_by_the_waiter() {
+        let stage = Arc::new(Stage::new());
+        let waiter = spawn_waiter(&stage, ID, 0, 10_000);
+        wait_for_waiters(&stage, 1);
+        put_ok(&stage, ID, 0, b"abcd", Instant::now()).unwrap();
+        let (taken, took) = waiter.join().unwrap();
+        assert_eq!(taken, Ok(Some(b"abcd".to_vec())));
+        assert!(took < FIVE_S, "the put must wake the waiter, not leave it to its deadline");
+        assert_eq!(stage.wait_stats().unwrap().0, 0, "the waiter deregisters after its hit");
+        assert_eq!(stage.status(), Ok((0, 0)));
+    }
+
+    // New-rule guard (MF1): a waiter takes only its own (id, offset).
+    #[test]
+    fn a_waiter_ignores_puts_of_another_offset_or_id() {
+        let stage = Arc::new(Stage::new());
+        let waiter = spawn_waiter(&stage, ID, 0, 10_000);
+        wait_for_waiters(&stage, 1);
+        put_ok(&stage, ID, 4, b"efgh", Instant::now()).unwrap();
+        put_ok(&stage, "fedcba9876543210", 0, b"zz", Instant::now()).unwrap();
+        // Long enough for a waiter that wrongly took one of the bodies to have woken and done so.
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(stage.wait_stats().unwrap().0, 1, "the waiter is still waiting after both puts");
+        assert_eq!(stage.status(), Ok((2, 6)), "both bodies remain staged");
+        stage.clear();
+        let (taken, _) = waiter.join().unwrap();
+        assert_eq!(taken, Ok(None));
+    }
+
+    // New-rule guard: with no put the wait ends at its deadline and is counted.
+    #[test]
+    fn a_wait_with_no_put_misses_at_its_deadline() {
+        let stage = Arc::new(Stage::new());
+        let waiter = spawn_waiter(&stage, ID, 0, 300);
+        let (taken, took) = waiter.join().unwrap();
+        assert_eq!(taken, Ok(None));
+        assert!(took >= Duration::from_millis(300), "no earlier than the deadline, took {:?}", took);
+        assert!(took < FIVE_S, "ended at its own deadline, not at the 10 s cap, took {:?}", took);
+        assert_eq!(stage.wait_stats(), Ok((0, 1, 1)));
+    }
+
+    // New-rule guard (MF4, MF18): clear and drop_id cancel the waits of their ids at once.
+    #[test]
+    fn clear_and_drop_id_cancel_matching_waiters() {
+        let stage = Arc::new(Stage::new());
+        let first = spawn_waiter(&stage, ID, 0, 10_000);
+        let second = spawn_waiter(&stage, ID, 4, 10_000);
+        wait_for_waiters(&stage, 2);
+        stage.clear();
+        for waiter in [first, second] {
+            let (taken, took) = waiter.join().unwrap();
+            assert_eq!(taken, Ok(None));
+            assert!(took < FIVE_S);
+        }
+        assert_eq!(stage.wait_stats().unwrap().0, 0);
+
+        let waiter = spawn_waiter(&stage, ID, 0, 10_000);
+        wait_for_waiters(&stage, 1);
+        stage.drop_id(ID);
+        let (taken, took) = waiter.join().unwrap();
+        assert_eq!(taken, Ok(None));
+        assert!(took < FIVE_S);
+        assert_eq!(stage.wait_stats().unwrap().0, 0);
+    }
+
+    // New-rule guard: dropping another id leaves the waiter, which a later put still serves.
+    #[test]
+    fn drop_id_of_another_id_leaves_the_waiter_registered() {
+        let stage = Arc::new(Stage::new());
+        let waiter = spawn_waiter(&stage, ID, 0, 10_000);
+        wait_for_waiters(&stage, 1);
+        stage.drop_id("fedcba9876543210");
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(stage.wait_stats().unwrap().0, 1);
+        put_ok(&stage, ID, 0, b"abcd", Instant::now()).unwrap();
+        assert_eq!(waiter.join().unwrap().0, Ok(Some(b"abcd".to_vec())));
+    }
+
+    // New-rule guard (MF5): at MAX_WAITERS waiters a further wait misses at once, a hit still takes.
+    #[test]
+    fn a_wait_beyond_the_waiter_cap_misses_at_once() {
+        let stage = Arc::new(Stage::new());
+        let waiters: Vec<_> = (0..MAX_WAITERS).map(|n| spawn_waiter(&stage, &id_n(n), 0, 10_000)).collect();
+        wait_for_waiters(&stage, MAX_WAITERS);
+        let started = Instant::now();
+        assert_eq!(stage.take_wait(&id_n(99), 0, wait_deadline(Some(10_000), started)), Ok(None));
+        assert!(started.elapsed() < FIVE_S, "the thirteenth wait misses without waiting");
+        assert_eq!(stage.wait_stats().unwrap().0, MAX_WAITERS);
+        put_ok(&stage, &id_n(0), 0, b"abcd", Instant::now()).unwrap();
+        let mut waiters = waiters.into_iter();
+        assert_eq!(waiters.next().unwrap().join().unwrap().0, Ok(Some(b"abcd".to_vec())));
+        stage.clear();
+        for waiter in waiters {
+            assert_eq!(waiter.join().unwrap().0, Ok(None));
+        }
+    }
+
+    // New-rule guard (MF19): a second waiter on a key in use misses at once, with one waiter registered,
+    // so the cap check cannot be what refuses it.
+    #[test]
+    fn a_second_waiter_on_a_key_in_use_misses_at_once_and_leaves_the_first() {
+        let stage = Arc::new(Stage::new());
+        let first = spawn_waiter(&stage, ID, 0, 10_000);
+        wait_for_waiters(&stage, 1);
+        let started = Instant::now();
+        assert_eq!(stage.take_wait(ID, 0, wait_deadline(Some(10_000), started)), Ok(None));
+        assert!(started.elapsed() < FIVE_S);
+        assert_eq!(stage.wait_stats().unwrap().0, 1, "the first waiter is still registered");
+        put_ok(&stage, ID, 0, b"abcd", Instant::now()).unwrap();
+        assert_eq!(first.join().unwrap().0, Ok(Some(b"abcd".to_vec())));
+    }
+
+    // New-rule + compatibility guard (MF3, I5): deadline arithmetic, and no deadline is `take`.
+    #[test]
+    fn wait_deadline_clamps_and_no_deadline_is_a_plain_take() {
+        let now = Instant::now();
+        assert_eq!(wait_deadline(None, now), None);
+        assert_eq!(wait_deadline(Some(0), now), None);
+        assert_eq!(wait_deadline(Some(60_000), now), Some(now + Duration::from_secs(10)));
+        assert_eq!(wait_deadline(Some(5), now), Some(now + Duration::from_millis(5)));
+
+        let stage = Stage::new();
+        assert_eq!(stage.take_wait(ID, 0, None), Ok(None));
+        put_ok(&stage, ID, 0, b"abcd", now).unwrap();
+        assert_eq!(stage.take_wait(ID, 0, wait_deadline(Some(10_000), now)), Ok(Some(b"abcd".to_vec())));
+        assert_eq!(stage.wait_stats(), Ok((0, 0, 0)), "a present body registers no waiter and counts no wait");
+    }
+
+    // New-rule guard: a poisoned stage refuses a wait at once.
+    #[test]
+    fn a_poisoned_stage_refuses_a_wait_at_once() {
+        let stage = Arc::new(Stage::new());
+        let poisoner = Arc::clone(&stage);
+        assert!(std::thread::spawn(move || {
+            let _held = poisoner.inner.lock().unwrap();
+            panic!("poison the stage lock");
+        })
+        .join()
+        .is_err());
+        let started = Instant::now();
+        assert_eq!(stage.take_wait(ID, 0, wait_deadline(Some(10_000), started)), Err(Poisoned));
+        assert!(started.elapsed() < FIVE_S);
+        assert_eq!(take_checked_wait(&stage, ID, 0, 4, wait_deadline(Some(10_000), started)), Err(FAULT_UNAVAILABLE.to_string()));
+    }
+
+    // New-rule guard: a commit with a deadline writes a body that arrives later, byte-exact; a timeout
+    // fails before the base lookup and any disk step.
+    #[test]
+    fn a_commit_with_a_deadline_writes_a_late_body_and_a_timeout_touches_no_disk() {
+        let dir = scratch("commit-wait");
+        let stage = Arc::new(Stage::new());
+        let late = Arc::clone(&stage);
+        let committer = {
+            let dir = dir.clone();
+            std::thread::spawn(move || {
+                let looked_up = Cell::new(0);
+                commit_staged_with(
+                    &RealOps,
+                    &late,
+                    || {
+                        looked_up.set(looked_up.get() + 1);
+                        Ok(dir)
+                    },
+                    "blocks/x",
+                    ID,
+                    0,
+                    4,
+                    wait_deadline(Some(10_000), Instant::now()),
+                    true,
+                    true,
+                    None,
+                )
+            })
+        };
+        wait_for_waiters(&stage, 1);
+        put_ok(&stage, ID, 0, b"abcd", Instant::now()).unwrap();
+        assert_eq!(committer.join().unwrap(), Ok(true));
+        assert_eq!(fs::read(dir.join("blocks").join("x")).unwrap(), b"abcd");
+        fs::remove_dir_all(&dir).unwrap();
+
+        let dir = scratch("commit-wait-timeout");
+        let ops = Faulty::new();
+        let looked_up = Cell::new(0);
+        let result = commit_staged_with(
+            &ops,
+            &stage,
+            || {
+                looked_up.set(looked_up.get() + 1);
+                Ok(dir.clone())
+            },
+            "blocks/y",
+            ID,
+            0,
+            4,
+            wait_deadline(Some(200), Instant::now()),
+            true,
+            true,
+            None,
+        );
+        assert_eq!(result, Err(FAULT_MISSING.to_string()));
+        assert_eq!(looked_up.get(), 0);
+        assert!(ops.steps.borrow().is_empty());
+        assert!(names_in(&dir).is_empty());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // New-rule guard (MF12): a put never waits behind a waiter, and the waiter stays registered.
+    #[test]
+    fn a_put_of_another_key_returns_while_a_waiter_waits() {
+        let stage = Arc::new(Stage::new());
+        let waiter = spawn_waiter(&stage, ID, 0, 10_000);
+        wait_for_waiters(&stage, 1);
+        let started = Instant::now();
+        put_ok(&stage, "fedcba9876543210", 0, b"zz", Instant::now()).unwrap();
+        assert!(started.elapsed() < FIVE_S, "the lock is not held while a commit waits");
+        assert_eq!(stage.wait_stats().unwrap().0, 1);
+        stage.clear();
+        assert_eq!(waiter.join().unwrap().0, Ok(None));
+    }
+
+    // New-rule guard: the page reads the wait cap from the JSON.
+    #[test]
+    fn the_contract_wait_cap_equals_the_rust_const() {
+        assert_eq!(contract()["caps"]["maxWaitMs"].as_u64(), Some(MAX_WAIT.as_millis() as u64));
     }
 }

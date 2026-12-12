@@ -17,6 +17,7 @@ import {
     resetStageWriterForTests,
     SLOT_ORPHAN_HOLD_MS,
     STAGE_ACK_TIMEOUT_MS,
+    STAGE_COMMIT_WAIT_MS,
     stageSlotStats,
     type StageSlot,
 } from 'src/ts/android/stageWriter'
@@ -27,8 +28,23 @@ import { createVisibilityStub, createManualClock, patterned, settle } from 'src/
 const h = await vi.hoisted(async () => {
     const fs = (await import('src/ts/storage/tests/tauriFsFake')).createFakeTauriFs({ strict: true })
     const chunk = (await import('src/ts/storage/tests/tauriChunkFake')).createChunkedInvoke(fs)
-    const state: { now: () => number } = { now: () => performance.now() }
-    const stage = (await import('src/ts/storage/tests/androidStageFake')).createAndroidStageFake({ fs, chunk, now: () => state.now() })
+    // The clock and timers the fake's commit wait uses follow the test's manual clock through these indirections.
+    const state: {
+        now: () => number
+        setTimer: (callback: () => void, ms: number) => ReturnType<typeof setTimeout>
+        clearTimer: (handle: ReturnType<typeof setTimeout>) => void
+    } = {
+        now: () => performance.now(),
+        setTimer: (callback, ms) => setTimeout(callback, ms),
+        clearTimer: (handle) => clearTimeout(handle),
+    }
+    const stage = (await import('src/ts/storage/tests/androidStageFake')).createAndroidStageFake({
+        fs,
+        chunk,
+        now: () => state.now(),
+        setTimer: (callback, ms) => state.setTimer(callback, ms),
+        clearTimer: (handle) => state.clearTimer(handle),
+    })
     return { fs, chunk, stage, state }
 })
 
@@ -61,6 +77,8 @@ beforeEach(() => {
     h.stage.install()
     clock = createManualClock()
     h.state.now = clock.now
+    h.state.setTimer = clock.setTimer
+    h.state.clearTimer = clock.clearTimer
     resetStageWriterForTests({ probe: 'on' })
 })
 
@@ -335,52 +353,65 @@ describe('B-4 stage faults', () => {
         expect(leftoverTemps()).toEqual([])
     }
 
-    test('an ack that never comes fails the write at its timeout, latches, and keeps the slot until the orphan expiry', async () => {
+    // F-8, MC-11231: an ack timeout is no fault of its own; the frame is staged, so its commit takes it and succeeds.
+    test('an ack that never comes neither fails the write nor latches: the commit takes the staged frame', async () => {
         useClock()
         h.stage.frameFault(() => 'silent')
+        const data = patterned(2 * MIB)
         const writer = createChunkedWriter(KEY, { durable: false })
-        await writer.write(patterned(2 * MIB))
-        const finishing = writer.finish()
-        const outcome = expect(finishing).rejects.toThrow('the write could not be handed to the app (status -30)')
-        await settle()
+        await writer.write(data)
+        await writer.finish()
         clock.advance(STAGE_ACK_TIMEOUT_MS)
-        await outcome
-        expectFaulted()
-        expect(h.stage.callsOf('stage_commit_chunk')).toEqual([])
-        expect(stageSlotStats().entries).toBe(1)
-        clock.advance(SLOT_ORPHAN_HOLD_MS)
-        await acquireSlot(1)
+        await settle()
+        expect(binaryStageState()).toEqual({ probe: 'on', latched: false })
+        expect(h.stage.callsOf('stage_commit_chunk')).toHaveLength(1)
+        expect(h.stage.callsOf('abort_chunked')).toEqual([])
+        expect(sameBytes(KEY, data)).toBe(true)
         expect(stageSlotStats().entries).toBe(0)
     })
 
-    test.each([-9, -21])('an own-seq ack of %i fails the write, latches and frees the slot at once', async (status) => {
+    // I9 and MC-11231: the frame was refused, its commit was already invoked and waits for a frame that never staged,
+    // so the refusal reaches the caller when the wait ends; the ack has latched and freed the slot by then.
+    test.each([-9, -21])('an own-seq ack of %i fails the write with that status, latches and frees the slot at once', async (status) => {
+        useClock()
         h.stage.frameFault(() => ({ ack: status }))
         const writer = createChunkedWriter(KEY, { durable: false })
         await writer.write(patterned(2 * MIB))
-        await expect(writer.finish()).rejects.toThrow(`the write could not be handed to the app (status ${status})`)
+        const finishing = writer.finish()
+        const outcome = expect(finishing).rejects.toThrow(`the write could not be handed to the app (status ${status})`)
+        await settle()
+        expect(binaryStageState().latched).toBe(true)
+        expect(stageSlotStats().entries).toBe(0)
+        clock.advance(STAGE_COMMIT_WAIT_MS)
+        await outcome
         expectFaulted()
-        expect(h.stage.callsOf('stage_commit_chunk')).toEqual([])
+        expect(h.stage.callsOf('stage_commit_chunk')).toHaveLength(1)
         expect(stageSlotStats().entries).toBe(0)
     })
 
-    test('a seq-0 ack latches at once and fails nobody; the writer fails at its own ack timeout', async () => {
+    // MC-11231: a seq-0 ack latches and fails no writer; a frame already staged still commits and the write succeeds.
+    test('a seq-0 ack latches at once and fails nobody; the write whose frame is staged still succeeds', async () => {
         useClock()
         h.stage.holdAcks()
+        h.stage.hold('stage_commit_chunk')
+        const data = patterned(2 * MIB)
         const writer = createChunkedWriter(KEY, { durable: false })
-        await writer.write(patterned(2 * MIB))
+        await writer.write(data)
         let settled = false
         const finishing = writer.finish()
-        const outcome = expect(finishing).rejects.toThrow('the write could not be handed to the app (status -30)')
         void finishing.then(() => { settled = true }, () => { settled = true })
         await settle()
         expect(h.stage.frames()).toHaveLength(1)
+        expect(heldOffsets('stage_commit_chunk')).toEqual([0])
         h.stage.sendAck(0, -21)
         await settle()
         expect(binaryStageState().latched).toBe(true)
         expect(settled).toBe(false)
-        clock.advance(STAGE_ACK_TIMEOUT_MS)
-        await outcome
-        expectFaulted()
+        h.stage.releaseNext('stage_commit_chunk')
+        await finishing
+        expect(h.stage.callsOf('abort_chunked')).toEqual([])
+        expect(sameBytes(KEY, data)).toBe(true)
+        expect(stageSlotStats().entries).toBe(0)
     })
 
     test('a commit rejected with a stage fault text is rethrown unchanged, latches and aborts', async () => {
@@ -472,7 +503,7 @@ describe('B-5 write-path rejections and caller abort', () => {
         expect(stageSlotStats().entries).toBe(0)
     })
 
-    test('(a) an abort during the ack wait for the next frame: no commit after it, and abort_chunked comes after the commit settled', async () => {
+    test('(a) an abort while commit 0 is unanswered and frame 1 is posted: no commit after it, and abort_chunked comes after the commit settled', async () => {
         h.stage.holdAcks()
         h.stage.hold('stage_commit_chunk')
         const writer = createChunkedWriter(KEY, { durable: false })
@@ -522,22 +553,30 @@ describe('B-5 write-path rejections and caller abort', () => {
         expect(binaryStageState().latched).toBe(false)
     })
 
+    // I8: frames 0 and 1 of chunk 0 are both posted before the hide, so chunk 0 stays on commits and the converted body
+    // is the first frame of chunk 1.
     test('(c) after the move, an abort while a converted write_chunk is unanswered sends abort_chunked after that answer and no further body', async () => {
         h.stage.holdAcks()
         h.stage.hold('stage_commit_chunk')
         h.stage.hold('write_chunk')
         const writer = createChunkedWriter(KEY, { durable: false })
         const writing = writer.write(patterned(12 * MIB))
-        const outcome = expect(writing).rejects.toThrow(ABORTED)
         await settle()
-        expect(h.stage.heldAcks()).toHaveLength(1)
+        expect(h.stage.heldAcks()).toHaveLength(2)
         visibility.hide()
-        h.stage.releaseAck()
+        h.stage.releaseAcks()
         await settle()
         expect(heldOffsets('stage_commit_chunk')).toEqual([0])
         h.stage.releaseNext('stage_commit_chunk')
         await settle()
-        expect(heldOffsets('write_chunk')).toEqual([FRAME])
+        expect(heldOffsets('stage_commit_chunk')).toEqual([FRAME])
+        await writing
+        const finishing = writer.finish()
+        const outcome = expect(finishing).rejects.toThrow(ABORTED)
+        await settle()
+        h.stage.releaseNext('stage_commit_chunk')
+        await settle()
+        expect(heldOffsets('write_chunk')).toEqual([CHUNK])
 
         const aborting = writer.abort()
         await settle()
@@ -545,24 +584,28 @@ describe('B-5 write-path rejections and caller abort', () => {
         h.stage.releaseNext('write_chunk')
         await aborting
         await outcome
-        expect(writeChunkOffsets()).toEqual([FRAME])
+        expect(writeChunkOffsets()).toEqual([CHUNK])
         const names = h.stage.calls.map((call) => call.command)
         expect(names[names.length - 1]).toBe('abort_chunked')
         expect(leftoverTemps()).toEqual([])
         expect(stageSlotStats().entries).toBe(0)
     })
 
-    test('(d) an abort during the ack wait then the ack timing out: the abort error stays the first error and the channel latches', async () => {
+    // MC-11231: the commit that waits for a frame that never arrives is the only fault authority, so the latch comes
+    // from its missing-stage answer, after the abort.
+    test('(d) an abort while the commit waits for a lost frame, then the wait ending: the abort error stays the first error and the channel latches', async () => {
         useClock()
-        h.stage.frameFault(() => 'silent')
+        h.stage.frameFault(() => 'lost')
         const writer = createChunkedWriter(KEY, { durable: false })
         await writer.write(patterned(2 * MIB))
         const finishing = writer.finish()
         const outcome = finishing.then(() => null, (reason: unknown) => reason)
         await settle()
+        expect(h.stage.waiting()).toBe(1)
         const aborting = writer.abort()
         await settle()
-        clock.advance(STAGE_ACK_TIMEOUT_MS)
+        expect(h.stage.callsOf('abort_chunked')).toEqual([])
+        clock.advance(STAGE_COMMIT_WAIT_MS)
         const error = await outcome
         await aborting
         expect((error as Error).message).toBe(ABORTED)
@@ -644,25 +687,29 @@ describe('B-A3 the caller may reuse its array once write() resolves', () => {
     })
 })
 
-describe('Survivor kills: cleanup waits for the ack (MP14), final key on the last frame (MP19), a fill does not kick the probe (MP21), abort before the move (MP59)', () => {
-    test('an abort while a frame ack is held and no disk command is pending: abort_chunked waits for the ack, then drops and frees the slot', async () => {
+describe('Survivor kills: cleanup waits for the commit, not the ack (MP14 superseded, I9), final key on the last frame (MP19), a fill does not kick the probe (MP21), abort before the move (MP59)', () => {
+    // I9: the cleanup waits for the writer's last disk command only; the held ack of a frame that commit took over does
+    // not delay the abort, and the commit's settlement frees the slot.
+    test('an abort while a frame ack is held and its commit is unanswered: abort_chunked waits for the commit, not the ack, then drops and frees the slot', async () => {
         h.stage.holdAcks()
+        h.stage.hold('stage_commit_chunk')
         const writer = createChunkedWriter(KEY, { durable: false })
         await writer.write(patterned(2 * MIB))
         const finishing = writer.finish()
         const outcome = expect(finishing).rejects.toThrow(ABORTED)
         await settle()
         expect(h.stage.heldAcks()).toHaveLength(1)
-        expect(h.stage.frames()).toHaveLength(1)
+        expect(heldOffsets('stage_commit_chunk')).toEqual([0])
 
         const aborting = writer.abort()
         await settle()
         expect(h.stage.callsOf('abort_chunked')).toEqual([])
         expect(stageSlotStats().entries).toBe(1)
-        h.stage.releaseAck()
+        h.stage.releaseNext('stage_commit_chunk')
         await aborting
         await outcome
-        expect(h.stage.callsOf('stage_commit_chunk')).toEqual([])
+        expect(h.stage.heldAcks()).toHaveLength(1)
+        expect(h.stage.callsOf('stage_commit_chunk')).toHaveLength(1)
         expect(h.stage.callsOf('abort_chunked')).toHaveLength(1)
         expect(h.stage.callsOf('write_chunk')).toEqual([])
         expect(stageSlotStats().entries).toBe(0)
@@ -702,9 +749,10 @@ describe('Survivor kills: cleanup waits for the ack (MP14), final key on the las
         const writing = writer.write(patterned(12 * MIB))
         const outcome = expect(writing).rejects.toThrow(ABORTED)
         await settle()
-        expect(h.stage.heldAcks()).toHaveLength(1)
+        // I8: frame 1 is posted while commit 0 is unanswered.
+        expect(h.stage.heldAcks()).toHaveLength(2)
         visibility.hide()
-        h.stage.releaseAck()
+        h.stage.releaseAcks()
         await settle()
         expect(heldOffsets('stage_commit_chunk')).toEqual([0])
         expect(h.stage.callsOf('write_chunk')).toEqual([])

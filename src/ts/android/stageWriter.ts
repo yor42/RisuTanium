@@ -12,13 +12,16 @@
  * the visibility clock. Acks arrive through `addEventListener('message')` only; assigning `onmessage` would replace the
  * handler of `hostBridge.ts` on the same channel.
  */
+import { MEASURE } from '../process/memory/measureFlag'
 import contract from './stageContract.json'
-import { encodeStageProbeFrame, parseStageAck, STAGE_FRAME_BYTES } from './stageFrame'
+import { encodeStageProbeFrame, parseStageAck, STAGE_FRAME_BYTES, type StageAck } from './stageFrame'
 
 /** A write whose first piece is smaller than this never uses the binary channel. */
 export const BINARY_MIN_BYTES = 1024 * 1024
 export const STAGE_ACK_TIMEOUT_MS = 10_000
 export const STAGE_PROBE_TIMEOUT_MS = 5_000
+/** How long Rust's commit waits for a streamed frame that has not arrived; the page sends it with every streamed commit. */
+export const STAGE_COMMIT_WAIT_MS = contract.caps.maxWaitMs
 /** How long a slot stays held for a frame that was never committed: Rust's age limit plus the ack timeout. */
 export const SLOT_ORPHAN_HOLD_MS = contract.caps.maxAgeMs + STAGE_ACK_TIMEOUT_MS
 /** The status of a stage error for a frame whose ack never came. */
@@ -34,6 +37,7 @@ export interface StageCaps {
     maxEntries: number
     maxTotalBytes: number
     maxAgeMs: number
+    maxWaitMs: number
 }
 
 export type TimerHandle = ReturnType<typeof setTimeout>
@@ -303,6 +307,9 @@ interface StageState {
     slots: StageSlots
     seq: number
     waiters: Map<number, Waiter>
+    /** Measurement builds only: while set, own-seq acks queue in heldAcks instead of reaching their waiters. */
+    holdAcks: boolean
+    heldAcks: StageAck[]
     /** Visible-time accounting: the hidden time so far, and when the current hidden stretch began. */
     hiddenMs: number
     hiddenSince: number | null
@@ -370,6 +377,8 @@ function createState(options: StageWriterTestOptions = {}): StageState {
         }),
         seq: 1,
         waiters: new Map(),
+        holdAcks: false,
+        heldAcks: [],
         hiddenMs: 0,
         hiddenSince: pageVisible() ? null : now(),
         listeningOn: null,
@@ -411,6 +420,14 @@ function routeAck(state: StageState, data: unknown): void {
         }
         return
     }
+    if (MEASURE && state.holdAcks) {
+        state.heldAcks.push(ack)
+        return
+    }
+    deliverAck(state, ack)
+}
+
+function deliverAck(state: StageState, ack: StageAck): void {
     const waiter = state.waiters.get(ack.seq)
     if (waiter !== undefined) {
         state.waiters.delete(ack.seq)
@@ -473,6 +490,31 @@ function awaitAck(state: StageState, seq: number, timeoutMs: number): AckWait {
     })
     arm(timeoutMs)
     return { done, cancel: stop }
+}
+
+/**
+ * Measurement builds only: holds back every own-seq ack (a seq-0 ack still latches) so a page-side delay of the acks
+ * can be measured; `releaseAcksForMeasure` delivers them in arrival order. A release build ignores the hold.
+ */
+export function holdAcksForMeasure(on: boolean): void {
+    ensureState().holdAcks = on
+}
+
+/** Ends the hold and delivers the queued acks in arrival order; it returns the seqs it delivered. */
+export function releaseAcksForMeasure(): number[] {
+    const state = ensureState()
+    state.holdAcks = false
+    const queued = state.heldAcks
+    state.heldAcks = []
+    for (const ack of queued) {
+        deliverAck(state, ack)
+    }
+    return queued.map((ack) => ack.seq)
+}
+
+/** The seqs of the acks the hold is keeping back, in arrival order. */
+export function heldAckSeqsForMeasure(): number[] {
+    return ensureState().heldAcks.map((ack) => ack.seq)
 }
 
 /** The page's allocator of frame sequence numbers; the bench and the production writers share it. */

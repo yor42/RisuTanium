@@ -10,7 +10,11 @@
  * - `stage_commit_chunk` takes the staged entry first (the missing and the wrong-length faults of `stageContract.json`
  *   come before any disk step), then appends through the chunk fake's `write_chunk`, so the append rules are those of
  *   `write_chunk`: chunk 0 creates the temp and refuses an existing one, any other chunk must start at the temp's length
- *   and a failed append removes the temp. `abort_chunked` drops the id's staged entries first, then removes the temp.
+ *   and a failed append removes the temp. With `waitMs` a missing entry is waited for (`Stage::take_wait`): until a put of
+ *   exactly that (id, offset), an `abort_chunked` of the id or `reset()`, or min(`waitMs`, the contract's `maxWaitMs`) on
+ *   the injected timer, then the missing fault; at `maxEntries` waiters, or with another waiter on the key, it misses at
+ *   once. `abort_chunked` drops the id's staged entries and cancels its waiters on arrival, before any hold, then removes
+ *   the temp.
  * - `stage_commit_assets_batch` takes the staged entry `(id, 0)` first, in the same order (the missing fault, then the
  *   wrong-length fault of `stageContract.json`, both as the string rejection Tauri gives), then answers one `{k:'ok'}` per
  *   frame of the taken body. `put_assets_batch_b64` decodes its text and answers the same way, so a staged batch and a
@@ -31,8 +35,10 @@
  * - Acks: delivered on a microtask by default. `holdAcks(on)` holds each ack until `releaseAck(seq?)` (the oldest
  *   without a seq) or `releaseAcks()`; `heldAcks()` lists them. `sendAck(seq, status)` delivers one now (seq 0 is the
  *   unidentified-frame answer). `frameFault(fn)` decides per frame: `{ack: status}` refuses it (nothing staged, that
- *   status), `'silent'` stages it and never acks, `undefined` follows the rules. `postFault(fn)` makes
- *   `postMessage` throw the returned error before the frame is staged.
+ *   status), `'silent'` stages it and never acks, `'lost'` never arrives (not staged, not acked), `undefined` follows
+ *   the rules. `postFault(fn)` makes `postMessage` throw the returned error before the frame is staged.
+ *   `holdFrames(on)` keeps each posted frame in transit (not staged, not acked) until `releaseFrame(seq?)`; `heldFrames()`
+ *   lists them; `waiting()` is the commits waiting for a frame.
  * - Disk commands: `hold(command, on)` holds every invoke of `stage_commit_chunk`, `stage_commit_assets_batch`,
  *   `stage_commit_store2_units`, `write_chunk` or `abort_chunked` after its validation and before its effect; `held(command)` lists them (`answer()` runs the effect and resolves,
  *   `reject(message)` rejects without any effect). `releaseAll(command)` answers them all. `failInvoke(fn)` rejects
@@ -89,7 +95,8 @@ export interface PostedMessage {
     probe: boolean
 }
 
-export type FrameFault = { ack: number } | 'silent'
+/** `{ack}` refuses the frame; `'silent'` stages it and never acks; `'lost'` never arrives, so it is neither staged nor acked. */
+export type FrameFault = { ack: number } | 'silent' | 'lost'
 
 export interface HeldCall {
     command: DiskCommand
@@ -114,6 +121,22 @@ export interface AndroidStageFakeOptions {
     /** The stage's clock, for the entry age limit; share the writer's injected clock. */
     now?: () => number
     caps?: Partial<FakeStageCaps>
+    /** The timer of a commit's wait for its frame; share the writer's manual clock to advance both together. */
+    setTimer?: (callback: () => void, ms: number) => ReturnType<typeof setTimeout>
+    clearTimer?: (handle: ReturnType<typeof setTimeout>) => void
+}
+
+interface StagedEntry {
+    id: string
+    offset: number
+    bytes: Uint8Array
+    at: number
+}
+
+/** A commit waiting for its frame; `resolve` hands it the entry (taken) or `undefined` for a miss. */
+interface CommitWaiter {
+    id: string
+    resolve(entry: StagedEntry | undefined): void
 }
 
 type AckListener = (event: { data: unknown }) => void
@@ -230,7 +253,12 @@ export function createAndroidStageFake(options: AndroidStageFakeOptions) {
         ...options.caps,
     }
 
-    const entries = new Map<string, { id: string, offset: number, bytes: Uint8Array, at: number }>()
+    const setTimer = options.setTimer ?? ((callback: () => void, ms: number) => setTimeout(callback, ms))
+    const clearTimer = options.clearTimer ?? ((handle: ReturnType<typeof setTimeout>) => clearTimeout(handle))
+    const entries = new Map<string, StagedEntry>()
+    const waiters = new Map<string, CommitWaiter>()
+    const heldFrameList: { seq: number, finish: () => void }[] = []
+    let holdingFrames = false
     const listeners = new Set<AckListener>()
     const posted: PostedMessage[] = []
     const calls: InvokeCall[] = []
@@ -285,7 +313,51 @@ export function createAndroidStageFake(options: AndroidStageFakeOptions) {
             return STATUS.byteCap
         }
         entries.set(keyOf(id, offset), { id, offset, bytes: Uint8Array.from(body), at })
+        waiters.get(keyOf(id, offset))?.resolve(takeEntry(id, offset))
         return STATUS.ok
+    }
+
+    function takeEntry(id: string, offset: number): StagedEntry | undefined {
+        const taken = entries.get(keyOf(id, offset))
+        entries.delete(keyOf(id, offset))
+        return taken
+    }
+
+    /**
+     * `Stage::take_wait`: the entry for exactly (id, offset), waiting at most min(`waitMs`, the contract cap) on the
+     * injected timer. At `maxEntries` waiters, or with another waiter on the key, it misses at once; a drop of the id
+     * or a reset cancels it.
+     */
+    function waitForEntry(id: string, offset: number, waitMs: number): Promise<StagedEntry | undefined> {
+        const key = keyOf(id, offset)
+        if (waiters.has(key) || waiters.size >= caps.maxEntries) {
+            return Promise.resolve(undefined)
+        }
+        return new Promise((resolve) => {
+            const timer = setTimer(() => waiter.resolve(undefined), Math.min(waitMs, contract.caps.maxWaitMs))
+            const waiter: CommitWaiter = {
+                id,
+                resolve: (entry) => {
+                    clearTimer(timer)
+                    waiters.delete(key)
+                    resolve(entry)
+                },
+            }
+            waiters.set(key, waiter)
+        })
+    }
+
+    function dropId(id: string): void {
+        for (const [key, entry] of [...entries]) {
+            if (entry.id === id) {
+                entries.delete(key)
+            }
+        }
+        for (const waiter of [...waiters.values()]) {
+            if (waiter.id === id) {
+                waiter.resolve(undefined)
+            }
+        }
     }
 
     function deliver(data: string): void {
@@ -337,19 +409,30 @@ export function createAndroidStageFake(options: AndroidStageFakeOptions) {
         if (error !== undefined) {
             throw error
         }
-        if (status === STATUS.ok && fault !== undefined && fault !== 'silent') {
-            status = fault.ack
-        } else if (status === STATUS.ok) {
-            status = put(id, offset, bytes.subarray(STAGE_HEADER_BYTES))
-            if (status === STATUS.ok) {
-                stagedIds.add(id)
+        posted.push(info)
+        if (fault === 'lost' && status === STATUS.ok) {
+            return
+        }
+        // The frame reaches the stage and is acked now, or when a held frame is released.
+        const arrive = (): void => {
+            if (status === STATUS.ok && typeof fault === 'object') {
+                status = fault.ack
+            } else if (status === STATUS.ok) {
+                status = put(id, offset, bytes.subarray(STAGE_HEADER_BYTES))
+                if (status === STATUS.ok) {
+                    stagedIds.add(id)
+                }
+            }
+            info.status = status
+            if (fault !== 'silent') {
+                queueAck(seq, status)
             }
         }
-        info.status = status
-        posted.push(info)
-        if (fault !== 'silent') {
-            queueAck(seq, status)
+        if (holdingFrames) {
+            heldFrameList.push({ seq, finish: arrive })
+            return
         }
+        arrive()
     }
 
     const host = {
@@ -397,8 +480,9 @@ export function createAndroidStageFake(options: AndroidStageFakeOptions) {
             case 'stage_commit_chunk': {
                 const offset = named.offset as number
                 const length = named.length as number
-                const taken = entries.get(keyOf(id, offset))
-                entries.delete(keyOf(id, offset))
+                const waitMs = typeof named.waitMs === 'number' ? named.waitMs : 0
+                const present = takeEntry(id, offset)
+                const taken = present !== undefined || waitMs <= 0 ? present : await waitForEntry(id, offset, waitMs)
                 if (taken === undefined) {
                     throw new Error(contract.faults[0])
                 }
@@ -420,12 +504,9 @@ export function createAndroidStageFake(options: AndroidStageFakeOptions) {
                 await gate('write_chunk', named)
                 return await chunk.invoke('write_chunk', named)
             case 'abort_chunked':
+                // Rust drops the id's entries, and cancels its waiting commits, at the command's arrival.
+                dropId(id)
                 await gate('abort_chunked', named)
-                for (const [key, entry] of [...entries]) {
-                    if (entry.id === id) {
-                        entries.delete(key)
-                    }
-                }
                 return await chunk.invoke('abort_chunked', named)
             case 'stage_commit_assets_batch': {
                 const length = named.length as number
@@ -549,6 +630,24 @@ export function createAndroidStageFake(options: AndroidStageFakeOptions) {
                 ack.deliver()
             }
         },
+        /** Holds each posted frame before it is staged and acked, as a frame still in transit; see `releaseFrame`. */
+        holdFrames(on = true): void {
+            holdingFrames = on
+        },
+        heldFrames(): number[] {
+            return heldFrameList.map((frame) => frame.seq)
+        },
+        /** Lets the frame with `seq` (the oldest without one) arrive: it is staged, and acked unless it is silent. */
+        releaseFrame(seq?: number): void {
+            const at = seq === undefined ? 0 : heldFrameList.findIndex((frame) => frame.seq === seq)
+            if (at >= 0 && at < heldFrameList.length) {
+                heldFrameList.splice(at, 1)[0].finish()
+            }
+        },
+        /** The commits waiting for a frame right now. */
+        waiting(): number {
+            return waiters.size
+        },
         sendAck(seq: number, status: number): void {
             deliver(ackJson(seq, status))
         },
@@ -600,6 +699,11 @@ export function createAndroidStageFake(options: AndroidStageFakeOptions) {
             expect(violations).toEqual([])
         },
         reset(): void {
+            for (const waiter of [...waiters.values()]) {
+                waiter.resolve(undefined)
+            }
+            heldFrameList.length = 0
+            holdingFrames = false
             entries.clear()
             listeners.clear()
             posted.length = 0

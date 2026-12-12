@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import contract from 'src/ts/android/stageContract.json'
 import { encodeStageFrame } from 'src/ts/android/stageFrame'
-import { createAndroidStageFake, patterned, settle } from 'src/ts/storage/tests/androidStageFake'
+import { createAndroidStageFake, createManualClock, patterned, settle } from 'src/ts/storage/tests/androidStageFake'
 import { createChunkedInvoke } from 'src/ts/storage/tests/tauriChunkFake'
 import { createFakeTauriFs } from 'src/ts/storage/tests/tauriFsFake'
 
@@ -236,5 +236,136 @@ describe('androidStageFake fidelity', () => {
         stage.rejectNext('stage_commit_chunk', 'boom')
         await outcome
         expect(fs.files.has(TEMP)).toBe(false)
+    })
+})
+
+describe('androidStageFake commit wait (#1726)', () => {
+    const COMMIT = { key: KEY, id: ID, offset: 0, length: 4, last: false, durable: false }
+
+    function timed(caps?: { maxEntries?: number }) {
+        const clock = createManualClock()
+        const fake = createAndroidStageFake({ fs, chunk, now: clock.now, setTimer: clock.setTimer, clearTimer: clock.clearTimer, caps })
+        return { clock, fake }
+    }
+
+    function put(fake: ReturnType<typeof timed>['fake'], seq: number, id: string, offset: number): void {
+        fake.host.postMessage(encodeStageFrame(seq, id, offset, patterned(4)))
+    }
+
+    test('without waitMs a missing entry fails at once, as before', async () => {
+        const { fake } = timed()
+        await expect(fake.invoke('stage_commit_chunk', COMMIT)).rejects.toThrow(contract.faults[0])
+        expect(fake.waiting()).toBe(0)
+    })
+
+    test('with waitMs a put of the same (id, offset) wakes the commit, which takes that entry', async () => {
+        const { fake } = timed()
+        const committing = fake.invoke('stage_commit_chunk', { ...COMMIT, last: true, waitMs: 10000 })
+        await settle()
+        expect(fake.waiting()).toBe(1)
+        put(fake, 1, ID, 0)
+        await committing
+        expect(fake.waiting()).toBe(0)
+        expect(fake.staged().entries).toBe(0)
+        expect(Array.from(fs.files.get(KEY) ?? [])).toEqual(Array.from(patterned(4)))
+    })
+
+    test('a put of another offset or id leaves the waiter and its entry alone', async () => {
+        const { fake, clock } = timed()
+        const committing = fake.invoke('stage_commit_chunk', { ...COMMIT, waitMs: 10000 })
+        const outcome = expect(committing).rejects.toThrow(contract.faults[0])
+        await settle()
+        put(fake, 1, ID, 4)
+        put(fake, 2, 'fedcba9876543210', 0)
+        await settle()
+        expect(fake.waiting()).toBe(1)
+        expect(fake.staged().entries).toBe(2)
+        clock.advance(10000)
+        await outcome
+        expect(fake.staged().entries).toBe(2)
+    })
+
+    test('the wait is capped at the contract maxWaitMs and ends with the missing fault', async () => {
+        const { fake, clock } = timed()
+        const outcome = expect(fake.invoke('stage_commit_chunk', { ...COMMIT, waitMs: 600000 })).rejects.toThrow(contract.faults[0])
+        await settle()
+        clock.advance(contract.caps.maxWaitMs - 1)
+        await settle()
+        expect(fake.waiting()).toBe(1)
+        clock.advance(1)
+        await outcome
+        expect(fake.waiting()).toBe(0)
+    })
+
+    test('a second waiter on a key in use misses at once and leaves the first waiting', async () => {
+        const { fake } = timed()
+        const first = fake.invoke('stage_commit_chunk', { ...COMMIT, waitMs: 10000 })
+        await settle()
+        await expect(fake.invoke('stage_commit_chunk', { ...COMMIT, waitMs: 10000 })).rejects.toThrow(contract.faults[0])
+        expect(fake.waiting()).toBe(1)
+        put(fake, 1, ID, 0)
+        await first
+    })
+
+    test('at maxEntries waiters the next miss is at once', async () => {
+        const { fake, clock } = timed({ maxEntries: 2 })
+        const waiting = [0, 4].map((offset) => expect(fake.invoke('stage_commit_chunk', { ...COMMIT, offset, waitMs: 10000 })).rejects.toThrow(contract.faults[0]))
+        await settle()
+        expect(fake.waiting()).toBe(2)
+        await expect(fake.invoke('stage_commit_chunk', { ...COMMIT, offset: 8, waitMs: 10000 })).rejects.toThrow(contract.faults[0])
+        expect(fake.waiting()).toBe(2)
+        clock.advance(10000)
+        await Promise.all(waiting)
+    })
+
+    test('abort_chunked cancels the id waiters on arrival, before any hold, and other ids keep waiting', async () => {
+        const { fake, clock } = timed()
+        const other = 'fedcba9876543210'
+        const mine = expect(fake.invoke('stage_commit_chunk', { ...COMMIT, waitMs: 10000 })).rejects.toThrow(contract.faults[0])
+        const theirs = expect(fake.invoke('stage_commit_chunk', { ...COMMIT, id: other, waitMs: 10000 })).rejects.toThrow(contract.faults[0])
+        await settle()
+        fake.hold('abort_chunked')
+        const aborting = fake.invoke('abort_chunked', { key: KEY, id: ID })
+        await mine
+        expect(fake.waiting()).toBe(1)
+        fake.releaseAll('abort_chunked')
+        await aborting
+        clock.advance(10000)
+        await theirs
+    })
+
+    test('reset releases every waiter with a miss', async () => {
+        const { fake } = timed()
+        const outcome = expect(fake.invoke('stage_commit_chunk', { ...COMMIT, waitMs: 10000 })).rejects.toThrow(contract.faults[0])
+        await settle()
+        fake.reset()
+        await outcome
+        expect(fake.waiting()).toBe(0)
+    })
+
+    test('holdFrames keeps a frame in transit until releaseFrame stages and acks it; a lost frame is never staged or acked', async () => {
+        const { fake } = timed()
+        const acks: unknown[] = []
+        fake.host.addEventListener('message', (event) => acks.push(JSON.parse(event.data as string)))
+        fake.holdFrames()
+        put(fake, 1, ID, 0)
+        put(fake, 2, ID, 4)
+        await settle()
+        expect(fake.heldFrames()).toEqual([1, 2])
+        expect(fake.staged().entries).toBe(0)
+        expect(acks).toEqual([])
+        fake.releaseFrame(2)
+        await settle()
+        expect(fake.heldFrames()).toEqual([1])
+        expect(fake.staged().entries).toBe(1)
+        expect(acks).toHaveLength(1)
+
+        fake.holdFrames(false)
+        fake.frameFault(() => 'lost')
+        put(fake, 3, ID, 8)
+        await settle()
+        expect(fake.posted.map((message) => message.seq)).toEqual([1, 2, 3])
+        expect(fake.staged().entries).toBe(1)
+        expect(acks).toHaveLength(1)
     })
 })
