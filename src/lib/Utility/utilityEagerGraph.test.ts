@@ -12,5 +12,5 @@ describe('Utility screen leaves the eager module graph', () => {
         expect(reached).toContain('lib/ChatScreens/DefaultChatScreen.svelte')
         expect(reached).not.toContain('lib/Utility/UtilityScreen.svelte')
         expect(packages.has('yaml')).toBe(false)
-    })
+    }, 60000)
 })

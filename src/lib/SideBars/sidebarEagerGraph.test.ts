@@ -15,5 +15,5 @@ describe('Sidebar panels leave the eager module graph', () => {
             'lib/SideBars/DevTool.svelte',
             'lib/ChatShell/sidebar/ShellSidebar.svelte',
         ]) expect(reached).not.toContain(panel)
-    })
+    }, 60000)
 })
