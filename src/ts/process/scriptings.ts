@@ -293,7 +293,6 @@ export async function runScripted(code:string, arg:{
             if(ScriptingEngineState.type === 'lua'){
                 console.log('Creating new Lua engine for mode:', mode) 
                 closeEngineState(ScriptingEngineState)
-                ScriptingEngineState.code = code
                 const factory = luaFactory
                 if(!factory){
                     throw new Error('The Lua factory is not ready')
@@ -1410,6 +1409,9 @@ export async function runScripted(code:string, arg:{
                         }))
                     } catch (error) {
                         if(!chunkCap?.tripped && !backedOffMidChunk){
+                            // `code` is committed only after a completed chunk, which alone makes the next call
+                            // rebuild and re-run it; the forget leaves no open engine or cache slot of a failed chunk.
+                            forgetLuaState(modeRecord, code)
                             throw error
                         }
                         if(backedOffMidChunk){

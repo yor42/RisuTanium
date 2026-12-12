@@ -55,8 +55,9 @@ vi.mock('./stableDiff', () => ({ generateAIImage: vi.fn() }))
 
 const createdEngines = vi.hoisted((): LuaEngine[] => [])
 // `constructed` counts factories that finished their constructor; `failNext` makes the next construction throw,
-// so the factory build fails before any glue runs.
-const factoryControl = vi.hoisted(() => ({ constructed: 0, failNext: false }))
+// so the factory build fails before any glue runs; `failCreateNext` makes the next createEngine reject before an
+// engine exists, as a rejected wasm allocation would.
+const factoryControl = vi.hoisted(() => ({ constructed: 0, failNext: false, failCreateNext: false }))
 vi.mock('wasmoon', async (importOriginal) => {
   const wasmoon = await importOriginal<typeof import('wasmoon')>()
   class RecordingLuaFactory extends wasmoon.LuaFactory {
@@ -70,6 +71,10 @@ vi.mock('wasmoon', async (importOriginal) => {
     }
 
     async createEngine(...args: Parameters<InstanceType<typeof wasmoon.LuaFactory>['createEngine']>) {
+      if (factoryControl.failCreateNext) {
+        factoryControl.failCreateNext = false
+        throw new Error('synthetic createEngine failure')
+      }
       const engine = await super.createEngine(...args)
       createdEngines.push(engine)
       return engine
@@ -95,6 +100,7 @@ beforeEach(async () => {
   createdEngines.length = 0
   factoryControl.constructed = 0
   factoryControl.failNext = false
+  factoryControl.failCreateNext = false
   vi.stubGlobal('fetch', vi.fn(async () => new Response(jsonLua, { status: 200 })))
   scriptings = await import('./scriptings')
   requestChatData = (await import('./request/request')).requestChatData
@@ -571,5 +577,53 @@ describe('idle release (TL-2)', () => {
     expect(createdEngines[0].global.isClosed()).toBe(true)
     expect((await run(mode, counter(mode, 'TT8c B'))).res).toBe(1)
     expect(factoryControl.constructed).toBe(2)
+  })
+})
+
+describe('a failed build or chunk leaves no committed state', () => {
+  const IDLE = 300000
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  test('T-1802-1 a factory-not-ready failure commits nothing, the next call rebuilds and the idle release still closes', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldClearNativeTimers: true })
+    const mode = 'probe_nocommit_factory'
+    const code = counter(mode, 'T-1802-1')
+    factoryControl.failNext = true
+    const a = run(mode, code)
+    const b = run(mode, code)
+    await expect(a).rejects.toThrow('synthetic wasm load failure')
+    await expect(b).rejects.toThrow('The Lua factory is not ready')
+    expect((await run(mode, code)).res).toBe(1)
+    expect(createdEngines.length).toBe(1)
+    vi.advanceTimersByTime(IDLE + 1)
+    expect(createdEngines[0].global.isClosed()).toBe(true)
+  })
+
+  test('T-1802-2 a createEngine rejection commits nothing, the next call rebuilds', async () => {
+    const mode = 'probe_nocommit_create'
+    const code = counter(mode, 'T-1802-2')
+    factoryControl.failCreateNext = true
+    await expect(run(mode, code)).rejects.toThrow('synthetic createEngine failure')
+    expect((await run(mode, code)).res).toBe(1)
+    expect(createdEngines.length).toBe(1)
+  })
+
+  test('T-1802-6 a failed chunk closes its engine and takes no cache slot', async () => {
+    const mode = 'probe_nocommit_slot'
+    const floor = floorValue()
+    for (let k = 0; k < floor; k++) {
+      expect((await run(mode, counter(mode, `T-1802-6 A${k}`))).res).toBe(1)
+    }
+    await expect(run(mode, "error('x') -- T-1802-6 X")).rejects.toThrow('x')
+    expect(createdEngines[0].global.isClosed()).toBe(true)
+    expect((await run(mode, counter(mode, 'T-1802-6 Z'))).res).toBe(1)
+    for (let k = 1; k < floor; k++) {
+      expect(createdEngines[k].global.isClosed(), `A${k}`).toBe(false)
+    }
+    expect(createdEngines[floor].global.isClosed(), 'X').toBe(true)
+    expect(createdEngines[floor + 1].global.isClosed(), 'Z').toBe(false)
   })
 })
