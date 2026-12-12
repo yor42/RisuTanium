@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path'
 // output is searched, because only the bundler's constant folding of `MEASURE` removes the call sites.
 
 const root = resolve(__dirname, '..', '..')
-const markSites = ['src/main.ts', 'src/ts/bootstrap.ts', 'src/ts/storage/database.svelte.ts', 'src/ts/storage/store2/bootDispatch.ts', 'src/ts/storage/store2/deferredPrevious.ts', 'src/lib/UI/Home/HomeShell.svelte', 'src/lib/UI/Home/HomeRoleplay.svelte']
+const markSites = ['src/main.ts', 'src/ts/bootstrap.ts', 'src/ts/storage/database.svelte.ts', 'src/ts/storage/store2/bootDispatch.ts', 'src/ts/storage/store2/deferredPrevious.ts', 'src/ts/storage/store2/maintenance.ts', 'src/lib/UI/Home/HomeShell.svelte', 'src/lib/UI/Home/HomeRoleplay.svelte']
 const out = mkdtempSync(join(tmpdir(), 'risu-a0-'))
 
 function labelsInSource(): string[] {
