@@ -54,10 +54,12 @@ export interface BlockStats {
 type JobReply =
     | { packed: Uint8Array }
     | { parts: Uint8Array[], overflow: boolean }
+    | { parts: Uint8Array[], member: boolean, final: boolean }
+    | { inflated: Uint8Array }
     | { inflateError: string }
 
 interface PendingJob {
-    kind: 'deflate' | 'inflate'
+    kind: 'deflate' | 'inflate' | 'gunzip' | 'decompress'
     resolve: (reply: JobReply | null) => void
     timer: ReturnType<typeof setTimeout>
 }
@@ -67,6 +69,9 @@ interface RawReply {
     packed?: unknown
     parts?: unknown
     overflow?: unknown
+    member?: unknown
+    final?: unknown
+    inflated?: unknown
     inflateError?: unknown
     error?: unknown
 }
@@ -81,6 +86,14 @@ function acceptedReply(kind: PendingJob['kind'], reply: RawReply): JobReply | nu
     }
     if (typeof reply.inflateError === 'string') {
         return { inflateError: reply.inflateError }
+    }
+    if (kind === 'decompress') {
+        return reply.inflated instanceof Uint8Array ? { inflated: reply.inflated } : null
+    }
+    if (kind === 'gunzip') {
+        return Array.isArray(reply.parts) && reply.parts.every((part) => part instanceof Uint8Array) && typeof reply.member === 'boolean' && typeof reply.final === 'boolean'
+            ? { parts: reply.parts as Uint8Array[], member: reply.member, final: reply.final }
+            : null
     }
     if (Array.isArray(reply.parts) && reply.parts.every((part) => part instanceof Uint8Array) && typeof reply.overflow === 'boolean') {
         return { parts: reply.parts as Uint8Array[], overflow: reply.overflow }
@@ -97,6 +110,12 @@ export interface BlockClientCore {
     openInflate(declared: number): number | null
     /** The worker's answer to one read of a session, or null when the calling thread must redo the entry. Never rejects. */
     inflate(session: number, declared: number, bytes: Uint8Array, final: boolean): Promise<{ parts: Uint8Array[], overflow: boolean } | { inflateError: string } | null>
+    /** A session number for a gzip stream of `entryBytes` compressed bytes, or null when the calling thread inflates it. */
+    openGunzip(entryBytes: number): number | null
+    /** The worker's facts about one push of a gzip session, or null when the calling thread must redo the stream. Never rejects. */
+    gunzip(session: number, entryBytes: number, bytes: Uint8Array, final: boolean): Promise<{ parts: Uint8Array[], member: boolean, final: boolean } | { inflateError: string } | null>
+    /** The worker's inflate of one whole body, `{ inflateError }` when fflate refused it, or null when the calling thread must inflate it. Never rejects. */
+    decompress(bytes: Uint8Array): Promise<{ inflated: Uint8Array } | { inflateError: string } | null>
     /** Drops a session's state in the worker; no reply is awaited. Never throws. */
     endSession(session: number): void
     /** Stops trusting the worker: terminates it and sends every later job to the calling thread. */
@@ -284,7 +303,34 @@ export function createBlockClientCore(options: BlockClientOptions = {}): BlockCl
         },
         async inflate(session, declared, bytes, final) {
             const reply = await post('inflate', declared, bytes, (id, copy) => ({ op: 'inflate', id, session, declared, bytes: copy, final }))
-            return reply !== null && !('packed' in reply) ? reply : null
+            return reply !== null && ('inflateError' in reply || 'overflow' in reply) ? reply : null
+        },
+        openGunzip(entryBytes) {
+            const reason = refusal(entryBytes)
+            if (reason !== null) {
+                return toMain(reason)
+            }
+            if ((worker ?? spawn()) === null) {
+                return toMain('spawn')
+            }
+            const session = nextSession
+            nextSession += 1
+            return session
+        },
+        async gunzip(session, entryBytes, bytes, final) {
+            const reply = await post('gunzip', entryBytes, bytes, (id, copy) => ({ op: 'gunzip', id, session, bytes: copy, final }))
+            return reply !== null && ('inflateError' in reply || 'member' in reply) ? reply : null
+        },
+        async decompress(bytes) {
+            const reason = refusal(bytes.length)
+            if (reason !== null) {
+                return toMain(reason)
+            }
+            if ((worker ?? spawn()) === null) {
+                return toMain('spawn')
+            }
+            const reply = await post('decompress', bytes.length, bytes, (id, copy) => ({ op: 'decompress', id, bytes: copy }))
+            return reply !== null && ('inflateError' in reply || 'inflated' in reply) ? reply : null
         },
         endSession(session) {
             try {
@@ -395,6 +441,92 @@ export function createBlockInflater(options: BlockClientOptions = {}): BlockInfl
     }
 }
 
+/** What one push of a gzip session gives back: the worker's facts, or "the calling thread must take over". */
+export type GunzipStep =
+    | { kind: 'out', parts: Uint8Array[], member: boolean, final: boolean }
+    | { kind: 'failed' }
+
+export interface GunzipSession {
+    /**
+     * Sends one push to the worker and resolves with its facts. `failed` covers every case in which the worker did not
+     * give clean facts (a failure of the worker, a timeout, a hidden page, an `inflateError`); the session then holds
+     * no state and every later push is `failed`. Never rejects.
+     */
+    push(bytes: Uint8Array, final: boolean): Promise<GunzipStep>
+}
+
+export interface BlockGunzipperHandle {
+    /** A session for a gzip stream of `entryBytes` compressed bytes, or null when the calling thread inflates it. */
+    open(entryBytes: number): GunzipSession | null
+    /** Ends the worker; safe to call more than once. Never throws. */
+    terminate(): void
+    stats(): BlockStats
+}
+
+/**
+ * A gzip session over the block worker. The worker never judges the stream: whatever it reports that is not a clean
+ * push is `failed`, and the caller redoes the stream on the calling thread.
+ */
+export function createBlockGunzipper(options: BlockClientOptions = {}): BlockGunzipperHandle {
+    const core = createBlockClientCore(options)
+    return {
+        open(entryBytes) {
+            const session = core.openGunzip(entryBytes)
+            if (session === null) {
+                return null
+            }
+            let ended = false
+            return {
+                async push(bytes, final): Promise<GunzipStep> {
+                    if (ended) {
+                        return { kind: 'failed' }
+                    }
+                    const reply = await core.gunzip(session, entryBytes, bytes, final)
+                    if (reply === null || 'inflateError' in reply) {
+                        ended = true
+                        return { kind: 'failed' }
+                    }
+                    return { kind: 'out', parts: reply.parts, member: reply.member, final: reply.final }
+                },
+            }
+        },
+        terminate: () => core.terminate(),
+        stats: () => core.stats(),
+    }
+}
+
+/**
+ * Inflates one whole zlib, gzip or raw deflate body in a worker of its own and resolves with the bytes, or null when
+ * the calling thread must do it (a body below `minBytes`, no Worker, a frozen page, any worker failure or any refusal
+ * by fflate). Never rejects; the caller's bytes are only copied, never detached. The worker is ended before it resolves.
+ */
+export async function decompressOffMain(bytes: Uint8Array, options: BlockClientOptions & { minBytes: number }): Promise<Uint8Array | null> {
+    let core: BlockClientCore | null = null
+    let result: Uint8Array | null = null
+    try {
+        core = createBlockClientCore({ ...options, freeze: options.freeze ?? pageFreezeWatch(), disabled: options.disabled ?? blockOnMainKnob() })
+        const reply = await core.decompress(bytes)
+        result = reply !== null && 'inflated' in reply ? reply.inflated : null
+    } catch {
+        result = null
+    } finally {
+        let reason: string | undefined
+        try {
+            reason = core?.stats().reason
+            core?.terminate()
+        } catch {
+            // The worker is already gone.
+        }
+        if (MEASURE) {
+            const note = `save gunzip ${result === null ? 'main' : 'worker'} bytes=${bytes.length}${reason === undefined ? '' : ` reason=${reason}`}`
+            void import('./storeImport').then(({ noteImportPhase }) => {
+                noteImportPhase(note)
+            }).catch(noop)
+        }
+    }
+    return result
+}
+
 const BLOCK_MEASURE_KEY = 'risu-measure-rtb-block'
 
 /** Measurement builds only (`MEASURE`): whether the stored knob `main` keeps every block on the calling thread. */
@@ -412,7 +544,8 @@ function blockOnMainKnob(): boolean {
 /** A hidden Android page may be frozen with its worker, so a job then stays on the calling thread. */
 export function pageFreezeWatch(): GzipFreezeWatch {
     return {
-        frozen: shouldBypassFrozenPagePaths,
+        // Read at each call, so building the watch touches nothing in the transport module.
+        frozen: () => shouldBypassFrozenPagePaths(),
         onChange: (callback) => {
             if (typeof document === 'undefined') {
                 return () => undefined
@@ -439,6 +572,28 @@ export function liveBlockInflater(): BlockInflaterHandle {
                 const stats = handle.stats()
                 void import('./storeImport').then(({ noteImportPhase }) => {
                     noteImportPhase(`restore rtb blocks worker=${stats.worker} main=${stats.main}${stats.reason === undefined ? '' : ` reason=${stats.reason}`}`)
+                }).catch(noop)
+            }
+        },
+    }
+}
+
+/** The page's gzip sessions for one `.bin` import pass; the measurement note of its counts is written when it terminates. */
+export function liveBlockGunzipper(): BlockGunzipperHandle {
+    const handle = createBlockGunzipper({ freeze: pageFreezeWatch(), disabled: blockOnMainKnob() })
+    if (!MEASURE) {
+        return handle
+    }
+    let noted = false
+    return {
+        ...handle,
+        terminate() {
+            handle.terminate()
+            if (!noted) {
+                noted = true
+                const stats = handle.stats()
+                void import('./storeImport').then(({ noteImportPhase }) => {
+                    noteImportPhase(`bin gunzip worker=${stats.worker} main=${stats.main}${stats.reason === undefined ? '' : ` reason=${stats.reason}`}`)
                 }).catch(noop)
             }
         },

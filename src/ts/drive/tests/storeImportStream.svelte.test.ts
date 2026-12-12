@@ -1602,3 +1602,108 @@ describe('a streamed import mints each plugin unit id once, whatever the id sour
         expect(box.calls).toBe(GOLDEN_MINTED)
     })
 })
+
+// ---- a worker failure in the gunzip of a streamed pass (#1634 S-D) ----
+
+describe('a block-worker failure in the gunzip of a streamed pass changes nothing the import lands', () => {
+    type FakeModule = typeof import('src/ts/drive/tests/fakeBlockWorker')
+    type Failure = NonNullable<import('src/ts/drive/tests/fakeBlockWorker').FakeBlockOptions['failure']>
+    type WorkerCtor = new (url: unknown, options?: unknown) => object
+
+    interface Pass {
+        outcome: Outcome
+        ctl: import('src/ts/drive/tests/fakeBlockWorker').FakeBlockController | null
+        /** The number of gunzip posts made before each spawn, so a spawn's own job count follows from the posts. */
+        starts: number[]
+        /** For each put: the spawn it happened under and that spawn's jobs posted so far. */
+        puts: Array<{ spawn: number, job: number }>
+    }
+
+    const restores: Array<() => void> = []
+    afterEach(() => {
+        for (const restore of restores.splice(0).reverse()) {
+            restore()
+        }
+    })
+
+    /** One whole import over a fresh base; `fake` installs the block worker (live defaults, the default 4 MiB chunk), absent means no Worker. */
+    async function pass(bytes: Uint8Array, fake?: import('src/ts/drive/tests/fakeBlockWorker').FakeBlockOptions): Promise<Pass> {
+        const { installFakeBlockWorker }: FakeModule = await import('src/ts/drive/tests/fakeBlockWorker')
+        const starts: number[] = []
+        const puts: Array<{ spawn: number, job: number }> = []
+        let ctl: Pass['ctl'] = null
+        if (fake !== undefined) {
+            const installed = installFakeBlockWorker(fake)
+            ctl = installed
+            const Inner = (globalThis as { Worker?: unknown }).Worker as WorkerCtor
+            const Tracking = new Proxy(Inner, {
+                construct(target, args, newTarget) {
+                    const worker = Reflect.construct(target, args, newTarget)
+                    starts.push(installed.gunzipPosts.length)
+                    return worker
+                },
+            })
+            ;(globalThis as { Worker?: unknown }).Worker = Tracking
+            restores.push(() => installed.uninstall())
+        }
+        const outcome = await run(bytes, {
+            before: async (name) => {
+                if (name === 'putUnit' && ctl !== null) {
+                    puts.push({ spawn: ctl.spawns(), job: ctl.gunzipPosts.length - (starts[ctl.spawns() - 1] ?? 0) })
+                }
+            },
+        })
+        return { outcome, ctl, starts, puts }
+    }
+
+    /** What the import landed, compared between arms: the store, the commit key, the put sequence and the answer. */
+    async function landed(outcome: Outcome): Promise<unknown> {
+        return {
+            end: outcome.end.kind,
+            verdicts: outcome.verdicts,
+            errors: outcome.errors.length,
+            tree: await readBack(outcome),
+            key: await normalizedKey(outcome),
+            backend: outcome.events.flatMap((event) => event.kind === 'backend' ? [event.name] : []),
+        }
+    }
+
+    test('every spawn, at the first, a middle and the last slice, for each failure kind, lands what a pass with no worker lands', async () => {
+        const bytes = await dbContainer(library(70, 7000), 'compressed')
+        expect(bytes.length).toBeGreaterThanOrEqual(300 * 1024)
+        const reference = await landed((await pass(bytes)).outcome)
+        const clean = await pass(bytes, {})
+        expect(await landed(clean.outcome)).toEqual(reference)
+        expect((reference as { end: string }).end).toBe('landed')
+        expect((reference as { verdicts: string[] }).verdicts).toEqual(['stream'])
+        const spawns = clean.ctl?.spawns() ?? 0
+        expect(spawns).toBeGreaterThanOrEqual(2)
+        const total = clean.ctl?.gunzipPosts.length ?? 0
+        const jobsOf = (spawn: number) => (spawn < spawns ? clean.starts[spawn] : total) - clean.starts[spawn - 1]
+        const failures: Array<[string, Failure | 'postThrows']> = [
+            ['error', 'error'], ['messageerror', 'messageerror'], ['errorReply', 'errorReply'],
+            ['malformed', { malformed: 'parts' }], ['postThrows', 'postThrows'], ['falseNegative', 'falseNegative'],
+        ]
+        for (let spawn = 1; spawn <= spawns; spawn++) {
+            const jobs = jobsOf(spawn)
+            expect(jobs).toBeGreaterThanOrEqual(4)
+            const firstPut = clean.puts.find((put) => put.spawn === spawn)
+            // In a pass that puts, the middle slice follows at least one put.
+            const middle = firstPut === undefined ? Math.ceil(jobs / 2) : Math.min(firstPut.job + 1, jobs - 1)
+            if (firstPut !== undefined) {
+                expect(middle).toBeGreaterThan(firstPut.job)
+            }
+            const kinds = spawn === spawns ? failures : failures.filter(([name]) => name === 'error' || name === 'falseNegative')
+            for (const k of [...new Set([1, middle, jobs])]) {
+                for (const [name, failure] of kinds) {
+                    const failed = await pass(bytes, failure === 'postThrows'
+                        ? { postThrowsAt: clean.starts[spawn - 1] + k }
+                        : { failure, failInSpawn: spawn, failFrom: k })
+                    expect(await landed(failed.outcome), `${name} at job ${k} of spawn ${spawn}`).toEqual(reference)
+                    expect(failed.ctl?.spawns()).toBe(spawns)
+                    expect(failed.ctl?.terminations()).toBe(spawns)
+                }
+            }
+        }
+    })
+})

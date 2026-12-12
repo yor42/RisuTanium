@@ -931,6 +931,30 @@ export function decodeMsgpackInt64Number(bytes: Uint8Array): unknown {
     }
 }
 
+/** A whole-file gzip or zlib body of at least this many bytes is inflated in a worker; a smaller one is not worth the spawn. */
+export const SAVE_GUNZIP_WORKER_MIN_BYTES = 1024 * 1024
+
+/**
+ * The inflate of a whole saved body. A body of `SAVE_GUNZIP_WORKER_MIN_BYTES` or more goes to a worker when the page
+ * has one; every other case, and any worker failure of any kind, is `fflate.decompressSync` on the calling thread
+ * with the caller's untouched bytes, so a damaged body throws exactly what it threw before.
+ */
+async function decompressWhole(bytes: Uint8Array): Promise<Uint8Array> {
+    if (bytes.length >= SAVE_GUNZIP_WORKER_MIN_BYTES && typeof Worker !== 'undefined') {
+        try {
+            const { decompressOffMain } = await import('../drive/rtbBlockClient')
+            const inflated = await decompressOffMain(bytes, { minBytes: SAVE_GUNZIP_WORKER_MIN_BYTES })
+            if (inflated !== null) {
+                return inflated
+            }
+        }
+        catch {
+            // The worker path is unavailable; the calling thread inflates below.
+        }
+    }
+    return fflate.decompressSync(bytes)
+}
+
 /** Every legacy msgpack read of a save, whichever branch or fallback produced it, ends by releasing msgpackr's source. */
 export async function decodeRisuSave(data:Uint8Array, options?: { strict?: boolean }){
     try {
@@ -969,7 +993,7 @@ async function decodeRisuSaveBranches(data:Uint8Array, options?: { strict?: bool
         switch(header){
             case "compressed":
                 data = data.subarray(magicCompressedHeader.length)
-                return decode(fflate.decompressSync(data))
+                return decode(await decompressWhole(data))
             case "raw":
                 data = data.subarray(magicHeader.length)
                 return unpackr.decode(data)
@@ -1024,7 +1048,7 @@ async function decodeRisuSaveBranches(data:Uint8Array, options?: { strict?: bool
             const dec = unpackr.decode(realData)
             return dec   
         } catch (error) {
-            const buf = Buffer.from(fflate.decompressSync(Buffer.from(data)))
+            const buf = Buffer.from(await decompressWhole(Buffer.from(data)))
             try {
                 return JSON.parse(buf.toString('utf-8'))
             } catch (error) {
