@@ -1,0 +1,7 @@
+# Stage handoff: #1847 (zip via tauri-plugin-updater)
+
+- Change: `src-tauri/Cargo.toml` updater `~2.13.1` -> `~2.14.1`; `src-tauri/Cargo.lock` regenerated with `cargo update -p tauri-plugin-updater --precise 2.14.1` (updater 2.13.3 -> 2.14.1, zip 4.6.1 -> 9.9.0, adds constant_time_eq 0.6.2, typed-path 0.13.0, zeroize_derive 1.5.0, removes arbitrary and derive_arbitrary 1.5.0); `package.json` and `pnpm-lock.yaml` `@tauri-apps/plugin-updater` 2.13.1 -> 2.14.1. No source changes. Base: origin/main 7ececffd4.
+- Checks run: `cargo check --locked` and `cargo test --locked` in src-tauri (957 + 5 passed, 0 failed); `tauriVersionParity.test.ts` and the update tests pass (74 tests in 4 files); `cargo tree -i zip` shows zip 9.9.0 only under the Windows target via tauri-plugin-updater, and nothing for Linux, Android or macOS targets; tauri stays 2.12.7. `cargo audit` is not installed here; the alerts close from the lock after merge.
+- Gate 2: opus-reviewer, contract security-boundary (updater signature check, no-key behaviour). Report: Agents/stages/1847/GATE2.md ([APPROVE], no findings).
+- Owed rows (not run): desktop updater smoke on Windows (one CONNECT github.com:443 at boot, fails closed and silent, per Findings-2026-12-12-1854-updater-traffic.md), and the Windows install leg, which cannot run before the first signed release (#515).
+- Next: lane A merges. After merge confirm Dependabot alerts 214, 215, 216 show fixed.
