@@ -6,6 +6,7 @@
 // not on screen, focus is left where it is unless it was lost (removed, disabled or on the body); then it goes to
 // the fallback the caller names.
 import { afterFlush } from '../afterFlush'
+import { focusLost } from './layerFocus'
 import { registryPaths, valuesEqual } from './history/fieldAccess'
 import { FIELD_PRESENTATION, type SetPath } from './history/fieldRegistry'
 import { cardSpans, cardText } from './longText/exampleCards'
@@ -130,12 +131,7 @@ function elementFor(scope: ParentNode, target: FocusTarget): HTMLElement | null 
     }
 }
 
-// Focus was lost: nothing holds it, or the holder was removed or disabled (an engine may move a disabled element's
-// focus to the body only at its next style update).
-export function focusLost(): boolean {
-    const active = document.activeElement
-    return active === null || active === document.body || !active.isConnected || active.matches(':disabled')
-}
+export { focusLost }
 
 // `before` is read right before the action and `after` right after it; the DOM is read after the next flush. The
 // target is focused and then checked: an element that cannot take focus leaves the focus where it was, and a lost

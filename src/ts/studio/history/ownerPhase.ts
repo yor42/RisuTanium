@@ -50,6 +50,10 @@ export function sessionOwnerKey(kind: SessionOwnerKind, id: string): SessionOwne
     return `${kind}:${id}` as SessionOwnerKey
 }
 
+export function presetOwnerKey(id: string) {
+    return sessionOwnerKey('preset', id)
+}
+
 export function parseSessionOwnerKey(key: string): ParsedSessionOwnerKey | null {
     const colon = key.indexOf(':')
     if (colon <= 0 || colon === key.length - 1) {

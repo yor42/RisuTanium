@@ -18,16 +18,14 @@ import type { MainValueFields, TaskCopySource, TaskModeRecord } from '../../stor
 import { fieldValueEquals, type FieldValue, type LiveReader, type WriteOp } from '../history/historyModel'
 import { OBJ_LIST_FIELDS } from '../history/objectLists'
 import type { ObjWrite } from '../history/objectListOps'
-import { sessionOwnerKey } from '../history/ownerPhase'
+import { presetOwnerKey, sessionOwnerKey } from '../history/ownerPhase'
 import { cloneValue, factsOf, valueMatchesKind } from '../history/fieldAccess'
 import { presetWriteGated } from './openPresetForm.svelte'
 import { notePresetEdit } from './presetAck.svelte'
 import { freshPresetContainerSeed, isEffectivePresetContainer, isPresetContainerName, isPresetPath, isSharedPresetContainer, PRESET_FIELDS, PRESET_SEP_MODES_HOMES, PRESET_SEP_MODES_PATH, type PresetFieldPath, type PresetFieldSpec, type PresetPath } from './presetFields'
 import type { SessionOwnerAdapter } from './sessionAdapters'
 
-export function presetOwnerKey(id: string) {
-    return sessionOwnerKey('preset', id)
-}
+export { presetOwnerKey }
 
 // The name a list or a result line shows for the preset: its own name, or the id when it has none or is gone.
 export function presetNameOf(id: string): string {
