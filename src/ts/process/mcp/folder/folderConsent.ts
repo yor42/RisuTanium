@@ -260,6 +260,8 @@ export type FolderBindResult =
     | { ok: false, reason: 'sealed' }
     | { ok: false, reason: 'in-use', workspaceId: string }
     | { ok: false, reason: 'not-saved' }
+    /** The canon is empty: a binding with one would make the whole consent file unreadable (MC-9282). Nothing was changed. */
+    | { ok: false, reason: 'bad-canon' }
 
 export type FolderUnbindResult =
     | { ok: true, persisted: boolean }
@@ -276,8 +278,15 @@ async function refuseBind(state: ConsentState, fresh: Bindings, canon: string, r
  * Binds `canon` (the native pick's canonical root) to the workspace. A canon equal to, inside or around another
  * workspace's honoured binding is refused `in-use`; the workspace's own old canon is not compared, it is replaced. The
  * seal is checked on entry and again as the first act of the step; a refusal narrows the native set on the chain.
+ * An empty canon is refused `bad-canon` before anything is read or written. When `workspaceExists` is given, a binding that
+ * names a workspace it answers false for (MC-9286: deleted outside the delete path, or after a failed delete hook) is not
+ * a conflict: a bind that it would have blocked drops it in the same write and forgets its native root. The default keeps every
+ * binding, and a throwing check keeps the binding it was asked about.
  */
-export async function bindFolder(workspaceId: string, canon: string): Promise<FolderBindResult> {
+export async function bindFolder(workspaceId: string, canon: string, workspaceExists?: (workspaceId: string) => boolean): Promise<FolderBindResult> {
+    if (canon === '') {
+        return { ok: false, reason: 'bad-canon' }
+    }
     const sealedRefusal = async (): Promise<FolderBindResult> => {
         const state = await loadState()
         const fresh = await honouredInStep(state)
@@ -296,11 +305,19 @@ export async function bindFolder(workspaceId: string, canon: string): Promise<Fo
         if (own === canon) {
             return { ok: true, persisted: state.mode === 'loaded' }
         }
-        const other = conflictingWorkspace(fresh, workspaceId, canon)
+        // Only an orphan that would block this bind is dropped; every other binding stays as it is.
+        const os = platformOs()
+        const wanted = folderIdentityFold(canon, os)
+        const orphans = Object.keys(fresh).filter((id) => id !== workspaceId && nested(folderIdentityFold(fresh[id].canon, os), wanted) && !stillExists(workspaceExists, id))
+        const live = cloneBindings(fresh)
+        for (const id of orphans) {
+            delete live[id]
+        }
+        const other = conflictingWorkspace(live, workspaceId, canon)
         if (other !== null) {
             return await refuseBind(state, fresh, canon, { ok: false, reason: 'in-use', workspaceId: other })
         }
-        const next = cloneBindings(fresh)
+        const next = cloneBindings(live)
         next[workspaceId] = { canon, at: Date.now() }
         if (state.mode === 'loaded') {
             try {
@@ -312,11 +329,24 @@ export async function bindFolder(workspaceId: string, canon: string): Promise<Fo
             }
         }
         state.bindings = next
-        if (own !== undefined) {
-            await narrowSet(state, own, next)
+        const dropped = [...(own === undefined ? [] : [own]), ...orphans.map((id) => fresh[id].canon)]
+        for (const old of dropped) {
+            await narrowSet(state, old, next)
         }
         return { ok: true, persisted: state.mode === 'loaded' }
     }, { ok: false, reason: 'not-saved' })
+}
+
+/** Whether the workspace is kept: true when no check was given or the check throws, so a failing check never drops a binding. */
+function stillExists(check: ((workspaceId: string) => boolean) | undefined, workspaceId: string): boolean {
+    if (check === undefined) {
+        return true
+    }
+    try {
+        return check(workspaceId)
+    } catch {
+        return true
+    }
 }
 
 /** The one path of an unbind and of a workspace delete: drops the binding and forgets the canon the step read. */

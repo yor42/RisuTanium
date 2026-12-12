@@ -1,7 +1,8 @@
 import type { RPCToolCallContent } from '../mcplib'
 import {
-    denyListedToolContent, FOLDER_NO_EXACT_FILE_TEXT, folderMissingToolContent, refusedToolContent, type StepTag,
+    denyListedToolContent, FOLDER_NO_EXACT_FILE_TEXT, folderMissingToolContent, refusedToolContent, type StepTag, type ToolLoopState,
 } from '../../request/toolLoop'
+import { normalizeWorkspacePath } from '../../utility/workspace/paths'
 import type { ToolApprovalFolderCard } from '../../../alert'
 import type { FolderCode } from './folderBackend'
 
@@ -25,6 +26,30 @@ export function folderArgsJson(args: unknown): string | null {
     } catch {
         return null
     }
+}
+
+/** A string argument, or `undefined` when the arguments are not an object or the value is not a string. */
+export function folderArgString(args: unknown, key: string): string | undefined {
+    const value = args && typeof args === 'object' ? (args as Record<string, unknown>)[key] : undefined
+    return typeof value === 'string' ? value : undefined
+}
+
+/**
+ * A path argument as the folder tools read it, for the gate and the client alike, so the path the gate judged is the path
+ * sent. A required path that is missing, not a string or refused by the normalizer is `null`; an optional one that is left
+ * out, not a string, `''`, `'.'` or only slashes is the root (`''`), and one that does not normalize is `null`.
+ */
+export function folderPathArg(args: unknown, key: string, optional: boolean): string | null {
+    const value = folderArgString(args, key)
+    if (value === undefined) {
+        return optional ? '' : null
+    }
+    const raw = optional ? value.replace(/\/+$/, '') : value
+    if (optional && (raw === '' || raw === '.')) {
+        return ''
+    }
+    const normalized = normalizeWorkspacePath(raw)
+    return normalized.ok ? normalized.path : null
 }
 
 /** What the journal does with the write: keep a copy for Undo, record the entry without one, or record nothing. */
@@ -70,11 +95,45 @@ export function takeFolderAuthority(args: unknown): FolderBinding | null {
     return binding ?? null
 }
 
+/**
+ * The most refusals for a changed file one path gets in one reply (G12, #1916). Both the preview that saw the file change
+ * while it was read and the write that found it changed after the approval count; the next call for that path is then
+ * refused without a read and without a card. Other paths and later replies are not affected.
+ */
+export const FOLDER_CHANGED_CAP = 3
+
+/** The model's answer once a path has used its `FOLDER_CHANGED_CAP` refusals; the code is distinct from every other refusal. */
+export const FOLDER_PATH_CLOSED_TEXT = JSON.stringify({
+    error: 'This file kept changing during this reply, so it is closed for the rest of the reply; nothing was written. Tell the user, or work on another file.',
+    code: 'path-closed',
+})
+
+function changeLedger(toolLoop: ToolLoopState | undefined): Map<string, number> | null {
+    if (toolLoop === undefined) {
+        return null
+    }
+    toolLoop.folderChanged ??= new Map()
+    return toolLoop.folderChanged
+}
+
+/** Whether `rel` has used up its changed-file refusals in this reply. A call with no reply state is never closed. */
+export function folderPathClosed(toolLoop: ToolLoopState | undefined, rel: string): boolean {
+    return (changeLedger(toolLoop)?.get(rel) ?? 0) >= FOLDER_CHANGED_CAP
+}
+
+/** Counts one changed-file refusal of `rel` in this reply. */
+export function noteFolderChanged(toolLoop: ToolLoopState | undefined, rel: string): void {
+    const ledger = changeLedger(toolLoop)
+    ledger?.set(rel, (ledger.get(rel) ?? 0) + 1)
+}
+
 /** Why a preview ended with no card; the gate turns it into the call's decision. */
 export type FolderPreviewStop =
     | { kind: 'args-changed' }
     /** The file differed from its hash while it was read: nothing was written, the model may call again. */
     | { kind: 'changed' }
+    /** The path already had `FOLDER_CHANGED_CAP` changed-file refusals in this reply: nothing was read. */
+    | { kind: 'closed' }
     | { kind: 'code', code: FolderCode }
     /** A refusal the model is told in these words, with no log entry (bad arguments, a missing match, a size limit). */
     | { kind: 'error', text: string }
@@ -101,8 +160,34 @@ export const FOLDER_DESTINATION_EXISTS_TEXT = 'A file already exists at the dest
 export const FOLDER_TOO_LARGE_TEXT = JSON.stringify({ error: 'The file is too large to change.', code: 'too-large' })
 export const FOLDER_BINARY_TEXT = JSON.stringify({ error: 'The file is not text.', code: 'binary' })
 
-function plain(text: string): RPCToolCallContent[] {
+export function folderPlainContent(text: string): RPCToolCallContent[] {
     return [{ type: 'text', text }]
+}
+
+const plain = folderPlainContent
+
+/**
+ * The answer to the codes the read and the write path tell the model alike: a missing name and a name that differs only in
+ * case or form read alike, a link, floor or invalid name reads like a deny rule, a missing root is a missing folder, and a
+ * consent the device no longer holds is no folder. `null` for every other code, which each path words for itself.
+ */
+export function folderSharedCodeContent(name: string, code: FolderCode): RPCToolCallContent[] | null {
+    switch (code) {
+        case 'not-found':
+        case 'not-exact':
+            return plain(FOLDER_NO_EXACT_FILE_TEXT)
+        case 'link':
+        case 'floor':
+        case 'invalid':
+            return denyListedToolContent(name)
+        case 'root-missing':
+            return folderMissingToolContent(name)
+        case 'not-consented':
+        case 'folder-unsupported':
+            return refusedToolContent(name)
+        default:
+            return null
+    }
 }
 
 /**
@@ -130,19 +215,11 @@ export function folderCodeTag(code: FolderCode): StepTag {
 
 /** The model's answer to a coded refusal of a folder write or of the preview that precedes it. No text names a path. */
 export function folderWriteCodeContent(name: string, code: FolderCode): RPCToolCallContent[] {
+    const shared = folderSharedCodeContent(name, code)
+    if (shared !== null) {
+        return shared
+    }
     switch (code) {
-        case 'not-found':
-        case 'not-exact':
-            return plain(FOLDER_NO_EXACT_FILE_TEXT)
-        case 'link':
-        case 'floor':
-        case 'invalid':
-            return denyListedToolContent(name)
-        case 'root-missing':
-            return folderMissingToolContent(name)
-        case 'not-consented':
-        case 'folder-unsupported':
-            return refusedToolContent(name)
         case 'changed':
             return plain(FOLDER_CHANGED_TEXT)
         case 'in-use':

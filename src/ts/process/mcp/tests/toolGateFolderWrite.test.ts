@@ -46,7 +46,7 @@ import { resetServerChatGrantsForTests } from '../serverChatGrants.svelte'
 import { flushAudit, listAudit, resetToolAuditForTests } from '../toolAudit'
 import { FolderClient } from '../folderclient'
 import { listFolderUndo, settleFolderJournalForTests } from '../folder/folderUndo'
-import { FOLDER_BINARY_TEXT, FOLDER_COPY_FAILED_TEXT, FOLDER_PREVIEW_CHANGED_TEXT, FOLDER_TOO_LARGE_TEXT, FOLDER_DESTINATION_EXISTS_TEXT } from '../folder/folderApproval'
+import { FOLDER_BINARY_TEXT, FOLDER_CHANGED_CAP, FOLDER_COPY_FAILED_TEXT, FOLDER_PATH_CLOSED_TEXT, FOLDER_PREVIEW_CHANGED_TEXT, FOLDER_TOO_LARGE_TEXT, FOLDER_DESTINATION_EXISTS_TEXT } from '../folder/folderApproval'
 import { FOLDER_UNDO_INDEX_KEY } from '../folder/folderUndoPlan'
 import { NOT_APPROVED } from '../risuaccess/approvalBinding'
 import { createRig, readIndexOf, sha, type Rig } from '../folder/tests/folderUndoRig'
@@ -669,5 +669,67 @@ describe('the gate keeps its order', () => {
         expect(entries).toHaveLength(1)
         expect(entries[0]).toMatchObject({ rel: 'a.txt', ws: 'ws1', op: 'replace', preHash: sha('old\n'), postHash: sha('new\n') })
         expect(createHash('sha256').update(wroteBytes()[0]).digest('hex')).toBe(entries[0].postHash)
+    })
+})
+
+describe('G12 a path that keeps changing is closed for the reply (#1916)', () => {
+    /** One call whose file is rewritten by someone else while the card is open: the write finds it changed. */
+    async function changedAfterApproval(rel: string, loop: ToolLoopState, n: number): Promise<string> {
+        h.onAsk = () => { rig.fake.file(rel, `other ${n}\n`) }
+        return textOf(await run('folder_write', { path: rel, text: `mine ${n}\n` }, loop))
+    }
+
+    test('(NR) after the cap the path is refused with the distinct code, no read, no card, no step error', async () => {
+        rig.fake.file('a.txt', 'old\n')
+        const steps: ToolStep[] = []
+        const loop = loopFor(steps)
+        for (let n = 0; n < FOLDER_CHANGED_CAP; n++) {
+            expect(await changedAfterApproval('a.txt', loop, n)).toBe('The file changed after the approval; nothing was written. Call the tool again.')
+        }
+        const asked = h.asked.length
+        const reads = rig.sent.filter((call) => call.cmd === 'folder_read_many' || call.cmd === 'folder_hash').length
+
+        h.onAsk = null
+        const result = await run('folder_write', { path: 'a.txt', text: 'again\n' }, loop)
+
+        expect(textOf(result)).toBe(FOLDER_PATH_CLOSED_TEXT)
+        expect(JSON.parse(textOf(result)).code).toBe('path-closed')
+        expect(h.asked).toHaveLength(asked)
+        expect(rig.sent.filter((call) => call.cmd === 'folder_read_many' || call.cmd === 'folder_hash')).toHaveLength(reads)
+        expect(steps.at(-1)?.outcome).toBe('refused')
+        expect(steps.at(-1)?.reason).toBeUndefined()
+    })
+
+    test('(NR) the cap is per path and per reply: another path and a new reply are still offered', async () => {
+        rig.fake.file('a.txt', 'old\n').file('b.txt', 'old\n')
+        const loop = loopFor()
+        for (let n = 0; n < FOLDER_CHANGED_CAP; n++) {
+            await changedAfterApproval('a.txt', loop, n)
+        }
+        h.onAsk = null
+
+        const other = await run('folder_write', { path: 'b.txt', text: 'x\n' }, loop)
+        expect(JSON.parse(textOf(other))).toMatchObject({ path: 'b.txt' })
+
+        const fresh = await run('folder_write', { path: 'a.txt', text: 'y\n' }, loopFor())
+        expect(JSON.parse(textOf(fresh))).toMatchObject({ path: 'a.txt' })
+    })
+
+    test('(NR) a preview that finds the file changed while it was read counts toward the same cap', async () => {
+        rig.fake.file('a.txt', 'abc\n')
+        const inner = rig.fw.reply
+        let flips = 0
+        rig.fw.reply = (cmd, args, options) => {
+            if (cmd === 'folder_read_many') {
+                rig.fake.file('a.txt', `different ${flips++}\n`)
+            }
+            return inner(cmd, args, options)
+        }
+        const loop = loopFor()
+        for (let n = 0; n < FOLDER_CHANGED_CAP; n++) {
+            expect(textOf(await run('folder_delete', { path: 'a.txt' }, loop))).toBe(FOLDER_PREVIEW_CHANGED_TEXT)
+        }
+
+        expect(textOf(await run('folder_delete', { path: 'a.txt' }, loop))).toBe(FOLDER_PATH_CLOSED_TEXT)
     })
 })

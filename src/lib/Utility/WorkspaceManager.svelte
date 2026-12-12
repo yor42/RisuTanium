@@ -16,6 +16,7 @@
         createWorkspace,
         deleteWorkspaceSettled,
         listFiles,
+        hasWorkspace,
         listWorkspaces,
         renameWorkspace,
         WORKSPACE_LIMITS,
@@ -493,11 +494,13 @@
                 if (picked.canon === '') {
                     message = text.folderRefusedUnusable
                 } else {
-                    const bound = await consent.bindFolder(workspaceId, picked.canon)
+                    const bound = await consent.bindFolder(workspaceId, picked.canon, hasWorkspace)
                     if (bound.ok === false) {
                         if (bound.reason === 'in-use') {
                             const other = listWorkspaces().find((summary) => summary.id === bound.workspaceId)
                             message = text.folderInUseElsewhere(other === undefined ? text.pickerGone : folderShown(other.name))
+                        } else if (bound.reason === 'bad-canon') {
+                            message = text.folderRefusedUnusable
                         } else {
                             message = bound.reason === 'sealed' ? text.folderBindRestoring : text.folderNotSaved
                         }

@@ -1,8 +1,10 @@
-import type { ToolLoopFolder } from '../../request/toolLoop'
-import { normalizeWorkspacePath } from '../../utility/workspace/paths'
+import type { ToolLoopFolder, ToolLoopState } from '../../request/toolLoop'
 import { WORKSPACE_DENY_PATH_ARGS } from '../toolPathArgs'
 import type { FolderBackend, FolderCode } from './folderBackend'
-import { FOLDER_BINARY_TEXT, FOLDER_DESTINATION_EXISTS_TEXT, FOLDER_TOO_LARGE_TEXT, folderArgsJson, type FolderBinding, type FolderPreview } from './folderApproval'
+import {
+    FOLDER_BINARY_TEXT, FOLDER_DESTINATION_EXISTS_TEXT, FOLDER_TOO_LARGE_TEXT, folderArgsJson, folderArgString, folderPathArg, folderPathClosed, noteFolderChanged,
+    type FolderBinding, type FolderPreview,
+} from './folderApproval'
 import type { PreText } from './folderDiff'
 import { floorRefuses, type FolderFloorOp } from './folderFloor'
 
@@ -29,24 +31,6 @@ export async function folderConsentHolds(folder: ToolLoopFolder): Promise<boolea
 }
 
 /**
- * A path argument as the deny-path rules read it: a required path that is missing, not a string or refused by the
- * normalizer is `null` (the call is refused); an optional one left out, not a string, or naming the root is `''`.
- */
-function floorPath(args: unknown, key: string, optional: boolean): string | null {
-    const record = args && typeof args === 'object' ? args as Record<string, unknown> : {}
-    const value = record[key]
-    if (typeof value !== 'string') {
-        return optional ? '' : null
-    }
-    const raw = optional ? value.replace(/\/+$/, '') : value
-    if (optional && (raw === '' || raw === '.')) {
-        return ''
-    }
-    const normalized = normalizeWorkspacePath(raw)
-    return normalized.ok ? normalized.path : null
-}
-
-/**
  * Whether the folder floor refuses the call: a path no folder tool may touch, or one that cannot be judged (a required path
  * that is missing or does not normalize). It reads the arguments only, never the folder, so a name that exists and one that
  * does not are refused alike. A name that is not a folder tool is not refused here. Never throws.
@@ -58,7 +42,7 @@ export function folderFloorRefuses(name: string, args: unknown): boolean {
         if (op === undefined || spec === undefined) {
             return false
         }
-        const paths = spec.keys.map((key) => floorPath(args, key, spec.optional))
+        const paths = spec.keys.map((key) => folderPathArg(args, key, spec.optional))
         if (paths.some((path) => path === null)) {
             return true
         }
@@ -109,11 +93,6 @@ async function readHashed(backend: FolderBackend, canon: string, rel: string, ha
     return { ok: true, bytes: file.bytes }
 }
 
-function argText(args: unknown, key: string): string | undefined {
-    const value = args && typeof args === 'object' ? (args as Record<string, unknown>)[key] : undefined
-    return typeof value === 'string' ? value : undefined
-}
-
 /**
  * Step 11 of the tool gate for a folder write (#1269, T6-4): reads the file, works out the bytes the write will carry, builds
  * the card from them and the binding that holds the write to them. It runs on `snapshot`, the arguments as the gate
@@ -128,12 +107,33 @@ export async function previewFolderWrite(
     args: unknown,
     folder: ToolLoopFolder,
     judgePaths: (parsed: unknown) => boolean,
+    toolLoop?: ToolLoopState,
 ): Promise<FolderPreview> {
     try {
-        return await previewWrite(name, snapshot, args, folder, judgePaths)
+        // The path the reply's changed-file refusals are counted on (G12): the first path of the call, as the floor reads it.
+        // A path that is already closed is refused before the file is read; a preview that finds the file changed counts one.
+        const key = changedKey(name, snapshot)
+        if (key !== null && folderPathClosed(toolLoop, key)) {
+            return { ok: false, stop: { kind: 'closed' } }
+        }
+        const preview = await previewWrite(name, snapshot, args, folder, judgePaths)
+        if (key !== null && preview.ok === false && preview.stop.kind === 'changed') {
+            noteFolderChanged(toolLoop, key)
+        }
+        return preview
     } catch (error) {
         console.error('Folder: Failed to preview a folder write:', error)
         return codeStop('io')
+    }
+}
+
+/** The normalized first path a folder write names, or null when the snapshot does not parse or the path does not normalize. */
+function changedKey(name: string, snapshot: string): string | null {
+    try {
+        const spec = Object.hasOwn(WORKSPACE_DENY_PATH_ARGS, name) ? WORKSPACE_DENY_PATH_ARGS[name] : undefined
+        return spec === undefined ? null : folderPathArg(JSON.parse(snapshot), spec.keys[0], false)
+    } catch {
+        return null
     }
 }
 
@@ -156,7 +156,7 @@ async function previewWrite(
         return argsChanged
     }
     const spec = Object.hasOwn(WORKSPACE_DENY_PATH_ARGS, name) ? WORKSPACE_DENY_PATH_ARGS[name] : undefined
-    const rels = spec === undefined ? [] : spec.keys.map((key) => floorPath(parsed, key, false))
+    const rels = spec === undefined ? [] : spec.keys.map((key) => folderPathArg(parsed, key, false))
     if (spec === undefined || rels.some((rel) => rel === null) || judgePaths(parsed)) {
         return codeStop('floor')
     }
@@ -179,9 +179,9 @@ async function previewWrite(
 
     if (name === 'folder_write' || name === 'folder_edit') {
         const edit = name === 'folder_edit'
-        const text = argText(parsed, 'text')
-        const oldText = argText(parsed, 'old_text')
-        const newText = argText(parsed, 'new_text')
+        const text = folderArgString(parsed, 'text')
+        const oldText = folderArgString(parsed, 'old_text')
+        const newText = folderArgString(parsed, 'new_text')
         if (!edit && text === undefined) {
             return errorStop(jsonError('"text" must be a string.'))
         }
