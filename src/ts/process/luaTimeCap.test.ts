@@ -1,9 +1,11 @@
 // @vitest-environment node
 
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
-import { LuaFactory, type LuaEngine } from 'wasmoon'
+import { LuaEventMasks, LuaFactory, LuaReturn, type LuaEngine } from 'wasmoon'
 import {
   installLuaTimeCap,
+  LUA_MASK_COUNT,
+  LUA_YIELD,
   LUA_CALL_BUDGET_MS,
   LUA_STOP_MESSAGE,
   runLuaChunk,
@@ -125,6 +127,14 @@ function recordClosedCalls(engine: LuaEngine) {
 async function drain() {
   await new Promise((resolve) => setTimeout(resolve, 20))
 }
+
+// Compatibility guard: the module keeps the two lua.h constants it needs so it imports no wasmoon value.
+describe('wasmoon ABI constants', () => {
+  test('K1 the module constants equal wasmoon\'s enums', () => {
+    expect(LUA_MASK_COUNT).toBe(LuaEventMasks.Count)
+    expect(LUA_YIELD).toBe(LuaReturn.Yield)
+  })
+})
 
 describe('trip detection', () => {
   test('U-1 a runaway handler rejects with the stop and trips once', async () => {

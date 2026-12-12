@@ -17,6 +17,7 @@ vi.mock('../alert', () => ({
   alertInput: vi.fn(),
   alertNormal: vi.fn(),
   alertSelect: vi.fn(),
+  alertToast: vi.fn(),
 }))
 
 vi.mock('../globalApi.svelte', () => ({ fetchNative: vi.fn(), readImage: vi.fn() }))
@@ -83,6 +84,24 @@ vi.mock('wasmoon', async (importOriginal) => {
   return { ...wasmoon, LuaFactory: RecordingLuaFactory }
 })
 
+// `reads` counts reads of the runtime module's `LuaFactory` export, which `makeLuaFactory` makes right after its
+// dynamic import; `failRead` makes the next read throw, as a failed chunk fetch rejects the import. The mock persists
+// across `vi.resetModules()`, so `actual` is the first-loaded runtime module for the whole file.
+const runtimeControl = vi.hoisted(() => ({ reads: 0, failRead: false }))
+vi.mock('./luaRuntime', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./luaRuntime')>()
+  return {
+    get LuaFactory() {
+      runtimeControl.reads++
+      if (runtimeControl.failRead) {
+        runtimeControl.failRead = false
+        throw new Error('synthetic chunk load failure')
+      }
+      return actual.LuaFactory
+    },
+  }
+})
+
 // The long budget covers only the module reload and wasm load of the hook; a test
 // body that stalls (a lock that never releases) surfaces at the shorter test budget.
 const RELOAD_HOOK_TIMEOUT = 60000
@@ -101,10 +120,14 @@ beforeEach(async () => {
   factoryControl.constructed = 0
   factoryControl.failNext = false
   factoryControl.failCreateNext = false
+  runtimeControl.reads = 0
+  runtimeControl.failRead = false
   vi.stubGlobal('fetch', vi.fn(async () => new Response(jsonLua, { status: 200 })))
   scriptings = await import('./scriptings')
   requestChatData = (await import('./request/request')).requestChatData
   vi.mocked(requestChatData).mockReset()
+  // The alert mock persists across the reload, so its calls are cleared per test.
+  vi.mocked((await import('../alert')).alertToast).mockReset()
   // Silences the init log lines of each engine.
   vi.spyOn(console, 'log').mockImplementation(() => undefined)
 }, RELOAD_HOOK_TIMEOUT)
@@ -625,5 +648,98 @@ describe('a failed build or chunk leaves no committed state', () => {
     }
     expect(createdEngines[floor].global.isClosed(), 'X').toBe(true)
     expect(createdEngines[floor + 1].global.isClosed(), 'Z').toBe(false)
+  })
+})
+
+describe('a failed Lua engine load', () => {
+  const IDLE = 300000
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  async function toastMock() {
+    return vi.mocked((await import('../alert')).alertToast)
+  }
+
+  async function failedLoadCopy() {
+    return (await import('../../lang')).language.luaEngineLoadFailed
+  }
+
+  // Regression reproducer: fails on a base that posts no notice for a failed build.
+  test('F1 the first failed build posts one toast and rejects with the build error', async () => {
+    const toast = await toastMock()
+    factoryControl.failNext = true
+    await expect(run('probe_fail_f1', counter('probe_fail_f1', 'F1'))).rejects.toThrow('synthetic wasm load failure')
+    expect(toast).toHaveBeenCalledTimes(1)
+    expect(toast).toHaveBeenCalledWith(await failedLoadCopy())
+  })
+
+  // Regression reproducer: fails on a base that posts no notice for a failed build.
+  test('F2 a second consecutive failure stays quiet, a success re-arms the toast, every failure retries', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldClearNativeTimers: true })
+    const toast = await toastMock()
+    const mode = 'probe_fail_f2'
+    factoryControl.failNext = true
+    await expect(run(mode, counter(mode, 'F2 a'))).rejects.toThrow('synthetic wasm load failure')
+    expect(toast).toHaveBeenCalledTimes(1)
+    factoryControl.failNext = true
+    await expect(run(mode, counter(mode, 'F2 b'))).rejects.toThrow('synthetic wasm load failure')
+    expect(toast).toHaveBeenCalledTimes(1)
+    expect((await run(mode, counter(mode, 'F2 c'))).res).toBe(1)
+    expect(factoryControl.constructed).toBe(1)
+    vi.advanceTimersByTime(IDLE + 1)
+    factoryControl.failNext = true
+    await expect(run(mode, counter(mode, 'F2 d'))).rejects.toThrow('synthetic wasm load failure')
+    expect(toast).toHaveBeenCalledTimes(2)
+    expect((await run(mode, counter(mode, 'F2 e'))).res).toBe(1)
+    expect(factoryControl.constructed).toBe(2)
+  })
+
+  // Regression reproducer: fails on a base that posts no notice for a failed build.
+  test('F3 concurrent first callers make one build and one toast', async () => {
+    const toast = await toastMock()
+    const mode = 'probe_fail_f3'
+    const code = counter(mode, 'F3')
+    factoryControl.failNext = true
+    const a = run(mode, code)
+    const b = run(mode, code)
+    await expect(a).rejects.toThrow('synthetic wasm load failure')
+    await expect(b).rejects.toThrow('The Lua factory is not ready')
+    expect(toast).toHaveBeenCalledTimes(1)
+  })
+
+  // Diagnostic of the lazy runtime seam, not reproducer evidence: base has no runtime module to fail.
+  test('F4 a failed runtime import rejects before any global is added, posts one toast and the next run builds', async () => {
+    const toast = await toastMock()
+    const mode = 'probe_fail_f4'
+    const before = Object.getOwnPropertyNames(globalThis)
+    runtimeControl.failRead = true
+    await expect(run(mode, counter(mode, 'F4 a'))).rejects.toThrow('synthetic chunk load failure')
+    expect(toast).toHaveBeenCalledTimes(1)
+    expect(factoryControl.constructed).toBe(0)
+    expect(Object.getOwnPropertyNames(globalThis)).toEqual(before)
+    expect((await run(mode, counter(mode, 'F4 b'))).res).toBe(1)
+    expect(factoryControl.constructed).toBe(1)
+  })
+
+  // Compatibility guard (passes before and after): single flight keeps call order.
+  test('C1 four concurrent first runs share one build and keep call order', async () => {
+    const mode = 'probe_fail_c1'
+    const results = await Promise.all([1, 2, 3, 4].map(() => run(mode, counter(mode, 'C1'))))
+    expect(results.map((result) => result.res)).toEqual([1, 2, 3, 4])
+    expect(factoryControl.constructed).toBe(1)
+  })
+
+  // Diagnostic: the runtime export is read once per build, never before the first run and never for a warm factory.
+  test('C2 the runtime export is read once per build', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldClearNativeTimers: true })
+    const mode = 'probe_fail_c2'
+    expect(runtimeControl.reads).toBe(0)
+    await Promise.all([1, 2, 3, 4].map(() => run(mode, counter(mode, 'C2'))))
+    expect(runtimeControl.reads).toBe(1)
+    vi.advanceTimersByTime(IDLE + 1)
+    await run(mode, counter(mode, 'C2'))
+    expect(runtimeControl.reads).toBe(2)
   })
 })

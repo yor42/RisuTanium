@@ -20,11 +20,9 @@ import { createProductionBootUi } from "./ts/storage/store2/ui/productionBootUi"
 import { installMotionPrefs } from "./ts/chatShell/motionPrefs.svelte";
 import { installCardAnimationVisibilityHold } from "./ts/gui/cardAnimationHold";
 import { installTauriLinkRouter } from "./ts/tauriLinkRouter";
+import { installPreloadErrorAlert } from "./ts/preloadErrorAlert";
 
-window.addEventListener('vite:preloadError', (event) => {
-    console.error("Chunk load error detected:", event);
-    alert("The server has been updated or the network connection has been lost. Please refresh the page.");
-});
+installPreloadErrorAlert(window, (message) => alert(message));
 // The device's low-power and reduced-motion marks are on the root before anything paints.
 installMotionPrefs()
 // Card animations are held while the page is hidden.
