@@ -449,7 +449,8 @@ async function runScriptPass(char:character|groupChat|simpleCharacterArgument, d
 
     if(mode === 'editdisplay' && (!subject || subject.resolve()?.chat === getCurrentChat())){
         const currentChar = getCurrentCharacter()
-        if(currentChar.type !== 'group'){
+        // No character selected (Home, Utility, Hybrid): there is no display trigger to run.
+        if(currentChar && currentChar.type !== 'group'){
             try{
                 const perf = performance.now()
                 const d = await runTrigger(currentChar, 'display', {
