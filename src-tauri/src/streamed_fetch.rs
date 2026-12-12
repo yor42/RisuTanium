@@ -752,7 +752,7 @@ fn header_map_to_json(header_map: &HeaderMap) -> Value {
     for (key, value) in header_map {
         map.insert(
             key.as_str().to_string(),
-            String::from_utf8_lossy(value.as_bytes()).into_owned(),
+            value.as_bytes().iter().map(|&b| b as char).collect::<String>(),
         );
     }
     json!(map)
@@ -1055,6 +1055,19 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc;
     use std::thread;
+
+    #[test]
+    fn response_header_bytes_decode_as_latin_1_never_above_u00ff() {
+        let mut map = HeaderMap::new();
+        map.insert(
+            HeaderName::from_static("x-note"),
+            HeaderValue::from_bytes(&[b'a', 0xE9, 0xFF, b'z']).unwrap(),
+        );
+        let json = header_map_to_json(&map);
+        let value = json["x-note"].as_str().unwrap();
+        assert_eq!(value, "a\u{E9}\u{FF}z");
+        assert!(value.chars().all(|c| (c as u32) <= 0xFF));
+    }
 
     fn bind_stub() -> (TcpListener, u16) {
         for port in 6330..=6399u16 {
