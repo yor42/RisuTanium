@@ -2,7 +2,7 @@
 // acknowledgement, so one piece is in flight; the worker feeds each to an incremental SHA-256 and answers the
 // digest when the asset ends. Nothing here touches a store.
 
-import { Sha256 } from '../../assetHash'
+import { Sha256 } from '../../sha256Core'
 
 export type HashWorkerRequest =
     | { t: 'begin', id: number }
