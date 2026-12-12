@@ -19,22 +19,16 @@ Instrument inventory: `%TEMP%\risu-binbatch\inv1-report.md` (investigator dispat
 | #1941 | `observe({beforeCommit})` hold or `holdAcks(true)`, HOME key hide, `stageStatus()` polling | Note 9 |
 | #1922 | UI export of a synthetic library to a real document, `takeExportWriteStats` phase notes (`risu-measure-import`=on), `pss-sampler.ps1`, `adbg pick` for the SAF save button | Note 9 |
 
-## Progress (2026-12-13)
+## Progress (2026-12-13, final)
 
 - [x] Audit and dedupe
-- [x] #1928 measured on PC with the real encoder; closes (MC-11401), and #1967 is filed for memo coverage
-- [x] Note 9 run 1: D23 (#1923 basis) and D41 (#1941 closes, MC-11400)
-- [x] #1923 built: PR #1974 (Tier 2, Gate 1 and Gate 2 [EDITORIAL], D1 and D2 pass on device, CI green), handed to lane A (MC-11402)
-- [x] Note 9 runs 3 and 4: D22 export (`.bin` and `.rtb`, dd ceiling)
-- [x] #1922: the maintainer chose to build it (MC-11403)
-- [x] #1696: closes as answered (MC-11404)
-- [x] Findings: `Agents/Findings-2026-12-13-binbatch-binary-stage.md`
-- [ ] Findings PR from `claude/binbatch` (closes #1941, #1928 and #1696), then one message to lane A
-- [ ] #1922 stage, in its own worktree and branch (`claude/binbatch-1922`) and its own PR
+- [x] #1928 closed (MC-11401); memo coverage filed as #1967
+- [x] #1941 closed (MC-11400)
+- [x] #1923 merged as PR #1974 (MC-11402)
+- [x] #1696 closed as answered (MC-11404)
+- [x] Findings PR #1981 merged
+- [x] #1922: the `.rtb` time split measured on a Note 9 (run 6). Closes with no change (MC-11405, superseding MC-11403). The native `.rtb` asset route is filed as #1985, measure first.
 
-## Next stage: #1922 (staged `.rtb` export appends)
+## Next stage
 
-- **Mechanism.** `.rtb` export opens a `LocalWriter`; on Tauri this is `TauriWriter` (`src/ts/exportWriters.ts`). Every chunk goes as base64 through `export_append_b64` (`src-tauri/src/export_append.rs`, 4 MiB chunks) to a `content://` document. The `.bin` Android export already writes its assets through the native exporter (`nativeExportStart` in `src/ts/drive/backuplocal.ts`) and is out of scope.
-- **Measure first (MC-11403).** Before the fix, split the `.rtb` time between append and encode, either with writer stats for `.rtb` or with a measure-only export bench (inv1-report Q1). Re-run D22 `.rtb` on a Note 9 with the steps that worked in run 4 (Menu, Settings, Backup & Files, Save RisuTanium Backup (.rtb), YES).
-- **Gates.** Tier 2 on a critical contract (the export write path): designer plan, Gate 1 with a senior-advisor challenge, Gate 2 with opus-reviewer. One PR.
-- **Device harness.** `%TEMP%\risu-binbatch\device\scripts` (`run-d22.ps1`). The library is `%TEMP%\risu-binbatch\device\run2\d22\lib.bin`; import it with `restore-inpage.mjs` on a release build.
+None in this batch. #1985 and #1967 are separate tickets, each for its own session. For #1985, the D22 harness and the IPC timer are in `%TEMP%\risu-binbatch\device\scripts` (`run-d22.ps1`, `d22-ui-body.js` and `d22-final-body.js`). The library is `%TEMP%\risu-binbatch\device\run2\d22\lib.bin`, imported with `restore-inpage.mjs` on a release build. The working `.rtb` steps are Menu, Settings, Backup & Files, Save RisuTanium Backup (.rtb), YES. These are scratch files: copy them into the ticket's own scratch folder before the container or TEMP is cleaned.

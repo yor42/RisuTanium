@@ -23,3 +23,9 @@ MC-11402 (#1923, the 256 KiB floor) is in `Agents/mc/1923.md` on the #1923 PR.
 - Tag: decisions (AskUserQuestion answer in the binbatch batch session). Date: 2026-12-13. Related: #1696, #1708, #1709, #1924.
 
 **What the maintainer chose (label verbatim).** "Close with evidence (Recommended)". The spike's D2/D3 questions are answered: PR #1708 merged the spike dark, #1709 shipped the staged routes S2 to S6 in release builds (MC-10283), and the S6 audit (PR #1924) left only picker exports (#1922) and sub-1 MiB writes (#1923) unstaged; both are now handled in their own tickets.
+
+### MC-11405 — #1922 closes on the measured split; a native .rtb asset route is filed as #1985, 2026-12-13
+
+- Tag: decisions (AskUserQuestion answer in the binbatch batch session). Date: 2026-12-13. Related: #1922, #1985, MC-11403 (superseded by this entry).
+
+**What the maintainer chose (label verbatim).** "Close, file native .rtb ticket (Recommended)". The page-side IPC timer on the Note 9 split the `.rtb` export of the synthetic 500-character library (about 45.5 s without the picker, n=2). The 111 `export_append_b64` calls took 20.6 to 21.0 s (median 174 ms per 3.2 MiB). About 21 s of page work ran between them, overlapping `get_assets_batch` (about 12 s of waits) and `read_store2_units` (about 7.5 s). Staging the appends alone would bring the export to roughly 31 to 38 s, not the 15 to 20 s that MC-11403 was decided on. No staged export commit is built. #1985 (measure first) proposes a native asset route for `.rtb`, like the one `.bin` already has (420 MiB in about 25 s), which would take both the reads and the appends off the WebView.
