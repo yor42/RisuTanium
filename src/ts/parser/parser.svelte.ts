@@ -1,8 +1,7 @@
 import DOMPurify from 'dompurify';
 import type { Config, ElementHook, UponSanitizeAttributeHook, UponSanitizeElementHook } from 'dompurify';
-import markdownit from 'markdown-it'
+import type markdownit from 'markdown-it'
 import { replaceThoughtsBlocks } from './thoughts';
-import { sceneBreakPlugin } from './sceneBreak';
 import { appVer, getCurrentCharacter, getDatabase, type Database, type character, type customscript, type groupChat, type triggerscript } from '../storage/database.svelte';
 import { DBState, selIdState } from '../stores.svelte';
 import { aiWatermarkingLawApplies, getFileSrc } from '../globalApi.svelte';
@@ -14,22 +13,18 @@ import { isTauri, isNodeServer } from "src/ts/platform"
 import { getChatVar, setChatVar, getGlobalChatVar } from './chatVar.svelte';
 import { processScriptFull } from '../process/scripts';
 import { get } from 'svelte/store';
-import css, { type CssAtRuleAST } from '@adobe/css-tools'
 import { selectedCharID } from '../stores.svelte';
 import { calcString } from '../process/infunctions';
 import { memberRecord } from '../process/groupMembers';
 import { findCharacterbyId, getPersonaPrompt, getUserIcon, getUserName, pickHashRand, replaceAsync} from '../util';
 import { getInlayRender } from '../process/files/inlays';
 import { getModuleAssets, getModuleLorebooks, getModules } from '../process/modules';
-import hljs from 'highlight.js/lib/core'
 import 'highlight.js/styles/atom-one-dark.min.css'
 import { language } from 'src/lang';
-import katex from 'katex'
 import 'katex/dist/katex.min.css'
 import { getModelInfo } from '../model/modellist';
 import { registerCBS, type matcherArg, type PromptView, type RegisterCallback } from '../cbs';
 import type { RunSubject } from '../process/chatOrigin';
-import cssSelectorParser from 'postcss-selector-parser'
 import { escapeHtmlText } from '../htmlEscape'
 import { formatMiB } from '../drive/backupUpstreamSizes'
 import { registerGuiReloadHook } from '../guiReloadHooks'
@@ -40,71 +35,19 @@ import { memoVerifyEnabled, noteMemoMismatch, noteSanitize, noteSanitizeSupersed
 import { noteSanitizeMemoImpureSkip, sanitizeMemoLookup, sanitizeMemoStore } from './sanitizeMemo'
 import { cbsCallerOf, noteCbsParse } from '../process/chatPhaseRing'
 import { dateTimeFormat } from './dateTimeFormat'
+import { ensureRenderer, loadedRenderer, rendererFailure, rendererVersion, RendererNotReadyError, type RendererModule } from './rendererChunk.svelte'
 
-const markdownItOptions = {
-    html: true,
-    breaks: true,
-    linkify: false,
-    typographer: true,
-    quotes: '\u{E9b0}\u{E9b1}\u{E9b2}\u{E9b3}', //placeholder characters to convert to real quotes
+/** The loaded renderer stack. Throws before any markup is built when the stack is not loaded. */
+function requireRenderer(): RendererModule {
+    const renderer = loadedRenderer()
+    if(renderer === null){
+        throw new RendererNotReadyError()
+    }
+    return renderer
 }
 
-interface MarkdownRenderers {
-    md: markdownit
-    mdHighlight: markdownit
-    mdLiteral: markdownit
-}
-
-let markdownRenderers: MarkdownRenderers | undefined
-
-/** Built on first use, not at import: constructing and configuring the three instances stays out of cold start. */
-function getMarkdownRenderers(): MarkdownRenderers {
-    if(markdownRenderers){
-        return markdownRenderers
-    }
-    const md = markdownit(markdownItOptions)
-    const mdHighlight = markdownit(markdownItOptions)
-
-    // Renders text that is not markup: html:false makes markdown-it escape `<`, and
-    // the entity rule is off so `&name;` stays text.
-    const mdLiteral = markdownit({ ...markdownItOptions, html: false })
-
-    md.disable(['code'])
-    mdHighlight.disable(['code'])
-    mdLiteral.disable(['code', 'entity'])
-
-    md.use(sceneBreakPlugin)
-    mdHighlight.use(sceneBreakPlugin)
-    mdLiteral.use(sceneBreakPlugin)
-
-    // The DOM translator uses the break element itself as the line boundary.
-    for (const renderer of [md.renderer, mdHighlight.renderer]) {
-        for (const name of ['softbreak', 'hardbreak'] as const) {
-            const renderBreak = renderer.rules[name]!
-            renderer.rules[name] = (tokens, index, options, env, self) => {
-                const html = renderBreak(tokens, index, options, env, self)
-                return env.omitMarkdownBreakNewline ? html.replace(/\n$/, '') : html
-            }
-        }
-    }
-
-    // A fenced block with a language becomes a marker-delimited span when the render carries
-    // a capture; renderHighlightableMarkdown turns each span into its final block. The language
-    // is read the way markdown-it reads it and is kept in the capture, never in the markup.
-    const defaultFence = mdHighlight.renderer.rules.fence!
-    mdHighlight.renderer.rules.fence = (tokens, index, options, env, self) => {
-        const token = tokens[index]
-        const info = token.info ? mdHighlight.utils.unescapeAll(token.info).trim() : ''
-        const lang = info ? info.split(/(\s+)/g)[0] : ''
-        const capture: FenceCapture | undefined = env?.fenceCapture
-        if(!capture || !lang){
-            return defaultFence(tokens, index, options, env, self)
-        }
-        const captured = capture.langs.push(lang) - 1
-        return fenceStartMarker(capture.nonce, captured) + token.content + fenceEndMarker(capture.nonce, captured) + '\n'
-    }
-    markdownRenderers = { md, mdHighlight, mdLiteral }
-    return markdownRenderers
+function getMarkdownRenderers() {
+    return requireRenderer().renderers(fenceMarkers)
 }
 
 type Purifier = typeof DOMPurify
@@ -268,6 +211,8 @@ export function risuEscape(text:string){
 }
 
 function renderMarkdown(md:markdownit, data:string, { literalText = false, forTranslation = false, fenceCapture = undefined as FenceCapture | undefined } = {}){
+    // Resolved before any span is rendered: a missing stack must not read as a KaTeX failure below.
+    const renderer = requireRenderer()
     let quotes = ['“', '”', '‘', '’']
     if(DBState.db?.customQuotes){
         quotes = DBState.db.customQuotesData ?? quotes
@@ -289,11 +234,7 @@ function renderMarkdown(md:markdownit, data:string, { literalText = false, forTr
                 .replace(/\uE9b9/gu, '}')
                 .replace(/\uE9ba/gu, '(')
                 .replace(/\uE9bb/gu, ')')
-            const rendered = katex.renderToString(content, {
-                displayMode: false,
-                throwOnError: true,
-                output: 'mathml'
-            })
+            const rendered = renderer.renderKatexMathml(content)
             if(literalText){
                 mathResults.push({ match, mathml: rendered })
                 return '\uE9C0' + (mathResults.length - 1) + '\uE9C1'
@@ -372,196 +313,10 @@ function fenceEndMarker(nonce:string, index:number){
     return `</risu-fence-end:${nonce}:${index}>`
 }
 
-// Returns the final markup for one code block. Every path escapes `code`: a
-// language that cannot be used, a module that fails to load and a highlight
-// error all give the plain escaped block, never the raw body.
-async function highlightBlock(rawLang:string, code:string):Promise<string>{
-    const plainBlock = () => `<pre><code>${getMarkdownRenderers().md.utils.escapeHtml(code)}</code></pre>`
-    try {
-        if(!/^[A-Za-z0-9_+#.-]+$/.test(rawLang)){
-            return plainBlock()
-        }
-        let lang = rawLang
-        //import language if not already loaded
-        //we do not refactor this to a function because we want to keep vite to only import the languages that are needed
-        let languageModule: typeof import('highlight.js/lib/languages/*')|null = null
-        let fileExt = ''
+const fenceMarkers = { start: fenceStartMarker, end: fenceEndMarker }
 
-        switch(lang){
-            case 'bash':{
-                fileExt = 'sh'
-                lang = 'bash'
-                if(!hljs.getLanguage('bash')){
-                    languageModule = await import('highlight.js/lib/languages/bash')
-                }
-                break
-            }
-            case 'c':
-            case 'cpp':{
-                fileExt = lang
-                lang = 'cpp'
-                if(!hljs.getLanguage('cpp')){
-                    languageModule = await import('highlight.js/lib/languages/cpp')
-                }
-                break
-            }
-            case 'cs':
-            case 'csharp':{
-                fileExt = 'cs'
-                lang = 'csharp'
-                if(!hljs.getLanguage('csharp')){
-                    languageModule = await import('highlight.js/lib/languages/csharp')
-                }
-                break
-            }
-            case 'css':{
-                fileExt = 'css'
-                lang = 'css'
-                if(!hljs.getLanguage('css')){
-                    languageModule = await import('highlight.js/lib/languages/css')
-                }
-                break
-            }
-            case 'dart':{
-                fileExt = 'dart'
-                lang = 'dart'
-                if(!hljs.getLanguage('dart')){
-                    languageModule = await import('highlight.js/lib/languages/dart')
-                }
-                break
-            }
-            case 'html':
-            case 'svg':
-            case 'xml':{
-                fileExt = lang
-                lang = 'xml'
-                if(!hljs.getLanguage('xml')){
-                    languageModule = await import('highlight.js/lib/languages/xml')
-                }
-                break
-            }
-            case 'java':{
-                fileExt = 'java'
-                lang = 'java'
-                if(!hljs.getLanguage('java')){
-                    languageModule = await import('highlight.js/lib/languages/java')
-                }
-                break
-            }
-            case 'js':
-            case 'jsx':
-            case 'javascript':{
-                fileExt = 'js'
-                lang = 'javascript'
-                if(!hljs.getLanguage('javascript')){
-                    languageModule = await import('highlight.js/lib/languages/javascript')
-                }
-                break
-            }
-            case 'json':{
-                fileExt = 'json'
-                lang = 'json'
-                if(!hljs.getLanguage('json')){
-                    languageModule = await import('highlight.js/lib/languages/json')
-                }
-                break
-            }
-            case 'lua':{
-                fileExt = 'lua'
-                lang = 'lua'
-                if(!hljs.getLanguage('lua')){
-                    languageModule = await import('highlight.js/lib/languages/lua')
-                }
-                break
-            }
-            case 'markdown':
-            case 'md':{
-                fileExt = 'md'
-                lang = 'markdown'
-                if(!hljs.getLanguage('markdown')){
-                    languageModule = await import('highlight.js/lib/languages/markdown')
-                }
-                break
-            }
-            case 'py':
-            case 'python':{
-                fileExt = 'py'
-                lang = 'python'
-                if(!hljs.getLanguage('python')){
-                    languageModule = await import('highlight.js/lib/languages/python')
-                }
-                break
-            }
-            case 'rust':{
-                fileExt = 'rs'
-                lang = 'rust'
-                if(!hljs.getLanguage('rust')){
-                    languageModule = await import('highlight.js/lib/languages/rust')
-                }
-                break
-            }
-            case 'shell':{
-                fileExt = 'sh'
-                lang = 'shell'
-                if(!hljs.getLanguage('shell')){
-                    languageModule = await import('highlight.js/lib/languages/shell')
-                }
-                break
-            }
-            case 'ts':
-            case 'tsx':
-            case 'typescript':{
-                fileExt = 'ts'
-                lang = 'typescript'
-                if(!hljs.getLanguage('typescript')){
-                    languageModule = await import('highlight.js/lib/languages/typescript')
-                }
-                break
-            }
-            case 'txt':
-            case 'vtt':{
-                fileExt = lang
-                lang = 'plaintext'
-                if(!hljs.getLanguage('plaintext')){
-                    languageModule = await import('highlight.js/lib/languages/plaintext')
-                }
-                break
-            }
-            case 'yaml':{
-                fileExt = 'yml'
-                lang = 'yaml'
-                if(!hljs.getLanguage('yaml')){
-                    languageModule = await import('highlight.js/lib/languages/yaml')
-                }
-                break
-            }
-            case 'risuerror':{
-                lang = 'error'
-                fileExt = 'error'
-                break
-            }
-            default:{
-                lang = 'none'
-                fileExt = 'none'
-            }
-        }
-        if(languageModule){
-            hljs.registerLanguage(lang, languageModule.default)
-        }
-        if(lang === 'none'){
-            return plainBlock()
-        }
-        if(lang === 'error'){
-            return `<div class="risu-error"><h1>${language.error}</h1>${getMarkdownRenderers().md.utils.escapeHtml(code)}</div>`
-        }
-        const highlighted = hljs.highlight(code, {
-            language: lang,
-            ignoreIllegals: true
-        }).value
-        return `<pre class="hljs" x-hl-lang="${fileExt}"><code>${highlighted}</code></pre>`
-    } catch (error) {
-        return plainBlock()
-    }
+function highlightBlock(rawLang:string, code:string):Promise<string>{
+    return requireRenderer().highlightBlock(rawLang, code, getMarkdownRenderers().md.utils.escapeHtml)
 }
 
 async function renderHighlightableMarkdown(data:string, forTranslation = false) {
@@ -1106,6 +861,14 @@ export async function ParseMarkdown(
     // the asset and script passes before it keep their side effects.
     { forTranslation = false, isCurrent }: { forTranslation?: boolean, isCurrent?: () => boolean } = {},
 ) {
+    // A failed load is final for this page life: no script pass runs for a row that can never render.
+    const unavailable = rendererFailure()
+    if(unavailable !== null){
+        throw unavailable
+    }
+    // Started now and awaited only before the style encoding, so the passes below run when they do with a loaded stack.
+    const pendingRenderer = loadedRenderer() === null ? ensureRenderer() : null
+    pendingRenderer?.catch(() => {})
     let firstParsed = ''
     const additionalAssetMode = (mode === 'back') ? 'back' : 'normal'
     let char = (typeof(charArg) === 'string') ? (findCharacterbyId(charArg)) : (charArg)
@@ -1130,6 +893,10 @@ export async function ParseMarkdown(
     data = await parseInlayAssets(data ?? '')
 
     data = parseThoughtsAndTools(data)
+
+    if(pendingRenderer !== null){
+        await pendingRenderer
+    }
 
     data = encodeStyle(data)
     if(mode === 'normal' || mode === 'notrim'){
@@ -1200,6 +967,13 @@ export function trimMarkdown(data:string, opts?: {
     const previousPurity = sanitizePurity
     let memoHit = false
     try{
+        // A style body is decoded by the renderer stack: without it nothing is emitted and nothing is memoized. The read
+        // of the version makes a reactive caller re-run once the stack has loaded.
+        if(typeof data === 'string' && data.includes('<risu-style') && loadedRenderer() === null){
+            rendererVersion()
+            ensureRenderer().catch(() => {})
+            return ''
+        }
         if(opts?.memo === true){
             const hideAll = !!DBState.db?.hideAllImages
             if(typeof data === 'string' && data !== ''){
@@ -1379,6 +1153,9 @@ export function addMetadataToElement(data:string, modelShortName:string){
 }
 
 export async function postTranslationParse(data:string){
+    if(loadedRenderer() === null){
+        await ensureRenderer()
+    }
     let lines = data.split('\n')
 
     for(let i=0;i<lines.length;i++){
@@ -1421,42 +1198,6 @@ function encodeStyle(txt:string){
     })
 }
 
-// The processor keeps no state between runs, so one instance serves every selector.
-const styleSelectorProcessor = cssSelectorParser((root) => {
-    root.walkClasses((classes) => {
-        if(classes.type === 'class' && !classes.value.startsWith('x-risu-')){
-            classes.value = 'x-risu-' + classes.value
-        }
-    })
-})
-
-function decodeStyleRule(rule:CssAtRuleAST){
-    if(rule.type === 'rule'){
-        if(rule.selectors){
-            for(let i=0;i<rule.selectors.length;i++){
-                let slt:string = rule.selectors[i]
-                if(slt){
-
-                    slt = styleSelectorProcessor.processSync(slt)
-
-                    rule.selectors[i] = ".chattext " + slt
-                }
-            }
-        }
-    }
-    if(rule.type === 'media' || rule.type === 'supports' || rule.type === 'document' || rule.type === 'host' || rule.type === 'container' ){
-        for(let i=0;i<rule.rules.length;i++){
-            rule.rules[i] = decodeStyleRule(rule.rules[i])
-        }
-    }
-    if(rule.type === 'import'){
-       if(rule.import.startsWith('data:')){
-            rule.import = 'data:,'
-       }
-    }
-    return rule
-}
-
 export const STYLE_MEMO_MAX = 32
 export const STYLE_MEMO_MAX_KEY = 32768
 // Post-CBS style text to its scoped CSS. Only successful decodes are stored, so a parse failure is retried and
@@ -1470,6 +1211,8 @@ const styleDecodeMemo = new Map<string, string>()
  * takes its place.
  */
 function decodeStyleContent(hexText:string):{css?:string, fallback?:string}{
+    // Outside the try: a missing stack is not a CSS error and must not become the fallback text.
+    const renderer = requireRenderer()
     try {
         let text = Buffer.from(hexText, 'hex').toString('utf-8')
         // The sanitize memo stores only a body CBS leaves unchanged: `isCbsIdentityText` is the check `risuChatParser`
@@ -1483,18 +1226,7 @@ function decodeStyleContent(hexText:string):{css?:string, fallback?:string}{
         if(memoized !== undefined){
             return { css: memoized }
         }
-        const ast = css.parse(text)
-        const rules = ast?.stylesheet?.rules
-        if(rules){
-            for(let i=0;i<rules.length;i++){
-                rules[i] = decodeStyleRule(rules[i])
-            }
-            ast.stylesheet.rules = rules
-        }
-        const decoded = css.stringify(ast, {
-            indent: '',
-            compress: true,
-        })
+        const decoded = renderer.scopeStyleSheet(text)
         if(text.length <= STYLE_MEMO_MAX_KEY){
             if(styleDecodeMemo.size >= STYLE_MEMO_MAX){
                 const oldest = styleDecodeMemo.keys().next()
@@ -2382,6 +2114,7 @@ export function risuChatParser(da:string, arg:{
 }
 
 export function applyMarkdownToNode(node: Node) {
+    requireRenderer()
     if (node.nodeType === Node.TEXT_NODE) {
         const text = node.textContent;
         if (text) {

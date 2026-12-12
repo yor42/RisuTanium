@@ -6,7 +6,7 @@
  */
 import { flushSync, mount, unmount } from 'svelte'
 import { writable } from 'svelte/store'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { beforeAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Chat, Database, character } from 'src/ts/storage/database.svelte'
 
 const h = vi.hoisted(() => ({
@@ -153,6 +153,7 @@ vi.mock('src/lang', async () => {
 
 import { DBState, selectedCharID } from 'src/ts/stores.svelte'
 import { createBlankChar } from 'src/ts/characters'
+import { ensureRenderer } from 'src/ts/parser/rendererChunk.svelte'
 import { loadPreviewEngine, setPreviewEngineForTests, type PreviewEngine } from 'src/ts/studio/longText/previewEngineService'
 import LongTextPreview, { type PreviewSourceInput, type PreviewValues } from './LongTextPreview.svelte'
 
@@ -282,6 +283,10 @@ function assertSanitised(host: HTMLElement): void {
 }
 
 const MIXED = '**hi** {{char}} <img src="https://x.invalid/a.png" id="i" class="c" style="color:red">'
+
+beforeAll(async () => {
+  await ensureRenderer()
+})
 
 describe('E2-C2 the output is the sanitised preview HTML only', () => {
     test('markup stays, the sample name is filled, no media, id, class or style survives, the media count is shown', async () => {

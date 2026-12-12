@@ -19,6 +19,7 @@ import { createModuleFailureMemory, ensureCurrentModules } from "../process/modu
 import { hasModuleStubs } from "../process/moduleRefList"
 import type { OpenAIChat } from "../process/index.svelte"
 import { applyMarkdownToNode, risuChatParser, type simpleCharacterArgument } from "../parser/parser.svelte"
+import { ensureRenderer, loadedRenderer } from "../parser/rendererChunk.svelte"
 import { selectedCharID } from "../stores.svelte"
 import { getModuleRegexScripts } from "../process/modules"
 import { getNodetextToSentence, sleep } from "../util"
@@ -430,6 +431,10 @@ async function translateHTMLUntracked(html: string, reverse:boolean, charArg:sim
         }
  
         return applyEdittransRegex(await bergamotTranslate(html, from, to, true), charArg, alwaysExistChar, chatID)
+    }
+    // The DOM walk renders markdown into text nodes; the stack is awaited before any node is written.
+    if(loadedRenderer() === null){
+        await ensureRenderer()
     }
     const dom = new DOMParser().parseFromString(html, 'text/html');
     console.log(html)

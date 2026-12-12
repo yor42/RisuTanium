@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { writable } from 'svelte/store'
-import { describe, expect, test, vi } from 'vitest'
+import { beforeAll, describe, expect, test, vi } from 'vitest'
 
 // The identity flag stands in for a sanitiser that returns its input; the falsification row turns it on.
 const mutant = vi.hoisted(() => ({ identity: false }))
@@ -34,6 +34,7 @@ vi.mock('katex', async () => await vi.importActual<typeof import('katex')>('kate
 
 // The parser is imported first so that its four global DOMPurify hooks are registered before any strict call.
 import { parseMarkdownSafe } from 'src/ts/parser/parser.svelte'
+import { ensureRenderer } from 'src/ts/parser/rendererChunk.svelte'
 import * as real from './previewSanitize'
 
 const strict = (raw: string): real.PreviewHtml => mutant.identity ? { html: raw, mediaRemoved: 0 } : real.strictPreviewHtml(raw)
@@ -79,6 +80,10 @@ function assertCorpusIsStrict(sanitise: (raw: string) => real.PreviewHtml): void
     expect(elements.flatMap((e) => Array.from(e.attributes).map((a) => a.name))).toEqual([])
     expect(doc.body.textContent).toBe('DTLBG')
 }
+
+beforeAll(async () => {
+  await ensureRenderer()
+})
 
 describe('E2-S1 strictPreviewHtml, called directly', () => {
     test('the whole corpus leaves no banned element or attribute and keeps the text', () => {

@@ -17,6 +17,7 @@ import { firstMessageOf } from "./process/firstMessage";
 import { ensureCurrentModulesOrAlert, ensureModulesOrAlert } from "./process/moduleEnsure";
 import { hasModuleStubs, unloadedModulesOf } from "./process/moduleRefList";
 import { parseMarkdownSafe, sanitizeMarkdownSafe } from "./parser/parser.svelte";
+import { ensureRenderer } from "./parser/rendererChunk.svelte";
 import { translateHTML } from "./translator/translator";
 import { importCharacter, type ImportReport } from "./characterCards";
 import { PngChunk } from "./pngChunk";
@@ -481,6 +482,13 @@ export async function exportChat(chat:Chat){
                 return
             }
             anonymous = personaAnswer === '1'
+            // The markdown render of these modes needs the renderer stack. The owner and chat checks below run after this
+            // wait; a failed load was already reported and writes no file.
+            try {
+                await ensureRenderer()
+            } catch (error) {
+                return
+            }
         }
         const db = DBState.db
         if(db.characters[selectedID] !== owner || !owner.chats.includes(chat)){

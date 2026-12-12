@@ -10,9 +10,10 @@
  * the first offender was removed. Any test that asserts what a DOMPurify-backed
  * sanitizer removes belongs in a jsdom file.
  */
-import { describe, it, expect, vi } from 'vitest'
+import { beforeAll, describe, it, expect, vi } from 'vitest'
 import { writable } from 'svelte/store'
 import { trimMarkdown, parseMarkdownSafe } from '../parser.svelte'
+import { ensureRenderer } from '../rendererChunk.svelte'
 
 //#region module mocks
 
@@ -82,6 +83,10 @@ const expectNoOffenders = (html: string) => {
   expect(html).not.toContain('javascript:')
   expect(html).not.toMatch(/alert\(/)
 }
+
+beforeAll(async () => {
+  await ensureRenderer()
+})
 
 describe('trimMarkdown removes every offender in one input', () => {
   it('removes all scripts, handler attributes and javascript: URLs, keeping the allowed content', () => {
