@@ -1325,6 +1325,9 @@ describe('tooltips', () => {
         const t = await mountSidebar()
         type TippyHost = HTMLElement & { _tippy?: { show(): void; state: { isVisible: boolean }; props: { touch: unknown } } }
         const avatar = charRow(t, 'A').querySelector<TippyHost>('[data-rail-entry]')!
+        // The tooltip is built on the first hover, not at mount.
+        expect(avatar._tippy).toBeUndefined()
+        avatar.dispatchEvent(new MouseEvent('mouseenter'))
         expect(avatar._tippy).toBeDefined()
         expect(avatar._tippy!.props.touch).toBe(false)
         await startMouseDrag(charRow(t, 'B'))

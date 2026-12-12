@@ -62,13 +62,20 @@
         }
     })
 
-    // The compact grid fits its columns to the host's width, measured on mount and on every window resize. Its host only
-    // changes width with the window, and no ResizeObserver is created for it.
+    // The compact grid fits its columns to the host's width. Where ResizeObserver exists the width is read from the
+    // observer's callback, which runs after layout, so mounting never forces a synchronous layout of the page around
+    // it, and the observer also covers window resizes. Without ResizeObserver the width is read at mount and on every
+    // window resize.
     $effect(() => {
         const element = host
         if (variant !== 'compact' || !element) return
         const measure = () => {
             width = element.clientWidth
+        }
+        if (typeof ResizeObserver === 'function') {
+            const observer = new ResizeObserver(measure)
+            observer.observe(element)
+            return () => observer.disconnect()
         }
         measure()
         window.addEventListener('resize', measure)

@@ -140,6 +140,18 @@ vi.mock(import('src/ts/alert'), async (importOriginal) => ({
     alertInput: vi.fn(async () => ''),
 }))
 
+// The rail builds its row list once per run of its rows effect; the counter shows how many runs a mount takes.
+const rowBuilds = vi.hoisted(() => ({ count: 0 }))
+vi.mock('./sidebarOrder', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('./sidebarOrder')>()
+    return {
+        ...actual,
+        listRows: (...args: Parameters<typeof actual.listRows>) => {
+            rowBuilds.count++
+            return actual.listRows(...args)
+        },
+    }
+})
 
 import { DBState, selectedCharID } from '../../ts/stores.svelte'
 import Sidebar from './Sidebar.svelte'
@@ -610,5 +622,19 @@ describe('storage and the database', () => {
 
         expect($state.snapshot(DBState.db)).toEqual(before)
         expect(checkCharOrderSpy).not.toHaveBeenCalled()
+    })
+})
+
+describe('rows effect runs', () => {
+    test('(R) one mount builds the row list once, and a changed order builds it once more', async () => {
+        rowBuilds.count = 0
+        await mountRail(ids(5))
+        expect(rowBuilds.count).toBe(1)
+        expect(root.querySelectorAll('[data-rail-entry]').length).toBeGreaterThan(0)
+
+        DBState.db.characterOrder = ids(5).reverse()
+        await settle()
+        expect(rowBuilds.count).toBe(2)
+        expect(charRow(root, 'c4')).toBeTruthy()
     })
 })

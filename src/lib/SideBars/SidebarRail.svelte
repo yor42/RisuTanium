@@ -147,10 +147,12 @@
         });
       }
     }
-    if (!isEqual(charImages, newCharImages)) {
+    // The previous list is compared untracked: the effect depends on its inputs only, never on the
+    // list it writes, so one change builds the rows once.
+    if (!isEqual(untrack(() => charImages), newCharImages)) {
       charImages = newCharImages;
     }
-    if(IconRounded !== DBState.db.roundIcons){
+    if(untrack(() => IconRounded) !== DBState.db.roundIcons){
       IconRounded = DBState.db.roundIcons
     }
     // The rows exist from here on (also when there are none): the remembered scroll can be placed.

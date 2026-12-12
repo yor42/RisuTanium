@@ -156,3 +156,94 @@ describe('how the grid depends on statics', () => {
         expect(vi.getTimerCount()).toBe(before)
     })
 })
+
+describe('how the compact grid measures its width', () => {
+    const widthOf = { value: 0 }
+    const reads = { count: 0 }
+    let observers: FakeObserver[] = []
+
+    class FakeObserver {
+        disconnected = false
+        constructor(readonly callback: () => void) {
+            observers.push(this)
+        }
+        observe(): void {}
+        unobserve(): void {}
+        disconnect(): void {
+            this.disconnected = true
+        }
+    }
+
+    const columns = (root: HTMLElement) => root.querySelectorAll('.cells > .cell').length / 7
+
+    beforeEach(() => {
+        observers = []
+        reads.count = 0
+        widthOf.value = 230
+        Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+            configurable: true,
+            get() {
+                reads.count++
+                return widthOf.value
+            },
+        })
+    })
+
+    afterEach(() => {
+        Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth')
+        vi.unstubAllGlobals()
+    })
+
+    test('(R) with a ResizeObserver the mount reads no width, and the columns follow the width the observer reports', () => {
+        vi.stubGlobal('ResizeObserver', FakeObserver)
+        setStatics({})
+        const root = render('compact')
+        expect(reads.count).toBe(0)
+        expect(observers).toHaveLength(1)
+        expect(columns(root)).toBe(20)
+
+        observers[0].callback()
+        flushSync()
+        expect(reads.count).toBe(1)
+        expect(columns(root)).toBe(14)
+
+        widthOf.value = 135
+        observers[0].callback()
+        flushSync()
+        expect(columns(root)).toBe(7)
+    })
+
+    test('with a ResizeObserver a window resize alone changes nothing, and the observer is disconnected on destroy', async () => {
+        vi.stubGlobal('ResizeObserver', FakeObserver)
+        setStatics({})
+        const root = render('compact')
+        observers[0].callback()
+        flushSync()
+        widthOf.value = 135
+        window.dispatchEvent(new Event('resize'))
+        flushSync()
+        expect(columns(root)).toBe(14)
+
+        await unmount(mounted.pop()!)
+        expect(observers[0].disconnected).toBe(true)
+    })
+
+    test('(G) without a ResizeObserver the width is read at mount and on every window resize', () => {
+        vi.stubGlobal('ResizeObserver', undefined)
+        setStatics({})
+        const root = render('compact')
+        expect(columns(root)).toBe(14)
+
+        widthOf.value = 135
+        window.dispatchEvent(new Event('resize'))
+        flushSync()
+        expect(columns(root)).toBe(7)
+    })
+
+    test('the full grid creates no observer', () => {
+        vi.stubGlobal('ResizeObserver', FakeObserver)
+        setStatics({})
+        render('full')
+        expect(observers).toHaveLength(0)
+    })
+})
