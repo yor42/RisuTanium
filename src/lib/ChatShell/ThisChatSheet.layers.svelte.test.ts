@@ -14,7 +14,7 @@ vi.mock('../../ts/stores.svelte', async () => {
     const chat = (id: string, name: string) => ({ id, name, note: '', localLore: [], message: [{ role: 'user', data: 'a', chatId: `${id}-1`, time: 1_000 }] })
     const DBState = $state({ db: {
         characters: [{ chaId: 'char-a', name: 'Ari', type: 'character', chatPage: 0, removedQuotes: true, creatorNotes: '', chats: [chat('c1', 'Harbour night'), chat('c2', 'Second')] }],
-        personas: [{ id: 'p1', name: 'Captain' }], selectedPersona: 0, username: 'User', sendWithEnter: true, jailbreak: '', jailbreakToggle: false,
+        personas: [{ id: 'p1', name: 'Captain' }], selectedPersona: 0, username: 'Captain', sendWithEnter: true, jailbreak: '', jailbreakToggle: false,
         supaModelType: 'none', hypav2: false, hypaV3: false, customPromptTemplateToggle: '', globalChatVariables: {},
     } })
     const selIdState = $state({ selId: 0 })
@@ -157,7 +157,8 @@ describe('S13 persona over the sheet', () => {
         await show()
         await openSheet()
         await openPersona()
-        const choice = Array.from(layers()[1].querySelectorAll<HTMLButtonElement>('[data-part="chat-sheet-item"]')).find((item) => item.textContent?.includes('Captain'))!
+        // The default row carries the same name while the persona in use is Captain, so the persona row is the last match.
+        const choice = Array.from(layers()[1].querySelectorAll<HTMLButtonElement>('[data-part="chat-sheet-item"]')).filter((item) => item.textContent?.includes('Captain')).at(-1)!
         choice.click()
         await settle()
         expect(layers()).toHaveLength(1)
