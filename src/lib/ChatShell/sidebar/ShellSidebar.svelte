@@ -1,6 +1,7 @@
 <script lang="ts">
     import { onDestroy, onMount, tick, untrack } from "svelte";
     import { afterFlush } from "../../../ts/afterFlush";
+    import { shownPersonaName } from "../../../ts/personaList";
     import { get } from "svelte/store";
     import { ChevronDownIcon, EllipsisIcon, HomeIcon, SettingsIcon } from "@lucide/svelte";
     import { language } from "src/lang";
@@ -284,7 +285,7 @@
         if (!persona.id) {
             persona.id = v4();
         }
-        return { id: persona.id, name: persona.name || language.settingsPage.unnamed };
+        return { id: persona.id, name: shownPersonaName(DBState.db, Number(bulkPersona)) || language.settingsPage.unnamed };
     }
 
     // One ask, and only when some picked chat is bound to a different persona; the count is those chats alone.
@@ -726,7 +727,7 @@
                     >
                         <option value="">{language.chatShellPersonaDefault}</option>
                         {#each DBState.db.personas ?? [] as persona, index (persona.id ?? index)}
-                            <option value={String(index)}>{persona.name || language.settingsPage.unnamed}</option>
+                            <option value={String(index)}>{shownPersonaName(DBState.db, index) || language.settingsPage.unnamed}</option>
                         {/each}
                     </select>
                     <button

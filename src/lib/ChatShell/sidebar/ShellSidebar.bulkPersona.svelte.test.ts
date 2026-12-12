@@ -242,6 +242,22 @@ describe('apply', () => {
         expect(status()).toContain(language.chatShellBulkPersonaDone(3, 'One'))
     })
 
+    // Regression reproducer (#1866): the selected persona is renamed on the mirror before Settings copies it into the entry.
+    test('#1866: the picker and the ask name the selected persona by the mirror after a Settings rename', async () => {
+        setup([chat('a'), chat('b', { bindedPersona: 'p2' })])
+        DBState.db.selectedPersona = 0
+        DBState.db.username = 'Renamed'
+        flushSync()
+        pickAll(['a', 'b'])
+        const options = Array.from(target.querySelectorAll<HTMLOptionElement>('option')).map((option) => option.textContent?.trim())
+        expect(options).toContain('Renamed')
+        expect(options).not.toContain('One')
+        choosePersona('0')
+        mocks.alertSelect.mockResolvedValue('1')
+        await apply()
+        expect(mocks.alertSelect.mock.calls[0][1]).toBe(language.chatShellBulkPersonaAsk(1, 'Renamed'))
+    })
+
     test('Keep existing binds only the unbound chats', async () => {
         setup([chat('a'), chat('b', { bindedPersona: 'p2' })])
         pickAll(['a', 'b'])

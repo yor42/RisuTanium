@@ -186,7 +186,7 @@ describe('persona, modules and hide names', () => {
     })
 
     test('a bound persona is named on the row', async () => {
-        install({ personas: [{ id: 'p1', name: 'Captain' }] }, {}, { bindedPersona: 'p1' })
+        install({ username: 'Captain', personas: [{ id: 'p1', name: 'Captain' }] }, {}, { bindedPersona: 'p1' })
         await show()
         expect(part('persona')!.textContent).toContain('Captain')
     })

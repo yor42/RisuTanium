@@ -5,6 +5,7 @@
     import { language } from '../../lang'
     import type { CharImageLookups } from '../../ts/media/charImageLookups'
     import { warnOnReject } from '../../ts/warnOnReject'
+    import { shownPersonaName } from '../../ts/personaList'
     import { openPersonaSettings } from '../UI/Home/homeEmptyActions'
     import ShellSheet from './ShellSheet.svelte'
 
@@ -96,7 +97,7 @@
         <div role="none" onkeydown={menuKey}>
             <button role="menuitemradio" data-part="chat-sheet-item" data-kind="button" data-sheet-initial={boundPersonaId === null ? '' : undefined} aria-checked={boundPersonaId === null} onclick={() => choose(null)}>{@render row(DBState.db.username, 'user', DBState.db.userIcon ?? '', boundPersonaId === null, true)}</button>
             {#each DBState.db.personas ?? [] as persona, index (persona.id)}
-                <button role="menuitemradio" data-part="chat-sheet-item" data-kind="button" data-sheet-initial={boundPersonaId === persona.id ? '' : undefined} aria-checked={boundPersonaId === persona.id} onclick={() => choose(persona.id)}>{@render row(persona.name, 'persona:' + index, persona.icon ?? '', boundPersonaId === persona.id, false)}</button>
+                <button role="menuitemradio" data-part="chat-sheet-item" data-kind="button" data-sheet-initial={boundPersonaId === persona.id ? '' : undefined} aria-checked={boundPersonaId === persona.id} onclick={() => choose(persona.id)}>{@render row(shownPersonaName(DBState.db, index), 'persona:' + index, persona.icon ?? '', boundPersonaId === persona.id, false)}</button>
             {/each}
             <button role="menuitem" data-part="chat-persona-settings" data-kind="button" onclick={openSettings}>
                 {language.chatShellPersonaSettings}
@@ -109,7 +110,7 @@
         <button data-part="chat-sheet-item" data-kind="button" data-sheet-initial aria-pressed={!chat?.bindedPersona} onclick={() => choose(null)}>{@render row(DBState.db.username, 'user', DBState.db.userIcon ?? '', !chat?.bindedPersona, true)}</button>
         {#each DBState.db.personas ?? [] as persona, index (persona.id)}
             {@const pressed = !!chat?.bindedPersona && chat.bindedPersona === persona.id}
-            <button data-part="chat-sheet-item" data-kind="button" aria-pressed={pressed} onclick={() => choose(persona.id)}>{@render row(persona.name, 'persona:' + index, persona.icon ?? '', pressed, false)}</button>
+            <button data-part="chat-sheet-item" data-kind="button" aria-pressed={pressed} onclick={() => choose(persona.id)}>{@render row(shownPersonaName(DBState.db, index), 'persona:' + index, persona.icon ?? '', pressed, false)}</button>
         {/each}
     </ShellSheet>
 {/if}

@@ -1,6 +1,7 @@
 <script lang="ts">
     import { onDestroy } from 'svelte'
     import { v4 } from 'uuid'
+    import { shownPersonaName } from '../../ts/personaList'
     import ChevronUpIcon from '@lucide/svelte/icons/chevron-up'
     import PlusIcon from '@lucide/svelte/icons/plus'
     import SendHorizontalIcon from '@lucide/svelte/icons/send-horizontal'
@@ -39,8 +40,8 @@
     let character = $derived(DBState.db.characters[selIdState.selId])
     let chat = $derived(character?.chats?.[character.chatPage])
     let personaName = $derived.by(() => {
-        const bound = chat?.bindedPersona ? DBState.db.personas?.find((persona) => persona?.id === chat.bindedPersona) : undefined
-        return bound?.name ?? DBState.db.personas?.[DBState.db.selectedPersona]?.name ?? DBState.db.username
+        const boundAt = chat?.bindedPersona ? (DBState.db.personas ?? []).findIndex((persona) => persona?.id === chat.bindedPersona) : -1
+        return boundAt >= 0 ? shownPersonaName(DBState.db, boundAt) : DBState.db.username
     })
     // A send while a stop-and-delete waits would build its prompt from the reply about to be removed.
     let sendWaitsForDelete = $derived(character?.chaId && chat?.id ? isStopDeletePending(originOf(character, chat)) : false)

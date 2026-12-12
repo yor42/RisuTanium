@@ -18,7 +18,7 @@ const state = $state({ db: {
     characters: [{ chaId: 'c', name: 'Character', chatPage: 0, chats: [{ id: 'chat', message: [], bindedPersona: '' }] }],
     personas: [{ id: 'p1', name: 'Ann' }, { id: 'p2', name: 'Bea' }, { id: 'p3', name: LONG_NAME }],
     selectedPersona: 0,
-    sendWithEnter: true, useAutoTranslateInput: false, translator: '', username: 'User', longPressToPopupEditor: false,
+    sendWithEnter: true, useAutoTranslateInput: false, translator: '', username: 'Ann', longPressToPopupEditor: false,
     useAutoSuggestions: false, subModel: '', autoSuggestClean: false,
 } })
 const selection = $state({ selId: 0 })
@@ -85,6 +85,25 @@ describe('ShellComposer persona tab', () => {
         expect(tools.querySelector('button')).not.toBeNull()
         expect(tools.querySelector('select')).not.toBeNull()
         expect(tools.querySelector('[data-part="chat-composer-enter-scope"]')).not.toBeNull()
+    })
+
+    // Regression reproducer (#1866, #1839): the legacy Settings page edits the mirror (`username`) and copies it into the entry later,
+    // so the tab must read the mirror for the selected entry. Before the change it read the lagging entry name.
+    test('#1866: a Settings rename shows on the tab at once, for an unbound chat and for a chat bound to the selected persona', async () => {
+        const node = await show()
+        try {
+            state.db.username = 'Renamed'
+            flushSync()
+            expect(tabOf(node).textContent).toContain('as Renamed')
+            state.db.characters[0].chats[0].bindedPersona = 'p1'
+            flushSync()
+            expect(tabOf(node).textContent).toContain('as Renamed')
+            state.db.characters[0].chats[0].bindedPersona = 'p2'
+            flushSync()
+            expect(tabOf(node).textContent).toContain('as Bea')
+        } finally {
+            state.db.username = 'Ann'
+        }
     })
 
     test('T2: menu-button semantics, expanded follows the prop, described by the hint, no aria-label, click hands over the tab', async () => {
