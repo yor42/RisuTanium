@@ -2,6 +2,7 @@
 // each with the kinds it supports and lazy item lists. Pure: every input is a plain reader handed in by
 // `ownerSource.svelte.ts`, the only file that reads the database. Nothing here writes, loads or acquires a module.
 import type { StudioOwnerType } from './studioTarget'
+import { ownerKeyOf } from './ownerKey'
 import { scriptModeOf, type ScriptListEntry, type ScriptMode } from './scriptMode'
 import {
     boundPersonaOf,
@@ -155,9 +156,7 @@ export function contextChatOf(character: Pick<CharacterSource, 'chats' | 'chatPa
     return character.chats?.[character.chatPage]
 }
 
-export function ownerKeyOf(type: StudioOwnerType, id: string): string {
-    return `${type}:${id}`
-}
+export { ownerKeyOf }
 
 function itemId(ownerId: string, kind: StudioKind, index: number): string {
     return `${ownerId}/${kind}:${index}`

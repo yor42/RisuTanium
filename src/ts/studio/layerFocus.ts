@@ -1,5 +1,11 @@
 import { afterFlush } from '../afterFlush'
-import { focusLost } from './historyFocus'
+
+// Focus was lost: nothing holds it, or the holder was removed or disabled (an engine may move a disabled element's
+// focus to the body only at its next style update). Lives here, a leaf, so the layer module never loads the field registry.
+export function focusLost(): boolean {
+    const active = document.activeElement
+    return active === null || active === document.body || !active.isConnected || active.matches(':disabled')
+}
 
 export type StudioLayer = 'history' | 'drawer'
 

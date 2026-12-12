@@ -4,7 +4,7 @@
 import { language } from '../../../lang'
 import { DBState } from '../../stores.svelte'
 import { parseOwnerKey, type OwnerKey } from '../history/ownerPhase'
-import { firstModuleHolderIndex } from './assetSetters'
+import { firstModuleHolderIndex } from './moduleSlots'
 import { characterFlagOf, type CharacterRiskyFixPath, type CharacterRiskyFlagPath } from './riskyFlags'
 
 /**
