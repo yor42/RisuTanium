@@ -5,7 +5,7 @@ import type { ByteStore } from '../../../storage/store/contract'
 import { createFolderBackend, mintWriteTemp, mintWriteToken, type FolderBackend, type FolderCode } from './folderBackend'
 import {
     blobKeyOf, classifyFolderUndo, decodeIndex, encodeIndex, FOLDER_UNDO_BLOB_MAX, FOLDER_UNDO_BLOB_PREFIX, FOLDER_UNDO_CAPS,
-    FOLDER_UNDO_INDEX_KEY, liveEffects, newEntryId, planFolderUndo, replyScope, selectCaps, selectSweep, selectTrim, stepScope,
+    FOLDER_UNDO_INDEX_KEY, liveEffects, newEntryId, planFolderUndo, replyScope, selectCaps, selectSweep, selectTrim, stepScope, type UndoEffect,
     type ClassifiedStep, type FolderUndoEntry, type FolderUndoIndex, type FolderUndoPlan, type Observed, type PlannedAction,
     type UndoScope,
 } from './folderUndoPlan'
@@ -639,14 +639,34 @@ export async function listFolderUndo(ws: string, canon: string, limit = 50): Pro
     }
 }
 
-/** Whether "Undo this reply" has anything to undo: the reply's scope is not empty. */
+/** Whether every effect that restores earlier content has a readable undo copy: the step's per-step Undo would be offered. */
+async function stepHasCopies(store: ByteStore, effects: readonly UndoEffect[]): Promise<boolean> {
+    for (const effect of effects) {
+        if (effect.before === 'absent') {
+            continue
+        }
+        if (effect.blobKey === null || !(await listedBlobOk(store, effect.blobKey, effect.before))) {
+            return false
+        }
+    }
+    return true
+}
+
+/** Whether "Undo this reply" has anything to undo: at least one step of the reply's scope is undoable. */
 export async function replyUndoAvailable(ws: string, canon: string, run: string): Promise<boolean> {
     try {
         const read = await journalStep(async () => readIndex(await getAppStore()))
         if (read.kind !== 'ok' || !(await boundTo(ws, canon))) {
             return false
         }
-        return replyScope(read.index.entries, ws, await folderRootKey(canon), run).steps.length > 0
+        const store = await getAppStore()
+        const scope = replyScope(read.index.entries, ws, await folderRootKey(canon), run)
+        for (const step of scope.steps) {
+            if (await stepHasCopies(store, step.effects)) {
+                return true
+            }
+        }
+        return false
     } catch (error) {
         console.error(error)
         return false

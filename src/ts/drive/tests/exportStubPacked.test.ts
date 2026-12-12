@@ -93,7 +93,7 @@ vi.mock('@tauri-apps/plugin-fs', () => ({
         throw new Error('the Tauri backend is not under test')
     }),
     readDir: vi.fn(async () => []),
-    exists: vi.fn(async () => false),
+    exists: vi.fn(async () => fsBox.removeFails),
     mkdir: vi.fn(async () => { }),
     remove: vi.fn(async (path: string) => {
         if (fsBox.removeFails) {

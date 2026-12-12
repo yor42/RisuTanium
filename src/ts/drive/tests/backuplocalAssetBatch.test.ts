@@ -107,6 +107,7 @@ vi.mock('@tauri-apps/plugin-os', () => ({ type: () => osBox.os }))
 
 vi.mock('@tauri-apps/plugin-fs', () => ({
     ...fakeFs.module,
+    exists: async (path: string) => path === BACKUP_PATH ? backupSink.failRemove : await (fakeFs.module.exists as (path: string) => Promise<boolean>)(path),
     remove: async (path: string, options?: unknown) => {
         if (path === BACKUP_PATH) {
             if (backupSink.failRemove) {

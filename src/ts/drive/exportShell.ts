@@ -5,7 +5,7 @@
  * untouched).
  */
 import { alertError, alertMd, alertNormal, alertNormalWait } from "../alert";
-import { remove } from "@tauri-apps/plugin-fs";
+import { exists, remove } from "@tauri-apps/plugin-fs";
 import { cancelledFileState, webWriterNeedsGesture, type ExportByteWriter } from "../exportWriters";
 import { ExportCancelledError, ExportCancelToken, createExportWaitGate, type ExportWaitGate } from "../exportCancel";
 import { LocalWriter, TauriWriter } from "../globalApi.svelte";
@@ -276,6 +276,19 @@ export async function runExport(body: (session: ExportSession) => Promise<Export
     }
 }
 
+/** Whether the file system confirms nothing exists at `path`; a check the plugin refuses or cannot answer is not a confirmation, and a `content://` document exists from the moment the picker returned. */
+async function fileIsAbsent(path: string): Promise<boolean> {
+    if (path.startsWith('content://')) {
+        return false
+    }
+    try {
+        return !(await exists(path))
+    } catch (existsError) {
+        console.error(existsError)
+        return false
+    }
+}
+
 /**
  * Gives up the file of a failed export and says what is left of it: `untouched`
  * when no file was produced (a desktop file the export never wrote to, or a web
@@ -300,7 +313,8 @@ export async function discardFailedExportFile(target: ExportByteWriter | undefin
             await remove(target.path)
         } catch (removeError) {
             console.error(removeError)
-            return 'kept'
+            // A remove of a path that does not exist rejects too, so a write that failed before it created the file must not read as a kept file.
+            return await fileIsAbsent(target.path) ? 'untouched' : 'kept'
         }
         return 'deleted'
     }
