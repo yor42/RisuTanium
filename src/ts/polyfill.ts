@@ -1,4 +1,3 @@
-import { ReadableStream, WritableStream, TransformStream } from "web-streams-polyfill/ponyfill/es2018";
 import { Buffer as BufferPolyfill } from 'buffer'
 import { polyfill as dragPolyfill} from "mobile-drag-drop"
 import {scrollBehaviourDragImageTranslateOverride} from 'mobile-drag-drop/scroll-behaviour'
@@ -49,9 +48,15 @@ try {
 globalThis.safeStructuredClone = safeStructuredClone
 
 globalThis.Buffer = BufferPolyfill
-//@ts-expect-error ponyfill WritableStream type is incompatible with globalThis.WritableStream
-globalThis.WritableStream = globalThis.WritableStream ?? WritableStream
-//@ts-expect-error ponyfill ReadableStream type is incompatible with globalThis.ReadableStream
-globalThis.ReadableStream = globalThis.ReadableStream ?? ReadableStream
-//@ts-expect-error ponyfill TransformStream type is incompatible with globalThis.TransformStream
-globalThis.TransformStream = globalThis.TransformStream ?? TransformStream   
+// The stream ponyfill is a separate chunk, fetched only on an engine that lacks one of the three classes. Every engine the
+// fork ships to (Chrome/Edge 111, Safari 16.4, Firefox 111 floor; Node 18+) has all three natively, so the usual boot never
+// loads it. Top-level await keeps every importer evaluating after the globals exist, as the static import did.
+if (!globalThis.WritableStream || !globalThis.ReadableStream || !globalThis.TransformStream) {
+  const ponyfill = await import("web-streams-polyfill/ponyfill/es2018")
+  //@ts-expect-error ponyfill WritableStream type is incompatible with globalThis.WritableStream
+  globalThis.WritableStream = globalThis.WritableStream ?? ponyfill.WritableStream
+  //@ts-expect-error ponyfill ReadableStream type is incompatible with globalThis.ReadableStream
+  globalThis.ReadableStream = globalThis.ReadableStream ?? ponyfill.ReadableStream
+  //@ts-expect-error ponyfill TransformStream type is incompatible with globalThis.TransformStream
+  globalThis.TransformStream = globalThis.TransformStream ?? ponyfill.TransformStream
+}
