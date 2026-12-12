@@ -38,7 +38,6 @@
     import { getChatBranches } from "src/ts/gui/branches";
     import { branchMoveTarget, branchNodeKey, branchNodeName, branchNodeText, classifyBranchKey, placeBranchPreview, resolveBranchStop, type BranchNodeLike } from "src/ts/gui/branchNode";
     import { getCurrentCharacter } from "src/ts/storage/database.svelte";
-    import { translateStackTrace } from "../../ts/sourcemap";
     import { getDetailedOSLabel, getFallbackOSLabel, getRisuEnvironmentLabel } from "src/ts/platform";
     import versionData from "../../../version.json";
     import '../Nexus/pattern/pattern-dialog.css';
@@ -429,6 +428,8 @@
         if (isTranslating || translatedStackTrace || stackTraceTranslationFailed || !$alertStore.stackTrace) return;
         isTranslating = true;
         try {
+            // Display-only mapping: the raw stack is already on the alert, so a chunk that fails to load falls through to the catch below and the raw stack stays.
+            const { translateStackTrace } = await import("../../ts/sourcemap");
             const result = await translateStackTrace($alertStore.stackTrace);
             if (result.didTranslate) {
                 translatedStackTrace = result.stackTrace;
