@@ -2,9 +2,10 @@ import { deflateSync } from 'fflate'
 import type { ExportCancelToken } from '../exportCancel'
 import { MEASURE } from '../process/memory/measureFlag'
 import { shouldBypassFrozenPagePaths } from '../storage/tauriByteTransport'
-import type { BlockDeflater, DeflateLevel } from './rtb/zip64Writer'
+import type { BlockDeflater, DeflateLevel, StreamDeflaterFactory } from './rtb/zip64Writer'
 import type { InflateStep, PassInflater } from './rtb/zip64Reader'
 import type { GzipFreezeWatch } from './exportGzipClient'
+import { createStreamDeflater } from './rtbStreamDeflate'
 
 /**
  * The page side of the `.rtb` block worker (`drive/rtbBlockWorker.ts`). One client serves one export call or one restore pass: it spawns the
@@ -48,6 +49,10 @@ export interface BlockStats {
     main: number
     /** Why the calling thread ran the first job that was large enough for the worker; absent when none did. */
     reason?: string
+    /** Deflate streams that ended in the worker; set only by the deflater handle, and only once a stream finished. Their batches are not in `worker`. */
+    streamWorker?: number
+    /** Deflate streams that ended on the calling thread, set only by the deflater handle. */
+    streamMain?: number
 }
 
 /** What an accepted reply carries; a job the worker did not answer resolves to null. */
@@ -55,11 +60,14 @@ type JobReply =
     | { packed: Uint8Array }
     | { parts: Uint8Array[], overflow: boolean }
     | { parts: Uint8Array[], member: boolean, final: boolean }
+    | { parts: Uint8Array[], ended: boolean }
     | { inflated: Uint8Array }
     | { inflateError: string }
 
 interface PendingJob {
-    kind: 'deflate' | 'inflate' | 'gunzip' | 'decompress'
+    kind: 'deflate' | 'inflate' | 'gunzip' | 'decompress' | 'deflateStream'
+    /** False for the batches of a deflate stream: the driver owns their fallback and counts them per entry. */
+    counted: boolean
     resolve: (reply: JobReply | null) => void
     timer: ReturnType<typeof setTimeout>
 }
@@ -73,6 +81,7 @@ interface RawReply {
     final?: unknown
     inflated?: unknown
     inflateError?: unknown
+    ended?: unknown
     error?: unknown
 }
 
@@ -83,6 +92,11 @@ function acceptedReply(kind: PendingJob['kind'], reply: RawReply): JobReply | nu
     }
     if (kind === 'deflate') {
         return reply.packed instanceof Uint8Array && reply.packed.length > 0 ? { packed: reply.packed } : null
+    }
+    if (kind === 'deflateStream') {
+        return Array.isArray(reply.parts) && reply.parts.every((part) => part instanceof Uint8Array) && typeof reply.ended === 'boolean'
+            ? { parts: reply.parts as Uint8Array[], ended: reply.ended }
+            : null
     }
     if (typeof reply.inflateError === 'string') {
         return { inflateError: reply.inflateError }
@@ -116,6 +130,17 @@ export interface BlockClientCore {
     gunzip(session: number, entryBytes: number, bytes: Uint8Array, final: boolean): Promise<{ parts: Uint8Array[], member: boolean, final: boolean } | { inflateError: string } | null>
     /** The worker's inflate of one whole body, `{ inflateError }` when fflate refused it, or null when the calling thread must inflate it. Never rejects. */
     decompress(bytes: Uint8Array): Promise<{ inflated: Uint8Array } | { inflateError: string } | null>
+    /**
+     * A session number for a deflate stream whose first batch holds `rawBytes`, or null when the calling thread deflates
+     * it. A refusal sets the reason but counts no job: the stream's driver counts its entries.
+     */
+    openDeflateStream(rawBytes: number): number | null
+    /**
+     * The worker's compressed parts for one batch of a deflate stream (`end` closes it), or null when the calling thread
+     * must take the stream over. The pieces are copied into one buffer that is transferred, so the caller's bytes are
+     * never detached. Never rejects.
+     */
+    deflateStream(session: number, level: DeflateLevel, pieces: Uint8Array[], end: boolean): Promise<Uint8Array[] | null>
     /** Drops a session's state in the worker; no reply is awaited. Never throws. */
     endSession(session: number): void
     /** Stops trusting the worker: terminates it and sends every later job to the calling thread. */
@@ -197,7 +222,9 @@ export function createBlockClientCore(options: BlockClientOptions = {}): BlockCl
             }
             pending.delete(reply.id as number)
             clearTimeout(job.timer)
-            workerJobs += 1
+            if (job.counted) {
+                workerJobs += 1
+            }
             job.resolve(accepted)
         }
         spawned.onerror = () => {
@@ -246,11 +273,16 @@ export function createBlockClientCore(options: BlockClientOptions = {}): BlockCl
         return null
     }
 
-    /** Posts one job and resolves with the worker's reply, or null when the job went to the calling thread. */
+    /**
+     * Posts one job and resolves with the worker's reply, or null when the job went to the calling thread. The bytes of a
+     * `deflateStream` batch are already a buffer of the client's own, so they are transferred as given and the job is
+     * not counted in the stats.
+     */
     const post = (kind: PendingJob['kind'], rawBytes: number, bytes: Uint8Array, message: (id: number, copy: Uint8Array) => object): Promise<JobReply | null> => {
         const active = worker
+        const counted = kind !== 'deflateStream'
         if (active === null || closed || latched) {
-            return Promise.resolve(toMain(firstReason ?? 'failed'))
+            return Promise.resolve(counted ? toMain(firstReason ?? 'failed') : null)
         }
         const id = nextId
         nextId += 1
@@ -258,8 +290,9 @@ export function createBlockClientCore(options: BlockClientOptions = {}): BlockCl
             const timer = setTimeout(() => latch('timeout'), options.timeoutMs ?? blockWorkerTimeoutMs(rawBytes))
             pending.set(id, {
                 kind,
+                counted,
                 resolve: (reply) => {
-                    if (reply === null) {
+                    if (reply === null && counted) {
                         toMain(firstReason ?? 'failed')
                     }
                     resolve(reply)
@@ -268,7 +301,7 @@ export function createBlockClientCore(options: BlockClientOptions = {}): BlockCl
             })
             // A copy: the caller keeps its own bytes until the job is answered, and a transferred buffer must
             // never be one the caller still reads.
-            const copy = new Uint8Array(bytes)
+            const copy = counted ? new Uint8Array(bytes) : bytes
             try {
                 active.postMessage(message(id, copy), [copy.buffer as ArrayBuffer])
             } catch {
@@ -332,6 +365,44 @@ export function createBlockClientCore(options: BlockClientOptions = {}): BlockCl
             const reply = await post('decompress', bytes.length, bytes, (id, copy) => ({ op: 'decompress', id, bytes: copy }))
             return reply !== null && ('inflateError' in reply || 'inflated' in reply) ? reply : null
         },
+        openDeflateStream(rawBytes) {
+            const reason = refusal(rawBytes)
+            if (reason !== null) {
+                if (reason !== 'small') {
+                    firstReason ??= reason
+                }
+                return null
+            }
+            if ((worker ?? spawn()) === null) {
+                return null
+            }
+            const session = nextSession
+            nextSession += 1
+            return session
+        },
+        async deflateStream(session, level, pieces, end) {
+            let total = 0
+            for (const piece of pieces) {
+                total += piece.length
+            }
+            const owned = new Uint8Array(total)
+            const cuts: number[] = []
+            let at = 0
+            for (const piece of pieces) {
+                owned.set(piece, at)
+                cuts.push(piece.length)
+                at += piece.length
+            }
+            const reply = await post('deflateStream', total, owned, (id, bytes) => ({ op: 'deflateStream', id, session, level, bytes, cuts, end }))
+            if (reply === null || !('ended' in reply)) {
+                return null
+            }
+            if (reply.ended !== end) {
+                latch('reply')
+                return null
+            }
+            return reply.parts
+        },
         endSession(session) {
             try {
                 worker?.postMessage({ op: 'end', session })
@@ -353,10 +424,14 @@ export function createBlockClientCore(options: BlockClientOptions = {}): BlockCl
 export interface BlockDeflaterOptions extends BlockClientOptions {
     /** Checked before the job and again before any deflate on the calling thread that follows a worker attempt. */
     cancel?: Pick<ExportCancelToken, 'throwIfCancelled'>
+    /** Replaces `STREAM_BATCH_BYTES`, the bytes of pieces a deflate stream collects before it posts a batch. */
+    streamBatchBytes?: number
 }
 
 export interface BlockDeflaterHandle {
     deflate: BlockDeflater
+    /** The deflate stream of each descriptor-form entry, over the same worker and cancel token as `deflate`. */
+    stream: StreamDeflaterFactory
     /** Ends the worker; safe to call more than once and from a cancel action. */
     terminate(): void
     stats(): BlockStats
@@ -366,12 +441,26 @@ export interface BlockDeflaterHandle {
  * A `BlockDeflater` over the block worker. The worker's bytes equal `deflateSync(data, { level })`, as do the bytes of
  * the calling thread's path, so the file does not depend on which path ran. A cancel before the job, or one that comes
  * while a job is pending (the cancel action terminates the worker, which answers the job with "calling thread"),
- * rejects with the token's error and never deflates on the calling thread.
+ * rejects with the token's error and never deflates on the calling thread. `stream` does the same for the pieces of one
+ * descriptor-form entry (`drive/rtbStreamDeflate.ts`); its entries are counted in `streamWorker` and `streamMain`.
  */
 export function createBlockDeflater(options: BlockDeflaterOptions = {}): BlockDeflaterHandle {
     const core = createBlockClientCore(options)
     const cancel = options.cancel
+    let streamWorker = 0
+    let streamMain = 0
     return {
+        stream: createStreamDeflater(core, {
+            cancel,
+            batchBytes: options.streamBatchBytes,
+            onEntry: (inWorker) => {
+                if (inWorker) {
+                    streamWorker += 1
+                } else {
+                    streamMain += 1
+                }
+            },
+        }),
         async deflate(data, level) {
             cancel?.throwIfCancelled()
             const packed = await core.deflate(data, level)
@@ -382,7 +471,7 @@ export function createBlockDeflater(options: BlockDeflaterOptions = {}): BlockDe
             return deflateSync(data, { level })
         },
         terminate: () => core.terminate(),
-        stats: () => core.stats(),
+        stats: () => ({ ...core.stats(), ...(streamWorker + streamMain === 0 ? {} : { streamWorker, streamMain }) }),
     }
 }
 
@@ -615,7 +704,7 @@ export function liveBlockDeflater(cancel: Pick<ExportCancelToken, 'throwIfCancel
                 noted = true
                 const stats = handle.stats()
                 void import('./storeImport').then(({ noteImportPhase }) => {
-                    noteImportPhase(`export rtb blocks worker=${stats.worker} main=${stats.main}${stats.reason === undefined ? '' : ` reason=${stats.reason}`}`)
+                    noteImportPhase(`export rtb blocks worker=${stats.worker} main=${stats.main}${stats.reason === undefined ? '' : ` reason=${stats.reason}`} streams worker=${stats.streamWorker ?? 0} main=${stats.streamMain ?? 0}`)
                 }, noop)
             }
         },

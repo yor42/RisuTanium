@@ -13,6 +13,7 @@
  *    last byte and before `close()`, and every exit abandons the prepared seal.
  *  - `saved` is reported only after the writer's `close()` resolved.
  */
+import type { ExportCancelToken } from '../exportCancel'
 import { withBusy } from '../process/memory/busyActions'
 import { appVer, type Database } from '../storage/database.svelte'
 import { yieldToEventLoop } from '../storage/saveYield'
@@ -28,6 +29,7 @@ import { PRESET_SOURCE_FIELDS, SETTINGS_FIELDS } from './rtb/settingsFields'
 import { buildSettingsRecords, type SettingsSource } from './rtb/settingsPayload'
 import { writeSettingsRtb, type SideRecord } from './rtb/rtbWriter'
 import { defaultSideBackends, readSideStore, type SideBackends } from './rtb/sideStores'
+import { liveBlockDeflater, type BlockDeflaterHandle } from './rtbBlockClient'
 import { livePlatform, openRtbWriter, type RtbExportProgress, type RtbPlatform } from './rtbExportSources'
 import { settingsSource } from './rtbSettingsSource.svelte'
 
@@ -60,6 +62,11 @@ export interface SettingsRtbDeps {
     platform(): RtbPlatform
     clock(): number
     keyEnv?: KeyEnv
+    /**
+     * The deflater of a section that spills past the buffer limit, built once the writer is about to run; it is
+     * terminated on every exit. Without it the spill deflates on the calling thread.
+     */
+    blockDeflater?: (cancel: ExportCancelToken) => BlockDeflaterHandle
     /** Tests only: the key-derivation cost and the injected seams of the seal; live uses the policy defaults. */
     seal?: { params: SealParams } & SealDeps
 }
@@ -108,6 +115,7 @@ async function writeSettings(deps: SettingsRtbDeps, options: SettingsRtbOptions,
     emit({ phase: 'opening' })
     session.cancel.throwIfCancelled()
     let seal: PreparedSeal | null = null
+    let blocks: BlockDeflaterHandle | undefined
     try {
         if (options.password !== undefined) {
             await yieldToEventLoop()
@@ -128,6 +136,12 @@ async function writeSettings(deps: SettingsRtbDeps, options: SettingsRtbOptions,
         const uiPrefs: SideRecord[] | undefined = 'records' in prefs ? await collect(prefs.records) : undefined
         session.cancel.throwIfCancelled()
 
+        // A cancel ends the worker at once, so a pending batch of a spilled section settles and rejects as cancelled.
+        blocks = deps.blockDeflater?.(session.cancel)
+        const active = blocks
+        if (active !== undefined) {
+            session.cancel.onCancel(() => active.terminate())
+        }
         const enc = seal === null ? null : seal.sink((sealed) => writer.write(sealed))
         const sink = new CoalescingSink((chunk) => (enc === null ? writer.write(chunk) : enc.write(chunk)))
         const platform = deps.platform()
@@ -137,6 +151,7 @@ async function writeSettings(deps: SettingsRtbDeps, options: SettingsRtbOptions,
             writer: deps.writerInfo,
             clock: () => createdAt,
             keyEnv: deps.keyEnv,
+            streamDeflate: blocks?.stream,
             settings: built.records,
             uiPrefs,
             // The live values are written as they are, so nothing of the page is left out for being unsaved.
@@ -164,6 +179,7 @@ async function writeSettings(deps: SettingsRtbDeps, options: SettingsRtbOptions,
         return { status: 'saved', notices: [], suggestedName: fileName, omitted: { assets: [], oversize: [], units: [], inlays: [], oldStoreUnlisted: false, repaired: null }, inlays: { exported: 0, leftOut: [], oldStoreUnlisted: false } }
     } finally {
         seal?.abandon()
+        blocks?.terminate()
     }
 }
 
@@ -200,6 +216,7 @@ export function liveSettingsRtbDeps(): SettingsRtbDeps {
         writerInfo: { app: 'risutanium', version: appVer, build: import.meta.env.MODE },
         platform: livePlatform,
         clock: Date.now,
+        blockDeflater: liveBlockDeflater,
     }
 }
 

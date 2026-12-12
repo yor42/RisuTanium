@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { describe, test, expect } from 'vitest'
+import { afterEach, describe, test, expect, vi } from 'vitest'
 import { encodeFrame } from 'src/ts/storage/store2/format/frame'
 import { KEY_ALPHABET, type KeyEnv } from 'src/ts/storage/store2/format/keys'
 import { UNIT_TYPE } from 'src/ts/storage/store2/format/versions'
@@ -9,15 +9,30 @@ import { parseManifest } from 'src/ts/drive/rtb/manifest'
 import { V1_REF_STRINGS } from 'src/ts/drive/rtb/refsFingerprint'
 import { classifyRtb } from 'src/ts/drive/rtb/rtbClassify'
 import { CONNECTION_KEYS_ID, SIDE_SECTION_IDS, VECTORS_ID, parseStoreBlockName } from 'src/ts/drive/rtb/entryNames'
-import { writeRtb, type RtbWriteInput, type SideRecord } from 'src/ts/drive/rtb/rtbWriter'
+import { writeRtb, writeSettingsRtb, type RtbWriteInput, type SettingsWriteInput, type SideRecord } from 'src/ts/drive/rtb/rtbWriter'
 import { decodeSideLines, type SideTagCodec } from 'src/ts/drive/rtb/sideLines'
 import { prepareSideValue, RTB_SIDE_TAGS } from 'src/ts/drive/rtb/sideTags'
 import { decodeBlock } from 'src/ts/drive/rtb/unitBlocks'
 import { readDirectory, readEntry } from 'src/ts/drive/rtb/zip64Reader'
 import type { FillPiece } from 'src/ts/drive/rtb/zip64Writer'
+import { createBlockDeflater, type BlockDeflaterHandle } from 'src/ts/drive/rtbBlockClient'
+import { installFakeBlockWorker, type FakeBlockController } from 'src/ts/drive/tests/fakeBlockWorker'
 import { SegmentSink } from './segmentSink'
 import { rangeSourceOfBytes } from './sparseSource'
 import { bytesSource, parseZip } from './zipTestParser'
+
+// Every streaming `Deflate.push` is recorded with whether it ran on the calling thread; the fake worker runs the real handler.
+const deflateProbe = vi.hoisted(() => ({ inWorker: (): boolean => false, pushes: [] as { size: number, inWorker: boolean }[] }))
+vi.mock('fflate', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('fflate')>()
+    class CountingDeflate extends actual.Deflate {
+        push(chunk: Uint8Array, final?: boolean): void {
+            deflateProbe.pushes.push({ size: chunk.length, inWorker: deflateProbe.inWorker() })
+            super.push(chunk, final)
+        }
+    }
+    return { ...actual, Deflate: CountingDeflate }
+})
 
 const CREATED = Date.UTC(2024, 1, 3, 4, 5, 6)
 const encoder = new TextEncoder()
@@ -710,5 +725,93 @@ describe('writeRtb deferred store2 input and late source (T-S8-6)', () => {
             { kind: 'side', name: 'side.iris', reason: 'unreadable' },
             { kind: 'asset', name: 'k'.repeat(2000), reason: 'name' },
         ])
+    })
+})
+
+describe('writeRtb and writeSettingsRtb stream descriptor-form deflate through the worker seam (#1786)', () => {
+    const BLOCK_MIN = 256 * 1024
+    let fake: FakeBlockController | null = null
+    let handle: BlockDeflaterHandle | null = null
+
+    afterEach(() => {
+        handle?.terminate()
+        handle = null
+        fake?.uninstall()
+        fake = null
+        deflateProbe.inWorker = () => false
+        deflateProbe.pushes.length = 0
+    })
+
+    function withWorker(): BlockDeflaterHandle {
+        fake = installFakeBlockWorker()
+        const installed = fake
+        deflateProbe.inWorker = () => installed.inWorker()
+        handle = createBlockDeflater({})
+        return handle
+    }
+
+    const mainBig = () => deflateProbe.pushes.filter((push) => !push.inWorker && push.size >= BLOCK_MIN)
+
+    /** Seeded printable text that compresses but is not constant. */
+    function lorem(length: number, seed: number): string {
+        const words = ['alpha', 'beta', 'gamma', 'delta', 'iris', 'lorem', 'ipsum', 'dolor']
+        let state = seed
+        let text = ''
+        while (text.length < length) {
+            state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+            text += `${words[state >>> 29]} `
+        }
+        return text.slice(0, length)
+    }
+
+    const irisRecords = (): SideRecord[] => Array.from({ length: 24 }, (_, i) => ({ key: `k${i}`, value: lorem(128 * 1024, i + 1) }))
+
+    test('R-W a store2 block over the buffer limit streams in the worker and the bytes equal the file without the seam', async () => {
+        const units = () => iterate([{ tail: 'tail-big', frame: encodeFrame(UNIT_TYPE.shard, encoder.encode(lorem(300 * 1024, 7))) }])
+        const store2 = (): RtbWriteInput['store2'] => ({ units: units(), root: ['tail-big', 40, 7], req: [], refs: [] })
+        const plain = await write({ bufferLimit: 1024, store2: store2() })
+        const worker = withWorker()
+        deflateProbe.pushes.length = 0
+        const seamed = await write({ bufferLimit: 1024, store2: store2(), streamDeflate: worker.stream })
+        expect(mainBig()).toEqual([])
+        expect(fake?.streamJobs()).toBeGreaterThanOrEqual(1)
+        expect(Buffer.from(seamed.bytes).equals(Buffer.from(plain.bytes))).toBe(true)
+    })
+
+    test('R-S a side section spill streams in the worker within the round-trip bound and the bytes equal the file without the seam', async () => {
+        const plain = await write({ bufferLimit: 64 * 1024, sides: { 'side.iris': { records: iterate(irisRecords()) } } })
+        const worker = withWorker()
+        deflateProbe.pushes.length = 0
+        const seamed = await write({ bufferLimit: 64 * 1024, sides: { 'side.iris': { records: iterate(irisRecords()) } }, streamDeflate: worker.stream })
+        expect(mainBig()).toEqual([])
+        const posts = fake?.streamPosts ?? []
+        const posted = posts.reduce((sum, post) => sum + post.length, 0)
+        expect(posts.length).toBeGreaterThanOrEqual(2)
+        expect(posts.length).toBeLessThanOrEqual(Math.ceil(posted / (1024 * 1024)) + 1)
+        expect(Buffer.from(seamed.bytes).equals(Buffer.from(plain.bytes))).toBe(true)
+        expect((await classifyRtb(rangeSourceOfBytes(seamed.bytes))).kind).toBe('ok')
+    })
+
+    test('R-T2 the settings-only writer\'s spill streams in the worker and the bytes equal the file without the seam', async () => {
+        const input = (over: Partial<SettingsWriteInput>): SettingsWriteInput => ({
+            sink: new SegmentSink(),
+            writer: { app: 'risutanium', version: '1.0.0', build: 'test' },
+            clock: () => CREATED,
+            keyEnv: ENV,
+            settings: irisRecords(),
+            uiPrefs: irisRecords().slice(0, 12),
+            source: { device: { label: 'pc', platform: 'web' }, committedAt: CREATED - 1000, unsavedExcluded: false },
+            bufferLimit: 64 * 1024,
+            ...over,
+        })
+        const plainSink = new SegmentSink()
+        await writeSettingsRtb(input({ sink: plainSink }))
+        const worker = withWorker()
+        deflateProbe.pushes.length = 0
+        const seamedSink = new SegmentSink()
+        await writeSettingsRtb(input({ sink: seamedSink, streamDeflate: worker.stream }))
+        expect(mainBig()).toEqual([])
+        expect(fake?.streamJobs()).toBeGreaterThanOrEqual(2)
+        expect(Buffer.from(seamedSink.toBytes()).equals(Buffer.from(plainSink.toBytes()))).toBe(true)
     })
 })

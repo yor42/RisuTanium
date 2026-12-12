@@ -349,6 +349,7 @@ async function writeExport(deps: RtbExportDeps, options: RtbExportOptions, sessi
             result = await writeRtb({
                 sink,
                 deflate: blocks?.deflate,
+                streamDeflate: blocks?.stream,
                 writer: deps.writerInfo,
                 clock: deps.clock,
                 keyEnv: deps.keyEnv,

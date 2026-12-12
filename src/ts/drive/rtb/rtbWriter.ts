@@ -29,7 +29,7 @@ import { RTB_MIMETYPE } from './sniff'
 import { groupBlocks, type BlockUnit } from './unitBlocks'
 import { readDirectory } from './zip64Reader'
 import { buildEndRecords } from './zip64Format'
-import { DEFAULT_BUFFER_LIMIT, Zip64Writer, type BlockDeflater, type ZipDirectoryView, type ZipPiece, type ZipSink } from './zip64Writer'
+import { DEFAULT_BUFFER_LIMIT, Zip64Writer, type BlockDeflater, type StreamDeflaterFactory, type ZipDirectoryView, type ZipPiece, type ZipSink } from './zip64Writer'
 
 /** Longest entry name writer v1 emits; a longer one sends its item to `omitted` with reason `name`. */
 export const MAX_WRITE_NAME_BYTES = 1024
@@ -126,6 +126,8 @@ interface RtbWriteBase {
     m6ZeroLocalSizes?: boolean
     /** Deflates local-form method-8 bodies off the calling thread; without it they deflate on the calling thread. */
     deflate?: BlockDeflater
+    /** Deflates descriptor-form method-8 entries (a body over `bufferLimit`, the side-section spill) off the calling thread. */
+    streamDeflate?: StreamDeflaterFactory
 }
 
 /** The source is required, unless `late` supplies it when the manifest is built. */
@@ -317,7 +319,7 @@ export async function writeRtb(input: RtbWriteInput): Promise<RtbWriteResult> {
     }
 
     const limit = input.bufferLimit ?? DEFAULT_BUFFER_LIMIT
-    const zip = new Zip64Writer({ sink: input.sink, createdAt, bufferLimit: input.bufferLimit, m6ZeroLocalSizes: input.m6ZeroLocalSizes, deflate: input.deflate })
+    const zip = new Zip64Writer({ sink: input.sink, createdAt, bufferLimit: input.bufferLimit, m6ZeroLocalSizes: input.m6ZeroLocalSizes, deflate: input.deflate, streamDeflate: input.streamDeflate })
     const own: OmittedEntry[] = []
     const rows: WrittenRow[] = []
 
@@ -501,6 +503,8 @@ export interface SettingsWriteInput {
     source: RtbSource
     bufferLimit?: number
     manifestCap?: number
+    /** Deflates the spill of a section over `bufferLimit` off the calling thread. */
+    streamDeflate?: StreamDeflaterFactory
 }
 
 async function* asAsync<T>(items: AsyncIterable<T> | Iterable<T>): AsyncGenerator<T> {
@@ -516,7 +520,7 @@ export async function writeSettingsRtb(input: SettingsWriteInput): Promise<RtbWr
     const createdAt = (input.clock ?? Date.now)()
     const snapshotId = randomId26(input.keyEnv ?? defaultKeyEnv)
     const limit = input.bufferLimit ?? DEFAULT_BUFFER_LIMIT
-    const zip = new Zip64Writer({ sink: input.sink, createdAt, bufferLimit: input.bufferLimit })
+    const zip = new Zip64Writer({ sink: input.sink, createdAt, bufferLimit: input.bufferLimit, streamDeflate: input.streamDeflate })
     const rows: WrittenRow[] = []
 
     const mime = encoder.encode(RTB_MIMETYPE)
