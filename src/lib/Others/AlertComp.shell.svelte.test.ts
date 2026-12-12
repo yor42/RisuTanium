@@ -156,6 +156,7 @@ import { colorSchemeList, updateColorScheme } from '../../ts/gui/colorscheme'
 import { cr, parseConcrete, toHex, type Rgba } from '../../ts/themePack/colour'
 import { CascadeModel, classCandidates, compileAppStyles, compileRules, compositeHex, readRepoFile, type RuleSet } from '../../styles/tests/cascadeModel'
 import AlertComp from './AlertComp.svelte'
+import { translateStackTrace } from '../../ts/sourcemap'
 
 type Severity = 'notice' | 'caution' | 'confirm' | 'danger'
 type Role = 'alertdialog' | 'dialog'
@@ -313,6 +314,23 @@ describe('AlertComp.svelte: the shared box is the pattern dialog', () => {
 
         await show({ type: 'ask', msg: 'Proceed?' })
         expect(target.querySelector('h2[data-part="pattern-warn-headline"]')?.textContent).toBe(language.confirm)
+    })
+
+    test('a stack mapper that fails to load keeps the raw stack and says so', async () => {
+        arrangeDatabase()
+        vi.mocked(translateStackTrace).mockRejectedValueOnce(new Error('chunk load failed'))
+        const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {})
+        const target = mountAlertComp()
+        await show({ type: 'error', msg: 'A failure', stackTrace: 'Error: boom at https://x.invalid/a.js:1:2' })
+        await settle()
+        const toggle = [...target.querySelectorAll('button')].find((b) => b.textContent?.includes(language.showErrorDetails))
+        toggle?.click()
+        await settle()
+        const text = target.textContent ?? ''
+        expect(text).toContain('A failure')
+        expect(text).toContain('https://x.invalid/a.js:1:2')
+        expect(text).toContain(language.stackTraceTranslationFailed)
+        errorLog.mockRestore()
     })
 
     test('the shared shell paints with theme tokens only: no palette utility class', async () => {
