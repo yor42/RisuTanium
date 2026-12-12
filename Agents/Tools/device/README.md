@@ -547,6 +547,9 @@ pwsh -NoProfile -File Agents\Tools\device\mock-reverse.ps1 -OutDir $env:TEMP\ris
   `make-chat-scene-fixture.mjs` (in `save-gen/`) builds the matching `.bin` whose scripts match words of this reply.
 - **Options.** `--delay-ms` (before each reply), `--chunk-delay-ms` (between SSE chunks), `--fail-every N` (every Nth chat request
   answers 500), `--reply-bytes N`, `--chunk-bytes N`, `--log <path>` (JSON lines), `--pid-file <path>` (removed on SIGINT or SIGTERM).
+  Also `--usage-tokens N` (every reply reports prompt N, completion 1, total N + 1; a stream adds one empty-choices usage chunk before
+  `[DONE]`), `--non-ascii-header` (header `X-Mock-Latin1` holding the single non-UTF-8 byte 0xE9 on every non-preflight response),
+  `--drop-after-bytes N` and `--fail-delay-ms N` (see the header comment of `mock-openai.mjs`).
 - **Log format.** One JSON object per line, never body text, header values or query strings:
   - `{"t","event":"connect"}` for every accepted TCP socket, before any byte is read;
   - `{"t","event":"request","method","path","stream","auth","bodyBytes","messages","status"}` for every parsed request (`auth` is
