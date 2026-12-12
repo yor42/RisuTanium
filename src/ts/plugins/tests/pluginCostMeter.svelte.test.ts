@@ -214,6 +214,8 @@ vi.mock(import('../../process/ttsHooks'), () => ({
 
 import { makeRisuaiAPIV3 } from '../apiV3/v3.svelte'
 import { SandboxHost } from '../apiV3/factory'
+import { markPlainResult } from '../apiV3/pluginCopy.svelte'
+import { setPluginWriteYieldForTest } from '../pluginWriteTurns'
 import { getV2PluginAPIs } from '../plugins.svelte'
 import { DBState, selectedCharID } from '../../stores.svelte'
 import { buildColdStub } from '../../process/tests/coldStubFixture'
@@ -545,5 +547,111 @@ describe('diagnostic: the bridge split', () => {
         const { response: off } = await request({ echo: async (value: unknown) => value }, { type: 'CALL_ROOT', method: 'echo', args: [{ kind: 'x' }] })
         expect((globalThis as MeterGlobal).__risuPluginMeter).toBeUndefined()
         expect(off).toEqual(on)
+    })
+
+    describe('a private-copy result', () => {
+        /** About 2.5 MiB in 100 characters of one chat of 40 messages: over the split threshold, in at least three pieces. */
+        const bigResult = (): Record<string, unknown> => ({
+            characters: Array.from({ length: 100 }, (_, i) => ({
+                chaId: 'c' + i,
+                chats: [{ id: 'chat', message: Array.from({ length: 40 }, () => ({ data: 'x'.repeat(600) })) }],
+            })),
+        })
+
+        beforeEach(() => {
+            setPluginWriteYieldForTest({ yieldFn: () => new Promise<void>((resolve) => setTimeout(resolve, 0)), skip: () => false })
+        })
+
+        afterEach(() => {
+            setPluginWriteYieldForTest(null)
+        })
+
+        /** Dispatches one call and lets the host answer it completely; returns what the iframe received and the host. */
+        async function answered(api: Record<string, unknown>, method: string, afterFirstPost?: (host: SandboxHost) => void) {
+            const host = new SandboxHost(api)
+            const container = document.createElement('div')
+            document.body.appendChild(container)
+            host.run(container, '')
+            const iframe = container.querySelector('iframe') as HTMLIFrameElement
+            const win = iframe.contentWindow as Window
+            const posted: Msg[] = []
+            vi.spyOn(win, 'postMessage').mockImplementation(((message: Msg) => {
+                posted.push(message)
+                if (posted.length === 1) afterFirstPost?.(host)
+            }) as unknown as typeof win.postMessage)
+            const event = new MessageEvent('message', { data: { type: 'CALL_ROOT', method, args: [], reqId: 'req-1' } })
+            Object.defineProperty(event, 'source', { value: win })
+            window.dispatchEvent(event)
+            for (let i = 0; i < 60; i++) await new Promise((resolve) => setTimeout(resolve, 0))
+            host.terminate()
+            document.body.innerHTML = ''
+            return posted
+        }
+
+        test('T15 (G*): a split call records its plan, its pieces and its posts, and the record ends after END', async () => {
+            const posted = await answered({ big: () => markPlainResult(bigResult()) }, 'big')
+
+            const begin = posted.find((m) => m.type === 'RESULT_BEGIN')!
+            expect(begin).toBeDefined()
+            expect(posted[posted.length - 1].type).toBe('RESULT_END')
+            const { fields } = lastOf('bridge')
+            expect(fields.method).toBe('big')
+            expect(fields.resultSplit).toBe(true)
+            expect(fields.resultPieces).toBe(begin.pieces)
+            expect(fields.resultPieces as number).toBeGreaterThanOrEqual(2)
+            expect(fields.resultSlots).toBe((begin.slots as unknown[]).length)
+            expect(fields.resultOpened).toBe(0)
+            expect(fields.resultInnerRefused).toBe(0)
+            for (const name of ['resultPlanMs', 'postMessageMs', 'postMessageMaxMs']) {
+                expect(typeof fields[name], name).toBe('number')
+            }
+            expect(fields.postFailed).toBeUndefined()
+            expect(fields.resultCancelled).toBeUndefined()
+        })
+
+        test('T15 (G*): a refused private-copy result records the reason, and an unmarked call keeps today\'s fields', async () => {
+            const shared = () => {
+                const result = bigResult()
+                const chars = result.characters as Record<string, unknown>[]
+                const s = { a: 1 }
+                chars[0].s = s
+                chars[9].s = s
+                return result
+            }
+            const aliasedEmpty = () => {
+                const result = bigResult()
+                result.emptyA = []
+                result.emptyB = result.emptyA
+                return result
+            }
+            await answered({ tiny: () => markPlainResult({ list: [{ text: 'x'.repeat(10_000) }] }) }, 'tiny')
+            expect(lastOf('bridge').fields).toMatchObject({ resultSplit: false, resultRefusal: 'small' })
+            await answered({ shared: () => markPlainResult(shared()) }, 'shared')
+            expect(lastOf('bridge').fields).toMatchObject({ resultSplit: false, resultRefusal: 'shared' })
+            await answered({ aliased: () => markPlainResult(aliasedEmpty()) }, 'aliased')
+            expect(lastOf('bridge').fields).toMatchObject({ resultSplit: false, resultRefusal: 'shared' })
+
+            await answered({ plain: () => bigResult() }, 'plain')
+            const { fields } = lastOf('bridge')
+            expect(Object.keys(fields).sort()).toEqual(['collectTransferablesCalls', 'collectTransferablesMs', 'deserializeMs', 'fnMs', 'method', 'postMessageMs', 'serializeMs'])
+        })
+
+        test('T11 (G*): terminate in the middle of a transfer stops the pump and records it as cancelled', async () => {
+            const unhandled: unknown[] = []
+            const record = (reason: unknown) => { unhandled.push(reason) }
+            process.on('unhandledRejection', record)
+            try {
+                const posted = await answered({ big: () => markPlainResult(bigResult()) }, 'big', (host) => host.terminate())
+
+                expect(posted.map((m) => m.type)).toEqual(['RESULT_BEGIN'])
+                const { fields } = lastOf('bridge')
+                expect(fields.resultCancelled).toBe(true)
+                expect(fields.resultPieces as number).toBeLessThan((posted[0].pieces as number))
+                expect(fields.postFailed).toBeUndefined()
+            } finally {
+                process.removeListener('unhandledRejection', record)
+            }
+            expect(unhandled).toEqual([])
+        })
     })
 })

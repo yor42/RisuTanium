@@ -1,7 +1,7 @@
 import { allowedDbKeys, customProviderStore, getV2PluginAPIs, handlePluginInstallViaPlugin, pluginV2, type PluginV2ProviderArgument, type PluginV2ProviderOptions, type RisuPlugin } from "../plugins.svelte";
 import { SandboxHost } from "./factory";
 import { recordPluginsStarting, watchPluginFrame } from "../pluginBootGuard";
-import { copyCharactersWithoutAlt, markPlainResult } from "./pluginCopy.svelte";
+import { copyCharactersWithoutAlt, markPlainResult, markPrivateCopy } from "./pluginCopy.svelte";
 import { modulesCopyAt, readStubBodies } from "./moduleStubCopy.svelte";
 import { ensureCurrentModules } from "src/ts/process/moduleEnsure";
 import { hasModuleStubs, unloadedModulesOf } from "src/ts/process/moduleRefList";
@@ -905,7 +905,7 @@ function noteAltVolume(rec: PluginRecordBuilder, characters: readonly { chats?: 
 
 function snapshotChat(chats: Chat[] | undefined, chatIndex: number) {
     if(chats && chats[chatIndex]){
-        return withoutAltChat($state.snapshot(chats[chatIndex]));
+        return markPrivateCopy(withoutAltChat($state.snapshot(chats[chatIndex])));
     }
     return null;
 }
@@ -1098,7 +1098,7 @@ export const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
             return null
         }
         const current = oldApis.getChar()
-        return current ? withoutAlt(current) : current
+        return current ? markPrivateCopy(withoutAlt(current)) : current
     }
     const setGatedChar = async (char:any) => {
         await requireDatabaseWritePermission('setChar')
@@ -1463,7 +1463,7 @@ export const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
                 if(stored?.coldstorage){
                     return readArchivedCopyOrThrow(stored).then((copy) => withoutAlt(copy))
                 }
-                return withoutAlt($state.snapshot(stored));
+                return markPrivateCopy(withoutAlt($state.snapshot(stored)));
             }
             return null;
         },
