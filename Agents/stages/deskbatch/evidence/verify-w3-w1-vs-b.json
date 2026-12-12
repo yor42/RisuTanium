@@ -1,0 +1,68 @@
+{
+ "ok": false,
+ "differences": 1,
+ "problems": [],
+ "addedRootKeyCount": 0,
+ "file": {
+  "bytes": 72420137,
+  "entries": 352,
+  "inlayEntries": 0
+ },
+ "resolution": {
+  "inlineCharacters": 2,
+  "stubCharacters": 50,
+  "coldChats": 0,
+  "unitEntries": 52
+ },
+ "kinds": {
+  "assets": {
+   "expected": 299,
+   "found": 299,
+   "matched": 299,
+   "missing": 0,
+   "extra": 0,
+   "changed": 0
+  },
+  "characters": {
+   "expected": 52,
+   "found": 52,
+   "matched": 52,
+   "missing": 0,
+   "extra": 0,
+   "changed": 0
+  },
+  "chats": {
+   "expected": 92,
+   "found": 92,
+   "matched": 92,
+   "missing": 0,
+   "extra": 0,
+   "changed": 0
+  },
+  "modules": {
+   "expected": 8,
+   "found": 8,
+   "matched": 8,
+   "missing": 0,
+   "extra": 0,
+   "changed": 0
+  },
+  "parts": {
+   "expected": 278,
+   "found": 278,
+   "matched": 277,
+   "missing": 0,
+   "extra": 0,
+   "changed": 1,
+   "addedKeys": 0
+  }
+ },
+ "tree": [
+  {
+   "path": "$.hypaV3Presets[0].id",
+   "kind": "changed",
+   "expected": "\"23072012-c4aa-4355-b695-43771d416b74\"",
+   "found": "\"e5235c2f-c22e-4891-bea8-eb700591f2b1\""
+  }
+ ]
+}

@@ -1,0 +1,2 @@
+{"t":"2026-12-12T13:50:06.543Z","kind":"listening","port":9852,"mode":"refuse"}
+{"t":"2026-12-12T13:50:07.783Z","kind":"CONNECT","target":"github.com:443","headers":{"host":"github.com:443","user-agent":"tauri-plugin-updater/2.14.1"},"headBytes":0}

@@ -1,0 +1,2 @@
+aarch64-apple-darwin resolved nodes 356 objc2 present true cocoa/core-foundation present true
+x86_64-apple-darwin resolved nodes 357 objc2 present true cocoa/core-foundation present true

@@ -1,0 +1,9 @@
+{
+ "pageText": "{\"u\":\"http://tauri.localhost/\",\"t\":\"RisuTanium\",\"dlg\":[\"\"],\"txt\":\"RisuTanium\\nRisuTanium\\nRoleplay\\nHybrid\\nUtility\\nTasks\\n\\nUtility\\n\\nWhat do you need done?\\nNew Utility conversation\\nPlayground\\nToken activity\\nMon\\nWed\\nFri\\nAug\\nSep\\nOct\\nNov\\nDec\\n\\n448 tokens on 2 days\\n\\nLess\\nMore\\nRecent conversations\\nhello s5u3 one\\nUpdated 2026. 12. 12. 오전 10:21:29\\nSay hi after corrupt\\nUpdated \"}",
+ "sampleCount": 30,
+ "firstMs": 32,
+ "lastMs": 60845,
+ "distinctNetstatReadings": [
+  ""
+ ]
+}

@@ -1,0 +1,61 @@
+{
+ "ok": true,
+ "differences": 0,
+ "problems": [],
+ "addedRootKeyCount": 0,
+ "file": {
+  "bytes": 72420149,
+  "entries": 352,
+  "inlayEntries": 0
+ },
+ "resolution": {
+  "inlineCharacters": 2,
+  "stubCharacters": 50,
+  "coldChats": 0,
+  "unitEntries": 52
+ },
+ "kinds": {
+  "assets": {
+   "expected": 299,
+   "found": 299,
+   "matched": 299,
+   "missing": 0,
+   "extra": 0,
+   "changed": 0
+  },
+  "characters": {
+   "expected": 52,
+   "found": 52,
+   "matched": 52,
+   "missing": 0,
+   "extra": 0,
+   "changed": 0
+  },
+  "chats": {
+   "expected": 92,
+   "found": 92,
+   "matched": 92,
+   "missing": 0,
+   "extra": 0,
+   "changed": 0
+  },
+  "modules": {
+   "expected": 8,
+   "found": 8,
+   "matched": 8,
+   "missing": 0,
+   "extra": 0,
+   "changed": 0
+  },
+  "parts": {
+   "expected": 278,
+   "found": 278,
+   "matched": 278,
+   "missing": 0,
+   "extra": 0,
+   "changed": 0,
+   "addedKeys": 0
+  }
+ },
+ "tree": []
+}

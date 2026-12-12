@@ -1,0 +1,13 @@
+{
+    "uninstallKey":  [
+
+                     ],
+    ".risum":  "present default=[risum]",
+    "installDir":  false,
+    "shortcut":  false,
+    "exe":  0,
+    "profileTop":  "assets,consent,database,derived,inlays,modeldata,store2,store2-commit,store2-owner,store2-sweep",
+    ".charx":  "present default=[charx]",
+    ".risup":  "present default=[risup]",
+    ".byaf":  "present default=[]"
+}
