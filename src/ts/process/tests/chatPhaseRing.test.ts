@@ -202,3 +202,70 @@ describe('cbsCallerOf', () => {
         expect(cbsCallerOf(arg)).toBe(expected)
     })
 })
+
+describe('chat timeline', () => {
+    type Observed = { startTime: number, duration: number }
+    let deliver: ((entries: Observed[]) => void) | undefined
+    let observeArg: { type?: string, buffered?: boolean } | undefined
+
+    beforeEach(() => {
+        deliver = undefined
+        observeArg = undefined
+        vi.resetModules()
+        vi.stubGlobal('PerformanceObserver', class {
+            constructor(callback: (list: { getEntries(): Observed[] }) => void) {
+                deliver = entries => callback({ getEntries: () => entries })
+            }
+            observe(arg: { type?: string, buffered?: boolean }) {
+                observeArg = arg
+            }
+        })
+    })
+
+    afterEach(() => {
+        vi.unstubAllGlobals()
+    })
+
+    test('stamps each Lua call with its start and lays long tasks on the same clock, sorted', async () => {
+        const mod = await import('../chatPhaseRing')
+        const before = performance.now()
+        mod.noteLuaCall('mode:editOutput', 5, 0)
+        deliver!([{ startTime: before - 100, duration: 1100 }])
+        const line = (globalThis as RingGlobal).__risuChatPhases!.timeline()
+        expect(observeArg).toEqual({ type: 'longtask', buffered: true })
+        expect(line.map(entry => entry.kind)).toEqual(['longtask', 'lua'])
+        const lua = line[1]
+        expect(lua.kind === 'lua' && lua.entry).toBe('mode:editOutput')
+        expect(lua.t).toBeGreaterThanOrEqual(before - 5)
+        expect(lua.ms).toBe(5)
+        expect(line[0]).toEqual({ kind: 'longtask', t: before - 100, ms: 1100 })
+    })
+
+    test('keeps the newest CHAT_TIMELINE_LIMIT entries and reset clears them', async () => {
+        const mod = await import('../chatPhaseRing')
+        for (let i = 0; i < mod.CHAT_TIMELINE_LIMIT + 10; i++) {
+            mod.noteLuaCall(`mode:${i}`, 1, 0)
+        }
+        const ring = (globalThis as RingGlobal).__risuChatPhases!
+        const line = ring.timeline()
+        expect(line).toHaveLength(mod.CHAT_TIMELINE_LIMIT)
+        expect(line[0].kind === 'lua' && line[0].entry).toBe('mode:10')
+        ring.reset()
+        expect(ring.timeline()).toEqual([])
+    })
+
+    test('a browser without PerformanceObserver still records the Lua calls', async () => {
+        vi.stubGlobal('PerformanceObserver', undefined)
+        const mod = await import('../chatPhaseRing')
+        mod.noteLuaCall('engine:create', 3, 0)
+        expect((globalThis as RingGlobal).__risuChatPhases!.timeline().map(entry => entry.kind)).toEqual(['lua'])
+    })
+
+    test('records nothing and starts no observer when MEASURE is false', async () => {
+        flag.measure = false
+        const mod = await import('../chatPhaseRing')
+        mod.noteLuaCall('mode:editOutput', 5, 0)
+        expect(observeArg).toBeUndefined()
+        expect((globalThis as RingGlobal).__risuChatPhases).toBeUndefined()
+    })
+})

@@ -11,6 +11,11 @@
  * summed per caller tag outside the ring; `snapshot()` appends one `cbs` record per tag with at least one parse and
  * `reset()` clears the sums with the ring. Lua boundary calls are summed the same way per entry name, as `lua` records.
  *
+ * `timeline()` is a separate, time-ordered list for aligning page long tasks with Lua boundary calls: every finished Lua call
+ * with its start on the `performance.now()` clock, and every `longtask` entry the page's observer reports on the same clock
+ * (the observer starts at the first Lua note, and only where the browser supports `longtask`). It holds the newest
+ * `CHAT_TIMELINE_LIMIT` entries and `reset()` clears it.
+ *
  * Times are `performance.now()` values and deltas; no `performance.mark` is used. The ring holds the newest
  * `CHAT_PHASE_RING_LIMIT` entries. A note never throws into the caller: a failure inside the ring is swallowed.
  */
@@ -102,12 +107,21 @@ export type ChatPhaseRecord =
         ms: number
     }
 
+/** One timeline entry: a finished Lua boundary call or a page long task, both starting at `t` (`performance.now()` clock). */
+export type ChatTimelineEntry =
+    | { kind: 'lua', entry: string, t: number, ms: number }
+    | { kind: 'longtask', t: number, ms: number }
+
 export interface ChatPhaseRingHandle {
     snapshot(): ChatPhaseRecord[]
+    /** The timeline sorted by start time. */
+    timeline(): ChatTimelineEntry[]
     reset(): void
 }
 
 export const CHAT_PHASE_RING_LIMIT = 2000
+
+export const CHAT_TIMELINE_LIMIT = 4000
 
 type CbsTotals = { count: number, ms: number, chars: number, earlyReturns: number, fullScans: number }
 
@@ -118,6 +132,8 @@ const sweepSizeTotals = { count: 0, names: 0, ms: 0 }
 const records: ChatPhaseRecord[] = []
 const cbsTotals = new Map<CbsCaller, CbsTotals>()
 const luaTotals = new Map<string, LuaTotals>()
+const timelineEntries: ChatTimelineEntry[] = []
+let longTaskObserverStarted = false
 let selectStartT = 0
 
 const handle: ChatPhaseRingHandle = {
@@ -127,14 +143,44 @@ const handle: ChatPhaseRingHandle = {
         ...[...luaTotals].map(([entry, totals]): ChatPhaseRecord => ({ kind: 'lua', entry, ...totals })),
         ...(sweepSizeTotals.count > 0 ? [{ kind: 'sweepSize', ...sweepSizeTotals } as ChatPhaseRecord] : []),
     ],
+    timeline: () => timelineEntries.map(entry => ({ ...entry })).sort((a, b) => a.t - b.t),
     reset: () => {
         records.length = 0
+        timelineEntries.length = 0
         cbsTotals.clear()
         luaTotals.clear()
         sweepSizeTotals.count = 0
         sweepSizeTotals.names = 0
         sweepSizeTotals.ms = 0
     },
+}
+
+function pushTimeline(entry: ChatTimelineEntry): void {
+    timelineEntries.push(entry)
+    if (timelineEntries.length > CHAT_TIMELINE_LIMIT) {
+        timelineEntries.splice(0, timelineEntries.length - CHAT_TIMELINE_LIMIT)
+    }
+}
+
+/** Starts the page `longtask` observer once; a browser without the entry type leaves the timeline Lua-only. */
+function startLongTaskObserver(): void {
+    if (longTaskObserverStarted) {
+        return
+    }
+    longTaskObserverStarted = true
+    try {
+        if (typeof PerformanceObserver === 'undefined') {
+            return
+        }
+        const observer = new PerformanceObserver(list => {
+            for (const item of list.getEntries()) {
+                pushTimeline({ kind: 'longtask', t: item.startTime, ms: item.duration })
+            }
+        })
+        observer.observe({ type: 'longtask', buffered: true })
+    } catch {
+        // No longtask support: the timeline keeps only the Lua calls.
+    }
 }
 
 function push(record: ChatPhaseRecord, target: object): void {
@@ -257,6 +303,8 @@ export function noteLuaCall(entry: string, ms: number, chars: number, target: ob
         totals.ms += ms
         totals.maxMs = Math.max(totals.maxMs, ms)
         totals.chars += chars
+        pushTimeline({ kind: 'lua', entry, t: performance.now() - ms, ms })
+        startLongTaskObserver()
     } catch {
         // A measurement failure never reaches the Lua call.
     }
