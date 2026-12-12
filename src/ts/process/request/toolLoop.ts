@@ -59,6 +59,8 @@ export type ToolLoopState = {
      * Set only by a Utility run (its token cap); Iris and plain chat leave it unset and so have no cap.
      */
     budget?: () => Promise<'go' | 'stop'>
+    /** The changed-file refusals of each folder path in this reply (G12, `folderApproval.ts`); created on first use. */
+    folderChanged?: Map<string, number>
 }
 
 export type ToolLoopWorkspace = {

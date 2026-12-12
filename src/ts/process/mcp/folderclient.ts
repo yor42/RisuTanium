@@ -2,15 +2,14 @@ import { language } from "src/lang";
 import { MCPClientLike } from "./internalmcp";
 import type { MCPTool, RPCToolCallContent } from "./mcplib";
 import type { RunSubject } from "../chatOrigin";
-import { denyListedToolContent, FOLDER_NO_EXACT_FILE_TEXT, folderMissingToolContent, refusedToolContent, tagStepResult, type ToolLoopFolder, type ToolLoopState } from "../request/toolLoop";
-import { normalizeWorkspacePath } from "../utility/workspace/paths";
+import { denyListedToolContent, refusedToolContent, tagStepResult, type ToolLoopFolder, type ToolLoopState } from "../request/toolLoop";
 import { decodeWorkspaceBytes } from "../utility/workspace/textGuard";
 import { filterDeniedPaths, getWorkspacePolicyView, type WorkspacePolicyView } from "../utility/workspace/workspacePolicy";
 import { createFolderBackend, type FolderCode, type FolderListEntry, type FolderWalkEntry } from "./folder/folderBackend";
 import { floorRefuses } from "./folder/folderFloor";
 import {
-    FOLDER_COPY_FAILED_TEXT, FOLDER_UNKNOWN_TEXT, FOLDER_WRITE_NAMES, folderArgsJson, folderCodeTag, folderWriteCodeContent, takeFolderAuthority,
-    type FolderBinding,
+    FOLDER_COPY_FAILED_TEXT, FOLDER_UNKNOWN_TEXT, FOLDER_UNVERIFIABLE_WRITE_TEXT, FOLDER_WRITE_NAMES, folderArgString, folderArgsJson, folderCodeTag,
+    folderPathArg, folderPlainContent, folderSharedCodeContent, folderWriteCodeContent, noteFolderChanged, takeFolderAuthority, type FolderBinding,
 } from "./folder/folderApproval";
 import { NOT_APPROVED } from "./risuaccess/approvalBinding";
 import { SEARCH_LINE_MAX, SEARCH_MATCH_MAX } from "./workspaceclient";
@@ -25,9 +24,6 @@ const FOLDER_LIST_CAP = 1000;
 const SEARCH_WALK = { maxFiles: 5000, maxBytes: 32 * 1024 * 1024, ms: 5000 };
 /** The most files one `folder_read_many` of a search names. */
 const SEARCH_BATCH = 256;
-
-/** What the model is told when the native side could not check a file safely, or the file changed under a read. */
-const FOLDER_UNVERIFIABLE_TEXT = 'The file could not be checked safely; nothing was done.';
 
 const stringProp = (description: string) => ({ type: 'string', description });
 
@@ -112,11 +108,6 @@ export const FOLDER_WRITE_TOOLS: readonly MCPTool[] = [
 
 type ToolResult = Record<string, unknown>;
 
-function argString(args: unknown, key: string): string | undefined {
-    const value = args && typeof args === 'object' ? (args as Record<string, unknown>)[key] : undefined;
-    return typeof value === 'string' ? value : undefined;
-}
-
 function argInteger(args: unknown, key: string): number | undefined {
     const value = args && typeof args === 'object' ? (args as Record<string, unknown>)[key] : undefined;
     return typeof value === 'number' && Number.isInteger(value) ? value : undefined;
@@ -134,10 +125,6 @@ function asContent(result: ToolResult): RPCToolCallContent[] {
     return [{ type: 'text', text: JSON.stringify(result) }];
 }
 
-function plainText(text: string): RPCToolCallContent[] {
-    return [{ type: 'text', text }];
-}
-
 /**
  * The model's answer to a coded refusal of the native side. A missing name and a name that differs only in case or form
  * read alike, a link, floor or invalid name reads like a deny rule, and no text names a path.
@@ -152,22 +139,14 @@ function floorRefusal(name: string): RPCToolCallContent[] {
 }
 
 function codedContent(name: string, code: FolderCode): RPCToolCallContent[] {
+    const shared = folderSharedCodeContent(name, code);
+    if (shared !== null) {
+        return shared;
+    }
     switch (code) {
-        case 'not-found':
-        case 'not-exact':
-            return plainText(FOLDER_NO_EXACT_FILE_TEXT);
-        case 'link':
-        case 'floor':
-        case 'invalid':
-            return denyListedToolContent(name);
-        case 'root-missing':
-            return folderMissingToolContent(name);
-        case 'not-consented':
-        case 'folder-unsupported':
-            return refusedToolContent(name);
         case 'changed':
         case 'unverifiable':
-            return plainText(FOLDER_UNVERIFIABLE_TEXT);
+            return folderPlainContent(FOLDER_UNVERIFIABLE_WRITE_TEXT);
         case 'too-large':
             return asContent(fail('The file is too large to read.', code));
         default:
@@ -180,26 +159,12 @@ function codedContent(name: string, code: FolderCode): RPCToolCallContent[] {
  * It is read exactly as the gate reads it, so the path the gate judged is the path sent. `null` when it does not normalize.
  */
 function optionalDir(args: unknown, key: string): string | null {
-    const raw = argString(args, key);
-    if (raw === undefined) {
-        return '';
-    }
-    const stripped = raw.replace(/\/+$/, '');
-    if (stripped === '' || stripped === '.') {
-        return '';
-    }
-    const normalized = normalizeWorkspacePath(stripped);
-    return normalized.ok ? normalized.path : null;
+    return folderPathArg(args, key, true);
 }
 
 /** The normalized path a required argument names, or `null` when it is missing, not a string or does not normalize. */
 function requiredPath(args: unknown, key: string): string | null {
-    const raw = argString(args, key);
-    if (raw === undefined) {
-        return null;
-    }
-    const normalized = normalizeWorkspacePath(raw);
-    return normalized.ok ? normalized.path : null;
+    return folderPathArg(args, key, false);
 }
 
 function splitLines(text: string): string[] {
@@ -323,7 +288,7 @@ async function readTool(folder: ToolLoopFolder, name: string, args: unknown): Pr
 }
 
 async function searchTool(folder: ToolLoopFolder, name: string, args: unknown): Promise<RPCToolCallContent[]> {
-    const query = argString(args, 'query');
+    const query = folderArgString(args, 'query');
     if (query === undefined || query === '') {
         return asContent(fail('"query" must be a non-empty string.'));
     }
@@ -409,7 +374,7 @@ function writeSuccess(binding: FolderBinding): ToolResult {
 
 /** A failed call of the write path whose outcome is not known to the page. */
 function unknownOutcome(): RPCToolCallContent[] {
-    return tagStepResult(plainText(FOLDER_UNKNOWN_TEXT), { outcome: 'error' });
+    return tagStepResult(folderPlainContent(FOLDER_UNKNOWN_TEXT), { outcome: 'error' });
 }
 
 /**
@@ -419,7 +384,7 @@ function unknownOutcome(): RPCToolCallContent[] {
  */
 async function writeTool(folder: ToolLoopFolder, name: string, args: unknown, toolLoop: ToolLoopState): Promise<RPCToolCallContent[]> {
     const binding = takeFolderAuthority(args);
-    const refused = () => tagStepResult(plainText(NOT_APPROVED), { outcome: 'error' });
+    const refused = () => tagStepResult(folderPlainContent(NOT_APPROVED), { outcome: 'error' });
     if (binding === null || binding.tool !== name || folderArgsJson(args) !== binding.argsJson) {
         return refused();
     }
@@ -455,14 +420,17 @@ async function writeTool(folder: ToolLoopFolder, name: string, args: unknown, to
         }
         switch (result.kind) {
             case 'code':
+                if (result.code === 'changed') {
+                    noteFolderChanged(toolLoop, binding.rels[0]);
+                }
                 return tagStepResult(folderWriteCodeContent(name, result.code), folderCodeTag(result.code));
             case 'copy-failed': {
                 const { queueNotice } = await import("src/ts/alertPrompts");
                 queueNotice(language.utility.workspaces.folderUndoCopyFailed);
-                return tagStepResult(plainText(FOLDER_COPY_FAILED_TEXT), { outcome: 'error' });
+                return tagStepResult(folderPlainContent(FOLDER_COPY_FAILED_TEXT), { outcome: 'error' });
             }
             case 'stopped':
-                return tagStepResult(plainText(`Stopped before ${name} ran.`), { outcome: 'stopped' });
+                return tagStepResult(folderPlainContent(`Stopped before ${name} ran.`), { outcome: 'stopped' });
             default:
                 return unknownOutcome();
         }

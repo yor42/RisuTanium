@@ -128,6 +128,72 @@ describe('consent file v1 (F13a)', () => {
     })
 })
 
+describe('an empty canon and bindings of deleted workspaces (#1918)', () => {
+    test('(MC-9282) an empty canon is refused before anything is read or written, so the file stays readable', async () => {
+        await bindFolder('wsA', X)
+        const before = [...store.files.get(FOLDER_CONSENT_KEY)!]
+        const writes = store.writes.length
+        expect(await bindFolder('wsB', '')).toEqual({ ok: false, reason: 'bad-canon' })
+        expect(await bindFolder('wsA', '')).toEqual({ ok: false, reason: 'bad-canon' })
+        expect([...store.files.get(FOLDER_CONSENT_KEY)!]).toEqual(before)
+        expect(store.writes.length).toBe(writes)
+        expect(fw.calls).toEqual([])
+        resetFolderConsentForTests()
+        expect(await hasFolderConsent('wsA', X)).toBe(true)
+    })
+
+    test('(MC-9282) an empty canon is refused on a fresh device and while the file is unreadable', async () => {
+        expect(await bindFolder('wsA', '')).toEqual({ ok: false, reason: 'bad-canon' })
+        expect(store.files.has(FOLDER_CONSENT_KEY)).toBe(false)
+        store.files.set(FOLDER_CONSENT_KEY, new TextEncoder().encode('{nope'))
+        expect(await bindFolder('wsA', '')).toEqual({ ok: false, reason: 'bad-canon' })
+        expect(text(store.files.get(FOLDER_CONSENT_KEY)!)).toBe('{nope')
+    })
+
+    test('(MC-9286) a binding of a workspace that no longer exists does not block a bind of the same folder; its root stays because the new binding holds it', async () => {
+        putFile({ gone: X })
+        expect(await bindFolder('wsB', X, (id) => id !== 'gone')).toEqual({ ok: true, persisted: true })
+        expect(stored()).toEqual({ wsB: X })
+        // The canon is held again by the new binding, so it is not forgotten; the set is narrowed to the honoured canons.
+        expect(narrowing()).toEqual([['retain', [X]]])
+    })
+
+    test('(MC-9286) a nested folder is unblocked too, and the orphan root leaves the native set', async () => {
+        putFile({ gone: X, live: Y })
+        expect(await bindFolder('wsB', `${X}\\sub`, (id) => id !== 'gone')).toEqual({ ok: true, persisted: true })
+        expect(stored()).toEqual({ live: Y, wsB: `${X}\\sub` })
+        expect(narrowing()).toEqual([['forget', X], ['retain', [Y, `${X}\\sub`]]])
+    })
+
+    test('(MC-9286) a live workspace still blocks, and the orphan is then kept untouched', async () => {
+        putFile({ gone: `${X}\\sub`, live: X })
+        const before = [...store.files.get(FOLDER_CONSENT_KEY)!]
+        expect(await bindFolder('wsB', X, (id) => id !== 'gone')).toEqual({ ok: false, reason: 'in-use', workspaceId: 'live' })
+        expect([...store.files.get(FOLDER_CONSENT_KEY)!]).toEqual(before)
+    })
+
+    test('(MC-9286) without a check, or with a throwing one, every binding is kept', async () => {
+        putFile({ gone: X })
+        expect(await bindFolder('wsB', X)).toEqual({ ok: false, reason: 'in-use', workspaceId: 'gone' })
+        expect(await bindFolder('wsB', X, () => { throw new Error('no store') })).toEqual({ ok: false, reason: 'in-use', workspaceId: 'gone' })
+        expect(stored()).toEqual({ gone: X })
+    })
+
+    test('(MC-9286) the workspace being bound is never treated as an orphan of itself', async () => {
+        putFile({ wsA: X })
+        expect(await bindFolder('wsA', `${X}\\sub`, () => false)).toEqual({ ok: true, persisted: true })
+        expect(stored()).toEqual({ wsA: `${X}\\sub` })
+        expect(narrowing()).toEqual([['forget', X], ['retain', [`${X}\\sub`]]])
+    })
+
+    test('(MC-9286) an orphan that does not overlap the new folder is kept untouched', async () => {
+        putFile({ gone: Y })
+        expect(await bindFolder('wsB', X, (id) => id !== 'gone')).toEqual({ ok: true, persisted: true })
+        expect(stored()).toEqual({ gone: Y, wsB: X })
+        expect(narrowing()).toEqual([])
+    })
+})
+
 describe('the one-shot notice flag (C-S3)', () => {
     test('true once after an unreadable file is first read, false after', async () => {
         store.files.set(FOLDER_CONSENT_KEY, new TextEncoder().encode('{nope'))

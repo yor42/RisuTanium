@@ -13,7 +13,7 @@ import { isWorkspaceServerUrl, parseWorkspaceServerUrl } from './workspaceServer
 import { runWorkspaceOf, serverChangedInRun } from './runServerClients'
 import { denyPathArgs, WORKSPACE_DENY_PATH_ARGS } from './toolPathArgs'
 import { folderConsentHolds, folderFloorRefuses, folderRootCheck, previewFolderWrite } from './folder/folderGate'
-import { FOLDER_PREVIEW_CHANGED_TEXT, FOLDER_WRITE_NAMES, folderArgsChangedText, folderArgsJson, folderCodeTag, folderWriteCodeContent, recordFolderApproval, type FolderPreviewStop } from './folder/folderApproval'
+import { FOLDER_PATH_CLOSED_TEXT, FOLDER_PREVIEW_CHANGED_TEXT, FOLDER_WRITE_NAMES, folderArgsChangedText, folderArgsJson, folderCodeTag, folderWriteCodeContent, recordFolderApproval, type FolderPreviewStop } from './folder/folderApproval'
 import { appendAudit, appendAuditAwaited, appendAuditOnce, type AuditDecision, type AuditSource, type AuditWhy } from './toolAudit'
 import { addServerChatGrant, addServerConversationGrant, chatKeyOf, hasServerChatGrant, hasServerConversationGrant, isActiveConversation, isVisibleChat } from './serverChatGrants.svelte'
 import type { ToolApprovalActionPart, ToolApprovalRunClass } from 'src/ts/alert'
@@ -280,7 +280,7 @@ function refusal(content: RPCToolCallContent[], reason: Exclude<ToolRefusalReaso
 
 /**
  * The refusal of a folder write that is not run and gives the user no reason to read: its arguments moved while the gate
- * judged it, or the file changed while the preview read it. The step list shows `refused` with no reason, the log shows
+ * judged it, the file changed while the preview read it, or the path is closed for the reply. The step list shows `refused` with no reason, the log shows
  * `refused` with no cause, and the call never counts toward the run's error cap.
  */
 function folderRefusal(content: RPCToolCallContent[], cap: string | null): ToolDecision {
@@ -298,6 +298,8 @@ function folderStopDecision(stop: FolderPreviewStop, name: string, cap: string |
             return folderRefusal(refused(folderArgsChangedText(name)), cap)
         case 'changed':
             return folderRefusal(refused(FOLDER_PREVIEW_CHANGED_TEXT), cap)
+        case 'closed':
+            return folderRefusal(refused(FOLDER_PATH_CLOSED_TEXT), cap)
         case 'error':
             return { content: refused(stop.text), outcome: 'error' }
         default: {
@@ -509,7 +511,7 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
             }
             const folderView = policyWorkspaceId !== undefined ? getWorkspacePolicyView(policyWorkspaceId) : undefined
             return folderView !== undefined && denyByPathRefuses(folderView, url, name, parsed)
-        })
+        }, info.toolLoop)
         : null
     if(folderPlan !== null && folderPlan.ok === false) {
         return folderStopDecision(folderPlan.stop, name, cap)
