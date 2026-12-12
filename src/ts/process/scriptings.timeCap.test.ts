@@ -792,3 +792,30 @@ describe('concurrent first trips of one code cost one trip', () => {
     expectOneStopNotice('Alice')
   })
 })
+
+describe('a failed chunk is not committed', () => {
+  test('T-1802-3 a chunk that defines onInput and then errors rejects every call and keeps no engine', async () => {
+    const code = "function onInput(id) return 'half' end error('boom') -- T-1802-3"
+    await expect(run('input', code)).rejects.toThrow('boom')
+    expect(rig.engines[0].global.isClosed()).toBe(true)
+    await expect(run('input', code)).rejects.toThrow('boom')
+    expect(rig.engines.length).toBe(2)
+    expect(rig.engines[1].global.isClosed()).toBe(true)
+    await pause(0)
+    expect(toastTexts()).toEqual([])
+  })
+
+  test('T-1802-4 an edit pass with a broken script returns the unedited text on every pass', async () => {
+    const x = "listenEdit('editDisplay', function(id, v) return v .. '+half' end) error('boom') -- T-1802-4 X"
+    const y = "listenEdit('editDisplay', function(id, v) return v .. '+Y' end) -- T-1802-4 Y"
+    expect(await scriptings.runLuaEditTrigger(charWith(x, y) as never, 'editdisplay', 'base')).toBe('base')
+    expect(await scriptings.runLuaEditTrigger(charWith(x, y) as never, 'editdisplay', 'base')).toBe('base')
+  })
+
+  test('T-1802-5 a completed chunk is reused (compatibility guard)', async () => {
+    const code = "function onInput(id) return 'ok' end -- T-1802-5"
+    expect((await run('input', code)).res).toBe('ok')
+    expect((await run('input', code)).res).toBe('ok')
+    expect(rig.engines.length).toBe(1)
+  })
+})
