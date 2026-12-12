@@ -5977,6 +5977,7 @@ export const languageChinese = {
             "deleteAllLeavesUnreadable": " 无法读取的已保存对话将保留原处。",
             "stopsReply": " 这会停止正在进行的回复。",
             "unreadableFooter": (count: number) => count === 1 ? "1 个已保存的对话无法读取，已保留" : `${count} 个已保存的对话无法读取，已保留`,
+            "showMore": (count: number) => `再显示 ${count} 个`,
         },
         "limits": {
             "heading": "历史记录上限",

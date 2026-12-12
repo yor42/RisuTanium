@@ -29,7 +29,7 @@ import type { Conversation, Placeholder, Turn } from 'src/ts/process/utility/con
 import { newConversationRecord, resetConversationWriter } from 'src/ts/process/utility/conversations/conversationStore'
 import { newUtilityConversation, utilityConversation, utilitySelection } from 'src/ts/process/utility/utilityConversation.svelte'
 import { DBState } from 'src/ts/stores.svelte'
-import ConversationHistory, { formatWhen } from '../ConversationHistory.svelte'
+import ConversationHistory, { formatWhen, HISTORY_PAGE } from '../ConversationHistory.svelte'
 
 const mounted: Array<{ instance: object, target: HTMLElement }> = []
 
@@ -335,5 +335,71 @@ describe('the Hybrid badge (U4)', () => {
         expect(utilityConversation.readOnly).toBeNull()
         expect(utilityConversation.mode).toBe('hybrid')
         utilityConversation.mode = 'utility'
+    })
+})
+
+describe('paging (#1845)', () => {
+    const many = (count: number, extra: (index: number) => Record<string, unknown> = () => ({})) =>
+        Array.from({ length: count }, (_, index) => stored(`c${index}`, 1000 + index, extra(index)))
+
+    test('RR: #1845: a list over one page draws only the newest page; the total still counts every conversation', () => {
+        db().utilityConversations = many(HISTORY_PAGE + 30)
+        const root = open()
+
+        expect(all(root, 'history-row')).toHaveLength(HISTORY_PAGE)
+        expect(titles(root)[0]).toBe(`title c${HISTORY_PAGE + 29}`)
+        expect(byId(root, 'history-total').textContent).toBe(language.utility.history.total(HISTORY_PAGE + 30))
+        expect(buttonWithText(root, language.utility.history.showMore(30))).toBeTruthy()
+    })
+
+    test('RR: #1845: Show more adds the next page and the button goes away once everything is drawn', () => {
+        db().utilityConversations = many(HISTORY_PAGE + 30)
+        const root = open()
+
+        buttonWithText(root, language.utility.history.showMore(30)).click()
+        flushSync()
+
+        expect(all(root, 'history-row')).toHaveLength(HISTORY_PAGE + 30)
+        expect(root.querySelector('[data-testid="history-show-more"]')).toBeNull()
+    })
+
+    test('(G) #1845: a list that fits one page shows no Show more control', () => {
+        db().utilityConversations = many(HISTORY_PAGE)
+        const root = open()
+
+        expect(all(root, 'history-row')).toHaveLength(HISTORY_PAGE)
+        expect(root.querySelector('[data-testid="history-show-more"]')).toBeNull()
+    })
+
+    test('RR: #1845: the filter applies to every conversation, not only the drawn page, and starts again at one page', () => {
+        db().utilityConversations = many(HISTORY_PAGE * 2, (index) => ({ workspaceId: index < 3 ? 'w1' : null }))
+        const root = open()
+        buttonWithText(root, language.utility.history.showMore(HISTORY_PAGE)).click()
+        flushSync()
+        const select = root.querySelector<HTMLSelectElement>('select')!
+
+        select.value = 'ws:w1'
+        select.dispatchEvent(new Event('change', { bubbles: true }))
+        flushSync()
+
+        expect(titles(root)).toEqual(['title c2', 'title c1', 'title c0'])
+        expect(root.querySelector('[data-testid="history-show-more"]')).toBeNull()
+
+        select.value = 'all'
+        select.dispatchEvent(new Event('change', { bubbles: true }))
+        flushSync()
+
+        expect(all(root, 'history-row')).toHaveLength(HISTORY_PAGE)
+    })
+
+    test('RR: #1845: deleting a row from the drawn page keeps the drawn count and pulls in the next older row', async () => {
+        db().utilityConversations = many(HISTORY_PAGE + 5)
+        const root = open()
+
+        byId<HTMLButtonElement>(rowOf(root, `title c${HISTORY_PAGE + 4}`), 'history-delete').click()
+        await vi.waitFor(() => expect(all(root, 'history-row').some((row) => row.textContent?.includes(`title c${HISTORY_PAGE + 4}`))).toBe(false))
+
+        expect(all(root, 'history-row')).toHaveLength(HISTORY_PAGE)
+        expect(byId(root, 'history-total').textContent).toBe(language.utility.history.total(HISTORY_PAGE + 4))
     })
 })

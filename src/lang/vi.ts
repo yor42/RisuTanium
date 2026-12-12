@@ -5976,6 +5976,7 @@ export const languageVietnamese = {
             deleteAllLeavesUnreadable: " Các cuộc trò chuyện đã lưu không đọc được sẽ được giữ nguyên.",
             stopsReply: " Thao tác này sẽ dừng phản hồi đang diễn ra.",
             unreadableFooter: (count: number) => count === 1 ? "1 cuộc trò chuyện đã lưu không đọc được và được giữ lại" : `${count} cuộc trò chuyện đã lưu không đọc được và được giữ lại`,
+            showMore: (count: number) => `Hiện thêm ${count}`,
         },
         limits: {
             heading: "Giới hạn lịch sử",

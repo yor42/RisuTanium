@@ -6006,6 +6006,7 @@ export const languageGerman = {
             "deleteAllLeavesUnreadable": " Gespeicherte Unterhaltungen, die nicht gelesen werden konnten, bleiben erhalten.",
             "stopsReply": " Dadurch wird die laufende Antwort gestoppt.",
             "unreadableFooter": (count: number) => count === 1 ? "1 gespeicherte Unterhaltung konnte nicht gelesen werden und bleibt erhalten" : `${count} gespeicherte Unterhaltungen konnten nicht gelesen werden und bleiben erhalten`,
+            "showMore": (count: number) => `${count} weitere anzeigen`,
         },
         "limits": {
             "heading": "Verlaufslimits",

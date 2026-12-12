@@ -6130,6 +6130,7 @@ export const languageJapanese = {
             deleteAllLeavesUnreadable: " 読み取れなかった保存済みの会話はそのまま残ります。",
             stopsReply: " 実行中の返信が停止します。",
             unreadableFooter: (count: number) => `読み取れない保存済みの会話が ${count} 件あり、保持されています`,
+            showMore: (count: number) => `さらに ${count} 件を表示`,
         },
         limits: {
             heading: "履歴の上限",
