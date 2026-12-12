@@ -87,6 +87,7 @@ import { createReplyStore } from "./nativeReply/store";
 import { isNodeServer, isTauri } from "./platform";
 import { isTauriDesktop } from "./tauriDesktop";
 import { registerModelDynamic } from "./model/modellist";
+import { isRendererUnavailable } from "./parser/rendererChunk.svelte";
 
 const appWindow = isTauriDesktop ? getCurrentWebviewWindow() : null
 
@@ -720,6 +721,12 @@ export function updateErrorHandling() {
         });
     };
     const rejectHandler = (event: PromiseRejectionEvent) => {
+        // A renderer load failure was reported once, with its retry, when it happened; each row it leaves empty rejects
+        // again without a second alert.
+        if (isRendererUnavailable(event.reason)) {
+            event.preventDefault();
+            return;
+        }
         console.error(event.reason);
         alertError(event.reason);
     };

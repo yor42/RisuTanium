@@ -4,7 +4,7 @@
  * The span that carries the rendered markdown must be created in the node's own
  * document, never in the live one.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { writable } from 'svelte/store'
 
 vi.mock(import('../storage/database.svelte'), () =>
@@ -33,6 +33,7 @@ vi.mock(import('../stores.svelte'), () =>
 )
 
 import { applyMarkdownToNode } from './parser.svelte'
+import { ensureRenderer } from './rendererChunk.svelte'
 
 const creations: boolean[] = []
 let restore: () => void = () => {}
@@ -48,6 +49,10 @@ beforeEach(() => {
 })
 
 afterEach(() => restore())
+
+beforeAll(async () => {
+  await ensureRenderer()
+})
 
 describe('applyMarkdownToNode', () => {
   it('creates the markdown span in the node own document', () => {

@@ -6,7 +6,7 @@
  * the real one on the memory doubles; the preview is the real engine loaded through its lazy service.
  */
 import { flushSync, mount, unmount } from 'svelte'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { beforeAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
     marks: 0,
@@ -127,6 +127,7 @@ import { installCharacterSaveMarks, resetCharacterSaveMarksForTest } from 'src/t
 import type { toSaveType } from 'src/ts/storage/risuSave'
 import { createSaveAck, type SaveAck, type SaveAckDeps } from 'src/ts/studio/edit/saveAck.svelte'
 import { classicDestinationOf } from 'src/ts/studio/classicLinks.svelte'
+import { ensureRenderer } from 'src/ts/parser/rendererChunk.svelte'
 import { loadPreviewEngine, setPreviewEngineForTests } from 'src/ts/studio/longText/previewEngineService'
 import { resetOpenModuleIdForTests } from 'src/ts/studio/assets/openModuleForm.svelte'
 import { makeCharacter, makeChat, makeInput, studioDbOf } from 'src/ts/studio/studioFixtures.test-helpers'
@@ -269,6 +270,10 @@ afterEach(async () => {
     setStudioEnabled(false)
     setWindowGeometryForTests(undefined)
     vi.unstubAllGlobals()
+})
+
+beforeAll(async () => {
+  await ensureRenderer()
 })
 
 describe('T1: the character 배경 HTML kind has its form', () => {

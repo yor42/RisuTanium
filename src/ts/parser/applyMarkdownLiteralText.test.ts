@@ -5,7 +5,7 @@
  * outside code and `$$` math stay literal, and a failed or attribute-borne `$$`
  * match never becomes an element.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { writable } from 'svelte/store'
 
 const katexSpy = vi.hoisted(() => ({
@@ -40,6 +40,7 @@ vi.mock(import('../stores.svelte'), () =>
 )
 
 import { applyMarkdownToNode } from './parser.svelte'
+import { ensureRenderer } from './rendererChunk.svelte'
 
 const MATHML = '<math><mi>M</mi></math>'
 
@@ -56,6 +57,10 @@ function render(text: string): HTMLElement {
   applyMarkdownToNode(doc.body)
   return doc.body
 }
+
+beforeAll(async () => {
+  await ensureRenderer()
+})
 
 describe('applyMarkdownToNode literal text', () => {
   // Reproducers: fail when the markdown pass parses the text as HTML.

@@ -2,6 +2,7 @@
     import { defaultCBSRegisterArg, registerCBS } from "src/ts/cbs";
     import TextInput from "../UI/GUI/TextInput.svelte";
     import { parseMarkdownSafe } from "src/ts/parser/parser.svelte";
+    import { ensureRenderer } from "src/ts/parser/rendererChunk.svelte";
     import { language } from "src/lang";
 
 
@@ -44,6 +45,7 @@
         />
     </div>
     
+    {#await ensureRenderer() then}
     <div class="grid gap-6">
         {#each searchedDoc as item, index}
             <div class="rounded-lg border border-darkborderc p-6">
@@ -66,6 +68,9 @@
             </div>
         {/each}
     </div>
+    {:catch}
+        <!-- The failure is reported once by ensureRenderer; the list stays empty. -->
+    {/await}
     
     {#if !doc || doc.length === 0}
         <div class="text-center py-12">

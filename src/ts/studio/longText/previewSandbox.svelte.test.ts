@@ -5,7 +5,7 @@
  * `DBState.db` is a plain object here, so a snapshot is a `structuredClone`.
  */
 import { writable } from 'svelte/store'
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Chat, Database, character } from 'src/ts/storage/database.svelte'
 
 const h = vi.hoisted(() => ({
@@ -147,6 +147,7 @@ import {
     type SandboxSource, type SandboxValues,
 } from './previewSandbox'
 import { previewHtml } from './previewSanitize'
+import { ensureRenderer } from 'src/ts/parser/rendererChunk.svelte'
 import { collectMacroEntries } from './macroRegistry'
 import { createMacroIndex } from './macroIndex'
 
@@ -204,6 +205,10 @@ beforeEach(() => {
 })
 
 //#endregion
+
+beforeAll(async () => {
+  await ensureRenderer()
+})
 
 describe('E2-U1 sandboxKeysOf lists static names only', () => {
     test('chat keys from the four variable macros and #when; toggles from getglobalvar, #when and tis; in order, once', () => {

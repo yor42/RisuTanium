@@ -10,10 +10,11 @@
  */
 import { flushSync, mount, tick, unmount } from 'svelte'
 import { writable } from 'svelte/store'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { beforeAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { DBState, ReloadChatPointer, ReloadGUIPointer, selIdState, selectedCharID } from 'src/ts/stores.svelte'
 import Chat from './Chat.svelte'
 import { clearChatBodyRenderCache } from './chatBodyRenderCache'
+import { ensureRenderer } from 'src/ts/parser/rendererChunk.svelte'
 import type { character, Chat as ChatData } from 'src/ts/storage/database.svelte'
 import { FakeIntersectionObserver, installAnimationWorld, type AnimationWorld } from 'src/ts/gui/tests/realAnimationShape'
 
@@ -348,6 +349,10 @@ afterEach(async () => {
 })
 
 //#endregion
+
+beforeAll(async () => {
+  await ensureRenderer()
+})
 
 describe('a legacy chat row holds its card outside the far band', () => {
     test('R T2.1: far-exit holds the infinite self and ::before targets and nothing else', async () => {

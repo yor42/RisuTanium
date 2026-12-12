@@ -14,6 +14,7 @@
     import { language } from "src/lang"
     import { fillLang } from "src/lang/fill"
     import { addMetadataToElement, getDistance, ParseMarkdown, postTranslationParse, trimMarkdown, type CbsConditions, type simpleCharacterArgument } from "../../ts/parser/parser.svelte"
+    import { isRendererUnavailable } from "../../ts/parser/rendererChunk.svelte"
     import { getLLMCache, translateHTML, waitForTranslatorModules } from "../../ts/translator/translator"
     import { getModuleAssets } from "src/ts/process/modules";
     import { getCurrentChat, getCurrentCharacter } from "src/ts/storage/database.svelte";
@@ -235,6 +236,12 @@
                 return marked
             }   
         } catch (error) {
+            // The load failure was reported once when it happened. No retry can render, and neither raw text nor an error
+            // string is shown: no run result is stored, so the row keeps its pending display without a spinner.
+            if(isRendererUnavailable(error)){
+                runSpinner = false
+                return undefined
+            }
             //retry
             if(tries > 2){
                 const wrapped = new Error(fillLang(language.errors.chatParseFailed, { translated: `${translated}`, message: error?.message ?? `${error}`, stack: '' }))

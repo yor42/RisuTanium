@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 // Sanitizer assertions need a DOM in which DOMPurify removes every offending
 // node; see sanitizerMultiRemoval.test.ts for why happy-dom is not one.
-import { describe, it, expect, vi } from 'vitest'
+import { beforeAll, describe, it, expect, vi } from 'vitest'
 import { writable } from 'svelte/store'
 import { trimMarkdown } from '../parser.svelte'
+import { ensureRenderer } from '../rendererChunk.svelte'
 
 //#region module mocks
 
@@ -48,6 +49,10 @@ vi.mock(import('../../stores.svelte'), () => {
 //#endregion
 
 const parse = (html: string) => new DOMParser().parseFromString('<body>' + html, 'text/html').body
+
+beforeAll(async () => {
+  await ensureRenderer()
+})
 
 describe('trimMarkdown form trigger markup', () => {
     it('keeps risu-form and the controls a form trigger reads', () => {
