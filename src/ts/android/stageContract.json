@@ -4,7 +4,8 @@
     "maxPerId": 2,
     "maxEntries": 12,
     "maxTotalBytes": 67108864,
-    "maxAgeMs": 60000
+    "maxAgeMs": 60000,
+    "maxWaitMs": 10000
   },
   "faults": [
     "no staged chunk for this write id and offset",

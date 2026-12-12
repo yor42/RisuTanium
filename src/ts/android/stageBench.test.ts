@@ -23,7 +23,7 @@ vi.mock('./stageFrame', async (importOriginal) => {
 })
 
 import { resetStageWriterForTests, binaryStageState, stageSlotStats } from './stageWriter'
-import { abort, commit, commitBatch, commitStore2Batch, installStageBench, newWriteId, observe, rafStart, rafStop, stage, StageRefused, stageStatus, STAGE_ACK_TIMEOUT_STATUS, writeAssetBatch, writeStaged, writeStore2Batch, store2PutStats } from './stageBench'
+import { heldAckSeqs, holdAcks, releaseAcks, abort, commit, commitBatch, commitStore2Batch, installStageBench, newWriteId, observe, rafStart, rafStop, stage, StageRefused, stageStatus, STAGE_ACK_TIMEOUT_STATUS, writeAssetBatch, writeStaged, writeStore2Batch, store2PutStats } from './stageBench'
 
 const ID = '0123456789abcdef'
 const SENTINEL = 'sentinel-onmessage'
@@ -257,6 +257,33 @@ describe('commit', () => {
         mockCommands(0, () => answer)
         await expect(commit('modeldata/k', ID, 0, 1, true, true)).resolves.toMatchObject({ flushed: false })
     })
+
+    // C-3: compatibility guard for the omitted key (passes before and after), new-rule guard for the passed one.
+    test('waitMs goes with the commit only when given', async () => {
+        const log = mockCommands()
+        await commit('modeldata/k', ID, 0, 5, false, false)
+        await commit('modeldata/k', ID, 5, 5, false, false, undefined, 5000)
+        expect(log.calls[0].args).not.toHaveProperty('waitMs')
+        expect(log.calls[1].args.waitMs).toBe(5000)
+    })
+})
+
+describe('the ack hold', () => {
+    test('holdAcks keeps an own-seq ack from its waiter until releaseAcks delivers it, and the held seqs are listed', async () => {
+        const fake = createChannel()
+        install(fake)
+        holdAcks(true)
+        let answered = false
+        const staged = stage(ID, 0, bytesOf(2), 1000).then(() => { answered = true })
+        await new Promise((resolve) => setTimeout(resolve, 30))
+        expect(answered).toBe(false)
+        const held = heldAckSeqs()
+        expect(held).toEqual([frameField(fake.frames[0]).seq])
+        expect(releaseAcks()).toEqual(held)
+        await staged
+        expect(answered).toBe(true)
+        expect(heldAckSeqs()).toEqual([])
+    })
 })
 
 describe('writeStaged', () => {
@@ -415,7 +442,7 @@ describe('the other primitives', () => {
         const target: { __risuStageBench?: Record<string, unknown> } = {}
         const handle = installStageBench(target)
         expect(target.__risuStageBench).toBe(handle)
-        expect(Object.keys(handle).sort()).toEqual(['abort', 'binaryStageState', 'commit', 'commitBatch', 'commitStore2Batch', 'forceBase64ForMeasure', 'newWriteId', 'observe', 'putReset', 'putStatus', 'rafStart', 'rafStop', 'stage', 'stageStatus', 'store2PutStats', 'writeAssetBatch', 'writeProduction', 'writeStaged', 'writeStore2Batch'])
+        expect(Object.keys(handle).sort()).toEqual(['abort', 'binaryStageState', 'commit', 'commitBatch', 'commitStore2Batch', 'forceBase64ForMeasure', 'heldAckSeqs', 'holdAcks', 'newWriteId', 'observe', 'putReset', 'putStatus', 'rafStart', 'rafStop', 'releaseAcks', 'stage', 'stageStatus', 'store2PutStats', 'writeAssetBatch', 'writeProduction', 'writeStaged', 'writeStore2Batch'])
     })
 })
 

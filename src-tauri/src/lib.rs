@@ -165,8 +165,13 @@ async fn abort_chunked(app: AppHandle, key: String, id: String) -> Result<(), St
 /// and answers `{ "flushed": bool }`. The page posted the bytes over the WebView
 /// message channel; `length` must equal the staged length. The stage is taken
 /// before the data directory is looked up (see `chunk_stage::commit_staged_with`),
-/// so any answer, an error included, leaves no entry behind. Registered on every
-/// target; nothing stages on desktop, so there it answers the first fault.
+/// so any answer, an error included, leaves no entry behind for that commit (a frame that arrives after a wait ended
+/// stays staged until a reload or age eviction; that answer is a stage fault, which latches, so no later put of the
+/// page meets it). With `wait_ms`
+/// (clamped to `chunk_stage::MAX_WAIT`; absent or 0 means no wait) a missing body
+/// is waited for until it arrives, the write aborts or the time ends. Registered
+/// on every target; nothing stages on desktop, so there it answers the first
+/// fault (after `wait_ms`, when given).
 #[tauri::command]
 async fn stage_commit_chunk(
     app: AppHandle,
@@ -177,13 +182,15 @@ async fn stage_commit_chunk(
     last: bool,
     durable: bool,
     final_key: Option<String>,
+    wait_ms: Option<u64>,
 ) -> Result<Value, String> {
-    #[cfg(feature = "measure")]
     let entered = std::time::Instant::now();
+    // Fixed at command entry, so the wait never outlasts `wait_ms` however long the blocking pool queues it.
+    let deadline = chunk_stage::wait_deadline(wait_ms, entered);
     let flushed = tauri::async_runtime::spawn_blocking(move || {
         #[cfg(feature = "measure")]
         {
-            let bytes = chunk_stage::take_checked(chunk_stage::process_stage(), &id, offset, length)?;
+            let bytes = chunk_stage::take_checked_wait(chunk_stage::process_stage(), &id, offset, length, deadline)?;
             let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
             native_measure::put_staged_chunk(&base, &key, &id, offset, bytes, last, durable, final_key.as_deref())
         }
@@ -197,6 +204,7 @@ async fn stage_commit_chunk(
                 &id,
                 offset,
                 length,
+                deadline,
                 last,
                 durable,
                 final_key.as_deref(),

@@ -7,8 +7,9 @@
  *
  * - `stage(id, offset, piece, ackTimeoutMs)` posts one frame on the host channel and waits for the ack with its seq;
  *   the ack means the bytes are in memory, never on disk.
- * - `commit(key, id, offset, length, last, durable, finalKey?)` writes the staged piece through `stage_commit_chunk`.
- *   Success of a write is only the answer of its last commit.
+ * - `commit(key, id, offset, length, last, durable, finalKey?, waitMs?)` writes the staged piece through `stage_commit_chunk`;
+ *   with `waitMs` Rust's commit waits that long for a frame that has not arrived. Success of a write is only the answer of its last commit.
+ * - `holdAcks(on)`, `releaseAcks()` and `heldAckSeqs()` delay every own-seq ack of the page, so a production write can be measured with acks late.
  * - `commitBatch(id, length)` commits an asset batch staged at (id, 0) through `stage_commit_assets_batch`;
  *   `commitStore2Batch(id, length)` does the same for a store2 unit batch through `stage_commit_store2_units`.
  * - `abort(key, id)`, `stageStatus()`, `putStatus()`, `putReset()` and the frame sampler `rafStart()` / `rafStop()`.
@@ -30,10 +31,13 @@ import {
     binaryStageState,
     binaryUsable,
     forceBase64ForMeasure,
+    heldAckSeqsForMeasure,
+    holdAcksForMeasure,
     listenForAcks,
     nextStageSeq,
     orphanSlot,
     postStageFrame,
+    releaseAcksForMeasure,
     releaseSlot,
     setStageObserver,
     type BinaryHostChannel,
@@ -169,6 +173,7 @@ export async function commit(
     last: boolean,
     durable: boolean,
     finalKey?: string,
+    waitMs?: number,
 ): Promise<CommitResult> {
     const startedAt = performance.now()
     let answer: unknown
@@ -176,6 +181,7 @@ export async function commit(
         answer = await invoke<unknown>('stage_commit_chunk', {
             key, id, offset, length, last, durable,
             ...(last && finalKey !== undefined ? { finalKey } : {}),
+            ...(waitMs !== undefined ? { waitMs } : {}),
         })
     } finally {
         // The command takes the staged entry before any other step, so its slot is free at any answer.
@@ -384,9 +390,25 @@ export function observe(observer: StageObserver | null): void {
     setStageObserver(observer)
 }
 
+/** Holds back every own-seq ack the page receives (a seq-0 ack still latches), so a production write runs with acks late. */
+export function holdAcks(on: boolean): void {
+    holdAcksForMeasure(on)
+}
+
+/** Ends the hold and delivers the held acks in arrival order; it returns their seqs. */
+export function releaseAcks(): number[] {
+    return releaseAcksForMeasure()
+}
+
+/** The seqs of the acks the hold keeps back; a seq no production frame carries is another route's frame. */
+export function heldAckSeqs(): number[] {
+    return heldAckSeqsForMeasure()
+}
+
 const handle = {
     newWriteId, stage, commit, commitBatch, commitStore2Batch, abort, stageStatus, putStatus, putReset, rafStart, rafStop, writeStaged,
     writeProduction, writeAssetBatch, writeStore2Batch, store2PutStats, binaryStageState, forceBase64ForMeasure, observe,
+    holdAcks, releaseAcks, heldAckSeqs,
 }
 
 export type StageBenchHandle = typeof handle

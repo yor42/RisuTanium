@@ -1389,7 +1389,17 @@ pub async fn measure_stage_status() -> Result<Value, String> {
     let (entries, bytes) = crate::chunk_stage::process_stage()
         .status()
         .map_err(|_| crate::chunk_stage::FAULT_UNAVAILABLE.to_string())?;
-    Ok(serde_json::json!({ "entries": entries, "bytes": bytes, "command": "measure_stage_status" }))
+    let (waiters, waited, wait_timeouts) = crate::chunk_stage::process_stage()
+        .wait_stats()
+        .map_err(|_| crate::chunk_stage::FAULT_UNAVAILABLE.to_string())?;
+    Ok(serde_json::json!({
+        "entries": entries,
+        "bytes": bytes,
+        "waiters": waiters,
+        "waited": waited,
+        "waitTimeouts": wait_timeouts,
+        "command": "measure_stage_status"
+    }))
 }
 
 /// Names the Step 1 switch in the reply and in the binary, so a release-absence

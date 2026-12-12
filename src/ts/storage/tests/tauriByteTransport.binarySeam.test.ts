@@ -284,9 +284,11 @@ describe('B-15 a hide or a latch at every await point of every short write seque
 })
 
 describe('B-15m the pinned look-ahead case with its exact wire', () => {
-    test('write(8 KiB + 1), write(8 KiB + 1), finish(), a hide during the ack wait of the last frame of the first chunk', async () => {
+    test('write(8 KiB + 1), write(8 KiB + 1), finish(), a hide once the last frame of the first chunk is posted with one ack still held', async () => {
         const sizes = [CHUNK + 1, CHUNK + 1]
         let hidden = false
+        // The commits no longer wait for acks, so the step driver reaches this state with the second frame's ack held
+        // after the first frame's ack was released.
         const result = await runCase(sizes, () => {
             if (!hidden && h.stage.frames().length === 2 && h.stage.heldAcks().length === 1) {
                 hidden = true

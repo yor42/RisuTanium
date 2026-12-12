@@ -12,10 +12,13 @@ import {
     binaryCandidate,
     binaryStageState,
     binaryUsable,
+    heldAckSeqsForMeasure,
+    holdAcksForMeasure,
     isStageFault,
     latchBinary,
     nextStageSeq,
     postStageFrame,
+    releaseAcksForMeasure,
     releaseSlot,
     resetStageWriterForTests,
     SLOT_ORPHAN_HOLD_MS,
@@ -72,7 +75,7 @@ function harness(): Harness {
     }
 }
 
-const SMALL_CAPS: StageCaps = { frameMaxBytes: 8, maxPerId: 2, maxEntries: 2, maxTotalBytes: 16, maxAgeMs: 60_000 }
+const SMALL_CAPS: StageCaps = { frameMaxBytes: 8, maxPerId: 2, maxEntries: 2, maxTotalBytes: 16, maxAgeMs: 60_000, maxWaitMs: 10_000 }
 
 function slotsWith(h: Harness, usable: { value: boolean }): StageSlots {
     return new StageSlots({ caps: SMALL_CAPS, ...h.options, usable: () => usable.value, orphanHoldMs: 100 })
@@ -488,6 +491,56 @@ describe('ack waits (B-12, B-13)', () => {
         expect(results.w3).toEqual({ kind: 'timeout' })
         // The latch cleared the queue but kept the three posted slots: they are freed only by commit, drop or expiry.
         expect(stageSlotStats().entries).toBe(3)
+    })
+
+    // F-9, MF21: the measurement hold queues own-seq acks in arrival order and a seq-0 ack still latches.
+    test('F-9: with MEASURE on, the hold queues own-seq acks until the release delivers them in order; a seq-0 ack still latches', async () => {
+        const h = harness()
+        resetStageWriterForTests({ ...h.options, probe: 'on' })
+        const fake = installChannel()
+        const first = await postOne()
+        const second = await postOne()
+        const results: unknown[] = []
+        void first.done.then((value) => { results.push(['first', value]) })
+        void second.done.then((value) => { results.push(['second', value]) })
+        holdAcksForMeasure(true)
+        fake.deliver(second.seq, 0)
+        fake.deliver(first.seq, 0)
+        fake.deliver(0, -21)
+        await Promise.resolve()
+        await Promise.resolve()
+        expect(results).toEqual([])
+        expect(heldAckSeqsForMeasure()).toEqual([second.seq, first.seq])
+        expect(binaryStageState()).toEqual({ probe: 'off', latched: true })
+        expect(releaseAcksForMeasure()).toEqual([second.seq, first.seq])
+        await Promise.resolve()
+        await Promise.resolve()
+        expect(results).toEqual([
+            ['second', { kind: 'ack', status: 0, holdUs: 5 }],
+            ['first', { kind: 'ack', status: 0, holdUs: 5 }],
+        ])
+        expect(heldAckSeqsForMeasure()).toEqual([])
+    })
+
+    test('F-9: with MEASURE off (a release build), routeAck ignores the hold flag', async () => {
+        vi.resetModules()
+        vi.doMock('../process/memory/measureFlag', () => ({ MEASURE: false }))
+        try {
+            const release = await import('./stageWriter')
+            const h = harness()
+            release.resetStageWriterForTests({ ...h.options, probe: 'on' })
+            const fake = installChannel()
+            release.holdAcksForMeasure(true)
+            const slot = asSlot(await release.acquireSlot(8))
+            const seq = release.nextStageSeq()
+            const wait = release.postStageFrame(slot, new ArrayBuffer(8), seq)
+            fake.deliver(seq, 0)
+            await expect(wait.done).resolves.toEqual({ kind: 'ack', status: 0, holdUs: 5 })
+            expect(release.heldAckSeqsForMeasure()).toEqual([])
+        } finally {
+            vi.doUnmock('../process/memory/measureFlag')
+            vi.resetModules()
+        }
     })
 
     test('the page-global seq counter never resets between posts', () => {

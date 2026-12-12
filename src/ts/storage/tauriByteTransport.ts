@@ -19,10 +19,12 @@ import {
     stageError,
     stageFrameBytes,
     stageObserver,
+    STAGE_COMMIT_WAIT_MS,
     STAGE_POST_STATUS,
-    STAGE_TIMEOUT_STATUS,
     type AckResult,
     type AckWait,
+    type StageEventInfo,
+    type StageObserver,
     type StageSlot,
 } from '../android/stageWriter'
 
@@ -375,10 +377,14 @@ interface WriterRoute {
     transport: 'binary' | 'base64'
 }
 
-/** A posted frame that no commit has taken over yet: its slot follows the orphan rule if the writer fails. */
+/**
+ * A posted frame that no commit has taken over yet: its slot follows the orphan rule if the writer fails. `acked` is set
+ * by an ack of 0; `refused` holds the status of a non-zero ack, which has already latched the page and freed the slot.
+ */
 interface UncommittedFrame {
     slot: StageSlot
     acked: boolean
+    refused: number | null
 }
 
 /**
@@ -422,7 +428,6 @@ export function createChunkedWriter(key: string, options: ChunkedWriterOptions):
     let route: WriterRoute | null = null
     let holdCursor = 0
     let stagedAny = false
-    let pendingAck: Promise<AckResult> | null = null
     const frameSignal = new AbortController()
     // Framed writers only: the settlement of the latest unanswered disk command, and the first rejection of any.
     let lastDiskPending: Promise<void> | null = null
@@ -579,21 +584,22 @@ export function createChunkedWriter(key: string, options: ChunkedWriterOptions):
 
     /**
      * The failure path of a framed writer, run once. The caller has set `failure`; the signal ends a queued `acquire`.
-     * It waits for the pending ack (bounded by its own timer) and for the writer's last disk command, whatever either
-     * answered, and only then sends `abort_chunked`, which also drops this write's staged entries. It is sent when a
-     * frame was posted or a disk command answered. Posted frames no commit took over go to the orphan rule: a frame
-     * acked 0 is freed once the drop call resolved, any other waits for its expiry.
+     * It waits for the writer's last disk command, whatever it answered, and only then sends `abort_chunked`, which
+     * also drops this write's staged entries. It is sent when a frame was posted or a disk command answered. Posted
+     * frames no commit took over go to the orphan rule: a frame whose ack of 0 had arrived before the abort was sent is
+     * freed once the drop call resolved (Rust drops at the command's arrival, so that frame was staged before the
+     * drop); any other waits for its expiry, because it may still arrive and stay staged.
      */
     async function runFramedCleanup(): Promise<void> {
         cleaned = true
         frameSignal.abort()
-        if (pendingAck !== null) {
-            await pendingAck
-        }
         while (lastDiskPending !== null) {
             await lastDiskPending
         }
         let dropped = false
+        // Sampled in the same synchronous step as the abort invoke: an ack that lands later says nothing about
+        // whether the frame was staged before Rust dropped the write's entries.
+        const ackedBeforeAbort = new Set(uncommitted.filter((entry) => entry.acked))
         if (stagedAny || started) {
             try {
                 await invoke<void>(ABORT_CHUNKED_COMMAND, { key, id })
@@ -603,7 +609,7 @@ export function createChunkedWriter(key: string, options: ChunkedWriterOptions):
             }
         }
         for (const entry of uncommitted.splice(0)) {
-            if (dropped && entry.acked) {
+            if (dropped && ackedBeforeAbort.has(entry)) {
                 releaseSlot(entry.slot)
             } else {
                 orphanSlot(entry.slot)
@@ -664,11 +670,14 @@ export function createChunkedWriter(key: string, options: ChunkedWriterOptions):
     }
 
     /**
-     * Sends a framed chunk. On the binary transport each frame goes through the post step, its own-seq ack and its
-     * commit; a frame the post step refuses moves the writer to the base64 transport, and that frame and every later
-     * unposted one go as `write_chunk` of the frame's body at the frame's offset. A chunk met by the base64 transport
-     * goes that way from its first frame. A send on the binary transport ends right after its last frame's commit is
-     * invoked (the commit stays unanswered), except for the last chunk, which awaits it.
+     * Sends a framed chunk. On the binary transport each frame goes through the post step and its commit; the commit
+     * does not wait for the frame's own-seq ack, Rust's commit waits for the frame itself, so a frame is posted as soon
+     * as the previous commit was invoked (at most two frames of a write are posted and unsettled). An ack only routes a
+     * refusal (`classifyAck`); an ack that never comes raises no fault, and a frame that never arrives is the commit's
+     * missing-stage answer. A frame the post step refuses moves the writer to the base64 transport, and that frame and
+     * every later unposted one go as `write_chunk` of the frame's body at the frame's offset. A chunk met by the
+     * base64 transport goes that way from its first frame. A send on the binary transport ends right after its last
+     * frame's commit is invoked (the commit stays unanswered), except for the last chunk, which awaits it.
      */
     async function sendFramed(held: HeldChunk, last: boolean, finalKey: string | undefined): Promise<true> {
         const frames = held.frames
@@ -709,37 +718,11 @@ export function createChunkedWriter(key: string, options: ChunkedWriterOptions):
                     orphanSlot(answer)
                     throw stageError(STAGE_POST_STATUS)
                 }
-                const entry: UncommittedFrame = { slot: answer, acked: false }
+                const entry: UncommittedFrame = { slot: answer, acked: false, refused: null }
                 uncommitted.push(entry)
-                const classified = wait.done.then((result) => {
-                    if (result.kind === 'timeout') {
-                        latchBinary()
-                    } else if (result.status !== 0) {
-                        latchBinary()
-                        uncommitted.splice(uncommitted.indexOf(entry), 1)
-                        releaseSlot(entry.slot)
-                    } else {
-                        entry.acked = true
-                    }
-                    return result
-                })
-                pendingAck = classified
+                void wait.done.then((result) => classifyAck(entry, result, info, watcher))
                 if (watcher !== null) {
                     await watcher.afterFramePost?.(info)
-                }
-                const result = await classified
-                pendingAck = null
-                if (failure !== null) {
-                    throw failure.error
-                }
-                if (result.kind === 'timeout') {
-                    throw stageError(STAGE_TIMEOUT_STATUS)
-                }
-                if (result.status !== 0) {
-                    throw stageError(result.status)
-                }
-                if (watcher !== null) {
-                    await watcher.onFrameAcked?.(info)
                     await watcher.beforeCommit?.(info)
                 }
                 await sendCommit(frame, entry, last && finalFrame, finalKey, watcher)
@@ -754,10 +737,44 @@ export function createChunkedWriter(key: string, options: ChunkedWriterOptions):
     }
 
     /**
-     * Invokes `stage_commit_chunk` for one acked frame. The slot is freed at the commit's settlement, answered or
-     * rejected: the command takes the staged entry before any other step, so at any answer Rust holds nothing for that
-     * frame. The last frame of the last chunk (`lastFrame`) awaits its commit; every other commit stays unanswered when
-     * the send returns, and the next disk command waits for it.
+     * Routes one frame's own-seq ack, not awaited by the send. A non-zero status latches binary, takes the entry out of
+     * `uncommitted` when no commit has taken it over, frees its slot and marks the entry refused, so its commit is not
+     * invoked (or, when it already was, answers the refusal's status). A status of 0 marks the entry acked. A timeout
+     * does nothing: the commit's bounded wait is the only authority on a frame that never arrived.
+     */
+    function classifyAck(entry: UncommittedFrame, result: AckResult, info: StageEventInfo, watcher: StageObserver | null): void {
+        if (result.kind === 'timeout') {
+            return
+        }
+        if (result.status !== 0) {
+            latchBinary()
+            const at = uncommitted.indexOf(entry)
+            if (at >= 0) {
+                uncommitted.splice(at, 1)
+            }
+            releaseSlot(entry.slot)
+            entry.refused = result.status
+            return
+        }
+        entry.acked = true
+        if (watcher !== null) {
+            // Observers never move the ordering: neither a throw nor a rejection of this hook reaches the writer.
+            try {
+                void Promise.resolve(watcher.onFrameAcked?.(info)).catch(() => undefined)
+            } catch {
+                // A synchronous throw of an observer is ignored.
+            }
+        }
+    }
+
+    /**
+     * Invokes `stage_commit_chunk` for one posted frame, which Rust's commit waits for (`waitMs`). The slot is freed
+     * at the commit's settlement, answered or rejected: the command takes the staged entry before any other step, so at
+     * any answer Rust holds nothing for that frame. A frame that arrives after a wait ended stays staged until a reload
+     * or age eviction; that answer is a stage fault, which latches, so no later put of this page meets it. The last frame of the last chunk (`lastFrame`) awaits its commit;
+     * every other commit stays unanswered when the send returns, and the next disk command waits for it. A frame whose
+     * ack was refused invokes nothing; one refused after the invoke turns the commit's missing-stage rejection into the
+     * refusal's status.
      */
     async function sendCommit(
         frame: HeldFrame,
@@ -771,11 +788,22 @@ export function createChunkedWriter(key: string, options: ChunkedWriterOptions):
             await lastDiskPending
             gateDisk()
         }
-        uncommitted.splice(uncommitted.indexOf(entry), 1)
+        if (entry.refused !== null) {
+            throw stageError(entry.refused)
+        }
+        const at = uncommitted.indexOf(entry)
+        if (at >= 0) {
+            uncommitted.splice(at, 1)
+        }
         const info = { id, offset: frame.offset, length: frame.length }
         const call = invoke<unknown>('stage_commit_chunk', {
-            key, id, offset: frame.offset, length: frame.length, last: lastFrame, durable,
+            key, id, offset: frame.offset, length: frame.length, last: lastFrame, durable, waitMs: STAGE_COMMIT_WAIT_MS,
             ...(lastFrame && finalKey !== undefined ? { finalKey } : {}),
+        }).catch((error: unknown) => {
+            if (entry.refused !== null && isStageFault(errorText(error))) {
+                throw stageError(entry.refused)
+            }
+            throw error
         })
         const settled = trackDisk(call, async () => {
             releaseSlot(entry.slot)
