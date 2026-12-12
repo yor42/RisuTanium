@@ -14,7 +14,8 @@ import { currentServiceKey } from "../process/request/secretKey"
 import { isKeyReadStop } from "../connections/serviceKeys"
 import { language } from "../../lang"
 import { withInFlight } from "../process/inFlightWork"
-import { requestChatData } from "../process/request/request"
+import { loadRequestModule, peekRequestModule, type RequestModule } from "../process/sendChunk"
+import { asError } from "../chunkLoader"
 import { createModuleFailureMemory, ensureCurrentModules } from "../process/moduleEnsure"
 import { hasModuleStubs } from "../process/moduleRefList"
 import type { OpenAIChat } from "../process/index.svelte"
@@ -694,7 +695,15 @@ async function translateLLM(text:string, arg:{to:string, from:string, regenerate
             }
         ]
     }
-    const rq = await requestChatData({
+    // A request chunk that cannot load leaves the text untranslated and uncached, so the next translate loads it again.
+    let request: RequestModule
+    try{
+        request = peekRequestModule() ?? await loadRequestModule((error) => alertError(asError(error)))
+    }
+    catch{
+        return TRANSLATE_STOPPED
+    }
+    const rq = await request.requestChatData({
         formated,
         bias: {},
         useStreaming: false,

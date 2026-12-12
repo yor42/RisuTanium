@@ -101,7 +101,8 @@ beforeAll(async () => {
     const { readFile } = await import('node:fs/promises')
     const jsonLua = await readFile(fileURLToPath(new URL('../../../../public/lua/json.lua', import.meta.url)), 'utf8')
     vi.stubGlobal('fetch', vi.fn(async () => new Response(jsonLua, { status: 200 })))
-    await import('../request/request')
+    // The request chunk is loaded, so a script's unawaited simpleLLM reaches the request layer inside the run.
+    await (await import('../sendChunk')).loadRequestModule()
     const s = await import('../scriptings')
     runLuaEditTrigger = s.runLuaEditTrigger; runLuaButtonTrigger = s.runLuaButtonTrigger
     createSendSubject = (await import('../chatOrigin')).createSendSubject

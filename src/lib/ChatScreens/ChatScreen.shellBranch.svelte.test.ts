@@ -66,6 +66,8 @@ afterEach(async () => {
 })
 
 async function show() {
+    // The shell chunk is loaded before the mount, so a mount shows the shell in its first flush.
+    await (await import('./chatShellChunk')).loadChatShell()
     const { default: ChatScreen } = await import('./ChatScreen.svelte')
     target = document.createElement('div')
     document.body.appendChild(target)

@@ -118,6 +118,8 @@ beforeAll(async () => {
   ;({ requestChatData } = await import('./request/request'))
   ;({ alertInput } = await import('../alert'))
   ;({ runScripted } = await import('./scriptings'))
+  // A loaded request chunk keeps simpleLLM's request in the same turn as the call, as the probes below rely on.
+  await (await import('./sendChunk')).loadRequestModule()
 })
 
 beforeEach(() => {

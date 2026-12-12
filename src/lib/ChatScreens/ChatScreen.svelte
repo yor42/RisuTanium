@@ -2,11 +2,11 @@
     import { getCustomBackground, getEmotion } from "../../ts/util";
     
     import { DBState } from 'src/ts/stores.svelte';
-    import { CharEmotion, moduleBackgroundEmbedding, selectedCharID } from "../../ts/stores.svelte";
+    import { CharEmotion, moduleBackgroundEmbedding, selectedCharID, selIdState } from "../../ts/stores.svelte";
     import ResizeBox from './ResizeBox.svelte'
     import DefaultChatScreen from "./DefaultChatScreen.svelte";
-    import ChatShell from '../ChatShell/ChatShell.svelte';
     import { shellEligible } from '../../ts/chatShell/shellSwitch.svelte';
+    import { loadChatShell, peekChatShell, type ChatShellComponent } from './chatShellChunk';
     import defaultWallpaper from '../../etc/bg.jpg'
     import ChatList from "../Others/ChatList.svelte";
     import TransitionImage from "./TransitionImage.svelte";
@@ -21,6 +21,32 @@
     import { canvasYieldDeclaration, hasUserChatBackground } from '../../ts/gui/chatBackground';
     let openChatList = $state(false)
     let openModuleList = $state(false)
+
+    // The shell is a lazy chunk. A failed load is remembered only for the current chat open: the classic screen shows after the
+    // one alert, and opening another chat (or this one again) retries.
+    let Shell = $state<ChatShellComponent | null>(peekChatShell())
+    let shellFailed = $state(false)
+    let shellLoading = false
+    const showShell = $derived(shellEligible() && !shellFailed)
+    const openKey = $derived(shellEligible() ? selIdState.selId + ':' + DBState.db.characters[selIdState.selId]?.chatPage : null)
+    // `openKey` is a derived value, so this effect runs only when the chat open changes, never because of the failure itself.
+    $effect(() => {
+        void openKey
+        shellFailed = false
+    })
+    $effect(() => {
+        if(!shellEligible() || Shell !== null || shellFailed || shellLoading){
+            return
+        }
+        shellLoading = true
+        loadChatShell().then((loaded) => {
+            shellLoading = false
+            Shell = loaded
+        }, () => {
+            shellLoading = false
+            shellFailed = true
+        })
+    })
 
     // A mounted ChatScreen is one of the conditions for a chat to count as on screen; the release runs on destroy.
     onMount(() => holdChatView())
@@ -88,8 +114,8 @@
     </div>
 {:else}
     <div class="chat-area grow h-full min-w-0 relative justify-center flex" data-user-background={userBackground ? '' : undefined}>
-        {#if !shellEligible()}
-            <SideBarArrow yieldOnPhone={$selectedCharID >= 0} />
+        {#if !(showShell && Shell !== null)}
+            <SideBarArrow yieldOnPhone={$selectedCharID >= 0 && !showShell} />
         {/if}
         <BackgroundDom />
         <div style={bgImg} class="h-full w-full" class:max-w-6xl={DBState.db.classicMaxWidth}>
@@ -98,8 +124,10 @@
                     <ResizeBox />
                 {/if}
             {/if}
-            {#if shellEligible()}
-                <ChatShell customStyle={shellStyle} {userBackground} {canvasYield} bind:openChatList bind:openModuleList />
+            {#if showShell}
+                {#if Shell}
+                    <Shell customStyle={shellStyle} {userBackground} {canvasYield} bind:openChatList bind:openModuleList />
+                {/if}
             {:else}
                 <DefaultChatScreen customStyle={bgImg.length > 2 ? `${externalStyles}`: ''} phoneHeaderToggle={headerToggle} bind:openChatList bind:openModuleList/>
             {/if}

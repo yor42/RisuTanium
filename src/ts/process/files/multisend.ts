@@ -1,4 +1,4 @@
-import { sendChat } from '../index.svelte';
+import { loadSendModule, peekSendModule } from '../sendChunk';
 import { starterRefusalIn } from '../sendAdmission';
 import { createSendSubject, registerWork, type OriginHint, type RunSubject } from '../chatOrigin';
 import type { ComposerDraftKey } from '../composerDrafts.svelte';
@@ -53,6 +53,8 @@ async function sendPofileEntries(arg:sendFileArg, subject:RunSubject, hint:Origi
     let speaker = ''
     let parseMode = 0
     let sentEntries = 0
+    // The job's sends need the send module; a failed load throws before the first entry and the registration's finally ends it.
+    const sendModule = peekSendModule() ?? await loadSendModule()
     if(!subject.resolve()){
         return
     }
@@ -97,7 +99,7 @@ async function sendPofileEntries(arg:sendFileArg, subject:RunSubject, hint:Origi
             })
             subject.mark()
             sentEntries++
-            if(!(await sendChat(-1, { origin: subject.origin, originHint: hint, signal }))){
+            if(!(await sendModule.sendChat(-1, { origin: subject.origin, originHint: hint, signal }))){
                 break
             }
             const res = subject.resolve()?.chat.message.at(-1)

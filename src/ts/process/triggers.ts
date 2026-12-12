@@ -13,7 +13,7 @@ import { alertError, alertInput, alertNormal, alertSelect } from "../alert";
 import type { OpenAIChat } from "./index.svelte";
 import { HypaProcesser } from "./memory/hypamemory";
 import { firstMessageOf } from "./firstMessage";
-import { requestChatData } from "./request/request";
+import { requestChatDataLazy } from "./sendChunk";
 import { generateAIImage } from "./stableDiff";
 import { writeInlayImage } from "./files/inlays";
 import { runScripted } from "./scriptings";
@@ -1689,7 +1689,7 @@ async function runTriggerBody(char:character,mode:triggerMode, arg: RunTriggerAr
                     if(!promptbody){
                         promptbody = [{role:'user', content:effectValue}]
                     }
-                    const result = await requestChatData({
+                    const result = await requestChatDataLazy({
                         formated: promptbody,
                         bias: {},
                         useStreaming: false,
@@ -2155,7 +2155,7 @@ async function runTriggerBody(char:character,mode:triggerMode, arg: RunTriggerAr
                     if(!promptbody){
                         promptbody = [{role:'user', content:value}]
                     }
-                    let result = await requestChatData({
+                    let result = await requestChatDataLazy({
                         formated: promptbody,
                         bias: {},
                         useStreaming: effect.streaming ?? false,

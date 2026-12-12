@@ -2,7 +2,8 @@ import { get } from 'svelte/store'
 import { SvelteSet } from 'svelte/reactivity'
 import { DBState, selectedCharID } from '../stores.svelte'
 import type { Message, character, Chat, groupChat } from '../storage/database.svelte'
-import { sendChat } from './index.svelte'
+import { loadSendModule, peekSendModule } from './sendChunk'
+import { asError } from '../chunkLoader'
 import { chatKeyOf, sendRefusalIn, starterRefusalIn } from './sendAdmission'
 import { hasChimedFor, hasFailedFor, hasSilencedFor, replySoundFor } from './replyNotice'
 import { replyChatLabel } from './replyErrorLabel'
@@ -299,6 +300,24 @@ export async function sendMain(source: ComposerActionsSource, continueResponse: 
     const workHandle = beginWork(char, startChat, undefined, () => stopTake(controller))
     if(!workHandle){
         return
+    }
+
+    // The first send loads the send module before anything is taken, so a failed load leaves the draft, the files and the
+    // chat as they were. Nothing held meanwhile counts for admission (the registration is only 'work'), so after the load a
+    // delete of this chat ends the send, and a second press or a window opened meanwhile is refused here, then the refusal
+    // block and the take below run in this same synchronous stretch.
+    if(peekSendModule() === null){
+        try{
+            await loadSendModule((error) => alertError(asError(error)))
+        }
+        catch{
+            workHandle.end()
+            return
+        }
+        if(controller.signal.aborted || starterRefusalIn(chatKeyOf(char, startChat)) !== null){
+            workHandle.end()
+            return
+        }
     }
 
     // The source may refuse before anything is taken: the draft, the window,
@@ -922,6 +941,7 @@ export async function sendChatMain(target: GenerationTarget, continued: boolean 
     let completed = false
     let threw = false
     try {
+        const { sendChat } = peekSendModule() ?? await loadSendModule()
         completed = await sendChat(-1, {
             signal: controller.signal,
             continue: continued,

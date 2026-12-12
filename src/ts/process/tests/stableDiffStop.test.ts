@@ -2,7 +2,7 @@
  * An image-prompt request that a Stop abandons raises no alert and starts no image generation: `stableDiff` checks
  * the unit's signal right after its request returns, and passes it to the request.
  */
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 vi.mock('../../alert', () => ({ alertError: vi.fn() }))
 vi.mock('../../globalApi.svelte', () => ({ globalFetch: vi.fn(), fetchNative: vi.fn(), readImage: vi.fn() }))
@@ -16,10 +16,16 @@ import { getDatabase, type character } from '../../storage/database.svelte'
 import { alertError } from '../../alert'
 import { globalFetch } from '../../globalApi.svelte'
 import { requestChatData } from '../request/request'
+import { loadRequestModule } from '../sendChunk'
 
 type ChatResult = Awaited<ReturnType<typeof requestChatData>>
 
 const currentChar = { chaId: 'cha', newGenData: { instructions: 'i', prompt: 'p {{slot}}', negative: 'n' } } as unknown as character
+
+// A loaded request chunk makes the request start in the same turn as the call, which the abort ordering below relies on.
+beforeAll(async () => {
+    await loadRequestModule()
+})
 
 beforeEach(() => {
     vi.clearAllMocks()
