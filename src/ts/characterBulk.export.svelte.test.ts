@@ -795,7 +795,14 @@ describe('the chats payload through the block worker (T-B1 to T-B4)', () => {
         const sink = newSink()
         expect((await run('json', sink, { characters: [a] }, { blockDeflater: withWorker })).outcome).toBe('done')
         expect(worker.streamJobs()).toBe(0)
-        expect(Buffer.from(sinkBytes(sink)).equals(Buffer.from(sinkBytes(plain)))).toBe(true)
+        // Each run stamps its entries with Date.now() at 2-second DOS resolution, so whole files can differ
+        // across a boundary; the entry names, CRCs and stored bodies must not.
+        const want = rawEntries(plain)
+        const got = rawEntries(sink)
+        expect(got.map((entry) => `${entry.name}:${entry.crc}`)).toEqual(want.map((entry) => `${entry.name}:${entry.crc}`))
+        for (const [at, entry] of got.entries()) {
+            expect(entry.body.equals(want[at].body), entry.name).toBe(true)
+        }
     })
 
     test('T-B3a a cancel that arrives while the next pick is read cold deflates nothing on the calling thread', async () => {
