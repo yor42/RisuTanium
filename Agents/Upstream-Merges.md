@@ -699,3 +699,24 @@ Targeted tests: 32 files, 943 passed. Repo-wide source-scan tests (themePack are
 - The fork treats a closed picker as cancelled only on the DOM `cancel` event. A WebView older than Chromium 113 would leave that picker pending. This was already the case before this merge.
 - **Next merge:** `git log --first-parent 7be086964..upstream/main`. Move the suffix in `appSubVer` and `version.json` only when upstream bumps.
 - **Since #1830 (tracked `Cargo.lock`, MC-10718):** (1) if the merge changes `src-tauri/Cargo.toml`, run `cargo update -w` in `src-tauri` (`cargo generate-lockfile` only if a full re-resolution is intended) and commit `src-tauri/Cargo.lock`, because `rust-check --locked` fails on a stale lock; keep the fork's `0.1.x` package version. (2) The fork's root `.gitignore` no longer ends with the `Cargo.lock` lines that upstream's still carries; an upstream edit there conflicts, keep the fork side. The `.gitattributes` `merge=ours` entry for `.gitignore` does nothing unless `merge.ours.driver` is configured, and it is not by default. (3) Then run `node util/checkVersionAgreement.mjs`: it fails if `appVer` took upstream's value or if `appSubVer` and `version.json` did not move together.
+
+## 2026-12-12 — merge of upstream/main `b50f29ab6`
+
+**Upstream range:** `7be086964..b50f29ab6`: 3 commits by `git log`. Two are the same feature, OpenAI GPT-5.6 models (`8f7c1c255`, 2026-07-14, and its merge of upstream PR #1533 `b50f29ab6`, 2026-12-11), and one is `e4b71ddec` (2026-11-10, shared reqwest client). Triage: #1894, findings `Agents/Findings-2026-12-12-upstream-3-commits.md` (PR #1895, doc-verifier 7 of 7). Strategy `ours`: the tree is unchanged; `git rev-list --count HEAD..upstream/main` is 0 after the merge. Recipe as MC-2341, MC-2976 and MC-4470: port PR first, then this merge PR, merged with a merge commit so the upstream parent stays.
+
+### Disposition
+
+| Upstream commit | Disposition | Reason / where |
+|---|---|---|
+| `8f7c1c255`, `b50f29ab6` GPT-5.6 models and the Max reasoning effort | PORTED (#1903, closes #1897) | One feature, no double registration. The fork moved the effort UI to `separateParamBlocks.ts` and `presetFields.ts`, so it was hand-ported there. A Max value 4 now round-trips with an upstream `.bin` both ways; before, it silently became medium. No stored-shape change. |
+| `e4b71ddec` one reqwest client, no panic on non-ASCII response headers | SKIPPED | `main.rs` no longer has `native_request`, and `streamed_fetch.rs` builds a per-request client on purpose (policy, resolver, idle timeout). Its header-decode part has a fork equivalent, tracked as #1899 (low priority). |
+
+### Persistence
+
+No change to any stored shape, `.bin`, `.rtb` or migration (`MC-175`, `MC-223`).
+
+### Follow-ups
+
+- #1899: Latin-1 header decode in `streamed_fetch.rs`.
+- `addedModelsData.ts` still gives user-added catalog gpt-5.6 models no Max option (noted by the #1897 session; no issue filed at the time of this merge).
+- **Next merge:** `git log --first-parent b50f29ab6..upstream/main`. The version suffix did not move (`appSubVer`, `version.json` unchanged). The #1830 notes from the previous merge apply unchanged.
