@@ -237,6 +237,9 @@
         }
         // Shown rows carry the live messages, so a stream chunk re-renders only the row whose data changed.
         renderRows = visibleRows
+        // The rows and the pointers they render with are committed in one effect step: Svelte updates the `{#each}` eagerly after this effect,
+        // so a chat switch mounts each new row once, already at the current pointers. The read is untracked so a pointer change alone never re-runs the rows.
+        if (installed) untrack(() => { guiPointer = chatSurface.heldGui; rowPointers = chatSurface.heldChat })
     })
 
     // The warm hold of the list that is opening (see holdWarmAsks): taken before the new rows exist, so their loaders wait for it.

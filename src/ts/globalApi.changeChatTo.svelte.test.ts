@@ -6,14 +6,12 @@
  * verbatim from `src/ts/globalApi.saveSequence.svelte.test.ts`, the
  * established precedent for loading this module for real in a test.
  *
- * 1. Ordering inside `changeChatTo`: write `chatPage`, call the real
- *    `flushSync()`, THEN bump `ReloadGUIPointer`. Proven with a REAL `$effect`
- *    (via `$effect.root`) that depends on `chatPage`, not with a spy that
- *    merely records whether `flushSync` was called -- a spy could be
- *    satisfied by calling `flushSync()` in the wrong place. The effect can
- *    only have run by the time `ReloadGUIPointer`'s subscriber fires if a
- *    real, synchronous flush happened first: `$state` writes only schedule
- *    their effect flush on a microtask, and this assertion runs synchronously
+ * 1. Ordering inside `changeChatTo`: write `chatPage`, bump
+ *    `ReloadGUIPointer`, THEN call the real `flushSync()`, so the chat and the
+ *    pointer land in one batch. Proven with a REAL `$effect` (via
+ *    `$effect.root`) that depends on `chatPage`, not with a spy that merely
+ *    records whether `flushSync` was called. `$state` writes only schedule
+ *    their effect flush on a microtask, and the assertions run synchronously
  *    right after `changeChatTo()` returns, before any microtask drains.
  * 2. Existing behaviour that must not regress: a number index or a resolvable
  *    string chat id writes `chatPage` and bumps; an unresolvable string id
@@ -254,14 +252,13 @@ beforeEach(() => {
 })
 
 describe('changeChatTo ordering', () => {
-    test('writes chatPage, flushes real pending effects, and only then bumps ReloadGUIPointer -- not merely "flushSync was called"', () => {
+    // A REAL `$effect` that depends on chatPage. `$state` writes only schedule
+    // their effect flush on a microtask, so what the log holds when
+    // changeChatTo() returns shows where the call flushed relative to the bump.
+    test('writes chatPage, bumps ReloadGUIPointer with the target chat already written, and only then flushes (the bump rides the same batch as the chat)', () => {
         const order: string[] = []
+        let seenAtBump = -1
 
-        // A REAL effect that depends on chatPage. $state writes only schedule
-        // their effect flush on a microtask, so this can only have logged
-        // 'chatPage-effect' by the time we check `order`, synchronously right
-        // after changeChatTo() returns, if changeChatTo() itself performed a
-        // real, synchronous flush between the chatPage write and the bump.
         const cleanup = $effect.root(() => {
             $effect(() => {
                 void DBState.db.characters?.[0]?.chatPage
@@ -272,21 +269,63 @@ describe('changeChatTo ordering', () => {
         order.length = 0
 
         const unsubscribe = ReloadGUIPointer.subscribe(() => {
+            seenAtBump = DBState.db.characters[0].chatPage
             order.push('bump')
         })
         order.length = 0 // drain the immediate call svelte/store makes on subscribe
 
         changeChatTo(1)
 
-        // Today: chatPage is written, then ReloadGUIPointer.set() fires its
-        // subscriber SYNCHRONOUSLY (svelte/store contract) with no flush in
-        // between, so the chatPage effect -- still only microtask-scheduled
-        // -- has not run yet. order is ['bump'], and this fails.
-        // After the fix: changeChatTo() calls the real flushSync() between
-        // the write and the bump, so the chatPage effect has already run.
-        expect(order).toEqual(['chatPage-effect', 'bump'])
+        // The subscriber runs synchronously inside set(); it must already see the target chat.
+        expect(seenAtBump).toBe(1)
+        // The bump comes first and the flush after it, so the chatPage effect runs once the bump has landed.
+        expect(order).toEqual(['bump', 'chatPage-effect'])
 
         unsubscribe()
+        cleanup()
+    })
+
+    test('a state written by the bump subscriber and the chat land in one batch: an effect reading both runs once, with both values new', () => {
+        const pointer = $state({ value: 0 })
+        const runs: Array<{ page: number; pointer: number }> = []
+
+        const cleanup = $effect.root(() => {
+            $effect(() => {
+                runs.push({ page: DBState.db.characters[0].chatPage, pointer: pointer.value })
+            })
+        })
+        flushSync()
+        runs.length = 0
+
+        const unsubscribe = ReloadGUIPointer.subscribe(() => { pointer.value += 1 })
+        runs.length = 0
+        pointer.value = 0
+        flushSync()
+        runs.length = 0
+
+        changeChatTo(1)
+
+        // Flush-then-bump would log twice: once with the new chat and the old pointer, then again once the pointer moved.
+        expect(runs).toEqual([{ page: 1, pointer: 1 }])
+
+        unsubscribe()
+        cleanup()
+    })
+
+    test('the chatPage effect has already run when changeChatTo returns (the flush stays inside the call)', () => {
+        let ran = 0
+        const cleanup = $effect.root(() => {
+            $effect(() => {
+                void DBState.db.characters?.[0]?.chatPage
+                ran += 1
+            })
+        })
+        flushSync()
+        ran = 0
+
+        changeChatTo(2)
+
+        expect(ran).toBe(1)
         cleanup()
     })
 })
@@ -301,6 +340,8 @@ describe('changeChatTo existing behaviour that must not regress', () => {
 
         expect(DBState.db.characters[0].chatPage).toBe(2)
         expect(bump).toHaveBeenCalledTimes(1)
+        // The bump writes a number; the single call above rules out a second bump.
+        expect(bump.mock.calls[0][0]).toEqual(expect.any(Number))
         unsubscribe()
     })
 

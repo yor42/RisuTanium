@@ -3880,29 +3880,30 @@ export function changeChatTo(IdOrIndex: string | number) {
         noteChatSelect('start')
     }
     DBState.db.characters[selIdState.selId].chatPage = index
-    // Flush before bumping so the bump fans its reparse out over the new
-    // (usually much smaller) window instead of the outgoing one. This flush
-    // only guarantees that a write the flush itself must
+    // The chat write precedes the bump, so the reload hooks and subscribers
+    // see the target chat. The bump precedes the flush, so the chat and the
+    // pointer land in one batch and each new row renders once.
+    // This flush only guarantees that a write the flush itself must
     // observe has already landed if it happened before this call; that is
     // why `reorderChatsKeepingCurrent` assigns `chara.chats` before calling
     // this function, not after. Writes that instead depend on the switch
-    // having happened belong after this call, as they always did: e.g.
+    // having happened belong after this call: e.g.
     // `foldChatToMessage(...)` must run after `changeChatTo(...)` at the
     // branch-link button, not before, or it would read the outgoing chat's
     // id and the fold would silently never happen.
-    // `changeChatTo` is a shared helper with 17 call sites, and this
+    // `changeChatTo` is a shared helper with many call sites, and this
     // `flushSync()` is a global drain of all pending Svelte work, not just
     // this chat window. No current caller reaches it from inside an effect
     // or another flush -- that is what makes it safe today, and a future
     // caller must not break that property without rechecking that the flush
     // is still safe there.
-    flushSync()
-    if(MEASURE){
-        noteChatSelect('flushed')
-    }
     ReloadGUIPointer.set(Math.random())
     if(MEASURE){
         noteChatSelect('bumped')
+    }
+    flushSync()
+    if(MEASURE){
+        noteChatSelect('flushed')
     }
 }
 
