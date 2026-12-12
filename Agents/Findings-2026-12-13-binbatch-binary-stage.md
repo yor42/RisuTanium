@@ -9,7 +9,7 @@ Batch session binbatch, branch `claude/binbatch`, base origin/main 6fbd439b9. Ma
 | #1923, the 1 MiB `BINARY_MIN_BYTES` floor | Lowered to 256 KiB in PR #1974, open for merge (Tier 2, both gates [EDITORIAL], device rows D1 and D2 pass, CI green) | MC-11402 |
 | #1941, batch commits waiting for the ack | No change. A batch held across a hide commits about 40 ms after resume; closes with this evidence | MC-11400 |
 | #1928, store2 `unitDigest` | No change. The digest is not the bottleneck; heavy-character re-encoding goes to #1967 | MC-11401 |
-| #1922, Android picker export over base64 | Decided to build, in its own Tier 2 PR after a measure-only split; `.rtb` export runs at 7.7 MiB/s, of the same order as base64 writes | MC-11403 |
+| #1922, Android picker export over base64 | No change. The measured split shows staged appends would save little (about 46 s to 31 to 38 s); closes, and a native `.rtb` asset route is filed as #1985 | MC-11403, superseded by MC-11405 |
 | #1696, binary WebMessage spike | Answered by PR #1708 and #1709; closes with this evidence | MC-11404 |
 
 ## Audit and dedupe
@@ -83,3 +83,23 @@ The dd ceiling to /sdcard (256 MiB, bs=1M, conv=fsync) was 182, 188 and 182 MB/s
 - **Run 2, phone 2ac8....** The installed app was signed with a key other than the test keystore. The reinstall used `-AllowClear`, which wiped the app data on that phone (the orchestrator ruled it allowed under MC-1666: `pm clear` and app-storage edits on the two Note 9s).
 - **Run 3.** The `.rtb` export was not measured there: the default steps missed at "Settings", and the one override missed after a manual UI probe had left dialogs open. The driver's default steps assume an open home drawer. The working path on this layout is Menu > Settings > Backup & Files > Save RisuTanium Backup (.rtb) > YES.
 - **No refusals.** No guard refusal occurred in any run, and the end censuses of runs 1, 3 and 4 reported the baseline equal (run 2's end census file is in `device\run2\census-end.txt`). Each D22 cell has n=2. Writer stats are absent for both formats in this build's export ring.
+
+## #1922: the `.rtb` time split (run 6, added after the maintainer's first decision)
+
+The `.rtb` export was run again on the same phone, build and library, with a page-side IPC timer. On Android, Tauri posts every command through `window.ipc.postMessage` and delivers each reply through the callback map, so the timer wraps both. It records, per command, the calls, the message characters and the time from post to reply. n=2. Source: `device\run6\result.md` and `d22-rtb-r1-final.json` (rep 2 in `rep2\`).
+
+| Measure | Rep 1 | Rep 2 |
+|---|---|---|
+| Wall without the picker | 45923 ms | 45226 ms |
+| First append, after the confirm click | +9114 ms (the picker included) | +8549 ms |
+| `export_append_b64` calls / message characters | 111 / 491445778 | 111 / 491445774 |
+| Sum of append waits (post to reply) | 20613 ms | 20977 ms |
+| Median / max single append wait | 174 / 354 ms | 179 / 383 ms |
+| Sum of gaps between appends | 20972 ms | 20633 ms |
+| `get_assets_batch` calls / waits | 93 / 12532 ms | 93 / 11718 ms |
+| `read_store2_units` calls / waits | 339 / 7651 ms | 339 / 7502 ms |
+
+- **How much the appends are.** The appends carry about 3.2 MiB each, at about 17 MiB/s. They are under half the export; the other half is page work between appends, which overlaps the asset and store2 reads.
+- **What staging would save.** At the D23 staged rate (about 118 ms per 3.2 MiB, durable), the 21 s of appends would become about 13 s, or less, since the export syncs only at the close. Dropping the page's base64 encode saves a little more. The export would go from about 46 s to roughly 31 to 38 s. The earlier 15 to 20 s estimate does not hold.
+- **Decision.** No staged export commit is built (MC-11405). #1985 proposes a native asset route for `.rtb` like `.bin`'s (measure first), which takes both the reads and the appends off the WebView.
+- **Timer limits.** It records post-to-reply time on the page, which includes the transfer of the base64 text, the native decode and the write; it does not split those. The page's encode time lies inside the gaps, not measured separately.
