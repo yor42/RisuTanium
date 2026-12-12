@@ -6,7 +6,7 @@ import { DBState } from '../stores.svelte';
 import { tokenize } from "../tokenizer";
 import { risuChatParser } from "../parser/parser.svelte";
 import { pickHashRand, selectSingleFile } from "../util";
-import { memberName } from "./groupMembers";
+import { memberNameLookup } from "./groupMembers";
 import { alertError, alertNormal } from "../alert";
 import { language } from "../../lang";
 import { downloadNotice } from "../exportNotice";
@@ -272,6 +272,34 @@ export async function loadLoreBookV3Prompt(subject?: RunSubject, promptView?: Pr
         activated: string
     }[] = []
 
+    // A message's scanned prompt and body, and the speaker lookup behind it, are memoized for one synchronous stretch
+    // of the scan only. A message, the username or a character can change only while the scan waits at an await, and
+    // the microtask that drops the memo is queued when the memo is filled, so it runs before the scan resumes: every
+    // stretch reads them afresh, as a per-search rebuild would.
+    let messageMemo: Map<Message, { user: boolean, prompt: string, data: string }> | null = null
+    let speakerOf: ((id: string) => string) | null = null
+    const messageItemOf = (msg: Message) => {
+        if(messageMemo === null){
+            messageMemo = new Map()
+            queueMicrotask(() => {
+                messageMemo = null
+                speakerOf = null
+            })
+        }
+        let item = messageMemo.get(msg)
+        if(item === undefined){
+            if(msg.role === 'user'){
+                item = { user: true, prompt: `\x01{{${DBState.db.username}}}:` + msg.data + '\x01', data: msg.data }
+            }
+            else{
+                const speaker = msg.name ?? (msg.saying ? (speakerOf ??= memberNameLookup(DBState.db.characters, char))(msg.saying) : null) ?? char?.name
+                item = { user: false, prompt: `\x01{{${speaker}}}:` + msg.data + '\x01', data: msg.data }
+            }
+            messageMemo.set(msg, item)
+        }
+        return item
+    }
+
     const searchMatch = (messages:Message[],arg:{
         keys:string[],
         searchDepth:number,
@@ -296,19 +324,11 @@ export async function loadLoreBookV3Prompt(subject?: RunSubject, promptView?: Pr
             prompt:string
             data:string
         }[] = sliced.map((msg, i) => {
-            if(msg.role === 'user'){
-                return {
-                    source: `message ${i} by user`,
-                    prompt: `\x01{{${DBState.db.username}}}:` + msg.data + '\x01',
-                    data: msg.data
-                }
-            }
-            else{
-                return {
-                    source: `message ${i} by char`,
-                    prompt: `\x01{{${msg.name ?? (msg.saying ? memberName(DBState.db.characters, char, msg.saying) : null) ?? char?.name}}}:` + msg.data + '\x01',
-                    data: msg.data
-                }
+            const item = messageItemOf(msg)
+            return {
+                source: item.user ? `message ${i} by user` : `message ${i} by char`,
+                prompt: item.prompt,
+                data: item.data
             }
         })
         // The scanned items are the sliced messages first, then the recursed entries; nothing is pushed during this synchronous call.

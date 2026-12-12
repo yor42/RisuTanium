@@ -73,6 +73,39 @@ export function memberName(characters: readonly (character | groupChat)[], owner
     if(live){
         return live.name
     }
+    return absentMemberName(owner, id)
+}
+
+/**
+ * memberName for many ids over a character list that does not change while the
+ * lookup is in use: the list is indexed once, on the first call, keeping the
+ * first non-group character per chaId as liveMember does. Each name is read
+ * from the character when asked.
+ */
+export function memberNameLookup(characters: readonly (character | groupChat)[], owner: character | groupChat | null | undefined): (id: string) => string {
+    let byId: Map<string, character> | null = null
+    return (id) => {
+        if(byId === null){
+            byId = new Map()
+            for(const char of characters){
+                if(char.type !== 'group'){
+                    const chaId = char.chaId
+                    if(!byId.has(chaId)){
+                        byId.set(chaId, char)
+                    }
+                }
+            }
+        }
+        const live = byId.get(id)
+        if(live){
+            return live.name
+        }
+        return absentMemberName(owner, id)
+    }
+}
+
+/** The name of a member with no live character: the owner's record (only a group has one), else "Unknown Character". */
+function absentMemberName(owner: character | groupChat | null | undefined, id: string): string {
     if(owner && owner.type === 'group'){
         const record = memberRecord(owner, id)
         if(record){
