@@ -649,6 +649,18 @@ describe('slash autocomplete in the classic composer', () => {
     }
 
     // Types as the user does: focus, set the value and the caret, then the input event.
+    // `type` waits one macrotask for the list engine, so the engine's modules are loaded once before the cases run.
+    beforeAll(async () => {
+        await Promise.all([
+            import('src/ts/process/slashSuggest'),
+            import('src/ts/process/modules'),
+            import('src/ts/process/chatOrigin'),
+            import('src/ts/model/modellist'),
+            import('src/ts/chatShell/chatListModel'),
+            import('src/ts/process/customCommands'),
+        ])
+    })
+
     async function type(input: HTMLTextAreaElement, text: string, caret = text.length) {
         input.focus()
         input.value = text

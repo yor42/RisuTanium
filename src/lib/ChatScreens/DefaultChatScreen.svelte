@@ -40,8 +40,8 @@
     import { coldStorageHeader, preLoadChat, retryLegacyColdChatLoad } from 'src/ts/process/coldstorage.svelte';
     import { coldChatNoticeText, legacyRetryStateFor, legacyRetryView, matchColdStorageLoadErrorKey, type LegacyRetryState } from 'src/ts/process/coldstorageData';
     import { getPageStorageMode, pageStorageModeStore } from 'src/ts/storage/pageStorageMode';
-    import UtilityScreen from '../Utility/UtilityScreen.svelte';
     import { utilityOpen, utilityVisible } from '../Utility/utilityGate';
+    import { loadUtilityScreen as loadUtilityScreenOnce } from '../Utility/loadUtilityScreen';
     import Chats from './Chats.svelte';
     import Button from '../UI/GUI/Button.svelte';
     import PluginDefinedIcon from '../Others/PluginDefinedIcon.svelte';
@@ -74,6 +74,8 @@
     import { touchInput } from 'src/ts/gui/classicChatLayout';
 
     const loadPlaygroundMenu = () => import('../Playground/PlaygroundMenu.svelte').then(m => m.default);
+
+    const loadUtilityScreen = () => loadUtilityScreenOnce(() => import('../Utility/UtilityScreen.svelte'))
     
     interface Props {
         openModuleList?: boolean;
@@ -655,7 +657,11 @@
     {#if $selectedCharID < 0}
         {#if $PlaygroundStore === 0}
             {#if $utilityOpen && utilityVisible($pageStorageModeStore)}
-                <UtilityScreen />
+                {#await loadUtilityScreen() then UtilityScreen}
+                    <UtilityScreen />
+                {:catch}
+                    <!-- loadUtilityScreen already closed the screen and reported the failure -->
+                {/await}
             {:else}
                 <HomeShell />
             {/if}

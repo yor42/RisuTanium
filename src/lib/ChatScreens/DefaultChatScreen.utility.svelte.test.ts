@@ -267,6 +267,15 @@ function shown(root: HTMLElement): string[] {
     return found
 }
 
+// The Utility chunk loads on first open, so its screen appears a few macrotasks after the gate opens.
+async function settle(): Promise<void> {
+    for (let i = 0; i < 5; i++) {
+        await tick()
+        await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+    flushSync()
+}
+
 beforeEach(() => {
     h.desktop = true
     DBState.db = {
@@ -298,7 +307,7 @@ describe('the Home branch of DefaultChatScreen', () => {
         expect(shown(root)).toEqual(['main-menu-stub'])
 
         setPageStorageMode({ kind: 'store2' })
-        flushSync()
+        await settle()
         expect(shown(root)).toEqual(['utility-screen-stub'])
 
         setPageStorageMode({ kind: 'read-only', reason: 'too-new', source: 'manifest' } as never)
@@ -314,14 +323,14 @@ describe('the Home branch of DefaultChatScreen', () => {
         expect(shown(root)).toEqual(['main-menu-stub'])
     })
 
-    test('(R) the screen stays closed until the card opens it', () => {
+    test('(R) the screen stays closed until the card opens it', async () => {
         utilityOpen.set(false)
         setPageStorageMode({ kind: 'store2' })
         const root = open()
         expect(shown(root)).toEqual(['main-menu-stub'])
 
         utilityOpen.set(true)
-        flushSync()
+        await settle()
         expect(shown(root)).toEqual(['utility-screen-stub'])
     })
 })
