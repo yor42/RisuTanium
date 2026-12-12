@@ -182,7 +182,7 @@ describe('doLossyCompression', () => {
         expect(image.src).toBe('')
     })
 
-    test('L4: success bytes, jpeg fallback, resize arguments and quality 75', async () => {
+    test('L4: success bytes, jpeg fallback, resize arguments and quality 0.75', async () => {
         const webp = start()
         latestImage().fireLoad(4000, 2000)
         await flushMicrotasks()
@@ -190,7 +190,7 @@ describe('doLossyCompression', () => {
         expect(webpCanvas.widthWrites[0]).toBe(3000)
         expect(webpCanvas.heightWrites[0]).toBe(1500)
         expect(webpCanvas.drawArgs).toEqual([[0, 0, 3000, 1500]])
-        expect(webpCanvas.toDataURLCalls).toEqual([['image/webp', 75]])
+        expect(webpCanvas.toDataURLCalls).toEqual([['image/webp', 0.75]])
         expect(webp.value!.toString()).toBe('webp-bytes')
         expect(warnSpy).not.toHaveBeenCalled()
 
@@ -208,8 +208,8 @@ describe('doLossyCompression', () => {
         expect(jpegCanvas.widthWrites[0]).toBe(750)
         expect(jpegCanvas.heightWrites[0]).toBe(3000)
         expect(jpegCanvas.toDataURLCalls).toEqual([
-            ['image/webp', 75],
-            ['image/jpeg', 75],
+            ['image/webp', 0.75],
+            ['image/jpeg', 0.75],
         ])
         expect(jpeg.value!.toString()).toBe('jpeg-bytes')
     })
