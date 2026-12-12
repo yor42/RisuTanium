@@ -1,0 +1,25 @@
+# Findings 2026-12-12: cold-start batch audit (#1732, #1734, #1761, #1813, #1792)
+
+Audit plus one small MEASURE-only code change. Origin/main `6fbd439b9`. No device was run by this session (reasons per ticket below). Perf bars are soft (MC-7895); no number here decides anything. Labels: VERIFIED = read in the named file, issue or `git log` by this session; INFERENCE = reasoned. This is an input to the maintainer's decision on each ticket; closing an issue by hand is the maintainer's.
+
+## Per-ticket recommendation
+
+| Ticket | State today | Recommendation |
+|---|---|---|
+| #1732 entry-module task | Answered. `Findings-2026-12-11-1732-entry-eval.md` (merged) shows 55-65% of the task is `(program)` (parse/compile of the eager graph), no module over about 18 ms at 4x throttle; no top-level work to move. Its follow-ups are delivered: G1 #1743 (lazy chat renderer, PR #1931), G2 #1744 (eager-graph audit, PR #1754) with the hygiene PRs #1805-#1812, G4/G5 #1755/#1756 (PR #1765, parse attribution and code-cache sizing), all CLOSED (VERIFIED, `gh issue view`). | Close as answered. A fresh entry-task number after the lazy-load PRs is not owed by this ticket; the next MEASURE-build device run reads it for free (`document start` to Home marks). |
+| #1734 965-character cold start | Answered. `Findings-2026-12-11-1734-cold-start-965.md` (PR #1751) is the 965-character cold start, n=6 plus 2 profiled, on phone 1. The ticket said phone 2; the lane ruling recorded there is that the library, not the phone, is the variable. Phone 2 also ran the same 965 library for #1761 (`Findings-2026-12-11-1761-34s-tasks.md`, n=5 cold starts, all landing on Home, long-task tables). | Close as answered. A third repeat would add only a build revision, not a new question. |
+| #1761 the 93-154 ms tasks at 34.2-34.5 s | Part 1 done (merged findings): the group is one save-loop pass, most probably the first module-scope idle-net tick, `splitTree` then `finishTree`. Part 2 (marks) is now implemented here, see below. What stays open is the measurement that reads the marks. | Keep open, or close this ticket on merge and let one ticket carry "read the marks on a MEASURE build". Closing keyword NOT used here (`Refs #1761`). |
+| #1813 G4a code-cache probe | Not run. It needs a purpose-built test page and an Android WebViewClient harness (an APK build) plus a device-day; the `android-build` pool slot was held by another session (VERIFIED, `lease-status`), and the ticket's own text sizes it at a device-day. Its premise is unchanged by main: the entry task is still parse/compile bound and the response-time/no-store facts in `Findings-2026-12-11-1755-1756` section 3 still hold (the repo's `RustWebViewClient` copy is untouched by the merges listed above, INFERENCE from the merge list). | Keep open as its own session with a build slot and a free phone. The payoff ceiling there is 125-195 ms of the 314-328 ms task, shrinking as the lazy-load PRs shrink the eager graph, so it is worth re-checking whether the ceiling still justifies the day before starting (maintainer's call). |
+| #1792 G6e reconcile 2.43 s vs 1.27 s | Not run; optional, low priority. The old probe (#1763) read `innerText` every frame and is retired in favour of the light probe of #1773 (`Findings-2026-12-11-1773-chat-open-path.md`), which also gives the warm figure. A same-build both-probes run would only decide how much of 2.43 s was probe cost. | Close as not worth a device run, or leave parked. No product decision rests on the old figure. |
+
+## #1761 part 2: maintenance-step marks (this PR)
+
+`store2/maintenance.ts` `runStep` now records `risu:boot:` User Timing marks, `if (MEASURE) bootMark(...)`, at: `maintenance-start`, `maintenance-deletion-end`, `maintenance-gc-end`, `maintenance-sweep-end`, `maintenance-end`. They fold away in a production build (the existing `bootMarks.build.test.ts` now lists `maintenance.ts` as a mark site and checks the labels are absent from a normal build and present in a MEASURE build). The probe that reads `performance.getEntriesByType('mark')` already reads every `risu:boot:` mark, so no probe change is needed (INFERENCE from `bootMarks.ts`; a device read is owed). They give the step's wall time and the per-part cost the 2026-12-11 findings could not capture.
+
+Deliberately not added: marks inside the save loop (tick kind, `finishTree` ends). The save-loop pass is a critical-contract file with its own `noteNetSlotEnd` instrumentation; that would be a separate ticket if the maintenance marks show the 34 s group is worth chasing.
+
+Evidence: `src/ts/storage/tests/store2/maintenanceMarks.test.ts` fails on the unmodified `maintenance.ts` (no marks) and passes with the change; `maintenanceRunner.test.ts` (57 cases) still passes. Gate 2 verdict: see the PR body.
+
+## Owed, not done here
+
+- Read the new marks on a MEASURE APK on a Note 9 (needs the `android-build` slot and a phone lease; one cold-start batch, the #1761 script plus one mark read). Proposed as a follow-up only if the maintainer wants the step's wall time; no new issue filed here because #1761 stays open for it.

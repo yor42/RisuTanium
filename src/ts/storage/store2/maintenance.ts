@@ -1,4 +1,5 @@
 import { MEASURE } from '../../process/memory/measureFlag'
+import { bootMark } from '../../bootMarks'
 import { startQuietTrigger, type QuietTrigger } from '../../process/memory/putBackQuiet'
 import type { ByteStore } from '../store/contract'
 import { getPageStorageMode } from '../pageStorageMode'
@@ -215,6 +216,7 @@ async function runStep(env: MaintenanceEnv, session: Store2Session, deletion: ty
     stepActive = true
     const step = (async () => {
         try {
+            if (MEASURE) bootMark('maintenance-start')
             try {
                 // A Node server draws every request on one budget: its batches keep the floor between them.
                 const pace = session.kind === 'node' ? batchPaceOf('node') : undefined
@@ -222,24 +224,28 @@ async function runStep(env: MaintenanceEnv, session: Store2Session, deletion: ty
             } catch (error) {
                 console.error(error)
             }
+            if (MEASURE) bootMark('maintenance-deletion-end')
             // After the deletion settled, even a refused or failed one, and on its own: a thrown pass is logged and swallowed.
             try {
                 await runAutoGc(session, gcPageFacts, await env.store())
             } catch (error) {
                 console.error(error)
             }
+            if (MEASURE) bootMark('maintenance-gc-end')
             // Last, on its own: a thrown sweep (a hold overlap included) is logged and swallowed, and the step still ends.
             try {
                 await runStore2AssetSweep(env, session, sweepFacts)
             } catch (error) {
                 console.error(error)
             }
+            if (MEASURE) bootMark('maintenance-sweep-end')
             // After the asset sweep, on its own: a thrown inlay sweep is logged and swallowed, and the step still ends.
             try {
                 await runStore2InlaySweep(env, session, inlayFacts)
             } catch (error) {
                 console.error(error)
             }
+            if (MEASURE) bootMark('maintenance-end')
         } finally {
             stepActive = false
         }
