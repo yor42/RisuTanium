@@ -28,6 +28,7 @@ import { createLoreScanText, stripLoreComments } from "./loreScanText";
 import { loreEntryName, type LoreUsedEntry } from "./loreUse";
 import type { LoreScanDecoratorName } from "./loreScanDecorators";
 import type { LoreRecallTap, LoreRecallView, LoreRender } from "./memory/chroMemory/loreRecall";
+import { withLoreViews } from "./loreSnapshot.svelte";
 
 /**
  * A fixed stand-in for `RunSubject` that always resolves to `ctx`, captured
@@ -209,8 +210,9 @@ export async function loadLoreBookV3Prompt(subject?: RunSubject, promptView?: Pr
     const chatLore = chat?.localLore ?? []
     const moduleOwners: string[] = []
     const moduleStarts: number[] = []
-    const moduleLorebook = getModuleLorebooks(subject, moduleOwners, moduleStarts)
-    const fullLore = safeStructuredClone(characterLore.concat(chatLore).concat(moduleLorebook))
+    // Each list is a frozen copy taken now, so later reads see call-start data. The array is new on every call and an
+    // entry is replaced, never written, because the copies may be shared with the next scan.
+    const fullLore = withLoreViews((view) => view(characterLore).concat(view(chatLore)).concat(getModuleLorebooks(subject, moduleOwners, moduleStarts, view)))
     // The `fullLore` index of every activated entry: `used` names each sent entry by it, and so does the probe.
     const activeIndexOf = new Map<object, number>()
     // Only the probe reads this: entry records and the final classification, never returned.
@@ -555,9 +557,7 @@ export async function loadLoreBookV3Prompt(subject?: RunSubject, promptView?: Pr
                 for(let j=0;j<i;j++){
                     if(fullLore[j].id === fullLore[i].id){
                         if(!activatedIndexes.has(j)){
-                            fullLore[i].comment = fullLore[j].comment
-                            fullLore[i].content = fullLore[j].content
-                            fullLore[i].alwaysActive = true
+                            fullLore[i] = { ...fullLore[i], comment: fullLore[j].comment, content: fullLore[j].content, alwaysActive: true }
                             activated = true
                             if(record){
                                 record.child = 'linked'

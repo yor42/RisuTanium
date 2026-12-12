@@ -1,13 +1,15 @@
 // The one module that imports Svelte's internal client runtime. It is plain .ts because Svelte's compiler rejects
-// `svelte/internal/*` imports in runes modules; runes modules import dbWriteHook.ts instead. The import is a static
-// named one with no feature detection on purpose: against a runtime without the patch (patches/svelte-5.57.3,
-// served by patches/svelte-5.57.3/plugin.mjs) a build fails on the missing export, and the load-hook test fails.
+// `svelte/internal/*` imports in runes modules; runes modules import this file (or dbWriteHook.ts), never
+// `svelte/internal/client`. The import is a static named one with no feature detection on purpose: against a runtime
+// without the patch (patches/svelte-5.57.3, served by patches/svelte-5.57.3/plugin.mjs) a build fails on the missing
+// export, and the load-hook test fails.
 import {
     set_state_write_hook,
     link_state_child,
     state_records,
     record_of,
     PATCH_ID,
+    STATE_REF,
 } from 'svelte/internal/client'
 import type {
     StateLinkCallback,
@@ -28,3 +30,5 @@ export const stateRecords = state_records
 export const recordOf = record_of
 /** Names the patch revision; shipped inside the error sink label so a build can be checked for it. */
 export const STATE_PATCH_ID: string = PATCH_ID
+/** The key a state proxy answers with itself: `Reflect.get(value, STATE_REF) === value` holds only for a state proxy. */
+export { STATE_REF }

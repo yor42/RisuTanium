@@ -966,9 +966,10 @@ export function getModules(subject?: RunSubject){
 /**
  * `owners` and `starts` are filled per element of the returned list: the id of the module that element came from, and
  * the list position where that module's elements begin (so `index - starts[index]` is the position inside its module).
- * A lorebook that is not an array joins as one element whatever its shape.
+ * A lorebook that is not an array joins as one element whatever its shape. With `view`, each non-stub module's lorebook
+ * passes through it before joining (a stub is never viewed).
  */
-export function getModuleLorebooks(subject?: RunSubject, owners?: string[], starts?: number[]) {
+export function getModuleLorebooks(subject?: RunSubject, owners?: string[], starts?: number[], view?: (lorebook: loreBook[]) => loreBook[]) {
     const modules = getModules(subject)
     let lorebooks: loreBook[] = []
     for (const module of modules) {
@@ -977,7 +978,7 @@ export function getModuleLorebooks(subject?: RunSubject, owners?: string[], star
         }
         if (module.lorebook) {
             const before = lorebooks.length
-            lorebooks = lorebooks.concat(module.lorebook)
+            lorebooks = lorebooks.concat(view ? view(module.lorebook) : module.lorebook)
             const added = lorebooks.length - before
             for(let i = 0; i < added; i++){
                 owners?.push(module.id)
