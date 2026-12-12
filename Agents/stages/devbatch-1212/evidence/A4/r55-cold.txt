@@ -1,0 +1,4 @@
+wifi_enabled=off associated=no validated=no
+Starting: Intent { cmp=io.github.yor42.risutanium/.MainActivity }
+pid 21736
+6272

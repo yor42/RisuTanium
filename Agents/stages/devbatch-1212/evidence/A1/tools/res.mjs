@@ -1,0 +1,1 @@
+export default async ({send,ev}) => ev(`JSON.stringify({href:location.href,ua:navigator.userAgent.slice(0,40),res:performance.getEntriesByType('resource').map(e=>e.name.replace(location.origin,'')+' '+Math.round(e.duration)+'ms'),body:document.body.innerText.slice(0,300)})`)

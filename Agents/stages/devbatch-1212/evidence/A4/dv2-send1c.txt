@@ -1,0 +1,27 @@
+{
+ "before": {
+  "msgs": [
+   "L L2Disp Hello from L2Disp."
+  ],
+  "draft": "dv2 one",
+  "gen": 0,
+  "toast": [
+   "Contents will be AI generated and may contain inaccuracies or biases."
+  ],
+  "dlg": []
+ },
+ "typed": "dv2 one",
+ "after": {
+  "msgs": [
+   "L L2Disp 11:03 PM Custom-mock-model [mock-reply] The mock endpoint ans",
+   "S Synthetic User 11:03 PM dv2 one [BROKEN] [OKAPP]",
+   "L L2Disp Hello from L2Disp."
+  ],
+  "draft": "",
+  "gen": 0,
+  "toast": [
+   "Reply finished"
+  ],
+  "dlg": []
+ }
+}

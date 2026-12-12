@@ -1,0 +1,9 @@
+{
+ "log": [
+  "tap restore true",
+  "btns 설정 시작|백업 복원|설정 건너뛰기|아니오|예",
+  "tapped 예",
+  "tapped 예",
+  "chooser mode selectSingle"
+ ]
+}

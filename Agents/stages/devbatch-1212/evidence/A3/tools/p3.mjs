@@ -1,0 +1,1 @@
+export default async ({ev})=>ev(`JSON.stringify({idx:document.querySelectorAll("[data-chat-index]").length,find:[...document.querySelectorAll("*")].filter(e=>e.children.length==0&&/New Chat 2|C664 N30 chat/.test(e.textContent)).map(e=>e.tagName+"."+e.className.toString().slice(0,60)+" "+e.textContent.trim().slice(0,30))})`)

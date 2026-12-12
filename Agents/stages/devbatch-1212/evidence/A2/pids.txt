@@ -1,0 +1,7 @@
+66736 mock r52 --chunk-delay-ms 400
+58380 mock r53 --chunk-delay-ms 900
+67444 mock r54 --chunk-delay-ms 700
+56716 mock r38 --chunk-delay-ms 400
+48652 mock r56 --chunk-delay-ms 300
+13308 mock r21 --reply-bytes 300 --chunk-bytes 10 --chunk-delay-ms 1000
+53852 mock boot --chunk-delay-ms 300

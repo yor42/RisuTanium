@@ -1,0 +1,1 @@
+{"rowsBefore":30,"gear":true,"settingsText":"Chat Bot | Connections | Persona | Other Bots","rowsDuring":30,"passesDuring":0,"close":true,"where":"Chat | Character | New Chat | New Chat 2","rowsAfter":30,"tagKept":30,"passesAfter":0}

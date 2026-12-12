@@ -1,0 +1,1 @@
+export default async ({ev}) => ev(`JSON.stringify({vis:document.visibilityState,m:[...document.querySelectorAll('[data-part=chat-message]')].map(x=>x.textContent).join(' ').split('[mock-reply]').length-1})`)

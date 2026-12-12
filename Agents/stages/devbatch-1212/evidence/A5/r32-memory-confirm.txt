@@ -1,0 +1,9 @@
+ly (Excluding Character Assets)
+Load Backup Locally
+Load Internal Backup
+Export Save as Dataset
+Clean Up Unused Files
+Confirm
+The saved data in this backup, not counting images and other files, is about 105 MB. Reading it needs several times that much memory, so a phone or another small device may run out of memory and stop. Your saved data is not replaced until the import has finished. Images and other files from the backup are copied in before that, and replace any stored file with the same name. Continue?
+NO
+YES

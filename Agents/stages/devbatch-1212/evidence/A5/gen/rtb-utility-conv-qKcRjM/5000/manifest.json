@@ -1,0 +1,32 @@
+{
+  "tier": "5000",
+  "count": 5000,
+  "turns": 4,
+  "turnContentBytes": 5000,
+  "seed": 1337,
+  "modeMix": {
+    "utility": 1,
+    "hybrid": 1
+  },
+  "modeCounts": {
+    "utility": 2500,
+    "hybrid": 2500
+  },
+  "canonicalBytes": {
+    "maxTurnBytes": 5266,
+    "maxConversationBytes": 20676,
+    "totalBytes": 102433890
+  },
+  "profileLimits": {
+    "count": 5000
+  },
+  "limitsTurnedOff": [],
+  "rtbFile": "utility-conversations-5000.rtb",
+  "rtbBytes": 25817389,
+  "rtbSha256": "f83e974bc85f91b93b4a2f1a4796447a06fb9aea90e4bd8b4c73d7d60cf85b3f",
+  "generator": {
+    "file": "Agents/Tools/save-gen/utility-conversations-rtb.harness.ts",
+    "commit": "4827a5f9327b5981361a2453df0000c6d9dbc3e9",
+    "fileDirty": false
+  }
+}

@@ -1,0 +1,1 @@
+export default async ({ev})=>ev(`[...document.querySelectorAll("button")].filter(b=>b.getBoundingClientRect().width>0).map(b=>(b.getAttribute("aria-label")||b.textContent.trim()).slice(0,20)+"@"+Math.round(b.getBoundingClientRect().x)+","+Math.round(b.getBoundingClientRect().y)).join(" ; ")`)

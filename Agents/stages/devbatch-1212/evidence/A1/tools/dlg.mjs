@@ -1,0 +1,1 @@
+export default async ({send,ev}) => { await send('Page.enable'); const a=await send('Page.handleJavaScriptDialog',{accept:true}).then(()=> 'dialog accepted').catch(e=>'no dialog '+e.message); return a+' | '+await ev(`document.body.innerText.slice(0,60)`) }

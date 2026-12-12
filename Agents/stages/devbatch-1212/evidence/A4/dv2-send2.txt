@@ -1,0 +1,27 @@
+{
+ "before": {
+  "msgs": [
+   "L L2Disp Hello from L2Disp."
+  ],
+  "draft": "dv2 one",
+  "gen": 0,
+  "toast": [
+   "Contents will be AI generated and may contain inaccuracies or biases."
+  ],
+  "dlg": [
+   "Error [string \"...\"]:231: synthetic boom\nstack traceback:\n\t[string \"...\"]:231: in main chunk  Show Error Details       O"
+  ]
+ },
+ "typed": "dv2 one",
+ "after": {
+  "msgs": [
+   "L L2Disp Hello from L2Disp."
+  ],
+  "draft": "dv2 one",
+  "gen": 0,
+  "toast": [
+   "Contents will be AI generated and may contain inaccuracies or biases."
+  ],
+  "dlg": []
+ }
+}

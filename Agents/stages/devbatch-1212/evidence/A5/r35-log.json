@@ -1,0 +1,35 @@
+{
+ "log": [
+  "setBlockedURLs ok",
+  "req /assets/UtilityScreen-BIWY45-L.js",
+  "loadingFailed  inspector",
+  "req /assets/UtilityScreen-BIWY45-L.js",
+  "loadingFailed  inspector",
+  "jsdialog alert The server has been updated or the network connection has been lost. Please refresh the page."
+ ],
+ "after": {
+  "utilityScreen": false,
+  "alerts": [
+   "Error\nFailed to fetch dynamically imported module: http://tauri.localhost/assets/UtilityScreen-BIWY45-L.js\nThis happens when the network is unstable or the server is down.\nShow Error Details\nOK",
+   ""
+  ],
+  "body": "RisuTanium\nRisuTanium\nTasks\nRoleplay\nHybrid\nUtility\n\nUtility\n\nWhat do you need done?\nNew Utility conversation\nToken activity\nMon\nWed\nFri\nAug\nSep\nOct\nNov\nDec\n\n21,142 tokens on 1 day\n\nLess\nMore\nRecent c",
+  "btn": [
+   "",
+   "Tasks",
+   "Roleplay",
+   "Hybrid",
+   "Utility",
+   "New Utility conversation",
+   "r71 synthetic request Upd",
+   "All saved conversations",
+   "Workspace",
+   "Untitled task preset",
+   "RisuRealm",
+   "Agree and show",
+   "Discord Upstream (Upstrea",
+   "Website Upstream (Upstrea"
+  ]
+ },
+ "samplesWithUtilityScreen": 0
+}

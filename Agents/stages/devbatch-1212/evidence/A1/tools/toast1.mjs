@@ -1,0 +1,1 @@
+export default async ({send,ev}) => ev(`(async()=>{const m=await import('/assets/toastHost.svelte-CO82wDJl.js');return JSON.stringify(Object.keys(m).map(k=>({k,t:typeof m[k],keys:typeof m[k]==='object'?Object.keys(m[k]).slice(0,12):undefined,src:typeof m[k]==='function'?String(m[k]).slice(0,70):undefined})))})()`)

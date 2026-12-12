@@ -1,0 +1,7 @@
+[
+ "tap Add Character true",
+ "labels Menu|Add Character|Menu|Tasks|Roleplay|Hybrid|Utility|Characters (6)|RisuRealm|C664 N30\nNov 15, 2023|C664 N300\nNov 15, 2023|C664 N600\nNov 15, 2023|C664 N600 Prose\nNov 15, 2023|C664 R1\nNov 15, 2023|C664 N10000\nNov 15, 2023|Simple|Grid|List|Trash|C664 N30\n1\n|\n3 yr. ago|C664 N300\n1\n|\n3 yr. ago|C664 N600\n1\n|\n3 yr. ago|C664 N600 Prose\n1\n|\n3 yr. ago|C664 R1\n1\n|\n3 yr. ago|C664 N10000\n1\n|\n3 yr. ago|Add Character|RisuRealm|Agree and show|Discord\nUpstream\n(Upstream)|Website\nUpstream\n(Upstream)|Source and issues|Email|Import Character|Create from Scratch|Create Group Chat|Cancel",
+ "tap Import Character true",
+ "chooser mode selectMultiple",
+ "after ree and show\nCommunity and source\nDiscord\nUpstream\n(Upstream)\nWebsite\nUpstream\n(Upstream)\nSource and issues\nEmail\n\nVersion 0.1.1-up2026.10.295\n\nImport 2 files. 0.0 MiB in total\n\nImport 2 files\n0.0 MiB in total\nEach file is added in turn; any that can't be imported are listed at the end\nCancel\nImport"
+]

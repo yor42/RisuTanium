@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "checkId": "fixture-push",
+  "commit": {
+    "head": "4bffb2f3f9504a50fb703ec511cc71fdb3a4db30",
+    "dirty": true,
+    "branch": "main"
+  },
+  "build": {
+    "kind": "none",
+    "apkSha256": null,
+    "versionName": null
+  },
+  "device": {
+    "serial": "29f3cde9193f7ece",
+    "model": "SM-N960N",
+    "android": "10",
+    "webview": null,
+    "battery": {
+      "level": null,
+      "tempC": null,
+      "charging": null
+    },
+    "dataFreeKB": null
+  },
+  "data": {
+    "fixture": "c664-scene.bin",
+    "bytes": 2579269,
+    "ceilingBytes": 629145600
+  },
+  "startedAt": "2026-12-12T22:18:48.809+09:00",
+  "endedAt": "2026-12-12T22:18:50.247+09:00",
+  "durationSec": 1.44,
+  "capSec": 1200,
+  "phases": [
+    {
+      "name": "push",
+      "startedAt": "2026-12-12T22:18:49.658+09:00",
+      "endedAt": "2026-12-12T22:18:50.242+09:00",
+      "durationSec": 0.59,
+      "note": null
+    }
+  ],
+  "verdict": "pass",
+  "reason": "pushed and verified by the device SHA-256",
+  "evidence": {
+    "log": "C:\\Users\\yor42\\AppData\\Local\\Temp\\devbatch-1212\\runs\\A1\\push\\adb\\adb-commands.log",
+    "logcat": null,
+    "screenshots": [],
+    "phasesJson": null,
+    "consoleTxt": null
+  },
+  "snapshot": null,
+  "warnings": [],
+  "push": {
+    "remotePath": "/sdcard/Download/c664-scene.bin",
+    "bytes": 2579269,
+    "sha256": "C3711077BD8F2D2989C117B43A17FAE18C2FDA72871450A4DA7A4EA1132A5148",
+    "skipped": false,
+    "seconds": 0.21,
+    "mbPerSec": 11.71
+  }
+}

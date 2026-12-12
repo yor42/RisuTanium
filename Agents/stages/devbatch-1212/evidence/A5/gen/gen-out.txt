@@ -1,0 +1,10 @@
+오후 11:10:53 [vite-plugin-svelte] no Svelte config found at C:/Projects/RisuAI - using default configuration.
+
+ RUN  v4.1.12 C:/Projects/RisuAI
+
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 1 skipped (2)
+   Start at  23:10:54
+   Duration  17.04s (transform 7.85s, setup 1.80s, import 2.36s, tests 12.63s, environment 0ms)
+

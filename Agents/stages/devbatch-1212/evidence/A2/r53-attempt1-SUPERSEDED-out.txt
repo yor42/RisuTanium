@@ -1,0 +1,55 @@
+{
+ "afterOpen": {
+  "n": 33,
+  "marker": 1,
+  "gen": 0,
+  "shell": true,
+  "alerts": [
+   ""
+  ],
+  "vis": "visible"
+ },
+ "ta": true,
+ "parts": "[\"overlay-close-arrow\",\"chat-shell\",\"chat-header-host\",\"chat-header\",\"chat-header-back\",\"chat-header-heading\",\"chat-header-title\",\"chat-header-chat\",\"chat-header-menu\",\"chat-transcript\",\"chat-message-list\",\"chat-message-container\",\"chat-message\",\"chat-message-name-row\",\"chat-message-meta\",\"chat-message-avatar\",\"chat-message-name\",\"chat-message-actions\",\"chat-message-generation-info\",\"chat-message-stage\",\"chat-message-body\",\"chat-message-alts\",\"chat-first-message\",\"chat-announcer\",\"chat-scrubber\",\"chat-scrubber-track\",\"chat-scrubber-thumb\",\"chat-composer-host\",\"chat-composer\",\"chat-composer-persona\",\"chat-composer-row\",\"chat-composer-plus\",\"chat-composer-input\",\"chat-send\",\"chat-composer-tools\",\"chat-composer-enter-scope\",\"toast-host\",\"toast-live-polite\",\"toast-live-assertive\",\"quit-pill-region\"]",
+ "sentAt": "2026-12-12T13:33:04.312Z",
+ "sendXY": [
+  381.4285888671875,
+  715.7142944335938,
+  381.4285888671875,
+  715.7142944335938
+ ],
+ "beforeAbort": {
+  "n": 33,
+  "marker": 1,
+  "gen": 2,
+  "shell": true,
+  "alerts": [
+   ""
+  ],
+  "vis": "visible"
+ },
+ "abortAt": "2026-12-12T13:33:06.619Z",
+ "abort": "tapped",
+ "timeline": [
+  "1s n=33 marker=2 gen=2 alerts=2",
+  "2s n=33 marker=2 gen=2 alerts=2",
+  "3s n=33 marker=2 gen=2 alerts=2",
+  "4s n=33 marker=2 gen=2 alerts=2",
+  "5s n=33 marker=2 gen=2 alerts=2",
+  "6s n=33 marker=2 gen=2 alerts=2",
+  "7s n=33 marker=2 gen=2 alerts=2",
+  "8s n=33 marker=2 gen=0 alerts=2"
+ ],
+ "final": {
+  "n": 33,
+  "marker": 2,
+  "gen": 0,
+  "shell": true,
+  "alerts": [
+   "Confirm Stop the reply and delete it? This cannot be undone.       NO YES",
+   ""
+  ],
+  "vis": "visible"
+ },
+ "dialogs": []
+}

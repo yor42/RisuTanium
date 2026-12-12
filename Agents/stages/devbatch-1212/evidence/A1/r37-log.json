@@ -1,0 +1,16 @@
+{
+ "log": [
+  "setBlockedURLs ok",
+  "req /assets/WelcomeRisu-B_ou4MCW.js",
+  "loadingFailed  inspector",
+  "req /assets/WelcomeRisu-B_ou4MCW.js",
+  "loadingFailed  inspector",
+  "dialog alert",
+  "loadingFailed net::ERR_INTERNET_DISCONNECTED ",
+  "loadingFailed net::ERR_INTERNET_DISCONNECTED "
+ ],
+ "paused": 0,
+ "blocked": 0,
+ "dialogs": 1,
+ "state": "{\"body\":\"다시 시도\\n에러\\nFailed to fetch dynamically imported module: http://tauri.localhost/assets/WelcomeRisu-B_ou4MCW.js\\n네트워크가 불안정하거나 서버가 응답하지 않을 때 자주 발생합니다.\\n오류 세부사항 보이기\\n확인\",\"buttons\":[\"다시 시도\",\"오류 세부사항 보이기\",\"확인\"],\"alerts\":[\"에러\\nFailed to fetch dynamically imported module: http://tauri.localhost/assets/WelcomeRisu-B_ou4MCW.js\\n네트워크가 불안정하거나 서버가 응답하지 않을 때 자주 발생합니다.\\n오류 세부사항 보이기\\n확인\",\"\"]}"
+}

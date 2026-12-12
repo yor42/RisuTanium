@@ -1,0 +1,27 @@
+{
+ "before": {
+  "msgs": [
+   "L L2Disp Hello from L2Disp."
+  ],
+  "draft": "dv2 one",
+  "gen": 0,
+  "toast": [
+   "Contents will be AI generated and may contain inaccuracies or biases."
+  ],
+  "dlg": [
+   "L2Disp New Chat   Sort chats RecentMy order On this device Select       Chat 1     Draft         Home  Settings  More  B"
+  ]
+ },
+ "typed": "dv2 one",
+ "after": {
+  "msgs": [
+   "L L2Disp Hello from L2Disp."
+  ],
+  "draft": "dv2 one",
+  "gen": 0,
+  "toast": [
+   "Contents will be AI generated and may contain inaccuracies or biases."
+  ],
+  "dlg": []
+ }
+}

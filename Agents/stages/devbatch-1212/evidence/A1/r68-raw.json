@@ -1,0 +1,49 @@
+[
+ [
+  "start",
+  0,
+  "{\"polite\":\"\",\"assertive\":\"\",\"groups\":[]}"
+ ],
+ [
+  "posted id",
+  1
+ ],
+ [
+  "after post +0.4s",
+  491,
+  "{\"polite\":\"R68 synthetic toast one\",\"assertive\":\"\",\"groups\":[]}"
+ ],
+ [
+  "buttons",
+  null
+ ],
+ [
+  "after dismiss +0.5s",
+  1019,
+  "{\"polite\":\"R68 synthetic toast one\",\"assertive\":\"\",\"groups\":[]}"
+ ],
+ [
+  "dismiss+5.5s",
+  6039,
+  "{\"polite\":\"R68 synthetic toast one\",\"assertive\":\"\",\"groups\":[]}"
+ ],
+ [
+  "dismiss+11s",
+  11553,
+  "{\"polite\":\"\",\"assertive\":\"\",\"groups\":[]}"
+ ],
+ [
+  "posted2 id",
+  2
+ ],
+ [
+  "after post2 +0.4s",
+  11988,
+  "{\"polite\":\"R68 synthetic toast two\",\"assertive\":\"\",\"groups\":[]}"
+ ],
+ [
+  "post2+11.9s",
+  23502,
+  "{\"polite\":\"\",\"assertive\":\"\",\"groups\":[]}"
+ ]
+]

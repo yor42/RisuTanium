@@ -1,0 +1,28 @@
+{
+ "target": " C C664 N30  07:13 AM      Translate    ",
+ "tapAt": "2026-12-12T13:39:01.369Z",
+ "before": 6195,
+ "tl": [
+  "{\"len\":3580,\"mock\":3,\"alerts\":[]}",
+  "{\"len\":3580,\"mock\":3,\"alerts\":[]}",
+  "{\"len\":3580,\"mock\":3,\"alerts\":[]}",
+  "{\"len\":3580,\"mock\":3,\"alerts\":[]}",
+  "{\"len\":3580,\"mock\":3,\"alerts\":[]}",
+  "{\"len\":3580,\"mock\":3,\"alerts\":[]}",
+  "{\"len\":3580,\"mock\":3,\"alerts\":[]}",
+  "{\"len\":3580,\"mock\":3,\"alerts\":[]}",
+  "{\"len\":3580,\"mock\":3,\"alerts\":[]}",
+  "{\"len\":3580,\"mock\":3,\"alerts\":[]}",
+  "{\"len\":3580,\"mock\":3,\"alerts\":[]}",
+  "{\"len\":3580,\"mock\":3,\"alerts\":[]}",
+  "{\"len\":3580,\"mock\":3,\"alerts\":[]}",
+  "{\"len\":3580,\"mock\":3,\"alerts\":[]}",
+  "{\"len\":3580,\"mock\":3,\"alerts\":[]}",
+  "{\"len\":3580,\"mock\":3,\"alerts\":[]}",
+  "{\"len\":3580,\"mock\":3,\"alerts\":[]}",
+  "{\"len\":3580,\"mock\":3,\"alerts\":[]}",
+  "{\"len\":3580,\"mock\":3,\"alerts\":[]}",
+  "{\"len\":3580,\"mock\":3,\"alerts\":[]}"
+ ],
+ "dialogs": []
+}

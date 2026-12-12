@@ -1,0 +1,1 @@
+export default async ({send})=>{ const t=await send("Page.getResourceTree"); const r=t.frameTree.resources.map(x=>x.url.split("/").pop()); return JSON.stringify({n:r.length,m:r.filter(x=>/softRedraw|moduleGuiBump|stores/.test(x))}) }

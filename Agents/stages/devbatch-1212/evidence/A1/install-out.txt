@@ -1,0 +1,2 @@
+test-key-sha256=69c387cd7c3fbc161f5551228da6049d91ef044e347c972e1a84a38b69a29aaf keystore=C:\Users\yor42\AppData\Local\risu-test-signing\test-release.p12 created=False
+verdict=pass reason=installed, debuggable=False result=C:\Users\yor42\AppData\Local\Temp\devbatch-1212\runs\A1\install\result.json

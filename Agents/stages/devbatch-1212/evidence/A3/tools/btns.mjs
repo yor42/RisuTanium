@@ -1,0 +1,1 @@
+export default async ({ev})=>ev(`JSON.stringify([...document.querySelectorAll("button,[role=tab],a")].filter(b=>b.getBoundingClientRect().width>0).map(b=>(b.getAttribute("aria-label")||b.textContent.trim()).slice(0,30)))`)

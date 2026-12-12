@@ -1,0 +1,7 @@
+63496 gen-vitest
+26116 mock r71 --chunk-delay-ms 100
+46496 mock r71tool --chunk-delay-ms 100 --tool-call write_file --tool-args {"path":"r71.txt","content":"synthetic"}
+56520 mock r31chip --delay-ms 9000 --tool-call write_file --tool-args {"path":"r31.txt","content":"synthetic"}
+66316 mock r71fl --tool-call folder_list --tool-args {"path":"."}
+39020 mock r71-folder_write --tool-call folder_write --tool-args {"path":"a.txt","content":"x"}
+21028 mock r71-folder_read --tool-call folder_read --tool-args {"path":"a.txt","content":"x"}
