@@ -173,8 +173,8 @@ describe('B-1 every base64 case goes through write_chunk with zero frames (compa
         expect(sameBytes(key, data)).toBe(true)
     }
 
-    test('a first piece below the floor', async () => {
-        const data = patterned(MIB - 1)
+    test('a first piece one byte below the 256 KiB floor', async () => {
+        const data = patterned(256 * 1024 - 1)
         await writeAll(data)
         expectBase64(data)
     })
@@ -237,6 +237,8 @@ describe('B-1 every base64 case goes through write_chunk with zero frames (compa
 
 describe('B-2 byte identity and frame sizes', () => {
     test.each([
+        ['256 KiB', 256 * 1024],
+        ['512 KiB', 512 * 1024],
         ['1 MiB', MIB],
         ['4 MiB - 1', FRAME - 1],
         ['4 MiB', FRAME],
@@ -278,6 +280,7 @@ describe('B-2 byte identity and frame sizes', () => {
     })
 
     test.each([
+        ['(a2) 300 KiB, then 100 KiB (a first piece just above the production floor)', 300 * 1024],
         ['(b) 2 MiB, then 100 KiB', 2 * MIB],
         ['(c) 4 MiB, then 100 KiB', FRAME],
     ])('%s: the small piece is a small frame sent while the previous commit is held', async (_label, firstSize) => {

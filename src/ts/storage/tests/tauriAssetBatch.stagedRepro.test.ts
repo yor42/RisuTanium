@@ -1,5 +1,5 @@
 /**
- * C-R1: a batch of at least 1 MiB on a probed, visible Android page goes to the native stage as one binary frame and is
+ * C-R1: a batch body of at least `BINARY_MIN_BYTES` (256 KiB; this case uses 3 MiB) on a probed, visible Android page goes to the native stage as one binary frame and is
  * committed by `stage_commit_assets_batch`; it is not sent as base64 text. The other staged-batch rules are in
  * `tauriAssetBatch.staged.test.ts`. This file imports only what existed before the staged route, so it runs against the
  * code without it.

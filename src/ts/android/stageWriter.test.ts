@@ -9,6 +9,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import {
     acquireSlot,
+    BINARY_MIN_BYTES,
     binaryCandidate,
     binaryStageState,
     binaryUsable,
@@ -314,8 +315,9 @@ describe('the probe (B-11)', () => {
         await Promise.resolve()
         expect(binaryStageState()).toEqual({ probe: 'on', latched: false })
         expect(binaryUsable()).toBe(true)
-        expect(binaryCandidate(1024 * 1024)).toBe(true)
-        expect(binaryCandidate(1024 * 1024 - 1)).toBe(false)
+        expect(BINARY_MIN_BYTES).toBe(256 * 1024)
+        expect(binaryCandidate(256 * 1024)).toBe(true)
+        expect(binaryCandidate(256 * 1024 - 1)).toBe(false)
     })
 
     test.each([

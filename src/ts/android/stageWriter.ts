@@ -17,7 +17,7 @@ import contract from './stageContract.json'
 import { encodeStageProbeFrame, parseStageAck, STAGE_FRAME_BYTES, type StageAck } from './stageFrame'
 
 /** A write whose first piece is smaller than this never uses the binary channel. */
-export const BINARY_MIN_BYTES = 1024 * 1024
+export const BINARY_MIN_BYTES = 256 * 1024
 export const STAGE_ACK_TIMEOUT_MS = 10_000
 export const STAGE_PROBE_TIMEOUT_MS = 5_000
 /** How long Rust's commit waits for a streamed frame that has not arrived; the page sends it with every streamed commit. */

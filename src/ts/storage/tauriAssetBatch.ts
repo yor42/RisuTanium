@@ -223,8 +223,8 @@ export async function writeAssetBatch(entries: readonly AssetPutEntry[], maxEntr
 
 /**
  * `writeAssetBatch` for a page that cannot send a raw body: the same frames,
- * as one binary frame where the stage is usable (an Android batch of at least
- * 1 MiB on a probed, visible, unlatched page), else as base64 text.
+ * as one binary frame where the stage is usable (an Android batch body of at
+ * least `BINARY_MIN_BYTES` on a probed, visible, unlatched page), else as base64 text.
  * `maxEntryBytes` is required, so no call can outgrow the pipeline that built
  * it. Both commands take no path and answer like the raw one.
  */
