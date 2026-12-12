@@ -23,6 +23,7 @@
     import { chatSurface } from "./chatSurface.svelte";
     import { UNRESOLVED_IMAGE_SELECTOR } from "./imageRepairSelector";
     import { createDeferredImageLoader } from "./deferredAssetImages";
+    import { assetNameIndexFor, resolveAssetName } from "./assetNameIndex";
     import { noteRowBodyRendered } from "src/ts/gui/rowBodySettle";
     import { MEASURE } from "src/ts/process/memory/measureFlag";
     import type { SanitizeSource } from "src/ts/parser/sanitizeMeasure";
@@ -268,14 +269,7 @@
         if (imgs.length > 0) {
             const currentCharacter = getCurrentCharacter()
             const styl = currentCharacter.prebuiltAssetStyle
-            const assets = getModuleAssets().concat(currentCharacter.additionalAssets ?? [])
-            const normalizedAssets = assets.map((asset) => {
-                return {
-                    name: asset[0].toLocaleLowerCase(),
-                    path: asset[1]
-                }
-            })
-            const exactAssets = new Map(normalizedAssets.map((asset) => [asset.name, asset.path]))
+            const index = assetNameIndexFor(getModuleAssets(), currentCharacter.additionalAssets ?? [])
 
             imgs.forEach(async (img) => {
                 const name = img.getAttribute('src')?.toLocaleLowerCase() || ''
@@ -288,35 +282,14 @@
                     return
                 }
                 
-                const foundAsset = exactAssets.get(name)
-                if(foundAsset){
+                const resolved = resolveAssetName(index, name, DBState.db.assetMaxDifference, getDistance)
+                if(resolved.kind === 'exact'){
                     img.classList.add('root-loaded-image')
                     img.classList.add('root-loaded-image-' + styl)
-                    loader.assign(img, await getFileSrc(foundAsset))
+                    loader.assign(img, await getFileSrc(resolved.path))
                     return
                 }
-
-                if(name.length < 3){
-                    img.setAttribute('noimage', 'true')
-                    return
-                }
-                const prefixLoc = name.lastIndexOf('.')
-                const prefix = prefixLoc > 0 ? name.substring(0, prefixLoc) : ''
-                let currentDistance = 1000
-                let currentFound = ''
-                for(const asset of normalizedAssets){
-                    if(!asset.name.startsWith(prefix)){
-                        continue
-                    }
-                    const distance = getDistance(name, asset.name)
-                    if(distance < currentDistance){
-                        currentDistance = distance
-                        currentFound = asset.path
-                    }
-                }
-                if(currentDistance > DBState.db.assetMaxDifference){
-                    currentFound = ''
-                }
+                const currentFound = resolved.kind === 'fuzzy' ? resolved.path : ''
                 if(currentFound){
                     const got = await getFileSrc(currentFound)
                     const name2 = img.getAttribute('src')?.toLocaleLowerCase() || ''
