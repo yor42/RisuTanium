@@ -6021,6 +6021,7 @@ export const languageChineseTraditional = {
             "deleteAllLeavesUnreadable": " 無法讀取的已儲存對話會保留原處。",
             "stopsReply": " 這會停止正在進行的回覆。",
             "unreadableFooter": (count: number) => count === 1 ? "1 個已儲存的對話無法讀取，已保留" : `${count} 個已儲存的對話無法讀取，已保留`,
+            "showMore": (count: number) => `再顯示 ${count} 個`,
         },
         "limits": {
             "heading": "歷史記錄上限",

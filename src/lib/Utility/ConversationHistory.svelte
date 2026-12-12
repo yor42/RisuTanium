@@ -5,6 +5,9 @@
     export function formatWhen(at: number): string {
         return formatWhenOf(at)
     }
+
+    /** Rows drawn at first and added by each Show more: a long list costs one page of rows to open, not one row per saved conversation. */
+    export const HISTORY_PAGE = 50
 </script>
 
 <script lang="ts">
@@ -28,15 +31,23 @@
     const ALL = 'all'
     const NONE = 'none'
     let filter = $state(ALL)
+    let drawn = $state(HISTORY_PAGE)
 
     const saved = $derived(readableConversations())
     const unreadable = $derived(placeholderConversations())
     const workspaces = $derived(listWorkspaces())
-    const rows = $derived(
+    const matching = $derived(
         saved
             .filter((conversation) => matches(conversation, filter))
             .sort((a, b) => b.record.updatedAt - a.record.updatedAt),
     )
+    const rows = $derived(matching.slice(0, drawn))
+    const hidden = $derived(matching.length - rows.length)
+
+    $effect.pre(() => {
+        void filter
+        drawn = HISTORY_PAGE
+    })
 
     function workspaceOf(conversation: Conversation): string | null {
         return typeof conversation.record.workspaceId === 'string' ? conversation.record.workspaceId : null
@@ -157,6 +168,14 @@
             </li>
         {/each}
     </ul>
+
+    {#if hidden > 0}
+        <button
+            class="min-h-11 rounded-md border border-darkborderc bg-transparent px-4 py-2 text-md text-textcolor2 shadow-xs transition-colors duration-200 hover:bg-darkbg risu-focus-ring"
+            data-testid="history-show-more"
+            onclick={() => (drawn += HISTORY_PAGE)}
+        >{text.showMore(hidden)}</button>
+    {/if}
 
     {#if unreadable.length > 0}
         <div class="text-sm text-textcolor2" data-testid="history-unreadable">

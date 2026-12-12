@@ -5977,6 +5977,7 @@ export const languageKorean = {
             deleteAllLeavesUnreadable: " 읽을 수 없는 저장된 대화는 그대로 남겨 둡니다.",
             stopsReply: " 진행 중인 응답이 중단됩니다.",
             unreadableFooter: (count: number) => count === 1 ? "읽을 수 없는 저장된 대화 1개가 유지됩니다" : `읽을 수 없는 저장된 대화 ${count}개가 유지됩니다`,
+            showMore: (count: number) => `${count}개 더 보기`,
         },
         limits: {
             heading: "기록 한도",

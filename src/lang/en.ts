@@ -6145,6 +6145,7 @@ export const languageEnglish = {
             unreadableFooter: (count: number) => count === 1
                 ? "1 saved conversation could not be read and is kept"
                 : `${count} saved conversations could not be read and are kept`,
+            showMore: (count: number) => `Show ${count} more`,
         },
         limits: {
             heading: "History limits",

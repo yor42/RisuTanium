@@ -5989,6 +5989,7 @@ export const languageSpanish = {
             deleteAllLeavesUnreadable: " Las conversaciones guardadas que no se pudieron leer se dejan donde están.",
             stopsReply: " Esto detiene la respuesta en curso.",
             unreadableFooter: (count: number) => count === 1 ? "1 conversación guardada no se pudo leer y se conserva" : `${count} conversaciones guardadas no se pudieron leer y se conservan`,
+            showMore: (count: number) => `Mostrar ${count} más`,
         },
         limits: {
             heading: "Límites del historial",
