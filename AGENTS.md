@@ -59,6 +59,7 @@ RisuTanium is an Android-first product fork of RisuAI: an MVP on the maintainer'
 - A PR that adds `en.ts` keys carries all 7 non-English locales and passes the localeParity test in the same PR (MC-058: the translator role writes the non-English strings).
 - CI skips Markdown, `docs/**` (except `docs/design/**`) and `Agents/**`. Before merging a PR with no CI run, check that no CI-covered file imports what it changed (CI covers `docs/design/**` because tests under `src` read its theme sheets, validator scripts and fixtures).
 - Size tiers, the approval matrix and the follow-up policy are in [gates](docs/workflow/gates.md).
+- New upstream commits: triage ticket, then port PRs, then a `git merge -s ours` PR merged with a merge commit and recorded in `Agents/Upstream-Merges.md`, so `git rev-list --count HEAD..upstream/main` stays 0 (MC-2341, MC-2976, MC-4470; [gates](docs/workflow/gates.md#upstream-triage-and-merge-mc-2341-mc-2976-mc-4470-mc-11050)). Name this rule in every triage brief.
 ## Commands and navigation
 
 | Need | Command / source |
