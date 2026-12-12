@@ -64,7 +64,7 @@ describe('rows', () => {
         expect(sepRow('deepseek_reasoning_effort').visible(info(), { deepseek_thinking_type: 'enabled' })).toBe(true)
         expect(sepRow('verbosity').visible(info(['verbosity']), {})).toBe(true)
         expect(sepRow('verbosity').visible(info(), {})).toBe(false)
-        for (const name of ['reasoning_effort', 'reasoning_effort_min_medium', 'reasoning_effort_none', 'reasoning_effort_xhigh'] as const) {
+        for (const name of ['reasoning_effort', 'reasoning_effort_min_medium', 'reasoning_effort_none', 'reasoning_effort_xhigh', 'reasoning_effort_max'] as const) {
             expect(sepRow('reasoning_effort').visible(info([name]), {})).toBe(true)
         }
         expect(sepRow('reasoning_effort').visible(info(), {})).toBe(false)
@@ -79,6 +79,8 @@ describe('rows', () => {
         expect(values(['reasoning_effort_min_medium'])).toEqual([1, 2])
         expect(values(['reasoning_effort_xhigh'])).toEqual([-1, 0, 1, 2, 3])
         expect(sepRow('reasoning_effort').options(info(['reasoning_effort_xhigh'])).at(-1)?.label).toEqual({ literal: 'XHigh' })
+        expect(values(['reasoning_effort_xhigh', 'reasoning_effort_max'])).toEqual([-1, 0, 1, 2, 3, 4])
+        expect(sepRow('reasoning_effort').options(info(['reasoning_effort_xhigh', 'reasoning_effort_max'])).at(-1)?.label).toEqual({ literal: 'Max' })
     })
 
     test('adaptive effort options carry xhigh only with the flag', () => {
@@ -122,6 +124,12 @@ describe('clamps', () => {
     test('reasoning effort 3 falls to 2 without the xhigh parameter and stays with it', () => {
         expect(clampReasoningEffort(3, ['reasoning_effort'])).toBe(2)
         expect(clampReasoningEffort(3, ['reasoning_effort_xhigh'])).toBe(3)
+    })
+
+    test('reasoning effort 4 stays with the max parameter and steps down to 3 or 2 without it', () => {
+        expect(clampReasoningEffort(4, ['reasoning_effort_xhigh', 'reasoning_effort_max'])).toBe(4)
+        expect(clampReasoningEffort(4, ['reasoning_effort_xhigh'])).toBe(3)
+        expect(clampReasoningEffort(4, ['reasoning_effort'])).toBe(2)
     })
 
     test('min_medium lifts anything below 1 to 1, classic coercion of null included', () => {

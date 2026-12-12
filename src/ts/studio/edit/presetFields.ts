@@ -200,7 +200,7 @@ function oobaArgsMode(): PresetFieldSpec {
 
 // A separate-parameter value row: a key of one purpose's block inside `seperateParameters`. The kind, range and offered
 // options come from the shared module row, judged against the widest model so that every value any model offers is allowed.
-const WIDEST_MODEL: SepModelInfo = { parameters: ['reasoning_effort_xhigh'], flags: [LLMFlags.claudeXHighEffort] }
+const WIDEST_MODEL: SepModelInfo = { parameters: ['reasoning_effort_xhigh', 'reasoning_effort_max'], flags: [LLMFlags.claudeXHighEffort] }
 
 function inSepParam(purpose: SepPurpose, key: SepRowKey): PresetFieldSpec {
     const row = sepRow(key)
@@ -212,7 +212,7 @@ function inSepParam(purpose: SepPurpose, key: SepRowKey): PresetFieldSpec {
     return { ...home, value: row.kind === 'select' ? 'text' : 'number', options }
 }
 
-const REASON_EFFORTS = [-1, 0, 1, 2, 3] as const
+const REASON_EFFORTS = [-1, 0, 1, 2, 3, 4] as const
 const FORMATING_ORDER_ITEMS = ['main', 'jailbreak', 'chats', 'lorebook', 'globalNote', 'authorNote', 'lastChat', 'description', 'postEverything', 'personaPrompt'] as const satisfies readonly FormatingOrderItem[]
 const ADAPTIVE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 
