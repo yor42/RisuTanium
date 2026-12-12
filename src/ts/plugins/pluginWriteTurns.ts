@@ -34,7 +34,10 @@ function deferred(): Deferred {
  */
 export type CallGate = (type: 'CALL_ROOT' | 'CALL_INSTANCE', method: string) => Promise<void> | null
 
-/** Replaces the yield and the hidden-page test of the plugin write; only the plugin write reaches them. */
+/**
+ * Replaces the yield and the hidden-page test of the plugin write and of the bridge's result pieces (`pluginWriteYield`
+ * paces both); nothing else reaches them.
+ */
 export interface PluginWriteYieldHooks {
     yieldFn?: () => Promise<void>
     skip?: () => boolean

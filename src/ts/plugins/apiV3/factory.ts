@@ -1,8 +1,8 @@
 import { beginChokePoint } from "src/ts/process/memory/busyActions";
 import { MEASURE } from "src/ts/process/memory/measureFlag";
-import { startPluginRecord } from "../pluginCostMeter";
-import { isPlainResult } from "./pluginCopy.svelte";
-import type { CallGate } from "../pluginWriteTurns";
+import { startPluginRecord, type PluginRecordBuilder } from "../pluginCostMeter";
+import { isPlainResult, isPrivateCopy } from "./pluginCopy.svelte";
+import { pluginWriteYield, type CallGate } from "../pluginWriteTurns";
 import { v4 } from "uuid";
 import { createHeartbeat, estimatePayloadBytes, RPC_PAYLOAD_LIMIT, type Heartbeat, type HeartbeatEvent } from "./pluginWatchdog";
 
@@ -18,6 +18,9 @@ type MsgType =
     | 'CHUNK_PIECE'
     | 'CHUNK_END'
     | 'CHUNK_ABORT'
+    | 'RESULT_BEGIN'
+    | 'RESULT_PIECE'
+    | 'RESULT_END'
     | 'HEARTBEAT_READY'
     | 'HEARTBEAT_PING'
     | 'HEARTBEAT_PONG';
@@ -39,6 +42,9 @@ interface RpcMessage {
     slot?: unknown;
     items?: unknown;
     stallMs?: unknown;
+    // Result pieces (host to iframe only; the host never reads them).
+    root?: unknown;
+    slots?: unknown;
 }
 
 /** The plugin database writes the sandbox may send in pieces: the methods the write turn orders. */
@@ -118,6 +124,9 @@ await (async function() {
     const doc = document;
     const setIv = setInterval;
     const perfNow = performance.now.bind(performance);
+    const defineProp = Object.defineProperty;
+    const ownDesc = Object.getOwnPropertyDescriptor;
+    const isArr = Array.isArray;
 
     // Longest gap between two runs of the page's own 1 s timer since the last heartbeat answer. A busy plugin delays this timer,
     // and the host timer too where both share one thread, so the stall is still seen after the host ping missed it.
@@ -742,9 +751,122 @@ await (async function() {
         });
     }
 
-    
-    
-    
+    // A large host result arrives as RESULT_BEGIN (the root with its big arrays emptied, and the path and item count of
+    // each), RESULT_PIECEs (the items of one array, in order) and RESULT_END. Nothing resolves before every check holds.
+    const resultTransfers = new Map();
+
+    function isCount(n, min) {
+        return typeof n === 'number' && n % 1 === 0 && n >= min && n <= 4294967295;
+    }
+
+    function validSlots(slots, pieces) {
+        if (!isArr(slots) || slots.length > pieces) return false;
+        for (let i = 0; i < slots.length; i++) {
+            const slot = slots[i];
+            if (!slot || typeof slot !== 'object' || !isCount(slot.count, 1)) return false;
+            const path = slot.path;
+            if (!isArr(path) || path.length === 0) return false;
+            for (let j = 0; j < path.length; j++) {
+                if (typeof path[j] !== 'string' && !isCount(path[j], 0)) return false;
+            }
+        }
+        return true;
+    }
+
+    // The empty array a slot path names, or null. Every step must be an own data property, and an index step needs an array.
+    function resolveSlot(root, path) {
+        let cur = root;
+        for (let i = 0; i < path.length; i++) {
+            if (!cur || typeof cur !== 'object') return null;
+            const step = path[i];
+            if ((typeof step === 'number') !== isArr(cur)) return null;
+            const d = ownDesc(cur, step);
+            if (!d || !('value' in d)) return null;
+            cur = d.value;
+        }
+        return isArr(cur) && cur.length === 0 ? cur : null;
+    }
+
+    function failResult(reqId) {
+        resultTransfers.delete(reqId);
+        const req = pendingRequests.get(reqId);
+        if (req) {
+            pendingRequests.delete(reqId);
+            req.reject(new Error('Malformed result transfer'));
+        }
+    }
+
+    function onResultMessage(data) {
+        const reqId = data.reqId;
+        if (data.type === 'RESULT_BEGIN') {
+            if (!pendingRequests.has(reqId)) return;
+            const root = data.root;
+            const pieces = data.pieces;
+            if (resultTransfers.has(reqId) || !isCount(pieces, 1) || !root || typeof root !== 'object' || isArr(root)
+                || !validSlots(data.slots, pieces)) {
+                failResult(reqId);
+                return;
+            }
+            resultTransfers.set(reqId, { root: root, slots: data.slots, arrays: [], pieces: pieces, nextSeq: 0 });
+            return;
+        }
+        const transfer = resultTransfers.get(reqId);
+        if (!transfer) return;
+        // A transfer never outlives its request: the request may have been rejected or abandoned meanwhile.
+        if (!pendingRequests.has(reqId)) {
+            resultTransfers.delete(reqId);
+            return;
+        }
+        if (data.type === 'RESULT_PIECE') {
+            const slot = data.slot;
+            const items = data.items;
+            if (data.seq !== transfer.nextSeq || transfer.nextSeq >= transfer.pieces || !isCount(slot, 0)
+                || slot >= transfer.slots.length || !isArr(items)) {
+                failResult(reqId);
+                return;
+            }
+            let arr = transfer.arrays[slot];
+            if (!arr) {
+                arr = resolveSlot(transfer.root, transfer.slots[slot].path);
+                if (!arr) {
+                    failResult(reqId);
+                    return;
+                }
+                transfer.arrays[slot] = arr;
+            }
+            const n = items.length;
+            if (arr.length + n > transfer.slots[slot].count) {
+                failResult(reqId);
+                return;
+            }
+            // The descriptor of an index of a cloned array: writable, enumerable and configurable.
+            for (let i = 0; i < n; i++) {
+                defineProp(arr, arr.length, { value: items[i], writable: true, enumerable: true, configurable: true });
+            }
+            transfer.nextSeq += 1;
+            return;
+        }
+        if (transfer.nextSeq !== transfer.pieces) {
+            failResult(reqId);
+            return;
+        }
+        for (let i = 0; i < transfer.slots.length; i++) {
+            const arr = transfer.arrays[i];
+            if (!arr || arr.length !== transfer.slots[i].count) {
+                failResult(reqId);
+                return;
+            }
+        }
+        const req = pendingRequests.get(reqId);
+        resultTransfers.delete(reqId);
+        try {
+            req.resolve(deserializeResult(reconstructStreamsFromPorts(transfer.root, [])));
+        } catch (e) {
+            req.reject(e);
+        }
+        pendingRequests.delete(reqId);
+    }
+
     window.addEventListener('message', async (event) => {
         if (event.source !== window.parent) return;
 
@@ -752,7 +874,13 @@ await (async function() {
         if (!data) return;
 
 
-        if (data.type === 'RESPONSE' && data.reqId) {
+        if ((data.type === 'RESULT_BEGIN' || data.type === 'RESULT_PIECE' || data.type === 'RESULT_END') && data.reqId) {
+            onResultMessage(data);
+        }
+
+        else if (data.type === 'RESPONSE' && data.reqId) {
+            // A host error in the middle of a transfer wins and leaves nothing behind.
+            resultTransfers.delete(data.reqId);
             const req = pendingRequests.get(data.reqId);
             if (req) {
                 if (data.error) req.reject(new Error(data.error));
@@ -922,6 +1050,275 @@ await (async function() {
 })();
 `;
 
+/** A private-copy result below this estimate, in `estimatePayloadBytes` units, travels as one RESPONSE. */
+const RESULT_MIN_ESTIMATE = 2 * 1024 * 1024;
+/** What one piece carries at most, in the same units, unless it is a single item. */
+const RESULT_PIECE = 1024 * 1024;
+/** How many containers below the root an oversize item is opened: character, then chat. */
+const RESULT_MAX_DEPTH = 2;
+
+type ResultRefusal = 'transfer' | 'small' | 'onePiece' | 'shape' | 'shared' | 'error';
+type ResultPathStep = string | number;
+
+/**
+ * One array of a container whose items travel in pieces. `items` is a copy of the original array, and the plan keeps no
+ * other reference to it or to its items, so once a posted item is dropped from `items` nothing on the host holds it.
+ */
+interface ResultSlotPlan {
+    key: string;
+    items: unknown[];
+    /** `estimatePayloadBytes` size of each item. */
+    sizes: number[];
+    /** Per item: the plan of an item that is opened into its own shell and slots, else null. */
+    inner: (ResultContainerPlan | null)[];
+}
+
+interface ResultContainerPlan {
+    /** Own keys in order; a slot key has no value here, it travels as an empty array in the shell. */
+    entries: { key: string, value: unknown, slot: boolean }[];
+    /** Size of the shell as posted: every slot emptied. */
+    shellSize: number;
+    /** Size of the container with every slot filled. */
+    totalSize: number;
+    /** The non-empty slots, in key order. */
+    slots: ResultSlotPlan[];
+}
+
+interface ResultPlanStats {
+    opened: number;
+    innerRefused: number;
+}
+
+interface ResultSlotDecl {
+    path: ResultPathStep[];
+    count: number;
+}
+
+interface ResultPieceDesc {
+    slot: number;
+    source: ResultSlotPlan;
+    from: number;
+    to: number;
+}
+
+interface ResultSplit {
+    root: ResultContainerPlan;
+    slots: ResultSlotDecl[];
+    pieces: (ResultPieceDesc | null)[];
+    stats: ResultPlanStats;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+    const proto = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
+}
+
+/**
+ * One walk over a container of a private-copy result: which of its arrays can travel in pieces, and whether anything
+ * would be lost if they did. Every object belongs to exactly one owner for the whole walk, which is what lets each
+ * owner's data travel in its own structured clone without losing identity: the container, each slot array and each slot
+ * item own themselves, and everything else belongs to the item it is reached from, or to the layout. Registering an
+ * object that already has an owner, or reaching one that has another owner, refuses the container, whatever the key order.
+ * Sizes are in `estimatePayloadBytes` units.
+ */
+function planResultContainer(container: Record<string, unknown>, level: number, stats: ResultPlanStats): ResultContainerPlan | 'shape' | 'shared' | 'error' {
+    const owners = new Map<object, number>();
+    const LAYOUT = 1;
+    let nextOwner = 2;
+    const failure: { reason: 'shape' | 'shared' | null } = { reason: null };
+    owners.set(container, 0);
+
+    const refuse = (reason: 'shape' | 'shared'): number => {
+        failure.reason = reason;
+        return -1;
+    };
+
+    // Size of `value` with every object it reaches owned by `owner`, or -1 after a refusal. A `registered` value has its
+    // owner already. Only plain objects and arrays, Dates and RegExps are accepted: anything else may hold live state.
+    const walk = (value: unknown, owner: number, registered: boolean): number => {
+        const stack: unknown[] = [value];
+        let first = registered;
+        let size = 0;
+        while (stack.length > 0) {
+            const val = stack.pop();
+            const skipCheck = first;
+            first = false;
+            switch (typeof val) {
+                case 'string': size += val.length; continue;
+                case 'number': case 'bigint': size += 8; continue;
+                case 'boolean': case 'undefined': size += 4; continue;
+                case 'object': break;
+                default: return refuse('shape');
+            }
+            if (val === null) { size += 4; continue; }
+            if (!skipCheck) {
+                const held = owners.get(val);
+                if (held !== undefined) {
+                    if (held === owner) continue;
+                    return refuse('shared');
+                }
+                owners.set(val, owner);
+            }
+            size += 16;
+            if (val instanceof Date || val instanceof RegExp) continue;
+            if (Array.isArray(val)) {
+                if (Object.getPrototypeOf(val) !== Array.prototype) return refuse('shape');
+                for (let i = 0; i < val.length; i++) stack.push(val[i]);
+                continue;
+            }
+            const proto = Object.getPrototypeOf(val);
+            if (proto !== Object.prototype && proto !== null) return refuse('shape');
+            for (const key of Object.keys(val)) {
+                size += key.length;
+                stack.push((val as Record<string, unknown>)[key]);
+            }
+        }
+        return size;
+    };
+
+    try {
+        const entries: ResultContainerPlan['entries'] = [];
+        const slots: ResultSlotPlan[] = [];
+        let shellSize = 16;
+        let totalSize = 16;
+        for (const key of Object.keys(container)) {
+            const val = container[key];
+            if (!Array.isArray(val)) {
+                const size = walk(val, LAYOUT, false);
+                if (size < 0) return failure.reason ?? 'shape';
+                entries.push({ key, value: val, slot: false });
+                shellSize += key.length + size;
+                totalSize += key.length + size;
+                continue;
+            }
+            // A slot array must be a dense plain array without extra keys, or the slices would not rebuild it.
+            if (Object.getPrototypeOf(val) !== Array.prototype) return 'shape';
+            if (Object.keys(val).length !== val.length) return 'shape';
+            for (let i = 0; i < val.length; i++) {
+                if (!(i in val)) return 'shape';
+            }
+            if (owners.has(val)) return 'shared';
+            owners.set(val, nextOwner++);
+            entries.push({ key, value: undefined, slot: true });
+            shellSize += key.length + 16;
+            totalSize += key.length + 16;
+            if (val.length === 0) continue;
+            const items: unknown[] = [];
+            const sizes: number[] = [];
+            for (let i = 0; i < val.length; i++) {
+                const item: unknown = val[i];
+                let size: number;
+                if (typeof item === 'object' && item !== null) {
+                    if (owners.has(item)) return 'shared';
+                    const owner = nextOwner++;
+                    owners.set(item, owner);
+                    size = walk(item, owner, true);
+                } else {
+                    size = walk(item, LAYOUT, false);
+                }
+                if (size < 0) return failure.reason ?? 'shape';
+                items.push(item);
+                sizes.push(size);
+                totalSize += size;
+            }
+            slots.push({ key, items, sizes, inner: items.map(() => null) });
+        }
+
+        // Opening comes after the walk above has refused nothing, so the subtree of an item belongs to that item alone and
+        // its own plan can use a fresh owner map. A root too small to split is not worth the second walk.
+        if (level < RESULT_MAX_DEPTH && (level > 0 || totalSize >= RESULT_MIN_ESTIMATE)) {
+            for (const slot of slots) {
+                for (let i = 0; i < slot.items.length; i++) {
+                    const item = slot.items[i];
+                    if (slot.sizes[i] <= RESULT_PIECE || !isPlainRecord(item)) continue;
+                    const inner = planResultContainer(item, level + 1, stats);
+                    if (typeof inner === 'string') {
+                        stats.innerRefused += 1;
+                    } else if (inner.slots.length > 0) {
+                        slot.inner[i] = inner;
+                        stats.opened += 1;
+                    }
+                }
+            }
+        }
+        return { entries, shellSize, totalSize, slots };
+    } catch {
+        return 'error';
+    }
+}
+
+/** Lays the slots out in posting order: a group of items, then the groups of the items it opened, then the next group. */
+function layoutResultPieces(plan: ResultContainerPlan, prefix: ResultPathStep[], slots: ResultSlotDecl[], pieces: ResultPieceDesc[]): void {
+    for (const source of plan.slots) {
+        const index = slots.length;
+        const path = [...prefix, source.key];
+        slots.push({ path, count: source.items.length });
+        let from = 0;
+        let acc = 0;
+        const closeGroup = (to: number) => {
+            pieces.push({ slot: index, source, from, to });
+            for (let i = from; i < to; i++) {
+                const inner = source.inner[i];
+                if (inner) layoutResultPieces(inner, [...path, i], slots, pieces);
+            }
+        };
+        for (let i = 0; i < source.items.length; i++) {
+            const weight = source.inner[i]?.shellSize ?? source.sizes[i];
+            if (i > from && acc + weight > RESULT_PIECE) {
+                closeGroup(i);
+                from = i;
+                acc = 0;
+            }
+            acc += weight;
+        }
+        closeGroup(source.items.length);
+    }
+}
+
+/** A fresh object with the own keys of the container in order, and every slot emptied; defineProperty keeps an own "__proto__". */
+function buildResultShell(plan: ResultContainerPlan): Record<string, unknown> {
+    const shell: Record<string, unknown> = {};
+    for (const entry of plan.entries) {
+        Object.defineProperty(shell, entry.key, {
+            value: entry.slot ? [] : entry.value,
+            writable: true,
+            enumerable: true,
+            configurable: true,
+        });
+    }
+    return shell;
+}
+
+/**
+ * The items of one piece, with the shell of each opened item in its place. What was taken is dropped from the plan, so
+ * once the piece is posted the host holds none of it, provided the caller holds no other reference to the result.
+ */
+function takeResultItems(piece: ResultPieceDesc): unknown[] {
+    const { source, from, to } = piece;
+    const items = source.items.slice(from, to);
+    for (let i = from; i < to; i++) {
+        const inner = source.inner[i];
+        if (inner) items[i - from] = buildResultShell(inner);
+        source.items[i] = undefined;
+        source.inner[i] = null;
+    }
+    return items;
+}
+
+/** The plan of a private-copy result that may travel in pieces, or the reason it must not. */
+function planResultPieces(result: Record<string, unknown>): ResultSplit | Exclude<ResultRefusal, 'transfer'> {
+    const stats: ResultPlanStats = { opened: 0, innerRefused: 0 };
+    const root = planResultContainer(result, 0, stats);
+    if (typeof root === 'string') return root;
+    if (root.totalSize < RESULT_MIN_ESTIMATE) return 'small';
+    const slots: ResultSlotDecl[] = [];
+    const pieces: ResultPieceDesc[] = [];
+    layoutResultPieces(root, [], slots, pieces);
+    if (pieces.length < 2) return 'onePiece';
+    return { root, slots, pieces, stats };
+}
+
 export class SandboxHost {
     private iframe: HTMLIFrameElement;
     private apiFactory: any;
@@ -944,6 +1341,9 @@ export class SandboxHost {
     private callGate: CallGate | undefined;
 
     private chunkTransfer: ChunkTransfer | null = null;
+
+    /** Result transfers in flight; `terminate` marks each cancelled so its pump stops before the next post. */
+    private resultTransfers = new Set<{ cancelled: boolean }>();
 
     private onHealth: ((event: HeartbeatEvent) => void) | undefined;
     private heartbeat: Heartbeat | null = null;
@@ -1292,6 +1692,7 @@ export class SandboxHost {
         const rec = MEASURE ? startPluginRecord('bridge') : null;
         rec?.set('method', String(data.method));
         const endInFlight = beginChokePoint('pluginBridge');
+        let privateResult = false;
         try {
 
             // The gate, the arguments and the target are all resolved in the arrival task; only the wait follows,
@@ -1319,10 +1720,15 @@ export class SandboxHost {
 
             // Tested on the raw result: replaceStreamsWithPorts returns a new object for a plain result.
             const plainResult = isPlainResult(result);
+            privateResult = isPrivateCopy(result);
             response.result = this.serialize(result);
-            const { result: streamResult, ports: streamPorts, cleanups } = this.replaceStreamsWithPorts(response.result);
-            response.result = streamResult;
-            streamCleanups = cleanups;
+            const replaced = this.replaceStreamsWithPorts(response.result);
+            const streamPorts = replaced.ports;
+            response.result = replaced.result;
+            replaced.result = undefined;
+            streamCleanups = replaced.cleanups;
+            // This frame lives across the pieces of a split result: it must not keep the copy alive.
+            result = undefined;
             rec?.lap('serializeMs');
             if (plainResult) {
                 // Structured-clone data holds nothing to transfer but the stream ports.
@@ -1341,6 +1747,16 @@ export class SandboxHost {
         } finally {
             endInFlight();
             for (const id of usedAbortIds) this.abortControllers.delete(id);
+        }
+
+        // A private copy that nobody else holds can travel in pieces, one task apart; everything else is one message.
+        if (privateResult && !response.error) {
+            const split = this.planResultSplit(response.result, transferables.length, rec);
+            if (split) {
+                delete response.result;
+                await this.sendResultPieces(data.reqId, split, rec);
+                return;
+            }
         }
 
         rec?.restart();
@@ -1362,6 +1778,82 @@ export class SandboxHost {
                 }, '*');
             } catch(_) {}
             console.error('Failed to post message to iframe:', error);
+        }
+    }
+
+    /** The plan for sending `result` in pieces, or null when it goes as one RESPONSE; the outcome is recorded when measuring. */
+    private planResultSplit(result: unknown, transferCount: number, rec: PluginRecordBuilder | null): ResultSplit | null {
+        rec?.restart();
+        let outcome: ResultSplit | ResultRefusal;
+        if (transferCount > 0) outcome = 'transfer';
+        else if (!isPlainRecord(result)) outcome = 'shape';
+        else outcome = planResultPieces(result);
+        rec?.lap('resultPlanMs');
+        if (typeof outcome === 'string') {
+            rec?.set('resultSplit', false);
+            rec?.set('resultRefusal', outcome);
+            return null;
+        }
+        rec?.set('resultSplit', true);
+        rec?.set('resultSlots', outcome.slots.length);
+        rec?.set('resultOpened', outcome.stats.opened);
+        rec?.set('resultInnerRefused', outcome.stats.innerRefused);
+        return outcome;
+    }
+
+    /**
+     * Posts the split result: the root shell, one piece per task turn and the end. A cancelled transfer (`terminate`)
+     * stops before its next post; a failing post answers the request with the same error text as the single post.
+     */
+    private async sendResultPieces(reqId: string | undefined, split: ResultSplit, rec: PluginRecordBuilder | null): Promise<void> {
+        const transfer = { cancelled: false };
+        this.resultTransfers.add(transfer);
+        let posted = 0;
+        let postMaxMs = 0;
+        const post = (message: RpcMessage) => {
+            const startedAt = rec ? performance.now() : 0;
+            rec?.restart();
+            try {
+                this.iframe.contentWindow?.postMessage(message, '*');
+            } finally {
+                rec?.lap('postMessageMs');
+                if (rec) postMaxMs = Math.max(postMaxMs, performance.now() - startedAt);
+            }
+        };
+        try {
+            post({ type: 'RESULT_BEGIN', reqId, pieces: split.pieces.length, root: buildResultShell(split.root), slots: split.slots });
+            for (let seq = 0; seq < split.pieces.length; seq++) {
+                await pluginWriteYield();
+                if (transfer.cancelled) {
+                    rec?.set('resultCancelled', true);
+                    return;
+                }
+                const piece = split.pieces[seq]!;
+                split.pieces[seq] = null;
+                post({ type: 'RESULT_PIECE', reqId, seq, slot: piece.slot, items: takeResultItems(piece) });
+                posted += 1;
+            }
+            await pluginWriteYield();
+            if (transfer.cancelled) {
+                rec?.set('resultCancelled', true);
+                return;
+            }
+            post({ type: 'RESULT_END', reqId });
+        } catch (error) {
+            rec?.set('postFailed', true);
+            try {
+                this.iframe.contentWindow?.postMessage({
+                    type: 'RESPONSE',
+                    reqId,
+                    error: 'Failed to post message to iframe: ' + ((error as { message?: string } | null)?.message || String(error || "Unknown error"))
+                }, '*');
+            } catch(_) {}
+            console.error('Failed to post message to iframe:', error);
+        } finally {
+            this.resultTransfers.delete(transfer);
+            rec?.set('resultPieces', posted);
+            rec?.set('postMessageMaxMs', postMaxMs);
+            rec?.finish();
         }
     }
 
@@ -1656,6 +2148,8 @@ export class SandboxHost {
         this.heartbeat?.stop();
         this.heartbeat = null;
         this.dropChunkTransfer();
+        for (const transfer of this.resultTransfers) transfer.cancelled = true;
+        this.resultTransfers.clear();
         if (this.messageHandlerRef) {
             window.removeEventListener('message', this.messageHandlerRef);
             this.messageHandlerRef = null;

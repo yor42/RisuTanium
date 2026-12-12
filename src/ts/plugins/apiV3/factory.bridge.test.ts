@@ -34,7 +34,7 @@ vi.mock('src/ts/process/memory/busyActions', () => ({
 }))
 
 import { SandboxHost } from './factory'
-import { markPlainResult } from './pluginCopy.svelte'
+import { copyCharactersWithoutAlt, markPlainResult } from './pluginCopy.svelte'
 import { pluginCallGate, resetPluginWriteTurnsForTest, setPluginWriteYieldForTest, withWriteTurn, type CallGate } from '../pluginWriteTurns'
 
 //#region host driver
@@ -51,6 +51,8 @@ type HostRig = {
     send: (data: Msg) => Promise<void>
     /** Sends a request and returns the RESPONSE with the same reqId. */
     request: (data: Msg) => Promise<Msg>
+    /** Runs for each message the host posts to the iframe, after it is recorded. */
+    onPost: ((message: Msg, transfer: Transferable[]) => void) | null
 }
 
 let reqCounter = 0
@@ -65,9 +67,11 @@ function makeHostRig(api: Record<string, unknown>, callGate?: CallGate): HostRig
     const win = iframe.contentWindow as Window
     const posted: Msg[] = []
     const transfers: Transferable[][] = []
+    let rig: HostRig
     vi.spyOn(win, 'postMessage').mockImplementation(((message: Msg, _target: string, transfer?: Transferable[]) => {
         posted.push(message)
         transfers.push(transfer ?? [])
+        rig?.onPost?.(message, transfer ?? [])
     }) as unknown as typeof win.postMessage)
 
     const send = async (data: Msg) => {
@@ -83,7 +87,7 @@ function makeHostRig(api: Record<string, unknown>, callGate?: CallGate): HostRig
         if (!response) throw new Error('no RESPONSE posted for ' + reqId)
         return response
     }
-    const rig = { host, iframe, posted, transfers, send, request }
+    rig = { host, iframe, posted, transfers, send, request, onPost: null }
     rigs.push(rig)
     return rig
 }
@@ -1715,3 +1719,552 @@ describe('startup settle signal', () => {
         expect(signal).toEqual({ type: 'PLUGIN_SETTLED' })
     })
 })
+
+//#region piece-wise results
+
+/**
+ * End to end for the piece-wise delivery of large host results: a real `SandboxHost` answers a real guest, with every host
+ * post relayed to the guest as a real structured clone. Labels: G* = guard of the new rule (fails on the pre-change bridge
+ * only because it never sends or reads RESULT_*), G = compatibility guard (passes before and after). Marks go through
+ * `markPlainResult`, so on the base the marked and the unmarked call are both one message.
+ */
+describe('piece-wise results', () => {
+    const makeMessage = (i: number, len: number) => ({
+        role: i % 2 === 0 ? 'char' : 'user',
+        data: String(i).padStart(5, '0') + ' ' + 'x'.repeat(len - 6),
+        time: 1_700_000_000_000 + i,
+    })
+    const makeChat = (id: number, count: number, len: number) => ({
+        id: 'chat' + id,
+        name: 'Chat ' + id,
+        message: Array.from({ length: count }, (_, i) => makeMessage(i, len)),
+        localLore: [] as unknown[],
+        note: '',
+    })
+    const makeCharacter = (i: number, chats: ReturnType<typeof makeChat>[]): Record<string, unknown> => {
+        const scalars: Record<string, unknown> = {}
+        for (let k = 0; k < 60; k++) scalars['k' + k] = k % 3 === 0 ? 'value' + k : k
+        return { chaId: 'c' + i, name: 'Character ' + i, ...scalars, tags: ['a', 'b'], chats }
+    }
+    /** The result of `getDatabase`: characters copied without alt, the other keys structured-cloned. */
+    const makeCopy = (characters: Record<string, unknown>[]): Record<string, unknown> => {
+        const source: Record<string, unknown> = {
+            characters,
+            modules: [{ id: 'm1', name: 'one' }, { id: 'm2', name: 'two' }, { id: 'm3', name: 'three' }],
+            emptyList: [],
+            lineHeight: 1.5,
+        }
+        const copy: Record<string, unknown> = {}
+        for (const key of Object.keys(source)) copy[key] = key === 'characters' ? copyCharactersWithoutAlt(source[key]) : structuredClone(source[key])
+        return copy
+    }
+    const BIG = 7
+    const makeF = () => makeCopy(Array.from({ length: 120 }, (_, i) => makeCharacter(i, [makeChat(0, 20, 600), makeChat(1, 20, 600)])))
+    const makeSkew = () => makeCopy(Array.from({ length: 60 }, (_, i) => makeCharacter(i, i === BIG ? [makeChat(0, 6000, 600)] : [makeChat(0, 20, 600), makeChat(1, 20, 600)])))
+    const characterOf = (copy: Record<string, unknown>, i: number) => (copy.characters as Record<string, unknown>[])[i]
+    const bigChat = (copy: Record<string, unknown>) => (characterOf(copy, BIG).chats as ReturnType<typeof makeChat>[])[0]
+
+    /** The values a structured clone treats specially, with an object shared inside the one unit that holds them. */
+    const edgeValues = (): Record<string, unknown> => {
+        const shared = { s: 1 }
+        const nullProto = Object.create(null) as Record<string, unknown>
+        nullProto.n = 1
+        // eslint-disable-next-line no-sparse-arrays
+        return { arr: [1, , undefined], nz: -0, nan: NaN, big: 1n, date: new Date(1_700_000_000_000), re: /ab+c/gi, nullProto, a: shared, b: shared, u: undefined }
+    }
+    const expectEdges = (edge: Record<string, unknown>) => {
+        const arr = edge.arr as unknown[]
+        expect(arr).toHaveLength(3)
+        expect(1 in arr).toBe(false)
+        expect(2 in arr).toBe(true)
+        expect(Object.is(edge.nz, -0)).toBe(true)
+        expect(Number.isNaN(edge.nan)).toBe(true)
+        expect(edge.big).toBe(1n)
+        expect(edge.date).toBeInstanceOf(Date)
+        expect(edge.re).toBeInstanceOf(RegExp)
+        expect(edge.a).toBe(edge.b)
+        expect('u' in edge).toBe(true)
+    }
+    /** F-plus: edge values in a character and in a message, which both travel in a piece, and odd top-level keys. */
+    const makeFPlus = () => {
+        const copy = makeF()
+        characterOf(copy, 3).edge = edgeValues()
+        const chat = (characterOf(copy, 5).chats as ReturnType<typeof makeChat>[])[0]
+        ;(chat.message[0] as Record<string, unknown>).edge = edgeValues()
+        copy['2'] = 'two'
+        copy['10'] = 'ten'
+        copy.u = undefined
+        return copy
+    }
+    /** F-skew-plus: the edge values sit in the opened character's layout and in messages of the opened chat. */
+    const makeSkewPlus = () => {
+        const copy = makeSkew()
+        const big = characterOf(copy, BIG)
+        big.edge = edgeValues()
+        Object.defineProperty(big, '__proto__', Object.getOwnPropertyDescriptor(JSON.parse('{"__proto__":{"x":1}}'), '__proto__') as PropertyDescriptor)
+        // The message holds two keys that share one object.
+        const message = bigChat(copy).message[0] as Record<string, unknown>
+        message.edge = edgeValues()
+        const both = { t: 1 }
+        message.sA = both
+        message.sB = both
+        return copy
+    }
+
+    const sameKeyOrder = (a: unknown, b: unknown, seen = new WeakSet<object>()): boolean => {
+        if (typeof a !== 'object' || a === null || typeof b !== 'object' || b === null) return true
+        if (seen.has(a)) return true
+        seen.add(a)
+        const keysA = Object.keys(a)
+        const keysB = Object.keys(b)
+        if (keysA.length !== keysB.length || keysA.some((k, i) => k !== keysB[i])) return false
+        return keysA.every((k) => sameKeyOrder((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], seen))
+    }
+
+    const beginOf = (rig: HostRig) => rig.posted.find((m) => m.type === 'RESULT_BEGIN')
+    const pathsOf = (begin: Msg) => (begin.slots as { path: (string | number)[] }[]).map((s) => JSON.stringify(s.path))
+
+    beforeEach(() => {
+        setPluginWriteYieldForTest({ yieldFn: () => new Promise<void>((resolve) => setTimeout(resolve, 0)), skip: () => false })
+    })
+
+    /** A real host answering a real guest: each guest post reaches the host, each host post the guest as a structured clone. */
+    async function endToEnd(api: Record<string, unknown>) {
+        const host = makeHostRig(api)
+        let relay = false
+        const guest = await startGuest({ forward: (message) => { if (relay) void host.send(message) } })
+        relay = true
+        host.onPost = (message, transfer) => {
+            void guest.deliver((transfer.length > 0 ? realStructuredClone(message, { transfer }) : realStructuredClone(message)) as Msg)
+        }
+        return { host, guest }
+    }
+
+    /** The shape of a split result in the assertions below: indexable, nested to any depth. */
+    interface Slot { [key: string]: Slot }
+    const slotsOf = (value: unknown) => value as Slot
+
+    test('T2 (G*): a uniform split equals the single path in value, key order, holes, -0, identity and descriptors', async () => {
+        const expected = realStructuredClone(makeFPlus())
+        const { host, guest } = await endToEnd({ marked: () => markPlainResult(makeFPlus()), unmarked: () => makeFPlus() })
+
+        const single = slotsOf(await guest.risuai.unmarked())
+        const split = slotsOf(await guest.risuai.marked())
+
+        expect(beginOf(host)).toBeDefined()
+        expect(split).toStrictEqual(single)
+        expect(split).toStrictEqual(expected)
+        expect(sameKeyOrder(split, single)).toBe(true)
+        expect(Object.keys(split).slice(0, 2)).toEqual(['2', '10'])
+        expect('u' in split).toBe(true)
+        expectEdges(split.characters[3].edge)
+        expectEdges(split.characters[5].chats[0].message[0].edge)
+        // Every index of a split slot has the descriptor an index of a cloned array has.
+        for (const index of [0, 60, 119]) {
+            expect(Object.getOwnPropertyDescriptor(split.characters, index)).toEqual(Object.getOwnPropertyDescriptor(single.characters, index))
+        }
+        expect(Object.getOwnPropertyDescriptor(split.characters, 0)).toMatchObject({ writable: true, enumerable: true, configurable: true })
+    })
+
+    test('T2s (G*): a skewed split with an opened character and chat equals the single path, and keeps an own __proto__', async () => {
+        const probe = makeSkewPlus()
+        expect(Object.hasOwn(characterOf(probe, BIG), '__proto__')).toBe(true)
+        expect(Object.getPrototypeOf(characterOf(probe, BIG))).toBe(Object.prototype)
+        const expected = realStructuredClone(makeSkewPlus())
+        const { host, guest } = await endToEnd({ marked: () => markPlainResult(makeSkewPlus()), unmarked: () => makeSkewPlus() })
+
+        const single = slotsOf(await guest.risuai.unmarked())
+        const split = slotsOf(await guest.risuai.marked())
+
+        const paths = pathsOf(beginOf(host)!)
+        expect(paths).toContain(JSON.stringify(['characters', BIG, 'chats']))
+        expect(paths).toContain(JSON.stringify(['characters', BIG, 'chats', 0, 'message']))
+        expect(split).toStrictEqual(single)
+        expect(split).toStrictEqual(expected)
+        expect(sameKeyOrder(split, single)).toBe(true)
+        const big = split.characters[BIG]
+        expect(Object.hasOwn(big, '__proto__')).toBe(true)
+        expect(Object.getPrototypeOf(big)).toBe(Object.prototype)
+        expectEdges(big.edge)
+        const message = big.chats[0].message[0]
+        expectEdges(message.edge)
+        expect(message.sA).toBe(message.sB)
+        expect(Object.getOwnPropertyDescriptor(big.chats[0].message, 5999)).toEqual(Object.getOwnPropertyDescriptor(single.characters[BIG].chats[0].message, 5999))
+    })
+
+    test('T2c (G*): a character root and a chat root split by their own arrays and equal the single path', async () => {
+        const rootCharacter = () => {
+            const root = structuredClone(characterOf(makeSkew(), BIG))
+            root.edge = edgeValues()
+            return root
+        }
+        const rootChat = () => {
+            const root = structuredClone(bigChat(makeSkew()))
+            ;(root.message[0] as Record<string, unknown>).edge = edgeValues()
+            return root
+        }
+        const { host, guest } = await endToEnd({
+            charMarked: () => markPlainResult(rootCharacter()),
+            charPlain: () => rootCharacter(),
+            chatMarked: () => markPlainResult(rootChat()),
+            chatPlain: () => rootChat(),
+        })
+
+        const charSplit = slotsOf(await guest.risuai.charMarked())
+        const charSingle = slotsOf(await guest.risuai.charPlain())
+        const chatSplit = slotsOf(await guest.risuai.chatMarked())
+        const chatSingle = slotsOf(await guest.risuai.chatPlain())
+
+        const begins = host.posted.filter((m) => m.type === 'RESULT_BEGIN')
+        expect(begins).toHaveLength(2)
+        expect(pathsOf(begins[0])).toEqual(expect.arrayContaining([JSON.stringify(['chats']), JSON.stringify(['chats', 0, 'message'])]))
+        expect(pathsOf(begins[1])).toEqual([JSON.stringify(['message'])])
+        expect(charSplit).toStrictEqual(charSingle)
+        expect(chatSplit).toStrictEqual(chatSingle)
+        expect(sameKeyOrder(charSplit, charSingle)).toBe(true)
+        expectEdges(charSplit.edge)
+        expectEdges(chatSplit.message[0].edge)
+    })
+
+    test('T2b (G*): a top-level STREAM_PORT-shaped value rejects with the same message on both paths', async () => {
+        const make = () => Object.assign(makeF(), { streamish: { __type: 'STREAM_PORT', portIndex: 0 } })
+        const { host, guest } = await endToEnd({ marked: () => markPlainResult(make()), unmarked: () => make() })
+
+        const single = await guest.risuai.unmarked().then(() => 'resolved', (error: Error) => error.message)
+        const split = await guest.risuai.marked().then(() => 'resolved', (error: Error) => error.message)
+
+        expect(beginOf(host)).toBeDefined()
+        expect(single).toBe('Stream port at index 0 not received')
+        expect(split).toBe(single)
+    })
+
+    test('T2v (G): top-level sparse and extra-key arrays stay one message with their holes and properties', async () => {
+        // The extra key brings Object.keys to the length, so only the per-index check sees the hole.
+        const sparse = () => {
+            // eslint-disable-next-line no-sparse-arrays
+            const hole = [1, , 3] as number[] & { x?: number }
+            hole.x = 1
+            return Object.assign(makeF(), { sparse: hole })
+        }
+        const extra = () => {
+            const copy = makeF()
+            copy.extra = Object.assign([1, 2, 3], { y: 2 })
+            return copy
+        }
+        const { host, guest } = await endToEnd({ sparse: () => markPlainResult(sparse()), extra: () => markPlainResult(extra()) })
+
+        const a = slotsOf(await guest.risuai.sparse())
+        const b = slotsOf(await guest.risuai.extra())
+
+        expect(host.posted.filter((m) => m.type === 'RESPONSE')).toHaveLength(2)
+        expect(1 in a.sparse).toBe(false)
+        expect(a.sparse.x).toBe(1)
+        expect(b.extra.y).toBe(2)
+    })
+
+    test('T3 and T3d (G*): identity survives an alias between characters, across a piece boundary, across slots and in a whole item', async () => {
+        const shared = () => {
+            const copy = makeF()
+            const s = { a: 1 }
+            characterOf(copy, 0).s = s
+            characterOf(copy, 9).s = s
+            return copy
+        }
+        const far = () => {
+            const copy = makeSkew()
+            const chat = bigChat(copy)
+            chat.message[5999] = chat.message[4]
+            return copy
+        }
+        const twoSlots = () => {
+            const copy = makeSkew()
+            const chat = bigChat(copy)
+            chat.localLore[0] = chat.message[4]
+            return copy
+        }
+        const twoKeys = () => {
+            const copy = makeF()
+            copy.emptyA = []
+            copy.emptyB = copy.emptyA
+            copy.tagsA = ['p']
+            copy.tagsB = copy.tagsA
+            return copy
+        }
+        const inChat = () => {
+            const copy = makeSkew()
+            const chat = bigChat(copy)
+            const s = { x: 1 }
+            ;(chat.message[3] as Record<string, unknown>).ref = s
+            ;(chat.message[8] as Record<string, unknown>).ref = s
+            return copy
+        }
+        const selfRef = () => {
+            const copy = makeSkew()
+            const big = characterOf(copy, BIG)
+            big.self = big
+            return copy
+        }
+        const { host, guest } = await endToEnd({
+            shared: () => markPlainResult(shared()),
+            far: () => markPlainResult(far()),
+            twoSlots: () => markPlainResult(twoSlots()),
+            twoKeys: () => markPlainResult(twoKeys()),
+            inChat: () => markPlainResult(inChat()),
+            selfRef: () => markPlainResult(selfRef()),
+        })
+
+        const t3 = slotsOf(await guest.risuai.shared())
+        const t3a = slotsOf(await guest.risuai.far())
+        const t3b = slotsOf(await guest.risuai.twoSlots())
+        const t3c = slotsOf(await guest.risuai.twoKeys())
+        const t3i = slotsOf(await guest.risuai.inChat())
+        const t3s = slotsOf(await guest.risuai.selfRef())
+
+        expect(t3.characters[0].s).toBe(t3.characters[9].s)
+        expect(t3a.characters[BIG].chats[0].message[4]).toBe(t3a.characters[BIG].chats[0].message[5999])
+        expect(t3b.characters[BIG].chats[0].localLore[0]).toBe(t3b.characters[BIG].chats[0].message[4])
+        expect(t3c.emptyA).toBe(t3c.emptyB)
+        expect(t3c.tagsA).toBe(t3c.tagsB)
+        expect(t3i.characters[BIG].chats[0].message[3].ref).toBe(t3i.characters[BIG].chats[0].message[8].ref)
+        expect(t3s.characters[BIG].self).toBe(t3s.characters[BIG])
+        // The aliased results that can still split do so, so the identity above crossed the real piece path.
+        expect(host.posted.filter((m) => m.type === 'RESULT_BEGIN')).toHaveLength(4)
+    })
+
+    describe('a malformed transfer rejects that one request', () => {
+        type Outcome = { value: unknown } | { error: Error } | { pending: true }
+        const outcomeOf = (outcome: Promise<Outcome>): Promise<Outcome> =>
+            Promise.race([outcome, new Promise<Outcome>((resolve) => setTimeout(() => resolve({ pending: true }), 25))])
+
+        async function pendingCall(guest: Guest) {
+            const call = guest.risuai.getDatabase()
+            const outcome: Promise<Outcome> = call.then((value) => ({ value }), (error: Error) => ({ error }))
+            const request = [...guest.posted].reverse().find((m) => m.type === 'CALL_ROOT' && m.method === 'getDatabase')!
+            return { reqId: request.reqId as string, outcome }
+        }
+        const begin = (reqId: string, extra: Msg = {}): Msg => ({
+            type: 'RESULT_BEGIN', reqId, pieces: 2, root: { v: 1, a: [] }, slots: [{ path: ['a'], count: 2 }], ...extra,
+        })
+        const piece = (reqId: string, seq: number, items: unknown[], slot = 0): Msg => ({ type: 'RESULT_PIECE', reqId, seq, slot, items })
+        const endMsg = (reqId: string): Msg => ({ type: 'RESULT_END', reqId })
+        const expectMalformed = async (outcome: Promise<Outcome>) => {
+            const result = await outcomeOf(outcome)
+            expect(result).toHaveProperty('error')
+            expect((result as { error: Error }).error.message).toMatch(/Malformed result transfer/)
+        }
+
+        test('T8a (G*): a piece out of order', async () => {
+            const guest = await startGuest()
+            const { reqId, outcome } = await pendingCall(guest)
+            await guest.deliver(begin(reqId))
+            await guest.deliver(piece(reqId, 1, [1]))
+            await expectMalformed(outcome)
+        })
+
+        test('T8b (G*): a slot that does not exist, and items that are not an array', async () => {
+            const guest = await startGuest()
+            const first = await pendingCall(guest)
+            await guest.deliver(begin(first.reqId))
+            await guest.deliver(piece(first.reqId, 0, [1], 3))
+            await expectMalformed(first.outcome)
+
+            const second = await pendingCall(guest)
+            await guest.deliver(begin(second.reqId))
+            await guest.deliver({ type: 'RESULT_PIECE', reqId: second.reqId, seq: 0, slot: 0, items: { length: 1, 0: 1 } })
+            await expectMalformed(second.outcome)
+        })
+
+        test('T8c (G*): more items than the slot declares', async () => {
+            const guest = await startGuest()
+            const { reqId, outcome } = await pendingCall(guest)
+            await guest.deliver(begin(reqId, { pieces: 1, slots: [{ path: ['a'], count: 1 }] }))
+            await guest.deliver(piece(reqId, 0, [1, 2]))
+            await expectMalformed(outcome)
+        })
+
+        test('T8d (G*): END before every piece has arrived', async () => {
+            const guest = await startGuest()
+            const { reqId, outcome } = await pendingCall(guest)
+            await guest.deliver(begin(reqId))
+            await guest.deliver(piece(reqId, 0, [1, 2]))
+            await guest.deliver(endMsg(reqId))
+            await expectMalformed(outcome)
+        })
+
+        test('T8e (G*): END with an incomplete array', async () => {
+            const guest = await startGuest()
+            const { reqId, outcome } = await pendingCall(guest)
+            await guest.deliver(begin(reqId, { pieces: 1, slots: [{ path: ['a'], count: 3 }] }))
+            await guest.deliver(piece(reqId, 0, [1, 2]))
+            await guest.deliver(endMsg(reqId))
+            await expectMalformed(outcome)
+        })
+
+        test('T8f-a (G*, guard only): a piece whose path names a missing step', async () => {
+            const guest = await startGuest()
+            const { reqId, outcome } = await pendingCall(guest)
+            await guest.deliver(begin(reqId, { pieces: 1, slots: [{ path: ['missing'], count: 1 }] }))
+            await guest.deliver(piece(reqId, 0, [1]))
+            await expectMalformed(outcome)
+        })
+
+        test('T8f-b (G*): a piece whose path names an inherited array', async () => {
+            const guest = await startGuest()
+            const inherited: unknown[] = []
+            ;(Object.prototype as Record<string, unknown>).__risuT8f = inherited
+            try {
+                const { reqId, outcome } = await pendingCall(guest)
+                await guest.deliver(begin(reqId, { pieces: 1, root: {}, slots: [{ path: ['__risuT8f'], count: 1 }] }))
+                await guest.deliver(piece(reqId, 0, [1]))
+                await expectMalformed(outcome)
+                expect(inherited).toHaveLength(0)
+            } finally {
+                delete (Object.prototype as Record<string, unknown>).__risuT8f
+            }
+        })
+
+        test('T8g (G*): a BEGIN whose root is not an object', async () => {
+            const guest = await startGuest()
+            const first = await pendingCall(guest)
+            await guest.deliver(begin(first.reqId, { root: 'text' }))
+            await expectMalformed(first.outcome)
+
+            const second = await pendingCall(guest)
+            await guest.deliver(begin(second.reqId, { root: [] }))
+            await expectMalformed(second.outcome)
+        })
+
+        test('T8h (G*): PIECE and END after the request is gone are dropped without a throw', async () => {
+            const env = makeFakeEnv()
+            const guest = await startGuest({ env })
+            const writeStart = guest.posted.length
+            const db = { meta: { title: 'library' }, list: Array.from({ length: 60 }, (_, i) => ({ id: 'c' + i, text: 'x'.repeat(100_000) })) }
+            const write = guest.risuai.setDatabase(db).then(() => 'resolved', (error: Error) => error.message)
+            const reqId = guest.posted[writeStart].reqId as string
+            // A transfer is open for the pending write; the next chunk post fails, which abandons the write and its request.
+            await guest.deliver(begin(reqId, { pieces: 1, slots: [{ path: ['a'], count: 1 }] }))
+            guest.failPost((message) => message.type === 'CHUNK_PIECE')
+            await guest.runAll()
+            expect(await write).toBe('post failed')
+
+            await expect(guest.deliver(piece(reqId, 0, [1]))).resolves.toBeUndefined()
+            await expect(guest.deliver(endMsg(reqId))).resolves.toBeUndefined()
+            // A new BEGIN for a request that is no longer pending is ignored too.
+            await expect(guest.deliver(begin(reqId, { pieces: 1, slots: [{ path: ['a'], count: 1 }] }))).resolves.toBeUndefined()
+            await expect(guest.deliver(piece(reqId, 0, [1]))).resolves.toBeUndefined()
+        })
+
+        test('T8h (G*), second route: PIECE and END after a malformed reject change nothing', async () => {
+            const guest = await startGuest()
+            const { reqId, outcome } = await pendingCall(guest)
+            await guest.deliver(begin(reqId))
+            await guest.deliver(piece(reqId, 1, [1]))
+            await expectMalformed(outcome)
+
+            await expect(guest.deliver(piece(reqId, 0, [1, 2]))).resolves.toBeUndefined()
+            await expect(guest.deliver(endMsg(reqId))).resolves.toBeUndefined()
+            await expectMalformed(outcome)
+        })
+
+        test('T9 (G): a host error RESPONSE in the middle of a transfer rejects, and later pieces are ignored', async () => {
+            const guest = await startGuest()
+            const { reqId, outcome } = await pendingCall(guest)
+            await guest.deliver(begin(reqId))
+            await guest.deliver(piece(reqId, 0, [1]))
+
+            await guest.deliver({ type: 'RESPONSE', reqId, error: 'host refused' })
+            await expect(guest.deliver(piece(reqId, 1, [2]))).resolves.toBeUndefined()
+            await expect(guest.deliver(endMsg(reqId))).resolves.toBeUndefined()
+
+            const result = await outcomeOf(outcome)
+            expect((result as { error: Error }).error.message).toBe('host refused')
+        })
+
+        test('T9b (G*): after a host error RESPONSE in the middle of a transfer, a later transfer under the same request id is not refused as open', async () => {
+            // A fixed non-trivial value makes every request id equal.
+            vi.spyOn(Math, 'random').mockReturnValue(0.123456789012345)
+            const guest = await startGuest()
+            const first = await pendingCall(guest)
+            await guest.deliver(begin(first.reqId))
+            await guest.deliver(piece(first.reqId, 0, [1]))
+            await guest.deliver({ type: 'RESPONSE', reqId: first.reqId, error: 'host refused' })
+            expect((await outcomeOf(first.outcome) as { error: Error }).error.message).toBe('host refused')
+
+            const second = await pendingCall(guest)
+            expect(second.reqId).toBe(first.reqId)
+            await guest.deliver(begin(second.reqId))
+            await guest.deliver(piece(second.reqId, 0, [1]))
+            await guest.deliver(piece(second.reqId, 1, [2]))
+            await guest.deliver(endMsg(second.reqId))
+
+            expect(await outcomeOf(second.outcome)).toEqual({ value: { v: 1, a: [1, 2] } })
+        })
+
+        test('T8i (G*, guard only): a slot path that names a non-empty array', async () => {
+            const guest = await startGuest()
+            const { reqId, outcome } = await pendingCall(guest)
+            await guest.deliver(begin(reqId, { pieces: 1, root: { a: [0] }, slots: [{ path: ['a'], count: 2 }] }))
+            await guest.deliver(piece(reqId, 0, [1]))
+            await guest.deliver(endMsg(reqId))
+            await expectMalformed(outcome)
+        })
+        test('T13 (G*): a forged BEGIN, PIECE or END for an unknown request is ignored, and a real request still resolves', async () => {
+            const guest = await startGuest()
+            const { reqId, outcome } = await pendingCall(guest)
+
+            await expect(guest.deliver(begin('nobody'))).resolves.toBeUndefined()
+            await expect(guest.deliver(piece('nobody', 0, [1]))).resolves.toBeUndefined()
+            await expect(guest.deliver(endMsg('nobody'))).resolves.toBeUndefined()
+            await guest.deliver(begin(reqId))
+            await guest.deliver(piece(reqId, 0, [1]))
+            await guest.deliver(piece(reqId, 1, [2]))
+            await guest.deliver(endMsg(reqId))
+
+            const result = await outcomeOf(outcome)
+            expect(result).toEqual({ value: { v: 1, a: [1, 2] } })
+        })
+
+        test('T13b (G*): a ping, a callback and another response between pieces are each handled, and the transfer resolves', async () => {
+            const guest = await startGuest()
+            const callbackRuns: unknown[] = []
+            void guest.risuai.watch((...args: unknown[]) => { callbackRuns.push(...args) }).catch(() => {})
+            const watchRequest = guest.posted.find((m) => m.type === 'CALL_ROOT' && m.method === 'watch')!
+            const callbackId = ((watchRequest.args as Msg[])[0] as { id: string }).id
+            const other = guest.risuai.other().then((value: unknown) => ({ value }))
+            const otherRequest = [...guest.posted].reverse().find((m) => m.type === 'CALL_ROOT' && m.method === 'other')!
+            const { reqId, outcome } = await pendingCall(guest)
+
+            await guest.deliver(begin(reqId))
+            await guest.deliver(piece(reqId, 0, [1]))
+            await guest.deliver({ type: 'HEARTBEAT_PING', seq: 3 })
+            await guest.deliver({ type: 'INVOKE_CALLBACK', id: callbackId, reqId: 'cbr', args: ['ran'] })
+            await guest.deliver({ type: 'RESPONSE', reqId: otherRequest.reqId, result: 'other done' })
+            await guest.deliver(piece(reqId, 1, [2]))
+            await guest.deliver(endMsg(reqId))
+
+            expect(guest.posted.filter((m) => m.type === 'HEARTBEAT_PONG')).toEqual([{ type: 'HEARTBEAT_PONG', seq: 3, stallMs: 0 }])
+            expect(callbackRuns).toEqual(['ran'])
+            expect(await other).toEqual({ value: 'other done' })
+            expect(await outcomeOf(outcome)).toEqual({ value: { v: 1, a: [1, 2] } })
+        })
+    })
+
+    test('T12 (G*): two large results at once interleave and each resolves to its own data', async () => {
+        const one = () => Object.assign(makeF(), { which: 'one' })
+        const two = () => Object.assign(makeCopy(Array.from({ length: 100 }, (_, i) => makeCharacter(i + 500, [makeChat(0, 25, 600), makeChat(1, 25, 600)]))), { which: 'two' })
+        const expectedOne = realStructuredClone(one())
+        const expectedTwo = realStructuredClone(two())
+        const { host, guest } = await endToEnd({ one: () => markPlainResult(one()), two: () => markPlainResult(two()) })
+
+        const [a, b] = await Promise.all([guest.risuai.one(), guest.risuai.two()])
+
+        const order = host.posted.map((m) => String(m.type))
+        const lastBegin = order.lastIndexOf('RESULT_BEGIN')
+        expect(order.indexOf('RESULT_END')).toBeGreaterThan(lastBegin)
+        expect(order.filter((t) => t === 'RESULT_BEGIN')).toHaveLength(2)
+        expect(a).toStrictEqual(expectedOne)
+        expect(b).toStrictEqual(expectedTwo)
+    })
+})
+
+//#endregion
