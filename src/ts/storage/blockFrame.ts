@@ -30,13 +30,49 @@ export const crc32Table = (() => {
     return table
 })()
 
+// Slicing-by-8 tables: table k (at offset k * 256) is the effect of a byte followed by k
+// zero bytes, derived from `crc32Table` (table 0).
+const crc32Slices = (() => {
+    const slices = new Uint32Array(8 * 256)
+    slices.set(crc32Table, 0)
+    for (let k = 1; k < 8; k++) {
+        for (let n = 0; n < 256; n++) {
+            const prev = slices[(k - 1) * 256 + n]
+            slices[k * 256 + n] = (prev >>> 8) ^ crc32Table[prev & 0xFF]
+        }
+    }
+    return slices
+})()
+
+/**
+ * Folds `data` into a raw CRC-32 register (no initial or final inversion) and returns
+ * the new register as an unsigned 32-bit value. The result equals the byte-at-a-time
+ * update for every input, length, `byteOffset` and chunk split. Eight bytes are folded
+ * per step with single-byte reads only, so the result does not depend on alignment or
+ * endianness and nothing is allocated.
+ */
+export function crc32UpdateRaw(state: number, data: Uint8Array): number {
+    const t = crc32Slices
+    let crc = state
+    let i = 0
+    const bulkEnd = data.length - 8
+    while (i <= bulkEnd) {
+        const c = crc ^ (data[i] | (data[i + 1] << 8) | (data[i + 2] << 16) | (data[i + 3] << 24))
+        crc = t[0x700 + (c & 0xFF)] ^ t[0x600 + ((c >>> 8) & 0xFF)]
+            ^ t[0x500 + ((c >>> 16) & 0xFF)] ^ t[0x400 + (c >>> 24)]
+            ^ t[0x300 + data[i + 4]] ^ t[0x200 + data[i + 5]]
+            ^ t[0x100 + data[i + 6]] ^ t[data[i + 7]]
+        i += 8
+    }
+    for (; i < data.length; i++) {
+        crc = t[(crc ^ data[i]) & 0xFF] ^ (crc >>> 8)
+    }
+    return crc >>> 0
+}
+
 /** Standard CRC-32 (IEEE 802.3), the checksum the block format stores. */
 export function crc32(data: Uint8Array): number {
-    let crc = 0xFFFFFFFF
-    for (let i = 0; i < data.length; i++) {
-        crc = crc32Table[(crc ^ data[i]) & 0xFF] ^ (crc >>> 8)
-    }
-    return (crc ^ 0xFFFFFFFF) >>> 0
+    return (crc32UpdateRaw(0xFFFFFFFF, data) ^ 0xFFFFFFFF) >>> 0
 }
 
 export function readU32le(data: Uint8Array, offset: number): number {
