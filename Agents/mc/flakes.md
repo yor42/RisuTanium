@@ -1,0 +1,5 @@
+### MC-11460 — Flaky tests #1975 and #1954: fix the test, pin the clock and preload the module graph, 2026-12-13
+
+- Tag: ticket-session decision (no maintainer question needed; test-only). Date: 2026-12-13. Related: #1975, #1954, #1934.
+
+**Ruling.** Both flakes are test-side. #1954 (`T-B6`): the card JSON carries `modification_date` in whole seconds from `Date.now()` (`characterCards.ts`), so two runs that straddle a second boundary produce different `Ann_export.json` CRCs; #1934 compared entries but not the clock. The test pins `Date.now` for both runs and restores it in `finally`. #1975 (`T3-LORE-PANE` later copy): the module host's form loads `process/modules` and the parser through lazy imports that no test awaits (the parser's asset-cache effect reads the module rows through a cyclic graph); a DBState write that lands while that graph is mid-load throws a `ReferenceError` on a non-first effect run. The file now loads the graph to the end in `beforeAll`, as `StudioDetail.svelte.test.ts` already does. No app code changes, no test is skipped or weakened.

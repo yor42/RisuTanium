@@ -6,7 +6,7 @@
  * way the classic editor or a History replay makes it (a direct splice, or the service itself), never through the pane.
  */
 import { flushSync } from 'svelte'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 vi.mock('src/ts/globalApi.svelte', () => ({ getSaveMarkCount: () => 0, saveAsset: vi.fn() }))
 vi.mock('src/ts/alert', () => ({ alertMd: vi.fn() }))
@@ -80,6 +80,14 @@ import {
     unmountLast,
     type Row,
 } from './StudioLorePane.rig.test-helpers'
+
+// A module host's form reaches the module code through the parser and the history service's slot port, both by lazy imports a test never awaits. That graph is cyclic, so a DBState write that lands while it is mid-load runs the parser's asset-cache effect against uninitialised bindings. The graph is loaded to the end once, before any test.
+beforeAll(async () => {
+    await import('../../ts/process/modules')
+    await import('../../ts/process/moduleLorebookRepair')
+    await import('../../ts/parser/parser.svelte')
+    await vi.dynamicImportSettled()
+}, 180_000)
 
 beforeEach(() => setupRig())
 afterEach(async () => {
