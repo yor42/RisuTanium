@@ -13,6 +13,7 @@ const MIME_TYPES: [&str; 4] = [
     "application/x-risutanium-charx",
     "application/x-risutanium-byaf",
 ];
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub const CHOICE_FILE: &str = "appimage-file-types";
 
 #[derive(Debug, PartialEq, Eq)]
@@ -60,11 +61,12 @@ fn quote_exec(path: &str) -> String {
     let mut out = String::from("\"");
     for c in path.chars() {
         match c {
-            '"' | '`' | '$' | '\\' => {
-                out.push('\\');
-                out.push('\\');
+            '"' | '`' | '$' => {
+                out.push_str("\\\\");
                 out.push(c);
             }
+            // A literal backslash is `\\` in the quoted string, and the key-value layer doubles each of those.
+            '\\' => out.push_str("\\\\\\\\"),
             '%' => out.push_str("%%"),
             _ => out.push(c),
         }
@@ -169,8 +171,8 @@ mod tests {
 
     #[test]
     fn desktop_entry_quotes_exec_and_lists_every_type() {
-        let entry = desktop_entry("/h/a \"b\"$c%d.AppImage");
-        assert!(entry.contains("Exec=\"/h/a \\\\\"b\\\\\"\\\\$c%%d.AppImage\" %F\n"));
+        let entry = desktop_entry("/h/a \"b\"$c%d\\e.AppImage");
+        assert!(entry.contains("Exec=\"/h/a \\\\\"b\\\\\"\\\\$c%%d\\\\\\\\e.AppImage\" %F\n"));
         for t in MIME_TYPES {
             assert!(entry.contains(t));
             assert!(MIME_XML.contains(t));
