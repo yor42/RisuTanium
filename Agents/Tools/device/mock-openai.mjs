@@ -1,6 +1,11 @@
 // node mock-openai.mjs [--port <n>] [--delay-ms <n>] [--chunk-delay-ms <n>] [--fail-every <n>] [--seed <n>] [--log <path>] [--pid-file <path>]
 //                      [--reply-bytes <n>] [--chunk-bytes <n>] [--tool-call <name> [--tool-args <json object>]]
-//                      [--drop-after-bytes <n>] [--fail-delay-ms <n>]
+//                      [--drop-after-bytes <n>] [--fail-delay-ms <n>] [--usage-tokens <n>] [--non-ascii-header]
+// --usage-tokens N (N >= 1) makes every chat reply report usage: prompt_tokens N, completion_tokens 1, total_tokens N + 1. A streamed
+// reply carries it in one extra final chunk with empty choices (the include_usage shape) before [DONE]; without the flag the usage
+// field and the stream stay as they were.
+// --non-ascii-header adds the header X-Mock-Latin1 with the value caf plus the single byte 0xE9 (not valid UTF-8) to every response
+// that is not a preflight, so a client's header decoding can be checked.
 // --drop-after-bytes N (N >= 1) cuts the connection after N bytes of a chat reply body (streamed or not; a non-streamed reply still
 // announces its full Content-Length, so the client sees a truncated body) and logs a drop line. A failure answer is not cut.
 // --fail-delay-ms N waits N ms more before a --fail-every failure answer, on top of --delay-ms, so a client can be hidden before the failure arrives.
@@ -36,7 +41,7 @@ const SIZED_PARAGRAPH_BYTES = 600
 
 function usage(text) {
   console.error(text)
-  console.error('usage: node mock-openai.mjs [--port <n>] [--delay-ms <n>] [--chunk-delay-ms <n>] [--fail-every <n>] [--seed <n>] [--log <path>] [--pid-file <path>] [--reply-bytes <n>] [--chunk-bytes <n>] [--tool-call <name> [--tool-args <json object>]] [--drop-after-bytes <n>] [--fail-delay-ms <n>]')
+  console.error('usage: node mock-openai.mjs [--port <n>] [--delay-ms <n>] [--chunk-delay-ms <n>] [--fail-every <n>] [--seed <n>] [--log <path>] [--pid-file <path>] [--reply-bytes <n>] [--chunk-bytes <n>] [--tool-call <name> [--tool-args <json object>]] [--drop-after-bytes <n>] [--fail-delay-ms <n>] [--usage-tokens <n>] [--non-ascii-header]')
   process.exit(1)
 }
 
@@ -49,10 +54,11 @@ function isJsonObject(text) {
   }
 }
 
-const options = { port: 6250, delayMs: 0, chunkDelayMs: 0, failEvery: 0, seed: 0, log: null, pidFile: null, replyBytes: 0, chunkBytes: 0, toolCall: null, toolArgs: '{}', dropAfterBytes: 0, failDelayMs: 0 }
+const options = { port: 6250, delayMs: 0, chunkDelayMs: 0, failEvery: 0, seed: 0, log: null, pidFile: null, replyBytes: 0, chunkBytes: 0, toolCall: null, toolArgs: '{}', dropAfterBytes: 0, failDelayMs: 0, usageTokens: 0, nonAsciiHeader: false }
 const argv = process.argv.slice(2)
 for (let i = 0; i < argv.length; i++) {
   const name = argv[i]
+  if (name === '--non-ascii-header') { options.nonAsciiHeader = true; continue }
   const value = argv[++i]
   const number = Number(value)
   const wholeNumber = value !== undefined && Number.isInteger(number) && number >= 0
@@ -65,6 +71,7 @@ for (let i = 0; i < argv.length; i++) {
   else if (name === '--chunk-bytes' && wholeNumber && number >= 1) options.chunkBytes = number
   else if (name === '--drop-after-bytes' && wholeNumber && number >= 1) options.dropAfterBytes = number
   else if (name === '--fail-delay-ms' && wholeNumber) options.failDelayMs = number
+  else if (name === '--usage-tokens' && wholeNumber && number >= 1) options.usageTokens = number
   else if (name === '--tool-call' && value && /^[A-Za-z0-9_-]{1,64}$/.test(value)) options.toolCall = value
   else if (name === '--tool-args' && value && isJsonObject(value)) options.toolArgs = value
   else if (name === '--log' && value) options.log = value
@@ -124,6 +131,8 @@ function corsHeaders(request) {
     headers['Access-Control-Allow-Headers'] = request.headers['access-control-request-headers'] || 'authorization, content-type'
     if (request.headers['access-control-request-private-network']) headers['Access-Control-Allow-Private-Network'] = 'true'
   }
+  // Node writes a character up to U+00FF as one byte, so this value holds the byte 0xE9, which is not valid UTF-8.
+  if (options.nonAsciiHeader && request.method !== 'OPTIONS') headers['X-Mock-Latin1'] = 'caf' + String.fromCharCode(0xe9)
   return headers
 }
 
@@ -146,7 +155,9 @@ function sendJson(request, response, status, value, entry) {
   const text = JSON.stringify(value)
   log({ event: 'request', ...entry, status })
   response.writeHead(status, { ...corsHeaders(request), 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(text) })
-  response.end(text)
+  // A Buffer body keeps Node from joining the head and the body into one UTF-8 string, which would turn the Latin-1 byte of
+  // --non-ascii-header into two bytes.
+  response.end(Buffer.from(text))
 }
 
 // A tool call is due when --tool-call names a function the request offers and the conversation has not yet returned a tool result.
@@ -157,6 +168,12 @@ function wantsToolCall(parsed) {
   return offered && !(last && last.role === 'tool')
 }
 
+// The reported usage of a reply, or null without --usage-tokens.
+function reportedUsage() {
+  if (options.usageTokens <= 0) return null
+  return { prompt_tokens: options.usageTokens, completion_tokens: 1, total_tokens: options.usageTokens + 1 }
+}
+
 function sseEvents(index, toolCall) {
   const base = { id: 'mock-' + index, object: 'chat.completion.chunk', created: 0, model: 'mock-model' }
   const events = [{ ...base, choices: [{ index: 0, delta: { role: 'assistant' } }] }]
@@ -165,12 +182,14 @@ function sseEvents(index, toolCall) {
     events.push({ ...base, choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id, type: 'function', function: { name: options.toolCall, arguments: '' } }] } }] })
     events.push({ ...base, choices: [{ index: 0, delta: { tool_calls: [{ index: 0, function: { arguments: options.toolArgs } }] } }] })
     events.push({ ...base, choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] })
+    if (reportedUsage()) events.push({ ...base, choices: [], usage: reportedUsage() })
     return events
   }
   for (const piece of contentPieces(replyFor(index))) {
     events.push({ ...base, choices: [{ index: 0, delta: { content: piece } }] })
   }
   events.push({ ...base, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })
+  if (reportedUsage()) events.push({ ...base, choices: [], usage: reportedUsage() })
   return events
 }
 
@@ -278,7 +297,7 @@ async function handle(request, response) {
         created: 0,
         model: 'mock-model',
         choices: [{ index: 0, message: { role: 'assistant', content: null, tool_calls: [{ id: 'call_mock' + index, type: 'function', function: { name: options.toolCall, arguments: options.toolArgs } }] }, finish_reason: 'tool_calls' }],
-        usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 }
+        usage: reportedUsage() ?? { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 }
       }, entry)
       return
     }
@@ -289,7 +308,7 @@ async function handle(request, response) {
       created: 0,
       model: 'mock-model',
       choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
-      usage: { prompt_tokens: 1, completion_tokens: content.split(' ').length, total_tokens: 1 + content.split(' ').length }
+      usage: reportedUsage() ?? { prompt_tokens: 1, completion_tokens: content.split(' ').length, total_tokens: 1 + content.split(' ').length }
     }, entry)
     return
   }

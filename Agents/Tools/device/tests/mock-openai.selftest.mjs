@@ -365,6 +365,44 @@ try {
   let badDrop = null
   await new Promise((resolve) => { const c = spawn(process.execPath, [serverPath, '--port', '0', '--drop-after-bytes', '0'], { stdio: 'ignore' }); c.on('exit', (code) => { badDrop = code; resolve() }) })
   assert(badDrop === 1, 'drop: --drop-after-bytes 0 is refused with exit 1')
+  // --usage-tokens: every reply reports the given usage; --non-ascii-header: a Latin-1 header byte on every non-preflight response.
+  const usageServer = await startServer('usage', ['--usage-tokens', '900', '--non-ascii-header', '--tool-call', 'my_script'])
+  const usageUser = [{ role: 'user', content: 'hi' }]
+  const usagePlain = await send(usageServer.port, 'POST', '/v1/chat/completions', { body: { model: 'x', stream: false, messages: usageUser } })
+  const plainUsage = JSON.parse(usagePlain.body).usage
+  assert(plainUsage.prompt_tokens === 900 && plainUsage.completion_tokens === 1 && plainUsage.total_tokens === 901, 'usage-tokens: a non-streamed reply reports prompt 900, completion 1, total 901')
+  const usageTool = await send(usageServer.port, 'POST', '/v1/chat/completions', { body: { model: 'x', stream: false, messages: usageUser, tools: [{ type: 'function', function: { name: 'my_script' } }] } })
+  assert(JSON.parse(usageTool.body).choices[0].finish_reason === 'tool_calls' && JSON.parse(usageTool.body).usage.total_tokens === 901, 'usage-tokens: a tool-call reply reports the same usage')
+  const usageStream = await send(usageServer.port, 'POST', '/v1/chat/completions', { body: { model: 'x', stream: true, messages: usageUser } })
+  const usageEvents = dataEvents(usageStream.body)
+  const lastEvent = usageEvents[usageEvents.length - 1]
+  assert(lastEvent.choices.length === 0 && lastEvent.usage.total_tokens === 901 && usageStream.body.endsWith('data: [DONE]\n\n') && usageEvents.filter((e) => e.usage).length === 1, 'usage-tokens: a streamed reply ends with one empty-choices usage chunk before [DONE]')
+  const usageToolStream = await send(usageServer.port, 'POST', '/v1/chat/completions', { body: { model: 'x', stream: true, messages: usageUser, tools: [{ type: 'function', function: { name: 'my_script' } }] } })
+  const toolStreamEvents = dataEvents(usageToolStream.body)
+  assert(toolStreamEvents[toolStreamEvents.length - 1].usage.total_tokens === 901 && usageToolStream.body.includes('"finish_reason":"tool_calls"'), 'usage-tokens: a streamed tool call also reports usage')
+  const rawHeaders = await new Promise((resolve) => {
+    const socket = connect(usageServer.port, '127.0.0.1')
+    const chunks = []
+    socket.on('data', (d) => chunks.push(d))
+    socket.on('error', () => {})
+    socket.on('close', () => resolve(Buffer.concat(chunks)))
+    socket.write('GET /__ping HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n')
+  })
+  assert(rawHeaders.includes(Buffer.from([0x58, 0x2d, 0x4d, 0x6f, 0x63, 0x6b, 0x2d, 0x4c, 0x61, 0x74, 0x69, 0x6e, 0x31, 0x3a, 0x20, 0x63, 0x61, 0x66, 0xe9])), 'non-ascii-header: the header X-Mock-Latin1 carries the single byte 0xE9')
+  const rawText = rawHeaders.toString('latin1')
+  assert(rawText.includes('X-Mock-Latin1') && !rawHeaders.includes(Buffer.from([0xc3, 0xa9])), 'non-ascii-header: the byte is not UTF-8 encoded')
+  const preflight = await send(usageServer.port, 'OPTIONS', '/v1/chat/completions', {})
+  assert(preflight.status === 204 && preflight.headers['x-mock-latin1'] === undefined, 'non-ascii-header: a preflight does not carry it')
+  await stopServer(usageServer)
+  const defaultsServer = await startServer('nousage')
+  const defaultsReply = await send(defaultsServer.port, 'POST', '/v1/chat/completions', { body: { model: 'x', stream: true, messages: usageUser } })
+  const defaultsPing = await send(defaultsServer.port, 'GET', '/__ping')
+  assert(dataEvents(defaultsReply.body).every((e) => e.usage === undefined) && defaultsPing.headers['x-mock-latin1'] === undefined, 'usage-tokens and non-ascii-header: without the flags neither the usage chunk nor the header appears')
+  await stopServer(defaultsServer)
+  let badUsage = null
+  await new Promise((resolve) => { const c = spawn(process.execPath, [serverPath, '--port', '0', '--usage-tokens', '0'], { stdio: 'ignore' }); c.on('exit', (code) => { badUsage = code; resolve() }) })
+  assert(badUsage === 1, 'usage-tokens: 0 is refused with exit 1')
+
   // SIGINT shutdown cannot be delivered to a child on Windows (the child is terminated at once), so it is only asserted elsewhere.
   if (process.platform !== 'win32') {
     const sig = await startServer('sig')
