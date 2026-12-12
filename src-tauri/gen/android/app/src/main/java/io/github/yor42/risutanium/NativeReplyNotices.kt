@@ -99,6 +99,8 @@ object NativeReplyNotices {
       val post = effect.post
       if (post != null && context != null) {
         ReplyNotifier(context).notifyState(post)
+        // Text-free: no title, body or token, so a log shows that the native post happened and nothing of the reply.
+        Log.i(TAG, "Reply notice posted natively")
       }
       if (effect.action == NoticeAction.SKIP_STOPPED) {
         Log.i(TAG, "Reply notice skipped after Stop")
