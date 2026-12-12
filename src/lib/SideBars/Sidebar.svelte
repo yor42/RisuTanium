@@ -30,13 +30,10 @@
     XIcon,
     ArrowLeft,
   } from "@lucide/svelte";
-    import CharConfig from "./CharConfig.svelte";
     import { language } from "../../lang";
     import SidebarRail from "./SidebarRail.svelte";
   import { sideBarSize } from "src/ts/gui/guisize";
-  import DevTool from "./DevTool.svelte";
     import SideChatList from "./SideChatList.svelte";
-    import QuickSettingsGui from "../Others/QuickSettingsGUI.svelte";
     import PluginDefinedIcon from "../Others/PluginDefinedIcon.svelte";
     import { panelFollowView, panelGestureAttachment } from "./panelGestureBinding";
     import { followPanelWidth, WIDE_LAYOUT_MIN_PX } from "./panelGesture";
@@ -44,7 +41,7 @@
     import { takeOverlayReturnFocus } from "../../ts/chatShell/overlayFocus";
     import { hasOpenShell, onShellOpen } from "../Nexus/pattern/patternFocus";
     import { holdModalLayer } from "../Nexus/pattern/modalLayers.svelte";
-    import ShellSidebar from "../ChatShell/sidebar/ShellSidebar.svelte";
+    import { loadSidebarPanel } from "./loadSidebarPanel";
     import { showHomeLanding } from "../UI/Home/homeView.svelte";
     import { ownScheme } from "../UI/ownScheme.svelte";
     import { homeChrome } from "../UI/Home/homeChrome.svelte";
@@ -52,6 +49,17 @@
   let editMode = $state(false);
   let menuMode = $state(0);
   let devTool = $state(false)
+
+  // Panels the Home look and the chat list do not need load on first use. A chunk that cannot load falls back to the
+  // chat list (or, for the shell, closes the sidebar) and is reported, so the sidebar never stays empty.
+  const loadQuickSettings = () => loadSidebarPanel(() => import("../Others/QuickSettingsGUI.svelte"), () => { QuickSettings.open = false })
+  const loadCharConfig = () => loadSidebarPanel(() => import("./CharConfig.svelte"), () => { botMakerMode.set(false) })
+  const loadDevTool = () => loadSidebarPanel(() => import("./DevTool.svelte"), () => { devTool = false })
+  // Sidebar stays mounted while closed; the shell chunk is requested at the first open, so a load failure cannot close
+  // a panel nobody has opened and leave it stuck closing.
+  let shellRequested = $state(false)
+  $effect(() => { if ($sideBarStore) shellRequested = true })
+  const loadShellSidebar = () => loadSidebarPanel(() => import("../ChatShell/sidebar/ShellSidebar.svelte"), () => { $sideBarClosing = true })
 
   function reseter() {
     menuMode = 0;
@@ -542,7 +550,13 @@
   </button>
   {/if}
   {#if shellMode}
-    <ShellSidebar {openGrid} {reseter} />
+    {#if shellRequested}
+      {#await loadShellSidebar() then ShellSidebar}
+        <ShellSidebar {openGrid} {reseter} />
+      {:catch}
+        <!-- loadSidebarPanel already closed the sidebar and reported the failure -->
+      {/await}
+    {/if}
   {:else if sideBarMode === 0}
     {#if $selectedCharID < 0 || $settingsOpen}
       <div>
@@ -570,11 +584,23 @@
         {/if}
       </div>
       {#if QuickSettings.open}
-        <QuickSettingsGui />
+        {#await loadQuickSettings() then QuickSettingsGui}
+          <QuickSettingsGui />
+        {:catch}
+          <!-- loadSidebarPanel already closed the panel and reported the failure -->
+        {/await}
       {:else if devTool}
-        <DevTool />
+        {#await loadDevTool() then DevTool}
+          <DevTool />
+        {:catch}
+          <!-- loadSidebarPanel already closed the panel and reported the failure -->
+        {/await}
       {:else if $botMakerMode}
-        <CharConfig />
+        {#await loadCharConfig() then CharConfig}
+          <CharConfig />
+        {:catch}
+          <!-- loadSidebarPanel already closed the panel and reported the failure -->
+        {/await}
       {:else}
         <SideChatList bind:chara={ DBState.db.characters[$selectedCharID]} />
       {/if}

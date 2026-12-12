@@ -117,17 +117,24 @@ afterEach(() => {
     vi.restoreAllMocks()
 })
 
+// The shell sidebar is a lazy chunk; wait for it to render.
+async function shellSidebarReady() {
+    await vi.waitFor(() => expect(container.querySelector('[data-part="chat-sidebar"]')).not.toBeNull())
+}
+
 describe('shell mode replaces the rail and the old tab bar', () => {
-    test('TB1: with the shell eligible there is no rail and the shell sidebar fills the panel', () => {
+    test('TB1: with the shell eligible there is no rail and the shell sidebar fills the panel', async () => {
         mountSidebar()
+        await shellSidebarReady()
         expect(container.querySelector('[data-rail-root]')).toBeNull()
         const panel = container.querySelector('.setting-area') as HTMLElement
         expect(panel.querySelector('[data-part="chat-sidebar"]')).not.toBeNull()
     })
 
-    test('TB1: the rail is absent for the menu-bar variant too', () => {
+    test('TB1: the rail is absent for the menu-bar variant too', async () => {
         DBState.db.menuSideBar = true
         mountSidebar()
+        await shellSidebarReady()
         expect(container.querySelector('[data-rail-root]')).toBeNull()
         expect(container.querySelector('[data-part="chat-sidebar"]')).not.toBeNull()
     })
