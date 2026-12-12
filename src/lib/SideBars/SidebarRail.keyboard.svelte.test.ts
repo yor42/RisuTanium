@@ -665,6 +665,8 @@ describe('folder menu (K10)', () => {
 describe('name on focus (K11)', () => {
     test('a shown tooltip adds no aria-describedby to its entry', async () => {
         await mountSidebar(['A', 'B'])
+        // The tooltip is built on the first focus, not at mount.
+        focusEntry(charKey('A'))
         const el = entryOf(charKey('A')) as (HTMLElement & { _tippy?: { show(): void; hide(): void; state: { isVisible: boolean } } }) | null
         expect(el?._tippy).toBeDefined()
         el!._tippy!.show()
@@ -676,6 +678,10 @@ describe('name on focus (K11)', () => {
 
     test('each entry has one tooltip, on its focus target and not on its avatar', async () => {
         await mountSidebar(['A', folderOf('F', ['X', 'Y']), 'B'], 1)
+        // Every entry gets its tooltip on its first focus; one focus per entry builds exactly one each.
+        for (const entry of entries()) {
+            entry.dispatchEvent(new FocusEvent('focus'))
+        }
         const withTippy = Array.from(root.querySelectorAll<HTMLElement>('*')).filter((el) => (el as HTMLElement & { _tippy?: unknown })._tippy)
         expect(entries().length).toBe(5)
         expect(withTippy.length).toBe(5)

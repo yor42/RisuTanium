@@ -359,6 +359,10 @@ describe('the mounted window', () => {
         const rows: Array<{ entries: number; elements: number; tooltips: number }> = []
         for (const count of [500, 1000, 2000]) {
             await mountRail(ids(count))
+            // A tooltip is built on an entry's first focus: focusing every mounted entry counts the ones it can ever have.
+            for (const el of entries()) {
+                el.dispatchEvent(new FocusEvent('focus'))
+            }
             rows.push({
                 entries: entries().length,
                 elements: scrollerOf(root).querySelectorAll('*').length,
@@ -367,6 +371,7 @@ describe('the mounted window', () => {
             await unmountRail()
         }
         expect(rows[0].entries).toBeLessThanOrEqual(entryBound(600))
+        expect(rows[0].tooltips).toBe(rows[0].entries)
         expect(rows[1]).toEqual(rows[0])
         expect(rows[2]).toEqual(rows[0])
     }, 60_000)

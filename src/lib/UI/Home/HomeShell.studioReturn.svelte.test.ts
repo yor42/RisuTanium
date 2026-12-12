@@ -410,11 +410,12 @@ describe('the landing library after a Home-opened Studio', () => {
             await vi.waitFor(() => expect(scrollSpy).toHaveBeenCalledTimes(1), { timeout: 5000 })
             const list = root.querySelector<HTMLElement>('[data-testid="library-list"]')!
             expect(list.scrollTop).toBe(784 - 698)
-            expect(observers).toHaveLength(1)
-            expect(observers[0].observed).toContain(list)
+            // The Home shell also mounts other observed elements (the activity widget); exactly one observer watches the list.
+            const listObservers = observers.filter((observer) => observer.observed.includes(list))
+            expect(listObservers).toHaveLength(1)
 
             drawnControls.listHeight = 666
-            observers[0].callback()
+            listObservers[0].callback()
 
             expect(list.scrollTop).toBe(784 - 666)
             expect(scrollSpy.mock.contexts.every((context) => context === scrollerOf(root))).toBe(true)
