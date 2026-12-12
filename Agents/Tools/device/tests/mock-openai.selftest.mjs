@@ -67,6 +67,9 @@ function send(port, method, path, { headers = {}, body = null } = {}) {
       const chunks = []
       res.on('data', (c) => chunks.push(c.toString('utf8')))
       res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, chunks, body: chunks.join('') }))
+      // A body cut short by the server surfaces as an aborted response, not as an end.
+      res.on('error', reject)
+      res.on('close', () => { if (!res.complete) reject(new Error('response aborted before its end')) })
     })
     req.on('error', reject)
     if (text !== null) req.write(text)
@@ -328,6 +331,40 @@ try {
   await new Promise((resolve) => { const c = spawn(process.execPath, [serverPath, '--port', '0', '--tool-call', 'x', '--tool-args', '[1]'], { stdio: 'ignore' }); c.on('exit', (code) => { badToolArgs = code; resolve() }) })
   assert(badToolArgs === 1, 'tool-call: --tool-args that is not a JSON object is refused with exit 1')
 
+  // --drop-after-bytes: the connection is cut after N body bytes; --fail-delay-ms: the failure answer waits.
+  const dropServer = await startServer('drop', ['--drop-after-bytes', '40', '--fail-every', '3', '--fail-delay-ms', '300'])
+  const chatBody = { model: 'x', stream: false, messages: [{ role: 'user', content: 'hi' }] }
+  const dropped = await send(dropServer.port, 'POST', '/v1/chat/completions', { body: chatBody }).then((r) => ({ ok: true, r }), (e) => ({ ok: false, e }))
+  assert(!dropped.ok && /aborted|reset|closed|socket/i.test(String(dropped.e && (dropped.e.message || dropped.e.code))), 'drop: a non-streamed reply that announces its full length ends in a client error')
+  const rawStream = await new Promise((resolve) => {
+    const socket = connect(dropServer.port, '127.0.0.1')
+    const body = JSON.stringify({ model: 'x', stream: true, messages: [{ role: 'user', content: 'hi' }] })
+    let received = Buffer.alloc(0)
+    let closed = false
+    socket.on('data', (d) => { received = Buffer.concat([received, d]) })
+    socket.on('error', () => {})
+    socket.on('close', () => { closed = true; resolve({ received, closed }) })
+    socket.write('POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: ' + Buffer.byteLength(body) + '\r\n\r\n' + body)
+    setTimeout(() => resolve({ received, closed }), 3000)
+  })
+  const streamText = rawStream.received.toString('utf8')
+  const afterHeaders = streamText.slice(streamText.indexOf('\r\n\r\n') + 4)
+  assert(rawStream.closed && !streamText.includes('[DONE]') && Buffer.byteLength(afterHeaders) > 0, 'drop: a streamed reply is cut mid-body (socket closed, no [DONE])')
+  const dropLog = await waitForLog(dropServer, (lines) => lines.filter((l) => l.event === 'drop').length >= 2)
+  const drops = dropLog.filter((l) => l.event === 'drop')
+  assert(drops.length === 2 && drops.every((l) => l.afterBytes === 40) && Object.keys(drops[0]).sort().join() === 'afterBytes,event,t', 'drop: each cut writes one text-free drop log line')
+  const startedAt = Date.now()
+  const failed = await send(dropServer.port, 'POST', '/v1/chat/completions', { body: chatBody }).then((r) => r, () => null)
+  assert(failed !== null && failed.status === 500 && Date.now() - startedAt >= 280, 'fail-delay-ms: the failure answer arrives after the extra delay and is not cut')
+  await stopServer(dropServer)
+  const noDrop = await startServer('nodrop', ['--fail-every', '1'])
+  const quickFail = Date.now()
+  const quick = await send(noDrop.port, 'POST', '/v1/chat/completions', { body: chatBody })
+  assert(quick.status === 500 && Date.now() - quickFail < 250, 'fail-delay-ms: without the flag the failure answers at once')
+  await stopServer(noDrop)
+  let badDrop = null
+  await new Promise((resolve) => { const c = spawn(process.execPath, [serverPath, '--port', '0', '--drop-after-bytes', '0'], { stdio: 'ignore' }); c.on('exit', (code) => { badDrop = code; resolve() }) })
+  assert(badDrop === 1, 'drop: --drop-after-bytes 0 is refused with exit 1')
   // SIGINT shutdown cannot be delivered to a child on Windows (the child is terminated at once), so it is only asserted elsewhere.
   if (process.platform !== 'win32') {
     const sig = await startServer('sig')

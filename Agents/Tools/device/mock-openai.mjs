@@ -1,5 +1,9 @@
 // node mock-openai.mjs [--port <n>] [--delay-ms <n>] [--chunk-delay-ms <n>] [--fail-every <n>] [--seed <n>] [--log <path>] [--pid-file <path>]
 //                      [--reply-bytes <n>] [--chunk-bytes <n>] [--tool-call <name> [--tool-args <json object>]]
+//                      [--drop-after-bytes <n>] [--fail-delay-ms <n>]
+// --drop-after-bytes N (N >= 1) cuts the connection after N bytes of a chat reply body (streamed or not; a non-streamed reply still
+// announces its full Content-Length, so the client sees a truncated body) and logs a drop line. A failure answer is not cut.
+// --fail-delay-ms N waits N ms more before a --fail-every failure answer, on top of --delay-ms, so a client can be hidden before the failure arrives.
 // --tool-call NAME answers a request that offers a function named NAME, and whose last message is not a tool result, with one
 // tool call of that name and the --tool-args object (default {}); every other request gets the canned prose, so the next turn after
 // the tool result is a plain reply and the loop ends. A request that does not offer NAME gets prose too and is logged toolOffered:false.
@@ -32,7 +36,7 @@ const SIZED_PARAGRAPH_BYTES = 600
 
 function usage(text) {
   console.error(text)
-  console.error('usage: node mock-openai.mjs [--port <n>] [--delay-ms <n>] [--chunk-delay-ms <n>] [--fail-every <n>] [--seed <n>] [--log <path>] [--pid-file <path>] [--reply-bytes <n>] [--chunk-bytes <n>] [--tool-call <name> [--tool-args <json object>]]')
+  console.error('usage: node mock-openai.mjs [--port <n>] [--delay-ms <n>] [--chunk-delay-ms <n>] [--fail-every <n>] [--seed <n>] [--log <path>] [--pid-file <path>] [--reply-bytes <n>] [--chunk-bytes <n>] [--tool-call <name> [--tool-args <json object>]] [--drop-after-bytes <n>] [--fail-delay-ms <n>]')
   process.exit(1)
 }
 
@@ -45,7 +49,7 @@ function isJsonObject(text) {
   }
 }
 
-const options = { port: 6250, delayMs: 0, chunkDelayMs: 0, failEvery: 0, seed: 0, log: null, pidFile: null, replyBytes: 0, chunkBytes: 0, toolCall: null, toolArgs: '{}' }
+const options = { port: 6250, delayMs: 0, chunkDelayMs: 0, failEvery: 0, seed: 0, log: null, pidFile: null, replyBytes: 0, chunkBytes: 0, toolCall: null, toolArgs: '{}', dropAfterBytes: 0, failDelayMs: 0 }
 const argv = process.argv.slice(2)
 for (let i = 0; i < argv.length; i++) {
   const name = argv[i]
@@ -59,6 +63,8 @@ for (let i = 0; i < argv.length; i++) {
   else if (name === '--seed' && wholeNumber) options.seed = number
   else if (name === '--reply-bytes' && wholeNumber && number >= REPLY_MARKER.length) options.replyBytes = number
   else if (name === '--chunk-bytes' && wholeNumber && number >= 1) options.chunkBytes = number
+  else if (name === '--drop-after-bytes' && wholeNumber && number >= 1) options.dropAfterBytes = number
+  else if (name === '--fail-delay-ms' && wholeNumber) options.failDelayMs = number
   else if (name === '--tool-call' && value && /^[A-Za-z0-9_-]{1,64}$/.test(value)) options.toolCall = value
   else if (name === '--tool-args' && value && isJsonObject(value)) options.toolArgs = value
   else if (name === '--log' && value) options.log = value
@@ -172,21 +178,48 @@ async function streamReply(request, response, index, entry, toolCall) {
   log({ event: 'request', ...entry, status: 200 })
   response.writeHead(200, { ...corsHeaders(request), 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' })
   const events = sseEvents(index, toolCall)
+  let sent = 0
+  const write = (piece) => {
+    // Returns false once the drop point is reached: the bytes up to it go out, then the socket is destroyed.
+    if (options.dropAfterBytes > 0 && sent + Buffer.byteLength(piece) >= options.dropAfterBytes) {
+      dropConnection(response, Buffer.from(piece).subarray(0, options.dropAfterBytes - sent))
+      return false
+    }
+    sent += Buffer.byteLength(piece)
+    response.write(piece)
+    return true
+  }
   for (let i = 0; i < events.length; i++) {
     const line = 'data: ' + JSON.stringify(events[i]) + '\n\n'
     if (i === 2) {
       // One data line arrives in two writes, so a client has to buffer across chunk boundaries.
       const cut = Math.floor(line.length / 2)
-      response.write(line.slice(0, cut))
+      if (!write(line.slice(0, cut))) return
       await sleep(Math.max(options.chunkDelayMs, 5))
-      response.write(line.slice(cut))
-    } else {
-      response.write(line)
+      if (!write(line.slice(cut))) return
+    } else if (!write(line)) {
+      return
     }
     if (response.destroyed) return
     await sleep(Math.max(options.chunkDelayMs, 1))
   }
-  response.end('data: [DONE]\n\n')
+  if (write('data: [DONE]\n\n')) response.end()
+}
+
+// Writes the last bytes, then destroys the socket once they are flushed, so the client receives them before the reset.
+function dropConnection(response, lastBytes) {
+  log({ event: 'drop', afterBytes: options.dropAfterBytes })
+  response.write(lastBytes, () => response.socket.destroy())
+}
+
+// A non-streamed reply that announces its whole length and delivers only dropAfterBytes of it.
+function sendJsonOrDrop(request, response, status, value, entry) {
+  const text = JSON.stringify(value)
+  // A body no longer than the drop point is delivered whole, like a streamed reply that ends first.
+  if (options.dropAfterBytes <= 0 || Buffer.byteLength(text) <= options.dropAfterBytes) { sendJson(request, response, status, value, entry); return }
+  log({ event: 'request', ...entry, status })
+  response.writeHead(status, { ...corsHeaders(request), 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(text) })
+  dropConnection(response, Buffer.from(text).subarray(0, options.dropAfterBytes))
 }
 
 async function handle(request, response) {
@@ -228,6 +261,7 @@ async function handle(request, response) {
     }
     const index = chatCount++
     if (options.failEvery > 0 && (index + 1) % options.failEvery === 0) {
+      if (options.failDelayMs > 0) await sleep(options.failDelayMs)
       sendJson(request, response, 500, { error: { message: 'mock failure', type: 'mock_error' } }, entry)
       return
     }
@@ -238,7 +272,7 @@ async function handle(request, response) {
       return
     }
     if (toolCall) {
-      sendJson(request, response, 200, {
+      sendJsonOrDrop(request, response, 200, {
         id: 'mock-' + index,
         object: 'chat.completion',
         created: 0,
@@ -249,7 +283,7 @@ async function handle(request, response) {
       return
     }
     const content = replyFor(index)
-    sendJson(request, response, 200, {
+    sendJsonOrDrop(request, response, 200, {
       id: 'mock-' + index,
       object: 'chat.completion',
       created: 0,
