@@ -56,11 +56,20 @@ vi.mock('src/ts/android/stageFrame', async (importOriginal) => {
 
 const MIB = 1024 * 1024
 const BATCH_ENTRY_BYTES = 8 * MIB - 256 * 1024
+/** The production floor, written out so the rows fail if the constant drifts. */
+const FLOOR = 256 * 1024
 const visibility = createVisibilityStub()
 let clock = createManualClock()
 
 function entriesOf(count: number, size: number, tag = 'e'): AssetPutEntry[] {
     return Array.from({ length: count }, (_, i) => ({ key: `assets/${tag}-${i}`, data: patterned(size) }))
+}
+
+/** One entry whose encoded batch body (`encodePutFrames`) is exactly `body` bytes: 8 header bytes and the key come out of the data. */
+function entriesOfBodyBytes(body: number): AssetPutEntry[] {
+    const key = 'assets/f'
+    const overhead = encodePutFrames([{ key, data: new Uint8Array(0) }]).length
+    return [{ key, data: patterned(body - overhead) }]
 }
 
 /** The 3 MiB batch most cases use: three entries of 1 MiB. */
@@ -143,9 +152,37 @@ describe('C-3 the route of a batch', () => {
         expect(base64Bodies()).toEqual([base64Of(entries)])
     }
 
-    test('a batch below the 1 MiB floor goes base64 with the probe on', async () => {
+    test('a batch body one byte below the 256 KiB floor goes base64 with the probe on', async () => {
         useStage()
-        await expectBase64Only(entriesOf(2, 256 * 1024))
+        await expectBase64Only(entriesOfBodyBytes(FLOOR - 1))
+        expect(binaryStageState()).toEqual({ probe: 'on', latched: false })
+        expect(budget()).toEqual({ entries: 0, bytes: 0 })
+    })
+
+    test('a batch of 2 x 256 KiB is staged as one frame and committed, with no base64', async () => {
+        useStage()
+        const entries = entriesOf(2, 256 * 1024)
+        const results = await writeAssetBatchB64(entries, BATCH_ENTRY_BYTES)
+        expect(results).toEqual([{ k: 'ok' }, { k: 'ok' }])
+        const frames = h.stage.frames()
+        expect(frames).toHaveLength(1)
+        expect(frames[0].length).toBe(encodePutFrames(entries).length)
+        expect(h.stage.callsOf('stage_commit_assets_batch')).toHaveLength(1)
+        expect(base64Bodies()).toEqual([])
+        expect(binaryStageState()).toEqual({ probe: 'on', latched: false })
+        expect(budget()).toEqual({ entries: 0, bytes: 0 })
+    })
+
+    test('a batch whose encoded body is exactly 256 KiB is staged although its entry bytes are below 256 KiB', async () => {
+        useStage()
+        const entries = entriesOfBodyBytes(FLOOR)
+        expect(encodePutFrames(entries).length).toBe(FLOOR)
+        expect(entries[0].data.length).toBeLessThan(FLOOR)
+        const results = await writeAssetBatchB64(entries, BATCH_ENTRY_BYTES)
+        expect(results).toEqual([{ k: 'ok' }])
+        expect(h.stage.frames().map((frame) => frame.length)).toEqual([FLOOR])
+        expect(h.stage.callsOf('stage_commit_assets_batch')).toHaveLength(1)
+        expect(base64Bodies()).toEqual([])
         expect(binaryStageState()).toEqual({ probe: 'on', latched: false })
         expect(budget()).toEqual({ entries: 0, bytes: 0 })
     })
@@ -432,6 +469,37 @@ describe('C-6 the batch slot is in the shared budget', () => {
         expect(budget()).toEqual({ entries: 1, bytes: 16 })
         releaseSlot(answer)
         expect(budget()).toEqual({ entries: 0, bytes: 0 })
+    })
+})
+
+describe('C-6b the entry cap with small frames (cap guard; also red on a 1 MiB floor, where these bodies go base64)', () => {
+    test('maxEntries + 2 batches of about 600 KiB with their acks held fill the stage to exactly maxEntries and queue the rest; no frame is refused', async () => {
+        useStage()
+        const cap = contract.caps.maxEntries
+        h.stage.holdAcks()
+        const batches = Array.from({ length: cap + 2 }, (_, i) => entriesOf(2, 300 * 1024, `t8a${i}-`))
+        const running = batches.map((entries) => writeAssetBatchB64(entries, BATCH_ENTRY_BYTES))
+        await settle()
+        // A frame the stage refuses (-9 past the entry cap) is the first thing an over-admitting budget shows.
+        expect(h.stage.frames().map((frame) => frame.status).filter((status) => status !== 0)).toEqual([])
+        expect(h.stage.staged().entries).toBe(cap)
+        expect(stageSlotStats()).toMatchObject({ entries: cap, queued: 2 })
+        expect(h.stage.frames()).toHaveLength(cap)
+        h.stage.holdAcks(false)
+        for (let round = 0; round < 50 && h.stage.heldAcks().length > 0; round++) {
+            h.stage.releaseAcks()
+            await settle()
+        }
+        const results = await Promise.all(running)
+        for (const result of results) {
+            expect(result).toEqual([{ k: 'ok' }, { k: 'ok' }])
+        }
+        expect(h.stage.frames()).toHaveLength(cap + 2)
+        expect(h.stage.frames().every((frame) => frame.status === 0)).toBe(true)
+        expect(base64Bodies()).toEqual([])
+        expect(binaryStageState()).toEqual({ probe: 'on', latched: false })
+        expect(budget()).toEqual({ entries: 0, bytes: 0 })
+        expect(h.stage.staged()).toEqual({ entries: 0, bytes: 0 })
     })
 })
 

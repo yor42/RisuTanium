@@ -52,6 +52,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 }))
 
 import { createChunkedWriter } from 'src/ts/storage/tauriByteTransport'
+import { writeAssetBatchB64 } from 'src/ts/storage/tauriAssetBatch'
 
 const KEY = 'blocks/gen/c/6162'
 const KEY_A = 'blocks/gen/c/6164'
@@ -398,6 +399,45 @@ describe('B-8 the budget under many writers and batch-size requests', () => {
         expect(h.stage.callsOf('write_chunk')).toEqual([])
         expect(h.stage.frames().every((frame) => frame.status === 0)).toBe(true)
         keys.forEach((key, index) => expect(sameBytes(key, datas[index])).toBe(true))
+        expect(stageSlotStats()).toMatchObject({ entries: 0, bytes: 0, queued: 0 })
+        expect(h.stage.staged()).toEqual({ entries: 0, bytes: 0 })
+    })
+})
+
+describe('B-8b mid-size writes and batches share the budget and queue at maxEntries', () => {
+    test('16 writes of about 300 KiB and 4 batches of 2 x 300 KiB with every commit held: frames only, 12 slots held, the rest queued, nothing latches', async () => {
+        h.stage.hold('stage_commit_chunk')
+        h.stage.hold('stage_commit_assets_batch')
+        const cap = contract.caps.maxEntries
+        const keys = Array.from({ length: 16 }, (_, i) => `blocks/gen/c/63${i.toString(16).padStart(2, '0')}`)
+        const datas = keys.map((_key, i) => patterned(300 * 1024 + i))
+        const tasks = keys.map((key, i) => runWrite(key, datas[i]))
+        const batches = Array.from({ length: 4 }, (_, i) => writeAssetBatchB64(
+            [0, 1].map((n) => ({ key: `assets/b${i}-${n}`, data: patterned(300 * 1024 + n) })),
+            8 * MIB - 256 * 1024,
+        ))
+        await settle()
+        expect(stageSlotStats()).toMatchObject({ entries: cap, queued: 20 - cap })
+        expect(h.stage.frames()).toHaveLength(cap)
+        expect(h.stage.frames().every((frame) => frame.status === 0)).toBe(true)
+        let finished = false
+        void Promise.all([...tasks.map((task) => task.outcome), ...batches]).then(() => { finished = true })
+        for (let round = 0; round < 400 && !finished; round++) {
+            h.stage.releaseAll('stage_commit_chunk')
+            h.stage.releaseAll('stage_commit_assets_batch')
+            await settle()
+        }
+        for (const task of tasks) {
+            expect(await task.outcome).toBeNull()
+        }
+        for (const results of await Promise.all(batches)) {
+            expect(results).toEqual([{ k: 'ok' }, { k: 'ok' }])
+        }
+        expect(binaryStageState()).toEqual({ probe: 'on', latched: false })
+        expect(h.stage.callsOf('write_chunk')).toEqual([])
+        expect(h.stage.callsOf('put_assets_batch_b64')).toEqual([])
+        expect(h.stage.frames().every((frame) => frame.status === 0)).toBe(true)
+        keys.forEach((key, i) => expect(sameBytes(key, datas[i])).toBe(true))
         expect(stageSlotStats()).toMatchObject({ entries: 0, bytes: 0, queued: 0 })
         expect(h.stage.staged()).toEqual({ entries: 0, bytes: 0 })
     })
