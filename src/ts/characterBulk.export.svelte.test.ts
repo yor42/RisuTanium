@@ -789,14 +789,23 @@ describe('the chats payload through the block worker (T-B1 to T-B4)', () => {
     test('T-B6 a json card export never uses the stream deflater, even with an injected handle (guard)', async () => {
         const a = makeChar('a', 'Ann', { desc: 'lorem ipsum dolor sit amet, '.repeat(30_000) })
         installDb([a])
-        const plain = newSink()
-        expect((await run('json', plain, { characters: [a] })).outcome).toBe('done')
-        const worker = fake()
-        const sink = newSink()
-        expect((await run('json', sink, { characters: [a] }, { blockDeflater: withWorker })).outcome).toBe('done')
+        // The card JSON carries modification_date in whole seconds from Date.now(), and each run stamps its zip entries
+        // with it at 2-second DOS resolution, so two runs that straddle a clock boundary differ in CRC. The clock is pinned
+        // for both runs so the entry names, CRCs and stored bodies are comparable.
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000)
+        let plain: ReturnType<typeof newSink>
+        let sink: ReturnType<typeof newSink>
+        let worker: ReturnType<typeof fake>
+        try {
+            plain = newSink()
+            expect((await run('json', plain, { characters: [a] })).outcome).toBe('done')
+            worker = fake()
+            sink = newSink()
+            expect((await run('json', sink, { characters: [a] }, { blockDeflater: withWorker })).outcome).toBe('done')
+        } finally {
+            clock.mockRestore()
+        }
         expect(worker.streamJobs()).toBe(0)
-        // Each run stamps its entries with Date.now() at 2-second DOS resolution, so whole files can differ
-        // across a boundary; the entry names, CRCs and stored bodies must not.
         const want = rawEntries(plain)
         const got = rawEntries(sink)
         expect(got.map((entry) => `${entry.name}:${entry.crc}`)).toEqual(want.map((entry) => `${entry.name}:${entry.crc}`))
