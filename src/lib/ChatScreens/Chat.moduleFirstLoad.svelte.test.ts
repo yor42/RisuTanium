@@ -561,7 +561,7 @@ describe('S4 the first load shows the indicator, then one render', () => {
 })
 
 describe('S7 a body that already shows content keeps it when a stub becomes referenced', () => {
-    test('R T13: content stays, no indicator, then exactly one new parse after the settle', async () => {
+    test('R T13: content stays, no indicator, then the stale body parses once and the re-keyed body once after the settle', async () => {
         installDb({ modules: [stub('m1')], enabled: [] })
         registerHeldLoader()
         const { target } = await mountChat({ message: 'FIRST' })
@@ -578,11 +578,13 @@ describe('S7 a body that already shows content keeps it when a stub becomes refe
         await settleLoad()
         const parsesAfterSettle = h.parses.length
         const held = await sampleBody(target)
-        expect(parsesAfterSettle).toBe(2)
+        // The body key follows the last parsed pointers, so the settle's pointer bump re-keys only after the row's own
+        // parse; the outgoing body parses once on its module dependency first (MC-11160).
+        expect(parsesAfterSettle).toBe(3)
         expect(held.text).toContain('P:FIRST')
-        await answerParse(1, 'P:FIRST+MOD')
+        await answerParse(2, 'P:FIRST+MOD')
         expect((await sampleBody(target)).text).toContain('P:FIRST+MOD')
-        expect(h.parses).toHaveLength(2)
+        expect(h.parses).toHaveLength(3)
     })
 })
 

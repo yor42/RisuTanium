@@ -168,7 +168,6 @@
     <Button className="relative bottom-2" onclick={() => {
         createNewChat(chara)
         changeChatTo(0)
-        $ReloadGUIPointer += 1
     }}>{language.newChat}</Button>
 
     {#key sorted}
@@ -277,7 +276,6 @@
                     <button data-risu-chat-idx={chara.chats.indexOf(chat)} onclick={() => {
                         if(!editMode){
                             changeChatTo(chara.chats.indexOf(chat))
-                            $ReloadGUIPointer += 1
                         }
                     }} class="risu-chats flex items-center text-textcolor border-solid border-0 border-darkborderc p-2 cursor-pointer rounded-md"class:bg-selected={chara.chats.indexOf(chat) === chara.chatPage}>
                         {#if editMode}
@@ -397,7 +395,6 @@
             <button data-risu-chat-idx={i} onclick={() => {
                 if(!editMode){
                     changeChatTo(i)
-                    $ReloadGUIPointer += 1
                 }
             }}
             class="flex items-center text-textcolor border-solid border-0 border-darkborderc p-2 cursor-pointer rounded-md"

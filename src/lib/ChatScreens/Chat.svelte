@@ -41,7 +41,7 @@
     import { capitalize, sleep } from "src/ts/util"
     import { onDestroy, onMount, untrack } from "svelte"
     import { fade } from "svelte/transition"
-    import { get, type Unsubscriber } from "svelte/store"
+    import { get } from "svelte/store"
     import { language } from "../../lang"
     import { alertError, alertRequestData } from "../../ts/alert"
     import { ParseMarkdown, type CbsConditions, type simpleCharacterArgument } from "../../ts/parser/parser.svelte"
@@ -504,9 +504,23 @@
         displaya(displayMessage)
     }
 
+    // The reload pointers this row last parsed at. The body key follows these, never the raw pointers, so a body is only
+    // (re)mounted over text that was parsed at the pointers its key shows. Written by the effect below and read by the
+    // template only.
+    let parsedGui = $state(untrack(() => surfaceEpoch !== null ? chatSurface.heldGui : get(ReloadGUIPointer)))
+    let parsedSoft = $state(untrack(() => surfaceEpoch !== null ? chatSurface.heldSoft : get(SoftRedrawCount)))
+    // This row's own reload entry. A derived, so a change to another row's entry does not wake this row.
+    const chatEntry = $derived(surfaceEpoch !== null ? (chatSurface.heldChat[idx] ?? 0) : ($ReloadChatPointer[idx] ?? 0))
+    let parsedChat = $state(untrack(() => chatEntry))
+
+    // A surface row whose message is no longer at its index in the live chat is about to be replaced by the list. It
+    // reads every input of this check tracked, so the row parses again when the message returns.
+    const isLeaving = () => idx >= 0 && !!expectedId && liveChat?.message?.[idx]?.chatId !== expectedId
+
     // A surface row does not track `hidden` while it runs normally, so an idle visit runs nothing. A dependency
     // change while hidden runs the effect once, which skips and subscribes to `hidden`; the release then parses once.
-    // A dead row never parses.
+    // A dead or leaving row never parses. The GUI and soft pointers are read only by a row that parses, so a pointer
+    // bump reaches each such row once, in the same pass as every other dependency of the text.
     $effect.pre(() => {
         if(surfaceEpoch !== null){
             if(untrack(() => chatSurface.hidden)){
@@ -516,11 +530,22 @@
             if(untrack(surfaceDead)){
                 return
             }
+            if(isLeaving()){
+                return
+            }
         }
+        const gui = surfaceEpoch !== null ? chatSurface.heldGui : $ReloadGUIPointer
+        const soft = surfaceEpoch !== null ? chatSurface.heldSoft : $SoftRedrawCount
+        const chatNow = chatEntry
         updateDisplayedMessage()
+        // A script redraw re-parses the body without remounting it, in this same pass as the text refresh.
+        if(soft !== untrack(() => parsedSoft)){
+            untrack(() => { chatBodyRevision += 1 })
+        }
+        parsedGui = gui
+        parsedSoft = soft
+        parsedChat = chatNow
     });
-
-    const unsubscribers:Unsubscriber[] = []
 
     // The icon's {#await} block retains the batch it was created in for its whole life.
     // Creating it in the batch that mounts this component would keep that batch's
@@ -530,30 +555,11 @@
 
     onMount(()=>{
         queueMicrotask(() => { iconMounted = true })
-        unsubscribers.push(ReloadGUIPointer.subscribe((v) => {
-            if(surfaceEpoch !== null && (chatSurface.hidden || surfaceDead())){
-                return
-            }
-            updateDisplayedMessage()
-        }))
-        // A script redraw re-parses the body without remounting it. The subscription's first call is the current count.
-        let softSeen = get(SoftRedrawCount)
-        unsubscribers.push(SoftRedrawCount.subscribe((v) => {
-            if(v === softSeen){
-                return
-            }
-            softSeen = v
-            if(surfaceEpoch !== null && (chatSurface.hidden || surfaceDead())){
-                return
-            }
-            chatBodyRevision += 1
-        }))
     })
 
     onDestroy(()=>{
         destroyed = true
         clearTimeout(statusTimer)
-        unsubscribers.forEach(u => u())
         // Dispose releases draft registrations even when teardown effects have not flushed.
         editor.dispose()
     })
@@ -720,9 +726,7 @@
             {language.noMessage}
         </div>
     {:else}
-        {@const chatReloadPointer = surfaceEpoch !== null
-            ? chatSurface.heldGui - chatSurface.heldSoft + (chatSurface.heldChat[idx] ?? 0)
-            : $ReloadGUIPointer - $SoftRedrawCount + ($ReloadChatPointer[idx] ?? 0)}
+        {@const chatReloadPointer = parsedGui - parsedSoft + parsedChat}
         {@const totalLengthPointer = (idx > totalLength - 6) ? totalLength : 0}
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <!-- svelte-ignore a11y_no_static_element_interactions -->
