@@ -71,6 +71,8 @@ interface Geometry {
     setWidth(width: number): void
     /** Every value written to a `scrollTop` by the component, in order. */
     readonly writes: number[]
+    /** How many times a `scrollTop` was read since the last reset; a read after a DOM write forces a layout. */
+    reads: number
 }
 
 /**
@@ -90,7 +92,10 @@ function installGeometry(): { geometry: Geometry; restore: () => void } {
     Object.defineProperty(HTMLElement.prototype, 'scrollTop', {
         configurable: true,
         get(this: HTMLElement) {
-            return hidden ? 0 : tops.get(this) ?? 0
+            geometry.reads++
+            // The browser clamps a position to the content when it shrinks, without a scroll event of its own here.
+            const total = Number(this.getAttribute('data-charlist-total') ?? Number.POSITIVE_INFINITY)
+            return hidden ? 0 : Math.min(tops.get(this) ?? 0, Math.max(0, total - VIEWPORT))
         },
         set(this: HTMLElement, value: number) {
             writes.push(value)
@@ -118,6 +123,7 @@ function installGeometry(): { geometry: Geometry; restore: () => void } {
             width = next
         },
         writes,
+        reads: 0,
     }
     return {
         geometry,
@@ -476,6 +482,30 @@ describe('CharacterWindow: anchoring', () => {
 })
 
 describe('CharacterWindow: scroll position', () => {
+    test('(R) a change of the rows that keeps the total height reads no scroll position (a read after the DOM write forces a layout)', async () => {
+        const { props } = await mountWindow()
+        await geometry.scrollAndSettle(15_000)
+        geometry.reads = 0
+
+        props.rows = listRows(cardKeys(COUNT).reverse())
+        flushSync()
+        await settleFrame()
+        expect(geometry.reads).toBe(0)
+    })
+
+    test('(F) a shrinking list still follows the container when it clamps its scroll position', async () => {
+        const { target, props } = await mountWindow()
+        await geometry.scrollAndSettle(29_400)
+        expect(rowOf(target, '299')).not.toBeNull()
+
+        props.rows = listRows(cardKeys(100))
+        flushSync()
+        await settleFrame()
+        // The container is at 9400 after the clamp; a window still computed from 29400 would hold the last rows only.
+        expect(rowOf(target, '94')).not.toBeNull()
+        expect(rowOf(target, '99')).not.toBeNull()
+    })
+
     test('(F) a change of the reset token scrolls to the top; the first token and an unrelated change do not', async () => {
         const { target, props } = await mountWindow({ resetToken: 'a' })
         expect(geometry.writes).toEqual([])

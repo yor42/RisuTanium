@@ -233,10 +233,16 @@
 
     // The container clamps its scroll position when the content shrinks, and says so only
     // with a scroll event; the window follows the container, not the position it last read.
+    // Only a shrinking total can clamp, so only then is the position read: the read runs after
+    // the rows were written and forces a layout, which a change that keeps or grows the total
+    // (a sort, a measured row) must not pay for.
+    let settledTotal = untrack(() => layout.total);
     $effect(() => {
-        void layout;
+        const total = layout.total;
         untrack(() => {
-            if (scroller && scroller.scrollTop !== viewScrollTop) {
+            const shrank = total < settledTotal;
+            settledTotal = total;
+            if (shrank && scroller && scroller.scrollTop !== viewScrollTop) {
                 viewScrollTop = scroller.scrollTop;
             }
         });
