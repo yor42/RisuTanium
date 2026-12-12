@@ -1,0 +1,1 @@
+export default async ({ev}) => ev(`JSON.stringify({vis:document.visibilityState,t:document.body.innerText.slice(0,${+(process.env.N||600)}),btn:[...document.querySelectorAll('button,[role=tab],[role=menuitem]')].filter(b=>b.getBoundingClientRect().width>0).map(b=>(b.getAttribute('aria-label')||b.textContent.trim()).slice(0,25)).slice(0,${+(process.env.B||40)})})`)

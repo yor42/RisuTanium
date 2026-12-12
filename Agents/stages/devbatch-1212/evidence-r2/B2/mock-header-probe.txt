@@ -1,0 +1,1 @@
+HTTP/1.1 200 OK | Access-Control-Allow-Origin: * | Access-Control-Allow-Headers: * | Access-Control-Allow-Methods: GET, POST, OPTIONS | X-Mock-Latin1: café | Content-Type: application/json | Content-Length: 27 | Date: Sat, 12 Dec 2026 15:53:46 GMT | Connection: close |  | {"ok":true,"mock":"openai"}

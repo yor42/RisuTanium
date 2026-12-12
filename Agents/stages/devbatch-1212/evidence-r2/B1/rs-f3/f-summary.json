@@ -1,0 +1,18 @@
+{
+  "f3": {
+    "status": "PASS",
+    "diagnostic": true,
+    "landed": true,
+    "writeOk": true,
+    "dataExactAfterRestart": true
+  },
+  "f3z": {
+    "status": "PASS",
+    "diagnostic": true,
+    "landed": true,
+    "writeOk": true,
+    "dataExactAfterRestart": true
+  },
+  "_build": "rs",
+  "_runTag": "r6b1d688a"
+}

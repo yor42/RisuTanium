@@ -1,0 +1,1 @@
+JSON.stringify({vis:document.visibilityState,hasBench:typeof BENCH,benchKeys:(typeof BENCH!=="undefined")?Object.keys(BENCH).slice(0,60):null,btns:[...document.querySelectorAll("button,input,textarea")].filter(e=>e.getClientRects().length).slice(0,30).map(e=>e.tagName+":"+(e.type||"")+":"+(e.textContent||e.value||"").trim().slice(0,30))})

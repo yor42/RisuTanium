@@ -1,0 +1,30 @@
+{
+ "row": "DV-f4c",
+ "outcome": "HIT-PASS",
+ "landing": true,
+ "newKeyPresent": null,
+ "oldTargetExact": null,
+ "newKeyExact": true,
+ "tmpPresent": false,
+ "stageEmpty": true,
+ "stageStatus": {
+  "bytes": 0,
+  "command": "measure_stage_status",
+  "entries": 0,
+  "waitTimeouts": 0,
+  "waited": 0,
+  "waiters": 0
+ },
+ "waitersZeroWithin1s": null,
+ "pidBefore": "24288",
+ "pidAfter": "24592",
+ "pidChanged": true,
+ "marks": [
+  "169.076 meta {\"id\":\"84cafc760f3d809d\",\"key\":\"modeldata/risu-1726-f-r6b1d69f3-f4c-a3-new\",\"oldKey\":null,\"bytes\":1048576,\"row\":\"c\",\"waitMs\":10000}",
+  "170.58 commit sent",
+  "187.541 waiters 1",
+  "2226.953 frame acked",
+  "2265.989 commit answered"
+ ],
+ "notes": []
+}

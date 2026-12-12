@@ -1,0 +1,1 @@
+export default async ({ev,sleep}) => { await ev(`(()=>{const s=document.querySelector('select');s.value=s.options[1].value;s.dispatchEvent(new Event('change',{bubbles:true}));s.dispatchEvent(new Event('input',{bubbles:true}))})()`); await sleep(600); return ev(`document.querySelector('select').value`) }

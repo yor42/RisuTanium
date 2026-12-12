@@ -1,0 +1,1 @@
+(async()=>{document.querySelector("[data-testid=home-mode-rp]").click();await new Promise(r=>setTimeout(r,3000));return JSON.stringify({stats:__risuStageBench.store2PutStats(),btns:[...document.querySelectorAll("button")].filter(e=>e.getClientRects().length).map(e=>(e.textContent||"").trim().slice(0,25))})})()

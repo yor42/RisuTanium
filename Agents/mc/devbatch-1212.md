@@ -15,3 +15,15 @@
 - Tag: scope decision of the devbatch-1212 session. Date: 2026-12-12.
 
 **Decision.** `mock-openai.mjs` has no reported-usage field (blocks #1860), no `--drop-after-bytes` (blocks #296 DV2b) and no non-ASCII header (blocks #1899). This session changes no code or tool; lane A assigns the tooling ticket. The #1867 issue text refers to "mid-body flags below" that do not exist.
+
+### MC-11383 — device batch devbatch-1212 round 2 (2026-12-13): the #1859 persisted-absence row runs on a pre-field synthetic profile in a debug build, not on a real pre-S5 APK upgrade, 2026-12-13
+
+- Tag: scope decision of the devbatch-1212 session (no maintainer ask; lane A decides whether it suffices). Date: 2026-12-13. Related: MC-350, MC-10635.
+
+**Decision.** No pre-S5 APK exists to install first, so the row used an upstream-shape `.bin` restored into a debuggable build and read the one key `lastHomeMode` through `run-as`, absent before and present after a pill switch. The deviation is named in the findings and the issue comment.
+
+### MC-11384 — device batch devbatch-1212 round 2 (2026-12-13): a copied harness must be checked for the phone 1 defaults before a run, 2026-12-13
+
+- Tag: incident rule of the devbatch-1212 session. Date: 2026-12-13.
+
+**Rule.** A device-runner that copies an earlier harness greps it for `29f3cde9193f7ece` and the 627x port defaults and fixes its copy before the first call. B1 broke this (10 guard calls to a phone another session held; the findings list them). Briefs for later runs carry the check.

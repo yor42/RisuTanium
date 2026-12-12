@@ -1,0 +1,1 @@
+JSON.stringify({vis:document.visibilityState,stats:__risuStageBench.store2PutStats(),btns:[...document.querySelectorAll("button,input,textarea,[role=tab]")].filter(e=>e.getClientRects().length).slice(0,50).map(e=>e.tagName+":"+(e.type||"")+":"+(e.getAttribute("aria-label")||e.textContent||e.value||"").trim().replace(/\s+/g," ").slice(0,30))})

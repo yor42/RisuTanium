@@ -1,0 +1,145 @@
+{
+  "row": "DV-f4c",
+  "n": 2,
+  "hits": 2,
+  "hitPasses": 2,
+  "attempts": 4,
+  "outcomes": [
+    "MISS",
+    "MISS",
+    "HIT-PASS",
+    "HIT-PASS"
+  ],
+  "status": "PASS",
+  "elapsedMin": 3.0,
+  "details": [
+    {
+      "row": "DV-f4c",
+      "outcome": "MISS",
+      "landing": false,
+      "newKeyPresent": null,
+      "oldTargetExact": null,
+      "newKeyExact": true,
+      "tmpPresent": false,
+      "stageEmpty": true,
+      "stageStatus": {
+        "bytes": 0,
+        "command": "measure_stage_status",
+        "entries": 0,
+        "waitTimeouts": 0,
+        "waited": 0,
+        "waiters": 0
+      },
+      "waitersZeroWithin1s": null,
+      "pidBefore": "23370",
+      "pidAfter": "23837",
+      "pidChanged": true,
+      "marks": [
+        "183.302 meta {\"id\":\"a5d143b946c5ef39\",\"key\":\"modeldata/risu-1726-f-r6b1d69f3-f4c-a1-new\",\"oldKey\":null,\"bytes\":1048576,\"row\":\"c\",\"waitMs\":10000}",
+        "184.059 commit sent",
+        "252.169 waiters 1",
+        "2234.491 frame acked",
+        "2283.53 commit answered"
+      ],
+      "notes": [
+        "no CDP disconnect"
+      ],
+      "attemptTag": "f4c-a1"
+    },
+    {
+      "row": "DV-f4c",
+      "outcome": "MISS",
+      "landing": false,
+      "newKeyPresent": null,
+      "oldTargetExact": null,
+      "newKeyExact": true,
+      "tmpPresent": false,
+      "stageEmpty": true,
+      "stageStatus": {
+        "bytes": 0,
+        "command": "measure_stage_status",
+        "entries": 0,
+        "waitTimeouts": 0,
+        "waited": 0,
+        "waiters": 0
+      },
+      "waitersZeroWithin1s": null,
+      "pidBefore": "23837",
+      "pidAfter": "24288",
+      "pidChanged": true,
+      "marks": [
+        "198.235 meta {\"id\":\"fa7455899ca4fa47\",\"key\":\"modeldata/risu-1726-f-r6b1d69f3-f4c-a2-new\",\"oldKey\":null,\"bytes\":1048576,\"row\":\"c\",\"waitMs\":10000}",
+        "200.203 commit sent",
+        "268.114 waiters 1",
+        "2251.469 frame acked",
+        "2291.375 commit answered"
+      ],
+      "notes": [
+        "no CDP disconnect"
+      ],
+      "attemptTag": "f4c-a2"
+    },
+    {
+      "row": "DV-f4c",
+      "outcome": "HIT-PASS",
+      "landing": true,
+      "newKeyPresent": null,
+      "oldTargetExact": null,
+      "newKeyExact": true,
+      "tmpPresent": false,
+      "stageEmpty": true,
+      "stageStatus": {
+        "bytes": 0,
+        "command": "measure_stage_status",
+        "entries": 0,
+        "waitTimeouts": 0,
+        "waited": 0,
+        "waiters": 0
+      },
+      "waitersZeroWithin1s": null,
+      "pidBefore": "24288",
+      "pidAfter": "24592",
+      "pidChanged": true,
+      "marks": [
+        "169.076 meta {\"id\":\"84cafc760f3d809d\",\"key\":\"modeldata/risu-1726-f-r6b1d69f3-f4c-a3-new\",\"oldKey\":null,\"bytes\":1048576,\"row\":\"c\",\"waitMs\":10000}",
+        "170.58 commit sent",
+        "187.541 waiters 1",
+        "2226.953 frame acked",
+        "2265.989 commit answered"
+      ],
+      "notes": [],
+      "attemptTag": "f4c-a3"
+    },
+    {
+      "row": "DV-f4c",
+      "outcome": "HIT-PASS",
+      "landing": true,
+      "newKeyPresent": null,
+      "oldTargetExact": null,
+      "newKeyExact": true,
+      "tmpPresent": false,
+      "stageEmpty": true,
+      "stageStatus": {
+        "bytes": 0,
+        "command": "measure_stage_status",
+        "entries": 0,
+        "waitTimeouts": 0,
+        "waited": 0,
+        "waiters": 0
+      },
+      "waitersZeroWithin1s": null,
+      "pidBefore": "24592",
+      "pidAfter": "24887",
+      "pidChanged": true,
+      "marks": [
+        "183.103 meta {\"id\":\"23bdb5bc6ef5fb0a\",\"key\":\"modeldata/risu-1726-f-r6b1d69f3-f4c-a4-new\",\"oldKey\":null,\"bytes\":1048576,\"row\":\"c\",\"waitMs\":10000}",
+        "183.36 commit sent",
+        "196.263 waiters 1",
+        "2232.632 frame acked",
+        "2277.659 commit answered"
+      ],
+      "notes": [],
+      "attemptTag": "f4c-a4"
+    }
+  ]
+}

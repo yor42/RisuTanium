@@ -1,0 +1,26 @@
+별칭 이름: risu-test
+생성 날짜: 2026. 10. 22.
+항목 유형: PrivateKeyEntry
+인증서 체인 길이: 1
+인증서[1]:
+소유자: CN=risu-test
+발행자: CN=risu-test
+일련 번호: 14ca9edd6c29d42a
+적합한 시작 날짜: Thu Oct 22 21:21:41 KST 2026 종료 날짜: Mon Mar 09 21:21:41 KST 2054
+인증서 지문:
+	 SHA1: FC:40:B4:25:AF:E5:2A:F7:D7:8A:60:CF:29:35:8A:B1:D0:30:B1:B9
+	 SHA256: 69:C3:87:CD:7C:3F:BC:16:1F:55:51:22:8D:A6:04:9D:91:EF:04:4E:34:7C:97:2E:1A:84:A3:8B:69:A2:9A:AF
+서명 알고리즘 이름: SHA384withRSA
+주체 공용 키 알고리즘: 2048비트 RSA 키
+버전: 3
+
+확장: 
+
+#1: ObjectId: 2.5.29.14 Criticality=false
+SubjectKeyIdentifier [
+KeyIdentifier [
+0000: A5 8C 35 3B AF 8E 66 33   96 AD A4 B3 FD 27 35 D0  ..5;..f3.....'5.
+0010: C7 12 9D B4                                        ....
+]
+]
+

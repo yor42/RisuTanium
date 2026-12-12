@@ -1,0 +1,1 @@
+JSON.stringify({vis:document.visibilityState, btns:[...document.querySelectorAll('button,input,[role=radio],label')].filter(e=>e.getClientRects().length).slice(0,40).map(e=>e.tagName+':'+(e.type||'')+':'+(e.textContent||'').trim().slice(0,30)+':'+(e.checked??'')), title:document.title})

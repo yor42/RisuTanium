@@ -1,0 +1,32 @@
+send ok 161
+back ok 1225
+1761 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+2285 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+2819 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+3354 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+3888 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+4416 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+4947 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+5469 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+5994 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+6519 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+7053 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+7588 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+8120 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+8643 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+9174 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+9700 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+10236 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+10763 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+11297 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+11826 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+12356 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+12885 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+13419 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+13952 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+14474 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+15009 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+15547 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+16079 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+16599 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d
+17137 [] RisuTanium|RisuTanium|Tasks|Roleplay|Hybrid|Utility||Utility||What do you need d

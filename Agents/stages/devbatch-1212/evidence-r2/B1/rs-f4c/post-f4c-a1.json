@@ -1,0 +1,2 @@
+{"keys":[{"key":"modeldata/risu-1726-f-r6b1d69f3-f4c-a1-new","expect":"exact","present":true,"size":1048576,"sha":"047bf9edab507ea608b01e6fc0740c99728d1621fa84afde77c5d0aae258964c","error":null,"exact":true,"absentOk":false}],"tmp":[{"key":"modeldata/risu-write-a5d143b946c5ef39.tmp","present":false,"size":null}],"stageStatus":{"bytes":0,"command":"measure_stage_status","entries":0,"waitTimeouts":0,"waited":0,"waiters":0},"state":{"probe":"on","latched":false},"cleaned":[{"key":"modeldata/risu-1726-f-r6b1d69f3-f4c-a1-new","removed":true}]}
+

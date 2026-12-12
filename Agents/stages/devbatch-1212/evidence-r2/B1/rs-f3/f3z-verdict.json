@@ -1,0 +1,62 @@
+{
+ "row": "DV-f3",
+ "diagnostic": true,
+ "status": "PASS",
+ "a1": "NOT OBSERVED is never acceptance of A1; DV-f5 is the binding A1 row",
+ "landed": true,
+ "writeOk": true,
+ "dataExactAfterRestart": true,
+ "wrongBytes": false,
+ "observed": {
+  "hiddenAt": 1797089540316,
+  "shownAt": null,
+  "sleepMs": 1797089545218,
+  "wakeMs": 1797089553359,
+  "lifecycle": [
+   [
+    1797089540317,
+    "freeze"
+   ],
+   [
+    1797089548449,
+    "resume"
+   ]
+  ],
+  "visChanges": 1,
+  "postsTotal": 9,
+  "postsAtSleep": 9,
+  "postsWhileHidden": 0,
+  "acks": 9,
+  "commits": 9,
+  "answered": 9,
+  "longestGapMs": {
+   "posts": 101,
+   "acks": 79,
+   "commits": 101,
+   "answered": 78
+  },
+  "commitAnsweredBeforeAckOffsets": [],
+  "commitAnsweredWithNoAckOffsets": [],
+  "latchedAtEnd": false,
+  "stageStatusAfter": {
+   "bytes": 0,
+   "command": "measure_stage_status",
+   "entries": 0,
+   "waitTimeouts": 0,
+   "waited": 0,
+   "waiters": 0
+  }
+ },
+ "freeze": {
+  "freeze": {
+   "answer": "ok",
+   "error": null
+  },
+  "unfreeze": {
+   "answer": "ok",
+   "error": null
+  },
+  "verdict": "issued"
+ },
+ "notes": []
+}
