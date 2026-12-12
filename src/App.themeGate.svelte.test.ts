@@ -245,6 +245,9 @@ describe('the chat sheet is off wherever no shell is shown', () => {
     test('row 6: Welcome (first setup not done)', async () => {
         ;(DBState.db as { didFirstSetup: boolean }).didFirstSetup = false
         await showApp()
+        await vi.dynamicImportSettled()
+        await tick()
+        flushSync()
         const element = sheet()
         expect(stubCount('welcome').mounts).toBe(1)
         expect(shownScreen()).toBeNull()

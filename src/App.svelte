@@ -7,7 +7,8 @@
     import AlertInertScope from './lib/UI/GUI/AlertInertScope.svelte';
     import BootPackEscape from './lib/Others/BootPackEscape.svelte';
     import GridChars from './lib/Others/GridCatalog.svelte';
-    import WelcomeRisu from './lib/Others/WelcomeRisu.svelte';
+    import { loadWelcomeFlow as loadWelcomeFlowOnce } from './lib/Others/loadWelcomeFlow';
+    import { language } from './lang';
     import { installSettingsOrigin } from './ts/settingsShell/settingsOrigin';
     import { releaseSystemBarsAfterPaint } from './ts/gui/systemBars';
     import { studioOpen } from './ts/studio/studioOpen';
@@ -119,6 +120,7 @@
             throw error
         }
     }
+    const loadWelcomeFlow = () => loadWelcomeFlowOnce(() => import('./lib/Others/WelcomeRisu.svelte'))
     const loadSettings = lazySurface(() => import('./lib/SettingsShell/SettingsSurface.svelte'), () => settingsOpen.set(false))
     const loadCustomGUISettingMenu = lazySurface(() => import('./lib/Setting/Pages/CustomGUISettingMenu.svelte'), () => CustomGUISettingMenuStore.set(false))
     const loadRealmPopUp = lazySurface(() => import('./lib/UI/Realm/RealmPopUp.svelte'), () => showRealmInfoStore.set(null))
@@ -300,7 +302,14 @@
             <m.default />
         {:catch}{/await}
     {:else if !didFirstSetup}
-        <WelcomeRisu />
+        {#await loadWelcomeFlow() then Welcome}
+            <Welcome />
+        {:catch}
+            <!-- The failure is reported by loadWelcomeFlow; a reload is the retry, since a failed chunk URL may stay cached as failed. -->
+            <div class="flex h-full w-full items-center justify-center bg-bgcolor">
+                <button class="bg-darkbutton text-textcolor rounded-md px-4 py-2 hover:bg-selected" onclick={() => location.reload()}>{language.chatShellRetry}</button>
+            </div>
+        {/await}
     {:else}
         {#if $settingsOpen}
             {#await loadSettings() then m}
