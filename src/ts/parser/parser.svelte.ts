@@ -871,10 +871,10 @@ async function parseAdditionalAssets(data:string, char:simpleCharacterArgument|c
     })
 
     if(needsSourceAccess){
+        // No character selected (Home, Utility, Hybrid): there is no character image to show.
         const chara = getCurrentCharacter()
-        if(chara.image){}
         data = data.replace(/\uE9b4CHAR\uE9b4/g,
-            chara.image ? (await getFileSrc(chara.image)) : ''
+            chara?.image ? (await getFileSrc(chara.image)) : ''
         )
 
         data = data.replace(/\uE9b4USER\uE9b4/g,
