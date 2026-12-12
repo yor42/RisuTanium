@@ -12,6 +12,7 @@ vi.mock('../caughtErrors', () => ({ recordCaughtError }))
 
 import {
     createToastHost,
+    ANNOUNCEMENT_CLEAR_MS,
     DEFAULT_TOAST_CONFIG,
     NO_TOAST,
     resetToastHostForTests,
@@ -1071,5 +1072,44 @@ describe('announcements, reset and version', () => {
         flushSync()
         expect(grew()).toBe(true)
         stop()
+    })
+})
+
+describe('live region does not keep a finished announcement', () => {
+    test('LR1 a written announcement is emptied after ANNOUNCEMENT_CLEAR_MS and a new one still announces', () => {
+        const { clock, host } = setup()
+        host.post({ text: 'Saved' })
+        expect(host.polite.text).toBe('Saved')
+        clock.advance(ANNOUNCEMENT_CLEAR_MS - 1)
+        expect(host.polite.text).toBe('Saved')
+        clock.advance(1)
+        expect(host.polite.text).toBe('')
+        const seqAfterClear = host.polite.seq
+        host.post({ text: 'Later' })
+        expect(host.polite.text).toBe('Later')
+        expect(host.polite.seq).toBe(seqAfterClear + 1)
+    })
+
+    test('LR2 a later write restarts the wait and the assertive region clears on its own timer', () => {
+        const { clock, host } = setup()
+        host.post({ text: 'one' })
+        clock.advance(ANNOUNCEMENT_CLEAR_MS - 1)
+        host.post({ text: 'two' })
+        clock.advance(ANNOUNCEMENT_CLEAR_MS - 1)
+        expect(host.polite.text).toBe('two')
+        clock.advance(1)
+        expect(host.polite.text).toBe('')
+        host.post({ kind: 'error', text: 'Broke' })
+        expect(host.assertive.text).toBe('Broke')
+        clock.advance(ANNOUNCEMENT_CLEAR_MS)
+        expect(host.assertive.text).toBe('')
+    })
+
+    test('LR3 reset cancels the clear timers', () => {
+        const { clock, host } = setup()
+        host.post({ kind: 'error', text: 'Broke' })
+        host.post({ text: 'Saved' })
+        host.reset()
+        expect(clock.pending()).toBe(0)
     })
 })

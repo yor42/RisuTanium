@@ -31,6 +31,9 @@ export interface ToastConfig {
 /** Kept apart from `DEFAULT_TOAST_CONFIG` so that object keeps naming only the plain-toast settings. */
 export const DEFAULT_TASK_DONE_MS = 6000
 
+/** A written announcement is emptied from its live region after this long, so a finished text is never read out again. */
+export const ANNOUNCEMENT_CLEAR_MS = 10000
+
 export const DEFAULT_TOAST_CONFIG: Readonly<ToastConfig> = Object.freeze({
     maxVisible: 3,
     stickyCap: 2,
@@ -352,6 +355,20 @@ export function createToastHost(opts: { clock?: ToastClock, config?: Partial<Toa
     // Lets `reset` finish the promise of an `activate` whose run it abandons.
     const runResolvers = new Set<() => void>()
     const pendingAnnouncements: Record<Region, string[]> = { polite: [], assertive: [] }
+    const clearAnnouncement: Record<Region, (() => void) | null> = { polite: null, assertive: null }
+
+    /** Empties a region some time after its write; a later write restarts the wait. Same `seq`, so only the text changes. */
+    function scheduleAnnouncementClear(region: Region): void {
+        clearAnnouncement[region]?.()
+        clearAnnouncement[region] = clock.after(ANNOUNCEMENT_CLEAR_MS, () => {
+            clearAnnouncement[region] = null
+            if (region === 'polite') {
+                polite = { text: '', seq: politeSeq }
+            } else {
+                assertive = { text: '', seq: assertiveSeq }
+            }
+        })
+    }
 
     function toView(entry: Entry): ToastView {
         return {
@@ -391,11 +408,13 @@ export function createToastHost(opts: { clock?: ToastClock, config?: Partial<Toa
             politeSeq += 1
             polite = { text: pendingAnnouncements.polite.join('\n'), seq: politeSeq }
             pendingAnnouncements.polite = []
+            scheduleAnnouncementClear('polite')
         }
         if (pendingAnnouncements.assertive.length > 0) {
             assertiveSeq += 1
             assertive = { text: pendingAnnouncements.assertive.join('\n'), seq: assertiveSeq }
             pendingAnnouncements.assertive = []
+            scheduleAnnouncementClear('assertive')
         }
     }
 
@@ -1036,6 +1055,10 @@ export function createToastHost(opts: { clock?: ToastClock, config?: Partial<Toa
         hold = { hover: false, focus: false }
         pendingAnnouncements.polite = []
         pendingAnnouncements.assertive = []
+        for (const region of ['polite', 'assertive'] as const) {
+            clearAnnouncement[region]?.()
+            clearAnnouncement[region] = null
+        }
         politeSeq = 0
         assertiveSeq = 0
         polite = { text: '', seq: 0 }

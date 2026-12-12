@@ -10,6 +10,16 @@
     const lookups = useCharImageLookups();
 
     let box = $state();
+    // The leading entry of a `getEmotion` result is the style marker, never an image: the frame shows only with
+    // at least one image after it. The last settled answer stays until a newer one settles, so a swap never blinks the frame.
+    const emotion = $derived(getEmotion(DBState.db, $CharEmotion, 'plain', lookups));
+    let hasImage = $state(false);
+    $effect(() => {
+        const request = emotion;
+        let current = true;
+        request.then((result) => { if (current) hasImage = result.length > 1 }, () => { if (current) hasImage = false });
+        return () => { current = false };
+    });
     let isResizing = false;
     let initialWidth;
     let initialHeight;
@@ -86,9 +96,10 @@
     }
 </style>
 
+{#if hasImage}
 <div class="box bg-darkbg/70" bind:this="{box}" style="width: {$ViewBoxsize.width}px; height: {$ViewBoxsize.height}px;">
     <!-- Your content here -->
-    <TransitionImage classType='risu' src={getEmotion(DBState.db, $CharEmotion, 'plain', lookups)}/>
+    <TransitionImage classType='risu' src={emotion}/>
     <div role="button" tabindex="0"
       class="resize-handle"
       onmousedown={handleStart}
@@ -97,3 +108,4 @@
       ontouchend={handleEnd}
     ></div>
 </div>
+{/if}
