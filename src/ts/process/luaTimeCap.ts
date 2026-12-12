@@ -52,8 +52,10 @@ function callbackContextAddresses(global: object): number[] {
  * passed inside one stretch, every non-main Lua state raises the stop error at its next firing; the
  * main state is never raised on, because an error there outside a protected call would abort the
  * wasm module. The hook never closes anything: the owner discards the engine after the stop settles.
+ * `onTripSync` runs synchronously inside the hook at the trip, once per cap, whether or not a run is armed
+ * and before any microtask; it must only record state: no close and no Lua call. `onTrip` runs in a microtask.
  */
-export function installLuaTimeCap(engine: LuaEngine, options: { onTrip: () => void }): LuaTimeCap {
+export function installLuaTimeCap(engine: LuaEngine, options: { onTrip: () => void, onTripSync?: () => void }): LuaTimeCap {
     const global = engine.global
     const lua = global.lua
     const globalAddress = global.address
@@ -82,6 +84,9 @@ export function installLuaTimeCap(engine: LuaEngine, options: { onTrip: () => vo
         }
         if (!tripped && now - start > LUA_CALL_BUDGET_MS) {
             tripped = true
+            if (options.onTripSync) {
+                callListener(options.onTripSync)
+            }
             if (slot) {
                 callListener(slot)
             }

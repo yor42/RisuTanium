@@ -5,6 +5,7 @@ import { resolve } from 'node:path'
 import type { LuaEngine } from 'wasmoon'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { language } from '../../lang'
+import { LUA_CALL_BUDGET_MS } from './luaTimeCap'
 
 vi.mock('../parser/parser.svelte', () => ({
   hasher: vi.fn(),
@@ -61,15 +62,38 @@ const rig = vi.hoisted(() => ({
   events: [] as string[],
   closedCalls: { resumes: 0, removes: 0 },
   clock: { ms: 0 },
+  // Factories built since the test began.
+  factories: 0,
+  // Fake-clock cost of one `risuChatParser` call; Lua's `cbs` reaches it.
+  costMs: 0.1,
+  // Holds the next `createEngine` after it built its engine; `createGateReached` counts the held calls.
+  createGate: null as Promise<void> | null,
+  createGateReached: 0,
+  // Called once, synchronously, by the first parser call that moves the clock past the budget.
+  onCross: null as (() => void) | null,
+  // One entry per `__rigGate()` call from Lua, in call order, across engines.
+  gates: [] as { resolve: (value: string) => void }[],
 }))
 
 vi.mock('wasmoon', async (importOriginal) => {
   const wasmoon = await importOriginal<typeof import('wasmoon')>()
   class RecordingLuaFactory extends wasmoon.LuaFactory {
+    constructor(...args: ConstructorParameters<typeof wasmoon.LuaFactory>) {
+      super(...args)
+      rig.factories++
+    }
+
     async createEngine(...args: Parameters<InstanceType<typeof wasmoon.LuaFactory>['createEngine']>) {
       const engine = await super.createEngine(...args)
       rig.engines.push(engine)
       const global = engine.global
+      // `__rigGate()` hands Lua a native promise that the test settles; `__rigGateValue()` reads the value
+      // this engine's last gate settled with, for a top-level `coroutine.yield` that resumes without arguments.
+      let lastGateValue: string | undefined
+      global.set('__rigGate', () => new Promise<string>((settle) => {
+        rig.gates.push({ resolve: (value: string) => { lastGateValue = value; settle(value) } })
+      }))
+      global.set('__rigGateValue', () => lastGateValue)
       // Counters increment before the delegate runs: a call on a closed state can trap inside the delegate.
       const newThread = global.newThread.bind(global)
       global.newThread = () => {
@@ -96,6 +120,12 @@ vi.mock('wasmoon', async (importOriginal) => {
       module.removeFunction = (pointer: number) => {
         rig.events.push('remove')
         return removeFunction(pointer)
+      }
+      const gate = rig.createGate
+      if (gate) {
+        rig.createGate = null
+        rig.createGateReached++
+        await gate
       }
       return engine
     }
@@ -124,6 +154,12 @@ beforeEach(async () => {
   rig.closedCalls.resumes = 0
   rig.closedCalls.removes = 0
   rig.clock.ms = 0
+  rig.factories = 0
+  rig.costMs = 0.1
+  rig.createGate = null
+  rig.createGateReached = 0
+  rig.onCross = null
+  rig.gates.length = 0
   unhandled = []
   vi.stubGlobal('fetch', vi.fn(async () => new Response(jsonLua, { status: 200 })))
   vi.spyOn(performance, 'now').mockImplementation(() => rig.clock.ms)
@@ -140,7 +176,12 @@ beforeEach(async () => {
   risuChatParser = (await import('../parser/parser.svelte')).risuChatParser
   vi.mocked(risuChatParser).mockReset()
   vi.mocked(risuChatParser).mockImplementation(((value: string) => {
-    rig.clock.ms += 0.1
+    rig.clock.ms += rig.costMs
+    if (rig.onCross && rig.clock.ms > LUA_CALL_BUDGET_MS) {
+      const crossed = rig.onCross
+      rig.onCross = null
+      crossed()
+    }
     if (value === 'jump') {
       setTimeout(() => { rig.clock.ms += 600000 }, 0)
     }
@@ -161,6 +202,7 @@ const BOB = { type: 'character', name: 'Bob' }
 
 interface RunOptions {
   char?: object
+  chat?: object
   data?: string
   setVar?: (key: string, value: string) => boolean | void
 }
@@ -168,7 +210,7 @@ interface RunOptions {
 function run(mode: string, code: string, options: RunOptions = {}) {
   return scriptings.runScripted(code, {
     char: (options.char ?? ALICE) as never,
-    chat: { message: [] } as never,
+    chat: (options.chat ?? { message: [] }) as never,
     setVar: options.setVar ?? (() => false),
     getVar: () => 'null',
     mode,
@@ -177,6 +219,38 @@ function run(mode: string, code: string, options: RunOptions = {}) {
 }
 
 const pause = (ms: number) => new Promise((res) => setTimeout(res, ms))
+
+// Polls with macrotasks until the condition holds.
+async function until(cond: () => boolean, ms = 10000): Promise<void> {
+  const deadline = Date.now() + ms
+  while (!cond()) {
+    if (Date.now() > deadline) {
+      throw new Error('until: condition not met in time')
+    }
+    await pause(2)
+  }
+}
+
+interface Deferred {
+  promise: Promise<string>
+  resolve: (value: string) => void
+}
+
+function deferred(): Deferred {
+  let resolve: (value: string) => void = () => undefined
+  const promise = new Promise<string>((res) => { resolve = res })
+  return { promise, resolve }
+}
+
+function parserCalls(): number {
+  return vi.mocked(risuChatParser).mock.calls.length
+}
+
+// One trip of `RW` is about 50,001 parser calls; two trips would pass 100,000.
+const ONE_TRIP_CALLS = 75000
+
+const trigger = (code: string) => ({ effect: [{ type: 'triggerlua', code }] })
+const charWith = (...codes: string[]) => ({ type: 'character', name: 'Alice', triggerscript: codes.map(trigger) })
 
 function toastTexts(): string[] {
   return vi.mocked(alertToast).mock.calls.map((call) => String(call[0]))
@@ -215,7 +289,7 @@ describe('a trip ends the call, not the send', () => {
     expect(unhandled).toEqual([])
   })
 
-  test('T-3 a runaway chunk stops: the run resolves and the next call rebuilds', async () => {
+  test('T-3 a runaway chunk stops: the run resolves and the next call of the same code is skipped', async () => {
     const code = `${RW} function onInput(id) return 'ok' end -- T-3`
     const result = await run('input', code)
     expect(result.res).toBeUndefined()
@@ -225,7 +299,9 @@ describe('a trip ends the call, not the send', () => {
     expect(rig.engines[0].global.isClosed()).toBe(true)
     const again = await run('input', code)
     expect(again.res).toBeUndefined()
-    expect(rig.engines.length).toBe(2)
+    expect(rig.engines.length).toBe(1)
+    await pause(0)
+    expectOneStopNotice('Alice')
   })
 
   test('T-4 a runaway inside the script\'s own pcall stops', async () => {
@@ -304,23 +380,23 @@ describe('edit and display modes follow the same rule', () => {
 })
 
 describe('an engine that tripped outside a run', () => {
-  test('T-10 a stray trip names its builder and the next run gets a new engine', async () => {
+  test('T-10 a stray trip names its builder, switches its code off, and an edited text gets a new engine', async () => {
     const code = `function onInput(id)
       sleep(id, 200):next(function() ${RW} end):catch(function() end)
       return 'ok' end -- T-10`
     expect((await run('input', code, { char: ALICE })).res).toBe('ok')
     await pause(600)
     expect(toastTexts()).toEqual([language.luaTriggerStopped('Alice')])
-    expect((await run('input', code, { char: BOB })).res).toBe('ok')
-    expect(rig.engines.length).toBe(2)
+    expect((await run('input', code, { char: BOB })).res).toBeUndefined()
+    expect(rig.engines.length).toBe(1)
     expect(rig.engines[0].global.isClosed()).toBe(true)
     await pause(600)
-    expect(toastTexts()).toEqual([language.luaTriggerStopped('Alice'), language.luaTriggerStopped('Bob')])
-    expect((await run('input', code, { char: BOB })).res).toBe('ok')
-    expect(rig.engines.length).toBe(3)
-    // The third run's own stray trip lands inside this test, not in the next one.
+    expect(toastTexts()).toEqual([language.luaTriggerStopped('Alice')])
+    expect((await run('input', `${code} v2`, { char: BOB })).res).toBe('ok')
+    expect(rig.engines.length).toBe(2)
+    // The edited text's own stray trip lands inside this test, not in the next one.
     await pause(600)
-    expect(toastTexts().length).toBe(3)
+    expect(toastTexts()).toEqual([language.luaTriggerStopped('Alice'), language.luaTriggerStopped('Bob')])
     expect(unhandled).toEqual([])
   })
 })
@@ -354,15 +430,15 @@ describe('the notice and the retry rule', () => {
     expectOneStopNotice('')
   })
 
-  test('T-14 every call is retried and trips again', async () => {
+  test('T-14 a handler-tripped code is skipped: one trip, one notice', async () => {
     const code = `function onInput(id) ${RW} return 'finished' end -- T-14`
     const first = await run('input', code)
     const second = await run('input', code)
     expect(first.res).toBeUndefined()
     expect(second.res).toBeUndefined()
     await pause(0)
-    expect(toastTexts().length).toBe(2)
-    expect(rig.engines.length).toBe(2)
+    expectOneStopNotice('Alice')
+    expect(rig.engines.length).toBe(1)
   })
 })
 
@@ -375,7 +451,7 @@ describe('a script that swallows the stop is still stopped', () => {
     await pause(0)
     expectOneStopNotice('Alice')
     await run('input', code)
-    expect(rig.engines.length).toBe(2)
+    expect(rig.engines.length).toBe(1)
   })
 
   test('T-15b edit listener', async () => {
@@ -459,5 +535,260 @@ describe('a sibling runaway while the chunk awaits an ungated async API', () => 
     expect(result.res).toBeUndefined()
     expect(rig.engines[0].global.isClosed()).toBe(true)
     expect(rig.closedCalls).toEqual({ resumes: 0, removes: 0 })
+  })
+})
+
+describe('a tripped code stays off until its text changes', () => {
+  test('T-B1 after a chunk trip no mode builds an engine, runs Lua or posts a notice', async () => {
+    const code = `${RW} function onInput(id) return 'ok' end
+      listenEdit('editDisplay', function(id, v) return 'EDITED' end) -- T-B1`
+    expect((await run('input', code)).res).toBeUndefined()
+    await pause(0)
+    expectOneStopNotice('Alice')
+    const calls = parserCalls()
+    const editModes = ['editInput', 'editRequest', 'editOutput', 'editDisplay', 'editDisplay', 'editDisplay']
+    for (const [index, mode] of editModes.entries()) {
+      expect((await run(mode, code, { data: `d${index}` })).res).toBe(`d${index}`)
+    }
+    expect((await run('output', code)).res).toBeUndefined()
+    expect((await run('start', code)).res).toBeUndefined()
+    await pause(0)
+    expect(rig.engines.length).toBe(1)
+    expectOneStopNotice('Alice')
+    expect(parserCalls()).toBe(calls)
+  })
+
+  const MODES = ['input', 'output', 'start', 'onButtonClick', 'onFormSubmit', 'editInput', 'editOutput', 'editRequest', 'editDisplay', 'someManualName']
+
+  test.each(MODES)('T-B2 %s: a skipped call returns what a script without the handler returns', async (mode) => {
+    const plain = 'local x = 1 -- T-B2 plain'
+    const tripped = `${RW} function onInput(id) return 'ok' end -- T-B2 tripped`
+    const options = { data: mode.startsWith('edit') ? 'payload' : undefined }
+    const expected = await run(mode, plain, options)
+    await run(mode === 'start' ? 'input' : 'start', tripped)
+    const skipped = await run(mode, tripped, options)
+    expect(skipped).toEqual(expected)
+    expect(skipped.stopSending).toBe(false)
+  })
+
+  test('T-B2 an edit mode without data returns the empty string, as a script without the handler does', async () => {
+    const tripped = `${RW} -- T-B2 undefined data`
+    expect((await run('editInput', 'local x = 1 -- T-B2 undefined plain')).res).toBe('')
+    await run('start', tripped)
+    expect((await run('editInput', tripped)).res).toBe('')
+  })
+
+  test('T-B3 the skip holds for another character and another chat', async () => {
+    const code = `${RW} function onInput(id) return 'ok' end function onOutput(id) return 'ok' end -- T-B3`
+    await run('input', code, { char: ALICE })
+    const otherChat = { message: [], id: 'other' }
+    expect((await run('input', code, { char: BOB, chat: otherChat })).res).toBeUndefined()
+    expect((await run('output', code, { char: BOB, chat: otherChat })).res).toBeUndefined()
+    await pause(0)
+    expect(rig.engines.length).toBe(1)
+    expectOneStopNotice('Alice')
+  })
+
+  test('T-B4 a changed text runs again and trips with its own notice (compatibility guard, passes before and after)', async () => {
+    const code = `${RW} function onInput(id) return 'ok' end -- T-B4`
+    await run('input', code)
+    await run('input', `${code} `)
+    await pause(0)
+    expect(rig.engines.length).toBe(2)
+    expect(toastTexts().length).toBe(2)
+  })
+
+  test('T-B5 an idle release keeps the record and a skip builds no factory and leaves the counter balanced', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldClearNativeTimers: true })
+    const flush = () => new Promise<void>((res) => setImmediate(res))
+    const IDLE = 300000
+    const tripped = `${RW} function onInput(id) return 'ok' end -- T-B5 X`
+    const fine = "function onOutput(id) return 'ok' end -- T-B5 Y"
+    await run('input', tripped)
+    await flush()
+    expect((await run('output', fine)).res).toBe('ok')
+    expect(rig.engines.length).toBe(2)
+    expect((await run('editDisplay', tripped, { data: 'd' })).res).toBe('d')
+    expect(rig.engines.length).toBe(2)
+    expect(rig.factories).toBe(1)
+    vi.advanceTimersByTime(IDLE + 1)
+    expect(rig.engines[1].global.isClosed()).toBe(true)
+    expect((await run('input', tripped)).res).toBeUndefined()
+    await flush()
+    expect(rig.factories).toBe(1)
+    expect(rig.engines.length).toBe(2)
+    expectOneStopNotice('Alice')
+  })
+
+  test('T-B6 a cached engine of a tripped code is closed by the next call of its mode, which is skipped', async () => {
+    const code = `${RW} function onOutput(id) return 'ok' end function onInput(id) return 'in' end -- T-B6`
+    rig.costMs = 0
+    expect((await run('output', code)).res).toBe('ok')
+    expect(rig.engines[0].global.isClosed()).toBe(false)
+    rig.costMs = 0.1
+    expect((await run('input', code)).res).toBeUndefined()
+    await pause(0)
+    expect((await run('output', code)).res).toBeUndefined()
+    expect(rig.engines[0].global.isClosed()).toBe(true)
+    expectOneStopNotice('Alice')
+  })
+
+  test('T-B7 a skip inserts no state and evicts no other engine', async () => {
+    const floor = scriptings.LUA_ENGINES_PER_MODE_FLOOR
+    for (let k = 0; k < floor; k++) {
+      expect((await run('output', `function onOutput(id) return 'ok' end -- T-B7 ${k}`)).res).toBe('ok')
+    }
+    const tripped = `${RW} function onInput(id) return 'ok' end -- T-B7 X`
+    await run('input', tripped)
+    await run('output', tripped)
+    for (let k = 0; k < floor; k++) {
+      expect(rig.engines[k].global.isClosed()).toBe(false)
+    }
+  })
+
+  test('T-B8 a handler trip switches the code off in every mode', async () => {
+    const code = `function onInput(id) ${RW} end function onOutput(id) return 'ok' end -- T-B8`
+    expect((await run('input', code)).res).toBeUndefined()
+    expect((await run('output', code)).res).toBeUndefined()
+    expect((await run('input', code)).res).toBeUndefined()
+    await pause(0)
+    expectOneStopNotice('Alice')
+    expect(rig.engines.length).toBe(1)
+  })
+
+  test('T-B9 a chunk error that is not a trip still rejects in every mode and records nothing (compatibility guard, passes before and after)', async () => {
+    const code = "error('boom') -- T-B9"
+    await expect(run('input', code)).rejects.toThrow('boom')
+    await expect(run('output', code)).rejects.toThrow('boom')
+    await pause(0)
+    expect(toastTexts()).toEqual([])
+  })
+
+  test('T-B10 a skipped script leaves the other scripts of the trigger list in order and unchanged', async () => {
+    const x = `listenEdit('editDisplay', function(id, v) ${RW} return v end) -- T-B10 X`
+    const y = "listenEdit('editDisplay', function(id, v) return v .. '+Y' end) -- T-B10 Y"
+    await run('editDisplay', x, { data: 'base' })
+    expect(await scriptings.runLuaEditTrigger(charWith(x, y) as never, 'editdisplay', 'base')).toBe('base+Y')
+    expect(await scriptings.runLuaEditTrigger(charWith(y, x) as never, 'editdisplay', 'base')).toBe('base+Y')
+    await pause(0)
+    expectOneStopNotice('Alice')
+    expect(rig.engines.length).toBe(2)
+  })
+
+  test('T-B11 a later trip of an engine that was built before the record posts no second notice', async () => {
+    const code = `function onOutput(id) sleep(id, 200):next(function() ${RW} end):catch(function() end) return 'ok' end
+      function onInput(id) ${RW} end -- T-B11`
+    expect((await run('output', code)).res).toBe('ok')
+    await run('input', code)
+    await pause(600)
+    expectOneStopNotice('Alice')
+    expect(unhandled).toEqual([])
+  })
+
+  test('T-B12 a runaway edit listener costs one trip, not one per rendered message', async () => {
+    const code = `listenEdit('editDisplay', function(id, v) ${RW} return v end) -- T-B12`
+    for (let k = 0; k < 4; k++) {
+      expect(await scriptings.runLuaEditTrigger(charWith(code) as never, 'editdisplay', `msg${k}`)).toBe(`msg${k}`)
+    }
+    await pause(0)
+    expectOneStopNotice('Alice')
+    expect(rig.engines.length).toBe(1)
+  })
+
+  test('T-B13 a stray trip of a chunk-scheduled continuation records the code', async () => {
+    vi.mocked(hasher).mockImplementation(() => new Promise((res) => setTimeout(() => res('h' as never), 200)) as never)
+    const code = `hash('', 'x'):next(function() ${RW} end):catch(function() end)
+      function onInput(id) return 'ok' end -- T-B13`
+    expect((await run('input', code)).res).toBe('ok')
+    await pause(600)
+    expectOneStopNotice('Alice')
+    expect((await run('editDisplay', code, { data: 'd' })).res).toBe('d')
+    expect(rig.engines.length).toBe(1)
+    expect((await run('input', code)).res).toBeUndefined()
+    expect(rig.engines[0].global.isClosed()).toBe(true)
+    await pause(600)
+    expectOneStopNotice('Alice')
+    expect(unhandled).toEqual([])
+  })
+})
+
+describe('concurrent first trips of one code cost one trip', () => {
+  test('T-C1 a second call queued on the same mode is skipped', async () => {
+    const code = `${RW} function onInput(id) return 'ok' end -- T-C1`
+    const results = await Promise.all([run('input', code), run('input', code)])
+    expect(results.map((result) => result.res)).toEqual([undefined, undefined])
+    await pause(0)
+    expect(rig.engines.length).toBe(1)
+    expectOneStopNotice('Alice')
+    expect(parserCalls()).toBeLessThan(ONE_TRIP_CALLS)
+  })
+
+  test('T-C2 a call of another mode held in createEngine is skipped when it resumes', async () => {
+    const code = `${RW} function onInput(id) return 'ok' end -- T-C2`
+    let open: () => void = () => undefined
+    rig.createGate = new Promise<void>((res) => { open = res })
+    const held = run('editDisplay', code, { data: 'd' })
+    await until(() => rig.createGateReached === 1)
+    await run('input', code)
+    const afterFirstTrip = parserCalls()
+    open()
+    expect((await held).res).toBe('d')
+    expect(parserCalls()).toBe(afterFirstTrip)
+    expect(rig.engines[0].global.isClosed()).toBe(true)
+    await pause(0)
+    expectOneStopNotice('Alice')
+  })
+
+  const gated = (tail: string, tag: string) =>
+    `local h = coroutine.yield(__rigGate()) or __rigGateValue() if h == 'loop' then ${RW} end ${tail} -- ${tag}`
+
+  test('T-C3 a call of another mode suspended in its chunk stops when the first trip lands', async () => {
+    const deferreds: Deferred[] = []
+    vi.mocked(hasher).mockImplementation(() => { const d = deferred(); deferreds.push(d); return d.promise as never })
+    const code = `local h = hash('', 'x'):await() if h == 'loop' then ${RW} end function onInput(id) return 'ok' end -- T-C3`
+    const suspended = run('output', code)
+    await until(() => deferreds.length === 1)
+    const first = run('input', code)
+    await until(() => deferreds.length === 2)
+    rig.onCross = () => deferreds[0].resolve('loop')
+    deferreds[1].resolve('loop')
+    expect((await first).res).toBeUndefined()
+    expect((await suspended).res).toBeUndefined()
+    await pause(0)
+    expectOneStopNotice('Alice')
+    expect(parserCalls()).toBeLessThan(ONE_TRIP_CALLS)
+    expect(rig.engines[0].global.isClosed()).toBe(true)
+    expect(rig.closedCalls).toEqual({ resumes: 0, removes: 0 })
+    expect(unhandled).toEqual([])
+  })
+
+  test('T-C3b a one-hop wake queued inside the tripping stretch still stops', async () => {
+    const code = gated("function onInput(id) return 'ok' end", 'T-C3b')
+    const suspended = run('output', code)
+    await until(() => rig.gates.length === 1)
+    const first = run('input', code)
+    await until(() => rig.gates.length === 2)
+    rig.onCross = () => rig.gates[0].resolve('loop')
+    rig.gates[1].resolve('loop')
+    expect((await first).res).toBeUndefined()
+    expect((await suspended).res).toBeUndefined()
+    await pause(0)
+    expectOneStopNotice('Alice')
+    expect(parserCalls()).toBeLessThan(ONE_TRIP_CALLS)
+    expect(rig.closedCalls).toEqual({ resumes: 0, removes: 0 })
+  })
+
+  test('T-C4 a call whose chunk just ended is stopped before its handler runs', async () => {
+    const code = gated("function onInput(id) return 'ok' end function onOutput(id) return 'ok' end", 'T-C4')
+    const finishing = run('output', code)
+    await until(() => rig.gates.length === 1)
+    const first = run('input', code)
+    await until(() => rig.gates.length === 2)
+    rig.gates[0].resolve('fine')
+    rig.gates[1].resolve('loop')
+    expect((await first).res).toBeUndefined()
+    expect((await finishing).res).toBeUndefined()
+    await pause(0)
+    expectOneStopNotice('Alice')
   })
 })

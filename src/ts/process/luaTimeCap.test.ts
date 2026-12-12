@@ -273,6 +273,47 @@ describe('lifecycle', () => {
     discard(built)
   })
 
+  test('U-14 the sync callback runs once, inside the hook, before any microtask, whether or not a run is armed', async () => {
+    const engine = await factory.createEngine({ injectObjects: true, enableProxy: false })
+    const order: string[] = []
+    let microtaskRan = false
+    let microtaskRanAtTrip: boolean | undefined
+    const onTrip = vi.fn()
+    const onTripSync = vi.fn(() => { order.push('sync'); microtaskRanAtTrip = microtaskRan })
+    const cap = installLuaTimeCap(engine, { onTrip, onTripSync })
+    engine.global.set('cbs', () => { clockMs += 0.1 })
+    cap.tripSignal.catch(() => order.push('signal'))
+    cap.armRun(() => { order.push('slot') })
+    await engine.doString(`function onInput(id) local f = ${RW} f() end`)
+    const func = engine.global.get('onInput')
+    queueMicrotask(() => { microtaskRan = true })
+    await expect(settleLuaCall(cap, () => func('id'))).rejects.toThrow(LUA_STOP_MESSAGE)
+    expect(onTripSync).toHaveBeenCalledTimes(1)
+    expect(microtaskRanAtTrip).toBe(false)
+    expect(order.indexOf('sync')).toBeGreaterThanOrEqual(0)
+    expect(order.indexOf('slot')).toBeGreaterThanOrEqual(0)
+    expect(order.indexOf('sync')).toBeLessThan(order.indexOf('signal'))
+    expect(order.indexOf('slot')).toBeLessThan(order.indexOf('signal'))
+    await drain()
+    expect(onTrip).toHaveBeenCalledTimes(1)
+    // A second runaway on the cap that already tripped does not call it again.
+    await expect(settleLuaCall(cap, () => func('id'))).rejects.toThrow(LUA_STOP_MESSAGE)
+    expect(onTripSync).toHaveBeenCalledTimes(1)
+    discard({ engine, cap, onTrip, marks: [] })
+  })
+
+  test('U-14b the sync callback runs at a trip with no run armed', async () => {
+    const engine = await factory.createEngine({ injectObjects: true, enableProxy: false })
+    const onTripSync = vi.fn()
+    const cap = installLuaTimeCap(engine, { onTrip: vi.fn(), onTripSync })
+    engine.global.set('cbs', () => { clockMs += 0.1 })
+    await engine.doString(`function onInput(id) local f = ${RW} f() end`)
+    const func = engine.global.get('onInput')
+    await expect(settleLuaCall(cap, () => func('id'))).rejects.toThrow(LUA_STOP_MESSAGE)
+    expect(onTripSync).toHaveBeenCalledTimes(1)
+    discard({ engine, cap, onTrip: vi.fn(), marks: [] })
+  })
+
   test('the budget is the plan value', () => {
     expect(LUA_CALL_BUDGET_MS).toBe(5000)
   })
