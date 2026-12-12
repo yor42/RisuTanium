@@ -543,7 +543,7 @@ object ExitRecordFormat {
         .append(
           when (s.k) {
             STALL_KIND_UNRESPONSIVE -> "unresponsive"
-            STALL_KIND_RESPONSIVE -> "responsive again, ${s.n} reports"
+            STALL_KIND_RESPONSIVE -> "responsive again, ${s.n} ${if (s.n == 1) "report" else "reports"}"
             else -> "kind${s.k}"
           }
         ).append('\n')

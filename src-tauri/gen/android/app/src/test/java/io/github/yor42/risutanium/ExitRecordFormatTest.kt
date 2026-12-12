@@ -423,6 +423,16 @@ class ExitRecordFormatTest {
   }
 
   @Test
+  fun aResponsiveStallLineSaysOneReportInTheSingularAndAnyOtherCountInThePlural() {
+    fun lineFor(n: Int) = ExitRecordFormat.render(
+      header, utc, snapshot(stalls = listOf(ExitStall(1_000L, 1L, 2, 1, n))), ExitsStatus.Ok()
+    )
+    assertTrue(lineFor(1).contains("p=2 responsive again, 1 report\n"))
+    assertTrue(lineFor(0).contains("p=2 responsive again, 0 reports\n"))
+    assertTrue(lineFor(2).contains("p=2 responsive again, 2 reports\n"))
+  }
+
+  @Test
   fun theStallSectionSitsBetweenTheLossesAndTheMarks() {
     val text = ExitRecordFormat.render(header, utc, snapshot(), ExitsStatus.Ok())
     val losses = text.indexOf("losses (0):")

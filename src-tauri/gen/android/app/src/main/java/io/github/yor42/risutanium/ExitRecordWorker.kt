@@ -5,8 +5,8 @@ import java.util.concurrent.Executor
 
 // Runs the exit record's entry points and contains everything they throw: no method here throws,
 // and no Throwable reaches the caller's thread or the executor's uncaught-exception handler. A
-// failure of the sink (the store) is final for the process: the record is FAILED, later marks and
-// losses are dropped, and the view says so instead of going blank. A failure of the OS exit-list
+// failure of the sink (the store) is final for the process: the record is FAILED, later marks,
+// losses and stalls are dropped, and the view says so instead of going blank. A failure of the OS exit-list
 // fetch is only a note; the store stays usable. Plain JVM, so the containment is testable.
 class ExitRecordWorker(
   private val executor: Executor,

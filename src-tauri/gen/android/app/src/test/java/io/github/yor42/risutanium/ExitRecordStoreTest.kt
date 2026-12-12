@@ -56,7 +56,7 @@ class ExitRecordStoreTest {
 
   private fun stall(store: ExitRecordSink, i: Int) = store.appendStall(StallInput(i * 1_000L, i.toLong(), 0, 1))
 
-  private fun row(t: Long, pid: Int = 1) =ExitRow(t, pid, 3, 0, 100, "proc", "desc")
+  private fun row(t: Long, pid: Int = 1) = ExitRow(t, pid, 3, 0, 100, "proc", "desc")
 
   private fun lineCount(name: String): Int = file(name).readBytes().count { it == '\n'.code.toByte() } - 1
 
@@ -729,7 +729,7 @@ class ExitRecordStoreTest {
   }
 
   @Test
-  fun theStallRingKeepsAtMostTwentyLinesNewestFirstAcrossProcesses() {
+  fun theStallRingKeepsExactlyTheNewestTwentyLinesAcrossProcessesAndTheViewListsThemNewestFirst() {
     val a = store()
     repeat(15) { stall(a, it + 1) }
     val ordinalA = a.snapshot().p
@@ -738,13 +738,34 @@ class ExitRecordStoreTest {
     assertEquals(ordinalA + 1, ordinalB)
     repeat(15) { stall(b, it + 16) }
 
-    val snap = nextProcess().snapshot()
-    assertTrue(snap.stalls.size <= STALLS_CAP)
-    val kept = snap.stalls.map { it.e }.toSet()
-    assertTrue(kept.containsAll((21L..30L).toList()))
-    assertFalse(kept.contains(1L))
+    val c = nextProcess()
+    val snap = c.snapshot()
+    assertEquals(STALLS_CAP, snap.stalls.size)
+    assertEquals((11L..30L).toSet(), snap.stalls.map { it.e }.toSet())
     assertTrue(snap.stalls.filter { it.e > 15L }.all { it.p == ordinalB })
     assertTrue(snap.stalls.filter { it.e <= 15L }.all { it.p == ordinalA })
+    val text = ExitRecordFormat.render("HEAD", utc, snap, ExitsStatus.Ok())
+    assertTrue(text, text.contains("renderer unresponsive (20):"))
+    val at = listOf(30, 21, 11).map { text.indexOf("1970-01-01T00:00:$it.000Z p=") }
+    assertTrue(text, at[0] >= 0 && at[1] > at[0] && at[2] > at[1])
+  }
+
+  @Test
+  fun aDamagedLineInThePreviousStallSegmentIsCountedAndItsNeighboursAreKept() {
+    val a = store()
+    repeat(15) { stall(a, it + 1) }
+    assertTrue(file("stalls.prev").exists())
+    a.close()
+    val bytes = file("stalls.prev").readBytes()
+    val newlines = bytes.indices.filter { bytes[it] == '\n'.code.toByte() }
+    val at = newlines[2] - 1
+    bytes[at] = (bytes[at].toInt() xor 1).toByte()
+    file("stalls.prev").writeBytes(bytes)
+
+    val snap = nextProcess().snapshot()
+    assertEquals(1, snap.damaged["stalls"])
+    assertEquals(14, snap.stalls.size)
+    assertFalse(snap.stalls.map { it.e }.contains(2L))
   }
 
   @Test
