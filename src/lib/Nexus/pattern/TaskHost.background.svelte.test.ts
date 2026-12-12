@@ -301,11 +301,12 @@ describe('the end of a backgrounded task', () => {
         await background()
         void handle.finish({ headline: 'Imported 1', skipped: [{ name: 'a', reason: 'x' }] })
         flushSync()
+        // Read before time passes: a written announcement is emptied from its live region after a while.
+        expect(host.polite.text).toBe(`Imported 1. ${language.patternTaskSkippedTitle(1)}`)
         advance(60_000)
         expect(toasts()).toHaveLength(1)
         expect(toasts()[0].hasAttribute('data-stays')).toBe(true)
         expect(toasts()[0].querySelector('[data-part="task-toast-badge"]')).not.toBeNull()
-        expect(host.polite.text).toBe(`Imported 1. ${language.patternTaskSkippedTitle(1)}`)
 
         const failing = openTask()
         await background()
