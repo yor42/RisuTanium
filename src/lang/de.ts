@@ -925,7 +925,7 @@ export const languageGerman = {
             `Die alternativen Antworten der folgenden Chats von ${characterName} konnten nicht gelesen werden und wurden ausgelassen: ${chatNames}. Die Unterhaltungen selbst wurden unversehrt geladen.`,
         "chatAltUnreadable": "Die alternativen Antworten in diesem Chat sind nicht lesbar. Du kannst deshalb keine Antworten neu generieren und den Chat nicht verzweigen.",
         "coldStorageNamedRestoreUnavailable": (characterName: string) =>
-            `Der archivierte Charakter ${characterName} kann auf dieser Seite nicht geöffnet werden: Dieser Browser bietet hier keinen Speicher für archivierte Charaktere (zum Beispiel bei einer einfachen HTTP-Adresse). Es wurde nichts verändert.`,
+            `Der archivierte Charakter ${characterName} kann auf dieser Seite nicht geöffnet werden: Dieser Browser bietet hier keinen Speicher für archivierte Charaktere. Es wurde nichts verändert.`,
         "coldStorageNamedRestoreDamaged": (characterName: string) =>
             `Die archivierte Kopie von ${characterName} konnte nicht gelesen werden: Sie ist möglicherweise beschädigt. Es wurde nichts verändert oder gelöscht.`,
         "coldStorageGroupMembersNotLoaded": (characterNames: string) =>
@@ -947,7 +947,7 @@ export const languageGerman = {
         "coldStorageLegacyChatRetryFailed": "Die früheren Nachrichten konnten nicht geladen werden. Versuchen Sie es später erneut.",
         "coldStorageLegacyChatDataMissing": "Die früheren Nachrichten dieses Chats konnten nicht gefunden werden. Die bereits sichtbaren Nachrichten sind davon nicht betroffen.",
         "coldStorageChatUnavailable": (coldDataKey: string) =>
-            `Die gespeicherten Nachrichten dieses Chats können auf dieser Seite nicht geladen werden (Schlüssel: ${coldDataKey}): Dieser Browser bietet hier keinen Speicher dafür, zum Beispiel bei einer einfachen HTTP-Adresse. Es wurde nichts verändert.`,
+            `Die gespeicherten Nachrichten dieses Chats können auf dieser Seite nicht geladen werden (Schlüssel: ${coldDataKey}): Dieser Browser bietet hier keinen Speicher dafür. Es wurde nichts verändert.`,
         "coldStorageChatDamaged": (coldDataKey: string) =>
             `Die gespeicherten Nachrichten dieses Chats konnten nicht gelesen werden (Schlüssel: ${coldDataKey}): Die gespeicherte Kopie ist möglicherweise beschädigt. Es wurde nichts verändert oder gelöscht.`,
         "coldStorageLegacyChatUnavailable": "Die früheren Nachrichten können auf dieser Seite nicht geladen werden: Dieser Browser bietet hier keinen Speicher dafür. Die bereits sichtbaren Nachrichten sind davon nicht betroffen.",

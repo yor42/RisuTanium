@@ -907,7 +907,7 @@ export const languageEnglish = {
             `The alternative replies of these chats of ${characterName} could not be read and were left out: ${chatNames}. The conversations themselves were loaded intact.`,
         chatAltUnreadable: "Can't regenerate a reply or branch this chat because its alternative replies couldn't be loaded.",
         coldStorageNamedRestoreUnavailable: (characterName: string) =>
-            `The archived character ${characterName} can't be opened on this page: this browser offers no storage for archived characters here (for example on a plain-HTTP address). Nothing was changed.`,
+            `The archived character ${characterName} can't be opened on this page: this browser offers no storage for archived characters here. Nothing was changed.`,
         coldStorageNamedRestoreDamaged: (characterName: string) =>
             `The archived copy of ${characterName} could not be read: it may be damaged. Nothing was changed or deleted.`,
         coldStorageGroupMembersNotLoaded: (characterNames: string) =>
@@ -929,7 +929,7 @@ export const languageEnglish = {
         coldStorageLegacyChatRetryFailed: "Couldn't load the earlier messages. Try again later.",
         coldStorageLegacyChatDataMissing: "The earlier messages for this chat could not be found. The messages you can already see are unaffected.",
         coldStorageChatUnavailable: (coldDataKey: string) =>
-            `This chat's stored messages can't be loaded on this page (key: ${coldDataKey}): this browser offers no storage for them here, for example on a plain-HTTP address. Nothing was changed.`,
+            `This chat's stored messages can't be loaded on this page (key: ${coldDataKey}): this browser offers no storage for them here. Nothing was changed.`,
         coldStorageChatDamaged: (coldDataKey: string) =>
             `This chat's stored messages could not be read (key: ${coldDataKey}): the stored copy may be damaged. Nothing was changed or deleted.`,
         coldStorageLegacyChatUnavailable: "The earlier messages can't be loaded on this page: this browser offers no storage for them here. The messages you can already see are unaffected.",

@@ -901,7 +901,7 @@ export const languageSpanish = {
             `No se pudieron leer las respuestas alternativas de estos chats de ${characterName} y se omitieron: ${chatNames}. Las conversaciones en sí se cargaron intactas.`,
         "chatAltUnreadable": "No se pueden leer las respuestas alternativas de este chat. No es posible regenerar la respuesta ni crear una rama.",
         "coldStorageNamedRestoreUnavailable": (characterName: string) =>
-            `No se puede abrir el personaje archivado ${characterName} en esta página: este navegador no ofrece aquí almacenamiento para personajes archivados (por ejemplo, en una dirección HTTP sin cifrar). No se cambió nada.`,
+            `No se puede abrir el personaje archivado ${characterName} en esta página: este navegador no ofrece aquí almacenamiento para personajes archivados. No se cambió nada.`,
         "coldStorageNamedRestoreDamaged": (characterName: string) =>
             `No se pudo leer la copia archivada de ${characterName}: puede estar dañada. No se cambió ni se eliminó nada.`,
         "coldStorageGroupMembersNotLoaded": (characterNames: string) =>
@@ -923,7 +923,7 @@ export const languageSpanish = {
         "coldStorageLegacyChatRetryFailed": "No se pudieron cargar los mensajes anteriores. Inténtalo de nuevo más tarde.",
         "coldStorageLegacyChatDataMissing": "No se pudieron encontrar los mensajes anteriores de este chat. Los mensajes que ya puedes ver no se han visto afectados.",
         "coldStorageChatUnavailable": (coldDataKey: string) =>
-            `Los mensajes guardados de este chat no se pueden cargar en esta página (clave: ${coldDataKey}): este navegador no ofrece aquí almacenamiento para ellos, por ejemplo, en una dirección HTTP sin cifrar. No se cambió nada.`,
+            `Los mensajes guardados de este chat no se pueden cargar en esta página (clave: ${coldDataKey}): este navegador no ofrece aquí almacenamiento para ellos. No se cambió nada.`,
         "coldStorageChatDamaged": (coldDataKey: string) =>
             `No se pudieron leer los mensajes guardados de este chat (clave: ${coldDataKey}): la copia guardada puede estar dañada. No se cambió ni se eliminó nada.`,
         "coldStorageLegacyChatUnavailable": "Los mensajes anteriores no se pueden cargar en esta página: este navegador no ofrece aquí almacenamiento para ellos. Los mensajes que ya puedes ver no se han visto afectados.",

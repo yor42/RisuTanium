@@ -446,3 +446,15 @@ Source trace only (no app run, no device, no native-speaker pass). Evidence: `pa
 | `importUndoDone` | Retained | Covers moved, removed, could-not-be-undone and zero branches. "could not be undone" versus the other contractions is taste only. |
 
 Not traced: whether "Nothing was changed" holds for every restore cancel (restore commit path). The remaining 182 wording leads in the table above are still open; none is an automatic deletion.
+
+## Repeated-wording group 2 result (2026-12-13, branch claude/langaudit-a)
+
+Source trace only (no app run, device or native-speaker pass). Keys: the six `errors.coldStorage*Restore*`/`Chat*` strings, `help.coldstorage`, `slashNoticeNothingToRebuild`.
+
+| Key | Disposition | Reason |
+|---|---|---|
+| `errors.coldStorageNamedRestoreUnavailable`, `errors.coldStorageChatUnavailable` | Edited in 8 locales | The "for example on a plain-HTTP address" clause named a cause the app does not know (the reason is classified by error name only). Outcome, "can't be opened/loaded on this page" and "nothing was changed" stay. |
+| `errors.coldStorageNamedRestoreFailed`, `...Unreadable`, `...Damaged`, `errors.coldStorageChatDamaged` | Retained | Each carries a distinct cause class, retry value or loss claim. |
+| `help.coldstorage`, `slashNoticeNothingToRebuild` | Retained | Outcome statements; the toast names both possible conditions because one boolean cannot tell them apart. |
+
+Observations for follow-up (not fixable by wording): the Failed string also covers the ambiguous case (several characters share the chaId) with a stronger "may be permanently lost" than the app knows; five hardcoded `'unreadable'` catch sites (`GridCatalog.svelte`, `homeStudio.svelte.ts`, `characterPick.ts`, `playgroundChat.ts`) show "Nothing was changed" for an unverified thrown error.

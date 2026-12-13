@@ -903,7 +903,7 @@ export const languageJapanese = {
             `${characterName}の次のチャットの代替の返信を読み込めなかったため、除外しました：${chatNames}。会話自体は問題なく読み込まれています。`,
         chatAltUnreadable: "このチャットの別の返信を読み込めないため、返信の再生成やブランチの作成はできません。",
         coldStorageNamedRestoreUnavailable: (characterName: string) =>
-            `アーカイブされたキャラクター ${characterName} はこのページでは開けません：このブラウザではアーカイブされたキャラクター用のストレージが提供されていません（例：通常のHTTPアドレスなど）。何も変更されていません。`,
+            `アーカイブされたキャラクター ${characterName} はこのページでは開けません：このブラウザではアーカイブされたキャラクター用のストレージが提供されていません。何も変更されていません。`,
         coldStorageNamedRestoreDamaged: (characterName: string) =>
             `アーカイブされた ${characterName} のコピーを読み込めませんでした：破損している可能性があります。何も変更または削除されていません。`,
         coldStorageGroupMembersNotLoaded: (characterNames: string) =>
@@ -925,7 +925,7 @@ export const languageJapanese = {
         coldStorageLegacyChatRetryFailed: "過去のメッセージを読み込めませんでした。後でもう一度お試しください。",
         coldStorageLegacyChatDataMissing: "このチャットの過去のメッセージが見つかりませんでした。現在表示されているメッセージに影響はありません。",
         coldStorageChatUnavailable: (coldDataKey: string) =>
-            `このチャットの保存されたメッセージはこのページでは読み込めません (key: ${coldDataKey})：このブラウザではここでのストレージが提供されていません（例：通常のHTTPアドレスなど）。何も変更されていません。`,
+            `このチャットの保存されたメッセージはこのページでは読み込めません (key: ${coldDataKey})：このブラウザではここでのストレージが提供されていません。何も変更されていません。`,
         coldStorageChatDamaged: (coldDataKey: string) =>
             `このチャットの保存されたメッセージを読み込めませんでした (key: ${coldDataKey})：保存されたコピーが破損している可能性があります。何も変更または削除されていません。`,
         coldStorageLegacyChatUnavailable: "このページでは過去のメッセージを読み込めません：このブラウザではここでのストレージが提供されていません。現在表示されているメッセージに影響はありません。",

@@ -897,7 +897,7 @@ export const languageChineseTraditional = {
             `${characterName} 的以下聊天的備選回覆無法讀取，已被略過：${chatNames}。對話本身已完整載入。`,
         "chatAltUnreadable": "無法讀取這段對話的備選回覆，因此無法重新產生回覆或建立分支。",
         "coldStorageNamedRestoreUnavailable": (characterName: string) =>
-            `無法在此頁面開啟已封存的角色 ${characterName}：此瀏覽器在此處不提供用於存放已封存角色的儲存空間（例如在純 HTTP 位址下）。未做任何變更。`,
+            `無法在此頁面開啟已封存的角色 ${characterName}：此瀏覽器在此處不提供用於存放已封存角色的儲存空間。未做任何變更。`,
         "coldStorageNamedRestoreDamaged": (characterName: string) =>
             `無法讀取 ${characterName} 的封存副本：它可能已損毀。未做任何變更，也未刪除任何內容。`,
         "coldStorageGroupMembersNotLoaded": (characterNames: string) =>
@@ -919,7 +919,7 @@ export const languageChineseTraditional = {
         "coldStorageLegacyChatRetryFailed": "無法載入較早的訊息。請稍後再試。",
         "coldStorageLegacyChatDataMissing": "找不到此對話較早的訊息。您目前已能看到的訊息不受影響。",
         "coldStorageChatUnavailable": (coldDataKey: string) =>
-            `無法在此頁面載入此對話的儲存訊息（金鑰：${coldDataKey}）：此瀏覽器在此處不提供用於存放它們的儲存空間，例如在純 HTTP 位址下。未做任何變更。`,
+            `無法在此頁面載入此對話的儲存訊息（金鑰：${coldDataKey}）：此瀏覽器在此處不提供用於存放它們的儲存空間。未做任何變更。`,
         "coldStorageChatDamaged": (coldDataKey: string) =>
             `無法讀取此對話的儲存訊息（金鑰：${coldDataKey}）：儲存的副本可能已損毀。未做任何變更，也未刪除任何內容。`,
         "coldStorageLegacyChatUnavailable": "無法在此頁面載入較早的訊息：此瀏覽器在此處不提供用於存放它們的儲存空間。您目前已能看到的訊息不受影響。",

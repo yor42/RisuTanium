@@ -897,7 +897,7 @@ export const languageKorean = {
             `${characterName}의 다음 채팅에 있는 다른 답변을 읽을 수 없어 제외했습니다: ${chatNames}. 대화 자체는 온전히 불러왔습니다.`,
         "chatAltUnreadable": "이 채팅의 다른 답변을 읽을 수 없어 답변 재생성과 채팅 분기를 사용할 수 없습니다.",
         "coldStorageNamedRestoreUnavailable": (characterName: string) =>
-            `보관된 캐릭터 ${characterName}을(를) 이 페이지에서는 열 수 없습니다. 이 브라우저는 여기서 보관된 캐릭터를 위한 저장소를 제공하지 않습니다 (예: 일반 HTTP 주소). 변경된 내용은 없습니다.`,
+            `보관된 캐릭터 ${characterName}을(를) 이 페이지에서는 열 수 없습니다. 이 브라우저는 여기서 보관된 캐릭터를 위한 저장소를 제공하지 않습니다. 변경된 내용은 없습니다.`,
         "coldStorageNamedRestoreDamaged": (characterName: string) =>
             `${characterName}의 보관된 사본을 읽을 수 없습니다. 손상되었을 수 있습니다. 변경되거나 삭제된 내용은 없습니다.`,
         "coldStorageGroupMembersNotLoaded": (characterNames: string) =>
@@ -919,7 +919,7 @@ export const languageKorean = {
         "coldStorageLegacyChatRetryFailed": "이전 메시지를 불러오지 못했습니다. 나중에 다시 시도해주세요.",
         "coldStorageLegacyChatDataMissing": "이 채팅의 이전 메시지를 찾을 수 없습니다. 이미 표시된 메시지에는 영향이 없습니다.",
         "coldStorageChatUnavailable": (coldDataKey: string) =>
-            `이 채팅의 저장된 메시지를 이 페이지에서는 불러올 수 없습니다 (키: ${coldDataKey}). 이 브라우저는 여기서 해당 메시지를 위한 저장소를 제공하지 않습니다 (예: 일반 HTTP 주소). 변경된 내용은 없습니다.`,
+            `이 채팅의 저장된 메시지를 이 페이지에서는 불러올 수 없습니다 (키: ${coldDataKey}). 이 브라우저는 여기서 해당 메시지를 위한 저장소를 제공하지 않습니다. 변경된 내용은 없습니다.`,
         "coldStorageChatDamaged": (coldDataKey: string) =>
             `이 채팅의 저장된 메시지를 읽을 수 없습니다 (키: ${coldDataKey}). 저장된 사본이 손상되었을 수 있습니다. 변경되거나 삭제된 내용은 없습니다.`,
         "coldStorageLegacyChatUnavailable": "이 페이지에서는 이전 메시지를 불러올 수 없습니다. 이 브라우저는 여기서 이전 메시지를 위한 저장소를 제공하지 않습니다. 이미 표시된 메시지에는 영향이 없습니다.",

@@ -897,7 +897,7 @@ export const languageVietnamese = {
             `Không thể đọc các phản hồi thay thế của những cuộc trò chuyện sau của ${characterName} nên đã bỏ qua chúng: ${chatNames}. Bản thân các cuộc trò chuyện đã được tải nguyên vẹn.`,
         "chatAltUnreadable": "Không đọc được các câu trả lời thay thế trong cuộc trò chuyện này nên không thể tạo lại câu trả lời hoặc tạo nhánh.",
         "coldStorageNamedRestoreUnavailable": (characterName: string) =>
-            `Không thể mở nhân vật đã lưu trữ ${characterName} trên trang này: trình duyệt này không cung cấp bộ nhớ cho các nhân vật đã lưu trữ ở đây (ví dụ trên địa chỉ HTTP thông thường). Không có gì bị thay đổi.`,
+            `Không thể mở nhân vật đã lưu trữ ${characterName} trên trang này: trình duyệt này không cung cấp bộ nhớ cho các nhân vật đã lưu trữ ở đây. Không có gì bị thay đổi.`,
         "coldStorageNamedRestoreDamaged": (characterName: string) =>
             `Không thể đọc bản đã lưu trữ của ${characterName}: bản đó có thể đã bị hỏng. Không có gì bị thay đổi hoặc bị xóa.`,
         "coldStorageGroupMembersNotLoaded": (characterNames: string) =>
@@ -919,7 +919,7 @@ export const languageVietnamese = {
         "coldStorageLegacyChatRetryFailed": "Không thể tải các tin nhắn trước đó. Hãy thử lại sau.",
         "coldStorageLegacyChatDataMissing": "Không tìm thấy các tin nhắn trước đó của cuộc trò chuyện này. Các tin nhắn bạn đã thấy không bị ảnh hưởng.",
         "coldStorageChatUnavailable": (coldDataKey: string) =>
-            `Không thể tải các tin nhắn đã lưu của cuộc trò chuyện này trên trang này (khóa: ${coldDataKey}): trình duyệt này không cung cấp bộ nhớ cho chúng ở đây, ví dụ trên địa chỉ HTTP thông thường. Không có gì bị thay đổi.`,
+            `Không thể tải các tin nhắn đã lưu của cuộc trò chuyện này trên trang này (khóa: ${coldDataKey}): trình duyệt này không cung cấp bộ nhớ cho chúng ở đây. Không có gì bị thay đổi.`,
         "coldStorageChatDamaged": (coldDataKey: string) =>
             `Không thể đọc các tin nhắn đã lưu của cuộc trò chuyện này (khóa: ${coldDataKey}): bản đã lưu có thể đã bị hỏng. Không có gì bị thay đổi hoặc bị xóa.`,
         "coldStorageLegacyChatUnavailable": "Không thể tải các tin nhắn trước đó trên trang này: trình duyệt này không cung cấp bộ nhớ cho chúng ở đây. Các tin nhắn bạn đã thấy không bị ảnh hưởng.",
