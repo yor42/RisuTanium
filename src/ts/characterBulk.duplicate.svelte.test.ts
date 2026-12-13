@@ -139,6 +139,7 @@ vi.mock(import('src/ts/process/chatOrigin'), async (importOriginal) => {
 import { DBState } from 'src/ts/stores.svelte'
 import { alertError } from 'src/ts/alert'
 import { runBulkDuplicate } from './characterBulk'
+import { language } from '../lang'
 import type { ColdCopyOutcome } from './process/coldCharacterRestore'
 
 //#region fixtures and helpers
@@ -262,7 +263,8 @@ describe('runBulkDuplicate', () => {
         expect(result.metaUnreadable).toBe(true)
         expect(DBState.db.characters).toHaveLength(2)
         expect(notices).toHaveLength(1)
-        expect(notices[0]).toContain("can't edit")
+        expect(notices[0]).toContain(language.charMetaBulkUnreadable)
+        expect(notices[0]).not.toContain(language.charMetaUnreadable)
         expect((DBState.db as unknown as { risutaniumCharMeta: unknown }).risutaniumCharMeta).toEqual(unreadable)
     })
 

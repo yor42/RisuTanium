@@ -1,0 +1,1 @@
+12:21:24 Temperature{mValue=33.6, mType=1, mName=TYPE_CPU, mStatus=0} temperature: 322

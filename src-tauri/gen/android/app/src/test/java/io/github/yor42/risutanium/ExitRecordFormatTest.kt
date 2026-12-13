@@ -167,8 +167,9 @@ class ExitRecordFormatTest {
     damaged: Map<String, Int> = emptyMap(),
     torn: Map<String, Int> = emptyMap(),
     kept: List<String> = emptyList(),
-    disabled: Map<String, String> = emptyMap()
-  ) = ExitRecordSnapshot(4, marks, losses, exits, damaged, torn, kept, disabled)
+    disabled: Map<String, String> = emptyMap(),
+    stalls: List<ExitStall> = emptyList()
+  ) = ExitRecordSnapshot(4, marks, losses, exits, damaged, torn, kept, disabled, stalls)
 
   private val header = "RisuTanium 1.2.3, Android API 35, Pixel 6a"
   private val utc = TimeZone.getTimeZone("UTC")
@@ -185,6 +186,8 @@ class ExitRecordFormatTest {
     assertTrue(text.contains("low-memory kill report supported: unknown"))
     assertTrue(text.contains("losses (0):"))
     assertTrue(text.contains("marks (0):"))
+    assertTrue(text.contains("renderer unresponsive (0):"))
+    assertTrue(text.contains("stalls damaged=0 torn=0"))
     assertTrue(text.contains("marks damaged=2 torn=0"))
     assertTrue(text.contains("losses damaged=0 torn=1"))
     assertTrue(text.contains("kept files: marks.cur.5"))
@@ -356,5 +359,94 @@ class ExitRecordFormatTest {
   fun theFieldsAnOlderReaderUsesAreUnchangedByTheBridgeModeKey() {
     val parsed = roundTrip(markPayloadWith("G"))!!
     assertEquals(mark, parsed.copy(bm = null))
+  }
+
+  // ---- renderer stalls ----
+
+  private fun stallLine(payload: String): ExitStall? =
+    ExitRecordFormat.parseStall(payloadOf(ExitRecordFormat.encodeLine(payload)))
+
+  @Test
+  fun aStallLineIsWrittenInOneFixedKeyOrderAndRoundTrips() {
+    val stall = ExitStall(t = 1000L, e = 500L, p = 2, k = 0, n = 1)
+    assertEquals("t=1000 e=500 p=2 k=0 n=1", ExitRecordFormat.encodeStall(stall))
+    assertEquals(stall, stallLine(ExitRecordFormat.encodeStall(stall)))
+    val again = ExitStall(t = 5000L, e = 4500L, p = 2, k = 1, n = 3)
+    assertEquals("t=5000 e=4500 p=2 k=1 n=3", ExitRecordFormat.encodeStall(again))
+    assertEquals(again, stallLine(ExitRecordFormat.encodeStall(again)))
+  }
+
+  @Test
+  fun theStallKindCodesAreTheOnesTheLinesStore() {
+    assertEquals(0, STALL_KIND_UNRESPONSIVE)
+    assertEquals(1, STALL_KIND_RESPONSIVE)
+  }
+
+  @Test
+  fun anUnknownStallKindReadsAndRendersByNumberAndIsNotDamage() {
+    val parsed = stallLine("t=1 e=2 p=3 k=7 n=1")
+    assertEquals(ExitStall(1L, 2L, 3, 7, 1), parsed)
+    val text = ExitRecordFormat.render(header, utc, snapshot(stalls = listOf(parsed!!)), ExitsStatus.Ok())
+    assertTrue(text, text.contains("p=3 kind7\n"))
+  }
+
+  @Test
+  fun aStallLineMissingAKeyOrCarryingABadValueOrABadCrcIsDamaged() {
+    val good = "t=1 e=2 p=3 k=0 n=1"
+    assertNotNull(ExitRecordFormat.parseStall(good))
+    assertNull(ExitRecordFormat.parseStall("t=1 e=2 p=3 k=0"))
+    assertNull(ExitRecordFormat.parseStall("t=1 e=2 p=3 n=1"))
+    assertNull(ExitRecordFormat.parseStall("t=1 e=2 p=3 k=0 n=x"))
+    assertNull(ExitRecordFormat.parseStall("t=1 e=2 p=3 k=y n=1"))
+    assertEquals(ExitStall(1L, 2L, 3, 0, 1), ExitRecordFormat.parseStall("$good future=zz"))
+    val line = String(ExitRecordFormat.encodeLine(good), Charsets.UTF_8).removeSuffix("\n")
+    val bytes = ExitRecordFormat.headerBytes(RING_STALLS) + (line.removeSuffix("1") + "2\n").toByteArray()
+    val segment = ExitRecordFormat.parseSegment(bytes, RING_STALLS, ExitRecordFormat::parseStall)
+    assertEquals(0, segment.items.size)
+    assertEquals(1, segment.damaged)
+  }
+
+  @Test
+  fun theStallSectionListsNewestFirstWithItsKindsAndReportCounts() {
+    val stalls = listOf(
+      ExitStall(t = 100L, e = 50L, p = 1, k = 0, n = 1),
+      ExitStall(t = 1000L, e = 500L, p = 2, k = 0, n = 1),
+      ExitStall(t = 5000L, e = 4500L, p = 2, k = 1, n = 3)
+    )
+    val text = ExitRecordFormat.render(header, utc, snapshot(stalls = stalls), ExitsStatus.Ok())
+    assertTrue(text, text.contains("renderer unresponsive (3):"))
+    val again = text.indexOf("1970-01-01T00:00:05.000Z p=2 responsive again, 3 reports\n")
+    val first = text.indexOf("1970-01-01T00:00:01.000Z p=2 unresponsive\n")
+    val older = text.indexOf("1970-01-01T00:00:00.100Z p=1 unresponsive\n")
+    assertTrue(text, again >= 0 && first > again && older > first)
+    assertFalse(text.contains(" ms after"))
+  }
+
+  @Test
+  fun aResponsiveStallLineSaysOneReportInTheSingularAndAnyOtherCountInThePlural() {
+    fun lineFor(n: Int) = ExitRecordFormat.render(
+      header, utc, snapshot(stalls = listOf(ExitStall(1_000L, 1L, 2, 1, n))), ExitsStatus.Ok()
+    )
+    assertTrue(lineFor(1).contains("p=2 responsive again, 1 report\n"))
+    assertTrue(lineFor(0).contains("p=2 responsive again, 0 reports\n"))
+    assertTrue(lineFor(2).contains("p=2 responsive again, 2 reports\n"))
+  }
+
+  @Test
+  fun theStallSectionSitsBetweenTheLossesAndTheMarks() {
+    val text = ExitRecordFormat.render(header, utc, snapshot(), ExitsStatus.Ok())
+    val losses = text.indexOf("losses (0):")
+    val stalls = text.indexOf("renderer unresponsive (0):")
+    val marks = text.indexOf("marks (0):")
+    assertTrue(text, text.indexOf("exit reasons (0):") in 0 until losses)
+    assertTrue(text, stalls > losses && marks > stalls)
+  }
+
+  @Test
+  fun theDamagedAndTornListNamesTheStallRing() {
+    val text = ExitRecordFormat.render(
+      header, utc, snapshot(damaged = mapOf("stalls" to 2), torn = mapOf("stalls" to 1)), ExitsStatus.Ok()
+    )
+    assertTrue(text, text.contains("stalls damaged=2 torn=1"))
   }
 }

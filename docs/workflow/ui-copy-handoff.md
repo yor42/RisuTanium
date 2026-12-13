@@ -1,0 +1,90 @@
+# Multilingual UI copy handoff · 2026-12-13
+
+Use the [copy workflow](ui-copy.md) for the current rules, including [Korean ownership](ui-copy.md#korean-ownership). Start from [the coverage table](ui-copy-coverage.md). This is a dated local audit of `claude/langaudit` on `8acea431a821f98c8e07869cb43a4aacfd8a8b7b` plus the 17-file working diff. It does not establish a merge, a release or a new ticket. Check the current tree and open work before resuming.
+
+## Resume here
+
+1. Pick a bounded screen or flow under the active ticket. A useful first group is `patternTaskNothingChanged`, `importTaskNothingImported` and `importUndoDone`. Compare what the task card already says with the result after a refusal, a cancellation and a partial undo. Include only reachable cases. Then work through [the other matches](ui-copy-coverage.md#repeated-wording-to-inspect). No phrase is an automatic deletion.
+2. For a complete remaining inventory, flatten the current English table to dotted paths, writing array elements as `path[i]`. Count functions once. Cross each path with each registered UI locale. Review all unlisted pairs and all `-` or `C` cells. Recheck `R` and `P` against the open questions below. Reopen any previously judged pair whose source, translation or screen changed. Resolve missing direct references before rewriting.
+3. Give each translator the same English source, the relevant controls and outcome paths, and an explicit subset of locale/key pairs. Keep related buttons, headings, errors, accessibility names and history entries together. Verify the integrated screen and update the coverage record or link its successor. Preserve the snapshot date and separate proposals, retained text, unresolved questions, edits and actual device observations.
+
+## What was covered
+
+The raw modules in [src/lang](../../src/lang) had 5,710 static strings and 939 message functions each. The app uses English as the base and loads seven translations. Check [registration and fallback](../../src/lang/index.ts) and [Intl tags](../../src/ts/intlTag.ts) again if the inventory changes.
+
+| Measure | Count | Interpretation |
+|---|---:|---|
+| Structural inspection | 53,192 | 6,649 paths × 8 locales, excluding array lengths |
+| Context judgments | 1,209 | First pass 393 and error pass 816, with no duplicate pair |
+| Original decisions | 652 proposals, 442 retained, 115 open | Codes A, K + T, R + P respectively |
+| No formal context judgment | 51,983 | Includes 19 companion edits. Structural coverage alone cannot close these rows. |
+| Actual edited pairs | 675 across 140 paths | 652 proposed, 3 previously retained, 1 partially addressed, 19 companion edits |
+| Remaining wording leads | 185 keys | Search matches may overlap the rows above. Each needs confirmation. |
+
+The search sampled static text and function results with 0, 1, 2 and 12345 where applicable. It looked for variants of “nothing”, “아무것도”, “何も”, “任何内容”, “任何內容”, “nichts”, “nada” and “không có gì”. Check other patterns too, especially long chains of reasons, repeated warnings, unexplained passive voice and literal translations of setting names.
+
+## Open questions from the two passes
+
+Dispositions of the backup, save, restore, store2, theme-pack and cleanup wording leads are in [the backup dispositions](ui-copy-coverage-backup-open.md).
+
+These 17 paths account for 115 open pairs. Use the per-locale cells to determine scope. Preserve uncertainty until the behavior or product decision is settled.
+
+| Key or group | What to verify before changing it |
+|---|---|
+| `charMetaUnreadable` | [Bulk duplication](../../src/ts/characterBulk.ts) can report successful clones followed by a memo or thumbnail failure. Separate that partial outcome from [single-item editing](../../src/ts/characterMetaNotice.ts). |
+| `rtbRestoreDamaged` | Compare early refusal with [withCopiedKept](../../src/ts/drive/rtbRestoreCopy.ts) and [installation](../../src/ts/drive/rtbRestoreInstall.ts). Scope database preservation separately from files that might already have been replaced. |
+| `iris.proposalFailed` | [settledCard](../../src/ts/iris/irisSession.svelte.ts) maps an unknown result and a failed apply to one message. Establish which outcomes actually imply a History failure. Preserve the rollback distinction in MC-6968. |
+| `iris.proposalPartial`, `iris.proposalPartialStudioOff` | [Read-back failure](../../src/ts/iris/irisApply.ts) can return all attempted fields. Distinguish confirmed partial changes from an unknown result. Check both paths to undo. |
+| `updateErrorStorage` | Compare Android `AppUpdateJobs.kt` storage failures with [installErrorMessage](../../src/ts/update.ts). A failed seal can omit the required size. Check the missing-size case before displaying zero. |
+| `updateErrorVerification`, `updateErrorWrongSigner` | Check cleanup results in `AppUpdateJobs.kt` and `AppUpdateService.kt` before claiming a download was deleted. Preserve the blocked install, signature distinction and MC-3575 requirements. |
+| `errors.hypaV2NoSummaryModel` | Vietnamese AI model terminology was corrected. Check the composed feature and model labels in [OtherBotSettings](../../src/lib/Setting/Pages/OtherBotSettings.svelte) against the [summary request guard](../../src/ts/process/memory/hypav2.ts) in all languages. Preserve the non-transmission fact and the actual navigation path. |
+| `chatModulesInfo` | [ModuleChatMenu](../../src/lib/Setting/Pages/Module/ModuleChatMenu.svelte) shares guidance across selection and enablement modes. Verify long press on device and the missing character-specific gesture in cn and es. |
+| `staticsDisclaimer` | Verify whether July 2024 itself is included in [exported statistics](../../src/lib/Setting/Pages/Advanced/SettingsExportButtons.svelte). English and German imply different boundaries. |
+| `chatShellNumberError`, `chatShellBookmarksHeading`, `chatShellBookmarksFirst` | [JumpSheet](../../src/lib/ChatShell/JumpSheet.svelte) uses numbers formatted with the runtime default. Check mismatched app and device locales against [appIntl](../../src/ts/appIntl.svelte.ts). |
+| `help.oaiapikey` (de), `help.urllora` (es), `help.comfyWorkflow` (zh-Hant) | Verify intended external links and menu paths. Inspect the rendered example before treating one fewer occurrence of `{{risu_prompt}}` as a missing runtime token. |
+
+## Cross-screen checks still open
+
+- [First run](../../src/ts/firstRun/firstRunChoices.ts) reduces browser language to its first subtag. The [test](../../src/ts/firstRun/firstRunChoices.test.ts) expects English for zh-TW. Confirm desired Chinese script detection before changing that contract. Compare the two Chinese options in Welcome and Settings.
+- Simulate failure to load a translation. Check displayed language, saved choice, document language, date and number formatting and screen reader pronunciation together. Inspect the fixed English progress label in [NexusBootScreen](../../src/lib/Nexus/boot/NexusBootScreen.svelte).
+- Review joined fragments such as the HypaMemory toggle, MB versus MiB in [pickedAssetLimit](../../src/ts/storage/pickedAssetLimit.ts), and locale-specific register, including German du/Sie. Verify long labels, large fonts, mixed-direction names, placeholders, Markdown, CBS and TalkBack on device. Browser and native rendering and a native-speaker pass remain unverified.
+- Empty arrays produced `undefined` in `assetFilesTooLargeForLimit` and in some translations of `othersUi.editFolderRemoveConfirm`. The inspected file and [folder](../../src/lib/Others/GridCatalog.svelte) callers guard against empty lists. Establish reachability before reporting a UI defect.
+
+## Evidence at handoff
+
+The 17-file application diff had PowerShell `git diff --binary -- src | git hash-object --stdin` output `bcabe9f2c480e81315de85fce4ef13085fb4cc6a` before these documentation edits. The local application pass used Node 24.19.0, TypeScript 5.9.3 and Vitest 4.1.12. It preserved key order, placeholders and CRLF. The 41 changed message functions were sampled at four inputs. The Korean NovelList label test failed before the settings fix and passed afterward. A second static review cleared the shared preset restore and bulk deletion errors.
+
+The final targeted Vitest run passed all 897 tests in 43 files. `pnpm check` passed with 0 errors and 9 warnings outside the changed files after increasing the process heap to 12 GiB. `git diff --check` passed. These are local results for that snapshot. No device check, full CI or release verification is implied.
+
+To reproduce the targeted selection from the repository root with dependencies installed, use the following PowerShell command.
+
+```powershell
+$targets = @(
+    'src/lang'
+    'src/ts/setting/novelBlocks.test.ts'
+    'src/lib/Setting/Pages/BotSettings.novelParams.svelte.test.ts'
+    'src/lib/Setting/Pages/BotSettings.valueNames.svelte.test.ts'
+    'src/lib/Studio/StudioPresetAdvancedForm.novel.svelte.test.ts'
+    'src/lib/Others/IrisModal.i18n.svelte.test.ts'
+    'src/lib/Studio/StudioHistoryPanel.svelte.test.ts'
+    'src/ts/iris/tests/irisSession.svelte.test.ts'
+    'src/ts/cardUpdateFlow.test.ts'
+    'src/ts/update.android.test.ts'
+    'src/ts/update.test.ts'
+    'src/ts/chatShell/stopDelete.svelte.test.ts'
+    'src/lib/Utility/tests/LibraryPage.svelte.test.ts'
+    'src/ts/triggerEffectDisplay.test.ts'
+    'src/ts/triggerEffectDisplay.summary.test.ts'
+    'src/lib/Studio/StudioTriggerEvents.svelte.test.ts'
+    'src/lib/Studio/StudioRestoreSheet.svelte.test.ts'
+    'src/ts/storage/presetKeep/tests/view.test.ts'
+    'src/ts/drive/tests/rtbExportNativeBusy.test.ts'
+    'src/ts/characterBulk.duplicate.svelte.test.ts'
+    'src/lib/Setting/botpreset.presetKeep.svelte.test.ts'
+    'src/ts/storage/presetKeep/tests/restorePoint.svelte.test.ts'
+    'src/ts/storage/presetKeep/tests/deleteFlow.test.ts'
+    'src/lib/Studio/StudioScriptsForm.modes.svelte.test.ts'
+    'src/ts/drive/tests/settingsRestore'
+)
+node node_modules/vitest/vitest.mjs run @targets --maxWorkers=3
+```

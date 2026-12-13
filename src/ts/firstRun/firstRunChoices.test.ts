@@ -521,8 +521,17 @@ describe('app language', () => {
         expect(detectLanguage(`${code}-XX`)).toEqual({ shown: code, supported: true })
     })
 
-    test('the browser language is matched on its primary subtag, so a Traditional Chinese browser is unsupported (chosen by hand)', () => {
-        expect(detectLanguage('zh-TW')).toEqual({ shown: 'en', supported: false })
+    test.each([
+        ['zh', 'cn'], ['zh-CN', 'cn'], ['zh-SG', 'cn'], ['zh-Hans', 'cn'], ['zh-Hans-CN', 'cn'], ['zh_CN', 'cn'],
+        ['zh-TW', 'zh-Hant'], ['zh-HK', 'zh-Hant'], ['zh-MO', 'zh-Hant'], ['zh-Hant', 'zh-Hant'], ['zh-Hant-HK', 'zh-Hant'],
+        ['zh-Hans-TW', 'cn'], ['ZH-tw', 'zh-Hant'],
+    ])('a %s browser language shows %s and is supported', (tag, shown) => {
+        expect(detectLanguage(tag)).toEqual({ shown, supported: true })
+    })
+
+    test('a Chinese browser language is written at mount', () => {
+        expect(languageToWrite('mount', detectLanguage('zh-TW'), null)).toBe('zh-Hant')
+        expect(languageToWrite('mount', detectLanguage('zh-CN'), null)).toBe('cn')
     })
 
     test('es-ES and ko-KR are supported; fr-FR shows en and is unsupported', () => {

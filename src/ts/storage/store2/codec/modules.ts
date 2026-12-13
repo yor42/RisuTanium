@@ -20,13 +20,13 @@ export function storedModule(module: JsonObject): JsonObject {
  * a foreign module that holds the marker key cannot be told apart from one. A pass with a previous module index carries
  * or refuses a stub with a `StubRefusedError` before reaching this body path; here it is refused with a `CodecInputError`
  * when there is no previous index at all (convert, import, first encode), where no entry can stand for the stub. The
- * message is a noun phrase that reads correctly for both, inside "cannot be saved as it is".
+ * message is a full sentence, like every other codec error, so the import refusal can show it after its own opening sentence.
  */
 export function moduleBodyOf(module: JsonObject): ModuleBody {
     if (isModuleStub(module)) {
         const id = typeof module.id === 'string' ? module.id : ''
         const name = typeof module.name === 'string' ? module.name : ''
-        throw new CodecInputError(`the module "${name}" (${id}) with the module stub marker`)
+        throw new CodecInputError(`The module "${name}" (${id}) holds the module stub marker.`)
     }
     return { v: 1, module: storedModule(module) }
 }

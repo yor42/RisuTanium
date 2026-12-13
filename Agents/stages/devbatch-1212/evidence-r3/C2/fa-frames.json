@@ -1,0 +1,159 @@
+[
+ {
+  "connectHostMsSinceAm": 927
+ },
+ {
+  "n": 0,
+  "hostMsSinceAm": 927,
+  "shotDoneHost": 1347,
+  "now": 369,
+  "len": 33,
+  "txt": " Loading... Loading RisuTanium...",
+  "cards": 0,
+  "ch": null,
+  "file": "fa-f00.png"
+ },
+ {
+  "n": 1,
+  "hostMsSinceAm": 1347,
+  "shotDoneHost": 1854,
+  "now": 974,
+  "len": 48,
+  "txt": "Opening storage RisuTanium Opening storage 1 / 7",
+  "cards": 0,
+  "ch": null,
+  "file": "fa-f01.png"
+ },
+ {
+  "n": 2,
+  "hostMsSinceAm": 1854,
+  "shotDoneHost": 2114,
+  "now": 1244,
+  "len": 48,
+  "txt": "Opening storage RisuTanium Opening storage 1 / 7",
+  "cards": 0,
+  "ch": null,
+  "file": "fa-f02.png"
+ },
+ {
+  "n": 3,
+  "hostMsSinceAm": 2114,
+  "shotDoneHost": 2360,
+  "now": 1500,
+  "len": 52,
+  "txt": "Reading your save RisuTanium Reading your save 2 / 7",
+  "cards": 0,
+  "ch": null,
+  "file": "fa-f03.png"
+ },
+ {
+  "n": 4,
+  "hostMsSinceAm": 2360,
+  "shotDoneHost": 2647,
+  "now": 1748,
+  "len": 52,
+  "txt": "Reading your save RisuTanium Reading your save 2 / 7",
+  "cards": 0,
+  "ch": null,
+  "file": "fa-f04.png"
+ },
+ {
+  "n": 5,
+  "hostMsSinceAm": 2647,
+  "shotDoneHost": 2891,
+  "now": 2037,
+  "len": 52,
+  "txt": "Reading your save RisuTanium Reading your save 2 / 7",
+  "cards": 0,
+  "ch": null,
+  "file": "fa-f05.png"
+ },
+ {
+  "n": 6,
+  "hostMsSinceAm": 2891,
+  "shotDoneHost": 3127,
+  "now": 2286,
+  "len": 50,
+  "txt": "Checking the app RisuTanium Checking the app 4 / 7",
+  "cards": 0,
+  "ch": null,
+  "file": "fa-f06.png"
+ },
+ {
+  "n": 7,
+  "hostMsSinceAm": 3127,
+  "shotDoneHost": 3841,
+  "now": 2512,
+  "len": 52,
+  "txt": "Applying settings RisuTanium Applying settings 7 / 7",
+  "cards": 0,
+  "ch": null,
+  "file": "fa-f07.png"
+ },
+ {
+  "n": 8,
+  "hostMsSinceAm": 3841,
+  "shotDoneHost": 4273,
+  "now": 3229,
+  "len": 794,
+  "txt": "RisuTanium RisuTanium Tasks Persona: Synthetic User Used for chats without one Manage in Settings › Personas R",
+  "cards": 21,
+  "ch": "Characters (500)",
+  "file": "fa-f08.png"
+ },
+ {
+  "n": 9,
+  "hostMsSinceAm": 4273,
+  "shotDoneHost": 4512,
+  "now": 3676,
+  "len": 1231,
+  "txt": "RisuTanium RisuTanium Tasks Persona: Synthetic User Used for chats without one Manage in Settings › Personas R",
+  "cards": 40,
+  "ch": "Characters (500)",
+  "file": "fa-f09.png"
+ },
+ {
+  "n": 10,
+  "hostMsSinceAm": 4512,
+  "shotDoneHost": 4891,
+  "now": 3901,
+  "len": 1231,
+  "txt": "RisuTanium RisuTanium Tasks Persona: Synthetic User Used for chats without one Manage in Settings › Personas R",
+  "cards": 40,
+  "ch": "Characters (500)",
+  "file": "fa-f10.png"
+ },
+ {
+  "n": 11,
+  "hostMsSinceAm": 4891,
+  "shotDoneHost": 5561,
+  "now": 4581,
+  "len": 1231,
+  "txt": "RisuTanium RisuTanium Tasks Persona: Synthetic User Used for chats without one Manage in Settings › Personas R",
+  "cards": 40,
+  "ch": "Characters (500)",
+  "file": "fa-f11.png"
+ },
+ {
+  "n": 12,
+  "hostMsSinceAm": 5561,
+  "shotDoneHost": 5891,
+  "now": 4949,
+  "len": 1231,
+  "txt": "RisuTanium RisuTanium Tasks Persona: Synthetic User Used for chats without one Manage in Settings › Personas R",
+  "cards": 40,
+  "ch": "Characters (500)",
+  "file": "fa-f12.png"
+ },
+ {
+  "n": 13,
+  "hostMsSinceAm": 5891,
+  "shotDoneHost": 6374,
+  "now": 5282,
+  "len": 1231,
+  "txt": "RisuTanium RisuTanium Tasks Persona: Synthetic User Used for chats without one Manage in Settings › Personas R",
+  "cards": 40,
+  "ch": "Characters (500)",
+  "file": "fa-f13.png"
+ }
+]

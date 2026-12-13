@@ -10,6 +10,7 @@ interface ExitRecordSink {
   fun ingestExits(rows: List<ExitRow>)
   fun appendMark(t: Long, e: Long, call: Int, kind: Int, used: Double, limit: Double, bm: BridgeMode?)
   fun appendLoss(input: LossInput)
+  fun appendStall(input: StallInput)
   fun snapshot(): ExitRecordSnapshot
 }
 
@@ -55,7 +56,7 @@ private class Scan<T>(val kind: ScanKind, val segment: ParsedSegment<T>? = null)
 
 private enum class FreshKind { ABSENT, DISCARD, KEEP }
 
-// Three capped, append-only rings in `dir`, each a pair of segment files (`.cur` and `.prev`).
+// Four capped, append-only rings in `dir`, each a pair of segment files (`.cur` and `.prev`).
 // Bytes are only appended: a full segment becomes the previous one and the old previous is deleted.
 // A file of a ring's name whose header is unknown is moved to `kept/` and never read, written or
 // deleted; files of any other name are never touched. Every write is one unbuffered write call, so
@@ -79,6 +80,10 @@ class ExitRecordStore(
   private val marks = Ring(RING_MARKS, MARKS_CAP, dir, ExitRecordFormat::parseMark, ExitRecordFormat::encodeMark)
   private val losses = Ring(RING_LOSSES, LOSSES_CAP, dir, ExitRecordFormat::parseLoss, ExitRecordFormat::encodeLoss)
   private val exits = Ring(RING_EXITS, EXITS_CAP, dir, ExitRecordFormat::parseExit, ExitRecordFormat::encodeExit, true)
+
+  // Activated after the other three rings. Its only couplings to them are the all-or-nothing open
+  // scan and the shared kept-files limit.
+  private val stalls = Ring(RING_STALLS, STALLS_CAP, dir, ExitRecordFormat::parseStall, ExitRecordFormat::encodeStall)
 
   override fun ingestExits(rows: List<ExitRow>) {
     synchronized(lock) {
@@ -128,12 +133,22 @@ class ExitRecordStore(
     }
   }
 
+  // Not synced per line, like marks: the append survives a process kill.
+  override fun appendStall(input: StallInput) {
+    synchronized(lock) {
+      ensureOpen()
+      if (stalls.disabled != null) return
+      appendLine(stalls, ExitStall(input.t, input.e, p, input.k, input.n))
+    }
+  }
+
   override fun snapshot(): ExitRecordSnapshot {
     synchronized(lock) {
       ensureOpen()
       val disabled = LinkedHashMap<String, String>()
       for ((name, reason) in listOf(
-        marks.name to marks.disabled, losses.name to losses.disabled, exits.name to exits.disabled
+        marks.name to marks.disabled, losses.name to losses.disabled, exits.name to exits.disabled,
+        stalls.name to stalls.disabled
       )) {
         if (reason != null) disabled[name] = reason
       }
@@ -145,15 +160,18 @@ class ExitRecordStore(
         damaged = mapOf(
           RING_MARKS to marks.prevSeg.damaged + marks.curSeg.damaged,
           RING_LOSSES to losses.prevSeg.damaged + losses.curSeg.damaged,
-          RING_EXITS to exits.prevSeg.damaged + exits.curSeg.damaged
+          RING_EXITS to exits.prevSeg.damaged + exits.curSeg.damaged,
+          RING_STALLS to stalls.prevSeg.damaged + stalls.curSeg.damaged
         ),
         torn = mapOf(
           RING_MARKS to marks.prevSeg.torn + marks.curSeg.torn,
           RING_LOSSES to losses.prevSeg.torn + losses.curSeg.torn,
-          RING_EXITS to exits.prevSeg.torn + exits.curSeg.torn
+          RING_EXITS to exits.prevSeg.torn + exits.curSeg.torn,
+          RING_STALLS to stalls.prevSeg.torn + stalls.curSeg.torn
         ),
         kept = kept.toList(),
-        disabled = disabled
+        disabled = disabled,
+        stalls = stalls.prevSeg.items + stalls.curSeg.items
       )
     }
   }
@@ -161,10 +179,11 @@ class ExitRecordStore(
   // Releases the streams; a process never calls it, a test does before it deletes its folder.
   fun close() {
     synchronized(lock) {
-      for (stream in listOf(marks.out, losses.out, exits.out)) closeQuietly(stream)
+      for (stream in listOf(marks.out, losses.out, exits.out, stalls.out)) closeQuietly(stream)
       marks.out = null
       losses.out = null
       exits.out = null
+      stalls.out = null
     }
   }
 
@@ -174,16 +193,18 @@ class ExitRecordStore(
     if (opened) return
     opened = true
     val scans: Triple<List<Scan<ExitMark>>, List<Scan<ExitLoss>>, List<Scan<ExitRow>>>
+    val stallScans: List<Scan<ExitStall>>
     val freshKinds: List<FreshKind>
     try {
       if (!dir.isDirectory && !dir.mkdirs() && !dir.isDirectory) throw IOException("record folder missing")
       // Everything is read before anything is renamed, deleted or created, so a read failure
       // leaves the folder exactly as it was.
       scans = Triple(scanRing(marks), scanRing(losses), scanRing(exits))
-      freshKinds = listOf(freshKind(marks), freshKind(losses), freshKind(exits))
+      stallScans = scanRing(stalls)
+      freshKinds = listOf(freshKind(marks), freshKind(losses), freshKind(exits), freshKind(stalls))
       kept.addAll(listKept())
     } catch (_: IOException) {
-      for (ring in listOf(marks.name to marks, losses.name to losses, exits.name to exits)) {
+      for (ring in listOf(marks.name to marks, losses.name to losses, exits.name to exits, stalls.name to stalls)) {
         ring.second.disabled = "open scan failed (IOException)"
       }
       return
@@ -192,10 +213,12 @@ class ExitRecordStore(
     for (scan in scans.first) scan.segment?.items?.forEach { if (it.p > maxP) maxP = it.p }
     for (scan in scans.second) scan.segment?.items?.forEach { if (it.p > maxP) maxP = it.p }
     for (scan in scans.third) scan.segment?.items?.forEach { if (it.seen > maxP) maxP = it.seen }
+    for (scan in stallScans) scan.segment?.items?.forEach { if (it.p > maxP) maxP = it.p }
     p = maxP + 1
     activate(marks, scans.first, freshKinds[0])
     activate(losses, scans.second, freshKinds[1])
     activate(exits, scans.third, freshKinds[2])
+    activate(stalls, stallScans, freshKinds[3])
   }
 
   private fun <T : Any> scanRing(ring: Ring<T>): List<Scan<T>> =

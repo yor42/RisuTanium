@@ -1,0 +1,239 @@
+[
+ {
+  "target": "name",
+  "selValue": "name",
+  "mountedBefore": 32,
+  "mountedAfter": 32,
+  "rowsBefore": 8,
+  "rowsAfter": 8,
+  "keysKept": 1,
+  "addedCards": 36,
+  "removedCards": 36,
+  "addedRows": 9,
+  "removedRows": 9,
+  "mutationRecords": 126,
+  "tapToSettledMs": 221,
+  "longTasks": [],
+  "scrollTopBefore": 0,
+  "scrollTopAfter": 0,
+  "namesBefore": [
+   "Velvet Upland",
+   "Quartz Jasper",
+   "Orchid Sable"
+  ],
+  "namesAfter": [
+   "Amber Anchor",
+   "Amber Beacon",
+   "Amber Copper"
+  ],
+  "total": "13788"
+ },
+ {
+  "target": "recent",
+  "selValue": "recent",
+  "mountedBefore": 32,
+  "mountedAfter": 32,
+  "rowsBefore": 8,
+  "rowsAfter": 8,
+  "keysKept": 2,
+  "addedCards": 36,
+  "removedCards": 36,
+  "addedRows": 9,
+  "removedRows": 9,
+  "mutationRecords": 126,
+  "tapToSettledMs": 208,
+  "longTasks": [],
+  "scrollTopBefore": 0,
+  "scrollTopAfter": 0,
+  "namesBefore": [
+   "Amber Anchor",
+   "Amber Beacon",
+   "Amber Copper"
+  ],
+  "namesAfter": [
+   "Meadow Reef",
+   "Basalt Dune",
+   "Quartz Onyx"
+  ],
+  "total": "13764"
+ },
+ {
+  "target": "order",
+  "selValue": "order",
+  "mountedBefore": 32,
+  "mountedAfter": 32,
+  "rowsBefore": 8,
+  "rowsAfter": 8,
+  "keysKept": 0,
+  "addedCards": 36,
+  "removedCards": 36,
+  "addedRows": 9,
+  "removedRows": 9,
+  "mutationRecords": 126,
+  "tapToSettledMs": 210,
+  "longTasks": [],
+  "scrollTopBefore": 0,
+  "scrollTopAfter": 0,
+  "namesBefore": [
+   "Meadow Reef",
+   "Basalt Dune",
+   "Quartz Onyx"
+  ],
+  "namesAfter": [
+   "Velvet Upland",
+   "Quartz Jasper",
+   "Orchid Sable"
+  ],
+  "total": "13836"
+ },
+ {
+  "target": "name",
+  "selValue": "name",
+  "mountedBefore": 32,
+  "mountedAfter": 32,
+  "rowsBefore": 8,
+  "rowsAfter": 8,
+  "keysKept": 1,
+  "addedCards": 32,
+  "removedCards": 32,
+  "addedRows": 8,
+  "removedRows": 8,
+  "mutationRecords": 112,
+  "tapToSettledMs": 108,
+  "longTasks": [
+   [
+    94590,
+    111
+   ]
+  ],
+  "scrollTopBefore": 0,
+  "scrollTopAfter": 0,
+  "namesBefore": [
+   "Velvet Upland",
+   "Quartz Jasper",
+   "Orchid Sable"
+  ],
+  "namesAfter": [
+   "Amber Anchor",
+   "Amber Beacon",
+   "Amber Copper"
+  ],
+  "total": "13796"
+ },
+ {
+  "target": "order",
+  "selValue": "order",
+  "mountedBefore": 32,
+  "mountedAfter": 32,
+  "rowsBefore": 8,
+  "rowsAfter": 8,
+  "keysKept": 1,
+  "addedCards": 36,
+  "removedCards": 36,
+  "addedRows": 9,
+  "removedRows": 9,
+  "mutationRecords": 126,
+  "tapToSettledMs": 185,
+  "longTasks": [],
+  "scrollTopBefore": 0,
+  "scrollTopAfter": 0,
+  "namesBefore": [
+   "Amber Anchor",
+   "Amber Beacon",
+   "Amber Copper"
+  ],
+  "namesAfter": [
+   "Velvet Upland",
+   "Quartz Jasper",
+   "Orchid Sable"
+  ],
+  "total": "13812"
+ },
+ {
+  "target": "recent",
+  "selValue": "recent",
+  "mountedBefore": 32,
+  "mountedAfter": 32,
+  "rowsBefore": 8,
+  "rowsAfter": 8,
+  "keysKept": 0,
+  "addedCards": 32,
+  "removedCards": 32,
+  "addedRows": 8,
+  "removedRows": 8,
+  "mutationRecords": 112,
+  "tapToSettledMs": 166,
+  "longTasks": [],
+  "scrollTopBefore": 0,
+  "scrollTopAfter": 0,
+  "namesBefore": [
+   "Velvet Upland",
+   "Quartz Jasper",
+   "Orchid Sable"
+  ],
+  "namesAfter": [
+   "Meadow Reef",
+   "Basalt Dune",
+   "Quartz Onyx"
+  ],
+  "total": "13828"
+ },
+ {
+  "target": "name",
+  "selValue": "name",
+  "mountedBefore": 32,
+  "mountedAfter": 32,
+  "rowsBefore": 8,
+  "rowsAfter": 8,
+  "keysKept": 2,
+  "addedCards": 32,
+  "removedCards": 32,
+  "addedRows": 8,
+  "removedRows": 8,
+  "mutationRecords": 112,
+  "tapToSettledMs": 172,
+  "longTasks": [],
+  "scrollTopBefore": 0,
+  "scrollTopAfter": 0,
+  "namesBefore": [
+   "Meadow Reef",
+   "Basalt Dune",
+   "Quartz Onyx"
+  ],
+  "namesAfter": [
+   "Amber Anchor",
+   "Amber Beacon",
+   "Amber Copper"
+  ],
+  "total": "13796"
+ },
+ {
+  "target": "order",
+  "selValue": "order",
+  "mountedBefore": 32,
+  "mountedAfter": 32,
+  "rowsBefore": 8,
+  "rowsAfter": 8,
+  "keysKept": 1,
+  "addedCards": 36,
+  "removedCards": 36,
+  "addedRows": 9,
+  "removedRows": 9,
+  "mutationRecords": 126,
+  "tapToSettledMs": 182,
+  "longTasks": [],
+  "scrollTopBefore": 0,
+  "scrollTopAfter": 0,
+  "namesBefore": [
+   "Amber Anchor",
+   "Amber Beacon",
+   "Amber Copper"
+  ],
+  "namesAfter": [
+   "Velvet Upland",
+   "Quartz Jasper",
+   "Orchid Sable"
+  ],
+  "total": "13812"
+ }
+]

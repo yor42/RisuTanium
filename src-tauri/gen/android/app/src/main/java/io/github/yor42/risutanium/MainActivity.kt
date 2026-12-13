@@ -382,6 +382,30 @@ class MainActivity : TauriActivity() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       mainHandler.post { installRendererLossClient(webView) }
     }
+    // The render-process client is a separate slot from the WebViewClient, available from API 29.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      mainHandler.post { installStallClient(webView) }
+    }
+  }
+
+  // Only the live view gets a client, never twice, and a client this app did not install is never
+  // replaced. Contains every Exception: a diagnostics install must not reach the main thread.
+  @RequiresApi(Build.VERSION_CODES.Q)
+  private fun installStallClient(webView: WebView) {
+    try {
+      if (webView !== liveWebView) return
+      val existing = webView.webViewRenderProcessClient
+      if (existing is RendererStallClient) return
+      if (existing != null) {
+        Log.w("RendererStall", "a foreign render-process client is installed, stalls not recorded")
+        return
+      }
+      webView.webViewRenderProcessClient = RendererStallClient(StallTracker()) { kind, reports ->
+        ExitRecorder.stall(kind, reports)
+      }
+    } catch (error: Exception) {
+      Log.w("RendererStall", "stall client not installed", error)
+    }
   }
 
   // Only the live view is wrapped, and never twice. A view superseded before its install runs is not wrapped; a same-id one is retired by the post above.
