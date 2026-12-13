@@ -878,12 +878,12 @@ export const languageJapanese = {
         wrongPassword: "パスワードが正しくありません。",
         networkFetch: "ネットワークが不安定であるか、サーバーがダウンしている場合に発生します。",
         networkFetchWeb:
-            "CORSエラーの可能性があります。これはブラウザの制限により、ウェブ版の使用時にのみ発生します。デスクトップローカル版、またはRisuTaniumの他のバージョンをお試しください。",
+            "CORSエラーの可能性があります。これはブラウザの制限により、ウェブ版の使用時にのみ発生します。デスクトップ版、ローカル版、またはRisuTaniumの他のバージョンをお試しください。",
         androidHttpBlocked: "Android は暗号化されていない http:// アドレスを使うこのリクエストをブロックします。代わりに https:// アドレスを使用してください。",
         requestTimedOut: "リクエストがタイムアウトしました。",
         realmUploadNoAnswer: "RisuRealm から応答がなく、アップロードを開始できませんでした。接続を確認してから、もう一度お試しください。",
         requestLogRemoved: "このリクエストログは削除されました。",
-        requestLogRemovedDesc: "このリクエストログは、クライアントが更新または再読み込みされたときに削除されます。",
+        requestLogRemovedDesc: "このリクエストログは、アプリが更新または再読み込みされたときに削除されます。",
         secretRefUnavailable: (name: string) =>
             `環境変数 ${name} は利用できません：設定されていないか、サーバーで許可されていないか、サーバーによってリクエストが拒否されました。`,
         allKeysLimited: (count: number) =>
@@ -900,7 +900,7 @@ export const languageJapanese = {
         coldStorageNamedRestoreUnreadable: (characterName: string) =>
             `アーカイブされたキャラクター ${characterName} は現在読み込めません。何も変更されていません。もう一度お試しください。`,
         coldStorageAltRepliesDropped: (characterName: string, chatNames: string) =>
-            `${characterName}の次のチャットの代替の返信を読み込めなかったため、除外しました：${chatNames}。会話自体は問題なく読み込まれています。`,
+            `${characterName}の次のチャットの別の返信を読み込めなかったため、除外しました：${chatNames}。会話自体は問題なく読み込まれています。`,
         chatAltUnreadable: "このチャットの別の返信を読み込めないため、返信の再生成やブランチの作成はできません。",
         coldStorageNamedRestoreUnavailable: (characterName: string) =>
             `アーカイブされたキャラクター ${characterName} はこのページでは開けません：このブラウザではアーカイブされたキャラクター用のストレージが提供されていません。何も変更されていません。`,
@@ -917,7 +917,7 @@ export const languageJapanese = {
             `${characterNames || "不明なキャラクター"} のコールドストレージデータを復元できませんでした。${unresolvedCount > 0 ? ` ${unresolvedCount} 件の項目をキャラクターに関連付けられませんでした。` : ""}\n\n続行すると、${unavailableCount} 件のコールドストレージ項目が利用できないままとなり、影響を受けるキャラクターまたはチャットのデータが永久に失われる可能性があります。\n\nそれでも不完全な復元を続行しますか？`,
         coldStorageChatStillLoading: "このチャットはまだコールドストレージから読み込まれていません（現在読み込み中であるか、読み込めませんでした — チャット内の通知をご確認ください）。読み込みが完了するまで送信は無効化されます。",
         coldStorageChatLoadFailed: (coldDataKey: string) =>
-            `このチャットの保存データを読み込めませんでした (key: ${coldDataKey})。一時的な問題の可能性があります — チャットを切り替えるか再起動してみてください。失敗が続く場合はデータが失われている可能性があるため、このチャットを削除できます。それまでは「コールドストレージをクリーン」を実行しないでください。`,
+            `このチャットの保存データを読み込めませんでした (key: ${coldDataKey})。一時的な問題の可能性があります — チャットを切り替えるか再起動してみてください。失敗が続く場合はデータが失われている可能性があるため、このチャットを削除できます。それまでは「未使用のアーカイブデータとアセットをクリーンアップ」を実行しないでください。`,
         coldStorageChatDataMissing: (coldDataKey: string) =>
             `このチャットの保存データが見つかりませんでした (key: ${coldDataKey})。他の端末からのバックアップがある場合は、先にそれを復元してください。ない場合はデータが失われているため、このチャットを削除できます。`,
         coldStorageLegacyChatRetryNotice: "アップデート前にこのチャットの過去のメッセージの読み込みに失敗しました。もう一度読み込みを試すことができます。",

@@ -868,16 +868,16 @@ export const languageKorean = {
         "postEverything": "최종 삽입 프롬프트"
     },
     "errors": {
-        "toomuchtoken": "에러: 요청에 필요한 최소 토큰이 최대 토큰보다 큽니다.",
-        "unknownModel": "에러: 알수없는 모델 선택됨",
+        "toomuchtoken": "에러: 요청에 필요한 최소 토큰이 최대 컨텍스트 크기보다 큽니다.",
+        "unknownModel": "에러: 알 수 없는 모델이 선택되었습니다",
         "toolLoopLimit": "모델이 한 번의 응답에서 도구를 {rounds}회 연속 호출하여(허용 최대치) 응답이 중단되었습니다.",
         "httpError": "요청 에러:",
         "noData": "올바른 파일이 아니거나 데이터가 손상됐습니다.",
         "onlyOneChat": "채팅이 하나 이상 필요합니다",
-        "alreadyCharInGroup": "이미 같은 캐릭터가 그룹에 존재합니다.",
+        "alreadyCharInGroup": "이미 같은 이름의 캐릭터가 그룹에 존재합니다.",
         "wrongPassword": "비밀번호가 잘못되었습니다.",
         "networkFetch": "네트워크가 불안정하거나 서버가 응답하지 않을 때 자주 발생합니다.",
-        "networkFetchWeb": "이것은 CORS 오류일 수 있습니다. 이는 브라우저의 제한으로 인해 웹 버전을 사용할 때만 발생합니다. 데스크톱 로컬 버전이나 다른 버전의 RisuTanium을 사용해보세요.",
+        "networkFetchWeb": "이것은 CORS 오류일 수 있습니다. 이는 브라우저의 제한으로 인해 웹 버전을 사용할 때만 발생합니다. 데스크톱 버전, 로컬 버전 또는 다른 버전의 RisuTanium을 사용해보세요.",
         "androidHttpBlocked": "Android는 암호화되지 않은 http:// 주소를 사용하는 요청을 차단합니다. 대신 https:// 주소를 사용해 주세요.",
         "requestTimedOut": "요청 시간이 초과되었습니다.",
         "realmUploadNoAnswer": "RisuRealm이 응답하지 않아 업로드를 시작하지 못했습니다. 연결 상태를 확인하고 다시 시도하세요.",
@@ -906,12 +906,12 @@ export const languageKorean = {
             `보관된 다음 캐릭터를 불러올 수 없어 데이터셋에 포함되지 않았습니다: ${characterNames}.`,
         "coldStorageUnknownCharacterName": "알 수 없는 캐릭터",
         "coldStorageIncompleteBackupConfirm": (characterNames: string, unavailableCount: number, unresolvedCount: number) =>
-            `${characterNames || "알 수 없는 캐릭터"}의 콜드 스토리지 데이터가 없거나 손상되었습니다.${unresolvedCount > 0 ? ` 데이터를 확인할 수 없는 항목이 ${unresolvedCount}개 있습니다.` : ""}\n\n계속하면 이 백업에서 콜드 스토리지 항목 ${unavailableCount}개가 누락되며, 해당 캐릭터 또는 채팅 데이터를 이 백업으로 복구하지 못할 수 있습니다.\n\n그래도 불완전한 백업을 생성하시겠습니까?`,
+            `${characterNames || "알 수 없는 캐릭터"}의 콜드 스토리지 데이터가 없거나 손상되었습니다.${unresolvedCount > 0 ? ` 캐릭터에 연결할 수 없는 항목이 ${unresolvedCount}개 있습니다.` : ""}\n\n계속하면 이 백업에서 콜드 스토리지 항목 ${unavailableCount}개가 누락되며, 해당 캐릭터 또는 채팅 데이터를 이 백업으로 복구하지 못할 수 있습니다.\n\n그래도 불완전한 백업을 생성하시겠습니까?`,
         "coldStorageIncompleteRestoreConfirm": (characterNames: string, unavailableCount: number, unresolvedCount: number) =>
-            `${characterNames || "알 수 없는 캐릭터"}의 콜드 스토리지 데이터를 복원하지 못했습니다.${unresolvedCount > 0 ? ` 데이터를 확인할 수 없는 항목이 ${unresolvedCount}개 있습니다.` : ""}\n\n계속하면 콜드 스토리지 항목 ${unavailableCount}개를 사용할 수 없으며, 해당 캐릭터 또는 채팅 데이터가 영구적으로 손실될 수 있습니다.\n\n그래도 불완전한 복원을 계속하시겠습니까?`,
+            `${characterNames || "알 수 없는 캐릭터"}의 콜드 스토리지 데이터를 복원하지 못했습니다.${unresolvedCount > 0 ? ` 캐릭터에 연결할 수 없는 항목이 ${unresolvedCount}개 있습니다.` : ""}\n\n계속하면 콜드 스토리지 항목 ${unavailableCount}개를 사용할 수 없으며, 해당 캐릭터 또는 채팅 데이터가 영구적으로 손실될 수 있습니다.\n\n그래도 불완전한 복원을 계속하시겠습니까?`,
         "coldStorageChatStillLoading": "이 채팅은 아직 콜드 스토리지에서 불러오지 못했습니다 (아직 불러오는 중이거나 불러오기에 실패했습니다 — 채팅 안의 안내를 확인하세요). 불러오기가 완료될 때까지 메시지를 보낼 수 없습니다.",
         "coldStorageChatLoadFailed": (coldDataKey: string) =>
-            `이 채팅의 저장된 데이터를 불러올 수 없습니다 (키: ${coldDataKey}). 일시적인 문제일 수 있습니다 — 채팅을 전환하거나 앱을 재시작해보세요. 계속 실패한다면 데이터가 손실되었을 수 있으며, 이 채팅을 삭제할 수 있습니다. 그 전까지는 "사용하지 않는 콜드 스토리지 정리"를 실행하지 마세요.`,
+            `이 채팅의 저장된 데이터를 불러올 수 없습니다 (키: ${coldDataKey}). 일시적인 문제일 수 있습니다 — 채팅을 전환하거나 앱을 재시작해보세요. 계속 실패한다면 데이터가 손실되었을 수 있으며, 이 채팅을 삭제할 수 있습니다. 그 전까지는 "사용하지 않는 보관 데이터 및 에셋 정리"를 실행하지 마세요.`,
         "coldStorageChatDataMissing": (coldDataKey: string) =>
             `이 채팅의 저장된 데이터를 찾을 수 없습니다 (키: ${coldDataKey}). 다른 기기에서 백업이 있다면 먼저 복원하세요. 그렇지 않다면 데이터가 손실된 것이며, 이 채팅을 삭제할 수 있습니다.`,
         "coldStorageLegacyChatRetryNotice": "이 채팅의 이전 메시지가 업데이트 전에 불러오기에 실패했습니다. 다시 불러오기를 시도할 수 있습니다.",
@@ -947,7 +947,7 @@ export const languageKorean = {
         "stableDiffusionNotSet": "설정에서 Stable Diffusion이 지정되지 않았습니다.",
         "unexpectedResponseType": "예상하지 못한 응답 유형입니다",
         "emotionDecisionNoKey": "OpenRouter 키가 설정되지 않아 감정 이미지에서 판정 모델 방식을 사용할 수 없습니다. 연결 설정에서 OpenRouter 연결 키를 추가하세요.",
-        "emotionDecisionFailed": (status: string) => `감정 판정 요청이 실패했습니다(${status}). 이미지는 변경되지 않았습니다. 이 알림은 앱을 다시 시작할 때까지 실패 유형별로 한 번만 표시됩니다.`,
+        "emotionDecisionFailed": (status: string) => `감정 판정 요청이 실패했습니다(${status}). 이미지는 변경되지 않았습니다.`,
         "imageGenerationTimeout": "오류: 이미지 생성이 예상보다 오래 걸렸습니다.",
         "openaiCompatUrlNotSet": "OpenAI 호환 API URL이 설정되지 않았습니다",
         "wavespeedEnterKey": "WaveSpeed API 키를 입력해 주세요",
