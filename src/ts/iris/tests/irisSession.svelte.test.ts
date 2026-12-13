@@ -606,7 +606,7 @@ describe('suggestion cards', () => {
             [{ kind: 'applied', labels: ['Description'], studioReachable: true, banner: 'Banner text' }, 'applied', 'Applied. Undo it in Studio > History.\nBanner text'],
             [{ kind: 'partial', labels: ['Description'], studioReachable: true }, 'refused', 'Partly applied: Description. Undo it in Studio > History.'],
             [{ kind: 'partial', labels: ['Description'], studioReachable: false }, 'refused', 'Partly applied: Description. To undo it, turn on Studio (preview) in Settings > Accessibility and open History.'],
-            [{ kind: 'stale', labels: ['Description', 'Name'] }, 'refused', 'Not applied: Description, Name changed after Iris suggested this. Nothing was changed.'],
+            [{ kind: 'stale', labels: ['Description', 'Name'] }, 'refused', "Iris's suggestion wasn't applied because these fields have changed: Description, Name."],
             [{ kind: 'wrong-character' }, 'refused', 'Not applied: this suggestion was for Name A.'],
             [{ kind: 'failed' }, 'refused', 'Not applied: Studio History cannot record this change now. Nothing was changed.'],
         ]
@@ -822,8 +822,8 @@ describe('the assistant persona', () => {
     })
 
     test.each([
-        ['plain', 'Not applied: Description changed after the assistant suggested this. Nothing was changed.'],
-        [undefined, 'Not applied: Description changed after Iris suggested this. Nothing was changed.'],
+        ['plain', "The assistant's suggestion wasn't applied because these fields have changed: Description."],
+        [undefined, "Iris's suggestion wasn't applied because these fields have changed: Description."],
     ])('S8 a stale suggestion says so in the wording of the voice %s, on the card and in the note', async (persona, expected) => {
         if (persona) h.db.assistantPersona = persona
         const run = await runWith()

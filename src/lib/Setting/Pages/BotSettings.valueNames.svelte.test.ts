@@ -315,7 +315,7 @@ describe('BotSettings value controls are named by their visible labels', () => {
         const target = mountPage('novellist', 'x')
         expect(fieldNameProblems(target, [
             ...names(
-                'Top P', 'Reputation Penalty', 'Reputation Penalty Range', 'Reputation Penalty Slope',
+                'Top P', 'Repetition penalty', 'Repetition penalty range', 'Repetition penalty slope',
                 'Top K', 'Top A', 'Typical P',
             ),
             BIAS_VALUE,
