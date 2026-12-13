@@ -24,7 +24,7 @@ vi.mock('src/ts/storage/tauriByteTransport', async (importOriginal) => ({
     transportKind: () => transport.kind,
 }))
 
-const GENERIC = 'Restore failed. The file may be corrupted.'
+const GENERIC = 'Restore failed.'
 const CANCELLED: BootImportEnd = { kind: 'cancelled' }
 const GOLDEN_DIR = path.resolve(process.cwd(), 'src/ts/drive/tests/binGoldens')
 

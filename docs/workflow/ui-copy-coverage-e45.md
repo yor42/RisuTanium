@@ -8,8 +8,8 @@ Nothing here is native-speaker or device verified. Only Korean is reviewed by th
 
 1. Flattened the eight language tables to dotted paths (array elements `path[i]`, functions once) at the base and dropped every pair that already carried a recorded judgment (codes A/K/T/R/P/C in the main table, the dispositions of the repeated-wording groups and of the backup, save, restore and store2 pass) or was edited by #1996 to #2009, and the three `pickedAssetLimit` strings that #2003 owns.
 2. Sharded the rest by flow (about 45 paths each). A tracer read the real call site of every path. One translator per shard and locale returned proposals as data only, never editing a file. Four adversarial lenses (meaning, overclaiming, length and accessibility, register) reviewed each shard; an arbiter settled disputes. English-source defects went to the maintainer before any English edit.
-3. Accepted edits were applied by a deterministic script that replaces only the addressed value (AST position) and preserves CRLF and everything else byte for byte, then checked: only the intended pairs changed, placeholder and token multisets match, changed functions return strings for sample inputs, `localeParity`, `pluralCounts` and `svelte-check`.
-4. Known limits: a tracer can miss a key reached through an alias or a computed lookup (the keys it reported without a call site were rechecked by hand; only those listed under "No call site" are unreferenced). Keep decisions mean the text was read against the English and the call site, not that a native speaker confirmed it. A key with no call site is reported, not edited (MC-5632).
+3. Accepted edits were applied by a deterministic script that replaces only the addressed value (AST position) and preserves CRLF and everything else byte for byte, then checked: only the intended pairs changed, placeholder and token multisets match, changed functions return strings for sample inputs, the typed parameter list of every function is unchanged, `localeParity`, `pluralCounts` and `svelte-check`.
+4. Known limits: a tracer can miss a key reached through an alias or a computed lookup; the keys it reported without a call site were rechecked by hand, and only those listed under "No call site" are unreferenced. Keep decisions mean the text was read against the English and the call site, not that a native speaker confirmed it. A key with no call site is reported, not edited (MC-5632).
 
 ## Counts
 
@@ -84,7 +84,7 @@ The maintainer reviews Korean only. Terms 첫 메시지 and 임포트 and earlie
 
 ## Register edits (7)
 
-German: the file is dominantly Sie (heuristic word-marker count over de.ts: 625 strings with Sie, 93 with du, 8 with both). The maintainer approved converting the six du strings whose neighbours in the same dialog use Sie and leaving the other du areas for a dedicated ticket. Other locales: within-flow consistency only.
+German: the file is dominantly Sie (heuristic word-marker count per line of de.ts at base 54f1d03e6: 636 lines with only Sie markers, 93 with only du markers, 8 with both; method in the Process disclosure). The maintainer approved converting the six du strings whose neighbours in the same dialog use Sie and leaving the other du areas for a dedicated ticket. Other locales: within-flow consistency only.
 
 | Key | Locale | Reason |
 |---|---|---|
@@ -98,7 +98,7 @@ German: the file is dominantly Sie (heuristic word-marker count over de.ts: 625 
 
 ## Needs review (1)
 
-Not applied. Each needs a behavior or product answer, or a decision that the English change would settle.
+Not applied. Each needs a behavior or product answer, a decision that an English change would settle, or belongs to a class outside this round (the proposed text, where there is one, is in the key report).
 
 | Key | Locale | Reason |
 |---|---|---|
@@ -117,8 +117,8 @@ Help text (`help.*`, class E7) is not in this round. One help key entered this s
 ## Process disclosure
 
 - The proposal, review and arbitration agents ran as subagents of a Workflow run, not as Agent-tool dispatches, so none of them was registered with the workflow controller individually. The deterministic applier, the diff check and the test runs were scripts, not agents. The independent Gate 2 review of this PR was a registered dispatch.
-- Measured subagent token use for the whole round (all classes, reported once per PR, not split by class): E4+E5 pilot 28 agents, 1.77M; E3 first pass 140 agents, 11.28M; E2 first pass 142 agents, 11.30M; English-defect proposals 77 agents, 3.49M; follow-up pass 105 agents, 5.47M. Total 492 agents, 33.31M subagent tokens. The orchestrating session's own usage is not included.
-- Register counts are a heuristic word-marker scan, not a reading of every string: `de.ts` has 625 strings with Sie markers, 93 with du markers and 8 with both; `cn.ts` has 您 214 times against 你 112; `zh-Hant.ts` has 您 226 against 你 82. Only the six German strings the maintainer approved were converted. The remaining 10 du strings and all Chinese 您/你 differences outside strings that were rewritten for another reason stay as they are, for a dedicated ticket.
+- Measured subagent token use for the whole round to date (all classes, reported once per PR, not split by class): E4+E5 pilot 28 agents, 1.77M; E3 first pass 140 agents, 11.28M; E2 first pass 142 agents, 11.30M; English-defect proposals 77 agents, 3.49M; follow-up pass 105 agents, 5.47M; a targeted re-judge of 77 refusal pairs that the first passes had marked as having no call site 9 agents, 0.44M. Total 501 agents, 33.75M subagent tokens. Gate 2 reviewers were registered dispatches and are not in that total; their token use is stated in the PR description. The orchestrating session's own usage is not included.
+- Register counts are a heuristic word-marker scan, not a reading of every string: counted per line of each file at base 54f1d03e6, `de.ts` has 636 lines with only Sie markers (Sie, Ihr and its forms), 93 with only du markers (du, dein and its forms, dich, dir) and 8 with both; `cn.ts` has 229 lines containing 您 and 112 containing 你; `zh-Hant.ts` has 241 containing 您 and 82 containing 你. The maintainer approved converting six German du strings (chatShellFlipRefusedDraft, backupPresetLocksConfirm, iris.assistantCloseDiscardConfirm, iris.assistantResetConfirm, onboarding.hideUnusedHintStories, onboarding.hideUnusedHintTools), spread over the three PRs of this round; this page's "Register edits" table lists what this PR changed. The other du strings stay. Chinese 您/你 was changed only where the same flow already used one form (the edits are listed under Register edits); all other differences stay, for a dedicated ticket. Punctuation fixes (full-width colon and similar) were made in strings that were edited for another reason, or that a reviewer flagged for the punctuation alone; other strings may still carry half-width punctuation.
 - A string whose English changed (maintainer-approved) was rewritten in all seven locales against the new English, in the file's majority register.
 
 
