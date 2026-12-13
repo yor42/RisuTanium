@@ -21,3 +21,7 @@ The help text named the group replacement as `$(name)`; the code handles only `$
 ### MC-11534 — #1995: first-run language detection maps a Chinese browser by script or region, 2026-12-13
 
 Asked the maintainer (AskUserQuestion, recommended option chosen): Welcome's `detectLanguage` kept only the primary subtag, so any Chinese browser (zh-CN, zh-TW, zh-Hans, zh-Hant) matched nothing and showed English, and a test pinned zh-TW to English. Now a bare zh, zh-CN, zh-SG and zh-Hans pick Simplified (`cn`); zh-TW, zh-HK, zh-MO and zh-Hant pick Traditional (`zh-Hant`); an explicit script subtag wins over the region (zh-Hans-TW is Simplified). A detected Chinese language is written at mount like any other supported language. Confidence: high (maintainer answer).
+
+### MC-11535 — #1995: coldStorageChatLoadFailed quotes the real button label in every locale, 2026-12-13
+
+The maintainer ruled (relayed by lane A and the East Asian slice session) that the string must quote the label of the action it tells the person not to run, "Clean Unused Archived Data and Assets" (`cleanColdStorage`), not "clean cold storage". The English edit is the East Asian slice's (PR #2005). de, es and vi now quote their own `cleanColdStorage` labels; no other string in them called the action by the old name. Confidence: high.
