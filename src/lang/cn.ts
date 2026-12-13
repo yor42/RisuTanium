@@ -1582,7 +1582,7 @@ export const languageChinese = {
         "hideUnused": "隐藏未使用的模式？",
         "hideUnusedHintStories": "在主页隐藏混合和工具模式。你可以随时在设置中重新显示。",
         "hideUnusedHintTools": "在主页隐藏角色扮演和混合模式。你可以随时在设置中重新显示。",
-        "hideUnusedToolsLater": "主页仍会显示角色扮演。可从主页上的工具行打开工具。",
+        "hideUnusedToolsLater": "可从主页上的工具行打开工具。",
         "hideUnusedReview": "已隐藏未使用的模式",
         "personaTitle": "你的人设",
         "personaLead": "角色会看到这个名称和描述。以下内容都是可选的。",
