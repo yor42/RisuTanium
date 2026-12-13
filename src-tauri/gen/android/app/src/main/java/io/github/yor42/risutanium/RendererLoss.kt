@@ -43,6 +43,10 @@ class RendererLossClient(
     wry.onPageFinished(view, url)
   }
 
+  override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+    wry.doUpdateVisitedHistory(view, url, isReload)
+  }
+
   override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
     wry.onReceivedError(view, request, error)
   }
