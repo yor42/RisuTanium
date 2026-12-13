@@ -1,0 +1,126 @@
+{
+ "msToTarget": "found",
+ "text": "{\"u\":\"http://tauri.localhost/\",\"t\":\"RisuTanium\",\"dlg\":[\"\"],\"txt\":\"7단계 중 1단계 · 환영\\n\\n7단계 중 1단계 · 환영\\n\\nRisuTanium에 오신 것을 환영합니다\\n\\n언어를 선택해 주세요. 나중에 설정에서 언제든 바꿀 수 있어요.\\n\\n언어\\nDeutsch\\nEnglish\\n한국어\\n브라우저 기본값\\n中文\\nTiếng Việt\\n中文(繁體)\\nEspañol\\n日本語\\n설정 시작\\n백업 복원\\n설정 건너뛰기\"}",
+ "samples": [
+  {
+   "t": 55,
+   "ns": "app[] proxy[TCP 127.0.0.1:9852 0.0.0.0:0 LISTENING 50784]"
+  },
+  {
+   "t": 2117,
+   "ns": "app[] proxy[TCP 127.0.0.1:9852 0.0.0.0:0 LISTENING 50784]"
+  },
+  {
+   "t": 4531,
+   "ns": "app[] proxy[TCP 127.0.0.1:9852 0.0.0.0:0 LISTENING 50784]"
+  },
+  {
+   "t": 6863,
+   "ns": "app[] proxy[TCP 127.0.0.1:9852 0.0.0.0:0 LISTENING 50784]"
+  },
+  {
+   "t": 8950,
+   "ns": "app[] proxy[TCP 127.0.0.1:9852 0.0.0.0:0 LISTENING 50784]"
+  },
+  {
+   "t": 11005,
+   "ns": "app[] proxy[TCP 127.0.0.1:9852 0.0.0.0:0 LISTENING 50784]"
+  },
+  {
+   "t": 13067,
+   "ns": "app[] proxy[TCP 127.0.0.1:9852 0.0.0.0:0 LISTENING 50784]"
+  },
+  {
+   "t": 15131,
+   "ns": "app[] proxy[TCP 127.0.0.1:9852 0.0.0.0:0 LISTENING 50784]"
+  },
+  {
+   "t": 17178,
+   "ns": "app[] proxy[TCP 127.0.0.1:9852 0.0.0.0:0 LISTENING 50784]"
+  },
+  {
+   "t": 19233,
+   "ns": "app[] proxy[TCP 127.0.0.1:9852 0.0.0.0:0 LISTENING 50784]"
+  },
+  {
+   "t": 21280,
+   "ns": "app[] proxy[TCP 127.0.0.1:9852 0.0.0.0:0 LISTENING 50784]"
+  },
+  {
+   "t": 23332,
+   "ns": "app[] proxy[TCP 127.0.0.1:9852 0.0.0.0:0 LISTENING 50784]"
+  },
+  {
+   "t": 25389,
+   "ns": "app[] proxy[TCP 127.0.0.1:9852 0.0.0.0:0 LISTENING 50784]"
+  },
+  {
+   "t": 27439,
+   "ns": "app[] proxy[TCP 127.0.0.1:9852 0.0.0.0:0 LISTENING 50784]"
+  },
+  {
+   "t": 29488,
+   "ns": "app[] proxy[TCP 127.0.0.1:9852 0.0.0.0:0 LISTENING 50784]"
+  },
+  {
+   "t": 31536,
+   "ns": "app[] proxy[TCP 127.0.0.1:9852 0.0.0.0:0 LISTENING 50784]"
+  },
+  {
+   "t": 33597,
+   "ns": "app[] proxy[TCP 127.0.0.1:9852 0.0.0.0:0 LISTENING 50784]"
+  },
+  {
+   "t": 35662,
+   "ns": "app[] proxy[TCP 127.0.0.1:9852 0.0.0.0:0 LISTENING 50784]"
+  },
+  {
+   "t": 37713,
+   "ns": "app[] proxy[TCP 127.0.0.1:9852 0.0.0.0:0 LISTENING 50784]"
+  },
+  {
+   "t": 39758,
+   "ns": "app[] proxy[TCP 127.0.0.1:9852 0.0.0.0:0 LISTENING 50784]"
+  },
+  {
+   "t": 41816,
+   "ns": "app[] proxy[TCP 127.0.0.1:9852 0.0.0.0:0 LISTENING 50784]"
+  },
+  {
+   "t": 43871,
+   "ns": "app[] proxy[TCP 127.0.0.1:9852 0.0.0.0:0 LISTENING 50784]"
+  },
+  {
+   "t": 45916,
+   "ns": "app[] proxy[TCP 127.0.0.1:9852 0.0.0.0:0 LISTENING 50784]"
+  },
+  {
+   "t": 48173,
+   "ns": "app[] proxy[TCP 127.0.0.1:9852 0.0.0.0:0 LISTENING 50784]"
+  },
+  {
+   "t": 50227,
+   "ns": "app[] proxy[TCP 127.0.0.1:9852 0.0.0.0:0 LISTENING 50784]"
+  },
+  {
+   "t": 52294,
+   "ns": "app[] proxy[TCP 127.0.0.1:9852 0.0.0.0:0 LISTENING 50784]"
+  },
+  {
+   "t": 54350,
+   "ns": "app[] proxy[TCP 127.0.0.1:9852 0.0.0.0:0 LISTENING 50784]"
+  },
+  {
+   "t": 56408,
+   "ns": "app[] proxy[TCP 127.0.0.1:9852 0.0.0.0:0 LISTENING 50784]"
+  },
+  {
+   "t": 58702,
+   "ns": "app[] proxy[TCP 127.0.0.1:9852 0.0.0.0:0 LISTENING 50784]"
+  },
+  {
+   "t": 60763,
+   "ns": "app[] proxy[TCP 127.0.0.1:9852 0.0.0.0:0 LISTENING 50784]"
+  }
+ ]
+}

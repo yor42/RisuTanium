@@ -1,0 +1,1080 @@
+{
+  "ok": false,
+  "differences": 1,
+  "problems": [],
+  "addedRootKeys": [
+    {
+      "name": "ImagenAspectRatio",
+      "hash": "738a397ca42f89be"
+    },
+    {
+      "name": "ImagenImageSize",
+      "hash": "188664f31f62aa67"
+    },
+    {
+      "name": "ImagenModel",
+      "hash": "aba6165c0ae27140"
+    },
+    {
+      "name": "ImagenPersonGeneration",
+      "hash": "04c86ebba0575edb"
+    },
+    {
+      "name": "NAIApiKey",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "NAII2I",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "NAIImgConfig",
+      "hash": "b36f4d1501b71759"
+    },
+    {
+      "name": "NAIImgModel",
+      "hash": "537735fcbf6191fe"
+    },
+    {
+      "name": "NAIImgUrl",
+      "hash": "c7ef491cf65ea26b"
+    },
+    {
+      "name": "NAIREF",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "NAIadventure",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "NAIappendName",
+      "hash": "b5bea41b6c623f7c"
+    },
+    {
+      "name": "NAIsettings",
+      "hash": "ae2d0053936d4a2d"
+    },
+    {
+      "name": "OAIPrediction",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "OaiCompAPIKeys",
+      "hash": "44136fa355b3678a"
+    },
+    {
+      "name": "PresensePenalty",
+      "hash": "ff5a1ae012afa5d4"
+    },
+    {
+      "name": "adaptiveThinkingEffort",
+      "hash": "b57c4299afe3cda1"
+    },
+    {
+      "name": "additionalParams",
+      "hash": "4f53cda18c2baa0c"
+    },
+    {
+      "name": "aiModel",
+      "hash": "5999eec0bab06d1a"
+    },
+    {
+      "name": "ainconfig",
+      "hash": "07ea98d5fb29746f"
+    },
+    {
+      "name": "alwaysScrollToNewMessage",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "animationSpeed",
+      "hash": "f3e360d89952f40d"
+    },
+    {
+      "name": "antiClaudeOverload",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "apiType",
+      "hash": "5999eec0bab06d1a"
+    },
+    {
+      "name": "archiveCharacters",
+      "hash": "b5bea41b6c623f7c"
+    },
+    {
+      "name": "askRemoval",
+      "hash": "b5bea41b6c623f7c"
+    },
+    {
+      "name": "assetMaxDifference",
+      "hash": "4b227777d4dd1fc6"
+    },
+    {
+      "name": "assetWidth",
+      "hash": "1bad6b8cf97131fc"
+    },
+    {
+      "name": "authRefreshes",
+      "hash": "4f53cda18c2baa0c"
+    },
+    {
+      "name": "autoContinueChat",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "autoContinueMinTokens",
+      "hash": "5feceb66ffc86f38"
+    },
+    {
+      "name": "autoScrollToNewMessage",
+      "hash": "b5bea41b6c623f7c"
+    },
+    {
+      "name": "autoSuggestClean",
+      "hash": "b5bea41b6c623f7c"
+    },
+    {
+      "name": "autoSuggestPrefix",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "autoSuggestPrompt",
+      "hash": "eb30ac9ea20f5b41"
+    },
+    {
+      "name": "autofillRequestUrl",
+      "hash": "b5bea41b6c623f7c"
+    },
+    {
+      "name": "banCharacterset",
+      "hash": "4f53cda18c2baa0c"
+    },
+    {
+      "name": "bias",
+      "hash": "4f53cda18c2baa0c"
+    },
+    {
+      "name": "blockedRealmCreators",
+      "hash": "4f53cda18c2baa0c"
+    },
+    {
+      "name": "chatLoadAdditionalPages",
+      "hash": "e629fa6598d73276"
+    },
+    {
+      "name": "chatLoadInitialPages",
+      "hash": "624b60c58c9d8bfb"
+    },
+    {
+      "name": "checkCorruption",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "classicMaxWidth",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "coldstorage",
+      "hash": "b5bea41b6c623f7c"
+    },
+    {
+      "name": "colorScheme",
+      "hash": "4191c392fb9ddee8"
+    },
+    {
+      "name": "colorSchemeName",
+      "hash": "1080a60800d9e5bd"
+    },
+    {
+      "name": "combineTranslation",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "comfyConfig",
+      "hash": "4af681b3b433f44d"
+    },
+    {
+      "name": "comfyUiUrl",
+      "hash": "b0e52dcfa54d10da"
+    },
+    {
+      "name": "createFolderOnBranch",
+      "hash": "b5bea41b6c623f7c"
+    },
+    {
+      "name": "currentPluginProvider",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "customAPIFormat",
+      "hash": "5feceb66ffc86f38"
+    },
+    {
+      "name": "customColorScheme",
+      "hash": "4191c392fb9ddee8"
+    },
+    {
+      "name": "customFlags",
+      "hash": "4f53cda18c2baa0c"
+    },
+    {
+      "name": "customFont",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "customGUI",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "customModels",
+      "hash": "4f53cda18c2baa0c"
+    },
+    {
+      "name": "customPromptTemplateToggle",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "customProxyRequestModel",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "customQuotes",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "customQuotesData",
+      "hash": "ea6aed329df2d55d"
+    },
+    {
+      "name": "customSidebarItems",
+      "hash": "4f53cda18c2baa0c"
+    },
+    {
+      "name": "customTextTheme",
+      "hash": "7de7eeb5080daee4"
+    },
+    {
+      "name": "customTokenizer",
+      "hash": "e231216c18973a46"
+    },
+    {
+      "name": "dallEQuality",
+      "hash": "cb2842d6687d19c6"
+    },
+    {
+      "name": "deeplOptions",
+      "hash": "e83bb740c2a11875"
+    },
+    {
+      "name": "deeplXOptions",
+      "hash": "a7b9b5774f86764f"
+    },
+    {
+      "name": "deepseekReasoningEffort",
+      "hash": "b57c4299afe3cda1"
+    },
+    {
+      "name": "deepseekThinkingType",
+      "hash": "9f3becba6e4b1583"
+    },
+    {
+      "name": "doNotChangeSeperateModels",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "dynamicModelRegistry",
+      "hash": "b5bea41b6c623f7c"
+    },
+    {
+      "name": "echoDelay",
+      "hash": "5feceb66ffc86f38"
+    },
+    {
+      "name": "echoMessage",
+      "hash": "60a47a07491dd85b"
+    },
+    {
+      "name": "elevenLabKey",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "emotionProcesser",
+      "hash": "225ebc5562b56649"
+    },
+    {
+      "name": "emotionPrompt",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "emotionPrompt2",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "enableBlockPartialEdit",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "enableCustomFlags",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "enableDragPartialEdit",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "enableRisuaiProTools",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "enableScrollToActiveChar",
+      "hash": "b5bea41b6c623f7c"
+    },
+    {
+      "name": "falLoraScale",
+      "hash": "6b86b273ff34fce1"
+    },
+    {
+      "name": "falModel",
+      "hash": "ff26a90c6767e32e"
+    },
+    {
+      "name": "fallbackModels",
+      "hash": "46596be9591b1499"
+    },
+    {
+      "name": "fishSpeechKey",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "font",
+      "hash": "1080a60800d9e5bd"
+    },
+    {
+      "name": "forceReplaceUrl",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "formatingOrder",
+      "hash": "d343ce94b3c9388e"
+    },
+    {
+      "name": "frequencyPenalty",
+      "hash": "ff5a1ae012afa5d4"
+    },
+    {
+      "name": "fullScreen",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "genTime",
+      "hash": "6b86b273ff34fce1"
+    },
+    {
+      "name": "generationSeed",
+      "hash": "1bad6b8cf97131fc"
+    },
+    {
+      "name": "globalscript",
+      "hash": "4f53cda18c2baa0c"
+    },
+    {
+      "name": "google",
+      "hash": "dcf1ac7593ed09ae"
+    },
+    {
+      "name": "gptVisionQuality",
+      "hash": "364bb7082249ee9f"
+    },
+    {
+      "name": "groupOtherBotRole",
+      "hash": "3190d261d186aeea"
+    },
+    {
+      "name": "hamburgerButtonBottom",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "hanuraiEnable",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "hanuraiSplit",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "hanuraiTokens",
+      "hash": "40510175845988f1"
+    },
+    {
+      "name": "heightMode",
+      "hash": "82fbb169e7983248"
+    },
+    {
+      "name": "hideAllImages",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "hideApiKey",
+      "hash": "b5bea41b6c623f7c"
+    },
+    {
+      "name": "hideUnusedModes",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "hordeConfig",
+      "hash": "03bf97ae42a7a1df"
+    },
+    {
+      "name": "hotkeys",
+      "hash": "3ac3cdb56013b2f0"
+    },
+    {
+      "name": "htmlTranslation",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "huggingfaceKey",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "hypaAllocatedTokens",
+      "hash": "a176eeb31e601c38"
+    },
+    {
+      "name": "hypaChunkSize",
+      "hash": "a176eeb31e601c38"
+    },
+    {
+      "name": "hypaCustomSettings",
+      "hash": "5a799a7bebf80a64"
+    },
+    {
+      "name": "hypaMemoryKey",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "hypaV3PresetId",
+      "hash": "5feceb66ffc86f38"
+    },
+    {
+      "name": "hypaV3Presets",
+      "hash": "5e9cc21882a0ea21"
+    },
+    {
+      "name": "imageCompression",
+      "hash": "b5bea41b6c623f7c"
+    },
+    {
+      "name": "instructChatTemplate",
+      "hash": "80d793e6cd4f313e"
+    },
+    {
+      "name": "jailbreak",
+      "hash": "6cc5c4894af7c909"
+    },
+    {
+      "name": "jailbreakToggle",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "keepSessionAlive",
+      "hash": "9f3becba6e4b1583"
+    },
+    {
+      "name": "legacyTranslation",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "lineHeight",
+      "hash": "004a9e0878ff83e6"
+    },
+    {
+      "name": "loadoutApplyOptions",
+      "hash": "5093d9633264614d"
+    },
+    {
+      "name": "localNetworkMode",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "localNetworkTimeoutSec",
+      "hash": "284b7e6d788f363f"
+    },
+    {
+      "name": "longPressToPopupEditor",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "loreBook",
+      "hash": "3314132735ecdceb"
+    },
+    {
+      "name": "loreBookPage",
+      "hash": "5feceb66ffc86f38"
+    },
+    {
+      "name": "mainPrompt",
+      "hash": "08747a66fdab27f7"
+    },
+    {
+      "name": "mancerHeader",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "maxSupaChunkSize",
+      "hash": "15197cf7214b58e6"
+    },
+    {
+      "name": "memoryLimitThickness",
+      "hash": "6b86b273ff34fce1"
+    },
+    {
+      "name": "min_p",
+      "hash": "5feceb66ffc86f38"
+    },
+    {
+      "name": "modelTools",
+      "hash": "4f53cda18c2baa0c"
+    },
+    {
+      "name": "moveInsteadOfCopyOnCMPConvert",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "nanogptKey",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "nanogptProvider",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "nanogptRequestModel",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "nanogptRequestModelName",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "nanogptSubscriptionState",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "nanogptUseSubscriptionEndpoint",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "newMessageButtonStyle",
+      "hash": "07d9ebf48caff780"
+    },
+    {
+      "name": "newOAIHandle",
+      "hash": "b5bea41b6c623f7c"
+    },
+    {
+      "name": "novelai",
+      "hash": "b19704cc42b30499"
+    },
+    {
+      "name": "ollamaApiKey",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "ollamaCloudModel",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "ollamaCloudModelName",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "ollamaInputMode",
+      "hash": "73d805be762751aa"
+    },
+    {
+      "name": "ollamaModel",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "ollamaModelName",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "ollamaModelSource",
+      "hash": "ea17e25c6c7aa6ef"
+    },
+    {
+      "name": "ollamaRequestFormat",
+      "hash": "e629fa6598d73276"
+    },
+    {
+      "name": "ollamaThinkingMode",
+      "hash": "634635a2166efa2a"
+    },
+    {
+      "name": "ollamaURL",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "ooba",
+      "hash": "3f110b20ee7fea92"
+    },
+    {
+      "name": "openAIFlexProcessing",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "openAIKey",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "openaiCompatImage",
+      "hash": "fbe1fc1ec2ace8c7"
+    },
+    {
+      "name": "openrouterFallback",
+      "hash": "b5bea41b6c623f7c"
+    },
+    {
+      "name": "openrouterKey",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "openrouterMiddleOut",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "openrouterProvider",
+      "hash": "a967145ee20370dc"
+    },
+    {
+      "name": "openrouterRequestModel",
+      "hash": "8204773d399bbec4"
+    },
+    {
+      "name": "playMessage",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "pluginV2",
+      "hash": "4f53cda18c2baa0c"
+    },
+    {
+      "name": "plugins",
+      "hash": "4f53cda18c2baa0c"
+    },
+    {
+      "name": "presetFolders",
+      "hash": "4f53cda18c2baa0c"
+    },
+    {
+      "name": "presetRegex",
+      "hash": "4f53cda18c2baa0c"
+    },
+    {
+      "name": "promptSettings",
+      "hash": "22ea45f98eb84725"
+    },
+    {
+      "name": "proxyKey",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "realmDirectOpen",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "reasoningEffort",
+      "hash": "5feceb66ffc86f38"
+    },
+    {
+      "name": "rememberToolUsage",
+      "hash": "b5bea41b6c623f7c"
+    },
+    {
+      "name": "removePunctuationHypa",
+      "hash": "b5bea41b6c623f7c"
+    },
+    {
+      "name": "repetition_penalty",
+      "hash": "6b86b273ff34fce1"
+    },
+    {
+      "name": "requestRetrys",
+      "hash": "d4735e3a265e16ee"
+    },
+    {
+      "name": "returnCSSError",
+      "hash": "b5bea41b6c623f7c"
+    },
+    {
+      "name": "reverseProxyOobaArgs",
+      "hash": "ff0d7a73786e2ca7"
+    },
+    {
+      "name": "saveSignatures",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "sdCFG",
+      "hash": "7902699be42c8a8e"
+    },
+    {
+      "name": "sdConfig",
+      "hash": "bbaab2326aee2ff8"
+    },
+    {
+      "name": "sdProvider",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "sdSteps",
+      "hash": "624b60c58c9d8bfb"
+    },
+    {
+      "name": "sendWithEnter",
+      "hash": "b5bea41b6c623f7c"
+    },
+    {
+      "name": "seperateParameters",
+      "hash": "c61ef8bd55b55bc4"
+    },
+    {
+      "name": "seperateParametersEnabled",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "settingsCloseButtonSize",
+      "hash": "c2356069e9d1e79c"
+    },
+    {
+      "name": "showDeprecatedTriggerV2",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "showFirstMessagePages",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "showMemoryLimit",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "showPromptComparison",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "showSavingIcon",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "showUnrecommended",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "sideBarSize",
+      "hash": "5feceb66ffc86f38"
+    },
+    {
+      "name": "simplifiedToolUse",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "stabilityModel",
+      "hash": "abbba7a81de669be"
+    },
+    {
+      "name": "stabllityStyle",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "streamGeminiThoughts",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "streamingDisplayOptimizationMode",
+      "hash": "9f3becba6e4b1583"
+    },
+    {
+      "name": "strictJsonSchema",
+      "hash": "b5bea41b6c623f7c"
+    },
+    {
+      "name": "subModel",
+      "hash": "5999eec0bab06d1a"
+    },
+    {
+      "name": "supaMemoryKey",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "supaMemoryPrompt",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "supaModelType",
+      "hash": "30a0924a3360be68"
+    },
+    {
+      "name": "systemContentReplacement",
+      "hash": "a7f054b8b98567c0"
+    },
+    {
+      "name": "systemRoleReplacement",
+      "hash": "3190d261d186aeea"
+    },
+    {
+      "name": "templateDefaultVariables",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "textAreaSize",
+      "hash": "5feceb66ffc86f38"
+    },
+    {
+      "name": "textAreaTextSize",
+      "hash": "5feceb66ffc86f38"
+    },
+    {
+      "name": "textgenWebUIBlockingURL",
+      "hash": "6a709f3715b79c36"
+    },
+    {
+      "name": "textgenWebUIStreamURL",
+      "hash": "aff06b89f56bae0f"
+    },
+    {
+      "name": "thinkingType",
+      "hash": "6928fdbe200b3de5"
+    },
+    {
+      "name": "toggleConfirmRecommendedPreset",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "top_a",
+      "hash": "5feceb66ffc86f38"
+    },
+    {
+      "name": "top_k",
+      "hash": "5feceb66ffc86f38"
+    },
+    {
+      "name": "top_p",
+      "hash": "6b86b273ff34fce1"
+    },
+    {
+      "name": "translator",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "translatorInputLanguage",
+      "hash": "634635a2166efa2a"
+    },
+    {
+      "name": "translatorMaxResponse",
+      "hash": "40510175845988f1"
+    },
+    {
+      "name": "translatorPresetId",
+      "hash": "5feceb66ffc86f38"
+    },
+    {
+      "name": "translatorPresets",
+      "hash": "c7efb4b1c9ae62db"
+    },
+    {
+      "name": "translatorPrompt",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "translatorType",
+      "hash": "7d0eacef0de83623"
+    },
+    {
+      "name": "ttsAutoSpeech",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "unformatQuotes",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "useExperimentalGoogleTranslator",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "useInstructPrompt",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "useSayNothing",
+      "hash": "b5bea41b6c623f7c"
+    },
+    {
+      "name": "useStreaming",
+      "hash": "fcbcf165908dd18a"
+    },
+    {
+      "name": "verbosity",
+      "hash": "6b86b273ff34fce1"
+    },
+    {
+      "name": "vertexAccessToken",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "vertexAccessTokenExpires",
+      "hash": "5feceb66ffc86f38"
+    },
+    {
+      "name": "vertexClientEmail",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "vertexPrivateKey",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "vertexRegion",
+      "hash": "00a98ccda7459636"
+    },
+    {
+      "name": "visibleModes",
+      "hash": "8320f452f909494c"
+    },
+    {
+      "name": "voicevoxUrl",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "voyageApiKey",
+      "hash": "12ae32cb1ec02d01"
+    },
+    {
+      "name": "waifuWidth",
+      "hash": "ad57366865126e55"
+    },
+    {
+      "name": "waifuWidth2",
+      "hash": "ad57366865126e55"
+    },
+    {
+      "name": "wavespeedImage",
+      "hash": "e3e8610fdd255971"
+    },
+    {
+      "name": "webUiUrl",
+      "hash": "8daae08ddea10971"
+    }
+  ],
+  "file": {
+    "bytes": 72419916,
+    "entries": 352,
+    "inlayEntries": 0
+  },
+  "resolution": {
+    "inlineCharacters": 2,
+    "stubCharacters": 50,
+    "coldChats": 0,
+    "unitEntries": 52
+  },
+  "kinds": {
+    "assets": {
+      "expected": 299,
+      "found": 299,
+      "matched": 299,
+      "missing": 0,
+      "extra": 0,
+      "changed": 0,
+      "sample": {
+        "missing": [],
+        "extra": [],
+        "changed": []
+      }
+    },
+    "characters": {
+      "expected": 52,
+      "found": 52,
+      "matched": 52,
+      "missing": 0,
+      "extra": 0,
+      "changed": 0,
+      "sample": {
+        "missing": [],
+        "extra": [],
+        "changed": []
+      }
+    },
+    "chats": {
+      "expected": 92,
+      "found": 92,
+      "matched": 92,
+      "missing": 0,
+      "extra": 0,
+      "changed": 0,
+      "sample": {
+        "missing": [],
+        "extra": [],
+        "changed": []
+      }
+    },
+    "modules": {
+      "expected": 8,
+      "found": 8,
+      "matched": 8,
+      "missing": 0,
+      "extra": 0,
+      "changed": 0,
+      "sample": {
+        "missing": [],
+        "extra": [],
+        "changed": []
+      }
+    },
+    "parts": {
+      "expected": 36,
+      "found": 278,
+      "matched": 35,
+      "missing": 0,
+      "extra": 0,
+      "changed": 1,
+      "addedKeys": 242,
+      "sample": {
+        "missing": [],
+        "extra": [
+          "ImagenAspectRatio",
+          "ImagenImageSize",
+          "ImagenModel",
+          "ImagenPersonGeneration",
+          "NAIApiKey",
+          "NAII2I",
+          "NAIImgConfig",
+          "NAIImgModel",
+          "NAIImgUrl",
+          "NAIREF",
+          "NAIadventure",
+          "NAIappendName",
+          "NAIsettings",
+          "OAIPrediction",
+          "OaiCompAPIKeys",
+          "PresensePenalty",
+          "adaptiveThinkingEffort",
+          "additionalParams",
+          "aiModel",
+          "ainconfig"
+        ],
+        "changed": [
+          {
+            "key": "botPresets"
+          }
+        ]
+      }
+    }
+  },
+  "tree": null
+}
