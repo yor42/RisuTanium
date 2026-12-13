@@ -35,6 +35,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       relevant: ${{ steps.decide.outputs.relevant }}
+      android: ${{ steps.decide.outputs.android }}
 
     steps:
       - uses: actions/checkout@v7
@@ -201,13 +202,69 @@ jobs:
           fi
           echo "GET / returned index.html"
 
+  # The Android JVM unit tests (src-tauri/gen/android/app/src/test and testDebug). They compile the app's Kotlin, which extends
+  # classes that wry and tauri generate at Rust build time, so android-prepare.mjs redoes that generation from the crates
+  # `cargo fetch` unpacks; no NDK, device or signing key is involved and nothing compiles Rust. Runs only when a path the build
+  # reads changed (the "android" output of the changes job); the gate requires success then and skipped otherwise.
+  android-jvm:
+    name: Android JVM unit tests
+    needs: changes
+    if: needs.changes.outputs.relevant == 'true' && needs.changes.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      # JDK 17 is what the Android Gradle plugin 8.11 and Gradle 8.14 build with here; JetBrains Runtime 25 fails the build.
+      # The Gradle user home (wrapper distribution, dependency cache) is cached by the hash of the tracked Gradle files.
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            src-tauri/gen/android/**/*.gradle*
+            src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties
+
+      # Source of the generated Kotlin and the Tauri gradle projects: the crates Cargo.lock pins for the Android target.
+      - name: Fetch the pinned crates
+        run: cargo fetch --locked --target aarch64-linux-android --manifest-path src-tauri/Cargo.toml
+
+      - name: Generate the gitignored Kotlin and Gradle files
+        run: node .github/scripts/android-prepare.mjs
+
+      # The runner image carries the Android SDK (ANDROID_HOME). The app has an "abi" flavor dimension (arm, universal), so the
+      # plain testDebugUnitTest name is ambiguous in :app and gradle silently runs only the library projects' tests with it; the
+      # task is named in full. Both flavors compile the same test sources, and the debug build type also runs src/testDebug.
+      - name: Unit tests
+        working-directory: src-tauri/gen/android
+        run: ./gradlew --no-daemon --console=plain :app:testUniversalDebugUnitTest
+
+      # Every test class in the two test source sets must have produced a result file, so a run that discovered nothing,
+      # or silently skipped the app, cannot pass.
+      - name: Check the app tests ran
+        working-directory: src-tauri/gen/android
+        run: |
+          set -euo pipefail
+          expected=$(find app/src/test app/src/testDebug -name '*Test.kt' | wc -l)
+          got=$(find app/build/test-results/testUniversalDebugUnitTest -name 'TEST-*.xml' | wc -l)
+          echo "test classes: $expected, result files: $got"
+          [ "$expected" -gt 0 ] && [ "$got" -ge "$expected" ] || { echo "::error::The Android app tests did not all run."; exit 1; }
+
   # The one check the main ruleset requires. It runs even when an upstream job failed or was skipped (a skipped job
   # would otherwise count as a pass), and it needs no repository access. It is strict both ways: when the change is
   # relevant every heavy job must have succeeded, and when it is not every heavy job must have been skipped.
   gate:
     name: CI gate
     if: always()
-    needs: [changes, test, check, node-server]
+    needs: [changes, test, check, node-server, android-jvm]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -216,10 +273,12 @@ jobs:
       - name: Require the jobs the decision called for
         env:
           RELEVANT: ${{ needs.changes.outputs.relevant }}
+          ANDROID: ${{ needs.changes.outputs.android }}
           RESULT_changes: ${{ needs.changes.result }}
           RESULT_test: ${{ needs.test.result }}
           RESULT_check: ${{ needs.check.result }}
           RESULT_node_server: ${{ needs.node-server.result }}
+          RESULT_android_jvm: ${{ needs.android-jvm.result }}
         run: |
           # gate-begin
           set -u
@@ -237,6 +296,13 @@ jobs:
             require 'Check, build and release check' "$RESULT_check"
             require 'Node server smoke test' "$RESULT_node_server"
           fi
+          # The Android job is path-gated inside a relevant run: success when its paths changed, skipped otherwise.
+          case "$ANDROID" in
+            true | false) ;;
+            *) problem "the changes job gave android='$ANDROID'" ;;
+          esac
+          if [ "$RELEVANT" = true ] && [ "$ANDROID" = true ]; then android_want=success; else android_want=skipped; fi
+          [ "$RESULT_android_jvm" = "$android_want" ] || problem "Android JVM unit tests ended $RESULT_android_jvm, expected $android_want (relevant=$RELEVANT, android=$ANDROID)"
           [ "$bad" -eq 0 ] && echo "CI gate passed (relevant=$RELEVANT)"
           exit "$bad"
           # gate-end

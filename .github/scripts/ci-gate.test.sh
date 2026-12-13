@@ -13,12 +13,12 @@ pass() { echo "ok   $1"; }
 body=$(sed -n '/# gate-begin/,/# gate-end/p' "$workflow" | sed '1d;$d' | sed 's/^          //')
 [ -n "$body" ] || { echo 'FAIL no gate step between gate-begin and gate-end'; exit 1; }
 
-# gate_exit RELEVANT changes test check node_server -> exit status of the real gate step
+# gate_exit RELEVANT changes test check node_server [android_jvm=skipped] [ANDROID=false] -> exit status of the real gate step
 gate_exit() {
-  env -i PATH="$PATH" RELEVANT="$1" RESULT_changes="$2" RESULT_test="$3" RESULT_check="$4" RESULT_node_server="$5" bash -c "$body" > /dev/null 2>&1
+  env -i PATH="$PATH" RELEVANT="$1" RESULT_changes="$2" RESULT_test="$3" RESULT_check="$4" RESULT_node_server="$5" RESULT_android_jvm="${6-skipped}" ANDROID="${7-false}" bash -c "$body" > /dev/null 2>&1
   echo $?
 }
-gate_case() { # name expected(0|1) relevant changes test check node_server
+gate_case() { # name expected(pass|fail) relevant changes test check node_server [android_jvm] [android]
   local name=$1 expected=$2 got
   shift 2
   got=$(gate_exit "$@")
@@ -48,6 +48,23 @@ gate_case 'changes skipped' fail false $K $K $K $K
 gate_case 'relevant output empty after success' fail '' $S $K $K $K
 gate_case 'relevant output not a boolean' fail maybe $S $S $S $S
 gate_case 'relevant output upper case' fail TRUE $S $S $S $S
+# The Android job: required to succeed only when relevant and its paths changed, otherwise it must be skipped.
+gate_case 'android paths, android job succeeded' pass true $S $S $S $S $S true
+gate_case 'android paths, android job failed' fail true $S $S $S $S $F true
+gate_case 'android paths, android job cancelled' fail true $S $S $S $S $C true
+gate_case 'android paths, android job skipped' fail true $S $S $S $S $K true
+gate_case 'android paths, android job missing result' fail true $S $S $S $S '' true
+gate_case 'no android paths, android job ran' fail true $S $S $S $S $S false
+gate_case 'no android paths, android job failed' fail true $S $S $S $S $F false
+gate_case 'no android paths, android job skipped' pass true $S $S $S $S $K false
+gate_case 'android output flagged but not relevant, job skipped' pass false $S $K $K $K $K true
+gate_case 'android output flagged but not relevant, job ran' fail false $S $K $K $K $S true
+gate_case 'android output empty' fail true $S $S $S $S $K ''
+gate_case 'android output not a boolean' fail true $S $S $S $S $S maybe
+gate_case 'android job failed beside a red heavy job' fail true $S $F $S $S $F true
+gate_case 'a green android job does not hide a red shard' fail true $S $F $S $S $S true
+unset_android=$(env -i PATH="$PATH" RELEVANT=true RESULT_changes=success RESULT_test=success RESULT_check=success RESULT_node_server=success RESULT_android_jvm=skipped bash -c "$body" > /dev/null 2>&1; echo $?)
+[ "$unset_android" != 0 ] && pass 'gate: a missing android output fails' || fail 'gate: a missing android output passed'
 unset_exit=$(env -i PATH="$PATH" RELEVANT=true RESULT_changes=success RESULT_test=success RESULT_check=success bash -c "$body" > /dev/null 2>&1; echo $?)
 [ "$unset_exit" != 0 ] && pass 'gate: a missing result variable fails' || fail 'gate: a missing result variable passed'
 
@@ -69,7 +86,7 @@ for id in $jobs; do
 done
 for id in $jobs; do
   case "$id" in gate | changes) continue ;; esac
-  has "$(job "$id")" "^    if: needs.changes.outputs.relevant == 'true'$" && has "$(job "$id")" "^    needs: changes$" \
+  has "$(job "$id")" "^    if: needs.changes.outputs.relevant == 'true'( && needs.changes.outputs.android == 'true')?$" && has "$(job "$id")" "^    needs: changes$" \
     && pass "structure: $id waits for the decision" || fail "structure: $id is not gated on the decision"
 done
 ! has "$(job changes)" "^    if:" && pass 'structure: the changes job has no condition' || fail 'structure: the changes job is conditional'
