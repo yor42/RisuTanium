@@ -1,0 +1,60 @@
+== scroll SC500
+p-scroll open rows/attached/counter 30 5406 7587 heap 55.5
+p-scroll top rows/attached/counter/heap 501 67106 75763 98.3 sh 1332427 seekSteps 33 
+p-scroll down 555 g 341554 ms fps 39.1 p50 16.7 p95 66.7 p99 133.7 max 1620.9 gt33 3003 gt50 1058 gt100 384 gapSum 92056 frames 13341 lt 101 9103 297 rowsAlongTraj 501
+p-scroll bottom0 rows/attached/counter 100 14576 70247
+p-scroll bottom+3s rows/attached/counter 100 14576 70247
+p-scroll bottomGC rows/attached/counter/heap 100 14576 17529 66.4
+s500-2 open rows/attached/counter 30 5406 7589 heap 59.7
+s500-2 top rows/attached/counter/heap 501 67106 72486 103.5 sh 1332427 seekSteps 33 
+s500-2 down 555 g 332889 ms fps 38.7 p50 16.7 p95 66.2 p99 133.7 max 1586.7 gt33 3052 gt50 1049 gt100 363 gapSum 89508 frames 12871 lt 109 9430 270 rowsAlongTraj 501
+s500-2 bottom0 rows/attached/counter 100 14576 70249
+s500-2 bottom+3s rows/attached/counter 100 14576 22568
+s500-2 bottomGC rows/attached/counter/heap 100 14576 17531 66.7
+s500-3 open rows/attached/counter 30 5406 7587 heap 59.4
+s500-3 top rows/attached/counter/heap 501 67106 74449 104.7 sh 1332427 seekSteps 33 
+s500-3 down 555 g 332302 ms fps 39 p50 16.7 p95 50.3 p99 133.6 max 1621.3 gt33 3029 gt50 1061 gt100 341 gapSum 88890 frames 12947 lt 105 8951 318 rowsAlongTraj 501
+s500-3 bottom0 rows/attached/counter 100 14576 70247
+s500-3 bottom+3s rows/attached/counter 100 14576 70247
+s500-3 bottomGC rows/attached/counter/heap 100 14576 17529 66.5
+MEDIAN fps 39 gt50 1058 gapSum 89508 max 1620.9 n 3 fps list 39.1,38.7,39
+== scroll SC300
+s300-1 open rows/attached/counter 30 5406 7589 heap 59.4
+s300-1 top rows/attached/counter/heap 301 40906 46326 84 sh 836926 seekSteps 19 
+s300-1 down 349 g 209335 ms fps 39.1 p50 16.7 p95 50.2 p99 117.1 max 1119.2 gt33 1900 gt50 659 gt100 197 gapSum 54296 frames 8191 lt 59 4908 213 rowsAlongTraj 301
+s300-1 bottom0 rows/attached/counter 100 14576 19931
+s300-1 bottom+3s rows/attached/counter 100 14576 17531
+s300-1 bottomGC rows/attached/counter/heap 100 14576 17531 66
+s300-2 open rows/attached/counter 30 5406 7587 heap 52.7
+s300-2 top rows/attached/counter/heap 301 40906 48295 78.9 sh 836926 seekSteps 19 
+s300-2 down 349 g 208189 ms fps 38.6 p50 16.7 p95 66.6 p99 133.4 max 919 gt33 1883 gt50 688 gt100 197 gapSum 56068 frames 8033 lt 95 8177 283 rowsAlongTraj 301
+s300-2 bottom0 rows/attached/counter 100 14576 43647
+s300-2 bottom+3s rows/attached/counter 100 14576 17529
+s300-2 bottomGC rows/attached/counter/heap 100 14576 17529 59.5
+s300-3 open rows/attached/counter 30 5406 7587 heap 52.8
+s300-3 top rows/attached/counter/heap 301 40906 48295 78.8 sh 836926 seekSteps 19 
+s300-3 down 349 g 207522 ms fps 40.4 p50 16.7 p95 50.2 p99 117 max 1052.9 gt33 1721 gt50 633 gt100 182 gapSum 51546 frames 8380 lt 78 6597 313 rowsAlongTraj 301
+s300-3 bottom0 rows/attached/counter 100 14576 43647
+s300-3 bottom+3s rows/attached/counter 100 14576 43647
+s300-3 bottomGC rows/attached/counter/heap 100 14576 17529 59.5
+MEDIAN fps 39.1 gt50 659 gapSum 54296 max 1052.9 n 3 fps list 39.1,38.6,40.4
+== side (SC200 sidebar list open)
+p-side 1 pre btns/attached 200 20014 tapToAll/painted 15 36 frames fps/p95/max/gt50 31.8 83.8 334.2 5
+p-side 2 pre btns/attached 200 20014 tapToAll/painted 14 37 frames fps/p95/max/gt50 40.4 50 317.6 2
+p-side 3 pre btns/attached 200 20014 tapToAll/painted 9 26 frames fps/p95/max/gt50 31.9 96.1 317.6 5
+== charOpen
+o200-1b SC200 pre attached 2289 post attached/rows/btns/heap 20014 7 200 67.3 first 889 painted 901 btns 889 lt 3 1172 733
+o200-2b SC200 pre attached 2287 post attached/rows/btns/heap 20014 7 200 55.8 first 910 painted 915 btns 910 lt 5 1158 597
+o200-3b SC200 pre attached 2287 post attached/rows/btns/heap 20014 7 200 55.9 first 983 painted 998 btns 983 lt 6 1301 671
+o300-1c SC300 pre attached 2289 post attached/rows/btns/heap 5406 30 2 60.2 first 731 painted 776 btns 731 lt 3 835 573
+o300-2c SC300 pre attached 2289 post attached/rows/btns/heap 5406 30 2 53 first 814 painted 837 btns 814 lt 2 798 633
+o300-3c SC300 pre attached 2289 post attached/rows/btns/heap 5406 30 2 59.6 first 818 painted 839 btns 818 lt 2 825 664
+MEDIAN open SC200 n 3 painted 915 ltSum 1172 ltMax 671 attached post 20014
+MEDIAN open SC300 n 3 painted 837 ltSum 825 ltMax 633 attached post 5406
+== switch
+p-switch switchBase {"elements":1238,"attachedAll":5406,"rows":30,"chatBtns":2,"counterNodes":7606,"listeners":733,"heapMB":59.9,"gc":false} {"elements":1238,"attachedAll":5406,"rows":30,"chatBtns":2,"counterNodes":7606,"listeners":733,"heapMB":59.2,"gc":true}
+p-switch switchEnd {"elements":1230,"attachedAll":5376,"rows":30,"chatBtns":2,"counterNodes":7574,"listeners":731,"heapMB":60.9,"gc":false} {"elements":1230,"attachedAll":5376,"rows":30,"chatBtns":2,"counterNodes":7574,"listeners":731,"heapMB":59.9,"gc":true}
+sw500 switchBase {"elements":1238,"attachedAll":5406,"rows":30,"chatBtns":2,"counterNodes":7898,"listeners":729,"heapMB":59.5,"gc":false} {"elements":1238,"attachedAll":5406,"rows":30,"chatBtns":2,"counterNodes":7898,"listeners":729,"heapMB":58.9,"gc":true}
+sw500 switchEnd {"elements":1230,"attachedAll":5376,"rows":30,"chatBtns":2,"counterNodes":7870,"listeners":727,"heapMB":61,"gc":false} {"elements":1230,"attachedAll":5376,"rows":30,"chatBtns":2,"counterNodes":7870,"listeners":727,"heapMB":60.3,"gc":true}
+p-switch attached per switch 5376/7574/60.3 5376/7574/60.6 5376/7574/60.6 5376/7574/60.9
+sw500 attached per switch 5376/7870/59.5 5376/7870/60.2 5376/7870/60.4 5376/7870/60.4 5376/7870/60.5 5376/7870/60.9 5376/7870/60.7 5376/7870/60.9 5376/7870/61.3 5376/7870/61
