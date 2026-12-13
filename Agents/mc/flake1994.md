@@ -1,5 +1,0 @@
-### MC-11590 — #1994: the last-character boot test stubs the theme-pack driver, 2026-12-13
-
-- Tag: orchestrator ruling in the #1994 ticket session (not a maintainer decision). Date: 2026-12-13. Related: #1994, PR #1991 shard 4/4 run 49053124218.
-
-**Ruling.** `bootstrap.lastCharacter.test.ts` replaces `src/ts/themePack/activePack.svelte` with a stand-in `startThemePackApply`. `loadData()` starts that driver through a detached `import(...).then(...).catch(console.error)` (`bootThemePackStep`); in CI the cold import over the file's thin `stores.svelte` mock (no `SafeModeStore`) rejected and logged after the file's last test (`stderr | unknown test`), while the worker was closing its rpc channel, which vitest reports as `EnvironmentTeardownError: Closing rpc while "onUserConsoleLog" was pending` and exits 1 although every test passed. The race was not reproduced locally (a late `console.error` swept over 0.6 to 4 s after boot never produced the error), so the change is a diagnostic-grade fix from the CI log, not a red-before-green. The driver stays covered by `bootstrap.themePackApply.test.ts`.
