@@ -4,7 +4,10 @@
 #   ci-relevance.sh paths [-0]   changed paths on stdin, newline-separated (-0: NUL-separated)
 #   ci-relevance.sh git EVENT    the diff of the checked-out commit, as the CI "changes" job runs it
 #
-# Prints "relevant=true|false" and "reason=<fixed text>"; the CI job appends both to GITHUB_OUTPUT.
+# Prints "relevant=true|false", "reason=<fixed text>" and "android=true|false"; the CI job appends all three to GITHUB_OUTPUT.
+# android=true (which implies relevant=true) means a path the Android JVM unit tests build from changed: the Android
+# project, the Rust manifest, lock and Tauri config that decide its generated files and crates, the prepare script and the
+# workflow itself. Any doubt that makes relevant=true also makes android=true.
 # A change is light only when every changed path is Markdown, under Agents/, or under docs/ outside
 # docs/design/ (tests read its theme sheets, validator scripts and fixtures, so it stays relevant). Anything else, an
 # empty list, or any doubt prints relevant=true: a needless full run costs minutes, a skipped run on
@@ -13,7 +16,15 @@
 set -u
 
 emit() {
-  printf 'relevant=%s\nreason=%s\n' "$1" "$2"
+  printf 'relevant=%s\nreason=%s\nandroid=%s\n' "$1" "$2" "${3:-true}"
+}
+
+is_android() {
+  case "$1" in
+    src-tauri/gen/android/* | src-tauri/Cargo.toml | src-tauri/Cargo.lock | src-tauri/tauri.conf.json) return 0 ;;
+    .github/scripts/android-prepare.mjs | .github/workflows/ci.yml) return 0 ;;
+    *) return 1 ;;
+  esac
 }
 
 is_light() {
@@ -30,10 +41,11 @@ is_light() {
 
 # Reads paths from stdin; $1 is the read delimiter ('' for NUL, newline otherwise).
 classify() {
-  local delim=$1 path total=0 first=''
+  local delim=$1 path total=0 first='' android=false
   while IFS= read -r -d "$delim" path || [ -n "$path" ]; do
     [ -n "$path" ] || continue
     total=$((total + 1))
+    if is_android "$path"; then android=true; fi
     if [ -z "$first" ] && ! is_light "$path"; then
       first=$(printf '%s' "$path" | tr -c 'A-Za-z0-9._/@+-' '?' | cut -c1-120)
     fi
@@ -42,9 +54,9 @@ classify() {
   if [ "$total" -eq 0 ]; then
     emit true 'no changed paths listed'
   elif [ -n "$first" ]; then
-    emit true "changes outside docs, Agents and Markdown, first: $first"
+    emit true "changes outside docs, Agents and Markdown, first: $first" "$android"
   else
-    emit false "only docs, Agents and Markdown changed ($total paths)"
+    emit false "only docs, Agents and Markdown changed ($total paths)" false
   fi
 }
 

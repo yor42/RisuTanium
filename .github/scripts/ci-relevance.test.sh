@@ -48,12 +48,40 @@ paths_case 'Agents directory name without slash' true Agents
 paths_case 'empty list' true
 paths_case 'blank line only' true ''
 
+# The android flag: set only by the paths the Android JVM unit tests build from, and always with relevant=true.
+android_of() { sed -n 's/^android=//p' | head -n 1; }
+android_case() { # name expected path...
+  local name=$1 expected=$2 out
+  shift 2
+  out=$(printf '%s
+' "$@" | bash "$script" paths)
+  check "android: $name" "$expected" "$(printf '%s
+' "$out" | android_of)"
+}
+android_case 'web code only' false src/ts/foo.ts
+android_case 'kotlin source' true src-tauri/gen/android/app/src/main/java/io/github/yor42/risutanium/RendererLoss.kt
+android_case 'kotlin test' true src-tauri/gen/android/app/src/test/java/io/github/yor42/risutanium/RendererLossTest.kt
+android_case 'gradle file' true src-tauri/gen/android/app/build.gradle.kts
+android_case 'cargo lock' true src-tauri/Cargo.lock
+android_case 'cargo manifest' true src-tauri/Cargo.toml
+android_case 'tauri config' true src-tauri/tauri.conf.json
+android_case 'prepare script' true .github/scripts/android-prepare.mjs
+android_case 'workflow' true .github/workflows/ci.yml
+android_case 'rust source only' false src-tauri/src/lib.rs
+android_case 'other workflow' false .github/workflows/rust-check.yml
+android_case 'docs only' false docs/a.md
+android_case 'markdown in the android project (light, nothing builds from it)' false src-tauri/gen/android/README.md
+android_case 'empty list is doubt' true
+android_case 'mixed web and android' true src/a.ts src-tauri/gen/android/build.gradle.kts
+check 'android: a docs-only change is never relevant' false "$(printf 'docs/a.md
+' | bash "$script" paths | relevant_of)"
+
 # Names with spaces, a newline or workflow-command text never reach the output raw.
 out=$(printf 'src/a b.ts\0' | bash "$script" paths -0)
 check 'paths -0: space in name' true "$(printf '%s\n' "$out" | relevant_of)"
 out=$(printf 'docs/a.md\0src/x\nrelevant=false\0' | bash "$script" paths -0)
 check 'paths -0: newline in name' true "$(printf '%s\n' "$out" | relevant_of)"
-check 'paths -0: injected output line is not echoed' 2 "$(printf '%s\n' "$out" | grep -c '=')"
+check 'paths -0: injected output line is not echoed' 3 "$(printf '%s\n' "$out" | grep -c '=')"
 out=$(printf '::error::boom\n' | bash "$script" paths)
 check 'paths: workflow-command name is sanitised' 0 "$(printf '%s\n' "$out" | grep -c '^::')"
 check 'paths: no trailing newline on the last path' true "$(printf 'docs/a.md\nsrc/b.ts' | bash "$script" paths | relevant_of)"
