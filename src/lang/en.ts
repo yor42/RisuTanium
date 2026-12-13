@@ -4127,7 +4127,7 @@ export const languageEnglish = {
     chroMemoryOutcomeNoQuery: "No message to search with",
     chroMemoryOutcomeNoRoom: "No room left in the context",
     chroMemoryOutcomeError: "Error: {error}",
-    chroMemoryItems: "Items used",
+    chroMemoryItems: "Items picked",
     chroMemoryTokens: "Memory tokens",
     chroMemoryTokensOf: "{tokens} of {budget}",
     chroMemoryTime: "Engine time",

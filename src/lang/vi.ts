@@ -3985,7 +3985,7 @@ export const languageVietnamese = {
     "chroMemoryOutcomeNoQuery": "Không có tin nhắn để tìm kiếm",
     "chroMemoryOutcomeNoRoom": "Không còn chỗ trong ngữ cảnh",
     "chroMemoryOutcomeError": "Lỗi: {error}",
-    "chroMemoryItems": "Mục đã dùng",
+    "chroMemoryItems": "Mục được chọn",
     "chroMemoryTokens": "Token bộ nhớ",
     "chroMemoryTokensOf": "{tokens} / {budget}",
     "chroMemoryTime": "Thời gian của công cụ",

@@ -103,7 +103,7 @@ These settings are in **Settings → Chat Bot → Others → Prompt Template** a
 | **Post End** | Text that the app adds as a system message after the End-Injected Prompts. |
 | **Send Chat as System** | Sends the chat history as system messages. Each line has its role as a prefix. A Chat item can opt out with **Send as original role**. |
 | **Format Group in Single** | Formats a chat with one character like a group chat, with names in front of messages. |
-| **Trim 'Start New Chat' Messages** | Leaves out the "[Start a new chat]" marker. |
+| **Omit the "Start a new chat" marker from the prompt** | Leaves out the "[Start a new chat]" marker. |
 | **Utility Override** | See [Utility bots](#utility-bots). |
 | **Enable Schema**, **Strict Schema**, **JSON Schema**, **Extract JSON** | Ask the model for JSON output that follows a schema, and pull one field out of the response. |
 | **Max Thought Tag Depth** | How far back in the history the app handles `<Thoughts>` tags. The value -1 means no limit. |

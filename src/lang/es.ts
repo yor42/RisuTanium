@@ -3991,7 +3991,7 @@ export const languageSpanish = {
     "chroMemoryOutcomeNoQuery": "No hay ningún mensaje con el que buscar",
     "chroMemoryOutcomeNoRoom": "No queda espacio en el contexto",
     "chroMemoryOutcomeError": "Error: {error}",
-    "chroMemoryItems": "Elementos usados",
+    "chroMemoryItems": "Elementos elegidos",
     "chroMemoryTokens": "Tokens de memoria",
     "chroMemoryTokensOf": "{tokens} de {budget}",
     "chroMemoryTime": "Tiempo del motor",

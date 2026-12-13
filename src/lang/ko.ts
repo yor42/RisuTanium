@@ -3985,7 +3985,7 @@ export const languageKorean = {
     "chroMemoryOutcomeNoQuery": "검색에 쓸 메시지가 없음",
     "chroMemoryOutcomeNoRoom": "컨텍스트에 남은 공간이 없음",
     "chroMemoryOutcomeError": "오류: {error}",
-    "chroMemoryItems": "사용한 항목",
+    "chroMemoryItems": "고른 항목",
     "chroMemoryTokens": "메모리 토큰",
     "chroMemoryTokensOf": "{tokens} / {budget}",
     "chroMemoryTime": "엔진 소요 시간",

@@ -21,7 +21,7 @@ These points apply across the whole page:
 |---|---|---|---|---|---|
 | **Lorebook Search Depth** | `loreBookDepth` | The number of recent messages that the app scans for lorebook key matches, unless a character overrides it with its own scan depth. | 5 | 0–20 | always |
 | **Lorebook Max Tokens** | `loreBookToken` | The token budget for lorebook entries for each generation, unless a character overrides it. | 800 | 0–4096 | always |
-| **Target Tokens (Auto Continue)** | `autoContinueMinTokens` | If you set it above 0, and a response comes back shorter than this many tokens, the app continues the generation automatically. | 0 | min 0 | always |
+| **Minimum Reply Tokens (Auto Continue)** | `autoContinueMinTokens` | If you set it above 0, and a response comes back shorter than this many tokens, the app continues the generation automatically. | 0 | min 0 | always |
 | **Additional Prompt** | `additionalPrompt` | Text that the app appends to the Main Prompt. It applies only when **Use Prompt Preprocess** of the preset is on. See [[Settings Chat Bot]]. | "The assistant must act as {{char}}. user is {{user}}." | free text | always |
 | **Description Prefix** | `descriptionPrefix` | A prefix for the character description. It applies only when **Use Prompt Preprocess** of the preset is on. See [[Settings Chat Bot]]. | "description of {{char}}: " | free text | always |
 | **Emotion Prompt** | `emotionPrompt2` | The prompt that detects which emotion image to show. If you leave it blank, the app uses the built-in default prompt. | "" (blank) | free text | always |
@@ -73,7 +73,7 @@ These points apply across the whole page:
 | **Image Compression** | `imageCompression` | Compresses images when you export a character. If an animated image stops working after the export, try to turn this off. | true | none | always |
 | **Legacy Media Findings** | `legacyMediaFindings` | Uses the old method to find media assets, without the newer search algorithm. | not set (off, uses the new method) | none | always |
 | **Allow all in file select** (not translated, fallback label) | `allowAllExtentionFiles` | Widens the native file picker, so it no longer restricts by extension. | not set (off) | none | always |
-| **No Wait for Translate** | `noWaitForTranslate` | When it is on, the display of the message does not wait for the auto-translate step to finish. | not set (off) | none | always |
+| **Don't wait between DeepLX translation requests** | `noWaitForTranslate` | When it is on, the app skips the pause it otherwise leaves between DeepLX translation requests. | not set (off) | none | always |
 | **Enable Scroll to Active Character** | `enableScrollToActiveChar` | The hotkey, or Ctrl held while you drag a character, scrolls the sidebar to the active character. The sidebar opens closed folders automatically. | true | none | always |
 | **Return CSS Error** | `returnCSSError` | If the custom CSS of a character fails to apply, the app shows a "CSS ERROR: ..." message instead of failing silently. | true | none | always |
 | **Directly open character in RisuRealm** | `realmDirectOpen` | A click on the preview of a character in the RisuRealm browser opens the character directly, instead of only opening the Realm view. | false | none | always |
@@ -81,7 +81,7 @@ These points apply across the whole page:
 | **Tokenizer Caching** | `useTokenizerCaching` | Caches tokenizer results in memory, keyed by a hash of the input. The app then does not tokenize the same text again and again. | not set (off) | none | always |
 | **Show Separate Aux Models in Model Settings** | `auxModelUnderModelSettings` | Shows a selector block for the auxiliary model inside Bot Settings. | not set (off) | none | always |
 | **Dynamic Assets** | `dynamicAssets` | If the app does not find an asset name while it processes data, it looks up the closest asset name by vector search and uses that name instead. It controls the setting below. | not set (off) | none | always |
-| **Use Dynamic Assets in Display** | `dynamicAssetsEditDisplay` | Applies the lookup of dynamic assets to the "Modify Display" script stage too. The help text warns that this can cause performance issues. | not set (off) | none | only when **Dynamic Assets** is on |
+| **Use Dynamic Assets in Modify Display** | `dynamicAssetsEditDisplay` | Applies the lookup of dynamic assets to the "Modify Display" script stage too. The help text warns that this can cause performance issues. | not set (off) | none | only when **Dynamic Assets** is on |
 
 <!-- src/ts/setting/advancedSettingsData.ts:55,72-79,84-95,99-105,123,126,163-165,188,204-206,213-216; src/lang/en.ts:151,175-177,222,258,274,974,1183,1185,1220-1221,1314,1392,1488,1550,1575,1626 -->
 

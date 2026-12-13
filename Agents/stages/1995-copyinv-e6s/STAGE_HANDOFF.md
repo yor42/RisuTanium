@@ -4,13 +4,13 @@ Branch `claude/copyinv-e6s` on origin/main 990781443 (the E6L PR #2025 is merged
 
 ## What this PR does
 - Judges the 4,130 paths (28,827 pairs, class E6S: the short labels, tooltips and messages of class E6) that no earlier pass had judged, for ko, ja, cn, zh-Hant, de, es and vi.
-- Applies 59 maintainer-approved English changes in `en.ts` and 858 locale edits (396 of them follow the new English), plus six test files that named the old English or a retired text (`AlertComp.toolLabels.svelte.test.ts`, `DataShellPage.svelte.test.ts`, `McpServerSheet.svelte.test.ts`, `settingsSearch.test.ts`, `ChatShell.announce.svelte.test.ts`, `registry.golden.test.ts`, whose golden hash of the skill follows the edited line) and one line of the bundled `app-howto` skill.
+- Applies 59 maintainer-approved English changes in `en.ts` and 858 locale edits (396 of them follow the new English), plus six test files that named the old English or a retired text (`AlertComp.toolLabels.svelte.test.ts`, `DataShellPage.svelte.test.ts`, `McpServerSheet.svelte.test.ts`, `settingsSearch.test.ts`, `ChatShell.announce.svelte.test.ts`, `registry.golden.test.ts`, whose golden hash of the skill follows the edited line) and one line of the bundled `app-howto` skill, a comment in `src/ts/process/modules.ts`, and the wiki rows that quote replaced labels (`docs/wiki/Settings-Advanced.md`, `Settings-Chat-Bot.md`, `Prompt-Template.md`).
 - Per-key record: `docs/workflow/ui-copy-coverage-e6s.md` (with the exact final English) and `ui-copy-coverage-e6s-keys.md` (a code grid per path, and the detail of every pair that is not Kept).
 - Edits are in `src/lang/{en,ko,ja,cn,zh-Hant,de,es,vi}.ts`, the tests, the bundled skill file and the docs.
 
 ## Decisions taken in this stage
 - `settingsPage.positiveNodeField` English stays; it is reported (new key plus call-site change).
-- 244 pairs on 127 paths are Needs review, none applied: 16 German du pairs outside the approved list (a proposed Sie text is kept for 13 of them), `allowPrivateNetworkNative` in five locales, vi `studioScriptsImportAskTitle` and `studioScriptsLowLevelOff`, and pairs that wait on an English or caller decision. 34 keys have no call site.
+- 244 pairs on 127 paths are Needs review, none applied: 16 German du pairs outside the approved list (a proposed Sie text is kept for 13 of them), `allowPrivateNetworkNative` in five locales, vi `studioScriptsImportAskTitle` and `studioScriptsLowLevelOff`, about 60 German pairs that wait on a whole-block register decision, 12 pairs that are not rendered, and pairs that wait on an English or caller decision. 34 keys have no call site.
 - Gate 2: three rounds; see the coverage page
 
 ## Evidence
@@ -21,7 +21,7 @@ Branch `claude/copyinv-e6s` on origin/main 990781443 (the E6L PR #2025 is merged
 ## Open items for the maintainer
 - Korean: the strings listed under "Korean for maintainer review" in the coverage page.
 - Six locales are recorded not native-reviewed; no merge waits for that.
-- The Needs review pairs, in particular: the German du pairs (a decision on whether to widen the du-to-Sie list), `allowPrivateNetworkNative` (label, NotSaved and nativePrivateNetworkBlocked together), the four Low Level Access keys, and `settingsPage.positiveNodeField`.
+- The Needs review pairs, in particular: the German du pairs (a decision on whether to widen the du-to-Sie list), `allowPrivateNetworkNative` (the label and `nativePrivateNetworkBlocked` together; zh-Hant `allowPrivateNetworkNativeNotSaved` also says 私有網路), the four Low Level Access keys, and `settingsPage.positiveNodeField`.
 
 ## Next stage
 This is the last class of the #1995 copy audit round. #1995 stays open until the maintainer closes it (MC-3621, MC-3622): the held pairs above, the maintainer's Korean review and the dead keys (#1048) are what remains.

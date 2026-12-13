@@ -4121,7 +4121,7 @@ export const languageJapanese = {
     chroMemoryOutcomeNoQuery: "検索に使うメッセージがありません",
     chroMemoryOutcomeNoRoom: "コンテキストに空きがありません",
     chroMemoryOutcomeError: "エラー: {error}",
-    chroMemoryItems: "使用した項目",
+    chroMemoryItems: "選ばれた項目",
     chroMemoryTokens: "メモリトークン",
     chroMemoryTokensOf: "{tokens} / {budget}",
     chroMemoryTime: "エンジン処理時間",
