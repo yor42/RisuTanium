@@ -921,7 +921,7 @@ export const languageEnglish = {
             `Cold storage data for ${characterNames || "unknown characters"} could not be restored.${unresolvedCount > 0 ? ` ${unresolvedCount} ${unresolvedCount === 1 ? "item" : "items"} could not be linked to a character.` : ""}\n\nIf you continue, ${unavailableCount} cold storage ${unavailableCount === 1 ? "item" : "items"} will remain unavailable, and the affected character or chat data may be permanently lost.\n\nContinue with the incomplete restore anyway?`,
         coldStorageChatStillLoading: "This chat hasn't loaded from cold storage yet (it is still loading, or it could not be loaded — see the notice in the chat). Sending is disabled until it loads.",
         coldStorageChatLoadFailed: (coldDataKey: string) =>
-            `This chat's stored data could not be loaded (key: ${coldDataKey}). It may be a temporary problem — try switching chats or restarting. If it keeps failing, the data may be lost and you can delete this chat. Until then, don't run "clean cold storage".`,
+            `This chat's stored data could not be loaded (key: ${coldDataKey}). It may be a temporary problem — try switching chats or restarting. If it keeps failing, the data may be lost and you can delete this chat. Until then, don't run "Clean Unused Archived Data and Assets".`,
         coldStorageChatDataMissing: (coldDataKey: string) =>
             `This chat's stored data could not be found (key: ${coldDataKey}). If you have a backup from another device, restore it first. Otherwise the data is lost, and you can delete this chat.`,
         coldStorageLegacyChatRetryNotice: "This chat's earlier messages failed to load before an update. You can try loading them again.",
