@@ -4,6 +4,7 @@
   import { SvelteSet } from 'svelte/reactivity'
 
   import { language } from 'src/lang'
+  import { formatDecimalSize } from 'src/lang/formatByteLimit'
   import { alertConfirm } from 'src/ts/alert'
   import { getInlayRender, listInlayAssets, removeInlayAsset, type InlaySummary } from 'src/ts/process/files/inlays'
   import Button from '../UI/GUI/Button.svelte'
@@ -69,11 +70,7 @@
     ids.forEach((id) => selection.delete(id))
   }
 
-  const formatSize = (bytes: number) => {
-    if (bytes < 1024) return `${bytes} B`
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-  }
+  const formatSize = formatDecimalSize
 
   const getAssetSize = (asset: InlaySummary) => {
     return asset.size === null ? '' : formatSize(asset.size)

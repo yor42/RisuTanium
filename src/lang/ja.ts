@@ -45,7 +45,7 @@ export const languageJapanese = {
     classicChatUnavailable: "このチャットは表示できません。一覧からキャラクターを選択してください。",
     chatShellJumpLatest: "最新のメッセージへ",
     chatShellNewCount: (count: number) => `新着 ${count}`,
-    chatShellJumpLatestWithNew: (jump: string, newCount: string) => `${jump}、${newCount}`,
+    chatShellJumpLatestWithNew: (jump: string, newCount: string) => `${jump}, ${newCount}`,
     chatShellJumpSheet: "移動",
     chatShellJumpFirst: "最初のメッセージ",
     chatShellJumpNewest: "最新のメッセージ",

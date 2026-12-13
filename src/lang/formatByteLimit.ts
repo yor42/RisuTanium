@@ -13,3 +13,17 @@ export function limitInMegabytes(bytes: number): number {
 export function formatByteLimit(bytes: number): string {
     return bytes >= BYTES_PER_GB ? `${Math.floor(bytes / (BYTES_PER_GB / 100)) / 100} GB` : `${limitInMegabytes(bytes)} MB`
 }
+
+/** A stored size as text in decimal units: B below 1 KB, KB with one decimal, whole MB, GB with one decimal; all rounded down so the figure never overstates the size. */
+export function formatDecimalSize(bytes: number): string {
+    if (bytes < 1000) {
+        return `${bytes} B`
+    }
+    if (bytes < BYTES_PER_MB) {
+        return `${Math.floor(bytes / 100) / 10} KB`
+    }
+    if (bytes < BYTES_PER_GB) {
+        return `${limitInMegabytes(bytes)} MB`
+    }
+    return `${Math.floor(bytes / (BYTES_PER_GB / 10)) / 10} GB`
+}
