@@ -17,3 +17,7 @@ The de, es and vi inventory (slice kept by the ticket session) judged earlier-fl
 ### MC-11533 — #1995: help.regexScript documents `$<name>` in all 8 locales, 2026-12-13
 
 The help text named the group replacement as `$(name)`; the code handles only `$<name>`. The token was changed in en and the seven locales as a documentation fix, with no behavior change. Confidence: high (source: `src/ts/process/scripts.ts`).
+
+### MC-11534 — #1995: first-run language detection maps a Chinese browser by script or region, 2026-12-13
+
+Asked the maintainer (AskUserQuestion, recommended option chosen): Welcome's `detectLanguage` kept only the primary subtag, so any Chinese browser (zh-CN, zh-TW, zh-Hans, zh-Hant) matched nothing and showed English, and a test pinned zh-TW to English. Now a bare zh, zh-CN, zh-SG and zh-Hans pick Simplified (`cn`); zh-TW, zh-HK, zh-MO and zh-Hant pick Traditional (`zh-Hant`); an explicit script subtag wins over the region (zh-Hans-TW is Simplified). A detected Chinese language is written at mount like any other supported language. Confidence: high (maintainer answer).
