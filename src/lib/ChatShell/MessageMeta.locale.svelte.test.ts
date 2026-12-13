@@ -69,6 +69,8 @@ describe('the time of a message row follows the app language', () => {
         const freshLang = await import('../../lang')
         const FreshMeta = (await import('./MessageMeta.svelte')).default
         const [first, second] = pickLanguages()
+        // A language whose table has not loaded shows English with the English tag, so both must be loaded to be switched to.
+        await freshLang.loadLocale(first); await freshLang.loadLocale(second)
         let constructions = 0
         Intl.DateTimeFormat = new Proxy(NativeDateTimeFormat, {
             construct(target, args, newTarget) {
