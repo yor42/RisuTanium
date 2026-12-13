@@ -32,7 +32,7 @@ Retained rows were read against the English text; the translators did not open e
 Proposal classes applied (each is wording only; keys, signatures and interpolations unchanged):
 
 - **Match the English.** ko `toomuchtoken` (max token to max context size), ko `alreadyCharInGroup` (same name), cn `toomuchtoken` (minimum required), ko `coldStorageIncompleteBackupConfirm` and `coldStorageIncompleteRestoreConfirm` unresolved-item wording where English says "could not be linked to a character".
-- **Control labels.** ko, ja, cn and zh-Hant `coldStorageChatLoadFailed` quote their own label of the cleanup control instead of the English phrase. English quotes "clean cold storage" while the control reads "Clean Unused Archived Data and Assets"; recorded as an English source issue, English not changed, maintainer to decide.
+- **Control labels.** ko, ja, cn and zh-Hant `coldStorageChatLoadFailed` quote their own label of the cleanup control instead of the English phrase. English quotes "clean cold storage" while the control reads "Clean Unused Archived Data and Assets"; the maintainer ruled (MC-11551) that English quotes the real label; English was corrected in the follow-up PR.
 - **Terminology.** "client" to "app" (ja, cn, zh-Hant `requestLogRemovedDesc`); the web-version hint lists desktop, local and other versions as three options (ko, ja, cn, zh-Hant `networkFetchWeb`, matching English).
 - **Wording (taste, needs-review).** ja `coldStorageAltRepliesDropped` uses 別の返信 for "alternate replies"; a Gate 2 reviewer flagged it as taste only.
 - **Consistency.** ko `unknownModel` spacing and ending; ko `emotionDecisionFailed` drops the once-per-failure-type notice, which narrates an internal safeguard.
