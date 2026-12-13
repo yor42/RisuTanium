@@ -2,7 +2,7 @@
 
 /**
  * The word labels of the tool dialogs of `AlertComp.svelte` (the Chunks tab, the request body, header and
- * response panels, and the Bytes suffix of the size row) come from the language layer, not from literals.
+ * response panels, and the unit suffix of the size row) come from the language layer, not from literals.
  * Each key of `language.alertComp` is overwritten with a sentinel before the dialog opens: a label that
  * still shows the English literal ignores the language layer.
  *
@@ -180,7 +180,7 @@ const ENGLISH: Record<LabelKey, string> = {
     requestBody: 'Request body',
     requestHeader: 'Request header',
     response: 'Response',
-    bytes: 'Bytes',
+    bytes: 'characters',
 }
 const SENTINEL: Record<LabelKey, string> = {
     chunks: 'S1-chunks-label',
@@ -359,7 +359,7 @@ describe('tool dialog word labels come from the language layer', () => {
         expect(labels).not.toContain(ENGLISH.requestHeader)
     })
 
-    test('regression reproducer: the size row of the Meta Data tab ends in the Bytes label', async () => {
+    test('regression reproducer: the size row of the Meta Data tab ends in the unit label', async () => {
         useSentinels()
         const target = await openViewer(() => alertRequestData({ genInfo: GEN_INFO, idx: 0 } as never))
         await pick(target, language.metaData)

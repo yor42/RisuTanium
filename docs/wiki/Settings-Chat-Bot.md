@@ -305,10 +305,10 @@ You reach this sub-page in one of two ways. You open the **Prompt Template** acc
 | Post End (Inner Format) | `db.promptSettings.postEndInnerFormat` | empty | Extra content with the system role. The app appends it right after the block of the chat history, when a prompt template is in use. |
 | Send Chat as System | `db.promptSettings.sendChatAsSystem` | off | Forces the messages of the chat history to the system role instead of user and assistant. The exception is a character card that is flagged to keep the original role. |
 | Format Group in Single | `db.promptSettings.sendName` | off | In a group chat, wraps the turn of each character in its own template for the inner format. It also changes whether the setting for the non-speaker role below applies to the speaker. |
-| Trim 'Start New Chat' Messages | `db.promptSettings.trimStartNewChat` | off | When it is off, the app adds a `[Start a new chat]` system marker to the request (never for NovelAI models). When you turn it on, the app leaves that marker out instead. |
+| Omit the "Start a new chat" marker from the prompt | `db.promptSettings.trimStartNewChat` | off | When it is off, the app adds a `[Start a new chat]` system marker to the request (never for NovelAI models). When you turn it on, the app leaves that marker out instead. |
 | Utility Override | `db.promptSettings.utilOverride` | off | Together with a prompt template that is in use, it suppresses the own behavior of the character as a utility bot. |
 | Enable Schema (JSON) | `db.jsonSchemaEnabled` | off | The master switch for requests with structured output or JSON schema. The request builder of every provider checks it independently. It also controls whether the app post-processes the response with Extract JSON below. |
-| Output Image Modal | `db.outputImageModal` | off | The app passes it through to the request as a flag for an image response. |
+| Image output | `db.outputImageModal` | off | The app passes it through to the request as a flag for an image response. |
 | Strict Schema | `db.strictJsonSchema` | on | Sets the "strict" flag on the generated JSON schema. |
 | Custom Chain of Thought | `db.promptSettings.customChainOfThought` (checkbox) | off | The page shows it only with **Show Unrecommended** on. The help text of the app for this field says that it is no longer recommended. |
 | Max Thought Tag Depth | `db.promptSettings.maxThoughtTagDepth` | −1 | The limit of depth for nested tags in the style of think tags. |

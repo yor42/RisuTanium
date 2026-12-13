@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * The new shell announces the shown chat's reply start and end through its polite region: "Reply started" on the rising edge
- * of isStreaming, "Reply finished" on every falling edge (success, Stop and error alike), no chat name, and nothing extra on
+ * of isStreaming, "Reply ended" on every falling edge (success, Stop and error alike), no chat name, and nothing extra on
  * mount or on a chat switch.
  *
  * REAL: ChatShell.svelte. MOCKED: the stores and database (a plain rune object the test drives like the send pipeline), the
