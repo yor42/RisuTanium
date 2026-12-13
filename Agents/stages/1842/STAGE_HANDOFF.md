@@ -15,3 +15,14 @@ All new: the findings file, five raw run files, the B4 source notes, `Agents/mc/
 
 ## Next
 Lane A decides the follow-ups and whether a second window runs the open rows. Raw screenshots and helper scripts: `%TEMP%\risu-1842` (scratch).
+
+## Second window (devphone2, 2026-12-14)
+
+Branch `claude/devphone2`, PR "Refs #1842, #1867, #1932" (docs only). Findings: `Agents/Findings-2026-12-14-devphone2.md`; decisions `Agents/mc/devphone2.md` (MC-11750..11752); raw results `Agents/Findings-2026-12-14-devphone2-<run>-raw.md`.
+
+- Ran on Note 9 phone 2, two release builds of origin/main `8ca3aeb8b` (normal and the #1932 scratch variant), ended clean.
+- B2: persona DV2 PASS with chat 2's own persona and #1839 not reproduced; D4 PASS (loads at about 1.08 screens, near the formula's 737 to 788 px with an assumed 600 ms load time; one no-load stop at 747.8 is below the formula for the sampler's speed, INFERENCE); D6 NOT REACHED again; W5 NOT RUN again; D2 attribution evidence for #1838 (67 events, 240 px estimate versus 1656 to 1700 px).
+- #1867: native posts once per send with notifications ON (logcat line) and the live page also applies the reply while hidden; notifications OFF: page did not apply while hidden (one rep, differs from the 2026-12-12 observation).
+- #296: DV1/DV3 native post confirmed; DV2b (real mid-body drop) and hide-then-fail pass with one request and no retry.
+- #1932: leave flush isolated by the variant; V1 HOME, V2 HOME after Back, V3 screen off all kept the memo, the visible-force-stop control lost it: PASS.
+- Still open for #1842: W5, D6, #289 DV1 reconcile versus live, DV2/DV5/DV6, "Save as .txt", #296 DV5a/b/c/DV6/DV7. Lane A decides the closures and whether P1 to P3 are filed.
