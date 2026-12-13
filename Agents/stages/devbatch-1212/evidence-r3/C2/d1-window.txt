@@ -1,0 +1,15 @@
+d1a-1 window page [1810,2252] profile-ms [1348,1790]
+  top8 self: _e @index:15:25104=59.2 | block @assetHash:0:1074=35.6 | (program) @:-1:-1=30.3 | yt @shared:0:6759=30.0 | (garbage collector) @:-1:-1=26.5 | Zr @shared:0:33823=16.5 | get @shared:0:24906=12.4 | x @windowHost.svelte:0:1401=9.9
+  fn 'Oe': nodes=8 self-samples=1 pageTimes=3476
+  fn 'se': nodes=1 self-samples=1 pageTimes=1802
+  fn 'cV': nodes=0 self-samples=0 pageTimes=
+d1a-2 window page [1860,2298] profile-ms [1427,1865]
+  top8 self: _e @index:15:25104=58.9 | (program) @:-1:-1=27.6 | (garbage collector) @:-1:-1=26.3 | Zr @shared:0:33823=23.6 | yt @shared:0:6759=23.4 | get @shared:0:24906=14.1 | (anon) @client:0:12989=10.8 | x @windowHost.svelte:0:1401=9.2
+  fn 'Oe': nodes=5 self-samples=0 pageTimes=
+  fn 'se': nodes=1 self-samples=0 pageTimes=
+  fn 'cV': nodes=0 self-samples=0 pageTimes=
+d1a-3 window page [1816,2258] profile-ms [1359,1801]
+  top8 self: _e @index:15:25104=58.0 | yt @shared:0:6759=28.1 | (garbage collector) @:-1:-1=22.0 | Zr @shared:0:33823=16.7 | has @shared:0:25430=15.1 | get @shared:0:24906=14.6 | (program) @:-1:-1=14.6 | x @windowHost.svelte:0:1401=10.7
+  fn 'Oe': nodes=4 self-samples=1 pageTimes=1262
+  fn 'se': nodes=1 self-samples=0 pageTimes=
+  fn 'cV': nodes=0 self-samples=0 pageTimes=

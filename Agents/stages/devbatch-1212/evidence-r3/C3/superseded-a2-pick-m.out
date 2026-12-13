@@ -1,0 +1,6 @@
+click Restore false
+click YES "Confirm\nLoad this backup? All current data will be lost.\nNO\nYES" true
+click YES "Confirm\nAre you sure? All current data will be lost.\nNO\nYES" true
+chooser {"frameId":"172D7DC9623A836016BAF770B28A0B5B","mode":"selectSingle","backendNodeId":37}
+sha256 3145e7465f32365b9e2c5ed245818c2ef1fd70ec12ea1bf90338e24f60125842 26806050
+attach {"size":26806050,"n":1,"tag":"INPUT","type":"file"}

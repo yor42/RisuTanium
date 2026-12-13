@@ -1,0 +1,60 @@
+[
+ {
+  "target": "name",
+  "selValue": "name",
+  "mountedBefore": 48,
+  "mountedAfter": 32,
+  "rowsBefore": 12,
+  "rowsAfter": 8,
+  "keysKept": 1,
+  "addedCards": 83,
+  "removedCards": 99,
+  "addedRows": 20,
+  "removedRows": 24,
+  "mutationRecords": 317,
+  "tapToSettledMs": 243,
+  "longTasks": [],
+  "scrollTopBefore": 6032,
+  "scrollTopAfter": 0,
+  "namesBefore": [
+   "Pebble Prairie",
+   "Kestrel Flint",
+   "Zephyr Hollow"
+  ],
+  "namesAfter": [
+   "Amber Anchor",
+   "Amber Beacon",
+   "Amber Copper"
+  ],
+  "total": "13796"
+ },
+ {
+  "target": "recent",
+  "selValue": "recent",
+  "mountedBefore": 32,
+  "mountedAfter": 32,
+  "rowsBefore": 8,
+  "rowsAfter": 8,
+  "keysKept": 2,
+  "addedCards": 32,
+  "removedCards": 32,
+  "addedRows": 8,
+  "removedRows": 8,
+  "mutationRecords": 112,
+  "tapToSettledMs": 169,
+  "longTasks": [],
+  "scrollTopBefore": 0,
+  "scrollTopAfter": 0,
+  "namesBefore": [
+   "Amber Anchor",
+   "Amber Beacon",
+   "Amber Copper"
+  ],
+  "namesAfter": [
+   "Meadow Reef",
+   "Basalt Dune",
+   "Quartz Onyx"
+  ],
+  "total": "13756"
+ }
+]

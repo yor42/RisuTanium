@@ -1,0 +1,43 @@
+=== arm w
+steps (epoch first seen, after yes): [["Copy files",298],["Load the backup",17935],["Restore other settings",26269]]
+home ms after yes 28432
+ring notes:
+   73866 store2 clean-up: status=done deleted=0 batches=0 stopped=yielded gcMarkMs=-
+   105091 restore rtb blocks worker=38 main=13
+   125256 restore rtb blocks worker=38 main=13
+   125706 commit: tail units start, 4754 units plus manifest 4482 B
+   133737 commit: tail units done, final write next
+   133741 commit: put split, 13 puts, has 127.5 ms (max 23.1), write 791.9 ms (max 150.9), batch 103 calls (103 staged) 4742 units, encode 97.9 ms, invoke 6424.1 ms, native n/a
+   133744 commit: final write start, round 0
+   133771 commit: final write end, written
+offset epoch-paget ~ 1797126571702
+lt total 22 in window 2 window page-t 107501 135933
+top5 [[125519,187],[107435,135]]
+=== arm m
+steps (epoch first seen, after yes): [["Copy files",809],["Load the backup",13259],["Restore other settings",19647]]
+home ms after yes 21850
+ring notes:
+   176238 restore rtb blocks worker=0 main=35 reason=disabled
+   538329 restore rtb blocks worker=0 main=35 reason=disabled
+   538764 commit: tail units start, 4754 units plus manifest 4481 B
+   544818 commit: tail units done, final write next
+   544822 commit: put split, 13 puts, has 77.7 ms (max 15.9), write 579.6 ms (max 109.9), batch 103 calls (103 staged) 4742 units, encode 76.7 ms, invoke 4793.1 ms, native n/a
+   544824 commit: final write start, round 0
+   544849 commit: final write end, written
+offset epoch-paget ~ 1797126705882
+lt total 68 in window 24 window page-t 525202 547052
+top5 [[538559,205],[535740,149],[536338,146],[534885,145],[533599,143]]
+=== arm w2
+steps (epoch first seen, after yes): [["Copy files",847],["Load the backup",12452],["Restore other settings",19744]]
+home ms after yes 21736
+ring notes:
+   161042 restore rtb blocks worker=38 main=13
+   179621 restore rtb blocks worker=38 main=13
+   180084 commit: tail units start, 4754 units plus manifest 4483 B
+   187008 commit: tail units done, final write next
+   187012 commit: put split, 13 puts, has 105.9 ms (max 30.6), write 691.8 ms (max 147.7), batch 103 calls (103 staged) 4742 units, encode 85.4 ms, invoke 5497.8 ms, native n/a
+   187013 commit: final write start, round 0
+   187051 commit: final write end, written
+offset epoch-paget ~ 1797127251057
+lt total 24 in window 2 window page-t 167305 189041
+top5 [[179917,166],[167812,136]]
