@@ -434,3 +434,52 @@ The initial identifier search in tracked TS, JS and Svelte under src (excluding 
 - `restoreTooLargeBlock`
 - `restoreNoUndoCopyConfirm`
 - `importModulesDone`
+
+## Repeated-wording group 1 result (2026-12-13, branch claude/langaudit-a)
+
+Source trace only (no app run, no device, no native-speaker pass). Evidence: `patternTaskNothingChanged`, `importTaskNothingImported` and `importUndoDone` call sites in `PatternTask.svelte`, `importBatch.ts` and `importUndo.ts`, read by a fresh investigator against the ui-copy skill's review questions.
+
+| Key | Disposition | Reason |
+|---|---|---|
+| `patternTaskNothingChanged` | Retained | States the unchanged-data outcome that "Canceled" alone would hide. Observation: after a Retry round canceled before its first write, an Undo button for the earlier round can sit beside it. |
+| `importTaskNothingImported` | Retained | True for all-failed, all-refused and declined mixes; the cause is in the file list and data line. Observation: with `dataState` unknown the headline reads stronger than what the app verified ("Couldn't confirm what was saved" beside it). Caller composition, not a string defect. |
+| `importUndoDone` | Retained | Covers moved, removed, could-not-be-undone and zero branches. "could not be undone" versus the other contractions is taste only. |
+
+Not traced: whether "Nothing was changed" holds for every restore cancel (restore commit path). The remaining 182 wording leads in the table above are still open; none is an automatic deletion.
+
+## Repeated-wording group 2 result (2026-12-13, branch claude/langaudit-a)
+
+Source trace only (no app run, device or native-speaker pass). Keys: the six `errors.coldStorage*Restore*`/`Chat*` strings, `help.coldstorage`, `slashNoticeNothingToRebuild`.
+
+| Key | Disposition | Reason |
+|---|---|---|
+| `errors.coldStorageNamedRestoreUnavailable`, `errors.coldStorageChatUnavailable` | Edited in 8 locales | The "for example on a plain-HTTP address" clause named a cause the app does not know (the reason is classified by error name only). Outcome, "can't be opened/loaded on this page" and "nothing was changed" stay. |
+| `errors.coldStorageNamedRestoreFailed`, `...Unreadable`, `...Damaged`, `errors.coldStorageChatDamaged` | Retained | Each carries a distinct cause class, retry value or loss claim. |
+| `help.coldstorage`, `slashNoticeNothingToRebuild` | Retained | Outcome statements; the toast names both possible conditions because one boolean cannot tell them apart. |
+
+Observations for follow-up (not fixable by wording): the Failed string also covers the ambiguous case (several characters share the chaId) with a stronger "may be permanently lost" than the app knows; five hardcoded `'unreadable'` catch sites (`GridCatalog.svelte`, `homeStudio.svelte.ts`, `characterPick.ts`, `playgroundChat.ts`) show "Nothing was changed" for an unverified thrown error.
+
+## Repeated-wording groups 3 and 4 result (2026-12-13, branch claude/langaudit-a)
+
+Source trace only (no app run, device or native-speaker pass). 26 keys: group 3 (data-format hint, leave-out, "say nothing" settings, charx and Realm size limits, CAI import, plugin settings file) and group 4 (private-network warning, home and Studio empty states, lore tester, toggle carry).
+
+| Key | Disposition | Reason |
+|---|---|---|
+| `pluginSettingsFile.nothingChanged` | Edited in 8 locales | "Already has the values" is not known: skipped keys (undeclared, hidden, wrong type, blank over an existing value) and keys that changed while the dialog was open also end here. Now states the common outcome. |
+| `studioTgCarryAskOptionsLate`, `studioTgCarryAskOptionsLateRenamed` | Edited in 8 locales | "Nothing is changed" read as the outcome of the whole question while Yes still carries the other lines. Now scoped to this key's saved values. |
+| The other 21 keys of groups 3 and 4 | Retained | Each carries a distinct reachable case, unchanged-data statement or security fact. |
+
+Open, not edited: `studioEmptyKind` ("Nothing here yet") is one key for a tree detail, a kind paragraph and an unnamed script's item name; "Empty" would fit all three (maintainer call). `help.sayNothing` repeats its label. `exportLargeAssetNeedsCharx` tells a module export to "Export as CharX", which the module list does not offer (needs a caller branch or new key, outside a copy pass). The rollback branch of `studioTgCarryUndoRefused` was not verified.
+
+## Repeated-wording groups 5 and 6 result (2026-12-13, branch claude/langaudit-a)
+
+Source trace only (no app run, device or native-speaker pass). 26 keys: group 5 (Studio lore copy/paste/replace, portrait, history, module own ID, asset file and paste) and group 6 (asset finish, emotion hint, lorebook paste rules, CBS stray macro, ChroMemory outcomes).
+
+| Key | Disposition | Reason |
+|---|---|---|
+| `studioLorePasteNone` | Edited in 8 locales | One key serves paste and import-from-character; "pasted" was wrong after an import where every item was skipped. |
+| `studioModuleOwnIdRefused` | Edited in 8 locales | Covered two causes (module code failed to load, list changed) but named only the second and its remedy. Now states the common outcome and "Try again". |
+| `chroMemoryLoreOutcomeNothingFit` | Edited in 8 locales | "Nothing fit the limit" also shows when candidates were excluded (duplicate, linked, empty text); now says none could be added. |
+| The other 23 keys | Retained | Distinct reachable cases or unchanged-data statements. |
+
+Open, not edited: `studioAssetFileUnchecked` keeps "so nothing was changed" (dropping it would lose the unchanged-data statement) and its `targetChanged` branch is shown as a file-check failure by callers other than the undo toast (caller change, outside a copy pass); `studioAssetPasteRefused` fallback reachability unconfirmed; optional shorter forms for `studioLoreReplaceUnavailable`, `studioPortraitStoreFail`, `studioLoreCopyNone`, `studioLoreReplaceNone`; `chroMemoryOutcomeNothing` is one key for chat and lore and can mean "found but did not fit" (needs a separate key or branch); `chroMemoryOutcomeEmpty` flagged; `studioLorePasteRestricted` still says "Nothing was pasted." for the private-character case, which is a paste and stays correct; lore 'no-candidates' ("No unmatched lorebook entries to search") can show when candidates existed but none matched (lead for a later pass).
