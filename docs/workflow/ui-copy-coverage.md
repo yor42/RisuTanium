@@ -434,3 +434,15 @@ The initial identifier search in tracked TS, JS and Svelte under src (excluding 
 - `restoreTooLargeBlock`
 - `restoreNoUndoCopyConfirm`
 - `importModulesDone`
+
+## Repeated-wording group 1 result (2026-12-13, branch claude/langaudit-a)
+
+Source trace only (no app run, no device, no native-speaker pass). Evidence: `patternTaskNothingChanged`, `importTaskNothingImported` and `importUndoDone` call sites in `PatternTask.svelte`, `importBatch.ts` and `importUndo.ts`, read by a fresh investigator against the ui-copy skill's review questions.
+
+| Key | Disposition | Reason |
+|---|---|---|
+| `patternTaskNothingChanged` | Retained | States the unchanged-data outcome that "Canceled" alone would hide. Observation: after a Retry round canceled before its first write, an Undo button for the earlier round can sit beside it. |
+| `importTaskNothingImported` | Retained | True for all-failed, all-refused and declined mixes; the cause is in the file list and data line. Observation: with `dataState` unknown the headline reads stronger than what the app verified ("Couldn't confirm what was saved" beside it). Caller composition, not a string defect. |
+| `importUndoDone` | Retained | Covers moved, removed, could-not-be-undone and zero branches. "could not be undone" versus the other contractions is taste only. |
+
+Not traced: whether "Nothing was changed" holds for every restore cancel (restore commit path). The remaining 182 wording leads in the table above are still open; none is an automatic deletion.
