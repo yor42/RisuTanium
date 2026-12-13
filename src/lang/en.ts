@@ -1427,14 +1427,14 @@ export const languageEnglish = {
         msgSound: "Plays a *ding* sound when the character responds.",
         charDesc: "Brief description of the character. This affects the character's responses.",
         charFirstMessage: "First message of the character. This strongly affects the character's responses.",
-        lorebook: "A lorebook is a user-made dictionary for the AI. The AI sees an entry only when one of its activation keys appears in the context.",
+        lorebook: "A lorebook is a user-made dictionary for the AI. The AI normally sees an entry only when one of its activation keys appears in the context.",
         loreName: "Name of the lore. It doesn't affect the AI.",
         loreActivationKey: "If one of the activation keys appears in the context, the lore is activated and its prompt is inserted. Separate keys with commas.",
         loreorder: "If Insert Order is higher, the lore affects the model more and is less likely to be cut when many lores are activated.",
         bias: "Bias is key-value data that modifies the likelihood of a string appearing.\nIt can be -100 to 100. Higher values make the string more likely to appear, and lower values make it less likely. \nAdditionally, if it is set to -101, it works as a 'strong ban word' for some models. \nWarning: if the tokenizer is wrong, it does not work properly.",
         emotion:
-            "The Emotion Images option shows an image depending on the character's emotion, which is analyzed from the character's response. You must enter emotion names as words *(like joy, happy, fear, etc.)*. The emotion named **neutral** is the default emotion if it exists. There must be more than 3 images to work properly.",
-        imggen: "After analyzing the chat, apply the prompt to {{slot}}.",
+            "The Emotion Images option shows an image depending on the character's emotion, which is analyzed from the character's response. You must enter emotion names as words *(like joy, happy, fear, etc.)*. The emotion named **neutral** is the default emotion if it exists.",
+        imggen: "After analyzing the chat, the generated text replaces `{{slot}}` in the image prompt.",
         regexScript:
             "A regex script is a custom regex that replaces text matching IN with OUT.\n\nThere are four type options." +
             "\n\n- **Modify Input** modifies user's input" +
@@ -1457,7 +1457,7 @@ export const languageEnglish = {
             "\n\nTo combine them with native flags, write for example `gi<cbs><move_top>`.",
         experimental: "This is an experimental feature. It might be unstable.",
         exampleMessage:
-            "Example conversations that affect the output of the character. They don't use tokens permanently." +
+            "Example conversations that affect the output of the character. They are sent with each request until the chat no longer fits in the context, and are the first to be dropped then." +
             "\n\nExample format of conversations:" +
             "\n\n```\n<START>\n{{user}}: hi\n{{char}}: hello\n<START>\n{{user}}: hi\nHaruhi: hello\n```" +
             "\n\n```<START>``` Marks the beginning of a new conversation.",
@@ -1475,7 +1475,7 @@ export const languageEnglish = {
             "Markdown/HTML data that is injected into the background of the chat screen.\n\n You can also use additional assets. For example, you can use `{{audio::<asset name>}}` for background music." +
             "\n\n Additionally, you can use these with additional assets:" +
             "\n - `{{bg::<asset name>}}`: inject the background as asset",
-        additionalText: "The text that is added to the Character Description only when the AI thinks it's needed, so you can put long texts here. Separate with double newlines.",
+        additionalText: "Up to 3 paragraphs that best match the first messages of the chat are added to the Character Description, so you can put long texts here. Separate paragraphs with double newlines.",
         charjs: "JavaScript code that runs with the character. For example, you can check `https://github.com/yor42/RisuTanium/blob/2f8904e56736a904d3d7b3585a8b8402a61a1185/src/etc/example-char.js` CURRENTLY NOT RECOMMENDED FOR USE DUE TO SECURITY REASONS. EXPORTING WOULD NOT INCLUDE THIS.",
         fullWordAsciiBoundary: "Used with Full Word Matching. Like SillyTavern, only English letters, digits and _ make up a word, and any other character ends one, including Korean, Japanese and Chinese letters. A key can then match inside a longer non-English word, such as 앨리스 in 앨리스는. A key with spaces still matches only as a whole phrase.",
         cjkWordStart: "A key that starts with a Korean, Japanese or Chinese letter activates only where a word starts: at the start of the text, after a space or punctuation, and for Japanese and Chinese also where the browser's word dictionary starts a word. Anything may follow, so 앨리스 activates in 앨리스는, but 리스 does not activate in 앨리스. Keys that start with other letters are unchanged. With Full Word Matching on, that rule applies instead. Where the browser has no word dictionary, Japanese and Chinese keys also need a space, punctuation or the start of the text before them.",
@@ -1556,7 +1556,7 @@ export const languageEnglish = {
             "Namespace is a unique identifier for the module. It is used to prevent conflicts between modules, and for interaction with presets, other modules and more. If you are not sure what to put, leave it blank.",
         moduleIntergration:
             "You can enable modules by putting the module namespace in the module integration section. To enable multiple modules, separate them with commas, for example `module1,module2,module3`. This is for advanced users who want to vary the use of modules by preset.",
-        customCSS: "Custom CSS for styling. You can also disable or enable it by pressing (Ctrl + .) if something goes wrong.",
+        customCSS: "Custom CSS for styling. If something goes wrong, the Toggle safe mode hotkey (Ctrl + . by default) disables it.",
         enableScrollToActiveChar: "If enabled, pressing the hotkey scrolls the sidebar to the currently active character. Folders will be opened automatically if closed.",
         unrecommended: "This setting is not recommended.",
         customFont: "Type the name of a font installed on this device, or a font that your custom CSS defines.",
@@ -1591,7 +1591,7 @@ export const languageEnglish = {
             "The prompt that is used for translation. If blank, the default prompt is used. You can also use ChatML formatting with {{slot}} for the destination language, {{slot::content}} for the content, and {{slot::tnote}} for the translator note.",
         translateBeforeHTMLFormatting:
             "If enabled, the text is translated before regex scripts and HTML formatting. This can use fewer tokens but can break the formatting.",
-        autoTranslateCachedOnly: "If enabled with Auto Translation on, only messages you have translated previously are translated automatically.",
+        autoTranslateCachedOnly: "If enabled with Auto Translation on, only messages that already have a cached translation are translated automatically.",
         presetChain:
             "If not blank, the preset is changed to a random one from the list in this input each time you send a message. Separate presets with commas, for example `preset1,preset2`.",
         legacyMediaFindings: "If enabled, the old method is used to find media assets, without the additional search algorithm.",
@@ -1599,15 +1599,15 @@ export const languageEnglish = {
             "Put the API workflow of ComfyUI here. You can get your API workflow in ComfyUI with 'Workflow > Export (API)'. You must also put {{risu_prompt}} in your workflow text. {{risu_prompt}} is replaced with the prompt provided by Risu.",
         automaticCachePoint: "Automatically creates a cache point after the chat ends, if one doesn't exist.",
         promptInfoInsideChatDesc:
-            "When enabled, this stores prompt preset information in the chat metadata. The stored data includes the preset name, active toggles, and the prompt text. This may slightly increase processing time and storage usage.",
-        autoAdjustSchema: "When enabled, the JSON schema for Dynamic Output is adjusted automatically.",
-        dynamicMessages: "When enabled, the assistant can send multiple messages in a row instead of one at a time.",
-        dynamicMemory: "When enabled, the assistant makes memory notes when it responds. Additional prompting is required to use this feature.",
-        dynamicResponseTiming: "When enabled, the response timing is adjusted dynamically.",
-        dynamicRequest: "When enabled, the model is requested at random times without waiting for user input.",
+            "When enabled, this stores prompt preset information in the chat metadata. The stored data includes the preset name and active toggles, and the prompt text if Add prompt text to chat is also enabled. This may slightly increase processing time and storage usage.",
+        autoAdjustSchema: "This setting is saved with the preset but has no effect in this app.",
+        dynamicMessages: "This setting is saved with the preset but has no effect in this app.",
+        dynamicMemory: "This setting is saved with the preset but has no effect in this app.",
+        dynamicResponseTiming: "This setting is saved with the preset but has no effect in this app.",
+        dynamicRequest: "This setting is saved with the preset but has no effect in this app.",
         settingsCloseButtonSize: "Adjusts the size of the close (X) button in the top right corner of the settings window. Default is 24.",
-        showTypingEffect: "When enabled, a typing indicator is shown while the assistant is generating a response.",
-        dynamicOutputPrompt: "When enabled, the schema information will be included in the request.",
+        showTypingEffect: "This setting is saved with the preset but has no effect in this app.",
+        dynamicOutputPrompt: "This setting is saved with the preset but has no effect in this app.",
         realmDirectOpen: "If enabled, clicking a character in RisuRealm preview will directly open the character description.",
         openRouterProviderOrder:
             "The order of providers to use. The first provider is tried first; if it is not available, the next one is used. See details at https://openrouter.ai/docs/guides/routing/provider-selection#ordering-specific-providers",
@@ -1623,6 +1623,7 @@ export const languageEnglish = {
             "- **Long Term Memory**: HypaV2, HypaV3, Hanurai Memory, and SupaMemory (with HypaMemory enabled)\n" +
             "- **Additional Text**: Matching character additional info based on context\n" +
             "- **Dynamic Assets**: Finding similar asset names when exact match is not found\n" +
+            "- **Emotion Images**: Classifying emotion when Emotion method is set to MiniLM-L6-v2\n" +
             "- **Trigger Scripts**: Similarity conditions in trigger scripts\n" +
             "- **File Attachments**: Searching within PDF/TXT/XML attachments\n" +
             "- **Playground**: Embedding testing in Playground",
@@ -1632,7 +1633,7 @@ export const languageEnglish = {
         reSummarizationPrompt:
             "The prompt used when merging multiple selected summaries into one via bulk edit. If blank, the default prompt is used.",
         hypaV3MemoryTokensRatio:
-            "The fraction of the max context size allocated to the long-term memory block {{slot}} in the prompt.",
+            "The fraction of the max context size allocated to the long-term memory block in the prompt.",
         hypaV3ExtraSummarizationRatio:
             "Lowers the threshold at which summarization stops. At 0, summarization stops as soon as tokens fall below the max context. Higher values cause more summarization before stopping.",
         hypaV3MaxChatsPerSummary:

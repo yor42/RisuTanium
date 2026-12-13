@@ -1411,13 +1411,13 @@ export const languageChineseTraditional = {
         "msgSound": "角色回應時播放「叮」聲",
         "charDesc": "角色的簡要描述。這會影響角色的回應方式",
         "charFirstMessage": "角色的開局訊息，會大幅影響角色的回應方式",
-        "lorebook": "Lorebook 是由使用者建立的條目資料庫。當上下文符合條目的啟用條件時，該條目的內容才會加入送給模型的提示詞",
+        "lorebook": "Lorebook 是由使用者建立的條目資料庫。當上下文符合條目的啟用條件時，該條目的內容通常才會加入送給模型的提示詞",
         "loreName": "Lorebook 條目的名稱本身不會影響 AI 回應",
         "loreActivationKey": "當上下文中包含任一啟用關鍵字時，該條目會被啟用並送入提示詞。請以逗號分隔多個關鍵字",
         "loreorder": "插入順序越高，條目的提示詞優先順序也越高；同時啟用大量 Lorebook 條目時，也較不容易因 Token 限制而被截除",
         "bias": "Bias 是一組字串與出現機率權重的對應設定，用於修改特定字串出現的機率。\n數值範圍可為 -100 到 100；數值越高越容易出現，越低則越不容易出現。\n另外，在部分模型中設為 -101 時，可作為「強制禁止詞」。\n警告：若 Tokenizer 設定錯誤，可能無法正常運作",
-        "emotion": "情緒立繪會依角色回應中分析出的情緒顯示對應圖片。情緒名稱必須使用文字關鍵字*（如 joy、happy、fear 等）*。若存在名為 **neutral** 的情緒，會作為預設情緒。至少需要 4 張圖片才能正常運作",
-        "imggen": "分析對話後，將提示詞套用至 {{slot}}",
+        "emotion": "情緒立繪會依角色回應中分析出的情緒顯示對應圖片。情緒名稱必須使用文字關鍵字*（如 joy、happy、fear 等）*。若存在名為 **neutral** 的情緒，會作為預設情緒。",
+        "imggen": "分析對話後，產生的文字會取代圖片提示詞中的 `{{slot}}`",
         "regexScript": "Regex 腳本是一個自訂工具，可將符合 IN 的字串替換為 OUT。\n\n共有四種類型：" +
             "\n\n- **修改輸入（Modify Input）**：修改使用者輸入" +
             "\n\n- **修改輸出（Modify Output）**：修改角色輸出" +
@@ -1438,7 +1438,7 @@ export const languageChineseTraditional = {
             "\n- `<cbs>`：解析 IN 中的大括號語法。" +
             "\n\n可與原生旗標組合，例如：`gi<cbs><move_top>`",
         "experimental": "此為實驗性功能，可能不穩定",
-        "exampleMessage": "示範對話會影響角色輸出，但不會永久佔用 Token。" +
+        "exampleMessage": "示範對話會影響角色輸出。每次請求都會傳送這些對話，直到聊天內容超出上下文長度，屆時會最先被捨棄。" +
             "\n\n對話格式範例：" +
             "\n\n```\n<START>\n{{user}}: hi\n{{char}}: hello\n<START>\n{{user}}: hi\nHaruhi: hello\n```" +
             "\n\n```<START>``` 代表一段新對話的開始",
@@ -1454,7 +1454,7 @@ export const languageChineseTraditional = {
         "backgroundHTML": "會插入對話畫面背景的 Markdown／HTML 內容。\n\n也可搭配額外資源，例如使用 `{{audio::<asset name>}}` 播放背景音樂。" +
             "\n\n另外還可使用：" +
             "\n - `{{bg::<asset name>}}`：將指定資源顯示為背景圖片",
-        "additionalText": "系統會將內容依兩個換行分段，並根據目前對話進行相似度搜尋，選出最多 3 個最相關的段落加入角色描述。可在此放置較長內容",
+        "additionalText": "最多 3 個與對話開頭訊息最相符的段落會加入角色描述，因此可在此放置較長內容。段落之間請以兩個換行分隔",
         "charjs": "會隨角色一起執行的 JavaScript 程式碼。可參考 `https://github.com/yor42/RisuTanium/blob/2f8904e56736a904d3d7b3585a8b8402a61a1185/src/etc/example-char.js`。基於安全性，目前不建議使用；匯出時也不會包含此內容",
         "fullWordAsciiBoundary": "與「完整單字比對」搭配使用。與 SillyTavern 相同，只有英文字母、數字和 _ 構成單字，其他任何字元都會結束單字，包括韓文、日文和中文字元。因此關鍵字可以在較長的非英文單字內部比對成功，例如在 앨리스는 中比對 앨리스。含有空格的關鍵字仍然只會以完整片語比對。",
         "cjkWordStart": "以韓文、日文或中文字元開頭的關鍵字，只會在單字開始的位置啟用：文字開頭、空格或標點之後，對日文和中文而言，還包括瀏覽器的詞典認定為單字開頭的位置。後面可以接任何內容，因此 앨리스 會在 앨리스는 中啟用，但 리스 不會在 앨리스 中啟用。以其他字元開頭的關鍵字不受影響。開啟「完整單字比對」後，將改為套用該規則。若瀏覽器沒有詞典，日文和中文關鍵字的前面也必須是空格、標點或文字開頭。",
@@ -1481,7 +1481,7 @@ export const languageChineseTraditional = {
         "removePunctuationHypa": "啟用後，在執行 HypaMemory 前移除常見的標點符號",
         "additionalParams": '加入 Request Body 的額外參數。若要排除某個參數，可將值設為 `{{none}}`。若要加入 Header 而非 Request Body，可在鍵名前加上 `header::`，例如 `header::Authorization`。若要將值作為 JSON，可在值前加上 `json::`，例如 `json::{"key":"value"}`；否則會自動判斷值的型別',
         "antiClaudeOverload": "發生 Claude 過載時，RisuTanium 會嘗試以相同提示詞繼續請求，降低再次發生的機率。僅適用於串流回應；非官方 API 端點可能無法運作",
-        "triggerScript": 'Trigger 腳本是在符合條件時執行的自訂腳本，可修改對話資料、執行指令、變更變數等；可用功能依觸發時機而異。也可透過 {{button::顯示文字::TriggerName}} 按鈕執行，或在 HTML 按鈕加入 `risu-trigger="<TriggerName>"` 屬性',
+        "triggerScript": 'Trigger 腳本是在符合條件時執行的自訂腳本，可修改對話資料、執行指令、變更變數等；可用功能依觸發時機而異。也可透過 {{button::Display::TriggerName}} 按鈕執行，或在 HTML 按鈕加入 `risu-trigger="<TriggerName>"` 屬性',
         "autoContinueChat": "啟用後，若回應結尾沒有標點符號，會嘗試自動繼續生成回應。**請勿用於不使用標點符號的語言**",
         "combineTranslation": "啟用後，若同一句文字被 HTML 標籤拆開，會先合併後再翻譯，並在翻譯結果上重新套用「修改顯示」腳本。\n這有助於翻譯器產生正確譯文。\n若啟用後 UI 顯示異常，關閉此選項並回報問題",
         "dynamicAssets": "啟用後，處理資料時若找不到完全相同的資源名稱，會透過向量搜尋尋找最接近的名稱並自動替換",
@@ -1503,7 +1503,7 @@ export const languageChineseTraditional = {
         "v2Calculate": "計算數學運算式，支援基本四則運算（+、-、*、/、%、^）、比較運算子（<、>、<=、>=、=、!=）、邏輯運算子（&&、||、!）、括號優先順序，以及使用 $variableName 格式代入變數。變數會自動轉成數字，無效值預設為 0",
         "namespace": "Namespace 是模組的唯一識別名稱，用於避免模組之間發生衝突，也可供預設集與其他模組引用或互動。若不確定該填什麼，請留空",
         "moduleIntergration": "可在模組整合區塊填入模組 Namespace 以啟用模組；若要同時啟用多個模組，請以逗號分隔，例如 `module1,module2,module3`。此功能提供給希望依不同預設集切換模組的進階使用者",
-        "customCSS": "自訂 CSS 樣式。若設定造成問題，也可按 Ctrl + . 快速停用／啟用",
+        "customCSS": "自訂 CSS 樣式。若發生問題，可使用「切換安全模式」快速鍵（預設為 Ctrl + .）停用",
         "enableScrollToActiveChar": "啟用後，按下快捷鍵會將側邊欄捲動至目前啟用的角色；若角色所在資料夾已收合，會自動展開",
         "unrecommended": "此為不建議使用的設定",
         "customFont": "請輸入此裝置上已安裝的字型名稱，或自訂 CSS 所定義的字型名稱。",
@@ -1522,10 +1522,10 @@ export const languageChineseTraditional = {
         "strictJsonSchema": "啟用後，部分模型會嚴格遵循提供的 JSON Schema；停用時，模型可能忽略 JSON Schema",
         "extractJson": '若此欄位不為空，會從回應中擷取指定 JSON 資料。例如，要從 `{"response": {"text": ["hello"]}}` 擷取 `response.text[0]`，可填入 `response.text.0`',
         "translatorNote": "可在此為每個角色加入專屬翻譯提示詞。僅在使用 Ax. 模型翻譯時生效。若要套用，請在語言設定中加入 `{{slot::tnote}}`。群組對話不支援此功能",
-        "groupInnerFormat": "設定群組對話中非發言角色使用的格式。若不為空，會使用此格式取代預設格式；若「群組中非發言角色的身分」為 `assistant`，也會套用至正在發言的角色",
+        "groupInnerFormat": "設定群組對話中非發言角色使用的格式。若不為空，會使用此格式取代預設格式；若「群組中非發言者角色」為 `assistant`，也會套用至正在發言的角色",
         "groupOtherBotRole": "設定群組對話中非發言角色使用的身分",
         "chatHTML": "插入每則對話的 HTML。\n\n可使用 CBS 與特殊標籤：\n- `<risutextbox>`：用來顯示文字的文字框\n- `<risuicon>`：user 或 assistant 的圖示\n- `<risubuttons>`：編輯、翻譯等對話操作按鈕\n- `<risugeninfo>`：生成資訊按鈕",
-        "systemContentReplacement": "模型不支援 system 身分時，會先用此格式改寫原本 system 訊息的內容，再以「system 身分替代值」指定的身分送出；`{{slot}}` 代表原始內容",
+        "systemContentReplacement": "模型不支援 system 身分時，會先用此格式改寫原本 system 訊息的內容，再以「system 身分替代值」指定的身分送出；`{{slot}}` 代表原始內容（僅取代第一次出現的位置）",
         "systemRoleReplacement": "若模型不支援 system 身分，會改用此身分送出原本的 system 訊息",
         "summarizationPrompt": "摘要時使用的提示詞。留空會使用預設提示詞。也可使用 ChatML 格式，並以 {{slot}} 代表對話資料",
         "translatorPrompt": "翻譯時使用的提示詞。留空會使用預設提示詞。也可使用 ChatML 格式，其中 {{slot}} 代表目標語言、{{slot::content}} 代表內容、{{slot::tnote}} 代表翻譯備註",
@@ -1535,15 +1535,15 @@ export const languageChineseTraditional = {
         "legacyMediaFindings": "啟用後，使用舊版方式搜尋媒體資源，不使用額外搜尋演算法",
         "comfyWorkflow": "填入 ComfyUI 的 API Workflow。可在 ComfyUI 按下「Workflow > Export (API)」匯出。Workflow 內容也必須包含 {{risu_prompt}}，Risu 會將它替換為實際提示詞",
         "automaticCachePoint": "若對話結束時不存在快取點，會自動建立快取點",
-        "promptInfoInsideChatDesc": "啟用後會將提示詞預設集資訊存入對話中繼資料，包括預設集名稱、啟用中的開關與提示詞文字。可能略微增加處理時間與儲存空間用量",
-        "autoAdjustSchema": "啟用後，會自動調整 Dynamic Output 使用的 JSON Schema",
-        "dynamicMessages": "啟用後，AI 可以連續送出多則訊息，而非一次只送一則",
-        "dynamicMemory": "啟用後，AI 會在產生回應時建立記憶筆記。要實際使用此功能，仍需搭配額外提示詞",
-        "dynamicResponseTiming": "啟用後，會動態調整回應時機",
-        "dynamicRequest": "啟用後，RisuTanium 會在隨機時間向模型送出請求，不必等待使用者輸入",
+        "promptInfoInsideChatDesc": "啟用後會將提示詞預設集資訊存入對話中繼資料，包括預設集名稱與啟用中的開關；若同時啟用「將提示詞文字儲存至對話」，也會包含提示詞文字。可能略微增加處理時間與儲存空間用量",
+        "autoAdjustSchema": "此設定會隨預設集儲存，但在本應用程式中不會產生任何作用",
+        "dynamicMessages": "此設定會隨預設集儲存，但在本應用程式中不會產生任何作用",
+        "dynamicMemory": "此設定會隨預設集儲存，但在本應用程式中不會產生任何作用",
+        "dynamicResponseTiming": "此設定會隨預設集儲存，但在本應用程式中不會產生任何作用",
+        "dynamicRequest": "此設定會隨預設集儲存，但在本應用程式中不會產生任何作用",
         "settingsCloseButtonSize": "調整設定視窗右上角關閉（X）按鈕大小。預設為 24",
-        "showTypingEffect": "啟用後，AI 產生回應期間會顯示「正在輸入」指示器",
-        "dynamicOutputPrompt": "啟用後，請求中會包含 Schema 資訊",
+        "showTypingEffect": "此設定會隨預設集儲存，但在本應用程式中不會產生任何作用",
+        "dynamicOutputPrompt": "此設定會隨預設集儲存，但在本應用程式中不會產生任何作用",
         "realmDirectOpen": "啟用後，在 RisuRealm 預覽中按一下角色會直接開啟角色描述",
         "openRouterProviderOrder": "設定供應商使用順序。會優先使用清單中的第一個供應商；若不可用則依序改用下一個。詳見 https://openrouter.ai/docs/guides/routing/provider-selection#ordering-specific-providers",
         "openRouterProviderOnly": "只允許使用清單中的供應商；若全部都不可用，請求會失敗。詳見 https://openrouter.ai/docs/guides/routing/provider-selection#allowing-only-specific-providers",
@@ -1554,11 +1554,12 @@ export const languageChineseTraditional = {
             "- **長期記憶**：HypaMemory V2、HypaMemory V3、HanuraiMemory，以及啟用 HypaMemory 的 SupaMemory\n" +
             "- **額外描述**：依上下文比對角色的額外資訊\n" +
             "- **動態資源**：找不到完全相符的資源名稱時，尋找相似名稱\n" +
+            "- **情緒立繪**：情緒處理方式設為 MiniLM-L6-v2 時用於分類情緒\n" +
             "- **Trigger 腳本**：Trigger 腳本中的相似度條件\n" +
             "- **檔案附件**：搜尋 PDF／TXT／XML 附件內容\n" +
             "- **Playground**：在 Playground 測試 Embedding",
         "reSummarizationPrompt": "使用批次編輯將多個已選摘要合併成一個摘要時所用的提示詞。留空則使用預設提示詞",
-        "hypaV3MemoryTokensRatio": "提示詞中分配給長期記憶區塊 {{slot}} 的 Token 額度，占最大上下文長度的比例",
+        "hypaV3MemoryTokensRatio": "提示詞中分配給長期記憶區塊的 Token 額度，占最大上下文長度的比例",
         "hypaV3ExtraSummarizationRatio": "控制摘要要持續到多低的 Token 數才停止。設為 0 時，Token 降到最大上下文長度以下就停止；數值越高，會繼續進行更多摘要後才停止",
         "hypaV3MaxChatsPerSummary": "建立單一摘要時最多包含的對話訊息數量",
         "hypaV3QueryChatCount": "用於相似度搜尋的近期對話訊息數量。數值越高，搜尋查詢就會涵蓋更多對話內容",
@@ -1575,13 +1576,13 @@ export const languageChineseTraditional = {
         "hypaV3AlwaysToggleOn": "啟用後，選擇角色時會自動開啟 HypaMemory",
         "hypaV3SummarizationRequestsPerMinute": "摘要時每分鐘最多可送出的 SupaMemory 模型請求數。僅在 SupaMemory 模型設為輔助模型時生效",
         "hypaV3SummarizationMaxConcurrent": "摘要時可同時進行的 SupaMemory 模型請求上限。僅在 SupaMemory 模型設為輔助模型時生效",
-        "hypaV3EmbeddingRequestsPerMinute": "相似度搜尋每分鐘最多可送出的 Embedding 模型請求數",
-        "hypaV3EmbeddingMaxConcurrent": "相似度搜尋可同時進行的 Embedding 模型請求上限",
-        "hypaV3SummaryChunkSeparator": "用於將總結拆分成區塊以進行相似性搜尋的分隔符號。",
+        "hypaV3EmbeddingRequestsPerMinute": "相似度搜尋每分鐘最多可送出的嵌入模型請求數",
+        "hypaV3EmbeddingMaxConcurrent": "相似度搜尋可同時進行的嵌入模型請求上限",
+        "hypaV3SummaryChunkSeparator": "用於將摘要拆分成區塊以進行相似度搜尋的分隔符號。",
         "coldstorage": "開啟後，應用程式會在啟動時將每個角色的完整資料單獨儲存，並僅在您開啟該角色時才載入。沒有任何設定使用的模組同樣不會載入，直到某個角色或聊天需要它們。這樣在角色或模組很多時可維持較低的記憶體用量。關閉後不會再封存任何新內容，並會在啟動時載入所有模組；已封存的角色仍可正常開啟。",
         "dynamicModelRegistry": "啟動時會使用您的 API 金鑰取得 Google、Anthropic 和 OpenAI 的模型清單，並新增內建清單中沒有的模型（OpenAI 為 GPT 模型）。同時每天最多一次從 openrouter.ai 以及 raw.githubusercontent.com 上的 LiteLLM 資料集（LiteLLM，MIT 授權）下載公開的模型限制與價格；不會向這兩處傳送任何金鑰。僅由供應商或僅由資料集列出的新增模型，會在「顯示不建議使用的設定」下以灰色顯示，選擇時會要求確認。關閉後會停止自動下載與新增的模型；已儲存的資料仍會使用，「重新整理模型資料」按鈕仍可更新限制與價格。",
         "keepSessionAlive": "維持分頁活動狀態，避免工作階段因閒置而失效。可能需要重新整理才會生效。\n\n" +
-            "- **透過音訊**：循環播放人耳聽不到的低頻音以維持工作階段。此方式在大多數瀏覽器中相容性最佳，也通常最有效。在 Android 瀏覽器上啟用時會顯示媒體通知，其他音樂 App 也可能會暫停。\n",
+            "- **透過聲音**：循環播放人耳聽不到的低頻音以維持工作階段。此方式在大多數瀏覽器中相容性最佳，也通常最有效。在 Android 瀏覽器上啟用時會顯示媒體通知，其他音樂 App 也可能會暫停。\n",
         "localNetworkModeDesc": "透過本機執行環境路徑路由私有/區域網路模型 URL，而非透過瀏覽器直接抓取。\n\n**用途**\n- 避免瀏覽器對 `192.168.x.x`、`10.x.x.x`、`localhost`、`.local` 等本機主機的私有網路/CORS 限制\n- 降低 Node 自架模式下本機推斷首個 Token 生成緩慢時的逾時風險\n\n**運作方式**\n- 僅在啟用區域網路模式且偵測到目標 URL 為本機/私有位址時套用\n- Node 自架模式：串流回應優先使用實驗性的 Job+WebSocket 中繼（失敗時回退至 `/proxy2`）；非串流回應使用 `/proxy2`\n- Tauri：使用原生/直接路徑\n- 公開網頁模式：依設計會封鎖本機/私有位址的直接呼叫\n\n**限制**\n- 適用範圍僅限 OpenAI 相容的請求路徑\n- 無法繞過兩個公開網域之間的 Cloudflare 來源限制\n- 需使用您的自架 URL（`globalThis.__NODE__ === true` 的位址）此功能才會生效"
     },
     "setup": {
