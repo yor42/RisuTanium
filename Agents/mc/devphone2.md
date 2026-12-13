@@ -8,7 +8,7 @@
 
 - Tag: session decision. Date: 2026-12-14. Related: #1867, #296, #1869, `Agents/Findings-2026-12-14-devphone2.md`.
 
-**Decision.** The first window could infer a native post only from notification line counts; this window read `logcat -d -s NativeReplyNotices:I` for the `Reply notice posted natively` line (one line per native post, success or failure alike). The scene fixture bakes port 6271, which a phone-2 run may not use; run C1b changed the Custom API URL to its own port 6315 through Settings > Chat Bot > Model URL (a normal user edit, not a hand edit of stored state). Reply notifications and Response Streaming were set per leg and restored to their start values.
+**Decision.** The first window could infer a native post only from notification line counts; this window read `logcat -d -s NativeReplyNotices:I` for the `Reply notice posted natively` line (one constant line after each native post, success or failure alike; a failed send in run C1 produced one line in attempt A and none in attempt B, so it is not one line per send). The scene fixture bakes port 6271, which a phone-2 run may not use; run C1b changed the Custom API URL to its own port 6315 through Settings > Chat Bot > Model URL (a normal user edit, not a hand edit of stored state). Reply notifications and Response Streaming were set per leg and restored to their start values.
 
 ### MC-11752 — devphone2: the PR says Refs, not Closes; lane A closes by hand, 2026-12-14
 
