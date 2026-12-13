@@ -2048,7 +2048,7 @@ describe('importChat -- Kobold Lite JSON', () => {
             await runKobold(koboldFile({ actions: [NLO + 'x<|h|abc|h|>y'] }))
 
             expect(roleAndData()).toEqual([['char', 'xy']])
-            expect(noticeText()).toBe('Imported the chat. 1 picture or audio clip in the chat was not imported.')
+            expect(noticeText()).toBe('Imported the chat. 1 picture or audio clip was not imported.')
         })
 
         test('MED3: an unclosed, cross-line or mismatched token stays text and is not counted', async () => {
