@@ -170,6 +170,14 @@ describe('a store with no alternatives encodes as it did before alternatives exi
         expect(Object.hasOwn(core.f as JsonObject, 'alt')).toBe(false)
     })
 
+    test('a chat with an empty alt reads back without the field, and is the chat an absent alt reads back as (compatibility guard: passes on the base too)', () => {
+        const emptyChat = assembledChat(encodeWith(holder([chatWith([])])))
+        const absentChat = assembledChat(encodeWith(holder([chatWith(undefined)])))
+        expect(Object.hasOwn(emptyChat, 'alt')).toBe(false)
+        expect(emptyChat).toEqual(absentChat)
+        expect(emptyChat.alt ?? []).toEqual([])
+    })
+
     test('an entry that lists an empty alt reads as having none', () => {
         const tree = encodeWith(holder([chatWith(undefined)]))
         const shardUnit = tree.units.find(unit => unit.type === UNIT_TYPE.shard && (bodyOf(unit) as unknown as Shard).entries.length > 0)!
