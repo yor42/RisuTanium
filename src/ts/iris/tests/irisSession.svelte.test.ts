@@ -608,7 +608,7 @@ describe('suggestion cards', () => {
             [{ kind: 'partial', labels: ['Description'], studioReachable: false }, 'refused', 'Partly applied: Description. To undo it, turn on Studio (preview) in Settings > Accessibility and open History.'],
             [{ kind: 'stale', labels: ['Description', 'Name'] }, 'refused', "Iris's suggestion wasn't applied because these fields have changed: Description, Name."],
             [{ kind: 'wrong-character' }, 'refused', 'Not applied: this suggestion was for Name A.'],
-            [{ kind: 'failed' }, 'refused', 'Not applied: Studio History cannot record this change now. Nothing was changed.'],
+            [{ kind: 'failed' }, 'refused', 'Not applied. Nothing was changed.'],
         ]
         for (const [index, [outcome, state, message]] of outcomes.entries()) {
             h.requests.length = 0
@@ -630,7 +630,7 @@ describe('suggestion cards', () => {
         await run.finish()
         h.apply = () => Promise.reject(new Error('boom'))
         await session.applyIrisCard('p1')
-        expect(cards()[0]).toMatchObject({ state: 'refused', message: 'Not applied: Studio History cannot record this change now. Nothing was changed.' })
+        expect(cards()[0]).toMatchObject({ state: 'refused', message: 'Not applied. Nothing was changed.' })
         expect(session.irisSession.applying).toBe(false)
 
         vi.doMock('../irisApply', () => { throw new Error('chunk failed') })

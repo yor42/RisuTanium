@@ -451,6 +451,7 @@ describe('how an install ends', () => {
     test.each<[string, Record<string, unknown>, string]>([
         ['network', {}, language.updateErrorNetwork],
         ['storage', { needed: 600_000_000 }, fillLang(language.updateErrorStorage, { size: '600.0 MB' })],
+        ['storage', {}, language.updateErrorStorageNoSize],
         ['incomplete', {}, wrong],
         ['notApk', {}, wrong],
         ['wrongPackage', {}, wrong],

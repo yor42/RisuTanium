@@ -127,7 +127,10 @@ function installErrorMessage(code: AppUpdateErrorCode, needed: number | undefine
         case 'network':
             return language.updateErrorNetwork
         case 'storage':
-            return fillLang(language.updateErrorStorage, { size: formatDownloadSize(needed ?? 0) })
+            // A storage failure without a size comes after the space check passed (the seal step), so no space figure or free-space cause is shown.
+            return needed === undefined
+                ? language.updateErrorStorageNoSize
+                : fillLang(language.updateErrorStorage, { size: formatDownloadSize(needed) })
         case 'incomplete':
         case 'notApk':
         case 'wrongPackage':

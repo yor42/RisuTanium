@@ -123,7 +123,7 @@ export function bulkDuplicateNotice(result: BulkDuplicateResult): string {
     }
     lines.push(...skipLines(result.skipped))
     if (result.metaUnreadable) {
-        lines.push(language.charMetaUnreadable)
+        lines.push(language.charMetaBulkUnreadable)
     }
     return lines.join('\n')
 }
