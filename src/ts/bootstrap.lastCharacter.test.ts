@@ -166,6 +166,14 @@ vi.mock(import('src/ts/characterPick'), () => ({
     changeCharOrAlert: pickMock,
 }) as unknown as typeof import('src/ts/characterPick'))
 
+// The boot starts the theme-pack driver without waiting for it (`bootThemePackStep`). Loaded for real it is a cold import
+// that, over this file's thin `stores.svelte` mock, rejects and logs after the last test, while the worker is closing its
+// rpc channel. A stand-in keeps that detached chain silent and quick; the driver itself is covered by
+// `bootstrap.themePackApply.test.ts`.
+vi.mock(import('src/ts/themePack/activePack.svelte'), () => ({
+    startThemePackApply: vi.fn(),
+}) as unknown as typeof import('src/ts/themePack/activePack.svelte'))
+
 vi.mock(import('src/ts/hotkey'), () => ({
     initMobileGesture: vi.fn(),
 }) as unknown as typeof import('src/ts/hotkey'))
