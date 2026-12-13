@@ -45,9 +45,10 @@ describe('the storage-full row keeps its sentence and its long wait, and reminds
         })
     })
 
-    test('the sentence says the browser storage is full and the latest edits could not be saved', () => {
-        expect(language.saveStorageFull).toContain('Your browser storage is full')
-        expect(language.saveStorageFull).toContain('Your latest edits could not be saved.')
+    test('the sentence says the storage is full, the latest edits could not be saved yet and the app keeps retrying', () => {
+        expect(language.saveStorageFull).toContain('Your storage is full')
+        expect(language.saveStorageFull).toContain('Your latest edits could not be saved yet')
+        expect(language.saveStorageFull).toContain('the app keeps retrying')
     })
 })
 
