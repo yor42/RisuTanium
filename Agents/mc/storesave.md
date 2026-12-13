@@ -39,3 +39,9 @@
 - Tag: maintainer decision (AskUserQuestion). Date: 2026-12-13. Related: #1988, #1960.
 
 **Ruling.** When an unrelated effect throws in the same Svelte update as a chat-list change, the changed chat's tracking stays unreliable after PR 1 in a different pattern from today (existing chats keep tracking; a new chat can stay untracked longer). PR 1 records this as a known limitation with the measured base-versus-PR table, and #1988 covers recovery after an aborted update. The rejected option held PR 1 until it was solved.
+
+### MC-11487 — Storesave PR 2: the chat carry covers the edit, idle-tick and switch passes, 2026-12-13
+
+- Tag: maintainer decision (AskUserQuestion). Date: 2026-12-13. Related: #1959, #1958, MC-11482; measurement `%TEMP%\risu-b715\storesave\pr2-measure.md`.
+
+**Ruling.** PR 2's design covers all three whole-character passes measured on a 200-chat character: the marked pass after an edit, the idle tick pass after each edit window, and the pass after switching to or from a wide character. It first traces why the switch pass names the character, then one fail-safe evidence model narrows all three. Lazy digest hydration may move to a third PR if sizes demand it. The rejected options carried the edit pass only with a follow-up ticket, or narrowed the tick and switch passes first.

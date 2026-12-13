@@ -32,3 +32,11 @@ PR 1 of two (MC-11482). PR 2 (chat-level dirty evidence, encoder carry, lazy dig
 1. Take the Note 9 counter row under a lease (MC-11483) with the PR 1 MEASURE counters on a heavy synthetic character, and read the existing `normalizeMs`/`emitMs` split for the edit pass (sizing "UNCERTAIN" list), before the designer sizes the carry's benefit.
 2. Plan the chat-level evidence channel (effect tree and write hook), the encoder carry with an exact `il`, snapshot/merge handling, then lazy per-chat digest hydration as a separate step (sizing S3). Tier 2, senior-advisor challenge before implementation (expensive to reverse), opus-reviewer per gate.
 3. Rebase on main after PR 1 merges; PR 1's keyed families already know the chat identity the evidence channel needs.
+
+## PR 2 progress (2026-12-13, planning)
+
+- PR 1 merged as #1991 at e7c36dc2a; branch `claude/storesave` restarted from it. MC-11487: PR 2 carries the edit, idle-tick and switch passes; lazy hydration may become a PR 3.
+- PC measurement (MEASURE dist, synthetic Wide Chats A): a chat-level carry bounds a marked edit pass at about 10% of today's cost; the idle full tick and the post-switch pass cost about as much as the edit pass.
+- Idle tick: the full idle-net slot (modules due, or the round-robin resident character) encodes whole with no verdict. Narrowing it needs a value verdict first; marks alone cannot replace the net, which exists to catch unmarked writes.
+- Switch pass: the snapshot keeps the sticky front character mark but clears its evidence, so the pass after leaving a wide character treats it as a content mark and encodes it whole. Entering is view-only when the character has a basis, whole on the first visit after load or after a put-back taint.
+- Note 9 counter row: debug MEASURE APK built at e7c36dc2a; the row is running under a lease. Next: designer plan from these findings, then Gate 1 (opus-reviewer plus senior-advisor challenge).
