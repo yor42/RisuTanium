@@ -6,8 +6,9 @@ import { registerDbChangeEffects } from '../dbChangeEffects.svelte'
 import type { toSaveType } from '../risuSave'
 
 // A throw inside a contained 6b effect (the active-chat effect, a character-field child, the chats shape, a slot's settle
-// child or any family effect) never reaches a flush, never leaves a chat untracked, and is reported once from a microtask.
-// The one uncontained throw is 6b-char's own front and mark.
+// child, any family effect, or 6b-char's own read of the selected character and its mark) never reaches a flush, never
+// leaves a chat untracked, and is reported once from a microtask. The one uncontained throw is 6b-char's own front call:
+// it reaches the flush, after the effect has recorded its selection, made its mark and set its first-run flag.
 
 vi.mock(import('../../stores.svelte'), () => {
     const state = $state({ db: {} as unknown as Database })
@@ -65,8 +66,8 @@ function makeOther(chaId: string): Obj {
     return { chaId, name: chaId, type: 'character', desc: 'd', notes: 'n', chatPage: 0, chats: [makeChat(`${chaId}-chat`, 2)], globalLore: [], emotionImages: [] }
 }
 
-function installFixture(selected: Obj = makeSelected('char-1')): void {
-    DBState.db = {
+function installFixture(selected: Obj = makeSelected('char-1'), patch?: (raw: Obj) => void): void {
+    const raw: Obj = {
         botPresetsId: 0,
         botPresets: [],
         modules: [],
@@ -74,7 +75,9 @@ function installFixture(selected: Obj = makeSelected('char-1')): void {
         plugins: [],
         pluginCustomStorage: {},
         characters: [makeOther('char-0'), selected, makeOther('char-2')],
-    } as unknown as Database
+    }
+    patch?.(raw)
+    DBState.db = raw as unknown as Database
     selectedCharID.set(1)
 }
 
@@ -102,10 +105,11 @@ let sites: string[] = []
 const realQueueMicrotask = globalThis.queueMicrotask
 let cleanup: (() => void) | undefined
 
-type Injector = { armed: boolean, countdown: number, fired: boolean }
+// `after` arms the mark that directly follows the named event; `every` makes the front throw on every call.
+type Injector = { armed: boolean, countdown: number, fired: boolean, after: string | null, every: boolean }
 
-const markInjector: Injector = { armed: false, countdown: 0, fired: false }
-const frontInjector: Injector = { armed: false, countdown: 0, fired: false }
+const markInjector: Injector = { armed: false, countdown: 0, fired: false, after: null, every: false }
+const frontInjector: Injector = { armed: false, countdown: 0, fired: false, after: null, every: false }
 let lastTag = ''
 let tracker: toSaveType
 let markCalls: boolean[] = []
@@ -142,15 +146,16 @@ async function step(op: () => void): Promise<{ flushErrors: unknown[], laterRepo
 }
 
 function armMark(n: number): void {
-    markInjector.armed = true
-    markInjector.countdown = n
-    markInjector.fired = false
+    Object.assign(markInjector, { armed: true, countdown: n, fired: false, after: null, every: false })
 }
 
-function armFront(): void {
-    frontInjector.armed = true
-    frontInjector.countdown = 1
-    frontInjector.fired = false
+// The mark that directly follows `event` (for example `P:char`, 6b-char's own mark) throws.
+function armMarkAfter(event: string): void {
+    Object.assign(markInjector, { armed: true, countdown: 1, fired: false, after: event, every: false })
+}
+
+function armFront(n = 1, every = false): void {
+    Object.assign(frontInjector, { armed: true, countdown: n, fired: false, after: null, every })
 }
 
 function disarm(): void {
@@ -164,8 +169,9 @@ function kindOf(tag: string): string {
 }
 
 // Mounts the registration over a fresh fixture. The injectors throw the real failures: the `markChanged` option throws on
-// its N-th call, and the tracker's character list throws from its own `unshift`.
-function mount(options: { armedAtMount?: boolean, selected?: Obj } = {}): void {
+// its N-th call (or on the call after a given event), and the tracker's character list throws from its own `unshift`.
+// `arm` runs after the tracker exists and before the registration, so an injector can fire during the mount itself.
+function mount(options: { armedAtMount?: boolean, selected?: Obj, patch?: (raw: Obj) => void, arm?: () => void } = {}): void {
     cleanup?.()
     flushErrors = []
     laterReports = []
@@ -175,12 +181,14 @@ function mount(options: { armedAtMount?: boolean, selected?: Obj } = {}): void {
     markInjector.armed = false
     frontInjector.armed = false
     gate.armed = options.armedAtMount === true
-    installFixture(options.selected)
+    installFixture(options.selected, options.patch)
     tracker = makeTracker()
     const list: string[] = []
     list.unshift = (...items: string[]): number => {
-        if (frontInjector.armed && --frontInjector.countdown === 0) {
-            frontInjector.armed = false
+        if (frontInjector.armed && (frontInjector.every || --frontInjector.countdown === 0)) {
+            if (!frontInjector.every) {
+                frontInjector.armed = false
+            }
             frontInjector.fired = true
             sites.push(kindOf(lastTag))
             throw new Error('inj')
@@ -188,16 +196,19 @@ function mount(options: { armedAtMount?: boolean, selected?: Obj } = {}): void {
         return Array.prototype.unshift.apply(list, items)
     }
     tracker.character = list
+    options.arm?.()
     cleanup = $effect.root(() => {
         registerDbChangeEffects({
             tracker,
             markChanged: (markDirty) => {
+                const previous = events[events.length - 1]
                 events.push(markDirty ? 'M:t' : 'M:f')
                 markCalls.push(markDirty)
-                if (markInjector.armed && --markInjector.countdown === 0) {
+                const due = markInjector.after === null ? --markInjector.countdown === 0 : previous === markInjector.after
+                if (markInjector.armed && due) {
                     markInjector.armed = false
                     markInjector.fired = true
-                    sites.push(kindOf(lastTag))
+                    sites.push(markInjector.after === null ? kindOf(lastTag) : kindOf(markInjector.after.slice(2)))
                     throw new Error('inj')
                 }
             },
@@ -250,6 +261,28 @@ async function expectUntracked(chat: Obj): Promise<void> {
 // Svelte appends the effect's name to the message of an error that reached a flush.
 function messagesOf(errors: unknown[]): string[] {
     return errors.map((error) => (error as Error).message.split('\n')[0])
+}
+
+// The event right after the first `tag` in `list`.
+function afterTag(list: string[], tag: string): string | undefined {
+    const at = list.indexOf(tag)
+    return at < 0 ? undefined : list[at + 1]
+}
+
+// A character slot, or the database's character list, that throws while `gate` is armed. Defined on the raw object
+// before it becomes reactive, so the proxy's read of it is the throw.
+function gateSlot(raw: Obj, index: number, message: string): void {
+    const held = raw.characters[index]
+    Object.defineProperty(raw.characters, index, {
+        enumerable: true,
+        configurable: true,
+        get() {
+            if (gate.armed) {
+                throw new Error(message)
+            }
+            return held
+        },
+    })
 }
 
 const CAP = 128
@@ -343,7 +376,7 @@ describe('containment of the chat-tracking tree', () => {
         }
     })
 
-    // Regression reproducer: a key add re-runs 6b-char; every site but 6b-char's own mark is contained.
+    // Regression reproducer: a key add re-runs 6b-char; every site, 6b-char's own mark included, is contained.
     test('a mark that throws anywhere in a key-add flush leaves every chat tracked after the next write', async () => {
         captureReports()
         const visited = new Set<string>()
@@ -358,14 +391,9 @@ describe('containment of the chat-tracking tree', () => {
                 reached = n
                 break
             }
-            const site = result.sites[0]
-            visited.add(site)
-            if (site === 'char') {
-                expect(messagesOf(result.flushErrors), `flush at N=${n}`).toEqual(['inj'])
-            } else {
-                expect(result.flushErrors, `flush at N=${n}`).toEqual([])
-                expect(messagesOf(result.laterReports), `reports at N=${n}`).toEqual(['inj'])
-            }
+            visited.add(result.sites[0])
+            expect(result.flushErrors, `flush at N=${n}`).toEqual([])
+            expect(messagesOf(result.laterReports), `reports at N=${n}`).toEqual(['inj'])
             await step(() => { DBState.db.loadouts = [{ name: 'poke' }] as unknown as Database['loadouts'] })
             for (const chat of chatsOf()) {
                 await expectTracked(chat)
@@ -377,13 +405,52 @@ describe('containment of the chat-tracking tree', () => {
         }
     })
 
-    // Compatibility guard: 6b-char's own mark is not contained. A later write that traverses the registration root
-    // tracks the chats again, and an old chat of the earlier run runs nothing after a wholesale replacement.
-    test('a throw in 6b-char\'s own mark reaches the flush, and a later write restores tracking', async () => {
+    // Regression reproducer: 6b-char's own mark throws in a key-add flush. The children it created run in that same flush.
+    test('a mark that throws in 6b-char\'s own mark is reported once and its children run in that flush', async () => {
+        captureReports()
+        mount()
+        armMarkAfter('P:char')
+        const result = await step(() => { selectedChar().customKey = 1 })
+        disarm()
+        expect(result.sites).toEqual(['char'])
+        expect(result.flushErrors).toEqual([])
+        expect(messagesOf(result.laterReports)).toEqual(['inj'])
+        expect(result.events).toContain('P:chats')
+        expect(result.events).toContain('P:field')
+        for (const chat of chatsOf()) {
+            await expectTracked(chat)
+        }
+    })
+
+    // Regression reproducer: 6b-char's own read of the selected character throws. The error is reported, the run still
+    // marks (false at the mount), and the next change of the list rebuilds the tree.
+    test('a read of the selected character that throws is reported, still marks, and the next change rebuilds', async () => {
+        captureReports()
+        mount({ armedAtMount: true, patch: (raw) => gateSlot(raw, 1, 'slot read') })
+        const mountEvents = events.slice()
+        await new Promise<void>((resolve) => setTimeout(resolve, 0))
+        expect(flushErrors).toEqual([])
+        expect(new Set(messagesOf(laterReports))).toEqual(new Set(['slot read']))
+        expect(afterTag(mountEvents, 'P:char')).toBe('M:f')
+        disarm()
+        const result = await step(() => {
+            DBState.db.characters = [makeOther('char-0'), makeSelected('char-1'), makeOther('char-2')] as unknown as Database['characters']
+        })
+        expect(result.flushErrors).toEqual([])
+        expect(afterTag(result.events, 'P:char')).toBe('M:t')
+        await expectTracked(chatsOf()[1])
+    })
+
+    // Compatibility guard (passes before and after the containment): 6b-char's own front call is not contained. A later
+    // write that traverses the registration root tracks the chats again, and an old chat of the earlier run runs nothing
+    // after a wholesale replacement. The throw stays after the owner and the shape child are created, so creating either
+    // after the front would fail this row.
+    test('a throw in 6b-char\'s own front reaches the flush, and a later write restores tracking', async () => {
         captureReports()
         mount()
         const old0 = chatsOf()[0]
-        armMark(1)
+        tracker.character.length = 0
+        armFront()
         const first = await step(() => { selectedChar().firstKey = 1 })
         disarm()
         expect(first.sites).toEqual(['char'])
@@ -395,6 +462,48 @@ describe('containment of the chat-tracking tree', () => {
         await step(() => { selectedChar().chats = chatsOf().map((chat) => JSON.parse(JSON.stringify($state.snapshot(chat)))) })
         await expectUntracked(old0)
         await expectTracked(chatsOf()[0])
+    })
+
+    // Regression reproducer: the effect that threw in its own front still makes its mark in that run.
+    test('a throw in 6b-char\'s own front still makes its mark in that run', async () => {
+        captureReports()
+        mount()
+        tracker.character.length = 0
+        armFront()
+        const first = await step(() => { selectedChar().firstKey = 1 })
+        disarm()
+        expect(first.sites).toEqual(['char'])
+        expect(afterTag(first.events, 'P:char')).toBe('M:t')
+    })
+
+    // Regression reproducer: a first-run mark that throws is reported once and the first-run flag is still set.
+    test('a first-run mark that throws in 6b-char is reported once and its next run marks true', async () => {
+        captureReports()
+        mount({ arm: () => armMarkAfter('P:char') })
+        await new Promise<void>((resolve) => setTimeout(resolve, 0))
+        expect(markInjector.fired).toBe(true)
+        expect(flushErrors).toEqual([])
+        expect(messagesOf(laterReports)).toEqual(['inj'])
+        for (const chat of chatsOf()) {
+            await expectTracked(chat)
+        }
+        const result = await step(() => { selectedChar().customKey = 1 })
+        expect(afterTag(result.events, 'P:char')).toBe('M:t')
+    })
+
+    // Regression reproducer: a first run whose own front throws still sets the first-run flag. The row relies on the
+    // effect re-running after the aborted mount flush, which holds because the dependencies it read before the throw are
+    // kept; the P:char assertion fails first if a framework change breaks that.
+    test('a first run whose own front throws in 6b-char still counts as its first run', async () => {
+        captureReports()
+        mount({ arm: () => armFront(1, true) })
+        disarm()
+        expect(messagesOf(flushErrors)).toEqual(['inj'])
+        await new Promise<void>((resolve) => setTimeout(resolve, 0))
+        await step(() => { DBState.db.loadouts = [{ name: 'poke' }] as unknown as Database['loadouts'] })
+        const result = await step(() => { selectedChar().customKey = 1 })
+        expect(result.events).toContain('P:char')
+        expect(afterTag(result.events, 'P:char')).toBe('M:t')
     })
 
     // Regression reproducer: the bomb is in chat 0's first message, defined after `data`.

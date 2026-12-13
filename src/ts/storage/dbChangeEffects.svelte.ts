@@ -137,6 +137,27 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
         }
         opts.markContentChanged(markDirty)
     }
+    // A settings effect's run, held to the same rule as the module reader: every read that registers a dependency runs in
+    // `try` (a read that throws keeps the dependencies it registered before the throw), its error is rethrown from a
+    // microtask and never thrown in a flush, and the save flag and the mark run whether or not the read threw. A throwing
+    // mark is reported the same way. True when the read threw. The caller sets its first-run flag after this returns.
+    const containedSetting = (read: () => void, ranOnce: boolean, raise?: () => void): boolean => {
+        let threw = false
+        try {
+            read()
+        } catch (error) {
+            threw = true
+            reportLater(error)
+        } finally {
+            raise?.()
+            try {
+                markSettingsChanged(ranOnce)
+            } catch (error) {
+                reportLater(error)
+            }
+        }
+        return threw
+    }
 
     let ranOnce = false
     // Deep-read, like the sibling effects below. A shallow id/length read misses
@@ -154,14 +175,35 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
     // with the write hook dead, a deferred effect and a change that is reverted across the encode, the stored unit keeps
     // the intermediate value until the next marked pass, which re-encodes every preset unit.
     $effect(() => {
-        const list = $state.snapshot(DBState.db.botPresets)
-        const id = DBState.db.botPresetsId
-        const echo = takePresetSlotEcho(DBState.db, list, id)
+        // Each read has its own `try`, so a list that cannot be read never skips the id dependency; a failed read leaves
+        // its value undefined, which no recorded echo fingerprint matches. The save flag and the mark always run.
+        let list: unknown
+        let id: unknown
+        try {
+            list = $state.snapshot(DBState.db.botPresets)
+        } catch (error) {
+            reportLater(error)
+        }
+        try {
+            id = DBState.db.botPresetsId
+        } catch (error) {
+            reportLater(error)
+        }
+        let echo = false
+        try {
+            echo = takePresetSlotEcho(DBState.db, list, id)
+        } catch (error) {
+            reportLater(error)
+        }
         if (echo && ranOnce) {
             return
         }
         opts.tracker.botPreset = true
-        markSettingsChanged(ranOnce)
+        try {
+            markSettingsChanged(ranOnce)
+        } catch (error) {
+            reportLater(error)
+        }
         ranOnce = true
     })
     let modulesRanOnce = false
@@ -189,7 +231,9 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
     //      its own slot. An element read in the creator would make every slot
     //      write deep-read every module.
     //   4. The reader marks in `finally`, so a write it cannot read is still
-    //      marked.
+    //      marked. A mark that throws is caught and rethrown from a microtask
+    //      too, in the reader and in the slot effect, so the first-run flag
+    //      is still set and the effects queued behind it still run.
     //   5. A failed read is rethrown from a microtask and never thrown in a
     //      flush: a throw there abandons the effects queued behind it, in other
     //      roots too. A failed module is read again only when its slot is
@@ -227,7 +271,11 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
             void mods[i]                       // element identity: modules[i] = {...}
         }
         opts.tracker.modules = true
-        markModulesChanged(modulesRanOnce)
+        try {
+            markModulesChanged(modulesRanOnce)
+        } catch (error) {
+            reportLater(error)
+        }
         modulesRanOnce = true
     })
     $effect(() => {
@@ -245,7 +293,11 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
                         queueMicrotask(() => { throw error })
                     } finally {
                         opts.tracker.modules = true
-                        markModulesChanged(childRanOnce)
+                        try {
+                            markModulesChanged(childRanOnce)
+                        } catch (error) {
+                            queueMicrotask(() => { throw error })
+                        }
                         childRanOnce = true
                     }
                 })
@@ -254,38 +306,37 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
     })
     let ranOnce3 = false
     $effect(() => {
-        $state.snapshot(DBState.db.loadouts)
-        opts.tracker.loadouts = true
-        markSettingsChanged(ranOnce3)
+        containedSetting(() => { $state.snapshot(DBState.db.loadouts) }, ranOnce3, () => { opts.tracker.loadouts = true })
         ranOnce3 = true
     })
     let ranOnce4 = false
     $effect(() => {
-        $state.snapshot(DBState.db.plugins)
-        opts.tracker.plugins = true
-        markSettingsChanged(ranOnce4)
+        containedSetting(() => { $state.snapshot(DBState.db.plugins) }, ranOnce4, () => { opts.tracker.plugins = true })
         ranOnce4 = true
     })
     let ranOnce5 = false
     $effect(() => {
-        $state.snapshot(DBState.db.pluginCustomStorage)
-        opts.tracker.pluginCustomStorage = true
-        markSettingsChanged(ranOnce5)
+        containedSetting(() => { $state.snapshot(DBState.db.pluginCustomStorage) }, ranOnce5, () => { opts.tracker.pluginCustomStorage = true })
         ranOnce5 = true
     })
     // 6a -- the generic top-level loop. Deep-reads every top-level
     // DB key except the six handled by their own effects above/below.
     let ranOnce6a = false
     $effect(() => {
-        for (const key in DBState.db) {
-            if (
-                key !== 'characters' && key !== 'botPresets' && key !== 'modules' &&
-                key !== 'loadouts' && key !== 'plugins' && key !== 'pluginCustomStorage'
-            ) {
-                $state.snapshot(DBState.db[key])
+        containedSetting(() => {
+            for (const key in DBState.db) {
+                if (
+                    key !== 'characters' && key !== 'botPresets' && key !== 'modules' &&
+                    key !== 'loadouts' && key !== 'plugins' && key !== 'pluginCustomStorage'
+                ) {
+                    try {
+                        $state.snapshot(DBState.db[key])
+                    } catch (error) {
+                        reportLater(error)
+                    }
+                }
             }
-        }
-        markSettingsChanged(ranOnce6a)
+        }, ranOnce6a)
         ranOnce6a = true
     })
 
@@ -592,9 +643,18 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
     // The selection the previous run saw: a run after a selection change is a view change, any other re-run (a key set
     // change, a replaced character) is content.
     let charPreviousSel: number | null = null
-    $effect(() => {
+    // A read of the selected character that throws is reported later and builds no run; the effect below still marks.
+    const readSelectedCharacter = () => {
+        try {
+            return DBState?.db?.characters?.[selIdState]
+        } catch (error) {
+            reportLater(error)
+            return undefined
+        }
+    }
+    const runSelectedCharacter = (): void => {
         opts.onPartitionRun?.('char')
-        const char = DBState?.db?.characters?.[selIdState]
+        const char = readSelectedCharacter()
         if (char) {
             // The chats' families are owned by this run, and the owner is the run's first child: it reads nothing, never
             // re-runs, and installs its teardown on its synchronous first run, so every family the run goes on to create
@@ -875,9 +935,23 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
             // Last statement of the branch: a run whose body threw before here is never sealed and never covers.
             run.sealed = true
         }
-        charPreviousSel = selIdState
-        opts.markChanged(charRanOnce)
-        charRanOnce = true
+    }
+    // The run's own front is the one throw this effect does not contain: it passes through `finally` to the flush, so the
+    // selection is recorded, the mark made and the first-run flag set on every exit. The selection is recorded in
+    // `finally` so that a run whose front threw does not make the next re-run look like a selection change (a `view`
+    // note where `content` belongs). A throwing mark is reported later, like a throwing read.
+    $effect(() => {
+        try {
+            runSelectedCharacter()
+        } finally {
+            charPreviousSel = selIdState
+            try {
+                opts.markChanged(charRanOnce)
+            } catch (error) {
+                reportLater(error)
+            }
+            charRanOnce = true
+        }
     })
 
     // Identity tracker: a SEPARATE effect that only watches for a character
@@ -912,35 +986,58 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
     opts.seed = undefined
     $effect(() => {
         const identityRec = MEASURE ? startPluginRecord('identity') : null
+        // Held to the settings rule: each read in `try`, errors reported later, the first-run flag set on every exit. A
+        // character whose id read, append or mark threw is still entered in `identitySeen`: its error is reported once
+        // and it is not retried. Only the id getter, `appendIfAbsent` and `markChanged` can throw there (`noteIdentity`
+        // catches its own errors). Known limitation: the production caller passes no seed, so if the first run's list read
+        // throws, the flag is set while `identitySeen` stays empty and the next run lists every character present, an
+        // extra mark and never a lost one.
         let newMarks = 0
-        const chars = DBState.db.characters
-        const len = chars?.length ?? 0
-        for (let i = 0; i < len; i++) {
-            const c = chars[i]
-            if (!c) continue
-            if (!identitySeen.has(c)) {
-                // First run: only elements missing from the seed are "new" (a
-                // replacement that raced encoder.init). Without a seed, the
-                // first run only fills the set and marks nothing.
-                if (identityRanOnce || identityHasSeed) {
-                    const chaId = untrack(() => (c as { chaId?: string }).chaId)
-                    if (chaId) {
-                        appendIfAbsent(opts.tracker, chaId)
-                        if (MEASURE) {
-                            noteIdentity(chaId)
-                        }
-                        newMarks++
-                        opts.markChanged(true)
-                    }
+        let len = 0
+        try {
+            const chars = DBState.db.characters
+            len = chars?.length ?? 0
+            for (let i = 0; i < len; i++) {
+                let c: (typeof chars)[number] | undefined
+                try {
+                    c = chars[i]
+                } catch (error) {
+                    reportLater(error)
+                    continue
                 }
-                identitySeen.add(c)
+                if (!c) continue
+                if (!identitySeen.has(c)) {
+                    // First run: only elements missing from the seed are "new" (a
+                    // replacement that raced encoder.init). Without a seed, the
+                    // first run only fills the set and marks nothing.
+                    if (identityRanOnce || identityHasSeed) {
+                        try {
+                            const seen = c
+                            const chaId = untrack(() => (seen as { chaId?: string }).chaId)
+                            if (chaId) {
+                                appendIfAbsent(opts.tracker, chaId)
+                                if (MEASURE) {
+                                    noteIdentity(chaId)
+                                }
+                                newMarks++
+                                opts.markChanged(true)
+                            }
+                        } catch (error) {
+                            reportLater(error)
+                        }
+                    }
+                    identitySeen.add(c)
+                }
             }
-        }
-        identityRanOnce = true
-        if (identityRec !== null) {
-            identityRec.set('newMarks', newMarks)
-            identityRec.set('characters', len)
-            identityRec.finish()
+        } catch (error) {
+            reportLater(error)
+        } finally {
+            identityRanOnce = true
+            if (identityRec !== null) {
+                identityRec.set('newMarks', newMarks)
+                identityRec.set('characters', len)
+                identityRec.finish()
+            }
         }
     })
 }
