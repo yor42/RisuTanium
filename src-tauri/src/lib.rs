@@ -27,6 +27,7 @@ mod native_export;
 mod native_import;
 mod native_measure;
 mod native_paths;
+mod rtb_native;
 mod net_policy;
 mod reply_notice;
 mod reply_store;
@@ -1023,6 +1024,15 @@ pub fn run() {
             native_export::native_export_boot,
             native_export::native_export_abort,
             native_export::native_export_close,
+            rtb_native::rtb_native_begin,
+            rtb_native::rtb_native_open_uri,
+            rtb_native::rtb_native_open_path,
+            rtb_native::rtb_native_put_b64,
+            rtb_native::rtb_native_put_raw,
+            rtb_native::rtb_native_assets,
+            rtb_native::rtb_native_finish,
+            rtb_native::rtb_native_abort,
+            rtb_native::rtb_native_boot,
             native_asset::native_asset_fill,
             streamed_fetch,
             cancel_streamed_fetch,

@@ -37,7 +37,7 @@ import { getStore2BootSession } from '../storage/store2/bootActive'
 import type { Committer } from '../storage/store2/commit'
 import type { KeyEnv } from '../storage/store2/format/keys'
 import { exportClosure, type ExportClosure } from '../storage/store2/rtb/exportClosure'
-import type { ReferencedNotice } from '../storage/store2/rtb/referencedSet'
+import type { AssetsReferenced, ReferencedNotice } from '../storage/store2/rtb/referencedSet'
 import { CONVERSATION_ROWS } from '../storage/store2/rtb/rows'
 import { assetBatchWriteMode, isAssetBatchReadAvailable, listAssetsSized, readAssetBatch } from '../storage/tauriAssetBatch'
 import { ANDROID_EXPORT_PIECE_BYTES, ANDROID_PIECE_SOURCE, exportAssetPieceSource, exportTauriPieceSource, nodeAssetPieceSource } from './assetPieces'
@@ -59,10 +59,11 @@ import { defaultSideBackends, readSideStores, type SideBackends } from './rtb/si
 import { RTB_SIDE_TAGS } from './rtb/sideTags'
 import { createUnitBridge } from './rtb/unitBridge'
 import {
-    livePlatform, openRtbWriter, rtbAssetInputs, rtbBackupFileName, rtbInlayInputs,
+    listRtbAssets, livePlatform, openRtbWriter, rtbAssetInputs, rtbBackupFileName, rtbInlayInputs,
     type RtbAssetDeps, type RtbExportProgress, type RtbInlayDeps, type RtbPlatform, type RtbSectionContext,
 } from './rtbExportSources'
 import { liveBlockDeflater, type BlockDeflaterHandle } from './rtbBlockClient'
+import { liveRtbNativeDeps, RtbNativeExport, rtbNativeAssetItems, type RtbNativeDeps } from './rtbNative'
 import { saveFirst, SAVE_FIRST_BOUND_MS } from './storeRestore'
 import type { ExportCancelToken } from '../exportCancel'
 
@@ -134,6 +135,12 @@ export interface RtbExportDeps {
     afterUnitBatch?: () => Promise<void>
     /** Tests only: the key-derivation cost and the injected seams of the seal; live uses the policy defaults. */
     seal?: { params: SealParams } & SealDeps
+    /** Tests only: the largest body held whole, passed to the writer; live uses the writer's default. */
+    bufferLimit?: number
+    /** Tests only: entries per native `assets` call; live uses the route's own bound. */
+    nativeBatchKeys?: number
+    /** The native `.rtb` route (`rtbNative.ts`); absent where only the page route exists, as in a test without it. */
+    native?: RtbNativeDeps
 }
 
 export type RtbExportRefusal = 'read-only' | 'not-store2' | 'no-session' | 'export-running'
@@ -258,6 +265,8 @@ async function writeExport(deps: RtbExportDeps, options: RtbExportOptions, sessi
     }
     session.cancel.throwIfCancelled()
     let seal: PreparedSeal | null = null
+    // The native route of this export, or null for the page route; it holds nothing until the seal hook or the open runs.
+    const native = RtbNativeExport.plan(deps.native, options.password !== undefined)
     // Taken after the save and released by the outer `finally`, so a cancel, a rejected store or a failed side read
     // leaves no hold behind; the vector records are read lazily inside `writeRtb`.
     let releaseVectorHold: (() => void) | null = null
@@ -267,7 +276,7 @@ async function writeExport(deps: RtbExportDeps, options: RtbExportOptions, sessi
             // failed one leaves no file.
             await yieldToEventLoop()
             const { params, ...sealDeps } = deps.seal ?? { params: DEFAULT_SEAL_PARAMS }
-            seal = await prepareSeal(options.password, params, sealDeps)
+            seal = await prepareSeal(options.password, params, native === null ? sealDeps : { ...sealDeps, onPayloadKey: native.onPayloadKey })
             session.cancel.throwIfCancelled()
         }
         await ensureGestureForWriter(session)
@@ -337,7 +346,10 @@ async function writeExport(deps: RtbExportDeps, options: RtbExportOptions, sessi
             yield* rtbAssetInputs(store, deps.assets, walked().referenced.assets, context)
         }
 
-        const enc = seal === null ? null : seal.sink((sealed) => writer.write(sealed))
+        // The native open comes after every read that can fail before a byte: nothing is written yet, so a refusal leaves the page
+        // route (and its seal) untouched. After a successful open Rust seals and the page's seal is abandoned.
+        const nativeWriter = native === null ? null : await native.open(writer, seal)
+        const enc = seal === null || nativeWriter !== null ? null : seal.sink((sealed) => writer.write(sealed))
         const sink = new CoalescingSink((chunk) => (enc === null ? writer.write(chunk) : enc.write(chunk)))
         let result: RtbWriteResult
         // A cancel ends the worker at once, so a pending block deflate settles and rejects as cancelled.
@@ -353,6 +365,7 @@ async function writeExport(deps: RtbExportDeps, options: RtbExportOptions, sessi
                 writer: deps.writerInfo,
                 clock: deps.clock,
                 keyEnv: deps.keyEnv,
+                bufferLimit: deps.bufferLimit,
                 store2: {
                     units: bridge.iterable,
                     summary: () => {
@@ -374,7 +387,22 @@ async function writeExport(deps: RtbExportDeps, options: RtbExportOptions, sessi
                 sides: Object.fromEntries(Object.entries(sides).map(([id, input]) => [id, announcedSide(id, input, context)])),
                 sideTags: RTB_SIDE_TAGS,
                 inlays: inlays(),
-                assets: assets(),
+                ...(nativeWriter === null
+                    ? { assets: assets() }
+                    : {
+                        foreignAssets: rtbNativeAssetItems({
+                            writer: nativeWriter,
+                            batchKeys: deps.nativeBatchKeys,
+                            cancel: session.cancel,
+                            context,
+                            flush: () => sink.flush(),
+                            listing: async () => {
+                                const listing = await listRtbAssets(store, deps.assets, walked().referenced.assets)
+                                return { keys: listing.keys, sizes: listing.sized === null ? null : listing.sized.map((item) => item.size) }
+                            },
+                            pageReadable: (key) => pageAssetReadable(store, deps.assets, walked().referenced.assets, key, context),
+                        }),
+                    }),
             })
         } finally {
             blocks?.terminate()
@@ -384,6 +412,7 @@ async function writeExport(deps: RtbExportDeps, options: RtbExportOptions, sessi
 
         emit({ phase: 'finishing' })
         await sink.flush()
+        nativeWriter?.checkPlain(result.length)
         if (enc !== null) {
             await enc.finish()
         }
@@ -404,7 +433,7 @@ async function writeExport(deps: RtbExportDeps, options: RtbExportOptions, sessi
         }
         holder.report = {
             fileName,
-            length: enc === null ? result.length : enc.bytesWritten,
+            length: nativeWriter !== null ? (nativeWriter.writtenLength ?? result.length) : enc === null ? result.length : enc.bytesWritten,
             snapshotId: result.snapshotId,
             createdAt: result.createdAt,
             committedAt: closure.committedAt,
@@ -437,7 +466,24 @@ async function writeExport(deps: RtbExportDeps, options: RtbExportOptions, sessi
         // Every exit wipes the payload key and the sealing sink's held plaintext; after a finished sink this wipes nothing more.
         seal?.abandon()
         releaseVectorHold?.()
+        await native?.release()
     }
+}
+
+/**
+ * Whether the page route reads one asset whole: the verdict for a key whose entry name the writer refuses, which the page
+ * route names as left out for its name only when the read succeeded. The body is drained and dropped.
+ */
+async function pageAssetReadable(store: ByteStore, assets: RtbAssetDeps, referenced: AssetsReferenced, key: string, context: RtbSectionContext): Promise<boolean> {
+    const only: AssetsReferenced = { mode: 'filter', holds: (name) => name === key && (referenced.mode === 'all' || referenced.holds(name)) }
+    const scratch: RtbSectionContext = { cancel: context.cancel, lateOmitted: [], onProgress: () => { } }
+    for await (const input of rtbAssetInputs(store, assets, only, scratch)) {
+        for await (const piece of input.body) {
+            void piece
+        }
+        return true
+    }
+    return false
 }
 
 /**
@@ -525,6 +571,13 @@ export function liveRtbExportDeps(): RtbExportDeps {
         keys: liveRtbExportKeys(),
         conversations: liveRtbExportConversations(),
         blockDeflater: liveBlockDeflater,
+        native: liveRtbNativeDeps(async () => {
+            try {
+                return await getAppStoreKind() === 'tauri'
+            } catch {
+                return false
+            }
+        }),
     }
 }
 

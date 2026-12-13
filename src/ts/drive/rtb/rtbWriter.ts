@@ -29,7 +29,7 @@ import { RTB_MIMETYPE } from './sniff'
 import { groupBlocks, type BlockUnit } from './unitBlocks'
 import { readDirectory } from './zip64Reader'
 import { buildEndRecords } from './zip64Format'
-import { DEFAULT_BUFFER_LIMIT, Zip64Writer, type BlockDeflater, type StreamDeflaterFactory, type ZipDirectoryView, type ZipPiece, type ZipSink } from './zip64Writer'
+import { DEFAULT_BUFFER_LIMIT, Zip64Writer, type BlockDeflater, type ForeignEntry, type ForeignView, type StreamDeflaterFactory, type ZipDirectoryView, type ZipPiece, type ZipSink } from './zip64Writer'
 
 /** Longest entry name writer v1 emits; a longer one sends its item to `omitted` with reason `name`. */
 export const MAX_WRITE_NAME_BYTES = 1024
@@ -46,6 +46,14 @@ export interface AssetInput {
     size: number
     body: AsyncIterable<ZipPiece>
 }
+
+/**
+ * What an asset producer that writes the bodies itself hands the writer: an entry already in the file, or a key whose
+ * entry name the writer refuses (named in `omitted` with reason `name`, as for an `AssetInput`).
+ */
+export type ForeignAssetItem =
+    | { entry: ForeignEntry }
+    | { nameProblem: string }
 
 export interface InlayInput {
     id: string
@@ -115,6 +123,12 @@ interface RtbWriteBase {
     keyEnv?: KeyEnv
     store2: Store2Input | Store2DeferredInput
     assets?: AsyncIterable<AssetInput>
+    /**
+     * Instead of `assets`: a producer that writes the asset entries itself, directly into the output behind the sink. It is
+     * given the writer's position, DOS stamp and local-form limit when the section starts, and every entry it yields must
+     * already be in the file at the offset it names. Not combinable with `assets`.
+     */
+    foreignAssets?: (view: ForeignView) => AsyncIterable<ForeignAssetItem>
     inlays?: AsyncIterable<InlayInput>
     /** By section id (`side.iris` ...); an id that is absent is an empty store. */
     sides?: Readonly<Record<string, SideInput>>
@@ -189,6 +203,17 @@ async function* counted(pieces: AsyncIterable<ZipPiece>, tally: { length: number
 
 function nameProblem(name: string): boolean {
     return name.length > MAX_WRITE_NAME_BYTES || checkEntryPath(encoder.encode(name)) !== null
+}
+
+/** The `a/` entry name of an asset key (without its `assets/` folder), or `null` when the writer leaves the asset out for its name. */
+export function assetEntryNameOrNull(key: string): string | null {
+    let name: string
+    try {
+        name = assetEntryName(key)
+    } catch {
+        return null
+    }
+    return nameProblem(name) ? null : name
 }
 
 /**
@@ -415,14 +440,28 @@ export async function writeRtb(input: RtbWriteInput): Promise<RtbWriteResult> {
 
     let assetEntries = 0
     let assetBytes = 0
-    for await (const asset of input.assets ?? []) {
-        let name: string | null
-        try {
-            name = assetEntryName(asset.key)
-        } catch {
-            name = null
+    if (input.foreignAssets !== undefined) {
+        if (input.assets !== undefined) {
+            throw new RangeError('assets and foreignAssets cannot both be given')
         }
-        if (name === null || nameProblem(name)) {
+        const view: ForeignView = {
+            get position() { return zip.position },
+            dos: zip.entryStamp,
+            bufferLimit: zip.localFormLimit,
+        }
+        for await (const item of input.foreignAssets(view)) {
+            if ('nameProblem' in item) {
+                own.push({ kind: 'asset', name: item.nameProblem, reason: 'name' })
+                continue
+            }
+            await zip.addForeign(item.entry)
+            assetEntries++
+            assetBytes += item.entry.size
+        }
+    }
+    for await (const asset of input.assets ?? []) {
+        const name = assetEntryNameOrNull(asset.key)
+        if (name === null) {
             own.push({ kind: 'asset', name: asset.key, reason: 'name' })
             continue
         }

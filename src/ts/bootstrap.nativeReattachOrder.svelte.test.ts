@@ -171,6 +171,32 @@ vi.mock(import('src/ts/drive/nativeImport'), async (importOriginal) => ({
     }),
 }))
 
+// The rtb native boot runs over a seam whose command never answers: the page must not wait for it. The seam records whether
+// loadedStore was already true when the command left; the table it reads is set per test through rtbBoot.
+const rtbBoot = vi.hoisted(() => ({ on: false }))
+
+vi.mock(import('src/ts/drive/rtbNative'), async (importOriginal) => {
+    const actual = await importOriginal()
+    const { get } = await import('svelte/store')
+    return {
+        ...actual,
+        rtbNativeAtBoot: vi.fn(() => actual.rtbNativeAtBoot({
+            platform: () => 'android',
+            knob: () => null,
+            table: { android: { plain: rtbBoot.on, sealed: false }, desktop: { plain: false, sealed: false } },
+            invoke: (command: string) => {
+                world.events.push(`rtb:${command}:loaded=${get(stores.loadedStore)}`)
+                return new Promise<never>(() => { })
+            },
+        })),
+    }
+})
+
+vi.mock(import('src/ts/android/launchTarget'), async (importOriginal) => {
+    const actual = await importOriginal()
+    return { ...actual, startLaunchNavigation: vi.fn(() => { world.events.push('launch-navigation'); return actual.startLaunchNavigation() }) }
+})
+
 vi.mock(import('src/ts/media/avatarThumb'), () => ({
     startAvatarThumbSweep: vi.fn(async () => { }),
 }) as unknown as typeof import('src/ts/media/avatarThumb'))
@@ -298,6 +324,7 @@ beforeEach(() => {
     dbState.current = {}
     world.events.length = 0
     platformBox.isTauri = true
+    rtbBoot.on = false
     vi.stubGlobal('open', vi.fn())
     vi.resetModules()
 })
@@ -313,6 +340,28 @@ describe('loadData(): the native import reattach', () => {
 
         expect(world.events.filter((event) => event.startsWith('native-boot') || event === 'maintenance'))
             .toEqual(['native-boot-start', 'native-boot-end', 'maintenance'])
+    })
+
+    test('T11: a native rtb boot is issued before loadedStore is true and never held up by its answer', async () => {
+        rtbBoot.on = true
+        await bootOnce()
+
+        const rtb = world.events.filter((event) => event.startsWith('rtb:'))
+        expect(rtb).toEqual(['rtb:rtb_native_boot:loaded=false'])
+        // The call never resolves; every step the page takes after it still ran, in order.
+        const order = world.events.filter((event) => event.startsWith('rtb:') || event === 'native-boot-start' || event === 'native-boot-end' || event === 'maintenance' || event === 'launch-navigation')
+        expect(order[0]).toBe('rtb:rtb_native_boot:loaded=false')
+        expect(order).toContain('native-boot-end')
+        expect(order).toContain('maintenance')
+        expect(order).toContain('launch-navigation')
+    })
+
+    test('T12: with every cell off and no knob the page makes no rtb native call at boot', async () => {
+        rtbBoot.on = false
+        await bootOnce()
+
+        expect(world.events.filter((event) => event.startsWith('rtb:'))).toEqual([])
+        expect(world.events).toContain('maintenance')
     })
 
     test('G1: a page that is not Tauri never asks the native side', async () => {

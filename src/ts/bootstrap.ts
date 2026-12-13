@@ -59,6 +59,7 @@ import { scheduleAfterFirstFrame } from "./storage/store2/afterFirstFrame";
 import { startStore2Maintenance } from "./storage/store2/maintenance";
 import { nativeImportAtBoot } from "./drive/nativeImport";
 import { nativeExportAtBoot } from "./drive/nativeExport";
+import { rtbNativeAtBoot } from "./drive/rtbNative";
 import { clearBootScreen } from "./storage/store2/ui/bootScreen.svelte";
 import { noticeText } from "./storage/store2/ui/bootText";
 import { LEGACY_MAIN_FILE_KEY } from "./storage/blockKeys";
@@ -467,6 +468,11 @@ export async function loadData() {
             // the yield ends the callback first, lets input run before the mount, and makes the mount the long task on its own. Nothing is persisted or reordered here.
             await yieldToEventLoop()
             if (MEASURE) bootMark('loadedStore-set')
+            // A native `.rtb` job a previous page left is disposed before any UI exists. The command leaves synchronously, only
+            // when a route cell is on or the measurement knob forces native, and the call is never awaited.
+            if (isTauri) {
+                void rtbNativeAtBoot()
+            }
             loadedStore.set(true)
             // The acknowledged encoding of the stored tree is built after the first Home frame; a hidden page never
             // paints, and the save loop's first iteration builds it instead.

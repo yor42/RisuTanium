@@ -47,7 +47,7 @@ const KEY_ACCOUNT_BYTES: u64 = 24;
 const MISSING_PAGE: usize = 256;
 /// The name of the database entry.
 const DB_ENTRY_NAME: &[u8] = b"database.risudat";
-const ASSET_PREFIX: &str = "assets/";
+pub(crate) const ASSET_PREFIX: &str = "assets/";
 
 // ---------------------------------------------------------------------------
 // The file system seam
@@ -91,7 +91,7 @@ pub(crate) trait ExportFs: Send + Sync {
     fn open_asset(&self, path: &Path) -> io::Result<Box<dyn AssetFile>>;
 }
 
-struct RealOut(fs::File);
+pub(crate) struct RealOut(pub(crate) fs::File);
 
 impl OutFile for RealOut {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
@@ -468,7 +468,7 @@ impl State {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum FileOutcome {
+pub(crate) enum FileOutcome {
     Removed,
     Kept,
     Untouched,
@@ -557,11 +557,11 @@ pub(crate) fn slot() -> &'static Arc<Slot> {
     SLOT.get_or_init(|| Arc::new(Slot::new()))
 }
 
-fn token_text(token: u64) -> String {
+pub(crate) fn token_text(token: u64) -> String {
     format!("{:016x}", token)
 }
 
-fn parse_token(text: &str) -> Option<u64> {
+pub(crate) fn parse_token(text: &str) -> Option<u64> {
     if text.len() != 16 {
         return None;
     }
@@ -570,7 +570,7 @@ fn parse_token(text: &str) -> Option<u64> {
 
 /// 64 random bits: the first four bytes of two v4 UUIDs, which hold neither
 /// the version nor the variant bits.
-fn random_token() -> u64 {
+pub(crate) fn random_token() -> u64 {
     let first = uuid::Uuid::new_v4();
     let second = uuid::Uuid::new_v4();
     let (a, b) = (first.as_bytes(), second.as_bytes());
@@ -622,7 +622,7 @@ fn write_counted(progress: &Progress, out: &mut dyn OutFile, mut data: &[u8]) ->
 /// window. The explicit length checks (path length equals handle length, and
 /// handle length equals the bytes written) are what cover another writer's
 /// growth or a recreated file on that platform.
-fn remove_under_fence(fs: &dyn ExportFs, path: &Path, out: &dyn OutFile, bytes_written: u64) -> FileOutcome {
+pub(crate) fn remove_under_fence(fs: &dyn ExportFs, path: &Path, out: &dyn OutFile, bytes_written: u64) -> FileOutcome {
     let Ok(held) = out.stat() else {
         return FileOutcome::Kept;
     };
@@ -909,6 +909,56 @@ pub(crate) struct OpenContext<'a> {
     pub(crate) import_held: bool,
 }
 
+/// The checks every path output passes before it is created or truncated: 1. the
+/// picked text is in scope; 2. `lstat` (absent is fine, a link or a non-file is
+/// refused); 3. the canonical parent lies under no app root; 4. the canonical
+/// target is in scope. Returns the canonical output path and whether the file
+/// existed, or the refusal reason; every refusal is `touched: none`.
+pub(crate) fn checked_output_path(
+    fs: &dyn ExportFs,
+    path: &str,
+    app_roots: &[PathBuf],
+    in_scope: impl Fn(&Path) -> bool,
+) -> Result<(PathBuf, bool), &'static str> {
+    let target = Path::new(path);
+    if !in_scope(target) {
+        return Err("scope");
+    }
+    let existed = match fs.lstat(target) {
+        Ok(seen) => match seen.meta.kind {
+            Kind::File => true,
+            Kind::Link => return Err("link"),
+            Kind::Dir | Kind::Other => return Err("notFile"),
+        },
+        Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+        Err(_) => return Err("open-failed"),
+    };
+    let (Some(name), Some(parent)) = (target.file_name(), target.parent()) else {
+        return Err("notFile");
+    };
+    let Ok(parent) = fs.canonicalize(parent) else {
+        return Err("unresolvable");
+    };
+    for root in app_roots {
+        let root = match fs.canonicalize(root) {
+            Ok(root) => root,
+            // A root that does not exist holds no file.
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(_) => return Err("unresolvable"),
+        };
+        match under_root(fs, &parent, &root) {
+            Ok(true) => return Err("appData"),
+            Ok(false) => {}
+            Err(()) => return Err("unresolvable"),
+        }
+    }
+    let out_path = parent.join(name);
+    if !in_scope(&out_path) {
+        return Err("scope");
+    }
+    Ok((out_path, existed))
+}
+
 /// Opens the output at `path` (create, truncate, write) and puts the job in
 /// `slot`. Every refusal before the create or truncate answers `touched:
 /// none`. The order: 1. text rules; 2. `exportBusy` (an export `writing`), then
@@ -943,42 +993,10 @@ pub(crate) fn open_path_with(
     *guard = None;
     slot.progress.reset();
 
-    let target = Path::new(path);
-    if !in_scope(target) {
-        return refused_open("scope", "none");
-    }
-    let existed = match fs.lstat(target) {
-        Ok(seen) => match seen.meta.kind {
-            Kind::File => true,
-            Kind::Link => return refused_open("link", "none"),
-            Kind::Dir | Kind::Other => return refused_open("notFile", "none"),
-        },
-        Err(error) if error.kind() == io::ErrorKind::NotFound => false,
-        Err(_) => return refused_open("open-failed", "none"),
+    let (out_path, existed) = match checked_output_path(&*fs, path, context.app_roots, in_scope) {
+        Ok(checked) => checked,
+        Err(reason) => return refused_open(reason, "none"),
     };
-    let (Some(name), Some(parent)) = (target.file_name(), target.parent()) else {
-        return refused_open("notFile", "none");
-    };
-    let Ok(parent) = fs.canonicalize(parent) else {
-        return refused_open("unresolvable", "none");
-    };
-    for root in context.app_roots {
-        let root = match fs.canonicalize(root) {
-            Ok(root) => root,
-            // A root that does not exist holds no file.
-            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-            Err(_) => return refused_open("unresolvable", "none"),
-        };
-        match under_root(&*fs, &parent, &root) {
-            Ok(true) => return refused_open("appData", "none"),
-            Ok(false) => {}
-            Err(()) => return refused_open("unresolvable", "none"),
-        }
-    }
-    let out_path = parent.join(name);
-    if !in_scope(&out_path) {
-        return refused_open("scope", "none");
-    }
     if fs::create_dir_all(staging_dir(context.app_data)).is_err() || clear_staging(context.app_data).is_err() {
         return refused_open("staging", "none");
     }
@@ -1087,7 +1105,7 @@ pub(crate) fn open_uri_with(
 /// The app data directory and every app-owned root an output may not lie under
 /// (app data and app local data, where the webview profile lives on Windows and
 /// Linux). A resolver failure refuses before any file system call.
-fn app_open_roots<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(PathBuf, Vec<PathBuf>), ()> {
+pub(crate) fn app_open_roots<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(PathBuf, Vec<PathBuf>), ()> {
     use tauri::Manager;
     let resolver = app.path();
     let (Ok(data), Ok(local)) = (resolver.app_data_dir(), resolver.app_local_data_dir()) else {

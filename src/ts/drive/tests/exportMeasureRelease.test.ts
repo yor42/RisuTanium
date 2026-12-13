@@ -90,6 +90,15 @@ describe('checkReleaseDist export phase fields', () => {
         expect(result.out).toContain('risu-measure-native-export')
     })
 
+    test('new behaviour: a dist carrying the native .rtb route knob key is refused', () => {
+        writeFileSync(join(dist, 'assets', 'index.js'), 'x = localStorage.getItem("risu-measure-native-rtb")')
+
+        const result = runChecker()
+
+        expect(result.status).toBe(1)
+        expect(result.out).toContain('risu-measure-native-rtb')
+    })
+
     test('new behaviour: a dist carrying the module read knob key is refused', () => {
         writeFileSync(join(dist, 'assets', 'index.js'), 'x = localStorage.getItem("risu-measure-export-module-reads")')
 
