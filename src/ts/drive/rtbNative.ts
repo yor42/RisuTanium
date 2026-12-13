@@ -12,6 +12,8 @@
  *   never a page-route write over an output the native job may own.
  * - The archive bytes equal the page route's: the page builds the same central records, and every length, offset and form
  *   Rust reports is checked against the page's own count.
+ * - On desktop a `put` whose body Rust refuses as not raw (`not-raw:`, before it touches the job) is resent as base64,
+ *   and the rest of that export's pieces go as base64; any other rejection fails the export.
  * - Neither a reply nor a log line carries the key; the page's raw copy is zeroed by `prepareSeal`.
  */
 import { invoke } from '@tauri-apps/api/core'
@@ -107,6 +109,15 @@ export class RtbNativeRejected extends Error {
         super(`${command} was rejected: ${text}`, { cause })
         this.name = 'RtbNativeRejected'
     }
+}
+
+/** What `rtb_native_put_raw` answers with when its body did not arrive as raw bytes; Rust touched nothing. */
+const NOT_RAW_PREFIX = 'not-raw:'
+
+/** The text of what the invoke rejected with. */
+function rejectionText(error: RtbNativeRejected): string {
+    const cause = error.cause
+    return typeof cause === 'string' ? cause : cause instanceof Error ? cause.message : String(cause)
 }
 
 type Reply = Record<string, unknown>
@@ -236,6 +247,8 @@ export class RtbNativeWriter implements ExportByteWriter {
     writtenLength: number | null = null
     private done = false
     private aborted = false
+    /** Set once `rtb_native_put_raw` refused a body that did not arrive raw; every later piece goes through `rtb_native_put_b64`. */
+    private rawUnavailable = false
 
     constructor(private readonly options: RtbNativeWriterOptions) {}
 
@@ -250,11 +263,26 @@ export class RtbNativeWriter implements ExportByteWriter {
         for (let at = 0; at < data.length; at += RTB_NATIVE_PUT_BYTES) {
             const piece = data.subarray(at, Math.min(at + RTB_NATIVE_PUT_BYTES, data.length))
             const job = this.requireJob()
-            const reply = this.options.platform === 'android'
-                ? await call(this.options.invoke, 'rtb_native_put_b64', { job, data: bytesToBase64(piece) })
-                : await call(this.options.invoke, 'rtb_native_put_raw', piece, jobHeaders(job))
-            this.afterPut(reply, piece.length)
+            this.afterPut(await this.put(job, piece), piece.length)
         }
+    }
+
+    /**
+     * One piece to the native job. Desktop sends it raw; a `not-raw:` refusal (the body did not arrive raw, Rust touched
+     * nothing) resends the same piece as base64, and every later piece of this export goes as base64 too.
+     */
+    private async put(job: string, piece: Uint8Array): Promise<Reply> {
+        if (this.options.platform !== 'android' && !this.rawUnavailable) {
+            try {
+                return await call(this.options.invoke, 'rtb_native_put_raw', piece, jobHeaders(job))
+            } catch (error) {
+                if (!(error instanceof RtbNativeRejected) || !rejectionText(error).startsWith(NOT_RAW_PREFIX)) {
+                    throw error
+                }
+                this.rawUnavailable = true
+            }
+        }
+        return await call(this.options.invoke, 'rtb_native_put_b64', { job, data: bytesToBase64(piece) })
     }
 
     private afterPut(reply: Reply, length: number): void {
