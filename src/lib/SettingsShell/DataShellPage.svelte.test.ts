@@ -163,7 +163,7 @@ describe('the page', () => {
 })
 
 describe('the backup chooser', () => {
-    test('R1: .rtb is preselected with {Everything, Settings only}; .bin offers {Everything, Without character assets}', async () => {
+    test('R1: .rtb is preselected with {Full backup, Settings only}; .bin offers {Full backup, Without character assets}', async () => {
         show()
         await openChooser()
         expect(dialog()?.getAttribute('role')).toBe('alertdialog')

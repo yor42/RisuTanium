@@ -127,7 +127,7 @@ describe('U14 the server sheet (NM)', () => {
         expect(buttonsIn(all(root, 'server-sheet-row')[0]).map((button) => button.textContent?.trim())).toEqual([])
     })
 
-    test('an unreadable entry shows Needs a newer version and a repeated id shows the library duplicate label; neither has Add', () => {
+    test('an unreadable entry shows the needs-newer label and a repeated id shows the library duplicate label; neither has Add', () => {
         addHttp(ID_A, 'Docs')
         addHttp(ID_B, 'First')
         const newer = { ...($state.snapshot(liveList()[0]) as object), id: ID_C, v: 2 }

@@ -270,7 +270,7 @@ async function writeRisumFile(snapshot:RisuModule, entries:ExportAssetEntry[], a
         task.step('write')
         await writer.close()
         if(alertEnd){
-            // A Tauri build writes to the location the person picked, so the default "download directory" text would be false.
+            // A Tauri build writes to the location the person picked, so the generic "Exported and saved" notice would not say where the file went.
             task.done(isTauri ? language.successExportChosenLocation : downloadNotice(language.successExport))
         }
         else{

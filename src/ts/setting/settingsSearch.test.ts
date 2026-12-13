@@ -357,8 +357,8 @@ describe.each(['en', 'ko'] as const)('the DS-015 phrases under a %s UI (T-A3)', 
         expect(outcome.partial).toBe(false)
     })
 
-    // A filler word never has to match, so acc.fixedChatTextarea, whose long label happens to hold "to", does not
-    // shut out acc.sendWithEnter. Both tie at word start and source order puts acc.sendWithEnter first.
+    // A filler word never has to match, so the word "to" in the query does not shut out acc.sendWithEnter.
+    // The words "enter" and "send" still decide which entry matches.
     test("'enter to send' lands on acc.sendWithEnter because the filler word is not required", () => {
         const outcome = searchSettings(realEntries(ui), 'enter to send')
         expect(idsOf(outcome, 'setting')[0]).toBe('acc.sendWithEnter')
