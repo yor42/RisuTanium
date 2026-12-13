@@ -1,0 +1,98 @@
+{
+  "schema": 1,
+  "checkId": "build-apk-release",
+  "commit": {
+    "head": "8ca3aeb8b0e5e49cfa545347c43bcf36f1e571c8",
+    "dirty": false,
+    "branch": "HEAD"
+  },
+  "build": {
+    "kind": "release",
+    "apkSha256": "71F7BE49EDBE66B6984131884F891D06D6BFD64920F52E7A66AE74FEA190F6E9",
+    "versionName": null,
+    "artifactPath": "C:\\Projects\\RisuAI\\.claude\\worktrees\\apk-devphone1\\src-tauri\\gen\\android\\app\\build\\outputs\\apk\\universal\\release\\app-universal-release-unsigned.apk",
+    "artifactMtime": "2026-12-14T07:56:17.316+09:00",
+    "artifactFresh": true,
+    "returnLagSec": 2.62
+  },
+  "device": {
+    "serial": "",
+    "model": null,
+    "android": null,
+    "webview": null,
+    "battery": {
+      "level": null,
+      "tempC": null,
+      "charging": null
+    },
+    "dataFreeKB": null
+  },
+  "data": {
+    "fixture": null,
+    "bytes": null,
+    "ceilingBytes": null
+  },
+  "startedAt": "2026-12-14T07:49:16.372+09:00",
+  "endedAt": "2026-12-14T07:56:20.38+09:00",
+  "durationSec": 424.01,
+  "capSec": 1500,
+  "phases": [
+    {
+      "name": "child",
+      "startedAt": "2026-12-14T07:49:16.9+09:00",
+      "endedAt": "2026-12-14T07:56:19.937+09:00",
+      "durationSec": 423.04,
+      "note": null
+    }
+  ],
+  "verdict": "pass",
+  "reason": "child exited 0",
+  "evidence": {
+    "log": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-devphone1\\build\\child.out.log",
+    "logcat": null,
+    "screenshots": [],
+    "phasesJson": null,
+    "consoleTxt": null,
+    "stderr": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-devphone1\\build\\child.err.log"
+  },
+  "snapshot": null,
+  "rootPid": 36120,
+  "realPid": 2168,
+  "exitCode": 0,
+  "descendantPids": [
+    2168,
+    3372,
+    4380,
+    5288,
+    7024,
+    7904,
+    18608,
+    20180,
+    20844,
+    21856,
+    22764,
+    24780,
+    24852,
+    27368,
+    29960,
+    30972,
+    35572,
+    38084,
+    40440,
+    46664,
+    47572,
+    47928,
+    48228,
+    49668,
+    49748,
+    49908,
+    50036,
+    50588,
+    50760,
+    51384,
+    51756
+  ],
+  "lingering": [],
+  "measure_build": true,
+  "label": "MEASUREMENT build (VITE_RISU_MEASURE=1): not for the release key; built with no release signing source, and it cannot pass sign-release.ps1"
+}
