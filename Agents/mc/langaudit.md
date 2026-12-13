@@ -10,6 +10,14 @@ The maintainer clarified on 2026-12-13 that they may also correct mistranslation
 
 PR 0 carries the 22 tracked files and the three audit documents as the maintainer left them, plus one Gate 2 fix (`studioRefusalPrecondition` keeps its cause in all 8 locales). Native-speaker and device verification are not claimed; the audit documents record them as unverified. Later audit items go in separate PRs that say `Refs #1995` until the issue is complete.
 
+### MC-11532 — #1995: de/es/vi inventory is a screen plus lead review, with the unscreened pairs recorded as structural only, 2026-12-13
+
+The de, es and vi inventory (slice kept by the ticket session) judged earlier-flagged pairs, screened the rest with a script for untranslated text, extreme lengths, du and Sie mixing, stray English and "nothing" wording, and had a translator review the 1,001 flagged pairs. The other pairs are recorded as structural coverage only; no claim of a full read. Confidence: high about what was done, none about naturalness (no native-speaker pass).
+
+### MC-11533 — #1995: help.regexScript documents `$<name>` in all 8 locales, 2026-12-13
+
+The help text named the group replacement as `$(name)`; the code handles only `$<name>`. The token was changed in en and the seven locales as a documentation fix, with no behavior change. Confidence: high (source: `src/ts/process/scripts.ts`).
+
 ### MC-11535 — #1995: coldStorageChatLoadFailed quotes the real button label in every locale, 2026-12-13
 
 The maintainer ruled (relayed by lane A and the East Asian slice session) that the string must quote the label of the action it tells the person not to run, "Clean Unused Archived Data and Assets" (`cleanColdStorage`), not "clean cold storage". The English edit is the East Asian slice's (PR #2005). de, es and vi now quote their own `cleanColdStorage` labels; no other string in them called the action by the old name. Confidence: high.

@@ -1445,7 +1445,7 @@ export const languageEnglish = {
             "\n\n- $&\n\n    - inserts the matched substring." +
             "\n\n- $`\n\n    - inserts the portion of the string that precedes the matched substring." +
             "\n\n- $1\n\n    - inserts the first matching group. Works with other numbers like 2, 3..." +
-            "\n\n- $(name)\n\n    - inserts the named group" +
+            "\n\n- $<name>\n\n    - inserts the named group" +
             "\n\nIn addition to the native flags, you can use these flags, which are designed for advanced users:" +
             "\n\n- `<inject>` - injects the result to the current string." +
             "\n- `<move_top>` - moves the result to the top of the string." +
