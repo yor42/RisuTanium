@@ -4614,7 +4614,7 @@ export const languageKorean = {
     "encryptedBackupRefused": "이 백업은 risuai.xyz에서 저장된 것인데, risuai.xyz는 전체 백업을 암호화하므로 risuai.xyz에서만 복원할 수 있습니다. 여기서는 읽을 수 없습니다. 아무것도 가져오지 않았습니다.\n\n이 데이터를 옮기려면 risuai.xyz에서 \"부분 로컬 백업 저장 (캐릭터 에셋 제외)\"을 사용하세요. 이 백업은 암호화되지 않으며 콜드 스토리지를 포함한 모든 채팅을 보존합니다. 캐릭터, 그룹, 페르소나 프로필 이미지, 사용자 아이콘, 배경, 폴더 및 프리셋 이미지도 유지되며, 그 외의 이미지와 VITS 파일은 제외됩니다.\n\n자세한 내용은 마이그레이션 가이드를 참조하세요.",
     "encryptedBackupImportStopped": "이 백업에 암호화된 부분이 포함되어 있어 가져오기가 중단되었습니다. 일부 이미지나 콜드 스토리지 항목이 이미 추가되거나 교체되었을 수 있습니다. 현재 데이터베이스는 변경되지 않았습니다.",
     "backupFileUnreadable": "백업 파일을 읽을 수 없어 가져오지 못했습니다.",
-    "backupFileEndsEarly": "이 파일은 중간에 잘려 있어 불완전할 수 있습니다. 아무것도 가져오지 않았습니다. Android에서 다운로드 폴더에 저장했다면 내 파일 앱으로 복사하거나 문서 폴더로 옮긴 후 다시 시도하세요.",
+    "backupFileEndsEarly": "이 파일은 중간에 잘렸거나 불완전해 보입니다. 아무것도 가져오지 않았습니다. Android에서 다운로드 폴더에 저장했다면 내 파일 앱으로 복사하거나 문서 폴더로 옮긴 후 다시 시도하세요.",
     "restoreCheckingOtherTabs": "복원하기 전에 이 앱의 다른 열린 탭이 있는지 확인하는 중...",
     "restoreOtherTabRefused": "복원을 시작하지 못했습니다. 이 앱이 열린 다른 탭을 모두 닫고 다시 시도하세요.",
     "restoreNoLockWarningConfirm": "브라우저가 복원 전에 이 앱의 다른 탭이 열려 있는지 확인할 수 없습니다. 이 앱의 다른 탭이 열려 있다면, 다음번 저장 시 복원 중인 데이터를 자신의 더 오래된 데이터로 덮어쓸 수 있습니다 — 그 탭에 저장되지 않은 변경 사항이 없더라도 마찬가지입니다. 먼저 이 앱의 다른 모든 탭을 닫은 후 계속하세요. 그래도 계속하시겠습니까?",
@@ -4669,11 +4669,11 @@ export const languageKorean = {
         `이 백업의 항목 ${count}개가 100 MiB보다 큽니다. 업스트림 RisuAI Node 서버는 이만큼 큰 항목을 복원할 수 없어, 이 백업을 그곳에서 복원하면 해당 항목을 건너뜁니다. 이 앱과 다른 플랫폼에서는 복원됩니다. 해당 항목을 포함하여 백업을 만드시겠습니까? 거부하면 백업 파일이 만들어지지 않습니다. 아직 아무것도 기록되지 않았습니다.\n\n${names.join('\n')}${count > names.length ? `\n...외 ${count - names.length}개` : ''}`,
     "backupSizesUncheckedConfirm": '이 백업에 포함된 에셋의 크기를 확인하지 못했습니다. 100 MiB보다 큰 항목은 업스트림 RisuAI Node 서버에서 복원할 수 없는데, 그런 항목이 이름이 표시되지 않은 채 포함되어 있을 수 있으며, 4 GiB 이상인 항목이 있으면 백업이 도중에 중단됩니다. 그래도 백업을 만드시겠습니까? 거부하면 백업 파일이 만들어지지 않습니다. 아직 아무것도 기록되지 않았습니다.',
     "backupTaskPresetsConfirm": (count: number, names: string[]) =>
-        `작업 프리셋 ${count}개(하이브리드 페르소나 포함)는 이 기기에만 저장되어 있으며, 백업 파일에는 이를 담을 공간이 없어 이 백업에서 제외됩니다. 작업 프리셋은 이 앱에 그대로 남으며, 백업에만 없습니다. 이를 제외하고 백업을 만드시겠습니까? 거부하면 백업 파일이 만들어지지 않습니다. 아직 아무것도 기록되지 않았습니다.\n\n${names.join('\n')}${count > names.length ? `\n...외 ${count - names.length}개` : ''}`,
+        `작업 프리셋 ${count}개(하이브리드 페르소나 포함)는 이 기기와 .rtb 백업에만 저장되며, .bin 백업 파일에는 이를 담을 공간이 없어 이 백업에서 제외됩니다. 작업 프리셋은 이 앱에 그대로 남으며, 백업에만 없습니다. 이를 제외하고 백업을 만드시겠습니까? 거부하면 백업 파일이 만들어지지 않습니다. 아직 아무것도 기록되지 않았습니다.\n\n${names.join('\n')}${count > names.length ? `\n...외 ${count - names.length}개` : ''}`,
     "backupWorkspacesConfirm": (count: number, names: string[]) =>
         `유틸리티 워크스페이스 ${count}개는 이 기기와 .rtb 백업에만 저장되며, .bin 백업 파일에는 이를 담을 공간이 없어 이 백업에서 제외됩니다. 워크스페이스는 이 앱에 그대로 남으며, 백업에만 없습니다. 이를 제외하고 백업을 만드시겠습니까? 거부하면 백업 파일이 만들어지지 않습니다. 아직 아무것도 기록되지 않았습니다.\n\n${names.join('\n')}${count > names.length ? `\n...외 ${count - names.length}개` : ''}`,
     "backupThemePacksConfirm": (count: number, names: string[]) =>
-        `테마 팩 ${count}개는 이 기기에만 저장되어 있으며, 백업 파일에는 이와 그 파일을 담을 공간이 없어 이 백업에서 제외됩니다. 테마 팩은 이 앱에 그대로 남으며, 백업에만 없습니다. 이를 제외하고 백업을 만드시겠습니까? 거부하면 백업 파일이 만들어지지 않습니다. 아직 아무것도 기록되지 않았습니다.\n\n${names.join('\n')}${count > names.length ? `\n...외 ${count - names.length}개` : ''}`,
+        `테마 팩 ${count}개는 이 기기와 .rtb 백업에만 저장되며, .bin 백업 파일에는 이와 그 파일을 담을 공간이 없어 이 백업에서 제외됩니다. 테마 팩은 이 앱에 그대로 남으며, 백업에만 없습니다. 이를 제외하고 백업을 만드시겠습니까? 거부하면 백업 파일이 만들어지지 않습니다. 아직 아무것도 기록되지 않았습니다.\n\n${names.join('\n')}${count > names.length ? `\n...외 ${count - names.length}개` : ''}`,
     "backupConversationsConfirm": (what: string) => `.bin 백업에는 저장된 유틸리티 및 하이브리드 대화나 그 한도를 담을 자리가 없어서, 이 백업에서는 다음이 빠져요: ${what}. 이 기기에는 그대로 남아 있고, .rtb 백업에는 포함돼요. 이들 없이 백업을 만들까요?`,
     "backupSlashCommandsConfirm": (what: string, names: string[], more: number) => `.bin 백업에는 사용자 지정 슬래시 명령어를 담을 자리가 없어서, 이 백업에서는 다음이 빠져요: ${what}. 이 기기에는 그대로 남아 있고, .rtb 백업에는 포함돼요. 이들 없이 백업을 만들까요?${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n...외 ${more}개` : ''}` : ''}`,
     "backupMcpServersConfirm": (what: string, names: string[], more: number) => `.bin 백업에는 MCP 서버나 그 비밀 값을 담을 자리가 없어서, 이 백업에서는 다음이 빠져요: ${what}. 이 기기에는 그대로 남아 있고, .rtb 백업에는 포함돼요. 이들 없이 백업을 만들까요?${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n...외 ${more}개` : ''}` : ''}`,
@@ -5051,7 +5051,7 @@ export const languageKorean = {
     cleanUnusedFilesOtherTab: "이 앱의 다른 탭이 열려 있습니다. 이 앱의 다른 탭을 모두 닫은 뒤 다시 시도하세요. 아무것도 삭제하지 않았습니다.",
     cleanUnusedFilesNoTabCheck: "이 페이지는 열려 있는 다른 탭을 확인할 수 없어(HTTPS 또는 localhost로 열려 있지 않음) 사용하지 않는 파일을 정리할 수 없습니다. 아무것도 삭제하지 않았습니다.",
     cleanUnusedFilesBusy: "저장, 진행 중인 채팅 또는 자동 정리가 끝날 때까지 기다린 뒤 다시 시도하세요. 아무것도 삭제하지 않았습니다.",
-    cleanUnusedFilesRefused: "지금은 정리를 실행할 수 없습니다(저장된 데이터가 변경 중이거나 복원 중이거나 읽을 수 없음). 아무것도 삭제하지 않았습니다. 나중에 다시 시도하거나 먼저 앱을 새로고침하세요.",
+    cleanUnusedFilesRefused: "지금은 정리를 실행할 수 없습니다. 나중에 다시 시도하거나 먼저 앱을 새로고침하세요.",
     pluginImportRow: "플러그인 데이터 임포트",
     pluginImportSavingOff: "이 페이지에서는 저장이 꺼져 있어 플러그인 데이터를 임포트할 수 없습니다.",
     pluginImportScanning: "플러그인 데이터를 찾는 중...",
@@ -5158,7 +5158,7 @@ export const languageKorean = {
     savingHeldMessage: (names: string, archived: boolean) =>
         `저장이 일시 중지되었습니다. ${names}의 ID를 저장할 수 없으므로 문제가 해결될 때까지 아무것도 기록되지 않습니다. 그동안 한 변경 사항은 이 탭에 유지되지만 탭을 닫으면 사라집니다. ${archived ? '저장을 재개하려면: 보관된 캐릭터는 ID를 여기서 변경할 수 없으므로 백업을 내보낸 뒤 복원하세요(복원 시 보관된 데이터에서 ID가 복구됩니다). 그 외의 캐릭터는 플러그인이 가한 변경을 되돌리거나, 캐릭터를 영구 삭제하세요' : '저장을 재개하려면 플러그인이 해당 캐릭터에 가한 변경을 되돌리거나, 캐릭터를 영구 삭제하세요'} (휴지통으로 옮긴 뒤 휴지통에서 삭제해야 하며, 휴지통에 두는 것만으로는 저장이 재개되지 않습니다).`,
     savingWaitingMessage: (names: string) =>
-        `저장이 ${names}을(를) 기다리는 중입니다. 저장하는 도중 해당 ID가 바뀌어 그 시도는 폐기되었고 다시 시도됩니다. ID가 더 이상 바뀌지 않을 때까지 아무것도 기록되지 않습니다. 그동안 한 변경 사항은 이 탭에 유지되지만 탭을 닫으면 사라집니다.`,
+        `저장이 ${names}을(를) 기다리는 중입니다. 저장하는 도중 해당 ID가 바뀌었습니다. ID가 더 이상 바뀌지 않을 때까지 아무것도 기록되지 않습니다. 그동안 한 변경 사항은 이 탭에 유지되지만 탭을 닫으면 사라집니다.`,
     saveRepairedEntriesNotice: (dropped: number, filled: number) =>
         `RisuTanium이 캐릭터 목록을 복구했습니다: ${dropped > 0 ? `캐릭터가 아닌 항목 ${dropped}개를 제외했습니다` : ''}${dropped > 0 && filled > 0 ? ', 그리고 ' : ''}${filled > 0 ? `ID가 없거나 저장할 수 없던 캐릭터 ${filled}개에 새 ID를 부여했습니다` : ''}.${dropped > 0 ? ' 제외된 항목은 플러그인이 기록했을 수 있습니다.' : ''}`,
     pluginIdlessCopyNotice: (plugin: string, names: string, more: number) =>
@@ -5217,7 +5217,7 @@ export const languageKorean = {
     restoreRefusedArchivedId: (name: string) =>
         `이 백업을 불러올 수 없습니다. 보관된 캐릭터 "${name}"의 ID는 저장할 수 없으며, 연결된 보관 데이터에도 이를 복구할 수 있는 유효한 ID가 없습니다. 아무것도 변경되지 않았습니다.`,
     restoreRefusedUnsavable: (what: string) =>
-        `이 백업을 불러올 수 없습니다. ${what}은(는) 현재 상태로는 저장할 수 없습니다. 아무것도 변경되지 않았습니다.`,
+        `이 백업의 일부 데이터를 현재 상태로는 저장할 수 없어 불러올 수 없습니다. ${what} 아무것도 변경되지 않았습니다.`,
     exportIdsRepairedNotice: (recovered: number, filled: number, replaced: number, unrestorable: string) =>
         `이 내보내기에서 일부 캐릭터 ID가 복구되었으며, 페이지에 있는 캐릭터는 변경되지 않았습니다. ${[
             recovered > 0 ? `보관된 캐릭터 ${recovered}개를 보관된 데이터에 기록된 ID로 내보냈습니다.` : '',
@@ -5294,7 +5294,7 @@ export const languageKorean = {
     store2ImportReadFailed: "백업의 일부 또는 저장된 데이터의 일부를 읽을 수 없어 아무것도 가져오지 않았습니다. 현재 데이터는 변경되지 않았습니다.",
     store2ImportRefused: "지금은 저장된 데이터를 가져오기의 기준으로 사용할 수 없어 아무것도 가져오지 않았습니다. 현재 데이터는 변경되지 않았습니다.",
     store2ImportTooNew: "저장된 데이터가 더 최신 버전의 RisuTanium으로 작성되어 아무것도 가져오지 않았습니다. 앱을 업데이트한 뒤 다시 시도하세요. 현재 데이터는 변경되지 않았습니다.",
-    store2ImportAbandoned: "가져오기가 기록을 끝내지 못해 아무것도 가져오지 않았고 현재 데이터도 변경되지 않았습니다. 다시 시도하세요. 계속 실패하면 기기의 여유 공간을 확인하세요.",
+    store2ImportAbandoned: "가져오기가 기록을 끝내지 못해 아무것도 가져오지 않았고 현재 데이터도 변경되지 않았습니다. 다시 시도하세요.",
     store2ImportUnconfirmed: "RisuTanium이 백업을 가져왔는지 확인하지 못했습니다. 어느 쪽이든 이전 데이터는 보관됩니다. 페이지를 새로고침하여 어느 쪽이 사용 중인지 확인하세요.",
     store2ImportNotFlushed: "백업을 가져왔지만, 기기에서 디스크에 기록되었다는 확인을 받지 못했습니다. 앱을 지금 새로고침하며, 시작할 때 기록을 마무리합니다.",
     store2ImportDone: "백업을 가져왔습니다. 이전에 가지고 있던 데이터는 이전 저장 버전 목록에 보관되며, 다른 버전과 마찬가지로 시간이 지나면 정리됩니다. 앱을 새로 고치는 중입니다.",
@@ -5307,7 +5307,7 @@ export const languageKorean = {
     rtbRestorePasswordWrong: "이 비밀번호로는 이 백업을 열 수 없습니다. 비밀번호를 확인하고 다시 시도하세요. 올바른 비밀번호가 확실하다면 파일이 손상되었을 수 있습니다.",
     rtbRestorePasswordUnusable: "이 비밀번호는 사용할 수 없습니다. 비어 있거나 깨진 문자가 포함되어 있습니다. 다시 입력하세요.",
     rtbRestorePasswordChecking: "비밀번호를 확인하는 중입니다. 몇 초가 걸릴 수 있으며, 시도할 때마다 같은 시간이 걸립니다.",
-    rtbRestoreUnlockFailed: "이 기기에서 비밀번호 확인을 실행할 수 없었습니다. 메모리가 부족했을 가능성이 큽니다. 아무것도 복원되지 않았습니다. 현재 데이터는 변경되지 않았습니다.",
+    rtbRestoreUnlockFailed: "이 기기에서 비밀번호 확인을 실행할 수 없었습니다. 아무것도 복원되지 않았습니다. 현재 데이터는 변경되지 않았습니다.",
     rtbRestorePasswordLabel: "비밀번호",
     rtbRestorePasswordShow: "비밀번호 표시",
     rtbRestoreDamaged: "이 .rtb 백업은 손상되었거나 불완전하여 아무것도 복원되지 않았습니다. 현재 데이터는 변경되지 않았습니다.",
@@ -6931,7 +6931,7 @@ export const languageKorean = {
         stoppedTitle: "아무것도 바뀌지 않았습니다",
         stoppedBody: "RisuTanium이 데이터를 열지 않았습니다. 준비되면 새로고침하세요.",
         offerTitle: "백업을 찾았습니다",
-        offerBody: (count: number, date: string) => `RisuTanium이 현재 저장된 데이터는 찾지 못했지만 ${count === 1 ? '백업 파일 1개' : `백업 파일 ${count}개`}를 찾았습니다(가장 최근 백업은 ${date}에 저장됨). 빈 프로필을 만들지 않았고 아무것도 변경하지 않았습니다.`,
+        offerBody: (count: number, date: string) => `RisuTanium이 현재 저장된 데이터는 찾지 못했지만 ${count === 1 ? '백업 파일 1개' : `백업 파일 ${count}개`}를 찾았습니다(가장 최근 백업은 ${date}에 저장됨). 빈 프로필을 만들지 않았습니다.`,
         blockedTitle: "RisuTanium이 데이터를 열 수 없었습니다",
         blockedDetailsHeading: "자세히",
         blockedNothingChanged: "아무것도 바뀌지 않았습니다.",
@@ -6941,7 +6941,7 @@ export const languageKorean = {
         blockedMarkerFailed: "RisuTanium이 시작하려 한다는 사실을 기록하지 못했습니다.",
         blockedExhausted: "다른 탭 또는 완료되지 않은 작업이 저장소를 계속 변경했습니다.",
         blockedStanding: "완료되지 않은 작업이 아직 저장소에 기록되어 있습니다. 다른 탭을 닫고 새로고침하세요.",
-        blockedInstall: "새 저장소 설정을 시작했지만 끝내지 못했습니다. 삭제된 것은 없습니다. RisuTanium이 다음에 시작할 때 어떻게 할지 결정합니다.",
+        blockedInstall: "새 저장소 설정이 끝난 것으로 확인되지 않았습니다. 삭제된 것은 없습니다. RisuTanium이 다음에 시작할 때 어떻게 할지 결정합니다.",
         tooNewTitle: "이 데이터에는 더 최신 RisuTanium이 필요합니다",
         tooNewBody: "저장된 데이터가 현재 버전보다 더 새로운 RisuTanium으로 작성되었습니다. RisuTanium이 데이터를 열지 않았으며 아무것도 변경하지 않았습니다. RisuTanium을 업데이트한 다음 새로고침하세요.",
         readOnlyRefusal: "RisuTanium이 이 페이지에서 데이터를 읽기 전용으로 열었으므로 이 작업은 사용할 수 없으며 아무것도 변경되지 않았습니다. 데이터는 사라지지 않았습니다.",

@@ -344,7 +344,7 @@ describe('blocked reasons', () => {
             const model = blockedScreen({ reason, detail: '', mayHaveWritten: false })
             expect(model.paragraphs).toEqual([language.store2Boot.blockedInstall])
         }
-        expect(language.store2Boot.blockedInstall).toBe('Setting up the new storage started but did not finish. Nothing was deleted. RisuTanium decides what to do the next time it starts.')
+        expect(language.store2Boot.blockedInstall).toBe('Setting up the new storage was not confirmed as finished. Nothing was deleted. RisuTanium decides what to do the next time it starts.')
     })
 })
 

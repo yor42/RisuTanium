@@ -4615,7 +4615,7 @@ export const languageVietnamese = {
     "encryptedBackupRefused": "Bản sao lưu này được lưu trên risuai.xyz, nơi mã hóa các bản sao lưu đầy đủ của mình nên chỉ risuai.xyz mới khôi phục được. Không thể đọc ở đây. Không có gì được nhập.\n\nĐể chuyển dữ liệu này sang, hãy dùng \"Save Partial Backup Locally (Excluding Character Assets)\". Bản này không được mã hóa và giữ lại mọi cuộc trò chuyện, kể cả bộ nhớ lạnh. Nó giữ lại ảnh hồ sơ của nhân vật, nhóm và Persona, biểu tượng người dùng, hình nền, cùng ảnh thư mục và cấu hình sẵn. Nó bỏ qua các hình ảnh khác và tệp VITS.\n\nXem hướng dẫn di chuyển để biết chi tiết.",
     "encryptedBackupImportStopped": "Bản sao lưu này chứa một phần được mã hóa và quá trình nhập đã dừng lại. Một số hình ảnh hoặc mục trong bộ nhớ lạnh có thể đã được thêm vào hoặc thay thế. Cơ sở dữ liệu hiện tại của bạn không bị thay đổi.",
     "backupFileUnreadable": "Không thể nhập bản sao lưu vì không đọc được tệp.",
-    "backupFileEndsEarly": "Tệp này bị cắt cụt nên có thể chưa đầy đủ. Không có gì được nhập. Nếu bạn đã lưu tệp vào thư mục Download trên Android, hãy sao chép bằng My Files hoặc chuyển sang thư mục Documents rồi thử lại.",
+    "backupFileEndsEarly": "Tệp này có vẻ bị cắt cụt hoặc chưa đầy đủ. Không có gì được nhập. Nếu bạn đã lưu tệp vào thư mục Download trên Android, hãy sao chép bằng My Files hoặc chuyển sang thư mục Documents rồi thử lại.",
     "restoreCheckingOtherTabs": "Đang kiểm tra các tab khác đang mở của ứng dụng này trước khi khôi phục...",
     "restoreOtherTabRefused": "Không thể bắt đầu khôi phục. Hãy đóng các thẻ khác đang mở ứng dụng này rồi thử lại.",
     "restoreNoLockWarningConfirm": "Trình duyệt của bạn không thể kiểm tra xem có tab khác của ứng dụng này đang mở trước khi khôi phục hay không. Nếu một tab khác của ứng dụng này đang mở, nó có thể ghi đè dữ liệu bạn đang khôi phục bằng dữ liệu cũ hơn của chính nó vào lần lưu tiếp theo — ngay cả khi tab đó không có thay đổi chưa lưu nào của riêng nó. Hãy đóng tất cả các tab khác của ứng dụng này trước, sau đó tiếp tục. Vẫn tiếp tục chứ?",
@@ -4670,11 +4670,11 @@ export const languageVietnamese = {
         `${count} mục trong bản sao lưu này lớn hơn 100 MiB. Máy chủ Node RisuAI upstream không thể khôi phục mục lớn như vậy, nên sẽ bỏ qua chúng khi bản sao lưu này được khôi phục ở đó; ứng dụng này và các nền tảng khác thì khôi phục được. Bạn có muốn tạo bản sao lưu có bao gồm chúng không? Nếu bạn từ chối, sẽ không có tệp sao lưu nào được tạo. Chưa có gì được ghi.\n\n${names.join('\n')}${count > names.length ? `\n...và ${count - names.length} mục nữa` : ''}`,
     "backupSizesUncheckedConfirm": 'Không thể kiểm tra kích thước của các tài nguyên (asset) trong bản sao lưu này. Một mục lớn hơn 100 MiB, mà máy chủ Node RisuAI upstream không thể khôi phục, có thể được đưa vào mà không được nêu tên, và một mục từ 4 GiB trở lên sẽ khiến quá trình sao lưu dừng giữa chừng. Vẫn tạo bản sao lưu? Nếu bạn từ chối, sẽ không có tệp sao lưu nào được tạo. Chưa có gì được ghi.',
     "backupTaskPresetsConfirm": (count: number, names: string[]) =>
-        `${count} cài đặt trước tác vụ (gồm cả persona Kết hợp) chỉ được lưu trên thiết bị này, và tệp sao lưu không có chỗ chứa chúng, nên chúng sẽ bị bỏ qua khỏi bản sao lưu này. Chúng vẫn ở trong ứng dụng này; chỉ bản sao lưu không có chúng. Bạn có muốn tạo bản sao lưu không có chúng không? Nếu bạn từ chối, sẽ không có tệp sao lưu nào được tạo. Chưa có gì được ghi.\n\n${names.join('\n')}${count > names.length ? `\n...và ${count - names.length} mục nữa` : ''}`,
+        `${count} cài đặt trước tác vụ (gồm cả persona Kết hợp) chỉ được lưu trên thiết bị này và trong bản sao lưu .rtb, và tệp sao lưu .bin không có chỗ chứa chúng, nên chúng sẽ bị bỏ qua khỏi bản sao lưu này. Chúng vẫn ở trong ứng dụng này; chỉ bản sao lưu không có chúng. Bạn có muốn tạo bản sao lưu không có chúng không? Nếu bạn từ chối, sẽ không có tệp sao lưu nào được tạo. Chưa có gì được ghi.\n\n${names.join('\n')}${count > names.length ? `\n...và ${count - names.length} mục nữa` : ''}`,
     "backupWorkspacesConfirm": (count: number, names: string[]) =>
         `${count} không gian làm việc tiện ích chỉ được lưu trên thiết bị này và trong bản sao lưu .rtb, và tệp sao lưu .bin không có chỗ chứa chúng, nên chúng sẽ bị bỏ qua khỏi bản sao lưu này. Chúng vẫn ở trong ứng dụng này; chỉ bản sao lưu không có chúng. Bạn có muốn tạo bản sao lưu không có chúng không? Nếu bạn từ chối, sẽ không có tệp sao lưu nào được tạo. Chưa có gì được ghi.\n\n${names.join('\n')}${count > names.length ? `\n...và ${count - names.length} mục nữa` : ''}`,
     "backupThemePacksConfirm": (count: number, names: string[]) =>
-        `${count} gói chủ đề chỉ được lưu trên thiết bị này, và tệp sao lưu không có chỗ chứa chúng cùng các tệp của chúng, nên chúng sẽ bị bỏ qua khỏi bản sao lưu này. Chúng vẫn ở trong ứng dụng này; chỉ bản sao lưu không có chúng. Bạn có muốn tạo bản sao lưu không có chúng không? Nếu bạn từ chối, sẽ không có tệp sao lưu nào được tạo. Chưa có gì được ghi.\n\n${names.join('\n')}${count > names.length ? `\n...và ${count - names.length} mục nữa` : ''}`,
+        `${count} gói chủ đề chỉ được lưu trên thiết bị này và trong bản sao lưu .rtb, và tệp sao lưu .bin không có chỗ chứa chúng cùng các tệp của chúng, nên chúng sẽ bị bỏ qua khỏi bản sao lưu này. Chúng vẫn ở trong ứng dụng này; chỉ bản sao lưu không có chúng. Bạn có muốn tạo bản sao lưu không có chúng không? Nếu bạn từ chối, sẽ không có tệp sao lưu nào được tạo. Chưa có gì được ghi.\n\n${names.join('\n')}${count > names.length ? `\n...và ${count - names.length} mục nữa` : ''}`,
     "backupConversationsConfirm": (what: string) => `Bản sao lưu .bin không có chỗ chứa các cuộc trò chuyện tiện ích và kết hợp đã lưu hay giới hạn của chúng, nên bản sao lưu này sẽ bỏ ra: ${what}. Thiết bị này vẫn giữ chúng, và các bản sao lưu .rtb có bao gồm chúng. Tạo bản sao lưu không có chúng?`,
     "backupSlashCommandsConfirm": (what: string, names: string[], more: number) => `Bản sao lưu .bin không có chỗ chứa lệnh gạch chéo tùy chỉnh, nên bản sao lưu này sẽ bỏ ra: ${what}. Thiết bị này vẫn giữ chúng, và các bản sao lưu .rtb có bao gồm chúng. Tạo bản sao lưu không có chúng?${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n...và ${more} mục khác` : ''}` : ''}`,
     "backupMcpServersConfirm": (what: string, names: string[], more: number) => `Bản sao lưu .bin không có chỗ chứa máy chủ MCP hay giá trị bí mật của chúng, nên bản sao lưu này sẽ bỏ ra: ${what}. Thiết bị này vẫn giữ chúng, và các bản sao lưu .rtb có bao gồm chúng. Tạo bản sao lưu không có chúng?${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n...và ${more} mục khác` : ''}` : ''}`,
@@ -5050,7 +5050,7 @@ export const languageVietnamese = {
     cleanUnusedFilesOtherTab: "Một thẻ khác của ứng dụng này đang mở. Hãy đóng mọi thẻ khác của ứng dụng này rồi thử lại. Chưa có gì bị xóa.",
     cleanUnusedFilesNoTabCheck: "Trang này không thể kiểm tra các thẻ khác đang mở (nó không được mở qua HTTPS hoặc localhost), nên không thể dọn dẹp tệp không sử dụng. Chưa có gì bị xóa.",
     cleanUnusedFilesBusy: "Hãy đợi cho đến khi việc lưu, cuộc trò chuyện đang chạy hoặc việc dọn dẹp tự động hoàn tất, rồi thử lại. Chưa có gì bị xóa.",
-    cleanUnusedFilesRefused: "Hiện không thể chạy dọn dẹp (dữ liệu đã lưu đang thay đổi, đang được khôi phục hoặc không đọc được). Chưa có gì bị xóa. Hãy thử lại sau, hoặc tải lại ứng dụng trước.",
+    cleanUnusedFilesRefused: "Hiện không thể chạy dọn dẹp. Hãy thử lại sau, hoặc tải lại ứng dụng trước.",
     pluginImportRow: "Nhập dữ liệu plugin",
     pluginImportSavingOff: "Trang này đang tắt tính năng lưu nên không thể nhập dữ liệu plugin.",
     pluginImportScanning: "Đang tìm dữ liệu plugin...",
@@ -5157,7 +5157,7 @@ export const languageVietnamese = {
     savingHeldMessage: (names: string, archived: boolean) =>
         `Việc lưu đang bị tạm dừng. Không thể lưu id của ${names}, nên sẽ không có gì được ghi cho đến khi sự cố này được khắc phục; các thay đổi thực hiện trong thời gian đó được giữ trong tab này nhưng sẽ bị mất nếu bạn đóng tab. ${archived ? 'Để tiếp tục lưu: với nhân vật đã lưu trữ, không thể đổi id tại đây, hãy xuất bản sao lưu rồi khôi phục (việc khôi phục sẽ sửa id từ dữ liệu đã lưu trữ); với nhân vật khác, hãy hoàn tác thay đổi mà plugin đã thực hiện với nó; hoặc xóa vĩnh viễn nhân vật' : 'Để tiếp tục lưu, hãy hoàn tác thay đổi mà plugin đã thực hiện với nó, hoặc xóa vĩnh viễn nhân vật'} (chuyển vào thùng rác, rồi xóa khỏi thùng rác; chỉ để trong thùng rác thì việc lưu không tiếp tục).`,
     savingWaitingMessage: (names: string) =>
-        `Việc lưu đang chờ ${names}: id của nó đã thay đổi trong lúc đang lưu, nên lần thử đó bị hủy bỏ và sẽ được thử lại. Sẽ không có gì được ghi cho đến khi nó ngừng thay đổi. Các thay đổi thực hiện trong thời gian đó được giữ trong tab này nhưng sẽ bị mất nếu bạn đóng tab.`,
+        `Việc lưu đang chờ ${names}: id của nó đã thay đổi trong lúc đang lưu. Sẽ không có gì được ghi cho đến khi nó ngừng thay đổi. Các thay đổi thực hiện trong thời gian đó được giữ trong tab này nhưng sẽ bị mất nếu bạn đóng tab.`,
     saveRepairedEntriesNotice: (dropped: number, filled: number) =>
         `RisuTanium đã sửa danh sách nhân vật: ${dropped > 0 ? `${dropped} mục không phải nhân vật đã bị loại bỏ` : ''}${dropped > 0 && filled > 0 ? ', và ' : ''}${filled > 0 ? `${filled} nhân vật có id bị thiếu hoặc không thể lưu đã được cấp id mới` : ''}.${dropped > 0 ? ' Có thể một plugin đã ghi các mục bị loại bỏ đó.' : ''}`,
     pluginIdlessCopyNotice: (plugin: string, names: string, more: number) =>
@@ -5216,7 +5216,7 @@ export const languageVietnamese = {
     restoreRefusedArchivedId: (name: string) =>
         `Không thể tải bản sao lưu này: nhân vật đã lưu trữ "${name}" có id không thể lưu, và dữ liệu đã lưu trữ mà nó trỏ tới không chứa id hợp lệ để sửa nó. Không có gì bị thay đổi.`,
     restoreRefusedUnsavable: (what: string) =>
-        `Không thể tải bản sao lưu này: ${what} không thể lưu nguyên trạng. Không có gì bị thay đổi.`,
+        `Không thể tải bản sao lưu này vì một số dữ liệu trong đó không thể lưu nguyên trạng. ${what} Không có gì bị thay đổi.`,
     exportIdsRepairedNotice: (recovered: number, filled: number, replaced: number, unrestorable: string) =>
         `Một số id nhân vật đã được sửa trong bản xuất này; các nhân vật trên trang không bị thay đổi. ${[
             recovered > 0 ? `${recovered} nhân vật đã lưu trữ đã được xuất với id được ghi trong dữ liệu đã lưu trữ của chúng.` : '',
@@ -5293,7 +5293,7 @@ export const languageVietnamese = {
     store2ImportReadFailed: "Một phần của bản sao lưu, hoặc một phần dữ liệu đã lưu của bạn, không đọc được nên không có gì được nhập. Dữ liệu hiện tại của bạn không bị thay đổi.",
     store2ImportRefused: "Hiện không thể dùng dữ liệu đã lưu của bạn làm nền cho việc nhập, nên không có gì được nhập. Dữ liệu hiện tại của bạn không bị thay đổi.",
     store2ImportTooNew: "Dữ liệu đã lưu của bạn được ghi bởi một phiên bản RisuTanium mới hơn, nên không có gì được nhập. Hãy cập nhật ứng dụng rồi thử lại. Dữ liệu hiện tại của bạn không bị thay đổi.",
-    store2ImportAbandoned: "Việc nhập chưa ghi xong, nên không có gì được nhập và dữ liệu hiện tại của bạn không bị thay đổi. Hãy thử lại; nếu vẫn thất bại, hãy kiểm tra thiết bị còn dung lượng trống hay không.",
+    store2ImportAbandoned: "Việc nhập chưa ghi xong, nên không có gì được nhập và dữ liệu hiện tại của bạn không bị thay đổi. Hãy thử lại.",
     store2ImportUnconfirmed: "RisuTanium không thể xác nhận bản sao lưu đã được nhập hay chưa. Dù theo cách nào, dữ liệu trước đó của bạn vẫn được giữ. Hãy tải lại trang để xem bản nào đang được dùng.",
     store2ImportNotFlushed: "Bản sao lưu đã được nhập, nhưng thiết bị chưa xác nhận đã ghi nó vào ổ đĩa. Ứng dụng sẽ tải lại ngay bây giờ và hoàn tất việc ghi khi khởi động.",
     store2ImportDone: "Bản sao lưu đã được nhập. Dữ liệu bạn có trước đó được giữ trong danh sách các phiên bản đã lưu trước đó, và sẽ bị dọn dần theo thời gian như mọi phiên bản khác. Đang làm mới ứng dụng.",
@@ -5306,7 +5306,7 @@ export const languageVietnamese = {
     rtbRestorePasswordWrong: "Mật khẩu đó không mở được bản sao lưu này. Hãy kiểm tra và thử lại. Nếu bạn chắc chắn mật khẩu đúng, tệp có thể đã bị hỏng.",
     rtbRestorePasswordUnusable: "Không thể dùng mật khẩu này: mật khẩu trống hoặc chứa ký tự không hợp lệ. Hãy nhập lại.",
     rtbRestorePasswordChecking: "Đang kiểm tra mật khẩu. Việc này có thể mất vài giây, và mỗi lần thử đều mất thời gian như vậy.",
-    rtbRestoreUnlockFailed: "Thiết bị này không thể chạy bước kiểm tra mật khẩu, nhiều khả năng vì hết bộ nhớ. Không có gì được khôi phục. Dữ liệu hiện tại của bạn không bị thay đổi.",
+    rtbRestoreUnlockFailed: "Thiết bị này không thể chạy bước kiểm tra mật khẩu. Không có gì được khôi phục. Dữ liệu hiện tại của bạn không bị thay đổi.",
     rtbRestorePasswordLabel: "Mật khẩu",
     rtbRestorePasswordShow: "Hiện mật khẩu",
     rtbRestoreDamaged: "Bản sao lưu .rtb này bị hỏng hoặc không đầy đủ nên không có gì được khôi phục. Dữ liệu hiện tại của bạn không bị thay đổi.",
@@ -6930,7 +6930,7 @@ export const languageVietnamese = {
         stoppedTitle: "Không có gì bị thay đổi",
         stoppedBody: "RisuTanium chưa mở dữ liệu của bạn. Hãy tải lại khi bạn sẵn sàng.",
         offerTitle: "Đã tìm thấy các bản sao lưu",
-        offerBody: (count: number, date: string) => `RisuTanium không tìm thấy dữ liệu đã lưu hiện tại, nhưng tìm thấy ${count === 1 ? '1 tệp sao lưu' : `${count} tệp sao lưu`} (bản mới nhất được lưu vào ${date}). Nó đã không tạo hồ sơ trống và không thay đổi gì.`,
+        offerBody: (count: number, date: string) => `RisuTanium không tìm thấy dữ liệu đã lưu hiện tại, nhưng tìm thấy ${count === 1 ? '1 tệp sao lưu' : `${count} tệp sao lưu`} (bản mới nhất được lưu vào ${date}). Nó đã không tạo hồ sơ trống.`,
         blockedTitle: "RisuTanium không thể mở dữ liệu của bạn",
         blockedDetailsHeading: "Chi tiết",
         blockedNothingChanged: "Không có gì bị thay đổi.",
@@ -6940,7 +6940,7 @@ export const languageVietnamese = {
         blockedMarkerFailed: "RisuTanium không thể ghi lại rằng nó sắp khởi động.",
         blockedExhausted: "Một tab khác hoặc một thao tác chưa hoàn tất liên tục thay đổi bộ nhớ lưu trữ của bạn.",
         blockedStanding: "Một thao tác chưa hoàn tất vẫn đang được ghi trong bộ nhớ lưu trữ của bạn. Hãy đóng các tab khác và tải lại.",
-        blockedInstall: "Việc thiết lập bộ nhớ lưu trữ mới đã bắt đầu nhưng chưa hoàn tất. Không có gì bị xóa. RisuTanium sẽ quyết định cần làm gì vào lần khởi động tiếp theo.",
+        blockedInstall: "Việc thiết lập bộ nhớ lưu trữ mới chưa được xác nhận là đã hoàn tất. Không có gì bị xóa. RisuTanium sẽ quyết định cần làm gì vào lần khởi động tiếp theo.",
         tooNewTitle: "Dữ liệu này cần một phiên bản RisuTanium mới hơn",
         tooNewBody: "Dữ liệu đã lưu của bạn được ghi bởi một phiên bản RisuTanium mới hơn phiên bản này. RisuTanium đã không mở nó và không thay đổi gì. Hãy cập nhật RisuTanium, rồi tải lại.",
         readOnlyRefusal: "RisuTanium đã mở dữ liệu của bạn ở chế độ chỉ đọc trên trang này, nên không thể thực hiện thao tác này và không có gì bị thay đổi. Dữ liệu của bạn không bị mất.",

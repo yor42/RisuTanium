@@ -4615,7 +4615,7 @@ export const languageChinese = {
     "encryptedBackupRefused": "此备份保存于 risuai.xyz，该站点会加密其完整备份，因此只有 risuai.xyz 才能恢复。此处无法读取。未导入任何内容。\n\n要迁移这些数据，请在 risuai.xyz 上使用 \"Save Partial Backup Locally (Excluding Character Assets)\"。此备份未加密，会保留包括冷存储在内的所有聊天记录，并保留角色、群组和人设的头像图片、用户头像、背景，以及文件夹和预设图片，其他图片和 VITS 文件则会被丢弃。\n\n详情请参阅迁移指南。",
     "encryptedBackupImportStopped": "此备份包含已加密的部分，导入已中止。部分图片或冷存储条目可能已被添加或替换。当前数据库未被更改。",
     "backupFileUnreadable": "无法读取备份文件，导入失败。",
-    "backupFileEndsEarly": "该文件被截断，因此可能不完整。未导入任何内容。如果您在 Android 上将其保存到了“下载”（Download）文件夹，请使用“我的文件”（My Files）将其复制，或将其移动到“文档”（Documents）文件夹，然后重试。",
+    "backupFileEndsEarly": "该文件似乎被截断或不完整。未导入任何内容。如果您在 Android 上将其保存到了“下载”（Download）文件夹，请使用“我的文件”（My Files）将其复制，或将其移动到“文档”（Documents）文件夹，然后重试。",
     "restoreCheckingOtherTabs": "正在恢复前检查此应用是否有其他已打开的标签页...",
     "restoreOtherTabRefused": "无法开始恢复。请关闭此应用的其他所有标签页后重试。",
     "restoreNoLockWarningConfirm": "您的浏览器无法在恢复前检查此应用是否已在另一个标签页中打开。如果此应用的另一个标签页处于打开状态，它可能会在下次保存时用自己更旧的数据覆盖您正在恢复的数据——即使该标签页没有任何未保存的更改也是如此。请先关闭此应用的所有其他标签页，然后再继续。仍要继续吗？",
@@ -4670,11 +4670,11 @@ export const languageChinese = {
         `此备份中有 ${count} 个项目大于 100 MiB。上游 RisuAI Node 服务器无法恢复如此大的项目，因此在那里恢复此备份时会跳过它们；本应用和其他平台则可以恢复。是否创建包含这些项目的备份？如果拒绝，将不会创建备份文件。目前尚未写入任何内容。\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 个` : ''}`,
     "backupSizesUncheckedConfirm": '无法检查此备份中资源的大小。大于 100 MiB 的项目无法由上游 RisuAI Node 服务器恢复，但这类项目可能在未被列出名称的情况下被包含进来；而达到或超过 4 GiB 的项目会使备份在中途停止。是否仍要创建备份？如果拒绝，将不会创建备份文件。目前尚未写入任何内容。',
     "backupTaskPresetsConfirm": (count: number, names: string[]) =>
-        `有 ${count} 个任务预设（含混合人设）仅保存在此设备上，而备份文件中没有存放它们的位置，因此它们将不会包含在此备份中。它们仍保留在本应用中，只是备份里没有。是否创建不含它们的备份？如果拒绝，将不会创建备份文件。目前尚未写入任何内容。\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 个` : ''}`,
+        `有 ${count} 个任务预设（含混合人设）仅保存在此设备和 .rtb 备份中，而 .bin 备份文件中没有存放它们的位置，因此它们将不会包含在此备份中。它们仍保留在本应用中，只是备份里没有。是否创建不含它们的备份？如果拒绝，将不会创建备份文件。目前尚未写入任何内容。\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 个` : ''}`,
     "backupWorkspacesConfirm": (count: number, names: string[]) =>
         `有 ${count} 个工具工作区仅保存在此设备和 .rtb 备份中，而 .bin 备份文件中没有存放它们的位置，因此它们将不会包含在此备份中。它们仍保留在本应用中，只是备份里没有。是否创建不含它们的备份？如果拒绝，将不会创建备份文件。目前尚未写入任何内容。\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 个` : ''}`,
     "backupThemePacksConfirm": (count: number, names: string[]) =>
-        `有 ${count} 个主题包仅保存在此设备上，而备份文件中没有存放它们及其文件的位置，因此它们将不会包含在此备份中。它们仍保留在本应用中，只是备份里没有。是否创建不含它们的备份？如果拒绝，将不会创建备份文件。目前尚未写入任何内容。\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 个` : ''}`,
+        `有 ${count} 个主题包仅保存在此设备和 .rtb 备份中，而 .bin 备份文件中没有存放它们及其文件的位置，因此它们将不会包含在此备份中。它们仍保留在本应用中，只是备份里没有。是否创建不含它们的备份？如果拒绝，将不会创建备份文件。目前尚未写入任何内容。\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 个` : ''}`,
     "backupConversationsConfirm": (what: string) => `.bin 备份中没有存放已保存的工具和混合对话或其限制的位置，因此此备份不会包含：${what}。它们仍保留在此设备上，.rtb 备份则会包含它们。是否创建不含它们的备份？`,
     "backupSlashCommandsConfirm": (what: string, names: string[], more: number) => `.bin 备份中没有存放自定义斜杠命令的位置，因此此备份不会包含：${what}。它们仍保留在此设备上，.rtb 备份则会包含它们。是否创建不含它们的备份？${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n……另有 ${more} 项` : ''}` : ''}`,
     "backupMcpServersConfirm": (what: string, names: string[], more: number) => `.bin 备份中没有存放 MCP 服务器或其机密值的位置，因此此备份不会包含：${what}。它们仍保留在此设备上，.rtb 备份则会包含它们。是否创建不含它们的备份？${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n……另有 ${more} 项` : ''}` : ''}`,
@@ -5051,7 +5051,7 @@ export const languageChinese = {
     "cleanUnusedFilesOtherTab": "本应用的另一个标签页处于打开状态。请关闭本应用的所有其他标签页，然后重试。未删除任何内容。",
     "cleanUnusedFilesNoTabCheck": "此页面无法检查其他已打开的标签页（它不是通过 HTTPS 或 localhost 打开的），因此无法清理未使用的文件。未删除任何内容。",
     "cleanUnusedFilesBusy": "请等待保存、正在运行的聊天或自动清理完成后再重试。未删除任何内容。",
-    "cleanUnusedFilesRefused": "目前无法执行清理（已保存的数据正在更改、正在还原或无法读取）。未删除任何内容。请稍后再试，或先重新加载应用。",
+    "cleanUnusedFilesRefused": "目前无法执行清理。请稍后再试，或先重新加载应用。",
     "pluginImportRow": "导入插件数据",
     "pluginImportSavingOff": "此页面已关闭保存，无法导入插件数据。",
     "pluginImportScanning": "正在查找插件数据...",
@@ -5158,7 +5158,7 @@ export const languageChinese = {
     "savingHeldMessage": (names: string, archived: boolean) =>
         `保存已暂停。${names} 的 ID 无法保存，因此在问题解决之前不会写入任何内容；在此期间所做的更改会保留在此标签页中，但关闭标签页后将丢失。${archived ? '要恢复保存：已归档的角色无法在此处更改 ID，请导出备份并还原（还原时会根据已归档的数据修复该 ID）；其他角色请撤销插件对它所做的更改；或者永久删除该角色' : '要恢复保存，请撤销插件对它所做的更改，或永久删除该角色'}（先移入垃圾桶，再从垃圾桶中删除；仅放在垃圾桶中不会恢复保存）。`,
     "savingWaitingMessage": (names: string) =>
-        `保存正在等待 ${names}：它的 ID 在保存过程中发生了变化，因此该次尝试已被丢弃并将重试。在它停止变化之前不会写入任何内容。在此期间所做的更改会保留在此标签页中，但关闭标签页后将丢失。`,
+        `保存正在等待 ${names}：它的 ID 在保存过程中发生了变化。在它停止变化之前不会写入任何内容。在此期间所做的更改会保留在此标签页中，但关闭标签页后将丢失。`,
     "saveRepairedEntriesNotice": (dropped: number, filled: number) =>
         `RisuTanium 已修复角色列表：${dropped > 0 ? `${dropped} 个不是角色的条目已被排除` : ''}${dropped > 0 && filled > 0 ? '，并且' : ''}${filled > 0 ? `${filled} 个 ID 缺失或无法保存的角色已分配了新的 ID` : ''}。${dropped > 0 ? '被排除的条目可能是插件写入的。' : ''}`,
     "pluginIdlessCopyNotice": (plugin: string, names: string, more: number) =>
@@ -5217,7 +5217,7 @@ export const languageChinese = {
     "restoreRefusedArchivedId": (name: string) =>
         `无法加载此备份：已归档的角色“${name}”的 ID 无法保存，且它所指向的已归档数据中也没有可用于修复的有效 ID。未更改任何内容。`,
     "restoreRefusedUnsavable": (what: string) =>
-        `无法加载此备份：${what} 无法按现状保存。未更改任何内容。`,
+        `无法加载此备份，因为其中部分数据无法按现状保存。${what} 未更改任何内容。`,
     "exportIdsRepairedNotice": (recovered: number, filled: number, replaced: number, unrestorable: string) =>
         `此导出中的部分角色 ID 已被修复；页面上的角色没有更改。${[
             recovered > 0 ? `${recovered} 个已归档的角色已使用其已归档数据中记录的 ID 导出。` : '',
@@ -5294,7 +5294,7 @@ export const languageChinese = {
     "store2ImportReadFailed": "备份的一部分或您已保存数据的一部分无法读取，因此没有导入任何内容。您当前的数据没有更改。",
     "store2ImportRefused": "您已保存的数据目前无法作为导入的基础，因此没有导入任何内容。您当前的数据没有更改。",
     "store2ImportTooNew": "您已保存的数据由更新版本的 RisuTanium 写入，因此没有导入任何内容。请更新应用后重试。您当前的数据没有更改。",
-    "store2ImportAbandoned": "导入未能完成写入，因此没有导入任何内容，您当前的数据也没有更改。请重试；如果持续失败，请检查设备是否有可用空间。",
+    "store2ImportAbandoned": "导入未能完成写入，因此没有导入任何内容，您当前的数据也没有更改。请重试。",
     "store2ImportUnconfirmed": "RisuTanium 无法确认备份是否已导入。无论哪种情况，您之前的数据都会保留。请重新加载页面，查看正在使用的是哪一份。",
     "store2ImportNotFlushed": "备份已导入，但设备未确认已将其写入磁盘。应用现在会重新加载，并在启动时完成写入。",
     "store2ImportDone": "备份已导入。您之前的数据保留在更早保存的版本列表中，并会像其他版本一样随时间被清理。正在刷新应用。",
@@ -5307,7 +5307,7 @@ export const languageChinese = {
     "rtbRestorePasswordWrong": "此密码无法打开此备份。请检查后重试。如果确定密码无误，则文件可能已损坏。",
     "rtbRestorePasswordUnusable": "无法使用此密码：密码为空或包含无效的字符。请重新输入。",
     "rtbRestorePasswordChecking": "正在检查密码。这可能需要几秒钟，每次尝试都需要同样长的时间。",
-    "rtbRestoreUnlockFailed": "此设备无法运行密码检查，很可能是因为内存不足。未恢复任何内容。您当前的数据没有更改。",
+    "rtbRestoreUnlockFailed": "此设备无法运行密码检查。未恢复任何内容。您当前的数据没有更改。",
     "rtbRestorePasswordLabel": "密码",
     "rtbRestorePasswordShow": "显示密码",
     "rtbRestoreDamaged": "此 .rtb 备份已损坏或不完整，因此未恢复任何内容。您当前的数据没有更改。",
@@ -6931,7 +6931,7 @@ export const languageChinese = {
         "stoppedTitle": "未更改任何内容",
         "stoppedBody": "RisuTanium 没有打开您的数据。准备好后请重新加载。",
         "offerTitle": "已找到备份",
-        "offerBody": (count: number, date: string) => `RisuTanium 没有找到当前已保存的数据，但找到了${count === 1 ? '1 个备份文件' : `${count} 个备份文件`}（最新的保存于 ${date}）。它没有创建空的用户资料，也没有更改任何内容。`,
+        "offerBody": (count: number, date: string) => `RisuTanium 没有找到当前已保存的数据，但找到了${count === 1 ? '1 个备份文件' : `${count} 个备份文件`}（最新的保存于 ${date}）。它没有创建空的用户资料。`,
         "blockedTitle": "RisuTanium 无法打开您的数据",
         "blockedDetailsHeading": "详情",
         "blockedNothingChanged": "未更改任何内容。",
@@ -6941,7 +6941,7 @@ export const languageChinese = {
         "blockedMarkerFailed": "RisuTanium 无法记录它即将启动。",
         "blockedExhausted": "另一个标签页或一项未完成的操作一直在更改您的存储。",
         "blockedStanding": "您的存储中仍记录着一项未完成的操作。请关闭其他标签页并重新加载。",
-        "blockedInstall": "新存储的设置已开始但未完成。没有任何内容被删除。RisuTanium 会在下次启动时决定如何处理。",
+        "blockedInstall": "新存储的设置未确认完成。没有任何内容被删除。RisuTanium 会在下次启动时决定如何处理。",
         "tooNewTitle": "此数据需要更新版本的 RisuTanium",
         "tooNewBody": "您已保存的数据由比当前版本更新的 RisuTanium 写入。RisuTanium 没有打开它，也没有更改任何内容。请更新 RisuTanium，然后重新加载。",
         "readOnlyRefusal": "RisuTanium 在此页面上以只读方式打开了您的数据，因此无法执行此操作，也没有更改任何内容。您的数据没有丢失。",
