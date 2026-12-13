@@ -470,3 +470,16 @@ Source trace only (no app run, device or native-speaker pass). 26 keys: group 3 
 | The other 21 keys of groups 3 and 4 | Retained | Each carries a distinct reachable case, unchanged-data statement or security fact. |
 
 Open, not edited: `studioEmptyKind` ("Nothing here yet") is one key for a tree detail, a kind paragraph and an unnamed script's item name; "Empty" would fit all three (maintainer call). `help.sayNothing` repeats its label. `exportLargeAssetNeedsCharx` tells a module export to "Export as CharX", which the module list does not offer (needs a caller branch or new key, outside a copy pass). The rollback branch of `studioTgCarryUndoRefused` was not verified.
+
+## Repeated-wording groups 5 and 6 result (2026-12-13, branch claude/langaudit-a)
+
+Source trace only (no app run, device or native-speaker pass). 26 keys: group 5 (Studio lore copy/paste/replace, portrait, history, module own ID, asset file and paste) and group 6 (asset finish, emotion hint, lorebook paste rules, CBS stray macro, ChroMemory outcomes).
+
+| Key | Disposition | Reason |
+|---|---|---|
+| `studioLorePasteNone` | Edited in 8 locales | One key serves paste and import-from-character; "pasted" was wrong after an import where every item was skipped. |
+| `studioModuleOwnIdRefused` | Edited in 8 locales | Covered two causes (module code failed to load, list changed) but named only the second and its remedy. Now states the common outcome and "Try again". |
+| `chroMemoryLoreOutcomeNothingFit` | Edited in 8 locales | "Nothing fit the limit" also shows when candidates were excluded (duplicate, linked, empty text); now says none could be added. |
+| The other 23 keys | Retained | Distinct reachable cases or unchanged-data statements. |
+
+Open, not edited: `studioAssetFileUnchecked` keeps "so nothing was changed" (dropping it would lose the unchanged-data statement) and its `targetChanged` branch is shown as a file-check failure by callers other than the undo toast (caller change, outside a copy pass); `studioAssetPasteRefused` fallback reachability unconfirmed; optional shorter forms for `studioLoreReplaceUnavailable`, `studioPortraitStoreFail`, `studioLoreCopyNone`, `studioLoreReplaceNone`; `chroMemoryOutcomeNothing` is one key for chat and lore and can mean "found but did not fit" (needs a separate key or branch); `chroMemoryOutcomeEmpty` flagged; `studioLorePasteRestricted` still says "Nothing was pasted." for the private-character case, which is a paste and stays correct; lore 'no-candidates' ("No unmatched lorebook entries to search") can show when candidates existed but none matched (lead for a later pass).
