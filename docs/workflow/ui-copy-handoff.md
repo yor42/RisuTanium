@@ -25,6 +25,8 @@ The search sampled static text and function results with 0, 1, 2 and 12345 where
 
 ## Open questions from the two passes
 
+Dispositions of the backup, save, restore, store2, theme-pack and cleanup wording leads are in [the backup dispositions](ui-copy-coverage-backup-open.md).
+
 These 17 paths account for 115 open pairs. Use the per-locale cells to determine scope. Preserve uncertainty until the behavior or product decision is settled.
 
 | Key or group | What to verify before changing it |
