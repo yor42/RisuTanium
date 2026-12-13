@@ -242,7 +242,7 @@ describe('deleting (T15, T31)', () => {
         byId<HTMLButtonElement>(rowOf(root, 'title a'), 'history-delete').click()
         await vi.waitFor(() => expect(h.confirm).toHaveBeenCalledTimes(1))
         expect(h.confirm.mock.calls[0][0]).toBe(language.utility.history.deleteConfirm('title a'))
-        expect(h.confirm.mock.calls[0][0]).toContain('older backup files keep a copy')
+        expect(h.confirm.mock.calls[0][0]).toContain('Backup files you already made are not changed')
         await new Promise((resolve) => setTimeout(resolve, 0))
         expect(db().utilityConversations).toHaveLength(2)
 
@@ -260,7 +260,7 @@ describe('deleting (T15, T31)', () => {
         await vi.waitFor(() => expect(h.confirm).toHaveBeenCalledTimes(1))
         const message = h.confirm.mock.calls[0][0]
         expect(message).toContain('2 saved conversations')
-        expect(message).toContain('older backup files keep a copy')
+        expect(message).toContain('Backup files you made earlier are not changed')
         expect(message).toContain(language.utility.history.deleteAllLeavesUnreadable.trim())
 
         await vi.waitFor(() => expect(db().utilityConversations).toHaveLength(1))

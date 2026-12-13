@@ -1,6 +1,6 @@
 /**
- * #1266 S2: the English conversation strings (T34). A confirm that removes a saved conversation says older backup files
- * keep a copy; the footer names the unreadable count; no conversation string uses the word "empty"; the device-only
+ * #1266 S2: the English conversation strings (T34). A confirm that removes a saved conversation says backup files already made are not
+ * changed; the footer names the unreadable count; no conversation string uses the word "empty"; the device-only
  * notes name the .rtb backup. (G) = guard for a new rule: it fails when a scratch mutant removes the rule, but it is not
  * a reproducer of an old defect.
  */
@@ -49,9 +49,9 @@ const KEYS: Array<[string, Leaf | object]> = [
 
 describe('English conversation strings (T34)', () => {
     test('(G) the delete confirms carry the backup sentence', () => {
-        expect(utility.history.deleteConfirm('Plan')).toBe('Delete "Plan"? It is removed from this device\'s history; older backup files keep a copy.')
+        expect(utility.history.deleteConfirm('Plan')).toBe('Delete "Plan"? It is removed from this device\'s history. Backup files you already made are not changed.')
         expect(utility.history.deleteAllConfirm(3)).toContain('3 saved conversations')
-        expect(utility.history.deleteAllConfirm(3)).toContain('older backup files keep a copy')
+        expect(utility.history.deleteAllConfirm(3)).toContain('Backup files you made earlier are not changed')
         expect(utility.history.deleteAllLeavesUnreadable).toContain('could not be read')
         expect(utility.history.stopsReply.trim()).toBe('This stops the reply in progress.')
     })

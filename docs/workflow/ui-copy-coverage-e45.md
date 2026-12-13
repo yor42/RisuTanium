@@ -100,6 +100,8 @@ German: the file is dominantly Sie (heuristic word-marker count per line of de.t
 
 Not applied. Each needs a behavior or product answer, a decision that an English change would settle, or belongs to a class outside this round (the proposed text, where there is one, is in the key report).
 
+Follow-up (2026-12-13): after this page was written the maintainer approved the pending fix. `help.defaultVariables` is applied in [the follow-up page](ui-copy-coverage-b2.md). The row below is the state of this page when it was written.
+
 | Key | Locale | Reason |
 |---|---|---|
 | `help.defaultVariables` | es | Outside this round: help.* is class E7. The key entered E4 only because defaultVariables contains "aria". Proposed for the E7 pass: es term consistency (template -> plantilla del prompt); the propose... |
