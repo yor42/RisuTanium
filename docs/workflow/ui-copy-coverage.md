@@ -458,3 +458,15 @@ Source trace only (no app run, device or native-speaker pass). Keys: the six `er
 | `help.coldstorage`, `slashNoticeNothingToRebuild` | Retained | Outcome statements; the toast names both possible conditions because one boolean cannot tell them apart. |
 
 Observations for follow-up (not fixable by wording): the Failed string also covers the ambiguous case (several characters share the chaId) with a stronger "may be permanently lost" than the app knows; five hardcoded `'unreadable'` catch sites (`GridCatalog.svelte`, `homeStudio.svelte.ts`, `characterPick.ts`, `playgroundChat.ts`) show "Nothing was changed" for an unverified thrown error.
+
+## Repeated-wording groups 3 and 4 result (2026-12-13, branch claude/langaudit-a)
+
+Source trace only (no app run, device or native-speaker pass). 26 keys: group 3 (data-format hint, leave-out, "say nothing" settings, charx and Realm size limits, CAI import, plugin settings file) and group 4 (private-network warning, home and Studio empty states, lore tester, toggle carry).
+
+| Key | Disposition | Reason |
+|---|---|---|
+| `pluginSettingsFile.nothingChanged` | Edited in 8 locales | "Already has the values" is not known: skipped keys (undeclared, hidden, wrong type, blank over an existing value) and keys that changed while the dialog was open also end here. Now states the common outcome. |
+| `studioTgCarryAskOptionsLate`, `studioTgCarryAskOptionsLateRenamed` | Edited in 8 locales | "Nothing is changed" read as the outcome of the whole question while Yes still carries the other lines. Now scoped to this key's saved values. |
+| The other 21 keys of groups 3 and 4 | Retained | Each carries a distinct reachable case, unchanged-data statement or security fact. |
+
+Open, not edited: `studioEmptyKind` ("Nothing here yet") is one key for a tree detail, a kind paragraph and an unnamed script's item name; "Empty" would fit all three (maintainer call). `help.sayNothing` repeats its label. `exportLargeAssetNeedsCharx` tells a module export to "Export as CharX", which the module list does not offer (needs a caller branch or new key, outside a copy pass). The rollback branch of `studioTgCarryUndoRefused` was not verified.
