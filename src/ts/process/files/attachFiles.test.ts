@@ -71,7 +71,7 @@ describe('attachPlanned and the summary', () => {
         reportSkipped(all)
         expect(posted).toHaveLength(1)
         expect(posted[0].kind).toBe('warning')
-        expect(posted[0].text).toBe('Not attached: x.zip (unsupported type), big.mp4 (over 1024 MB), bad.mp3 (Not enough space for bad.mp3.). Supported types: JPG, JPEG, PNG, WEBP, GIF, AVIF, WAV, MP3, OGG, FLAC, MP4, WEBM, PO, TXT.')
+        expect(posted[0].text).toBe('Not attached: x.zip (unsupported type), big.mp4 (over 1073 MB), bad.mp3 (Not enough space for bad.mp3.). Supported types: JPG, JPEG, PNG, WEBP, GIF, AVIF, WAV, MP3, OGG, FLAC, MP4, WEBM, PO, TXT.')
     })
 
     test('no toast when nothing was skipped; no type list unless a type was refused', () => {

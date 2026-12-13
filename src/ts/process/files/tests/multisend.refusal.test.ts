@@ -51,12 +51,12 @@ afterEach(() => {
 })
 
 describe('an audio or video file over the attachment limit', () => {
-    test('shows the file name and the limit in MiB, and attaches nothing', async () => {
+    test('shows the file name and the limit in decimal MB, and attaches nothing', async () => {
         vi.mocked(postInlayAsset).mockResolvedValue({ refused: 'too-large', name: 'clip.mp4', limit: 200 * 1024 * 1024 })
         const results = await postChatFile({ name: 'clip.mp4', data: new Uint8Array(1) })
         expect(results).toEqual([])
         expect(alertError).toHaveBeenCalledTimes(1)
-        expect(alertError).toHaveBeenCalledWith(language.inlayFileTooLarge.replace('{name}', 'clip.mp4').replace('{size}', '200'))
+        expect(alertError).toHaveBeenCalledWith(language.inlayFileTooLarge.replace('{name}', 'clip.mp4').replace('{size}', '209'))
         expect(vi.mocked(alertError).mock.calls[0][0]).toContain('clip.mp4')
     })
 

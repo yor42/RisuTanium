@@ -1,3 +1,4 @@
+import { limitInMegabytes } from 'src/lang/formatByteLimit'
 /**
  * CharX and jpg-charx import through `importCharacterProcess` and `downloadRisuHub` in `src/ts/characterCards.ts`,
  * and the failure labelling of `CharXImporter` in `src/ts/process/processzip.ts`.
@@ -1069,7 +1070,7 @@ describe('hasZipEndRecord', () => {
 // ---------------------------------------------------------------------------------------------
 
 const MIB = 1024 * 1024
-const sizeMessage = (name: string, limitMiB: number) => language.cardFileEntryTooLarge(name, limitMiB)
+const sizeMessage = (name: string, limitMiB: number) => language.cardFileEntryTooLarge(name, limitInMegabytes(limitMiB * MIB))
 
 /** Zero-filled (so it compresses to almost nothing) bytes that start with a 4-character tag. */
 function zeros(n: number, tag = 'ZERO'): Uint8Array {

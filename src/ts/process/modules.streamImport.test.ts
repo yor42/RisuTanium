@@ -258,7 +258,7 @@ describe('regression reproducers', () => {
         expect(lastCard?.failure?.detail).toMatch(new RegExp(`"${assetName(1)}".*larger than the 2 MB limit`))
     })
 
-    test('on the Node server a record over the 100 MB write limit is refused naming the limit before anything is saved', async () => {
+    test('on the Node server a record over the 100 MiB write limit is refused naming the limit before anything is saved', async () => {
         h.node = true
         selectStoreKind('node')
         //The second record declares 100 MiB + 1 and holds almost nothing; the limit is judged from the header alone.
@@ -269,7 +269,7 @@ describe('regression reproducers', () => {
         expect(h.saves).toEqual([])
         expect(h.modules).toEqual([])
         expect(h.log).toEqual([])
-        expect(lastCard?.failure?.detail).toMatch(new RegExp(`"${assetName(1)}".*larger than the 100 MB limit`))
+        expect(lastCard?.failure?.detail).toMatch(new RegExp(`"${assetName(1)}".*larger than the 104 MB limit`))
     })
 
     test('a .charx picked in Settings > Modules reaches the card importer as the picked File, not as one buffer', async () => {

@@ -1,12 +1,11 @@
 import { language } from 'src/lang'
+import { limitInMegabytes } from 'src/lang/formatByteLimit'
 import { alertError } from '../alert'
 
 /**
  * The size rule for a file the user picks as an asset. This module imports the alert module (it shows the refusal),
  * but no store code: the limit is passed in, read from the page's store by `pickedAssetLimitBytes` in globalApi.
  */
-
-const BYTES_PER_MIB = 1024 * 1024
 
 /**
  * A picked file is larger than the page's asset limit. The message is the translated notice, so an error that escapes to
@@ -24,9 +23,9 @@ export class AssetTooLargeError extends Error {
     }
 }
 
-/** The notice for files refused by the limit; the limit is shown in whole MB. */
+/** The notice for files refused by the limit; the limit is shown in whole decimal MB. */
 export function assetTooLargeMessage(fileNames: readonly string[], limitBytes: number): string {
-    return language.assetFilesTooLargeForLimit([...fileNames], Math.floor(limitBytes / BYTES_PER_MIB))
+    return language.assetFilesTooLargeForLimit([...fileNames], limitInMegabytes(limitBytes))
 }
 
 /**

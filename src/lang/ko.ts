@@ -1,4 +1,4 @@
-import { formatByteLimit } from './formatByteLimit'
+import { formatByteLimit, limitInMegabytes } from './formatByteLimit'
 
 export const languageKorean = {
     chatShellBack: "뒤로",
@@ -45,6 +45,7 @@ export const languageKorean = {
     classicChatUnavailable: "이 채팅을 표시할 수 없습니다. 목록에서 캐릭터를 선택하세요.",
     chatShellJumpLatest: "최신 메시지로",
     chatShellNewCount: (count: number) => `새 메시지 ${count}`,
+    chatShellJumpLatestWithNew: (jump: string, newCount: string) => `${jump}, ${newCount}`,
     chatShellJumpSheet: "이동",
     chatShellJumpFirst: "처음으로",
     chatShellJumpNewest: "최신으로",
@@ -4631,9 +4632,9 @@ export const languageKorean = {
         `복원되지 않았습니다. 백업은 한 번에 하나만 복원할 수 있습니다. 복원이 끝난 뒤에 다시 여세요.\n\n${names.join('\n')}`,
     "backupFileChangedWhileReading": "백업 파일을 읽는 도중 파일이 변경되어 복원을 중단했습니다. 일부 이미지나 콜드 스토리지 항목이 이미 추가되었거나 교체되었을 수 있습니다. 현재 데이터베이스는 변경되지 않았습니다.",
     "restoreOversizedAssetsConfirm": (count: number, names: string[], limitBytes: number) =>
-        `이 백업의 에셋 파일 ${count}개가 이 서버가 에셋 하나당 받을 수 있는 ${Math.floor(limitBytes / (1024 * 1024))} MB보다 커서 여기에서는 복원할 수 없습니다. 이 파일을 사용하는 캐릭터에서는 해당 항목이 누락된 것으로 표시됩니다. 이 파일들을 제외하고 계속하시겠습니까?\n\n${names.join('\n')}${count > names.length ? `\n...외 ${count - names.length}개` : ''}`,
+        `이 백업의 에셋 파일 ${count}개가 이 서버가 에셋 하나당 받을 수 있는 ${limitInMegabytes(limitBytes)} MB보다 커서 여기에서는 복원할 수 없습니다. 이 파일을 사용하는 캐릭터에서는 해당 항목이 누락된 것으로 표시됩니다. 이 파일들을 제외하고 계속하시겠습니까?\n\n${names.join('\n')}${count > names.length ? `\n...외 ${count - names.length}개` : ''}`,
     "restoreAssetsSkippedTooLarge": (count: number, names: string[], limitBytes: number) =>
-        `백업을 복원했지만, 이 서버가 에셋 하나당 받을 수 있는 ${Math.floor(limitBytes / (1024 * 1024))} MB보다 큰 에셋 파일 ${count}개는 복원되지 않았습니다. 이 파일을 사용하는 캐릭터에서는 해당 항목이 누락된 것으로 표시됩니다. 건너뛴 파일:\n\n${names.join('\n')}${count > names.length ? `\n...외 ${count - names.length}개` : ''}`,
+        `백업을 복원했지만, 이 서버가 에셋 하나당 받을 수 있는 ${limitInMegabytes(limitBytes)} MB보다 큰 에셋 파일 ${count}개는 복원되지 않았습니다. 이 파일을 사용하는 캐릭터에서는 해당 항목이 누락된 것으로 표시됩니다. 건너뛴 파일:\n\n${names.join('\n')}${count > names.length ? `\n...외 ${count - names.length}개` : ''}`,
     "restoreAssetRefusedTooLarge": (name: string) =>
         `서버 또는 서버 앞단의 프록시가 에셋 "${name}"이(가) 너무 크다며 거부하여 복원을 중단했습니다. 일부 이미지나 콜드 스토리지 항목이 이미 추가되었거나 교체되었을 수 있습니다. 현재 데이터베이스는 변경되지 않았습니다.`,
     "restoreAssetUploadStopped": (name: string) =>
@@ -4651,12 +4652,12 @@ export const languageKorean = {
     "restoreInlaysDeviceFull": (count: number, names: string[]) =>
         `백업을 복원했지만, 기기 저장 공간이 가득 차서 인레이(채팅 이미지, 영상, 오디오, 서명) ${count}개는 복원되지 않았습니다. 이 인레이를 사용하는 채팅에서는 해당 항목이 누락된 것으로 표시됩니다. 이 기기에서 공간을 확보한 뒤 백업을 다시 복원하면 되살릴 수 있습니다. 건너뛴 항목:\n\n${names.join('\n')}${count > names.length ? `\n...외 ${count - names.length}개` : ''}`,
     "restoreInlaysTooLarge": (count: number, names: string[], limitBytes: number) =>
-        `백업을 복원했지만, 이 페이지가 저장할 수 있는 ${Math.floor(limitBytes / (1024 * 1024))} MB보다 큰 인레이(채팅 이미지, 영상, 오디오, 서명) ${count}개는 복원되지 않았습니다. 이 인레이를 사용하는 채팅에서는 해당 항목이 누락된 것으로 표시됩니다. 건너뛴 항목:\n\n${names.join('\n')}${count > names.length ? `\n...외 ${count - names.length}개` : ''}`,
+        `백업을 복원했지만, 이 페이지가 저장할 수 있는 ${limitInMegabytes(limitBytes)} MB보다 큰 인레이(채팅 이미지, 영상, 오디오, 서명) ${count}개는 복원되지 않았습니다. 이 인레이를 사용하는 채팅에서는 해당 항목이 누락된 것으로 표시됩니다. 건너뛴 항목:\n\n${names.join('\n')}${count > names.length ? `\n...외 ${count - names.length}개` : ''}`,
     "backupInlaysOldStoreUnlisted": "이 브라우저의 이전 인레이 저장소를 읽을 수 없어, 그곳에만 있는 인레이는 백업에 포함되지 않았습니다.",
     "restoreOversizedInlaysConfirm": (count: number, names: string[], limitBytes: number) =>
-        `이 백업에는 이 서버가 인레이 하나당 받을 수 있는 ${Math.floor(limitBytes / (1024 * 1024))} MB보다 큰 인레이(채팅 이미지, 영상, 오디오, 서명) ${count}개가 있어 여기서는 복원할 수 없습니다. 이 인레이를 사용하는 채팅에서는 해당 항목이 누락된 것으로 표시됩니다. 이 항목들을 제외하고 계속하시겠습니까?\n\n${names.join('\n')}${count > names.length ? `\n...외 ${count - names.length}개` : ''}`,
+        `이 백업에는 이 서버가 인레이 하나당 받을 수 있는 ${limitInMegabytes(limitBytes)} MB보다 큰 인레이(채팅 이미지, 영상, 오디오, 서명) ${count}개가 있어 여기서는 복원할 수 없습니다. 이 인레이를 사용하는 채팅에서는 해당 항목이 누락된 것으로 표시됩니다. 이 항목들을 제외하고 계속하시겠습니까?\n\n${names.join('\n')}${count > names.length ? `\n...외 ${count - names.length}개` : ''}`,
     "restoreOversizedWithInlaysConfirm": (assetCount: number, assetNames: string[], inlayCount: number, inlayNames: string[], limitBytes: number) =>
-        `이 백업에는 이 서버가 에셋 또는 인레이 하나당 받을 수 있는 ${Math.floor(limitBytes / (1024 * 1024))} MB보다 큰 에셋 파일 ${assetCount}개와 인레이(채팅 이미지, 영상, 오디오, 서명) ${inlayCount}개가 있어 여기서는 복원할 수 없습니다. 이 항목을 사용하는 캐릭터나 채팅에서는 해당 항목이 누락된 것으로 표시됩니다. 이 항목들을 제외하고 계속하시겠습니까?\n\n에셋 파일:\n${assetNames.join('\n')}${assetCount > assetNames.length ? `\n...외 ${assetCount - assetNames.length}개` : ''}\n\n인레이:\n${inlayNames.join('\n')}${inlayCount > inlayNames.length ? `\n...외 ${inlayCount - inlayNames.length}개` : ''}`,
+        `이 백업에는 이 서버가 에셋 또는 인레이 하나당 받을 수 있는 ${limitInMegabytes(limitBytes)} MB보다 큰 에셋 파일 ${assetCount}개와 인레이(채팅 이미지, 영상, 오디오, 서명) ${inlayCount}개가 있어 여기서는 복원할 수 없습니다. 이 항목을 사용하는 캐릭터나 채팅에서는 해당 항목이 누락된 것으로 표시됩니다. 이 항목들을 제외하고 계속하시겠습니까?\n\n에셋 파일:\n${assetNames.join('\n')}${assetCount > assetNames.length ? `\n...외 ${assetCount - assetNames.length}개` : ''}\n\n인레이:\n${inlayNames.join('\n')}${inlayCount > inlayNames.length ? `\n...외 ${inlayCount - inlayNames.length}개` : ''}`,
     "backupFailedFileDeleted": (asset: string | null) =>
         `${asset === null ? '백업에 실패했습니다.' : `${asset}이(가) 저장되는 동안 변경되었거나 읽을 수 없어 백업이 중단되었습니다.`} 백업 파일이 불완전하여 삭제했습니다. 백업을 다시 실행하세요.`,
     "backupFailedFileKept": (asset: string | null) =>
@@ -5342,27 +5343,27 @@ export const languageKorean = {
     backupFileNotRecognized: "이 파일은 이 앱에서 복원할 수 있는 백업(업스트림 RisuAI .bin 또는 RisuTanium .rtb 백업)이 아니거나, 끝부분이 잘려 있습니다. 아무것도 복원되지 않았습니다. 현재 데이터는 변경되지 않았습니다.",
     backupAndFiles: "백업 & 파일",
     cardFileIncomplete: "이 카드 파일이 불완전하거나 손상되어 임포트하지 않았습니다.",
-    cardFileEntryTooLarge: (fileName: string, limitMiB: number) => `이 카드 안의 "${fileName}" 파일이 ${limitMiB} MB 제한보다 커서 카드를 임포트하지 않았습니다.`,
+    cardFileEntryTooLarge: (fileName: string, limitMB: number) => `이 카드 안의 "${fileName}" 파일이 ${limitMB} MB 제한보다 커서 카드를 임포트하지 않았습니다.`,
     cardFileChanged: "임포트하는 동안 카드 파일이 변경되었거나 읽을 수 없어 임포트하지 않았습니다. 다시 임포트해 보세요.",
     cardFileUnsafeLayout: "이 파일은 내용 일부를 이 앱이 안전하게 읽을 수 없는 방식으로 저장하고 있어 아무것도 임포트하지 않았습니다. 다른 도구로 zip 파일로 다시 저장한 후 다시 시도해 보세요.",
     byafUnsupportedVersion: "이 Backyard 아카이브는 이 앱에서 읽을 수 없는 형식 버전을 사용하므로 임포트하지 않았습니다.",
     byafSeveralCharacters: "이 Backyard 아카이브에는 캐릭터가 둘 이상 들어 있어 이 앱에서 임포트할 수 없으므로 임포트하지 않았습니다.",
-    cardImageTooLarge: (limitMiB: number) => `이 카드의 이미지가 ${limitMiB} MB 제한보다 커서 카드를 임포트하지 않았습니다.`,
-    assetFilesTooLargeForLimit: (fileNames: string[], limitMiB: number) => {
+    cardImageTooLarge: (limitMB: number) => `이 카드의 이미지가 ${limitMB} MB 제한보다 커서 카드를 임포트하지 않았습니다.`,
+    assetFilesTooLargeForLimit: (fileNames: string[], limitMB: number) => {
         const quoted = fileNames.slice(0, 20).map((name) => `"${name}"`)
         const more = fileNames.length - quoted.length
         if (fileNames.length === 1) {
-            return `${quoted[0]} 파일이 ${limitMiB} MB 제한보다 커서 추가하지 않았습니다.`
+            return `${quoted[0]} 파일이 ${limitMB} MB 제한보다 커서 추가하지 않았습니다.`
         }
         const list = more > 0
             ? `${quoted.join(', ')} 외 ${more}개`
             : `${quoted.slice(0, -1).join(', ')} 및 ${quoted[quoted.length - 1]}`
-        return `${list} 파일이 ${limitMiB} MB 제한보다 커서 추가하지 않았습니다.`
+        return `${list} 파일이 ${limitMB} MB 제한보다 커서 추가하지 않았습니다.`
     },
     assetSaveStorageFull: (fileName: string) => `브라우저 저장 공간이 가득 차서 "${fileName}" 파일을 저장하지 못했습니다. 아무것도 저장되지 않았으며 기존 데이터는 그대로입니다. 공간을 확보한 뒤(오래된 채팅, 캐릭터 또는 백업 삭제) 다시 시도하세요.`,
     assetSaveDeviceStorageFull: (fileName: string) => `기기 저장 공간이 가득 차서 "${fileName}" 파일을 저장하지 못했습니다. 아무것도 저장되지 않았으며 기존 데이터는 그대로입니다. 이 기기에서 공간을 확보한 뒤(예: 오래된 채팅, 캐릭터 또는 백업이나 다른 파일 삭제) 다시 시도하세요.`,
     moduleFileIncomplete: "이 모듈 파일이 불완전하거나 손상되어 임포트하지 않았습니다.",
-    moduleAssetTooLarge: (assetName: string, limitMiB: number) => `이 모듈 안의 에셋 "${assetName}"이(가) ${limitMiB} MB 제한보다 커서 모듈을 임포트하지 않았습니다.`,
+    moduleAssetTooLarge: (assetName: string, limitMB: number) => `이 모듈 안의 에셋 "${assetName}"이(가) ${limitMB} MB 제한보다 커서 모듈을 임포트하지 않았습니다.`,
     moduleFileChanged: "임포트하는 동안 모듈 파일이 변경되었거나 읽을 수 없어 임포트하지 않았습니다. 다시 임포트해 보세요.",
     importFilesNotImported: (notImported: number, total: number, details: string) => `임포트하지 못한 파일 (${total}개 중 ${notImported}개):\n${details}`,
     importUnsupportedFile: "이 파일 형식은 임포트할 수 없습니다.",

@@ -1,4 +1,5 @@
 import { language } from 'src/lang'
+import { limitInMegabytes } from 'src/lang/formatByteLimit'
 import { RISU_APP_INTERNAL_DRAG_TYPE } from '../../dragTypes'
 import { postToast } from '../../toast/toastHost.svelte'
 
@@ -105,7 +106,7 @@ export async function attachPlanned(
 
 function reasonText(entry: SkippedFile): string {
     if (entry.reason === 'type') return language.chatShellAttachReasonType
-    if (entry.reason === 'size') return language.chatShellAttachReasonSize(Math.floor(entry.limitBytes / (1024 * 1024)).toString())
+    if (entry.reason === 'size') return language.chatShellAttachReasonSize(limitInMegabytes(entry.limitBytes).toString())
     return entry.detail ?? language.chatShellAttachReasonFailed
 }
 

@@ -308,7 +308,7 @@ describe('hash job: unreadable files', () => {
 })
 
 describe('hash job: progress, cancel and the session cache', () => {
-    test('progress reports megabytes done of megabytes total and a file count', async () => {
+    test('progress reports decimal megabytes done of megabytes total and a file count', async () => {
         const events: HashProgress[] = []
         const items: HashItem[] = [
             { path: 'assets/a', size: 2 * MIB },
@@ -327,7 +327,7 @@ describe('hash job: progress, cancel and the session cache', () => {
         const last = events[events.length - 1]
         expect(last).toEqual({ doneBytes: 3 * MIB, totalBytes: 3 * MIB, doneFiles: 2, totalFiles: 2 })
         expect(events.some((event) => event.doneBytes === MIB && event.doneFiles === 0)).toBe(true)
-        expect(progressFigures(3 * MIB, 12.5 * MIB)).toEqual({ x: '3.0', y: '12.5' })
+        expect(progressFigures(3 * MIB, 12.5 * MIB)).toEqual({ x: '3.1', y: '13.1' })
     })
 
     test('a size-unknown file adds its length to the total when its first piece arrives', async () => {

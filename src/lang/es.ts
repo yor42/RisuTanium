@@ -1,4 +1,4 @@
-import { formatByteLimit } from './formatByteLimit'
+import { formatByteLimit, limitInMegabytes } from './formatByteLimit'
 
 export const languageSpanish = {
     chatShellBack: "Atrás",
@@ -45,6 +45,7 @@ export const languageSpanish = {
     classicChatUnavailable: "No se puede mostrar este chat. Elige un personaje de la lista.",
     chatShellJumpLatest: "Ir al último mensaje",
     chatShellNewCount: (count: number) => `${count} ${count === 1 ? 'nuevo' : 'nuevos'}`,
+    chatShellJumpLatestWithNew: (jump: string, newCount: string) => `${jump}, ${newCount}`,
     chatShellJumpSheet: "Ir a",
     chatShellJumpFirst: "Primer mensaje",
     chatShellJumpNewest: "Mensaje más reciente",
@@ -2577,7 +2578,7 @@ export const languageSpanish = {
     "promptTemplate": "Plantilla de Prompt",
     "customInnerFormat": "Formato Interno Personalizado",
     "innerFormat": "Formato Interno",
-    "HypaMemory": "HypaMemoria",
+    "HypaMemory": "HypaMemory",
     "studioSwitchLabel": "Estudio (vista previa)",
     "studioSwitchHelp": "Abre personajes en Estudio desde el chat o los ajustes del personaje. Los ajustes del personaje no cambian.",
     "studioOpenIn": "Abrir en Estudio",
@@ -4638,9 +4639,9 @@ export const languageSpanish = {
         `No se restauró: solo se puede restaurar una copia de seguridad a la vez. Ábrela de nuevo cuando termine la restauración.\n\n${names.join('\n')}`,
     "backupFileChangedWhileReading": "El archivo de copia de seguridad cambió mientras se leía, por lo que la restauración se detuvo. Es posible que ya se hayan agregado o reemplazado algunas imágenes o entradas del almacenamiento frío. Tu base de datos actual no se modificó.",
     "restoreOversizedAssetsConfirm": (count: number, names: string[], limitBytes: number) =>
-        `${count === 1 ? '1 archivo de recursos de esta copia de seguridad supera' : `${count} archivos de recursos de esta copia de seguridad superan`} los ${Math.floor(limitBytes / (1024 * 1024))} MB que este servidor acepta para un recurso, por lo que no se ${count === 1 ? 'puede restaurar' : 'pueden restaurar'} aquí. Un personaje que use ${count === 1 ? 'este archivo lo mostrará como faltante' : 'alguno de ellos lo mostrará como faltante'}. ¿Continuar sin ${count === 1 ? 'él' : 'ellos'}?\n\n${names.join('\n')}${count > names.length ? `\n...y ${count - names.length} más` : ''}`,
+        `${count === 1 ? '1 archivo de recursos de esta copia de seguridad supera' : `${count} archivos de recursos de esta copia de seguridad superan`} los ${limitInMegabytes(limitBytes)} MB que este servidor acepta para un recurso, por lo que no se ${count === 1 ? 'puede restaurar' : 'pueden restaurar'} aquí. Un personaje que use ${count === 1 ? 'este archivo lo mostrará como faltante' : 'alguno de ellos lo mostrará como faltante'}. ¿Continuar sin ${count === 1 ? 'él' : 'ellos'}?\n\n${names.join('\n')}${count > names.length ? `\n...y ${count - names.length} más` : ''}`,
     "restoreAssetsSkippedTooLarge": (count: number, names: string[], limitBytes: number) =>
-        `La copia de seguridad se restauró, excepto ${count} archivo(s) de recursos que superan los ${Math.floor(limitBytes / (1024 * 1024))} MB que este servidor acepta para un recurso. Un personaje que use alguno de ellos lo mostrará como faltante. Omitidos:\n\n${names.join('\n')}${count > names.length ? `\n...y ${count - names.length} más` : ''}`,
+        `La copia de seguridad se restauró, excepto ${count} archivo(s) de recursos que superan los ${limitInMegabytes(limitBytes)} MB que este servidor acepta para un recurso. Un personaje que use alguno de ellos lo mostrará como faltante. Omitidos:\n\n${names.join('\n')}${count > names.length ? `\n...y ${count - names.length} más` : ''}`,
     "restoreAssetRefusedTooLarge": (name: string) =>
         `El servidor, o un proxy delante de él, rechazó el recurso "${name}" por ser demasiado grande, por lo que la restauración se detuvo. Es posible que ya se hayan agregado o reemplazado algunas imágenes o entradas del almacenamiento frío. Tu base de datos actual no se modificó.`,
     "restoreAssetUploadStopped": (name: string) =>
@@ -4658,12 +4659,12 @@ export const languageSpanish = {
     "restoreInlaysDeviceFull": (count: number, names: string[]) =>
         `La copia de seguridad se restauró, excepto ${count === 1 ? '1 inlay' : `${count} inlays`} (imágenes, vídeo, audio o firmas del chat) porque el almacenamiento del dispositivo está lleno. Un chat que use ${count === 1 ? 'este inlay lo mostrará como faltante' : 'alguno de ellos lo mostrará como faltante'}. Libera espacio en este dispositivo y restaura de nuevo la copia de seguridad para recuperar ${count === 1 ? 'este inlay' : 'esos inlays'}. Omitidos:\n\n${names.join('\n')}${count > names.length ? `\n...y ${count - names.length} más` : ''}`,
     "restoreInlaysTooLarge": (count: number, names: string[], limitBytes: number) =>
-        `La copia de seguridad se restauró, excepto ${count === 1 ? '1 inlay' : `${count} inlays`} (imágenes, vídeo, audio o firmas del chat) que ${count === 1 ? 'supera' : 'superan'} los ${Math.floor(limitBytes / (1024 * 1024))} MB que esta página puede almacenar. Un chat que use ${count === 1 ? 'este inlay lo mostrará como faltante' : 'alguno de ellos lo mostrará como faltante'}. Omitidos:\n\n${names.join('\n')}${count > names.length ? `\n...y ${count - names.length} más` : ''}`,
+        `La copia de seguridad se restauró, excepto ${count === 1 ? '1 inlay' : `${count} inlays`} (imágenes, vídeo, audio o firmas del chat) que ${count === 1 ? 'supera' : 'superan'} los ${limitInMegabytes(limitBytes)} MB que esta página puede almacenar. Un chat que use ${count === 1 ? 'este inlay lo mostrará como faltante' : 'alguno de ellos lo mostrará como faltante'}. Omitidos:\n\n${names.join('\n')}${count > names.length ? `\n...y ${count - names.length} más` : ''}`,
     "backupInlaysOldStoreUnlisted": "No se pudo leer el almacén antiguo de inlays de este navegador, por lo que los inlays que solo están en él no se incluyen en la copia de seguridad.",
     "restoreOversizedInlaysConfirm": (count: number, names: string[], limitBytes: number) =>
-        `${count === 1 ? '1 inlay' : `${count} inlays`} (imágenes, vídeo, audio o firmas del chat) de esta copia de seguridad ${count === 1 ? 'supera' : 'superan'} los ${Math.floor(limitBytes / (1024 * 1024))} MB que este servidor acepta para un inlay, por lo que no se ${count === 1 ? 'puede restaurar' : 'pueden restaurar'} aquí. Un chat que use ${count === 1 ? 'este inlay lo mostrará como faltante' : 'alguno de ellos lo mostrará como faltante'}. ¿Continuar sin ${count === 1 ? 'él' : 'ellos'}?\n\n${names.join('\n')}${count > names.length ? `\n...y ${count - names.length} más` : ''}`,
+        `${count === 1 ? '1 inlay' : `${count} inlays`} (imágenes, vídeo, audio o firmas del chat) de esta copia de seguridad ${count === 1 ? 'supera' : 'superan'} los ${limitInMegabytes(limitBytes)} MB que este servidor acepta para un inlay, por lo que no se ${count === 1 ? 'puede restaurar' : 'pueden restaurar'} aquí. Un chat que use ${count === 1 ? 'este inlay lo mostrará como faltante' : 'alguno de ellos lo mostrará como faltante'}. ¿Continuar sin ${count === 1 ? 'él' : 'ellos'}?\n\n${names.join('\n')}${count > names.length ? `\n...y ${count - names.length} más` : ''}`,
     "restoreOversizedWithInlaysConfirm": (assetCount: number, assetNames: string[], inlayCount: number, inlayNames: string[], limitBytes: number) =>
-        `${assetCount === 1 ? '1 archivo de recursos' : `${assetCount} archivos de recursos`} y ${inlayCount === 1 ? '1 inlay' : `${inlayCount} inlays`} (imágenes, vídeo, audio o firmas del chat) de esta copia de seguridad ${assetCount + inlayCount === 1 ? 'supera' : 'superan'} los ${Math.floor(limitBytes / (1024 * 1024))} MB que este servidor acepta para un recurso o inlay, por lo que no se ${assetCount + inlayCount === 1 ? 'puede restaurar' : 'pueden restaurar'} aquí. Un personaje o chat que use ${assetCount + inlayCount === 1 ? 'este elemento lo mostrará como faltante' : 'alguno de ellos lo mostrará como faltante'}. ¿Continuar sin ${assetCount + inlayCount === 1 ? 'él' : 'ellos'}?\n\nArchivos de recursos:\n${assetNames.join('\n')}${assetCount > assetNames.length ? `\n...y ${assetCount - assetNames.length} más` : ''}\n\nInlays:\n${inlayNames.join('\n')}${inlayCount > inlayNames.length ? `\n...y ${inlayCount - inlayNames.length} más` : ''}`,
+        `${assetCount === 1 ? '1 archivo de recursos' : `${assetCount} archivos de recursos`} y ${inlayCount === 1 ? '1 inlay' : `${inlayCount} inlays`} (imágenes, vídeo, audio o firmas del chat) de esta copia de seguridad ${assetCount + inlayCount === 1 ? 'supera' : 'superan'} los ${limitInMegabytes(limitBytes)} MB que este servidor acepta para un recurso o inlay, por lo que no se ${assetCount + inlayCount === 1 ? 'puede restaurar' : 'pueden restaurar'} aquí. Un personaje o chat que use ${assetCount + inlayCount === 1 ? 'este elemento lo mostrará como faltante' : 'alguno de ellos lo mostrará como faltante'}. ¿Continuar sin ${assetCount + inlayCount === 1 ? 'él' : 'ellos'}?\n\nArchivos de recursos:\n${assetNames.join('\n')}${assetCount > assetNames.length ? `\n...y ${assetCount - assetNames.length} más` : ''}\n\nInlays:\n${inlayNames.join('\n')}${inlayCount > inlayNames.length ? `\n...y ${inlayCount - inlayNames.length} más` : ''}`,
     "backupFailedFileDeleted": (asset: string | null) =>
         `${asset === null ? 'La copia de seguridad falló.' : `La copia de seguridad se detuvo porque ${asset} cambió o no se pudo leer mientras se guardaba.`} El archivo de la copia de seguridad estaba incompleto, por lo que se eliminó. Vuelve a ejecutar la copia de seguridad.`,
     "backupFailedFileKept": (asset: string | null) =>
@@ -5348,27 +5349,27 @@ export const languageSpanish = {
     backupFileNotRecognized: "Este archivo no es un respaldo que esta aplicación pueda restaurar (un .bin de RisuAI upstream o un respaldo .rtb de RisuTanium), o está cortado. No se restauró nada. Tus datos actuales no se cambiaron.",
     backupAndFiles: "Respaldo y Archivos",
     cardFileIncomplete: "Este archivo de tarjeta está incompleto o dañado, por lo que no se importó.",
-    cardFileEntryTooLarge: (fileName: string, limitMiB: number) => `El archivo "${fileName}" dentro de esta tarjeta supera el límite de ${limitMiB} MB, por lo que la tarjeta no se importó.`,
+    cardFileEntryTooLarge: (fileName: string, limitMB: number) => `El archivo "${fileName}" dentro de esta tarjeta supera el límite de ${limitMB} MB, por lo que la tarjeta no se importó.`,
     cardFileChanged: "El archivo de la tarjeta cambió o no se pudo leer durante la importación, por lo que no se importó. Inténtalo de nuevo.",
     cardFileUnsafeLayout: "Este archivo almacena parte de su contenido de una forma que esta aplicación no puede leer de forma segura, por lo que no se importó nada. Vuelve a guardarlo como zip con otra herramienta e inténtalo de nuevo.",
     byafUnsupportedVersion: "Este archivo de Backyard usa una versión de formato que esta aplicación no puede leer, por lo que no se importó.",
     byafSeveralCharacters: "Este archivo de Backyard contiene más de un personaje, algo que esta aplicación no puede importar, por lo que no se importó.",
-    cardImageTooLarge: (limitMiB: number) => `La imagen de esta tarjeta supera el límite de ${limitMiB} MB, por lo que la tarjeta no se importó.`,
-    assetFilesTooLargeForLimit: (fileNames: string[], limitMiB: number) => {
+    cardImageTooLarge: (limitMB: number) => `La imagen de esta tarjeta supera el límite de ${limitMB} MB, por lo que la tarjeta no se importó.`,
+    assetFilesTooLargeForLimit: (fileNames: string[], limitMB: number) => {
         const quoted = fileNames.slice(0, 20).map((name) => `"${name}"`)
         const more = fileNames.length - quoted.length
         if (fileNames.length === 1) {
-            return `${quoted[0]} supera el límite de ${limitMiB} MB, por lo que no se agregó.`
+            return `${quoted[0]} supera el límite de ${limitMB} MB, por lo que no se agregó.`
         }
         const list = more > 0
             ? `${quoted.join(', ')} y ${more} archivos más`
             : `${quoted.slice(0, -1).join(', ')} y ${quoted[quoted.length - 1]}`
-        return `${list} superan el límite de ${limitMiB} MB, por lo que no se agregaron.`
+        return `${list} superan el límite de ${limitMB} MB, por lo que no se agregaron.`
     },
     assetSaveStorageFull: (fileName: string) => `No se pudo guardar "${fileName}" porque el almacenamiento de tu navegador está lleno. No se guardó nada y tus datos existentes están intactos. Libera espacio (elimina chats antiguos, personajes o respaldos) e inténtalo de nuevo.`,
     assetSaveDeviceStorageFull: (fileName: string) => `No se pudo guardar "${fileName}" porque el almacenamiento del dispositivo está lleno. No se guardó nada y tus datos existentes están intactos. Libera espacio en este dispositivo (por ejemplo, elimina chats antiguos, personajes o respaldos, u otros archivos) e inténtalo de nuevo.`,
     moduleFileIncomplete: "Este archivo de módulo está incompleto o dañado, por lo que no se importó.",
-    moduleAssetTooLarge: (assetName: string, limitMiB: number) => `El recurso "${assetName}" de este módulo supera el límite de ${limitMiB} MB, por lo que el módulo no se importó.`,
+    moduleAssetTooLarge: (assetName: string, limitMB: number) => `El recurso "${assetName}" de este módulo supera el límite de ${limitMB} MB, por lo que el módulo no se importó.`,
     moduleFileChanged: "El archivo del módulo cambió o no se pudo leer durante la importación, por lo que no se importó. Inténtalo de nuevo.",
     importFilesNotImported: (notImported: number, total: number, details: string) => `Archivos no importados (${notImported} de ${total}):\n${details}`,
     importUnsupportedFile: "Este tipo de archivo no se puede importar.",

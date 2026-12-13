@@ -885,7 +885,7 @@ describe('saveAssetFromBlob refuses a file above the store asset limit before re
 
         const refusal = await refusalOf(api.saveAssetFromBlob(fileReporting('a.mp4', GIB + 1).file))
 
-        expect(refusal.message).toBe('"a.mp4" is larger than the 1024 MB limit, so it was not added.')
+        expect(refusal.message).toBe('"a.mp4" is larger than the 1073 MB limit, so it was not added.')
     })
 
     test('boundary: a file of exactly the limit is not refused, one byte more is', async () => {

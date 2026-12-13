@@ -1,3 +1,4 @@
+import { limitInMegabytes } from "src/lang/formatByteLimit";
 import { get, type Readable } from "svelte/store";
 import { type character, type groupChat, type ChatAltMemory, type MessageGenerationInfo, type Chat, type MessagePresetInfo, changeToPreset, type Message, type StreamingDisplayOptimizationMode } from "../storage/database.svelte";
 import { DBState } from '../stores.svelte';
@@ -2278,7 +2279,7 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
         }
         alertToast([...namesByLimit.entries()].sort((a, b) => a[0] - b[0]).map(([limitBytes, names]) => fillLang(language.inlaySendTooLarge, {
             names: [...new Set(names)].join(', '),
-            size: limitBytes / (1024 * 1024)
+            size: limitInMegabytes(limitBytes)
         })).join('\n'))
     }
     if(import.meta.env.DEV){

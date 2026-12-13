@@ -5,6 +5,7 @@ import { defaultSdDataFunc, type character, setDatabase, type customscript, type
 import { checkNullish, decryptBuffer, isKnownUri, selectFileByDom, sleep } from "./util"
 import { language } from "src/lang"
 import { downloadNotice } from "src/ts/exportNotice"
+import { limitInMegabytes } from "src/lang/formatByteLimit"
 import { fillLang } from "src/lang/fill"
 import { v4 as uuidv4, v4 } from 'uuid';
 import { changeCharOrAlert } from "./characterPick"
@@ -434,7 +435,7 @@ async function readCharacterFile(f:{
                 throw new ImportCancelled()
             }
             if(error instanceof CharXParseError && error.origin === 'size'){
-                return refusedOutcome(language.cardFileEntryTooLarge(error.entryName ?? '', Math.round((error.limitBytes ?? 0) / (1024 * 1024))))
+                return refusedOutcome(language.cardFileEntryTooLarge(error.entryName ?? '', limitInMegabytes(error.limitBytes ?? 0)))
             }
             if(error instanceof CharXParseError && error.origin === 'zip'){
                 return refusedOutcome(language.cardFileIncomplete)
@@ -609,7 +610,7 @@ async function importByafArchive(f:{
         const limit = assetByteLimit()
         for(const image of plan.images){
             if(read.imageSizes[image.key] > limit){
-                return refusedOutcome(language.cardFileEntryTooLarge(image.key, Math.round(limit / (1024 * 1024))))
+                return refusedOutcome(language.cardFileEntryTooLarge(image.key, limitInMegabytes(limit)))
             }
         }
         if(!(await sourceUnchanged(source, first))){
@@ -665,7 +666,7 @@ async function importByafArchive(f:{
         return {kind: 'imported', index: null, character: v, carriage: cardCarriage(byafCard, false)}
     } catch (error) {
         if(error instanceof CharXParseError && error.origin === 'size'){
-            return refusedOutcome(language.cardFileEntryTooLarge(error.entryName ?? '', Math.round((error.limitBytes ?? 0) / (1024 * 1024))))
+            return refusedOutcome(language.cardFileEntryTooLarge(error.entryName ?? '', limitInMegabytes(error.limitBytes ?? 0)))
         }
         if(error instanceof CharXParseError && error.origin === 'zip'){
             return refusedOutcome(language.cardFileIncomplete)
@@ -735,13 +736,13 @@ function guardStringLength<T>(build:() => T):T {
 /** The message of the first asset or image over the limit, or null. An asset chunk's decoded size is at most three quarters of its base64 text. */
 function pngCardOverLimit(chunks:PngLayoutChunk[], imageBytes:number):string|null {
     const limit = assetByteLimit()
-    const limitMiB = Math.round(limit / (1024 * 1024))
+    const limitMB = limitInMegabytes(limit)
     for(const chunk of chunks){
         if(chunk.key !== null && chunk.key.startsWith(ASSET_KEY_PREFIX) && Math.floor((chunk.length - chunk.valueStart) * 3 / 4) > limit){
-            return language.cardFileEntryTooLarge(chunk.key, limitMiB)
+            return language.cardFileEntryTooLarge(chunk.key, limitMB)
         }
     }
-    return imageBytes > limit ? language.cardImageTooLarge(limitMiB) : null
+    return imageBytes > limit ? language.cardImageTooLarge(limitMB) : null
 }
 
 //A v2 or v3 card keeps its fields in `data`, which must be an object. A missing or null `data.extensions` is read as empty.
