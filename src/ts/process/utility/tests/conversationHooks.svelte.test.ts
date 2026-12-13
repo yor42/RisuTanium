@@ -56,7 +56,7 @@ const W = 'w1'
 const HEAD = '\n\nWorkspace rules set by the user:\n'
 const DENIED = (label: string, note?: string) => `Not sent: the workspace rule "${label}" blocks this message.${note === undefined ? '' : ` ${note}`}`
 const NEWER = 'Update the app to use this workspace.'
-const CORRUPT = "Workspace rules can't be read: open Hooks to fix."
+const CORRUPT = "Workspace rules can't be checked: open Hooks to review them."
 const CONFIG = "This workspace's settings can't be read."
 const BASE_KEYS = ['t', 'seq', 'launch', 'run', 'conv', 'mode', 'ws', 'cap', 'tool', 'srv', 'dec', 'src', 'why', 'tgt', 'n']
 

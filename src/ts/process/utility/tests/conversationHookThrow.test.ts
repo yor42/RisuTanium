@@ -83,7 +83,7 @@ describe('S4: a before-send rule that throws refuses the send', () => {
         const id = addRule({ label: 'Rule', on: 'before-send', do: 'deny', when: { textContains: ['x'] } })
 
         await expect(sendUtility('p1', 'x')).resolves.toEqual({
-            status: 'refused', reason: 'hooks-unreadable', message: "Workspace rules can't be read: open Hooks to fix.",
+            status: 'refused', reason: 'hooks-unreadable', message: "Workspace rules can't be checked: open Hooks to review them.",
         })
         expect(h.request).not.toHaveBeenCalled()
 

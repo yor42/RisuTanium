@@ -451,7 +451,7 @@ describe('HypaV2 to V3 conversion', () => {
         const target = await mountModal()
         expect(target.textContent).toContain('아직 요약이 없지만, HypaV2 데이터를 V3로 변환할 수 있습니다.')
         await clickConvert(target)
-        expect(lastNotice()).toBe('HypaV2 데이터를 V3로 변환하는데 실패했습니다: 청크 0의 chatMemos가 비어 있습니다.')
+        expect(lastNotice()).toBe('HypaV2 데이터를 V3로 변환하는 데 실패했습니다: 청크 0의 chatMemos가 비어 있습니다.')
     })
 
     test('guard: Korean shows the Korean success message', async () => {

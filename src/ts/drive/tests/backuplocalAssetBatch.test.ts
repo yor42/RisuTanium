@@ -844,7 +844,7 @@ describe('a restore through the batch commands that fails', () => {
             vi.mocked(alertWait).mockReset()
         }
 
-        expect(alertErrorMock).toHaveBeenCalledWith('Restore failed. The file may be corrupted.')
+        expect(alertErrorMock).toHaveBeenCalledWith('Restore failed.')
         expect(settledAtMessage).toBe(true)
         expectNotCommitted()
         expect(unhandled).toEqual([])
@@ -873,7 +873,7 @@ describe('a restore through the batch commands that fails', () => {
         await settleTimers()
 
         expect(alertErrorMock).toHaveBeenCalledTimes(1)
-        expect(alertErrorMock).toHaveBeenCalledWith('Restore failed. The file may be corrupted.')
+        expect(alertErrorMock).toHaveBeenCalledWith('Restore failed.')
         expect(settledAtMessage).toBe(true)
         expectNotCommitted()
         expect(unhandled).toEqual([])
@@ -1240,7 +1240,7 @@ describe('a restore of an asset above CHUNK_MAX, continued', () => {
         await restoreBytes(backupOf([['huge.bin', patterned(9 * MIB, 3)], ['after.png', filled(8, 2)]]))
 
         expect(alertErrorMock).toHaveBeenCalledTimes(1)
-        expect(alertErrorMock).toHaveBeenCalledWith('Restore failed. The file may be corrupted.')
+        expect(alertErrorMock).toHaveBeenCalledWith('Restore failed.')
         expect(same(storedBytes('huge.bin'), previous)).toBe(true)
         expect(tempFiles()).toEqual([])
         expect(storedBytes('after.png')).toBeUndefined()
@@ -1254,7 +1254,7 @@ describe('a restore of an asset above CHUNK_MAX, continued', () => {
 
         await restoreBytes(backupOf([['huge.bin', patterned(9 * MIB, 3)]]))
 
-        expect(alertErrorMock).toHaveBeenCalledWith('Restore failed. The file may be corrupted.')
+        expect(alertErrorMock).toHaveBeenCalledWith('Restore failed.')
         expect(storedBytes('huge.bin')).toBeUndefined()
         expect(tempFiles()).toEqual([])
         expectNotCommitted()
@@ -1446,7 +1446,7 @@ describe('a restore with several large-entry streams at once', () => {
         await restoreBytes(bin)
 
         expect(alertErrorMock).toHaveBeenCalledTimes(1)
-        expect(alertErrorMock).toHaveBeenCalledWith('Restore failed. The file may be corrupted.')
+        expect(alertErrorMock).toHaveBeenCalledWith('Restore failed.')
         expect(storedBytes('l2.bin')).toBeUndefined()
         expect(tempFiles()).toEqual([])
         expectNotCommitted()

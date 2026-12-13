@@ -1215,7 +1215,7 @@ describe('a backup that ends inside an entry, or lacks a database, is refused be
         await loadBackupBytes(new Uint8Array(0))
 
         expectNoWritesNoInstallNoNetwork()
-        expect(alertMocks.alertError).toHaveBeenCalledWith('Restore failed. The file may be corrupted.')
+        expect(alertMocks.alertError).toHaveBeenCalledWith('Restore failed.')
     })
 
     function measureRingPhases(): string[] {
