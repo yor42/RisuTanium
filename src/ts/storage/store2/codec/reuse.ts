@@ -181,7 +181,7 @@ export class UnitSink {
         const framed = MEASURE && this.split !== undefined ? this.split.now() : 0
         const digest = unitDigest(bytes)
         if (MEASURE && this.split !== undefined) {
-            this.split.splitUnitCost(framed - started, this.split.now() - framed)
+            this.split.splitUnitCost(framed - started, this.split.now() - framed, bytes.length)
         }
         const prior = this.previous?.units.get(identity)
         if (prior !== undefined && !this.claimedKeys.has(prior.key) && isSameUnit(prior, type, bytes, digest)) {
@@ -243,14 +243,19 @@ export class UnitSink {
                 const reused = this.reuseAt(identity, type)
                 if (reused !== null) {
                     if (MEASURE && this.split !== undefined) {
-                        this.split.splitUnitCost(this.split.now() - started, 0)
+                        const hitMs = this.split.now() - started
+                        this.split.splitUnitCost(hitMs, 0, 0)
+                        this.split.splitChunk(true, false, payload.length, hitMs)
                     }
                     return reused
                 }
             }
             bytes = encodeFrame(type, new TextEncoder().encode(payload))
             digest = this.digestFramed(started, bytes)
-            memo.remember(identity, type, payload, digest)
+            const kept = memo.remember(identity, type, payload, digest)
+            if (MEASURE && this.split !== undefined) {
+                this.split.splitChunk(false, !kept, payload.length, 0)
+            }
         }
         const prior = this.previous?.units.get(identity)
         if (prior !== undefined && !this.claimedKeys.has(prior.key) && isSameUnit(prior, type, bytes, digest)) {
@@ -328,7 +333,7 @@ export class UnitSink {
         const framed = MEASURE && this.split !== undefined ? this.split.now() : 0
         const digest = unitDigest(bytes)
         if (MEASURE && this.split !== undefined) {
-            this.split.splitUnitCost(framed - started, this.split.now() - framed)
+            this.split.splitUnitCost(framed - started, this.split.now() - framed, bytes.length)
         }
         return this.record(identity, type, this.freshKey(kind), bytes, digest, false)
     }
@@ -354,7 +359,7 @@ export class UnitSink {
         const framed = MEASURE && this.split !== undefined ? this.split.now() : 0
         const digest = unitDigest(bytes)
         if (MEASURE && this.split !== undefined) {
-            this.split.splitUnitCost(framed - started, this.split.now() - framed)
+            this.split.splitUnitCost(framed - started, this.split.now() - framed, bytes.length)
         }
         return digest
     }

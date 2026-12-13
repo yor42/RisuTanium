@@ -8,6 +8,8 @@ import { classifyChange, ensureInstalled, noteIdentity, notePartitionTag, noteSi
 import { startPluginRecord } from "../plugins/pluginCostMeter"
 import { noteTopLevelChange } from "./topLevelChanges"
 import { takePresetSlotEcho } from "./presetSlotEcho"
+import { deepRead } from "./deepRead"
+import type { Chat } from "./database.svelte"
 
 export interface DbChangeEffectOptions {
     tracker: toSaveType
@@ -29,16 +31,25 @@ export interface DbChangeEffectOptions {
     seed?: Iterable<object>
     /**
      * TEST AND MEASURE INSTRUMENTATION ONLY -- only tests and MEASURE builds pass this. Called at
-     * the top of every selected-character (6b) effect
-     * body, so a test can count how many times each partition piece re-runs
+     * the top of every selected-character (6b) piece body except the owner and the slot holders, which never
+     * report (the slot settle child reports after its sweep), so a test can count how many times each partition piece re-runs
      * without that count being observable through `tracker`/`markChanged`
      * (e.g. "a chatPage change creates no message children", "replacing chat
      * i re-runs only chat i's child"). `index` is the chat's array index for
-     * the 'chat', 'chatFields', 'alts' and 'messageChunks' kinds, the chunk
-     * number for 'messageChunk', and the array index for 'message' and 'alt';
-     * it is omitted otherwise.
+     * the 'chat', 'chatFields', 'alts' and 'messageChunks' kinds (the index the
+     * chat's family was created at, which is stale once the chat has moved) and
+     * for 'chatSlot', the chunk number for 'messageChunk', and the array index
+     * for 'message' and 'alt'; it is omitted otherwise. 'chatSlot' is the settle
+     * child of a slot holder re-run: it reports a slot whose chat was replaced,
+     * emptied or moved.
      */
-    onPartitionRun?: (kind: 'front' | 'char' | 'field' | 'chats' | 'chat' | 'chatFields' | 'alts' | 'messageChunks' | 'messageChunk' | 'message' | 'alt', index?: number) => void
+    onPartitionRun?: (kind: 'front' | 'char' | 'field' | 'chats' | 'chatSlot' | 'chat' | 'chatFields' | 'alts' | 'messageChunks' | 'messageChunk' | 'message' | 'alt', index?: number) => void
+}
+
+/** One chat object's family of effects: how many slot holders hold it, and how to destroy its detached root. */
+interface ChatFamily {
+    refs: number
+    destroy: () => void
 }
 
 /**
@@ -306,8 +317,9 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
     //     narrowing.
     //   - alts (per chat) owns `alt`: its identity, its length and its records
     //     (one child per record), or the whole value when it is not a list.
-    //   - the per-chat child owns `chats[i]` and the `message` identity, and
-    //     creates the three effects above and below.
+    //   - the slot holder owns `chats[i]`, acquires the chat's family (creating its root for a new chat object) and
+    //     creates the slot settle child. The family reads
+    //     the `message` identity, never `chats[i]`, and creates the effects above and below.
     //   - messageChunks (per chat) owns the chunk capacity, and a chunk owns
     //     its own message count: together they reproduce `message.length`.
     //     The capacity only grows (by doubling) while the per-chat child
@@ -317,9 +329,15 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
     //     rebuilding the family every time. The capacity derived writes only a
     //     closure variable (not `$state`) and is idempotent and monotone. A
     //     derived is read by a child effect, never by its declaring effect,
-    //     and every effect that recreates children marks on its own re-run.
+    //     and an effect that recreates children marks on its own re-run; a slot holder never marks, its settle child does.
     //   - leaves own `message[j]` (array case) and the malformed non-array
-    //     case is `$state.snapshot(message)` in the per-chat child.
+    //     case is `deepRead(message)` in the per-chat child.
+    // The chat tree reads through `deepRead` (deepRead.ts), which calls the
+    // same proxy traps `$state.snapshot` calls, in the same order (svelte
+    // 5.57.3, clone.js against the patched proxy's `has`, `ownKeys` and
+    // `getOwnPropertyDescriptor` traps), so it registers the same sources
+    // without building the copy. Character fields and the settings-level
+    // effects keep `$state.snapshot`.
     // `chats.length` + `chats[i]` on the shape effect and its per-index
     // children reproduce the chats array's length/index dependency.
     // Partition, never narrow.
@@ -333,22 +351,22 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
     // stale id of an existing character is harmless; it is merely re-encoded,
     // not deleted.
     //
-    // Every effect below (front, char outer, field children, chats-shape,
-    // per-chat, chatFields, alts, chunk spawn, chunk, per-message) independently does the SAME front-unshift of
-    // the selected chaId, then calls `markChanged(ownRanOnce)` -- exactly
-    // the modules-partition effect's convention above: children created
-    // fresh always pass `false` on their first run, so a SHAPE change (a
-    // chat pushed/spliced/replaced, a message array replaced, the character
-    // itself replaced) is covered by the parent's own `markChanged(true)`,
-    // never by a recreated child's first run.
+    // Every effect below (front, char outer, field children, chats-shape, per-chat, chatFields, alts, alt, chunk
+    // spawn, chunk, per-message) independently does the SAME front-unshift of the selected chaId, then calls
+    // `markChanged(ownRanOnce)` -- exactly the modules-partition effect's convention above: children created fresh always
+    // pass `false` on their first run, so a SHAPE change (a chat pushed or spliced, a message array replaced, the character
+    // itself replaced) is covered by the parent's own `markChanged(true)`, never by a recreated child's first run. A chat
+    // replaced in its slot is covered by the slot settle child, the one exception to that convention: it is created
+    // fresh on every slot holder re-run and fronts and marks `true` on its own first run. The slot holder neither fronts
+    // nor marks.
     //
     // The active chat is read with optional reads. When `chatPage` names no
     // chat (out of range, an empty list or no list), 6b-front still fronts
     // the selected chaId and calls `markChanged`, because it is the only
     // piece that tracks `chatPage` and a `chatPage` write must be marked. It
     // records no `tracker.chat` pair, because there is no chat id to name. A
-    // throw here would abort the effect flush and leave the tracking effects
-    // queued after it dead for the page load. The tracked reads are the
+    // throw here is caught and reported from a microtask, and the mark still
+    // runs. The tracked reads are the
     // in-range reads up to the missing element: a missing index still gets a
     // source, so filling it or moving `chatPage` back reruns this effect.
     //
@@ -392,6 +410,41 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
     }
     const rerunEvidence = (ranOnce: boolean): SaveEvidence | 'none' => ranOnce ? 'content' : 'none'
 
+    // Containment of the chat tree (the active-chat effect, the field children, the shape, the slot settle child and every
+    // family kind). A read or a deep read that throws is caught, its error is rethrown from a microtask, and the front
+    // unshift, the mark and the first-run flag still run: a throw inside a flush would leave that flush's batch unfinished,
+    // abandon the effects queued behind it and leave a chat untracked. A read that throws keeps the dependencies it
+    // registered before the throw, so the effect re-runs on those and its write is still marked. The first-run flag is set
+    // even when the first run threw, so the next run marks `true`. An error is reported once per failing run. A front call
+    // that throws leaves that call's id unlisted and its evidence unnoted (`unshift` precedes `noteEvidence`); the next front
+    // call of any 6b effect lists the id, and a mark with no evidence counts as `content` for every consumer.
+    const reportLater = (error: unknown): void => {
+        queueMicrotask(() => { throw error })
+    }
+    // The front unshift and the mark of a re-run (`ranOnce`) or first run, each in its own `try`.
+    const settle = (char: { chaId?: string } | undefined, ranOnce: boolean): void => {
+        try {
+            frontUnshiftSelected(char, rerunEvidence(ranOnce))
+        } catch (error) {
+            reportLater(error)
+        }
+        try {
+            opts.markChanged(ranOnce)
+        } catch (error) {
+            reportLater(error)
+        }
+    }
+    // Runs `body`, reports its throw later and settles. The caller sets its first-run flag after this returns.
+    const contained = (char: { chaId?: string } | undefined, ranOnce: boolean, body: () => void): void => {
+        try {
+            body()
+        } catch (error) {
+            reportLater(error)
+        } finally {
+            settle(char, ranOnce)
+        }
+    }
+
     // 6b-front: the only piece that reads `chatPage` as a tracked dependency,
     // and the only piece that writes `tracker.chat`. It also reads `chaId`
     // and the active chat's `id` when there is one, but those two are not unique to this effect:
@@ -406,32 +459,45 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
     let frontPrevious: { sel: number, char: unknown, chaId: unknown, chats: unknown, chatPage: unknown } | null = null
     $effect(() => {
         opts.onPartitionRun?.('front')
-        const char = DBState?.db?.characters?.[selIdState]
-        if (char) {
-            const chaId = char.chaId
-            const chats = char.chats
-            const chatPage = char.chatPage
-            let evidence: SaveEvidence | 'none' = 'none'
-            if (frontPrevious !== null) {
-                const previous = frontPrevious
-                const sameExceptPage = previous.sel === selIdState && previous.char === char && previous.chaId === chaId && previous.chats === chats
-                evidence = previous.sel !== selIdState || (sameExceptPage && previous.chatPage !== chatPage) ? 'view' : 'content'
-            }
-            frontPrevious = { sel: selIdState, char, chaId, chats, chatPage }
-            frontUnshiftSelected(char, evidence)
-            const activeChat = chats?.[chatPage]
-            if (activeChat) {
-                const chatId = activeChat.id
-                if (
-                    opts.tracker.chat[0]?.[0] !== chaId ||
-                    opts.tracker.chat[0]?.[1] !== chatId
-                ) {
-                    opts.tracker.chat.unshift([chaId, chatId])
+        try {
+            const char = DBState?.db?.characters?.[selIdState]
+            if (char) {
+                const chaId = char.chaId
+                const chats = char.chats
+                const chatPage = char.chatPage
+                let evidence: SaveEvidence | 'none' = 'none'
+                if (frontPrevious !== null) {
+                    const previous = frontPrevious
+                    const sameExceptPage = previous.sel === selIdState && previous.char === char && previous.chaId === chaId && previous.chats === chats
+                    evidence = previous.sel !== selIdState || (sameExceptPage && previous.chatPage !== chatPage) ? 'view' : 'content'
+                }
+                frontPrevious = { sel: selIdState, char, chaId, chats, chatPage }
+                try {
+                    frontUnshiftSelected(char, evidence)
+                } catch (error) {
+                    reportLater(error)
+                }
+                const activeChat = chats?.[chatPage]
+                if (activeChat) {
+                    const chatId = activeChat.id
+                    if (
+                        opts.tracker.chat[0]?.[0] !== chaId ||
+                        opts.tracker.chat[0]?.[1] !== chatId
+                    ) {
+                        opts.tracker.chat.unshift([chaId, chatId])
+                    }
                 }
             }
+        } catch (error) {
+            reportLater(error)
+        } finally {
+            try {
+                opts.markChanged(frontRanOnce)
+            } catch (error) {
+                reportLater(error)
+            }
+            frontRanOnce = true
         }
-        opts.markChanged(frontRanOnce)
-        frontRanOnce = true
     })
 
     // 6b-char: the outer effect over the selected character's shape (its key
@@ -483,74 +549,72 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
         opts.onPartitionRun?.('char')
         const char = DBState?.db?.characters?.[selIdState]
         if (char) {
-            for (const key of Reflect.ownKeys(char)) {
-                if (typeof key === 'string' && key !== 'chats' && key !== 'chatPage') {
-                    let fieldRanOnce = false
-                    $effect(() => {
-                        opts.onPartitionRun?.('field')
-                        $state.snapshot(char[key])
-                        frontUnshiftSelected(char, rerunEvidence(fieldRanOnce))
-                        opts.markChanged(fieldRanOnce)
-                        fieldRanOnce = true
-                    })
+            // The chats' families are owned by this run, and the owner is the run's first child: it reads nothing, never
+            // re-runs, and installs its teardown on its synchronous first run, so every family the run goes on to create
+            // is destroyed with the run whatever the rest of the body does or throws. A family is a detached effect root
+            // (the shape effect that decides the set of chats re-runs without taking the families with it) keyed by the
+            // chat OBJECT, so a chat that moves, or is inserted before, keeps its family and only a new object builds one.
+            // Children are destroyed in creation order, so the owner's teardown runs before the holders' own: a holder
+            // therefore releases the record it acquired and never looks the chat up again.
+            const families = new Map<object, ChatFamily>()
+            const destroyAll = (): void => {
+                for (const family of families.values()) {
+                    family.destroy()
                 }
+                families.clear()
             }
-            // Chats-shape child: reads `chats` and its `length` only, and
-            // creates one child per index `i`. Each index child ("per-chat
-            // child") reads `chats[i]` itself, so replacing one chat re-runs
-            // only that one child, not every chat.
-            let chatsShapeRanOnce = false
-            $effect(() => {
-                opts.onPartitionRun?.('chats')
-                const chats = char.chats
-                const len = chats?.length ?? 0
-                for (let i = 0; i < len; i++) {
-                    let chatRanOnce = false
-                    $effect(() => {
-                        opts.onPartitionRun?.('chat', i)
-                        const chat = chats[i]
-                        if (chat) {
-                            // The chat's own values live in a child of their
-                            // own, so a chat-level write (a streaming flag,
-                            // memory fields, chat variables) re-runs this
-                            // child alone and never rebuilds the alternatives
-                            // or the message family below.
-                            //
-                            // Object.keys so the read matches the
-                            // closure-equivalence argument above exactly (verified
-                            // against Svelte 5.55.1): it goes through the proxy's
-                            // `ownKeys` trap (key set / `version` dependency) AND,
-                            // per key, the `getOwnPropertyDescriptor` trap
-                            // (proxy.js:201-206), which additionally subscribes to
-                            // that key's VALUE source -- so this child also
-                            // re-runs when `message` or `alt` is replaced. That
-                            // is an extra mark, never a narrowing: the
-                            // per-chat child and the alternatives effect
-                            // rebuild their own subtrees on the same change.
-                            let fieldsRanOnce = false
-                            $effect(() => {
-                                opts.onPartitionRun?.('chatFields', i)
+            $effect.pre(() => destroyAll)
+            // One family per chat object: the per-chat child and everything below it. A family with no holder left is
+            // destroyed by `sweep`, which runs only in the shape effect and in a slot's settle child, never between two
+            // holder runs of one flush, so a chat that only moved is re-acquired before anything is destroyed.
+            // Family effects return no teardown, so destroying one runs no user code.
+            const createChatFamily = (chat: Chat, i: number): void => {
+                let chatRanOnce = false
+                $effect(() => {
+                    opts.onPartitionRun?.('chat', i)
+                    contained(char, chatRanOnce, () => {
+                        // The chat's own values live in a child of their
+                        // own, so a chat-level write (a streaming flag,
+                        // memory fields, chat variables) re-runs this
+                        // child alone and never rebuilds the alternatives
+                        // or the message family below.
+                        //
+                        // Object.keys so the read matches the
+                        // closure-equivalence argument above exactly (verified
+                        // against Svelte 5.55.1): it goes through the proxy's
+                        // `ownKeys` trap (key set / `version` dependency) AND,
+                        // per key, the `getOwnPropertyDescriptor` trap
+                        // (proxy.js:201-206), which additionally subscribes to
+                        // that key's VALUE source -- so this child also
+                        // re-runs when `message` or `alt` is replaced. That
+                        // is an extra mark, never a narrowing: the
+                        // per-chat child and the alternatives effect
+                        // rebuild their own subtrees on the same change.
+                        let fieldsRanOnce = false
+                        $effect(() => {
+                            opts.onPartitionRun?.('chatFields', i)
+                            contained(char, fieldsRanOnce, () => {
                                 for (const key of Object.keys(chat)) {
                                     if (key !== 'message' && key !== 'alt') {
-                                        $state.snapshot(chat[key])
+                                        deepRead(chat[key])
                                     }
                                 }
-                                frontUnshiftSelected(char, rerunEvidence(fieldsRanOnce))
-                                opts.markChanged(fieldsRanOnce)
-                                fieldsRanOnce = true
                             })
-                            // The alternatives are partitioned like the
-                            // messages: a write inside one record re-runs
-                            // only that record's child, and a replaced or
-                            // resized list re-runs this effect through the
-                            // reads of `chat.alt` and its length, without
-                            // touching the chat's other values or its
-                            // messages. A value that is not a list is
-                            // snapshotted whole, so narrowing never drops
-                            // what it holds.
-                            let altsRanOnce = false
-                            $effect(() => {
-                                opts.onPartitionRun?.('alts', i)
+                            fieldsRanOnce = true
+                        })
+                        // The alternatives are partitioned like the
+                        // messages: a write inside one record re-runs
+                        // only that record's child, and a replaced or
+                        // resized list re-runs this effect through the
+                        // reads of `chat.alt` and its length, without
+                        // touching the chat's other values or its
+                        // messages. A value that is not a list is
+                        // read whole, so narrowing never drops
+                        // what it holds.
+                        let altsRanOnce = false
+                        $effect(() => {
+                            opts.onPartitionRun?.('alts', i)
+                            contained(char, altsRanOnce, () => {
                                 const alt = chat.alt
                                 if (Array.isArray(alt)) {
                                     const alen = alt.length
@@ -558,41 +622,41 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
                                         let altRanOnce = false
                                         $effect(() => {
                                             opts.onPartitionRun?.('alt', k)
-                                            $state.snapshot(alt[k])
-                                            frontUnshiftSelected(char, rerunEvidence(altRanOnce))
-                                            opts.markChanged(altRanOnce)
+                                            contained(char, altRanOnce, () => {
+                                                deepRead(alt[k])
+                                            })
                                             altRanOnce = true
                                         })
                                     }
                                 } else {
-                                    $state.snapshot(alt)
+                                    deepRead(alt)
                                 }
-                                frontUnshiftSelected(char, rerunEvidence(altsRanOnce))
-                                opts.markChanged(altsRanOnce)
-                                altsRanOnce = true
                             })
-                            const message = chat.message
-                            if (Array.isArray(message)) {
-                                // The messages are chunked so a push recreates
-                                // one chunk's leaves, not the whole chat's.
-                                // `capacity` is the number of chunk effects:
-                                // never below ceil(length / chunk size), and
-                                // doubled (never halved) while this child
-                                // lives. It writes only a closure variable, so
-                                // it creates no reactive write in an effect;
-                                // the spawn effect reads it and re-runs only
-                                // when it grows.
-                                let chunkCapacity = 1
-                                const capacity = $derived.by(() => {
-                                    const need = Math.ceil(message.length / MESSAGE_CHUNK_SIZE)
-                                    while (chunkCapacity < need) {
-                                        chunkCapacity *= 2
-                                    }
-                                    return chunkCapacity
-                                })
-                                let spawnRanOnce = false
-                                $effect(() => {
-                                    opts.onPartitionRun?.('messageChunks', i)
+                            altsRanOnce = true
+                        })
+                        const message = chat.message
+                        if (Array.isArray(message)) {
+                            // The messages are chunked so a push recreates
+                            // one chunk's leaves, not the whole chat's.
+                            // `capacity` is the number of chunk effects:
+                            // never below ceil(length / chunk size), and
+                            // doubled (never halved) while this child
+                            // lives. It writes only a closure variable, so
+                            // it creates no reactive write in an effect;
+                            // the spawn effect reads it and re-runs only
+                            // when it grows.
+                            let chunkCapacity = 1
+                            const capacity = $derived.by(() => {
+                                const need = Math.ceil(message.length / MESSAGE_CHUNK_SIZE)
+                                while (chunkCapacity < need) {
+                                    chunkCapacity *= 2
+                                }
+                                return chunkCapacity
+                            })
+                            let spawnRanOnce = false
+                            $effect(() => {
+                                opts.onPartitionRun?.('messageChunks', i)
+                                contained(char, spawnRanOnce, () => {
                                     const chunks = capacity
                                     for (let c = 0; c < chunks; c++) {
                                         // Read by the chunk effect below, never
@@ -602,49 +666,121 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
                                         let chunkRanOnce = false
                                         $effect(() => {
                                             opts.onPartitionRun?.('messageChunk', c)
-                                            const count = inChunk
-                                            for (let j = c * MESSAGE_CHUNK_SIZE; j < c * MESSAGE_CHUNK_SIZE + count; j++) {
-                                                let msgRanOnce = false
-                                                $effect(() => {
-                                                    opts.onPartitionRun?.('message', j)
-                                                    $state.snapshot(message[j])
-                                                    frontUnshiftSelected(char, rerunEvidence(msgRanOnce))
-                                                    opts.markChanged(msgRanOnce)
-                                                    msgRanOnce = true
-                                                })
-                                            }
-                                            frontUnshiftSelected(char, rerunEvidence(chunkRanOnce))
-                                            opts.markChanged(chunkRanOnce)
+                                            contained(char, chunkRanOnce, () => {
+                                                const count = inChunk
+                                                for (let j = c * MESSAGE_CHUNK_SIZE; j < c * MESSAGE_CHUNK_SIZE + count; j++) {
+                                                    let msgRanOnce = false
+                                                    $effect(() => {
+                                                        opts.onPartitionRun?.('message', j)
+                                                        contained(char, msgRanOnce, () => {
+                                                            deepRead(message[j])
+                                                        })
+                                                        msgRanOnce = true
+                                                    })
+                                                }
+                                            })
                                             chunkRanOnce = true
                                         })
                                     }
-                                    frontUnshiftSelected(char, rerunEvidence(spawnRanOnce))
-                                    opts.markChanged(spawnRanOnce)
-                                    spawnRanOnce = true
                                 })
-                            } else {
-                                // An archived chat holds a one-element message
-                                // ARRAY, not a bare object (upstream builds and
-                                // older data make both the character-level and the
-                                // chat-level archive placeholders that way), so
-                                // they go through the array branch above. This
-                                // non-array branch only
-                                // handles malformed data where `message` is not an
-                                // array at all -- the same case guarded against by
-                                // `throwError`'s (inside `sendChatBody` in
-                                // `index.svelte.ts`) `!Array.isArray(ctx.chat.message)`
-                                // guard on the resolved chat -- and is kept here only for that malformed case,
-                                // snapshotting `message` as-is without checking its shape.
-                                $state.snapshot(message)
-                            }
+                                spawnRanOnce = true
+                            })
+                        } else {
+                            // An archived chat holds a one-element message
+                            // ARRAY, not a bare object (upstream builds and
+                            // older data make both the character-level and the
+                            // chat-level archive placeholders that way), so
+                            // they go through the array branch above. This
+                            // non-array branch only
+                            // handles malformed data where `message` is not an
+                            // array at all -- the same case guarded against by
+                            // `throwError`'s (inside `sendChatBody` in
+                            // `index.svelte.ts`) `!Array.isArray(ctx.chat.message)`
+                            // guard on the resolved chat -- and is kept here only for that malformed case,
+                            // reading `message` as-is without checking its shape.
+                            deepRead(message)
                         }
-                        frontUnshiftSelected(char, rerunEvidence(chatRanOnce))
-                        opts.markChanged(chatRanOnce)
-                        chatRanOnce = true
+                    })
+                    chatRanOnce = true
+                })
+            }
+            const acquire = (chat: Chat, i: number): ChatFamily => {
+                const held = families.get(chat)
+                if (held !== undefined) {
+                    held.refs++
+                    return held
+                }
+                // The root body only creates the deferred family effect, so no user code runs between creating the root
+                // and recording it.
+                const family: ChatFamily = { refs: 1, destroy: $effect.root(() => { createChatFamily(chat, i) }) }
+                families.set(chat, family)
+                return family
+            }
+            const sweep = (): void => {
+                for (const [chat, family] of families) {
+                    if (family.refs === 0) {
+                        families.delete(chat)
+                        family.destroy()
+                    }
+                }
+            }
+            for (const key of Reflect.ownKeys(char)) {
+                if (typeof key === 'string' && key !== 'chats' && key !== 'chatPage') {
+                    let fieldRanOnce = false
+                    $effect(() => {
+                        opts.onPartitionRun?.('field')
+                        contained(char, fieldRanOnce, () => {
+                            $state.snapshot(char[key])
+                        })
+                        fieldRanOnce = true
                     })
                 }
-                frontUnshiftSelected(char, rerunEvidence(chatsShapeRanOnce))
-                opts.markChanged(chatsShapeRanOnce)
+            }
+            // Chats-shape child: reads `chats` and its `length` only, and
+            // creates one slot holder per index `i`. A holder reads
+            // `chats[i]` itself and acquires that chat's family, so replacing
+            // one chat re-runs only that one holder, and a chat inserted or
+            // moved builds or keeps only its own family. The holder is a
+            // render effect that runs when it is created and calls nothing
+            // that can throw: a render effect that throws on its first run is
+            // destroyed and unwinds its creator. Its teardown releases the
+            // record it acquired; the shape's sweep and the settle child's
+            // sweep destroy the records nobody holds. A released family may
+            // run once more before that sweep in the same drain, which is an
+            // extra mark and never a lost one.
+            let chatsShapeRanOnce = false
+            $effect(() => {
+                opts.onPartitionRun?.('chats')
+                contained(char, chatsShapeRanOnce, () => {
+                    const chats = char.chats
+                    const len = chats?.length ?? 0
+                    for (let i = 0; i < len; i++) {
+                        let slotRanOnce = false
+                        $effect.pre(() => {
+                            if (slotRanOnce) {
+                                // A slot re-run marks `true` with content, in a child of its own so the mark follows the
+                                // re-run of the active-chat effect in the same drain; created before the family root so
+                                // the root is this holder's last child. It is created before the truthiness test, so an
+                                // emptied slot settles too.
+                                $effect(() => {
+                                    try {
+                                        sweep()
+                                        opts.onPartitionRun?.('chatSlot', i)
+                                    } catch (error) {
+                                        reportLater(error)
+                                    } finally {
+                                        settle(char, true)
+                                    }
+                                })
+                            }
+                            const chat = chats[i]
+                            const held = chat ? acquire(chat, i) : null
+                            slotRanOnce = true
+                            return held ? () => { held.refs-- } : undefined
+                        })
+                    }
+                    sweep()
+                })
                 chatsShapeRanOnce = true
             })
             frontUnshiftSelected(char, charRanOnce ? (selIdState !== charPreviousSel ? 'view' : 'content') : 'none')
