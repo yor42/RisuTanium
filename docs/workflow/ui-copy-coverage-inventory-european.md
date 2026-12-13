@@ -23,7 +23,7 @@ This is a screen plus review of leads, not a read of every pair. Pairs that neit
 | Locale | Keys | Reason |
 |---|---|---|
 | de | `help.unrecommended`, `removeConfirm2`, `cbsStrayMacroClose` | repeated sentence; spelling (Mal); quote glyph |
-| de | `backupTaskParametersConfirm`, `presetExportTaskParametersConfirm`, `rtbRestoreSettingsAtStart`, `iris.assistantIntroTip`, `utility.slash.skillReadFailed` | du in flows whose siblings use Sie (the file has about 730 Sie against about 50 du) |
+| de | `backupTaskParametersConfirm`, `presetExportTaskParametersConfirm`, `rtbRestoreSettingsAtStart`, `iris.assistantIntroTip`, `utility.slash.skillReadFailed` | du in flows whose siblings use Sie (the file has about 770 Sie matches against about 100 du matches, by a rough word count) |
 | es | `help.unrecommended`, `backupRestoreFailed`, `hypaV3Modal.convertErrorUnexpected`, `utility.sources.none`, `store2Boot.flaggedBody` | repeated sentence; lost "restore failed"; lost "unexpected"; literal wording; grammar |
 | vi | `help.regexScript`, `bootstrap.reportErrorQuestion`, `store2Boot.nameUnavailable`, `rtbRestoreLineOmittedUnits` | broken `$1` token ("1$") and "ký tự" for character; untranslated "module"; "(no name)" stated where the name could not be read; wrong term for the alternative-response unit |
 | all 8 | `help.regexScript` | The help named the group replacement as `$(name)`. `src/ts/process/scripts.ts` handles `$<name>` and nothing handles `$(name)`, so the token now reads `$<name>` in en, ko, ja, cn, zh-Hant, de, es (`$<nombre>`) and vi (`$<tên>`). |
