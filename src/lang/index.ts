@@ -78,13 +78,15 @@ let latestSwitch = 0
  */
 export function changeLanguage(lang:string){
     const table = loadedTables.get(lang)
+    // Formats and the document language follow the text on screen, not the requested language: a failed chunk shows English.
+    const shown = table ? lang : 'en'
     if(table){
         language = merge(safeStructuredClone(languageEnglish), table)
     }
     else{
         language = languageEnglish
     }
-    const tag = setAppLanguage(lang)
+    const tag = setAppLanguage(shown)
     if(typeof document !== 'undefined'){
         document.documentElement.lang = tag
     }

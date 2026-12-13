@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 // The locale tables are lazy chunks: the loader, its failure rule (MC-9725) and the static-import boundary.
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
@@ -82,6 +83,19 @@ describe('lazy locale tables', () => {
         expect(await lang.loadLocale('ko')).toBe(true)
         await lang.switchLanguage('ko')
         expect(lang.language).not.toBe(languageEnglish)
+    })
+
+    test('a failed chunk shows English with the English Intl tag and document language, and a later load restores the requested one', async () => {
+        const lang = await freshLang()
+        const { appIntlTag } = await import('../ts/appIntl.svelte')
+        vi.doMock('./ko', () => { throw new Error('chunk failed') })
+        await lang.switchLanguage('ko')
+        expect(appIntlTag()).toBe('en')
+        expect(document.documentElement.lang).toBe('en')
+        vi.doUnmock('./ko')
+        await lang.switchLanguage('ko')
+        expect(appIntlTag()).toBe('ko')
+        expect(document.documentElement.lang).toBe('ko')
     })
 
     test('a slow earlier switch does not overwrite a later one', async () => {
