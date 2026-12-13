@@ -3,7 +3,8 @@ import * as fflate from "fflate";
 import { presetTemplate, type Database } from "./database.svelte";
 import localforage from "localforage";
 import { getAppStore } from "./store/appStore"
-import type { SaveEvidence } from "./characterSaveMarks"
+import type { ChatLedgerEntry, SaveEvidence } from "./characterSaveMarks"
+import type { RunCover } from "./treeCover"
 import { assertNoModuleStubs } from "./moduleStub"
 import { createRisuSaveGzipSink, magicCompressedHeader, type StreamedRisuSave } from "./risuSaveGzipSink"
 
@@ -268,8 +269,22 @@ export type toSaveType = {
     pluginCustomStorage: boolean;
     /** What the writes behind each marked character were, by `String(chaId)`; absent means every mark is `content`. */
     evidence?: Map<string, SaveEvidence>;
+    /**
+     * Which chats the `content` notes behind each marked character say changed, by `String(chaId)`: every chat (WHOLE) or
+     * exactly a set of chat keys. Every id with `content` evidence has an entry; a `view` id has none.
+     */
+    chats?: Map<string, ChatLedgerEntry>;
     /** True when this snapshot's marks cannot vouch for what did not change, so no view evidence is trusted. */
     evidenceTainted?: boolean;
+    /**
+     * The id the previous snapshot's trim kept as the front. On a live tracker it is that id; on a snapshot it is the id
+     * the previous trim kept, which this window's marks may carry without a re-encode when the tree proves it tracked it.
+     */
+    stickyFront?: string;
+    /** The window number: a live tracker's current window, a snapshot's own. Starts at 0; the snapshot increments it. */
+    epoch?: number;
+    /** The selected-character runs of the tree that cover characters: a live tracker's live runs, a snapshot's runs of its window. */
+    covers?: RunCover[];
 }
 
 export enum RisuSaveType {

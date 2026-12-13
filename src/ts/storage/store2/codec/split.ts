@@ -3,7 +3,7 @@ import type { Database, character, groupChat } from '../../database.svelte'
 import { characterCreator, stubDescription, stubTags } from '../../../process/coldCharacter'
 import {
     carryUnknownFields, encodeCanonicalJson, KNOWN_FIELDS, keyOfTail, parseStore2Key, randomId26, UNIT_TYPE,
-    type ChatEntry, type ContentBody, type ListRef, type ModuleEntry, type ModuleIndex, type PluginBucket, type Ref, type Shard, type ShardEntry, type UnitType, type WorkspaceRecord,
+    type ChatEntry, type ContentBody, type InlayList, type ListRef, type ModuleEntry, type ModuleIndex, type PluginBucket, type Ref, type Shard, type ShardEntry, type UnitType, type WorkspaceRecord,
 } from '../format'
 import {
     chatDraftsBody, CONFIG_PARTITIONED_FIELDS, DERIVED_COLD_FIELDS, ENTRY_MOVED_FIELDS, ENTRY_REQUIRED_MOVED_FIELDS, LORE_FIELDS, PLUGIN_LISTS,
@@ -17,16 +17,16 @@ import { overflowInlayList } from '../lists/inlayList'
 import { buildManifest, carryManifest } from './manifest'
 import { carryModuleIndex, hasCurrentEntryFields, moduleBodyOf, moduleEntryFields, moduleHandles, taggedUnitRef, uniqueIdHandles } from './modules'
 import { MODULE_INDEX_PARAMS } from './moduleIndexParams'
-import { defineOwn, listOrEmpty, omitFields, pickFields, plainObject, sameJsonValue, toPlainJson, toPlainJsonVisiting } from './normalize'
+import { defineOwn, isJsonObject, listOrEmpty, omitFields, pickFields, plainObject, sameJsonValue, toPlainJson, toPlainJsonVisiting } from './normalize'
 import { payloadPrint, type StoredPayloadPrint } from './payloadPrint'
 import { bucketOfKey, groupKeysIntoBuckets, PLUGIN_STORAGE_BUCKETS } from './pluginStorage'
 import { UnitSink, type UnitKeyKind } from './reuse'
 import { runSteps, runStepsYielding, type Steps, type StepWaits } from './steps'
 import { carryShards, chunkRefTuple, groupIntoShards, listRefTuple, noteShardDigest, refTuple, shardCountFor, shardDigestOf } from './shard'
-import { assertChatNotPointer, assertNotStub } from './stub'
+import { assertChatNotPointer, assertNotStub, isColdStub } from './stub'
 import {
-    CodecAssembleError, CodecInputError, ModuleSetUnsavableError, StubRefusedError, type ConfigOwner, type EncodedTree, type EncodedUnit,
-    type EncodeOptions, type ListDerivation, type ModuleStubReason, type PreviousEncoding, type ReusableUnit, type SkippedItem, type SplitRecorder,
+    CodecAssembleError, CodecInputError, ModuleSetUnsavableError, StubRefusedError, type ChatCarry, type ConfigOwner, type EncodedTree, type EncodedUnit,
+    type EncodeOptions, type InlayTerm, type ListDerivation, type ModuleStubReason, type PreviousEncoding, type ReusableUnit, type SkippedItem, type SplitRecorder,
     type StaticsOptions,
 } from './types'
 import { isModuleStub } from '../../moduleStub'
@@ -198,6 +198,8 @@ export class Encoder {
     readonly carriedModuleNames: string[] = []
     /** Whether a character this encode wrote has a chat with alternatives; `finishTree` turns it into the manifest's `chat-alt` token. */
     chatAlt = false
+    /** The identity of every unit a narrowed entry of this encode names (carried chats included); `finishTree`'s index must hold each. */
+    readonly narrowedIdentities: string[] = []
     /** The items of the database this encode could not read and went on without; the scoped encode reports them. */
     readonly skippedItems: SkippedItem[] = []
     /** The record extras `emitWorkspaces` wrote, by workspace id; `finishTree` puts them in the index objects. */
@@ -321,9 +323,219 @@ export interface NormalizedCharacter {
     readonly chatObjects: readonly JsonObject[]
     readonly split: readonly SplitChat[]
     readonly listOwner: JsonObject
+    /**
+     * Narrowed read only: the chats left unread, by index. Such a chat's `chatObjects` entry holds only its `id`, its
+     * `split` entry is the empty placeholder and its `listOwner.chats` entry is `{}`; the emit names its acknowledged units.
+     */
+    readonly carried?: ReadonlyMap<number, CarriedChat>
+    /** The key object of each live chat by index (undefined: none), taken in the read's synchronous stretch; absent without a carry memo. */
+    readonly chatKeys?: readonly (object | undefined)[]
 }
 
 type SplitChat = ReturnType<typeof splitChat>
+
+/** A chat a narrowed read did not read: its acknowledged entry fields, the units it names in put order, and its remembered inlay term. */
+export interface CarriedChat {
+    readonly cid: string
+    readonly entry: ChatEntry
+    readonly units: readonly { identity: string, type: UnitType }[]
+    readonly term: InlayTerm
+}
+
+const UNREAD_CHAT: SplitChat = { core: { v: 1, f: {} }, chunks: [], alt: [] }
+
+/** The refs of a chat entry as one string: what a chat's emit named, and what the acknowledged entry names, compared by `chatSig`. */
+export function chatSig(entry: ChatEntry): string {
+    return JSON.stringify([entry.core, entry.chunks, entry.alt ?? null])
+}
+
+/** The key object of each of the first `count` chats of `slot`, read in one stretch; undefined for a chat with no key or a list that is not `count` long. */
+export function chatKeysOf(slot: Slot, count: number, carry: ChatCarry): (object | undefined)[] {
+    const keys: (object | undefined)[] = new Array<object | undefined>(count).fill(undefined)
+    try {
+        const chats: unknown = (slot as { chats?: unknown }).chats
+        if (Array.isArray(chats) && chats.length === count) {
+            for (let i = 0; i < count; i++) {
+                const chat: unknown = chats[i]
+                if (typeof chat === 'object' && chat !== null) {
+                    keys[i] = carry.keyOf(chat)
+                }
+            }
+        }
+    } catch {
+        keys.fill(undefined)
+    }
+    return keys
+}
+
+/** What a narrowed read needs of the encode: the acknowledged entry it carries from, the memo, and which chats must be read. */
+export interface NarrowedInput {
+    readonly before: ShardEntry
+    readonly previous: PreviousEncoding
+    readonly carry: ChatCarry
+    mustRead(chat: object, key: object | undefined): boolean
+}
+
+function hasToJson(value: object): boolean {
+    return typeof (value as { toJSON?: unknown }).toJSON === 'function'
+}
+
+function isBoxed(value: object): boolean {
+    return value instanceof Number || value instanceof String || value instanceof Boolean
+}
+
+/** The units a chat entry names, in the order the emit puts them: core, chunks, alternatives. */
+function unitsOfChatEntry(u: string, entry: ChatEntry): { identity: string, type: UnitType, ref: readonly JsonValue[] }[] {
+    const base = `${IDENTITY.chat}${u}:${entry.cid}:`
+    return [
+        { identity: `${base}core`, type: UNIT_TYPE.chatCore, ref: entry.core },
+        ...entry.chunks.map((ref, k) => ({ identity: `${base}chunk:${k}`, type: UNIT_TYPE.chatChunk, ref })),
+        ...(entry.alt ?? []).map((ref, k) => ({ identity: `${base}alt:${k}`, type: UNIT_TYPE.chatAlt, ref })),
+    ]
+}
+
+/**
+ * Names a carried chat's acknowledged units in the new tree, in the order the full emit puts them. A unit the sink
+ * cannot hand back after the read's precheck is an internal fault: nothing is written from a guess.
+ */
+function emitCarriedChat(kept: CarriedChat, encoder: Encoder): ChatEntry {
+    const reused: EncodedUnit[] = kept.units.map(({ identity, type }) => {
+        const unit = encoder.sink.reuseAt(identity, type)
+        if (unit === null) {
+            throw new CodecAssembleError(`The carried unit "${identity}" is not the previous encoding's unit.`)
+        }
+        encoder.narrowedIdentities.push(identity)
+        return unit
+    })
+    const [core, ...rest] = reused
+    const chunkCount = kept.entry.chunks.length
+    const entry: ChatEntry = {
+        cid: kept.cid,
+        core: refTuple(core.ref),
+        chunks: kept.entry.chunks.map((ref, k) => chunkRefTuple(rest[k].ref, ref[3])),
+    }
+    if (kept.entry.alt !== undefined) {
+        entry.alt = kept.entry.alt.map((ref, k) => chunkRefTuple(rest[chunkCount + k].ref, ref[3]))
+        encoder.chatAlt = true
+    }
+    return entry
+}
+
+/** The carried chat for `cid`, or null when anything of the memo, the acknowledged entry or its units does not hold. */
+function carriedChatOf(key: object, cid: string, input: NarrowedInput): CarriedChat | null {
+    const remembered = input.carry.memo.get(key)
+    if (remembered === undefined || remembered.u !== input.before.u || remembered.cid !== cid) {
+        return null
+    }
+    const held = input.before.chats.find(chat => chat.cid === cid)
+    if (held === undefined || chatSig(held) !== remembered.sig) {
+        return null
+    }
+    const units = unitsOfChatEntry(input.before.u, held)
+    for (const { identity, type, ref } of units) {
+        const unit = input.previous.units.get(identity)
+        if (unit === undefined || unit.type !== type || unit.digest === undefined || unit.bytes !== undefined
+            || unit.ref[0] !== ref[0] || unit.ref[1] !== ref[1] || unit.ref[2] !== ref[2]) {
+            return null
+        }
+    }
+    const entry: ChatEntry = { cid, core: refTuple(held.core), chunks: held.chunks.map(ref => chunkRefTuple(ref, ref[3])) }
+    if (held.alt !== undefined && held.alt.length > 0) {
+        entry.alt = held.alt.map(ref => chunkRefTuple(ref, ref[3]))
+    }
+    return { cid, entry, units: units.map(({ identity, type }) => ({ identity, type })), term: remembered.term }
+}
+
+/**
+ * `normalizeCharacter` that does not read the chats `input` carries. Every read of live data happens in this one
+ * synchronous stretch, and the result is the same as the full read's wherever a chat is read: the core through the same
+ * plain-JSON rules, the chats list a real array with no `toJSON`, no holes and only plain-object chats with a string or absent
+ * `id`, the handles computed over every chat's id. A chat is carried only when its memo entry, the acknowledged entry and
+ * the acknowledged units agree. Any doubt, and any throw, answers null: the caller runs the whole read, which fails or
+ * succeeds exactly as before.
+ */
+export function normalizeCharacterNarrowed(slot: Slot, position: number, input: NarrowedInput): NormalizedCharacter | null {
+    try {
+        return narrowedRead(slot, position, input)
+    } catch {
+        return null
+    }
+}
+
+function narrowedRead(slot: Slot, position: number, input: NarrowedInput): NormalizedCharacter | null {
+    const where = `characters[${position}]`
+    if (typeof slot !== 'object' || slot === null || Array.isArray(slot) || isBoxed(slot) || hasToJson(slot) || isColdStub(slot)) {
+        return null
+    }
+    const chaId = String((slot as { chaId?: unknown }).chaId ?? '')
+    const record = slot as unknown as Record<string, unknown>
+    const core: JsonObject = {}
+    for (const name of Object.keys(record)) {
+        if (name !== 'chats') {
+            const item = toPlainJson(record[name])
+            if (item !== undefined) {
+                defineOwn(core, name, item)
+            }
+        }
+    }
+    const owner = omitFields(core, [...DERIVED_COLD_FIELDS, ...VOLATILE_CHARACTER_FIELDS])
+    const chats: unknown = record.chats
+    if (!Array.isArray(chats) || hasToJson(chats)) {
+        return null
+    }
+    const live: object[] = []
+    const stubs: JsonObject[] = []
+    const idCounts = new Map<string, number>()
+    for (let index = 0; index < chats.length; index++) {
+        if (!(index in chats)) {
+            return null
+        }
+        const chat: unknown = chats[index]
+        if (typeof chat !== 'object' || chat === null || Array.isArray(chat) || isBoxed(chat) || hasToJson(chat)) {
+            return null
+        }
+        const rawId: unknown = (chat as { id?: unknown }).id
+        if (rawId !== undefined && typeof rawId !== 'string') {
+            return null
+        }
+        const id = typeof rawId === 'string' ? rawId : undefined
+        live.push(chat)
+        stubs.push(id === undefined ? {} : { id })
+        if (id !== undefined) {
+            idCounts.set(id, (idCounts.get(id) ?? 0) + 1)
+        }
+    }
+    const used = new Set<string>()
+    const chatObjects: JsonObject[] = []
+    const split: SplitChat[] = []
+    const assembled: JsonObject[] = []
+    const carried = new Map<number, CarriedChat>()
+    const keys: (object | undefined)[] = []
+    for (let index = 0; index < live.length; index++) {
+        const { cid } = chatHandle(stubs[index], index, used, idCounts)
+        const key = input.carry.keyOf(live[index])
+        keys.push(key)
+        const kept = key !== undefined && !input.mustRead(live[index], key) ? carriedChatOf(key, cid, input) : null
+        if (kept !== null) {
+            carried.set(index, kept)
+            chatObjects.push(stubs[index])
+            split.push(UNREAD_CHAT)
+            assembled.push({})
+            continue
+        }
+        const plain = toPlainJson(live[index])
+        if (!isJsonObject(plain)) {
+            return null
+        }
+        assertChatNotPointer(plain, chaId, index)
+        const one = splitChat(plain, `${where}.chats[${index}]`)
+        chatObjects.push(plain)
+        split.push(one)
+        assembled.push(assembleChat(one.core, one.chunks, `${where}.chats[${index}]`, one.alt))
+    }
+    const listOwner: JsonObject = { ...owner, chats: assembled }
+    return { slot, chaId, owner, chatObjects, split, listOwner, carried, chatKeys: keys }
+}
 
 /**
  * The part of `encodeCharacter` that reads the live character: a value that is not plain JSON (a cycle, a BigInt, a
@@ -442,7 +654,36 @@ export function* characterSteps(normalized: NormalizedCharacter, encoder: Encode
     yield
     const al = encoder.putAssetList(`${IDENTITY.alChar}${u}`, assets)
     yield
-    const inlays = lists.characterInlays(listOwner)
+    // With a carry memo and a derivation that offers terms, the list is the union of the core's term and each chat's term
+    // (equal to the derivation over the whole owner), so the terms of the chats read here are remembered for a later carry.
+    const carry = encoder.options.chatCarry
+    const carriedChats = normalized.carried
+    let terms: InlayTerm[] | null = null
+    let inlays: InlayList | null
+    const termOf = lists.characterInlayTerm?.bind(lists)
+    const inlaysOfTerms = lists.characterInlaysOfTerms?.bind(lists)
+    if (carry !== undefined && termOf !== undefined && inlaysOfTerms !== undefined) {
+        const assembled = listOwner.chats
+        if (!Array.isArray(assembled) || assembled.length !== split.length) {
+            throw new CodecAssembleError('The assembled chats of the character do not match its split.')
+        }
+        terms = split.map((_, index) => {
+            const kept = carriedChats?.get(index)
+            const part = assembled[index]
+            if (kept !== undefined) {
+                return kept.term
+            }
+            if (!isJsonObject(part)) {
+                throw new CodecAssembleError('An assembled chat is not an object.')
+            }
+            return termOf(part)
+        })
+        inlays = inlaysOfTerms([termOf({ ...owner, chats: [] }), ...terms])
+    } else if (carriedChats !== undefined && carriedChats.size > 0) {
+        throw new CodecAssembleError('A narrowed read needs a derivation with inlay terms and a carry memo.')
+    } else {
+        inlays = lists.characterInlays(listOwner)
+    }
     let il: ListRef | null = null
     if (inlays !== null) {
         yield
@@ -466,6 +707,14 @@ export function* characterSteps(normalized: NormalizedCharacter, encoder: Encode
         if (stable) {
             stableCids.add(cid)
         }
+        const kept = carriedChats?.get(index)
+        if (kept !== undefined) {
+            if (kept.cid !== cid) {
+                throw new CodecAssembleError(`The carried chat ${kept.cid} is emitted under the handle ${cid}.`)
+            }
+            chats.push(emitCarriedChat(kept, encoder))
+            continue
+        }
         const coreUnit = encoder.put(`${IDENTITY.chat}${u}:${cid}:core`, UNIT_TYPE.chatCore, one.core)
         const chunks = one.chunks.map((chunk, k) => {
             const family = `${IDENTITY.chat}${u}:${cid}:chunk:`
@@ -484,8 +733,19 @@ export function* characterSteps(normalized: NormalizedCharacter, encoder: Encode
             })
         }
         chats.push(entry)
+        if (carriedChats !== undefined) {
+            const base = `${IDENTITY.chat}${u}:${cid}:`
+            encoder.narrowedIdentities.push(`${base}core`, ...chunks.map((_, k) => `${base}chunk:${k}`), ...(entry.alt ?? []).map((_, k) => `${base}alt:${k}`))
+        }
+        const key = normalized.chatKeys?.[index]
+        if (carry !== undefined && terms !== null && key !== undefined) {
+            carry.memo.set(key, { u, cid, sig: chatSig(entry), term: terms[index] })
+        }
     }
 
+    if (carriedChats !== undefined) {
+        encoder.narrowedIdentities.push(`${IDENTITY.char}${u}:core`, `${IDENTITY.alChar}${u}`, ...(il === null ? [] : [`${IDENTITY.ilChar}${u}`]))
+    }
     const entry: ShardEntry = {
         u,
         type: live.type === 'group' ? 'group' : 'character',

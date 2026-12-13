@@ -58,6 +58,8 @@ interface World {
     flags: { hidden: boolean, sweep: boolean }
     mode: { verdict: VerdictMode }
     commitFault: { on: boolean }
+    /** The next base read throws once: the idle net's own read, so the slot's guard catches it. */
+    readFault: { next: boolean }
     onYield: { action: (() => void) | null }
     /** Runs once at the top of the loop's next iteration, before it decides whether a slot is due. */
     onSweep: { action: (() => void) | null }
@@ -167,6 +169,7 @@ async function startWorld(db: Database, options: StartOptions = {}): Promise<Wor
     kit.context.encoder = encoder
     const counted = { reads: 0, sweeps: 0, begun: 0, yields: 0 }
     const commitFault = { on: false }
+    const readFault = { next: false }
     const real = kit.context.session.committer as Committer
     kit.context.session = {
         ...kit.context.session,
@@ -174,6 +177,10 @@ async function startWorld(db: Database, options: StartOptions = {}): Promise<Wor
             ...real,
             async readCommit(): Promise<Store2Read> {
                 counted.reads += 1
+                if (readFault.next) {
+                    readFault.next = false
+                    throw new Error('the read failed')
+                }
                 return real.readCommit()
             },
             async commit(read: Store2Read, request: CommitRequest): Promise<CommitResult> {
@@ -194,7 +201,7 @@ async function startWorld(db: Database, options: StartOptions = {}): Promise<Wor
     const onSweep: World['onSweep'] = { action: null }
     const holder = { db }
     const world: World = {
-        kit, holder, encoder: inner, tracker, clock, start: clock.now, requests, verdicts, counted, state, flags, mode, commitFault, onYield, onSweep,
+        kit, holder, encoder: inner, tracker, clock, start: clock.now, requests, verdicts, counted, state, flags, mode, commitFault, readFault, onYield, onSweep,
         failures: [],
         unsavableCalls: [],
         crashed: [],
@@ -455,14 +462,14 @@ async function scriptedRun(options: StartOptions, hidden: boolean): Promise<Arra
     return seen
 }
 
-// Base: the judged resident (null for a slot that judged none) of each slot, for slots at 1 000 to 20 000 ms.
-const SCRIPTED_JUDGED_BASE: Array<number | null> = [0, 1, 2, 0, 1, 2, null, 1, 2, 0, 1, 2, 0, null, 2, 0, 1, 2, 0, 1]
-// Base: the same run's slot reasons paired with the judged resident; slot 11 meets the unmarked edit of resident 1.
+// The judged resident (null for a slot that judged none) of each slot, for slots at 1 000 to 20 000 ms; a modules-only tick names no resident and leaves the rotation where it was.
+const SCRIPTED_JUDGED_BASE: Array<number | null> = [0, 1, 2, 0, 1, 2, null, 0, 1, 2, 0, 1, 2, null, 0, 1, 2, 0, 1, 2]
+// The same run's slot reasons paired with the judged resident; slot 9 meets the unmarked edit of resident 1.
 const SCRIPTED_RUN_BASE: Array<[string | null, number | null]> = [
     ['verdictClean', 0], ['verdictClean', 1], ['verdictClean', 2], ['verdictClean', 0], ['verdictClean', 1],
-    ['verdictClean', 2], ['modulesDue', null], ['verdictClean', 1], ['verdictClean', 2], ['verdictClean', 0],
-    ['verdictDirty', 1], ['verdictClean', 2], ['verdictClean', 0], ['modulesDue', null], ['verdictClean', 2],
-    ['verdictClean', 0], ['verdictClean', 1], ['verdictClean', 2], ['verdictClean', 0], ['verdictClean', 1],
+    ['verdictClean', 2], ['modulesDue', null], ['verdictClean', 0], ['verdictDirty', 1], ['verdictClean', 2],
+    ['verdictClean', 0], ['verdictClean', 1], ['verdictClean', 2], ['modulesDue', null], ['verdictClean', 0],
+    ['verdictClean', 1], ['verdictClean', 2], ['verdictClean', 0], ['verdictClean', 1], ['verdictClean', 2],
 ]
 
 describe('B4 and B10 the rotation and the decisions are the base\'s', () => {
@@ -473,14 +480,14 @@ describe('B4 and B10 the rotation and the decisions are the base\'s', () => {
         expect(seen.map(([, judged]) => judged)).toEqual(SCRIPTED_JUDGED_BASE)
     })
 
-    test('B4 the same run skips repeat visits, and a resident a full tick encoded is verdicted at its next own turn', async () => {
+    test('B4 the same run skips repeat visits, and a modules-only tick leaves every clean clock', async () => {
         const seen = await scriptedRun({ quiet: null }, false)
-        // Slots 10 and 17 are the turns that follow a full tick over the same resident; the tick removed its clock.
+        // A modules-only tick deletes no resident's clock, so no repeat visit inside the backstop is judged again.
         expect(seen.map(([reason]) => reason)).toEqual([
             'verdictClean', 'verdictClean', 'verdictClean', 'verdictSkipped', 'verdictSkipped',
-            'verdictSkipped', 'modulesDue', 'verdictSkipped', 'verdictSkipped', 'verdictClean',
+            'verdictSkipped', 'modulesDue', 'verdictSkipped', 'verdictSkipped', 'verdictSkipped',
             'verdictSkipped', 'verdictSkipped', 'verdictSkipped', 'modulesDue', 'verdictSkipped',
-            'verdictSkipped', 'verdictClean', 'verdictSkipped', 'verdictSkipped', 'verdictSkipped',
+            'verdictSkipped', 'verdictSkipped', 'verdictSkipped', 'verdictSkipped', 'verdictSkipped',
         ])
     })
 
@@ -493,22 +500,54 @@ describe('B4 and B10 the rotation and the decisions are the base\'s', () => {
     })
 })
 
-describe('B5 a full tick takes the resident\'s turn and its clock', () => {
-    test('B5 the full tick over a resident with a fresh clock deletes it: its next own turn verdicts', async () => {
+describe('B5b only modules due as the sole reason makes a tick modules-only', () => {
+    test('B5b a slot whose net read throws takes a full tick that names the resident in turn, even with the modules interval passed', async () => {
+        const db = clone(buildSmall(2))
+        const world = await startWorld(db)
+        expect((await world.slotAt(1_000)).verdicts).toEqual([idOf(db, 0)])
+        world.readFault.next = true
+        const slot = await world.slotAt(2_000)
+        expect(slot.reason).toBe('readFailed')
+        expect(slot.requests.map(request => request.net)).toEqual([{ chaId: idOf(db, 1), modules: false }])
+    })
+})
+describe('B5 a modules-only tick takes no resident\'s turn or clock', () => {
+    test('B5 a modules-only tick over residents with fresh clocks names none and deletes no clock', async () => {
         const db = clone(buildSmall(2))
         const world = await startWorld(db, { moduleIntervalMs: 5_000 })
         const ids = [idOf(db, 0), idOf(db, 1)]
         expect((await world.slotAt(1_000)).verdicts).toEqual([ids[0]])
         expect((await world.slotAt(2_000)).verdicts).toEqual([ids[1]])
-        // The module tick encodes resident 0 on the rotation, 5 000 ms after the start, 5 000 ms before its clock would expire.
+        // The modules-only tick names no resident and deletes no clock: resident 0, next in turn, is skipped on its fresh clock.
         const tick = await world.slotAt(6_000)
         expect(tick.reason).toBe('modulesDue')
-        expect(tick.requests[0].net?.chaId).toBe(ids[0])
+        expect(tick.requests[0].net).toEqual({ chaId: null, modules: true })
         const next = await world.slotAt(7_000)
         expect(next.reason).toBe('verdictSkipped')
-        expect(next.chaId).toBe(ids[1])
+        expect(next.chaId).toBe(ids[0])
         const own = await world.slotAt(8_000)
-        expect(own.verdicts).toEqual([ids[0]])
+        expect(own.reason).toBe('verdictSkipped')
+        expect(own.chaId).toBe(ids[1])
+    })
+
+    test('B5 a full tick that names a resident (not a modules-only tick) deletes that resident\'s clean clock: its next turn is judged, not skipped', async () => {
+        const db = clone(buildSmall(2))
+        const world = await startWorld(db)
+        const ids = [idOf(db, 0), idOf(db, 1)]
+        expect((await world.slotAt(1_000)).verdicts).toEqual([ids[0]])
+        expect((await world.slotAt(2_000)).verdicts).toEqual([ids[1]])
+        // The read fault makes the tick a full tick that names resident 0, whose turn it is; its clean clock is deleted when the tick is planned.
+        world.readFault.next = true
+        const full = await world.slotAt(3_000)
+        expect(full.reason).toBe('readFailed')
+        expect(full.requests.map(request => request.net)).toEqual([{ chaId: ids[0], modules: false }])
+        // Resident 1 keeps its fresh clock and is skipped; resident 0 has none left and is judged again inside the backstop.
+        const other = await world.slotAt(4_000)
+        expect(other.reason).toBe('verdictSkipped')
+        expect(other.chaId).toBe(ids[1])
+        const own = await world.slotAt(5_000)
+        expect(own.chaId).toBe(ids[0])
+        expect(own.reason).toBe('verdictClean')
     })
 })
 

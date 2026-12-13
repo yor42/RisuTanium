@@ -7,8 +7,9 @@ import { isBusy } from '../../process/memory/busyActions'
 import { MEASURE } from '../../process/memory/measureFlag'
 import { netHeldNow, noteNetHeldTick, noteNetPassTick } from '../measureExportHold'
 import { isModuleStub } from '../moduleStub'
-import { isColdStub, ModuleSetUnsavableError, SharedChaIdStubError, StubRefusedError, toPlainJson, type SkippedItem } from './codec'
+import { isColdStub, ModuleSetUnsavableError, SharedChaIdStubError, StubRefusedError, toPlainJson, type NarrowSpec, type SkippedItem } from './codec'
 import { isUsableCharacterId } from '../characterIds'
+import { carryCovered, chatCovered, narrowRun, ready, runOf, setCovers, type RunCover } from '../treeCover'
 import { namesManifest, type AbandonResult, type CommitResult, type Committer } from './commit'
 import { classifyCommitRead, lineIdOf, replacedStamp } from './commitKey'
 import { clearAbandonedMarker, type MarkerLiveness, type MarkerOwnerProbe } from './abandonedMarker'
@@ -19,9 +20,9 @@ import { PreviousUnavailableError } from './deferredPrevious'
 import type { Store2SaveContext } from './saveActive'
 import { createSaveEncoder, type NetScan, type SavePassRequest, type SavePlan } from './saveEncoder'
 import {
-    beginSavePre, noteLiveCheck, noteNetSlotBegin, noteNetSlotEnd, noteNetSlotMs, noteNetSlotPart, noteNetSlotPassMs, noteSavePre, noteSignalAck,
+    beginSavePre, noteCoverState, noteLiveCheck, noteNetSlotBegin, noteNetSlotEnd, noteNetSlotMs, noteNetSlotPart, noteNetSlotPassMs, noteSavePre, noteSignalAck,
     noteSignalAdopted, noteSignalKept, noteSignalPassStart, noteSignalResidents, noteSignalSkipped, noteSignalSlotClock, noteSignalUnchanged,
-    noteSignalVerdict, peekSaveMarks,
+    noteSignalVerdict, noteStickyCarried, peekSaveMarks, type CoverState,
 } from './savePassMeter'
 import { startYieldGaps, type YieldGapRecorder } from './saveYieldMeter'
 import { tooLargeLabel } from './tooLargeLabel'
@@ -403,6 +404,11 @@ export interface Store2LoopPort {
      */
     viewMarksTrusted?(): boolean
     /**
+     * The key object of a live chat: the state record a chat's ledger entries name, found without creating one. Absent
+     * means no chat is keyed, so the encoder remembers none and no pass is narrowed.
+     */
+    chatKeyOf?(chat: object): object | undefined
+    /**
      * A back-off that a save request ends early and whose request is kept for the wait after the pass, so a frozen page's
      * page timer is not awaited between the request and the commit. Present only where the page can freeze; absent means
      * the back-offs are the plain timed `sleep`.
@@ -449,10 +455,21 @@ export function takeStore2Snapshot(port: Pick<Store2LoopPort, 'tracker' | 'reloa
         plugins: tracker.plugins,
         pluginCustomStorage: tracker.pluginCustomStorage,
         evidence: new Map(tracker.evidence),
+        // Which chats each `content` note named; the live ledger starts empty with the new window, like `evidence`.
+        chats: new Map(tracker.chats),
         evidenceTainted: tracker.evidenceTainted === true,
+        // The id the previous trim kept, so a mark of it with no evidence in this window can be carried (`marksOf`).
+        stickyFront: tracker.stickyFront,
+        // The window this snapshot closes; the tree stamps its readiness with the live number, which this advances.
+        epoch: tracker.epoch ?? 0,
     }
+    // The runs that lived at any point of this window: live ones, and those that ended in it.
+    setCovers(toSave, tracker.covers ?? [])
     port.snapshotTaken()
+    tracker.epoch = (tracker.epoch ?? 0) + 1
+    setCovers(tracker, toSave.covers?.filter((run) => run.endedAt === null))
     tracker.character = tracker.character.length === 0 ? [] : [tracker.character[0]]
+    tracker.stickyFront = tracker.character[0]
     tracker.chat = tracker.chat.length === 0 ? [] : [tracker.chat[0]]
     tracker.botPreset = false
     tracker.modules = false
@@ -460,6 +477,7 @@ export function takeStore2Snapshot(port: Pick<Store2LoopPort, 'tracker' | 'reloa
     tracker.plugins = false
     tracker.pluginCustomStorage = false
     tracker.evidence = new Map()
+    tracker.chats = new Map()
     tracker.evidenceTainted = false
     // Cleared before the awaits that follow: a request that arrives during the pass wins.
     const whole = reloadFlag.state
@@ -1398,15 +1416,130 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
     }
 
     /**
+     * Whether the sticky front's mark, which carries no evidence at all, is left unnamed: the previous trim kept it as the
+     * front, no write of this window names it, and the effect tree proves it tracked that character, chat by chat, from
+     * before the window until the snapshot or the run's end. Only one present slot may carry the id. Every unknown
+     * answers false, so the id is named like any other mark with no evidence.
+     */
+    function stickyCarried(snapshot: Store2Snapshot, db: Database, chaId: string): boolean {
+        const toSave = snapshot.toSave
+        if (toSave.stickyFront === undefined || trackedChaIdOf(toSave.stickyFront) !== chaId || toSave.evidence?.has(chaId) === true) {
+            return false
+        }
+        if (unsavable.has(chaId) || !Array.isArray(db.characters)) {
+            return false
+        }
+        let slot: object | null = null
+        for (const candidate of db.characters as unknown[]) {
+            if (typeof candidate === 'object' && candidate !== null && trackedChaIdOf((candidate as { chaId?: unknown }).chaId) === chaId) {
+                if (slot !== null) {
+                    return false
+                }
+                slot = candidate
+            }
+        }
+        if (slot === null) {
+            return false
+        }
+        const run = runOf(toSave.covers, slot)
+        const covered = run !== null && carryCovered(run, slot, toSave.epoch ?? 0)
+        if (MEASURE) {
+            noteCoverState(coverStateOf(run, slot, toSave.epoch ?? 0))
+            if (covered) {
+                noteStickyCarried()
+            }
+        }
+        return covered
+    }
+
+    /** What the tree's cover says of `slot` in window `epoch`, for the meter: the first reason it has none, else `ready`. */
+    function coverStateOf(run: RunCover | null, slot: object, epoch: number): CoverState {
+        if (run === null || !run.sealed) {
+            return 'none'
+        }
+        if (run.endedAt !== null && run.endedAt < epoch) {
+            return 'ended'
+        }
+        if (!ready(run, epoch)) {
+            return 'open'
+        }
+        const chats = (slot as { chats?: unknown }).chats
+        if (Array.isArray(chats)) {
+            for (const chat of chats as unknown[]) {
+                const family = typeof chat === 'object' && chat !== null ? run.families.get(chat) : undefined
+                if (family === undefined || family.swept) {
+                    return 'noFamily'
+                }
+            }
+        }
+        return 'ready'
+    }
+
+    /** The one present character object with this id, or null when none or more than one holds it. */
+    function uniqueSlotOf(db: Database, chaId: string): object | null {
+        if (!Array.isArray(db.characters)) {
+            return null
+        }
+        let found: object | null = null
+        for (const candidate of db.characters as unknown[]) {
+            if (typeof candidate === 'object' && candidate !== null && trackedChaIdOf((candidate as { chaId?: unknown }).chaId) === chaId) {
+                if (found !== null) {
+                    return null
+                }
+                found = candidate
+            }
+        }
+        return found
+    }
+
+    /**
+     * Which chats of a marked character a narrowed encode may leave unread: only when the hook is trusted (the caller
+     * checks), this window's note named chats (a ledger set, never WHOLE), the encoder can key a chat, and the tree's run for
+     * the one present slot is alive through the snapshot. A chat is read when it has no key, the snapshot's or the live
+     * window's ledger names it, the live ledger is WHOLE, or its own family is not ready: every unknown reads.
+     */
+    function narrowSpecOf(snapshot: Store2Snapshot, db: Database, chaId: string): NarrowSpec | null {
+        const toSave = snapshot.toSave
+        const keyOf = port.chatKeyOf
+        const ledger = toSave.chats?.get(chaId)
+        if (keyOf === undefined || !(ledger instanceof Set) || unsavable.has(chaId)) {
+            return null
+        }
+        const slot = uniqueSlotOf(db, chaId)
+        const epoch = toSave.epoch ?? 0
+        const run = slot === null ? null : runOf(toSave.covers, slot)
+        if (MEASURE) {
+            noteCoverState(slot === null ? 'ambiguous' : coverStateOf(run, slot, epoch))
+        }
+        if (run === null || !narrowRun(run, epoch)) {
+            return null
+        }
+        return {
+            mustRead: (chat, key) => {
+                if (key === undefined || ledger.has(key)) {
+                    return true
+                }
+                const live = port.tracker.chats?.get(chaId)
+                if (live !== undefined && (!(live instanceof Set) || live.has(key))) {
+                    return true
+                }
+                return !chatCovered(run, chat, epoch)
+            },
+        }
+    }
+
+    /**
      * The marked characters, and apart from them those that only the view evidence names: a present id counts as view-only
      * only when the hook is trusted, the snapshot carries no taint, the character's evidence is `view` alone, it is not
-     * unsavable and the pass is neither whole nor a rewrite. Anything else is a plain mark.
+     * unsavable and the pass is neither whole nor a rewrite. Anything else is a plain mark, except the sticky front with no
+     * evidence that the tree covers (`stickyCarried`): a window that wrote nothing to it leaves it out of the pass.
      */
-    function marksOf(snapshot: Store2Snapshot, db: Database, rewriteAll: boolean): { marked: Set<string>, viewOnly: Set<string> } {
+    function marksOf(snapshot: Store2Snapshot, db: Database, rewriteAll: boolean): { marked: Set<string>, viewOnly: Set<string>, narrow: Map<string, NarrowSpec> } {
         const startedAt = MEASURE ? performance.now() : 0
         const present = presentChaIds(db)
         const marked = new Set<string>()
         const viewOnly = new Set<string>()
+        const narrow = new Map<string, NarrowSpec>()
         const viewTrusted = port.viewMarksTrusted?.() === true && snapshot.toSave.evidenceTainted !== true && !snapshot.whole && !rewriteAll
         // toSave.character is declared string[] but holds raw chaIds: a mark names the block of its text form.
         for (const mark of snapshot.toSave.character) {
@@ -1414,18 +1547,24 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
             if (chaId !== null && present.has(chaId)) {
                 if (viewTrusted && snapshot.toSave.evidence?.get(chaId) === 'view' && !unsavable.has(chaId)) {
                     viewOnly.add(chaId)
+                } else if (viewTrusted && stickyCarried(snapshot, db, chaId)) {
+                    // Carried whole: its acknowledged entry stands, exactly as for a resident no mark names.
                 } else {
                     marked.add(chaId)
+                    const spec = viewTrusted ? narrowSpecOf(snapshot, db, chaId) : null
+                    if (spec !== null) {
+                        narrow.set(chaId, spec)
+                    }
                 }
             }
         }
         if (MEASURE) {
             noteSavePre('marksMs', performance.now() - startedAt)
         }
-        return { marked, viewOnly }
+        return { marked, viewOnly, narrow }
     }
 
-    function requestOf(snapshot: Store2Snapshot | null, db: Database, rewriteAll: boolean, netChaId: string | null): SavePassRequest {
+    function requestOf(snapshot: Store2Snapshot | null, db: Database, rewriteAll: boolean, netChaId: string | null, modulesOnly = false): SavePassRequest {
         const gaps = MEASURE ? startYieldGaps() : null
         // Only a tick (no snapshot, not Save mine) may yield on a page that asks to skip, and only through the request hook.
         // Marked and Save-mine passes keep the page rule, so a frozen page's marked pass never waits in a yield.
@@ -1465,7 +1604,10 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
         const yielding = cuttable
             ? { yield: async (): Promise<void> => { await budget.maybeYield(); cutNow() } }
             : { yield: () => budget.maybeYield() }
-        const request = shapeOf(snapshot, db, rewriteAll, netChaId, yielding)
+        const request = shapeOf(snapshot, db, rewriteAll, netChaId, yielding, modulesOnly)
+        if (port.chatKeyOf !== undefined) {
+            request.chatKeyOf = port.chatKeyOf
+        }
         if (MEASURE) {
             activeGaps = gaps
             request.pageHidden = port.pageHidden?.() === true
@@ -1512,12 +1654,13 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
      * A tick given `netChaId` is a verdict slot's pass: it names that character, takes no module scope, and leaves the
      * round-robin index and the module clock alone, because the slot that judged the character already consumed its turn.
      */
-    function shapeOf(snapshot: Store2Snapshot | null, db: Database, rewriteAll: boolean, netChaId: string | null, yielding: { yield: () => Promise<void> }): SavePassRequest {
+    function shapeOf(snapshot: Store2Snapshot | null, db: Database, rewriteAll: boolean, netChaId: string | null, yielding: { yield: () => Promise<void> }, modulesOnly = false): SavePassRequest {
         if (snapshot !== null) {
-            const { marked, viewOnly } = marksOf(snapshot, db, rewriteAll)
+            const { marked, viewOnly, narrow } = marksOf(snapshot, db, rewriteAll)
             return {
                 marked, modules: snapshot.toSave.modules, whole: snapshot.whole, rewriteAll, ...yielding,
                 ...(viewOnly.size > 0 ? { viewOnly } : {}),
+                ...(narrow.size > 0 ? { narrow } : {}),
                 ...(snapshot.toSave.evidenceTainted === true ? { viewBasisReset: true } : {}),
             }
         }
@@ -1528,6 +1671,10 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
         const modulesDue = modulesDueNow(now)
         if (modulesDue) {
             lastModuleNetAt = now
+        }
+        if (modulesOnly) {
+            // Due modules as the sole reason: no resident is read, so the round-robin index and every clean clock stay.
+            return { marked: new Set(), modules: modulesDue, whole: false, net: { chaId: null, modules: modulesDue }, ...yielding }
         }
         const residentsStartedAt = MEASURE ? performance.now() : 0
         const residents = residentChaIds(db)
@@ -1859,9 +2006,9 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
     }
 
     /** `attemptRun` with the gap recorder closed on every exit, a throw included, before the pass's own waits begin. */
-    async function attemptOf(run: PassRun, tick: boolean, netChaId: string | null): Promise<Outcome> {
+    async function attemptOf(run: PassRun, tick: boolean, netChaId: string | null, modulesOnly = false): Promise<Outcome> {
         try {
-            return await attemptRun(run, tick, netChaId)
+            return await attemptRun(run, tick, netChaId, modulesOnly)
         } finally {
             if (MEASURE) {
                 activeGaps?.finish()
@@ -1871,7 +2018,7 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
         }
     }
 
-    async function attemptRun(run: PassRun, tick: boolean, netChaId: string | null): Promise<Outcome> {
+    async function attemptRun(run: PassRun, tick: boolean, netChaId: string | null, modulesOnly = false): Promise<Outcome> {
         if (MEASURE && !tick) {
             noteSignalPassStart()
         }
@@ -1939,7 +2086,7 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
         if (MEASURE && tick) {
             noteSignalPassStart()
         }
-        const planRequest = requestOf(run.snapshot, db, saveMine, netChaId)
+        const planRequest = requestOf(run.snapshot, db, saveMine, netChaId, modulesOnly)
         run.moduleScope = planRequest.whole || planRequest.rewriteAll === true || planRequest.modules || planRequest.net?.modules === true
         let plan: SavePlan
         try {
@@ -2213,7 +2360,7 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
     }
 
     /** Runs one pass; resolves `true` when it was a tick cut at a yield (nothing written or counted), `false` otherwise. */
-    async function pass(tick: boolean, netChaId: string | null = null): Promise<boolean> {
+    async function pass(tick: boolean, netChaId: string | null = null, modulesOnly = false): Promise<boolean> {
         const run: PassRun = { snapshot: null, landed: false, plan: null, moduleRefusal: null, moduleSet: null, moduleScope: false, foreignCleared: false, standingMarker: null, standingLiveness: null, held: null, moduleHold: null }
         let cut = false
         // A tick that saved with nothing written and no module refusal is the one outcome that is not activity.
@@ -2222,7 +2369,7 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
             port.beginIteration()
         }
         try {
-            const outcome = await port.withWriteLock(() => attemptOf(run, tick, netChaId))
+            const outcome = await port.withWriteLock(() => attemptOf(run, tick, netChaId, modulesOnly))
             announceModuleRefusal(run.moduleRefusal)
             switch (outcome.kind) {
                 case 'saved':
@@ -2388,7 +2535,7 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
     }
 
     /** What an idle-net slot does: nothing, a full tick, or a silent pass that names one judged character. */
-    type NetDecision = { kind: 'none' } | { kind: 'full' } | { kind: 'character', chaId: string }
+    type NetDecision = { kind: 'none' } | { kind: 'full', reason: 'modules' | 'other' } | { kind: 'character', chaId: string }
 
     /**
      * Decides one idle-net slot without planning. Order matters: the checks a full pass would answer by loading, writing
@@ -2410,7 +2557,9 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
             if (MEASURE) {
                 noteNetSlotEnd(modulesDue ? 'modulesDue' : consent !== null ? 'consent' : 'redo')
             }
-            return { kind: 'full' }
+            // Due modules as the only reason take a modules-only tick; a consent, a redo or a sweep still owed names a resident.
+            const modulesOnly = modulesDue && consent === null && cutTicks === 0 && !moduleSweepOwed
+            return { kind: 'full', reason: modulesOnly ? 'modules' : 'other' }
         }
         // A live peer feed wakes the peer check on a peer commit, so the commit key is read here only as a backstop once
         // `FEED_BACKSTOP_MS` has passed since the last read; a clock that moved back counts as stale. Nothing later in the
@@ -2442,7 +2591,7 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
             }
             if (descendsStop(judged)) {
                 // The full tick reads the base again and fast-forwards over it.
-                return { kind: 'full' }
+                return { kind: 'full', reason: 'other' }
             }
             if (judged.kind === 'stop') {
                 setPark(parkOf(judged))
@@ -2462,7 +2611,7 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
             if (MEASURE) {
                 noteNetSlotEnd('pending')
             }
-            return { kind: 'full' }
+            return { kind: 'full', reason: 'other' }
         }
         const db = port.getDatabase()
         // The scan gate. Every branch above ran at the base cadence. A replaced database object is activity; after
@@ -2503,7 +2652,7 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
                 noteNetSlotPart('checksMs', checkLapAt - checksStartedAt)
                 noteNetSlotEnd(scan.unheld ? 'unheld' : 'stub')
             }
-            return { kind: 'full' }
+            return { kind: 'full', reason: 'other' }
         }
         if (unsavable.size > 0) {
             const present = presentChaIds(db)
@@ -2515,7 +2664,7 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
                         noteNetSlotPart('checksMs', checksDoneAt - checksStartedAt)
                         noteNetSlotEnd('unsavableAbsent')
                     }
-                    return { kind: 'full' }
+                    return { kind: 'full', reason: 'other' }
                 }
             }
             if (MEASURE) {
@@ -2631,7 +2780,7 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
                 noteNetSlotEnd('slotMissing')
                 noteSignalVerdict(chaId, 'unknown', null)
             }
-            return { kind: 'full' }
+            return { kind: 'full', reason: 'other' }
         }
         // The verdict alone is skipped: everything above ran as on the base, and the rotation has advanced. The old clock
         // goes back unchanged so the age counts from the last real verdict. A hidden page never skips, and neither does
@@ -2714,7 +2863,7 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
             if (MEASURE) {
                 noteNetSlotEnd(netReadDone ? 'guardThrow' : 'readFailed')
             }
-            decision = { kind: 'full' }
+            decision = { kind: 'full', reason: 'other' }
         }
         // A slot that scanned and found something to do (unheld, stub, absent, missing, a dirty or unknown verdict) is
         // activity even when the pass that follows ends unchanged; the pre-scan full returns decide through the pass outcome.
@@ -2743,7 +2892,7 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
         const roundRobin = { netIndex, lastModuleNetAt }
         let cut = false
         if (decision.kind === 'full') {
-            cut = await pass(true)
+            cut = await pass(true, null, decision.reason === 'modules')
         } else if (decision.kind === 'character') {
             await pass(true, decision.chaId)
         }

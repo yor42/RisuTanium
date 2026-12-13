@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { hexStemToBase64url, IL_REF_V, parseInlayList, splitHashStems } from '../../store2/format'
+import type { JsonObject } from '../../blockFrame'
 import { createListDerivation, DEFAULT_MAX_INLAY_BODY_BYTES, deriveInlayList, mergeInlayLists, overflowInlayList } from '../../store2/lists'
 import { chatWith, HEX_A, HEX_B, inlayToken, UUID_A, UUID_B, parsedValue } from './listsFixtures'
 
@@ -186,5 +187,40 @@ describe('config-level inlay scan: the statics term', () => {
         expect(derivation.configInlays(two)?.u).toEqual([UUID_B])
         expect(derivation.configInlays(one)?.u).toEqual([UUID_A])
         expect(derivation.configInlays(two)?.u).toEqual([UUID_B])
+    })
+})
+
+describe('T4(a) the per-chat inlay terms', () => {
+    const json = (value: object): JsonObject => JSON.parse(JSON.stringify(value)) as JsonObject
+    const owner = { name: 'Holder', desc: `see ${inlayToken('Custom Id #1')} and assets/${HEX_A}.png`, chats: [] }
+    const chats = [
+        chatWith(inlayToken(UUID_A)),
+        chatWith(`assets/${HEX_B}.webp ${inlayToken('Another')}`),
+        chatWith('no ids at all'),
+    ]
+
+    it('the union of the core term and every chat term equals the derivation over the whole owner, in any order', () => {
+        const derivation = createListDerivation()
+        const whole = derivation.characterInlays(json({ ...owner, chats }))
+        const core = derivation.characterInlayTerm?.(json({ ...owner, chats: [] }))
+        const terms = chats.map(chat => derivation.characterInlayTerm?.(json(chat)))
+        expect(core).toBeDefined()
+        expect(derivation.characterInlaysOfTerms?.([core!, ...terms.map(term => term!)])).toEqual(whole)
+        expect(derivation.characterInlaysOfTerms?.([...terms.map(term => term!).reverse(), core!])).toEqual(whole)
+    })
+
+    it('the size cap is decided after the union, not per term', () => {
+        const ids = Array.from({ length: 6 }, (_, index) => `0a1b2c3d-0000-4000-8000-${String(index).padStart(12, '0')}`)
+        const parts = [chatWith(ids.slice(0, 3).join(' ')), chatWith(ids.slice(3).join(' '))]
+        const small = createListDerivation({ maxInlayBodyBytes: 230 })
+        const each = parts.map(part => deriveInlayList([part], { maxInlayBodyBytes: 230 }))
+        expect(each.every(list => list.x !== true)).toBe(true)
+        const union = small.characterInlaysOfTerms?.([small.characterInlayTerm?.({ chats: [] })!, ...parts.map(part => small.characterInlayTerm?.(json(part))!)])
+        expect(union).toEqual(small.characterInlays(json({ chats: parts })))
+        expect(union?.x).toBe(true)
+    })
+
+    it('a term of another derivation is refused', () => {
+        expect(() => createListDerivation().characterInlaysOfTerms?.([{}])).toThrow(TypeError)
     })
 })

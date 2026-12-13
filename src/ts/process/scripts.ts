@@ -600,7 +600,7 @@ async function runScriptPass(char:character|groupChat|simpleCharacterArgument, d
                             const at = ctx && refPass.ref ? locateMessage(ctx.chat.message, refPass.ref) : -1
                             if(ctx && at !== -1){
                                 ctx.chat.message[at].data = data
-                                refPass.subject.mark()
+                                refPass.subject.mark('chat')
                                 data = data.replace(reg, "")
                             }
                         }

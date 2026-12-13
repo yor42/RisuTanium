@@ -4,7 +4,7 @@ import type { CommitRequest } from './commit'
 import {
     acknowledgedBytesOf, acknowledgedPlainSteps, builtCommitOf, characterContentMatches, characterMatchesAcknowledged, CodecInputError, entryLiveFieldsOf, IDENTITY, isColdStub,
     movable, overlayLeavesEntry, overlayStub, planScopedEncode, plainObject, previousEntriesOf, previousFrom, runSteps, runStepsYielding, sameJsonValue, sameVerdictBasis, verdictBaseOf,
-    type AcknowledgedVerdict, type ChatDraftsMemo, type EncodedTree, type OverlaidFields, type EncodeScope, type ListDerivation, type PreviousEncoding, type ReusableUnit,
+    type AcknowledgedVerdict, type ChatCarry, type ChatCarryEntry, type ChatDraftsMemo, type EncodedTree, type NarrowSpec, type OverlaidFields, type EncodeScope, type ListDerivation, type PreviousEncoding, type ReusableUnit,
     type ScopedPlan, type SkippedCharacter, type StaticsMemo, type StaticsOptions, type Steps, type StepWaits, type VerdictBase,
 } from './codec'
 import { ChunkMemo, WORKSPACE_MEMO_BUCKET_CAP, WORKSPACE_MEMO_TOTAL_BUDGET } from './codec/chunkMemo'
@@ -86,6 +86,18 @@ export interface SavePassRequest {
      * dropped when the plan is made, before it encodes anything.
      */
     viewBasisReset?: boolean
+    /**
+     * The marked characters whose chats a pass may leave unread, by `chaId`: `mustRead` says which chats may differ from
+     * the acknowledged entry. Honoured only for an id that `marked` alone names (not the net, the unheld set, the view-only
+     * set, a whole or rewrite-all pass) and only while this encoder holds a basis for its entity; any other id is encoded
+     * whole. Absent means every named character is read whole.
+     */
+    narrow?: ReadonlyMap<string, NarrowSpec>
+    /**
+     * Names the key object of a live chat (undefined: it has none). With it the encoder remembers every chat it frames
+     * (`ChatCarry`), which a later request's `narrow` needs. Absent, nothing is remembered and nothing is narrowed.
+     */
+    chatKeyOf?: (chat: object) => object | undefined
 }
 
 export interface SavePlan {
@@ -511,6 +523,19 @@ function scopeOf(
         characters.add(chaId)
     }
     const scope: EncodeScope = { modules, characters, yield: request.yield, skipUnsavableCharacters: true, skipUnsavableItems: true }
+    if (request.narrow !== undefined && request.narrow.size > 0) {
+        // Only an id that `marked` alone names is read narrowed: the net's verdict, the unheld rule and the view-only
+        // rule each name a character for a reason the marks' chat parts say nothing about.
+        const specs = new Map<string, NarrowSpec>()
+        for (const [chaId, spec] of request.narrow) {
+            if (request.marked.has(chaId) && chaId !== netChaId && !unheld.includes(chaId) && request.viewOnly?.has(chaId) !== true) {
+                specs.set(chaId, spec)
+            }
+        }
+        if (specs.size > 0) {
+            scope.narrow = { specs, hasBasis }
+        }
+    }
     if (request.viewOnly !== undefined) {
         // A character the pass names for any other reason is encoded in full.
         const chaIds = new Set<string>()
@@ -547,6 +572,9 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
     const workspaceMemo = new ChunkMemo(WORKSPACE_MEMO_BUCKET_CAP, WORKSPACE_MEMO_TOTAL_BUDGET)
     // The last draft list framed, kept for the encoder's life whether or not the plan that framed it commits.
     const chatDraftsMemo: ChatDraftsMemo = {}
+    // What each framed chat last emitted (see `ChatCarry`), for the encoder's life: held weakly by the chat's key object, and
+    // never trusted on its own, since a carry also needs the acknowledged entry to name the same refs.
+    const carryMemo = new WeakMap<object, ChatCarryEntry>()
     // The last statics value read and the clock of the last full read of it, for the encoder's life (see `StaticsMemo`).
     const staticsMemo: StaticsMemo = { distrusted: false }
     let staticsReadAt = now()
@@ -764,6 +792,7 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
                 {
                     env, lists: options.lists, seq: 0, createdAt: now(), previous: request.rewriteAll === true ? withoutDigests(base) : base,
                     chunkMemo, workspaceMemo, chatDraftsMemo, ...(statics === undefined ? {} : { statics }),
+                    ...(request.chatKeyOf === undefined ? {} : { chatCarry: { memo: carryMemo, keyOf: request.chatKeyOf } satisfies ChatCarry }),
                 },
                 MEASURE && split !== null ? { ...scope, split } : scope,
             )

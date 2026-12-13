@@ -11,7 +11,9 @@ import { flushSync } from 'svelte'
 import { DBState, selectedCharID, selIdState } from '../../stores.svelte'
 import { describeDbWriteMark, installDbWriteHook, isDbWriteHookLive, isStaticsNodeTracked, ownersOf, uninstallDbWriteHook } from '../dbWriteHook'
 import * as staticsSignalModule from '../staticsWriteSignal'
-import { installCharacterSaveMarks, markDbWrite, resetCharacterSaveMarksForTest } from '../characterSaveMarks'
+import { installCharacterSaveMarks, markCharacterForSave, markDbWrite, resetCharacterSaveMarksForTest, WHOLE } from '../characterSaveMarks'
+import { createRunSubject, createSendSubject, writeAt } from '../../process/chatOrigin'
+import { existingRecordOf } from '../svelteStatePatch'
 import type { DbWriteMark } from '../characterSaveMarks'
 import { makeDb, startMiniPage } from './dbWriteMarksMiniPage.svelte'
 
@@ -725,5 +727,243 @@ describe('isStaticsNodeTracked (N): a pure read of what the hook links', () => {
         } finally {
             uninstallDbWriteHook()
         }
+    })
+})
+
+// T6: the chats a write is under, reported as the owner mark's part. Labels: D-unit (the part does not exist before
+// this change). The chat key is the chat proxy's state record, the key the effect tree and the writers use.
+describe('the chats an owner mark is under', () => {
+    type Chat = { id: string, message: { data: string }[], alt?: { data: string }[], name?: string }
+    type Root = { db: { characters: { chaId: string, name: string, chats: Chat[] }[] } }
+    const marks: DbWriteMark[] = []
+    function chatRoot(): Root {
+        const root = $state<Root>({ db: { characters: [
+            { chaId: 'cA', name: 'a', chats: [
+                { id: 'c0', message: [{ data: 'm0' }], alt: [{ data: 'alt0' }] },
+                { id: 'c1', message: [{ data: 'm1' }] },
+                { id: 'c2', message: [{ data: 'm2' }] },
+            ] },
+            { chaId: 'cB', name: 'b', chats: [{ id: 'b0', message: [{ data: 'bm' }] }] },
+        ] } })
+        installDbWriteHook(root, {
+            sink: (mark) => { marks.push(mark) },
+            onError: (error) => { hits.push('sink:' + String(error)) },
+            selectedChaId: () => undefined,
+        })
+        // Read every chat and message once so each proxy has its link, as the effect tree does.
+        for (const c of root.db.characters) for (const chat of c.chats) { void chat.message.length; void chat.message[0]; void chat.alt?.[0] }
+        marks.length = 0
+        return root
+    }
+    const ownerMark = (id: string): Extract<DbWriteMark, { kind: 'owner' }>[] =>
+        marks.filter((m): m is Extract<DbWriteMark, { kind: 'owner' }> => m.kind === 'owner' && m.id === id)
+    const keyOf = (chat: object): object => existingRecordOf(chat)!
+
+    it('a message write names its chat', () => {
+        const root = chatRoot()
+        try {
+            root.db.characters[0].chats[0].message[0].data = 'edited'
+            const owners = ownerMark('cA')
+            expect(owners.length).toBeGreaterThan(0)
+            for (const mark of owners) expect(mark.part?.chats).toEqual([keyOf(root.db.characters[0].chats[0])])
+            expect(ownerMark('cB')).toEqual([])
+        } finally { uninstallDbWriteHook() }
+    })
+
+    it('a push onto a chat message array, an alt write and a chat field write name that chat', () => {
+        const root = chatRoot()
+        try {
+            root.db.characters[0].chats[1].message.push({ data: 'new' })
+            root.db.characters[0].chats[0].alt![0].data = 'edited'
+            root.db.characters[0].chats[2].name = 'renamed'
+            expect(ownerMark('cA').map((m) => m.part?.chats)).toEqual([
+                [keyOf(root.db.characters[0].chats[1])],
+                [keyOf(root.db.characters[0].chats[0])],
+                [keyOf(root.db.characters[0].chats[2])],
+            ])
+        } finally { uninstallDbWriteHook() }
+    })
+
+    it('a write on the chat list itself, or on the character chats key, names no part (every chat)', () => {
+        const root = chatRoot()
+        try {
+            root.db.characters[0].chats.push({ id: 'c3', message: [] })
+            root.db.characters[0].chats.splice(0, 1)
+            root.db.characters[0].chats.length = 1
+            root.db.characters[0].chats = [{ id: 'z', message: [] }]
+            const owners = ownerMark('cA')
+            expect(owners.length).toBeGreaterThanOrEqual(4)
+            for (const mark of owners) expect(mark.part).toBeUndefined()
+        } finally { uninstallDbWriteHook() }
+    })
+
+    it('a character field write names the core only: an empty part', () => {
+        const root = chatRoot()
+        try {
+            root.db.characters[0].name = 'renamed'
+            expect(ownerMark('cA').map((m) => m.part?.chats)).toEqual([[]])
+        } finally { uninstallDbWriteHook() }
+    })
+
+    it('a message shared by two chats names both', () => {
+        const root = chatRoot()
+        try {
+            root.db.characters[0].chats[2].message.push(root.db.characters[0].chats[1].message[0])
+            marks.length = 0
+            root.db.characters[0].chats[1].message[0].data = 'edited'
+            const parts = ownerMark('cA').map((m) => m.part?.chats ?? [])
+            expect(parts.length).toBeGreaterThan(0)
+            for (const chats of parts) {
+                expect(chats).toHaveLength(2)
+                expect(chats).toContain(keyOf(root.db.characters[0].chats[1]))
+                expect(chats).toContain(keyOf(root.db.characters[0].chats[2]))
+            }
+        } finally { uninstallDbWriteHook() }
+    })
+
+    it('a chat held by two characters gives every owner the same part', () => {
+        const root = chatRoot()
+        try {
+            root.db.characters[1].chats.push(root.db.characters[0].chats[0])
+            void root.db.characters[1].chats[1].message[0]
+            marks.length = 0
+            root.db.characters[0].chats[0].message[0].data = 'edited'
+            const a = ownerMark('cA')
+            const b = ownerMark('cB')
+            expect(a.length).toBeGreaterThan(0)
+            expect(b.length).toBeGreaterThan(0)
+            const chat0 = keyOf(root.db.characters[0].chats[0])
+            for (const mark of [...a, ...b]) expect(mark.part?.chats).toEqual([chat0])
+        } finally { uninstallDbWriteHook() }
+    })
+
+    it('a write made inside a mark gets its own facts: the outer write keeps its part', () => {
+        const root = $state<Root>({ db: { characters: [{ chaId: 'cA', name: 'a', chats: [{ id: 'c0', message: [{ data: 'm' }] }, { id: 'c1', message: [{ data: 'n' }] }] }] } })
+        let nested = true
+        installDbWriteHook(root, {
+            sink: (mark) => {
+                marks.push(mark)
+                if (nested && mark.kind === 'owner') {
+                    nested = false
+                    root.db.characters[0].name = 'nested'
+                }
+            },
+            onError: (error) => { hits.push('sink:' + String(error)) },
+            selectedChaId: () => undefined,
+        })
+        try {
+            for (const chat of root.db.characters[0].chats) void chat.message[0]
+            marks.length = 0
+            root.db.characters[0].chats[1].message[0].data = 'edited'
+            const owners = ownerMark('cA')
+            expect(owners.map((m) => m.part?.chats?.length)).toEqual([1, 0])
+            expect(owners[0].part?.chats[0]).toBe(keyOf(root.db.characters[0].chats[1]))
+        } finally { uninstallDbWriteHook() }
+    })
+
+    it('the part is a copy: a later write does not change a part the sink kept', () => {
+        const root = chatRoot()
+        try {
+            root.db.characters[0].chats[0].message[0].data = 'first'
+            const kept = ownerMark('cA')[0].part!
+            const before = [...kept.chats]
+            root.db.characters[0].chats[1].message[0].data = 'second'
+            expect(kept.chats).toEqual(before)
+        } finally { uninstallDbWriteHook() }
+    })
+})
+
+// T20: what the writers name. The hook is off here, so the ledger holds the writers' own notes only. D-unit.
+describe('the chat a writer names in the ledger', () => {
+    type Tracker = import('../risuSave').toSaveType
+    const bare = (): Tracker => ({ character: [], chat: [], botPreset: false, modules: false, loadouts: false, plugins: false, pluginCustomStorage: false })
+    function install(chatKeyOf?: (chat: object) => object | undefined): Tracker {
+        resetCharacterSaveMarksForTest()
+        const tracker = bare()
+        installCharacterSaveMarks({ tracker, schedule: () => {}, ...(chatKeyOf === undefined ? {} : { chatKeyOf }) })
+        return tracker
+    }
+    function mountDb() {
+        uninstallDbWriteHook()
+        DBState.db = makeDb() as never
+        const chars = DBState.db.characters as unknown as { chaId: string, chats: { id: string, message: { data: string }[] }[] }[]
+        // Reading through the proxies gives every chat its record, as any read of the live tree does.
+        for (const c of chars) for (const chat of c.chats) void chat.message[0]
+        return chars
+    }
+    const setOf = (tracker: Tracker, id: string): object[] => [...(tracker.chats!.get(id) as Set<object>)]
+
+    it('markCharacterForSave with a chat names that chat; without one, with an unkeyed chat or with no key wiring it is WHOLE', () => {
+        const chars = mountDb()
+        let tracker = install(existingRecordOf)
+        markCharacterForSave('cA', chars[0].chats[0])
+        expect(setOf(tracker, 'cA')).toEqual([existingRecordOf(chars[0].chats[0])])
+        markCharacterForSave('cA')
+        expect(tracker.chats!.get('cA')).toBe(WHOLE)
+        tracker = install(existingRecordOf)
+        markCharacterForSave('cA', { id: 'plain', message: [] })
+        expect(tracker.chats!.get('cA')).toBe(WHOLE)
+        tracker = install()
+        markCharacterForSave('cA', chars[0].chats[0])
+        expect(tracker.chats!.get('cA')).toBe(WHOLE)
+        tracker = install(() => { throw new Error('boom') })
+        markCharacterForSave('cA', chars[0].chats[0])
+        expect(tracker.chats!.get('cA')).toBe(WHOLE)
+    })
+
+    it('a mark queued before an install, a placed mark and a fallback mark carry no part', () => {
+        const chars = mountDb()
+        resetCharacterSaveMarksForTest()
+        markCharacterForSave('cQ', chars[0].chats[0])
+        const tracker = bare()
+        installCharacterSaveMarks({ tracker, schedule: () => {}, chatKeyOf: existingRecordOf })
+        expect(tracker.chats!.get('cQ')).toBe(WHOLE)
+        markDbWrite({ kind: 'placed', id: 'cP' })
+        markDbWrite({ kind: 'fallback', cause: 'error', id: 'cF' })
+        expect(tracker.chats!.get('cP')).toBe(WHOLE)
+        expect(tracker.chats!.get('cF')).toBe(WHOLE)
+    })
+
+    it('an owner mark with a part names its chats, with an empty part the core only, and a view mark makes no entry', () => {
+        const tracker = install(existingRecordOf)
+        const k0 = {}
+        markDbWrite({ kind: 'owner', id: 'cA', part: { chats: [k0] } })
+        expect(setOf(tracker, 'cA')).toEqual([k0])
+        markDbWrite({ kind: 'owner', id: 'cB', part: { chats: [] } })
+        expect(setOf(tracker, 'cB')).toEqual([])
+        markDbWrite({ kind: 'owner', id: 'cV', view: true })
+        expect(tracker.evidence!.get('cV')).toBe('view')
+        expect(tracker.chats!.has('cV')).toBe(false)
+        markDbWrite({ kind: 'owner', id: 'cA' })
+        expect(tracker.chats!.get('cA')).toBe(WHOLE)
+        markDbWrite({ kind: 'owner', id: 'cA', part: { chats: [k0] } })
+        expect(tracker.chats!.get('cA')).toBe(WHOLE)
+    })
+
+    it('writeAt names the origin chat for the owner, and the member stays WHOLE', () => {
+        const chars = mountDb()
+        const tracker = install(existingRecordOf)
+        expect(writeAt({ chaId: 'cA', chatId: 'A0', memberChaId: 'cB' }, (ctx) => { ctx.chat.message[0].data = 'written' })).toBe(true)
+        expect(setOf(tracker, 'cA')).toEqual([existingRecordOf(chars[0].chats[0])])
+        expect(tracker.chats!.get('cB')).toBe(WHOLE)
+    })
+
+    it('a run subject marks the chat only when asked, and the member stays WHOLE', () => {
+        const chars = mountDb()
+        const tracker = install(existingRecordOf)
+        const subject = createRunSubject({ chaId: 'cA', chatId: 'A0', memberChaId: 'cB' })
+        subject.mark('chat')
+        expect(setOf(tracker, 'cA')).toEqual([existingRecordOf(chars[0].chats[0])])
+        expect(tracker.chats!.get('cB')).toBe(WHOLE)
+        const whole = install(existingRecordOf)
+        createRunSubject({ chaId: 'cA', chatId: 'A0' }).mark()
+        expect(whole.chats!.get('cA')).toBe(WHOLE)
+        const send = install(existingRecordOf)
+        createSendSubject({ chaId: 'cA', chatId: 'A0', memberChaId: 'cB' }).mark('chat')
+        expect(setOf(send, 'cA')).toEqual([existingRecordOf(chars[0].chats[0])])
+        expect(send.chats!.get('cB')).toBe(WHOLE)
+        const sendWhole = install(existingRecordOf)
+        createSendSubject({ chaId: 'cA', chatId: 'A0' }).mark()
+        expect(sendWhole.chats!.get('cA')).toBe(WHOLE)
     })
 })

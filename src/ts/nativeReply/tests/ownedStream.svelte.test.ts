@@ -7,13 +7,14 @@ import { bindOwnedStream, createStreamProbe, endOwnedRead, forgetOwnedStream, re
 import { issueNativeReplyGrant } from '../grant'
 import type { PumpProbe, ReplyStamp } from '../ownedBody'
 
-const marks = vi.hoisted(() => ({ count: 0, charIds: [] as unknown[] }))
+const marks = vi.hoisted(() => ({ count: 0, charIds: [] as unknown[], chats: [] as unknown[] }))
 
 vi.mock(import('../../storage/characterSaveMarks'), async (importOriginal) => ({
     ...(await importOriginal()),
-    markCharacterForSave: vi.fn((chaId: unknown) => {
+    markCharacterForSave: vi.fn((chaId: unknown, chat?: object) => {
         marks.count += 1
         marks.charIds.push(chaId)
+        marks.chats.push(chat)
     }),
 }))
 
@@ -29,6 +30,7 @@ const K2 = '0b9c1a7e-0000-4000-8000-000000000002'
 beforeEach(() => {
     marks.count = 0
     marks.charIds.length = 0
+    marks.chats.length = 0
     resetPageStateForTests()
     resetOwnedStreamsForTests()
     configurePageState({
@@ -172,6 +174,16 @@ describe('settleOwnedStreamEnd: the stream branch ended', () => {
         expect(one.abandon).not.toHaveBeenCalled()
     })
 
+    test('the reply mark names the chat the reply settled in, and none when the caller gave none', () => {
+        const chat = { id: 'chat-a' }
+        register(K1)
+        settleOwnedStreamEnd(K1, { chaId: 'cha', chat, saveMarkCount: () => marks.count })
+        expect(marks.chats).toEqual([chat])
+        marks.chats.length = 0
+        register(K2)
+        settleOwnedStreamEnd(K2, { chaId: 'cha', saveMarkCount: () => marks.count })
+        expect(marks.chats).toEqual([undefined])
+    })
     test('no reply in memory: the page end is noted and the native request abandoned once', () => {
         const one = register(K1)
         const two = register(K2)

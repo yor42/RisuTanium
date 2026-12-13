@@ -278,7 +278,8 @@ function runOrigin(origin: Origin, fn: OriginCallback, mark: boolean): boolean {
         }
     } finally {
         if (mark) {
-            markCharacterForSave(ctx.owner.chaId)
+            // Every `writeAt` callback writes only the chat it is given, so the owner mark names that chat.
+            markCharacterForSave(ctx.owner.chaId, ctx.chat)
             if (ctx.member) {
                 markCharacterForSave(ctx.member.chaId)
             }
@@ -344,7 +345,11 @@ export interface RunSubject {
     resolve(): OriginContext | null
     status(): OriginStatus
     memberStatus(): OriginStatus | null
-    mark(): void
+    /**
+     * Marks the owner and the member for save. With `'chat'` the owner mark names the origin chat only: for a caller whose
+     * writes land in that chat or in the owner's own fields. The member mark always covers every chat.
+     */
+    mark(scope?: 'chat'): void
     /**
      * When set, shared (non-chat) variable reads of this run come from this map and never from the database.
      * Only a sandboxed preview run sets it; real subjects never do.
@@ -395,12 +400,12 @@ export function createRunSubject(origin: Origin): RunSubject {
         memberStatus(): OriginStatus | null {
             return ensure().memberStatus
         },
-        mark(): void {
+        mark(scope?: 'chat'): void {
             const r = ensure()
             if (r.status !== 'ok' || !r.ctx) {
                 return
             }
-            markCharacterForSave(r.ctx.owner.chaId)
+            markCharacterForSave(r.ctx.owner.chaId, scope === 'chat' ? r.ctx.chat : undefined)
             if (r.ctx.member) {
                 markCharacterForSave(r.ctx.member.chaId)
             }
@@ -676,12 +681,12 @@ export function createSendSubject(origin: Origin, hint?: OriginHint): SendSubjec
         memberStatus(): OriginStatus | null {
             return ensure().memberStatus
         },
-        mark(): void {
+        mark(scope?: 'chat'): void {
             const r = ensure()
             if (r.status !== 'ok' || !r.ctx) {
                 return
             }
-            markCharacterForSave(r.ctx.owner.chaId)
+            markCharacterForSave(r.ctx.owner.chaId, scope === 'chat' ? r.ctx.chat : undefined)
             if (r.ctx.member) {
                 markCharacterForSave(r.ctx.member.chaId)
             }

@@ -11,14 +11,14 @@ import { manifestStateEquals } from './manifest'
 import { defineOwn, sameJsonValue } from './normalize'
 import { isUnchanged, unitDigest, UnitNotReusedError, UnitSink, type UnitKeyKind } from './reuse'
 import {
-    characterSteps, checkDatabase, emitCharacter, emitCharacterYielding, encodeCharacter, encodeFront, encodeModuleSetYielding, Encoder, entryLiveFieldsOf, finishTree, IDENTITY,
-    isSkippableFault, movable, normalizeCharacter, normalizeCharacterFromPlain, type EntryLiveFields, type ModuleSet, type NormalizedCharacter,
+    characterSteps, checkDatabase, chatKeysOf, emitCharacter, emitCharacterYielding, encodeCharacter, encodeFront, encodeModuleSetYielding, Encoder, entryLiveFieldsOf, finishTree, IDENTITY,
+    isSkippableFault, movable, normalizeCharacter, normalizeCharacterFromPlain, normalizeCharacterNarrowed, type EntryLiveFields, type ModuleSet, type NormalizedCharacter,
 } from './split'
 import { runSteps, type Steps, type StepWaits } from './steps'
 import { noteShardDigest } from './shard'
 import { isColdStub } from './stub'
 import {
-    CodecError, CodecInputError, isWrittenUnit, SharedChaIdStubError, StubRefusedError, type ContentIndex, type EncodedTree,
+    CodecError, CodecInputError, isWrittenUnit, SharedChaIdStubError, StubRefusedError, type ChatCarry, type ContentIndex, type EncodedTree,
     type EncodedUnit, type EncodeOptions, type ListDerivation, type PreviousEncoding, type PreviousObjects, type ReusableUnit,
     type SkippedItem, type SplitRecorder, type WrittenUnit,
 } from './types'
@@ -71,8 +71,33 @@ export interface EncodeScope {
      * fields and its body is not read; any other id is encoded in full, as a named character. Never read for `'all'`.
      */
     viewOnly?: { chaIds: ReadonlySet<string>, hasBasis(u: string): boolean }
+    /**
+     * Named characters whose chats the pass may leave unread (a narrowed read): by `chaId`, which chats must be read.
+     * `hasBasis` answers whether the acknowledged entry of an entity id is one this page's own encode wrote. A character
+     * is read narrowed only when the encode holds a chat carry memo, the derivation offers inlay terms, the id is
+     * unshared and held by the previous encoding, and `hasBasis` holds; any other character is read whole. Never read for `'all'`.
+     */
+    narrow?: { specs: ReadonlyMap<string, NarrowSpec>, hasBasis(u: string): boolean }
     /** Measurement builds only: the recorder the pass's hooks write into. Set by the save encoder under `MEASURE`, never read back. */
     split?: SplitRecorder
+}
+
+/** Which chats of one named character a narrowed read must read: every chat not carried from the acknowledged entry. */
+export interface NarrowSpec {
+    /** True when `chat` (whose key object is `key`, if any) may differ from what the acknowledged entry holds. */
+    mustRead(chat: object, key: object | undefined): boolean
+}
+
+/**
+ * Throws when a unit a narrowed entry names is missing from the finished tree's index: the carry count and the entry would
+ * disagree with what the commit holds. An internal fault, never a property of the user's data.
+ */
+export function assertNarrowedIdentities(identities: readonly string[], units: ReadonlyMap<string, unknown>): void {
+    for (const identity of identities) {
+        if (!units.has(identity)) {
+            throw new CodecError('assemble', `A narrowed entry names the unit "${identity}", which the finished tree does not hold.`)
+        }
+    }
 }
 
 /** The recorder's clock, or 0 when no recorder is set: a span is only ever taken as the difference of two such reads. */
@@ -502,10 +527,42 @@ function viewEntryFor(
     }
 }
 
+/** `normalized` with the key object of each live chat, taken in the read's own stretch; unchanged without a carry memo. */
+function withChatKeys(normalized: NormalizedCharacter, slot: Slot, carry: ChatCarry | undefined): NormalizedCharacter {
+    return carry === undefined ? normalized : { ...normalized, chatKeys: chatKeysOf(slot, normalized.chatObjects.length, carry) }
+}
+
+/**
+ * The narrowed read of a named character, or null for any doubt (the caller reads the whole character): no previous
+ * entry or basis for its entity, no inlay terms, or whatever `normalizeCharacterNarrowed` declines.
+ */
+function narrowedRead(
+    slot: Slot, position: number, chaId: string, spec: NarrowSpec, hasBasis: (u: string) => boolean, carry: ChatCarry, previous: PreviousEncoding,
+    entriesOfPrevious: () => Map<string, ShardEntry>, lists: ListDerivation,
+): NormalizedCharacter | null {
+    try {
+        if (lists.characterInlayTerm === undefined || lists.characterInlaysOfTerms === undefined) {
+            return null
+        }
+        const u = previous.entities.get(`${chaId}#0`)
+        if (u === undefined || !hasBasis(u)) {
+            return null
+        }
+        const before = entriesOfPrevious().get(u)
+        if (before === undefined || before.chaId !== chaId) {
+            return null
+        }
+        return normalizeCharacterNarrowed(slot, position, { before, previous, carry, mustRead: (chat, key) => spec.mustRead(chat, key) })
+    } catch {
+        return null
+    }
+}
+
 async function encodeScopedParts(db: Database, options: EncodeOptions, scope: EncodeScope): Promise<ScopedParts> {
     checkDatabase(db, options)
     const previous = options.previous ?? null
     const split = MEASURE ? scope.split : undefined
+    const carry = options.chatCarry
     const sinkStarted = readClock(split)
     const encoder = new BasisEncoder(options, previous, split, scope.skipUnsavableItems === true)
     if (MEASURE && split !== undefined) {
@@ -598,11 +655,19 @@ async function encodeScopedParts(db: Database, options: EncodeOptions, scope: En
         if (named) {
             const normalizeStarted = readClock(split)
             let normalized: NormalizedCharacter | null = null
-            if (scope.skipUnsavableCharacters === true && !ambiguous.has(chaId)) {
+            const narrowSpec = scope.narrow?.specs.get(chaId)
+            if (narrowSpec !== undefined && scope.narrow !== undefined && !ambiguous.has(chaId) && carry !== undefined && previous !== null) {
+                normalized = narrowedRead(slot, position, chaId, narrowSpec, scope.narrow.hasBasis, carry, previous, entriesOfPrevious, options.lists)
+                if (MEASURE && split !== undefined) {
+                    const carriedCount = normalized?.carried?.size ?? 0
+                    split.splitNarrow?.(chaId, normalized !== null, carriedCount, normalized === null ? 0 : normalized.chatObjects.length - carriedCount)
+                }
+            }
+            if (normalized === null && scope.skipUnsavableCharacters === true && !ambiguous.has(chaId)) {
                 // Only the read of the live character is guarded: it fails before the encoder has claimed anything, so
                 // a skip leaves the encoder as if the character had not been named. A shared id is never skipped.
                 try {
-                    normalized = normalizeCharacter(slot, position)
+                    normalized = withChatKeys(normalizeCharacter(slot, position), slot, carry)
                 } catch (error) {
                     if (!isSkippableCharacterFault(error)) {
                         throw error
@@ -623,7 +688,7 @@ async function encodeScopedParts(db: Database, options: EncodeOptions, scope: En
             }
             if (normalized === null) {
                 // The shared-id and skip-off branch: a fault of the read fails the pass, as `encodeCharacter` did.
-                normalized = normalizeCharacter(slot, position)
+                normalized = withChatKeys(normalizeCharacter(slot, position), slot, carry)
             }
             const emitStarted = readClock(split)
             // The live entry fields are taken in the same synchronous stretch as the read, before any yield: the emit
@@ -672,6 +737,7 @@ async function encodeScopedParts(db: Database, options: EncodeOptions, scope: En
         split.addMs('splitCarriedUnitsMs', finishStarted - carriedUnitsStarted)
     }
     const tree = finishTree(db, encoder, front, moduleSet, entries, carried)
+    assertNarrowedIdentities(encoder.narrowedIdentities, tree.index.units)
     if (MEASURE && split !== undefined) {
         split.addMs('splitFinishTreeMs', split.now() - finishStarted)
     }

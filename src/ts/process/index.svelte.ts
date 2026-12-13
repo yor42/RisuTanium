@@ -352,16 +352,25 @@ function enterSendChat(chatProcessIndex: number, arg: SendChatArg, stop?: WorkSt
 }
 
 /**
+ * Marks the character of an owned native reply this page pushed, naming the chat it pushed into so a narrowed encode reads that
+ * chat and carries the others, then notes the push with the mark count read after that mark.
+ */
+export function markNativeReplyPush(origin: Origin, chat: Chat, generationId: string): void {
+    markCharacterForSave(origin.chaId, chat)
+    noteReplyPushed(generationId, origin.chaId, getSaveMarkCount())
+}
+
+/**
  * Ends a call's registration and marks its origin's owner and member for save,
  * whatever the selection has moved to since: a write made mid-generation to a
  * character other than the selected one (hotkeys, Playground and Home buttons
  * all change selection without checking `doingChat`) would otherwise never be
  * saved.
  */
-function settleSendChatCall(entry: SendChatEntry): void {
+export function settleSendChatCall(entry: SendChatEntry): void {
     entry.releaseSpeaker()
     entry.handle.end()
-    markCharacterForSave(entry.context.origin.chaId)
+    markCharacterForSave(entry.context.origin.chaId, entry.context.hint?.chat)
     markCharacterForSave(entry.context.origin.memberChaId)
 }
 
@@ -3373,7 +3382,7 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
                 // After `delete interrupted`: the mark and the waiter's target follow it, so the commit that covers the
                 // target holds the settled reply. Before the hidden flush below, whose save then covers the mark.
                 if(nativeReplyGrant){
-                    settleOwnedStreamEnd(generationId, endedReply ? { chaId: origin.chaId, saveMarkCount: getSaveMarkCount } : null)
+                    settleOwnedStreamEnd(generationId, endedReply ? { chaId: origin.chaId, chat: endedReply.ctx.chat, saveMarkCount: getSaveMarkCount } : null)
                 }
                 const streamEndCtx = subject.resolve()
                 if(streamEndCtx){
@@ -3548,8 +3557,7 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
                 // The mark comes first, so the count read for the waiter covers it. No save is requested: the hidden
                 // flush at the reply's end and the visible debounce are the page's own save requests.
                 if(nativeReplyGrant && ownsPushedReply(generationId)){
-                    markCharacterForSave(origin.chaId)
-                    noteReplyPushed(generationId, origin.chaId, getSaveMarkCount())
+                    markNativeReplyPush(origin, pushCtx.chat, generationId)
                 }
                 if(inlayResult.promise){
                     const inlayRaced = await raceAbort(abortSignal, inlayResult.promise, { label: 'The inlay image' })

@@ -32,3 +32,28 @@ PR 1 of two (MC-11482). PR 2 (chat-level dirty evidence, encoder carry, lazy dig
 1. Take the Note 9 counter row under a lease (MC-11483) with the PR 1 MEASURE counters on a heavy synthetic character, and read the existing `normalizeMs`/`emitMs` split for the edit pass (sizing "UNCERTAIN" list), before the designer sizes the carry's benefit.
 2. Plan the chat-level evidence channel (effect tree and write hook), the encoder carry with an exact `il`, snapshot/merge handling, then lazy per-chat digest hydration as a separate step (sizing S3). Tier 2, senior-advisor challenge before implementation (expensive to reverse), opus-reviewer per gate.
 3. Rebase on main after PR 1 merges; PR 1's keyed families already know the chat identity the evidence channel needs.
+
+## PR 2 progress (2026-12-13, planning)
+
+- PR 1 merged as #1991 at e7c36dc2a; branch `claude/storesave` restarted from it. MC-11487: PR 2 carries the edit, idle-tick and switch passes; lazy hydration may become a PR 3.
+- PC measurement (MEASURE dist, synthetic Wide Chats A): a chat-level carry bounds a marked edit pass at about 10% of today's cost; the idle full tick and the post-switch pass cost about as much as the edit pass.
+- Idle tick: the full idle-net slot (modules due, or the round-robin resident character) encodes whole with no verdict. Narrowing it needs a value verdict first; marks alone cannot replace the net, which exists to catch unmarked writes.
+- Switch pass: the snapshot keeps the sticky front character mark but clears its evidence, so the pass after leaving a wide character treats it as a content mark and encodes it whole. Entering is view-only when the character has a basis, whole on the first visit after load or after a put-back taint.
+- Note 9 counter row: debug MEASURE APK built at e7c36dc2a; the row is running under a lease. Next: designer plan from these findings, then Gate 1 (opus-reviewer plus senior-advisor challenge).
+
+## PR 2 completed (2026-12-13; closes #1959 only, MC-11489)
+
+- Plan `plan-pr2-r3.md` (Gate 1: two [REJECT] rounds, then [EDITORIAL] on r3, opus-reviewer; senior-advisor challenge: proceed with changes, commit order D, C, A, B). Maintainer rulings MC-11488, MC-11489, MC-11570 (narrowed passes do not clear the clean-verdict clock; amends MC-11488).
+- Stage D: an idle tick whose only full reason is modules-due is modules-only: it names no resident, advances no round robin and deletes no clean clock.
+- Stage C: the leaving pass carries the left character when the tree recorded a complete run for it through the window (`treeCover.ts` run and family counters); `stickyFront` is the id the previous snapshot's trim kept.
+- Stage A: a chat ledger in `characterSaveMarks.ts`; the write hook hops to the chat; writer sites that touch one chat pass it, every other mark stays WHOLE.
+- Stage B: the encoder reads the core plus the changed chats and carries the rest from the previous unit by chat key identity, with an exact `il` from per-chat terms and a fail-loud identity check after `finishTree`.
+- Gate 2: round 1 [REJECT] (test matrix only; no data-loss defect found), round 2 [EDITORIAL]. Tests: T11 end-to-end matrix (23 single-window and 9 two-window rows, 3 modes, saved == live plus meter branch assertions); named mutants red except MB8/MB10, proven equivalent from source. svelte-check 0 errors.
+- Known limitations: a chat pop or splice leaves the run's settle child open until the character tracker re-runs, so that character is encoded whole (time only); a write neither the tree nor the hook attributes, in a chat a narrowed pass does not re-read, is caught by the 30 s backstop verdict (MC-11488, MC-11570). Pre-existing, outside this PR: an `alt` spliced to an empty array saves without `alt: []`.
+- The `dbWriteHook` and other wasmoon-loading suites cannot load in a `.claude/worktrees` checkout (Vite denies the `glue.wasm` URL); they ran in a scratch copy and run in CI.
+
+## Instructions for PR 3 (closes #1958, MC-11489)
+
+1. First item is the verdict cost on wide characters (advisor point 12): every real verdict slot costs about a whole pass; measure two consecutive verdicts with `shadowTally` and `verdictMs` (advisor N1) before choosing shadow upkeep or a sliced verdict built on Stage B's "core plus chat subset" read.
+2. Then restore provenance for the first visit after load and lazy per-chat digest hydration (at most about 1.3 s of one first visit).
+3. Window-level acceptance: marked passes plus ticks plus verdict slots plus the longest task, soft bars (MC-7895).

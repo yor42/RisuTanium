@@ -51,9 +51,9 @@ export function endOwnedRead(key: string): void {
  * consumed only after that commit. Without a reply the page's read just ended (`endOwnedRead`). `saveMarkCount` is the
  * page's save-request counter, handed in so this module stays free of the page's save machinery.
  */
-export function settleOwnedStreamEnd(key: string, reply: { chaId: string, saveMarkCount: () => number } | null): void {
+export function settleOwnedStreamEnd(key: string, reply: { chaId: string, chat?: object, saveMarkCount: () => number } | null): void {
     if (reply !== null && ownsPushedReply(key)) {
-        markCharacterForSave(reply.chaId)
+        markCharacterForSave(reply.chaId, reply.chat)
         noteReplyPushed(key, reply.chaId, reply.saveMarkCount())
         return
     }

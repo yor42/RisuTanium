@@ -20,6 +20,8 @@ import {
 } from '../../store2/saveLoop'
 import type { Database, character } from '../../database.svelte'
 import type { toSaveType } from '../../risuSave'
+import { WHOLE, type ChatLedgerEntry } from '../../characterSaveMarks'
+import { closeCounter, newFamilyCover, newRunCover, openCounter, type RunCover } from '../../treeCover'
 import { until } from '../saveLoopWorld'
 import {
     createPeerDouble, peerCommit, peerPin, startStore2, testEnv, type Hooks, type PeerDouble, type Store2Kit, type Store2StartOptions,
@@ -251,6 +253,7 @@ function runLoop(kit: Store2Kit, db: Database): Loop {
             }
         },
         viewMarksTrusted: () => loop.viewTrusted,
+        chatKeyOf: (chat) => chat,
         wait: idle,
         sleep: (ms) => {
             loop.sleeps.push(ms)
@@ -3035,6 +3038,64 @@ describe('takeStore2Snapshot: the save evidence travels with the marks of a pass
         live.evidence!.set('late', 'content')
         expect(toSave.evidence?.has('late')).toBe(false)
     })
+
+    test('T10 the window bookkeeping: the snapshot hands over the previous sticky front and its window number, and the live tracker moves on', () => {
+        const live = trackerWith()
+        live.stickyFront = 'previous'
+        live.epoch = 3
+        const ended = newRunCover({})
+        ended.endedAt = 3
+        const alive = newRunCover({})
+        live.covers = [ended, alive]
+
+        const { toSave } = snapshotOf(live)
+
+        expect(toSave.stickyFront).toBe('previous')
+        expect(toSave.epoch).toBe(3)
+        expect(toSave.covers).toEqual([ended, alive])
+        expect(live.stickyFront).toBe('front')
+        expect(live.epoch).toBe(4)
+        // A run that ended in the window is seen by this snapshot and dropped after it.
+        expect(live.covers).toEqual([alive])
+    })
+
+    test('T10 the chat ledger: the snapshot holds a copy, and the live tracker restarts with an empty one', () => {
+        const keyA = {}
+        const keyB = {}
+        const live = trackerWith(new Map([['front', 'content'], ['other', 'content']]))
+        live.chats = new Map<string, ChatLedgerEntry>([['front', new Set([keyA, keyB])], ['other', WHOLE]])
+        const liveLedger = live.chats
+
+        const { toSave } = snapshotOf(live)
+
+        expect([...toSave.chats!.keys()]).toEqual(['front', 'other'])
+        expect([...(toSave.chats!.get('front') as Set<object>)]).toEqual([keyA, keyB])
+        expect(toSave.chats!.get('other')).toBe(WHOLE)
+        expect(toSave.chats).not.toBe(liveLedger)
+        expect(live.chats.size).toBe(0)
+        expect(live.chats).not.toBe(liveLedger)
+        // A note made after the snapshot lands in the live ledger only.
+        live.chats.set('late', WHOLE)
+        expect(toSave.chats!.has('late')).toBe(false)
+    })
+
+    test('T10 a tracker that never had a chat ledger yields an empty one', () => {
+        const live = trackerWith()
+        const { toSave } = snapshotOf(live)
+        expect(toSave.chats?.size).toBe(0)
+        expect(live.chats?.size).toBe(0)
+    })
+    test('T10 a tracker with no window state starts at window 0, and an empty tracker has no sticky front', () => {
+        const fresh = trackerWith()
+        fresh.character = []
+        const { toSave } = snapshotOf(fresh)
+        expect(toSave.stickyFront).toBeUndefined()
+        expect(toSave.epoch).toBe(0)
+        expect(toSave.covers).toEqual([])
+        expect(fresh.stickyFront).toBeUndefined()
+        expect(fresh.epoch).toBe(1)
+        expect(fresh.covers).toEqual([])
+    })
 })
 
 describe('the view path at the loop: which marks reach the encoder as view-only (MC-9261)', () => {
@@ -3048,9 +3109,9 @@ describe('the view path at the loop: which marks reach the encoder as view-only 
     }
 
     /** A loop over the carried encoder, which records every request it plans and every plan it makes. */
-    async function watched(): Promise<Watched> {
+    async function watched(lists?: ListDerivation): Promise<Watched> {
         const db = clone(buildSmall(4))
-        const kit = await startStore2({ db })
+        const kit = await startStore2({ db, ...(lists === undefined ? {} : { lists }) })
         const real = createSaveEncoder({ previous: kit.context.previous, lists: kit.context.lists, env: kit.context.env })
         const requests: SavePassRequest[] = []
         const plans: SavePlan[] = []
@@ -3201,4 +3262,264 @@ describe('the view path at the loop: which marks reach the encoder as view-only 
         expect(w.loop.failures.length).toBeGreaterThan(0)
         expect((await w.loop.kit.saved()).characters[1]).toMatchObject({ chatPage: 1 })
     })
-})
+
+    describe('the sticky front: a mark with no evidence that the effect tree covers is carried (T13)', () => {
+        // The run records are built by the tree's own counter rules over the live character object, as the real tree
+        // leaves them for a character whose effects all ran cleanly before the window. Labels: reproducer where a row
+        // fails on the base (a no-evidence mark is a plain mark there), guard where it passes before and after.
+
+        /** A sealed run over `slot` with a closed family for each of its chats, all ready from window 0. */
+        function coverOf(slot: Entry): RunCover {
+            const run = newRunCover(slot)
+            run.sealed = true
+            for (const chat of (Array.isArray(slot.chats) ? slot.chats : []) as object[]) {
+                const family = newFamilyCover()
+                openCounter(family)
+                closeCounter(family, 0)
+                run.families.set(chat, family)
+            }
+            openCounter(run)
+            closeCounter(run, 0)
+            return run
+        }
+
+        /** One pass over a window in which only the sticky front's id is marked, after the character was written once. */
+        async function stickyPass(w: Watched, chaId: string, options: {
+            stickyFront?: string, evidence?: Map<string, 'view' | 'content'>, tainted?: boolean, cover?: (run: RunCover, slot: Entry) => RunCover[], warmed?: boolean,
+        } = {}): Promise<SavePassRequest> {
+            if (options.warmed !== true) {
+                await warm(w, chaId)
+            }
+            const slot = chars(w.live).find(one => one.chaId === chaId)!
+            const run = coverOf(slot)
+            const tracker = w.loop.tracker
+            tracker.stickyFront = options.stickyFront ?? chaId
+            tracker.epoch = 2
+            tracker.covers = options.cover?.(run, slot) ?? [run]
+            tracker.evidence = options.evidence ?? new Map()
+            tracker.evidenceTainted = options.tainted === true
+            const before = w.requests.length
+            w.loop.mark(chaId)
+            await until(() => w.requests.length > before, 'the pass to be planned', 4000)
+            return w.requests[before]
+        }
+
+        test('reproducer: the covered sticky front with no evidence is carried: named by no mark', async () => {
+            const w = await watched()
+            const chaId = chaIdOf(w.live, 1)
+            const request = await stickyPass(w, chaId)
+            expect(request.marked.has(chaId)).toBe(false)
+            expect(request.viewOnly).toBeUndefined()
+        })
+
+        test('guard: a mark that is not the sticky front is a plain mark', async () => {
+            const w = await watched()
+            const chaId = chaIdOf(w.live, 1)
+            const request = await stickyPass(w, chaId, { stickyFront: chaIdOf(w.live, 2) })
+            expect(request.marked.has(chaId)).toBe(true)
+        })
+
+        test('guard: a sticky front with content evidence is a plain mark', async () => {
+            const w = await watched()
+            const chaId = chaIdOf(w.live, 1)
+            const request = await stickyPass(w, chaId, { evidence: new Map([[chaId, 'content']]) })
+            expect(request.marked.has(chaId)).toBe(true)
+        })
+
+        test('guard: a tainted snapshot carries nothing', async () => {
+            const w = await watched()
+            const chaId = chaIdOf(w.live, 1)
+            const request = await stickyPass(w, chaId, { tainted: true })
+            expect(request.marked.has(chaId)).toBe(true)
+        })
+
+        test('guard: a hook that is not trusted carries nothing', async () => {
+            const w = await watched()
+            const chaId = chaIdOf(w.live, 1)
+            w.loop.viewTrusted = false
+            const request = await stickyPass(w, chaId)
+            expect(request.marked.has(chaId)).toBe(true)
+        })
+
+        test('guard: a character that cannot be saved now is marked, never carried', async () => {
+            const w = await watched()
+            const chaId = chaIdOf(w.live, 1)
+            await warm(w, chaId)
+            const cyclic: Entry = {}
+            cyclic.self = cyclic
+            chars(w.live)[1].personality = cyclic
+            await nextPass(w, chaId, 'content')
+            expect(w.loop.unsavableCalls.length).toBeGreaterThan(0)
+            const request = await stickyPass(w, chaId, { warmed: true })
+            expect(request.marked.has(chaId)).toBe(true)
+        })
+
+        test('guard: a run with an effect still open does not carry its character', async () => {
+            const w = await watched()
+            const chaId = chaIdOf(w.live, 1)
+            const request = await stickyPass(w, chaId, { cover: (run) => { openCounter(run); return [run] } })
+            expect(request.marked.has(chaId)).toBe(true)
+        })
+
+        test('guard: an unsealed run does not carry its character', async () => {
+            const w = await watched()
+            const chaId = chaIdOf(w.live, 1)
+            const request = await stickyPass(w, chaId, { cover: (run) => { run.sealed = false; return [run] } })
+            expect(request.marked.has(chaId)).toBe(true)
+        })
+
+        test('guard: a run for another character object, or no run at all, does not carry', async () => {
+            const w = await watched()
+            const chaId = chaIdOf(w.live, 1)
+            expect((await stickyPass(w, chaId, { cover: () => [] })).marked.has(chaId)).toBe(true)
+            const other = await stickyPass(w, chaId, { cover: (_run, slot) => [coverOf({ ...slot })] })
+            expect(other.marked.has(chaId)).toBe(true)
+        })
+
+        test('guard: a chat the run has no family for is read with its character', async () => {
+            const w = await watched()
+            const chaId = chaIdOf(w.live, 1)
+            const request = await stickyPass(w, chaId, { cover: (run, slot) => { (slot.chats as object[]).push({ id: 'unseen', message: [] }); return [run] } })
+            expect(request.marked.has(chaId)).toBe(true)
+        })
+
+        test('guard: two present slots with one id are never carried', async () => {
+            const w = await watched()
+            const chaId = chaIdOf(w.live, 1)
+            // Each slot has a covering run of its own, so only the ambiguity of the id keeps either from carrying it.
+            const request = await stickyPass(w, chaId, { cover: (run) => { chars(w.live)[2].chaId = chaId; return [run, coverOf(chars(w.live)[2])] } })
+            expect(request.marked.has(chaId)).toBe(true)
+        })
+    })
+
+    describe('narrowed marks: which chats of a marked character the encoder may leave unread (Stage B)', () => {
+        /** A sealed run over `slot` with a closed family for each chat, ready from window 0. */
+        function coverOf(slot: Entry): RunCover {
+            const run = newRunCover(slot)
+            run.sealed = true
+            for (const chat of slot.chats as object[]) {
+                const family = newFamilyCover()
+                openCounter(family)
+                closeCounter(family, 0)
+                run.families.set(chat, family)
+            }
+            openCounter(run)
+            closeCounter(run, 0)
+            return run
+        }
+
+        interface Narrowed {
+            request: SavePassRequest
+            slot: Entry
+            chats: object[]
+            run: RunCover
+            chaId: string
+            tracker: toSaveType
+        }
+
+        /** One pass over a window whose note named `named` (chat indexes; null: WHOLE; undefined: no ledger entry) in a covered run. */
+        async function narrowedPass(options: {
+            named?: number[] | null, noEntry?: boolean, tainted?: boolean, trusted?: boolean, cover?: (run: RunCover, slot: Entry) => RunCover[], ended?: number,
+            /** The character failed its last read and is in the loop's unsavable set when the window is marked. */
+            unsavable?: boolean,
+        } = {}): Promise<Narrowed> {
+            const w = await watched(createListDerivation())
+            const chaId = chaIdOf(w.live, 1)
+            await warm(w, chaId)
+            const slot = chars(w.live).find(one => one.chaId === chaId)!
+            if (options.unsavable === true) {
+                const cyclic: Entry = {}
+                cyclic.self = cyclic
+                slot.personality = cyclic
+                w.loop.mark(chaId)
+                await until(() => w.loop.unsavableCalls.length > 0, 'the character to be reported unsavable', 4000)
+                slot.personality = 'readable again'
+            }
+            const chats = slot.chats as object[]
+            const run = coverOf(slot)
+            if (options.ended !== undefined) {
+                run.endedAt = options.ended
+            }
+            const tracker = w.loop.tracker
+            tracker.epoch = 2
+            tracker.covers = options.cover?.(run, slot) ?? [run]
+            tracker.evidence = new Map([[chaId, 'content']])
+            tracker.evidenceTainted = options.tainted === true
+            if (options.noEntry !== true) {
+                tracker.chats = new Map<string, ChatLedgerEntry>([[chaId, options.named === null ? WHOLE : new Set<object>((options.named ?? [0]).map(index => chats[index]))]])
+            }
+            w.loop.viewTrusted = options.trusted !== false
+            const before = w.requests.length
+            w.loop.mark(chaId)
+            await until(() => w.requests.length > before, 'the pass to be planned', 4000)
+            return { request: w.requests[before], slot, chats, run, chaId, tracker }
+        }
+
+        test('reproducer: a covered marked character whose note named one chat is narrowed: that chat must be read, the others need not', async () => {
+            const n = await narrowedPass({ named: [0] })
+            const spec = n.request.narrow?.get(n.chaId)
+            expect(spec).toBeDefined()
+            expect(spec?.mustRead(n.chats[0], n.chats[0])).toBe(true)
+            expect(spec?.mustRead(n.chats[1], n.chats[1])).toBe(false)
+        })
+
+        test('a note that named only the core (an empty set) narrows every chat to carried', async () => {
+            const n = await narrowedPass({ named: [] })
+            const spec = n.request.narrow?.get(n.chaId)
+            expect(n.chats.some(chat => spec?.mustRead(chat, chat) === true)).toBe(false)
+        })
+
+        test('guard: a chat with no key is read', async () => {
+            const n = await narrowedPass({ named: [0] })
+            expect(n.request.narrow?.get(n.chaId)?.mustRead(n.chats[1], undefined)).toBe(true)
+        })
+
+        test('a write the live tracker saw after the snapshot, naming the chat or the whole character, reads that chat (F6)', async () => {
+            const n = await narrowedPass({ named: [0] })
+            const spec = n.request.narrow?.get(n.chaId)
+            const live = n.tracker.chats ?? new Map<string, ChatLedgerEntry>()
+            n.tracker.chats = live
+            expect(spec?.mustRead(n.chats[1], n.chats[1])).toBe(false)
+            live.set(n.chaId, new Set<object>([n.chats[1]]))
+            expect(spec?.mustRead(n.chats[1], n.chats[1])).toBe(true)
+            live.set(n.chaId, WHOLE)
+            expect(spec?.mustRead(n.chats[1], n.chats[1])).toBe(true)
+        })
+
+        test('a chat whose family is open, swept or missing is read', async () => {
+            const n = await narrowedPass({ named: [0] })
+            const spec = n.request.narrow?.get(n.chaId)
+            const family = n.run.families.get(n.chats[1])!
+            expect(spec?.mustRead(n.chats[1], n.chats[1])).toBe(false)
+            openCounter(family)
+            expect(spec?.mustRead(n.chats[1], n.chats[1])).toBe(true)
+            closeCounter(family, 2)
+            expect(spec?.mustRead(n.chats[1], n.chats[1])).toBe(true)
+            family.readyAt = 0
+            expect(spec?.mustRead(n.chats[1], n.chats[1])).toBe(false)
+            family.swept = true
+            expect(spec?.mustRead(n.chats[1], n.chats[1])).toBe(true)
+            family.swept = false
+            n.run.families.delete(n.chats[1])
+            expect(spec?.mustRead(n.chats[1], n.chats[1])).toBe(true)
+        })
+        test('guard: no narrowing for a WHOLE note, no ledger entry, a taint, an untrusted hook, a run that ended in the window, an unsealed run or an ambiguous id', async () => {
+            expect((await narrowedPass({ named: null })).request.narrow).toBeUndefined()
+            expect((await narrowedPass({ noEntry: true })).request.narrow).toBeUndefined()
+            expect((await narrowedPass({ tainted: true })).request.narrow).toBeUndefined()
+            expect((await narrowedPass({ trusted: false })).request.narrow).toBeUndefined()
+            expect((await narrowedPass({ ended: 2 })).request.narrow).toBeUndefined()
+            expect((await narrowedPass({ cover: (run) => { run.sealed = false; return [run] } })).request.narrow).toBeUndefined()
+            expect((await narrowedPass({ cover: () => [] })).request.narrow).toBeUndefined()
+            const twoRuns = await narrowedPass({ cover: (run, slot) => [run, coverOf(slot)] })
+            expect(twoRuns.request.narrow).toBeUndefined()
+            const shared = await narrowedPass({ cover: (run) => { run.char = {}; return [run] } })
+            expect(shared.request.narrow).toBeUndefined()
+        })
+
+        test('D-unit: a character in the unsavable set gets no narrow spec, so its retry never carries a chat from a stale acknowledged entry', async () => {
+            const n = await narrowedPass({ named: [0], unsavable: true })
+            expect(n.request.marked.has(n.chaId)).toBe(true)
+            expect(n.request.narrow).toBeUndefined()
+        })
+    })})

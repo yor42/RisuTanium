@@ -417,12 +417,12 @@ async function scriptedRun(options: StartOptions): Promise<Array<[string | null,
     return seen
 }
 
-// Copied from saveLoopNetBackstop.test.ts (generated there on the commit before the backstop existed).
+// Copied from saveLoopNetBackstop.test.ts: a modules-only tick names no resident and leaves the rotation in place.
 const SCRIPTED_RUN_BASE: Array<[string | null, number | null]> = [
     ['verdictClean', 0], ['verdictClean', 1], ['verdictClean', 2], ['verdictClean', 0], ['verdictClean', 1],
-    ['verdictClean', 2], ['modulesDue', null], ['verdictClean', 1], ['verdictClean', 2], ['verdictClean', 0],
-    ['verdictDirty', 1], ['verdictClean', 2], ['verdictClean', 0], ['modulesDue', null], ['verdictClean', 2],
-    ['verdictClean', 0], ['verdictClean', 1], ['verdictClean', 2], ['verdictClean', 0], ['verdictClean', 1],
+    ['verdictClean', 2], ['modulesDue', null], ['verdictClean', 0], ['verdictDirty', 1], ['verdictClean', 2],
+    ['verdictClean', 0], ['verdictClean', 1], ['verdictClean', 2], ['modulesDue', null], ['verdictClean', 0],
+    ['verdictClean', 1], ['verdictClean', 2], ['verdictClean', 0], ['verdictClean', 1], ['verdictClean', 2],
 ]
 
 describe('T9 the port without the member, or with no owner, is the base\'s', () => {
@@ -503,7 +503,7 @@ describe('T17 an unsavable owner is never held', () => {
         expect(world.requests.slice(planned).map(request => request.net)).toEqual([{ chaId: a, modules: false }])
     })
 
-    test('T17c guard: the module tick names an unsavable registered owner', async () => {
+    test('T17c guard: the modules-only tick names no resident, so an unsavable registered owner is not touched by it', async () => {
         const db = clone(buildSmall(1))
         const world = await startWorld(db, { moduleIntervalMs: 5_000 })
         const a = idOf(db, 0)
@@ -514,7 +514,7 @@ describe('T17 an unsavable owner is never held', () => {
         await until(() => world.unsavableCalls.length > 0, 'the character to be reported unsavable', 4000)
         const tick = await world.slotAt(6_000)
         expect(tick.reason).toBe('modulesDue')
-        expect(tick.requests.map(request => request.net)).toEqual([{ chaId: a, modules: true }])
+        expect(tick.requests.map(request => request.net)).toEqual([{ chaId: null, modules: true }])
     })
 })
 
@@ -564,8 +564,8 @@ describe('RQ a held owner\'s turn is activity, so an unselected-chat stream keep
     })
 })
 
-describe('RQ2 a held full tick is activity, so the module interval does not lengthen behind it', () => {
-    test('guard: the module tick after a held module tick comes one module interval later', async () => {
+describe('RQ2 a reply-held resident turn does not lengthen the module interval', () => {
+    test('guard: a modules-only tick, then a held resident turn, then the next modules-only tick one module interval after the first', async () => {
         const db = clone(buildSmall(3))
         // Quiet scans never start here (afterMs is out of reach); only the quiet module interval can apply.
         const world = await startWorld(db, { backstopMs: 0, moduleIntervalMs: 3_000, quiet: { afterMs: 1_000_000_000, intervalMs: 1_000_000_000, moduleIntervalMs: 1_000_000_000 } })
@@ -579,8 +579,8 @@ describe('RQ2 a held full tick is activity, so the module interval does not leng
             chars(db)[2].personality = 'stream chunk ' + offset
             reasons.push((await world.slotAt(offset)).reason)
         }
-        // +3 s: the module tick picks resident 2; +4 s and +5 s: residents 0 and 1; +6 s: the next module tick.
-        expect(reasons).toEqual(['modulesDue', 'verdictClean', 'verdictClean', 'modulesDue'])
+        // +3 s: the modules-only tick names no resident; +4 s: resident 2's turn, held for the reply; +5 s: resident 0; +6 s: the next module tick.
+        expect(reasons).toEqual(['modulesDue', 'replyHeld', 'verdictClean', 'modulesDue'])
         expect(world.crashed).toEqual([])
     })
 })

@@ -39,3 +39,26 @@
 - Tag: maintainer decision (AskUserQuestion). Date: 2026-12-13. Related: #1988, #1960.
 
 **Ruling.** When an unrelated effect throws in the same Svelte update as a chat-list change, the changed chat's tracking stays unreliable after PR 1 in a different pattern from today (existing chats keep tracking; a new chat can stay untracked longer). PR 1 records this as a known limitation with the measured base-versus-PR table, and #1988 covers recovery after an aborted update. The rejected option held PR 1 until it was solved.
+
+### MC-11487 — Storesave PR 2: the chat carry covers the edit, idle-tick and switch passes, 2026-12-13
+
+- Tag: maintainer decision (AskUserQuestion). Date: 2026-12-13. Related: #1959, #1958, MC-11482; measurement `%TEMP%\risu-b715\storesave\pr2-measure.md`.
+
+**Ruling.** PR 2's design covers all three whole-character passes measured on a 200-chat character: the marked pass after an edit, the idle tick pass after each edit window, and the pass after switching to or from a wide character. It first traces why the switch pass names the character, then one fail-safe evidence model narrows all three. Lazy digest hydration may move to a third PR if sizes demand it. The rejected options carried the edit pass only with a follow-up ticket, or narrowed the tick and switch passes first.
+
+### MC-11488 — Storesave PR 2: an unattributed write may be caught at the character's next value verdict, 2026-12-13
+
+- Tag: maintainer decision (AskUserQuestion). Date: 2026-12-13. Related: #1959, MC-11480, MC-11486; plan `%TEMP%\risu-b715\storesave\plan-pr2.md` OQ1.
+
+**Ruling.** A write that neither the effect tree nor the write hook attributes to its chat (one that bypasses the proxy, or a joint miss), in a chat the narrowed pass does not re-read or in a character just left, is saved by the idle-net value verdict at that character's next turn, seconds to tens of seconds later, instead of by the next pass. Each narrowed pass clears that character's clean-verdict clock so the verdict comes sooner. The rejected options were a priority verdict in the very next slot (more verdict cost) and keeping the leaving pass whole (gives up the switch-pass gain).
+
+### MC-11489 — Storesave split: PR 2 closes #1959, a PR 3 closes #1958, 2026-12-13
+
+- Tag: maintainer decision (AskUserQuestion). Date: 2026-12-13. Amends MC-11482 (PR 2 no longer closes #1958). Related: #1959, #1958, MC-11487.
+
+**Ruling.** PR 2 carries the chat ledger (evidence), the edit and send carry, the leaving-pass carry and the modules-due idle tick, and closes #1959. PR 3 carries restore provenance for the first visit after a load, lazy per-chat digest hydration and verdict-shadow upkeep, and closes #1958. The rejected options were splitting PR 2 again (2a and 2b) and keeping the first-visit and hydration work in PR 2.
+### MC-11570 — Storesave PR 2: narrowed passes do not clear the clean-verdict clock, 2026-12-13
+
+- Tag: maintainer decision (AskUserQuestion). Date: 2026-12-13. Amends MC-11488 (second sentence withdrawn). Related: #1959; advisor `%TEMP%\risu-b715\storesave\advisor-pr2.md` point 1.
+
+**Ruling.** A narrowed pass leaves the character's clean-verdict clock alone. A write no layer attributes is caught by the existing idle-net verdict once the 30 s backstop has passed and the rotation reaches that character, the same exposure every non-selected resident has today; a hide or Back sweep still clears every clock. Reason: a cleared clock forces a real verdict at the character's next turn, and on a wide character a verdict costs about a whole pass (PC 0.6-1.1 s, Note 9 2.3-2.8 s, arithmetic on measured parts), which roughly cancels the gain. The rejected options were keeping the clear as MC-11488 ruled and keeping the leaving pass whole with a clear after narrowed edit passes only.

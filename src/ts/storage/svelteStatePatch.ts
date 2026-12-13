@@ -32,3 +32,21 @@ export const recordOf = record_of
 export const STATE_PATCH_ID: string = PATCH_ID
 /** The key a state proxy answers with itself: `Reflect.get(value, STATE_REF) === value` holds only for a state proxy. */
 export { STATE_REF }
+
+/**
+ * The record of `node` when `node` is a state proxy that already has one; never creates a record. A plain object, a
+ * primitive and a proxy nobody linked or asked for answer undefined.
+ */
+export function existingRecordOf(node: unknown): StateRecord | undefined {
+    if (typeof node !== 'object' || node === null) {
+        return undefined
+    }
+    try {
+        if (Reflect.get(node, STATE_REF) !== node) {
+            return undefined
+        }
+    } catch {
+        return undefined
+    }
+    return stateRecords.get(node)
+}

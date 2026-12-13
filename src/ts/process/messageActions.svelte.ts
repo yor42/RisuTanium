@@ -112,7 +112,7 @@ export function deleteNow(owner: character | groupChat, chat: Chat, target: Mess
         removed = chat.message.splice(at, mode === 'one' ? 1 : chat.message.length - at)
     })
     retireDeletedReplies(removed)
-    markCharacterForSave(owner.chaId)
+    markCharacterForSave(owner.chaId, chat)
     return true
 }
 

@@ -13,6 +13,9 @@ import { resetNetSignalsForTest, type NetSignalHandle } from '../netSignalMeter'
 import { moduleStubOf } from '../store2/moduleStubMatch'
 import type { ModuleEntry } from '../store2/format'
 import { topLevelChangeCount } from '../topLevelChanges'
+import { carryCovered, chatCovered, narrowRun, ready, runOf, type RunCover } from '../treeCover'
+import { WHOLE } from '../characterSaveMarks'
+import { existingRecordOf } from '../svelteStatePatch'
 
 // Guards for registerDbChangeEffects()'s preset effect
 // (src/ts/storage/dbChangeEffects.svelte.ts): it must deep-read via
@@ -50,6 +53,12 @@ vi.mock(import('../../stores.svelte'), () => {
     } as typeof import('../../stores.svelte')
 })
 
+// The chat key lookup is the real one unless a row switches it off: a family whose chat has no key notes no part.
+const noKey = vi.hoisted(() => ({ on: false }))
+vi.mock(import('../svelteStatePatch'), async (importOriginal) => {
+    const original = await importOriginal()
+    return { ...original, existingRecordOf: (node: unknown) => noKey.on ? undefined : original.existingRecordOf(node) }
+})
 //#endregion
 
 import { DBState, selectedCharID } from '../../stores.svelte'
@@ -2952,7 +2961,8 @@ function runCounterScenario(steps: CounterStep[], options: { on?: boolean } = {}
         snapshots.push(counterSnapshot(threw))
     }
     stop()
-    return { marks, runs, tracker: JSON.stringify(tracker), steps: snapshots }
+    // The runs the tree records hold the live character objects, which the scenarios edit with random values.
+    return { marks, runs, tracker: JSON.stringify(tracker, (key, value: unknown) => key === 'covers' ? undefined : value), steps: snapshots }
 }
 
 function counterChars(): Array<Record<string, unknown>> {
@@ -3912,5 +3922,487 @@ describe('registerDbChangeEffects -- save evidence of the selected character', (
         page.selected().chats[0].message[0].data = 'edited'
         flushSync()
         expect(page.tracker.character).toEqual(['char-A'])
+    })
+})
+
+describe('registerDbChangeEffects -- run cover of the selected character', () => {
+    // The tree records, per 6b-char run and per chat family, whether every effect it created has run cleanly since
+    // (treeCover.ts). The window helper below advances the number the way the save loop's snapshot does. Labels: D-unit
+    // (new API, no pre-fix run exists) unless a row says otherwise.
+    type Kind = Parameters<NonNullable<DbChangeEffectOptions['onPartitionRun']>>[0]
+    type CoverChat = { id: string, name: string, message: { role: string, data: string }[], alt: { data: string }[] }
+    type CoverChar = { chaId: string, name: string, chatPage: number, chats: CoverChat[] }
+
+    const makeChat = (id: string): CoverChat => ({ id, name: id, message: [{ role: 'user', data: 'hi' }], alt: [{ data: 'alt' }] })
+    const makeChar = (chaId: string, chats = 3): CoverChar => ({
+        chaId, name: chaId, chatPage: 0, chats: Array.from({ length: chats }, (_, i) => makeChat(`${chaId}-c${i}`)),
+    })
+    // A message whose deep read throws while `armed` says so, read through `deepRead` like every message.
+    const bombMessage = (armed: () => boolean): { role: string, data: string } => Object.defineProperty({ role: 'user', data: 'hi' }, 'bomb', {
+        get() { if (armed()) throw new Error('bomb'); return 1 }, enumerable: true, configurable: true,
+    })
+
+    let tracker: toSaveType
+    let reports: string[] = []
+    let realQueueMicrotask: typeof queueMicrotask | undefined
+    afterEach(() => {
+        if (realQueueMicrotask) globalThis.queueMicrotask = realQueueMicrotask
+        realQueueMicrotask = undefined
+    })
+    // The containment reports its errors from a microtask: they are listed here instead of failing the run.
+    function captureReports(): void {
+        reports = []
+        const real = realQueueMicrotask ?? globalThis.queueMicrotask
+        realQueueMicrotask = real
+        globalThis.queueMicrotask = (job) => real(() => { try { job() } catch (error) { reports.push(error instanceof Error ? error.message : String(error)) } })
+    }
+    const settled = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+
+    function mount(options: { chars?: CoverChar[], onRun?: DbChangeEffectOptions['onPartitionRun'], tracker?: toSaveType } = {}): void {
+        installDb()
+        DBState.db.characters = (options.chars ?? [makeChar('A'), makeChar('B')]) as unknown as Database['characters']
+        selectedCharID.set(0)
+        tracker = options.tracker ?? { ...makeTracker(), epoch: 0 }
+        cleanup = $effect.root(() => {
+            registerDbChangeEffects({ tracker, markChanged: vi.fn(), onPartitionRun: options.onRun })
+        })
+        flushSync()
+    }
+    const slot = (index = 0): CoverChar => DBState.db.characters[index] as unknown as CoverChar
+    const runOfSlot = (index = 0): RunCover | null => runOf(tracker.covers, slot(index))
+
+    /** The snapshot's window bookkeeping: the number it closes, the runs it saw, and the live runs that remain. */
+    function takeWindow(): { epoch: number, covers: RunCover[] } {
+        const epoch = tracker.epoch ?? 0
+        const covers = tracker.covers ?? []
+        tracker.epoch = epoch + 1
+        tracker.covers = covers.filter((run) => run.endedAt === null)
+        return { epoch, covers }
+    }
+    /** Two windows after the first runs: the number a boot-time cover is ready for. */
+    function readyWindow(): number {
+        takeWindow()
+        return takeWindow().epoch
+    }
+
+    test('T8 (a) a run whose effects all ran cleanly covers its character, every chat and the narrowing', () => {
+        mount()
+        const run = runOfSlot()!
+        const E = readyWindow()
+        expect(run).not.toBeNull()
+        expect(carryCovered(run, slot(), E)).toBe(true)
+        expect(narrowRun(run, E)).toBe(true)
+        for (const chat of slot().chats) {
+            expect(chatCovered(run, chat, E)).toBe(true)
+        }
+        // Not ready for the window the boot ran in.
+        expect(carryCovered(run, slot(), 0)).toBe(false)
+    })
+
+    test('T8 (a2) the window number defaults to 0 when the tracker has none, so the boot cover is ready for window 1', () => {
+        mount({ tracker: makeTracker() })
+        const run = runOfSlot()!
+        expect(run.readyAt).toBe(0)
+        expect(carryCovered(run, slot(), 1)).toBe(true)
+    })
+
+    test('T8 (b) a character replaced at the same index ends its run, and the new run covers nothing in its creation window', () => {
+        mount()
+        const old = runOfSlot()!
+        readyWindow()
+        // The replacement shares the old chat objects: only the run decides which character the cover belongs to.
+        DBState.db.characters[0] = { ...(slot() as object) } as unknown as Database['characters'][number]
+        flushSync()
+        const fresh = runOfSlot()
+        expect(old.endedAt).not.toBeNull()
+        expect(fresh).not.toBeNull()
+        expect(fresh).not.toBe(old)
+        expect(carryCovered(fresh!, slot(), tracker.epoch ?? 0)).toBe(false)
+        expect(narrowRun(fresh!, tracker.epoch ?? 0)).toBe(true)
+    })
+
+    test('T8 (c) a character unshifted at the selected index hands the selection to a new run that covers nothing yet', () => {
+        mount()
+        const old = runOfSlot()!
+        readyWindow()
+        const E = tracker.epoch ?? 0
+        ;(DBState.db.characters as unknown as CoverChar[]).unshift(makeChar('N'))
+        flushSync()
+        const fresh = runOfSlot()
+        expect(old.endedAt).toBe(E)
+        expect(fresh).not.toBeNull()
+        expect(fresh).not.toBe(old)
+        expect(fresh!.char).toBe(slot())
+        expect(carryCovered(fresh!, slot(), E)).toBe(false)
+    })
+
+    test('T8 (d1) a run that ended in the window still carries its character for that window and is not narrowable', () => {
+        mount()
+        const run = runOfSlot()!
+        const left = slot()
+        readyWindow()
+        selectedCharID.set(1)
+        flushSync()
+        const { epoch, covers } = takeWindow()
+        expect(covers).toContain(run)
+        expect(run.endedAt).toBe(epoch)
+        expect(carryCovered(run, left, epoch)).toBe(true)
+        expect(narrowRun(run, epoch)).toBe(false)
+        expect(tracker.covers).not.toContain(run)
+    })
+
+    test('T8 (d2) a run that ended in an earlier window does not carry its character, whatever its counter says', () => {
+        mount()
+        const run = runOfSlot()!
+        const left = slot()
+        readyWindow()
+        // The selection moves to a slot with no character: the run ends and no new run exists.
+        selectedCharID.set(5)
+        flushSync()
+        takeWindow()
+        const E = takeWindow().epoch
+        expect(ready(run, E)).toBe(true)
+        expect(carryCovered(run, left, E)).toBe(false)
+    })
+
+    test('T8 (e) a chat pushed in the window has a family that is not covered for it, and the old chats stay covered', () => {
+        mount()
+        const run = runOfSlot()!
+        readyWindow()
+        const E = tracker.epoch ?? 0
+        slot().chats.push(makeChat('pushed'))
+        flushSync()
+        const pushed = slot().chats[3]
+        expect(chatCovered(run, pushed, E)).toBe(false)
+        expect(chatCovered(run, slot().chats[0], E)).toBe(true)
+        expect(carryCovered(run, slot(), E)).toBe(false)
+        takeWindow()
+        expect(chatCovered(run, pushed, E + 1)).toBe(true)
+        expect(carryCovered(run, slot(), E + 1)).toBe(true)
+    })
+
+    test('T8 (f) a contained throw after a clean first run reopens the family and the run, and a clean re-run closes them again', async () => {
+        let armed = false
+        const chars = [makeChar('A'), makeChar('B')]
+        chars[0].chats[0].message[0] = bombMessage(() => armed)
+        mount({ chars })
+        captureReports()
+        const run = runOfSlot()!
+        const bombChat = slot().chats[0]
+        readyWindow()
+        const W = tracker.epoch ?? 0
+        armed = true
+        slot().chats[0].message[0].data = 'edit while armed'
+        flushSync()
+        await settled()
+        expect(reports).toEqual(['bomb'])
+        expect(chatCovered(run, bombChat, W + 1)).toBe(false)
+        expect(carryCovered(run, slot(), W + 1)).toBe(false)
+        takeWindow()
+        armed = false
+        slot().chats[0].message[0].data = 'edit when clean'
+        flushSync()
+        await settled()
+        // Closed again in window W + 1: ready only from the window after it.
+        expect(chatCovered(run, bombChat, W + 1)).toBe(false)
+        expect(carryCovered(run, slot(), W + 1)).toBe(false)
+        takeWindow()
+        expect(chatCovered(run, bombChat, W + 2)).toBe(true)
+        expect(carryCovered(run, slot(), W + 2)).toBe(true)
+    })
+
+    test('T8 (g) a selection with no character has no live run', () => {
+        mount()
+        selectedCharID.set(5)
+        flushSync()
+        expect((tracker.covers ?? []).filter((run) => run.endedAt === null)).toEqual([])
+    })
+
+    describe('T8 (h) every counted effect is open from its creation, with exact counts', () => {
+        // At the start of each counted effect's first run the run's open count is the number of counted effects created
+        // and not yet completed, itself included; effects run in creation order, so the sum is order independent. Each
+        // row also asks the predicates for a window two ahead, which no open counter may answer true.
+        const CHILDREN = (chats: number): Partial<Record<Kind, number>> => ({
+            field: 0, chats, chatSlot: 0, chat: 3, chatFields: 0, alts: 1, alt: 0, messageChunks: 1, messageChunk: 1, message: 0,
+        })
+        interface Observed { kind: Kind, run: number, expectedRun: number, family: number | null, expectedFamily: number | null, covered: boolean }
+
+        function probeOf(model: { run: number, family: number }, children: Partial<Record<Kind, number>>, options: { rerun?: Kind[], familyOfNewChat?: boolean }) {
+            const observed: Observed[] = []
+            const seen = new Set<Kind>()
+            const hook: DbChangeEffectOptions['onPartitionRun'] = (kind) => {
+                const add = children[kind]
+                if (add === undefined) {
+                    return
+                }
+                untrack(() => {
+                    const run = tracker.covers![tracker.covers!.length - 1]
+                    const chats = slot().chats
+                    const cover = options.familyOfNewChat === true ? run.families.get(chats[chats.length - 1]) : undefined
+                    const familyKind = kind !== 'field' && kind !== 'chats' && kind !== 'chatSlot'
+                    observed.push({
+                        kind, run: run.open, expectedRun: model.run,
+                        family: familyKind && cover !== undefined ? cover.open : null, expectedFamily: familyKind && cover !== undefined ? model.family : null,
+                        covered: carryCovered(run, slot(), (tracker.epoch ?? 0) + 2) || (cover !== undefined && chatCovered(run, chats[chats.length - 1], (tracker.epoch ?? 0) + 2)),
+                    })
+                    const closes = options.rerun?.includes(kind) === true ? 0 : 1
+                    seen.add(kind)
+                    model.run += add - closes
+                    if (familyKind) {
+                        model.family += add - closes
+                    }
+                })
+            }
+            return { observed, seen, hook }
+        }
+
+        function expectExact(observed: Observed[]): void {
+            for (const row of observed) {
+                expect(row.run, `run count at ${row.kind}`).toBe(row.expectedRun)
+                expect(row.family, `family count at ${row.kind}`).toBe(row.expectedFamily)
+                expect(row.covered, `covered at ${row.kind}`).toBe(false)
+            }
+        }
+
+        test('a new run: its field children, chats shape and every family kind', () => {
+            const model = { run: 3, family: 0 }
+            const probe = probeOf(model, CHILDREN(3), {})
+            mount({ onRun: probe.hook })
+            expectExact(probe.observed)
+            for (const kind of ['field', 'chats', 'chat', 'chatFields', 'alts', 'alt', 'messageChunks', 'messageChunk', 'message'] as Kind[]) {
+                expect(probe.seen.has(kind), `kind ${kind} was observed`).toBe(true)
+            }
+            expect(runOfSlot()!.open).toBe(0)
+        })
+
+        test('a chat pushed under a ready run: its family counts every effect created for it', () => {
+            const model = { run: 0, family: 1 }
+            const probe = probeOf(model, CHILDREN(1), { rerun: ['chats'], familyOfNewChat: true })
+            let attached = false
+            mount({ onRun: (kind, index) => { if (attached) probe.hook?.(kind, index) } })
+            readyWindow()
+            attached = true
+            slot().chats.push(makeChat('pushed'))
+            flushSync()
+            expectExact(probe.observed)
+            for (const kind of ['chats', 'chat', 'chatFields', 'alts', 'alt', 'messageChunks', 'messageChunk', 'message'] as Kind[]) {
+                expect(probe.seen.has(kind), `kind ${kind} was observed`).toBe(true)
+            }
+            const run = runOfSlot()!
+            expect(run.open).toBe(0)
+            expect(run.families.get(slot().chats[3])!.open).toBe(0)
+        })
+
+        test('a chat replaced in its slot: the settle child counts on the run and the new family on both', () => {
+            const model = { run: 2, family: 0 }
+            const probe = probeOf(model, CHILDREN(0), {})
+            let attached = false
+            mount({ onRun: (kind, index) => { if (attached) probe.hook?.(kind, index) } })
+            readyWindow()
+            attached = true
+            slot().chats[1] = makeChat('replacement')
+            flushSync()
+            expectExact(probe.observed)
+            expect(probe.seen.has('chatSlot')).toBe(true)
+            expect(probe.seen.has('chat')).toBe(true)
+            expect(runOfSlot()!.open).toBe(0)
+        })
+    })
+
+    test('T8 (i) a chat pushed and not yet flushed has no family, so the character is not covered', () => {
+        mount()
+        const run = runOfSlot()!
+        const E = readyWindow()
+        expect(carryCovered(run, slot(), E)).toBe(true)
+        slot().chats.push(makeChat('pushed'))
+        expect(carryCovered(run, slot(), E)).toBe(false)
+    })
+
+    test('T8 (j) a chat removed while its family was open releases the family count', async () => {
+        let armed = true
+        mount()
+        captureReports()
+        const run = runOfSlot()!
+        readyWindow()
+        // The pushed chat's message effect throws on its first run, so its family stays open until it is swept.
+        const pushed = makeChat('pushed')
+        pushed.message[0] = bombMessage(() => armed)
+        slot().chats.push(pushed)
+        flushSync()
+        await settled()
+        expect(reports).toEqual(['bomb'])
+        const doomed = run.families.get(slot().chats[3])!
+        expect(doomed.open).toBe(1)
+        expect(run.open).toBe(1)
+        armed = false
+        reports.length = 0
+        slot().chats.pop()
+        flushSync()
+        await settled()
+        // The sweep released the family's open effect from the run and reported no accounting fault. The one that remains
+        // is the removed slot's settle child: its holder re-ran, and the shape re-run destroyed the child before its
+        // first run (an accepted residual: that character is read until 6b-char runs again, never lost).
+        expect(doomed.swept).toBe(true)
+        expect(doomed.open).toBe(0)
+        expect(run.open).toBe(1)
+        expect(reports).toEqual([])
+        takeWindow()
+        expect(carryCovered(run, slot(), (tracker.epoch ?? 0) + 2)).toBe(false)
+    })
+
+    test('T8 (k) a run whose body threw before it was sealed never covers, and the lost note taints the snapshot', async () => {
+        captureReports()
+        tracker = { ...makeTracker(), epoch: 0 }
+        tracker.character = Object.freeze([]) as unknown as string[]
+        installDb()
+        DBState.db.characters = [makeChar('A'), makeChar('B')] as unknown as Database['characters']
+        selectedCharID.set(0)
+        cleanup = $effect.root(() => {
+            registerDbChangeEffects({ tracker, markChanged: vi.fn() })
+        })
+        // The run's own front call is not contained, so the flush rethrows; the effects it had created never run.
+        try { flushSync() } catch { /* the throw is the scenario */ }
+        flushSync()
+        await settled()
+        const run = runOfSlot()!
+        const E = readyWindow()
+        expect(run.sealed).toBe(false)
+        expect(carryCovered(run, slot(), E)).toBe(false)
+        expect(narrowRun(run, E)).toBe(false)
+        expect(tracker.evidenceTainted).toBe(true)
+    })
+})
+
+describe('registerDbChangeEffects -- the chat ledger of the selected character', () => {
+    // Each 6b effect says which chats its note is about: a family effect names its own chat, a field child names none
+    // (the core only), and the shape and the slot settle child name no part (every chat). The ledger is
+    // `tracker.chats`; a chat's key is its state record, the one the hook and the writers use. Labels: D-unit (no
+    // pre-fix run: the ledger does not exist before this change).
+    type LedgerChat = { id: string, name: string, message: { role: string, data: string }[], alt: { data: string }[] }
+    type LedgerChar = { chaId: string, name: string, chatPage: number, chats: LedgerChat[] }
+    const makeChat = (id: string): LedgerChat => ({ id, name: id, message: [{ role: 'user', data: 'hi' }], alt: [{ data: 'alt' }] })
+    const makeChar = (chaId: string): LedgerChar => ({ chaId, name: chaId, chatPage: 0, chats: [0, 1, 2].map((i) => makeChat(`${chaId}-c${i}`)) })
+    const bombMessage = (armed: () => boolean): { role: string, data: string } => Object.defineProperty({ role: 'user', data: 'hi' }, 'bomb', {
+        get() { if (armed()) throw new Error('bomb'); return 1 }, enumerable: true, configurable: true,
+    })
+
+    let tracker: toSaveType
+    let realQueueMicrotask: typeof queueMicrotask | undefined
+    afterEach(() => {
+        noKey.on = false
+        if (realQueueMicrotask) globalThis.queueMicrotask = realQueueMicrotask
+        realQueueMicrotask = undefined
+    })
+    // The containment reports its errors from a microtask; they are swallowed here.
+    function swallowReports(): void {
+        const real = realQueueMicrotask ?? globalThis.queueMicrotask
+        realQueueMicrotask = real
+        globalThis.queueMicrotask = (job) => real(() => { try { job() } catch { /* reported by the containment */ } })
+    }
+    function mount(chars: LedgerChar[] = [makeChar('A'), makeChar('B')]): void {
+        installDb()
+        DBState.db.characters = chars as unknown as Database['characters']
+        selectedCharID.set(0)
+        tracker = { ...makeTracker(), epoch: 0 }
+        cleanup = $effect.root(() => {
+            registerDbChangeEffects({ tracker, markChanged: vi.fn() })
+        })
+        flushSync()
+        // Only the notes of the mutation under test.
+        tracker.chats = new Map()
+        tracker.evidence = new Map()
+    }
+    const slot = (index = 0): LedgerChar => DBState.db.characters[index] as unknown as LedgerChar
+    const keyOf = (chat: object): object => existingRecordOf(chat)!
+    function expectSet(id: string, chats: object[]): void {
+        const entry = tracker.chats?.get(id)
+        expect(entry).not.toBe(WHOLE)
+        expect(entry).toBeInstanceOf(Set)
+        expect([...(entry as Set<object>)]).toEqual(chats.map(keyOf))
+    }
+
+    test('T7 a message edit in one chat names that chat only', () => {
+        mount()
+        slot().chats[1].message[0].data = 'edited'
+        flushSync()
+        expectSet('A', [slot().chats[1]])
+        expect(tracker.evidence?.get('A')).toBe('content')
+    })
+
+    test('T7 an alternative edit and a chat field edit name their own chat', () => {
+        mount()
+        slot().chats[2].alt[0].data = 'edited'
+        flushSync()
+        expectSet('A', [slot().chats[2]])
+        tracker.chats = new Map()
+        slot().chats[0].name = 'renamed'
+        flushSync()
+        expectSet('A', [slot().chats[0]])
+    })
+
+    test('T7 edits in two chats of one window name both', () => {
+        mount()
+        slot().chats[0].message[0].data = 'first'
+        slot().chats[2].message[0].data = 'second'
+        flushSync()
+        expectSet('A', [slot().chats[0], slot().chats[2]])
+    })
+
+    test('T7 a core field edit names no chat: an empty set, the core only', () => {
+        mount()
+        slot().name = 'renamed'
+        flushSync()
+        expectSet('A', [])
+        expect(tracker.evidence?.get('A')).toBe('content')
+    })
+
+    test('T7 a chat pushed makes the character WHOLE, and a later chat edit does not narrow it again', () => {
+        mount()
+        slot().chats.push(makeChat('A-c3'))
+        flushSync()
+        expect(tracker.chats?.get('A')).toBe(WHOLE)
+        slot().chats[1].message[0].data = 'edited'
+        flushSync()
+        expect(tracker.chats?.get('A')).toBe(WHOLE)
+    })
+
+    test('T7 a chat replaced in its slot, and the chats array replaced, make the character WHOLE', () => {
+        mount()
+        slot().chats[1] = makeChat('A-new')
+        flushSync()
+        expect(tracker.chats?.get('A')).toBe(WHOLE)
+        tracker.chats = new Map()
+        slot().chats = [makeChat('A-x'), makeChat('A-y')]
+        flushSync()
+        expect(tracker.chats?.get('A')).toBe(WHOLE)
+    })
+
+    test('T7 a contained throw in one chat still names that chat', async () => {
+        let armed = false
+        const chars = [makeChar('A'), makeChar('B')]
+        chars[0].chats[2].message[0] = bombMessage(() => armed)
+        mount(chars)
+        swallowReports()
+        armed = true
+        slot().chats[2].message[0].data = 'edited while armed'
+        flushSync()
+        await new Promise<void>((resolve) => setTimeout(resolve, 0))
+        expectSet('A', [slot().chats[2]])
+    })
+
+    test('T7 a family whose chat has no key notes no part: the character is WHOLE', () => {
+        noKey.on = true
+        mount()
+        slot().chats[1].message[0].data = 'edited'
+        flushSync()
+        expect(tracker.chats?.get('A')).toBe(WHOLE)
+    })
+
+    test('T7 a selection change is view evidence and leaves the ledger without an entry for the new character', () => {
+        mount()
+        selectedCharID.set(1)
+        flushSync()
+        expect(tracker.evidence?.get('B')).toBe('view')
+        expect(tracker.chats?.has('B') ?? false).toBe(false)
     })
 })

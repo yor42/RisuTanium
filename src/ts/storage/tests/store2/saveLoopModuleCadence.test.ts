@@ -6,7 +6,7 @@ import { IDLE_NET_MODULE_INTERVAL_MS, runStore2SaveLoop, type Store2LoopPort } f
 import type { Database } from '../../database.svelte'
 import type { toSaveType } from '../../risuSave'
 import { until } from '../saveLoopWorld'
-import { peerCommit, startStore2, type Store2Kit } from '../store2SaveKit'
+import { createPeerDouble, peerCommit, startStore2, type PeerDouble, type Store2Kit } from '../store2SaveKit'
 import { buildSmall } from './codecFixtures'
 
 /**
@@ -79,8 +79,8 @@ function effectiveModules(request: SavePassRequest): boolean {
 }
 
 /** Starts the loop; `edit` may replace the kit's committer before the loop reads it. */
-async function startRun(db: Database, idleNet: { intervalMs: number, moduleIntervalMs?: number, quiet?: null } | null, edit: (kit: Store2Kit) => void = () => {}): Promise<Run> {
-    const kit = await startStore2({ db, idleNet })
+async function startRun(db: Database, idleNet: { intervalMs: number, moduleIntervalMs?: number, quiet?: null } | null, edit: (kit: Store2Kit) => void = () => {}, extra: { peer?: PeerDouble, holdRequestedPass?: boolean } = {}): Promise<Run> {
+    const kit = await startStore2({ db, idleNet, peer: extra.peer })
     const inner = createSaveEncoder({ previous: kit.context.previous, lists: kit.context.lists, env: kit.context.env })
     const requests: SavePassRequest[] = []
     const encoder: SaveEncoder = Object.create(inner) as SaveEncoder
@@ -147,6 +147,11 @@ async function startRun(db: Database, idleNet: { intervalMs: number, moduleInter
         reloadFlag: { state: false },
         getDatabase: () => db,
         mergeBack(live, snapshot) {
+            for (const chaId of snapshot.character) {
+                if (!live.character.includes(chaId)) {
+                    live.character.push(chaId)
+                }
+            }
             live.modules ||= snapshot.modules
         },
         liveCheck: () => {},
@@ -164,6 +169,11 @@ async function startRun(db: Database, idleNet: { intervalMs: number, moduleInter
             run.state.dirty = false
         },
         requestPass() {
+            // Once the person has been asked, a held request leaves the pass the loop asks for undone, so the next slot is a
+            // net slot that still holds the consent.
+            if (extra.holdRequestedPass === true && extra.peer !== undefined && extra.peer.asked.length > 0) {
+                return
+            }
             run.state.dirty = true
             run.state.due = true
         },
@@ -276,13 +286,15 @@ describe('the idle net takes module scope at most once per interval', () => {
         for (const offset of [2_000, 4_000, 6_000, 30_000, 32_000]) {
             const slot = await run.slotAt(offset)
             for (const request of slot.requests) {
-                expect(request.modules).toBe(false)
+                // Only the modules-only tick carries the module flag itself; a resident's tick carries it in `net`.
+                expect(request.modules).toBe(offset === 30_000)
             }
             ticks.push([offset, visitedOf(slot), slot.requests.some(effectiveModules)])
         }
-        // Index 0 does not take module scope before 30 s; the first tick after 30 s does, on index 3; the next, on index 0, does not.
+        // No resident takes module scope before 30 s; the first tick after 30 s does and names no resident (modules are its
+        // only reason), and the next tick judges the resident that tick left in turn.
         expect(ticks).toEqual([
-            [2_000, ids[0], false], [4_000, ids[1], false], [6_000, ids[2], false], [30_000, ids[3], true], [32_000, ids[0], false],
+            [2_000, ids[0], false], [4_000, ids[1], false], [6_000, ids[2], false], [30_000, null, true], [32_000, ids[3], false],
         ])
     })
 
@@ -320,7 +332,7 @@ describe('the idle net takes module scope at most once per interval', () => {
         expect(run.requests[0].net).toBeUndefined()
     })
 
-    test('guard: the character round-robin is unchanged across a module tick', async () => {
+    test('reproducer: a modules-due tick with residents and no other reason names no resident and the next slot judges the one it left in turn', async () => {
         const db = clone(buildSmall(4))
         const run = await startRun(db, TICKING)
         const ids = chars(db).map(entry => String(entry.chaId))
@@ -328,7 +340,31 @@ describe('the idle net takes module scope at most once per interval', () => {
         for (const offset of [2_000, 4_000, 30_000, 32_000, 34_000, 36_000]) {
             seen.push(visitedOf(await run.slotAt(offset)))
         }
-        expect(seen).toEqual([ids[0], ids[1], ids[2], ids[3], ids[0], ids[1]])
+        expect(seen).toEqual([ids[0], ids[1], null, ids[2], ids[3], ids[0]])
+    })
+
+    test('guard: a modules-due slot that holds a Save mine consent still names the resident in turn', async () => {
+        const db = clone(buildSmall(4))
+        const peer = createPeerDouble('save-mine')
+        let answer: () => void = () => {}
+        peer.hold = new Promise<void>((resolve) => { answer = resolve })
+        const run = await startRun(db, TICKING, () => {}, { peer, holdRequestedPass: true })
+        const ids = chars(db).map(entry => String(entry.chaId))
+        await peerCommit(run.kit, (peerDb) => { chars(peerDb)[3].personality = 'the peer edit' })
+        chars(db)[0].personality = 'my edit'
+        run.tracker.character.push(ids[0])
+        run.state.dirty = true
+        // The net slot finds the peer commit and parks the page with this edit unsaved.
+        run.clock.now = run.start + 2_000
+        await until(() => peer.asked.length >= 1, 'the Save mine question', 4000)
+        // The clock passes the module interval while the question is open, so the slot that follows the answer has modules
+        // due next to the consent.
+        run.clock.now = run.start + 30_000
+        answer()
+        await until(() => run.requests.length >= 1, 'the slot that holds the consent', 4000)
+        expect(peer.asked[0]).toMatchObject({ reason: 'peer-commit', unsaved: true, offers: ['reload', 'save-mine'] })
+        expect(run.requests[0].net).toEqual({ chaId: ids[0], modules: true })
+        expect(run.crashed).toEqual([])
     })
 
     test('guard: with the net off no tick runs even when the interval has passed', async () => {
