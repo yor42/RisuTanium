@@ -1,7 +1,7 @@
 import { untrack } from 'svelte'
 import { recordCaughtError } from '../caughtErrors'
 import { markDbWrite, taintViewEvidence } from './characterSaveMarks'
-import type { DbWriteMark } from './characterSaveMarks'
+import type { ChatPart, DbWriteMark } from './characterSaveMarks'
 import { checkWriteHookLive } from './dbWriteHookSelfCheck.svelte'
 import { setDbWriteTapLive, tapDbWriteMark } from './dbWriteVisit'
 import { noteStaticsWriteMark, setStaticsSignalLive } from './staticsWriteSignal'
@@ -81,6 +81,8 @@ export interface DbWriteHookOptions {
 export const LINK_GROWTH_THRESHOLD = 64
 
 type Owner = { kind: 'char', c: StateRecord } | { kind: 'top', key: string }
+// What one write says about chats: the records of the chats it sits under, and whether it changes the chat list itself.
+type ChatFacts = { chats: StateRecord[], shape: boolean }
 
 // Resolved at call time: modules that suites load with a partial `characterSaveMarks` mock (`coldCharacterRestore`,
 // `stores.svelte`) import this one, and the import must not read the missing export.
@@ -106,6 +108,7 @@ let writeDepth = 0
 // One owner list and one visited set serve the outermost write; a write nested inside a mark allocates its own.
 const sharedVisited = new Set<StateRecord>()
 const sharedOwners: Owner[] = []
+const sharedFacts: ChatFacts = { chats: [], shape: false }
 
 function defaultOnError(error: unknown): void {
     recordCaughtError('dbWriteHook ' + STATE_PATCH_ID, error)
@@ -139,6 +142,13 @@ function underList(value: unknown): boolean {
     const rec = recOf(value)
     return rec !== undefined && isCharRec(rec)
 }
+// A chats array: an array record linked under a character record's chats key.
+function isChatsArray(rec: StateRecord): boolean {
+    if (rec.k === 'chats' && rec.r !== null && isCharRec(rec.r)) return true
+    const more = rec.more
+    if (more !== null) for (let i = 0; i < more.length; i++) if (more[i].k === 'chats' && isCharRec(more[i].r)) return true
+    return false
+}
 function linkCount(rec: StateRecord): number {
     return rec.r === null ? 0 : rec.more === null ? 1 : 1 + rec.more.length
 }
@@ -168,7 +178,7 @@ function reportOnce(cause: string, error: Error): void {
     recordCaughtError('dbWriteHook.' + cause, error)
 }
 
-function collect(rec: StateRecord, out: Owner[], visited: Set<StateRecord>): void {
+function collect(rec: StateRecord, out: Owner[], visited: Set<StateRecord>, facts: ChatFacts): void {
     if (visited.has(rec)) return
     visited.add(rec)
     if (!quiet && !reportedLinkGrowth) {
@@ -178,15 +188,17 @@ function collect(rec: StateRecord, out: Owner[], visited: Set<StateRecord>): voi
             reportOnce('linkGrowth', new Error('a state record holds ' + count + ' links'))
         }
     }
-    if (rec.r !== null) walkLink(rec, rec.r, rec.k, out, visited)
+    if (rec.r !== null) walkLink(rec, rec.r, rec.k, out, visited, facts)
     const more = rec.more
-    if (more !== null) for (let i = 0; i < more.length; i++) walkLink(rec, more[i].r, more[i].k, out, visited)
+    if (more !== null) for (let i = 0; i < more.length; i++) walkLink(rec, more[i].r, more[i].k, out, visited, facts)
 }
-function walkLink(child: StateRecord, parent: StateRecord, key: StateRecordLink['k'], out: Owner[], visited: Set<StateRecord>): void {
+function walkLink(child: StateRecord, parent: StateRecord, key: StateRecordLink['k'], out: Owner[], visited: Set<StateRecord>, facts: ChatFacts): void {
     if (parent === rootRec) return
     if (isList(parent)) out.push({ kind: 'char', c: child })
     if (key !== 'characters' && isDb(parent)) out.push({ kind: 'top', key: String(key) })
-    collect(parent, out, visited)
+    // The hop from a chats array to one of its elements: the write is under that chat.
+    if (key === null && isChatsArray(parent) && !facts.chats.includes(child)) facts.chats.push(child)
+    collect(parent, out, visited, facts)
 }
 
 function fallbackMark(cause: 'noCharId' | 'error'): void {
@@ -194,7 +206,7 @@ function fallbackMark(cause: 'noCharId' | 'error'): void {
     try { id = selectedChaId() } catch { id = undefined }
     sink({ kind: 'fallback', cause, id })
 }
-function markOwner(owner: Owner, view = false): void {
+function markOwner(owner: Owner, view: boolean, part: ChatPart | undefined): void {
     if (owner.kind === 'top') {
         sink({ kind: 'setting', key: owner.key })
         return
@@ -205,7 +217,7 @@ function markOwner(owner: Owner, view = false): void {
         fallbackMark('noCharId')
         return
     }
-    sink(view ? { kind: 'owner', id, view: true } : { kind: 'owner', id })
+    sink(view ? { kind: 'owner', id, view: true } : part === undefined ? { kind: 'owner', id } : { kind: 'owner', id, part })
 }
 // A write of a number into `chatPage` or `lastInteraction` of a character record, through a plain proxy, is a view
 // write when exactly that one character owns the record. Anything else (a delete, a define, a nested key, an array, a
@@ -306,20 +318,29 @@ function onWrite(kind: StateWriteKind, owner: object, prop: PropertyKey, value: 
 
         const owners = writeDepth === 0 ? sharedOwners : []
         const visited = writeDepth === 0 ? sharedVisited : new Set<StateRecord>()
+        const facts = writeDepth === 0 ? sharedFacts : { chats: [], shape: false }
         writeDepth++
         try {
             owners.length = 0
             visited.clear()
-            collect(rec, owners, visited)
+            facts.chats.length = 0
+            // A write on the chat list itself (an index, `length`, a replaced list) or on a character's `chats` key
+            // changes which chats exist, so no chat set describes it: every chat of the owner is read.
+            facts.shape = isChatsArray(rec) || (prop === 'chats' && isCharRec(rec))
+            collect(rec, owners, visited, facts)
             const view = isViewWrite(kind, owner, rec, prop, value) && owners.length === 1 && owners[0].kind === 'char' && owners[0].c === rec
+            // One copy per write: the sink may keep it, and the shared list is reused by the next write.
+            const part: ChatPart | undefined = facts.shape ? undefined : { chats: facts.chats.slice() }
             for (const o of owners) {
                 if (quietPresetSlotDepth > 0 && o.kind === 'top' && o.key === 'botPresets') continue
-                markOwner(o, view)
+                markOwner(o, view, part)
             }
         } finally {
             writeDepth--
             owners.length = 0
             visited.clear()
+            facts.chats.length = 0
+            facts.shape = false
         }
     } catch (error) {
         // The write already happened. Report the failure and still schedule a save for the selected character.
@@ -452,7 +473,7 @@ export function ownersOf(node: object): string[] {
     const rec = recOf(node)
     quiet = true
     try {
-        if (rec !== undefined) collect(rec, owners, new Set())
+        if (rec !== undefined) collect(rec, owners, new Set(), { chats: [], shape: false })
     } finally {
         quiet = false
     }

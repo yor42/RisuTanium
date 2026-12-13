@@ -190,6 +190,18 @@ describe('T34 delete core', () => {
         expect(schedule).toHaveBeenCalledTimes(1)
     })
 
+    it('names the chat it deleted from in the save ledger, and is WHOLE when the page cannot key the chat', () => {
+        const { owner, chat } = setup()
+        const keyed: toSaveType = { character: [], chat: [], botPreset: false, modules: false, loadouts: false, plugins: false, pluginCustomStorage: false }
+        installCharacterSaveMarks({ tracker: keyed, schedule, chatKeyOf: (candidate) => candidate })
+        expect(deleteNow(owner, chat, chat.message[1], 'one')).toBe(true)
+        expect([...(keyed.chats?.get(owner.chaId) as Set<object>)]).toEqual([chat])
+        expect(tracker.chats).toBeUndefined()
+        const unkeyed: toSaveType = { character: [], chat: [], botPreset: false, modules: false, loadouts: false, plugins: false, pluginCustomStorage: false }
+        installCharacterSaveMarks({ tracker: unkeyed, schedule })
+        expect(deleteNow(owner, chat, chat.message[0], 'one')).toBe(true)
+        expect(unkeyed.chats?.get(owner.chaId)).toBe('whole')
+    })
     it('truncates from the target and clears alternatives and memory on full clear', () => {
         const { owner, chat } = setup()
         detachTail(chat, 1)

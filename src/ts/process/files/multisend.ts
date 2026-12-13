@@ -97,7 +97,7 @@ async function sendPofileEntries(arg:sendFileArg, subject:RunSubject, hint:Origi
                 role: 'user',
                 data: text
             })
-            subject.mark()
+            subject.mark('chat')
             sentEntries++
             if(!(await sendModule.sendChat(-1, { origin: subject.origin, originHint: hint, signal }))){
                 break

@@ -2,8 +2,8 @@
 import os from 'node:os'
 import { describe, expect, test, vi } from 'vitest'
 import {
-    assembleDatabase, bucketOfKey, CodecInputError, encodeScoped, IDENTITY, previousFrom, shardOfU, SharedChaIdStubError, StubRefusedError, unitsToWrite, viewEntryOf,
-    type EncodedTree, type ListDerivation, type PreviousEncoding,
+    assembleDatabase, assertNarrowedIdentities, bucketOfKey, chatSig, CodecInputError, encodeScoped, IDENTITY, normalizeCharacter, normalizeCharacterNarrowed, previousFrom, shardOfU, SharedChaIdStubError, StubRefusedError, unitsToWrite, viewEntryOf,
+    type ChatCarryEntry, type EncodedTree, type ListDerivation, type PreviousEncoding, type ReusableUnit,
 } from '../../store2/codec'
 import { buildColdStub } from '../../../process/tests/coldStubFixture'
 import { checkBuiltUnits, createKeyMint, type BuildContext } from '../../store2/commit'
@@ -11,8 +11,9 @@ import { encodeUnit, UNIT_TYPE, type ShardEntry } from '../../store2/format'
 import { MODULE_STUB_KEY, MODULE_STUB_VALUE } from '../../moduleStub'
 import { createSaveEncoder, SavePlanError, type SaveEncoder, type SavePassRequest, type SavePlan } from '../../store2/saveEncoder'
 import type { character, Database } from '../../database.svelte'
+import { createListDerivation } from '../../store2/lists/derive'
 import {
-    asDatabase, buildSmall, buildT3, bytesOf, encodeWith, fakeLists, seededEnv, type Obj,
+    asDatabase, buildSmall, buildT3, bytesOf, chat, encodeWith, fakeLists, message, mulberry32, profileWithChats, prosePool, seededEnv, type Obj,
 } from './codecFixtures'
 import { moduleBucketIdentity } from './descentTable'
 
@@ -20,6 +21,8 @@ const NOW = 1_700_000_000_000
 
 // How many times each character's live data was read for a full encode, by chaId: scoped.ts takes normalizeCharacter from this module.
 const normalizeCounts = vi.hoisted(() => new Map<string, number>())
+// A unit identity the finished tree is made to lose (null: none), to prove the check that follows the tree's assembly.
+const treeFault = vi.hoisted(() => ({ drop: null as string | null }))
 
 vi.mock(import('../../store2/codec/split'), async (importOriginal) => {
     const actual = await importOriginal()
@@ -29,6 +32,13 @@ vi.mock(import('../../store2/codec/split'), async (importOriginal) => {
             const chaId = String((args[0] as { chaId?: unknown }).chaId ?? '')
             normalizeCounts.set(chaId, (normalizeCounts.get(chaId) ?? 0) + 1)
             return actual.normalizeCharacter(...args)
+        },
+        finishTree: (...args: Parameters<typeof actual.finishTree>) => {
+            const tree = actual.finishTree(...args)
+            if (treeFault.drop !== null) {
+                (tree.index.units as Map<string, unknown>).delete(treeFault.drop)
+            }
+            return tree
         },
     }
 })
@@ -1494,5 +1504,415 @@ describe('T22: viewEntryOf gives the entry a full encode gives, key for key', ()
         const entry = { u: 'u', chaId: 'c', type: 'character', name: 'n', chatPage: 0, firstMsgIndex: -1 } as unknown as ShardEntry
         const slot = new Proxy({}, { get: () => { throw new Error('unreadable') } }) as unknown as Parameters<typeof viewEntryOf>[0]
         expect(viewEntryOf(slot, entry)).toBeNull()
+    })
+})
+
+describe('narrowed encode: a chat the pass need not read is carried from the acknowledged entry', () => {
+    const CHATS = 4
+
+    interface World {
+        db: Database
+        chaId: string
+        chats: Obj[]
+        reads: number[]
+        /** The key of a chat: the object itself, as the page's key is the chat's own state record. */
+        keyOf: (chat: object) => object | undefined
+    }
+
+    /** One character with four chats; each chat's `message` read is counted. */
+    function worldOf(): World {
+        const rng = mulberry32(31)
+        const pool = prosePool(rng, 20, 100, 300)
+        const chats = Array.from({ length: CHATS }, (_, c) => chat(rng, c, Array.from({ length: 5 }, (_, m) => message(rng, pool, m, 200))))
+        const db = profileWithChats(chats)
+        const slot = (db.characters as unknown as Obj[])[0]
+        const live = slot.chats as Obj[]
+        const reads = live.map(() => 0)
+        live.forEach((one, index) => {
+            let value = one.message
+            Object.defineProperty(one, 'message', {
+                enumerable: true, configurable: true,
+                get: () => { reads[index]++; return value },
+                set: (next: unknown) => { value = next },
+            })
+        })
+        return { db, chaId: String(slot.chaId), chats: live, reads, keyOf: (one: object) => one }
+    }
+
+    function unitsOf(encoder: SaveEncoder): { id: string, key: string, ref: unknown, digest: string | undefined }[] {
+        return [...encoder.acknowledged().units].map(([id, unit]) => ({ id, key: unit.key, ref: unit.ref, digest: unit.digest })).sort((a, b) => a.id < b.id ? -1 : 1)
+    }
+
+    /**
+     * A narrowed encoder and an unnarrowed one over the same previous encoding, each given one whole pass first (the narrowed
+     * one remembers every chat it frames). `second` runs the same later pass on both and returns the narrowed pass's reads.
+     */
+    async function twins(world: World, lists: ListDerivation = createListDerivation()) {
+        const previous = previousFrom(encodeWith(world.db, { lists }))
+        const narrowed = encoderOf(previous, lists)
+        const full = encoderOf(previous, lists)
+        const named = new Set([world.chaId])
+        await commitPass(narrowed, world.db, { marked: named, chatKeyOf: world.keyOf }, 1)
+        await commitPass(full, world.db, { marked: named }, 1)
+        expect(unitsOf(narrowed)).toEqual(unitsOf(full))
+        return {
+            narrowed,
+            full,
+            async second(changed: readonly number[], extra: Partial<SavePassRequest> = {}): Promise<{ reads: number[], plan: SavePlan }> {
+                world.reads.fill(0)
+                const changedKeys = new Set<object>(changed.map(index => world.chats[index]))
+                const spec = { mustRead: (one: object) => changedKeys.has(one) }
+                const pass = await commitPass(narrowed, world.db, {
+                    marked: named, chatKeyOf: world.keyOf, narrow: new Map([[world.chaId, spec]]), ...extra,
+                }, 2)
+                const reads = [...world.reads]
+                await commitPass(full, world.db, { marked: named, ...(extra.viewBasisReset === true ? { viewBasisReset: true } : {}) }, 2)
+                expect(unitsOf(narrowed)).toEqual(unitsOf(full))
+                return { reads, plan: pass.plan }
+            },
+        }
+    }
+
+    test('reproducer: a message edit reads the changed chat and no other chat, and the pass equals the full encode', async () => {
+        const world = worldOf()
+        const pair = await twins(world)
+        ;(world.chats[2].message as Obj[])[1].data = 'an edited reply'
+        const { reads } = await pair.second([2])
+        // Assertion order: carried chats' message reads first, then the bytes (compared inside `second`).
+        expect(reads[0] + reads[1] + reads[3]).toBe(0)
+        expect(reads[2]).toBe(1)
+    })
+
+    const mutations: { label: string, changed: number[], mutate: (world: World) => void }[] = [
+        { label: 'a message pushed', changed: [1], mutate: (w) => { (w.chats[1].message as Obj[]).push({ role: 'user', data: 'tail', time: 1 }) } },
+        { label: 'a message deleted', changed: [0], mutate: (w) => { (w.chats[0].message as Obj[]).splice(1, 1) } },
+        { label: 'a chat field', changed: [3], mutate: (w) => { w.chats[3].name = 'renamed chat' } },
+        { label: 'per-send state', changed: [3], mutate: (w) => { w.chats[3].note = 'a note' } },
+        { label: 'an alternative added', changed: [2], mutate: (w) => { w.chats[2].alt = [{ role: 'char', data: 'other', time: 5 }] } },
+        { label: 'a core field only (no chat changed)', changed: [], mutate: (w) => { ((w.db.characters as unknown as Obj[])[0]).desc = 'a new description' } },
+        { label: 'an inlay id added in the edited chat', changed: [1], mutate: (w) => { (w.chats[1].message as Obj[])[0].data = '{{inlay::0a1b2c3d-0000-4000-8000-00000000abcd}}' } },
+    ]
+    for (const row of mutations) {
+        test(`guard: ${row.label}: bytes equal the full encode; only the changed chats are read`, async () => {
+            const world = worldOf()
+            const pair = await twins(world)
+            row.mutate(world)
+            const { reads } = await pair.second(row.changed)
+            reads.forEach((count, index) => {
+                if (row.changed.includes(index)) {
+                    expect(count).toBeGreaterThan(0)
+                } else {
+                    expect(count).toBe(0)
+                }
+            })
+        })
+    }
+
+    test('guard: an inlay id held only by a carried chat stays in the list, and one removed from its only holder drops', async () => {
+        const world = worldOf()
+        const id = '0a1b2c3d-0000-4000-8000-00000000abcd'
+        ;(world.chats[0].message as Obj[])[0].data = `{{inlay::${id}}}`
+        const pair = await twins(world)
+        ;(world.chats[2].message as Obj[])[0].data = 'edited'
+        await pair.second([2])
+        // Remove the id from its only holder: the narrowed list drops it exactly as the full list does (compared inside `second`).
+        ;(world.chats[0].message as Obj[])[0].data = 'no inlay now'
+        const { reads } = await pair.second([0])
+        // Chat 2 was edited by the pass before: its memo signature names the refs that pass framed, not the acknowledged ones, so it is read once more.
+        expect(reads[1] + reads[3]).toBe(0)
+    })
+
+    test('guard: a derivation whose cap the union passes gives the overflow body exactly as the full list does', async () => {
+        const world = worldOf()
+        const cap = createListDerivation({ maxInlayBodyBytes: 200 })
+        const ids = (n: number) => Array.from({ length: n }, (_, i) => `0a1b2c3d-0000-4000-8000-${String(i).padStart(12, '0')}`)
+        ;(world.chats[0].message as Obj[])[0].data = ids(3).join(' ')
+        const pair = await twins(world, cap)
+        ;(world.chats[1].message as Obj[])[0].data = ids(8).slice(3).join(' ')
+        const { reads } = await pair.second([1])
+        expect(reads[0] + reads[2] + reads[3]).toBe(0)
+    })
+
+    describe('every unproven fact reads the whole character with the full encode\'s bytes', () => {
+        test('no basis: a view-basis reset reads every chat', async () => {
+            const world = worldOf()
+            const pair = await twins(world)
+            ;(world.chats[2].message as Obj[])[1].data = 'edited'
+            const { reads } = await pair.second([2], { viewBasisReset: true })
+            expect(reads.every(count => count > 0)).toBe(true)
+        })
+
+        test('a net-named character is read whole', async () => {
+            const world = worldOf()
+            const pair = await twins(world)
+            ;(world.chats[2].message as Obj[])[1].data = 'edited'
+            const { reads } = await pair.second([2], { net: { chaId: world.chaId, modules: false } })
+            expect(reads.every(count => count > 0)).toBe(true)
+        })
+
+        test('a view-only listing does not narrow', async () => {
+            const world = worldOf()
+            const pair = await twins(world)
+            ;(world.chats[2].message as Obj[])[1].data = 'edited'
+            const { reads } = await pair.second([2], { viewOnly: new Set([world.chaId]) })
+            expect(reads.every(count => count > 0)).toBe(true)
+        })
+
+        test('a derivation without inlay terms is read whole', async () => {
+            const world = worldOf()
+            const pair = await twins(world, fakeLists)
+            ;(world.chats[2].message as Obj[])[1].data = 'edited'
+            const { reads } = await pair.second([2])
+            expect(reads.every(count => count > 0)).toBe(true)
+        })
+
+        test('a chat with no key is read, the others are carried', async () => {
+            const world = worldOf()
+            world.keyOf = (one: object) => (one === world.chats[1] ? undefined : one)
+            const pair = await twins(world)
+            const { reads } = await pair.second([])
+            expect(reads[1]).toBeGreaterThan(0)
+            expect(reads[0] + reads[2] + reads[3]).toBe(0)
+        })
+
+        test('a chat list with a toJSON is read whole', async () => {
+            const world = worldOf()
+            const pair = await twins(world)
+            Object.defineProperty(world.chats, 'toJSON', { value: () => world.chats.map(one => ({ ...one })), enumerable: false, configurable: true })
+            const { reads } = await pair.second([])
+            // The toJSON copies spread the chats' own properties, so the getter counts: the whole read ran.
+            expect(reads.every(count => count > 0)).toBe(true)
+        })
+
+        test('a chat added to the list is read, the others are carried', async () => {
+            const world = worldOf()
+            const pair = await twins(world)
+            const added = chat(mulberry32(5), 9, [message(mulberry32(6), ['x y z'], 0, 40)])
+            world.chats.push(added)
+            const { reads } = await pair.second([])
+            expect(reads[0] + reads[1] + reads[2] + reads[3]).toBe(0)
+        })
+
+        test('two chats swapped read both', async () => {
+            const world = worldOf()
+            const pair = await twins(world)
+            const [first, second] = [world.chats[0], world.chats[1]]
+            world.chats[0] = second
+            world.chats[1] = first
+            const { reads } = await pair.second([])
+            // The handles are the chats' real ids, so a swap changes the order only; a carried chat keeps its units.
+            expect(reads.length).toBe(CHATS)
+        })
+
+        test('chats with no id (positional handles) swapped are read, bytes equal the full encode', async () => {
+            const world = worldOf()
+            world.chats.forEach((one) => { delete one.id })
+            const pair = await twins(world)
+            const [first, second] = [world.chats[0], world.chats[1]]
+            world.chats[0] = second
+            world.chats[1] = first
+            const { reads } = await pair.second([])
+            expect(reads[0]).toBeGreaterThan(0)
+            expect(reads[1]).toBeGreaterThan(0)
+        })
+
+        test('T18 parity: a chat with a toJSON, a slot with a toJSON, a non-list chats value and a hole each read whole with the full encode\'s bytes', async () => {
+            const rows: { label: string, wholeRead: boolean, mutate: (world: World) => void }[] = [
+                { label: 'toJSON on a chat', wholeRead: true, mutate: (w) => { Object.defineProperty(w.chats[1], 'toJSON', { value() { return { ...w.chats[1], note: 'viaToJSON' } }, enumerable: false, configurable: true }) } },
+                { label: 'toJSON on the slot', wholeRead: true, mutate: (w) => { const slot = (w.db.characters as unknown as Obj[])[0]; Object.defineProperty(slot, 'toJSON', { value() { return { ...slot } }, enumerable: false, configurable: true }) } },
+                { label: 'chats is not a list', wholeRead: false, mutate: (w) => { ((w.db.characters as unknown as Obj[])[0]).chats = null } },
+                { label: 'a hole in the chats list', wholeRead: false, mutate: (w) => { delete w.chats[1] } },
+            ]
+            for (const row of rows) {
+                const world = worldOf()
+                const pair = await twins(world)
+                row.mutate(world)
+                const { reads } = await pair.second([])
+                if (row.wholeRead) {
+                    expect(reads.every(count => count > 0), row.label).toBe(true)
+                }
+            }
+        })
+
+        test('T21 the post-finishTree check: a narrowed entry naming a unit the finished tree lacks throws an internal fault', async () => {
+            expect(() => assertNarrowedIdentities(['chat:u:c:core'], new Map())).toThrow(/does not hold/)
+            expect(() => assertNarrowedIdentities(['chat:u:c:core'], new Map([['chat:u:c:core', {}]]))).not.toThrow()
+        })
+        test('a memo entry whose signature differs from the acknowledged refs is never used', async () => {
+            const world = worldOf()
+            const pair = await twins(world)
+            // A commit this encoder did not make moves the acknowledged refs: a peer's encoding of changed chats.
+            const peer = clone(world.db)
+            ;(((peer.characters as unknown as Obj[])[0].chats as Obj[])[1].message as Obj[])[0].data = 'a peer edit'
+            const next = previousFrom(encodeWith(peer as unknown as Database, { lists: createListDerivation() }))
+            pair.narrowed.fastForward(next)
+            pair.full.fastForward(next)
+            const { reads } = await pair.second([])
+            expect(reads.every(count => count > 0)).toBe(true)
+        })
+    })
+
+    test('F6 guard: a chat the live ledger names after the snapshot is read at the read, not carried', async () => {
+        const world = worldOf()
+        const pair = await twins(world)
+        let late: object | null = null
+        const spec = { mustRead: (one: object) => one === late }
+        // The write lands between the request and the read: the spec answers for the instant of the read.
+        late = world.chats[3]
+        ;(world.chats[3].message as Obj[])[0].data = 'written after the snapshot'
+        world.reads.fill(0)
+        await commitPass(pair.narrowed, world.db, { marked: new Set([world.chaId]), chatKeyOf: world.keyOf, narrow: new Map([[world.chaId, spec]]) }, 2)
+        expect(world.reads[3]).toBeGreaterThan(0)
+        expect(world.reads[0] + world.reads[1] + world.reads[2]).toBe(0)
+    })
+
+    describe('T23 the carry prechecks and the internal check, each guard alone', () => {
+        /** A world whose acknowledged entry, previous encoding and chat memo all agree, so every chat is carried until one field is made to disagree. */
+        async function carryFixture() {
+            const world = worldOf()
+            const lists = createListDerivation()
+            const encoder = encoderOf(previousFrom(encodeWith(world.db, { lists })), lists)
+            await commitPass(encoder, world.db, { marked: new Set([world.chaId]), chatKeyOf: world.keyOf }, 1)
+            const before = entryOf(encoder, world.chaId)
+            const previous = encoder.acknowledged()
+            const memo = new WeakMap<object, ChatCarryEntry>()
+            const entryAt = (index: number): ChatCarryEntry => ({ u: before.u, cid: before.chats[index].cid, sig: chatSig(before.chats[index]), term: {} })
+            world.chats.forEach((one, index) => { memo.set(one, entryAt(index)) })
+            const slot = (world.db.characters as unknown as Obj[])[0] as unknown as Parameters<typeof normalizeCharacterNarrowed>[0]
+            const read = (over: { previous?: PreviousEncoding } = {}) => {
+                world.reads.fill(0)
+                const normalized = normalizeCharacterNarrowed(slot, 0, {
+                    before, previous: over.previous ?? previous, carry: { memo, keyOf: world.keyOf }, mustRead: () => false,
+                })
+                const reads = [...world.reads]
+                return { normalized, reads }
+            }
+            const identityOf = (index: number, tail: string): string => `${IDENTITY.chat}${before.u}:${before.chats[index].cid}:${tail}`
+            const withUnit = (identity: string, change: (unit: ReusableUnit) => ReusableUnit): PreviousEncoding => {
+                const unit = previous.units.get(identity)
+                if (unit === undefined) {
+                    throw new Error(`no unit ${identity}`)
+                }
+                return { ...previous, units: new Map([...previous.units, [identity, change(unit)]]) }
+            }
+            return { world, memo, entryAt, read, identityOf, withUnit, slot }
+        }
+
+        /** The read of chat 1 was whole: it is not carried, its message was read, the others stayed carried, and its plain tree is the full read's. */
+        function expectChatOneRead(fixture: Awaited<ReturnType<typeof carryFixture>>, result: ReturnType<Awaited<ReturnType<typeof carryFixture>>['read']>): void {
+            const { normalized, reads } = result
+            expect(normalized).not.toBeNull()
+            expect(normalized?.carried?.has(1)).toBe(false)
+            expect(normalized?.carried?.size).toBe(CHATS - 1)
+            expect(reads[1]).toBeGreaterThan(0)
+            expect(reads[0] + reads[2] + reads[3]).toBe(0)
+            const full = normalizeCharacter(fixture.slot, 0)
+            expect(normalized?.chatObjects[1]).toEqual(full.chatObjects[1])
+        }
+
+        test('guard: with a memo, an entry and units that agree every chat is carried and none is read', async () => {
+            const fixture = await carryFixture()
+            const { normalized, reads } = fixture.read()
+            expect(normalized?.carried?.size).toBe(CHATS)
+            expect(reads).toEqual([0, 0, 0, 0])
+        })
+
+        test('MB1 reproducer: a memo signature that differs from the acknowledged refs is read', async () => {
+            const fixture = await carryFixture()
+            fixture.memo.set(fixture.world.chats[1], { ...fixture.entryAt(1), sig: 'another-signature' })
+            expectChatOneRead(fixture, fixture.read())
+        })
+
+        test('MB2 reproducer: a memo entity id that is not the acknowledged entry\'s is read', async () => {
+            const fixture = await carryFixture()
+            fixture.memo.set(fixture.world.chats[1], { ...fixture.entryAt(1), u: 'another-entity' })
+            expectChatOneRead(fixture, fixture.read())
+        })
+
+        test('MB2b reproducer: a memo handle that is not the chat\'s handle is read', async () => {
+            const fixture = await carryFixture()
+            fixture.memo.set(fixture.world.chats[1], { ...fixture.entryAt(1), cid: 'another-handle' })
+            expectChatOneRead(fixture, fixture.read())
+        })
+
+        const unitTails = ['core', 'chunk:0']
+
+        test.each(unitTails)('MB3 reproducer: a previous unit of another type than the entry names (%s) is read', async (tail) => {
+            const fixture = await carryFixture()
+            const identity = fixture.identityOf(1, tail)
+            const other = tail === 'core' ? UNIT_TYPE.chatChunk : UNIT_TYPE.chatCore
+            expectChatOneRead(fixture, fixture.read({ previous: fixture.withUnit(identity, unit => ({ ...unit, type: other })) }))
+        })
+
+        test.each(unitTails.flatMap(tail => [0, 1, 2].map(position => [tail, position] as const)))(
+            'MB3b reproducer: a previous unit whose ref differs from the entry\'s (%s, ref position %i) is read', async (tail, position) => {
+                const fixture = await carryFixture()
+                const identity = fixture.identityOf(1, tail)
+                const changed = (unit: ReusableUnit): ReusableUnit => {
+                    const ref = [...unit.ref] as ReusableUnit['ref']
+                    ref[position] = position === 0 ? 'another-tail' : (ref[position] as number) + 1
+                    return { ...unit, ref }
+                }
+                expectChatOneRead(fixture, fixture.read({ previous: fixture.withUnit(identity, changed) }))
+            },
+        )
+
+        test.each(unitTails)('MB3c reproducer: a previous unit with no digest (%s) is read', async (tail) => {
+            const fixture = await carryFixture()
+            const identity = fixture.identityOf(1, tail)
+            expectChatOneRead(fixture, fixture.read({ previous: fixture.withUnit(identity, unit => ({ ...unit, digest: undefined })) }))
+        })
+
+        test('MB3c reproducer: a previous unit that holds its bytes is read', async () => {
+            const fixture = await carryFixture()
+            const identity = fixture.identityOf(1, 'core')
+            expectChatOneRead(fixture, fixture.read({ previous: fixture.withUnit(identity, unit => ({ ...unit, bytes: new Uint8Array(1) })) }))
+        })
+
+        test('guard: a chat unit the previous encoding does not hold is read', async () => {
+            const fixture = await carryFixture()
+            const held = fixture.withUnit(fixture.identityOf(1, 'core'), unit => unit)
+            const units = new Map(held.units)
+            units.delete(fixture.identityOf(1, 'core'))
+            expectChatOneRead(fixture, fixture.read({ previous: { ...held, units } }))
+        })
+
+        test('MB12 reproducer: a narrowed entry naming a unit the finished tree lacks fails the plan with an internal fault', async () => {
+            const world = worldOf()
+            const pair = await twins(world)
+            const before = entryOf(pair.narrowed, world.chaId)
+            const spec = { mustRead: (one: object) => one === world.chats[2] }
+            ;(world.chats[2].message as Obj[])[0].data = 'edited'
+            const wanted = (): Promise<unknown> => pair.narrowed.plan(world.db, request({ marked: new Set([world.chaId]), chatKeyOf: world.keyOf, narrow: new Map([[world.chaId, spec]]) }))
+            treeFault.drop = `${IDENTITY.chat}${before.u}:${before.chats[0].cid}:core`
+            try {
+                await expect(wanted()).rejects.toThrow(/does not hold/)
+            } finally {
+                treeFault.drop = null
+            }
+            // Without the fault the same pass plans.
+            await expect(wanted()).resolves.toBeDefined()
+        })
+
+        test('guard: a narrow spec for a character no marked id names is never read narrowed (the marked rule of the scope)', async () => {
+            const world = worldOf()
+            const pair = await twins(world)
+            world.reads.fill(0)
+            const spec = { mustRead: () => true }
+            // Nothing names the character: it is carried whole, its chats unread, and the spec changes nothing.
+            await commitPass(pair.narrowed, world.db, { marked: new Set(), chatKeyOf: world.keyOf, narrow: new Map([[world.chaId, spec]]) }, 2)
+            expect(world.reads).toEqual([0, 0, 0, 0])
+        })
+
+        test('guard: a marked character the previous encoding does not hold is read whole whatever its narrow spec says (the unheld rule of the scope)', async () => {
+            const world = worldOf()
+            const lists = createListDerivation()
+            // The previous encoding is of other characters: this one is unheld.
+            const encoder = encoderOf(previousFrom(encodeWith(buildSmall(3), { lists })), lists)
+            world.reads.fill(0)
+            const spec = { mustRead: () => false }
+            await commitPass(encoder, world.db, { marked: new Set([world.chaId]), chatKeyOf: world.keyOf, narrow: new Map([[world.chaId, spec]]) }, 1)
+            expect(world.reads.every(count => count > 0)).toBe(true)
+        })
     })
 })

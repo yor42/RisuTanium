@@ -1,8 +1,9 @@
 import { untrack } from "svelte"
 import { DBState, selectedCharID } from "../stores.svelte"
 import type { toSaveType } from "./risuSave"
-import { appendIfAbsent, noteEvidence } from "./characterSaveMarks"
-import type { SaveEvidence } from "./characterSaveMarks"
+import { appendIfAbsent, noteTreeEvidence } from "./characterSaveMarks"
+import type { ChatPart, SaveEvidence } from "./characterSaveMarks"
+import { existingRecordOf } from "./svelteStatePatch"
 import { MEASURE } from "../process/memory/measureFlag"
 import { classifyChange, ensureInstalled, noteIdentity, notePartitionTag, noteSignal } from "./netSignalMeter"
 import { startPluginRecord } from "../plugins/pluginCostMeter"
@@ -10,6 +11,7 @@ import { noteTopLevelChange } from "./topLevelChanges"
 import { takePresetSlotEcho } from "./presetSlotEcho"
 import { deepRead } from "./deepRead"
 import type { Chat } from "./database.svelte"
+import { closeCounter, newFamilyCover, newRunCover, openCounter, setCovers, type CoverCounter, type FamilyCover, type RunCover } from "./treeCover"
 
 export interface DbChangeEffectOptions {
     tracker: toSaveType
@@ -46,9 +48,10 @@ export interface DbChangeEffectOptions {
     onPartitionRun?: (kind: 'front' | 'char' | 'field' | 'chats' | 'chatSlot' | 'chat' | 'chatFields' | 'alts' | 'messageChunks' | 'messageChunk' | 'message' | 'alt', index?: number) => void
 }
 
-/** One chat object's family of effects: how many slot holders hold it, and how to destroy its detached root. */
+/** One chat object's family of effects: how many slot holders hold it, its readiness record and how to destroy its detached root. */
 interface ChatFamily {
     refs: number
+    cover: FamilyCover
     destroy: () => void
 }
 
@@ -398,16 +401,20 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
     // `evidence` says what the re-run that fronts the id knows about the change. `none`: the first run of a piece, which
     // marks nothing about the character (the parent's own re-run carries a shape change). `view`: the selection moved to
     // this character, or only the active chat changed. `content`: any other re-run, which no verdict is known to see.
-    // The list behaviour is the same for all three.
-    function frontUnshiftSelected(char: { chaId?: string } | undefined, evidence: SaveEvidence | 'none'): void {
+    // The list behaviour is the same for all three. A `content` re-run also says which chats it is about (`part`): a
+    // family effect names its own chat, a field child names none (the core only), and the shape, the slot settle child
+    // and the character re-run name no part, so every chat of the character is read.
+    function frontUnshiftSelected(char: { chaId?: string } | undefined, evidence: SaveEvidence | 'none', part?: ChatPart): void {
         const chaId = untrack(() => char?.chaId)
         if (opts.tracker.character[0] !== chaId) {
             opts.tracker.character.unshift(chaId)
         }
         if (evidence !== 'none') {
-            noteEvidence(opts.tracker, chaId, evidence)
+            noteTreeEvidence(opts.tracker, chaId, evidence, part)
         }
     }
+    // A field child's re-run says the character's own fields changed and no chat did.
+    const CORE_PART: ChatPart = { chats: [] }
     const rerunEvidence = (ranOnce: boolean): SaveEvidence | 'none' => ranOnce ? 'content' : 'none'
 
     // Containment of the chat tree (the active-chat effect, the field children, the shape, the slot settle child and every
@@ -416,16 +423,19 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
     // abandon the effects queued behind it and leave a chat untracked. A read that throws keeps the dependencies it
     // registered before the throw, so the effect re-runs on those and its write is still marked. The first-run flag is set
     // even when the first run threw, so the next run marks `true`. An error is reported once per failing run. A front call
-    // that throws leaves that call's id unlisted and its evidence unnoted (`unshift` precedes `noteEvidence`); the next front
-    // call of any 6b effect lists the id, and a mark with no evidence counts as `content` for every consumer.
+    // that throws leaves that call's id unlisted and its evidence unnoted (`unshift` precedes `noteEvidence`), so it taints
+    // the snapshot: no view-only id, no narrowing and no sticky carry rests on a ledger that lost a note. The next front
+    // call of any 6b effect lists the id, and a mark with no evidence counts as `content` for every consumer except the
+    // sticky front the effect tree covers (`stickyCarried` in the save loop).
     const reportLater = (error: unknown): void => {
         queueMicrotask(() => { throw error })
     }
     // The front unshift and the mark of a re-run (`ranOnce`) or first run, each in its own `try`.
-    const settle = (char: { chaId?: string } | undefined, ranOnce: boolean): void => {
+    const settle = (char: { chaId?: string } | undefined, ranOnce: boolean, part?: ChatPart): void => {
         try {
-            frontUnshiftSelected(char, rerunEvidence(ranOnce))
+            frontUnshiftSelected(char, rerunEvidence(ranOnce), part)
         } catch (error) {
+            opts.tracker.evidenceTainted = true
             reportLater(error)
         }
         try {
@@ -434,15 +444,51 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
             reportLater(error)
         }
     }
-    // Runs `body`, reports its throw later and settles. The caller sets its first-run flag after this returns.
-    const contained = (char: { chaId?: string } | undefined, ranOnce: boolean, body: () => void): void => {
+    // Runs `body`, reports its throw later and settles; true when `body` threw. The caller sets its first-run flag after
+    // this returns.
+    const contained = (char: { chaId?: string } | undefined, ranOnce: boolean, body: () => void, part?: ChatPart): boolean => {
+        let threw = false
         try {
             body()
         } catch (error) {
+            threw = true
             reportLater(error)
         } finally {
-            settle(char, ranOnce)
+            settle(char, ranOnce, part)
         }
+        return threw
+    }
+
+    // Readiness records (treeCover.ts). An effect of a 6b-char run is open from its creation until one of its runs
+    // completes without a throw, and a run that throws reopens it: the owners count it, so "open count zero" means every
+    // effect the run created has run cleanly since. Only scheduled effects count; the slot holder and the family root
+    // run at creation and the owner never re-runs. The window number is the tracker's own, read when the count moves.
+    const epochNow = (): number => opts.tracker.epoch ?? 0
+    const closeOwners = (owners: readonly CoverCounter[], by = 1): void => {
+        for (const owner of owners) {
+            if (!closeCounter(owner, epochNow(), by)) {
+                reportLater(new Error('the effect tree closed more effects than it opened'))
+            }
+        }
+    }
+    // `body` returns whether its run threw.
+    const countedEffect = (owners: readonly CoverCounter[], body: () => boolean): void => {
+        let coverOpen = true
+        for (const owner of owners) {
+            openCounter(owner)
+        }
+        $effect(() => {
+            const threw = body()
+            if (!threw && coverOpen) {
+                coverOpen = false
+                closeOwners(owners)
+            } else if (threw && !coverOpen) {
+                coverOpen = true
+                for (const owner of owners) {
+                    openCounter(owner)
+                }
+            }
+        })
     }
 
     // 6b-front: the only piece that reads `chatPage` as a tracked dependency,
@@ -475,6 +521,7 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
                 try {
                     frontUnshiftSelected(char, evidence)
                 } catch (error) {
+                    opts.tracker.evidenceTainted = true
                     reportLater(error)
                 }
                 const activeChat = chats?.[chatPage]
@@ -557,8 +604,27 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
             // Children are destroyed in creation order, so the owner's teardown runs before the holders' own: a holder
             // therefore releases the record it acquired and never looks the chat up again.
             const families = new Map<object, ChatFamily>()
+            // The run's readiness record, kept by the tracker until the snapshot that follows its end. It covers this
+            // character OBJECT, never a selection index, so a replaced or shifted character gets a run of its own.
+            const run: RunCover = newRunCover(char)
+            if (opts.tracker.covers === undefined) {
+                setCovers(opts.tracker, [])
+            }
+            opts.tracker.covers?.push(run)
+            // A family leaves the run's count with its remaining open effects: a swept family is no longer tracked, a
+            // family that ends with the run keeps its record readable for the window the run ended in.
+            const releaseFamily = (cover: FamilyCover, swept: boolean): void => {
+                if (swept) {
+                    cover.swept = true
+                }
+                const remaining = cover.open
+                cover.open = 0
+                closeOwners([run], remaining)
+            }
             const destroyAll = (): void => {
+                run.endedAt = epochNow()
                 for (const family of families.values()) {
+                    releaseFamily(family.cover, false)
                     family.destroy()
                 }
                 families.clear()
@@ -568,11 +634,17 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
             // destroyed by `sweep`, which runs only in the shape effect and in a slot's settle child, never between two
             // holder runs of one flush, so a chat that only moved is re-acquired before anything is destroyed.
             // Family effects return no teardown, so destroying one runs no user code.
-            const createChatFamily = (chat: Chat, i: number): void => {
+            const createChatFamily = (chat: Chat, i: number, cover: FamilyCover): void => {
+                // Every effect of the family counts on the run and on the family itself.
+                const owners = [run, cover]
+                // The chat's own key, found once without creating a record: the hook and the writers use the same key, so a note
+                // from this family names exactly this chat. A chat with no record names none, and its notes are WHOLE.
+                const chatKey = existingRecordOf(chat)
+                const part: ChatPart | undefined = chatKey === undefined ? undefined : { chats: [chatKey] }
                 let chatRanOnce = false
-                $effect(() => {
+                countedEffect(owners, () => {
                     opts.onPartitionRun?.('chat', i)
-                    contained(char, chatRanOnce, () => {
+                    const chatThrew = contained(char, chatRanOnce, () => {
                         // The chat's own values live in a child of their
                         // own, so a chat-level write (a streaming flag,
                         // memory fields, chat variables) re-runs this
@@ -591,16 +663,17 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
                         // per-chat child and the alternatives effect
                         // rebuild their own subtrees on the same change.
                         let fieldsRanOnce = false
-                        $effect(() => {
+                        countedEffect(owners, () => {
                             opts.onPartitionRun?.('chatFields', i)
-                            contained(char, fieldsRanOnce, () => {
+                            const threw = contained(char, fieldsRanOnce, () => {
                                 for (const key of Object.keys(chat)) {
                                     if (key !== 'message' && key !== 'alt') {
                                         deepRead(chat[key])
                                     }
                                 }
-                            })
+                            }, part)
                             fieldsRanOnce = true
+                            return threw
                         })
                         // The alternatives are partitioned like the
                         // messages: a write inside one record re-runs
@@ -612,27 +685,29 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
                         // read whole, so narrowing never drops
                         // what it holds.
                         let altsRanOnce = false
-                        $effect(() => {
+                        countedEffect(owners, () => {
                             opts.onPartitionRun?.('alts', i)
-                            contained(char, altsRanOnce, () => {
+                            const threw = contained(char, altsRanOnce, () => {
                                 const alt = chat.alt
                                 if (Array.isArray(alt)) {
                                     const alen = alt.length
                                     for (let k = 0; k < alen; k++) {
                                         let altRanOnce = false
-                                        $effect(() => {
+                                        countedEffect(owners, () => {
                                             opts.onPartitionRun?.('alt', k)
-                                            contained(char, altRanOnce, () => {
+                                            const altThrew = contained(char, altRanOnce, () => {
                                                 deepRead(alt[k])
-                                            })
+                                            }, part)
                                             altRanOnce = true
+                                            return altThrew
                                         })
                                     }
                                 } else {
                                     deepRead(alt)
                                 }
-                            })
+                            }, part)
                             altsRanOnce = true
+                            return threw
                         })
                         const message = chat.message
                         if (Array.isArray(message)) {
@@ -654,9 +729,9 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
                                 return chunkCapacity
                             })
                             let spawnRanOnce = false
-                            $effect(() => {
+                            countedEffect(owners, () => {
                                 opts.onPartitionRun?.('messageChunks', i)
-                                contained(char, spawnRanOnce, () => {
+                                const threw = contained(char, spawnRanOnce, () => {
                                     const chunks = capacity
                                     for (let c = 0; c < chunks; c++) {
                                         // Read by the chunk effect below, never
@@ -664,26 +739,29 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
                                         // depend on the message count.
                                         const inChunk = $derived(Math.min(MESSAGE_CHUNK_SIZE, Math.max(0, message.length - c * MESSAGE_CHUNK_SIZE)))
                                         let chunkRanOnce = false
-                                        $effect(() => {
+                                        countedEffect(owners, () => {
                                             opts.onPartitionRun?.('messageChunk', c)
-                                            contained(char, chunkRanOnce, () => {
+                                            const chunkThrew = contained(char, chunkRanOnce, () => {
                                                 const count = inChunk
                                                 for (let j = c * MESSAGE_CHUNK_SIZE; j < c * MESSAGE_CHUNK_SIZE + count; j++) {
                                                     let msgRanOnce = false
-                                                    $effect(() => {
+                                                    countedEffect(owners, () => {
                                                         opts.onPartitionRun?.('message', j)
-                                                        contained(char, msgRanOnce, () => {
+                                                        const messageThrew = contained(char, msgRanOnce, () => {
                                                             deepRead(message[j])
-                                                        })
+                                                        }, part)
                                                         msgRanOnce = true
+                                                        return messageThrew
                                                     })
                                                 }
-                                            })
+                                            }, part)
                                             chunkRanOnce = true
+                                            return chunkThrew
                                         })
                                     }
-                                })
+                                }, part)
                                 spawnRanOnce = true
+                                return threw
                             })
                         } else {
                             // An archived chat holds a one-element message
@@ -700,8 +778,9 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
                             // reading `message` as-is without checking its shape.
                             deepRead(message)
                         }
-                    })
+                    }, part)
                     chatRanOnce = true
+                    return chatThrew
                 })
             }
             const acquire = (chat: Chat, i: number): ChatFamily => {
@@ -711,8 +790,11 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
                     return held
                 }
                 // The root body only creates the deferred family effect, so no user code runs between creating the root
-                // and recording it.
-                const family: ChatFamily = { refs: 1, destroy: $effect.root(() => { createChatFamily(chat, i) }) }
+                // and recording it. The record is the chat's own readiness; a record for the same object that an earlier
+                // sweep ended is replaced.
+                const cover = newFamilyCover()
+                run.families.set(chat, cover)
+                const family: ChatFamily = { refs: 1, cover, destroy: $effect.root(() => { createChatFamily(chat, i, cover) }) }
                 families.set(chat, family)
                 return family
             }
@@ -720,6 +802,7 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
                 for (const [chat, family] of families) {
                     if (family.refs === 0) {
                         families.delete(chat)
+                        releaseFamily(family.cover, true)
                         family.destroy()
                     }
                 }
@@ -727,12 +810,13 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
             for (const key of Reflect.ownKeys(char)) {
                 if (typeof key === 'string' && key !== 'chats' && key !== 'chatPage') {
                     let fieldRanOnce = false
-                    $effect(() => {
+                    countedEffect([run], () => {
                         opts.onPartitionRun?.('field')
-                        contained(char, fieldRanOnce, () => {
+                        const threw = contained(char, fieldRanOnce, () => {
                             $state.snapshot(char[key])
-                        })
+                        }, CORE_PART)
                         fieldRanOnce = true
+                        return threw
                     })
                 }
             }
@@ -749,9 +833,9 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
             // run once more before that sweep in the same drain, which is an
             // extra mark and never a lost one.
             let chatsShapeRanOnce = false
-            $effect(() => {
+            countedEffect([run], () => {
                 opts.onPartitionRun?.('chats')
-                contained(char, chatsShapeRanOnce, () => {
+                const threw = contained(char, chatsShapeRanOnce, () => {
                     const chats = char.chats
                     const len = chats?.length ?? 0
                     for (let i = 0; i < len; i++) {
@@ -762,15 +846,18 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
                                 // re-run of the active-chat effect in the same drain; created before the family root so
                                 // the root is this holder's last child. It is created before the truthiness test, so an
                                 // emptied slot settles too.
-                                $effect(() => {
+                                countedEffect([run], () => {
+                                    let threw = false
                                     try {
                                         sweep()
                                         opts.onPartitionRun?.('chatSlot', i)
                                     } catch (error) {
+                                        threw = true
                                         reportLater(error)
                                     } finally {
                                         settle(char, true)
                                     }
+                                    return threw
                                 })
                             }
                             const chat = chats[i]
@@ -782,8 +869,11 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
                     sweep()
                 })
                 chatsShapeRanOnce = true
+                return threw
             })
             frontUnshiftSelected(char, charRanOnce ? (selIdState !== charPreviousSel ? 'view' : 'content') : 'none')
+            // Last statement of the branch: a run whose body threw before here is never sealed and never covers.
+            run.sealed = true
         }
         charPreviousSel = selIdState
         opts.markChanged(charRanOnce)

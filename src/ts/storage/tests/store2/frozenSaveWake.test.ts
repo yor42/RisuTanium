@@ -96,6 +96,10 @@ interface WakeLoop {
     holdNextCommit(options?: { land?: boolean }): { entered(): boolean, release(): void }
     /** Changes a character (the first, unless named) with no mark and no dirty flag: only the idle net can find it. */
     editUnmarked(value: string, chaId?: string): void
+    /** Changes the first module with no mark and no dirty flag: only a tick that takes module scope can find it. */
+    editUnmarkedModule(value: string): void
+    /** Changes every character with no mark and no dirty flag, for a tick whose resident is not known beforehand. */
+    editUnmarkedEvery(value: string): void
     /** The next read of the commit key waits for the release. */
     holdNextRead(): { entered(): boolean, release(): void }
     /**
@@ -445,6 +449,14 @@ async function startWakeLoop(options: WakeOptions = {}): Promise<WakeLoop> {
             const entries = db.characters as unknown as Entry[]
             const target = chaId === undefined ? entries[0] : entries.find((entry) => entry.chaId === chaId)
             ;(target as Entry).personality = value
+        },
+        editUnmarkedEvery(value) {
+            for (const entry of db.characters as unknown as Entry[]) {
+                entry.personality = value
+            }
+        },
+        editUnmarkedModule(value) {
+            ;(db.modules[0] as { description?: string }).description = value
         },
         holdNextCommit(holdOptions) {
             hold.armed = true
@@ -1187,23 +1199,24 @@ describe('a hidden full or module tick ends at the first yield after a pass is d
         expect(loop.crashed).toEqual([])
     })
 
-    // Guard (the base has no cut): the redo takes module scope again and names the same resident as the cut tick.
-    test('guard: T2.5/T2.6 the redo takes the cut tick\'s module scope and its resident', async () => {
+    // Guard (the base has no cut): the cut tick had modules as its only reason and named no resident; the redo takes
+    // module scope again and names the resident whose turn the cut tick left in place.
+    test('guard: T2.5/T2.6 the redo takes the cut tick\'s module scope and names the resident in turn', async () => {
         const loop = await startWakeLoop({ idleNet: true })
         await cutModuleTickFrozen(loop)
 
         await drive(() => loop.ticks.length >= 2, 'the redo tick')
 
-        expect(loop.ticks[0].modules).toBe(true)
-        expect(loop.ticks[1]).toEqual(loop.ticks[0])
-        expect(loop.ticks[0].chaId).not.toBeNull()
+        expect(loop.ticks[0]).toEqual({ chaId: null, modules: true })
+        expect(loop.ticks[1].modules).toBe(true)
+        expect(loop.ticks[1].chaId).not.toBeNull()
     })
 
     // Guard: the redo's signal order. `redo:true` precedes the marked save; `redo:false` follows the redo's plan, and its save when it wrote.
     test('guard: T2.16 redo:true precedes the marked save and redo:false follows the redo tick\'s own save', async () => {
         const loop = await startWakeLoop({ idleNet: true })
         await cutModuleTickFrozen(loop)
-        loop.editUnmarked('an unmarked edit the redo carries', loop.ticks[0].chaId!)
+        loop.editUnmarkedEvery('an unmarked edit the redo carries')
 
         await drive(() => loop.log.includes('redo:false'), 'the redo ended')
 
@@ -1227,7 +1240,7 @@ describe('a hidden full or module tick ends at the first yield after a pass is d
     test('guard: T2.8 a request during the tick\'s commit does not cut it; both commits land', async () => {
         const loop = await startWakeLoop({ idleNet: { moduleIntervalMs: 1 } })
         loop.hide()
-        loop.editUnmarked('an unmarked edit the tick carries')
+        loop.editUnmarkedModule('an unmarked module edit the tick carries')
         const held = loop.holdNextCommit({ land: true })
         stepClock()
         await drive(() => held.entered(), 'the tick\'s commit')

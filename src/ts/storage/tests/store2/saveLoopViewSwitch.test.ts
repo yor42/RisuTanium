@@ -186,7 +186,7 @@ describe('a switch of the selected character writes its entry from the acknowled
         expect(page.k.peer.reloads).toBe(0)
     })
 
-    test('T2 reproducer: switching back to a character that was written earlier this session reads it no more, and the character left is read', async () => {
+    test('T2 reproducer: switching back to a character that was written earlier this session reads it no more, and the character left is carried without a read', async () => {
         const page = await quietPage()
         const a = chaIdOf(page, 0)
         const b = chaIdOf(page, 1)
@@ -195,9 +195,119 @@ describe('a switch of the selected character writes its entry from the acknowled
         reads.clear()
         await switchCharacter(page, 1)
         expect(reads.get(b) ?? 0).toBe(0)
-        expect(reads.get(a) ?? 0).toBe(1)
+        // The tree proved it tracked the character it left, so no write of this window names it.
+        expect(reads.get(a) ?? 0).toBe(0)
+        const stored = (await page.k.saved()).characters as unknown as Entry[]
+        expect(JSON.parse(JSON.stringify(stored[0]))).toEqual(JSON.parse(JSON.stringify(characters(page.db)[0])))
+        expect(stored[1].lastInteraction).toBe(characters(page.db)[1].lastInteraction)
     })
 
+    test('T12c reproducer: a window that writes only another resident leaves the sticky front out of the pass, and the front is not read', async () => {
+        const page = await quietPage()
+        const front = chaIdOf(page, 1)
+        const resident = chaIdOf(page, 2)
+        await switchCharacter(page, 1)
+        await nextCommit(page.w, () => {
+            characters(page.db)[1].personality = 'front edit'
+            flushSync()
+        })
+        reads.clear()
+        await nextCommit(page.w, () => {
+            characters(page.db)[2].personality = 'resident edit'
+            page.w.marks.markCharacterForSave(resident)
+            flushSync()
+        })
+        expect(reads.get(resident) ?? 0).toBe(1)
+        expect(reads.get(front) ?? 0).toBe(0)
+        const stored = (await page.k.saved()).characters as unknown as Entry[]
+        expect(stored[2].personality).toBe('resident edit')
+        expect(stored[1].personality).toBe('front edit')
+    })
+
+    test('T13 guard: a snapshot folded back keeps the live window state: its sticky front, window number and runs are not taken', async () => {
+        const page = await quietPage()
+        const tracker = (): import('src/ts/storage/risuSave').toSaveType => ({
+            character: [], chat: [], botPreset: false, modules: false, loadouts: false, plugins: false, pluginCustomStorage: false,
+        })
+        const live = tracker()
+        live.stickyFront = 'live-front'
+        live.epoch = 7
+        live.covers = []
+        const folded = tracker()
+        folded.character = ['folded-front', 'other']
+        folded.stickyFront = 'folded-front'
+        folded.epoch = 6
+        folded.covers = [{ char: {}, sealed: true, open: 0, readyAt: 0, endedAt: null, families: new WeakMap() }]
+        page.w.api.mergeUnsavedChanges(live, folded)
+        expect(live.character).toEqual(['folded-front', 'other'])
+        expect(live.stickyFront).toBe('live-front')
+        expect(live.epoch).toBe(7)
+        expect(live.covers).toEqual([])
+    })
+
+    // T9: a window the pass did not consume folds back; the chat ledger travels with it. Guards (the whole-array merge
+    // before this change re-read every chat), except the no-evidence row, which is a reproducer of the id-level rule.
+    describe('T9 the chat ledger of a folded-back window', () => {
+        type Tracker = import('src/ts/storage/risuSave').toSaveType
+        type ChatLedgerEntry = import('src/ts/storage/characterSaveMarks').ChatLedgerEntry
+        const bare = (): Tracker => ({
+            character: [], chat: [], botPreset: false, modules: false, loadouts: false, plugins: false, pluginCustomStorage: false,
+        })
+        const keys = { a: {}, b: {}, c: {}, d: {} }
+        const setOf = (tracker: Tracker, id: string): object[] => [...(tracker.chats!.get(id) as Set<object>)]
+
+        test('a set unions into the live set, WHOLE wins from either side, and a set with no live entry is copied', async () => {
+            const page = await quietPage()
+            const live = bare()
+            live.character = ['X', 'Z']
+            live.evidence = new Map([['X', 'content'], ['Z', 'content']])
+            live.chats = new Map<string, ChatLedgerEntry>([['X', new Set([keys.a])], ['Z', 'whole']])
+            const folded = bare()
+            folded.character = ['X', 'Y', 'Z', 'W']
+            folded.evidence = new Map([['X', 'content'], ['Y', 'content'], ['Z', 'content'], ['W', 'content']])
+            folded.chats = new Map<string, ChatLedgerEntry>([['X', new Set([keys.b])], ['Y', 'whole'], ['Z', new Set([keys.c])], ['W', new Set([keys.d])]])
+            page.w.api.mergeUnsavedChanges(live, folded)
+            expect(setOf(live, 'X')).toEqual([keys.a, keys.b])
+            expect(live.chats!.get('Y')).toBe('whole')
+            expect(live.chats!.get('Z')).toBe('whole')
+            expect(setOf(live, 'W')).toEqual([keys.d])
+            // The folded window's own sets are never written through.
+            expect(setOf(folded, 'X')).toEqual([keys.b])
+        })
+
+        test('an empty set stays a set: the core only', async () => {
+            const page = await quietPage()
+            const live = bare()
+            const folded = bare()
+            folded.character = ['X']
+            folded.evidence = new Map([['X', 'content']])
+            folded.chats = new Map([['X', new Set<object>()]])
+            page.w.api.mergeUnsavedChanges(live, folded)
+            expect(setOf(live, 'X')).toEqual([])
+        })
+
+        test('a folded-back id with no evidence at all becomes content, WHOLE', async () => {
+            const page = await quietPage()
+            const live = bare()
+            const folded = bare()
+            folded.character = ['N']
+            page.w.api.mergeUnsavedChanges(live, folded)
+            expect(live.evidence?.get('N')).toBe('content')
+            expect(live.chats?.get('N')).toBe('whole')
+        })
+
+        test('content evidence with no ledger entry replays as WHOLE, and a view id makes no entry', async () => {
+            const page = await quietPage()
+            const live = bare()
+            const folded = bare()
+            folded.character = ['C', 'V']
+            folded.evidence = new Map([['C', 'content'], ['V', 'view']])
+            page.w.api.mergeUnsavedChanges(live, folded)
+            expect(live.chats?.get('C')).toBe('whole')
+            expect(live.evidence?.get('V')).toBe('view')
+            expect(live.chats?.has('V') ?? false).toBe(false)
+        })
+    })
     test('T6 guard: what is stored after the view passes is the live database', async () => {
         const page = await quietPage()
         await switchCharacter(page, 1)

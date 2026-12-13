@@ -249,6 +249,27 @@ export interface ConfigOwner {
     characterOrder: JsonValue | undefined
 }
 
+/** What a derivation collected from one part of an owner; opaque to everything but the derivation that made it. */
+export type InlayTerm = object
+
+/**
+ * What the save encoder remembers of one chat's last emit, by the chat's key object (held weakly): the entity and handle
+ * it was emitted under, the signature of the refs the emit named, and its inlay term. A narrowed encode carries a chat
+ * only when this entry matches the acknowledged entry's refs.
+ */
+export interface ChatCarryEntry {
+    u: string
+    cid: string
+    sig: string
+    term: InlayTerm
+}
+
+/** The memo of `ChatCarryEntry` and the function that names a live chat's key object (undefined: the chat has none). */
+export interface ChatCarry {
+    memo: WeakMap<object, ChatCarryEntry>
+    keyOf(chat: object): object | undefined
+}
+
 /**
  * Derivation of the asset and inlay lists, injected by the caller. The codec
  * only frames what these return; it has no default and no empty fallback, so an
@@ -260,6 +281,16 @@ export interface ListDerivation {
     configInlays(owner: ConfigOwner): InlayList
     characterAssets(character: JsonObject): AssetList
     characterInlays(character: JsonObject): InlayList | null
+    /**
+     * The inlay ids one part of a character holds, as an opaque term only this derivation reads (`characterInlaysOfTerms`).
+     * The save loop's narrowed encode uses it per chat: the character's list is the union of the terms of the core (the
+     * owner with `chats: []`) and of every assembled chat, and the union's size cap is decided after the union.
+     * Offering both term methods promises that `characterAssets` reads nothing under `chats` and that
+     * `characterInlays(owner)` equals `characterInlaysOfTerms` over the terms of those parts, in any order. A derivation
+     * without them never narrows.
+     */
+    characterInlayTerm?(part: JsonObject): InlayTerm
+    characterInlaysOfTerms?(terms: readonly InlayTerm[]): InlayList | null
     moduleAssets(module: JsonObject): AssetList
     moduleInlays(module: JsonObject): InlayList | null
     /**
@@ -311,6 +342,11 @@ export interface SplitRecorder {
     splitCharacter(chaId: string, normalizeMs: number, emitMs: number, skipped: boolean): void
     /** The per-pass set of shared ids `encodeScopedParts` computed, as that pass used it. */
     splitAmbiguous(ambiguous: ReadonlySet<string>): void
+    /**
+     * One character that was offered a narrowed read: whether it was taken (false: the whole read ran), how many chats it
+     * carried and how many it read.
+     */
+    splitNarrow?(chaId: string, narrowed: boolean, carried: number, read: number): void
 }
 
 /**
@@ -387,6 +423,8 @@ export interface EncodeOptions {
      * `previous`, so every entity id of the encode is new.
      */
     content?: ContentIndex
+    /** The save encoder's chat carry memo (see `ChatCarry`); with it a character's emit remembers each chat it frames. */
+    chatCarry?: ChatCarry
 }
 
 /** Where `assembleDatabase` reads unit bytes from. */

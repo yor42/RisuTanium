@@ -58,6 +58,22 @@ export function createListDerivation(params?: Partial<ListParams>): ListDerivati
         },
         characterAssets: deriveCharacterAssets,
         characterInlays: character => deriveInlayList([character], params),
+        characterInlayTerm: (part) => {
+            const term = new InlayIdCollector()
+            term.addAll(part)
+            return term
+        },
+        characterInlaysOfTerms: (terms) => {
+            // Collected sets are a union, so the terms of the parts give the ids of the whole; the cap is decided here.
+            const collector = new InlayIdCollector()
+            for (const term of terms) {
+                if (!(term instanceof InlayIdCollector)) {
+                    throw new TypeError('An inlay term of another derivation was handed to this one.')
+                }
+                collector.addCollected(term)
+            }
+            return inlayListOf(collector, params)
+        },
         moduleAssets: deriveModuleAssets,
         moduleInlays: module => deriveInlayList([module], params),
     }

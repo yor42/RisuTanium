@@ -23,10 +23,28 @@ export type SaveMarkKind = 'judged' | 'content'
  * What the writes behind a character's mark in one snapshot were. `view`: only the selection-view fields (`chatPage`,
  * `lastInteraction`) of that character changed, or the selected character was re-fronted by a selection change.
  * `content`: anything else. A character's evidence is `content` as soon as one `content` write is noted, so a mark with
- * no evidence at all is treated as `content` by every consumer. Not a `SaveMarkKind`: that one tells the scheduler what a
- * verdict sees.
+ * no evidence at all is treated as `content` by every consumer, with one exception: the sticky front (the id the previous
+ * snapshot's trim kept) is left unnamed when the effect tree covers its character through the whole window and the
+ * snapshot is untainted. Not a `SaveMarkKind`: that one tells the scheduler what a verdict sees.
  */
 export type SaveEvidence = 'view' | 'content'
+
+/** What identifies one chat of a character across a window: the chat object's state record. */
+export type ChatKey = object
+
+/**
+ * Which chats of a character a `content` note says changed. `chats` empty means the character's own fields only (core).
+ * A note with no part says nothing about which chats changed, so every chat of the character is read.
+ */
+export interface ChatPart {
+    chats: readonly ChatKey[]
+}
+
+/** The ledger value that says every chat of the character may have changed. */
+export const WHOLE = 'whole'
+
+/** What the window's `content` notes say about one character's chats: every chat, or exactly this set of them. */
+export type ChatLedgerEntry = typeof WHOLE | Set<ChatKey>
 
 /** Requests a save; the concrete meaning depends on what saveDb() has installed. */
 export type CharacterSaveMarkScheduler = (kind?: SaveMarkKind) => void
@@ -34,6 +52,11 @@ export type CharacterSaveMarkScheduler = (kind?: SaveMarkKind) => void
 export interface CharacterSaveMarksTarget {
     tracker: toSaveType
     schedule: CharacterSaveMarkScheduler
+    /**
+     * The key of a chat object, or undefined when the page cannot name it (not a state proxy, no record yet). Absent
+     * means no chat has a key, so a writer that passes its chat still marks every chat of the character.
+     */
+    chatKeyOf?: (chat: object) => ChatKey | undefined
 }
 
 let installed: CharacterSaveMarksTarget | null = null
@@ -70,7 +93,8 @@ const ALL_SETTINGS_FLAGS: readonly SettingsFlag[] = ['botPreset', 'modules', 'lo
 /**
  * What the explicit write hook (dbWriteHook.ts) reports for one `DBState` write.
  * - `owner`: a write under this character's unit; `view` when the write is a number into `chatPage` or `lastInteraction`
- *   of that one character record and nothing else owns it.
+ *   of that one character record and nothing else owns it. `part` says which chats the write is under, when the hook
+ *   could name them all; absent, every chat of the character may have changed.
  * - `placed`: a value was just put into the list as a new character; `id` is its `chaId`, which may be unusable.
  * - `setting`: a write under this top-level `db` key.
  * - `listShape`: the character list changed shape at key `prop` (a move, a truncation, a placement with no usable id).
@@ -79,7 +103,7 @@ const ALL_SETTINGS_FLAGS: readonly SettingsFlag[] = ['botPreset', 'modules', 'lo
  * - `fallback`: a write the hook could not pin to a character (`cause`); `id` is the selected character's id, when known.
  */
 export type DbWriteMark =
-    | { kind: 'owner', id: string | number, view?: true }
+    | { kind: 'owner', id: string | number, view?: true, part?: ChatPart }
     | { kind: 'placed', id: unknown }
     | { kind: 'setting', key: string }
     | { kind: 'listShape', prop: string }
@@ -94,9 +118,11 @@ function noteApiSignal(id: string): void {
 
 /**
  * Records what kind of write names character `id` in this snapshot. The key is the id as a string; `content`
- * overwrites `view` and is never overwritten by it.
+ * overwrites `view` and is never overwritten by it. Every `content` note also enters the chat ledger: without a part it
+ * makes the character's entry WHOLE, with a part it adds the part's chats unless the entry is already WHOLE (an empty
+ * part makes an empty set: the core only). `view` leaves the ledger as it is.
  */
-export function noteEvidence(tracker: toSaveType, id: string | number | undefined, evidence: SaveEvidence): void {
+export function noteEvidence(tracker: toSaveType, id: string | number | undefined, evidence: SaveEvidence, part?: ChatPart): void {
     if (id === undefined) {
         return
     }
@@ -105,6 +131,36 @@ export function noteEvidence(tracker: toSaveType, id: string | number | undefine
     if (evidence === 'content' || !ledger.has(key)) {
         ledger.set(key, evidence)
     }
+    if (evidence === 'content') {
+        noteChats(tracker, key, part)
+    }
+}
+
+function noteChats(tracker: toSaveType, key: string, part: ChatPart | undefined): void {
+    const chats = (tracker.chats ??= new Map<string, ChatLedgerEntry>())
+    const held = chats.get(key)
+    if (part === undefined) {
+        chats.set(key, WHOLE)
+        return
+    }
+    if (held === WHOLE) {
+        return
+    }
+    if (held === undefined) {
+        chats.set(key, new Set(part.chats))
+        return
+    }
+    for (const chat of part.chats) {
+        held.add(chat)
+    }
+}
+
+/**
+ * The effect tree's own notes. Identical to `noteEvidence`; a separate name so a test can replace the tree's parts
+ * without touching the hook's or a writer's.
+ */
+export function noteTreeEvidence(tracker: toSaveType, id: string | number | undefined, evidence: SaveEvidence, part?: ChatPart): void {
+    noteEvidence(tracker, id, evidence, part)
 }
 
 /**
@@ -124,10 +180,10 @@ export function taintViewEvidence(): void {
  * present. Shared by `markCharacterForSave` and the identity tracker effect
  * (dbChangeEffects.svelte.ts) -- both need the exact same "append once, at
  * the end, never displace the sticky front" rule. Records `evidence` for the id first; a caller that names none is
- * `content`, so a writer that never learned about evidence fails safe.
+ * `content` with no part (every chat), so a writer that never learned about evidence fails safe.
  */
-export function appendIfAbsent(tracker: toSaveType, id: string, evidence: SaveEvidence = 'content'): void {
-    noteEvidence(tracker, id, evidence)
+export function appendIfAbsent(tracker: toSaveType, id: string, evidence: SaveEvidence = 'content', part?: ChatPart): void {
+    noteEvidence(tracker, id, evidence, part)
     if (!tracker.character.includes(id)) {
         tracker.character.push(id)
     }
@@ -152,8 +208,12 @@ function isMarkableId(id: unknown): id is string | number {
  * loop's no-reload filter compares marks with the raw chaId. Before
  * `installCharacterSaveMarks` has run, the id is queued rather than dropped
  * (see `pendingQueue` above).
+ *
+ * `chat` names the one chat of the character the caller wrote, and only when every write the caller made outside the
+ * state proxy lands in that chat or in the character's own fields. A chat the page cannot key (not a state proxy, or no
+ * key wired) marks every chat of the character, as does a mark queued before an install.
  */
-export function markCharacterForSave(chaId: unknown): void {
+export function markCharacterForSave(chaId: unknown, chat?: object): void {
     if (!isMarkableId(chaId)) {
         return
     }
@@ -166,8 +226,18 @@ export function markCharacterForSave(chaId: unknown): void {
         pendingQueue.add(id)
         return
     }
-    appendIfAbsent(installed.tracker, id)
+    appendIfAbsent(installed.tracker, id, 'content', chat === undefined ? undefined : partOfChat(installed, chat))
     installed.schedule('judged')
+}
+
+function partOfChat(target: CharacterSaveMarksTarget, chat: object): ChatPart | undefined {
+    let key: ChatKey | undefined
+    try {
+        key = target.chatKeyOf?.(chat)
+    } catch {
+        key = undefined
+    }
+    return key === undefined ? undefined : { chats: [key] }
 }
 
 /**
@@ -239,7 +309,7 @@ export function markDbWrite(mark: DbWriteMark): void {
         return
     }
     if (rawId !== undefined) {
-        appendIfAbsent(installed.tracker, rawId, evidence)
+        appendIfAbsent(installed.tracker, rawId, evidence, mark.kind === 'owner' ? mark.part : undefined)
     }
     for (const flag of flags) {
         installed.tracker[flag] = true

@@ -17,6 +17,8 @@ vi.mock('src/ts/process/memory/measureFlag', () => ({
 }))
 
 import { previousFrom } from '../../store2/codec'
+import { createKeyMint } from '../../store2/commit'
+import { createListDerivation } from '../../store2/lists/derive'
 import { ChunkMemo } from '../../store2/codec/chunkMemo'
 import { encodeScoped } from '../../store2/codec/scoped'
 import type { EncodedTree } from '../../store2/codec'
@@ -29,7 +31,7 @@ import type { Database } from '../../database.svelte'
 import type { toSaveType } from '../../risuSave'
 import { until } from '../saveLoopWorld'
 import { startStore2 } from '../store2SaveKit'
-import { asDatabase, buildSmall, encodeWith, fakeLists, seededEnv, type Obj } from './codecFixtures'
+import { asDatabase, buildSmall, chat, encodeWith, fakeLists, message, mulberry32, profileWithChats, prosePool, seededEnv, type Obj } from './codecFixtures'
 import { MODULE_BUCKET_IDENTITY } from './descentTable'
 
 const NOW = 1_700_000_000_000
@@ -178,6 +180,9 @@ function expectationOf(tree: EncodedTree, characterCount: number, modulesScoped:
             unitDigestMs: puts.front + puts.modules + puts.characters + puts.finish,
             puts: puts.front + puts.modules + puts.characters + puts.finish,
             syncMs,
+            narrowed: false,
+            carried: 0,
+            read: 0,
         },
     }
 }
@@ -453,12 +458,13 @@ describe('the pre-plan scans and the liveCheck tally (CHORE-17 stage 0)', () => 
         expect(pre?.residentsMs).toBeNull()
     })
 
-    test('a tick pass records the residents scan and no snapshot or marks scan', async () => {
+    test('a modules-only tick pass records no snapshot, no marks scan and no residents scan', async () => {
         const db = buildSmall(3)
         await startLoop(db, { intervalMs: 1, moduleIntervalMs: 1, backstopMs: 30_000 })
         await until(() => meterOf().all().some(record => record.kind === 'tick'), 'a tick pass record', 4000)
         const pre = meterOf().all().find(record => record.kind === 'tick')?.pre
-        expect(typeof pre?.residentsMs).toBe('number')
+        // Due modules as the only reason name no resident, so the tick scans none.
+        expect(pre?.residentsMs).toBeNull()
         expect(pre?.snapshotMs).toBeNull()
         expect(pre?.marksMs).toBeNull()
     })
@@ -494,5 +500,44 @@ describe('the pre-plan scans and the liveCheck tally (CHORE-17 stage 0)', () => 
         const started = startSavePass(target)
         finishSavePass(started, { whole: false }, false, 0)
         expect(meterOf().last()?.pre).toEqual({ snapshotMs: 2, marksMs: null, residentsMs: null })
+    })
+})
+
+describe('the split of a narrowed pass', () => {
+    /** One pass the way a committed attempt runs it: plan, build under the attempt's mint, acknowledge. */
+    async function commit(encoder: SaveEncoder, db: Database, extra: Partial<SavePassRequest>, attempt: number): Promise<void> {
+        const plan = await encoder.plan(db, request(extra))
+        const { mint } = createKeyMint(seededEnv(900 + attempt), null)
+        await plan.commitRequest().build({ mint, seq: 2, now: NOW })
+        plan.acknowledge()
+    }
+
+    test('T2: a narrowed pass names its carried and read chats and frames only the changed chat\'s chunks', async () => {
+        const rng = mulberry32(31)
+        const pool = prosePool(rng, 20, 100, 300)
+        const chats = Array.from({ length: 4 }, (_, index) => chat(rng, index, Array.from({ length: 5 }, (_, at) => message(rng, pool, at, 200))))
+        const db = profileWithChats(chats)
+        const lists = createListDerivation()
+        const encoder = createSaveEncoder({ previous: previousFrom(encodeWith(db, { lists })), lists, env: seededEnv(77), now: () => NOW })
+        const chaId = chaIdOf(db)
+        const live = (db.characters as unknown as { chats: Obj[] }[])[0].chats
+        const named = new Set([chaId])
+        const keyOf = (one: object): object => one
+        await commit(encoder, db, { marked: named, chatKeyOf: keyOf }, 1)
+        ;(live[2].message as Obj[])[1].data = 'an edited reply'
+        meterOf().reset()
+        await commit(encoder, db, { marked: named, chatKeyOf: keyOf }, 2)
+        const whole = meterOf().last()?.split
+        expect(whole?.narrowed).toBe(false)
+        ;(live[1].message as Obj[])[1].data = 'another edit'
+        meterOf().reset()
+        const changed = live[1]
+        await commit(encoder, db, { marked: named, chatKeyOf: keyOf, narrow: new Map([[chaId, { mustRead: (one: object) => one === changed }]]) }, 3)
+        const narrowed = meterOf().last()?.split
+        expect(narrowed?.narrowed).toBe(true)
+        // Chat 2 was framed by the pass before, under that pass's own refs, so it is read once more with the edited chat.
+        expect((narrowed?.carried ?? 0) + (narrowed?.read ?? 0)).toBe(4)
+        expect(narrowed?.carried).toBeGreaterThanOrEqual(2)
+        expect(narrowed?.chunkMemo.chunks).toBeLessThan(whole?.chunkMemo.chunks ?? 0)
     })
 })

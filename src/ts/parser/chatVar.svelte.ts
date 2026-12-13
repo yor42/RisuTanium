@@ -73,7 +73,7 @@ export function setChatVar(key:string, value:string, subject?: RunSubject): bool
             return false
         }
         chat.scriptstate[stateKey] = value
-        subject.mark()
+        subject.mark('chat')
         return true
     }
     const selectedChar = get(selectedCharID)
@@ -102,7 +102,7 @@ export function setGLChatVar(key:string, value:string, subject?: RunSubject) {
         console.log('setGLChatVar', key, value, chat.GLGlobalVariables)
         chat.GLGlobalVariables ??= {}
         chat.GLGlobalVariables[key] = value
-        subject?.mark()
+        subject?.mark('chat')
     }
 }
 
@@ -128,7 +128,7 @@ export function setGlobalChatVar(key:string, value:string, subject?: RunSubject)
     }
     else if(getGLChatVar(key, subject) !== undefined){
         delete chat.GLGlobalVariables[key]
-        subject?.mark()
+        subject?.mark('chat')
     }
     DBState.db.globalChatVariables[key] = value
 }
@@ -141,7 +141,7 @@ export function removeLocallyHandledGlobalChatVar(key:string, subject?: RunSubje
     if(getGLChatVar(key, subject) !== undefined){
         const chat = subject ? subject.resolve()?.chat : getCurrentChat()
         delete chat.GLGlobalVariables[key]
-        subject?.mark()
+        subject?.mark('chat')
         return true
     }
     return false

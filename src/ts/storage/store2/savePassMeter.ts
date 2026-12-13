@@ -131,9 +131,13 @@ export interface SavePassPre {
     residentsMs: number | null
     /** The pre-snapshot hook (an active preset's slot following the working settings); absent on a tick pass, which takes no snapshot. */
     presetSyncMs?: number | null
+    /** Characters left out of the pass because the tree covered them (the sticky front). Absent when none. */
+    stickyCarried?: number
+    /** How many sticky and narrow decisions of the pass answered each `CoverState`. Absent when none were taken. */
+    coverState?: Partial<Record<CoverState, number>>
 }
 
-export type SavePassPreField = keyof SavePassPre
+export type SavePassPreField = Exclude<keyof SavePassPre, 'stickyCarried' | 'coverState'>
 
 /** The loop's per-turn `liveCheck`, cumulative since the page started or the last `reset()`. */
 export interface LiveCheckTally {
@@ -190,7 +194,16 @@ export interface SavePassSplit {
     sections: Record<SplitPutSection, SplitSectionRecord>
     /** The sum of the top-level sections (scope, sink, list, front, modules, characters, carried, carriedUnits, finishTree, planTail). */
     syncMs: number
+    /** A character of the pass was read narrowed (some chats left unread). */
+    narrowed: boolean
+    /** Chats carried from the acknowledged entries, over the characters read narrowed. */
+    carried: number
+    /** Chats read, over the characters read narrowed. */
+    read: number
 }
+
+/** Why a sticky or narrowed decision answered as it did: the tree's cover for the character, or the first reason it had none. */
+export type CoverState = 'ready' | 'open' | 'noFamily' | 'ended' | 'none' | 'ambiguous'
 
 export interface SavePassUnitRecord {
     identity: string
@@ -1003,6 +1016,30 @@ export function noteSavePre(field: SavePassPreField, ms: number): void {
     }
 }
 
+/** The loop notes one sticky or narrow decision and what the tree's cover said of it. */
+export function noteCoverState(state: CoverState): void {
+    try {
+        if (preStore !== null) {
+            const states = preStore.coverState ?? {}
+            states[state] = (states[state] ?? 0) + 1
+            preStore.coverState = states
+        }
+    } catch {
+        // A measurement failure never reaches the save.
+    }
+}
+
+/** The loop notes one character a sticky carry left out of the pass. */
+export function noteStickyCarried(): void {
+    try {
+        if (preStore !== null) {
+            preStore.stickyCarried = (preStore.stickyCarried ?? 0) + 1
+        }
+    } catch {
+        // A measurement failure never reaches the save.
+    }
+}
+
 /** The loop notes one `liveCheck` call, made every loop turn. */
 export function noteLiveCheck(ms: number): void {
     try {
@@ -1119,6 +1156,9 @@ class SplitState implements SavePassSplitRecorder {
     private readonly characters: SplitCharacterRecord[] = []
     private charactersCount = 0
     private charactersMs = 0
+    private narrowedAny = false
+    private carriedChats = 0
+    private readChats = 0
 
     constructor(seq: number, at: number, readonly retry: boolean, readonly pageHidden: boolean = false, readonly pageSkip: boolean = false) {
         this.seq = seq
@@ -1204,6 +1244,18 @@ class SplitState implements SavePassSplitRecorder {
         }
     }
 
+    splitNarrow(_chaId: string, narrowed: boolean, carried: number, read: number): void {
+        try {
+            if (narrowed) {
+                this.narrowedAny = true
+                this.carriedChats += carried
+                this.readChats += read
+            }
+        } catch {
+            // A measurement failure never reaches the save.
+        }
+    }
+
     noteUnheld(chaIds: readonly string[]): void {
         try {
             this.unheld = [...chaIds]
@@ -1266,6 +1318,9 @@ class SplitState implements SavePassSplitRecorder {
             sections,
             syncMs: ms.splitScopeMs + ms.splitSinkMs + ms.splitListMs + ms.splitFrontMs + ms.splitModulesMs + this.charactersMs
                 + ms.splitCarriedMs + ms.splitCarriedUnitsMs + ms.splitFinishTreeMs + ms.splitPlanTailMs,
+            narrowed: this.narrowedAny,
+            carried: this.carriedChats,
+            read: this.readChats,
         }
     }
 }

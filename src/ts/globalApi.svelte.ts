@@ -33,7 +33,8 @@ import { registerPresetKeepHooks } from "./storage/presetKeep/overwriteHook";
 import { isModuleStub } from "./storage/moduleStub";
 import { retainedNamesOf } from "./storage/store2/lists/assetList";
 import { ASSET_RETAINED_KEY } from "./studio/assets/assetOwnerKeys";
-import { appendIfAbsent, installCharacterSaveMarks, noteEvidence, type SaveMarkKind } from "./storage/characterSaveMarks";
+import { appendIfAbsent, installCharacterSaveMarks, noteEvidence, WHOLE, type SaveMarkKind } from "./storage/characterSaveMarks";
+import { existingRecordOf } from "./storage/svelteStatePatch";
 import { createSaveScheduler } from "./storage/saveScheduler";
 import { getActiveStore2Save, parseStore2Broadcast, type Store2SaveContext } from "./storage/store2/saveActive";
 import type { CharacterCommit, ModuleHold, Store2LoopPort } from "./storage/store2/saveLoop";
@@ -1137,13 +1138,24 @@ export function mergeUnsavedChanges(liveTracker: toSaveType, toSave: toSaveType)
     liveTracker.loadouts ||= toSave.loadouts
     liveTracker.plugins ||= toSave.plugins
     liveTracker.pluginCustomStorage ||= toSave.pluginCustomStorage
-    // Content wins over view for the same id, and one taint taints the merged ledger.
+    // Content wins over view for the same id, and one taint taints the merged ledger. A content id replays its chat
+    // entry: a set unions into the live entry (WHOLE wins either way), and a WHOLE entry, or a missing one, notes WHOLE.
     for (const [chaId, evidence] of toSave.evidence ?? []) {
-        noteEvidence(liveTracker, chaId, evidence)
+        const held = toSave.chats?.get(chaId)
+        noteEvidence(liveTracker, chaId, evidence, held === undefined || held === WHOLE ? undefined : { chats: [...held] })
+    }
+    // A folded-back id with no evidence at all was named by the pass for want of proof, not for a change it knew of, and
+    // its read did not land in `previous`: the next window must read all of it, never carry it from the failed pass.
+    for (const chaId of toSave.character) {
+        if (toSave.evidence?.has(String(chaId)) !== true) {
+            noteEvidence(liveTracker, chaId, 'content')
+        }
     }
     if (toSave.evidenceTainted === true) {
         liveTracker.evidenceTainted = true
     }
+    // `stickyFront`, `epoch` and `covers` are never folded back: the live tracker's own values describe the live window,
+    // and a snapshot's copy names the window that already ended.
 }
 
 /**
@@ -1352,7 +1364,9 @@ async function saveDbStore2(active: Store2SaveContext): Promise<never> {
         modules: false,
         loadouts: false,
         plugins: false,
-        pluginCustomStorage: false
+        pluginCustomStorage: false,
+        // The window the tree stamps its readiness with; a counter that closes before the first snapshot is ready for window 1.
+        epoch: 0
     }
     const scheduler = createSaveScheduler({
         debounceMs: 500,
@@ -1403,7 +1417,7 @@ async function saveDbStore2(active: Store2SaveContext): Promise<never> {
         getCharacters: () => getDatabase()?.characters,
         markUnsaved: () => saveTimeoutExecute(true)
     })
-    installCharacterSaveMarks({ tracker: changeTracker, schedule: (kind) => saveTimeoutExecute(true, kind) })
+    installCharacterSaveMarks({ tracker: changeTracker, schedule: (kind) => saveTimeoutExecute(true, kind), chatKeyOf: existingRecordOf })
     requestSaveNowImpl = () => scheduler.requestNow()
     netSweepWakeImpl = () => scheduler.wakeIdle()
     const bootWindowAnswer = bootWindow.close()
@@ -1614,6 +1628,7 @@ async function saveDbStore2(active: Store2SaveContext): Promise<never> {
         peerFeedLive: peerFeed === null ? undefined : () => peerFeed.isPeerFeedLive(),
         replyOwners: activeStreamOwners,
         viewMarksTrusted: isDbWriteHookLive,
+        chatKeyOf: existingRecordOf,
     }
     if (MEASURE) {
         // A measurement build can hold the idle net while an export runs; dirty passes are not affected.

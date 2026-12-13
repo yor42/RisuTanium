@@ -414,7 +414,7 @@ async function runCommand(command:string, pipe:string, ctx:CommandContext, line:
                 role: "user",
                 data: arg
             })
-            subject.mark()
+            subject.mark('chat')
             return pipe
         }
         case 'sendas': {
@@ -437,7 +437,7 @@ async function runCommand(command:string, pipe:string, ctx:CommandContext, line:
                 }
             }
             resolved.chat.message.push(message)
-            subject.mark()
+            subject.mark('chat')
             return pipe
         }
         case 'comment': {
