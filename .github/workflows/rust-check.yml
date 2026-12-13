@@ -18,6 +18,7 @@ on:
       - 'src/ts/storage/tests/store2UnitBatchCases.json'
       - 'src/ts/drive/tests/binGoldens/native-export/**'
       - 'src/ts/drive/tests/binGoldens/native-copy/**'
+      - 'src/ts/drive/tests/rtbGoldens/native-rtb/**'
       - '.github/workflows/rust-check.yml'
   pull_request:
     paths:
@@ -31,6 +32,7 @@ on:
       - 'src/ts/storage/tests/store2UnitBatchCases.json'
       - 'src/ts/drive/tests/binGoldens/native-export/**'
       - 'src/ts/drive/tests/binGoldens/native-copy/**'
+      - 'src/ts/drive/tests/rtbGoldens/native-rtb/**'
       - '.github/workflows/rust-check.yml'
   schedule:
     - cron: '30 3 * * 1'

@@ -42,6 +42,13 @@ jpeg-decoder = { version = "=0.3.2", default-features = false, features = ["plat
 # SHA-256 of a natively filled asset (native_asset, #1145): runtime-dispatched
 # hardware hashing on aarch64 and x86. Other crates still pull in 0.10.
 sha2 = "0.11"
+# Native .rtb export job (rtb_native, #1985). ring is pinned exactly: rtb_native wipes its
+# AES key in place, which is complete only while ring's LessSafeKey owns no heap, and
+# rtb_native asserts that at compile time (needs_drop), so a ring that adds drop glue
+# fails to build instead of silently leaving key material behind.
+ring = "=0.17.14"
+crc32fast = "=1.5.6"
+zeroize = "=1.9.2"
 [target."cfg(any(target_os = \"macos\", windows, target_os = \"linux\"))".dependencies]
 tauri-plugin-deep-link = "~2.6.1"
 

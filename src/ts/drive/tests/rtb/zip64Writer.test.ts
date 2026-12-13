@@ -434,3 +434,76 @@ describe('T-await sequential sink writes', () => {
         expect(sink.maxInflight).toBe(1)
     })
 })
+
+describe('addForeign: an entry another writer already put into the file', () => {
+    const LIMIT = 64
+    const concatBytes = (parts: Uint8Array[]): Uint8Array => new Uint8Array(Buffer.concat(parts))
+
+    function collecting() {
+        const parts: Uint8Array[] = []
+        const sink: ZipSink = { write: (chunk) => { parts.push(chunk.slice()) } }
+        return { parts, sink }
+    }
+
+    test.each([0, 1, 63, 64, 65, 300])('a %i byte body in the form the limit picks is the file addStreamed writes', async (size) => {
+        const body = sample(size, 7)
+        const streamed = collecting()
+        const a = new Zip64Writer({ sink: streamed.sink, createdAt: CREATED, bufferLimit: LIMIT })
+        await a.addBuffered('before.bin', 0, sample(10), 10)
+        const start = a.position
+        await a.addStreamed('a/entry', 0, pieces(body), size)
+        const end = a.position
+        await a.finish()
+        const whole = concatBytes(streamed.parts)
+
+        const foreign = collecting()
+        const b = new Zip64Writer({ sink: foreign.sink, createdAt: CREATED, bufferLimit: LIMIT })
+        await b.addBuffered('before.bin', 0, sample(10), 10)
+        // Another writer puts the entry's bytes into the file; this writer only records them.
+        foreign.parts.push(whole.subarray(start, end).slice())
+        await b.addForeign({ name: 'a/entry', form: size <= LIMIT ? 'local' : 'descriptor', crc: crcOf(body), size, offset: start })
+        expect(b.position).toBe(end)
+        await b.finish()
+        expect(Buffer.from(concatBytes(foreign.parts)).equals(Buffer.from(whole))).toBe(true)
+    })
+
+    test('an offset other than the writer position throws and the writer is poisoned', async () => {
+        const { writer } = setup({ bufferLimit: LIMIT })
+        await writer.addBuffered('a', 0, sample(4), 4)
+        await expect(writer.addForeign({ name: 'b', form: 'local', crc: 0, size: 0, offset: writer.position + 1 })).rejects.toThrow('expected at offset')
+        await expect(writer.finish()).rejects.toThrow('expected at offset')
+    })
+
+    test('a form the buffer limit does not select throws', async () => {
+        const { writer } = setup({ bufferLimit: LIMIT })
+        await expect(writer.addForeign({ name: 'b', form: 'descriptor', crc: 0, size: LIMIT, offset: 0 })).rejects.toThrow('cannot be in descriptor form')
+        const other = setup({ bufferLimit: LIMIT }).writer
+        await expect(other.addForeign({ name: 'b', form: 'local', crc: 0, size: LIMIT + 1, offset: 0 })).rejects.toThrow('cannot be in local form')
+    })
+
+    test('across the 4 GiB offset the central records equal the streamed entry\'s, one record per form', async () => {
+        for (const size of [10, 100]) {
+            const directories: Uint8Array[] = []
+            const finishWith = (writer: Zip64Writer, capture: boolean) => writer.finish({ validate: (view) => { if (capture) { directories.push(concatBytes(view.chunks)) } } })
+            const run = async (foreign: boolean) => {
+                const sink = new SegmentSink({ fills: true })
+                const writer = new Zip64Writer({ sink, createdAt: CREATED, bufferLimit: LIMIT })
+                await writer.addStreamed('big', 0, pieces(fillPiece(0x5A, GIB4 - 40)), GIB4 - 40)
+                const start = writer.position
+                const body = sample(size, 3)
+                if (foreign) {
+                    await writer.addForeign({ name: 'after', form: size <= LIMIT ? 'local' : 'descriptor', crc: crcOf(body), size, offset: start })
+                } else {
+                    await writer.addStreamed('after', 0, pieces(body), size)
+                }
+                const position = writer.position
+                await finishWith(writer, true)
+                return position
+            }
+            const streamedEnd = await run(false)
+            const foreignEnd = await run(true)
+            expect(foreignEnd).toBe(streamedEnd)
+            expect(Buffer.from(directories[1]).equals(Buffer.from(directories[0]))).toBe(true)
+        }
+    })
+})

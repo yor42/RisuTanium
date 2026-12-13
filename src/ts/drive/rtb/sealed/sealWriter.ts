@@ -25,6 +25,12 @@ export interface SealDeps {
     random?: (length: number) => Uint8Array
     kdf?: Kdf
     aead?: AeadBackend
+    /**
+     * Hands the raw payload key to a second sealer, once, after the header exists and before `prepareSeal` zeroes its own
+     * copy. `key` is the page's own array: the hook must copy what it keeps and never retain the array, which is zero once
+     * `prepareSeal` settles. A rejection fails `prepareSeal`; the WebCrypto key stays non-extractable either way.
+     */
+    onPayloadKey?: (key: Uint8Array, header: Uint8Array, chunkSize: number) => void | Promise<void>
 }
 
 export interface PreparedSeal {
@@ -97,6 +103,7 @@ export async function prepareSeal(passwordText: string, params: SealParams, deps
             aead,
             payloadKey: await aead.importKey(rawPayloadKey),
         }
+        await deps.onPayloadKey?.(rawPayloadKey, header, params.chunkSize)
         return {
             header,
             chunkSize: params.chunkSize,

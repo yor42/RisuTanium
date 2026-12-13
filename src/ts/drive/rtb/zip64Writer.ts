@@ -21,9 +21,12 @@ import {
     buildEndRecords,
     buildLocalHeader,
     CENTRAL_FIXED,
+    DESCRIPTOR_SIZE,
+    LOCAL_FIXED,
     dosStamp,
     needsZip64,
     type DosStamp,
+    type EntryForm,
     type EntryRecord,
     type ZipMethod,
 } from './zip64Format'
@@ -54,6 +57,8 @@ export function fillPiece(fillByte: number, length: number): FillPiece {
 export const DEFAULT_BUFFER_LIMIT = 16 * 1024 * 1024
 const FILL_CHUNK = 1024 * 1024
 const DIRECTORY_CHUNK = 1024 * 1024
+/** The ZIP64 extra of a descriptor-form local header: tag, length and two u64 sizes. */
+const DESCRIPTOR_EXTRA = 20
 
 export type DeflateLevel = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
 
@@ -204,6 +209,32 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
     return true
 }
 
+/**
+ * A stored (method 0) entry whose bytes another writer already put into the file. `size` is both the compressed and the
+ * uncompressed size, `offset` the position its local header was written at.
+ */
+export interface ForeignEntry {
+    name: string
+    form: EntryForm
+    crc: number
+    size: number
+    offset: number
+}
+
+/** What a foreign-entry producer needs to read from the writer: where the next entry starts and how it must be framed. */
+export interface ForeignView {
+    readonly position: number
+    readonly dos: DosStamp
+    readonly bufferLimit: number
+}
+
+/** Bytes a stored entry takes in the file: local header, body and, in descriptor form, the data descriptor. */
+export function foreignEntryLength(nameByteLength: number, form: EntryForm, size: number): number {
+    return form === 'local'
+        ? LOCAL_FIXED + nameByteLength + size
+        : LOCAL_FIXED + nameByteLength + DESCRIPTOR_EXTRA + size + DESCRIPTOR_SIZE
+}
+
 /** How `addStreamedOrAbandon` ended: written, or abandoned because the piece source failed (`error` is its failure). */
 export type EntryOutcome = { abandoned: false } | { abandoned: true, error: unknown }
 
@@ -252,6 +283,53 @@ export class Zip64Writer {
     /** Bytes written to the sink so far. */
     get position(): number {
         return this.offset
+    }
+
+    /** The DOS stamp every entry carries. */
+    get entryStamp(): DosStamp {
+        return this.dos
+    }
+
+    /** Largest body held whole: a body at or below it takes the local-header form. */
+    get localFormLimit(): number {
+        return this.bufferLimit
+    }
+
+    /**
+     * Records an entry whose header, body and descriptor another writer already put into the file. The record is built
+     * exactly as `addStreamed` builds it for the same name, form, CRC and size, and the position advances by the bytes
+     * that entry occupies. It checks the offset the caller expects and that `form` is the one `bufferLimit` selects, so a
+     * disagreement fails the export instead of describing bytes that are not where the directory says.
+     */
+    addForeign(entry: ForeignEntry): Promise<void> {
+        return this.run(async () => {
+            if (this.m6ZeroLocalSizes) {
+                throw new Error('foreign entries cannot follow the M6 local-size branch')
+            }
+            if (entry.offset !== this.offset) {
+                throw new RangeError(`${entry.name}: expected at offset ${entry.offset}, the file is at ${this.offset}`)
+            }
+            if (!Number.isSafeInteger(entry.size) || entry.size < 0 || !Number.isInteger(entry.crc) || entry.crc < 0 || entry.crc > 0xFFFFFFFF) {
+                throw new RangeError(`${entry.name}: the foreign entry has an invalid size or CRC`)
+            }
+            if ((entry.form === 'local') !== (entry.size <= this.bufferLimit)) {
+                throw new RangeError(`${entry.name}: ${entry.size} bytes cannot be in ${entry.form} form at buffer limit ${this.bufferLimit}`)
+            }
+            const record: EntryRecord = {
+                nameBytes: this.encoder.encode(entry.name),
+                method: 0,
+                form: entry.form,
+                offset: this.offset,
+                dos: this.dos,
+                crc: entry.crc,
+                compressedSize: entry.size,
+                uncompressedSize: entry.size,
+            }
+            // The local header is built only to validate the name and sizes; its bytes are already in the file.
+            buildLocalHeader(record, false)
+            this.directory.add(buildCentralRecord(record))
+            this.offset += foreignEntryLength(record.nameBytes.length, entry.form, entry.size)
+        })
     }
 
     /** An entry whose body is already in memory. `knownSize` must equal `bytes.length`. */
