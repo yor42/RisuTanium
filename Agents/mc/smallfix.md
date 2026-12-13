@@ -21,3 +21,9 @@
 - Tag: maintainer approval (AskUserQuestion in the smallfix session; answer "Close it, link #1873 (Recommended)"). Date: 2026-12-12. Related: `#1863`, PR #1873.
 
 **Ruling.** The header already sits outside the scrolling body with a left inset clearing the Sidebar arrow; the issue was closed with a link to the PR.
+
+### MC-11414 — #1727: merged with the unresponsive half unverified on a device, 2026-12-13
+
+- Tag: maintainer decision (AskUserQuestion in the smallfix session; answer "Mark ready and merge, limit stated (Recommended)"). Date: 2026-12-13. Related: MC-11410, MC-11411, `Agents/stages/smallfix/D1-DEVICE-RESULT.md`.
+
+**Ruling.** Row D1 on a Note 9 (API 29) did not meet its criterion: the client installs, but the WebView called neither render-process callback in three busy-loop and swipe variations on the probe build, and the earlier build wrote only `k=1 n=0` lines. The PR merges with that limit stated; a hang the WebView reports in daily use will appear in the Crash record. Not claimed: that a real unresponsive episode is recorded as `k=0`.
