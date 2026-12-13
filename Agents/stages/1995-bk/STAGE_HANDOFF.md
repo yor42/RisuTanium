@@ -6,6 +6,6 @@ Branch `claude/langaudit-bk` (worktree `.claude/worktrees/langaudit-bk`), base o
 
 **Open (slice 1, not edited):** `savingHeldMessage` (names a plugin as cause), `store2Boot.declinedTitle`, `stoppedTitle`, `tooNewBody`, `readOnlyRefusal`. See the document's Open items.
 
-**Slice 2** (17 open-question paths) is a separate PR; maintainer rulings recorded as MC-11543 to MC-11546 (iris.proposalFailed, charMetaUnreadable bulk key, updateErrorStorage no-size key, staticsDisclaimer date removal).
+**Slice 2** (17 open-question paths) is a separate PR; maintainer rulings MC-11543 to MC-11546 are recorded with PR #2009 (Agents/mc/langaudit-bk-q.md).proposalFailed, charMetaUnreadable bulk key, updateErrorStorage no-size key, staticsDisclaimer date removal).
 
 **Not claimed:** native-speaker review, device or full-CI verification. Non-English locales of retained keys were not read word by word.
