@@ -10,6 +10,14 @@ The maintainer clarified on 2026-12-13 that they may also correct mistranslation
 
 PR 0 carries the 22 tracked files and the three audit documents as the maintainer left them, plus one Gate 2 fix (`studioRefusalPrecondition` keeps its cause in all 8 locales). Native-speaker and device verification are not claimed; the audit documents record them as unverified. Later audit items go in separate PRs that say `Refs #1995` until the issue is complete.
 
+### MC-11532 — #1995: de/es/vi inventory is a screen plus lead review, with the unscreened pairs recorded as structural only, 2026-12-13
+
+The de, es and vi inventory (slice kept by the ticket session) judged earlier-flagged pairs, screened the rest with a script for untranslated text, extreme lengths, du and Sie mixing, stray English and "nothing" wording, and had a translator review the 1,001 flagged pairs. The other pairs are recorded as structural coverage only; no claim of a full read. Confidence: high about what was done, none about naturalness (no native-speaker pass).
+
+### MC-11533 — #1995: help.regexScript documents `$<name>` in all 8 locales, 2026-12-13
+
+The help text named the group replacement as `$(name)`; the code handles only `$<name>`. The token was changed in en and the seven locales as a documentation fix, with no behavior change. Confidence: high (source: `src/ts/process/scripts.ts`).
+
 ### MC-11534 — #1995: first-run language detection maps a Chinese browser by script or region, 2026-12-13
 
 Asked the maintainer (AskUserQuestion, recommended option chosen): Welcome's `detectLanguage` kept only the primary subtag, so any Chinese browser (zh-CN, zh-TW, zh-Hans, zh-Hant) matched nothing and showed English, and a test pinned zh-TW to English. Now a bare zh, zh-CN, zh-SG and zh-Hans pick Simplified (`cn`); zh-TW, zh-HK, zh-MO and zh-Hant pick Traditional (`zh-Hant`); an explicit script subtag wins over the region (zh-Hans-TW is Simplified). A detected Chinese language is written at mount like any other supported language. Confidence: high (maintainer answer).
