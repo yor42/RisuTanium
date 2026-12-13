@@ -104,7 +104,7 @@ class RendererLossTest {
   @Test
   fun theClientDeclaresEveryOverrideOfWrysClient() {
     val wry = overridesOf(Class.forName("io.github.yor42.risutanium.RustWebViewClient"))
-    assertEquals(5, wry.size)
+    assertEquals(6, wry.size)
     val ours = overridesOf(RendererLossClient::class.java)
     assertTrue("missing: ${wry - ours}", ours.containsAll(wry))
   }
@@ -139,6 +139,10 @@ class RendererLossTest {
       calls.add(listOf("finished", view, url))
     }
 
+    override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+      calls.add(listOf("history", view, url, isReload))
+    }
+
     override fun onReceivedError(
       view: WebView?,
       request: WebResourceRequest?,
@@ -164,13 +168,16 @@ class RendererLossTest {
     assertTrue(client.shouldOverrideUrlLoading(null, noRequest))
     client.onPageStarted(null, "http://tauri.localhost/", null)
     client.onPageFinished(null, "http://tauri.localhost/")
+    client.doUpdateVisitedHistory(null, "http://tauri.localhost/#a", true)
     client.onReceivedError(null, null, null)
     assertEquals(
-      listOf("intercept", "override", "started", "finished", "error"),
+      listOf("intercept", "override", "started", "finished", "history", "error"),
       delegate.calls.map { it[0] }
     )
     assertEquals("http://tauri.localhost/", delegate.calls[2][2])
     assertEquals("http://tauri.localhost/", delegate.calls[3][2])
+    assertEquals("http://tauri.localhost/#a", delegate.calls[4][2])
+    assertEquals(true, delegate.calls[4][3])
     val refusing = RendererLossClient(RecordingClient(null, false)) { _, _ -> true }
     assertFalse(refusing.shouldOverrideUrlLoading(null, noRequest))
   }
