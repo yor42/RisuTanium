@@ -5,7 +5,7 @@ Use the [copy workflow](ui-copy.md) for the current rules, including [Korean own
 ## Resume here
 
 1. Pick a bounded screen or flow under the active ticket. A useful first group is `patternTaskNothingChanged`, `importTaskNothingImported` and `importUndoDone`. Compare what the task card already says with the result after a refusal, a cancellation and a partial undo. Include only reachable cases. Then work through [the other matches](ui-copy-coverage.md#repeated-wording-to-inspect). No phrase is an automatic deletion.
-2. For a complete remaining inventory, flatten the current English table to dotted paths, writing array elements as `path[i]`. Count functions once. Cross each path with each registered UI locale. Review all unlisted pairs and all `-` or `C` cells. Recheck `R` and `P` against the open questions below. Reopen any previously judged pair whose source, translation or screen changed. Resolve missing direct references before rewriting.
+2. For a complete remaining inventory (E1 to E5 are done, see the class passes below; E6 and E7 remain), flatten the current English table to dotted paths, writing array elements as `path[i]`. Count functions once. Cross each path with each registered UI locale. Review all unlisted pairs and all `-` or `C` cells. Recheck `R` and `P` against the open questions below. Reopen any previously judged pair whose source, translation or screen changed. Resolve missing direct references before rewriting.
 3. Give each translator the same English source, the relevant controls and outcome paths, and an explicit subset of locale/key pairs. Keep related buttons, headings, errors, accessibility names and history entries together. Verify the integrated screen and update the coverage record or link its successor. Preserve the snapshot date and separate proposals, retained text, unresolved questions, edits and actual device observations.
 
 ## What was covered
@@ -22,6 +22,21 @@ The raw modules in [src/lang](../../src/lang) had 5,710 static strings and 939 m
 | Remaining wording leads | 185 keys | Search matches may overlap the rows above. Each needs confirmation. |
 
 The search sampled static text and function results with 0, 1, 2 and 12345 where applicable. It looked for variants of “nothing”, “아무것도”, “何も”, “任何内容”, “任何內容”, “nichts”, “nada” and “không có gì”. Check other patterns too, especially long chains of reasons, repeated warnings, unexplained passive voice and literal translations of setting names.
+
+## Class passes since the snapshot (2026-12-13)
+
+The snapshot above predates the full-inventory passes of #1995. Those judged the keys the first two passes had not, by exposure class (definitions and the flatten recipe are in the [East Asian inventory](ui-copy-coverage-inventory-eastasian.md) and the [European inventory](ui-copy-coverage-inventory-european.md)). Each page covers all seven non-English locales (ko, ja, cn, zh-Hant, de, es, vi), keeps proposals, retained text and open questions apart, and ends with a Needs review list that was reported and not applied. Only Korean was reviewed by the maintainer; the other six locales are not native-reviewed. Nothing was device verified.
+
+| Class | Page | PR | Paths judged | Edited pairs | Needs review when written |
+|---|---|---|---:|---:|---:|
+| E4 and E5 (accessibility, tooltips, onboarding) | [coverage](ui-copy-coverage-e45.md), [keys](ui-copy-coverage-e45-keys.md) | #2013 | 71 | 17 | 1 |
+| E2 (error and refusal text) | [coverage](ui-copy-coverage-e2.md), [keys](ui-copy-coverage-e2-keys.md) | #2015 | 447 | 394 | 35 |
+| E3 (confirmation and destructive-action text) | [coverage](ui-copy-coverage-e3.md), [keys](ui-copy-coverage-e3-keys.md) | #2016 | 443 | 212 | 18 |
+| Parked English fixes and five settings strings | [coverage](ui-copy-coverage-b2.md), [keys](ui-copy-coverage-b2-keys.md) | #2019 | 17 | 86 | 0 |
+
+The last row settles the Needs review items of the three rows above that the maintainer approved: 11 keys whose English had to change first (the 8 + 3 English fixes), five settings strings that belong to classes E6 and E7, and the German help line of the reply-notification switch. Needs review rows of the other pages that the last row does not name stay reported only. They need a behavior or product answer, or a caller fix: `chatShellLoadFailed` (one shared key serves two screens and is wrong for the renderer-chunk confirm, so it needs a split key), the German `du` blocks (`pluginImportModuleBlocked`, `pluginsPage.*`, `studioLoreFolderDeleteConfirm`) and the dead copy `sidebarUi.modelsFetchError` (removal belongs to #1048). Edited pairs on a page are what that PR changed; a pair edited again by a later PR is counted by each page.
+
+Class E1 (`errors.*`) was judged in the first full-inventory PR (see the two inventory pages). Classes E6 (settings labels and everything else not named above, about 5,300 paths) and E7 (`help.*`, 142 paths) are the remaining classes. Each starts from a fresh flatten of the current tables, excludes every path a page above or the main coverage table already judged, and keeps the three `pickedAssetLimit` strings out (the MB wording is owned by #2003, merged as #2012).
 
 ## Open questions from the two passes
 
