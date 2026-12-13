@@ -75,6 +75,15 @@ describe('every locale renders the count', () => {
 })
 
 describe('German and Spanish singular forms', () => {
+    test('Studio counts use the singular only for one item', () => {
+        expect(languageGerman.studioItemCount(1)).toBe('1 Element')
+        expect(languageSpanish.studioItemCount(1)).toBe('1 elemento')
+        for (const count of [0, 2]) {
+            expect(languageGerman.studioItemCount(count)).toBe(`${count} Elemente`)
+            expect(languageSpanish.studioItemCount(count)).toBe(`${count} elementos`)
+        }
+    })
+
     test('de reads 1 as singular', () => {
         expect(languageGerman.connectionsUsedByPresets(1)).toBe('Von 1 Voreinstellung verwendet')
         expect(languageGerman.chroMemoryItemsDropped(1)).toBe('1 gefundener Eintrag passte nicht')

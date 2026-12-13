@@ -158,9 +158,9 @@ const AIN_CONTROLS: readonly string[] = [
 ]
 const AIN_LABELS: readonly string[] = [
     'ainTopP=Top P',
-    'ainRepPen=Reputation Penalty',
-    'ainRepPenRange=Reputation Penalty Range',
-    'ainRepPenSlope=Reputation Penalty Slope',
+    'ainRepPen=Repetition penalty',
+    'ainRepPenRange=Repetition penalty range',
+    'ainRepPenSlope=Repetition penalty slope',
     'ainTopK=Top K',
     'ainTopA=Top A',
     'ainTypicalP=Typical P',

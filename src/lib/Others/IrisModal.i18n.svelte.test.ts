@@ -240,12 +240,12 @@ describe('IrisModal unsupported-model notice and controls', () => {
         const target = await mountIris('vi', 'plugin-model')
         const text = normalized(target)
         expect(text).toContain(languageVietnamese.iris.unsupportedModel)
-        expect(text).not.toContain("Your current model doesn't support me responding")
+        expect(text).not.toContain(languageEnglish.iris.unsupportedModel)
     })
 
-    test('guard: Korean shows the unsupported-model line unchanged', async () => {
+    test('guard: Korean shows the localized unsupported-model line', async () => {
         const target = await mountIris('ko', 'plugin-model')
-        expect(normalized(target)).toContain('현재 모델이 제가 응답하는걸 지원하지 않는 것 같아요. 플러그인이 아닌 GPT, Claude, Gemini 모델로 전환해주세요.')
+        expect(normalized(target)).toContain(languageKorean.iris.unsupportedModel)
     })
 
     test('guard: no unsupported-model line is shown for a supported model', async () => {

@@ -74,7 +74,7 @@ export interface AinSliderRow {
     kind: 'slider';
     key: 'top_p' | 'rep_pen' | 'rep_pen_range' | 'rep_pen_slope' | 'top_k' | 'top_a' | 'typical_p';
     id: string;
-    label: string;
+    labelKey: 'studioPresetAinTopP' | 'studioPresetAinRepPen' | 'studioPresetAinRepPenRange' | 'studioPresetAinRepPenSlope' | 'studioPresetAinTopK' | 'studioPresetAinTopA' | 'studioPresetAinTypicalP';
     min: number;
     max: number;
     step: number;
@@ -86,13 +86,13 @@ export interface AinSliderRow {
 
 // In the order of the classic block.
 export const AIN_ROWS = [
-    { kind: 'slider', key: 'top_p', id: 'ainTopP', label: 'Top P', min: 0, max: 2, step: 0.01, fixed: 2, workingDefault: 0.7 },
-    { kind: 'slider', key: 'rep_pen', id: 'ainRepPen', label: 'Reputation Penalty', min: 0, max: 2, step: 0.01, fixed: 2, workingDefault: 1.0625 },
-    { kind: 'slider', key: 'rep_pen_range', id: 'ainRepPenRange', label: 'Reputation Penalty Range', min: 0, max: 2048, step: 1, fixed: 2, workingDefault: 1024 },
-    { kind: 'slider', key: 'rep_pen_slope', id: 'ainRepPenSlope', label: 'Reputation Penalty Slope', min: 0, max: 10, step: 0.1, fixed: 2, workingDefault: 1.7 },
-    { kind: 'slider', key: 'top_k', id: 'ainTopK', label: 'Top K', min: 1, max: 500, step: 1, fixed: 2, workingDefault: 140 },
-    { kind: 'slider', key: 'top_a', id: 'ainTopA', label: 'Top A', min: 0, max: 1, step: 0.01, fixed: 2, workingDefault: 0.08 },
-    { kind: 'slider', key: 'typical_p', id: 'ainTypicalP', label: 'Typical P', min: 0, max: 1, step: 0.01, fixed: 2, workingDefault: 1 },
+    { kind: 'slider', key: 'top_p', id: 'ainTopP', labelKey: 'studioPresetAinTopP', min: 0, max: 2, step: 0.01, fixed: 2, workingDefault: 0.7 },
+    { kind: 'slider', key: 'rep_pen', id: 'ainRepPen', labelKey: 'studioPresetAinRepPen', min: 0, max: 2, step: 0.01, fixed: 2, workingDefault: 1.0625 },
+    { kind: 'slider', key: 'rep_pen_range', id: 'ainRepPenRange', labelKey: 'studioPresetAinRepPenRange', min: 0, max: 2048, step: 1, fixed: 2, workingDefault: 1024 },
+    { kind: 'slider', key: 'rep_pen_slope', id: 'ainRepPenSlope', labelKey: 'studioPresetAinRepPenSlope', min: 0, max: 10, step: 0.1, fixed: 2, workingDefault: 1.7 },
+    { kind: 'slider', key: 'top_k', id: 'ainTopK', labelKey: 'studioPresetAinTopK', min: 1, max: 500, step: 1, fixed: 2, workingDefault: 140 },
+    { kind: 'slider', key: 'top_a', id: 'ainTopA', labelKey: 'studioPresetAinTopA', min: 0, max: 1, step: 0.01, fixed: 2, workingDefault: 0.08 },
+    { kind: 'slider', key: 'typical_p', id: 'ainTypicalP', labelKey: 'studioPresetAinTypicalP', min: 0, max: 1, step: 0.01, fixed: 2, workingDefault: 1 },
 ] as const satisfies readonly AinSliderRow[];
 
 // ---- Flags (`Database.NAIadventure`, `Database.NAIappendName`) -----------------------------------------------------

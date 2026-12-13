@@ -580,7 +580,7 @@
 
     {:else if showsAinParams(DBState.db.aiModel, modelInfo.format)}
         {#each AIN_ROWS as row}
-            <span class="text-textcolor" id="{uid}-{row.id}">{row.label}</span>
+            <span class="text-textcolor" id="{uid}-{row.id}">{language[row.labelKey]}</span>
             <SliderInput labelId="{uid}-{row.id}" min={row.min} max={row.max} step={row.step} marginBottom fixed={row.fixed} bind:value={DBState.db.ainconfig[row.key]}/>
         {/each}
     {:else}

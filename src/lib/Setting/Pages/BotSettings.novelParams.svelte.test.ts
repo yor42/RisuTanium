@@ -147,7 +147,7 @@ vi.mock('src/lib/UI/GUI/CheckInput.svelte', () => ({
     },
 }))
 
-import { language } from 'src/lang'
+import { language, switchLanguage } from 'src/lang'
 import { DBState } from 'src/ts/stores.svelte'
 import BotSettings from './BotSettings.svelte'
 
@@ -247,6 +247,21 @@ describe('the classic page renders the NovelAI, NovelList and flag blocks as it 
         expect([...FLAG_NAMES]).toEqual([language.textAdventureNAI, language.appendNameNAI])
         expect(language.settingsPage.starter).toBe('Starter')
         expect(language.settingsPage.seperator).toBe('Separator')
+    })
+
+    test('NovelList labels use the active language without changing slider bindings', async () => {
+        const row = NOVEL_MATRIX.find((entry) => entry.name === 'novellist')
+        if (!row) throw new Error('Missing NovelList fixture')
+        try {
+            await switchLanguage('ko')
+            const { controls, labels } = await observe(row)
+            expect(labels).toContain('ainRepPen=반복 페널티')
+            expect(labels).toContain('ainRepPenRange=반복 페널티 범위')
+            expect(labels).toContain('ainRepPenSlope=반복 페널티 기울기')
+            expect(controls).toEqual(NOVEL_GOLDEN.novellist.controls)
+        } finally {
+            await switchLanguage('en')
+        }
     })
 
     test('golden over the NovelAI and NovelList matrix', async () => {

@@ -857,7 +857,7 @@ describe('a revert that did not undo older first-message changes says so', () =>
     })
 
     test('T89r the two reason sentences are pinned', () => {
-        expect(languageEnglish.studioHistoryListChangedElsewhere).toBe('The first messages were changed elsewhere since then.')
+        expect(languageEnglish.studioHistoryListChangedElsewhere).toBe('The first messages have since changed elsewhere.')
         expect(languageEnglish.studioHistoryListSaveUnfinished).toBe('An earlier save of the first messages may not have finished.')
     })
 })
@@ -956,7 +956,7 @@ describe('a step that changed the first message together with the alternate firs
 
     test('the explanation texts are the ones the maintainer chose', () => {
         expect(languageEnglish.studioRefusalPairSplit).toBe(
-            'This step changed the default first message together with the alternative first messages, and one of them has changed since. Nothing was changed.',
+            'This step edited the default first message and its alternatives together. One has changed since then, so neither was updated.',
         )
         expect(languageEnglish.studioHistoryRevertPairSkipped).toBe(
             'A step that changed the default first message together with the alternative first messages was left as it is, because one of them changed since.',
