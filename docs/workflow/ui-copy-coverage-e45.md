@@ -84,7 +84,7 @@ The maintainer reviews Korean only. Terms 첫 메시지 and 임포트 and earlie
 
 ## Register edits (7)
 
-German: the file is dominantly Sie (heuristic word-marker count over de.ts: 625 strings with Sie, 93 with du, 8 with both). The maintainer approved converting the six du strings whose neighbours in the same dialog use Sie and leaving the other du areas for a dedicated ticket. Other locales: within-flow consistency only.
+German: the file is dominantly Sie (heuristic word-marker count per line of de.ts at base 54f1d03e6: 636 lines with only Sie markers, 93 with only du markers, 8 with both; method in the Process disclosure). The maintainer approved converting the six du strings whose neighbours in the same dialog use Sie and leaving the other du areas for a dedicated ticket. Other locales: within-flow consistency only.
 
 | Key | Locale | Reason |
 |---|---|---|
