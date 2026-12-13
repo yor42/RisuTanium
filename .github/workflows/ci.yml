@@ -240,10 +240,23 @@ jobs:
       - name: Generate the gitignored Kotlin and Gradle files
         run: node .github/scripts/android-prepare.mjs
 
-      # The runner image carries the Android SDK (ANDROID_HOME). The debug variant also runs src/testDebug.
+      # The runner image carries the Android SDK (ANDROID_HOME). The app has an "abi" flavor dimension (arm, universal), so the
+      # plain testDebugUnitTest name is ambiguous in :app and gradle silently runs only the library projects' tests with it; the
+      # task is named in full. Both flavors compile the same test sources, and the debug build type also runs src/testDebug.
       - name: Unit tests
         working-directory: src-tauri/gen/android
-        run: ./gradlew --no-daemon --console=plain testDebugUnitTest
+        run: ./gradlew --no-daemon --console=plain :app:testUniversalDebugUnitTest
+
+      # Every test class in the two test source sets must have produced a result file, so a run that discovered nothing,
+      # or silently skipped the app, cannot pass.
+      - name: Check the app tests ran
+        working-directory: src-tauri/gen/android
+        run: |
+          set -euo pipefail
+          expected=$(find app/src/test app/src/testDebug -name '*Test.kt' | wc -l)
+          got=$(find app/build/test-results/testUniversalDebugUnitTest -name 'TEST-*.xml' | wc -l)
+          echo "test classes: $expected, result files: $got"
+          [ "$expected" -gt 0 ] && [ "$got" -ge "$expected" ] || { echo "::error::The Android app tests did not all run."; exit 1; }
 
   # The one check the main ruleset requires. It runs even when an upstream job failed or was skipped (a skipped job
   # would otherwise count as a pass), and it needs no repository access. It is strict both ways: when the change is
