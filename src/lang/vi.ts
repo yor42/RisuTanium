@@ -1,4 +1,4 @@
-import { formatByteLimit } from './formatByteLimit'
+import { formatByteLimit, limitInMegabytes } from './formatByteLimit'
 
 export const languageVietnamese = {
     chatShellBack: "Quay lại",
@@ -45,6 +45,7 @@ export const languageVietnamese = {
     classicChatUnavailable: "Không thể hiển thị cuộc trò chuyện này. Hãy chọn một nhân vật từ danh sách.",
     chatShellJumpLatest: "Đến tin nhắn mới nhất",
     chatShellNewCount: (count: number) => `${count} mới`,
+    chatShellJumpLatestWithNew: (jump: string, newCount: string) => `${jump}, ${newCount}`,
     chatShellJumpSheet: "Đi đến",
     chatShellJumpFirst: "Tin nhắn đầu tiên",
     chatShellJumpNewest: "Tin nhắn mới nhất",
@@ -2571,7 +2572,7 @@ export const languageVietnamese = {
     "promptTemplate": "Mẫu nhắc nhở",
     "customInnerFormat": "Định dạng bên trong tùy chỉnh",
     "innerFormat": "Định dạng bên trong",
-    "HypaMemory": "HypaBộ nhớ",
+    "HypaMemory": "HypaMemory",
     "studioSwitchLabel": "Studio (xem trước)",
     "studioSwitchHelp": "Mở nhân vật trong Studio từ cài đặt trò chuyện hoặc nhân vật. Cài đặt nhân vật vẫn giữ nguyên.",
     "studioOpenIn": "Mở trong Studio",
@@ -4632,9 +4633,9 @@ export const languageVietnamese = {
         `Chưa khôi phục: mỗi lần chỉ có thể khôi phục một bản sao lưu. Hãy mở lại sau khi quá trình khôi phục hoàn tất.\n\n${names.join('\n')}`,
     "backupFileChangedWhileReading": "Tệp sao lưu đã thay đổi trong khi đang được đọc nên việc khôi phục đã dừng lại. Một số hình ảnh hoặc mục bộ nhớ lạnh có thể đã được thêm hoặc thay thế. Cơ sở dữ liệu hiện tại của bạn không bị thay đổi.",
     "restoreOversizedAssetsConfirm": (count: number, names: string[], limitBytes: number) =>
-        `${count} tệp tài nguyên (asset) trong bản sao lưu này lớn hơn ${Math.floor(limitBytes / (1024 * 1024))} MB mà máy chủ này chấp nhận cho mỗi tệp tài nguyên (asset), nên không thể khôi phục tại đây. Nhân vật nào dùng một trong các tệp đó sẽ hiển thị tệp đó là bị thiếu. Tiếp tục mà không có các tệp này?\n\n${names.join('\n')}${count > names.length ? `\n...và ${count - names.length} tệp nữa` : ''}`,
+        `${count} tệp tài nguyên (asset) trong bản sao lưu này lớn hơn ${limitInMegabytes(limitBytes)} MB mà máy chủ này chấp nhận cho mỗi tệp tài nguyên (asset), nên không thể khôi phục tại đây. Nhân vật nào dùng một trong các tệp đó sẽ hiển thị tệp đó là bị thiếu. Tiếp tục mà không có các tệp này?\n\n${names.join('\n')}${count > names.length ? `\n...và ${count - names.length} tệp nữa` : ''}`,
     "restoreAssetsSkippedTooLarge": (count: number, names: string[], limitBytes: number) =>
-        `Bản sao lưu đã được khôi phục, trừ ${count} tệp tài nguyên (asset) lớn hơn ${Math.floor(limitBytes / (1024 * 1024))} MB mà máy chủ này chấp nhận cho mỗi tệp tài nguyên (asset). Nhân vật nào dùng một trong các tệp đó sẽ hiển thị tệp đó là bị thiếu. Các tệp đã bỏ qua:\n\n${names.join('\n')}${count > names.length ? `\n...và ${count - names.length} tệp nữa` : ''}`,
+        `Bản sao lưu đã được khôi phục, trừ ${count} tệp tài nguyên (asset) lớn hơn ${limitInMegabytes(limitBytes)} MB mà máy chủ này chấp nhận cho mỗi tệp tài nguyên (asset). Nhân vật nào dùng một trong các tệp đó sẽ hiển thị tệp đó là bị thiếu. Các tệp đã bỏ qua:\n\n${names.join('\n')}${count > names.length ? `\n...và ${count - names.length} tệp nữa` : ''}`,
     "restoreAssetRefusedTooLarge": (name: string) =>
         `Máy chủ, hoặc proxy đặt trước nó, đã từ chối tệp tài nguyên (asset) "${name}" vì quá lớn nên việc khôi phục đã dừng lại. Một số hình ảnh hoặc mục bộ nhớ lạnh có thể đã được thêm hoặc thay thế. Cơ sở dữ liệu hiện tại của bạn không bị thay đổi.`,
     "restoreAssetUploadStopped": (name: string) =>
@@ -4652,12 +4653,12 @@ export const languageVietnamese = {
     "restoreInlaysDeviceFull": (count: number, names: string[]) =>
         `Bản sao lưu đã được khôi phục, trừ ${count} inlay (hình ảnh, video, âm thanh hoặc chữ ký trong cuộc trò chuyện) do bộ nhớ thiết bị đã đầy. Cuộc trò chuyện nào dùng một trong các inlay đó sẽ hiển thị inlay đó là bị thiếu. Hãy giải phóng dung lượng trên thiết bị này rồi khôi phục lại bản sao lưu để lấy lại chúng. Các inlay đã bỏ qua:\n\n${names.join('\n')}${count > names.length ? `\n...và ${count - names.length} inlay nữa` : ''}`,
     "restoreInlaysTooLarge": (count: number, names: string[], limitBytes: number) =>
-        `Bản sao lưu đã được khôi phục, trừ ${count} inlay (hình ảnh, video, âm thanh hoặc chữ ký trong cuộc trò chuyện) lớn hơn ${Math.floor(limitBytes / (1024 * 1024))} MB mà trang này có thể lưu trữ. Cuộc trò chuyện nào dùng một trong các inlay đó sẽ hiển thị inlay đó là bị thiếu. Các inlay đã bỏ qua:\n\n${names.join('\n')}${count > names.length ? `\n...và ${count - names.length} inlay nữa` : ''}`,
+        `Bản sao lưu đã được khôi phục, trừ ${count} inlay (hình ảnh, video, âm thanh hoặc chữ ký trong cuộc trò chuyện) lớn hơn ${limitInMegabytes(limitBytes)} MB mà trang này có thể lưu trữ. Cuộc trò chuyện nào dùng một trong các inlay đó sẽ hiển thị inlay đó là bị thiếu. Các inlay đã bỏ qua:\n\n${names.join('\n')}${count > names.length ? `\n...và ${count - names.length} inlay nữa` : ''}`,
     "backupInlaysOldStoreUnlisted": "Không thể đọc kho inlay cũ của trình duyệt này, nên các inlay chỉ có trong kho đó không có trong bản sao lưu.",
     "restoreOversizedInlaysConfirm": (count: number, names: string[], limitBytes: number) =>
-        `Bản sao lưu này có ${count} inlay (hình ảnh, video, âm thanh hoặc chữ ký trong cuộc trò chuyện) lớn hơn ${Math.floor(limitBytes / (1024 * 1024))} MB mà máy chủ này chấp nhận cho mỗi inlay, nên không thể khôi phục tại đây. Cuộc trò chuyện nào dùng một trong các inlay đó sẽ hiển thị inlay đó là bị thiếu. Tiếp tục mà không có chúng?\n\n${names.join('\n')}${count > names.length ? `\n...và ${count - names.length} inlay nữa` : ''}`,
+        `Bản sao lưu này có ${count} inlay (hình ảnh, video, âm thanh hoặc chữ ký trong cuộc trò chuyện) lớn hơn ${limitInMegabytes(limitBytes)} MB mà máy chủ này chấp nhận cho mỗi inlay, nên không thể khôi phục tại đây. Cuộc trò chuyện nào dùng một trong các inlay đó sẽ hiển thị inlay đó là bị thiếu. Tiếp tục mà không có chúng?\n\n${names.join('\n')}${count > names.length ? `\n...và ${count - names.length} inlay nữa` : ''}`,
     "restoreOversizedWithInlaysConfirm": (assetCount: number, assetNames: string[], inlayCount: number, inlayNames: string[], limitBytes: number) =>
-        `Bản sao lưu này có ${assetCount} tệp tài nguyên (asset) và ${inlayCount} inlay (hình ảnh, video, âm thanh hoặc chữ ký trong cuộc trò chuyện) lớn hơn ${Math.floor(limitBytes / (1024 * 1024))} MB mà máy chủ này chấp nhận cho mỗi tệp tài nguyên (asset) hoặc inlay, nên không thể khôi phục tại đây. Nhân vật hoặc cuộc trò chuyện nào dùng một trong số đó sẽ hiển thị chúng là bị thiếu. Tiếp tục mà không có chúng?\n\nTệp tài nguyên (asset):\n${assetNames.join('\n')}${assetCount > assetNames.length ? `\n...và ${assetCount - assetNames.length} tệp nữa` : ''}\n\nInlay:\n${inlayNames.join('\n')}${inlayCount > inlayNames.length ? `\n...và ${inlayCount - inlayNames.length} inlay nữa` : ''}`,
+        `Bản sao lưu này có ${assetCount} tệp tài nguyên (asset) và ${inlayCount} inlay (hình ảnh, video, âm thanh hoặc chữ ký trong cuộc trò chuyện) lớn hơn ${limitInMegabytes(limitBytes)} MB mà máy chủ này chấp nhận cho mỗi tệp tài nguyên (asset) hoặc inlay, nên không thể khôi phục tại đây. Nhân vật hoặc cuộc trò chuyện nào dùng một trong số đó sẽ hiển thị chúng là bị thiếu. Tiếp tục mà không có chúng?\n\nTệp tài nguyên (asset):\n${assetNames.join('\n')}${assetCount > assetNames.length ? `\n...và ${assetCount - assetNames.length} tệp nữa` : ''}\n\nInlay:\n${inlayNames.join('\n')}${inlayCount > inlayNames.length ? `\n...và ${inlayCount - inlayNames.length} inlay nữa` : ''}`,
     "backupFailedFileDeleted": (asset: string | null) =>
         `${asset === null ? 'Sao lưu không thành công.' : `Quá trình sao lưu đã dừng vì ${asset} đã thay đổi hoặc không thể đọc được trong lúc đang được lưu.`} Tệp sao lưu không đầy đủ nên đã bị xóa. Hãy chạy lại sao lưu.`,
     "backupFailedFileKept": (asset: string | null) =>
@@ -5341,27 +5342,27 @@ export const languageVietnamese = {
     backupFileNotRecognized: "Tệp này không phải là bản sao lưu mà ứng dụng này có thể khôi phục (.bin của RisuAI thượng nguồn hoặc bản sao lưu .rtb của RisuTanium), hoặc bị cắt cụt. Không có gì được khôi phục. Dữ liệu hiện tại của bạn không bị thay đổi.",
     backupAndFiles: "Sao lưu & Tệp",
     cardFileIncomplete: "Tệp thẻ này không đầy đủ hoặc bị hỏng nên không được nhập.",
-    cardFileEntryTooLarge: (fileName: string, limitMiB: number) => `Tệp "${fileName}" bên trong thẻ này lớn hơn giới hạn ${limitMiB} MB nên thẻ không được nhập.`,
+    cardFileEntryTooLarge: (fileName: string, limitMB: number) => `Tệp "${fileName}" bên trong thẻ này lớn hơn giới hạn ${limitMB} MB nên thẻ không được nhập.`,
     cardFileChanged: "Tệp thẻ đã thay đổi hoặc không thể đọc được trong khi nhập nên không được nhập. Hãy thử nhập lại.",
     cardFileUnsafeLayout: "Tệp này lưu một phần nội dung theo cách ứng dụng không thể đọc an toàn nên không có gì được nhập từ tệp này. Hãy lưu lại thành tệp zip bằng công cụ khác rồi thử lại.",
     byafUnsupportedVersion: "Kho lưu trữ Backyard này dùng phiên bản định dạng mà ứng dụng không đọc được nên không được nhập.",
     byafSeveralCharacters: "Kho lưu trữ Backyard này chứa nhiều hơn một nhân vật, ứng dụng không thể nhập nên không được nhập.",
-    cardImageTooLarge: (limitMiB: number) => `Ảnh của thẻ này lớn hơn giới hạn ${limitMiB} MB nên thẻ không được nhập.`,
-    assetFilesTooLargeForLimit: (fileNames: string[], limitMiB: number) => {
+    cardImageTooLarge: (limitMB: number) => `Ảnh của thẻ này lớn hơn giới hạn ${limitMB} MB nên thẻ không được nhập.`,
+    assetFilesTooLargeForLimit: (fileNames: string[], limitMB: number) => {
         const quoted = fileNames.slice(0, 20).map((name) => `"${name}"`)
         const more = fileNames.length - quoted.length
         if (fileNames.length === 1) {
-            return `Tệp ${quoted[0]} lớn hơn giới hạn ${limitMiB} MB nên không được thêm.`
+            return `Tệp ${quoted[0]} lớn hơn giới hạn ${limitMB} MB nên không được thêm.`
         }
         const list = more > 0
             ? `${quoted.join(', ')} và ${more} tệp khác`
             : `${quoted.slice(0, -1).join(', ')} và ${quoted[quoted.length - 1]}`
-        return `Các tệp ${list} lớn hơn giới hạn ${limitMiB} MB nên không được thêm.`
+        return `Các tệp ${list} lớn hơn giới hạn ${limitMB} MB nên không được thêm.`
     },
     assetSaveStorageFull: (fileName: string) => `Không thể lưu tệp "${fileName}" vì bộ nhớ trình duyệt của bạn đã đầy. Không có gì được lưu và dữ liệu hiện có của bạn vẫn nguyên vẹn. Hãy giải phóng dung lượng (xóa các cuộc trò chuyện cũ, nhân vật hoặc bản sao lưu) rồi thử lại.`,
     assetSaveDeviceStorageFull: (fileName: string) => `Không thể lưu tệp "${fileName}" vì bộ nhớ thiết bị đã đầy. Không có gì được lưu và dữ liệu hiện có của bạn vẫn nguyên vẹn. Hãy giải phóng dung lượng trên thiết bị này (ví dụ: xóa các cuộc trò chuyện cũ, nhân vật hoặc bản sao lưu, hoặc các tệp khác) rồi thử lại.`,
     moduleFileIncomplete: "Tệp mô-đun này không đầy đủ hoặc bị hỏng nên không được nhập.",
-    moduleAssetTooLarge: (assetName: string, limitMiB: number) => `Tài nguyên "${assetName}" trong mô-đun này lớn hơn giới hạn ${limitMiB} MB nên mô-đun không được nhập.`,
+    moduleAssetTooLarge: (assetName: string, limitMB: number) => `Tài nguyên "${assetName}" trong mô-đun này lớn hơn giới hạn ${limitMB} MB nên mô-đun không được nhập.`,
     moduleFileChanged: "Tệp mô-đun đã thay đổi hoặc không thể đọc được trong khi nhập nên không được nhập. Hãy thử nhập lại.",
     importFilesNotImported: (notImported: number, total: number, details: string) => `Các tệp chưa được nhập (${notImported}/${total}):\n${details}`,
     importUnsupportedFile: "Không thể nhập loại tệp này.",

@@ -1,3 +1,4 @@
+import { limitInMegabytes } from 'src/lang/formatByteLimit';
 import { loadSendModule, peekSendModule } from '../sendChunk';
 import { starterRefusalIn } from '../sendAdmission';
 import { createSendSubject, registerWork, type OriginHint, type RunSubject } from '../chatOrigin';
@@ -351,7 +352,7 @@ export async function postChatFile(query:string|{
                 if(isInlayRefusal(postData)){
                     alertError(language.inlayFileTooLarge
                         .replace('{name}', postData.name)
-                        .replace('{size}', Math.floor(postData.limit / (1024 * 1024)).toString()))
+                        .replace('{size}', limitInMegabytes(postData.limit).toString()))
                     continue
                 }
                 if(!postData){

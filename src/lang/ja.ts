@@ -1,4 +1,4 @@
-import { formatByteLimit } from './formatByteLimit'
+import { formatByteLimit, limitInMegabytes } from './formatByteLimit'
 
 export const languageJapanese = {
     chatShellBack: "戻る",
@@ -45,6 +45,7 @@ export const languageJapanese = {
     classicChatUnavailable: "このチャットは表示できません。一覧からキャラクターを選択してください。",
     chatShellJumpLatest: "最新のメッセージへ",
     chatShellNewCount: (count: number) => `新着 ${count}`,
+    chatShellJumpLatestWithNew: (jump: string, newCount: string) => `${jump}、${newCount}`,
     chatShellJumpSheet: "移動",
     chatShellJumpFirst: "最初のメッセージ",
     chatShellJumpNewest: "最新のメッセージ",
@@ -4771,9 +4772,9 @@ export const languageJapanese = {
         `復元されませんでした：バックアップは一度に1つしか復元できません。復元が完了した後に再度開いてください。\n\n${names.join('\n')}`,
     backupFileChangedWhileReading: "読み取り中にバックアップファイルが変更されたため、復元を中止しました。一部の画像やコールドストレージ項目が既に追加または置換されている可能性があります。現在のデータベースは変更されていません。",
     restoreOversizedAssetsConfirm: (count: number, names: string[], limitBytes: number) =>
-        `このバックアップに含まれる${count}件のアセットファイルは、このサーバーがアセット1つあたりに許可している${Math.floor(limitBytes / (1024 * 1024))} MBを超えているため、ここでは復元できません。該当するファイルを使用するキャラクターでは見つからない項目として表示されます。これらを除外して続行しますか？\n\n${names.join('\n')}${count > names.length ? `\n…他 ${count - names.length} 件` : ''}`,
+        `このバックアップに含まれる${count}件のアセットファイルは、このサーバーがアセット1つあたりに許可している${limitInMegabytes(limitBytes)} MBを超えているため、ここでは復元できません。該当するファイルを使用するキャラクターでは見つからない項目として表示されます。これらを除外して続行しますか？\n\n${names.join('\n')}${count > names.length ? `\n…他 ${count - names.length} 件` : ''}`,
     restoreAssetsSkippedTooLarge: (count: number, names: string[], limitBytes: number) =>
-        `バックアップは復元されましたが、このサーバーがアセット1つあたりに許可している${Math.floor(limitBytes / (1024 * 1024))} MBを超える${count}件のアセットファイルは復元されませんでした。該当するファイルを使用するキャラクターでは見つからない項目として表示されます。スキップ：\n\n${names.join('\n')}${count > names.length ? `\n…他 ${count - names.length} 件` : ''}`,
+        `バックアップは復元されましたが、このサーバーがアセット1つあたりに許可している${limitInMegabytes(limitBytes)} MBを超える${count}件のアセットファイルは復元されませんでした。該当するファイルを使用するキャラクターでは見つからない項目として表示されます。スキップ：\n\n${names.join('\n')}${count > names.length ? `\n…他 ${count - names.length} 件` : ''}`,
     restoreAssetRefusedTooLarge: (name: string) =>
         `サーバーまたはその前段のプロキシがアセット「${name}」を大きすぎるとして拒否したため、復元を中止しました。一部の画像やコールドストレージ項目が既に追加または置換されている可能性があります。現在のデータベースは変更されていません。`,
     restoreAssetUploadStopped: (name: string) =>
@@ -4791,12 +4792,12 @@ export const languageJapanese = {
     restoreInlaysDeviceFull: (count: number, names: string[]) =>
         `バックアップは復元されましたが、デバイスのストレージ容量が一杯のため、${count}件のインレイ（チャット画像、動画、音声、署名）は復元されませんでした。該当するインレイを使用するチャットでは見つからない項目として表示されます。このデバイスの空き容量を増やしてからバックアップをもう一度復元すると、元に戻せます。スキップ：\n\n${names.join('\n')}${count > names.length ? `\n...他 ${count - names.length} 件` : ''}`,
     restoreInlaysTooLarge: (count: number, names: string[], limitBytes: number) =>
-        `バックアップは復元されましたが、このページで保存可能な${Math.floor(limitBytes / (1024 * 1024))} MBを超える${count}件のインレイ（チャット画像、動画、音声、署名）は復元されませんでした。該当するインレイを使用するチャットでは見つからない項目として表示されます。スキップ：\n\n${names.join('\n')}${count > names.length ? `\n…他 ${count - names.length} 件` : ''}`,
+        `バックアップは復元されましたが、このページで保存可能な${limitInMegabytes(limitBytes)} MBを超える${count}件のインレイ（チャット画像、動画、音声、署名）は復元されませんでした。該当するインレイを使用するチャットでは見つからない項目として表示されます。スキップ：\n\n${names.join('\n')}${count > names.length ? `\n…他 ${count - names.length} 件` : ''}`,
     backupInlaysOldStoreUnlisted: "このブラウザの以前のインレイストレージを読み取ることができなかったため、そこにのみ存在するインレイはバックアップに含まれていません。",
     restoreOversizedInlaysConfirm: (count: number, names: string[], limitBytes: number) =>
-        `${count}件のインレイ（チャット画像、動画、音声、署名）が、このサーバーがインレイ1つあたりに許可している${Math.floor(limitBytes / (1024 * 1024))} MBを超えているため、ここでは復元できません。該当するインレイを使用するチャットでは見つからない項目として表示されます。これらを除外して続行しますか？\n\n${names.join('\n')}${count > names.length ? `\n…他 ${count - names.length} 件` : ''}`,
+        `${count}件のインレイ（チャット画像、動画、音声、署名）が、このサーバーがインレイ1つあたりに許可している${limitInMegabytes(limitBytes)} MBを超えているため、ここでは復元できません。該当するインレイを使用するチャットでは見つからない項目として表示されます。これらを除外して続行しますか？\n\n${names.join('\n')}${count > names.length ? `\n…他 ${count - names.length} 件` : ''}`,
     restoreOversizedWithInlaysConfirm: (assetCount: number, assetNames: string[], inlayCount: number, inlayNames: string[], limitBytes: number) =>
-        `${assetCount}件のアセットファイルおよび${inlayCount}件のインレイ（チャット画像、動画、音声、署名）が、このサーバーがアセットまたはインレイ1つあたりに許可している${Math.floor(limitBytes / (1024 * 1024))} MBを超えているため、ここでは復元できません。該当する項目を使用するキャラクターやチャットでは見つからない項目として表示されます。これらを除外して続行しますか？\n\nアセットファイル：\n${assetNames.join('\n')}${assetCount > assetNames.length ? `\n…他 ${assetCount - assetNames.length} 件` : ''}\n\nインレイ：\n${inlayNames.join('\n')}${inlayCount > inlayNames.length ? `\n…他 ${inlayCount - inlayNames.length} 件` : ''}`,
+        `${assetCount}件のアセットファイルおよび${inlayCount}件のインレイ（チャット画像、動画、音声、署名）が、このサーバーがアセットまたはインレイ1つあたりに許可している${limitInMegabytes(limitBytes)} MBを超えているため、ここでは復元できません。該当する項目を使用するキャラクターやチャットでは見つからない項目として表示されます。これらを除外して続行しますか？\n\nアセットファイル：\n${assetNames.join('\n')}${assetCount > assetNames.length ? `\n…他 ${assetCount - assetNames.length} 件` : ''}\n\nインレイ：\n${inlayNames.join('\n')}${inlayCount > inlayNames.length ? `\n…他 ${inlayCount - inlayNames.length} 件` : ''}`,
     backupFailedFileDeleted: (asset: string | null) =>
         `${asset === null ? 'バックアップに失敗しました。' : `保存中に${asset}が変更されたか、読み取ることができなかったため、バックアップを中止しました。`} バックアップファイルが不完全だったため、削除されました。バックアップを再度実行してください。`,
     backupFailedFileKept: (asset: string | null) =>
@@ -5486,31 +5487,31 @@ export const languageJapanese = {
     backupAndFiles: "バックアップとファイル",
     cardFileIncomplete: "このカードファイルは不完全か破損しているため、インポートされませんでした。",
     cardFileUnsafeLayout: "このファイルには本アプリで安全に読み取れない形式で保存されているコンテンツが含まれているため、何もインポートされませんでした。別のツールでzipファイルとして再保存してから再試行してください。",
-    cardFileEntryTooLarge: (fileName: string, limitMiB: number) =>
-        `このカード内のファイル「${fileName}」は制限の${limitMiB} MBを超えているため、カードはインポートされませんでした。`,
+    cardFileEntryTooLarge: (fileName: string, limitMB: number) =>
+        `このカード内のファイル「${fileName}」は制限の${limitMB} MBを超えているため、カードはインポートされませんでした。`,
     cardFileChanged: "インポート中にカードファイルが変更されたか読み取れなかったため、インポートされませんでした。再度インポートをお試しください。",
     byafUnsupportedVersion: "このBackyardアーカイブは本アプリで読み取れない形式のバージョンを使用しているため、インポートされませんでした。",
     byafSeveralCharacters: "このBackyardアーカイブには複数のキャラクターが含まれており、本アプリではインポートできないため、インポートされませんでした。",
-    cardImageTooLarge: (limitMiB: number) =>
-        `このカードの画像は制限の${limitMiB} MBを超えているため、カードはインポートされませんでした。`,
-    assetFilesTooLargeForLimit: (fileNames: string[], limitMiB: number) => {
+    cardImageTooLarge: (limitMB: number) =>
+        `このカードの画像は制限の${limitMB} MBを超えているため、カードはインポートされませんでした。`,
+    assetFilesTooLargeForLimit: (fileNames: string[], limitMB: number) => {
         const quoted = fileNames.slice(0, 20).map((name) => `「${name}」`)
         const more = fileNames.length - quoted.length
         if (fileNames.length === 1) {
-            return `${quoted[0]}は制限の${limitMiB} MBを超えているため、追加されませんでした。`
+            return `${quoted[0]}は制限の${limitMB} MBを超えているため、追加されませんでした。`
         }
         const list = more > 0
             ? `${quoted.join(', ')}および他${more}件のファイル`
             : `${quoted.slice(0, -1).join(', ')}および${quoted[quoted.length - 1]}`
-        return `${list}は制限の${limitMiB} MBを超えているため、追加されませんでした。`
+        return `${list}は制限の${limitMB} MBを超えているため、追加されませんでした。`
     },
     assetSaveStorageFull: (fileName: string) =>
         `ブラウザストレージの空き容量が不足しているため、「${fileName}」を保存できませんでした。何も保存されておらず、既存のデータは安全です。空き容量を確保（古いチャット、キャラクター、バックアップを削除）してから再試行してください。`,
     assetSaveDeviceStorageFull: (fileName: string) =>
         `端末のストレージの空き容量が不足しているため、「${fileName}」を保存できませんでした。何も保存されておらず、既存のデータは安全です。この端末の空き容量を確保（例：古いチャット、キャラクター、バックアップ、その他のファイルを削除）してから再試行してください。`,
     moduleFileIncomplete: "このモジュールファイルは不完全か破損しているため、インポートされませんでした。",
-    moduleAssetTooLarge: (assetName: string, limitMiB: number) =>
-        `このモジュール内のアセット「${assetName}」は制限の${limitMiB} MBを超えているため、モジュールはインポートされませんでした。`,
+    moduleAssetTooLarge: (assetName: string, limitMB: number) =>
+        `このモジュール内のアセット「${assetName}」は制限の${limitMB} MBを超えているため、モジュールはインポートされませんでした。`,
     moduleFileChanged: "インポート中にモジュールファイルが変更されたか読み取れなかったため、インポートされませんでした。再度インポートをお試しください。",
     importFilesNotImported: (notImported: number, total: number, details: string) => `インポートされなかったファイル（${total}件中${notImported}件）：\n${details}`,
     importUnsupportedFile: "このファイル形式はインポートできません。",

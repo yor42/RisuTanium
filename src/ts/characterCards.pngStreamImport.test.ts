@@ -547,7 +547,7 @@ describe('PNG import memory', () => {
         const file = new SparseFile([SIG, ihdr(), assetChunk(0, 300), ...bigTextChunk('chara-ext-asset_:1', 540_000_000), card, iend()])
         h.probe = () => file.handedOut
         const out = await run(file)
-        expectNothingSaved(out, language.cardFileEntryTooLarge('chara-ext-asset_:1', 200))
+        expectNothingSaved(out, language.cardFileEntryTooLarge('chara-ext-asset_:1', 209))
         expect(file.handedOut).toBeLessThan(MIB)
     })
 

@@ -28,7 +28,7 @@
     })
     let irisLabel = $derived(irisPersona === 'plain' ? language.iris.assistantOpen : language.iris.open)
     // The count is part of the accessible name: a new reply is never announced while the reader is scrolled back.
-    let label = $derived(count > 0 ? `${language.chatShellJumpLatest}, ${language.chatShellNewCount(count)}` : language.chatShellJumpLatest)
+    let label = $derived(count > 0 ? language.chatShellJumpLatestWithNew(language.chatShellJumpLatest, language.chatShellNewCount(count)) : language.chatShellJumpLatest)
 </script>
 
 {#if chatPanelStore.length > 0}

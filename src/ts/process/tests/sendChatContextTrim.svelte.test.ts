@@ -2593,9 +2593,9 @@ describe('guard: the trim over the other inputs the context takes', () => {
             expect(getInlayAssetMock.mock.calls.map((call) => call[0])).toEqual(['one'])
         })
 
-        describe('an image over the 64 MB limit on Android', () => {
+        describe('an image over the 64 MiB (67 MB) limit on Android', () => {
             const ANDROID_LIMIT = 64 * MIB
-            const tooLarge64 = (names: string) => fillLang(languageEnglish.inlaySendTooLarge, { names, size: 64 })
+            const tooLarge64 = (names: string) => fillLang(languageEnglish.inlaySendTooLarge, { names, size: 67 })
 
             test('a model with image input does not read it, sends nothing and one notice names it with 64', async () => {
                 h.android = true
@@ -2653,7 +2653,7 @@ describe('guard: the trim over the other inputs the context takes', () => {
                 expect(alertToastMock).toHaveBeenCalledWith(tooLarge64('big.png'))
             })
 
-            test('a mixed refusal is one notice: the 20 MB sentence first, a line break, the 64 MB sentence', async () => {
+            test('a mixed refusal is one notice: the 20 MB sentence first, a line break, the 67 MB sentence', async () => {
                 h.android = true
                 h.modelInfo = { flags: [IMAGE_FLAG, VIDEO_FLAG] }
                 stage({

@@ -247,7 +247,7 @@ export interface HashJobResult {
 
 /** The figures of "{x} of {y} MB". */
 export function progressFigures(doneBytes: number, totalBytes: number): { x: string, y: string } {
-    const megabytes = (bytes: number) => (bytes / (1024 * 1024)).toFixed(1)
+    const megabytes = (bytes: number) => (bytes / 1_000_000).toFixed(1)
     return { x: megabytes(doneBytes), y: megabytes(totalBytes) }
 }
 

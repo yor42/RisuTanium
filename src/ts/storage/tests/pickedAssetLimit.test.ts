@@ -39,40 +39,40 @@ afterEach(() => {
 
 describe('assetFilesTooLargeForLimit (English)', () => {
     test('one name uses the singular sentence', () => {
-        expect(language.assetFilesTooLargeForLimit(['a.mp4'], 1024)).toBe('"a.mp4" is larger than the 1024 MB limit, so it was not added.')
+        expect(language.assetFilesTooLargeForLimit(['a.mp4'], 1073)).toBe('"a.mp4" is larger than the 1073 MB limit, so it was not added.')
     })
 
     test('two names are joined with "and" in the plural sentence', () => {
-        expect(language.assetFilesTooLargeForLimit(['a.mp4', 'b.mp4'], 1024)).toBe('"a.mp4" and "b.mp4" are larger than the 1024 MB limit, so they were not added.')
+        expect(language.assetFilesTooLargeForLimit(['a.mp4', 'b.mp4'], 1073)).toBe('"a.mp4" and "b.mp4" are larger than the 1073 MB limit, so they were not added.')
     })
 
     test('three names are separated by commas with "and" before the last', () => {
-        expect(language.assetFilesTooLargeForLimit(['a.mp4', 'b.mp4', 'c.mp4'], 1024)).toBe('"a.mp4", "b.mp4" and "c.mp4" are larger than the 1024 MB limit, so they were not added.')
+        expect(language.assetFilesTooLargeForLimit(['a.mp4', 'b.mp4', 'c.mp4'], 1073)).toBe('"a.mp4", "b.mp4" and "c.mp4" are larger than the 1073 MB limit, so they were not added.')
     })
 
     test('exactly 20 names are all listed', () => {
         const names = Array.from({ length: 20 }, (_, i) => `f${i}.mp4`)
-        const text = language.assetFilesTooLargeForLimit(names, 1024)
+        const text = language.assetFilesTooLargeForLimit(names, 1073)
         expect(text).toContain('"f19.mp4" are larger')
         expect(text).not.toContain('more files')
     })
 
     test('25 names list the first 20 and count the other 5', () => {
         const names = Array.from({ length: 25 }, (_, i) => `f${i}.mp4`)
-        const text = language.assetFilesTooLargeForLimit(names, 1024)
-        expect(text).toBe(`${names.slice(0, 20).map((name) => `"${name}"`).join(', ')} and 5 more files are larger than the 1024 MB limit, so they were not added.`)
+        const text = language.assetFilesTooLargeForLimit(names, 1073)
+        expect(text).toBe(`${names.slice(0, 20).map((name) => `"${name}"`).join(', ')} and 5 more files are larger than the 1073 MB limit, so they were not added.`)
         expect(text).not.toContain('f20.mp4')
     })
 
     test('a name that contains quotes is shown as it is', () => {
-        expect(language.assetFilesTooLargeForLimit(['say "hi".png'], 1024)).toBe('"say "hi".png" is larger than the 1024 MB limit, so it was not added.')
+        expect(language.assetFilesTooLargeForLimit(['say "hi".png'], 1073)).toBe('"say "hi".png" is larger than the 1073 MB limit, so it was not added.')
     })
 })
 
 describe('assetTooLargeMessage', () => {
-    test('shows the limit as whole MB, rounded down', () => {
-        expect(assetTooLargeMessage(['a.mp4'], LIMIT)).toContain('the 1024 MB limit')
-        expect(assetTooLargeMessage(['a.mp4'], 200 * MIB + 5)).toContain('the 200 MB limit')
+    test('shows the limit as whole decimal MB, rounded down', () => {
+        expect(assetTooLargeMessage(['a.mp4'], LIMIT)).toContain('the 1073 MB limit')
+        expect(assetTooLargeMessage(['a.mp4'], 200 * MIB + 5)).toContain('the 209 MB limit')
     })
 })
 
@@ -96,7 +96,7 @@ describe('reportRefusedAssets', () => {
         reportRefusedAssets([named('a.mp4'), named('b.mp4'), named('c.mp4')], LIMIT)
 
         expect(h.alertError).toHaveBeenCalledTimes(1)
-        expect(h.alertError).toHaveBeenCalledWith('"a.mp4", "b.mp4" and "c.mp4" are larger than the 1024 MB limit, so they were not added.')
+        expect(h.alertError).toHaveBeenCalledWith('"a.mp4", "b.mp4" and "c.mp4" are larger than the 1073 MB limit, so they were not added.')
     })
 
     test('shows nothing when no file was refused', () => {
@@ -114,7 +114,7 @@ describe('warnRefusedAssets', () => {
         expect(warn).not.toHaveBeenCalled()
 
         warnRefusedAssets([named('a.mp4')], LIMIT)
-        expect(warn).toHaveBeenCalledWith('"a.mp4" is larger than the 1024 MB limit, so it was not added.')
+        expect(warn).toHaveBeenCalledWith('"a.mp4" is larger than the 1073 MB limit, so it was not added.')
         expect(h.alertError).not.toHaveBeenCalled()
     })
 })

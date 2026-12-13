@@ -519,7 +519,7 @@ describe('ShellComposer draft and actions', () => {
             await settled()
             done()
             expect(drafts.peek({ chaId: 'c', chatId: 'chat' }).fileInput).toEqual(['asset-id'])
-            expect(toasts.map((toast) => toast.text)).toEqual(['Not attached: big.mp4 (over 1024 MB).'])
+            expect(toasts.map((toast) => toast.text)).toEqual(['Not attached: big.mp4 (over 1073 MB).'])
         })
 
         test('a locked composer ignores the drop but still keeps the window from importing it', async () => {

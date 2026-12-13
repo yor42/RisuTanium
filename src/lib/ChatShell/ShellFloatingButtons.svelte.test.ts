@@ -8,7 +8,7 @@ vi.mock('../../ts/stores.svelte', () => {
     const chatPanelStore = $state([{ id: 'panel', pluginName: 'Plugin', html: '<b>Panel</b>' }])
     return { DBState, additionalFloatingActionButtons, chatPanelStore }
 })
-vi.mock('../../lang', () => ({ language: { chatShellJumpLatest: 'Jump to latest', chatShellNewCount: (count: number) => `${count} new`, iris: { open: 'Open Iris', assistantOpen: 'Open assistant' } } }))
+vi.mock('../../lang', () => ({ language: { chatShellJumpLatest: 'Jump to latest', chatShellNewCount: (count: number) => `${count} new`, chatShellJumpLatestWithNew: (jump: string, n: string) => `${jump}, ${n}`, iris: { open: 'Open Iris', assistantOpen: 'Open assistant' } } }))
 vi.mock('../Others/PluginDefinedIcon.svelte', () => ({ default: () => ({}) }))
 
 async function render(props: { visible: boolean, count: number, onclick: () => void, iris?: (() => void) | null, irisPersona?: 'iris' | 'plain', onheight?: (px: number) => void }) {

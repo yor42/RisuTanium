@@ -1,4 +1,4 @@
-import { formatByteLimit } from './formatByteLimit'
+import { formatByteLimit, limitInMegabytes } from './formatByteLimit'
 import type { ConfigRefusal, ScriptRefusal } from '../ts/process/utility/workspace/workspaceConfig'
 
 export const languageEnglish = {
@@ -46,6 +46,7 @@ export const languageEnglish = {
     classicChatUnavailable: 'This chat cannot be shown. Choose a character from the list.',
     chatShellJumpLatest: 'Jump to latest',
     chatShellNewCount: (count: number) => `${count} new`,
+    chatShellJumpLatestWithNew: (jump: string, newCount: string) => `${jump}, ${newCount}`,
     chatShellJumpSheet: 'Go to',
     chatShellJumpFirst: 'First message',
     chatShellJumpNewest: 'Newest message',
@@ -4778,9 +4779,9 @@ export const languageEnglish = {
         `Not restored: only one backup can be restored at a time. Open it again after the restore has finished.\n\n${names.join('\n')}`,
     backupFileChangedWhileReading: "The backup file changed while it was being read, so the restore stopped. Some images or cold-storage entries may already have been added or replaced. Your current database was not changed.",
     restoreOversizedAssetsConfirm: (count: number, names: string[], limitBytes: number) =>
-        `${count === 1 ? '1 asset file' : `${count} asset files`} in this backup ${count === 1 ? 'is' : 'are'} larger than the ${Math.floor(limitBytes / (1024 * 1024))} MB this server accepts for one asset, so ${count === 1 ? 'it cannot' : 'they cannot'} be restored here. A character that uses ${count === 1 ? 'it' : 'one of them'} will show it as missing. Continue without ${count === 1 ? 'it' : 'them'}?\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
+        `${count === 1 ? '1 asset file' : `${count} asset files`} in this backup ${count === 1 ? 'is' : 'are'} larger than the ${limitInMegabytes(limitBytes)} MB this server accepts for one asset, so ${count === 1 ? 'it cannot' : 'they cannot'} be restored here. A character that uses ${count === 1 ? 'it' : 'one of them'} will show it as missing. Continue without ${count === 1 ? 'it' : 'them'}?\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
     restoreAssetsSkippedTooLarge: (count: number, names: string[], limitBytes: number) =>
-        `The backup was restored, except for ${count} asset file(s) larger than the ${Math.floor(limitBytes / (1024 * 1024))} MB this server accepts for one asset. A character that uses one of them will show it as missing. Skipped:\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
+        `The backup was restored, except for ${count} asset file(s) larger than the ${limitInMegabytes(limitBytes)} MB this server accepts for one asset. A character that uses one of them will show it as missing. Skipped:\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
     restoreAssetRefusedTooLarge: (name: string) =>
         `The server, or a proxy in front of it, refused the asset "${name}" as too large, so the restore stopped. Some images or cold-storage entries may already have been added or replaced. Your current database was not changed.`,
     restoreAssetUploadStopped: (name: string) =>
@@ -4798,12 +4799,12 @@ export const languageEnglish = {
     restoreInlaysDeviceFull: (count: number, names: string[]) =>
         `The backup was restored, except for ${count === 1 ? '1 inlay' : `${count} inlays`} (chat images, video, audio or signatures) because the device storage is full. A chat that uses ${count === 1 ? 'it' : 'one of them'} will show it as missing. Free up space on this device and restore the backup again to bring ${count === 1 ? 'it' : 'them'} back. Skipped:\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
     restoreInlaysTooLarge: (count: number, names: string[], limitBytes: number) =>
-        `The backup was restored, except for ${count === 1 ? '1 inlay' : `${count} inlays`} (chat images, video, audio or signatures) larger than the ${Math.floor(limitBytes / (1024 * 1024))} MB this page can store. A chat that uses ${count === 1 ? 'it' : 'one of them'} will show it as missing. Skipped:\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
+        `The backup was restored, except for ${count === 1 ? '1 inlay' : `${count} inlays`} (chat images, video, audio or signatures) larger than the ${limitInMegabytes(limitBytes)} MB this page can store. A chat that uses ${count === 1 ? 'it' : 'one of them'} will show it as missing. Skipped:\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
     backupInlaysOldStoreUnlisted: "The old inlay store of this browser could not be read, so inlays that only it holds are not in the backup.",
     restoreOversizedInlaysConfirm: (count: number, names: string[], limitBytes: number) =>
-        `${count === 1 ? '1 inlay' : `${count} inlays`} (chat images, video, audio or signatures) in this backup ${count === 1 ? 'is' : 'are'} larger than the ${Math.floor(limitBytes / (1024 * 1024))} MB this server accepts for one inlay, so ${count === 1 ? 'it cannot' : 'they cannot'} be restored here. A chat that uses ${count === 1 ? 'it' : 'one of them'} will show it as missing. Continue without ${count === 1 ? 'it' : 'them'}?\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
+        `${count === 1 ? '1 inlay' : `${count} inlays`} (chat images, video, audio or signatures) in this backup ${count === 1 ? 'is' : 'are'} larger than the ${limitInMegabytes(limitBytes)} MB this server accepts for one inlay, so ${count === 1 ? 'it cannot' : 'they cannot'} be restored here. A chat that uses ${count === 1 ? 'it' : 'one of them'} will show it as missing. Continue without ${count === 1 ? 'it' : 'them'}?\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
     restoreOversizedWithInlaysConfirm: (assetCount: number, assetNames: string[], inlayCount: number, inlayNames: string[], limitBytes: number) =>
-        `${assetCount === 1 ? '1 asset file' : `${assetCount} asset files`} and ${inlayCount === 1 ? '1 inlay' : `${inlayCount} inlays`} (chat images, video, audio or signatures) in this backup ${assetCount + inlayCount === 1 ? 'is' : 'are'} larger than the ${Math.floor(limitBytes / (1024 * 1024))} MB this server accepts for one asset or inlay, so ${assetCount + inlayCount === 1 ? 'it cannot' : 'they cannot'} be restored here. A character or chat that uses ${assetCount + inlayCount === 1 ? 'it' : 'one of them'} will show it as missing. Continue without ${assetCount + inlayCount === 1 ? 'it' : 'them'}?\n\nAsset files:\n${assetNames.join('\n')}${assetCount > assetNames.length ? `\n...and ${assetCount - assetNames.length} more` : ''}\n\nInlays:\n${inlayNames.join('\n')}${inlayCount > inlayNames.length ? `\n...and ${inlayCount - inlayNames.length} more` : ''}`,
+        `${assetCount === 1 ? '1 asset file' : `${assetCount} asset files`} and ${inlayCount === 1 ? '1 inlay' : `${inlayCount} inlays`} (chat images, video, audio or signatures) in this backup ${assetCount + inlayCount === 1 ? 'is' : 'are'} larger than the ${limitInMegabytes(limitBytes)} MB this server accepts for one asset or inlay, so ${assetCount + inlayCount === 1 ? 'it cannot' : 'they cannot'} be restored here. A character or chat that uses ${assetCount + inlayCount === 1 ? 'it' : 'one of them'} will show it as missing. Continue without ${assetCount + inlayCount === 1 ? 'it' : 'them'}?\n\nAsset files:\n${assetNames.join('\n')}${assetCount > assetNames.length ? `\n...and ${assetCount - assetNames.length} more` : ''}\n\nInlays:\n${inlayNames.join('\n')}${inlayCount > inlayNames.length ? `\n...and ${inlayCount - inlayNames.length} more` : ''}`,
     backupFailedFileDeleted: (asset: string | null) =>
         `${asset === null ? 'The backup failed.' : `The backup stopped because ${asset} changed or could not be read while it was being saved.`} The backup file was incomplete, so it was deleted. Run the backup again.`,
     backupFailedFileKept: (asset: string | null) =>
@@ -5492,31 +5493,31 @@ export const languageEnglish = {
     backupAndFiles: "Backup & Files",
     cardFileIncomplete: "This card file is incomplete or damaged, so it was not imported.",
     cardFileUnsafeLayout: "This file stores some of its contents in a way this app cannot read safely, so nothing was imported from it. Re-save it as a zip with another tool and try again.",
-    cardFileEntryTooLarge: (fileName: string, limitMiB: number) =>
-        `The file "${fileName}" inside this card is larger than the ${limitMiB} MB limit, so the card was not imported.`,
+    cardFileEntryTooLarge: (fileName: string, limitMB: number) =>
+        `The file "${fileName}" inside this card is larger than the ${limitMB} MB limit, so the card was not imported.`,
     cardFileChanged: "The card file changed or could not be read while it was being imported, so it was not imported. Try importing it again.",
     byafUnsupportedVersion: "This Backyard archive uses a format version this app cannot read, so it was not imported.",
     byafSeveralCharacters: "This Backyard archive holds more than one character, which this app cannot import, so it was not imported.",
-    cardImageTooLarge: (limitMiB: number) =>
-        `The image of this card is larger than the ${limitMiB} MB limit, so the card was not imported.`,
-    assetFilesTooLargeForLimit: (fileNames: string[], limitMiB: number) => {
+    cardImageTooLarge: (limitMB: number) =>
+        `The image of this card is larger than the ${limitMB} MB limit, so the card was not imported.`,
+    assetFilesTooLargeForLimit: (fileNames: string[], limitMB: number) => {
         const quoted = fileNames.slice(0, 20).map((name) => `"${name}"`)
         const more = fileNames.length - quoted.length
         if (fileNames.length === 1) {
-            return `${quoted[0]} is larger than the ${limitMiB} MB limit, so it was not added.`
+            return `${quoted[0]} is larger than the ${limitMB} MB limit, so it was not added.`
         }
         const list = more > 0
             ? `${quoted.join(', ')} and ${more} more files`
             : `${quoted.slice(0, -1).join(', ')} and ${quoted[quoted.length - 1]}`
-        return `${list} are larger than the ${limitMiB} MB limit, so they were not added.`
+        return `${list} are larger than the ${limitMB} MB limit, so they were not added.`
     },
     assetSaveStorageFull: (fileName: string) =>
         `"${fileName}" could not be saved because your browser storage is full. Nothing was saved and your existing data is intact. Free up space (delete old chats, characters or backups) and try again.`,
     assetSaveDeviceStorageFull: (fileName: string) =>
         `"${fileName}" could not be saved because the device storage is full. Nothing was saved and your existing data is intact. Free up space on this device (for example, delete old chats, characters or backups, or other files) and try again.`,
     moduleFileIncomplete: "This module file is incomplete or damaged, so it was not imported.",
-    moduleAssetTooLarge: (assetName: string, limitMiB: number) =>
-        `The asset "${assetName}" in this module is larger than the ${limitMiB} MB limit, so the module was not imported.`,
+    moduleAssetTooLarge: (assetName: string, limitMB: number) =>
+        `The asset "${assetName}" in this module is larger than the ${limitMB} MB limit, so the module was not imported.`,
     moduleFileChanged: "The module file changed or could not be read during import, so it was not imported. Try importing it again.",
     importFilesNotImported: (notImported: number, total: number, details: string) => `Files not imported (${notImported} of ${total}):\n${details}`,
     importUnsupportedFile: "This file type cannot be imported.",

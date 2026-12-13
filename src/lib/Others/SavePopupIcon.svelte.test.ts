@@ -219,12 +219,12 @@ describe('SavePopupIcon -- the read-only page and the stop reasons of the block 
         expect(language.savingStoppedTooLargeBlockMessage('', NODE_BODY_LIMIT_BYTES, NODE_BODY_LIMIT_BYTES)).toContain('and part of your data is over that; the server did not say which part.')
     })
 
-    test('the too-large message names the part limit and the asset limit that apply, in MiB below 1 GiB and GiB from it', () => {
+    test('the too-large message names the part limit and the asset limit that apply, in MB below 1 GB and GB from it', () => {
         const withPieces = language.savingStoppedTooLargeBlockMessage('"Alice"', NODE_BODY_LIMIT_BYTES, NODE_ASSET_LIMIT_BYTES)
-        expect(withPieces).toBe('This tab has stopped saving. The self-hosted server accepts at most 100 MiB for one saved part of your data, such as a character, a chat or the settings (less if a proxy in front of the server sets a lower limit), and this part is over that: "Alice". Asset files (images, audio and video) have their own limit of 1 GiB each and are not the cause. Changes since the last successful save will be lost when you reload. Make that part smaller, for example by deleting chats or content from it.')
+        expect(withPieces).toBe('This tab has stopped saving. The self-hosted server accepts at most 104 MB for one saved part of your data, such as a character, a chat or the settings (less if a proxy in front of the server sets a lower limit), and this part is over that: "Alice". Asset files (images, audio and video) have their own limit of 1.07 GB each and are not the cause. Changes since the last successful save will be lost when you reload. Make that part smaller, for example by deleting chats or content from it.')
         const withoutPieces = language.savingStoppedTooLargeBlockMessage('"Alice"', NODE_BODY_LIMIT_BYTES, NODE_BODY_LIMIT_BYTES)
-        expect(withoutPieces).toContain('have their own limit of 100 MiB each')
-        expect(withoutPieces).not.toContain('GiB')
+        expect(withoutPieces).toContain('have their own limit of 104 MB each')
+        expect(withoutPieces).not.toContain("GB")
     })
 
     test('the snapshot-skipped notice advises exporting a .bin by the label the person sees', () => {

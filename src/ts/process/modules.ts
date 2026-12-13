@@ -1,5 +1,6 @@
 import { language } from "src/lang"
 import { downloadNotice } from "src/ts/exportNotice"
+import { limitInMegabytes } from "src/lang/formatByteLimit"
 import { fillLang } from "src/lang/fill"
 import { alertClear, alertConfirm, alertError, alertModuleSelect, alertNormal, alertStore, alertWait } from "../alert"
 import { getCurrentCharacter, getDatabase, setCurrentCharacter, setDatabase, type customscript, type loreBook, type triggerscript } from "../storage/database.svelte"
@@ -413,7 +414,7 @@ async function scanRisum(source: ImportSource): Promise<RisumScan> {
         const length = readU32(header, 1)
         if(length > limit){
             const name = module.assets?.[records.length]?.[0] || `#${records.length + 1}`
-            throw new ModuleRefusal(language.moduleAssetTooLarge(name, Math.round(limit / (1024 * 1024))))
+            throw new ModuleRefusal(language.moduleAssetTooLarge(name, limitInMegabytes(limit)))
         }
         const end = pos + RISUM_RECORD_HEADER_BYTES + length
         if(end > size){

@@ -1,4 +1,4 @@
-import { formatByteLimit } from './formatByteLimit'
+import { formatByteLimit, limitInMegabytes } from './formatByteLimit'
 
 export const languageChinese = {
     "chatShellBack": "返回",
@@ -45,6 +45,7 @@ export const languageChinese = {
     "classicChatUnavailable": "无法显示此聊天。请从列表中选择一个角色。",
     "chatShellJumpLatest": "跳到最新消息",
     "chatShellNewCount": (count: number) => `${count} 条新消息`,
+    "chatShellJumpLatestWithNew": (jump: string, newCount: string) => `${jump}，${newCount}`,
     "chatShellJumpSheet": "跳转到",
     "chatShellJumpFirst": "第一条消息",
     "chatShellJumpNewest": "最新消息",
@@ -4632,9 +4633,9 @@ export const languageChinese = {
         `未恢复：一次只能恢复一个备份。请在恢复完成后重新打开。\n\n${names.join('\n')}`,
     "backupFileChangedWhileReading": "备份文件在读取过程中发生了变化，因此恢复已停止。部分图片或冷存储条目可能已被添加或替换。当前数据库未被更改。",
     "restoreOversizedAssetsConfirm": (count: number, names: string[], limitBytes: number) =>
-        `此备份中有 ${count} 个资源文件超过了此服务器对单个资源文件可接受的 ${Math.floor(limitBytes / (1024 * 1024))} MB，因此无法在此处恢复。使用这些文件的角色会将其显示为缺失。是否在不包含它们的情况下继续？\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 个` : ''}`,
+        `此备份中有 ${count} 个资源文件超过了此服务器对单个资源文件可接受的 ${limitInMegabytes(limitBytes)} MB，因此无法在此处恢复。使用这些文件的角色会将其显示为缺失。是否在不包含它们的情况下继续？\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 个` : ''}`,
     "restoreAssetsSkippedTooLarge": (count: number, names: string[], limitBytes: number) =>
-        `备份已恢复，但有 ${count} 个资源文件超过了此服务器对单个资源文件可接受的 ${Math.floor(limitBytes / (1024 * 1024))} MB 而未能恢复。使用这些文件的角色会将其显示为缺失。已跳过的文件：\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 个` : ''}`,
+        `备份已恢复，但有 ${count} 个资源文件超过了此服务器对单个资源文件可接受的 ${limitInMegabytes(limitBytes)} MB 而未能恢复。使用这些文件的角色会将其显示为缺失。已跳过的文件：\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 个` : ''}`,
     "restoreAssetRefusedTooLarge": (name: string) =>
         `服务器或其前端的代理以资源文件“${name}”过大为由拒绝了它，因此恢复已停止。部分图片或冷存储条目可能已被添加或替换。当前数据库未被更改。`,
     "restoreAssetUploadStopped": (name: string) =>
@@ -4652,12 +4653,12 @@ export const languageChinese = {
     "restoreInlaysDeviceFull": (count: number, names: string[]) =>
         `备份已恢复，但有 ${count} 个内嵌文件（聊天图片、视频、音频或签名）因设备存储空间已满而未能恢复。使用这些文件的聊天会将其显示为缺失。请在此设备上释放空间后再次恢复该备份，即可找回这些文件。已跳过的文件：\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 个` : ''}`,
     "restoreInlaysTooLarge": (count: number, names: string[], limitBytes: number) =>
-        `备份已恢复，但有 ${count} 个内嵌文件（聊天图片、视频、音频或签名）超过了此页面可存储的 ${Math.floor(limitBytes / (1024 * 1024))} MB 而未能恢复。使用这些文件的聊天会将其显示为缺失。已跳过的文件：\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 个` : ''}`,
+        `备份已恢复，但有 ${count} 个内嵌文件（聊天图片、视频、音频或签名）超过了此页面可存储的 ${limitInMegabytes(limitBytes)} MB 而未能恢复。使用这些文件的聊天会将其显示为缺失。已跳过的文件：\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 个` : ''}`,
     "backupInlaysOldStoreUnlisted": "此浏览器的旧内嵌文件存储无法读取，因此仅存放在其中的内嵌文件未包含在备份中。",
     "restoreOversizedInlaysConfirm": (count: number, names: string[], limitBytes: number) =>
-        `此备份中有 ${count} 个内嵌文件（聊天图片、视频、音频或签名）超过了此服务器对单个内嵌文件可接受的 ${Math.floor(limitBytes / (1024 * 1024))} MB，因此无法在此处恢复。使用这些文件的聊天会将其显示为缺失。是否在不恢复它们的情况下继续？\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 个` : ''}`,
+        `此备份中有 ${count} 个内嵌文件（聊天图片、视频、音频或签名）超过了此服务器对单个内嵌文件可接受的 ${limitInMegabytes(limitBytes)} MB，因此无法在此处恢复。使用这些文件的聊天会将其显示为缺失。是否在不恢复它们的情况下继续？\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 个` : ''}`,
     "restoreOversizedWithInlaysConfirm": (assetCount: number, assetNames: string[], inlayCount: number, inlayNames: string[], limitBytes: number) =>
-        `此备份中有 ${assetCount} 个资源文件和 ${inlayCount} 个内嵌文件（聊天图片、视频、音频或签名）超过了此服务器对单个资源文件或内嵌文件可接受的 ${Math.floor(limitBytes / (1024 * 1024))} MB，因此无法在此处恢复。使用这些文件的角色或聊天会将其显示为缺失。是否在不恢复它们的情况下继续？\n\n资源文件：\n${assetNames.join('\n')}${assetCount > assetNames.length ? `\n...另有 ${assetCount - assetNames.length} 个` : ''}\n\n内嵌文件：\n${inlayNames.join('\n')}${inlayCount > inlayNames.length ? `\n...另有 ${inlayCount - inlayNames.length} 个` : ''}`,
+        `此备份中有 ${assetCount} 个资源文件和 ${inlayCount} 个内嵌文件（聊天图片、视频、音频或签名）超过了此服务器对单个资源文件或内嵌文件可接受的 ${limitInMegabytes(limitBytes)} MB，因此无法在此处恢复。使用这些文件的角色或聊天会将其显示为缺失。是否在不恢复它们的情况下继续？\n\n资源文件：\n${assetNames.join('\n')}${assetCount > assetNames.length ? `\n...另有 ${assetCount - assetNames.length} 个` : ''}\n\n内嵌文件：\n${inlayNames.join('\n')}${inlayCount > inlayNames.length ? `\n...另有 ${inlayCount - inlayNames.length} 个` : ''}`,
     "backupFailedFileDeleted": (asset: string | null) =>
         `${asset === null ? '备份失败。' : `备份已停止，因为 ${asset} 在保存过程中发生了变化或无法读取。`}备份文件不完整，因此已被删除。请重新运行备份。`,
     "backupFailedFileKept": (asset: string | null) =>
@@ -5342,27 +5343,27 @@ export const languageChinese = {
     "backupFileNotRecognized": "此文件不是此应用可恢复的备份（上游 RisuAI 的 .bin 或 RisuTanium 的 .rtb 备份），或者文件不完整。未恢复任何内容。您当前的数据没有更改。",
     "backupAndFiles": "备份 & 文件",
     "cardFileIncomplete": "此角色卡文件不完整或已损坏，因此未导入。",
-    "cardFileEntryTooLarge": (fileName: string, limitMiB: number) => `此角色卡内的文件“${fileName}”超过了 ${limitMiB} MB 的限制，因此该角色卡未导入。`,
+    "cardFileEntryTooLarge": (fileName: string, limitMB: number) => `此角色卡内的文件“${fileName}”超过了 ${limitMB} MB 的限制，因此该角色卡未导入。`,
     "cardFileChanged": "导入过程中角色卡文件发生了变化或无法读取，因此未导入。请重新导入。",
     "cardFileUnsafeLayout": "此文件以本应用无法安全读取的方式存储了部分内容，因此未导入任何内容。请使用其他工具将其重新保存为 zip 文件后再试。",
     "byafUnsupportedVersion": "此 Backyard 压缩包使用的格式版本本应用无法读取，因此未导入。",
     "byafSeveralCharacters": "此 Backyard 压缩包包含多个角色，本应用无法导入，因此未导入。",
-    "cardImageTooLarge": (limitMiB: number) => `此角色卡的图片超过了 ${limitMiB} MB 的限制，因此该角色卡未导入。`,
-    "assetFilesTooLargeForLimit": (fileNames: string[], limitMiB: number) => {
+    "cardImageTooLarge": (limitMB: number) => `此角色卡的图片超过了 ${limitMB} MB 的限制，因此该角色卡未导入。`,
+    "assetFilesTooLargeForLimit": (fileNames: string[], limitMB: number) => {
         const quoted = fileNames.slice(0, 20).map((name) => `“${name}”`)
         const more = fileNames.length - quoted.length
         if (fileNames.length === 1) {
-            return `${quoted[0]}超过了 ${limitMiB} MB 的限制，因此未添加。`
+            return `${quoted[0]}超过了 ${limitMB} MB 的限制，因此未添加。`
         }
         const list = more > 0
             ? `${quoted.join('、')}以及另外 ${more} 个文件`
             : `${quoted.slice(0, -1).join('、')}和${quoted[quoted.length - 1]}`
-        return `${list}超过了 ${limitMiB} MB 的限制，因此未添加。`
+        return `${list}超过了 ${limitMB} MB 的限制，因此未添加。`
     },
     "assetSaveStorageFull": (fileName: string) => `浏览器存储空间已满，无法保存“${fileName}”。未保存任何内容，您现有的数据完好无损。请释放空间（删除旧聊天、角色或备份）后重试。`,
     "assetSaveDeviceStorageFull": (fileName: string) => `设备存储空间已满，无法保存“${fileName}”。未保存任何内容，您现有的数据完好无损。请在此设备上释放空间（例如删除旧聊天、角色或备份，或其他文件）后重试。`,
     "moduleFileIncomplete": "此模块文件不完整或已损坏，因此未导入。",
-    "moduleAssetTooLarge": (assetName: string, limitMiB: number) => `此模块内的资源“${assetName}”超过了 ${limitMiB} MB 的限制，因此该模块未导入。`,
+    "moduleAssetTooLarge": (assetName: string, limitMB: number) => `此模块内的资源“${assetName}”超过了 ${limitMB} MB 的限制，因此该模块未导入。`,
     "moduleFileChanged": "导入过程中模块文件发生了变化或无法读取，因此未导入。请重新导入。",
     "importFilesNotImported": (notImported: number, total: number, details: string) => `未能导入的文件（${total} 个中的 ${notImported} 个）：\n${details}`,
     "importUnsupportedFile": "无法导入此文件类型。",

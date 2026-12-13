@@ -1,4 +1,4 @@
-import { formatByteLimit } from './formatByteLimit'
+import { formatByteLimit, limitInMegabytes } from './formatByteLimit'
 
 export const languageGerman = {
     "chatShellBack": "Zurück",
@@ -45,6 +45,7 @@ export const languageGerman = {
     "classicChatUnavailable": "Dieser Chat kann nicht angezeigt werden. Wähle einen Charakter aus der Liste.",
     "chatShellJumpLatest": "Zur neuesten Nachricht",
     "chatShellNewCount": (count: number) => `${count} neu`,
+    "chatShellJumpLatestWithNew": (jump: string, newCount: string) => `${jump}, ${newCount}`,
     "chatShellJumpSheet": "Gehe zu",
     "chatShellJumpFirst": "Erste Nachricht",
     "chatShellJumpNewest": "Neueste Nachricht",
@@ -4638,9 +4639,9 @@ export const languageGerman = {
         `Nicht wiederhergestellt: Es kann nur ein Backup auf einmal wiederhergestellt werden. Öffnen Sie es erneut, nachdem die Wiederherstellung abgeschlossen ist.\n\n${names.join('\n')}`,
     "backupFileChangedWhileReading": "Die Backup-Datei hat sich während des Lesens geändert, daher wurde die Wiederherstellung abgebrochen. Möglicherweise wurden bereits einige Bilder oder Kaltlager-Einträge hinzugefügt oder ersetzt. Ihre aktuelle Datenbank wurde nicht verändert.",
     "restoreOversizedAssetsConfirm": (count: number, names: string[], limitBytes: number) =>
-        `${count === 1 ? '1 Asset-Datei in diesem Backup ist' : `${count} Asset-Dateien in diesem Backup sind`} größer als die ${Math.floor(limitBytes / (1024 * 1024))} MB, die dieser Server für ein Asset akzeptiert, und ${count === 1 ? 'kann' : 'können'} daher hier nicht wiederhergestellt werden. Ein Charakter, der ${count === 1 ? 'sie' : 'eine davon'} verwendet, zeigt sie als fehlend an. Ohne ${count === 1 ? 'diese Datei' : 'diese Dateien'} fortfahren?\n\n${names.join('\n')}${count > names.length ? `\n...und ${count - names.length} weitere` : ''}`,
+        `${count === 1 ? '1 Asset-Datei in diesem Backup ist' : `${count} Asset-Dateien in diesem Backup sind`} größer als die ${limitInMegabytes(limitBytes)} MB, die dieser Server für ein Asset akzeptiert, und ${count === 1 ? 'kann' : 'können'} daher hier nicht wiederhergestellt werden. Ein Charakter, der ${count === 1 ? 'sie' : 'eine davon'} verwendet, zeigt sie als fehlend an. Ohne ${count === 1 ? 'diese Datei' : 'diese Dateien'} fortfahren?\n\n${names.join('\n')}${count > names.length ? `\n...und ${count - names.length} weitere` : ''}`,
     "restoreAssetsSkippedTooLarge": (count: number, names: string[], limitBytes: number) =>
-        `Das Backup wurde wiederhergestellt, mit Ausnahme von ${count} Asset-Datei(en), die größer sind als die ${Math.floor(limitBytes / (1024 * 1024))} MB, die dieser Server für ein Asset akzeptiert. Ein Charakter, der eine davon verwendet, zeigt sie als fehlend an. Übersprungen:\n\n${names.join('\n')}${count > names.length ? `\n...und ${count - names.length} weitere` : ''}`,
+        `Das Backup wurde wiederhergestellt, mit Ausnahme von ${count} Asset-Datei(en), die größer sind als die ${limitInMegabytes(limitBytes)} MB, die dieser Server für ein Asset akzeptiert. Ein Charakter, der eine davon verwendet, zeigt sie als fehlend an. Übersprungen:\n\n${names.join('\n')}${count > names.length ? `\n...und ${count - names.length} weitere` : ''}`,
     "restoreAssetRefusedTooLarge": (name: string) =>
         `Der Server oder ein vorgeschalteter Proxy hat das Asset "${name}" als zu groß abgelehnt, daher wurde die Wiederherstellung abgebrochen. Möglicherweise wurden bereits einige Bilder oder Kaltlager-Einträge hinzugefügt oder ersetzt. Ihre aktuelle Datenbank wurde nicht verändert.`,
     "restoreAssetUploadStopped": (name: string) =>
@@ -4658,12 +4659,12 @@ export const languageGerman = {
     "restoreInlaysDeviceFull": (count: number, names: string[]) =>
         `Das Backup wurde wiederhergestellt, mit Ausnahme von ${count === 1 ? '1 Inlay' : `${count} Inlays`} (Chat-Bilder, Videos, Audio oder Signaturen), weil der Gerätespeicher voll ist. Ein Chat, der ${count === 1 ? 'es' : 'eines davon'} verwendet, zeigt es als fehlend an. Geben Sie Speicherplatz auf diesem Gerät frei und stellen Sie das Backup erneut wieder her, um ${count === 1 ? 'es' : 'sie'} zurückzuholen. Übersprungen:\n\n${names.join('\n')}${count > names.length ? `\n...und ${count - names.length} weitere` : ''}`,
     "restoreInlaysTooLarge": (count: number, names: string[], limitBytes: number) =>
-        `Das Backup wurde wiederhergestellt, mit Ausnahme von ${count === 1 ? '1 Inlay' : `${count} Inlays`} (Chat-Bilder, Videos, Audio oder Signaturen), ${count === 1 ? 'das größer ist' : 'die größer sind'} als die ${Math.floor(limitBytes / (1024 * 1024))} MB, die diese Seite speichern kann. Ein Chat, der ${count === 1 ? 'es' : 'eines davon'} verwendet, zeigt es als fehlend an. Übersprungen:\n\n${names.join('\n')}${count > names.length ? `\n...und ${count - names.length} weitere` : ''}`,
+        `Das Backup wurde wiederhergestellt, mit Ausnahme von ${count === 1 ? '1 Inlay' : `${count} Inlays`} (Chat-Bilder, Videos, Audio oder Signaturen), ${count === 1 ? 'das größer ist' : 'die größer sind'} als die ${limitInMegabytes(limitBytes)} MB, die diese Seite speichern kann. Ein Chat, der ${count === 1 ? 'es' : 'eines davon'} verwendet, zeigt es als fehlend an. Übersprungen:\n\n${names.join('\n')}${count > names.length ? `\n...und ${count - names.length} weitere` : ''}`,
     "backupInlaysOldStoreUnlisted": "Der alte Inlay-Speicher dieses Browsers konnte nicht gelesen werden, daher sind Inlays, die nur dort liegen, nicht im Backup enthalten.",
     "restoreOversizedInlaysConfirm": (count: number, names: string[], limitBytes: number) =>
-        `${count === 1 ? '1 Inlay' : `${count} Inlays`} (Chat-Bilder, Videos, Audio oder Signaturen) in diesem Backup ${count === 1 ? 'ist' : 'sind'} größer als die ${Math.floor(limitBytes / (1024 * 1024))} MB, die dieser Server für ein Inlay akzeptiert, und ${count === 1 ? 'kann' : 'können'} daher hier nicht wiederhergestellt werden. Ein Chat, der ${count === 1 ? 'es' : 'eines davon'} verwendet, zeigt es als fehlend an. Ohne ${count === 1 ? 'es' : 'sie'} fortfahren?\n\n${names.join('\n')}${count > names.length ? `\n...und ${count - names.length} weitere` : ''}`,
+        `${count === 1 ? '1 Inlay' : `${count} Inlays`} (Chat-Bilder, Videos, Audio oder Signaturen) in diesem Backup ${count === 1 ? 'ist' : 'sind'} größer als die ${limitInMegabytes(limitBytes)} MB, die dieser Server für ein Inlay akzeptiert, und ${count === 1 ? 'kann' : 'können'} daher hier nicht wiederhergestellt werden. Ein Chat, der ${count === 1 ? 'es' : 'eines davon'} verwendet, zeigt es als fehlend an. Ohne ${count === 1 ? 'es' : 'sie'} fortfahren?\n\n${names.join('\n')}${count > names.length ? `\n...und ${count - names.length} weitere` : ''}`,
     "restoreOversizedWithInlaysConfirm": (assetCount: number, assetNames: string[], inlayCount: number, inlayNames: string[], limitBytes: number) =>
-        `${assetCount === 1 ? '1 Asset-Datei' : `${assetCount} Asset-Dateien`} und ${inlayCount === 1 ? '1 Inlay' : `${inlayCount} Inlays`} (Chat-Bilder, Videos, Audio oder Signaturen) in diesem Backup ${assetCount + inlayCount === 1 ? 'ist' : 'sind'} größer als die ${Math.floor(limitBytes / (1024 * 1024))} MB, die dieser Server für ein Asset oder Inlay akzeptiert, und ${assetCount + inlayCount === 1 ? 'kann' : 'können'} daher hier nicht wiederhergestellt werden. Ein Charakter oder Chat, der ${assetCount + inlayCount === 1 ? 'es' : 'eines davon'} verwendet, zeigt es als fehlend an. Ohne ${assetCount + inlayCount === 1 ? 'es' : 'sie'} fortfahren?\n\nAsset-Dateien:\n${assetNames.join('\n')}${assetCount > assetNames.length ? `\n...und ${assetCount - assetNames.length} weitere` : ''}\n\nInlays:\n${inlayNames.join('\n')}${inlayCount > inlayNames.length ? `\n...und ${inlayCount - inlayNames.length} weitere` : ''}`,
+        `${assetCount === 1 ? '1 Asset-Datei' : `${assetCount} Asset-Dateien`} und ${inlayCount === 1 ? '1 Inlay' : `${inlayCount} Inlays`} (Chat-Bilder, Videos, Audio oder Signaturen) in diesem Backup ${assetCount + inlayCount === 1 ? 'ist' : 'sind'} größer als die ${limitInMegabytes(limitBytes)} MB, die dieser Server für ein Asset oder Inlay akzeptiert, und ${assetCount + inlayCount === 1 ? 'kann' : 'können'} daher hier nicht wiederhergestellt werden. Ein Charakter oder Chat, der ${assetCount + inlayCount === 1 ? 'es' : 'eines davon'} verwendet, zeigt es als fehlend an. Ohne ${assetCount + inlayCount === 1 ? 'es' : 'sie'} fortfahren?\n\nAsset-Dateien:\n${assetNames.join('\n')}${assetCount > assetNames.length ? `\n...und ${assetCount - assetNames.length} weitere` : ''}\n\nInlays:\n${inlayNames.join('\n')}${inlayCount > inlayNames.length ? `\n...und ${inlayCount - inlayNames.length} weitere` : ''}`,
     "backupFailedFileDeleted": (asset: string | null) =>
         `${asset === null ? 'Das Backup ist fehlgeschlagen.' : `Das Backup wurde abgebrochen, weil sich ${asset} während des Speicherns geändert hat oder nicht gelesen werden konnte.`} Die Backup-Datei war unvollständig und wurde daher gelöscht. Führen Sie das Backup erneut aus.`,
     "backupFailedFileKept": (asset: string | null) =>
@@ -5365,27 +5366,27 @@ export const languageGerman = {
     "backupFileNotRecognized": "Diese Datei ist kein Backup, das diese App wiederherstellen kann (ein .bin von Upstream-RisuAI oder ein .rtb-Backup von RisuTanium), oder sie ist abgeschnitten. Es wurde nichts wiederhergestellt. Ihre aktuellen Daten wurden nicht geändert.",
     "backupAndFiles": "Backup & Dateien",
     "cardFileIncomplete": "Diese Kartendatei ist unvollständig oder beschädigt und wurde daher nicht importiert.",
-    "cardFileEntryTooLarge": (fileName: string, limitMiB: number) => `Die Datei "${fileName}" in dieser Karte ist größer als das Limit von ${limitMiB} MB, daher wurde die Karte nicht importiert.`,
+    "cardFileEntryTooLarge": (fileName: string, limitMB: number) => `Die Datei "${fileName}" in dieser Karte ist größer als das Limit von ${limitMB} MB, daher wurde die Karte nicht importiert.`,
     "cardFileChanged": "Die Kartendatei wurde während des Imports geändert oder konnte nicht gelesen werden und wurde daher nicht importiert. Versuchen Sie, sie erneut zu importieren.",
     "cardFileUnsafeLayout": "Diese Datei speichert einen Teil ihres Inhalts auf eine Weise, die diese App nicht sicher lesen kann, daher wurde nichts daraus importiert. Speichern Sie sie mit einem anderen Programm erneut als ZIP-Datei und versuchen Sie es noch einmal.",
     "byafUnsupportedVersion": "Dieses Backyard-Archiv verwendet eine Formatversion, die diese App nicht lesen kann, und wurde daher nicht importiert.",
     "byafSeveralCharacters": "Dieses Backyard-Archiv enthält mehr als einen Charakter, was diese App nicht importieren kann, und wurde daher nicht importiert.",
-    "cardImageTooLarge": (limitMiB: number) => `Das Bild dieser Karte ist größer als das Limit von ${limitMiB} MB, daher wurde die Karte nicht importiert.`,
-    "assetFilesTooLargeForLimit": (fileNames: string[], limitMiB: number) => {
+    "cardImageTooLarge": (limitMB: number) => `Das Bild dieser Karte ist größer als das Limit von ${limitMB} MB, daher wurde die Karte nicht importiert.`,
+    "assetFilesTooLargeForLimit": (fileNames: string[], limitMB: number) => {
         const quoted = fileNames.slice(0, 20).map((name) => `"${name}"`)
         const more = fileNames.length - quoted.length
         if (fileNames.length === 1) {
-            return `${quoted[0]} ist größer als das Limit von ${limitMiB} MB und wurde daher nicht hinzugefügt.`
+            return `${quoted[0]} ist größer als das Limit von ${limitMB} MB und wurde daher nicht hinzugefügt.`
         }
         const list = more > 0
             ? `${quoted.join(', ')} und ${more} weitere Dateien`
             : `${quoted.slice(0, -1).join(', ')} und ${quoted[quoted.length - 1]}`
-        return `${list} sind größer als das Limit von ${limitMiB} MB und wurden daher nicht hinzugefügt.`
+        return `${list} sind größer als das Limit von ${limitMB} MB und wurden daher nicht hinzugefügt.`
     },
     "assetSaveStorageFull": (fileName: string) => `"${fileName}" konnte nicht gespeichert werden, weil der Browser-Speicher voll ist. Es wurde nichts gespeichert und Ihre vorhandenen Daten sind unversehrt. Geben Sie Speicherplatz frei (löschen Sie alte Chats, Charaktere oder Backups) und versuchen Sie es erneut.`,
     "assetSaveDeviceStorageFull": (fileName: string) => `"${fileName}" konnte nicht gespeichert werden, weil der Gerätespeicher voll ist. Es wurde nichts gespeichert und Ihre vorhandenen Daten sind unversehrt. Geben Sie Speicherplatz auf diesem Gerät frei (löschen Sie z. B. alte Chats, Charaktere oder Backups oder andere Dateien) und versuchen Sie es erneut.`,
     "moduleFileIncomplete": "Diese Moduldatei ist unvollständig oder beschädigt und wurde daher nicht importiert.",
-    "moduleAssetTooLarge": (assetName: string, limitMiB: number) => `Das Asset "${assetName}" in diesem Modul ist größer als das Limit von ${limitMiB} MB, daher wurde das Modul nicht importiert.`,
+    "moduleAssetTooLarge": (assetName: string, limitMB: number) => `Das Asset "${assetName}" in diesem Modul ist größer als das Limit von ${limitMB} MB, daher wurde das Modul nicht importiert.`,
     "moduleFileChanged": "Die Moduldatei wurde während des Imports geändert oder konnte nicht gelesen werden und wurde daher nicht importiert. Versuchen Sie, sie erneut zu importieren.",
     "importFilesNotImported": (notImported: number, total: number, details: string) => `Nicht importierte Dateien (${notImported} von ${total}):\n${details}`,
     "importUnsupportedFile": "Dieser Dateityp kann nicht importiert werden.",

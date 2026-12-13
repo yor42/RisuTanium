@@ -8,6 +8,7 @@
 
 import { untrack } from 'svelte'
 import { language } from '../../../lang'
+import { limitInMegabytes } from '../../../lang/formatByteLimit'
 import { toastHost, type PlainToastInit } from '../../toast/toastHost.svelte'
 import type { FolderAwarePicker, ImportLanding, ZipExportRow, ZipLanding } from '../../../lib/Studio/assets/StudioAssetList.svelte'
 import { addRefusalNotice, badTypeNotice, emotionNameOf } from '../edit/studioToasts'
@@ -429,7 +430,7 @@ const defaultZipDeps: ZipDeps = {
     },
     async confirmLarge(bytes) {
         const { alertConfirm } = await import('../../alert')
-        return alertConfirm(language.studioZipLarge(Math.round(bytes / (1024 * 1024))))
+        return alertConfirm(language.studioZipLarge(limitInMegabytes(bytes)))
     },
     async askClash(count) {
         const { alertSelect } = await import('../../alert')
