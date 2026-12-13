@@ -50,11 +50,11 @@ describe('assetRowExt', () => {
 describe('assetSizeText', () => {
     test.each([
         [0, '0 B'],
-        [1023, '1023 B'],
-        [1024, '1.0 KB'],
+        [999, '999 B'],
+        [1000, '1 KB'],
         [1536, '1.5 KB'],
-        [5 * 1024 * 1024, '5.0 MB'],
-        [3 * 1024 * 1024 * 1024, '3.0 GB'],
+        [5 * 1024 * 1024, '5 MB'],
+        [3 * 1024 * 1024 * 1024, '3.2 GB'],
     ])('%d bytes read as %s', (bytes, text) => {
         expect(assetSizeText(bytes)).toBe(text)
     })

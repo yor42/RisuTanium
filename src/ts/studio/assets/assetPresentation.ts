@@ -2,6 +2,7 @@
 // later stages. The element named here is the one `assetListUse` turns into the kind of URL the row requests, so what a
 // row renders and what it asks the store for cannot drift apart.
 
+import { formatDecimalSize } from '../../../lang/formatByteLimit'
 import type { AssetListElement } from '../../storage/assetUrlGate'
 
 /** `thumb`: an image that always shows. `audio` and `video`: a type tile until Preview. `tile`: an icon and the extension. */
@@ -50,19 +51,9 @@ export function assetTagOf(name: string, shown: AssetShown): string | null {
     return null
 }
 
-/** A stored size as text: bytes below 1 KB, then one decimal of KB, MB or GB (1024-based units). */
+/** A stored size as text in decimal units, so a figure that says MB is a true megabyte count. */
 export function assetSizeText(bytes: number): string {
-    if (bytes < 1024) {
-        return `${bytes} B`
-    }
-    const units = ['KB', 'MB', 'GB']
-    let value = bytes / 1024
-    let unit = 0
-    while (value >= 1024 && unit < units.length - 1) {
-        value /= 1024
-        unit += 1
-    }
-    return `${value.toFixed(1)} ${units[unit]}`
+    return formatDecimalSize(bytes)
 }
 
 /** What the used-in count and its places are, supplied by the stage that scans the text. Absent: no count, no note. */

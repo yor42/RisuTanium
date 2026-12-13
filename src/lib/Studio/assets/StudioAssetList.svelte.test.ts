@@ -256,8 +256,8 @@ describe('what each kind of file shows', () => {
         expect(meta('n-mp3')).toBe('mp3')
         release()
         await settle()
-        expect(meta('n-png')).toBe('png · 2.0 KB')
-        expect(meta('n-mp3')).toBe('mp3 · 5.0 MB')
+        expect(meta('n-png')).toBe('png · 2 KB')
+        expect(meta('n-mp3')).toBe('mp3 · 5 MB')
         // A size the store could not give leaves the extension alone.
         expect(meta('n-css')).toBe('css')
     })

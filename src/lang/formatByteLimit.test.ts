@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { formatByteLimit, limitInMegabytes } from './formatByteLimit'
+import { formatByteLimit, formatDecimalSize, limitInMegabytes } from './formatByteLimit'
 import { languageEnglish as en } from './en'
 import { languageSpanish as es } from './es'
 import { languageVietnamese as vi } from './vi'
@@ -33,6 +33,24 @@ describe('joined-fragment glitches', () => {
         expect(label(en)).toBe('Jump to latest, 3 new')
         expect(label(cn)).toContain('，')
         expect(label(zhHant)).toContain('，')
-        expect(label(ja)).toContain('、')
+        expect(label(ja)).toContain(', ')
+        expect(label(ja)).not.toContain('、')
+    })
+})
+
+describe('formatDecimalSize', () => {
+    test.each([
+        [0, '0 B'],
+        [999, '999 B'],
+        [1000, '1 KB'],
+        [1536, '1.5 KB'],
+        [999_999, '999.9 KB'],
+        [1_000_000, '1 MB'],
+        [1_000_000_000, '1 GB'],
+        [5 * 1024 * 1024, '5 MB'],
+        [100 * 1024 * 1024, '104 MB'],
+        [3 * 1024 * 1024 * 1024, '3.2 GB'],
+    ])('%d bytes read as %s', (bytes, text) => {
+        expect(formatDecimalSize(bytes)).toBe(text)
     })
 })
