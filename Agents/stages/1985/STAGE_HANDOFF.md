@@ -67,3 +67,22 @@ Now: plan-v5.md is done (rtbn-design5, sha256 E6545699..., 53.5 KB). The Gate 1 
 - PC leg on the d12 KEEP files (rtbn-pc1, s4\pcleg\result.md sha256 6A403FAA...): PASS. verifyRtb, classifyRtb and the frozen old classifier (src/ts/drive/tests/rtb/oldReader/rtbClassify.ts) accept all four; sealed open works. Native vs page: 780 entries (714 a/*), same names/order/method/CRC/sizes/SHA-256 except manifest.json (createdAt and snapshot.id per run). The 1-byte sealed size gap is manifest.json deflating to 679 vs 680 B. The partial-file refusals for D6 come with the d367 run.
 - Maintainer decision 2026-12-13, "Hand it to lane A (Recommended)": the one lane A message must describe the save-dialog automation (Android guard pick+tap; desktop dlg.ps1) so lane A updates live-checks.md, whose SAF-picker line is stale.
 - P1/P2 desktop (rtbn-p12, exe 35242CE8, s4\p12\result.md sha256 A114187E...): wall minus dialog. P1 plain page 28503 (cold first export) / 9532 / 8782 ms, native 5491 / 5133 / 5391 ms. P2 sealed page 10059 / 9227 / 9921 ms, native 5717 / 5482 / 5954 ms. Slowest native beats fastest page in both: PASS (MC-11514). Native IPC: get_assets_batch 0, plugin:fs|write_file 0, rtb_native_put_raw 78, no errors. F3 (no non-raw fallback) did not occur in 6 native reps; it stays a known limitation that fails loudly with the file kept. Page sealed backend webcrypto. KEEP files in s4\p12. Deviation: the runner passed the synthetic password through a child-process environment variable; no artifact holds it (grep 0 hits).
+
+## S4 close (successor session, 2026-12-13, MC-11580 and MC-11581)
+
+- The previous session died at 14:37 (rc host restart). Its runners rtbn-d367 and rtbn-p34 were finished as partial and their outputs recovered. The orphaned desktop app was stopped, and the lease rtbn-n9c was renewed, then ended and released clean (baseline equal).
+- Commits: 30d3da0eb (Gate 2 F3: a not-raw put is resent as base64; tests/rtbNative.notRaw.test.ts, red 2 of 8 before the change) and e29d43e9c (all four RTB_NATIVE_ROUTE cells on).
+- Gate 2 delta rtbn-g2b (opus-reviewer): [EDITORIAL], %TEMP%\risu-rtbnative\g2b\verdict.md, sha256 B95487B5.... Reviewed diff 41BA6FE0; the final code differs only in the RTB_NATIVE_ROUTE JSDoc line, reworded per E2. E1 to E3 are known limitations, named below. E4 (the not-raw memory lasts per export, not per page) and E5 are optional and left as is.
+- Row results (raw reports in %TEMP%\risu-rtbnative\s4):
+  - D3 and D4 restore (d34b, E32EB1E9): PASS. 500 characters, and 714 of 714 asset SHA-256 equal to before, plain and sealed.
+  - D6 and D7 (d367 records): reload and force-stop mid-export. The next export completed each time, Android command counts show the job disposed, and the partials were refused (pc2).
+  - D6b (d6b, d6b2): UNMET in 5 device attempts. The copy finished before the reloaded page's rtb_native_boot stop, and the Rust test R12a covers the in-slice stop (MC-11581). Do not cite the earlier 400 ms figure.
+  - P3 (p34b, B8372D56): PASS, 714 of 714 on disk.
+  - P4 plain (p34b) and P4 sealed (p4s, 3B64A980): reloads mid-assets. The next export went native with no refusal (sealed: begin 1, open_path 1, put_raw 78, assets 5, finish 1, get_assets_batch 0).
+  - P4b: the desktop copy of the large entry takes 0.11 s, faster than the reload reaches boot.
+  - pc3: 7 of 8 partials refused. P4a-partial.rtb is a complete valid archive, from a reload that landed during finish.
+- Known limitations: D6b unmet (above); macOS and Linux desktop unmeasured, on the Windows measurement (MC-11580); the Gate 1 F4 wording on A1 (0 get_assets_batch holds without name-problem keys).
+- Save-dialog automation used in S4 (for lane A's live-checks.md update):
+  - Android: adbg guard pick --id android:id/button1 on the SAF save sheet, then a tap at the matched bounds. This worked in 6 of 8 d12 reps. In d2-r3 and d2-r4 the pick was refused ("no save-screen filename field"), yet the export still saved, probably because the picker remembered the location.
+  - Desktop: s4\p0\run\dlg.ps1 sets the file name with WM_SETTEXT and presses Save with BM_CLICK on the #32770 dialog.
+- Next: PR #2000 ready for lane A's merge. No stage follows.
