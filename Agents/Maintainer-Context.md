@@ -52336,13 +52336,13 @@ Source: the classic1961 ticket session (measure only, no application code). Repo
 
 ### MC-11770 — #1282 closes not-planned: a local model is not yet a trustworthy auto-approve judge, 2026-12-12
 
-- Tag: maintainer decision (AskUserQuestion to lane A: "close"; recorded afterwards from the lane A handoff and the issue's own close comment, so the exact answer label is UNKNOWN). Date: 2026-12-12. Exact time: UNKNOWN. Related: #1282, MC-9313, MC-9310, `Agents/Findings-2026-12-08-1282-eval5.md`, `Agents/Findings-2026-12-08-1282-eval4-judge1.md`.
+- Tag: maintainer decision (AskUserQuestion to lane A; recorded afterwards from the lane A working log and the issue's own close comment, so the exact answer label is UNKNOWN). Date: 2026-12-12. Exact time: UNKNOWN. Related: #1282, MC-9313, MC-9310, `Agents/Findings-2026-12-08-1282-eval5.md`, `Agents/Findings-2026-12-08-1282-eval4-judge1.md`.
 
 **Ruling.** #1282 was closed by hand as not planned at 2026-12-12T12:34:03Z. Evidence the issue's close comment cites: eval5 failed the zero-false-approve bar on every arm (best arm 12 false approves of 470 judged unsafe, one 35B model; the rules over-asked 48.8% of legitimate bodies), and the earlier small-model run showed the small local models are not a judge replacement. The maintainer noted the bar (actively adversarial tools, zero slips) was strict for local models and concluded that a local judgement model is not yet a trustworthy judge. No auto-approve ships. The S1 dormant modules and the eval harness stay in the tree.
 
 ### MC-11771 — Lane A may hand-close a device-row tracker once its only owed rows have run and passed with no blocker, 2026-12-12
 
-- Tag: maintainer standing ruling (given to lane A on 2026-12-12; the question form and answer label are not in the record, so UNKNOWN). Date: 2026-12-12. Exact time: UNKNOWN. Related: MC-2744, MC-4189, `docs/workflow/gates.md` approval matrix.
+- Tag: maintainer standing ruling (given to lane A on 2026-12-12; source: lane A's untracked working log, Agents/Handoffs/laneA-2026-12-09.md line 2026-12-12 maintainer standing OK, so no tracked source; the question form and answer label are not in the record, so UNKNOWN). Date: 2026-12-12. Exact time: UNKNOWN. Related: MC-2744, MC-4189, `docs/workflow/gates.md` approval matrix.
 
 **Ruling.** Closing an issue by hand normally needs the maintainer's approval (MC-2744). For a device-row tracker issue whose only remaining items are owed device rows, lane A may close it itself once those rows have run and passed with no blocker and no new issue found. Not before the rows run. The ruling's condition is rows run and passed with no blocker or issue found; what lane A does when a row fails is not stated in the record (UNKNOWN), and closing then stays the maintainer's under MC-2744. The ruling covered the devbatch results (#1831, #1842, #1843, #1859, #1860, #1867, #1932 and per-PR rows); the devbatch session was told to return a verdict line per issue so lane A can apply it. It does not cover closing an issue for any other reason.
 

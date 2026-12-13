@@ -18,7 +18,7 @@ Method: copied `src/lang/*.ts` to a scratch directory outside the tree, rewrote 
 | Not on a class page: no main-table cell | 191 to 202 |
 | of those, not named as a code span in the backup, open-question, cross-screen or inventory pages | 79 to 88 |
 
-The last row collapses to **16 distinct paths** once names in the main table and the coverage pages are matched (list in section 3). The other roughly 175 are the paths the class pages dropped as "already judged or edited by #1996 to #2019": the page rule, and the main table, the backup, open-question and cross-screen pages name them. That explanation is by the pages' own stated rule; I did not re-derive each path's earlier judgment.
+The last row collapses to **16 distinct paths** once names in the main table and the coverage pages' code spans are matched (the nine es/vi memory-name paths below do appear in page prose, but not as a judged pair) (list in section 3). The other roughly 175 are the paths the class pages dropped as "already judged or edited by #1996 to #2019": the page rule, and the main table, the backup, open-question and cross-screen pages name them. That explanation is by the pages' own stated rule; I did not re-derive each path's earlier judgment.
 
 ## 2. What is still not covered
 
@@ -27,12 +27,12 @@ The last row collapses to **16 distinct paths** once names in the main table and
 | **E1 `errors.*` for de, es, vi.** No class page includes `errors.*`. #1998 judged E1 for ko, ja, cn and zh-Hant only. For de/es/vi the #1999 slice screened the whole table for leads (257, 363 and 381 candidates) and reviewed only those; the rest has structural coverage only. | 122 paths × 3 locales = 366 pairs | `ui-copy-coverage-inventory-european.md` "not screened (structural only)"; no `errors.*` row in any `-keys.md` | High |
 | **E1 retained cells with no per-key record** for cn and zh-Hant (the #1998 pass was reported PARTIAL and wrote no report); ko and ja carry only a generic KEEP reason. Treated as "read, kept", not call-site verified. | cn 110 + zh-Hant 113 retained pairs | `ui-copy-coverage-inventory-eastasian.md` E1 section | High (as documented) |
 | **E6 and E7 remainder.** None in the sense of class: E6 is 5,293 paths in the inventory, E6S judged 4,130 and E6L 988, E7 judged 134 of 142; the 175 and 8 paths left were dropped as already judged. | 175 + 8 paths | class pages' counts; section 1 | Medium: by arithmetic and the pages' rule, not per path |
-| **Seven paths with no recorded judgment in any coverage page** (section 3). | 7 paths × 7 locales | the flatten against the pages | Medium |
+| **Seven paths with no recorded judgment anywhere in docs/workflow/ui-copy*.md** (section 3). | 7 paths × 7 locales | the flatten against the pages | Medium |
 | **The first-pass "unlisted pairs"** the handoff said to review (no recorded context judgment) are the pairs the class passes now cover; the 19 `C` cells (companion edits, no judgment of their own) were dropped by the pages' "A/K/T/R/P/C already judged" rule. | 19 cells | main table counts: A 584, K 378, R 100, T 2, P 1, C 19, `-` 260 | Medium |
 
 Native review: only Korean is maintainer-reviewed (MC-11620); ko, and the six others, are not native-reviewed and no device check was run. The handoff's own "browser and native rendering, long labels, large fonts, TalkBack on device" list is still open for every locale.
 
-## 3. The 16 paths with no record in any coverage text
+## 3. The 16 paths with no per-pair record
 
 Seven in all seven locales: `backupSlashCommandsConfirm`, `cardFileEntryTooLarge`, `chatShellJumpLatestWithNew`, `getFullDatabaseConsent`, `restoreAssetsSkippedTooLarge`, `restoreInlaysTooLarge`, `utility.workspaces.archive.zip64`. Likely explanations from `git log -G` (medium to low): `cardFileEntryTooLarge` and `chatShellJumpLatestWithNew` were edited by #2003 (#2012, decimal MB), and the two `restore*TooLarge` strings by the MB passes #2012/#2018 (not confirmed per string); `backupSlashCommandsConfirm` was last changed by the slash S5 PR on 2026-12-06 and `getFullDatabaseConsent` and `utility.workspaces.archive.zip64` show no change since 2026-12-04, so they were most likely dropped by a rule and never read. These are the concrete candidates for a tail pass.
 
