@@ -151,9 +151,9 @@ describe('T12: an off cell makes no native call', () => {
         }
     })
 
-    test('the shipped table has every cell off', () => {
+    test('the shipped table has every measured cell on', () => {
         for (const platform of ['android', 'desktop'] as const) {
-            expect(RTB_NATIVE_ROUTE[platform]).toEqual({ plain: false, sealed: false })
+            expect(RTB_NATIVE_ROUTE[platform]).toEqual({ plain: true, sealed: true })
         }
     })
 

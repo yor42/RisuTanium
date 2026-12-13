@@ -5,8 +5,8 @@
  * crosses once, inside `prepareSeal`, and lives only in that job.
  *
  * Contracts the callers rely on:
- * - Every route cell is off in this build (`RTB_NATIVE_ROUTE`); a measurement build can force a platform with the stored
- *   knob. With every cell off and no knob no `rtb_native_*` command is ever invoked, boot included.
+ * - `RTB_NATIVE_ROUTE` decides per platform and mode; a measurement build can force a platform with the stored knob.
+ *   With a platform's cells off and no knob no `rtb_native_*` command is ever invoked there, boot included.
  * - A refusal from `begin` or from an opener (any reason) is a silent fall back to the page route. An unknown reply, a
  *   rejected invoke or a disagreement of any count at or after the open fails the export with the file kept: there is
  *   never a page-route write over an output the native job may own.
@@ -35,10 +35,10 @@ export type RtbNativePlatform = 'android' | 'desktop'
 export type RtbNativeMode = 'plain' | 'sealed'
 export type RtbNativeTable = Readonly<Record<RtbNativePlatform, Readonly<Record<RtbNativeMode, boolean>>>>
 
-/** A cell is on only when its rows measured the native route faster; every cell is off until its own flip commit. */
+/** A cell is on only when its rows measured the native route faster; one desktop cell covers every desktop OS. */
 export const RTB_NATIVE_ROUTE: RtbNativeTable = {
-    android: { plain: false, sealed: false },
-    desktop: { plain: false, sealed: false },
+    android: { plain: true, sealed: true },
+    desktop: { plain: true, sealed: true },
 }
 
 export type RtbNativeKnob = 'force-native' | 'force-page' | null
