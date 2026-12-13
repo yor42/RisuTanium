@@ -378,6 +378,8 @@ German: the file is dominantly Sie (heuristic word-marker count per line of de.t
 
 Not applied. Each needs a behavior or product answer, a decision that an English change would settle, or belongs to a class outside this round (the proposed text, where there is one, is in the key report).
 
+Follow-up (2026-12-13): after this page was written the maintainer approved some of the pending fixes; the rest stay reported only. `utility.history.deleteConfirm`, `utility.history.deleteAllConfirm`, `studioFieldRemovedQuotes`, `SwipeRegenerate`, `removePunctuationHypa`, `removeIncompleteResponse` are applied in [the follow-up page](ui-copy-coverage-b2.md). `slashConfirmRebuild`, `studioHistoryAlreadyUndone` were read against the call site there and stay as written. The rows below are the state of this page when it was written.
+
 | Key | Locale | Reason |
 |---|---|---|
 | `SwipeRegenerate` | cn | Settings label (class E6, not part of this round); it entered the class only through a letter sequence in its key. The proposed text is recorded in the key report for the E6 pass (Gate 2). |

@@ -607,6 +607,8 @@ German: the file is dominantly Sie (heuristic word-marker count per line of de.t
 
 Not applied. Each needs a behavior or product answer, a decision that an English change would settle, or belongs to a class outside this round (the proposed text, where there is one, is in the key report).
 
+Follow-up (2026-12-13): after this page was written the maintainer approved some of the pending fixes; the rest stay reported only. `replyNotificationsBlocked`, `vaultKeyTemporarilyUnavailableHint`, `studioBiasUnreadable`, `studioTgUnreadable`, `utility.hooks.refusal.bad-entry`, `utility.toolAudit.clearBlocked`, `store2Boot.blockedStanding`, `playground.canvasContextFailed`, `inlayErrorResponse` are applied in [the follow-up page](ui-copy-coverage-b2.md). `othersUi.libraryUndoTrashRefused` was read against the call site there and stays as written. The rows below are the state of this page when it was written.
+
 | Key | Locale | Reason |
 |---|---|---|
 | `chatShellLoadFailed` | ko | Pair matches English, but shared key is wrong in the renderer-chunk confirm (SwitchFrame is correct); English or caller needs a separate key. |
