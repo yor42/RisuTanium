@@ -48,9 +48,26 @@ export interface DetectedLanguage {
     supported: boolean
 }
 
-/** The language the browser reports, reduced to its primary subtag as Welcome has always matched it. */
+const TRADITIONAL_CHINESE_REGIONS = ['tw', 'hk', 'mo']
+
+/**
+ * Welcome's app language for a Chinese browser tag: Traditional when the tag names the Hant script or a Traditional
+ * region (zh-TW, zh-HK, zh-MO), otherwise Simplified, which is what a bare zh, zh-CN, zh-SG and zh-Hans mean.
+ */
+function chineseLanguageOf(subtags: string[]): FirstRunLanguage {
+    const rest = subtags.slice(1).map((subtag) => subtag.toLowerCase())
+    return rest.includes('hant') || (!rest.includes('hans') && rest.some((subtag) => TRADITIONAL_CHINESE_REGIONS.includes(subtag)))
+        ? 'zh-Hant'
+        : 'cn'
+}
+
+/** The language the browser reports, matched on its primary subtag; a Chinese tag is mapped by script or region. */
 export function detectLanguage(browserLanguage: string): DetectedLanguage {
-    const primary = browserLanguage.split('-')[0]
+    const subtags = browserLanguage.split(/[-_]/)
+    const primary = subtags[0]
+    if (primary.toLowerCase() === 'zh') {
+        return { shown: chineseLanguageOf(subtags), supported: true }
+    }
     const match = FIRST_RUN_LANGUAGES.find((code) => code === primary)
     return match === undefined ? { shown: 'en', supported: false } : { shown: match, supported: true }
 }
