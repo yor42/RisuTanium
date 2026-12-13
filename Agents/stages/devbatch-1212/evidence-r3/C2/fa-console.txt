@@ -1,0 +1,5 @@
+adb.exe: error: listener 'tcp:6270' not found
+wifi_enabled=off associated=no validated=no
+pid=16111 hostSinceAm=417
+forward done hostSinceAm=569
+frames 14

@@ -1,0 +1,26 @@
+{
+  "lib485.bin": {
+    "bytes": 26806050,
+    "sha256": "3145e7465f32365b9e2c5ed245818c2ef1fd70ec12ea1bf90338e24f60125842"
+  },
+  "lib505.bin": {
+    "bytes": 29594643,
+    "sha256": "f8b6101a4fa865465eb8a4f53416e766dd32c5706e1f6b5e37e93fb1fb785039"
+  },
+  "f2like.rtb": {
+    "bytes": 250907524,
+    "sha256": "a801be234587cd8c620d250c29fbdbe2f7f926ad40d5d0ec7c560a936c0f722a"
+  },
+  "big-unit.rtb": {
+    "bytes": 12856014,
+    "sha256": "8cb2e277b07e671a9d73008b114e647564dfe31838deda60b8a9b957fbf19bc8"
+  },
+  "big-settings.rtb": {
+    "bytes": 3669593,
+    "sha256": "4fcf1f7a264dceaf523fee932b36b8189e501a2eb24c075afd0523c459b91d60"
+  },
+  "assets20k.bin": {
+    "bytes": 11919985,
+    "sha256": "b2306a4a74916b881bc15f3b513c0849b9bba7bf9b8c2793795272abcccb366b"
+  }
+}

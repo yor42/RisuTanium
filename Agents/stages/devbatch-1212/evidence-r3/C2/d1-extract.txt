@@ -1,0 +1,54 @@
+## d1a-1  nowAtInstall=352
+marks: main-body-start=1071, app-mounted=1098, loadData-start=1098, main-body-end=1102, store2-boot-start=1209, store2-sessionOpen-start=1210, store2-sessionOpen-end=1359, store2-treeRead-start=1360, store2-treeRead-end=1443, store2-assemble-end=1503, store2-boot-end=1504, bootRepair-start=1508, setDatabase-body-end=1513, changeLanguage-end=1566, bootRepair-end=1573, setDatabase-start=1573, setDatabase-body-end=1574, changeLanguage-end=1574, setDatabase-end=1576, updateCheck-start=1583, updateCheck-end=1608, fullscreen-end=1609, pluginAsk-end=1644, loadPlugins-end=1712, storagePersist-end=1713, checkNewFormat-start=1713, checkNewFormat-end=1714, vault-wait-start=1750, loadedStore-set=1810, home-first-frame=2301, store2-previousOfTree-start=2302, store2-previousOfTree-end=2395, store2-previous-by-frame=2396, home-library-mount=2569
+paint: [["first-paint",620],["first-contentful-paint",620]]
+longtasks(start,dur): (764,77) (843,74) (934,179) (1430,154) (1810,442) (2301,94) (2569,185) (3516,56) (3599,175) (3809,122) (4719,68) (5361,96) (6300,94)
+loadedStore-set=1810 home-first-frame=2301
+longtasks starting within [ls-50, ls+800]: (1810,442) (2301,94) (2569,185)
+profile: samples=2716 durationMs=3342 (profile time 0 = profile start; page time offset = profileStartPage 462)
+self 'Oe': samples=1 total=1.5 ms; first/last profile-ms 3014/3014
+self 'se': samples=1 total=1.1 ms; first/last profile-ms 1340/1340
+top8 self: (idle) @:-1:-1=763.6 | (program) @:-1:-1=689.5 | (garbage collector) @:-1:-1=120.8 | block @assetHash-B6tapcF2.js:0:1074=71.7 | _e @index-CDNKZjNn.js:15:25104=59.2 | Yr @shared-OUzmyA1C.js:0:33472=52.8 | tt @lang-C-4PD54j.js:303:72015=51.0 | O @index-CDNKZjNn.js:16:29760=40.9
+
+## d1a-2  nowAtInstall=378
+marks: main-body-start=1073, app-mounted=1100, loadData-start=1101, main-body-end=1105, store2-boot-start=1230, store2-sessionOpen-start=1231, store2-sessionOpen-end=1396, store2-treeRead-start=1398, store2-treeRead-end=1483, store2-assemble-end=1542, store2-boot-end=1544, bootRepair-start=1548, setDatabase-body-end=1553, changeLanguage-end=1592, bootRepair-end=1599, setDatabase-start=1599, setDatabase-body-end=1600, changeLanguage-end=1600, setDatabase-end=1602, updateCheck-start=1608, updateCheck-end=1662, fullscreen-end=1662, pluginAsk-end=1693, loadPlugins-end=1763, storagePersist-end=1763, checkNewFormat-start=1763, checkNewFormat-end=1764, vault-wait-start=1795, loadedStore-set=1860, home-first-frame=2348, store2-previousOfTree-start=2348, store2-previousOfTree-end=2442, store2-previous-by-frame=2443, home-library-mount=2619
+paint: [["first-paint",620],["first-contentful-paint",620]]
+longtasks(start,dur): (731,83) (818,93) (942,173) (1349,51) (1470,139) (1860,438) (2347,95) (2618,183) (3550,56) (3637,171) (3842,83) (4323,110) (5249,57) (5967,101)
+loadedStore-set=1860 home-first-frame=2348
+longtasks starting within [ls-50, ls+800]: (1860,438) (2347,95) (2618,183)
+profile: samples=2852 durationMs=3465 (profile time 0 = profile start; page time offset = profileStartPage 433)
+self 'Oe': samples=0 total=0.0 ms; first/last profile-ms -
+self 'se': samples=0 total=0.0 ms; first/last profile-ms -
+top8 self: (program) @:-1:-1=851.4 | (idle) @:-1:-1=833.6 | (garbage collector) @:-1:-1=113.2 | block @assetHash-B6tapcF2.js:0:1074=63.0 | _e @index-CDNKZjNn.js:15:25104=58.9 | Yr @shared-OUzmyA1C.js:0:33472=51.8 | r @blockFrame-ClGkJaSs.js:0:403=42.0 | O @index-CDNKZjNn.js:16:29760=40.5
+
+## d1a-3  nowAtInstall=400
+marks: main-body-start=1050, app-mounted=1076, loadData-start=1078, main-body-end=1082, store2-boot-start=1199, store2-sessionOpen-start=1201, store2-sessionOpen-end=1351, store2-treeRead-start=1353, store2-treeRead-end=1438, store2-assemble-end=1499, store2-boot-end=1500, bootRepair-start=1504, setDatabase-body-end=1509, changeLanguage-end=1549, bootRepair-end=1556, setDatabase-start=1556, setDatabase-body-end=1558, changeLanguage-end=1558, setDatabase-end=1559, updateCheck-start=1566, updateCheck-end=1617, fullscreen-end=1618, pluginAsk-end=1653, loadPlugins-end=1716, storagePersist-end=1716, checkNewFormat-start=1716, checkNewFormat-end=1717, vault-wait-start=1747, loadedStore-set=1816, home-first-frame=2306, store2-previousOfTree-start=2306, store2-previousOfTree-end=2397, store2-previous-by-frame=2398, home-library-mount=2570
+paint: [["first-paint",624],["first-contentful-paint",624]]
+longtasks(start,dur): (96,68) (751,85) (838,65) (918,175) (1426,141) (1816,442) (2306,91) (2570,189) (3508,50) (3582,161) (3778,105) (4400,112) (5500,68) (6424,114)
+loadedStore-set=1816 home-first-frame=2306
+longtasks starting within [ls-50, ls+800]: (1816,442) (2306,91) (2570,189)
+profile: samples=2826 durationMs=3416 (profile time 0 = profile start; page time offset = profileStartPage 457)
+self 'Oe': samples=1 total=1.1 ms; first/last profile-ms 805/805
+self 'se': samples=0 total=0.0 ms; first/last profile-ms -
+top8 self: (program) @:-1:-1=838.5 | (idle) @:-1:-1=822.7 | (garbage collector) @:-1:-1=108.5 | block @assetHash-B6tapcF2.js:0:1074=69.6 | _e @index-CDNKZjNn.js:15:25104=58.0 | Yr @shared-OUzmyA1C.js:0:33472=57.5 | it @format-DSp6BWin.js:0:25781=43.6 | O @index-CDNKZjNn.js:16:29760=39.3
+
+## d1b-1  nowAtInstall=434
+marks: main-body-start=888, app-mounted=913, loadData-start=914, main-body-end=918, store2-boot-start=1017, store2-sessionOpen-start=1018, store2-sessionOpen-end=1170, store2-treeRead-start=1171, store2-treeRead-end=1250, store2-assemble-end=1307, store2-boot-end=1309, bootRepair-start=1312, setDatabase-body-end=1316, changeLanguage-end=1353, bootRepair-end=1360, setDatabase-start=1360, setDatabase-body-end=1361, changeLanguage-end=1361, setDatabase-end=1362, updateCheck-start=1368, updateCheck-end=1382, fullscreen-end=1383, pluginAsk-end=1394, loadPlugins-end=1404, storagePersist-end=1404, checkNewFormat-start=1405, checkNewFormat-end=1405, vault-wait-start=1432, loadedStore-set=1483, home-first-frame=1918, store2-previousOfTree-start=1919, store2-previousOfTree-end=2003, store2-previous-by-frame=2004, home-library-mount=2111
+paint: [["first-paint",632],["first-contentful-paint",632]]
+longtasks(start,dur): (664,265) (1238,131) (1483,390) (1918,85) (2110,171) (3107,51) (3193,168) (3390,95) (4546,51)
+loadedStore-set=1483 home-first-frame=1918
+longtasks starting within [ls-50, ls+800]: (1483,390) (1918,85) (2110,171)
+
+## d1b-2  nowAtInstall=478
+marks: main-body-start=885, app-mounted=915, loadData-start=916, main-body-end=921, store2-boot-start=1044, store2-sessionOpen-start=1045, store2-sessionOpen-end=1192, store2-treeRead-start=1193, store2-treeRead-end=1272, store2-assemble-end=1325, store2-boot-end=1327, bootRepair-start=1330, setDatabase-body-end=1334, changeLanguage-end=1372, bootRepair-end=1378, setDatabase-start=1378, setDatabase-body-end=1379, changeLanguage-end=1380, setDatabase-end=1381, updateCheck-start=1386, updateCheck-end=1401, fullscreen-end=1401, pluginAsk-end=1412, loadPlugins-end=1427, storagePersist-end=1427, checkNewFormat-start=1427, checkNewFormat-end=1427, vault-wait-start=1452, loadedStore-set=1502, home-first-frame=1939, store2-previousOfTree-start=1939, store2-previousOfTree-end=2022, store2-previous-by-frame=2022, home-library-mount=2179
+paint: [["first-paint",636],["first-contentful-paint",636]]
+longtasks(start,dur): (667,268) (1260,127) (1502,385) (1939,83) (2178,166) (3162,137) (3324,100)
+loadedStore-set=1502 home-first-frame=1939
+longtasks starting within [ls-50, ls+800]: (1502,385) (1939,83) (2178,166)
+
+## d1b-3  nowAtInstall=446
+marks: main-body-start=841, app-mounted=871, loadData-start=872, main-body-end=877, store2-boot-start=990, store2-sessionOpen-start=991, store2-sessionOpen-end=1148, store2-treeRead-start=1149, store2-treeRead-end=1238, store2-assemble-end=1292, store2-boot-end=1293, bootRepair-start=1297, setDatabase-body-end=1301, changeLanguage-end=1338, bootRepair-end=1344, setDatabase-start=1344, setDatabase-body-end=1345, changeLanguage-end=1346, setDatabase-end=1347, updateCheck-start=1352, updateCheck-end=1368, fullscreen-end=1368, pluginAsk-end=1375, loadPlugins-end=1389, storagePersist-end=1390, checkNewFormat-start=1390, checkNewFormat-end=1390, vault-wait-start=1418, loadedStore-set=1473, home-first-frame=1908, store2-previousOfTree-start=1908, store2-previousOfTree-end=1991, store2-previous-by-frame=1991, home-library-mount=2156
+paint: [["first-paint",608],["first-contentful-paint",608]]
+longtasks(start,dur): (626,266) (1226,127) (1472,389) (1907,83) (2156,171) (3093,51) (3179,148) (3351,109)
+loadedStore-set=1473 home-first-frame=1908
+longtasks starting within [ls-50, ls+800]: (1472,389) (1907,83) (2156,171)
+

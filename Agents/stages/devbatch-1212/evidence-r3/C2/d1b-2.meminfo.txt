@@ -1,0 +1,52 @@
+Applications Memory Usage (in Kilobytes):
+Uptime: 770780041 Realtime: 770780041
+
+** MEMINFO in pid 15509 [io.github.yor42.risutanium] **
+                   Pss  Private  Private  SwapPss     Heap     Heap     Heap
+                 Total    Dirty    Clean    Dirty     Size    Alloc     Free
+                ------   ------   ------   ------   ------   ------   ------
+  Native Heap    28350    28144       48       26    38776    36382     2393
+  Dalvik Heap     4904     4444      384       22     9343     3199     6144
+ Dalvik Other     2032     1576      404        0                           
+        Stack       52       52        0        0                           
+       Ashmem      344      184        0        0                           
+    Other dev       27        4       20        0                           
+     .so mmap    11149     1992     5404        1                           
+    .jar mmap     2426        0     1196        0                           
+    .apk mmap    52640     1344    31844        0                           
+    .ttf mmap      316        0      188        0                           
+    .dex mmap    10178       20     8876        0                           
+    .oat mmap      602        0      140        0                           
+    .art mmap     2279     1484      216       51                           
+   Other mmap     1568      352      556        0                           
+   EGL mtrack    28824    28824        0        0                           
+    GL mtrack    46691    46691        0        0                           
+      Unknown    15945    15908       16        0                           
+        TOTAL   208427   131019    49292      100    48119    39581     8537
+ 
+ App Summary
+                       Pss(KB)
+                        ------
+           Java Heap:     6144
+         Native Heap:    28144
+                Code:    51004
+               Stack:       52
+            Graphics:    75515
+       Private Other:    19452
+              System:    28116
+ 
+               TOTAL:   208427       TOTAL SWAP PSS:      100
+ 
+ Objects
+               Views:       10         ViewRootImpl:        1
+         AppContexts:        7           Activities:        1
+              Assets:       17        AssetManagers:        0
+       Local Binders:       54        Proxy Binders:       55
+       Parcel memory:       13         Parcel count:       55
+    Death Recipients:        6      OpenSSL Sockets:        0
+            WebViews:        1
+ 
+ SQL
+         MEMORY_USED:        0
+  PAGECACHE_OVERFLOW:        0          MALLOC_SIZE:        0
+ 

@@ -1,0 +1,27 @@
+d1a 1 temp before 32.5
+adb.exe: error: listener 'tcp:6270' not found
+net-status: wifi_enabled=off associated=no validated=no
+am start TotalTime=259 LaunchState=COLD (+488 ms)
+pid 14351 forward exit 0 (+820 ms from am call)
+ok {"nowAtInstall":352,"lt":13,"loaf":23,"landed":"RisuTanium RisuTanium Tasks Persona: Synthetic User Used for chats without one Manage in Settings › Personas Roleplay Hy","hash":""}
+attach exit 0 (+10345 ms)
+TOTAL PSS line: Total    Dirty    Clean    Dirty     Size    Alloc     Free
+d1a 1 temp after 32.5
+d1a 2 temp before 32.4
+adb.exe: error: listener 'tcp:6270' not found
+net-status: wifi_enabled=off associated=no validated=no
+am start TotalTime=206 LaunchState=COLD (+402 ms)
+pid 14642 forward exit 0 (+723 ms from am call)
+ok {"nowAtInstall":378,"lt":14,"loaf":20,"landed":"RisuTanium RisuTanium Tasks Persona: Synthetic User Used for chats without one Manage in Settings › Personas Roleplay Hy","hash":""}
+attach exit 0 (+9663 ms)
+TOTAL PSS line: Total    Dirty    Clean    Dirty     Size    Alloc     Free
+d1a 2 temp after 32.4
+d1a 3 temp before 32.4
+adb.exe: error: listener 'tcp:6270' not found
+net-status: wifi_enabled=off associated=no validated=no
+am start TotalTime=199 LaunchState=COLD (+386 ms)
+pid 14927 forward exit 0 (+714 ms from am call)
+ok {"nowAtInstall":400,"lt":14,"loaf":21,"landed":"RisuTanium RisuTanium Tasks Persona: Synthetic User Used for chats without one Manage in Settings › Personas Roleplay Hy","hash":""}
+attach exit 0 (+10037 ms)
+TOTAL PSS line: Total    Dirty    Clean    Dirty     Size    Alloc     Free
+d1a 3 temp after 32.4
