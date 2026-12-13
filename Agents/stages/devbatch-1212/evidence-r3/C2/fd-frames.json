@@ -1,0 +1,159 @@
+[
+ {
+  "connectHostMsSinceAm": 838
+ },
+ {
+  "n": 0,
+  "hostMsSinceAm": 838,
+  "shotDoneHost": 1311,
+  "now": 329,
+  "len": 33,
+  "txt": " Loading... Loading RisuTanium...",
+  "cards": 0,
+  "ch": null,
+  "file": "fd-f00.png"
+ },
+ {
+  "n": 1,
+  "hostMsSinceAm": 1311,
+  "shotDoneHost": 1822,
+  "now": 1003,
+  "len": 48,
+  "txt": "Opening storage RisuTanium Opening storage 1 / 7",
+  "cards": 0,
+  "ch": null,
+  "file": "fd-f01.png"
+ },
+ {
+  "n": 2,
+  "hostMsSinceAm": 1822,
+  "shotDoneHost": 2076,
+  "now": 1280,
+  "len": 52,
+  "txt": "Reading your save RisuTanium Reading your save 2 / 7",
+  "cards": 0,
+  "ch": null,
+  "file": "fd-f02.png"
+ },
+ {
+  "n": 3,
+  "hostMsSinceAm": 2076,
+  "shotDoneHost": 2312,
+  "now": 1508,
+  "len": 52,
+  "txt": "Reading your save RisuTanium Reading your save 2 / 7",
+  "cards": 0,
+  "ch": null,
+  "file": "fd-f03.png"
+ },
+ {
+  "n": 4,
+  "hostMsSinceAm": 2312,
+  "shotDoneHost": 2560,
+  "now": 1747,
+  "len": 52,
+  "txt": "Reading your save RisuTanium Reading your save 2 / 7",
+  "cards": 0,
+  "ch": null,
+  "file": "fd-f04.png"
+ },
+ {
+  "n": 5,
+  "hostMsSinceAm": 2560,
+  "shotDoneHost": 2784,
+  "now": 1991,
+  "len": 52,
+  "txt": "Reading your save RisuTanium Reading your save 2 / 7",
+  "cards": 0,
+  "ch": null,
+  "file": "fd-f05.png"
+ },
+ {
+  "n": 6,
+  "hostMsSinceAm": 2784,
+  "shotDoneHost": 3140,
+  "now": 2222,
+  "len": 52,
+  "txt": "Reading your save RisuTanium Reading your save 2 / 7",
+  "cards": 0,
+  "ch": null,
+  "file": "fd-f06.png"
+ },
+ {
+  "n": 7,
+  "hostMsSinceAm": 3140,
+  "shotDoneHost": 3385,
+  "now": 2570,
+  "len": 48,
+  "txt": "Loading plugins RisuTanium Loading plugins 6 / 7",
+  "cards": 0,
+  "ch": null,
+  "file": "fd-f07.png"
+ },
+ {
+  "n": 8,
+  "hostMsSinceAm": 3385,
+  "shotDoneHost": 4002,
+  "now": 2817,
+  "len": 52,
+  "txt": "Applying settings RisuTanium Applying settings 7 / 7",
+  "cards": 0,
+  "ch": null,
+  "file": "fd-f08.png"
+ },
+ {
+  "n": 9,
+  "hostMsSinceAm": 4002,
+  "shotDoneHost": 4268,
+  "now": 3436,
+  "len": 654,
+  "txt": "RisuTanium RisuTanium Tasks Roleplay Hybrid Utility Hybrid What are you working on? New Hybrid conversation To",
+  "cards": 14,
+  "ch": null,
+  "file": "fd-f09.png"
+ },
+ {
+  "n": 10,
+  "hostMsSinceAm": 4268,
+  "shotDoneHost": 4643,
+  "now": 3723,
+  "len": 654,
+  "txt": "RisuTanium RisuTanium Tasks Roleplay Hybrid Utility Hybrid What are you working on? New Hybrid conversation To",
+  "cards": 14,
+  "ch": null,
+  "file": "fd-f10.png"
+ },
+ {
+  "n": 11,
+  "hostMsSinceAm": 4643,
+  "shotDoneHost": 5046,
+  "now": 4074,
+  "len": 654,
+  "txt": "RisuTanium RisuTanium Tasks Roleplay Hybrid Utility Hybrid What are you working on? New Hybrid conversation To",
+  "cards": 14,
+  "ch": null,
+  "file": "fd-f11.png"
+ },
+ {
+  "n": 12,
+  "hostMsSinceAm": 5046,
+  "shotDoneHost": 5666,
+  "now": 4797,
+  "len": 654,
+  "txt": "RisuTanium RisuTanium Tasks Roleplay Hybrid Utility Hybrid What are you working on? New Hybrid conversation To",
+  "cards": 14,
+  "ch": null,
+  "file": "fd-f12.png"
+ },
+ {
+  "n": 13,
+  "hostMsSinceAm": 5666,
+  "shotDoneHost": 6091,
+  "now": 5097,
+  "len": 654,
+  "txt": "RisuTanium RisuTanium Tasks Roleplay Hybrid Utility Hybrid What are you working on? New Hybrid conversation To",
+  "cards": 14,
+  "ch": null,
+  "file": "fd-f13.png"
+ }
+]

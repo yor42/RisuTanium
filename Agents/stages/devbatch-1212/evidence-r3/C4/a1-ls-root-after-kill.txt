@@ -1,0 +1,17 @@
+total 112
+drwxrwx--x 2 u0_a479 u0_a479        4096 2026-12-13 11:51 app_textures
+drwx------ 3 u0_a479 u0_a479        4096 2026-12-13 11:51 app_webview
+drwx------ 2 u0_a479 u0_a479       32768 2026-12-13 11:54 assets
+drwxrws--x 3 u0_a479 u0_a479_cache  4096 2026-12-13 11:51 cache
+drwxrws--x 2 u0_a479 u0_a479_cache  4096 2026-12-13 11:51 code_cache
+drwx------ 2 u0_a479 u0_a479        4096 2026-12-13 11:52 consent
+drwx------ 2 u0_a479 u0_a479        4096 2026-12-13 11:51 database
+drwx------ 3 u0_a479 u0_a479        4096 2026-12-13 11:51 derived
+drwxrwx--x 2 u0_a479 u0_a479        4096 2026-12-13 11:51 files
+drwx------ 2 u0_a479 u0_a479        4096 2026-12-13 11:52 inlays
+drwxrwx--x 4 u0_a479 u0_a479        4096 2026-12-13 11:51 no_backup
+drwxrwx--x 2 u0_a479 u0_a479        4096 2026-12-13 11:51 shared_prefs
+drwx------ 2 u0_a479 u0_a479       24576 2026-12-13 11:53 store2
+-rw------- 1 u0_a479 u0_a479         578 2026-12-13 11:53 store2-commit
+-rw------- 1 u0_a479 u0_a479          26 2026-12-13 11:51 store2-owner
+-rw------- 1 u0_a479 u0_a479          57 2026-12-13 11:53 store2-sweep

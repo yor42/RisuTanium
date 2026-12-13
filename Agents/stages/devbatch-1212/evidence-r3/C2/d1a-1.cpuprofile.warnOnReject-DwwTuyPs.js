@@ -1,0 +1,1 @@
+performance.mark(`risu:mod:start:src/ts/warnOnReject.ts`);var e=new WeakMap;function t(t,n){if(!(n instanceof Promise))return n;let r=e.get(n);if(r)return r;let i=n.catch(e=>{throw e});return e.set(n,i),i}performance.measure(`risu:mod:src/ts/warnOnReject.ts`,`risu:mod:start:src/ts/warnOnReject.ts`);export{t};

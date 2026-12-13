@@ -1,0 +1,86 @@
+{
+  "schema": 1,
+  "checkId": "sign-install-release",
+  "commit": {
+    "head": "8acea431a821f98c8e07869cb43a4aacfd8a8b7b",
+    "dirty": false,
+    "branch": "claude/devbatch-1212-r3"
+  },
+  "build": {
+    "kind": "release",
+    "apkSha256": "2E6584044BECFB68F3D0DAE5C28F634448A49453F5C4B92AEE6AD61867F3A457",
+    "versionName": null
+  },
+  "device": {
+    "serial": "29f3cde9193f7ece",
+    "model": "SM-N960N",
+    "android": "10",
+    "webview": null,
+    "battery": {
+      "level": null,
+      "tempC": null,
+      "charging": null
+    },
+    "dataFreeKB": null
+  },
+  "data": {
+    "fixture": null,
+    "bytes": null,
+    "ceilingBytes": null
+  },
+  "startedAt": "2026-12-13T10:37:00.763+09:00",
+  "endedAt": "2026-12-13T10:37:34.710+09:00",
+  "durationSec": 33.95,
+  "capSec": 600,
+  "phases": [
+    {
+      "name": "adb",
+      "startedAt": "2026-12-13T10:37:01.570+09:00",
+      "endedAt": "2026-12-13T10:37:02.430+09:00",
+      "durationSec": 0.86,
+      "note": ""
+    },
+    {
+      "name": "sign",
+      "startedAt": "2026-12-13T10:37:02.441+09:00",
+      "endedAt": "2026-12-13T10:37:06.323+09:00",
+      "durationSec": 3.88,
+      "note": "test keystore kept"
+    },
+    {
+      "name": "verify-signature",
+      "startedAt": "2026-12-13T10:37:06.324+09:00",
+      "endedAt": "2026-12-13T10:37:07.787+09:00",
+      "durationSec": 1.46,
+      "note": ""
+    },
+    {
+      "name": "install",
+      "startedAt": "2026-12-13T10:37:07.809+09:00",
+      "endedAt": "2026-12-13T10:37:34.706+09:00",
+      "durationSec": 26.9,
+      "note": "rejected"
+    }
+  ],
+  "verdict": "fail",
+  "reason": "signature-mismatch: the installed package is signed with a different key; nothing was changed. Uninstalling wipes the app data and needs -AllowClear",
+  "evidence": {
+    "log": null,
+    "logcat": null,
+    "screenshots": [],
+    "phasesJson": null,
+    "consoleTxt": null
+  },
+  "snapshot": null,
+  "install": {
+    "apk": "C:\\Users\\yor42\\AppData\\Local\\Temp\\devbatch-1212\\build3\\measure3-unsigned.apk",
+    "resigned": true,
+    "testKeystore": "C:\\Users\\yor42\\AppData\\Local\\risu-test-signing\\test-release.p12",
+    "testKeyCreated": false,
+    "testKeySha256": "69c387cd7c3fbc161f5551228da6049d91ef044e347c972e1a84a38b69a29aaf",
+    "pmPath": null,
+    "runAs": null,
+    "debuggable": null,
+    "installOutput": "Performing Incremental Install\r\nPerforming Streamed Install adb.exe: failed to install C:\\Users\\yor42\\AppData\\Local\\Temp\\devbatch-1212\\runs\\C1\\install\\signed.apk: Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Package io.github.yor42.risutanium signatures do not match previously installed version; ignoring!]"
+  }
+}

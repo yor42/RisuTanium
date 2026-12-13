@@ -27,3 +27,15 @@
 - Tag: incident rule of the devbatch-1212 session. Date: 2026-12-13.
 
 **Rule.** A device-runner that copies an earlier harness greps it for `29f3cde9193f7ece` and the 627x port defaults and fixes its copy before the first call. B1 broke this (10 guard calls to a phone another session held; the findings list them). Briefs for later runs carry the check.
+
+### MC-11385 — device batch devbatch-1212 round 3 (2026-12-13): at-scale rows ran on a MEASURE build of main with synthetic regenerated fixtures; a maintainer-assisted Save needs an explicit "holding the phone" handshake, 2026-12-13
+
+- Tag: rule of the devbatch-1212 session. Date: 2026-12-13. Related: MC-11214, MC-7895.
+
+**Rule.** Rows with an Android Save dialog (M1, M2) ask the maintainer first and start only after the maintainer confirms they hold the phone; the runner waits up to 8 minutes per dialog and then presses Back and records NOT RUN-no-tap. The first M1 attempt ran without that handshake and no one tapped. Perf figures from the rows stay soft.
+
+### MC-11386 — device batch devbatch-1212 round 3 (2026-12-13): the `rtbRestoreCopiedKept` notice and the `save gunzip` note were not reached, not failed, 2026-12-13
+
+- Tag: observation of record. Date: 2026-12-13. Related: #276, #1634.
+
+**Observation.** The DV11 kill left the old profile intact and the tmp names were swept, but no kept/skipped notice appeared in 2 of 2 attempts; the S-D import flow never emitted `save gunzip`. Lane A decides whether another route is owed.
