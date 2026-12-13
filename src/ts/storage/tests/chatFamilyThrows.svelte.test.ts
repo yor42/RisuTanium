@@ -1,0 +1,579 @@
+import { flushSync } from 'svelte'
+import { writable } from 'svelte/store'
+import { afterEach, describe, expect, test, vi } from 'vitest'
+import type { Database } from '../database.svelte'
+import { registerDbChangeEffects } from '../dbChangeEffects.svelte'
+import type { toSaveType } from '../risuSave'
+
+// A throw inside a contained 6b effect (the active-chat effect, a character-field child, the chats shape, a slot's settle
+// child or any family effect) never reaches a flush, never leaves a chat untracked, and is reported once from a microtask.
+// The one uncontained throw is 6b-char's own front and mark.
+
+vi.mock(import('../../stores.svelte'), () => {
+    const state = $state({ db: {} as unknown as Database })
+    return {
+        DBState: state,
+        selectedCharID: writable(-1),
+    } as typeof import('../../stores.svelte')
+})
+
+import { DBState, selectedCharID } from '../../stores.svelte'
+
+//#region fixture
+
+type Obj = Record<string, any>
+
+class Marker {}
+
+function makeMessage(seed: string): Obj {
+    return { role: 'char', data: `data-${seed}`, time: 1 }
+}
+
+function altRecord(seed: string): Obj {
+    return { m: makeMessage(`alt-${seed}`), p: null, a: 1 }
+}
+
+// Every array chat the file builds carries an alternatives list, so the `alts` and `alt` effects exist.
+function makeChat(id: string, messageCount: number): Obj {
+    const message: Obj[] = []
+    for (let i = 0; i < messageCount; i++) {
+        message.push(makeMessage(`${id}-${i}`))
+    }
+    return { id, message, note: '', name: '', localLore: [], alt: [altRecord(id)] }
+}
+
+// Malformed data: `message` is one message object, not an array.
+function makeMalformedChat(id: string): Obj {
+    return { id, note: '', name: '', localLore: [], message: makeMessage(`${id}-pointer`) }
+}
+
+function makeSelected(chaId: string): Obj {
+    return {
+        chaId,
+        name: 'Selected',
+        type: 'character',
+        desc: 'original description',
+        notes: 'original notes',
+        chatPage: 2,
+        chats: [makeChat('chat-0', 2), makeChat('chat-1', 2), makeChat('chat-2', 3), makeChat('chat-3', 2), makeMalformedChat('chat-malformed')],
+        globalLore: [],
+        emotionImages: [],
+    }
+}
+
+function makeOther(chaId: string): Obj {
+    return { chaId, name: chaId, type: 'character', desc: 'd', notes: 'n', chatPage: 0, chats: [makeChat(`${chaId}-chat`, 2)], globalLore: [], emotionImages: [] }
+}
+
+function installFixture(selected: Obj = makeSelected('char-1')): void {
+    DBState.db = {
+        botPresetsId: 0,
+        botPresets: [],
+        modules: [],
+        loadouts: [],
+        plugins: [],
+        pluginCustomStorage: {},
+        characters: [makeOther('char-0'), selected, makeOther('char-2')],
+    } as unknown as Database
+    selectedCharID.set(1)
+}
+
+function selectedChar(): Obj {
+    return DBState.db.characters[1] as unknown as Obj
+}
+
+function chatsOf(): Obj[] {
+    return selectedChar().chats
+}
+
+function makeTracker(): toSaveType {
+    return { character: [], chat: [], botPreset: false, modules: false, loadouts: false, plugins: false, pluginCustomStorage: false }
+}
+
+//#endregion
+
+//#region harness
+
+// What `flushSync` threw, and what queued jobs threw, are two lists: a contained error must be in the second only.
+let flushErrors: unknown[] = []
+let laterReports: unknown[] = []
+let events: string[] = []
+let sites: string[] = []
+const realQueueMicrotask = globalThis.queueMicrotask
+let cleanup: (() => void) | undefined
+
+type Injector = { armed: boolean, countdown: number, fired: boolean }
+
+const markInjector: Injector = { armed: false, countdown: 0, fired: false }
+const frontInjector: Injector = { armed: false, countdown: 0, fired: false }
+let lastTag = ''
+let tracker: toSaveType
+let markCalls: boolean[] = []
+const gate = { armed: false }
+
+function captureReports(): void {
+    globalThis.queueMicrotask = (job) => realQueueMicrotask(() => {
+        try {
+            job()
+        } catch (error) {
+            laterReports.push(error)
+        }
+    })
+}
+
+function flushNoting(): void {
+    try {
+        flushSync()
+    } catch (error) {
+        flushErrors.push(error)
+    }
+}
+
+// Runs `op`, flushes, waits for the queued jobs, and returns what the step produced.
+async function step(op: () => void): Promise<{ flushErrors: unknown[], laterReports: unknown[], events: string[], sites: string[] }> {
+    flushErrors = []
+    laterReports = []
+    events = []
+    sites = []
+    op()
+    flushNoting()
+    await new Promise<void>((resolve) => setTimeout(resolve, 0))
+    return { flushErrors, laterReports, events, sites }
+}
+
+function armMark(n: number): void {
+    markInjector.armed = true
+    markInjector.countdown = n
+    markInjector.fired = false
+}
+
+function armFront(): void {
+    frontInjector.armed = true
+    frontInjector.countdown = 1
+    frontInjector.fired = false
+}
+
+function disarm(): void {
+    markInjector.armed = false
+    frontInjector.armed = false
+    gate.armed = false
+}
+
+function kindOf(tag: string): string {
+    return tag.split(':')[0]
+}
+
+// Mounts the registration over a fresh fixture. The injectors throw the real failures: the `markChanged` option throws on
+// its N-th call, and the tracker's character list throws from its own `unshift`.
+function mount(options: { armedAtMount?: boolean, selected?: Obj } = {}): void {
+    cleanup?.()
+    flushErrors = []
+    laterReports = []
+    events = []
+    sites = []
+    markCalls = []
+    markInjector.armed = false
+    frontInjector.armed = false
+    gate.armed = options.armedAtMount === true
+    installFixture(options.selected)
+    tracker = makeTracker()
+    const list: string[] = []
+    list.unshift = (...items: string[]): number => {
+        if (frontInjector.armed && --frontInjector.countdown === 0) {
+            frontInjector.armed = false
+            frontInjector.fired = true
+            sites.push(kindOf(lastTag))
+            throw new Error('inj')
+        }
+        return Array.prototype.unshift.apply(list, items)
+    }
+    tracker.character = list
+    cleanup = $effect.root(() => {
+        registerDbChangeEffects({
+            tracker,
+            markChanged: (markDirty) => {
+                events.push(markDirty ? 'M:t' : 'M:f')
+                markCalls.push(markDirty)
+                if (markInjector.armed && --markInjector.countdown === 0) {
+                    markInjector.armed = false
+                    markInjector.fired = true
+                    sites.push(kindOf(lastTag))
+                    throw new Error('inj')
+                }
+            },
+            onPartitionRun: (kind, index) => {
+                lastTag = index === undefined ? kind : `${kind}:${index}`
+                events.push(`P:${lastTag}`)
+            },
+        })
+    })
+    flushNoting()
+}
+
+afterEach(() => {
+    globalThis.queueMicrotask = realQueueMicrotask
+    cleanup?.()
+    cleanup = undefined
+    disarm()
+    selectedCharID.set(-1)
+})
+
+// An array chat is edited through `message[0].data` and counts `message` runs; the malformed chat is edited through
+// `message.data` and counts `chat` runs. Tracked is at least one such run and a `true` mark in that edit's flush.
+async function editRuns(chat: Obj): Promise<{ runs: number, marked: boolean, flushErrors: unknown[] }> {
+    const malformed = !Array.isArray(chat.message)
+    const result = await step(() => {
+        if (malformed) {
+            chat.message.data += '!'
+        } else {
+            chat.message[0].data += '!'
+        }
+    })
+    const prefix = malformed ? 'P:chat:' : 'P:message:'
+    return {
+        runs: result.events.filter((event) => event.startsWith(prefix)).length,
+        marked: result.events.includes('M:t'),
+        flushErrors: result.flushErrors,
+    }
+}
+
+async function expectTracked(chat: Obj): Promise<void> {
+    const edit = await editRuns(chat)
+    expect(edit.runs).toBeGreaterThanOrEqual(1)
+    expect(edit.marked).toBe(true)
+}
+
+async function expectUntracked(chat: Obj): Promise<void> {
+    expect((await editRuns(chat)).runs).toBe(0)
+}
+
+// Svelte appends the effect's name to the message of an error that reached a flush.
+function messagesOf(errors: unknown[]): string[] {
+    return errors.map((error) => (error as Error).message.split('\n')[0])
+}
+
+const CAP = 128
+
+//#endregion
+
+describe('containment of the chat-tracking tree', () => {
+    // Compatibility guard: the mount marks only `false`, with chats.
+    test('mount marks only false', () => {
+        mount()
+        expect(markCalls.length).toBeGreaterThan(0)
+        expect(markCalls.every((value) => value === false)).toBe(true)
+    })
+
+    const pushKinds = ['chats', 'chat', 'chatFields', 'alts', 'alt', 'messageChunks', 'messageChunk', 'message']
+
+    // Sweeps a throw at every markChanged call of a push flush. Every site of a push flush is a contained effect.
+    async function sweepPush(contained: boolean): Promise<void> {
+        const visited = new Set<string>()
+        let reached = 0
+        for (let n = 1; n <= CAP; n++) {
+            mount()
+            armMark(n)
+            const pushed = makeChat('pushed', 2)
+            const result = await step(() => { chatsOf().push(pushed) })
+            const fired = markInjector.fired
+            disarm()
+            if (!fired) {
+                reached = n
+                break
+            }
+            visited.add(result.sites[0])
+            if (contained) {
+                expect(result.flushErrors, `flush at N=${n}`).toEqual([])
+                expect(messagesOf(result.laterReports), `reports at N=${n}`).toEqual(['inj'])
+            }
+            await step(() => { chatsOf()[0] = makeChat('Z', 2) })
+            for (const chat of [chatsOf()[1], chatsOf()[2], chatsOf()[3], chatsOf()[4]]) {
+                await expectTracked(chat)
+            }
+            if (contained) {
+                await expectTracked(chatsOf()[5])
+            }
+        }
+        expect(reached, 'the sweep stopped before the cap').toBeGreaterThan(0)
+        for (const kind of pushKinds) {
+            expect(visited.has(kind), `site kind ${kind} visited`).toBe(true)
+        }
+    }
+
+    // Regression reproducer: a throw at the shape's mark (or at a first-run leaf mark) left every chat untracked.
+    test('a mark that throws anywhere in a push flush leaves every earlier chat tracked', async () => {
+        captureReports()
+        await sweepPush(false)
+    })
+
+    // Regression reproducer: the same sweep, with the new chat tracked, nothing thrown in the flush, one report.
+    test('a mark that throws anywhere in a push flush is reported once, outside the flush, and tracks the pushed chat', async () => {
+        captureReports()
+        await sweepPush(true)
+    })
+
+    // Regression reproducer: a replaced slot's family is rebuilt around a throwing mark.
+    test('a mark that throws anywhere in an in-place replacement flush leaves the new chat and every other chat tracked', async () => {
+        captureReports()
+        const visited = new Set<string>()
+        let reached = 0
+        for (let n = 1; n <= CAP; n++) {
+            mount()
+            const old = chatsOf()[1]
+            armMark(n)
+            const result = await step(() => { chatsOf()[1] = makeChat('X', 2) })
+            const fired = markInjector.fired
+            disarm()
+            if (!fired) {
+                reached = n
+                break
+            }
+            visited.add(result.sites[0])
+            expect(result.flushErrors, `flush at N=${n}`).toEqual([])
+            expect(messagesOf(result.laterReports), `reports at N=${n}`).toEqual(['inj'])
+            for (const chat of [chatsOf()[1], chatsOf()[0], chatsOf()[2], chatsOf()[3], chatsOf()[4]]) {
+                await expectTracked(chat)
+            }
+            await step(() => { selectedChar().extraKey = 1 })
+            await expectUntracked(old)
+        }
+        expect(reached, 'the sweep stopped before the cap').toBeGreaterThan(0)
+        for (const kind of ['chatSlot', 'chat', 'chatFields', 'alts', 'alt', 'messageChunks', 'messageChunk', 'message']) {
+            expect(visited.has(kind), `site kind ${kind} visited`).toBe(true)
+        }
+    })
+
+    // Regression reproducer: a key add re-runs 6b-char; every site but 6b-char's own mark is contained.
+    test('a mark that throws anywhere in a key-add flush leaves every chat tracked after the next write', async () => {
+        captureReports()
+        const visited = new Set<string>()
+        let reached = 0
+        for (let n = 1; n <= CAP; n++) {
+            mount()
+            armMark(n)
+            const result = await step(() => { selectedChar().customKey = 1 })
+            const fired = markInjector.fired
+            disarm()
+            if (!fired) {
+                reached = n
+                break
+            }
+            const site = result.sites[0]
+            visited.add(site)
+            if (site === 'char') {
+                expect(messagesOf(result.flushErrors), `flush at N=${n}`).toEqual(['inj'])
+            } else {
+                expect(result.flushErrors, `flush at N=${n}`).toEqual([])
+                expect(messagesOf(result.laterReports), `reports at N=${n}`).toEqual(['inj'])
+            }
+            await step(() => { DBState.db.loadouts = [{ name: 'poke' }] as unknown as Database['loadouts'] })
+            for (const chat of chatsOf()) {
+                await expectTracked(chat)
+            }
+        }
+        expect(reached, 'the sweep stopped before the cap').toBeGreaterThan(0)
+        for (const kind of ['char', 'field', 'chats', 'chat', 'chatFields', 'alts', 'alt', 'messageChunks', 'messageChunk', 'message']) {
+            expect(visited.has(kind), `site kind ${kind} visited`).toBe(true)
+        }
+    })
+
+    // Compatibility guard: 6b-char's own mark is not contained. A later write that traverses the registration root
+    // tracks the chats again, and an old chat of the earlier run runs nothing after a wholesale replacement.
+    test('a throw in 6b-char\'s own mark reaches the flush, and a later write restores tracking', async () => {
+        captureReports()
+        mount()
+        const old0 = chatsOf()[0]
+        armMark(1)
+        const first = await step(() => { selectedChar().firstKey = 1 })
+        disarm()
+        expect(first.sites).toEqual(['char'])
+        expect(messagesOf(first.flushErrors)).toEqual(['inj'])
+
+        await step(() => { DBState.db.loadouts = [{ name: 'poke' }] as unknown as Database['loadouts'] })
+        await expectTracked(chatsOf()[1])
+        await step(() => { selectedChar().secondKey = 2 })
+        await step(() => { selectedChar().chats = chatsOf().map((chat) => JSON.parse(JSON.stringify($state.snapshot(chat)))) })
+        await expectUntracked(old0)
+        await expectTracked(chatsOf()[0])
+    })
+
+    // Regression reproducer: the bomb is in chat 0's first message, defined after `data`.
+    test('a deep read that throws in a message leaf is reported once and the chat stays tracked', async () => {
+        captureReports()
+        const selected = makeSelected('char-1')
+        Object.defineProperty(selected.chats[0].message[0], 'bomb', {
+            enumerable: true,
+            configurable: true,
+            get() {
+                if (gate.armed) {
+                    throw new Error('deep read')
+                }
+                return 1
+            },
+        })
+        flushErrors = []
+        laterReports = []
+        gate.armed = true
+        mount({ armedAtMount: true, selected })
+        await new Promise<void>((resolve) => setTimeout(resolve, 0))
+        expect(flushErrors).toEqual([])
+        expect(messagesOf(laterReports)).toEqual(['deep read'])
+
+        disarm()
+        const edit = await step(() => { chatsOf()[0].message[0].data += '!' })
+        expect(edit.events.filter((event) => event.startsWith('P:message:')).length).toBe(1)
+        expect(edit.events).toContain('M:t')
+
+        gate.armed = true
+        const same = await step(() => {
+            chatsOf()[0].message[0].data += '?'
+            chatsOf()[3].message[1].data += '?'
+        })
+        expect(same.flushErrors).toEqual([])
+        expect(messagesOf(same.laterReports)).toEqual(['deep read'])
+        expect(same.events).toContain('M:t')
+        expect(same.events).toContain('P:message:1')
+    })
+
+    // Regression reproducer: a front call that throws in the slot's settle child.
+    test('a front call that throws in a slot settle child is reported once and the new chat stays tracked', async () => {
+        captureReports()
+        mount()
+        tracker.character.length = 0
+        armFront()
+        const result = await step(() => { chatsOf()[1] = makeChat('X', 2) })
+        disarm()
+        expect(frontInjector.fired).toBe(true)
+        expect(result.sites).toEqual(['chatSlot'])
+        expect(result.flushErrors).toEqual([])
+        expect(result.events).toContain('M:t')
+        expect(messagesOf(result.laterReports)).toEqual(['inj'])
+        await expectTracked(chatsOf()[1])
+    })
+
+    // Regression reproducer: 6b-front's mark, at the active index.
+    test('a mark that throws in the active-chat effect is reported once and the new active chat stays tracked', async () => {
+        captureReports()
+        mount()
+        armMark(1)
+        const result = await step(() => { chatsOf()[2] = makeChat('X', 2) })
+        disarm()
+        expect(result.sites).toEqual(['front'])
+        expect(result.flushErrors).toEqual([])
+        expect(messagesOf(result.laterReports)).toEqual(['inj'])
+        await expectTracked(chatsOf()[2])
+    })
+
+    // Regression reproducer: 6b-front's front call has its own `try`, so the active chat's pair is still recorded.
+    test('a front call that throws in the active-chat effect still records the active chat pair', async () => {
+        captureReports()
+        mount()
+        tracker.character.length = 0
+        armFront()
+        const result = await step(() => { chatsOf()[2] = makeChat('X', 2) })
+        disarm()
+        expect(result.sites).toEqual(['front'])
+        expect(result.flushErrors).toEqual([])
+        expect(messagesOf(result.laterReports)).toEqual(['inj'])
+        expect(tracker.chat[0]).toEqual(['char-1', 'X'])
+        expect(result.events).toContain('M:t')
+        await expectTracked(chatsOf()[2])
+    })
+
+    // Regression reproducer: the write itself makes a family leaf's deep read throw. That run is contained and still fronts
+    // the id and marks `true`, so the write is not lost.
+    test('a write that makes a family leaf read throw is fronted and marked by that run, and reported once', async () => {
+        captureReports()
+        mount()
+        tracker.character.length = 0
+        const bomb: Obj = {}
+        Object.defineProperty(bomb, 'x', {
+            enumerable: true,
+            configurable: true,
+            get() {
+                throw new Error('deep read')
+            },
+        })
+        const result = await step(() => { chatsOf()[0].message[0].extra = bomb })
+        expect(result.flushErrors).toEqual([])
+        expect(result.events).toEqual(['P:message:0', 'M:t'])
+        expect(tracker.character).toContain('char-1')
+        expect(messagesOf(result.laterReports)).toEqual(['deep read'])
+    })
+
+    // Regression reproducer: the active-chat effect's own body throws; its mark still runs in the same run.
+    test('an active-chat effect whose read throws still marks true in that run and is reported', async () => {
+        captureReports()
+        mount()
+        const replacement = makeChat('Y', 2)
+        Object.defineProperty(replacement, 'id', {
+            enumerable: true,
+            configurable: true,
+            get() {
+                throw new Error('front read')
+            },
+        })
+        const result = await step(() => { chatsOf()[2] = replacement })
+        expect(result.flushErrors).toEqual([])
+        const at = result.events.indexOf('P:front')
+        expect(at).toBeGreaterThanOrEqual(0)
+        const rest = result.events.slice(at + 1)
+        const next = rest.findIndex((event) => event.startsWith('P:'))
+        expect(next < 0 ? rest : rest.slice(0, next)).toEqual(['M:t'])
+        expect(result.laterReports.length).toBeGreaterThan(0)
+        expect(new Set(messagesOf(result.laterReports))).toEqual(new Set(['front read']))
+    })
+
+    // Regression reproducer: a character field whose deep read throws.
+    test('a character field whose read throws is reported once and the chats stay tracked', async () => {
+        captureReports()
+        mount()
+        const extra: Obj = { v: 1 }
+        Object.defineProperty(extra, 'bomb', {
+            enumerable: true,
+            configurable: true,
+            get() {
+                if (gate.armed) {
+                    throw new Error('deep read')
+                }
+                return 1
+            },
+        })
+        gate.armed = true
+        const added = await step(() => { selectedChar().extra = extra })
+        disarm()
+        expect(added.flushErrors).toEqual([])
+        expect(messagesOf(added.laterReports)).toEqual(['deep read'])
+        await expectTracked(chatsOf()[1])
+
+        const edit = await step(() => { selectedChar().extra.v = 2 })
+        expect(edit.events).toContain('P:field')
+        expect(edit.events).toContain('M:t')
+    })
+
+    // Regression reproducer: a message holding a class instance is read, never copied through structuredClone.
+    test('a message holding a class instance is never passed to structuredClone', () => {
+        const selected = makeSelected('char-1')
+        selected.chats = [0, 1, 2].map((c) => {
+            const chat = makeChat(`big-${c}`, 40)
+            for (const message of chat.message) {
+                message.marker = new Marker()
+            }
+            return chat
+        })
+        const original = globalThis.structuredClone
+        let markers = 0
+        globalThis.structuredClone = ((value: unknown, options?: StructuredSerializeOptions) => {
+            if (value instanceof Marker) {
+                markers++
+            }
+            return original(value, options)
+        }) as typeof structuredClone
+        try {
+            mount({ selected })
+        } finally {
+            globalThis.structuredClone = original
+        }
+        expect(markers).toBe(0)
+    })
+})

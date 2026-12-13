@@ -1939,7 +1939,7 @@ describe('registerDbChangeEffects — selected-character partition rebuild count
         return DBState.db.characters[1] as unknown as Record<string, any>
     }
 
-    type PartitionRun = { kind: 'front' | 'char' | 'field' | 'chats' | 'chat' | 'chatFields' | 'alts' | 'messageChunks' | 'messageChunk' | 'message' | 'alt'; index?: number }
+    type PartitionRun = { kind: 'front' | 'char' | 'field' | 'chats' | 'chatSlot' | 'chat' | 'chatFields' | 'alts' | 'messageChunks' | 'messageChunk' | 'message' | 'alt'; index?: number }
 
     function countKind(log: PartitionRun[], kind: PartitionRun['kind']): number {
         return log.filter((e) => e.kind === kind).length
@@ -2306,6 +2306,258 @@ describe('registerDbChangeEffects — selected-character partition rebuild count
         expect(countKind(log, 'chat')).toBe(0)
         expect(countKind(log, 'message')).toBe(0)
         expect(tracker.character[0]).toBe('char-1-renamed')
+    })
+
+    // Keyed chat families: a family belongs to a chat OBJECT, so a change of the chats length builds one family per
+    // inserted object and none for an object that only moved or was removed.
+    function chatsOf(): Record<string, any>[] {
+        return selectedChar().chats
+    }
+
+    function messageEditRuns(log: PartitionRun[], markChanged: ReturnType<typeof vi.fn>, chat: Record<string, any>): { runs: number, marked: boolean } {
+        log.length = 0
+        markChanged.mockClear()
+        const malformed = !Array.isArray(chat.message)
+        if (malformed) {
+            chat.message.data += '!'
+        } else {
+            chat.message[0].data += '!'
+        }
+        flushSync()
+        return {
+            runs: countKind(log, malformed ? 'chat' : 'message'),
+            marked: markChanged.mock.calls.some((call) => call[0] === true),
+        }
+    }
+
+    function expectTracked(log: PartitionRun[], markChanged: ReturnType<typeof vi.fn>, chat: Record<string, any>): void {
+        const edit = messageEditRuns(log, markChanged, chat)
+        expect(edit.runs).toBeGreaterThanOrEqual(1)
+        expect(edit.marked).toBe(true)
+    }
+
+    function expectUntracked(log: PartitionRun[], markChanged: ReturnType<typeof vi.fn>, chat: Record<string, any>): void {
+        expect(messageEditRuns(log, markChanged, chat).runs).toBe(0)
+    }
+
+    function markedTrue(markChanged: ReturnType<typeof vi.fn>): boolean {
+        return markChanged.mock.calls.some((call) => call[0] === true)
+    }
+
+    // Regression reproducer: a push rebuilt every chat's family.
+    test('a chat pushed builds exactly one family', () => {
+        const { log, markChanged } = setupWithLog()
+        chatsOf().push(makeChat('pushed', 2))
+        flushSync()
+
+        expect(countKind(log, 'chatFields')).toBe(1)
+        expect(markedTrue(markChanged)).toBe(true)
+        expectTracked(log, markChanged, chatsOf()[5])
+    })
+
+    // Regression reproducer.
+    test('a chat spliced in builds exactly one family, and later edits run once each', () => {
+        const { log, markChanged } = setupWithLog()
+        chatsOf().splice(2, 0, makeChat('inserted', 2))
+        flushSync()
+
+        expect(countKind(log, 'chatFields')).toBe(1)
+        expect(markedTrue(markChanged)).toBe(true)
+        for (const chat of [chatsOf()[0], chatsOf()[2], chatsOf()[3]]) {
+            const edit = messageEditRuns(log, markChanged, chat)
+            expect(edit.runs).toBe(1)
+            expect(edit.marked).toBe(true)
+        }
+    })
+
+    // Regression reproducer.
+    test('a chat spliced out builds no family and leaves every other chat tracked', () => {
+        const { log, markChanged } = setupWithLog()
+        const removed = chatsOf()[0]
+        chatsOf().splice(0, 1)
+        flushSync()
+
+        expect(countKind(log, 'chatFields')).toBe(0)
+        expect(markedTrue(markChanged)).toBe(true)
+        expect(messageEditRuns(log, markChanged, chatsOf()[0])).toEqual({ runs: 1, marked: true })
+        expect(messageEditRuns(log, markChanged, chatsOf()[chatsOf().length - 1])).toEqual({ runs: 1, marked: true })
+        expect(messageEditRuns(log, markChanged, removed).runs).toBe(0)
+    })
+
+    // Regression reproducer: one family per object, however many slots hold it.
+    test('a chat object pushed again is held by two slots and runs once per edit', () => {
+        const { log, markChanged } = setupWithLog()
+        chatsOf().push(chatsOf()[1])
+        flushSync()
+        expect(countKind(log, 'chatFields')).toBe(0)
+        expect(messageEditRuns(log, markChanged, chatsOf()[1])).toEqual({ runs: 1, marked: true })
+
+        chatsOf().unshift(chatsOf()[1])
+        log.length = 0
+        flushSync()
+        expect(countKind(log, 'chatFields')).toBe(0)
+    })
+
+    // Regression reproducer: an unshift of a new object builds one family and keeps every chat.
+    test('a chat unshifted builds exactly one family and keeps every chat tracked', () => {
+        const { log, markChanged } = setupWithLog()
+        chatsOf().unshift(makeChat('first', 2))
+        flushSync()
+
+        expect(countKind(log, 'chatFields')).toBe(1)
+        expect(markedTrue(markChanged)).toBe(true)
+        for (const chat of chatsOf()) {
+            expectTracked(log, markChanged, chat)
+        }
+    })
+
+    // Regression reproducer: a structural copy is a new object, so it builds a family.
+    test('a structural duplicate of a chat builds exactly one family', () => {
+        const { log, markChanged } = setupWithLog()
+        chatsOf().push(JSON.parse(JSON.stringify($state.snapshot(chatsOf()[1]))))
+        flushSync()
+
+        expect(countKind(log, 'chatFields')).toBe(1)
+        expectTracked(log, markChanged, chatsOf()[5])
+    })
+
+    // The slot settle child: a replaced slot marks `true` in the same drain, and the old object is no longer tracked.
+    test('a slot replaced in place settles once and stops tracking the old chat', () => {
+        const { log, markChanged } = setupWithLog()
+        const old = chatsOf()[1]
+        chatsOf()[1] = makeChat('X', 2)
+        flushSync()
+
+        expect(log.filter((e) => e.kind === 'chatSlot')).toEqual([{ kind: 'chatSlot', index: 1 }])
+        expect(markedTrue(markChanged)).toBe(true)
+        expectUntracked(log, markChanged, old)
+        expectTracked(log, markChanged, chatsOf()[1])
+    })
+
+    test('a slot emptied settles and stops tracking the old chat', () => {
+        const { log, markChanged } = setupWithLog()
+        const old = chatsOf()[1]
+        const slots = chatsOf() as unknown[]
+        slots[1] = undefined
+        flushSync()
+
+        expect(markedTrue(markChanged)).toBe(true)
+        expectUntracked(log, markChanged, old)
+    })
+
+    // Regression reproducer: a wholesale replacement with the same chat objects keeps every family.
+    test('the chats array replaced by the same chat objects builds no family and marks true', () => {
+        const { log, markChanged } = setupWithLog()
+        selectedChar().chats = [...chatsOf()]
+        flushSync()
+
+        expect(countKind(log, 'chatFields')).toBe(0)
+        expect(markedTrue(markChanged)).toBe(true)
+        for (const chat of chatsOf()) {
+            expectTracked(log, markChanged, chat)
+        }
+    })
+
+    test('the chats array replaced by structural copies tracks every new chat and no old one; a swap keeps every chat tracked', () => {
+        const { log, markChanged } = setupWithLog()
+        const old = chatsOf()[0]
+        selectedChar().chats = chatsOf().map((chat) => JSON.parse(JSON.stringify($state.snapshot(chat))))
+        flushSync()
+
+        expect(markedTrue(markChanged)).toBe(true)
+        expectUntracked(log, markChanged, old)
+        for (const chat of chatsOf()) {
+            expectTracked(log, markChanged, chat)
+        }
+
+        markChanged.mockClear()
+        const first = chatsOf()[0]
+        chatsOf()[0] = chatsOf()[1]
+        chatsOf()[1] = first
+        flushSync()
+        expect(markedTrue(markChanged)).toBe(true)
+        for (const chat of chatsOf()) {
+            expectTracked(log, markChanged, chat)
+        }
+    })
+
+    // Compatibility guard: a selection switch away leaves nothing running, and switching back tracks every chat.
+    test('a selection switch away and back tracks every chat again and runs nothing while away', () => {
+        const { log, markChanged } = setupWithLog()
+        const former = [...chatsOf()]
+        selectedCharID.set(0)
+        flushSync()
+        for (const chat of former) {
+            expectUntracked(log, markChanged, chat)
+        }
+        selectedCharID.set(1)
+        flushSync()
+        for (const chat of chatsOf()) {
+            expectTracked(log, markChanged, chat)
+        }
+    })
+
+    // Compatibility guard: a 6b-char re-run destroys the families of its run.
+    test('a key added re-runs the character and a later chats replacement leaves no old chat tracked', () => {
+        const { log, markChanged } = setupWithLog()
+        const old = chatsOf()[0]
+        selectedChar().customKey = 1
+        flushSync()
+        selectedChar().chats = chatsOf().map((chat) => JSON.parse(JSON.stringify($state.snapshot(chat))))
+        flushSync()
+
+        expectUntracked(log, markChanged, old)
+        expectTracked(log, markChanged, chatsOf()[0])
+    })
+
+    // Compatibility guard: teardown destroys every family and throws nothing.
+    test('cleanup destroys every family: later edits and a push run and mark nothing', () => {
+        const { log, markChanged } = setupWithLog()
+        expect(() => cleanup?.()).not.toThrow()
+        cleanup = undefined
+        log.length = 0
+        markChanged.mockClear()
+        for (const chat of chatsOf()) {
+            if (Array.isArray(chat.message)) {
+                chat.message[0].data += '!'
+            } else {
+                chat.message.data += '!'
+            }
+        }
+        chatsOf().push(makeChat('late', 1))
+        flushSync()
+        expect(log).toEqual([])
+        expect(markChanged).not.toHaveBeenCalled()
+    })
+
+    // The slot's mark follows the active-chat effect in a flush that runs both, and only a re-run of a slot marks.
+    test('a push marks once between the shape tag and the next tag; an in-place write settles before anything else', () => {
+        installFixture()
+        const events: string[] = []
+        const tracker = makeTracker()
+        cleanup = $effect.root(() => {
+            registerDbChangeEffects({
+                tracker,
+                markChanged: (markDirty) => { events.push(markDirty ? 'M:t' : 'M:f') },
+                onPartitionRun: (kind, index) => { events.push(index === undefined ? `P:${kind}` : `P:${kind}:${index}`) },
+            })
+        })
+        flushSync()
+
+        events.length = 0
+        chatsOf().push(makeChat('pushed', 2))
+        flushSync()
+        const shape = events.indexOf('P:chats')
+        expect(shape).toBeGreaterThanOrEqual(0)
+        const next = events.findIndex((event, i) => i > shape && event.startsWith('P:'))
+        expect(events.slice(shape + 1, next).filter((event) => event.startsWith('M:'))).toEqual(['M:t'])
+
+        events.length = 0
+        chatsOf()[1] = makeChat('X', 2)
+        flushSync()
+        expect(events[0]).toBe('P:chatSlot:1')
+        expect(events.indexOf('M:t')).toBeGreaterThan(0)
+        expect(events.slice(0, events.indexOf('M:t')).some((event) => event.startsWith('P:chat:'))).toBe(false)
     })
 })
 
@@ -3615,6 +3867,13 @@ describe('registerDbChangeEffects -- save evidence of the selected character', (
         ['a key added to the character', (c: EvidenceChar) => { (c as unknown as Record<string, unknown>).extra = 1 }],
         ['a pushed message', (c: EvidenceChar) => { c.chats[0].message.push({ role: 'char', data: 'new' }) }],
         ['a replaced chat', (c: EvidenceChar) => { c.chats[0] = { id: 'new', name: 'new', message: [] } }],
+        // Compatibility guards for the keyed chat families: a length change or a move records content like any re-run.
+        ['a pushed chat', (c: EvidenceChar) => { c.chats.push({ id: 'new', name: 'new', message: [] }) }],
+        ['an unshifted chat', (c: EvidenceChar) => { c.chats.unshift({ id: 'new', name: 'new', message: [] }) }],
+        ['a spliced-in chat', (c: EvidenceChar) => { c.chats.splice(1, 0, { id: 'new', name: 'new', message: [] }) }],
+        ['a spliced-out chat', (c: EvidenceChar) => { c.chats.splice(0, 1) }],
+        ['a chat pushed a second time', (c: EvidenceChar) => { c.chats.push(c.chats[1]) }],
+        ['two chats swapped', (c: EvidenceChar) => { const first = c.chats[0]; c.chats[0] = c.chats[1]; c.chats[1] = first }],
     ])('T13 %s records content', (_label, edit) => {
         const page = mount()
         edit(page.selected())

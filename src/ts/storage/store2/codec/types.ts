@@ -295,8 +295,16 @@ export interface SplitRecorder {
     /** The section the sink counts the next puts under. */
     section: SplitPutSection | null
     addMs(field: SplitMsField, ms: number): void
-    /** One unit put by the sink: the time spent framing the body and the time spent digesting the frame. */
-    splitUnitCost(encodeMs: number, digestMs: number): void
+    /**
+     * One unit put by the sink: the time spent framing the body and the time spent digesting the frame, and the framed
+     * byte length (the bytes digested; a chunk-memo hit frames and digests nothing, so it passes 0).
+     */
+    splitUnitCost(encodeMs: number, digestMs: number, framedBytes: number): void
+    /**
+     * One chunk put through the chunk memo: whether the memo answered it (a hit), whether a miss's `remember` refused
+     * the payload, the payload text length and the time a hit took. A put that bypasses the memo is not a chunk.
+     */
+    splitChunk(hit: boolean, refused: boolean, payloadChars: number, hitMs: number): void
     /** One module's turn, counted toward the module set. */
     splitModuleCount(): void
     /** One named character's synchronous block. */

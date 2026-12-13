@@ -177,6 +177,16 @@ export interface SavePassSplit {
     unitEncodeMs: number
     unitDigestMs: number
     puts: number
+    /**
+     * Bytes framed, which equal the bytes digested; covers the UnitSink puts of the plan window. Scoped rekey and
+     * previousOfTree hydration are not counted.
+     */
+    framedBytes: number
+    /**
+     * The chunk memo's answers for the chunks put through it: `chunks === hits + misses`, `refused` counts the misses the
+     * memo declined to remember, `payloadChars` is the payload text built, `hitMs` the time the hits took.
+     */
+    chunkMemo: { chunks: number, hits: number, misses: number, refused: number, payloadChars: number, hitMs: number }
     sections: Record<SplitPutSection, SplitSectionRecord>
     /** The sum of the top-level sections (scope, sink, list, front, modules, characters, carried, carriedUnits, finishTree, planTail). */
     syncMs: number
@@ -1103,6 +1113,8 @@ class SplitState implements SavePassSplitRecorder {
         characters: { puts: 0, unitEncodeMs: 0, unitDigestMs: 0 },
         finish: { puts: 0, unitEncodeMs: 0, unitDigestMs: 0 },
     }
+    private framedBytes = 0
+    private readonly chunkMemo = { chunks: 0, hits: 0, misses: 0, refused: 0, payloadChars: 0, hitMs: 0 }
     private moduleCount = 0
     private readonly characters: SplitCharacterRecord[] = []
     private charactersCount = 0
@@ -1129,13 +1141,35 @@ class SplitState implements SavePassSplitRecorder {
         }
     }
 
-    splitUnitCost(encodeMs: number, digestMs: number): void {
+    splitUnitCost(encodeMs: number, digestMs: number, framedBytes: number): void {
         try {
             if (this.section !== null) {
                 const bucket = this.sections[this.section]
                 bucket.puts++
                 bucket.unitEncodeMs += encodeMs
                 bucket.unitDigestMs += digestMs
+                this.framedBytes += framedBytes
+            }
+        } catch {
+            // A measurement failure never reaches the save.
+        }
+    }
+
+    splitChunk(hit: boolean, refused: boolean, payloadChars: number, hitMs: number): void {
+        try {
+            if (this.section !== null) {
+                const counts = this.chunkMemo
+                counts.chunks++
+                if (hit) {
+                    counts.hits++
+                    counts.hitMs += hitMs
+                } else {
+                    counts.misses++
+                    if (refused) {
+                        counts.refused++
+                    }
+                }
+                counts.payloadChars += payloadChars
             }
         } catch {
             // A measurement failure never reaches the save.
@@ -1227,6 +1261,8 @@ class SplitState implements SavePassSplitRecorder {
             unitEncodeMs: put.unitEncodeMs,
             unitDigestMs: put.unitDigestMs,
             puts: put.puts,
+            framedBytes: this.framedBytes,
+            chunkMemo: { ...this.chunkMemo },
             sections,
             syncMs: ms.splitScopeMs + ms.splitSinkMs + ms.splitListMs + ms.splitFrontMs + ms.splitModulesMs + this.charactersMs
                 + ms.splitCarriedMs + ms.splitCarriedUnitsMs + ms.splitFinishTreeMs + ms.splitPlanTailMs,

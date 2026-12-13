@@ -17,6 +17,7 @@ vi.mock('src/ts/process/memory/measureFlag', () => ({
 }))
 
 import { previousFrom } from '../../store2/codec'
+import { ChunkMemo } from '../../store2/codec/chunkMemo'
 import { encodeScoped } from '../../store2/codec/scoped'
 import type { EncodedTree } from '../../store2/codec'
 import { createSaveEncoder, type SaveEncoder, type SavePassRequest } from '../../store2/saveEncoder'
@@ -90,7 +91,7 @@ function handleOfModuleUnit(identity: string): string | null {
 }
 
 /** The fields of the record the exact comparison covers (the per-character list and the sections are compared apart). */
-type ComparedSplit = Omit<SavePassSplit, 'characters' | 'sections'>
+type ComparedSplit = Omit<SavePassSplit, 'characters' | 'sections' | 'framedBytes' | 'chunkMemo'>
 
 interface Expectation {
     puts: Record<Section, number>
@@ -98,7 +99,7 @@ interface Expectation {
 }
 
 function comparedOf(split: SavePassSplit): ComparedSplit {
-    const { characters: _characters, sections: _sections, ...rest } = split
+    const { characters: _characters, sections: _sections, framedBytes: _framedBytes, chunkMemo: _chunkMemo, ...rest } = split
     return rest
 }
 
@@ -243,6 +244,18 @@ describe('the split of a module tick', () => {
 
         expect(split.moduleCount).toBe((db.modules as unknown[]).length)
         expect(comparedOf(split)).toEqual(expected.split)
+        // Bytes framed are the frame lengths of the units this pass put; a first plan has no memo hit, so every chunk is a miss.
+        // The manifest's text is specific to its pass, so the independent encode matches every other frame exactly and
+        // the manifest within a few bytes.
+        const putUnits = independent.units.filter(unit => !(unit.reused && unit.identity.startsWith('shard:')))
+        const withoutManifest = putUnits.filter(unit => unit.identity !== 'manifest').reduce((sum, unit) => sum + unit.ref[1], 0)
+        expect(split.framedBytes).toBeGreaterThan(withoutManifest)
+        expect(split.framedBytes - withoutManifest).toBeLessThan(putUnits.find(unit => unit.identity === 'manifest')!.ref[1] + 16)
+        expect(split.framedBytes - withoutManifest).toBeGreaterThan(putUnits.find(unit => unit.identity === 'manifest')!.ref[1] - 16)
+        expect(split.chunkMemo.chunks).toBeGreaterThan(0)
+        expect(split.chunkMemo.hits).toBe(0)
+        expect(split.chunkMemo.chunks).toBe(split.chunkMemo.hits + split.chunkMemo.misses)
+        expect(split.chunkMemo.refused).toBeLessThanOrEqual(split.chunkMemo.misses)
         expect(split.characters.map(entry => [entry.chaId, entry.ms, entry.skipped])).toEqual([[chaId, split.charactersMs, false]])
         expect(split.characters[0].normalizeMs).toBe(1)
         expect(split.characters[0].emitMs).toBe(split.charactersMs - 1)
@@ -296,6 +309,27 @@ describe('the split of a module tick', () => {
         expect(meterOf().last()?.characters).toBe(1)
     })
 
+    // A chunk the memo answers costs one clock read pair and no digest: the hit path adds no read of its own, and the memo is
+    // asked once per chunk. The fixture holds no workspace file, so every digestOf call is a chunk's.
+    test('a memo hit records one read pair and no digest, and asks the memo once per chunk', async () => {
+        const original = buildSmall(4)
+        const db = renamedFirst(original)
+        const chaId = chaIdOf(db)
+        const encoder = encoderOf(original)
+        const asked = vi.spyOn(ChunkMemo.prototype, 'digestOf')
+        await encoder.plan(db, request({ marked: new Set([chaId]) }))
+        const first = meterOf().last()?.split
+        asked.mockClear()
+        await encoder.plan(db, request({ marked: new Set([chaId]) }))
+        const second = meterOf().last()?.split
+        expect(first?.chunkMemo.chunks).toBeGreaterThan(0)
+        expect(second?.chunkMemo.hits).toBe(first?.chunkMemo.chunks)
+        expect(second?.chunkMemo.misses).toBe(0)
+        expect(second?.chunkMemo.hitMs).toBe(second?.chunkMemo.hits)
+        expect(second?.unitEncodeMs).toBe(second?.puts)
+        expect(second?.unitDigestMs).toBe((second?.puts ?? 0) - (second?.chunkMemo.hits ?? 0))
+        expect(asked).toHaveBeenCalledTimes(second?.chunkMemo.chunks ?? -1)
+    })
     test('the pass record is cumulative with a monotonic seq and carries the page\'s isolation state', async () => {
         const db = buildSmall(2)
         const encoder = encoderOf(db)
