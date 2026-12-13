@@ -4662,7 +4662,7 @@ export const languageChineseTraditional = {
     "encryptedBackupRefused": "此備份儲存於 risuai.xyz，該網站會加密其完整備份，因此只有 risuai.xyz 才能還原。此處無法讀取。未匯入任何內容。\n\n若要搬移這些資料，請在 risuai.xyz 上使用 \"儲存部分本機備份（不含角色資源）\"。此備份未加密，會保留包含冷儲存在內的所有對話，並保留角色、群組與人設的頭像圖片、使用者圖示、背景，以及資料夾與預設圖片，其他圖片與 VITS 檔案則會被捨棄。\n\n詳情請參閱遷移指南。",
     "encryptedBackupImportStopped": "此備份包含已加密的部分，匯入已中止。部分圖片或冷儲存項目可能已被新增或取代。目前的資料庫未被變更。",
     "backupFileUnreadable": "無法讀取備份檔案，匯入失敗。",
-    "backupFileEndsEarly": "該檔案被截斷，因此可能不完整。未匯入任何內容。如果您在 Android 上將其儲存到「下載」（Download）資料夾，請使用「我的檔案」（My Files）複製，或將其移至「文件」（Documents）資料夾，然後再試一次。",
+    "backupFileEndsEarly": "該檔案似乎被截斷或不完整。未匯入任何內容。如果您在 Android 上將其儲存到「下載」（Download）資料夾，請使用「我的檔案」（My Files）複製，或將其移至「文件」（Documents）資料夾，然後再試一次。",
     "restoreCheckingOtherTabs": "正在復原前檢查此應用程式是否有其他已開啟的分頁...",
     "restoreOtherTabRefused": "無法開始還原。請關閉這個應用程式的其他所有分頁後再試一次。",
     "restoreNoLockWarningConfirm": "您的瀏覽器無法在復原前檢查此應用程式是否已在另一個分頁中開啟。如果此應用程式的另一個分頁已開啟，它可能會在下次儲存時用自己較舊的資料覆寫您正在復原的資料——即使該分頁沒有任何未儲存的變更也是如此。請先關閉此應用程式的所有其他分頁，然後再繼續。仍要繼續嗎？",
@@ -4717,11 +4717,11 @@ export const languageChineseTraditional = {
         `此備份中有 ${count} 個項目大於 100 MiB。上游 RisuAI Node 伺服器無法復原如此大的項目，因此在那裡復原此備份時會略過它們；本應用程式和其他平台則可以復原。是否建立包含這些項目的備份？如果拒絕，將不會建立備份檔案。目前尚未寫入任何內容。\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 個` : ''}`,
     "backupSizesUncheckedConfirm": '無法檢查此備份中資源的大小。大於 100 MiB 的項目無法由上游 RisuAI Node 伺服器復原，但這類項目可能在未被列出名稱的情況下被包含進來；而達到或超過 4 GiB 的項目會使備份在中途停止。是否仍要建立備份？如果拒絕，將不會建立備份檔案。目前尚未寫入任何內容。',
     "backupTaskPresetsConfirm": (count: number, names: string[]) =>
-        `有 ${count} 個任務預設集（含混合人設）僅儲存在此裝置上，而備份檔案中沒有存放它們的位置，因此它們將不會包含在此備份中。它們仍保留在本應用程式中，只是備份裡沒有。是否建立不含它們的備份？如果拒絕，將不會建立備份檔案。目前尚未寫入任何內容。\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 個` : ''}`,
+        `有 ${count} 個任務預設集（含混合人設）僅儲存在此裝置和 .rtb 備份中，而 .bin 備份檔案中沒有存放它們的位置，因此它們將不會包含在此備份中。它們仍保留在本應用程式中，只是備份裡沒有。是否建立不含它們的備份？如果拒絕，將不會建立備份檔案。目前尚未寫入任何內容。\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 個` : ''}`,
     "backupWorkspacesConfirm": (count: number, names: string[]) =>
         `有 ${count} 個工具工作區僅儲存在此裝置和 .rtb 備份中，而 .bin 備份檔案中沒有存放它們的位置，因此它們將不會包含在此備份中。它們仍保留在本應用程式中，只是備份裡沒有。是否建立不含它們的備份？如果拒絕，將不會建立備份檔案。目前尚未寫入任何內容。\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 個` : ''}`,
     "backupThemePacksConfirm": (count: number, names: string[]) =>
-        `有 ${count} 個主題包僅儲存在此裝置上，而備份檔案中沒有存放它們及其檔案的位置，因此它們將不會包含在此備份中。它們仍保留在本應用程式中，只是備份裡沒有。是否建立不含它們的備份？如果拒絕，將不會建立備份檔案。目前尚未寫入任何內容。\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 個` : ''}`,
+        `有 ${count} 個主題包僅儲存在此裝置和 .rtb 備份中，而 .bin 備份檔案中沒有存放它們及其檔案的位置，因此它們將不會包含在此備份中。它們仍保留在本應用程式中，只是備份裡沒有。是否建立不含它們的備份？如果拒絕，將不會建立備份檔案。目前尚未寫入任何內容。\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 個` : ''}`,
     "backupConversationsConfirm": (what: string) => `.bin 備份中沒有存放已儲存的工具和混合對話或其限制的位置，因此此備份不會包含：${what}。它們仍保留在此裝置上，.rtb 備份則會包含它們。是否建立不含它們的備份？`,
     "backupSlashCommandsConfirm": (what: string, names: string[], more: number) => `.bin 備份中沒有存放自訂斜線指令的位置，因此此備份不會包含：${what}。它們仍保留在此裝置上，.rtb 備份則會包含它們。是否建立不含它們的備份？${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n……另有 ${more} 項` : ''}` : ''}`,
     "backupMcpServersConfirm": (what: string, names: string[], more: number) => `.bin 備份中沒有存放 MCP 伺服器或其機密值的位置，因此此備份不會包含：${what}。它們仍保留在此裝置上，.rtb 備份則會包含它們。是否建立不含它們的備份？${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n……另有 ${more} 項` : ''}` : ''}`,
@@ -5097,7 +5097,7 @@ export const languageChineseTraditional = {
     "cleanUnusedFilesOtherTab": "本應用程式的另一個分頁處於開啟狀態。請關閉本應用程式的所有其他分頁，然後重試。未刪除任何內容。",
     "cleanUnusedFilesNoTabCheck": "此頁面無法檢查其他已開啟的分頁（它不是透過 HTTPS 或 localhost 開啟的），因此無法清理未使用的檔案。未刪除任何內容。",
     "cleanUnusedFilesBusy": "請等待儲存、正在執行的聊天或自動清理完成後再重試。未刪除任何內容。",
-    "cleanUnusedFilesRefused": "目前無法執行清理（已儲存的資料正在變更、正在還原或無法讀取）。未刪除任何內容。請稍後再試，或先重新載入應用程式。",
+    "cleanUnusedFilesRefused": "目前無法執行清理。請稍後再試，或先重新載入應用程式。",
     "pluginImportRow": "匯入外掛資料",
     "pluginImportSavingOff": "此頁面已關閉儲存，無法匯入外掛資料。",
     "pluginImportScanning": "正在尋找外掛資料...",
@@ -5204,7 +5204,7 @@ export const languageChineseTraditional = {
     "savingHeldMessage": (names: string, archived: boolean) =>
         `儲存已暫停。${names} 的 ID 無法儲存，因此在問題解決之前不會寫入任何內容；在此期間所做的變更會保留在此分頁中，但關閉分頁後將遺失。${archived ? '要恢復儲存：已封存的角色無法在此處變更 ID，請匯出備份並還原（還原時會根據已封存的資料修復該 ID）；其他角色請復原外掛對它所做的變更；或者永久刪除該角色' : '要恢復儲存，請復原外掛對它所做的變更，或永久刪除該角色'}（先移入垃圾桶，再從垃圾桶中刪除；僅放在垃圾桶中不會恢復儲存）。`,
     "savingWaitingMessage": (names: string) =>
-        `儲存正在等待 ${names}：它的 ID 在儲存過程中發生了變化，因此該次嘗試已被捨棄並將重試。在它停止變化之前不會寫入任何內容。在此期間所做的變更會保留在此分頁中，但關閉分頁後將遺失。`,
+        `儲存正在等待 ${names}：它的 ID 在儲存過程中發生了變化。在它停止變化之前不會寫入任何內容。在此期間所做的變更會保留在此分頁中，但關閉分頁後將遺失。`,
     "saveRepairedEntriesNotice": (dropped: number, filled: number) =>
         `RisuTanium 已修復角色列表：${dropped > 0 ? `${dropped} 個不是角色的項目已被排除` : ''}${dropped > 0 && filled > 0 ? '，並且' : ''}${filled > 0 ? `${filled} 個 ID 缺失或無法儲存的角色已被分配新的 ID` : ''}。${dropped > 0 ? '被排除的項目可能是外掛寫入的。' : ''}`,
     "pluginIdlessCopyNotice": (plugin: string, names: string, more: number) =>
@@ -5263,7 +5263,7 @@ export const languageChineseTraditional = {
     "restoreRefusedArchivedId": (name: string) =>
         `無法載入此備份：已封存的角色「${name}」的 ID 無法儲存，且它所指向的已封存資料中也沒有可用於修復的有效 ID。未變更任何內容。`,
     "restoreRefusedUnsavable": (what: string) =>
-        `無法載入此備份：${what} 無法依現狀儲存。未變更任何內容。`,
+        `無法載入此備份，因為其中部分資料無法依現狀儲存。${what} 未變更任何內容。`,
     "exportIdsRepairedNotice": (recovered: number, filled: number, replaced: number, unrestorable: string) =>
         `此匯出中的部分角色 ID 已被修復；頁面上的角色沒有變更。${[
             recovered > 0 ? `${recovered} 個已封存的角色已使用其已封存資料中記錄的 ID 匯出。` : '',
@@ -5340,7 +5340,7 @@ export const languageChineseTraditional = {
     "store2ImportReadFailed": "備份的一部分或您已儲存資料的一部分無法讀取，因此沒有匯入任何內容。您目前的資料沒有變更。",
     "store2ImportRefused": "您已儲存的資料目前無法作為匯入的基礎，因此沒有匯入任何內容。您目前的資料沒有變更。",
     "store2ImportTooNew": "您已儲存的資料由較新版本的 RisuTanium 寫入，因此沒有匯入任何內容。請更新應用程式後再試。您目前的資料沒有變更。",
-    "store2ImportAbandoned": "匯入未能完成寫入，因此沒有匯入任何內容，您目前的資料也沒有變更。請再試一次；如果持續失敗，請檢查裝置是否有可用空間。",
+    "store2ImportAbandoned": "匯入未能完成寫入，因此沒有匯入任何內容，您目前的資料也沒有變更。請再試一次。",
     "store2ImportUnconfirmed": "RisuTanium 無法確認備份是否已匯入。無論哪種情況，您之前的資料都會保留。請重新載入頁面，查看正在使用的是哪一份。",
     "store2ImportNotFlushed": "備份已匯入，但裝置未確認已將其寫入磁碟。應用程式現在會重新載入，並在啟動時完成寫入。",
     "store2ImportDone": "備份已匯入。您之前的資料保留在較早儲存的版本清單中，並會像其他版本一樣隨時間被清理。正在重新整理應用程式。",
@@ -5353,7 +5353,7 @@ export const languageChineseTraditional = {
     "rtbRestorePasswordWrong": "此密碼無法開啟此備份。請檢查後重試。如果確定密碼無誤，則檔案可能已損毀。",
     "rtbRestorePasswordUnusable": "無法使用此密碼：密碼為空或包含無效的字元。請重新輸入。",
     "rtbRestorePasswordChecking": "正在檢查密碼。這可能需要幾秒鐘，每次嘗試都需要同樣長的時間。",
-    "rtbRestoreUnlockFailed": "此裝置無法執行密碼檢查，很可能是因為記憶體不足。未還原任何內容。您目前的資料沒有變更。",
+    "rtbRestoreUnlockFailed": "此裝置無法執行密碼檢查。未還原任何內容。您目前的資料沒有變更。",
     "rtbRestorePasswordLabel": "密碼",
     "rtbRestorePasswordShow": "顯示密碼",
     "rtbRestoreDamaged": "此 .rtb 備份已損毀或不完整，因此未被還原。您目前的角色、對話和設定沒有變更。",
@@ -6977,7 +6977,7 @@ export const languageChineseTraditional = {
         "stoppedTitle": "未更改任何內容",
         "stoppedBody": "RisuTanium 沒有開啟您的資料。準備好後請重新載入。",
         "offerTitle": "已找到備份",
-        "offerBody": (count: number, date: string) => `RisuTanium 沒有找到目前已儲存的資料，但找到了${count === 1 ? '1 個備份檔案' : `${count} 個備份檔案`}（最新的儲存於 ${date}）。它沒有建立空白的使用者資料，也沒有更改任何內容。`,
+        "offerBody": (count: number, date: string) => `RisuTanium 沒有找到目前已儲存的資料，但找到了${count === 1 ? '1 個備份檔案' : `${count} 個備份檔案`}（最新的儲存於 ${date}）。它沒有建立空白的使用者資料。`,
         "blockedTitle": "RisuTanium 無法開啟您的資料",
         "blockedDetailsHeading": "詳細資訊",
         "blockedNothingChanged": "未更改任何內容。",
@@ -6987,7 +6987,7 @@ export const languageChineseTraditional = {
         "blockedMarkerFailed": "RisuTanium 無法記錄它即將啟動。",
         "blockedExhausted": "另一個分頁或一項未完成的操作一直在更改您的儲存空間。",
         "blockedStanding": "您的儲存空間中仍記錄著一項未完成的操作。請關閉其他分頁並重新載入。",
-        "blockedInstall": "新儲存空間的設定已開始但未完成。沒有任何內容被刪除。RisuTanium 會在下次啟動時決定如何處理。",
+        "blockedInstall": "新儲存空間的設定未確認完成。沒有任何內容被刪除。RisuTanium 會在下次啟動時決定如何處理。",
         "tooNewTitle": "此資料需要較新版本的 RisuTanium",
         "tooNewBody": "您已儲存的資料由比目前版本更新的 RisuTanium 寫入。RisuTanium 沒有開啟它，也沒有更改任何內容。請更新 RisuTanium，然後重新載入。",
         "readOnlyRefusal": "RisuTanium 在此頁面上以唯讀方式開啟了您的資料，因此無法執行此操作，也沒有更改任何內容。您的資料沒有遺失。",

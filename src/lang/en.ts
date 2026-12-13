@@ -4763,7 +4763,7 @@ export const languageEnglish = {
     encryptedBackupRefused: "This backup was saved on risuai.xyz, which encrypts its full backups so that only risuai.xyz can restore them. It cannot be read here. Nothing was imported.\n\nTo bring this data over, use \"Save Partial Backup Locally (Excluding Character Assets)\" on risuai.xyz. It is not encrypted and keeps every chat, including cold storage. It keeps character, group and persona profile images, the user icon, the background, and folder and preset images. It drops other images and VITS files.\n\nSee the migration guide for details.",
     encryptedBackupImportStopped: "This backup contains an encrypted part and the import stopped. Some images or cold-storage entries may already have been added or replaced. Your current database was not changed.",
     backupFileUnreadable: "Couldn't import the backup because the file was unreadable.",
-    backupFileEndsEarly: "This file is cut short, so it may be incomplete. Nothing was imported. If you saved it to Download on Android, copy it with My Files or move it to Documents and try again.",
+    backupFileEndsEarly: "This file looks cut short or incomplete. Nothing was imported. If you saved it to Download on Android, copy it with My Files or move it to Documents and try again.",
     restoreCheckingOtherTabs: "Checking for other open tabs of this app before restoring...",
     restoreOtherTabRefused: "Restore didn't start. Close any other tabs running this app and try again.",
     restoreNoLockWarningConfirm: "Your browser can't check whether another tab of this app is open before restoring. If another tab of this app is open, it can overwrite the data you're restoring with its own older data the next time it saves -- even if that tab has no unsaved changes of its own. Close every other tab of this app first, then continue. Continue anyway?",
@@ -4818,11 +4818,11 @@ export const languageEnglish = {
         `${count === 1 ? '1 item in this backup is' : `${count} items in this backup are`} larger than 100 MiB. An upstream RisuAI Node server cannot restore an item that large, so it would skip ${count === 1 ? 'it' : 'them'} when this backup is restored there; this app and the other platforms restore ${count === 1 ? 'it' : 'them'}. Create the backup with ${count === 1 ? 'it' : 'them'} included? If you decline, no backup file is created. Nothing has been written yet.\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
     backupSizesUncheckedConfirm: 'The sizes of the assets in this backup could not be checked. An item over 100 MiB, which an upstream RisuAI Node server cannot restore, may be included without being named, and an item of 4 GiB or more would stop the backup partway. Create the backup anyway? If you decline, no backup file is created. Nothing has been written yet.',
     backupTaskPresetsConfirm: (count: number, names: string[]) =>
-        `${count === 1 ? '1 task preset (including any Hybrid persona) is' : `${count} task presets (including Hybrid personas) are`} saved on this device only, and a backup file has no place for ${count === 1 ? 'it' : 'them'}, so ${count === 1 ? 'it' : 'they'} would be left out of this backup. ${count === 1 ? 'It stays' : 'They stay'} in this app; only the backup lacks ${count === 1 ? 'it' : 'them'}. Create the backup without ${count === 1 ? 'it' : 'them'}? If you decline, no backup file is created. Nothing has been written yet.\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
+        `${count === 1 ? '1 task preset (including any Hybrid persona) is' : `${count} task presets (including Hybrid personas) are`} saved on this device and in .rtb backups only, and a .bin backup file has no place for ${count === 1 ? 'it' : 'them'}, so ${count === 1 ? 'it' : 'they'} would be left out of this backup. ${count === 1 ? 'It stays' : 'They stay'} in this app; only the backup lacks ${count === 1 ? 'it' : 'them'}. Create the backup without ${count === 1 ? 'it' : 'them'}? If you decline, no backup file is created. Nothing has been written yet.\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
     backupWorkspacesConfirm: (count: number, names: string[]) =>
         `${count === 1 ? '1 utility workspace is' : `${count} utility workspaces are`} saved on this device and in .rtb backups only, and a .bin backup file has no place for ${count === 1 ? 'it' : 'them'}, so ${count === 1 ? 'it' : 'they'} would be left out of this backup. ${count === 1 ? 'It stays' : 'They stay'} in this app; only the backup lacks ${count === 1 ? 'it' : 'them'}. Create the backup without ${count === 1 ? 'it' : 'them'}? If you decline, no backup file is created. Nothing has been written yet.\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
     backupThemePacksConfirm: (count: number, names: string[]) =>
-        `${count === 1 ? '1 theme pack is' : `${count} theme packs are`} saved on this device only, and a backup file has no place for ${count === 1 ? 'it or its files' : 'them or their files'}, so ${count === 1 ? 'it' : 'they'} would be left out of this backup. ${count === 1 ? 'It stays' : 'They stay'} in this app; only the backup lacks ${count === 1 ? 'it' : 'them'}. Create the backup without ${count === 1 ? 'it' : 'them'}? If you decline, no backup file is created. Nothing has been written yet.\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
+        `${count === 1 ? '1 theme pack is' : `${count} theme packs are`} saved on this device and in .rtb backups only, and a .bin backup file has no place for ${count === 1 ? 'it or its files' : 'them or their files'}, so ${count === 1 ? 'it' : 'they'} would be left out of this backup. ${count === 1 ? 'It stays' : 'They stay'} in this app; only the backup lacks ${count === 1 ? 'it' : 'them'}. Create the backup without ${count === 1 ? 'it' : 'them'}? If you decline, no backup file is created. Nothing has been written yet.\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
     backupConversationsConfirm: (what: string) => `A .bin backup has no place for saved Utility and Hybrid conversations or their limits, so this backup leaves out ${what}. This device keeps them, and .rtb backups include them. Create the backup without them?`,
     backupSlashCommandsConfirm: (what: string, names: string[], more: number) => `A .bin backup has no place for custom slash commands, so this backup leaves out ${what}. This device keeps them, and .rtb backups include them. Create the backup without them?${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n...and ${more} more` : ''}` : ''}`,
     backupMcpServersConfirm: (what: string, names: string[], more: number) => `A .bin backup has no place for MCP servers or their secrets, so this backup leaves out ${what}. This device keeps them, and .rtb backups include them. Create the backup without them?${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n...and ${more} more` : ''}` : ''}`,
@@ -5202,7 +5202,7 @@ export const languageEnglish = {
     cleanUnusedFilesOtherTab: "Another tab of this app is open. Close every other tab of this app, then try again. Nothing was deleted.",
     cleanUnusedFilesNoTabCheck: "This page cannot check for other open tabs (it is not opened over HTTPS or localhost), so it cannot clean up unused files. Nothing was deleted.",
     cleanUnusedFilesBusy: "Wait until saving, a running chat or the automatic clean-up has finished, then try again. Nothing was deleted.",
-    cleanUnusedFilesRefused: "The clean-up cannot run right now (the saved data is changing, being restored or could not be read). Nothing was deleted. Try again later, or reload the app first.",
+    cleanUnusedFilesRefused: "The clean-up cannot run right now. Try again later, or reload the app first.",
     pluginImportRow: "Import plugin data",
     pluginImportSavingOff: "Saving is off on this page, so plugin data can't be imported.",
     pluginImportScanning: "Looking for plugin data...",
@@ -5308,7 +5308,7 @@ export const languageEnglish = {
     savingHeldMessage: (names: string, archived: boolean) =>
         `Saving is paused. The id of ${names} cannot be saved, so nothing is written until that is fixed; changes made in the meantime are kept in this tab but are lost if you close it. ${archived ? 'To resume: for an archived character, whose id cannot be changed here, export a backup and restore it (the restore repairs the id from the archived data); for any other character, undo the change a plugin made to it; or delete the character permanently' : 'To resume, undo the change a plugin made to it, or delete the character permanently'} (move it to the trash, then delete it from the trash; the trash alone does not resume saving).`,
     savingWaitingMessage: (names: string) =>
-        `Saving is waiting on ${names}: its id changed while it was being saved, so that attempt was thrown away and is tried again. Nothing is written until it stops changing. Changes made in the meantime are kept in this tab but are lost if you close it.`,
+        `Saving is waiting on ${names}: its id changed while it was being saved. Nothing is written until it stops changing. Changes made in the meantime are kept in this tab but are lost if you close it.`,
     saveRepairedEntriesNotice: (dropped: number, filled: number) =>
         `RisuTanium repaired the character list: ${dropped > 0 ? `${dropped} entr${dropped === 1 ? 'y that is' : 'ies that are'} not a character ${dropped === 1 ? 'was' : 'were'} left out` : ''}${dropped > 0 && filled > 0 ? ', and ' : ''}${filled > 0 ? `${filled} character${filled === 1 ? '' : 's'} whose id was missing or could not be saved ${filled === 1 ? 'was' : 'were'} given a new one` : ''}.${dropped > 0 ? ' A plugin may have written the entries that were left out.' : ''}`,
     pluginIdlessCopyNotice: (plugin: string, names: string, more: number) =>
@@ -5367,7 +5367,7 @@ export const languageEnglish = {
     restoreRefusedArchivedId: (name: string) =>
         `This backup could not be loaded: the archived character "${name}" has an id that cannot be saved, and the archived data it points to does not hold a usable id to repair it with. Nothing was changed.`,
     restoreRefusedUnsavable: (what: string) =>
-        `This backup could not be loaded: ${what} cannot be saved as it is. Nothing was changed.`,
+        `This backup could not be loaded because some of its data cannot be saved as it is. ${what} Nothing was changed.`,
     exportIdsRepairedNotice: (recovered: number, filled: number, replaced: number, unrestorable: string) =>
         `Some character ids were repaired in this export; the characters on the page are unchanged. ${[
             recovered > 0 ? `${recovered} archived character${recovered === 1 ? ' was' : 's were'} exported with the id its archived data records.` : '',
@@ -5445,7 +5445,7 @@ export const languageEnglish = {
     store2ImportReadFailed: "Part of the backup, or of your saved data, could not be read, so nothing was imported. Your current data was not changed.",
     store2ImportRefused: "Your saved data cannot be used as the base for an import right now, so nothing was imported. Your current data was not changed.",
     store2ImportTooNew: "Your saved data was written by a newer version of RisuTanium, so nothing was imported. Update the app and try again. Your current data was not changed.",
-    store2ImportAbandoned: "The import did not finish writing, so nothing was imported and your current data was not changed. Try again; if it keeps failing, check that the device has free space.",
+    store2ImportAbandoned: "The import did not finish writing, so nothing was imported and your current data was not changed. Try again.",
     store2ImportUnconfirmed: "RisuTanium could not confirm whether the backup was imported. Your earlier data is kept either way. Reload the page to see which one is in use.",
     store2ImportNotFlushed: "The backup was imported, but the device did not confirm that it was written to disk. The app reloads now and finishes writing it when it starts.",
     store2ImportDone: "The backup was imported. The data you had before is kept in the list of earlier saved versions, where it ages out like any other. Refreshing your app.",
@@ -5458,7 +5458,7 @@ export const languageEnglish = {
     rtbRestorePasswordWrong: "That password does not open this backup. Check it and try again. If you are sure it is right, the file may be damaged.",
     rtbRestorePasswordUnusable: "This password cannot be used: it is empty or contains invalid characters. Enter it again.",
     rtbRestorePasswordChecking: "Checking the password. This can take several seconds, and every try takes as long.",
-    rtbRestoreUnlockFailed: "This device could not run the password check, most likely because it ran out of memory. Nothing was restored. Your current data was not changed.",
+    rtbRestoreUnlockFailed: "This device could not run the password check. Nothing was restored. Your current data was not changed.",
     rtbRestorePasswordLabel: "Password",
     rtbRestorePasswordShow: "Show password",
     rtbRestoreDamaged: "This .rtb backup is damaged or incomplete, so it was not restored. Your current characters, chats and settings were not changed.",
@@ -7101,7 +7101,7 @@ export const languageEnglish = {
         stoppedTitle: "Nothing was changed",
         stoppedBody: "RisuTanium did not open your data. Reload when you are ready.",
         offerTitle: "Backups were found",
-        offerBody: (count: number, date: string) => `RisuTanium found no current saved data, but it found ${count === 1 ? '1 backup file' : `${count} backup files`} (the newest saved ${date}). It did not create an empty profile and changed nothing.`,
+        offerBody: (count: number, date: string) => `RisuTanium found no current saved data, but it found ${count === 1 ? '1 backup file' : `${count} backup files`} (the newest saved ${date}). It did not create an empty profile.`,
         blockedTitle: "RisuTanium could not open your data",
         blockedDetailsHeading: "Details",
         blockedNothingChanged: "Nothing was changed.",
@@ -7111,7 +7111,7 @@ export const languageEnglish = {
         blockedMarkerFailed: "RisuTanium could not record that it was about to start.",
         blockedExhausted: "Another tab or an unfinished operation kept changing your storage.",
         blockedStanding: "An unfinished operation is still recorded in your storage. Close other tabs and reload.",
-        blockedInstall: "Setting up the new storage started but did not finish. Nothing was deleted. RisuTanium decides what to do the next time it starts.",
+        blockedInstall: "Setting up the new storage was not confirmed as finished. Nothing was deleted. RisuTanium decides what to do the next time it starts.",
         tooNewTitle: "This data needs a newer RisuTanium",
         tooNewBody: "Your saved data was written by a newer version of RisuTanium than this one. RisuTanium did not open it and changed nothing. Update RisuTanium, then reload.",
         readOnlyRefusal: "RisuTanium opened your data read-only on this page, so this action is not available and nothing was changed. Your data is not lost.",
