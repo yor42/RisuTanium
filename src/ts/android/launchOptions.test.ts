@@ -19,7 +19,7 @@ vi.mock(import('src/ts/themePack/packSafeMode.svelte'), () => ({
     releasePackHold: safe.release,
 }) as unknown as typeof import('src/ts/themePack/packSafeMode.svelte'))
 
-import { resetLaunchOptionsForTests, settlePackDecision, startLaunchOptions } from './launchOptions'
+import { launchRestoreSignal, resetLaunchOptionsForTests, settlePackDecision, startLaunchOptions } from './launchOptions'
 
 beforeEach(() => {
     safe.enter.mockReset()
@@ -38,6 +38,61 @@ afterEach(() => {
 function answer(value: unknown): void {
     window.__risuTaniumLaunchOptions?.(value)
 }
+
+describe('T18: launchRestoreSignal (the host classification of this page life)', () => {
+    test('no answer yet is unknown', () => {
+        startLaunchOptions({ requestLaunchOptions: vi.fn() })
+        expect(launchRestoreSignal()).toBe('unknown')
+    })
+
+    test('an exact realLaunch boolean maps to launch and restore', () => {
+        startLaunchOptions({ requestLaunchOptions: vi.fn() })
+        answer({ packSafeMode: false, touchExploration: false, realLaunch: true })
+        expect(launchRestoreSignal()).toBe('launch')
+        answer({ packSafeMode: false, touchExploration: false, realLaunch: false })
+        expect(launchRestoreSignal()).toBe('restore')
+    })
+
+    test.each([['"true"', 'true'], ['1', 1], ['null', null], ['object', {}]])('a realLaunch of %s is unknown', (_name, value) => {
+        startLaunchOptions({ requestLaunchOptions: vi.fn() })
+        answer({ packSafeMode: false, touchExploration: false, realLaunch: value })
+        expect(launchRestoreSignal()).toBe('unknown')
+    })
+
+    test('a missing realLaunch is unknown', () => {
+        startLaunchOptions({ requestLaunchOptions: vi.fn() })
+        answer({ packSafeMode: false, touchExploration: false })
+        expect(launchRestoreSignal()).toBe('unknown')
+    })
+
+    test('realLaunch is recorded beside a non-boolean packSafeMode and beside a true one', () => {
+        startLaunchOptions({ requestLaunchOptions: vi.fn() })
+        answer({ packSafeMode: 'false', touchExploration: false, realLaunch: true })
+        expect(launchRestoreSignal()).toBe('launch')
+        resetLaunchOptionsForTests()
+        startLaunchOptions({ requestLaunchOptions: vi.fn() })
+        answer({ packSafeMode: true, touchExploration: false, realLaunch: false })
+        expect(launchRestoreSignal()).toBe('restore')
+    })
+
+    test('no host, a host without the ask, an empty answer and a throwing ask are unknown', () => {
+        startLaunchOptions(undefined)
+        expect(launchRestoreSignal()).toBe('unknown')
+        startLaunchOptions({})
+        expect(launchRestoreSignal()).toBe('unknown')
+        vi.spyOn(console, 'error').mockImplementation(() => { })
+        startLaunchOptions({ requestLaunchOptions: () => { throw new Error('refused') } })
+        answer({})
+        expect(launchRestoreSignal()).toBe('unknown')
+    })
+
+    test('the reset clears a recorded answer', () => {
+        startLaunchOptions({ requestLaunchOptions: vi.fn() })
+        answer({ packSafeMode: false, realLaunch: true })
+        resetLaunchOptionsForTests()
+        expect(launchRestoreSignal()).toBe('unknown')
+    })
+})
 
 describe('TA2-1: startLaunchOptions', () => {
     test('a host without requestLaunchOptions installs nothing and asks nothing', () => {

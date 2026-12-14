@@ -4,6 +4,7 @@
     import { DBState, ReloadGUIPointer } from 'src/ts/stores.svelte';
     import Button from "src/lib/UI/GUI/Button.svelte";
     import ModuleMenu from "src/lib/Setting/Pages/Module/ModuleMenu.svelte";
+    import ModulePresetPanel from "src/lib/Setting/Pages/Module/ModulePresetPanel.svelte";
     import { importModule, refreshModules, type RisuModule } from "src/ts/process/modules";
     import { convertModuleRow, exportModuleRow, moduleIntegrationState, removeModuleRow, setModuleGlobal } from "src/ts/process/moduleListOps";
     import { SquarePen, TrashIcon, Globe, Share2Icon, PlusIcon, HardDriveUpload, Waypoints, UserIcon } from "@lucide/svelte";
@@ -72,6 +73,8 @@
 </script>
 {#if mode === 0}
     <h2 class="mb-2 text-2xl font-bold mt-2">{language.modules}</h2>
+
+    <ModulePresetPanel />
 
     <TextInput className="mt-4" placeholder={language.search} label={language.search} bind:value={moduleSearch} />
 

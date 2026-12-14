@@ -20,6 +20,8 @@ mod free_space;
 mod fs_boundary_tests;
 mod fs_guard;
 mod launch_inputs;
+#[cfg_attr(not(desktop), allow(dead_code))]
+mod restart_marker;
 #[cfg(feature = "measure")]
 mod measure_bakeoff;
 mod native_asset;
@@ -589,6 +591,12 @@ async fn app_data_dir_path(app: AppHandle) -> Result<String, String> {
         .map_err(|e| e.to_string())
 }
 
+/// Whether this process follows the app's own restart. Every page life of the process gets the same answer.
+#[tauri::command]
+fn launch_was_restart(app: tauri::AppHandle) -> Result<bool, String> {
+    restart_marker::restart_answer(&app)
+}
+
 #[tauri::command]
 fn take_launch_inputs(state: tauri::State<'_, PendingLaunch>) -> Value {
     let taken = lock_pending(&state).drain();
@@ -896,8 +904,9 @@ pub fn run() {
     // The command line is consumed once per process chain: a relaunch finds the
     // marker and starts with an empty queue. This runs before any thread starts.
     #[cfg(desktop)]
+    let relaunched = launch_inputs::argv_gate(|name| std::env::var_os(name));
+    #[cfg(desktop)]
     let cold_launch = {
-        let relaunched = launch_inputs::argv_gate(|name| std::env::var_os(name));
         // Only a process started by this app's own restart sees the marker;
         // nothing else this process spawns carries it.
         std::env::remove_var(launch_inputs::LAUNCH_CONSUMED_ENV);
@@ -931,6 +940,9 @@ pub fn run() {
                 .expect("no main window")
                 .set_focus();
         }));
+        // Right after single-instance, so a second launch ends before it could take a marker. The setup runs inside
+        // Builder::build, before any webview exists, so the restart answer is decided before the page can ask.
+        builder = builder.plugin(restart_marker::take_plugin(relaunched));
         // tauri-plugin-deep-link and tauri-plugin-updater are excluded for Android/iOS
         // at the Cargo.toml dependency level (`cfg(not(any(target_os = "android", target_os = "ios")))`
         // / the macos/windows/linux-only cfg on deep-link) — registering them unconditionally
@@ -976,6 +988,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             take_launch_inputs,
+            launch_was_restart,
             read_env_secret,
             write_durable,
             put_assets_batch,
@@ -1074,6 +1087,18 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|_app, _event| {
+            // Every Tauri restart passes this event before its child is spawned; the next start takes the marker.
+            // A failed write cannot hold the restart back, so it is logged and the restart proceeds.
+            #[cfg(desktop)]
+            if let tauri::RunEvent::ExitRequested { code, .. } = &_event {
+                if restart_marker::restart_requested(*code, tauri::RESTART_EXIT_CODE) {
+                    if let Err(error) =
+                        restart_marker::record_restart(_app.path().app_cache_dir(), restart_marker::now_ms())
+                    {
+                        eprintln!("the restart marker was not written: {}", error);
+                    }
+                }
+            }
             // Set at exit so a restart child inherits it and a plain exit spawns
             // nothing afterwards. If request_exit fails, tauri restarts without
             // running this callback and the argv file may import once more. Runtime

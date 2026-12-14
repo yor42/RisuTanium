@@ -22,5 +22,6 @@ describe('the plugin-readable database keys', () => {
     test('M15: the display-name field is not in it', () => {
         expect(allowedKeysBlock()).not.toContain('risutaniumPluginMeta')
         expect(allowedKeysBlock()).not.toContain('risutaniumCharMeta')
+        expect(allowedKeysBlock()).not.toContain('risutaniumModulePresets')
     })
 })

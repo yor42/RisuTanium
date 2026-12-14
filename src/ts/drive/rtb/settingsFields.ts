@@ -218,6 +218,8 @@ const EXCLUDED_BY_NAME = [
     'risutaniumCharMeta',
     // plugin display names: they go with the plugins, which a settings-only file leaves out
     'risutaniumPluginMeta',
+    // module presets: they go with the module list and `enabledModules`, which a settings-only file leaves out
+    'risutaniumModulePresets',
 ] as const satisfies readonly (keyof StoredDatabase)[]
 
 /** The credential fields of the database: every `SECRET_FIELDS` entry that is not a look-alike flagged `notCredential`. */

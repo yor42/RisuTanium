@@ -1448,6 +1448,8 @@ export interface Database{
     risutaniumCharMeta?: unknown
     /** Plugin display names, keyed by plugin name; any shape may be stored. Read only through `readPluginMeta`. See `src/ts/plugins/pluginMeta.ts`. */
     risutaniumPluginMeta?: unknown
+    /** Module presets and the phone and PC defaults; any shape may be stored. Read only through `readModulePresets`. See `src/ts/process/modulePresets.ts`. */
+    risutaniumModulePresets?: unknown
     longPressToPopupEditor?: boolean
     loadouts: Loadout[]
     loadoutApplyOptions: {

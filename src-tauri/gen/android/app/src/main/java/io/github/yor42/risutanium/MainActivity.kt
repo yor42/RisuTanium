@@ -184,6 +184,15 @@ class MainActivity : TauriActivity() {
     // Every creation, a restored instance included, reads the crash-loop flag before the WebView
     // exists, so no ask of the page can be answered before the session knows it.
     packSafeSession.loadNextStart { lossPrefs().getBoolean(KEY_PACK_FREE_NEXT_START, false) }
+    // Whether this creation is a real launch, which the page reads once through the launch options answer.
+    // The relaunch flag is taken here, in the creation it was set for, so it skips exactly one start.
+    val relaunchPending = takeRelaunchPending(lossPrefs())
+    val fromHistory = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+    latestStartRealLaunch = isRealLaunch(savedInstanceState != null, intent.flags, relaunchPending)
+    Log.i(
+      "MainActivity",
+      "start savedState=${savedInstanceState != null} fromHistory=$fromHistory relaunchPending=$relaunchPending realLaunch=$latestStartRealLaunch"
+    )
     // Until the bridge mode is decided, the launch intent's force request is the one that counts.
     if (latchedBridgeMode == null) {
       forceLegacyRequested = intent.getBooleanExtra(EXTRA_FORCE_LEGACY_BRIDGES, false)
@@ -261,7 +270,7 @@ class MainActivity : TauriActivity() {
   // the page. The touch-exploration state is read at answer time. The page validates both.
   private fun answerLaunchOptions() {
     packSafeSession.answer(
-      { packSafe -> callPage("window.__risuTaniumLaunchOptions?.(${encodeLaunchOptions(packSafe, touchExploration.enabled)})") },
+      { packSafe -> callPage("window.__risuTaniumLaunchOptions?.(${encodeLaunchOptions(packSafe, touchExploration.enabled, latestStartRealLaunch)})") },
       { clearPackFreeNextStart(lossPrefs()) }
     )
   }
@@ -470,6 +479,9 @@ class MainActivity : TauriActivity() {
       val restart = Intent.makeRestartActivityTask(ComponentName(this@MainActivity, MainActivity::class.java))
         .putExtra(EXTRA_FORCE_LEGACY_BRIDGES, forceLegacyRequested)
       packSafeSession.relaunchAction()?.let { restart.action = it }
+      // Before the start, synchronously: the new process must read the flag. A failed commit still relaunches, and
+      // that start then counts as a launch.
+      markRelaunchPending(lossPrefs())
       startActivity(restart)
     }
 
@@ -698,6 +710,10 @@ class MainActivity : TauriActivity() {
     // The WebView of the latest onWebViewCreate; read and written on the main thread only. It
     // outlives the activity, which is how a recreation finds the view it supersedes.
     private var liveWebView: WebView? = null
+
+    // The latest onCreate's classification, which belongs to liveWebView; main thread only; false until a
+    // creation decided.
+    private var latestStartRealLaunch = false
 
     // The bridge mode of this process, set when the first WebView is created; main thread only.
     private var latchedBridgeMode: BridgeMode? = null

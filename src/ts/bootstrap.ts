@@ -32,7 +32,10 @@ import { desktopLaunchImport } from "./desktopLaunch";
 import { androidOpenedFilesImport } from "./android/openedFiles";
 import { startLaunchNavigation } from "./android/launchTarget";
 import { keepAliveHost } from "./android/hostBridge";
-import { settlePackDecision, startLaunchOptions } from "./android/launchOptions";
+import { launchRestoreSignal, settlePackDecision, startLaunchOptions } from "./android/launchOptions";
+import { desktopRestartSignal, startDesktopRestartQuery } from "./desktopRestart";
+import { launchSignalFor, pageLaunchMarkerStore, runBootModulePreset, type LaunchPlatform } from "./process/modulePresetLaunch";
+import { bootModulePresetResult } from "./process/modulePresets";
 import { decodeRisuSave, decodeRisuSaveReporting, encodeRisuSaveLegacy, type SalvageOmittedBlock } from "./storage/risuSave";
 import { legacyPartialFact, legacyPartialNoticeText, setLegacyPartialSave, type LegacyPartialSave } from "./storage/legacyPartialSave";
 import { getPageStorageMode, pageMayGoLive, setPageStorageMode } from "./storage/pageStorageMode";
@@ -85,7 +88,7 @@ import { boundedRecoveredReplacers, createReconciler, recoveredText, type Reconc
 import { reconcileGateOpen } from "./nativeReply/gate";
 import { setParkedReplyAsker, showParkedReplies } from "./nativeReply/parkedDialog";
 import { createReplyStore } from "./nativeReply/store";
-import { isNodeServer, isTauri } from "./platform";
+import { isMobile, isNodeServer, isTauri } from "./platform";
 import { isTauriDesktop } from "./tauriDesktop";
 import { registerModelDynamic } from "./model/modellist";
 import { isRendererUnavailable } from "./parser/rendererChunk.svelte";
@@ -128,6 +131,13 @@ export async function loadData() {
                 // at the theme step (`settlePackDecision`), and an answer after that acts live.
                 if (isAndroidTransport()) {
                     startLaunchOptions(keepAliveHost())
+                } else {
+                    // The desktop answer to "was this process started by a restart" settles during the boot awaits below.
+                    try {
+                        startDesktopRestartQuery()
+                    } catch (error) {
+                        console.error(error)
+                    }
                 }
                 LoadingStatusState.text = "Checking Files..."
                 appWindow?.maximize()
@@ -439,6 +449,27 @@ export async function loadData() {
             // The one place the boot waits for the host: no pack may paint before it has said whether the app starts
             // without one, and the wait is bounded and counted from here.
             await settlePackDecision()
+            // The module preset boot apply. It stays after the boot repairs and the last boot install (it must see the
+            // installed database) and before `loadedStore` and the first save; nothing awaits between the host wait
+            // above and this step, so the launch answer is the one the wait produced.
+            if (getPageStorageMode().kind !== 'read-only') {
+                try {
+                    const platform: LaunchPlatform = isAndroidTransport() ? 'android' : isTauri ? 'desktop' : 'other'
+                    const outcome = runBootModulePreset(
+                        getDatabase(),
+                        isMobile,
+                        pageLaunchMarkerStore(),
+                        launchSignalFor(platform, launchRestoreSignal, desktopRestartSignal),
+                        bootModulePresetResult,
+                    )
+                    if (outcome === 'written') {
+                        markBootWrite()
+                    }
+                    console.info('[modulePresets] boot', outcome)
+                } catch (error) {
+                    console.error(error)
+                }
+            }
             const db = getDatabase();
 
             LoadingStatusState.text = "Updating States..."
