@@ -76,6 +76,8 @@ export interface OwnerModelInput {
     /** Index into `presets` of the active preset, or a value outside the list when none is. */
     activePreset: number
     plugins: readonly PluginSource[]
+    /** Display names by plugin name; an owner is titled by its alias, else its display name, else its name. */
+    pluginAliases?: ReadonlyMap<string, string>
     /** The database module list, in load order. */
     modules: readonly RisuModule[]
     enabledModules: readonly string[] | undefined
@@ -503,7 +505,7 @@ export function buildOwnerModel(input: OwnerModelInput): OwnerModel {
         return makeOwner({
             type: 'plugin',
             id,
-            name: () => plugin.displayName || plugin.name,
+            name: () => input.pluginAliases?.get(plugin.name) ?? (plugin.displayName || plugin.name),
             active: false,
             tags: retiredVersion ? ['retired'] : [],
             retiredVersion,

@@ -305,7 +305,7 @@ describe('T5-N2 / N5 / N33 done per source and Not now', () => {
         const second = await run.runPluginImport({ deps: depsOf(run) })
 
         expect(second.done).toEqual([])
-        expect(second.imported).toEqual({ memos: 0, thumbs: 0, folders: 0 })
+        expect(second.imported).toEqual({ memos: 0, thumbs: 0, folders: 0, aliases: 0 })
         expect(JSON.stringify(metaOf(page)?.imports)).toBe(markers)
         expect(JSON.stringify(docOf(modulesOf(page)[0]))).toBe(doc)
     })
@@ -413,7 +413,7 @@ describe('T5-N8 / N14 owners that cannot be written', () => {
         const report = await run.runPluginImport({ deps: depsOf(run) })
 
         expect(report.skips.map((skip) => [skip.reason, skip.transient])).toEqual([['restricted', false]])
-        expect(report.imported).toEqual({ memos: 1, thumbs: 0, folders: 0 })
+        expect(report.imported).toEqual({ memos: 1, thumbs: 0, folders: 0, aliases: 0 })
         expect(metaOf(page)?.entries).toEqual([{ chaId: chaIdOf(page, 0), memo: 'private note' }])
         expect((charactersOf(page)[0].extentions as Record<string, unknown>)[folderKey]).toBeUndefined()
     })
@@ -436,7 +436,7 @@ describe('T5-N1 / N4 / N9 / N25 the CMv5 and AssetGod thumbnails in the run', ()
 
         const report = await run.runPluginImport({ deps })
 
-        expect(report.imported).toEqual({ memos: 1, thumbs: 2, folders: 0 })
+        expect(report.imported).toEqual({ memos: 1, thumbs: 2, folders: 0, aliases: 0 })
         expect(report.kept).toBe(1)
         expect(alerts.wait.map((m) => m.match(/\d+ of \d+$/)?.[0])).toContain('1 of 1')
         // A's AssetGod thumbnail is skipped because CMv5 has one for A; B's is imported.

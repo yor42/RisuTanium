@@ -1446,6 +1446,8 @@ export interface Database{
     trashOrigins?: TrashOrigin[]
     /** Per-character memo, library thumbnail and change log; any shape may be stored. Read only through `readCharMeta`. See `src/ts/characterMeta.ts`. */
     risutaniumCharMeta?: unknown
+    /** Plugin display names, keyed by plugin name; any shape may be stored. Read only through `readPluginMeta`. See `src/ts/plugins/pluginMeta.ts`. */
+    risutaniumPluginMeta?: unknown
     longPressToPopupEditor?: boolean
     loadouts: Loadout[]
     loadoutApplyOptions: {

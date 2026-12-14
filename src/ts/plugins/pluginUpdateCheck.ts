@@ -1,4 +1,5 @@
 import { compareVersions } from './pluginListMerge'
+import { pluginLabel, type PluginAliasIndex } from './pluginMeta'
 import type { RisuPlugin } from './plugins.svelte'
 
 /**
@@ -32,6 +33,8 @@ export type UpdateFetcher = (url: string, init: UpdateFetchInit) => Promise<Pick
 export interface UpdateCheckDeps {
     fetcher: UpdateFetcher
     now: () => number
+    /** The display names of the list; without it a result names the plugin by its own display name or name. */
+    aliases?: PluginAliasIndex
 }
 
 export interface UpdateRecordStorage {
@@ -77,7 +80,9 @@ export async function probePluginUpdate(
     }
 }
 
-const labelOf = (plugin: Pick<RisuPlugin, 'name' | 'displayName'>): string => plugin.displayName || plugin.name
+const NO_ALIASES: PluginAliasIndex = { kind: 'readable', aliases: new Map<string, string>() }
+
+const labelOf = (plugin: Pick<RisuPlugin, 'name' | 'displayName'>, aliases: PluginAliasIndex = NO_ALIASES): string => pluginLabel(plugin, aliases)
 
 /** Probes every entry with an update address once, concurrently; the list itself is never touched. */
 export async function checkPluginUpdates(plugins: readonly RisuPlugin[], deps: UpdateCheckDeps): Promise<UpdateRecord> {
@@ -85,7 +90,7 @@ export async function checkPluginUpdates(plugins: readonly RisuPlugin[], deps: U
     const outcomes = await Promise.all(checkable.map(async (plugin): Promise<RecordedOutcome> => ({
         ...(await probePluginUpdate(plugin, deps.fetcher)),
         name: plugin.name,
-        label: labelOf(plugin),
+        label: labelOf(plugin, deps.aliases),
     })))
     return { checkedAt: deps.now(), outcomes }
 }
@@ -100,7 +105,7 @@ export function pluginUpdateVersion(record: UpdateRecord | null, plugin: Pick<Ri
 }
 
 /** The record judged against the plugins installed now: removed plugins and installed updates drop out. */
-export function summarizeUpdateRecord(record: UpdateRecord | null, installed: readonly RisuPlugin[]): UpdateSummary {
+export function summarizeUpdateRecord(record: UpdateRecord | null, installed: readonly RisuPlugin[], aliases?: PluginAliasIndex): UpdateSummary {
     const failed: string[] = []
     let updates = 0
     let seen = 0
@@ -111,7 +116,7 @@ export function summarizeUpdateRecord(record: UpdateRecord | null, installed: re
         }
         seen++
         if (outcome.kind === 'failed') {
-            failed.push(labelOf(plugin))
+            failed.push(labelOf(plugin, aliases))
         } else if (pluginUpdateVersion(record, plugin) !== null) {
             updates++
         }
