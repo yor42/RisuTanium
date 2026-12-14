@@ -17,6 +17,7 @@ import { startSavePass, type NetSlotReason, type SavePassMeterHandle } from '../
 import { runStore2SaveLoop, type Store2LoopPort, type UnsavableCharacter } from '../../store2/saveLoop'
 import type { Database } from '../../database.svelte'
 import type { toSaveType } from '../../risuSave'
+import { appendIfAbsent } from '../../characterSaveMarks'
 import { until } from '../saveLoopWorld'
 import { peerCommit, startStore2, type Store2Kit } from '../store2SaveKit'
 import { createListDerivation } from '../../store2/lists/derive'
@@ -91,6 +92,8 @@ interface StartOptions {
     encoder?: Partial<SaveEncoderOptions>
     /** The list derivation of the store and the encoder; absent, the fixtures' fake, which cannot slice (it has no inlay terms). */
     lists?: ListDerivation
+    /** Whether the port reports the view marks as trusted, as the real port does while the write hook is live. */
+    viewTrusted?: boolean
 }
 
 /** One call of the encoder's `sliceVerdictOf`, as the loop made it. */
@@ -345,6 +348,9 @@ async function startWorld(db: Database, options: StartOptions = {}): Promise<Wor
             action?.()
         },
         replyOwners: () => owners,
+    }
+    if (options.viewTrusted === true) {
+        port.viewMarksTrusted = () => true
     }
     if (options.realPort !== false) {
         port.pageHidden = () => flags.hidden
@@ -1053,5 +1059,172 @@ describe('S sliced verdicts through the loop', () => {
         expect(netPasses()).toBe(1)
         expect(world.slices).toHaveLength(sliceCalls)
         expect(world.verdicts.length).toBeGreaterThan(3)
+    })
+})
+
+describe('B14 a net turn is held once for a pending view mark', () => {
+    /**
+     * A view mark for resident 0 whose debounce is still pending: the loop's `isDue` stays false. The write is a finite
+     * value the seed does not hold, and the evidence is noted through the real producer the hook's sink calls.
+     */
+    function inject(world: World, db: Database, n: number, evidence: 'view' | 'content' = 'view'): string {
+        const id = idOf(db, 0)
+        chars(db)[0].lastInteraction = world.start + n
+        appendIfAbsent(world.tracker, id, evidence)
+        return id
+    }
+
+    async function savedInteraction(world: World, id: string): Promise<unknown> {
+        const saved = (await world.kit.saved()).characters as unknown as Entry[]
+        return saved.find(entry => entry.chaId === id)?.lastInteraction
+    }
+
+    test('R1 reproducer: the turn inside the debounce is held, and the view-only marked pass takes the character before any net pass names it', async () => {
+        const db = clone(buildSmall(1))
+        const world = await startWorld(db, { viewTrusted: true })
+        const id = inject(world, db, 1)
+        const first = await world.slotAt(1_000)
+        expect(first.reason).toBe('verdictSkipped')
+        expect(first.chaId).toBe(id)
+        expect(first.verdicts).toEqual([])
+        expect(first.requests).toEqual([])
+        await world.markedPass([id])
+        const second = await world.slotAt(2_000)
+        expect(second.verdicts).toEqual([id])
+        expect(second.reason).toBe('verdictClean')
+        expect(second.requests).toEqual([])
+        expect(world.requests.filter(request => request.net?.chaId === id)).toEqual([])
+        expect(world.crashed).toEqual([])
+    })
+
+    test('R1R reproducer: the same hold with the measurement switch off, as a release build runs it', async () => {
+        flag.measure = false
+        const db = clone(buildSmall(1))
+        const world = await startWorld(db, { viewTrusted: true })
+        inject(world, db, 1)
+        const first = await world.slotAt(1_000)
+        expect(first.verdicts).toEqual([])
+        expect(first.requests).toEqual([])
+    })
+
+    test('G1 the hold is one turn: the next turn verdicts and saves a dirty character, the one after holds again', async () => {
+        const db = clone(buildSmall(1))
+        const world = await startWorld(db, { viewTrusted: true })
+        const id = inject(world, db, 1)
+        const first = await world.slotAt(1_000)
+        expect(first.verdicts).toEqual([])
+        const second = await world.slotAt(2_000)
+        expect(second.verdicts).toEqual([id])
+        expect(second.reason).toBe('verdictDirty')
+        expect(second.requests.map(request => request.net?.chaId)).toEqual([id])
+        await until(async () => (await savedInteraction(world, id)) === world.start + 1, 'the dirty character to reach the disk', 4000)
+        // Ticks take no snapshot, so the evidence is still pending, and the verdict cleared the flag.
+        const third = await world.slotAt(3_000)
+        expect(third.reason).toBe('verdictSkipped')
+        expect(third.chaId).toBe(id)
+        expect(third.verdicts).toEqual([])
+    })
+
+    test('G2 an aged-clock turn at exactly the backstop is held, and the turn after verdicts', async () => {
+        const db = clone(buildSmall(1))
+        const world = await startWorld(db, { viewTrusted: true, quiet: null })
+        const id = idOf(db, 0)
+        expect((await world.slotAt(1_000)).reason).toBe('verdictClean')
+        inject(world, db, 1)
+        const held = await world.slotAt(31_000)
+        expect(held.verdicts).toEqual([])
+        expect(held.chaId).toBe(id)
+        const next = await world.slotAt(32_000)
+        expect(next.verdicts).toEqual([id])
+        expect(next.reason).toBe('verdictDirty')
+    })
+
+    test('G3 content evidence is never held (compatibility guard)', async () => {
+        const db = clone(buildSmall(1))
+        const world = await startWorld(db, { viewTrusted: true })
+        const id = inject(world, db, 1, 'content')
+        const first = await world.slotAt(1_000)
+        expect(first.verdicts).toEqual([id])
+        expect(first.requests.map(request => request.net?.chaId)).toEqual([id])
+    })
+
+    test('G4 a hidden page is never held (compatibility guard)', async () => {
+        const db = clone(buildSmall(1))
+        const world = await startWorld(db, { viewTrusted: true })
+        world.flags.hidden = true
+        const id = inject(world, db, 1)
+        expect((await world.slotAt(1_000)).verdicts).toEqual([id])
+    })
+
+    test('G5 view marks that are not trusted are never held (compatibility guard)', async () => {
+        const db = clone(buildSmall(1))
+        const world = await startWorld(db)
+        const id = inject(world, db, 1)
+        expect((await world.slotAt(1_000)).verdicts).toEqual([id])
+    })
+
+    test('G6 a tainted tracker is never held (compatibility guard)', async () => {
+        const db = clone(buildSmall(1))
+        const world = await startWorld(db, { viewTrusted: true })
+        world.tracker.evidenceTainted = true
+        const id = inject(world, db, 1)
+        expect((await world.slotAt(1_000)).verdicts).toEqual([id])
+    })
+
+    test('G7 slots that exit before the verdict point do not reset the bound (compatibility guard)', async () => {
+        const db = clone(buildSmall(1))
+        const world = await startWorld(db, { viewTrusted: true, moduleIntervalMs: 5_000 })
+        const id = inject(world, db, 1)
+        await world.slotAt(1_000)
+        const tick = await world.slotAt(6_000)
+        expect(tick.reason).toBe('modulesDue')
+        expect(tick.verdicts).toEqual([])
+        expect((await world.slotAt(7_000)).verdicts).toEqual([id])
+    })
+
+    test('G8 a sticky front with no evidence is never held (compatibility guard)', async () => {
+        const db = clone(buildSmall(1))
+        const world = await startWorld(db, { viewTrusted: true })
+        const id = idOf(db, 0)
+        chars(db)[0].lastInteraction = world.start + 1
+        world.tracker.character = [id]
+        const first = await world.slotAt(1_000)
+        expect(first.verdicts).toEqual([id])
+        expect(first.reason).toBe('verdictDirty')
+    })
+
+    test('G9 a character owed a whole verdict after a sweep is never held (compatibility guard)', async () => {
+        const db = clone(buildSmall(1))
+        const world = await startWorld(db, { viewTrusted: true, quiet: null })
+        const id = inject(world, db, 1)
+        world.flags.sweep = true
+        expect((await world.slotAt(1_000)).verdicts).toEqual([id])
+    })
+
+    test('G10 with the backstop off nothing is held (compatibility guard)', async () => {
+        const db = clone(buildSmall(1))
+        const world = await startWorld(db, { viewTrusted: true, backstopMs: 0 })
+        const id = inject(world, db, 1)
+        expect((await world.slotAt(1_000)).verdicts).toEqual([id])
+    })
+
+    test('G11 a held character that is put back and re-entered can hold again', async () => {
+        const db = clone(buildSmall(1))
+        const world = await startWorld(db, { viewTrusted: true })
+        const original = chars(db)[0]
+        const id = inject(world, db, 1)
+        expect((await world.slotAt(1_000)).verdicts).toEqual([])
+        const entries = (world.kit.context.previous.objects?.shards ?? []).flatMap(shard => shard.entries)
+        const entry = entries.find(candidate => candidate.chaId === id)
+        expect(entry).toBeDefined()
+        chars(db)[0] = stubFromEntry(entry as NonNullable<typeof entry>) as unknown as Entry
+        const gone = await world.slotAt(2_000)
+        expect(gone.reason).toBe('noResident')
+        chars(db)[0] = original
+        inject(world, db, 2)
+        const again = await world.slotAt(3_000)
+        expect(again.reason).toBe('verdictSkipped')
+        expect(again.chaId).toBe(id)
+        expect(again.verdicts).toEqual([])
     })
 })

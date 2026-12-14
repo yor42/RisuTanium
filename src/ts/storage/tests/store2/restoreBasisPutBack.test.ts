@@ -199,9 +199,23 @@ describe('T-B10: the put-back of a restored character', () => {
     })
 })
 
-/** A page whose store2 stub `x` is restored, beside the resident characters `ids`; every pass the loop plans is recorded. */
-async function putBackPage(ids: string[]) {
+/** A recorded pass with the request fields the net-turn tests read. */
+interface PassRecord extends Recorded {
+    viewOnly: string[] | null
+    net: boolean
+    netChaId: string | null
+}
+
+/**
+ * A page whose store2 stub `x` is restored, beside the resident characters `ids`; every pass the loop plans is recorded.
+ * `shape.firstMsgIndex` gives x the field every production character carries (`characterFormatUpdate` sets it): without it
+ * the stored core is split, a split core is granted no view basis, and the view pass of a re-entry encodes x whole.
+ */
+async function putBackPage(ids: string[], shape: { firstMsgIndex?: number } = {}) {
     const full = makeCharacter('x')
+    if (shape.firstMsgIndex !== undefined) {
+        full.firstMsgIndex = shape.firstMsgIndex
+    }
     full.chats = [{ id: 'x-chat', message: [{ role: 'char', data: 'hello from the unit', time: 1 }], note: '', name: '', localLore: [] }]
     const stored = makeDb('p', ids)
     ;(stored.characters as unknown[]).unshift(JSON.parse(JSON.stringify(full)))
@@ -214,11 +228,14 @@ async function putBackPage(ids: string[]) {
     const page = await startPage(stored as unknown as Database, live as unknown as Database, { intervalMs: 100, moduleIntervalMs: 1_000_000_000, backstopMs: 30_000 })
     const slotOf = (chaId: string) => characters(page.db).find((c) => c.chaId === chaId)!
     const indexOf = (chaId: string) => characters(page.db).findIndex((c) => c.chaId === chaId)
-    const recorded: Recorded[] = []
+    const recorded: PassRecord[] = []
     const realPlan = page.k.encoder.plan.bind(page.k.encoder)
     page.k.encoder.plan = async (db: Database, request: SavePassRequest): Promise<SavePlan> => {
         const plan = await realPlan(db, request)
-        recorded.push({ marked: [...request.marked], viewBasisReset: request.viewBasisReset === true, encoded: [...plan.encoded], viewed: [...plan.viewed] })
+        recorded.push({
+            marked: [...request.marked], viewBasisReset: request.viewBasisReset === true, encoded: [...plan.encoded], viewed: [...plan.viewed],
+            viewOnly: request.viewOnly === undefined ? null : [...request.viewOnly], net: request.net !== undefined, netChaId: request.net?.chaId ?? null,
+        })
         return plan
     }
     const { restoreColdCharacter } = await import('src/ts/process/coldCharacterRestore')
@@ -232,7 +249,7 @@ async function putBackPage(ids: string[]) {
         await sleepReal(100)
         await settled(page.w)
     }
-    return { page, recorded, select, stop }
+    return { page, recorded, select, stop, slotOf, indexOf }
 }
 
 describe('T-B12: the follow-up of a put-back does not encode the selected character whole', () => {
@@ -261,4 +278,109 @@ describe('T-B12: the follow-up of a put-back does not encode the selected charac
             stop()
         }
     })
+})
+
+/** One net slot of the meter: the decision's start time, the judged resident and how the slot ended. */
+interface NetSlotRecord {
+    at: number | null
+    chaId: string | null
+    reason: string | null
+}
+
+describe('T-B13: re-entering a put-back character does not let a net turn encode it before the view pass', () => {
+    test('reproducer: the turn inside the pending view debounce is held, the view pass views x, and no pass encodes x whole', async () => {
+        // The meter records a slot only with this switch on; the measurement build flag is already on under vitest.
+        localStorage.setItem('risu-measure-savepass', 'on')
+        const { page, recorded, select, stop, slotOf, indexOf } = await putBackPage(['y', 'z'], { firstMsgIndex: -1 })
+        const { restoreColdCharacter } = await import('src/ts/process/coldCharacterRestore')
+        const scans: { residents: string[], unheld: boolean, stubsNeedFull: boolean }[] = []
+        const realScan = page.k.encoder.netScan.bind(page.k.encoder)
+        page.k.encoder.netScan = ((db: never, trust: never) => {
+            const scan = realScan(db, trust)
+            scans.push({ residents: [...scan.residents], unheld: scan.unheld, stubsNeedFull: scan.stubsNeedFull })
+            return scan
+        }) as typeof page.k.encoder.netScan
+        // A pass that names x: x is view-only for the loop's pass, so it is in `viewOnly`, not in `marked`.
+        const namesX = (pass: PassRecord): boolean => pass.marked.includes('x') || (pass.viewOnly ?? []).includes('x')
+        let spy: { mockRestore(): void } | null = null
+        try {
+            // Phase 0: x is put back while y and z stay resident.
+            await select('x')
+            await select('y')
+            let commits = 0
+            const countCommits = (): void => { page.w.api.afterNextSaveCommit(() => { commits += 1; countCommits() }) }
+            countCommits()
+            page.stores.selectedCharID.set(indexOf('z'))
+            page.flush()
+            await until(() => typeof slotOf('x').coldstorage === 'string', 'x to be put back')
+            const atSwap = scans.length
+            const commitsAtSwap = commits
+            await until(() => commits > commitsAtSwap, 'the pass the swap asks for')
+            await settled(page.w)
+            // S1: a scan after the swap without x, so the loop has pruned x's clean clock.
+            await until(() => scans.slice(atSwap).some((scan) => !scan.residents.includes('x') && !scan.unheld && !scan.stubsNeedFull), 'S1: a scan that prunes x')
+
+            // Phase 1: the clock is stepped one net slot at a time; the debounce is real and runs on its own timer.
+            const meter = (globalThis as { __risuSavePassMeter?: { reset(): void, signalSlots(): NetSlotRecord[] } }).__risuSavePassMeter!
+            meter.reset()
+            let t = Date.now()
+            spy = vi.spyOn(Date, 'now').mockImplementation(() => t)
+            // The slot that started after the step: its decision start is read right after the loop stamps its cadence.
+            const step = async (): Promise<NetSlotRecord> => {
+                t += 100
+                const stepped = performance.now()
+                let found: NetSlotRecord | undefined
+                await until(() => { found = meter.signalSlots().find((record) => record.at !== null && record.at > stepped); return found !== undefined }, 'a net slot after the step', 5000)
+                return found!
+            }
+            await step()
+            const atPhase1 = recorded.length
+            expect((await restoreColdCharacter(slotOf('x') as never, { byChaId: true, quiet: true })).status, 'S2: x is restored').toBe('restored')
+            expect(characters(page.db)[indexOf('x')].lastInteraction, 'S3: the view write changes the value').not.toBe(t)
+            // The one view write `changeChar` makes, then the selection; no further write follows, because a write to the selected x is content.
+            characters(page.db)[indexOf('x')].lastInteraction = t
+            page.stores.selectedCharID.set(indexOf('x'))
+            page.flush()
+            const phase1Start = performance.now()
+            let first: NetSlotRecord | undefined
+            for (let i = 0; i < 8 && first === undefined; i++) {
+                const record = await step()
+                if (record.chaId === 'x') {
+                    first = record
+                }
+            }
+            const phase1Ms = Math.round(performance.now() - phase1Start)
+            expect(first, 'S4: x gets a turn within the steps').toBeDefined()
+            expect(recorded.slice(atPhase1).some((pass) => !pass.net && namesX(pass)), `S5: the view pass ran before x's turn (phase 1 took ${phase1Ms} ms)`).toBe(false)
+            expect.soft(first!.reason, 'R2-a: the turn inside the debounce is held').toBe('verdictSkipped')
+
+            // Phase 2: the clock is frozen, so only the real debounce can fire; the loop then runs the view pass.
+            await until(() => recorded.slice(atPhase1).some((pass) => !pass.net && namesX(pass)), 'the view pass', 5000)
+            await settled(page.w)
+            const view = recorded.slice(atPhase1).find((pass) => !pass.net && namesX(pass))!
+            expect(view.viewOnly, 'G12: a view-only pass').toContain('x')
+            expect(view.viewed, 'G12: x is viewed').toContain('x')
+            expect(view.encoded, 'G12: x is not encoded').not.toContain('x')
+
+            // Phase 3: x's next turn judges it clean, as the view pass committed the new value.
+            let next: NetSlotRecord | undefined
+            for (let i = 0; i < 8 && next === undefined; i++) {
+                const record = await step()
+                if (record.chaId === 'x') {
+                    next = record
+                }
+            }
+            expect(next?.reason, 'R2-d').toBe('verdictClean')
+            await settled(page.w)
+            expect.soft(recorded.slice(atPhase1).filter((pass) => pass.netChaId === 'x'), 'R2-b: no net pass names x').toEqual([])
+            expect.soft(recorded.slice(atPhase1).filter((pass) => pass.encoded.includes('x')), 'R3: no pass encodes x').toEqual([])
+            const savedX = ((await page.k.saved()).characters as unknown as Entry[]).find((c) => c.chaId === 'x')
+            expect(savedX?.lastInteraction, 'G12: the saved value is the live one').toBe(characters(page.db)[indexOf('x')].lastInteraction)
+        } finally {
+            spy?.mockRestore()
+            localStorage.removeItem('risu-measure-savepass')
+            delete (globalThis as { __risuSavePassMeter?: unknown }).__risuSavePassMeter
+            stop()
+        }
+    }, 60_000)
 })

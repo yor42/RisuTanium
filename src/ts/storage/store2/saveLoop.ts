@@ -833,9 +833,18 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
      * When each resident's last clean verdict was taken (`port.now()`). An entry lives from a clean `verdictOf` until that
      * resident's next turn, whether `netDecision` or the full tick takes it; a skipped turn puts the same value back, so
      * the age counts from the last real verdict. A hide or Back sweep clears every entry, and the prune drops the entries
-     * of ids no longer resident; no ack, peer commit or adoption touches it.
+     * of ids no longer resident; no ack, peer commit or adoption touches it. A held turn (`markHeld`) neither sets nor
+     * restores a clock.
      */
     const cleanVerdictAt = new Map<string, number>()
+    /**
+     * The residents whose last verdict-point turn was held for a pending view mark. The first statement of the hold point
+     * reads and clears a resident's entry, so the turn that follows a hold, whatever it reaches (a verdict, a spent
+     * sweep window, a verdict discarded by `dbChanged`, a throw that becomes a full tick), can never hold again: each
+     * judgement the base would make is delayed by at most one of that resident's verdict-point turns. Turns that leave before the verdict
+     * point leave the entry alone. The prune drops the entries of ids no longer resident.
+     */
+    const markHeld = new Set<string>()
     let lastNetAt = port.now()
     /** When a tick last took module scope; the next such tick is `moduleIntervalNow()` later, or the next slot while a sweep owes module scope. */
     let lastModuleNetAt = port.now()
@@ -2809,6 +2818,11 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
                 cleanVerdictAt.delete(clockId)
             }
         }
+        for (const heldId of markHeld) {
+            if (!residentSet.has(heldId)) {
+                markHeld.delete(heldId)
+            }
+        }
         if (MEASURE) {
             const pruneDoneAt = performance.now()
             noteNetSlotPart('pruneMs', pruneDoneAt - checkLapAt)
@@ -2826,7 +2840,7 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
         // One yield before the verdict, so the work above and the work below are separate stretches of the event loop. It
         // sits before the `netIndex` advance: a slot that leaves at `dueAfterYield` or `dbChanged` uses no resident's turn.
         // This loop is suspended during this yield and during every wait inside the verdict, so `previous`'s identity,
-        // `pendingKey`, the shadow map, `netIndex`, `cleanVerdictAt`, `lastModuleNetAt`, `unsavable`, `park` and
+        // `pendingKey`, the shadow map, `netIndex`, `cleanVerdictAt`, `markHeld`, `lastModuleNetAt`, `unsavable`, `park` and
         // `consent` cannot change: their writers (`adopt`, `acknowledge`, `keepAsPending`, `adoptIfCurrent` through
         // `judge`, `fastForward` and `pruneShadows`) run only from this loop, and the verdicts' own shadow writes
         // (`judgePage`'s `slotUnchanged` can outlive its race as a detached continuation) stop at its `cancelled`
@@ -2921,6 +2935,23 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
                 // The turn's verdict is skipped, so an open sweep may use the slot.
                 return spareSlot(db, false, 'verdictSkipped')
             }
+        }
+        // A view mark whose debounce is still pending owes its own pass, which commits the view entry without encoding the
+        // character. A turn that verdicts now would find only that pending mark and encode the character whole, so the turn
+        // is held once: the next verdict-point turn runs the verdict, and a divergence the mark does not explain is
+        // judged then. The conditions mirror `marksOf`'s view-only test on the live tracker and `netScan`'s trust. A held
+        // turn sets no clock, and its slot is handed to `spareSlot` as a clock skip's is.
+        const heldLast = markHeld.delete(chaId)
+        if (!heldLast && backstopMs > 0 && !(port.pageHidden?.() ?? false) && !backedOff
+            && port.viewMarksTrusted?.() === true && port.tracker.evidenceTainted !== true
+            && port.tracker.evidence?.get(chaId) === 'view'
+            && port.tracker.character.some((mark) => trackedChaIdOf(mark) === chaId)
+            && wholeOwed?.has(chaId) !== true) {
+            markHeld.add(chaId)
+            if (MEASURE) {
+                noteSignalSkipped(chaId)
+            }
+            return spareSlot(db, false, 'verdictSkipped')
         }
         // A hidden page and a turn owed after a hide or Back judge the whole character, as every turn did before slicing.
         const turnOwed = wholeOwed !== null && wholeOwed.delete(chaId)
