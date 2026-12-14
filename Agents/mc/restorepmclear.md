@@ -15,3 +15,9 @@
 - Tag: proposal pending maintainer decision (UI copy, `ui-copy`). Date: 2026-12-14. Related: #2050, MC-058.
 
 **Decision.** Pending: add a message for a zero-size picked file in the three router entries (non-English locales by the translator), and whether to run a timing experiment. See the findings, "Maintainer decisions".
+
+### MC-11873 — restorepmclear: the maintainer chose a zero-size message ticket and closing #2050 as a test-route artifact, 2026-12-14
+
+- Tag: maintainer decision (AskUserQuestion, two questions). Date: 2026-12-14. Related: #2050, MC-11872.
+
+**Decision.** Yes to filing a Tier 1 ticket for a distinct zero-size pick message (wording is the maintainer's, `ui-copy`); no further device run, #2050 closes as a test-route artifact with the findings as its record (lane A closes it; the PR carries only "Refs").
