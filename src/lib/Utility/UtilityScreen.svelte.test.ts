@@ -11,7 +11,7 @@
  */
 import { flushSync, mount, unmount, type Component } from 'svelte'
 import { get, writable } from 'svelte/store'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest'
 import type { Database } from 'src/ts/storage/database.svelte'
 
 const h = vi.hoisted(() => ({
@@ -237,6 +237,25 @@ describe('sending, stopping and errors', () => {
         const texts = Array.from(root.querySelectorAll('[data-testid="utility-turn-text"]'))
         expect(texts.map((node) => node.textContent)).toEqual(['hello', reply])
         expect(root.querySelector('[data-testid="utility-turns"] img')).toBeNull()
+        expect(root.querySelector('[data-testid="utility-turns"] b')).toBeNull()
+    })
+
+    test('(G) #1919 a Hybrid reply that repeats folder text with HTML and CBS tags is shown literally (passes before and after)', async () => {
+        const reply = '<img src=x onerror="window.pwned=1"> <script>window.pwned=2</script> {{user}} {{getvar::k}} <b>bold</b>'
+        h.request.mockResolvedValue({ type: 'success', result: reply })
+        utilityConversation.mode = 'hybrid'
+        onTestFinished(() => { utilityConversation.mode = 'utility' })
+        const root = open(UtilityScreen)
+
+        await pickAndSend(root, 'hello')
+        await vi.waitFor(() => expect(utilityConversation.runId).toBeNull())
+        flushSync()
+
+        expect(utilityConversation.mode).toBe('hybrid')
+        const texts = Array.from(root.querySelectorAll('[data-testid="utility-turn-text"]'))
+        expect(texts.map((node) => node.textContent)).toEqual(['hello', reply])
+        expect(root.querySelector('[data-testid="utility-turns"] img')).toBeNull()
+        expect(root.querySelector('[data-testid="utility-turns"] script')).toBeNull()
         expect(root.querySelector('[data-testid="utility-turns"] b')).toBeNull()
     })
 

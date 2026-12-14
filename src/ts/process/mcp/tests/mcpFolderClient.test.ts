@@ -166,6 +166,19 @@ describe('the folder write tools behind the registry', () => {
         expect(typeof steps[0].undo?.run).toBe('string')
     })
 
+    test('(CG) #1919 a Hybrid run writes through the same journal as a Utility run, and its entry carries the Hybrid conversation key (passes before and after)', async () => {
+        const { fake, store, steps, loop } = await arrange()
+        loop.conversation = { key: 'hybrid:c1', mode: 'hybrid' }
+
+        await callWrite('folder_write', { path: 'a.txt', text: 'new\n' }, loop)
+
+        expect(steps.map((step) => step.outcome)).toEqual(['ran'])
+        expect(fake.dump().files['a.txt']?.text).toBe('new\n')
+        expect(typeof steps[0].undo?.id).toBe('string')
+        const { readIndexOf } = await import('../folder/tests/folderUndoRig')
+        expect(readIndexOf(store).entries.map((entry) => entry.conv)).toEqual(['hybrid:c1'])
+    })
+
     test('(NR) W6 a refused, errored or read step carries no undo', async () => {
         const { fake, steps, loop } = await arrange()
         fw.reply = (cmd, args, options) => cmd === 'folder_write' ? new RejectWith('changed') : fake.reply(cmd, args, options)

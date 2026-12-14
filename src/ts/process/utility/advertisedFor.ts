@@ -21,8 +21,8 @@ export type AdvertisedFor = {
  * The tools a Utility or Hybrid run offers, and the set the gate holds the run's calls to. A run without a workspace is
  * offered no workspace, folder or file-system tool, and its empty `advertised` set makes the gate refuse a call to one
  * the model invents anyway. The two modes follow the same rule. `folder` names the real folder of a workspace the user
- * consented to on this device; only a Utility run whose folder belongs to the run's workspace is offered the folder read tools and then the folder write tools,
- * and a Hybrid run never is. `scripts` are the approved workspace scripts of the run's workspace (already filtered and capped), appended
+ * consented to on this device; a run of either mode whose folder belongs to the run's workspace is offered the folder read tools and then
+ * the folder write tools. `scripts` are the approved workspace scripts of the run's workspace (already filtered and capped), appended
  * after the workspace and folder tools; `servers` are the tools the run's workspace servers
  * listed (already filtered and capped), appended after the scripts and keyed by their own URLs; both are offered only
  * with a workspace. `read_skill` is added only for a workspace with
@@ -33,7 +33,7 @@ export function advertisedFor(input: { mode: 'utility' | 'hybrid', workspace: To
         return { tools: [], advertised: new Set() }
     }
     const offered = input.skills !== undefined && input.skills.length > 0 ? [...WORKSPACE_TOOLS, READ_SKILL_TOOL] : WORKSPACE_TOOLS
-    const folderTools: AdvertisedTool[] = input.mode === 'utility' && input.folder != null && input.folder.workspaceId === input.workspace.id
+    const folderTools: AdvertisedTool[] = input.folder != null && input.folder.workspaceId === input.workspace.id
         ? [...FOLDER_READ_TOOLS, ...FOLDER_WRITE_TOOLS].map((tool) => ({ ...tool, mcpURL: FOLDER_URL }))
         : []
     const tools: AdvertisedTool[] = [...offered.map((tool) => ({ ...tool, mcpURL: WORKSPACE_URL })), ...folderTools, ...(input.scripts ?? []), ...(input.servers ?? [])]

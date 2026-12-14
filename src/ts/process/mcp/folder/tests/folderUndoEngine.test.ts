@@ -128,6 +128,23 @@ describe('a plain undo', () => {
         expect(audits.list).toMatchObject([{ dec: 'undone', src: 'undo', tool: 'folder_write', args: { path: 'a.md' }, ws: 'ws1', conv: 'c1' }])
     })
 
+    test.each([
+        ['hybrid:c1', 'hybrid'],
+        ['utility:c1', 'utility'],
+        [null, 'utility'],
+    ])('#1919 an undone path is audited with the mode in the conv key %s: %s', async (conv, mode) => {
+        rig.fake.file('a.md', 'v0')
+        const written = await journaledWrite({
+            ws: 'ws1', conv, canon: rig.canon, undo: 'keep', signal: new AbortController().signal, run: 'r1',
+            op: { op: 'replace', rel: 'a.md', bytes: enc('v1'), preHash: sha('v0'), preImage: enc('v0') },
+        })
+        if (!written.ok || written.entryId === null) {
+            throw new Error('setup write failed')
+        }
+        done(await stepOf(written.entryId))
+        expect(audits.list).toMatchObject([{ dec: 'undone', src: 'undo', tool: 'folder_write', conv, mode }])
+    })
+
     test('a path restored with no call is audited by what it ends as: absent is a delete, a file is a write (E3)', async () => {
         await create('c.md', 'x')
         await remove('c.md', 'x')

@@ -86,19 +86,28 @@ describe('advertisedFor', () => {
         expect(advertised.size).toBe(WORKSPACE_TOOLS.length + FOLDER_ALL.length + 1)
     })
 
-    test('F31 a hybrid run is never offered a folder tool, even with a folder', () => {
-        const { tools, advertised } = advertisedFor({ mode: 'hybrid', workspace: { id: 'w1' }, folder: FOLDER })
+    test('F31 a hybrid run with its own folder is offered the same folder tools in the same order as a utility run', () => {
+        const hybrid = advertisedFor({ mode: 'hybrid', workspace: { id: 'w1' }, folder: FOLDER })
+        const utility = advertisedFor({ mode: 'utility', workspace: { id: 'w1' }, folder: FOLDER })
 
-        expect(tools.filter(tool => tool.mcpURL !== 'internal:workspace')).toEqual([])
-        expect(FOLDER_KEYS.some(key => advertised.has(key))).toBe(false)
+        expect(hybrid.tools).toEqual(utility.tools)
+        expect(hybrid.tools.filter(tool => tool.mcpURL === 'internal:folder').map(tool => tool.name)).toEqual(['folder_list', 'folder_read', 'folder_search', 'folder_write', 'folder_edit', 'folder_move', 'folder_delete'])
+        expect(FOLDER_KEYS.every(key => hybrid.advertised.has(key))).toBe(true)
     })
 
-    test('F31 a folder of another workspace, no folder and a null folder offer none', () => {
+    test.each(['utility', 'hybrid'] as const)('F31 %s: a folder of another workspace, no folder and a null folder offer none', (mode) => {
         for (const folder of [{ workspaceId: 'w2', canon: 'C:\\x' }, null, undefined]) {
-            const { tools } = advertisedFor({ mode: 'utility', workspace: { id: 'w1' }, folder })
+            const { tools } = advertisedFor({ mode, workspace: { id: 'w1' }, folder })
 
             expect(tools.filter(tool => tool.mcpURL !== 'internal:workspace')).toEqual([])
         }
+    })
+
+    test('F31 a hybrid run with no workspace is offered nothing even with a folder', () => {
+        const { tools, advertised } = advertisedFor({ mode: 'hybrid', workspace: null, folder: FOLDER })
+
+        expect(tools).toEqual([])
+        expect(advertised.size).toBe(0)
     })
 
     test('no workspace offers no folder tool even with a folder', () => {
