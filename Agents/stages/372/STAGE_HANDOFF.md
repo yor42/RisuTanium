@@ -9,7 +9,7 @@
 
 ## Stage 2 (2026-12-15, session tbfocus, branch `claude/tbfocus`)
 
-- Completed: the owed experiments, on Note 9 phone 1 with the native picker (raw taps; no picker dump) and the 2-file preflight sheet: 9 reps, a11y focus never on Cancel; six web-layer interventions and one swipe did not help. Maintainer chose to park (MC-12100). Docs only; `Closes #372`.
+- Completed: the owed experiments, on Note 9 phone 1 with the native picker (raw taps; no picker dump) and the 2-file preflight sheet: two baselines, five web-layer interventions in six reps and one swipe rep, a11y focus never on Cancel in any reading taken. Maintainer chose to park (MC-12100). Docs only; `Closes #372`.
 - Changed files: `Agents/Findings-2026-12-15-372-talkback-focus.md`, `Agents/mc/tbfocus.md`, this file.
 - Unresolved: none for this ticket. A native bridge that gives the WebView node a11y focus first is the only open lever and would be a new Tier 2 ticket.
 - Next stage: none.
