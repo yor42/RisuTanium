@@ -67,9 +67,10 @@ let markSeen: ((object: object) => void) | null = null
 /**
  * Tells the identity tracker that `object`, a character just placed in `DBState.db.characters`, is not a new character:
  * a residency's load replaces a stub by the character read from the same entity, so the replacement must raise no mark
- * and no pass. Call it in the step that installs the object, with the object read back from the list (the reactive proxy
- * the tracker iterates) and no `await` between the assignment and the call; the tracker looks at the list in its next
- * run and finds the object already seen.
+ * and no pass; the put-back of an entity's own stub is likewise not a new character (it asks for its own pass). Call
+ * it in the step that installs the object, with the object read back from the list (the reactive proxy the tracker
+ * iterates) and no `await` between the assignment and the call; the tracker looks at the list in its next run and
+ * finds the object already seen.
  */
 export function markIdentitySeen(object: object): void {
     markSeen?.(object)
