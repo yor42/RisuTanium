@@ -15,6 +15,8 @@ export interface ModuleReferenceSources {
     chat: { modules?: readonly string[] } | null | undefined
     character: { modules?: readonly string[] } | null | undefined
     persona: { embeddedModule?: { id: string } } | null | undefined
+    /** The module refs of the persona set the engine resolves for the chat (`personaSetRefsOf`); they join the `persona` badge. */
+    personaSet: readonly string[] | undefined
     moduleIntergration: string | undefined
 }
 
@@ -49,7 +51,9 @@ function sourceSets(sources: ModuleReferenceSources): [ModuleBadge, ReadonlySet<
     if (sources.chat) sets.push(['thisChat', new Set(sources.chat.modules ?? [])])
     if (sources.character) sets.push(['character', new Set(sources.character.modules ?? [])])
     const personaModule = sources.persona?.embeddedModule
-    if (personaModule) sets.push(['persona', new Set([personaModule.id])])
+    const personaRefs = new Set<string>(sources.personaSet ?? [])
+    if (personaModule) personaRefs.add(personaModule.id)
+    if (personaRefs.size > 0) sets.push(['persona', personaRefs])
     if (sources.moduleIntergration) {
         sets.push(['integration', new Set(sources.moduleIntergration.split(',').map((s) => s.trim()))])
     }
@@ -77,6 +81,7 @@ export function classifyModules(
         chat: mutableRefs(sources.chat),
         character: mutableRefs(sources.character),
         persona: sources.persona,
+        personaSet: sources.personaSet,
         moduleIntergration: sources.moduleIntergration,
     })
     const sets = sourceSets(sources)

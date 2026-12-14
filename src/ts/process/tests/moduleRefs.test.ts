@@ -17,7 +17,7 @@ import { describe, test, expect, vi, beforeAll } from 'vitest'
 
 const ctx = vi.hoisted(() => ({
     db: {} as Record<string, unknown>,
-    chat: undefined as { modules?: string[] } | undefined,
+    chat: undefined as { modules?: string[], bindedPersona?: string } | undefined,
     character: undefined as { modules?: string[] } | undefined,
     persona: false as false | { embeddedModule?: { id: string } },
 }))
@@ -329,5 +329,96 @@ describe('module reference rule through getModules', () => {
     test('empty-namespace-not-matched-by-empty-segment', () => {
         const modules = [mod('x', ''), mod('a')]
         expect(selectedIds(modules, { integration: 'a,' })).toEqual(['a'])
+    })
+})
+
+describe('persona module sets through getModules', () => {
+    const rows = [mod('m1'), mod('m2'), mod('m3'), mod('a'), mod('emb')]
+    const sets = { v: 1, sets: [{ persona: 'pid-p', modules: ['m1'] }, { persona: 'pid-q', modules: ['m2'] }] }
+    const personas = [{ id: 'pid-p', name: 'P' }, { id: 'pid-q', name: 'Q' }, { id: 'pid-r', name: 'R' }]
+
+    type Setup = { bound?: string, selected?: number, enabled?: string[], sets?: unknown, personas?: unknown[], noChat?: boolean }
+
+    function pick(setup: Setup): string[] {
+        step += 1
+        ctx.db = { modules: [], enabledModules: [`reset-${step}`] }
+        ctx.chat = undefined
+        ctx.character = undefined
+        ctx.persona = false
+        getModules()
+        ctx.db = {
+            modules: rows,
+            enabledModules: setup.enabled ?? [],
+            moduleIntergration: '',
+            personas: setup.personas ?? personas,
+            selectedPersona: setup.selected ?? 0,
+            risutaniumPersonaModules: setup.sets ?? sets,
+        }
+        ctx.chat = setup.noChat ? undefined : { modules: [], ...(setup.bound === undefined ? {} : { bindedPersona: setup.bound }) }
+        return (getModules() as unknown as TestModule[]).map((m) => m.id)
+    }
+
+    test('S1 a bound chat uses its persona set (reproducer)', () => {
+        expect(pick({ bound: 'pid-p', selected: 2 })).toEqual(['m1'])
+    })
+
+    test('S2 an unbound chat follows the selected persona, and a switch moves it (reproducer)', () => {
+        expect(pick({ selected: 1 })).toEqual(['m2'])
+        expect(pick({ selected: 0 })).toEqual(['m1'])
+    })
+
+    test('M3 a bound persona wins over the selected one (reproducer)', () => {
+        expect(pick({ bound: 'pid-p', selected: 1 })).toEqual(['m1'])
+    })
+
+    test('S3 the set adds to the other sources (reproducer)', () => {
+        expect(pick({ bound: 'pid-q', enabled: ['a'] }).sort()).toEqual(['a', 'm2'])
+    })
+
+    test('memo: a set write and a switch change the selection (reproducer)', () => {
+        const before = pick({ selected: 0 })
+        expect(before).toEqual(['m1'])
+        ctx.db = { ...ctx.db, risutaniumPersonaModules: { v: 1, sets: [{ persona: 'pid-p', modules: ['m1', 'm3'] }] } }
+        expect((getModules() as unknown as TestModule[]).map((m) => m.id)).toEqual(['m1', 'm3'])
+        ctx.db = { ...ctx.db, selectedPersona: 1 }
+        expect(getModules()).toEqual([])
+    })
+
+    test('M40 guard: a bound persona with no entry gets no selected fallback (passes before and after)', () => {
+        expect(pick({ bound: 'pid-r', selected: 1 })).toEqual([])
+    })
+
+    test('guard: an entry no persona holds selects nothing, and the missing ref stays stored (passes before and after)', () => {
+        const orphan = { v: 1, sets: [{ persona: 'ghost', modules: ['m1'] }] }
+        expect(pick({ sets: orphan, selected: 0 })).toEqual([])
+        expect(ctx.db.risutaniumPersonaModules).toBe(orphan)
+        expect(pick({ sets: { v: 1, sets: [{ persona: 'pid-p', modules: ['not-installed'] }] }, selected: 0 })).toEqual([])
+    })
+
+    test('M39 guard: the selected persona embedded module never reaches an unbound chat (passes before and after)', () => {
+        const withEmbedded = [{ id: 'pid-p', name: 'P', embeddedModule: { id: 'emb' } }, { id: 'pid-q', name: 'Q' }]
+        expect(pick({ personas: withEmbedded, selected: 0, sets: { v: 1, sets: [] } })).toEqual([])
+    })
+
+    test('T30 a dead binding uses the selected persona set and not the removed one (reproducer)', () => {
+        const stored = { v: 1, sets: [{ persona: 'removed', modules: ['m1'] }, { persona: 'pid-q', modules: ['m2'] }] }
+        expect(pick({ bound: 'removed', selected: 1, sets: stored })).toEqual(['m2'])
+    })
+
+    test('T30 no chat uses the selected set (reproducer)', () => {
+        expect(pick({ noChat: true, selected: 1 })).toEqual(['m2'])
+    })
+
+    test('S5 guard: an unreadable value selects nothing (passes before and after)', () => {
+        expect(pick({ sets: { v: 9, sets: [{ persona: 'pid-p', modules: ['m1'] }] }, selected: 0 })).toEqual([])
+    })
+
+    test('leaf: personaSet is optional and sits after the embedded id, before the integration list', async () => {
+        const { referencedModuleIds } = await import('../moduleRefs')
+        expect(referencedModuleIds({ enabledModules: ['e'], persona: { embeddedModule: { id: 'p' } }, personaSet: ['s1', 's2'], moduleIntergration: 'i' })).toEqual(['e', 'p', 's1', 's2', 'i'])
+        expect(referencedModuleIds({ enabledModules: ['e'] })).toEqual(['e'])
+        const frozen = Object.freeze(['s']) as string[]
+        expect(referencedModuleIds({ personaSet: frozen })).toEqual(['s'])
+        expect(frozen).toEqual(['s'])
     })
 })

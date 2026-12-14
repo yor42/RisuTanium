@@ -206,6 +206,7 @@ describe('the stale signal', () => {
         ['the enabled modules', () => { DBState.db.enabledModules = ['m1'] }],
         ['the user name', () => { DBState.db.username = 'Other' }],
         ['the persona bound to the context chat', () => { DBState.db.personas[0].name = 'Renamed' }],
+        ['a persona module set written from an absent field (M22)', () => { (DBState.db as unknown as Record<string, unknown>).risutaniumPersonaModules = { v: 1, sets: [{ persona: 'p1', modules: ['m1'] }] } }],
         ['the default lorebook depth', () => { DBState.db.loreBookDepth = 9 }],
         ['the template default variables', () => { DBState.db.templateDefaultVariables = 'a=1' }],
     ]
@@ -220,6 +221,37 @@ describe('the stale signal', () => {
         await ran()
         expect(isLoreTestStale()).toBe(false)
         expect(isLoreTestStale()).toBe(false)
+    })
+
+    // Two personas with identical mirror fields and different ids: a direct `selectedPersona` write changes which set
+    // applies but notifies none of the mirror fields (`username`, the bound persona).
+    function twinPersonas(bound: string | undefined): void {
+        const twin = { name: 'Same', icon: 'i', personaPrompt: 'p', note: 'n' }
+        Object.assign(DBState.db, { personas: [{ ...twin, id: 'pa' }, { ...twin, id: 'pb' }], selectedPersona: 0 })
+        liveContext().bindedPersona = bound
+    }
+
+    test('regression reproducer (M29): a direct switch of the selected persona marks an unbound chat stale', async () => {
+        twinPersonas(undefined)
+        await ran()
+        ;(DBState.db as unknown as { selectedPersona: number }).selectedPersona = 1
+        expect(isLoreTestStale()).toBe(true)
+    })
+
+    test('regression reproducer (M29): a direct switch marks a chat bound to a removed persona stale', async () => {
+        twinPersonas('removed-id')
+        await ran()
+        ;(DBState.db as unknown as { selectedPersona: number }).selectedPersona = 1
+        expect(isLoreTestStale()).toBe(true)
+    })
+
+    test('regression reproducer (G7): a new id at the unchanged selected index marks an unbound chat stale', async () => {
+        twinPersonas(undefined)
+        await ran()
+        const personas = DBState.db.personas as { id: string }[]
+        personas[0] = { ...personas[0], id: 'pc' }
+        expect(DBState.db.selectedPersona).toBe(0)
+        expect(isLoreTestStale()).toBe(true)
     })
 
     const unwatched: [string, () => void][] = [

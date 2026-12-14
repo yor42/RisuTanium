@@ -153,6 +153,7 @@
     import { characterOwnerKey, moduleOwnerKey } from '../../../ts/studio/history/ownerPhase'
     import { setStudioNotRestoredNoticeFromToast, studioScreen } from '../../../ts/studio/studioScreen.svelte'
     import { matchesModuleRef, referencedModuleIds } from '../../../ts/process/moduleRefs'
+    import { personaSetRefsForChat } from '../../../ts/process/personaModuleSets'
     import type { RisuModule } from '../../../ts/process/modules'
     import { isModuleStub } from '../../../ts/storage/moduleStub'
     import type { StudioResult } from '../../../ts/studio/history/ownerHistory.svelte'
@@ -1233,6 +1234,7 @@
             characters: DBState.db.characters ?? [],
             enabledModules: DBState.db.enabledModules ?? [],
             moduleIntergration: DBState.db.moduleIntergration ?? '',
+            personaRefsOf: (chat) => personaSetRefsForChat(DBState.db, chat),
         }, query, { signal, onProgress }),
         enabledEverywhere: () => matchesModuleRef(
             { id: moduleId ?? '', namespace: moduleSlot?.namespace },

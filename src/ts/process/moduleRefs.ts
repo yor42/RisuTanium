@@ -12,12 +12,14 @@ export type ModuleRefInput = {
     chat?: { modules?: string[] } | null
     character?: { modules?: string[] } | null
     persona?: { embeddedModule?: { id: string } } | null | false
+    /** The refs of the persona module set a run reads, never fed through `persona` (that input is the embedded module only). */
+    personaSet?: readonly string[]
     moduleIntergration?: string
 }
 
 /**
  * Builds the reference list in selection order: enabled, chat, character,
- * persona-embedded id, then the comma-separated integration string. Empty
+ * persona-embedded id, the persona set refs, then the comma-separated integration string. Empty
  * integration segments are kept as empty-string references.
  */
 export function referencedModuleIds(input: ModuleRefInput): string[]{
@@ -30,6 +32,9 @@ export function referencedModuleIds(input: ModuleRefInput): string[]{
     }
     if(input.persona && input.persona.embeddedModule){
         ids = ids.concat([input.persona.embeddedModule.id])
+    }
+    if(input.personaSet && input.personaSet.length > 0){
+        ids = ids.concat(input.personaSet)
     }
     if(input.moduleIntergration){
         const intList = input.moduleIntergration.split(',').map((s) => s.trim())

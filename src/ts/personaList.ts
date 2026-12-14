@@ -1,6 +1,7 @@
 import { v4 } from 'uuid'
 import type { Database, RisuPersona } from 'src/ts/storage/database.svelte'
 import { isColdStub } from 'src/ts/storage/store2/codec/stub'
+import { copyPersonaModuleSet } from 'src/ts/process/personaModuleSets'
 
 /**
  * Pure persona-list helpers over `Database` (callers pass `DBState.db`, so every write lands on the
@@ -14,7 +15,7 @@ import { isColdStub } from 'src/ts/storage/store2/codec/stub'
  * helper that writes begins with `adoptMirror`: a mirror value that leads the entry is never lost.
  * Every id lookup takes the first match, as every resolver of a persona id does.
  */
-export type PersonaStore = Pick<Database, 'personas' | 'selectedPersona' | 'username' | 'userIcon' | 'userNote' | 'personaPrompt'>
+export type PersonaStore = Pick<Database, 'personas' | 'selectedPersona' | 'username' | 'userIcon' | 'userNote' | 'personaPrompt' | 'risutaniumPersonaModules'>
 
 export type PersonaTextField = 'name' | 'personaPrompt' | 'note' | 'icon'
 
@@ -212,7 +213,10 @@ export function createPersona(db: PersonaStore, name: string): string {
     return id
 }
 
-/** Appends a deep copy of the persona with a new id. It does not become the one in use. */
+/**
+ * Appends a deep copy of the persona with a new id. It does not become the one in use. The copy also gets the source's
+ * module set; a refusal of that copy (unreadable stored value, no source entry) never blocks the duplicate.
+ */
 export function duplicatePersona(db: PersonaStore, id: string): string | null {
     adoptMirror(db)
     const index = indexOfId(db, id)
@@ -222,6 +226,7 @@ export function duplicatePersona(db: PersonaStore, id: string): string | null {
     const copy = safeStructuredClone(db.personas[index])
     copy.id = v4()
     db.personas.push(copy)
+    copyPersonaModuleSet(db, id, copy.id)
     return copy.id
 }
 

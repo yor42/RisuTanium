@@ -2,6 +2,7 @@ import { DBState } from '../stores.svelte'
 import { getCurrentChat, getCurrentCharacter, getDatabase } from '../storage/database.svelte'
 import { checkPersonaBinded } from '../util'
 import { matchesModuleRef, referencedModuleIds } from './moduleRefs'
+import { personaSetRefsForChat } from './personaModuleSets'
 import { isModuleStub } from '../storage/moduleStub'
 import { language } from 'src/lang'
 import type { RunSubject } from './chatOrigin'
@@ -11,7 +12,15 @@ import type { RisuModule } from './modules'
 // ensure step all name the same modules. Nothing here may import process/modules at run time: tests that mock that
 // file would otherwise break every importer of this leaf.
 
-/** Ids a run (the selected origin when no subject is given) references: enabled, chat, character, persona and namespace references. */
+/**
+ * The persona module set refs a run of `chat` reads: the set of its bound persona, else (no chat, unbound or a dead binding) of
+ * the selected persona. Every module-ref reader resolves the set here so they agree.
+ */
+export function personaSetRefsOf(chat: { bindedPersona?: string } | null | undefined): readonly string[] {
+    return personaSetRefsForChat(getDatabase(), chat)
+}
+
+/** Ids a run (the selected origin when no subject is given) references: enabled, chat, character, persona, persona set and namespace references. */
 export function moduleRefIdsOf(subject?: RunSubject): string[] {
     let currentChat: ReturnType<typeof getCurrentChat>
     let character: ReturnType<typeof getCurrentCharacter>
@@ -32,6 +41,7 @@ export function moduleRefIdsOf(subject?: RunSubject): string[] {
         chat: currentChat,
         character,
         persona,
+        personaSet: personaSetRefsOf(currentChat),
         moduleIntergration: db.moduleIntergration,
     })
 }

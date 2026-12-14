@@ -1450,6 +1450,8 @@ export interface Database{
     risutaniumPluginMeta?: unknown
     /** Module presets and the phone and PC defaults; any shape may be stored. Read only through `readModulePresets`. See `src/ts/process/modulePresets.ts`. */
     risutaniumModulePresets?: unknown
+    /** Per-persona module sets, keyed by persona id; any shape may be stored. Read only through `readPersonaModuleSets`. See `src/ts/process/personaModuleSets.ts`. */
+    risutaniumPersonaModules?: unknown
     longPressToPopupEditor?: boolean
     loadouts: Loadout[]
     loadoutApplyOptions: {

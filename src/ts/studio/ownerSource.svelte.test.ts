@@ -17,7 +17,7 @@ import {
     studioDbOf,
 } from './studioFixtures.test-helpers'
 
-const db = $state({ db: {} as ReturnType<typeof studioDbOf> })
+const db = $state({ db: {} as ReturnType<typeof studioDbOf> & { risutaniumPersonaModules?: unknown, selectedPersona?: number } })
 const selection = $state({ selId: 0 })
 const ReloadGUIPointer = writable(0)
 
@@ -126,5 +126,48 @@ describe('readTextSources', () => {
         expect(readTextSources('cha-1')).not.toBeNull()
         ;(db.db.characters[0] as { coldstorage?: boolean }).coldstorage = true
         expect(readTextSources('cha-1')).toBeNull()
+    })
+})
+
+describe('persona module sets', () => {
+    function withPersonas(): void {
+        db.db = studioDbOf(makeInput({
+            character: makeCharacter({ chats: [makeChat({ id: 'chat-1', name: 'First chat' })] }),
+            modules: [residentModule('set-one'), residentModule('set-two')],
+            personas: [{ id: 'p1' }, { id: 'p2' }],
+        }))
+        db.db.selectedPersona = 0
+    }
+
+    test('T15: the first write of the field, an edit and a persona switch each re-derive the active set', () => {
+        withPersonas()
+        const seen = observe()
+        const activeAt = (index: number) => seen[index].model?.modules.map((owner) => [owner.id, owner.badges])
+        expect(activeAt(0)).toEqual([])
+
+        db.db.risutaniumPersonaModules = { v: 1, sets: [{ persona: 'p1', modules: ['set-one'] }, { persona: 'p2', modules: ['set-two'] }] }
+        flushSync()
+        expect(seen.length).toBe(2)
+        expect(activeAt(1)).toEqual([['set-one', ['persona']]])
+
+        db.db.selectedPersona = 1
+        flushSync()
+        expect(seen.length).toBe(3)
+        expect(activeAt(2)).toEqual([['set-two', ['persona']]])
+
+        db.db.risutaniumPersonaModules = { v: 1, sets: [{ persona: 'p2', modules: ['set-one', 'set-two'] }] }
+        flushSync()
+        expect(seen.length).toBe(4)
+        expect(activeAt(3)).toEqual([['set-one', ['persona']], ['set-two', ['persona']]])
+    })
+
+    test('a chat bound to a persona keeps that persona\'s set when the selection moves', () => {
+        withPersonas()
+        db.db.characters[0].chats[0].bindedPersona = 'p1'
+        db.db.risutaniumPersonaModules = { v: 1, sets: [{ persona: 'p1', modules: ['set-one'] }, { persona: 'p2', modules: ['set-two'] }] }
+        const seen = observe()
+        db.db.selectedPersona = 1
+        flushSync()
+        expect(seen.at(-1)?.model?.modules.map((owner) => owner.id)).toEqual(['set-one'])
     })
 })

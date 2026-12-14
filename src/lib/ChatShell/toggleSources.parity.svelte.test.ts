@@ -114,3 +114,22 @@ describe('toggle sources parity (T3.10)', () => {
         expect(engineToggleTextsOf(owner, chat)).not.toContain('pe=Persona===1')
     })
 })
+
+describe('toggle sources parity with a persona module set (compatibility guard, passes before and after)', () => {
+    test('the panel and the engine agree for a bound chat and for an unbound chat that follows the selected persona', () => {
+        const owner = DBState.db.characters[0]
+        if (owner.type !== 'character') throw new Error('fixture owner is a character')
+        const modules = DBState.db.modules as unknown as Record<string, unknown>[]
+        modules.push({ id: 'sm', name: 'Set module', customModuleToggle: 'sm=Set===1' })
+        Object.assign(DBState.db, {
+            selectedPersona: 1,
+            risutaniumPersonaModules: { v: 1, sets: [{ persona: 'persona-1', modules: ['sm'] }, { persona: 'persona-2', modules: ['ma'] }] },
+        })
+        ;(DBState.db.personas as unknown as Record<string, unknown>[]).push({ id: 'persona-2' })
+        const chat = owner.chats[owner.chatPage]
+
+        expect(toggleSourcesOf(owner).map((input) => input.text)).toEqual(engineToggleTextsOf(owner, chat))
+        chat.bindedPersona = ''
+        expect(toggleSourcesOf(owner).map((input) => input.text)).toEqual(engineToggleTextsOf(owner, chat))
+    })
+})

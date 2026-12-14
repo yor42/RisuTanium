@@ -12,6 +12,8 @@ interface TestDb {
     enabledModules: string[]
     moduleIntergration: string
     personas: PersonaSource[]
+    selectedPersona: number
+    risutaniumPersonaModules?: unknown
     botPresets: { name?: string, regex?: { comment: string }[], customPromptTemplateToggle?: string }[]
     botPresetsId: number
     presetRegex: { comment: string }[]
@@ -57,6 +59,7 @@ function install(overrides: Partial<TestDb> & { character?: Partial<CharacterSou
         enabledModules: [],
         moduleIntergration: '',
         personas: [],
+        selectedPersona: 0,
         botPresets: [],
         botPresetsId: -1,
         presetRegex: [],
@@ -224,7 +227,7 @@ describe('classifyModules on its own', () => {
     test('an empty integration segment and an empty namespace never select a module', () => {
         const rows = [residentModule('', {}), residentModule('x', { namespace: '' })]
         const result = classifyModules(
-            { enabledModules: [], chat: null, character: null, persona: null, moduleIntergration: 'a,,b' },
+            { enabledModules: [], chat: null, character: null, persona: null, personaSet: undefined, moduleIntergration: 'a,,b' },
             rows,
             listerOver(rows),
         )
@@ -240,5 +243,90 @@ describe('classifyModules on its own', () => {
         expect(boundPersonaOf({ bindedPersona: 'gone' }, personas)).toBeNull()
         expect(boundPersonaOf({}, personas)).toBeNull()
         expect(boundPersonaOf(null, personas)).toBeNull()
+    })
+})
+
+describe('T15: persona module sets in the active set', () => {
+    const setsOf = (...sets: { persona: string, modules: string[] }[]) => ({ v: 1, sets })
+
+    test('M21: the set of the chat\'s bound persona is active, badged persona, and equals the engine selection', () => {
+        install({
+            modules: [residentModule('m-set'), residentModule('m-other'), stubModule('s-set'), residentModule('idle')],
+            personas: [{ id: 'p1' }, { id: 'p2' }, { id: 'p3' }],
+            selectedPersona: 2,
+            risutaniumPersonaModules: setsOf({ persona: 'p1', modules: ['m-set', 's-set'] }, { persona: 'p2', modules: ['m-other'] }, { persona: 'p3', modules: ['idle'] }),
+            character: { chats: [makeChat({ id: 'c1', name: 'Chat', bindedPersona: 'p1' })] },
+        })
+        const model = readOwnerModel('cha-1')
+        expect(engineIds()).toEqual(['m-set', 's-set'])
+        expect(activeIds()).toEqual(engineIds())
+        expect(Object.fromEntries((model?.modules ?? []).map((owner) => [owner.id, owner.badges]))).toEqual({ 'm-set': ['persona'], 's-set': ['persona'] })
+        expect(model?.otherModules.map((owner) => owner.id)).toEqual(['m-other', 'idle'])
+    })
+
+    test('an unbound chat and a dead binding list the selected persona\'s set, and its embedded module is not active', () => {
+        const base = {
+            modules: [residentModule('m-sel'), residentModule('m-bound'), residentModule('m-embedded')],
+            personas: [{ id: 'p1' }, { id: 'p2', embeddedModule: { id: 'm-embedded' } }],
+            selectedPersona: 1,
+            risutaniumPersonaModules: setsOf({ persona: 'p1', modules: ['m-bound'] }, { persona: 'p2', modules: ['m-sel'] }),
+        }
+        for (const bindedPersona of [undefined, 'gone']) {
+            install({ ...base, character: { chats: [makeChat({ id: 'c1', name: 'Chat', bindedPersona })] } })
+            expect(engineIds()).toEqual(['m-sel'])
+            expect(activeIds()).toEqual(['m-sel'])
+            expect(readOwnerModel('cha-1')?.otherModules.map((owner) => owner.id)).toEqual(['m-bound', 'm-embedded'])
+        }
+        install({ ...base, character: { chats: [] } })
+        expect(activeIds()).toEqual(engineIds())
+        expect(activeIds()).toEqual(['m-sel'])
+    })
+
+    test('a bound persona without an entry gets no set, and the set adds to the other sources instead of replacing them', () => {
+        install({
+            modules: [residentModule('m-sel'), residentModule('m-set'), residentModule('m-emb')],
+            personas: [{ id: 'p1', embeddedModule: { id: 'm-emb' } }, { id: 'p2' }],
+            selectedPersona: 1,
+            risutaniumPersonaModules: setsOf({ persona: 'p2', modules: ['m-sel'] }, { persona: 'p1', modules: ['m-set', 'm-emb'] }),
+            enabledModules: ['m-set'],
+            character: { chats: [makeChat({ id: 'c1', name: 'Chat', bindedPersona: 'p1' })] },
+        })
+        expect(activeIds()).toEqual(engineIds())
+        const model = readOwnerModel('cha-1')
+        expect(Object.fromEntries((model?.modules ?? []).map((owner) => [owner.id, owner.badges]))).toEqual({
+            'm-set': ['allChats', 'persona'],
+            'm-emb': ['persona'],
+        })
+        install({
+            modules: [residentModule('m-sel')],
+            personas: [{ id: 'p1' }, { id: 'p2' }],
+            selectedPersona: 1,
+            risutaniumPersonaModules: setsOf({ persona: 'p2', modules: ['m-sel'] }),
+            character: { chats: [makeChat({ id: 'c1', name: 'Chat', bindedPersona: 'p1' })] },
+        })
+        expect(activeIds()).toEqual([])
+    })
+
+    test('an unreadable value, a missing ref and a duplicate-free namespace ref select as the engine does', () => {
+        const modules = [residentModule('m-a', { namespace: 'shared' }), residentModule('m-b', { namespace: 'shared' })]
+        const personas = [{ id: 'p1' }]
+        install({ modules, personas, risutaniumPersonaModules: { v: 2, sets: [] } })
+        expect(activeIds()).toEqual([])
+        expect(activeIds()).toEqual(engineIds())
+        install({ modules, personas, risutaniumPersonaModules: setsOf({ persona: 'p1', modules: ['not-installed', 'shared'] }) })
+        expect(activeIds()).toEqual(['m-a', 'm-b'])
+        expect(activeIds()).toEqual(engineIds())
+    })
+
+    test('classifyModules takes the set refs into the persona badge and the id list', () => {
+        const rows = [residentModule('x'), residentModule('y')]
+        const result = classifyModules(
+            { enabledModules: [], chat: null, character: null, persona: null, personaSet: ['y'], moduleIntergration: undefined },
+            rows,
+            listerOver(rows),
+        )
+        expect(result.ids).toEqual(['y'])
+        expect(result.active.map((entry) => [entry.module.id, entry.badges])).toEqual([['y', ['persona']]])
+        expect(result.others.map((row) => row.id)).toEqual(['x'])
     })
 })

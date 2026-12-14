@@ -307,3 +307,27 @@ describe('T4 apply', () => {
         expect(bootModulePresetResult(equal, true)).toBeNull()
     })
 })
+
+describe('T24 presets and persona module sets are independent (compatibility guard: passes before and after)', () => {
+    const SETS = { v: 1, sets: [{ persona: 'pid-p', modules: ['set-module'] }] }
+    const withSets = (enabled: string[], stored: unknown): ModulePresetsHost & { risutaniumPersonaModules: unknown } =>
+        Object.assign(host(enabled, stored, [{ id: 'id-a' }, { id: 'set-module' }]), { risutaniumPersonaModules: structuredClone(SETS) })
+
+    test('save stores only enabledModules, and save, apply and delete leave the sets identical', () => {
+        const target = withSets(['id-a'], undefined)
+        const stored = target.risutaniumPersonaModules
+        expect(savePreset(target, 'Lean', false)).toBe('written')
+        expect((target.risutaniumModulePresets as { presets: { modules: string[] }[] }).presets[0].modules).toEqual(['id-a'])
+        expect(applyModulePreset(target, 'Lean').kind).toBe('unchanged')
+        expect(deletePreset(target, 'Lean')).toBe('written')
+        expect(target.risutaniumPersonaModules).toBe(stored)
+    })
+
+    test('applying a preset replaces enabledModules and does not touch the sets', () => {
+        const target = withSets(['x'], root([preset('P', ['id-a'])]))
+        const stored = target.risutaniumPersonaModules
+        expect(applyModulePreset(target, 'P').kind).toBe('applied')
+        expect(target.enabledModules).toEqual(['id-a'])
+        expect(target.risutaniumPersonaModules).toBe(stored)
+    })
+})

@@ -24,6 +24,7 @@
     import type { PatternAnswer, PatternWarningDef } from '../Nexus/pattern/patternWarning'
     import Check from '../UI/GUI/CheckInput.svelte'
     import PersonaBuilder from './persona/PersonaBuilder.svelte'
+    import PersonaModuleSection from './persona/PersonaModuleSection.svelte'
     import WindowedSegment from '../UI/Windowed/WindowedSegment.svelte'
     import { createWindowHost } from '../../ts/windowing/windowHost.svelte'
 
@@ -610,6 +611,9 @@
                         {/each}
                         <span class="text-xs text-(--settings-text-2)">{language.settingsShellPersonaBoundHint}</span>
                     </div>
+                    {#if shown.id}
+                        <PersonaModuleSection personaId={shown.id} />
+                    {/if}
                 {/if}
             </div>
         </div>

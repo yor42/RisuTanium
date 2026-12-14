@@ -52,6 +52,7 @@ vi.mock('../Nexus/pattern/patternWarning', async (importOriginal) => ({
 import { language } from '../../lang'
 import { alertError } from '../../ts/alert'
 import { dispatchBack, resetBackHandlersForTests } from '../../ts/backHandlers'
+import { personaSetRefsForChat } from '../../ts/process/personaModuleSets'
 import { addPersonasFromPng, exportPersona, readPersonaFiles } from '../../ts/persona'
 import { setSettingsSubLevel, settingsShellBackSnapshot, settingsShellBackStep } from '../../ts/settingsShell/settingsNavigation'
 import { DBState, SettingsMenuIndex, settingsOpen } from '../../ts/stores.svelte'
@@ -292,6 +293,32 @@ describe('create and duplicate (P10, P-DUP)', () => {
     })
 })
 
+describe('module section (T22, T18 through the page)', () => {
+    function moduleSection(target: HTMLElement): HTMLElement | null {
+        return target.querySelector<HTMLElement>('[data-part="settings-persona-modules"]')
+    }
+
+    test('T22: the section is mounted in the editor, once, for the shown persona', async () => {
+        Object.assign(DBState.db, { modules: [{ id: 'm1', name: 'Mod One' }], risutaniumPersonaModules: { v: 1, sets: [{ persona: 'b', modules: ['m1'] }] } })
+        const target = mountPage()
+        expect(target.querySelectorAll('[data-part="settings-persona-modules"]')).toHaveLength(1)
+        expect(moduleSection(target)!.textContent).toContain(language.settingsShellPersonaModulesOn(0))
+        cardButton(target, 1).click()
+        await settle()
+        expect(moduleSection(target)!.textContent).toContain(language.settingsShellPersonaModulesOn(1))
+    })
+
+    test('T18 through the page: Duplicate copies the module set to the opened copy', async () => {
+        Object.assign(DBState.db, { modules: [{ id: 'm1', name: 'Mod One' }], risutaniumPersonaModules: { v: 1, sets: [{ persona: 'a', modules: ['m1'] }] } })
+        const target = mountPage()
+        buttonByText(editor(target), language.settingsShellPersonaDup).click()
+        await settle()
+        const copyId = list()[3].id
+        expect((DBState.db.risutaniumPersonaModules as { sets: Array<{ persona: string, modules: string[] }> }).sets.find((set) => set.persona === copyId)?.modules).toEqual(['m1'])
+        expect(moduleSection(target)!.textContent).toContain(language.settingsShellPersonaModulesOn(1))
+    })
+})
+
 describe('delete and undo (P4, P5, P-E9a, P-E9b)', () => {
     test('P4: the last persona cannot be deleted and the guard line shows', () => {
         seed([persona('a', 'Ann')])
@@ -369,6 +396,26 @@ describe('delete and undo (P4, P5, P-E9a, P-E9b)', () => {
         expect(DBState.db.selectedPersona).toBe(1)
         expect(nameField(target).value).toBe('Ann')
         expect(descField(target).value).toBe('Ann-prompt')
+    })
+
+    test('T19 (guard, MC-12087; passes before and after): deleting a persona with a module set leaves the field identical; Undo brings the persona back with its set applying again', async () => {
+        const sets = { v: 1, sets: [{ persona: 'b', modules: ['m1'] }] }
+        Object.assign(DBState.db, { risutaniumPersonaModules: sets })
+        const stored = DBState.db.risutaniumPersonaModules
+        const target = mountPage()
+        cardButton(target, 1).click()
+        await settle()
+        await confirmDelete(target)
+        expect(list().map((entry) => entry.id)).toEqual(['a', 'c'])
+        expect(DBState.db.risutaniumPersonaModules).toBe(stored)
+        expect(JSON.stringify(DBState.db.risutaniumPersonaModules)).toBe(JSON.stringify(sets))
+        const toast = vi.mocked(postUndoToast).mock.calls[0][0] as UndoToastInit
+        expect((await toast.action.run()).ok).toBe(true)
+        flushSync()
+        expect(list().map((entry) => entry.id)).toEqual(['a', 'b', 'c'])
+        expect(DBState.db.risutaniumPersonaModules).toBe(stored)
+        expect(JSON.stringify(DBState.db.risutaniumPersonaModules)).toBe(JSON.stringify(sets))
+        expect(personaSetRefsForChat(DBState.db, { bindedPersona: 'b' })).toEqual(['m1'])
     })
 
     test('P13: the delete dialog and its layer have no inert ancestor', async () => {
