@@ -20,6 +20,7 @@ import { runTrigger } from "../triggers";
 import { createRunSubject, type RunSubject } from "../chatOrigin";
 import { moduleLoadFailedText, unloadedModulesOf } from "../moduleRefList";
 import { requestClaude } from './anthropic';
+import { claudeMidSystemOn, midSystemPlacement } from './claudeMidSystem';
 import { newToolLoop, type ToolLoopState } from './toolLoop';
 import { requestGoogleCloudVertex } from './google';
 import { wholeCharacterStream } from './wholeCharacterStream';
@@ -116,6 +117,8 @@ export interface RequestDataArgumentExtended extends requestDataArgument{
     sentKeyField?:KeyFieldId
     additionalOutput?:string
     saveSignatures?:boolean
+    // Whether this attempt sends placed system messages. Set once per attempt, before the prompt is reformatted, and read by requestClaude.
+    claudeMidSystem?:boolean
 }
 
 export type requestDataResponse = {
@@ -541,7 +544,7 @@ export async function requestChatData(arg:requestDataArgument, model:ModelModeEx
     }
 }
 
-export function reformater(formated:OpenAIChat[],modelInfo:LLMModel|LLMFlags[]){
+export function reformater(formated:OpenAIChat[],modelInfo:LLMModel|LLMFlags[],midSystem:boolean = false){
 
     const flags = Array.isArray(modelInfo) ? modelInfo : modelInfo.flags
     
@@ -562,8 +565,11 @@ export function reformater(formated:OpenAIChat[],modelInfo:LLMModel|LLMFlags[]){
             }
         }
 
+        // A group the gate accepts stays a system message; requestClaude sends it as one.
+        const keep = midSystem ? midSystemPlacement(formated) : null
+
         for(let i=0;i<formated.length;i++){
-            if(formated[i].role === 'system'){
+            if(formated[i].role === 'system' && !keep?.[i]){
                 formated[i].content = db.systemContentReplacement ? db.systemContentReplacement.replace('{{slot}}', formated[i].content) : `system: ${formated[i].content}`
                 formated[i].role = db.systemRoleReplacement || 'user'
             }
@@ -726,7 +732,9 @@ async function requestChatDataByFormat(arg:requestDataArgument, model:ModelModeE
         targ.nativeReplyGrant = undefined
     }
 
-    targ.formated = reformater(targ.formated, targ.modelInfo)
+    // One value per attempt: reformater and requestClaude both follow it, so they cannot disagree.
+    targ.claudeMidSystem = claudeMidSystemOn(targ.modelInfo, getDatabase())
+    targ.formated = reformater(targ.formated, targ.modelInfo, targ.claudeMidSystem)
 
     switch(format){
         case LLMFormat.OpenAICompatible:

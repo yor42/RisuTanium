@@ -39,6 +39,7 @@ export const CUSTOM_FLAG_ROWS = [
     { name: 'claudeAdaptiveThinking', flag: 22 },
     { name: 'claudeXHighEffort', flag: 23 },
     { name: 'deepSeekThinkingToggle', flag: 24 },
+    { name: 'claudeMidSystem', flag: 1000 },
 ] as const satisfies readonly CustomFlagRow[];
 
 // The flags the classic block has no button for; a stored entry for one of them is kept as an unknown entry.

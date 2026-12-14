@@ -116,5 +116,6 @@
     {@render CustomFlagButton('claudeAdaptiveThinking', 22)}
     {@render CustomFlagButton('claudeXHighEffort', 23)}
     {@render CustomFlagButton('deepSeekThinkingToggle', 24)}
+    {@render CustomFlagButton('claudeMidSystem', 1000)}
 </Accordion>
 {/if}

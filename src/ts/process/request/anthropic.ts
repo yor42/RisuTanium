@@ -21,6 +21,7 @@ import { limitedField, sendArgKey, sendKeyLine } from './secretKey'
 import { isSecretRef } from 'src/ts/secretRef'
 import { parseAnthropicUsage } from '../../usage/usageParse'
 import { createAnthropicStreamReader } from './anthropicStreamRead'
+import { midSystemPlacement } from './claudeMidSystem'
 import { bindOwnedStream, endOwnedRead, retireFailedHead, retireOwnedStream } from 'src/ts/nativeReply/ownedStream'
 import { takeAnnounced } from 'src/ts/nativeReply/pageState'
 
@@ -70,12 +71,12 @@ interface Claude3ToolResponseBlock {
 type Claude3ContentBlock = Claude3TextBlock|Claude3ImageBlock|Claude3ToolUseBlock|Claude3ToolResponseBlock
 
 interface Claude3Chat {
-    role: 'user'|'assistant'
+    role: 'user'|'assistant'|'system'
     content: Claude3ContentBlock[]
 }
 
 interface Claude3ExtendedChat {
-    role: 'user'|'assistant'
+    role: 'user'|'assistant'|'system'
     content: Claude3ContentBlock[]|string
 }
 
@@ -112,7 +113,7 @@ export async function requestClaude(arg:RequestDataArgumentExtended):Promise<req
     let systemPrompt:string = ''
 
     const addClaudeChat = (chat:{
-        role: 'user'|'assistant'
+        role: 'user'|'assistant'|'system'
         content: string,
         cache: boolean
     }, multimodals?:MultiModal[]) => {
@@ -220,7 +221,10 @@ export async function requestClaude(arg:RequestDataArgumentExtended):Promise<req
             claudeChat.push(formatedChat)
         }
     }
-    for(const chat of formated){
+    // Set once per attempt by requestChatDataByFormat; a caller that leaves it unset gets the unchanged conversion.
+    const placed = arg.claudeMidSystem === true ? midSystemPlacement(formated) : null
+    for(let i=0;i<formated.length;i++){
+        const chat = formated[i]
         switch(chat.role){
             case 'user':{
                 addClaudeChat({
@@ -241,6 +245,23 @@ export async function requestClaude(arg:RequestDataArgumentExtended):Promise<req
             case 'system':{
                 if(claudeChat.length === 0){
                     systemPrompt += '\n\n' + chat.content
+                }
+                else if(placed?.[i]){
+                    // Members of one group merge into one system message.
+                    addClaudeChat({
+                        role: 'system',
+                        content: chat.content,
+                        cache: false
+                    })
+                    if(chat.cachePoint){
+                        // A system message carries no cache_control: the breakpoint stays on the last block of the user turn before the group, the block the `System:` merge of a kept group marks.
+                        let before = claudeChat.length - 1
+                        while(before > 0 && claudeChat[before].role === 'system'){
+                            before--
+                        }
+                        const blocks = claudeChat[before].content
+                        blocks[blocks.length - 1].cache_control = db.claude1HourCaching ? { type: 'ephemeral', ttl: '1h' } : { type: 'ephemeral' }
+                    }
                 }
                 else{
                     addClaudeChat({
@@ -286,6 +307,9 @@ export async function requestClaude(arg:RequestDataArgumentExtended):Promise<req
     //check for tool calls
     for(let j=0;j<claudeChat.length;j++){
         let chat = claudeChat[j]
+        if(chat.role === 'system'){
+            continue
+        }
         for(let i=0;i<chat.content.length;i++){
             let content = chat.content[i]
             if(content.type === 'text'){
@@ -642,7 +666,7 @@ export async function requestClaude(arg:RequestDataArgumentExtended):Promise<req
         }
     }
 
-    if(db.claudeBatching && !ollamaCloudAnthropic){
+    if(db.claudeBatching && !ollamaCloudAnthropic && arg.claudeMidSystem !== true){
         if(body.stream !== undefined){
             delete body.stream
         }
