@@ -1916,3 +1916,220 @@ describe('narrowed encode: a chat the pass need not read is carried from the ack
         })
     })
 })
+
+describe('settleUnchanged: an unchanged pass made after a taint reset gives back the bases its own reset took and its encode re-proved', () => {
+    const tainted = (chaId: string): SavePassRequest => request({ marked: new Set([chaId]), viewBasisReset: true })
+
+    /** The plan's own statement that it was settled without a commit. */
+    function settle(plan: SavePlan): void {
+        plan.settleUnchanged()
+    }
+
+    /** A view-only pass of the character at `index`: the page changed nothing but the view field. */
+    async function viewedOf(encoder: SaveEncoder, db: Database, index: number): Promise<SavePlan> {
+        const next = clone(db)
+        slotAt(next, index).chatPage = 1
+        return await encoder.plan(next as unknown as Database, request({ viewOnly: new Set([chaIdOf(db, index)]) }))
+    }
+
+    /** Two residents a and b, both committed with a basis; the preconditions are asserted, so a later empty `viewed` is the reset's effect. */
+    async function committedAB() {
+        const db0 = clone(buildSmall(4)) as unknown as Database
+        const encoder = encoderOf(previousFrom(encodeWith(db0)))
+        const a = chaIdOf(db0, 0)
+        const b = chaIdOf(db0, 1)
+        await commitPass(encoder, db0, { marked: new Set([a, b]) })
+        expect((await viewedOf(encoder, db0, 0)).viewed).toEqual([a])
+        expect((await viewedOf(encoder, db0, 1)).viewed).toEqual([b])
+        return { db0, encoder, a, b }
+    }
+
+    function cyclic(): Obj {
+        const value: Obj = {}
+        value.self = value
+        return value
+    }
+
+    test('a settled tainted unchanged plan of a gives a its basis back and carried b none', async () => {
+        const { db0, encoder, a } = await committedAB()
+        const p = await encoder.plan(db0, tainted(a))
+        expect(p.unchanged).toBe(true)
+        expect(p.encoded).toEqual([a])
+        settle(p)
+        expect((await viewedOf(encoder, db0, 0)).viewed).toEqual([a])
+        expect((await viewedOf(encoder, db0, 1)).viewed).toEqual([])
+    })
+
+    test('guard: a changed tainted plan gives nothing back', async () => {
+        const { db0, encoder, a } = await committedAB()
+        const edited = clone(db0)
+        slotAt(edited, 0).personality = 'edited A'
+        const p = await encoder.plan(edited as unknown as Database, tainted(a))
+        expect(p.unchanged).toBe(false)
+        expect(p.encoded).toEqual([a])
+        settle(p)
+        expect((await viewedOf(encoder, edited as unknown as Database, 0)).viewed).toEqual([])
+    })
+
+    test('guard: an attempt kept as pending between the plan and the settle voids the give-back', async () => {
+        const { db0, encoder, a } = await committedAB()
+        const p = await encoder.plan(db0, tainted(a))
+        expect(p.unchanged).toBe(true)
+        const edited = clone(db0)
+        slotAt(edited, 0).personality = 'edited A'
+        const q = await encoder.plan(edited as unknown as Database, request({ marked: new Set([a]) }))
+        await q.commitRequest().build(attemptOf(2).context)
+        q.keepAsPending()
+        expect(encoder.pendingKey).not.toBeNull()
+        settle(p)
+        expect((await viewedOf(encoder, edited as unknown as Database, 0)).viewed).toEqual([])
+    })
+
+    test('guard: a fast-forward to a peer that edited a, between the plan and the settle, voids the give-back', async () => {
+        const { db0, encoder, a } = await committedAB()
+        const held = encoder.acknowledged().entities.get(`${a}#0`)
+        const p = await encoder.plan(db0, tainted(a))
+        expect(p.unchanged).toBe(true)
+        const peer = clone(db0)
+        slotAt(peer, 0).personality = 'peer A'
+        const peerPrevious = previousFrom(encodeWith(peer as unknown as Database))
+        expect(peerPrevious.entities.get(`${a}#0`)).toBe(held)
+        encoder.fastForward(peerPrevious)
+        settle(p)
+        expect((await viewedOf(encoder, db0, 0)).viewed).toEqual([])
+    })
+
+    test('guard: over an encoding the page never acknowledged, the reset took nothing and the settle gives nothing', async () => {
+        const db0 = clone(buildSmall(4)) as unknown as Database
+        const encoder = encoderOf(previousFrom(encodeWith(db0)))
+        const a = chaIdOf(db0, 0)
+        const p = await encoder.plan(db0, tainted(a))
+        expect(p.unchanged).toBe(true)
+        expect(p.encoded).toEqual([a])
+        settle(p)
+        expect((await viewedOf(encoder, db0, 0)).viewed).toEqual([])
+    })
+
+    test('guard: after a fast-forward to an equal tree the settle gives nothing back', async () => {
+        const { db0, encoder, a } = await committedAB()
+        encoder.fastForward(previousFrom(encodeWith(db0)))
+        const p = await encoder.plan(db0, tainted(a))
+        expect(p.unchanged).toBe(true)
+        settle(p)
+        expect((await viewedOf(encoder, db0, 0)).viewed).toEqual([])
+    })
+
+    test('guard: an untainted unchanged plan settled changes nothing, carried b keeps its basis', async () => {
+        const { db0, encoder, a, b } = await committedAB()
+        const p = await encoder.plan(db0, request({ marked: new Set([a]) }))
+        expect(p.unchanged).toBe(true)
+        settle(p)
+        expect((await viewedOf(encoder, db0, 1)).viewed).toEqual([b])
+    })
+
+    test('a restore grant made after the reset survives the settle: the settle only adds', async () => {
+        const { db0, encoder, a, b } = await committedAB()
+        const p = await encoder.plan(db0, tainted(a))
+        expect(p.unchanged).toBe(true)
+        const u = encoder.acknowledged().entities.get(`${b}#0`) as string
+        const entry = encoder.acknowledged().objects?.shards?.flatMap(shard => shard.entries).find(one => one.chaId === b)
+        expect(encoder.grantRestoreBasis?.(u, entry!, true)).toBe(true)
+        settle(p)
+        expect((await viewedOf(encoder, db0, 1)).viewed).toEqual([b])
+        expect((await viewedOf(encoder, db0, 0)).viewed).toEqual([a])
+    })
+
+    test('guard: a second tainted plan on the same base between the plan and the settle voids the give-back', async () => {
+        const { db0, encoder, a, b } = await committedAB()
+        const p = await encoder.plan(db0, tainted(a))
+        expect(p.unchanged).toBe(true)
+        const q = await encoder.plan(db0, tainted(b))
+        expect(q.unchanged).toBe(true)
+        settle(p)
+        expect((await viewedOf(encoder, db0, 0)).viewed).toEqual([])
+    })
+
+    test('guard: a second tainted plan that throws after its reset also voids the give-back', async () => {
+        const { db0, encoder, a } = await committedAB()
+        const p = await encoder.plan(db0, tainted(a))
+        expect(p.unchanged).toBe(true)
+        const next = clone(db0)
+        const source = JSON.parse(JSON.stringify(slotAt(next, 0))) as Obj
+        ;(next.characters as Obj[]).push({ ...(buildColdStub(source as unknown as character, 'k', []) as unknown as Obj), chaId: 'unknown-stub' })
+        await expect(encoder.plan(next as unknown as Database, tainted(a))).rejects.toBeInstanceOf(StubRefusedError)
+        settle(p)
+        expect((await viewedOf(encoder, db0, 0)).viewed).toEqual([])
+    })
+
+    test('guard: a tainted unchanged plan that is not settled gives nothing back', async () => {
+        const { db0, encoder, a } = await committedAB()
+        const p = await encoder.plan(db0, tainted(a))
+        expect(p.unchanged).toBe(true)
+        expect((await viewedOf(encoder, db0, 0)).viewed).toEqual([])
+    })
+
+    test('guard: a saved character the pass skipped as unreadable gets no basis back', async () => {
+        const { db0, encoder, a } = await committedAB()
+        const broken = clone(db0)
+        const kept = slotAt(broken, 0).personality
+        slotAt(broken, 0).personality = cyclic()
+        const p = await encoder.plan(broken as unknown as Database, tainted(a))
+        expect(p.unchanged).toBe(true)
+        expect(p.skipped.map(one => one.chaId)).toEqual([a])
+        expect(p.encoded).toEqual([])
+        settle(p)
+        slotAt(broken, 0).personality = kept
+        expect((await viewedOf(encoder, broken as unknown as Database, 0)).viewed).toEqual([])
+    })
+
+    test('a tainted whole pass that is unchanged gives every re-read resident back', async () => {
+        const { db0, encoder, a, b } = await committedAB()
+        const p = await encoder.plan(db0, request({ whole: true, viewBasisReset: true }))
+        expect(p.unchanged).toBe(true)
+        expect(p.encoded).toEqual(expect.arrayContaining([a, b]))
+        settle(p)
+        expect((await viewedOf(encoder, db0, 0)).viewed).toEqual([a])
+        expect((await viewedOf(encoder, db0, 1)).viewed).toEqual([b])
+    })
+
+    test('a narrowed pass over a given-back basis reads only the named chat and equals the full encode', async () => {
+        const rng = mulberry32(31)
+        const pool = prosePool(rng, 20, 100, 300)
+        const chats = Array.from({ length: 4 }, (_, c) => chat(rng, c, Array.from({ length: 5 }, (_, m) => message(rng, pool, m, 200))))
+        const db = profileWithChats(chats)
+        const slot = (db.characters as unknown as Obj[])[0]
+        const live = slot.chats as Obj[]
+        const reads = live.map(() => 0)
+        live.forEach((one, index) => {
+            let value = one.message
+            Object.defineProperty(one, 'message', {
+                enumerable: true, configurable: true,
+                get: () => { reads[index]++; return value },
+                set: (next: unknown) => { value = next },
+            })
+        })
+        const chaId = String(slot.chaId)
+        const keyOf = (one: object): object | undefined => one
+        const unitsOf = (encoder: SaveEncoder) => [...encoder.acknowledged().units].map(([id, unit]) => ({ id, key: unit.key, ref: unit.ref, digest: unit.digest })).sort((x, y) => x.id < y.id ? -1 : 1)
+        const lists = createListDerivation()
+        const previous = previousFrom(encodeWith(db, { lists }))
+        const narrowed = encoderOf(previous, lists)
+        const full = encoderOf(previous, lists)
+        const named = new Set([chaId])
+        await commitPass(narrowed, db, { marked: named, chatKeyOf: keyOf }, 1)
+        await commitPass(full, db, { marked: named }, 1)
+        const p = await narrowed.plan(db, request({ marked: named, chatKeyOf: keyOf, viewBasisReset: true }))
+        expect(p.unchanged).toBe(true)
+        expect(p.encoded).toEqual([chaId])
+        settle(p)
+        ;(live[2].message as Obj[])[1].data = 'an edited reply'
+        reads.fill(0)
+        const spec = { mustRead: (one: object) => one === live[2] }
+        await commitPass(narrowed, db, { marked: named, chatKeyOf: keyOf, narrow: new Map([[chaId, spec]]) }, 2)
+        const narrowedReads = [...reads]
+        await commitPass(full, db, { marked: named }, 2)
+        expect(unitsOf(narrowed)).toEqual(unitsOf(full))
+        expect(narrowedReads[2]).toBeGreaterThan(0)
+        expect(narrowedReads[0] + narrowedReads[1] + narrowedReads[3]).toBe(0)
+    })
+})

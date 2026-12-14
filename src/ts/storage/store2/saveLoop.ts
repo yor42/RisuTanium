@@ -2176,6 +2176,8 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
             if (MEASURE) {
                 noteSignalUnchanged(plan.encoded)
             }
+            // No commit follows: the bases the pass's own taint reset took and its whole encode re-proved go back here.
+            plan.settleUnchanged()
             // The store already holds this pass's module encoding, so the standing hold is replaced here.
             landModuleHold(run)
             return { kind: 'saved', wrote: false }

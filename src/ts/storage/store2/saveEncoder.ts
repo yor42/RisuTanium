@@ -14,7 +14,7 @@ import { defaultKeyEnv, type KeyEnv, type ShardEntry } from './format'
 import { MEASURE } from '../../process/memory/measureFlag'
 import { recordCaughtError } from '../../caughtErrors'
 import {
-    finishSavePass, noteNetShadow, noteNetShadowEvent, noteNetShadowTripwire, noteNetSlice, noteNetSlotPart, noteSavePassCommit, startSavePass,
+    finishSavePass, noteBasisGiveBack, noteNetShadow, noteNetShadowEvent, noteNetShadowTripwire, noteNetSlice, noteNetSlotPart, noteSavePassCommit, startSavePass,
     startSplit, type NetShadowTag, type SaveMarkPeek, type SavePassSplitRecorder,
 } from './savePassMeter'
 
@@ -146,6 +146,14 @@ export interface SavePlan {
      * Throws when no build ran.
      */
     keepAsPending(): void
+    /**
+     * The loop's statement that this plan was settled without a commit. When the plan itself performed the taint reset
+     * (`SavePassRequest.viewBasisReset`) and it is unchanged, every character it encoded whole with an unsplit core that
+     * held a view basis before the reset gets it back; nothing else is added and nothing is removed. A plan that did not
+     * reset, a changed plan, and a plan whose reset set was since replaced (a later reset, an acknowledgement, an adoption
+     * or a pending attempt) give nothing back. Safe to call on any plan.
+     */
+    settleUnchanged(): void
     /**
      * True once this plan's build ran. A commit that ended before its build wrote no manifest of this plan, so it has
      * no attempt to keep as pending.
@@ -850,7 +858,8 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
 
     // The view basis: the entity ids whose acknowledged entry is one this page's own encode wrote with an unsplit core,
     // taken against `basisOf`. It answers only while `basisOf` is the acknowledged encoding, so every replacement of that
-    // encoding the page did not make through an acknowledgement empties it (`resetBasis`).
+    // encoding the page did not make through an acknowledgement empties it (`resetBasis`). Every replacement of the set is
+    // a new object, so a plan's `settleUnchanged` can tell its own reset set from a later one; it only adds to that set.
     let viewBasis = new Set<string>()
     let basisOf: PreviousEncoding = previous
 
@@ -1418,8 +1427,13 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
             const measuredAt = MEASURE ? startSavePass() : null
             const split = MEASURE ? startSplit(request) : null
             const scopeStarted = MEASURE && split !== null ? split.now() : 0
+            // What this plan's own reset took (`prior`) and the set the reset made (`reset`); the set's identity is the token
+            // `settleUnchanged` checks.
+            let giveBack: { prior: ReadonlySet<string>, reset: Set<string> } | null = null
             if (request.viewBasisReset === true) {
+                const prior = viewBasis
                 resetBasis()
+                giveBack = { prior, reset: viewBasis }
             }
             const scope = scopeOf(db, base, request, split, hasBasis)
             if (MEASURE && split !== null) {
@@ -1448,6 +1462,24 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
             }
             let built: EncodedTree | null = null
             return {
+                settleUnchanged: () => {
+                    // Only the set this plan's own reset made answers: any later reset, acknowledgement, adoption or pending
+                    // attempt replaced it, and a plan that did not reset has no `giveBack`.
+                    if (giveBack === null || viewBasis !== giveBack.reset || !scoped.unchanged) {
+                        return
+                    }
+                    const { prior } = giveBack
+                    let added = 0
+                    for (const u of scoped.basis) {
+                        if (prior.has(u) && !viewBasis.has(u)) {
+                            viewBasis.add(u)
+                            added++
+                        }
+                    }
+                    if (MEASURE) {
+                        noteBasisGiveBack(prior.size, added)
+                    }
+                },
                 newUnits: scoped.newUnits,
                 unchanged: scoped.unchanged && pending === null && previous === base,
                 skipped: scoped.skipped,
