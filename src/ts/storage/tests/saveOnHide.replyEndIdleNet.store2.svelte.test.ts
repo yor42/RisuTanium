@@ -109,9 +109,9 @@ async function savedPersonality(k: Store2Kit, index: number): Promise<unknown> {
  */
 async function backOffTheNet(page: { w: World, k: Store2Kit }): Promise<Array<{ reads: number, scans: number }>> {
     const counts = { reads: 0, scans: 0 }
-    const encoder = page.k.context.encoder as { netScan: (db: unknown) => unknown }
+    const encoder = page.k.context.encoder as { netScan: (db: unknown, trust?: unknown) => unknown }
     const innerScan = encoder.netScan.bind(encoder)
-    encoder.netScan = (db: unknown) => { counts.scans += 1; return innerScan(db) }
+    encoder.netScan = (db: unknown, trust?: unknown) => { counts.scans += 1; return innerScan(db, trust) }
     const committer = page.k.context.session.committer as unknown as { readCommit: () => Promise<unknown> }
     const innerRead = committer.readCommit.bind(committer)
     committer.readCommit = () => { counts.reads += 1; return innerRead() }

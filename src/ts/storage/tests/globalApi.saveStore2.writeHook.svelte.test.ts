@@ -364,7 +364,7 @@ describe('T18b: a resident character put back by the store2 net takes one pass a
             countCommits()
             let scans = 0
             const realScan = page.k.encoder.netScan.bind(page.k.encoder)
-            page.k.encoder.netScan = (scanned) => { scans += 1; return realScan(scanned) }
+            page.k.encoder.netScan = (scanned, trust) => { scans += 1; return realScan(scanned, trust) }
             hookMarks.length = 0
 
             page.stores.selectedCharID.set(-1)
@@ -571,6 +571,36 @@ describe('E-R: marked character-edit passes over a 30,000-key statics', () => {
         await until(() => commits > before, 'the pass after the statics write', 8000)
         await settled(page.w)
         expect(((await page.k.saved()).statics as unknown as Entry).messages).toBe(13)
+    })
+
+    // The boot composition (`dispatchStore2Boot` builds the deferred encoder facade) with the production idle-net constants:
+    // a facade that drops the trust window would read every stub overlay on every scan.
+    test('E1 the production chain hands the trust window to the scan: a trusted scanning slot reads fewer overlays than there are stubs', async () => {
+        type MeterGlobal = { __risuSavePassMeter?: SavePassMeterHandle }
+        measure.on = true
+        vi.stubGlobal('localStorage', { getItem: (key: string) => key === 'risu-measure-savepass' ? 'on' : null })
+        try {
+            const page = await startDispatchedPage(buildSmall(20))
+            const hook = await import('src/ts/storage/dbWriteHook')
+            expect(hook.isDbWriteHookLive()).toBe(true)
+            // The meter installs itself when the first pass starts: one statics write makes it.
+            ;(page.db.statics as Entry).messages = 99
+            await until(() => (globalThis as MeterGlobal).__risuSavePassMeter !== undefined, 'the meter to install', 8000)
+            const meter = (globalThis as MeterGlobal).__risuSavePassMeter
+            if (meter === undefined) {
+                throw new Error('The save pass meter is not installed.')
+            }
+            await until(() => meter.verdicts().slotTimings.some(timing => timing.scanStubs !== null && timing.scanStubs >= 16), 'a scanning slot over 16 stubs', 12_000)
+            await until(
+                () => meter.verdicts().slotTimings.some(timing => timing.scanTrusted === true && timing.scanStubsRead !== null && timing.scanStubs !== null && timing.scanStubsRead < timing.scanStubs),
+                'a trusted scanning slot that skipped overlays', 12_000,
+            )
+            expect(page.w).toBeDefined()
+        } finally {
+            measure.on = false
+            vi.unstubAllGlobals()
+            delete (globalThis as MeterGlobal).__risuSavePassMeter
+        }
     })
 })
 

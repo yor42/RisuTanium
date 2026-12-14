@@ -645,7 +645,7 @@ describe('the sub-timings of a slot decision', () => {
         expect(tally.slotTimings).toEqual([
             {
                 reason: null, decisionMs: 3, lockWaitMs: null, readMs: null, judgeMs: null, checksMs: null, scanMs: null,
-                unsavableMs: null, pruneMs: null, findMs: null, verdictMs: null, primitiveMs: null, movedMs: null,
+                scanStubs: null, scanStubsRead: null, scanTrusted: null, unsavableMs: null, pruneMs: null, findMs: null, verdictMs: null, primitiveMs: null, movedMs: null,
                 spanAMs: null, yieldMs: null, spanBMs: null,
             },
         ])
@@ -697,7 +697,10 @@ describe('each part carries the time spent inside it', () => {
         const timing = meterOf().verdicts().slotTimings[0]
         expect(timing.reason).toBe('verdictClean')
         expect(timing.decisionMs).toBe(decisionMs)
-        expect({ ...timing, reason: undefined, decisionMs: undefined }).toEqual({ ...NONE, ...expected, reason: undefined, decisionMs: undefined })
+        // The scan ran with no trust window here (the port names no live hook) over a world with no cold stub.
+        expect({ scanStubs: timing.scanStubs, scanStubsRead: timing.scanStubsRead, scanTrusted: timing.scanTrusted }).toEqual({ scanStubs: 0, scanStubsRead: 0, scanTrusted: false })
+        const { scanStubs, scanStubsRead, scanTrusted, ...parts } = timing
+        expect({ ...parts, reason: undefined, decisionMs: undefined }).toEqual({ ...NONE, ...expected, reason: undefined, decisionMs: undefined })
     }
 
     test('a slow base read lands in readMs and nowhere else', async () => {
@@ -804,8 +807,8 @@ describe('each part carries the time spent inside it', () => {
     /** Wraps the encoder's `netScan` so it answers as the real one does and takes `ms` more of the hand clock. */
     function slowScan(encoder: Pick<SaveEncoder, 'netScan'>, hand: { now: number }, ms: number): void {
         const real = encoder.netScan
-        encoder.netScan = (checked) => {
-            const scan = real(checked)
+        encoder.netScan = (checked, trust) => {
+            const scan = real(checked, trust)
             hand.now += ms
             return scan
         }
@@ -925,9 +928,9 @@ describe('each part carries the time spent inside it', () => {
         const world = await startWorld(db)
         const real = world.encoder.netScan
         let scans = 0
-        world.encoder.netScan = (checked) => {
+        world.encoder.netScan = (checked, trust) => {
             scans += 1
-            return real(checked)
+            return real(checked, trust)
         }
         chars(db).push({ ...clone(chars(db)[0]), chaId: 'brand-new-character', name: 'Brand new' })
         ;(db as unknown as Entry).characterOrder = chars(db).map(slot => slot.chaId)
@@ -958,7 +961,7 @@ describe('each part carries the time spent inside it', () => {
         // The scan answers a stub that needs a full pass; the slot exits there, so no resident lookup depends on it.
         world.encoder.netScan = () => {
             hand.now += 9
-            return { unheld: false, stubsNeedFull: true, residents: [] }
+            return { unheld: false, stubsNeedFull: true, residents: [], stubs: 0, stubsRead: 0 }
         }
         await world.slotAt(2_000)
         const timing = expectTiming('stub', [...READ, 'checksMs', 'scanMs'])
@@ -1030,7 +1033,7 @@ describe('the sub-parts sum exactly to checksMs on every exit', () => {
 
     test('stub exit', async () => {
         const world = await startWorld(clone(buildSmall(3)))
-        world.encoder.netScan = () => ({ unheld: false, stubsNeedFull: true, residents: [] })
+        world.encoder.netScan = () => ({ unheld: false, stubsNeedFull: true, residents: [], stubs: 0, stubsRead: 0 })
         installTickingClock()
         await world.slotAt(2_000)
         expect(lastSlotChecks()).toEqual({ reason: 'stub', ran: ['scanMs'], residual: 0 })

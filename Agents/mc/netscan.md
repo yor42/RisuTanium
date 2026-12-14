@@ -1,0 +1,5 @@
+### MC-11840 — netscan: an unchanged cold stub's overlay re-check may wait up to the 30 s backstop, 2026-12-14
+
+- Tag: maintainer decision (AskUserQuestion, answer "Accept the 30 s stub re-check (Recommended)"; the other options were "Index only, no delay" and "Lower active cadence (10 s)"). Date: 2026-12-14. Related: MC-408 (narrows item 2), MC-11820, MC-7895, #2046.
+
+**Ruling.** The idle net's scan may skip re-reading the overlay fields of a cold-stub character whose slot object and acknowledged entry are unchanged, for at most the existing 30 s verdict backstop, and only while the page is visible, the database write hook is live and the scan has not backed off. Adding, replacing or un-stubbing a character, a changed `chaId` or `coldstorage`, and shared ids are still detected on every scan. Going to the background still checks everything (MC-408 item 3). The accepted cost: a stub edit the hook misses can be saved up to 30 s late instead of about 2 s, the same window resident characters already have.

@@ -3,9 +3,9 @@ import type { Database, character, groupChat } from '../database.svelte'
 import type { CommitRequest } from './commit'
 import {
     acknowledgedBytesOf, acknowledgedPlainSteps, builtCommitOf, characterContentMatches, characterMatchesAcknowledged, CodecError, CodecInputError, entryLiveFieldsOf, IDENTITY, isColdStub,
-    movable, overlayLeavesEntry, overlayStub, planScopedEncode, plainObject, previousEntriesOf, previousEntryOf, previousFrom, runSteps, runStepsYielding, sameJsonValue, sameVerdictBasis, verdictBaseOf,
+    handleIndexOf, movable, overlayLeavesEntry, overlayStub, planScopedEncode, plainObject, previousEntriesOf, previousEntryOf, previousFrom, runSteps, runStepsYielding, sameJsonValue, sameVerdictBasis, verdictBaseOf,
     chatSig, readChatListOf, readChatMember, readCoreOf, sameChatFields, sameCoreSideFields, sameKnownFields, sliceChatCheck, sliceCoreSteps, sliceInlaysClean, sliceSizesOf,
-    type AcknowledgedVerdict, type ChatCarry, type ChatCarryEntry, type ChatDraftsMemo, type ChatMemberRead, type EncodedTree, type InlayTerm, type NarrowSpec, type OverlaidFields, type EncodeScope, type ListDerivation, type PreviousEncoding, type ReusableUnit,
+    type AcknowledgedVerdict, type ChatCarry, type ChatCarryEntry, type ChatDraftsMemo, type ChatMemberRead, type EncodedTree, type HandleIndex, type InlayTerm, type NarrowSpec, type OverlaidFields, type EncodeScope, type ListDerivation, type PreviousEncoding, type ReusableUnit,
     type ScopedPlan, type SkippedCharacter, type SliceCoreRead, type StaticsMemo, type StaticsOptions, type Steps, type StepWaits, type VerdictBase, type VerdictOptions,
 } from './codec'
 import { ChunkMemo, WORKSPACE_MEMO_BUCKET_CAP, WORKSPACE_MEMO_TOTAL_BUDGET } from './codec/chunkMemo'
@@ -259,9 +259,20 @@ export interface SaveEncoder {
      * equals `unheldChaIds(db).length > 0`; `stubsNeedFull` equals `stubsNeedFullPass(db)`, a fault of the stub part
      * answering `true` as there; `residents` are the `chaId`s of the non-stub object slots in list order (what
      * `residentChaIds` returns). A fault reading a slot's `chaId` or `coldstorage` propagates, as it does from
-     * `unheldChaIds`. The pass never stops early, so a later fault still propagates. Pure: it changes no state.
+     * `unheldChaIds`. The pass never stops early, so a later fault still propagates. It changes no encoder state that a
+     * pass or a verdict reads; its only state is the handle index of the acknowledged encoding (which keeps the
+     * encoding it was built from reachable until the next scan after an acknowledgement) and the stub memo below.
+     *
+     * `trust` lets the stub overlay check skip a stub whose overlay a scan already verified: `at` is the scan's clock and
+     * `withinMs` the longest a verified overlay may go unread (the backstop). It affects only stubs whose memo is current:
+     * the memo is keyed by the slot object, names the acknowledged entry object it was verified against, and expires at a
+     * `dueAt` within `withinMs` of the verification. A new, replaced or un-stubbed slot, a changed `chaId` or `coldstorage`,
+     * a shared id and a new acknowledged entry are never skipped; only an in-place edit of a stub's overlay fields can wait,
+     * and for at most `withinMs`. The phase of a stub's `dueAt` is kept across re-verifications of a live memo and assigned
+     * anew after the memo was deleted; a failed verification deletes the memo, in both modes. Without `trust` every stub is
+     * verified, no memo is read or written, and the answer is the reference answer.
      */
-    netScan(db: Database): NetScan
+    netScan(db: Database, trust?: NetScanTrust): NetScan
     /**
      * Gives the entity `u` a view basis for a character this page just restored from the units of `entry`, so the first
      * pass after its first visit is view-only or narrowed instead of a whole encode. The caller vouches, from the bytes it
@@ -326,6 +337,16 @@ export interface NetScan {
     unheld: boolean
     stubsNeedFull: boolean
     residents: string[]
+    /** How many cold stubs the scan reached the overlay check for. */
+    stubs: number
+    /** How many of them it read: `stubs` without trust, fewer when a current memo skipped some. */
+    stubsRead: number
+}
+
+/** The window in which `SaveEncoder.netScan` may skip a stub overlay it verified before. */
+export interface NetScanTrust {
+    at: number
+    withinMs: number
 }
 
 export interface SaveEncoderOptions {
@@ -565,12 +586,53 @@ function stubsNeedFullPassOver(db: Database, previous: PreviousEncoding): boolea
     return false
 }
 
+/** The phases a stub's `dueAt` is spread over; the backstop window over this is the idle net's scan interval. */
+const NET_SCAN_PHASES = 15
+
+/** What a scan verified about one stub's overlay: against which acknowledged entry object, when, and until when it need not be read. */
+interface StubMemo {
+    entry: ShardEntry
+    verifiedAt: number
+    dueAt: number
+    phase: number
+}
+
+/**
+ * What one encoder's `netScan` keeps between scans. `index` follows the acknowledged encoding by identity and is rebuilt
+ * when `previous` is another object; `entries` is built on first need and stored only after the build returned. `memos` is
+ * keyed by the slot object, so a replaced or copied slot has none.
+ */
+interface NetScanState {
+    index: { of: PreviousEncoding, handles: HandleIndex, entries: Map<string, ShardEntry> | null } | null
+    memos: WeakMap<object, StubMemo>
+    nextPhase: number
+}
+
+function newNetScanState(): NetScanState {
+    return { index: null, memos: new WeakMap(), nextPhase: 1 }
+}
+
+/**
+ * The next phase boundary after `at` for `phase`: boundaries sit at absolute multiples of `withinMs / NET_SCAN_PHASES`
+ * offsets, so `at < result <= at + withinMs`. Stubs verified in one burst are read again on different scans.
+ */
+function stubDueAt(at: number, withinMs: number, phase: number): number {
+    const offset = Math.floor(withinMs * phase / NET_SCAN_PHASES) % withinMs
+    const remainder = (((offset - at) % withinMs) + withinMs) % withinMs
+    return at + (remainder === 0 ? withinMs : remainder)
+}
+
 /** See `SaveEncoder.netScan`. */
-function netScanOver(db: Database, previous: PreviousEncoding): NetScan {
+function netScanOver(db: Database, previous: PreviousEncoding, state: NetScanState, trust: NetScanTrust | undefined): NetScan {
     const characters = db.characters
     if (!Array.isArray(characters)) {
-        return { unheld: false, stubsNeedFull: false, residents: [] }
+        return { unheld: false, stubsNeedFull: false, residents: [], stubs: 0, stubsRead: 0 }
     }
+    if (state.index === null || state.index.of !== previous) {
+        state.index = { of: previous, handles: handleIndexOf(previous.entities), entries: null }
+    }
+    const index = state.index
+    const { heldU, sharedHeld } = index.handles
     // The count of object slots per id: a slot's occurrence is the count before it, and the final count is the id's holders.
     const holders = new Map<string, number>()
     const residents: string[] = []
@@ -586,7 +648,7 @@ function netScanOver(db: Database, previous: PreviousEncoding): NetScan {
         const occurrence = holders.get(chaId) ?? 0
         holders.set(chaId, occurrence + 1)
         if (!coldstorage) {
-            if (!previous.entities.has(`${chaId}#${occurrence}`)) {
+            if (!(occurrence === 0 ? heldU.has(chaId) : previous.entities.has(`${chaId}#${occurrence}`))) {
                 unheld = true
             }
             residents.push(chaId)
@@ -595,34 +657,63 @@ function netScanOver(db: Database, previous: PreviousEncoding): NetScan {
         if (stubsNeedFull) {
             continue
         }
-        const u = previous.entities.get(`${chaId}#${occurrence}`)
-        if (u === undefined || coldstorage !== u || previous.entities.has(`${chaId}#1`)) {
+        const u = occurrence === 0 ? heldU.get(chaId) : previous.entities.get(`${chaId}#${occurrence}`)
+        if (u === undefined || coldstorage !== u || sharedHeld.has(chaId)) {
             stubsNeedFull = true
             continue
         }
         candidates.push({ chaId, u, slot: slot as OverlaidFields })
     }
+    let stubsRead = 0
     if (!stubsNeedFull && candidates.length > 0) {
+        // The slot being verified: a fault while reading it leaves no memo for it either.
+        let verifying: object | null = null
         try {
             // Every holder count is final here, so a shared id is known before any entry is looked up.
             if (candidates.some(candidate => (holders.get(candidate.chaId) ?? 0) > 1)) {
                 stubsNeedFull = true
             } else {
-                const entries = previousEntriesOf(previous)
+                const entries = index.entries ?? previousEntriesOf(previous)
+                index.entries = entries
                 for (const candidate of candidates) {
+                    const slot = candidate.slot
                     const before = entries.get(candidate.u)
-                    if (before === undefined || !overlayLeavesEntry(candidate.slot, before)) {
+                    if (before === undefined) {
+                        state.memos.delete(slot)
                         stubsNeedFull = true
                         break
+                    }
+                    const memo = trust === undefined ? undefined : state.memos.get(slot)
+                    if (trust !== undefined && memo !== undefined && memo.entry === before && memo.verifiedAt <= trust.at && trust.at < memo.dueAt) {
+                        continue
+                    }
+                    verifying = slot
+                    stubsRead++
+                    if (!overlayLeavesEntry(slot, before)) {
+                        state.memos.delete(slot)
+                        stubsNeedFull = true
+                        break
+                    }
+                    verifying = null
+                    if (trust !== undefined) {
+                        let phase = memo?.phase
+                        if (phase === undefined) {
+                            phase = state.nextPhase
+                            state.nextPhase = phase % NET_SCAN_PHASES + 1
+                        }
+                        state.memos.set(slot, { entry: before, verifiedAt: trust.at, dueAt: stubDueAt(trust.at, trust.withinMs, phase), phase })
                     }
                 }
             }
         } catch (error) {
+            if (verifying !== null) {
+                state.memos.delete(verifying)
+            }
             console.error('The cold stubs could not be checked against the acknowledged encoding; a full pass will decide.', error)
             stubsNeedFull = true
         }
     }
-    return { unheld, stubsNeedFull, residents }
+    return { unheld, stubsNeedFull, residents, stubs: candidates.length, stubsRead }
 }
 
 /** The encoding with no digest on any unit: nothing in it can be reused, while every key stays taken and every identity stays known. */
@@ -694,6 +785,8 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
     let pending: EncodedTree | null = null
     let fastForwarded = false
     manifestKeyOf(previous)
+    // What `netScan` keeps between scans (see `SaveEncoder.netScan`): the handle index of `previous` and the stub memo.
+    const netScanState = newNetScanState()
 
     // The value shadows (see `SaveEncoder.verdictOf`), by `chaId`. They belong to one acknowledged encoding: `shadowOf`
     // is the one they were taken against. `resetShadows` runs wherever `previous` is replaced or `pending` is set, except
@@ -1574,6 +1667,6 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
             }
         },
         unheldChaIds: db => unheldChaIds(db, previous),
-        netScan: db => netScanOver(db, previous),
+        netScan: (db, trust) => netScanOver(db, previous, netScanState, trust),
     }
 }

@@ -185,6 +185,40 @@ function handleOf(chaId: string, occurrence: number): string {
     return `${chaId}#${occurrence}`
 }
 
+/**
+ * The character handles of an encoding's entity map, indexed by id. `heldU` answers `entities.get(handleOf(chaId, 0))` and
+ * `sharedHeld` answers `entities.has(handleOf(chaId, 1))`, so a scan looks an id up instead of building each handle string.
+ */
+export interface HandleIndex {
+    /** The entity of occurrence 0 of each id. */
+    heldU: Map<string, string>
+    /** The ids whose occurrence 1 is held: the id was shared when the encoding was made. */
+    sharedHeld: Set<string>
+}
+
+/**
+ * The inverse of `handleOf` over a whole entity map. A handle splits at its LAST `#`, because an id may hold `#`; the suffix
+ * counts only as the exact string `0` or `1`. A key with no `#`, or with another suffix, is no occurrence 0 or 1 handle and is
+ * left out, as `entities.get` and `entities.has` would not match it either.
+ */
+export function handleIndexOf(entities: ReadonlyMap<string, string>): HandleIndex {
+    const heldU = new Map<string, string>()
+    const sharedHeld = new Set<string>()
+    for (const [handle, u] of entities) {
+        const at = handle.lastIndexOf('#')
+        if (at < 0) {
+            continue
+        }
+        const suffix = handle.slice(at + 1)
+        if (suffix === '0') {
+            heldU.set(handle.slice(0, at), u)
+        } else if (suffix === '1') {
+            sharedHeld.add(handle.slice(0, at))
+        }
+    }
+    return { heldU, sharedHeld }
+}
+
 export class Encoder {
     readonly sink: UnitSink
     readonly entities = new Map<string, string>()
