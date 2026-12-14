@@ -768,7 +768,9 @@ export function prepareDatabase(data:StoredDatabase){
     }
     data.createFolderOnBranch ??= true
     data.hamburgerButtonBottom ??= false
-    data.dynamicModelRegistry ??= true
+    // A profile that has not finished first-run setup starts with the model-data downloads off; choosing a provider there
+    // turns them on. A profile that finished setup without the key keeps the earlier default of on.
+    data.dynamicModelRegistry ??= data.didFirstSetup === true
     data.saveSignatures ??= false
     // If the user uses plugins, its probably better to enable RisuAI Pro Tools by default
     // Because its likely they are power users who would benefit from the features
