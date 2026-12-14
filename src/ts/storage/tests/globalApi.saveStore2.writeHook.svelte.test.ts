@@ -9,7 +9,7 @@
  * - T16 (mechanism): a store2 residency load puts the character into its slot with no mark and no pass; a field write
  *   inside the quiet scope, and the same placement on the legacy branch, still mark.
  * - T18b (guard plus one mechanism assertion): a resident, non-selected character put back by the store2 net holds its
- *   id once, takes exactly one pass, and the page is quiet after it; the swap's single `newChar:` mark needs the hook.
+ *   id once, takes exactly one pass, and the page is quiet after it; the swap raises no `newChar:` mark of the hook.
  * - T19b (accepted-behaviour pin): a character that streams while not selected holds the debounce for a third
  *   character's edit until the stream ends; one pass then writes both.
  * - SC1 (mechanism): the install-time self-check records a callback that nothing reaches.
@@ -371,8 +371,8 @@ describe('T18b: a resident character put back by the store2 net takes one pass a
             page.flush()
             await until(() => typeof slot().coldstorage === 'string', 'the character to be put back')
 
-            // The swap is one placement mark of the hook plus the put-back's own mark; the tracker holds the id once.
-            expect(hookMarks.filter((mark) => mark === 'newChar:x')).toHaveLength(1)
+            // The swap is quiet for the hook; the put-back's own mark asks for the pass, and the tracker holds the id once.
+            expect(hookMarks.filter((mark) => mark === 'newChar:x')).toHaveLength(0)
             expect(captured.tracker!.character.filter((id) => id === 'x')).toHaveLength(1)
             const commitsAtSwap = commits
             await until(() => commits > commitsAtSwap, 'the pass the swap asks for')

@@ -28,6 +28,8 @@ import { untrack } from 'svelte'
 import { DBState, selectedCharID } from '../../stores.svelte'
 import { afterNextSaveCommit } from '../../globalApi.svelte'
 import { markCharacterForSave } from '../../storage/characterSaveMarks'
+import { markIdentitySeen } from '../../storage/dbChangeEffects.svelte'
+import { withQuietCharacterInstall } from '../../storage/dbWriteHook'
 import type { Residency } from '../../storage/store2/residency'
 import { getResidency } from '../../storage/store2/residencyActive'
 import { isWriting } from '../chatOrigin'
@@ -259,11 +261,22 @@ function runFireStore2(residency: Residency, quietRun: boolean): FireOutcome {
         const verdict = residency.verdict(characters[index])
         const stub = verdict === 'clean' ? residency.stubFor(characters[index]) : null
         if (stub !== null) {
-            // The stub is the plain object the database assembly gives for an entity: a boundary into the typed list.
-            characters[index] = stub as unknown as typeof characters[number]
-            dropLoaded(loaded)
+            // Quiet only for this entity's own stub from `stubFor` after a clean verdict in this task: the acknowledged
+            // entry overlaid with the slot's list fields, which every pass re-applies to a carried stub. Its placement
+            // changes nothing to save, so the hook marks nothing; the explicit mark follows at once and asks for the
+            // pass the callbacks wait for. The stub is the plain object the database assembly gives for an entity: a
+            // boundary into the typed list.
+            withQuietCharacterInstall(() => { characters[index] = stub as unknown as typeof characters[number] })
             // The stub is carried, so this pass writes nothing; it only guarantees a commit for the callbacks.
             markCharacterForSave(chaId)
+            // The identity tracker must not take the stub for a new character; best-effort, so a throw never skips
+            // the release.
+            try {
+                markIdentitySeen(characters[index])
+            } catch (error) {
+                console.error(error)
+            }
+            dropLoaded(loaded)
             clearRestoredBytes(chaId)
             dirtyVerdicts.delete(chaId)
             leave(chaId, 'swap')

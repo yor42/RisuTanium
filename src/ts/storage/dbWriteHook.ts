@@ -42,7 +42,10 @@ import type { StateRecord, StateRecordLink, StateWriteKind } from './svelteState
  * logged per-write fallback.
  *
  * Residency install. `withQuietCharacterInstall` makes an index write of a character object into the list mark
- * nothing and schedule nothing while still tagging the value; a field write inside the scope marks as usual.
+ * nothing and schedule nothing while still tagging the value; a field write inside the scope marks as usual. A slot
+ * may be installed quietly only with an object whose saved fields the next pass takes from that same entity's
+ * acknowledged entry or re-applies from the slot. The callers are the residency load, the fast-forward stub install
+ * and the put-back of an entity's own stub.
  * Preset slot sync. `withQuietPresetSlotWrite` drops the `top:botPresets` owner mark of the writes made inside it, which
  * are the slot sync's own copies into the active preset's slot. Every other owner and every db-level key still marks,
  * and the save pass that runs the sync sets the preset flag itself, so the sync raises no second pass.
@@ -311,7 +314,7 @@ function onWrite(kind: StateWriteKind, owner: object, prop: PropertyKey, value: 
                 placed = validId(placedId) || (kind === 0 && !underList(value))
             }
             // A residency install puts a character the store already holds into its slot: the value is known (tagged
-            // above) and nothing is marked or scheduled for the placement itself.
+            // above) and nothing is marked or scheduled for the placement itself. The caller asks for the pass it needs.
             if (quietInstallDepth > 0 && object) return
             sink(placed ? { kind: 'placed', id: placedId } : { kind: 'listShape', prop: String(prop) })
         }
@@ -394,8 +397,10 @@ export function selfCheckDbWriteHook(): boolean {
 /**
  * Runs `fn`, inside which an index write of a character object into the character list is not marked and schedules
  * nothing, though its value is still recorded as known (the character tag). Used only where a character the store
- * already holds is installed in its slot (the store2 residency load). Any other write inside the scope, a nested
- * field write of that character included, is marked as usual.
+ * already holds is installed in its slot: the store2 residency load, the fast-forward stub install and the put-back of
+ * an entity's own stub. The installed object must be that entity's acknowledged entry overlaid with the slot's list
+ * fields, or an object read from the same entity; nothing else may go inside the scope. Any other write inside the
+ * scope, a nested field write of that character included, is marked as usual.
  */
 export function withQuietCharacterInstall<T>(fn: () => T): T {
     quietInstallDepth++
