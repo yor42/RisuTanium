@@ -16,6 +16,7 @@
 //   goes through `commitPluginMeta`, which runs the reader's own validation on the candidate and refuses to assign a value
 //   this reader would call unreadable. A write never mutates the stored value.
 //
+// The name rule (`isAlias`, `normaliseAlias`) is also consumed by the frozen module preset format (`process/modulePresets.ts`).
 // Every write assigns through the reactive host (`DBState.db`), never a snapshot copy, and the root is created only by a
 // write that changes something.
 

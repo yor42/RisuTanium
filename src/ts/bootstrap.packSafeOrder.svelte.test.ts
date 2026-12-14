@@ -27,6 +27,7 @@ vi.setConfig({ testTimeout: 90_000, hookTimeout: 180_000 })
 const h = vi.hoisted(() => ({
     isTauri: true,
     isNodeServer: false,
+    isMobile: false,
     bars: [] as string[],
     repairRejects: false,
     plant: (_key: string, _bytes: Uint8Array): void => { },
@@ -50,6 +51,7 @@ vi.mock('localforage', () => ({
 vi.mock(import('src/ts/platform'), () => ({
     get isTauri() { return h.isTauri },
     get isNodeServer() { return h.isNodeServer },
+    get isMobile() { return h.isMobile },
     isIOS: () => false,
 }) as unknown as typeof import('src/ts/platform'))
 
@@ -422,6 +424,12 @@ interface CaseOptions {
     fakeFromProbe?: { passBeforeReturn: number }
     /** Runs in the probe, after the colour was read. */
     atProbe?: (run: Run) => Promise<void> | void
+    /** Fields laid over the saved profile (module list, module presets). */
+    extraProfile?: Plain
+    /** What the page reports as a phone. */
+    isMobile?: boolean
+    /** How the desktop `launch_was_restart` command answers; absent, the wire fake does not know the command. */
+    desktopRestart?: 'restart' | 'launch' | 'reject'
 }
 
 interface Run {
@@ -483,7 +491,9 @@ async function startCase(options: CaseOptions = {}): Promise<Run> {
     const platform = options.platform ?? 'android'
     const route = options.route ?? 'store2'
     localStorage.clear()
+    sessionStorage.clear()
     history.replaceState(null, '', options.search ?? '/')
+    h.isMobile = options.isMobile ?? false
     h.isTauri = platform === 'android' || platform === 'desktop'
     h.isNodeServer = platform === 'node'
     h.bars.length = 0
@@ -493,6 +503,20 @@ async function startCase(options: CaseOptions = {}): Promise<Run> {
     memoryReads = null
     const wire = installTauriWire({ os: platform === 'desktop' ? 'windows' : 'android' })
     wire.fs.directories.add('assets')
+    if (options.desktopRestart !== undefined) {
+        // The native `launch_was_restart` answer; every other command goes to the wire fake unchanged.
+        const internals = (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args?: unknown, opts?: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__
+        const wired = internals.invoke
+        internals.invoke = async (cmd, args, opts) => {
+            if (cmd === 'launch_was_restart') {
+                if (options.desktopRestart === 'reject') {
+                    throw new Error('state not managed')
+                }
+                return options.desktopRestart === 'restart'
+            }
+            return await wired(cmd, args, opts)
+        }
+    }
     h.plant = (key, bytes) => plantFile(wire, key, bytes)
     vi.resetModules()
     await loadReactiveParts()
@@ -501,7 +525,7 @@ async function startCase(options: CaseOptions = {}): Promise<Run> {
     resetDocument()
     installUrlFake()
     const { encodeRisuSaveLegacy } = await import('src/ts/storage/risuSave')
-    const mainBytes = route === 'corrupt' ? new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]) : encodeRisuSaveLegacy({ ...baseDb(), ...fixture.profile })
+    const mainBytes = route === 'corrupt' ? new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]) : encodeRisuSaveLegacy({ ...baseDb(), ...fixture.profile, ...options.extraProfile })
     if (platform === 'node') {
         const store = createMemoryByteStore()
         memoryFiles = store.files
@@ -1070,3 +1094,116 @@ describe('a saved profile that left safe mode boots pack-free', () => {
 function packNodeCount(run: Run): number {
     return document.querySelectorAll('style[data-theme-pack]').length || run.packNodes().length
 }
+
+//#region the module preset boot apply
+
+const PRESET_PROFILE: Plain = {
+    modules: ['a', 'b', 'c'].map((id) => ({ name: id.toUpperCase(), description: '', id, lorebook: [], regex: [] })),
+    enabledModules: ['a'],
+    risutaniumModulePresets: { v: 1, presets: [{ name: 'Lean', modules: ['b'] }], defaultMobile: 'Lean', defaultDesktop: 'Lean' },
+}
+
+function enabledAfterBoot(run: Run): unknown {
+    return plainCopy(run.g.getDatabase().enabledModules)
+}
+
+/** Silences console.info and starts it empty; restored by the describe's afterEach. */
+function quietInfo() {
+    const spy = vi.spyOn(console, 'info').mockImplementation(() => { })
+    spy.mockClear()
+    return spy
+}
+
+function bootOutcomes(spy: { mock: { calls: unknown[][] } }): unknown[] {
+    return spy.mock.calls.filter((call) => call[0] === '[modulePresets] boot').map((call) => call[1])
+}
+
+describe.each(FORMS)('the module preset boot apply on Android, host reached through the %s form', (form) => {
+    afterEach(() => { vi.mocked(console.info).mockRestore?.() })
+
+    const mobileCase = { host: form, isMobile: true, extraProfile: PRESET_PROFILE } as const
+
+    it('T8A(1) waits for the pack decision: a realLaunch true after the probe applies the default, marks the boot write and sets the marker', async () => {
+        const info = quietInfo()
+        const run = await startCase({ ...mobileCase, onAsk: () => { }, fakeFromProbe: { passBeforeReturn: 0 } })
+        const boot = run.loadData()
+        await run.probeReached
+        // The answer comes once the boot waits at its theme step, so the step cannot have read a signal before it.
+        const timers = vi.mocked(globalThis.setTimeout)
+        for (let attempt = 0; attempt < 400 && !timers.mock.calls.some((call) => call[1] === BOUND_MS); attempt++) {
+            await macrotask()
+        }
+        expect(timers.mock.calls.some((call) => call[1] === BOUND_MS), 'the boot waits at the theme step').toBe(true)
+        expect(enabledAfterBoot(run)).toEqual(['a'])
+        run.answer({ packSafeMode: false, touchExploration: false, realLaunch: true })
+        timers.mockRestore()
+        vi.useRealTimers()
+        await boot
+        await drain()
+        expect(enabledAfterBoot(run)).toEqual(['b'])
+        expect(bootOutcomes(info)).toEqual(['written'])
+        expect(sessionStorage.getItem('risutanium-module-preset-launch')).toBe('1')
+    })
+
+    it('T8A(2) a realLaunch false keeps the saved list and sets the marker', async () => {
+        const info = quietInfo()
+        const run = await startCase({ ...mobileCase, onAsk: (_n, answer) => answer({ packSafeMode: false, touchExploration: false, realLaunch: false }) })
+        await bootAndDrain(run)
+        expect(enabledAfterBoot(run)).toEqual(['a'])
+        expect(bootOutcomes(info)).toEqual(['restore'])
+        expect(sessionStorage.getItem('risutanium-module-preset-launch')).toBe('1')
+    })
+
+    it('T8A(3) no answer past the wait keeps the saved list, finishes the boot and sets the marker', async () => {
+        const info = quietInfo()
+        const run = await startCase({ ...mobileCase, onAsk: () => { }, fakeFromProbe: { passBeforeReturn: 0 } })
+        await runBound(run)
+        await drain()
+        expect(loaded(run)).toBe(true)
+        expect(enabledAfterBoot(run)).toEqual(['a'])
+        expect(bootOutcomes(info)).toEqual(['unknown'])
+        expect(sessionStorage.getItem('risutanium-module-preset-launch')).toBe('1')
+    })
+
+    it('T8A(4) an answer without realLaunch keeps the saved list', async () => {
+        const run = await startCase({ ...mobileCase, onAsk: (_n, answer) => answer({ packSafeMode: false, touchExploration: false }) })
+        await bootAndDrain(run)
+        expect(enabledAfterBoot(run)).toEqual(['a'])
+    })
+
+    it('T8A(5) a realLaunch true given inside the ask applies the default', async () => {
+        const run = await startCase({ ...mobileCase, onAsk: (_n, answer) => answer({ packSafeMode: false, touchExploration: false, realLaunch: true }) })
+        await bootAndDrain(run)
+        expect(enabledAfterBoot(run)).toEqual(['b'])
+    })
+})
+
+describe('the module preset boot apply on the desktop', () => {
+    afterEach(() => { vi.mocked(console.info).mockRestore?.() })
+
+    const desktopCase = { platform: 'desktop', host: 'none', extraProfile: PRESET_PROFILE } as const
+
+    it('T8D(1) a restart answer keeps the saved list and reports restore', async () => {
+        const info = quietInfo()
+        const run = await startCase({ ...desktopCase, desktopRestart: 'restart' })
+        await bootAndDrain(run)
+        expect(enabledAfterBoot(run)).toEqual(['a'])
+        expect(bootOutcomes(info)).toEqual(['restore'])
+    })
+
+    it('T8D(2) a launch answer applies defaultDesktop', async () => {
+        const run = await startCase({ ...desktopCase, desktopRestart: 'launch' })
+        await bootAndDrain(run)
+        expect(enabledAfterBoot(run)).toEqual(['b'])
+    })
+
+    it('T8D(3) a rejected query keeps the saved list', async () => {
+        const info = quietInfo()
+        const run = await startCase({ ...desktopCase, desktopRestart: 'reject' })
+        await bootAndDrain(run)
+        expect(enabledAfterBoot(run)).toEqual(['a'])
+        expect(bootOutcomes(info)).toEqual(['unknown'])
+    })
+})
+
+//#endregion

@@ -72,6 +72,7 @@ class PackSafeSession {
 val packSafeSession = PackSafeSession()
 
 // The JavaScript literal the page's launch-options hook is called with. touchExploration is read at
-// answer time and is not consumed: the page uses it to keep its banner up while TalkBack is on.
-fun encodeLaunchOptions(packSafeMode: Boolean, touchExploration: Boolean): String =
-  "{\"packSafeMode\":$packSafeMode,\"touchExploration\":$touchExploration}"
+// answer time and is not consumed: the page uses it to keep its banner up while TalkBack is on. realLaunch is
+// whether the creation that owns the page was a real launch (see LaunchKind.kt); the page reads it once.
+fun encodeLaunchOptions(packSafeMode: Boolean, touchExploration: Boolean, realLaunch: Boolean): String =
+  "{\"packSafeMode\":$packSafeMode,\"touchExploration\":$touchExploration,\"realLaunch\":$realLaunch}"

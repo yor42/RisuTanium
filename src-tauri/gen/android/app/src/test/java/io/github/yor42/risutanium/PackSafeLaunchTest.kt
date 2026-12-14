@@ -169,8 +169,14 @@ class PackSafeLaunchTest {
   }
 
   @Test
-  fun theAnswerIsTwoBooleans() {
-    assertEquals("{\"packSafeMode\":true,\"touchExploration\":false}", encodeLaunchOptions(true, false))
-    assertEquals("{\"packSafeMode\":false,\"touchExploration\":true}", encodeLaunchOptions(false, true))
+  fun theAnswerIsThreeBooleans() {
+    assertEquals("{\"packSafeMode\":true,\"touchExploration\":false,\"realLaunch\":false}", encodeLaunchOptions(true, false, false))
+    assertEquals("{\"packSafeMode\":false,\"touchExploration\":true,\"realLaunch\":true}", encodeLaunchOptions(false, true, true))
+  }
+
+  @Test
+  fun realLaunchIsEncodedIndependentlyOfTheOtherTwo() {
+    assertEquals("{\"packSafeMode\":false,\"touchExploration\":false,\"realLaunch\":true}", encodeLaunchOptions(false, false, true))
+    assertEquals("{\"packSafeMode\":true,\"touchExploration\":true,\"realLaunch\":false}", encodeLaunchOptions(true, true, false))
   }
 }

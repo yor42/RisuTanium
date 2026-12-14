@@ -39,6 +39,8 @@ let wakeSettle: (() => void) | null = null
 let decided = false
 /** Whether the last ask could be made; without it no answer can come. */
 let canAsk = false
+/** The host's last exact boolean `realLaunch`; null until one arrived. */
+let realLaunch: boolean | null = null
 
 /** The host's answer. It never throws: the host calls it through the page's script evaluation. */
 function onAnswer(raw: unknown): void {
@@ -47,6 +49,9 @@ function onAnswer(raw: unknown): void {
             return
         }
         const options = raw as Record<string, unknown>
+        if (typeof options.realLaunch === 'boolean') {
+            realLaunch = options.realLaunch
+        }
         setBannerTouchExploration(options.touchExploration)
         if (options.packSafeMode === true) {
             decided = true
@@ -120,7 +125,8 @@ function waitForAnswer(): Promise<void> {
 /**
  * The boot's theme step. Resolves at once unless the page is held by this module. While held it waits for the host's
  * decision at most `ANSWER_WAIT_MS`, and not at all when no answer is possible; with no decision by then the page enters pack
- * safe mode as `noAnswer`. Never rejects and never waits a second time.
+ * safe mode as `noAnswer`. Never rejects and never waits a second time. The module preset boot step relies on this wait
+ * for `realLaunch`, which arrives in the same answer.
  */
 export async function settlePackDecision(): Promise<void> {
     if (phase !== 'waiting') {
@@ -143,7 +149,20 @@ export async function settlePackDecision(): Promise<void> {
     }
 }
 
+/**
+ * Whether the host classified this page life's activity creation as a real launch (no saved instance, no pending
+ * renderer-loss relaunch). Nothing recorded (no host, ask failed, no answer yet, field missing or not a boolean) is
+ * 'unknown', which the boot treats as no apply.
+ */
+export function launchRestoreSignal(): 'launch' | 'restore' | 'unknown' {
+    if (realLaunch === null) {
+        return 'unknown'
+    }
+    return realLaunch ? 'launch' : 'restore'
+}
+
 export function resetLaunchOptionsForTests(): void {
+    realLaunch = null
     activeHost = null
     phase = 'none'
     started = false
