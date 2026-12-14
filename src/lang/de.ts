@@ -897,21 +897,21 @@ export const languageGerman = {
         "postEverything": "Am Ende eingefügte Anweisungen"
     },
     "errors": {
-        "toomuchtoken": "Fehler: Die Mindestgröße für die Antwort der KI in Tokens, die Sie angegeben haben, übersteigt die maximale Kontextgröße des Modells",
+        "toomuchtoken": "Fehler: Die mindestens erforderliche Tokenanzahl ist größer als die maximale Kontextgröße.",
         "unknownModel": "Fehler: Unbekanntes Modell ausgewählt",
         "toolLoopLimit": "Das Modell hat in einer Antwort {rounds} Runden lang Tools aufgerufen (das erlaubte Maximum), daher wurde die Antwort gestoppt.",
         "httpError": "Fehler: Es ist ein Fehler bei der Anfrage aufgetreten:",
         "noData": "Die Datei scheint nicht gültig zu sein oder die Daten sind beschädigt.",
         "onlyOneChat": "Es muss mindestens ein Chat vorhanden sein",
-        "alreadyCharInGroup": "Es gibt bereits einen Charakter mit dem selben Namen in der Gruppe",
+        "alreadyCharInGroup": "Es gibt bereits einen Charakter mit dem gleichen Namen in der Gruppe.",
         "wrongPassword": "Falsches Passwort",
         "networkFetch": "Dies passiert, wenn das Netzwerk instabil ist oder der Server ausgefallen ist.",
         "networkFetchWeb": "Dies kann ein CORS-Fehler sein. Dies geschieht nur bei Verwendung der Webversion aufgrund von Browserbeschränkungen. Versuchen Sie, die lokale Desktop-Version oder eine andere Version von RisuTanium zu verwenden.",
         "androidHttpBlocked": "Android blockiert diese Anfrage, weil sie eine unverschlüsselte http://-Adresse verwendet. Verwenden Sie stattdessen eine https://-Adresse.",
         "requestTimedOut": "Zeitüberschreitung der Anfrage.",
-        "realmUploadNoAnswer": "Der Upload wurde nicht gestartet, weil RisuRealm nicht geantwortet hat. Prüfe deine Verbindung und versuche es erneut.",
+        "realmUploadNoAnswer": "Der Upload wurde nicht gestartet, weil RisuRealm nicht geantwortet hat. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
         "requestLogRemoved": "Dieses Anfrage-Protokoll wurde entfernt.",
-        "requestLogRemovedDesc": "Dieses Anfrage-Protokoll wird entfernt, wenn der Client aktualisiert oder neu geladen wird.",
+        "requestLogRemovedDesc": "Dieses Anfrage-Protokoll wird entfernt, wenn die App aktualisiert oder neu geladen wird.",
         "secretRefUnavailable": (name: string) => `Die Umgebungsvariable ${name} ist nicht verfügbar, weil sie nicht gesetzt ist, der Server sie nicht erlaubt oder der Server die Anfrage abgelehnt hat.`,
         "allKeysLimited": (count: number) => `Alle ${count} API-Schlüssel haben ein Ratenlimit oder Kontingent erreicht.`,
         "secretRefUnsupported": (name: string) => `Die Umgebungsvariable ${name} kann hier nicht verwendet werden: Diese Plattform hat keinen Zugriff auf die Umgebung des Servers.`,
@@ -919,12 +919,12 @@ export const languageGerman = {
         "secretRefInRequest": (name: string) => `Eine Anfrage enthält noch den Verweis auf die Umgebungsvariable ${name}. Sie wurde nicht gesendet.`,
         "ttsAppKeyForeignHost": "Dieser Charakter sendet TTS-Anfragen an einen anderen Server, daher wurde der appweite OpenAI-Schlüssel nicht gesendet. Geben Sie in den TTS-Einstellungen des Charakters einen API-Schlüssel ein, um diesen Server zu verwenden.",
         "coldStorageNamedRestoreFailed": (characterName: string) =>
-            `Der archivierte Charakter ${characterName} konnte nicht geladen werden: Seine Kaltlagerdaten fehlen oder sind ungültig und können dauerhaft verloren sein. Es wurde nichts verändert.`,
+            `Der archivierte Charakter ${characterName} konnte nicht geladen werden: Seine Kaltlagerdaten fehlen oder sind ungültig und gingen möglicherweise dauerhaft verloren. Es wurde nichts verändert.`,
         "coldStorageNamedRestoreUnreadable": (characterName: string) =>
             `Der archivierte Charakter ${characterName} konnte gerade nicht geladen werden. Es wurde nichts verändert. Versuchen Sie es erneut.`,
         "coldStorageAltRepliesDropped": (characterName: string, chatNames: string) =>
             `Die alternativen Antworten der folgenden Chats von ${characterName} konnten nicht gelesen werden und wurden ausgelassen: ${chatNames}. Die Unterhaltungen selbst wurden unversehrt geladen.`,
-        "chatAltUnreadable": "Die alternativen Antworten in diesem Chat sind nicht lesbar. Du kannst deshalb keine Antworten neu generieren und den Chat nicht verzweigen.",
+        "chatAltUnreadable": "Die alternativen Antworten in diesem Chat sind nicht lesbar. Antworten können deshalb nicht neu generiert und der Chat nicht verzweigt werden.",
         "coldStorageNamedRestoreUnavailable": (characterName: string) =>
             `Der archivierte Charakter ${characterName} kann auf dieser Seite nicht geöffnet werden: Dieser Browser bietet hier keinen Speicher für archivierte Charaktere. Es wurde nichts verändert.`,
         "coldStorageNamedRestoreDamaged": (characterName: string) =>
@@ -952,7 +952,7 @@ export const languageGerman = {
         "coldStorageChatDamaged": (coldDataKey: string) =>
             `Die gespeicherten Nachrichten dieses Chats konnten nicht gelesen werden (Schlüssel: ${coldDataKey}): Die gespeicherte Kopie ist möglicherweise beschädigt. Es wurde nichts verändert oder gelöscht.`,
         "coldStorageLegacyChatUnavailable": "Die früheren Nachrichten können auf dieser Seite nicht geladen werden: Dieser Browser bietet hier keinen Speicher dafür. Die bereits sichtbaren Nachrichten sind davon nicht betroffen.",
-        "coldStorageLegacyChatDamaged": "Die früheren Nachrichten konnten nicht gelesen werden: Ihre gespeicherte Kopie ist möglicherweise beschädigt. Die bereits sichtbaren Nachrichten sind davon nicht betroffen.",
+        "coldStorageLegacyChatDamaged": "Die früheren Nachrichten konnten nicht gelesen werden: Die gespeicherte Kopie ist möglicherweise beschädigt. Die bereits sichtbaren Nachrichten sind davon nicht betroffen.",
         "chatParseFailed": "Fehler beim Verarbeiten der Chatnachricht: {translated}, {message}",
         "screenshotFailed": "Fehler beim Erstellen des Screenshots",
         "irisLlmFailed": "Antwort vom LLM konnte nicht abgerufen werden: {error}",
@@ -975,7 +975,7 @@ export const languageGerman = {
         "mcpModuleNotFound": "MCP-Modul nicht gefunden oder ungültige URL",
         "stableDiffusionNotSet": "Stable Diffusion ist in den Einstellungen nicht festgelegt.",
         "unexpectedResponseType": "Unerwarteter Antworttyp",
-        "emotionDecisionNoKey": "Es ist kein OpenRouter-Schlüssel festgelegt, daher können Emotionsbilder die Entscheidungsmethode nicht verwenden. Füge in den Verbindungseinstellungen einen OpenRouter-Verbindungsschlüssel hinzu.",
+        "emotionDecisionNoKey": "Es ist kein OpenRouter-Schlüssel festgelegt, daher können Emotionsbilder die Entscheidungsmethode nicht verwenden. Fügen Sie in den Verbindungseinstellungen einen OpenRouter-Verbindungsschlüssel hinzu.",
         "emotionDecisionFailed": (status: string) => `Die Emotions-Entscheidungsanfrage ist fehlgeschlagen (${status}); das Bild wurde nicht geändert.`,
         "imageGenerationTimeout": "Fehler: Die Bilderzeugung hat länger als erwartet gedauert.",
         "openaiCompatUrlNotSet": "URL der OpenAI-kompatiblen API nicht festgelegt",
@@ -996,7 +996,7 @@ export const languageGerman = {
         "vertexAuthIncomplete": "Die Vertex-AI-Authentifizierungsinformationen fehlen oder sind unvollständig. Überprüfen Sie Ihre Einstellungen.",
         "characterNotFound": "Charakter nicht gefunden: {id}",
         "requiredTokens": "Erforderliche Tokens: {tokens}",
-        "requiredTokensRecheck": "Token werden erneut geprüft. Erforderliche Tokens: {tokens}",
+        "requiredTokensRecheck": "Erforderliche Tokens (erneute Prüfung): {tokens}",
         "hypaV2NoSummaryModel": "[HypaV2] Es ist kein Zusammenfassungsmodell festgelegt, daher konnte der Chat nicht zusammengefasst werden und es wurde nichts gesendet. Wählen Sie ein SupaMemory Modell unter Einstellungen > Hilfs-KIs > Langzeitgedächtnis.",
         "openMemorySettings": "Gedächtniseinstellungen öffnen",
         "stableDiffusionGroupUnsupported": "Stable Diffusion wird im Gruppenchat nicht unterstützt",
@@ -1005,7 +1005,7 @@ export const languageGerman = {
         "cohereNeedsUserMessage": "Cohere benötigt eine Benutzernachricht, um eine Antwort zu generieren",
         "hordeNotPossible": "Antwort nicht möglich.",
         "hordeNotPossibleWith": "Antwort nicht möglich: {message}",
-        "hordeNoGenerations": "Vorgang abgeschlossen, aber es wurden keine Ergebnisse generiert",
+        "hordeNoGenerations": "Es wurden keine Ergebnisse zurückgegeben",
         "vertexInvalidClientEmail": "Ungültige Vertex-Client-E-Mail-Adresse. Sie muss gserviceaccount.com enthalten",
         "vertexInvalidPrivateKey": "Ungültiger privater Vertex-Schlüssel. Fügen Sie den vollständigen private_key-Wert aus der JSON-Datei des Dienstkontos ein, einschließlich der Zeilen BEGIN und END PRIVATE KEY.",
         "googleTokenRefreshFailed": "Aktualisierung des Google-Zugriffstokens fehlgeschlagen: {error}",
@@ -1030,7 +1030,7 @@ export const languageGerman = {
         "jsonSchemaSyntaxError": "SyntaxError gefunden",
         "jsonSchemaUnsupportedType": "Nicht unterstützter Typ erkannt",
         "pluginNameChangeBlocked": "Beim Aktualisieren des Plugins \"{original}\" darf der Plugin-Name nicht in \"{new}\" geändert werden. Behalten Sie den ursprünglichen Namen bei, um das Plugin zu aktualisieren.",
-        "importAssetNotFound": "Fehler beim Importieren: Medium {key} nicht gefunden",
+        "importAssetNotFound": "Fehler beim Importieren: Asset {key} nicht gefunden",
         "noImageInZip": "Kein Bild in der ZIP-Datei gefunden"
     },
     "alerts": {
@@ -4641,7 +4641,7 @@ export const languageGerman = {
     "restoreOversizedAssetsConfirm": (count: number, names: string[], limitBytes: number) =>
         `${count === 1 ? '1 Asset-Datei in diesem Backup ist' : `${count} Asset-Dateien in diesem Backup sind`} größer als die ${limitInMegabytes(limitBytes)} MB, die dieser Server für ein Asset akzeptiert, und ${count === 1 ? 'kann' : 'können'} daher hier nicht wiederhergestellt werden. Ein Charakter, der ${count === 1 ? 'sie' : 'eine davon'} verwendet, zeigt sie als fehlend an. Ohne ${count === 1 ? 'diese Datei' : 'diese Dateien'} fortfahren?\n\n${names.join('\n')}${count > names.length ? `\n...und ${count - names.length} weitere` : ''}`,
     "restoreAssetsSkippedTooLarge": (count: number, names: string[], limitBytes: number) =>
-        `Das Backup wurde wiederhergestellt, mit Ausnahme von ${count} Asset-Datei(en), die größer sind als die ${limitInMegabytes(limitBytes)} MB, die dieser Server für ein Asset akzeptiert. Ein Charakter, der eine davon verwendet, zeigt sie als fehlend an. Übersprungen:\n\n${names.join('\n')}${count > names.length ? `\n...und ${count - names.length} weitere` : ''}`,
+        `Das Backup wurde wiederhergestellt, mit Ausnahme von ${count === 1 ? '1 Asset-Datei' : `${count} Asset-Dateien`}, ${count === 1 ? 'die größer ist' : 'die größer sind'} als die ${limitInMegabytes(limitBytes)} MB, die dieser Server für ein Asset akzeptiert. Ein Charakter, der ${count === 1 ? 'sie' : 'eine davon'} verwendet, zeigt sie als fehlend an. Übersprungen:\n\n${names.join('\n')}${count > names.length ? `\n...und ${count - names.length} weitere` : ''}`,
     "restoreAssetRefusedTooLarge": (name: string) =>
         `Der Server oder ein vorgeschalteter Proxy hat das Asset "${name}" als zu groß abgelehnt, daher wurde die Wiederherstellung abgebrochen. Möglicherweise wurden bereits einige Bilder oder Kaltlager-Einträge hinzugefügt oder ersetzt. Ihre aktuelle Datenbank wurde nicht verändert.`,
     "restoreAssetUploadStopped": (name: string) =>

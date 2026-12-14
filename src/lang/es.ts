@@ -887,7 +887,7 @@ export const languageSpanish = {
         "requestTimedOut": "Se agotó el tiempo de espera de la solicitud.",
         "realmUploadNoAnswer": "No se inició la subida porque RisuRealm no respondió. Comprueba tu conexión y vuelve a intentarlo.",
         "requestLogRemoved": "Este registro de solicitud ha sido eliminado.",
-        "requestLogRemovedDesc": "Este registro de solicitud se elimina cuando el cliente se actualiza o recarga.",
+        "requestLogRemovedDesc": "Este registro de solicitud se elimina cuando la aplicación se actualiza o recarga.",
         "secretRefUnavailable": (name: string) => `La variable de entorno ${name} no está disponible: no está definida, el servidor no la permite o el servidor rechazó la solicitud.`,
         "allKeysLimited": (count: number) => `Las ${count} claves de API alcanzaron un límite de frecuencia o de cuota.`,
         "secretRefUnsupported": (name: string) => `La variable de entorno ${name} no se puede usar aquí: esta plataforma no tiene acceso al entorno del servidor.`,
@@ -911,9 +911,9 @@ export const languageSpanish = {
             `No se pudieron cargar estos personajes archivados y no están en el conjunto de datos: ${characterNames}.`,
         "coldStorageUnknownCharacterName": "Personaje desconocido",
         "coldStorageIncompleteBackupConfirm": (characterNames: string, unavailableCount: number, unresolvedCount: number) =>
-            `Faltan datos del almacenamiento frío de ${characterNames || "personajes desconocidos"} o no son válidos.${unresolvedCount > 0 ? ` ${unresolvedCount === 1 ? "No se pudo asociar" : "No se pudieron asociar"} ${unresolvedCount} ${unresolvedCount === 1 ? "elemento" : "elementos"} con un personaje.` : ""}\n\nSi continúa, a esta copia de seguridad le ${unavailableCount === 1 ? "faltará" : "faltarán"} ${unavailableCount} ${unavailableCount === 1 ? "elemento" : "elementos"} del almacenamiento frío y puede que no sea posible recuperar los datos de los personajes o chats afectados.\n\n¿Crear de todos modos la copia de seguridad incompleta?`,
+            `Faltan datos del almacenamiento frío de ${characterNames || "personajes desconocidos"} o no son válidos.${unresolvedCount > 0 ? ` ${unresolvedCount === 1 ? "No se pudo asociar" : "No se pudieron asociar"} ${unresolvedCount} ${unresolvedCount === 1 ? "elemento" : "elementos"} con un personaje.` : ""}\n\nSi continúas, a esta copia de seguridad le ${unavailableCount === 1 ? "faltará" : "faltarán"} ${unavailableCount} ${unavailableCount === 1 ? "elemento" : "elementos"} del almacenamiento frío y puede que no sea posible recuperar los datos de los personajes o chats afectados.\n\n¿Crear de todos modos la copia de seguridad incompleta?`,
         "coldStorageIncompleteRestoreConfirm": (characterNames: string, unavailableCount: number, unresolvedCount: number) =>
-            `No se pudieron restaurar los datos del almacenamiento frío de ${characterNames || "personajes desconocidos"}.${unresolvedCount > 0 ? ` ${unresolvedCount === 1 ? "No se pudo asociar" : "No se pudieron asociar"} ${unresolvedCount} ${unresolvedCount === 1 ? "elemento" : "elementos"} con un personaje.` : ""}\n\nSi continúa, ${unavailableCount} ${unavailableCount === 1 ? "elemento del almacenamiento frío seguirá sin estar disponible" : "elementos del almacenamiento frío seguirán sin estar disponibles"} y los datos de los personajes o chats afectados podrían perderse permanentemente.\n\n¿Continuar de todos modos con la restauración incompleta?`,
+            `No se pudieron restaurar los datos del almacenamiento frío de ${characterNames || "personajes desconocidos"}.${unresolvedCount > 0 ? ` ${unresolvedCount === 1 ? "No se pudo asociar" : "No se pudieron asociar"} ${unresolvedCount} ${unresolvedCount === 1 ? "elemento" : "elementos"} con un personaje.` : ""}\n\nSi continúas, ${unavailableCount} ${unavailableCount === 1 ? "elemento del almacenamiento frío seguirá sin estar disponible" : "elementos del almacenamiento frío seguirán sin estar disponibles"} y los datos de los personajes o chats afectados podrían perderse permanentemente.\n\n¿Continuar de todos modos con la restauración incompleta?`,
         "coldStorageChatStillLoading": "Este chat aún no se ha cargado desde el almacenamiento frío (todavía está cargando, o no se pudo cargar; consulta el aviso en el chat). El envío está deshabilitado hasta que se cargue.",
         "coldStorageChatLoadFailed": (coldDataKey: string) =>
             `Los datos guardados de este chat no se pudieron cargar (clave: ${coldDataKey}). Puede ser un problema temporal: intenta cambiar de chat o reiniciar. Si el problema persiste, es posible que los datos se hayan perdido y puedas eliminar este chat. Hasta entonces, no ejecutes "Limpiar Datos Archivados y Activos No Utilizados".`,
@@ -965,14 +965,14 @@ export const languageSpanish = {
         "promptTypeConflict": "{type} y STCHAT no se pueden usar juntos.",
         "stNothingToImport": "Este archivo de SillyTavern no tiene ninguna parte que se pueda importar.",
         "stBundleAlone": "Un paquete de ajustes de SillyTavern no se puede combinar con otros archivos.",
-        "presetFileUnknown": "Este archivo no es un preajuste que esta versión pueda abrir.",
-        "presetBundleInvalid": "Este paquete de preajustes está dañado o fue creado con una versión más reciente.",
-        "presetBundleTooMany": "Un paquete de preajustes puede contener como máximo {max} preajustes.",
+        "presetFileUnknown": "Este archivo no es un preset que esta versión pueda abrir.",
+        "presetBundleInvalid": "Este paquete de presets está dañado o fue creado con una versión más reciente.",
+        "presetBundleTooMany": "Un paquete de presets puede contener como máximo {max} presets.",
         "fileInvalidOrCorrupted": "Archivo no válido o dañado",
         "vertexAuthIncomplete": "Falta la información de autenticación de Vertex AI o está incompleta. Revisa tus ajustes.",
         "characterNotFound": "No se encontró el personaje: {id}",
         "requiredTokens": "Tokens requeridos: {tokens}",
-        "requiredTokensRecheck": "Reverificando tokens. Tokens requeridos: {tokens}",
+        "requiredTokensRecheck": "Tokens requeridos (nueva comprobación): {tokens}",
         "hypaV2NoSummaryModel": "[HypaV2] No se ha establecido un modelo de resumen, por lo que no se pudo resumir el chat y no se envió nada. Elige un SupaMemory Modelo en Configuración > Otros Bots > Memoria a Largo Plazo.",
         "openMemorySettings": "Abrir configuración de memoria",
         "stableDiffusionGroupUnsupported": "Stable Diffusion no es compatible con el chat grupal",
@@ -981,7 +981,7 @@ export const languageSpanish = {
         "cohereNeedsUserMessage": "Cohere requiere un mensaje de usuario para generar una respuesta",
         "hordeNotPossible": "No es posible generar la respuesta.",
         "hordeNotPossibleWith": "No es posible generar la respuesta: {message}",
-        "hordeNoGenerations": "Proceso terminado, pero no se generó ningún resultado",
+        "hordeNoGenerations": "No se devolvió ningún resultado",
         "vertexInvalidClientEmail": "Correo electrónico de cliente de Vertex no válido. Debe incluir gserviceaccount.com",
         "vertexInvalidPrivateKey": "Clave privada de Vertex no válida. Pega el valor completo de private_key del JSON de la cuenta de servicio, incluidas las líneas BEGIN y END PRIVATE KEY.",
         "googleTokenRefreshFailed": "No se pudo actualizar el token de acceso de Google: {error}",
@@ -4641,7 +4641,7 @@ export const languageSpanish = {
     "restoreOversizedAssetsConfirm": (count: number, names: string[], limitBytes: number) =>
         `${count === 1 ? '1 archivo de recursos de esta copia de seguridad supera' : `${count} archivos de recursos de esta copia de seguridad superan`} los ${limitInMegabytes(limitBytes)} MB que este servidor acepta para un recurso, por lo que no se ${count === 1 ? 'puede restaurar' : 'pueden restaurar'} aquí. Un personaje que use ${count === 1 ? 'este archivo lo mostrará como faltante' : 'alguno de ellos lo mostrará como faltante'}. ¿Continuar sin ${count === 1 ? 'él' : 'ellos'}?\n\n${names.join('\n')}${count > names.length ? `\n...y ${count - names.length} más` : ''}`,
     "restoreAssetsSkippedTooLarge": (count: number, names: string[], limitBytes: number) =>
-        `La copia de seguridad se restauró, excepto ${count} archivo(s) de recursos que superan los ${limitInMegabytes(limitBytes)} MB que este servidor acepta para un recurso. Un personaje que use alguno de ellos lo mostrará como faltante. Omitidos:\n\n${names.join('\n')}${count > names.length ? `\n...y ${count - names.length} más` : ''}`,
+        `La copia de seguridad se restauró, excepto ${count === 1 ? '1 archivo de recursos' : `${count} archivos de recursos`} que ${count === 1 ? 'supera' : 'superan'} los ${limitInMegabytes(limitBytes)} MB que este servidor acepta para un recurso. Un personaje que use ${count === 1 ? 'este archivo' : 'alguno de ellos'} lo mostrará como faltante. Omitidos:\n\n${names.join('\n')}${count > names.length ? `\n...y ${count - names.length} más` : ''}`,
     "restoreAssetRefusedTooLarge": (name: string) =>
         `El servidor, o un proxy delante de él, rechazó el recurso "${name}" por ser demasiado grande, por lo que la restauración se detuvo. Es posible que ya se hayan agregado o reemplazado algunas imágenes o entradas del almacenamiento frío. Tu base de datos actual no se modificó.`,
     "restoreAssetUploadStopped": (name: string) =>
