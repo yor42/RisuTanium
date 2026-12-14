@@ -1009,10 +1009,12 @@ async function auditRestored(
     try {
         const { appendAudit } = await import('../toolAudit')
         for (const path of paths) {
+            // The journal's conv is the run's conversation key `<mode>:<id>`, so the mode of the undone write survives the deletion of its conversation.
+            const conv = convOf.get(path.undoOf[0]) ?? null
             appendAudit({
                 dec: 'undone', src: 'undo', url: 'internal:folder', tool: path.absent ? 'folder_delete' : 'folder_write',
                 cap: path.absent ? 'folder-delete' : 'folder-write', args: { path: path.rel }, ws,
-                conv: convOf.get(path.undoOf[0]) ?? null, mode: 'utility',
+                conv, mode: conv !== null && conv.startsWith('hybrid:') ? 'hybrid' : 'utility',
             })
         }
     } catch (error) {

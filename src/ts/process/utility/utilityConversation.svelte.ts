@@ -291,8 +291,8 @@ export function getUtilitySteps(): readonly ToolStep[] {
 /**
  * The loop state of the live run, held beside the open conversation so the "allowed for this reply" chip can read and end
  * that run's allowance. A plain module variable, never inside `utilityConversation` or any `$state`: Svelte would proxy the
- * object and the allowance, keyed by the raw object, would then be missed. It is never exported. Only the Utility owner
- * binds `toolLoop.workspace` today; a later owner that binds one (Hybrid) must show the chip for its own run too.
+ * object and the allowance, keyed by the raw object, would then be missed. It is never exported. Utility and Hybrid runs
+ * both bind `toolLoop.workspace` through this owner, and the chip shows for either run.
  */
 let heldRun: { runId: string, state: ToolLoopState } | null = null
 
@@ -1320,11 +1320,11 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
                     return { status: 'sent', saved: persisted, notice }
                 }
             }
-            // The real folder is resolved for a Utility run only (a Hybrid run never has one), from device consent and the
+            // The real folder is resolved for a run of either mode that has a workspace, from device consent and the
             // native root check, before any workspace text is read. A folder that is gone or unreadable gives one toast and
             // the run goes on without folder tools.
             let runFolder: ToolLoopFolder | null = null
-            if (mode === 'utility' && workspaceId !== null) {
+            if (workspaceId !== null) {
                 const resolved = await resolveRunFolder(workspaceId)
                 if (run.signal.aborted) {
                     turn.state = 'stopped'

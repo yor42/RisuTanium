@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 /**
- * The real folder in a Utility send (`runSend`, #1269 T6-2b): the run owner resolves the folder from device consent and
- * the native root check, offers the folder read tools only to a Utility run whose workspace has a usable folder, and shows one
- * toast when a bound folder cannot be found.
+ * The real folder in a Utility or Hybrid send (`runSend`, #1269 T6-2b, #1919): the run owner resolves the folder from device
+ * consent and the native root check, offers the folder tools to a run of either mode whose workspace has a usable folder, and
+ * shows one toast when a bound folder cannot be found.
  *
  * Real: the conversation engine, `runSend`, `advertisedFor`, the folder consent over an in-memory byte store, the folder
  * backend and the gate, with the folder commands answered at the invoke wire (native reply shapes and codes).
@@ -191,17 +191,51 @@ describe('E4 the folder and the advertised set are set together', () => {
         expect([...(atRequest[1].advertised ?? [])].some((key) => key.includes('folder_'))).toBe(false)
     })
 
-    test('M-E4h a Hybrid run never resolves a folder: no check_root, no folder, no folder tool', async () => {
+    test('M-E4h a Hybrid run resolves its folder like a Utility run: one check_root, the folder on the loop and the seven folder tools, together', async () => {
         await bindFolder('w1', CANON)
         utilityConversation.mode = 'hybrid'
         setUtilityWorkspace('w1')
 
         await sendUtility('p1', 'go')
 
+        expect(checkRoots()).toHaveLength(1)
+        expect(sent().toolLoop?.folder).toEqual({ workspaceId: 'w1', canon: CANON })
+        expect(folderTools()).toEqual(['folder_list', 'folder_read', 'folder_search', 'folder_write', 'folder_edit', 'folder_move', 'folder_delete'])
+        expect(atRequest[0].folder).toEqual({ workspaceId: 'w1', canon: CANON })
+        for (const name of FOLDER_NAMES) {
+            expect(atRequest[0].advertised?.has(advertisedToolKey(name, 'internal:folder')), name).toBe(true)
+        }
+        expect(h.toast).not.toHaveBeenCalled()
+    })
+
+    test('M-E4h a Hybrid run with no binding gets no folder, no tool and no native command; an unbind makes the next send folder-less', async () => {
+        utilityConversation.mode = 'hybrid'
+        setUtilityWorkspace('w1')
+
+        await sendUtility('p1', 'go')
+
+        expect(fw.calls).toEqual([])
+        expect(sent().toolLoop?.folder).toBeUndefined()
+        expect(folderTools()).toEqual([])
+
+        await bindFolder('w1', CANON)
+        await sendUtility('p1', 'again')
+        expect(folderTools(1)).toHaveLength(7)
+        await unbindFolder('w1')
+        await sendUtility('p1', 'third')
+        expect(folderTools(2)).toEqual([])
+        expect(atRequest[2].folder).toBeUndefined()
+    })
+
+    test('M-E4h a Hybrid run without a workspace resolves no folder even with a binding', async () => {
+        await bindFolder('w1', CANON)
+        utilityConversation.mode = 'hybrid'
+
+        await sendUtility('p1', 'go')
+
         expect(checkRoots()).toEqual([])
         expect(sent().toolLoop?.folder).toBeUndefined()
         expect(folderTools()).toEqual([])
-        expect(h.toast).not.toHaveBeenCalled()
     })
 })
 
@@ -213,6 +247,21 @@ describe('F26/F27 a bound folder that cannot be found', () => {
     ])('M53 check_root %s: the run goes on with no folder tool and settles done, with one toast', async (_name, answer) => {
         await bindFolder('w1', CANON)
         answerCheckRoot(answer)
+        setUtilityWorkspace('w1')
+
+        await sendUtility('p1', 'go')
+
+        expect(h.toast).toHaveBeenCalledTimes(1)
+        expect(h.toast).toHaveBeenCalledWith(language.utility.folderNotFoundNotice)
+        expect(folderTools()).toEqual([])
+        expect(sent().toolLoop?.folder).toBeUndefined()
+        expect(utilityConversation.turns.at(-1)?.state).toBe('done')
+    })
+
+    test('M53 a Hybrid run whose bound folder is gone gets the same one toast and no folder tool', async () => {
+        await bindFolder('w1', CANON)
+        answerCheckRoot(new RejectWith('root-missing'))
+        utilityConversation.mode = 'hybrid'
         setUtilityWorkspace('w1')
 
         await sendUtility('p1', 'go')
