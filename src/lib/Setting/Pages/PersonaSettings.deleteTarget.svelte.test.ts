@@ -165,6 +165,14 @@ describe('a persona remove', () => {
         expect(DBState.db.personaPrompt).toBe('prompt-p0')
     })
 
+    test('regression reproducer: the confirmation names the selected persona by its live, renamed name', async () => {
+        installDb(['p0', 'p1'], 1)
+        DBState.db.username = 'renamed'
+        const target = mountPersonas()
+        await clickRemove(target)
+        expect(confirms.pending[0].message.endsWith('renamed')).toBe(true)
+    })
+
     test('guard: refusing the confirmation removes nothing', async () => {
         installDb(['p0', 'p1'], 1)
         const target = mountPersonas()
