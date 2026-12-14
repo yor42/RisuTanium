@@ -52690,3 +52690,51 @@ Maintainer answer (2026-12-14, AskUserQuestion): replacing a same-named file in 
 - Tag: session decision (method). Date: 2026-12-14. Related: MC-11910, #2040.
 
 **Decision.** Counting `[mock-reply]` in the chat text fell back by one after the return in 12 of 20 reps and showed a delta of 0 in one rep whose reply was on screen. A hidden-reply row uses the `KeepAliveService` `Page notice savePending` line (device logcat), the CDP answer and a read screenshot after the return as the applied signals, and keeps the marker count only as a hint.
+
+### MC-11970 — #2038: the reply notification channel keeps its chime; the "silent" reading of the source was wrong, 2026-12-14
+
+- Tag: maintainer ruling, closing issue #2038 (closed 2026-12-14 05:10 UTC; the closing comment states the ruling). Date: 2026-12-14. Confidence: HIGH that the ruling was given and the issue closed (gh issue view); the exact question and answer wording is UNKNOWN (the ruling reached this record through the issue comment and lane A's brief, not a transcript). Related: #2038, MC-2744.
+
+**Ruling.** The `reply_chime_v1` channel (importance 3) is intended: replies notify with a chime and the alerting group. An earlier reading of the source as "silent" was wrong, and nothing may claim silence for reply notices. No code change.
+
+### MC-11971 — #2039: the encrypt (sealed .rtb) option lives on the new settings screen's Backup & Files page only, 2026-12-14
+
+- Tag: maintainer ruling, closing issue #2039 (closed 2026-12-14 05:10 UTC). Date: 2026-12-14. Confidence: HIGH for the ruling and closure (gh issue view); exact answer wording UNKNOWN. Related: #2039.
+
+**Ruling.** Only the new settings screen offers the encrypt option; the classic screen is not extended. This is intended behavior, not a gap.
+
+### MC-11972 — #1833, #1854, #1855 close by hand with their known limits, 2026-12-14
+
+- Tag: maintainer rulings (closing comments on each issue, 2026-12-13 23:38 to 23:54 UTC, which is 2026-12-14 in the maintainer's time zone). Date: 2026-12-14. Confidence: HIGH for the closure and the stated facts (issue comments; run id and counts as quoted there); the underlying runs were not re-executed for this record. Related: #1833, #1854, #1855, #515, MC-2744.
+
+**Rulings.** #1833 and #1854 close on the PC rows that can run here: PR #2031, 6 of 6 desktop rows on main 8ca3aeb8b, with the updater refuse and tls cases failing closed (an earlier run is in PR #1973). Known limits, not verified: macOS, arm64 Windows and Linux hardware, Linux packages, and the signed installer (#515). Reopen when a report comes from real hardware. #1855 closes after the desktop-test-build run 49180110199 (workflow_dispatch on main 8392dfb66, 2026-12-13) succeeded for all six targets, including aarch64-apple-darwin and x86_64-apple-darwin: GitHub-hosted macOS runners exist and the tracked `src-tauri/Cargo.lock` builds there. Not covered: running the macOS app on hardware.
+
+### MC-11973 — #1932, #1867, #1831, #1843 and #1842 close by hand with their known limits, 2026-12-14
+
+- Tag: maintainer instructions (closing comments, 2026-12-13 23:54 to 2026-12-14 05:04 UTC). Date: 2026-12-14. Confidence: HIGH for closures and quoted facts (issue comments); device results not re-run for this record. Related: MC-11741, MC-11781, MC-11750, MC-11780, MC-11850, MC-11853, MC-11854, MC-11855, MC-1520, #349.
+
+**Rulings.** #1932 closes after PR #2033: with blur and the 1 s idle commits disabled the memo survived HOME, HOME after Back and screen-off; only a visible force-stop loses it. #1867 closes after PR #2033: with notifications ON the native side posts once per send and the live page applies the reply while hidden with no duplicate; limit, one notifications-OFF repetition did not apply (see MC-11975 for the later 20-rep answer). #1831 closes with the owed rows answered across the device batches (PR #2034 #1718 D-2 residue; PR #2035 #1798 plain-HTTP sealed export and restore PASS via `adb reverse`, wrong password rejected); limits: #1795 D3 not observed and #276 DV11 notice not reached then. #1843 closes with T23 and T21 soft; the 25 h asset-sweep leg was skipped by the maintainer (MC-11741), substitute PASS by the manual Clean Up Unused Files run and the host suites; limits: N30/N300 CPU not obtained, the real 25 h multi-boot wait not run (carried on #349). #1842 closes after PRs #1858, #2033, #2035 and #2049: #276 DV11 notice PASS, #296 DV5b PASS, T01 PARTIAL accepted per MC-1520, T02 and T07 PASS; limits: #296 DV5a (race not stageable in three attempts), #296 DV5c (undefined, dropped), DV7 and #289 DV6 (unit tests by design), #1795 D3 (a `.bin` import never hashes, premise refuted), #1709 DV-s5h (diagnosed, row needs a reword), #1786 (no UI route), #205 D6 (CDP limit). The plain-HTTP route for the Note 9 stayed `adb reverse` with no guard bypass (MC-11781).
+
+### MC-11974 — #349 closes after a tracker rewrite; #1835 closes, 2026-12-14
+
+- Tag: maintainer instructions (closing comments, 2026-12-14 04:30 and 05:04 UTC). Date: 2026-12-14. Confidence: HIGH for closures (issue comments); the rewritten #349 body was not re-read row by row for this record. Related: #349, #1835, #1842, MC-11973.
+
+**Rulings.** #349 closes because no 0.1.1 gate rows remain; its body was rewritten with final statuses and the rows left under POST-0.1.1 (TalkBack, real-finger rows, the real 25 h wait, D6) are carried for a real-device report, on which it is reopened. #1835 closes because the labels `release:0.1.1` and `post-0.1.1` exist and are applied (for example #2046 carries `release:0.1.1`; #1717, #1651, #410 and #372 carry `post-0.1.1`) and the follow-up rule (follow-ups are fixed or labelled `post-0.1.1` by the maintainer) is in use.
+
+### MC-11975 — #2040 and #1267 close by hand, 2026-12-14
+
+- Tag: maintainer instructions (closing comments, 2026-12-14 06:29 and 06:32 UTC). Date: 2026-12-14. Confidence: HIGH for closures and quoted facts (issue comments, PR #2061 findings named there); not re-run. Related: MC-11910, MC-11911, MC-11912, #1919, #1316, #1350.
+
+**Rulings.** #2040 closes after PR #2061: 20 valid reps on a Note 9 (10 Reply notifications OFF, 10 ON; hidden by HOME and by screen-off; arms alternating; 45 s hidden) all applied the reply while hidden; the keep-alive foreground service ran in every rep; only the native notice depends on the setting. The single non-applied OFF rep of the earlier window did not reproduce and stays unexplained. Known limits, untested: long hides, deep Doze, battery saver, a restricted standby bucket, a frozen renderer. Reopen on a real-device report. #1267 closes because all T4 stages are merged (plan #1289, S1 #1296, S2 #1304, S3a #1315, S3b #1322, S4 #1328, S5 #1334) with the Note 9 rows recorded in #1316 and #1350; Hybrid runs on the same engine (#1919, PR #2058).
+
+### MC-11976 — #2050, #2051 and #2037 close by hand, 2026-12-14
+
+- Tag: maintainer rulings (closing comments, 2026-12-14 03:13 to 05:41 UTC). Date: 2026-12-14. Confidence: HIGH for closures (issue comments). Related: MC-11873, MC-11901, MC-11811, #2055.
+
+**Rulings.** #2050 closes on MC-11873 as a test-route artifact (a 0-byte File from the WebView on the CDP path-pick route, device file intact at 2,579,269 B); the user-facing improvement is #2055. #2051 closes on MC-11901: the system Save sheet decides replace versus rename and replacing an existing `local-<date>.rtb` is accepted. #2037 is not planned: kept as designed per MC-11811.
+
+### MC-11977 — quota note: normal workflow resumed with 49% of the quota left, 2026-12-14
+
+- Tag: lane A brief to this records session (the task text), not independently verified. Date: 2026-12-14. Confidence: LOW to MEDIUM: the figure and the instruction come only from the brief; no usage page or log was read. Related: `.claude/workflow-policy.json`, MC-2748.
+
+**Note.** The brief states that 49% of the quota was left and that the normal workflow resumed. It lifts no gate and changes no cap; budgets prompt reassessment, never acceptance of incomplete work (AGENTS.md).
