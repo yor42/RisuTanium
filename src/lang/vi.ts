@@ -4618,6 +4618,7 @@ export const languageVietnamese = {
     "encryptedBackupRefused": "Bản sao lưu này được lưu trên risuai.xyz, nơi mã hóa các bản sao lưu đầy đủ của mình nên chỉ risuai.xyz mới khôi phục được. Không thể đọc ở đây. Không có gì được nhập.\n\nĐể chuyển dữ liệu này sang, hãy dùng \"Save Partial Backup Locally (Excluding Character Assets)\". Bản này không được mã hóa và giữ lại mọi cuộc trò chuyện, kể cả bộ nhớ lạnh. Nó giữ lại ảnh hồ sơ của nhân vật, nhóm và Persona, biểu tượng người dùng, hình nền, cùng ảnh thư mục và cấu hình sẵn. Nó bỏ qua các hình ảnh khác và tệp VITS.\n\nXem hướng dẫn di chuyển để biết chi tiết.",
     "encryptedBackupImportStopped": "Bản sao lưu này chứa một phần được mã hóa và quá trình nhập đã dừng lại. Một số hình ảnh hoặc mục trong bộ nhớ lạnh có thể đã được thêm vào hoặc thay thế. Cơ sở dữ liệu hiện tại của bạn không bị thay đổi.",
     "backupFileUnreadable": "Không thể nhập bản sao lưu vì không đọc được tệp.",
+    "backupFileReadsEmpty": "Không thể đọc tệp này. Tệp được báo cáo là trống. Hãy chọn lại tệp. Không có gì được khôi phục.",
     "backupFileEndsEarly": "Tệp này có vẻ bị cắt cụt hoặc chưa đầy đủ. Không có gì được nhập. Nếu bạn đã lưu tệp vào thư mục Download trên Android, hãy sao chép bằng My Files hoặc chuyển sang thư mục Documents rồi thử lại.",
     "restoreCheckingOtherTabs": "Đang kiểm tra các tab khác đang mở của ứng dụng này trước khi khôi phục...",
     "restoreOtherTabRefused": "Không thể bắt đầu khôi phục. Hãy đóng các thẻ khác đang mở ứng dụng này rồi thử lại.",
