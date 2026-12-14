@@ -29,6 +29,7 @@ import { getLocalNetworkRequestOptions, type LocalNetworkRequestOptions } from '
 import { leaseRequestKey, limitedField, sendArgKey, sendKeyLine } from '../secretKey'
 import { parseOpenAIChatUsage } from '../../../usage/usageParse'
 import { wantsStreamUsage } from '../../../usage/streamUsageHosts'
+import { openAIPromptCacheKey, openRouterReasoning, openRouterTakesCacheControl, withCacheControl } from '../providerOptions'
 export { requestOpenAIResponseAPI, __testResponsesAPI } from './responses'
 function isOfficialOpenAIURL(url: string): boolean {
     try {
@@ -170,6 +171,10 @@ export async function requestOpenAI(arg:RequestDataArgumentExtended):Promise<req
             delete formatedChat[i].attr
             delete formatedChat[i].multimodals
             delete formatedChat[i].thoughts
+            // OpenRouter forwards cache_control to Anthropic models; any other target gets plain text.
+            if(formatedChat[i].cachePoint && formatedChat[i].role !== 'tool' && aiModel === 'openrouter' && openRouterTakesCacheControl(db.openrouterRequestModel)){
+                formatedChat[i] = withCacheControl(formatedChat[i])
+            }
             delete formatedChat[i].cachePoint
         }
         if(aiModel === 'reverse_proxy' && db.reverseProxyOobaMode && formatedChat[i].role === 'system'){
@@ -475,6 +480,16 @@ export async function requestOpenAI(arg:RequestDataArgumentExtended):Promise<req
         }
     )
 
+    if(aiModel === 'openrouter'){
+        // The slider's effort goes out as the documented reasoning object, and only for model families that take one.
+        const effort = body.reasoning_effort
+        delete body.reasoning_effort
+        const reasoning = openRouterReasoning(openrouterRequestModel, effort)
+        if(reasoning){
+            body.reasoning = reasoning
+        }
+    }
+
     if(arg.modelInfo.flags.includes(LLMFlags.deepSeekThinkingToggle)){
         if(db.deepseekThinkingType === 'enabled'){
             body.thinking = { type: 'enabled' }
@@ -595,6 +610,10 @@ export async function requestOpenAI(arg:RequestDataArgumentExtended):Promise<req
     }
     
     // Set before the additional parameters, so a user parameter overrides it.
+    const cacheKey = openAIPromptCacheKey(replacerURL, arg.subject?.origin)
+    if(cacheKey){
+        body.prompt_cache_key = cacheKey
+    }
     if(arg.useStreaming && wantsStreamUsage(replacerURL)){
         body.stream_options = { include_usage: true }
     }
