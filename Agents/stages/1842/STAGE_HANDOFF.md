@@ -38,3 +38,15 @@ Branch `claude/devphone2b`, PR "Refs #1842, #349" (docs only). Findings: `Agents
 - Plain HTTP: `0.0.0.0` and `[::ffff:127.0.0.1]` via `adb reverse` give a non-secure context; #1798 sealed export `aead worker=28 main=1`, restore `aead worker=81 main=2`, wrong password rejected: PASS. #1795 D3 sha256 note not observed (fixture may hold no asset of 64 KiB or more).
 - Not done: DV-s5h (counters 0/0/0 on a visible page), #1786 `side.iris` (no UI route for the old fixture), #276 DV11 notice (not reached), R10 struck (fixtures exist; devphone1 ran it), phone 1 left `needsReset` by my lease slip (MC-11783).
 - Next: lane A decides P4 to P7 (findings) and the #1842 closures.
+
+## Fourth window (devphone2c, 2026-12-14)
+
+Branch `claude/devphone2c`, PR "Refs #1842, #349" (docs only). Findings: `Agents/Findings-2026-12-14-devphone2c.md`; decisions `Agents/mc/devphone2c.md` (MC-11850..11856); raw results `Agents/Findings-2026-12-14-devphone2c-run<id>-raw.md`.
+
+- Phone 2, the two APKs of window 2b (app code of origin/main `67ffdacd5` is identical), ended clean.
+- T01, T02 (This chat sheet) and T07 were already answered by PR #1858 (B2-1 PARTIAL accepted by MC-1520, B2-2 PASS, B2-5 PASS): not re-run, the #349 tracker text lags.
+- #276 DV11 notice: PASS (the row's force-stop leg is unchanged). A synthetic `.rtb` with one flipped byte in an asset entry stops the restore at the copy with "damaged or incomplete" plus the `rtbRestoreCopiedKept` sentence (R4, empty profile; a populated profile was not tested).
+- #1709 DV-s5h: DIAGNOSED. The put counters work (91 calls / 4,526 units on a visible 500-character import), a single edit is below the 59-unit bulk threshold, and no code path makes a hide request a save; the row needs a reword.
+- #296 (a PR): DV5b PASS (Stop on the app's own notification card prevents the post; a new send posts once; maintainer allowed the taps), DV5a not stageable (3 attempts, race lost), DV5c undefined, DV7 and #289 DV6 by design.
+- #1795 D3: NOT RUN; source shows a `.bin` import never hashes, the note needs a card or module import with a 64 KiB to 16 MiB asset on a plain-HTTP page.
+- Open question P8 (restore rejected after `pm clear` without `install -r`), P9, P10 in the findings; lane A decides the tracker edits and the follow-ups.
