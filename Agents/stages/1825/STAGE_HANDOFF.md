@@ -1,0 +1,8 @@
+# Stage handoff, #1825 (0.1.1 roadmap tracker): release gate audit, 2026-12-14
+
+- **Completed:** read-only audit PR `claude/gateaudit` (docs only). Output: `Agents/Findings-2026-12-14-release-gate-audit.md`. No MC entries (no ruling was needed; maintainer choices are listed in its section 5). #1825 stays open; refs only (`Refs #1825 #515`).
+- **Decisions made:** none. The audit compared the roadmap gate (items 1 to 8, waves 0 to 3, MC-10716..10718), the readiness findings and the workflows with `origin/main` `864dc2a8c` and GitHub on 2026-12-14.
+- **Changed files:** the findings file and this handoff only.
+- **Results:** all gate items MET except 4 (MC-350 install-over of a maintainer-signed candidate: never run, no ticket) and the signed-release part of 5 (#515, maintainer). The in-app update end to end (readiness T3) is also never run and has no ticket. 12 issues open, one PR (#2060) open. `release-desktop.yml` dispatched once successfully on 2026-12-05 (`7d84901fe`, pre-0.1.1); environments and secret names exist. 92 CodeQL alerts open, all under `Agents/`; Dependabot 0.
+- **Unresolved, for lane A and the maintainer:** (1) maintainer dispatches `release-desktop.yml` (`includeAndroid`) after answering MQ5; (2) file the T1 install-over and T3 update tickets to run on that candidate; (3) decide #2056 (plugin update drops extra keys: ship or accept), label the open follow-ups `post-0.1.1` or `release:0.1.1`, decide the CodeQL alerts; (4) refresh `Agents/Live-State.md` (it still says 26 open issues, `8ca3aeb8b`).
+- **Next stage:** none started; starts only after the maintainer is asked (MC-3621, MC-3622).
