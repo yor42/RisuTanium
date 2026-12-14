@@ -2,7 +2,12 @@
 // Plain Node ESM, no src/ imports. Synthetic data only; the one key-like value is the mock's throwaway proxyKey 'mock-key'.
 //
 //   node Agents/Tools/save-gen/make-chat-scene-fixture.mjs --out <dir outside the repo> [--seed 664] [--name c664-scene]
-//        [--mock-url http://127.0.0.1:9471/v1/chat/completions] [--plain-fetch on|off] [--messages-n10k]
+//        [--mock-url http://127.0.0.1:9471/v1/chat/completions | --mock-port 6315] [--plain-fetch on|off] [--messages-n10k]
+//
+// The Custom API URL is baked into the bin: use --mock-port <own port> (http://127.0.0.1:<port>/v1/chat/completions) or --mock-url
+// for the port of the current run; without either, the default port 9471 is written. --mock-port and --mock-url exclude each other.
+// The manifest's markedReplyMarker is written only by the C664 R1 character (its characters entry has rewritesReplyMarker: true);
+// every other character shows the plain replyMarker.
 //
 // Writes <name>.bin and <name>-manifest.json into <out>. The bin holds five characters with one chat each:
 //   C664 N30, C664 N300, C664 N600   30, 300 and 600 messages; roles alternate starting with char; char turns are heavy messages
@@ -159,6 +164,7 @@ function buildDatabase(seed, mockUrl, plainFetch, n10k = false) {
     const sizes = bodies.map((b) => Buffer.byteLength(b)).sort((a, b) => a - b)
     described.push({
       name: spec.name, chaId: characters[k].chaId, chatId: chat.id, messages: message.length, kind: spec.kind,
+      rewritesReplyMarker: Boolean(spec.scripts),
       editoutputScripts: profile.customscript.filter((s) => s.type === 'editoutput').length,
       editdisplayScripts: profile.customscript.filter((s) => s.type === 'editdisplay').length, luaTriggers: profile.triggerscript.length,
       messageBytes: { min: sizes[0], median: sizes[Math.floor(sizes.length / 2)], max: sizes[sizes.length - 1] },
@@ -216,11 +222,17 @@ function main() {
     else if (argv[i] === '--seed') opt.seed = Number(argv[++i])
     else if (argv[i] === '--name') opt.name = argv[++i]
     else if (argv[i] === '--mock-url') opt.mockUrl = argv[++i]
+    else if (argv[i] === '--mock-port') opt.mockPort = argv[++i]
     else if (argv[i] === '--plain-fetch') opt.plainFetch = argv[++i]
     else if (argv[i] === '--messages-n10k') opt.n10k = true
     else throw new Error('unknown argument ' + argv[i])
   }
-  if (!opt.out) throw new Error('usage: node make-chat-scene-fixture.mjs --out <dir> [--seed 664] [--name c664-scene] [--mock-url <url>] [--plain-fetch on|off] [--messages-n10k]')
+  if (opt.mockPort !== undefined) {
+    if (opt.mockUrl !== DEFAULT_MOCK_URL) throw new Error('--mock-port and --mock-url exclude each other')
+    if (!/^[0-9]{1,5}$/.test(opt.mockPort) || Number(opt.mockPort) < 1 || Number(opt.mockPort) > 65535) throw new Error('bad option value: mock-port 1 to 65535')
+    opt.mockUrl = `http://127.0.0.1:${Number(opt.mockPort)}/v1/chat/completions`
+  }
+  if (!opt.out) throw new Error('usage: node make-chat-scene-fixture.mjs --out <dir> [--seed 664] [--name c664-scene] [--mock-url <url> | --mock-port <port>] [--plain-fetch on|off] [--messages-n10k]')
   if (!Number.isInteger(opt.seed) || !/^[A-Za-z0-9._-]{1,64}$/.test(opt.name) || !/^http:\/\/[A-Za-z0-9.-]+:\d+\/v1\/chat\/completions$/.test(opt.mockUrl) || !['on', 'off'].includes(opt.plainFetch)) {
     throw new Error('bad option value: seed integer, name A-Z a-z 0-9 . _ -, mock-url http://<host>:<port>/v1/chat/completions, plain-fetch on|off')
   }
