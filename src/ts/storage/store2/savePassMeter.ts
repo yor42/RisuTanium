@@ -316,6 +316,7 @@ export interface SavePassMeterHandle {
     netFound(): NetFoundSummary
     verdicts(): NetVerdictSummary
     shadowTally(): NetShadowTally
+    sliceTally(): NetSliceTally
     shadowSlots(): NetShadowSlot[]
     signalSlots(): SignalSlotRecord[]
     signalAcks(): SignalAckRecord[]
@@ -771,6 +772,51 @@ export function noteNetShadowEvent(event: 'cleared' | 'refused' | 'disagreed', c
     }
 }
 
+/**
+ * The sliced verdict's counters since the page started or the last `reset()`, counted only while the switch is on:
+ * `slices` the slots that judged members and `sliceBytes` the framed bytes they read, `sliceRestarts` the sweeps restarted
+ * in place (a changed basis or slot object), `sliceSpent` the slots the byte budget turned away, `sliceCertified` the sweeps
+ * that closed clean, `sliceRetired` the characters the breaker returned to whole verdicts, `dirtyCore`, `dirtyChat` and
+ * `dirtyEntry` the dirty answers by member, `spareServed` the spare slots that served a sweep, and `wholeHidden` and
+ * `wholeOwed` the turns of a sliced character judged whole for a hidden page or after a hide or Back.
+ */
+export interface NetSliceTally {
+    slices: number
+    sliceBytes: number
+    sliceRestarts: number
+    sliceSpent: number
+    sliceCertified: number
+    sliceRetired: number
+    dirtyCore: number
+    dirtyChat: number
+    dirtyEntry: number
+    spareServed: number
+    wholeHidden: number
+    wholeOwed: number
+}
+
+let sliceStore: NetSliceTally | null = null
+
+function sliceNow(): NetSliceTally {
+    sliceStore ??= {
+        slices: 0, sliceBytes: 0, sliceRestarts: 0, sliceSpent: 0, sliceCertified: 0, sliceRetired: 0,
+        dirtyCore: 0, dirtyChat: 0, dirtyEntry: 0, spareServed: 0, wholeHidden: 0, wholeOwed: 0,
+    }
+    return sliceStore
+}
+
+/** One counter of the sliced verdict, by `count`; a no-op with the switch off. */
+export function noteNetSlice(counter: keyof NetSliceTally, count: number = 1): void {
+    try {
+        if (switchedOn()) {
+            installGlobal(globalThis)
+            sliceNow()[counter] += count
+        }
+    } catch {
+        // A measurement failure never reaches the save.
+    }
+}
+
 const SIGNAL_SLOT_LIMIT = 1500
 const SIGNAL_ACK_LIMIT = 500
 /** A dirty slot's late check: a signal for its character within this long after `endAt` marks it. */
@@ -1094,6 +1140,7 @@ const handle: SavePassMeterHandle = {
     netFound: netFoundSummary,
     verdicts: verdictSummary,
     shadowTally: () => ({ ...shadowNow() }),
+    sliceTally: () => ({ ...sliceNow() }),
     shadowSlots: () => (shadowSlotStore ?? []).map(slot => ({ ...slot })),
     signalSlots: () => (signalSlotStore ?? []).map(slot => ({ ...slot })),
     signalAcks: () => (signalAckStore ?? []).map(entry => ({ ...entry, chaIds: [...entry.chaIds] })),
@@ -1104,6 +1151,7 @@ const handle: SavePassMeterHandle = {
         liveCheckStore = null
         verdictStore = null
         shadowStore = null
+        sliceStore = null
         shadowSlotStore = null
         shadowSlotInFlight = null
         slotInFlight = null

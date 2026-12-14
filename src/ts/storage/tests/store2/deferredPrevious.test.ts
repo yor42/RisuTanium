@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createMemoryBackend } from 'src/ts/storage/store2/backend'
-import type { PreviousEncoding } from 'src/ts/storage/store2/codec'
+import { previousFrom, type PreviousEncoding } from 'src/ts/storage/store2/codec'
 import { scheduleAfterFirstFrame } from 'src/ts/storage/store2/afterFirstFrame'
 import {
     createDeferredPrevious, createDeferredSaveEncoder, createMemoryPreviousHint, PreviousUnavailableError,
@@ -11,7 +11,7 @@ import type { SaveEncoder } from 'src/ts/storage/store2/saveEncoder'
 import { readTreeBytes } from 'src/ts/storage/store2/treeBytes'
 import type { Database } from 'src/ts/storage/database.svelte'
 import { createClock, seedTree, testEnv } from '../store2SaveKit'
-import { buildSmall, fakeLists } from './codecFixtures'
+import { buildSmall, encodeWith, fakeLists, seededEnv } from './codecFixtures'
 
 /**
  * The deferred acknowledged encoding and its encoder facade, over a tree the real writer produced into an in-memory
@@ -109,12 +109,17 @@ describe('createDeferredSaveEncoder: every member forces the build but four', ()
         fastForward: { probe: (f, c) => f.fastForward(previousOfTree(c.tree)) },
         fastForwarded: { probe: (f) => f.fastForwarded },
         pendingKey: { probe: (f) => f.pendingKey },
+        grantRestoreBasis: { probe: (f, c) => { const entry = previousFrom(encodeWith(c.db, { env: seededEnv(9) })).objects?.shards?.flatMap(shard => shard.entries)[0]; return entry === undefined ? undefined : f.grantRestoreBasis?.(entry.u, entry, true) } },
         carriesModules: { probe: (f) => f.carriesModules() },
         manifestKey: { probe: (f) => f.manifestKey },
         acknowledged: { probe: (f) => f.acknowledged() },
         hasStubs: { probe: (f, c) => f.hasStubs(c.db) },
         verdictOf: { probe: (f, c) => f.verdictOf(c.db.characters[0]) },
         verdictOfYielding: { probe: (f, c) => f.verdictOfYielding(c.db.characters[0], async () => { }) },
+        sliceStatus: { exempt: true, probe: (f) => f.sliceStatus?.('a', 0, 0) },
+        sliceVerdictOf: { probe: (f, c) => f.sliceVerdictOf?.(c.db.characters[0], async () => { }, { at: 1, windowMs: 0, continueOnly: true }) },
+        openSweeps: { exempt: true, probe: (f) => f.openSweeps?.(0, 0) },
+        closeSweeps: { exempt: true, probe: (f) => f.closeSweeps?.() },
         contentVerdictOf: { probe: (f, c) => f.contentVerdictOf(c.db.characters[0]) },
         frontVerdictOf: { probe: (f, c) => f.frontVerdictOf(c.db) },
         pruneShadows: { exempt: true, probe: (f) => f.pruneShadows(new Set()) },

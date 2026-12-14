@@ -2,10 +2,11 @@ import type { JsonObject, JsonValue } from '../blockFrame'
 import type { Database, character, groupChat } from '../database.svelte'
 import type { CommitRequest } from './commit'
 import {
-    acknowledgedBytesOf, acknowledgedPlainSteps, builtCommitOf, characterContentMatches, characterMatchesAcknowledged, CodecInputError, entryLiveFieldsOf, IDENTITY, isColdStub,
-    movable, overlayLeavesEntry, overlayStub, planScopedEncode, plainObject, previousEntriesOf, previousFrom, runSteps, runStepsYielding, sameJsonValue, sameVerdictBasis, verdictBaseOf,
-    type AcknowledgedVerdict, type ChatCarry, type ChatCarryEntry, type ChatDraftsMemo, type EncodedTree, type NarrowSpec, type OverlaidFields, type EncodeScope, type ListDerivation, type PreviousEncoding, type ReusableUnit,
-    type ScopedPlan, type SkippedCharacter, type StaticsMemo, type StaticsOptions, type Steps, type StepWaits, type VerdictBase,
+    acknowledgedBytesOf, acknowledgedPlainSteps, builtCommitOf, characterContentMatches, characterMatchesAcknowledged, CodecError, CodecInputError, entryLiveFieldsOf, IDENTITY, isColdStub,
+    movable, overlayLeavesEntry, overlayStub, planScopedEncode, plainObject, previousEntriesOf, previousEntryOf, previousFrom, runSteps, runStepsYielding, sameJsonValue, sameVerdictBasis, verdictBaseOf,
+    chatSig, readChatListOf, readChatMember, readCoreOf, sameChatFields, sameCoreSideFields, sameKnownFields, sliceChatCheck, sliceCoreSteps, sliceInlaysClean, sliceSizesOf,
+    type AcknowledgedVerdict, type ChatCarry, type ChatCarryEntry, type ChatDraftsMemo, type ChatMemberRead, type EncodedTree, type InlayTerm, type NarrowSpec, type OverlaidFields, type EncodeScope, type ListDerivation, type PreviousEncoding, type ReusableUnit,
+    type ScopedPlan, type SkippedCharacter, type SliceCoreRead, type StaticsMemo, type StaticsOptions, type Steps, type StepWaits, type VerdictBase, type VerdictOptions,
 } from './codec'
 import { ChunkMemo, WORKSPACE_MEMO_BUCKET_CAP, WORKSPACE_MEMO_TOTAL_BUDGET } from './codec/chunkMemo'
 import { isModuleStub } from '../moduleStub'
@@ -13,7 +14,7 @@ import { defaultKeyEnv, type KeyEnv, type ShardEntry } from './format'
 import { MEASURE } from '../../process/memory/measureFlag'
 import { recordCaughtError } from '../../caughtErrors'
 import {
-    finishSavePass, noteNetShadow, noteNetShadowEvent, noteNetShadowTripwire, noteNetSlotPart, noteSavePassCommit, startSavePass,
+    finishSavePass, noteNetShadow, noteNetShadowEvent, noteNetShadowTripwire, noteNetSlice, noteNetSlotPart, noteSavePassCommit, startSavePass,
     startSplit, type NetShadowTag, type SaveMarkPeek, type SavePassSplitRecorder,
 } from './savePassMeter'
 
@@ -261,6 +262,63 @@ export interface SaveEncoder {
      * `unheldChaIds`. The pass never stops early, so a later fault still propagates. Pure: it changes no state.
      */
     netScan(db: Database): NetScan
+    /**
+     * Gives the entity `u` a view basis for a character this page just restored from the units of `entry`, so the first
+     * pass after its first visit is view-only or narrowed instead of a whole encode. The caller vouches, from the bytes it
+     * read, that the live object is the decode of exactly the units `entry` names (none dropped or substituted, every unit
+     * present) and that its core body is unsplit (`coreUnsplit`); the encoder checks the rest against the acknowledged
+     * encoding: no attempt pending, the basis current for it, `u` the unshared entity of the entry's id, and the acknowledged
+     * entry of `u` equal to `entry`. True when the basis was granted; false (nothing changed) on any doubt, and it never
+     * throws. A later pass that carries or encodes the character keeps or replaces the grant as it does any basis.
+     * Absent on an encoder that cannot grant.
+     */
+    grantRestoreBasis?(u: string, entry: ShardEntry, coreUnsplit: boolean): boolean
+    /**
+     * How the idle net should judge a resident character now (`windowMs` is the backstop window, 0 for no byte budget): `whole`
+     * runs `verdictOfYielding`; `slice` runs `sliceVerdictOf`; `spent` means the character's sweep has read its framed bytes
+     * for the window already and no slot serves it until the window ends. A character is sliced only after a whole verdict
+     * whose shadow admission refused it (a character too large for a shadow), never once the breaker retired it, and not when
+     * one slot would cover it all. Absent on an encoder that cannot slice.
+     */
+    sliceStatus?(chaId: string, at: number, windowMs: number): SliceStatus
+    /**
+     * One slot of a sliced character's verdict (see `SliceHow`). It judges the next members of the character's ring, from the
+     * cursor, within `SLICE_BYTES` and the window's byte budget, each against the acknowledged encoding; the answer is `clean`
+     * with `cleanSince` set only when the slot completed a sweep whose every member was judged clean under one verdict
+     * basis and whose inlay list the members' terms reproduce, and `dirty` for any member that differs. Anything it cannot
+     * answer as a slice (a read doubt, a character that is not sliced) is answered by the whole verdict, or, for
+     * `continueOnly`, not served. Absent on an encoder that cannot slice.
+     */
+    sliceVerdictOf?(slot: character | groupChat, pause: () => Promise<void>, how: SliceHow): Promise<SliceVerdict>
+    /** The `chaId`s with an open sweep that is not spent in the window `at` falls in. Absent on an encoder that cannot slice. */
+    openSweeps?(at: number, windowMs: number): readonly string[]
+    /** Closes every open sweep: no sweep that was open now can certify. Absent on an encoder that cannot slice. */
+    closeSweeps?(): void
+}
+
+/** What `SaveEncoder.sliceStatus` answers. */
+export type SliceStatus = 'whole' | 'slice' | 'spent'
+
+/**
+ * How one slot of a sliced verdict runs. `at` is the loop's clock for the slot and `windowMs` its backstop window (0: no
+ * byte budget). `continueOnly` serves an open sweep and never opens one: with none open it is not served, and the slot
+ * changes nothing. A spare slot passes it.
+ */
+export interface SliceHow {
+    at: number
+    windowMs: number
+    continueOnly?: boolean
+}
+
+/**
+ * What one slot of a sliced verdict answers. `cleanSince` is the clock a certified sweep sets (the instant the sweep began),
+ * null for a partial answer, a dirty one or a whole one that was not clean; a whole clean fallback sets `at`. `served` is
+ * false only for a `continueOnly` slot that found nothing to serve.
+ */
+export interface SliceVerdict {
+    verdict: AcknowledgedVerdict
+    cleanSince: number | null
+    served: boolean
 }
 
 /** What `SaveEncoder.netScan` answers. */
@@ -281,7 +339,37 @@ export interface SaveEncoderOptions {
      * the write generation and the hook's tracking predicate. Absent, statics is read on every pass.
      */
     staticsWatch?: { signal: () => number | null, tracked: (node: object, top: boolean) => boolean }
+    /**
+     * Names the key object of a live chat (undefined: it has none), for every pass and verdict of this encoder. A pass
+     * request's own `chatKeyOf` wins. Absent, the encoder remembers nothing from a verdict, and a pass remembers nothing
+     * unless its request names one.
+     */
+    chatKeyOf?: (chat: object) => object | undefined
+    /** Tests only: the memo of what each framed chat last emitted, so a test can read it. Production passes none. */
+    carryMemo?: WeakMap<object, ChatCarryEntry>
+    /**
+     * Gives the units of entity `u` (every entity without `u`) of the acknowledged encoding their digests, which the
+     * residency defers after a restore. The encoder calls it before every read of a character's unit digests: the named
+     * branch of a pass, each verdict and the sliced verdict. It never registers on the encoder, so it cannot build a
+     * deferred encoding. Absent, every unit already has its digest.
+     */
+    flushDigests?: (u?: string) => void
+    /** Tests only: the engineering constants of the verdict, so a small character can stand for a large one. Production passes none. */
+    verdictLimits?: VerdictLimits
 }
+
+/** The verdict constants a test may replace; each absent member keeps the constant. */
+export interface VerdictLimits {
+    /** In place of `SLICE_BYTES`. */
+    sliceBytes?: number
+    /** In place of `SHADOW_CHARACTER_CAP` and `SHADOW_TOTAL_BUDGET`: a clean character charged more is refused a shadow. */
+    shadowBudget?: number
+    /** Forces the member to be judged dirty: `'core'`, or the cid of a chat. */
+    sliceFault?: (member: string) => boolean
+}
+
+/** The most framed bytes one slot of a sliced verdict packs; a first member larger than it is taken alone while the window's byte budget has that much left. */
+export const SLICE_BYTES = 4 * 1024 * 1024
 
 /** The longest an encoder goes without a full read of statics while its writes are unseen by the write generation. */
 export const STATICS_VERIFY_MS = 60_000
@@ -389,6 +477,50 @@ interface VerdictShadow {
     plain: JsonObject
     type: PrimitiveValue
     charged: number
+}
+
+/** What a slot of a sliced verdict found dirty: the core side, one chat, or something of the entry itself (the chats list, the moved fields, the inlay list). */
+type SliceMember = 'core' | 'chat' | 'entry'
+
+/**
+ * An open sweep of a sliced character: the members judged clean since `since` under one verdict basis, and the inlay terms
+ * they gave. `gen` binds it to the live slot object it was opened on. `since` is null from a restart until the next slot
+ * that serves it, and a sweep with no `since` never certifies.
+ */
+interface SliceSweep {
+    gen: number
+    since: number | null
+    judged: Set<number>
+    terms: Map<number, InlayTerm>
+    coreTerm: InlayTerm | null
+}
+
+/** The slice the last `dirty` answer named, with the acknowledged entry it was judged against; `decideBreaker` reads it in the pass that answer caused. */
+interface SliceDirty {
+    member: SliceMember
+    cid: string | null
+    acknowledged: ShardEntry
+}
+
+/**
+ * What a sliced character holds: its entity id, the cursor (a ring position: 0 is the core side, `i` the chat at index
+ * `i - 1`), the open sweep, the byte window and the pending breaker decision. It survives everything but an entity change
+ * and a prune.
+ */
+interface SliceState {
+    u: string
+    cursor: number
+    sweep: SliceSweep | null
+    window: { at: number, bytes: number }
+    dirtyAt: SliceDirty | null
+}
+
+/** The members one slot judges (ring positions) and their framed bytes; `spent` and `whole` judge none. */
+interface SlotPlan {
+    whole: boolean
+    spent: boolean
+    members: number[]
+    bytes: number
 }
 
 /** The id a character's shadow is held under; null when the slot is not an object or its id cannot be read. */
@@ -554,6 +686,10 @@ function scopeOf(
 export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
     const env = options.env ?? defaultKeyEnv
     const now = options.now ?? (() => Date.now())
+    const limits = options.verdictLimits
+    const shadowCharacterCap = limits?.shadowBudget ?? SHADOW_CHARACTER_CAP
+    const shadowTotalBudget = limits?.shadowBudget ?? SHADOW_TOTAL_BUDGET
+    const sliceLimit = limits?.sliceBytes ?? SLICE_BYTES
     let previous = options.previous
     let pending: EncodedTree | null = null
     let fastForwarded = false
@@ -574,7 +710,7 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
     const chatDraftsMemo: ChatDraftsMemo = {}
     // What each framed chat last emitted (see `ChatCarry`), for the encoder's life: held weakly by the chat's key object, and
     // never trusted on its own, since a carry also needs the acknowledged entry to name the same refs.
-    const carryMemo = new WeakMap<object, ChatCarryEntry>()
+    const carryMemo = options.carryMemo ?? new WeakMap<object, ChatCarryEntry>()
     // The last statics value read and the clock of the last full read of it, for the encoder's life (see `StaticsMemo`).
     const staticsMemo: StaticsMemo = { distrusted: false }
     let staticsReadAt = now()
@@ -634,6 +770,25 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
         basisOf = previous
     }
 
+    /**
+     * Gives the acknowledged units of the entities `chaId` names their digests (see `SaveEncoderOptions.flushDigests`).
+     * Called in the first synchronous stretch of every reader that compares, reuses or carries a character's units. A
+     * fault propagates: a verdict answers `unknown` and a pass fails, and nothing is judged over a missing digest.
+     */
+    function flushDigestsOf(chaId: string | null): void {
+        const flush = options.flushDigests
+        if (flush === undefined || chaId === null) {
+            return
+        }
+        for (let occurrence = 0; ; occurrence++) {
+            const u = previous.entities.get(`${chaId}#${occurrence}`)
+            if (u === undefined) {
+                return
+            }
+            flush(u)
+        }
+    }
+
     function resetShadows(): void {
         if (MEASURE && shadows.size > 0) {
             noteNetShadowEvent('cleared', shadows.size)
@@ -641,6 +796,7 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
         shadows.clear()
         shadowsCharged = 0
         shadowOf = previous
+        closeAllSweeps()
     }
 
     /**
@@ -665,25 +821,31 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
         }
     }
 
-    /** Keeps the clean character's tree when admission allows; a character's earlier shadow is gone either way. */
-    function admitShadow(base: VerdictBase, plain: JsonObject, type: unknown): void {
+    /**
+     * Keeps the clean character's tree when admission allows; a character's earlier shadow is gone either way. Answers
+     * `refused` only for a clean character that the byte budget turned away, which is what marks it for sliced verdicts.
+     */
+    function admitShadow(base: VerdictBase, plain: JsonObject, type: unknown): 'kept' | 'refused' | 'unfit' {
         const replaced = shadows.get(base.chaId)
         if (replaced !== undefined) {
             shadowsCharged -= replaced.charged
             shadows.delete(base.chaId)
         }
+        let outcome: 'refused' | 'unfit' = 'unfit'
         if (isPrimitive(type)) {
             const { strings, containers } = weighPlain(plain)
             const charged = shadowChargeOf(acknowledgedBytesOf(previous, base.acknowledged), strings, containers)
-            if (charged <= SHADOW_CHARACTER_CAP && shadowsCharged + charged <= SHADOW_TOTAL_BUDGET) {
+            if (charged <= shadowCharacterCap && shadowsCharged + charged <= shadowTotalBudget) {
                 shadows.set(base.chaId, { plain, type, charged })
                 shadowsCharged += charged
-                return
+                return 'kept'
             }
+            outcome = 'refused'
         }
         if (MEASURE) {
             noteNetShadowEvent('refused')
         }
+        return outcome
     }
 
     /**
@@ -693,7 +855,7 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
      * is then, as it does for every verdict, shadow hits included. `waits` (measurement builds) is the time the driver
      * spent waiting, which `primitiveMs` leaves out.
      */
-    function* verdictSteps(slot: character | groupChat, waits?: StepWaits): Steps<AcknowledgedVerdict> {
+    function* verdictSteps(slot: character | groupChat, waits?: StepWaits, onRefused?: (base: VerdictBase) => void): Steps<AcknowledgedVerdict> {
         if (pending !== null) {
             if (MEASURE) {
                 noteNetShadow('none')
@@ -701,6 +863,7 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
             return 'unknown'
         }
         try {
+            flushDigestsOf(shadowKeyOf(slot))
             const primitiveStartedAt = MEASURE ? performance.now() : 0
             const verdictOptions = { env, lists: options.lists, previous }
             let verdict: AcknowledgedVerdict = 'unknown'
@@ -732,9 +895,15 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
                         if (MEASURE) {
                             tag = 'miss'
                         }
-                        verdict = yield* acknowledgedPlainSteps(slot, plain, base, verdictOptions, live)
+                        // With a key function the reuse-only emit remembers each chat it frames (`ChatCarry`), so a whole
+                        // verdict that finds the character clean leaves the memo a narrowed pass needs.
+                        const keyOf = options.chatKeyOf
+                        const plainOptions = keyOf === undefined ? verdictOptions : { ...verdictOptions, chatCarry: { memo: carryMemo, keyOf } satisfies ChatCarry }
+                        verdict = yield* acknowledgedPlainSteps(slot, plain, base, plainOptions, live)
                         if (verdict === 'clean') {
-                            admitShadow(base, plain, liveType)
+                            if (admitShadow(base, plain, liveType) === 'refused') {
+                                onRefused?.(base)
+                            }
                         } else {
                             dropShadow(base.chaId)
                         }
@@ -771,6 +940,385 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
         }
     }
 
+    // ---- sliced verdicts ----
+    // A character whose whole verdict was refused a shadow (too large to hold one) is judged a few members at a time: the
+    // core side and each chat are the members of a ring, a slot judges the next members from the cursor, and a sweep that
+    // judged every member clean under one verdict basis may set the loop's clean clock. A slice never writes anything a
+    // whole verdict would not: a `dirty` answer only names the character for the net pass, and every doubt is the whole
+    // verdict's answer.
+    const sliced = new Map<string, SliceState>()
+    // The entity ids the breaker returned to whole verdicts, for the page's life.
+    const retired = new Set<string>()
+    // The sweep generation each live slot object is bound to: a slot object that is not the one a sweep opened on restarts it.
+    const sweepOwner = new WeakMap<object, number>()
+    let sweepGeneration = 0
+
+    function sliceCapable(): boolean {
+        return options.lists.characterInlayTerm !== undefined && options.lists.characterInlaysOfTerms !== undefined
+    }
+
+    function closeAllSweeps(): void {
+        for (const state of sliced.values()) {
+            state.sweep = null
+        }
+    }
+
+    function closeSweep(chaId: string): void {
+        const state = sliced.get(chaId)
+        if (state !== undefined) {
+            state.sweep = null
+        }
+    }
+
+    /** Empties a sweep in place: it is open and keeps its cursor, but it judged nothing under a basis that still holds. */
+    function restartSweep(sweep: SliceSweep, slot: object | null): void {
+        sweep.judged.clear()
+        sweep.terms.clear()
+        sweep.coreTerm = null
+        sweep.since = null
+        if (slot !== null) {
+            sweepGeneration++
+            sweep.gen = sweepGeneration
+            sweepOwner.set(slot, sweep.gen)
+        }
+        if (MEASURE) {
+            noteNetSlice('sliceRestarts')
+        }
+    }
+
+    /**
+     * Moves the open sweeps from the acknowledged encoding `from` to the current one. A sweep stays valid only for a
+     * character whose verdict basis (`sameVerdictBasis`) is unchanged: its stored terms were computed from content equal to
+     * units that are still the acknowledged ones. Any other sweep restarts in place, so none spans a change of its
+     * character's basis. A fault restarts every sweep.
+     */
+    function rebaseSweeps(from: PreviousEncoding): void {
+        for (const [chaId, state] of sliced) {
+            const sweep = state.sweep
+            if (sweep === null) {
+                continue
+            }
+            let same = false
+            try {
+                same = sameVerdictBasis(from, previous, chaId)
+            } catch {
+                same = false
+            }
+            if (!same) {
+                restartSweep(sweep, null)
+            }
+        }
+    }
+
+    /** A whole verdict that refused the character a shadow: from now on it may be sliced, unless the breaker retired it. */
+    function markSliced(base: VerdictBase): void {
+        const u = base.acknowledged.u
+        if (retired.has(u) || !sliceCapable()) {
+            return
+        }
+        const held = sliced.get(base.chaId)
+        if (held !== undefined && held.u === u) {
+            return
+        }
+        sliced.set(base.chaId, { u, cursor: 0, sweep: null, window: { at: Number.NEGATIVE_INFINITY, bytes: 0 }, dirtyAt: null })
+    }
+
+    /** The state a character is sliced under right now with the entry it is judged against, or null for a whole verdict. */
+    function sliceReady(chaId: string): { state: SliceState, acknowledged: ShardEntry } | null {
+        const state = sliced.get(chaId)
+        if (state === undefined || retired.has(state.u) || !sliceCapable()) {
+            return null
+        }
+        const u = previous.entities.get(`${chaId}#0`)
+        if (u === undefined || u !== state.u || previous.entities.has(`${chaId}#1`)) {
+            return null
+        }
+        const acknowledged = previousEntryOf(previous, u)
+        return acknowledged === undefined ? null : { state, acknowledged }
+    }
+
+    /** The window `at` falls in: the held one, or a fresh one when it ended or the clock moved back. With no budget the window never matters. */
+    function windowOf(state: SliceState, at: number, windowMs: number): { at: number, bytes: number } {
+        const held = state.window
+        return windowMs > 0 && (at - held.at >= windowMs || at < held.at) ? { at, bytes: 0 } : held
+    }
+
+    /**
+     * Which members a slot judges. Members are taken from the cursor around the ring while their framed bytes stay at most
+     * `sliceLimit`, and never more than the window's budget has left: a window reads at most the character's framed bytes.
+     * With nothing left, or a next member larger than what is left, the character is `spent` until the window ends. A
+     * character one slot covers is `whole`.
+     */
+    function slotPlanOf(sizes: readonly number[], cursor: number, window: { bytes: number }, windowMs: number, total: number): SlotPlan {
+        let ring = 0
+        for (const size of sizes) {
+            ring += size
+        }
+        if (ring <= sliceLimit) {
+            return { whole: true, spent: false, members: [], bytes: 0 }
+        }
+        const remaining = windowMs > 0 ? total - window.bytes : Number.POSITIVE_INFINITY
+        const members: number[] = []
+        let bytes = 0
+        if (remaining > 0) {
+            for (let k = 0; k < sizes.length; k++) {
+                const index = (cursor + k) % sizes.length
+                const cap = members.length === 0 ? remaining : Math.min(sliceLimit, remaining)
+                if (bytes + sizes[index] > cap) {
+                    break
+                }
+                members.push(index)
+                bytes += sizes[index]
+            }
+        }
+        return { whole: false, spent: members.length === 0, members, bytes }
+    }
+
+    /** Whether the character's slice status is `slice`, `spent` or `whole` in the window `at` falls in. It hydrates the character's queued digests first and changes no verdict state. */
+    function sliceStatusOf(chaId: string, at: number, windowMs: number): SliceStatus {
+        try {
+            flushDigestsOf(chaId)
+        } catch {
+            // The whole verdict flushes again and answers `unknown` on the fault.
+            return 'whole'
+        }
+        const ready = sliceReady(chaId)
+        if (ready === null) {
+            return 'whole'
+        }
+        const { state, acknowledged } = ready
+        const plan = slotPlanOf(sliceSizesOf(previous, acknowledged), state.cursor, windowOf(state, at, windowMs), windowMs, acknowledgedBytesOf(previous, acknowledged))
+        return plan.whole ? 'whole' : plan.spent ? 'spent' : 'slice'
+    }
+
+    /**
+     * The breaker, decided inside the net pass the `dirty` answer caused: that pass's own plan holds the entry it emitted
+     * for the character. If the member the slice found dirty is, by the slice's own known-field comparator, what the
+     * acknowledged encoding holds, the whole encode reused everything the slice called dirty, so the slice cannot be
+     * trusted for this entity and every later verdict of it is whole. A character the plan did not encode decides nothing.
+     */
+    function decideBreaker(chaId: string, scoped: ScopedPlan, basis: PreviousEncoding): void {
+        const state = sliced.get(chaId)
+        const dirty = state?.dirtyAt
+        if (state === undefined || dirty === undefined || dirty === null) {
+            return
+        }
+        state.dirtyAt = null
+        if (previous !== basis || state.u !== dirty.acknowledged.u) {
+            return
+        }
+        const planned = scoped.entryOf(dirty.acknowledged.u)
+        if (planned === undefined) {
+            return
+        }
+        const held = dirty.acknowledged
+        let same: boolean
+        if (dirty.member === 'core') {
+            same = sameCoreSideFields(planned, held)
+        } else if (dirty.member === 'chat') {
+            const plannedChat = planned.chats.find(chat => chat.cid === dirty.cid)
+            const heldChat = held.chats.find(chat => chat.cid === dirty.cid)
+            same = plannedChat !== undefined && heldChat !== undefined && sameChatFields(plannedChat, heldChat)
+        } else {
+            same = sameKnownFields(planned, held, 'all') && MOVED_ENTRY_FIELDS.every(name => Object.hasOwn(planned, name) === Object.hasOwn(held, name) && Object.is(planned[name], held[name]))
+        }
+        if (same) {
+            retired.add(held.u)
+            sliced.delete(chaId)
+            if (MEASURE) {
+                noteNetSlice('sliceRetired')
+            }
+        }
+    }
+
+    /**
+     * One slot of a sliced verdict as stages. Null means the slot answers nothing as a slice and the caller answers with the
+     * whole verdict (a character that is not sliced, a doubt of the read, a fault of the slice). The live character is read
+     * in the first stretch, up to the first yield: the chats list, the entry fields and the members' plain trees.
+     */
+    function* sliceSteps(slot: character | groupChat, chaId: string, how: SliceHow): Steps<SliceVerdict | null> {
+        try {
+            return yield* sliceBody(slot, chaId, how)
+        } catch (error) {
+            if (!(error instanceof CodecError)) {
+                console.error('A sliced verdict of a resident character could not be read; the whole verdict will decide.', error)
+            }
+            return null
+        }
+    }
+
+    function* sliceBody(slot: character | groupChat, chaId: string, how: SliceHow): Steps<SliceVerdict | null> {
+        const state = sliced.get(chaId)
+        if (state === undefined || pending !== null || !sliceCapable() || typeof slot !== 'object' || slot === null) {
+            return null
+        }
+        state.dirtyAt = null
+        const base = verdictBaseOf(slot, previous)
+        if (base === null || base.chaId !== chaId) {
+            return null
+        }
+        const acknowledged = base.acknowledged
+        if (state.u !== acknowledged.u || retired.has(state.u)) {
+            sliced.delete(chaId)
+            return null
+        }
+        const sizes = sliceSizesOf(previous, acknowledged)
+        const window = windowOf(state, how.at, how.windowMs)
+        state.window = window
+        const plan = slotPlanOf(sizes, state.cursor, window, how.windowMs, acknowledgedBytesOf(previous, acknowledged))
+        if (plan.whole) {
+            sliced.delete(chaId)
+            return null
+        }
+        if (plan.spent) {
+            if (MEASURE) {
+                noteNetSlice('sliceSpent')
+            }
+            return { verdict: 'clean', cleanSince: null, served: false }
+        }
+        let sweep = state.sweep
+        if (sweep === null) {
+            if (how.continueOnly === true) {
+                return { verdict: 'clean', cleanSince: null, served: false }
+            }
+            sweepGeneration++
+            sweep = { gen: sweepGeneration, since: null, judged: new Set<number>(), terms: new Map<number, InlayTerm>(), coreTerm: null }
+            sweepOwner.set(slot, sweep.gen)
+            state.sweep = sweep
+        } else if (sweepOwner.get(slot) !== sweep.gen) {
+            restartSweep(sweep, slot)
+        }
+        sweep.since ??= how.at
+        window.bytes += plan.bytes
+        if (MEASURE) {
+            noteNetSlice('slices')
+            noteNetSlice('sliceBytes', plan.bytes)
+        }
+        const dirtyAnswer = (member: SliceMember, cid: string | null): SliceVerdict => {
+            state.sweep = null
+            state.dirtyAt = { member, cid, acknowledged }
+            if (MEASURE) {
+                noteNetSlice(member === 'core' ? 'dirtyCore' : member === 'chat' ? 'dirtyChat' : 'dirtyEntry')
+            }
+            return { verdict: 'dirty', cleanSince: null, served: true }
+        }
+        const memoKeyOf = options.chatKeyOf
+        const verdictOptions: VerdictOptions = { env, lists: options.lists, previous }
+
+        // The first stretch: everything read from the live character is read here, before any yield.
+        const list = readChatListOf(slot, memoKeyOf ?? (() => undefined))
+        if (list === null) {
+            return null
+        }
+        const live = entryLiveFieldsOf(slot)
+        if (list.cids.length !== acknowledged.chats.length || list.cids.some((cid, index) => cid !== acknowledged.chats[index].cid)
+            || (live.type === 'group' ? 'group' : 'character') !== acknowledged.type || !movedFieldsMatch(slot, acknowledged)) {
+            return dirtyAnswer('entry', null)
+        }
+        let coreRead: SliceCoreRead | null = null
+        if (plan.members.includes(0)) {
+            coreRead = readCoreOf(slot)
+            if (coreRead === null || coreRead.chaId !== chaId) {
+                return null
+            }
+        }
+        const chatReads = new Map<number, ChatMemberRead>()
+        for (const index of plan.members) {
+            if (index > 0) {
+                chatReads.set(index, readChatMember(list.live[index - 1], chaId, index - 1))
+            }
+        }
+        yield
+
+        for (let k = 0; k < plan.members.length; k++) {
+            if (k > 0) {
+                yield
+            }
+            const index = plan.members[k]
+            if (index === 0) {
+                if (coreRead === null) {
+                    return null
+                }
+                const judged = yield* sliceCoreSteps(coreRead, base, verdictOptions)
+                if (!judged.clean || limits?.sliceFault?.('core') === true) {
+                    return dirtyAnswer('core', null)
+                }
+                sweep.coreTerm = judged.term
+            } else {
+                const read = chatReads.get(index)
+                if (read === undefined) {
+                    return null
+                }
+                const cid = list.cids[index - 1]
+                const judged = sliceChatCheck(read, cid, index - 1, base, verdictOptions)
+                if (!judged.clean || limits?.sliceFault?.(cid) === true) {
+                    return dirtyAnswer('chat', cid)
+                }
+                if (judged.term !== null && judged.entry !== null) {
+                    sweep.terms.set(index, judged.term)
+                    // The clean chat is what a narrowed pass may carry, as when a whole verdict frames it.
+                    const key = list.keys[index - 1]
+                    if (key !== undefined) {
+                        carryMemo.set(key, { u: acknowledged.u, cid, sig: chatSig(judged.entry), term: judged.term })
+                    }
+                }
+            }
+            sweep.judged.add(index)
+            state.cursor = (index + 1) % sizes.length
+        }
+
+        if (sweep.judged.size < sizes.length) {
+            return { verdict: 'clean', cleanSince: null, served: true }
+        }
+        // Every member is judged clean under one basis: the inlay list must be what the members' terms reproduce.
+        const since = sweep.since
+        const ofTerms = options.lists.characterInlaysOfTerms
+        const terms: InlayTerm[] = []
+        for (let index = 1; index < sizes.length; index++) {
+            const term = sweep.terms.get(index)
+            if (term === undefined) {
+                return null
+            }
+            terms.push(term)
+        }
+        if (since === null || sweep.coreTerm === null || ofTerms === undefined) {
+            return null
+        }
+        if (!sliceInlaysClean(ofTerms.call(options.lists, [sweep.coreTerm, ...terms]), base, verdictOptions)) {
+            return dirtyAnswer('entry', null)
+        }
+        state.sweep = null
+        if (MEASURE) {
+            noteNetSlice('sliceCertified')
+        }
+        return { verdict: 'clean', cleanSince: since, served: true }
+    }
+
+    /** The whole verdict of `verdictOfYielding`: it marks a character that was refused a shadow, and ends any sweep of it. */
+    async function wholeVerdictOf(slot: character | groupChat, pause: () => Promise<void>): Promise<AcknowledgedVerdict> {
+        const startedFrom = previous
+        const waits: StepWaits | undefined = MEASURE ? { ms: 0 } : undefined
+        const chaId = shadowKeyOf(slot)
+        if (chaId !== null) {
+            closeSweep(chaId)
+            const state = sliced.get(chaId)
+            if (state !== undefined) {
+                state.dirtyAt = null
+            }
+        }
+        const verdict = await runStepsYielding(verdictSteps(slot, waits, markSliced), pause, waits)
+        // The save loop is suspended while this verdict waits, so the acknowledged encoding cannot move and no attempt
+        // can become pending. If one did, the verdict and any shadow it admitted were taken against a stale encoding.
+        if (previous !== startedFrom || pending !== null) {
+            dropShadow(chaId)
+            if (chaId !== null) {
+                closeSweep(chaId)
+            }
+            return 'unknown'
+        }
+        return verdict
+    }
+
     return {
         async plan(db, request) {
             const base = previous
@@ -787,17 +1335,23 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
             // A verify is due once a full read is `STATICS_VERIFY_MS` old; a clock that went backwards counts as due.
             const staticsElapsed = now() - staticsReadAt
             const statics = staticsOptionOf(staticsElapsed >= STATICS_VERIFY_MS || staticsElapsed < 0)
+            const requestKeyOf = request.chatKeyOf ?? options.chatKeyOf
             const scoped = await planScopedEncode(
                 db,
                 {
                     env, lists: options.lists, seq: 0, createdAt: now(), previous: request.rewriteAll === true ? withoutDigests(base) : base,
                     chunkMemo, workspaceMemo, chatDraftsMemo, ...(statics === undefined ? {} : { statics }),
-                    ...(request.chatKeyOf === undefined ? {} : { chatCarry: { memo: carryMemo, keyOf: request.chatKeyOf } satisfies ChatCarry }),
+                    ...(requestKeyOf === undefined ? {} : { chatCarry: { memo: carryMemo, keyOf: requestKeyOf } satisfies ChatCarry }),
+                    ...(options.flushDigests === undefined ? {} : { ensureDigests: flushDigestsOf }),
                 },
                 MEASURE && split !== null ? { ...scope, split } : scope,
             )
             if (MEASURE) {
                 finishSavePass(measuredAt, request, scope.modules, scoped.encoded.length, split)
+            }
+            const netChaId = request.net?.chaId
+            if (typeof netChaId === 'string') {
+                decideBreaker(netChaId, scoped, base)
             }
             let built: EncodedTree | null = null
             return {
@@ -847,6 +1401,7 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
                     const acknowledgeMs = MEASURE && split !== null ? split.now() - acknowledgeStarted : 0
                     pending = null
                     rebaseShadows(base)
+                    rebaseSweeps(base)
                     if (MEASURE) {
                         noteSavePassCommit(request, built.units, split === null ? null : { split, acknowledgeMs, entities: built.index.entities })
                     }
@@ -887,6 +1442,24 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
         get fastForwarded() {
             return fastForwarded
         },
+        grantRestoreBasis(u, entry, coreUnsplit) {
+            try {
+                if (!coreUnsplit || pending !== null || basisOf !== previous || entry.u !== u) {
+                    return false
+                }
+                if (previous.entities.get(`${entry.chaId}#0`) !== u || previous.entities.has(`${entry.chaId}#1`)) {
+                    return false
+                }
+                const held = previousEntryOf(previous, u)
+                if (held === undefined || !sameJsonValue(held, entry)) {
+                    return false
+                }
+                viewBasis.add(u)
+                return true
+            } catch {
+                return false
+            }
+        },
         get pendingKey() {
             return pending === null ? null : pending.manifestKey
         },
@@ -898,23 +1471,53 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
         hasStubs: db => (Array.isArray(db.characters) && db.characters.some(slot => typeof slot === 'object' && slot !== null && isColdStub(slot)))
             || (Array.isArray(db.modules) && db.modules.some(slot => isModuleStub(slot))),
         verdictOf: slot => runSteps(verdictSteps(slot)),
-        async verdictOfYielding(slot, pause) {
+        verdictOfYielding: (slot, pause) => wholeVerdictOf(slot, pause),
+        sliceStatus: (chaId, at, windowMs) => sliceStatusOf(chaId, at, windowMs),
+        async sliceVerdictOf(slot, pause, how) {
             const startedFrom = previous
-            const waits: StepWaits | undefined = MEASURE ? { ms: 0 } : undefined
-            const verdict = await runStepsYielding(verdictSteps(slot, waits), pause, waits)
-            // The save loop is suspended while this verdict waits, so the acknowledged encoding cannot move and no attempt
-            // can become pending. If one did, the verdict and any shadow it admitted were taken against a stale encoding.
-            if (previous !== startedFrom || pending !== null) {
-                dropShadow(shadowKeyOf(slot))
-                return 'unknown'
+            const chaId = shadowKeyOf(slot)
+            try {
+                flushDigestsOf(chaId)
+            } catch (error) {
+                console.error('The digests of a resident character could not be hydrated; a full pass will decide.', error)
+                return { verdict: 'unknown', cleanSince: null, served: true }
             }
-            return verdict
+            const attempt = chaId === null ? null : await runStepsYielding(sliceSteps(slot, chaId, how), pause)
+            if (attempt !== null && (previous !== startedFrom || pending !== null)) {
+                // The acknowledged encoding moved while the slot waited: what it judged is not the current encoding's.
+                dropShadow(chaId)
+                closeSweep(chaId ?? '')
+                return { verdict: 'unknown', cleanSince: null, served: true }
+            }
+            if (attempt !== null) {
+                return attempt
+            }
+            if (how.continueOnly === true) {
+                // A spare slot that cannot slice serves nothing and ends the sweep it found, so a doubt is judged whole on its own turn.
+                if (chaId !== null) {
+                    closeSweep(chaId)
+                }
+                return { verdict: 'clean', cleanSince: null, served: false }
+            }
+            const verdict = await wholeVerdictOf(slot, pause)
+            return { verdict, cleanSince: verdict === 'clean' ? how.at : null, served: true }
         },
+        openSweeps(at, windowMs) {
+            const open: string[] = []
+            for (const [chaId, state] of sliced) {
+                if (state.sweep !== null && sliceStatusOf(chaId, at, windowMs) === 'slice') {
+                    open.push(chaId)
+                }
+            }
+            return open
+        },
+        closeSweeps: () => closeAllSweeps(),
         contentVerdictOf(slot) {
             if (pending !== null) {
                 return 'unknown'
             }
             try {
+                flushDigestsOf(shadowKeyOf(slot))
                 const base = verdictBaseOf(slot, previous)
                 if (base === null) {
                     return 'unknown'
@@ -951,6 +1554,11 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
             for (const chaId of [...shadows.keys()]) {
                 if (!residents.has(chaId)) {
                     dropShadow(chaId)
+                }
+            }
+            for (const chaId of [...sliced.keys()]) {
+                if (!residents.has(chaId)) {
+                    sliced.delete(chaId)
                 }
             }
         },

@@ -81,6 +81,8 @@ const residency: Residency = {
     readCharacter: async () => ({ status: 'error', error: new Error('unused') }),
     load: async () => ({ status: 'error', error: new Error('unused') }),
     hydrate: () => { },
+    installed: () => { },
+    flush: () => { },
     verdict: (slot) => {
         const chaId = String((slot as { chaId?: unknown }).chaId)
         h.verdictCalls.push(chaId)

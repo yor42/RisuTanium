@@ -425,6 +425,11 @@ export interface EncodeOptions {
     content?: ContentIndex
     /** The save encoder's chat carry memo (see `ChatCarry`); with it a character's emit remembers each chat it frames. */
     chatCarry?: ChatCarry
+    /**
+     * Called with the `chaId` of every character the pass reads, before its first read of `previous`'s units for that
+     * character, so a unit whose digest was deferred has it by then. Absent, every digest is present.
+     */
+    ensureDigests?: (chaId: string) => void
 }
 
 /** Where `assembleDatabase` reads unit bytes from. */

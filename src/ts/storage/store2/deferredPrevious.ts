@@ -167,7 +167,8 @@ const NO_STATS = { entries: 0, charged: 0 }
  * A `SaveEncoder` that builds the real one over the deferred encoding the first time a member needs it. Every member
  * except the four memo and shadow readers forces the build first, getters included, so no plan, verdict or key is ever
  * answered from a provisional encoding. After a failed build every forcing member throws `PreviousUnavailableError`. The
- * four exempt members answer zeros (and a no-op) until the encoder exists: they hold nothing to read before it.
+ * four exempt members answer zeros (and a no-op) until the encoder exists: they hold nothing to read before it. So do
+ * the three sweep members (`sliceStatus`, `openSweeps`, `closeSweeps`): a sweep belongs to a built encoder.
  */
 export function createDeferredSaveEncoder(deferred: DeferredPrevious, options: Omit<SaveEncoderOptions, 'previous'>): SaveEncoder {
     let inner: SaveEncoder | null = null
@@ -184,6 +185,7 @@ export function createDeferredSaveEncoder(deferred: DeferredPrevious, options: O
         get fastForwarded() {
             return force().fastForwarded
         },
+        grantRestoreBasis: (u, entry, coreUnsplit) => force().grantRestoreBasis?.(u, entry, coreUnsplit) ?? false,
         get pendingKey() {
             return force().pendingKey
         },
@@ -195,6 +197,21 @@ export function createDeferredSaveEncoder(deferred: DeferredPrevious, options: O
         hasStubs: (db) => force().hasStubs(db),
         verdictOf: (slot) => force().verdictOf(slot),
         verdictOfYielding: async (slot, pause) => force().verdictOfYielding(slot, pause),
+        sliceStatus: (chaId, at, windowMs) => inner?.sliceStatus?.(chaId, at, windowMs) ?? 'whole',
+        sliceVerdictOf: async (slot, pause, how) => {
+            const built = force()
+            if (built.sliceVerdictOf === undefined) {
+                // An encoder that cannot slice answers whole, which a spare slot reads as not served.
+                if (how.continueOnly === true) {
+                    return { verdict: 'clean', cleanSince: null, served: false }
+                }
+                const verdict = await built.verdictOfYielding(slot, pause)
+                return { verdict, cleanSince: verdict === 'clean' ? how.at : null, served: true }
+            }
+            return built.sliceVerdictOf(slot, pause, how)
+        },
+        openSweeps: (at, windowMs) => inner?.openSweeps?.(at, windowMs) ?? [],
+        closeSweeps: () => { inner?.closeSweeps?.() },
         contentVerdictOf: (slot) => force().contentVerdictOf(slot),
         frontVerdictOf: async (db) => force().frontVerdictOf(db),
         pruneShadows: (residents) => { inner?.pruneShadows(residents) },

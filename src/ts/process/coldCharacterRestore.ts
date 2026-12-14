@@ -290,10 +290,11 @@ async function restoreOnce(stub: Slot, options: ColdRestoreOptions): Promise<Col
     noteResidentLoaded()
     if (loaded !== undefined && residency !== null) {
         // The character was read from a store2 entity: its units take their digests so that its first pass reuses
-        // them all, the load is recorded for the put-back, and the identity tracker is told this is the entity's own
+        // them all, it takes the view basis of its acknowledged entry when the read provably is that entry's decode,
+        // the load is recorded for the put-back, and the identity tracker is told this is the entity's own
         // character, not a new one. All in the step that installs it: no await sits between the assignment and the
         // tracker's mark, so the tracker's next run finds the object seen.
-        residency.hydrate(loaded)
+        residency.installed(loaded)
         retainOnLoad(characters[index], chaId, loaded.entry.u)
         markIdentitySeen(characters[index])
         if (loaded.droppedAlt.length > 0) {

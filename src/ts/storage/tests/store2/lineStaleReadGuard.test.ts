@@ -92,6 +92,7 @@ function registerStandin(queue: Array<Extract<ResidencyRead, { status: 'ok' }>>,
         },
         entryOf: () => ({ u: KEY, core: held.core }),
         hydrate: (read: { entry: { core?: string } }) => { standin.hydrated.push(String(read.entry.core)) },
+        installed: (read: { entry: { core?: string } }) => { standin.hydrated.push(String(read.entry.core)) },
     } as unknown as Residency)
     return standin
 }
