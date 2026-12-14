@@ -34,4 +34,19 @@ Run deviations: the run took about 31 min against a 30 min bound, because an imp
   - Gate 1: designer plan, then `opus-reviewer`. Round 1 REJECT: the deferred encoder dropped `trust`, and the stagger collapsed after a gap. Round 2 EDITORIAL accept (N1-N4). No senior-advisor challenge: nothing is persisted, so the change is cheap to reverse.
   - Gate 2: fresh `opus-reviewer`, EDITORIAL (G2-E1 to E4). E1 (a test for the delete-on-throw branch, G18b), E2 (the `netScan` doc names the index's state) and E4 (a blank line) are fixed. E3 stays a known limitation: G13's tolerance is weaker than the plan row, and G17 (the per-shard diagnostic) is not written.
 - Tests: the reproducers R1, R2, R2b, R3, R4 and R5 fail on `d66ac4ab5` on read counts. Mutants 22/22 killed (M1-M22, scratch copy). `svelte-check` 0 errors. Targeted vitest green. Under heavy parallel load, some `globalApi.saveStore2` and T11 rows timed out; they passed alone.
-- Device A/B (D1, MC-11820: ships only if it measures as a win): base MEASURE APK of `d66ac4ab5` (signed SHA-256 `F75C9EE6...0C76`) against the fix commit, same fixture and phone. Results go below.
+- Device A/B (D1, MC-11820: ships only if it measures as a win): base MEASURE APK of `d66ac4ab5` (signed SHA-256 `F75C9EE6...0C76`) against the fix APK of `2a1ab6508` (signed SHA-256 `FF8865E3...3DB5`), phone 1, the same 965-character fixture, arm B installed over arm A's data. Medians, in ms, recomputed from the raw JSON:
+
+| window | A scanMs | B scanMs | A decisionMs | B decisionMs | A long tasks n / total ms | B long tasks n / total ms |
+|---|---|---|---|---|---|---|
+| boot, 0-75 s | 64.9 | 26.3 | 80.4 | 42.7 | 40 / 3929 | 13 / 2102 |
+| 117 s of editing, 40 inserts | 73.1 | 37.5 | 101.8 | 69.3 | 122 / 10389 | 97 / 8407 |
+| 90 s after editing | 74.1 | 29.2 | 94.5 | 59.3 | 27 / 2154 | 4 / 340 |
+
+  - Verdict: a win. The scan median drops by 49-61 % and is under the 50 ms soft bar (MC-7895) in every window. The decision median stays over it while editing (69 ms), because the rest of the slot (about 30 ms) is unchanged.
+  - Unmarked edits were still noticed: arm B's editing window ended with two `verdictDirty` slots and the saves were clean afterwards.
+  - `scanStubsRead` is about 67 of 1004 stubs per trusted scan (one phase of 15), up to 223 just after saves (G17's effect). It is the full 1004 on the first untrusted scan.
+  - Deviations: in arm B's boot window the cold start restored a chat screen once and the observer attached late once, so the third run is the one used. No thermal throttling; Wi-Fi off throughout.
+
+## Next
+
+- Nothing further for #2046. A follow-up could shorten the rest of the slot (the unheld and resident checks and the verdict) if the editing decision should go under 50 ms.
