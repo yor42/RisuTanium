@@ -5,6 +5,7 @@ import { MEMO_MAX, importMarker, setImportMarker } from '../characterMeta'
 import type { ImportSource } from '../characterMeta'
 import { announceCharMetaUnreadable } from '../characterMetaNotice'
 import { pageThumbDeps } from '../characterMetaThumb'
+import { announcePluginMetaUnreadable } from '../plugins/pluginMeta'
 import { saveAsset, isCharacterUnsavable, moduleCommitVerdict } from '../globalApi.svelte'
 import { findChaIdHolders, readColdCharacterCopy } from '../process/coldCharacterRestore'
 import { beginBusy } from '../process/memory/busyActions'
@@ -32,6 +33,7 @@ import type { Cmv5Read, ImportThumbDeps } from './cmv5'
 import { saveAndWait, productionRunCommitDeps, waitRounds } from './commitWait'
 import type { RunCommitDeps } from './commitWait'
 import { fullOwnerForWrite, liveFullOwner } from './ownerAccess'
+import { applyAliasImport, readPluginManagerAliases } from './pluginManager'
 import type { LiveFullOwner, OwnerRef, SkipReason } from './ownerAccess'
 import type { UndoRecord } from './undo'
 
@@ -53,7 +55,7 @@ const NAME_CAP = 10
 export type SkipLabel =
     | SkipReason
     | 'restricted' | 'group' | 'not-found' | 'plugin-unreadable' | 'folder-unreadable' | 'name-refused'
-    | 'asset-missing' | 'image-unusable' | 'cmv5-first' | 'could-not-be-read' | 'not-saved'
+    | 'asset-missing' | 'image-unusable' | 'cmv5-first' | 'could-not-be-read' | 'not-saved' | 'names-unreadable' | 'plugin-not-found'
 
 export interface SkipEntry {
     reason: SkipLabel
@@ -69,9 +71,11 @@ export type StopKind = 'save-unconfirmed' | 'module-blocked' | 'memory' | 'cance
 export interface RunReport {
     status: 'busy' | 'saving-off' | 'finished'
     stop: StopKind | null
-    imported: { memos: number, thumbs: number, folders: number }
+    imported: { memos: number, thumbs: number, folders: number, aliases: number }
     kept: number
     shortened: number
+    /** Display names cut to their cap; counted apart from `shortened`, which counts memos. */
+    aliasesShortened: number
     foldersNotCreated: number
     skips: SkipEntry[]
     notReached: number
@@ -332,12 +336,12 @@ export async function ownerPass<T>(ref: OwnerRef, signal: AbortSignal, deps: Run
 // ---- the report
 
 function emptyRecord(): UndoRecord {
-    return { memos: [], thumbs: [], done: [], folders: [] }
+    return { memos: [], thumbs: [], done: [], folders: [], aliases: [] }
 }
 
 function emptyReport(status: RunReport['status']): RunReport {
     return {
-        status, stop: null, imported: { memos: 0, thumbs: 0, folders: 0 }, kept: 0, shortened: 0, foldersNotCreated: 0, skips: [],
+        status, stop: null, imported: { memos: 0, thumbs: 0, folders: 0, aliases: 0 }, kept: 0, shortened: 0, aliasesShortened: 0, foldersNotCreated: 0, skips: [],
         notReached: 0, modulesUnloaded: 0, modulesStayed: 0, charactersStayed: 0, inUse: [], done: [], record: emptyRecord(),
     }
 }
@@ -359,6 +363,8 @@ function reasonText(reason: SkipLabel): string {
         case 'could-not-be-read': return language.pluginImportReasonNotRead
         case 'could-not-be-loaded': return language.pluginImportReasonNotLoaded
         case 'not-saved': return language.pluginImportReasonNotSaved
+        case 'names-unreadable': return language.pluginImportReasonNamesUnreadable
+        case 'plugin-not-found': return language.pluginImportReasonPluginNotFound
     }
 }
 
@@ -367,19 +373,36 @@ function namesText(names: readonly string[]): string {
     return names.length > NAME_CAP ? `${shown}, ${language.pluginImportMoreNames(names.length - NAME_CAP)}` : shown
 }
 
+/** The sentences for what landed: the library sentence for memos, thumbnails and folders, and its own sentence for display names. */
+function importedLines(imported: RunReport['imported']): string[] {
+    const { memos, thumbs, folders, aliases } = imported
+    const lines: string[] = []
+    if (memos + thumbs + folders > 0) {
+        lines.push(language.pluginImportImported(memos, thumbs, folders))
+    }
+    if (aliases > 0) {
+        lines.push(language.pluginImportImportedAliases(aliases))
+    }
+    return lines
+}
+
 /** The final notice: counts, skips per reason, names for the transient reasons, module put-back, the stop and the hint. */
 export function describeRun(report: RunReport): string {
     const lines: string[] = []
-    const { memos, thumbs, folders } = report.imported
-    const imported = memos + thumbs + folders > 0
+    const { memos, thumbs, folders, aliases } = report.imported
+    const libraryImported = memos + thumbs + folders > 0
+    const imported = libraryImported || aliases > 0
     if (imported) {
-        lines.push(language.pluginImportImported(memos, thumbs, folders))
+        lines.push(...importedLines(report.imported))
     }
     if (report.kept > 0) {
         lines.push(language.pluginImportKept(report.kept))
     }
     if (report.shortened > 0) {
         lines.push(language.pluginImportShortened(report.shortened))
+    }
+    if (report.aliasesShortened > 0) {
+        lines.push(language.pluginImportAliasesShortened(report.aliasesShortened))
     }
     if (report.foldersNotCreated > 0) {
         lines.push(language.pluginImportFoldersNotCreated(report.foldersNotCreated))
@@ -389,7 +412,8 @@ export function describeRun(report: RunReport): string {
         counts.set(skip.reason, (counts.get(skip.reason) ?? 0) + skip.count)
     }
     if (counts.size > 0) {
-        lines.push(language.pluginImportSkipped([...counts].map(([reason, count]) => `${reasonText(reason)} ${count}`).join(', ')))
+        // The unreadable display names are one fact about the whole value, not a count of items.
+        lines.push(language.pluginImportSkipped([...counts].map(([reason, count]) => reason === 'names-unreadable' ? reasonText(reason) : `${reasonText(reason)} ${count}`).join(', ')))
     }
     const tryAgain = [...new Set(report.skips.filter((skip) => skip.transient && skip.name !== undefined).map((skip) => skip.name as string))]
     if (tryAgain.length > 0) {
@@ -413,7 +437,7 @@ export function describeRun(report: RunReport): string {
     if (lines.length === 0) {
         lines.push(language.pluginImportNothing)
     }
-    if (imported) {
+    if (libraryImported) {
         lines.push(language.pluginImportTurnOff)
     }
     return lines.join('\n')
@@ -513,6 +537,36 @@ async function thumbOne(ctx: Ctx, source: ImportSource, chaId: string, data: str
         case 'unreadable':
             metaUnreadable(ctx, source)
             break
+    }
+}
+
+/**
+ * The display names of plugin-manager, imported first: they need no owner and no wait beyond one confirmed commit. The read,
+ * the mark count, the plan and the write are one synchronous stretch. Plugin data is only read. An empty read is not an
+ * import and sets nothing; an unreadable plugin meta is a transient skip that withholds `done`.
+ */
+async function pluginManagerPhase(ctx: Ctx): Promise<void> {
+    const read = readPluginManagerAliases(DBState.db.plugins)
+    if (read.size === 0) {
+        return
+    }
+    const before = ctx.deps.commit.getMarkCount()
+    const applied = applyAliasImport(DBState.db, read)
+    if (applied.status === 'unreadable' || applied.status === 'invalid') {
+        announcePluginMetaUnreadable()
+        skip(ctx, 'pluginManager', 'names-unreadable', true)
+        return
+    }
+    ctx.report.kept += applied.kept
+    skip(ctx, 'pluginManager', 'plugin-not-found', false, undefined, applied.gone)
+    ctx.report.imported.aliases += applied.written.length
+    ctx.report.aliasesShortened += applied.shortened
+    ctx.report.record.aliases = [...(ctx.report.record.aliases ?? []), ...applied.written]
+    if (applied.written.length > 0 && !(await confirmMeta(ctx, before))) {
+        return
+    }
+    if (ctx.report.stop === null && !hasTransient(ctx, 'pluginManager')) {
+        await markDone(ctx, 'pluginManager')
     }
 }
 
@@ -814,11 +868,11 @@ async function assetGodPhase(ctx: Ctx): Promise<void> {
 
 async function finish(report: RunReport, deps: RunDeps): Promise<void> {
     alertNormal(describeRun(report))
-    const { memos, thumbs, folders } = report.imported
-    if (memos + thumbs + folders > 0) {
+    const { memos, thumbs, folders, aliases } = report.imported
+    if (memos + thumbs + folders + aliases > 0) {
         const { undoAction } = await import('./undo')
         await deps.postUndo({
-            text: language.pluginImportImported(memos, thumbs, folders),
+            text: importedLines(report.imported).join(' '),
             actionLabel: language.uiCommon.undo,
             action: undoAction(report.record, deps),
         })
@@ -844,7 +898,10 @@ export async function runPluginImport(opts?: { budgetBytes?: number, deps?: RunD
     let fault: { error: unknown } | null = null
     try {
         alertWait(language.pluginImportScanning, cancelPluginImport)
-        await cmv5Phase(ctx)
+        await pluginManagerPhase(ctx)
+        if (report.stop === null) {
+            await cmv5Phase(ctx)
+        }
         if (report.stop === null) {
             await assetGodPhase(ctx)
         }

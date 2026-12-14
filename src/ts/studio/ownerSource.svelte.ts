@@ -6,6 +6,7 @@ import { getContext, setContext } from 'svelte'
 import { fromStore } from 'svelte/store'
 import { DBState, ReloadGUIPointer, selIdState } from '../stores.svelte'
 import { moduleListOf } from '../process/moduleRefList'
+import { pluginAliasIndex } from '../plugins/pluginMeta'
 import { workingPresetsOf, type ItemTextSources } from './itemText'
 import { buildGroupOwnerModel, buildOwnerModel, type OwnerModel, type PresetSource } from './ownerModel'
 
@@ -55,11 +56,13 @@ export function readOwnerModel(chaId: string): OwnerModel | null {
         ? { name: preset.name, regex: db.presetRegex, toggles: db.customPromptTemplateToggle }
         : { name: preset.name, regex: preset.regex, toggles: preset.customPromptTemplateToggle })
 
+    const pluginAliases = pluginAliasIndex(db)
     return buildOwnerModel({
         character,
         presets,
         activePreset: db.botPresetsId,
         plugins: db.plugins ?? [],
+        pluginAliases: pluginAliases.kind === 'readable' ? pluginAliases.aliases : undefined,
         modules: db.modules ?? [],
         enabledModules: db.enabledModules,
         moduleIntergration: db.moduleIntergration,

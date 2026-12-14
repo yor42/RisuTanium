@@ -216,6 +216,8 @@ const EXCLUDED_BY_NAME = [
     'slashCommands',
     // per-character memos and library thumbnails: a profile field, carried by the full `.rtb` and the `.bin`
     'risutaniumCharMeta',
+    // plugin display names: they go with the plugins, which a settings-only file leaves out
+    'risutaniumPluginMeta',
 ] as const satisfies readonly (keyof StoredDatabase)[]
 
 /** The credential fields of the database: every `SECRET_FIELDS` entry that is not a look-alike flagged `notCredential`. */

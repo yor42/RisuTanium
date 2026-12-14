@@ -1,10 +1,13 @@
 <script lang="ts">
-    import { DownloadIcon, LinkIcon, Settings2Icon, TrashIcon } from '@lucide/svelte'
+    import { ArrowDownIcon, ArrowUpIcon, DownloadIcon, LinkIcon, PencilIcon, Settings2Icon, TrashIcon } from '@lucide/svelte'
     import { language } from '../../../lang'
     import { fillLang } from '../../../lang/fill'
-    import { alertConfirm, alertError, alertNormal, alertSelect } from '../../../ts/alert'
+    import { alertConfirm, alertError, alertInput, alertNormal, alertSelect } from '../../../ts/alert'
+    import { ALERT_INPUT_CANCEL } from '../../../ts/alertCancel'
     import { loadPlugins, togglePluginEnabled, updatePlugin, type RisuPlugin } from '../../../ts/plugins/plugins.svelte'
     import { pluginExportFile } from '../../../ts/plugins/pluginExport'
+    import { announcePluginMetaUnreadable, pluginAliasIndex, pluginLabel, setPluginAlias } from '../../../ts/plugins/pluginMeta'
+    import { movePlugin } from '../../../ts/plugins/pluginOrder'
     import { openPluginSettingsMenu, undoPluginSettings, type PluginSettingsUndo } from '../../../ts/plugins/pluginSettingsFile'
     import { pluginAccess, pluginSwitchMode, pluginVersionLine } from '../../../ts/setting/pluginAccess'
     import { pluginRemovalUndoAction, removePluginEntry } from '../../../ts/setting/pluginRemoval'
@@ -15,19 +18,29 @@
     /**
      * One installed plugin. A plugin that cannot run (any API other than 3.0) is data only: it names the API it
      * needs, its switch is disabled and shows Off whatever is saved, and export, update and remove still work.
+     * The title is the plugin's display name (alias, else its own display name, else its name) with the real name
+     * beneath; prompts that ask about the plugin's code keep the real name. While the page arranges the list the
+     * row shows only Move up and Move down.
      */
     interface Props {
         plugin: RisuPlugin
         /** The newer version found by the last update check, or null. */
         updateVersion: string | null
+        /** The page is arranging the list: the row shows the two move buttons instead of its actions. */
+        arranging?: boolean
+        first?: boolean
+        last?: boolean
     }
 
-    let { plugin, updateVersion }: Props = $props()
+    let { plugin, updateVersion, arranging = false, first = false, last = false }: Props = $props()
 
     const uid = $props.id()
     let open = $state(false)
 
-    const label = $derived(plugin.displayName ?? plugin.name)
+    const aliasIndex = $derived(pluginAliasIndex(DBState.db))
+    const label = $derived(pluginLabel(plugin, aliasIndex))
+    const currentAlias = $derived(aliasIndex.kind === 'readable' ? aliasIndex.aliases.get(plugin.name) ?? '' : '')
+    const renamable = $derived(typeof plugin.name === 'string' && plugin.name !== '')
     const access = $derived(pluginAccess(plugin))
     const mode = $derived(pluginSwitchMode(plugin))
     const on = $derived(mode === 'direct' && plugin.enabled === true)
@@ -45,7 +58,8 @@
 
     async function remove(): Promise<void> {
         const target = plugin
-        const name = target.displayName ?? target.name
+        // Read before the removal: the removal takes the alias with the entry.
+        const name = label
         if (!(await alertConfirm(fillLang(language.pluginsPage.removeConfirm, { name })))) return
         const removed = removePluginEntry(target)
         if (!removed) return
@@ -62,6 +76,20 @@
         if (!(await updatePlugin(plugin))) {
             postToast({ kind: 'error', text: fillLang(language.pluginsPage.updateFailed, { name: label }) })
         }
+    }
+
+    async function rename(): Promise<void> {
+        // Only the name is kept across the dialog: the entry is looked up again by the write.
+        const name = plugin.name
+        const answer = await alertInput(fillLang(language.pluginsPage.renamePrompt, { name: label }), undefined, currentAlias, { cancel: ALERT_INPUT_CANCEL })
+        if (answer === ALERT_INPUT_CANCEL) return
+        if (setPluginAlias(DBState.db, name, answer) === 'unreadable') {
+            announcePluginMetaUnreadable()
+        }
+    }
+
+    function move(step: -1 | 1): void {
+        movePlugin(plugin, step)
     }
 
     async function exportScript(): Promise<void> {
@@ -114,6 +142,7 @@
     }
 
     const iconButton = 'inline-flex items-center justify-center min-h-11 min-w-11 rounded-md text-(--settings-text-2) hover:text-(--settings-text)'
+    const moveButton = iconButton + ' disabled:opacity-50 disabled:cursor-not-allowed'
 </script>
 
 <div class="flex flex-col gap-2 px-3 py-3 rounded-md bg-(--settings-raised) text-(--settings-text)" role="group" aria-labelledby="{uid}-name" data-part="settings-plugins-item" data-plugin={plugin.name}>
@@ -125,6 +154,9 @@
                     <span class="text-sm rounded bg-(--settings-selected) px-2 py-1 text-(--settings-on-selected)">{language.settingsPage.hotBadge}</span>
                 {/if}
             </span>
+            {#if label !== plugin.name}
+                <span class="text-xs text-(--settings-text-2) break-words" data-part="settings-plugin-real-name">{plugin.name}</span>
+            {/if}
             <span class="text-sm text-(--settings-text-2)" data-part="settings-plugin-version">{versionLine}</span>
             <span id="{uid}-access" class="text-sm" class:text-(--settings-text-2)={runnable} class:text-(--settings-danger)={!runnable} data-part="settings-plugin-access-level">
                 {#if access.kind === 'limited'}
@@ -139,66 +171,84 @@
                 <span class="text-sm text-(--settings-text-2)" data-part="settings-plugin-ipc">{fillLang(language.pluginsPage.accessIpc, { count: access.ipcCount })}</span>
             {/if}
         </div>
-        <button
-            type="button"
-            role="switch"
-            class="flex items-center gap-2 min-h-11 px-2 rounded-md disabled:opacity-50 disabled:cursor-not-allowed"
-            aria-checked={on}
-            aria-label={label}
-            aria-describedby={mode === 'disabled' ? `${uid}-access` : undefined}
-            disabled={mode === 'disabled'}
-            data-part="settings-plugin-enable"
-            onclick={toggle}
-        >
-            <span class="text-sm">{on ? language.pluginsPage.switchOn : language.pluginsPage.switchOff}</span>
-            <span class="w-10 h-6 rounded-full border border-(--settings-border-strong) flex items-center px-0.5" class:bg-(--settings-selected)={on} class:justify-end={on} aria-hidden="true">
-                <span class="w-5 h-5 rounded-full bg-(--settings-swatch)"></span>
-            </span>
-        </button>
-    </div>
-
-    <div class="flex flex-wrap items-center gap-1">
-        {#each plugin.customLink ?? [] as link}
-            {#if typeof link.link === 'string' && (link.link.startsWith('http://') || link.link.startsWith('https://'))}
-                <a
-                    href={link.link}
-                    target="_blank"
-                    rel="nofollow noopener noreferrer"
-                    class={iconButton}
-                    title={link.hoverText}
-                    aria-label={link.hoverText || link.link}
-                ><LinkIcon aria-hidden="true" /></a>
-            {/if}
-        {/each}
-        <button type="button" class={iconButton} aria-label={language.export} title={language.export} data-part="settings-plugin-export" onclick={exportScript}>
-            <DownloadIcon aria-hidden="true" />
-        </button>
-        {#if runnable && hasArgs}
-            <button type="button" class={iconButton} aria-label={language.pluginSettingsFile.button} title={language.pluginSettingsFile.button} data-part="settings-plugin-settings-file" onclick={openSettingsFile}>
-                <Settings2Icon aria-hidden="true" />
-            </button>
-        {/if}
-        {#if updateVersion}
-            <span class="text-sm text-(--settings-text) px-2" data-part="settings-plugin-update-chip">{fillLang(language.pluginsPage.updateChip, { version: updateVersion })}</span>
-            <button type="button" class="px-3 min-h-11 rounded-md bg-(--settings-selected) text-(--settings-on-selected)" data-part="settings-plugin-update" onclick={update}>{language.pluginsPage.updateAction}</button>
-        {/if}
-        <span class="grow"></span>
-        {#if runnable && hasArgs}
+        {#if arranging}
+            <div class="flex items-center gap-1">
+                <button type="button" class={moveButton} aria-label={fillLang(language.pluginsPage.moveUp, { name: label })} title={fillLang(language.pluginsPage.moveUp, { name: label })} disabled={first} data-part="settings-plugin-move-up" onclick={() => move(-1)}>
+                    <ArrowUpIcon aria-hidden="true" />
+                </button>
+                <button type="button" class={moveButton} aria-label={fillLang(language.pluginsPage.moveDown, { name: label })} title={fillLang(language.pluginsPage.moveDown, { name: label })} disabled={last} data-part="settings-plugin-move-down" onclick={() => move(1)}>
+                    <ArrowDownIcon aria-hidden="true" />
+                </button>
+            </div>
+        {:else}
             <button
                 type="button"
-                class="px-3 min-h-11 rounded-md text-(--settings-text-2) hover:text-(--settings-text)"
-                aria-expanded={open}
-                aria-controls="{uid}-args"
-                data-part="settings-plugin-settings-toggle"
-                onclick={() => { open = !open }}
-            >{language.pluginsPage.settings}</button>
+                role="switch"
+                class="flex items-center gap-2 min-h-11 px-2 rounded-md disabled:opacity-50 disabled:cursor-not-allowed"
+                aria-checked={on}
+                aria-label={label}
+                aria-describedby={mode === 'disabled' ? `${uid}-access` : undefined}
+                disabled={mode === 'disabled'}
+                data-part="settings-plugin-enable"
+                onclick={toggle}
+            >
+                <span class="text-sm">{on ? language.pluginsPage.switchOn : language.pluginsPage.switchOff}</span>
+                <span class="w-10 h-6 rounded-full border border-(--settings-border-strong) flex items-center px-0.5" class:bg-(--settings-selected)={on} class:justify-end={on} aria-hidden="true">
+                    <span class="w-5 h-5 rounded-full bg-(--settings-swatch)"></span>
+                </span>
+            </button>
         {/if}
-        <button type="button" class={iconButton} aria-label={language.remove} title={language.remove} data-part="settings-plugin-remove" onclick={remove}>
-            <TrashIcon aria-hidden="true" />
-        </button>
     </div>
 
-    {#if open && runnable && hasArgs}
+    {#if !arranging}
+        <div class="flex flex-wrap items-center gap-1">
+            {#each plugin.customLink ?? [] as link}
+                {#if typeof link.link === 'string' && (link.link.startsWith('http://') || link.link.startsWith('https://'))}
+                    <a
+                        href={link.link}
+                        target="_blank"
+                        rel="nofollow noopener noreferrer"
+                        class={iconButton}
+                        title={link.hoverText}
+                        aria-label={link.hoverText || link.link}
+                    ><LinkIcon aria-hidden="true" /></a>
+                {/if}
+            {/each}
+            <button type="button" class={iconButton} aria-label={language.export} title={language.export} data-part="settings-plugin-export" onclick={exportScript}>
+                <DownloadIcon aria-hidden="true" />
+            </button>
+            {#if renamable}
+                <button type="button" class={iconButton} aria-label={fillLang(language.pluginsPage.rename, { name: label })} title={fillLang(language.pluginsPage.rename, { name: label })} data-part="settings-plugin-rename" onclick={rename}>
+                    <PencilIcon aria-hidden="true" />
+                </button>
+            {/if}
+            {#if runnable && hasArgs}
+                <button type="button" class={iconButton} aria-label={language.pluginSettingsFile.button} title={language.pluginSettingsFile.button} data-part="settings-plugin-settings-file" onclick={openSettingsFile}>
+                    <Settings2Icon aria-hidden="true" />
+                </button>
+            {/if}
+            {#if updateVersion}
+                <span class="text-sm text-(--settings-text) px-2" data-part="settings-plugin-update-chip">{fillLang(language.pluginsPage.updateChip, { version: updateVersion })}</span>
+                <button type="button" class="px-3 min-h-11 rounded-md bg-(--settings-selected) text-(--settings-on-selected)" data-part="settings-plugin-update" onclick={update}>{language.pluginsPage.updateAction}</button>
+            {/if}
+            <span class="grow"></span>
+            {#if runnable && hasArgs}
+                <button
+                    type="button"
+                    class="px-3 min-h-11 rounded-md text-(--settings-text-2) hover:text-(--settings-text)"
+                    aria-expanded={open}
+                    aria-controls="{uid}-args"
+                    data-part="settings-plugin-settings-toggle"
+                    onclick={() => { open = !open }}
+                >{language.pluginsPage.settings}</button>
+            {/if}
+            <button type="button" class={iconButton} aria-label={language.remove} title={language.remove} data-part="settings-plugin-remove" onclick={remove}>
+                <TrashIcon aria-hidden="true" />
+            </button>
+        </div>
+    {/if}
+
+    {#if !arranging && open && runnable && hasArgs}
         <div id="{uid}-args">
             <PluginArgsPanel {plugin} />
         </div>

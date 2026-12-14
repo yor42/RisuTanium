@@ -1,10 +1,11 @@
 <script lang="ts">
     import { onMount } from 'svelte'
-    import { CodeXmlIcon, PlusIcon, RefreshCwIcon } from '@lucide/svelte'
+    import { CodeXmlIcon, ListOrderedIcon, PlusIcon, RefreshCwIcon } from '@lucide/svelte'
     import { language } from '../../lang'
     import { fillLang } from '../../lang/fill'
-    import { alertError, alertSelect } from '../../ts/alert'
+    import { alertError, alertNormal, alertSelect } from '../../ts/alert'
     import { hotReloadPluginFiles } from '../../ts/plugins/apiV3/developMode'
+    import { pluginAliasIndex } from '../../ts/plugins/pluginMeta'
     import { importPlugin } from '../../ts/plugins/plugins.svelte'
     import {
         pluginUpdateVersion,
@@ -15,14 +16,17 @@
         type UpdateRecord,
         type UpdateRecordStorage,
     } from '../../ts/plugins/pluginUpdateCheck'
+    import type { PluginManagerOffer } from '../../ts/pluginImport/offer'
     import { downloadPluginStarter } from '../../ts/setting/pluginStarterDownload'
     import { DBState } from '../../ts/stores.svelte'
     import PluginRow from './plugins/PluginRow.svelte'
 
     /**
-     * The Plugins page: one list of installed plugins. The page never filters, rewrites or reorders the list;
-     * only a row's own actions write it. The last update check is kept on this device only, and a check runs by
-     * itself at most once a day, when the page opens, never on render.
+     * The Plugins page: one list of installed plugins. The page never filters or rewrites the list; only a row's own
+     * actions write it, and Arrange mode moves rows through Move up and Move down (the list order is also the order
+     * plugins start in). The last update check is kept on this device only, and a check runs by itself at most once a
+     * day, when the page opens, never on render. The Plugin Manager display-name offer loads on use: an import core
+     * that cannot load shows no offer and never breaks the list.
      */
 
     // Reached lazily so a storage that refuses access reads as "no record" inside the seam's guards.
@@ -31,12 +35,32 @@
         setItem: (key, value) => localStorage.setItem(key, value),
     }
 
+    type OfferModules = {
+        offer: typeof import('../../ts/pluginImport/offer')
+        run: typeof import('../../ts/pluginImport/run')
+    }
+
     let record = $state<UpdateRecord | null>(readUpdateRecord(storage))
     let checking = $state(false)
+    let arranging = $state(false)
+    let modules = $state<OfferModules | null>(null)
+    // The run lock is not reactive: a click or a finished import bumps this so the offer is asked again.
+    let offerTick = $state(0)
+    let importing = $state(false)
 
     const plugins = $derived(DBState.db.plugins ?? [])
     const checkable = $derived(plugins.some((plugin) => !!plugin.updateURL))
-    const summary = $derived(summarizeUpdateRecord(record, plugins))
+    const aliases = $derived(pluginAliasIndex(DBState.db))
+    const summary = $derived(summarizeUpdateRecord(record, plugins, aliases))
+    const offer = $derived.by((): PluginManagerOffer => {
+        void offerTick
+        if (modules === null) return 'hidden'
+        try {
+            return modules.offer.pluginManagerOfferState(modules.run.pluginImportRunning())
+        } catch {
+            return 'hidden'
+        }
+    })
 
     async function checkNow(): Promise<void> {
         if (checking) return
@@ -46,6 +70,7 @@
                 fetcher: (url, init) => fetch(url, init),
                 now: () => Date.now(),
                 storage,
+                aliases: pluginAliasIndex(DBState.db),
             })
         } finally {
             checking = false
@@ -56,7 +81,29 @@
         if (checkable && shouldAutoCheck(record, Date.now())) {
             void checkNow()
         }
+        void Promise.all([import('../../ts/pluginImport/offer'), import('../../ts/pluginImport/run')])
+            .then(([offerModule, runModule]) => { modules = { offer: offerModule, run: runModule } })
+            .catch(() => { /* No offer: the list works without it. */ })
     })
+
+    async function importNames(): Promise<void> {
+        if (modules === null || importing) return
+        importing = true
+        try {
+            const result = await modules.offer.importPluginManagerAliases()
+            if (result.status === 'nothing') {
+                alertNormal(language.pluginImportNothing)
+            }
+        } finally {
+            importing = false
+            offerTick++
+        }
+    }
+
+    function notNow(): void {
+        modules?.offer.dismiss('pluginManager')
+        offerTick++
+    }
 
     async function codeMenu(): Promise<void> {
         const choice = parseInt(await alertSelect([
@@ -84,6 +131,14 @@
 <div class="flex flex-col gap-3" data-part="settings-plugins-page">
     <p class="text-(--settings-danger) text-sm" data-part="settings-plugins-warning">{language.pluginsPage.warning}</p>
 
+    {#if offer !== 'hidden'}
+        <div class="flex flex-wrap items-center gap-2 rounded-md bg-(--settings-raised) px-3 py-2" role="group" aria-label={language.pluginImportRow} data-part="settings-plugins-offer">
+            <p class="min-w-0 flex-1 text-sm text-(--settings-text-2)">{language.pluginImportOfferPluginManager(offer.count)}</p>
+            <button type="button" class="px-3 min-h-11 rounded-md border border-(--settings-border-strong) text-(--settings-text) disabled:opacity-50 disabled:cursor-not-allowed" disabled={importing} data-part="settings-plugins-offer-import" onclick={() => { void importNames() }}>{language.pluginImportOfferImport}</button>
+            <button type="button" class="px-3 min-h-11 rounded-md border border-(--settings-border-subtle) text-(--settings-text-2) hover:text-(--settings-text) disabled:opacity-50 disabled:cursor-not-allowed" disabled={importing} data-part="settings-plugins-offer-dismiss" onclick={notNow}>{language.pluginImportOfferNotNow}</button>
+        </div>
+    {/if}
+
     <div class="flex flex-wrap gap-2">
         <button type="button" class={buttonClass} data-part="settings-plugins-add" onclick={() => { void importPlugin() }}>
             <PlusIcon aria-hidden="true" />
@@ -99,7 +154,17 @@
                 <span>{language.pluginsPage.checkNow}</span>
             </button>
         {/if}
+        {#if plugins.length > 1 || arranging}
+            <button type="button" class={buttonClass} data-part="settings-plugins-arrange" onclick={() => { arranging = !arranging }}>
+                <ListOrderedIcon aria-hidden="true" />
+                <span>{arranging ? language.pluginsPage.arrangeDone : language.pluginsPage.arrange}</span>
+            </button>
+        {/if}
     </div>
+
+    {#if arranging}
+        <p class="text-sm text-(--settings-text-2)" data-part="settings-plugins-order-note">{language.pluginsPage.orderNote}</p>
+    {/if}
 
     <div class="flex flex-col gap-1 text-sm" role="status" aria-live="polite" data-part="settings-plugins-results">
         {#if checking}
@@ -121,8 +186,8 @@
         <span class="text-(--settings-text-2)">{language.noPlugins}</span>
     {/if}
     <div class="flex flex-col gap-2">
-        {#each plugins as plugin (plugin)}
-            <PluginRow {plugin} updateVersion={pluginUpdateVersion(record, plugin)} />
+        {#each plugins as plugin, at (plugin)}
+            <PluginRow {plugin} updateVersion={pluginUpdateVersion(record, plugin)} {arranging} first={at === 0} last={at === plugins.length - 1} />
         {/each}
     </div>
 </div>

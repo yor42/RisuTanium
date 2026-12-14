@@ -17,7 +17,11 @@
     import { openPluginSettingsMenu } from "src/ts/plugins/pluginSettingsFile";
     import { downloadPluginStarter } from "src/ts/setting/pluginStarterDownload";
 
+    import { pluginAliasIndex, pluginLabel } from "src/ts/plugins/pluginMeta";
+
     let showParams = $state([])
+    // The list shows the display name; the real name is not repeated on this page and prompts keep their own wording.
+    const aliasIndex = $derived(pluginAliasIndex(DBState.db))
     const uid = $props.id()
 </script>
 
@@ -46,7 +50,7 @@
         }}>
             <div class="font-bold grow">
                 <span>
-                    {plugin.displayName ?? plugin.name}
+                    {pluginLabel(plugin, aliasIndex)}
                 </span>
                 {#if hotReloading.includes(plugin.name)}
                     <span class="text-sm rounded-sm bg-darkbutton ml-2 px-2 py-1 text-textcolor">
@@ -169,7 +173,7 @@
                     const target = plugin;
                     const v = await alertConfirm(
                         language.removeConfirm +
-                            (target.displayName ?? target.name),
+                            pluginLabel(target, aliasIndex),
                     );
                     if (v) {
                         let plugins = DBState.db.plugins ?? [];

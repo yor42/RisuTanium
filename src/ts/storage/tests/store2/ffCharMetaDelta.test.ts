@@ -200,3 +200,18 @@ describe('classifyCharMeta', () => {
         })
     })
 })
+
+
+describe('the pluginManager import source (the plugin-manager display-name import)', () => {
+    const meta = (marker: JsonObject): JsonObject => ({ v: 1, entries: [], imports: { pluginManager: marker } })
+
+    test('T13 reproducer (delta): a known source merges per key, so a done on one side and a dismissed on the other both stay (M16)', () => {
+        const decision = classify(meta({}), meta({ done: 1 }), meta({ dismissed: 2 }))
+        expect(taken(decision)).toEqual(meta({ done: 1, dismissed: 2 }))
+    })
+
+    test('T13 guard: an unknown source still resolves as one value, so the same shape under another name conflicts', () => {
+        const other = (marker: JsonObject): JsonObject => ({ v: 1, entries: [], imports: { someFutureSource: marker } })
+        conflicting(classify(other({}), other({ done: 1 }), other({ dismissed: 2 })))
+    })
+})

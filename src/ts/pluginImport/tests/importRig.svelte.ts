@@ -192,3 +192,46 @@ export function currentProfile(modules = 2): Database {
     }
     return db as unknown as Database
 }
+
+/**
+ * Plugin entries the way plugin-manager and the app leave them in `db.plugins`: plugin-manager's own keys beside the
+ * app's (`alias`, `displayOrder`, `__pmPresets__`, `argDescriptions`), its own entry with `realArg.global_presets` as a JSON
+ * string, and an entry the app installed with none of them. `Epsilon` is the one a fork alias is set on by the tests.
+ */
+export function pluginManagerEntries(): Entry[] {
+    const base = (name: string, over: Entry = {}): Entry => ({
+        name, script: '// plugin', version: '3.0', arguments: { mode: ['a', 'b'] }, realArg: { mode: 'b' }, customLink: [], argMeta: {}, enabled: true, ...over,
+    })
+    return [
+        base('Alpha', { displayName: 'Alpha Plugin', alias: 'Alpha (mine)', displayOrder: 0, __pmPresets__: [{ name: 'p', values: { mode: 'a' } }], argDescriptions: { mode: 'Pick a mode' } }),
+        base('Beta', { alias: 'B'.repeat(60), displayOrder: 100 }),
+        base('Gamma', { displayName: 'Gamma Display', alias: 'Gamma Display', displayOrder: 200 }),
+        base('Delta', { alias: 'Tab\tAlias', displayOrder: 300 }),
+        base('Epsilon', { alias: 'Epsilon from plugin-manager', displayOrder: 400 }),
+        base('Plugin Manager', { displayOrder: 500, arguments: { global_presets: 'string' }, realArg: { global_presets: JSON.stringify([{ name: 'preset', values: { mode: 'a' } }]) } }),
+        base('AppInstalled', { enabled: false }),
+    ]
+}
+/**
+ * The strings the display-name import shows, defined here only while the language table lacks them, so the suites that
+ * assert on notice text run both before and after the table carries them. Tests read the text through `language`.
+ */
+export async function ensureAliasStrings(): Promise<Record<string, (...args: number[]) => string>> {
+    const { language } = await import('src/lang')
+    const table = language as unknown as Record<string, unknown>
+    const strings: Record<string, unknown> = {
+        pluginImportImportedAliases: (n: number) => `Imported ${n} ${n === 1 ? 'display name' : 'display names'}.`,
+        pluginImportAliasesShortened: (n: number) => `${n} ${n === 1 ? 'display name was' : 'display names were'} cut to 50 characters.`,
+        pluginImportReasonNamesUnreadable: 'saved display names can\'t be read',
+        pluginImportReasonPluginNotFound: 'plugin not installed',
+        pluginMetaUnreadable: 'Plugin display names are stored in a format this version can\'t edit. Nothing was changed.',
+        pluginImportBusy: 'An import is already running.',
+        pluginImportOfferPluginManager: (n: number) => `Plugin-manager has ${n} display ${n === 1 ? 'name' : 'names'} to import.`,
+    }
+    for (const [key, value] of Object.entries(strings)) {
+        if (!(key in table)) {
+            table[key] = value
+        }
+    }
+    return table as Record<string, (...args: number[]) => string>
+}

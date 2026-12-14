@@ -1,3 +1,4 @@
+import { language } from '../../lang'
 import { charMetaEntry, charMetaIndex, importMarker, setImportMarker } from '../characterMeta'
 import type { ImportSource } from '../characterMeta'
 import { findChaIdHolders } from '../process/coldCharacterRestore'
@@ -11,6 +12,9 @@ import { ownerAssetNames, planFolderImport, readAssetGod } from './assetGod'
 import type { FolderImportPlan } from './assetGod'
 import { planMemoImport, readCmv5 } from './cmv5'
 import type { OwnerRef } from './ownerAccess'
+import { applyAliasImport, planAliasImport, readPluginManagerAliases } from './pluginManager'
+import type { RunDeps } from './run'
+import { announcePluginMetaUnreadable } from '../plugins/pluginMeta'
 import type { RisuModule } from '../process/modules'
 
 /**
@@ -108,7 +112,67 @@ export async function offerState(source: ImportSource, owner: OwnerRef): Promise
     if (source === 'cmv5') {
         return owner.kind === 'character' ? cmv5Offer(owner.chaId) : 'hidden'
     }
+    if (source === 'pluginManager') {
+        // Display names are not per owner: the Plugins page asks `pluginManagerOfferState`.
+        return 'hidden'
+    }
     return assetGodOffer(owner)
+}
+
+/** The Plugins-page offer: `hidden`, or how many display names an import would write now. */
+export type PluginManagerOffer = 'hidden' | { count: number }
+
+/**
+ * `hidden` unless the page can save, both metas are readable, no run or undo is in progress (`running`: the page passes the
+ * run lock, which this module does not import so the offer stays light), the source has neither `done` nor `dismissed`, and
+ * the plan writes at least one display name. The offer never sets `done`, so it shows again when a plugin-manager alias
+ * exists and the fork has none; Not now ends it.
+ */
+export function pluginManagerOfferState(running = false): PluginManagerOffer {
+    if (running || !canImport() || !markerOpen('pluginManager')) {
+        return 'hidden'
+    }
+    const plan = planAliasImport(DBState.db, readPluginManagerAliases(DBState.db.plugins))
+    return plan.unreadable || plan.write.length === 0 ? 'hidden' : { count: plan.write.length }
+}
+
+export type PluginManagerImportResult =
+    | { status: 'busy' | 'cannot-import' | 'unreadable' | 'nothing' }
+    | { status: 'imported', written: number, kept: number, shortened: number }
+
+/**
+ * The Import click of the Plugins-page offer. The run lock is checked at the click, not only when the offer was drawn
+ * (the lock is not reactive), and the read, plan and write are one synchronous stretch. It never writes `done`; the Undo
+ * toast reverts the written names only where they are unchanged.
+ */
+export async function importPluginManagerAliases(given?: RunDeps): Promise<PluginManagerImportResult> {
+    // The run module is loaded before the stretch below: nothing awaits between the lock check and the write.
+    const run = await import('./run')
+    const deps = given ?? run.productionRunDeps()
+    if (run.pluginImportRunning()) {
+        const { alertNormal } = await import('../alert')
+        alertNormal(language.pluginImportBusy)
+        return { status: 'busy' }
+    }
+    if (!canImport()) {
+        return { status: 'cannot-import' }
+    }
+    const applied = applyAliasImport(DBState.db, readPluginManagerAliases(DBState.db.plugins))
+    if (applied.status === 'unreadable' || applied.status === 'invalid') {
+        announcePluginMetaUnreadable()
+        return { status: 'unreadable' }
+    }
+    if (applied.written.length === 0) {
+        return { status: 'nothing' }
+    }
+    deps.commit.requestSaveNow()
+    const { undoAction } = await import('./undo')
+    await deps.postUndo({
+        text: language.pluginImportImportedAliases(applied.written.length),
+        actionLabel: language.uiCommon.undo,
+        action: undoAction({ memos: [], thumbs: [], done: [], folders: [], aliases: applied.written }, deps),
+    })
+    return { status: 'imported', written: applied.written.length, kept: applied.kept, shortened: applied.shortened }
 }
 
 /** Not now: records `dismissed` for this source only. */

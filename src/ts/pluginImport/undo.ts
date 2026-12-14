@@ -2,6 +2,7 @@ import { language } from '../../lang'
 import { alertNormal, alertToast } from '../alert'
 import { charMetaEntry, clearImportMarker, editCharMeta } from '../characterMeta'
 import type { ImportSource } from '../characterMeta'
+import { editPluginAliases } from '../plugins/pluginMeta'
 import { DBState } from '../stores.svelte'
 import { applyFolderOps, folderOpAtTarget, invertFolderOp } from '../studio/assets/folderCodec'
 import type { AssetFolderDoc, FolderOp } from '../studio/assets/folderCodec'
@@ -25,6 +26,8 @@ export interface UndoRecord {
     done: { source: ImportSource, at: number }[]
     /** The folder ops written into each owner, in order. */
     folders: { ref: OwnerRef, name: string, ops: FolderOp[] }[]
+    /** `[plugin name, display name as stored]`. Absent on a record that wrote none. */
+    aliases?: [string, string][]
 }
 
 /** Reverts the meta items in one batch. A field changed since the import is left as it is. */
@@ -43,6 +46,18 @@ function revertMeta(record: UndoRecord): void {
     })
     for (const { source, at } of record.done) {
         clearImportMarker(DBState.db, source, 'done', at)
+    }
+    const aliases = record.aliases ?? []
+    if (aliases.length > 0) {
+        // One new root; an unreadable value is left as it is, like the memos.
+        editPluginAliases(DBState.db, (list) => {
+            for (const [name, alias] of aliases) {
+                const at = list.findIndex((entry) => entry.name === name)
+                if (at >= 0 && list[at].alias === alias) {
+                    list.splice(at, 1)
+                }
+            }
+        })
     }
 }
 

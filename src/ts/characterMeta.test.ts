@@ -452,3 +452,23 @@ describe('N29: null and absent', () => {
         expect(hasField(fresh)).toBe(false)
     })
 })
+
+
+describe('the pluginManager import source (the plugin-manager display-name import)', () => {
+    test('T13 reproducer (readability): a marker of the known source is validated strictly (M16)', () => {
+        for (const marker of [{ done: 'x' }, { done: 1, extra: 2 }, { dismissed: Number.NaN }, 5]) {
+            const host = makeHost([], { v: 1, entries: [], imports: { pluginManager: marker } })
+            expect(readCharMeta(host.risutaniumCharMeta).kind, JSON.stringify(marker)).toBe('unreadable')
+            expect(setImportMarker(host, 'pluginManager', 'done', 1)).toBe('unreadable')
+        }
+    })
+
+    test('T13 guard: a valid marker reads, writes and reads back, and an unknown source beside it is kept byte-equal', () => {
+        const host = makeHost([], { v: 1, entries: [], imports: { futureSource: { done: 'not a number' } } })
+        expect(setImportMarker(host, 'pluginManager', 'done', 5)).toBe('written')
+        expect(setImportMarker(host, 'pluginManager', 'dismissed', 6)).toBe('written')
+        expect(importMarker(host, 'pluginManager')).toEqual({ done: 5, dismissed: 6 })
+        expect((host.risutaniumCharMeta as { imports: Record<string, unknown> }).imports.futureSource).toEqual({ done: 'not a number' })
+        expect(readCharMeta(host.risutaniumCharMeta).kind).toBe('readable')
+    })
+})

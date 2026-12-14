@@ -260,6 +260,7 @@ vi.mock(import('../../process/ttsHooks'), () => ({
 //#endregion
 
 import { getV2PluginAPIs, importPlugin, updatePlugin, loadPlugins } from '../plugins.svelte'
+import { movePlugin } from '../pluginOrder'
 import { makeRisuaiAPIV3, loadV3Plugins } from '../apiV3/v3.svelte'
 import { DBState, hotReloading } from '../../stores.svelte'
 import { buildColdStub } from '../../process/tests/coldStubFixture'
@@ -737,6 +738,31 @@ describe.each(SETTERS)('S5 a list that omits an installed plugin through %s', (k
     })
 })
 
+describe.each(SETTERS)('A12 a plugin cannot reorder the list or set a display name through %s', (kind) => {
+    test('a reversed list is applied as no change: the stored order stays and every entry is as it was', async () => {
+        installBase()
+        const before = liveSummary()
+
+        const message = await failure(send(kind, apiFor(A), { plugins: [...before].reverse() }))
+
+        expect(message).toBeNull()
+        expect(confirms.texts).toHaveLength(0)
+        expect(liveNames()).toEqual([A, B, U])
+        expect(liveSummary()).toEqual(before)
+    })
+
+    test('the display-name field and the keys plugin-manager adds to an entry are not written', async () => {
+        installBase()
+        const before = liveSummary()
+        const tagged = { ...before[1], alias: 'Renamed by a plugin', displayOrder: 5 } as RisuPlugin
+
+        await failure(send(kind, apiFor(A), { plugins: [before[0], tagged, before[2]], risutaniumPluginMeta: { v: 1, aliases: [{ name: B, alias: 'x' }] } }))
+
+        expect(liveSummary()).toEqual(before)
+        expect(liveEntry(B)).not.toHaveProperty('alias')
+        expect((DBState.db as unknown as Record<string, unknown>).risutaniumPluginMeta).toBeUndefined()
+    })
+})
 describe('S5 setDatabaseLite with only ignored plugin entries', () => {
     test('guard: writes its other keys by the time it settles', async () => {
         installBase([fullCharacter('char-0')])
@@ -958,6 +984,25 @@ describe('loadPlugins', () => {
         await loadPlugins()
 
         expect(runs).toEqual([A_V1])
+    })
+
+    test('diagnostic (kept as a guard): plugins start in list order, so a reorder changes the start order and nothing else', async () => {
+        installBase()
+        liveEntry(B).enabled = true
+        runs.length = 0
+        await loadPlugins()
+        expect(runs).toEqual([A_V1, B_V1])
+        const aEntry = liveEntry(A)
+        const bEntry = liveEntry(B)
+
+        expect(movePlugin(bEntry, -1)).toBe('moved')
+        runs.length = 0
+        await loadPlugins()
+
+        expect(runs).toEqual([B_V1, A_V1])
+        expect(liveNames()).toEqual([B, A, U])
+        expect(liveEntry(A)).toBe(aEntry)
+        expect(liveEntry(B)).toBe(bEntry)
     })
 })
 
