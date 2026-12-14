@@ -332,7 +332,7 @@ async function importPluginSource(code:string, isTypescript:boolean, argu:{
         const replaceIndex = db.plugins.findIndex((p: RisuPlugin) => p.name === pluginData.name);
 
         if(replaceIndex !== -1){
-            // Saved values and the on/off state come from the installed copy as it is now, not as it was before the prompt. Hot reload switches the plugin on.
+            // Saved values, the on/off state and the keys the app does not own come from the installed copy as it is now, not as it was before the prompt. Hot reload switches the plugin on.
             const carried = carrySavedValues(db.plugins[replaceIndex], pluginData)
             db.plugins[replaceIndex] = argu.isHotReload ? { ...carried, enabled: true } : carried;
         }

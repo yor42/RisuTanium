@@ -254,13 +254,41 @@ function sameDeclaredType(left: RisuPlugin['arguments'][string] | undefined, rig
     return left !== undefined && right !== undefined && JSON.stringify(left) === JSON.stringify(right)
 }
 
+/** Every key of a stored plugin entry that the app derives from the header or owns (`enabled`, `realArg`). Any other key belongs to whoever stored it. */
+const APP_OWNED_PLUGIN_KEYS = [
+    'name', 'displayName', 'script', 'arguments', 'realArg', 'version', 'customLink',
+    'argMeta', 'versionOfPlugin', 'updateURL', 'enabled', 'allowedIPC',
+] as const satisfies readonly (keyof RisuPlugin)[]
+
+// Fails the type check when `RisuPlugin` gains a key the list lacks, so a new app key never turns into a carried foreign key.
+const appOwnedCovered: [Exclude<keyof RisuPlugin, typeof APP_OWNED_PLUGIN_KEYS[number]>] extends [never] ? true : never = true
+void appOwnedCovered
+
+const APP_OWNED = new Set<string>(APP_OWNED_PLUGIN_KEYS)
+
+/** The own keys of `entry` the app does not own, values by reference. Defined, not assigned, so an own `__proto__` key stays data. */
+function keysOthersStored(entry: RisuPlugin): Record<string, unknown> {
+    const record = entry as unknown as Record<string, unknown>
+    const kept: Record<string, unknown> = {}
+    for (const key of Object.keys(record)) {
+        if (!APP_OWNED.has(key)) {
+            Object.defineProperty(kept, key, { value: record[key], enumerable: true, writable: true, configurable: true })
+        }
+    }
+    return kept
+}
+
 /**
- * `derived` with the saved values and the on/off state of `liveOld`. An
- * argument keeps its saved value only when the new header still declares it
- * with the same declared type; the type is compared as declared, never by the
- * value's runtime type, because an int checkbox stores a string. Every other
- * argument takes the header default. `enabled` is copied as it is, so an unset
- * state stays unset. Neither argument is changed.
+ * `derived` with the saved values and the on/off state of `liveOld`, and every
+ * key of `liveOld` the app does not own (for example the plugin manager's
+ * `alias`, `displayOrder` and `__pmPresets__`), kept as stored. An app-owned key
+ * always comes from `derived`, even when it is undefined there, apart from the
+ * two carries below. An argument keeps its saved value only when the new header
+ * still declares it with the same declared type; the type is compared as
+ * declared, never by the value's runtime type, because an int checkbox stores a
+ * string. Every other argument takes the header default. `enabled` is copied as
+ * it is, so an unset state stays unset. Kept values are shared by reference, not
+ * cloned, and neither argument is changed.
  */
 export function carrySavedValues(liveOld: RisuPlugin, derived: RisuPlugin): RisuPlugin {
     const realArg: RisuPlugin['realArg'] = { ...derived.realArg }
@@ -273,7 +301,7 @@ export function carrySavedValues(liveOld: RisuPlugin, derived: RisuPlugin): Risu
             realArg[key] = oldValues[key]
         }
     }
-    return { ...derived, realArg, enabled: liveOld.enabled }
+    return { ...keysOthersStored(liveOld), ...derived, realArg, enabled: liveOld.enabled }
 }
 
 //#endregion
@@ -488,8 +516,11 @@ export interface PluginApplyFailure {
  * array; `live` is not changed. Run it against the list as it is at the moment
  * of the write, in the same synchronous step as the assignment.
  *
- * - An update replaces its entry in place. Its saved values and on/off state
- *   come from the entry in `live`, not from anything read earlier.
+ * - An update replaces its entry in place. Its saved values, on/off state and
+ *   the keys the app does not own come from the entry in `live`, not from
+ *   anything read earlier. The entry is a new object at the same index, so the
+ *   plugin-list change tracking (the snapshot effect and the db write hook)
+ *   marks it as it marks any entry replacement.
  * - Installs are appended in incoming order.
  * - Every plugin in `live` that no change names stays, and a plugin that is
  *   absent from `live` is not brought back.
