@@ -1,11 +1,11 @@
-# Multilingual UI copy handoff · 2026-12-13
+# Multilingual UI copy handoff · 2026-12-14
 
 Use the [copy workflow](ui-copy.md) for the current rules, including [Korean ownership](ui-copy.md#korean-ownership). Start from [the coverage table](ui-copy-coverage.md). This is a dated local audit of `claude/langaudit` on `8acea431a821f98c8e07869cb43a4aacfd8a8b7b` plus the 17-file working diff. It does not establish a merge, a release or a new ticket. Check the current tree and open work before resuming.
 
 ## Resume here
 
 1. Pick a bounded screen or flow under the active ticket. A useful first group is `patternTaskNothingChanged`, `importTaskNothingImported` and `importUndoDone`. Compare what the task card already says with the result after a refusal, a cancellation and a partial undo. Include only reachable cases. Then work through [the other matches](ui-copy-coverage.md#repeated-wording-to-inspect). No phrase is an automatic deletion.
-2. For a complete remaining inventory (E1 to E5 are done, see the class passes below; E6 and E7 remain), flatten the current English table to dotted paths, writing array elements as `path[i]`. Count functions once. Cross each path with each registered UI locale. Review all unlisted pairs and all `-` or `C` cells. Recheck `R` and `P` against the open questions below. Reopen any previously judged pair whose source, translation or screen changed. Resolve missing direct references before rewriting.
+2. Resume steps for what is left are the open items under "What remains before #1995 can close". For a complete inventory (every class E1 to E7 is done, see the class passes below; run it only for a changed source, as a re-check of the open items), flatten the current English table to dotted paths, writing array elements as `path[i]`. Count functions once. Cross each path with each registered UI locale. Review all unlisted pairs and all `-` or `C` cells. Recheck `R` and `P` against the open questions below. Reopen any previously judged pair whose source, translation or screen changed. Resolve missing direct references before rewriting.
 3. Give each translator the same English source, the relevant controls and outcome paths, and an explicit subset of locale/key pairs. Keep related buttons, headings, errors, accessibility names and history entries together. Verify the integrated screen and update the coverage record or link its successor. Preserve the snapshot date and separate proposals, retained text, unresolved questions, edits and actual device observations.
 
 ## What was covered
@@ -33,12 +33,26 @@ The snapshot above predates the full-inventory passes of #1995. Those judged the
 | E2 (error and refusal text) | [coverage](ui-copy-coverage-e2.md), [keys](ui-copy-coverage-e2-keys.md) | #2015 | 447 | 394 | 35 |
 | E3 (confirmation and destructive-action text) | [coverage](ui-copy-coverage-e3.md), [keys](ui-copy-coverage-e3-keys.md) | #2016 | 443 | 212 | 18 |
 | Parked English fixes and five settings strings | [coverage](ui-copy-coverage-b2.md), [keys](ui-copy-coverage-b2-keys.md) | #2019 | 17 | 86 | 0 |
+| E7 (help text) | [coverage](ui-copy-coverage-e7.md), [keys](ui-copy-coverage-e7-keys.md) | #2022 | 134 | 205 | 1 |
+| E6L (long and function-valued strings) | [coverage](ui-copy-coverage-e6l.md), [keys](ui-copy-coverage-e6l-keys.md) | #2025 | 988 | 537 | 81 pairs on 51 paths |
+| E6S (short labels, tooltips, messages) | [coverage](ui-copy-coverage-e6s.md), [keys](ui-copy-coverage-e6s-keys.md) | #2027 | 4,130 | 858 | 244 pairs on 127 paths |
+| E1 tail (de, es, vi) and 16 unrecorded paths | [coverage](ui-copy-coverage-e1tail.md) | #2047 | see page | see page | see page |
 
-Copyleft PR 1 (#2047, merged 2026-12-14) is the tail pass of class E1 for de, es and vi plus 16 paths no page had recorded; its page is [ui-copy-coverage-e1tail.md](ui-copy-coverage-e1tail.md), with the four English edits of MC-11800 and the German Sie standard of MC-11801 (the remaining du strings are for a later copyleft PR, not merged).
+Copyleft PR 1 (#2047, merged 2026-12-14) is the tail pass of class E1 for de, es and vi plus 16 paths no page had recorded, with the four English edits of MC-11800 and the German Sie standard of MC-11801. Copyleft PR 2 converts the remaining German du strings to Sie (the maintainer approved converting all held du blocks, MC-11622, MC-11773): 191 values in `de.ts`, no key, English or other-locale change. It does not touch three terse node-description labels (`v2SetVarDesc`, `v2SetLorebookActivationDesc`, `v2SetCharAtDesc`, 'Setze ...'), which read as labels. The German du/Sie count by heuristic word markers was 592 lines Sie only, 76 du only and 7 both before that conversion (the audit's earlier 636, 93 and 8 used a marker list that was not recorded).
 
 The last row settles the Needs review items of the three rows above that the maintainer approved: 11 keys whose English had to change first (the 8 + 3 English fixes), five settings strings that belong to classes E6 and E7, and the German help line of the reply-notification switch. Needs review rows of the other pages that the last row does not name stay reported only. They need a behavior or product answer, or a caller fix: `chatShellLoadFailed` (one shared key serves two screens and is wrong for the renderer-chunk confirm, so it needs a split key), the German `du` blocks (`pluginImportModuleBlocked`, `pluginsPage.*`, `studioLoreFolderDeleteConfirm`) and the dead copy `sidebarUi.modelsFetchError` (removal belongs to #1048). Edited pairs on a page are what that PR changed; a pair edited again by a later PR is counted by each page.
 
-Class E1 (`errors.*`) was judged in the first full-inventory PR (see the two inventory pages). Classes E6 (settings labels and everything else not named above, about 5,300 paths) and E7 (`help.*`, 142 paths) are the remaining classes. Each starts from a fresh flatten of the current tables, excludes every path a page above or the main coverage table already judged, and keeps the three `pickedAssetLimit` strings out (the MB wording is owned by #2003, merged as #2012).
+Class E1 (`errors.*`) was judged in the first full-inventory PR for ko, ja, cn and zh-Hant only; de, es and vi were judged in the E1 tail PR (#2047). Classes E6 (settings labels and everything else not named above) and E7 (`help.*`) were judged by the three PRs in the table (the `pickedAssetLimit` strings stay with #2003, merged as #2012).
+
+## What remains before #1995 can close
+
+#1995 stays open until the maintainer closes it (MC-3621, MC-3622). What remains:
+
+- Korean: the maintainer reviews the strings listed under "Korean for maintainer review" on the class pages. Korean is the maintainer's.
+- Held Needs review pairs (380 as written on the class pages, 160 of them German; most German du pairs are settled by the German register PR): the maintainer chooses which to apply, keep or send to an English or caller fix (`chatShellLoadFailed` needs a split key, `allowPrivateNetworkNative` and `nativePrivateNetworkBlocked`, the Low Level Access keys, `settingsPage.positiveNodeField`, the de and vi "task preset" term).
+- Dead keys (no call site): removal belongs to #1048.
+- Unverified: no locale other than Korean is native-speaker reviewed (German Sie wording included), and nothing is device verified.
+- Chinese 您/你 register was not ruled (MC-11622).
 
 ## Open questions from the two passes
 
