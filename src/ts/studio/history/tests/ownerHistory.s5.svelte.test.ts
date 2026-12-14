@@ -535,7 +535,7 @@ describe('T5-NS: a namespace change moves the module in and out of the active se
         const rows = db.db.modules as unknown as RisuModule[]
         const lister = (ids: string[]): RisuModule[] => rows.filter((row) => matchesModuleRef(row, new Set(ids)))
         const result = classifyModules(
-            { enabledModules: undefined, chat: null, character: null, persona: null, moduleIntergration: 'ns1, other' },
+            { enabledModules: undefined, chat: null, character: null, persona: null, personaSet: undefined, moduleIntergration: 'ns1, other' },
             rows,
             lister,
         )

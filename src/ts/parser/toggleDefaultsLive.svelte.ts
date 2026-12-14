@@ -1,6 +1,6 @@
 import { untrack } from 'svelte'
 import { DBState, selIdState } from '../stores.svelte'
-import { moduleListOf } from '../process/moduleRefList'
+import { moduleListOf, personaSetRefsOf } from '../process/moduleRefList'
 import { referencedModuleIds } from '../process/moduleRefs'
 import { isModuleStub } from '../storage/moduleStub'
 import { checkPersonaBinded } from '../util'
@@ -27,6 +27,7 @@ export function engineToggleTextsOf(owner: Owner, chat: Chat | undefined): (stri
             chat,
             character: owner,
             persona: checkPersonaBinded(chat ?? null),
+            personaSet: personaSetRefsOf(chat),
             moduleIntergration: db.moduleIntergration,
         })
         for (const module of moduleListOf(ids)) {

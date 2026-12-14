@@ -500,6 +500,47 @@ describe('a module in use is never put back', () => {
         })
     })
 
+    const threePersonas = () => [
+        { personaPrompt: '', name: 'P', icon: '', id: 'pid-p' },
+        { personaPrompt: '', name: 'Q', icon: '', id: 'pid-q' },
+        { personaPrompt: '', name: 'R', icon: '', id: 'pid-r' },
+    ]
+
+    test('T6 selected persona set, unbound chat (reproducer)', async () => {
+        await inUse((page, id) => {
+            page.db.personas = threePersonas()
+            page.db.selectedPersona = 1
+            page.db.risutaniumPersonaModules = { v: 1, sets: [{ persona: 'pid-q', modules: [id] }] }
+            characters(page)[0].chatPage = 0
+            page.selected.set(0)
+        })
+    })
+
+    test('T6 bound persona set on the selected chat (reproducer)', async () => {
+        await inUse((page, id) => {
+            page.db.personas = threePersonas()
+            page.db.selectedPersona = 2
+            page.db.risutaniumPersonaModules = { v: 1, sets: [{ persona: 'pid-p', modules: [id] }] }
+            characters(page)[0].chatPage = 0
+            chatOf(page, 0, 0).bindedPersona = 'pid-p'
+            page.selected.set(0)
+        })
+    })
+
+    test('T6 previous chat bound to P holds the module while the current chat is bound to Q and R is selected (reproducer, M28/M41)', async () => {
+        await inUse((page, id) => {
+            page.db.personas = threePersonas()
+            page.db.selectedPersona = 2
+            page.db.risutaniumPersonaModules = { v: 1, sets: [{ persona: 'pid-p', modules: [id] }] }
+            characters(page)[0].chatPage = 0
+            characters(page)[1].chatPage = 0
+            chatOf(page, 0, 0).bindedPersona = 'pid-p'
+            chatOf(page, 1, 0).bindedPersona = 'pid-q'
+            page.selected.set(0)
+            page.selected.set(1)
+        })
+    })
+
     test('T3-5 guard: global enabled list and integration string', async () => {
         await inUse((page, id) => { page.db.enabledModules = [id] })
         await inUse((page, id) => { page.db.moduleIntergration = `x, ${id}` })

@@ -6,7 +6,7 @@ import { language } from '../../lang'
 import { itemLabelOf } from '../../lib/Studio/TreeRow.svelte'
 import type { RisuModule } from '../process/modules'
 import { toAssetList } from '../storage/assetList'
-import { buildOwnerModel, ownerKeyOf, type LoreLike, type OwnerModel, type OwnerNode } from './ownerModel'
+import { buildOwnerModel, ownerKeyOf, type LoreLike, type OwnerModel, type OwnerModelInput, type OwnerNode } from './ownerModel'
 import { buildMergedView } from './mergedView'
 import { resolveStudioTarget } from './resolveTarget'
 import {
@@ -447,5 +447,49 @@ describe('T60: a module lorebook that is not a list', () => {
         expect(loreKind?.items()).toEqual([])
         expect(loreKind?.itemsUpTo(10)).toEqual({ items: [], total: 0 })
         expect(loreKind?.itemById('ask/lore:0')).toBeUndefined()
+    })
+})
+describe('T15: persona module sets in the owner model', () => {
+    const personas = [{ id: 'p1' }, { id: 'p2', embeddedModule: { id: 'm-emb' } }]
+    const sets = { v: 1, sets: [{ persona: 'p1', modules: ['m-one'] }, { persona: 'p2', modules: ['m-two'] }] }
+    const modules = [residentModule('m-one'), residentModule('m-two'), residentModule('m-emb')]
+    const build = (over: Partial<OwnerModelInput>) => buildOwnerModel(makeInput({ modules, personas, personaModuleSets: sets, selectedPersona: 1, ...over }))
+    const activeOf = (model: OwnerModel) => model.modules.map((owner) => [owner.id, owner.badges])
+
+    test('M21: the bound persona\'s set is active with the persona badge', () => {
+        const model = build({ character: makeCharacter({ chats: [makeChat({ id: 'c1', name: 'Chat', bindedPersona: 'p1' })] }) })
+        expect(activeOf(model)).toEqual([['m-one', ['persona']]])
+        expect(model.otherModules.map((owner) => owner.id)).toEqual(['m-two', 'm-emb'])
+    })
+
+    test('an unbound chat, a dead binding and no chat list the selected persona\'s set; its embedded module stays off', () => {
+        for (const chats of [[makeChat({ id: 'c1', name: 'Chat' })], [makeChat({ id: 'c1', name: 'Chat', bindedPersona: 'gone' })], []]) {
+            const model = build({ character: makeCharacter({ chats }) })
+            expect(activeOf(model)).toEqual([['m-two', ['persona']]])
+            expect(model.otherModules.map((owner) => owner.id)).toEqual(['m-one', 'm-emb'])
+        }
+    })
+
+    test('the set adds to the other sources: one persona badge for a set ref and the embedded module, the all-chats badge beside it', () => {
+        const model = build({
+            enabledModules: ['m-two'],
+            personas: [{ id: 'p1' }, { id: 'p2', embeddedModule: { id: 'm-emb' } }],
+            personaModuleSets: { v: 1, sets: [{ persona: 'p2', modules: ['m-two', 'm-emb'] }] },
+            character: makeCharacter({ chats: [makeChat({ id: 'c1', name: 'Chat', bindedPersona: 'p2' })] }),
+        })
+        expect(activeOf(model)).toEqual([['m-two', ['allChats', 'persona']], ['m-emb', ['persona']]])
+    })
+
+    test('no stored value, an unreadable one and a ref no row holds add nothing', () => {
+        const chats = [makeChat({ id: 'c1', name: 'Chat', bindedPersona: 'p1' })]
+        for (const stored of [undefined, null, 'text', { v: 9, sets: [] }, { v: 1, sets: [{ persona: 'p1', modules: ['not-installed'] }] }]) {
+            const model = build({ personaModuleSets: stored, character: makeCharacter({ chats }) })
+            expect(model.modules).toEqual([])
+        }
+    })
+
+    test('an input without the new fields reads as before', () => {
+        const model = buildOwnerModel(makeInput({ modules, enabledModules: ['m-one'] }))
+        expect(activeOf(model)).toEqual([['m-one', ['allChats']]])
     })
 })

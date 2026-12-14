@@ -105,6 +105,11 @@ function readScanInputs(chaId: string, moduleIds: readonly string[]): void {
     touch(db.loreBookToken, seen)
     touch(db.templateDefaultVariables, seen)
     touch(db.username, seen)
+    // Which persona set applies depends on the selected persona's id and, for an unbound or dead-bound chat, on the selection
+    // itself; a direct selection write notifies none of the mirror fields.
+    touch(db.risutaniumPersonaModules, seen)
+    touch(db.selectedPersona, seen)
+    touch(db.personas?.[db.selectedPersona]?.id, seen)
     if (bound) {
         touch(db.personas?.find((persona) => persona.id === bound), seen)
     }

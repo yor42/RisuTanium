@@ -164,6 +164,8 @@ export function makeInput(overrides: Partial<OwnerModelInput> = {}): OwnerModelI
         enabledModules: [],
         moduleIntergration: '',
         personas: [],
+        personaModuleSets: undefined,
+        selectedPersona: undefined,
         lister: listerOver(modules),
         ...overrides,
     }

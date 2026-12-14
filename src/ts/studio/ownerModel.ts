@@ -12,6 +12,7 @@ import {
     type ModuleLister,
 } from './studioModules'
 import type { RisuModule } from '../process/modules'
+import { modulePersonaIdOf, personaSetRefsFor } from '../process/personaModuleSets'
 
 export type StudioKind = 'basic' | 'display' | 'lore' | 'regex' | 'scripts' | 'toggles' | 'html' | 'advanced' | 'plugin'
 
@@ -83,6 +84,10 @@ export interface OwnerModelInput {
     enabledModules: readonly string[] | undefined
     moduleIntergration: string | undefined
     personas: readonly PersonaSource[] | undefined
+    /** The stored persona module sets, as the database holds the value (read by the leaf's own reader). */
+    personaModuleSets: unknown
+    /** Index into `personas` of the selected persona, which an unbound chat and a dead binding follow. */
+    selectedPersona: number | undefined
     lister: ModuleLister
 }
 
@@ -450,6 +455,7 @@ export function buildOwnerModel(input: OwnerModelInput): OwnerModel {
             chat: contextChat ?? null,
             character,
             persona,
+            personaSet: personaSetRefsFor(input.personaModuleSets, modulePersonaIdOf(contextChat, input.personas, input.selectedPersona)),
             moduleIntergration: input.moduleIntergration,
         },
         input.modules,

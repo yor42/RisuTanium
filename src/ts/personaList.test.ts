@@ -423,3 +423,65 @@ describe('INV-M over a random run', () => {
         }
     })
 })
+
+describe('persona module sets beside the persona list (the T18 copy row is a reproducer; the other rows are guards that pass before and after)', () => {
+    const SETS = { v: 1, sets: [{ persona: 'id-a', modules: ['m-a'] }, { persona: 'id-b', modules: ['m-b'] }, { persona: 'id-c', modules: ['m-c'] }] }
+    const withSets = (db: PersonaStore): PersonaStore & { risutaniumPersonaModules: unknown } => Object.assign(db, { risutaniumPersonaModules: structuredClone(SETS) })
+
+    test('T18 (reproducer): duplicate copies the source set to the new id, found by persona; the source entry and the others stay', () => {
+        const db = withSets(makeDb(['a', 'b', 'c'], 0))
+        const id = duplicatePersona(db, 'id-b') as string
+        const sets = (db.risutaniumPersonaModules as typeof SETS).sets
+        expect(sets.find((set) => set.persona === id)?.modules).toEqual(['m-b'])
+        expect(sets.find((set) => set.persona === 'id-b')?.modules).toEqual(['m-b'])
+        expect(sets.map((set) => set.persona)).toEqual([...sets.map((set) => set.persona)].sort())
+        expect(sets).toHaveLength(4)
+        expect(sets.find((set) => set.persona === 'id-a')?.modules).toEqual(['m-a'])
+    })
+
+    test('T18 (guard): an unreadable value does not block the duplicate and stays identical', () => {
+        const db = makeDb(['a', 'b'], 0)
+        const bad = { v: 2, sets: [] }
+        Object.assign(db, { risutaniumPersonaModules: bad })
+        const id = duplicatePersona(db, 'id-a')
+        expect(id).toBeTruthy()
+        expect(db.personas).toHaveLength(3)
+        expect((db as PersonaStore).risutaniumPersonaModules).toBe(bad)
+        expect(JSON.stringify(bad)).toBe('{"v":2,"sets":[]}')
+    })
+
+    test('T18 (guard): a source with no entry adds none, and an absent field stays absent', () => {
+        const db = withSets(makeDb(['a', 'b', 'c', 'd'], 0))
+        db.risutaniumPersonaModules = { v: 1, sets: [{ persona: 'id-a', modules: ['m-a'] }] }
+        const stored = db.risutaniumPersonaModules
+        expect(duplicatePersona(db, 'id-d')).toBeTruthy()
+        expect(db.risutaniumPersonaModules).toBe(stored)
+        const bare = makeDb(['a'], 0)
+        expect(duplicatePersona(bare, 'id-a')).toBeTruthy()
+        expect('risutaniumPersonaModules' in bare).toBe(false)
+    })
+
+    test('T31: movePersona keeps each set with its persona (sets are keyed by id, not by index)', () => {
+        const db = withSets(makeDb(['a', 'b', 'c'], 0))
+        const stored = db.risutaniumPersonaModules
+        expect(movePersona(db, 'id-c', 0)).toBe(true)
+        expect(db.risutaniumPersonaModules).toBe(stored)
+        for (const entry of db.personas) {
+            const held = ((db.risutaniumPersonaModules as typeof SETS).sets.find((set) => set.persona === entry.id) ?? { modules: [] }).modules
+            expect(held).toEqual(['m-' + (entry.id as string).slice(-1)])
+        }
+    })
+
+    test('MC-12087: remove and restore leave the field identical (no prune, no restore write)', () => {
+        const db = withSets(makeDb(['a', 'b', 'c'], 0))
+        const stored = db.risutaniumPersonaModules
+        const before = JSON.stringify(stored)
+        const result = removed(removePersona(db, 'id-b'))
+        expect(db.risutaniumPersonaModules).toBe(stored)
+        expect(JSON.stringify(db.risutaniumPersonaModules)).toBe(before)
+
+        expect(restorePersona(db, result.copy, result.index, result.wasActive)).toBe('restored')
+        expect(db.risutaniumPersonaModules).toBe(stored)
+        expect(JSON.stringify(db.risutaniumPersonaModules)).toBe(before)
+    })
+})

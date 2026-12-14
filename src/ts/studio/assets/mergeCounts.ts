@@ -70,6 +70,8 @@ export interface EnablingInput {
     characters: readonly (character | groupChat)[]
     enabledModules: readonly string[]
     moduleIntergration: string
+    /** The persona-set refs the engine resolves for a chat (`personaSetRefsOf`). */
+    personaRefsOf: (chat: Chat) => readonly string[]
 }
 
 // The widest a reference can be beside its name: the macro head and tail, or the attributes an `<img>` tag carries
@@ -230,7 +232,7 @@ function ownTextHits(char: character, query: CountQuery): number {
 /**
  * The characters a module is enabled for, with the places and chats of each that name a removed name. A module is
  * enabled for every character when its id or non-empty namespace is in `enabledModules` or the integration list;
- * otherwise through the character's own `modules` or the `modules` of one of its resident chats. A group is skipped; a
+ * otherwise through the character's own `modules`, the `modules` of one of its resident chats or the persona set that chat resolves. A group is skipped; a
  * cold stub is counted as archived and not read. Never rejects: a failure resolves `failed`, an abort `aborted`.
  */
 export async function countEnablingCharacters(input: EnablingInput, query: CountQuery, options: CountProgressOptions<EnablingCountResult> = {}): Promise<EnablingCountResult> {
@@ -265,7 +267,7 @@ export async function countEnablingCharacters(input: EnablingInput, query: Count
             const enabled =
                 everywhere ||
                 matchesModuleRef(input.module, new Set(referencedModuleIds({ character: char }))) ||
-                resident.some((chat) => matchesModuleRef(input.module, new Set(referencedModuleIds({ chat }))))
+                resident.some((chat) => matchesModuleRef(input.module, new Set(referencedModuleIds({ chat, personaSet: input.personaRefsOf(chat) }))))
             if (!enabled) {
                 continue
             }

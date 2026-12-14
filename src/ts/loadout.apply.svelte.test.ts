@@ -233,3 +233,36 @@ describe('applyLoadout keeps the saved loadout a snapshot', () => {
         expect(saved.characterIds).toEqual(['a'])
     })
 })
+
+describe('applyLoadout persona switch and the persona module set', () => {
+    test('T23 regression reproducer: a loadout that switches persona moves the unbound selection to that persona\'s set', async () => {
+        const { moduleRefIdsOf } = await import('./process/moduleRefList')
+        const twin = { name: 'N', icon: 'i', personaPrompt: 'p', note: 'n' }
+        Object.assign(DBState.db, {
+            personas: [{ ...twin, id: 'pid-p' }, { ...twin, id: 'pid-q' }],
+            selectedPersona: 0,
+            username: 'N',
+            userIcon: 'i',
+            personaPrompt: 'p',
+            userNote: 'n',
+            moduleIntergration: '',
+            risutaniumPersonaModules: { v: 1, sets: [{ persona: 'pid-p', modules: ['m1'] }, { persona: 'pid-q', modules: ['m2'] }] },
+        })
+        selectedCharID.set(-1)
+        expect(moduleRefIdsOf()).toEqual(['m1'])
+
+        applyLoadout({ ...loadout([]), personaId: 'pid-q' }, ['persona'])
+
+        expect(DBState.db.selectedPersona).toBe(1)
+        expect(moduleRefIdsOf()).toEqual(['m2'])
+    })
+
+    test('S17 guard: applying modules to a loadout leaves the sets untouched (passes before and after)', () => {
+        const sets = { v: 1, sets: [{ persona: 'pid-p', modules: ['m1'] }] }
+        Object.assign(DBState.db, { risutaniumPersonaModules: sets })
+        const before = JSON.stringify(sets)
+        applyLoadout({ ...loadout([]), modules: ['x'] }, ['modules'])
+        expect(JSON.stringify(DBState.db.risutaniumPersonaModules)).toBe(before)
+        expect(DBState.db.enabledModules).toEqual(['x'])
+    })
+})

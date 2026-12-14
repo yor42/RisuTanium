@@ -11,7 +11,7 @@ import { markLiveKeys } from '../../store2/gc/mark'
 import { createListDerivation, deriveInlayList } from '../../store2/lists'
 import { MODULE_STUB_KEY, MODULE_STUB_VALUE } from '../../moduleStub'
 import { moduleStubOf } from '../../store2/moduleStubMatch'
-import { assembleDatabase, assembleModule, moduleIndexOfParts } from '../../store2/codec'
+import { assembleDatabase, assembleModule, moduleHandles, moduleIndexOfParts } from '../../store2/codec'
 import { StubRefusedError } from '../../store2/codec/types'
 import { residentModuleHandlesOf } from '../../store2/residencyPolicy'
 import type { SaveEncoder, SavePassRequest } from '../../store2/saveEncoder'
@@ -622,6 +622,24 @@ describe('module residency model', () => {
             expect(scratch.delete(keyOfRef(ref as Ref))).toBe(true)
             expect(() => expectIndexUnitsPresent(scratch, commit)).toThrow()
         }
+    })
+
+    // A characterization of current behaviour, not an invariant: the boot residency plan does not read persona module
+    // sets, so a module only a persona set names is a stub at boot and is loaded after boot by the module effect. A later
+    // change that adds the set to the plan flips this test on purpose.
+    test('characterization: a module named only by a persona set is not resident at boot; one named by enabledModules is', async () => {
+        const model = await newModel(false)
+        const entries = moduleIndexOf(model.kit.encoder).entries
+        const handles = moduleHandles(entries)
+        const versions = createListDerivation().moduleListVersions
+        const plan = (config: Obj) => residentModuleHandlesOf({ entries: [], config, plugins: [], modules: entries } as never, versions)
+        const base = { archiveCharacters: true, enabledModules: [] as string[], moduleIntergration: '' }
+
+        const control = plan({ ...base, enabledModules: [entries[1].id] })
+        expect(control?.has(handles[1])).toBe(true)
+
+        const bySet = plan({ ...base, risutaniumPersonaModules: { v: 1, sets: [{ persona: 'pid-p', modules: [entries[1].id] }] } })
+        expect(bySet?.has(handles[1])).toBe(false)
     })
 
     test('the sweep guard: a planted orphan is removed and the committed units stay', async () => {

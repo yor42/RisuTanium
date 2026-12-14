@@ -5,7 +5,7 @@ import { describe, expect, test, vi } from 'vitest'
 import type { character, Chat, groupChat } from 'src/ts/storage/database.svelte'
 import type { ShardEntry } from 'src/ts/storage/store2/format/types'
 import { stubFromEntry } from 'src/ts/storage/store2/codec/stub'
-import { coldStorageHeader } from 'src/ts/process/coldstorageData'
+import { coldStorageHeader, isColdChat } from 'src/ts/process/coldstorageData'
 import { countChatMentions, countEnablingCharacters, type ChatCountResult, type EnablingCountResult, type EnablingInput } from './mergeCounts'
 
 const loads = vi.hoisted(() => ({ preLoadChat: vi.fn(), readColdStorageItem: vi.fn(), getColdStorageItem: vi.fn() }))
@@ -266,7 +266,7 @@ function stub(chaId: string): character {
 const MODULE = { id: 'mod', namespace: 'ns' }
 
 function input(characters: (character | groupChat)[], over: Partial<EnablingInput> = {}): EnablingInput {
-    return { module: MODULE, characters: deepFreeze(characters), enabledModules: [], moduleIntergration: '', ...over }
+    return { module: MODULE, characters: deepFreeze(characters), enabledModules: [], moduleIntergration: '', personaRefsOf: () => [], ...over }
 }
 
 describe('T31: the characters a module is enabled for', () => {
@@ -326,5 +326,47 @@ describe('T31: the characters a module is enabled for', () => {
         controller.abort()
         const aborted = await countEnablingCharacters(input(world()), GRIN, { signal: controller.signal })
         expect(aborted).toEqual({ state: 'aborted', characters: [], archivedCharacters: 0 })
+    })
+})
+
+describe('T16: a persona set enables the module for the characters whose resident chat resolves it', () => {
+    // The persona a chat resolves is the engine's rule (`personaSetRefsOf`); the count only asks what refs it names.
+    const setsOf = (byPersona: Record<string, string[]>) => (chat: Chat): readonly string[] => byPersona[chat.bindedPersona ?? ''] ?? []
+    const bound = (persona: string): Chat => chat({ bindedPersona: persona, message: saying('{{image::grin}}') })
+
+    function world(): (character | groupChat)[] {
+        return [
+            char('byIdSet', { chats: [chat(), bound('p1')] }),
+            char('byNamespaceSet', { chats: [bound('p2')] }),
+            char('otherPersona', { chats: [bound('p3')] }),
+            char('unbound', { chats: [chat({ message: saying('{{image::grin}}') })] }),
+            char('coldOnly', { chats: [Object.assign(coldChat(), { bindedPersona: 'p1' })] }),
+        ]
+    }
+
+    test('M20: a resident chat bound to a persona whose set names the id or its namespace enables the module; other personas, unbound chats and cold chats do not', async () => {
+        const result = await countEnablingCharacters(input(world(), { personaRefsOf: setsOf({ p1: ['mod'], p2: ['ns'], p3: ['elsewhere'] }) }), GRIN)
+
+        expect(result.state).toBe('done')
+        expect(result.characters).toEqual([
+            { chaId: 'byIdSet', textHits: 0, chatHits: 1, archivedChats: 0 },
+            { chaId: 'byNamespaceSet', textHits: 0, chatHits: 1, archivedChats: 0 },
+        ])
+        expect(result.archivedCharacters).toBe(0)
+    })
+
+    test('a chat that resolves no set leaves the count as it was; the sets are asked for resident chats only', async () => {
+        const asked: Chat[] = []
+        const result = await countEnablingCharacters(input(world(), { personaRefsOf: (chat) => { asked.push(chat); return [] } }), GRIN)
+
+        expect(result.characters).toEqual([])
+        expect(asked).toHaveLength(5)
+        expect(asked.every((chat) => !isColdChat(chat))).toBe(true)
+    })
+
+    test('T17 guard: the global lists still enable every character, and a set adds nothing to them', async () => {
+        const result = await countEnablingCharacters(input(world(), { enabledModules: ['mod'], personaRefsOf: setsOf({ p1: ['mod'] }) }), GRIN)
+
+        expect(result.characters.map((entry) => entry.chaId)).toEqual(['byIdSet', 'byNamespaceSet', 'otherPersona', 'unbound', 'coldOnly'])
     })
 })

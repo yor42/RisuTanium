@@ -293,3 +293,48 @@ describe('boot gate', () => {
         expect(calls).toEqual(['b1'])
     })
 })
+
+describe('a persona module set change on the selected origin loads the stub (R)', () => {
+    function personaDb(over: Plain = {}): void {
+        freshDb([stub('s1', 'S1'), stub('s2', 'S2')], [])
+        Object.assign(DBState.db as unknown as Plain, {
+            personas: [{ id: 'pid-p', name: 'P' }, { id: 'pid-q', name: 'Q' }],
+            selectedPersona: 0,
+            ...over,
+        })
+    }
+
+    test('R set-write-from-an-absent-field-loads', async () => {
+        installingLoader()
+        personaDb()
+        loadedStore.set(true)
+        await settle()
+        expect(calls).toEqual([])
+        expect('risutaniumPersonaModules' in (DBState.db as unknown as Plain)).toBe(false)
+        ;(DBState.db as unknown as Plain).risutaniumPersonaModules = { v: 1, sets: [{ persona: 'pid-p', modules: ['s1'] }] }
+        await settle()
+        expect(calls).toEqual(['s1'])
+    })
+
+    test('R persona-switch-loads-the-new-selected-set', async () => {
+        installingLoader()
+        personaDb({ risutaniumPersonaModules: { v: 1, sets: [{ persona: 'pid-q', modules: ['s2'] }] } })
+        loadedStore.set(true)
+        await settle()
+        expect(calls).toEqual([])
+        ;(DBState.db as unknown as Plain).selectedPersona = 1
+        await settle()
+        expect(calls).toEqual(['s2'])
+    })
+
+    test('R binding-change-loads-the-bound-set', async () => {
+        installingLoader()
+        personaDb({ risutaniumPersonaModules: { v: 1, sets: [{ persona: 'pid-q', modules: ['s2'] }] } })
+        loadedStore.set(true)
+        await settle()
+        expect(calls).toEqual([])
+        ;((live().characters[0].chats as Plain[])[0]).bindedPersona = 'pid-q'
+        await settle()
+        expect(calls).toEqual(['s2'])
+    })
+})

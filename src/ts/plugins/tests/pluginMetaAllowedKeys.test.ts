@@ -23,5 +23,6 @@ describe('the plugin-readable database keys', () => {
         expect(allowedKeysBlock()).not.toContain('risutaniumPluginMeta')
         expect(allowedKeysBlock()).not.toContain('risutaniumCharMeta')
         expect(allowedKeysBlock()).not.toContain('risutaniumModulePresets')
+        expect(allowedKeysBlock()).not.toContain('risutaniumPersonaModules')
     })
 })

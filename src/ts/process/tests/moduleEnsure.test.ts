@@ -251,6 +251,35 @@ describe('ensureModulesForOrigin', () => {
         expect(calls).toEqual(['m1'])
     })
 
+    // The selected persona is a third persona R whose own set holds a stub (m3), so a subject branch that resolves with no
+    // chat (the selected persona) acquires m3 in both rows.
+    function installPersonaSets(sets: { persona: string, modules: string[] }[], bindings: { origin: string, selectedChat: string }) {
+        installDb([stub('m1', 'Alpha'), stub('m2', 'Beta'), stub('m3', 'Gamma')])
+        const characters = h.state.db.characters as Plain[]
+        ;((characters[0].chats as Plain[])[0]).bindedPersona = bindings.selectedChat
+        characters.push({
+            chaId: 'b', type: 'character', chatPage: 0, modules: [],
+            chats: [{ id: 'cB', modules: [], message: [], bindedPersona: bindings.origin }],
+        })
+        h.state.db.personas = [{ id: 'pid-p' }, { id: 'pid-q' }, { id: 'pid-r' }]
+        h.state.db.selectedPersona = 2
+        h.state.db.risutaniumPersonaModules = { v: 1, sets: [...sets, { persona: 'pid-r', modules: ['m3'] }] }
+    }
+
+    test('M28/M41 ensure-reads-the-origin-chat-persona-set-not-the-selected-chat-or-persona', async () => {
+        installPersonaSets([{ persona: 'pid-p', modules: ['m1'] }], { origin: 'pid-p', selectedChat: 'pid-q' })
+        registerInstallingLoader()
+        await ensureModulesForOrigin({ chaId: 'b', chatId: 'cB' })
+        expect(calls).toEqual(['m1'])
+    })
+
+    test('M28/M41 guard: a set on the selected chat persona is not acquired for another origin (passes before and after)', async () => {
+        installPersonaSets([{ persona: 'pid-q', modules: ['m2'] }], { origin: 'pid-p', selectedChat: 'pid-q' })
+        registerInstallingLoader()
+        await ensureModulesForOrigin({ chaId: 'b', chatId: 'cB' })
+        expect(calls).toEqual([])
+    })
+
     test('M ensure-with-a-hint-resolves-a-duplicated-id-to-the-hinted-holder', async () => {
         installDb([stub('m1', 'Alpha')], { charModules: ['m1'] })
         const characters = h.state.db.characters as Plain[]

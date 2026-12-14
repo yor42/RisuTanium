@@ -67,6 +67,8 @@ export function readOwnerModel(chaId: string): OwnerModel | null {
         enabledModules: db.enabledModules,
         moduleIntergration: db.moduleIntergration,
         personas: db.personas,
+        personaModuleSets: db.risutaniumPersonaModules,
+        selectedPersona: db.selectedPersona,
         lister: moduleListOf,
     })
 }
