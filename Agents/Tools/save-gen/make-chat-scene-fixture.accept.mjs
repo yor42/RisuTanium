@@ -127,6 +127,14 @@ check(phone.forceReplaceUrl === 'http://127.0.0.1:9471/v1/chat/completions' && p
   try {
     const cli = execFileSync(process.execPath, [generatorPath, '--out', tmp, '--name', 'cli-scene', '--mock-url', MOCK_URL], { encoding: 'utf8' })
     check(JSON.parse(cli).files['cli-scene.bin'] > 0 && fs.existsSync(path.join(tmp, 'cli-scene-manifest.json')) && sha256Hex(fs.readFileSync(path.join(tmp, 'cli-scene.bin'))) === sha256Hex(generate({ seed: 664, mockUrl: MOCK_URL, name: 'cli-scene' }).files['cli-scene.bin']), 'CLI writes <name>.bin and <name>-manifest.json equal to generate()')
+    execFileSync(process.execPath, [generatorPath, '--out', tmp, '--name', 'port-scene', '--mock-port', '6315'], { stdio: 'pipe' })
+    check(JSON.parse(fs.readFileSync(path.join(tmp, 'port-scene-manifest.json'), 'utf8')).mockUrl === 'http://127.0.0.1:6315/v1/chat/completions', 'CLI --mock-port writes the URL for that port into the manifest')
+    let bothRefused = false
+    try { execFileSync(process.execPath, [generatorPath, '--out', tmp, '--mock-port', '6315', '--mock-url', MOCK_URL], { stdio: 'pipe' }) } catch { bothRefused = true }
+    let badPortRefused = false
+    try { execFileSync(process.execPath, [generatorPath, '--out', tmp, '--mock-port', '70000'], { stdio: 'pipe' }) } catch { badPortRefused = true }
+    check(bothRefused && badPortRefused, 'CLI refuses --mock-port together with --mock-url and a port above 65535')
+    check(run.manifest.characters.filter((c) => c.rewritesReplyMarker).map((c) => c.name).join() === 'C664 R1' && run.manifest.markedReplyMarker === '[mock-r3ply]', 'T3 the manifest names C664 R1 as the only character whose reply shows markedReplyMarker')
     // inside the generator's own repository root (three levels above the file), wherever that copy sits
     const insideOwnRoot = path.join(path.resolve(path.dirname(generatorPath), '..', '..', '..'), 'scratch-should-not-exist')
     let refused = false
