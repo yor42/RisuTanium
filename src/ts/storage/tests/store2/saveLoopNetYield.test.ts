@@ -158,9 +158,9 @@ async function startWorld(db: Database, options: StartOptions = {}): Promise<Wor
         requests.push(request)
         return inner.plan(planDb, request)
     }
-    encoder.netScan = (scanDb) => {
+    encoder.netScan = (scanDb, trust) => {
         order.push('scan')
-        const scan = inner.netScan(scanDb)
+        const scan = inner.netScan(scanDb, trust)
         hooks.afterScan?.()
         return scan
     }

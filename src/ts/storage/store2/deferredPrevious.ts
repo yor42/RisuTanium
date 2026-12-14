@@ -220,6 +220,6 @@ export function createDeferredSaveEncoder(deferred: DeferredPrevious, options: O
         workspaceMemoStats: () => inner === null ? { ...NO_STATS } : inner.workspaceMemoStats(),
         stubsNeedFullPass: (db) => force().stubsNeedFullPass(db),
         unheldChaIds: (db) => force().unheldChaIds(db),
-        netScan: (db) => force().netScan(db),
+        netScan: (db, trust) => force().netScan(db, trust),
     }
 }

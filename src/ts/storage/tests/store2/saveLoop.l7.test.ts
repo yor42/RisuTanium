@@ -213,12 +213,12 @@ function probeEncoder(kit: Store2Kit): Probe {
         return frontVerdictOf(db)
     }
     const netScan = encoder.netScan.bind(encoder)
-    encoder.netScan = (db) => {
+    encoder.netScan = (db, trust) => {
         if (probe.netScanFails) {
             probe.netScanFails = false
             throw new Error('the scan failed once')
         }
-        return netScan(db)
+        return netScan(db, trust)
     }
     return probe
 }

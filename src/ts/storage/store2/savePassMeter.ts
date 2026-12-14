@@ -392,6 +392,8 @@ export type NetSlotPart = 'lockWaitMs' | 'readMs' | 'judgeMs' | 'checksMs' | 'sc
  * `spanAMs` is `judge` start to the yield (or to the end of the decision when the slot left before it), `yieldMs` the
  * wait, and `spanBMs` the resume to the end of the decision; all three are null when the slot left before `judge`, and
  * the last two when it left before the yield. Their sum plus `lockWaitMs` and `readMs` is at most `decisionMs`.
+ * `scanStubs` and `scanStubsRead` are the scan's cold stub count and how many overlays it read, and `scanTrusted` whether
+ * the scan ran with a trust window (see `SaveEncoder.netScan`); all three are null when the slot ran no scan.
  * `verdictMs` is `verdictOf` as a whole, split into `primitiveMs` (the prologue, the plain read, and either the shadow
  * compare or the plain-entry primitive) and `movedMs` (the moved-field compare, only after a `clean` verdict). On a
  * tripwire slot `verdictMs` and `decisionMs` also include `shadowTripwireMs` (see `NetShadowSlot`), which `primitiveMs`
@@ -407,6 +409,9 @@ export interface NetSlotTiming {
     judgeMs: number | null
     checksMs: number | null
     scanMs: number | null
+    scanStubs: number | null
+    scanStubsRead: number | null
+    scanTrusted: boolean | null
     unsavableMs: number | null
     pruneMs: number | null
     findMs: number | null
@@ -642,7 +647,7 @@ export function noteNetSlotBegin(): void {
             signalDraftInFlight = blankSignalDraft()
             slotInFlight = {
                 reason: null, decisionMs: 0, lockWaitMs: null, readMs: null, judgeMs: null, checksMs: null,
-                scanMs: null, unsavableMs: null, pruneMs: null, findMs: null,
+                scanMs: null, scanStubs: null, scanStubsRead: null, scanTrusted: null, unsavableMs: null, pruneMs: null, findMs: null,
                 verdictMs: null, primitiveMs: null, movedMs: null, spanAMs: null, yieldMs: null, spanBMs: null,
             }
         }
@@ -662,6 +667,19 @@ export function noteNetSlotPart(part: NetSlotPart, ms: number): void {
     }
 }
 
+/** What the slot in flight's scan read: its cold stub count, how many overlays it read and whether it ran with a trust window. */
+export function noteNetScan(stubs: number, stubsRead: number, trusted: boolean): void {
+    try {
+        if (slotInFlight !== null) {
+            slotInFlight.scanStubs = stubs
+            slotInFlight.scanStubsRead = stubsRead
+            slotInFlight.scanTrusted = trusted
+        }
+    } catch {
+        // A measurement failure never reaches the save.
+    }
+}
+
 /** The wall time of one slot's decision part; it also closes the slot's timing record. */
 export function noteNetSlotMs(ms: number): void {
     try {
@@ -675,7 +693,7 @@ export function noteNetSlotMs(ms: number): void {
             shadowSlotStore ??= []
             pushLimited(shadowSlotStore, shadowSlot ?? blankShadowSlot())
             pushLimited(verdictsNow().decisionMs, ms)
-            pushLimited(verdictsNow().slotTimings, { ...(timing ?? { reason: null, lockWaitMs: null, readMs: null, judgeMs: null, checksMs: null, scanMs: null, unsavableMs: null, pruneMs: null, findMs: null, verdictMs: null, primitiveMs: null, movedMs: null, spanAMs: null, yieldMs: null, spanBMs: null }), decisionMs: ms })
+            pushLimited(verdictsNow().slotTimings, { ...(timing ?? { reason: null, lockWaitMs: null, readMs: null, judgeMs: null, checksMs: null, scanMs: null, scanStubs: null, scanStubsRead: null, scanTrusted: null, unsavableMs: null, pruneMs: null, findMs: null, verdictMs: null, primitiveMs: null, movedMs: null, spanAMs: null, yieldMs: null, spanBMs: null }), decisionMs: ms })
             closeSignalSlot(signalDraft, timing, ms, shadowSlot)
         }
     } catch {

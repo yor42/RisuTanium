@@ -468,12 +468,12 @@ describe('the fallbacks to a full pass', () => {
         const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
         const real = world.encoder.netScan
         let throws = 1
-        world.encoder.netScan = (checked) => {
+        world.encoder.netScan = (checked, trust) => {
             if (throws > 0) {
                 throws -= 1
                 throw new Error('the check fault')
             }
-            return real(checked)
+            return real(checked, trust)
         }
         const faulted = await world.slotAt(2_000)
         expect(faulted.requests).toHaveLength(1)

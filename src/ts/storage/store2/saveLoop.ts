@@ -20,7 +20,7 @@ import { PreviousUnavailableError } from './deferredPrevious'
 import type { Store2SaveContext } from './saveActive'
 import { createSaveEncoder, type NetScan, type SavePassRequest, type SavePlan } from './saveEncoder'
 import {
-    beginSavePre, noteCoverState, noteLiveCheck, noteNetSlice, noteNetSlotBegin, noteNetSlotEnd, noteNetSlotMs, noteNetSlotPart, noteNetSlotPassMs, noteSavePre, noteSignalAck,
+    beginSavePre, noteCoverState, noteLiveCheck, noteNetScan, noteNetSlice, noteNetSlotBegin, noteNetSlotEnd, noteNetSlotMs, noteNetSlotPart, noteNetSlotPassMs, noteSavePre, noteSignalAck,
     noteSignalAdopted, noteSignalKept, noteSignalPassStart, noteSignalResidents, noteSignalSkipped, noteSignalSlotClock, noteSignalUnchanged,
     noteSignalVerdict, noteStickyCarried, peekSaveMarks, type CoverState, type NetSlotReason,
 } from './savePassMeter'
@@ -400,7 +400,8 @@ export interface Store2LoopPort {
     /**
      * Whether the page's write hook is installed and passed its self-check, so a view mark (a `chatPage` or
      * `lastInteraction` write the hook saw) says the character changed in nothing else. Absent or false means no
-     * character is written as view-only.
+     * character is written as view-only, and the idle net's scan re-reads every cold stub overlay on every scan instead of
+     * skipping one it verified within the backstop (`SaveEncoder.netScan`'s trust).
      */
     viewMarksTrusted?(): boolean
     /**
@@ -864,6 +865,8 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
     let lastSeenDb: Database | null = null
     /** Whether the current net slot ran `netScan`; set by the scan gate, read by `netSlot`. */
     let scanRan = false
+    /** A hide or Back sweep happened since the last scan: the next scan reads every stub overlay, whatever the quiet back-off says. */
+    let untrustedScanOwed = false
     /** A sweep owes one net slot now, whatever `lastNetAt` says. */
     let sweepSlotOwed = false
     /**
@@ -2753,10 +2756,17 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
         // Where the prune's lap began, which a yielding slot's `pruneMs` measures from.
         let pruneLapAt = checksStartedAt
         // One pass answers the unheld, stub and resident checks; unheld is the first exit, as when they ran apart.
-        const scan = encoder.netScan(db)
+        // The scan may skip a stub overlay it verified within the backstop only where the verdict skip may: a visible page,
+        // not backed off, a backstop window and a live write hook; and never on the first scan after a sweep.
+        const trust = backstopMs > 0 && port.pageHidden?.() !== true && !backedOff && port.viewMarksTrusted?.() === true && !untrustedScanOwed
+            ? { at: gateNow, withinMs: backstopMs }
+            : undefined
+        const scan = encoder.netScan(db, trust)
+        untrustedScanOwed = false
         if (MEASURE) {
             const scanDoneAt = performance.now()
             noteNetSlotPart('scanMs', scanDoneAt - checkLapAt)
+            noteNetScan(scan.stubs, scan.stubsRead, trust !== undefined)
             checkLapAt = scanDoneAt
         }
         if (scan.unheld || scan.stubsNeedFull) {
@@ -3061,6 +3071,7 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
             }
             if (port.takeNetSweep?.() === true) {
                 cleanVerdictAt.clear()
+                untrustedScanOwed = true
                 // No sweep that was open before the hide or Back can certify afterwards, and each resident owes a whole verdict.
                 encoder.closeSweeps?.()
                 wholeOwedAll = true

@@ -645,9 +645,9 @@ function watchNet(page: Page): { verdicts: string[], scans: () => number } {
         verdicts.push(String((slot as { chaId?: unknown }).chaId))
         return realVerdict(slot, pause)
     }
-    encoder.netScan = (scanned) => {
+    encoder.netScan = (scanned, trust) => {
         scans += 1
-        return realScan(scanned)
+        return realScan(scanned, trust)
     }
     return { verdicts, scans: () => scans }
 }

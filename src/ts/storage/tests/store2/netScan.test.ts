@@ -647,12 +647,12 @@ describe('named cases: the scan answers as the three old calls did', () => {
     test('the duplicate residents answer in list order, repeated', () => {
         const h = held([{ id: 'a', occurrence: 0 }, { id: 'a', occurrence: 1 }, { id: 'b', occurrence: 0 }])
         const db = asDatabase({ characters: [resident('a'), resident('b'), resident('a')] })
-        expect(encoderOver(h.previous).netScan(db)).toEqual({ unheld: false, stubsNeedFull: false, residents: ['a', 'b', 'a'] })
+        expect(encoderOver(h.previous).netScan(db)).toEqual({ unheld: false, stubsNeedFull: false, residents: ['a', 'b', 'a'], stubs: 0, stubsRead: 0 })
     })
 
     test('a non-array characters value: nothing to check', () => {
         const encoder = encoderOver(held([{ id: 'a', occurrence: 0 }]).previous)
-        expect(encoder.netScan(asDatabase({ characters: { 0: resident('a') } }))).toEqual({ unheld: false, stubsNeedFull: false, residents: [] })
+        expect(encoder.netScan(asDatabase({ characters: { 0: resident('a') } }))).toEqual({ unheld: false, stubsNeedFull: false, residents: [], stubs: 0, stubsRead: 0 })
     })
 
     test('the moving notes the corpus uses exist (a description that is not a fixed point)', () => {

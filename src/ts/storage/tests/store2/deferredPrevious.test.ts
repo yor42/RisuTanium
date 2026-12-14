@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createMemoryBackend } from 'src/ts/storage/store2/backend'
-import { previousFrom, type PreviousEncoding } from 'src/ts/storage/store2/codec'
+import { previousFrom, stubFromEntry, type PreviousEncoding } from 'src/ts/storage/store2/codec'
 import { scheduleAfterFirstFrame } from 'src/ts/storage/store2/afterFirstFrame'
 import {
     createDeferredPrevious, createDeferredSaveEncoder, createMemoryPreviousHint, PreviousUnavailableError,
@@ -128,7 +128,7 @@ describe('createDeferredSaveEncoder: every member forces the build but four', ()
         workspaceMemoStats: { exempt: true, probe: (f) => f.workspaceMemoStats() },
         stubsNeedFullPass: { probe: (f, c) => f.stubsNeedFullPass(c.db) },
         unheldChaIds: { probe: (f, c) => f.unheldChaIds(c.db) },
-        netScan: { probe: (f, c) => f.netScan(c.db) },
+        netScan: { probe: (f, c) => f.netScan(c.db, { at: 0, withinMs: 30_000 }) },
     }
 
     const members = Object.keys(probes) as (keyof SaveEncoder)[]
@@ -157,6 +157,47 @@ describe('createDeferredSaveEncoder: every member forces the build but four', ()
         expect(() => facade.manifestKey).toThrow(PreviousUnavailableError)
         expect(() => facade.acknowledged()).toThrow(PreviousUnavailableError)
         expect(facade.shadowStats()).toEqual({ entries: 0, charged: 0 })
+    })
+})
+
+describe('R4 createDeferredSaveEncoder hands the netScan trust window to the encoder it builds', () => {
+    test('over 20 stubs of a seeded tree, the second scan 2 s later reads only the stubs whose boundary has come', async () => {
+        const memory = createMemoryBackend()
+        const db = JSON.parse(JSON.stringify(buildSmall(20))) as Database
+        const seeded = await seedTree(memory, db, testEnv(createClock(), 4242), fakeLists)
+        const read = await readTreeBytes(memory, seeded.manifestKey)
+        if (read.status !== 'ok') {
+            throw new Error(`The seeded tree read ${read.status}.`)
+        }
+        const deferred = createDeferredPrevious({ tree: read.tree, hint: createMemoryPreviousHint() })
+        const facade = createDeferredSaveEncoder(deferred, { lists: fakeLists, env: testEnv(createClock(), 99) })
+        const entries = (deferred.get('demand').objects?.shards ?? []).flatMap(shard => shard.entries)
+        expect(entries).toHaveLength(20)
+        const reads = { count: 0 }
+        const stubs = entries.map((entry) => {
+            const stub = stubFromEntry(entry) as unknown as Record<string, unknown>
+            let name = stub.name
+            Object.defineProperty(stub, 'name', {
+                get() {
+                    reads.count += 1
+                    return name
+                },
+                set(next: unknown) {
+                    name = next
+                },
+                enumerable: true,
+                configurable: true,
+            })
+            return stub
+        })
+        const live = { ...db, characters: stubs } as unknown as Database
+        const at = 1_800_000_000_000
+
+        expect(facade.netScan(live, { at, withinMs: 30_000 }).stubsNeedFull).toBe(false)
+        expect(reads.count).toBe(20)
+        reads.count = 0
+        expect(facade.netScan(live, { at: at + 2000, withinMs: 30_000 }).stubsNeedFull).toBe(false)
+        expect(reads.count).toBeLessThanOrEqual(3)
     })
 })
 

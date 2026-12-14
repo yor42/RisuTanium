@@ -13,7 +13,9 @@ import { COMMIT_KEY } from '../../store2/format/keys'
 import type { CommitRequest, CommitResult, Committer } from '../../store2/commit'
 import type { Store2Read } from '../../store2/backend/types'
 import { stubFromEntry, type ListDerivation } from '../../store2/codec'
-import { createSaveEncoder, type SaveEncoder, type SaveEncoderOptions, type SavePassRequest } from '../../store2/saveEncoder'
+import { createDeferredPrevious, createDeferredSaveEncoder, createMemoryPreviousHint } from '../../store2/deferredPrevious'
+import { createSaveEncoder, type NetScanTrust, type SaveEncoder, type SaveEncoderOptions, type SavePassRequest } from '../../store2/saveEncoder'
+import { readTreeBytes } from '../../store2/treeBytes'
 import { createListDerivation } from '../../store2/lists/derive'
 import { startSavePass, type NetSlotReason, type SavePassMeterHandle } from '../../store2/savePassMeter'
 import {
@@ -21,6 +23,7 @@ import {
     IDLE_NET_QUIET_INTERVAL_MS,
     IDLE_NET_QUIET_MODULE_INTERVAL_MS,
     runStore2SaveLoop,
+    type IdleNetOptions,
     type Store2LoopPort,
     type UnsavableCharacter,
 } from '../../store2/saveLoop'
@@ -50,6 +53,15 @@ interface Slot {
     requests: SavePassRequest[]
     reason: NetSlotReason | null
     slices: SliceCall[]
+    /** Each `netScan` call of the slot: the trust window it was given and how many stub overlays it reached and read. */
+    scanned: ScanCall[]
+}
+
+/** One call of the encoder's netScan, as the loop made it. */
+interface ScanCall {
+    trust: NetScanTrust | undefined
+    stubs: number
+    stubsRead: number
 }
 
 /** One call of the encoder's sliceVerdictOf, as the loop made it. */
@@ -70,9 +82,11 @@ interface World {
     requests: SavePassRequest[]
     verdicts: string[]
     slices: SliceCall[]
+    scanCalls: ScanCall[]
     counted: { reads: number, scans: number, sweeps: number, begun: number }
     state: { due: boolean, dirty: boolean }
-    flags: { hidden: boolean, sweep: boolean, residentLoaded: boolean, peerHeard: boolean }
+    /** `hookLive` is the port's `viewMarksTrusted`: whether the page's write hook is installed and checked. */
+    flags: { hidden: boolean, sweep: boolean, residentLoaded: boolean, peerHeard: boolean, hookLive: boolean }
     /** The characters a reply is streaming into, as the port's `replyOwners` reports them. */
     owners: Set<string>
     mode: { verdict: VerdictMode }
@@ -99,6 +113,12 @@ interface StartOptions {
     /** Options of the encoder the loop runs over, and the list derivation of the store and the encoder (the fixtures' fake cannot slice). */
     encoder?: Partial<SaveEncoderOptions>
     lists?: ListDerivation
+    /** The port's `viewMarksTrusted` from the start; absent means no live hook. */
+    hookLive?: boolean
+    /** The idle net's quiet thresholds; absent means the production constants, `null` no back-off. */
+    quiet?: IdleNetOptions['quiet']
+    /** Builds the encoder the loop runs through `createDeferredSaveEncoder`, as the boot does, instead of `createSaveEncoder`. */
+    facade?: boolean
 }
 
 const worlds: World[] = []
@@ -165,12 +185,24 @@ async function startWorld(db: Database, options: StartOptions = {}): Promise<Wor
         intervalMs: 1,
         ...(options.moduleIntervalMs === undefined ? {} : { moduleIntervalMs: options.moduleIntervalMs }),
         ...(options.backstopMs === undefined ? {} : { backstopMs: options.backstopMs }),
+        ...(options.quiet === undefined ? {} : { quiet: options.quiet }),
     }
     const kit = await startStore2({ db, idleNet, ...(options.lists === undefined ? {} : { lists: options.lists }) })
-    const inner = createSaveEncoder({ previous: kit.context.previous, lists: kit.context.lists, env: kit.context.env, ...(options.encoder ?? {}) })
+    let inner: SaveEncoder
+    if (options.facade === true) {
+        const read = await readTreeBytes(kit.memory, kit.seeded.manifestKey)
+        if (read.status !== 'ok') {
+            throw new Error(`The seeded tree read ${read.status}.`)
+        }
+        const deferred = createDeferredPrevious({ tree: read.tree, compute: () => kit.context.previous, hint: createMemoryPreviousHint() })
+        inner = createDeferredSaveEncoder(deferred, { lists: kit.context.lists, env: kit.context.env, ...(options.encoder ?? {}) })
+    } else {
+        inner = createSaveEncoder({ previous: kit.context.previous, lists: kit.context.lists, env: kit.context.env, ...(options.encoder ?? {}) })
+    }
     const requests: SavePassRequest[] = []
     const verdicts: string[] = []
     const slices: SliceCall[] = []
+    const scanCalls: ScanCall[] = []
     const mode: World['mode'] = { verdict: 'real' }
     const pending = { on: false }
     const counted = { reads: 0, scans: 0, sweeps: 0, begun: 0 }
@@ -188,9 +220,11 @@ async function startWorld(db: Database, options: StartOptions = {}): Promise<Wor
         })
         return answered
     }
-    encoder.netScan = (scanDb) => {
+    encoder.netScan = (scanDb, trust) => {
         counted.scans += 1
-        return inner.netScan(scanDb)
+        const scan = inner.netScan(scanDb, trust)
+        scanCalls.push({ trust, stubs: scan.stubs, stubsRead: scan.stubsRead })
+        return scan
     }
     encoder.verdictOfYielding = async (slot, pause) => {
         verdicts.push(String((slot as { chaId?: unknown }).chaId))
@@ -238,11 +272,11 @@ async function startWorld(db: Database, options: StartOptions = {}): Promise<Wor
     let tail: Promise<void> = Promise.resolve()
     const tracker: toSaveType = { character: [], chat: [], botPreset: false, modules: false, loadouts: false, plugins: false, pluginCustomStorage: false }
     const state = { due: false, dirty: false }
-    const flags = { hidden: false, sweep: false, residentLoaded: false, peerHeard: false }
+    const flags = { hidden: false, sweep: false, residentLoaded: false, peerHeard: false, hookLive: options.hookLive === true }
     const holder = { db }
     const owners = new Set<string>()
     const world: World = {
-        kit, holder, clock, start: clock.now, requests, verdicts, slices, counted, state, flags, owners, mode, commitFault, pending, readJump, onYield, onSweep,
+        kit, holder, clock, start: clock.now, requests, verdicts, slices, scanCalls, counted, state, flags, owners, mode, commitFault, pending, readJump, onYield, onSweep,
         failures: [],
         unsavableCalls: [],
         stopLog: [],
@@ -253,6 +287,7 @@ async function startWorld(db: Database, options: StartOptions = {}): Promise<Wor
             const judged = verdicts.length
             const planned = requests.length
             const sliced = slices.length
+            const scannedBefore = scanCalls.length
             const records = meterOf().signalSlots().length
             clock.now = world.start + offset
             await until(() => counted.reads > reads, `the slot at +${offset} ms to read the base`, 4000)
@@ -268,6 +303,7 @@ async function startWorld(db: Database, options: StartOptions = {}): Promise<Wor
                 requests: requests.slice(planned),
                 reason: last?.reason ?? null,
                 slices: slices.slice(sliced),
+                scanned: scanCalls.slice(scannedBefore),
             }
         },
         async markedPass(ids) {
@@ -371,6 +407,7 @@ async function startWorld(db: Database, options: StartOptions = {}): Promise<Wor
             return loaded
         },
         replyOwners: () => owners,
+        viewMarksTrusted: () => flags.hookLive,
     }
     vi.spyOn(console, 'error').mockImplementation(() => {})
     runStore2SaveLoop(kit.context, port).catch((error: unknown) => {
@@ -847,5 +884,223 @@ describe('S sliced verdicts on a quiet page', () => {
         expect(dirtyAt, JSON.stringify(world.slices)).toBeGreaterThan(0)
         const next = await world.slotAt((dirtyAt + 2) * 1000)
         expect(next.scans).toBe(1)
+    }, LONG)
+})
+
+/** Puts stubs of the given list indexes into the database, each counting its overlay reads (by index) in `counts`. */
+function countingStubs(world: World, db: Database, indexes: number[], counts: Map<number, number>): void {
+    stubsOf(world, db, indexes).forEach((stub, i) => {
+        const index = indexes[i]
+        let name = stub.name
+        Object.defineProperty(stub, 'name', {
+            get() {
+                counts.set(index, (counts.get(index) ?? 0) + 1)
+                return name
+            },
+            set(next: unknown) {
+                name = next
+            },
+            enumerable: true,
+            configurable: true,
+        })
+        chars(db)[index] = stub
+    })
+}
+
+/** How many distinct stubs had their overlay read since the last call. */
+function stubsReadSince(counts: Map<number, number>): number {
+    const read = [...counts.values()].filter(count => count > 0).length
+    counts.clear()
+    return read
+}
+
+describe('N1 the stub overlay check skips only what a scan verified, only on a visible page with a live hook', () => {
+    const STUBS = 60
+
+    async function stubWorldOf(options: StartOptions, stubCount = STUBS): Promise<{ world: World, db: Database, counts: Map<number, number> }> {
+        const db = clone(buildSmall(stubCount + 1))
+        const world = await startWorld(db, { moduleIntervalMs: 1_000_000_000, ...options })
+        const counts = new Map<number, number>()
+        countingStubs(world, db, Array.from({ length: stubCount }, (_, i) => i + 1), counts)
+        return { world, db, counts }
+    }
+
+    test('R2 production constants, live hook, 40 s with no mark: after the first scan each scanning slot reads at most 5 overlays', async () => {
+        const { world, counts } = await stubWorldOf({ hookLive: true, facade: true })
+        const first = await world.slotAt(1000)
+        expect(first.scans).toBe(1)
+        expect(stubsReadSince(counts)).toBe(STUBS)
+        const trusted: NetScanTrust[] = []
+        for (let second = 3; second <= 39; second += 2) {
+            const slot = await world.slotAt(second * 1000)
+            expect(slot.scans, `scans at ${second} s`).toBe(1)
+            expect(stubsReadSince(counts), `overlays read at ${second} s`).toBeLessThanOrEqual(5)
+            for (const call of slot.scanned) {
+                expect(call.trust).toBeDefined()
+                trusted.push(call.trust as NetScanTrust)
+            }
+        }
+        expect(trusted).toHaveLength(19)
+        expect(world.crashed).toEqual([])
+    }, LONG)
+
+    test('R2b hide and Back: the hidden stretch and the first scan after Back read everything, then each trusted scan reads at most 5', async () => {
+        const { world, counts } = await stubWorldOf({ hookLive: true, facade: true })
+        await world.slotAt(1000)
+        stubsReadSince(counts)
+        for (let second = 3; second <= 19; second += 2) {
+            const slot = await world.slotAt(second * 1000)
+            expect(stubsReadSince(counts), `visible, ${second} s`).toBeLessThanOrEqual(5)
+            expect(slot.scanned.every(call => call.trust !== undefined)).toBe(true)
+        }
+        // The hide, as production does it: the page is hidden and the sweep flag is set.
+        world.flags.hidden = true
+        world.flags.sweep = true
+        await world.slotAt(21_000)
+        stubsReadSince(counts)
+        for (let second = 23; second <= 61; second += 2) {
+            const slot = await world.slotAt(second * 1000)
+            for (const call of slot.scanned) {
+                expect(call.trust, `hidden, ${second} s`).toBeUndefined()
+            }
+            if (slot.scans === 1) {
+                expect(stubsReadSince(counts), `hidden, ${second} s`).toBe(STUBS)
+            }
+        }
+        // Back: visible again with its own sweep; the page is active for under a minute from it.
+        world.flags.hidden = false
+        world.flags.sweep = true
+        await world.slotAt(63_000)
+        stubsReadSince(counts)
+        let afterBack = 0
+        for (let second = 65; second <= 119; second += 2) {
+            const slot = await world.slotAt(second * 1000)
+            if (slot.scans === 0) {
+                continue
+            }
+            afterBack += 1
+            const read = stubsReadSince(counts)
+            if (afterBack === 1) {
+                expect(slot.scanned[0].trust, 'the first scan after Back').toBeUndefined()
+                expect(read).toBe(STUBS)
+            } else {
+                expect(slot.scanned[0].trust).toBeDefined()
+                // The scan after Back carried every overlay; the next one re-verifies them all once, then the stagger resumes.
+                if (afterBack > 2 && second > 95) {
+                    expect(read, `visible again, ${second} s`).toBeLessThanOrEqual(5)
+                }
+            }
+        }
+        expect(afterBack).toBeGreaterThan(10)
+        expect(world.crashed).toEqual([])
+    }, LONG)
+
+    test('L1 a hidden page: an in-place edit of a memoized stub is saved by the next slot', async () => {
+        const { world, db } = await stubWorldOf({ hookLive: true }, 16)
+        await runSlots(world, 1, 9)
+        world.flags.hidden = true
+        chars(db)[15].name = 'Edited while hidden'
+        const next = await world.slotAt(11_000)
+        expect(next.reason).toBe('stub')
+        expect(next.scanned[0].trust).toBeUndefined()
+    }, LONG)
+
+    test('L2 a backed-off scan reads every stub: an edit made during the back-off is saved by the 89 s scan', async () => {
+        const { world, db } = await stubWorldOf({ hookLive: true }, 3)
+        await runSlots(world, 1, 61)
+        chars(db)[1].name = 'Renamed while backed off'
+        await runSlots(world, 63, 87)
+        const scanned = await world.slotAt(89_000)
+        expect(scanned.reason).toBe('stub')
+        expect(scanned.scanned[0].trust).toBeUndefined()
+    }, LONG)
+
+    test('L3 no live hook: an in-place edit of a memoized stub is found at the next scan', async () => {
+        const { world, db } = await stubWorldOf({}, 16)
+        await runSlots(world, 1, 9)
+        chars(db)[15].name = 'Edited with no hook'
+        const next = await world.slotAt(11_000)
+        expect(next.reason).toBe('stub')
+        expect(next.scanned[0].trust).toBeUndefined()
+    }, LONG)
+
+    test('L4 a backstop of 0 with a live hook: no scan has a trust window', async () => {
+        const { world, db } = await stubWorldOf({ hookLive: true, backstopMs: 0 }, 16)
+        const ran = await runSlots(world, 1, 9)
+        expect(ran.every(({ slot }) => slot.scanned.every(call => call.trust === undefined && call.stubsRead === call.stubs))).toBe(true)
+        chars(db)[15].name = 'Edited with no backstop'
+        expect((await world.slotAt(11_000)).reason).toBe('stub')
+    }, LONG)
+
+    test('L5 the first scan after a Back sweep reads every overlay even with no back-off: an unmarked edit is found', async () => {
+        const { world, db } = await stubWorldOf({ hookLive: true, quiet: null }, 16)
+        await runSlots(world, 1, 9)
+        chars(db)[15].name = 'Edited before Back'
+        world.flags.sweep = true
+        const next = await world.slotAt(11_000)
+        expect(next.reason).toBe('stub')
+        expect(next.scanned[0].trust).toBeUndefined()
+    }, LONG)
+
+    test('L5 with the default back-off the sweep tick carries the edit', async () => {
+        const { world, db } = await stubWorldOf({ hookLive: true }, 16)
+        await runSlots(world, 1, 9)
+        chars(db)[15].name = 'Edited before Back'
+        const mark = world.kit.memory.snapshot()
+        const planned = world.requests.length
+        world.flags.sweep = true
+        await nextRequestsDone(world, planned)
+        await world.slotAt(11_000)
+        expect(world.kit.writtenSince(mark)).toContain('shard')
+    }, LONG)
+
+    test('L6 an in-place edit of a memoized stub on an active page is saved by the first scan at or after its due time', async () => {
+        const { world, db } = await stubWorldOf({ hookLive: true }, 16)
+        await world.slotAt(1000)
+        chars(db)[15].name = 'Edited while active'
+        let savedAt = 0
+        for (let second = 3; second <= 33 && savedAt === 0; second += 2) {
+            const slot = await world.slotAt(second * 1000)
+            if (slot.reason === 'stub') {
+                savedAt = second
+            }
+        }
+        // The 15th stub's boundary is 30 s after the first scan: the slot at 29 s still skips it, the one at 31 s reads it.
+        expect(savedAt).toBe(31)
+    }, LONG)
+
+    test('L7 the trust window is the backstop and its clock is the scan gate clock', async () => {
+        const { world } = await stubWorldOf({ hookLive: true, backstopMs: 20_000 }, 4)
+        const slot = await world.slotAt(1000)
+        expect(slot.scanned).toHaveLength(1)
+        expect(slot.scanned[0].trust).toEqual({ at: world.start + 1000, withinMs: 20_000 })
+    }, LONG)
+})
+
+describe('M the meter records what each scan read', () => {
+    test('a trusted scan reads all stubs first and fewer later; a slot that ran no scan records null', async () => {
+        const db = clone(buildSmall(17))
+        const world = await startWorld(db, { moduleIntervalMs: 1_000_000_000, hookLive: true, quiet: { afterMs: 4000, intervalMs: 30_000, moduleIntervalMs: 1_000_000_000 } })
+        stubsOf(world, db, Array.from({ length: 16 }, (_, i) => i + 1)).forEach((stub, i) => { chars(db)[i + 1] = stub })
+        await runSlots(world, 1, 5)
+        const timings = meterOf().verdicts().slotTimings
+        expect(timings).toHaveLength(3)
+        expect([timings[0].scanStubs, timings[0].scanStubsRead, timings[0].scanTrusted]).toEqual([16, 16, true])
+        expect(timings[1].scanStubs).toBe(16)
+        expect(timings[1].scanStubsRead).toBeLessThan(16)
+        expect(timings[1].scanTrusted).toBe(true)
+        expect(timings[2].reason).toBe('scanBackedOff')
+        expect([timings[2].scanStubs, timings[2].scanStubsRead, timings[2].scanTrusted]).toEqual([null, null, null])
+    }, LONG)
+
+    test('a backed-off scan is recorded as untrusted and read in full', async () => {
+        const db = clone(buildSmall(5))
+        const world = await startWorld(db, { moduleIntervalMs: 1_000_000_000, hookLive: true, quiet: { afterMs: 4000, intervalMs: 6000, moduleIntervalMs: 1_000_000_000 } })
+        stubsOf(world, db, [1, 2, 3, 4]).forEach((stub, i) => { chars(db)[i + 1] = stub })
+        await runSlots(world, 1, 9)
+        const scanned = meterOf().verdicts().slotTimings.filter(timing => timing.scanTrusted !== null)
+        const backedOff = scanned.filter(timing => timing.scanTrusted === false)
+        expect(backedOff.length).toBeGreaterThan(0)
+        expect(backedOff.every(timing => timing.scanStubsRead === timing.scanStubs)).toBe(true)
     }, LONG)
 })
