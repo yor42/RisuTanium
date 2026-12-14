@@ -199,13 +199,13 @@ describe('compatibility guards: a saved id resolves as it does today (R1, N1, N3
     })
 
     test('(G) bare claude- and gemini- ids stay as-is even though the registry holds them; the dynamic_ forms resolve (R2; mutant: bare lookup)', async () => {
-        reply('anthropic', anthropicPage(['claude-opus-5-5'], false))
+        reply('anthropic', anthropicPage(['claude-opus-5-6'], false))
         reply('google', googlePage(['gemini-3.1-flash-lite']))
         await boot()
 
-        expect(getModelInfo('claude-opus-5-5').provider).toBe(LLMProvider.AsIs)
+        expect(getModelInfo('claude-opus-5-6').provider).toBe(LLMProvider.AsIs)
         expect(getModelInfo('gemini-3.1-flash-lite').provider).toBe(LLMProvider.AsIs)
-        expect(getModelInfo('dynamic_anthropic_claude-opus-5-5').provider).toBe(LLMProvider.Anthropic)
+        expect(getModelInfo('dynamic_anthropic_claude-opus-5-6').provider).toBe(LLMProvider.Anthropic)
         expect(getModelInfo('dynamic_google_gemini-3.1-flash-lite').provider).toBe(LLMProvider.GoogleCloud)
     })
 

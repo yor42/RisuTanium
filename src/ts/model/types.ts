@@ -28,7 +28,8 @@ export const LLMFlags = {
     deepSeekThinkingToggle: 24,
     noStructuredOutput: 25,
     geminiThinkingNoMinimal: 26,
-    claudeThinkingOnByDefault: 27
+    claudeThinkingOnByDefault: 27,
+    claudeThinkingAlwaysOn: 28
 } as const;
 export type LLMFlags = (typeof LLMFlags)[keyof typeof LLMFlags];
 
@@ -158,4 +159,7 @@ export const GPT5NoneParameters:LLMParameter[] = [...GPT5BaseParameters, 'reason
 export const GPT5XHighParameters:LLMParameter[] = [...GPT5NoneParameters, 'reasoning_effort_xhigh']
 export const GPT5MaxParameters:LLMParameter[] = [...GPT5XHighParameters, 'reasoning_effort_max']
 export const GPT5ProParameters:LLMParameter[] = [...GPT5BaseParameters, 'reasoning_effort_min_medium', 'reasoning_effort_xhigh']
+// GPT-6 rejects effort none (Astra) and minimal (6.1); the lowest offered level is Medium. 6.3 adds XHigh and Max.
+export const GPT6Parameters:LLMParameter[] = [...GPT5BaseParameters, 'reasoning_effort_min_medium']
+export const GPT6MaxParameters:LLMParameter[] = [...GPT6Parameters, 'reasoning_effort_xhigh', 'reasoning_effort_max']
 export const ClaudeParameters:LLMParameter[] = ['temperature', 'top_k', 'top_p']

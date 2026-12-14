@@ -2,6 +2,8 @@ import {
     ClaudeParameters,
     GPT5MaxParameters,
     GPT5XHighParameters,
+    GPT6MaxParameters,
+    GPT6Parameters,
     LLMFlags,
     LLMFormat,
     LLMProvider,
@@ -386,9 +388,48 @@ function rowsOfGroup(data: FamilyDataset, canonical: string): LiteLLMRow[] {
  * sets it at read time from the entry's source. The twin applies to OpenAI
  * only.
  */
+/**
+ * Claude ids whose rules are documented: Fable 5.x, Opus 5 and Opus/Sonnet/Haiku 5.5 and later take no
+ * temperature, top_p or top_k and think adaptively (effort, never a budget). From 5.5 on, and always on
+ * Fable, thinking cannot be disabled. Any other id keeps the generic Claude entry.
+ */
+function claudeFiveRules(id: string): { alwaysOn: boolean, xhigh: boolean } | null {
+    const match = /^claude-(fable|opus|sonnet|haiku)-5(?:-([0-9]{1,2}))?(?:-[0-9]{8})?$/.exec(id)
+    if (!match) { return null }
+    const [, name, minorText] = match
+    const minor = minorText === undefined ? null : Number(minorText)
+    if (name === 'fable') { return { alwaysOn: true, xhigh: true } }
+    if (name === 'opus' && minor === null) { return { alwaysOn: false, xhigh: true } }
+    if (minor === null || minor < 5) { return null }
+    return { alwaysOn: true, xhigh: name !== 'haiku' }
+}
+
+// GPT-6 rejects effort none; the 6.3 and later ids take XHigh and Max, earlier GPT-6 ids stop at High.
+function openAIParametersFor(id: string): typeof GPT5XHighParameters {
+    const gpt6 = /^gpt-6(?:[.]([0-9]+))?(?:-|$)/i.exec(id)
+    if (gpt6) { return Number(gpt6[1] ?? 0) >= 3 ? GPT6MaxParameters : GPT6Parameters }
+    // The built-in gpt-5.6 family accepts the Max effort (4); an added one must too.
+    return /^gpt-5[.]6(?:-|$)/i.test(id) ? GPT5MaxParameters : GPT5XHighParameters
+}
+
 export function buildAddedModel(family: AddedFamily, id: string, displayName?: string, variant: 'bare' | 'response-api' = 'bare'): LLMModel {
     const name = cleanDisplayName(displayName) ?? id
     if (family === 'google') {
+        // Gemini 4 takes a thinking level and no sampling; the built-in entries carry the same set.
+        if (/^gemini-4-/i.test(id)) {
+            return {
+                id: DYNAMIC_PREFIX.google + id,
+                name,
+                shortName: name,
+                fullName: name,
+                internalID: id,
+                provider: LLMProvider.GoogleCloud,
+                format: LLMFormat.GoogleCloud,
+                flags: [LLMFlags.hasImageInput, LLMFlags.poolSupported, LLMFlags.hasAudioInput, LLMFlags.hasVideoInput, LLMFlags.hasStreaming, LLMFlags.requiresAlternateRole, LLMFlags.geminiThinking, LLMFlags.geminiThinkingNoMinimal, LLMFlags.hasFirstSystemPrompt],
+                parameters: ['reasoning_effort'],
+                tokenizer: LLMTokenizer.GoogleCloud,
+            }
+        }
         return {
             id: DYNAMIC_PREFIX.google + id,
             name,
@@ -403,6 +444,26 @@ export function buildAddedModel(family: AddedFamily, id: string, displayName?: s
         }
     }
     if (family === 'anthropic') {
+        const rules = claudeFiveRules(id)
+        if (rules) {
+            return {
+                id: DYNAMIC_PREFIX.anthropic + id,
+                name,
+                shortName: name,
+                fullName: name,
+                internalID: id,
+                provider: LLMProvider.Anthropic,
+                format: LLMFormat.Anthropic,
+                flags: [
+                    LLMFlags.hasImageInput, LLMFlags.hasFirstSystemPrompt, LLMFlags.hasStreaming, LLMFlags.claudeAdaptiveThinking,
+                    ...(rules.xhigh ? [LLMFlags.claudeXHighEffort] : []),
+                    LLMFlags.claudeThinkingOnByDefault,
+                    ...(rules.alwaysOn ? [LLMFlags.claudeThinkingAlwaysOn] : []),
+                ],
+                parameters: [],
+                tokenizer: LLMTokenizer.Claude,
+            }
+        }
         return {
             id: DYNAMIC_PREFIX.anthropic + id,
             name,
@@ -416,8 +477,7 @@ export function buildAddedModel(family: AddedFamily, id: string, displayName?: s
             tokenizer: LLMTokenizer.Claude,
         }
     }
-    // The built-in gpt-5.6 family accepts the Max effort (4); an added one must too.
-    const openaiParameters = /^gpt-5\.6(?:-|$)/i.test(id) ? GPT5MaxParameters : GPT5XHighParameters
+    const openaiParameters = openAIParametersFor(id)
     const flags = [LLMFlags.hasStreaming, LLMFlags.OAICompletionTokens, LLMFlags.hasFullSystemPrompt, LLMFlags.hasImageInput, LLMFlags.DeveloperRole]
     if (variant === 'response-api') {
         return {
