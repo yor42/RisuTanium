@@ -11,6 +11,7 @@ import { getOpenAIJSONSchema } from "../../templates/jsonSchema"
 import { callTool, decodeToolCall, encodeToolCall } from "../../mcp/mcp"
 import type { RequestDataArgumentExtended, requestDataResponse, StreamResponseChunk } from '../request'
 import { applyAdditionalParameters, applyParameters, getAdditionalParameters, isReasoningCapabilityParameter } from '../shared'
+import { openAIPromptCacheKey } from '../providerOptions'
 
 import type { OpenAIChatExtra, ResponseFunctionCallItem, ResponseInputItem, ResponseItem, ResponseOutputItem } from './types'
 import { getLocalNetworkRequestOptions, type LocalNetworkRequestOptions } from './shared'
@@ -622,6 +623,10 @@ export async function requestOpenAIResponseAPI(arg:RequestDataArgumentExtended):
     let body = await buildResponsesBody(arg)
     const { requestURL, risuIdentify } = getResponsesRequestURL(arg)
     const headers = await buildResponsesHeaders(arg, risuIdentify)
+    const cacheKey = openAIPromptCacheKey(requestURL, arg.subject?.origin)
+    if(cacheKey){
+        body.prompt_cache_key = cacheKey
+    }
 
     if(aiModel === 'reverse_proxy' || aiModel?.startsWith('xcustom:::')){
         body = applyAdditionalParameters(body, headers, getAdditionalParameters(aiModel))

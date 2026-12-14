@@ -26,6 +26,7 @@ import { requestGoogleCloudVertex } from './google';
 import { wholeCharacterStream } from './wholeCharacterStream';
 import { requestOpenAI, requestOpenAILegacyInstruct, requestOpenAIResponseAPI } from "./openAI/requests";
 import { applyAdditionalParameters, applyParameters, getAdditionalParameters, type ModelModeExtended } from './shared';
+import { buildOllamaOptions } from './providerOptions';
 import { auxSlotModel } from './auxModelSlot';
 import { leaseArgKey, limitedField, readKeyField, sendArgKey, sendKeyLine, slotHasKey, type KeyFieldId } from './secretKey';
 import { slotConnection } from 'src/ts/connections/connections';
@@ -1411,7 +1412,7 @@ function ollamaKeyLimitFailure(error: unknown, arg: RequestDataArgumentExtended)
     }
 }
 
-async function requestOllama(arg:RequestDataArgumentExtended):Promise<requestDataResponse> {
+export async function requestOllama(arg:RequestDataArgumentExtended):Promise<requestDataResponse> {
     const formated = arg.formated
     const db = getDatabase()
     const isCloud = arg.aiModel === 'ollama-cloud'
@@ -1460,7 +1461,8 @@ async function requestOllama(arg:RequestDataArgumentExtended):Promise<requestDat
         model: ollamaModel,
         messages: messages,
         stream: arg.useStreaming,
-        think: ollamaThinkMode
+        think: ollamaThinkMode,
+        options: buildOllamaOptions({ maxTokens: arg.maxTokens, mode: arg.mode, temperatureOverride: arg.temperatureOverride, modelId: arg.modelInfo.id }, db.generationSeed)
     }
 
     requestBody = applyAdditionalParameters(requestBody, customHeaders, getAdditionalParameters(arg.aiModel))
