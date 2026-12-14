@@ -146,6 +146,15 @@ export interface LiveCheckTally {
     lastMs: number
 }
 
+/** The settles of unchanged tainted passes, cumulative since the page started or the last `reset()`. */
+export interface BasisGiveBackTally {
+    settles: number
+    /** The view bases the passes' own taint resets took. */
+    taken: number
+    /** The view bases the settles gave back. */
+    givenBack: number
+}
+
 export interface SplitCharacterRecord {
     chaId: string
     ms: number
@@ -321,6 +330,7 @@ export interface SavePassMeterHandle {
     signalSlots(): SignalSlotRecord[]
     signalAcks(): SignalAckRecord[]
     liveCheck(): LiveCheckTally
+    basisGiveBack(): BasisGiveBackTally
     /** The `read_range_text` invokes since the page started (the transport's counter; neither `reset()` nor an export's take clears it). */
     textReads(): number
     reset(): void
@@ -1055,6 +1065,7 @@ let splitClock: (() => number) | null = null
 // Created on first use, for the same reason as the net-found state.
 let preStore: SavePassPre | null = null
 let liveCheckStore: LiveCheckTally | null = null
+let basisGiveBackStore: BasisGiveBackTally | null = null
 
 function blankPre(): SavePassPre {
     return { snapshotMs: null, marksMs: null, residentsMs: null }
@@ -1119,6 +1130,21 @@ export function noteLiveCheck(ms: number): void {
     }
 }
 
+/** The encoder notes one settle of an unchanged tainted plan: the bases its reset took and the bases it gave back. */
+export function noteBasisGiveBack(taken: number, givenBack: number): void {
+    try {
+        if (switchedOn()) {
+            installGlobal(globalThis)
+            basisGiveBackStore ??= { settles: 0, taken: 0, givenBack: 0 }
+            basisGiveBackStore.settles++
+            basisGiveBackStore.taken += taken
+            basisGiveBackStore.givenBack += givenBack
+        }
+    } catch {
+        // A measurement failure never reaches the save.
+    }
+}
+
 /** Replaces the split clock (a test's counting clock); null restores `performance.now()`. */
 export function setSplitClockForTest(clock: (() => number) | null): void {
     splitClock = clock
@@ -1163,10 +1189,12 @@ const handle: SavePassMeterHandle = {
     signalSlots: () => (signalSlotStore ?? []).map(slot => ({ ...slot })),
     signalAcks: () => (signalAckStore ?? []).map(entry => ({ ...entry, chaIds: [...entry.chaIds] })),
     liveCheck: () => ({ ...(liveCheckStore ?? { n: 0, totalMs: 0, lastMs: 0 }) }),
+    basisGiveBack: () => ({ ...(basisGiveBackStore ?? { settles: 0, taken: 0, givenBack: 0 }) }),
     textReads: () => peekTextReadCount() ?? 0,
     reset: () => {
         preStore = null
         liveCheckStore = null
+        basisGiveBackStore = null
         verdictStore = null
         shadowStore = null
         sliceStore = null
