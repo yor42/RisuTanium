@@ -355,6 +355,9 @@ export function applyFirstRunChoices(db: Database, choices: FirstRunChoices): Da
     target.maxContext = MEMORY_SIZES[choices.memory].maxContext
     target.maxResponse = MEMORY_SIZES[choices.memory].maxResponse
     writeModel(target, choices.provider)
+    if (choices.provider !== 'later') {
+        target.dynamicModelRegistry = true
+    }
     if (choices.apiKey.length > 0) {
         writeApiKey(target, choices.provider, choices.apiKey)
     }

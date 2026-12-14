@@ -587,3 +587,23 @@ describe('finishing', () => {
         expect((box.state.db as { didFirstSetup?: unknown }).didFirstSetup).toBe(true)
     })
 })
+
+describe('model-data downloads', () => {
+    test.each(['claude', 'openai', 'gemini', 'openrouter', 'horde'] as const)('choosing %s turns them on', (provider) => {
+        const db = freshDb() as FakeDb & { dynamicModelRegistry?: boolean }
+        db.dynamicModelRegistry = false
+
+        applyFirstRunChoices(db as unknown as Database, choices({ provider, apiKey: provider === 'horde' ? '' : 'K' }))
+
+        expect(db.dynamicModelRegistry).toBe(true)
+    })
+
+    test('set-up-later and Skip leave them as they were', () => {
+        const db = freshDb() as FakeDb & { dynamicModelRegistry?: boolean }
+        db.dynamicModelRegistry = false
+
+        applyFirstRunChoices(db as unknown as Database, choices({ provider: 'later' }))
+
+        expect(db.dynamicModelRegistry).toBe(false)
+    })
+})
