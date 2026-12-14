@@ -13,7 +13,8 @@
  *   defaults), `argMeta`, `customLink`, `versionOfPlugin`, `updateURL`,
  *   `allowedIPC`. Only `fieldsOf` and `errorOf` below read that shape.
  * - `carrySavedValues(liveOld: RisuPlugin, derived: RisuPlugin): RisuPlugin`
- *   returns `derived` with `realArg` and `enabled` carried from `liveOld`.
+ *   returns `derived` with `realArg` and `enabled` carried from `liveOld`, plus
+ *   every key of `liveOld` the app does not own (see `pluginForeignKeys.test.ts`).
  * - `classifyPluginList(live: RisuPlugin[], incoming: unknown[])` returns an
  *   object whose `ignored`, `updates`, `installs` and `refused` are arrays.
  *   Only their lengths are asserted.

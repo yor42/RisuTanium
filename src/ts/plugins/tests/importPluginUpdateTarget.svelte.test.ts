@@ -114,6 +114,7 @@ vi.mock(import('../apiV3/transpiler'), () => ({
 //#endregion
 
 import { importPlugin } from '../plugins.svelte'
+import { parsePluginHeader, pluginEntryFromHeader } from '../pluginListMerge'
 
 //#region fixtures and helpers
 
@@ -147,6 +148,81 @@ beforeEach(() => {
 })
 
 //#endregion
+
+describe('importing an update of a plugin the plugin manager worked on keeps the keys the app does not own', () => {
+    type Stored = RisuPlugin & Record<string, unknown>
+    const FOREIGN = ['alias', 'displayOrder', '__pmPresets__', 'argDescriptions'] as const
+    const oldSource = '//@name P\n//@api 3.0\n//@version 1.0.0\n//@arg key string\n//@arg gone int\n// old copy'
+    const newSource = '//@name P\n//@api 3.0\n//@version 1.1.0\n//@arg key string\n// incoming copy'
+
+    function pmEntry(restored: boolean): Stored {
+        const header = parsePluginHeader(oldSource)
+        if ('error' in header) throw new Error(header.error)
+        let entry: Stored = { ...pluginEntryFromHeader(oldSource, header), realArg: { key: 'secret', gone: 5 }, enabled: false }
+        entry = { ...entry, alias: '내 별칭', displayOrder: 200 }
+        entry = { ...entry, __pmPresets__: { active: '기본', presets: { '기본': { ...entry.realArg } } }, argDescriptions: { key: '설명' } }
+        if (restored) {
+            const { argMeta, versionOfPlugin, updateURL, allowedIPC, ...rest } = entry
+            void argMeta; void versionOfPlugin; void updateURL; void allowedIPC
+            entry = rest as Stored
+        }
+        return JSON.parse(JSON.stringify(entry)) as Stored
+    }
+
+    const foreignOf = (entry: Stored) => Object.fromEntries(FOREIGN.map((key) => [key, entry[key]]))
+
+    test('a confirmed duplicate import keeps the foreign keys, the saved value and the off state', async () => {
+        const before = pmEntry(false)
+        const list = installDb([before])
+        const done = importPlugin(newSource)
+        await sleep(20)
+        await answer(true)
+        await done
+        const after = list[0] as Stored
+        expect(after.script).toBe(newSource)
+        expect(foreignOf(after)).toEqual(foreignOf(before))
+        expect(after.realArg).toEqual({ key: 'secret' })
+        expect(after.enabled).toBe(false)
+    })
+
+    test('an update of the named plugin keeps the foreign keys and opens no prompt', async () => {
+        const before = pmEntry(false)
+        const list = installDb([before])
+        await importPlugin(newSource, { isUpdate: true, originalPluginName: 'P' })
+        expect(confirms.pending.length).toBe(0)
+        const after = list[0] as Stored
+        expect(after.script).toBe(newSource)
+        expect(foreignOf(after)).toEqual(foreignOf(before))
+        expect(after.enabled).toBe(false)
+    })
+
+    test('a hot reload keeps the foreign keys, switches the plugin on and opens no prompt', async () => {
+        const before = pmEntry(false)
+        const list = installDb([before])
+        await importPlugin(newSource, { isHotReload: true, isUpdate: true })
+        expect(confirms.pending.length).toBe(0)
+        const after = list[0] as Stored
+        expect(after.script).toBe(newSource)
+        expect(after.enabled).toBe(true)
+        expect(foreignOf(after)).toEqual(foreignOf(before))
+    })
+
+    test('an entry in the plugin manager restore shape gets the derived app keys and keeps its foreign keys', async () => {
+        const before = pmEntry(true)
+        const list = installDb([before])
+        const done = importPlugin(newSource)
+        await sleep(20)
+        await answer(true)
+        await done
+        const after = list[0] as Stored
+        expect(foreignOf(after)).toEqual(foreignOf(before))
+        expect(after.script).toBe(newSource)
+        expect(after.versionOfPlugin).toBe('1.1.0')
+        expect(after.argMeta).toEqual({})
+        expect(after.updateURL).toBe('')
+        expect(after.allowedIPC).toEqual([])
+    })
+})
 
 describe('importing a plugin whose name is already installed', () => {
     test('guard: a confirmed import replaces the installed copy in place and leaves the other plugins and their arguments alone', async () => {

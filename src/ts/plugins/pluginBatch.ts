@@ -74,9 +74,9 @@ export function classifyPluginBatch(live: readonly RisuPlugin[], prepared: reado
 /**
  * Applies accepted entries to `live` in place, in the same synchronous step as
  * the write. Each name is looked up now: an installed plugin is replaced where
- * it stands with its saved values and on/off state carried over, an absent one
- * is appended switched on. A plugin no entry names is never removed, replaced
- * or reordered, whether or not it has a name.
+ * it stands with its saved values, on/off state and the keys the app does not
+ * own carried over, an absent one is appended switched on. A plugin no entry
+ * names is never removed, replaced or reordered, whether or not it has a name.
  */
 export function applyPluginBatch(live: RisuPlugin[], accepted: readonly RisuPlugin[]): void {
     for (const entry of accepted) {
