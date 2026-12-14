@@ -129,6 +129,8 @@ export const MODEL_STATUS_TABLE: Readonly<Record<string, ModelStatusEntry>> = bu
     redirectedTo('2026-03-09', 'geminiChangelog', 'gemini-3-pro-preview', 'gemini-3.1-pro-preview'),
     redirectedTo('2026-10-08', 'geminiChangelog', 'gemini-3.5-flash', 'gemini-3.6-flash'),
     redirectedTo('2026-10-08', 'geminiChangelog', 'gemini-3.7-flash', 'gemini-3.8-flash'),
+    redirectedTo('2026-12-01', 'geminiApi', 'gemini-2.5-pro', 'gemini-3.8-flash'),
+    redirectedTo('2026-12-15', 'geminiApi', 'gemini-4-argon', 'gemini-4-carbon'),
     retiredOn('2026-06-25', 'geminiChangelog', ['gemini-3-pro-image-preview']),
     retiredOn('2026-03-31', 'geminiApi', ['gemini-2.5-flash-lite-preview-09-2025']),
     retiredOn('2026-02-17', 'geminiApi', ['gemini-2.5-flash-preview-09-2025']),

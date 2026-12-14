@@ -160,6 +160,7 @@ export function applyParameters(
         return setObjectValue(body, rename.temperature ?? 'temperature', arg.temperature)
     }
     const reasoningDisabledEffort = parameters.includes('reasoning_effort_none') ? 'none' : 'minimal'
+    const reasoningDisabledMedium = parameters.includes('reasoning_effort_min_medium')
     const reasoningMinEffort = parameters.includes('reasoning_effort_min_medium') ? 'medium' : 'low'
     const supportsXHighReasoning = parameters.includes('reasoning_effort_xhigh')
     const supportsMaxReasoning = parameters.includes('reasoning_effort_max')
@@ -167,7 +168,7 @@ export function applyParameters(
     function getEffort(effort: number, disabledEffort: 'minimal' | 'none' = 'minimal', supportsXHigh = false, supportsMax = false, minEffort: 'low' | 'medium' = 'low') {
         switch (effort) {
             case -1: {
-                return disabledEffort
+                return reasoningDisabledMedium ? 'medium' : disabledEffort
             }
             case 0: {
                 return minEffort

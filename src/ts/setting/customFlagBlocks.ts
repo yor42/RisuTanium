@@ -48,6 +48,7 @@ export const NO_CUSTOM_FLAG_BUTTONS = [
     'noStructuredOutput',
     'geminiThinkingNoMinimal',
     'claudeThinkingOnByDefault',
+    'claudeThinkingAlwaysOn',
 ] as const satisfies readonly (keyof typeof LLMFlags)[];
 
 // The buttons show only while the switch is on; the stored list is never touched by showing or hiding them.

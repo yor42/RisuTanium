@@ -379,7 +379,7 @@ export async function requestClaude(arg:RequestDataArgumentExtended):Promise<req
     const thinkingType = resolveClaudeThinkingType(arg.modelInfo.flags, db.thinkingType)
 
     if(thinkingType === 'off'){
-        if(arg.modelInfo.flags.includes(LLMFlags.claudeThinkingOnByDefault)){
+        if(arg.modelInfo.flags.includes(LLMFlags.claudeThinkingOnByDefault) && !arg.modelInfo.flags.includes(LLMFlags.claudeThinkingAlwaysOn)){
             body.thinking = { type: 'disabled' }
         }
         else {

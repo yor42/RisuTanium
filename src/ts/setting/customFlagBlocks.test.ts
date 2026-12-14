@@ -40,7 +40,7 @@ describe('CF-c1 the rows are the classic rows and cover the flag table', () => {
         const rowNames = CUSTOM_FLAG_ROWS.map((row) => row.name as string)
         const noButton = NO_CUSTOM_FLAG_BUTTONS as readonly string[]
         expect([...rowNames, ...noButton].sort()).toEqual(Object.keys(LLMFlags).sort())
-        expect(NO_CUSTOM_FLAG_BUTTONS.map((name) => LLMFlags[name])).toEqual([5, 11, 25, 26, 27])
+        expect(NO_CUSTOM_FLAG_BUTTONS.map((name) => LLMFlags[name])).toEqual([5, 11, 25, 26, 27, 28])
     })
 })
 

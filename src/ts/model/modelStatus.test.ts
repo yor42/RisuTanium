@@ -112,7 +112,7 @@ describe('vertex twin', () => {
         expect(modelIdStatus('gemini-3.5-flash-vertex', { now: TODAY })).toEqual({ kind: 'ok' })
         expect(modelIdStatus('gemini-1.5-pro-002', { now: TODAY })).toEqual({ kind: 'retired', date: '2025-09-29' })
         expect(modelIdStatus('gemini-1.5-pro-002-vertex', { now: TODAY })).toEqual({ kind: 'retired', date: '2025-09-24' })
-        expect(modelIdStatus('gemini-2.5-pro', { now: TODAY })).toEqual({ kind: 'ok' })
+        expect(modelIdStatus('gemini-2.5-pro', { now: TODAY })).toEqual({ kind: 'redirected', target: 'gemini-3.8-flash' })
         expect(modelIdStatus('gemini-2.5-pro-vertex', { now: TODAY })).toEqual({ kind: 'deprecated', date: '2026-10-20' })
     })
 })
