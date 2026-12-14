@@ -196,7 +196,7 @@ afterEach(async () => {
 })
 
 describe('F-e1: the preset own switch decides whether the flag buttons show', () => {
-    test('switch off shows only the switch; on shows the 23 buttons in order; the wrapper carries a part and no path', async () => {
+    test('switch off shows only the switch; on shows the 24 buttons in order; the wrapper carries a part and no path', async () => {
         dbBag().customFlags = [3, 5]
         await mountPreset(0)
         expect(switchInput()?.checked).toBe(false)
@@ -215,7 +215,7 @@ describe('F-e1: the preset own switch decides whether the flag buttons show', ()
         dbBag().enableCustomFlags = true
         dbBag().customFlags = [3, 5]
         await mountPreset(0)
-        expect(flagButtons()).toHaveLength(23)
+        expect(flagButtons()).toHaveLength(24)
         await click(switchInput()!)
         expect(dbBag().enableCustomFlags).toBe(false)
         expect(dbBag().customFlags).toEqual([3, 5])
@@ -308,7 +308,7 @@ describe('F3: an inactive preset follows its own switch, not the working one', (
         Object.assign(slotBag(1), { enableCustomFlags: true, customFlags: [1] })
         await mountPreset(1)
         expect(switchInput()?.checked).toBe(true)
-        expect(flagButtons()).toHaveLength(23)
+        expect(flagButtons()).toHaveLength(24)
         expect(pressedNames()).toEqual(['hasImageOutput'])
     })
 

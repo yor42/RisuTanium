@@ -15,7 +15,8 @@ export const AnthropicModels: LLMModel[] = [
             LLMFlags.hasStreaming,
             LLMFlags.claudeAdaptiveThinking,
             LLMFlags.claudeXHighEffort,
-            LLMFlags.claudeThinkingAlwaysOn
+            LLMFlags.claudeThinkingAlwaysOn,
+            LLMFlags.claudeMidSystem
         ],
         parameters: [],
         tokenizer: LLMTokenizer.Claude,
@@ -33,7 +34,8 @@ export const AnthropicModels: LLMModel[] = [
             LLMFlags.hasStreaming,
             LLMFlags.claudeAdaptiveThinking,
             LLMFlags.claudeXHighEffort,
-            LLMFlags.claudeThinkingAlwaysOn
+            LLMFlags.claudeThinkingAlwaysOn,
+            LLMFlags.claudeMidSystem
         ],
         parameters: [],
         tokenizer: LLMTokenizer.Claude,
@@ -51,7 +53,8 @@ export const AnthropicModels: LLMModel[] = [
             LLMFlags.hasStreaming,
             LLMFlags.claudeAdaptiveThinking,
             LLMFlags.claudeXHighEffort,
-            LLMFlags.claudeThinkingAlwaysOn
+            LLMFlags.claudeThinkingAlwaysOn,
+            LLMFlags.claudeMidSystem
         ],
         parameters: [],
         tokenizer: LLMTokenizer.Claude,
@@ -68,7 +71,8 @@ export const AnthropicModels: LLMModel[] = [
             LLMFlags.hasFirstSystemPrompt,
             LLMFlags.hasStreaming,
             LLMFlags.claudeAdaptiveThinking,
-            LLMFlags.claudeThinkingAlwaysOn
+            LLMFlags.claudeThinkingAlwaysOn,
+            LLMFlags.claudeMidSystem
         ],
         parameters: [],
         tokenizer: LLMTokenizer.Claude,
@@ -87,7 +91,8 @@ export const AnthropicModels: LLMModel[] = [
             LLMFlags.hasStreaming,
             LLMFlags.claudeAdaptiveThinking,
             LLMFlags.claudeXHighEffort,
-            LLMFlags.claudeThinkingOnByDefault
+            LLMFlags.claudeThinkingOnByDefault,
+            LLMFlags.claudeMidSystem
         ],
         parameters: [],
         tokenizer: LLMTokenizer.Claude,
@@ -106,7 +111,8 @@ export const AnthropicModels: LLMModel[] = [
             LLMFlags.hasFirstSystemPrompt,
             LLMFlags.hasStreaming,
             LLMFlags.claudeAdaptiveThinking,
-            LLMFlags.claudeXHighEffort
+            LLMFlags.claudeXHighEffort,
+            LLMFlags.claudeMidSystem
         ],
         parameters: [],
         tokenizer: LLMTokenizer.Claude,
