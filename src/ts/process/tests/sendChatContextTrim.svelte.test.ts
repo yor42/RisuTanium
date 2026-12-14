@@ -895,7 +895,7 @@ const FROZEN: Record<string, unknown> = {
     },
     'c': {
         result: false,
-        alerts: ["Error: The minimum required token is greater than the Max Context Size.\n\nRequired Tokens: 592"],
+        alerts: ["Error: The minimum required tokens exceed the Max Context Size.\n\nRequired Tokens: 592"],
     },
     'd': {
         bodyHash: 'f824218ccb9a62fd',
@@ -1294,7 +1294,7 @@ const FROZEN: Record<string, unknown> = {
     'fraction-error': {
         result: false,
         alerts: [
-            "Error: The minimum required token is greater than the Max Context Size.\n\nRequired Tokens: 105.10000000000002"
+            "Error: The minimum required tokens exceed the Max Context Size.\n\nRequired Tokens: 105.10000000000002"
         ],
         requested: false,
         memory: []

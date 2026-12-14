@@ -873,7 +873,7 @@ export const languageEnglish = {
         postEverything: "End-injected prompts",
     },
     errors: {
-        toomuchtoken: "Error: The minimum required token is greater than the Max Context Size.",
+        toomuchtoken: "Error: The minimum required tokens exceed the Max Context Size.",
         unknownModel: "Error: Unknown model selected",
         toolLoopLimit: "The model kept calling tools for {rounds} rounds in one reply, the most allowed, so the reply was stopped.",
         httpError: "Error: error in request:",
@@ -978,7 +978,7 @@ export const languageEnglish = {
         vertexAuthIncomplete: "Vertex AI authentication information is missing or incomplete. Check your settings.",
         characterNotFound: "Character not found: {id}",
         requiredTokens: "Required Tokens: {tokens}",
-        requiredTokensRecheck: "At token rechecking. Required Tokens: {tokens}",
+        requiredTokensRecheck: "Required Tokens (recheck): {tokens}",
         hypaV2NoSummaryModel: "[HypaV2] No summary model is set, so the chat could not be summarized and nothing was sent. Choose a SupaMemory Model in Settings > Other Bots > Long Term Memory.",
         openMemorySettings: "Open memory settings",
         stableDiffusionGroupUnsupported: "Stable diffusion in group chat is not supported",
@@ -987,7 +987,7 @@ export const languageEnglish = {
         cohereNeedsUserMessage: "Cohere requires a user message to generate a response",
         hordeNotPossible: "Response not possible.",
         hordeNotPossibleWith: "Response not possible: {message}",
-        hordeNoGenerations: "No Generations when done",
+        hordeNoGenerations: "No generations were returned",
         vertexInvalidClientEmail: "Invalid Vertex client email. Must include gserviceaccount.com",
         vertexInvalidPrivateKey: "Invalid Vertex private key. Paste the complete private_key value from the service account JSON, including the BEGIN and END PRIVATE KEY lines.",
         googleTokenRefreshFailed: "Failed to refresh Google access token: {error}",
@@ -4782,7 +4782,7 @@ export const languageEnglish = {
     restoreOversizedAssetsConfirm: (count: number, names: string[], limitBytes: number) =>
         `${count === 1 ? '1 asset file' : `${count} asset files`} in this backup ${count === 1 ? 'is' : 'are'} larger than the ${limitInMegabytes(limitBytes)} MB this server accepts for one asset, so ${count === 1 ? 'it cannot' : 'they cannot'} be restored here. A character that uses ${count === 1 ? 'it' : 'one of them'} will show it as missing. Continue without ${count === 1 ? 'it' : 'them'}?\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
     restoreAssetsSkippedTooLarge: (count: number, names: string[], limitBytes: number) =>
-        `The backup was restored, except for ${count} asset file(s) larger than the ${limitInMegabytes(limitBytes)} MB this server accepts for one asset. A character that uses one of them will show it as missing. Skipped:\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
+        `The backup was restored, except for ${count === 1 ? '1 asset file' : `${count} asset files`} larger than the ${limitInMegabytes(limitBytes)} MB this server accepts for one asset. A character that uses ${count === 1 ? 'it' : 'one of them'} will show it as missing. Skipped:\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
     restoreAssetRefusedTooLarge: (name: string) =>
         `The server, or a proxy in front of it, refused the asset "${name}" as too large, so the restore stopped. Some images or cold-storage entries may already have been added or replaced. Your current database was not changed.`,
     restoreAssetUploadStopped: (name: string) =>
