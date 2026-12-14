@@ -4765,6 +4765,7 @@ export const languageEnglish = {
     encryptedBackupRefused: "This backup was saved on risuai.xyz, which encrypts its full backups so that only risuai.xyz can restore them. It cannot be read here. Nothing was imported.\n\nTo bring this data over, use \"Save Partial Backup Locally (Excluding Character Assets)\" on risuai.xyz. It is not encrypted and keeps every chat, including cold storage. It keeps character, group and persona profile images, the user icon, the background, and folder and preset images. It drops other images and VITS files.\n\nSee the migration guide for details.",
     encryptedBackupImportStopped: "This backup contains an encrypted part and the import stopped. Some images or cold-storage entries may already have been added or replaced. Your current database was not changed.",
     backupFileUnreadable: "Couldn't import the backup because the file was unreadable.",
+    backupFileReadsEmpty: "Couldn't read this file. It was reported as empty. Pick it again. Nothing was restored.",
     backupFileEndsEarly: "This file looks cut short or incomplete. Nothing was imported. If you saved it to Download on Android, copy it with My Files or move it to Documents and try again.",
     restoreCheckingOtherTabs: "Checking for other open tabs of this app before restoring...",
     restoreOtherTabRefused: "Restore didn't start. Close any other tabs running this app and try again.",

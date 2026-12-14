@@ -45,7 +45,8 @@ export const BACKUP_PROBE_BYTES = 4 + BIN_FIRST_NAME_MAX_BYTES + 4
 /** The two u32 fields of an entry header, the least a `.bin` entry can hold (an empty name and empty data). */
 const BIN_HEADER_FLOOR_BYTES = 8
 
-export type BackupKind = 'rtb' | 'bin' | 'not-a-backup'
+/** `empty`: the file reads as 0 bytes, which says nothing about the file itself, so it is not called a non-backup. */
+export type BackupKind = 'rtb' | 'bin' | 'not-a-backup' | 'empty'
 
 /** The restores the router calls; tests replace them to observe what is routed where. */
 export interface RouterDeps {
@@ -110,6 +111,9 @@ function realRouterDeps(route: PickedRoute): RouterDeps {
  * file's length. The `.rtb` identification runs first, so a RisuTanium file never reaches the `.bin` rules.
  */
 export function backupKindOf(prefix: Uint8Array, size: number): BackupKind {
+    if (size === 0) {
+        return 'empty'
+    }
     if (classifyPrefix(prefix).kind !== 'not-an-rtb') {
         return 'rtb'
     }
@@ -162,6 +166,9 @@ export async function routePickedBackup(file: File, deps: Partial<RouterDeps> = 
             case 'not-a-backup':
                 alertError(language.backupFileNotRecognized)
                 return { outcome: 'nothing-replaced' }
+            case 'empty':
+                alertError(language.backupFileReadsEmpty)
+                return { outcome: 'nothing-replaced' }
             case 'could-not-read':
                 alertError(language.backupFileUnreadable)
                 return { outcome: 'nothing-replaced' }
@@ -208,6 +215,9 @@ export async function routeBootPickedBackup(file: File, target: BootImportTarget
                 return await calls.loadRtb(file, target)
             case 'not-a-backup':
                 alertError(language.backupFileNotRecognized)
+                return { kind: 'cancelled' }
+            case 'empty':
+                alertError(language.backupFileReadsEmpty)
                 return { kind: 'cancelled' }
             case 'could-not-read':
                 alertError(language.backupFileUnreadable)
@@ -299,6 +309,9 @@ export async function routeOpenedBackup(opened: OpenedBin, deps: Partial<OpenedR
                 return await calls.loadRtb(opened)
             case 'not-a-backup':
                 alertError(language.backupFileNotRecognized)
+                return { outcome: 'nothing-replaced' }
+            case 'empty':
+                alertError(language.backupFileReadsEmpty)
                 return { outcome: 'nothing-replaced' }
             case 'could-not-read':
                 alertError(language.backupFileUnreadable)

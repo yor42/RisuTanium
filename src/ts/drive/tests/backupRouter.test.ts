@@ -143,7 +143,6 @@ describe('R3a: the strict no-fall-through rule (MC-2255): what is not a backup i
     test.each([
         ['a ZIP that is not a RisuTanium backup', () => notRtbZip],
         ['a plain ZIP', () => plainZip],
-        ['an empty file', () => new Uint8Array(0)],
         ['a 7-byte file', () => new Uint8Array(7)],
         ['4 KiB of random bytes', () => seeded(4096, 11)],
         ['a header whose name and data pass the end by one byte', () => header(encoder.encode('a.png'), 4, 8 + 5 + 3)],
@@ -249,7 +248,7 @@ describe('routing by content through routePickedBackup (R1, R2, R3a, R3d)', () =
     })
 
     test('a file that is not a backup shows the notice, replaces nothing and calls no restore (R3a, the strict rule; guard; MR1)', async () => {
-        for (const bytes of [notRtbZip, plainZip, new Uint8Array(0), new Uint8Array(7), seeded(4096, 3), golden('fork-full.bin').subarray(0, 24)]) {
+        for (const bytes of [notRtbZip, plainZip, new Uint8Array(7), seeded(4096, 3), golden('fork-full.bin').subarray(0, 24)]) {
             vi.mocked(alertError).mockClear()
             const loadBin = loaded()
             const loadRtb = loaded()
@@ -366,6 +365,23 @@ describe('routing an opened file by content through routeOpenedBackup (T-R4)', (
         await routeOpenedBackup(opened, { loadBin, loadRtb })
         expect(loadBin).toHaveBeenCalledTimes(1)
         expect(loadBin.mock.calls[0][0]).toBe(opened)
+        expect(loadRtb).not.toHaveBeenCalled()
+    })
+
+    test('a file that reads as 0 bytes shows backupFileReadsEmpty, not the not-a-backup notice, and calls no restore, picked and opened (reproducer; MZ1)', async () => {
+        expect(backupKindOf(new Uint8Array(0), 0)).toBe('empty')
+        expect(await readBackupKind(new Blob([]))).toBe('empty')
+        expect(await readBackupKindOfSource(openedSource(new Uint8Array(0)).source)).toBe('empty')
+        const loadBin = loaded()
+        const loadRtb = loaded()
+        vi.mocked(alertError).mockClear()
+        const pickedBin = vi.fn(async (_file: File) => ({ outcome: 'committed' as const }))
+        expect(await routePickedBackup(new File([], 'x.rtb'), { loadBin: pickedBin, loadRtb: pickedBin })).toEqual({ outcome: 'nothing-replaced' })
+        expect(pickedBin).not.toHaveBeenCalled()
+        expect(await routeOpenedBackup(openedOf(new Uint8Array(0), 'x.bin'), { loadBin, loadRtb })).toEqual({ outcome: 'nothing-replaced' })
+        expect(vi.mocked(alertError).mock.calls).toEqual([[language.backupFileReadsEmpty], [language.backupFileReadsEmpty]])
+        expect(language.backupFileReadsEmpty).not.toBe(language.backupFileNotRecognized)
+        expect(loadBin).not.toHaveBeenCalled()
         expect(loadRtb).not.toHaveBeenCalled()
     })
 

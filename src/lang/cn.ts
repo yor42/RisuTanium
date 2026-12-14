@@ -4618,6 +4618,7 @@ export const languageChinese = {
     "encryptedBackupRefused": "此备份保存于 risuai.xyz，该站点会加密其完整备份，因此只有 risuai.xyz 才能恢复。此处无法读取。未导入任何内容。\n\n要迁移这些数据，请在 risuai.xyz 上使用 \"Save Partial Backup Locally (Excluding Character Assets)\"。此备份未加密，会保留包括冷存储在内的所有聊天记录，并保留角色、群组和人设的头像图片、用户头像、背景，以及文件夹和预设图片，其他图片和 VITS 文件则会被丢弃。\n\n详情请参阅迁移指南。",
     "encryptedBackupImportStopped": "此备份包含已加密的部分，导入已中止。部分图片或冷存储条目可能已被添加或替换。当前数据库未被更改。",
     "backupFileUnreadable": "无法读取备份文件，导入失败。",
+    "backupFileReadsEmpty": "无法读取此文件，系统报告该文件为空。请重新选择。未恢复任何内容。",
     "backupFileEndsEarly": "该文件似乎被截断或不完整。未导入任何内容。如果您在 Android 上将其保存到了“下载”（Download）文件夹，请使用“我的文件”（My Files）将其复制，或将其移动到“文档”（Documents）文件夹，然后重试。",
     "restoreCheckingOtherTabs": "正在恢复前检查此应用是否有其他已打开的标签页...",
     "restoreOtherTabRefused": "无法开始恢复。请关闭此应用的其他所有标签页后重试。",
