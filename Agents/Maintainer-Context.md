@@ -52357,3 +52357,336 @@ Source: the classic1961 ticket session (measure only, no application code). Repo
 - Tag: maintainer decisions (AskUserQuestion to lane A, 2026-12-13, one of six rulings; relayed in the copyinv brief). Date: 2026-12-13. Exact times: UNKNOWN. Related: MC-11620, MC-11622, MC-11560, MC-11660, `Agents/Handoffs` is not a repository source.
 
 **Ruling.** For German, the register most of the strings in `de.ts` use stays the register; du and Sie are counted, the dominant one is the standard, and the count goes to the maintainer before more than a handful of strings change. The count and the six du-to-Sie conversions are MC-11622 (625 Sie, 93 du, 8 both by a heuristic word-marker count). The same lane A question settled five other points, each already recorded under its own ID, so none is repeated here: E2 to E5 first and all seven non-English locales in one pass, English defects batched and asked before any `en.ts` edit, and Korean as the only locale the maintainer reviews natively (MC-11620, with E6 and E7 started later by MC-11660); the "MB with a number that matches" rule for size strings (MC-11560, `#2003`).
+
+### MC-11760 — #1833/#1854 PC batch, 2026-12-14: re-run narrowly on 8ca3aeb8b because src-tauri changed after the deskbatch pass
+
+The staged brief predated PR #1973, which had already run every PC-runnable #1833 row and the #1854 capture on 753a78887; the MIME decision had shipped in #1850. Because #1985 (native `.rtb` export route) and later changes touched `src-tauri` afterwards, a narrow re-run of the affected rows was chosen. Asked by the pcbatch session; maintainer answer "Narrow re-run (Recommended)". Owed hardware and the signed-release legs are unchanged and ride on #515.
+
+### MC-11761 — #1833/#1854 PC batch, 2026-12-14: native-dialog rows ran under "Away: run now"
+
+The maintainer answered "Away: run now" to the question about pressing buttons in the app's own native Open/Save dialogs through window messages for this run only. Scope used: window messages to the app's own dialogs; no UIA dump, no folder listing; the page driven through CDP.
+
+### MC-11750 — devphone2: one device window on phone 2 for #1842, #1867 and #1932 on two release builds of origin/main 8ca3aeb8b, 2026-12-14
+
+- Tag: session decision, no maintainer question (build choice, live-checks "Builds"; batching, live-checks "Batching device work per lease"). Date: 2026-12-14. Related: MC-10710, MC-10715, MC-7895, `Agents/Findings-2026-12-14-devphone2.md`.
+
+**Decision.** One normal release APK of origin/main `8ca3aeb8b` (unsigned `02D74A08...1E7B`, test-signed `F732A2CB...676A`) served the B2/B4 rows and #1867 in one `note9` lease on phone 2; a second build of the same revision with a scratch-only patch of `src/ts/characterMetaMemo.ts` (idle commit 3,600,000 ms, `blur` and `dispose` commit nothing; unsigned `3E9086A4...9A9A`, test-signed `1F9CF5DF...6AFC`) served #1932 and was never committed (patch reverted in the scratch worktree, which was removed afterwards). Both builds ran under one `android-build` lease and heavy slot B; the phone lease ended clean and the normal APK was reinstalled before the end helper's `pm clear`.
+
+### MC-11751 — devphone2: the #1867 and #296 rows answered with the text-free native-post log line, and the model URL was changed through the app's own UI, 2026-12-14
+
+- Tag: session decision. Date: 2026-12-14. Related: #1867, #296, #1869, `Agents/Findings-2026-12-14-devphone2.md`.
+
+**Decision.** The first window could infer a native post only from notification line counts; this window read `logcat -d -s NativeReplyNotices:I` for the `Reply notice posted natively` line (one constant line after each native post, success or failure alike; a failed send in run C1 produced one line in attempt A and none in attempt B, so it is not one line per send). The scene fixture bakes port 6271, which a phone-2 run may not use; run C1b changed the Custom API URL to its own port 6315 through Settings > Chat Bot > Model URL (a normal user edit, not a hand edit of stored state). Reply notifications and Response Streaming were set per leg and restored to their start values.
+
+### MC-11752 — devphone2: the PR says Refs, not Closes; lane A closes by hand, 2026-12-14
+
+- Tag: session decision. Date: 2026-12-14. Related: `Agents/Findings-2026-12-14-devphone2.md`, MC-10822.
+
+**Decision.** #1867's question and #1932's only owed row ran with a decisive result, but the brief says lane A closes a tracker by hand once its only owed rows ran and passed with no blocker, so the PR carries no closing keyword. #1842 keeps open rows (W5, D6, #289 DV1/DV2/DV5/DV6, "Save as .txt", #296 DV5a/b/c, DV6, DV7). Follow-ups P1 to P3 are listed in the findings and not filed.
+
+### MC-11740 — devphone1: the Wi-Fi window for the plain-HTTP row could not be used, 2026-12-14
+
+- Tag: maintainer ruling, then guard fact. Date: 2026-12-14. Related: MC-10406, MC-3773.
+
+**Ruling.** The maintainer allowed a Wi-Fi window on phone 1 for the #1798 plain-HTTP row (asked with AskUserQuestion, this run only). The guard refuses `shell svc wifi enable` (exit 89, DZ-8), so the row stayed NOT RUN; no workaround was tried. A later run needs a guard form for the window or a PC leg.
+
+### MC-11741 — devphone1: the 25 h asset-sweep leg is skipped for now, 2026-12-14
+
+- Tag: maintainer ruling. Date: 2026-12-14. Related: MC-350, MC-3774.
+
+**Ruling.** The leg cannot run under the lease rules (the reset `pm clear` wipes the profile) and the 20k fixture has no candidates. The maintainer said to skip it for now and explore other ways to test the code path: host suites (156 tests passed), and a manual "Clean Up Unused Files" run on a real Android store over orphans from an interrupted import (7,011 deleted, library intact).
+
+### MC-11742 — devphone1: the PR refs the three trackers and closes none, 2026-12-14
+
+- Tag: ticket-session ruling. Date: 2026-12-14.
+
+**Ruling.** The PR says "Refs #1831, #1761, #1843". The plain-HTTP row and the 25 h leg did not run, so none of the trackers is ready for lane A to close on this batch.
+
+### MC-11780 — devphone2b: one device window on phone 2 for the #1842 and devbatch leftovers on the reused normal APK and one MEASURE + measure-feature APK, 2026-12-14
+
+- Tag: session decision, no maintainer question (build choice, live-checks "Builds"; batching, live-checks "Batching device work per lease"). Date: 2026-12-14. Related: MC-11750, MC-10710, MC-7895, `Agents/Findings-2026-12-14-devphone2b.md`.
+
+**Decision.** `git diff 8ca3aeb8b origin/main` outside `Agents` and `docs` was empty, so the previous window's normal APK (unsigned `02D74A08...1E7B`, test-signed `F732A2CB...676A`) stands for origin/main `f22212f84` and was reused (readback `match=yes`). Only DV-s5h needs the bench counters, so one `-Measure -MeasureFeature` build (unsigned `425DD19B...D006`, test-signed `2A481250...D6AB`) was made under one `android-build` lease and slot A, and the plain-HTTP rows used that build's `dist` on a scratch Node server. The phone lease (one `note9` lease on phone 2) ended with `workflow-device-reset.mjs end`, baseline `equal`, released clean.
+
+### MC-11781 — devphone2b: a plain-HTTP origin for the Note 9 comes from `adb reverse` plus a non-localhost loopback form, not from Wi-Fi, 2026-12-14
+
+- Tag: session decision under the maintainer's 2026-12-14 ruling (plain-HTTP rows allowed from a throwaway http server on this PC, synthetic data, no external hosts); no new maintainer question. Date: 2026-12-14. Related: #1798, #1795, `docs/workflow/live-checks.md` ("Device and PC checklist"), `Agents/Tools/device-guard/README.md` (DZ-8).
+
+**Decision.** `svc wifi enable` stays refused (DZ-8) and was never tried. The guard-compatible route is a node server bound to 127.0.0.1 on the PC, `adb reverse tcp:<own> tcp:<own>`, and a page address that is not `127.0.0.1` or `localhost`: `http://0.0.0.0:<p>/` and `http://[::ffff:127.0.0.1]:<p>/` gave `isSecureContext false` in Samsung Internet 16.2. The app ran only in Firefox on the mapped form (Samsung Internet 16.2 left the app iframe blank, Firefox refused `0.0.0.0`). The throwaway server bound loopback only; the LAN address and port were therefore never used, and the maintainer is told so in the findings. A same-origin wrapper page in scratch (not in the repository) set the measure key and fed fixtures to the file input instead of the system picker.
+
+### MC-11782 — devphone2b: the parked-reply "Save as .txt", the export downloads and the notification text were read through guard forms, 2026-12-14
+
+- Tag: session decision. Date: 2026-12-14. Related: #289, #1810, #296, `docs/workflow/live-checks.md` (SAF save sheet).
+
+**Decision.** The Android Save sheet was driven with `adbg pick --id android:id/button1` plus `tap` (no maintainer tap) and the saved files were checked by `ls`, `pull` and a byte compare; the notification text was read with `cmd statusbar expand-notifications`, a screenshot and `collapse`, and with `dumpsys notification --noredact` filtered host-side to our package (never stored raw); no uiautomator with the shade open. These forms were not in the brief template; each was accepted by the guard and is logged.
+
+### MC-11783 — devphone2b: the PR says Refs, not Closes; the phone-1 lease slip is disclosed, 2026-12-14
+
+- Tag: session decision. Date: 2026-12-14. Related: `Agents/Findings-2026-12-14-devphone2b.md`, MC-11752.
+
+**Decision.** #1842 keeps open rows (D6 closure decision, #289 DV6, #296 DV5a/b/c, DV6, DV7), so the PR carries no closing keyword. My first `note9` request was granted phone 1, which belongs to another session; I took a second lease (phone 2) and released the phone-1 request without `--clean`, which left phone 1 marked `needsReset`. Nothing was sent to phone 1. Lane A is told in the handback message.
+
+### MC-11710 — Storesave PR 3 (#1958): wide-character verdicts are sliced, not kept by shadow upkeep, 2026-12-14
+
+- Tag: maintainer decision (AskUserQuestion in the storesave3 session). Date: 2026-12-14. Related: #1958, MC-11489, MC-11481; measurement `%TEMP%\risu-b715\storesave3\n1\n1-report.md` (N1).
+
+**Ruling.** The idle verdict for a character whose shadow the cap refuses checks the character core plus a rotating subset of its chats per slot, built on the PR 2 "core plus chat subset" read, so one slot costs a fraction of a whole pass. N1 measured that the 64 MiB per-character cap refuses every wide-character shadow at admission (Wide Chats A charged 74.9 MB, B 92.1 MB), so each verdict re-read the whole character (0.65-0.99 s at 1x, about 75 % of idle save main-thread time) and shadow upkeep had nothing to keep. The rejected options backed off the verdict cadence after a refusal, or raised or reshaped the shadow cap.
+
+### MC-11711 — Storesave PR 3 (#1958): restore provenance ships in PR 3, 2026-12-14
+
+- Tag: maintainer decision (AskUserQuestion). Date: 2026-12-14. Related: #1958, MC-11710.
+
+**Ruling.** PR 3 gives a character restored in this page life a basis, so the first save pass after its first visit does not re-encode the unchanged character whole (0.85-0.94 s at 1x, 4.9-6.2 s at 4x on PC). The rejected option moved it to a separate follow-up.
+
+### MC-11712 — Storesave PR 3 (#1958): lazy per-chat digest hydration ships in PR 3, 2026-12-14
+
+- Tag: maintainer decision (AskUserQuestion). Date: 2026-12-14. Related: #1958, MC-11710, MC-11711.
+
+**Ruling.** PR 3 also defers per-chat digest hydration on restore, worth at most 0.15-0.25 s at 1x (1.0-1.1 s at 4x) of a 2.0-2.2 s first visit on PC. The session recommended dropping it as a recorded leftover; the maintainer chose to include it. The rejected options dropped it or opened a separate ticket.
+
+### MC-11713 — Storesave PR 3 (#1958): sliced verdicts keep the MC-11570 exposure, 2026-12-14
+
+- Tag: maintainer decision (AskUserQuestion). Date: 2026-12-14. Related: #1958, MC-11710, MC-11570; plan `%TEMP%\risu-b715\storesave3\plan-pr3.md` OQ1 option (a).
+
+**Ruling.** While a sliced character's sweep is open, slices run at the 2 s turn cadence on active and quiet pages, bypassing the quiet scan gate until the sweep completes, so a chat's revisit stays at about max(30 s backstop, sweep duration) plus rotation. Verdict CPU per window stays about today's; the gain is that no verdict task exceeds about one slice. The rejected options ran one slice per turn everywhere (about 1/K of the CPU, about K x 30 s exposure), or did that on quiet pages only.
+
+### MC-11714 — Storesave PR 3 (#1958): the put-back whole pass is measured first and stays out of PR 3's code, 2026-12-14
+
+- Tag: maintainer decision (AskUserQuestion). Date: 2026-12-14. Related: #1958, MC-11711; advisor `%TEMP%\risu-b715\storesave3\g1-adv.md` N-a, DO NOT 20.
+
+**Ruling.** The put-back taint (a put-back whole-encodes the selected character and resets every basis) is re-measured at current main with three characters before PR 3's code. PR 3 does not change put-back placement; it adds guard tests that pin today's put-back behaviour. If the whole pass still appears, the session opens a follow-up ticket with the numbers. The rejected options fixed placement in PR 3, or recorded it as a leftover without measuring.
+
+### MC-11715 — Storesave PR 3 (#1958): verdicts slice by chat; a one-long-chat character is a recorded limit, 2026-12-14
+
+- Tag: maintainer decision (AskUserQuestion). Date: 2026-12-14. Related: #1958, MC-11710.
+
+**Ruling.** The maintainer's heavy characters are a mix of many-chat characters and characters with one long chat. PR 3 slices verdicts by chat as planned. A character whose bulk is one chat keeps a near-whole verdict, recorded as a known limit; slicing within a chat (chunk level) is a possible later ticket.
+
+### MC-11790 — #2032: the two boot requests are the Dynamic Model Registry's, on by default; the finding is recorded, no change made, 2026-12-14
+
+- Tag: ticket-session finding (not a maintainer decision). Date: 2026-12-14. Related: `Agents/Findings-2026-12-14-boot-requests.md`, `Agents/Findings-2026-12-14-pcbatch.md` O1, MC-280 items 8 and 9, MC-1437, MC-10791, #2032.
+
+**Finding.** An empty profile requests `https://openrouter.ai/api/v1/models` and the LiteLLM price list at boot because `dynamicModelRegistry` defaults to true and the model data service refreshes any source with no saved copy (`modellist.ts:809-811` to `modelDataStore.ts:40` to `modelDataService.svelte.ts:396-399`). All platforms run the path. The requests carry no key and no app-added data. Blocking them breaks nothing hard (context hints, usage prices and dataset-added models are missing; a failed refresh retries every boot). Whether they should wait is the maintainer's decision; the options are in the findings (A leave, B default off, C off until first-run provider choice, D per-source gate).
+
+### MC-11791 — #2032: the model-data downloads stay off on a fresh profile until the first-run provider choice, 2026-12-14
+
+- Tag: maintainer decision (AskUserQuestion in the #2032 ticket session). Date: 2026-12-14. Related: MC-11790, MC-280, #2032.
+
+**Ruling.** Option C of the findings: `dynamicModelRegistry` defaults off for a new profile, and choosing a provider in the first-run flow turns it on. Implementation is a separate Tier 1 ticket, not done in this PR.
+
+### MC-11810 — #2036: the classic persona tile names the selected persona from the live name field, 2026-12-14
+
+- Tag: session decision, Tier 1. Date: 2026-12-14. Related: #2036, #1839, `Agents/Findings-2026-12-14-devphone2.md` (P1).
+
+**Decision.** In `PersonaSettings.svelte` the name field edits `DBState.db.username`, which reaches `personas[selected].name` only on `saveUserPersona()`. The tile's aria-label read the stored name, so after a rename it kept the old text (for a new persona, "New Persona"). The selected tile now reads `DBState.db.username`; other tiles keep the stored name. No stored shape changes. Regression reproducer: `PersonaSettings.names.svelte.test.ts` (fails on the pre-fix base, passes after).
+
+### MC-11811 — #2037: failed-reply toasts stay until dismissed; kept as designed, 2026-12-14
+
+- Tag: maintainer decision (asked with AskUserQuestion, "Keep behaviour, close #2037"). Date: 2026-12-14. Related: #2037, `Agents/Findings-2026-12-14-devphone2b.md` (P4).
+
+**Decision.** Error and warning toasts are untimed and sticky, at most 2 at once (`toastHost.svelte.ts`, `stickyCap`). The close buttons are 44 px click buttons; no touch defect found in source, so the missed dismissal by coordinate tap is not treated as a bug. No code change; #2037 is closed by hand as intended behaviour.
+
+### MC-11820 — sizing1761: 0.1.1 takes one startup fix, the active-cadence netScan on large libraries, 2026-12-14
+
+- Tag: maintainer decision (AskUserQuestion, answers "Build one fix for 0.1.1" and, for the netScan finding, "File for 0.1.1"; the recommended options were "No code; close all 3" and "File post-0.1.1"). Date: 2026-12-14. Related: MC-7895, MC-10715, #282, `Agents/Findings-2026-12-14-startup-sizing.md`.
+
+**Ruling.** Of the remaining startup items, the idle-net `netScan` task that repeats about every 2 s on a large library during the first 60 s after boot and, by source, while data keeps changing is built for 0.1.1: a diagnostic first (read `scanMs` on a MEASURE build at 965 characters), then a Tier 2 fix with `opus-reviewer`, because a slower or incremental scan changes when an unmarked character change is noticed (durability timing, dirty-tracking dependencies). Perf bars stay soft; the fix ships if it measures as a win and keeps the durability contract.
+
+### MC-11821 — sizing1761: #1287 closes as superseded by the soft-bar rule, 2026-12-14
+
+- Tag: maintainer decision (AskUserQuestion, answer "Close as superseded (Recommended)"). Date: 2026-12-14. Related: MC-9721, MC-7895, MC-10715, #1287, #1619.
+
+**Ruling.** MC-9721's owed restatement of the 1 s Home cold-boot bar is answered by closing #1287: soft perf bars replace a fixed boot bar, and boot regressions are caught by measured device rows. Reference data at the time: Note 9 phone 1, intent to `loadedStore-set` 1.95 s (485 characters) and 2.05 s (965).
+
+### MC-11822 — sizing1761: the #1761 maintenance marks are read as an optional row; no codec ticket, 2026-12-14
+
+- Tag: maintainer decision (AskUserQuestion, answer "Optional row, no ticket (Recommended)"). Date: 2026-12-14. Related: #1761, PR #1952.
+
+**Ruling.** The five `risu:boot:maintenance-*` marks are read as an optional row of the next MEASURE device batch. No ticket is filed for the about 120-155 ms idle save-loop pass at about 34 s (a shard-loop yield or trusting boot-parsed shard digests, both Tier 2) unless that reading shows a problem.
+
+### MC-11823 — sizing1761: the netScan fix gets a new issue; #282 closes, 2026-12-14
+
+- Tag: maintainer decision (AskUserQuestion, answer "New issue, #282 closes (Recommended)"). Date: 2026-12-14. Related: MC-11820, #282.
+
+**Ruling.** Lane A files a new `release:0.1.1` issue for MC-11820 from the body in `Agents/Findings-2026-12-14-startup-sizing.md` section "Proposed issue". #282 closes, because every proposed child ran.
+
+### MC-11824 — sizing1761: lane A closes #1761, #1619, #282 and #1287 by hand, 2026-12-14
+
+- Tag: maintainer decision (AskUserQuestion, answer "Close #1761 and #1619 (Recommended)", with MC-11821 and MC-11823). Date: 2026-12-14. Related: MC-2744 (closing an issue by hand is the maintainer's to approve).
+
+**Ruling.** After the sizing PR merges, lane A closes #1761, #1619, #282 and #1287, each with a link to the findings file. The sizing PR itself uses `Refs` only.
+
+### MC-11800 — copyleft: four English strings edited after the maintainer approved the exact text, 2026-12-14
+
+- Tag: maintainer decision (AskUserQuestion, option "All four"). Date: 2026-12-14. Related: #1995, MC-5631, MC-058.
+
+**Decision.** `errors.toomuchtoken` becomes "Error: The minimum required tokens exceed the Max Context Size.", `errors.requiredTokensRecheck` "Required Tokens (recheck): {tokens}", `errors.hordeNoGenerations` "No generations were returned", and `restoreAssetsSkippedTooLarge` gets singular and plural branches instead of "asset file(s)". All seven locales follow in the same PR. The other English observations (`networkFetchWeb` ambiguity, the "(s)" hack in the restore string for names the app cannot store) stay open and need a separate ask.
+
+### MC-11801 — copyleft: German standardises on Sie; the remaining du strings are converted in a dedicated PR, 2026-12-14
+
+- Tag: maintainer decision (AskUserQuestion, option "Convert all to Sie") after the count was reported: 646 lines with Sie markers only, 85 du only, 7 both (line heuristic on `de.ts` at origin/main da633acd3). Date: 2026-12-14. Related: MC-11622, MC-11773, #1995.
+
+**Decision.** Sie is the register of `de.ts`. Du strings are converted in PR 2 of the copyleft family, each listed per key; a string is left only where converting it would need an English change. Chinese 您/你 is still not ruled.
+
+### MC-11830 — #2032: model-data downloads default off for a new profile, on after the first-run provider choice, 2026-12-14
+
+- Tag: maintainer decision (AskUserQuestion in the modelreg ticket session). Related: MC-11791, MC-280, MC-350, #2032.
+
+**Rulings.** (a) A profile with no saved `dynamicModelRegistry` that already finished first-run setup keeps the earlier default of on (`??= didFirstSetup === true`); a saved true or false is never touched. (b) Every provider the first run offers except set-up-later (claude, openai, gemini, openrouter, horde) turns it on when setup finishes; set-up-later and Skip leave it off. (c) No new copy: the Settings help text already discloses the downloads, so no `en.ts` keys. Stored key and type are unchanged (boolean, no migration, `.bin` lossless).
+
+**Consequence.** The flag is read once at boot, so the first download happens on the next boot or on the Refresh model data button, not at the moment of the choice.
+
+### MC-11850 — devphone2c: window 2c on phone 2 reuses the two APKs of window 2b; no build, 2026-12-14
+
+- Tag: session decision, no maintainer question (build choice, live-checks "Builds"). Date: 2026-12-14. Related: MC-11780, `Agents/Findings-2026-12-14-devphone2c.md`.
+
+**Decision.** `git diff 8ca3aeb8b origin/main` outside `Agents` and `docs` was empty at origin/main `67ffdacd5`, so the normal and the MEASURE + measure-feature test-signed APKs of window 2b were reused (readback `match=yes`); no `android-build` lease or heavy-job slot was taken. One phone lease (`dp2c-n9`, granted phone 2; phone 1 belongs to `netscan`, #2046) held the whole window, ended with `workflow-device-reset.mjs end` (baseline equal, released clean).
+
+### MC-11851 — devphone2c: the maintainer allowed Stop-only shade taps, then one expand gesture, on the app's own reply card, 2026-12-14
+
+- Tag: maintainer decision (AskUserQuestion, two questions, both "Yes"). Date: 2026-12-14. Related: #296 DV5b, MC-5413.
+
+**Question.** #296 DV5b needs the Stop action that exists only on the app's own "Generating a reply" notification card. May the device tester tap it in the shade by screenshot coordinates? Then: the card was collapsed with no Stop; may the tester also expand our own card?
+**Decision.** Yes to both, narrowly: one expand gesture on that card (chevron) and the Stop action of that card, nothing else in the shade (other cards, Clear, settings, tiles, the card body). The tester stopped at the first boundary (R3d) instead of widening it; the second answer followed.
+
+### MC-11852 — devphone2c: T01, T02 ("This chat" sheet) and T07 were not re-run; the tracker lagged PR #1858, 2026-12-14
+
+- Tag: session decision. Date: 2026-12-14. Related: #349, #1842, MC-1504, MC-1520, `Agents/Findings-2026-12-11-device-batch-b2-b4.md` (B2-1, B2-2, B2-5).
+
+**Decision.** The brief listed T01, T02 and T07 as owed; the rewritten #349 text says no 2026-12 batch ran them. Source check: PR #1858's findings file answers all three on phone 1 (T01 PARTIAL with MC-1520's accepted outcome, T02 "This chat" PASS by CDP touch, T07 PASS with the empty-box design question D6). Running them again would repeat answered rows, so only the tracker text needs updating, which is lane A's. This session proposes the wording in the findings.
+
+### MC-11853 — devphone2c: #1795 D3 stays NOT RUN because a `.bin` import never hashes; the row is reworded, not tested, 2026-12-14
+
+- Tag: session decision (scope, no maintainer question yet). Date: 2026-12-14. Related: #1795, #1798, MC-11781.
+
+**Decision.** The investigator's source reading (grep of the callers of `sha256Hex`) shows a `.bin` import never reaches the worker hash, and the `sha256 worker=` note is written only 15 s after a worker job (64 KiB to 64 MiB asset, page without `crypto.subtle`) and only from `saveAsset` callers (card or `.charx` import, module import, Studio asset import). The route "plain-HTTP `.bin` import with a big asset" therefore cannot show it. A card generator and a wrapper page would be new work, which the brief did not ask for; the reworded row goes to lane A. Whether to build it is the maintainer's.
+
+### MC-11854 — devphone2c: DV-s5h's 0/0/0 is the 59-unit bulk threshold, and a hide requests no save, 2026-12-14
+
+- Tag: session decision from source and one device measurement (R1). Date: 2026-12-14. Related: #1709, `commit.ts` `BULK_UNIT_THRESHOLD`.
+
+**Decision.** `store2PutStats()` counts only bulk commits (`newUnits > 59`). On the measure-feature build a visible 500-character import counted 91 calls / 4,526 units / 91 staged before the page reloaded; one UI message edit stayed ordinary with 0/0/0. No source path makes a page hide request a save. The row's UI-save half cannot pass or fail as worded; the proposed reword is a more-than-59-unit save while hidden, left to lane A and the maintainer.
+
+### MC-11855 — devphone2c: #276 DV11's notice is reached by a bad-CRC asset in an `.rtb`, not by a kill, 2026-12-14
+
+- Tag: session decision with a PASS (R4). Date: 2026-12-14. Related: #276, MC-11850.
+
+**Decision.** The copy stage's corrupt-entry stop appends `rtbRestoreCopiedKept`; the early "Check contents" step is inferred (from the observed order and source, not directly observed) not to read asset bytes. A synthetic `.rtb` exported by the app with one flipped byte inside one asset entry produced the damaged-backup message plus the notice, on an empty profile (R4); the library stayed empty, so protection of a populated profile is not shown. On a profile that already held the same assets the restore completed silently (R2, inference: the copy skipped them). The fixture is a file mutation, never hand-edited app state.
+
+### MC-11856 — devphone2c: restores after `pm clear` without `install -r` were rejected as "not a backup"; every restore row of this window uses the install-first order, 2026-12-14
+
+- Tag: session decision, open question for lane A. Date: 2026-12-14. Related: P8 in the findings, MC-11850.
+
+**Decision.** Four runs (R2b, R3, R3b, R3c) got the "This file is not a backup this app can restore" alert for files whose hashes were right, while `dev64.bin` restored after `pm clear` + `install -r` + readback first (R1, R3d) and `bad-asset.rtb` passed the early check that way (R4); `c664-scene.bin` was only tried without it. The cause was not found, and the hypothesis is weak (the files directory differed between runs). Until it is, device briefs for a restore after a data clear should include the reinstall step, and a rejection in that state is not a finding about the file. Lane A decides whether P8 becomes a ticket.
+
+### MC-11900 — #2041 scene fixture: port option and marker scope (2026-12-14)
+
+MC entries of the smalltools session (block 11900-11909).
+
+Decision by the session (routine tooling, Tier 0): `make-chat-scene-fixture.mjs` gains `--mock-port <1-65535>` (writes `http://127.0.0.1:<port>/v1/chat/completions`; refused together with `--mock-url`). The reply-marker finding (P7) is not a defect of the scripts: only the C664 R1 character carries the Lua rewrite `[mock-reply]` to `[mock-r3ply]`; the device runs used N30 and N300, which show the plain marker. The manifest now says so per character (`rewritesReplyMarker`). Acceptance script extended; no app code changed.
+
+### MC-11901 — #2051 who decides the Save sheet's name clash (2026-12-14)
+
+Source trace: the app passes only `defaultPath` (suggested name) to `save()` (`src/ts/downloadFile.ts`; the rtb writer opens the picked `content://` document). `tauri-plugin-dialog` 2.8.1 (Cargo.lock) launches `ACTION_CREATE_DOCUMENT` with `EXTRA_TITLE` (`DialogPlugin.kt` `saveFileDialog`). Whether an existing file is renamed, replaced or asked about is decided by the system document sheet and the storage provider, not by app code. The app has no clash check and no hook for one on a `content://` target. Recorded as a finding; a fix would be a new product behaviour (an own unique-name step), so it is the maintainer's call (see the PR).
+
+Maintainer answer (2026-12-14, AskUserQuestion): replacing a same-named file in the system Save sheet is acceptable; no app change. #2051 is closed by hand by the maintainer (Refs, not Closes).
+
+### MC-11880 — #1919: Hybrid gets the real-folder tools under exactly the Utility rules, 2026-12-14
+
+- Tag: maintainer decision (asked with AskUserQuestion by the #1919 sizing session, answer "Same as Utility (Recommended)"). Date: 2026-12-14. Related: #1919, #1269, #1271, `MC-8009`, `Agents/Findings-2026-12-14-hybrid-folder-tools-sizing.md`.
+
+**Decision.** A Hybrid run whose workspace has a folder consented on this device is offered the folder read and write tools exactly as a Utility run: same secret floor and deny list, same diff card (only once or deny), same Undo, same changed-file cap. This is the ruling MC-8009(9) waited for; the withholding is lifted when the build PR merges. Rejected: read-only in Hybrid; keep withheld.
+
+### MC-11881 — #1919: Hybrid replies stay plain text now; sanitized Markdown may come later without a new ruling, 2026-12-14
+
+- Tag: maintainer decision (asked with AskUserQuestion, answer "Allow sanitized Markdown later"; the recommended "Lock plain text" was not chosen). Date: 2026-12-14. Related: #1919, `MC-239`.
+
+**Decision.** Utility and Hybrid show reply text as plain text, which is why folder text the model repeats reaches no role-play render path. A later ticket may add sanitized Markdown to Utility and Hybrid replies without asking again; it is reviewed at its own gates, with the MC-239 sanitizer evidence. No HTML or CBS parse of reply text is authorized by this entry.
+
+### MC-11882 — #1919: The folder approval card is the same in Hybrid, 2026-12-14
+
+- Tag: maintainer decision (asked with AskUserQuestion, answer "Same card (Recommended)"). Date: 2026-12-14. Related: #1919, `MC-8009`(2).
+
+**Decision.** The folder write card is built from the bytes the write will put on disk, not from the persona's reply, so Hybrid shows the same card with no Hybrid-specific line. No new `en.ts` key or locale. Rejected: a Hybrid note line on the card.
+
+### MC-11883 — #1919: Hybrid folder tools ship in 0.1.1, 2026-12-14
+
+- Tag: maintainer decision (asked with AskUserQuestion, answer "0.1.1 (Recommended)"). Date: 2026-12-14. Related: #1919, `MC-10716`, `Agents/Roadmap-0.1.0.md`.
+
+**Decision.** #1919's build carries `release:0.1.1`. It is a Tier 2 PR (security surface) with an `opus-reviewer` Gate 2 and Windows PC rows H1 to H4 from the findings file; no Android rows.
+
+### MC-11870 — restorepmclear: the "not a backup" alert after pm clear was a 0-byte File from the WebView, not a bad file, 2026-12-14
+
+- Tag: session finding from one device run, no maintainer question yet. Date: 2026-12-14. Related: #2050, `Agents/Findings-2026-12-14-restore-after-pm-clear.md`, `Agents/Findings-2026-12-14-devphone2c.md` P8.
+
+**Decision.** `backupFileNotRecognized` is shown for any picked File of size 0 because `backupKindOf` tests `size < 8`. In the failing order the page's File had size 0 while the device file was intact; retries a few minutes later and after a force-stop worked. The cause of the stat failure is not established; the route is a CDP path pick, not the system picker.
+
+### MC-11871 — restorepmclear: one lease, one dispatch, phone 2; phone 1 granted first and released unused, 2026-12-14
+
+- Tag: session decision (procedure). Date: 2026-12-14. Related: MC-3773, MC-5413.
+
+**Decision.** `lease-acquire` granted phone 1; a second request took phone 2 and the first was released without use (phone 1 now owes a reset to its next holder). The run used `measure-signed.apk` as installed, no reinstall. The first `finish` of dispatch `rpc-run1` omitted `--status` and recorded `failed`.
+
+### MC-11872 — restorepmclear: proposed Tier 1 fix is a distinct zero-size message; wording is the maintainer's, 2026-12-14
+
+- Tag: proposal pending maintainer decision (UI copy, `ui-copy`). Date: 2026-12-14. Related: #2050, MC-058.
+
+**Decision.** Pending: add a message for a zero-size picked file in the three router entries (non-English locales by the translator), and whether to run a timing experiment. See the findings, "Maintainer decisions".
+
+### MC-11873 — restorepmclear: the maintainer chose a zero-size message ticket and closing #2050 as a test-route artifact, 2026-12-14
+
+- Tag: maintainer decision (AskUserQuestion, two questions). Date: 2026-12-14. Related: #2050, MC-11872.
+
+**Decision.** Yes to filing a Tier 1 ticket for a distinct zero-size pick message (wording is the maintainer's, `ui-copy`); no further device run, #2050 closes as a test-route artifact with the findings as its record (lane A closes it; the PR carries only "Refs").
+
+### MC-11930 — #2055: a pick that reads as 0 bytes shows its own message, 2026-12-14
+
+- Tag: session decision plus maintainer wording choice (AskUserQuestion). Date: 2026-12-14. Related: #2055, #2050, MC-11873, `Agents/Findings-2026-12-14-restore-after-pm-clear.md`.
+
+**Decision.** `backupKindOf` returns a new kind `empty` when the file's size is 0, ahead of the `.rtb` and `.bin` rules. The three router entries (picked, boot, opened) show `backupFileReadsEmpty` and replace nothing. Files of 1 to 7 bytes and every other bad file keep `backupFileNotRecognized`. No persisted-format change.
+
+**Wording (maintainer-chosen).** "Couldn't read this file. It was reported as empty. Pick it again. Nothing was restored." Seven locales added by the translator role's drafts (applied by the session after the translator's write was denied by the ownership hook and the maintainer granted it). Korean is for the maintainer's review; the others are recorded as not native-reviewed.
+
+**Evidence.** Reproducer `backupRouter.test.ts` (MZ1) fails on the pre-fix `backupRouter.ts` and passes after; the old "empty file is not a backup" cases were moved to it.
+
+### MC-11920 — #1919: The Undo audit row takes its mode from the journal conversation key, 2026-12-14
+
+- Tag: build decision (Gate 1 [REJECT] disposition). Date: 2026-12-14. Related: #1919, MC-11880, MC-7889a, `Agents/Findings-2026-12-14-hybrid-folder-tools-sizing.md` S9.
+
+**Decision.** `auditRestored` (`folderUndo.ts`) records `hybrid` when the undone write's journal `conv` starts with `hybrid:`, else `utility`. The journal `conv` is the run's conversation key `<mode>:<id>` (`utilityConversation.svelte.ts`), so no store lookup, no new stored field, and the mode survives the deletion of the conversation. The first plan looked the mode up by `getSavedConversation(conv)`; Gate 1 showed that key never matches a stored id, so every undo would still have been audited `utility`. Test: the engine row uses production-shaped keys (`hybrid:c1`, `utility:c1`, null).
+
+### MC-11921 — #1919: The build is two removed conditions plus the audit mode, 2026-12-14
+
+- Tag: build record. Date: 2026-12-14. Related: #1919, MC-11880.
+
+**Decision.** `advertisedFor.ts` and `utilityConversation.svelte.ts` lose their `mode === 'utility'` conditions in one commit, so the folder and the advertised set still flip together. Hybrid runs without a workspace resolve no folder. No `en.ts` key, locale or stored shape changes (MC-11882). Replies stay plain text (MC-11881); a Hybrid screen guard test pins it.
+
+### MC-11940 — #1919: PC rows H1 to H4 on a desktop build of PR #2058 all PASS, 2026-12-14
+
+- Tag: session verdict record. Date: 2026-12-14. Related: #1919, PR #2058, MC-11880 to MC-11882, MC-11920, `Agents/Findings-2026-12-14-hybrid-folder-pc-rows.md`.
+
+**Record.** On a Tauri release exe built from `claude/hybridfolder` head `30720c25b` (SHA-256 `FDB0F578...6C2D`), against the synthetic sandbox profile and a scratch folder, a Hybrid conversation with a persona preset read a file (reply shown as literal plain text), showed the diff card with "Undo available" for a write, wrote on Allow once, restored on Undo, wrote nothing on Deny, and refused `.env` reads and writes with the shared "is not allowed in this workspace" text. Not observed: the Hybrid audit row of an Undo, the larger Undo panel, a deny-rule control for H4, streaming. Details and disclosures in the findings file.
+
+### MC-11941 — #1919: Folder binding on the desktop needs the native picker; window messages to it were approved, 2026-12-14
+
+- Tag: maintainer approval (AskUserQuestion), scoped to this run. Date: 2026-12-14. Related: #1919, MC-10790.
+
+**Decision.** The maintainer allowed Win32 window messages (`WM_SETTEXT`, `BM_CLICK`) to the app's own folder-picker dialog for this run only, no mouse or keyboard input, no folder listing. It was the only OS-level input used; the page was driven through CDP.
+
+### MC-11910 — devphone2d: hidden streamed reply is applied with Reply notifications OFF; #2040 window-2 symptom not reproduced, 2026-12-14
+
+- Tag: session finding and decision, no maintainer question. Date: 2026-12-14. Related: #2040, #1867, MC-11850, `Agents/Findings-2026-12-14-devphone2d.md`, `Agents/Findings-2026-12-14-devphone2.md` P2.
+
+**Decision.** 20 of 20 valid reps (10 OFF, 10 ON; HOME and screen off) applied the hidden reply before the return and logged the page's `savePending` while hidden; the keep-alive foreground service ran in every rep, OFF included, and only the native notice depends on the setting. Window 2's single non-applied OFF rep is not reproduced and is recorded as unexplained (hypothesis, not shown: a marker-count artifact; counter-points in the findings: window 2's count was 4 against the 7 to 8 where the fall is seen, and its notification counts fell too). The #1867 known limit stands as stated; it is not shown to depend on the notifications setting. Longer hides, deep Doze, battery saver, restricted standby bucket and renderer freeze are untested.
+
+### MC-11911 — devphone2d: window reuses the window-2 APK; the lease controller's first grant (phone 1) was released unused; the maintainer chose to wait for phone 2, 2026-12-14
+
+- Tag: maintainer decision (AskUserQuestion, "Wait for phone 2"), build choice. Date: 2026-12-14. Related: MC-11850, #2046, #2050.
+
+**Decision.** `git diff 8ca3aeb8b origin/main` was empty for the Android native, `src/ts/android`, `src/ts/nativeReply` and hidden-reply save files, so the pinned window-2 APK (`f732a2cb...`) was reused with no build slot. The controller granted phone 1 (netscan's phone) first; it was released unused, and after the maintainer's answer a background poller took phone 2 only when `restorepmclear` released it clean. Lease `dp2d-n9b` held phone 2 across four dispatches and ended with `workflow-device-reset.mjs end` (baseline equal, released clean).
+
+### MC-11912 — devphone2d: the DOM marker count is not an applied signal; later hidden-reply rows read logcat and the screenshot, 2026-12-14
+
+- Tag: session decision (method). Date: 2026-12-14. Related: MC-11910, #2040.
+
+**Decision.** Counting `[mock-reply]` in the chat text fell back by one after the return in 12 of 20 reps and showed a delta of 0 in one rep whose reply was on screen. A hidden-reply row uses the `KeepAliveService` `Page notice savePending` line (device logcat), the CDP answer and a read screenshot after the return as the applied signals, and keeps the marker count only as a hint.
