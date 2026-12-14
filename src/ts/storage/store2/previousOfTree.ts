@@ -90,7 +90,7 @@ export function hydrateEntityDigests(previous: PreviousEncoding, entry: ShardEnt
 }
 
 /** The `register` of a hydration: gives the unit `previous` holds under the identity its digest, under the conditions of `hydrateEntityDigests`. */
-function digestHydrator(previous: PreviousEncoding, source: UnitSource): (identity: string, type: UnitType, ref: Ref) => void {
+export function digestHydrator(previous: PreviousEncoding, source: UnitSource): (identity: string, type: UnitType, ref: Ref) => void {
     return (identity, type, ref) => {
         const unit = previous.units.get(identity)
         if (unit === undefined || unit.digest !== undefined || unit.type !== type || unit.key !== keyOfRef(ref)

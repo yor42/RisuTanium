@@ -12,7 +12,8 @@ import type { Store2PeerHandler } from './saveLoop'
 import type { SaveEncoder, SaveEncoderOptions } from './saveEncoder'
 import { isStaticsNodeTracked } from '../dbWriteHook'
 import { staticsWriteGeneration } from '../staticsWriteSignal'
-import { createResidency } from './residency'
+import { existingRecordOf } from '../svelteStatePatch'
+import { createResidency, type Residency } from './residency'
 import { createFastForward } from './fastForward'
 import { registerResidency } from './residencyActive'
 import { residentModuleHandlesOf, residentSetOf } from './residencyPolicy'
@@ -143,6 +144,8 @@ export interface Store2DispatchDeps {
     markerOwnerProbe?: (kind: AppStoreKind) => MarkerOwnerProbe | null
     /** The statics write generation and tracking predicate of the page's encoder; the write hook's own by default (the tests' seam). */
     staticsWatch?: SaveEncoderOptions['staticsWatch']
+    /** The key object of a live chat for the encoder's carry memo; the state patch's record of the chat by default (the tests' seam). */
+    chatKeyOf?: SaveEncoderOptions['chatKeyOf']
     /** The build of the acknowledged encoding, in place of `previousOfTree` (the tests' seam). */
     previousCompute?: (tree: StoredTree) => PreviousEncoding
     /** The device-local flag of a tree whose acknowledged encoding failed to build; the page's `localStorage` by default (the tests' seam). */
@@ -410,6 +413,10 @@ export async function dispatchStore2Boot(env: Store2BootEnv, deps: Store2Dispatc
         // One context object serves the residency and the save loop, so the encoding a verdict is judged by is the one the
         // next pass compares with. The residency is registered before the loop is activated and before the database is
         // handed back, and neither the encoder, the lists nor the environment are replaced afterwards.
+        // The residency is created after the encoder and the fast-forward, which flush its deferred digests through this
+        // closure; until it exists there is nothing queued to flush.
+        let residency: Residency | null = null
+        const flushDigests = (u?: string): void => { residency?.flush(u) }
         const context: Store2SaveContext & { encoder: SaveEncoder } = {
             session,
             // Reading it builds the deferred encoding, as every member of the encoder does.
@@ -420,6 +427,8 @@ export async function dispatchStore2Boot(env: Store2BootEnv, deps: Store2Dispatc
             encoder: createDeferredSaveEncoder(deferred, {
                 lists, env: keyEnv,
                 staticsWatch: deps.staticsWatch ?? { signal: staticsWriteGeneration, tracked: isStaticsNodeTracked },
+                chatKeyOf: deps.chatKeyOf ?? existingRecordOf,
+                flushDigests,
             }),
             lists,
             env: keyEnv,
@@ -430,11 +439,12 @@ export async function dispatchStore2Boot(env: Store2BootEnv, deps: Store2Dispatc
             ...(session.kind === 'node'
                 ? {
                     lineage: { base: baselineOf(seed, manifestKey) },
-                    fastForward: createFastForward({ backend, kind: session.kind, lists, env: keyEnv }),
+                    fastForward: createFastForward({ backend, kind: session.kind, lists, env: keyEnv, flushDigests: () => flushDigests() }),
                 }
                 : {}),
         }
-        registerResidency(createResidency({ backend, context }))
+        residency = createResidency({ backend, context })
+        registerResidency(residency)
         setModuleLoader(loadModuleOf)
         activateStore2Save(context)
         setPageStorageMode({ kind: 'store2' })

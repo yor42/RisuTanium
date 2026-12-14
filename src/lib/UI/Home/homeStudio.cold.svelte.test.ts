@@ -811,6 +811,8 @@ describe('a store2 page (a residency is registered)', () => {
         readCharacter: async () => ({ status: 'error', error: new Error('unused') }),
         load: async () => ({ status: 'error', error: new Error('unused') }),
         hydrate: () => { },
+        installed: () => { },
+        flush: () => { },
         verdict: (target) => {
             harness.verdictCalls.push(String((target as { chaId?: unknown }).chaId))
             return 'clean'

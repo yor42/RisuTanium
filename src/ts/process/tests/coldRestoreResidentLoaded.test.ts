@@ -86,7 +86,7 @@ function storeUnit(value: unknown): void {
 function registerStore2Read(): void {
     const read = { status: 'ok', value: { character: full() }, entry: { u: KEY }, source: { get: () => undefined }, bytes: 1, droppedAlt: [] } as unknown as Extract<ResidencyRead, { status: 'ok' }>
     // The acknowledged entry is the one the read carries, so the stale-read guard finds the read current.
-    registerResidency({ readCharacter: async () => read, entryOf: () => read.entry, hydrate: () => {} } as unknown as Residency)
+    registerResidency({ readCharacter: async () => read, entryOf: () => read.entry, hydrate: () => {}, installed: () => {} } as unknown as Residency)
 }
 
 beforeEach(() => {

@@ -2,16 +2,17 @@ import type { JsonObject } from '../blockFrame'
 import type { character, groupChat } from '../database.svelte'
 import type { Store2Backend } from './backend/types'
 import {
-    assembleCharacter, assembleModule, characterMatchesAcknowledged, CodecAssembleError, IDENTITY, moduleHandles, moduleMatchesAcknowledged, overlayStub, payloadIsStored, storedPrintHolds, stubFromEntry,
+    assembleCharacter, assembleModule, characterMatchesAcknowledged, CodecAssembleError, coreBodyIsSplit, IDENTITY, moduleHandles, moduleMatchesAcknowledged, overlayStub, payloadIsStored, storedPrintHolds, stubFromEntry,
     type AcknowledgedVerdict, type ModuleVerdict, type PreviousEncoding, type UnitSource,
 } from './codec'
 import { payloadPrint, type StoredPayloadPrint } from './codec/payloadPrint'
-import { defaultKeyEnv, FRAME_HEADER_BYTES, keyOfRef, type ModuleEntry, type ShardEntry } from './format'
+import { defaultKeyEnv, FRAME_HEADER_BYTES, keyOfRef, readUnit, UNIT_TYPE, type ModuleEntry, type Ref, type ShardEntry, type UnitType } from './format'
 import { createLeafFallback } from './leafFallback'
 import { PreviousUnavailableError } from './deferredPrevious'
-import { checkedBytes, hydrateEntityDigests, hydrateModuleDigests } from './previousOfTree'
+import { checkedBytes, digestHydrator, hydrateEntityDigests, hydrateModuleDigests, registerEntityUnits } from './previousOfTree'
 import type { Store2SaveContext } from './saveActive'
 import type { SaveEncoder } from './saveEncoder'
+import { recordCaughtError } from '../../caughtErrors'
 import { readEntityBytes, readModuleBytes, type FlaggedLeaf } from './treeBytes'
 
 /**
@@ -82,6 +83,21 @@ export interface Residency {
      */
     hydrate(read: Extract<ResidencyRead, { status: 'ok' }>): void
     /**
+     * The step that follows the install of a character read by `readCharacter`: it queues the read's units for hydration
+     * (`flush` and the drain give them their digests; none is hashed here), then grants a view basis for its entity when
+     * the read provably is the decode of exactly the acknowledged entry's units (no alternative dropped, every unit's
+     * bytes read, an unsplit core, the entry still the acknowledged one; see `SaveEncoder.grantRestoreBasis`). It runs in
+     * the step that assigns the character, with no await before it, and never throws: a fault only withholds the grant,
+     * which costs a whole first pass and nothing else.
+     */
+    installed(read: Extract<ResidencyRead, { status: 'ok' }>): void
+    /**
+     * Gives every queued unit of entity `u` (every entity without `u`) its digest, synchronously, and releases it from the
+     * queue. Every reader that compares, reuses, carries or fast-forwards a character's units calls it first. It is
+     * idempotent and a no-op once the drain has finished. A fault propagates and leaves the entity queued.
+     */
+    flush(u?: string): void
+    /**
      * Whether the resident character `slot` is the acknowledged one: clean means every unit is the acknowledged unit and the
      * entry agrees outside `lastInteraction` and `trashTime`, which survive an unload only because `stubFor(slot)` carries them.
      * `unknown` for every character while a save attempt of unknown outcome is pending (`SaveEncoder.pendingKey`).
@@ -106,6 +122,27 @@ export interface ResidencyOptions {
      * environment from it and has no copies of its own, so a verdict is judged by the very encoding and lists the next pass uses.
      */
     context: Pick<Store2SaveContext, 'lists' | 'env'> & { encoder: SaveEncoder }
+    /** Runs one step of the digest drain later, off the current task; a task by default. The tests' seam. */
+    scheduleDrain?: (step: () => void) => void
+    /** The clock of the drain's step budget, in milliseconds. */
+    clock?: () => number
+    /** How long one drain step may hash before it yields (`DRAIN_STEP_MS` by default). */
+    drainStepMs?: number
+    /** The framed bytes the queue may hold before the oldest entity is flushed at once (`PENDING_DIGEST_BYTES` by default). */
+    pendingDigestBytes?: number
+}
+
+/** A drain step hashes for about this long before the rest waits for the next task. */
+const DRAIN_STEP_MS = 8
+/** The most framed bytes the digest queue holds: a new install that would pass it flushes the oldest entity first. */
+const PENDING_DIGEST_BYTES = 64 * 1024 * 1024
+
+/** The units of one installed entity that still await their digests. `next` is the first one not yet visited. */
+interface PendingDigests {
+    readonly source: UnitSource
+    readonly bytes: number
+    readonly units: readonly { identity: string, type: UnitType, ref: Ref }[]
+    next: number
 }
 
 export function createResidency(options: ResidencyOptions): Residency {
@@ -198,6 +235,166 @@ export function createResidency(options: ResidencyOptions): Residency {
         const previous = acknowledgedOrNull()
         if (previous !== null) {
             hydrateEntityDigests(previous, read.entry, read.source)
+        }
+    }
+
+    /** Whether every unit the entry names has its bytes in `source`; `readEntityBytes` reads `ok` only when each passed its check. */
+    function everyUnitRead(read: Extract<ResidencyRead, { status: 'ok' }>): boolean {
+        let complete = true
+        registerEntityUnits(read.entry, (_identity, _type, ref) => {
+            if (read.source.get(keyOfRef(ref)) === undefined) {
+                complete = false
+            }
+        })
+        return complete
+    }
+
+    /** Whether the core unit of the read parses as a current core whose body the entry alone can describe. */
+    function coreIsUnsplit(read: Extract<ResidencyRead, { status: 'ok' }>): boolean {
+        const bytes = checkedBytes(read.source, read.entry.core)
+        if (bytes === undefined) {
+            return false
+        }
+        const parsed = readUnit(bytes, UNIT_TYPE.characterCore)
+        return parsed.status === 'ok' && !coreBodyIsSplit(parsed.value.body as { f?: object, a?: readonly unknown[] })
+    }
+
+    // The entities installed since the drain last emptied the queue, oldest first (map order), by `u`. Each holds the read's
+    // bytes until its units have their digests, so `pendingBytes` is the memory the deferral costs.
+    const pending = new Map<string, PendingDigests>()
+    let pendingBytes = 0
+    let drainScheduled = false
+    const clock = options.clock ?? (() => performance.now())
+    const scheduleDrain = options.scheduleDrain ?? ((step: () => void) => { setTimeout(step, 0) })
+    const stepMs = options.drainStepMs ?? DRAIN_STEP_MS
+    const bytesCap = options.pendingDigestBytes ?? PENDING_DIGEST_BYTES
+
+    function release(u: string): void {
+        const held = pending.get(u)
+        if (held !== undefined) {
+            pendingBytes -= held.bytes
+            pending.delete(u)
+        }
+    }
+
+    /**
+     * Hydrates the queued units of `u` from where it stopped until `deadline` (every unit when null). The units are
+     * given their digests in place on the acknowledged encoding as it is now, so an acknowledgement that carried them
+     * or a fast-forward that replaced it is followed; a unit that moved is left as it is. The entity is released when
+     * all its units were visited, or when there is no acknowledged encoding to hydrate.
+     */
+    function hydratePending(u: string, deadline: number | null): void {
+        const held = pending.get(u)
+        if (held === undefined) {
+            return
+        }
+        const previous = acknowledgedOrNull()
+        if (previous !== null) {
+            const hydrator = digestHydrator(previous, held.source)
+            while (held.next < held.units.length) {
+                const unit = held.units[held.next]
+                hydrator(unit.identity, unit.type, unit.ref)
+                held.next++
+                if (deadline !== null && clock() >= deadline) {
+                    break
+                }
+            }
+            if (held.next < held.units.length) {
+                return
+            }
+        }
+        release(u)
+    }
+
+    function drainStep(): void {
+        drainScheduled = false
+        const deadline = clock() + stepMs
+        try {
+            for (const u of [...pending.keys()]) {
+                hydratePending(u, deadline)
+                if (clock() >= deadline) {
+                    break
+                }
+            }
+        } catch (error) {
+            // A fault of the hash leaves that entity's units without digests: the next pass rewrites them, which is safe.
+            recordCaughtError('residency.drain', error)
+            const first = pending.keys().next()
+            if (!first.done) {
+                release(first.value)
+            }
+        }
+        if (pending.size > 0) {
+            armDrain()
+        }
+    }
+
+    function armDrain(): void {
+        if (!drainScheduled) {
+            drainScheduled = true
+            scheduleDrain(drainStep)
+        }
+    }
+
+    function flush(u?: string): void {
+        if (pending.size === 0) {
+            return
+        }
+        for (const key of u === undefined ? [...pending.keys()] : [u]) {
+            hydratePending(key, null)
+        }
+    }
+
+    /** Queues the units of a read for hydration. An entity already queued under the same `u` is replaced: the new read is its newer install. */
+    function queueDigests(read: Extract<ResidencyRead, { status: 'ok' }>): void {
+        const u = read.entry.u
+        release(u)
+        while (pending.size > 0 && pendingBytes + read.bytes > bytesCap) {
+            const oldest = pending.keys().next().value as string
+            flush(oldest)
+            // Whatever the flush left of it is dropped, so the loop always shrinks the queue.
+            release(oldest)
+        }
+        const units: { identity: string, type: UnitType, ref: Ref }[] = []
+        registerEntityUnits(read.entry, (identity, type, ref) => { units.push({ identity, type, ref }) })
+        pending.set(u, { source: read.source, bytes: read.bytes, units, next: 0 })
+        pendingBytes += read.bytes
+        armDrain()
+    }
+
+    /** The queued entities a `chaId` names in the acknowledged encoding (a shared id names every occurrence). */
+    function flushOf(chaId: string): void {
+        if (pending.size === 0) {
+            return
+        }
+        const previous = acknowledgedOrNull()
+        if (previous === null) {
+            return
+        }
+        for (let occurrence = 0; ; occurrence++) {
+            const u = previous.entities.get(`${chaId}#${occurrence}`)
+            if (u === undefined) {
+                return
+            }
+            flush(u)
+        }
+    }
+
+    function installed(read: Extract<ResidencyRead, { status: 'ok' }>): void {
+        try {
+            queueDigests(read)
+        } catch (error) {
+            // Nothing is queued, so give the units their digests now: a unit left undigested is only ever rewritten, never wrongly kept.
+            recordCaughtError('residency.queue', error)
+            hydrate(read)
+        }
+        try {
+            if (read.droppedAlt.length > 0 || !everyUnitRead(read)) {
+                return
+            }
+            encoder.grantRestoreBasis?.(read.entry.u, read.entry, coreIsUnsplit(read))
+        } catch {
+            // No grant: the character's first pass encodes it whole, as it did before a restore could grant.
         }
     }
 
@@ -309,11 +506,18 @@ export function createResidency(options: ResidencyOptions): Residency {
             return read
         },
         hydrate,
+        installed,
+        flush,
         // A save attempt whose outcome is unknown may have landed with newer units than the acknowledged encoding holds, so
         // the acknowledged encoding is not yet what a stub made from it would be carried against: no character is judged then.
         verdict(slot) {
             try {
-                return encoder.pendingKey === null ? characterMatchesAcknowledged(slot, { env, lists, previous: encoder.acknowledged() }) : 'unknown'
+                if (encoder.pendingKey !== null) {
+                    return 'unknown'
+                }
+                // A unit without its digest answers `unknown`, so the character's queued units are hydrated before it is judged.
+                flushOf(String((slot as { chaId?: unknown }).chaId ?? ''))
+                return characterMatchesAcknowledged(slot, { env, lists, previous: encoder.acknowledged() })
             } catch (error) {
                 if (error instanceof PreviousUnavailableError) {
                     return 'unknown'

@@ -85,6 +85,12 @@ export interface FastForwardOptions {
     apply?: (steps: readonly Step[]) => ApplyResult | AppliedJournal
     /** Tests only: replaces the fresh encode of a live character, which the detection and the oracle use. */
     freshEntry?: typeof freshEntry
+    /**
+     * Gives every unit of the acknowledged encoding its digest (the residency's `flush`). It runs first in each attempt of
+     * the retry loop, before `advancePrevious` copies the units: a copy made before it would carry the missing digests
+     * into the encoding the fast-forward adopts. A throw parks the run as any prepare fault does.
+     */
+    flushDigests?: () => void
 }
 
 /** How many times one run fetches the units its decisions need after the first reading of the tree. */
@@ -271,6 +277,7 @@ export function createFastForward(options: FastForwardOptions): FastForward {
         let prepared: Prepared
         for (let reads = 0; ; reads++) {
             try {
+                options.flushDigests?.()
                 next = advancePrevious(old, tree)
                 prepared = prepareFastForward({
                     db, old, target: tree, next, host, replyOwners, env: options.env, lists: options.lists, fresh: options.freshEntry,

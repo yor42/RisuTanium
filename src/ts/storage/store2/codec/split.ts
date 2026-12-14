@@ -462,9 +462,18 @@ export function normalizeCharacterNarrowed(slot: Slot, position: number, input: 
     }
 }
 
-function narrowedRead(slot: Slot, position: number, input: NarrowedInput): NormalizedCharacter | null {
-    const where = `characters[${position}]`
-    if (typeof slot !== 'object' || slot === null || Array.isArray(slot) || isBoxed(slot) || hasToJson(slot) || isColdStub(slot)) {
+/** Whether a narrowed read refuses `slot` outright: not a plain object, boxed, with a `toJSON`, or a cold stub. */
+function slotRefusedByNarrowedRead(slot: Slot): boolean {
+    return typeof slot !== 'object' || slot === null || Array.isArray(slot) || isBoxed(slot) || hasToJson(slot) || isColdStub(slot)
+}
+
+/**
+ * The core half of the narrowed read: the character id and the owner, which is every non-`chats` field as plain JSON
+ * minus the derived and volatile ones. A slot the narrowed read refuses answers null, as `readChatListOf` does, so
+ * neither half reads from a slot the other would refuse.
+ */
+export function readCoreOf(slot: Slot): { chaId: string, owner: JsonObject } | null {
+    if (slotRefusedByNarrowedRead(slot)) {
         return null
     }
     const chaId = String((slot as { chaId?: unknown }).chaId ?? '')
@@ -478,8 +487,28 @@ function narrowedRead(slot: Slot, position: number, input: NarrowedInput): Norma
             }
         }
     }
-    const owner = omitFields(core, [...DERIVED_COLD_FIELDS, ...VOLATILE_CHARACTER_FIELDS])
-    const chats: unknown = record.chats
+    return { chaId, owner: omitFields(core, [...DERIVED_COLD_FIELDS, ...VOLATILE_CHARACTER_FIELDS]) }
+}
+
+/** The chats list of a narrowed read, in one synchronous stretch: each chat object, its id stub, its handle and its carry key. */
+export interface ChatListRead {
+    readonly live: object[]
+    readonly stubs: JsonObject[]
+    readonly cids: string[]
+    readonly keys: (object | undefined)[]
+}
+
+/**
+ * The chats half of the narrowed read. It refuses the same slots `readCoreOf` refuses (so a caller that reads only this
+ * half never reads the chats of a slot the narrowed read would refuse) and a chats list that is not a real array
+ * with no `toJSON`, no holes and only plain-object chats with a string or absent `id`. The handles are computed over
+ * every chat's id.
+ */
+export function readChatListOf(slot: Slot, keyOf: (chat: object) => object | undefined): ChatListRead | null {
+    if (slotRefusedByNarrowedRead(slot)) {
+        return null
+    }
+    const chats: unknown = (slot as unknown as Record<string, unknown>).chats
     if (!Array.isArray(chats) || hasToJson(chats)) {
         return null
     }
@@ -506,15 +535,34 @@ function narrowedRead(slot: Slot, position: number, input: NarrowedInput): Norma
         }
     }
     const used = new Set<string>()
+    const cids: string[] = []
+    const keys: (object | undefined)[] = []
+    for (let index = 0; index < live.length; index++) {
+        cids.push(chatHandle(stubs[index], index, used, idCounts).cid)
+        keys.push(keyOf(live[index]))
+    }
+    return { live, stubs, cids, keys }
+}
+
+function narrowedRead(slot: Slot, position: number, input: NarrowedInput): NormalizedCharacter | null {
+    const where = `characters[${position}]`
+    const read = readCoreOf(slot)
+    if (read === null) {
+        return null
+    }
+    const { chaId, owner } = read
+    const list = readChatListOf(slot, chat => input.carry.keyOf(chat))
+    if (list === null) {
+        return null
+    }
+    const { live, stubs, cids, keys } = list
     const chatObjects: JsonObject[] = []
     const split: SplitChat[] = []
     const assembled: JsonObject[] = []
     const carried = new Map<number, CarriedChat>()
-    const keys: (object | undefined)[] = []
     for (let index = 0; index < live.length; index++) {
-        const { cid } = chatHandle(stubs[index], index, used, idCounts)
-        const key = input.carry.keyOf(live[index])
-        keys.push(key)
+        const cid = cids[index]
+        const key = keys[index]
         const kept = key !== undefined && !input.mustRead(live[index], key) ? carriedChatOf(key, cid, input) : null
         if (kept !== null) {
             carried.set(index, kept)
@@ -619,16 +667,31 @@ export async function emitCharacterYielding(
     return pause === undefined ? runSteps(steps) : runStepsYielding(steps, pause, waits)
 }
 
+/** What `coreSideSteps` leaves for the entry and the chats: the moved fields, the units it put, and the per-chat inlay terms when the list was derived from terms. */
+interface CoreSide {
+    readonly moved: JsonObject
+    readonly core: EncodedUnit
+    readonly lore: EncodedUnit | null
+    readonly scripts: EncodedUnit | null
+    readonly al: ListRef
+    readonly il: ListRef | null
+    readonly terms: InlayTerm[] | null
+}
+
+/** What `coreHeadSteps` puts: the moved fields and the units of the core, the lore, the scripts and the asset list. */
+export interface CoreHead {
+    readonly moved: JsonObject
+    readonly core: EncodedUnit
+    readonly lore: EncodedUnit | null
+    readonly scripts: EncodedUnit | null
+    readonly al: ListRef
+}
+
 /**
- * The emit as stages: it yields before each stage after the first (the core, the lore, the scripts, the asset list's
- * derive and its put, the inlay list's derive and its put, and each chat), so a driver can hand control back between
- * them; none after the last. The statements and their order are the synchronous emit's, so a driver that resumes
- * straight through makes the same calls on the encoder. After the first step nothing reads the live slot: the entry
- * fields come from `live`.
+ * The first stages of `coreSideSteps`: the core, the lore, the scripts and the asset list, with the yields between
+ * them. The asset list reads no chat, so `listOwner` may hold an empty chats list. `u` is the entity id the caller minted.
  */
-export function* characterSteps(normalized: NormalizedCharacter, encoder: Encoder, live: EntryLiveFields): Steps<ShardEntry> {
-    const { chaId, owner, chatObjects, split, listOwner } = normalized
-    const u = encoder.mintU(chaId)
+export function* coreHeadSteps(owner: JsonObject, listOwner: JsonObject, encoder: Encoder, u: string): Steps<CoreHead> {
     const { rest, moved, absent } = splitMovedFields(characterCoreFields(owner))
     const coreBody: CharacterCoreBody = { v: 1, f: rest }
     if (absent.length > 0) {
@@ -653,6 +716,17 @@ export function* characterSteps(normalized: NormalizedCharacter, encoder: Encode
     const assets = lists.characterAssets(listOwner)
     yield
     const al = encoder.putAssetList(`${IDENTITY.alChar}${u}`, assets)
+    return { moved, core, lore, scripts, al }
+}
+
+/**
+ * The stages of `characterSteps` before the chats: the core, the lore, the scripts, the asset list and the inlay list,
+ * with the yields between them. `u` is the entity id the caller minted.
+ */
+function* coreSideSteps(normalized: NormalizedCharacter, encoder: Encoder, u: string): Steps<CoreSide> {
+    const { owner, split, listOwner } = normalized
+    const { moved, core, lore, scripts, al } = yield* coreHeadSteps(owner, listOwner, encoder, u)
+    const lists: ListDerivation = encoder.options.lists
     yield
     // With a carry memo and a derivation that offers terms, the list is the union of the core's term and each chat's term
     // (equal to the derivation over the whole owner), so the terms of the chats read here are remembered for a later carry.
@@ -689,6 +763,65 @@ export function* characterSteps(normalized: NormalizedCharacter, encoder: Encode
         yield
         il = encoder.putInlayList(`${IDENTITY.ilChar}${u}`, inlays)
     }
+    return { moved, core, lore, scripts, al, il, terms }
+}
+
+/** One live chat read for a sliced verdict: its split and the assembled chat the inlay term is taken over. */
+export interface ChatMemberRead {
+    readonly one: SplitChat
+    readonly assembled: JsonObject
+}
+
+/**
+ * Reads one live chat the way the whole read does (plain JSON, the pointer refusal, the split and the assembly), in one
+ * synchronous stretch. `index` is the chat's position in the character's list. Throws what the whole read throws.
+ */
+export function readChatMember(chat: object, chaId: string, index: number): ChatMemberRead {
+    const where = `characters[0].chats[${index}]`
+    const plain = toPlainJson(chat)
+    if (!isJsonObject(plain)) {
+        throw new CodecInputError(`${where} is not an object.`)
+    }
+    assertChatNotPointer(plain, chaId, index)
+    const one = splitChat(plain, where)
+    return { one, assembled: assembleChat(one.core, one.chunks, where, one.alt) }
+}
+
+/** The puts of one chat that is read, not carried: its core, chunks and alternatives, and the entry that names them. */
+export function chatUnitsOf(one: SplitChat, cid: string, u: string, encoder: Encoder): ChatEntry {
+    const coreUnit = encoder.put(`${IDENTITY.chat}${u}:${cid}:core`, UNIT_TYPE.chatCore, one.core)
+    const chunks = one.chunks.map((chunk, k) => {
+        const family = `${IDENTITY.chat}${u}:${cid}:chunk:`
+        const strings = chunkMessageJson(chunk)
+        // The messages' strings were written by the split that built this chunk; the array is `[` + strings + `]`.
+        const prewritten = strings === undefined ? undefined : new Map<object, string>([[chunk.msgs, '[' + strings.join(',') + ']']])
+        const unit = encoder.putReusing(`${family}${k}`, UNIT_TYPE.chatChunk, chunk, family, prewritten)
+        return chunkRefTuple(unit.ref, chunk.msgs.length)
+    })
+    const entry: ChatEntry = { cid, core: refTuple(coreUnit.ref), chunks }
+    if (one.alt.length > 0) {
+        encoder.chatAlt = true
+        entry.alt = one.alt.map((unitBody, k) => {
+            const unit = encoder.put(`${IDENTITY.chat}${u}:${cid}:alt:${k}`, UNIT_TYPE.chatAlt, unitBody)
+            return chunkRefTuple(unit.ref, unitBody.recs.length)
+        })
+    }
+    return entry
+}
+
+/**
+ * The emit as stages: it yields before each stage after the first (the core, the lore, the scripts, the asset list's
+ * derive and its put, the inlay list's derive and its put, and each chat), so a driver can hand control back between
+ * them; none after the last. The statements and their order are the synchronous emit's, so a driver that resumes
+ * straight through makes the same calls on the encoder. After the first step nothing reads the live slot: the entry
+ * fields come from `live`.
+ */
+export function* characterSteps(normalized: NormalizedCharacter, encoder: Encoder, live: EntryLiveFields): Steps<ShardEntry> {
+    const { chaId, owner, chatObjects, split } = normalized
+    const u = encoder.mintU(chaId)
+    const { moved, core, lore, scripts, al, il, terms } = yield* coreSideSteps(normalized, encoder, u)
+    const carry = encoder.options.chatCarry
+    const carriedChats = normalized.carried
 
     const used = new Set<string>()
     const idCounts = new Map<string, number>()
@@ -715,27 +848,11 @@ export function* characterSteps(normalized: NormalizedCharacter, encoder: Encode
             chats.push(emitCarriedChat(kept, encoder))
             continue
         }
-        const coreUnit = encoder.put(`${IDENTITY.chat}${u}:${cid}:core`, UNIT_TYPE.chatCore, one.core)
-        const chunks = one.chunks.map((chunk, k) => {
-            const family = `${IDENTITY.chat}${u}:${cid}:chunk:`
-            const strings = chunkMessageJson(chunk)
-            // The messages' strings were written by the split that built this chunk; the array is `[` + strings + `]`.
-            const prewritten = strings === undefined ? undefined : new Map<object, string>([[chunk.msgs, '[' + strings.join(',') + ']']])
-            const unit = encoder.putReusing(`${family}${k}`, UNIT_TYPE.chatChunk, chunk, family, prewritten)
-            return chunkRefTuple(unit.ref, chunk.msgs.length)
-        })
-        const entry: ChatEntry = { cid, core: refTuple(coreUnit.ref), chunks }
-        if (one.alt.length > 0) {
-            encoder.chatAlt = true
-            entry.alt = one.alt.map((unitBody, k) => {
-                const unit = encoder.put(`${IDENTITY.chat}${u}:${cid}:alt:${k}`, UNIT_TYPE.chatAlt, unitBody)
-                return chunkRefTuple(unit.ref, unitBody.recs.length)
-            })
-        }
+        const entry = chatUnitsOf(one, cid, u, encoder)
         chats.push(entry)
         if (carriedChats !== undefined) {
             const base = `${IDENTITY.chat}${u}:${cid}:`
-            encoder.narrowedIdentities.push(`${base}core`, ...chunks.map((_, k) => `${base}chunk:${k}`), ...(entry.alt ?? []).map((_, k) => `${base}alt:${k}`))
+            encoder.narrowedIdentities.push(`${base}core`, ...entry.chunks.map((_, k) => `${base}chunk:${k}`), ...(entry.alt ?? []).map((_, k) => `${base}alt:${k}`))
         }
         const key = normalized.chatKeys?.[index]
         if (carry !== undefined && terms !== null && key !== undefined) {

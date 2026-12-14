@@ -7,7 +7,7 @@ import { isBusy } from '../../process/memory/busyActions'
 import { MEASURE } from '../../process/memory/measureFlag'
 import { netHeldNow, noteNetHeldTick, noteNetPassTick } from '../measureExportHold'
 import { isModuleStub } from '../moduleStub'
-import { isColdStub, ModuleSetUnsavableError, SharedChaIdStubError, StubRefusedError, toPlainJson, type NarrowSpec, type SkippedItem } from './codec'
+import { isColdStub, ModuleSetUnsavableError, SharedChaIdStubError, StubRefusedError, toPlainJson, type AcknowledgedVerdict, type NarrowSpec, type SkippedItem } from './codec'
 import { isUsableCharacterId } from '../characterIds'
 import { carryCovered, chatCovered, narrowRun, ready, runOf, setCovers, type RunCover } from '../treeCover'
 import { namesManifest, type AbandonResult, type CommitResult, type Committer } from './commit'
@@ -20,9 +20,9 @@ import { PreviousUnavailableError } from './deferredPrevious'
 import type { Store2SaveContext } from './saveActive'
 import { createSaveEncoder, type NetScan, type SavePassRequest, type SavePlan } from './saveEncoder'
 import {
-    beginSavePre, noteCoverState, noteLiveCheck, noteNetSlotBegin, noteNetSlotEnd, noteNetSlotMs, noteNetSlotPart, noteNetSlotPassMs, noteSavePre, noteSignalAck,
+    beginSavePre, noteCoverState, noteLiveCheck, noteNetSlice, noteNetSlotBegin, noteNetSlotEnd, noteNetSlotMs, noteNetSlotPart, noteNetSlotPassMs, noteSavePre, noteSignalAck,
     noteSignalAdopted, noteSignalKept, noteSignalPassStart, noteSignalResidents, noteSignalSkipped, noteSignalSlotClock, noteSignalUnchanged,
-    noteSignalVerdict, noteStickyCarried, peekSaveMarks, type CoverState,
+    noteSignalVerdict, noteStickyCarried, peekSaveMarks, type CoverState, type NetSlotReason,
 } from './savePassMeter'
 import { startYieldGaps, type YieldGapRecorder } from './saveYieldMeter'
 import { tooLargeLabel } from './tooLargeLabel'
@@ -736,7 +736,11 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
         return Promise.reject(new Store2CommitRefusedError('no-committer', 'The session has no committer.'))
     }
     const committer: Committer = sessionCommitter
-    const encoder = context.encoder ?? createSaveEncoder({ previous: context.previous, lists: context.lists, env: context.env })
+    const portKeyOf = port.chatKeyOf
+    const encoder = context.encoder ?? createSaveEncoder({
+        previous: context.previous, lists: context.lists, env: context.env,
+        ...(portKeyOf === undefined ? {} : { chatKeyOf: (chat: object) => port.chatKeyOf?.(chat) }),
+    })
     const netMs = context.idleNet === null ? null : (context.idleNet?.intervalMs ?? IDLE_NET_INTERVAL_MS)
     const moduleMs = context.idleNet?.moduleIntervalMs ?? IDLE_NET_MODULE_INTERVAL_MS
     const backstopMs = context.idleNet?.backstopMs ?? NET_VERDICT_BACKSTOP_MS
@@ -862,6 +866,14 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
     let scanRan = false
     /** A sweep owes one net slot now, whatever `lastNetAt` says. */
     let sweepSlotOwed = false
+    /**
+     * A hide or Back sweep owes every resident one whole verdict: the next scan turns it into `wholeOwed`, the residents
+     * whose next turn runs the whole verdict even if their character is sliced, and each turn removes its own id.
+     */
+    let wholeOwedAll = false
+    let wholeOwed: Set<string> | null = null
+    /** The round-robin position among the open sweeps a spare slot serves; never the rotation's `netIndex`. */
+    let sweepIndex = 0
     /** A sweep owes a module-scope tick: every slot takes module scope until one ends saved or not flushed. */
     let moduleSweepOwed = false
     /** Consecutive cut ticks; above zero a redo is owed, and the next net slot is a full tick. */
@@ -2538,6 +2550,99 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
     type NetDecision = { kind: 'none' } | { kind: 'full', reason: 'modules' | 'other' } | { kind: 'character', chaId: string }
 
     /**
+     * The pause a verdict waits with between the stages of its emit, on the budget the passes use: a stage reached less than
+     * the budget after the last wait does not yield, and a hidden page never does (a frozen page would hold the slot). The
+     * budget clock is the port's, as for the pre-verdict yield's re-checks.
+     */
+    function verdictPause(): () => Promise<void> {
+        const budgetPause = createYieldBudget({
+            now: () => port.now(),
+            yieldFn: () => (port.yieldNow !== undefined ? port.yieldNow() : yieldToEventLoop()),
+            skip: () => port.yieldImmediately?.() === true,
+        }).maybeYield
+        return MEASURE
+            ? async (): Promise<void> => {
+                const waitStartedAt = performance.now()
+                try {
+                    await budgetPause()
+                } finally {
+                    netVerdictWaitedMs += performance.now() - waitStartedAt
+                }
+            }
+            : budgetPause
+    }
+
+    /**
+     * A slot that would judge nothing (the quiet gate held its scan, `afterGate`, or its resident's verdict was skipped or
+     * is spent) serves the next open sweep instead: one slice of a sliced character, never opening a sweep, and touching no
+     * clock a turn owns (`lastScanAt`, `netIndex`, another resident's clean clock). It writes `lastActivityAt` in exactly
+     * two cases: the served character is held for a reply, or its answer is `dirty` or `unknown`, which also names it for
+     * the net pass. A certified sweep sets the served character's own clean clock. `endReason` is how the slot ends when it
+     * serves nothing or only a clean slice.
+     */
+    async function spareSlot(db: Database, afterGate: boolean, endReason: NetSlotReason): Promise<NetDecision> {
+        const endNone = (reason: NetSlotReason): NetDecision => {
+            if (MEASURE) {
+                noteNetSlotEnd(reason)
+            }
+            return { kind: 'none' }
+        }
+        const open = encoder.openSweeps?.(port.now(), backstopMs) ?? []
+        if (open.length === 0 || encoder.sliceVerdictOf === undefined) {
+            return endNone(endReason)
+        }
+        const chaId = open[sweepIndex % open.length]
+        sweepIndex = (sweepIndex + 1) % Math.max(open.length, 1)
+        if (afterGate) {
+            // The pre-verdict yield and its re-checks, as for a turn.
+            if (port.yieldImmediately?.() !== true) {
+                await (port.yieldNow !== undefined ? port.yieldNow() : yieldToEventLoop())
+            }
+            if (port.isDue()) {
+                return endNone('dueAfterYield')
+            }
+            if (port.getDatabase() !== db) {
+                return endNone('dbChanged')
+            }
+        }
+        if (unsavable.has(chaId)) {
+            return endNone(endReason)
+        }
+        if (heldForReply(chaId)) {
+            lastActivityAt = port.now()
+            return endNone(endReason)
+        }
+        const slot = (db.characters as Array<character | groupChat | null>).find(
+            (candidate): candidate is character | groupChat => typeof candidate === 'object' && candidate !== null && !isColdStub(candidate)
+                && String((candidate as { chaId?: unknown }).chaId ?? '') === chaId)
+        if (slot === undefined) {
+            encoder.closeSweeps?.()
+            return endNone(endReason)
+        }
+        const answered = await encoder.sliceVerdictOf(slot, verdictPause(), { at: port.now(), windowMs: backstopMs, continueOnly: true })
+        if (port.getDatabase() !== db) {
+            return endNone('dbChanged')
+        }
+        if (!answered.served) {
+            return endNone(endReason)
+        }
+        if (MEASURE) {
+            noteNetSlice('spareServed')
+        }
+        if (answered.verdict === 'clean') {
+            if (answered.cleanSince !== null) {
+                cleanVerdictAt.set(chaId, answered.cleanSince)
+            }
+            return endNone(endReason)
+        }
+        lastActivityAt = port.now()
+        if (MEASURE) {
+            noteNetSlotEnd(answered.verdict === 'dirty' ? 'verdictDirty' : 'verdictUnknown', answered.verdict)
+        }
+        return { kind: 'character', chaId }
+    }
+
+    /**
      * Decides one idle-net slot without planning. Order matters: the checks a full pass would answer by loading, writing
      * or refusing come before any verdict, because a verdict reads only the acknowledged encoding of one character.
      * The peer is read here, never through `checkPeer`: a failed read must not leave `peerSignal` set, and the full tick
@@ -2627,10 +2732,8 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
             : null
         const backedOff = quietNow !== null
         if (quietNow !== null && gateNow - lastScanAt >= 0 && gateNow - lastScanAt < quietNow.intervalMs) {
-            if (MEASURE) {
-                noteNetSlotEnd('scanBackedOff')
-            }
-            return { kind: 'none' }
+            // The quiet gate holds the scan, so this slot would judge nothing: an open sweep may use it.
+            return spareSlot(db, true, 'scanBackedOff')
         }
         lastScanAt = gateNow
         scanRan = true
@@ -2677,6 +2780,10 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
         // Before any early return: a slot that ends here with no resident left must still release the shadow of a character
         // that was put back. Its own lap, so the sub-parts still sum to `checksMs`.
         const residentSet = new Set(residents)
+        if (wholeOwedAll) {
+            wholeOwedAll = false
+            wholeOwed = new Set(residents)
+        }
         encoder.pruneShadows(residentSet)
         for (const clockId of cleanVerdictAt.keys()) {
             if (!residentSet.has(clockId)) {
@@ -2791,31 +2898,39 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
                 cleanVerdictAt.set(chaId, cleanAt)
                 if (MEASURE) {
                     noteSignalSkipped(chaId)
-                    noteNetSlotEnd('verdictSkipped')
                 }
-                return { kind: 'none' }
+                // The turn's verdict is skipped, so an open sweep may use the slot.
+                return spareSlot(db, false, 'verdictSkipped')
             }
         }
-        const verdictStartedAt = MEASURE ? performance.now() : 0
-        // The verdict waits between the stages of its emit, on the budget the passes use: a stage reached less than the
-        // budget after the last wait does not yield, and a hidden page never does (a frozen page would hold the slot).
-        // The budget clock is the port's, as for the pre-verdict yield's re-checks.
-        const budgetPause = createYieldBudget({
-            now: () => port.now(),
-            yieldFn: () => (port.yieldNow !== undefined ? port.yieldNow() : yieldToEventLoop()),
-            skip: () => port.yieldImmediately?.() === true,
-        }).maybeYield
-        const pause = MEASURE
-            ? async (): Promise<void> => {
-                const waitStartedAt = performance.now()
-                try {
-                    await budgetPause()
-                } finally {
-                    netVerdictWaitedMs += performance.now() - waitStartedAt
-                }
+        // A hidden page and a turn owed after a hide or Back judge the whole character, as every turn did before slicing.
+        const turnOwed = wholeOwed !== null && wholeOwed.delete(chaId)
+        const hiddenNow = port.pageHidden?.() ?? false
+        const ruled = encoder.sliceStatus?.(chaId, port.now(), backstopMs) ?? 'whole'
+        const status = hiddenNow || turnOwed ? 'whole' : ruled
+        if (MEASURE && ruled !== 'whole' && status === 'whole') {
+            noteNetSlice(hiddenNow ? 'wholeHidden' : 'wholeOwed')
+        }
+        if (status === 'spent') {
+            // The sweep has read this window's bytes: the turn judges nothing, and the slot serves another open sweep.
+            if (cleanAt !== undefined) {
+                cleanVerdictAt.set(chaId, cleanAt)
             }
-            : budgetPause
-        const verdict = await encoder.verdictOfYielding(slot, pause)
+            return spareSlot(db, false, 'verdictSkipped')
+        }
+        const verdictStartedAt = MEASURE ? performance.now() : 0
+        const pause = verdictPause()
+        let verdict: AcknowledgedVerdict
+        // The instant a clean answer is dated: now for a whole verdict, the sweep's start for a certified one, none for a partial one.
+        let cleanSince: number | 'now' | null = null
+        if (status === 'slice' && encoder.sliceVerdictOf !== undefined) {
+            const answered = await encoder.sliceVerdictOf(slot, pause, { at: port.now(), windowMs: backstopMs })
+            verdict = answered.verdict
+            cleanSince = answered.cleanSince
+        } else {
+            verdict = await encoder.verdictOfYielding(slot, pause)
+            cleanSince = 'now'
+        }
         // A different database object appeared while the verdict waited: it judged a database this slot did not scan, so
         // it neither passes nor starts a clean clock. `isDue` is not asked again: a verdict answered for the instant it
         // read is still true, a dirty one's pass covers a change no mark names, and the marked pass follows this slot.
@@ -2825,8 +2940,8 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
             }
             return { kind: 'none' }
         }
-        if (verdict === 'clean') {
-            cleanVerdictAt.set(chaId, port.now())
+        if (verdict === 'clean' && cleanSince !== null) {
+            cleanVerdictAt.set(chaId, cleanSince === 'now' ? port.now() : cleanSince)
         }
         if (MEASURE) {
             const verdictDoneAt = performance.now()
@@ -2937,6 +3052,9 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
             }
             if (port.takeNetSweep?.() === true) {
                 cleanVerdictAt.clear()
+                // No sweep that was open before the hide or Back can certify afterwards, and each resident owes a whole verdict.
+                encoder.closeSweeps?.()
+                wholeOwedAll = true
                 lastActivityAt = port.now()
                 if (quiet !== null) {
                     sweepSlotOwed = true

@@ -3,7 +3,7 @@ import type { Database, character, groupChat } from '../../database.svelte'
 import { characterCreator, stubDescription, stubTags } from '../../../process/coldCharacter'
 import {
     encodeUnit, KEY_ALPHABET, keyOfTail, refOfFrame, tailOfKey, UNIT_TYPE,
-    type KeyEnv, type Manifest, type Ref, type Shard, type ShardEntry, type UnitType,
+    type ChatEntry, type InlayList, type KeyEnv, type ListRef, type Manifest, type Ref, type Shard, type ShardEntry, type UnitType,
 } from '../format'
 import type { BuildContext, BuiltCommit, KeyMint } from '../commit'
 import { ENTRY_MOVED_FIELDS } from './bodies'
@@ -11,15 +11,16 @@ import { manifestStateEquals } from './manifest'
 import { defineOwn, sameJsonValue } from './normalize'
 import { isUnchanged, unitDigest, UnitNotReusedError, UnitSink, type UnitKeyKind } from './reuse'
 import {
-    characterSteps, checkDatabase, chatKeysOf, emitCharacter, emitCharacterYielding, encodeCharacter, encodeFront, encodeModuleSetYielding, Encoder, entryLiveFieldsOf, finishTree, IDENTITY,
-    isSkippableFault, movable, normalizeCharacter, normalizeCharacterFromPlain, normalizeCharacterNarrowed, type EntryLiveFields, type ModuleSet, type NormalizedCharacter,
+    characterSteps, checkDatabase, chatKeysOf, chatUnitsOf, coreHeadSteps, emitCharacter, emitCharacterYielding, encodeCharacter, encodeFront, encodeModuleSetYielding, Encoder, entryLiveFieldsOf, finishTree, IDENTITY,
+    isSkippableFault, movable, normalizeCharacter, normalizeCharacterFromPlain, normalizeCharacterNarrowed,
+    type ChatMemberRead, type EntryLiveFields, type ModuleSet, type NormalizedCharacter,
 } from './split'
 import { runSteps, type Steps, type StepWaits } from './steps'
-import { noteShardDigest } from './shard'
+import { noteShardDigest, refTuple } from './shard'
 import { isColdStub } from './stub'
 import {
     CodecError, CodecInputError, isWrittenUnit, SharedChaIdStubError, StubRefusedError, type ChatCarry, type ContentIndex, type EncodedTree,
-    type EncodedUnit, type EncodeOptions, type ListDerivation, type PreviousEncoding, type PreviousObjects, type ReusableUnit,
+    type EncodedUnit, type EncodeOptions, type InlayTerm, type ListDerivation, type PreviousEncoding, type PreviousObjects, type ReusableUnit,
     type SkippedItem, type SplitRecorder, type WrittenUnit,
 } from './types'
 import { MEASURE } from '../../../process/memory/measureFlag'
@@ -480,6 +481,8 @@ interface ScopedParts {
     basis: Set<string>
     /** The entity ids of the non-stub characters this pass carried unchanged: a basis they held stays valid. */
     kept: string[]
+    /** The entry each encoded character was emitted as, by entity id, with the keys of the placeholder mint; a carried, viewed or skipped character has none. */
+    emitted: ReadonlyMap<string, ShardEntry>
 }
 
 /** An encoder that notes, per identity, whether a character core body it was given is split (`coreBodyIsSplit`). */
@@ -623,6 +626,7 @@ async function encodeScopedParts(db: Database, options: EncodeOptions, scope: En
     const viewed: string[] = []
     const basis = new Set<string>()
     const kept: string[] = []
+    const emittedEntries = new Map<string, ShardEntry>()
     for (let position = 0; position < characters.length; position++) {
         const slot = characters[position]
         if (typeof slot !== 'object' || slot === null) {
@@ -653,6 +657,7 @@ async function encodeScopedParts(db: Database, options: EncodeOptions, scope: En
         // A shared id is never carried: which previous entry belongs to which holder cannot be told from the id.
         const named = !stub && (scope.characters === 'all' || scope.characters.has(chaId) || ambiguous.has(chaId) || viewing)
         if (named) {
+            options.ensureDigests?.(chaId)
             const normalizeStarted = readClock(split)
             let normalized: NormalizedCharacter | null = null
             const narrowSpec = scope.narrow?.specs.get(chaId)
@@ -708,6 +713,7 @@ async function encodeScopedParts(db: Database, options: EncodeOptions, scope: En
             }
             const emitted = await emitCharacterYielding(normalized, encoder, live, scope.yield, waits)
             entries.push(emitted)
+            emittedEntries.set(emitted.u, emitted)
             if (encoder.takeUnsplitCore(emitted.u)) {
                 basis.add(emitted.u)
             }
@@ -743,7 +749,7 @@ async function encodeScopedParts(db: Database, options: EncodeOptions, scope: En
     }
     return {
         tree, parents: encoder.parents, skipped, encoded, listed, owners: carriedOwners, modules: encoder.carriedModuleNames, skippedItems: encoder.skippedItems,
-        viewed, basis, kept,
+        viewed, basis, kept, emitted: emittedEntries,
     }
 }
 
@@ -964,6 +970,13 @@ export interface ScopedPlan {
      * from the tree of the attempt that committed: the tree of a failed or abandoned attempt names keys never written.
      */
     finalize(context: BuildContext): EncodedTree
+    /**
+     * The entry this pass emitted for the entity `u`, under the keys of the placeholder mint: a unit this pass reused keeps
+     * its previous Ref and a new unit has a placeholder one. Undefined for a character the pass did not encode (carried,
+     * written from its view entry, or skipped). Fields this build does not know are not in it: the shard carry adds them
+     * later.
+     */
+    entryOf(u: string): ShardEntry | undefined
 }
 
 /**
@@ -975,7 +988,7 @@ export interface ScopedPlan {
  * is ignored: the plan owns the keys.
  */
 export async function planScopedEncode(db: Database, options: EncodeOptions, scope: EncodeScope): Promise<ScopedPlan> {
-    const { tree, parents, skipped, encoded, listed, owners, modules, skippedItems, viewed, basis, kept } = await encodeScopedParts(db, { ...options, keys: placeholderMint() }, scope)
+    const { tree, parents, skipped, encoded, listed, owners, modules, skippedItems, viewed, basis, kept, emitted } = await encodeScopedParts(db, { ...options, keys: placeholderMint() }, scope)
     const split = MEASURE ? scope.split : undefined
     const tailStarted = readClock(split)
     const newUnits = tree.units.filter(unit => !unit.reused).length
@@ -1003,6 +1016,7 @@ export async function planScopedEncode(db: Database, options: EncodeOptions, sco
         modulesEncoded: scope.modules,
         written,
         finalize: context => rekey(tree, parents, context),
+        entryOf: u => emitted.get(u),
     }
 }
 
@@ -1122,6 +1136,11 @@ export interface VerdictOptions {
     lists: ListDerivation
     /** The latest acknowledged encoding, never an older one. */
     previous: PreviousEncoding
+    /**
+     * Only `acknowledgedPlainSteps` reads it: with it the reuse-only emit writes a memo entry for every chat it frames
+     * before the first unit that is not the acknowledged one, keyed by the live chat's key object taken in the read's own stretch.
+     */
+    chatCarry?: ChatCarry
 }
 
 /**
@@ -1261,7 +1280,7 @@ function identitiesOf(entry: ShardEntry): string[] {
  * Which moved entry fields `sameKnownFields` leaves out: `all` compares them, `body` leaves out `chatPage` and
  * `firstMsgIndex`, and `content` leaves out `chatPage` only (the view state of the open chat).
  */
-type KnownFieldsMode = 'all' | 'body' | 'content'
+export type KnownFieldsMode = 'all' | 'body' | 'content'
 
 /** Whether two Refs agree on their first `known` fields; a field past them is one this build does not know. */
 function sameRefFields(a: readonly unknown[] | null, b: readonly unknown[] | null, known: number): boolean {
@@ -1283,23 +1302,40 @@ function sameRefFields(a: readonly unknown[] | null, b: readonly unknown[] | nul
  * carries and a pass rewrites from the live object; `dsp`, which every pass writes as `true`; and every field this
  * build does not know, which the shard carry copies forward and so never differs in what the next pass writes.
  */
-function sameKnownFields(fresh: ShardEntry, acknowledged: ShardEntry, mode: KnownFieldsMode = 'all'): boolean {
-    if (fresh.u !== acknowledged.u || fresh.type !== acknowledged.type || fresh.chaId !== acknowledged.chaId
+export function sameKnownFields(fresh: ShardEntry, acknowledged: ShardEntry, mode: KnownFieldsMode = 'all'): boolean {
+    if (!sameHeadFields(fresh, acknowledged, mode)) {
+        return false
+    }
+    return fresh.chats.every((chat, index) => sameChatFields(chat, acknowledged.chats[index]))
+}
+
+/** The part of `sameKnownFields` that is not a chat: the entity, the moved fields `mode` compares, the head Refs and the chat count. */
+function sameHeadFields(fresh: ShardEntry, acknowledged: ShardEntry, mode: KnownFieldsMode): boolean {
+    return !(fresh.u !== acknowledged.u || fresh.type !== acknowledged.type || fresh.chaId !== acknowledged.chaId
         || (mode === 'all' && (fresh.chatPage !== acknowledged.chatPage || fresh.firstMsgIndex !== acknowledged.firstMsgIndex))
         || (mode === 'content' && fresh.firstMsgIndex !== acknowledged.firstMsgIndex)
         || !sameRefFields(fresh.core, acknowledged.core, 3) || !sameRefFields(fresh.lore, acknowledged.lore, 3)
         || !sameRefFields(fresh.scripts, acknowledged.scripts, 3) || !sameRefFields(fresh.al, acknowledged.al, 4)
-        || !sameRefFields(fresh.il, acknowledged.il, 4) || fresh.chats.length !== acknowledged.chats.length) {
-        return false
-    }
-    return fresh.chats.every((chat, index) => {
-        const other = acknowledged.chats[index]
-        const alt = chat.alt ?? []
-        const otherAlt = other.alt ?? []
-        return chat.cid === other.cid && sameRefFields(chat.core, other.core, 3) && chat.chunks.length === other.chunks.length
-            && chat.chunks.every((chunk, k) => sameRefFields(chunk, other.chunks[k], 4))
-            && alt.length === otherAlt.length && alt.every((unit, k) => sameRefFields(unit, otherAlt[k], 4))
-    })
+        || !sameRefFields(fresh.il, acknowledged.il, 4) || fresh.chats.length !== acknowledged.chats.length)
+}
+
+/** The fields of an entry the core member of a sliced verdict judges: the moved view fields and the Refs of the core, the lore, the scripts and the asset list. */
+export type CoreSideFields = Pick<ShardEntry, 'chatPage' | 'firstMsgIndex' | 'core' | 'lore' | 'scripts' | 'al'>
+
+/** Whether `fresh` agrees with `acknowledged` on `CoreSideFields`, comparing each Ref on the fields this build knows. */
+export function sameCoreSideFields(fresh: CoreSideFields, acknowledged: ShardEntry): boolean {
+    return fresh.chatPage === acknowledged.chatPage && fresh.firstMsgIndex === acknowledged.firstMsgIndex
+        && sameRefFields(fresh.core, acknowledged.core, 3) && sameRefFields(fresh.lore, acknowledged.lore, 3)
+        && sameRefFields(fresh.scripts, acknowledged.scripts, 3) && sameRefFields(fresh.al, acknowledged.al, 4)
+}
+
+/** Whether two chat entries agree on the cid and on the known fields of the Refs of the chat's core, chunks and alternatives. */
+export function sameChatFields(chat: ChatEntry, other: ChatEntry): boolean {
+    const alt = chat.alt ?? []
+    const otherAlt = other.alt ?? []
+    return chat.cid === other.cid && sameRefFields(chat.core, other.core, 3) && chat.chunks.length === other.chunks.length
+        && chat.chunks.every((chunk, k) => sameRefFields(chunk, other.chunks[k], 4))
+        && alt.length === otherAlt.length && alt.every((unit, k) => sameRefFields(unit, otherAlt[k], 4))
 }
 
 /**
@@ -1448,6 +1484,129 @@ export function acknowledgedBytesOf(previous: PreviousEncoding, entry: ShardEntr
 }
 
 /**
+ * The framed bytes each member of a sliced verdict's ring reads, as the acknowledged encoding holds them: the core side
+ * first (core, lore, scripts and asset list; the inlay list is derived from the members' terms and is not a member), then
+ * each chat in entry order (its core, chunks and alternatives).
+ */
+export function sliceSizesOf(previous: PreviousEncoding, entry: ShardEntry): number[] {
+    const bytesOf = (identity: string): number => previous.units.get(identity)?.ref[1] ?? 0
+    const head = [`${IDENTITY.char}${entry.u}:core`, `${IDENTITY.alChar}${entry.u}`]
+    if (entry.lore !== null) {
+        head.push(`${IDENTITY.char}${entry.u}:lore`)
+    }
+    if (entry.scripts !== null) {
+        head.push(`${IDENTITY.char}${entry.u}:scripts`)
+    }
+    const sizes: number[] = [head.reduce((sum, identity) => sum + bytesOf(identity), 0)]
+    for (const chat of entry.chats) {
+        const base = `${IDENTITY.chat}${entry.u}:${chat.cid}:`
+        let bytes = bytesOf(`${base}core`)
+        chat.chunks.forEach((_, k) => { bytes += bytesOf(`${base}chunk:${k}`) })
+        chat.alt?.forEach((_, k) => { bytes += bytesOf(`${base}alt:${k}`) })
+        sizes.push(bytes)
+    }
+    return sizes
+}
+
+/** The encode options of one member of a sliced verdict: a reuse-only emit over the acknowledged encoding, with no carry memo. */
+function sliceEncodeOptions(options: VerdictOptions): EncodeOptions {
+    return { env: options.env, lists: options.lists, seq: 0, createdAt: 0, previous: options.previous }
+}
+
+/** What the core member reads of a live character: its id and every non-`chats` field as plain JSON minus the derived and volatile ones. */
+export interface SliceCoreRead {
+    readonly chaId: string
+    readonly owner: JsonObject
+}
+
+/** What judging the core member found: whether every unit and field it covers is the acknowledged one, and the core's inlay term when it is. */
+export interface SliceCoreResult {
+    readonly clean: boolean
+    readonly term: InlayTerm | null
+}
+
+/**
+ * The core member of a sliced verdict: the core, lore, scripts and asset list of a read character through a reuse-only
+ * emit, and the moved view fields, against the acknowledged entry. A unit that is not the acknowledged one answers not
+ * clean. Anything else the emit throws reaches the caller, which answers with the whole verdict.
+ */
+export function* sliceCoreSteps(read: SliceCoreRead, base: VerdictBase, options: VerdictOptions): Steps<SliceCoreResult> {
+    const encoder = new ReuseOnlyEncoder(sliceEncodeOptions(options), options.previous)
+    const u = encoder.mintU(base.chaId)
+    const listOwner: JsonObject = { ...read.owner, chats: [] }
+    try {
+        const { moved, core, lore, scripts, al } = yield* coreHeadSteps(read.owner, listOwner, encoder, u)
+        const fresh: CoreSideFields = {
+            chatPage: typeof moved.chatPage === 'number' ? moved.chatPage : 0,
+            firstMsgIndex: typeof moved.firstMsgIndex === 'number' ? moved.firstMsgIndex : 0,
+            core: refTuple(core.ref),
+            lore: lore === null ? null : refTuple(lore.ref),
+            scripts: scripts === null ? null : refTuple(scripts.ref),
+            al,
+        }
+        if (u !== base.acknowledged.u || !sameCoreSideFields(fresh, base.acknowledged)) {
+            return { clean: false, term: null }
+        }
+        const termOf = options.lists.characterInlayTerm
+        return { clean: true, term: termOf === undefined ? null : termOf.call(options.lists, listOwner) }
+    } catch (error) {
+        if (error instanceof UnitNotReusedError) {
+            return { clean: false, term: null }
+        }
+        throw error
+    }
+}
+
+/** What judging one chat member found: whether its units and entry are the acknowledged ones, the entry it emitted, and its inlay term when it is clean. */
+export interface SliceChatResult {
+    readonly clean: boolean
+    readonly entry: ChatEntry | null
+    readonly term: InlayTerm | null
+}
+
+/**
+ * One chat member of a sliced verdict: the chat's units through a reuse-only emit, compared with the acknowledged entry of
+ * the chat at `index`. A unit that is not the acknowledged one answers not clean. Anything else the emit throws reaches the
+ * caller, which answers with the whole verdict.
+ */
+export function sliceChatCheck(member: ChatMemberRead, cid: string, index: number, base: VerdictBase, options: VerdictOptions): SliceChatResult {
+    const encoder = new ReuseOnlyEncoder(sliceEncodeOptions(options), options.previous)
+    const u = encoder.mintU(base.chaId)
+    try {
+        const entry = chatUnitsOf(member.one, cid, u, encoder)
+        const held = base.acknowledged.chats[index]
+        if (u !== base.acknowledged.u || held === undefined || !sameChatFields(entry, held)) {
+            return { clean: false, entry, term: null }
+        }
+        const termOf = options.lists.characterInlayTerm
+        return { clean: true, entry, term: termOf === undefined ? null : termOf.call(options.lists, member.assembled) }
+    } catch (error) {
+        if (error instanceof UnitNotReusedError) {
+            return { clean: false, entry: null, term: null }
+        }
+        throw error
+    }
+}
+
+/**
+ * The close of a sweep: whether the inlay list derived from the members' terms is the acknowledged one. A list the
+ * acknowledged encoding does not hold, or holds as another unit, is not. Anything but a reuse failure reaches the caller.
+ */
+export function sliceInlaysClean(inlays: InlayList | null, base: VerdictBase, options: VerdictOptions): boolean {
+    const encoder = new ReuseOnlyEncoder(sliceEncodeOptions(options), options.previous)
+    const u = encoder.mintU(base.chaId)
+    try {
+        const il = inlays === null ? null : encoder.putInlayList(`${IDENTITY.ilChar}${u}`, inlays)
+        return u === base.acknowledged.u && sameRefFields(il, base.acknowledged.il, 4)
+    } catch (error) {
+        if (error instanceof UnitNotReusedError) {
+            return false
+        }
+        throw error
+    }
+}
+
+/**
  * `characterMatchesAcknowledged` over a character whose plain JSON the caller already read (`plainObject(slot, ...)`)
  * and whose prologue it already passed (`verdictBaseOf`). It never writes into `plain`. The entry fields that do not
  * come from the plain tree (`type`, `characters`, the tags and the creator) are read from the live `slot` when this
@@ -1466,7 +1625,7 @@ export function characterMatchesAcknowledgedPlain(slot: Slot, plain: JsonObject,
 export function* acknowledgedPlainSteps(slot: Slot, plain: JsonObject, base: VerdictBase, options: VerdictOptions, live: EntryLiveFields): Steps<AcknowledgedVerdict> {
     let normalized: NormalizedCharacter
     try {
-        normalized = normalizeCharacterFromPlain(slot, base.chaId, plain, 0)
+        normalized = withChatKeys(normalizeCharacterFromPlain(slot, base.chaId, plain, 0), slot, options.chatCarry)
     } catch {
         return 'unknown'
     }
@@ -1487,7 +1646,9 @@ function* verdictStepsOfNormalized(
     normalized: NormalizedCharacter, base: VerdictBase, options: VerdictOptions, live: EntryLiveFields, mode: KnownFieldsMode = 'all',
 ): Steps<AcknowledgedVerdict> {
     const { previous } = options
-    const encodeOptions: EncodeOptions = { env: options.env, lists: options.lists, seq: 0, createdAt: 0, previous }
+    const encodeOptions: EncodeOptions = {
+        env: options.env, lists: options.lists, seq: 0, createdAt: 0, previous, ...(options.chatCarry === undefined ? {} : { chatCarry: options.chatCarry }),
+    }
     try {
         const fresh = yield* characterSteps(normalized, new ReuseOnlyEncoder(encodeOptions, previous), live)
         return sameKnownFields(fresh, base.acknowledged, mode) ? 'clean' : 'dirty'

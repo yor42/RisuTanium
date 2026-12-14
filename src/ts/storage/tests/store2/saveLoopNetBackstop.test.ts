@@ -12,14 +12,16 @@ vi.mock('src/ts/process/memory/measureFlag', () => ({
 import type { CommitRequest, CommitResult, Committer } from '../../store2/commit'
 import type { Store2Read } from '../../store2/backend/types'
 import { stubFromEntry } from '../../store2/codec'
-import { createSaveEncoder, type SaveEncoder, type SavePassRequest } from '../../store2/saveEncoder'
+import { createSaveEncoder, type SaveEncoder, type SaveEncoderOptions, type SavePassRequest } from '../../store2/saveEncoder'
 import { startSavePass, type NetSlotReason, type SavePassMeterHandle } from '../../store2/savePassMeter'
 import { runStore2SaveLoop, type Store2LoopPort, type UnsavableCharacter } from '../../store2/saveLoop'
 import type { Database } from '../../database.svelte'
 import type { toSaveType } from '../../risuSave'
 import { until } from '../saveLoopWorld'
 import { peerCommit, startStore2, type Store2Kit } from '../store2SaveKit'
-import { buildSmall } from './codecFixtures'
+import { createListDerivation } from '../../store2/lists/derive'
+import type { ListDerivation } from '../../store2/codec'
+import { buildSmall, chat, message, mulberry32, profileWithChats, prosePool } from './codecFixtures'
 
 /**
  * CHORE-205 time-only net backstop: the idle net keeps its rotation exactly, and at a resident's
@@ -42,6 +44,7 @@ interface Slot {
     requests: SavePassRequest[]
     reason: NetSlotReason | null
     chaId: string | null
+    slices: SliceCall[]
 }
 
 interface World {
@@ -53,9 +56,12 @@ interface World {
     start: number
     requests: SavePassRequest[]
     verdicts: string[]
+    slices: SliceCall[]
     counted: { reads: number, sweeps: number, begun: number, yields: number }
     state: { due: boolean, dirty: boolean }
     flags: { hidden: boolean, sweep: boolean }
+    /** The characters a reply is streaming into, as the port's `replyOwners` reports them. */
+    owners: Set<string>
     mode: { verdict: VerdictMode }
     commitFault: { on: boolean }
     /** The next base read throws once: the idle net's own read, so the slot's guard catches it. */
@@ -81,6 +87,20 @@ interface StartOptions {
     realPort?: boolean
     /** The base cadence with no idle back-off, for a test that pins a rule the back-off supersedes. */
     quiet?: null
+    /** Options of the encoder the loop runs over; the sliced-verdict tests make a small character stand for a large one with them. */
+    encoder?: Partial<SaveEncoderOptions>
+    /** The list derivation of the store and the encoder; absent, the fixtures' fake, which cannot slice (it has no inlay terms). */
+    lists?: ListDerivation
+}
+
+/** One call of the encoder's `sliceVerdictOf`, as the loop made it. */
+interface SliceCall {
+    chaId: string
+    at: number
+    continueOnly: boolean
+    verdict: string
+    cleanSince: number | null
+    served: boolean
 }
 
 const worlds: World[] = []
@@ -140,6 +160,7 @@ function pause(ms: number): Promise<void> {
 async function startWorld(db: Database, options: StartOptions = {}): Promise<World> {
     const kit = await startStore2({
         db,
+        ...(options.lists === undefined ? {} : { lists: options.lists }),
         idleNet: {
             intervalMs: 1,
             moduleIntervalMs: options.moduleIntervalMs ?? 1_000_000_000,
@@ -147,14 +168,23 @@ async function startWorld(db: Database, options: StartOptions = {}): Promise<Wor
             ...(options.quiet === null ? { quiet: null } : {}),
         },
     })
-    const inner = createSaveEncoder({ previous: kit.context.previous, lists: kit.context.lists, env: kit.context.env })
+    const inner = createSaveEncoder({ previous: kit.context.previous, lists: kit.context.lists, env: kit.context.env, ...(options.encoder ?? {}) })
     const requests: SavePassRequest[] = []
     const verdicts: string[] = []
+    const slices: SliceCall[] = []
     const mode: World['mode'] = { verdict: 'real' }
     const encoder: SaveEncoder = Object.create(inner) as SaveEncoder
     encoder.plan = async (planDb, request) => {
         requests.push(request)
         return inner.plan(planDb, request)
+    }
+    encoder.sliceVerdictOf = async (slot, pause, how) => {
+        const answered = await inner.sliceVerdictOf!(slot, pause, how)
+        slices.push({
+            chaId: String((slot as { chaId?: unknown }).chaId), at: how.at, continueOnly: how.continueOnly === true,
+            verdict: answered.verdict, cleanSince: answered.cleanSince, served: answered.served,
+        })
+        return answered
     }
     encoder.verdictOfYielding = async (slot, pause) => {
         verdicts.push(String((slot as { chaId?: unknown }).chaId))
@@ -200,8 +230,9 @@ async function startWorld(db: Database, options: StartOptions = {}): Promise<Wor
     const onYield: World['onYield'] = { action: null }
     const onSweep: World['onSweep'] = { action: null }
     const holder = { db }
+    const owners = new Set<string>()
     const world: World = {
-        kit, holder, encoder: inner, tracker, clock, start: clock.now, requests, verdicts, counted, state, flags, mode, commitFault, readFault, onYield, onSweep,
+        kit, holder, encoder: inner, tracker, clock, start: clock.now, requests, verdicts, slices, counted, state, flags, owners, mode, commitFault, readFault, onYield, onSweep,
         failures: [],
         unsavableCalls: [],
         crashed: [],
@@ -210,6 +241,7 @@ async function startWorld(db: Database, options: StartOptions = {}): Promise<Wor
             const yields = counted.yields
             const judged = verdicts.length
             const planned = requests.length
+            const sliced = slices.length
             const records = meterOf().signalSlots().length
             clock.now = world.start + offset
             await until(() => counted.reads > reads, `the slot at +${offset} ms to read the base`, 4000)
@@ -225,6 +257,7 @@ async function startWorld(db: Database, options: StartOptions = {}): Promise<Wor
                 requests: requests.slice(planned),
                 reason: last?.reason ?? null,
                 chaId: last?.chaId ?? null,
+                slices: slices.slice(sliced),
             }
         },
         async markedPass(ids) {
@@ -311,6 +344,7 @@ async function startWorld(db: Database, options: StartOptions = {}): Promise<Wor
             onYield.action = null
             action?.()
         },
+        replyOwners: () => owners,
     }
     if (options.realPort !== false) {
         port.pageHidden = () => flags.hidden
@@ -826,3 +860,198 @@ describe('the port without the optional members is the base\'s', () => {
 const UNSAVABLE_JUDGED_BASE: Array<number | null> = [0, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5]
 // Base: the [slot number, attempts] pairs that `reportFailure` was called with, for 14 slots.
 const FAILING_PASS_BASE: Array<[number, number]> = [[1, 1], [4, 2], [7, 3], [10, 4], [13, 5]]
+
+// ---- sliced verdicts ----
+
+/**
+ * A character with `CHATS` long chats and `smalls` small residents behind it, on the loop's real encoder with a
+ * `shadowBudget` too small for the big character to hold a shadow (the whole verdict that follows marks it sliced) and a
+ * one-byte slice cap: each slot judges exactly one member of the ring (the core side, then each chat).
+ */
+const SLICE_CHATS = 6
+
+function slicedDb(smalls: number): Database {
+    const rng = mulberry32(41)
+    const pool = prosePool(rng, 20, 100, 300)
+    const chats = Array.from({ length: SLICE_CHATS }, (_, c) => chat(rng, c, Array.from({ length: 4 }, (_, m) => message(rng, pool, m, 200))))
+    const db = clone(profileWithChats(chats))
+    if (smalls > 0) {
+        const extra = clone(buildSmall(smalls))
+        chars(db).push(...chars(extra))
+        ;(db as unknown as { characterOrder: unknown[] }).characterOrder.push(...chars(extra).map(slot => slot.chaId))
+    }
+    return db
+}
+
+const SLICE_ENCODER: Partial<SaveEncoderOptions> = { chatKeyOf: one => one, verdictLimits: { sliceBytes: 1, shadowBudget: 1024 } }
+/** Members of the ring: the core side and each chat. */
+const RING = SLICE_CHATS + 1
+
+/** Runs own slots of the one resident from +31 s, 1 s apart, until one certifies; returns the slices they made. */
+async function certify(world: World, from = 31_000): Promise<SliceCall[]> {
+    const made: SliceCall[] = []
+    for (let k = 0; k < 3 * RING; k++) {
+        const slot = await world.slotAt(from + k * 1_000)
+        made.push(...slot.slices)
+        if (slot.slices.some(call => call.cleanSince !== null)) {
+            return made
+        }
+    }
+    throw new Error('The sweep did not certify.')
+}
+
+describe('S sliced verdicts through the loop', () => {
+    test('T-S2 a partial slice sets no clock, the next turn is not skipped, and a certified sweep dates the clock from its first slot', async () => {
+        const db = slicedDb(0)
+        const world = await startWorld(db, { quiet: null, encoder: SLICE_ENCODER, lists: createListDerivation() })
+        const id = idOf(db, 0)
+        const first = await world.slotAt(1_000)
+        expect(first.verdicts).toEqual([id])
+        expect(first.reason).toBe('verdictClean')
+        // The whole verdict's clock, then the skip it earns.
+        expect((await world.slotAt(2_000)).reason).toBe('verdictSkipped')
+        const opened = await world.slotAt(31_000)
+        expect(opened.verdicts).toEqual([])
+        expect(opened.slices).toHaveLength(1)
+        expect(opened.slices[0]).toMatchObject({ chaId: id, at: world.start + 31_000, continueOnly: false, verdict: 'clean', cleanSince: null })
+        const next = await world.slotAt(32_000)
+        expect(next.reason).not.toBe('verdictSkipped')
+        expect(next.slices).toHaveLength(1)
+        const rest = await certify(world, 33_000)
+        const closing = rest[rest.length - 1]
+        expect(closing.cleanSince).toBe(world.start + 31_000)
+        expect(1 + 1 + rest.length).toBe(RING)
+        // The certified clock skips the turns that follow, and no slot serves the closed sweep.
+        const atClose = world.slices.length
+        const skipped = await world.slotAt(33_000 + rest.length * 1_000)
+        expect(skipped.reason).toBe('verdictSkipped')
+        expect(skipped.slices).toEqual([])
+        expect(world.slices).toHaveLength(atClose)
+        expect(world.crashed).toEqual([])
+    })
+
+    test('T-S1 the turn after the whole verdict reads one member of the character, not every chat', async () => {
+        const db = slicedDb(0)
+        const world = await startWorld(db, { quiet: null, encoder: SLICE_ENCODER, lists: createListDerivation() })
+        await world.slotAt(1_000)
+        const chatReads = (chars(db)[0].chats as Entry[]).map(() => 0)
+        const core = { reads: 0 }
+        ;(chars(db)[0].chats as Entry[]).forEach((one, index) => {
+            const held = one.message
+            Object.defineProperty(one, 'message', { get() { chatReads[index]++; return held }, enumerable: true, configurable: true })
+        })
+        const record = chars(db)[0]
+        const desc = record.desc
+        Object.defineProperty(record, 'desc', { get() { core.reads++; return desc }, enumerable: true, configurable: true })
+        const opened = await world.slotAt(31_000)
+        expect(opened.reason).toBe('verdictClean')
+        // The first member of the ring is the core side: no chat is read at all, and the core side once.
+        expect(chatReads).toEqual([0, 0, 0, 0, 0, 0])
+        expect(core.reads).toBe(1)
+    })
+    test('T-L3 on an active page, the skipped turns of other residents serve the open sweep and leave the rotation alone', async () => {
+        const db = slicedDb(2)
+        const world = await startWorld(db, { quiet: null, encoder: SLICE_ENCODER, lists: createListDerivation() })
+        const [big, first, second] = [idOf(db, 0), idOf(db, 1), idOf(db, 2)]
+        expect((await world.slotAt(1_000)).verdicts).toEqual([big])
+        expect((await world.slotAt(2_000)).verdicts).toEqual([first])
+        expect((await world.slotAt(3_000)).verdicts).toEqual([second])
+        const opened = await world.slotAt(31_000)
+        expect(opened.slices.map(call => call.continueOnly)).toEqual([false])
+        // The others' clean clocks are younger than the backstop: their turns are skipped and each serves one member.
+        const spareOne = await world.slotAt(31_500)
+        expect(spareOne.reason).toBe('verdictSkipped')
+        expect(spareOne.verdicts).toEqual([])
+        expect(spareOne.slices.map(call => [call.chaId, call.continueOnly])).toEqual([[big, true]])
+        const spareTwo = await world.slotAt(32_000)
+        expect(spareTwo.verdicts).toEqual([])
+        expect(spareTwo.slices.map(call => [call.chaId, call.continueOnly])).toEqual([[big, true]])
+        // The rotation is where it was: the big character's own turn is next.
+        const own = await world.slotAt(33_000)
+        expect(own.slices.map(call => [call.chaId, call.continueOnly])).toEqual([[big, false]])
+        expect(world.crashed).toEqual([])
+    })
+
+    test('T-L7 a skipped turn whose open sweep belongs to a character held for a reply serves nothing and keeps the sweep open', async () => {
+        const db = slicedDb(2)
+        const world = await startWorld(db, { quiet: null, encoder: SLICE_ENCODER, lists: createListDerivation() })
+        const [big, first, second] = [idOf(db, 0), idOf(db, 1), idOf(db, 2)]
+        expect((await world.slotAt(1_000)).verdicts).toEqual([big])
+        expect((await world.slotAt(2_000)).verdicts).toEqual([first])
+        expect((await world.slotAt(3_000)).verdicts).toEqual([second])
+        expect((await world.slotAt(31_000)).slices.map(call => call.continueOnly)).toEqual([false])
+        world.owners.add(big)
+        const held = await world.slotAt(31_500)
+        expect(held.reason).toBe('verdictSkipped')
+        expect(held.slices).toEqual([])
+        expect(held.requests).toEqual([])
+        expect(world.encoder.openSweeps?.(world.clock.now, 30_000)).toEqual([big])
+        // Once the reply ends, the next skipped turn serves the sweep again.
+        world.owners.delete(big)
+        const released = await world.slotAt(32_000)
+        expect(released.slices.map(call => [call.chaId, call.continueOnly])).toEqual([[big, true]])
+        expect(world.crashed).toEqual([])
+    })
+
+    test('T-L4 a hidden page judges the whole character and closes the sweep', async () => {
+        const db = slicedDb(0)
+        const world = await startWorld(db, { quiet: null, encoder: SLICE_ENCODER, lists: createListDerivation() })
+        const id = idOf(db, 0)
+        await world.slotAt(1_000)
+        await world.slotAt(31_000)
+        expect(world.encoder.openSweeps?.(world.clock.now, 30_000)).toEqual([id])
+        world.flags.hidden = true
+        const hidden = await world.slotAt(32_000)
+        expect(hidden.verdicts).toEqual([id])
+        expect(hidden.slices).toEqual([])
+        expect(world.encoder.openSweeps?.(world.clock.now, 30_000)).toEqual([])
+    })
+
+    test('T-L5 a hide or Back sweep closes the open sweep and owes the character a whole verdict before any clock is set', async () => {
+        const db = slicedDb(0)
+        const world = await startWorld(db, { quiet: null, encoder: SLICE_ENCODER, lists: createListDerivation() })
+        const id = idOf(db, 0)
+        await world.slotAt(1_000)
+        await world.slotAt(31_000)
+        await world.slotAt(32_000)
+        // The sweep itself closes every open sweep, before any slot can serve one, not only the owed whole verdict.
+        const closed: number[] = []
+        const spied = world.kit.context.encoder
+        spied.closeSweeps = () => {
+            closed.push(world.encoder.openSweeps?.(world.clock.now, 30_000).length ?? -1)
+            world.encoder.closeSweeps?.()
+        }
+        world.flags.sweep = true
+        const owed = await world.slotAt(33_000)
+        expect(closed[0]).toBe(1)
+        expect(owed.verdicts).toEqual([id])
+        expect(owed.slices).toEqual([])
+        expect(world.encoder.openSweeps?.(world.clock.now, 30_000)).toEqual([])
+        // Once the whole verdict is done the character slices again, and the sweep that follows is a new one.
+        const later = await world.slotAt(64_000)
+        expect(later.slices).toHaveLength(1)
+        expect(later.slices[0].cleanSince).toBeNull()
+    })
+
+    test('T-S12 a persistent false dirty on a chat costs exactly one net pass, then whole verdicts only', async () => {
+        const db = slicedDb(0)
+        const id = idOf(db, 0)
+        const faulty = String((chars(db)[0].chats as Entry[])[4].id)
+        const world = await startWorld(db, { quiet: null, lists: createListDerivation(), encoder: { ...SLICE_ENCODER, verdictLimits: { sliceBytes: 1, shadowBudget: 1024, sliceFault: member => member === faulty } } })
+        const netPasses = (): number => world.requests.filter(request => request.net?.chaId === id).length
+        await world.slotAt(1_000)
+        let at = 31_000
+        // Slots until the net pass that the dirty slice caused has run.
+        for (let k = 0; k < 3 * RING && netPasses() === 0; k++, at += 1_000) {
+            await world.slotAt(at)
+        }
+        expect(netPasses()).toBe(1)
+        const sliceCalls = world.slices.length
+        for (let k = 0; k < 3 * RING; k++, at += 31_000) {
+            await world.slotAt(at)
+        }
+        expect(netPasses()).toBe(1)
+        expect(world.slices).toHaveLength(sliceCalls)
+        expect(world.verdicts.length).toBeGreaterThan(3)
+    })
+})
