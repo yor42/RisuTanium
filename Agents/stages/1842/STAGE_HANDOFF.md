@@ -26,3 +26,15 @@ Branch `claude/devphone2`, PR "Refs #1842, #1867, #1932" (docs only). Findings: 
 - #296: DV1/DV3 native post confirmed; DV2b (real mid-body drop) and hide-then-fail pass with one request and no retry.
 - #1932: leave flush isolated by the variant; V1 HOME, V2 HOME after Back, V3 screen off all kept the memo, the visible-force-stop control lost it: PASS.
 - Still open for #1842: W5, D6, #289 DV1 reconcile versus live, DV2/DV5/DV6, "Save as .txt", #296 DV5a/b/c/DV6/DV7. Lane A decides the closures and whether P1 to P3 are filed.
+
+## Third window (devphone2b, 2026-12-14)
+
+Branch `claude/devphone2b`, PR "Refs #1842, #349" (docs only). Findings: `Agents/Findings-2026-12-14-devphone2b.md`; decisions `Agents/mc/devphone2b.md` (MC-11780..11783); raw results `Agents/Findings-2026-12-14-devphone2b-run<id>-raw.md`.
+
+- Phone 2, the reused normal APK (origin/main `f22212f84` has the same app code as `8ca3aeb8b`) and one MEASURE + measure-feature APK; ended clean.
+- #289: DV1 reconcile path reached by `Page.reload` (new page places the reply once, one request), DV2 order terminal, marker (+0.29 s), record absent (+0.9 s), a kill after the apply (about 300 ms after terminal) loses and duplicates nothing, DV5 cold character gets the reply once, "Save as .txt" byte-equal through the guard-driven Save sheet. DV6 not run (policy).
+- D6: 7 OS flings, load always before 0 (min scrollTop 1,699); the 200 to 600 band was unreachable. W5: soft numbers recorded (N10000 janky 86% by gfxinfo, rAF median 16.7 ms).
+- devbatch: #1812 module open PASS, #1810 `.rtb` and `.bin` download PASS, R57 pack colours before the chat root PASS (soft), #296 DV2b notice text "Reply failed" / "Replied" read in the shade.
+- Plain HTTP: `0.0.0.0` and `[::ffff:127.0.0.1]` via `adb reverse` give a non-secure context; #1798 sealed export `aead worker=28 main=1`, restore `aead worker=81 main=2`, wrong password rejected: PASS. #1795 D3 sha256 note not observed (fixture may hold no asset of 64 KiB or more).
+- Not done: DV-s5h (counters 0/0/0 on a visible page), #1786 `side.iris` (no UI route for the old fixture), #276 DV11 notice (not reached), R10 struck (fixtures exist; devphone1 ran it), phone 1 left `needsReset` by my lease slip (MC-11783).
+- Next: lane A decides P4 to P7 (findings) and the #1842 closures.
