@@ -76,7 +76,7 @@
 {#key sorted}
 <div class="p-4 rounded-md border-darkborderc border mb-2 flex-wrap flex gap-2 w-full max-w-full min-w-0" bind:this={ele}>
     {#each DBState.db.personas as persona, i}
-        <button data-risu-idx={i} aria-label={persona.name || language.persona} aria-pressed={i === DBState.db.selectedPersona} onclick={() => {
+        <button data-risu-idx={i} aria-label={(i === DBState.db.selectedPersona ? DBState.db.username : persona.name) || language.persona} aria-pressed={i === DBState.db.selectedPersona} onclick={() => {
             changeUserPersona(i)
         }}>
             {#if persona.icon === ''}
@@ -158,7 +158,7 @@
                 }
                 const target = DBState.db.personas[DBState.db.selectedPersona]
                 const selectedAtClick = DBState.db.selectedPersona
-                const d = await alertConfirm(`${language.removeConfirm}${target.name}`)
+                const d = await alertConfirm(`${language.removeConfirm}${DBState.db.username || target.name}`)
                 if(d){
                     const targetIndex = DBState.db.personas.indexOf(target)
                     if(targetIndex === -1 || DBState.db.personas.length <= 1){

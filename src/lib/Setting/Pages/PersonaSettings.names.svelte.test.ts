@@ -75,7 +75,7 @@ const mountedInstances: unknown[] = []
 
 async function mountPage(): Promise<HTMLElement> {
     DBState.db = {
-        username: 'me',
+        username: 'one',
         userNote: '',
         personaPrompt: '',
         hotkeys: [],
@@ -148,6 +148,15 @@ describe('PersonaSettings accessible names and colours', () => {
         expect(tiles.map((t) => t.getAttribute('aria-pressed'))).toEqual(['true', 'false'])
         const icon = Array.from(root.querySelectorAll<HTMLElement>('button')).find((b) => controlName(b) === language.chooseIconImage)
         expect(icon).toBeDefined()
+    })
+
+    test('regression reproducer: the selected tile follows a rename made in the live name field', async () => {
+        const root = await mountPage()
+        DBState.db.username = 'renamed'
+        flushSync()
+        await tick()
+        const tiles = Array.from(root.querySelectorAll<HTMLElement>('[data-risu-idx]'))
+        expect(tiles.map(controlName)).toEqual(['renamed', 'two'])
     })
 
     test('regression reproducer: the persona tiles use scheme tokens instead of palette hovers', async () => {
