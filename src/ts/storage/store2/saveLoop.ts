@@ -2599,10 +2599,16 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
                 await (port.yieldNow !== undefined ? port.yieldNow() : yieldToEventLoop())
             }
             if (port.isDue()) {
-                return endNone('dueAfterYield')
+                if (MEASURE) {
+                    noteNetSlotEnd('dueAfterYield')
+                }
+                return { kind: 'none' }
             }
             if (port.getDatabase() !== db) {
-                return endNone('dbChanged')
+                if (MEASURE) {
+                    noteNetSlotEnd('dbChanged')
+                }
+                return { kind: 'none' }
             }
         }
         if (unsavable.has(chaId)) {
@@ -2621,7 +2627,10 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
         }
         const answered = await encoder.sliceVerdictOf(slot, verdictPause(), { at: port.now(), windowMs: backstopMs, continueOnly: true })
         if (port.getDatabase() !== db) {
-            return endNone('dbChanged')
+            if (MEASURE) {
+                noteNetSlotEnd('dbChanged')
+            }
+            return { kind: 'none' }
         }
         if (!answered.served) {
             return endNone(endReason)
