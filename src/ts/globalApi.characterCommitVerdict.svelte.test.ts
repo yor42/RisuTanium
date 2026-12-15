@@ -200,6 +200,12 @@ describe('characterCommitVerdict', () => {
             markCharacter: page.w.marks.markCharacterForSave,
             requestSaveNow: () => { requests += 1; page.w.api.requestSaveNow() },
         })
+        // The reply's character is the selected one, so every pass names it as the front and reports it skipped. An
+        // unselected character would be left out of a later pass (`absent`), and the waiter would make its one request.
+        const stores = await import('src/ts/stores.svelte')
+        stores.selectedCharID.set(1)
+        page.flush()
+        await settled(page.w)
 
         characters(page.db)[1].personality = unreadable()
         page.w.marks.markCharacterForSave(id)

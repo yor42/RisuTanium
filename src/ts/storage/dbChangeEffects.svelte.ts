@@ -550,7 +550,8 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
     // own generic `$state.snapshot(char[key])` read, and the per-chat child
     // for index `chatPage` has its `chatFields` child read that chat's `id` as
     // part of its own `Object.keys(chat)` snapshot. Kept separate so a `chatPage` change
-    // (switching the active chat) never rebuilds any message child.
+    // (switching the active chat) never rebuilds any message child. It also reports on the tracker what it fronts: the
+    // id, or `null` when no character is selected.
     let frontRanOnce = false
     // The previous run's tuple: a run that differs from it only in `chatPage`, or that follows a selection change, is a
     // view change; an identical tuple or any other difference is content.
@@ -561,6 +562,8 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
             const char = DBState?.db?.characters?.[selIdState]
             if (char) {
                 const chaId = char.chaId
+                // Reported for the snapshot trim: this effect fronts `chaId`.
+                opts.tracker.fronted = chaId
                 const chats = char.chats
                 const chatPage = char.chatPage
                 let evidence: SaveEvidence | 'none' = 'none'
@@ -586,6 +589,9 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
                         opts.tracker.chat.unshift([chaId, chatId])
                     }
                 }
+            } else {
+                // Nothing is selected: the trim may drop the sticky front. A throwing read above leaves the signal as it was.
+                opts.tracker.fronted = null
             }
         } catch (error) {
             reportLater(error)
