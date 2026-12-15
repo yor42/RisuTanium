@@ -873,8 +873,8 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
     }
 
     // Measurement builds only: the entity ids whose basis an acknowledged tainted plan dropped and that have not held one
-    // since. A replacement of the acknowledged encoding that was not an acknowledgement forgets them: its own reset is
-    // the cause of any later refusal.
+    // since. An adoption, a fast-forward or a pending attempt forgets them: its own reset is the cause of any later
+    // refusal. A later tainted plan does not, so a refusal inside it is still attributed to the earlier drop.
     const droppedByCommit = new Set<string>()
 
     // Measurement builds only: hasBasis, noting the first refusal of an id a tainted commit dropped.
@@ -1568,7 +1568,9 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
                     pending = built
                     resetShadows()
                     resetBasis()
-                    droppedByCommit.clear()
+                    if (MEASURE) {
+                        droppedByCommit.clear()
+                    }
                 },
                 get built() {
                     return built !== null
@@ -1583,7 +1585,9 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
             pending = null
             resetShadows()
             resetBasis()
-            droppedByCommit.clear()
+            if (MEASURE) {
+                droppedByCommit.clear()
+            }
             return true
         },
         fastForward(next) {
@@ -1595,7 +1599,9 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
             fastForwarded = true
             resetShadows()
             resetBasis()
-            droppedByCommit.clear()
+            if (MEASURE) {
+                droppedByCommit.clear()
+            }
         },
         get fastForwarded() {
             return fastForwarded
@@ -1613,7 +1619,9 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
                     return false
                 }
                 viewBasis.add(u)
-                droppedByCommit.delete(u)
+                if (MEASURE) {
+                    droppedByCommit.delete(u)
+                }
                 return true
             } catch {
                 return false

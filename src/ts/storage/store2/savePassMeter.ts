@@ -157,8 +157,9 @@ export interface BasisGiveBackTally {
 
 /**
  * The commits of tainted passes, cumulative since the page started or the last `reset()`. A tainted pass's reset takes
- * every view basis; its acknowledgement gives one back only to a character the pass encoded with an unsplit core. The rest
- * are dropped until that character is encoded whole again.
+ * every view basis; its acknowledgement gives one back to a character the pass encoded with an unsplit core (and keeps
+ * one a restore granted while the pass ran). Every other id the reset took is dropped: a carried resident, and also one
+ * encoded with a split core, skipped or no longer listed.
  */
 export interface BasisCommitDropTally {
     commits: number

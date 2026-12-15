@@ -122,7 +122,7 @@ describe('the tainted-commit basis drop counter', () => {
         expect(meterOf().basisCommitDrop()).toEqual({ commits: 1, taken: 2, reproved: 1, dropped: 1, denied: 0 })
     })
 
-    test('the first view-only read refused for a dropped basis counts once; the whole encode restores the basis', async () => {
+    test('a view-only read refused for a dropped basis counts; once the whole encode commits, the read is served again', async () => {
         const { a, b, view, commit } = await taintedCommit()
         expect((await view(a)).viewed).toEqual([a])
         const refused = await view(b)
@@ -139,6 +139,31 @@ describe('the tainted-commit basis drop counter', () => {
         const { b, view } = await taintedCommit()
         await view(b)
         expect(meterOf().basisCommitDrop()).toEqual({ commits: 0, taken: 0, reproved: 0, dropped: 0, denied: 0 })
+    })
+
+    test('a second refusal of the same id before any encode commits is not counted again', async () => {
+        const { b, view } = await taintedCommit()
+        expect((await view(b)).viewed).toEqual([])
+        expect((await view(b)).viewed).toEqual([])
+        expect(meterOf().basisCommitDrop().denied).toBe(1)
+    })
+
+    test('an id that regained its basis through a committed encode is no longer attributed to the drop', async () => {
+        const { encoder, db, b, commit } = await taintedCommit()
+        await commit(await encoder.plan(db, request({ marked: new Set([b]) })), 4)
+        const tainted = await encoder.plan(db, request({ viewOnly: new Set([b]), viewBasisReset: true }))
+        expect(tainted.viewed).toEqual([])
+        expect(meterOf().basisCommitDrop().denied).toBe(0)
+    })
+
+    test('a pending attempt forgets the dropped ids', async () => {
+        const { encoder, db, a, b, view } = await taintedCommit()
+        ;(db.characters[0] as { name: string }).name = 'renamed again'
+        const pendingPlan = await encoder.plan(db, request({ marked: new Set([a]) }))
+        await pendingPlan.commitRequest().build({ mint: createKeyMint(seededEnv(990), null).mint, seq: 4, now: NOW })
+        pendingPlan.keepAsPending()
+        expect((await view(b)).viewed).toEqual([])
+        expect(meterOf().basisCommitDrop().denied).toBe(0)
     })
 
     test('an unchanged tainted plan that settles records no commit', async () => {
