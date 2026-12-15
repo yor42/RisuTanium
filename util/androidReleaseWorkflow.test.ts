@@ -725,8 +725,7 @@ describe('D7: the header carries the publish checklist', () => {
       'Publish the draft by hand.',
       'releases/latest/download/latest-android.json follows the newest non-draft release: a',
       'later desktop-only release hides Android updates until an Android-on release is newest.',
-      'The first dispatch needs MQ5 answered',
-      'environment android-release created as SIGNING.md describes.',
+      'The first dispatch includes all channels (MQ5, MC-12190).',
     ]) {
       expect(body, needle).toContain(needle)
     }

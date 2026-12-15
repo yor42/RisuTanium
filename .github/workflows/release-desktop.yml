@@ -47,8 +47,7 @@ name: Desktop draft release
 #   5. Compare the size and version in latest-android.json with the downloaded file.
 #   6. Publish the draft by hand. releases/latest/download/latest-android.json follows the newest non-draft release: a
 #      later desktop-only release hides Android updates until an Android-on release is newest.
-#   7. The first dispatch needs MQ5 answered (are desktop updates, the Docker image and Android all wanted) and the
-#      environment android-release created as SIGNING.md describes. The environment desktop-release exists (MC-4951).
+#   7. The first dispatch includes all channels (MQ5, MC-12190).
 on:
   workflow_dispatch:
     inputs:
@@ -196,13 +195,14 @@ jobs:
           releaseBody: |
             ${{ inputs.releaseNotes }}
 
-            Desktop builds of RisuTanium. The installers are unsigned; the update files are signed with the fork's own key. No release of this fork has been announced yet.
+            Desktop and Android builds of RisuTanium. The Windows and macOS installers are unsigned; the update files and the Android APK are signed with the fork's own keys.
 
             - Windows: SmartScreen warns about an unknown publisher. Choose "More info", then "Run anyway".
             - macOS: the app is not signed or notarised. Right-click the app, choose Open, and confirm.
             - Linux: use the AppImage, deb or rpm for your architecture.
+            - Android: install the APK. A build signed with the earlier key cannot be updated in place: back up, uninstall it, install this APK and restore the backup.
 
-            Back up your data with Settings, Backup and Files before trying a build, and see the
+            Back up your data with Settings, Backup & Files before trying a build, and see the
             Migrating-from-upstream wiki page if you are coming from RisuAI.
           releaseDraft: true
           # Default true; stated because the updater depends on it. Each matrix job adds its
