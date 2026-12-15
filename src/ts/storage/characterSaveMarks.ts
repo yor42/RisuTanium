@@ -79,6 +79,25 @@ type SettingsFlag = 'botPreset' | 'modules' | 'loadouts' | 'plugins' | 'pluginCu
 const pendingFlags = new Set<SettingsFlag>()
 let everInstalled = false
 
+// The store2 loop's answer to "does the acknowledged encoding hold this chaId", asked when a tail placement is marked.
+// It must stay a synchronous, pure lookup: it runs inside the write hook's set trap.
+let heldChaIdProbe: ((chaId: string) => boolean) | null = null
+
+/** Sets (or, with `null`, clears) the probe `markDbWrite` asks about a tail placement; the save loop sets it at its start. */
+export function setHeldChaIdProbe(probe: ((chaId: string) => boolean) | null): void {
+    heldChaIdProbe = probe
+}
+
+/** True only on a definite "not held" answer; no installed marks, no probe or a probe that throws all answer false. */
+function unheldAtMark(id: string | number): boolean {
+    if (installed === null || heldChaIdProbe === null) return false
+    try {
+        return heldChaIdProbe(String(id)) === false
+    } catch {
+        return false
+    }
+}
+
 // The tracker flag a top-level `db` key sets. Every other key lives in the root block, which every pass encodes.
 const SETTINGS_FLAG_OF_KEY: Readonly<Record<string, SettingsFlag>> = {
     botPresets: 'botPreset',
@@ -95,7 +114,8 @@ const ALL_SETTINGS_FLAGS: readonly SettingsFlag[] = ['botPreset', 'modules', 'lo
  * - `owner`: a write under this character's unit; `view` when the write is a number into `chatPage` or `lastInteraction`
  *   of that one character record and nothing else owns it. `part` says which chats the write is under, when the hook
  *   could name them all; absent, every chat of the character may have changed.
- * - `placed`: a value was just put into the list as a new character; `id` is its `chaId`, which may be unusable.
+ * - `placed`: a value was just put into the list as a new character; `id` is its `chaId`, which may be unusable;
+ *   `tail` when the placement is at the last slot after the write.
  * - `setting`: a write under this top-level `db` key.
  * - `listShape`: the character list changed shape at key `prop` (a move, a truncation, a placement with no usable id).
  * - `listWhole`: the whole character list was replaced.
@@ -104,7 +124,7 @@ const ALL_SETTINGS_FLAGS: readonly SettingsFlag[] = ['botPreset', 'modules', 'lo
  */
 export type DbWriteMark =
     | { kind: 'owner', id: string | number, view?: true, part?: ChatPart }
-    | { kind: 'placed', id: unknown }
+    | { kind: 'placed', id: unknown, tail?: true }
     | { kind: 'setting', key: string }
     | { kind: 'listShape', prop: string }
     | { kind: 'listWhole' }
@@ -262,7 +282,9 @@ export function markDbWrite(mark: DbWriteMark): void {
     // can pin, and an owner or placed mark whose id the tracker refused names no judged slot.
     let kind: SaveMarkKind = 'content'
     // Only an owner mark of a view write carries view evidence. Every mark that says something other than "a character's
-    // own fields changed" (a placement, the list's shape, the root, the fallback, a refused id) taints the snapshot.
+    // own fields changed" (the list's shape, the root, the fallback, a refused id) taints the snapshot, and so does a
+    // placement, except a tail placement of an id the acknowledged encoding does not hold (`unheldAtMark`): it shifts no
+    // other occurrence and the id is read whole through its own content mark.
     let evidence: SaveEvidence = 'content'
     let taint = false
     switch (mark.kind) {
@@ -272,7 +294,7 @@ export function markDbWrite(mark: DbWriteMark): void {
                 id = mark.id
                 kind = 'judged'
                 if (mark.kind === 'owner' && mark.view === true) evidence = 'view'
-                else taint = mark.kind === 'placed'
+                else if (mark.kind === 'placed') taint = !(mark.tail === true && unheldAtMark(mark.id))
             } else {
                 taint = true
             }
@@ -358,4 +380,5 @@ export function resetCharacterSaveMarksForTest(): void {
     pendingFlags.clear()
     pendingTaint = false
     everInstalled = false
+    heldChaIdProbe = null
 }

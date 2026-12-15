@@ -316,7 +316,11 @@ function onWrite(kind: StateWriteKind, owner: object, prop: PropertyKey, value: 
             // A residency install puts a character the store already holds into its slot: the value is known (tagged
             // above) and nothing is marked or scheduled for the placement itself. The caller asks for the pass it needs.
             if (quietInstallDepth > 0 && object) return
-            sink(placed ? { kind: 'placed', id: placedId } : { kind: 'listShape', prop: String(prop) })
+            // A placement at the last slot after the write (a push, an append or an overwrite of the last slot) is flagged
+            // `tail`: with an id the acknowledged encoding does not hold it shifts no other character's occurrence, so the
+            // mark classifier may keep the view bases. Every other placement (a middle slot, a front insert) stays tainting.
+            const tail = placed && kind === 0 && Number(prop) === untrack(() => (owner as unknown[]).length) - 1
+            sink(placed ? (tail ? { kind: 'placed', id: placedId, tail: true } : { kind: 'placed', id: placedId }) : { kind: 'listShape', prop: String(prop) })
         }
 
         const owners = writeDepth === 0 ? sharedOwners : []

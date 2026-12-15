@@ -165,10 +165,13 @@ const NO_STATS = { entries: 0, charged: 0 }
 
 /**
  * A `SaveEncoder` that builds the real one over the deferred encoding the first time a member needs it. Every member
- * except the four memo and shadow readers forces the build first, getters included, so no plan, verdict or key is ever
+ * except the exempt ones below forces the build first, getters included, so no plan, verdict or key is ever
  * answered from a provisional encoding. After a failed build every forcing member throws `PreviousUnavailableError`. The
  * four exempt members answer zeros (and a no-op) until the encoder exists: they hold nothing to read before it. So do
  * the three sweep members (`sliceStatus`, `openSweeps`, `closeSweeps`): a sweep belongs to a built encoder.
+ * `holdsChaId` never forces either: it is asked from the write hook's set trap, where a build could run synchronously
+ * and throw. It forwards once the encoder is built and answers held (true) before that and after a failed build, so a
+ * placement taints and no basis is kept on a guess.
  */
 export function createDeferredSaveEncoder(deferred: DeferredPrevious, options: Omit<SaveEncoderOptions, 'previous'>): SaveEncoder {
     let inner: SaveEncoder | null = null
@@ -220,6 +223,7 @@ export function createDeferredSaveEncoder(deferred: DeferredPrevious, options: O
         workspaceMemoStats: () => inner === null ? { ...NO_STATS } : inner.workspaceMemoStats(),
         stubsNeedFullPass: (db) => force().stubsNeedFullPass(db),
         unheldChaIds: (db) => force().unheldChaIds(db),
+        holdsChaId: (chaId) => inner === null ? true : inner.holdsChaId(chaId),
         netScan: (db, trust) => force().netScan(db, trust),
     }
 }

@@ -16,7 +16,7 @@ import { buildSmall, encodeWith, fakeLists, seededEnv } from './codecFixtures'
 /**
  * The deferred acknowledged encoding and its encoder facade, over a tree the real writer produced into an in-memory
  * backend (a mocked store says nothing about a native one). Every case is a guard of the new rule: the build runs once,
- * at the first need, never leaves a held tree and fails closed; the facade forces on every member but four.
+ * at the first need, never leaves a held tree and fails closed; the facade forces on every member but the exempt readers.
  */
 
 async function storedTree(): Promise<{ tree: StoredTree, db: Database }> {
@@ -98,7 +98,7 @@ describe('DeferredPrevious: one build, no held tree, a failure that stays failed
     })
 })
 
-describe('createDeferredSaveEncoder: every member forces the build but four', () => {
+describe('createDeferredSaveEncoder: every member forces the build but the exempt ones', () => {
     type Probe = (facade: SaveEncoder, context: { db: Database, tree: StoredTree }) => unknown
     const request = { marked: new Set<string>(), modules: false, whole: false }
 
@@ -128,12 +128,13 @@ describe('createDeferredSaveEncoder: every member forces the build but four', ()
         workspaceMemoStats: { exempt: true, probe: (f) => f.workspaceMemoStats() },
         stubsNeedFullPass: { probe: (f, c) => f.stubsNeedFullPass(c.db) },
         unheldChaIds: { probe: (f, c) => f.unheldChaIds(c.db) },
+        holdsChaId: { exempt: true, probe: (f) => f.holdsChaId('a') },
         netScan: { probe: (f, c) => f.netScan(c.db, { at: 0, withinMs: 30_000 }) },
     }
 
     const members = Object.keys(probes) as (keyof SaveEncoder)[]
 
-    test.each(members)('%s: forces exactly when it is not one of the four memo and shadow readers', async (member) => {
+    test.each(members)('%s: forces exactly when it is not one of the exempt readers', async (member) => {
         const { tree, db } = await storedTree()
         const counted = countingCompute()
         const deferred = createDeferredPrevious({ tree, compute: counted.compute, hint: createMemoryPreviousHint() })
@@ -157,6 +158,52 @@ describe('createDeferredSaveEncoder: every member forces the build but four', ()
         expect(() => facade.manifestKey).toThrow(PreviousUnavailableError)
         expect(() => facade.acknowledged()).toThrow(PreviousUnavailableError)
         expect(facade.shadowStats()).toEqual({ entries: 0, charged: 0 })
+    })
+})
+
+describe('U4 createDeferredSaveEncoder holdsChaId never forces, answers held until built and forwards after', () => {
+    test('before the encoder is built it answers held for any id and builds nothing', async () => {
+        const { tree, db } = await storedTree()
+        const counted = countingCompute()
+        const deferred = createDeferredPrevious({ tree, compute: counted.compute, hint: createMemoryPreviousHint() })
+        const facade = createDeferredSaveEncoder(deferred, { lists: fakeLists, env: testEnv(createClock(), 99) })
+
+        expect(facade.holdsChaId(String(db.characters[0].chaId))).toBe(true)
+        expect(facade.holdsChaId('zz-not-held')).toBe(true)
+        expect(counted.count()).toBe(0)
+        expect(deferred.state()).toBe('pending')
+    })
+
+    test('a ready memo without a built encoder still answers held and reads no memo', async () => {
+        const { tree } = await storedTree()
+        const counted = countingCompute()
+        const deferred = createDeferredPrevious({ tree, compute: counted.compute, hint: createMemoryPreviousHint() })
+        const facade = createDeferredSaveEncoder(deferred, { lists: fakeLists, env: testEnv(createClock(), 99) })
+
+        expect(deferred.ensure('loop')).toBe(true)
+        expect(facade.holdsChaId('zz-not-held')).toBe(true)
+        expect(counted.count()).toBe(1)
+    })
+
+    test('after the build it forwards both answers', async () => {
+        const { tree, db } = await storedTree()
+        const deferred = createDeferredPrevious({ tree, hint: createMemoryPreviousHint() })
+        const facade = createDeferredSaveEncoder(deferred, { lists: fakeLists, env: testEnv(createClock(), 99) })
+
+        facade.acknowledged()
+
+        expect(facade.holdsChaId(String(db.characters[0].chaId))).toBe(true)
+        expect(facade.holdsChaId('zz-not-held')).toBe(false)
+    })
+
+    test('after a failed build it answers held and does not throw', async () => {
+        const { tree } = await storedTree()
+        const deferred = createDeferredPrevious({ tree, compute: () => { throw new Error('cannot build') }, hint: createMemoryPreviousHint() })
+        const facade = createDeferredSaveEncoder(deferred, { lists: fakeLists, env: testEnv(createClock(), 99) })
+
+        expect(() => facade.acknowledged()).toThrow(PreviousUnavailableError)
+
+        expect(facade.holdsChaId('zz-not-held')).toBe(true)
     })
 })
 
