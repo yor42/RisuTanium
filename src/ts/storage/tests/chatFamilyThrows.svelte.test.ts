@@ -685,4 +685,34 @@ describe('containment of the chat-tracking tree', () => {
         }
         expect(markers).toBe(0)
     })
+
+    // Regression reproducer: 6b-front reports what it fronts on the live tracker, the id or null for no character.
+    test('S1 the selection effect reports the character it fronts, and null when none is selected', async () => {
+        mount()
+        expect(tracker.fronted).toBe('char-1')
+        await step(() => selectedCharID.set(-1))
+        expect(tracker.fronted).toBeNull()
+        await step(() => selectedCharID.set(2))
+        expect(tracker.fronted).toBe('char-2')
+        await step(() => selectedCharID.set(-1))
+        expect(tracker.fronted).toBeNull()
+    })
+
+    // Regression reproducer of the `null` write on its Home step, and a guard that a read that throws leaves the signal as
+    // it was, whether it was never reported or last reported as nothing selected (kills a write before the read or in
+    // `catch`).
+    test('S2 a read of the selected character that throws leaves the signal as it was', async () => {
+        captureReports()
+        mount({ armedAtMount: true, patch: (raw) => gateSlot(raw, 1, 'slot read') })
+        await new Promise<void>((resolve) => setTimeout(resolve, 0))
+        expect(tracker.fronted).toBeUndefined()
+        disarm()
+
+        mount({ patch: (raw) => gateSlot(raw, 1, 'slot read') })
+        await step(() => selectedCharID.set(-1))
+        expect(tracker.fronted).toBeNull()
+        gate.armed = true
+        await step(() => selectedCharID.set(1))
+        expect(tracker.fronted).toBeNull()
+    })
 })

@@ -442,7 +442,7 @@ export function runBeforeSnapshot(port: Pick<Store2LoopPort, 'beforeSnapshot' | 
     }
 }
 
-/** Takes the marks of a pass and trims the live tracker to its sticky front, before any await. */
+/** Takes the marks of a pass and trims the live tracker to its sticky front, or to no front when the selection effect reports nothing selected, before any await. */
 export function takeStore2Snapshot(port: Pick<Store2LoopPort, 'tracker' | 'reloadFlag' | 'snapshotTaken' | 'contentState'>): Store2Snapshot {
     const { tracker, reloadFlag } = port
     // Read before `snapshotTaken` clears the flag.
@@ -469,7 +469,10 @@ export function takeStore2Snapshot(port: Pick<Store2LoopPort, 'tracker' | 'reloa
     port.snapshotTaken()
     tracker.epoch = (tracker.epoch ?? 0) + 1
     setCovers(tracker, toSave.covers?.filter((run) => run.endedAt === null))
-    tracker.character = tracker.character.length === 0 ? [] : [tracker.character[0]]
+    // Nothing is fronted when the selection effect reports no selected character and no run is live; every other case
+    // (never reported, an id reported, a live run) keeps the front.
+    const nothingFronted = tracker.fronted === null && !(tracker.covers ?? []).some((run) => run.endedAt === null)
+    tracker.character = nothingFronted || tracker.character.length === 0 ? [] : [tracker.character[0]]
     tracker.stickyFront = tracker.character[0]
     tracker.chat = tracker.chat.length === 0 ? [] : [tracker.chat[0]]
     tracker.botPreset = false

@@ -281,6 +281,12 @@ export type toSaveType = {
      * the previous trim kept, which this window's marks may carry without a re-encode when the tree proves it tracked it.
      */
     stickyFront?: string;
+    /**
+     * Live tracker only. What the selection effect last read as selected: that character's raw `chaId`, `null` when its
+     * read found no character, absent before its first completed read. Never copied into a snapshot and never folded back.
+     * Plain data, so a clone carries it harmlessly.
+     */
+    fronted?: string | null;
     /** The window number: a live tracker's current window, a snapshot's own. Starts at 0; the snapshot increments it. */
     epoch?: number;
     /** The selected-character runs of the tree that cover characters: a live tracker's live runs, a snapshot's runs of its window. */

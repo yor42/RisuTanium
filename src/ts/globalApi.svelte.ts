@@ -1154,7 +1154,7 @@ export function mergeUnsavedChanges(liveTracker: toSaveType, toSave: toSaveType)
     if (toSave.evidenceTainted === true) {
         liveTracker.evidenceTainted = true
     }
-    // `stickyFront`, `epoch` and `covers` are never folded back: the live tracker's own values describe the live window,
+    // `stickyFront`, `epoch`, `covers` and `fronted` are never folded back: the live tracker's own values describe the live window,
     // and a snapshot's copy names the window that already ended.
 }
 

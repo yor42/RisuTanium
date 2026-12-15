@@ -5,9 +5,10 @@
  * (`characterFormatUpdate` sets it), because a character whose stored core is split can never hold a view basis.
  *
  * R1, R2 and J1 are regression reproducers: the pass that follows an unchanged tainted pass must view the characters that
- * pass re-proved, not encode them whole. G1-G3, J2 and ATK1-3 are compatibility guards that pass before and after: a
- * resident the tainted pass only carried stays unproven, and a write that lands in the window between the pass's read
- * and the loop's unchanged exit is still saved.
+ * pass re-proved, not encode them whole. In R1, R2 and J1 `a` is the selected character, whose view-only edit is a chat
+ * switch (`chatPage`); b and c are unselected residents, whose view-only edit is a `lastInteraction` write. G1-G3, J2
+ * and ATK1-3 are compatibility guards that pass before and after: a resident the tainted pass only carried stays
+ * unproven, and a write that lands in the window between the pass's read and the loop's unchanged exit is still saved.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { h } from 'src/ts/storage/tests/saveLoopMocks.svelte'
@@ -113,19 +114,22 @@ type IdleNet = { intervalMs: number, moduleIntervalMs: number, backstopMs: numbe
 
 const characters = (db: Entry): Entry[] => db.characters as Entry[]
 
-function shaped(chaId: string): Record<string, unknown> {
+function shaped(chaId: string, extraChats = 0): Record<string, unknown> {
     const c = makeCharacter(chaId)
     c.firstMsgIndex = -1
+    for (let i = 0; i < extraChats; i++) {
+        (c.chats as Entry[]).push({ id: `${chaId}-chat-${i + 2}`, message: [], note: '', name: '', localLore: [] })
+    }
     return c
 }
 
 /** Three production-shaped residents a, b, c; a's view-only edit is proven `viewed` before the test's own step. */
-async function startPage(idleNet: IdleNet = null) {
+async function startPage(idleNet: IdleNet = null, selectA = false) {
     const ids = ['a', 'b', 'c']
     const stored = makeDb('p', [])
-    ;(stored as { characters: unknown[] }).characters = ids.map((id) => shaped(id))
+    ;(stored as { characters: unknown[] }).characters = ids.map((id) => shaped(id, selectA && id === 'a' ? 1 : 0))
     const live = makeDb('p', [])
-    ;(live as { characters: unknown[] }).characters = ids.map((id) => shaped(id))
+    ;(live as { characters: unknown[] }).characters = ids.map((id) => shaped(id, selectA && id === 'a' ? 1 : 0))
     h.db = live as unknown as Entry
     const k: Store2Kit = await startStore2({ db: stored as unknown as Database, idleNet })
     const w: World = await worlds.startWorld({ kind: 'tauri', startLoop: false, boot: store2Boot(k) })
@@ -158,6 +162,10 @@ async function startPage(idleNet: IdleNet = null) {
         await settled(w)
     }
     const from = passes.length
+    if (selectA) {
+        // The writes a character switch makes: the selection and the character's `lastInteraction`.
+        stores.selectedCharID.set(idx('a'))
+    }
     characters(db)[idx('a')].lastInteraction = 1111
     await settled(w)
     const proven = passes.slice(from).some((p) => p.viewed.includes('a') && !p.encoded.includes('a'))
@@ -194,6 +202,14 @@ async function viewEdit(page: Page, id: string, value: number): Promise<Pass[]> 
     return page.passes.slice(from)
 }
 
+/** The view-only edit of the selected character: a chat switch writes `chatPage` and nothing else. */
+async function pageEdit(page: Page, id: string, chatPage: number): Promise<Pass[]> {
+    const from = page.passes.length
+    characters(page.db)[page.idx(id)].chatPage = chatPage
+    await settled(page.w)
+    return page.passes.slice(from)
+}
+
 async function savedOf(page: Page, id: string): Promise<Entry> {
     const savedDb = await page.k.saved()
     return (savedDb.characters as unknown as Entry[]).find((c) => c.chaId === id) as Entry
@@ -201,37 +217,37 @@ async function savedOf(page: Page, id: string): Promise<Entry> {
 
 describe('an unchanged tainted pass gives back the view bases it re-proved', () => {
     test('R1: a placed clone, then an unchanged tainted pass: a and b are viewed by their next view-only passes', async () => {
-        const page = await startPage()
+        const page = await startPage(null, true)
         const t = await taint(page, 'placedClone')
         expect(t.some((p) => p.tainted && p.unchanged)).toBe(true)
-        const s3 = await viewEdit(page, 'a', 2222)
+        const s3 = await pageEdit(page, 'a', 1)
         expect(s3.flatMap((p) => p.viewed)).toEqual(['a'])
-        expect((await savedOf(page, 'a')).lastInteraction).toBe(2222)
+        expect((await savedOf(page, 'a')).chatPage).toBe(1)
         const s4 = await viewEdit(page, 'b', 3333)
         expect(s4.flatMap((p) => p.viewed)).toEqual(['b'])
         expect((await savedOf(page, 'b')).lastInteraction).toBe(3333)
     })
 
     test('R2: a list copy, then an unchanged tainted pass: a is viewed by its next view-only pass', async () => {
-        const page = await startPage()
+        const page = await startPage(null, true)
         const t = await taint(page, 'listWhole')
         expect(t.some((p) => p.tainted && p.unchanged)).toBe(true)
-        const s3 = await viewEdit(page, 'a', 2222)
+        const s3 = await pageEdit(page, 'a', 1)
         expect(s3.flatMap((p) => p.viewed)).toEqual(['a'])
-        expect((await savedOf(page, 'a')).lastInteraction).toBe(2222)
+        expect((await savedOf(page, 'a')).chatPage).toBe(1)
     })
 
     test('J1: with the idle net running, the view pass after an unchanged tainted list copy views a and no later pass encodes it', async () => {
-        const page = await startPage({ intervalMs: 100, moduleIntervalMs: 1_000_000_000, backstopMs: 30_000 })
+        const page = await startPage({ intervalMs: 100, moduleIntervalMs: 1_000_000_000, backstopMs: 30_000 }, true)
         const t = await taint(page, 'listWhole')
         expect(t.some((p) => p.tainted && p.unchanged)).toBe(true)
         const after = page.passes.length
-        const s3 = await viewEdit(page, 'a', 2222)
+        const s3 = await pageEdit(page, 'a', 1)
         await sleepReal(300)
         await settled(page.w)
         expect(s3.flatMap((p) => p.viewed)).toEqual(['a'])
         expect(page.passes.slice(after).flatMap((p) => p.encoded)).not.toContain('a')
-        expect((await savedOf(page, 'a')).lastInteraction).toBe(2222)
+        expect((await savedOf(page, 'a')).chatPage).toBe(1)
     })
 
     test('G1: an unattributed chat write on carried c, then a view-only edit of c: c is encoded whole and the saved note equals the live one', async () => {
