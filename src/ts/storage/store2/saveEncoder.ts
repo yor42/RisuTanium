@@ -14,7 +14,7 @@ import { defaultKeyEnv, type KeyEnv, type ShardEntry } from './format'
 import { MEASURE } from '../../process/memory/measureFlag'
 import { recordCaughtError } from '../../caughtErrors'
 import {
-    finishSavePass, noteBasisGiveBack, noteNetShadow, noteNetShadowEvent, noteNetShadowTripwire, noteNetSlice, noteNetSlotPart, noteSavePassCommit, startSavePass,
+    finishSavePass, noteBasisCommitDrop, noteBasisDropDenied, noteBasisGiveBack, noteNetShadow, noteNetShadowEvent, noteNetShadowTripwire, noteNetSlice, noteNetSlotPart, noteSavePassCommit, startSavePass,
     startSplit, type NetShadowTag, type SaveMarkPeek, type SavePassSplitRecorder,
 } from './savePassMeter'
 
@@ -872,6 +872,20 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
         basisOf = previous
     }
 
+    // Measurement builds only: the entity ids whose basis an acknowledged tainted plan dropped and that have not held one
+    // since. An adoption, a fast-forward or a pending attempt forgets them: its own reset is the cause of any later
+    // refusal. A later tainted plan does not, so a refusal inside it is still attributed to the earlier drop.
+    const droppedByCommit = new Set<string>()
+
+    // Measurement builds only: hasBasis, noting the first refusal of an id a tainted commit dropped.
+    function hasBasisMeasured(u: string): boolean {
+        const held = hasBasis(u)
+        if (!held && droppedByCommit.delete(u)) {
+            noteBasisDropDenied()
+        }
+        return held
+    }
+
     /**
      * Gives the acknowledged units of the entities `chaId` names their digests (see `SaveEncoderOptions.flushDigests`).
      * Called in the first synchronous stretch of every reader that compares, reuses or carries a character's units. A
@@ -1435,7 +1449,7 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
                 resetBasis()
                 giveBack = { prior, reset: viewBasis }
             }
-            const scope = scopeOf(db, base, request, split, hasBasis)
+            const scope = scopeOf(db, base, request, split, MEASURE ? hasBasisMeasured : hasBasis)
             if (MEASURE && split !== null) {
                 split.addMs('splitScopeMs', split.now() - scopeStarted)
             }
@@ -1521,6 +1535,22 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
                             }
                         }
                     }
+                    if (MEASURE) {
+                        for (const u of nextBasis) {
+                            droppedByCommit.delete(u)
+                        }
+                        if (giveBack !== null) {
+                            let reproved = 0
+                            for (const u of giveBack.prior) {
+                                if (nextBasis.has(u)) {
+                                    reproved++
+                                } else {
+                                    droppedByCommit.add(u)
+                                }
+                            }
+                            noteBasisCommitDrop(giveBack.prior.size, reproved, giveBack.prior.size - reproved)
+                        }
+                    }
                     viewBasis = nextBasis
                     basisOf = previous
                     const acknowledgeMs = MEASURE && split !== null ? split.now() - acknowledgeStarted : 0
@@ -1538,6 +1568,9 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
                     pending = built
                     resetShadows()
                     resetBasis()
+                    if (MEASURE) {
+                        droppedByCommit.clear()
+                    }
                 },
                 get built() {
                     return built !== null
@@ -1552,6 +1585,9 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
             pending = null
             resetShadows()
             resetBasis()
+            if (MEASURE) {
+                droppedByCommit.clear()
+            }
             return true
         },
         fastForward(next) {
@@ -1563,6 +1599,9 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
             fastForwarded = true
             resetShadows()
             resetBasis()
+            if (MEASURE) {
+                droppedByCommit.clear()
+            }
         },
         get fastForwarded() {
             return fastForwarded
@@ -1580,6 +1619,9 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
                     return false
                 }
                 viewBasis.add(u)
+                if (MEASURE) {
+                    droppedByCommit.delete(u)
+                }
                 return true
             } catch {
                 return false
