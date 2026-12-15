@@ -53035,11 +53035,11 @@ _Record file title: MC entries for #372 (tbfocus session, block 12100-12109)._
 
 The maintainer chose to ship #2056 (a plugin update dropping extra entry keys other plugins stored) in 0.1.1 rather than leave it a known limit, and labelled it `release:0.1.1`. PR #2067 fixed it and closed the issue; the behaviour is in MC-11950 and MC-11951.
 
-### MC-12154 — CodeQL scans exclude `Agents/**`; #2066 closed by hand, 2026-12-14
+### MC-12154 — CodeQL scans exclude `Agents/**`; #2066 is closed, 2026-12-14
 
-- Tag: maintainer choices (lane A handoff) and PR #2068. Date: 2026-12-14. Confidence: HIGH for the PR scope and closures (PR and issue read on 2026-12-15); the run id and the zero-alert result are from the handoff and not re-read. Related: #2066, #2068.
+- Tag: maintainer choices (lane A handoff) and PR #2068. Date: 2026-12-14. Confidence: HIGH for the PR scope and closures (PR and issue read on 2026-12-15); the run id, the zero-alert result and the by-hand closure are from the handoff and not re-read (see the conflict noted in the body). Related: #2066, #2068.
 
-All 92 open CodeQL alerts (87 `js/bad-code-sanitization`, 4 `js/identity-replacement`, 1 `js/regex-injection`) were in `Agents/stages` evidence scripts, none in shipped or CI code. PR #2068 changed `codeql.yml` `paths-ignore` from `Agents/Tools/**` to `Agents/**`; no alert was dismissed and no repository setting changed. After a dispatched run (handoff: run 49238916090, success, zero open alerts) the maintainer approved closing #2066 by hand (2026-12-14 07:52 UTC; it carries `post-0.1.1`).
+All 92 open CodeQL alerts (87 `js/bad-code-sanitization`, 4 `js/identity-replacement`, 1 `js/regex-injection`) were in `Agents/stages` evidence scripts, none in shipped or CI code. PR #2068 changed `codeql.yml` `paths-ignore` from `Agents/Tools/**` to `Agents/**`; no alert was dismissed and no repository setting changed. The lane A handoff says the maintainer approved closing #2066 by hand after a dispatched run (run 49238916090, success, zero open alerts). GitHub shows #2066 closed (COMPLETED) at 2026-12-14 07:52:04 UTC, two seconds after PR #2068 merged, with the PR listed as its closer and no comment; the handoff order and the timestamp disagree, so who closed it and when is unresolved. It carries `post-0.1.1`.
 
 ### MC-12155 — Provider API gap survey: the maintainer picked every row; rows 1-4 and 6 (#2076), row 5 (#2077) and rows 7-9 (#2078) were implemented, row 10 (#2079) closed as LATER, 2026-12-14
 
