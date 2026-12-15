@@ -10,6 +10,21 @@ import type { toSaveType } from '../risuSave'
 // leaves a chat untracked, and is reported once from a microtask. The one uncontained throw is 6b-char's own front call:
 // it reaches the flush, after the effect has recorded its selection, made its mark and set its first-run flag.
 
+// Every tree evidence note with the partition that made it, so a test can tell the selection effect's own notes apart.
+const noteLog = vi.hoisted(() => [] as unknown[][])
+const tagBox = vi.hoisted(() => ({ tag: '' }))
+vi.mock(import('../characterSaveMarks'), async (importOriginal) => {
+    const actual = await importOriginal()
+    return {
+        ...actual,
+        noteTreeEvidence: (...args: Parameters<typeof actual.noteTreeEvidence>) => {
+            noteLog.push([tagBox.tag, args[1], args[2]])
+            return actual.noteTreeEvidence(...args)
+        },
+    }
+})
+import { WHOLE } from '../characterSaveMarks'
+
 vi.mock(import('../../stores.svelte'), () => {
     const state = $state({ db: {} as unknown as Database })
     return {
@@ -214,6 +229,7 @@ function mount(options: { armedAtMount?: boolean, selected?: Obj, patch?: (raw: 
             },
             onPartitionRun: (kind, index) => {
                 lastTag = index === undefined ? kind : `${kind}:${index}`
+                tagBox.tag = lastTag
                 events.push(`P:${lastTag}`)
             },
         })
@@ -714,5 +730,85 @@ describe('containment of the chat-tracking tree', () => {
         gate.armed = true
         await step(() => selectedCharID.set(1))
         expect(tracker.fronted).toBeNull()
+    })
+})
+
+describe('the evidence the selection effect notes after a run that found no character', () => {
+    const resetLedger = (): void => {
+        tracker.evidence = new Map()
+        tracker.chats = new Map()
+        tracker.character.length = 0
+        noteLog.length = 0
+    }
+    // The notes the selection effect (6b-front) made itself: [id, evidence].
+    const frontNotes = (): [string, unknown][] => noteLog.filter((note) => note[0] === 'front').map((note) => [note[1] as string, note[2]])
+
+    // Regression reproducer: the run after Home compares with no earlier tuple, so the character is `view`, with no chat ledger entry.
+    test('E1 Home and then the same character is view evidence with no chat ledger entry', async () => {
+        mount()
+        await step(() => selectedCharID.set(-1))
+        resetLedger()
+        await step(() => selectedCharID.set(1))
+        expect(tracker.evidence?.get('char-1')).toBe('view')
+        expect(tracker.chats?.get('char-1')).toBeUndefined()
+    })
+
+    // Rule pin: the run directly after a run that found no character notes nothing.
+    test('E4 the selection effect makes no note on the run after Home', async () => {
+        mount()
+        await step(() => selectedCharID.set(-1))
+        resetLedger()
+        await step(() => selectedCharID.set(1))
+        expect(frontNotes()).toEqual([])
+    })
+
+    // Regression reproducer: a selection outside the list finds no character either, so it is treated as Home.
+    test('E6 an out-of-range selection and then the same character notes no front evidence and view', async () => {
+        mount()
+        await step(() => selectedCharID.set(3))
+        resetLedger()
+        await step(() => selectedCharID.set(1))
+        expect(frontNotes()).toEqual([])
+        expect(tracker.evidence?.get('char-1')).toBe('view')
+    })
+
+    // Compatibility guard (passes before and after): a direct switch away and back is `view` from the selection effect.
+    test('E2 a direct switch away and back is view, noted by the selection effect', async () => {
+        mount()
+        await step(() => selectedCharID.set(2))
+        resetLedger()
+        await step(() => selectedCharID.set(1))
+        expect(tracker.evidence?.get('char-1')).toBe('view')
+        expect(frontNotes()).toEqual([['char-1', 'view']])
+    })
+
+    // Compatibility guard: a change of the active chat alone is `view` from the selection effect.
+    test('E2b a chat page change of the selected character is a view note of the selection effect', async () => {
+        mount()
+        resetLedger()
+        await step(() => { selectedChar().chatPage = 0 })
+        expect(frontNotes()).toEqual([['char-1', 'view']])
+    })
+
+    // Compatibility guard: a Home read that throws leaves the previous tuple, so the re-selection stays `content` for every chat.
+    test('E3 a throwing Home read keeps the previous tuple and the re-selection is content for every chat', async () => {
+        captureReports()
+        mount({ patch: (raw) => gateSlot(raw, -1, 'home read') })
+        gate.armed = true
+        await step(() => selectedCharID.set(-1))
+        disarm()
+        resetLedger()
+        await step(() => selectedCharID.set(1))
+        expect(tracker.evidence?.get('char-1')).toBe('content')
+        expect(tracker.chats?.get('char-1')).toBe(WHOLE)
+    })
+
+    // Compatibility guard: a boot at no selection has no tuple, so the first selection notes nothing from the selection effect.
+    test('E5 a boot with nothing selected and then the first selection makes no front note', async () => {
+        mount({ arm: () => selectedCharID.set(-1) })
+        resetLedger()
+        await step(() => selectedCharID.set(1))
+        expect(frontNotes()).toEqual([])
+        expect(tracker.evidence?.get('char-1')).toBe('view')
     })
 })

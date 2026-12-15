@@ -387,6 +387,52 @@ describe('T-B13: re-entering a put-back character does not let a net turn encode
     }, 60_000)
 })
 
+describe('R10: the re-entry after a Home put-back', () => {
+    // Regression reproducer: the selection effect keeps no tuple of the character across Home, so the marked pass of the
+    // re-selection views the restored character from the restore-granted basis instead of encoding it whole. A net turn
+    // that runs across the restore may still encode it whole; that race is not asserted here, and the hold of a net turn
+    // on a pending view mark is pinned by T-B13.
+    test('reproducer: the marked pass of the re-selection after a Home put-back is view-only and stores x equal to live', async () => {
+        const { page, recorded, select, stop, slotOf, indexOf } = await putBackPage(['y', 'z'], { firstMsgIndex: -1 })
+        const { restoreColdCharacter } = await import('src/ts/process/coldCharacterRestore')
+        // A pass that names x through its marks; a net pass names it in neither field.
+        const namesX = (pass: PassRecord): boolean => pass.marked.includes('x') || (pass.viewOnly ?? []).includes('x')
+        const reentryStamp = 1_900_000_000_000 + Math.floor(Math.random() * 1_000_000)
+        try {
+            await select('x')
+            let commits = 0
+            const countCommits = (): void => { page.w.api.afterNextSaveCommit(() => { commits += 1; countCommits() }) }
+            countCommits()
+            page.stores.selectedCharID.set(-1)
+            page.flush()
+            await until(() => typeof slotOf('x').coldstorage === 'string', 'x to be put back')
+            const commitsAtSwap = commits
+            await until(() => commits > commitsAtSwap, 'the pass the swap asks for')
+            await settled(page.w)
+            recorded.length = 0
+            expect((await restoreColdCharacter(slotOf('x') as never, { byChaId: true, quiet: true })).status).toBe('restored')
+            expect(characters(page.db)[indexOf('x')].lastInteraction, 'the view write changes the value').not.toBe(reentryStamp)
+            characters(page.db)[indexOf('x')].lastInteraction = reentryStamp
+            page.stores.selectedCharID.set(indexOf('x'))
+            page.flush()
+            await until(() => recorded.some((pass) => !pass.net && namesX(pass)), 'the pass the re-selection asks for', 10_000)
+            await sleepReal(100)
+            await settled(page.w)
+            const own = recorded.filter((pass) => !pass.net && namesX(pass))
+            expect(own.filter((pass) => pass.encoded.includes('x')), 'no marked pass encodes x').toEqual([])
+            expect(own.some((pass) => (pass.viewOnly ?? []).includes('x') && pass.viewed.includes('x')), 'a view-only pass views x').toBe(true)
+            const saved = (await page.k.saved()).characters as unknown as Entry[]
+            const stored = saved.find((c) => c.chaId === 'x')!
+            const live = JSON.parse(JSON.stringify(slotOf('x')))
+            expect(stored.lastInteraction).toBe(reentryStamp)
+            expect(JSON.stringify(stored.chats)).toBe(JSON.stringify(live.chats))
+            expect(stored.coldstorage).toBeUndefined()
+        } finally {
+            stop()
+        }
+    })
+})
+
 /** One character with several long chats, so a one-byte slice cap and a tiny shadow budget make it a sliced resident, beside `smalls` small ones. */
 function slicedProfile(smalls: number): Database {
     const rng = mulberry32(41)

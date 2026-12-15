@@ -8,7 +8,11 @@
  * Labels: reproducer (fails on the base for the defect itself), guard (passes with or without the change).
  * On the base the Home-time rows (R1-R5) fail because the character left stays the sticky front and is read whole at every
  * later marked pass; they also pin that a mark made on Home is named in its own window and not made sticky again. R3b and
- * R6 are the producers that name a character while nothing was ever selected.
+ * R6 are the producers that name a character while nothing was ever selected. R8, R8b and R9 fail on the base because the
+ * selection effect keeps the tuple of the character left across Home, so selecting it again is `content` and it is read
+ * whole; G7, G9 (`home`), G10, G12 and G13 pin that a change made while nothing is selected is still stored, G9
+ * (`direct`) a hook-missed write while another character is selected, G8 a change made in the re-selection's own
+ * window, and B1 the first selection after a boot at -1.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { flushSync } from 'svelte'
@@ -394,14 +398,170 @@ describe('the sticky front once nothing is selected', () => {
         expect(reads.get(x) ?? 0).toBe(0)
     })
 
-    test('G2 guard: Home and then the same character again reads it once (the pinned behaviour; the ticket that changes it updates this row)', async () => {
+    test('R8 reproducer: Home and then the same character again does not read it, and its lastInteraction is stored', async () => {
         const page = await quietPage()
         const x = chaIdOf(page, 1)
         await switchCharacter(page, 1)
         await goHome(page)
         reads.clear()
         await switchCharacter(page, 1)
+        await settled(page.w)
+        expect((await storedCharacters(page))[1].lastInteraction).toBe(characters(page.db)[1].lastInteraction)
+        expect(reads.get(x) ?? 0).toBe(0)
+    })
+
+    // The file's static `flushSync` import does not flush the effects under test, so it cannot separate two selections
+    // inside one action: only the world's own `flushSync` makes the selection effect run for Home before the re-selection.
+    test('R8b reproducer: Home and back to the same character inside one window does not read it', async () => {
+        const page = await quietPage()
+        const { flushSync: worldFlush } = await import('svelte')
+        const x = chaIdOf(page, 1)
+        await switchCharacter(page, 1)
+        await settled(page.w)
+        reads.clear()
+        const mine = ++stamp
+        await nextCommit(page.w, () => {
+            page.stores.selectedCharID.set(-1)
+            worldFlush()
+            characters(page.db)[1].lastInteraction = mine
+            page.stores.selectedCharID.set(1)
+            worldFlush()
+        })
+        await settled(page.w)
+        expect((await storedCharacters(page))[1].lastInteraction).toBe(mine)
+        expect(reads.get(x) ?? 0).toBe(0)
+    })
+
+    test('R9 reproducer: Home and then the same group again does not read it', async () => {
+        const page = await quietPage({}, groupFixture())
+        const group = chaIdOf(page, 1)
+        await switchCharacter(page, 0)
+        await switchCharacter(page, 1)
+        await goHome(page)
+        reads.clear()
+        await switchCharacter(page, 1)
+        await settled(page.w)
+        expect(reads.get(group) ?? 0).toBe(0)
+    })
+
+    test('B1 guard: the first selection after a boot at no selection reads the character once and stores it', async () => {
+        const page = await quietPage()
+        const x = chaIdOf(page, 1)
+        await switchCharacter(page, 1)
+        await settled(page.w)
         expect(reads.get(x) ?? 0).toBe(1)
+        expect((await storedCharacters(page))[1].lastInteraction).toBe(characters(page.db)[1].lastInteraction)
+    })
+
+    test('G7 guard: a hook write made on Home is stored after the same character is selected again', async () => {
+        const page = await quietPage()
+        await switchCharacter(page, 1)
+        await goHome(page)
+        await nextCommit(page.w, () => {
+            characters(page.db)[1].personality = 'home write'
+            flushSync()
+        })
+        await switchCharacter(page, 1)
+        await settled(page.w)
+        expect((await storedCharacters(page))[1].personality).toBe('home write')
+    })
+
+    test('G8 guard: a write made in the window of the re-selection is stored, and the character is read', async () => {
+        const page = await quietPage()
+        const x = chaIdOf(page, 1)
+        await switchCharacter(page, 1)
+        await goHome(page)
+        reads.clear()
+        await nextCommit(page.w, () => {
+            characters(page.db)[1].personality = 'same window'
+            page.stores.selectedCharID.set(1)
+            characters(page.db)[1].lastInteraction = ++stamp
+            flushSync()
+        })
+        await settled(page.w)
+        expect(reads.get(x) ?? 0).toBe(1)
+        expect((await storedCharacters(page))[1].personality).toBe('same window')
+    })
+
+    // The idle net runs with no hold (`backstopMs: 0`), so G9, G9d and G10 do not exercise the production hold.
+    test.each(['home', 'direct'] as const)('G9 guard: a hook-missed write to the character, then the same character again (%s), is stored by the idle net', async (via) => {
+        const page = await quietPage({ idleNet: { intervalMs: 50, backstopMs: 0, quiet: null } })
+        const x = chaIdOf(page, 1)
+        await switchCharacter(page, 1)
+        if (via === 'home') {
+            await goHome(page)
+        } else {
+            await switchCharacter(page, 0)
+        }
+        sinkControl.mode = 'drop'
+        sinkControl.id = x
+        characters(page.db)[1].personality = 'missed by the hook'
+        flushSync()
+        sinkControl.mode = 'pass'
+        expect(sinkControl.dropped).toBeGreaterThanOrEqual(1)
+        await switchCharacter(page, 1)
+        await until(async () => (await storedCharacters(page))[1].personality === 'missed by the hook', 'the net verdict', 10_000)
+    })
+
+    test('G10 guard: a hook-error fallback write on Home, then the same character again, is stored by the idle net', async () => {
+        const page = await quietPage({ idleNet: { intervalMs: 50, backstopMs: 0, quiet: null } })
+        const x = chaIdOf(page, 1)
+        await switchCharacter(page, 1)
+        await goHome(page)
+        sinkControl.mode = 'fallback'
+        sinkControl.id = x
+        characters(page.db)[1].personality = 'hook error'
+        flushSync()
+        sinkControl.mode = 'pass'
+        expect(sinkControl.dropped).toBeGreaterThanOrEqual(1)
+        await switchCharacter(page, 1)
+        await until(async () => (await storedCharacters(page))[1].personality === 'hook error', 'the net verdict', 10_000)
+    })
+
+    test('G12 guard: a failed Home pass folds its marks back, and a re-selection before the retry still stores the write', async () => {
+        const failures = { left: 0 }
+        const page = await quietPage({
+            hooks: {
+                before: (name) => {
+                    if (name === 'commitOrdinary' && failures.left > 0) {
+                        failures.left -= 1
+                        throw new Error('commit fault')
+                    }
+                },
+            },
+        })
+        await switchCharacter(page, 1)
+        await goHome(page)
+        failures.left = 1
+        characters(page.db)[1].personality = 'folded back'
+        flushSync()
+        await until(() => failures.left === 0, 'the failed Home pass')
+        await switchCharacter(page, 1)
+        await until(async () => (await storedCharacters(page))[1].personality === 'folded back', 'the retry', 20000)
+        await settled(page.w)
+        expect(failures.left).toBe(0)
+    })
+
+    test('G13 guard: another character at the same index after Home is stored equal to live, the one left is not, and no reload is asked', async () => {
+        const page = await quietPage()
+        await switchCharacter(page, 2)
+        await switchCharacter(page, 1)
+        const x = chaIdOf(page, 1)
+        await goHome(page)
+        await nextCommit(page.w, () => {
+            characters(page.db).splice(1, 1)
+            flushSync()
+        })
+        const y = chaIdOf(page, 1)
+        await switchCharacter(page, 1)
+        await settled(page.w)
+        const stored = await storedCharacters(page)
+        expect(stored.some((entry) => String(entry.chaId) === x)).toBe(false)
+        const live = characters(page.db)[1]
+        const entry = stored.find((candidate) => String(candidate.chaId) === y)
+        expect(entry?.lastInteraction).toBe(live.lastInteraction)
+        expect(entry?.personality).toBe(live.personality)
+        expect(page.k.peer.reloads).toBe(0)
     })
 
     test.each(['after', 'inside', 'selection'] as const)('G3 guard: a write to the character left is stored when it comes %s the Home pass or the next selection', async (when) => {
