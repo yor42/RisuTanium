@@ -2,8 +2,15 @@ import { language } from '../../lang'
 import { charMetaEntry, charMetaIndex, importMarker, setImportMarker } from '../characterMeta'
 import type { ImportSource } from '../characterMeta'
 import { findChaIdHolders } from '../process/coldCharacterRestore'
+import { readColdStorageItem } from '../process/coldstorage.svelte'
+import { planModulePresetImport, readModulePresets } from '../process/modulePresets'
+import { matchesModuleRef } from '../process/moduleRefs'
+import type { ModuleRefShape } from '../process/moduleRefs'
+import { planPersonaSetImport, readPersonaModuleSets } from '../process/personaModuleSets'
+import { readPluginStorageValue, readPluginUnitFromDb } from '../plugins/apiV3/pluginColdStorage'
 import { isModuleStub } from '../storage/moduleStub'
 import { getPageStorageMode } from '../storage/pageStorageMode'
+import { getResidency } from '../storage/store2/residencyActive'
 import { isSavingStopped } from '../globalApi.svelte'
 import { ASSET_FOLDER_KEY } from '../studio/assets/assetOwnerKeys'
 import { moduleSlotsWithId } from '../studio/edit/assetSetters'
@@ -11,6 +18,7 @@ import { DBState } from '../stores.svelte'
 import { ownerAssetNames, planFolderImport, readAssetGod } from './assetGod'
 import type { FolderImportPlan } from './assetGod'
 import { planMemoImport, readCmv5 } from './cmv5'
+import { findModuleManagerArgs, readGlobalPresets, readHiddenModules, readModuleManagerFolders, readPersonaModules } from './moduleManager'
 import type { OwnerRef } from './ownerAccess'
 import { applyAliasImport, planAliasImport, readPluginManagerAliases } from './pluginManager'
 import type { RunDeps } from './run'
@@ -112,8 +120,9 @@ export async function offerState(source: ImportSource, owner: OwnerRef): Promise
     if (source === 'cmv5') {
         return owner.kind === 'character' ? cmv5Offer(owner.chaId) : 'hidden'
     }
-    if (source === 'pluginManager') {
-        // Display names are not per owner: the Plugins page asks `pluginManagerOfferState`.
+    if (source === 'pluginManager' || source === 'moduleManager') {
+        // Display names and module-manager data are not per owner: their pages ask `pluginManagerOfferState` and
+        // `moduleManagerOfferState`.
         return 'hidden'
     }
     return assetGodOffer(owner)
@@ -173,6 +182,154 @@ export async function importPluginManagerAliases(given?: RunDeps): Promise<Plugi
         action: undoAction({ memos: [], thumbs: [], done: [], folders: [], aliases: applied.written }, deps),
     })
     return { status: 'imported', written: applied.written.length, kept: applied.kept, shortened: applied.shortened }
+}
+
+// ---- module-manager
+
+const MM_HIDDEN_STORAGE_KEY = '__mm_disabledModules__'
+
+/**
+ * The plugin storage holding module-manager's hidden list, as the object `readHiddenModules` reads. A read that throws
+ * rejects; the caller treats it as "cannot tell now".
+ */
+export async function readHiddenStorage(): Promise<unknown> {
+    const read = getResidency() !== null ? readPluginUnitFromDb(() => DBState.db) : readColdStorageItem
+    return { [MM_HIDDEN_STORAGE_KEY]: await readPluginStorageValue(DBState.db, MM_HIDDEN_STORAGE_KEY, read) }
+}
+
+export interface ModuleReferences {
+    /** A loaded character, a chat of one, or a persona set names the module by id or namespace (MC-12135). */
+    loadedUse(module: ModuleRefShape): boolean
+    /**
+     * Something would turn the module on once it is a row (MC-12138): the loaded names above, the integration string, the
+     * presets that are phone or PC defaults, or an enabled id equal to its namespace. Its own id in `enabledModules` is
+     * not counted, because the import removes that id with the row.
+     */
+    lowLevelInUse(module: ModuleRefShape): boolean
+}
+
+function addRefs(into: Set<string>, refs: readonly string[] | undefined): void {
+    for (const ref of refs ?? []) {
+        into.add(ref)
+    }
+}
+
+/**
+ * The reference sets the module-manager import judges by, read from the live database now. Archived characters are not
+ * loaded and never read. `extra` adds what a plan would write and the database does not hold yet.
+ */
+export function moduleManagerReferences(extra: { personaRefs?: readonly string[], defaultRefs?: readonly string[] } = {}): ModuleReferences {
+    const loaded = new Set<string>()
+    addRefs(loaded, extra.personaRefs)
+    for (const slot of DBState.db.characters) {
+        if (slot.coldstorage) {
+            continue
+        }
+        addRefs(loaded, slot.modules)
+        for (const chat of slot.chats ?? []) {
+            addRefs(loaded, chat.modules)
+        }
+    }
+    const sets = readPersonaModuleSets(DBState.db.risutaniumPersonaModules)
+    if (sets.kind === 'readable') {
+        for (const set of sets.value.sets) {
+            addRefs(loaded, set.modules)
+        }
+    }
+    const other = new Set<string>()
+    addRefs(other, extra.defaultRefs)
+    for (const segment of (DBState.db.moduleIntergration ?? '').split(',')) {
+        if (segment.trim() !== '') {
+            other.add(segment.trim())
+        }
+    }
+    const presets = readModulePresets(DBState.db.risutaniumModulePresets)
+    if (presets.kind === 'readable') {
+        for (const name of [presets.value.defaultMobile, presets.value.defaultDesktop]) {
+            addRefs(other, presets.value.presets.find((preset) => preset.name === name)?.modules)
+        }
+    }
+    const enabled = new Set<string>(DBState.db.enabledModules)
+    return {
+        loadedUse: (module) => matchesModuleRef(module, loaded),
+        lowLevelInUse: (module) => matchesModuleRef(module, loaded) || matchesModuleRef(module, other) || (Boolean(module.namespace) && enabled.has(module.namespace as string)),
+    }
+}
+
+/** What a module-manager import would write now. */
+export type ModuleManagerOffer = 'hidden' | { presets: number, sets: number, modules: number, folderOwners: number }
+
+/**
+ * `hidden` unless the page can save, both metas are readable, no run or undo is in progress (`running`), the source has
+ * neither `done` nor `dismissed`, and the plans write something. The counts are what the import would write now: presets and
+ * persona sets from the writers' own plans, hidden modules no slot holds that are not low-level modules something names, and
+ * resident modules whose folders the plan would change. It reads no module stub and copies no module body, and it never
+ * sets `done`; Not now ends the offer.
+ */
+export async function moduleManagerOfferState(running = false): Promise<ModuleManagerOffer> {
+    if (running || !canImport() || !markerOpen('moduleManager')) {
+        return 'hidden'
+    }
+    let storage: unknown
+    try {
+        storage = await readHiddenStorage()
+    } catch {
+        return 'hidden'
+    }
+    // Nothing awaits from here on: the counts describe one state of the database.
+    if (running || !canImport() || !markerOpen('moduleManager')) {
+        return 'hidden'
+    }
+    const args = findModuleManagerArgs(DBState.db.plugins)
+    const presets = args === null ? 'absent' : readGlobalPresets(args.globalPresets)
+    const personas = args === null ? 'absent' : readPersonaModules(args.personaModules)
+    const hidden = readHiddenModules(storage)
+    const presetPlan = typeof presets === 'object' ? planModulePresetImport(DBState.db, presets.presets, presets.defaults) : null
+    const personaPlan = typeof personas === 'object' ? planPersonaSetImport(DBState.db, personas.sets) : null
+    const presetCount = presetPlan === null || presetPlan.unreadable ? 0 : presetPlan.write.length
+    const setCount = personaPlan === null || personaPlan.unreadable ? 0 : personaPlan.write.length
+    let modules = 0
+    if (typeof hidden === 'object') {
+        const references = moduleManagerReferences({
+            personaRefs: personaPlan === null || personaPlan.unreadable ? [] : personaPlan.write.flatMap((set) => set.modules),
+            defaultRefs: presetPlan === null || presetPlan.unreadable ? [] : presetPlan.defaultsSet.flatMap((set) => presetPlan.write.find((preset) => preset.name === set.name)?.modules ?? []),
+        })
+        for (const candidate of hidden.modules) {
+            if (moduleSlotsWithId(DBState.db.modules, candidate.id).length === 0 && !(candidate.lowLevelAccess && references.lowLevelInUse(candidate))) {
+                modules++
+            }
+        }
+    }
+    let folderOwners = 0
+    for (const slot of DBState.db.modules) {
+        if (isModuleStub(slot)) {
+            continue
+        }
+        const folders = readModuleManagerFolders(slot)
+        if (typeof folders !== 'string' && planFolderImport(slot[ASSET_FOLDER_KEY], ownerAssetNames(slot), folders).ops.length > 0) {
+            folderOwners++
+        }
+    }
+    return presetCount + setCount + modules + folderOwners === 0 ? 'hidden' : { presets: presetCount, sets: setCount, modules, folderOwners }
+}
+
+export type ModuleManagerImportResult = { status: 'busy' | 'cannot-import' } | { status: 'ran', report: import('./run').RunReport }
+
+/**
+ * The Import click of the Modules-page offer. The run lock is checked at the click, not only when the offer was drawn, and
+ * the run is the module-manager phase alone, under the same lock, saving check and final notice as the Settings run.
+ */
+export async function importModuleManager(given?: RunDeps): Promise<ModuleManagerImportResult> {
+    const run = await import('./run')
+    if (run.pluginImportRunning()) {
+        const { alertNormal } = await import('../alert')
+        alertNormal(language.pluginImportBusy)
+        return { status: 'busy' }
+    }
+    if (!canImport()) {
+        return { status: 'cannot-import' }
+    }
+    return { status: 'ran', report: await run.runPluginImport({ only: 'moduleManager', deps: given }) }
 }
 
 /** Not now: records `dismissed` for this source only. */

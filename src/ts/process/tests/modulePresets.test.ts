@@ -8,7 +8,7 @@ import { describe, expect, test } from 'vitest'
 import {
     MODULE_PRESET_MAX, MODULE_PRESET_REFS_MAX, MODULE_REF_MAX_UNITS, applyModulePreset, bootModulePresetResult,
     commitModulePresets, defaultsNaming, deletePreset, installedRefs, readModulePresets, renamePreset, sameModuleSet,
-    savePreset, setDefault,
+    importModulePresets, planModulePresetImport, removeImportedModulePresets, savePreset, setDefault,
 } from '../modulePresets'
 import type { ModulePresetsHost } from '../modulePresets'
 
@@ -329,5 +329,184 @@ describe('T24 presets and persona module sets are independent (compatibility gua
         expect(applyModulePreset(target, 'P').kind).toBe('applied')
         expect(target.enabledModules).toEqual(['id-a'])
         expect(target.risutaniumPersonaModules).toBe(stored)
+    })
+})
+
+describe('module-manager import: planModulePresetImport and importModulePresets', () => {
+    const cand = (name: string, modules: string[] = ['m-a']): { name: string, modules: string[] } => ({ name, modules })
+    const BOTH = { mobile: 'Light', desktop: '기본' }
+    const store = (presets: unknown[], extra: Record<string, unknown> = {}): { risutaniumModulePresets?: unknown } => ({ risutaniumModulePresets: root(presets, extra) })
+    const names = (value: unknown): string[] => {
+        const read = readModulePresets(value)
+        return read.kind === 'readable' ? read.value.presets.map((entry) => entry.name) : []
+    }
+
+    test('writes new presets in candidate order into an absent root and reads back readable (new rule)', () => {
+        const target: { risutaniumModulePresets?: unknown } = {}
+        const result = importModulePresets(target, [cand('기본', ['m-a']), cand('Light', ['m-b', 'm-gone'])], null)
+        expect(result.status).toBe('written')
+        expect(result.written).toEqual([{ name: '기본', modules: ['m-a'] }, { name: 'Light', modules: ['m-b', 'm-gone'] }])
+        expect(names(target.risutaniumModulePresets)).toEqual(['기본', 'Light'])
+    })
+
+    test('the plan is pure and counts what the import would write (new rule)', () => {
+        const target = store([preset('Light', ['x'])])
+        const before = JSON.stringify(target)
+        const plan = planModulePresetImport(target, [cand('light'), cand('Night')], null)
+        expect(JSON.stringify(target)).toBe(before)
+        expect(plan.kept).toBe(1)
+        expect(plan.write.map((entry) => entry.name)).toEqual(['Night'])
+    })
+
+    test('a name equal without regard to case to a stored preset is kept, never replaced (M4)', () => {
+        const target = store([preset('Light', ['x'])])
+        const result = importModulePresets(target, [cand('light', ['y'])], null)
+        expect(result.kept).toBe(1)
+        expect(result.status).toBe('unchanged')
+        expect(readModulePresets(target.risutaniumModulePresets)).toMatchObject({ kind: 'readable', value: { presets: [{ name: 'Light', modules: ['x'] }] } })
+    })
+
+    test('a clash with a candidate written earlier in the same call is a duplicate (new rule)', () => {
+        const result = importModulePresets({}, [cand('Night'), cand('night')], null)
+        expect(result.written.map((entry) => entry.name)).toEqual(['Night'])
+        expect(result.duplicate).toBe(1)
+    })
+
+    test('99 stored plus 2 candidates writes 1 and counts 1 full (M27)', () => {
+        const stored = Array.from({ length: 99 }, (_unused, at) => preset('p' + at))
+        const target = store(stored)
+        const result = importModulePresets(target, [cand('a1'), cand('a2')], null)
+        expect(result.written.map((entry) => entry.name)).toEqual(['a1'])
+        expect(result.full).toBe(1)
+        expect(names(target.risutaniumModulePresets)).toHaveLength(100)
+    })
+
+    test('2000 refs are written and 2001 are counted tooMany (M28)', () => {
+        const refs = (count: number): string[] => Array.from({ length: count }, (_unused, at) => 'm' + at)
+        const result = importModulePresets({}, [cand('Ok', refs(2000)), cand('Big', refs(2001))], null)
+        expect(result.written.map((entry) => entry.name)).toEqual(['Ok'])
+        expect(result.tooMany).toBe(1)
+    })
+
+    test('a name the frozen rule refuses is counted invalid and never reaches the writer (new rule)', () => {
+        const result = importModulePresets({}, [cand(' padded '), cand(''), cand('x'.repeat(51)), cand('Fine')], null)
+        expect(result.written.map((entry) => entry.name)).toEqual(['Fine'])
+        expect(result.invalid).toBe(3)
+    })
+
+    test('no defaults are set when the caller passes none, as for a lone module-manager default (M6b)', () => {
+        const target: { risutaniumModulePresets?: unknown } = {}
+        importModulePresets(target, [cand('Light')], null)
+        expect(readModulePresets(target.risutaniumModulePresets)).toMatchObject({ kind: 'readable', value: { v: 1 } })
+        expect(JSON.stringify(target.risutaniumModulePresets)).not.toContain('default')
+    })
+
+    test('both defaults are set for written presets only where the fork has none (new rule)', () => {
+        const target: { risutaniumModulePresets?: unknown } = {}
+        const result = importModulePresets(target, [cand('기본'), cand('Light')], BOTH)
+        expect(result.defaultsSet).toEqual([{ kind: 'mobile', name: 'Light' }, { kind: 'desktop', name: '기본' }])
+        expect(target.risutaniumModulePresets).toMatchObject({ defaultMobile: 'Light', defaultDesktop: '기본' })
+    })
+
+    test('a stored fork default is kept and only the other kind is set (M5)', () => {
+        const target = store([preset('Mine')], { defaultMobile: 'Mine' })
+        const result = importModulePresets(target, [cand('기본'), cand('Light')], BOTH)
+        expect(result.defaultsKept).toBe(1)
+        expect(result.defaultsSet).toEqual([{ kind: 'desktop', name: '기본' }])
+        expect(target.risutaniumModulePresets).toMatchObject({ defaultMobile: 'Mine', defaultDesktop: '기본' })
+    })
+
+    test('a default naming a preset that was not written is not copied and counted (M6)', () => {
+        const target: { risutaniumModulePresets?: unknown } = {}
+        const result = importModulePresets(target, [cand('기본')], BOTH)
+        expect(result.notCopied).toBe(1)
+        expect(result.defaultsSet).toEqual([{ kind: 'desktop', name: '기본' }])
+        expect(JSON.stringify(target.risutaniumModulePresets)).not.toContain('defaultMobile')
+    })
+
+    test('a default is never matched through the case fold (M47)', () => {
+        const target = store([preset('Light', ['x'])])
+        const result = importModulePresets(target, [cand('light'), cand('기본')], { mobile: 'light', desktop: '기본' })
+        expect(result.kept).toBe(1)
+        expect(result.notCopied).toBe(1)
+        expect(result.defaultsSet).toEqual([{ kind: 'desktop', name: '기본' }])
+        expect(JSON.stringify(target.risutaniumModulePresets)).not.toContain('defaultMobile')
+    })
+
+    test('a default that differs by case from a written duplicate is not copied (M47)', () => {
+        const target: { risutaniumModulePresets?: unknown } = {}
+        const result = importModulePresets(target, [cand('Light'), cand('light')], { mobile: 'light', desktop: 'Light' })
+        expect(result.duplicate).toBe(1)
+        expect(result.notCopied).toBe(1)
+        expect(result.defaultsSet).toEqual([{ kind: 'desktop', name: 'Light' }])
+        expect(JSON.stringify(target.risutaniumModulePresets)).not.toContain('defaultMobile')
+    })
+
+    test('an unreadable root stays the same object, writes nothing and reports unreadable (M16)', () => {
+        const hostile = { v: 2, presets: [{ name: 'future' }] }
+        const target: { risutaniumModulePresets?: unknown } = { risutaniumModulePresets: hostile }
+        const result = importModulePresets(target, [cand('Light')], BOTH)
+        expect(result.status).toBe('unreadable')
+        expect(result.written).toEqual([])
+        expect(result.defaultsSet).toEqual([])
+        expect(target.risutaniumModulePresets).toBe(hostile)
+        expect(planModulePresetImport(target, [cand('Light')], null).unreadable).toBe(true)
+    })
+
+    test('the written root is a new object and the candidate arrays are copied (new rule)', () => {
+        const stored = root([preset('Old')])
+        const target: { risutaniumModulePresets?: unknown } = { risutaniumModulePresets: stored }
+        const refs = ['m-a']
+        importModulePresets(target, [cand('New', refs)], null)
+        expect(target.risutaniumModulePresets).not.toBe(stored)
+        expect(names(stored)).toEqual(['Old'])
+        refs.push('m-z')
+        expect(readModulePresets(target.risutaniumModulePresets)).toMatchObject({ value: { presets: [{ name: 'Old' }, { name: 'New', modules: ['m-a'] }] } })
+    })
+})
+
+describe('module-manager import: removeImportedModulePresets', () => {
+    const written = [{ name: 'Light', modules: ['m-a', 'm-b'] }, { name: 'Night', modules: ['m-a'] }]
+    const stored = (presets: unknown[], extra: Record<string, unknown> = {}): { risutaniumModulePresets?: unknown } => ({ risutaniumModulePresets: root(presets, extra) })
+
+    test('removes unchanged presets and clears the recorded defaults (new rule)', () => {
+        const target = stored([preset('Mine'), preset('Light', ['m-a', 'm-b']), preset('Night', ['m-a'])], { defaultMobile: 'Light', defaultDesktop: 'Night' })
+        const result = removeImportedModulePresets(target, written, [{ kind: 'mobile', name: 'Light' }, { kind: 'desktop', name: 'Night' }])
+        expect(result).toEqual({ status: 'written', kept: [], removed: ['Light', 'Night'] })
+        expect(target.risutaniumModulePresets).toEqual({ v: 1, presets: [{ name: 'Mine', modules: [] }] })
+    })
+
+    test('an edited preset is kept and named, while its recorded default is still cleared (M21, M38)', () => {
+        const target = stored([preset('Light', ['m-a']), preset('Night', ['m-a'])], { defaultMobile: 'Light' })
+        const result = removeImportedModulePresets(target, written, [{ kind: 'mobile', name: 'Light' }])
+        expect(result.kept).toEqual(['Light'])
+        expect(result.removed).toEqual(['Night'])
+        expect(target.risutaniumModulePresets).toEqual({ v: 1, presets: [{ name: 'Light', modules: ['m-a'] }] })
+    })
+
+    test('a reordered preset counts as edited (new rule)', () => {
+        const target = stored([preset('Light', ['m-b', 'm-a'])])
+        expect(removeImportedModulePresets(target, written, []).kept).toEqual(['Light'])
+    })
+
+    test('a default the user changed to another preset is kept (new rule)', () => {
+        const target = stored([preset('Mine'), preset('Light', ['m-a', 'm-b'])], { defaultMobile: 'Mine', defaultDesktop: 'Light' })
+        removeImportedModulePresets(target, written, [{ kind: 'mobile', name: 'Light' }])
+        expect(target.risutaniumModulePresets).toEqual({ v: 1, presets: [{ name: 'Mine', modules: [] }], defaultMobile: 'Mine' })
+    })
+
+    test('a default that names a removed preset is cleared even when not recorded (new rule)', () => {
+        const target = stored([preset('Light', ['m-a', 'm-b'])], { defaultDesktop: 'Light' })
+        removeImportedModulePresets(target, written, [])
+        expect(target.risutaniumModulePresets).toEqual({ v: 1, presets: [] })
+    })
+
+    test('a preset the user already deleted is neither kept nor an error; an unreadable root is untouched (new rule)', () => {
+        const target = stored([preset('Mine')])
+        expect(removeImportedModulePresets(target, written, [])).toEqual({ status: 'unchanged', kept: [], removed: [] })
+        const hostile = { v: 2 }
+        const other: { risutaniumModulePresets?: unknown } = { risutaniumModulePresets: hostile }
+        expect(removeImportedModulePresets(other, written, []).status).toBe('unreadable')
+        expect(other.risutaniumModulePresets).toBe(hostile)
     })
 })

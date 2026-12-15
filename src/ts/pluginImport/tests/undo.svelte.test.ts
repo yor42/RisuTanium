@@ -118,7 +118,7 @@ describe('T5-N10 Undo reverts what the run wrote, except values changed since', 
         const { dismiss } = await import('../offer')
         dismiss('cmv5')
         const report = await run.runPluginImport({ deps: depsOf(run) })
-        expect(report.imported).toEqual({ memos: 2, thumbs: 1, folders: 3, aliases: 0 })
+        expect(report.imported).toEqual({ memos: 2, thumbs: 1, folders: 3, aliases: 0, presets: 0, personaSets: 0, modules: 0, defaults: 0 })
         // After the import the person edits memo B and adds a folder to module 1.
         const memoB = (metaOf(page)?.entries ?? []).find((entry) => entry.chaId === b)
         memoB!.memo = 'edited B'

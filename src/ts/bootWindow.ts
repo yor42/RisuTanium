@@ -31,6 +31,7 @@ let markUnsavedAfterWindow: (() => void) | null = null
 
 /**
  * Every import in characterCards.ts, modules.ts and dropImport.ts that is about to add a character, module or preset calls this,
+ * and so does the module-manager import of pluginImport/run.ts before it adds a module row, and its Undo before it removes one,
  * and so does the boot's persona repair in storage/bootRepair.ts (a repaired persona list is a boot-time write to the database that only the normal save persists)
  * and the boot's meta reconcile in the same file (removing a purged or orphaned character's entry from `risutaniumCharMeta` on the raw tree)
  * and the theme pack turn-off of the boot banner (turnOff.ts) and the plugin turn-off of the boot question after a crash (pluginBootAsk.ts), for the whole page life. Before the window closes the write is remembered for

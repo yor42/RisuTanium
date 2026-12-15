@@ -400,3 +400,174 @@ export function bootModulePresetResult(host: ModulePresetsHost, mobile: boolean)
     const { refs } = installedRefs(host, read.presets[at])
     return sameModuleSet(liveList(host), refs) ? null : refs
 }
+
+export interface ModulePresetCandidate { name: string, modules: readonly string[] }
+export interface ModulePresetDefaults { mobile: string, desktop: string }
+export interface ModulePresetDefaultSet { kind: DefaultKind, name: string }
+export interface ModulePresetImportPlan {
+    /** The stored root is unreadable: nothing is planned and nothing may be written. */
+    unreadable: boolean
+    /** New presets, in candidate order. */
+    write: ModulePreset[]
+    /** Candidates whose name equals a stored name without regard to case. */
+    kept: number
+    /** Candidates whose name equals an earlier written candidate's without regard to case. */
+    duplicate: number
+    /** Candidates refused because the field holds `MODULE_PRESET_MAX` presets. */
+    full: number
+    /** Candidates over `MODULE_PRESET_REFS_MAX` refs. */
+    tooMany: number
+    /** Candidates whose name the frozen name rule refuses. */
+    invalid: number
+    defaultsSet: ModulePresetDefaultSet[]
+    /** Defaults the fork already has. */
+    defaultsKept: number
+    /** Defaults whose preset was not written in this call. */
+    notCopied: number
+}
+export interface ModulePresetImportResult extends Omit<ModulePresetImportPlan, 'write' | 'unreadable'> {
+    status: 'written' | 'unchanged' | 'unreadable' | 'invalid'
+    /** The presets as stored, for Undo to compare against. Empty unless the status is 'written'. */
+    written: ModulePreset[]
+}
+
+function planFrom(read: Inspected, candidates: readonly ModulePresetCandidate[], defaults: ModulePresetDefaults | null): ModulePresetImportPlan {
+    const plan: ModulePresetImportPlan = { unreadable: false, write: [], kept: 0, duplicate: 0, full: 0, tooMany: 0, invalid: 0, defaultsSet: [], defaultsKept: 0, notCopied: 0 }
+    if (read.kind === 'unreadable') {
+        plan.unreadable = true
+        return plan
+    }
+    const state = stateOf(read)
+    const stored = state ? state.presets : []
+    const storedFolded = new Set(stored.map((entry) => entry.name.toLowerCase()))
+    const writtenFolded = new Set<string>()
+    for (const candidate of candidates) {
+        if (!isAlias(candidate.name)) {
+            plan.invalid++
+            continue
+        }
+        const folded = candidate.name.toLowerCase()
+        if (storedFolded.has(folded)) {
+            plan.kept++
+        } else if (writtenFolded.has(folded)) {
+            plan.duplicate++
+        } else if (stored.length + plan.write.length >= MODULE_PRESET_MAX) {
+            plan.full++
+        } else {
+            const modules = liveRefs(candidate.modules)
+            if (modules.length > MODULE_PRESET_REFS_MAX) {
+                plan.tooMany++
+            } else {
+                writtenFolded.add(folded)
+                plan.write.push({ name: candidate.name, modules })
+            }
+        }
+    }
+    if (defaults) {
+        for (const kind of ['mobile', 'desktop'] as const) {
+            const have = kind === 'mobile' ? state?.defaultMobile : state?.defaultDesktop
+            const name = defaults[kind]
+            if (have !== undefined) {
+                plan.defaultsKept++
+            } else if (plan.write.some((entry) => entry.name === name)) {
+                plan.defaultsSet.push({ kind, name })
+            } else {
+                plan.notCopied++
+            }
+        }
+    }
+    return plan
+}
+
+/** What `importModulePresets` would do now. Writes nothing. */
+export function planModulePresetImport(host: { risutaniumModulePresets?: unknown }, candidates: readonly ModulePresetCandidate[], defaults: ModulePresetDefaults | null): ModulePresetImportPlan {
+    return planFrom(inspect(host.risutaniumModulePresets), candidates, defaults)
+}
+
+/**
+ * Adds the candidates the plan accepts, in one commit, with the plan's defaults. A fork preset or default always wins; an
+ * unreadable root is left alone. The status 'written' is the only one that leaves `written` and `defaultsSet` filled.
+ */
+export function importModulePresets(host: { risutaniumModulePresets?: unknown }, candidates: readonly ModulePresetCandidate[], defaults: ModulePresetDefaults | null): ModulePresetImportResult {
+    const read = inspect(host.risutaniumModulePresets)
+    const { unreadable, write, ...counts } = planFrom(read, candidates, defaults)
+    const result: ModulePresetImportResult = { ...counts, status: 'unchanged', written: [] }
+    if (unreadable) {
+        result.status = 'unreadable'
+        result.defaultsSet = []
+        return result
+    }
+    if (write.length === 0 && counts.defaultsSet.length === 0) {
+        return result
+    }
+    const state = stateOf(read)
+    const presets = copyPresets(state ? state.presets : [])
+    for (const entry of write) {
+        presets.push({ name: entry.name, modules: [...entry.modules] })
+    }
+    let mobile = state?.defaultMobile
+    let desktop = state?.defaultDesktop
+    for (const set of counts.defaultsSet) {
+        if (set.kind === 'mobile') {
+            mobile = set.name
+        } else {
+            desktop = set.name
+        }
+    }
+    result.status = commitIfChanged(host, read, newRoot(presets, mobile, desktop))
+    if (result.status === 'written') {
+        result.written = write.map((entry) => ({ name: entry.name, modules: [...entry.modules] }))
+    } else {
+        result.defaultsSet = []
+    }
+    return result
+}
+
+/**
+ * Undo of `importModulePresets`: removes each written preset whose exact name still holds the written refs in the same order,
+ * and clears each recorded default that still names its recorded preset, whether or not that preset was removed. A default
+ * that names a removed preset is cleared too, because a default must name an existing preset. `kept` names the written
+ * presets still stored but edited. An unreadable root is left alone.
+ */
+export function removeImportedModulePresets(host: { risutaniumModulePresets?: unknown }, written: readonly ModulePreset[], defaultsSet: readonly ModulePresetDefaultSet[]): { status: 'written' | 'unchanged' | 'unreadable' | 'invalid', kept: string[], removed: string[] } {
+    const read = inspect(host.risutaniumModulePresets)
+    if (read.kind === 'unreadable') {
+        return { status: 'unreadable', kept: written.map((entry) => entry.name), removed: [] }
+    }
+    const state = stateOf(read)
+    if (!state) {
+        return { status: 'unchanged', kept: [], removed: [] }
+    }
+    const presets = copyPresets(state.presets)
+    const kept: string[] = []
+    const removed: string[] = []
+    for (const entry of written) {
+        const at = findExact(presets, entry.name)
+        if (at < 0) {
+            continue
+        }
+        const now = presets[at].modules
+        if (now.length === entry.modules.length && now.every((ref, index) => ref === entry.modules[index])) {
+            presets.splice(at, 1)
+            removed.push(entry.name)
+        } else {
+            kept.push(entry.name)
+        }
+    }
+    let mobile = state.defaultMobile
+    let desktop = state.defaultDesktop
+    for (const set of defaultsSet) {
+        if (set.kind === 'mobile' && mobile === set.name) {
+            mobile = undefined
+        } else if (set.kind === 'desktop' && desktop === set.name) {
+            desktop = undefined
+        }
+    }
+    if (mobile !== undefined && findExact(presets, mobile) < 0) {
+        mobile = undefined
+    }
+    if (desktop !== undefined && findExact(presets, desktop) < 0) {
+        desktop = undefined
+    }
+    return { status: commitIfChanged(host, read, newRoot(presets, mobile, desktop)), kept, removed }
+}
