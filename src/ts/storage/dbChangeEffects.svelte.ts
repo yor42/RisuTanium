@@ -451,8 +451,9 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
     // dependency, always fronts the CURRENT id instead.
     //
     // `evidence` says what the re-run that fronts the id knows about the change. `none`: the first run of a piece, which
-    // marks nothing about the character (the parent's own re-run carries a shape change). `view`: the selection moved to
-    // this character, or only the active chat changed. `content`: any other re-run, which no verdict is known to see.
+    // marks nothing about the character (the parent's own re-run carries a shape change), and the selection effect's first
+    // run after a run that found no character. `view`: the selection moved to this character, or only the active chat
+    // changed. `content`: any other re-run, which no verdict is known to see.
     // The list behaviour is the same for all three. A `content` re-run also says which chats it is about (`part`): a
     // family effect names its own chat, a field child names none (the core only), and the shape, the slot settle child
     // and the character re-run name no part, so every chat of the character is read.
@@ -554,7 +555,9 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
     // id, or `null` when no character is selected.
     let frontRanOnce = false
     // The previous run's tuple: a run that differs from it only in `chatPage`, or that follows a selection change, is a
-    // view change; an identical tuple or any other difference is content.
+    // view change; an identical tuple or any other difference is content. `null` before any run has found a character and
+    // after a run that found none: the next run that finds one notes nothing, and 6b-char's own note (a selection change is
+    // `view`) decides the evidence.
     let frontPrevious: { sel: number, char: unknown, chaId: unknown, chats: unknown, chatPage: unknown } | null = null
     $effect(() => {
         opts.onPartitionRun?.('front')
@@ -590,8 +593,11 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
                     }
                 }
             } else {
-                // Nothing is selected: the trim may drop the sticky front. A throwing read above leaves the signal as it was.
+                // Nothing is selected: the trim may drop the sticky front, and the next run that finds a character compares with no
+                // tuple, so it notes nothing and 6b-char's own note (a selection change is `view`) decides the evidence, as for
+                // the first selection after a boot. A throwing read above leaves the signal and the tuple as they were.
                 opts.tracker.fronted = null
+                frontPrevious = null
             }
         } catch (error) {
             reportLater(error)
