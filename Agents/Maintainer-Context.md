@@ -53006,3 +53006,58 @@ _Record file title: MC entries for #372 (tbfocus session, block 12100-12109)._
 **What the maintainer chose.** After Note 9 reps (two baselines, five web-layer interventions in six reps, one swipe) showed TalkBack's accessibility focus null in every reading after the import preflight picker return and never on Cancel, the maintainer chose to park #372 as a known limit (not a Tier 2 native bridge, not announce-only with the issue left open). Applies the 2026-11-28 issue ruling ("if no web-layer option moves focus, choose between announce-only, a Tier 2 native bridge, or park after the evidence").
 **Evidence.** `Agents/Findings-2026-12-15-372-talkback-focus.md`.
 **How to apply.** Do not retry web-layer focus tweaks for this symptom. A future native bridge needs its own Tier 2 ticket and a new sighting.
+
+### MC-12150 — The release key changed after the last MVP build: 0.1.1 cannot install over the MVP build, so 0.1.1 is a reinstall plus restore, 2026-12-14
+
+- Tag: maintainer ruling relayed in the #2064 comment of 2026-12-14 07:22 UTC and the lane A handoff. Date: 2026-12-14. Confidence: HIGH for the ruling and the reason (the #2064 comment states them); LOW for the device scope in item 4 (lane A brief only, not independently verified). Related: MC-350, MC-11977, #2064, #2065, #349, #1958.
+
+1. The release key was swapped after the last MVP build, because the MVP key carried the maintainer's real name and address (removed weeks earlier). A 0.1.1 APK signed with the new key cannot install over the MVP build (different signing certificate).
+2. So 0.1.1 is a reinstall, followed by restoring the MVP's `.rtb` backup. That restore path is covered by the #349 and #1958 rows and the restore fixtures. The install-over check against the MVP build is impossible and is no longer a 0.1.1 gate.
+3. The MC-350 "carries forward in place" guarantee therefore starts at 0.1.1: from 0.1.1 on, every later signed build reads that data in place. This reads MC-350 against the key swap; MC-350 itself is not edited.
+4. Device scope: the lane A brief to this records session says the Fold 7 is the only device affected (the one that holds the MVP build). No issue, comment or finding names it, so this stays unverified. The Fold 7 is never touched (standing rule).
+
+### MC-12151 — #2064 install-over check moves after 0.1.1: install the next signed build over 0.1.1, 2026-12-14
+
+- Tag: maintainer ruling (#2064 comment and retitle, 2026-12-14 07:22 UTC). Date: 2026-12-14. Confidence: HIGH (issue title, labels and comment read on 2026-12-15: labels `area:release`, `post-0.1.1`; issue open). Related: MC-12150, MC-350, #2064.
+
+#2064 now means: after 0.1.1 is released, install the next signed build over 0.1.1 and confirm the data stays in place. It was relabelled `post-0.1.1` and the `release-blocker` label removed. It is open.
+
+### MC-12152 — #2065 real in-app update check needs two builds signed with the new key and runs after the 0.1.1 release; the throwaway-key rehearsal passed for the mechanism only, 2026-12-14
+
+- Tag: maintainer note (#2065 comment, 2026-12-14 07:22 UTC) and PR #2070 (merged 2026-12-14 07:49 UTC, docs only). Date: 2026-12-14. Confidence: HIGH for the note and the PR's stated scope; the rehearsal result is the PR description's claim, not re-run here. Related: MC-12150, #2065, #2064, PR #2070.
+
+1. Because the key changed, an Android in-app update from the MVP build to 0.1.1 cannot work either. The real check needs two builds signed with the new key (0.1.1 and a later one) and runs after the 0.1.1 release. The desktop updater does not depend on the APK key but uses the same release flow. The comment leaves the 0.1.1 gate status to the maintainer; #2065 is open and still carries `release-blocker` and `release:0.1.1`.
+2. The rehearsal with a throwaway minisign key (PC desktop build, and Note 9 phone 1 debug builds) passed for the mechanism, including refusing wrong-key, tampered, wrong-signer, wrong-version and wrong-size packages fail-closed, install-over keeping data and versionCode ordering. It does not prove the real key, the release (minified) build or the GitHub URL allowlist. One observation is unattributed: five store2 files were absent after the first new-version boot on desktop.
+
+### MC-12153 — #2056 ships in 0.1.1 and is fixed (PR #2067), 2026-12-14
+
+- Tag: maintainer choice (lane A handoff; the `release:0.1.1` label is on the issue) and PR #2067. Date: 2026-12-14. Confidence: HIGH (issue labelled `release:0.1.1`, closed by PR #2067 at 07:38 UTC). Related: MC-11950, MC-11951, #2056.
+
+The maintainer chose to ship #2056 (a plugin update dropping extra entry keys other plugins stored) in 0.1.1 rather than leave it a known limit, and labelled it `release:0.1.1`. PR #2067 fixed it and closed the issue; the behaviour is in MC-11950 and MC-11951.
+
+### MC-12154 — CodeQL scans exclude `Agents/**`; #2066 closed by hand, 2026-12-14
+
+- Tag: maintainer choices (lane A handoff) and PR #2068. Date: 2026-12-14. Confidence: HIGH for the PR scope and closures (PR and issue read on 2026-12-15); the run id and the zero-alert result are from the handoff and not re-read. Related: #2066, #2068.
+
+All 92 open CodeQL alerts (87 `js/bad-code-sanitization`, 4 `js/identity-replacement`, 1 `js/regex-injection`) were in `Agents/stages` evidence scripts, none in shipped or CI code. PR #2068 changed `codeql.yml` `paths-ignore` from `Agents/Tools/**` to `Agents/**`; no alert was dismissed and no repository setting changed. After a dispatched run (handoff: run 49238916090, success, zero open alerts) the maintainer approved closing #2066 by hand (2026-12-14 07:52 UTC; it carries `post-0.1.1`).
+
+### MC-12155 — Provider API gap survey: the maintainer picked every row; rows 1-4 and 6 (#2076), row 5 (#2077) and rows 7-9 (#2078) were implemented, row 10 (#2079) closed as LATER, 2026-12-14
+
+- Tag: maintainer choices (lane A handoff; closing comment on #2079 of 2026-12-15 00:55 UTC), PRs #2081, #2082, #2083, #2080. Date: 2026-12-14 (rows) and 2026-12-15 (#2079). Confidence: HIGH for issue states and closing PRs (read on 2026-12-15); the row contents follow the issue titles. Related: MC-12040..MC-12043, MC-12070, #2075.
+
+1. After the gap survey (PR #2075), the maintainer picked all rows. #2076 (catalog and parameter fixes, rows 1-4 and 6) closed by PR #2081; #2077 (Anthropic mid-conversation system messages, row 5) closed by PR #2082; #2078 (Ollama options, OpenRouter reasoning and cache breakpoints, OpenAI `prompt_cache_key`, rows 7-9) closed by PR #2083. Their detailed rulings are MC-12040..MC-12043 and MC-12070.
+2. Row 10 (#2079, Gemini Interactions API `system_input` for mid-turn system messages) got a spike (PR #2080) that recommends LATER: the API is Preview only, covers three Gemini 4 models, is a large build and a new stream format under the reply-ownership contracts (MC-3556, MC-3674); #2077 already gives real mid-turn system messages on Anthropic. The maintainer closed #2079 by hand on 2026-12-15 with that recommendation. Reopen if Gemini Interactions leaves Preview or the Anthropic route proves insufficient.
+
+### MC-12156 — German register: the held du blocks became Sie (PR #2074), 2026-12-14
+
+- Tag: maintainer approval of the count-first plan (PR #2074 description). Date: 2026-12-14. Confidence: HIGH for the PR scope as described; the 191 values and the counts are the PR's claims, not re-counted. Not native-speaker verified. Related: MC-11622, MC-11773, #1995.
+
+After the count was reported (592 lines Sie only, 76 du only, 7 both, heuristic), the maintainer approved converting every held du block. PR #2074 changed 191 remaining du values in `src/lang/de.ts` to Sie, values only (no key, interpolation, English or other-locale change). Three terse `v2Set*Desc` labels ("Setze ...") stay. Gate 2 round 1 rejected nine missed du imperatives (fixed); round 2 was editorial. #1995 stays open.
+
+### MC-12157 — #2088 closes as a known limit; #372 is parked; #1267 closes by hand, 2026-12-14/15
+
+- Tag: maintainer instructions (closing comments, 2026-12-14 and 2026-12-15). Date: 2026-12-15. Confidence: HIGH for the closures (issues read on 2026-12-15). Related: MC-11975, MC-12100, #2087, #2088, #372, #1267.
+
+1. #2088 (the restore grant is overwritten at acknowledge; performance only) closed as a known limit on 2026-12-15 00:53 UTC. The Note 9 measurement (PR #2091) did not exercise the premise (0 of 5 reps). Reopen on a new sighting. #2087 stays open as its own ticket.
+2. #372 (TalkBack focus after the import file pick) is parked as a known limit and closed by PR #2090; the ruling is MC-12100.
+3. #1267 closed by hand on 2026-12-14 06:32 UTC because all stages are merged; the ruling is in MC-11975.
