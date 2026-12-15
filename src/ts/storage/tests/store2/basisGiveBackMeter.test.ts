@@ -1,7 +1,8 @@
 // @vitest-environment node
 /**
  * `noteBasisGiveBack` is a measurement-only counter: with the switch on, a settle that gave back a basis records what the
- * reset took and what was given back; with the switch off, nothing is recorded. Labels: new-rule diagnostics (the counter
+ * reset took and what was given back; with the switch off, nothing is recorded. `basisCommitDrop` is the same kind of
+ * counter for a tainted plan that commits: the bases it dropped, and the first refused read of each dropped id. Labels: new-rule diagnostics (the counter
  * has no release-build path, so these are diagnostics, not save-rule guards).
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
