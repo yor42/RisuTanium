@@ -58,6 +58,8 @@ interface World {
     requests: SavePassRequest[]
     verdicts: string[]
     slices: SliceCall[]
+    /** Every plan the loop asked the encoder for, with the characters it encoded whole and the ones it only viewed. */
+    plans: Array<{ request: SavePassRequest, encoded: string[], viewed: string[] }>
     counted: { reads: number, sweeps: number, begun: number, yields: number }
     state: { due: boolean, dirty: boolean }
     flags: { hidden: boolean, sweep: boolean }
@@ -175,11 +177,14 @@ async function startWorld(db: Database, options: StartOptions = {}): Promise<Wor
     const requests: SavePassRequest[] = []
     const verdicts: string[] = []
     const slices: SliceCall[] = []
+    const plans: World['plans'] = []
     const mode: World['mode'] = { verdict: 'real' }
     const encoder: SaveEncoder = Object.create(inner) as SaveEncoder
     encoder.plan = async (planDb, request) => {
         requests.push(request)
-        return inner.plan(planDb, request)
+        const made = await inner.plan(planDb, request)
+        plans.push({ request, encoded: [...made.encoded], viewed: [...made.viewed] })
+        return made
     }
     encoder.sliceVerdictOf = async (slot, pause, how) => {
         const answered = await inner.sliceVerdictOf!(slot, pause, how)
@@ -235,7 +240,7 @@ async function startWorld(db: Database, options: StartOptions = {}): Promise<Wor
     const holder = { db }
     const owners = new Set<string>()
     const world: World = {
-        kit, holder, encoder: inner, tracker, clock, start: clock.now, requests, verdicts, slices, counted, state, flags, owners, mode, commitFault, readFault, onYield, onSweep,
+        kit, holder, encoder: inner, tracker, clock, start: clock.now, requests, verdicts, slices, plans, counted, state, flags, owners, mode, commitFault, readFault, onYield, onSweep,
         failures: [],
         unsavableCalls: [],
         crashed: [],
@@ -1226,5 +1231,162 @@ describe('B14 a net turn is held once for a pending view mark', () => {
         expect(again.reason).toBe('verdictSkipped')
         expect(again.chaId).toBe(id)
         expect(again.verdicts).toEqual([])
+    })
+})
+
+describe('S2093 a spare slot serves no open sweep of a resident whose view pass is pending', () => {
+    /**
+     * A view mark for resident 0 whose debounce is still pending, through the producer the hook's sink calls. The write is
+     * a finite value the seed does not hold, so the acknowledged entry diverges from the live one.
+     */
+    function inject(world: World, db: Database, n: number, evidence: 'view' | 'content' = 'view'): string {
+        const id = idOf(db, 0)
+        chars(db)[0].lastInteraction = world.start + n
+        appendIfAbsent(world.tracker, id, evidence)
+        return id
+    }
+
+    async function savedOf(world: World, id: string): Promise<Entry | undefined> {
+        const saved = (await world.kit.saved()).characters as unknown as Entry[]
+        return saved.find(entry => entry.chaId === id)
+    }
+
+    /** The loop's own slots up to the one that opens big's sweep (S), the state every scenario below injects into. */
+    async function openedSweep(world: World, big: string): Promise<void> {
+        expect((await world.slotAt(1_000)).verdicts).toEqual([big])
+        await world.slotAt(2_000)
+        await world.slotAt(3_000)
+        const opened = await world.slotAt(31_000)
+        expect(opened.slices.map(call => [call.chaId, call.continueOnly]), 'S: the slot opened big\'s sweep').toEqual([[big, false]])
+    }
+
+    test('R2 a clean skip hands the slot to the open sweep of the resident with a pending view mark: nothing is served, and the resident\'s next turn verdicts', async () => {
+        const db = slicedDb(2)
+        const world = await startWorld(db, { quiet: null, encoder: SLICE_ENCODER, lists: createListDerivation(), viewTrusted: true })
+        const big = idOf(db, 0)
+        await openedSweep(world, big)
+        inject(world, db, 31_250)
+        const skip = await world.slotAt(31_500)
+        expect(skip.reason).toBe('verdictSkipped')
+        expect(skip.slices).toEqual([])
+        expect(skip.requests).toEqual([])
+        const again = await world.slotAt(32_000)
+        expect(again.slices).toEqual([])
+        expect(again.requests).toEqual([])
+        expect(world.encoder.openSweeps?.(world.clock.now, 30_000)).toEqual([big])
+        const own = await world.slotAt(33_000)
+        expect(own.slices.map(call => [call.chaId, call.continueOnly, call.verdict])).toEqual([[big, false, 'dirty']])
+        expect(own.requests.map(request => request.net?.chaId)).toEqual([big])
+        await until(async () => (await savedOf(world, big))?.lastInteraction === world.start + 31_250, 'the view value to be saved', 4000)
+    })
+
+    test('R2b once the view pass has run the next spare visit serves the sweep clean and no net pass names the resident', async () => {
+        const db = slicedDb(2)
+        const world = await startWorld(db, { quiet: null, encoder: SLICE_ENCODER, lists: createListDerivation(), viewTrusted: true })
+        const big = idOf(db, 0)
+        await openedSweep(world, big)
+        inject(world, db, 31_250)
+        const skip = await world.slotAt(31_500)
+        expect(skip.slices).toEqual([])
+        await world.markedPass([big])
+        const spare = await world.slotAt(32_000)
+        expect(spare.slices.map(call => [call.chaId, call.continueOnly, call.verdict])).toEqual([[big, true, 'clean']])
+        const own = await world.slotAt(33_000)
+        expect(own.slices.map(call => [call.chaId, call.continueOnly, call.verdict])).toEqual([[big, false, 'clean']])
+        expect(world.requests.filter(request => request.net?.chaId === big)).toEqual([])
+    })
+
+    test('R2R the same skip with the measurement switch off, as a release build runs it', async () => {
+        flag.measure = false
+        const db = slicedDb(2)
+        const world = await startWorld(db, { quiet: null, encoder: SLICE_ENCODER, lists: createListDerivation(), viewTrusted: true })
+        await openedSweep(world, idOf(db, 0))
+        inject(world, db, 31_250)
+        const skip = await world.slotAt(31_500)
+        expect(skip.slices).toEqual([])
+        expect(skip.requests).toEqual([])
+    })
+
+    test('R4 a held turn hands its slot to the same resident\'s open sweep, which serves nothing', async () => {
+        const db = slicedDb(1)
+        const world = await startWorld(db, { quiet: null, encoder: SLICE_ENCODER, lists: createListDerivation(), viewTrusted: true })
+        const [big, small] = [idOf(db, 0), idOf(db, 1)]
+        expect((await world.slotAt(1_000)).verdicts).toEqual([big])
+        expect((await world.slotAt(2_000)).verdicts).toEqual([small])
+        const opened = await world.slotAt(31_000)
+        expect(opened.slices.map(call => [call.chaId, call.continueOnly])).toEqual([[big, false]])
+        // S: the other resident's clean skip served big's sweep, so big's own turn is the next verdict-point turn.
+        const spare = await world.slotAt(31_500)
+        expect(spare.slices.map(call => [call.chaId, call.continueOnly, call.verdict])).toEqual([[big, true, 'clean']])
+        expect(world.encoder.openSweeps?.(world.clock.now, 30_000)).toEqual([big])
+        inject(world, db, 31_750)
+        const held = await world.slotAt(32_000)
+        expect(held.reason).toBe('verdictSkipped')
+        expect(held.chaId).toBe(big)
+        expect(held.slices).toEqual([])
+        expect(held.requests).toEqual([])
+        await world.slotAt(32_500)
+        const own = await world.slotAt(33_000)
+        expect(own.slices.map(call => [call.chaId, call.continueOnly, call.verdict])).toEqual([[big, false, 'dirty']])
+        expect(own.requests.map(request => request.net?.chaId)).toEqual([big])
+    })
+
+    for (const guard of ['untrusted', 'tainted', 'content', 'other'] as const) {
+        test(`G ${guard}: the spare slot serves as it did before, dirty and followed by a net pass`, async () => {
+            const db = slicedDb(2)
+            const world = await startWorld(db, { quiet: null, encoder: SLICE_ENCODER, lists: createListDerivation(), viewTrusted: guard !== 'untrusted' })
+            const [big, first] = [idOf(db, 0), idOf(db, 1)]
+            await openedSweep(world, big)
+            if (guard === 'tainted') {
+                world.tracker.evidenceTainted = true
+            }
+            if (guard === 'other') {
+                // The pending view evidence belongs to another resident; big's own mark carries content evidence, so a
+                // predicate that read the wrong resident's evidence would see a view mark and skip big's sweep.
+                chars(db)[0].lastInteraction = world.start + 31_250
+                appendIfAbsent(world.tracker, first, 'view')
+                appendIfAbsent(world.tracker, big, 'content')
+            } else {
+                inject(world, db, 31_250, guard === 'content' ? 'content' : 'view')
+            }
+            const slot = await world.slotAt(31_500)
+            expect(slot.slices.map(call => [call.chaId, call.continueOnly, call.verdict])).toEqual([[big, true, 'dirty']])
+            expect(slot.requests.map(request => request.net?.chaId)).toEqual([big])
+        })
+    }
+
+    test('L1 a hook-invisible change in a member the sweep judged before the skip is saved, and the restarted sweep certifies nothing before it', async () => {
+        const db = slicedDb(2)
+        const world = await startWorld(db, { quiet: null, encoder: SLICE_ENCODER, lists: createListDerivation(), viewTrusted: true })
+        const big = idOf(db, 0)
+        world.plans.length = 0
+        await world.slotAt(1_000)
+        // Phase 0: a content pass gives big a view basis.
+        chars(db)[0].creatorNotes = 'phase zero'
+        await world.markedPass([big])
+        expect(world.plans.at(-1)?.encoded, 'S0: the pass encoded big').toContain(big)
+        await world.slotAt(2_000)
+        await world.slotAt(3_000)
+        const opened = await world.slotAt(31_000)
+        // S1: the slot that opened the sweep judged the core side.
+        expect(opened.slices.map(call => [call.chaId, call.continueOnly, call.verdict, call.served]), 'S1').toEqual([[big, false, 'clean', true]])
+        // X: a change in the core side that no mark names, which the open sweep has already judged.
+        chars(db)[0].desc = 'X behind every mark'
+        inject(world, db, 31_250)
+        await world.slotAt(31_500)
+        await world.markedPass([big])
+        expect(world.plans.at(-1)?.viewed, 'S2: the view pass is view-only for big').toEqual([big])
+        expect(world.plans.at(-1)?.encoded, 'S2: the view pass encodes nothing').toEqual([])
+        const from = world.slices.length
+        let savedAt = 0
+        for (let k = 0, at = 32_000; k < 40 && savedAt === 0; k++, at += 1_000) {
+            await world.slotAt(at)
+            if ((await savedOf(world, big))?.desc === 'X behind every mark') {
+                savedAt = at
+            }
+        }
+        const certified = world.slices.slice(from).filter(call => call.chaId === big && call.cleanSince !== null)
+        expect(certified, 'no certification of big before X is saved').toEqual([])
+        expect(savedAt).toBeGreaterThan(0)
     })
 })

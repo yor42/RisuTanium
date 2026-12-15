@@ -29,6 +29,7 @@ import {
 } from '../../store2/saveLoop'
 import type { Database } from '../../database.svelte'
 import type { toSaveType } from '../../risuSave'
+import { appendIfAbsent } from '../../characterSaveMarks'
 import { until } from '../saveLoopWorld'
 import { peerCommit, startStore2, type Store2Kit } from '../store2SaveKit'
 import { buildSmall, chat, message, mulberry32, profileWithChats, prosePool } from './codecFixtures'
@@ -76,6 +77,7 @@ interface SliceCall {
 
 interface World {
     kit: Store2Kit
+    tracker: toSaveType
     holder: { db: Database }
     clock: { now: number }
     start: number
@@ -276,7 +278,7 @@ async function startWorld(db: Database, options: StartOptions = {}): Promise<Wor
     const holder = { db }
     const owners = new Set<string>()
     const world: World = {
-        kit, holder, clock, start: clock.now, requests, verdicts, slices, scanCalls, counted, state, flags, owners, mode, commitFault, pending, readJump, onYield, onSweep,
+        kit, tracker, holder, clock, start: clock.now, requests, verdicts, slices, scanCalls, counted, state, flags, owners, mode, commitFault, pending, readJump, onYield, onSweep,
         failures: [],
         unsavableCalls: [],
         stopLog: [],
@@ -1102,5 +1104,54 @@ describe('M the meter records what each scan read', () => {
         const backedOff = scanned.filter(timing => timing.scanTrusted === false)
         expect(backedOff.length).toBeGreaterThan(0)
         expect(backedOff.every(timing => timing.scanStubsRead === timing.scanStubs)).toBe(true)
+    }, LONG)
+})
+
+describe('S2093 a backed-off spare slot serves no open sweep of a resident whose view pass is pending', () => {
+    /** Runs the view write inside the slot's pre-verdict yield, after the slot's activity read, so the page is still quiet. */
+    function viewWrite(world: World, db: Database, n: number, hide = false): void {
+        world.onYield.action = () => {
+            chars(db)[0].lastInteraction = world.start + n
+            appendIfAbsent(world.tracker, idOf(db, 0), 'view')
+            if (hide) {
+                world.flags.hidden = true
+            }
+        }
+    }
+
+    for (const variant of ['R3', 'G-H'] as const) {
+        test(`${variant} a backed-off slot: ${variant === 'R3' ? 'serves nothing' : 'a page hidden after the yield serves dirty, as before'}`, async () => {
+            const db = slicedDb()
+            const world = await startWorld(db, { moduleIntervalMs: 1_000_000_000, encoder: SLICE_ENCODER, lists: createListDerivation(), hookLive: true })
+            const id = idOf(db, 0)
+            const quiet = await runSlots(world, 1, 89)
+            expect(quiet[quiet.length - 1].slot.slices.some(call => !call.continueOnly), 'S: the last slot opened a sweep').toBe(true)
+            expect(world.kit.context.encoder.openSweeps?.(world.clock.now, 30_000), 'S: the sweep is open').toEqual([id])
+            viewWrite(world, db, 90_500, variant === 'G-H')
+            const slot = await world.slotAt(91_000)
+            if (variant === 'R3') {
+                expect(slot.reason).toBe('scanBackedOff')
+                expect(slot.scans).toBe(0)
+                expect(slot.slices).toEqual([])
+                expect(slot.requests).toEqual([])
+            } else {
+                expect(slot.slices.map(call => [call.chaId, call.continueOnly, call.verdict])).toEqual([[id, true, 'dirty']])
+                expect(slot.requests.map(request => request.net?.chaId)).toEqual([id])
+            }
+        }, LONG)
+    }
+
+    test('G-B0 with the backstop off the backed-off spare slot serves dirty, as before', async () => {
+        const db = slicedDb()
+        const world = await startWorld(db, { moduleIntervalMs: 1_000_000_000, backstopMs: 0, encoder: SLICE_ENCODER, lists: createListDerivation(), hookLive: true })
+        const id = idOf(db, 0)
+        await runSlots(world, 1, 59)
+        expect(world.kit.context.encoder.openSweeps?.(world.clock.now, 0), 'S: a sweep is open').toEqual([id])
+        viewWrite(world, db, 60_500)
+        const slot = await world.slotAt(61_000)
+        expect(slot.reason).toBe('verdictDirty')
+        expect(slot.scans).toBe(0)
+        expect(slot.slices.map(call => [call.chaId, call.continueOnly, call.verdict])).toEqual([[id, true, 'dirty']])
+        expect(slot.requests.map(request => request.net?.chaId)).toEqual([id])
     }, LONG)
 })
