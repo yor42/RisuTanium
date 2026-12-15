@@ -14,6 +14,7 @@ import {
     markDbWrite,
     noteEvidence,
     resetCharacterSaveMarksForTest,
+    setHeldChaIdProbe,
     taintViewEvidence,
     uninstallCharacterSaveMarks,
 } from '../characterSaveMarks'
@@ -555,5 +556,98 @@ describe('save evidence ledger', () => {
         const tracker = makeTracker()
         installCharacterSaveMarks({ tracker, schedule: vi.fn() })
         expect(tracker.evidenceTainted).toBeUndefined()
+    })
+})
+
+
+describe('markDbWrite: a tail placement judged at mark time against the held probe', () => {
+    function installed(): toSaveType {
+        const tracker = makeTracker()
+        installCharacterSaveMarks({ tracker, schedule: vi.fn() })
+        return tracker
+    }
+
+    test('U2 a probe answering "not held" leaves the window untainted and the id marked content', () => {
+        const tracker = installed()
+        const asked: string[] = []
+        setHeldChaIdProbe((id) => { asked.push(id); return false })
+        markDbWrite({ kind: 'placed', id: 'x', tail: true })
+        expect(tracker.evidenceTainted).not.toBe(true)
+        expect(tracker.character).toEqual(['x'])
+        expect(tracker.evidence?.get('x')).toBe('content')
+        expect(asked).toEqual(['x'])
+    })
+
+    test('U2 a numeric id is asked as its string', () => {
+        installed()
+        const asked: string[] = []
+        setHeldChaIdProbe((id) => { asked.push(id); return false })
+        markDbWrite({ kind: 'placed', id: 7, tail: true })
+        expect(asked).toEqual(['7'])
+    })
+
+    test('U2 a probe answering "held" taints and still marks the id', () => {
+        const tracker = installed()
+        setHeldChaIdProbe(() => true)
+        markDbWrite({ kind: 'placed', id: 'x', tail: true })
+        expect(tracker.evidenceTainted).toBe(true)
+        expect(tracker.character).toEqual(['x'])
+    })
+
+    test('U2 no probe set taints (fail closed)', () => {
+        const tracker = installed()
+        markDbWrite({ kind: 'placed', id: 'x', tail: true })
+        expect(tracker.evidenceTainted).toBe(true)
+    })
+
+    test('U2 a placement without the tail flag taints whatever the probe says', () => {
+        const tracker = installed()
+        setHeldChaIdProbe(() => false)
+        markDbWrite({ kind: 'placed', id: 'x' })
+        expect(tracker.evidenceTainted).toBe(true)
+    })
+
+    test('U2 a throwing probe does not throw, taints and keeps the content mark', () => {
+        const tracker = installed()
+        setHeldChaIdProbe(() => { throw new Error('probe failed') })
+        expect(() => markDbWrite({ kind: 'placed', id: 'x', tail: true })).not.toThrow()
+        expect(tracker.evidenceTainted).toBe(true)
+        expect(tracker.character).toEqual(['x'])
+    })
+
+    test.each([[0], [''], [undefined]])('U2 a refused id %j taints at the tail even when the probe says "not held" and marks no character', (id) => {
+        const tracker = installed()
+        const probe = vi.fn(() => false)
+        setHeldChaIdProbe(probe)
+        markDbWrite({ kind: 'placed', id, tail: true })
+        expect(tracker.evidenceTainted).toBe(true)
+        expect(tracker.character).toEqual([])
+        expect(probe).not.toHaveBeenCalled()
+    })
+
+    test('U2 a tail mark made while uninstalled (after a first install) taints the next installed tracker', () => {
+        installed()
+        setHeldChaIdProbe(() => false)
+        uninstallCharacterSaveMarks()
+        markDbWrite({ kind: 'placed', id: 'x', tail: true })
+        const next = installed()
+        expect(next.evidenceTainted).toBe(true)
+    })
+
+    test('U2 the test reset clears the probe', () => {
+        installed()
+        setHeldChaIdProbe(() => false)
+        resetCharacterSaveMarksForTest()
+        const tracker = installed()
+        markDbWrite({ kind: 'placed', id: 'x', tail: true })
+        expect(tracker.evidenceTainted).toBe(true)
+    })
+
+    test('U2 setHeldChaIdProbe(null) clears the probe', () => {
+        const tracker = installed()
+        setHeldChaIdProbe(() => false)
+        setHeldChaIdProbe(null)
+        markDbWrite({ kind: 'placed', id: 'x', tail: true })
+        expect(tracker.evidenceTainted).toBe(true)
     })
 })

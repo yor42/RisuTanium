@@ -247,7 +247,7 @@ describe('the put-back of a resident places its own stub quietly', () => {
         expect(h.seen[0].indexAtCall).toBe(index)
     })
 
-    test('guard G1: any other placement still marks and taints (passes before and after)', () => {
+    test('guard G1: with no held probe installed, any other placement still marks and taints (passes before and after)', () => {
         readyToPutBackA()
         commit()
         expect(isStub('A')).toBe(true)

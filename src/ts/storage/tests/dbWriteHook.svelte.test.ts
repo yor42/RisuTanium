@@ -967,3 +967,59 @@ describe('the chat a writer names in the ledger', () => {
         expect(sendWhole.chats!.get('cA')).toBe(WHOLE)
     })
 })
+
+describe('placement tail flag: the last slot after the write', () => {
+    type Slot = { chaId: string, chats: Record<string, unknown>[] }
+    const marks: DbWriteMark[] = []
+    function hooked() {
+        marks.length = 0
+        const raw = $state({ db: { characters: [{ chaId: 'cA', chats: [] }, { chaId: 'cB', chats: [] }] as Slot[] } })
+        const root = installDbWriteHook(raw, {
+            sink: (mark) => { marks.push(mark) },
+            onError: (error) => { marks.push({ kind: 'fallback', cause: 'error', id: String(error) }) },
+            selectedChaId: () => undefined,
+        })
+        void root.db.characters[0]
+        void root.db.characters[1]
+        marks.length = 0
+        return root.db.characters
+    }
+    const shapeMarks = () => marks.filter((mark) => mark.kind === 'placed' || mark.kind === 'listShape')
+    const fresh = (chaId: string): Slot => ({ chaId, chats: [] })
+
+    it('U1 push, a splice at the end, an index at the length and an overwrite of the last slot flag the placement as tail', () => {
+        const push = hooked()
+        push.push(fresh('cN'))
+        expect(shapeMarks()).toEqual([{ kind: 'placed', id: 'cN', tail: true }])
+        const splice = hooked()
+        splice.splice(splice.length, 0, fresh('cN'))
+        expect(shapeMarks()).toEqual([{ kind: 'placed', id: 'cN', tail: true }])
+        const index = hooked()
+        index[index.length] = fresh('cN')
+        expect(shapeMarks()).toEqual([{ kind: 'placed', id: 'cN', tail: true }])
+        const last = hooked()
+        last[last.length - 1] = fresh('cN')
+        expect(shapeMarks()).toEqual([{ kind: 'placed', id: 'cN', tail: true }])
+    })
+
+    it('U1 a push of two characters flags both placements', () => {
+        const list = hooked()
+        list.push(fresh('cN'), fresh('cM'))
+        expect(shapeMarks()).toEqual([{ kind: 'placed', id: 'cN', tail: true }, { kind: 'placed', id: 'cM', tail: true }])
+    })
+
+    it('U1 a middle overwrite and an unshift carry no tail flag', () => {
+        const middle = hooked()
+        middle[0] = fresh('cN')
+        expect(shapeMarks()).toEqual([{ kind: 'placed', id: 'cN' }])
+        const front = hooked()
+        front.unshift(fresh('cN'))
+        expect(shapeMarks().some((mark) => mark.kind === 'placed' && 'tail' in mark)).toBe(false)
+    })
+
+    it('U1 a push of a character the list already holds stays a list shape', () => {
+        const list = hooked()
+        list.push(list[0])
+        expect(shapeMarks()).toEqual([{ kind: 'listShape', prop: '2' }])
+    })
+})

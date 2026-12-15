@@ -262,6 +262,13 @@ export interface SaveEncoder {
     /** The chaIds of the resident characters the acknowledged encoding cannot carry: the new-character rule of `plan`. */
     unheldChaIds(db: Database): string[]
     /**
+     * Whether the acknowledged encoding holds `chaId` (its `#0` entity). Pure and synchronous: it reads the current
+     * encoding only, changes nothing and never builds. The write hook's mark classifier asks it at a tail placement and
+     * relies on a basis only ever being granted for an entity the acknowledged encoding holds (`acknowledge`,
+     * `grantRestoreBasis`).
+     */
+    holdsChaId(chaId: string): boolean
+    /**
      * The idle net's checks in one pass over `db.characters`, with every character's `chaId` and `coldstorage` read
      * once. Against `unheldChaIds`, `stubsNeedFullPass` and the resident list, as the net decides over them: `unheld`
      * equals `unheldChaIds(db).length > 0`; `stubsNeedFull` equals `stubsNeedFullPass(db)`, a fault of the stub part
@@ -1606,6 +1613,8 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
         get fastForwarded() {
             return fastForwarded
         },
+        // A basis is only ever granted for an entity the acknowledged encoding holds (here, and in `acknowledge`), which is
+        // the premise `holdsChaId` lets the mark classifier rely on.
         grantRestoreBasis(u, entry, coreUnsplit) {
             try {
                 if (!coreUnsplit || pending !== null || basisOf !== previous || entry.u !== u) {
@@ -1741,6 +1750,7 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
             }
         },
         unheldChaIds: db => unheldChaIds(db, previous),
+        holdsChaId: chaId => previous.entities.has(chaId + '#0'),
         netScan: (db, trust) => netScanOver(db, previous, netScanState, trust),
     }
 }

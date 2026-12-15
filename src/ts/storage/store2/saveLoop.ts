@@ -1,5 +1,6 @@
 import type { Database, character, groupChat } from '../database.svelte'
 import type { toSaveType } from '../risuSave'
+import { setHeldChaIdProbe } from '../characterSaveMarks'
 import { createYieldBudget, yieldByMessage, yieldToEventLoop } from '../saveYield'
 import { Store2PayloadTooLargeError, Store2StalePageError } from './backend/errors'
 import type { Store2Read } from './backend/types'
@@ -745,6 +746,7 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
         previous: context.previous, lists: context.lists, env: context.env,
         ...(portKeyOf === undefined ? {} : { chatKeyOf: (chat: object) => port.chatKeyOf?.(chat) }),
     })
+    setHeldChaIdProbe((chaId) => encoder.holdsChaId(chaId))
     const netMs = context.idleNet === null ? null : (context.idleNet?.intervalMs ?? IDLE_NET_INTERVAL_MS)
     const moduleMs = context.idleNet?.moduleIntervalMs ?? IDLE_NET_MODULE_INTERVAL_MS
     const backstopMs = context.idleNet?.backstopMs ?? NET_VERDICT_BACKSTOP_MS
