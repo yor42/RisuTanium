@@ -155,6 +155,23 @@ export interface BasisGiveBackTally {
     givenBack: number
 }
 
+/**
+ * The commits of tainted passes, cumulative since the page started or the last `reset()`. A tainted pass's reset takes
+ * every view basis; its acknowledgement gives one back only to a character the pass encoded with an unsplit core. The rest
+ * are dropped until that character is encoded whole again.
+ */
+export interface BasisCommitDropTally {
+    commits: number
+    /** The view bases the passes' own taint resets took. */
+    taken: number
+    /** Of those, the ones the committing pass re-proved (encoded with an unsplit core). */
+    reproved: number
+    /** Of those, the ones the commit left without a basis. */
+    dropped: number
+    /** View-only or narrowed reads refused for want of a basis a tainted commit dropped: the first refusal per drop. */
+    denied: number
+}
+
 export interface SplitCharacterRecord {
     chaId: string
     ms: number
@@ -331,6 +348,7 @@ export interface SavePassMeterHandle {
     signalAcks(): SignalAckRecord[]
     liveCheck(): LiveCheckTally
     basisGiveBack(): BasisGiveBackTally
+    basisCommitDrop(): BasisCommitDropTally
     /** The `read_range_text` invokes since the page started (the transport's counter; neither `reset()` nor an export's take clears it). */
     textReads(): number
     reset(): void
@@ -1066,6 +1084,7 @@ let splitClock: (() => number) | null = null
 let preStore: SavePassPre | null = null
 let liveCheckStore: LiveCheckTally | null = null
 let basisGiveBackStore: BasisGiveBackTally | null = null
+let basisCommitDropStore: BasisCommitDropTally | null = null
 
 function blankPre(): SavePassPre {
     return { snapshotMs: null, marksMs: null, residentsMs: null }
@@ -1124,6 +1143,38 @@ export function noteLiveCheck(ms: number): void {
             liveCheckStore.n++
             liveCheckStore.totalMs += ms
             liveCheckStore.lastMs = ms
+        }
+    } catch {
+        // A measurement failure never reaches the save.
+    }
+}
+
+function basisCommitDropNow(): BasisCommitDropTally {
+    return (basisCommitDropStore ??= { commits: 0, taken: 0, reproved: 0, dropped: 0, denied: 0 })
+}
+
+/** The encoder notes one acknowledged tainted plan: the bases its reset took, the ones it re-proved and the ones it dropped. */
+export function noteBasisCommitDrop(taken: number, reproved: number, dropped: number): void {
+    try {
+        if (switchedOn()) {
+            installGlobal(globalThis)
+            const tally = basisCommitDropNow()
+            tally.commits++
+            tally.taken += taken
+            tally.reproved += reproved
+            tally.dropped += dropped
+        }
+    } catch {
+        // A measurement failure never reaches the save.
+    }
+}
+
+/** The encoder notes a view-only or narrowed read refused because a tainted commit dropped that character's basis. */
+export function noteBasisDropDenied(): void {
+    try {
+        if (switchedOn()) {
+            installGlobal(globalThis)
+            basisCommitDropNow().denied++
         }
     } catch {
         // A measurement failure never reaches the save.
@@ -1190,11 +1241,13 @@ const handle: SavePassMeterHandle = {
     signalAcks: () => (signalAckStore ?? []).map(entry => ({ ...entry, chaIds: [...entry.chaIds] })),
     liveCheck: () => ({ ...(liveCheckStore ?? { n: 0, totalMs: 0, lastMs: 0 }) }),
     basisGiveBack: () => ({ ...(basisGiveBackStore ?? { settles: 0, taken: 0, givenBack: 0 }) }),
+    basisCommitDrop: () => ({ ...(basisCommitDropStore ?? { commits: 0, taken: 0, reproved: 0, dropped: 0, denied: 0 }) }),
     textReads: () => peekTextReadCount() ?? 0,
     reset: () => {
         preStore = null
         liveCheckStore = null
         basisGiveBackStore = null
+        basisCommitDropStore = null
         verdictStore = null
         shadowStore = null
         sliceStore = null
