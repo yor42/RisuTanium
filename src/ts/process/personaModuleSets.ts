@@ -17,8 +17,9 @@
 //   one value for the peer merge.
 // - The root is replaced, never edited: the reader memo is keyed by the root object, and the arrays it hands out are frozen
 //   plain copies (never state proxies, never stored back into the root).
-// - No delete, undo or boot path writes the field. An entry whose persona id no persona holds selects nothing; it applies
-//   again when a persona with that id exists.
+// - No delete or boot path writes the field. The one remover is the Undo of the module-manager import
+//   (`removeImportedPersonaSets`): it removes only entries it wrote that are still unchanged. An entry whose persona id no
+//   persona holds selects nothing; it applies again when a persona with that id exists.
 //
 // This file imports only `./moduleRefs`, so storage, studio and persona-list code can import it without a cycle.
 
@@ -310,4 +311,112 @@ export function notInstalledCount(rows: ReadonlyArray<ModuleRefShape>, refs: rea
         }
     }
     return missing
+}
+
+export interface PersonaSetImportPlan {
+    /** The stored root is unreadable: nothing is planned and nothing may be written. */
+    unreadable: boolean
+    write: PersonaModuleSet[]
+    /** Candidates whose persona already has a set. */
+    kept: number
+    /** Candidates whose persona id no persona holds. */
+    gone: number
+    /** Candidates over `PERSONA_SET_REFS_MAX` refs. */
+    tooMany: number
+}
+export interface PersonaSetImportResult {
+    status: 'written' | 'unchanged' | 'unreadable' | 'invalid'
+    /** The sets as imported, for Undo to compare against. Empty unless the status is 'written'. */
+    written: PersonaModuleSet[]
+    kept: number
+    gone: number
+    tooMany: number
+}
+
+function planFrom(host: PersonaModuleSetsHost, read: Inspected, candidates: ReadonlyArray<{ persona: string, modules: readonly string[] }>): PersonaSetImportPlan {
+    const plan: PersonaSetImportPlan = { unreadable: false, write: [], kept: 0, gone: 0, tooMany: 0 }
+    if (read.kind === 'unreadable') {
+        plan.unreadable = true
+        return plan
+    }
+    const taken = new Set<string>(read.kind === 'readable' ? read.byPersona.keys() : [])
+    for (const candidate of candidates) {
+        if (taken.has(candidate.persona)) {
+            plan.kept++
+        } else if (!isPersonaId(candidate.persona) || !holds(host, candidate.persona)) {
+            plan.gone++
+        } else {
+            const refs = [...new Set(candidate.modules.filter(isRef))]
+            if (refs.length === 0) {
+                continue
+            }
+            if (refs.length > PERSONA_SET_REFS_MAX) {
+                plan.tooMany++
+            } else {
+                taken.add(candidate.persona)
+                plan.write.push({ persona: candidate.persona, modules: refs })
+            }
+        }
+    }
+    return plan
+}
+
+/** What `importPersonaModuleSets` would do now. Writes nothing. */
+export function planPersonaSetImport(host: PersonaModuleSetsHost, candidates: ReadonlyArray<{ persona: string, modules: readonly string[] }>): PersonaSetImportPlan {
+    return planFrom(host, inspect(host.risutaniumPersonaModules), candidates)
+}
+
+/**
+ * Adds the sets of personas that have none, in one canonical commit. A persona's existing set always wins and an id no persona
+ * holds is not imported. An unreadable root is left alone.
+ */
+export function importPersonaModuleSets(host: PersonaModuleSetsHost, candidates: ReadonlyArray<{ persona: string, modules: readonly string[] }>): PersonaSetImportResult {
+    const read = inspect(host.risutaniumPersonaModules)
+    const plan = planFrom(host, read, candidates)
+    const result: PersonaSetImportResult = { status: 'unchanged', written: [], kept: plan.kept, gone: plan.gone, tooMany: plan.tooMany }
+    if (plan.unreadable) {
+        result.status = 'unreadable'
+        return result
+    }
+    if (plan.write.length === 0) {
+        return result
+    }
+    const drafts = draftOf(read)
+    for (const entry of plan.write) {
+        drafts.push({ persona: entry.persona, modules: [...entry.modules] })
+    }
+    result.status = commitIfChanged(host, read, canonical(drafts))
+    if (result.status === 'written') {
+        result.written = plan.write.map((entry) => ({ persona: entry.persona, modules: [...entry.modules] }))
+    }
+    return result
+}
+
+/**
+ * Undo of `importPersonaModuleSets`: removes an entry only while its refs are set-equal to the written ones. `kept` names the
+ * personas whose entry was edited since. An unreadable root is left alone.
+ */
+export function removeImportedPersonaSets(host: { risutaniumPersonaModules?: unknown }, written: ReadonlyArray<{ persona: string, modules: readonly string[] }>): { status: 'written' | 'unchanged' | 'unreadable' | 'invalid', kept: string[], removed: string[] } {
+    const read = inspect(host.risutaniumPersonaModules)
+    if (read.kind === 'unreadable') {
+        return { status: 'unreadable', kept: written.map((entry) => entry.persona), removed: [] }
+    }
+    const drafts = draftOf(read)
+    const kept: string[] = []
+    const removed: string[] = []
+    for (const entry of written) {
+        const at = drafts.findIndex((draft) => draft.persona === entry.persona)
+        if (at < 0) {
+            continue
+        }
+        const now = new Set(drafts[at].modules)
+        const was = new Set(entry.modules)
+        if (now.size === was.size && [...now].every((ref) => was.has(ref))) {
+            drafts.splice(at, 1)
+            removed.push(entry.persona)
+        } else {
+            kept.push(entry.persona)
+        }
+    }
+    return { status: removed.length === 0 ? 'unchanged' : commitIfChanged(host, read, canonical(drafts)), kept, removed }
 }

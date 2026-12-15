@@ -23,7 +23,7 @@ import { carriedCharId } from './characterMetaRefs'
 
 export const MEMO_MAX = 2000
 export const LOG_MAX = 20
-export const KNOWN_IMPORT_SOURCES = ['cmv5', 'assetGod', 'pluginManager'] as const
+export const KNOWN_IMPORT_SOURCES = ['cmv5', 'assetGod', 'pluginManager', 'moduleManager'] as const
 export type ImportSource = typeof KNOWN_IMPORT_SOURCES[number]
 export type CharMetaLogRow = [time: number, kind: string] | [time: number, kind: string, count: number]
 export interface CharMetaEntry { chaId: string, memo?: string, thumb?: string, log?: CharMetaLogRow[] }

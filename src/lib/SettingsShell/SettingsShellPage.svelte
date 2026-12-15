@@ -158,7 +158,7 @@
                 {:else if current === 13}
                     <PromptSettings onGoBack={() => { SettingsMenuIndex.set(1) }} />
                 {:else if current === 14}
-                    <ModuleSettings />
+                    <ModuleSettings importOffer />
                 {:else if current === 15}
                     <HotkeySettings />
                 {:else if current === 20}

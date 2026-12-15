@@ -5,6 +5,7 @@
     import Button from "src/lib/UI/GUI/Button.svelte";
     import ModuleMenu from "src/lib/Setting/Pages/Module/ModuleMenu.svelte";
     import ModulePresetPanel from "src/lib/Setting/Pages/Module/ModulePresetPanel.svelte";
+    import ModuleImportOffer from "src/lib/Setting/Pages/Module/ModuleImportOffer.svelte";
     import { importModule, refreshModules, type RisuModule } from "src/ts/process/modules";
     import { convertModuleRow, exportModuleRow, moduleIntegrationState, removeModuleRow, setModuleGlobal } from "src/ts/process/moduleListOps";
     import { SquarePen, TrashIcon, Globe, Share2Icon, PlusIcon, HardDriveUpload, Waypoints, UserIcon } from "@lucide/svelte";
@@ -32,6 +33,8 @@
     let destroyed = false
     let moduleSearch = $state('')
     let charConversionMode = $state(false)
+    // The one-time module-manager import offer shows only where the host asks for it (the settings shell's Modules page).
+    const { importOffer = false }: { importOffer?: boolean } = $props()
     const uid = $props.id()
 
     // Rows follow the order of db.modules; the search only filters. Only the rows near the scroller's
@@ -75,6 +78,10 @@
     <h2 class="mb-2 text-2xl font-bold mt-2">{language.modules}</h2>
 
     <ModulePresetPanel />
+
+    {#if importOffer}
+        <ModuleImportOffer />
+    {/if}
 
     <TextInput className="mt-4" placeholder={language.search} label={language.search} bind:value={moduleSearch} />
 

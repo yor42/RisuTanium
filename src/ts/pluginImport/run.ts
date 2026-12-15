@@ -1,6 +1,7 @@
 import { get } from 'svelte/store'
 import { language } from '../../lang'
 import { alertError, alertNormal, alertWait } from '../alert'
+import { markBootWrite } from '../bootWindow'
 import { MEMO_MAX, importMarker, setImportMarker } from '../characterMeta'
 import type { ImportSource } from '../characterMeta'
 import { announceCharMetaUnreadable } from '../characterMetaNotice'
@@ -13,9 +14,13 @@ import { nominateForPutBack } from '../process/memory/characterPutBack'
 import type { ModulePutBackOutcome } from '../process/memory/modulePutBack'
 import { nominateModuleForPutBack } from '../process/memory/modulePutBack'
 import { restoredBytesOf } from '../process/memory/restoredBytes'
+import { importModulePresets } from '../process/modulePresets'
+import { importPersonaModuleSets } from '../process/personaModuleSets'
+import { refreshModules } from '../process/modules'
 import type { RisuModule } from '../process/modules'
 import type { character } from '../storage/database.svelte'
 import { isModuleStub } from '../storage/moduleStub'
+import type { ModuleEntry } from '../storage/store2/format'
 import { markCharacterForSave } from '../storage/characterSaveMarks'
 import { getPageStorageMode } from '../storage/pageStorageMode'
 import { slotIsRecordedStub } from '../storage/store2/moduleStubMatch'
@@ -32,6 +37,9 @@ import { applyMemoImport, importThumb, planMemoImport, readCmv5 } from './cmv5'
 import type { Cmv5Read, ImportThumbDeps } from './cmv5'
 import { saveAndWait, productionRunCommitDeps, waitRounds } from './commitWait'
 import type { RunCommitDeps } from './commitWait'
+import { copyHiddenModule, findModuleManagerArgs, readGlobalPresets, readHiddenModules, readModuleManagerFolders, readPersonaModules } from './moduleManager'
+import type { HiddenModule } from './moduleManager'
+import { moduleManagerReferences, readHiddenStorage } from './offer'
 import { fullOwnerForWrite, liveFullOwner } from './ownerAccess'
 import { applyAliasImport, readPluginManagerAliases } from './pluginManager'
 import type { LiveFullOwner, OwnerRef, SkipReason } from './ownerAccess'
@@ -56,6 +64,8 @@ export type SkipLabel =
     | SkipReason
     | 'restricted' | 'group' | 'not-found' | 'plugin-unreadable' | 'folder-unreadable' | 'name-refused'
     | 'asset-missing' | 'image-unusable' | 'cmv5-first' | 'could-not-be-read' | 'not-saved' | 'names-unreadable' | 'plugin-not-found'
+    | 'preset-name-refused' | 'preset-empty' | 'presets-full' | 'too-many-modules' | 'persona-not-found' | 'default-not-copied'
+    | 'low-level-in-use' | 'presets-unreadable' | 'persona-sets-unreadable'
 
 export interface SkipEntry {
     reason: SkipLabel
@@ -71,7 +81,7 @@ export type StopKind = 'save-unconfirmed' | 'module-blocked' | 'memory' | 'cance
 export interface RunReport {
     status: 'busy' | 'saving-off' | 'finished'
     stop: StopKind | null
-    imported: { memos: number, thumbs: number, folders: number, aliases: number }
+    imported: { memos: number, thumbs: number, folders: number, aliases: number, presets: number, personaSets: number, modules: number, defaults: number }
     kept: number
     shortened: number
     /** Display names cut to their cap; counted apart from `shortened`, which counts memos. */
@@ -84,6 +94,10 @@ export interface RunReport {
     charactersStayed: number
     /** Names of modules that stayed loaded because something else held them. */
     inUse: string[]
+    /** Imported hidden modules that a loaded character, chat or persona set turns on (MC-12135). */
+    hiddenInUse: number
+    /** Modules were imported while some character is archived: its module list was not read. */
+    archivedNotChecked: boolean
     done: ImportSource[]
     record: UndoRecord
 }
@@ -335,14 +349,15 @@ export async function ownerPass<T>(ref: OwnerRef, signal: AbortSignal, deps: Run
 
 // ---- the report
 
+/** The record names the database object the run wrote to: Undo refuses once it is replaced (a restore, a profile switch). */
 function emptyRecord(): UndoRecord {
-    return { memos: [], thumbs: [], done: [], folders: [], aliases: [] }
+    return { memos: [], thumbs: [], done: [], folders: [], aliases: [], root: DBState.db }
 }
 
 function emptyReport(status: RunReport['status']): RunReport {
     return {
-        status, stop: null, imported: { memos: 0, thumbs: 0, folders: 0, aliases: 0 }, kept: 0, shortened: 0, aliasesShortened: 0, foldersNotCreated: 0, skips: [],
-        notReached: 0, modulesUnloaded: 0, modulesStayed: 0, charactersStayed: 0, inUse: [], done: [], record: emptyRecord(),
+        status, stop: null, imported: { memos: 0, thumbs: 0, folders: 0, aliases: 0, presets: 0, personaSets: 0, modules: 0, defaults: 0 }, kept: 0, shortened: 0, aliasesShortened: 0, foldersNotCreated: 0, skips: [],
+        notReached: 0, modulesUnloaded: 0, modulesStayed: 0, charactersStayed: 0, inUse: [], hiddenInUse: 0, archivedNotChecked: false, done: [], record: emptyRecord(),
     }
 }
 
@@ -365,6 +380,15 @@ function reasonText(reason: SkipLabel): string {
         case 'not-saved': return language.pluginImportReasonNotSaved
         case 'names-unreadable': return language.pluginImportReasonNamesUnreadable
         case 'plugin-not-found': return language.pluginImportReasonPluginNotFound
+        case 'preset-name-refused': return language.pluginImportReasonPresetNameRefused
+        case 'preset-empty': return language.pluginImportReasonPresetEmpty
+        case 'presets-full': return language.pluginImportReasonPresetsFull
+        case 'too-many-modules': return language.pluginImportReasonTooManyModules
+        case 'persona-not-found': return language.pluginImportReasonPersonaNotFound
+        case 'default-not-copied': return language.pluginImportReasonDefaultNotCopied
+        case 'low-level-in-use': return language.pluginImportReasonLowLevelInUse
+        case 'presets-unreadable': return language.pluginImportReasonPresetsUnreadable
+        case 'persona-sets-unreadable': return language.pluginImportReasonPersonaSetsUnreadable
     }
 }
 
@@ -374,8 +398,8 @@ function namesText(names: readonly string[]): string {
 }
 
 /** The sentences for what landed: the library sentence for memos, thumbnails and folders, and its own sentence for display names. */
-function importedLines(imported: RunReport['imported']): string[] {
-    const { memos, thumbs, folders, aliases } = imported
+function importedLines(report: RunReport): string[] {
+    const { memos, thumbs, folders, aliases, presets, personaSets, modules, defaults } = report.imported
     const lines: string[] = []
     if (memos + thumbs + folders > 0) {
         lines.push(language.pluginImportImported(memos, thumbs, folders))
@@ -383,17 +407,32 @@ function importedLines(imported: RunReport['imported']): string[] {
     if (aliases > 0) {
         lines.push(language.pluginImportImportedAliases(aliases))
     }
+    if (presets + personaSets + modules > 0) {
+        lines.push(language.pluginImportImportedModuleManager(presets, personaSets, modules))
+    }
+    if (defaults > 0) {
+        // Worded by device kind; a preset that is both defaults reads once.
+        const set = report.record.presetDefaults ?? []
+        lines.push(language.pluginImportModuleDefaults(set.find((entry) => entry.kind === 'mobile')?.name ?? null, set.find((entry) => entry.kind === 'desktop')?.name ?? null))
+    }
     return lines
+}
+
+/** Whether anything the run imported can be undone or needs the turn-off hint. */
+function landedCount(imported: RunReport['imported']): number {
+    const { memos, thumbs, folders, aliases, presets, personaSets, modules, defaults } = imported
+    return memos + thumbs + folders + aliases + presets + personaSets + modules + defaults
 }
 
 /** The final notice: counts, skips per reason, names for the transient reasons, module put-back, the stop and the hint. */
 export function describeRun(report: RunReport): string {
     const lines: string[] = []
-    const { memos, thumbs, folders, aliases } = report.imported
-    const libraryImported = memos + thumbs + folders > 0
-    const imported = libraryImported || aliases > 0
+    const { memos, thumbs, folders, aliases, presets, personaSets, modules } = report.imported
+    const moduleManagerImported = presets + personaSets + modules > 0
+    const libraryImported = memos + thumbs + folders > 0 || moduleManagerImported
+    const imported = libraryImported || aliases > 0 || report.imported.defaults > 0
     if (imported) {
-        lines.push(...importedLines(report.imported))
+        lines.push(...importedLines(report))
     }
     if (report.kept > 0) {
         lines.push(language.pluginImportKept(report.kept))
@@ -419,11 +458,21 @@ export function describeRun(report: RunReport): string {
     if (tryAgain.length > 0) {
         lines.push(language.pluginImportTryAgain(namesText(tryAgain)))
     }
+    const leftOut = [...new Set(report.skips.filter((skip) => skip.reason === 'low-level-in-use' && skip.name !== undefined).map((skip) => skip.name as string))]
+    if (leftOut.length > 0) {
+        lines.push(language.pluginImportLowLevelLeftOut(namesText(leftOut)))
+    }
     if (report.modulesUnloaded + report.modulesStayed > 0) {
         lines.push(language.pluginImportModules(report.modulesUnloaded, report.modulesStayed))
     }
     if (report.inUse.length > 0) {
         lines.push(language.pluginImportInUse(namesText(report.inUse)))
+    }
+    if (report.hiddenInUse > 0) {
+        lines.push(language.pluginImportHiddenInUse(report.hiddenInUse))
+    }
+    if (report.archivedNotChecked) {
+        lines.push(language.pluginImportArchivedNotChecked)
     }
     if (report.stop !== null) {
         lines.push(report.stop === 'cancelled' ? language.pluginImportCancelled
@@ -452,6 +501,10 @@ interface Ctx {
     budget: number
     cmv5: Cmv5Read | null
     metaAnnounced: boolean
+    /** JSON units one batch of imported module rows may hold. */
+    batchUnits: number
+    /** Set by a folder scan that met a source's folder value on any owner, readable or not. */
+    folderDataSeen: boolean
 }
 
 function skip(ctx: Ctx, source: ImportSource, reason: SkipLabel, transient: boolean, name?: string, count = 1): void {
@@ -636,33 +689,42 @@ interface FolderTarget {
     folders: AssetGodFolder[]
 }
 
-function countPlan(ctx: Ctx, plan: FolderImportPlan, name: string): void {
+/** What a folder pass reads off an owner: the plugin's folders, `absent` without them, `unreadable` for a value it cannot use. */
+type FolderReader = (owner: object) => 'absent' | 'unreadable' | AssetGodFolder[]
+
+function assetGodFolders(owner: object): ReturnType<FolderReader> {
+    const read = readAssetGod(owner)
+    return typeof read === 'string' ? read : read.folders
+}
+
+function countPlan(ctx: Ctx, source: ImportSource, plan: FolderImportPlan, name: string): void {
     ctx.report.imported.folders += plan.created.length + plan.filled.length
     ctx.report.kept += plan.keptNames + plan.keptFolders
     ctx.report.foldersNotCreated += plan.notCreated.length
     for (const refused of plan.refusedNames) {
-        skip(ctx, 'assetGod', 'name-refused', false, refused)
+        skip(ctx, source, 'name-refused', false, refused)
     }
-    skip(ctx, 'assetGod', 'asset-missing', false, name, plan.missing)
+    skip(ctx, source, 'asset-missing', false, name, plan.missing)
 }
 
-/** Reads one owner's AssetGod data and plans its folders; an owner with ops becomes a write target. */
-function scanOwner(ctx: Ctx, source: object, ref: OwnerRef, name: string, stored: unknown, targets: FolderTarget[]): void {
-    const read = readAssetGod(source)
+/** Reads one owner's plugin folders and plans them; an owner with ops becomes a write target. */
+function scanOwner(ctx: Ctx, source: ImportSource, readFolders: FolderReader, owner: object, ref: OwnerRef, name: string, stored: unknown, targets: FolderTarget[]): void {
+    const read = readFolders(owner)
     if (read === 'absent') {
         return
     }
+    ctx.folderDataSeen = true
     if (read === 'unreadable') {
-        skip(ctx, 'assetGod', 'plugin-unreadable', false, name)
+        skip(ctx, source, 'plugin-unreadable', false, name)
         return
     }
-    const plan = planFolderImport(stored, ownerAssetNames(source), read.folders)
+    const plan = planFolderImport(stored, ownerAssetNames(owner), read)
     if (plan.unreadable) {
-        skip(ctx, 'assetGod', 'folder-unreadable', false, name)
+        skip(ctx, source, 'folder-unreadable', false, name)
     } else if (plan.ops.length > 0) {
-        targets.push({ ref, name, folders: read.folders })
+        targets.push({ ref, name, folders: read })
     } else {
-        countPlan(ctx, plan, name)
+        countPlan(ctx, source, plan, name)
     }
 }
 
@@ -712,17 +774,23 @@ async function scanCharacter(ctx: Ctx, slot: character, seen: Set<string>, targe
             await thumbOne(ctx, 'assetGod', chaId, read.thumbnail, source.name)
         }
     }
-    scanOwner(ctx, source, { kind: 'character', chaId }, source.name, source.extentions?.[ASSET_FOLDER_KEY], targets)
+    scanOwner(ctx, 'assetGod', assetGodFolders, source, { kind: 'character', chaId }, source.name, source.extentions?.[ASSET_FOLDER_KEY], targets)
 }
 
-async function scanModule(ctx: Ctx, slot: RisuModule, seen: Set<string>, targets: FolderTarget[]): Promise<void> {
+async function scanModule(ctx: Ctx, importSource: ImportSource, readFolders: FolderReader, slot: RisuModule, seen: Set<string>, targets: FolderTarget[]): Promise<void> {
     const id = typeof slot.id === 'string' ? slot.id : ''
     if (id === '' || seen.has(id)) {
         return
     }
     seen.add(id)
-    if (moduleSlotsWithId(DBState.db.modules, id).length > 1) {
-        skip(ctx, 'assetGod', 'shared-id', false, slot.name)
+    const holders = moduleSlotsWithId(DBState.db.modules, id)
+    if (holders.length > 1) {
+        // Every slot holding the id is examined, because `seen` stops the later ones. Resident slots that carry no folders of
+        // this plugin have nothing to refuse; AssetGod keeps its unconditional skip.
+        if (importSource !== 'assetGod' && holders.every((holder) => !isModuleStub(holder.module) && readFolders(holder.module as RisuModule) === 'absent')) {
+            return
+        }
+        skip(ctx, importSource, 'shared-id', false, slot.name)
         return
     }
     let source: RisuModule = slot
@@ -737,21 +805,21 @@ async function scanModule(ctx: Ctx, slot: RisuModule, seen: Set<string>, targets
             recorded = false
         }
         if (residency === null || entry === null) {
-            skip(ctx, 'assetGod', 'could-not-be-read', true, slot.name)
+            skip(ctx, importSource, 'could-not-be-read', true, slot.name)
             return
         }
         if (!recorded) {
-            skip(ctx, 'assetGod', 'changed-outside', false, slot.name)
+            skip(ctx, importSource, 'changed-outside', false, slot.name)
             return
         }
         const read = await residency.readModule(handle)
         if (read.status === 'error') {
-            skip(ctx, 'assetGod', 'could-not-be-read', true, slot.name)
+            skip(ctx, importSource, 'could-not-be-read', true, slot.name)
             return
         }
         source = read.value as unknown as RisuModule
     }
-    scanOwner(ctx, source, { kind: 'module', id }, source.name ?? slot.name, source[ASSET_FOLDER_KEY], targets)
+    scanOwner(ctx, importSource, readFolders, source, { kind: 'module', id }, source.name ?? slot.name, source[ASSET_FOLDER_KEY], targets)
 }
 
 function budgetExceeded(restored: ReadonlySet<string>, budget: number): boolean {
@@ -777,7 +845,7 @@ function recordPutBack(ctx: Ctx, ref: OwnerRef, putBack: PutBack, name: string):
     }
 }
 
-async function folderPhase(ctx: Ctx, targets: FolderTarget[]): Promise<void> {
+async function folderPhase(ctx: Ctx, source: ImportSource, targets: FolderTarget[]): Promise<void> {
     const restored = new Set<string>()
     for (let at = 0; at < targets.length; at++) {
         const target = targets[at]
@@ -807,9 +875,9 @@ async function folderPhase(ctx: Ctx, targets: FolderTarget[]): Promise<void> {
         }
         recordPutBack(ctx, target.ref, result.putBack, target.name)
         if (result.kind === 'skip') {
-            skip(ctx, 'assetGod', result.reason, result.transient, target.name)
+            skip(ctx, source, result.reason, result.transient, target.name)
         } else if (result.value !== null) {
-            countPlan(ctx, result.value, target.name)
+            countPlan(ctx, source, result.value, target.name)
             if (result.value.ops.length > 0) {
                 ctx.report.record.folders.push({ ref: target.ref, name: target.name, ops: result.value.ops })
             }
@@ -855,24 +923,270 @@ async function assetGodPhase(ctx: Ctx): Promise<void> {
             return
         }
         progress(++done, total)
-        await scanModule(ctx, slot, seenModules, targets)
+        await scanModule(ctx, 'assetGod', assetGodFolders, slot, seenModules, targets)
     }
     if (ctx.report.record.thumbs.length > thumbsWritten && !(await confirmMeta(ctx, thumbsBefore))) {
         return
     }
-    await folderPhase(ctx, targets)
+    await folderPhase(ctx, 'assetGod', targets)
     if (ctx.report.stop === null && !hasTransient(ctx, 'assetGod')) {
         await markDone(ctx, 'assetGod')
     }
 }
 
+// ---- the module-manager import
+
+/** JSON units one batch of imported module rows may hold; a batch always holds at least one row. */
+export const MODULE_BATCH_UNITS = 16 * 1024 * 1024
+
+/** A candidate pushed in the current batch, with the record Undo judges it by. */
+interface BatchRow {
+    id: string
+    record: NonNullable<UndoRecord['moduleRows']>[number]
+}
+
+/**
+ * Pushes the hidden modules as new `db.modules` rows, a batch per synchronous stretch, each batch confirmed before the next.
+ * A row is judged by the commit verdict of its own id and recorded with the acknowledged entry Undo will compare against.
+ * Returns false when the run stopped (the stop and the not-reached count are on the report).
+ */
+async function importHiddenRows(ctx: Ctx, candidates: readonly HiddenModule[], counted: { added: number, inUse: number }): Promise<boolean> {
+    const rows = (ctx.report.record.moduleRows ??= [])
+    let pushedUnits = 0
+    let at = 0
+    while (at < candidates.length) {
+        if (ctx.signal.aborted) {
+            ctx.report.stop = 'cancelled'
+            ctx.report.notReached += candidates.length - at
+            return false
+        }
+        if (pushedUnits * 2 > ctx.budget) {
+            ctx.report.stop = 'memory'
+            ctx.report.notReached += candidates.length - at
+            return false
+        }
+        // No await from here to `saveAndWait`: the mark count, the references, the pushes and the list refresh are one stretch.
+        const before = ctx.deps.commit.getMarkCount()
+        const references = moduleManagerReferences()
+        const batch: BatchRow[] = []
+        let units = 0
+        while (at < candidates.length) {
+            const candidate = candidates[at]
+            if (moduleSlotsWithId(DBState.db.modules, candidate.id).length > 0) {
+                ctx.report.kept++
+                at++
+                continue
+            }
+            if (candidate.lowLevelAccess && references.lowLevelInUse(candidate)) {
+                skip(ctx, 'moduleManager', 'low-level-in-use', false, candidate.name)
+                at++
+                continue
+            }
+            const copy = copyHiddenModule(candidate)
+            if (copy === null) {
+                skip(ctx, 'moduleManager', 'plugin-unreadable', false, candidate.name)
+                at++
+                continue
+            }
+            if (batch.length > 0 && units + copy.units > ctx.batchUnits) {
+                break
+            }
+            const body = copy.body as unknown as RisuModule
+            // The folder document is part of the one write of the row, so Undo's whole-entry comparison covers it.
+            const folders = readModuleManagerFolders(body)
+            if (folders === 'unreadable') {
+                skip(ctx, 'moduleManager', 'plugin-unreadable', false, candidate.name)
+            } else if (folders !== 'absent') {
+                const plan = planFolderImport(body[ASSET_FOLDER_KEY], ownerAssetNames(body), folders)
+                if (plan.unreadable) {
+                    skip(ctx, 'moduleManager', 'folder-unreadable', false, candidate.name)
+                } else {
+                    countPlan(ctx, 'moduleManager', plan, candidate.name)
+                    if (plan.ops.length > 0) {
+                        if (plan.doc === null) {
+                            delete body[ASSET_FOLDER_KEY]
+                        } else {
+                            body[ASSET_FOLDER_KEY] = plan.doc
+                        }
+                    }
+                }
+            }
+            if (batch.length === 0) {
+                markBootWrite()
+            }
+            DBState.db.modules.push(body)
+            let enabledRemoved = false
+            const enabled = DBState.db.enabledModules
+            for (let position = enabled.length - 1; position >= 0; position--) {
+                if (enabled[position] === candidate.id) {
+                    enabled.splice(position, 1)
+                    enabledRemoved = true
+                }
+            }
+            const record: BatchRow['record'] = { id: candidate.id, name: candidate.name, entry: null, enabledRemoved }
+            rows.push(record)
+            batch.push({ id: candidate.id, record })
+            if (references.loadedUse(candidate)) {
+                counted.inUse++
+            }
+            units += copy.units
+            at++
+        }
+        if (batch.length === 0) {
+            continue
+        }
+        refreshModules()
+        counted.added += batch.length
+        ctx.report.imported.modules += batch.length
+        pushedUnits += units
+        const waited = await saveAndWait(ctx.deps.commit, before, ctx.signal)
+        // A row with no acknowledged entry keeps `entry: null`: Undo never removes it, and the done guard holds `done` back.
+        const storedEntryOf = (row: BatchRow): ModuleEntry | null => getResidency()?.moduleEntryOf(`${row.id}#0`) ?? null
+        let stop: StopKind | null = null
+        if (waited === 'cancelled') {
+            stop = 'cancelled'
+        } else if (waited !== 'covered') {
+            stop = 'save-unconfirmed'
+        } else {
+            for (const row of batch) {
+                const verdict = moduleCommitVerdict(row.id)
+                if (verdict === 'saved') {
+                    const entry = storedEntryOf(row)
+                    row.record.entry = entry === null ? null : structuredClone(entry)
+                } else if (stop === null) {
+                    stop = verdict === 'blocked' ? 'module-blocked' : 'save-unconfirmed'
+                }
+            }
+        }
+        if (stop !== null) {
+            ctx.report.stop = stop
+            ctx.report.notReached += candidates.length - at
+            return false
+        }
+    }
+    return true
+}
+
+/**
+ * The module-manager data: its presets and persona sets, its hidden modules as new rows, and the folders of the modules the app
+ * already held. Plugin data is only read, every copy is made before a write, and the app's own value always wins. `done` is set
+ * only when every write was confirmed, every hidden module the app now holds is in the acknowledged module index, and no
+ * transient skip exists.
+ */
+async function moduleManagerPhase(ctx: Ctx): Promise<void> {
+    let storage: unknown
+    try {
+        storage = await readHiddenStorage()
+    } catch {
+        skip(ctx, 'moduleManager', 'could-not-be-read', true, 'module-manager')
+        return
+    }
+    ctx.folderDataSeen = false
+    const snapshot = [...DBState.db.modules]
+    const args = findModuleManagerArgs(DBState.db.plugins)
+    const presets = args === null ? 'absent' : readGlobalPresets(args.globalPresets)
+    const personas = args === null ? 'absent' : readPersonaModules(args.personaModules)
+    const hidden = readHiddenModules(storage)
+    for (const read of [presets, personas, hidden]) {
+        if (read === 'unreadable') {
+            skip(ctx, 'moduleManager', 'plugin-unreadable', false)
+        }
+    }
+
+    // The meta stretch: both fields are written in one synchronous stretch and confirmed together.
+    const before = ctx.deps.commit.getMarkCount()
+    let wrote = false
+    if (typeof presets === 'object') {
+        skip(ctx, 'moduleManager', 'preset-empty', false, undefined, presets.empty)
+        skip(ctx, 'moduleManager', 'preset-name-refused', false, undefined, presets.refusedName)
+        skip(ctx, 'moduleManager', 'plugin-unreadable', false, undefined, presets.unreadablePresets)
+        skip(ctx, 'moduleManager', 'default-not-copied', false, undefined, presets.defaults === null && presets.lone ? 1 : 0)
+        const result = importModulePresets(DBState.db, presets.presets, presets.defaults)
+        if (result.status === 'unreadable' || result.status === 'invalid') {
+            skip(ctx, 'moduleManager', 'presets-unreadable', true)
+        } else {
+            ctx.report.kept += result.kept + result.duplicate + result.defaultsKept
+            skip(ctx, 'moduleManager', 'presets-full', false, undefined, result.full)
+            skip(ctx, 'moduleManager', 'too-many-modules', false, undefined, result.tooMany)
+            skip(ctx, 'moduleManager', 'preset-name-refused', false, undefined, result.invalid)
+            skip(ctx, 'moduleManager', 'default-not-copied', false, undefined, result.notCopied)
+            if (result.status === 'written') {
+                wrote = true
+                ctx.report.imported.presets += result.written.length
+                ctx.report.imported.defaults += result.defaultsSet.length
+                ctx.report.record.modulePresets = result.written
+                ctx.report.record.presetDefaults = result.defaultsSet
+            }
+        }
+    }
+    if (typeof personas === 'object') {
+        skip(ctx, 'moduleManager', 'plugin-unreadable', false, undefined, personas.notArray)
+        const result = importPersonaModuleSets(DBState.db, personas.sets)
+        if (result.status === 'unreadable' || result.status === 'invalid') {
+            skip(ctx, 'moduleManager', 'persona-sets-unreadable', true)
+        } else {
+            ctx.report.kept += result.kept
+            skip(ctx, 'moduleManager', 'persona-not-found', false, undefined, result.gone)
+            skip(ctx, 'moduleManager', 'too-many-modules', false, undefined, result.tooMany)
+            if (result.status === 'written') {
+                wrote = true
+                ctx.report.imported.personaSets += result.written.length
+                ctx.report.record.personaSets = result.written
+            }
+        }
+    }
+    if (wrote && !(await confirmMeta(ctx, before))) {
+        return
+    }
+
+    const counted = { added: 0, inUse: 0 }
+    if (typeof hidden === 'object') {
+        skip(ctx, 'moduleManager', 'plugin-unreadable', false, undefined, hidden.refused)
+        skip(ctx, 'moduleManager', 'too-many-modules', false, undefined, hidden.tooMany)
+        if (!(await importHiddenRows(ctx, hidden.modules, counted))) {
+            return
+        }
+    }
+    ctx.report.hiddenInUse += counted.inUse
+    ctx.report.archivedNotChecked = counted.added > 0 && DBState.db.characters.some((slot) => Boolean(slot.coldstorage))
+
+    // The folders of the modules the app held before the run; a row this run added got its document with its single write.
+    const targets: FolderTarget[] = []
+    const seen = new Set<string>()
+    for (const slot of snapshot) {
+        if (ctx.signal.aborted) {
+            ctx.report.stop = 'cancelled'
+            return
+        }
+        await scanModule(ctx, 'moduleManager', readModuleManagerFolders, slot, seen, targets)
+    }
+    await folderPhase(ctx, 'moduleManager', targets)
+    // "In memory" is never taken as "stored": a row some slot holds must be in the acknowledged module index.
+    if (typeof hidden === 'object') {
+        const residency = getResidency()
+        for (const candidate of hidden.modules) {
+            if (moduleSlotsWithId(DBState.db.modules, candidate.id).length > 0 && (residency === null || residency.moduleEntryOf(`${candidate.id}#0`) === null)) {
+                skip(ctx, 'moduleManager', 'not-saved', true, candidate.name)
+            }
+        }
+    }
+    if (ctx.report.stop !== null) {
+        return
+    }
+    if (presets === 'absent' && personas === 'absent' && hidden === 'absent' && !ctx.folderDataSeen) {
+        return
+    }
+    if (!hasTransient(ctx, 'moduleManager')) {
+        await markDone(ctx, 'moduleManager')
+    }
+}
+
 async function finish(report: RunReport, deps: RunDeps): Promise<void> {
     alertNormal(describeRun(report))
-    const { memos, thumbs, folders, aliases } = report.imported
-    if (memos + thumbs + folders + aliases > 0) {
+    if (landedCount(report.imported) > 0) {
         const { undoAction } = await import('./undo')
         await deps.postUndo({
-            text: importedLines(report.imported).join(' '),
+            text: importedLines(report).join(' '),
             actionLabel: language.uiCommon.undo,
             action: undoAction(report.record, deps),
         })
@@ -883,7 +1197,7 @@ async function finish(report: RunReport, deps: RunDeps): Promise<void> {
  * The whole library run. A held lock returns `busy` and does nothing; a page that cannot save shows one notice and reads
  * nothing. Everything else, a fault included, ends in the final notice, with what landed kept.
  */
-export async function runPluginImport(opts?: { budgetBytes?: number, deps?: RunDeps }): Promise<RunReport> {
+export async function runPluginImport(opts?: { budgetBytes?: number, deps?: RunDeps, only?: ImportSource, moduleBatchUnits?: number }): Promise<RunReport> {
     if (pluginImportRunning()) {
         return emptyReport('busy')
     }
@@ -894,16 +1208,26 @@ export async function runPluginImport(opts?: { budgetBytes?: number, deps?: RunD
     }
     const controller = takeRunLock() as AbortController
     const report = emptyReport('finished')
-    const ctx: Ctx = { report, signal: controller.signal, deps, budget: opts?.budgetBytes ?? DEFAULT_BUDGET_BYTES, cmv5: null, metaAnnounced: false }
+    const ctx: Ctx = {
+        report, signal: controller.signal, deps, budget: opts?.budgetBytes ?? DEFAULT_BUDGET_BYTES, cmv5: null, metaAnnounced: false,
+        batchUnits: opts?.moduleBatchUnits ?? MODULE_BATCH_UNITS, folderDataSeen: false,
+    }
+    // `only` runs one source's phase under the same lock, saving check, fault path and final notice.
+    const only = opts?.only
     let fault: { error: unknown } | null = null
     try {
         alertWait(language.pluginImportScanning, cancelPluginImport)
-        await pluginManagerPhase(ctx)
-        if (report.stop === null) {
+        if (only === undefined || only === 'pluginManager') {
+            await pluginManagerPhase(ctx)
+        }
+        if (report.stop === null && (only === undefined || only === 'cmv5')) {
             await cmv5Phase(ctx)
         }
-        if (report.stop === null) {
+        if (report.stop === null && (only === undefined || only === 'assetGod')) {
             await assetGodPhase(ctx)
+        }
+        if (report.stop === null && (only === undefined || only === 'moduleManager')) {
+            await moduleManagerPhase(ctx)
         }
     } catch (error) {
         fault = { error }

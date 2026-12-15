@@ -68,7 +68,7 @@ export const DATA_ACTION_ITEMS: readonly SettingItem[] = [
         id: 'data.pluginImport',
         type: 'button',
         labelKey: 'pluginImportRow',
-        keywords: ['plugin', 'import', 'memo', 'folder', 'CMv5', 'AssetGod', 'plugin manager', 'display name', 'alias'],
+        keywords: ['plugin', 'import', 'memo', 'folder', 'CMv5', 'AssetGod', 'plugin manager', 'display name', 'alias', 'module manager', 'preset', 'persona', 'hidden module'],
     },
 ];
 

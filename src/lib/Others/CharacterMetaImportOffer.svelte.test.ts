@@ -35,6 +35,9 @@ vi.mock('src/ts/draftContentOrphanGate', () => ({ flushPersistedDrafts: vi.fn(()
 vi.mock('src/ts/stores.svelte', () => ({ DBState: h, alertStore: writable({ type: 'none', msg: '' }) }))
 vi.mock('src/ts/process/coldstorage.svelte', () => ({ readColdStorageItem: vi.fn() }))
 vi.mock('src/ts/storage/store2/residencyActive', () => ({ getResidency: () => ({}) }))
+// Undo refreshes the module list only after it removes a module row, which a memo import never adds; the real module
+// loads the character and parser stores this file does not stand in.
+vi.mock('src/ts/process/modules', () => ({ refreshModules: vi.fn() }))
 vi.mock('src/ts/process/coldCharacterRestore', () => ({
     findChaIdHolders: (chaId: string): number[] => {
         const found: number[] = []

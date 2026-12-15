@@ -9,11 +9,14 @@ import {
     PERSONA_SET_REFS_MAX,
     commitPersonaModuleSets,
     copyPersonaModuleSet,
+    importPersonaModuleSets,
     modulePersonaIdOf,
     notInstalledCount,
     personaSetRefsFor,
     personaSetRefsForChat,
+    planPersonaSetImport,
     readPersonaModuleSets,
+    removeImportedPersonaSets,
     setPersonaModule,
 } from '../personaModuleSets'
 import { MODULE_PRESET_REFS_MAX, MODULE_REF_MAX_UNITS } from '../modulePresets'
@@ -26,6 +29,7 @@ import {
     SET_PQ_UNSORTED,
     SET_PQ_UNSORTED_CANONICAL,
     SET_Q_M2,
+    SET_R_M3,
     UNREADABLE_VALUES,
 } from './personaModuleSetFixtures'
 
@@ -284,5 +288,91 @@ describe('notInstalledCount', () => {
         const rows = [{ id: 'a' }, { id: 'b', namespace: 'ns' }]
         expect(notInstalledCount(rows, ['a', 'ns', 'gone', 'also-gone'])).toBe(2)
         expect(notInstalledCount(rows, [])).toBe(0)
+    })
+})
+
+describe('module-manager import: importPersonaModuleSets', () => {
+    const entry = (persona: string, modules: string[]): { persona: string, modules: string[] } => ({ persona, modules })
+    const refs = (count: number): string[] => Array.from({ length: count }, (_unused, at) => 'm' + at)
+
+    test('writes the sets of held personas in canonical order, with sorted refs (new rule)', () => {
+        const host = hostOf()
+        const result = importPersonaModuleSets(host, [entry(PID_Q, ['m2']), entry(PID_P, ['m9', 'm1'])])
+        expect(result.status).toBe('written')
+        expect(host.risutaniumPersonaModules).toEqual(SET_PQ_UNSORTED_CANONICAL)
+        expect(result.written).toEqual([entry(PID_Q, ['m2']), entry(PID_P, ['m9', 'm1'])])
+    })
+
+    test('a persona that already has a set is kept, never replaced (M7)', () => {
+        const stored = clone(SET_P_M1)
+        const host = hostOf(stored)
+        const result = importPersonaModuleSets(host, [entry(PID_P, ['other']), entry(PID_Q, ['m2'])])
+        expect(result.kept).toBe(1)
+        expect(host.risutaniumPersonaModules).toEqual(SET_PQ)
+        expect(stored).toEqual(SET_P_M1)
+    })
+
+    test('an id no persona holds is gone and not imported (M8)', () => {
+        const host = hostOf()
+        const result = importPersonaModuleSets(host, [entry('persona-deleted', ['m1']), entry(PID_P, ['m1'])])
+        expect(result.gone).toBe(1)
+        expect(host.risutaniumPersonaModules).toEqual(SET_P_M1)
+    })
+
+    test('2000 refs are written and 2001 are counted tooMany (new rule)', () => {
+        const host = hostOf()
+        const result = importPersonaModuleSets(host, [entry(PID_P, refs(2000)), entry(PID_Q, refs(2001))])
+        expect(result.tooMany).toBe(1)
+        expect(result.written.map((one) => one.persona)).toEqual([PID_P])
+    })
+
+    test('an unreadable root stays the same object and nothing is written (new rule)', () => {
+        const hostile = { v: 2, sets: [] }
+        const host = hostOf(hostile)
+        const result = importPersonaModuleSets(host, [entry(PID_P, ['m1'])])
+        expect(result.status).toBe('unreadable')
+        expect(result.written).toEqual([])
+        expect(host.risutaniumPersonaModules).toBe(hostile)
+        expect(planPersonaSetImport(host, [entry(PID_P, ['m1'])]).unreadable).toBe(true)
+    })
+
+    test('the plan is pure and counts what would be written (new rule)', () => {
+        const host = hostOf(clone(SET_P_M1))
+        const before = JSON.stringify(host)
+        const plan = planPersonaSetImport(host, [entry(PID_P, ['x']), entry(PID_Q, ['m2']), entry('nobody', ['m3'])])
+        expect(JSON.stringify(host)).toBe(before)
+        expect([plan.kept, plan.gone, plan.write.length]).toEqual([1, 1, 1])
+    })
+
+    test('no change when every candidate is kept or gone (new rule)', () => {
+        const host = hostOf(clone(SET_P_M1))
+        expect(importPersonaModuleSets(host, [entry(PID_P, ['x'])]).status).toBe('unchanged')
+    })
+})
+
+describe('module-manager import: removeImportedPersonaSets', () => {
+    const written = [{ persona: PID_P, modules: ['m1', 'm9'] }, { persona: PID_Q, modules: ['m2'] }]
+
+    test('removes entries whose refs are unchanged, in any order (new rule)', () => {
+        const host = hostOf({ v: 1, sets: [{ persona: PID_P, modules: ['m1', 'm9'] }, { persona: PID_Q, modules: ['m2'] }, { persona: PID_R, modules: ['m3'] }] })
+        const result = removeImportedPersonaSets(host, [{ persona: PID_P, modules: ['m9', 'm1'] }, written[1]])
+        expect(result).toEqual({ status: 'written', kept: [], removed: [PID_P, PID_Q] })
+        expect(host.risutaniumPersonaModules).toEqual(SET_R_M3)
+    })
+
+    test('an edited entry is kept and named, a missing one is ignored (M32)', () => {
+        const host = hostOf({ v: 1, sets: [{ persona: PID_P, modules: ['m1', 'm9', 'm10'] }] })
+        const result = removeImportedPersonaSets(host, written)
+        expect(result.kept).toEqual([PID_P])
+        expect(result.removed).toEqual([])
+        expect(result.status).toBe('unchanged')
+        expect(host.risutaniumPersonaModules).toEqual({ v: 1, sets: [{ persona: PID_P, modules: ['m1', 'm9', 'm10'] }] })
+    })
+
+    test('an unreadable root is untouched (new rule)', () => {
+        const hostile = { v: 3 }
+        const host = hostOf(hostile)
+        expect(removeImportedPersonaSets(host, written).status).toBe('unreadable')
+        expect(host.risutaniumPersonaModules).toBe(hostile)
     })
 })
