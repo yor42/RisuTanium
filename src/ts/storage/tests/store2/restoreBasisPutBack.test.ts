@@ -14,7 +14,9 @@ import { makeCharacter, makeDb } from 'src/ts/storage/tests/saveLoopSupport'
 import { createWorldKit, settled, sleepReal, until, type World } from 'src/ts/storage/tests/saveLoopWorld'
 import { startStore2, store2Boot, type Store2Kit } from 'src/ts/storage/tests/store2SaveKit'
 import { stubFromEntry } from 'src/ts/storage/store2/codec'
+import { createListDerivation } from 'src/ts/storage/store2/lists/derive'
 import type { SavePassRequest, SavePlan } from 'src/ts/storage/store2/saveEncoder'
+import { buildSmall, chat, message, mulberry32, profileWithChats, prosePool } from 'src/ts/storage/tests/store2/codecFixtures'
 import type { Database } from 'src/ts/storage/database.svelte'
 
 vi.setConfig({ testTimeout: 40_000 })
@@ -381,6 +383,114 @@ describe('T-B13: re-entering a put-back character does not let a net turn encode
             localStorage.removeItem('risu-measure-savepass')
             delete (globalThis as { __risuSavePassMeter?: unknown }).__risuSavePassMeter
             stop()
+        }
+    }, 60_000)
+})
+
+/** One character with several long chats, so a one-byte slice cap and a tiny shadow budget make it a sliced resident, beside `smalls` small ones. */
+function slicedProfile(smalls: number): Database {
+    const rng = mulberry32(41)
+    const pool = prosePool(rng, 20, 100, 300)
+    const chats = Array.from({ length: 6 }, (_, c) => chat(rng, c, Array.from({ length: 4 }, (_, m) => message(rng, pool, m, 200))))
+    const db = JSON.parse(JSON.stringify(profileWithChats(chats))) as Database
+    const extra = JSON.parse(JSON.stringify(buildSmall(smalls))) as Database
+    const all = db.characters as unknown as Entry[]
+    all.push(...(extra.characters as unknown as Entry[]))
+    for (const one of all) {
+        // The field every production character carries (`characterFormatUpdate` sets it), so the stored core is not split.
+        one.firstMsgIndex = -1
+    }
+    ;(db as unknown as { characterOrder: unknown[] }).characterOrder.push(...(extra.characters as unknown as Entry[]).map((one) => one.chaId))
+    return db
+}
+
+describe('S2093 a resident with a sliced sweep and a pending view mark is not encoded whole by a net pass', () => {
+    test('R1 reproducer: the real hook\'s view write, then net slots before the view pass: no net pass names the resident and no pass encodes it', async () => {
+        localStorage.setItem('risu-measure-savepass', 'on')
+        const stored = slicedProfile(1)
+        const [a, b] = (stored.characters as unknown as Entry[]).map((one) => String(one.chaId))
+        const live = JSON.parse(JSON.stringify(stored)) as Database
+        h.db = live as unknown as Entry
+        const k = await startStore2({ db: stored, idleNet: { intervalMs: 100, moduleIntervalMs: 1_000_000_000, backstopMs: 30_000 }, lists: createListDerivation(), stubs: [] })
+        const w = await worlds.startWorld({ kind: 'tauri', startLoop: false, boot: store2Boot(k, { chatKeyOf: (one) => one, verdictLimits: { sliceBytes: 1, shadowBudget: 1024 } }) })
+        const stores = await import('src/ts/stores.svelte')
+        const { flushSync } = await import('svelte')
+        ;(stores.DBState as { db: unknown }).db = h.db
+        h.db = (stores.DBState as { db: unknown }).db as Entry
+        const residents = characters(h.db)
+        const indexOf = (chaId: string) => residents.findIndex((c) => c.chaId === chaId)
+        const recorded: PassRecord[] = []
+        const realPlan = k.encoder.plan.bind(k.encoder)
+        k.encoder.plan = async (db: Database, request: SavePassRequest): Promise<SavePlan> => {
+            const plan = await realPlan(db, request)
+            recorded.push({
+                marked: [...request.marked], viewBasisReset: request.viewBasisReset === true, encoded: [...plan.encoded], viewed: [...plan.viewed],
+                viewOnly: request.viewOnly === undefined ? null : [...request.viewOnly], net: request.net !== undefined, netChaId: request.net?.chaId ?? null,
+            })
+            return plan
+        }
+        const select = async (chaId: string) => {
+            stores.selectedCharID.set(indexOf(chaId))
+            flushSync()
+            await sleepReal(100)
+            await settled(w)
+        }
+        let spy: { mockRestore(): void } | null = null
+        w.start()
+        try {
+            await sleepReal(150)
+            await select(a)
+            await select(b)
+            // A content pass gives the resident the acknowledged basis its view pass is judged against.
+            const basisPass = recorded.length
+            characters(h.db)[indexOf(a)].creatorNotes = 'a content edit'
+            await until(() => recorded.slice(basisPass).some((pass) => pass.encoded.includes(a)), 'the content pass of the resident')
+            await settled(w)
+            const meter = (globalThis as { __risuSavePassMeter?: { reset(): void, signalSlots(): NetSlotRecord[] } }).__risuSavePassMeter!
+            meter.reset()
+            let t = Date.now()
+            spy = vi.spyOn(Date, 'now').mockImplementation(() => t)
+            const step = async (ms: number): Promise<NetSlotRecord> => {
+                t += ms
+                const stepped = performance.now()
+                let found: NetSlotRecord | undefined
+                await until(() => { found = meter.signalSlots().find((record) => record.at !== null && record.at > stepped); return found !== undefined }, 'a net slot after the step', 5000)
+                return found!
+            }
+            await step(100)
+            // Ages the residents' clean clocks past the backstop, so a turn judges and a sweep opens.
+            await step(30_000)
+            for (let i = 0; i < 8 && !(k.encoder.openSweeps?.(t, 30_000) ?? []).includes(a); i++) {
+                await step(100)
+            }
+            expect(k.encoder.openSweeps?.(t, 30_000) ?? [], 'S: a sweep of the resident is open').toContain(a)
+            expect(k.encoder.sliceStatus?.(a, t, 30_000), 'S: the resident is sliced').toBe('slice')
+            const atView = recorded.length
+            expect(characters(h.db)[indexOf(a)].lastInteraction, 'S3: the view write changes the value').not.toBe(t)
+            // The one view write the hook reports as view, then the selection; a write to the selected resident would be content.
+            characters(h.db)[indexOf(a)].lastInteraction = t
+            stores.selectedCharID.set(indexOf(a))
+            flushSync()
+            let own: NetSlotRecord | undefined
+            for (let i = 0; i < 8 && own === undefined; i++) {
+                const record = await step(100)
+                if (record.chaId === a) {
+                    own = record
+                }
+            }
+            expect(own, 'S4: the resident gets a turn within the steps').toBeDefined()
+            expect(recorded.slice(atView).some((pass) => !pass.net && (pass.marked.includes(a) || (pass.viewOnly ?? []).includes(a))), 'S5: the view pass has not run yet').toBe(false)
+            expect(recorded.slice(atView).filter((pass) => pass.netChaId === a), 'no net pass names the resident before its view pass').toEqual([])
+            expect(recorded.slice(atView).filter((pass) => pass.encoded.includes(a)), 'no pass encodes the resident before its view pass').toEqual([])
+            // The clock is frozen, so only the real debounce can fire.
+            await until(() => recorded.slice(atView).some((pass) => !pass.net && (pass.viewOnly ?? []).includes(a)), 'the view pass', 5000)
+            await settled(w)
+            expect(recorded.slice(atView).filter((pass) => pass.netChaId === a), 'no net pass names the resident').toEqual([])
+            expect(recorded.slice(atView).filter((pass) => pass.encoded.includes(a)), 'no pass encodes the resident').toEqual([])
+        } finally {
+            spy?.mockRestore()
+            localStorage.removeItem('risu-measure-savepass')
+            delete (globalThis as { __risuSavePassMeter?: unknown }).__risuSavePassMeter
         }
     }, 60_000)
 })

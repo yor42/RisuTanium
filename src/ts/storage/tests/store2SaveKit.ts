@@ -15,7 +15,7 @@ import { classifyCommitRead, firstCommitKey } from 'src/ts/storage/store2/commit
 import { freshOwnerId, type Staging } from 'src/ts/storage/store2/owner'
 import { createResidency, type Residency } from 'src/ts/storage/store2/residency'
 import { previousOfTree, type StoredTree } from 'src/ts/storage/store2/previousOfTree'
-import { createSaveEncoder, type SaveEncoder } from 'src/ts/storage/store2/saveEncoder'
+import { createSaveEncoder, type SaveEncoder, type SaveEncoderOptions } from 'src/ts/storage/store2/saveEncoder'
 import { readTreeBytes } from 'src/ts/storage/store2/treeBytes'
 import {
     encodeUnit, readUnit, UNIT_TYPE, type CommitKey, type KeyEnv, type Manifest,
@@ -499,15 +499,18 @@ export async function peerPin(kit: Store2Kit, seed = 4711): Promise<CommitKey> {
     return result.value
 }
 
-/** The `boot` option of `createWorldKit`: activates the kit's context in the world's own module graph. */
-export function store2Boot(kit: Store2Kit): (world: World) => Promise<void> {
+/**
+ * The `boot` option of `createWorldKit`: activates the kit's context in the world's own module graph. `encoder` is added to
+ * the world's encoder options, as a suite that makes a small character stand for a large one needs.
+ */
+export function store2Boot(kit: Store2Kit, encoder: Partial<SaveEncoderOptions> = {}): (world: World) => Promise<void> {
     return async (world) => {
         const { activateStore2Save } = await import('src/ts/storage/store2/saveActive')
         const { registerResidency } = await import('src/ts/storage/store2/residencyActive')
         const { createResidency: createWorldResidency } = await import('src/ts/storage/store2/residency')
         const { createSaveEncoder: createWorldEncoder } = await import('src/ts/storage/store2/saveEncoder')
         const { previous, lists, env } = kit.context
-        kit.encoder = createWorldEncoder({ previous, lists, env })
+        kit.encoder = createWorldEncoder({ previous, lists, env, ...encoder })
         // As the dispatch does: the residency and the loop are given the same context object.
         const context = Object.assign(kit.context, { encoder: kit.encoder })
         kit.residency = createWorldResidency({ backend: kit.counted.backend, context })

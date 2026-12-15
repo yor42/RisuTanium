@@ -838,11 +838,12 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
      */
     const cleanVerdictAt = new Map<string, number>()
     /**
-     * The residents whose last verdict-point turn was held for a pending view mark. The first statement of the hold point
-     * reads and clears a resident's entry, so the turn that follows a hold, whatever it reaches (a verdict, a spent
-     * sweep window, a verdict discarded by `dbChanged`, a throw that becomes a full tick), can never hold again: each
-     * judgement the base would make is delayed by at most one of that resident's verdict-point turns. Turns that leave before the verdict
-     * point leave the entry alone. The prune drops the entries of ids no longer resident.
+     * The residents whose last judgement was withheld for a pending view mark (`viewPassPending`), by a held verdict-point
+     * turn or by a skipped spare slice. The first statement of the hold point reads and clears a resident's entry, so the
+     * turn that follows, whatever it reaches (a verdict, a spent sweep window, a verdict discarded by `dbChanged`, a
+     * throw that becomes a full tick), can never hold again: each judgement the base would make is delayed by at most one
+     * of that resident's verdict-point turns. Turns that leave before the verdict point leave the entry alone. The prune
+     * drops the entries of ids no longer resident.
      */
     const markHeld = new Set<string>()
     let lastNetAt = port.now()
@@ -2587,12 +2588,31 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
     }
 
     /**
+     * Whether a view-only mark of the resident is pending on a trusted page: the backstop is on, the page is visible, the
+     * write hook is trusted, the tracker is untainted, the resident's evidence is `view` with a character mark for it, and
+     * no whole turn is owed. The idle net makes no judgement of a resident, on its own turn or through a spare slice,
+     * while this holds: the view pass that the mark owes commits the new value without encoding the character, and a
+     * judgement before it would find only that pending mark and encode the character whole. There are exactly two
+     * judgement sites, the verdict point of `netDecision` (held) and `spareSlot` (skipped). `markHeld` bounds the
+     * withholding: the hold point reads and clears the entry, so the resident's next turn that reaches it can never be held
+     * again (it verdicts, or ends spent, discarded by `dbChanged`, or in a full tick).
+     */
+    function viewPassPending(chaId: string): boolean {
+        return backstopMs > 0 && !(port.pageHidden?.() ?? false)
+            && port.viewMarksTrusted?.() === true && port.tracker.evidenceTainted !== true
+            && port.tracker.evidence?.get(chaId) === 'view'
+            && port.tracker.character.some((mark) => trackedChaIdOf(mark) === chaId)
+            && wholeOwed?.has(chaId) !== true
+    }
+
+    /**
      * A slot that would judge nothing (the quiet gate held its scan, `afterGate`, or its resident's verdict was skipped or
      * is spent) serves the next open sweep instead: one slice of a sliced character, never opening a sweep, and touching no
      * clock a turn owns (`lastScanAt`, `netIndex`, another resident's clean clock). It writes `lastActivityAt` in exactly
      * two cases: the served character is held for a reply, or its answer is `dirty` or `unknown`, which also names it for
-     * the net pass. A certified sweep sets the served character's own clean clock. `endReason` is how the slot ends when it
-     * serves nothing or only a clean slice.
+     * the net pass. A certified sweep sets the served character's own clean clock. While the sweep's character has a view
+     * pass pending (`viewPassPending`) the slot serves nothing and marks the character held, and no clock, sweep or
+     * window state changes. `endReason` is how the slot ends when it serves nothing or only a clean slice.
      */
     async function spareSlot(db: Database, afterGate: boolean, endReason: NetSlotReason): Promise<NetDecision> {
         const endNone = (reason: NetSlotReason): NetDecision => {
@@ -2637,6 +2657,10 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
                 && String((candidate as { chaId?: unknown }).chaId ?? '') === chaId)
         if (slot === undefined) {
             encoder.closeSweeps?.()
+            return endNone(endReason)
+        }
+        if (viewPassPending(chaId)) {
+            markHeld.add(chaId)
             return endNone(endReason)
         }
         const answered = await encoder.sliceVerdictOf(slot, verdictPause(), { at: port.now(), windowMs: backstopMs, continueOnly: true })
@@ -2941,14 +2965,11 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
         // A view mark whose debounce is still pending owes its own pass, which commits the view entry without encoding the
         // character. A turn that verdicts now would find only that pending mark and encode the character whole, so the turn
         // is held once: the next verdict-point turn runs the verdict, and a divergence the mark does not explain is
-        // judged then. The conditions mirror `marksOf`'s view-only test on the live tracker and `netScan`'s trust. A held
+        // judged by that turn's verdict, which for a sliced resident is a slice from the sweep's cursor. The conditions
+        // are `viewPassPending`'s, which mirror `marksOf`'s view-only test on the live tracker and `netScan`'s trust. A held
         // turn sets no clock, and its slot is handed to `spareSlot` as a clock skip's is.
         const heldLast = markHeld.delete(chaId)
-        if (!heldLast && backstopMs > 0 && !(port.pageHidden?.() ?? false) && !backedOff
-            && port.viewMarksTrusted?.() === true && port.tracker.evidenceTainted !== true
-            && port.tracker.evidence?.get(chaId) === 'view'
-            && port.tracker.character.some((mark) => trackedChaIdOf(mark) === chaId)
-            && wholeOwed?.has(chaId) !== true) {
+        if (!heldLast && !backedOff && viewPassPending(chaId)) {
             markHeld.add(chaId)
             if (MEASURE) {
                 noteSignalSkipped(chaId)
