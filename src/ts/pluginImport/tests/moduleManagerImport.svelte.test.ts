@@ -352,6 +352,47 @@ describe('R8: lifecycle: done only after confirmed saves', () => {
     })
 })
 
+describe('R8e: a module-manager folder document held only in memory', () => {
+    test('T5 a rerun after a refused folder save names the module not saved and sets no done while the stored unit lacks the document', async () => {
+        const { page, run } = await start({ noHidden: true })
+        await stubOut(page, 3)
+        const entry = page.k.residency.moduleEntryOf(page.handles[3])
+        // An edited stub holds the module set whole, so every other module's commit reads blocked.
+        modulesOf(page)[3] = { ...(moduleStubOf(entry!) as unknown as Entry), name: 'Edited stub' }
+        page.flush()
+        const first = await run.runPluginImport({ only: 'moduleManager', deps: depsOf(run) })
+        expect(first.stop).toBe('module-blocked')
+        expect(docOf(modulesOf(page)[0])?.additional.order).toEqual(['Scenes', 'Scenes / Night', 'Orphan / Deep'])
+
+        const again = await run.runPluginImport({ only: 'moduleManager', deps: depsOf(run) })
+
+        const stored = await page.k.residency.readModule('m-a#0')
+        expect(stored.status === 'ok' && docOf(stored.value as unknown as Entry)).toBeFalsy()
+        expect(again.done).not.toContain('moduleManager')
+        expect(importMarker(page.db as never, 'moduleManager')?.done).toBeUndefined()
+        expect(skipsOf(again, 'not-saved').map((skip) => [skip.transient, skip.name])).toEqual([[true, 'Module A']])
+        expect(again.stop).toBeNull()
+    })
+
+    // New-behaviour guard (fails on the pre-fix base, which has no fresh wait): Cancel during the fresh wait is the run's stop.
+    test('Cancel during the module-manager fresh wait before done stops the run and sets no done', async () => {
+        const { page, run } = await start({ noHidden: true })
+        await stubOut(page, 3)
+        const entry = page.k.residency.moduleEntryOf(page.handles[3])
+        modulesOf(page)[3] = { ...(moduleStubOf(entry!) as unknown as Entry), name: 'Edited stub' }
+        page.flush()
+        const first = await run.runPluginImport({ only: 'moduleManager', deps: depsOf(run) })
+        expect(first.stop).toBe('module-blocked')
+
+        const base = depsOf(run)
+        const commit: RunCommitDeps = { ...base.commit, requestSaveNow: () => { base.commit.requestSaveNow(); run.cancelPluginImport() } }
+        const again = await run.runPluginImport({ only: 'moduleManager', deps: { ...base, commit } })
+
+        expect(again.stop).toBe('cancelled')
+        expect(importMarker(page.db as never, 'moduleManager')?.done).toBeUndefined()
+    })
+})
+
 describe('R9: unreadable fork fields are never overwritten', () => {
     test('R9: an unreadable preset root stays the same value, the sets still import, the skip is transient and no done is set', async () => {
         const { page, run } = await start({ unreadablePresets: true })

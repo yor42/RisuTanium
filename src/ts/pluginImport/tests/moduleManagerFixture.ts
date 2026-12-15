@@ -88,6 +88,8 @@ export interface MmOptions {
     openMarkers?: boolean
     /** `m-hidden` carries a module-manager folder value this build cannot read. */
     badFolderOnHidden?: boolean
+    /** The plugin never wrote its hidden-module list, so the key is absent the way the producer leaves it. */
+    noHidden?: boolean
 }
 
 async function putStorage(db: Database, key: string, value: unknown): Promise<void> {
@@ -156,7 +158,7 @@ export async function mmProfile(options: MmOptions = {}): Promise<Database> {
     for (let at = 0; at < (options.bulk ?? 0); at++) {
         hidden.push(hiddenModule(`bulk-${at}`))
     }
-    pendingHidden = hidden
+    pendingHidden = options.noHidden ? null : hidden
     db.enabledModules = ['m-hidden']
     db.moduleIntergration = 'ns-ll'
     const characters = db.characters as Entry[]

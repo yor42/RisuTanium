@@ -14,6 +14,7 @@ import type { PluginColdStorageDb } from 'src/ts/plugins/apiV3/pluginColdStorage
 import type { Database } from 'src/ts/storage/database.svelte'
 import type { RunDeps, RunReport } from '../run'
 import type { RunCommitDeps } from '../commitWait'
+import { settled } from 'src/ts/storage/tests/saveLoopWorld'
 import { charactersOf, currentProfile, installImportRigHooks, modulesOf, startPage, stubOut, type Entry, type Page } from './importRig.svelte'
 
 vi.setConfig({ testTimeout: 60_000 })
@@ -608,5 +609,170 @@ describe('T5-G1 plugin data is byte-equal', () => {
         expect(JSON.stringify((page.db as { pluginCustomStorage?: unknown }).pluginCustomStorage)).toBe(plugin)
         expect(JSON.stringify(modulesOf(page)[0].extensions)).toBe(godModule)
         expect(JSON.stringify((charactersOf(page)[0].extentions as Record<string, unknown>).assetGod)).toBe(godCharacter)
+    })
+})
+
+/** The deps with `requestSaveNow` counted, optionally stopping saving right after the request is accepted. */
+function countingCommit(deps: RunDeps, stopAfterRequest = false): { commit: RunCommitDeps, flag: { stopped: boolean, requests: number } } {
+    const flag = { stopped: false, requests: 0 }
+    const commit: RunCommitDeps = {
+        ...deps.commit,
+        requestSaveNow: () => {
+            flag.requests++
+            deps.commit.requestSaveNow()
+            if (stopAfterRequest) {
+                flag.stopped = true
+            }
+        },
+    }
+    if (stopAfterRequest) {
+        commit.isStopped = () => flag.stopped
+        commit.afterNextCommit = () => {}
+    }
+    return { commit, flag }
+}
+
+/** Page where module 0 carries AssetGod folders and module 1 is an edited stub, so every other module's commit reads blocked. */
+async function blockedModulePage(): Promise<{ page: Page, entry: ReturnType<Page['k']['residency']['moduleEntryOf']> }> {
+    const db = currentProfile(2)
+    seedModule(db, 0, { folders: '{"one":"Fruit"}' })
+    const page = await ready(db)
+    await stubOut(page, 1)
+    const entry = page.k.residency.moduleEntryOf(page.handles[1])
+    modulesOf(page)[1] = { ...(moduleStubOf(entry!) as unknown as Entry), name: 'Edited stub' }
+    page.flush()
+    return { page, entry }
+}
+
+describe('#2102 done follows a confirmed save of every folder document already in memory', () => {
+    test('T1 a module whose write a blocker refused is named not saved on the rerun and assetGod.done stays unset while the stored unit lacks the document', async () => {
+        const { page } = await blockedModulePage()
+        const run = await runModule()
+        const first = await run.runPluginImport({ deps: depsOf(run) })
+        expect(first.stop).toBe('module-blocked')
+        expect(docOf(modulesOf(page)[0])?.additional.of).toEqual([['one', 'Fruit']])
+        const counted = countingCommit(depsOf(run))
+
+        const again = await run.runPluginImport({ deps: { ...depsOf(run), commit: counted.commit } })
+
+        expect(docOf(await storedModule(page, 0))).toBeUndefined()
+        expect(again.done).not.toContain('assetGod')
+        expect(metaOf(page)?.imports?.assetGod?.done).toBeUndefined()
+        expect(again.skips.filter((skip) => skip.reason === 'not-saved').map((skip) => [skip.transient, skip.name])).toEqual([[true, String(modulesOf(page)[0].name)]])
+        expect(again.stop).toBeNull()
+        // The one request is the fresh wait; a judgement of stale commit state would make none.
+        expect(counted.flag.requests).toBe(1)
+    })
+
+    test('T2 a character the loop cannot encode is named not saved on the rerun and assetGod.done stays unset while the stored character lacks the document', async () => {
+        const db = currentProfile(2)
+        const characters = (db as unknown as { characters: Entry[] }).characters
+        characters[0].extentions = { ...(characters[0].extentions as object | undefined), ...assetGodOf({ folders: '{"a-0":"Pets"}' }) }
+        const page = await ready(db)
+        const run = await runModule()
+        charactersOf(page)[0].personality = { toJSON() { throw new Error('toJSON fault') } }
+        const { isCharacterUnsavable } = await import('src/ts/globalApi.svelte')
+        const first = await run.runPluginImport({ deps: depsOf(run) })
+        expect(first.stop).toBe('save-unconfirmed')
+        expect(isCharacterUnsavable(chaIdOf(page, 0))).toBe(true)
+        const counted = countingCommit(depsOf(run))
+
+        const again = await run.runPluginImport({ deps: { ...depsOf(run), commit: counted.commit } })
+
+        const stored = ((await page.k.saved()).characters as unknown as Entry[])[0].extentions as Record<string, unknown> | undefined
+        expect(stored?.[folderKey]).toBeUndefined()
+        expect(again.done).not.toContain('assetGod')
+        expect(metaOf(page)?.imports?.assetGod?.done).toBeUndefined()
+        expect(again.skips.filter((skip) => skip.reason === 'not-saved').map((skip) => [skip.transient, skip.name])).toEqual([[true, String(charactersOf(page)[0].name)]])
+        expect(again.stop).toBeNull()
+        expect(counted.flag.requests).toBe(1)
+    })
+
+    test('T3 compatibility guard: once the blocker is gone the rerun stores the document, sets done and names nothing not saved', async () => {
+        const { page, entry } = await blockedModulePage()
+        const run = await runModule()
+        await run.runPluginImport({ deps: depsOf(run) })
+        modulesOf(page)[1] = moduleStubOf(entry!) as unknown as Entry
+        page.flush()
+        await settled(page.w)
+
+        const again = await run.runPluginImport({ deps: depsOf(run) })
+
+        expect(again.stop).toBeNull()
+        expect(again.done).toContain('assetGod')
+        expect(metaOf(page)?.imports?.assetGod?.done).toBeTypeOf('number')
+        expect(docOf(await storedModule(page, 0))?.additional.of).toEqual([['one', 'Fruit']])
+        expect(again.skips.some((skip) => skip.reason === 'not-saved')).toBe(false)
+    })
+
+    test('T6 new-behaviour guard: saving stopped during the fresh wait names the held module not saved, sets no done and is no stop', async () => {
+        const db = currentProfile(2)
+        seedModule(db, 0, { folders: '{"one":"Fruit"}' })
+        const page = await ready(db)
+        const run = await runModule()
+        const deps = depsOf(run)
+        let calls = 0
+        const cancelling = (ref: Parameters<RunDeps['liveFullOwner']>[0]) => {
+            const live = deps.liveFullOwner(ref)
+            if (++calls === 1) {
+                run.cancelPluginImport()
+            }
+            return live
+        }
+        const first = await run.runPluginImport({ deps: { ...deps, liveFullOwner: cancelling } })
+        expect(first.stop).toBe('cancelled')
+        expect(docOf(modulesOf(page)[0])?.additional.of).toEqual([['one', 'Fruit']])
+        const counted = countingCommit(depsOf(run), true)
+
+        const again = await run.runPluginImport({ deps: { ...depsOf(run), commit: counted.commit } })
+
+        expect(again.stop).toBeNull()
+        expect(again.done).not.toContain('assetGod')
+        expect(metaOf(page)?.imports?.assetGod?.done).toBeUndefined()
+        expect(again.skips.filter((skip) => skip.reason === 'not-saved').map((skip) => [skip.transient, skip.name])).toEqual([[true, String(modulesOf(page)[0].name)]])
+        expect(counted.flag.requests).toBe(1)
+        expect(run.pluginImportRunning()).toBe(false)
+    })
+
+    test('T7 compatibility guard: a rerun after done makes no save request and names nothing not saved', async () => {
+        const db = currentProfile()
+        seedModule(db, 0, { folders: '{"one":"Fruit"}' })
+        await ready(db)
+        const run = await runModule()
+        const first = await run.runPluginImport({ deps: depsOf(run) })
+        expect(first.done).toContain('assetGod')
+        const counted = countingCommit(depsOf(run))
+
+        const again = await run.runPluginImport({ deps: { ...depsOf(run), commit: counted.commit } })
+
+        expect(again.done).toEqual([])
+        expect(again.skips.some((skip) => skip.reason === 'not-saved')).toBe(false)
+        expect(counted.flag.requests).toBe(0)
+    })
+
+    // New-behaviour guard (fails on the pre-fix base, which has no fresh wait): Cancel during the fresh wait is the run's stop.
+    test('Cancel during the fresh wait before done stops the run and sets no assetGod.done', async () => {
+        const db = currentProfile(2)
+        seedModule(db, 0, { folders: '{"one":"Fruit"}' })
+        const page = await ready(db)
+        const run = await runModule()
+        const deps = depsOf(run)
+        let calls = 0
+        const cancelling = (ref: Parameters<RunDeps['liveFullOwner']>[0]) => {
+            const live = deps.liveFullOwner(ref)
+            if (++calls === 1) {
+                run.cancelPluginImport()
+            }
+            return live
+        }
+        const first = await run.runPluginImport({ deps: { ...deps, liveFullOwner: cancelling } })
+        expect(first.stop).toBe('cancelled')
+
+        const base = depsOf(run)
+        const commit: RunCommitDeps = { ...base.commit, requestSaveNow: () => { base.commit.requestSaveNow(); run.cancelPluginImport() } }
+        const again = await run.runPluginImport({ deps: { ...base, commit } })
+
+        expect(again.stop).toBe('cancelled')
+        expect(metaOf(page)?.imports?.assetGod?.done).toBeUndefined()
     })
 })

@@ -707,8 +707,12 @@ function countPlan(ctx: Ctx, source: ImportSource, plan: FolderImportPlan, name:
     skip(ctx, source, 'asset-missing', false, name, plan.missing)
 }
 
-/** Reads one owner's plugin folders and plans them; an owner with ops becomes a write target. */
-function scanOwner(ctx: Ctx, source: ImportSource, readFolders: FolderReader, owner: object, ref: OwnerRef, name: string, stored: unknown, targets: FolderTarget[]): void {
+/**
+ * Reads one owner's plugin folders and plans them; an owner with ops becomes a write target. An owner the plan leaves alone
+ * because its folders are already filed is collected in `held` when `held` is given (the owner is the live copy, so the filing
+ * may exist in memory only).
+ */
+function scanOwner(ctx: Ctx, source: ImportSource, readFolders: FolderReader, owner: object, ref: OwnerRef, name: string, stored: unknown, targets: FolderTarget[], held: FolderTarget[] | null): void {
     const read = readFolders(owner)
     if (read === 'absent') {
         return
@@ -724,11 +728,36 @@ function scanOwner(ctx: Ctx, source: ImportSource, readFolders: FolderReader, ow
     } else if (plan.ops.length > 0) {
         targets.push({ ref, name, folders: read })
     } else {
+        if (held !== null && plan.keptNames + plan.keptFolders > 0) {
+            held.push({ ref, name, folders: read })
+        }
         countPlan(ctx, source, plan, name)
     }
 }
 
-async function scanCharacter(ctx: Ctx, slot: character, seen: Set<string>, targets: FolderTarget[]): Promise<void> {
+/**
+ * Marks a source's `done` only behind a confirmed save: a folder document an owner holds in memory may be the one a refused
+ * write left there. One fresh commit is awaited, then every held owner is judged by the verdict `ownerPass` applies to its own
+ * writes; one the commit does not confirm gets a transient `not-saved` skip, which withholds `done`. A wait that cannot be
+ * judged (saving stopped, timeout) names every held owner and is no stop. A rerun after `done` waits for nothing.
+ */
+async function withholdUnconfirmed(ctx: Ctx, source: ImportSource, held: readonly FolderTarget[]): Promise<void> {
+    if (ctx.report.stop !== null || held.length === 0 || hasTransient(ctx, source) || importMarker(DBState.db, source)?.done !== undefined) {
+        return
+    }
+    const waited = await saveAndWait(ctx.deps.commit, ctx.deps.commit.getMarkCount(), ctx.signal)
+    if (waited === 'cancelled') {
+        ctx.report.stop = 'cancelled'
+        return
+    }
+    for (const target of held) {
+        if (waited !== 'covered' || judgeCommit(target.ref, waited) !== 'saved') {
+            skip(ctx, source, 'not-saved', true, target.name)
+        }
+    }
+}
+
+async function scanCharacter(ctx: Ctx, slot: character, seen: Set<string>, targets: FolderTarget[], held: FolderTarget[]): Promise<void> {
     const chaId = typeof slot.chaId === 'string' ? slot.chaId : ''
     if (chaId === '' || seen.has(chaId)) {
         return
@@ -774,10 +803,10 @@ async function scanCharacter(ctx: Ctx, slot: character, seen: Set<string>, targe
             await thumbOne(ctx, 'assetGod', chaId, read.thumbnail, source.name)
         }
     }
-    scanOwner(ctx, 'assetGod', assetGodFolders, source, { kind: 'character', chaId }, source.name, source.extentions?.[ASSET_FOLDER_KEY], targets)
+    scanOwner(ctx, 'assetGod', assetGodFolders, source, { kind: 'character', chaId }, source.name, source.extentions?.[ASSET_FOLDER_KEY], targets, source === slot ? held : null)
 }
 
-async function scanModule(ctx: Ctx, importSource: ImportSource, readFolders: FolderReader, slot: RisuModule, seen: Set<string>, targets: FolderTarget[]): Promise<void> {
+async function scanModule(ctx: Ctx, importSource: ImportSource, readFolders: FolderReader, slot: RisuModule, seen: Set<string>, targets: FolderTarget[], held: FolderTarget[]): Promise<void> {
     const id = typeof slot.id === 'string' ? slot.id : ''
     if (id === '' || seen.has(id)) {
         return
@@ -794,7 +823,8 @@ async function scanModule(ctx: Ctx, importSource: ImportSource, readFolders: Fol
         return
     }
     let source: RisuModule = slot
-    if (isModuleStub(slot)) {
+    const resident = !isModuleStub(slot)
+    if (!resident) {
         const residency = getResidency()
         const handle = `${id}#0`
         const entry = residency === null ? null : residency.moduleEntryOf(handle)
@@ -819,7 +849,7 @@ async function scanModule(ctx: Ctx, importSource: ImportSource, readFolders: Fol
         }
         source = read.value as unknown as RisuModule
     }
-    scanOwner(ctx, importSource, readFolders, source, { kind: 'module', id }, source.name ?? slot.name, source[ASSET_FOLDER_KEY], targets)
+    scanOwner(ctx, importSource, readFolders, source, { kind: 'module', id }, source.name ?? slot.name, source[ASSET_FOLDER_KEY], targets, resident ? held : null)
 }
 
 function budgetExceeded(restored: ReadonlySet<string>, budget: number): boolean {
@@ -895,6 +925,7 @@ async function folderPhase(ctx: Ctx, source: ImportSource, targets: FolderTarget
 
 async function assetGodPhase(ctx: Ctx): Promise<void> {
     const targets: FolderTarget[] = []
+    const held: FolderTarget[] = []
     const characters = [...DBState.db.characters]
     const modules = [...DBState.db.modules]
     const total = characters.length + modules.length
@@ -915,7 +946,7 @@ async function assetGodPhase(ctx: Ctx): Promise<void> {
             }
             continue
         }
-        await scanCharacter(ctx, slot, seenCharacters, targets)
+        await scanCharacter(ctx, slot, seenCharacters, targets, held)
     }
     for (const slot of modules) {
         if (ctx.signal.aborted) {
@@ -923,12 +954,13 @@ async function assetGodPhase(ctx: Ctx): Promise<void> {
             return
         }
         progress(++done, total)
-        await scanModule(ctx, 'assetGod', assetGodFolders, slot, seenModules, targets)
+        await scanModule(ctx, 'assetGod', assetGodFolders, slot, seenModules, targets, held)
     }
     if (ctx.report.record.thumbs.length > thumbsWritten && !(await confirmMeta(ctx, thumbsBefore))) {
         return
     }
     await folderPhase(ctx, 'assetGod', targets)
+    await withholdUnconfirmed(ctx, 'assetGod', held)
     if (ctx.report.stop === null && !hasTransient(ctx, 'assetGod')) {
         await markDone(ctx, 'assetGod')
     }
@@ -1152,13 +1184,14 @@ async function moduleManagerPhase(ctx: Ctx): Promise<void> {
 
     // The folders of the modules the app held before the run; a row this run added got its document with its single write.
     const targets: FolderTarget[] = []
+    const held: FolderTarget[] = []
     const seen = new Set<string>()
     for (const slot of snapshot) {
         if (ctx.signal.aborted) {
             ctx.report.stop = 'cancelled'
             return
         }
-        await scanModule(ctx, 'moduleManager', readModuleManagerFolders, slot, seen, targets)
+        await scanModule(ctx, 'moduleManager', readModuleManagerFolders, slot, seen, targets, held)
     }
     await folderPhase(ctx, 'moduleManager', targets)
     // "In memory" is never taken as "stored": a row some slot holds must be in the acknowledged module index.
@@ -1176,7 +1209,8 @@ async function moduleManagerPhase(ctx: Ctx): Promise<void> {
     if (presets === 'absent' && personas === 'absent' && hidden === 'absent' && !ctx.folderDataSeen) {
         return
     }
-    if (!hasTransient(ctx, 'moduleManager')) {
+    await withholdUnconfirmed(ctx, 'moduleManager', held)
+    if (ctx.report.stop === null && !hasTransient(ctx, 'moduleManager')) {
         await markDone(ctx, 'moduleManager')
     }
 }
