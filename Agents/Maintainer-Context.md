@@ -52738,3 +52738,271 @@ Maintainer answer (2026-12-14, AskUserQuestion): replacing a same-named file in 
 - Tag: lane A brief to this records session (the task text), not independently verified. Date: 2026-12-14. Confidence: LOW to MEDIUM: the figure and the instruction come only from the brief; no usage page or log was read. Related: `.claude/workflow-policy.json`, MC-2748.
 
 **Note.** The brief states that 49% of the quota was left and that the normal workflow resumed. It lifts no gate and changes no cap; budgets prompt reassessment, never acceptance of incomplete work (AGENTS.md).
+
+### MC-11840 — netscan: an unchanged cold stub's overlay re-check may wait up to the 30 s backstop, 2026-12-14
+
+- Tag: maintainer decision (AskUserQuestion, answer "Accept the 30 s stub re-check (Recommended)"; the other options were "Index only, no delay" and "Lower active cadence (10 s)"). Date: 2026-12-14. Related: MC-408 (narrows item 2), MC-11820, MC-7895, #2046.
+
+**Ruling.** The idle net's scan may skip re-reading the overlay fields of a cold-stub character whose slot object and acknowledged entry are unchanged, for at most the existing 30 s verdict backstop, and only while the page is visible, the database write hook is live and the scan has not backed off. Adding, replacing or un-stubbing a character, a changed `chaId` or `coldstorage`, and shared ids are still detected on every scan. Going to the background still checks everything (MC-408 item 3). The accepted cost: a stub edit the hook misses can be saved up to 30 s late instead of about 2 s, the same window resident characters already have.
+
+Block MC-11950..11959. Source: the #2056 ticket session, 2026-12-14. Authority: MC-9966, MC-175, MC-11897. Plan and gate verdicts: scratch `%TEMP%\risu-b715\2056\` (dispatches p2056-design, p2056-g1, p2056-impl, p2056-g2).
+
+### MC-11950 — #2056 an update keeps every entry key the app does not own, 2026-12-14
+
+_Record file title: MC entries from the #2056 (plugin update keeps foreign entry keys) ticket session._
+
+Updating an installed plugin (plugin-list write, batch import, duplicate-confirm import, update check, hot reload) keeps every key on the live `db.plugins` entry that is not one of the 12 `RisuPlugin` keys, unchanged and by reference. App-owned keys always come from the new header, except the existing `realArg` same-type carry and `enabled`. A type-level exhaustiveness check makes `pnpm check` fail when `RisuPlugin` gains a key the app-owned list lacks.
+
+- Tag: implementation choice (session; Gate 1 and Gate 2 opus-reviewer). Related: MC-9966, MC-11897.
+
+### MC-11951 — #2056 a plugin-list write still ignores an incoming entry's own foreign keys, 2026-12-14
+
+When a plugin updates another plugin through a plugin-list write, the update's details come only from the new script header, as before; foreign keys on the incoming entry are not taken, and the live entry's are kept. Recorded limitation, out of scope for #2056; a follow-up only if the maintainer wants plugin-written keys accepted through list writes.
+
+- Tag: recorded limitation (session; no product decision). Related: MC-11950.
+
+Block MC-11890..11899. Source: the #1682 ticket session, 2026-12-14. Authority: MC-9965, MC-9969.12, [PLAN.md](../stages/1661/PLAN.md) section T8. Sizing evidence: scratch `%TEMP%\risu-b715\1682\sizing.md` (dispatch m1682-size).
+
+### MC-11890 — #1682 persona module sets fall back to the selected persona in unbound chats, 2026-12-14
+
+_Record file title: MC entries from the #1682 (#1661 T8, module and plugin management) ticket session._
+
+A persona's module set applies in every chat bound to that persona (`chat.bindedPersona`), and in a chat with no binding it follows the globally selected persona. module-manager applied the set on persona switch, so this keeps its reach.
+
+- Tag: maintainer decision (AskUserQuestion; product). Related: MC-9965, MC-9969.18.
+
+### MC-11891 — #1682 module enable presets are a new module-only kind, separate from Loadouts, 2026-12-14
+
+Named module presets save and apply only the enabled module set, in the module list, with a mobile default and a desktop default. Loadouts (modules, persona, preset and global variables) stay unchanged.
+
+- Tag: maintainer decision (AskUserQuestion; product). Related: MC-9965.
+
+### MC-11892 — #1682 the device default preset applies at every app start, 2026-12-14
+
+On each launch a phone applies the mobile default preset and a PC applies the desktop default, if one is set. Changes made by hand last until the next launch, as module-manager behaved.
+
+- Tag: maintainer decision (AskUserQuestion; product). Related: MC-11891.
+
+### MC-11893 — #1682 ships in four staged PRs, 2026-12-14
+
+Order: (1) plugin reorder and display aliases plus the plugin-manager alias import; (2) module presets with the mobile/desktop default; (3) persona module sets, wired into module selection and the module unload in-use rule; (4) module-manager data import (hidden disabled modules, presets, persona sets, nested asset folders flattened as "Parent / Child"). Each stage has its own design, Gate 1, Gate 2 and PR, `Refs #1682` on all but the last, and `Agents/stages/1682/STAGE_HANDOFF.md` at each boundary.
+
+- Tag: maintainer decision (AskUserQuestion; scope). Related: MC-9965, MC-9969.12, MC-3621.
+
+### MC-11894 — #1682 stage 1 format: plugin display names in `risutaniumPluginMeta`, 2026-12-14
+
+Plugin display names persist in a new fork root field `risutaniumPluginMeta` = `{ v: 1, aliases: [{ name, alias }] }`, keyed by plugin name, at most 50 characters per alias, v1 frozen once merged (a later build reads every earlier `v`; an unreadable value is kept and never overwritten). It lives in the store2 config root with no unit type, format bump or requirement token; the `.bin` carries it as an extra root key upstream ignores (no export warning: nothing is left out); the full `.rtb` carries it; the settings-only `.rtb` leaves it out, as it leaves out plugins. Not stored on the plugin entry, because the update path rebuilds entries.
+
+- Tag: maintainer decision (AskUserQuestion; persisted format). Related: MC-9967, MC-9968, MC-350, MC-175.
+
+### MC-11895 — #1682 stage 1: reordering plugins does not restart them, 2026-12-14
+
+Plugin list order is the `db.plugins` array order, which is the stored order and the start order; it does not decide hook chain order (hooks run in the order their registrations reach the app). A reorder is saved and applies at the next start; running plugins and a reply in progress are not interrupted. Copy promises only list order and start order.
+
+- Tag: maintainer decision (AskUserQuestion; product). Related: MC-11893.
+
+### MC-11896 — #1682 stage 1: display names show in lists, prompts keep the plugin's real name, 2026-12-14
+
+The alias replaces the label on the plugin list rows (real name underneath), remove and update messages, update-check results, the Studio plugin list and the legacy Settings list. Permission prompts, the crash-guard boot ask and install, update and plugin-write prompts keep `plugin.name`, because they name what a file or plugin claims to be.
+
+- Tag: maintainer decision (AskUserQuestion; product, security-adjacent). Related: MC-11894.
+
+### MC-11897 — #1682: plugin update dropping extra entry keys goes to a follow-up, 2026-12-14
+
+Updating a plugin rebuilds its entry and drops keys other plugins stored on it (plugin-manager's `alias`, `displayOrder`, `__pmPresets__`, `argDescriptions`), contrary to MC-9966. Not fixed in #1682; filed as #2056.
+
+- Tag: maintainer decision (AskUserQuestion; scope). Related: MC-9966, MC-175.
+
+### MC-11898 — #1682 stage 1 implementation choices, 2026-12-14
+
+Inside the settled rulings: the legacy Settings plugin page gets the label only (no reorder, no offer); the import cuts aliases over 50 characters and counts them, skips an alias equal to the default label, and imports no order (plugin-manager's `displayOrder` mirrors array order and is left in place); reorder uses an Arrange mode with Move up and Move down buttons (no drag), for phone row width and TalkBack; the import marker reuses `risutaniumCharMeta.imports` with a new known source `pluginManager`.
+
+- Tag: implementation choice (orchestrator, inside MC-11893..11897 and MC-9966, MC-9969.7, .11).
+
+### MC-11860 — Put-back taint (#2030): ship the follow-up fix; the re-entry whole pass is a new ticket, 2026-12-14
+
+- Tag: maintainer decision (AskUserQuestion in the putbacktaint session). Date: 2026-12-14. Related: #2030, #2071, MC-11714; measurement `%TEMP%\risu-b715\putbacktaint\s2\result.md` (Stage 2 PC rows).
+
+**Ruling.** #2030 ships the quiet put-back placement, which removes the whole encode of the selected character right after a put-back (PC, Wide Chats A/B at 1x: 12-36 ms against 1.1-1.7 s). Re-entering a put-back wide character is still encoded whole by a tick pass (1.1-1.4 s). That pass has no taint, no reset and the character in its basis, so it is a separate mechanism; it moves to #2071 with its own investigation. The rejected options investigated it inside #2030, or recorded it as a known limit with no ticket.
+
+### MC-11861 — Put-back taint (#2030): a tainted pass that writes nothing gets its own ticket, 2026-12-14
+
+- Tag: maintainer decision (AskUserQuestion). Date: 2026-12-14. Related: #2030, #2072, MC-9270.
+
+**Ruling.** Any other evidence taint (unknown placement, list, root or fallback marks) followed by a pass that writes nothing resets every basis at plan and never rebuilds it, because the unchanged pass returns before acknowledge. That stays out of #2030's put-back scope and is filed as #2072. The rejected option recorded it in the PR body only.
+
+### MC-12040 — Mid-chat system messages (#2077): flag scope is the catalog plus a custom toggle, 2026-12-14
+
+- Tag: maintainer decision (AskUserQuestion in the midsystem session). Date: 2026-12-14. Related: #2077, #2076; Agents/Findings-2026-12-14-provider-api-gaps.md row 5.
+
+**Ruling.** The new model flag `claudeMidSystem` is carried by the catalog Anthropic entries that Anthropic documents as supporting `role: "system"` inside `messages` (https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages, read 2026-12-14: Fable 5/5.1/5.2, Mythos 5/5.1/5.2, Opus 4.8/5/5.5, Sonnet 5.5, Haiku 5.5; not Sonnet 5). Custom (xcustom) models and the custom-flags list get a toggle for it, labelled with the raw flag name like the other flag buttons. Dynamically registered Anthropic ids, reverse proxies, Bedrock, NanoGPT and Ollama cloud stay unflagged and keep today's conversion. The rejected options were catalog only, and also flagging dynamic ids whose name matches a documented model.
+
+### MC-12041 — Mid-chat system messages (#2077): customised conversion settings win over the flag, 2026-12-14
+
+- Tag: maintainer decision (AskUserQuestion). Date: 2026-12-14. Related: #2077, MC-12040.
+
+**Ruling.** A flagged model sends real mid-conversation system messages only while the Advanced settings "system role replacement" and "system content replacement" are at their defaults. A preset that changes either keeps exactly today's conversion. The rejected option let the flag override both settings.
+
+### MC-12042 — Mid-chat system messages (#2077): the flag takes the fork-reserved value 1000, 2026-12-14
+
+- Tag: maintainer decision, persisted format (AskUserQuestion). Date: 2026-12-14. Related: #2077, MC-223, MC-350.
+
+**Ruling.** `LLMFlags.claudeMidSystem` is 1000, not the next dense value. Flag numbers are saved in `customFlags` and custom models and travel in `.bin`; upstream's flags are dense, so a dense fork value would collide with upstream's next flag and switch the feature on for imported upstream presets, or force a renumbering migration. Nothing in the code assumes dense flag values. The rejected option was 28 (which the #2076 catalog PR took for `claudeThinkingAlwaysOn` in the meantime).
+
+### MC-12043 — Mid-chat system messages (#2077): system blocks may carry operator authority, 2026-12-14
+
+- Tag: maintainer decision (AskUserQuestion). Date: 2026-12-14. Related: #2077, MC-12040.
+
+**Ruling.** Anthropic's doc warns that a mid-conversation system message gives its text operator-level authority. On flagged models, every placed system block of the preset (lorebook, memory and character-authored ones included) goes out as a real system message; the preset author chose the role, and leading system blocks already go to the top-level `system` field. The rejected options filed a preset-level opt-out ticket, or restricted real system messages to prompt-template system cards.
+
+Block MC-12070..12079. Source: the #2078 ticket session, 2026-12-14.
+
+### MC-12070 — #2078 OpenRouter reasoning is sent for known model families only, from the existing Reasoning effort slider, 2026-12-14
+
+_Record file title: MC entries from the #2078 (provider options, survey rows 7-9) ticket session._
+
+On 2026-12-14 the maintainer chose, for #2078 row 8, to send OpenRouter's `reasoning: {effort}` object from the existing Reasoning effort slider only when the OpenRouter model id matches a family the OpenRouter docs list as reasoning-capable (`openai/o*`, `openai/gpt-5*`/`gpt-6*`, `anthropic/claude*`, `x-ai/grok*`, `google/gemini-2.5` and later), with no new UI. Other ids send no reasoning field. Consequence accepted: at the default slider value existing users of those ids now get thinking at `low` effort, which is billed.
+
+- Tag: maintainer decision (AskUserQuestion; product).
+
+Block MC-12060..12069. Source: the #1682 stage 2 ticket session, 2026-12-14. Authority: MC-9965, MC-11891, MC-11892, MC-11893. Sizing evidence: scratch `%TEMP%\risu-b715\1682\sizing.md` sections Q1, Q4, Q7 and Q8(b).
+
+### MC-12060 — #1682 stage 2: a preset keeps module ids missing from the module list and apply skips them with a count, 2026-12-14
+
+_Record file title: MC entries from the #1682 stage 2 (module presets with the mobile/desktop default) ticket session._
+
+A preset keeps every module id it was saved with, including ids no longer in `db.modules` (deleted, or not yet imported), so the module turns on again if it comes back. Applying a preset turns on only installed modules, and the result note says how many modules in the preset are not installed.
+
+- Tag: maintainer decision (AskUserQuestion; product). Related: MC-11891.
+
+### MC-12061 — #1682 stage 2: deleting a preset that is a device default clears that default, 2026-12-14
+
+Deleting a preset that is the phone or PC default also clears that default, and the delete confirm says so. The next start applies nothing for that device kind.
+
+- Tag: maintainer decision (AskUserQuestion; product). Related: MC-11892.
+
+### MC-12062 — #1682 stage 2: a manual apply has Undo on its result note; the start-up apply is silent, 2026-12-14
+
+Applying a preset by hand runs at once, and its result note offers Undo, which restores the enabled module set from before. The start-up default apply shows nothing and has no Undo.
+
+- Tag: maintainer decision (AskUserQuestion; product). Related: MC-11892.
+
+### MC-12063 — #1682 stage 2: preset names are unique, 1 to 50 characters, at most 100 presets, 2026-12-14
+
+Preset names are 1 to 50 characters and unique without regard to case; at most 100 presets exist. Saving under an existing name asks to overwrite it. Rename and delete are offered.
+
+- Tag: maintainer decision (AskUserQuestion; product). Related: MC-11891.
+
+### MC-12064 — #1682 stage 2 format: `risutaniumModulePresets`, left out of the settings-only `.rtb`, 2026-12-14
+
+Module presets and the phone and PC defaults persist in a new fork root field `risutaniumModulePresets` in the store2 config root, v1 frozen once merged (a later build reads every earlier `v`; an unreadable value is kept and never overwritten), with no unit type, format bump or requirement token. The `.bin` carries it as an extra root key upstream ignores (nothing is left out, so no export warning); the full `.rtb` carries it; the settings-only `.rtb` leaves it out, as it leaves out `enabledModules` and `loadouts`.
+
+- Tag: maintainer decision (AskUserQuestion; persisted format). Related: MC-11894, MC-350, MC-175.
+
+### MC-12065 — #1682 stage 2: a stale Undo refuses and says why, 2026-12-14
+
+When the enabled module set changed after a manual apply, that apply's Undo restores nothing and its note says the modules changed since, so later toggles are never lost.
+
+- Tag: maintainer decision (AskUserQuestion; product, error behaviour). Related: MC-12062.
+
+### MC-12066 — #1682 stage 2: only a real launch applies the device default, 2026-12-14
+
+The device default applies once per real app launch. The app's own reloads (after a backup restore, a tab-lock handover or a peer sync) do not apply it again, so hand changes last until the app is closed and reopened.
+
+- Tag: maintainer decision (AskUserQuestion; product). Related: MC-11892.
+
+### MC-12067 — #1682 stage 2: on a shared server profile the last device to start wins, 2026-12-14
+
+On the self-hosted server build a phone and a PC share one enabled module list, so each device's start applies its default to that shared list and an open tab on the other device picks it up. Accepted as a known limitation.
+
+- Tag: maintainer decision (AskUserQuestion; product, accepted limitation). Related: MC-11892, MC-12066.
+
+### MC-12068 — #1682 stage 2: an Android restore after a background kill is not a launch, 2026-12-14
+
+When Android kills the app in the background and the user returns through Recents, the start restores a saved instance and does not apply the phone default, so hand changes survive. The page asks the Android side, which reuses the existing launch-versus-restore rule in MainActivity.
+
+- Tag: maintainer decision (AskUserQuestion; product). Related: MC-12066, MC-11892.
+
+### MC-12069 — #1682 stage 2: only a restored saved instance skips the phone default; presets match by id or namespace, 2026-12-14
+
+1. Amends MC-12068: on Android only a start that restores a saved instance (the app was killed in the background) skips the phone default. A start with no saved state is a launch and applies it, also from the Recents card: after a reboot, a force-stop, or quitting with Back on Android 11 and lower.
+2. A preset matches modules by id or by non-empty namespace only. A module file import mints a new id, so a deleted and re-imported module without a namespace is not recognised and stays off after the start-up default until the preset is saved again; the apply note's not-installed count shows it. Accepted as a known limitation.
+
+- Tag: maintainer decision (AskUserQuestion; product). Related: MC-12060, MC-12066, MC-12068.
+
+**Orchestrator readings and implementation choices (no MC id: block MC-12060..12069 is full)**
+
+Readings inside MC-12066 and MC-12069, recorded by the stage 2 session on 2026-12-14 at Gate 1 round 3; not maintainer decisions.
+
+- A relaunch after the Android WebView renderer is lost is the app's own restart (MC-12066), so it does not apply the phone default. MC-12069 item 1 names only a restored saved instance as the start that skips; this reading extends the skip to the app's own relaunch, which a one-shot flag marks.
+- On Linux and macOS the restart that installs an update at boot is the app's own restart and applies no default. On Windows the installer's start is a launch and applies it.
+- Desktop restarts write a one-shot marker file in the app cache directory before the restart; the existing environment marker remains a second source. When the marker cannot be written, or a window close races the restart, the restart still happens. Windows and Linux stay covered by the environment marker; on macOS the PC default then applies over the restored set. Accepted as a listed limitation.
+- A marker that cannot be read or parsed counts as a restart only when its removal succeeds, so a skip happens at most once (Gate 1 round 3 R3-E1).
+- On macOS the runtime reloads the page itself after a WebContent process ends. The page's session marker is expected to cover it, because sessionStorage survives in the same page session. This is not observed (no Mac), so it is listed as a risk.
+- Implementation choices: a launch-kind field `realLaunch`, a native command `launch_was_restart`, marker file `risu-restart-marker` containing `v1 <unix ms>` with a 10-minute bound, and an unknown launch kind applies nothing. Module refs are at most 1024 UTF-16 units each and 2000 per preset. No-write and Undo compare sets.
+
+### MC-12010 — #2072: an unchanged tainted pass keeps the bases its own whole encode re-proved (amends MC-9270), 2026-12-14
+
+- Tag: maintainer decision (AskUserQuestion in the storesave4 session). Date: 2026-12-14. Related: #2072, MC-9270, MC-11861; plan `%TEMP%\risu-b715\storesave5\plan.md`, Gate 1 advisor amendment A3 (`g1-adv.md`).
+
+**Ruling.** Ship the #2072 re-mint and amend MC-9270. The sentence "a list, root or fallback mark clears every basis" becomes: such a mark clears every basis, except that when the tainted pass writes nothing, a character keeps its view basis if it held one before that pass and the pass encoded it whole and found it equal to the acknowledged entry. No new loss case: a hook-invisible change in that character would make the pass write. The rejected option kept the sentence literal and closed #2072 as won't-fix, leaving every resident encoded whole on its next visit after an unchanged tainted pass.
+
+Block MC-12080..12089. Source: the #1682 stage 3 ticket session, 2026-12-14. Authority: MC-9965, MC-11890, MC-11893, MC-12060, MC-12064. Sizing evidence: scratch `%TEMP%\risu-b715\1682\sizing.md` sections Q1, Q2 and Q8(a).
+
+### MC-12080 — #1682 stage 3: a persona module set adds to the other module sources, 2026-12-14
+
+_Record file title: MC entries from the #1682 stage 3 (persona module sets) ticket session._
+
+A persona's module set turns its modules on in addition to the global enabled list, the chat's and character's modules and the persona's embedded module. It replaces nothing; leaving the persona drops only the modules its set added.
+
+- Tag: maintainer decision (AskUserQuestion; product). Related: MC-11890.
+
+### MC-12081 — #1682 stage 3: a persona set keeps module ids missing from the module list, 2026-12-14
+
+A persona set keeps every module id it holds, including ids not in `db.modules` (deleted, or not imported yet), so the module comes back on if it returns. Module selection skips them, and the persona editor shows how many modules in the set are not installed. Deleting a module does not remove its id from persona sets.
+
+- Tag: maintainer decision (AskUserQuestion; product). Related: MC-12060.
+
+### MC-12082 — #1682 stage 3 format and limits follow module presets, 2026-12-14
+
+Persona module sets persist in a new fork root field in the store2 config root, v1 frozen once merged (a later build reads every earlier `v`; an unreadable value is kept and never overwritten), with no unit type, format bump or requirement token. Refs match modules by id or non-empty namespace, at most 1024 UTF-16 units each and 2000 per persona; no cap on personas beyond the persona list. The `.bin` carries it as an extra root key upstream ignores (no export warning); the full `.rtb` carries it; the settings-only `.rtb` leaves it out, as it leaves out `enabledModules`.
+
+- Tag: maintainer decision (AskUserQuestion; persisted format). Related: MC-12064, MC-11894, MC-350, MC-175.
+
+### MC-12083 — #1682 stage 3: the persona set is edited in the persona editor only, 2026-12-14
+
+The persona editor gets a Modules section: a checklist of installed modules and the not-installed count. The per-chat module menu is unchanged.
+
+- Tag: maintainer decision (AskUserQuestion; product). Related: MC-11890.
+
+### MC-12084 — #1682 stage 3: a dead binding and no chat both follow the selected persona, 2026-12-14
+
+A chat bound to a persona that was deleted uses the selected persona's module set, as its prompt already uses the selected persona. With no chat open (Playground, no character selected) the selected persona's set applies too.
+
+- Tag: maintainer decision (AskUserQuestion; product, error behaviour). Related: MC-11890, MC-12080.
+
+### MC-12085 — #1682 stage 3: Duplicate copies the persona's module set, 2026-12-14
+
+Duplicating a persona gives the copy the same module set, as Duplicate already copies the embedded module.
+
+- Tag: maintainer decision (AskUserQuestion; product). Related: MC-12083.
+
+### MC-12086 — #1682 stage 3: a set orphaned by an upstream id change is an accepted limitation, 2026-12-14
+
+Upstream RisuAI gives a persona a new id when its image is changed there, so after a `.bin` round trip through upstream with that change the persona's module set stays in the file but no longer applies to it, as its chat bindings and loadouts already break. Accepted as a known limitation; the modules are ticked again for that persona.
+
+- Tag: maintainer decision (AskUserQuestion; compatibility, accepted limitation). Related: MC-12082, MC-175.
+
+### MC-12087 — #1682 stage 3: deleting a persona leaves its module set in the save, inert, 2026-12-14
+
+Deleting a persona does not remove its module set; the entry stays in the save and the `.bin`, turns nothing on, and applies again if Undo restores the persona. No prune on delete and no boot-time sweep in this stage; a later cleanup sweep needs no format change. Amends the stage 3 brief's deleted-persona prune.
+
+- Tag: maintainer decision (AskUserQuestion; scope, persisted data). Related: MC-12081, MC-12085.
+
+### MC-12100 — tbfocus, 2026-12-15: #372 is parked as a known limit; no native accessibility-focus bridge
+
+_Record file title: MC entries for #372 (tbfocus session, block 12100-12109)._
+
+**What the maintainer chose.** After Note 9 reps (two baselines, five web-layer interventions in six reps, one swipe) showed TalkBack's accessibility focus null in every reading after the import preflight picker return and never on Cancel, the maintainer chose to park #372 as a known limit (not a Tier 2 native bridge, not announce-only with the issue left open). Applies the 2026-11-28 issue ruling ("if no web-layer option moves focus, choose between announce-only, a Tier 2 native bridge, or park after the evidence").
+**Evidence.** `Agents/Findings-2026-12-15-372-talkback-focus.md`.
+**How to apply.** Do not retry web-layer focus tweaks for this symptom. A future native bridge needs its own Tier 2 ticket and a new sighting.
