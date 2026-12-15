@@ -143,14 +143,14 @@ Before the first dispatch:
 
 1. The environment setup is complete and the backup of step 8 exists off this PC.
 2. `tauri.conf.json` on main has the intended version, higher than the installed one (minor and patch at most 999). A version typed too high is permanent once installed.
-3. Dispatch the cheapest first: build type release, aarch64, from main.
+3. The first dispatch of `release-desktop.yml` includes all channels.
 
 Before installing the artifact on a phone with real data:
 
 4. The whole run is green, `inspect-signed` included. Take `risutanium-android-release-<abi>-<attempt>` from the sign job's upload step. Never install or share an APK from a red run, although its artifact exists for 14 days.
 5. The signer line in the sign job's log equals the value from step 5 above or from the setup guide. Do not compare it with GitHub's variable page.
 6. With synthetic data, install that APK on **both**:
-   - a spare Note 9 (API 29), over a release-signed MVP. Its data is intact afterwards;
+   - a spare Note 9 (API 29): uninstall any build signed with the earlier key first (MC-3874), then install; the data check is the `.rtb` restore of the runbook;
    - the local API 35 emulator (it runs an aarch64 APK under translation).
 
    On both, run `adb -s <serial> shell dumpsys package io.github.yor42.risutanium`: the line that begins `versionCode=` after leading spaces shows the expected number, the line that begins `flags=[` after leading spaces exists, and `DEBUGGABLE` appears nowhere in the output. For version X.Y.Z the expected number is X*1000000 + Y*1000 + Z. A missing line fails the check. Only when both pass, install it on a phone with real data. A manifest trick honoured only by another Android version can pass both checks.
