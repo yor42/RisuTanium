@@ -720,3 +720,24 @@ No change to any stored shape, `.bin`, `.rtb` or migration (`MC-175`, `MC-223`).
 - #1899: Latin-1 header decode in `streamed_fetch.rs`.
 - `addedModelsData.ts` still gives user-added catalog gpt-5.6 models no Max option (noted by the #1897 session; no issue filed at the time of this merge).
 - **Next merge:** `git log --first-parent b50f29ab6..upstream/main`. The version suffix did not move (`appSubVer`, `version.json` unchanged). The #1830 notes from the previous merge apply unchanged.
+
+## 2026-12-16 — merge of upstream/main `a82c63f72`
+
+**Upstream range:** `b50f29ab6..a82c63f72`: 7 commits by `git log`, three units by `git log --first-parent`: `a82c63f72` (sidebar drag and drop, with `7b32f6ff5`, its revert `915a3a676` and `9bc3fa0bf`), `baef675ec` (Kimi K3 preserved thinking, with `6980c5f4d`) and `cc6fde1b3` (save tracker). Triage: #2116, findings `Agents/Findings-2026-12-16-upstream-triage.md` (PR #2117). The merged sha is the triaged one, not the moving ref: `git log a82c63f72..upstream/main` was empty when this merge was made. Strategy `ours`: the tree is unchanged (`git diff --stat HEAD~1 HEAD` empty); `git rev-list --count HEAD..a82c63f72` is 0 after the merge. Recipe as MC-2341, MC-2976 and MC-4470: port PR first, then this merge PR, merged with a merge commit so the upstream parent stays.
+
+### Disposition
+
+| Upstream commit | Disposition | Reason / where |
+|---|---|---|
+| `a82c63f72`, `9bc3fa0bf`, `7b32f6ff5` + `915a3a676` mobile sidebar touch drag and drop; polyfill init change and its revert | NOT APPLICABLE | The fork replaced the draggable avatar list with `SidebarRail` and its own pointer machine (`railDrag.ts`), and has no `RISU_SIDEBAR_DRAG_TYPE`. The polyfill commit and its revert net zero. |
+| `baef675ec`, `6980c5f4d` Kimi K3 preserved thinking flag | PORTED (#2119, closes #2118; `MC-12260`) | Upstream's flag number 28 is taken in the fork by `claudeThinkingAlwaysOn`, so the flag is ported at the fork number 1001. Both request sites keep reasoning with the flag. One feature, no double registration. |
+| `cc6fde1b3` clear `loadouts`, `plugins`, `pluginCustomStorage` tracker flags after each save | ALREADY COVERED | The fork's store2 save loop clears and folds back all five flags together (`takeStore2Snapshot`, `mergeUnsavedChanges`), and the upstream hunk does not apply to the fork's `saveDb` dispatcher. |
+
+### Persistence
+
+Kimi is stored as 1001 (`MC-12260`). An upstream `.bin` that carries Kimi's 28 on a custom model reads on the fork as `claudeThinkingAlwaysOn`, kept unchanged on write-back; a fork export carries 1001, which upstream ignores. No other stored shape, `.rtb` or migration changes (`MC-175`, `MC-223`).
+
+### Follow-ups
+
+- Optional, not filed: a guard test that `takeStore2Snapshot` clears all five tracker flags (`area:tests`, `size:tiny`).
+- **Next merge:** `git log --first-parent a82c63f72..upstream/main`. The version suffix did not move (`appSubVer`, `version.json` unchanged); no `src-tauri/Cargo.toml` change, so no `cargo update -w`. The #1830 notes from the earlier merge apply unchanged.
