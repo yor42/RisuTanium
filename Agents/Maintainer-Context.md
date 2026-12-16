@@ -53061,3 +53061,132 @@ After the count was reported (592 lines Sie only, 76 du only, 7 both, heuristic)
 1. #2088 (the restore grant is overwritten at acknowledge; performance only) closed as a known limit on 2026-12-15 00:53 UTC. The Note 9 measurement (PR #2091) did not exercise the premise (0 of 5 reps). Reopen on a new sighting. #2087 stays open as its own ticket.
 2. #372 (TalkBack focus after the import file pick) is parked as a known limit and closed by PR #2090; the ruling is MC-12100.
 3. #1267 closed by hand on 2026-12-14 06:32 UTC because all stages are merged; the ruling is in MC-11975.
+
+### MC-12110 — #2087: a tainted commit's dropped bases are a known limit; the create taint gets its own ticket, 2026-12-15
+
+- Tag: maintainer decision (AskUserQuestion in the storesave6 session). Date: 2026-12-15. Related: #2087, #2096, MC-9270, MC-12010; evidence `Agents/Findings-2026-12-15-2087-tainted-commit-basis.md`.
+
+**Ruling.** Close #2087 as a known limit. A tainted pass that commits already gives a view basis back to every character it encoded. Carried residents it did not read keep no basis, because the taint's protection holds for them (MC-9270 as amended by MC-12010 is unchanged). The measurement-build counter `basisCommitDrop` ships. Narrowing the taint for appending a new character is filed as #2096, with its own trace, plan and gates. Rejected options: narrowing the taint inside #2087, which would amend its scope to the taint classifier, a separate critical contract; and closing with no follow-up ticket.
+
+
+### MC-12120 — #2092: "Home, then the same character again" is a separate ticket, 2026-12-15
+
+- Tag: maintainer decision (AskUserQuestion in the storesave7 session). Date: 2026-12-15. Related: #2092; plan `%TEMP%\risu-b715\storesave7\plan-2092.md` (OQ1).
+
+**Ruling.** After Home, re-selecting the same character is still encoded whole: the selection effect (6b-front) records `frontPrevious` only when a character is selected, so the re-selection reads as a content change. The cost is about one whole encode per such re-selection, with no data risk. It is filed as its own ticket (#2098) and stays out of #2092's PR. The rejected options fixed it as a second commit of #2092's PR, or recorded it as a known limit with no ticket.
+
+### MC-12121 — #2092: the selection effect reports "nothing selected" to the save loop, closing the run-less sticky front on Home, 2026-12-15
+
+- Tag: maintainer decision (AskUserQuestion in the storesave7 session; asked twice, the second time with corrected facts). Date: 2026-12-15. Related: #2092, MC-11488, MC-11570; Gate 1 reports `%TEMP%\risu-b715\storesave7\g1-2092-adv.md`, `g1-2092-opus.md`.
+
+**Ruling.** #2092 does not ship the planned `frontLeft` rule. That rule inferred the end of the previous selection from one save window's run list. Under it, any character mark made while Home is showing would again become a sticky front with no effect-tree run, and that character would be encoded whole at every save pass until a selection. Such marks include put-back's own swap mark, a reply still streaming, an import, and a failed save folding back. Instead, the selection effect records what it currently fronts, including an explicit "nothing selected", and the snapshot trim drops the sticky front when nothing is selected. That closes the Home case (OQ2) in the same PR. The first answer, "OQ2 is a separate ticket", was given on an understated reach and is superseded. The rejected option shipped `frontLeft` and filed OQ2 as a follow-up with the corrected reach.
+
+
+# MC entries from the #1682 stage 4 (module-manager data import) ticket session
+
+Block MC-12130..12139. Source: the #1682 stage 4 ticket session, 2026-12-15. Authority: MC-9965, MC-9966, MC-9969.7, .11, .12, MC-11893, MC-12060..12069, MC-12080..12087. Shape evidence: scratch `%TEMP%\risu-b715\1682\s4\shape.md` (read-only static reading of module-manager v2.2.3; two decision-critical offsets checked again by the orchestrator).
+
+### MC-12130 — #1682 stage 4: on a name or persona conflict the app's value wins, 2026-12-15
+
+When a module-manager preset name already exists among the fork's module presets (ignoring case), or a persona already has a fork module set, the import keeps the fork's value and counts the skipped item in its report.
+
+- Tag: maintainer decision (AskUserQuestion; product). Related: MC-9969.11, MC-12063.
+
+### MC-12131 — #1682 stage 4: module-manager's device defaults are copied only where the fork has none, 2026-12-15
+
+module-manager's phone and PC default presets become the fork's phone and PC defaults only when the fork has no default for that device kind and the named preset was imported. A fork default is never replaced.
+
+Amended the same day after the senior-advisor challenge (AskUserQuestion): module-manager switched by device only when both defaults were set, so the import copies the defaults only when module-manager had both, each still only where the fork has none. A lone default is skipped and counted.
+
+- Tag: maintainer decision (AskUserQuestion; product). Related: MC-11892, MC-12066.
+
+### MC-12132 — #1682 stage 4: persona modules module-manager copied into characters stay, 2026-12-15
+
+The import does not change any character's module list. module-manager's record of the persona modules it copied into characters (`personaInjectedToChar`) can list ids a character also had on its own, so removing them could drop real data.
+
+- Tag: maintainer decision (AskUserQuestion; persisted data). Related: MC-12080, MC-9966.
+
+### MC-12133 — #1682 stage 4: the import is offered on the Modules page and runs from the Data row, 2026-12-15
+
+When module-manager data is found, the Modules settings page offers the import once (Import or Not now, remembered per source, MC-9969.7). The manual "Import plugin data" row in Settings > Data runs it too.
+
+- Tag: maintainer decision (AskUserQuestion; product). Related: MC-9969.7, MC-9969.8, MC-11898.
+
+### MC-12134 — #1682 stage 4: producer shapes the import reads, 2026-12-15
+
+From the static reading of module-manager v2.2.3 (no execution): a preset value is an array of `{id, enabled, globalEnabled}`, but the active preset can be stored as `{moduleStates, globalEnabledIds}`, and the import reads both; the fork preset takes the globally enabled ids. Persona sets are keyed by persona id with module id values. Hidden modules are full module objects without the `enabled` key. Asset folders carry only `id`, `name` and `order`, nesting is a `/` path inside `name`, and the import shows it as "Parent / Child". Modules match by id. Older plugin versions are not evidenced.
+
+- Tag: orchestrator reading of evidence (no maintainer decision). Related: MC-9969.12.
+
+### MC-12135 — #1682 stage 4: a hidden module's stale id leaves the global enabled list, 2026-12-15
+
+When the import adds a hidden module as a row, it removes that module's id from the global enabled list in the same step, and Undo puts it back. Character and chat module lists stay unchanged (MC-12132); the report counts hidden modules a character or chat still turns on.
+
+Amended the same day (AskUserQuestion): the count covers loaded characters, chats and persona sets, including namespace matches. Archived characters are not loaded and not checked, and the report says so.
+
+- Tag: maintainer decision (AskUserQuestion; product). Related: MC-12132, MC-12134.
+
+### MC-12136 — #1682 stage 4: Undo keeps imported items edited since, 2026-12-15
+
+The import's Undo removes only imported rows, presets and persona sets that are unchanged since the import, and its note names the ones it kept (the stage 1 plugin-import rule, not the module-file import rule MC-2571).
+
+- Tag: maintainer decision (AskUserQuestion; product). Related: MC-9969.7, MC-11898.
+
+### MC-12137 — #1682 stage 4: module-manager lists an imported hidden module twice, accepted, 2026-12-15
+
+The import leaves module-manager's hidden list in place (MC-9966), so while module-manager still runs, or after a `.bin` goes to upstream, module-manager lists each imported hidden module twice. Accepted as a known limitation; the import note tells the user to turn module-manager off.
+
+- Tag: maintainer decision (AskUserQuestion; accepted limitation). Related: MC-9966, MC-175.
+
+### MC-12138 — #1682 stage 4: imported hidden modules with low-level access get no prompt, 2026-12-15
+
+A hidden module with low-level access becomes a module row without the module-file import's low-level access prompt. It is the user's own stored module, it stays off, and a `.bin` restore carries such modules without a prompt too.
+
+Amended the same day (AskUserQuestion): "it stays off" holds only when nothing names the module's id or namespace. A hidden module with low-level access that a loaded character, chat, persona set, the global list or the integration string would turn on at once is skipped and named in the report; the others import without a prompt.
+
+- Tag: maintainer decision (AskUserQuestion; security-adjacent). Related: MC-12135.
+
+### MC-12139 — #1682 stage 4: orchestrator readings for the import plan, 2026-12-15
+
+Not maintainer decisions; recorded at plan time (designer recommendations adopted by the orchestrator). A fork preset leaves out modules the same module-manager preset marks hidden, as the plugin's own apply does. Only a leaf empty folder is created, never empty intermediate parents. Whichever import filed an asset first counts as the app's value for the other (a full run does AssetGod first; the Modules page offer can run module-manager first). Persona ids that no persona holds are skipped and counted. Preset names over 50 units are skipped and counted, not cut. An empty module-manager preset is skipped and counted, since the plugin treats it as "capture the current state" and as a default it would turn every module off. A row whose save cannot be confirmed stays in memory and the run stops without marking done, so a rerun finishes it (MC-9969.7). Editor `_id` keys inside imported module bodies are kept as module-manager left them. For the MC-12138 skip, the modules a copied device default preset names count as turning the module on, since the next launch would apply that default without a prompt (Gate 1 round 2 E6; the stricter of the two options).
+
+- Tag: orchestrator reading (implementation choice inside MC-12130..12138). Related: MC-9969.11, MC-12063, MC-12087.
+
+
+# MC entries from the 0.1.1 release preparation session (relprep)
+
+Block MC-12190..12199 (used: 12190, 12191). Source: the `relprep` session, 2026-12-15. Both entries record decisions the maintainer already made, verified against the issue comments named in each entry (read with `gh --repo yor42/RisuTanium` on 2026-12-15); the session made no decision of its own.
+
+### MC-12190 — 0.1.1: the first dispatch of release-desktop.yml includes all channels (MQ5), 2026-12-15
+
+**Ruling.** MQ5 is answered. The first dispatch of `release-desktop.yml` includes every channel: the desktop updater artifacts, the Android APK (input `includeAndroid` set to true) and the Docker image, which comes from the `v0.1.1` tag that publishing the draft creates (`docker-publish.yml` runs on a `v*` tag). The maintainer dispatches, publishes and ticks the #515 box; sessions prepare the pre-flight and the runbook and, only when the maintainer asks, run the post-draft verification. The cut waits until the sessions in flight (#2103, #2098 and #2096, the stage 4 device rows) have merged.
+
+- Tag: maintainer decision (Release plan comment on #1825 of 2026-12-15, 07:55 UTC, and the relprep session brief of 2026-12-15). Related: the open question MQ5 in the `release-desktop.yml` header comment (item 7), the readiness findings of 2026-12-11 section 6 and the gate audit of 2026-12-14 section 4 (both listed MQ5 as unanswered), MC-3231, MC-4410, MC-4950..4954.
+- Consequence for the files: the header comment and `Agents/Tools/device/SIGNING.md` ("dispatch the cheapest first: build type release, aarch64") still describe the older plan; the proposals P2 and P3 of `Agents/Findings-2026-12-15-0.1.1-preflight.md` list the edits, none made here.
+
+### MC-12191 — 0.1.1 is a reinstall plus an .rtb restore; the real in-app update and the install-over run on the 0.1.2 cut, 2026-12-15
+
+**Ruling.** The release key changed after the last MVP build, so a 0.1.1 APK cannot install over the MVP build and the Android in-app update from the MVP to 0.1.1 cannot work either (different signing certificate). 0.1.1 is therefore a reinstall: back up the MVP's data to an `.rtb`, uninstall, install 0.1.1, restore the backup. The real in-app update end to end (#2065: two builds signed with the new key and the real release URLs, 0.1.1 installed and 0.1.2 offered) and the install-over check of a later signed build over 0.1.1 (#2064, MC-350 from 0.1.1 on) run on the 0.1.2 cut. The mechanism is proven by the throwaway-key rehearsal (PR #2070). The 0.1.1 gate is: the signed draft inspected (SIGNING.md item 6 `dumpsys` checks on a Note 9 and an API 35 emulator; `latest.json` and `latest-android.json` size and version against the files), a clean install plus an `.rtb` restore, and the #515 checklist. The Fold 7 is the maintainer's own device and agents never touch it. #2064 and #2065 carry `post-0.1.1` and no blocker label.
+
+- Tag: maintainer decision (comments on #2064 of 2026-12-14 07:22 UTC and on #2065 of 2026-12-14 07:22 UTC and 2026-12-15 07:55 UTC, plus the Release plan comment on #1825 of 2026-12-15 and the relprep session brief). Related: MC-350 (data read in place from the first release-signed install on; this ruling is the recorded exception for the key change, with the `.rtb` as the carrier), MC-3874 (a Note 9 signer mismatch may be uninstalled and reinstalled, synthetic data only), MC-3722 (the SIGNING.md item 6 checks).
+- Consequences recorded in the runbook: SIGNING.md item 6's "over a release-signed MVP" can no longer be done on a Note 9 that holds an MVP-signed build (proposal P3 in the findings); an MVP build that is still installed is likely to offer 0.1.1 at its next start and the offer cannot install (runbook F5, an inference not run).
+
+
+### MC-12160 — #2096: a tail placement of a new character no longer clears other characters' view bases (MC-9270 amended again), 2026-12-15
+
+- Tag: maintainer decision (AskUserQuestion in the storesave9 session). Date: 2026-12-15. Related: #2096, #2087, MC-9270, MC-12010, MC-12110; plan `%TEMP%\risu-b715\storesave9\plan-2096.md` (Open item 1) and `plan-2096-r2.md`, trace `trace-2096.md`.
+
+**Ruling.** A placement of an untagged character whose id the acknowledged encoding does not hold, written into the last slot of `db.characters`, no longer clears every other character's view basis. Its producers are create, group create, duplicate, import, trash restore and card update. This includes a write of a new id over the character already in the last slot: the character overwritten there loses only its own basis, and a re-placement of its id in the same window is a held id and still clears every basis. The new character is still read whole. Moves, put-backs, removals by splice or length, middle-slot and front writes, whole-list writes and any placement of an id the acknowledged encoding holds keep clearing every basis as before. Whether the id is held is decided when the placement is marked, not when the window's pass runs. Accepted consequence: hook-invisible drift on another character in a create window is no longer healed by that character's next view visit, only by the next non-view pass or the idle net, which is MC-9270's accepted residual. The rejected option kept MC-9270's sentence literal and closed #2096 as a known limit (about 2.5 s per create per wide resident on the Note 9).
+
+
+### MC-12220 — #1825: guard file-chooser cap and the app-files route for the restoreslow device runs, 2026-12-16
+
+- Tag: maintainer decision (AskUserQuestion in the restoreslow session, three asks). Date: 2026-12-16. Related: #1825, MC-10710, `Agents/Findings-2026-12-16-restore-slow-450k.md`.
+
+**Ruling.** After two counted failures of the guard's `file-chooser` verb in one `--state` file (caused by a brief that named the wrong control), the maintainer allowed (1) one more attempt with a fresh state file, (2) one small-file probe, then (3) one more attempt with a fresh state file on the app-files route (`/sdcard/Android/data/io.github.yor42.risutanium/files/`), because `/sdcard/Download` is unreadable by the page (`NotReadableError` for a 4.4 GiB and a 175 MiB file). Each was one attempt, disclosed in the findings; no standing permission to open a fresh state after the cap.
+
+### MC-12221 — #1825: restore speed measurement is a finding, not a defect ticket yet, 2026-12-16
+
+- Tag: session ruling (measurement session, no product decision). Related: #1825, MC-12220.
+
+**Ruling.** The .rtb restore copy phase on the Note 9 (draft 0.1.1 APK, synthetic 451,832-asset backup) ran at 7.4 MiB/s falling to 5.65 MiB/s with the page in front, and stalls completely with the screen off or the app backgrounded. The Fold 7's 0.2 to 0.4 MiB/s is therefore not reproduced by file count; the screen-state hypothesis is proposed as a follow-up ticket text in the findings, not filed.

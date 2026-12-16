@@ -4,9 +4,9 @@
 
 > **How to read the evidence notes.** "Traced in the code" means that someone read the implementation. It does **not** mean that anyone ran the behavior. "Not run" means exactly that. A review approval is not a test run. A test run is not an Android test. An Android test on one phone is not a promise that it works on every device.
 
-RisuTanium is a fork of RisuAI. It stays compatible with upstream. A `.bin` backup moves in both directions. Upstream characters, modules, presets, and plugins keep working. This page is current to **2026-11-02**. The fork merged upstream RisuAI **v2026.10.292** (upstream commit `ea61945f9`, 2026-10-30). A fetch on 2026-11-02 showed no newer commit on upstream `main`.
+RisuTanium is a fork of RisuAI. It stays compatible with upstream. A `.bin` backup moves in both directions. Upstream characters, modules, presets, and plugins keep working. The release and updater statements on this page are current to **2026-12-16**. The feature sections were last checked against the code on 2026-11-02. The fork's latest upstream merge brought in upstream commit `b50f29ab6` (2026-12-11), recorded in the merge log on 2026-12-12, and the version suffix on the home screen is `up2026.10.295`.
 
-RisuTanium has **not had a public release**. This page describes what the code on the main branch of the fork does. A release-signed Android build exists only on the own phone of the maintainer. Items marked "on main" are in the code. But the records do not call all of them finished.
+RisuTanium **0.1.1 is the first public release**. It was published on GitHub on 2026-12-16 (tag `v0.1.1`). It has an Android APK signed with the fork's own release key, installers for Windows, macOS and Linux, and signed update files. The Windows and macOS installers are not code-signed, so Windows SmartScreen and macOS Gatekeeper warn before the first start. The macOS app, the arm64 builds and the Linux packages were built but nobody ran them on real hardware. A build installed before 0.1.1 (the own phone build of the maintainer) used another signing key, so 0.1.1 cannot update it in place. Install 0.1.1 and restore an `.rtb` backup. This page describes what the code on the main branch of the fork does, and main can be ahead of 0.1.1. Items marked "on main" are in the code. But the records do not call all of them finished.
 
 To move your data, start with [[Migrating from upstream]].
 
@@ -25,7 +25,7 @@ The fork has its own name and its own app-data folder, so it does not overwrite 
 - The identifier of the desktop app is `io.github.yor42.risutanium`. The app data folder is new on purpose.
 - The version follows SemVer and restarted at `0.1.x`, independent of upstream's year-based numbers. The upstream version that this fork is based on is a suffix. For example, the Version line on the home screen shows `0.1.1-up2026.10.295`.
 - The desktop app registers two deep-link schemes: `risutaniumlocal` and `risuailocal`. The second scheme stays so that the open-in-app links from upstream Realm still reach the app.
-- The in-app updater is off until the first release.
+- The in-app updater reads the fork's own GitHub releases. On desktop, the app asks `latest.json` once at start. It offers an update only when the published version is higher than the installed one and the update file carries a valid signature. On Android, the app reads `latest-android.json`, offers the update when its version code is higher, downloads and checks the APK, and hands it to the system installer. Android asks for the permission to install apps first. A dev build never checks. The authors traced this in the code and tested it with mocks and a rehearsal build with a throwaway key. The check against a real published release has not run yet, and nobody has installed a later build over 0.1.1 (open issues #2065 and #2064).
 - The CBS version tags report the version of this fork. `{{version}}` returns `0.1.1` and `{{majorversion}}` returns `0`. An upstream card that compares them with a 2026 version behaves differently.
 
 ## Where your API key goes
@@ -187,7 +187,7 @@ These are descriptive measurements on specific machines. They are not a promise 
 
 ### Android
 
-The fork has an Android build. A foreground service keeps work alive and shows a "Generating a reply..." notification with Stop. The app saves a reply that finishes while the app is hidden. Other apps can open cards, modules, presets, and `.bin` files in it. Only the own phone of the maintainer has a signed build. There is no public Android release.
+The fork has an Android build. A foreground service keeps work alive and shows a "Generating a reply..." notification with Stop. The app saves a reply that finishes while the app is hidden. Other apps can open cards, modules, presets, and `.bin` files in it. The signed APK of 0.1.1 is a download on the GitHub release page (`RisuTanium_0.1.1_android-universal.apk`). The release key is new. A build with the older key cannot be updated in place.
 
 On Android, an image in a chat that is larger than 64 MiB shows as a box with its name and size instead of the image. The app does not read the image, and it is not sent to the model. A notice names it when you send.
 
@@ -232,7 +232,7 @@ For details and routes, see [[Migrating from upstream]].
 | The settings pages Global Lorebook and Global Regex | The pages are retired. |
 | Picture-in-picture keep-alive | A stored `pip` setting reads as `off`. |
 | Static web build and browser storage (the OPFS storage switch, OPFS and IndexedDB) | Removed. A plain web host shows a refusal message and does not load. Use the desktop app, Android or the Node server. See Saving and storage. |
-| Desktop auto-updater | Off until the fork has its own releases. |
+| Desktop auto-updater | Reads `latest.json` of the fork's own GitHub releases and only accepts updates signed with the fork's update key. The fork has an Android update check of its own. See the list above. |
 
 ## Bugs fixed
 
