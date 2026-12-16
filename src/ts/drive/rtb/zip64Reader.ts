@@ -25,6 +25,8 @@
  */
 import { Inflate } from 'fflate'
 import { CRC32_INIT, crc32Final, crc32Update } from './crc32Running'
+import { MEASURE } from '../../process/memory/measureFlag'
+import { noteRtbCopyStage } from '../rtbCopyTimers'
 import { checkEntryPath } from './entryPath'
 import type { RangeSource } from './rangeSource'
 import { sniffRtb } from './sniff'
@@ -708,11 +710,31 @@ function sameName(index: ZipIndex, i: number, local: Uint8Array): boolean {
     return compareRaw(central, 0, central.length, local, 0, local.length) === 0
 }
 
+/** `source.read`, timed under `sourceRead` in a measurement build; a normal build calls `source.read` directly. */
+function timedRead(source: RangeSource, at: number, length: number): Promise<Uint8Array> {
+    if (!MEASURE) {
+        return source.read(at, length)
+    }
+    const started = performance.now()
+    return source.read(at, length).finally(() => noteRtbCopyStage('sourceRead', performance.now() - started))
+}
+
+/** `crc32Update`, timed under `crc` in a measurement build. */
+function timedCrc(crc: number, bytes: Uint8Array): number {
+    if (!MEASURE) {
+        return crc32Update(crc, bytes)
+    }
+    const started = performance.now()
+    const next = crc32Update(crc, bytes)
+    noteRtbCopyStage('crc', performance.now() - started)
+    return next
+}
+
 /** Reads the local header of entry `i` and checks its name and the exact extent. */
 async function readLocal(source: RangeSource, index: ZipIndex, i: number): Promise<LocalResult> {
     const entry = index.entry(i)
     const fail = (code: FindingCode, detail: string): LocalResult => ({ ok: false, finding: { code, name: entry.name, detail } })
-    const header = await source.read(entry.offset, LOCAL_FIXED)
+    const header = await timedRead(source, entry.offset, LOCAL_FIXED)
     const hv = viewOf(header)
     if (hv.getUint32(0, true) !== SIG_LOCAL) {
         return fail('local-header', 'the local header has no signature')
@@ -723,7 +745,7 @@ async function readLocal(source: RangeSource, index: ZipIndex, i: number): Promi
     if (dataStart > source.size) {
         return fail('local-header', 'the local header runs past the end of the file')
     }
-    const rest = await source.read(entry.offset + LOCAL_FIXED, nameLength + extraLength)
+    const rest = await timedRead(source, entry.offset + LOCAL_FIXED, nameLength + extraLength)
     if (!sameName(index, i, rest.subarray(0, nameLength))) {
         return fail('local-name', 'the local header name differs from the central record')
     }
@@ -794,8 +816,8 @@ export async function readEntry(source: RangeSource, index: ZipIndex, i: number,
             return fail('stored-size', 'a stored entry has different compressed and uncompressed sizes')
         }
         for (let at = local.dataStart; at < end; at += BODY_READ_BLOCK) {
-            const block = await source.read(at, Math.min(BODY_READ_BLOCK, end - at))
-            crc = crc32Update(crc, block)
+            const block = await timedRead(source, at, Math.min(BODY_READ_BLOCK, end - at))
+            crc = timedCrc(crc, block)
             produced += block.length
             await sink(block)
         }
@@ -819,7 +841,7 @@ export async function readEntry(source: RangeSource, index: ZipIndex, i: number,
             }
         })
         for (let at = local.dataStart; at < end && !overflow; ) {
-            const block = await source.read(at, Math.min(BODY_READ_BLOCK, end - at))
+            const block = await timedRead(source, at, Math.min(BODY_READ_BLOCK, end - at))
             for (let s = 0; s < block.length && !overflow; s += INFLATE_FEED) {
                 const slice = block.subarray(s, Math.min(s + INFLATE_FEED, block.length))
                 try {
@@ -831,7 +853,7 @@ export async function readEntry(source: RangeSource, index: ZipIndex, i: number,
                 const out = pending
                 pending = []
                 for (const part of out) {
-                    crc = crc32Update(crc, part)
+                    crc = timedCrc(crc, part)
                     await sink(part)
                 }
             }

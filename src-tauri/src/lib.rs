@@ -1076,6 +1076,10 @@ pub fn run() {
             #[cfg(feature = "measure")]
             native_measure::measure_put_reset,
             #[cfg(feature = "measure")]
+            native_measure::measure_asset_status,
+            #[cfg(feature = "measure")]
+            native_measure::measure_asset_reset,
+            #[cfg(feature = "measure")]
             native_measure::measure_put_step1,
             #[cfg(feature = "measure")]
             native_measure::measure_put_step2,
