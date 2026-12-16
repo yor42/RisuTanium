@@ -30,7 +30,8 @@ export const LLMFlags = {
     geminiThinkingNoMinimal: 26,
     claudeThinkingOnByDefault: 27,
     claudeThinkingAlwaysOn: 28,
-    claudeMidSystem: 1000
+    claudeMidSystem: 1000,
+    kimiK3PreservedThinking: 1001
 } as const;
 export type LLMFlags = (typeof LLMFlags)[keyof typeof LLMFlags];
 

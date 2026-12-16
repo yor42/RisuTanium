@@ -117,5 +117,6 @@
     {@render CustomFlagButton('claudeXHighEffort', 23)}
     {@render CustomFlagButton('deepSeekThinkingToggle', 24)}
     {@render CustomFlagButton('claudeMidSystem', 1000)}
+    {@render CustomFlagButton('kimiK3PreservedThinking', 1001)}
 </Accordion>
 {/if}
