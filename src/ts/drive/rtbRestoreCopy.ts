@@ -5,6 +5,7 @@ import type { BusyHandle } from '../process/memory/busyActions'
 import { InlayUnreadableError, inlayAttachmentLimit, withInlayLock, writeAppInlay, type InlayAsset } from '../process/files/inlayStore'
 import { inlayMetaKey } from '../process/files/inlayKeys'
 import { createYieldBudget, yieldToEventLoop, type YieldBudget } from '../storage/saveYield'
+import { MEASURE } from '../process/memory/measureFlag'
 import { isAppStorageFull } from '../storage/appStorageFull'
 import { getAppStore } from '../storage/store/appStore'
 import type { ByteStore, PieceWriter } from '../storage/store/contract'
@@ -21,6 +22,7 @@ import { decodeInlayMeta, type InlayPair } from './rtb/inlayEntries'
 import { RtbCouldNotReadError } from './rtb/rangeSource'
 import { RtbSealedAuthError } from './rtb/sealed/errors'
 import { readEntry, type ContainerFinding } from './rtb/zip64Reader'
+import { noteRtbCopyEntries, noteRtbCopyStage, resetRtbCopyTimersAndNative } from './rtbCopyTimers'
 import type { RestoreHold } from './rtbRestoreHold'
 import type { RestorePlan } from './rtbRestorePlan'
 
@@ -270,21 +272,30 @@ async function writeSmall(state: CopyState, i: number, key: string, name: string
     const size = plan.index.entry(i).uncompressedSize
     const data = new Uint8Array(size)
     let at = 0
+    const entryStarted = MEASURE ? performance.now() : 0
     try {
         const read = await readEntry(plan.source, plan.index, i, (chunk) => {
+            const sinkStarted = MEASURE ? performance.now() : 0
             if (at + chunk.length > size) {
                 throw new RangeError(`the entry ${name} delivered more than its ${size} bytes`)
             }
             data.set(chunk, at)
             at += chunk.length
             reading(state, at)
+            if (MEASURE) {
+                noteRtbCopyStage('sink', performance.now() - sinkStarted)
+            }
         })
+        if (MEASURE) {
+            noteRtbCopyStage('entry', performance.now() - entryStarted)
+        }
         if (read.ok === false) {
             return corruptEntry(read.finding)
         }
     } catch (error) {
         return classifyWriteError(state, error, name, false)
     }
+    const addStarted = MEASURE ? performance.now() : 0
     try {
         if (state.pipeline !== null) {
             await state.pipeline.add({ key, name, index: i, data })
@@ -294,6 +305,10 @@ async function writeSmall(state: CopyState, i: number, key: string, name: string
         state.submitted++
     } catch (error) {
         return classifyWriteError(state, error, name, true)
+    } finally {
+        if (MEASURE) {
+            noteRtbCopyStage('addWait', performance.now() - addStarted)
+        }
     }
     return null
 }
@@ -334,6 +349,9 @@ async function copyAssets(state: CopyState): Promise<Halt | null> {
     const smallLimit = pipeline?.batchBytes ?? deps.chunkMax
     const budget = deps.yieldBudget()
     let halt: Halt | null = null
+    if (MEASURE) {
+        resetRtbCopyTimersAndNative()
+    }
     try {
         for (let n = 0; n < plan.assets.copy.length && halt === null; n++) {
             if (pipeline?.failure) {
@@ -355,7 +373,12 @@ async function copyAssets(state: CopyState): Promise<Halt | null> {
                     : await writeLarge(state, i, key, name)
             }
             progress(state, entry.uncompressedSize)
+            const yieldStarted = MEASURE ? performance.now() : 0
             await budget.maybeYield()
+            if (MEASURE) {
+                noteRtbCopyStage('yield', performance.now() - yieldStarted)
+                noteRtbCopyEntries(n + 1)
+            }
         }
     } finally {
         // Every way out waits for the batches in flight, so no message shows over a write still running.

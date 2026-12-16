@@ -1,3 +1,5 @@
+import { MEASURE } from '../process/memory/measureFlag'
+import { noteRtbCopyStage } from './rtbCopyTimers'
 import { isAssetBatchNotRawError, type AssetPutEntry, type AssetPutResult, type AssetReadResult, type SizedAssetKey } from '../storage/tauriAssetBatch'
 import { StoreInvalidKeyError } from '../storage/store/errors'
 import { CHUNK_MAX, type ChunkedWriter } from '../storage/tauriByteTransport'
@@ -503,7 +505,11 @@ export class RestoreAssetPipeline {
         }
         while (!this.halted && this.flights.size > 0
                 && (this.flights.size >= this.limits.maxFlights || this.flightBytes + this.assemblingBytes > this.limits.budgetBytes)) {
+            const waitStarted = MEASURE ? performance.now() : 0
             await this.anyFlightSettled()
+            if (MEASURE) {
+                noteRtbCopyStage('flightWait', performance.now() - waitStarted)
+            }
         }
         if (this.halted) {
             return
@@ -534,8 +540,12 @@ export class RestoreAssetPipeline {
             if (this.perEntry) {
                 results = await this.writeEach(entries)
             } else {
+                const callStarted = MEASURE ? performance.now() : 0
                 try {
                     results = await this.deps.writeBatch(entries)
+                    if (MEASURE) {
+                        noteRtbCopyStage('batchCall', performance.now() - callStarted)
+                    }
                 } catch (error) {
                     if (!isAssetBatchNotRawError(error)) {
                         throw error

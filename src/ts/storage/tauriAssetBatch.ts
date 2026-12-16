@@ -1,4 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
+import { MEASURE } from '../process/memory/measureFlag'
+import { noteRtbCopyStage } from '../drive/rtbCopyTimers'
 import { isTauri } from '../platform'
 import { bridgeReplyBytes, bytesToBase64, transportKind } from './tauriByteTransport'
 import { binaryCandidate } from '../android/stageWriter'
@@ -215,7 +217,7 @@ export function parsePutResults(value: unknown, expected: number): AssetPutResul
 export async function writeAssetBatch(entries: readonly AssetPutEntry[], maxEntryBytes?: number): Promise<AssetPutResult[]> {
     const body = encodePutFrames(entries, maxEntryBytes)
     try {
-        return parsePutResults(await invoke<unknown>('put_assets_batch', body), entries.length)
+        return parsePutResults(await timedBridge(() => invoke<unknown>('put_assets_batch', body)), entries.length)
     } catch (error) {
         return rethrowCommandError(error)
     }
@@ -235,13 +237,22 @@ export async function writeAssetBatchB64(entries: readonly AssetPutEntry[], maxE
         throw new RangeError(`an asset batch body of ${frames.length} bytes is above the ${B64_BATCH_BODY_MAX_BYTES} the command accepts`)
     }
     if (transportKind() === 'android' && binaryCandidate(frames.length)) {
-        return commitStagedBatch(frames, {
+        return timedBridge(() => commitStagedBatch(frames, {
             command: 'stage_commit_assets_batch',
             sendB64: () => sendB64(frames, entries.length),
             parse: (value) => parsePutResults(value, entries.length),
-        })
+        }))
     }
-    return sendB64(frames, entries.length)
+    return timedBridge(() => sendB64(frames, entries.length))
+}
+
+/** Runs one put call and, in a measurement build, times it under `invoke`; a normal build runs `call` and nothing else. */
+function timedBridge<T>(call: () => Promise<T>): Promise<T> {
+    if (!MEASURE) {
+        return call()
+    }
+    const started = performance.now()
+    return call().finally(() => noteRtbCopyStage('invoke', performance.now() - started))
 }
 
 /** The base64 call. It sends `frames` only, never the stage frame, which carries a header. */

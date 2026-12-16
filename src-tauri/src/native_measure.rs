@@ -60,6 +60,7 @@ mod off {
 #[cfg(feature = "measure")]
 mod on {
     use super::{Stage, Value};
+    use crate::asset_batch::{put_batch_with, Outcome};
     use crate::durable_write::{is_temp_name, FileOps, FsCommitFd, RealOps};
     use crate::native_import::ImportOps;
     use crate::store2_put_batch::UnitOutcome;
@@ -453,6 +454,83 @@ mod on {
 
     pub(crate) fn put_write(base: &Path, key: &str, bytes: &[u8]) -> Result<bool, String> {
         put_write_into(&PUT_TIMING, base, key, bytes)
+    }
+
+    /// Timing of the `.rtb` restore's asset batches (`put_assets_batch`), apart from the
+    /// import copy's `TIMING` and the store2 `PUT_TIMING`. `files` counts the entries a
+    /// batch wrote; the per-step stages are summed over all workers, so their total can
+    /// exceed the wall time.
+    static ASSET_TIMING: Timing = Timing::new(WINDOW);
+    /// Wall time of one `put_assets_batch` routine call (the parse and every worker), one entry per batch.
+    static ASSET_BATCH: Cell3 = Cell3::new();
+
+    /// `RealOps` with the steps an asset batch performs timed into `ASSET_TIMING`: the
+    /// open, the write and the flush of `create_synced` (repeated one by one so they are
+    /// timed apart), the rename and the directory flush. Every other step delegates to
+    /// `RealOps` unchanged, so a batch behaves exactly as it does without timing. It is
+    /// `Sync` because the batch runs its workers on it.
+    pub(crate) struct AssetOps;
+
+    impl FileOps for AssetOps {
+        fn create_synced(&self, temp: &Path, bytes: &[u8]) -> io::Result<()> {
+            let mut file = time_asset(Stage::Create, || OpenOptions::new().write(true).create_new(true).open(temp))?;
+            time_asset(Stage::Write, || file.write_all(bytes))?;
+            time_asset(Stage::Sync, || file.sync_all())
+        }
+        fn create_empty(&self, temp: &Path) -> io::Result<()> {
+            RealOps.create_empty(temp)
+        }
+        fn append(&self, temp: &Path, offset: u64, bytes: &[u8]) -> io::Result<()> {
+            RealOps.append(temp, offset, bytes)
+        }
+        fn sync_file(&self, path: &Path) -> io::Result<()> {
+            RealOps.sync_file(path)
+        }
+        fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+            time_asset(Stage::Rename, || RealOps.rename(from, to))
+        }
+        fn sync_dir(&self, dir: &Path) -> io::Result<()> {
+            time_asset(Stage::DirSync, || RealOps.sync_dir(dir))
+        }
+        fn remove(&self, path: &Path) -> io::Result<()> {
+            RealOps.remove(path)
+        }
+        fn sleep_ms(&self, ms: u64) {
+            RealOps.sleep_ms(ms)
+        }
+        fn temp_name(&self) -> String {
+            RealOps.temp_name()
+        }
+    }
+
+    fn time_asset<T>(stage: Stage, run: impl FnOnce() -> T) -> T {
+        let started = Instant::now();
+        let out = run();
+        ASSET_TIMING.record(stage, started.elapsed().as_nanos() as u64);
+        out
+    }
+
+    /// `asset_batch::put_batch_with` on `AssetOps`, with the call's wall time recorded.
+    pub(crate) fn put_assets_batch_timed(base: &Path, body: &[u8], workers: usize) -> Result<Vec<Outcome>, String> {
+        let started = Instant::now();
+        let result = put_batch_with(&AssetOps, base, body, workers);
+        ASSET_BATCH.add(started.elapsed().as_nanos() as u64);
+        result
+    }
+
+    pub(crate) fn asset_reset() {
+        ASSET_TIMING.reset();
+        ASSET_BATCH.clear();
+    }
+
+    pub(crate) fn asset_status() -> Value {
+        let mut status = ASSET_TIMING.status();
+        status["batch"] = json!({
+            "n": ASSET_BATCH.count.load(Ordering::Relaxed),
+            "us": micros(ASSET_BATCH.ns.load(Ordering::Relaxed)),
+            "maxUs": micros(ASSET_BATCH.max.load(Ordering::Relaxed)),
+        });
+        status
     }
 
     /// Call rows the status keeps.
@@ -1156,6 +1234,37 @@ mod on {
         }
 
         #[test]
+        fn a_timed_asset_batch_writes_the_same_files_and_counts_each_step() {
+            let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+            let dir = std::env::temp_dir().join(format!("risu-measure-{}", uuid::Uuid::new_v4().simple()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let mut body = Vec::new();
+            for (key, data) in [("assets/ab/one", &b"first"[..]), ("assets/ab/two", &b"second"[..])] {
+                body.extend_from_slice(&(key.len() as u32).to_le_bytes());
+                body.extend_from_slice(key.as_bytes());
+                body.extend_from_slice(&(data.len() as u32).to_le_bytes());
+                body.extend_from_slice(data);
+            }
+            asset_reset();
+            let outcomes = put_assets_batch_timed(&dir, &body, 2).unwrap();
+            assert_eq!(outcomes.len(), 2);
+            assert_eq!(std::fs::read(dir.join("assets").join("ab").join("one")).unwrap(), b"first");
+            assert_eq!(std::fs::read(dir.join("assets").join("ab").join("two")).unwrap(), b"second");
+            assert!(temp_names_in(&dir.join("assets").join("ab")).is_empty());
+            let status = asset_status();
+            for stage in ["create", "write", "sync", "rename"] {
+                assert_eq!(status["totals"][stage]["n"], 2, "stage {}", stage);
+            }
+            assert!(status["totals"]["dirSync"]["n"].as_u64().unwrap() >= 1);
+            assert_eq!(status["batch"]["n"], 1);
+            asset_reset();
+            let cleared = asset_status();
+            assert_eq!(cleared["totals"]["rename"]["n"], 0);
+            assert_eq!(cleared["batch"]["n"], 0);
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+
+        #[test]
         fn a_timed_single_chunk_put_writes_the_same_bytes_and_flush_status_and_times_the_decode() {
             use base64::{engine::general_purpose, Engine as _};
             let dir = std::env::temp_dir().join(format!("risu-measure-{}", uuid::Uuid::new_v4().simple()));
@@ -1377,6 +1486,21 @@ pub async fn measure_put_status() -> Value {
 #[tauri::command]
 pub async fn measure_put_reset() {
     put_reset()
+}
+
+/// The `.rtb` restore's asset batch timing (create, write, sync, rename, dirSync and the
+/// batch wall) since the last reset. Registered only in a measurement build.
+#[cfg(feature = "measure")]
+#[tauri::command]
+pub async fn measure_asset_status() -> Value {
+    asset_status()
+}
+
+/// Clears the asset batch timing.
+#[cfg(feature = "measure")]
+#[tauri::command]
+pub async fn measure_asset_reset() {
+    asset_reset()
 }
 
 /// The memory stage's pending entry and byte counts. An error means the stage

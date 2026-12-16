@@ -537,6 +537,10 @@ pub fn put_batch_with<O: FileOps + Sync>(
 }
 
 pub fn put_assets_batch(base: &Path, body: &[u8]) -> Result<Value, String> {
+    // A measurement build runs the same routine on operations that time each step.
+    #[cfg(feature = "measure")]
+    let outcomes = crate::native_measure::put_assets_batch_timed(base, body, MAX_WORKERS)?;
+    #[cfg(not(feature = "measure"))]
     let outcomes = put_batch_with(&RealOps, base, body, MAX_WORKERS)?;
     Ok(Value::Array(outcomes.iter().map(Outcome::to_json).collect()))
 }
