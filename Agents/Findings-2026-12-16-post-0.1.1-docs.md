@@ -18,7 +18,7 @@ CI skips `docs/**` (except `docs/design/**`) and `Agents/**`. No CI-covered file
 
 ## Wiki gap list (no new page written here)
 
-`docs/wiki` has no page for: encrypted `.rtb` backups (the string `.rtb` appears only in `Changes-from-upstream.md`), the Utility workspace and Hybrid folder tools (`Hybrid` appears nowhere; `Utility` matches four other pages by word only, not checked for relevance), Studio (matches in CBS pages and Theme-Packs are not the fork's Studio feature, unchecked), and Iris (no match). Also the module and plugin management and module-manager import work (#1682) has no wiki text. `wiki-sync` mirrors `docs/wiki` after merge.
+`docs/wiki` has no dedicated page for: encrypted `.rtb` backups (the string `.rtb` appears only in `Changes-from-upstream.md`), Hybrid folder tools (`Hybrid` appears nowhere) and Iris (no match). Utility mode has only a bullet in `Changes-from-upstream.md` (line 200) and no page of its own, and Studio has only the `Studio (preview)` toggle row in `Theme-Packs.md` and no page of its own (the CBS-page matches for Studio were not checked and may be unrelated). Also the module and plugin management and module-manager import work (#1682) has no wiki text. `wiki-sync` mirrors `docs/wiki` after merge.
 
 ## Could not trace
 
