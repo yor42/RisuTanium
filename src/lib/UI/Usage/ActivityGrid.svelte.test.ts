@@ -240,6 +240,40 @@ describe('how the compact grid measures its width', () => {
         expect(columns(root)).toBe(7)
     })
 
+    test('past a year of weeks the cells grow square to span the width, up to a ceiling, and the weekday rows follow', () => {
+        vi.stubGlobal('ResizeObserver', FakeObserver)
+        setStatics({})
+        const root = render('compact')
+        const plot = root.querySelector<HTMLElement>('.plot')!
+        const weekdays = root.querySelector<HTMLElement>('.weekdays')!
+
+        widthOf.value = 30 + 600
+        observers[0].callback()
+        flushSync()
+        expect(plot.style.getPropertyValue('--activity-cell')).toBe('11px')
+        expect(columns(root)).toBe(43)
+
+        widthOf.value = 30 + 1200
+        observers[0].callback()
+        flushSync()
+        expect(columns(root)).toBe(53)
+        expect(plot.style.getPropertyValue('--activity-cell')).toBe('19px')
+        expect(weekdays.style.getPropertyValue('--activity-cell')).toBe('19px')
+
+        widthOf.value = 30 + 4000
+        observers[0].callback()
+        flushSync()
+        expect(plot.style.getPropertyValue('--activity-cell')).toBe('28px')
+    })
+
+    test('the full grid keeps the base cell at any width', () => {
+        vi.stubGlobal('ResizeObserver', FakeObserver)
+        setStatics({})
+        widthOf.value = 4000
+        const root = render('full')
+        expect(root.querySelector<HTMLElement>('.plot')!.style.getPropertyValue('--activity-cell')).toBe('11px')
+    })
+
     test('the full grid creates no observer', () => {
         vi.stubGlobal('ResizeObserver', FakeObserver)
         setStatics({})

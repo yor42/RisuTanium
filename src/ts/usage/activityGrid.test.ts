@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { ACTIVITY_MAX_WEEKS, buildActivityGrid, levelsByRank, weeksThatFit } from './activityGrid'
+import { ACTIVITY_MAX_WEEKS, buildActivityGrid, cellSizeFor, levelsByRank, weeksThatFit } from './activityGrid'
 
 /** A statics object holding `tokens` input tokens under the chat purpose on each given day. */
 function staticsWith(days: Record<string, number>): Record<string, number> {
@@ -96,5 +96,27 @@ describe('weeksThatFit', () => {
         expect(weeksThatFit(5, 11, 3)).toBe(1)
         expect(weeksThatFit(5000, 11, 3)).toBe(ACTIVITY_MAX_WEEKS)
         expect(weeksThatFit(0, 11, 3)).toBe(ACTIVITY_MAX_WEEKS)
+    })
+})
+
+describe('cellSizeFor', () => {
+    test('keeps the base size until a year of weeks fits, then grows to span the width, up to the ceiling', () => {
+        expect(cellSizeFor(739, 11, 3, 22)).toBe(11)
+        expect(cellSizeFor(500, 11, 3, 22)).toBe(11)
+        expect(cellSizeFor(1000, 11, 3, 22)).toBe(15)
+        expect(cellSizeFor(1400, 11, 3, 22)).toBe(22)
+        expect(cellSizeFor(5000, 11, 3, 22)).toBe(22)
+    })
+
+    test('an unmeasured width keeps the base size', () => {
+        expect(cellSizeFor(0, 11, 3, 22)).toBe(11)
+        expect(cellSizeFor(Number.NaN, 11, 3, 22)).toBe(11)
+    })
+
+    test('the grown grid never exceeds the width', () => {
+        for (let width = 740; width < 1500; width += 37) {
+            const cell = cellSizeFor(width, 11, 3, 22)
+            expect(ACTIVITY_MAX_WEEKS * (cell + 3) - 3).toBeLessThanOrEqual(width)
+        }
     })
 })
