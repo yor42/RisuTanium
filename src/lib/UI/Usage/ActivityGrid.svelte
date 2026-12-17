@@ -3,7 +3,7 @@
     import { language } from 'src/lang'
     import { DBState } from 'src/ts/stores.svelte'
     import { appDateFormat, appIntlTag } from 'src/ts/appIntl.svelte'
-    import { activityDayDate, ACTIVITY_MAX_WEEKS, buildActivityGrid, weeksThatFit } from 'src/ts/usage/activityGrid'
+    import { activityDayDate, ACTIVITY_MAX_WEEKS, buildActivityGrid, cellSizeFor, weeksThatFit } from 'src/ts/usage/activityGrid'
 
     interface Props {
         /** `compact` fits as many whole recent weeks as the width allows; `full` always draws a year and scrolls sideways. */
@@ -14,6 +14,8 @@
 
     const CELL = 11
     const GAP = 3
+    // The ceiling the cells grow to once a year of weeks fits with room to spare, so a very wide window keeps a modest height.
+    const MAX_CELL = 28
     // The weekday label column, in the same units as the cells.
     const GUTTER = 30
     // Columns drawn before the width is measured.
@@ -28,7 +30,10 @@
     let width = $state(0)
     let host: HTMLElement | null = $state(null)
 
-    const weekCount = $derived(variant === 'full' ? ACTIVITY_MAX_WEEKS : (width > 0 ? weeksThatFit(width - GUTTER, CELL, GAP) : UNMEASURED_WEEKS))
+    const availableWidth = $derived(width - GUTTER)
+    const weekCount = $derived(variant === 'full' ? ACTIVITY_MAX_WEEKS : (width > 0 ? weeksThatFit(availableWidth, CELL, GAP) : UNMEASURED_WEEKS))
+    // Past the width where a year of weeks fits at CELL, the cells grow square so the grid spans the host.
+    const cell = $derived(variant === 'full' || width <= 0 ? CELL : cellSizeFor(availableWidth, CELL, GAP, MAX_CELL))
     const model = $derived.by(() => {
         void refresh
         const source = staticsRef
@@ -134,7 +139,7 @@
 
 <div bind:this={host} class="activity" data-variant={variant}>
     <div class="body">
-        <div class="weekdays" aria-hidden="true" style:--activity-cell="{CELL}px" style:--activity-gap="{GAP}px" style:--activity-gutter="{GUTTER}px">
+        <div class="weekdays" aria-hidden="true" style:--activity-cell="{cell}px" style:--activity-gap="{GAP}px" style:--activity-gutter="{GUTTER}px">
             <span class="month-spacer"></span>
             {#each { length: 7 } as _, row (row)}
                 <span class="weekday">{weekdayLabel(row)}</span>
@@ -145,7 +150,7 @@
                 class="plot"
                 role="img"
                 aria-label={summary}
-                style:--activity-cell="{CELL}px"
+                style:--activity-cell="{cell}px"
                 style:--activity-gap="{GAP}px"
                 style:--activity-weeks={model.weeks.length}
                 onpointerdown={pick}

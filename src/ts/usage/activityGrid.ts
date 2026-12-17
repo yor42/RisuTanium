@@ -117,6 +117,18 @@ export function weeksThatFit(width: number, cell: number, gap: number): number {
     return Math.min(ACTIVITY_MAX_WEEKS, Math.max(1, Math.floor((width + gap) / (cell + gap))))
 }
 
+/**
+ * The cell side that makes a full year of weeks span `width` pixels, whole pixels between `base` and `max`. Narrower widths,
+ * where fewer than a year of weeks fit at `base`, keep `base`; an unmeasured width keeps it too.
+ */
+export function cellSizeFor(width: number, base: number, gap: number, max: number): number {
+    if (!Number.isFinite(width) || width <= 0) {
+        return base
+    }
+    const fitted = Math.floor((width + gap) / ACTIVITY_MAX_WEEKS - gap)
+    return Math.min(max, Math.max(base, fitted))
+}
+
 /** `date` of a local `YYYY-MM-DD`, for the formatters. */
 export function activityDayDate(day: string): Date {
     return parseDay(day)
