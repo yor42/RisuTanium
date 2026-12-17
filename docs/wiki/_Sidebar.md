@@ -30,6 +30,12 @@
 - [[Additional Character Screen]]
 - [[TTS]]
 
+**Modes and assistants**
+- [[Utility mode|Utility Mode]]
+- [[Hybrid folder tools|Hybrid Folder Tools]]
+- [[Iris]]
+- [[Studio]]
+
 **Tools**
 - [[Playground]]
 
@@ -56,5 +62,6 @@
   - [[Settings Accessibility]]
   - [[Settings Plugins]]
   - [[Settings Backup and Files]]
+  - [[Backups in the .rtb format|Encrypted Backups rtb]]
   - [[Settings Hotkeys]]
   - [[Settings Advanced]]

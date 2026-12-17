@@ -2,6 +2,8 @@
 
 This page belongs to [[Settings]]. To open it, go to **Settings → Backup & Files**.
 
+The `.rtb` backup format (also with an optional password) is described on [[Backups in the .rtb format|Encrypted Backups rtb]]. This page does not cover it.
+
 Fork difference: Upstream calls this tab "Account & Files". It has a Risu Account section with sign-in, an account-sync toggle, and a logout. This fork has no account sign-in and no account sync. So that section is gone. To move data from an upstream install, see [[Migrating from upstream]].
 
 ## Controls, in order

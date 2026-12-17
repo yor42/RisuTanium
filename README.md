@@ -13,7 +13,7 @@ RisuTanium (also written Risutanium, Risu-Tan or RT) is a fork of [RisuAI](https
 
 The original mission was modest: stop losing data, make storage less fragile, and improve a few things along the way. Keeping upstream characters, modules, presets, `.bin` backups and plugins compatible remains a priority. The mission, meanwhile, has developed a worrying number of sub-missions.
 
-> **Status: experimental. No public releases yet.** There is nothing to download. You can build from source or with Docker, but expect unfinished edges and keep a `.bin` backup of anything you care about. Especially anything you *really* care about. This is not a promise of safety just because the project is about safety.
+> **Status: experimental, but there is now something to download.** 0.1.1 was the first public release; 0.1.2 is the latest. Expect unfinished edges, and keep a `.bin` or `.rtb` backup of anything you care about. Especially anything you *really* care about. This is not a promise of safety just because the project is about safety. See [Get it](#get-it).
 
 ## How did we get here?
 
@@ -54,6 +54,34 @@ The existing engine already does quite a lot. This list is about the present Ris
 
 The list of differences grew long, so it now lives on its own wiki page: [What changed from upstream RisuAI](docs/wiki/Changes-from-upstream.md). To move your data, start with [Migrating from upstream](docs/wiki/Migrating-from-upstream.md).
 
+## Get it
+
+The [releases page](https://github.com/yor42/RisuTanium/releases) has every build. 0.1.1 was the first public release. 0.1.2 is the latest; it is a version bump with no app changes since 0.1.1, made to test the in-app update. The version is part of each file name. These are the files you want:
+
+| File | What it is |
+|---|---|
+| `RisuTanium_<version>_android-universal.apk` | Android, one APK for every phone CPU. |
+| `RisuTanium_<version>_x64-setup.exe`, `RisuTanium_<version>_arm64-setup.exe` | Windows installer for Intel/AMD and for Arm. |
+| `RisuTanium_<version>_x64.dmg`, `RisuTanium_<version>_aarch64.dmg` | macOS for Intel and for Apple silicon. |
+| `.AppImage` (`amd64`, `aarch64`), `.deb` (`amd64`, `arm64`), `.rpm` (`x86_64`, `aarch64`) | Linux. Pick the file for your architecture. |
+
+The other files are not for you to open. The `.sig` files, `latest.json`, `latest-android.json` and the macOS `.app.tar.gz` files are what the in-app updater reads (the `.app.tar.gz` role is inferred from the updater setup, not checked), and the `Cargo.lock-*` files are the dependency lock files each build used.
+
+**Back up first.** Make a backup with Settings, Backup & Files before you install a build. See [Backups in the .rtb format](docs/wiki/Encrypted-Backups-rtb.md) for the new format, and [Migrating from upstream](docs/wiki/Migrating-from-upstream.md) if your data is in RisuAI.
+
+- **Android.** Install the APK; Android may ask you to allow installs from your browser or file manager. From 0.1.1 on, every build is signed with the same key, so a newer build installs over an older one and keeps your data. The build of the earlier, unreleased phone MVP used another key and cannot be updated in place. If you have it, make a backup, uninstall it, install 0.1.1 or newer and restore the backup.
+- **Windows.** The installer is not signed, so SmartScreen warns about an unknown publisher. Choose "More info", then "Run anyway".
+- **macOS.** The app is not signed or notarised. Right-click the app, choose Open, and confirm.
+- **Linux, macOS and Arm.** The Linux packages and the macOS and Arm builds were built, but the 0.1.1 release notes say they were not run on real hardware. Expect surprises and tell us about them.
+- **Updates.** The desktop app checks for a newer signed release once at start and offers it. The Android app has an update check too. Both were traced in the code and rehearsed, but the Android update has not been run against a real release yet (#2065 is still open).
+- **Docker.** The image is `ghcr.io/yor42/risutanium`, for `linux/amd64` and `linux/arm64`. The tags are `latest` and one per release, for example `v0.1.2`. To start it by hand (this command is derived from the `Dockerfile` and `docker-compose.yml`; nobody ran it for this README):
+
+  ```
+  docker run -d --name risutanium -p 6001:6001 -v risutanium-save:/app/save ghcr.io/yor42/risutanium:latest
+  ```
+
+  Then open `http://localhost:6001`. The [Known problem with the Node server](#known-problem-with-the-node-server) applies, so use `localhost`.
+
 ## Development process
 
 This project is developed with extensive AI assistance and two poor Galaxy Note 9s with cracked screens, because apparently ADB doesn't care about broken glass.
@@ -70,11 +98,11 @@ Approval is not a guarantee that a feature has been tested. That's why this READ
 
 **Backups contain things that matter.** Your `.bin` archives may include chats, assets, and sensitive credentials such as API keys. The current upstream-compatible `.bin` format should **not** be treated as a secure encrypted vault. Protect copies of it accordingly.
 
-**Encrypted backups (planned, not shipped):** A separate RisuTanium-specific backup format is being designed around AES-256-GCM and password-based key derivation, with salts, nonces and authenticated data handling. Because the government uses strong cryptography to protect classified material, and apparently your fanfiction deserves a fighting chance too. The actual security guarantees depend on the implementation and testing, not on the number 256.
+**Encrypted backups (`.rtb`, shipped in 0.1.1):** The RisuTanium-specific backup format can be sealed with a password. The password choice is in the new Settings screen ("New Settings screen (preview)", off by default); the classic Backup & Files page makes a `.rtb` without a password. The writer uses AES-256-GCM, and the key comes from your password through Argon2id. Only RisuTanium can restore a `.rtb`. See [Backups in the .rtb format](docs/wiki/Encrypted-Backups-rtb.md). Because the government uses strong cryptography to protect classified material, and apparently your fanfiction deserves a fighting chance too. The actual security guarantees depend on the implementation and testing, not on the number 256.
 
-**Lost your future encrypted-backup password?** Congratulations. The encryption is working exactly as intended. Your data is now safe from unauthorized access, including yours.
+**Lost your encrypted-backup password?** Congratulations. The encryption is working exactly as intended. Your data is now safe from unauthorized access, including yours.
 
-The intended design has no password recovery, master key or maintainer backdoor. Use a password manager. Preferably a good one. These statements describe the planned format, **not** a current feature.
+The format has no password recovery, master key or maintainer backdoor. Use a password manager. Preferably a good one. The actual security guarantees still depend on the implementation and testing, which is why the wiki page says what was and was not checked.
 
 **Third-party AI providers are a different privacy boundary.** Backup encryption does not encrypt prompts sent to your chosen provider. Providers may process or retain submissions under their own policies, including for safety investigations. RisuTanium cannot promise what another service does with what you send it. Read the provider's terms and privacy policy before submitting anything you would rather not explain to another human being.
 
@@ -82,7 +110,7 @@ The project aims to avoid application telemetry; this is not a promise about you
 
 **Your dignity:** Best effort. No warranty expressed or implied.
 
-**Actually serious warning:** Exposed API keys can cost real money. and by money, I mean a LOT of money. Keep backups private, rotate any credentials you think were exposed, and do not treat encryption plans as protection already in place.
+**Actually serious warning:** Exposed API keys can cost real money. and by money, I mean a LOT of money. Keep backups private, rotate any credentials you think were exposed, and remember that a `.bin` backup is not encrypted at all.
 
 ## Documentation
 
@@ -91,7 +119,7 @@ The project aims to avoid application telemetry; this is not a promise about you
 
 ## Building from source
 
-There is no download yet, so you're joining the construction crew. Hard hats are metaphorical; backups are not. last sentence is not part of the joke.
+If you would rather not wait for a download, or the download does not fit, you're joining the construction crew. (There is a [Get it](#get-it) section for people with better things to do.) Hard hats are metaphorical; backups are not. last sentence is not part of the joke.
 
 You need these tools:
 
@@ -166,7 +194,7 @@ localhost works. The authors did not test HTTPS. The asset-by-URL route of the s
 
 Containers are convenient. They do not exempt you from the backup warnings above.
 
-This fork builds from source with Docker. It uses its own project, container and volume names: `risutanium` and `risutanium-save`. It does not touch a Docker install of upstream. To bring your data over, make a `.bin` backup on upstream and load it here. See [Migrating from upstream](docs/wiki/Migrating-from-upstream.md).
+You can also build this fork from source with Docker; the prebuilt image is in [Get it](#get-it). The build uses its own project, container and volume names: `risutanium` and `risutanium-save`. It does not touch a Docker install of upstream. To bring your data over, make a `.bin` backup on upstream and load it here. See [Migrating from upstream](docs/wiki/Migrating-from-upstream.md).
 
 1. Clone this repository.
 2. From the root of the repository, build and start the container:
@@ -205,7 +233,7 @@ You can also put `VITE_RISU_LEGAL_CONFIGURED=` in your own `.env` file next to `
 
 **Why not just submit a PR upstream?** The changes grew large, intrusive, and heavily AI-assisted. Upstream already has a significant review and maintenance burden, and it has restrictions on large AI-written contributions. Maintaining a separate fork seemed the less inconsiderate option.
 
-**Is this production-ready?** There are no releases yet. That is the shortest answer in this README.
+**Is this production-ready?** No. There are releases now, but the shortest answer in this README is still no.
 
 **Why does the roadmap have so many review gates?** Data-loss bugs have an unfortunate habit of surviving confidence. The gates are there to catch mistakes; they cannot prove there are none.
 
