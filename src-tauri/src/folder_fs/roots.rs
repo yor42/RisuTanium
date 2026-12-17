@@ -23,8 +23,8 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{self, Write};
-#[cfg(windows)]
+use std::io;
+#[cfg(all(test, windows))]
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -32,20 +32,19 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 
 use super::floor;
+#[cfg(windows)]
+use super::held_file::{open_or_create_held, Held};
+use super::held_file::{write_durable, TempNames};
 use super::walk::{starts_with_components, Session};
 use super::{Code, FResult, FolderFs, Kind};
-use crate::durable_write::{rename_open_with_retry, FileOps, RealOps};
+use crate::durable_write::{FileOps, RealOps};
 
 pub(crate) const ROOTS_FILE_NAME: &str = ".folder-roots.json";
 pub(crate) const ROOTS_TEMP_PREFIX: &str = ".folder-roots-";
-const ROOTS_TEMP_SUFFIX: &str = ".tmp";
+const ROOTS_TEMPS: TempNames = TempNames::new(ROOTS_TEMP_PREFIX);
 /// The bytes of a file with no roots, written when the file is missing at start.
 #[cfg(windows)]
 const EMPTY_V1: &[u8] = br#"{"v":1,"roots":[]}"#;
-/// Waits before each retry of a start-up open that meets a sharing violation, as
-/// the rename retries (a restart child overlapping its parent).
-#[cfg(windows)]
-const OPEN_RETRY_DELAYS_MS: [u64; 4] = [50, 100, 200, 400];
 
 /// The managed state. On Windows the hold plugin fills it at build; elsewhere it is
 /// `None` until the first folder command loads the file.
@@ -61,20 +60,15 @@ pub(crate) fn roots_file_path(app_local_data_dir: &Path) -> PathBuf {
 
 /// `.folder-roots-` plus 16 lowercase hex digits plus `.tmp`, as `RealOps::temp_name`
 /// builds its name. The store's sweeps never match it.
+#[cfg_attr(not(test), allow(dead_code))] // the tests build and match roots temp names
 pub(crate) fn roots_temp_name() -> String {
-    let id = uuid::Uuid::new_v4().simple().to_string();
-    format!("{}{}{}", ROOTS_TEMP_PREFIX, &id[..16], ROOTS_TEMP_SUFFIX)
+    ROOTS_TEMPS.name()
 }
 
 /// Exactly the names `roots_temp_name` builds, mirroring `is_temp_name`.
+#[cfg_attr(not(test), allow(dead_code))] // the tests build and match roots temp names
 pub(crate) fn is_roots_temp_name(name: &str) -> bool {
-    let Some(rest) = name.strip_prefix(ROOTS_TEMP_PREFIX) else {
-        return false;
-    };
-    let Some(hex) = rest.strip_suffix(ROOTS_TEMP_SUFFIX) else {
-        return false;
-    };
-    hex.len() == 16 && hex.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    ROOTS_TEMPS.matches(name)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,43 +145,24 @@ impl FolderRoots {
     #[cfg(windows)]
     fn open_held<O: FileOps>(path: &Path, ops: &O) -> FolderRoots {
         let mut state = FolderRoots::bare(path, FileState::NotHeld);
-        let mut attempt = 0;
-        loop {
-            match open_roots_hold(path) {
-                Ok(mut file) => {
-                    let mut bytes = Vec::new();
-                    let read = file.seek(SeekFrom::Start(0)).and_then(|_| file.read_to_end(&mut bytes));
-                    match read.ok().and_then(|_| parse(&bytes)) {
-                        Some(roots) => {
-                            state.roots = roots;
-                            state.file = FileState::Loaded;
-                        }
-                        None => state.file = FileState::Unreadable,
+        match open_or_create_held(path, ROOTS_TEMPS, EMPTY_V1, "roots", ops) {
+            Held::Opened { file, bytes } => {
+                match bytes.ok().and_then(|bytes| parse(&bytes)) {
+                    Some(roots) => {
+                        state.roots = roots;
+                        state.file = FileState::Loaded;
                     }
-                    state.held = Some(file);
-                    return state;
+                    None => state.file = FileState::Unreadable,
                 }
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                    let mut held = None;
-                    match write_roots_durable(ops, path, EMPTY_V1, &mut held) {
-                        Ok(_) => {
-                            state.file = FileState::Loaded;
-                            state.held = held;
-                        }
-                        Err(error) => eprintln!("the roots file could not be created at {}: {}", path.display(), error),
-                    }
-                    return state;
-                }
-                Err(error) if error.raw_os_error() == Some(32) && attempt < OPEN_RETRY_DELAYS_MS.len() => {
-                    ops.sleep_ms(OPEN_RETRY_DELAYS_MS[attempt]);
-                    attempt += 1;
-                }
-                Err(error) => {
-                    eprintln!("the roots file could not be held at {}: {}", path.display(), error);
-                    return state;
-                }
+                state.held = Some(file);
             }
+            Held::Created(held) => {
+                state.file = FileState::Loaded;
+                state.held = held;
+            }
+            Held::NotHeld => {}
         }
+        state
     }
 
     /// Reads the roots file once by name. Never writes. On Windows this is for
@@ -262,9 +237,9 @@ impl FolderRoots {
             return false;
         };
         #[cfg(windows)]
-        let written = write_roots_durable(ops, &self.path, &bytes, &mut self.held);
+        let written = write_durable(ops, &self.path, &bytes, ROOTS_TEMPS, "roots", &mut self.held);
         #[cfg(not(windows))]
-        let written = write_roots_durable(ops, &self.path, &bytes);
+        let written = write_durable(ops, &self.path, &bytes, ROOTS_TEMPS, "roots");
         match written {
             Ok(_) => {
                 self.file = FileState::Loaded;
@@ -327,235 +302,6 @@ fn parse(bytes: &[u8]) -> Option<BTreeMap<String, u64>> {
         roots.entry(row.canon).or_insert(row.at);
     }
     Some(roots)
-}
-
-fn sweep_temps<O: FileOps>(dir: &Path, ops: &O) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        if name.to_str().map_or(false, is_roots_temp_name) {
-            let _ = ops.remove(&entry.path());
-        }
-    }
-}
-
-/// Creates the roots temp. On Windows it opens with read, write and DELETE access
-/// and no sharing, so while it exists under this handle no other handle can open
-/// it by any name for any access (read, write or DELETE), and the process can
-/// read it back once it is the hold.
-fn open_roots_temp(temp: &Path) -> io::Result<fs::File> {
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        const GENERIC_READ: u32 = 0x8000_0000;
-        const GENERIC_WRITE: u32 = 0x4000_0000;
-        const DELETE: u32 = 0x0001_0000;
-        options.access_mode(GENERIC_READ | GENERIC_WRITE | DELETE).share_mode(0);
-    }
-    options.open(temp)
-}
-
-/// Windows: opens the existing roots file by its long name, never created, for
-/// read, write and DELETE with no sharing. It is never opened through an 8.3 name:
-/// NTFS tunnelling follows the spelling of the handle that removed a name.
-#[cfg(windows)]
-fn open_roots_hold(path: &Path) -> io::Result<fs::File> {
-    use std::os::windows::fs::OpenOptionsExt;
-    const GENERIC_READ: u32 = 0x8000_0000;
-    const GENERIC_WRITE: u32 = 0x4000_0000;
-    const DELETE: u32 = 0x0001_0000;
-    fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .access_mode(GENERIC_READ | GENERIC_WRITE | DELETE)
-        .share_mode(0)
-        .open(path)
-}
-
-/// Windows: marks the file `file` is open on for deletion when its last handle
-/// closes (`FileDispositionInfo`), so the file leaves without ever being
-/// unheld. `file` must carry DELETE access.
-#[cfg(windows)]
-fn delete_through_handle(file: &fs::File) -> io::Result<()> {
-    use std::ffi::c_void;
-    use std::os::windows::io::AsRawHandle;
-
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn SetFileInformationByHandle(file: *mut c_void, class: i32, info: *const c_void, size: u32) -> i32;
-    }
-
-    const FILE_DISPOSITION_INFO_CLASS: i32 = 4;
-    // `FILE_DISPOSITION_INFO` is one BOOLEAN, `DeleteFile`.
-    let info: u32 = 1;
-    // SAFETY: `info` outlives the call and is at least as large as the one-byte
-    // structure the class reads; the handle is open for the whole call.
-    let done = unsafe {
-        SetFileInformationByHandle(
-            file.as_raw_handle().cast::<c_void>(),
-            FILE_DISPOSITION_INFO_CLASS,
-            (&raw const info).cast::<c_void>(),
-            1,
-        )
-    };
-    if done == 0 {
-        Err(io::Error::last_os_error())
-    } else {
-        Ok(())
-    }
-}
-
-/// The directories `directory` needs that do not exist yet, outermost first.
-fn missing_ancestors(directory: &Path) -> Vec<&Path> {
-    let mut created: Vec<&Path> = Vec::new();
-    for ancestor in directory.ancestors() {
-        if ancestor.as_os_str().is_empty() || ancestor.exists() {
-            break;
-        }
-        created.push(ancestor);
-    }
-    created.reverse();
-    created
-}
-
-/// The directory flushes after a rename; `false` when any failed.
-fn flush_after_rename<O: FileOps>(ops: &O, directory: &Path, created: Vec<&Path>) -> bool {
-    let mut flushed = true;
-    if let Err(error) = ops.sync_dir(directory) {
-        eprintln!("directory flush after rename failed for {}: {}", directory.display(), error);
-        flushed = false;
-    }
-    // A directory created by this call has its own entry in its parent.
-    for dir in created {
-        if let Some(parent) = dir.parent() {
-            if let Err(error) = ops.sync_dir(parent) {
-                eprintln!("directory flush for a new directory failed for {}: {}", parent.display(), error);
-                flushed = false;
-            }
-        }
-    }
-    flushed
-}
-
-/// Windows: replaces the file at `target`, or creates it when `held` is `None`,
-/// in the order of `write_durable_with`: sweep, parents, temp beside the target,
-/// bytes and `sync_all` on the temp's handle, then two renames through handles:
-/// the held old file to a fresh side name (A), then the temp onto the vacated
-/// target (B). The side file is deleted through its own handle and the temp's
-/// handle becomes the hold, so the target name is never unheld and the side file
-/// is never unheld while it has a name. Directory flushes follow. A crash between
-/// A and B loses the saved roots, which the next start recreates empty.
-///
-/// A failed A leaves the old file in place and held. A failed B renames the side
-/// file back through its handle; when that fails too `held` is `None` and the
-/// side file is left for the next sweep. A temp left by name is never renamed,
-/// only swept. The temp's handle is closed before the temp is removed by name,
-/// because a share-0 handle blocks the removal. The `bool` is whether every
-/// directory flush succeeded.
-#[cfg(windows)]
-fn write_roots_durable<O: FileOps>(
-    ops: &O,
-    target: &Path,
-    bytes: &[u8],
-    held: &mut Option<fs::File>,
-) -> io::Result<bool> {
-    let directory = target
-        .parent()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "the roots file has no parent directory"))?;
-    sweep_temps(directory, ops);
-    let created = missing_ancestors(directory);
-    fs::create_dir_all(directory)?;
-    let temp = directory.join(roots_temp_name());
-    let mut file = match open_roots_temp(&temp) {
-        Ok(file) => file,
-        Err(error) => {
-            // An existing temp is not this call's file and is left alone.
-            if error.kind() != io::ErrorKind::AlreadyExists {
-                let _ = ops.remove(&temp);
-            }
-            return Err(error);
-        }
-    };
-    if let Err(error) = file.write_all(bytes).and_then(|()| file.sync_all()) {
-        drop(file);
-        let _ = ops.remove(&temp);
-        return Err(error);
-    }
-    // A: the held old file moves aside under its own handle.
-    let mut aside: Option<(fs::File, PathBuf)> = None;
-    if let Some(old) = held.take() {
-        let side = directory.join(roots_temp_name());
-        if let Err(error) = rename_open_with_retry(ops, &old, target, &side) {
-            *held = Some(old);
-            drop(file);
-            let _ = ops.remove(&temp);
-            return Err(error);
-        }
-        aside = Some((old, side));
-    }
-    // B: the temp takes the vacated name.
-    if let Err(error) = rename_open_with_retry(ops, &file, &temp, target) {
-        if let Some((old, side)) = aside {
-            match rename_open_with_retry(ops, &old, &side, target) {
-                Ok(()) => *held = Some(old),
-                Err(back) => eprintln!("the roots file could not be put back from {}: {}", side.display(), back),
-            }
-        }
-        drop(file);
-        let _ = ops.remove(&temp);
-        return Err(error);
-    }
-    if let Some((old, side)) = aside {
-        if delete_through_handle(&old).is_err() {
-            drop(old);
-            let _ = ops.remove(&side);
-        }
-    }
-    *held = Some(file);
-    Ok(flush_after_rename(ops, directory, created))
-}
-
-/// Replaces the file at `target`, or creates it, in the order of
-/// `write_durable_with`: sweep, parents, temp beside the target, bytes and
-/// `sync_all` on the temp's handle, rename by name, then the directory flushes. A
-/// temp left by name (a crash, a failed remove) is never renamed, only swept. The
-/// handle is closed before the temp is removed by name. The `bool` is whether
-/// every directory flush succeeded.
-#[cfg(not(windows))]
-fn write_roots_durable<O: FileOps>(ops: &O, target: &Path, bytes: &[u8]) -> io::Result<bool> {
-    let directory = target
-        .parent()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "the roots file has no parent directory"))?;
-    sweep_temps(directory, ops);
-    let created = missing_ancestors(directory);
-    fs::create_dir_all(directory)?;
-    let temp = directory.join(roots_temp_name());
-    let mut file = match open_roots_temp(&temp) {
-        Ok(file) => file,
-        Err(error) => {
-            // An existing temp is not this call's file and is left alone.
-            if error.kind() != io::ErrorKind::AlreadyExists {
-                let _ = ops.remove(&temp);
-            }
-            return Err(error);
-        }
-    };
-    if let Err(error) = file.write_all(bytes).and_then(|()| file.sync_all()) {
-        drop(file);
-        let _ = ops.remove(&temp);
-        return Err(error);
-    }
-    if let Err(error) = rename_open_with_retry(ops, &file, &temp, target) {
-        drop(file);
-        let _ = ops.remove(&temp);
-        return Err(error);
-    }
-    drop(file);
-    Ok(flush_after_rename(ops, directory, created))
 }
 
 /// Runs `f` on the loaded set while the guard is held; opens on first use with
