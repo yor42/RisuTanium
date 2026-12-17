@@ -6,6 +6,12 @@
 export const HEARTBEAT_INTERVAL_MS = 5000;
 /** A ping answered later than this, or still unanswered after this, marks the plugin as slow. */
 export const HEARTBEAT_SLOW_MS = 3000;
+/**
+ * Gap between two ticks of the heartbeat timer above which the page is taken to have been suspended (an Android WebView
+ * paused as a whole runs no timers and may report no hidden state). Well above a busy plugin's stall on a shared
+ * thread, which the guest's own timer measures, so a genuine stall of that size is the only thing this can hide.
+ */
+export const HEARTBEAT_SUSPEND_GAP_MS = 20000;
 /** Minimum time between two warnings about the same plugin, so a plugin that flaps does not fill the screen. */
 export const WARNING_COOLDOWN_MS = 60000;
 
@@ -40,6 +46,11 @@ export interface Heartbeat {
      * own timer ran since the last pong; it counts as a delay of that length.
      */
     pong(seq: unknown, stallMs?: unknown): void;
+    /**
+     * The page came back from the background (visibility, pageshow or resume). The ping outstanding and the guest's own
+     * stall measure the paused time, so both are dropped; the next ping measures normally.
+     */
+    resume(): void;
     stop(): void;
 }
 
@@ -61,8 +72,18 @@ export function createHeartbeat(options: HeartbeatOptions): Heartbeat {
     let running = false;
     let nextPingAt = 0;
     let sawHidden = false;
+    let lastTickAt = now();
+
+    const discardPaused = () => {
+        sawHidden = true;
+        if (outstanding) outstanding.hidden = true;
+    };
 
     const tick = () => {
+        const t = now();
+        const gap = t - lastTickAt;
+        lastTickAt = t;
+        if (gap >= HEARTBEAT_SUSPEND_GAP_MS) discardPaused();
         const hidden = options.isHidden?.() ?? false;
         if (hidden) sawHidden = true;
         if (outstanding) {
@@ -82,8 +103,12 @@ export function createHeartbeat(options: HeartbeatOptions): Heartbeat {
         start() {
             if (running) return;
             running = true;
+            lastTickAt = now();
             // Checks at a fraction of the slow limit, so an unanswered ping is reported close to `slowMs`.
             timer = setInterval(tick, Math.max(1, Math.min(intervalMs, Math.floor(slowMs / 2))));
+        },
+        resume() {
+            if (running) discardPaused();
         },
         pong(value, stallMs) {
             if (!outstanding || value !== outstanding.seq) return;

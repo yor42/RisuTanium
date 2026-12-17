@@ -1347,6 +1347,7 @@ export class SandboxHost {
 
     private onHealth: ((event: HeartbeatEvent) => void) | undefined;
     private heartbeat: Heartbeat | null = null;
+    private removeResumeListeners: (() => void) | null = null;
 
     /** `onHealth` hears when the plugin page answers its heartbeat late or not at all; it never stops the plugin. */
     constructor(apiFactory: any, callGate?: CallGate, onHealth?: (event: HeartbeatEvent) => void) {
@@ -2142,9 +2143,25 @@ export class SandboxHost {
             isHidden: () => typeof document !== 'undefined' && document.visibilityState === 'hidden',
         });
         this.heartbeat.start();
+        if (typeof document !== 'undefined' && typeof window !== 'undefined') {
+            const heartbeat = this.heartbeat;
+            const onBack = () => {
+                if (document.visibilityState !== 'hidden') heartbeat.resume();
+            };
+            document.addEventListener('visibilitychange', onBack);
+            document.addEventListener('resume', onBack);
+            window.addEventListener('pageshow', onBack);
+            this.removeResumeListeners = () => {
+                document.removeEventListener('visibilitychange', onBack);
+                document.removeEventListener('resume', onBack);
+                window.removeEventListener('pageshow', onBack);
+            };
+        }
     }
 
     public terminate() {
+        this.removeResumeListeners?.();
+        this.removeResumeListeners = null;
         this.heartbeat?.stop();
         this.heartbeat = null;
         this.dropChunkTransfer();
