@@ -1127,6 +1127,18 @@ Any way to create, see, edit, remove or activate a persona's embedded module.
 
 ---
 
+## PARK-01 — U-18 Python (Pyodide) scripting engine
+
+**Status:** parked by the maintainer on 2026-12-05 (MC-12761); no change now.
+
+### Context
+
+The engine has upstream origin. It is unreachable from the UI and is broken: the page-side and worker-side
+messages do not match (`scriptings.ts:207,265-271` against `pyworker.ts:92-103`, as cited when parked;
+not re-read when recorded).
+
+---
+
 ## Note on the evidence directories
 
 `Agents/Evidences of Investigations/` holds third-party community plugin bundles used as
