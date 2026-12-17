@@ -860,6 +860,7 @@ export const languageKorean = {
     restoreStepLoad: "백업 불러오기",
     restoreStepFinish: "나머지 설정 복원",
     restoreStepCleanup: "시작 시 정리 작업 마무리",
+    restoreKeepAppInFront: "복원이 끝날 때까지 화면을 켜 두고 이 앱을 전면에 유지하세요.",
     patternTaskCountFound: (noun: string, done: number, found: number) => noun ? `${noun} ${done}개 저장됨, 지금까지 ${found}개 발견` : `${done}개 저장됨, 지금까지 ${found}개 발견`,
     chatShellTranslationClose: "번역 편집기 닫기",
     "formating": {

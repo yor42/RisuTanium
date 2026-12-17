@@ -459,6 +459,9 @@ export async function confirmDatabaseSize(byteLength: number, copiesFiles: boole
     return await alertConfirm(language.store2ImportSizeWarning(Math.ceil(byteLength / 1_000_000), copiesFiles))
 }
 
+/** The closing line of the long-restore questions: only these are reached on Android, so no platform check here. */
+const keepAppInFrontSuffix = (): string => '\n\n' + language.restoreKeepAppInFront
+
 /**
  * The one question before an import writes anything, asked once the file is walked and its database entry located. A
  * store2 page on an Android phone with more than `IMPORT_TIME_WARNING_BYTES` of assets gets the time and space notice
@@ -493,7 +496,7 @@ export async function confirmImportScale(fileSize: number, entries: number, data
     const databaseMegabytes = savedDataBytes > IMPORT_SIZE_WARNING_BYTES ? Math.ceil(savedDataBytes / 1_000_000) : null
     const overBytes = assetBytes > IMPORT_TIME_WARNING_BYTES
     if (!overBytes && entries > IMPORT_TIME_WARNING_ENTRIES) {
-        return await alertConfirm(language.store2ImportCountWarning(entries, importGigabytesText(neededBytes), databaseMegabytes, freeGigabytes, verdict === 'short'))
+        return await alertConfirm(language.store2ImportCountWarning(entries, importGigabytesText(neededBytes), databaseMegabytes, freeGigabytes, verdict === 'short') + keepAppInFrontSuffix())
     }
     if (!overBytes) {
         if (verdict !== 'short' || freeGigabytes === null) {
@@ -502,7 +505,7 @@ export async function confirmImportScale(fileSize: number, entries: number, data
         return await alertConfirm(language.store2ImportSpaceWarning(importGigabytesText(neededBytes), freeGigabytes, databaseMegabytes))
     }
     const minutes = roundImportMinutes(estimateImportSeconds(entries, assetBytes, databaseBytes + unitBytes))
-    return await alertConfirm(language.store2ImportTimeWarning(entries, minutes, importGigabytesText(neededBytes), databaseMegabytes, freeGigabytes, verdict === 'short'))
+    return await alertConfirm(language.store2ImportTimeWarning(entries, minutes, importGigabytesText(neededBytes), databaseMegabytes, freeGigabytes, verdict === 'short') + keepAppInFrontSuffix())
 }
 
 /** The MC-183 question: names every block the file lacks. Nothing to ask when none was left out; false when the person declines. */

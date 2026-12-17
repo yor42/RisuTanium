@@ -860,6 +860,7 @@ export const languageChineseTraditional = {
     "restoreStepLoad": "載入備份",
     "restoreStepFinish": "還原其他設定",
     "restoreStepCleanup": "完成啟動清理",
+    "restoreKeepAppInFront": "請保持螢幕開啟,並讓此應用程式保持在前景,直到還原完成。",
     "patternTaskCountFound": (noun: string, done: number, found: number) => noun ? `${noun} 已儲存 ${done} 項，目前已發現 ${found} 項` : `已儲存 ${done} 項，目前已發現 ${found} 項`,
     "chatShellTranslationClose": "關閉翻譯編輯器",
     "formating": {

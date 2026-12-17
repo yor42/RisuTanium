@@ -29,6 +29,7 @@ class HostMessageListener(
   private val ime: ImeStateHolder,
   private val touchExploration: TouchExplorationHolder,
   private val systemBars: SystemBarsBridge,
+  private val keepScreenOn: KeepScreenOnBridge,
   private val keepAlive: KeepAliveBridge,
   private val replyNotifications: ReplyNotificationsBridge,
   private val openedFiles: OpenedFilesBridge
@@ -179,6 +180,7 @@ class HostMessageListener(
         sendTouchExploration(replyProxy, touchExploration.enabled)
       }
       is BridgeCommand.SetBackground -> systemBars.setBackground(command.red, command.green, command.blue)
+      is BridgeCommand.SetKeepScreenOn -> keepScreenOn.set(command.on)
       is BridgeCommand.KeepAliveStart -> keepAlive.start(command.title, command.stopLabel)
       is BridgeCommand.KeepAliveUpdate -> keepAlive.update(command.title, command.stopLabel)
       is BridgeCommand.KeepAliveStop -> keepAlive.stop()

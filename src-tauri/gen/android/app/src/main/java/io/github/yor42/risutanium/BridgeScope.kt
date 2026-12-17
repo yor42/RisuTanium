@@ -54,6 +54,7 @@ sealed class BridgeCommand {
   object SubscribeIme : BridgeCommand()
   object SubscribeTouchExploration : BridgeCommand()
   data class SetBackground(val red: Int, val green: Int, val blue: Int) : BridgeCommand()
+  data class SetKeepScreenOn(val on: Boolean) : BridgeCommand()
   data class KeepAliveStart(val title: String, val stopLabel: String) : BridgeCommand()
   data class KeepAliveUpdate(val title: String, val stopLabel: String) : BridgeCommand()
   object KeepAliveStop : BridgeCommand()
@@ -137,6 +138,7 @@ fun toCommand(bridge: String, method: String, args: List<Any?>, id: Any?): Bridg
   "ime" -> if (method == "subscribe" && args.isEmpty()) BridgeCommand.SubscribeIme else null
   "accessibility" -> if (method == "subscribe" && args.isEmpty()) BridgeCommand.SubscribeTouchExploration else null
   "systemBars" -> systemBarsCommand(method, args)
+  "keepScreenOn" -> keepScreenOnCommand(method, args)
   "keepAlive" -> keepAliveCommand(method, args)
   "replyNotifications" -> replyNotificationsCommand(method, args)
   "openedFiles" -> openedFilesCommand(method, args, id)
@@ -189,6 +191,13 @@ private fun systemBarsCommand(method: String, args: List<Any?>): BridgeCommand? 
   val green = intArg(args[1]) ?: return null
   val blue = intArg(args[2]) ?: return null
   return BridgeCommand.SetBackground(red, green, blue)
+}
+
+// The flag is a boolean, never a number or a string: a bad value is dropped and the screen setting stays as it was.
+private fun keepScreenOnCommand(method: String, args: List<Any?>): BridgeCommand? {
+  if (method != "set") return null
+  val on = args.singleOrNull() as? Boolean ?: return null
+  return BridgeCommand.SetKeepScreenOn(on)
 }
 
 private fun keepAliveCommand(method: String, args: List<Any?>): BridgeCommand? {

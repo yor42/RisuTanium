@@ -864,6 +864,7 @@ export const languageSpanish = {
     restoreStepLoad: "Cargar el respaldo",
     restoreStepFinish: "Restaurar el resto de ajustes",
     restoreStepCleanup: "Terminar la limpieza de inicio",
+    restoreKeepAppInFront: "Mantén la pantalla encendida y esta app en primer plano hasta que termine la restauración.",
     patternTaskCountFound: (noun: string, done: number, found: number) => noun ? `${noun} ${done} guardados, ${found} encontrados hasta ahora` : `${done} guardados, ${found} encontrados hasta ahora`,
     chatShellTranslationClose: "Cerrar el editor de traducción",
     "formating": {

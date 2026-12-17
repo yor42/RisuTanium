@@ -3,6 +3,7 @@ import { alertWait } from '../alert'
 import { createExportTask, type ExportTask, type ExportTaskDef, type ExportTaskStepDef } from '../exportTask'
 import { ExportCancelToken } from '../exportCancel'
 import { isTauri } from '../platform'
+import { keepAppInFrontLine } from './restoreKeepLine'
 
 /** The card of one restore run: its title and ordered steps, built where `language` is read. */
 export type RestoreCardDef = ExportTaskDef<string> & { readonly steps: readonly ExportTaskStepDef<string>[] }
@@ -156,6 +157,7 @@ export function restoreOldCardDef(): RestoreCardDef {
 export function binCardDef(): RestoreCardDef {
     return {
         title: language.restoreTaskTitle,
+        subtitle: keepAppInFrontLine(),
         steps: [
             step('save', language.restoreStepSave),
             step('check', language.importStepCheck),
@@ -171,6 +173,7 @@ export function binCardDef(): RestoreCardDef {
 export function rtbCardDef(): RestoreCardDef {
     return {
         title: language.restoreTaskTitle,
+        subtitle: keepAppInFrontLine(),
         steps: [
             step('save', language.restoreStepSave),
             ...tabsStep(),
@@ -186,6 +189,7 @@ export function rtbCardDef(): RestoreCardDef {
 export function rtbBootCardDef(): RestoreCardDef {
     return {
         title: language.restoreTaskTitle,
+        subtitle: keepAppInFrontLine(),
         steps: [
             step('check', language.importStepCheck),
             step('copy', language.restoreStepCopy, { mark: 'transfer_in' }),
@@ -199,6 +203,7 @@ export function rtbBootCardDef(): RestoreCardDef {
 export function nativeReattachCardDef(): RestoreCardDef {
     return {
         title: language.nativeImportReattachTitle,
+        subtitle: keepAppInFrontLine(),
         steps: [step('copy', language.restoreStepCopy, { mark: 'transfer_in' })],
     }
 }

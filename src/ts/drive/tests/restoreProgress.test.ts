@@ -58,7 +58,7 @@ vi.mock('src/ts/alertTask.svelte', async (importOriginal) => {
 })
 
 import {
-    binCardDef, cardRestoreProgress, legacyRestoreProgress, restoreCleanupCardDef, restoreOldCardDef, restorePointCardDef, rtbBootCardDef, rtbCardDef,
+    binCardDef, cardRestoreProgress, legacyRestoreProgress, nativeReattachCardDef, restoreCleanupCardDef, restoreOldCardDef, restorePointCardDef, rtbBootCardDef, rtbCardDef,
 } from 'src/ts/drive/restoreProgress'
 import { ExportCancelledError } from 'src/ts/exportCancel'
 import {
@@ -168,6 +168,25 @@ describe('the card seam', () => {
         expect(taskShown()).toBe(true)
         expect(taskHostView()?.stepIndex).toBe(2)
         expect(taskHostView()?.cancelOffered).toBe(true)
+    })
+
+    test('the long restore cards carry the keep-in-front line on Android only, and the short ones never', () => {
+        const holder = window as unknown as Record<string, unknown>
+        try {
+            holder.__TAURI_OS_PLUGIN_INTERNALS__ = { os_type: 'android' }
+            for (const def of [binCardDef(), rtbCardDef(), rtbBootCardDef(), nativeReattachCardDef()]) {
+                expect(def.subtitle).toBe(language.restoreKeepAppInFront)
+            }
+            for (const def of [restorePointCardDef(), restoreOldCardDef(), restoreCleanupCardDef()]) {
+                expect(def.subtitle).toBeUndefined()
+            }
+            holder.__TAURI_OS_PLUGIN_INTERNALS__ = { os_type: 'windows' }
+            for (const def of [binCardDef(), rtbCardDef(), rtbBootCardDef(), nativeReattachCardDef()]) {
+                expect(def.subtitle).toBeUndefined()
+            }
+        } finally {
+            delete holder.__TAURI_OS_PLUGIN_INTERNALS__
+        }
     })
 
     test('U5: titles per route, the save label, no tabs step on Tauri, and no noun on the copy steps', () => {
