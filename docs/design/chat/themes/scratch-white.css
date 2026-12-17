@@ -114,6 +114,8 @@
 /* ---- the composer field is a plain field on the paper: the app draws its box from --nexus-field-border and --radius-field. It carries
    no ruling, because a background cannot follow the text baseline once the field scrolls or a fallback glyph makes a line taller ---- */
 [data-part="chat-composer-input"] { background-color: transparent !important; }
+[data-part="chat-send"] { background-color: var(--nexus-core-from) !important; color: #ffffff !important; border-radius: var(--radius-field); }
+[data-part="chat-composer-plus"] { border: 1px solid var(--nexus-edge-strong); border-radius: var(--radius-field); }
 /* ---- the field in focus shows the ballpoint ring; the app gives this field no outline of its own, so without this rule the browser's
    default ring shows ---- */
 [data-part="chat-composer-input"]:focus-visible { outline: 2px solid var(--nexus-ring); outline-offset: 2px; }

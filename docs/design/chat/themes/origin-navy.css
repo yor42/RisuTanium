@@ -62,6 +62,9 @@
 [data-part="chat-header"] { border-bottom: 1px solid var(--nexus-edge-strong); }
 [data-part="chat-composer"] { border-top: 1px solid var(--nexus-edge-strong); }
 [data-part="chat-composer-input"] { border: 1px solid var(--nexus-edge-strong); border-radius: var(--radius-control); }
+[data-part="chat-send"] { background-color: var(--nexus-core-from) !important; color: var(--nexus-canvas) !important; border-radius: var(--radius-control); }
+[data-part="chat-composer-input"] { background-color: var(--nexus-canvas) !important; }
+[data-part="chat-composer-plus"] { background-color: var(--nexus-surface-raised) !important; color: var(--nexus-core-from) !important; border: 1px solid var(--nexus-edge-strong); border-radius: var(--radius-control); }
 
 /* ---- the selected mark: the lift fill is the user's bubble, the cyan 2 px left edge is in flow ---- */
 [data-role="user"] [data-part="chat-message-body"] { border-left: 2px solid var(--nexus-accent); }

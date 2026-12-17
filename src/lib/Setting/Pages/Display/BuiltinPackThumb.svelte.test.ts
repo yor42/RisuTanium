@@ -43,6 +43,12 @@ describe('built-in pack thumbnails', () => {
         expect(svg.querySelectorAll('rect, path, circle, line').length).toBeGreaterThan(10)
     })
 
+    // The composer the pack paints in chat has a persona tab above a row of plus, field and send; the tile draws all of them.
+    test.each(BUILTIN_PACKS.filter((pack) => hasBuiltinThumb(pack.slug)).map((pack) => [pack.slug] as const))('%s draws the persona tab, the plus button and the send plate', (slug) => {
+        const svg = draw(slug)
+        for (const part of ['tab', 'plus', 'send']) expect(svg.querySelectorAll('[data-tile="' + part + '"]'), part).toHaveLength(1)
+    })
+
     test('an unknown slug has no drawn thumbnail', () => {
         expect(hasBuiltinThumb('not-a-pack')).toBe(false)
         expect(hasBuiltinThumb('')).toBe(false)

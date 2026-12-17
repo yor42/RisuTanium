@@ -128,6 +128,8 @@
 /* ---- the composer: the same translucent slate, a brass hairline on top, the send button as a gold pill ---- */
 [data-part="chat-composer"] { background-color: var(--pack-bar) !important; border-top: 1px solid rgb(154 130 80 / 0.55); backdrop-filter: blur(6px); }
 [data-part="chat-send"] { border-radius: var(--radius-pill); }
+[data-part="chat-send"] { background-color: var(--pack-gold) !important; color: #2b2015 !important; }
+[data-part="chat-composer-plus"] { border: 1px solid var(--pack-brass); border-radius: var(--radius-pill); color: var(--pack-gold) !important; }
 
 /* ---- the sidebar heading in Philosopher ---- */
 [data-part="chat-sidebar-heading"] { font-family: "pack-philosopher", var(--font); font-weight: 700; }

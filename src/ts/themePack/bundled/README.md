@@ -18,13 +18,13 @@ Each `<area>.css` is `preprocessCss` of `docs/design/<area>/themes/<slug>.css` (
 
 | file | size | SHA-256 |
 |---|---|---|
-| `origin-navy.risutheme` | 8504 bytes | `74d7e87b292d649d04e82bf861fc905ce48a1ae05d2e8d54cf3e6583bc61d70b` |
-| `banana-cocoa.risutheme` | 176371 bytes | `d3e1b0b7602d3a2e74474ac1c153340383c28b9a6d75149dd553fde17e1f8b14` |
-| `scratch-white.risutheme` | 1331317 bytes | `399bed33940bd932e19f0b3547ed12fc442b5e82942244395be9e4a6c7438ac2` |
-| `office-sheet.risutheme` | 9461 bytes | `a9f291fbcfebe2717949a4a36d28139d170d55bec0728deef4486596db5299e9` |
-| `terran-eclipse.risutheme` | 132491 bytes | `5367245b1a13cc8b27c5d3a9d09374e6622de8eaa23b366fb42949b61add81e6` |
+| `origin-navy.risutheme` | 8575 bytes | `ec174e3bfe205fc5d0cdbd39ea8eb6e2bfb381d51650842cfa9e05db00e1d828` |
+| `banana-cocoa.risutheme` | 176463 bytes | `9f4652f47c1b3c43fb8c5603a68ac81ff89e08f77bfdd951b005b7ceef110cb8` |
+| `scratch-white.risutheme` | 1331370 bytes | `b2987ad3e26dc0018f8f2c00db7917d1064071bf53bf527d96769492bb4efdb5` |
+| `office-sheet.risutheme` | 9489 bytes | `7c69d3493e317b4fa0218ed2ecd8e21b0e663bc047d8e43ff9041582a16617b5` |
+| `terran-eclipse.risutheme` | 132521 bytes | `7d36860744d2b810bb7a8006503b9e0b1450683fc2f57d5a7e39f131c21e5843` |
 | `aqua-halo.risutheme` | 348733 bytes | `72b637c276321e0b9bf3d350bdd21d2e5f955d7249b379bc2945153a0045b85a` |
-| `elemental-ivory.risutheme` | 124502 bytes | `075ef04443ae50d756cb13324873db758d30dbdd3f84dd163bd8c8348583eeae` |
+| `elemental-ivory.risutheme` | 124535 bytes | `199b2d690163f0904da4fa3387b74a20c270eab412dec2a7b5e78c327811d101` |
 
 `builtins.test.ts` pins the same sizes and hashes and fails if this table, `builtins.ts` and the files disagree.
 

@@ -145,6 +145,8 @@
 /* ---- the composer: square field, square primary button; the one loud gesture is the glow while the field holds focus ---- */
 [data-part="chat-composer"] { border-top: 1px solid rgb(255 255 255 / 0.1); }
 [data-part="chat-send"] { border-radius: 0; box-shadow: var(--pack-shadow); }
+[data-part="chat-send"] { background-color: #4da6ff !important; color: var(--pack-bulkhead) !important; }
+[data-part="chat-composer-plus"] { border: 1px solid rgb(255 255 255 / 0.42); border-radius: 0; }
 [data-part="chat-composer-input"] { border: 1px solid rgb(255 255 255 / 0.42); border-radius: 0; transition: box-shadow 180ms ease-out, border-color 180ms ease-out; }
 /* the focus ring is the pack's own outline, so the browser's default ring never paints over the glow; it also survives forced colours, where shadows are dropped */
 [data-part="chat-composer-input"]:focus-within { border-color: #5ce1ff; outline: 2px solid #5ce1ff; outline-offset: 0px; box-shadow: 0 0 16px rgb(92 225 255 / 0.35), inset 0 0 10px rgb(92 225 255 / 0.1); }
