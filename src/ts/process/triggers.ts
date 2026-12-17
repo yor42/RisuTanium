@@ -23,6 +23,8 @@ import { createRunSubject, type Origin } from "./chatOrigin";
 import { createRunShared, settleRun, triggerSourceOf, type RunOutcome, type RunShared, type TriggerSource } from "./runShared";
 import { LOW_LEVEL_NESTED_TRIGGER_LIMIT, NORMAL_NESTED_TRIGGER_LIMIT } from "./triggerLimits";
 import { withSupaRepoint } from "./memory/supaResume";
+import { createTriggerLuaYield } from "./triggerLuaYield";
+import type { YieldBudget } from "../storage/saveYield";
 
 
 export interface triggerscript{
@@ -1132,6 +1134,9 @@ async function runTriggerBody(char:character,mode:triggerMode, arg: RunTriggerAr
     arg.recursiveCount ??= 0
     let varChanged = false
     let stopSending = arg.stopSending ?? false
+    // Created at the pass's first `triggerlua` run: a pass without one never yields, and the first run is never
+    // preceded by a yield.
+    let luaYield: YieldBudget | null = null
     const CharacterlowLevelAccess = char.lowLevelAccess ?? false
     let sendAIprompt = false
     let additonalSysPrompt:additonalSysPrompt = arg.additonalSysPrompt ?? {
@@ -1415,6 +1420,13 @@ async function runTriggerBody(char:character,mode:triggerMode, arg: RunTriggerAr
         }
         else if(mode !== trigger.type){
             continue
+        }
+
+        // Between two `triggerlua` runs the event loop gets a turn once the budget has elapsed. It sits before the
+        // check below so that an abort, or an origin that is gone or ambiguous, during the yield ends the pass, and
+        // before the conditions so that they see the state of the run they gate.
+        if(luaYield && trigger.effect.some((e) => e.type === 'triggerlua')){
+            await luaYield.maybeYield()
         }
 
         // The run stops here, cleanly and silently (a warning only for an
@@ -1762,6 +1774,7 @@ async function runTriggerBody(char:character,mode:triggerMode, arg: RunTriggerAr
                 }
 
                 case 'triggerlua':{
+                    luaYield ??= createTriggerLuaYield()
                     const triggerCodeResult = await runScripted(effect.code,{
                         lowLevelAccess: trigger.lowLevelAccess,
                         mode: mode === 'manual' ? arg.manualName : mode,
