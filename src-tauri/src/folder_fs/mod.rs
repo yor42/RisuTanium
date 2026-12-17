@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 pub(crate) mod commands;
 pub(crate) mod floor;
 pub(crate) mod grammar;
+mod held_file;
 pub(crate) mod roots;
 pub(crate) mod walk;
 pub(crate) mod write;
