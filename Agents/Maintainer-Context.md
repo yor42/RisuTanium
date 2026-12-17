@@ -53242,3 +53242,337 @@ Block MC-12190..12199 (used: 12190, 12191). Source: the `relprep` session, 2026-
 - Tag: session decision. Date: 2026-12-17.
 
 **Decision.** The pending offer dialog unmounts the desktop UI at boot and the restore needs a native dialog (no OS input allowed), so the desktop data check rests on the profile file census (identical across control boots and the update). Accepted as a recorded limit, not retried.
+
+### MC-12350 — #2125: the agent taps the Note 9 system-picker row by its text for the restore A/B; the hamburger tap by coordinates is a recorded deviation, 2026-12-17
+
+- Tag: device-run rule use (maintainer ruling relayed in the ticket). Date: 2026-12-17. Related: #2125, #2111, MC-5413, MC-2776, `Agents/Findings-2026-12-17-restore-ab-note9.md`.
+
+**Decision applied.** Under the maintainer's 2026-12-16 ruling (an agent may tap the Note 9 picker row with the row-by-text recipe; `live-checks.md:121` amended for this row on the Note 9 only), arm B runs picked the target by the guard's `pick --name <exact row text>` and a tap on the located bounds. **Deviation.** The arm C runner opened the picker's navigation drawer with `input tap 94 147` (the hamburger icon has no text; located from a screenshot). The same run also sent one `input swipe 360 1700 360 700 400` inside the drawer and two Back presses. Nothing else was touched and the run stopped there; the rule "never tap the picker by coordinates" was not widened by this. Whether a toolbar icon of the picker may be tapped is the maintainer's to rule if arm C is ever retried.
+
+### MC-12351 — #2125: every A/B arm uses a fixture with a new seed; a restore over present assets skips the source, 2026-12-17
+
+- Tag: measurement design. Date: 2026-12-17. Related: #2111, `src/ts/drive/rtbRestoreCopy.ts` `targetHolds`.
+
+**Decision.** The plan's "same `.rtb`" for arms A and B was not used. The copy skips every asset the store already holds with the same length and CRC-32 (`targetHolds`), so a second restore of the same file measured no source reads (first B attempt: no counter, under 70 s). Each arm therefore used a fresh synthetic `.rtb` of the same shape and a different seed (distinct asset bodies and names). Arms are comparable by shape (20,000 stored assets, 44.5 to 133.5 KiB), not byte-identical.
+
+### MC-12352 — #2125: E2 reduced to the 50k tier, 200k not run, 2026-12-17
+
+- Tag: scope reduction inside the approved ticket. Date: 2026-12-17. Related: #2111 PLAN 2.2.
+
+**Decision.** E1 showed a source cost, so E2 was due; the 50k tier ran (6,482 s on the picker route) and the 200k tier (about 7 hours of leased phone time at the measured rate) was not. The offset question is answered to 4.4 GB only (first and last tenth 0.74 and 0.73 MiB/s) and is not answered at 41 GB. The maintainer can ask for the 200k run or take the question to the Fold 7 (E3).
+
+### MC-12353 — #2125: arm C (picker pointed at the app-files folder) not run, 2026-12-17
+
+- Tag: scope note. Date: 2026-12-17. Related: #2111 PLAN 2.1 arm C.
+
+**Decision.** The picker on this Note 9 offers no internal-storage root, so `Android/data/<package>/files` was unreachable by root navigation; the runner stopped as briefed and tried no other route. Location is therefore not separated from route. The overflow menu and the My Files root were not tried (they would change the provider).
+
+### MC-12354 — #2125: one `uninstall` of the test build on the Note 9 after a signature mismatch, 2026-12-17
+
+- Tag: allowed reset use. Date: 2026-12-17. Related: BRIEF-TEMPLATE section 5, MC-3874.
+
+**Decision applied.** Installing the MEASURE APK signed with the persistent test key over the previously installed build reported `signature-mismatch`; one `uninstall io.github.yor42.risutanium` (no `-k`) and a reinstall followed, on the synthetic-only phone 1, with the sign-install output recorded in `ab2125-setup\result.md`. The reset acknowledgement for the lease was given by this session with the helper's own census evidence after the helper's `start` stopped at the unsigned install.
+
+### MC-12355 — #2125: the end-of-session helper cleared the app's data on Note 9 phone 1, 2026-12-17
+
+- Tag: allowed reset use, disclosed after the Gate 2 check. Date: 2026-12-17. Related: BRIEF-TEMPLATE section 5, `workflow-device-reset.mjs end`.
+
+**Decision applied.** The `end` helper (brief: run it to release the lease) ran `shell pm clear io.github.yor42.risutanium` as part of its end census when no start baseline existed for the request (`ab2125-endeset-end-evidence.md`; exit 0). This wiped the synthetic profile and with it the blank-frame state left after arm C; the blank frame's cause can no longer be examined. The phone holds only synthetic data (playground, MC-1666). Not asked beforehand: the run brief did not name the helper's own `pm clear`.
+
+### MC-12410 — #2127: the ~1 s main-thread long task of a heavy trigger-Lua send is four back-to-back `onInput` runs on the synthetic fixture; recommendation, not a decision, 2026-12-17
+
+- Tag: session finding, no maintainer question asked or answered. Date: 2026-12-17. Related: #2127, #1651, #1717, #1803, MC-10212, MC-7895, `Agents/Findings-2026-12-17-lua-longtask-attribution.md`, `Agents/stages/1651/SIZING.md` (stage A, Q1, Q3).
+
+**Finding.** On a Note 9 (phone 2, SM-N960N, WebView 156, MEASURE build of origin/main `01ae0f6c1`), a synthetic heavy card (400 messages, 4 identical `triggerlua` copies of a 2,000-line script) shows one long task of 936-1,067 ms per send (n=12 sends over 3 cold launches; 3 of 12 at or above 1,000 ms) starting 148-379 ms after the send tap. In all 12 sends it contains all four `mode:input` windows (sum 723-836 ms, 75-80 % of the task) with 0-2 ms between them, so nothing yields between the copies. The no-script card gives 112-143 ms (n=4); a 40-line script card gives 124-177 ms (n=3). Streaming-phase tasks stay at or below 158 ms. The earlier HEAVY1462 second 1.0-1.3 s task was not reproduced and stays unattributed.
+
+**Recommendation to the maintainer (input to SIZING Q1 and Q3, nothing decided here).** A scheduler yield or batching ticket for the trigger-Lua `onInput` chain is worth opening (it needs no isolation; scope, tier and the interleaved-input behaviour are the maintainer's). #1717 should not run to address these long tasks; its MC-10212 start condition is not met by this evidence. #1651 stays deferred. Limits: one synthetic fixture whose script is not a real card, n small, no CPU profile, a cool phone (27-29 C).
+
+### MC-12411 — #2127: the run reuses the #2125 session's MEASURE APK instead of building; the source difference to the session base is usage-grid code only, 2026-12-17
+
+- Tag: session decision, no maintainer question. Date: 2026-12-17. Related: #2127, #2125, `docs/workflow/live-checks.md` (Builds).
+
+**Decision.** No APK was built in this session (a build needs the `android-build` lease and a heavy-job slot). The unsigned MEASURE APK of origin/main `01ae0f6c1` (SHA-256 `E8D841474830F444B1EEB6EBDC1A786B621B2C691B95A48DF515E4B74E5D5C19`, built by the #2125 session) was copied byte for byte into this session's scratch, test-signed and installed; the device `base.apk` hash (`AD59F9C8...A3C3`) was read back. `git diff 01ae0f6c1 075ba2e54 -- src src-tauri server` touches only the usage `ActivityGrid` component, its helper and their tests, so the chat, Lua and `chatPhaseRing.ts` paths are the same as the session base. The artifact belongs to another session's scratch; if that session cleans it up the hash above identifies the build.
+
+### MC-12412 — #2127: attribution method: a 400-byte-chunk mock keeps one send inside the 4,000-entry timeline ring; the 4-byte-chunk run is the streaming comparison; polling `timeline()` is not used, 2026-12-17
+
+- Tag: session decision, no maintainer question. Date: 2026-12-17. Related: #2127, #1803, `src/ts/process/chatPhaseRing.ts` (`CHAT_TIMELINE_LIMIT`), `Agents/Findings-2026-12-17-lua-longtask-attribution.md` sections 2 and 5.
+
+**Decision.** `timeline()` keeps the newest 4,000 entries, and a heavy send with the earlier 4-byte-chunk mock (about 1,000 stream events) overflows it (3,996-3,999 Lua entries kept in all 12 sends), dropping the start of the send where the ~1 s task is. The attribution therefore uses a mock that streams the same 4,000 bytes in 400-byte chunks (the whole send fits, 19 of 19 sends not truncated); the 4-byte-chunk runs are kept as condition S for the streaming phase and the comparison with `Findings-2026-12-11-1715-clicktovisible-longtasks.md`. Two attempts to merge periodic `timeline()` polls (250 ms, then 1 s) stopped the page from ever calming on a Note 9 (each poll is a long task) and produced no data; they are recorded as void. Raising the ring limit would be an app change and is out of this docs-only ticket.
+
+### MC-12413 — #2127: the fixture is a new synthetic card, not HEAVY1462; the generator stays in scratch; a WebView cannot read `/sdcard/Download` through the file input, 2026-12-17
+
+- Tag: session decision and finding, no maintainer question. Date: 2026-12-17. Related: #2127, #1715, #1462, MC-1666.
+
+**Decision.** The HEAVY1462 generator of the earlier runs was scratch-only and is gone, so a new synthetic fixture (HEAVY2127, NOLUA2127 control, LIGHT2127 control; SHA-256 `0545BE6EE4922E2400F4D76031A9A29FEFF223FD3ADA8F508306377DBE8EBF88`) was written in scratch and is not committed; the findings call it similar, not equal, to HEAVY1462. The import failed three times before it worked: the first run's tap went to the empty-profile info dialog, and attaching a file pushed to `/sdcard/Download` through `DOM.setFileInputFiles` gave "Couldn't import the backup because the file was unreadable" while the same bytes pushed to the app's own files directory (`/sdcard/Android/data/io.github.yor42.risutanium/files/`) imported at once and the repo's own reader accepted the bytes. A device brief that uses the CDP file input therefore pushes to the app files directory, not `/sdcard/Download`.
+
+### MC-12420 — Returning from the background never produces a slow-plugin warning (#2139)
+
+The V3 plugin watchdog (`pluginWatchdog.ts`) now discards its outstanding ping and the guest's own stall report when the page was suspended, instead of measuring the paused interval. Two signals: `Heartbeat.resume()`, called from `visibilitychange` (visible), `resume` and `pageshow`; and a gap of at least 20 s (`HEARTBEAT_SUSPEND_GAP_MS`) between two ticks of the heartbeat timer, which catches a WebView paused as a whole where no event or hidden tick was seen. The slow and interval limits are unchanged. Consequence: a plugin that blocks a shared thread for 20 s or more in one stretch with no timer tick in between can go unreported; a stall under 20 s is still caught by the host ping and by the guest's own timer.
+
+### MC-12430 — The #2139 fix did not remove the warning on a Note 9 (device row, 2026-12-17)
+
+On Note 9 phone 1 the merged fix (head `3514cccb1`, PR #2140) still shows one slow-plugin toast for an idle synthetic V3 plugin about 5 s after returning from a 5-minute background, in 3 of 3 reps. The pre-fix base `075ba2e54` shows the same in 3 of 3 reps, so no difference was observed in these 6 reps. A busy-loop control plugin still warns (n = 1). The events that call `Heartbeat.resume()` fire at the return (the call itself was not observed), so the remaining path is elsewhere; the source reading in `Agents/Findings-2026-12-17-slowplugin-device-row.md` suggests the guest-side `stallMs` of the paused interval arriving with the second pong after `sawHidden` was cleared, when no ping was outstanding at the resume. That is a hypothesis, not tested. Consequence: #2139 stays open and its acceptance row is not met; a follow-up needs a reproducer for that path (a guest stall reported with a later pong) before changing the watchdog. Decision for the maintainer: whether to reopen the work as a follow-up PR on #2139.
+
+### MC-12431 — Debug-signed APK build and signer replacement for the #2139 row (2026-12-17)
+
+The device row used debug APKs (fixed head and PR base), not a release-signed build, because the claim concerns watchdog timing, not signing. The Note 9's installed build had a different signer, so the lease holder uninstalled the app (synthetic data only, MC-3874) and installed its own; the reset helper `start` passed with the APK hash. The Android generated files were copied from the main checkout into the worktree, source files were not copied. Plugins were handed to the app by the guard `file-chooser` verb from the app's own external files folder, because an import from `/sdcard/Download` failed with `NotReadableError` (cause not examined).
+
+### MC-12440 — #2142: yield between `triggerlua` runs; the widened same-chat writer window is accepted (option A of A-D), 2026-12-17
+
+- Tag: maintainer ruling relayed by lane A (session_018WJbgpvRx1Yk4fhGD3owot), 2026-12-17. Related: #2142, #2127, #1651, #1717, MC-10212, MC-7895, `Agents/Findings-2026-12-17-lua-longtask-attribution.md`, `Agents/stages/2142/PLAN.md`.
+
+**Finding that prompted the question.** No seam in `triggers.ts` can guarantee that no other writer touches chat or variable state between two `triggerlua` runs once the chain yields to the event loop. Today a pure-compute chain is one task (0-2 ms gaps), so nothing can land between runs.
+
+**Reachable same-chat writers (not excluded by the send lock):** (1) risu-trigger / risu-btn manual clicks (`messageActions.svelte.ts:157-199`); (2) message remove, shift-truncate and partial-edit save (`Chat.svelte:280-329`, `870`); (3) the DevTool variable editor (`DevTool.svelte:36-44`); (4) Send during a manual pass (`sendAdmission.ts:40-58`).
+
+**Not reachable:** a stream chunk of this chat's reply and a second Send into the same chat during input, start or output; reroll and branch (`treeBusy`); peer fast-forward (waits on `writingTargets`); display and request modes never run `triggerlua`, so they never yield.
+
+**Options put to the maintainer:** A accept the widened window as the same class the chain already handles (every run re-reads state at use; the same writers can already land at existing awaits such as `v2Wait`, alerts, LLM/fetch calls from Lua and the first engine build); B also refuse manual clicks and Send in a chat mid-chain; C also disable edit, remove and DevTool edits during a chain; D drop the yield.
+
+**Ruling:** A. Implement the yield (50 ms budget, none before the first or after the last run, none on a hidden page); no new refusal behavior, no UI change, no strings.
+
+### MC-12441 — #2142: Note 9 row, longest main-thread task per heavy send 301-389 ms with the yield, against 936-1,067 ms before; soft bar, measured, 2026-12-17
+
+- Tag: session measurement, no maintainer question. Date: 2026-12-17. Related: #2142, #2127, MC-7895, MC-12440, `Agents/stages/2142/evidence/per-send.csv`.
+
+**Setup (MEASURED).** Note 9 phone 2 (serial `2ac80128013f7ece`, SM-N960N, Exynos 9810, Android 10, WebView Chrome 156.0.8078.47). MEASURE release build (`VITE_RISU_MEASURE=1`, `--features measure`) of commit `3dd8308ef` (branch `claude/yield2142`), unsigned SHA-256 `418207F3E9EABAC89D53E8F7BDB40E45864A7795FCF23733CD4D020BB354BF4E`, re-signed by `sign-install.ps1` with the persistent test key (device `base.apk` `ada1d633...5cb6`). Same synthetic fixture as #2127 (`HEAVY2127`, SHA-256 `0545BE6E...EBF88`: 400 messages, 4 identical `triggerlua` copies of a 2,000-line script), mock condition C (400-byte chunks 50 ms apart, 10 events, reply 4,000 B), Wi-Fi off, battery 25.0-25.7 C. 3 cold launches x 4 sends = n=12.
+
+**Result (MEASURED).** Longest task >= 50 ms per send: min 301, median 315.5, max 389 ms (first send of each launch 314 / 349 / 389 ms). Before (#2127, same phone, fixture and mock condition, build `01ae0f6c1`): 936 / 975 / 1,067 ms, n=12. No send had a task >= 1,000 ms (before: 3 of 12). The four `onInput` runs are now four separate tasks of 136-251 ms each with 1-7 ms between them (the page can take input and paint there). The sum of tasks >= 50 ms per send is not lower: median 1,399.5 ms (range 1,293-1,756) against 1,460 (1,345-1,811) before, as expected, because every run still runs; tasks >= 50 ms per send 7-11 against 4-9 before. The soft bar (MC-7895) is a target, not a pass/fail gate; the reduction of the longest task is about 3x on this fixture.
+
+**Limits.** One phone, one synthetic fixture, a cool phone (25-26 C); build differs from the #2127 base (`01ae0f6c1` against `3dd8308ef` on `052df5eae`), so unrelated changes between them are not excluded; B and C each needed a relaunch with `--assume-open` (no send reached the mock in the failed attempts). Meminfo for launch B was not captured. The background-during-chain observation was not run. The earlier INFERRED estimate of about four tasks of 150-320 ms is within the measured 136-251 ms per run.
+
+### MC-12442 — #2142: device rows DV-2142-1..3 (MC-2713), 2026-12-17
+
+- Platform reason: low-spec phone performance, WebView, Android lifecycle (cold start). `pm clear` allowed (synthetic data only). Lease `y2142-n9` on phone 2, released clean by the reset helper `end` (baseline equal, no reset owed). Non-gating measurement rows.
+
+| Row | Steps | Result |
+|---|---|---|
+| DV-2142-1 | `sign-install.ps1` of the pinned unsigned APK (the helper's own `install -r` of the unsigned file exits 1, as in #2127), push fixture, `row-driver import` through the app's file input | PASS on the 2nd attempt (the first answered the empty-profile dialog); 3 characters listed |
+| DV-2142-2 | 3 cold launches x 4 sends on `HEAVY2127`, mock condition C | MEASURED n=12 (MC-12441); B and C needed a relaunch with `--assume-open` |
+| DV-2142-3 | End: force-stop, remove own forward 6311 and reverse 6310, stop the mock, `net-status` off, reset helper `end` | PASS, lease released clean |
+
+Raw data (not committed): `%TEMP%\risu-b715\y2142\run\` (`y2142-{A,B,C}.jsonl`, `summary-*.json`, `analysis-*.md`, `y2142-result.md`).
+
+### MC-12450 — #2144: plan order equals file order for files this app writes; the reader is correct for any order and the plan is not sorted, 2026-12-17
+
+- Tag: design premise, verified from source. Date: 2026-12-17. Related: #2144, `Agents/stages/2111/PLAN.md` T3, `Agents/stages/2144/PLAN.md`.
+
+**Decision applied.** `planAssets` walks `index` in central-directory order (`rtbAssetPlan.ts`), and the app's writer writes the central directory in local order (`zip64Writer.ts` `finish`: "the others keep local order"; only an optional `firstCentral` entry moves, and it is not an asset), so plan order equals file order for a file this app wrote. That is not a format guarantee, so the plan is not sorted (`writeLarge` relies on file order for entries that fold to one key) and the read-ahead windows the copy extents sorted by pair: a foreign file in another order is served the same bytes, only slower.
+
+### MC-12451 — #2144: sealed picked files are not read ahead, 2026-12-17
+
+- Tag: scope note. Date: 2026-12-17. Related: #2144, `src/ts/drive/rtbSealedOpen.ts`.
+
+**Decision.** `windowed` exists only on the plain restore source built from an import source that declares a window (a picked File). A sealed `.rtb` is read through the decrypting source, which offers none, so its copy reads as before. Its picker rate is unmeasured. A follow-up ticket may be filed if the maintainer wants sealed files covered; no product choice is open.
+
+### MC-12452 — #2144: the Note 9 row ran on phone 2 and has no same-phone before-arm, 2026-12-17
+
+- Tag: measurement caveat. Date: 2026-12-17. Related: #2125, MC-12350.
+
+**Decision applied.** Phone 1's lease was held (expired, not reset) by another session, so the row ran on Note 9 phone 2 (`2ac80128013f7ece`), file in `/sdcard/Download`, picked through the real DocumentsUI with the guard's `pick --name` row-by-text recipe (MC-12350). The old-build picker arm (9.4 files/s) and path arm (82 to 89 files/s) were measured on phone 1 on `01ae0f6c1`; this ticket did not rebuild the old APK, so the comparison crosses phone and build. The per-slice figures (0.4 ms here against 35.9 to 38.8 ms there) are the cleaner like-for-like.
+
+### MC-12453 — #2144: process record, 2026-12-17
+
+- Tag: gate record. Date: 2026-12-17. Related: `docs/workflow/gates.md`.
+
+**Record.** Designer plan, Gate 1 by `opus-reviewer` over three rounds (round 1 and 2 `[REJECT]` on test-plan defects: a wrong acceptance row for a short window part, no copy-level fixture reaching `readRanges`, a surviving mutant that serves a window outside its segment; round 3 `[EDITORIAL]`), `senior-advisor` challenge not used (a per-call decorator over an existing reader, cheap to revert), `sonnet-coder` implementation, Gate 2 by `opus-reviewer` (round 1 `[REJECT]`: the `rtbSealedOpen.ts` enablement could be reverted with all tests green; round 2 `[EDITORIAL]`). Mutants M1 to M5, M9, M10a, M10b, M12, M13 and the cache mutant M2 were killed in a scratch copy outside the tree.
+
+### MC-12460 — #2145: the screen flag is a new host bridge `keepScreenOn`, held through `beginBusy('backupLoad')`, 2026-12-17
+
+- Tag: Tier 1 plan. Date: 2026-12-17. Related: #2145, #2111 PLAN section 3 option A, `Agents/Findings-2026-12-17-restore-ab-note9.md` section 5.
+
+**Decision.** No screen-on mechanism existed (the only wake lock is the native import's CPU lock). The smallest host change is `window.addFlags(FLAG_KEEP_SCREEN_ON)` behind a new bridge (`KeepScreenOnBridge`, channel bridge `keepScreenOn.set(boolean)` and the separate object `__risuTaniumKeepScreenOn`). The page holds it from the one choke point every restore passes, `beginBusy('backupLoad')` (five call sites), and releases it in the entry's `end()`; counted holds send one `true` and one `false`. The page's `pagehide` releases all, and the host clears the flag when a new page starts. No restore file of #2144 is touched.
+
+### MC-12461 — #2145: the up-front line is one new key on the progress card subtitle and the two long-restore questions, 2026-12-17
+
+- Tag: copy. Date: 2026-12-17. Related: #2145, `docs/workflow/ui-copy.md`.
+
+**Decision.** `restoreKeepAppInFront` ("Keep the screen on and this app in front until the restore finishes."), 8 locales (translator, MC-058). It is the card subtitle of the `.bin`, `.rtb`, boot and reattach restore cards on Android only, and the last line of the existing time and count questions (`confirmImportScale`, Android only). The short restore-point and older-backup cards and the size and space questions are left alone: they are not long runs. Option B (busy-token backstop, wake lock) and option C stay out of scope.
+
+### MC-12470 — Cause of the #2139 warning after a frozen background, and the fix (2026-12-17)
+
+On a Note 9 the page is frozen in the background, so the plugin guest's own 1 s stall timer runs no tick for the whole pause. After the return the host's `resume()` marks the paused interval, and the first pong is discounted. If the guest's first tick runs after that first pong was sent, the whole pause is recorded as one gap and rides on the second pong, one ping interval (about 5 s) later, when the host has already cleared its paused flag; the host then reads a delay of about the pause length and warns. Round 1 (#2140) only changed the host side, which cannot see this. Fix: on `resume()` the host posts `HEARTBEAT_RESUME` to the iframe and the guest zeroes its stall and resets its last-tick time. No limit was changed; a plugin that really blocks still warns. The new whole-path reproducer `factory.resumeStall.test.ts` runs the real guest script against the real host with a manual clock that can freeze; it is red on the parent commit for pre-freeze phases of 500 ms and up (10 of 15) and green after. The reproducers of round 1 passed on main because they never ran the guest timer against the host.
+
+### MC-12471 — Note 9 rows for the #2139 fix (2026-12-17, phone 1, debug APKs, synthetic data, Wi-Fi off)
+
+Fixed build `2eec92ed8` (apk sha256 `513bb9f4...ff275`): DV-2139b-1, 3 of 3 reps of a 300 s HOME background recorded no slow-plugin toast for an idle plugin in the 26 s after the return read; PASS. Base `8b8d9a7c2` (apk sha256 `50c08317...740d`, device readback match): DV-2139b-2, 3 of 3 reps warned at +6.38, +5.48 and +6.14 s after the return read; the bug reproduces. DV-2139b-3 control on the fixed build: a plugin that busy-loops about 5.5 s still warns (n = 1, foreground). Evidence under `%TEMP%\slowfix2\` (`runF\result.md`, `runB\result.md`). Not covered: other phones, background lengths, the release-signed build.
+
+### MC-12480 — #2149: the Shell composer's Stop control is one ring-around-square control, the ring colored per stage from the existing hue tokens, the stage named in the button title, 2026-12-17
+
+- Tag: Tier 1 plan. Date: 2026-12-17. Related: #2149, MC-058, MC-5574 to MC-5576.
+
+**Decision.** The busy Stop button draws the progress ring around the stop square (one grid cell, hit area unchanged) instead of beside it. The ring is a faint track with a stage-colored top arc, so its rotation is visible (the old full ring rotated invisibly). Stages 1 to 4 and auto mode take `--color-hue-blue-to`, `--color-hue-rose-to`, `--color-hue-green-to`, `--color-hue-violet-to` and `--color-hue-gold-to`: existing document-wide tokens a theme pack can already set, so no new token was added. The stage is exposed as text through the button `title` (`chatShellStage*` keys, 6 new keys in all 8 locales); `aria-label` stays Stop. Auto mode takes gold, not the legacy green, because stage 3 already uses green. Reduced-motion, low-power and `data-still` rules are unchanged; with no animation the arc still shows the stage color.
+
+**Not done.** No visible text label (a tooltip only, which touch users do not see; the color plus the title is the accepted trade-off), and the live-app and phone rows were not run: the evidence is an isolated render of the real component CSS and token sheets (`Agents/stages/2149/evidence/`).
+
+### MC-12540 — Hybrid v2 D1: folder grants are a separate native authority with per-run capability handles; supersedes the workspace-free file-tool rule for granted folders only (#2159)
+
+- Tag: maintainer rulings 2026-12-17 (AskUserQuestion) restated, plus the design choices that implement them. Date: 2026-12-17. Related: #2159, #2150, `Agents/stages/hybrid-v2/D1-DESIGN.md` (D-01..D-29), MC-7193, MC-7473, MC-9281, MC-11921, MC-3375, MC-3415, MC-175, MC-223, MC-350.
+
+An explicitly user-granted folder gives an assistant file tools; with no grant the assistant stays tool-free and streamed (MC-7193, MC-7473, MC-9281, MC-11921 are superseded for granted folders only). Grants live in a native registry that never enters the roots allow set, so no root-string command reaches a grant root and `folder_retain` keeps one owner. Native mints a run-scoped handle per grant; Rust checks root and right at execution and the page never supplies a path as proof. Rights are Discover, Read, Create, Modify, Move and Delete; Modify, Move and Delete each require Read. Durations are Once, Session and Remember-for-this-assistant, all in the first release; Remember is device-local, opt-in, revalidated on use, kept in a sibling `.folder-roots.grants.json`, and never reactivated by restore, import or id collision (MC-3375 is reversed for granted folders only). Overlap is rejected on both binding paths, across assistants and nested inside one assistant's folder. Rights are narrowed in place only; widening means picking the folder again in the system dialog. Desktop only (Windows 11); Android and web are unchanged.
+
+### MC-12541 — Hybrid v2 D1: "Once" ends at the first approved change; Undo of grant changes needs a live grant (#2159)
+
+- Tag: maintainer rulings 2026-12-17. Date: 2026-12-17. Related: #2159, `D1-DESIGN.md` D-03, D-04, D-23..D-25.
+
+Once covers looking and reading for the whole run, then the first approved change (the one approved batch from D3) ends it, whether or not that change succeeds; the user then picks again. Undo of an assistant's change needs a live grant of any duration for the same assistant and folder and runs the inverse natively without a separate right check; once the grant ends the change stays and Undo shows unavailable. Consequence: Once changes can never be undone, and Session changes lose Undo after a restart.
+
+### MC-12542 — Hybrid v2 D1: native folder checks bound the model and app bugs, not hostile page code; shell-capability hardening is a separate ticket (#2159)
+
+- Tag: maintainer ruling 2026-12-17. Date: 2026-12-17. Related: #2159, `D1-DESIGN.md` D-02 and leftover L1, `src-tauri/capabilities/desktop.json`.
+
+The main window may spawn `node`, `npm`, `docker` and `uvx` with any arguments (it predates D1, and MCP stdio servers depend on it), so code running in the page can already read and write what the user can. D1's native checks protect against the model and TypeScript or plumbing bugs. Hardening the shell capability and scoping `folder_*` commands to the main window is a separate ticket, not part of D1.
+
+### MC-12543 — Hybrid v2 D1: network folders allowed one share at a time; WSL folders refused for grants and for new workspace bindings (#2159)
+
+- Tag: maintainer rulings 2026-12-17 (network scope asked twice; kept after two Gate 1 rejects). Date: 2026-12-17. Related: #2159, `D1-DESIGN.md` section 6, D-01, D-21, D-22, D-27..D-29, MC-091.
+
+Network folders may be granted, but all network folders in use at once (assistants' and workspaces' together) must sit inside the same `\\server\share` written the same way; another share or host spelling is refused with a message naming the share in use. Path text decides overlap; a file-identity match only adds refusals and never proves two folders different. A network path that is this PC is refused ("pick it by its drive path"). WSL folders (`\\wsl.localhost\...`) are refused for grants and for new workspace bindings (existing bindings keep working), because `\mnt\c` shows this PC's own drives. Residuals RES-1..3 (NAS-side links inside one share, cloned volume serials, re-exports) are named in the design. This amends the workspace pick for network and WSL paths as a shared-cause scope amendment (MC-091).
+
+### MC-12544 — Hybrid v2 D1: profile-replacing imports clear all four consent stores after the last question; restore points keep permissions; a window reload ends Session access (#2159)
+
+- Tag: maintainer rulings 2026-12-17. Date: 2026-12-17. Related: #2159, `D1-DESIGN.md` section 9, D-06, D-19, D-20, D-26, MC-3415, MC-2252, MC-223.
+
+A `.bin` import that replaces the profile clears tool approvals, stdio approvals, script approvals and folder links (all grants), as `.rtb` restore does, and does so after the import's last question. If a clear fails the import continues, access is revoked in memory and a named notice is shown (MC-223: upstream to fork must always work). On a landed boot import the seals of the stores that cleared are released. Declining the library's own "some items will be incomplete" confirmation after the clear leaves the cleared stores cleared and the profile not replaced; that fails closed and is accepted. Restoring this device's own restore point keeps device permissions; grants of assistants the restore removes are revoked by the start-up check. A window reload ends Session and Once grants and claims.
+
+### MC-12545 — Hybrid v2 D1-0: process finding, three Gate 1 rejects traced to identity-based overlap, resolved by a section 6 rewrite under senior-advisor direction (#2159)
+
+- Tag: session finding, no maintainer question. Date: 2026-12-17. Related: #2159, `D1-DESIGN.md` "Gate 1 closure and carry-over checklist", `Agents/stages/hybrid-v2/D1-DESIGN.md` D-21.
+
+Gate 1 rejected rounds 1 to 3 (round 3 on a Samba share-serial fail-open); a senior-advisor found the repeated class was structural (identity used to prove folders different), so section 6 was rewritten so path text decides and identity can only add refusals. Round 4 was EDITORIAL with six items, carried as a numbered checklist for the D1-1a and D1-1c plans. W2-pre probes on this PC must precede D1-1c coding; NAS probes move to D1-5 and decide no outcome.
+
+### MC-12550 — #2160: the Hybrid assistant list lives in config-root fields, 2026-12-17
+
+- Tag: Tier 2 plan. Date: 2026-12-17. Related: #2150, #2160, MC-350, MC-774.
+
+**Decision.** The assistant list (`utilityAssistants`, open-JSON records `{v:1,id,presetId,name?,memory?}`) and the default id (`defaultUtilityAssistantId`) are config-root fields of the profile, not manifest keys. No REQ token and no codec change; absent keys stay absent, and records, unknown keys and containers this build cannot read are kept as stored. A conversation record carries an optional `assistantId` extra, written once with the record and only for Hybrid. Maintainer ruling 2026-12-17 (AskUserQuestion), recorded here for #2160.
+
+### MC-12551 — #2160: the `.bin` export leaves the assistant list out under a named warning, the default id silently, 2026-12-17
+
+- Tag: Tier 2 plan. Date: 2026-12-17. Related: MC-774, MC-223, MC-12550.
+
+**Decision.** A fork-to-upstream `.bin` drops both keys. The list is named in the leave-out warning before export starts (summary kind `utilityAssistants` and the per-kind prompt); declining writes no file. The default id is a pointer into the list and is never named. A settings-only `.rtb` excludes both keys, and the full `.rtb` carries them.
+
+### MC-12552 — #2160: the `.bin` import keeps the page's assistants, 2026-12-17
+
+- Tag: Tier 2 plan. Date: 2026-12-17. Related: MC-175, MC-223, MC-12550.
+
+**Decision.** `.bin` import is plumbed so the page's own `utilityAssistants` and `defaultUtilityAssistantId` are kept by value and verbatim (as `slashCommands` is), and the file's own keys are dropped. Conversations bound to a page assistant therefore still resolve and no orphan appears. Existing chats stay unbound: no silent ingestion.
+
+### MC-12553 — #2160: B1 memory storage is separate from the assistant list, 2026-12-17
+
+- Tag: Tier 2 plan. Date: 2026-12-17. Related: #2150, MC-12550.
+
+**Decision.** B1 (assistant memory) uses its own new top-level database field, not the A1 records. A1 reserves only the `memory?` flag on the record and the delete-step order band 200 for B1 (grants take 100).
+
+### MC-12554 — #2160 Q1: a bound send runs on the assistant's preset, 2026-12-17
+
+- Tag: Tier 2 plan. Date: 2026-12-17. Related: MC-7885, MC-8400, MC-3820.
+
+**Decision.** For a conversation bound to an assistant, the assistant's current `presetId` replaces the Utility screen's preset choice. The screen choice stays session-only and refilled from the newest record (MC-3820, MC-8400); the persona is still read from the preset at each send (MC-7885). A missing preset refuses the send as `preset-gone` until the assistant is repointed.
+
+### MC-12555 — #2160 Q2: a failing delete step stops the delete, 2026-12-17
+
+- Tag: Tier 2 plan. Date: 2026-12-17. Related: MC-12550.
+
+**Decision.** If any registered delete step fails, the assistant, its default mark and its conversations stay, the failing step is reported and a retry is allowed. The record is removed only after every step's `remove` succeeded. A running reply the delete had stopped stays stopped; the conversation remains usable.
+
+### MC-12556 — #2160 Q3: A1 ships the delete-confirm text builder, 2026-12-17
+
+- Tag: Tier 2 plan. Date: 2026-12-17. Related: MC-058.
+
+**Decision.** `assistantDeleteConfirmText` and its four strings (confirm, default, history, running) ship in A1 as part of the hook contract, in English only; the translator role adds the seven other locales (MC-058).
+
+### MC-12557 — #2160 Q4: at most 100 assistants, 2026-12-17
+
+- Tag: Tier 2 plan. Date: 2026-12-17. Related: MC-12550.
+
+**Decision.** `createAssistant` and `duplicateAssistant` refuse with `limit` at 100 records (the `MAX_CUSTOM_COMMANDS` precedent), which also bounds how large the re-encoded config unit grows.
+
+### MC-12558 — #2160 Q5: the `.bin` warning label of an assistant, 2026-12-17
+
+- Tag: Tier 2 plan. Date: 2026-12-17. Related: MC-774, MC-12551.
+
+**Decision.** Each assistant is labelled by its name, else its linked preset's current name, else its position `#n`. Unreadable records are labelled the same way (by position when they have no usable name or preset), as is a container that is not a list, so the warning shows whenever any label exists, never only when a record is readable.
+
+### MC-12560 — #2161: the C0 spike's code is kept as a patch, not committed, 2026-12-17
+
+- Tag: scope/handling. Date: 2026-12-17. Related: #2161, #2150, `Agents/stages/hybrid-v2/C0-SPIKE.md`, `Agents/stages/hybrid-v2/C0-spike.patch`.
+
+**Decision applied.** The issue says no shipped shortcut, setting or UI, so the throwaway registration and window probes (`qc_spike.rs`, `Cargo.toml`, `Cargo.lock`, `lib.rs`) are stored as a `git apply`-able patch beside the findings doc and are not in the tree. The C1 stage re-applies or rewrites them.
+
+### MC-12561 — #2161: runtime probes ran in a scratch Tauri app outside the tree, 2026-12-17
+
+- Tag: evidence method. Date: 2026-12-17. Related: #2161.
+
+**Decision applied.** Window and shortcut behavior was measured in a scratch crate in `%TEMP%` pinned to tauri 2.12.7 and the plugin 2.4.1 with the repo window's size limits, not in a build of the product (the repo itself got only `cargo check --lib`). Rows that need real key presses, a user window drag, an IME, a second monitor or other OS targets are listed NOT RUN in the doc.
+
+### MC-12562 — #2161: capability finding, Rust-command route needs no capability change, 2026-12-17
+
+- Tag: security-relevant finding (no maintainer ruling taken). Date: 2026-12-17. Related: #2161, MEMQC-SIZING 7.2.
+
+**Finding.** The plugin's JS commands stay denied under the current `main` capabilities (RAN), and app commands are not ACL-gated because `build.rs` defines no app manifest and `src-tauri/permissions/` does not exist (adding either would ACL-gate every app command), so a Rust registration command is callable by any local-origin page script. The product stage must keep that command narrow by construction. Whether to use the Rust or the JS route stays the maintainer's call at C1; this spike only reports the identifiers for both.
+
+### MC-12570 — #2162: B1.0 bench measures the shipped ChroMemory lexical modules unchanged with a synthetic Hybrid-shaped Korean and English fixture, 2026-12-17
+
+- Tag: measurement design. Date: 2026-12-17. Related: #2162, #2150, `Agents/stages/hybrid-v2/MEMQC-SIZING.md` 1.1, 3.1, 5; `Agents/stages/hybrid-v2/B1.0-BENCH.md`.
+
+**Decision applied.** The bench lives in `Agents/Tools/hybrid-recall-bench/`, imports `ChatUnitIndex` and `packUnits` as they ship, applies the Hybrid 8-item and 384-token-per-item caps itself (`packUnits` has neither), and uses generated pseudo-words for planted values and paraphrase stand-ins so the gold record is unambiguous. The paraphrase style is a control (near zero by construction), not a quality figure. No real-derived data was used. Absolute recall depends on the generator's topic-word density; the findings doc states the shape across sizes and profiles, not a quality claim.
+
+### MC-12571 — #2162: findings left for the maintainer, 2026-12-17
+
+- Tag: open decisions, not decided here. Date: 2026-12-17. Related: #2162, spec section 8.
+
+**Open.** The spec's 8-item cap is the binding limit (the 1,024-token total and 384-token item cap never bound in the bench); whether to raise it, tie it to a budget, or keep 8 is the maintainer's. Whether the Hybrid adapter uses earlier-message context fusion (`rankWithContext`) is open: it never helped and lowered recall on 1,000 notes. No product behaviour changed.
+
+### MC-12572 — #2162: Gate 2 disposition, 2026-12-17
+
+- Tag: gate record. Date: 2026-12-17. Related: #2162, `B1.0-BENCH.md`.
+
+Fresh native adversarial reviewer returned [REJECT] with two substantive doc findings (the "per-item cap never cut a gold unit" claim, contradicted by 1 of 40 ko direct queries at 5,000 messages; an unsupported "collection pause" explanation for the mix 20,000 tail) and four editorial ones. All six were fixed in the doc and README and re-checked by the session against `B1.0-bench-results.json` (no harness change). No second review round; the round count is 1.
+
+### MC-12580 — #2169: the built-in pack chat sheets give the Shell composer the plates the picker tiles show, and the tiles are redrawn from the real composer, 2026-12-17
+
+- Tag: Tier 1 plan, maintainer direction. Date: 2026-12-17. Related: #2169, #2149, MC-058.
+
+**Decision.** The maintainer prefers the look of the picker tiles (a filled send plate, a framed plus button) and asked for the composer theme to match them as closely as possible, then for the tiles to be redrawn from the result, including the plus button and the persona tab. PC live check (synthetic data, built worktree on a scratch Node server) showed the real Shell composer in six of the seven packs had a bare paper-plane send icon and a bare plus; only Aqua Halo had plates. The six chat sheets (`docs/design/chat/themes`) now fill `chat-send` per tile (Origin Navy cyan, Banana Cocoa yellow disc, Scratch White blue, Office Sheet blue, Terran Eclipse blue square, Elemental Ivory gold disc) and give `chat-composer-plus` a matching face. `BuiltinPackThumb.svelte` draws, in all seven tiles, the persona tab, the plus button, the field and the send plate with the real paper-plane icon (the old arrow chevron was not what the composer renders). The bundled `.risutheme` archives were rebuilt with the harness and their size and SHA-256 pins updated (`builtins.ts`, `bundled/README.md`); Aqua Halo's archive is unchanged. The corpus golden lines of the two shipped chat sheets in the corpus (Origin Navy, Banana Cocoa) were regenerated.
+
+**Not changed.** The pack format and the manifest versions (a built-in upgrades silently under its id, MC-4705); the default no-pack composer; the send icon itself (a CSS sheet cannot swap the lucide glyph, so tiles draw the paper plane). The tile for Terran Eclipse does not show the cyan focus border the old tile painted permanently; the real field shows it only on focus.
+
+**Evidence.** `Agents/stages/2169/evidence/real-<pack>.png` and `thumb-<pack>.png` (live capture of the final build); `composerPlate.test.ts` fails on the six pre-fix sheets and passes after (Aqua Halo is a compatibility guard).
+
+### MC-12590 — #2170: the grey bar is the composer field's own scrollbar thumb; the fix sizes the field with its border, 2026-12-17
+
+- Tag: defect cause and correction. Date: 2026-12-17. Related: #2170, #2157, `src/ts/chatShell/autoGrowTextarea.ts`.
+
+**Decision.** The stray grey bar is the vertical scrollbar thumb of `textarea[data-part="chat-composer-input"]`, painted by the global `::-webkit-scrollbar` rules in `src/styles.css`. The composer's auto-grow set `height` to `scrollHeight` without the 1 px top and bottom border on a border-box field, so the content (44 px) was always 2 px taller than the client box (42 px) and `overflow-y: auto` kept a scrollbar permanently (PC live read, empty composer, phone and desktop emulation, default theme; clearing `overflow-y` removed the bar). The composer now uses `fitTextareaHeight`, the same border-aware fit the message editors use, so the field overflows only when it reaches its max height. No new color, key or token. The Note 9 screenshot was not taken; Android WebView painting of the thumb over the border box is unverified.
+
+### MC-12700 — Hybrid v2 campaign Q1-Q8 answers are recorded in the issue #2150 preamble and the sizing docs, 2026-12-17
+
+- Tag: pointer. Date: 2026-12-17. Related: #2150, `Agents/stages/hybrid-v2/`.
+
+**Decision.** The maintainer's answers to the Hybrid v2 campaign questions Q1-Q8 (2026-12-17) are recorded in the preamble of issue #2150 and in the sizing documents under `Agents/stages/hybrid-v2/` (`ASSIST-SIZING.md`, `FOLDERS-SIZING.md`, `MEMQC-SIZING.md` and the other documents in that folder). They are not restated here; a later session reads them there.
+
+### MC-12701 — M1 provenance: a turn-level fileCtx note, raw messages after a file task stay searchable, user-approved source-shown reuse, 2026-12-17
+
+- Tag: maintainer ruling. Date: 2026-12-17. Related: #2150, `Agents/stages/hybrid-v2/M1-PROVENANCE-EVAL.md`.
+
+**Decision.** Three rulings on the M1 provenance evaluation, given by the maintainer on 2026-12-17:
+
+- Ask A: YES. A turn stores a turn-level `fileCtx` note, `'task'` or `'ctx'`.
+- Ask B1: YES. Later raw messages after a file task may be searched in other chats' recall. This is NOT the evaluation's recommendation. Only the file text itself is excluded from other chats' recall.
+- Ask B2: YES, with user approval and the source shown.
+
+**Consequence.** The M1 boundary and the classifier design in `Agents/stages/hybrid-v2/M1-PROVENANCE-EVAL.md` must be revised to match Ask B1 before M1 is implemented.
+
+### MC-12702 — Shell/spawn hardening L1 (#2174): prefer consent over blocking, best-effort disclosure, 2026-12-17
+
+- Tag: maintainer ruling. Date: 2026-12-17. Related: #2174.
+
+**Decision.** For the shell/spawn hardening L1 (#2174), the design prefers consent over blocking and discloses on a best-effort basis. Stdio cannot be fully hardened. The hardening must not break genuine MCP or tool launch use.
+
+### MC-12703 — Web search/fetch/browser design ticket #2167 and llama.cpp provider ticket #2168 filed; heavy work deferred past the 2026-12-18 quota reset, 2026-12-17
+
+- Tag: scope and scheduling. Date: 2026-12-17. Related: #2167, #2168.
+
+**Decision.** The web search/fetch/browser design ticket (#2167) and the llama.cpp provider ticket (#2168) were filed on 2026-12-17. Heavy work on both is deferred until after the quota reset at 2026-12-18 01:00 local time.
