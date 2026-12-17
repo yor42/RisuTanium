@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest'
 import { readOnlyReason, type Conversation, type Placeholder, type SavedConversation } from 'src/ts/process/utility/conversations/conversationModel'
 import type { TaskPreset } from 'src/ts/process/utility/taskPreset'
 import type { UtilityWorkspace } from 'src/ts/storage/database.svelte'
-import { HYBRID_CHIP_LIMIT, HYBRID_RECENT_LIMIT, hasReadableConversation, personaChips, recentHybridRows, workspaceChips } from './homeHybrid'
+import { HYBRID_CHIP_LIMIT, HYBRID_RECENT_LIMIT, hasReadableConversation, personaChips, recentHybridRows, recentModeRows, workspaceChips } from './homeHybrid'
 
 /**
  * The pure lists behind the Hybrid Home. Class N (new API, no pre-change base): their value is the scratch mutants they kill
@@ -93,6 +93,28 @@ describe('recentHybridRows', () => {
     test('a read-only conversation that also lost its workspace shows the newer note', () => {
         const rows = recentHybridRows([conversation('both', 1, { req: ['future-feature'], workspaceId: 'w-missing' })], none)
         expect(rows[0].note).toBe('newer')
+    })
+
+    test('notes: a bound row whose assistant is not in the readable set, or whose binding is unreadable, is marked assistant; exact id only', () => {
+        const rows = recentHybridRows([
+            conversation('orphan', 6, { assistantId: 'a-gone' }),
+            conversation('junk', 5, { assistantId: '' }),
+            conversation('live', 3, { assistantId: 'a1' }),
+            conversation('unbound', 2),
+            conversation('both', 1, { assistantId: 'a-gone', workspaceId: 'w-missing' }),
+        ], none, new Set(['a1']))
+        expect(rows.map((row) => [row.id, row.note])).toEqual([
+            ['orphan', 'assistant'], ['junk', 'assistant'], ['live', null], ['unbound', null], ['both', 'assistant'],
+        ])
+    })
+
+    test('without the assistant set no row is marked, and a newer-build row keeps the newer note', () => {
+        expect(recentHybridRows([conversation('orphan', 2, { assistantId: 'a-gone' })], none)[0].note).toBeNull()
+        expect(recentHybridRows([conversation('n', 1, { assistantId: 'a-gone', req: ['future-feature'] })], none, none)[0].note).toBe('newer')
+    })
+
+    test('a Utility row is never marked by the assistant set', () => {
+        expect(recentModeRows([conversation('u', 1, { mode: 'utility', assistantId: 'a-gone' })], none, 'utility', none)[0].note).toBeNull()
     })
 
     test('the row carries the id and the updated time', () => {

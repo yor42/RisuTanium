@@ -6065,6 +6065,7 @@ export const languageSpanish = {
             leaveConfirm: "¿Salir de esta conversación? Una respuesta en curso se detiene y una conversación que no está guardada se pierde.",
             needsNewer: "No se puede reanudar en esta versión de la aplicación",
             workspaceGone: "Su espacio de trabajo ya no existe, así que solo se puede abrir para leer.",
+            assistantGone: "Su asistente híbrido ya no existe o no se puede leer, así que solo se puede abrir para leer.",
             delete: "Eliminar",
             deleteConfirm: (title: string) => `¿Eliminar "${title}"? Se quita del historial de este dispositivo. Los archivos de copia de seguridad que ya hiciste no se modifican.`,
             deleteAll: "Eliminar todas",

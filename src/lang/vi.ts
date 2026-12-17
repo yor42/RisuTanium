@@ -6053,6 +6053,7 @@ export const languageVietnamese = {
             leaveConfirm: "Rời khỏi cuộc trò chuyện này? Phản hồi đang diễn ra sẽ dừng lại, và cuộc trò chuyện chưa được lưu sẽ bị mất.",
             needsNewer: "Không thể tiếp tục trong phiên bản ứng dụng này",
             workspaceGone: "Không gian làm việc của nó không còn tồn tại nên chỉ có thể mở để đọc.",
+            assistantGone: "Trợ lý kết hợp của nó không còn tồn tại hoặc không đọc được nên chỉ có thể mở để đọc.",
             delete: "Xóa",
             deleteConfirm: (title: string) => `Xóa "${title}"? Nó sẽ bị gỡ khỏi lịch sử trên thiết bị này. Các tệp sao lưu bạn đã tạo trước đó không bị thay đổi.`,
             deleteAll: "Xóa tất cả",

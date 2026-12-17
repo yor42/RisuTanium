@@ -20,6 +20,10 @@ import { removeAssistantRecord } from './assistantStore'
  * it then awaits each `remove` in order. Only when all succeeded is the record removed, again with no wait between reading
  * the live list and assigning it. A failing step stops the delete and keeps the assistant, its default mark and its
  * conversations. Conversations are never touched: their raw history stays, and the bound ones open read-only.
+ *
+ * `invalidate` must be idempotent: a delete that failed at a later step is retried, and the retry calls every `invalidate`
+ * again. The stopped run of a bound conversation still stores its own settled turn in that conversation; that is history,
+ * not work under the assistant, and it never touches the assistant list.
  */
 
 export interface AssistantDeleteStep {

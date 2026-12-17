@@ -2,6 +2,7 @@
     import { PlusIcon, ToolboxIcon } from '@lucide/svelte'
     import { language } from 'src/lang'
     import { DBState } from 'src/ts/stores.svelte'
+    import { liveAssistants } from 'src/ts/process/utility/assistants/assistantModel'
     import MainMenu from '../MainMenu.svelte'
     import { formatWhen } from '../../Utility/formatWhen'
     import { openHybridConversation, openPersonaPresetEditor, openUtilityHistory, startHybridConversation } from '../../Utility/hybridEntry'
@@ -26,7 +27,8 @@
     const workspaces = $derived(DBState.db.utilityWorkspaces ?? [])
     const presets = $derived(DBState.db.taskPresets ?? [])
     const workspaceIds = $derived(new Set(workspaces.map((workspace) => workspace.id)))
-    const rows = $derived(recentHybridRows(saved, workspaceIds))
+    const assistantIds = $derived(new Set(liveAssistants().flatMap((assistant) => assistant.id === null ? [] : [assistant.id])))
+    const rows = $derived(recentHybridRows(saved, workspaceIds, assistantIds))
     const showAll = $derived(hasReadableConversation(saved))
     const workspaceList = $derived(workspaceChips(workspaces))
     const personaList = $derived(personaChips(presets))
@@ -84,6 +86,8 @@
                             <time data-part="home-thread-time" class="text-[length:var(--home-text-sm)] text-[color:var(--home-ink-3)]">{language.utility.history.updated(formatWhen(row.updatedAt))}</time>
                             {#if row.note === 'newer'}
                                 <span class="text-[length:var(--home-text-sm)] text-draculared">{language.utility.history.needsNewer}</span>
+                            {:else if row.note === 'assistant'}
+                                <span class="text-[length:var(--home-text-sm)] text-draculared">{language.utility.history.assistantGone}</span>
                             {:else if row.note === 'workspace'}
                                 <span class="text-[length:var(--home-text-sm)] text-draculared">{language.utility.history.workspaceGone}</span>
                             {/if}

@@ -6219,6 +6219,7 @@ export const languageEnglish = {
             leaveConfirm: "Leave this conversation? A reply in progress stops, and a conversation that is not saved is lost.",
             needsNewer: "Can't be resumed in this version of the app",
             workspaceGone: "Its workspace no longer exists, so it can only be opened to read.",
+            assistantGone: "Its Hybrid assistant no longer exists or can't be read, so it can only be opened to read.",
             delete: "Delete",
             deleteConfirm: (title: string) => `Delete "${title}"? It is removed from this device's history. Backup files you already made are not changed.`,
             deleteAll: "Delete all",
