@@ -1,0 +1,3 @@
+# Stage handoff, rel012verify (#2065, #2064), 2026-12-17
+
+Completed: pre-publish draft verification and the real in-app update on Note 9 phone 2 and Windows x64, all PASS (two documented limits). Pages: `Agents/Findings-2026-12-17-0.1.2-draft-verify.md`, `Agents/Findings-2026-12-17-0.1.2-update-verify.md`; MC entries `Agents/mc/rel012verify.md` (MC-12360 to MC-12366). Docs only. Unresolved: issues #2065 and #2064 stay open for the maintainer or lane A; "Install unknown apps" stays ON for RisuTanium on phone 2; the Fold 7 update is the maintainer's (plan step M8). Next stage: none for this ticket; a defect found later in the update path is fixed in 0.1.3.
