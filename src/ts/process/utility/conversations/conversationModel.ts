@@ -209,6 +209,20 @@ export function readCompaction(conversation: Conversation): Compaction | undefin
     return { summary: value.summary, through: value.through, createdAt: value.createdAt, modelKey: value.modelKey }
 }
 
+/** The turn key that marks a turn built by a run to which workspace file context applied. */
+export const FILE_CONTEXT_KEY = 'fileCtx'
+/** The values of `FILE_CONTEXT_KEY` this build understands: the file-task turn and any other turn built under file context. */
+export const FILE_CONTEXT_MARKS: readonly string[] = ['task', 'ctx']
+
+/** The file-context mark of a turn: 'absent' when the key is missing, 'unknown' for any present value this build does not know. */
+export function readFileContextMark(turn: Turn): 'absent' | 'task' | 'ctx' | 'unknown' {
+    if (!Object.hasOwn(turn, FILE_CONTEXT_KEY)) {
+        return 'absent'
+    }
+    const value = turn[FILE_CONTEXT_KEY]
+    return typeof value === 'string' && FILE_CONTEXT_MARKS.includes(value) ? value as 'task' | 'ctx' : 'unknown'
+}
+
 /** `{tokens, source}` of the last prompt, or undefined when the field is absent or uninterpretable. */
 export function readLastPrompt(conversation: Conversation): { tokens: number, source: string } | undefined {
     const value = conversation.record.lastPrompt

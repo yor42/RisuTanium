@@ -18,6 +18,8 @@ import {
     resetConversationWriter, saveUnsavedWhole, scrubStoredError, setConversationHooks, setConversationWriterParams, settleAssistantTurn, storedAssistantTurn,
     storedStep, totalSavedBytes, writeRecordField,
 } from '../conversations/conversationStore'
+import * as conversationStoreExports from '../conversations/conversationStore'
+import { classifyTurns, fileContextBoundary } from '../conversations/memoryEligibility'
 
 type Db = { utilityConversations?: Array<Conversation | Placeholder> }
 const db = () => DBState.db as unknown as Db
@@ -416,6 +418,83 @@ describe('stored steps (redacted step summary)', () => {
         expect(stored.stepsOmitted).toBe(40)
         expect(stored.truncated).toBe(true)
         expect(JSON.stringify(stored)).not.toContain(canary)
+    })
+})
+
+describe('M1: file-context marks through the writers (memory eligibility)', () => {
+    const CTX = { fileCtx: 'ctx' }
+    const hybridConversation = (turns: Turn[]): Conversation => ({
+        id: 'c1',
+        record: { ...newConversationRecord({ mode: 'hybrid', workspaceId: null, preset: null, firstText: 'c1', at: 1, assistantId: 'a-1' }), updatedAt: 10 },
+        turns,
+    })
+    const classesOf = () => classifyTurns(getSavedConversation('c1')!)
+
+    test('T10 (i) Continue of a later marked pair keeps the earlier boundary; the re-sent user turn is a user, a later unmarked reply is post', () => {
+        seed(hybridConversation([
+            turn('u0', 'user', 'ask'), turn('a1', 'assistant', 'read it', CTX), turn('u2', 'user', 'more'),
+            turn('a3', 'assistant', 'cut', { ...CTX, state: 'failed', capped: 'rounds' }),
+        ]))
+        expect(continueCapped('c1', 'u2', 'a3', turn('u2b', 'user', 'more')).ok).toBe(true)
+        expect(fileContextBoundary(getSavedConversation('c1')!.turns)).toBe(1)
+        expect(classesOf()).toEqual(['user', 'post-assistant', 'user'])
+        expect(settleAssistantTurn('c1', turn('a4', 'assistant', 'later'), 0).ok).toBe(true)
+        expect(classesOf()).toEqual(['user', 'post-assistant', 'user', 'post-assistant'])
+    })
+
+    test('T10 (ii) Continue of the boundary pair removes the boundary: the remaining turns are eligible', () => {
+        seed(hybridConversation([
+            turn('u0', 'user', 'ask'), turn('a1', 'assistant', 'fine'), turn('u2', 'user', 'read it'),
+            turn('a3', 'assistant', 'cut', { ...CTX, state: 'failed', capped: 'rounds' }),
+        ]))
+        expect(continueCapped('c1', 'u2', 'a3', turn('u2b', 'user', 'read it')).ok).toBe(true)
+        expect(fileContextBoundary(getSavedConversation('c1')!.turns)).toBeNull()
+        expect(classesOf()).toEqual(['user', 'pre-assistant', 'user'])
+    })
+
+    test('T11 an unsaved conversation saved whole keeps the marks on both roles and the same classes', () => {
+        const whole = hybridConversation([
+            turn('u0', 'user', 'ask'), turn('a1', 'assistant', 'fine'), turn('u2', 'user', 'read it', { fileCtx: 'task' }),
+            turn('a3', 'assistant', 'quoted', CTX), turn('u4', 'user', 'then', CTX), turn('a5', 'assistant', 'odd', { fileCtx: 'future' }),
+        ])
+        expect(saveUnsavedWhole(whole).ok).toBe(true)
+        const stored = getSavedConversation('c1')!
+        expect(stored.turns.map(item => item.fileCtx)).toEqual([undefined, undefined, 'task', 'ctx', 'ctx', 'future'])
+        expect(fileContextBoundary(stored.turns)).toBe(2)
+        expect(classesOf()).toEqual(['user', 'pre-assistant', 'user', 'post-assistant', 'user', 'unknown-mark'])
+    })
+
+    test('T13 guard: every mutation keeps the marks of surviving turns and rewrites no earlier turn', () => {
+        const marks = (turns: readonly Turn[]) => turns.map(item => item.fileCtx)
+        seed(hybridConversation([turn('u0', 'user', 'a'), turn('a1', 'assistant', 'b', CTX), turn('u2', 'user', 'c', { fileCtx: 'task' }), turn('a3', 'assistant', 'd', { ...CTX, state: 'failed', capped: 'errors' })]))
+        const before = getSavedConversation('c1')!.turns
+        const steps: Array<[string, () => unknown]> = [
+            ['appendUserTurn', () => appendUserTurn('c1', turn('u4', 'user', 'e', CTX), null)],
+            ['settleAssistantTurn', () => settleAssistantTurn('c1', turn('a5', 'assistant', 'f', { ...CTX, state: 'failed', capped: 'rounds' }), 0)],
+            ['writeRecordField', () => writeRecordField('c1', { key: 'usage', value: { byModel: [] } })],
+            ['writeRecordField compaction', () => writeRecordField('c1', { key: 'compaction', value: { summary: 's', through: 'u0', createdAt: 1, modelKey: 'm' } })],
+            ['continueCapped', () => continueCapped('c1', 'u4', 'a5', turn('u4b', 'user', 'e', CTX))],
+        ]
+        let held = before
+        for (const [name, run] of steps) {
+            expect(run(), name).toMatchObject({ ok: true })
+            const next = getSavedConversation('c1')!.turns
+            const common = Math.min(held.length, next.length) - (name === 'continueCapped' ? 2 : 0)
+            expect(next.slice(0, common), name).toEqual(held.slice(0, common))
+            expect(marks(next.slice(0, 4)), name).toEqual([undefined, 'ctx', 'task', 'ctx'])
+            held = next
+        }
+        expect(marks(getSavedConversation('c1')!.turns)).toEqual([undefined, 'ctx', 'task', 'ctx', 'ctx'])
+    })
+
+    test('T13 guard: the writer exports are a closed list, so a new mutation needs its own mark guard', () => {
+        expect(Object.keys(conversationStoreExports).sort()).toEqual([
+            'appendUserTurn', 'canAddConversation', 'continueCapped', 'conversationBytes', 'createConversation', 'deleteAllConversations',
+            'deleteConversation', 'deleteOldest', 'deletionCandidates', 'entryGuardTripped', 'getSavedConversation', 'isConversationTombstoned',
+            'newConversationRecord', 'pagesFit', 'placeholderConversations', 'readableConversations', 'recordPresetOf', 'resetConversationWriter',
+            'saveUnsavedWhole', 'scrubStoredError', 'setConversationHooks', 'setConversationWriterParams', 'settleAssistantTurn',
+            'storedAssistantTurn', 'storedStep', 'titleOf', 'totalSavedBytes', 'writeRecordField',
+        ])
     })
 })
 

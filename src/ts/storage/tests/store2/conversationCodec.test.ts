@@ -35,6 +35,17 @@ describe('T2: round trip, carried extras, writer-owned fields', () => {
         expect(plain(assembled(tree))).toEqual(plain(db.utilityConversations))
     })
 
+    test('the file-context mark of either role round-trips, known and unknown values alike (guard: extras travel)', () => {
+        const marked = [
+            turn('t1', 'user', 'a', { fileCtx: 'task' }),
+            turn('t2', 'assistant', 'b', { fileCtx: 'ctx' }),
+            turn('t3', 'user', 'c', { fileCtx: 'future' }),
+            turn('t4', 'assistant', 'd', { fileCtx: null }),
+        ]
+        const read = assembled(encodeWith(dbWith([conversation('c1', marked)])))
+        expect((read[0].turns as Obj[]).map(item => item.fileCtx)).toEqual(['task', 'ctx', 'future', null])
+    })
+
     test('the manifest names a page and carries the token only when there is a conversation', () => {
         const withOne = encodeWith(dbWith([conversation('c1', turns)]))
         expect(withOne.manifest.req).toContain('utility-conversations')
