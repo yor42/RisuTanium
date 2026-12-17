@@ -53190,3 +53190,55 @@ Block MC-12190..12199 (used: 12190, 12191). Source: the `relprep` session, 2026-
 - Tag: session ruling (measurement session, no product decision). Related: #1825, MC-12220.
 
 **Ruling.** The .rtb restore copy phase on the Note 9 (draft 0.1.1 APK, synthetic 451,832-asset backup) ran at 7.4 MiB/s falling to 5.65 MiB/s with the page in front, and stalls completely with the screen off or the app backgrounded. The Fold 7's 0.2 to 0.4 MiB/s is therefore not reproduced by file count; the screen-state hypothesis is proposed as a follow-up ticket text in the findings, not filed.
+
+### MC-12260 — upstream triage #2116: Kimi K3 preserved-thinking flag is ported at LLMFlags number 1001; claudeThinkingAlwaysOn stays at 28, 2026-12-16
+
+- Tag: maintainer decision (relayed by lane A), persisted-format choice. Date: 2026-12-16. Related: #2116, MC-175, MC-223, `Agents/Findings-2026-12-16-upstream-triage.md`.
+
+**Decision.** Option B. Upstream's `kimiK3PreservedThinking` (upstream number 28) is ported into the fork as `LLMFlags` number 1001, next to `claudeMidSystem` 1000 in the fork's own range. The fork keeps `claudeThinkingAlwaysOn` at 28. No renumber and no migration.
+
+**Consequence accepted.** An upstream `.bin` that carries Kimi's 28 on a custom model reads on the fork as `claudeThinkingAlwaysOn` (kept unchanged on export, so lossless, but with that flag's meaning for an Anthropic-format custom model). A fork export carries 1001 for Kimi, which upstream ignores as an unknown number. Fork-range numbers (1000 and up) are the fork's way to avoid clashes with upstream's numbering.
+
+**Why not renumber.** The renumber of `claudeThinkingAlwaysOn` (option A) would have been a Tier 2 persisted-number change right before the 0.1.2 dispatch; the maintainer chose the smaller change and accepts the one-way misread.
+
+### MC-12360 — rel012verify: Wi-Fi window for the real in-app update, switched by hand, 2026-12-17
+
+- Tag: maintainer ruling. Date: 2026-12-17. Related: MC-11740, MC-3773, `Agents/Findings-2026-12-17-0.1.2-update-verify.md`.
+
+**Ruling.** The maintainer authorized one Wi-Fi window for the Android #2065 run and, asked with AskUserQuestion because the guard refuses every Wi-Fi enable (DZ-8), chose to switch Wi-Fi on and off by hand. The session read `net-status` before, during and after; the runner never touched Wi-Fi.
+
+### MC-12361 — rel012verify: the window moved from phone 1 to phone 2, 2026-12-17
+
+- Tag: maintainer ruling. Date: 2026-12-17.
+
+**Ruling.** Phone 1 was leased by another session (ticket 2125), so the lease went to phone 2. The maintainer, asked, ruled the same single window on phone 2. Phone 1 was not touched.
+
+### MC-12362 — rel012verify: desktop updater allowed to reach GitHub for one run, 2026-12-17
+
+- Tag: maintainer ruling. Date: 2026-12-17. Related: plan 2.3 Q4.
+
+**Ruling.** The Rust-side updater of the installed 0.1.1 may reach `github.com`, `api.github.com` and the asset-store redirect for one run; the WebView block flags stay on and were read back before each CDP step. No proxy was used (option a).
+
+### MC-12363 — rel012verify: the Fold 7 is the maintainer's; the PR refs and closes nothing, 2026-12-17
+
+- Tag: session decision following the brief. Date: 2026-12-17.
+
+**Decision.** The Fold 7 update is not run by any agent. The PR says "Refs #2065, refs #2064"; the maintainer or lane A closes after reading the page.
+
+### MC-12364 — rel012verify: 0.1.2 passed the pre-publish checks and the maintainer published, 2026-12-17
+
+- Tag: session verdict. Date: 2026-12-17.
+
+**Decision.** Signer, package, versionCode 1002, six-file delta, `latest.json` and `latest-android.json` all matched (`Agents/Findings-2026-12-17-0.1.2-draft-verify.md`); the maintainer published after the AskUserQuestion round.
+
+### MC-12365 — rel012verify: stored-key survival is shown only by the mask, 2026-12-17
+
+- Tag: session decision. Date: 2026-12-17.
+
+**Decision.** The connection edit screen shows no readable key, so the plan's in-page key hash compare was impossible. The check recorded is the same entry with the same mask and last four characters before and after the update; it is not a decryption proof and the page says so.
+
+### MC-12366 — rel012verify: the desktop census has no pre-update UI baseline, 2026-12-17
+
+- Tag: session decision. Date: 2026-12-17.
+
+**Decision.** The pending offer dialog unmounts the desktop UI at boot and the restore needs a native dialog (no OS input allowed), so the desktop data check rests on the profile file census (identical across control boots and the update). Accepted as a recorded limit, not retried.

@@ -73,7 +73,7 @@ The other files are not for you to open. The `.sig` files, `latest.json`, `lates
 - **Windows.** The installer is not signed, so SmartScreen warns about an unknown publisher. Choose "More info", then "Run anyway".
 - **macOS.** The app is not signed or notarised. Right-click the app, choose Open, and confirm.
 - **Linux, macOS and Arm.** The Linux packages and the macOS and Arm builds were built, but the 0.1.1 release notes say they were not run on real hardware. Expect surprises and tell us about them.
-- **Updates.** The desktop app checks for a newer signed release once at start and offers it. The Android app has an update check too. Both were traced in the code and rehearsed, but the Android update has not been run against a real release yet (#2065 is still open).
+- **Updates.** The desktop app checks for a newer signed release once at start and offers it. The Android app has an update check too. Both were run once against the real published 0.1.2 release, updating from 0.1.1: on an Android phone (Note 9) and on Windows 11 x64, with the app's data unchanged afterwards. That was one run per platform with synthetic data. The desktop check had no screen census of the app before the update, only a count of the profile files. The Fold 7 update, macOS, Arm, Linux and a metered connection were not tested.
 - **Docker.** The image is `ghcr.io/yor42/risutanium`, for `linux/amd64` and `linux/arm64`. The tags are `latest` and one per release, for example `v0.1.2`. To start it by hand (this command is derived from the `Dockerfile` and `docker-compose.yml`; nobody ran it for this README):
 
   ```
