@@ -1,0 +1,8 @@
+# #2177 stage handoff: built-in agent tools research (2026-12-18)
+
+- **Completed:** docs-only PR from branch `claude/agenttools2177` (base `origin/main` `932479303`) adding `Agents/stages/hybrid-v2/TOOLS-RESEARCH.md`. No application code.
+- **Architectural findings (not decisions):** workspace-free Hybrid/Utility runs offer no tools and stream; both are decided by workspace absence. Pure built-ins need workspace-free advertisement, step display and error cap, not D1 grants. D2-1 as sized bundles that with D1/M1, so it is a sequencing question for lane A. Later actions (timer fire, alarm, reminder) split into set-time approval and fire-time action; on Android, anything with the app closed is native-only or needs new runtime architecture.
+- **Changed files:** `Agents/stages/hybrid-v2/TOOLS-RESEARCH.md`, this file.
+- **Gates:** doc-verifier on 62 source claims (7 corrections applied); Gate 2 senior-advisor ACCEPT-WITH-CHANGES (R1-R12 applied); Gate 2 round 2 doc-verifier ACCEPT-WITH-CHANGES (2 wording edits applied). Reports in the session scratch `%TEMP%\t2177\` (not committed).
+- **Unresolved:** section 4 is pending #2178 (`SUBAGENTS-RESEARCH.md`, branch `claude/subagents2178`, not pushed at commit time); maintainer questions Q0-Q11 in section 6 are unasked; no MC entries were written because no decision was made.
+- **Next stage:** after #2178 lands, reconcile section 4 against its answers (incremental, docs only). Then lane A asks Q0 first, then Q1-Q11, and stages the chosen tool tickets. Proposed first slice: date/time prompt text, copy button, pure tools, clock hand-off (needs a Note 9 row).
