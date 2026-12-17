@@ -99,7 +99,21 @@ export interface ConversationRecord {
     usage?: unknown
     cap?: unknown
     req?: string[]
+    /** The Hybrid assistant the conversation is bound to; written once with the record and never changed. Read through `readAssistantBinding`. */
+    assistantId?: unknown
     [extra: string]: unknown
+}
+
+/** How a record binds to a Hybrid assistant: no key, a usable id, or a value this build cannot use as an id. */
+export type AssistantBinding = { kind: 'none' } | { kind: 'bound', id: string } | { kind: 'unreadable' }
+
+/** The binding of a record, read leniently; it never writes and never throws. */
+export function readAssistantBinding(record: ConversationRecord): AssistantBinding {
+    if (!Object.hasOwn(record, 'assistantId')) {
+        return { kind: 'none' }
+    }
+    const stored = record.assistantId
+    return typeof stored === 'string' && stored !== '' ? { kind: 'bound', id: stored } : { kind: 'unreadable' }
 }
 
 export interface Conversation {

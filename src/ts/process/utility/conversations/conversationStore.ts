@@ -216,8 +216,8 @@ export function recordPresetOf(preset: { id: string, name: string } | null): Rec
 }
 
 /** A conversation's record for a first send; the title is that of the first user text. `mode` is written once, here, and never changed; absent means 'utility'. */
-export function newConversationRecord(input: { mode?: string, workspaceId: string | null, preset: RecordPreset | null, firstText: string, at: number }): ConversationRecord {
-    return {
+export function newConversationRecord(input: { mode?: string, workspaceId: string | null, preset: RecordPreset | null, firstText: string, at: number, assistantId?: string | null }): ConversationRecord {
+    const record: ConversationRecord = {
         mode: input.mode ?? 'utility',
         workspaceId: input.workspaceId,
         preset: input.preset,
@@ -225,6 +225,11 @@ export function newConversationRecord(input: { mode?: string, workspaceId: strin
         createdAt: input.at,
         updatedAt: input.at,
     }
+    // The Hybrid assistant binding is written here, once, and only when there is one; no later writer touches the key.
+    if (typeof input.assistantId === 'string') {
+        record.assistantId = input.assistantId
+    }
+    return record
 }
 
 function plainTurn(turn: Turn): Turn {

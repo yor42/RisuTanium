@@ -11,7 +11,7 @@ import { entryLengthBound, worstCaseEntry } from '../../../storage/store2/codec/
 import { utf8Length } from '../../../storage/store2/codec/normalize'
 import { canonicalJson } from '../../../storage/store2/format/canonicalJson'
 import { DBState } from '../../../stores.svelte'
-import { ENTRY_MAX_BYTES, ERROR_MAX_BYTES, STEPS_MAX, STEP_NAME_MAX, type Conversation, type Placeholder, type Turn } from '../conversations/conversationModel'
+import { ENTRY_MAX_BYTES, ERROR_MAX_BYTES, readAssistantBinding, STEPS_MAX, STEP_NAME_MAX, type Conversation, type Placeholder, type Turn } from '../conversations/conversationModel'
 import {
     appendUserTurn, conversationBytes, continueCapped, createConversation, deleteAllConversations, deleteConversation, deleteOldest, deletionCandidates,
     entryGuardTripped, getSavedConversation, isConversationTombstoned, newConversationRecord, pagesFit, placeholderConversations, readableConversations,
@@ -416,5 +416,47 @@ describe('stored steps (redacted step summary)', () => {
         expect(stored.stepsOmitted).toBe(40)
         expect(stored.truncated).toBe(true)
         expect(JSON.stringify(stored)).not.toContain(canary)
+    })
+})
+
+describe('T3: the Hybrid assistant binding on a record', () => {
+    const hybridRecord = (assistantId: string | null | undefined) => newConversationRecord({ mode: 'hybrid', workspaceId: null, preset: null, firstText: 'c1', at: 1, ...(assistantId === undefined ? {} : { assistantId }) })
+    const bound = (turns: Turn[]): Conversation => ({ id: 'c1', record: { ...hybridRecord('a-1'), updatedAt: 10 }, turns })
+
+    test('reproducer: newConversationRecord writes the id it is given, once, and no key otherwise', () => {
+        expect(hybridRecord('a-1').assistantId).toBe('a-1')
+        expect(Object.hasOwn(hybridRecord(undefined), 'assistantId')).toBe(false)
+        expect(Object.hasOwn(hybridRecord(null), 'assistantId')).toBe(false)
+    })
+
+    test('guard: append, settle, record-field and continue writers keep the stored id and never add one', () => {
+        seed(bound([turn('u1', 'user', 'ask'), turn('a1', 'assistant', 'x', { state: 'failed', capped: 'rounds' })]))
+        const idOf = () => getSavedConversation('c1')!.record.assistantId
+        expect(appendUserTurn('c1', turn('u2', 'user', 'more'), { id: 'p1', name: 'P' }).ok).toBe(true)
+        expect(idOf()).toBe('a-1')
+        expect(settleAssistantTurn('c1', turn('a2', 'assistant', 'ok', { state: 'failed', capped: 'rounds' }), 0).ok).toBe(true)
+        expect(idOf()).toBe('a-1')
+        expect(writeRecordField('c1', { key: 'usage', value: { byModel: [] } }).ok).toBe(true)
+        expect(idOf()).toBe('a-1')
+        expect(continueCapped('c1', 'u2', 'a2', turn('u3', 'user', 'again')).ok).toBe(true)
+        expect(idOf()).toBe('a-1')
+    })
+
+    test('guard: the writers do not add an assistantId key to an unbound record', () => {
+        seed(conversation('c1', [turn('u1', 'user', 'ask')]))
+        appendUserTurn('c1', turn('u2', 'user', 'more'), { id: 'p1', name: 'P' })
+        settleAssistantTurn('c1', turn('a2', 'assistant', 'ok'), 0)
+        writeRecordField('c1', { key: 'usage', value: { byModel: [] } })
+        expect(Object.hasOwn(getSavedConversation('c1')!.record, 'assistantId')).toBe(false)
+    })
+
+    test('readAssistantBinding reads none, a usable id and anything else as unreadable, without writing', () => {
+        const record = hybridRecord(undefined)
+        expect(readAssistantBinding(record)).toEqual({ kind: 'none' })
+        for (const value of ['', 7, null, { id: 'a' }, ['a']]) {
+            expect(readAssistantBinding({ ...record, assistantId: value })).toEqual({ kind: 'unreadable' })
+        }
+        expect(readAssistantBinding({ ...record, assistantId: 'a-1' })).toEqual({ kind: 'bound', id: 'a-1' })
+        expect(Object.hasOwn(record, 'assistantId')).toBe(false)
     })
 })

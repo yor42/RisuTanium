@@ -33,6 +33,7 @@ import type { UtilityHistoryLimits } from '../process/utility/conversations/conv
 import type { LibraryRecord } from '../process/utility/library/libraryRecord'
 import type { McpServerRecord } from '../process/mcp/library/mcpServerRecord'
 import type { CustomCommandRecord } from '../process/customCommands'
+import type { UtilityAssistantRecord } from '../process/utility/assistants/assistantModel'
 import type { PriceOverride, UsageRetentionMonths } from '../usage/usageTypes'
 import { isTauri, isNodeServer } from "src/ts/platform"
 import { blankSecretRef } from '../secretRef'
@@ -992,6 +993,15 @@ export interface Database{
      * cannot read, and a value that is not a list, are kept as stored and never rebuilt (format note in `customCommands.ts`).
      */
     slashCommands?:CustomCommandRecord[]
+    /**
+     * The Hybrid assistants a user made: one open-JSON record per assistant `{v: 1, id, presetId, name?, memory?}`. Absent until
+     * the first one; a config-root field (not partitioned) that no `.bin` and no settings-only `.rtb` carries, and that the full
+     * `.rtb` does. A record this build cannot read, a record's unknown keys and a value that is not a list are kept as stored and
+     * never rebuilt (format note in `assistantModel.ts`).
+     */
+    utilityAssistants?:UtilityAssistantRecord[]
+    /** The id of the default Hybrid assistant. Absent for none; a value that is not a known id reads as none and is kept as stored. Same carriage as `utilityAssistants`. */
+    defaultUtilityAssistantId?:string
     /**
      * The library's import limits: per-key non-negative integers, an absent key is the default and 0 turns that limit off. Unknown
      * keys and unusable values are kept as stored; device storage policy, carried by the full `.rtb` and never by a `.bin`.

@@ -502,3 +502,19 @@ describe('Continue button (T41)', () => {
         expect(has(root, 'utility-continue')).toBe(false)
     })
 })
+
+describe('read-only assistant tier (T12)', () => {
+    test('(G) T12: a conversation bound to a missing assistant shows its own banner, not the newer-version one, and disables Send', async () => {
+        seedSaved(stored('c1', [turn('t1', 'user', 'q'), turn('t2', 'assistant', 'a')], 5000, { mode: 'hybrid', assistantId: 'gone' }))
+        await resume('c1')
+        const root = open()
+
+        expect(has(root, 'utility-readonly-assistant')).toBe(true)
+        expect(root.querySelector('[data-testid="utility-readonly-assistant"]')?.textContent).toBe(language.utility.readOnlyAssistantGone)
+        expect(has(root, 'utility-readonly-newer')).toBe(false)
+        expect(has(root, 'utility-readonly-workspace')).toBe(false)
+        type(root, 'more')
+        expect(buttonWithText(root, language.utility.send).disabled).toBe(true)
+        expect(buttonWithText(root, language.utility.copyMarkdown).disabled).toBe(false)
+    })
+})

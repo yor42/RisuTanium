@@ -452,6 +452,8 @@
 
         {#if workspaceGone}
             <div class="rounded-md border border-draculared p-2 text-draculared" role="alert" data-testid="utility-readonly-workspace">{language.utility.readOnlyWorkspaceGone}</div>
+        {:else if utilityConversation.readOnly === 'assistant'}
+            <div class="rounded-md border border-draculared p-2 text-draculared" role="alert" data-testid="utility-readonly-assistant">{language.utility.readOnlyAssistantGone}</div>
         {:else if utilityConversation.readOnly !== null}
             <div class="rounded-md border border-draculared p-2 text-draculared" role="alert" data-testid="utility-readonly-newer">{language.utility.readOnlyNewer}</div>
         {/if}

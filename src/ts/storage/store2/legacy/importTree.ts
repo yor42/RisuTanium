@@ -108,6 +108,10 @@ export interface ImportRequest {
     utilityMcpServers?: JsonValue
     /** The page's own custom slash command container, kept by value and verbatim (a non-array container and a record this build cannot read included): a `.bin` carries none. Absent: the imported profile has none; the tree's own key is removed either way. */
     slashCommands?: JsonValue
+    /** The page's own Hybrid assistant list, kept by value and verbatim (a non-array container and a record this build cannot read included): a `.bin` carries none. Absent: the imported profile has none; the tree's own key is removed either way. */
+    utilityAssistants?: JsonValue
+    /** The page's own default Hybrid assistant id, kept by value and verbatim: a `.bin` carries none. Absent: the imported profile has none; the tree's own key is removed either way. */
+    defaultUtilityAssistantId?: JsonValue
     /**
      * The page's own installed theme packs, kept by value: a `.bin` carries none, so the list the page holds is set on the
      * imported tree. Absent or empty: the imported profile has none. The tree's own `themePacks` key is removed either way.
@@ -282,7 +286,7 @@ export function repairImportRoot(tree: Database): void {
  * `resolveLegacyTree` has already removed `taskPresets`. Shared by the whole and the streamed prepare.
  */
 export function applyImportOverlay(
-    database: Database, request: Pick<ImportRequest, 'taskPresets' | 'utilityWorkspaces' | 'utilityConversations' | 'utilityHistoryLimits' | 'utilityLibrary' | 'utilityLibraryLimits' | 'utilityMcpServers' | 'slashCommands' | 'themePacks' | 'activeThemePack' | 'usageStatics' | 'usagePriceOverrides' | 'ltmEngine' | 'ltmSettings' | 'chatDrafts'>,
+    database: Database, request: Pick<ImportRequest, 'taskPresets' | 'utilityWorkspaces' | 'utilityConversations' | 'utilityHistoryLimits' | 'utilityLibrary' | 'utilityLibraryLimits' | 'utilityMcpServers' | 'slashCommands' | 'utilityAssistants' | 'defaultUtilityAssistantId' | 'themePacks' | 'activeThemePack' | 'usageStatics' | 'usagePriceOverrides' | 'ltmEngine' | 'ltmSettings' | 'chatDrafts'>,
 ): void {
     if (request.taskPresets !== undefined && request.taskPresets.length > 0) {
         // The objects stay open: the type names the fields this build reads, the stored object keeps every key.
@@ -323,6 +327,15 @@ export function applyImportOverlay(
     delete database.slashCommands
     if (request.slashCommands !== undefined) {
         database.slashCommands = structuredClone(request.slashCommands) as unknown as Database['slashCommands']
+    }
+    // The Hybrid assistants and the default's id sit in the config root too: the file's own keys are removed, then the page's values are set as they are.
+    delete database.utilityAssistants
+    delete database.defaultUtilityAssistantId
+    if (request.utilityAssistants !== undefined) {
+        database.utilityAssistants = structuredClone(request.utilityAssistants) as unknown as Database['utilityAssistants']
+    }
+    if (request.defaultUtilityAssistantId !== undefined) {
+        database.defaultUtilityAssistantId = structuredClone(request.defaultUtilityAssistantId) as unknown as Database['defaultUtilityAssistantId']
     }
     delete database.themePacks
     delete database.activeThemePack
@@ -449,7 +462,7 @@ export type PrepareStop = Extract<ImportOutcome, { status: 'declined' | 'read-fa
  * repair would replace.
  */
 export async function prepareImport(
-    request: Pick<ImportRequest, 'source' | 'reader' | 'lists' | 'env' | 'resolve' | 'taskPresets' | 'utilityWorkspaces' | 'utilityConversations' | 'utilityHistoryLimits' | 'utilityLibrary' | 'utilityLibraryLimits' | 'utilityMcpServers' | 'slashCommands' | 'themePacks' | 'activeThemePack' | 'usageStatics' | 'usagePriceOverrides' | 'ltmEngine' | 'ltmSettings' | 'chatDrafts' | 'baseContent'>, hooks: ImportHooks,
+    request: Pick<ImportRequest, 'source' | 'reader' | 'lists' | 'env' | 'resolve' | 'taskPresets' | 'utilityWorkspaces' | 'utilityConversations' | 'utilityHistoryLimits' | 'utilityLibrary' | 'utilityLibraryLimits' | 'utilityMcpServers' | 'slashCommands' | 'utilityAssistants' | 'defaultUtilityAssistantId' | 'themePacks' | 'activeThemePack' | 'usageStatics' | 'usagePriceOverrides' | 'ltmEngine' | 'ltmSettings' | 'chatDrafts' | 'baseContent'>, hooks: ImportHooks,
 ): Promise<PreparedImport | PrepareStop> {
     let tree = request.source.tree
     if (tree === null) {

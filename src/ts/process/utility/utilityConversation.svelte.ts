@@ -24,8 +24,9 @@ import { assembleCompactionPrompt, assembleUtilityPrompt, type LabelledTurn, typ
 import { abortConversationRuns, abortUtilityRun, startUtilityRun, utilityRunLive, type UtilityRun } from './utilityRuns.svelte'
 import { readUtilityLimits, type UtilityLimits } from './conversations/conversationLimits'
 import {
-    checkUserTurn, readCompaction, readLastPrompt, readOnlyReason, RUNNABLE_MODES, TURN_STATES, type Compaction, type Conversation, type ReadOnlyReason, type Step, type Turn,
+    checkUserTurn, readAssistantBinding, readCompaction, readLastPrompt, readOnlyReason, RUNNABLE_MODES, TURN_STATES, type Compaction, type Conversation, type ReadOnlyReason, type Step, type Turn,
 } from './conversations/conversationModel'
+import { assistantAcceptsWork, findAssistant } from './assistants/assistantModel'
 import {
     checkSummary, compactionTarget, COMPACT_NOW_MIN_TURNS, effectiveSummaryBytes, overWindow, shouldAutoCompact, summaryMaxTokens, uncoveredCount,
     type CompactionTarget,
@@ -120,8 +121,8 @@ export interface UtilityTurnMeta {
     steps?: Step[]
 }
 
-/** Why the open conversation cannot be continued: a reading tier of its record, or its workspace is gone. */
-export type UtilityReadOnly = ReadOnlyReason | 'workspace'
+/** Why the open conversation cannot be continued: a reading tier of its record, its workspace is gone, or its Hybrid assistant is gone or unreadable. */
+export type UtilityReadOnly = ReadOnlyReason | 'workspace' | 'assistant'
 
 /**
  * The modes of the shared Utility engine. Only a mode in `RUNNABLE_MODES` is ever held by the open state, and
@@ -143,6 +144,11 @@ export interface UtilityConversationState {
     presetName: string | null
     /** The one workspace this conversation picked, or null for none (no workspace tools, streamed). */
     workspaceId: string | null
+    /**
+     * The Hybrid assistant this conversation is bound to, or null. Locked with the workspace (`isUtilityWorkspaceLocked`); a
+     * saved record carries it from its first send and never changes it. Always null outside Hybrid.
+     */
+    assistantId: string | null
     /** The tool steps of the current run, in call order. Emptied when a turn is sent and by New. */
     steps: ToolStep[]
     /** Which instruction files fed the current run (no text), or null when it has no workspace or has not read them yet. Cleared with steps. */
@@ -194,6 +200,7 @@ export const utilityConversation: UtilityConversationState = $state({
     runId: null,
     presetName: null,
     workspaceId: null,
+    assistantId: null,
     steps: [],
     instructions: null,
     serverNotices: [],
@@ -366,6 +373,56 @@ export function setUtilityWorkspace(workspaceId: string | null): boolean {
     return true
 }
 
+/** The Hybrid assistant the open conversation is bound to, or null. */
+export function getUtilityAssistant(): string | null {
+    return utilityConversation.assistantId
+}
+
+/**
+ * Binds the open, still unlocked Hybrid conversation to the readable assistant `assistantId`, or unbinds it with null. The
+ * binding locks with the workspace choice; only New unlocks it. Returns whether the choice is now `assistantId`.
+ */
+export function setUtilityAssistant(assistantId: string | null): boolean {
+    if (utilityConversation.assistantId === assistantId) {
+        return true
+    }
+    if (isUtilityWorkspaceLocked() || utilityConversation.mode !== 'hybrid') {
+        return false
+    }
+    if (assistantId !== null && !assistantAcceptsWork(assistantId)) {
+        return false
+    }
+    utilityConversation.assistantId = assistantId
+    return true
+}
+
+/**
+ * Stops the open run when it is bound to `assistantId`. Used by an assistant's deletion; it leaves the conversation usable
+ * and never sets `readOnly`, which is recomputed from the binding once the record is gone.
+ */
+export function stopAssistantRun(assistantId: string): void {
+    if (utilityConversation.assistantId === assistantId) {
+        stopUtility()
+    }
+}
+
+/**
+ * Re-derives the open conversation's assistant tier after the assistant `assistantId` was removed: a bound conversation
+ * whose assistant no longer resolves becomes read-only 'assistant'. A conversation with another reason is left as it is.
+ */
+export function refreshAssistantTier(assistantId: string): void {
+    if (utilityConversation.assistantId !== assistantId) {
+        return
+    }
+    if (utilityConversation.readOnly === null && findAssistant(assistantId) === undefined) {
+        utilityConversation.readOnly = 'assistant'
+    }
+    else if (utilityConversation.readOnly === 'assistant' && assistantAcceptsWork(assistantId)) {
+        // A delete that failed leaves the assistant in place, so a tier set while it ran no longer applies.
+        utilityConversation.readOnly = null
+    }
+}
+
 /** The mode of the open conversation; a reader outside this module goes through this accessor. */
 export function getUtilityMode(): UtilityMode {
     return utilityConversation.mode
@@ -388,6 +445,8 @@ export function setUtilityMode(mode: string): boolean {
     }
     // Sound while RUNNABLE_MODES is a subset of UtilityMode.
     utilityConversation.mode = mode as UtilityMode
+    // An assistant belongs to Hybrid only.
+    utilityConversation.assistantId = null
     return true
 }
 
@@ -883,6 +942,7 @@ function clearOpenConversation(): void {
     utilityConversation.runId = null
     utilityConversation.presetName = null
     utilityConversation.workspaceId = null
+    utilityConversation.assistantId = null
     utilityConversation.steps = []
     utilityConversation.instructions = null
     utilityConversation.serverNotices = []
@@ -919,6 +979,8 @@ interface GoSend {
     kind: 'go'
     /** The mode taken when the send was prepared; locked from `preparing`, so the whole send reads this, never the live field. */
     mode: UtilityMode
+    /** The Hybrid assistant this send is bound to (null outside Hybrid or when unbound), taken with the mode. */
+    assistantId: string | null
     userTurn: Turn
     preset: PresetCopy
     /** What the before-send rules add to this send's prompt, already capped; empty for a conversation with no workspace. */
@@ -964,6 +1026,7 @@ function openAsConversation(limits: UtilityLimits, mode: UtilityMode, preset: Pr
         preset: recordPresetOf(preset),
         firstText: first?.content ?? '',
         at: utilityConversation.createdAt,
+        assistantId: mode === 'hybrid' ? utilityConversation.assistantId : null,
     })
     return { id: utilityConversation.conversationId, record, turns }
 }
@@ -981,8 +1044,17 @@ async function prepareSend(presetId: string, text: string, again: { userTurnId: 
     const conversationId = utilityConversation.conversationId
     // Read once: the mode is locked from `preparing`, and every use below and in runSend takes this value.
     const mode = utilityConversation.mode
+    const assistantId = mode === 'hybrid' ? utilityConversation.assistantId : null
     if (utilityConversation.readOnly !== null) {
         return { kind: 'refused', result: refused('read-only', language.utility.refusalReadOnly) }
+    }
+    // A bound send runs on the assistant's own preset; an assistant that is gone, unreadable or being deleted refuses it.
+    const assistant = assistantId === null ? undefined : findAssistant(assistantId)
+    if (assistantId !== null && (assistant === undefined || !assistantAcceptsWork(assistantId))) {
+        return { kind: 'refused', result: refused('read-only', language.utility.refusalReadOnly) }
+    }
+    if (assistant !== undefined && assistant.presetId !== null) {
+        presetId = assistant.presetId
     }
     // 1: a non-empty message whose encoded turn fits.
     const userTurn: Turn = { id: newId(), role: 'user', content: text, at: Date.now() }
@@ -1035,6 +1107,7 @@ async function prepareSend(presetId: string, text: string, again: { userTurnId: 
     const go = (extra: Partial<GoSend>): Prepared => ({
         kind: 'go',
         mode,
+        assistantId,
         userTurn,
         preset,
         hookContext,
@@ -1154,7 +1227,8 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
     // Everything from here to the request runs without a wait: the checks above cannot go stale before the writes below.
     const { userTurn, preset, limits, conversationId, mode } = prepared
     if (utilityConversation.conversationId !== conversationId || utilityConversation.turns.length !== prepared.turnCountAtStart
-        || (getSavedConversation(conversationId) !== undefined) !== prepared.savedAtStart) {
+        || (getSavedConversation(conversationId) !== undefined) !== prepared.savedAtStart
+        || (prepared.assistantId !== null && !assistantAcceptsWork(prepared.assistantId))) {
         return refused('stale', '')
     }
     const workspaceId = getUtilityWorkspace()
@@ -1183,7 +1257,7 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
         else if (keepTurns === 0) {
             const created = createConversation({
                 id: conversationId,
-                record: newConversationRecord({ mode, workspaceId, preset: recordPresetOf(preset), firstText: userTurn.content, at: utilityConversation.createdAt }),
+                record: newConversationRecord({ mode, workspaceId, preset: recordPresetOf(preset), firstText: userTurn.content, at: utilityConversation.createdAt, assistantId: prepared.assistantId }),
                 turns: [],
             })
             const written = created.ok ? appendUserTurn(conversationId, userTurn, recordPresetOf(preset)) : created
@@ -1865,7 +1939,14 @@ export async function openUtilityConversation(id: string, confirmDiscard: () => 
     if (typeof target.record.mode === 'string' && RUNNABLE_MODES.includes(target.record.mode)) {
         utilityConversation.mode = target.record.mode as UtilityMode
     }
-    utilityConversation.readOnly = readOnlyReason(target) ?? (workspaceId !== null && !hasWorkspace(workspaceId) ? 'workspace' : null)
+    // The binding is read from the record only in Hybrid; an unreadable one, or an id that resolves to no readable assistant,
+    // opens read-only. The record is never written here.
+    const binding = utilityConversation.mode === 'hybrid' ? readAssistantBinding(target.record) : { kind: 'none' as const }
+    utilityConversation.assistantId = binding.kind === 'bound' ? binding.id : null
+    const assistantGone = binding.kind === 'unreadable' || (binding.kind === 'bound' && !assistantAcceptsWork(binding.id))
+    utilityConversation.readOnly = readOnlyReason(target)
+        ?? (assistantGone ? 'assistant' : null)
+        ?? (workspaceId !== null && !hasWorkspace(workspaceId) ? 'workspace' : null)
     return 'opened'
 }
 
