@@ -43,7 +43,7 @@ describe('a valid manifest', () => {
     })
 
     test('guard: a manifest is accepted whichever app version wrote it', () => {
-        for (const version of ['0.1.0', '0.1.1']) {
+        for (const version of ['0.1.0', '0.1.1', '0.1.2', '0.1.3']) {
             const result = parseManifest(bytesOf({ ...valid(), writer: { app: 'risutanium', version, build: 'test' } }))
             expect(result.kind, `writer version ${version}`).toBe('ok')
             if (result.kind === 'ok') expect(result.manifest.writer.version).toBe(version)
