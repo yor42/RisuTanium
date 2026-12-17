@@ -29,7 +29,8 @@ Evidence: Note 9 phone 1 (`29f3cde9193f7ece`, lease `llamarow-p1`), published `R
 - The chat row used a character left unnamed; the rename step was skipped (no effect on the route).
 
 ## Follow-up
-#2201: `custom` connection with a `/v1` base URL sends chat to `/v1`. Source: `requests.ts` uses `customURL` as the full URL and gates the `/chat/completions` autofill on `aiModel === 'reverse_proxy'`; SIZING.md for #2168 assumed "the base with autofill". This also affects the preset's prefilled `http://127.0.0.1:8080/v1`.
+#2201: `custom` connection with a `/v1` base URL sends chat to `/v1`. Source: `requests.ts` uses `customURL` as the full URL and gates the `/chat/completions` autofill on `aiModel === 'reverse_proxy'` plus `db.autofillRequestUrl` (so a custom model row never gets it); SIZING.md for #2168 assumed "the base with autofill". This also affects the preset's prefilled `http://127.0.0.1:8080/v1`.
 
 ## Leftovers
-- Windows firewall rule `llamarow-mock-6290` still exists (removal needs an elevated shell): `Remove-NetFirewallRule -DisplayName 'llamarow-mock-6290'`. The mock process is stopped.
+- Windows firewall rule `llamarow-mock-6290` still exists (removal needs an elevated shell): `Remove-NetFirewallRule -DisplayName 'llamarow-mock-6290'`. The mock process is stopped. The Wi-Fi window and the tag commit `e69ebe03e` (read from the GitHub ref API) rest on the session log, not on a file in the run folder.
+
