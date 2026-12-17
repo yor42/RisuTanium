@@ -115,6 +115,51 @@ describe('heartbeat', () => {
         second.hb.stop()
     })
 
+    test('R-k: a clock jump across a paused page (no tick saw it hidden) is not reported, with an outstanding ping', () => {
+        const { hb, events } = rig()
+        advance(HEARTBEAT_SLOW_MS)
+        // The whole WebView is suspended: no timer runs, then the clock is far ahead on the first tick back.
+        clock += 10 * 60 * 1000
+        vi.advanceTimersByTime(1500)
+        hb.pong(1, 10 * 60 * 1000)
+        expect(events).toEqual([])
+        hb.stop()
+    })
+
+    test('R-l: a clock jump across a paused page is not reported, and a guest stall from it is discounted', () => {
+        const { hb, pings, events } = rig()
+        advance(HEARTBEAT_SLOW_MS)
+        hb.pong(1, 0)
+        clock += 10 * 60 * 1000
+        vi.advanceTimersByTime(1500)
+        expect(pings.length).toBe(2)
+        advance(100)
+        hb.pong(2, 10 * 60 * 1000)
+        expect(events).toEqual([])
+        hb.stop()
+    })
+
+    test('R-m: a resume notification discards the outstanding ping and the guest stall, with no clock jump', () => {
+        const { hb, events } = rig()
+        advance(2000)
+        hb.resume()
+        advance(HEARTBEAT_SLOW_MS * 2)
+        expect(events).toEqual([])
+        hb.pong(1, 6000)
+        expect(events).toEqual([])
+        hb.stop()
+    })
+
+    test('G-n: a genuinely slow plugin is still reported (passes before and after)', () => {
+        const { hb, events } = rig()
+        advance(HEARTBEAT_SLOW_MS)
+        hb.pong(1, 0)
+        advance(HEARTBEAT_INTERVAL_MS)
+        advance(HEARTBEAT_SLOW_MS * 2)
+        expect(events).toEqual([{ state: 'slow', rttMs: null }])
+        hb.stop()
+    })
+
     test('G-e: a stale or unknown sequence number is ignored, and stop ends the pings', () => {
         const { hb, pings, events } = rig()
         advance(HEARTBEAT_SLOW_MS)
