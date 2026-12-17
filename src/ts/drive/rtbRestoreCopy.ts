@@ -19,7 +19,8 @@ import type { InlayRestoreResult, InlaySkipped } from './inlayBackupImport'
 import { unescAssetName } from './rtb/assetName'
 import { crc32Final, crc32Update, CRC32_INIT } from './rtb/crc32Running'
 import { decodeInlayMeta, type InlayPair } from './rtb/inlayEntries'
-import { RtbCouldNotReadError } from './rtb/rangeSource'
+import { RtbCouldNotReadError, type RangeSource } from './rtb/rangeSource'
+import { copyRanges } from './rtb/readAheadSource'
 import { RtbSealedAuthError } from './rtb/sealed/errors'
 import { readEntry, type ContainerFinding } from './rtb/zip64Reader'
 import { noteRtbCopyEntries, noteRtbCopyStage, resetRtbCopyTimersAndNative } from './rtbCopyTimers'
@@ -39,6 +40,8 @@ import type { RestorePlan } from './rtbRestorePlan'
  * - An entry's bytes reach their final key only after the entry's CRC-32 matched: the small path writes after `readEntry`
  *   returned `ok`, and the large path finishes its writer only then and aborts it otherwise.
  * - Nothing is written to the profile here, and no write of this stage is a commit.
+ * - The asset copy reads through at most one read-ahead source, made for that call (when the plan's source offers one) and
+ *   dropped when it ends, so a window never serves bytes fetched for an earlier copy.
  */
 
 /** An asset the restore left out, in the shape the notice builder reads. */
@@ -267,14 +270,14 @@ async function targetHolds(state: CopyState, key: string, size: number, crc: num
     }
 }
 
-async function writeSmall(state: CopyState, i: number, key: string, name: string): Promise<Halt | null> {
+async function writeSmall(state: CopyState, source: RangeSource, i: number, key: string, name: string): Promise<Halt | null> {
     const { plan } = state
     const size = plan.index.entry(i).uncompressedSize
     const data = new Uint8Array(size)
     let at = 0
     const entryStarted = MEASURE ? performance.now() : 0
     try {
-        const read = await readEntry(plan.source, plan.index, i, (chunk) => {
+        const read = await readEntry(source, plan.index, i, (chunk) => {
             const sinkStarted = MEASURE ? performance.now() : 0
             if (at + chunk.length > size) {
                 throw new RangeError(`the entry ${name} delivered more than its ${size} bytes`)
@@ -313,7 +316,7 @@ async function writeSmall(state: CopyState, i: number, key: string, name: string
     return null
 }
 
-async function writeLarge(state: CopyState, i: number, key: string, name: string): Promise<Halt | null> {
+async function writeLarge(state: CopyState, source: RangeSource, i: number, key: string, name: string): Promise<Halt | null> {
     const { plan } = state
     // Entries that fold to one key are written in file order: what the pipeline holds lands first.
     await state.pipeline?.drain()
@@ -325,7 +328,7 @@ async function writeLarge(state: CopyState, i: number, key: string, name: string
     }
     let readOfEntry = 0
     try {
-        const read = await readEntry(plan.source, plan.index, i, (chunk) => {
+        const read = await readEntry(source, plan.index, i, (chunk) => {
             const written = writer.write(chunk.slice())
             readOfEntry += chunk.length
             reading(state, readOfEntry)
@@ -353,6 +356,7 @@ async function copyAssets(state: CopyState): Promise<Halt | null> {
         resetRtbCopyTimersAndNative()
     }
     try {
+        const source = plan.source.windowed?.(copyRanges(plan.index, plan.assets.copy)) ?? plan.source
         for (let n = 0; n < plan.assets.copy.length && halt === null; n++) {
             if (pipeline?.failure) {
                 break
@@ -369,8 +373,8 @@ async function copyAssets(state: CopyState): Promise<Halt | null> {
                 state.equal++
             } else {
                 halt = entry.uncompressedSize <= smallLimit
-                    ? await writeSmall(state, i, key, name)
-                    : await writeLarge(state, i, key, name)
+                    ? await writeSmall(state, source, i, key, name)
+                    : await writeLarge(state, source, i, key, name)
             }
             progress(state, entry.uncompressedSize)
             const yieldStarted = MEASURE ? performance.now() : 0
