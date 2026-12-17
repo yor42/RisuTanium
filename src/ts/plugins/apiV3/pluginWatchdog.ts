@@ -33,6 +33,8 @@ export interface HeartbeatOptions {
     onEvent: (event: HeartbeatEvent) => void;
     /** True while the page is hidden: timers are throttled then, so nothing is measured. */
     isHidden?: () => boolean;
+    /** Called when the page came back from the background, so the guest can drop its own stall measure of the pause. */
+    onResume?: () => void;
     now?: () => number;
     intervalMs?: number;
     slowMs?: number;
@@ -108,7 +110,9 @@ export function createHeartbeat(options: HeartbeatOptions): Heartbeat {
             timer = setInterval(tick, Math.max(1, Math.min(intervalMs, Math.floor(slowMs / 2))));
         },
         resume() {
-            if (running) discardPaused();
+            if (!running) return;
+            discardPaused();
+            options.onResume?.();
         },
         pong(value, stallMs) {
             if (!outstanding || value !== outstanding.seq) return;

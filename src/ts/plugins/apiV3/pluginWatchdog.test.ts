@@ -150,6 +150,17 @@ describe('heartbeat', () => {
         hb.stop()
     })
 
+    test('R-o: resume tells the guest to drop its own stall measure, once per resume and not after stop', () => {
+        const onResume = vi.fn()
+        const hb = createHeartbeat({ sendPing: () => {}, onEvent: () => {}, now: () => clock, onResume })
+        hb.start()
+        hb.resume()
+        expect(onResume).toHaveBeenCalledTimes(1)
+        hb.stop()
+        hb.resume()
+        expect(onResume).toHaveBeenCalledTimes(1)
+    })
+
     test('G-n: a genuinely slow plugin is still reported (passes before and after)', () => {
         const { hb, events } = rig()
         advance(HEARTBEAT_SLOW_MS)

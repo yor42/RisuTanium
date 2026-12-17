@@ -22,6 +22,7 @@ type MsgType =
     | 'RESULT_PIECE'
     | 'RESULT_END'
     | 'HEARTBEAT_READY'
+    | 'HEARTBEAT_RESUME'
     | 'HEARTBEAT_PING'
     | 'HEARTBEAT_PONG';
 
@@ -133,19 +134,26 @@ await (async function() {
     // Timing starts at the first ping, so a plugin nobody watches pays nothing.
     let stallMs = 0;
     let stallWatch = false;
+    let stallLast = 0;
+    // The host saw the page come back from the background: the time it was paused is not a stall. A suspended WebView
+    // runs no timer, so the timer below would otherwise report the whole pause as one gap with a later answer.
+    function forgetStall() {
+        stallMs = 0;
+        stallLast = perfNow();
+    }
     function watchStall() {
         if (stallWatch) return;
         stallWatch = true;
-        let last = perfNow();
+        stallLast = perfNow();
         setIv(() => {
             const t = perfNow();
-            if (doc.visibilityState === 'hidden') { last = t; return; }
-            const gap = t - last;
+            if (doc.visibilityState === 'hidden') { stallLast = t; return; }
+            const gap = t - stallLast;
             // The whole gap, not the lateness past the 1 s period: a block that starts mid-period delays this timer by
             // only (block - up to 1 s), so a 3 s block would read as 2 s and never reach the 3 s slow limit. The gap is
             // at least the block, so the report errs high by under one period and never misses a stall of the limit.
             if (gap > 1000 && gap > stallMs) stallMs = gap;
-            last = t;
+            stallLast = t;
         }, 1000);
     }
 
@@ -901,6 +909,10 @@ await (async function() {
             const reported = stallMs;
             stallMs = 0;
             window.parent.postMessage({ type: 'HEARTBEAT_PONG', seq: data.seq, stallMs: reported }, '*');
+        }
+
+        else if (data.type === 'HEARTBEAT_RESUME') {
+            if (stallWatch) forgetStall();
         }
 
         else if (data.type === 'EXECUTE_CODE' && data.reqId) {
@@ -2140,6 +2152,11 @@ export class SandboxHost {
                 } catch (_) { /* iframe already removed */ }
             },
             onEvent: (event) => this.onHealth?.(event),
+            onResume: () => {
+                try {
+                    this.iframe.contentWindow?.postMessage({ type: 'HEARTBEAT_RESUME' } as RpcMessage, '*');
+                } catch (_) { /* iframe already removed */ }
+            },
             isHidden: () => typeof document !== 'undefined' && document.visibilityState === 'hidden',
         });
         this.heartbeat.start();
