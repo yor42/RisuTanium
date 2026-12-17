@@ -2,6 +2,7 @@
     import { onDestroy } from 'svelte'
     import { v4 } from 'uuid'
     import { shownPersonaName } from '../../ts/personaList'
+    import { fitTextareaHeight } from '../../ts/chatShell/autoGrowTextarea'
     import ChevronUpIcon from '@lucide/svelte/icons/chevron-up'
     import PlusIcon from '@lucide/svelte/icons/plus'
     import SendHorizontalIcon from '@lucide/svelte/icons/send-horizontal'
@@ -101,8 +102,7 @@
         void shownDraft.messageInputTranslate
         for (const field of [input, translateInput]) {
             if (!field || field.offsetParent === null) continue
-            field.style.height = '0'
-            field.style.height = `${field.scrollHeight}px`
+            fitTextareaHeight(field)
         }
     })
 
