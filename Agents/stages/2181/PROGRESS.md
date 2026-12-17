@@ -1,0 +1,15 @@
+# Stage progress #2181 (resumable)
+Branch claude/rel013verify. Maintainer approved (2026-12-17, AskUserQuestion): Wi-Fi window one run on a Note 9 (by hand) + desktop updater GitHub reach once. Ping maintainer before A1 download.
+Lease: request rel013verify-a (note9 pool, phone 1 serial 29f3cde9193f7ece, ports 6270-6309), token in %TEMP%\rel013verify\leasetok.txt. Lease ttl 1800s: renew.
+## Pinned inputs (recomputed after gh release download)
+- 0.1.2 APK 330262069 cd9384c0c2aa5b4cc2d5800bc188a888fba510e26c273c5fd098d0b7875d44ab
+- 0.1.3 APK 330257973 8a72f208d022a3d7d6bcefd5ae4f7131e62535f080bd58ce66809a86507693f0 (latest-android.json versionCode 1003)
+- 0.1.2 x64 setup 63961126 cf668669953a8bc102606fff5709c02dca5d619f83d233c29249165c881da030
+- 0.1.3 x64 setup 63978159 24bf4f273b3fbedb6a70d939e028017b02c60c7d4b2fda649eb92256813023df
+- downloads in %TEMP%\rel013verify\dl012, dl013
+## Rows
+- inputs pinned: done
+- A0: pending
+- A1..A6: pending
+- E: pending
+- D0..D6: pending
