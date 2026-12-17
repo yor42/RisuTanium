@@ -9,7 +9,8 @@ Start with [Live-State](Live-State.md) after compaction, then the task-relevant 
 | [Decision-Index](Decision-Index.md) | Generated navigation to raw MC headings; no decision summaries. |
 | [Roadmap](Roadmap.md) | Scope history keyed to issue numbers; not the live status (see GitHub issues). |
 | [Live-State](Live-State.md) | One current-state block with pointers to the latest lane handoffs; rewritten, not history. |
-| Latest lane handoffs | Each lane's current queue and in-flight work (lane A keeps them); older handoffs are superseded. |
+| [Handoffs](Handoffs/README.md) | Tracked since 2026-12-17: the current lane A handoff (`laneA-2026-12-17.md`), the paste prompt for a new lane A, drafts not yet folded; superseded handoffs are in `Handoffs/archive/`. Older October handoffs are in [Archive/handoffs-2026-10](Archive/handoffs-2026-10/README.md). |
+| [Findings-INDEX](Findings-INDEX.md) | Index of the dated `Findings-*.md` evidence reports (kept in place because other records cite them by path). |
 | [Carry-Forward](Carry-Forward.md) | Durable dependencies/open handoffs from finished stages. |
 | [Phase2-Handoff](Phase2-Handoff.md) | Durable performance/reactivity traps; detailed policy is linked rather than duplicated. |
 | [Investigation-Ledger](Investigation-Ledger.md) | Dispatches, real costs and outcomes; not a per-report status register. Absence of a row does not prove no investigation happened. |
