@@ -27,6 +27,12 @@ How RisuAI works:
   - [[Lorebook]]
   - [[Prompt Template]]
   - [[Modules]]
+  - Modes and assistants
+     - [[Utility mode|Utility Mode]]
+     - [[Hybrid folder tools|Hybrid Folder Tools]]
+     - [[Iris]]
+     - [[Studio]]
+  - [[Backups in the .rtb format|Encrypted Backups rtb]]
   - [[Additional Character Screen]]
       - [Emotion Images](Additional-Character-Screen#emotion-images)
   - [[Long Term Memory]]
