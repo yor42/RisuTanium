@@ -1,0 +1,269 @@
+diff --git a/src-tauri/Cargo.lock b/src-tauri/Cargo.lock
+index 2864d29f0..d5e867171 100644
+--- a/src-tauri/Cargo.lock
++++ b/src-tauri/Cargo.lock
+@@ -1633,6 +1633,24 @@ version = "0.3.4"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
+ 
++[[package]]
++name = "global-hotkey"
++version = "0.8.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8c386b0a4a70cb2d39fffd74480f985b6f0bfbcb934b6a6b6b7e630e448f242e"
++dependencies = [
++ "crossbeam-channel",
++ "keyboard-types 0.7.0",
++ "objc2",
++ "objc2-app-kit",
++ "once_cell",
++ "serde",
++ "thiserror 2.0.21",
++ "windows-sys 0.59.0",
++ "x11rb",
++ "xkeysym",
++]
++
+ [[package]]
+ name = "gobject-sys"
+ version = "0.18.0"
+@@ -2368,6 +2386,17 @@ dependencies = [
+  "serde_json",
+ ]
+ 
++[[package]]
++name = "keyboard-types"
++version = "0.7.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b750dcadc39a09dbadd74e118f6dd6598df77fa01df0cfcdc52c28dece74528a"
++dependencies = [
++ "bitflags 2.13.2",
++ "serde",
++ "unicode-segmentation",
++]
++
+ [[package]]
+ name = "keyboard-types"
+ version = "0.8.3"
+@@ -2570,7 +2599,7 @@ dependencies = [
+  "crossbeam-channel",
+  "dpi",
+  "gtk",
+- "keyboard-types",
++ "keyboard-types 0.8.3",
+  "objc2",
+  "objc2-app-kit",
+  "objc2-core-foundation",
+@@ -3721,6 +3750,7 @@ dependencies = [
+  "tauri-plugin-deep-link",
+  "tauri-plugin-dialog",
+  "tauri-plugin-fs",
++ "tauri-plugin-global-shortcut",
+  "tauri-plugin-http",
+  "tauri-plugin-opener",
+  "tauri-plugin-os",
+@@ -4788,6 +4818,21 @@ dependencies = [
+  "url",
+ ]
+ 
++[[package]]
++name = "tauri-plugin-global-shortcut"
++version = "2.4.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "93ff17919fe09852d269bd37b1d3d2e993b9dbb514afe7acbf3346c1d3627e2d"
++dependencies = [
++ "global-hotkey",
++ "log",
++ "serde",
++ "serde_json",
++ "tauri",
++ "tauri-plugin",
++ "thiserror 2.0.21",
++]
++
+ [[package]]
+ name = "tauri-plugin-http"
+ version = "2.8.1"
+@@ -6001,6 +6046,15 @@ dependencies = [
+  "windows-targets 0.52.6",
+ ]
+ 
++[[package]]
++name = "windows-sys"
++version = "0.59.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "1e38bc4d79ed67fd075bcc251a1c39b32a1776bbe92e5bef1f0bf1f8c531853b"
++dependencies = [
++ "windows-targets 0.52.6",
++]
++
+ [[package]]
+ name = "windows-sys"
+ version = "0.60.2"
+@@ -6336,6 +6390,23 @@ dependencies = [
+  "pkg-config",
+ ]
+ 
++[[package]]
++name = "x11rb"
++version = "0.13.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "9993aa5be5a26815fe2c3eacfc1fde061fc1a1f094bf1ad2a18bf9c495dd7414"
++dependencies = [
++ "gethostname",
++ "rustix",
++ "x11rb-protocol",
++]
++
++[[package]]
++name = "x11rb-protocol"
++version = "0.13.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ea6fc2961e4ef194dcbfe56bb845534d0dc8098940c7e5c012a258bfec6701bd"
++
+ [[package]]
+ name = "xattr"
+ version = "1.7.0"
+@@ -6346,6 +6417,12 @@ dependencies = [
+  "rustix",
+ ]
+ 
++[[package]]
++name = "xkeysym"
++version = "0.2.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b9cc00251562a284751c9973bace760d86c0276c471b4be569fe6b068ee97a56"
++
+ [[package]]
+ name = "yoke"
+ version = "0.8.4"
+diff --git a/src-tauri/Cargo.toml b/src-tauri/Cargo.toml
+index 3f8b3fa5e..438a6ab6c 100644
+--- a/src-tauri/Cargo.toml
++++ b/src-tauri/Cargo.toml
+@@ -79,6 +79,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
+ [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+ tauri-plugin-single-instance = { version = "2.5.2", features = ["deep-link"] }
+ tauri-plugin-updater = "~2.14.1"
++tauri-plugin-global-shortcut = "~2.4.1"
+ 
+ [dev-dependencies]
+ # Test-only fixture producers and a one-thread pool for the peak measurement rows.
+diff --git a/src-tauri/src/lib.rs b/src-tauri/src/lib.rs
+index 18c128198..a223b5430 100644
+--- a/src-tauri/src/lib.rs
++++ b/src-tauri/src/lib.rs
+@@ -20,6 +20,7 @@ mod free_space;
+ mod fs_boundary_tests;
+ mod fs_guard;
+ mod launch_inputs;
++mod qc_spike;
+ #[cfg_attr(not(desktop), allow(dead_code))]
+ mod restart_marker;
+ #[cfg(feature = "measure")]
+@@ -949,6 +950,7 @@ pub fn run() {
+         // below would fail to compile on those targets, since the crates aren't even pulled in.
+         builder = builder
+             .plugin(tauri_plugin_deep_link::init())
++            .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+             .plugin(tauri_plugin_updater::Builder::new().build());
+         // After single-instance, so a second launch normally exits first, and not in
+         // `app_plugins`: plugin setups run inside `Builder::build`, before any webview exists, which is the
+@@ -988,6 +990,10 @@ pub fn run() {
+         })
+         .invoke_handler(tauri::generate_handler![
+             take_launch_inputs,
++            qc_spike::qc_spike_register,
++            qc_spike::qc_spike_unregister,
++            qc_spike::qc_spike_reveal_probe,
++            qc_spike::qc_spike_size_probe,
+             launch_was_restart,
+             read_env_secret,
+             write_durable,
+diff --git a/src-tauri/src/qc_spike.rs b/src-tauri/src/qc_spike.rs
+new file mode 100644
+index 000000000..978848eb0
+--- /dev/null
++++ b/src-tauri/src/qc_spike.rs
+@@ -0,0 +1,81 @@
++//! C0 spike (#2161): throwaway probes for a Quick Chat global shortcut. Not shipped.
++use std::sync::Mutex;
++use tauri::{AppHandle, Manager, PhysicalSize, Runtime, Size};
++use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
++
++static CURRENT: Mutex<Option<String>> = Mutex::new(None);
++
++fn reveal<R: Runtime>(app: &AppHandle<R>) {
++    if let Some(w) = app.get_webview_window("main") {
++        let _ = w.unminimize();
++        let _ = w.show();
++        let _ = w.set_focus();
++    }
++}
++
++/// Registers `accel` first and only then drops the previous one, so a conflict keeps the old shortcut.
++#[tauri::command]
++pub fn qc_spike_register<R: Runtime>(app: AppHandle<R>, accel: String) -> Result<String, String> {
++    let gs = app.global_shortcut();
++    gs.on_shortcut(accel.as_str(), |app, _s, ev| {
++        if ev.state == ShortcutState::Pressed {
++            reveal(app);
++        }
++    })
++    .map_err(|e| format!("register failed: {e}"))?;
++    let mut cur = CURRENT.lock().unwrap();
++    if let Some(old) = cur.replace(accel.clone()) {
++        if old != accel {
++            let _ = gs.unregister(old.as_str());
++        }
++    }
++    Ok(format!("registered {accel}"))
++}
++
++#[tauri::command]
++pub fn qc_spike_unregister<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
++    if let Some(old) = CURRENT.lock().unwrap().take() {
++        app.global_shortcut().unregister(old.as_str()).map_err(|e| e.to_string())?;
++    }
++    Ok(())
++}
++
++/// Minimizes the main window, then runs unminimize/show/set_focus and reports the state after each step.
++#[tauri::command]
++pub fn qc_spike_reveal_probe<R: Runtime>(app: AppHandle<R>) -> Result<String, String> {
++    let w = app.get_webview_window("main").ok_or("no main window")?;
++    let mut out = Vec::new();
++    w.minimize().map_err(|e| e.to_string())?;
++    std::thread::sleep(std::time::Duration::from_millis(500));
++    out.push(format!("after minimize: minimized={:?} visible={:?}", w.is_minimized(), w.is_visible()));
++    let _ = w.set_focus();
++    std::thread::sleep(std::time::Duration::from_millis(300));
++    out.push(format!("set_focus only: minimized={:?} focused={:?}", w.is_minimized(), w.is_focused()));
++    let _ = w.unminimize();
++    let _ = w.show();
++    let _ = w.set_focus();
++    std::thread::sleep(std::time::Duration::from_millis(500));
++    out.push(format!("unminimize+show+set_focus: minimized={:?} focused={:?}", w.is_minimized(), w.is_focused()));
++    Ok(out.join("\n"))
++}
++
++/// Sets a compact size below the configured minimum at runtime, with and without lowering the min size.
++#[tauri::command]
++pub fn qc_spike_size_probe<R: Runtime>(app: AppHandle<R>) -> Result<String, String> {
++    let w = app.get_webview_window("main").ok_or("no main window")?;
++    let mut out = Vec::new();
++    let _ = w.unmaximize();
++    let sz = |w: &tauri::WebviewWindow<R>| w.inner_size().map(|s| format!("{}x{}", s.width, s.height)).unwrap_or_default();
++    out.push(format!("start inner={} scale={:?}", sz(&w), w.scale_factor()));
++    let _ = w.set_size(Size::Physical(PhysicalSize::new(420, 180)));
++    std::thread::sleep(std::time::Duration::from_millis(300));
++    out.push(format!("set_size 420x180 with config min: inner={}", sz(&w)));
++    let _ = w.set_min_size(Some(Size::Physical(PhysicalSize::new(300, 120))));
++    let _ = w.set_size(Size::Physical(PhysicalSize::new(420, 180)));
++    std::thread::sleep(std::time::Duration::from_millis(300));
++    out.push(format!("set_min_size 300x120 then set_size 420x180: inner={}", sz(&w)));
++    let _ = w.set_min_size(Some(Size::Physical(PhysicalSize::new(300, 500))));
++    std::thread::sleep(std::time::Duration::from_millis(300));
++    out.push(format!("restore min 300x500: inner={}", sz(&w)));
++    Ok(out.join("\n"))
++}
