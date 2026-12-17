@@ -9,6 +9,7 @@
     import { catalogEntry } from '../../../ts/connections/providerCatalog'
     import { connectionKey } from '../../../ts/connections/keyAccess'
     import { appTestFetcher, canTestConnection, testConnection, type TestFetcher, type TestOutcome } from '../../../ts/connections/connectionTest'
+    import { discoverModelIds } from '../../../ts/connections/modelDiscovery'
     import { rememberTest, rememberedTest, testStamp } from '../../../ts/connections/connectionTestMemory'
     import type { UnderModel } from '../../../ts/connections/customModelsUnder'
     import KeyListInput from '../../UI/GUI/KeyListInput.svelte'
@@ -40,11 +41,13 @@
         onaddmodel?: () => void
         oneditmodel?: (id: string, patch: { name?: string, internalId?: string }) => void
         onremovemodel?: (id: string) => void
+        /** Adds the listed ids that have no model yet and returns how many were added. */
+        ondiscovered?: (ids: string[]) => number
         /** The request a test sends; the page uses the app's own request path. */
         fetcher?: TestFetcher
     }
 
-    let { conn, hint, users, needsKey, pending, error, onrename, onreplace, onclear, onuse, ondelete, models = null, onaddmodel, oneditmodel, onremovemodel, fetcher = appTestFetcher }: Props = $props()
+    let { conn, hint, users, needsKey, pending, error, onrename, onreplace, onclear, onuse, ondelete, models = null, onaddmodel, oneditmodel, onremovemodel, ondiscovered, fetcher = appTestFetcher }: Props = $props()
 
     const uid = $props.id()
 
@@ -109,6 +112,30 @@
             testing = null
             outcome = result.kind === 'cancelled' ? null : result
             if (outcome) rememberTest(conn.id, ran, outcome)
+        }
+    }
+
+    /** The last model-list fetch of this page view: a count added, or null on failure. */
+    let fetched = $state<{ added: number } | 'failed' | null>(null)
+    let fetching = $state(false)
+    // A fetch belongs to the connection page that started it: leaving the page drops its result, so
+    // the ids of one server are never added under another connection.
+    const fetchLife = new AbortController()
+    $effect(() => () => { fetchLife.abort() })
+
+    async function fetchModels(): Promise<void> {
+        if (fetching) return
+        fetching = true
+        fetched = null
+        try {
+            const signal = AbortSignal.any([fetchLife.signal, AbortSignal.timeout(15000)])
+            const ids = await discoverModelIds(conn, await connectionKey(conn), fetcher, signal)
+            if (fetchLife.signal.aborted) return
+            fetched = ids === null ? 'failed' : { added: ondiscovered?.(ids) ?? 0 }
+        } catch {
+            if (!fetchLife.signal.aborted) fetched = 'failed'
+        } finally {
+            fetching = false
         }
     }
 
@@ -325,6 +352,20 @@
                 <PlusIcon size={16} aria-hidden="true" />
                 <span>{language.connectionsModelAdd}</span>
             </button>
+            {#if ondiscovered && (conn.url ?? '').trim() !== ''}
+                <button
+                    type="button"
+                    class="inline-flex items-center gap-2 self-start min-h-11 px-4 rounded-md bg-(--settings-raised) text-(--settings-text) hover:bg-(--settings-hover) disabled:opacity-50 risu-focus-ring"
+                    data-part="settings-connection-model-fetch"
+                    disabled={fetching}
+                    onclick={() => { void fetchModels() }}
+                >{language.connectionsModelsFetch}</button>
+                {#if fetched === 'failed'}
+                    <span class="text-sm text-(--settings-danger)" role="status" data-part="settings-connection-model-fetch-result">{language.connectionsModelsFetchFailed}</span>
+                {:else if fetched}
+                    <span class="text-sm text-(--settings-text)" role="status" data-part="settings-connection-model-fetch-result">{fillLang(language.connectionsModelsFetched, { n: fetched.added })}</span>
+                {/if}
+            {/if}
         </div>
     {/if}
 

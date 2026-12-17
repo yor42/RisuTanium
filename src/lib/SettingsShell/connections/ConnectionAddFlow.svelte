@@ -37,7 +37,7 @@
         .map((group) => ({ group, entries: offered.filter((entry) => entry.group === group) }))
         .filter((item) => item.entries.length > 0))
     // A proxy is named after its host, so the prefill follows the URL until the user types a name.
-    const prefill = $derived(provider ? addPrefillName(DBState.db, provider.provider, url) : '')
+    const prefill = $derived(provider ? addPrefillName(DBState.db, provider.provider, url, provider.preset) : '')
     const shownName = $derived(nameTouched ? name : prefill)
     const canSave = $derived(provider !== null && !pending && shownName.trim() !== ''
         && (key.trim() !== '' || (provider.takesUrl && url.trim() !== '')))
@@ -54,6 +54,7 @@
 
     async function choose(entry: ProviderEntry): Promise<void> {
         provider = entry
+        url = entry.defaultUrl ?? ''
         await tick()
         nameField?.focus()
     }
@@ -88,13 +89,13 @@
             <section class="flex flex-col gap-2" aria-label={groupLabel(item.group)}>
                 <h3 class="text-sm text-(--settings-text-2)">{groupLabel(item.group)}</h3>
                 <ul class="grid gap-2 list-none p-0 m-0">
-                    {#each item.entries as entry (entry.provider)}
+                    {#each item.entries as entry (entry.id)}
                         {@const Icon = providerIconOf({ id: '', name: '', provider: entry.provider, key: '' })}
                         <li>
                             <button
                                 type="button"
                                 class="flex w-full items-center gap-3 min-h-11 px-3 rounded-md border border-(--settings-border-subtle) bg-(--settings-panel) text-left text-(--settings-text) risu-focus-ring active:bg-(--settings-hover)"
-                                data-connection-provider={entry.provider}
+                                data-connection-provider={entry.preset ?? entry.provider}
                                 onclick={() => { void choose(entry) }}
                             >
                                 <Icon class="shrink-0 text-(--settings-text-2)" size={20} aria-hidden="true" />
