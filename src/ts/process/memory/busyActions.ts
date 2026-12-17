@@ -19,6 +19,7 @@
 
 import { writable } from 'svelte/store'
 import { beginInFlight, inFlightKinds, type InFlightKind } from '../inFlightWork'
+import { holdKeepScreenOn } from '../../android/keepScreenOn'
 
 /** Names the kind of work in an entry, so entries can be told apart. */
 export type BusyKind =
@@ -67,6 +68,8 @@ export const busyRefusalLine = writable<string | null>(null)
 // write choke points are not mirrored.
 const BUSY_TOKEN_MAX_AGE_MS = 2 * 60 * 60 * 1000
 const inFlightTokens = new Map<BusyHandle, () => void>()
+// A backup restore keeps the Android screen on while its entry is open: the copy is page-driven, and a screen-off run stalled.
+const screenHolds = new Map<BusyHandle, () => void>()
 
 // Diagnostic bookkeeping only: it never feeds a busy answer. Start times live
 // beside the handle so `BusyHandle` stays `{ kind, end }`.
@@ -111,6 +114,11 @@ export function beginBusy(kind: BusyKind): BusyHandle {
             if (!isBusy({ ignoreDialogWaits: true })) {
                 busyRefusalLine.set(null)
             }
+            const releaseScreen = screenHolds.get(handle)
+            if (releaseScreen) {
+                screenHolds.delete(handle)
+                releaseScreen()
+            }
             const endToken = inFlightTokens.get(handle)
             if (endToken) {
                 inFlightTokens.delete(handle)
@@ -122,6 +130,9 @@ export function beginBusy(kind: BusyKind): BusyHandle {
     startedAtByHandle.set(handle, Date.now())
     begunCount += 1
     inFlightTokens.set(handle, beginInFlight('busy', { maxAgeMs: BUSY_TOKEN_MAX_AGE_MS }))
+    if (kind === 'backupLoad') {
+        screenHolds.set(handle, holdKeepScreenOn())
+    }
     return handle
 }
 

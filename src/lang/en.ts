@@ -865,6 +865,7 @@ export const languageEnglish = {
     restoreStepLoad: 'Load the backup',
     restoreStepFinish: 'Restore other settings',
     restoreStepCleanup: 'Finish start-up clean-up',
+    restoreKeepAppInFront: 'Keep the screen on and this app in front until the restore finishes.',
     patternTaskCountFound: (noun: string, done: number, found: number) => noun ? `${noun} ${done} saved, ${found} found so far` : `${done} saved, ${found} found so far`,
     formating: {
         main: "Main prompt",

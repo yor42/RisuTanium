@@ -35,6 +35,7 @@ import type { Committer } from 'src/ts/storage/store2/commit'
 import type { Store2Session } from 'src/ts/storage/store2/session'
 import type { BootImportTarget } from 'src/ts/storage/store2/legacy/bootImport'
 import type { Database } from 'src/ts/storage/database.svelte'
+const KEEP_LINE = '\n\n' + language.restoreKeepAppInFront
 
 vi.setConfig({ testTimeout: 120_000 })
 
@@ -424,7 +425,7 @@ describe('the import questions of a stub-form file written by the real exporter'
         // About 19 MB of units at 4.4 MB/s plus the long tail is 8 minutes, rounded to 10; the short tail would give 5. The estimate
         // is the same as with the units weighed in full, so this pins that the weight does not reach the time estimate (the minutes
         // part passes before and after the change; the null database sentence is red on the base).
-        expect(confirmTexts(page)).toEqual([language.store2ImportTimeWarning(sizes.entryCount, 10, 0.6, null)])
+        expect(confirmTexts(page)).toEqual([language.store2ImportTimeWarning(sizes.entryCount, 10, 0.6, null) + KEEP_LINE])
     })
 
     test('new behaviour: unit bytes stay in the asset bytes, so a threshold between the asset-only and the asset-plus-unit bytes gives the time notice', async () => {
@@ -438,7 +439,7 @@ describe('the import questions of a stub-form file written by the real exporter'
 
         await loadBin(bytes)
 
-        expect(confirmTexts(page)).toEqual([language.store2ImportTimeWarning(sizes.entryCount, 10, 0.6, null)])
+        expect(confirmTexts(page)).toEqual([language.store2ImportTimeWarning(sizes.entryCount, 10, 0.6, null) + KEEP_LINE])
     })
 
     test('new behaviour: a threshold above the asset-plus-unit bytes asks nothing on Android', async () => {
@@ -504,7 +505,7 @@ describe('the import questions of an upstream-layout file built by hand', () => 
         await loadBin(bytes)
 
         // 72 MiB of units at 4.2 MiB/s plus the long tail is about 8.4 minutes, rounded to 10; the free space is sized from the asset bytes, which include the units.
-        expect(confirmTexts(page)).toEqual([language.store2ImportTimeWarning(sizes.entryCount, 10, 0.7, sizes.databaseClassMegabytes)])
+        expect(confirmTexts(page)).toEqual([language.store2ImportTimeWarning(sizes.entryCount, 10, 0.7, sizes.databaseClassMegabytes) + KEEP_LINE])
     })
 
     test('guard: a file without unit entries and a small database entry asks nothing', async () => {

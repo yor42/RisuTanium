@@ -888,6 +888,7 @@ export const languageGerman = {
     "restoreStepLoad": "Backup laden",
     "restoreStepFinish": "Weitere Einstellungen wiederherstellen",
     "restoreStepCleanup": "Aufräumen beim Start abschließen",
+    "restoreKeepAppInFront": "Lass den Bildschirm eingeschaltet und die App im Vordergrund, bis die Wiederherstellung abgeschlossen ist.",
     "patternTaskCountFound": (noun: string, done: number, found: number) => noun ? `${noun} ${done} gespeichert, bisher ${found} gefunden` : `${done} gespeichert, bisher ${found} gefunden`,
     "chatShellTranslationClose": "Übersetzungseditor schließen",
     "formating": {

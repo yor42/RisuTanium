@@ -860,6 +860,7 @@ export const languageJapanese = {
     restoreStepLoad: "バックアップを読み込み",
     restoreStepFinish: "その他の設定を復元",
     restoreStepCleanup: "起動時のクリーンアップを完了",
+    restoreKeepAppInFront: "復元が完了するまで、画面をオンにしたまま、このアプリを前面に表示しておいてください。",
     patternTaskCountFound: (noun: string, done: number, found: number) => noun ? `${noun} ${done}件保存済み、これまでに${found}件見つかりました` : `${done}件保存済み、これまでに${found}件見つかりました`,
     chatShellTranslationClose: "翻訳エディターを閉じる",
     formating: {

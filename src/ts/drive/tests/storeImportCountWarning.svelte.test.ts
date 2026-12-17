@@ -42,6 +42,7 @@ vi.mock('../../stores.svelte', async () => {
 vi.mock('../../storage/appFreeSpace', () => ({ readAppDataFreeBytes: async () => box.free }))
 
 import { confirmImportScale } from '../storeImport'
+const KEEP_LINE = '\n\n' + language.restoreKeepAppInFront
 
 const SMALL_BYTES = 0.65e9
 const DATABASE = 100
@@ -59,7 +60,7 @@ beforeEach(() => {
 describe('the entry-count trigger on Android', () => {
     test('new behaviour: 150,070 entries with 0.65 GB show the count notice, without a minutes figure (the measured phone case)', async () => {
         expect(await confirmImportScale(fileSize(SMALL_BYTES), 150_070, DATABASE, 0)).toBe(true)
-        expect(box.texts).toEqual([language.store2ImportCountWarning(150_070, importGigabytesText(importFreeSpaceBytes(SMALL_BYTES)), null, null, false)])
+        expect(box.texts).toEqual([language.store2ImportCountWarning(150_070, importGigabytesText(importFreeSpaceBytes(SMALL_BYTES)), null, null, false) + KEEP_LINE])
         expect(box.texts[0]).toContain('150070 files')
         expect(box.texts[0]).toContain('may take a long time')
         expect(box.texts[0]).not.toMatch(/minutes|hours/)
@@ -84,8 +85,8 @@ describe('the entry-count trigger on Android', () => {
         box.free = 100
         await confirmImportScale(fileSize(1000), 30_000, DATABASE, 0)
         expect(box.texts).toEqual([
-            language.store2ImportCountWarning(30_000, 0.6, null, 1, false),
-            language.store2ImportCountWarning(30_000, 0.6, null, 0, true),
+            language.store2ImportCountWarning(30_000, 0.6, null, 1, false) + KEEP_LINE,
+            language.store2ImportCountWarning(30_000, 0.6, null, 0, true) + KEEP_LINE,
         ])
         expect(box.texts[1]).toContain('the import stops')
     })

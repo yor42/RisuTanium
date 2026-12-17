@@ -23,6 +23,7 @@ import type { Committer } from 'src/ts/storage/store2/commit'
 import type { Store2Session } from 'src/ts/storage/store2/session'
 import type { BootImportTarget } from 'src/ts/storage/store2/legacy/bootImport'
 import type { Database } from 'src/ts/storage/database.svelte'
+const KEEP_LINE = '\n\n' + language.restoreKeepAppInFront
 
 vi.setConfig({ testTimeout: 60_000 })
 
@@ -270,9 +271,9 @@ async function pickAtBoot(target: BootImportTarget, bytes: Uint8Array) {
 }
 
 /** The text of a two-entry file with a 100-byte database: 2 files, a 5 minute estimate, 0.6 GB free space needed. */
-const SMALL_DATABASE_TEXT = language.store2ImportTimeWarning(2, 5, 0.6, null)
+const SMALL_DATABASE_TEXT = language.store2ImportTimeWarning(2, 5, 0.6, null) + KEEP_LINE
 /** The same file with a 17 MiB database (17,825,792 bytes, 18 decimal megabytes): the tail makes it 10 minutes and the database sentence is folded in. */
-const LARGE_DATABASE_TEXT = language.store2ImportTimeWarning(2, 10, 0.6, 18)
+const LARGE_DATABASE_TEXT = language.store2ImportTimeWarning(2, 10, 0.6, 18) + KEEP_LINE
 
 describe('the Android time warning on a store2 page', () => {
     test('new behaviour: assets over the threshold show the time and space text, once, before anything is written', async () => {
@@ -397,7 +398,7 @@ describe('the Android free-space check', () => {
 
         await loadBin(binWith(100))
 
-        const expected = language.store2ImportTimeWarning(2, 5, 0.6, null, 1.5, false)
+        const expected = language.store2ImportTimeWarning(2, 5, 0.6, null, 1.5, false) + KEEP_LINE
         expect(confirmTexts(page)).toEqual([expected])
         expect(expected).toContain('About 1.5 GB is free.')
         expect(expected).not.toContain('cannot check')
@@ -411,7 +412,7 @@ describe('the Android free-space check', () => {
 
         await loadBin(binWith(100))
 
-        const expected = language.store2ImportTimeWarning(2, 5, 0.6, null, 0.5, true)
+        const expected = language.store2ImportTimeWarning(2, 5, 0.6, null, 0.5, true) + KEEP_LINE
         expect(confirmTexts(page)).toEqual([expected])
         expect(expected).toContain('Only about 0.5 GB is free')
         expect(expected).toContain('the import stops')

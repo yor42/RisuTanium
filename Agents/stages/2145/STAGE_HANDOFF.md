@@ -1,0 +1,9 @@
+# Stage handoff #2145 (restore: keep-screen-on flag and keep-in-front line)
+
+PR: see the ticket. Refs #2145 until the device row passes.
+
+**Done.** Host bridge `keepScreenOn` (Kotlin `KeepScreenOnBridge`, `BridgeScope`, `HostMessageListener`, `MainActivity.applyKeepScreenOn`, proguard keep), page holder `src/ts/android/keepScreenOn.ts` (counted, idempotent, `pagehide` release), hook in `busyActions.beginBusy` for `backupLoad`, card subtitle (`restoreKeepLine.ts`, `restoreProgress.ts`), dialog suffix (`storeImport.confirmImportScale`), key `restoreKeepAppInFront` in 8 locales. MC-12460, MC-12461 in `Agents/mc/2145.md`.
+
+**Tests.** `keepScreenOn.test.ts` (lifecycle incl. throw path, pagehide, legacy object), `restoreKeepAppInFront.test.ts`, three storeImport warning tests updated for the suffix, `BridgeScopeTest.kt` cases (JVM test not run here). Vitest over src/ts/drive, android, process, lang green; svelte-check 0 errors.
+
+**Owed: Note 9 row (flag, not the stall).** Both phones were leased when this session finished (2139 slowrow, 2142 y2142). Steps: android-build lease, build a debug/release APK from this branch, phone lease on a Note 9 (never the Fold 7 or an unidentified serial), synthetic `.rtb` (F16 section 10 recipe, enough assets for several minutes), start the restore through Settings, Backup & Files, then read back without touching the phone: CDP `window.__risuTaniumBusy` shows `backupLoad`; `adb shell dumpsys window | findstr KEEP_SCREEN_ON` / `dumpsys power` shows a held screen wake (`mWakefulness=Awake`, window with `keep-screen-on`) well past the screen timeout (set timeout to 15 s beforehand, restore it after); after the restore ends the flag is gone and the screen times out normally. State in the row that it tests the flag, not the stall. Lane A closes #2145 by hand after the row passes (PR body uses `Refs`).
