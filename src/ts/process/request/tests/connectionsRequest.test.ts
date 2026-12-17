@@ -275,6 +275,31 @@ describe('a connection of another provider is never used', () => {
         expect(h.calls.some((call) => call.url.includes('api.openai.com'))).toBe(false)
     })
 })
+describe('a custom model posts chat to its connection URL as typed', () => {
+    const customOn = (url: string) => installDb({
+        aiModel: 'xcustom:::c1', connections: [{ id: 'conn-9', name: 'Local', provider: 'custom', key: '', url }],
+        customModels: [{ id: 'xcustom:::c1', name: 'c1', internalId: 'c1', url: '', key: '', format: 0, flags: [], tokenizer: 0, connectionId: 'conn-9' }],
+    })
+
+    test('the llama.cpp preset URL reaches /v1/chat/completions, not /v1', async () => {
+        const { PROVIDER_CATALOG } = await import('../../../connections/providerCatalog')
+        const url = PROVIDER_CATALOG.find((entry) => entry.preset === 'llamacpp')?.defaultUrl ?? ''
+        customOn(url)
+
+        await ask()
+
+        expect(h.calls.map((call) => new URL(call.url).pathname)).toEqual(['/v1/chat/completions'])
+    })
+
+    test('a full URL from an upstream backup is posted byte for byte', async () => {
+        customOn('https://x.invalid/v1/chat/completions')
+
+        await ask()
+
+        expect(h.calls.map((call) => call.url)).toEqual(['https://x.invalid/v1/chat/completions'])
+    })
+})
+
 describe('a legacy database loaded through the real setDatabase still reaches the request', () => {
     // Guards: they pass on the tree before connections existed (the key is read from the legacy field) and after (it is read from the migrated connection).
     test('T13p: the legacy OpenAI key is the one the request carries', async () => {

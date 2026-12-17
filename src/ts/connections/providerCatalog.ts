@@ -58,12 +58,15 @@ export function allowsSeveral(provider: ConnectionProvider): boolean {
 
 const LLAMACPP_LABEL = 'llama.cpp'
 
-/** llama-server speaks the OpenAI-compatible API, so its preset stores an ordinary custom connection. */
+/**
+ * llama-server speaks the OpenAI-compatible API, so its preset stores an ordinary custom connection.
+ * The URL is the full chat path because a custom model posts chat to the connection URL as typed.
+ */
 const LLAMACPP_PRESET: ProviderEntry = {
     id: 'preset:llamacpp',
     provider: 'custom',
     preset: 'llamacpp',
-    defaultUrl: 'http://127.0.0.1:8080/v1',
+    defaultUrl: 'http://127.0.0.1:8080/v1/chat/completions',
     group: 'local',
     icon: GROUP_ICONS.local,
     label: LLAMACPP_LABEL,

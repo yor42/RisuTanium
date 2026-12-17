@@ -15,6 +15,12 @@ describe('discoverModelIds', () => {
         expect(fetcher).toHaveBeenCalledWith('http://127.0.0.1:8080/v1/models', {}, signal)
     })
 
+    it('reads the list beside a full chat URL (what the llama.cpp preset stores)', async () => {
+        const fetcher = vi.fn<TestFetcher>().mockResolvedValue({ status: 200, data: { data: [{ id: 'a' }] } })
+        expect(await discoverModelIds({ ...conn, url: 'http://127.0.0.1:8080/v1/chat/completions' }, '', fetcher, signal)).toEqual(['a'])
+        expect(fetcher).toHaveBeenCalledWith('http://127.0.0.1:8080/v1/models', {}, signal)
+    })
+
     it('sends the first key line as a bearer token and reads a models list of strings', async () => {
         const fetcher = vi.fn<TestFetcher>().mockResolvedValue({ status: 200, data: { models: ['m1'] } })
         expect(await discoverModelIds(conn, 'k1\nk2', fetcher, signal)).toEqual(['m1'])

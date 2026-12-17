@@ -1,5 +1,5 @@
 import type { Connection } from './connections'
-import type { TestFetcher } from './connectionTest'
+import { modelsBase, type TestFetcher } from './connectionTest'
 
 /**
  * The model ids a custom endpoint lists at `<url>/models` (the OpenAI-compatible list, which
@@ -12,7 +12,7 @@ export async function discoverModelIds(
     fetcher: TestFetcher,
     signal: AbortSignal,
 ): Promise<string[] | null> {
-    const base = (conn.url ?? '').trim().replace(/\/+$/, '')
+    const base = modelsBase(conn.url)
     if (conn.provider !== 'custom' || !/^https?:\/\//i.test(base)) return null
     const first = key.split('\n').map((line) => line.trim()).find((line) => line !== '') ?? ''
     const headers: { [name: string]: string } = first === '' || first.startsWith('${') ? {} : { Authorization: `Bearer ${first}` }

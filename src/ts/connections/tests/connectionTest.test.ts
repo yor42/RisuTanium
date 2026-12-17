@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { canTestConnection, testConnection, type TestFetcher } from '../connectionTest'
+import { canTestConnection, modelsBase, testConnection, type TestFetcher } from '../connectionTest'
 import { GLOBAL_SLOT_PROVIDERS, SERVICE_SLOTS, type Connection } from '../connections'
 
 const conn = (over: Partial<Connection>): Connection => ({ id: 'c1', name: 'n', provider: 'openai', key: '', ...over })
@@ -52,6 +52,19 @@ describe('testConnection', () => {
         expect(canTestConnection(conn({ provider: 'mistral' }))).toBe(true)
         expect(canTestConnection(conn({ provider: 'novelai' }))).toBe(false)
         expect(canTestConnection(conn({ provider: 'custom', url: 'http://localhost:1234/v1' }))).toBe(true)
+    })
+})
+
+describe('modelsBase', () => {
+    it('drops a trailing /chat/completions so the list is read beside the chat path', () => {
+        expect(modelsBase('http://h:8080/v1/chat/completions')).toBe('http://h:8080/v1')
+        expect(modelsBase(' http://h:8080/v1/Chat/Completions/ ')).toBe('http://h:8080/v1')
+    })
+
+    it('leaves a base URL and an unrelated path alone', () => {
+        expect(modelsBase('http://h:8080/v1/')).toBe('http://h:8080/v1')
+        expect(modelsBase('https://h/api/completions')).toBe('https://h/api/completions')
+        expect(modelsBase(undefined)).toBe('')
     })
 })
 
