@@ -24,13 +24,13 @@ vi.mock(import('../../ts/stores.svelte'), () => {
 })
 vi.mock('../../ts/alertBack', () => ({ closeDialogForBack: vi.fn() }))
 vi.mock('../../ts/toast/toastHost.svelte', () => ({ postToast: vi.fn(), postUndoToast: vi.fn() }))
-const h = vi.hoisted(() => ({ calls: [] as string[], status: 200, gate: null as Promise<void> | null }))
+const h = vi.hoisted(() => ({ calls: [] as string[], status: 200, gate: null as Promise<void> | null, data: null as unknown }))
 vi.mock('../../ts/connections/connectionTest', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../ts/connections/connectionTest')>()),
     appTestFetcher: async (url: string) => {
         h.calls.push(url)
         if (h.gate) await h.gate
-        return { status: h.status, data: { data: [{}, {}] } }
+        return { status: h.status, data: h.data ?? { data: [{}, {}] } }
     },
 }))
 
@@ -60,6 +60,7 @@ beforeEach(() => {
     h.calls = []
     h.status = 200
     h.gate = null
+    h.data = null
     DBState.db = {
         connections: [
             { id: 'c-custom', name: 'Local', provider: 'custom', key: 'sk-test-AAAA1234', url: 'https://l.invalid/v1' },
@@ -264,5 +265,50 @@ describe('custom models under a connection', () => {
         input.dispatchEvent(new Event('change', { bubbles: true }))
         await settle()
         expect(DBState.db.customModels[0].name).toBe('Renamed')
+    })
+})
+
+describe('model list fetch', () => {
+    test('adds the listed ids that have no model yet, once, and reports the count', async () => {
+        h.data = { data: [{ id: 'm1' }, { id: 'gguf-a' }] }
+        await openDetail('c-custom')
+        part('settings-connection-model-fetch').click()
+        await settle()
+        expect(h.calls).toEqual(['https://l.invalid/v1/models'])
+        expect(DBState.db.customModels.filter((m) => m.connectionId === 'c-custom').map((m) => m.internalId)).toEqual(['m1', 'gguf-a'])
+        expect(part('settings-connection-model-fetch-result').textContent).toContain('1')
+        part('settings-connection-model-fetch').click()
+        await settle()
+        expect(DBState.db.customModels.filter((m) => m.connectionId === 'c-custom')).toHaveLength(2)
+    })
+
+    test('a refused list shows the failure and adds nothing', async () => {
+        h.status = 500
+        await openDetail('c-custom')
+        part('settings-connection-model-fetch').click()
+        await settle()
+        expect(part('settings-connection-model-fetch-result').textContent).toBe(language.connectionsModelsFetchFailed)
+        expect(DBState.db.customModels.filter((m) => m.connectionId === 'c-custom')).toHaveLength(1)
+    })
+
+    test('a reply that arrives after leaving the connection adds nothing under another one', async () => {
+        DBState.db.connections!.push({ id: 'c-two', name: 'Two', provider: 'custom', key: '', url: 'https://two.invalid/v1' })
+        let release = (): void => {}
+        h.gate = new Promise<void>((resolve) => { release = resolve })
+        h.data = { data: [{ id: 'from-a' }] }
+        await openDetail('c-custom')
+        part('settings-connection-model-fetch').click()
+        await settle()
+        expect(dispatchBack()).toBe(true)
+        await settle()
+        await openDetail('c-two')
+        release()
+        await settle()
+        expect(DBState.db.customModels.map((m) => m.internalId)).not.toContain('from-a')
+    })
+
+    test('is absent for a connection that owns no models', async () => {
+        await openDetail('c-ok')
+        expect(document.querySelector('[data-part="settings-connection-model-fetch"]')).toBeNull()
     })
 })

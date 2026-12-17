@@ -4,7 +4,13 @@ export type ProviderGroup = 'cloud' | 'router' | 'local' | 'compatible' | 'servi
 export type ProviderIcon = 'cloud' | 'route' | 'house' | 'server' | 'plug'
 
 export type ProviderEntry = {
+    /** Unique among entries; a preset shares its provider with the entry it presets. */
+    id: string
     provider: ConnectionProvider
+    /** A preset stores an ordinary connection of `provider`; it only prefills the add form. */
+    preset?: 'llamacpp'
+    /** The URL the add form starts with. */
+    defaultUrl?: string
     group: ProviderGroup
     icon: ProviderIcon
     label: string
@@ -50,21 +56,40 @@ export function allowsSeveral(provider: ConnectionProvider): boolean {
     return provider === 'reverse_proxy' || provider === 'custom'
 }
 
-/** Every provider the add flow can create, in display order. */
+const LLAMACPP_LABEL = 'llama.cpp'
+
+/** llama-server speaks the OpenAI-compatible API, so its preset stores an ordinary custom connection. */
+const LLAMACPP_PRESET: ProviderEntry = {
+    id: 'preset:llamacpp',
+    provider: 'custom',
+    preset: 'llamacpp',
+    defaultUrl: 'http://127.0.0.1:8080/v1',
+    group: 'local',
+    icon: GROUP_ICONS.local,
+    label: LLAMACPP_LABEL,
+    takesUrl: true,
+    singleKey: false,
+}
+
+/** Every provider the add flow can create, in display order; the llama.cpp preset follows Ollama. */
 export const PROVIDER_CATALOG: readonly ProviderEntry[] = (Object.keys(GROUPS) as ProviderGroup[]).flatMap(
-    (group) => GROUPS[group].map((provider): ProviderEntry => ({
-        provider,
-        group,
-        icon: GROUP_ICONS[group],
-        label: provider === 'custom' ? CUSTOM_ENDPOINT_LABEL : providerLabel(provider),
-        takesUrl: allowsSeveral(provider),
-        singleKey: provider === 'vertex' || group === 'services',
-    })),
+    (group) => [
+        ...GROUPS[group].map((provider): ProviderEntry => ({
+            id: provider,
+            provider,
+            group,
+            icon: GROUP_ICONS[group],
+            label: provider === 'custom' ? CUSTOM_ENDPOINT_LABEL : providerLabel(provider),
+            takesUrl: allowsSeveral(provider),
+            singleKey: provider === 'vertex' || group === 'services',
+        })),
+        ...(group === 'local' ? [LLAMACPP_PRESET] : []),
+    ],
 )
 
-/** The catalog entry of a provider, or undefined for one the add flow never creates. */
+/** The catalog entry of a provider, or undefined for one the add flow never creates. A preset is never the provider's entry. */
 export function catalogEntry(provider: ConnectionProvider): ProviderEntry | undefined {
-    return PROVIDER_CATALOG.find((entry) => entry.provider === provider)
+    return PROVIDER_CATALOG.find((entry) => entry.provider === provider && entry.preset === undefined)
 }
 
 /**
@@ -77,7 +102,7 @@ export function addableProviders(db: ConnectionHolder): ProviderEntry[] {
 }
 
 /** The name the add flow prefills: the default name, suffixed only while the user has not typed one. */
-export function addPrefillName(db: ConnectionHolder, provider: ConnectionProvider, url = ''): string {
-    const base = provider === 'reverse_proxy' ? proxyName(url) : provider === 'custom' ? CUSTOM_ENDPOINT_LABEL : providerLabel(provider)
+export function addPrefillName(db: ConnectionHolder, provider: ConnectionProvider, url = '', preset?: ProviderEntry['preset']): string {
+    const base = preset === 'llamacpp' ? LLAMACPP_LABEL : provider === 'reverse_proxy' ? proxyName(url) : provider === 'custom' ? CUSTOM_ENDPOINT_LABEL : providerLabel(provider)
     return uniqueName(base, storedConnections(db))
 }

@@ -23,7 +23,7 @@ vi.mock('src/ts/plugins/apiV3/v3.svelte', () => ({ customV3ProviderMetaStore: []
 import { LLMModels } from 'src/ts/model/modellist'
 import { setSlotKey } from '../slotEditor'
 import { GLOBAL_SLOT_PROVIDERS, providerLabel, SERVICE_SLOTS } from '../connections'
-import { addPrefillName, addableProviders, OAICOMP_KIDS, PROVIDER_CATALOG } from '../providerCatalog'
+import { addPrefillName, addableProviders, catalogEntry, OAICOMP_KIDS, PROVIDER_CATALOG } from '../providerCatalog'
 
 const SERVICE_SLOT_PROVIDERS = SERVICE_SLOTS.map((slot) => GLOBAL_SLOT_PROVIDERS[slot])
 
@@ -44,7 +44,7 @@ describe('addableProviders', () => {
         expect(offered).toContain('oaicomp:deepinfra')
         expect(offered).toContain('reverse_proxy')
         expect(offered).toContain('custom')
-        expect(PROVIDER_CATALOG.find((e) => e.provider === 'custom')).toMatchObject({ group: 'compatible', takesUrl: true, label: 'Custom endpoint' })
+        expect(catalogEntry('custom')).toMatchObject({ group: 'compatible', takesUrl: true, label: 'Custom endpoint' })
     })
 
     it('groups and flags match the plan', () => {
@@ -100,5 +100,21 @@ describe('services group', () => {
             expect(entry.label).toBe(providerLabel(entry.provider))
             expect(entry.label).not.toBe(entry.provider)
         }
+    })
+})
+
+describe('llama.cpp preset', () => {
+    it('is a custom-provider preset in the local group with the llama-server URL, and never the custom entry', () => {
+        const preset = PROVIDER_CATALOG.find((e) => e.preset === 'llamacpp')
+        expect(preset).toMatchObject({ provider: 'custom', group: 'local', takesUrl: true, defaultUrl: 'http://127.0.0.1:8080/v1', label: 'llama.cpp' })
+        expect(new Set(PROVIDER_CATALOG.map((e) => e.id)).size).toBe(PROVIDER_CATALOG.length)
+        expect(catalogEntry('custom')).toMatchObject({ group: 'compatible', label: 'Custom endpoint' })
+        expect(addableProviders(makeDb()).map((e) => e.id)).toContain('preset:llamacpp')
+    })
+
+    it('prefills the name llama.cpp and suffixes it when taken', () => {
+        const db = { customModels: [], connections: [{ id: 'c1', name: 'llama.cpp', provider: 'custom', key: '', url: 'http://x' }] } as unknown as Database
+        expect(addPrefillName(makeDb(), 'custom', '', 'llamacpp')).toBe('llama.cpp')
+        expect(addPrefillName(db, 'custom', '', 'llamacpp')).not.toBe('llama.cpp')
     })
 })

@@ -311,6 +311,11 @@
   "bg-darkbutton",
   "text-textcolor",
   "hover:bg-selected",
+  "text-draculared",
+  "text-textcolor",
+  "bg-darkbutton",
+  "text-textcolor",
+  "hover:bg-selected",
   "bg-draculared"
  ],
  "src/lib/SettingsShell/connections/ConnectionsLink.svelte": [

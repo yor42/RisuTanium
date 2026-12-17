@@ -51,3 +51,17 @@ export function removeCustomModelUnder(db: Database, connectionId: string, model
     db.customModels.splice(index, 1)
     return true
 }
+
+/** Adds one named model under the connection for each id it has no model for yet; returns how many were added. */
+export function addDiscoveredModelsUnder(db: Database, connectionId: string, ids: readonly string[]): number {
+    if (isMalformedStore(db) || !ownsCustomModels(db, connectionId)) return 0
+    const known = new Set(customModelsUnder(db, connectionId).map((model) => model.internalId))
+    let added = 0
+    for (const internalId of ids) {
+        if (known.has(internalId)) continue
+        known.add(internalId)
+        db.customModels.push({ internalId, tokenizer: 0, format: 0, id: 'xcustom:::' + v4(), name: internalId, params: '', flags: [], connectionId })
+        added++
+    }
+    return added
+}
