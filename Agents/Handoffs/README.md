@@ -11,7 +11,7 @@ Tracked in the repository since 2026-12-17 so that a lane A on another account o
 
 ## Other files
 
-- `pending-mc-7895.md`: draft maintainer rulings of 2026-12-05..12-09 that were never given MC numbers (soft performance bars, #1359 decisions, performance revisit direction, plugin direction). Fold into Maintainer-Context in a records PR.
+- `archive/pending-mc-7895.md`: the draft maintainer rulings of 2026-12-05..12-09, now folded into MC-7895 and MC-12760..MC-12767 (`Agents/mc/recordsfold2.md`, until lane A folds that file into Maintainer-Context). Kept as the source text; not a live decision record.
 - `work-plan-2026-12-09.md`: older work-plan proposal, kept for reference.
 - `archive/`: superseded lane handoffs (`laneA-2026-12-13.md`, `laneA-2026-12-09.md`, `laneA.md` with the original merge recipe and staging template) and the PR check template. Older handoffs (`laneA-2026-11-29.md`, 385 KB, and 2026-11 notes) stay local and untracked in the original checkout; they are history, not needed to resume.
 
