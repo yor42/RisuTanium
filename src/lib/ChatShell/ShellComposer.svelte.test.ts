@@ -29,7 +29,8 @@ const postChatFile = vi.fn(async (..._args: unknown[]) => [{ type: 'asset' as co
 
 vi.mock('../../ts/stores.svelte', () => ({ DBState: state, selIdState: selection, popUpEditorStore: popup }))
 vi.mock('../../ts/process/index.svelte', () => ({ doingChat: busy }))
-vi.mock('../../ts/process/composerActions.svelte', () => ({ sendMain, abortChat, stopComposerWorkIn, isComposerBusy: () => work.window, isComposerBusyIn: () => work.shown, isComposerLocked: () => work.lockedChats.length > 0, isComposerLockedIn: (target: { chatId: string }) => work.lockedChats.includes(target.chatId), reroll: vi.fn(), updateInputTransateMessage: vi.fn() }))
+const auto = $state({ on: false })
+vi.mock('../../ts/process/composerActions.svelte', () => ({ sendMain, abortChat, stopComposerWorkIn, isAutoModeActive: () => auto.on, isComposerBusy: () => work.window, isComposerBusyIn: () => work.shown, isComposerLocked: () => work.lockedChats.length > 0, isComposerLockedIn: (target: { chatId: string }) => work.lockedChats.includes(target.chatId), reroll: vi.fn(), updateInputTransateMessage: vi.fn() }))
 const pendingDelete = $state({ chatId: null as string | null })
 vi.mock('../../ts/process/chatOrigin', () => ({ beginWork: vi.fn(), originOf: (owner: { chaId: string }, chat: { id: string }) => ({ chaId: owner.chaId, chatId: chat.id }) }))
 vi.mock('../../ts/chatShell/stopDelete.svelte', () => ({
@@ -47,6 +48,8 @@ vi.mock('../../lang', () => ({ language: {
     asPersona: (name: string) => `as ${name}`, chatShellStop: 'Stop', chatShellSend: 'Send', chatShellSendWaitsForDelete: 'Waiting for the reply to be deleted…',
     chatShellSendWaitsForNativeReply: 'A reply is still being written in this chat. Send when it finishes.',
     chatShellRemoveAttachment: 'Remove attachment', enterKey: 'Enter key',
+    chatShellStageWorking: 'Working', chatShellStagePrompt: 'Preparing the prompt', chatShellStageMemory: 'Updating memory', chatShellStageRequest: 'Waiting for the model', chatShellStageReply: 'Finishing the reply',
+    chatShellStageAuto: (stage: string) => `Auto mode: ${stage}`,
     chatShellStickers: 'Stickers', chatShellOnThisDevice: 'On this device', chatShellOnThisDeviceHelp: 'Other devices keep their own setting.',
     chatShellAttachingFile: (name: string, written: string, total: string) => `Attaching ${name}: ${written} / ${total} MiB`,
     chatShellAttachReasonType: 'unsupported type', chatShellAttachReasonSize: (size: string) => `over ${size} MB`, chatShellAttachReasonFailed: 'could not be attached',
@@ -110,6 +113,23 @@ describe('ShellComposer draft and actions', () => {
         work.shown = true
         const node = await show()
         expect(node.querySelector('[data-part="chat-composer-progress"]')?.getAttribute('data-stage')).toBe('3')
+    })
+
+    test.each([
+        [0, 'Working'], [1, 'Preparing the prompt'], [2, 'Updating memory'], [3, 'Waiting for the model'], [4, 'Finishing the reply'],
+    ])('the Stop button title names stage %i as text, and auto mode says so on the title and the ring', async (stage, label) => {
+        setProcessStage({ chaId: 'c', chatId: 'chat' }, stage)
+        work.shown = true
+        const node = await show()
+        const stop = () => node.querySelector<HTMLElement>('[data-part="chat-composer-stop"]')!
+        expect(stop().getAttribute('title')).toBe(label)
+        expect(stop().getAttribute('aria-label')).toBe('Stop')
+        expect(stop().querySelector('[data-part="chat-composer-progress"]')!.hasAttribute('data-auto')).toBe(false)
+        auto.on = true
+        flushSync()
+        expect(stop().getAttribute('title')).toBe(`Auto mode: ${label}`)
+        expect(stop().querySelector('[data-part="chat-composer-progress"]')!.hasAttribute('data-auto')).toBe(true)
+        auto.on = false
     })
 
     test('the plus button is named Tools, the name of the sheet it opens, and not the message action name', async () => {

@@ -49,6 +49,42 @@ describe('the global ring timing', () => {
     })
 })
 
+describe('the shell Stop ring stage colors', () => {
+    const style = /<style>([\s\S]*?)<\/style>/.exec(read('src/lib/ChatShell/ShellComposer.svelte'))![1]
+    const ring = '[data-part="chat-composer-progress"]'
+
+    /** The declaration block of the one rule whose selector is exactly `selector`. */
+    function block(selector: string): string {
+        const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        const match = new RegExp(`(?:^|\\n)\\s*${escaped}\\s*\\{([^}]*)\\}`).exec(style)
+        expect(match, selector).not.toBeNull()
+        return match![1]
+    }
+
+    test.each([
+        ['1', '--color-hue-blue-to'],
+        ['2', '--color-hue-rose-to'],
+        ['3', '--color-hue-green-to'],
+        ['4', '--color-hue-violet-to'],
+    ])('stage %s sets the stage color from %s', (stage, token) => {
+        expect(block(`${ring}[data-stage="${stage}"]`)).toContain(`--stage-color: var(${token})`)
+    })
+
+    test('auto mode overrides the stage color with the gold token', () => {
+        expect(block(`${ring}[data-auto]`)).toContain('--stage-color: var(--color-hue-gold-to)')
+    })
+
+    test('the ring is a faint stage track with a solid stage arc, and ignores pointer input', () => {
+        const base = block(ring)
+        expect(base).toContain('--stage-color: var(--nexus-text)')
+        expect(base).toContain('border-top-color: var(--stage-color)')
+        expect(base).toContain('pointer-events: none')
+        const track = block(`${ring}::before`)
+        expect(track).toContain('border: var(--stroke-bold) solid var(--stage-color)')
+        expect(track).toContain('opacity: 0.28')
+    })
+})
+
 describe('the hold sheet rule', () => {
     test('pauses a latched ring with an important declaration on both ring selectors', () => {
         const text = read('src/ts/chatShell/streamTextHold.css').replace(/\/\*[\s\S]*?\*\//g, '')
