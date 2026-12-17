@@ -10,7 +10,7 @@
     import { nativeReplyRunsIn } from '../../ts/nativeReply/runningReplies.svelte'
     import { relistWhileNativeBlocked } from '../../ts/nativeReply/runningRelist.svelte'
     import { processStageIn } from '../../ts/process/generationOwnership.svelte'
-    import { sendMain, stopComposerWorkIn, isComposerBusyIn, isComposerLockedIn, reroll, updateInputTransateMessage, type ComposerActionsSource } from '../../ts/process/composerActions.svelte'
+    import { sendMain, stopComposerWorkIn, isAutoModeActive, isComposerBusyIn, isComposerLockedIn, reroll, updateInputTransateMessage, type ComposerActionsSource } from '../../ts/process/composerActions.svelte'
     import { createComposerSurface, beginChatFileUpload, trackChatFileUpload, trackChatFileAttachment, attachmentsForDraft } from '../../ts/process/composerSurface.svelte'
     import * as composerDrafts from '../../ts/process/composerDrafts.svelte'
     import { COMPOSER_DRAFT_KIND, registerDraft, unregisterDraft } from '../../ts/localDrafts'
@@ -25,6 +25,7 @@
     import ExtrasStrip from './ExtrasStrip.svelte'
     import { createEnterKeyController } from '../../ts/chatShell/enterKey'
     import { streamTextHold } from '../../ts/chatShell/streamTextHold'
+    import { composerStageLabel } from '../../ts/chatShell/composerStage'
     import { readEnterMode, writeEnterMode, type EnterMode } from '../../ts/chatShell/deviceSettings'
 
     interface Props {
@@ -268,7 +269,9 @@
         <button data-part="chat-composer-plus" data-kind="icon-button" aria-label={language.tools} onclick={(event) => onplus(event.currentTarget)}><PlusIcon aria-hidden="true" /></button>
         <textarea bind:this={input} data-part="chat-composer-input" data-kind="field" aria-label={language.chatShellMessage} placeholder={language.chatShellMessage} value={shownDraft.messageInput} readonly={shownLocked} aria-autocomplete={slashOpen ? 'list' : undefined} aria-controls={slashOpen ? slashListId : undefined} aria-activedescendant={slashOpen ? slashActiveId : undefined} oninput={(event) => { surface.writeDraft((record) => { record.messageInput = event.currentTarget.value }); const key = surface.resolveDraftKeyForWrite(); if (key) void updateInputTransateMessage(key, false) }} onpaste={paste} onkeydown={keydown} oncontextmenu={openPopup}></textarea>
         {#if shownBusy && shownOrigin}
-            <button data-part="chat-composer-stop" data-kind="icon-button" aria-label={language.chatShellStop} onclick={() => stopComposerWorkIn(shownOrigin)}><span data-part="chat-composer-progress" data-stage={processStageIn(shownOrigin)} use:streamTextHold={{ origin: shownOrigin }}></span><SquareIcon aria-hidden="true" fill="currentColor" /></button>
+            {@const stage = processStageIn(shownOrigin)}
+            {@const auto = isAutoModeActive()}
+            <button data-part="chat-composer-stop" data-kind="icon-button" aria-label={language.chatShellStop} title={composerStageLabel(stage, auto)} onclick={() => stopComposerWorkIn(shownOrigin)}><span data-part="chat-composer-progress" data-stage={stage} data-auto={auto ? '' : undefined} use:streamTextHold={{ origin: shownOrigin }}></span><SquareIcon aria-hidden="true" fill="currentColor" /></button>
         {:else}
             <button data-part="chat-send" data-kind="icon-button" aria-label={language.chatShellSend} disabled={sendBlocked} title={sendWaitsForDelete ? language.chatShellSendWaitsForDelete : (shownNativeReply ? language.chatShellSendWaitsForNativeReply : undefined)} aria-describedby={shownNativeReply ? blockedReasonId : undefined} onclick={() => { if (!sendBlocked) void sendMain(source, false) }}><SendHorizontalIcon aria-hidden="true" /></button>
             {#if shownNativeReply}<span id={blockedReasonId} hidden>{language.chatShellSendWaitsForNativeReply}</span>{/if}
@@ -315,7 +318,17 @@
     [data-part="chat-composer-persona"]:dir(rtl)::after { clip-path: polygon(var(--size-touch) 0, 100% 0, 100% 100%, 0 100%); }
     @media (prefers-reduced-motion: reduce) { :global(html:not(.rm-off)) [data-part="chat-composer-persona"] :global(svg) { transition: none; } }
     :global(html.rm) [data-part="chat-composer-persona"] :global(svg), :global(html[data-low-power]) [data-part="chat-composer-persona"] :global(svg), :global(html.nexus-low-power) [data-part="chat-composer-persona"] :global(svg) { transition: none; }
-    [data-part="chat-composer-progress"] { display: inline-block; width: var(--size-7); height: var(--size-7); border: var(--stroke-bold) solid currentColor; border-radius: var(--radius-circle); }
+    /* One control: the ring and the stop square share a grid cell so the ring encircles the square, and the button keeps the touch size. */
+    [data-part="chat-composer-row"] > [data-part="chat-composer-stop"] { display: inline-grid; place-items: center; }
+    [data-part="chat-composer-stop"] > [data-part="chat-composer-progress"], [data-part="chat-composer-stop"] > :global(svg) { grid-area: 1 / 1; }
+    /* The ring is decorative: a faint track with a stage-colored arc so the rotation is visible, and the arc alone still names the stage when motion is off. The stage text is the button title. */
+    [data-part="chat-composer-progress"] { --stage-color: var(--nexus-text); position: relative; box-sizing: border-box; pointer-events: none; width: calc(var(--icon-size-lg) * var(--icon-scale) + var(--space-7)); height: calc(var(--icon-size-lg) * var(--icon-scale) + var(--space-7)); border: var(--stroke-bold) solid transparent; border-top-color: var(--stage-color); border-radius: var(--radius-circle); }
+    [data-part="chat-composer-progress"]::before { content: ''; position: absolute; inset: calc(-1 * var(--stroke-bold)); border: var(--stroke-bold) solid var(--stage-color); border-radius: inherit; opacity: 0.28; }
+    [data-part="chat-composer-progress"][data-stage="1"] { --stage-color: var(--color-hue-blue-to); }
+    [data-part="chat-composer-progress"][data-stage="2"] { --stage-color: var(--color-hue-rose-to); }
+    [data-part="chat-composer-progress"][data-stage="3"] { --stage-color: var(--color-hue-green-to); }
+    [data-part="chat-composer-progress"][data-stage="4"] { --stage-color: var(--color-hue-violet-to); }
+    [data-part="chat-composer-progress"][data-auto] { --stage-color: var(--color-hue-gold-to); }
     [data-part="chat-composer-progress"] { animation: progress var(--dur-spin) steps(8) infinite; }
     @media (prefers-reduced-motion: reduce) { :global(html:not(.rm-off)) [data-part="chat-composer-progress"] { animation: none; } }
     :global(html.rm) [data-part="chat-composer-progress"], :global(html[data-low-power]) [data-part="chat-composer-progress"], :global(html.nexus-low-power) [data-part="chat-composer-progress"] { animation: none; }
