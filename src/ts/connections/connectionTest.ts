@@ -30,9 +30,17 @@ const FIXED: Record<string, Endpoint> = {
     'oaicomp:deepinfra': { url: 'https://api.deepinfra.com/v1/openai/models', auth: 'bearer' },
 }
 
+/**
+ * The base a custom connection's `/models` list hangs off. A connection URL is sent as the chat
+ * request URL as typed, so it may be the full `.../chat/completions` path; the list lives beside it.
+ */
+export function modelsBase(url: string | undefined): string {
+    return (url ?? '').trim().replace(/\/+$/, '').replace(/\/chat\/completions$/i, '').replace(/\/+$/, '')
+}
+
 function endpointOf(conn: Connection): Endpoint | undefined {
     if (conn.provider === 'reverse_proxy' || conn.provider === 'custom') {
-        const base = (conn.url ?? '').trim().replace(/\/+$/, '')
+        const base = modelsBase(conn.url)
         return /^https?:\/\//i.test(base) ? { url: `${base}/models`, auth: 'bearer' } : undefined
     }
     return FIXED[conn.provider]

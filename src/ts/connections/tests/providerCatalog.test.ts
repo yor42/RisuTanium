@@ -106,7 +106,7 @@ describe('services group', () => {
 describe('llama.cpp preset', () => {
     it('is a custom-provider preset in the local group with the llama-server URL, and never the custom entry', () => {
         const preset = PROVIDER_CATALOG.find((e) => e.preset === 'llamacpp')
-        expect(preset).toMatchObject({ provider: 'custom', group: 'local', takesUrl: true, defaultUrl: 'http://127.0.0.1:8080/v1', label: 'llama.cpp' })
+        expect(preset).toMatchObject({ provider: 'custom', group: 'local', takesUrl: true, defaultUrl: 'http://127.0.0.1:8080/v1/chat/completions', label: 'llama.cpp' })
         expect(new Set(PROVIDER_CATALOG.map((e) => e.id)).size).toBe(PROVIDER_CATALOG.length)
         expect(catalogEntry('custom')).toMatchObject({ group: 'compatible', label: 'Custom endpoint' })
         expect(addableProviders(makeDb()).map((e) => e.id)).toContain('preset:llamacpp')
