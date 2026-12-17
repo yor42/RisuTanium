@@ -9,7 +9,7 @@ Lease: request rel013verify-a (note9 pool, phone 1 serial 29f3cde9193f7ece, port
 - downloads in %TEMP%\rel013verify\dl012, dl013
 ## Rows
 - inputs pinned: done
-- A0: pending
+- A0: in progress on phone 1 (debuggable 0.1.2 signer mismatch -> allowed uninstall, published 0.1.2 installed, helper start ok via a0s2)
 - A1..A6: pending
 - E: pending
-- D0..D6: pending
+- D0..D6: DONE (desktop runner result in scratch desk\result.md): update 0.1.2->0.1.3 PASS; pre-update UI census/version line NOT RUN (UI not mounted behind offer; Not now opens a reminder chooser Ignore/1 day/3/5/1 week, wrote no reminder); post-update 50 chars, 29 names, 2 groups, 37/37 images; file census equal; uninstall clean. Judge/verify before findings.
