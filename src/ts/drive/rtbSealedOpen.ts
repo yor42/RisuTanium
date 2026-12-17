@@ -2,7 +2,8 @@ import { alertClear } from '../alert'
 import { language } from 'src/lang'
 import { askPassword } from '../passwordPrompt'
 import { yieldToEventLoop } from '../storage/saveYield'
-import { RtbCouldNotReadError, rangeSourceFrom, type RangeSource } from './rtb/rangeSource'
+import { RtbCouldNotReadError, type RangeSource } from './rtb/rangeSource'
+import { restoreRangeSourceOf } from './rtb/readAheadSource'
 import type { RtbVerdict } from './rtb/rtbVerify'
 import { classifyPrefix, SNIFF_BYTES } from './rtb/sniff'
 import type { AskReason, DecryptingRangeSource } from './rtb/sealed/decryptingSource'
@@ -38,7 +39,7 @@ const ended = (outcome: 'canceled' | 'nothing-replaced', cause: RtbPrepareCause 
  * plain source so the classifier reports it exactly as before.
  */
 export async function openRestoreSource(picked: PickedRtb, deps: SealedOpenDeps): Promise<OpenedSource> {
-    const outer = rangeSourceFrom(picked.source)
+    const outer = restoreRangeSourceOf(picked.source)
     let prefix: Uint8Array
     try {
         prefix = await outer.read(0, Math.min(outer.size, SNIFF_BYTES))

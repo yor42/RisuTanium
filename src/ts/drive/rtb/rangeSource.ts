@@ -26,6 +26,13 @@ export interface RangeSource {
     readonly size: number
     /** Exactly `length` bytes at `offset`, or a rejection with `RtbCouldNotReadError`. */
     read(offset: number, length: number): Promise<Uint8Array>
+    /**
+     * A source for one pass over `ranges` (flat [start, end, ...], in any order) that serves exactly the bytes `read`
+     * would, under the same exact-or-`RtbCouldNotReadError` contract, but may fetch several ranges per underlying read.
+     * For a source whose parts are fresh (a picked File) returned views stay valid: the parts behind them are never
+     * reused. A caller creates one per pass and never keeps it beyond that pass.
+     */
+    windowed?(ranges: Float64Array): RangeSource
 }
 
 /** Wraps an import source so that nothing short or out of range is ever returned. */
