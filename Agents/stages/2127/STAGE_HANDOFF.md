@@ -15,7 +15,7 @@ Docs only; branch `claude/lua2127` from origin/main `075ba2e54`. PR: `Refs #1651
 `Agents/Findings-2026-12-17-lua-longtask-attribution.md`, `Agents/mc/2127.md`, `Agents/stages/2127/STAGE_HANDOFF.md`, `Agents/stages/2127/evidence/per-send.csv`. No application, Rust, Kotlin or CI file; CI skips these paths and no CI-covered file imports them.
 
 ## Tests
-No code changed. `update-decision-index.ps1 -Check`: current, 4 pending (this PR's). Gate 2: fresh `doc-verifier` (report `%TEMP%isu-b715lua2127gate2erdict.md`): first pass `revise` (nine corrections: true medians, recorded-Lua share, ring count, temperature, adbg exit wording, which launches were switched, engine:create position, two wordings), all applied and re-checked `pass`; the generator decoder check on the 400 texts is reported by the tooling agent and was not re-verified from run files.
+No code changed. `update-decision-index.ps1 -Check`: current, 4 pending (this PR's). Gate 2: fresh `doc-verifier` (report `%TEMP%/risu-b715/lua2127/gate2/verdict.md`): first pass `revise` (nine corrections: true medians, recorded-Lua share, ring count, temperature, adbg exit wording, which launches were switched, engine:create position, two wordings), all applied and re-checked `pass`; the generator decoder check on the 400 texts is reported by the tooling agent and was not re-verified from run files.
 
 ## Unresolved, for the next stage (starts only when the maintainer asks, MC-3622)
 - Scratch tooling stays in `%TEMP%\risu-b715\lua2127\tools\` (`gen-fixture.mjs`, `mock-llm.mjs`, `row-driver.mjs` with its v1-v3 variants, `analyze.mjs`); raw jsonl under `...\run\`. If a follow-up needs them, commit them under `Agents/Tools/` in that ticket.
