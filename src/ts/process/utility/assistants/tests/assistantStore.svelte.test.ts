@@ -1,0 +1,158 @@
+/**
+ * T2: the writer of the Hybrid assistants (guard for a new API). Every record here is made by `createAssistant`, the real
+ * producer, except the newer-build fixtures, which are data a later build writes. The mutants M13 (rename rebuilds the record),
+ * M14 (create overwrites a container), M15 (duplicate keeps the id or copies extras) and M22 (mutators ignore `deleting`) turn
+ * these red.
+ */
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+
+vi.mock('../../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
+
+import type { Database } from 'src/ts/storage/database.svelte'
+import { DBState } from '../../../../stores.svelte'
+import { clearAssistantDeleting, findAssistant, markAssistantDeleting, MAX_ASSISTANTS } from '../assistantModel'
+import {
+    clearDefaultAssistant, createAssistant, duplicateAssistant, renameAssistant, setAssistantPreset, setDefaultAssistant,
+} from '../assistantStore'
+
+const PRESETS = [{ id: 'p-1', name: 'One' }, { id: 'p-2', name: 'Two' }]
+
+function page(extra: Record<string, unknown> = {}): void {
+    DBState.db = { taskPresets: PRESETS, ...extra } as unknown as Database
+}
+
+function listOf(): Array<Record<string, unknown>> {
+    return DBState.db.utilityAssistants as unknown as Array<Record<string, unknown>>
+}
+
+function idOf(result: { ok: boolean, id?: string }): string {
+    expect(result.ok).toBe(true)
+    return result.id as string
+}
+
+beforeEach(() => page())
+afterEach(() => {
+    DBState.db = {} as unknown as Database
+})
+
+describe('createAssistant', () => {
+    test('writes a v1 record with a fresh id, and the name only when given', () => {
+        const named = idOf(createAssistant({ presetId: 'p-1', name: '  Helper ' }))
+        const bare = idOf(createAssistant({ presetId: 'p-1' }))
+        expect(named).not.toBe(bare)
+        expect(listOf()[0]).toEqual({ v: 1, id: named, presetId: 'p-1', name: 'Helper' })
+        expect(listOf()[1]).toEqual({ v: 1, id: bare, presetId: 'p-1' })
+    })
+
+    test('two assistants may share one preset', () => {
+        createAssistant({ presetId: 'p-1' })
+        createAssistant({ presetId: 'p-1' })
+        expect(listOf().map((record) => record.presetId)).toEqual(['p-1', 'p-1'])
+    })
+
+    test('the preset must exist, and nothing is written when it does not', () => {
+        expect(createAssistant({ presetId: 'nope' })).toEqual({ ok: false, reason: 'preset-gone' })
+        expect(DBState.db.utilityAssistants).toBeUndefined()
+    })
+
+    test('M14: a container that is not an array is never overwritten', () => {
+        const container = { v: 9, future: ['x'] }
+        page({ utilityAssistants: container })
+        expect(createAssistant({ presetId: 'p-1' })).toEqual({ ok: false, reason: 'container' })
+        expect(DBState.db.utilityAssistants).toBe(container)
+    })
+
+    test('the list is capped', () => {
+        page({ utilityAssistants: Array.from({ length: MAX_ASSISTANTS }, (_, at) => ({ v: 1, id: `a${at}`, presetId: 'p-1' })) })
+        expect(createAssistant({ presetId: 'p-1' })).toEqual({ ok: false, reason: 'limit' })
+        expect(listOf()).toHaveLength(MAX_ASSISTANTS)
+    })
+
+    test('unreadable entries stay in place when a record is added', () => {
+        const newer = { v: 2, id: 'future', presetId: 'p-9', extra: { n: [1] } }
+        page({ utilityAssistants: [newer, 5] })
+        const id = idOf(createAssistant({ presetId: 'p-1' }))
+        expect(listOf()[0]).toBe(newer)
+        expect(listOf()[1]).toBe(5)
+        expect(listOf()[2].id).toBe(id)
+    })
+})
+
+describe('renameAssistant and setAssistantPreset', () => {
+    test('M13: rename keeps the identity and every unknown key; an empty name removes the key', () => {
+        page({ utilityAssistants: [{ v: 1, id: 'a-1', presetId: 'p-1', name: 'Old', memory: true, future: { deep: [1] } }] })
+        expect(renameAssistant('a-1', 'New')).toEqual({ ok: true, id: 'a-1' })
+        expect(listOf()[0]).toEqual({ v: 1, id: 'a-1', presetId: 'p-1', name: 'New', memory: true, future: { deep: [1] } })
+        renameAssistant('a-1', '')
+        expect(Object.hasOwn(listOf()[0], 'name')).toBe(false)
+        expect(listOf()[0].future).toEqual({ deep: [1] })
+    })
+
+    test('repointing keeps the identity and the other keys, and needs an existing preset', () => {
+        page({ utilityAssistants: [{ v: 1, id: 'a-1', presetId: 'gone', name: 'N', keep: 1 }] })
+        expect(setAssistantPreset('a-1', 'nope')).toEqual({ ok: false, reason: 'preset-gone' })
+        expect(listOf()[0].presetId).toBe('gone')
+        expect(setAssistantPreset('a-1', 'p-2')).toEqual({ ok: true, id: 'a-1' })
+        expect(listOf()[0]).toEqual({ v: 1, id: 'a-1', presetId: 'p-2', name: 'N', keep: 1 })
+    })
+
+    test('an absent id, an unreadable record and a container are refused and change nothing', () => {
+        const newer = { v: 2, id: 'future', presetId: 'p-1' }
+        page({ utilityAssistants: [newer] })
+        expect(renameAssistant('nope', 'x')).toEqual({ ok: false, reason: 'absent' })
+        expect(renameAssistant('future', 'x')).toEqual({ ok: false, reason: 'unreadable' })
+        expect(listOf()[0]).toBe(newer)
+        page({ utilityAssistants: { v: 9 } })
+        expect(renameAssistant('a', 'x')).toEqual({ ok: false, reason: 'container' })
+    })
+})
+
+describe('duplicateAssistant', () => {
+    test('M15: a fresh id, only v, presetId, name and memory copied, the original untouched', () => {
+        page({ utilityAssistants: [{ v: 1, id: 'a-1', presetId: 'p-1', name: 'Helper', memory: true, scoped: { grants: ['x'] } }] })
+        const original = listOf()[0]
+        const copyId = idOf(duplicateAssistant('a-1'))
+        expect(copyId).not.toBe('a-1')
+        expect(listOf()[0]).toBe(original)
+        expect(listOf()[1]).toEqual({ v: 1, id: copyId, presetId: 'p-1', name: 'Helper', memory: true })
+        expect(Object.hasOwn(listOf()[1], 'scoped')).toBe(false)
+    })
+
+    test('a given name replaces the copied one', () => {
+        page({ utilityAssistants: [{ v: 1, id: 'a-1', presetId: 'p-1', name: 'Helper' }] })
+        duplicateAssistant('a-1', 'Second')
+        expect(listOf()[1].name).toBe('Second')
+    })
+})
+
+describe('the default', () => {
+    test('set needs a readable assistant; clear deletes the key rather than writing undefined', () => {
+        page({ utilityAssistants: [{ v: 1, id: 'a-1', presetId: 'p-1' }, { v: 2, id: 'f', presetId: 'p-1' }] })
+        expect(setDefaultAssistant('nope')).toEqual({ ok: false, reason: 'absent' })
+        expect(setDefaultAssistant('f')).toEqual({ ok: false, reason: 'absent' })
+        expect(Object.hasOwn(DBState.db, 'defaultUtilityAssistantId')).toBe(false)
+        expect(setDefaultAssistant('a-1')).toEqual({ ok: true, id: 'a-1' })
+        expect(DBState.db.defaultUtilityAssistantId).toBe('a-1')
+        clearDefaultAssistant()
+        expect(Object.hasOwn(DBState.db, 'defaultUtilityAssistantId')).toBe(false)
+    })
+})
+
+describe('G1-1: an assistant whose deletion has begun accepts no edit', () => {
+    test('M22: rename, repoint, duplicate and set default refuse as deleting; create is unaffected', () => {
+        page({ utilityAssistants: [{ v: 1, id: 'a-1', presetId: 'p-1', name: 'N' }] })
+        markAssistantDeleting('a-1')
+        try {
+            expect(renameAssistant('a-1', 'x')).toEqual({ ok: false, reason: 'deleting' })
+            expect(setAssistantPreset('a-1', 'p-2')).toEqual({ ok: false, reason: 'deleting' })
+            expect(duplicateAssistant('a-1')).toEqual({ ok: false, reason: 'deleting' })
+            expect(setDefaultAssistant('a-1')).toEqual({ ok: false, reason: 'deleting' })
+            expect(listOf()[0]).toEqual({ v: 1, id: 'a-1', presetId: 'p-1', name: 'N' })
+            expect(createAssistant({ presetId: 'p-1' }).ok).toBe(true)
+        }
+        finally {
+            clearAssistantDeleting('a-1')
+        }
+        expect(findAssistant('a-1')?.name).toBe('N')
+    })
+})

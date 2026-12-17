@@ -823,6 +823,15 @@ function pageSlashCommands(db: Database): JsonValue | undefined {
 }
 
 /**
+ * The page's Hybrid assistants and default id as the import keeps them: plain copies read through the reactive proxy, each only
+ * when the page holds a value, and verbatim. A container that is not an array, a record this build cannot read and a default id
+ * that names nothing survive (data a build cannot read is kept). A `.bin` carries neither, so the profile keeps the page's own.
+ */
+function pageAssistants(db: Database): { utilityAssistants: JsonValue | undefined, defaultUtilityAssistantId: JsonValue | undefined } {
+    return { utilityAssistants: toPlainJson(db.utilityAssistants), defaultUtilityAssistantId: toPlainJson(db.defaultUtilityAssistantId) }
+}
+
+/**
  * The page's utility workspaces as the import keeps them: plain objects read through the reactive proxy (a copy that does
  * not follow later edits, every key and every file's text kept). A `.bin` carries none, so the profile keeps the page's own.
  * An absent or non-list value gives none, and an item that is not an object is left out.
@@ -905,6 +914,8 @@ export async function commitStore2Import(request: Store2ImportRequest): Promise<
     const utilityMcpServers = pageMcpServers(getDatabase())
     // And the custom slash commands: not in a `.bin` either, so the profile keeps the page's own, by value and verbatim.
     const slashCommands = pageSlashCommands(getDatabase())
+    // And the Hybrid assistants and the default's id: not in a `.bin` either, so the profile keeps the page's own, by value and verbatim.
+    const { utilityAssistants, defaultUtilityAssistantId } = pageAssistants(getDatabase())
     // The same for the installed theme packs and the active pack id: neither is in a `.bin`, so the profile keeps the
     // page's own, by value (a copy that is structured-cloneable and does not follow later edits).
     const { themePacks, activeThemePack } = pageThemePacks(getDatabase())
@@ -953,7 +964,7 @@ export async function commitStore2Import(request: Store2ImportRequest): Promise<
         }
         const streamRequest = stream === undefined
             ? null
-            : { stream, reader: request.reader, lists, taskPresets, utilityWorkspaces, utilityConversations, utilityHistoryLimits, utilityLibrary, utilityLibraryLimits, utilityMcpServers, slashCommands, themePacks, activeThemePack, usageStatics, usagePriceOverrides, ltmEngine, ltmSettings, chatDrafts, yieldToMain: request.yieldToMain ?? yieldToEventLoop, baseContent }
+            : { stream, reader: request.reader, lists, taskPresets, utilityWorkspaces, utilityConversations, utilityHistoryLimits, utilityLibrary, utilityLibraryLimits, utilityMcpServers, slashCommands, utilityAssistants, defaultUtilityAssistantId, themePacks, activeThemePack, usageStatics, usagePriceOverrides, ltmEngine, ltmSettings, chatDrafts, yieldToMain: request.yieldToMain ?? yieldToEventLoop, baseContent }
         // The library releases the tree it is handed once the tree is resolved; nothing here may keep another reference.
         let source: ImportSource | null = null
         // What the streamed prepare decided when it did not hand the file back to the whole path.
@@ -993,7 +1004,7 @@ export async function commitStore2Import(request: Store2ImportRequest): Promise<
                 }
                 outcome = await importLegacyTree(
                     {
-                        source, reader: request.reader, committer, backend: request.target.backend, lists, taskPresets, utilityWorkspaces, utilityConversations, utilityHistoryLimits, utilityLibrary, utilityLibraryLimits, utilityMcpServers, slashCommands, themePacks, activeThemePack, usageStatics, usagePriceOverrides, ltmEngine, ltmSettings, chatDrafts,
+                        source, reader: request.reader, committer, backend: request.target.backend, lists, taskPresets, utilityWorkspaces, utilityConversations, utilityHistoryLimits, utilityLibrary, utilityLibraryLimits, utilityMcpServers, slashCommands, utilityAssistants, defaultUtilityAssistantId, themePacks, activeThemePack, usageStatics, usagePriceOverrides, ltmEngine, ltmSettings, chatDrafts,
                         baseContent,
                     },
                     hooks,

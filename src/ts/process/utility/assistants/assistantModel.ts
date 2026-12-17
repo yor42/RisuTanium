@@ -1,0 +1,141 @@
+/**
+ * Hybrid assistants: stored as data in `DBState.db.utilityAssistants`, never as code.
+ *
+ * Format v1. The field is an array of open-JSON records `{v: 1, id, presetId, name?, memory?}` and the default is the
+ * separate string `DBState.db.defaultUtilityAssistantId`:
+ * - `id`: a UUID v4 made once at creation and never reissued. Every lookup is by this exact id; a name, a preset or a
+ *   position never stands in for it.
+ * - `presetId`: the task preset that supplies the persona and model. Several assistants may share one preset. A preset
+ *   that no longer exists is repaired by pointing the assistant at another one; the identity does not change.
+ * - `name`: optional, read only when it is a string.
+ * - `memory`: reserved for the assistant memory; read as false unless it is a boolean.
+ *
+ * Nothing here throws on stored data of any shape, and nothing here writes while reading. A record this version cannot
+ * read, a record's unknown keys, a container that is not an array and a default id that is not a known id are kept as
+ * stored: lookups skip them and the writers (`assistantStore.ts`) copy every other entry through untouched. There is no
+ * migration and no `req` token: a later build's records are simply unreadable here.
+ *
+ * `deleting` is the in-memory set of assistants whose deletion has begun. An id in it accepts no new work and no edit; the
+ * set lives here so that the conversation engine and the store can both read it without an import cycle.
+ */
+import { DBState } from '../../../stores.svelte'
+
+export interface UtilityAssistantRecord {
+    v: 1
+    id: string
+    presetId: string
+    name?: string
+    memory?: boolean
+    [extra: string]: unknown
+}
+
+export const MAX_ASSISTANTS = 100
+
+export interface AssistantView {
+    /** The stored entry itself, whatever it is; a writer finds its record by object identity in the live list. */
+    raw: unknown
+    index: number
+    /** `v === 1` with a non-empty string `id` and `presetId`, and not a repeat of an earlier readable id. */
+    readable: boolean
+    id: string | null
+    presetId: string | null
+    name: string | null
+    memory: boolean
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function nonEmptyString(value: unknown): value is string {
+    return typeof value === 'string' && value !== ''
+}
+
+/** The stored list read leniently: one view per entry, in stored order. A container that is not an array gives no views. */
+export function readAssistants(stored: unknown): AssistantView[] {
+    if (!Array.isArray(stored)) {
+        return []
+    }
+    const seen = new Set<string>()
+    return stored.map((raw: unknown, index): AssistantView => {
+        const record = isObject(raw) ? raw : null
+        const unreadable: AssistantView = { raw, index, readable: false, id: null, presetId: null, name: null, memory: false }
+        if (record === null || record.v !== 1 || !nonEmptyString(record.id) || !nonEmptyString(record.presetId) || seen.has(record.id)) {
+            return unreadable
+        }
+        seen.add(record.id)
+        return {
+            raw,
+            index,
+            readable: true,
+            id: record.id,
+            presetId: record.presetId,
+            name: typeof record.name === 'string' ? record.name : null,
+            memory: record.memory === true,
+        }
+    })
+}
+
+/** The readable view whose id is exactly `id`, or undefined. */
+export function findAssistantIn(stored: unknown, id: string): AssistantView | undefined {
+    return readAssistants(stored).find((view) => view.readable && view.id === id)
+}
+
+/** The readable views of the page's list. */
+export function liveAssistants(): AssistantView[] {
+    return readAssistants(DBState.db.utilityAssistants).filter((view) => view.readable)
+}
+
+/** The page's assistant with exactly this id, or undefined. */
+export function findAssistant(id: string): AssistantView | undefined {
+    return findAssistantIn(DBState.db.utilityAssistants, id)
+}
+
+/** The default assistant: a stored id that is not a string or names no readable assistant reads as none and is never rewritten. */
+export function defaultAssistant(): AssistantView | undefined {
+    const stored: unknown = DBState.db.defaultUtilityAssistantId
+    return typeof stored === 'string' ? findAssistant(stored) : undefined
+}
+
+const deleting = new Set<string>()
+
+export function isAssistantDeleting(id: string): boolean {
+    return deleting.has(id)
+}
+
+export function markAssistantDeleting(id: string): void {
+    deleting.add(id)
+}
+
+export function clearAssistantDeleting(id: string): void {
+    deleting.delete(id)
+}
+
+/** Whether work may be started or written under `id` right now: it is a readable assistant and its deletion has not begun. */
+export function assistantAcceptsWork(id: string): boolean {
+    return !deleting.has(id) && findAssistant(id) !== undefined
+}
+
+/**
+ * What a `.bin` leaves out of the assistants: one label per stored entry (its name, else the name of the preset it points
+ * at, else its position), the position label of a container that is not an array, and how many entries this version cannot
+ * read (a container that is not an array counts as one). An absent field or an empty array names nothing. The default id
+ * is a pointer into the list and is never named.
+ */
+export function assistantsLeftOut(stored: unknown, presetName: (presetId: string) => string | undefined): { names: string[], unreadable: number } {
+    if (stored === undefined) {
+        return { names: [], unreadable: 0 }
+    }
+    if (!Array.isArray(stored)) {
+        return { names: ['#1'], unreadable: 1 }
+    }
+    const names = stored.map((raw: unknown, index) => {
+        const record = isObject(raw) ? raw : null
+        if (record !== null && typeof record.name === 'string' && record.name.trim() !== '') {
+            return record.name
+        }
+        const preset = record !== null && nonEmptyString(record.presetId) ? presetName(record.presetId) : undefined
+        return preset !== undefined && preset.trim() !== '' ? preset : `#${index + 1}`
+    })
+    return { names, unreadable: readAssistants(stored).filter((view) => !view.readable).length }
+}

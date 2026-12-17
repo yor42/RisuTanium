@@ -214,6 +214,8 @@ const EXCLUDED_BY_NAME = [
     'utilityMcpServers',
     // the custom slash commands
     'slashCommands',
+    // the Hybrid assistants and which one is the default
+    'utilityAssistants', 'defaultUtilityAssistantId',
     // per-character memos and library thumbnails: a profile field, carried by the full `.rtb` and the `.bin`
     'risutaniumCharMeta',
     // plugin display names: they go with the plugins, which a settings-only file leaves out
