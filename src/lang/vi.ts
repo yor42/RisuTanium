@@ -860,6 +860,7 @@ export const languageVietnamese = {
     restoreStepLoad: "Tải bản sao lưu",
     restoreStepFinish: "Khôi phục các cài đặt khác",
     restoreStepCleanup: "Hoàn tất dọn dẹp khi khởi động",
+    restoreKeepAppInFront: "Hãy giữ màn hình bật và để ứng dụng này ở nền trước cho đến khi khôi phục xong.",
     patternTaskCountFound: (noun: string, done: number, found: number) => noun ? `${noun} đã lưu ${done}, đã tìm thấy ${found} cho đến nay` : `Đã lưu ${done}, đã tìm thấy ${found} cho đến nay`,
     chatShellTranslationClose: "Đóng trình chỉnh sửa bản dịch",
     "formating": {

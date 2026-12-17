@@ -111,6 +111,12 @@ class BridgeScopeTest {
   fun everyBridgeCommandIsRecognised() {
     assertSame(BridgeCommand.SubscribeGestureInset, toCommand("gestureInset", "subscribe", emptyList(), null))
     assertEquals(BridgeCommand.SetBackground(255, 0, 17), toCommand("systemBars", "setBackground", listOf(255, 0, 17), null))
+    assertEquals(BridgeCommand.SetKeepScreenOn(true), toCommand("keepScreenOn", "set", listOf(true), null))
+    assertEquals(BridgeCommand.SetKeepScreenOn(false), toCommand("keepScreenOn", "set", listOf(false), null))
+    assertNull(toCommand("keepScreenOn", "set", listOf(1), null))
+    assertNull(toCommand("keepScreenOn", "set", listOf("true"), null))
+    assertNull(toCommand("keepScreenOn", "set", emptyList(), null))
+    assertNull(toCommand("keepScreenOn", "other", listOf(true), null))
     assertEquals(BridgeCommand.KeepAliveStart("t", "s"), toCommand("keepAlive", "start", listOf("t", "s"), null))
     assertEquals(BridgeCommand.KeepAliveUpdate("t", "s"), toCommand("keepAlive", "update", listOf("t", "s"), null))
     assertSame(BridgeCommand.KeepAliveStop, toCommand("keepAlive", "stop", emptyList(), null))

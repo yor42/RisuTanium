@@ -29,6 +29,8 @@ declare global {
     interface Window {
         /** Android host: the main-frame message channel. Absent elsewhere and where the separate host objects are used. */
         __risuTaniumHost?: HostChannel
+        /** Android host, separate-object mode: sets or clears the window flag that keeps the screen on. Absent elsewhere. */
+        __risuTaniumKeepScreenOn?: { set?: (on: boolean) => unknown }
         /**
          * Android host, separate-object mode: the capture of the chooser a `.bin` pick opened. Exposed to every frame, so a
          * frame can replace the arm or read the captured link strings; whether it can also load their bytes is not verified.
@@ -355,6 +357,20 @@ export function systemBarsHost(): Window['__risuTaniumSystemBars'] {
         return {
             setBackground: (red: number, green: number, blue: number) => {
                 send(channel, { bridge: 'systemBars', method: 'setBackground', args: [red, green, blue] })
+            },
+        }
+    }
+    return legacy
+}
+
+/** The keep-screen-on host: over the channel when the host injected one, else the separate object (undefined off Android). */
+export function keepScreenOnHost(): { set?: (on: boolean) => unknown } | undefined {
+    const channel = bind()
+    const legacy = window.__risuTaniumKeepScreenOn
+    if (channel) {
+        return {
+            set: (on: boolean) => {
+                send(channel, { bridge: 'keepScreenOn', method: 'set', args: [on] })
             },
         }
     }

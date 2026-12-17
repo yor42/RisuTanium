@@ -94,6 +94,12 @@ class MainActivity : TauriActivity() {
 
   private fun requestBarColor(color: Int) = barGate.request(color)
 
+  // The window flag that keeps the screen on, set by the page for the length of a restore. Main thread only.
+  private fun applyKeepScreenOn(on: Boolean) {
+    if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+  }
+
   // Registered in the initializer, before the activity starts, as the result API requires.
   private val replyPermissionRequest =
     registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -355,6 +361,8 @@ class MainActivity : TauriActivity() {
     webView.settings.allowContentAccess = true
     // A new page life ends any update attempt of the old page.
     AppUpdateService.shared.newPage()
+    // A new page life holds no restore, so a flag the old page left set is cleared.
+    applyKeepScreenOn(false)
     // A new page life forgets the old page's pick arm and any link it captured.
     ImportPick.capture.newPage()
     // Until the page paints, the WebView shows the loading screen's colour, so no white or black frame appears.
@@ -369,6 +377,7 @@ class MainActivity : TauriActivity() {
         imeState,
         touchExploration,
         SystemBarsBridge(::requestBarColor),
+        KeepScreenOnBridge(::applyKeepScreenOn),
         KeepAliveBridge(applicationContext, ::requestKeepAliveNotificationPermissionOnce, ::answerOpenTarget, ::answerLaunchOptions),
         newReplyNotificationsBridge(),
         OpenedFilesBridge(contentResolver)
@@ -497,6 +506,7 @@ class MainActivity : TauriActivity() {
     webView.addJavascriptInterface(ImeBridge(imeState), "__risuTaniumIme")
     webView.addJavascriptInterface(AccessibilityBridge(touchExploration), "__risuTaniumAccessibility")
     webView.addJavascriptInterface(SystemBarsBridge(::requestBarColor), "__risuTaniumSystemBars")
+    webView.addJavascriptInterface(KeepScreenOnBridge(::applyKeepScreenOn), "__risuTaniumKeepScreenOn")
     webView.addJavascriptInterface(
       KeepAliveBridge(applicationContext, ::requestKeepAliveNotificationPermissionOnce, ::answerOpenTarget, ::answerLaunchOptions),
       "__risuTaniumKeepAlive"
