@@ -1739,14 +1739,32 @@ function workspaceHooksLocked(workspaceId: string | null): boolean {
     return workspaceId !== null && getWorkspacePolicyView(workspaceId).hooks.state === 'locked'
 }
 
+/**
+ * The preset Compact now and its screen state run on (the automatic compaction takes the send's already resolved preset): the bound Hybrid assistant's own preset, as a send does,
+ * else `presetId`. A bound conversation whose assistant does not resolve yields null, which every caller treats as refused.
+ */
+function compactionPresetId(presetId: string): string | null {
+    const assistantId = utilityConversation.mode === 'hybrid' ? utilityConversation.assistantId : null
+    if (assistantId === null) {
+        return presetId
+    }
+    const assistant = findAssistant(assistantId)
+    return assistant === undefined || assistant.presetId === null || !assistantAcceptsWork(assistantId) ? null : assistant.presetId
+}
+
 /** What the screen shows about compaction for the open conversation and the chosen preset. */
 export function getUtilityCompaction(): UtilityCompactionView {
     const db = DBState.db
-    const preset = db.taskPresets?.find((candidate) => candidate.id === utilitySelection.presetId)
+    const effectiveId = compactionPresetId(utilitySelection.presetId)
+    const preset = effectiveId === null ? undefined : db.taskPresets?.find((candidate) => candidate.id === effectiveId)
     const view = compactionView()
     const workspaceId = utilityConversation.workspaceId
     let reason: CompactNowReason | null = null
-    if (preset === undefined) {
+    if (effectiveId === null) {
+        // The bound assistant is gone, unreadable or being deleted: the conversation is read-only, not missing a preset.
+        reason = 'read-only'
+    }
+    else if (preset === undefined) {
         reason = 'no-preset'
     }
     else if (utilityConversation.runId !== null || utilityConversation.preparing) {
@@ -1782,7 +1800,8 @@ export async function compactUtilityNow(presetId: string): Promise<'stored' | 'f
     if (utilityConversation.runId !== null || utilityConversation.preparing || utilityConversation.readOnly !== null) {
         return 'refused'
     }
-    const found = db.taskPresets?.find((candidate) => candidate.id === presetId)
+    const effectiveId = compactionPresetId(presetId)
+    const found = effectiveId === null ? undefined : db.taskPresets?.find((candidate) => candidate.id === effectiveId)
     if (!found || utilityRefusal(found, db) !== null || !utilityAvailable()) {
         return 'refused'
     }

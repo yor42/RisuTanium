@@ -6083,6 +6083,7 @@ export const languageGerman = {
             "leaveConfirm": "Diese Unterhaltung verlassen? Eine laufende Antwort wird gestoppt, und eine nicht gespeicherte Unterhaltung geht verloren.",
             "needsNewer": "Kann in dieser Version der App nicht fortgesetzt werden",
             "workspaceGone": "Der Arbeitsbereich existiert nicht mehr, daher kann die Unterhaltung nur zum Lesen geöffnet werden.",
+            "assistantGone": "Der Hybrid-Assistent existiert nicht mehr oder kann nicht gelesen werden, daher kann die Unterhaltung nur zum Lesen geöffnet werden.",
             "delete": "Löschen",
             "deleteConfirm": (title: string) => `"${title}" löschen? Sie wird aus dem Verlauf dieses Geräts entfernt. Bereits erstellte Backup-Dateien bleiben unverändert.`,
             "deleteAll": "Alle löschen",

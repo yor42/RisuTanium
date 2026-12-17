@@ -1,4 +1,4 @@
-import { isPlaceholder, readOnlyReason, type Conversation, type SavedConversation } from 'src/ts/process/utility/conversations/conversationModel'
+import { isPlaceholder, readAssistantBinding, readOnlyReason, type Conversation, type SavedConversation } from 'src/ts/process/utility/conversations/conversationModel'
 import { hasPersona, type TaskPreset } from 'src/ts/process/utility/taskPreset'
 import type { UtilityWorkspace } from 'src/ts/storage/database.svelte'
 
@@ -8,10 +8,11 @@ export const HYBRID_RECENT_LIMIT = 5
 export const HYBRID_CHIP_LIMIT = 4
 
 /**
- * 'newer': this build cannot run the conversation (a newer build saved it). 'workspace': its workspace was deleted, so it
- * opens read-only. null: it resumes normally.
+ * 'newer': this build cannot run the conversation (a newer build saved it). 'assistant': its Hybrid assistant was deleted or
+ * cannot be read, so it opens read-only. 'workspace': its workspace was deleted, so it opens read-only. null: it resumes
+ * normally.
  */
-export type HybridRowNote = 'newer' | 'workspace' | null
+export type HybridRowNote = 'newer' | 'assistant' | 'workspace' | null
 
 export interface HybridRow {
     id: string
@@ -21,9 +22,16 @@ export interface HybridRow {
     note: HybridRowNote
 }
 
-function noteOf(conversation: Conversation, workspaceIds: ReadonlySet<string>): HybridRowNote {
+function noteOf(conversation: Conversation, workspaceIds: ReadonlySet<string>, assistantIds: ReadonlySet<string> | undefined): HybridRowNote {
     if (readOnlyReason(conversation) !== null) {
         return 'newer'
+    }
+    if (assistantIds !== undefined && conversation.record.mode === 'hybrid') {
+        // Exact id only: a binding this build cannot read or an id the page's list does not hold is an orphan.
+        const binding = readAssistantBinding(conversation.record)
+        if (binding.kind === 'unreadable' || (binding.kind === 'bound' && !assistantIds.has(binding.id))) {
+            return 'assistant'
+        }
     }
     const workspaceId = conversation.record.workspaceId
     return typeof workspaceId === 'string' && !workspaceIds.has(workspaceId) ? 'workspace' : null
@@ -31,9 +39,10 @@ function noteOf(conversation: Conversation, workspaceIds: ReadonlySet<string>): 
 
 /**
  * The newest conversations of `mode` by `updatedAt`, newest first. Placeholders and other modes are skipped; read-only
- * ones stay listed with their note. The input list is never mutated.
+ * ones stay listed with their note. `assistantIds` are the readable assistants of the page: a Hybrid row bound to another id
+ * is marked 'assistant'; without the set no row is. The input list is never mutated.
  */
-export function recentModeRows(saved: readonly SavedConversation[], workspaceIds: ReadonlySet<string>, mode: 'hybrid' | 'utility'): HybridRow[] {
+export function recentModeRows(saved: readonly SavedConversation[], workspaceIds: ReadonlySet<string>, mode: 'hybrid' | 'utility', assistantIds?: ReadonlySet<string>): HybridRow[] {
     const rows: HybridRow[] = []
     for (const item of saved) {
         if (isPlaceholder(item) || item.record.mode !== mode) {
@@ -43,15 +52,15 @@ export function recentModeRows(saved: readonly SavedConversation[], workspaceIds
             id: item.id,
             title: typeof item.record.title === 'string' ? item.record.title : '',
             updatedAt: item.record.updatedAt,
-            note: noteOf(item, workspaceIds),
+            note: noteOf(item, workspaceIds, assistantIds),
         })
     }
     return rows.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, HYBRID_RECENT_LIMIT)
 }
 
 /** The newest Hybrid conversations (see `recentModeRows`). */
-export function recentHybridRows(saved: readonly SavedConversation[], workspaceIds: ReadonlySet<string>): HybridRow[] {
-    return recentModeRows(saved, workspaceIds, 'hybrid')
+export function recentHybridRows(saved: readonly SavedConversation[], workspaceIds: ReadonlySet<string>, assistantIds?: ReadonlySet<string>): HybridRow[] {
+    return recentModeRows(saved, workspaceIds, 'hybrid', assistantIds)
 }
 
 /** Whether any saved conversation (of either mode) is readable, which is what the screen's history lists. */

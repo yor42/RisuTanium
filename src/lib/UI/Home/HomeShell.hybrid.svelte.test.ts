@@ -377,6 +377,22 @@ describe('the Hybrid Home parts', () => {
         expect(root.textContent).not.toContain(language.homeHybridRecentEmpty)
     })
 
+    test('an orphaned assistant row carries its note and stays tappable; a row of a listed assistant has none', async () => {
+        makeUtilityAvailable()
+        setDb({
+            lastHomeMode: 'hybrid',
+            utilityAssistants: [{ v: 1, id: 'a1', presetId: 'p1' }],
+            utilityConversations: [conversation('orphan', 40, { assistantId: 'a-deleted' }), conversation('live', 30, { assistantId: 'a1' })],
+        })
+        const root = mountShell()
+
+        const rows = partsOf(root, 'home-thread-row')
+        expect(text(rows[0])).toContain(language.utility.history.assistantGone)
+        expect(text(rows[1])).not.toContain(language.utility.history.assistantGone)
+        await tap(rows[0])
+        expect(h.open.mock.calls.map(([id]) => id)).toEqual(['orphan'])
+    })
+
     // T16, class R.
     test('T16 R: a conversation a newer build saved and one whose workspace was deleted carry their notes and stay tappable', async () => {
         makeUtilityAvailable()

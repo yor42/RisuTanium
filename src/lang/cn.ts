@@ -6054,6 +6054,7 @@ export const languageChinese = {
             "leaveConfirm": "要离开此对话吗？正在进行的回复将停止，未保存的对话将丢失。",
             "needsNewer": "无法在此版本的应用中继续",
             "workspaceGone": "其工作区已不存在，只能以只读方式打开。",
+            "assistantGone": "其混合助手已不存在或无法读取，只能以只读方式打开。",
             "delete": "删除",
             "deleteConfirm": (title: string) => `要删除“${title}”吗？它将从此设备的历史记录中移除。已创建的备份文件不会改变。`,
             "deleteAll": "全部删除",

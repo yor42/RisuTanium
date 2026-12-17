@@ -6098,6 +6098,7 @@ export const languageChineseTraditional = {
             "leaveConfirm": "要離開此對話嗎？進行中的回覆將停止，未儲存的對話將遺失。",
             "needsNewer": "無法在此版本的應用程式中繼續",
             "workspaceGone": "其工作區已不存在，只能以唯讀方式開啟。",
+            "assistantGone": "其混合助理已不存在或無法讀取，只能以唯讀方式開啟。",
             "delete": "刪除",
             "deleteConfirm": (title: string) => `要刪除「${title}」嗎？它將從此裝置的歷史記錄中移除。已建立的備份檔案不會變更。`,
             "deleteAll": "全部刪除",

@@ -8,7 +8,7 @@ import { findAssistantIn, isAssistantDeleting, MAX_ASSISTANTS, type UtilityAssis
  *
  * Each write builds a new list from the live one and assigns it whole, with no `await` between reading and assigning, so
  * the page's change tracking sees one replacement. An edit spreads the live record, so a key this build does not know
- * survives it. A container that is not an array is never overwritten, and an unreadable entry is never edited or dropped.
+ * survives it. A container that is not an array is never overwritten, and an unreadable entry is never edited or dropped, except by the delete of its exact id (`removeAssistantRecord`).
  * An id whose deletion has begun refuses every edit.
  */
 
@@ -158,18 +158,21 @@ export function clearDefaultAssistant(): void {
 }
 
 /**
- * Removes one record from the live list and, when it is the default, the default key. Used by the delete step 7 only: it
+ * Removes the record of `id` from the live list and, when it is the default, the default key. Used by the delete step 7 only: it
  * re-reads the live list at assign time and filters by id, so an edit or creation made while the delete waited survives.
+ * Every entry that carries this exact id goes, the unreadable repeats of a corrupt list included: a repeat left behind would
+ * read as the readable record of the id and take over the identity (the conversations and the grants bound to it).
  */
 export function removeAssistantRecord(id: string): void {
     const list = liveList()
-    if (list !== null) {
-        const view = findAssistantIn(list, id)
-        if (view !== undefined) {
-            assign([...list.slice(0, view.index), ...list.slice(view.index + 1)])
-        }
+    if (list !== null && list.some((entry) => carriesId(entry, id))) {
+        assign(list.filter((entry) => !carriesId(entry, id)))
     }
     if (DBState.db.defaultUtilityAssistantId === id) {
         delete DBState.db.defaultUtilityAssistantId
     }
+}
+
+function carriesId(entry: unknown, id: string): boolean {
+    return typeof entry === 'object' && entry !== null && (entry as { id?: unknown }).id === id
 }
