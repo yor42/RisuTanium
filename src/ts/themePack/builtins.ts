@@ -37,27 +37,27 @@ export const BUILTIN_PACKS: readonly BuiltinPack[] = [
     {
         id: 'builtin:origin-navy', slug: 'origin-navy', name: 'Origin Navy', version: '1.0.0', license: 'GPL-3.0',
         attribution: 'RisuTanium contributors', modes: ['dark'], mainColor: '#8be9fd', secondaryColor: '#21222c',
-        archive: { url: originNavyUrl, size: 8504, sha256: '74d7e87b292d649d04e82bf861fc905ce48a1ae05d2e8d54cf3e6583bc61d70b' },
+        archive: { url: originNavyUrl, size: 8575, sha256: 'ec174e3bfe205fc5d0cdbd39ea8eb6e2bfb381d51650842cfa9e05db00e1d828' },
     },
     {
         id: 'builtin:banana-cocoa', slug: 'banana-cocoa', name: 'Banana Cocoa', version: '1.0.0', license: 'GPL-3.0',
         attribution: 'RisuTanium contributors', modes: ['light'], mainColor: '#ffe14d', secondaryColor: '#bccedd',
-        archive: { url: bananaCocoaUrl, size: 176371, sha256: 'd3e1b0b7602d3a2e74474ac1c153340383c28b9a6d75149dd553fde17e1f8b14' },
+        archive: { url: bananaCocoaUrl, size: 176463, sha256: '9f4652f47c1b3c43fb8c5603a68ac81ff89e08f77bfdd951b005b7ceef110cb8' },
     },
     {
         id: 'builtin:scratch-white', slug: 'scratch-white', name: 'Scratch White', version: '1.0.0', license: 'GPL-3.0',
         attribution: 'RisuTanium contributors', modes: ['light'], mainColor: '#1f4aa8', secondaryColor: '#fdfdfa',
-        archive: { url: scratchWhiteUrl, size: 1331317, sha256: '399bed33940bd932e19f0b3547ed12fc442b5e82942244395be9e4a6c7438ac2' },
+        archive: { url: scratchWhiteUrl, size: 1331370, sha256: 'b2987ad3e26dc0018f8f2c00db7917d1064071bf53bf527d96769492bb4efdb5' },
     },
     {
         id: 'builtin:office-sheet', slug: 'office-sheet', name: 'Office Sheet', version: '1.0.0', license: 'GPL-3.0',
         attribution: 'RisuTanium contributors', modes: ['light'], mainColor: '#1a55ba', secondaryColor: '#f3f4f6',
-        archive: { url: officeSheetUrl, size: 9461, sha256: 'a9f291fbcfebe2717949a4a36d28139d170d55bec0728deef4486596db5299e9' },
+        archive: { url: officeSheetUrl, size: 9489, sha256: '7c69d3493e317b4fa0218ed2ecd8e21b0e663bc047d8e43ff9041582a16617b5' },
     },
     {
         id: 'builtin:terran-eclipse', slug: 'terran-eclipse', name: 'Terran Eclipse', version: '1.0.0', license: 'GPL-3.0',
         attribution: 'RisuTanium contributors', modes: ['dark'], mainColor: '#4da6ff', secondaryColor: '#1e2125',
-        archive: { url: terranEclipseUrl, size: 132491, sha256: '5367245b1a13cc8b27c5d3a9d09374e6622de8eaa23b366fb42949b61add81e6' },
+        archive: { url: terranEclipseUrl, size: 132521, sha256: '7d36860744d2b810bb7a8006503b9e0b1450683fc2f57d5a7e39f131c21e5843' },
     },
     {
         id: 'builtin:aqua-halo', slug: 'aqua-halo', name: 'Aqua Halo', version: '1.0.0', license: 'GPL-3.0',
@@ -67,7 +67,7 @@ export const BUILTIN_PACKS: readonly BuiltinPack[] = [
     {
         id: 'builtin:elemental-ivory', slug: 'elemental-ivory', name: 'Elemental Ivory', version: '1.0.0', license: 'GPL-3.0',
         attribution: 'RisuTanium contributors', modes: ['dark'], mainColor: '#dcb866', secondaryColor: '#12152a',
-        archive: { url: elementalIvoryUrl, size: 124502, sha256: '075ef04443ae50d756cb13324873db758d30dbdd3f84dd163bd8c8348583eeae' },
+        archive: { url: elementalIvoryUrl, size: 124535, sha256: '199b2d690163f0904da4fa3387b74a20c270eab412dec2a7b5e78c327811d101' },
     },
 ]
 

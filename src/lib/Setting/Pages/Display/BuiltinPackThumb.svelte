@@ -46,10 +46,13 @@
         <rect x="44" y="58.8" width="36" height="2.4" rx="1.2" fill="#f8f8f2" />
         <rect y="76" width="96" height="20" fill="#282a36" />
         <rect y="75.5" width="96" height="1" fill="#7482b8" />
-        <rect x="6" y="81" width="64" height="10" rx="4" fill="#21222c" stroke="#7482b8" stroke-width="0.9" />
-        <rect x="10" y="84.8" width="22" height="2.4" rx="1.2" fill="#9aa5c8" />
+        <path data-tile="tab" d="M0 68h22l8 8H0z" fill="#21222c" /><path d="M0 68h22l8 8" fill="none" stroke="#8be9fd" stroke-width="1.2" /><rect x="4" y="71" width="12" height="2" rx="1" fill="#f8f8f2" /><path d="M18.5 72.2l1.6-1.6 1.6 1.6" fill="none" stroke="#f8f8f2" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" />
+        <rect x="6.4" y="80.4" width="11.2" height="11.2" rx="3.6" fill="#33374c" stroke="#7482b8" stroke-width="0.9" />
+        <path data-tile="plus" d="M9.6 86h4.8m-2.4-2.4v4.8" fill="none" stroke="#8be9fd" stroke-width="1.3" stroke-linecap="round" />
+        <rect x="21" y="80" width="49" height="12" rx="5" fill="#21222c" stroke="#7482b8" stroke-width="0.9" />
+        <rect x="25" y="85.8" width="22" height="2.4" rx="1.2" fill="#9aa5c8" />
         <rect x="74" y="80" width="16" height="12" rx="4" fill="#8be9fd" />
-        <path d="M78.5 86h7m-3-3 3 3-3 3" fill="none" stroke="#21222c" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+        <g data-tile="send" transform="translate(78.6 82.6) scale(0.285)" fill="none" stroke="#21222c" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.714 3.048a.498.498 0 0 0-.683.627l2.843 7.627a2 2 0 0 1 0 1.396l-2.842 7.627a.498.498 0 0 0 .682.627l18-8.5a.5.5 0 0 0 0-.904z" /><path d="M6 12h16" /></g>
     {:else if slug === 'banana-cocoa'}
         <rect width="96" height="96" fill="#bccedd" data-part="tile-ground" />
         <path d="M7 8.5l3.5-3.5M7 8.5l3.5 3.5" fill="none" stroke="#3B2A20" stroke-width="1.4" stroke-linecap="round" />
@@ -67,10 +70,15 @@
         <rect x="14" y="41.2" width="22" height="2.4" rx="1.2" fill="#3B2A20" />
         <path d="M46 55h42a2 2 0 0 1 2 2v6a7 7 0 0 1-7 7h-37a7 7 0 0 1-7-7v0a7 7 0 0 1 7-7z" fill="#FFE14D" />
         <rect x="50" y="61.8" width="32" height="2.4" rx="1.2" fill="#3B2A20" />
-        <rect y="76" width="96" height="20" fill="#FFFFFF" />
-        <rect x="6" y="80" width="64" height="12" rx="6" fill="#F0F0EE" stroke="rgb(59 42 32 / 0.2)" stroke-width="0.8" />
-        <rect x="74" y="80" width="16" height="12" rx="6" fill="#FFE14D" />
-        <path d="M78.5 86h7m-3-3 3 3-3 3" fill="none" stroke="#3B2A20" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+        <rect y="76" width="96" height="20" fill="#bccedd" />
+        <rect y="75.5" width="96" height="1" fill="#e6e0d0" />
+        <path data-tile="tab" d="M0 68h22l8 8H0z" fill="#bccedd" /><path d="M0 68h22l8 8" fill="none" stroke="#6b4a3a" stroke-width="1.2" /><rect x="4" y="71" width="12" height="2" rx="1" fill="#3B2A20" /><path d="M18.5 72.2l1.6-1.6 1.6 1.6" fill="none" stroke="#3B2A20" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" />
+        <circle cx="12" cy="86" r="6" fill="#F0F0EE" />
+        <path data-tile="plus" d="M9.6 86h4.8m-2.4-2.4v4.8" fill="none" stroke="#3B2A20" stroke-width="1.3" stroke-linecap="round" />
+        <rect x="21" y="80" width="49" height="12" rx="6" fill="#F0F0EE" stroke="rgb(59 42 32 / 0.55)" stroke-width="0.8" />
+        <rect x="26" y="85.8" width="20" height="2.4" rx="1.2" fill="#9aa1ad" />
+        <circle cx="82" cy="86" r="6" fill="#FFE14D" />
+        <g data-tile="send" transform="translate(78.6 82.6) scale(0.285)" fill="none" stroke="#3B2A20" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.714 3.048a.498.498 0 0 0-.683.627l2.843 7.627a2 2 0 0 1 0 1.396l-2.842 7.627a.498.498 0 0 0 .682.627l18-8.5a.5.5 0 0 0 0-.904z" /><path d="M6 12h16" /></g>
     {:else if slug === 'scratch-white'}
         <rect width="96" height="96" fill="#fdfdfa" data-part="tile-ground" />
         <rect width="96" height="15" fill="#f6f6f1" />
@@ -93,9 +101,13 @@
             <line x1="0" y1="72" x2="96" y2="72" />
         </g>
         <line x1="0" y1="78" x2="96" y2="78" stroke="rgb(43 46 52 / 0.55)" stroke-width="1.2" stroke-dasharray="3 2" />
-        <rect x="6" y="83" width="64" height="9" rx="3" fill="#ffffff" stroke="rgb(43 46 52 / 0.55)" stroke-width="0.9" />
-        <rect x="75" y="82" width="15" height="11" rx="3" fill="#1f4aa8" />
-        <path d="M79 87.5h7m-3-3 3 3-3 3" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+        <path data-tile="tab" d="M0 70h22l8 8H0z" fill="#fdfdfa" /><path d="M0 70h22l8 8" fill="none" stroke="#1f4aa8" stroke-width="1.2" /><rect x="4" y="73" width="12" height="2" rx="1" fill="#2b2e34" /><path d="M18.5 74.2l1.6-1.6 1.6 1.6" fill="none" stroke="#2b2e34" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" />
+        <rect x="6.4" y="81.4" width="11.2" height="11.2" rx="2" fill="none" stroke="rgb(43 46 52 / 0.55)" stroke-width="0.9" />
+        <path data-tile="plus" d="M9.6 87h4.8m-2.4-2.4v4.8" fill="none" stroke="#2b2e34" stroke-width="1.3" stroke-linecap="round" />
+        <rect x="21" y="81" width="49" height="12" rx="2" fill="none" stroke="rgb(43 46 52 / 0.55)" stroke-width="0.9" />
+        <rect x="25" y="86.8" width="20" height="2.4" rx="1.2" fill="#9aa1ad" />
+        <rect x="74" y="81" width="16" height="12" rx="2" fill="#1f4aa8" />
+        <g data-tile="send" transform="translate(78.6 83.6) scale(0.285)" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.714 3.048a.498.498 0 0 0-.683.627l2.843 7.627a2 2 0 0 1 0 1.396l-2.842 7.627a.498.498 0 0 0 .682.627l18-8.5a.5.5 0 0 0 0-.904z" /><path d="M6 12h16" /></g>
     {:else if slug === 'office-sheet'}
         <rect width="96" height="96" fill="#f3f4f6" data-part="tile-ground" />
         <rect y="19" width="96" height="59" fill="#e3e5e8" />
@@ -125,11 +137,13 @@
         <rect x="18" y="70" width="56" height="1.8" fill="#474d55" />
         <rect y="78" width="96" height="18" fill="#f3f4f6" />
         <line x1="0" y1="78.5" x2="96" y2="78.5" stroke="#c4c8ce" stroke-width="1" />
-        <rect x="5" y="82" width="10" height="10" rx="2" fill="#ffffff" stroke="#c4c8ce" stroke-width="0.8" />
-        <path d="M10 84.5v5m-2.5-2.5h5" stroke="#474d55" stroke-width="1.1" stroke-linecap="round" />
-        <rect x="18" y="82" width="54" height="10" rx="2" fill="#ffffff" stroke="#c4c8ce" stroke-width="0.8" />
-        <rect x="76" y="82" width="14" height="10" rx="2" fill="#1a55ba" />
-        <path d="M79.5 87h7m-3-3 3 3-3 3" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+        <path data-tile="tab" d="M0 70h22l8 8H0z" fill="#f3f4f6" /><path d="M0 70h22l8 8" fill="none" stroke="#1a55ba" stroke-width="1.2" /><rect x="4" y="73" width="12" height="2" rx="1" fill="#1f2328" /><path d="M18.5 74.2l1.6-1.6 1.6 1.6" fill="none" stroke="#1f2328" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" />
+        <rect x="5.4" y="81.4" width="11.2" height="11.2" rx="2" fill="#ffffff" stroke="#c4c8ce" stroke-width="0.9" />
+        <path data-tile="plus" d="M8.6 87h4.8m-2.4-2.4v4.8" fill="none" stroke="#1f2328" stroke-width="1.3" stroke-linecap="round" />
+        <rect x="19" y="81" width="53" height="12" rx="2" fill="#e4e5e9" stroke="#7b7f87" stroke-width="0.9" />
+        <rect x="23" y="86.8" width="20" height="2.4" rx="1.2" fill="#9aa1ad" />
+        <rect x="76" y="81" width="14" height="12" rx="2" fill="#1a55ba" />
+        <g data-tile="send" transform="translate(79.6 83.6) scale(0.285)" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.714 3.048a.498.498 0 0 0-.683.627l2.843 7.627a2 2 0 0 1 0 1.396l-2.842 7.627a.498.498 0 0 0 .682.627l18-8.5a.5.5 0 0 0 0-.904z" /><path d="M6 12h16" /></g>
     {:else if slug === 'terran-eclipse'}
         <rect width="96" height="96" fill="#1e2125" data-part="tile-ground" />
         <rect x="14" y="22" width="68" height="52" fill="#1e2125" stroke="#4a5058" stroke-width="0.8" />
@@ -138,11 +152,13 @@
         <rect x="20" y="27.5" width="26" height="3" fill="#e6e9ec" />
         <rect x="20" y="40" width="54" height="2.4" fill="#aab1b9" />
         <rect x="20" y="46" width="44" height="2.4" fill="#aab1b9" />
-        <rect x="20" y="52" width="50" height="2.4" fill="#aab1b9" />
-        <rect x="19.5" y="59.5" width="40" height="9" fill="none" stroke="#5ce1ff" stroke-width="1.2" />
-        <rect x="23" y="63" width="22" height="2.4" fill="#e6e9ec" />
+        <g transform="translate(14 0)"><path data-tile="tab" d="M0 51h22l8 8H0z" fill="#1e2125" /><path d="M0 51h22l8 8" fill="none" stroke="#4da6ff" stroke-width="1.2" /><rect x="4" y="54" width="12" height="2" rx="1" fill="#e6e9ec" /><path d="M18.5 55.2l1.6-1.6 1.6 1.6" fill="none" stroke="#e6e9ec" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" /></g>
+        <rect x="19.5" y="59.5" width="9" height="9" fill="#16181b" stroke="#8a8f96" stroke-width="0.9" />
+        <path data-tile="plus" d="M21.6 64h4.8m-2.4-2.4v4.8" fill="none" stroke="#e6e9ec" stroke-width="1.3" stroke-linecap="round" />
+        <rect x="31" y="59.5" width="30" height="9" fill="#33363b" stroke="#8a8f96" stroke-width="0.9" />
+        <rect x="34" y="63" width="16" height="2.4" fill="#9aa1ad" />
         <rect x="64" y="59.5" width="12" height="9" fill="#4da6ff" />
-        <path d="M67 64h6m-2.2-2.2 2.2 2.2-2.2 2.2" fill="none" stroke="#16181b" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" />
+        <g data-tile="send" transform="translate(66.6 60.6) scale(0.285)" fill="none" stroke="#16181b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.714 3.048a.498.498 0 0 0-.683.627l2.843 7.627a2 2 0 0 1 0 1.396l-2.842 7.627a.498.498 0 0 0 .682.627l18-8.5a.5.5 0 0 0 0-.904z" /><path d="M6 12h16" /></g>
         <rect x="14" y="72" width="68" height="2" fill="#4da6ff" />
     {:else if slug === 'aqua-halo'}
         <defs>
@@ -166,10 +182,15 @@
         <rect x="50" y="55.8" width="34" height="2.4" rx="1.2" fill="#14243f" />
         <rect y="76" width="96" height="20" fill="#e4f4fc" />
         <rect y="76" width="96" height="1.6" fill="#175699" />
-        <rect x="6" y="81" width="64" height="10" rx="2" fill="#ffffff" stroke="#335a82" stroke-width="0.9" />
-        <rect x="10" y="84.8" width="22" height="2.4" rx="1.2" fill="#33476a" />
-        <path d="M74 80h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-12a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z" fill="#175699" />
-        <path d="M77.5 86h7m-3-3 3 3-3 3" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+        <path data-tile="tab" d="M0 68h22l8 8H0z" fill="#bce2f5" /><path d="M0 68h22l8 8" fill="none" stroke="#175699" stroke-width="1.2" /><rect x="4" y="71" width="12" height="2" rx="1" fill="#14243f" /><path d="M18.5 72.2l1.6-1.6 1.6 1.6" fill="none" stroke="#14243f" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="M7.5 80h5.5a5 5 0 0 1 5 5v5.5a1.5 1.5 0 0 1 -1.5 1.5h-5.5a5 5 0 0 1 -5 -5v-5.5a1.5 1.5 0 0 1 1.5 -1.5z" fill="#ffffff" stroke="#335a82" stroke-width="0.9" />
+        <path d="M8 90h9" stroke="#9cc7e4" stroke-width="1.6" stroke-linecap="round" />
+        <path data-tile="plus" d="M9.6 85.6h4.8m-2.4-2.4v4.8" fill="none" stroke="#14243f" stroke-width="1.3" stroke-linecap="round" />
+        <path d="M22.5 80h42.5a5 5 0 0 1 5 5v5.5a1.5 1.5 0 0 1 -1.5 1.5h-42.5a5 5 0 0 1 -5 -5v-5.5a1.5 1.5 0 0 1 1.5 -1.5z" fill="#ffffff" stroke="#335a82" stroke-width="0.9" />
+        <rect x="26" y="85.8" width="20" height="2.4" rx="1.2" fill="#33476a" />
+        <path d="M75.5 80h9.5a5 5 0 0 1 5 5v5.5a1.5 1.5 0 0 1 -1.5 1.5h-9.5a5 5 0 0 1 -5 -5v-5.5a1.5 1.5 0 0 1 1.5 -1.5z" fill="#175699" />
+        <path d="M76 91h12" stroke="#124a86" stroke-width="1.6" stroke-linecap="round" />
+        <g data-tile="send" transform="translate(78.6 82.19999999999999) scale(0.285)" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.714 3.048a.498.498 0 0 0-.683.627l2.843 7.627a2 2 0 0 1 0 1.396l-2.842 7.627a.498.498 0 0 0 .682.627l18-8.5a.5.5 0 0 0 0-.904z" /><path d="M6 12h16" /></g>
     {:else if slug === 'elemental-ivory'}
         <rect width="96" height="96" fill="#12152a" data-part="tile-ground" />
         <g fill="#e8d5a6">
@@ -196,9 +217,12 @@
         <path d="M48 69.8l3.2 3.2-3.2 3.2-3.2-3.2z" fill="#dcb866" />
         <rect y="78" width="96" height="18" fill="#1b1f33" />
         <rect y="78" width="96" height="0.9" fill="#9a8250" />
-        <rect x="6" y="82" width="64" height="10" rx="4" fill="#12152a" stroke="#9a8250" stroke-width="0.9" />
-        <rect x="10" y="85.8" width="22" height="2.4" rx="1.2" fill="#c1ab7d" />
-        <rect x="74" y="81.5" width="16" height="11" rx="5.5" fill="#dcb866" />
-        <path d="M78.5 87h7m-3-3 3 3-3 3" fill="none" stroke="#2e2216" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+        <path data-tile="tab" d="M0 70h22l8 8H0z" fill="#12152a" /><path d="M0 70h22l8 8" fill="none" stroke="#dcb866" stroke-width="1.2" /><rect x="4" y="73" width="12" height="2" rx="1" fill="#e8d5a6" /><path d="M18.5 74.2l1.6-1.6 1.6 1.6" fill="none" stroke="#e8d5a6" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" />
+        <circle cx="12" cy="87" r="6" fill="none" stroke="#9a8250" stroke-width="0.9" />
+        <path data-tile="plus" d="M9.6 87h4.8m-2.4-2.4v4.8" fill="none" stroke="#dcb866" stroke-width="1.3" stroke-linecap="round" />
+        <rect x="21" y="82" width="49" height="10" rx="5" fill="#232843" stroke="#9a8250" stroke-width="0.9" />
+        <rect x="26" y="85.8" width="20" height="2.4" rx="1.2" fill="#c1ab7d" />
+        <circle cx="82" cy="87" r="6" fill="#dcb866" />
+        <g data-tile="send" transform="translate(78.6 83.6) scale(0.285)" fill="none" stroke="#2e2216" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.714 3.048a.498.498 0 0 0-.683.627l2.843 7.627a2 2 0 0 1 0 1.396l-2.842 7.627a.498.498 0 0 0 .682.627l18-8.5a.5.5 0 0 0 0-.904z" /><path d="M6 12h16" /></g>
     {/if}
 </svg>

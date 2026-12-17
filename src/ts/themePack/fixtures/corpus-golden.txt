@@ -1,5 +1,5 @@
-"shipped pack: chat/origin-navy" 01e71b6582e21abb chat:962d9db586502581 settings:cf0e26f31d52450c studio:914feff18f99277c home:73809c92c6ec26c3
-"shipped pack: chat/banana-cocoa" a73607ffb9cab2e2 chat:47dcfa837fc4d849 settings:4fb5691f7613c23a studio:da6f6f7ae4543e2f home:ad6623efa758b82f
+"shipped pack: chat/origin-navy" 563f2cf339bf163e chat:962d9db586502581 settings:cf0e26f31d52450c studio:1604aa5be909c051 home:73809c92c6ec26c3
+"shipped pack: chat/banana-cocoa" a2940e8fe7efcf21 chat:47dcfa837fc4d849 settings:4fb5691f7613c23a studio:789a496fd8a458cd home:ad6623efa758b82f
 "shipped pack: settings/origin-navy" d1b3924898cf8046 chat:fd5a87eed0d2e78a settings:c8c11433fd9e295a studio:fd5a87eed0d2e78a home:a259e9dc1b67a7d3
 "shipped pack: settings/banana-cocoa" 35b2346f672d70d4 chat:bc21da3aaf5fd3b4 settings:1c099ad36e6b7acc studio:895d4415863ac501 home:778967e6f0f864d2
 "shipped pack: studio/origin-navy" 401ac19477c7992b chat:b562e7ceb96db287 settings:b562e7ceb96db287 studio:8bb4784aab3e0cb1 home:b562e7ceb96db287

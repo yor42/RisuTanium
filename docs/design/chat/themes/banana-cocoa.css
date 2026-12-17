@@ -137,3 +137,7 @@
 
 /* ---- forced colours: bubble fills are dropped by the browser, so give them an outline ---- */
 @media (forced-colors: active) { [data-part="chat-message-body"] { border: 1px solid CanvasText; } }
+
+/* ---- the composer: the send button is the same yellow disc as the picker tile, dark cocoa ink ---- */
+[data-part="chat-send"] { background-color: var(--nexus-core-from) !important; color: #3B2A20 !important; border-radius: var(--radius-pill); }
+[data-part="chat-composer-plus"] { background-color: var(--nexus-surface-raised) !important; color: #3B2A20 !important; border-radius: var(--radius-pill); }

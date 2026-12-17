@@ -111,6 +111,8 @@
 [data-part="chat-composer"] { background-color: var(--pack-bar) !important; border-top: 1px solid var(--pack-page-edge); }
 [data-part="chat-composer-input"] { border-radius: var(--radius-field); }
 [data-part="chat-composer-plus"], [data-part="chat-send"], [data-part="chat-composer-stop"] { border-radius: var(--radius-control); }
+[data-part="chat-composer-plus"] { background-color: var(--pack-page) !important; border: 1px solid var(--pack-page-edge); }
+[data-part="chat-send"] { background-color: var(--nexus-core-from) !important; color: #ffffff !important; }
 
 @media (forced-colors: active) { [data-part="chat-message-list"] { border: 1px solid CanvasText; } }
 
