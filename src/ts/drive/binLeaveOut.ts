@@ -41,6 +41,8 @@ export type BinLeaveOutEntry =
     | { kind: 'slashCommands', count: number, unreadable: number, names: readonly string[] }
     /** The Hybrid assistants (one label per entry: name, else the preset's name, else position) and how many of them this version cannot read: a `.bin` has no place for them or the default's id, and they stay on this device. */
     | { kind: 'utilityAssistants', count: number, unreadable: number, names: readonly string[] }
+    /** The assistant memory notes (every stored note entry) and how many of them this version cannot read: a `.bin` has no place for them, and they stay on this device. The choice, the recall count and the suppressions are dropped without being named. */
+    | { kind: 'assistantMemory', count: number, unreadable: number }
 
 export interface BinLeaveOutInput {
     /** Every chat that loses fork-only data, as the export labelled them. */
@@ -72,6 +74,8 @@ export interface BinLeaveOutInput {
     slashCommands: { names: readonly string[], unreadable: number }
     /** The Hybrid assistant labels (or the position label of a non-array container) and how many this version cannot read; no names means the entry is absent. The default's id is never named. */
     utilityAssistants: { names: readonly string[], unreadable: number }
+    /** The assistant memory notes and how many this version cannot read (a container it cannot read counts as one); zero notes means the entry is absent. */
+    assistantMemory: { count: number, unreadable: number }
 }
 
 /** The kinds the chat table names, in table order. */
@@ -140,6 +144,9 @@ export function binLeaveOutSummary(input: BinLeaveOutInput): BinLeaveOutEntry[] 
     }
     if (input.utilityAssistants.names.length > 0) {
         summary.push({ kind: 'utilityAssistants', count: input.utilityAssistants.names.length, unreadable: input.utilityAssistants.unreadable, names: input.utilityAssistants.names })
+    }
+    if (input.assistantMemory.count > 0) {
+        summary.push({ kind: 'assistantMemory', count: input.assistantMemory.count, unreadable: input.assistantMemory.unreadable })
     }
     return summary
 }

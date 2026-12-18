@@ -34,7 +34,8 @@ const SKILL_LIBRARY: BinLeaveOutEntry = { kind: 'skillLibrary', count: 2, names:
 const MCP_SERVERS: BinLeaveOutEntry = { kind: 'mcpServers', count: 2, names: ['Docs server', '#2'] }
 const SLASH_COMMANDS: BinLeaveOutEntry = { kind: 'slashCommands', count: 2, unreadable: 1, names: ['greet', '#2'] }
 const ASSISTANTS: BinLeaveOutEntry = { kind: 'utilityAssistants', count: 2, unreadable: 1, names: ['Helper', '#2'] }
-const ALL = [ALTERNATIVES, FORK_CHAT, PRESETS, WORKSPACES, PACKS, USAGE, CHRO, DRAFTS, LOCKS, TASK_PARAMETERS, IRIS, CONVERSATIONS, SKILL_LIBRARY, MCP_SERVERS, SLASH_COMMANDS, ASSISTANTS]
+const ASSISTANT_MEMORY: BinLeaveOutEntry = { kind: 'assistantMemory', count: 3, unreadable: 1 }
+const ALL = [ALTERNATIVES, FORK_CHAT, PRESETS, WORKSPACES, PACKS, USAGE, CHRO, DRAFTS, LOCKS, TASK_PARAMETERS, IRIS, CONVERSATIONS, SKILL_LIBRARY, MCP_SERVERS, SLASH_COMMANDS, ASSISTANTS, ASSISTANT_MEMORY]
 
 /** The count text each entry must put on a shown line. */
 function countText(entry: BinLeaveOutEntry): string {
@@ -56,6 +57,7 @@ function countText(entry: BinLeaveOutEntry): string {
         case 'mcpServers': return language.settingsShellDataLeaveOutMcpServers(entry.count)
         case 'slashCommands': return language.settingsShellDataLeaveOutSlashCommands(entry.count, entry.unreadable)
         case 'utilityAssistants': return language.settingsShellDataLeaveOutAssistants(entry.count, entry.unreadable)
+        case 'assistantMemory': return language.settingsShellDataLeaveOutAssistantMemory(entry.count, entry.unreadable)
     }
 }
 
@@ -68,8 +70,16 @@ function subsets(): BinLeaveOutEntry[][] {
 }
 
 describe('leaveOutSheetDef', () => {
-    test('there are 65535 non-empty combinations of the sixteen kinds', () => {
-        expect(subsets()).toHaveLength(65535)
+    test('there are 131071 non-empty combinations of the seventeen kinds', () => {
+        expect(subsets()).toHaveLength(131071)
+    })
+
+    test('the assistant memory notes are one app item, name no list in the detail and are labelled in the result line', () => {
+        const only = (count: number, unreadable: number): BinLeaveOutEntry => ({ kind: 'assistantMemory', count, unreadable })
+        expect(leaveOutSheetDef([only(3, 0)]).consequences).toEqual([language.settingsShellDataLeaveOutAppData('3 assistant memory notes')])
+        expect(leaveOutSheetDef([only(1, 0)]).consequences).toEqual([language.settingsShellDataLeaveOutAppData('1 assistant memory note')])
+        expect(leaveOutSheetDef([only(2, 1)]).consequences).toEqual([language.settingsShellDataLeaveOutAppData("2 assistant memory notes (1 this version can't read)")])
+        expect(leftOutKindLabels([only(1, 1)])).toEqual([language.settingsShellDataKindAssistantMemory])
     })
 
     test('T3b the MCP servers are one app item, name the servers in the detail and are labelled in the result line', () => {
@@ -277,6 +287,7 @@ describe('leftOutKindLabels', () => {
             language.settingsShellDataKindMcpServers,
             language.settingsShellDataKindSlashCommands,
             language.settingsShellDataKindAssistants,
+            language.settingsShellDataKindAssistantMemory,
         ])
     })
 })

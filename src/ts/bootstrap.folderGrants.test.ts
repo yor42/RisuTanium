@@ -15,6 +15,9 @@ const world = vi.hoisted(() => ({
     readOnly: false,
     hook: 'ok' as 'ok' | 'throw-sync' | 'reject' | 'never',
     steps: [] as string[],
+    memoryThrows: false,
+    /** Clears the one delete-step registry the boot and the mocked modules share; null until the first boot imports it. */
+    resetRegistry: null as (() => void) | null,
 }))
 
 const holder = await vi.hoisted(async () => {
@@ -204,6 +207,27 @@ vi.mock(import('src/ts/process/mcp/folder/folderGrants'), async (importOriginal)
     }
 })
 
+// Pins one registry instance for every importer (the boot, the mocked modules and the test), so a read after the boot sees what
+// the boot registered; the module reset between tests does not clear a factory result, so the registry is emptied explicitly.
+vi.mock(import('src/ts/process/utility/assistants/assistantDeleteSteps'), async (importOriginal) => {
+    const original = await importOriginal()
+    world.resetRegistry = original.resetAssistantDeleteSteps
+    return original
+})
+
+vi.mock(import('src/ts/process/utility/assistants/memoryLifecycle'), async (importOriginal) => {
+    const original = await importOriginal()
+    return {
+        ...original,
+        registerAssistantMemoryDeleteStep: (...args: Parameters<typeof original.registerAssistantMemoryDeleteStep>) => {
+            if (world.memoryThrows) {
+                throw new Error('memory registration threw')
+            }
+            return original.registerAssistantMemoryDeleteStep(...args)
+        },
+    }
+})
+
 vi.mock('@tauri-apps/api/core', () => ({
     convertFileSrc: vi.fn((p: string) => p),
 }))
@@ -324,6 +348,8 @@ beforeEach(() => {
     hookSpy.mockReset()
     registerSpy.mockReset()
     world.steps = []
+    world.memoryThrows = false
+    world.resetRegistry?.()
     moduleUpdateSpy.mockClear()
     world.hook = 'ok'
     vi.stubGlobal('open', vi.fn())
@@ -391,6 +417,32 @@ describe('loadData(): the folder grants wiring', () => {
         await expect(bootOnce()).resolves.toBeUndefined()
 
         expect(hookSpy).toHaveBeenCalledTimes(1)
+    })
+
+    test.each([
+        ['a writable page', false],
+        ['a read-only page', true],
+    ])('T-A5 (a) %s: the registry read after the boot holds the grants step then the memory step', async (_label, readOnly) => {
+        world.readOnly = readOnly
+
+        await bootOnce()
+
+        // Imported after the boot, in the module epoch the boot itself used.
+        const { assistantDeleteStepsInOrder } = await import('src/ts/process/utility/assistants/assistantDeleteSteps')
+        expect(assistantDeleteStepsInOrder().map((step) => `${step.key}:${step.order}`)).toEqual(['grants:100', 'memory:200'])
+    })
+
+    test('T-A5 (b) a throwing memory registration does not break the boot and leaves the grants step registered', async () => {
+        world.memoryThrows = true
+        const errors = vi.spyOn(console, 'error').mockImplementation(() => { })
+
+        await expect(bootOnce()).resolves.toBeUndefined()
+
+        const { assistantDeleteStepsInOrder } = await import('src/ts/process/utility/assistants/assistantDeleteSteps')
+        expect(assistantDeleteStepsInOrder().map((step) => `${step.key}:${step.order}`)).toEqual(['grants:100'])
+        expect(errors).toHaveBeenCalledWith(expect.objectContaining({ message: 'memory registration threw' }))
+        expect(moduleUpdateSpy).toHaveBeenCalled()
+        errors.mockRestore()
     })
 
     test('B1 (f) the registered step is the grants step at order 100', async () => {
