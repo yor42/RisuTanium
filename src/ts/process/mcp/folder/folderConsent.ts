@@ -2,7 +2,7 @@ import { type as osType } from '@tauri-apps/plugin-os'
 import type { ByteStore } from 'src/ts/storage/store/contract'
 import { getPageStorageMode } from '../../../storage/pageStorageMode'
 import { isDesktopTransport } from '../../../storage/tauriByteTransport'
-import type { ToolGrantsClear } from '../toolGrants'
+import type { KeptSealedClear, KeptSealedOptions, ToolGrantsClear } from '../toolGrants'
 import { createFolderBackend, type FolderPick, type FolderResult } from './folderBackend'
 import { revokeAllFolderGrants, sealFolderGrants } from './folderGrants'
 import { countedShareOf } from './folderShare'
@@ -514,40 +514,58 @@ export function takeFolderConsentNotice(): boolean {
  * follows the desktop transport rather than the page mode, since the start-up restore runs before the mode is `store2`. A
  * failed native clear writes nothing. `ok:true` keeps the seals until `release()`; `ok:false` releases them itself and
  * names the cause. Never rejects.
+ *
+ * With `{ onFailure: 'keep-sealed' }` a failure keeps both seals and returns `release`, and the result also says whether
+ * the clear removed a binding. That is read from the byte store before any native call or write, never from the memo, which
+ * another page may have outdated; a store this page could not read counts as removed, because the write replaces it. A
+ * native root without a binding is not counted: a folder op needs both, so it granted nothing.
  */
-export async function clearFolderConsentForRestore(): Promise<ToolGrantsClear> {
+export async function clearFolderConsentForRestore(): Promise<ToolGrantsClear>
+export async function clearFolderConsentForRestore(options: KeptSealedOptions): Promise<KeptSealedClear>
+export async function clearFolderConsentForRestore(options?: KeptSealedOptions): Promise<ToolGrantsClear | KeptSealedClear> {
+    const keepSealed = options !== undefined
     sealed = true
     const releaseGrants = sealFolderGrants()
     const release = () => {
         sealed = false
         releaseGrants()
     }
-    const step = chain.then(async (): Promise<ToolGrantsClear> => {
+    const step = chain.then(async (): Promise<ToolGrantsClear | KeptSealedClear> => {
+        const failed = (detail: string): ToolGrantsClear | KeptSealedClear => keepSealed ? { ok: false, detail, release } : { ok: false, detail }
         try {
             const state = await loadState()
+            let removed = false
+            if (keepSealed) {
+                if (state.mode === 'unwritable') {
+                    removed = true
+                } else {
+                    const fresh = await readFresh(state)
+                    removed = fresh === null || Object.keys(fresh).length > 0
+                }
+            }
             if (isDesktopTransport()) {
                 const revoked = await revokeAllFolderGrants()
                 if (revoked.ok === false) {
-                    return { ok: false, detail: `folder_grants_revoke_all: ${revoked.code}` }
+                    return failed(`folder_grants_revoke_all: ${revoked.code}`)
                 }
                 const cleared = await createFolderBackend().forgetAll()
                 if (cleared.ok === false) {
-                    return { ok: false, detail: `folder_forget_all: ${cleared.code}` }
+                    return failed(`folder_forget_all: ${cleared.code}`)
                 }
             }
             const store = await getAppStore()
             await store.write(FOLDER_CONSENT_KEY, encodeBindings(emptyMap()), 'unconditional')
             state.bindings = emptyMap()
             state.mode = 'loaded'
-            return { ok: true, release }
+            return keepSealed ? { ok: true, release, removed } : { ok: true, release }
         } catch (error) {
             console.error('Folder: Failed to clear the folder bindings:', error)
-            return { ok: false, detail: error instanceof Error ? error.message : String(error) }
+            return failed(error instanceof Error ? error.message : String(error))
         }
     })
     chain = step.then(() => undefined)
     const result = await step
-    if (!result.ok) {
+    if (!result.ok && !keepSealed) {
         release()
     }
     return result

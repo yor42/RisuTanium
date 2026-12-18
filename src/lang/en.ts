@@ -5547,6 +5547,19 @@ export const languageEnglish = {
     store2ImportDone: "The backup was imported. The data you had before is kept in the list of earlier saved versions, where it ages out like any other. Refreshing your app.",
     store2ImportRouteNative: "Files were copied directly by the app.",
     store2ImportRouteStandard: "Files were copied the standard way.",
+    binImportConsent: {
+        toolApprovals: "Workspace tool approvals",
+        programApprovals: "Workspace server program approvals",
+        folderLinks: "Workspace folder links",
+        scriptApprovals: "Script approvals",
+        notClearedPage: (items: string) =>
+            `These saved approvals couldn't be removed before the import:\n\n${items}\n\nThey're off until the app restarts, which it does now. After that, they apply again.`,
+        notClearedBoot: (items: string) =>
+            `These saved approvals couldn't be removed before the import:\n\n${items}\n\nThey're off until you restart the app. After that, they apply again.`,
+        clearedNotImported: (items: string) =>
+            `The backup wasn't imported, and your data wasn't replaced. These were already removed and stay removed:\n\n${items}`,
+        offUntilRestart: "Saved approvals and folder links are off until you restart the app. Any that were already removed stay removed.",
+    },
     store2ImportRouteFallback: "Direct copy was not available for this file. Files were copied the standard way.",
     rtbRestoreNeedsStore2: "This page is not using RisuTanium's current storage, so a .rtb backup cannot be restored here. Nothing was restored.",
     rtbRestoreNotRtb: "This file is not a RisuTanium .rtb backup, so nothing was restored. Your current data was not changed.",

@@ -5404,6 +5404,19 @@ export const languageSpanish = {
     store2ImportDone: "El respaldo se importó. Los datos que tenías antes se conservan en la lista de versiones guardadas anteriores, donde caducan como cualquier otra. Actualizando la aplicación.",
     store2ImportRouteNative: "La aplicación copió los archivos directamente.",
     store2ImportRouteStandard: "Los archivos se copiaron de la forma estándar.",
+    binImportConsent: {
+        toolApprovals: "Aprobaciones de herramientas del espacio de trabajo",
+        programApprovals: "Aprobaciones de programas de servidor del espacio de trabajo",
+        folderLinks: "Vínculos de carpeta del espacio de trabajo",
+        scriptApprovals: "Aprobaciones de scripts",
+        notClearedPage: (items: string) =>
+            `No se pudieron quitar estas aprobaciones guardadas antes de la importación:\n\n${items}\n\nQuedan desactivadas hasta que la app se reinicie, lo que ocurre ahora. Después vuelven a aplicarse.`,
+        notClearedBoot: (items: string) =>
+            `No se pudieron quitar estas aprobaciones guardadas antes de la importación:\n\n${items}\n\nQuedan desactivadas hasta que reinicies la app. Después vuelven a aplicarse.`,
+        clearedNotImported: (items: string) =>
+            `No se importó el respaldo y tus datos no se reemplazaron. Estos ya se habían quitado y siguen quitados:\n\n${items}`,
+        offUntilRestart: "Las aprobaciones guardadas y los vínculos de carpeta están desactivados hasta que reinicies la app. Los que ya se quitaron siguen quitados.",
+    },
     store2ImportRouteFallback: "La copia directa no estaba disponible para este archivo. Los archivos se copiaron de la forma estándar.",
     rtbRestoreNeedsStore2: "Esta página no usa el almacenamiento actual de RisuTanium, así que aquí no se puede restaurar un respaldo .rtb. No se restauró nada.",
     rtbRestoreNotRtb: "Este archivo no es un respaldo .rtb de RisuTanium, así que no se restauró nada. Tus datos actuales no se cambiaron.",

@@ -5543,6 +5543,19 @@ export const languageJapanese = {
     store2ImportDone: "バックアップがインポートされました。以前お持ちだったデータは以前の保存バージョン一覧に保持され、他のバージョンと同様に古いものから順に削除されます。アプリを再読み込みしています。",
     store2ImportRouteNative: "ファイルはアプリが直接コピーしました。",
     store2ImportRouteStandard: "ファイルは標準の方法でコピーされました。",
+    binImportConsent: {
+        toolApprovals: "ワークスペースツールの承認",
+        programApprovals: "ワークスペースサーバーのプログラムの承認",
+        folderLinks: "ワークスペースのフォルダのリンク",
+        scriptApprovals: "スクリプトの承認",
+        notClearedPage: (items: string) =>
+            `インポートの前に、保存済みの次の承認を削除できませんでした：\n\n${items}\n\nこれらはアプリを再起動するまで無効です。アプリは今から再起動します。再起動後は再び有効になります。`,
+        notClearedBoot: (items: string) =>
+            `インポートの前に、保存済みの次の承認を削除できませんでした：\n\n${items}\n\nこれらはアプリを再起動するまで無効です。再起動後は再び有効になります。`,
+        clearedNotImported: (items: string) =>
+            `バックアップはインポートされず、データは置き換えられていません。次の項目はすでに削除されており、削除されたままです：\n\n${items}`,
+        offUntilRestart: "保存済みの承認とフォルダのリンクは、アプリを再起動するまで無効です。すでに削除されたものは削除されたままです。",
+    },
     store2ImportRouteFallback: "このファイルでは直接コピーを利用できなかったため、ファイルは標準の方法でコピーされました。",
     rtbRestoreNeedsStore2: "このページはRisuTaniumの現在のストレージを使用していないため、ここでは.rtbバックアップを復元できません。何も復元されませんでした。",
     rtbRestoreNotRtb: "このファイルはRisuTaniumの.rtbバックアップではないため、何も復元されませんでした。現在のデータは変更されていません。",

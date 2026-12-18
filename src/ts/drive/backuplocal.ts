@@ -74,6 +74,7 @@ import { getLegacyPartialSave, legacyPartialExportText } from "../storage/legacy
 import { BinFileChangedError, type ColdEntryIndex } from "../storage/store2/legacy/binReader";
 import type { BootImportEnd, BootImportTarget } from "../storage/store2/legacy/bootImport";
 import { emptyImportFacts, outcomeOfBootFinish, type ExportOmitted, type ExportOutcome, type ImportFacts, type OperationCause, type OperationEnd, type OperationName, type OperationOutcome } from "./operationEnd";
+import { clearDeviceConsentForImport, settleDeviceConsent, showConsentNotices, type ImportConsentClear } from "./deviceConsentClear";
 import { announceStore2Import, binChangeText, checkStore2Import, commitBootImport, commitStore2Import, confirmImportScale, confirmLeftOut, createBinImportReader, hasDatabaseEntry, IMPORT_COPY_PHASE_EVERY, noteImportPhase, readBinDatabaseOmitted, readBinDatabaseTree, scanBinForImport, UnsavedGuard, type Store2ImportTarget } from "./storeImport";
 
 import { chatLabelKey, forkOnlyChatLabels, forkOnlyConfirmKey, forkOnlyConfirmKeys, lateForkOnlyChats, withoutForkOnlyChatData, type ForkOnlyChatLabel, type ForkOnlyKind } from "./exportAlternatives";
@@ -3048,6 +3049,10 @@ function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | u
             let releaseExclusiveHold: ((keepWriteLock?: boolean) => Promise<void>) | null = null;
             let releaseDbWriteLock: (() => void) | null = null;
             let restoreInstalled = false;
+            // The device consent this import cleared, once it did; whether that happened on the boot path decides which notice
+            // a throw shows. Settled as soon as the commit returns, so a later throw finds nothing left to settle.
+            let importConsent: ImportConsentClear | null = null;
+            let importConsentOnBoot = false;
             let writeLockStaysClosed = false;
             // The native import job this restore holds, from its open until a close that answered `closed`. The one `finally`
             // below closes it on every exit that still holds it.
@@ -3794,6 +3799,10 @@ function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | u
                     // A boot import has no earlier saved state and no page to reload: the dispatch opens what was installed.
                     alertWait(language.backupRestoreLoading);
                     noteImportPhase('loading backup, boot');
+                    // Every question is answered by here; the clears land before the install starts.
+                    importConsentOnBoot = true;
+                    const bootConsent = await clearDeviceConsentForImport();
+                    importConsent = bootConsent;
                     bootEnd = await commitBootImport({
                         target: store2Import.boot,
                         decode: () => readBinDatabaseTree(file, databaseEntry, facts.omitted),
@@ -3801,6 +3810,11 @@ function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | u
                         reader: createBinImportReader(file, store2Import.index, store2Import.boot.readColdStorageItem),
                         onAccepted: (items) => { facts.incomplete = items; },
                     });
+                    const bootConsentNotices = settleDeviceConsent(bootConsent, bootEnd.kind === 'cancelled'
+                        ? 'boot-cancelled'
+                        : bootEnd.result.status === 'installed' ? 'boot-installed' : 'boot-kept').notices;
+                    // Waits for a refusal message the install left on screen to be read first.
+                    await showConsentNotices(bootConsentNotices);
                     // Only an install that landed has anything left out to report; each notice is awaited so the dispatch
                     // does not open the profile (or reload onto it) over an unread notice.
                     if (bootEnd.kind === 'finished' && bootEnd.result.status === 'installed') {
@@ -3833,6 +3847,10 @@ function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | u
                 }
                 progress.phase('load', language.backupRestoreLoading);
                 noteImportPhase('loading backup');
+                // Every question is answered by here; the clears land before the commit, outside it (a restore point shares
+                // the commit and clears nothing).
+                const pageConsent = await clearDeviceConsentForImport();
+                importConsent = pageConsent;
                 const end = await commitStore2Import({
                     target: store2Import.target,
                     busy,
@@ -3841,30 +3859,51 @@ function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | u
                     reader: createBinImportReader(file, store2Import.index),
                 });
                 switch (end.kind) {
-                    case 'refused':
+                    case 'refused': {
+                        const refusedNotices = settleDeviceConsent(pageConsent, 'page-refused').notices;
+                        if (refusedNotices.length > 0) {
+                            progress.leave();
+                            // Waits for the refusal message to be read before the cleared-stores notice.
+                            await showConsentNotices(refusedNotices);
+                        }
                         return refused(end.cause);
-                    case 'unconfirmed':
+                    }
+                    case 'unconfirmed': {
                         // Which state is current is unknown: nothing may save from this page until a reload shows it.
+                        const unconfirmedNotices = settleDeviceConsent(pageConsent, 'page-unconfirmed').notices;
                         writeLockStaysClosed = true;
                         progress.leave();
                         if (releaseExclusiveHold) {
                             await releaseExclusiveHold(true);
                         }
+                        if (unconfirmedNotices.length > 0) {
+                            await showConsentNotices(unconfirmedNotices);
+                            // The notice replaced the wait the commit left; it returns for as long as the page is unusable.
+                            alertWait(language.store2ImportUnconfirmed);
+                        }
                         return ended('unknown');
-                    case 'landed':
+                    }
+                    case 'landed': {
                         restoreInstalled = true;
+                        // Every seal stays until the reload; the notices go first, so the reload cannot take them away unread.
+                        const landedConsentNotices = settleDeviceConsent(pageConsent, 'page-landed').notices;
                         writeLockStaysClosed = true;
                         facts.flushed = end.flushed;
                         facts.repair = end.repair;
                         facts.incomplete = end.incomplete;
                         // After the flags that keep the write lock closed, in the segment of the first notice.
                         progress.leave();
-                        await announceStore2Import(end, skippedNoticesOf(skippedAssets, skippedInlays, assetLimit), () => reloadOntoRestoredState(releaseExclusiveHold), restoreRouteNote(nativePlanned !== null, nativeOffered));
+                        await announceStore2Import(end, [...landedConsentNotices, ...skippedNoticesOf(skippedAssets, skippedInlays, assetLimit)], () => reloadOntoRestoredState(releaseExclusiveHold), restoreRouteNote(nativePlanned !== null, nativeOffered));
                         return ended('committed');
+                    }
                 }
             } catch (error) {
                 console.error(error);
                 if (restoreInstalled) {
+                    if (importConsent !== null) {
+                        // Landed: every seal stays until the reload, and nothing is shown.
+                        settleDeviceConsent(importConsent, 'page-landed');
+                    }
                     // The restored head already landed and the in-memory database is
                     // installed; a reload or restart is already in flight (or
                     // was attempted). Whatever failed after that must never be
@@ -3878,6 +3917,14 @@ function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | u
                     return ended('committed');
                 } else {
                     alertError(language.backupRestoreFailed);
+                    if (importConsent !== null) {
+                        // Which stores the commit reached is unknown: every seal stays, and the notice follows the failure message.
+                        const threwNotices = settleDeviceConsent(importConsent, importConsentOnBoot ? 'boot-threw' : 'page-threw').notices;
+                        if (threwNotices.length > 0) {
+                            progress.leave();
+                            await showConsentNotices(threwNotices);
+                        }
+                    }
                 }
                 if (bootEnd.kind === 'finished') {
                     // The dispatch is told this finished result, so the end names the same fact however the tail of the import threw.

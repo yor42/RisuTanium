@@ -5422,6 +5422,19 @@ export const languageGerman = {
     "store2ImportDone": "Das Backup wurde importiert. Die Daten, die Sie zuvor hatten, bleiben in der Liste der früheren gespeicherten Versionen erhalten und werden dort wie jede andere Version mit der Zeit entfernt. Die App wird neu geladen.",
     "store2ImportRouteNative": "Die Dateien wurden direkt von der App kopiert.",
     "store2ImportRouteStandard": "Die Dateien wurden auf dem Standardweg kopiert.",
+    binImportConsent: {
+        toolApprovals: "Freigaben für Arbeitsbereich-Tools",
+        programApprovals: "Freigaben für Arbeitsbereich-Serverprogramme",
+        folderLinks: "Ordnerverknüpfungen von Arbeitsbereichen",
+        scriptApprovals: "Skript-Freigaben",
+        notClearedPage: (items: string) =>
+            `Diese gespeicherten Freigaben konnten vor dem Import nicht entfernt werden:\n\n${items}\n\nSie sind deaktiviert, bis die App neu startet, was jetzt geschieht. Danach gelten sie wieder.`,
+        notClearedBoot: (items: string) =>
+            `Diese gespeicherten Freigaben konnten vor dem Import nicht entfernt werden:\n\n${items}\n\nSie sind deaktiviert, bis Sie die App neu starten. Danach gelten sie wieder.`,
+        clearedNotImported: (items: string) =>
+            `Das Backup wurde nicht importiert, und Ihre Daten wurden nicht ersetzt. Diese wurden bereits entfernt und bleiben entfernt:\n\n${items}`,
+        offUntilRestart: "Gespeicherte Freigaben und Ordnerverknüpfungen sind deaktiviert, bis Sie die App neu starten. Bereits entfernte bleiben entfernt.",
+    },
     "store2ImportRouteFallback": "Direktes Kopieren war für diese Datei nicht verfügbar. Die Dateien wurden auf dem Standardweg kopiert.",
     "rtbRestoreNeedsStore2": "Diese Seite verwendet nicht den aktuellen Speicher von RisuTanium, daher kann hier kein .rtb-Backup wiederhergestellt werden. Es wurde nichts wiederhergestellt.",
     "rtbRestoreNotRtb": "Diese Datei ist kein RisuTanium-.rtb-Backup, daher wurde nichts wiederhergestellt. Ihre aktuellen Daten wurden nicht geändert.",

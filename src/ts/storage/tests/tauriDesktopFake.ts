@@ -241,6 +241,10 @@ export function createDesktopInvoke(fs: FakeTauriFs, options: DesktopInvokeOptio
                 if (command === 'read_store2_units') {
                     return await readStore2Units(args)
                 }
+                if (command === 'folder_grants_revoke_all' || command === 'folder_forget_all') {
+                    // The Rust commands answer an empty object on success; a restore's folder clear needs that answer to be `ok`.
+                    return {}
+                }
                 const result = await chunk.invoke(command, args)
                 if (result instanceof ArrayBuffer) {
                     check('response', Math.max(0, result.byteLength - TRAILER_BYTES))

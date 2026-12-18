@@ -5398,6 +5398,19 @@ export const languageVietnamese = {
     store2ImportDone: "Bản sao lưu đã được nhập. Dữ liệu bạn có trước đó được giữ trong danh sách các phiên bản đã lưu trước đó, và sẽ bị dọn dần theo thời gian như mọi phiên bản khác. Đang làm mới ứng dụng.",
     store2ImportRouteNative: "Ứng dụng đã sao chép trực tiếp các tệp.",
     store2ImportRouteStandard: "Các tệp đã được sao chép theo cách tiêu chuẩn.",
+    binImportConsent: {
+        toolApprovals: "Phê duyệt công cụ không gian làm việc",
+        programApprovals: "Phê duyệt chương trình máy chủ của không gian làm việc",
+        folderLinks: "Liên kết thư mục của không gian làm việc",
+        scriptApprovals: "Phê duyệt tập lệnh",
+        notClearedPage: (items: string) =>
+            `Không thể xóa các phê duyệt đã lưu dưới đây trước khi nhập:\n\n${items}\n\nChúng bị tắt cho đến khi ứng dụng khởi động lại, và ứng dụng sẽ khởi động lại ngay bây giờ. Sau đó chúng có hiệu lực trở lại.`,
+        notClearedBoot: (items: string) =>
+            `Không thể xóa các phê duyệt đã lưu dưới đây trước khi nhập:\n\n${items}\n\nChúng bị tắt cho đến khi bạn khởi động lại ứng dụng. Sau đó chúng có hiệu lực trở lại.`,
+        clearedNotImported: (items: string) =>
+            `Bản sao lưu chưa được nhập và dữ liệu của bạn chưa bị thay thế. Các mục sau đã được xóa từ trước và vẫn bị xóa:\n\n${items}`,
+        offUntilRestart: "Các phê duyệt đã lưu và liên kết thư mục bị tắt cho đến khi bạn khởi động lại ứng dụng. Những mục đã bị xóa vẫn bị xóa.",
+    },
     store2ImportRouteFallback: "Không thể sao chép trực tiếp với tệp này. Các tệp đã được sao chép theo cách tiêu chuẩn.",
     rtbRestoreNeedsStore2: "Trang này không dùng bộ lưu trữ hiện tại của RisuTanium nên không thể khôi phục bản sao lưu .rtb tại đây. Không có gì được khôi phục.",
     rtbRestoreNotRtb: "Tệp này không phải bản sao lưu .rtb của RisuTanium nên không có gì được khôi phục. Dữ liệu hiện tại của bạn không bị thay đổi.",

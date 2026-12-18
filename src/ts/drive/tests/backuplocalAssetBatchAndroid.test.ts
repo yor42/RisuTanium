@@ -570,6 +570,11 @@ function perAssetChunkKeys(): string[] {
     return wire.chunkKeys.filter((key) => key.startsWith('assets/'))
 }
 
+/** The write_chunk calls that are not the import's device-consent clear, which writes its own small files before the commit. */
+function nonConsentChunkCalls() {
+    return desktop.chunk.callsOf('write_chunk').filter((call) => !String(call.args.finalKey ?? call.args.key).startsWith('consent/'))
+}
+
 //#endregion
 
 beforeEach(() => {
@@ -1394,7 +1399,7 @@ describe('a restore on an Android page over a store that holds the assets', () =
 
         expect(wire.batches).toEqual([])
         expect(perAssetChunkKeys()).toEqual([])
-        expect(desktop.chunk.callsOf('write_chunk')).toEqual([])
+        expect(nonConsentChunkCalls()).toEqual([])
         expect(storedBytes('a.png')).toBe(before[0])
         expect(storedBytes('b.png')).toBe(before[1])
         expect(storedBytes('big.bin')).toBe(before[2])
@@ -1561,7 +1566,7 @@ describe('a restore on an Android page with full-size batch calls', () => {
         await restoreBytes(backupOf([['two.bin', body]]))
 
         expect(alertErrorMock).not.toHaveBeenCalled()
-        expect(desktop.chunk.chunkSizes).toEqual([8 * MIB, 8 * MIB])
+        expect(nonConsentChunkCalls().map((call) => Buffer.from(String(call.args.data), 'base64').length)).toEqual([8 * MIB, 8 * MIB])
         expect(sameBytes(storedBytes('two.bin'), body)).toBe(true)
         expectCommittedOnce()
     })
