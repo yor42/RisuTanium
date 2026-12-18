@@ -33,6 +33,9 @@ import {
     assistantDeleteConfirmText, deleteAssistant, registerAssistantDeleteStep, resetAssistantDeleteSteps, type AssistantDeleteInfo, type AssistantDeleteStep,
 } from '../assistants/assistantLifecycle'
 import { createAssistant, renameAssistant, setDefaultAssistant } from '../assistants/assistantStore'
+import { assistantDeleteStepsInOrder } from '../assistants/assistantDeleteSteps'
+import { registerAssistantMemoryDeleteStep } from '../assistants/memoryLifecycle'
+import { MAX_NOTE_CODE_POINTS, MAX_NOTES } from '../assistants/memoryModel'
 import { getSavedConversation, resetConversationWriter, setConversationHooks } from '../conversations/conversationStore'
 import {
     getUtilityAssistant, getUtilityReadOnly, newUtilityConversation, sendUtility, setUtilityAssistant, setUtilityPrompts, utilityConversation, utilitySelection,
@@ -97,6 +100,108 @@ function step(key: string, order: number, remove?: AssistantDeleteStep['remove']
 }
 
 const yes = async (_info: AssistantDeleteInfo): Promise<boolean> => { log.push('confirm'); return true }
+
+function memoryNote(id: string, assistantId: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
+    return { v: 1, id, assistantId, audience: 'private', author: { kind: 'user' }, text: `text ${id}`, createdAt: 1, updatedAt: 1, ...extra }
+}
+
+async function memoryLines(id: string): Promise<string[]> {
+    let lines: string[] = []
+    await deleteAssistant(id, async (info) => { lines = info.lines; return false })
+    return lines
+}
+
+describe('the memory step (order 200)', () => {
+    test('registration is idempotent and takes order 200', () => {
+        registerAssistantMemoryDeleteStep()
+        registerAssistantMemoryDeleteStep()
+        expect(assistantDeleteStepsInOrder().map((held) => `${held.key}:${held.order}`)).toEqual(['memory:200'])
+    })
+
+    test('a delete removes the id\'s readable notes and suppressions and the unreadable ones carrying the id, and keeps the rest', async () => {
+        registerAssistantMemoryDeleteStep()
+        const id = make('Gone')
+        const other = make('Other')
+        const foreignJunk = { v: 2, id: 'f-other', assistantId: other }
+        db().utilityMemory = {
+            v: 1,
+            notes: [memoryNote('n1', id), memoryNote('n2', other), { v: 2, id: 'f-mine', assistantId: id }, foreignJunk, 'text'],
+            suppressed: [
+                { v: 1, assistantId: id, conversationId: 'c', rawHash: 'h', at: 1 },
+                { v: 1, assistantId: other, conversationId: 'c', rawHash: 'h', at: 1 },
+                { v: 5, assistantId: id },
+            ],
+            legacyChats: { v: 1, choice: 'include', at: 1 },
+        }
+        expect(await deleteAssistant(id, yes)).toEqual({ ok: true })
+        expect(db().utilityMemory).toEqual({
+            v: 1,
+            notes: [memoryNote('n2', other), foreignJunk, 'text'],
+            suppressed: [{ v: 1, assistantId: other, conversationId: 'c', rawHash: 'h', at: 1 }],
+            legacyChats: { v: 1, choice: 'include', at: 1 },
+        })
+    })
+
+    test.each([
+        ['a v2 container', { v: 2, notes: [{ assistantId: 'x' }] }],
+        ['a v1 container with object notes', { v: 1, notes: { a: 1 } }],
+    ])('an inert container (%s) stays untouched and the delete succeeds', async (_label, container) => {
+        registerAssistantMemoryDeleteStep()
+        const id = make()
+        db().utilityMemory = container
+        const before = JSON.stringify(container)
+        expect(await deleteAssistant(id, yes)).toEqual({ ok: true })
+        expect(JSON.stringify(db().utilityMemory)).toBe(before)
+        expect(findAssistant(id)).toBeUndefined()
+    })
+
+    test('an over-cap raw-seeded container: the delete succeeds', async () => {
+        registerAssistantMemoryDeleteStep()
+        const id = make()
+        db().utilityMemory = {
+            v: 1,
+            notes: Array.from({ length: MAX_NOTES + 10 }, (_, index) => memoryNote(`n${index}`, id, { text: 'q'.repeat(MAX_NOTE_CODE_POINTS) })),
+        }
+        expect(await deleteAssistant(id, yes)).toEqual({ ok: true })
+        expect(db().utilityMemory).toEqual({ v: 1, notes: [] })
+    })
+
+    test('a delete stopped by a later step keeps the memory, and the retry removes it (invalidate is idempotent)', async () => {
+        registerAssistantMemoryDeleteStep()
+        let fail = true
+        registerAssistantDeleteStep(step('later', 300, () => { if (fail) { throw new Error('boom') } }))
+        const id = make()
+        db().utilityMemory = { v: 1, notes: [memoryNote('n1', id)] }
+        expect(await deleteAssistant(id, yes)).toEqual({ ok: false, reason: 'failed', failed: 'later' })
+        expect(findAssistant(id)).toBeDefined()
+        fail = false
+        expect(await deleteAssistant(id, yes)).toEqual({ ok: true })
+        expect((db().utilityMemory as { notes: unknown[] }).notes).toEqual([])
+    })
+
+    test('describe: no line without notes, the exact count when all are readable, no count when an unreadable one carries the id', async () => {
+        registerAssistantMemoryDeleteStep()
+        const id = make('Described')
+        const other = make('Neighbour')
+        expect(await memoryLines(id)).toEqual([])
+        db().utilityMemory = { v: 1, notes: [memoryNote('n1', other)] }
+        expect(await memoryLines(id)).toEqual([])
+        db().utilityMemory = { v: 1, notes: [memoryNote('n1', id), memoryNote('n2', id), memoryNote('n3', other)], suppressed: [{ v: 1, assistantId: id, conversationId: 'c', rawHash: 'h', at: 1 }] }
+        expect(await memoryLines(id)).toEqual([language.utility.assistantDeleteMemoryLine(2)])
+        db().utilityMemory = { v: 1, notes: [memoryNote('n1', id), { v: 2, id: 'f', assistantId: id }] }
+        expect(await memoryLines(id)).toEqual([language.utility.assistantDeleteMemoryLine(null)])
+        db().utilityMemory = { v: 1, notes: [memoryNote('n1', id)], suppressed: [{ v: 3, assistantId: id }] }
+        expect(await memoryLines(id)).toEqual([language.utility.assistantDeleteMemoryLine(null)])
+        db().utilityMemory = { v: 1, notes: [{ v: 2, id: 'f', assistantId: other }] }
+        expect(await memoryLines(id)).toEqual([])
+    })
+
+    test('the confirmation lines are the exact count and the no-count wording', () => {
+        expect(language.utility.assistantDeleteMemoryLine(1)).toBe('Its 1 memory note will be deleted.')
+        expect(language.utility.assistantDeleteMemoryLine(3)).toBe('Its 3 memory notes will be deleted.')
+        expect(language.utility.assistantDeleteMemoryLine(null)).toBe('Its memory notes will be deleted.')
+    })
+})
 
 describe('registration', () => {
     test('a repeated key or order throws, and the returned function unregisters', async () => {

@@ -92,6 +92,7 @@ import { countChatDrafts } from "../chatDraftsModel";
 import { flushPersistedDrafts } from "../draftContentOrphanGate";
 import { readCustoms } from "../process/customCommands";
 import { assistantsLeftOut as assistantsLeftOutOf } from "../process/utility/assistants/assistantModel";
+import { memoryLeftOut } from "../process/utility/assistants/memoryModel";
 
 function getBasename(data:string){
     const baseNameRegex = /\\/g
@@ -409,6 +410,9 @@ async function exportCopyOf(db: Database, inlined: ReadonlyMap<string, Database[
     // default id); both keys are removed, not set to undefined, and the page keeps its values.
     delete plain.utilityAssistants
     delete plain.defaultUtilityAssistantId
+    // The assistant memory has no place in a .bin either (the export confirm names the notes only; the choice, the recall count
+    // and the suppressions are dropped without being named); the key is removed, not set to undefined, and the page keeps its value.
+    delete plain.utilityMemory
     // Upstream resolves a loadout's preset by name only. A loadout whose preset id resolves carries that preset's current
     // name in the copy, so both builds select the same preset; the page's loadouts are never changed.
     if (Array.isArray(db.loadouts) && Array.isArray(db.botPresets)) {
@@ -910,7 +914,7 @@ export type { ExportDeclinedCause, ExportOutcome } from './operationEnd'
 export interface BackupExportOptions extends ExportCollectionOptions {
     limitBytes?: number
     /**
-     * Answers, in one question, what the sixteen per-kind fork-only prompts ask. Called at most once per export, where those
+     * Answers, in one question, what the seventeen per-kind fork-only prompts ask. Called at most once per export, where those
      * prompts are asked (after the size prompts, before the writer opens), and never with an empty list. `true` continues,
      * `false` declines with nothing written, and `null` means nobody answered: the per-kind prompts run instead, in their
      * usual order. Unset also runs the per-kind prompts. The answer never reaches the encode, so the file is the same either way.
@@ -1296,6 +1300,18 @@ async function confirmOmitAssistants(session: ExportSession, left: { names: read
 }
 
 /**
+ * Asks, before the writer opens, whether to create the backup without the assistant memory notes (a `.bin` has no place for
+ * them; this device keeps them and a `.rtb` carries them). True when there are none or the person confirms; declining writes
+ * nothing. A container holding only the choice, the recall count or suppressions names nothing and asks nothing.
+ */
+async function confirmOmitAssistantMemory(session: ExportSession, left: { count: number, unreadable: number }): Promise<boolean> {
+    const present = left.count > 0
+    return await confirmDuringExport(session, present, async () => {
+        return !present || await alertConfirm(language.backupAssistantMemoryConfirm(language.settingsShellDataLeaveOutAssistantMemory(left.count, left.unreadable)))
+    })
+}
+
+/**
  * Asks, before the writer opens, whether to create the backup without the Iris conversations (a `.bin` has no place for
  * them; this device keeps them and a `.rtb` carries them). True when there are none or the person confirms; declining
  * writes nothing.
@@ -1364,7 +1380,7 @@ async function confirmOmitTaskParameters(session: ExportSession, left: { lines: 
 }
 
 /**
- * The fork-only consent before the writer opens: the sixteen per-kind prompts, or one answer to `options.askLeaveOut` that
+ * The fork-only consent before the writer opens: the seventeen per-kind prompts, or one answer to `options.askLeaveOut` that
  * names every present kind. A summary with nothing in it asks nothing. An unanswered summary (`null`) falls back to the
  * per-kind prompts, so a sheet that could not be shown never turns the consent silent. `true` when the export may go on.
  */
@@ -1394,11 +1410,12 @@ async function confirmForkOnlyLeaveOut(session: ExportSession, options: BackupEx
         && await confirmOmitMcpServers(session, mcpServersLeftOut(db))
         && await confirmOmitSlashCommands(session, slashCommandsLeftOut(db))
         && await confirmOmitAssistants(session, assistantsLeftOut(db))
+        && await confirmOmitAssistantMemory(session, memoryLeftOut(db))
     const ask = options.askLeaveOut
     if (ask === undefined) {
         return await perKind()
     }
-    const summary = binLeaveOutSummary({ chats: forkOnlyLabels, taskPresets: taskPresetLabels(db), workspaces: workspaceLabels(db), workspacesConfigured: configuredWorkspaceLabels(db), themePacks: themePackLabels(db), usageStats: hasUsageData(db), chroMemory: chroMemoryLeftOut(db, vectors), chatDrafts: chatDraftsLeftOut(db), presetLocks: forkOnlyLockIds(db), taskParameters: taskParameterLeaveOut(db), irisHistory, utilityConversations: conversationsLeftOut(db), skillLibrary: skillLibraryLeftOut(db), mcpServers: mcpServersLeftOut(db), slashCommands: slashCommandsLeftOut(db), utilityAssistants: assistantsLeftOut(db) })
+    const summary = binLeaveOutSummary({ chats: forkOnlyLabels, taskPresets: taskPresetLabels(db), workspaces: workspaceLabels(db), workspacesConfigured: configuredWorkspaceLabels(db), themePacks: themePackLabels(db), usageStats: hasUsageData(db), chroMemory: chroMemoryLeftOut(db, vectors), chatDrafts: chatDraftsLeftOut(db), presetLocks: forkOnlyLockIds(db), taskParameters: taskParameterLeaveOut(db), irisHistory, utilityConversations: conversationsLeftOut(db), skillLibrary: skillLibraryLeftOut(db), mcpServers: mcpServersLeftOut(db), slashCommands: slashCommandsLeftOut(db), utilityAssistants: assistantsLeftOut(db), assistantMemory: memoryLeftOut(db) })
     if (summary.length === 0) {
         return true
     }

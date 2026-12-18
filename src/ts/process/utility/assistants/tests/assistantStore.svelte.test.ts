@@ -118,6 +118,22 @@ describe('duplicateAssistant', () => {
         expect(Object.hasOwn(listOf()[1], 'scoped')).toBe(false)
     })
 
+    test('T-A6 guard: the copy carries the memory flag only, and no note, suppression or choice of the original', () => {
+        page({
+            utilityAssistants: [{ v: 1, id: 'a-1', presetId: 'p-1', memory: true }],
+            utilityMemory: {
+                v: 1,
+                notes: [{ v: 1, id: 'n1', assistantId: 'a-1', audience: 'private', author: { kind: 'user' }, text: 'x', createdAt: 1, updatedAt: 1 }],
+                suppressed: [{ v: 1, assistantId: 'a-1', conversationId: 'c', rawHash: 'h', at: 1 }],
+                legacyChats: { v: 1, choice: 'include', at: 1 },
+            },
+        })
+        const before = JSON.stringify(DBState.db.utilityMemory)
+        const copyId = idOf(duplicateAssistant('a-1'))
+        expect(listOf()[1]).toEqual({ v: 1, id: copyId, presetId: 'p-1', memory: true })
+        expect(JSON.stringify(DBState.db.utilityMemory)).toBe(before)
+    })
+
     test('a given name replaces the copied one', () => {
         page({ utilityAssistants: [{ v: 1, id: 'a-1', presetId: 'p-1', name: 'Helper' }] })
         duplicateAssistant('a-1', 'Second')

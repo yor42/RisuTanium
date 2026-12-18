@@ -13,6 +13,7 @@ import { reconcileChatDraftsAtBoot } from "./chatDraftStore";
 import { sweepVectorsAtBoot } from "./process/memory/chroMemory/vectorPersist";
 import { folderJournalAtBoot } from "./process/mcp/folder/folderUndo";
 import { folderGrantsAtBoot, registerFolderGrantsDeleteStep } from "./process/mcp/folder/folderGrants";
+import { registerAssistantMemoryDeleteStep } from "./process/utility/assistants/memoryLifecycle";
 import { repairBootDatabase } from "./storage/bootRepair";
 import { takePresetIdsMinted } from "./storage/presetMeta";
 import { takeConnectionsMigrated } from "./connections/migrate";
@@ -112,6 +113,12 @@ export async function loadData() {
         // before it exists. Its removal guards the native call itself.
         try {
             registerFolderGrantsDeleteStep()
+        } catch (error) {
+            console.error(error)
+        }
+        // The memory step (order 200) joins the same registry in its own guard, so a failure of either leaves the other.
+        try {
+            registerAssistantMemoryDeleteStep()
         } catch (error) {
             console.error(error)
         }
