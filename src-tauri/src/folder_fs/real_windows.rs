@@ -12,7 +12,7 @@ use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 
-use super::ident::{DirIdent, DriveType};
+use super::ident::{DirIdent, DriveType, LocalVolume};
 use super::{marked, FolderFs, FolderWriteFs, Kind, Meta, OsMark, WINDOWS_DIR_OPEN_FLAGS, WINDOWS_FILE_OPEN_FLAGS};
 use crate::durable_write::{FileOps, RealOps};
 
@@ -48,6 +48,32 @@ extern "system" {
     ) -> i32;
     fn GetFileInformationByHandleEx(file: *mut c_void, class: i32, info: *mut c_void, size: u32) -> i32;
     fn GetDriveTypeW(root: *const u16) -> u32;
+    fn GetLogicalDrives() -> u32;
+    fn GetComputerNameExW(kind: i32, buffer: *mut u16, size: *mut u32) -> i32;
+    fn FindFirstVolumeW(name: *mut u16, length: u32) -> *mut c_void;
+    fn FindNextVolumeW(find: *mut c_void, name: *mut u16, length: u32) -> i32;
+    fn FindVolumeClose(find: *mut c_void) -> i32;
+    fn GetVolumePathNamesForVolumeNameW(
+        volume: *const u16,
+        names: *mut u16,
+        length: u32,
+        needed: *mut u32,
+    ) -> i32;
+}
+
+// Win32 error numbers the volume reads name.
+const ERROR_NO_MORE_FILES: i32 = 18;
+const ERROR_NOT_READY: i32 = 21;
+const ERROR_MORE_DATA: i32 = 234;
+const ERROR_NO_MEDIA_IN_DRIVE: i32 = 1112;
+
+/// `COMPUTER_NAME_FORMAT`: `ComputerNameNetBIOS`, `ComputerNameDnsHostname` and
+/// `ComputerNameDnsFullyQualified`.
+const COMPUTER_NAME_FORMATS: [i32; 3] = [0, 1, 3];
+
+/// `INVALID_HANDLE_VALUE`.
+fn invalid_handle() -> *mut c_void {
+    usize::MAX as *mut c_void
 }
 
 /// `FILE_INFO_BY_HANDLE_CLASS::FileIdInfo`.
@@ -202,25 +228,7 @@ impl FolderFs for RealFs {
             return Err(io::Error::from(io::ErrorKind::InvalidInput));
         }
         let handle = file.as_raw_handle() as *mut c_void;
-        let mut serial: u32 = 0;
-        // SAFETY: `handle` stays valid for the call (borrowed from `file`); `serial` is
-        // a valid out pointer and every other out pointer is null with a zero size,
-        // which the call documents as "not requested".
-        let done = unsafe {
-            GetVolumeInformationByHandleW(
-                handle,
-                std::ptr::null_mut(),
-                0,
-                &mut serial,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                0,
-            )
-        };
-        if done == 0 {
-            return Err(io::Error::last_os_error());
-        }
+        let serial = volume_serial(&file)?;
         let mut info = FileIdInfo { volume_serial: 0, file_id: [0; 16] };
         // SAFETY: `handle` stays valid for the call; `info` is a writable
         // `FILE_ID_INFO` and the size passed is its size.
@@ -242,6 +250,242 @@ impl FolderFs for RealFs {
         // SAFETY: `root` is NUL terminated and outlives the call.
         DriveType::from_code(unsafe { GetDriveTypeW(root.as_ptr()) })
     }
+
+    /// NetBIOS, DNS host and fully qualified names of this PC, each once. A format the
+    /// OS cannot answer is skipped: the serial comparison still covers this PC.
+    fn host_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = Vec::new();
+        for kind in COMPUTER_NAME_FORMATS {
+            if let Some(name) = computer_name(kind) {
+                if !name.is_empty() && !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+        }
+        names
+    }
+
+    fn local_volumes(&self) -> io::Result<Vec<LocalVolume>> {
+        let mut volumes = guid_reads()?;
+        volumes.extend(letter_reads()?);
+        Ok(volumes)
+    }
+}
+
+/// The 32 bit serial of the volume a handle lives on.
+fn volume_serial(file: &File) -> io::Result<u32> {
+    let handle = file.as_raw_handle() as *mut c_void;
+    let mut serial: u32 = 0;
+    // SAFETY: `handle` stays valid for the call (borrowed from `file`); `serial` is
+    // a valid out pointer and every other out pointer is null with a zero size,
+    // which the call documents as "not requested".
+    let done = unsafe {
+        GetVolumeInformationByHandleW(
+            handle,
+            std::ptr::null_mut(),
+            0,
+            &mut serial,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if done == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(serial)
+}
+
+/// One computer name of `kind`, with the two-call protocol: a too small buffer answers
+/// `ERROR_MORE_DATA` and the size it needs.
+fn computer_name(kind: i32) -> Option<String> {
+    let mut buffer: Vec<u16> = vec![0; 256];
+    for _ in 0..3 {
+        let mut size = buffer.len() as u32;
+        // SAFETY: `buffer` has `size` writable u16 elements and `size` is a valid in/out pointer.
+        let done = unsafe { GetComputerNameExW(kind, buffer.as_mut_ptr(), &mut size) };
+        if done != 0 {
+            return Some(String::from_utf16_lossy(&buffer[..size as usize]));
+        }
+        if io::Error::last_os_error().raw_os_error() != Some(ERROR_MORE_DATA) {
+            return None;
+        }
+        buffer.resize(size as usize + 1, 0);
+    }
+    None
+}
+
+/// What a failed read of a volume's serial means. Only "not ready" and "no media in
+/// drive" are no medium; every other failure leaves the volume unreadable.
+fn volume_after_read_error(raw: Option<i32>) -> LocalVolume {
+    match raw {
+        Some(ERROR_NOT_READY) | Some(ERROR_NO_MEDIA_IN_DRIVE) => LocalVolume::NoMedia,
+        _ => LocalVolume::Unreadable,
+    }
+}
+
+/// What reading the serial of the volume rooted at `root` gave.
+fn read_volume(root: &Path) -> LocalVolume {
+    match open_dir(root).and_then(|file| volume_serial(&file)) {
+        Ok(serial) => LocalVolume::Serial(u64::from(serial)),
+        Err(e) => volume_after_read_error(e.raw_os_error()),
+    }
+}
+
+/// Closes a volume-enumeration handle on every path.
+struct VolumeFind(*mut c_void);
+
+impl Drop for VolumeFind {
+    fn drop(&mut self) {
+        // SAFETY: the handle came from `FindFirstVolumeW` and is closed once, here.
+        unsafe {
+            FindVolumeClose(self.0);
+        }
+    }
+}
+
+/// `ERROR_NO_MORE_FILES` is the only way a volume enumeration ends without a failure.
+fn ends_enumeration(raw: Option<i32>) -> bool {
+    raw == Some(ERROR_NO_MORE_FILES)
+}
+
+/// A path-name call that answers `ERROR_MORE_DATA` with a larger size is retried with
+/// that size; every other failure, or a size that would not grow the buffer, is final.
+fn wants_larger_buffer(raw: Option<i32>, needed: usize, have: usize) -> bool {
+    raw == Some(ERROR_MORE_DATA) && needed > have
+}
+
+/// Whether the volume named `volume` (NUL terminated, `\\?\Volume{...}\`) has a mount
+/// point; the mount manager's list is empty for an unmounted volume.
+fn has_mount_point(volume: &[u16]) -> io::Result<bool> {
+    let mut names: Vec<u16> = vec![0; 261];
+    loop {
+        let mut needed: u32 = 0;
+        // SAFETY: `volume` is NUL terminated, `names` has `length` writable u16
+        // elements and `needed` is a valid out pointer.
+        let done = unsafe {
+            GetVolumePathNamesForVolumeNameW(volume.as_ptr(), names.as_mut_ptr(), names.len() as u32, &mut needed)
+        };
+        if done != 0 {
+            return Ok(names[0] != 0);
+        }
+        let error = io::Error::last_os_error();
+        if !wants_larger_buffer(error.raw_os_error(), needed as usize, names.len()) {
+            return Err(error);
+        }
+        names.resize(needed as usize, 0);
+    }
+}
+
+/// The four OS steps of the volume enumeration, so the rules around them run against a
+/// scripted source in a test. A name is the volume GUID path without its terminator.
+trait VolumeSteps {
+    /// The first volume; `Ok(None)` when there is none.
+    fn first(&mut self) -> io::Result<Option<Vec<u16>>>;
+    /// The next volume; `Ok(None)` at the end of the enumeration.
+    fn next(&mut self) -> io::Result<Option<Vec<u16>>>;
+    /// Whether the volume has a mount point.
+    fn mount_point(&self, name: &[u16]) -> io::Result<bool>;
+    fn read(&self, root: &Path) -> LocalVolume;
+}
+
+/// A volume with no mount point is skipped (nothing can be shared by a path into it).
+/// One whose mount points cannot be listed is `Unreadable`, never skipped. A failure of
+/// the enumeration itself is an error.
+fn enumerate_volumes(steps: &mut impl VolumeSteps) -> io::Result<Vec<LocalVolume>> {
+    let mut out = Vec::new();
+    let mut name = steps.first()?;
+    while let Some(volume) = name {
+        match steps.mount_point(&volume) {
+            Ok(false) => {}
+            Ok(true) => out.push(steps.read(Path::new(&OsString::from_wide(&volume)))),
+            Err(_) => out.push(LocalVolume::Unreadable),
+        }
+        name = steps.next()?;
+    }
+    Ok(out)
+}
+
+/// The Win32 enumeration: `FindFirstVolumeW`, `FindNextVolumeW` and the path names of
+/// each volume.
+struct Win32Volumes {
+    find: Option<VolumeFind>,
+    name: Vec<u16>,
+}
+
+impl Win32Volumes {
+    fn current(&self) -> io::Result<Option<Vec<u16>>> {
+        match self.name.iter().position(|unit| *unit == 0) {
+            Some(end) => Ok(Some(self.name[..end].to_vec())),
+            None => Err(io::Error::from(io::ErrorKind::InvalidData)),
+        }
+    }
+}
+
+impl VolumeSteps for Win32Volumes {
+    fn first(&mut self) -> io::Result<Option<Vec<u16>>> {
+        // SAFETY: `name` has `length` writable u16 elements.
+        let find = unsafe { FindFirstVolumeW(self.name.as_mut_ptr(), self.name.len() as u32) };
+        if find == invalid_handle() {
+            let error = io::Error::last_os_error();
+            return if ends_enumeration(error.raw_os_error()) { Ok(None) } else { Err(error) };
+        }
+        self.find = Some(VolumeFind(find));
+        self.current()
+    }
+
+    fn next(&mut self) -> io::Result<Option<Vec<u16>>> {
+        let Some(find) = &self.find else {
+            return Ok(None);
+        };
+        // SAFETY: `find` is a live enumeration handle and `name` has `length` writable u16 elements.
+        let more = unsafe { FindNextVolumeW(find.0, self.name.as_mut_ptr(), self.name.len() as u32) };
+        if more == 0 {
+            let error = io::Error::last_os_error();
+            return if ends_enumeration(error.raw_os_error()) { Ok(None) } else { Err(error) };
+        }
+        self.current()
+    }
+
+    fn mount_point(&self, name: &[u16]) -> io::Result<bool> {
+        let mut terminated = name.to_vec();
+        terminated.push(0);
+        has_mount_point(&terminated)
+    }
+
+    fn read(&self, root: &Path) -> LocalVolume {
+        read_volume(root)
+    }
+}
+
+/// Every volume the mount manager lists, by volume GUID.
+pub(crate) fn guid_reads() -> io::Result<Vec<LocalVolume>> {
+    enumerate_volumes(&mut Win32Volumes { find: None, name: vec![0; 261] })
+}
+
+/// Every Local-type drive letter, read by its drive root. A remote letter is never
+/// opened. This covers a letter the mount manager does not list.
+pub(crate) fn letter_reads() -> io::Result<Vec<LocalVolume>> {
+    // SAFETY: no arguments.
+    let mask = unsafe { GetLogicalDrives() };
+    if mask == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let mut out = Vec::new();
+    for at in 0..26u8 {
+        if mask & (1 << at) == 0 {
+            continue;
+        }
+        let letter = b'A' + at;
+        if matches!(
+            RealFs.drive_type(letter),
+            DriveType::Fixed | DriveType::Removable | DriveType::CdRom | DriveType::RamDisk
+        ) {
+            out.push(read_volume(Path::new(&format!(r"\\?\{}:\", char::from(letter)))));
+        }
+    }
+    Ok(out)
 }
 
 impl FolderWriteFs for RealFs {
@@ -320,4 +564,116 @@ impl FolderWriteFs for RealFs {
 #[cfg(test)]
 pub(crate) fn final_path_of(path: &Path) -> io::Result<PathBuf> {
     final_path(&open_dir(path)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::VecDeque;
+
+    use super::*;
+
+    #[test]
+    fn folder_grant_w_v3_only_no_medium_errors_are_no_media() {
+        for raw in [ERROR_NOT_READY, ERROR_NO_MEDIA_IN_DRIVE] {
+            assert_eq!(volume_after_read_error(Some(raw)), LocalVolume::NoMedia, "{raw}");
+        }
+        // Access denied, a locked or unformatted volume, a sharing violation and no code at all.
+        for raw in [Some(5), Some(32), Some(1005), Some(1392), None] {
+            assert_eq!(volume_after_read_error(raw), LocalVolume::Unreadable, "{raw:?}");
+        }
+    }
+
+    #[test]
+    fn folder_grant_w_v3_the_enumeration_and_the_path_name_retry_rules() {
+        assert!(ends_enumeration(Some(ERROR_NO_MORE_FILES)));
+        for raw in [Some(ERROR_MORE_DATA), Some(5), Some(0), None] {
+            assert!(!ends_enumeration(raw), "{raw:?}");
+        }
+        assert!(wants_larger_buffer(Some(ERROR_MORE_DATA), 300, 261));
+        assert!(!wants_larger_buffer(Some(ERROR_MORE_DATA), 200, 261), "a size that does not grow the buffer is final");
+        assert!(!wants_larger_buffer(Some(5), 300, 261));
+        assert!(!wants_larger_buffer(None, 300, 261));
+    }
+
+    /// A scripted enumeration: each volume's mount-point answer, then how the end comes.
+    struct Script {
+        volumes: VecDeque<(&'static str, io::Result<bool>)>,
+        first_fails: bool,
+        then_fails: bool,
+        mounts: std::cell::RefCell<VecDeque<io::Result<bool>>>,
+        read: LocalVolume,
+        reads: std::cell::Cell<usize>,
+    }
+
+    impl Script {
+        fn new(volumes: Vec<(&'static str, io::Result<bool>)>) -> Script {
+            Script {
+                volumes: volumes.into(),
+                first_fails: false,
+                then_fails: false,
+                mounts: std::cell::RefCell::new(VecDeque::new()),
+                read: LocalVolume::Serial(7),
+                reads: std::cell::Cell::new(0),
+            }
+        }
+
+        fn take(&mut self) -> io::Result<Option<Vec<u16>>> {
+            match self.volumes.pop_front() {
+                Some((name, mount)) => {
+                    self.mounts.borrow_mut().push_back(mount);
+                    Ok(Some(name.encode_utf16().collect()))
+                }
+                None if self.then_fails => Err(io::Error::from_raw_os_error(5)),
+                None => Ok(None),
+            }
+        }
+    }
+
+    impl VolumeSteps for Script {
+        fn first(&mut self) -> io::Result<Option<Vec<u16>>> {
+            if self.first_fails {
+                return Err(io::Error::from_raw_os_error(5));
+            }
+            self.take()
+        }
+
+        fn next(&mut self) -> io::Result<Option<Vec<u16>>> {
+            self.take()
+        }
+
+        fn mount_point(&self, _name: &[u16]) -> io::Result<bool> {
+            self.mounts.borrow_mut().pop_front().expect("one answer per volume")
+        }
+
+        fn read(&self, _root: &Path) -> LocalVolume {
+            self.reads.set(self.reads.get() + 1);
+            self.read
+        }
+    }
+
+    #[test]
+    fn folder_grant_w_v3_volumes_without_a_mount_point_are_skipped_and_unlistable_ones_are_unreadable() {
+        let mut script = Script::new(vec![
+            ("a", Ok(true)),
+            ("b", Ok(false)),
+            ("c", Err(io::Error::from_raw_os_error(5))),
+            ("d", Ok(true)),
+        ]);
+        assert_eq!(
+            enumerate_volumes(&mut script).expect("the enumeration ends"),
+            vec![LocalVolume::Serial(7), LocalVolume::Unreadable, LocalVolume::Serial(7)]
+        );
+        assert_eq!(script.reads.get(), 2, "an unmounted volume is never opened");
+        assert_eq!(enumerate_volumes(&mut Script::new(Vec::new())).expect("none"), Vec::new());
+    }
+
+    #[test]
+    fn folder_grant_w_v3_a_failed_enumeration_is_an_error_not_a_shorter_list() {
+        let mut first = Script::new(vec![("a", Ok(true))]);
+        first.first_fails = true;
+        assert!(enumerate_volumes(&mut first).is_err());
+        let mut later = Script::new(vec![("a", Ok(true)), ("b", Ok(true))]);
+        later.then_fails = true;
+        assert!(enumerate_volumes(&mut later).is_err(), "a failure after some volumes is no end");
+    }
 }

@@ -4,6 +4,7 @@ import { getPageStorageMode } from '../../../storage/pageStorageMode'
 import { isDesktopTransport } from '../../../storage/tauriByteTransport'
 import type { ToolGrantsClear } from '../toolGrants'
 import { createFolderBackend, type FolderResult } from './folderBackend'
+import { countedShareOf } from './folderShare'
 
 /**
  * Which workspace may use which external folder (#1269): `(workspaceId -> canon)`, device-local, never in the database, a
@@ -379,6 +380,24 @@ function dropBinding(workspaceId: string): Promise<FolderUnbindResult> {
         await narrowSet(state, old, next)
         return { ok: true, persisted: state.mode === 'loaded' }
     }, { ok: false, reason: 'not-saved' })
+}
+
+/**
+ * Drops every binding whose workspace `workspaceExists` answers false for and whose canon is a counted network share (the
+ * rule `shareInUse` counts by), through the same path as an unbind, so each root also leaves the native set. A binding
+ * of a live workspace is never dropped, and a throwing check keeps the binding. Answers how many were dropped.
+ */
+export async function dropOrphanShareBindings(workspaceExists: (workspaceId: string) => boolean): Promise<number> {
+    let dropped = 0
+    for (const binding of await listFolderBindings()) {
+        if (countedShareOf(binding.canon) !== null && !stillExists(workspaceExists, binding.workspaceId)) {
+            const result = await dropBinding(binding.workspaceId)
+            if (result.ok) {
+                dropped++
+            }
+        }
+    }
+    return dropped
 }
 
 /** Takes back the workspace's binding and removes its root from the native set. */

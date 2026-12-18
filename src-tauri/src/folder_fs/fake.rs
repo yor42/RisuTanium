@@ -11,7 +11,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc, Mutex};
 
-use super::ident::{DirIdent, GrantClass};
+use super::ident::{DirIdent, LocalVolume, NetView};
 use super::{
     link_refused, marked, FolderFs, FolderWriteFs, Kind, Meta, OsMark, WINDOWS_DIR_OPEN_FLAGS, WINDOWS_FILE_OPEN_FLAGS,
 };
@@ -114,6 +114,10 @@ pub(crate) struct Calls {
     pub(crate) read: usize,
     /// Every `FolderWriteFs` call.
     pub(crate) write: usize,
+    /// Every `host_names` read.
+    pub(crate) host_names: usize,
+    /// Every `local_volumes` read.
+    pub(crate) local_volumes: usize,
 }
 
 type Hook = Box<dyn FnOnce(&mut State) + Send>;
@@ -144,9 +148,17 @@ pub(crate) struct State {
     ident_overrides: BTreeMap<PathBuf, Option<(u64, Option<u128>)>>,
     /// Every path `dir_ident` was asked for, as spelled by the caller.
     ident_reads: Vec<PathBuf>,
+    /// Paths whose next `canonicalize` fails with an error other than NotFound.
+    fail_canon: Vec<PathBuf>,
 }
 
 impl State {
+    /// The next `canonicalize` of exactly `path` fails once with an error other than
+    /// NotFound. A hook can arm it after an earlier step has read the same path.
+    pub(crate) fn fail_canonicalize_once(&mut self, path: &str) {
+        self.fail_canon.push(logical(path));
+    }
+
     pub(crate) fn fresh_ino(&mut self) -> u64 {
         self.next_ino += 1;
         self.next_ino
@@ -223,6 +235,9 @@ struct Knobs {
     panics: Vec<&'static str>,
     unusable: Vec<PathBuf>,
     network: Vec<PathBuf>,
+    host_names: Vec<String>,
+    /// `None` answers no volumes; `Some(Err(()))` fails the enumeration.
+    local_volumes: Option<Result<Vec<LocalVolume>, ()>>,
 }
 
 /// The test side of a `pause_before` knob.
@@ -318,6 +333,7 @@ impl Fake {
                 no_link: false,
                 ident_overrides: BTreeMap::new(),
                 ident_reads: Vec::new(),
+                fail_canon: Vec::new(),
             })),
             knobs: Mutex::new(Knobs::default()),
         }
@@ -346,9 +362,21 @@ impl Fake {
         self.knobs().unusable.push(logical(path));
     }
 
-    /// A grant root at or under `path` classifies as `Network`.
+    /// A grant root at or under `path` classifies as `Network`: `path` is a share, and
+    /// its first component is the server.
     pub(crate) fn set_network(&self, path: &str) {
         self.knobs().network.push(logical(path));
+    }
+
+    /// This PC's computer names (default none).
+    pub(crate) fn set_host_names(&self, names: &[&str]) {
+        self.knobs().host_names = names.iter().map(|name| (*name).to_owned()).collect();
+    }
+
+    /// What the mounted local volumes read as: `Ok` the list (default empty), `Err`
+    /// a failed enumeration.
+    pub(crate) fn set_local_volumes(&self, volumes: Result<Vec<LocalVolume>, ()>) {
+        self.knobs().local_volumes = Some(volumes);
     }
 
     /// The identity of the directory at `path` (an existing path; its on-disk entry is
@@ -718,6 +746,10 @@ impl FolderFs for Fake {
         self.knob("canonicalize");
         self.with(|s| {
             s.calls.canonicalize += 1;
+            if let Some(at) = s.fail_canon.iter().position(|bad| bad == path) {
+                s.fail_canon.remove(at);
+                return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+            }
             self.locate(s, path, true).map(|(p, _)| p).ok_or_else(Fake::not_found)
         })
     }
@@ -862,14 +894,22 @@ impl FolderFs for Fake {
         })
     }
 
-    fn grant_class(&self, canon: &Path) -> GrantClass {
+    fn net_view(&self) -> NetView {
         let knobs = self.knobs();
-        if knobs.unusable.iter().any(|path| canon.starts_with(path)) {
-            GrantClass::Unusable
-        } else if knobs.network.iter().any(|path| canon.starts_with(path)) {
-            GrantClass::Network
-        } else {
-            GrantClass::Local
+        NetView::listed(knobs.network.clone(), knobs.unusable.clone())
+    }
+
+    fn host_names(&self) -> Vec<String> {
+        self.with(|s| s.calls.host_names += 1);
+        self.knobs().host_names.clone()
+    }
+
+    fn local_volumes(&self) -> io::Result<Vec<LocalVolume>> {
+        self.with(|s| s.calls.local_volumes += 1);
+        match self.knobs().local_volumes.clone() {
+            None => Ok(Vec::new()),
+            Some(Ok(volumes)) => Ok(volumes),
+            Some(Err(())) => Err(io::Error::from(io::ErrorKind::Other)),
         }
     }
 }

@@ -35,7 +35,7 @@ use super::floor;
 #[cfg(windows)]
 use super::held_file::{open_or_create_held, Held};
 use super::held_file::{write_durable, TempNames};
-use super::ident::{self, same_dir, DirIdent};
+use super::ident::{self, nets_conflict, same_dir, DirIdent, NetRoot, NetView};
 use super::walk::{starts_with_components, Session};
 use super::{Code, FResult, FolderFs, Kind};
 use crate::durable_write::{FileOps, RealOps};
@@ -483,6 +483,34 @@ pub(crate) fn check_pick<F: FolderFs>(fs: &F, env: &EnvInput, chosen: &Path, pol
     let canon = check_root(fs, env, &text, policy)?;
     Session::new(fs, &canon, policy.fold, Code::Unusable).root()?;
     Ok((canon, text))
+}
+
+// ---------------------------------------------------------------------------
+// The environment share (a redirected profile or app data folder)
+// ---------------------------------------------------------------------------
+
+/// The shares the profile root and the two application directories live on, from their
+/// canonical form, outside every lock. A directory that is not on a share contributes
+/// nothing. A directory that cannot be canonicalized is `unusable`: the rule must not
+/// lapse because one read failed.
+pub(crate) fn env_net_keys<F: FolderFs>(fs: &F, env: &EnvInput, view: &NetView) -> FResult<Vec<NetRoot>> {
+    let env = env.as_ref().map_err(|code| *code)?;
+    let mut out = Vec::new();
+    for dir in [&env.home, &env.app_data, &env.app_local_data] {
+        let canon = canonical_with_rest(fs, dir)?;
+        out.extend(view.net_root(&canon));
+    }
+    Ok(out)
+}
+
+/// A Network candidate on another share than one an environment directory lives on is
+/// `profile-share`. An environment directory on this PC or in WSL is not a share in use.
+pub(crate) fn env_share_conflict(key: &str, env_roots: &[NetRoot], own_names: &[String]) -> FResult<()> {
+    if nets_conflict(key, env_roots, own_names) {
+        Err(Code::ProfileShare)
+    } else {
+        Ok(())
+    }
 }
 
 // ---------------------------------------------------------------------------
