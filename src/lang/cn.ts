@@ -5410,6 +5410,19 @@ export const languageChinese = {
     "store2ImportDone": "备份已导入。您之前的数据保留在更早保存的版本列表中，并会像其他版本一样随时间被清理。正在刷新应用。",
     "store2ImportRouteNative": "文件由应用直接复制。",
     "store2ImportRouteStandard": "文件已按标准方式复制。",
+    "binImportConsent": {
+        "toolApprovals": "工作区工具批准",
+        "programApprovals": "工作区服务器程序批准",
+        "folderLinks": "工作区文件夹关联",
+        "scriptApprovals": "脚本批准",
+        "notClearedPage": (items: string) =>
+            `导入前无法移除这些已保存的批准：\n\n${items}\n\n它们会保持关闭，直到应用重启，而应用现在就会重启。之后它们会再次生效。`,
+        "notClearedBoot": (items: string) =>
+            `导入前无法移除这些已保存的批准：\n\n${items}\n\n它们会保持关闭，直到您重启应用。之后它们会再次生效。`,
+        "clearedNotImported": (items: string) =>
+            `备份未导入，您的数据未被替换。以下项目已被移除，并将保持移除状态：\n\n${items}`,
+        "offUntilRestart": "已保存的批准和文件夹关联会保持关闭，直到您重启应用。已移除的项目将保持移除状态。",
+    },
     "store2ImportRouteFallback": "此文件无法使用直接复制，文件已按标准方式复制。",
     "rtbRestoreNeedsStore2": "此页面未使用 RisuTanium 当前的存储方式，因此无法在此恢复 .rtb 备份。未恢复任何内容。",
     "rtbRestoreNotRtb": "此文件不是 RisuTanium 的 .rtb 备份，因此未恢复任何内容。您当前的数据没有更改。",

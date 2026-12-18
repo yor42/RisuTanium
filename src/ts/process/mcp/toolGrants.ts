@@ -418,34 +418,67 @@ export async function listToolGrants(): Promise<ToolGrantRow[]> {
 
 export type ToolGrantsClear = { ok: true, release: () => void } | { ok: false, detail: string }
 
+/** The option of a clear that keeps its seal on failure, for a caller that settles the seal itself (the `.bin` import). */
+export type KeptSealedOptions = { onFailure: 'keep-sealed' }
+
+/**
+ * The result of a clear called with `{ onFailure: 'keep-sealed' }`. A failure keeps the seal and hands back `release`, so
+ * the caller decides when it lifts. `removed` is whether the clear took something away that the person had approved;
+ * `kept` names an unreadable file that was left untouched.
+ */
+export type KeptSealedClear =
+    | { ok: true, release: () => void, removed: boolean, kept?: string }
+    | { ok: false, detail: string, release: () => void }
+
+function holdsToolEntry(grants: Grants): boolean {
+    return Object.values(grants).some((urls) => Object.values(urls).some((tools) => Object.keys(tools).length > 0))
+}
+
 /**
  * The restore's clear (MC-3415). Seals the grants first, so nothing matches and no delta is accepted from this moment,
  * then writes an empty v2 file on the chain and waits for it, overwriting an unreadable file too. `ok:true` keeps the
  * seal until `release()` (a stopped restore); a landed restore keeps it until the page reloads. `ok:false` releases the
  * seal itself and names the cause. Never rejects.
+ *
+ * With `{ onFailure: 'keep-sealed' }` a failure keeps the seal and returns `release`, and the result also says whether the
+ * clear removed anything. That is read from the byte store before the write, never from the memo, which another page may
+ * have outdated; a store this page could not read counts as removed, because the write replaces it.
  */
-export async function clearToolGrantsForRestore(): Promise<ToolGrantsClear> {
+export async function clearToolGrantsForRestore(): Promise<ToolGrantsClear>
+export async function clearToolGrantsForRestore(options: KeptSealedOptions): Promise<KeptSealedClear>
+export async function clearToolGrantsForRestore(options?: KeptSealedOptions): Promise<ToolGrantsClear | KeptSealedClear> {
+    const keepSealed = options !== undefined
     // All synchronous and first: from this moment no live allowance, sealed workspace grant or conversation server grant matches.
     bumpAllowanceEpoch()
     sealed = true
     clearServerConversationGrants()
     const release = () => { sealed = false }
-    const step = chain.then(async (): Promise<ToolGrantsClear> => {
+    const step = chain.then(async (): Promise<ToolGrantsClear | KeptSealedClear> => {
         try {
             const state = await loadState()
+            let removed = false
+            if (keepSealed) {
+                if (state.mode === 'unwritable') {
+                    removed = true
+                } else {
+                    const fresh = await freshGrants(state)
+                    removed = fresh === null || holdsToolEntry(fresh)
+                }
+            }
             const store = await getAppStore()
             await store.write(WORKSPACE_TOOL_GRANTS_KEY, encodeGrants(emptyMap()), 'unconditional')
             state.grants = emptyMap()
             state.mode = 'loaded'
-            return { ok: true, release }
+            return keepSealed ? { ok: true, release, removed } : { ok: true, release }
         } catch (error) {
             console.error('MCP: Failed to clear the workspace tool grants:', error)
-            return { ok: false, detail: error instanceof Error ? error.message : String(error) }
+            const detail = error instanceof Error ? error.message : String(error)
+            return keepSealed ? { ok: false, detail, release } : { ok: false, detail }
         }
     })
     chain = step.then(() => undefined)
     const result = await step
-    if (!result.ok) {
+    if (!result.ok && !keepSealed) {
         release()
     }
     return result

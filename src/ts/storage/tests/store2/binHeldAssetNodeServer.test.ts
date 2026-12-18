@@ -254,6 +254,8 @@ interface LoggedRequest {
     method: string
     /** The bytes of the body: 0 for a request with none. */
     bodyBytes: number
+    /** The storage key the request names in its `file-path` header (hex of the UTF-8 key); null when it names none. */
+    key: string | null
 }
 
 interface World {
@@ -285,9 +287,20 @@ function bodyBytesOf(body: RequestInit['body']): number {
     return -1
 }
 
+function keyOfHeaders(headers: RequestInit['headers']): string | null {
+    if (headers === undefined || headers instanceof Headers || Array.isArray(headers)) {
+        return null
+    }
+    const hex = headers['file-path']
+    if (typeof hex !== 'string' || hex === '' || hex.length % 2 !== 0 || !/^[0-9a-f]+$/.test(hex)) {
+        return null
+    }
+    return new TextDecoder().decode(Uint8Array.from(hex.match(/../g) ?? [], (pair) => parseInt(pair, 16)))
+}
+
 const loggingFetch: FetchLike = async (url, init) => {
     const path = url.slice(world.fixture.baseUrl.length)
-    requests.push({ path, method: init?.method ?? 'GET', bodyBytes: bodyBytesOf(init?.body) })
+    requests.push({ path, method: init?.method ?? 'GET', bodyBytes: bodyBytesOf(init?.body), key: keyOfHeaders(init?.headers) })
     const response = await fetch(url, init)
     if (path.startsWith('/api/list-prefix') && afterListing !== null) {
         const hook = afterListing
@@ -299,9 +312,12 @@ const loggingFetch: FetchLike = async (url, init) => {
     return response
 }
 
-/** The requests that carry or open an asset write: the single write, and the chunked upload routes. */
+/**
+ * The requests that carry or open an asset write: the single write, and the chunked upload routes. The device-consent files
+ * the import clears before its commit are not assets.
+ */
 function uploadRequests(): LoggedRequest[] {
-    return requests.filter((request) => request.path.startsWith('/api/write') || request.path.startsWith('/api/upload'))
+    return requests.filter((request) => (request.path.startsWith('/api/write') || request.path.startsWith('/api/upload')) && !(request.key ?? '').startsWith('consent/'))
 }
 
 function touchRequests(): LoggedRequest[] {
