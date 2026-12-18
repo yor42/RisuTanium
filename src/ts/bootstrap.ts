@@ -90,6 +90,7 @@ import { setParkedReplyAsker, showParkedReplies } from "./nativeReply/parkedDial
 import { createReplyStore } from "./nativeReply/store";
 import { isMobile, isNodeServer, isTauri } from "./platform";
 import { isTauriDesktop } from "./tauriDesktop";
+import { startQuickChatShortcut } from "./quickChat/shortcutController.svelte";
 import { registerModelDynamic } from "./model/modellist";
 import { isRendererUnavailable } from "./parser/rendererChunk.svelte";
 
@@ -505,6 +506,9 @@ export async function loadData() {
                 void rtbNativeAtBoot()
             }
             loadedStore.set(true)
+            if (isTauriDesktop) {
+                void startQuickChatShortcut().catch(console.error)
+            }
             // The acknowledged encoding of the stored tree is built after the first Home frame; a hidden page never
             // paints, and the save loop's first iteration builds it instead.
             scheduleAfterFirstFrame(() => {

@@ -216,6 +216,12 @@ describe('capability files', () => {
         expect([...scope.allow].sort()).toEqual(['$APPDATA', '$APPDATA/*', '$APPDATA/**/*', '$DOWNLOAD/*'].sort())
     })
 
+    test('guard: no capability grants a global-shortcut permission, so the plugin JS commands stay denied', () => {
+        const ids = capabilities.flatMap((capability) => capability.permissions.map(idOf))
+        expect(ids.length).toBeGreaterThan(0)
+        expect(ids.filter((id) => id.startsWith('global-shortcut:'))).toEqual([])
+    })
+
     test('guard: tauri.conf.json sets neither requireLiteralLeadingDot nor appDirectoriesOverride at any key path', () => {
         const found: string[] = []
         const walk = (value: unknown, path: string) => {

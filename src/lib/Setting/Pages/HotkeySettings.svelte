@@ -16,6 +16,8 @@
         rowChord, slotUndoAction, type Conflict, type PlanStep,
     } from "src/ts/setting/hotkeyPage";
     import { applySlotPlan, planSlotAssign, presetIndexForSlot, presetSlotOf } from "src/ts/storage/presetMeta";
+    import { isTauriDesktop } from "src/ts/tauriDesktop";
+    import QuickChatShortcutSection from "./QuickChatShortcutSection.svelte";
 
     let { apple = hotkeyIsApple() }: { apple?: boolean } = $props();
 
@@ -570,4 +572,8 @@
             {/each}
         </ul>
     </section>
+
+    {#if isTauriDesktop}
+        <QuickChatShortcutSection />
+    {/if}
 </div>
