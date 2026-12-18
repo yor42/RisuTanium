@@ -4,7 +4,7 @@ STATUS: PLAN READY
 
 Designer aa40f57e1df0f1556, 2026-12-18. Revises `M1-RESIZE.md` rev 1 after Gate 1 `[REJECT]` (`g1-review.md`: S1, S2 SUBSTANTIVE; E1-E6; advisory simpler path). Baseline: `Agents/stages/hybrid-v2/M1-PROVENANCE-EVAL.md` rev 3 ("eval"). Checkout `C:\Projects\RisuAI\.claude\worktrees\m1resize`, HEAD 932479303; read only, nothing executed. `UC` = `src/ts/process/utility/utilityConversation.svelte.ts`, `CS`/`CM` = `.../conversations/conversationStore.ts`/`conversationModel.ts`, `SPEC` = `Agents/RisuTanium-Hybrid-Assistant-v2.md`, `AS` = `Agents/stages/hybrid-v2/ASSIST-SIZING.md`, `MCX` = `Agents/Maintainer-Context.md`. Labels: REOPENED (opened in this revision at 932479303), INHERITED FROM SIZING (eval, rev 1 or g1, not reopened), INFERRED. Rows not mentioned keep the eval's text.
 
-Binding rulings: MC-12701 (MCX:53556-53566): Ask A YES (turn-level `fileCtx` `'task'|'ctx'`); Ask B1 YES ("Only the file text itself is excluded from other chats' recall", MCX:53563); Ask B2 YES with approval and source shown. **MC-12780** (`Agents/mc/m1resize.md:1-2`, Q1): "Only on replies": this build never writes the note on a user turn; the reader still accepts `'task'` and `'ctx'` on any turn. W1 (workspace chats excluded) stays an unasked assumption.
+Binding rulings: MC-12701 (MCX:53556-53566): Ask A YES (turn-level `fileCtx` `'task'|'ctx'`); Ask B1 YES ("Only the file text itself is excluded from other chats' recall", MCX:53563); Ask B2 YES with approval and source shown. **MC-12780** (`Agents/mc/m1resize.md:1-2`, Q1): "Only on replies": this build never writes the note on a user turn; the reader still accepts `'task'` and `'ctx'` on any turn. W1 (workspace chats excluded) stays an unasked assumption. *[R 2026-12-18: W1 superseded by MC-12897 item 2 (workspace chats recall project-locally; crossing under explicit user control); see SPEC-RECONCILIATION section 6, stub M1-W]*
 
 ## Summary
 
@@ -26,7 +26,7 @@ Binding rulings: MC-12701 (MCX:53556-53566): Ask A YES (turn-level `fileCtx` `'t
 | R5 | Unchanged; B2-2 isolation, extraction only |
 | R6 | Governs **extraction candidates** (B2-3). R7 ("equivalent filtering to every retrieval path") alone would carry R6 onto retrieval; the authority for not doing so is MC-12701 ("only the file text itself is excluded") and the Ask B1 Yes option text, which named pasted file text and messages referring to the file as retrievable (INHERITED FROM SIZING, g1 (6)). R7's filtering on retrieval is this classifier, applied by every B1 path |
 | R7-R9 | Unchanged |
-| R10 | Unchanged (W1); B1-5 adds the A1 binding |
+| R10 | Unchanged (W1); B1-5 adds the A1 binding *[R W1 superseded by MC-12897 item 2]* |
 
 Eligibility of the trigger and of the file-task message (eval P4, P7: never) **extends the eval's stated B1 Yes effect**, which changed only P6 (eval 2.2 note). Authority: MC-12701 "only the file text itself is excluded" (E2); both turns hold typed text only (O9 chain below).
 
@@ -36,7 +36,7 @@ M1 scope unchanged: reader and constants in `CM`, new pure `process/utility/conv
 
 ### Precedence
 
-1. **Conversation exclusion** (positive): not a placeholder (CM:139-141), `readOnlyReason` null (CM:156-181), `record.mode === 'hybrid'`, `record.workspaceId === null`; otherwise every turn, **user turns included**, is `excluded` (m21).
+1. **Conversation exclusion** (positive): not a placeholder (CM:139-141), `readOnlyReason` null (CM:156-181), `record.mode === 'hybrid'`, `record.workspaceId === null`; otherwise every turn, **user turns included**, is `excluded` (m21). *[R the `record.workspaceId === null` exclusion is superseded by MC-12897 item 2; scoped predicate is stub M1-W, not done here]*
 2. **Unknown values fail closed**: a present `fileCtx` value other than `'task'`/`'ctx'` is `unknown-mark`, never, on either role, and is a boundary candidate in step 3. Precedes the role rule (m17).
 3. **Boundary**: `b` = first index whose `fileCtx` key is present (any value, any role). No marked turn: no boundary.
 
@@ -82,7 +82,7 @@ Tier 2 (critical contract, read side); Gate 2 `opus-reviewer` with the contract 
 
 Failure scenario (m13, m17, m18, m03, m14b/c, m21): a reply quoting a file, or a step summary naming its path (stored step summaries carry normalized file-tool paths, CS:239-252), reaches `ChatUnitIndex.reconcile` and the vector store in stage B1, possibly through a remote embedding endpoint, is persisted and recalled into other chats of the same assistant until B1's prune runs (B1-1).
 
-Not detectable (accepted): (1) a producer omitting a reply mark (T16; D-11, D-12, md2, md5, md8-md10); under MC-12780 no user-turn mark backs it up (U10). (2) File text a user pastes or retypes (ruling; T15, T17). (3) File-derived text from a build that writes no marks (L1). (4) App-inserted file text in a user turn with a known or absent mark (O9 forbids it).
+Not detectable (accepted): (1) a producer omitting a reply mark (T16; D-11, D-12, md2, md5, md8-md10); under MC-12780 no user-turn mark backs it up (U10). (2) File text a user pastes or retypes (ruling; T15, T17). (3) File-derived text from a build that writes no marks (L1). (4) App-inserted file text in a user turn with a known or absent mark (O9 forbids it). *[R (3) L1 stays OPEN (CAND-07, SPEC-RECONCILIATION QA-2); it now also covers legacy workspace chats]*
 
 Compatibility unchanged from the eval: no stored shape change in M1; turn extras travel through codec and every `CS` mutation (`plainTurn` CS:235-237, `addWhole` CS:305, `continueCapped` CS:425; T12, T13 GUARD); older builds ignore the key; MC-175/MC-223: no `.bin` field; MC-350: no migration, unknown values fail closed.
 
@@ -153,7 +153,7 @@ Pre-fix base for every row: 932479303 (grep `fileCtx|memoryEligibility|FILE_CONT
 | U10 | NEW (E1): no user-turn backstop for a missing reply mark. The maintainer answered a Q1 text that lacked this fact (MC-12780 records it). If a future producer bug left a reply unmarked, a note on the user message would no longer catch it; the reply-note tests guard it |
 | U11 | NEW: a B2 that forgets B2-4 treats all user text as pre-boundary; B2 sizing owns its tests |
 | R-a | Shrinks: post-file-task user messages searchable once B1 ships; workspace chats never |
-| R-c | Superseded for user turns: SPEC:91 "Exclude the entire exchange from automatic extraction and retrieval" (user half, retrieval; extraction stays gated by B2-2/B2-3) and "exclude the remainder of that conversation from automatic indexing"; MEMQC sec 4 item 2; AS:184-185 decisions 5-6. AS:186 decision 7 **kept** for assistant turns by O2(3) |
+| R-c | Superseded for user turns: SPEC:91 "Exclude the entire exchange from automatic extraction and retrieval" (user half, retrieval; extraction stays gated by B2-2/B2-3) and "exclude the remainder of that conversation from automatic indexing"; MEMQC sec 4 item 2; AS:184-185 decisions 5-6. AS:186 decision 7 **kept** for assistant turns by O2(3) *[R extended 2026-12-18: SPEC:89 'workspace chats' superseded by MC-12897 item 2]* |
 
 ## Obligations moved
 
@@ -177,7 +177,7 @@ D-tests: D-01 (user unmarked, replies `'ctx'`); D-02 (trigger P1); D-03 (no user
 
 md-mutants: md1-md3, md5-md9 UNCHANGED. **md4**: "Continue does not carry the removed reply's mark", killed by D-04(ii), (iii). **md10**: "`storedTurnAt` copies the mark only for `'done'` assistant turns", killed by D-04(iii) and the eval's unsaved row.
 
-**Stage B1**: B1-1, B1-3 UNCHANGED. B1-2 (rev 1): live message and prior user turns may serve as query context; assistant text at or after the open conversation's boundary, or while its open flag is set, never; SPEC:91 "Do not send personal LTM in a tool-enabled request by default" stays. B1-4 narrowed to assistant turns. B1-5 (rev 1): scope via `readAssistantBinding` (CM:111-117), only `kind: 'bound'` with the asking assistant's id (SPEC:89 "unbound chats").
+**Stage B1**: B1-1, B1-3 UNCHANGED. B1-2 (rev 1): live message and prior user turns may serve as query context; assistant text at or after the open conversation's boundary, or while its open flag is set, never; SPEC:91 "Do not send personal LTM in a tool-enabled request by default" stays. B1-4 narrowed to assistant turns. B1-5 (rev 1): scope via `readAssistantBinding` (CM:111-117), only `kind: 'bound'` with the asking assistant's id (SPEC:89 "unbound chats"). *[R the kept SPEC:91 line is superseded: narrowed by MC-12842, removed by MC-12897 item 1]*
 
 **Stage B2**: B2-1..B2-3 UNCHANGED. **B2-4 NEW**: B2 derives a user turn's position as `i >= fileContextBoundary(turns)`; post-boundary candidates get B2-2 and B2-3; pre-boundary policy is B2 sizing.
 
@@ -220,7 +220,7 @@ Not required: the verdict names no structural cause ("No bounded rewrite would r
 
 ## Open items
 
-1. No product question open. Q1 settled (MC-12780); W1 an unasked assumption.
+1. No product question open. Q1 settled (MC-12780); W1 an unasked assumption. *[R W1 superseded by MC-12897 item 2]*
 2. Lane A: amend SPEC:91, AS decisions 5-6 and MEMQC sec 4 per R-c; record O1-O9, B1-1..B1-5, B2-1..B2-4, D-01..D-13, md1-md10 as restated in the D2 and B stage documents. AS:164 "calls M1 setter" is stale.
 3. D2-1 sizing owes E1 (capture seam), E3 (workspace instructions and pinned skills as file context) and whether a Continue of a Design Y run regains file access (tooling, not marking).
 4. B2 sizing owns B2-4 tests (U11).
@@ -237,3 +237,12 @@ Artifacts: this file only.
 | Gate 1 r2 | `opus-reviewer` | [EDITORIAL] E-a..E-e; no substantive finding; 34 cites sampled correct |
 
 Editorial points applied or carried: E-a applied in the Summary (tainted-once-settled wording). E-b carried to B2 sizing: under MC-12780 the file-task message is the unmarked user turn at `b - 1`; whether B2 gives it post treatment (B2-2/B2-3) is a B2 sizing question, M1 retrieval is identical. E-c carried to the implementation brief: the contract sentence reads "a source's `text` is the turn's `content` alone; no other field (error, steps, compaction summary, extras) contributes to it"; `SourceTurn` keeps its `conversationId`, `index`, `turnId`, `role` metadata. E-d carried to D2-1: add D-04(v) (removed reply carries `'future'`, re-run reply is `'ctx'`), keep the "open copies marks into `turnMeta`" clause in O5 and a reopen-then-Continue variant in D-04(ii). Full reports: the two Gate 1 files were session scratch; this section is the durable record. No application code was written or run.
+
+## Reconciliation addendum (2026-12-18)
+
+Appended by the spec reconciliation (`SPEC-RECONCILIATION.md` sections 4 and 6); nothing above was deleted, and inline `[R ...]` tags mark the affected lines.
+
+- W1 (all workspace chats excluded) is superseded by MC-12897 item 2: workspace chats recall project-locally by default, with explicit user control over personal context entering a workspace and anything leaving it. The classifier change is ticket stub M1-W (SPEC-RECONCILIATION section 6), not made here; until its prerequisites (a reply-mark producer for workspace runs, CAND-07) are met, workspace chats stay out of automatic recall.
+- B1-2's kept SPEC:91 omission is superseded: MC-12842 narrowed it to data tools and MC-12897 item 1 allows eligible personal LTM in tool-capable requests (MC-12897 item 1 records that reading; SPEC-RECONCILIATION QA-1 is a confirm-only note).
+- L1 (legacy unmarked chats, accepted residual 3) stays OPEN (CAND-07, QA-2); As a consequence of MC-12897 item 2 (reconciliation reading, not stated in the entry) it now also covers legacy workspace chats. This L1 is not MC-12702's shell/spawn L1.
+- Ask B2's approval is required only for post-file extraction (MC-12897 item 3).

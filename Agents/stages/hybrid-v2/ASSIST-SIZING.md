@@ -161,7 +161,7 @@ Assistant-scoped grant record and store/schema; grant-vs-workspace overlap both 
 
 | Ticket | Scope | Depends | Tier | Reviewers |
 |---|---|---|---|---|
-| D2-1 | Workspace-free tool-enabled non-streamed turn: grant-keyed `ToolLoopFolder`, `advertisedFor`/gate/folderclient/undo/audit accept a grant owner, step display and error cap for workspace-free runs, per-turn file-mode flag, **Attach folder** action, calls M1 setter before the turn | D1, M1 | **Tier 2, critical** (security enforcement, persisted consent, run commit order) | designer, Gate 1, senior-advisor on owner-key choice (expensive to reverse), **opus-reviewer** |
+| D2-1 | Workspace-free tool-enabled non-streamed turn: grant-keyed `ToolLoopFolder`, `advertisedFor`/gate/folderclient/undo/audit accept a grant owner, step display and error cap for workspace-free runs, per-turn file-mode flag, **Attach folder** action, calls M1 setter before the turn | D1, M1 | **Tier 2, critical** (security enforcement, persisted consent, run commit order) | designer, Gate 1, senior-advisor on owner-key choice (expensive to reverse), **opus-reviewer** *[R 'calls M1 setter' is stale (M1-RESIZE line 224); D2-1 writes reply marks only (MC-12780)]* |
 | D2-2 | Request-access tool + picker/approval prompt (full and compact), nonce binding, denial path, continuation (Design X or Y), invalidation on revoke/profile/restore/assistant/Stop | D2-1 | **Tier 2, critical** | same, plus adversarial-reviewer on cancellation races |
 | D2-3 | Streaming policy helper by provider format, non-streamed fallback and return to streaming, PC rows with a real provider | D2-1 (can parallel D2-2 after shared `UC` edits) | Tier 1 to 2 | sonnet reviewer; device rows |
 
@@ -181,16 +181,16 @@ Device rows (D2): V07 (streamed chat without tools, attach, deny once, approve, 
 | 2 | `.bin` leave-out: assistant list named vs silent; default id silent; plumb `.bin` import or accept reset (orphans) | Named line for the list; silent default id; plumb the list | Silent leave-out has no precedent for user-authored data (MC-774) |
 | 3 | Settings-only .rtb: exclude both keys | Exclude both | Matches spec section 8 |
 | 4 | Assistant delete cascade ordering with hooks registered by D1/B1 | Define the hook contract in A1 | Without it D1/B1 re-open the A1 contract |
-| 5 | Marker granularity: watermark (plus compaction taint) vs per-turn flag | Watermark plus taint, per-turn optional | Per-turn alone cannot express "rest of conversation" |
-| 6 | Workspace chats treated as file-tainted from turn 0 for Hybrid LTM | Yes | Workspace chats never feed Hybrid recall |
-| 7 | Tainted chat stays tainted after the file turn is deleted | Yes | Matches "until a new clean chat" |
-| 8 | D2 first-stage scope: Attach-folder + file-task turn only vs also model-initiated request-access tool | Attach first | Tool-free first reply cannot call a tool; avoids mid-run rebuild in stage 1 |
-| 9 | Continuation design X (same run, rebuilt state) vs Y (new run like Continue) | Designer decides after D2-1; senior-advisor challenge | Decides counter carry-over and allowance scope |
-| 10 | Which provider formats may stream with tools | OpenAI chat/Responses/Google only after proof, default non-streamed | Anthropic and custom endpoints stay non-streamed |
+| 5 | Marker granularity: watermark (plus compaction taint) vs per-turn flag | Watermark plus taint, per-turn optional | Per-turn alone cannot express "rest of conversation" *[R superseded by MC-12701 Ask A and MC-12780 (turn-level reply note)]* |
+| 6 | Workspace chats treated as file-tainted from turn 0 for Hybrid LTM | Yes | Workspace chats never feed Hybrid recall *[R superseded by MC-12897 item 2 (project-local recall)]* |
+| 7 | Tainted chat stays tainted after the file turn is deleted | Yes | Matches "until a new clean chat" *[R kept for assistant turns (M1-RESIZE O2(3)); superseded for user turns by MC-12701 Ask B1]* |
+| 8 | D2 first-stage scope: Attach-folder + file-task turn only vs also model-initiated request-access tool | Attach first | Tool-free first reply cannot call a tool; avoids mid-run rebuild in stage 1 *[R design default (unratified)]* |
+| 9 | Continuation design X (same run, rebuilt state) vs Y (new run like Continue) | Designer decides after D2-1; senior-advisor challenge | Decides counter carry-over and allowance scope *[R now the D2 design owed by MC-12898 (k), sized first]* |
+| 10 | Which provider formats may stream with tools | OpenAI chat/Responses/Google only after proof, default non-streamed | Anthropic and custom endpoints stay non-streamed *[R needs ruling (SPEC-RECONCILIATION QA-4)]* |
 | 11 | Native layer enforces operation rights, or TS-only first release | Decide in D1 sizing | Contradicts spec section 2 if TS-only |
 | 12 | Grant owner key in `ToolLoopFolder` (replace `workspaceId` vs union) and the undo journal `ws` field | Owner key; migrate journal reads leniently | Persisted undo entries reference `ws` (MC-350) |
 | 13 | Consent store v2 schema vs sibling file; unreadable-file behavior | Sibling file, kept on unreadable | Seal and restore behavior must cover both |
-| 14 | Per-turn file-mode flag persisted or transient | Transient | Persisting touches the record format |
+| 14 | Per-turn file-mode flag persisted or transient | Transient | Persisting touches the record format *[R design default (unratified)]* |
 
 ## 6. Not checked
 
@@ -199,3 +199,12 @@ Device rows (D2): V07 (streamed chat without tools, attach, deny once, approve, 
 ## 7. Gate 2
 
 Fresh doc-verifier (`hv2assist-verify`, report under TEMP `risu-hv2assist/verify-report.md`) checked 8 claim groups against source at `c79ca0dc9`: all behaviour claims CONFIRMED, no WRONG. One stale citation (database path) was corrected in this file. Verifier notes: the `toolLoop.ts` citation for the shared `ToolLoopState` comment is slightly off (type starts at line 18), and only the prioritized claims were re-read; sections 1.3 import plumbing, 3.1 provider wrappers and the 2.3 consumer table were not rechecked and stay INFERRED/UNVERIFIED as labelled.
+
+## Reconciliation addendum (2026-12-18)
+
+Appended by the spec reconciliation (`SPEC-RECONCILIATION.md` section 4); nothing above was deleted, and inline `[R ...]` tags mark the affected lines.
+
+- Decision 5 (watermark plus taint) is superseded by the turn-level reply note (MC-12701 Ask A, MC-12780); decision 6 (workspace chats tainted from turn 0) by MC-12897 item 2; decision 7 holds for assistant turns only (MC-12701 Ask B1).
+- Decision 9 (same-chat transition) is now a per-turn authorized request boundary in D2, sized first (MC-12898 (k)). Decision 10 (streaming for tool turns) needs a ruling (QA-4). Decisions 8 and 14 stay design defaults.
+- 3.6 D2-1 "calls M1 setter" is stale: D2-1 writes reply marks only (MC-12780).
+- Memory reaches tool-capable requests (MC-12897 item 1); the grant gate never reads it (SPEC-RECONCILIATION section 5 item 6).

@@ -75,7 +75,7 @@ Source references: `continueCapped` re-ids the user turn (`conversationStore.ts:
 - INFERRED insertion point: after the summary message, before turns, via an optional parameter or inside the `assemble` closure (`utilityConversation.svelte.ts:1466`); omit the message entirely when empty, as `summary === undefined` already does. That keeps the empty-memory request byte-identical, provable by extending `tests/hybridSend.svelte.test.ts:167-184` (exact `formated`, `tools: []`, `useStreaming: true`, `blockPlugins`) and `tests/utilityPrompt.test.ts`.
 - Budget recompute: `estimatePrompt(assemble())` runs at lines 1474 and 1502; an incremental shortcut `last.tokens + estimate(new pair)` is used unless `pinnedSkill !== null || hookVaries` (1472); `lastPrompt` is cleared and not persisted when the prompt varied (1400-1407). R1: a per-send varying memory block must set the same flag, else the persisted `lastPrompt` and the shortcut go wrong. R2: auto-compaction triggers at `AUTO_COMPACT_RATIO = 0.8` with no output reserve, and an unknown window never compacts, so a block added near the limit can overflow. Spec "tight budgets drop memory first" therefore needs a pre-send final-size check that this code does not have today.
 - Compaction isolation holds by construction: `assembleCompactionPrompt(previousSummary, LabelledTurn[])` (`utilityPrompt.ts:63-75`) sees turns only; memory must be added only inside `assemble()`.
-- Tool-enabled detection: no boolean exists. `advertisedFor` returns empty `tools` and `advertised` when `workspace === null` (`advertisedFor.ts:31-41`); `useStreaming: workspaceId === null` (`utilityConversation.svelte.ts:1528`). Today tool-enabled means `workspaceId !== null` (INFERRED equivalence; `tools.length > 0` and `toolLoop.advertised.size > 0` are the same condition). D2 will add workspace-free tool turns, so B1 must read the advertised snapshot, not workspace absence. This is a coupling to hv2assist/D2 (section 4). UNVERIFIED: `request/toolLoop.ts` internals.
+- Tool-enabled detection: no boolean exists. `advertisedFor` returns empty `tools` and `advertised` when `workspace === null` (`advertisedFor.ts:31-41`); `useStreaming: workspaceId === null` (`utilityConversation.svelte.ts:1528`). Today tool-enabled means `workspaceId !== null` (INFERRED equivalence; `tools.length > 0` and `toolLoop.advertised.size > 0` are the same condition). D2 will add workspace-free tool turns, so B1 must read the advertised snapshot, not workspace absence. This is a coupling to hv2assist/D2 (section 4). UNVERIFIED: `request/toolLoop.ts` internals. *[R 2026-12-18: tool presence no longer gates memory (MC-12897 item 1); detection still feeds the budget recompute]*
 - Plugin interceptors are suppressed for Hybrid (comment at `utilityConversation.svelte.ts:1296-1299`), so no plugin can read or alter the memory block.
 - Untrusted-data handling: no escaping facility for a retrieved block exists in the Hybrid path (INFERRED); the stage must define block framing (delimiter plus a fixed instruction line that the content is quoted history) and strip any marker collisions.
 
@@ -89,11 +89,11 @@ READ: no marker exists. Existing signals are not markers: `Turn.steps` are store
 
 Assumed interface (mine to state, hv2assist to confirm or replace):
 
-1. Per-exchange boolean `fileContext` (or `eligibility: 'clean' | 'file' | 'unknown'`), stored in the open `Turn` extras, written before the request that may carry file data is sent, never after.
-2. Conversation-level latch: once set, `record` is excluded from automatic indexing for its remainder; survives restart and compaction (set on the record extras, not derived from steps).
-3. Default for legacy or unmarked turns: `unknown` is treated as ineligible for automatic extraction only if the conversation has any tool-capable history; otherwise clean (maintainer decision, section 9). Fail closed on parse problems.
+1. Per-exchange boolean `fileContext` (or `eligibility: 'clean' | 'file' | 'unknown'`), stored in the open `Turn` extras, written before the request that may carry file data is sent, never after. *[R replaced by the turn-level reply note (MC-12701 Ask A, MC-12780)]*
+2. Conversation-level latch: once set, `record` is excluded from automatic indexing for its remainder; survives restart and compaction (set on the record extras, not derived from steps). *[R superseded for user turns by MC-12701 Ask B1; assistant turns at or after the boundary stay excluded]*
+3. Default for legacy or unmarked turns: `unknown` is treated as ineligible for automatic extraction only if the conversation has any tool-capable history; otherwise clean (maintainer decision, section 9). Fail closed on parse problems. *[R OPEN (CAND-07, SPEC-RECONCILIATION QA-2)]*
 4. Marker reader is one pure function `isEligibleForMemory(record, turn)` exported by whoever owns it; B1's adapter calls only that function.
-5. Compaction summaries inherit the latch (a summary of a latched conversation is ineligible).
+5. Compaction summaries inherit the latch (a summary of a latched conversation is ineligible). *[R consistent with the campaign Q6 requirement 'summaries not memory sources']*
 
 B1 sequencing consequence: B1 can build notes (manual, no marker needed) and the retrieval over eligible conversation text only after the marker lands. A B1a stage (manual notes plus retrieval over notes only) has no marker dependency and could ship first (section 5).
 
@@ -119,10 +119,10 @@ Shared-file conflicts: `utilityConversation.svelte.ts` and `utilityPrompt.ts` (A
 Tests:
 
 - Pure: adapter ranking with Korean/English fixtures, near-duplicate dedup against recent turns, deterministic order with recency tie-break, budget drop order.
-- Contract: empty or disabled memory leaves `formated` byte-identical (extend `hybridSend.svelte.test.ts:167-184`, `utilityPrompt.test.ts`); tool-enabled request carries no block; block absent from compaction prompt (`compactionGolden.test.ts`).
+- Contract: empty or disabled memory leaves `formated` byte-identical (extend `hybridSend.svelte.test.ts:167-184`, `utilityPrompt.test.ts`); tool-enabled request carries no block; block absent from compaction prompt (`compactionGolden.test.ts`). *[R 'tool-enabled request carries no block' is reversed by MC-12897 item 1]*
 - Mutants: invalidation on source edit, delete, suppression; tombstone and restart (late async completion must not recreate a deleted note, R3); `continueCapped` re-id (R4).
 - Persistence: codec round-trip of unknown fields; `settingsFields` allowlist tests under `drive/tests/rtb/*`; `binLeaveOut.test.ts` and `exportLeaveOutSheet.svelte.test.ts` for the warning; localeParity; ID collision; read-only record; interrupted commit (V02).
-- Canary: V03 and V11 canary facts across other assistant, RP, Utility, workspace, unbound, unsaved histories.
+- Canary: V03 and V11 canary facts across other assistant, RP, Utility, workspace, unbound, unsaved histories. *[R workspace canaries amended by MC-12897 item 2 (project-local)]*
 
 PC rows (Windows 11 desktop, synthetic profile only, production `dist` or dev server stated; CDP-only per `docs/workflow/live-checks.md:101-109`): B1-R1 Korean preference note recalled in a new chat with source link shown; B1-R2 English same; B1-R3 disable, clear, delete, suppress each stop recall without restart; B1-R4 restart then late-completion check; B1-R5 backup then restore full `.rtb` and settings-only `.rtb` (notes excluded in the latter); B1-R6 `.bin` export shows the named leave-out warning; B1-R7 recall latency and index memory on a synthetic 200-conversation profile. Mock provider rows prove application behavior only; real-model rows are separate (V13). No Note 9 rows unless the maintainer scopes B1 to Android (decision 9).
 
@@ -204,12 +204,12 @@ Rows: C-R1 shortcut shows and focuses from background (OS input); C-R2 conflict 
 | # | Decision | Recommendation | Consequence |
 |---|---|---|---|
 | 1 | B1 storage route: new top-level db field (R-a) versus new Store2 unit (R-b) | R-a | R-b adds about 15 files and a mandatory advisor challenge for no B1-visible benefit |
-| 2 | Unknown or unmarked legacy turns: eligible or ineligible for automatic memory | Ineligible once a conversation has tool-capable history, else eligible; manual notes unaffected | More exclusion means less recall, never leakage |
+| 2 | Unknown or unmarked legacy turns: eligible or ineligible for automatic memory | Ineligible once a conversation has tool-capable history, else eligible; manual notes unaffected | More exclusion means less recall, never leakage *[R OPEN (CAND-07, QA-2); as a consequence of MC-12897 item 2 (this reconciliation's reading) it now also covers legacy workspace chats]* |
 | 3 | B1 platform reach: desktop-only or all store2 platforms (Android reads in place) | Ship the read path wherever Hybrid runs, but measure on Note 9 before enabling by default | Note 9 RAM and latency are unmeasured |
 | 4 | Injection budget: spec 8 items, 1,024 tokens, 384 per item versus ChroMemory's min(2400, 15%) | Spec values as a cap, with a new final-size check | Needs the new output-reserve logic regardless |
 | 5 | Notes in settings-only `.rtb`: excluded (spec) even though `ltmSettings` is included today | Exclude notes, include only enablement flags | Behavior differs from the ChroMemory precedent; requires a deliberate allowlist entry |
 | 6 | B2 timing and embedding provider disclosure | Defer B2 until B1 ships and is measured | Initial release stays keyword-first |
-| 7 | Quick Chat shortcut default (Ctrl+Alt+Space) | Opt-in default off, user-set | App must be running; conflicts reported |
+| 7 | Quick Chat shortcut default (Ctrl+Alt+Space) | Opt-in default off, user-set | App must be running; conflicts reported *[R settled by #2198 (Ctrl+Shift+Space, off by default, issue-text ruling)]* |
 | 8 | Quick Chat approvals: reveal full UI (proposal) versus inline in compact view | Reveal full UI | Compact view never executes consent |
 | 9 | Second window | Not now; main WebView compact first | Avoids the store2 generation and per-WebView singleton problems |
 | 10 | Is Quick Chat allowed to raise `minHeight` below 500 globally, or compact size set at runtime only | Runtime-only if Tauri allows (UNVERIFIED), else lower the config minimum | Affects ordinary window behavior |
@@ -217,3 +217,13 @@ Rows: C-R1 shortcut shows and focuses from background (OS input); C-R2 conflict 
 ## 10. Dependency summary
 
 A (assistant id) before B1a and C1. B1a before B1b before B1c and B2. Marker (hv2assist) before B1b's conversation-text path and before B2a; B1a with manual notes is marker-independent. D2 request-boundary contract before B1b merges (shared send path). C0 before C1 before C2 before C3; C3 after the D1/D2 prompt surfaces exist. Two stages never edit `utilityConversation.svelte.ts` concurrently.
+
+## Reconciliation addendum (2026-12-18)
+
+Appended by the spec reconciliation (`SPEC-RECONCILIATION.md` section 4); nothing above was deleted, and inline `[R ...]` tags mark the affected lines.
+
+- B1 adapter: the section 6 contract "tool-enabled request carries no block" is reversed by MC-12897 item 1; tool detection still feeds the budget recompute, it no longer gates memory.
+- W1: the workspace canary is amended by MC-12897 item 2 (project-local recall; crossing only under explicit user control). Classifier change: stub M1-W.
+- L1 / legacy turns (section 4 item 3, section 9 item 2): OPEN (CAND-07, QA-2).
+- V11 file-context: section 4 item 1 is replaced by the turn-level reply note (MC-12701 Ask A, MC-12780); item 2's latch holds for assistant turns only (MC-12701 Ask B1); extraction approval applies only after a file boundary (MC-12897 item 3). The rewritten V11 is in SPEC-RECONCILIATION section 2.
+- Section 9 item 7 (Quick Chat shortcut) is settled by #2198.
