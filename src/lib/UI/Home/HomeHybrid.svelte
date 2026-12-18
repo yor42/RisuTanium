@@ -8,6 +8,7 @@
     import { openHybridConversation, openPersonaPresetEditor, openUtilityHistory, startHybridConversation } from '../../Utility/hybridEntry'
     import HomeActivity from './HomeActivity.svelte'
     import HomeGreeting from './HomeGreeting.svelte'
+    import HomeRunCard from './HomeRunCard.svelte'
     import { openHomePlayground } from './homeDrawerItems'
     import { hasReadableConversation, personaChips, recentHybridRows, workspaceChips } from './homeHybrid'
     import type { HomeBand } from './homeLayout'
@@ -70,6 +71,7 @@
 {/snippet}
 
 {#snippet homeStage()}
+    <HomeRunCard {saved} mode="hybrid" />
     <section data-part="home-tasks-panel" aria-labelledby={recentHeadingId}>
         <h2 id={recentHeadingId} data-part="home-heading" class={headingClass}>{language.homeHybridRecentHeading}</h2>
         {#if rows.length > 0}

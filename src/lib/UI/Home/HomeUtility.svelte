@@ -69,7 +69,7 @@
 {/snippet}
 
 {#snippet homeStage()}
-    <HomeRunCard {saved} />
+    <HomeRunCard {saved} mode="utility" />
     <section data-part="home-tasks-panel" aria-labelledby={recentHeadingId}>
         <h2 id={recentHeadingId} data-part="home-heading" class={headingClass}>{language.homeHybridRecentHeading}</h2>
         {#if rows.length > 0}
