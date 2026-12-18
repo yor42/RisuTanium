@@ -1,5 +1,6 @@
 import { advertisedToolKey, type ToolLoopFolder, type ToolLoopWorkspace } from '../request/toolLoop'
 import { READ_SKILL_TOOL, WORKSPACE_TOOLS } from '../mcp/workspaceclient'
+import { PURE_TOOLS, PURE_URL } from '../mcp/pureclient'
 import { FOLDER_READ_TOOLS, FOLDER_WRITE_TOOLS } from '../mcp/folderclient'
 import type { RunSkill } from './library/runSkills'
 
@@ -19,8 +20,9 @@ export type AdvertisedFor = {
 
 /**
  * The tools a Utility or Hybrid run offers, and the set the gate holds the run's calls to. A run without a workspace is
- * offered no workspace, folder or file-system tool, and its empty `advertised` set makes the gate refuse a call to one
- * the model invents anyway. The two modes follow the same rule. `folder` names the real folder of a workspace the user
+ * offered no workspace, folder or file-system tool, and its `advertised` set makes the gate refuse a call to one the
+ * model invents anyway. Its only tools are the pure built-in tools (`PURE_TOOLS`), and only when `pure` is true; the flag
+ * is a boolean so a caller cannot put any other tool under it, and a run with a workspace ignores it. The two modes follow the same rule. `folder` names the real folder of a workspace the user
  * consented to on this device; a run of either mode whose folder belongs to the run's workspace is offered the folder read tools and then
  * the folder write tools. `scripts` are the approved workspace scripts of the run's workspace (already filtered and capped), appended
  * after the workspace and folder tools; `servers` are the tools the run's workspace servers
@@ -28,9 +30,10 @@ export type AdvertisedFor = {
  * with a workspace. `read_skill` is added only for a workspace with
  * at least one enabled library skill; the decision uses the passed list (config and records), never skill text.
  */
-export function advertisedFor(input: { mode: 'utility' | 'hybrid', workspace: ToolLoopWorkspace | null, folder?: ToolLoopFolder | null, skills?: readonly RunSkill[], scripts?: readonly AdvertisedTool[], servers?: readonly AdvertisedTool[] }): AdvertisedFor {
+export function advertisedFor(input: { mode: 'utility' | 'hybrid', workspace: ToolLoopWorkspace | null, folder?: ToolLoopFolder | null, skills?: readonly RunSkill[], scripts?: readonly AdvertisedTool[], servers?: readonly AdvertisedTool[], pure?: boolean }): AdvertisedFor {
     if (input.workspace === null) {
-        return { tools: [], advertised: new Set() }
+        const pureTools: AdvertisedTool[] = input.pure === true ? PURE_TOOLS.map((tool) => ({ ...tool, mcpURL: PURE_URL })) : []
+        return { tools: pureTools, advertised: new Set(pureTools.map((tool) => advertisedToolKey(tool.name, tool.mcpURL))) }
     }
     const offered = input.skills !== undefined && input.skills.length > 0 ? [...WORKSPACE_TOOLS, READ_SKILL_TOOL] : WORKSPACE_TOOLS
     const folderTools: AdvertisedTool[] = input.folder != null && input.folder.workspaceId === input.workspace.id

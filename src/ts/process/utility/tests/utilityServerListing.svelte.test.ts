@@ -141,11 +141,11 @@ describe('T31 order of the listing in a send', () => {
         expect(utilityConversation.serverNotices).toEqual([])
     })
 
-    test('a conversation with no workspace lists nothing', async () => {
+    test('a conversation with no workspace lists no server and offers only the pure built-in tools', async () => {
         await sendUtility('p1', 'go')
 
         expect(h.listing).not.toHaveBeenCalled()
-        expect(sent().tools).toEqual([])
+        expect(sent().tools.map((tool) => tool.name)).toEqual(['current_time', 'calculate', 'roll_dice', 'convert_units'])
     })
 })
 
@@ -165,13 +165,13 @@ describe('T32 Hybrid is the same send', () => {
         expect(transports.every((transport) => transport.closed)).toBe(true)
     })
 
-    test('a Hybrid send without a workspace lists nothing and offers no tool', async () => {
+    test('a Hybrid send without a workspace lists no server and offers only the pure built-in tools', async () => {
         utilityConversation.mode = 'hybrid'
 
         await sendUtility('p1', 'go')
 
         expect(h.listing).not.toHaveBeenCalled()
-        expect(sent().tools).toEqual([])
+        expect(sent().tools.map((tool) => tool.name)).toEqual(['current_time', 'calculate', 'roll_dice', 'convert_units'])
     })
 })
 

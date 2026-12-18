@@ -1,0 +1,44 @@
+/** Which models a workspace-free run offers the pure built-in tools to. Real catalog; only the database is a stub. */
+import { describe, expect, test, vi } from 'vitest'
+
+vi.mock('../../../stores.svelte', () => ({ DBState: { db: { customModels: [{ id: 'xcustom:::m1', name: 'M1', internalId: 'm1', format: 0, flags: [], tokenizer: 0 }] } }, selIdState: { selId: -1 } }))
+
+import { LLMFormat, LLMModels } from '../../../model/modellist'
+import { PURE_TOOL_FORMATS, pureToolsAllowed } from '../pureToolsGate'
+import { UTILITY_FORMATS } from '../utilityConversation.svelte'
+
+const firstOf = (format: number) => LLMModels.find((model) => model.format === format)!.id
+
+describe('pureToolsAllowed', () => {
+    test.each([
+        ['an OpenAI-compatible catalog model', 'gpt4o'],
+        ['an Anthropic catalog model', firstOf(LLMFormat.Anthropic)],
+        ['a Google catalog model', firstOf(LLMFormat.GoogleCloud)],
+        ['a Vertex Gemini catalog model', firstOf(LLMFormat.VertexAIGemini)],
+    ])('%s is allowed', (_title, id) => {
+        expect(pureToolsAllowed(id, true)).toBe(true)
+    })
+
+    test.each([
+        ['the Custom API endpoint', 'reverse_proxy'],
+        ['a custom xcustom model', 'xcustom:::m1'],
+        ['an xcustom id nobody defined', 'xcustom:::none'],
+        ['an id no model resolves', 'no-such-model-id'],
+        ['a blank id', ''],
+        ['a Mistral catalog model', firstOf(LLMFormat.Mistral)],
+        ['a plugin model id', 'pluginmodel:::p'],
+    ])('%s is refused', (_title, id) => {
+        expect(pureToolsAllowed(id, true)).toBe(false)
+    })
+
+    test('the switch off refuses an otherwise allowed model', () => {
+        expect(pureToolsAllowed('gpt4o', false)).toBe(false)
+    })
+
+    test('the allowlist is a subset of the formats Utility accepts', () => {
+        for (const format of PURE_TOOL_FORMATS) {
+            expect(UTILITY_FORMATS).toContain(format)
+        }
+        expect([...PURE_TOOL_FORMATS].sort()).toEqual([LLMFormat.OpenAICompatible, LLMFormat.Anthropic, LLMFormat.GoogleCloud, LLMFormat.VertexAIGemini].sort())
+    })
+})

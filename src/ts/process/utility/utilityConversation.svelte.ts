@@ -9,6 +9,8 @@ import { requestChatDataMain, type requestDataResponse } from '../request/reques
 import type { UsageSinkEntry } from '../../usage/usageCapture'
 import { personaOf, type TaskPreset } from './taskPreset'
 import { advertisedFor, type AdvertisedTool } from './advertisedFor'
+import { builtinToolsEnabled } from './builtinToolsPref.svelte'
+import { pureToolsAllowed } from './pureToolsGate'
 import { heldUtilityPrompts } from './utilityPromptHost'
 import { listWorkspaceServerTools, type ServerNotice } from './runServerTools'
 import { listWorkspaceScriptTools } from './runScriptTools'
@@ -93,9 +95,10 @@ export async function resolveRunFolder(workspaceId: string): Promise<RunFolder> 
  * its request from the preset and the turns alone and calls `requestChatDataMain` with a pinned model, so no chat,
  * character, persona, lorebook or trigger can reach the body. Calling `requestChatDataMain` directly skips the before and
  * after request hooks, and `blockPlugins` refuses plugin model providers. V3 body interceptors with the replacer grant
- * still see and can replace the body of a Utility run without a workspace, but never of a run with one or of a Hybrid run. Without a workspace, tools are not advertised
- * (`tools: []`) and the reply streams, but on the non-streaming Anthropic path a tool result can still be appended to
- * the body. A conversation that has picked a workspace advertises only the workspace tools, fixed before any workspace
+ * still see and can replace the body of a Utility run without a workspace, but never of a run with one or of a Hybrid run. Without a workspace, only the pure
+ * built-in tools are advertised, and only when the device switch is on and the model's format carries tools (`pureToolsAllowed`);
+ * otherwise `tools` is `[]`. A run that advertises any tool is not streamed, and a run that advertises none streams.
+ * A conversation that has picked a workspace advertises only the workspace tools, fixed before any workspace
  * text is read, and is not streamed. The workspace id lives in this state and is never read from a model's output.
  */
 
@@ -1358,8 +1361,8 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
         try {
             // The tool set and the loop's workspace binding are fixed here, before any workspace text is read: instruction
             // text can neither add a tool nor change what the run may call.
-            // Every run has a loop state with an `advertised` set, empty without a workspace, so the gate refuses a call to a
-            // tool the run never offered.
+            // Every run has a loop state with an `advertised` set (at most the pure built-in tools without a workspace), so the
+            // gate refuses a call to a tool the run never offered.
             // The library skills come from the workspace config and records only (no asset or skill text is read), so the
             // tool set is still fixed before any text is read.
             const skills = workspaceId === null ? [] : runSkillCandidates(workspaceId)
@@ -1413,7 +1416,8 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
                 }
             }
             // The folder and the advertised set that holds its tools are set together, so no call sees one without the other.
-            const { tools, advertised } = advertisedFor({ mode, workspace: workspaceId === null ? null : { id: workspaceId }, folder: runFolder, skills, scripts: scriptTools, servers: serverTools })
+            const pure = workspaceId === null && pureToolsAllowed(preset.model, builtinToolsEnabled())
+            const { tools, advertised } = advertisedFor({ mode, workspace: workspaceId === null ? null : { id: workspaceId }, folder: runFolder, skills, scripts: scriptTools, servers: serverTools, pure })
             toolLoop.advertised = advertised
             if (runFolder !== null) {
                 toolLoop.folder = runFolder
@@ -1485,13 +1489,14 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
             noteActiveConversation(toolLoop.conversation.key)
             if (workspaceId !== null) {
                 toolLoop.workspace = { id: workspaceId }
-                toolLoop.maxConsecutiveErrors = TOOL_LOOP_MAX_CONSECUTIVE_ERRORS
-                // A step of a run that New replaced or a later turn superseded can no longer reach the list.
-                toolLoop.onStep = (step) => {
-                    runSteps.push(storedStep(step))
-                    if (utilityConversation.runId === run.id) {
-                        utilityConversation.steps.push(step)
-                    }
+            }
+            // Every run that can call a tool reports its steps and ends after repeated failures, with or without a workspace.
+            toolLoop.maxConsecutiveErrors = TOOL_LOOP_MAX_CONSECUTIVE_ERRORS
+            // A step of a run that New replaced or a later turn superseded can no longer reach the list.
+            toolLoop.onStep = (step) => {
+                runSteps.push(storedStep(step))
+                if (utilityConversation.runId === run.id) {
+                    utilityConversation.steps.push(step)
                 }
             }
             let instructions = ''
@@ -1599,7 +1604,7 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
                 tools,
                 toolLoop,
                 noMultiGen: true,
-                useStreaming: workspaceId === null,
+                useStreaming: tools.length === 0,
                 maxTokens: preset.maxTokens,
                 temperatureOverride: preset.temperature,
                 extractJson: '',

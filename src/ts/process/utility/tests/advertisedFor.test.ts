@@ -1,7 +1,7 @@
 /**
  * `advertisedFor` is the one place a Utility or Hybrid run decides which tools it offers and which calls the gate lets
  * through (#1265 S2a, TS-21): a run without a workspace is offered no workspace, folder or file-system tool and holds an
- * empty advertised set.
+ * empty advertised set, except for the pure built-in tools when the caller asks for them.
  */
 import { describe, expect, test, vi } from 'vitest'
 
@@ -10,6 +10,7 @@ vi.mock('../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: { se
 import { WORKSPACE_TOOLS } from '../../mcp/workspaceclient'
 import { FOLDER_READ_TOOLS, FOLDER_WRITE_TOOLS } from '../../mcp/folderclient'
 import { advertisedToolKey } from '../../request/toolLoop'
+import { PURE_TOOLS } from '../../mcp/pureclient'
 import { advertisedFor, WORKSPACE_URL } from '../advertisedFor'
 
 describe('advertisedFor', () => {
@@ -49,6 +50,30 @@ describe('advertisedFor', () => {
 
         expect(tools).toEqual([])
         expect(advertised.size).toBe(0)
+    })
+
+    test.each(['utility', 'hybrid'] as const)('%s without a workspace and with pure offers exactly the four pure tools, advertised under the pure client', (mode) => {
+        const { tools, advertised } = advertisedFor({ mode, workspace: null, pure: true })
+
+        expect(tools).toEqual(PURE_TOOLS.map(tool => ({ ...tool, mcpURL: 'internal:pure' })))
+        expect(tools.map(tool => tool.name)).toEqual(['current_time', 'calculate', 'roll_dice', 'convert_units'])
+        expect([...advertised].sort()).toEqual(PURE_TOOLS.map(tool => advertisedToolKey(tool.name, 'internal:pure')).sort())
+    })
+
+    test.each([undefined, false] as const)('guard: pure %s without a workspace offers nothing', (pure) => {
+        const { tools, advertised } = advertisedFor({ mode: 'hybrid', workspace: null, pure })
+
+        expect(tools).toEqual([])
+        expect(advertised.size).toBe(0)
+    })
+
+    test('pure does not add the pure tools or change the set of a workspace run', () => {
+        const plain = advertisedFor({ mode: 'utility', workspace: { id: 'w1' } })
+        const withFlag = advertisedFor({ mode: 'utility', workspace: { id: 'w1' }, pure: true })
+
+        expect(withFlag.tools).toEqual(plain.tools)
+        expect([...withFlag.advertised]).toEqual([...plain.advertised])
+        expect(withFlag.tools.some(tool => tool.mcpURL === 'internal:pure')).toBe(false)
     })
 
     const SERVER_URL = `wsmcp:http/srv-1/${'a'.repeat(64)}`

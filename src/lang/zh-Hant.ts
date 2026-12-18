@@ -5999,6 +5999,8 @@ export const languageChineseTraditional = {
         "waiting": "正在等待回覆...",
         "continue": "繼續",
         "errorCapped": "模型的工具呼叫連續失敗 {errors} 次，因此已停止回覆。",
+        "builtinTools": "在聊天中使用內建工具",
+        "builtinToolsHelp": "讓模型可以查看時間、計算、擲骰子和換算單位。回覆會一次送達，而不是串流輸出。不適用於 Custom API 或自訂模型。如果你的模型不支援工具，請關閉此項。",
         "live": {
             "working": "正在回覆",
             "finished": "回覆已完成",

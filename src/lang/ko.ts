@@ -5955,6 +5955,8 @@ export const languageKorean = {
         waiting: "응답을 기다리는 중...",
         continue: "계속",
         errorCapped: "모델의 도구 호출이 {errors}번 연속 실패하여 응답을 중단했습니다.",
+        builtinTools: "채팅에서 내장 도구 사용",
+        builtinToolsHelp: "모델이 시간 확인, 계산, 주사위 굴리기, 단위 변환을 할 수 있게 합니다. 응답이 스트리밍되지 않고 한꺼번에 도착합니다. Custom API와 커스텀 모델에서는 사용되지 않습니다. 모델이 도구를 지원하지 않으면 끄세요.",
         live: {
             working: "응답 진행 중",
             finished: "응답 완료",

@@ -39,6 +39,7 @@ async function realClients(): Promise<Record<string, ToolSource>> {
     const { GoogleSearchClient } = await import('../googlesearchclient')
     const { GraphMemClient } = await import('../graphmem')
     const { DiceClient } = await import('../dice')
+    const { PureClient } = await import('../pureclient')
     const { READ_SKILL_TOOL, WORKSPACE_TOOLS } = await import('../workspaceclient')
     const { irisToolList } = await import('../irisclient')
     const { FOLDER_READ_TOOLS } = await import('../folderclient')
@@ -52,12 +53,23 @@ async function realClients(): Promise<Record<string, ToolSource>> {
         'internal:googlesearch': new GoogleSearchClient(),
         'internal:graphmem': new GraphMemClient(),
         'internal:dice': new DiceClient(),
+        'internal:pure': new PureClient(),
     }
 }
 
 const WS = 'internal:workspace'
 
 describe('TS-5 every listed tool has a class', () => {
+    test('the pure built-in tools are all free and an unlisted name is unknown', async () => {
+        const { PURE_TOOLS } = await import('../pureclient')
+        expect(PURE_TOOLS.map(tool => tool.name)).toEqual(['current_time', 'calculate', 'roll_dice', 'convert_units'])
+        for(const tool of PURE_TOOLS) {
+            expect(baseCapability('internal:pure', tool.name), tool.name).toBe('free')
+            expect(classifyTool('internal:pure', tool.name), tool.name).toBe('free')
+        }
+        expect(baseCapability('internal:pure', 'other')).toBe('unknown')
+    })
+
     test('every tool a real client lists maps to a non-unknown class', async () => {
         const clients = await realClients()
         let listed = 0
@@ -160,6 +172,7 @@ describe('legacy classifyTool equivalence', () => {
         'internal:aiaccess': { free: ['runLLM'] },
         'internal:googlesearch': { free: ['google_search', 'google_search_images'] },
         'internal:dice': { free: ['rollDice'] },
+        'internal:pure': { free: ['current_time', 'calculate', 'roll_dice', 'convert_units'] },
         'internal:workspace': { read: ['list_files', 'read_file', 'search_files'], mutating: ['write_file', 'edit_file', 'delete_file', 'move_file'] },
         'internal:folder': { read: ['folder_list', 'folder_read', 'folder_search'], mutating: ['folder_write', 'folder_edit', 'folder_move', 'folder_delete'] },
         'internal:iris': {

@@ -5966,6 +5966,8 @@ export const languageSpanish = {
         waiting: "Esperando una respuesta...",
         continue: "Continuar",
         errorCapped: "Las llamadas a herramientas del modelo fallaron {errors} veces seguidas, por lo que se detuvo la respuesta.",
+        builtinTools: "Usar herramientas integradas en el chat",
+        builtinToolsHelp: "Permite que el modelo consulte la hora, calcule, tire dados y convierta unidades. Las respuestas llegan de una sola vez en lugar de mostrarse en streaming. No se usa con la Custom API ni con modelos personalizados. Desactívalo si tu modelo no admite herramientas.",
         live: {
             working: "Respuesta en curso",
             finished: "Respuesta finalizada",

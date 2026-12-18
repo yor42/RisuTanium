@@ -6109,6 +6109,8 @@ export const languageJapanese = {
         waiting: "返信を待っています...",
         continue: "続行",
         errorCapped: "モデルのツール呼び出しが{errors}回連続で失敗したため、返信を停止しました。",
+        builtinTools: "チャットで内蔵ツールを使用",
+        builtinToolsHelp: "モデルが時刻の確認、計算、サイコロ、単位換算を行えるようにします。返信はストリーミングされず、まとめて届きます。Custom APIとカスタムモデルでは使用されません。モデルがツールに対応していない場合はオフにしてください。",
         live: {
             working: "返信を生成中",
             finished: "返信が完了しました",

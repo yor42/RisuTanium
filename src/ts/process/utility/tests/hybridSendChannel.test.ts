@@ -118,10 +118,13 @@ let DBState: { db: Database }
 let setPageStorageMode: (typeof import('../../../storage/pageStorageMode'))['setPageStorageMode']
 let utility: typeof import('../utilityConversation.svelte')
 
+let pref: typeof import('../builtinToolsPref.svelte')
+
 beforeAll(async () => {
     DBState = (await import('../../../stores.svelte')).DBState as unknown as { db: Database }
     setPageStorageMode = (await import('../../../storage/pageStorageMode')).setPageStorageMode
     utility = await import('../utilityConversation.svelte')
+    pref = await import('../builtinToolsPref.svelte')
 }, 60000)
 
 function installDb(): void {
@@ -168,11 +171,14 @@ beforeEach(async () => {
     setPageStorageMode({ kind: 'store2' })
     installFetch()
     installDb()
+    // These tests pin the tool-free streamed path, so the built-in chat tools (which make a request non-streamed) are off.
+    pref.setBuiltinToolsEnabled(false)
     utility.utilityConversation.mode = 'utility'
     await utility.newUtilityConversation(async () => true)
 })
 
 afterEach(() => {
+    pref.setBuiltinToolsEnabled(true)
     globalThis.fetch = realFetch
     utility.utilityConversation.mode = 'utility'
 })

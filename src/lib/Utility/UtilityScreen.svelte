@@ -72,6 +72,7 @@
     import SelectInput from '../UI/GUI/SelectInput.svelte'
     import AllowanceChip from './AllowanceChip.svelte'
     import ConversationHistory from './ConversationHistory.svelte'
+    import BuiltinToolsToggle from './BuiltinToolsToggle.svelte'
     import ConversationLimits from './ConversationLimits.svelte'
     import InstructionSources from './InstructionSources.svelte'
     import TaskPresetEditor from './TaskPresetEditor.svelte'
@@ -431,6 +432,7 @@
         {#if historyOpen}
             <ConversationHistory onopen={() => { historyOpen = false; unsavedWhy = null; notice = '' }} />
             <ConversationLimits />
+            <BuiltinToolsToggle />
         {/if}
 
         {#if !saved && utilityConversation.turns.length > 0}
