@@ -276,6 +276,16 @@ describe('T14 the canary end to end', () => {
     })
 })
 
+describe('T19 a token only in the checklist never reaches a source (compatibility guard, passes on the base too)', () => {
+    test('the checklist is a record field, not a turn: no source carries its text', () => {
+        const stored = build('c1', [['user', 'typed turn'], ['assistant', 'a reply']], { checklist: { v: 1, items: [{ text: `item ${CANARY}`, status: 'todo' }] } })
+
+        expect(JSON.stringify(stored)).toContain(CANARY)
+        expect(JSON.stringify(retrievalSources(stored))).not.toContain(CANARY)
+        expect(retrievalSources(stored).length).toBeGreaterThan(0)
+    })
+})
+
 describe('T15 and T16 accepted limitations (diagnostics)', () => {
     test('T15: file text pasted before any file task is a user source', () => {
         const item = build('c1', [['user', `pasted ${CANARY}`], ['assistant', 'noted'], ['user', 'now read my file'], ['assistant', 'done', CTX]])

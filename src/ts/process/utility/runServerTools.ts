@@ -21,6 +21,7 @@ import {
 import { admitTools, SERVER_TOOL_LIMITS } from '../mcp/serverToolText'
 import { workspaceSpawnHash, type WorkspaceStdioSpec } from '../mcp/stdioSpec'
 import type { WorkspaceStdioListing } from '../mcp/workspaceStdio'
+import { CHECKLIST_TOOL } from '../mcp/checklistclient'
 import { READ_SKILL_TOOL, WORKSPACE_TOOLS } from '../mcp/workspaceclient'
 import { buildWorkspaceServerUrl } from '../mcp/workspaceServerUrl'
 import type { ToolLoopState } from '../request/toolLoop'
@@ -422,7 +423,7 @@ async function listInto(workspaceId: string, toolLoop: ToolLoopState, seams: Ser
 
     // Results in reference order, so the caps and the name collisions never depend on which server answered first.
     // A name that an approved script of this run already holds is taken too, so the script wins over a server tool.
-    const taken = new Set<string>([...WORKSPACE_TOOL_NAMES, ...(reservedNames ?? [])])
+    const taken = new Set<string>([...WORKSPACE_TOOL_NAMES, CHECKLIST_TOOL.name, ...(reservedNames ?? [])])
     let overRunCap = 0
     const offer = (ref: OfferedRef, value: unknown[]): void => {
         const admitted = admitTools(value, taken, SERVER_TOOL_LIMITS.perRun - tools.length)

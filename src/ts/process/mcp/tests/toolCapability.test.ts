@@ -70,6 +70,14 @@ describe('TS-5 every listed tool has a class', () => {
         expect(baseCapability('internal:pure', 'other')).toBe('unknown')
     })
 
+    test('T16 the checklist tool is classified free under internal:checklist, and any other name there is unknown', async () => {
+        expect(baseCapability('internal:checklist', 'update_checklist')).toBe('free')
+        expect(classifyCapability('internal:checklist', 'update_checklist', { items: [] })).toBe('free')
+        expect(classifyTool('internal:checklist', 'update_checklist')).toBe('free')
+        expect(baseCapability('internal:checklist', 'other')).toBe('unknown')
+        expect(classifiedInternalUrls()).toContain('internal:checklist')
+    })
+
     test('every tool a real client lists maps to a non-unknown class', async () => {
         const clients = await realClients()
         let listed = 0
@@ -212,7 +220,8 @@ describe('legacy classifyTool equivalence', () => {
             }
         }
         expect(pairs).toBeGreaterThan(60)
-        expect(classifiedInternalUrls().sort()).toEqual(Object.keys(OLD).sort())
+        // internal:checklist is new (no legacy class): it is the only classified URL outside the legacy table.
+        expect(classifiedInternalUrls().sort()).toEqual([...Object.keys(OLD), 'internal:checklist'].sort())
     })
 })
 

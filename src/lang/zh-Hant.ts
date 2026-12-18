@@ -6019,7 +6019,19 @@ export const languageChineseTraditional = {
         "continue": "繼續",
         "errorCapped": "模型的工具呼叫連續失敗 {errors} 次，因此已停止回覆。",
         "builtinTools": "在聊天中使用內建工具",
-        "builtinToolsHelp": "讓模型可以查看時間、計算、擲骰子和換算單位。回覆會一次送達，而不是串流輸出。不適用於 Custom API 或自訂模型。如果你的模型不支援工具，請關閉此項。",
+        "builtinToolsHelp": "讓模型可以維護一份清單，並在沒有工作區的對話中查看時間、計算、擲骰子和換算單位。回覆會一次送達，而不是串流輸出。不適用於 Custom API 或自訂模型。如果你的模型不支援工具，請關閉此項。",
+        "checklist": {
+            "title": "清單",
+            "progress": "已完成 {done}/{total}",
+            "status": {
+                "todo": "待辦",
+                "inProgress": "進行中",
+                "done": "已完成",
+                "skipped": "已略過",
+            },
+            "unreadable": "無法顯示此清單。它是由較新版本的應用程式儲存的。",
+            "more": "另有 {count} 項未顯示",
+        },
         "live": {
             "working": "正在回覆",
             "finished": "回覆已完成",

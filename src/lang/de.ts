@@ -6004,7 +6004,19 @@ export const languageGerman = {
         "continue": "Fortsetzen",
         "errorCapped": "Die Tool-Aufrufe des Modells sind {errors} Mal hintereinander fehlgeschlagen, daher wurde die Antwort gestoppt.",
         builtinTools: "Integrierte Tools im Chat verwenden",
-        builtinToolsHelp: "Ermöglicht dem Modell, die Uhrzeit zu prüfen, zu rechnen, zu würfeln und Einheiten umzurechnen. Antworten kommen auf einmal an, statt gestreamt zu werden. Wird mit der Custom API und mit benutzerdefinierten Modellen nicht verwendet. Schalte dies aus, wenn dein Modell keine Tools unterstützt.",
+        builtinToolsHelp: "Ermöglicht dem Modell, eine Checkliste zu führen und in Unterhaltungen ohne Arbeitsbereich die Uhrzeit zu prüfen, zu rechnen, zu würfeln und Einheiten umzurechnen. Antworten kommen auf einmal an, statt gestreamt zu werden. Wird mit der Custom API und mit benutzerdefinierten Modellen nicht verwendet. Schalte dies aus, wenn dein Modell keine Tools unterstützt.",
+        checklist: {
+            title: "Checkliste",
+            progress: "{done} von {total} erledigt",
+            status: {
+                todo: "Zu erledigen",
+                inProgress: "In Arbeit",
+                done: "Erledigt",
+                skipped: "Übersprungen",
+            },
+            unreadable: "Diese Checkliste kann nicht angezeigt werden. Sie wurde von einer neueren Version der App gespeichert.",
+            more: "{count} weitere nicht angezeigt",
+        },
         "live": {
             "working": "Antwort läuft",
             "finished": "Antwort abgeschlossen",

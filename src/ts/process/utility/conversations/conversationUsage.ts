@@ -53,16 +53,16 @@ export type CapField = {
 }
 
 /** A deep copy of carried members as plain JSON, so no reactive proxy reaches the saved record. */
-function plainCopy(extra: JsonObject | undefined): JsonObject {
+export function plainCopy(extra: JsonObject | undefined): JsonObject {
     return extra === undefined ? {} : JSON.parse(JSON.stringify(extra))
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /** The members of a stored object outside known, or undefined when there are none. Stored values are JSON by construction. */
-function unknownMembers(source: Record<string, unknown>, known: ReadonlySet<string>): JsonObject | undefined {
+export function unknownMembers(source: Record<string, unknown>, known: ReadonlySet<string>): JsonObject | undefined {
     let out: JsonObject | undefined
     for (const key of Object.keys(source)) {
         if (!known.has(key)) {

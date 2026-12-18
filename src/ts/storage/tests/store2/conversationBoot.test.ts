@@ -349,6 +349,27 @@ describe('T4: a token this reader lacks makes the page read-only and keeps the b
     })
 })
 
+describe('T12: the checklist record field through boot and two passes (compatibility guard, passes on the base too)', () => {
+    test('a v1 value with a top-level extra, an item-extra value and version 2 are deep-equal after boot, two passes and a re-boot', async () => {
+        const values: unknown[] = [
+            { v: 1, items: [{ text: 'a', status: 'in_progress' }], future: { deep: [1, { x: 2 }] } },
+            { v: 1, items: [{ text: 'a', status: 'todo', activeForm: 'b' }] },
+            { v: 2, items: [{ text: 'a', status: 'todo' }], more: [1] },
+        ]
+        const list = values.map((checklist, index) => conversation(`K${index}`, [turn(`K${index}1`, 'user', 'q')], { checklist }))
+        const world = await seedWorld(() => null, list)
+        const boot = await bootThroughDispatch(world.memory)
+        const database = opened(boot.result).database
+        expect(plain(listOf(database))).toEqual(plain(list))
+        await pass(database, world.memory)
+        ;(database as unknown as Obj).utilityConversations = plain(listOf(database))
+        await pass(database, world.memory)
+        resetPage()
+        const reboot = await bootThroughDispatch(world.memory)
+        expect(plain(listOf(opened(reboot.result).database))).toEqual(plain(list))
+    })
+})
+
 describe('T40: extras of a newer writer through boot and two passes', () => {
     test('record, turn and step extras are deep-equal; page, entry and chunk top-level extras are gone', async () => {
         const rich = [conversation('A', [

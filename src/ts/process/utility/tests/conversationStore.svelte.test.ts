@@ -16,7 +16,7 @@ import {
     appendUserTurn, conversationBytes, continueCapped, createConversation, deleteAllConversations, deleteConversation, deleteOldest, deletionCandidates,
     entryGuardTripped, getSavedConversation, isConversationTombstoned, newConversationRecord, pagesFit, placeholderConversations, readableConversations,
     resetConversationWriter, saveUnsavedWhole, scrubStoredError, setConversationHooks, setConversationWriterParams, settleAssistantTurn, storedAssistantTurn,
-    storedStep, totalSavedBytes, writeRecordField,
+    storedStep, totalSavedBytes, writeChecklist, writeRecordField,
 } from '../conversations/conversationStore'
 import * as conversationStoreExports from '../conversations/conversationStore'
 import { classifyTurns, fileContextBoundary } from '../conversations/memoryEligibility'
@@ -421,6 +421,108 @@ describe('stored steps (redacted step summary)', () => {
     })
 })
 
+describe('writeChecklist (T22) and the checklist field through the other mutations (T11)', () => {
+    /** A conversation whose stored checklist is a value this build never writes (a newer build's, or damaged). */
+    const withChecklist = (id: string, checklist: unknown, turns: Turn[] = []): Conversation => ({
+        id, record: { ...newConversationRecord({ workspaceId: null, preset: null, firstText: id, at: 1 }), updatedAt: 10, checklist } as Conversation['record'], turns,
+    })
+    const stored = (id = 'c1') => (getSavedConversation(id)!.record as { checklist?: unknown }).checklist
+    const ITEMS = [{ text: 'a', status: 'in_progress' as const }, { text: 'b', status: 'todo' as const }]
+
+    test('absent: a first write stores {v:1, items} (producer path: createConversation then writeChecklist)', () => {
+        expect(createConversation(conversation('c1', [turn('u1', 'user', 'hi')])).ok).toBe(true)
+        const turnsBefore = getSavedConversation('c1')!.turns
+        const written = writeChecklist('c1', ITEMS)
+        expect(written).toEqual({ ok: true, value: { v: 1, items: ITEMS } })
+        expect(stored()).toEqual({ v: 1, items: ITEMS })
+        expect(getSavedConversation('c1')!.turns).toBe(turnsBefore)
+        expect(saveNow).not.toHaveBeenCalled()
+    })
+
+    test('copy-on-write: a new list and a new record, the previous items array is untouched', () => {
+        createConversation(conversation('c1'))
+        writeChecklist('c1', ITEMS)
+        const listBefore = db().utilityConversations
+        const recordBefore = getSavedConversation('c1')!.record
+        const itemsBefore = (stored() as { items: unknown[] }).items
+        writeChecklist('c1', [{ text: 'z', status: 'done' }])
+        expect(db().utilityConversations).not.toBe(listBefore)
+        expect(getSavedConversation('c1')!.record).not.toBe(recordBefore)
+        expect(itemsBefore).toEqual(ITEMS)
+        expect((stored() as { items: unknown[] }).items).not.toBe(itemsBefore)
+    })
+
+    test('the stored items are copies, not the caller\'s objects', () => {
+        createConversation(conversation('c1'))
+        const given = [{ text: 'a', status: 'todo' as const }]
+        writeChecklist('c1', given)
+        expect((stored() as { items: unknown[] }).items[0]).not.toBe(given[0])
+    })
+
+    test('clear stores {v:1, items:[]} and keeps the top-level extras', () => {
+        seed(withChecklist('c1', { v: 1, items: [{ text: 'a', status: 'todo' }], future: { k: 1 } }))
+        expect(writeChecklist('c1', []).ok).toBe(true)
+        expect(stored()).toEqual({ future: { k: 1 }, v: 1, items: [] })
+    })
+
+    test('a readable value is written with its top-level extras kept', () => {
+        seed(withChecklist('c1', { v: 1, items: [], note: 'x' }))
+        expect(writeChecklist('c1', ITEMS).ok).toBe(true)
+        expect(stored()).toEqual({ note: 'x', v: 1, items: ITEMS })
+    })
+
+    test.each([
+        ['version 2', { v: 2, items: [{ text: 'a', status: 'todo' }] }],
+        ['an item member outside text and status', { v: 1, items: [{ text: 'a', status: 'todo', activeForm: 'b' }] }],
+        ['an unknown status', { v: 1, items: [{ text: 'a', status: 'blocked' }] }],
+        ['garbage', 'garbage'],
+    ])('an unreadable stored value (%s) is refused and nothing is assigned', (_name, value) => {
+        seed(withChecklist('c1', value, [turn('u1', 'user', 'hi')]))
+        const list = db().utilityConversations
+        const before = canonicalJson(getSavedConversation('c1')!)
+        expect(writeChecklist('c1', ITEMS)).toEqual({ ok: false, reason: 'unreadable' })
+        expect(db().utilityConversations).toBe(list)
+        expect(canonicalJson(getSavedConversation('c1')!)).toBe(before)
+    })
+
+    test('absent id, tombstoned id and an id held only by a placeholder are absent and change nothing', () => {
+        seed(placeholder('p'), conversation('c1'))
+        const list = db().utilityConversations
+        expect(writeChecklist('missing', ITEMS)).toEqual({ ok: false, reason: 'absent' })
+        expect(writeChecklist('p', ITEMS)).toEqual({ ok: false, reason: 'absent' })
+        expect(db().utilityConversations).toBe(list)
+        expect(db().utilityConversations![0]).toEqual(placeholder('p'))
+        deleteConversation('c1')
+        expect(writeChecklist('c1', ITEMS)).toEqual({ ok: false, reason: 'absent' })
+        expect(isConversationTombstoned('c1')).toBe(true)
+    })
+
+    test('a readable conversation that shares its id with a placeholder is the one written', () => {
+        seed(placeholder('X'), conversation('X'))
+        expect(writeChecklist('X', ITEMS).ok).toBe(true)
+        expect(db().utilityConversations![0]).toEqual(placeholder('X'))
+        expect((readableConversations()[0].record as { checklist?: unknown }).checklist).toEqual({ v: 1, items: ITEMS })
+    })
+
+    test('T11 guard: every other mutation keeps the checklist field (including unreadable and extras)', () => {
+        const value = { v: 1, items: [{ text: 'a', status: 'todo' }], extra: 1 }
+        seed(withChecklist('c1', value, [turn('u0', 'user', 'a'), turn('a1', 'assistant', 'b', { state: 'failed', capped: 'rounds' })]))
+        const steps: Array<[string, () => unknown]> = [
+            ['appendUserTurn', () => appendUserTurn('c1', turn('u2', 'user', 'c'), null)],
+            ['settleAssistantTurn', () => settleAssistantTurn('c1', turn('a3', 'assistant', 'd', { state: 'failed', capped: 'rounds' }), 0)],
+            ['usage', () => writeRecordField('c1', { key: 'usage', value: { byModel: [] } })],
+            ['lastPrompt', () => writeRecordField('c1', { key: 'lastPrompt', value: { tokens: 3 } })],
+            ['cap', () => writeRecordField('c1', { key: 'cap', value: { tokens: 1 } })],
+            ['compaction', () => writeRecordField('c1', { key: 'compaction', value: { summary: 's', through: 'u0', createdAt: 1, modelKey: 'm' } })],
+            ['continueCapped', () => continueCapped('c1', 'u2', 'a3', turn('u2b', 'user', 'c'))],
+        ]
+        for (const [name, run] of steps) {
+            expect(run(), name).toMatchObject({ ok: true })
+            expect(stored(), name).toEqual(value)
+        }
+    })
+})
+
 describe('M1: file-context marks through the writers (memory eligibility)', () => {
     const CTX = { fileCtx: 'ctx' }
     const hybridConversation = (turns: Turn[]): Conversation => ({
@@ -472,6 +574,7 @@ describe('M1: file-context marks through the writers (memory eligibility)', () =
             ['appendUserTurn', () => appendUserTurn('c1', turn('u4', 'user', 'e', CTX), null)],
             ['settleAssistantTurn', () => settleAssistantTurn('c1', turn('a5', 'assistant', 'f', { ...CTX, state: 'failed', capped: 'rounds' }), 0)],
             ['writeRecordField', () => writeRecordField('c1', { key: 'usage', value: { byModel: [] } })],
+            ['writeChecklist', () => writeChecklist('c1', [{ text: 'step', status: 'todo' }])],
             ['writeRecordField compaction', () => writeRecordField('c1', { key: 'compaction', value: { summary: 's', through: 'u0', createdAt: 1, modelKey: 'm' } })],
             ['continueCapped', () => continueCapped('c1', 'u4', 'a5', turn('u4b', 'user', 'e', CTX))],
         ]
@@ -493,7 +596,7 @@ describe('M1: file-context marks through the writers (memory eligibility)', () =
             'deleteConversation', 'deleteOldest', 'deletionCandidates', 'entryGuardTripped', 'getSavedConversation', 'isConversationTombstoned',
             'newConversationRecord', 'pagesFit', 'placeholderConversations', 'readableConversations', 'recordPresetOf', 'resetConversationWriter',
             'saveUnsavedWhole', 'scrubStoredError', 'setConversationHooks', 'setConversationWriterParams', 'settleAssistantTurn',
-            'storedAssistantTurn', 'storedStep', 'titleOf', 'totalSavedBytes', 'writeRecordField',
+            'storedAssistantTurn', 'storedStep', 'titleOf', 'totalSavedBytes', 'writeChecklist', 'writeRecordField',
         ])
     })
 })

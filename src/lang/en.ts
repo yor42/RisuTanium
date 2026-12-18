@@ -6143,7 +6143,19 @@ export const languageEnglish = {
         continue: "Continue",
         errorCapped: "The model's tool calls failed {errors} times in a row, so the reply was stopped.",
         builtinTools: "Use built-in tools in chat",
-        builtinToolsHelp: "Lets the model check the time, calculate, roll dice and convert units. Replies arrive all at once instead of streaming. Not used with the Custom API or custom models. Turn this off if your model doesn't support tools.",
+        builtinToolsHelp: "Lets the model keep a checklist and, in conversations without a workspace, check the time, calculate, roll dice and convert units. Replies arrive all at once instead of streaming. Not used with the Custom API or custom models. Turn this off if your model doesn't support tools.",
+        checklist: {
+            title: "Checklist",
+            progress: "{done} of {total} done",
+            status: {
+                todo: "To do",
+                inProgress: "In progress",
+                done: "Done",
+                skipped: "Skipped",
+            },
+            unreadable: "Can't show this checklist. It was saved by a newer version of the app.",
+            more: "{count} more not shown",
+        },
         live: {
             working: "Reply in progress",
             finished: "Reply finished",

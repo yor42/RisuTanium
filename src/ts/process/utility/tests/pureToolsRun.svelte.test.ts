@@ -348,6 +348,7 @@ function held(call: FetchCall): Promise<unknown> {
 
 const toolUseWith = (id: string, name: string, input: unknown) => ({ type: 'tool_use', id, name, input })
 const PURE_NAMES = ['current_time', 'calculate', 'roll_dice', 'convert_units']
+const OFFERED_NAMES = [...PURE_NAMES, 'update_checklist']
 
 /** The `tool_result` texts of the last message of `globalFetch` call number `n`. */
 const resultTexts = (n: number): string[] => resultsOf(n).map((block) => block.content[0].text)
@@ -365,7 +366,7 @@ describe('a workspace-free Hybrid or Utility run on an Anthropic model offers an
 
         await sendUtility()
 
-        expect((h.fetches[0].body.tools as Array<{ name: string }>).map((tool) => tool.name)).toEqual(PURE_NAMES)
+        expect((h.fetches[0].body.tools as Array<{ name: string }>).map((tool) => tool.name)).toEqual(OFFERED_NAMES)
         expect(h.fetches[0].body.stream).toBeFalsy()
         expect(h.fetches).toHaveLength(2)
         expect(resultTexts(1)).toEqual(['4'])
@@ -426,7 +427,7 @@ describe('a workspace-free Hybrid or Utility run on an Anthropic model offers an
         await utility.continueUtility('preset1')
 
         expect(h.fetches.length).toBe(before + 1)
-        expect((h.fetches[before].body.tools as Array<{ name: string }>).map((tool) => tool.name)).toEqual(PURE_NAMES)
+        expect((h.fetches[before].body.tools as Array<{ name: string }>).map((tool) => tool.name)).toEqual(OFFERED_NAMES)
         expect(lastTurn().state).toBe('done')
     })
 
@@ -441,6 +442,106 @@ describe('a workspace-free Hybrid or Utility run on an Anthropic model offers an
         expect(lastTurn().state).toBe('done')
         expect(utility.utilityConversation.steps).toMatchObject([{ name, outcome: 'error' }])
         expect(resultTexts(1)[0]).toMatch(/^Error: /)
+    })
+
+    test.each(['utility', 'hybrid'] as const)('T3 %s: an update_checklist call runs without a prompt, echoes the list, shows one ran step and stores {v:1, items} on the record', async (mode) => {
+        install([], [])
+        utility.utilityConversation.mode = mode
+        h.script.push(
+            reply(toolUseWith('toolu_1', 'update_checklist', { items: [{ text: 'Read', status: 'in_progress' }, { text: 'Write', status: 'todo' }] })),
+            reply(text('done')),
+        )
+
+        await sendUtility()
+
+        expect(resultTexts(1)).toEqual(['Checklist updated (2 items):\n1. [in_progress] Read\n2. [todo] Write'])
+        expect(h.prompts).toEqual([])
+        expect(lastTurn().state).toBe('done')
+        expect(utility.utilityConversation.steps).toMatchObject([{ name: 'update_checklist', outcome: 'ran' }])
+        const store = await import('../conversations/conversationStore')
+        const record = store.getSavedConversation(utility.utilityConversation.conversationId)!.record as { checklist?: unknown }
+        expect(record.checklist).toEqual({ v: 1, items: [{ text: 'Read', status: 'in_progress' }, { text: 'Write', status: 'todo' }] })
+        expect(utility.utilityConversation.checklist.items).toHaveLength(2)
+    })
+
+    test('T4 each invalid update comes back as its error text, the record and the mirror stay unchanged, and the step is an error', async () => {
+        install([], [])
+        const twentyOne = Array.from({ length: 21 }, (_, i) => ({ text: `t${i}`, status: 'todo' }))
+        const cases: Array<[unknown, string]> = [
+            [{ items: twentyOne }, 'Error: a checklist holds at most 20 items; this call has 21.'],
+            [{ items: [{ text: '\u{1F600}'.repeat(201), status: 'todo' }] }, 'Error: item 1 is longer than 200 characters.'],
+            [{ items: [{ text: '  ', status: 'todo' }] }, 'Error: item 1 has no text.'],
+            [{ items: [{ text: 'a', status: 'blocked' }] }, 'Error: item 1 needs "text" (a string) and "status" (todo, in_progress, done or skipped).'],
+            [{ items: [{ text: 'a', status: 'in_progress' }, { text: 'b', status: 'in_progress' }] }, 'Error: at most one item can be in_progress; this call has 2.'],
+            [{ items: [{ text: 'a\u0007', status: 'todo' }] }, 'Error: item 1 contains control or invalid characters.'],
+            [{ items: [{ text: 'a\uD800', status: 'todo' }] }, 'Error: item 1 contains control or invalid characters.'],
+            [[], 'Error: update_checklist needs {"items": [...]}, the whole list each time.'],
+        ]
+        // A valid call between the invalid ones keeps the run under the five-errors cap.
+        const keep = () => reply(toolUseWith('toolu_k', 'update_checklist', { items: [{ text: 'kept', status: 'todo' }] }))
+        h.script.push(keep())
+        for (const [index, [input]] of cases.entries()) {
+            h.script.push(reply(toolUseWith(`toolu_${index + 1}`, 'update_checklist', input)), keep())
+        }
+        h.script.push(reply(text('done')))
+
+        await sendUtility()
+
+        for (const [index, [, expected]] of cases.entries()) {
+            expect(resultTexts(2 + 2 * index), expected).toEqual([expected])
+        }
+        expect(utility.utilityConversation.checklist.items).toEqual([{ text: 'kept', status: 'todo' }])
+        const store = await import('../conversations/conversationStore')
+        expect((store.getSavedConversation(utility.utilityConversation.conversationId)!.record as { checklist?: unknown }).checklist).toEqual({ v: 1, items: [{ text: 'kept', status: 'todo' }] })
+    })
+
+    test('T4 five invalid updates in a row cap the turn as errors', async () => {
+        install([], [])
+        const bad = () => reply(toolUseWith('toolu_b', 'update_checklist', { items: 'x' }))
+        h.script.push(bad(), bad(), bad(), bad(), bad(), reply(text('never sent')))
+
+        await sendUtility()
+
+        expect(lastTurn().capped).toBe('errors')
+    })
+
+    test('T5a a stored value this build cannot read: the tool is not offered, a forced call gets the unadvertised text, and the record is unchanged', async () => {
+        install([], [])
+        const store = await import('../conversations/conversationStore')
+        const { canonicalJson } = await import('../../../storage/store2/format/canonicalJson')
+        const values: unknown[] = [
+            { v: 2, items: [{ text: 'a', status: 'todo' }] },
+            { v: 1, items: [{ text: 'a', status: 'todo', activeForm: 'b' }] },
+            { v: 1, items: [{ text: 'a', status: 'blocked' }] },
+        ]
+        for (const [index, value] of values.entries()) {
+            const id = `unreadable-${index}`
+            store.createConversation({ id, record: { ...store.newConversationRecord({ workspaceId: null, preset: null, firstText: id, at: 1 }), checklist: value } as never, turns: [{ id: 't1', role: 'user', content: 'a', at: 1 }, { id: 't2', role: 'assistant', content: 'b', at: 2, state: 'done' }] })
+            expect(await utility.openUtilityConversation(id, async () => true)).toBe('opened')
+            const before = canonicalJson(store.getSavedConversation(id)!.record.checklist as never)
+            h.fetches.length = 0
+            h.script.push(reply(toolUseWith('toolu_1', 'update_checklist', { items: [{ text: 'x', status: 'todo' }] })), reply(text('done')))
+
+            await sendUtility()
+
+            expect((h.fetches[0].body.tools as Array<{ name: string }>).map((tool) => tool.name)).toEqual(PURE_NAMES)
+            expect(resultTexts(1)).toEqual(['Tool update_checklist is not available.'])
+            expect(canonicalJson(store.getSavedConversation(id)!.record.checklist as never)).toBe(before)
+        }
+    })
+
+    test('T2 the checklist is absent when the built-in tools switch is off', async () => {
+        install([], [])
+        const pref = await import('../builtinToolsPref.svelte')
+        pref.setBuiltinToolsEnabled(false)
+        try {
+            h.script.push(reply(text('done')))
+            await sendUtility()
+            expect(h.fetches[0].body.tools).toBeUndefined()
+        }
+        finally {
+            pref.setBuiltinToolsEnabled(true)
+        }
     })
 
     test('guard: a name the run did not advertise is still refused beside the pure tools', async () => {

@@ -103,6 +103,7 @@ describe('the script listing of a send', () => {
 
         expect(sent().tools.map((tool) => [tool.name, tool.mcpURL])).toEqual([
             ...WORKSPACE_TOOLS.map((tool) => [tool.name, 'internal:workspace']),
+            ['update_checklist', 'internal:checklist'],
             ['add_two', 'internal:script'],
             ['srv_tool', SERVER_URL],
         ])
@@ -128,6 +129,6 @@ describe('the script listing of a send', () => {
         await sendUtility('p1', 'go')
 
         expect(h.scripts).not.toHaveBeenCalled()
-        expect(sent().tools.map((tool) => tool.name)).toEqual(['current_time', 'calculate', 'roll_dice', 'convert_units'])
+        expect(sent().tools.map((tool) => tool.name)).toEqual(['current_time', 'calculate', 'roll_dice', 'convert_units', 'update_checklist'])
     })
 })

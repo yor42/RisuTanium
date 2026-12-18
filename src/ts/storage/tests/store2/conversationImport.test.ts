@@ -336,6 +336,23 @@ for (const arm of ['whole', 'stream'] as const) describe(`utility conversations 
         expect(stored.utilityHistoryLimits).toEqual(PAGE_LIMITS)
     })
 
+    test('T12 R guard (passes on the base too): an import leaves every checklist value of the page unchanged: v1 with a top-level extra, an item-extra value and version 2', async () => {
+        const page = await openPage()
+        const checklists: unknown[] = [
+            { v: 1, items: [{ text: 'a', status: 'done' }], future: { n: [1] } },
+            { v: 1, items: [{ text: 'a', status: 'todo', activeForm: 'b' }] },
+            { v: 2, items: [{ text: 'a', status: 'todo' }] },
+        ]
+        const held = checklists.map((checklist, index) => ({ ...conv(`page-C${index}`), record: { ...(conv('x').record as Entry), checklist } }))
+        await pageHolds(page, { utilityConversations: held })
+
+        await loadBin(await binWith(page, { utilityConversations: fileConversationsList() }))
+
+        const { stored } = await currentTree(page)
+        expect((stored.utilityConversations as Array<{ record: Entry }>).map((item) => item.record.checklist)).toEqual(checklists)
+        expect(stored.utilityConversations).toEqual(held)
+    })
+
     test('T40 R: an import of an unrelated file leaves the record, turn and limit extras unchanged', async () => {
         const page = await openPage()
         await pageHolds(page, { utilityConversations: pageConversationsList(), utilityHistoryLimits: PAGE_LIMITS })

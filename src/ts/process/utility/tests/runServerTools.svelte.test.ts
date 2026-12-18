@@ -569,6 +569,17 @@ describe('T26 caps and collisions in reference order', () => {
         expect(textOf(listing, 'skippedTools:srv-b')).toBe('Skipped 1 tool from Beta: invalid or duplicate name.')
     })
 
+    test('T15 a server tool named update_checklist is skipped, counted once, and the other tools are offered', async () => {
+        add('srv-a', 'Alpha', `${ORIGIN_A}/mcp`)
+        enable('w', 'srv-a')
+        rig.handlers.set(ORIGIN_A, server([tool('update_checklist'), tool('y')]))
+
+        const listing = await list()
+
+        expect(listing.tools.map((offered) => offered.name)).toEqual(['y'])
+        expect(textOf(listing, 'skippedTools:srv-a')).toBe('Skipped 1 tool from Alpha: invalid or duplicate name.')
+    })
+
     test('a name that an approved script of the run holds is skipped, counted once, and the other tools are offered', async () => {
         add('srv-a', 'Alpha', `${ORIGIN_A}/mcp`)
         enable('w', 'srv-a')

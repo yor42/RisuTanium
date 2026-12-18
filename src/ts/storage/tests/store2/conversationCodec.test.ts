@@ -35,6 +35,18 @@ describe('T2: round trip, carried extras, writer-owned fields', () => {
         expect(plain(assembled(tree))).toEqual(plain(db.utilityConversations))
     })
 
+    test.each([
+        ['v1 with a top-level extra', { v: 1, items: [{ text: 'a', status: 'done' }], future: { k: [1, { z: 2 }] } }],
+        ['an item member outside text and status', { v: 1, items: [{ text: 'a', status: 'todo', activeForm: 'b' }] }],
+        ['version 2', { v: 2, items: [{ text: 'a', status: 'todo' }], more: true }],
+        ['garbage', 'garbage'],
+    ])('T12 guard (passes on the base too): a checklist record field travels byte for byte, a value this build cannot read included (%s)', (_name, checklist) => {
+        const db = dbWith([conversation('c1', turns, { checklist })])
+        const read = assembled(encodeWith(db))
+        expect((read[0].record as Obj).checklist).toEqual(checklist)
+        expect(plain(read)).toEqual(plain(db.utilityConversations))
+    })
+
     test('the file-context mark of either role round-trips, known and unknown values alike (guard: extras travel)', () => {
         const marked = [
             turn('t1', 'user', 'a', { fileCtx: 'task' }),

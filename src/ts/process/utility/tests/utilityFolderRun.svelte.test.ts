@@ -116,7 +116,7 @@ describe('F12b the folder tools need device consent and a present root', () => {
 
         await sendUtility('p1', 'go')
 
-        expect(toolNames()).toEqual(WORKSPACE_TOOLS.map((tool) => tool.name))
+        expect(toolNames()).toEqual([...WORKSPACE_TOOLS.map((tool) => tool.name), 'update_checklist'])
         expect(sent().toolLoop?.folder).toBeUndefined()
         expect(fw.calls).toEqual([])
         expect(h.toast).not.toHaveBeenCalled()
@@ -155,7 +155,7 @@ describe('F12b the folder tools need device consent and a present root', () => {
 
         await sendUtility('p1', 'go')
 
-        expect(toolNames()).toEqual([...WORKSPACE_TOOLS.map((tool) => tool.name), ...FOLDER_NAMES])
+        expect(toolNames()).toEqual([...WORKSPACE_TOOLS.map((tool) => tool.name), ...FOLDER_NAMES, 'update_checklist'])
         expect(folderTools()).toEqual(['folder_list', 'folder_read', 'folder_search', 'folder_write', 'folder_edit', 'folder_move', 'folder_delete'])
         expect(sent().toolLoop?.folder).toEqual({ workspaceId: 'w1', canon: CANON })
         expect(checkRoots()).toHaveLength(1)

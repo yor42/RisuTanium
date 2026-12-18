@@ -168,6 +168,11 @@ async function createMCPClient(mcp:string):Promise<MCPClientInstance | undefined
                 client = new PureClient();
                 break;
             }
+            case 'internal:checklist':{
+                const { ChecklistClient } = await import('./checklistclient');
+                client = new ChecklistClient();
+                break;
+            }
             default:
                 throw new Error(`Unknown internal MCP: ${mcp}`);
         }

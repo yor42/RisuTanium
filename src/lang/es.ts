@@ -5986,7 +5986,19 @@ export const languageSpanish = {
         continue: "Continuar",
         errorCapped: "Las llamadas a herramientas del modelo fallaron {errors} veces seguidas, por lo que se detuvo la respuesta.",
         builtinTools: "Usar herramientas integradas en el chat",
-        builtinToolsHelp: "Permite que el modelo consulte la hora, calcule, tire dados y convierta unidades. Las respuestas llegan de una sola vez en lugar de mostrarse en streaming. No se usa con la Custom API ni con modelos personalizados. Desactívalo si tu modelo no admite herramientas.",
+        builtinToolsHelp: "Permite que el modelo mantenga una lista de tareas y, en conversaciones sin espacio de trabajo, consulte la hora, calcule, tire dados y convierta unidades. Las respuestas llegan de una sola vez en lugar de mostrarse en streaming. No se usa con la Custom API ni con modelos personalizados. Desactívalo si tu modelo no admite herramientas.",
+        checklist: {
+            title: "Lista de tareas",
+            progress: "{done} de {total} completadas",
+            status: {
+                todo: "Pendiente",
+                inProgress: "En curso",
+                done: "Hecha",
+                skipped: "Omitida",
+            },
+            unreadable: "No se puede mostrar esta lista de tareas. Fue guardada por una versión más reciente de la app.",
+            more: "{count} más sin mostrar",
+        },
         live: {
             working: "Respuesta en curso",
             finished: "Respuesta finalizada",

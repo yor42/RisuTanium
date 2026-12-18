@@ -52,10 +52,11 @@ export const SCRIPTS_BYTES_MAX = 24 * 1024
 
 export const SCRIPT_HASH_TAG = 'risu-script/1'
 
-/** The names of the built-in workspace tools, the skill reader and the linked-folder tools. A script may not take one. */
+/** The names of the built-in workspace tools, the skill reader, the linked-folder tools and the checklist tool. A script may not take one. */
 export const BUILT_IN_TOOL_NAMES: ReadonlySet<string> = new Set([
     'list_files', 'read_file', 'search_files', 'write_file', 'edit_file', 'delete_file', 'move_file', 'read_skill',
     'folder_list', 'folder_read', 'folder_search', 'folder_write', 'folder_edit', 'folder_move', 'folder_delete',
+    'update_checklist',
 ])
 
 export type ScriptParamType = 'string' | 'number' | 'integer' | 'boolean'

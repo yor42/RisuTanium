@@ -126,6 +126,7 @@ describe('T31 order of the listing in a send', () => {
         expect(sent().formated[0].content).toContain('AGENTS.md (AGENTS.md):\nBe brief.')
         expect(sent().tools.map((tool) => [tool.name, tool.mcpURL])).toEqual([
             ...WORKSPACE_TOOLS.map((tool) => [tool.name, 'internal:workspace']),
+            ['update_checklist', 'internal:checklist'],
             ['srv_tool', SERVER_URL],
         ])
         expect(sent().toolLoop?.advertised?.has(advertisedToolKey('srv_tool', SERVER_URL))).toBe(true)
@@ -147,7 +148,7 @@ describe('T31 order of the listing in a send', () => {
         await sendUtility('p1', 'go')
 
         expect(h.listing).not.toHaveBeenCalled()
-        expect(sent().tools.map((tool) => tool.name)).toEqual(['current_time', 'calculate', 'roll_dice', 'convert_units'])
+        expect(sent().tools.map((tool) => tool.name)).toEqual(['current_time', 'calculate', 'roll_dice', 'convert_units', 'update_checklist'])
     })
 })
 
@@ -173,7 +174,7 @@ describe('T32 Hybrid is the same send', () => {
         await sendUtility('p1', 'go')
 
         expect(h.listing).not.toHaveBeenCalled()
-        expect(sent().tools.map((tool) => tool.name)).toEqual(['current_time', 'calculate', 'roll_dice', 'convert_units'])
+        expect(sent().tools.map((tool) => tool.name)).toEqual(['current_time', 'calculate', 'roll_dice', 'convert_units', 'update_checklist'])
     })
 })
 
