@@ -245,6 +245,8 @@ No option carries a "(Recommended)" tag: each question is the maintainer's to ru
 
 **Q5 (MC-13206 and #2235).** "MC-13206 holds writers that depend on the resolution of #2235 (or similar data-integrity issues). #2235 is merged; its limits L1-L4 and N1 remain (other Utility forms register no drafts; a tool call or approval already handed off still completes after a park; a held compaction can be lost on Reload; the .bin rescue leaves out Utility/Hybrid conversations). Does #2235 count as resolved for MC-13206, so a Node runner design may plan an additional writer?" Options: "Resolved enough": runner designs may plan a writer, naming L1-L4 as known limits; "Not until L4 is fixed": a writer waits for an .rtb-shaped or other rescue that holds Utility/Hybrid turns; "Not until L1-L4 are all fixed".
 
+
+**Rulings (maintainer, AskUserQuestion, 2026-12-18; `Agents/mc/n5rulings.md`).** The maintainer answered the wording and options recorded there, which differ from the requests above. Q1 MC-13330: keep Utility and Hybrid hidden on Node-hosted pages until a runner exists (MC-3370 stands). Q2 MC-13331: a headless Chromium on the server host counts as a page. Q3 MC-13332: keys only from the enrolled page's own saved settings. Q4 MC-13333: Pi 4 class later, skip now. Q5 MC-13334: #2235 resolved for investigation, re-checked against L1-L4 and N1 at any second store2 writer's own Gate 1.
 ---
 ## 9. What this investigation did not establish
 

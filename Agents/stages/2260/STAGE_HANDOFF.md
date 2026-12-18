@@ -23,3 +23,7 @@
 ## Next stage instructions
 
 Follow section 7's order: maintainer rulings first (lane A asks or hands them to the maintainer); N5-a (claim when several runners reach one Node tree) and N5-b (fast-forward check) can start in parallel; N5-c (H5) is independent; N5-d (headless spike) waits for Q1 and Q2; no runner implementation before Q5. Probes stay on this PC, synthetic data, scratch ports, no RisuAI or Realm services.
+
+## Rulings recorded (2026-12-18)
+
+Q1-Q5 were answered by the maintainer; see MC-13330..MC-13334 in `Agents/mc/n5rulings.md`. Consequences for the next stage: MC-3370 stands, so N5-d (headless spike) is an investigation, not an exposure of Utility and Hybrid to browser users; a headless Chromium is a page under MC-9732; keys only from the enrolled page's saved settings; Pi measurement waits for a runner design; #2235 is resolved for investigation only, and any actual second store2 writer is re-checked against L1-L4 and N1 at its own Gate 1. The "Not asked in this session" line above is superseded by this section.

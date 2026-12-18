@@ -1,6 +1,7 @@
 //! The opt-in Quick Chat global shortcut: one process-wide chord, registered only from here, that brings the
-//! main window forward. The page can ask for a chord through four commands, but it can neither attach code to
-//! it nor read a press: the handler is fixed and carries no payload.
+//! main window forward and then tells the page with a unit event. The page can ask for a chord through four
+//! commands, but it can neither attach code to it nor read anything from a press: the handler is fixed and the
+//! event carries no payload.
 //!
 //! The commands and `ShortcutError` exist on every target and answer `unavailable` off desktop. Everything that
 //! names a plugin type lives in `imp`, which is built on desktop targets only (the crate is a desktop-only
@@ -8,6 +9,10 @@
 
 use serde::Serialize;
 use tauri::{AppHandle, Runtime};
+
+/// The unit event the page listens for after a chord press. The page's `QUICK_CHAT_EVENT` spells the same name.
+#[cfg_attr(not(desktop), allow(dead_code))]
+pub(crate) const QUICK_CHAT_EVENT: &str = "risu-quick-chat";
 
 /// What a command reports. `refused` carries a machine-readable `reason`; the page owns the user-facing text.
 #[cfg_attr(not(desktop), allow(dead_code))]
@@ -118,10 +123,10 @@ mod imp {
     use std::str::FromStr;
     use std::sync::{Mutex, MutexGuard, TryLockError};
 
-    use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
+    use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow};
     use tauri_plugin_global_shortcut::{Code, GlobalShortcut, Modifiers, Shortcut, ShortcutState};
 
-    use super::ShortcutError;
+    use super::{ShortcutError, QUICK_CHAT_EVENT};
 
     /// An accelerator longer than this is refused before parsing.
     const MAX_ACCELERATOR_BYTES: usize = 64;
@@ -352,7 +357,11 @@ mod imp {
             self.0
                 .on_shortcut(*shortcut, |app, _, event| {
                     if should_reveal(event.state) {
-                        reveal_main_window(app);
+                        on_press(app.get_webview_window("main").as_ref(), || {
+                            if let Err(error) = app.emit(QUICK_CHAT_EVENT, ()) {
+                                eprintln!("the quick chat event was not delivered: {}", error);
+                            }
+                        });
                     }
                 })
                 .map_err(|e| e.to_string())
@@ -429,6 +438,13 @@ mod imp {
         }
     }
 
+    /// A chord press: reveal first, so the window is up before the page reacts, then notify once. The
+    /// single-instance path calls `reveal_main_window` alone and never notifies.
+    pub(super) fn on_press(window: Option<&impl Revealable>, notify: impl FnOnce()) {
+        reveal(window);
+        notify();
+    }
+
     pub(super) fn reveal_main_window<R: Runtime>(app: &AppHandle<R>) {
         reveal(app.get_webview_window("main").as_ref());
     }
@@ -469,8 +485,8 @@ mod tests {
     use tauri_plugin_global_shortcut::{ShortcutState, Shortcut};
 
     use super::imp::{
-        apply_clear, apply_set, canonical, parse_accelerator, release, reveal, set_via, should_reveal, Backend,
-        Revealable, Slot,
+        apply_clear, apply_set, canonical, on_press, parse_accelerator, release, reveal, set_via, should_reveal,
+        Backend, Revealable, Slot,
     };
     use super::*;
 
@@ -727,6 +743,17 @@ mod tests {
             assert_eq!(*window.log.borrow(), vec!["unminimize", "show", "focus"], "after {} failed", failing);
         }
         reveal(None::<&FakeWindow>);
+    }
+
+    #[test]
+    fn rw11_a_press_reveals_then_notifies_once_and_a_missing_window_still_notifies() {
+        let window = FakeWindow::default();
+        on_press(Some(&window), || window.log.borrow_mut().push("notify"));
+        assert_eq!(*window.log.borrow(), vec!["unminimize", "show", "focus", "notify"]);
+        let notified = Cell::new(0);
+        on_press(None::<&FakeWindow>, || notified.set(notified.get() + 1));
+        assert_eq!(notified.get(), 1);
+        assert_eq!(QUICK_CHAT_EVENT, "risu-quick-chat");
     }
 
     #[test]

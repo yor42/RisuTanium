@@ -6,7 +6,10 @@
  * Reads the real capability files and the schema the build writes. Tests titled `guard:` pass with or without
  * the split and pin behaviour that must be preserved.
  */
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, test, expect } from 'vitest'
+import { QUICK_CHAT_EVENT } from './quickChat/compactNative'
 import androidBoundary from '../../src-tauri/tests/fixtures/android-boundary.json'
 import tauriConf from '../../src-tauri/tauri.conf.json'
 
@@ -228,6 +231,33 @@ describe('capability files', () => {
         const ids = capabilities.flatMap((capability) => capability.permissions.map(idOf))
         expect(ids.length).toBeGreaterThan(0)
         expect(ids.filter((id) => id.startsWith('global-shortcut:'))).toEqual([])
+    })
+
+    test('G1: the window keeps its minimum width and has no minimum height, so the compact view can be short', () => {
+        const main = (tauriConf as { app: { windows: { label?: string, minWidth?: number, minHeight?: number }[] } }).app.windows[0]
+        expect(main.minWidth).toBe(300)
+        expect('minHeight' in main).toBe(false)
+    })
+
+    test('guard: no capability grants the window setters the compact view uses, so the page cannot move or resize the window', () => {
+        const ids = capabilities.flatMap((capability) => capability.permissions.map(idOf))
+        expect(ids.length).toBeGreaterThan(0)
+        const setters = ['set-size', 'set-position', 'minimize', 'unminimize', 'unmaximize', 'set-focus']
+        expect(ids.filter((id) => setters.some((name) => id === `core:window:allow-${name}`))).toEqual([])
+    })
+
+    test('guard: both compact commands are registered unconditionally and the emitted event is the one the page listens for', () => {
+        const source = readFileSync(resolve(process.cwd(), 'src-tauri', 'src', 'lib.rs'), 'utf8')
+        const block = /generate_handler!\[([\s\S]*?)\]/.exec(source)
+        expect(block).not.toBeNull()
+        const entries = block![1].split(',').map((entry) => entry.replace(/\/\/.*$/gm, '').trim())
+        for (const name of ['quick_chat_compact_enter', 'quick_chat_compact_leave']) {
+            const entry = entries.find((candidate) => candidate.endsWith(`quick_chat_window::${name}`))
+            expect(entry, name).toBeDefined()
+            expect(entry, name).not.toContain('#[cfg')
+        }
+        const shortcut = readFileSync(resolve(process.cwd(), 'src-tauri', 'src', 'quick_chat_shortcut.rs'), 'utf8')
+        expect(/QUICK_CHAT_EVENT: &str = "([^"]*)"/.exec(shortcut)?.[1]).toBe(QUICK_CHAT_EVENT)
     })
 
     test('guard: tauri.conf.json sets neither requireLiteralLeadingDot nor appDirectoriesOverride at any key path', () => {

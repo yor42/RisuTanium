@@ -19,6 +19,7 @@ import { isHiddenSystemCharacter } from "./hiddenCharacters"
 import { settingsShellEscape } from "./settingsShell/settingsNavigation"
 import { hotkeyIsApple } from "./hotkeyChord"
 import { presetIndexForSlot, presetSlotOf } from "./storage/presetMeta"
+import { compactLayerShown } from "./quickChat/compactLayer"
 
 // Shortcuts that act on the chat screen. Settings keeps the chat mounted but hidden, so
 // these must not reach its buttons while Settings is open.
@@ -369,7 +370,9 @@ export function initHotkey(){
                 // notice, which the code-close rule of `alertClear` leaves on screen.
                 alertStore.set({ type: 'none', msg: '' })
             }
-            if(get(settingsOpen)){
+            if(get(settingsOpen) && !compactLayerShown()){
+                // While the Quick Chat compact layer is shown the screens underneath keep their state: an Escape that
+                // answered an alert, or one an IME composed with, must not close Settings behind it.
                 // A mounted Settings shell closes through its own step; without one Escape closes outright.
                 if(!settingsShellEscape()){
                     settingsOpen.set(false)

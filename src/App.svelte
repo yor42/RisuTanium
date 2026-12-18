@@ -41,6 +41,7 @@
     import TaskHost from './lib/Nexus/pattern/TaskHost.svelte';
     import { coversPage } from './ts/alertEscape';
     import { installAlertFocusReturn } from './ts/alertFocusReturn';
+    import { quickChatCompact } from './ts/quickChat/compactController.svelte';
     import NexusBootScreen from './lib/Nexus/boot/NexusBootScreen.svelte';
     import { createLegacyBootTracker } from './lib/Nexus/boot/bootProgress';
 
@@ -123,6 +124,9 @@
     const loadWelcomeFlow = () => loadWelcomeFlowOnce(() => import('./lib/Others/WelcomeRisu.svelte'))
     const loadSettings = lazySurface(() => import('./lib/SettingsShell/SettingsSurface.svelte'), () => settingsOpen.set(false))
     const loadCustomGUISettingMenu = lazySurface(() => import('./lib/Setting/Pages/CustomGUISettingMenu.svelte'), () => CustomGUISettingMenuStore.set(false))
+    // The compact layer pulls in the Utility engine, so it loads on the first Quick Chat press. A chunk that cannot load
+    // restores the window without minimizing it, so the load error shown next is visible.
+    const loadQuickChatCompact = lazySurface(() => import('./lib/QuickChat/QuickChatCompact.svelte'), () => { void quickChatCompact.restore() })
     const loadRealmPopUp = lazySurface(() => import('./lib/UI/Realm/RealmPopUp.svelte'), () => showRealmInfoStore.set(null))
     const loadRealmFrame = lazySurface(() => import('./lib/UI/Realm/RealmFrame.svelte'), () => ShowRealmFrameStore.set(''))
     const loadBotpreset = lazySurface(() => import('./lib/Setting/botpreset.svelte'), () => openPresetList.set(false))
@@ -220,6 +224,8 @@
 
 }}>
     <AlertInertScope>
+    <!-- The screen chain goes inert while the Quick Chat compact layer is shown, so nothing underneath takes a key or focus. -->
+    <div style="display: contents" inert={quickChatCompact.view.shown}>
     {#if !import.meta.env.VITE_RISU_LEGAL_CONFIGURED}
         {#await loadLegal() then m}
             <m.default />
@@ -347,6 +353,12 @@
                 {/key}
             </div>
         {/if}
+    {/if}
+    </div>
+    {#if quickChatCompact.view.shown}
+        {#await loadQuickChatCompact() then compactModule}
+            <compactModule.default onclose={() => { void quickChatCompact.dismiss() }} onopenfull={() => { void quickChatCompact.openFull() }} />
+        {:catch}{/await}
     {/if}
     </AlertInertScope>
     <!-- Outside every inert scope and the screen chain, so the escape is live over the boot screen and over boot alerts. -->
