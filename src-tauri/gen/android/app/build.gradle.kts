@@ -34,6 +34,19 @@ if (signingEnvMissing.isNotEmpty() && signingEnvMissing.size < signingEnvNames.s
 }
 val useSigningEnv = signingEnvMissing.isEmpty()
 
+// The measurement package (#2111 E3 kit): a side-by-side .measure variant of the release build with its own label and
+// no launcher shortcuts, installed beside the app. It is signed with the test key afterwards, so a release signing source
+// or a build without the measurement flag fails the build here instead of producing a mislabelled APK.
+val measurePackage = findProperty("risuMeasurePackage") == "1"
+if (measurePackage) {
+    if (useSigningEnv || keystorePropertiesFile.exists()) {
+        throw GradleException("risuMeasurePackage=1 refuses a release signing source (RISU_ANDROID_* or keystore.properties)")
+    }
+    if (System.getenv("VITE_RISU_MEASURE") != "1") {
+        throw GradleException("risuMeasurePackage=1 needs VITE_RISU_MEASURE=1")
+    }
+}
+
 android {
     compileSdk = 36
     namespace = "io.github.yor42.risutanium"
@@ -62,6 +75,11 @@ android {
             }
         }
     }
+    sourceSets {
+        if (measurePackage) {
+            getByName("release").res.srcDir("src/measurePackage/res")
+        }
+    }
     buildTypes {
         getByName("debug") {
             manifestPlaceholders["usesCleartextTraffic"] = "true"
@@ -78,6 +96,9 @@ android {
             }
         }
         getByName("release") {
+            if (measurePackage) {
+                applicationIdSuffix = ".measure"
+            }
             if (useSigningEnv || keystorePropertiesFile.exists()) {
                 signingConfig = signingConfigs.getByName("release")
             }
