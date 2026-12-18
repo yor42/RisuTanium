@@ -69,6 +69,15 @@ describe('start times, the chat target and the run outcome', () => {
         expect(takeRunOutcome()).toEqual({ outcome: 'failed', target, count: 1 })
     })
 
+    test('a utility run ended stopped or failed leaves a run outcome that names no chat', () => {
+        beginInFlight('utility')('stopped')
+        expect(takeRunOutcome()).toEqual({ outcome: 'stopped', target: null, count: 1 })
+        beginInFlight('utility')('failed')
+        expect(takeRunOutcome()).toEqual({ outcome: 'failed', target: null, count: 1 })
+        beginInFlight('utility')()
+        expect(takeRunOutcome()).toBeNull()
+    })
+
     test('a chat ended with any other outcome, or none, clears the run outcome', () => {
         const target = { chaId: 'a', chatId: '1' }
         for (const outcome of ['reply', 'none', undefined] as const) {

@@ -475,3 +475,76 @@ describe('step events', () => {
         expect(textOf(result)).toBe('Denied by the user: delete_file')
     })
 })
+
+describe('the run owner hears of a user wait (#2195)', () => {
+    const WS = 'internal:workspace'
+
+    function loopWith(onUserWait: () => () => void) {
+        const toolLoop = newToolLoop(null)
+        toolLoop.workspace = { id: 'ws-1' }
+        toolLoop.advertised = new Set([advertisedToolKey('delete_file', WS)])
+        toolLoop.onUserWait = onUserWait
+        return toolLoop
+    }
+
+    const callDelete = async (toolLoop: ReturnType<typeof newToolLoop>) =>
+        textOf(await mcp.callMCPTool('delete_file', { path: 'a.md' }, { mcpURL: WS, toolLoop }))
+
+    test('the hook starts before the approval is asked and ends after the answer, once', async () => {
+        const order: string[] = []
+        const toolLoop = loopWith(() => {
+            order.push('wait-start')
+            return () => { order.push('wait-end') }
+        })
+        h.answer = async () => { order.push('answer'); return 'once' }
+
+        await callDelete(toolLoop)
+
+        expect(order).toEqual(['wait-start', 'answer', 'wait-end'])
+    })
+
+    test('a hook whose start throws, or whose end throws, changes no decision', async () => {
+        for (const answer of ['once', 'deny'] as const) {
+            h.answer = async () => answer
+            const plain = await callDelete(loopWith(() => () => { }))
+            const startThrows = await callDelete(loopWith(() => { throw new Error('start') }))
+            const ended = vi.fn()
+            const endThrows = await callDelete(loopWith(() => () => { ended(); throw new Error('end') }))
+
+            expect(startThrows).toBe(plain)
+            expect(endThrows).toBe(plain)
+            expect(ended).toHaveBeenCalledTimes(1)
+            if (answer === 'deny') {
+                expect(plain).toBe('Denied by the user: delete_file')
+            }
+        }
+    })
+
+    test('the end runs when the approval itself fails', async () => {
+        const ended = vi.fn()
+        h.answer = async () => { throw new Error('dialog failed') }
+
+        await callDelete(loopWith(() => ended)).catch(() => '')
+
+        expect(h.approvals.length).toBe(1)
+        expect(ended).toHaveBeenCalledTimes(1)
+    })
+
+    test('(CG) a hidden page changes no decision: the approval is still asked and an allow runs the call', async () => {
+        const plain = await callDelete(loopWith(() => () => { }))
+        h.approvals.length = 0
+        vi.stubGlobal('document', { visibilityState: 'hidden' })
+        try {
+            const ended = vi.fn()
+            const hidden = await callDelete(loopWith(() => ended))
+
+            expect(hidden).toBe(plain)
+            expect(hidden).not.toMatch(/^Denied|stopped/i)
+            expect(h.approvals.length).toBe(1)
+            expect(ended).toHaveBeenCalledTimes(1)
+        }
+        finally {
+            vi.unstubAllGlobals()
+        }
+    })
+})

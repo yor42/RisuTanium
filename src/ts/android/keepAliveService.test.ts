@@ -2026,3 +2026,179 @@ describe('contract v2: the count card for two or more chats writing', () => {
         })
     })
 })
+
+describe('Utility and Hybrid runs (#2195)', () => {
+    const stopUtilityWork = vi.fn()
+    const ASSISTANT_LABELS: KeepAliveStateLabels = { ...V2_LABELS, assistantWorking: 'Working on your request…' }
+
+    function attachWithUtility(host: KeepAliveHostObject, v2: Partial<KeepAliveV2Deps> = {}): KeepAliveConsumer {
+        consumer = createKeepAliveConsumer({
+            host,
+            kinds: inFlightKinds,
+            subscribe: subscribeInFlight,
+            labels: () => LABELS,
+            stopWork,
+            stopUtilityWork,
+            v2: {
+                labels: () => ASSISTANT_LABELS,
+                takeRunOutcome,
+                chatTarget: inFlightChatTarget,
+                since: inFlightSince,
+                ...v2,
+            },
+        })
+        return consumer
+    }
+
+    beforeEach(() => {
+        stopUtilityWork.mockReset()
+    })
+
+    test('T4 (RR): a utility-only Stop calls stopUtilityWork and not the host stop; the card is generating with a Stop action', () => {
+        const host = fakeHostV2()
+        attachWithUtility(host)
+        const end = beginInFlight('utility')
+        host.stop.mockClear()
+
+        expect(liveNotice(host)).toMatchObject({ state: 'generating', title: 'Working on your request…', stopLabel: 'Stop' })
+        window.__risuTaniumKeepAliveStop?.()
+
+        expect(stopUtilityWork).toHaveBeenCalledTimes(1)
+        expect(stopWork).not.toHaveBeenCalled()
+        expect(host.stop).not.toHaveBeenCalled()
+        end('stopped')
+    })
+
+    test('a Stop with a chat and a utility run live stops both', () => {
+        attachWithUtility(fakeHostV2())
+        beginInFlight('chat', { target: CHAT_TARGET })
+        beginInFlight('utility')
+
+        window.__risuTaniumKeepAliveStop?.()
+
+        expect(stopWork).toHaveBeenCalledTimes(1)
+        expect(stopUtilityWork).toHaveBeenCalledTimes(1)
+    })
+
+    test('T5b (CG): a chat-only Stop never calls stopUtilityWork', () => {
+        attachWithUtility(fakeHostV2())
+        beginInFlight('chat', { target: CHAT_TARGET })
+
+        window.__risuTaniumKeepAliveStop?.()
+
+        expect(stopWork).toHaveBeenCalledTimes(1)
+        expect(stopUtilityWork).not.toHaveBeenCalled()
+    })
+
+    test('a save-only Stop is still ignored', () => {
+        const host = fakeHostV2()
+        attachWithUtility(host)
+        beginInFlight('save')
+        host.stop.mockClear()
+
+        window.__risuTaniumKeepAliveStop?.()
+
+        expect(stopUtilityWork).not.toHaveBeenCalled()
+        expect(stopWork).not.toHaveBeenCalled()
+        expect(host.stop).not.toHaveBeenCalled()
+    })
+
+    test('T13 (RR for the card state, CG for the record): a utility-only card carries no chat record after a chat ended, and runs no count timer', () => {
+        const host = fakeHostV2()
+        const updates = vi.fn()
+        attachWithUtility(host, {
+            subjectOf: () => ({ identity: { key: 'c1', name: 'Alice' }, image: 'a.png', ownerImage: 'a.png' }),
+            characters: () => 42,
+            chatCount: inFlightChatCount,
+        })
+        const endChat = beginInFlight('chat', { target: CHAT_TARGET })
+        endChat()
+        const endUtility = beginInFlight('utility')
+        host.updateState.mockImplementation(updates)
+        host.startState.mockImplementation(updates)
+
+        const card = liveNotice(host)
+        vi.advanceTimersByTime(3000)
+
+        expect(card).toMatchObject({ state: 'generating', identity: null, avatar: null, target: null, text: '' })
+        expect(updates).not.toHaveBeenCalled()
+        endUtility()
+    })
+
+    test('(RR) a warm that finishes for the ended chat sends nothing to a utility-only card, which names no speaker', async () => {
+        const host = fakeHostV2()
+        const avatar = fakeAvatar()
+        // A start time that moves after the card went out makes any re-evaluation of the card visible as an update.
+        let startedAt = 1000
+        attachWithUtility(host, { subjectOf: () => ALICE_SUBJECT, avatar, since: () => startedAt })
+        const endChat = beginInFlight('chat', { target: CHAT_TARGET })
+        expect(avatar.warm).toHaveBeenCalledWith('assets/alice.png')
+        endChat()
+        const endUtility = beginInFlight('utility')
+        host.updateState.mockClear()
+        startedAt = 2000
+
+        await avatar.settle('assets/alice.png', ALICE_AVATAR)
+
+        expect(host.updateState).not.toHaveBeenCalled()
+        expect(avatarsSent(host)).toEqual([])
+        endUtility()
+    })
+
+    test('a chat card keeps its record and count, and a utility run beside it does not rename it', () => {
+        const host = fakeHostV2()
+        attachWithUtility(host, {
+            subjectOf: () => ({ identity: { key: 'c1', name: 'Alice' }, image: '', ownerImage: '' }),
+            characters: () => 42,
+        })
+        beginInFlight('chat', { target: CHAT_TARGET })
+        beginInFlight('utility')
+
+        expect(liveNotice(host)).toMatchObject({ state: 'generating', title: LABELS.generating, identity: { key: 'c1', name: 'Alice' }, target: CHAT_TARGET })
+    })
+
+    test('the v1 notice shows the utility run as stoppable work', () => {
+        const host = fakeHost()
+        attachWithUtility(host)
+        beginInFlight('utility')
+
+        expect(host.start).toHaveBeenCalledWith(LABELS.working, LABELS.stop)
+    })
+
+    test('T16 (CG): the last token ending sends the delayed stop and the next begin starts the service again', () => {
+        const host = fakeHostV2()
+        attachWithUtility(host)
+        const endFirst = beginInFlight('utility')
+        endFirst()
+
+        expect(host.stopAfterWithOutcome).toHaveBeenCalledWith(KEEP_ALIVE_LINGER_MS, expect.any(String))
+        const starts = host.startState.mock.calls.length
+        const endSecond = beginInFlight('utility')
+
+        expect(host.startState.mock.calls.length).toBe(starts + 1)
+        endSecond()
+    })
+
+    test('T5 (RR): the production wiring aborts the live utility run on Stop, and a chat-only Stop with a released run leaves it', async () => {
+        const { startUtilityRun } = await import('../process/utility/utilityRuns.svelte')
+        const host = fakeHostV2()
+        window.__risuTaniumKeepAlive = host
+        consumer = startKeepAliveService()
+        const run = startUtilityRun('conversation-1')!
+        const end = beginInFlight('utility')
+
+        window.__risuTaniumKeepAliveStop?.()
+
+        await vi.waitFor(() => expect(run.signal.aborted).toBe(true))
+        end()
+        run.end()
+
+        const released = startUtilityRun('conversation-2')!
+        beginInFlight('chat', { target: CHAT_TARGET })
+        window.__risuTaniumKeepAliveStop?.()
+
+        await vi.waitFor(() => expect(abortChatMock).toHaveBeenCalledTimes(1))
+        expect(released.signal.aborted).toBe(false)
+        released.end()
+    })
+})

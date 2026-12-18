@@ -55,6 +55,11 @@ export type ToolLoopState = {
      */
     onStep?: (step: ToolStep) => void
     /**
+     * Called when a call waits for the user's answer (the approval card); returns the function that ends the wait. Set only by a
+     * run owner, which uses it to keep the app alive; it never changes the answer, and anything it throws is ignored.
+     */
+    onUserWait?: () => () => void
+    /**
      * Asked before each model-driven tool call is authorized; 'stop' refuses the call and the owner ends the run.
      * Set only by a Utility run (its token cap); Iris and plain chat leave it unset and so have no cap.
      */

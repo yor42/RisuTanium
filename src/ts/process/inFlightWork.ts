@@ -16,7 +16,7 @@
  * 'save' is a finished reply whose save has not yet landed while the page is hidden; it keeps the
  * process alive but is not work the user can stop.
  */
-export type InFlightKind = 'chat' | 'tts' | 'image' | 'request' | 'translate' | 'embed' | 'busy' | 'save'
+export type InFlightKind = 'chat' | 'utility' | 'tts' | 'image' | 'request' | 'translate' | 'embed' | 'busy' | 'save'
 
 /** The chat a unit of work belongs to: the owner (a group by its own id) and the chat. Never the speaking member. */
 export interface InFlightTarget {
@@ -108,7 +108,7 @@ export function beginInFlight(
             clearTimeout(entry.timer)
             entry.timer = null
         }
-        if (kind === 'chat') {
+        if (kind === 'chat' || kind === 'utility') {
             if (outcome === 'stopped' || outcome === 'failed') {
                 chatEnds.set(entry.key, { outcome, target: entry.target })
             } else {
