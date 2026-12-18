@@ -703,10 +703,11 @@ describe('D-AP the bundled built-in archive path (the installed-archive intake o
         for (const row of BUILTIN_ROWS) {
             const prepared = accepted(await prepare({ kind: 'builtin', pack: builtinPackById(row.id)! }))
             const tone = row.modes.includes('light') && !row.modes.includes('dark') ? 'light' : 'dark'
-            for (const area of SCREEN_AREAS) {
+            // No bundled pack carries manager.css, so the loop covers the areas the row carries.
+            for (const area of SCREEN_AREAS.filter((candidate) => row.areas.includes(candidate))) {
                 const element = prepared.elements.find((candidate) => candidate.area === area)
                 expect(element, `${row.id} ${area}`).toBeDefined()
-                expect(element?.base, `${row.id} ${area}`).toBe(tone)
+                expect(element?.base,`${row.id} ${area}`).toBe(tone)
                 expect(element?.text, `${row.id} ${area}`).not.toBeNull()
                 expect(element?.text, `${row.id} ${area}`).not.toBe(element?.shapeText)
             }

@@ -19,6 +19,8 @@ export const COLOUR_AREA_SPECS: Readonly<Record<ScreenArea, ColourAreaSpec>> = {
     studio: { area: 'studio', lightProofDeclarations: AREA_LIGHT_DECLARATIONS.studio, triggersOwnColours: true, defaultScheme: false },
     settings: { area: 'settings', lightProofDeclarations: AREA_LIGHT_DECLARATIONS.settings, triggersOwnColours: true, defaultScheme: false },
     home: { area: 'home', lightProofDeclarations: AREA_LIGHT_DECLARATIONS.home, triggersOwnColours: false, defaultScheme: false },
+    // Shape and parts only: no colour roles and no light proof, so the area always sits on the dark base.
+    manager: { area: 'manager', lightProofDeclarations: null, triggersOwnColours: false, defaultScheme: false },
 }
 
 /**

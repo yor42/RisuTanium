@@ -14,6 +14,8 @@ vi.mock('../../../storage/tauriByteTransport', async (importOriginal) => ({ ...(
 vi.mock('../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
 
 import { language } from 'src/lang'
+import { holdUtilityPrompts } from '../utilityPromptHost'
+import { resetParkedQuestions } from '../utilityParkedQuestions.svelte'
 import { LLMFormat } from '../../../model/types'
 import { setPageStorageMode } from '../../../storage/pageStorageMode'
 import { DBState } from '../../../stores.svelte'
@@ -92,6 +94,7 @@ beforeEach(async () => {
 
 afterEach(() => {
     utilityConversation.mode = 'utility'
+    resetParkedQuestions()
     setUtilityPrompts(null)
     setConversationHooks(null)
     resetConversationWriter()
@@ -234,11 +237,19 @@ describe('T24 and T33: the count and total prompts', () => {
         expect(saveNow).toHaveBeenCalled()
     })
 
-    test('with no prompt installed the question is answered No: nothing is deleted unasked', async () => {
+    test('with no prompt installed the question waits for a holder: nothing is deleted unasked, and the No of a later holder keeps everything', async () => {
         setUtilityPrompts(null)
         seedMany(200)
 
-        const result = await sendUtility('p1', 'hello')
+        let settled = false
+        const sent = sendUtility('p1', 'hello').then((result) => { settled = true; return result })
+        await new Promise<void>((resolve) => setTimeout(resolve, 0))
+        expect(settled).toBe(false)
+        expect(db().utilityConversations).toHaveLength(200)
+
+        const release = holdUtilityPrompts({ confirmDeleteOldest: async () => false, confirmCap: async () => false })
+        const result = await sent
+        release()
 
         expect(result).toMatchObject({ status: 'sent', saved: false, notice: 'declined' })
         expect(db().utilityConversations).toHaveLength(200)

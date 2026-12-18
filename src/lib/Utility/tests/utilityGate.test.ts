@@ -8,7 +8,7 @@ vi.mock('../../../ts/storage/tauriByteTransport', () => ({
     isAndroidTransport: () => h.android,
 }))
 
-import { utilityVisible } from '../utilityGate'
+import { utilityScreenMounts, utilityVisible } from '../utilityGate'
 
 const store2 = { kind: 'store2' } as unknown as PageStorageMode
 const other = { kind: 'readonly' } as unknown as PageStorageMode
@@ -37,5 +37,20 @@ describe('utilityVisible', () => {
     test.each([[true, false], [false, true]])('a page that is not store2 (desktop %s, android %s)', (desktop, android) => {
         platform(desktop, android)
         expect(utilityVisible(other)).toBe(false)
+    })
+})
+
+describe('utilityScreenMounts', () => {
+    const base = { selectedCharID: -1, playground: 0, utilityOpen: true, pageMode: store2 }
+
+    test('mounts only with no character, Playground closed, the screen opened and Utility available', () => {
+        platform(true, false)
+        expect(utilityScreenMounts(base)).toBe(true)
+        expect(utilityScreenMounts({ ...base, selectedCharID: 0 })).toBe(false)
+        expect(utilityScreenMounts({ ...base, playground: 1 })).toBe(false)
+        expect(utilityScreenMounts({ ...base, utilityOpen: false })).toBe(false)
+        expect(utilityScreenMounts({ ...base, pageMode: other })).toBe(false)
+        platform(false, false)
+        expect(utilityScreenMounts(base)).toBe(false)
     })
 })

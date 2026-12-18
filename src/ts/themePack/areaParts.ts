@@ -8,7 +8,7 @@
 import { isPopupsPart } from './registries/popups'
 
 /** The areas whose stylesheets the scope rules judge. */
-export type ScopedArea = 'chat' | 'studio' | 'settings' | 'home' | 'popups'
+export type ScopedArea = 'chat' | 'studio' | 'settings' | 'home' | 'popups' | 'manager'
 
 /** Parts the shell renders from a component under src/lib/ChatScreens/** that the legacy chat screen renders as well. The partial-edit layers render from ChatScreens/PartialEditController.svelte in the shell rows, the legacy rows and the bookmark rows. The slash-command list renders from ChatScreens/SlashSuggest.svelte in both composers. */
 export const SHARED_CHAT_PARTS: readonly string[] = [
@@ -102,7 +102,7 @@ const SETTINGS_PART_NAMES: readonly string[] = [
     'settings-reply-notifications-status', 'settings-row-dot', 'settings-row-ends', 'settings-row-hint', 'settings-row-jump', 'settings-row-note', 'settings-row-reason', 'settings-search-browse',
     'settings-search-clear', 'settings-search-close', 'settings-search-group', 'settings-search-input', 'settings-desktop-shell', 'settings-search-more', 'settings-search-none', 'settings-search-open', 'settings-search-partial',
     'settings-search-result', 'settings-search-results', 'settings-search-status', 'settings-seasonal-logo', 'settings-seasonal-logo-help', 'settings-section', 'settings-section-heading', 'settings-service-connection', 'settings-service-connection-alert', 'settings-service-connection-chip', 'settings-service-connection-none', 'settings-service-connection-uses', 'settings-shell',
-    'settings-startup-resume', 'settings-startup-resume-help', 'settings-startup-resume-switch',
+    'settings-startup-resume', 'settings-startup-resume-help', 'settings-startup-resume-reason', 'settings-startup-resume-switch',
     'settings-theme-cards', 'settings-title', 'settings-ui-sounds', 'settings-ui-sounds-help', 'settings-ui-sounds-talkback', 'settings-usage-activity', 'settings-usage-clear', 'settings-usage-cleared', 'settings-usage-empty',
     'settings-usage-manage', 'settings-usage-models', 'settings-usage-months', 'settings-usage-note', 'settings-usage-overflow', 'settings-usage-price-editor', 'settings-usage-price-invalid', 'settings-usage-price-source',
     'settings-usage-purposes', 'settings-view', 'settings-view-chip',
@@ -130,11 +130,27 @@ const HOME_PART_NAMES: readonly string[] = [
 /** The `home-*` and `library-*` parts the Home screen renders (the HomeShell tree). homeParts.test.ts recomputes the list from the markup and prints the expected constant on a mismatch. */
 export const HOME_PARTS: ReadonlySet<string> = new Set<string>(HOME_PART_NAMES)
 
+const MANAGER_PART = /^manager(-[a-z0-9-]+)?$/
+
+/** The Presets screen's parts as a stylesheet may name them: `manager` and every `manager-*` name. */
+export const isManagerPart = (name: string): boolean => MANAGER_PART.test(name)
+
+/** The manager parts the Presets screen renders (ManagerScreen, ManagerPresetList and ManagerPresetEditor). A later Manager component that carries a part extends this list and the reach list of registries/manager.ts; managerParts.test.ts recomputes the list from the markup and prints the expected constant on a mismatch. */
+export const MANAGER_PART_NAMES: readonly string[] = [
+    'manager-back', 'manager-body', 'manager-choose', 'manager-editor-pane', 'manager-field', 'manager-field-label', 'manager-header', 'manager-list-pane',
+    'manager-preset-actions', 'manager-preset-damaged', 'manager-preset-editor', 'manager-preset-empty', 'manager-preset-item', 'manager-preset-items', 'manager-preset-list',
+    'manager-preset-new', 'manager-preset-note', 'manager-preset-persona-count', 'manager-preset-persona-help', 'manager-preset-persona-unreadable', 'manager-preset-row',
+    'manager-preset-row-damaged', 'manager-preset-row-model', 'manager-preset-row-name', 'manager-screen', 'manager-start', 'manager-start-mode', 'manager-start-reason', 'manager-title',
+]
+
+export const MANAGER_PARTS: ReadonlySet<string> = new Set<string>(MANAGER_PART_NAMES)
+
 /** Whether a stylesheet of the area may name this part. */
 export function isAreaPart(area: ScopedArea, name: string): boolean {
     if (area === 'chat') return CHAT_PARTS.has(name)
     if (area === 'popups') return isPopupsPart(name)
     if (area === 'home') return isHomePart(name)
+    if (area === 'manager') return isManagerPart(name)
     return area === 'settings' ? isSettingsPart(name) : isStudioPart(name)
 }
 

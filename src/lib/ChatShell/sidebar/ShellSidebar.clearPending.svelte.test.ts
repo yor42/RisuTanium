@@ -103,6 +103,7 @@ vi.mock(import('src/ts/process/index.svelte'), () => ({
     doingChat: writable(false),
 }) as unknown as typeof import('src/ts/process/index.svelte'))
 
+vi.mock('../../Utility/hybridEntry', () => ({ openWaitingQuestions: vi.fn(async () => {}) }))
 vi.mock('../../SideBars/CharConfig.svelte', () => ({ default: () => {} }))
 vi.mock('../../SideBars/DevTool.svelte', () => ({ default: () => {} }))
 vi.mock('../../Others/PluginDefinedIcon.svelte', () => ({ default: () => {} }))
@@ -131,6 +132,7 @@ import { doingChat as doingChatStore } from 'src/ts/process/index.svelte'
 import { language } from 'src/lang'
 import { takeOverlayReturnFocus } from '../../../ts/chatShell/overlayFocus'
 import { clearPending, switchTarget } from '../../../ts/chatShell/switchTarget.svelte'
+import { PARKING_PROMPTS, resetParkedQuestions } from '../../../ts/process/utility/utilityParkedQuestions.svelte'
 import ShellSidebar from './ShellSidebar.svelte'
 import type { Writable } from 'svelte/store'
 const doingChat = doingChatStore as Writable<boolean>
@@ -366,5 +368,35 @@ describe('a pending switch to another character is kept by anything but its own 
         expect(switchTarget.phase).toBe('failed')
         expect(switchTarget.target).toBe(c)
         expect(mocks.supersede).not.toHaveBeenCalled()
+    })
+})
+
+describe('W-T9 (a) the waiting badge on the shell Home entry', () => {
+    afterEach(() => {
+        resetParkedQuestions()
+    })
+
+    test('the badge and the accessible name follow the registry: shown at 1 and 2, gone at 0', () => {
+        install([character('a', [chat('a1')])])
+        selectedCharID.set(0)
+        render()
+        const home = () => target.querySelector<HTMLElement>('[data-part="sidebar-home"]')!
+        const badge = () => home().querySelector('[data-part="utility-waiting-badge"]')
+        expect(badge()).toBeNull()
+        expect(home().hasAttribute('aria-label')).toBe(false)
+
+        void PARKING_PROMPTS.confirmCap({ phase: 'pre-send', used: 1, limit: 1 })
+        flushSync()
+        expect(badge()?.textContent).toBe('1')
+        expect(home().getAttribute('aria-label')).toBe(language.utility.waitingCount(language.home, 1))
+        void PARKING_PROMPTS.confirmCap({ phase: 'pre-send', used: 2, limit: 2 })
+        flushSync()
+        expect(badge()?.textContent).toBe('2')
+        expect(home().getAttribute('aria-label')).toBe(language.utility.waitingCount(language.home, 2))
+
+        resetParkedQuestions()
+        flushSync()
+        expect(badge()).toBeNull()
+        expect(home().hasAttribute('aria-label')).toBe(false)
     })
 })

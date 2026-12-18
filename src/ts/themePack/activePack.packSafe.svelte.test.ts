@@ -273,6 +273,50 @@ describe('S-1: the popups overlays follow the pack (AS-12)', () => {
     })
 })
 
+describe('S-M1: the manager element follows the pack (#2287)', () => {
+    const MANAGER = '[data-part="manager-title"]{letter-spacing:1px;color:#7a1f5c}'
+
+    function activateArchive(): void {
+        const bytes = zipPack(validPackFiles({ 'manager.css': MANAGER }))
+        const archive = `assets/tp-${createHash('sha256').update(bytes).digest('hex')}.risutheme`
+        world.files.set(archive, bytes.slice())
+        m.stores.DBState.db.themePacks?.push({
+            v: 1, id: 'rec-m', name: 'Pack M', version: '1.0.0', license: 'MIT', attribution: 'Test author', modes: ['dark'],
+            fonts: [], archive, bytes: bytes.length, installedAt: 1,
+        })
+        m.stores.DBState.db.activeThemePack = 'rec-m'
+    }
+    const managerElements = (): HTMLStyleElement[] => packElements().filter((element) => element.getAttribute('data-theme-pack') === 'manager')
+
+    it('a plain launch applies one manager element beside the chat element (reproducer)', async () => {
+        await start('')
+        activateArchive()
+        m.driver.startThemePackApply()
+        await until(() => m.driver.themePackApplyState().phase === 'applied', 'the apply')
+        expect(managerElements()).toHaveLength(1)
+    })
+
+    it('a pack-free start applies no manager element and no pack element at all (guard)', async () => {
+        await start('?nothemepack')
+        activateArchive()
+        m.driver.startThemePackApply()
+        await ticks(8)
+        expect(managerElements()).toHaveLength(0)
+        expect(packElements()).toHaveLength(0)
+    })
+
+    it('entering safe mode removes the manager element with the rest (guard)', async () => {
+        await start('')
+        activateArchive()
+        m.driver.startThemePackApply()
+        await until(() => m.driver.themePackApplyState().phase === 'applied', 'the apply')
+        expect(managerElements()).toHaveLength(1)
+        m.safeMode.enterPackSafeMode('boot')
+        await until(() => m.driver.themePackApplyState().phase === 'none', 'the removal')
+        expect(packElements()).toHaveLength(0)
+    })
+})
+
 describe('S-H1: the home element follows the pack (AS-11)', () => {
     const HOME = '[data-part="home-greeting"]{letter-spacing:.08rem;color:#7a1f5c}'
 
