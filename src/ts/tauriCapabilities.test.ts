@@ -207,11 +207,19 @@ describe('capability files', () => {
         expect(effectiveScopeEntries(platform)).toHaveLength(1)
     })
 
-    test.each(['windows', 'linux', 'macOS'])('the %s fs scope denies exactly the four folder-roots entries', (platform) => {
+    test.each(['windows', 'linux', 'macOS'])('the %s fs scope denies exactly the folder-roots and sync-folder entries', (platform) => {
         const scope = effectiveFsScope(platform)
         expect(scope.deny).toEqual([
             '$APPLOCALDATA/.folder-roots*', '$APPLOCALDATA/.folder-roots*/**',
             '**/.folder-roots*', '**/.folder-roots*/**',
+            '$APPLOCALDATA/.sync-folder*', '$APPLOCALDATA/.sync-folder*/**',
+            '**/.sync-folder*', '**/.sync-folder*/**',
+            '$APPLOCALDATA/sync-base-*', '$APPLOCALDATA/sync-base-*/**',
+            '**/sync-base-*', '**/sync-base-*/**',
+            '$APPLOCALDATA/sync-cache*', '$APPLOCALDATA/sync-cache*/**',
+            '**/sync-cache*', '**/sync-cache*/**',
+            '$APPLOCALDATA/sync-stage*', '$APPLOCALDATA/sync-stage*/**',
+            '**/sync-stage*', '**/sync-stage*/**',
         ])
         expect([...scope.allow].sort()).toEqual(['$APPDATA', '$APPDATA/*', '$APPDATA/**/*', '$DOWNLOAD/*'].sort())
     })

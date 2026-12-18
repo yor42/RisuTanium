@@ -327,13 +327,13 @@ fn label_of(canon: &str) -> String {
 
 impl GrantRegistry {
     /// Whether `canon` equals, lies inside or contains any grant root.
-    pub(super) fn overlaps_any(&self, canon: &Path, fold: bool) -> bool {
+    pub(crate) fn overlaps_any(&self, canon: &Path, fold: bool) -> bool {
         self.grants.values().any(|grant| related(canon, Path::new(&grant.canon), fold))
     }
 
     /// Whether the candidate (identity `c` and its chain) is the same folder as, inside
     /// or around any grant root, by identity. No evidence is `false`.
-    pub(super) fn overlaps_ident(&self, c: Option<&DirIdent>, c_chain: &[DirIdent]) -> bool {
+    pub(crate) fn overlaps_ident(&self, c: Option<&DirIdent>, c_chain: &[DirIdent]) -> bool {
         self.grants.values().any(|grant| identity_yes(c, c_chain, grant.ident.as_ref(), grant.chain.as_deref()))
     }
 

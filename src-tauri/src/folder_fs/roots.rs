@@ -407,7 +407,7 @@ impl Policy {
 
 /// Canonical form of a directory that may not exist yet: the deepest existing
 /// ancestor canonicalized, the rest appended as spelled.
-fn canonical_with_rest<F: FolderFs>(fs: &F, path: &Path) -> FResult<PathBuf> {
+pub(crate) fn canonical_with_rest<F: FolderFs>(fs: &F, path: &Path) -> FResult<PathBuf> {
     let mut rest: Vec<std::ffi::OsString> = Vec::new();
     let mut cur = path.to_path_buf();
     loop {

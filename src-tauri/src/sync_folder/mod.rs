@@ -1,0 +1,102 @@
+//! The sync folder (#410): the record of the picked folder, the pick, forget and
+//! status commands, and the run lock. Everything here is desktop-only at run time
+//! and device-local: no value of this module is part of a `.bin`, `.rtb` or store
+//! export.
+//!
+//! - `record`: `<app_local_data>/.sync-folder.json`, its decode states and the
+//!   process-wide lock every read-modify-write takes.
+//! - `pick`: the pick checks, the command bodies and the Tauri layer.
+//! - `sink` and `sink_desktop`: the portable `SyncSink` trait, the names and the pure
+//!   listing classification, and the sink over a local folder.
+//!
+//! Every error a command sends to the page is a bare code from `SyncCode::as_str`;
+//! no reply carries an absolute path, and the only path component it ever sends is
+//! the final one, as `label`.
+
+use std::fmt;
+
+use crate::folder_fs::Code;
+
+pub(crate) mod pick;
+pub(crate) mod record;
+pub(crate) mod sink;
+pub(crate) mod sink_desktop;
+
+#[cfg(test)]
+mod test_util;
+#[cfg(test)]
+mod tests_pick;
+#[cfg(test)]
+mod tests_record;
+#[cfg(test)]
+mod tests_scope;
+#[cfg(test)]
+mod tests_sink;
+
+/// Every refusal a sync-folder command can answer. The strings are the wire codes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SyncCode {
+    FolderUnsupported,
+    Busy,
+    AppData,
+    ProfileRoot,
+    RootMissing,
+    Unusable,
+    Io,
+    NotHonoured,
+}
+
+impl SyncCode {
+    #[cfg(test)]
+    pub(crate) const ALL: [SyncCode; 8] = [
+        SyncCode::FolderUnsupported,
+        SyncCode::Busy,
+        SyncCode::AppData,
+        SyncCode::ProfileRoot,
+        SyncCode::RootMissing,
+        SyncCode::Unusable,
+        SyncCode::Io,
+        SyncCode::NotHonoured,
+    ];
+
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            SyncCode::FolderUnsupported => "folder-unsupported",
+            SyncCode::Busy => "busy",
+            SyncCode::AppData => "app-data",
+            SyncCode::ProfileRoot => "profile-root",
+            SyncCode::RootMissing => "root-missing",
+            SyncCode::Unusable => "unusable",
+            SyncCode::Io => "io",
+            SyncCode::NotHonoured => "not-honoured",
+        }
+    }
+}
+
+/// The code text only, so no formatting of a code can carry anything else.
+impl fmt::Debug for SyncCode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl fmt::Display for SyncCode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// The folder-root codes a sync pick can meet keep their wire text; every other
+/// code is `unusable`.
+impl From<Code> for SyncCode {
+    fn from(code: Code) -> SyncCode {
+        match code {
+            Code::AppData => SyncCode::AppData,
+            Code::ProfileRoot => SyncCode::ProfileRoot,
+            Code::RootMissing => SyncCode::RootMissing,
+            Code::FolderUnsupported => SyncCode::FolderUnsupported,
+            Code::Io => SyncCode::Io,
+            _ => SyncCode::Unusable,
+        }
+    }
+}
