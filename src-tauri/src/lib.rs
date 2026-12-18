@@ -1015,6 +1015,7 @@ pub fn run() {
             quick_chat_window::quick_chat_compact_leave,
             desktop_shell::desktop_shell_get_prefs,
             desktop_shell::desktop_shell_set_prefs,
+            desktop_shell::desktop_shell_set_menu,
             desktop_shell::desktop_shell_page_ready,
             desktop_shell::desktop_quit_confirm,
             read_env_secret,

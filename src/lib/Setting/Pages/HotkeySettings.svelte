@@ -18,6 +18,7 @@
     import { applySlotPlan, planSlotAssign, presetIndexForSlot, presetSlotOf } from "src/ts/storage/presetMeta";
     import { isTauriDesktop } from "src/ts/tauriDesktop";
     import QuickChatShortcutSection from "./QuickChatShortcutSection.svelte";
+    import DesktopShellSection from "./DesktopShellSection.svelte";
 
     let { apple = hotkeyIsApple() }: { apple?: boolean } = $props();
 
@@ -575,5 +576,6 @@
 
     {#if isTauriDesktop}
         <QuickChatShortcutSection />
+        <DesktopShellSection />
     {/if}
 </div>

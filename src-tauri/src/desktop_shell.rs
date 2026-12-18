@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Runtime};
 
 use crate::durable_write::{write_durable_with, FileOps, RealOps};
@@ -39,6 +39,11 @@ const PREFS_VERSION: u64 = 1;
 
 pub(crate) const MENU_QUIT: &str = "quit";
 pub(crate) const MENU_OPEN: &str = "open";
+pub(crate) const MENU_SETTINGS: &str = "settings";
+
+/// The page-bound event a navigating tray item sends after the window is revealed; its payload is the item id.
+#[cfg_attr(not(desktop), allow(dead_code))]
+pub(crate) const TRAY_NAVIGATE_EVENT: &str = "desktop-tray-navigate";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ClosePref {
@@ -94,28 +99,99 @@ pub(crate) fn on_second_launch(quitting: bool) -> SecondLaunch {
     }
 }
 
-/// The tray menu's item ids, fixed in Rust. Open exists only where tray clicks raise no events (Linux).
-#[cfg_attr(not(desktop), allow(dead_code))]
-pub(crate) fn menu_ids(linux: bool) -> Vec<&'static str> {
-    if linux {
-        vec![MENU_OPEN, MENU_QUIT]
+/// The Home modes a tray item can name, in the page's canonical order.
+const HOME_MODES: [&str; 3] = ["rp", "hybrid", "utility"];
+const HOME_PREFIX: &str = "home:";
+/// A label longer than this reads as the default: the page supplies text, Rust bounds it.
+const LABEL_LIMIT: usize = 64;
+
+/// A Home mode's tray item: the id is one of `HOME_MODES`, the label is the page's localized mode name.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub(crate) struct ModeLabel {
+    id: String,
+    label: String,
+}
+
+/// What the page supplies for the tray menu: localized labels and the Home modes it offers now. Item ids stay in
+/// Rust, and an id outside `HOME_MODES` is dropped.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub(crate) struct MenuSpec {
+    open: String,
+    settings: String,
+    home: String,
+    quit: String,
+    modes: Vec<ModeLabel>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum MenuEntry {
+    Item { id: String, label: String },
+    Submenu { label: String, items: Vec<(String, String)> },
+    Separator,
+}
+
+fn label_or(text: &str, fallback: &str) -> String {
+    let text = text.trim();
+    if text.is_empty() || text.chars().count() > LABEL_LIMIT {
+        fallback.to_string()
     } else {
-        vec![MENU_QUIT]
+        text.to_string()
     }
 }
 
+/// The tray menu: Open (Linux only, where tray clicks raise no events), then Settings and the Home modes while the
+/// current page's navigation is on, a separator and Quit. Without a spec the labels are English; one mode is a single
+/// Home item and several are a submenu.
 #[cfg_attr(not(desktop), allow(dead_code))]
-pub(crate) fn menu_label(id: &str) -> &'static str {
-    match id {
-        MENU_OPEN => "Open",
-        _ => "Quit",
+pub(crate) fn menu_model(linux: bool, spec: Option<&MenuSpec>, nav: bool) -> Vec<MenuEntry> {
+    let default = MenuSpec::default();
+    let spec = spec.unwrap_or(&default);
+    let item = |id: &str, label: &str, fallback: &str| MenuEntry::Item { id: id.to_string(), label: label_or(label, fallback) };
+    let mut entries = Vec::new();
+    if linux {
+        entries.push(item(MENU_OPEN, &spec.open, "Open"));
     }
+    if nav {
+        entries.push(item(MENU_SETTINGS, &spec.settings, "Settings"));
+        let mut modes: Vec<(String, String)> = Vec::new();
+        for known in HOME_MODES {
+            if let Some(mode) = spec.modes.iter().find(|mode| mode.id == known) {
+                modes.push((format!("{}{}", HOME_PREFIX, known), label_or(&mode.label, known)));
+            }
+        }
+        if modes.len() == 1 {
+            let (id, _) = modes.remove(0);
+            entries.push(item(&id, &spec.home, "Home"));
+        } else if modes.len() > 1 {
+            entries.push(MenuEntry::Submenu { label: label_or(&spec.home, "Home"), items: modes });
+        }
+    }
+    if !entries.is_empty() {
+        entries.push(MenuEntry::Separator);
+    }
+    entries.push(item(MENU_QUIT, &spec.quit, "Quit"));
+    entries
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The ids of the items that navigate, in menu order.
+fn nav_targets(entries: &[MenuEntry]) -> Vec<String> {
+    let mut ids = Vec::new();
+    for entry in entries {
+        match entry {
+            MenuEntry::Item { id, .. } if id == MENU_SETTINGS || id.starts_with(HOME_PREFIX) => ids.push(id.clone()),
+            MenuEntry::Submenu { items, .. } => ids.extend(items.iter().map(|(id, _)| id.clone())),
+            _ => {}
+        }
+    }
+    ids
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum MenuAction {
     Open,
     Quit,
+    /// `settings` or `home:<mode>`; whether it is offered now is decided against the state when it runs.
+    Navigate(String),
 }
 
 /// The action of a menu item id; an id this build did not create does nothing.
@@ -124,7 +200,11 @@ pub(crate) fn menu_action(id: &str) -> Option<MenuAction> {
     match id {
         MENU_OPEN => Some(MenuAction::Open),
         MENU_QUIT => Some(MenuAction::Quit),
-        _ => None,
+        MENU_SETTINGS => Some(MenuAction::Navigate(id.to_string())),
+        _ => match id.strip_prefix(HOME_PREFIX) {
+            Some(mode) if HOME_MODES.contains(&mode) => Some(MenuAction::Navigate(id.to_string())),
+            _ => None,
+        },
     }
 }
 
@@ -207,6 +287,10 @@ pub(crate) struct Shell {
     tray_present: bool,
     page_ready: bool,
     quitting: bool,
+    /// The labels and Home modes the page last supplied; kept across page loads so Quit stays localized.
+    menu: Option<MenuSpec>,
+    /// The navigation items are offered: the current document is ready and supplied the menu. Cleared by a page load.
+    nav: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -221,7 +305,7 @@ enum QuitStep {
 
 impl Shell {
     pub(crate) fn new(pref: ClosePref) -> Shell {
-        Shell { pref, tray_present: false, page_ready: false, quitting: false }
+        Shell { pref, tray_present: false, page_ready: false, quitting: false, menu: None, nav: false }
     }
 
     fn begin_quit(&mut self) -> QuitStep {
@@ -246,6 +330,21 @@ impl Shell {
     /// A document commit starts a new page: it is not ready until its own boot reports.
     fn page_started(&mut self) {
         self.page_ready = false;
+        self.nav = false;
+    }
+
+    /// Takes the page's menu only from a ready page that is not quitting; false leaves the state as it was.
+    fn set_menu(&mut self, spec: MenuSpec) -> bool {
+        if self.quitting || !self.page_ready {
+            return false;
+        }
+        self.menu = Some(spec);
+        self.nav = true;
+        true
+    }
+
+    fn menu_entries(&self, linux: bool) -> Vec<MenuEntry> {
+        menu_model(linux, self.menu.as_ref(), self.nav)
     }
 }
 
@@ -271,6 +370,7 @@ pub(crate) trait Effects {
     fn hide(&self);
     fn reveal(&self);
     fn emit_quit_requested(&self);
+    fn emit_navigate(&self, target: &str);
     fn arm_watchdog(&self);
     fn exit(&self);
 }
@@ -309,6 +409,19 @@ pub(crate) fn reveal_unless_quitting<E: Effects>(state: &Mutex<Shell>, fx: &E) {
     let quitting = lock(state).quitting;
     if !quitting {
         fx.reveal();
+    }
+}
+
+/// A navigating tray item: reveal the window, then tell the page where to go. Nothing happens while quitting or when
+/// the item is not offered now (a stale click from a menu the page has since replaced).
+pub(crate) fn navigate<E: Effects>(state: &Mutex<Shell>, fx: &E, target: &str) {
+    let offered = {
+        let shell = lock(state);
+        !shell.quitting && nav_targets(&shell.menu_entries(false)).iter().any(|id| id == target)
+    };
+    if offered {
+        fx.reveal();
+        fx.emit_navigate(target);
     }
 }
 
@@ -354,6 +467,21 @@ pub(crate) fn desktop_shell_get_prefs<R: Runtime>(app: AppHandle<R>) -> Result<P
     #[cfg(not(desktop))]
     {
         let _ = app;
+        Err(UNAVAILABLE.to_string())
+    }
+}
+
+/// The page's localized labels and Home modes for the tray menu. Ignored unless the page is ready and Quit is not
+/// running; the menu is replaced in place when a tray exists.
+#[tauri::command]
+pub(crate) fn desktop_shell_set_menu<R: Runtime>(app: AppHandle<R>, spec: MenuSpec) -> Result<(), String> {
+    #[cfg(desktop)]
+    {
+        imp::set_menu(&app, spec)
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = (app, spec);
         Err(UNAVAILABLE.to_string())
     }
 }
@@ -432,7 +560,7 @@ mod imp {
     use std::panic::{catch_unwind, AssertUnwindSafe};
     use std::sync::mpsc;
 
-    use tauri::menu::{Menu, MenuItem};
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
     use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
     use tauri::webview::{PageLoadEvent, PageLoadPayload};
     use tauri::{AppHandle, Emitter, Manager, Runtime, Webview, Window, WindowEvent};
@@ -461,6 +589,12 @@ mod imp {
         fn emit_quit_requested(&self) {
             if let Err(error) = self.0.emit(QUIT_REQUESTED_EVENT, ()) {
                 eprintln!("the quit request was not sent to the page: {}", error);
+            }
+        }
+
+        fn emit_navigate(&self, target: &str) {
+            if let Err(error) = self.0.emit(TRAY_NAVIGATE_EVENT, target) {
+                eprintln!("the tray navigation was not sent to the page: {}", error);
             }
         }
 
@@ -503,6 +637,8 @@ mod imp {
     pub(crate) fn on_page_load<R: Runtime>(webview: &Webview<R>, payload: &PageLoadPayload<'_>) {
         if webview.label() == "main" && payload.event() == PageLoadEvent::Started {
             with_shell(webview.app_handle(), |shell| lock(&shell.state).page_started());
+            // The navigation items belong to the document that supplied them.
+            refresh_menu(webview.app_handle());
         }
     }
 
@@ -526,6 +662,9 @@ mod imp {
                 with_shell(app, |shell| request_quit(&shell.state, &AppEffects(app.clone())));
             }
             Some(MenuAction::Open) => reveal_main(app),
+            Some(MenuAction::Navigate(target)) => {
+                with_shell(app, |shell| navigate(&shell.state, &AppEffects(app.clone()), &target));
+            }
             None => {}
         });
         if pref == ClosePref::Tray {
@@ -535,15 +674,57 @@ mod imp {
         }
     }
 
+    /// The menu of the current state; the item handler is the app's one, registered in `setup`.
+    fn build_menu<R: Runtime>(app: &AppHandle<R>) -> Result<Menu<R>, String> {
+        let entries = with_shell(app, |shell| lock(&shell.state).menu_entries(cfg!(target_os = "linux"))).unwrap_or_default();
+        let item = |id: &str, label: &str| MenuItem::with_id(app, id, label, true, None::<&str>).map_err(|e| e.to_string());
+        let menu = Menu::new(app).map_err(|e| e.to_string())?;
+        for entry in entries {
+            match entry {
+                MenuEntry::Item { id, label } => menu.append(&item(&id, &label)?).map_err(|e| e.to_string())?,
+                MenuEntry::Separator => menu.append(&PredefinedMenuItem::separator(app).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?,
+                MenuEntry::Submenu { label, items } => {
+                    let submenu = Submenu::new(app, label, true).map_err(|e| e.to_string())?;
+                    for (id, label) in items {
+                        submenu.append(&item(&id, &label)?).map_err(|e| e.to_string())?;
+                    }
+                    menu.append(&submenu).map_err(|e| e.to_string())?;
+                }
+            }
+        }
+        Ok(menu)
+    }
+
+    /// Replaces the menu of an existing tray on the main thread, never blocking the caller. The state is read when it
+    /// runs, so the latest menu wins.
+    pub(super) fn refresh_menu<R: Runtime>(app: &AppHandle<R>) {
+        let handle = app.clone();
+        let queued = app.run_on_main_thread(move || {
+            if let Some(tray) = handle.tray_by_id(TRAY_ID) {
+                let outcome = catch_unwind(AssertUnwindSafe(|| build_menu(&handle).and_then(|menu| tray.set_menu(Some(menu)).map_err(|e| e.to_string()))));
+                if !matches!(outcome, Ok(Ok(()))) {
+                    eprintln!("the tray menu was not updated");
+                }
+            }
+        });
+        if let Err(error) = queued {
+            eprintln!("the tray menu update was not queued: {}", error);
+        }
+    }
+
+    pub(super) fn set_menu<R: Runtime>(app: &AppHandle<R>, spec: MenuSpec) -> Result<(), String> {
+        let taken = with_shell(app, |shell| lock(&shell.state).set_menu(spec)).ok_or_else(|| UNAVAILABLE.to_string())?;
+        if taken {
+            refresh_menu(app);
+        }
+        Ok(())
+    }
+
     fn build_tray_on_main<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
         if app.tray_by_id(TRAY_ID).is_some() {
             return Ok(());
         }
-        let menu = Menu::new(app).map_err(|e| e.to_string())?;
-        for id in menu_ids(cfg!(target_os = "linux")) {
-            let item = MenuItem::with_id(app, id, menu_label(id), true, None::<&str>).map_err(|e| e.to_string())?;
-            menu.append(&item).map_err(|e| e.to_string())?;
-        }
+        let menu = build_menu(app)?;
         let mut builder = TrayIconBuilder::with_id(TRAY_ID)
             .menu(&menu)
             .tooltip(TRAY_TOOLTIP)
@@ -788,6 +969,7 @@ mod tests {
     #[derive(Default)]
     struct Fake {
         calls: RefCell<Vec<&'static str>>,
+        navigated: RefCell<Vec<String>>,
     }
 
     impl Fake {
@@ -808,6 +990,10 @@ mod tests {
         }
         fn emit_quit_requested(&self) {
             self.calls.borrow_mut().push("emit");
+        }
+        fn emit_navigate(&self, target: &str) {
+            self.navigated.borrow_mut().push(target.to_string());
+            self.calls.borrow_mut().push("navigate");
         }
         fn arm_watchdog(&self) {
             self.calls.borrow_mut().push("arm");
@@ -939,17 +1125,117 @@ mod tests {
         assert_eq!(on_second_launch(true), SecondLaunch::Drop);
     }
 
-    // T-R5, the S1 part: the menu model.
+    // T-R5: the menu model.
+    fn spec(modes: &[&str]) -> MenuSpec {
+        MenuSpec {
+            open: "O".into(),
+            settings: "S".into(),
+            home: "H".into(),
+            quit: "Q".into(),
+            modes: modes.iter().map(|id| ModeLabel { id: id.to_string(), label: id.to_uppercase() }).collect(),
+        }
+    }
+
+    fn item(id: &str, label: &str) -> MenuEntry {
+        MenuEntry::Item { id: id.to_string(), label: label.to_string() }
+    }
+
     #[test]
-    fn menu_ids_are_fixed_and_open_is_linux_only() {
-        assert_eq!(menu_ids(false), vec!["quit"]);
-        assert_eq!(menu_ids(true), vec!["open", "quit"]);
+    fn the_menu_without_navigation_is_quit_and_open_on_linux_only() {
+        assert_eq!(menu_model(false, None, false), vec![item("quit", "Quit")]);
+        assert_eq!(menu_model(true, None, false), vec![item("open", "Open"), MenuEntry::Separator, item("quit", "Quit")]);
+        // A spec alone, with no ready document, offers no navigation and keeps the localized Quit.
+        assert_eq!(menu_model(false, Some(&spec(&["rp", "hybrid"])), false), vec![item("quit", "Q")]);
+    }
+
+    #[test]
+    fn navigation_items_follow_the_modes_offered() {
+        let one = menu_model(false, Some(&spec(&["rp"])), true);
+        assert_eq!(one, vec![item("settings", "S"), item("home:rp", "H"), MenuEntry::Separator, item("quit", "Q")]);
+        let several = menu_model(false, Some(&spec(&["utility", "rp", "hybrid"])), true);
+        assert_eq!(
+            several,
+            vec![
+                item("settings", "S"),
+                MenuEntry::Submenu {
+                    label: "H".into(),
+                    items: vec![("home:rp".into(), "RP".into()), ("home:hybrid".into(), "HYBRID".into()), ("home:utility".into(), "UTILITY".into())],
+                },
+                MenuEntry::Separator,
+                item("quit", "Q"),
+            ],
+            "the order is canonical whatever order the page sent"
+        );
+        let none = menu_model(false, Some(&spec(&[])), true);
+        assert_eq!(none, vec![item("settings", "S"), MenuEntry::Separator, item("quit", "Q")]);
+    }
+
+    #[test]
+    fn unknown_modes_duplicates_and_bad_labels_are_dropped() {
+        let mut s = spec(&["rp", "rp", "elsewhere", "home:rp"]);
+        s.quit = "x".repeat(LABEL_LIMIT + 1);
+        s.settings = "   ".into();
+        let model = menu_model(false, Some(&s), true);
+        assert_eq!(model, vec![item("settings", "Settings"), item("home:rp", "H"), MenuEntry::Separator, item("quit", "Quit")]);
+    }
+
+    #[test]
+    fn menu_actions_name_only_ids_this_build_creates() {
         assert_eq!(menu_action("quit"), Some(MenuAction::Quit));
         assert_eq!(menu_action("open"), Some(MenuAction::Open));
-        assert_eq!(menu_action("settings"), None);
-        assert_eq!(menu_action("home:rp"), None);
-        assert_eq!(menu_label("quit"), "Quit");
-        assert_eq!(menu_label("open"), "Open");
+        assert_eq!(menu_action("settings"), Some(MenuAction::Navigate("settings".into())));
+        assert_eq!(menu_action("home:hybrid"), Some(MenuAction::Navigate("home:hybrid".into())));
+        assert_eq!(menu_action("home:elsewhere"), None);
+        assert_eq!(menu_action("home:"), None);
+        assert_eq!(menu_action("Settings"), None);
+    }
+
+    #[test]
+    fn the_menu_arrives_only_from_a_ready_page_and_a_page_load_ends_navigation() {
+        let mut shell = Shell::new(ClosePref::Tray);
+        assert!(!shell.set_menu(spec(&["rp"])), "a page that is not ready supplies nothing");
+        assert!(shell.menu.is_none());
+        shell.page_ready();
+        assert!(shell.set_menu(spec(&["rp"])));
+        assert_eq!(nav_targets(&shell.menu_entries(false)), vec!["settings", "home:rp"]);
+        shell.page_started();
+        assert!(nav_targets(&shell.menu_entries(false)).is_empty(), "a new document has no navigation items");
+        assert_eq!(shell.menu_entries(false), vec![item("quit", "Q")], "the localized Quit stays");
+        shell.quitting = true;
+        shell.page_ready = true;
+        assert!(!shell.set_menu(spec(&["rp"])), "no menu while quitting");
+    }
+
+    fn nav_shell(modes: &[&str]) -> Mutex<Shell> {
+        let mut shell = Shell::new(ClosePref::Tray);
+        shell.page_ready();
+        assert!(shell.set_menu(spec(modes)));
+        Mutex::new(shell)
+    }
+
+    #[test]
+    fn a_navigating_item_reveals_then_emits_only_when_offered() {
+        let shell = nav_shell(&["rp", "hybrid"]);
+        let fx = Fake::default();
+        navigate(&shell, &fx, "home:hybrid");
+        assert_eq!(fx.calls(), vec!["reveal", "navigate"], "reveal first, so the page is visible when it moves");
+        assert_eq!(*fx.navigated.borrow(), vec!["home:hybrid".to_string()]);
+        navigate(&shell, &fx, "home:utility");
+        navigate(&shell, &fx, "nonsense");
+        assert_eq!(fx.count("navigate"), 1, "a mode the page did not offer is refused");
+        lock(&shell).page_started();
+        navigate(&shell, &fx, "settings");
+        assert_eq!(fx.count("navigate"), 1, "a stale click after a page load does nothing");
+    }
+
+    #[test]
+    fn navigation_is_swallowed_while_quitting() {
+        let shell = nav_shell(&["rp"]);
+        let fx = Fake::default();
+        request_quit(&shell, &fx);
+        navigate(&shell, &fx, "settings");
+        assert_eq!(fx.count("reveal"), 0);
+        assert_eq!(fx.count("navigate"), 0);
     }
 
     #[test]

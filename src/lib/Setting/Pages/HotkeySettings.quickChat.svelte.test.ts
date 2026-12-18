@@ -50,8 +50,14 @@ vi.mock(import('src/ts/stores.svelte'), () => {
     } as unknown as typeof import('src/ts/stores.svelte')
 })
 
+vi.mock('src/ts/desktopShell/desktopShellNative', () => ({
+    getShellPrefs: vi.fn(async () => ({ closeToTray: false, trayPresent: false })),
+    setShellPrefs: vi.fn(),
+}))
+
 vi.mock('src/ts/alertBack', () => ({ closeDialogForBack: vi.fn() }))
 
+import { tick } from 'svelte'
 import { resetBackHandlersForTests } from 'src/ts/backHandlers'
 import HotkeySettings from './HotkeySettings.svelte'
 
@@ -92,5 +98,18 @@ describe('the Quick Chat section on the Shortcuts page', () => {
         expect(section).not.toBeNull()
         const fixed = target.querySelector('[data-hotkey-fixed]')!.closest('section')!
         expect(fixed.compareDocumentPosition(section!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
+    test('V8: the Window and tray section follows the same desktop gate', async () => {
+        desktop.value = false
+        const off = show()
+        await tick()
+        expect(off.querySelector('[data-part="settings-desktop-shell"]')).toBeNull()
+        desktop.value = true
+        const on = show()
+        await tick()
+        await Promise.resolve()
+        flushSync()
+        expect(on.querySelector('[data-part="settings-desktop-shell"]')).not.toBeNull()
     })
 })
