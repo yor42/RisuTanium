@@ -1,0 +1,172 @@
+<script lang="ts">
+    import { X } from '@lucide/svelte'
+    import { language } from 'src/lang'
+    import { alertConfirm } from 'src/ts/alert'
+    import { COMPOSER_DRAFT_KIND, registerDraft, unregisterDraft } from 'src/ts/localDrafts'
+    import { isImeComposing } from 'src/ts/ime/compositionGuard'
+    import {
+        restoreUtilitySelection,
+        sendUtility,
+        stopUtility,
+        utilityConversation,
+        utilitySelection,
+    } from 'src/ts/process/utility/utilityConversation.svelte'
+    import { findAssistant } from 'src/ts/process/utility/assistants/assistantModel'
+    import { parseUtilityLine } from 'src/ts/process/utility/slashUtility'
+    import { v4 } from 'uuid'
+    import Button from '../UI/GUI/Button.svelte'
+    import AllowanceChip from '../Utility/AllowanceChip.svelte'
+    import { utilityDraft } from '../Utility/utilityDraft.svelte'
+    import { holdUtilityQuestions } from '../Utility/utilityQuestions.svelte'
+
+    interface Props {
+        /** Restores the window and minimizes it. */
+        onclose: () => void
+        /** Restores the window and shows the full Hybrid screen. */
+        onopenfull: () => void
+    }
+
+    const { onclose, onopenfull }: Props = $props()
+
+    /** How many of the latest turns the compact view shows. */
+    const SHOWN_TURNS = 10
+
+    let notice = $state('')
+    let turnsElement = $state<HTMLElement>()
+    let composerElement = $state<HTMLTextAreaElement>()
+
+    restoreUtilitySelection()
+    // The delete-oldest and token-cap questions are asked here while the full screen is not mounted. The hold is made at
+    // creation and released on destroy.
+    holdUtilityQuestions(alertConfirm)
+
+    const assistantName = $derived.by(() => {
+        const id = utilityConversation.assistantId
+        const name = id === null ? null : findAssistant(id)?.name ?? null
+        return name !== null && name !== '' ? name : language.utility.titleHybrid
+    })
+    const turns = $derived(utilityConversation.turns.slice(-SHOWN_TURNS))
+    const running = $derived(utilityConversation.runId !== null)
+    const canSend = $derived(
+        !running && !utilityConversation.preparing && utilityConversation.readOnly === null && utilityDraft.text.trim() !== '',
+    )
+
+    // Unsent text is a local draft while the input holds any, so a page that cannot save offers the drafts wording on its
+    // park prompt even when the full screen is not mounted to register it. Only the emptiness is tracked.
+    const draftKey = `quick-chat-input-${v4()}`
+    const hasDraft = $derived(utilityDraft.text !== '')
+    $effect(() => {
+        if (hasDraft) {
+            registerDraft(draftKey, COMPOSER_DRAFT_KIND)
+            return () => unregisterDraft(draftKey)
+        }
+    })
+
+    // The layer opens ready to type: the composer takes focus once it exists.
+    $effect(() => {
+        composerElement?.focus()
+    })
+
+    // Keeps the newest text in view while a reply streams.
+    $effect(() => {
+        void turns.length
+        void turns[turns.length - 1]?.content
+        if (turnsElement) {
+            turnsElement.scrollTop = turnsElement.scrollHeight
+        }
+    })
+
+    async function send() {
+        if (!canSend) {
+            return
+        }
+        // A slash line is not sent from here: the text stays and the note says where commands work.
+        if (parseUtilityLine(utilityDraft.text).kind !== 'message') {
+            notice = language.quickChatCommandsInFull
+            return
+        }
+        const text = utilityDraft.text
+        utilityDraft.text = ''
+        notice = ''
+        const result = await sendUtility(utilitySelection.presetId, text)
+        // A refused send keeps the typed text, unless something new was typed meanwhile.
+        if (result.status === 'refused') {
+            if (utilityDraft.text === '') {
+                utilityDraft.text = text
+            }
+            if (result.message !== '') {
+                notice = result.message
+            }
+        }
+    }
+
+    // Enter sends; Shift+Enter, and any key during an IME composition, leave the key to the field.
+    function onComposerKey(event: KeyboardEvent) {
+        if (event.key !== 'Enter' || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || isImeComposing(event)) {
+            return
+        }
+        event.preventDefault()
+        void send()
+    }
+</script>
+
+<!-- Escape is handled by the controller's window listener, which is live exactly while this layer is shown. The layer takes the pattern layer z-index and follows the screen chain in the DOM, so it paints above the chain's sheets and dialogs at the same z-index; the alert and task layers come later in the DOM and stay above it. -->
+<div
+    class="fixed inset-0 flex flex-col bg-bgcolor text-textcolor outline-hidden"
+    style="z-index: var(--pattern-z-layer)"
+    role="dialog"
+    aria-modal="true"
+    aria-label={language.quickChatCompactLabel}
+    tabindex="-1"
+    data-part="quick-chat-compact"
+    data-testid="quick-chat-compact"
+>
+    <div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-darkborderc px-3 py-2" data-testid="quick-chat-compact-header">
+        <h1 class="min-w-0 grow truncate text-lg font-bold" data-testid="quick-chat-compact-assistant">{assistantName}</h1>
+        <AllowanceChip />
+        <Button className="min-h-11" styled="outlined" onclick={onopenfull}>{language.quickChatOpenFull}</Button>
+        <button class="flex min-h-11 min-w-11 items-center justify-center text-textcolor2 hover:text-textcolor risu-focus-ring" aria-label={language.quickChatClose} data-testid="quick-chat-compact-close" onclick={onclose}>
+            <X />
+        </button>
+    </div>
+    <div class="flex min-h-0 grow flex-col gap-3 overflow-y-auto p-3" data-part="quick-chat-compact-turns" data-testid="quick-chat-compact-turns" bind:this={turnsElement}>
+        {#each turns as turn}
+            <div class="rounded-md border border-darkborderc bg-darkbg p-3">
+                <div class="mb-1 text-sm text-textcolor2">
+                    {turn.role === 'user' ? language.utility.roleYou : language.utility.roleAssistant}
+                </div>
+                <!-- Reply text is shown as plain text only; it is never parsed as markup. -->
+                <div class="whitespace-pre-wrap break-words" data-testid="quick-chat-turn-text">{turn.content}</div>
+                {#if turn.state === 'streaming' && turn.content === ''}
+                    <div class="text-textcolor2">{language.utility.waiting}</div>
+                {:else if turn.state === 'stopped'}
+                    <div class="text-textcolor2" data-testid="quick-chat-turn-stopped">{language.utility.stopped}</div>
+                {:else if turn.state === 'failed'}
+                    <div class="text-draculared" role="alert" data-testid="quick-chat-turn-error">{language.utility.failedPrefix} {turn.error}</div>
+                {/if}
+            </div>
+        {/each}
+    </div>
+    <div class="flex shrink-0 flex-col gap-2 border-t border-darkborderc p-3">
+        {#if notice}
+            <div class="text-sm text-textcolor2" role="status" data-testid="quick-chat-compact-notice">{notice}</div>
+        {/if}
+        <textarea
+            class="min-h-20 w-full resize-none rounded-md border border-darkborderc bg-transparent px-3 py-2 text-textcolor focus:border-borderc focus:outline-hidden risu-focus-ring"
+            placeholder={language.quickChatComposerHint}
+            aria-label={language.utility.messagePlaceholder}
+            data-part="quick-chat-compact-input"
+            data-testid="quick-chat-compact-input"
+            bind:this={composerElement}
+            bind:value={utilityDraft.text}
+            onkeydown={onComposerKey}
+        ></textarea>
+        <div class="flex items-center gap-2">
+            {#if running}
+                <Button className="min-h-11" styled="danger" onclick={stopUtility}>{language.utility.stop}</Button>
+            {:else}
+                <Button className="min-h-11" disabled={!canSend} onclick={send}>{language.utility.send}</Button>
+            {/if}
+        </div>
+    </div>
+</div>
