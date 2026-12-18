@@ -492,11 +492,12 @@ describe('library skills in a run (#1267 S4)', () => {
         seedWorkspaceWithSkill()
         h.request.mockResolvedValue({ type: 'success', result: 'ok' })
         await sendUtility('p1', 'hello')
-        expect(h.clearMemo).toHaveBeenCalledTimes(1)
+        // The run's end does not await the clear, so it lands once the reader module has loaded.
+        await vi.waitFor(() => expect(h.clearMemo).toHaveBeenCalledTimes(1))
 
         h.request.mockRejectedValue(new Error('boom'))
         await sendUtility('p1', 'again')
-        expect(h.clearMemo).toHaveBeenCalledTimes(2)
+        await vi.waitFor(() => expect(h.clearMemo).toHaveBeenCalledTimes(2))
     })
 })
 

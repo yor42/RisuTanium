@@ -1846,13 +1846,12 @@ async function runSendWith(
             // The remembered library zip is dropped when a workspace run ends. A read that a Stop abandoned mid-load can still
             // store its zip after this; it is then dropped when the next workspace run ends. Only a run with a workspace can
             // read one, and the reader module (which loads the app store) is not loaded for a run that has none.
+            // Not awaited: nothing between the reply settling and the settled write below may wait, because a frozen hidden
+            // page may run no loading task until it is shown, and the turn would stay unstored with the keep-alive held. A
+            // clear that lands after the next run memoised a zip only costs that run a re-read. A reader that cannot load
+            // holds no zip.
             if (workspaceId !== null) {
-                try {
-                    (await import('./library/libraryRead')).clearLibraryReadMemo()
-                }
-                catch {
-                    // A reader that cannot load holds no zip.
-                }
+                void import('./library/libraryRead').then(({ clearLibraryReadMemo }) => clearLibraryReadMemo()).catch(() => { })
             }
             if (utilityConversation.runId === run.id) {
                 utilityConversation.runId = null
