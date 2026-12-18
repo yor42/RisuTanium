@@ -6,7 +6,7 @@ import { describe, test, expect, vi } from 'vitest'
 import '../../../polyfill'
 import {
     CAPABILITY_CLASSES, baseCapability, capabilityFlags, classifiedInternalUrls, classifyCapability, isCapabilityClass,
-    isInstructionPath, isToolClassified,
+    isInstructionPath, isSideEffectFree, isToolClassified, SIDE_EFFECT_FREE_TOOLS,
 } from '../toolCapability'
 import type { CapabilityClass } from '../toolCapability'
 import { classifyTool } from '../toolPermission'
@@ -76,6 +76,17 @@ describe('TS-5 every listed tool has a class', () => {
         expect(classifyTool('internal:checklist', 'update_checklist')).toBe('free')
         expect(baseCapability('internal:checklist', 'other')).toBe('unknown')
         expect(classifiedInternalUrls()).toContain('internal:checklist')
+    })
+
+    test('A-T15 the sub-task tool is classified free under internal:delegate, and the read-only allow-list is exactly the pure tools', async () => {
+        expect(baseCapability('internal:delegate', 'delegate_task')).toBe('free')
+        expect(baseCapability('internal:delegate', 'other')).toBe('unknown')
+        expect(classifiedInternalUrls()).toContain('internal:delegate')
+        expect([...SIDE_EFFECT_FREE_TOOLS].sort()).toEqual(['calculate', 'convert_units', 'current_time', 'roll_dice'])
+        expect(isSideEffectFree('internal:pure', 'calculate')).toBe(true)
+        for (const [url, name] of [['internal:checklist', 'update_checklist'], ['internal:aiaccess', 'runLLM'], ['internal:googlesearch', 'google_search'], ['internal:delegate', 'delegate_task'], ['internal:workspace', 'read_file'], ['internal:other', 'calculate']]) {
+            expect(isSideEffectFree(url, name)).toBe(false)
+        }
     })
 
     test('every tool a real client lists maps to a non-unknown class', async () => {
@@ -220,8 +231,8 @@ describe('legacy classifyTool equivalence', () => {
             }
         }
         expect(pairs).toBeGreaterThan(60)
-        // internal:checklist is new (no legacy class): it is the only classified URL outside the legacy table.
-        expect(classifiedInternalUrls().sort()).toEqual([...Object.keys(OLD), 'internal:checklist'].sort())
+        // internal:checklist and internal:delegate are new (no legacy class): they are the only classified URLs outside the legacy table.
+        expect(classifiedInternalUrls().sort()).toEqual([...Object.keys(OLD), 'internal:checklist', 'internal:delegate'].sort())
     })
 })
 

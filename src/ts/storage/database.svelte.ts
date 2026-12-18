@@ -976,6 +976,11 @@ export interface Database{
      */
     utilityHistoryLimits?:UtilityHistoryLimits
     /**
+     * Tool rounds per reply in Utility and Hybrid. Absent reads as 25. Read only through `readToolRounds`. A stored value outside
+     * 4..250 is read clamped and kept as stored. Fork-only; a `.bin` leaves it out and names it; settings-only and full `.rtb` carry it.
+     */
+    utilityToolRounds?:number
+    /**
      * The skill library: one record per imported entry, whose zip archive is the `assets/sk-*.risuskill` file the record names.
      * Absent until the first import; a config-root field (not partitioned) that no `.bin` carries. A record this build cannot read
      * is kept as stored and still holds its file.

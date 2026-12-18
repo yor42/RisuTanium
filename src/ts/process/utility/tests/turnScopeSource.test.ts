@@ -9,7 +9,7 @@
  * Utility suites (`expectScopedRequests`) carry the behaviour. This file imports nothing from `turnScope.ts`, so a
  * missing seam fails an assertion, not the import.
  */
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, test } from 'vitest'
 
@@ -100,5 +100,56 @@ describe('S0: the turn scope has one writer', () => {
         expect(owner).toMatch(/\btools: scope\.tools\b/)
         expect(owner).toMatch(/\buseStreaming: scope\.useStreaming\b/)
         expect(owner).not.toMatch(/tools\.length === 0/)
+    })
+})
+
+/**
+ * A-T12 / S-T10 (E3): the sub-task has no limit of its own. The three sub-task modules name neither the shared default limit
+ * nor a literal 25, never create a loop and never take a controller; every limit they apply is read from the root through
+ * `roundLimitOf` in `toolLoop.ts`. Only the Utility run owner assigns a root's `maxRounds`, and only `applyTurnScope`
+ * marks a loop read-only. The guard reads source text, so aliasing evades it; the behaviour tests carry the numbers.
+ */
+describe('A-T12: no second limit on a sub-task path', () => {
+    const PROCESS_DIR = resolve(UTILITY_DIR, '..')
+    const SUB_RUN_MODULES = [
+        resolve(UTILITY_DIR, 'subRun.ts'),
+        resolve(PROCESS_DIR, 'mcp', 'delegateclient.ts'),
+        resolve(PROCESS_DIR, 'mcp', 'delegateSink.ts'),
+    ]
+
+    function productionSources(dir: string): string[] {
+        return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+            const path = resolve(dir, entry.name)
+            if (entry.isDirectory()) {
+                return entry.name === 'tests' ? [] : productionSources(path)
+            }
+            return /\.(ts|svelte)$/.test(entry.name) && !/\.test\./.test(entry.name) ? [path] : []
+        })
+    }
+
+    test.each(SUB_RUN_MODULES.map((path) => [path.slice(PROCESS_DIR.length + 1), path]))('%s names no fixed limit, loop creation, controller or run owner', (_name, path) => {
+        expect(existsSync(path), 'a sub-task module is missing').toBe(true)
+        const source = stripComments(readFileSync(path, 'utf8'))
+
+        expect(source).not.toMatch(/\b25\b/)
+        expect(source).not.toMatch(/TOOL_LOOP_MAX_ROUNDS|newToolLoop/)
+        expect(source).not.toMatch(/AbortController/)
+        expect(source).not.toMatch(/from '[^']*(utilityConversation|utilityRuns)[^']*'/)
+    })
+
+    test('the gate names the shared limit nowhere', () => {
+        const source = stripComments(readFileSync(resolve(PROCESS_DIR, 'mcp', 'toolAuthorize.ts'), 'utf8'))
+
+        expect(source).not.toMatch(/TOOL_LOOP_MAX_ROUNDS|maxRounds|roundLimitOf/)
+    })
+
+    test('only the Utility run owner assigns maxRounds, and only applyTurnScope assigns readOnly', () => {
+        const writes = (pattern: RegExp) => productionSources(PROCESS_DIR)
+            .filter((path) => pattern.test(stripComments(readFileSync(path, 'utf8'))))
+            .map((path) => path.slice(PROCESS_DIR.length + 1).replaceAll('\\', '/'))
+
+        expect(writes(/\.\s*maxRounds\s*=(?!=)/)).toEqual(['utility/utilityConversation.svelte.ts'])
+        // The Utility conversation has its own unrelated readOnly reason; only a loop receiver counts here.
+        expect(writes(/\b(?:toolLoop|loop|child|state)\s*\.\s*readOnly\s*=(?!=)/)).toEqual(['utility/turnScope.ts'])
     })
 })

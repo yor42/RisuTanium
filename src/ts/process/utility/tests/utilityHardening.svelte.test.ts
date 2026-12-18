@@ -17,7 +17,10 @@ import { fillLang } from 'src/lang/fill'
 import { LLMFormat } from '../../../model/types'
 import { setPageStorageMode } from '../../../storage/pageStorageMode'
 import { DBState } from '../../../stores.svelte'
-import { capResult, reportToolStep, TOOL_LOOP_MAX_CONSECUTIVE_ERRORS, TOOL_LOOP_MAX_ROUNDS, type ToolLoopState } from '../../request/toolLoop'
+import { capResult, reportToolStep, roundLimitOf, TOOL_LOOP_MAX_CONSECUTIVE_ERRORS, TOOL_LOOP_MAX_ROUNDS, type ToolLoopState } from '../../request/toolLoop'
+import { canContinueCapped } from '../conversations/conversationModel'
+import { getSavedConversation } from '../conversations/conversationStore'
+import { setToolRounds } from '../toolRounds'
 import {
     continueUtility, newUtilityConversation, sendUtility, setUtilityWorkspace, utilityConversation,
 } from '../utilityConversation.svelte'
@@ -194,5 +197,82 @@ describe('continueUtility', () => {
 
         expect(h.request).not.toHaveBeenCalled()
         expect(utilityConversation.turns).toEqual([])
+    })
+})
+
+describe('the round limit of a Utility or Hybrid reply', () => {
+    function loopOf(call: number): ToolLoopState {
+        return (h.request.mock.calls[call][0] as Arg).toolLoop as ToolLoopState
+    }
+
+    test.each(['utility', 'hybrid'] as const)('S-T3 %s: the run root carries 25 when nothing is saved, the saved value, and a stored 400 as 250 without rewriting it', async (mode) => {
+        h.request.mockResolvedValue({ type: 'success', result: 'done' })
+        utilityConversation.mode = mode
+
+        await sendUtility('p1', 'one')
+        expect(loopOf(0).maxRounds).toBe(25)
+
+        ;(DBState.db as unknown as { utilityToolRounds?: unknown }).utilityToolRounds = 40
+        await sendUtility('p1', 'two')
+        expect(loopOf(1).maxRounds).toBe(40)
+
+        ;(DBState.db as unknown as { utilityToolRounds?: unknown }).utilityToolRounds = 400
+        await sendUtility('p1', 'three')
+        expect(loopOf(2).maxRounds).toBe(250)
+        expect((DBState.db as unknown as { utilityToolRounds?: unknown }).utilityToolRounds).toBe(400)
+    })
+
+    test('S-T6 a rounds-capped turn at 40 stores the text naming 40 and is marked capped by rounds', async () => {
+        ;(DBState.db as unknown as { utilityToolRounds?: unknown }).utilityToolRounds = 40
+        failsOnRounds()
+
+        await sendUtility('p1', 'go')
+
+        expect(lastTurn()).toMatchObject({ state: 'failed', error: fillLang(language.errors.toolLoopLimit, { rounds: 40 }), capped: 'rounds' })
+        expect(lastTurn().error).not.toContain('25')
+        const saved = getSavedConversation(utilityConversation.conversationId)
+        if (saved !== undefined) {
+            expect(JSON.stringify(saved.turns)).toContain('40 rounds')
+        }
+    })
+
+    test('S-T9 a change of the setting while a request is held does not move the live loop; the next send and Continue use it', async () => {
+        ;(DBState.db as unknown as { utilityToolRounds?: unknown }).utilityToolRounds = 5
+        let release!: () => void
+        h.request.mockImplementation(() => new Promise((resolve) => {
+            release = () => resolve({ type: 'success', result: 'done' })
+        }))
+        const sending = sendUtility('p1', 'go')
+        await vi.waitFor(() => expect(h.request).toHaveBeenCalledTimes(1))
+        const live = loopOf(0)
+        expect(live.maxRounds).toBe(5)
+
+        expect(setToolRounds(8)).toEqual({ ok: true })
+
+        expect(live.maxRounds).toBe(5)
+        release()
+        await sending
+        expect(roundLimitOf(live)).toBe(5)
+
+        failsOnRounds()
+        await sendUtility('p1', 'again')
+        expect(loopOf(1).maxRounds).toBe(8)
+    })
+
+    test('S-T8 Continue after a capped reply starts a fresh loop at the limit in effect then', async () => {
+        ;(DBState.db as unknown as { utilityToolRounds?: unknown }).utilityToolRounds = 5
+        failsOnRounds()
+        await sendUtility('p1', 'go')
+        expect(lastTurn()).toMatchObject({ capped: 'rounds', error: fillLang(language.errors.toolLoopLimit, { rounds: 5 }) })
+        expect(canContinueCapped(lastTurn() as never)).toBe(true)
+        setToolRounds(8)
+        h.request.mockResolvedValue({ type: 'success', result: 'ok' })
+
+        await continueUtility('p1')
+
+        const continued = loopOf(h.request.mock.calls.length - 1)
+        expect(continued.maxRounds).toBe(8)
+        expect(continued.rounds).toBe(0)
+        expect(continued.capped).toBe(false)
     })
 })

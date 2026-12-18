@@ -406,6 +406,7 @@ export const languageSpanish = {
         unreadable > 0 ? (unreadable === 1 ? '1 conversación de utilidad o híbrida guardada que no se pudo leer' : `${unreadable} conversaciones de utilidad e híbridas guardadas que no se pudieron leer`) : '',
         limits ? 'los límites que estableciste para las conversaciones de utilidad e híbridas guardadas' : '',
     ].filter((part) => part !== '').join(' y '),
+    settingsShellDataLeaveOutToolRounds: "las rondas de herramientas por respuesta que estableciste para utilidad e híbrido",
     settingsShellDataLeaveOutSkillLibrary: (count: number, limits: boolean) => [
         count > 0 ? (count === 1 ? '1 entrada de la biblioteca de skills' : `${count} entradas de la biblioteca de skills`) : '',
         limits ? 'los límites que estableciste para la biblioteca de skills' : '',
@@ -427,6 +428,7 @@ export const languageSpanish = {
     settingsShellDataKindUsage: "Estadísticas de uso y precios de modelos",
     settingsShellDataKindIrisHistory: "Conversaciones con Iris",
     settingsShellDataKindConversations: "Conversaciones de utilidad e híbridas guardadas y sus límites",
+    settingsShellDataKindToolRounds: "Rondas de herramientas por respuesta de utilidad e híbrido",
     settingsShellDataKindSkillLibrary: "Biblioteca de skills y sus límites",
     settingsShellDataKindMcpServers: "Servidores MCP",
     settingsShellDataKindSlashCommands: "Comandos con barra personalizados",
@@ -4754,6 +4756,7 @@ export const languageSpanish = {
         `${count === 1 ? '1 espacio de trabajo de utilidad se guarda' : `${count} espacios de trabajo de utilidad se guardan`} solo en este dispositivo y en las copias .rtb, y un archivo de copia de seguridad .bin no tiene lugar para ${count === 1 ? 'él' : 'ellos'}, así que ${count === 1 ? 'se omitiría' : 'se omitirían'} de esta copia. ${count === 1 ? 'Permanece' : 'Permanecen'} en esta aplicación; solo la copia no ${count === 1 ? 'lo incluye' : 'los incluye'}. ¿Crear la copia de seguridad sin ${count === 1 ? 'él' : 'ellos'}? Si rechazas, no se crea ningún archivo de copia. Todavía no se ha escrito nada.\n\n${names.join('\n')}${count > names.length ? `\n...y ${count - names.length} más` : ''}`,
     "backupThemePacksConfirm": (count: number, names: string[]) =>
         `${count === 1 ? '1 paquete de tema se guarda' : `${count} paquetes de tema se guardan`} solo en este dispositivo y en las copias .rtb, y un archivo de copia de seguridad .bin no tiene lugar para ${count === 1 ? 'él' : 'ellos'} ni para sus archivos, así que ${count === 1 ? 'se omitiría' : 'se omitirían'} de esta copia. ${count === 1 ? 'Permanece' : 'Permanecen'} en esta aplicación; solo la copia no ${count === 1 ? 'lo incluye' : 'los incluye'}. ¿Crear la copia de seguridad sin ${count === 1 ? 'él' : 'ellos'}? Si rechazas, no se crea ningún archivo de copia. Todavía no se ha escrito nada.\n\n${names.join('\n')}${count > names.length ? `\n...y ${count - names.length} más` : ''}`,
+    "backupToolRoundsConfirm": "Una copia de seguridad .bin no tiene dónde guardar las rondas de herramientas por respuesta que estableciste para utilidad e híbrido, así que esta copia deja fuera ese ajuste. Este dispositivo lo conserva, y las copias .rtb lo incluyen. ¿Crear la copia sin él?",
     "backupConversationsConfirm": (what: string) => `Una copia de seguridad .bin no tiene dónde guardar las conversaciones de utilidad e híbridas guardadas ni sus límites, así que esta copia deja fuera lo siguiente: ${what}. Este dispositivo lo conserva, y las copias .rtb lo incluyen. ¿Crear la copia sin ello?`,
     "backupAssistantsConfirm": (what: string, names: string[], more: number) => `Una copia de seguridad .bin no tiene dónde guardar los asistentes híbridos, así que esta copia deja fuera lo siguiente: ${what}. Este dispositivo lo conserva, y las copias .rtb lo incluyen. ¿Crear la copia sin ello?${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n...y ${more} más` : ''}` : ''}`,
     "backupSlashCommandsConfirm": (what: string, names: string[], more: number) => `Una copia de seguridad .bin no tiene dónde guardar los comandos con barra personalizados, así que esta copia deja fuera lo siguiente: ${what}. Este dispositivo lo conserva, y las copias .rtb lo incluyen. ¿Crear la copia sin ello?${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n...y ${more} más` : ''}` : ''}`,
@@ -5989,6 +5992,15 @@ export const languageSpanish = {
         errorCapped: "Las llamadas a herramientas del modelo fallaron {errors} veces seguidas, por lo que se detuvo la respuesta.",
         builtinTools: "Usar herramientas integradas en el chat",
         builtinToolsHelp: "Permite que el modelo mantenga una lista de tareas y, en conversaciones sin espacio de trabajo, consulte la hora, calcule, tire dados y convierta unidades. Las respuestas llegan de una sola vez en lugar de mostrarse en streaming. No se usa con la Custom API ni con modelos personalizados. Desactívalo si tu modelo no admite herramientas.",
+        subTasks: "Permitir subtareas",
+        subTasksHelp: "En conversaciones sin espacio de trabajo, el modelo puede pasar una parte de una tarea a un ayudante. Requiere herramientas integradas.",
+        toolRounds: {
+            label: "Rondas de herramientas por respuesta",
+            help: "Las subtareas usan rondas del mismo límite.",
+            outOfRange: (min: number, max: number) => `Introduce un número entero de ${min} a ${max}.`,
+            restoring: "Se está ejecutando una restauración. Inténtalo de nuevo cuando termine.",
+            readOnly: "Esta página no puede guardar cambios ahora mismo.",
+        },
         checklist: {
             title: "Lista de tareas",
             progress: "{done} de {total} completadas",

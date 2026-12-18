@@ -402,6 +402,7 @@ export const languageChinese = {
         unreadable > 0 ? `${unreadable} 个无法读取的已保存工具和混合对话` : '',
         limits ? '你为已保存工具和混合对话设置的限制' : '',
     ].filter((part) => part !== '').join('和'),
+    "settingsShellDataLeaveOutToolRounds": "你为工具和混合设置的每次回复工具轮数",
     "settingsShellDataLeaveOutSkillLibrary": (count: number, limits: boolean) => [
         count > 0 ? `${count} 个技能库条目` : '',
         limits ? '你为技能库设置的限制' : '',
@@ -423,6 +424,7 @@ export const languageChinese = {
     "settingsShellDataKindUsage": "使用统计和模型价格",
     "settingsShellDataKindIrisHistory": "Iris 对话",
     "settingsShellDataKindConversations": "已保存的工具和混合对话及其限制",
+    "settingsShellDataKindToolRounds": "工具和混合的每次回复工具轮数",
     "settingsShellDataKindSkillLibrary": "技能库及其限制",
     "settingsShellDataKindMcpServers": "MCP 服务器",
     "settingsShellDataKindSlashCommands": "自定义斜杠命令",
@@ -4748,6 +4750,7 @@ export const languageChinese = {
         `有 ${count} 个工具工作区仅保存在此设备和 .rtb 备份中，而 .bin 备份文件中没有存放它们的位置，因此它们将不会包含在此备份中。它们仍保留在本应用中，只是备份里没有。是否创建不含它们的备份？如果拒绝，将不会创建备份文件。目前尚未写入任何内容。\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 个` : ''}`,
     "backupThemePacksConfirm": (count: number, names: string[]) =>
         `有 ${count} 个主题包仅保存在此设备和 .rtb 备份中，而 .bin 备份文件中没有存放它们及其文件的位置，因此它们将不会包含在此备份中。它们仍保留在本应用中，只是备份里没有。是否创建不含它们的备份？如果拒绝，将不会创建备份文件。目前尚未写入任何内容。\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 个` : ''}`,
+    "backupToolRoundsConfirm": ".bin 备份中没有存放你为工具和混合设置的每次回复工具轮数的位置，因此此备份不会包含该设置。它仍保留在此设备上，.rtb 备份则会包含它。是否创建不含该设置的备份？",
     "backupConversationsConfirm": (what: string) => `.bin 备份中没有存放已保存的工具和混合对话或其限制的位置，因此此备份不会包含：${what}。它们仍保留在此设备上，.rtb 备份则会包含它们。是否创建不含它们的备份？`,
     "backupAssistantsConfirm": (what: string, names: string[], more: number) => `.bin 备份中没有存放混合助手的位置，因此此备份不会包含：${what}。它们仍保留在此设备上，.rtb 备份则会包含它们。是否创建不含它们的备份？${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n……另有 ${more} 项` : ''}` : ''}`,
     "backupSlashCommandsConfirm": (what: string, names: string[], more: number) => `.bin 备份中没有存放自定义斜杠命令的位置，因此此备份不会包含：${what}。它们仍保留在此设备上，.rtb 备份则会包含它们。是否创建不含它们的备份？${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n……另有 ${more} 项` : ''}` : ''}`,
@@ -5978,6 +5981,15 @@ export const languageChinese = {
         "errorCapped": "模型的工具调用连续失败 {errors} 次，因此已停止回复。",
         "builtinTools": "在聊天中使用内置工具",
         "builtinToolsHelp": "让模型可以维护一份清单，并在没有工作区的对话中查看时间、计算、掷骰子和换算单位。回复会一次性送达，而不是流式输出。不适用于 Custom API 或自定义模型。如果你的模型不支持工具，请关闭此项。",
+        "subTasks": "允许子任务",
+        "subTasksHelp": "在没有工作区的对话中，模型可以把任务的一部分交给助手处理。需要内置工具。",
+        "toolRounds": {
+            "label": "每次回复的工具轮数",
+            "help": "子任务会占用同一上限内的轮数。",
+            "outOfRange": (min: number, max: number) => `请输入 ${min} 到 ${max} 之间的整数。`,
+            "restoring": "正在进行还原。请在完成后重试。",
+            "readOnly": "此页面目前无法保存更改。",
+        },
         "checklist": {
             "title": "清单",
             "progress": "已完成 {done}/{total}",

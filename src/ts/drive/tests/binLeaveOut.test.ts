@@ -10,7 +10,7 @@ function label(key: string, kinds: ForkOnlyKind[], branches?: ForkOnlyChatLabel[
     return { key, text: `Char / ${key}`, kinds, ...(branches !== undefined ? { branches } : {}) }
 }
 
-const NONE: BinLeaveOutInput = { chats: [], taskPresets: [], workspaces: [], themePacks: [], usageStats: false, chroMemory: false, chatDrafts: { drafts: 0, hintChats: 0 }, presetLocks: [], taskParameters: { presets: [], lines: [] }, irisHistory: false, utilityConversations: { count: 0, unreadable: 0, limits: false }, skillLibrary: { names: [], limits: false }, mcpServers: [], slashCommands: { names: [], unreadable: 0 }, utilityAssistants: { names: [], unreadable: 0 } }
+const NONE: BinLeaveOutInput = { chats: [], taskPresets: [], workspaces: [], themePacks: [], usageStats: false, chroMemory: false, chatDrafts: { drafts: 0, hintChats: 0 }, presetLocks: [], taskParameters: { presets: [], lines: [] }, irisHistory: false, utilityConversations: { count: 0, unreadable: 0, limits: false }, utilityToolRounds: false, skillLibrary: { names: [], limits: false }, mcpServers: [], slashCommands: { names: [], unreadable: 0 }, utilityAssistants: { names: [], unreadable: 0 } }
 
 describe('binLeaveOutSummary', () => {
     test('nothing to leave out gives an empty list', () => {
@@ -30,6 +30,7 @@ describe('binLeaveOutSummary', () => {
             taskParameters: { presets: ['Mix'], lines: ['Mix / emotion / thinking_tokens'] },
             irisHistory: true,
             utilityConversations: { count: 3, unreadable: 1, limits: true },
+            utilityToolRounds: false,
             skillLibrary: { names: ['Helper', '#2'], limits: true },
             mcpServers: ['Docs', '#2'],
             slashCommands: { names: ['greet', '#2'], unreadable: 1 },
@@ -125,6 +126,13 @@ describe('binLeaveOutSummary', () => {
         expect(binLeaveOutSummary({ ...NONE, utilityConversations: { count: 0, unreadable: 0, limits: false } })).toEqual([])
     })
 
+    test('S-T11 the tool rounds entry follows the conversations entry and precedes the skill library', () => {
+        expect(binLeaveOutSummary({ ...NONE, utilityToolRounds: true })).toEqual([{ kind: 'utilityToolRounds', count: 1 }])
+        expect(binLeaveOutSummary({ ...NONE, utilityConversations: { count: 1, unreadable: 0, limits: false }, utilityToolRounds: true, skillLibrary: { names: ['#1'], limits: false } }).map((entry) => entry.kind)).toEqual(['utilityConversations', 'utilityToolRounds', 'skillLibrary'])
+        // guard: passes before and after
+        expect(binLeaveOutSummary({ ...NONE, utilityToolRounds: false })).toEqual([])
+    })
+
     test('T16 the skill library entry appears for names alone, limits alone and both, and last', () => {
         expect(binLeaveOutSummary({ ...NONE, skillLibrary: { names: ['A', 'B'], limits: false } })).toEqual([{ kind: 'skillLibrary', count: 2, names: ['A', 'B'], limits: false }])
         expect(binLeaveOutSummary({ ...NONE, skillLibrary: { names: [], limits: true } })).toEqual([{ kind: 'skillLibrary', count: 0, names: [], limits: true }])
@@ -158,7 +166,7 @@ describe('binLeaveOutSummary', () => {
     })
 
     test('the input is not changed', () => {
-        const input: BinLeaveOutInput = { chats: [label('a', ['alternatives', 'hideNames'])], taskPresets: ['One'], workspaces: ['Notes'], themePacks: [], usageStats: false, chroMemory: false, chatDrafts: { drafts: 0, hintChats: 0 }, presetLocks: ['sampling'], taskParameters: { presets: ['Mix'], lines: ['Mix / emotion / thinking_tokens'] }, irisHistory: false, utilityConversations: { count: 0, unreadable: 0, limits: false }, skillLibrary: { names: [], limits: false }, mcpServers: [], slashCommands: { names: [], unreadable: 0 }, utilityAssistants: { names: [], unreadable: 0 } }
+        const input: BinLeaveOutInput = { chats: [label('a', ['alternatives', 'hideNames'])], taskPresets: ['One'], workspaces: ['Notes'], themePacks: [], usageStats: false, chroMemory: false, chatDrafts: { drafts: 0, hintChats: 0 }, presetLocks: ['sampling'], taskParameters: { presets: ['Mix'], lines: ['Mix / emotion / thinking_tokens'] }, irisHistory: false, utilityConversations: { count: 0, unreadable: 0, limits: false }, utilityToolRounds: false, skillLibrary: { names: [], limits: false }, mcpServers: [], slashCommands: { names: [], unreadable: 0 }, utilityAssistants: { names: [], unreadable: 0 } }
         const before = JSON.stringify(input)
         binLeaveOutSummary(input)
         expect(JSON.stringify(input)).toBe(before)

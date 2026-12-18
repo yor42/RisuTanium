@@ -2,6 +2,7 @@ import { advertisedToolKey, type ToolLoopFolder, type ToolLoopWorkspace } from '
 import { READ_SKILL_TOOL, WORKSPACE_TOOLS } from '../mcp/workspaceclient'
 import { PURE_TOOLS, PURE_URL } from '../mcp/pureclient'
 import { CHECKLIST_TOOL, CHECKLIST_URL } from '../mcp/checklistclient'
+import { DELEGATE_TOOL, DELEGATE_URL } from '../mcp/delegateclient'
 import { FOLDER_READ_TOOLS, FOLDER_WRITE_TOOLS } from '../mcp/folderclient'
 import type { RunSkill } from './library/runSkills'
 
@@ -31,10 +32,18 @@ export type AdvertisedFor = {
  * with a workspace. `read_skill` is added only for a workspace with
  * at least one enabled library skill; the decision uses the passed list (config and records), never skill text.
  */
-export function advertisedFor(input: { mode: 'utility' | 'hybrid', workspace: ToolLoopWorkspace | null, folder?: ToolLoopFolder | null, skills?: readonly RunSkill[], scripts?: readonly AdvertisedTool[], servers?: readonly AdvertisedTool[], pure?: boolean, checklist?: boolean }): AdvertisedFor {
+export function advertisedFor(input: { mode: 'utility' | 'hybrid', workspace: ToolLoopWorkspace | null, folder?: ToolLoopFolder | null, skills?: readonly RunSkill[], scripts?: readonly AdvertisedTool[], servers?: readonly AdvertisedTool[], pure?: boolean, checklist?: boolean, delegate?: boolean, readOnly?: boolean }): AdvertisedFor {
+    // A read-only request (a sub-task) is offered the pure tools alone, and only without a workspace: no checklist, delegation,
+    // workspace, folder, script or server tool, whatever else the input asks for.
+    if (input.readOnly === true) {
+        const readOnlyTools: AdvertisedTool[] = input.workspace === null && input.pure === true ? PURE_TOOLS.map((tool) => ({ ...tool, mcpURL: PURE_URL })) : []
+        return { tools: readOnlyTools, advertised: new Set(readOnlyTools.map((tool) => advertisedToolKey(tool.name, tool.mcpURL))) }
+    }
     const checklistTools: AdvertisedTool[] = input.checklist === true ? [{ ...CHECKLIST_TOOL, mcpURL: CHECKLIST_URL }] : []
     if (input.workspace === null) {
-        const pureTools: AdvertisedTool[] = [...(input.pure === true ? PURE_TOOLS.map((tool) => ({ ...tool, mcpURL: PURE_URL })) : []), ...checklistTools]
+        // `delegate` is offered only with the pure tools: a sub-task never holds a tool its parent could not be offered.
+        const delegateTools: AdvertisedTool[] = input.delegate === true && input.pure === true ? [{ ...DELEGATE_TOOL, mcpURL: DELEGATE_URL }] : []
+        const pureTools: AdvertisedTool[] = [...(input.pure === true ? PURE_TOOLS.map((tool) => ({ ...tool, mcpURL: PURE_URL })) : []), ...checklistTools, ...delegateTools]
         return { tools: pureTools, advertised: new Set(pureTools.map((tool) => advertisedToolKey(tool.name, tool.mcpURL))) }
     }
     const offered = input.skills !== undefined && input.skills.length > 0 ? [...WORKSPACE_TOOLS, READ_SKILL_TOOL] : WORKSPACE_TOOLS

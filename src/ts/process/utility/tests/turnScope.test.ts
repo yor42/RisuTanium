@@ -108,3 +108,21 @@ describe('E0: applyTurnScope', () => {
         expect(loop.folder).toBe(SAME_FOLDER)
     })
 })
+
+describe('the read-only scope of a sub-task', () => {
+    test('buildTurnScope carries readOnly and applyTurnScope marks the loop; a scope that is not read-only leaves the loop unmarked', () => {
+        const readOnly = buildTurnScope({ mode: 'utility', workspace: null, pure: true, readOnly: true })
+        const ordinary = buildTurnScope({ mode: 'utility', workspace: null, pure: true })
+        const marked = newToolLoop(null)
+        const plain = newToolLoop(null)
+
+        applyTurnScope(marked, readOnly)
+        applyTurnScope(plain, ordinary)
+
+        expect(readOnly.readOnly).toBe(true)
+        expect(ordinary.readOnly).toBe(false)
+        expect(marked.readOnly).toBe(true)
+        expect(plain.readOnly).toBeUndefined()
+        expect(marked.advertised).toBe(readOnly.advertised)
+    })
+})

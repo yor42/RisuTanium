@@ -78,6 +78,7 @@
     import ConversationHistory from './ConversationHistory.svelte'
     import BuiltinToolsToggle from './BuiltinToolsToggle.svelte'
     import ConversationLimits from './ConversationLimits.svelte'
+    import ToolRoundsSetting from './ToolRoundsSetting.svelte'
     import InstructionSources from './InstructionSources.svelte'
     import TaskPresetEditor from './TaskPresetEditor.svelte'
     import ToolStepList from './ToolStepList.svelte'
@@ -451,6 +452,7 @@
         {#if historyOpen}
             <ConversationHistory onopen={() => { historyOpen = false; unsavedWhy = null; notice = '' }} />
             <ConversationLimits />
+            <ToolRoundsSetting />
             <BuiltinToolsToggle />
         {/if}
 

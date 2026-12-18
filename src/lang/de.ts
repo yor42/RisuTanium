@@ -430,6 +430,7 @@ export const languageGerman = {
         unreadable > 0 ? (unreadable === 1 ? '1 gespeicherte Dienstprogramm- oder Hybrid-Unterhaltung, die nicht gelesen werden konnte' : `${unreadable} gespeicherte Dienstprogramm- und Hybrid-Unterhaltungen, die nicht gelesen werden konnten`) : '',
         limits ? 'die von Ihnen festgelegten Limits für gespeicherte Dienstprogramm- und Hybrid-Unterhaltungen' : '',
     ].filter((part) => part !== '').join(' und '),
+    "settingsShellDataLeaveOutToolRounds": "die von Ihnen festgelegte Anzahl der Tool-Runden pro Antwort für Dienstprogramm und Hybrid",
     "settingsShellDataLeaveOutSkillLibrary": (count: number, limits: boolean) => [
         count > 0 ? (count === 1 ? '1 Eintrag der Skill-Bibliothek' : `${count} Einträge der Skill-Bibliothek`) : '',
         limits ? 'die von Ihnen festgelegten Limits für die Skill-Bibliothek' : '',
@@ -451,6 +452,7 @@ export const languageGerman = {
     "settingsShellDataKindUsage": "Nutzungsstatistiken und Modellpreise",
     "settingsShellDataKindIrisHistory": "Iris-Unterhaltungen",
     "settingsShellDataKindConversations": "Gespeicherte Dienstprogramm- und Hybrid-Unterhaltungen und ihre Limits",
+    "settingsShellDataKindToolRounds": "Tool-Runden pro Antwort für Dienstprogramm und Hybrid",
     "settingsShellDataKindSkillLibrary": "Skill-Bibliothek und ihre Limits",
     "settingsShellDataKindMcpServers": "MCP-Server",
     "settingsShellDataKindSlashCommands": "Eigene Slash-Befehle",
@@ -4754,6 +4756,7 @@ export const languageGerman = {
         `${count === 1 ? '1 Dienstprogramm-Arbeitsbereich ist' : `${count} Dienstprogramm-Arbeitsbereiche sind`} nur auf diesem Gerät und in .rtb-Backups gespeichert, und eine .bin-Backup-Datei hat keinen Platz dafür, daher ${count === 1 ? 'würde er' : 'würden sie'} in diesem Backup fehlen. ${count === 1 ? 'Er bleibt' : 'Sie bleiben'} in dieser App; nur dem Backup ${count === 1 ? 'fehlt er' : 'fehlen sie'}. Backup ohne ${count === 1 ? 'ihn' : 'sie'} erstellen? Wenn Sie ablehnen, wird keine Backup-Datei erstellt. Es wurde noch nichts geschrieben.\n\n${names.join('\n')}${count > names.length ? `\n...und ${count - names.length} weitere` : ''}`,
     "backupThemePacksConfirm": (count: number, names: string[]) =>
         `${count === 1 ? '1 Design-Paket ist' : `${count} Design-Pakete sind`} nur auf diesem Gerät und in .rtb-Backups gespeichert, und eine .bin-Backup-Datei hat keinen Platz dafür oder für ${count === 1 ? 'seine' : 'ihre'} Dateien, daher ${count === 1 ? 'würde es' : 'würden sie'} in diesem Backup fehlen. ${count === 1 ? 'Es bleibt' : 'Sie bleiben'} in dieser App; nur dem Backup ${count === 1 ? 'fehlt es' : 'fehlen sie'}. Backup ohne ${count === 1 ? 'es' : 'sie'} erstellen? Wenn Sie ablehnen, wird keine Backup-Datei erstellt. Es wurde noch nichts geschrieben.\n\n${names.join('\n')}${count > names.length ? `\n...und ${count - names.length} weitere` : ''}`,
+    "backupToolRoundsConfirm": "Ein .bin-Backup hat keinen Platz für die von Ihnen festgelegte Anzahl der Tool-Runden pro Antwort für Dienstprogramm und Hybrid, daher lässt dieses Backup diese Einstellung weg. Dieses Gerät behält sie, und .rtb-Backups enthalten sie. Das Backup ohne sie erstellen?",
     "backupConversationsConfirm": (what: string) => `Ein .bin-Backup hat keinen Platz für gespeicherte Dienstprogramm- und Hybrid-Unterhaltungen oder deren Limits, daher lässt dieses Backup Folgendes weg: ${what}. Dieses Gerät behält sie, und .rtb-Backups enthalten sie. Das Backup ohne sie erstellen?`,
     "backupAssistantsConfirm": (what: string, names: string[], more: number) => `Ein .bin-Backup hat keinen Platz für Hybrid-Assistenten, daher lässt dieses Backup Folgendes weg: ${what}. Dieses Gerät behält sie, und .rtb-Backups enthalten sie. Das Backup ohne sie erstellen?${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n...und ${more} weitere` : ''}` : ''}`,
     "backupSlashCommandsConfirm": (what: string, names: string[], more: number) => `Ein .bin-Backup hat keinen Platz für eigene Slash-Befehle, daher lässt dieses Backup Folgendes weg: ${what}. Dieses Gerät behält sie, und .rtb-Backups enthalten sie. Das Backup ohne sie erstellen?${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n...und ${more} weitere` : ''}` : ''}`,
@@ -6007,6 +6010,15 @@ export const languageGerman = {
         "errorCapped": "Die Tool-Aufrufe des Modells sind {errors} Mal hintereinander fehlgeschlagen, daher wurde die Antwort gestoppt.",
         builtinTools: "Integrierte Tools im Chat verwenden",
         builtinToolsHelp: "Ermöglicht dem Modell, eine Checkliste zu führen und in Unterhaltungen ohne Arbeitsbereich die Uhrzeit zu prüfen, zu rechnen, zu würfeln und Einheiten umzurechnen. Antworten kommen auf einmal an, statt gestreamt zu werden. Wird mit der Custom API und mit benutzerdefinierten Modellen nicht verwendet. Schalte dies aus, wenn dein Modell keine Tools unterstützt.",
+        subTasks: "Unteraufgaben zulassen",
+        subTasksHelp: "In Unterhaltungen ohne Arbeitsbereich kann das Modell einen Teil einer Aufgabe an einen Helfer übergeben. Erfordert integrierte Tools.",
+        toolRounds: {
+            label: "Tool-Runden pro Antwort",
+            help: "Unteraufgaben verbrauchen Runden desselben Limits.",
+            outOfRange: (min: number, max: number) => `Geben Sie eine ganze Zahl von ${min} bis ${max} ein.`,
+            restoring: "Eine Wiederherstellung läuft. Versuchen Sie es erneut, wenn sie abgeschlossen ist.",
+            readOnly: "Diese Seite kann derzeit keine Änderungen speichern.",
+        },
         checklist: {
             title: "Checkliste",
             progress: "{done} von {total} erledigt",

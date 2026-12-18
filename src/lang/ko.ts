@@ -402,6 +402,7 @@ export const languageKorean = {
         unreadable > 0 ? `읽을 수 없는 저장된 유틸리티 및 하이브리드 대화 ${unreadable}개` : '',
         limits ? '저장된 유틸리티 및 하이브리드 대화에 설정한 한도' : '',
     ].filter((part) => part !== '').join(' 및 '),
+    settingsShellDataLeaveOutToolRounds: "유틸리티 및 하이브리드에 설정한 응답당 도구 라운드 수",
     settingsShellDataLeaveOutSkillLibrary: (count: number, limits: boolean) => [
         count > 0 ? `스킬 라이브러리 항목 ${count}개` : '',
         limits ? '스킬 라이브러리에 설정한 한도' : '',
@@ -423,6 +424,7 @@ export const languageKorean = {
     settingsShellDataKindUsage: "사용 통계 및 모델 가격",
     settingsShellDataKindIrisHistory: "Iris 대화",
     settingsShellDataKindConversations: "저장된 유틸리티 및 하이브리드 대화와 그 한도",
+    settingsShellDataKindToolRounds: "유틸리티 및 하이브리드의 응답당 도구 라운드 수",
     settingsShellDataKindSkillLibrary: "스킬 라이브러리와 그 한도",
     settingsShellDataKindMcpServers: "MCP 서버",
     settingsShellDataKindSlashCommands: "사용자 지정 슬래시 명령어",
@@ -4747,6 +4749,7 @@ export const languageKorean = {
         `유틸리티 워크스페이스 ${count}개는 이 기기와 .rtb 백업에만 저장되며, .bin 백업 파일에는 이를 담을 공간이 없어 이 백업에서 제외됩니다. 워크스페이스는 이 앱에 그대로 남으며, 백업에만 없습니다. 이를 제외하고 백업을 만드시겠습니까? 거부하면 백업 파일이 만들어지지 않습니다. 아직 아무것도 기록되지 않았습니다.\n\n${names.join('\n')}${count > names.length ? `\n...외 ${count - names.length}개` : ''}`,
     "backupThemePacksConfirm": (count: number, names: string[]) =>
         `테마 팩 ${count}개는 이 기기와 .rtb 백업에만 저장되며, .bin 백업 파일에는 이와 그 파일을 담을 공간이 없어 이 백업에서 제외됩니다. 테마 팩은 이 앱에 그대로 남으며, 백업에만 없습니다. 이를 제외하고 백업을 만드시겠습니까? 거부하면 백업 파일이 만들어지지 않습니다. 아직 아무것도 기록되지 않았습니다.\n\n${names.join('\n')}${count > names.length ? `\n...외 ${count - names.length}개` : ''}`,
+    "backupToolRoundsConfirm": ".bin 백업에는 유틸리티 및 하이브리드에 설정한 응답당 도구 라운드 수를 담을 자리가 없어서, 이 백업에서는 해당 설정이 빠져요. 이 기기에는 그대로 남아 있고, .rtb 백업에는 포함돼요. 이 설정 없이 백업을 만들까요?",
     "backupConversationsConfirm": (what: string) => `.bin 백업에는 저장된 유틸리티 및 하이브리드 대화나 그 한도를 담을 자리가 없어서, 이 백업에서는 다음이 빠져요: ${what}. 이 기기에는 그대로 남아 있고, .rtb 백업에는 포함돼요. 이들 없이 백업을 만들까요?`,
     "backupAssistantsConfirm": (what: string, names: string[], more: number) => `.bin 백업에는 하이브리드 어시스턴트를 담을 자리가 없어서, 이 백업에서는 다음이 빠져요: ${what}. 이 기기에는 그대로 남아 있고, .rtb 백업에는 포함돼요. 이들 없이 백업을 만들까요?${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n...외 ${more}개` : ''}` : ''}`,
     "backupSlashCommandsConfirm": (what: string, names: string[], more: number) => `.bin 백업에는 사용자 지정 슬래시 명령어를 담을 자리가 없어서, 이 백업에서는 다음이 빠져요: ${what}. 이 기기에는 그대로 남아 있고, .rtb 백업에는 포함돼요. 이들 없이 백업을 만들까요?${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n...외 ${more}개` : ''}` : ''}`,
@@ -5978,6 +5981,15 @@ export const languageKorean = {
         errorCapped: "모델의 도구 호출이 {errors}번 연속 실패하여 응답을 중단했습니다.",
         builtinTools: "채팅에서 내장 도구 사용",
         builtinToolsHelp: "모델이 체크리스트를 관리하고, 워크스페이스가 없는 대화에서는 시간 확인, 계산, 주사위 굴리기, 단위 변환을 할 수 있게 합니다. 응답이 스트리밍되지 않고 한꺼번에 도착합니다. Custom API와 커스텀 모델에서는 사용되지 않습니다. 모델이 도구를 지원하지 않으면 끄세요.",
+        subTasks: "하위 작업 허용",
+        subTasksHelp: "워크스페이스가 없는 대화에서 모델이 작업의 일부를 도우미에게 넘길 수 있습니다. 내장 도구가 필요합니다.",
+        toolRounds: {
+            label: "응답당 도구 라운드 수",
+            help: "하위 작업도 같은 한도의 라운드를 사용합니다.",
+            outOfRange: (min: number, max: number) => `${min}부터 ${max}까지의 정수를 입력하세요.`,
+            restoring: "복원이 진행 중입니다. 끝난 뒤에 다시 시도하세요.",
+            readOnly: "이 페이지는 지금 변경 사항을 저장할 수 없습니다.",
+        },
         checklist: {
             title: "체크리스트",
             progress: "{total}개 중 {done}개 완료",

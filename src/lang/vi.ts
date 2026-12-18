@@ -402,6 +402,7 @@ export const languageVietnamese = {
         unreadable > 0 ? `${unreadable} cuộc trò chuyện tiện ích và kết hợp đã lưu không thể đọc được` : '',
         limits ? 'giới hạn bạn đã đặt cho các cuộc trò chuyện tiện ích và kết hợp đã lưu' : '',
     ].filter((part) => part !== '').join(' và '),
+    settingsShellDataLeaveOutToolRounds: "số lượt công cụ mỗi phản hồi bạn đã đặt cho tiện ích và kết hợp",
     settingsShellDataLeaveOutSkillLibrary: (count: number, limits: boolean) => [
         count > 0 ? `${count} mục trong thư viện kỹ năng` : '',
         limits ? 'giới hạn bạn đã đặt cho thư viện kỹ năng' : '',
@@ -423,6 +424,7 @@ export const languageVietnamese = {
     settingsShellDataKindUsage: "Thống kê sử dụng và giá mô hình",
     settingsShellDataKindIrisHistory: "Các cuộc trò chuyện Iris",
     settingsShellDataKindConversations: "Các cuộc trò chuyện tiện ích và kết hợp đã lưu và giới hạn của chúng",
+    settingsShellDataKindToolRounds: "Số lượt công cụ mỗi phản hồi của tiện ích và kết hợp",
     settingsShellDataKindSkillLibrary: "Thư viện kỹ năng và giới hạn của nó",
     settingsShellDataKindMcpServers: "Máy chủ MCP",
     settingsShellDataKindSlashCommands: "Lệnh gạch chéo tùy chỉnh",
@@ -4748,6 +4750,7 @@ export const languageVietnamese = {
         `${count} không gian làm việc tiện ích chỉ được lưu trên thiết bị này và trong bản sao lưu .rtb, và tệp sao lưu .bin không có chỗ chứa chúng, nên chúng sẽ bị bỏ qua khỏi bản sao lưu này. Chúng vẫn ở trong ứng dụng này; chỉ bản sao lưu không có chúng. Bạn có muốn tạo bản sao lưu không có chúng không? Nếu bạn từ chối, sẽ không có tệp sao lưu nào được tạo. Chưa có gì được ghi.\n\n${names.join('\n')}${count > names.length ? `\n...và ${count - names.length} mục nữa` : ''}`,
     "backupThemePacksConfirm": (count: number, names: string[]) =>
         `${count} gói chủ đề chỉ được lưu trên thiết bị này và trong bản sao lưu .rtb, và tệp sao lưu .bin không có chỗ chứa chúng cùng các tệp của chúng, nên chúng sẽ bị bỏ qua khỏi bản sao lưu này. Chúng vẫn ở trong ứng dụng này; chỉ bản sao lưu không có chúng. Bạn có muốn tạo bản sao lưu không có chúng không? Nếu bạn từ chối, sẽ không có tệp sao lưu nào được tạo. Chưa có gì được ghi.\n\n${names.join('\n')}${count > names.length ? `\n...và ${count - names.length} mục nữa` : ''}`,
+    "backupToolRoundsConfirm": "Bản sao lưu .bin không có chỗ chứa số lượt công cụ mỗi phản hồi bạn đã đặt cho tiện ích và kết hợp, nên bản sao lưu này sẽ bỏ qua cài đặt đó. Thiết bị này vẫn giữ nó, và các bản sao lưu .rtb có bao gồm nó. Tạo bản sao lưu không có cài đặt đó?",
     "backupConversationsConfirm": (what: string) => `Bản sao lưu .bin không có chỗ chứa các cuộc trò chuyện tiện ích và kết hợp đã lưu hay giới hạn của chúng, nên bản sao lưu này sẽ bỏ ra: ${what}. Thiết bị này vẫn giữ chúng, và các bản sao lưu .rtb có bao gồm chúng. Tạo bản sao lưu không có chúng?`,
     "backupAssistantsConfirm": (what: string, names: string[], more: number) => `Bản sao lưu .bin không có chỗ chứa trợ lý kết hợp, nên bản sao lưu này sẽ bỏ ra: ${what}. Thiết bị này vẫn giữ chúng, và các bản sao lưu .rtb có bao gồm chúng. Tạo bản sao lưu không có chúng?${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n...và ${more} mục khác` : ''}` : ''}`,
     "backupSlashCommandsConfirm": (what: string, names: string[], more: number) => `Bản sao lưu .bin không có chỗ chứa lệnh gạch chéo tùy chỉnh, nên bản sao lưu này sẽ bỏ ra: ${what}. Thiết bị này vẫn giữ chúng, và các bản sao lưu .rtb có bao gồm chúng. Tạo bản sao lưu không có chúng?${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n...và ${more} mục khác` : ''}` : ''}`,
@@ -5977,6 +5980,15 @@ export const languageVietnamese = {
         errorCapped: "Các lệnh gọi công cụ của mô hình đã thất bại {errors} lần liên tiếp nên phản hồi đã bị dừng.",
         builtinTools: "Dùng công cụ tích hợp trong trò chuyện",
         builtinToolsHelp: "Cho phép mô hình giữ một danh sách kiểm tra và, trong các cuộc trò chuyện không có không gian làm việc, xem giờ, tính toán, tung xúc xắc và quy đổi đơn vị. Phản hồi được gửi đến cùng một lúc thay vì phát trực tuyến. Không dùng với Custom API hoặc mô hình tùy chỉnh. Hãy tắt tùy chọn này nếu mô hình của bạn không hỗ trợ công cụ.",
+        subTasks: "Cho phép tác vụ con",
+        subTasksHelp: "Trong các cuộc trò chuyện không có không gian làm việc, mô hình có thể giao một phần tác vụ cho một trợ lý phụ. Yêu cầu công cụ tích hợp.",
+        toolRounds: {
+            label: "Số lượt công cụ mỗi phản hồi",
+            help: "Tác vụ con dùng các lượt từ cùng một giới hạn.",
+            outOfRange: (min: number, max: number) => `Hãy nhập một số nguyên từ ${min} đến ${max}.`,
+            restoring: "Đang khôi phục. Hãy thử lại khi quá trình đó xong.",
+            readOnly: "Trang này hiện không thể lưu thay đổi.",
+        },
         checklist: {
             title: "Danh sách kiểm tra",
             progress: "Đã xong {done}/{total}",

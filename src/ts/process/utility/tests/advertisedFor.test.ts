@@ -207,3 +207,35 @@ describe('advertisedFor', () => {
         expect(advertised.size).toBe(0)
     })
 })
+
+describe('the read-only and delegate flags', () => {
+    const pureNames = PURE_TOOLS.map(tool => tool.name)
+
+    test.each(['utility', 'hybrid'] as const)('A-T2 %s: a read-only request is offered the four pure tools and nothing else', (mode) => {
+        const { tools, advertised } = advertisedFor({ mode, workspace: null, pure: true, checklist: true, delegate: true, readOnly: true })
+
+        expect(tools.map(tool => tool.name)).toEqual(pureNames)
+        expect(tools.every(tool => tool.mcpURL === 'internal:pure')).toBe(true)
+        expect([...advertised].sort()).toEqual(pureNames.map(name => advertisedToolKey(name, 'internal:pure')).sort())
+    })
+
+    test('a read-only request with a workspace, or without the pure flag, is offered nothing', () => {
+        expect(advertisedFor({ mode: 'utility', workspace: { id: 'w1' }, pure: true, checklist: true, delegate: true, readOnly: true }).tools).toEqual([])
+        expect(advertisedFor({ mode: 'utility', workspace: null, checklist: true, delegate: true, readOnly: true }).tools).toEqual([])
+    })
+
+    test.each(['utility', 'hybrid'] as const)('A-T14 %s: delegate_task follows the pure tools and the checklist, and only with the pure flag and no workspace', (mode) => {
+        const on = advertisedFor({ mode, workspace: null, pure: true, checklist: true, delegate: true })
+        expect(on.tools.map(tool => tool.name)).toEqual([...pureNames, 'update_checklist', 'delegate_task'])
+        expect(on.tools.at(-1)?.mcpURL).toBe('internal:delegate')
+        expect(on.advertised.has(advertisedToolKey('delegate_task', 'internal:delegate'))).toBe(true)
+
+        expect(advertisedFor({ mode, workspace: null, pure: true, checklist: true }).tools.map(tool => tool.name)).not.toContain('delegate_task')
+    })
+
+    test('A-T14 / MA21 delegate_task is never offered with the pure tools off, or with a workspace', () => {
+        expect(advertisedFor({ mode: 'utility', workspace: null, pure: false, checklist: true, delegate: true }).tools.map(tool => tool.name)).toEqual(['update_checklist'])
+        expect(advertisedFor({ mode: 'utility', workspace: null, delegate: true }).tools).toEqual([])
+        expect(advertisedFor({ mode: 'utility', workspace: { id: 'w1' }, pure: true, delegate: true }).tools.map(tool => tool.name)).not.toContain('delegate_task')
+    })
+})

@@ -4,7 +4,7 @@ import type { RunSubject } from '../chatOrigin'
 import { advertisedToolKey, denyListedToolContent, folderMissingToolContent, hookDeniedContent, hookLockedContent, refusedToolContent, reportToolStep, type ToolLoopState, type ToolRefusalReason, type ToolStepOutcome, type ToolStepVia } from '../request/toolLoop'
 import { escapeBidiControls } from './bidiEscape'
 import { classifyTool } from './toolPermission'
-import { baseCapability, capabilityFlags, classifyCapability, SCRIPT_URL, type CapabilityClass } from './toolCapability'
+import { baseCapability, capabilityFlags, classifyCapability, isSideEffectFree, SCRIPT_URL, type CapabilityClass } from './toolCapability'
 import { denyPathMatches, getWorkspacePolicyView, type WorkspacePolicyView } from '../utility/workspace/workspacePolicy'
 import { hookRefuses, hookToolAuditKey, hookWorkspaceIdOf, type HookToolRefusal } from '../utility/workspace/hookEngine'
 import { askToolApproval, TOOL_SUMMARY_LIMIT, type ToolApprovalRequest } from './toolApproval'
@@ -274,7 +274,10 @@ function stoppedBefore(name: string, cap: string | null): ToolDecision {
     return { content: refused(`Stopped before ${name} ran.`), outcome: 'stopped', audit: { dec: 'stopped', src: null, why: null, cap } }
 }
 
-function refusal(content: RPCToolCallContent[], reason: Exclude<ToolRefusalReason, 'server-changed'>, cap: string | null = null): ToolDecision {
+/** What a sub-task in its wind-down round is told for each tool call. Model-facing, never stored. */
+export const SUB_TASK_WIND_DOWN_TEXT = 'The tool budget for this sub-task is spent. Answer now with what you have, without tools.'
+
+function refusal(content: RPCToolCallContent[], reason: Exclude<ToolRefusalReason, 'server-changed' | 'limit'>, cap: string | null = null): ToolDecision {
     return { content, outcome: 'refused', reason, audit: { dec: 'refused', src: null, why: reason, cap } }
 }
 
@@ -305,7 +308,7 @@ function folderStopDecision(stop: FolderPreviewStop, name: string, cap: string |
         default: {
             const tag = folderCodeTag(stop.code)
             const content = folderWriteCodeContent(name, stop.code)
-            if(tag.outcome === 'refused' && tag.reason !== undefined && tag.reason !== 'server-changed') {
+            if(tag.outcome === 'refused' && tag.reason !== undefined && tag.reason !== 'server-changed' && tag.reason !== 'limit') {
                 return refusal(content, tag.reason, cap)
             }
             return tag.outcome === 'refused' ? folderRefusal(content, cap) : { content, outcome: 'error' }
@@ -418,6 +421,14 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
     const advertised = info.toolLoop?.advertised
     if(advertised && !advertised.has(advertisedToolKey(name, url))) {
         return refusal(refusedToolContent(name), 'unadvertised', cap)
+    }
+    // A read-only sub-task runs only side-effect-free tools, whatever its advertised set holds.
+    if(info.toolLoop?.readOnly === true && !isSideEffectFree(url, name)) {
+        return refusal(refusedToolContent(name), 'unadvertised', cap)
+    }
+    // A sub-task whose last round is charged answers without tools: each call is refused, never run and never an error.
+    if(info.toolLoop?.windDown === true) {
+        return { content: refused(SUB_TASK_WIND_DOWN_TEXT), outcome: 'refused', reason: 'limit' }
     }
     if(url === 'internal:workspace' && !info.toolLoop?.workspace) {
         return refusal(refusedToolContent(name), 'no-workspace', cap)

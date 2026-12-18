@@ -90,6 +90,9 @@ const MEMORY_FIELDS = [
 
 const PRESET_LIST_FIELDS = ['botPresets', 'botPresetsId', 'presetFolders'] as const satisfies readonly (keyof Database)[]
 
+/** The tool rounds per reply in Utility and Hybrid: a setting with no credential or reference in it. A stored value outside the range travels as stored and is read clamped. */
+const UTILITY_FIELDS = ['utilityToolRounds'] as const satisfies readonly (keyof Database)[]
+
 /**
  * Every database field a settings-only `.rtb` may carry. A new `Database` field is excluded until it is added here
  * with its rule below.
@@ -101,6 +104,7 @@ export const SETTINGS_FIELDS = [
     ...TRANSLATOR_FIELDS,
     ...MEMORY_FIELDS,
     ...PRESET_LIST_FIELDS,
+    ...UTILITY_FIELDS,
 ] as const satisfies readonly (keyof Database)[]
 
 export type SettingsField = typeof SETTINGS_FIELDS[number]
@@ -178,6 +182,10 @@ export const SETTINGS_FIELD_RULES: Readonly<Record<SettingsField, FieldRule>> = 
 
     //#region presets
     botPresets: arr, botPresetsId: num, presetFolders: arr,
+    //#endregion
+
+    //#region utility
+    utilityToolRounds: num,
     //#endregion
 }
 

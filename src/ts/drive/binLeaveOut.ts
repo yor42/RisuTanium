@@ -31,6 +31,8 @@ export type BinLeaveOutEntry =
     | { kind: 'irisHistory', count: 1 }
     /** Saved Utility conversations (readable and unreadable) and the limits field: a `.bin` has no place for them, and they stay on this device. */
     | { kind: 'utilityConversations', count: number, unreadable: number, limits: boolean }
+    /** The tool rounds per reply a person set for Utility and Hybrid (`utilityToolRounds`): a `.bin` has no place for it, and it stays on this device. */
+    | { kind: 'utilityToolRounds', count: 1 }
     /** The skill library (one name per record, unreadable ones labelled by position) and whether its limits field is present: a `.bin` has no place for them, and they stay on this device. */
     | { kind: 'skillLibrary', count: number, names: readonly string[], limits: boolean }
     /** The MCP servers (one name per record, unreadable ones labelled by their stored name or by position): a `.bin` has no place for them or their secrets, and they stay on this device. */
@@ -60,6 +62,8 @@ export interface BinLeaveOutInput {
     irisHistory: boolean
     /** The saved Utility conversations a profile holds, unreadable ones included, and whether the limits field is present; all absent means the entry is absent. */
     utilityConversations: { count: number, unreadable: number, limits: boolean }
+    /** Whether the tool rounds field is stored, whatever its value; false means the entry is absent. */
+    utilityToolRounds: boolean
     /** The skill library records (or the position label of a non-array container) and whether the limits field is present; no names and no limits means the entry is absent. */
     skillLibrary: { names: readonly string[], limits: boolean }
     /** The MCP server records (or the position label of a non-array container); no names means the entry is absent. */
@@ -120,6 +124,9 @@ export function binLeaveOutSummary(input: BinLeaveOutInput): BinLeaveOutEntry[] 
     const conversations = input.utilityConversations
     if (conversations.count > 0 || conversations.unreadable > 0 || conversations.limits) {
         summary.push({ kind: 'utilityConversations', count: conversations.count, unreadable: conversations.unreadable, limits: conversations.limits })
+    }
+    if (input.utilityToolRounds) {
+        summary.push({ kind: 'utilityToolRounds', count: 1 })
     }
     const library = input.skillLibrary
     if (library.names.length > 0 || library.limits) {

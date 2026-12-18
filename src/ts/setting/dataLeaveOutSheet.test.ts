@@ -51,6 +51,7 @@ function countText(entry: BinLeaveOutEntry): string {
         case 'taskParameters': return language.settingsShellDataLeaveOutTaskParameters(entry.presets.length)
         case 'irisHistory': return language.settingsShellDataKindIrisHistory
         case 'utilityConversations': return language.settingsShellDataLeaveOutConversations(entry.count, entry.unreadable, entry.limits)
+        case 'utilityToolRounds': return language.settingsShellDataLeaveOutToolRounds
         case 'skillLibrary': return language.settingsShellDataLeaveOutSkillLibrary(entry.count, entry.limits)
         case 'mcpServers': return language.settingsShellDataLeaveOutMcpServers(entry.count)
         case 'slashCommands': return language.settingsShellDataLeaveOutSlashCommands(entry.count, entry.unreadable)
@@ -125,6 +126,12 @@ describe('leaveOutSheetDef', () => {
         expect(line).toContain('a linked folder')
         expect(line).toContain('Notes, Drafts')
         expect(language.settingsShellDataLeaveOutWorkspacesConfigured(1, ['Notes'], 3)).toContain('and 3 more')
+    })
+
+    test('S-T11 the tool rounds setting is one app item and labelled in the result line', () => {
+        const entry: BinLeaveOutEntry = { kind: 'utilityToolRounds', count: 1 }
+        expect(leaveOutSheetDef([entry]).consequences).toEqual([language.settingsShellDataLeaveOutAppData(language.settingsShellDataLeaveOutToolRounds)])
+        expect(leftOutKindLabels([entry])).toEqual([language.settingsShellDataKindToolRounds])
     })
 
     test('T-X2 the Iris conversations are named on the app-data line and labelled in the result line', () => {
