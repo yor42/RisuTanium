@@ -1,0 +1,66 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>probe</title></head>
+<body><script>
+var q = new URLSearchParams(location.search);
+var PORT = q.get('port') || '6340';
+var BASE = 'http://127.0.0.1:' + PORT;
+function L(s) { try { N1.log(String(s)); } catch (e) {} }
+L('page_loaded ua=' + navigator.userAgent + ' port=' + PORT);
+
+// Persistence from a headless page.
+try {
+  var c = parseInt(localStorage.getItem('n1c') || '0', 10) + 1;
+  localStorage.setItem('n1c', String(c));
+  L('localstorage ok count=' + c);
+} catch (e) { L('localstorage err ' + e); }
+try {
+  var req = indexedDB.open('n1db', 1);
+  req.onupgradeneeded = function () { req.result.createObjectStore('c'); };
+  req.onerror = function () { L('idb err ' + req.error); };
+  req.onsuccess = function () {
+    var db = req.result;
+    var tx = db.transaction('c', 'readwrite');
+    var st = tx.objectStore('c');
+    var g = st.get('n');
+    g.onsuccess = function () {
+      var n = (g.result || 0) + 1;
+      st.put(n, 'n');
+      tx.oncomplete = function () { L('idb ok count=' + n); };
+    };
+    tx.onerror = function () { L('idb err tx ' + tx.error); };
+  };
+} catch (e) { L('idb err ' + e); }
+
+// Tick chain with drift.
+var start = Date.now();
+var n = 0;
+function tick() {
+  n++;
+  var drift = Date.now() - (start + n * 5000);
+  L('tick n=' + n + ' drift=' + drift);
+  fetch(BASE + '/ping?n=' + n).then(function (r) { L('ping ok n=' + n + ' status=' + r.status); })
+    .catch(function (e) { L('ping err n=' + n + ' ' + e); });
+  var wait = Math.max(0, start + (n + 1) * 5000 - Date.now());
+  setTimeout(tick, wait);
+}
+setTimeout(tick, 5000);
+
+// Streamed reply imitation.
+(async function () {
+  var chunks = 0, bytes = 0, t0 = Date.now();
+  try {
+    var r = await fetch(BASE + '/stream');
+    L('stream start status=' + r.status);
+    var rd = r.body.getReader();
+    while (true) {
+      var x = await rd.read();
+      if (x.done) break;
+      chunks++; bytes += x.value.length;
+      L('stream chunk n=' + chunks + ' bytes=' + bytes + ' t=' + (Date.now() - t0));
+    }
+    L('stream end chunks=' + chunks + ' bytes=' + bytes + ' ms=' + (Date.now() - t0));
+  } catch (e) {
+    L('stream err after chunks=' + chunks + ' ms=' + (Date.now() - t0) + ' ' + e);
+  }
+})();
+</script></body></html>
