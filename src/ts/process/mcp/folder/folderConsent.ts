@@ -3,7 +3,8 @@ import type { ByteStore } from 'src/ts/storage/store/contract'
 import { getPageStorageMode } from '../../../storage/pageStorageMode'
 import { isDesktopTransport } from '../../../storage/tauriByteTransport'
 import type { ToolGrantsClear } from '../toolGrants'
-import { createFolderBackend, type FolderResult } from './folderBackend'
+import { createFolderBackend, type FolderPick, type FolderResult } from './folderBackend'
+import { revokeAllFolderGrants, sealFolderGrants } from './folderGrants'
 import { countedShareOf } from './folderShare'
 
 /**
@@ -14,7 +15,12 @@ import { countedShareOf } from './folderShare'
  * File v1: `{v:1, bindings:{workspaceId:{canon, at}}}`. A file this build cannot read (it threw, did not parse, is another
  * shape or a newer `v`) is kept byte for byte and honoured for nothing; it is written again only by the restore clear
  * (MC-350, MC-3415). A folder op needs this consent and the native allow set; every call here that changes a binding also
- * narrows the native set to match, and no call here ever widens it (only a pick adds a root).
+ * narrows the native set to match, and no call here ever widens it (only `pickWorkspaceFolder` adds a root, after the
+ * reconcile below).
+ *
+ * On a desktop store2 page the first load also retains exactly the honoured canons, so a root a previous launch left in the
+ * native set without a binding is dropped (also with no binding at all). It runs once per page, never in `unwritable` mode
+ * and never while sealed; one skipped under a seal is owed to the next `pickWorkspaceFolder`.
  *
  * On the success path of each native call the allow set holds no root without an honoured binding. A native call that
  * fails or is rejected never changes the consent result: the result stands, the failure is logged without any path, and
@@ -50,6 +56,8 @@ let chain: Promise<void> = Promise.resolve()
 let sealed = false
 /** True from the first time the store enters `unwritable` until `takeFolderConsentNotice` reads it. */
 let noticePending = false
+/** Whether this page has already retained the native allow set down to the honoured bindings. */
+let allowSetReconciled = false
 
 /** A map without a prototype, so a workspace id such as `__proto__` is an ordinary key. */
 function emptyMap(): Bindings {
@@ -121,6 +129,9 @@ function loadState(): Promise<ConsentState> {
             console.error('Folder: Failed to read the folder bindings:', error)
             enterUnwritable(state)
         }
+        // Outside the try: nothing here can turn a loaded state into `unwritable`, and the memoized promise settles only
+        // after the retain, so every call that awaits the load is ordered after it.
+        await reconcileAllowSet(state)
         return state
     })()
     return statePromise
@@ -227,6 +238,20 @@ async function narrowNative(label: string, run: (backend: ReturnType<typeof crea
     } catch {
         console.warn(`Folder: ${label} failed`)
     }
+}
+
+/**
+ * The page's first retain: keeps exactly the honoured canons, with no `bindings.length` condition, so an empty binding set
+ * empties a native set a previous launch left behind. Runs once, only for a `loaded` state on a desktop store2 page and
+ * never while sealed; the checks sit right before the native call. A failed retain counts as attempted: the next bind or
+ * unbind retains again.
+ */
+async function reconcileAllowSet(state: ConsentState): Promise<void> {
+    if (allowSetReconciled || state.mode !== 'loaded' || sealed || !folderAvailable()) {
+        return
+    }
+    allowSetReconciled = true
+    await narrowNative('retain', (backend) => backend.retain(canonsOf(state.bindings)))
 }
 
 /**
@@ -410,6 +435,24 @@ export function removeWorkspaceFolderConsent(workspaceId: string): Promise<Folde
     return dropBinding(workspaceId)
 }
 
+/**
+ * The one way a page adds a root to the native set. It first awaits the consent load and the owed allow-set reconcile on the
+ * chain, so a root left by an earlier launch is gone before the new one exists and a later bind of the pick is not narrowed
+ * away. The dialog itself runs outside the chain, so an open dialog never blocks a bind or an unbind. The seal is not checked:
+ * a pick under a seal behaves as before and the bind answers `sealed`. Never throws; a throw is `io`.
+ */
+export async function pickWorkspaceFolder(): Promise<FolderResult<FolderPick>> {
+    try {
+        await inChain(async () => {
+            await reconcileAllowSet(await loadState())
+        }, undefined)
+        return await createFolderBackend().pick()
+    } catch (error) {
+        console.error(error)
+        return { ok: false, code: 'io' }
+    }
+}
+
 /** The canon the workspace is bound to now, or null. Null while sealed or when the stored bytes cannot be read. Never throws. */
 export async function getFolderConsent(workspaceId: string): Promise<string | null> {
     try {
@@ -466,17 +509,27 @@ export function takeFolderConsentNotice(): boolean {
 
 /**
  * The restore's clear (MC-3415). Seals the consent first, so nothing is honoured and no change is accepted from this
- * moment; on the chain, on a desktop empties the native allow set and only then writes an empty v1 file, overwriting an
- * unreadable or newer file too. A failed native clear writes nothing. `ok:true` keeps the seal until `release()`; `ok:false`
- * releases the seal itself and names the cause. Never rejects.
+ * moment; on the chain, on a desktop empties the native grants, then the native allow set, and only then writes an empty v1
+ * file, overwriting an unreadable or newer file too. This is the one allow-set path that calls a grant command, and it
+ * follows the desktop transport rather than the page mode, since the start-up restore runs before the mode is `store2`. A
+ * failed native clear writes nothing. `ok:true` keeps the seals until `release()`; `ok:false` releases them itself and
+ * names the cause. Never rejects.
  */
 export async function clearFolderConsentForRestore(): Promise<ToolGrantsClear> {
     sealed = true
-    const release = () => { sealed = false }
+    const releaseGrants = sealFolderGrants()
+    const release = () => {
+        sealed = false
+        releaseGrants()
+    }
     const step = chain.then(async (): Promise<ToolGrantsClear> => {
         try {
             const state = await loadState()
             if (isDesktopTransport()) {
+                const revoked = await revokeAllFolderGrants()
+                if (revoked.ok === false) {
+                    return { ok: false, detail: `folder_grants_revoke_all: ${revoked.code}` }
+                }
                 const cleared = await createFolderBackend().forgetAll()
                 if (cleared.ok === false) {
                     return { ok: false, detail: `folder_forget_all: ${cleared.code}` }
@@ -511,4 +564,5 @@ export function resetFolderConsentForTests(): void {
     chain = Promise.resolve()
     sealed = false
     noticePending = false
+    allowSetReconciled = false
 }

@@ -56,6 +56,8 @@ export interface ToolApprovalFolderCard {
  * `once`, `always` (only when `offerAlways`), `run` (only when `offerRun`), `server` (only when `offerServer`) or `deny`.
  */
 export interface ToolApprovalView {
+    /** Display-only lines naming the run that asks (conversation, assistant, workspace). Untrusted text: the card shows each as one line. */
+    run?: readonly string[]
     /** The client the call is routed to. */
     server: string
     /** The leading line: what the call will do, with its paths marked. Empty when the tool has none. */

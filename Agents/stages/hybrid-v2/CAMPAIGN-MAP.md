@@ -46,6 +46,8 @@ Also merged 2026-12-18 and relevant to the campaign: PR #2208 (recfold3 records)
 
 Open PR at read: #2236 (D1-1c); #2240 (upstream merge `-s ours`) merged at 15:28 +09:00 and is the `origin/main` head `1d2886da5`. Open campaign issues: #2150, #2192, #2193, #2194 (design), #2174, #2218, #2219, #2229, #2238, #2239; also #2235 (parked tab lets Utility/Hybrid Send run), #2237 (CI macOS job), #2241 (CI unit shard hit the 25-minute limit on #2220 and #2236), #2111, #1920, #410.
 
+Ruling 2026-12-18 (MC-13335, `Agents/mc/n5rulings.md`): a waiting Hybrid question appears over Home as Utility's does (MC-10639); follow-up ticket #2263. The #2260 Node rulings are MC-13330..MC-13334 in the same file.
+
 ## 0b. Addendum 2026-12-18: background and scheduled runs (bgdir)
 
 Source: the maintainer's product direction of 2026-12-18, recorded as MC-13200 to MC-13212 (`Agents/mc/bgdir.md`, pending fold); detail in `BACKGROUND-DIRECTION.md`. Where this addendum disagrees with sections 0a to 4, this addendum is newer. It records direction and planning only; no runtime, permission implementation, dependency, storage format or rewrite is approved by it (MC-13200).

@@ -39,13 +39,18 @@ vi.mock('src/ts/globalApi.svelte', () => ({ downloadFile: vi.fn(), saveAsset: vi
 vi.mock('src/ts/util', () => ({ selectMultipleFileObjects: vi.fn(), selectSingleFileObject: vi.fn() }))
 vi.mock('src/ts/process/mcp/toolGrants', () => ({ removeWorkspaceToolGrants: vi.fn(async () => undefined) }))
 vi.mock('src/ts/process/request/request', () => ({ requestChatDataMain: vi.fn() }))
+// The real consent, with the one function that adds a native root wrapped so a row can count the picks that go through it.
+vi.mock('src/ts/process/mcp/folder/folderConsent', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('src/ts/process/mcp/folder/folderConsent')>()
+    return { ...actual, pickWorkspaceFolder: vi.fn(actual.pickWorkspaceFolder) }
+})
 
 import { language } from 'src/lang'
 import { setPageStorageMode } from 'src/ts/storage/pageStorageMode'
 import type { WireOs } from 'src/ts/storage/tests/tauriWireFake'
 import { DBState } from 'src/ts/stores.svelte'
 import { createMemoryByteStore, type MemoryByteStore } from 'src/ts/process/files/tests/memoryByteStore'
-import { bindFolder, clearFolderConsentForRestore, FOLDER_CONSENT_KEY, getFolderConsent, resetFolderConsentForTests } from 'src/ts/process/mcp/folder/folderConsent'
+import { bindFolder, clearFolderConsentForRestore, FOLDER_CONSENT_KEY, getFolderConsent, pickWorkspaceFolder, resetFolderConsentForTests } from 'src/ts/process/mcp/folder/folderConsent'
 import { installFolderWire, RejectWith, type FolderWire } from 'src/ts/process/mcp/folder/tests/folderWire'
 import { setWorkspaceFolderLabel } from 'src/ts/process/utility/workspace/workspaceConfig'
 import WorkspaceManager from '../WorkspaceManager.svelte'
@@ -367,8 +372,8 @@ describe('F30 the pick', () => {
         ['floor-dir', new RejectWith('floor-dir'), text.folderRefusedFloorDir],
         ['this-pc', new RejectWith('this-pc'), text.folderRefusedThisPc],
         ['wsl-folder', new RejectWith('wsl-folder'), text.folderRefusedWsl],
-        ['unverifiable', new RejectWith('unverifiable'), text.folderRefusedUnusable],
-        ['overlap', new RejectWith('overlap'), text.folderRefusedUnusable],
+        ['unverifiable', new RejectWith('unverifiable'), text.folderRefusedUnverifiable],
+        ['overlap', new RejectWith('overlap'), text.folderRefusedOverlap],
         ['unusable', new RejectWith('unusable'), text.folderRefusedUnusable],
         ['io', new RejectWith('io'), text.folderRefusedUnusable],
         ['folder-unsupported', new RejectWith('folder-unsupported'), text.folderRefusedUnusable],
@@ -382,6 +387,9 @@ describe('F30 the pick', () => {
         const notice = await shown(root, 'workspace-folder-notice')
 
         expect(notice.textContent).toBe(expected)
+        if (_name === 'unverifiable' || _name === 'overlap') {
+            expect(notice.textContent).not.toBe(text.folderRefusedUnusable)
+        }
         expect(await getFolderConsent('w1')).toBeNull()
         expect(configOf()).toBeUndefined()
     })
@@ -695,6 +703,21 @@ describe('network share refusals and orphan auto-drop', () => {
         expect(await getFolderConsent('gone')).toBeNull()
         expect(await getFolderConsent('w1')).toBe(SHARE_Y)
         expect(fw.callsOf('folder_forget').map((call) => (call.args as { canon: string }).canon)).toContain(SHARE_X)
+    })
+
+    test('W1 chooseFolder_picks_through_pickWorkspaceFolder_including_the_retry', async () => {
+        await bindFolder('gone', SHARE_X)
+        let asked = 0
+        native.pick = () => (++asked === 1 ? new RejectWith('other-share') : picked(SHARE_Y))
+        vi.mocked(pickWorkspaceFolder).mockClear()
+        const root = open('w1')
+
+        await until(root, () => expect(buttonWithText(root, text.folderPick)).not.toBeNull())
+        await click(root, text.folderPick)
+        await shown(root, 'workspace-folder-bound')
+
+        expect(pickWorkspaceFolder).toHaveBeenCalledTimes(2)
+        expect(fw.callsOf('folder_pick')).toHaveLength(2)
     })
 
     test('other-share refused again after an orphan was dropped shows the refusal, with one retry only', async () => {

@@ -1,0 +1,424 @@
+wall=2026-12-18T18:32:22.084+09:00 elapsed=155319031 pid=25090 evt=proc_start
+wall=2026-12-18T18:32:24.587+09:00 elapsed=155321528 pid=25090 evt=ctl action=dev.risu.n1probe.SETPORT
+wall=2026-12-18T18:32:24.616+09:00 elapsed=155321557 pid=25090 evt=port_set port=6280
+wall=2026-12-18T18:32:24.849+09:00 elapsed=155321791 pid=25090 evt=ctl action=dev.risu.n1probe.DUMP
+wall=2026-12-18T18:32:24.877+09:00 elapsed=155321818 pid=25090 evt=dump sdk=29 model=SM-N960N webview=com.google.android.webview/156.0.8078.47 canScheduleExact=n/a ignoringBatteryOpt=false standbyBucket=10 notificationsEnabled=true port=6280
+wall=2026-12-18T18:32:33.033+09:00 elapsed=155329974 pid=25090 evt=armed id=mxssi2ym kind=allowIdle then=fgs delaySec=120 at=1797586473023 port=6280
+wall=2026-12-18T18:32:33.034+09:00 elapsed=155329974 pid=25090 evt=scenario name=S1InexactFgs
+wall=2026-12-18T18:32:36.036+09:00 elapsed=155332978 pid=25090 evt=self_kill name=S1InexactFgs
+wall=2026-12-18T18:35:44.419+09:00 elapsed=155521374 pid=25410 evt=proc_start
+wall=2026-12-18T18:35:44.468+09:00 elapsed=155521409 pid=25410 evt=alarm_fired id=mxssi2ym kind=allowIdle then=fgs latenessMs=71440
+wall=2026-12-18T18:35:44.555+09:00 elapsed=155521496 pid=25410 evt=fgs_start_ok id=mxssi2ym
+wall=2026-12-18T18:35:44.562+09:00 elapsed=155521503 pid=25410 evt=fgs_created holdSec=180 port=6280 startId=1
+wall=2026-12-18T18:35:44.586+09:00 elapsed=155521527 pid=25410 evt=startfg_ok
+wall=2026-12-18T18:35:44.834+09:00 elapsed=155521775 pid=25410 evt=webview_created port=6280 pss_kb=70347
+wall=2026-12-18T18:35:44.962+09:00 elapsed=155521902 pid=25410 evt=js page_loaded ua=Mozilla/5.0 (Linux; Android 10; SM-N960N Build/QP1A.190711.020; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/156.0.8078.47 Mobile Safari/537.36 port=6280
+wall=2026-12-18T18:35:44.967+09:00 elapsed=155521908 pid=25410 evt=js localstorage ok count=1
+wall=2026-12-18T18:35:45.029+09:00 elapsed=155521970 pid=25410 evt=js idb ok count=1
+wall=2026-12-18T18:35:46.011+09:00 elapsed=155522952 pid=25410 evt=js stream start status=200
+wall=2026-12-18T18:35:46.016+09:00 elapsed=155522957 pid=25410 evt=js stream chunk n=1 bytes=8 t=1047
+wall=2026-12-18T18:35:47.008+09:00 elapsed=155523949 pid=25410 evt=js stream chunk n=2 bytes=16 t=2038
+wall=2026-12-18T18:35:48.020+09:00 elapsed=155524962 pid=25410 evt=js stream chunk n=3 bytes=24 t=3049
+wall=2026-12-18T18:35:49.020+09:00 elapsed=155525962 pid=25410 evt=js stream chunk n=4 bytes=32 t=4049
+wall=2026-12-18T18:35:49.975+09:00 elapsed=155526917 pid=25410 evt=js tick n=1 drift=4
+wall=2026-12-18T18:35:50.036+09:00 elapsed=155526977 pid=25410 evt=js stream chunk n=5 bytes=40 t=5065
+wall=2026-12-18T18:35:50.063+09:00 elapsed=155527005 pid=25410 evt=js ping ok n=1 status=200
+wall=2026-12-18T18:35:51.039+09:00 elapsed=155527982 pid=25410 evt=js stream chunk n=6 bytes=48 t=6068
+wall=2026-12-18T18:35:52.051+09:00 elapsed=155528993 pid=25410 evt=js stream chunk n=7 bytes=56 t=7080
+wall=2026-12-18T18:35:53.065+09:00 elapsed=155530007 pid=25410 evt=js stream chunk n=8 bytes=64 t=8094
+wall=2026-12-18T18:35:54.074+09:00 elapsed=155531015 pid=25410 evt=js stream chunk n=9 bytes=72 t=9104
+wall=2026-12-18T18:35:54.972+09:00 elapsed=155531914 pid=25410 evt=js tick n=2 drift=1
+wall=2026-12-18T18:35:55.024+09:00 elapsed=155531967 pid=25410 evt=js ping ok n=2 status=200
+wall=2026-12-18T18:35:55.075+09:00 elapsed=155532017 pid=25410 evt=js stream chunk n=10 bytes=81 t=10105
+wall=2026-12-18T18:35:56.085+09:00 elapsed=155533027 pid=25410 evt=js stream chunk n=11 bytes=90 t=11115
+wall=2026-12-18T18:35:57.100+09:00 elapsed=155534042 pid=25410 evt=js stream chunk n=12 bytes=99 t=12129
+wall=2026-12-18T18:35:58.106+09:00 elapsed=155535049 pid=25410 evt=js stream chunk n=13 bytes=108 t=13135
+wall=2026-12-18T18:35:59.121+09:00 elapsed=155536063 pid=25410 evt=js stream chunk n=14 bytes=117 t=14151
+wall=2026-12-18T18:36:00.041+09:00 elapsed=155536982 pid=25410 evt=js tick n=3 drift=2
+wall=2026-12-18T18:36:00.143+09:00 elapsed=155537086 pid=25410 evt=js ping ok n=3 status=200
+wall=2026-12-18T18:36:00.160+09:00 elapsed=155537102 pid=25410 evt=js stream chunk n=15 bytes=126 t=15184
+wall=2026-12-18T18:36:01.146+09:00 elapsed=155538088 pid=25410 evt=js stream chunk n=16 bytes=135 t=16175
+wall=2026-12-18T18:36:02.148+09:00 elapsed=155539090 pid=25410 evt=js stream chunk n=17 bytes=144 t=17177
+wall=2026-12-18T18:36:03.152+09:00 elapsed=155540094 pid=25410 evt=js stream chunk n=18 bytes=153 t=18181
+wall=2026-12-18T18:36:04.153+09:00 elapsed=155541095 pid=25410 evt=js stream chunk n=19 bytes=162 t=19182
+wall=2026-12-18T18:36:04.973+09:00 elapsed=155541915 pid=25410 evt=js tick n=4 drift=2
+wall=2026-12-18T18:36:05.028+09:00 elapsed=155541969 pid=25410 evt=js ping ok n=4 status=200
+wall=2026-12-18T18:36:05.166+09:00 elapsed=155542108 pid=25410 evt=js stream chunk n=20 bytes=171 t=20195
+wall=2026-12-18T18:36:06.162+09:00 elapsed=155543104 pid=25410 evt=js stream chunk n=21 bytes=180 t=21191
+wall=2026-12-18T18:36:07.164+09:00 elapsed=155544106 pid=25410 evt=js stream chunk n=22 bytes=189 t=22194
+wall=2026-12-18T18:36:08.178+09:00 elapsed=155545120 pid=25410 evt=js stream chunk n=23 bytes=198 t=23208
+wall=2026-12-18T18:36:09.186+09:00 elapsed=155546127 pid=25410 evt=js stream chunk n=24 bytes=207 t=24215
+wall=2026-12-18T18:36:09.973+09:00 elapsed=155546915 pid=25410 evt=js tick n=5 drift=2
+wall=2026-12-18T18:36:10.018+09:00 elapsed=155546960 pid=25410 evt=js ping ok n=5 status=200
+wall=2026-12-18T18:36:10.191+09:00 elapsed=155547133 pid=25410 evt=js stream chunk n=25 bytes=216 t=25220
+wall=2026-12-18T18:36:11.195+09:00 elapsed=155548137 pid=25410 evt=js stream chunk n=26 bytes=225 t=26224
+wall=2026-12-18T18:36:12.206+09:00 elapsed=155549148 pid=25410 evt=js stream chunk n=27 bytes=234 t=27235
+wall=2026-12-18T18:36:13.220+09:00 elapsed=155550162 pid=25410 evt=js stream chunk n=28 bytes=243 t=28249
+wall=2026-12-18T18:36:14.224+09:00 elapsed=155551166 pid=25410 evt=js stream chunk n=29 bytes=252 t=29253
+wall=2026-12-18T18:36:14.973+09:00 elapsed=155551915 pid=25410 evt=js tick n=6 drift=2
+wall=2026-12-18T18:36:15.021+09:00 elapsed=155551962 pid=25410 evt=js ping ok n=6 status=200
+wall=2026-12-18T18:36:15.226+09:00 elapsed=155552169 pid=25410 evt=js stream chunk n=30 bytes=261 t=30256
+wall=2026-12-18T18:36:16.236+09:00 elapsed=155553178 pid=25410 evt=js stream chunk n=31 bytes=270 t=31265
+wall=2026-12-18T18:36:17.246+09:00 elapsed=155554189 pid=25410 evt=js stream chunk n=32 bytes=279 t=32276
+wall=2026-12-18T18:36:18.256+09:00 elapsed=155555198 pid=25410 evt=js stream chunk n=33 bytes=288 t=33285
+wall=2026-12-18T18:36:19.262+09:00 elapsed=155556204 pid=25410 evt=js stream chunk n=34 bytes=297 t=34290
+wall=2026-12-18T18:36:19.974+09:00 elapsed=155556916 pid=25410 evt=js tick n=7 drift=3
+wall=2026-12-18T18:36:20.017+09:00 elapsed=155556958 pid=25410 evt=js ping ok n=7 status=200
+wall=2026-12-18T18:36:20.269+09:00 elapsed=155557212 pid=25410 evt=js stream chunk n=35 bytes=306 t=35299
+wall=2026-12-18T18:36:21.278+09:00 elapsed=155558221 pid=25410 evt=js stream chunk n=36 bytes=315 t=36307
+wall=2026-12-18T18:36:22.292+09:00 elapsed=155559234 pid=25410 evt=js stream chunk n=37 bytes=324 t=37321
+wall=2026-12-18T18:36:23.305+09:00 elapsed=155560247 pid=25410 evt=js stream chunk n=38 bytes=333 t=38334
+wall=2026-12-18T18:36:24.319+09:00 elapsed=155561261 pid=25410 evt=js stream chunk n=39 bytes=342 t=39349
+wall=2026-12-18T18:36:24.974+09:00 elapsed=155561916 pid=25410 evt=js tick n=8 drift=3
+wall=2026-12-18T18:36:25.028+09:00 elapsed=155561970 pid=25410 evt=js ping ok n=8 status=200
+wall=2026-12-18T18:36:25.333+09:00 elapsed=155562275 pid=25410 evt=js stream chunk n=40 bytes=351 t=40362
+wall=2026-12-18T18:36:26.348+09:00 elapsed=155563290 pid=25410 evt=js stream chunk n=41 bytes=360 t=41377
+wall=2026-12-18T18:36:27.361+09:00 elapsed=155564303 pid=25410 evt=js stream chunk n=42 bytes=369 t=42390
+wall=2026-12-18T18:36:28.362+09:00 elapsed=155565304 pid=25410 evt=js stream chunk n=43 bytes=378 t=43391
+wall=2026-12-18T18:36:29.372+09:00 elapsed=155566314 pid=25410 evt=js stream chunk n=44 bytes=387 t=44402
+wall=2026-12-18T18:36:29.975+09:00 elapsed=155566917 pid=25410 evt=js tick n=9 drift=2
+wall=2026-12-18T18:36:30.024+09:00 elapsed=155566966 pid=25410 evt=js ping ok n=9 status=200
+wall=2026-12-18T18:36:30.372+09:00 elapsed=155567314 pid=25410 evt=js stream chunk n=45 bytes=396 t=45402
+wall=2026-12-18T18:36:31.385+09:00 elapsed=155568327 pid=25410 evt=js stream chunk n=46 bytes=405 t=46415
+wall=2026-12-18T18:36:32.401+09:00 elapsed=155569343 pid=25410 evt=js stream chunk n=47 bytes=414 t=47431
+wall=2026-12-18T18:36:33.411+09:00 elapsed=155570353 pid=25410 evt=js stream chunk n=48 bytes=423 t=48440
+wall=2026-12-18T18:36:34.425+09:00 elapsed=155571367 pid=25410 evt=js stream chunk n=49 bytes=432 t=49454
+wall=2026-12-18T18:36:34.974+09:00 elapsed=155571916 pid=25410 evt=js tick n=10 drift=2
+wall=2026-12-18T18:36:35.019+09:00 elapsed=155571961 pid=25410 evt=js ping ok n=10 status=200
+wall=2026-12-18T18:36:35.427+09:00 elapsed=155572369 pid=25410 evt=js stream chunk n=50 bytes=441 t=50456
+wall=2026-12-18T18:36:36.440+09:00 elapsed=155573382 pid=25410 evt=js stream chunk n=51 bytes=450 t=51469
+wall=2026-12-18T18:36:37.448+09:00 elapsed=155574390 pid=25410 evt=js stream chunk n=52 bytes=459 t=52477
+wall=2026-12-18T18:36:38.448+09:00 elapsed=155575390 pid=25410 evt=js stream chunk n=53 bytes=468 t=53477
+wall=2026-12-18T18:36:39.462+09:00 elapsed=155576404 pid=25410 evt=js stream chunk n=54 bytes=477 t=54491
+wall=2026-12-18T18:36:39.972+09:00 elapsed=155576914 pid=25410 evt=js tick n=11 drift=1
+wall=2026-12-18T18:36:40.018+09:00 elapsed=155576960 pid=25410 evt=js ping ok n=11 status=200
+wall=2026-12-18T18:36:40.472+09:00 elapsed=155577414 pid=25410 evt=js stream chunk n=55 bytes=486 t=55502
+wall=2026-12-18T18:36:41.484+09:00 elapsed=155578426 pid=25410 evt=js stream chunk n=56 bytes=495 t=56514
+wall=2026-12-18T18:36:42.498+09:00 elapsed=155579441 pid=25410 evt=js stream chunk n=57 bytes=504 t=57528
+wall=2026-12-18T18:36:43.502+09:00 elapsed=155580445 pid=25410 evt=js stream chunk n=58 bytes=513 t=58532
+wall=2026-12-18T18:36:44.515+09:00 elapsed=155581458 pid=25410 evt=js stream chunk n=59 bytes=522 t=59545
+wall=2026-12-18T18:36:44.972+09:00 elapsed=155581914 pid=25410 evt=js tick n=12 drift=1
+wall=2026-12-18T18:36:45.020+09:00 elapsed=155581961 pid=25410 evt=js ping ok n=12 status=200
+wall=2026-12-18T18:36:45.530+09:00 elapsed=155582472 pid=25410 evt=js stream chunk n=60 bytes=531 t=60556
+wall=2026-12-18T18:36:45.543+09:00 elapsed=155582485 pid=25410 evt=js stream end chunks=60 bytes=531 ms=60572
+wall=2026-12-18T18:36:45.582+09:00 elapsed=155582523 pid=25410 evt=pss at=stream_end pss_kb=81389
+wall=2026-12-18T18:36:49.975+09:00 elapsed=155586917 pid=25410 evt=js tick n=13 drift=3
+wall=2026-12-18T18:36:50.026+09:00 elapsed=155586970 pid=25410 evt=js ping ok n=13 status=200
+wall=2026-12-18T18:36:54.973+09:00 elapsed=155591915 pid=25410 evt=js tick n=14 drift=3
+wall=2026-12-18T18:36:55.027+09:00 elapsed=155591969 pid=25410 evt=js ping ok n=14 status=200
+wall=2026-12-18T18:36:59.972+09:00 elapsed=155596914 pid=25410 evt=js tick n=15 drift=1
+wall=2026-12-18T18:37:00.023+09:00 elapsed=155596965 pid=25410 evt=js ping ok n=15 status=200
+wall=2026-12-18T18:37:04.973+09:00 elapsed=155601915 pid=25410 evt=js tick n=16 drift=3
+wall=2026-12-18T18:37:05.018+09:00 elapsed=155601960 pid=25410 evt=js ping ok n=16 status=200
+wall=2026-12-18T18:37:09.976+09:00 elapsed=155606917 pid=25410 evt=js tick n=17 drift=5
+wall=2026-12-18T18:37:10.020+09:00 elapsed=155606962 pid=25410 evt=js ping ok n=17 status=200
+wall=2026-12-18T18:37:14.974+09:00 elapsed=155611917 pid=25410 evt=js tick n=18 drift=3
+wall=2026-12-18T18:37:15.020+09:00 elapsed=155611964 pid=25410 evt=js ping ok n=18 status=200
+wall=2026-12-18T18:37:19.975+09:00 elapsed=155616917 pid=25410 evt=js tick n=19 drift=4
+wall=2026-12-18T18:37:20.025+09:00 elapsed=155616967 pid=25410 evt=js ping ok n=19 status=200
+wall=2026-12-18T18:37:24.974+09:00 elapsed=155621916 pid=25410 evt=js tick n=20 drift=2
+wall=2026-12-18T18:37:25.021+09:00 elapsed=155621962 pid=25410 evt=js ping ok n=20 status=200
+wall=2026-12-18T18:37:29.975+09:00 elapsed=155626917 pid=25410 evt=js tick n=21 drift=4
+wall=2026-12-18T18:37:30.019+09:00 elapsed=155626961 pid=25410 evt=js ping ok n=21 status=200
+wall=2026-12-18T18:37:34.971+09:00 elapsed=155631912 pid=25410 evt=js tick n=22 drift=1
+wall=2026-12-18T18:37:35.001+09:00 elapsed=155631942 pid=25410 evt=js ping ok n=22 status=200
+wall=2026-12-18T18:37:39.974+09:00 elapsed=155636916 pid=25410 evt=js tick n=23 drift=3
+wall=2026-12-18T18:37:40.025+09:00 elapsed=155636966 pid=25410 evt=js ping ok n=23 status=200
+wall=2026-12-18T18:37:44.974+09:00 elapsed=155641916 pid=25410 evt=js tick n=24 drift=3
+wall=2026-12-18T18:37:45.019+09:00 elapsed=155641961 pid=25410 evt=js ping ok n=24 status=200
+wall=2026-12-18T18:37:49.973+09:00 elapsed=155646915 pid=25410 evt=js tick n=25 drift=2
+wall=2026-12-18T18:37:50.019+09:00 elapsed=155646962 pid=25410 evt=js ping ok n=25 status=200
+wall=2026-12-18T18:37:54.974+09:00 elapsed=155651916 pid=25410 evt=js tick n=26 drift=2
+wall=2026-12-18T18:37:55.025+09:00 elapsed=155651967 pid=25410 evt=js ping ok n=26 status=200
+wall=2026-12-18T18:37:59.974+09:00 elapsed=155656917 pid=25410 evt=js tick n=27 drift=3
+wall=2026-12-18T18:38:00.023+09:00 elapsed=155656965 pid=25410 evt=js ping ok n=27 status=200
+wall=2026-12-18T18:38:04.974+09:00 elapsed=155661916 pid=25410 evt=js tick n=28 drift=3
+wall=2026-12-18T18:38:05.026+09:00 elapsed=155661968 pid=25410 evt=js ping ok n=28 status=200
+wall=2026-12-18T18:38:09.973+09:00 elapsed=155666915 pid=25410 evt=js tick n=29 drift=2
+wall=2026-12-18T18:38:10.019+09:00 elapsed=155666963 pid=25410 evt=js ping ok n=29 status=200
+wall=2026-12-18T18:38:14.976+09:00 elapsed=155671918 pid=25410 evt=js tick n=30 drift=5
+wall=2026-12-18T18:38:15.028+09:00 elapsed=155671970 pid=25410 evt=js ping ok n=30 status=200
+wall=2026-12-18T18:38:19.974+09:00 elapsed=155676916 pid=25410 evt=js tick n=31 drift=4
+wall=2026-12-18T18:38:20.022+09:00 elapsed=155676964 pid=25410 evt=js ping ok n=31 status=200
+wall=2026-12-18T18:38:24.974+09:00 elapsed=155681917 pid=25410 evt=js tick n=32 drift=3
+wall=2026-12-18T18:38:25.027+09:00 elapsed=155681969 pid=25410 evt=js ping ok n=32 status=200
+wall=2026-12-18T18:38:29.974+09:00 elapsed=155686916 pid=25410 evt=js tick n=33 drift=2
+wall=2026-12-18T18:38:30.021+09:00 elapsed=155686962 pid=25410 evt=js ping ok n=33 status=200
+wall=2026-12-18T18:38:34.974+09:00 elapsed=155691916 pid=25410 evt=js tick n=34 drift=3
+wall=2026-12-18T18:38:35.022+09:00 elapsed=155691964 pid=25410 evt=js ping ok n=34 status=200
+wall=2026-12-18T18:38:39.975+09:00 elapsed=155696917 pid=25410 evt=js tick n=35 drift=3
+wall=2026-12-18T18:38:40.026+09:00 elapsed=155696969 pid=25410 evt=js ping ok n=35 status=200
+wall=2026-12-18T18:38:44.913+09:00 elapsed=155701855 pid=25410 evt=webview_destroyed ticks=35 ping_ok=35 ping_err=0 chunks=60 js=135
+wall=2026-12-18T18:38:44.952+09:00 elapsed=155701894 pid=25410 evt=run_done reason=hold_elapsed ticks=35 ping_ok=35 ping_err=0 chunks=60 js=135 pss_kb=83580
+wall=2026-12-18T18:38:44.972+09:00 elapsed=155701914 pid=25410 evt=js tick n=36 drift=0
+wall=2026-12-18T18:38:45.053+09:00 elapsed=155701994 pid=25410 evt=fgs_destroyed finished=true
+wall=2026-12-18T18:39:23.933+09:00 elapsed=155740874 pid=25410 evt=ctl action=dev.risu.n1probe.CANCEL
+wall=2026-12-18T18:39:23.965+09:00 elapsed=155740906 pid=25410 evt=cancelled
+wall=2026-12-18T18:39:47.360+09:00 elapsed=155764301 pid=25818 evt=proc_start
+wall=2026-12-18T18:39:47.461+09:00 elapsed=155764402 pid=25818 evt=work_enqueued type=oneTime delaySec=120 fg=false webview=true holdSec=120 port=6280 expedited=false network=true
+wall=2026-12-18T18:39:47.462+09:00 elapsed=155764403 pid=25818 evt=scenario name=S3WorkWebView
+wall=2026-12-18T18:39:50.464+09:00 elapsed=155767405 pid=25818 evt=self_kill name=S3WorkWebView
+wall=2026-12-18T18:47:07.271+09:00 elapsed=156204215 pid=26146 evt=proc_start
+wall=2026-12-18T18:54:11.507+09:00 elapsed=156628448 pid=26146 evt=ctl action=dev.risu.n1probe.CANCEL
+wall=2026-12-18T18:54:11.534+09:00 elapsed=156628475 pid=26146 evt=cancelled
+wall=2026-12-18T18:54:25.134+09:00 elapsed=156642076 pid=26376 evt=proc_start
+wall=2026-12-18T18:54:25.232+09:00 elapsed=156642173 pid=26376 evt=work_enqueued type=oneTime delaySec=120 fg=true webview=true holdSec=120 port=6280 expedited=false network=true
+wall=2026-12-18T18:54:25.233+09:00 elapsed=156642173 pid=26376 evt=scenario name=S4WorkSetFg
+wall=2026-12-18T18:54:28.236+09:00 elapsed=156645179 pid=26376 evt=self_kill name=S4WorkSetFg
+wall=2026-12-18T19:02:11.961+09:00 elapsed=157108903 pid=26578 evt=proc_start
+wall=2026-12-18T19:02:11.977+09:00 elapsed=157108918 pid=26578 evt=ctl action=dev.risu.n1probe.CANCEL
+wall=2026-12-18T19:02:12.006+09:00 elapsed=157108947 pid=26578 evt=cancelled
+wall=2026-12-18T19:02:18.976+09:00 elapsed=157115918 pid=26713 evt=proc_start
+wall=2026-12-18T19:02:19.069+09:00 elapsed=157116010 pid=26713 evt=armed id=mxstkd2p kind=allowIdle then=work delaySec=120 at=1797588259058 port=6280
+wall=2026-12-18T19:02:19.070+09:00 elapsed=157116010 pid=26713 evt=scenario name=S5AlarmWork
+wall=2026-12-18T19:02:22.073+09:00 elapsed=157119015 pid=26713 evt=self_kill name=S5AlarmWork
+wall=2026-12-18T19:04:19.986+09:00 elapsed=157236930 pid=26892 evt=proc_start
+wall=2026-12-18T19:04:20.024+09:00 elapsed=157236965 pid=26892 evt=alarm_fired id=mxstkd2p kind=allowIdle then=work latenessMs=966
+wall=2026-12-18T19:04:20.154+09:00 elapsed=157237095 pid=26892 evt=work_enqueued id=mxstkd2p expedited=true webview=true holdSec=120
+wall=2026-12-18T19:04:20.505+09:00 elapsed=157237446 pid=26892 evt=work_start runAttemptCount=0 tags=[alarm, dev.risu.n1probe.ProbeWorker, n1probe] fg=false webview=true holdSec=120
+wall=2026-12-18T19:04:20.771+09:00 elapsed=157237712 pid=26892 evt=webview_created port=6280 pss_kb=72173
+wall=2026-12-18T19:04:20.897+09:00 elapsed=157237838 pid=26892 evt=js page_loaded ua=Mozilla/5.0 (Linux; Android 10; SM-N960N Build/QP1A.190711.020; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/156.0.8078.47 Mobile Safari/537.36 port=6280
+wall=2026-12-18T19:04:20.900+09:00 elapsed=157237840 pid=26892 evt=js localstorage ok count=2
+wall=2026-12-18T19:04:20.933+09:00 elapsed=157237874 pid=26892 evt=js idb ok count=2
+wall=2026-12-18T19:04:21.938+09:00 elapsed=157238879 pid=26892 evt=js stream start status=200
+wall=2026-12-18T19:04:21.942+09:00 elapsed=157238882 pid=26892 evt=js stream chunk n=1 bytes=8 t=1040
+wall=2026-12-18T19:04:22.944+09:00 elapsed=157239885 pid=26892 evt=js stream chunk n=2 bytes=16 t=2042
+wall=2026-12-18T19:04:23.958+09:00 elapsed=157240901 pid=26892 evt=js stream chunk n=3 bytes=24 t=3055
+wall=2026-12-18T19:04:24.971+09:00 elapsed=157241914 pid=26892 evt=js stream chunk n=4 bytes=32 t=4068
+wall=2026-12-18T19:04:25.907+09:00 elapsed=157242849 pid=26892 evt=js tick n=1 drift=4
+wall=2026-12-18T19:04:25.961+09:00 elapsed=157242902 pid=26892 evt=js ping ok n=1 status=200
+wall=2026-12-18T19:04:25.972+09:00 elapsed=157242913 pid=26892 evt=js stream chunk n=5 bytes=40 t=5069
+wall=2026-12-18T19:04:26.982+09:00 elapsed=157243924 pid=26892 evt=js stream chunk n=6 bytes=48 t=6079
+wall=2026-12-18T19:04:27.983+09:00 elapsed=157244925 pid=26892 evt=js stream chunk n=7 bytes=56 t=7081
+wall=2026-12-18T19:04:28.996+09:00 elapsed=157245938 pid=26892 evt=js stream chunk n=8 bytes=64 t=8093
+wall=2026-12-18T19:04:30.009+09:00 elapsed=157246951 pid=26892 evt=js stream chunk n=9 bytes=72 t=9107
+wall=2026-12-18T19:04:30.904+09:00 elapsed=157247846 pid=26892 evt=js tick n=2 drift=1
+wall=2026-12-18T19:04:30.966+09:00 elapsed=157247910 pid=26892 evt=js ping ok n=2 status=200
+wall=2026-12-18T19:04:31.022+09:00 elapsed=157247965 pid=26892 evt=js stream chunk n=10 bytes=81 t=10120
+wall=2026-12-18T19:04:32.025+09:00 elapsed=157248967 pid=26892 evt=js stream chunk n=11 bytes=90 t=11122
+wall=2026-12-18T19:04:33.035+09:00 elapsed=157249977 pid=26892 evt=js stream chunk n=12 bytes=99 t=12132
+wall=2026-12-18T19:04:34.046+09:00 elapsed=157250990 pid=26892 evt=js stream chunk n=13 bytes=108 t=13144
+wall=2026-12-18T19:04:35.047+09:00 elapsed=157251989 pid=26892 evt=js stream chunk n=14 bytes=117 t=14144
+wall=2026-12-18T19:04:35.910+09:00 elapsed=157252852 pid=26892 evt=js tick n=3 drift=4
+wall=2026-12-18T19:04:35.991+09:00 elapsed=157252933 pid=26892 evt=js ping ok n=3 status=200
+wall=2026-12-18T19:04:36.055+09:00 elapsed=157252998 pid=26892 evt=js stream chunk n=15 bytes=126 t=15153
+wall=2026-12-18T19:04:37.069+09:00 elapsed=157254011 pid=26892 evt=js stream chunk n=16 bytes=135 t=16166
+wall=2026-12-18T19:04:38.079+09:00 elapsed=157255022 pid=26892 evt=js stream chunk n=17 bytes=144 t=17177
+wall=2026-12-18T19:04:39.095+09:00 elapsed=157256037 pid=26892 evt=js stream chunk n=18 bytes=153 t=18192
+wall=2026-12-18T19:04:40.107+09:00 elapsed=157257049 pid=26892 evt=js stream chunk n=19 bytes=162 t=19205
+wall=2026-12-18T19:04:40.903+09:00 elapsed=157257845 pid=26892 evt=js tick n=4 drift=1
+wall=2026-12-18T19:04:40.932+09:00 elapsed=157257873 pid=26892 evt=js ping ok n=4 status=200
+wall=2026-12-18T19:04:41.110+09:00 elapsed=157258052 pid=26892 evt=js stream chunk n=20 bytes=171 t=20207
+wall=2026-12-18T19:04:42.110+09:00 elapsed=157259052 pid=26892 evt=js stream chunk n=21 bytes=180 t=21208
+wall=2026-12-18T19:04:43.123+09:00 elapsed=157260065 pid=26892 evt=js stream chunk n=22 bytes=189 t=22220
+wall=2026-12-18T19:04:44.134+09:00 elapsed=157261076 pid=26892 evt=js stream chunk n=23 bytes=198 t=23232
+wall=2026-12-18T19:04:45.148+09:00 elapsed=157262090 pid=26892 evt=js stream chunk n=24 bytes=207 t=24245
+wall=2026-12-18T19:04:45.905+09:00 elapsed=157262847 pid=26892 evt=js tick n=5 drift=3
+wall=2026-12-18T19:04:45.962+09:00 elapsed=157262904 pid=26892 evt=js ping ok n=5 status=200
+wall=2026-12-18T19:04:46.148+09:00 elapsed=157263090 pid=26892 evt=js stream chunk n=25 bytes=216 t=25246
+wall=2026-12-18T19:04:47.161+09:00 elapsed=157264103 pid=26892 evt=js stream chunk n=26 bytes=225 t=26259
+wall=2026-12-18T19:04:48.170+09:00 elapsed=157265113 pid=26892 evt=js stream chunk n=27 bytes=234 t=27268
+wall=2026-12-18T19:04:49.173+09:00 elapsed=157266115 pid=26892 evt=js stream chunk n=28 bytes=243 t=28271
+wall=2026-12-18T19:04:50.188+09:00 elapsed=157267129 pid=26892 evt=js stream chunk n=29 bytes=252 t=29285
+wall=2026-12-18T19:04:50.905+09:00 elapsed=157267847 pid=26892 evt=js tick n=6 drift=2
+wall=2026-12-18T19:04:50.957+09:00 elapsed=157267898 pid=26892 evt=js ping ok n=6 status=200
+wall=2026-12-18T19:04:51.204+09:00 elapsed=157268146 pid=26892 evt=js stream chunk n=30 bytes=261 t=30301
+wall=2026-12-18T19:04:52.213+09:00 elapsed=157269155 pid=26892 evt=js stream chunk n=31 bytes=270 t=31310
+wall=2026-12-18T19:04:53.225+09:00 elapsed=157270167 pid=26892 evt=js stream chunk n=32 bytes=279 t=32323
+wall=2026-12-18T19:04:54.241+09:00 elapsed=157271183 pid=26892 evt=js stream chunk n=33 bytes=288 t=33338
+wall=2026-12-18T19:04:55.241+09:00 elapsed=157272183 pid=26892 evt=js stream chunk n=34 bytes=297 t=34339
+wall=2026-12-18T19:04:55.905+09:00 elapsed=157272847 pid=26892 evt=js tick n=7 drift=2
+wall=2026-12-18T19:04:55.959+09:00 elapsed=157272901 pid=26892 evt=js ping ok n=7 status=200
+wall=2026-12-18T19:04:56.256+09:00 elapsed=157273198 pid=26892 evt=js stream chunk n=35 bytes=306 t=35353
+wall=2026-12-18T19:04:57.271+09:00 elapsed=157274213 pid=26892 evt=js stream chunk n=36 bytes=315 t=36368
+wall=2026-12-18T19:04:58.282+09:00 elapsed=157275225 pid=26892 evt=js stream chunk n=37 bytes=324 t=37380
+wall=2026-12-18T19:04:59.296+09:00 elapsed=157276238 pid=26892 evt=js stream chunk n=38 bytes=333 t=38394
+wall=2026-12-18T19:05:00.307+09:00 elapsed=157277249 pid=26892 evt=js stream chunk n=39 bytes=342 t=39405
+wall=2026-12-18T19:05:00.905+09:00 elapsed=157277847 pid=26892 evt=js tick n=8 drift=2
+wall=2026-12-18T19:05:00.950+09:00 elapsed=157277892 pid=26892 evt=js ping ok n=8 status=200
+wall=2026-12-18T19:05:01.321+09:00 elapsed=157278263 pid=26892 evt=js stream chunk n=40 bytes=351 t=40418
+wall=2026-12-18T19:05:02.326+09:00 elapsed=157279268 pid=26892 evt=js stream chunk n=41 bytes=360 t=41424
+wall=2026-12-18T19:05:03.330+09:00 elapsed=157280272 pid=26892 evt=js stream chunk n=42 bytes=369 t=42427
+wall=2026-12-18T19:05:04.341+09:00 elapsed=157281283 pid=26892 evt=js stream chunk n=43 bytes=378 t=43438
+wall=2026-12-18T19:05:05.354+09:00 elapsed=157282296 pid=26892 evt=js stream chunk n=44 bytes=387 t=44451
+wall=2026-12-18T19:05:05.905+09:00 elapsed=157282847 pid=26892 evt=js tick n=9 drift=2
+wall=2026-12-18T19:05:05.979+09:00 elapsed=157282925 pid=26892 evt=js ping ok n=9 status=200
+wall=2026-12-18T19:05:06.365+09:00 elapsed=157283307 pid=26892 evt=js stream chunk n=45 bytes=396 t=45462
+wall=2026-12-18T19:05:07.368+09:00 elapsed=157284310 pid=26892 evt=js stream chunk n=46 bytes=405 t=46466
+wall=2026-12-18T19:05:08.383+09:00 elapsed=157285325 pid=26892 evt=js stream chunk n=47 bytes=414 t=47480
+wall=2026-12-18T19:05:09.397+09:00 elapsed=157286339 pid=26892 evt=js stream chunk n=48 bytes=423 t=48494
+wall=2026-12-18T19:05:10.406+09:00 elapsed=157287348 pid=26892 evt=js stream chunk n=49 bytes=432 t=49503
+wall=2026-12-18T19:05:10.906+09:00 elapsed=157287848 pid=26892 evt=js tick n=10 drift=3
+wall=2026-12-18T19:05:10.960+09:00 elapsed=157287902 pid=26892 evt=js ping ok n=10 status=200
+wall=2026-12-18T19:05:11.413+09:00 elapsed=157288355 pid=26892 evt=js stream chunk n=50 bytes=441 t=50509
+wall=2026-12-18T19:05:12.420+09:00 elapsed=157289362 pid=26892 evt=js stream chunk n=51 bytes=450 t=51517
+wall=2026-12-18T19:05:13.435+09:00 elapsed=157290377 pid=26892 evt=js stream chunk n=52 bytes=459 t=52532
+wall=2026-12-18T19:05:14.446+09:00 elapsed=157291388 pid=26892 evt=js stream chunk n=53 bytes=468 t=53543
+wall=2026-12-18T19:05:15.460+09:00 elapsed=157292402 pid=26892 evt=js stream chunk n=54 bytes=477 t=54557
+wall=2026-12-18T19:05:15.905+09:00 elapsed=157292847 pid=26892 evt=js tick n=11 drift=1
+wall=2026-12-18T19:05:15.958+09:00 elapsed=157292901 pid=26892 evt=js ping ok n=11 status=200
+wall=2026-12-18T19:05:16.470+09:00 elapsed=157293412 pid=26892 evt=js stream chunk n=55 bytes=486 t=55568
+wall=2026-12-18T19:05:17.483+09:00 elapsed=157294425 pid=26892 evt=js stream chunk n=56 bytes=495 t=56581
+wall=2026-12-18T19:05:18.484+09:00 elapsed=157295426 pid=26892 evt=js stream chunk n=57 bytes=504 t=57581
+wall=2026-12-18T19:05:19.495+09:00 elapsed=157296437 pid=26892 evt=js stream chunk n=58 bytes=513 t=58592
+wall=2026-12-18T19:05:20.510+09:00 elapsed=157297452 pid=26892 evt=js stream chunk n=59 bytes=522 t=59607
+wall=2026-12-18T19:05:20.906+09:00 elapsed=157297847 pid=26892 evt=js tick n=12 drift=3
+wall=2026-12-18T19:05:20.958+09:00 elapsed=157297899 pid=26892 evt=js ping ok n=12 status=200
+wall=2026-12-18T19:05:21.513+09:00 elapsed=157298455 pid=26892 evt=js stream chunk n=60 bytes=531 t=60610
+wall=2026-12-18T19:05:21.534+09:00 elapsed=157298476 pid=26892 evt=js stream end chunks=60 bytes=531 ms=60631
+wall=2026-12-18T19:05:21.581+09:00 elapsed=157298523 pid=26892 evt=pss at=stream_end pss_kb=85909
+wall=2026-12-18T19:05:25.906+09:00 elapsed=157302849 pid=26892 evt=js tick n=13 drift=3
+wall=2026-12-18T19:05:25.957+09:00 elapsed=157302899 pid=26892 evt=js ping ok n=13 status=200
+wall=2026-12-18T19:05:30.906+09:00 elapsed=157307849 pid=26892 evt=js tick n=14 drift=4
+wall=2026-12-18T19:05:30.961+09:00 elapsed=157307902 pid=26892 evt=js ping ok n=14 status=200
+wall=2026-12-18T19:05:35.904+09:00 elapsed=157312846 pid=26892 evt=js tick n=15 drift=0
+wall=2026-12-18T19:05:35.954+09:00 elapsed=157312895 pid=26892 evt=js ping ok n=15 status=200
+wall=2026-12-18T19:05:40.906+09:00 elapsed=157317849 pid=26892 evt=js tick n=16 drift=3
+wall=2026-12-18T19:05:40.957+09:00 elapsed=157317899 pid=26892 evt=js ping ok n=16 status=200
+wall=2026-12-18T19:05:45.906+09:00 elapsed=157322850 pid=26892 evt=js tick n=17 drift=3
+wall=2026-12-18T19:05:45.954+09:00 elapsed=157322896 pid=26892 evt=js ping ok n=17 status=200
+wall=2026-12-18T19:05:50.908+09:00 elapsed=157327850 pid=26892 evt=js tick n=18 drift=5
+wall=2026-12-18T19:05:50.958+09:00 elapsed=157327900 pid=26892 evt=js ping ok n=18 status=200
+wall=2026-12-18T19:05:55.906+09:00 elapsed=157332849 pid=26892 evt=js tick n=19 drift=3
+wall=2026-12-18T19:05:55.963+09:00 elapsed=157332905 pid=26892 evt=js ping ok n=19 status=200
+wall=2026-12-18T19:06:00.906+09:00 elapsed=157337849 pid=26892 evt=js tick n=20 drift=2
+wall=2026-12-18T19:06:00.957+09:00 elapsed=157337899 pid=26892 evt=js ping ok n=20 status=200
+wall=2026-12-18T19:06:05.906+09:00 elapsed=157342850 pid=26892 evt=js tick n=21 drift=3
+wall=2026-12-18T19:06:05.956+09:00 elapsed=157342898 pid=26892 evt=js ping ok n=21 status=200
+wall=2026-12-18T19:06:10.906+09:00 elapsed=157347849 pid=26892 evt=js tick n=22 drift=3
+wall=2026-12-18T19:06:10.958+09:00 elapsed=157347900 pid=26892 evt=js ping ok n=22 status=200
+wall=2026-12-18T19:06:15.906+09:00 elapsed=157352848 pid=26892 evt=js tick n=23 drift=3
+wall=2026-12-18T19:06:15.953+09:00 elapsed=157352895 pid=26892 evt=js ping ok n=23 status=200
+wall=2026-12-18T19:06:20.861+09:00 elapsed=157357803 pid=26892 evt=webview_destroyed ticks=23 ping_ok=23 ping_err=0 chunks=60 js=111
+wall=2026-12-18T19:06:20.874+09:00 elapsed=157357815 pid=26892 evt=work_end stopped=false ticks=23 ping_ok=23 ping_err=0 chunks=60 js=111 pss_kb=87075
+wall=2026-12-18T19:07:17.189+09:00 elapsed=157414131 pid=26892 evt=ctl action=dev.risu.n1probe.CANCEL
+wall=2026-12-18T19:07:17.220+09:00 elapsed=157414162 pid=26892 evt=cancelled
+wall=2026-12-18T19:07:21.149+09:00 elapsed=157418094 pid=27241 evt=proc_start
+wall=2026-12-18T19:07:21.183+09:00 elapsed=157418126 pid=27241 evt=ctl action=dev.risu.n1probe.ARM
+wall=2026-12-18T19:07:21.250+09:00 elapsed=157418191 pid=27241 evt=armed id=mxstqu7a kind=allowIdle then=notify delaySec=300 at=1797588741197 port=6280
+wall=2026-12-18T19:07:21.491+09:00 elapsed=157418432 pid=27241 evt=ctl action=dev.risu.n1probe.WORK
+wall=2026-12-18T19:07:21.560+09:00 elapsed=157418501 pid=27241 evt=work_enqueued type=oneTime delaySec=300 fg=false webview=false holdSec=0 port=6280 expedited=false network=false
+wall=2026-12-18T19:12:21.741+09:00 elapsed=157718682 pid=27241 evt=work_start runAttemptCount=0 tags=[dev.risu.n1probe.ProbeWorker, n1probe, oneTime] fg=false webview=false holdSec=0
+wall=2026-12-18T19:12:21.748+09:00 elapsed=157718689 pid=27241 evt=work_end stopped=false 
+wall=2026-12-18T19:13:19.133+09:00 elapsed=157776074 pid=27241 evt=alarm_fired id=mxstqu7a kind=allowIdle then=notify latenessMs=57936
+wall=2026-12-18T19:13:19.196+09:00 elapsed=157776138 pid=27241 evt=notified id=mxstqu7a
+wall=2026-12-18T19:27:59.635+09:00 elapsed=158656576 pid=27241 evt=ctl action=dev.risu.n1probe.CANCEL
+wall=2026-12-18T19:27:59.662+09:00 elapsed=158656603 pid=27241 evt=cancelled
+wall=2026-12-18T19:28:05.182+09:00 elapsed=158662125 pid=28151 evt=proc_start
+wall=2026-12-18T19:28:05.213+09:00 elapsed=158662154 pid=28151 evt=ctl action=dev.risu.n1probe.ARM
+wall=2026-12-18T19:28:05.261+09:00 elapsed=158662201 pid=28151 evt=armed id=mxsuhi3q kind=allowIdle then=notify delaySec=420 at=1797590105235 port=6280
+wall=2026-12-18T19:28:08.286+09:00 elapsed=158665227 pid=28151 evt=ctl action=dev.risu.n1probe.WORK
+wall=2026-12-18T19:28:08.628+09:00 elapsed=158665569 pid=28151 evt=work_enqueued type=oneTime delaySec=300 fg=false webview=true holdSec=60 port=6280 expedited=false network=false
+wall=2026-12-18T19:29:11.300+09:00 elapsed=46259 pid=7279 evt=proc_start
+wall=2026-12-18T19:30:12.740+09:00 elapsed=107705 pid=7279 evt=boot_received action=android.intent.action.BOOT_COMPLETED
+wall=2026-12-18T19:30:12.851+09:00 elapsed=107805 pid=7279 evt=rearmed id=mxsuhi3q kind=allowIdle then=notify delaySec=0 at=1797590105235 port=6280
+wall=2026-12-18T19:33:08.954+09:00 elapsed=283908 pid=7279 evt=work_start runAttemptCount=0 tags=[dev.risu.n1probe.ProbeWorker, n1probe, oneTime] fg=false webview=true holdSec=60
+wall=2026-12-18T19:33:09.677+09:00 elapsed=284631 pid=7279 evt=webview_created port=6280 pss_kb=66587
+wall=2026-12-18T19:33:10.291+09:00 elapsed=285245 pid=7279 evt=js page_loaded ua=Mozilla/5.0 (Linux; Android 10; SM-N960N Build/QP1A.190711.020; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/156.0.8078.47 Mobile Safari/537.36 port=6280
+wall=2026-12-18T19:33:10.316+09:00 elapsed=285270 pid=7279 evt=js localstorage ok count=3
+wall=2026-12-18T19:33:10.537+09:00 elapsed=285492 pid=7279 evt=js idb ok count=3
+wall=2026-12-18T19:33:11.459+09:00 elapsed=286413 pid=7279 evt=js stream start status=200
+wall=2026-12-18T19:33:11.468+09:00 elapsed=286422 pid=7279 evt=js stream chunk n=1 bytes=8 t=1110
+wall=2026-12-18T19:33:12.467+09:00 elapsed=287420 pid=7279 evt=js stream chunk n=2 bytes=16 t=2108
+wall=2026-12-18T19:33:13.479+09:00 elapsed=288434 pid=7279 evt=js stream chunk n=3 bytes=24 t=3120
+wall=2026-12-18T19:33:14.493+09:00 elapsed=289449 pid=7279 evt=js stream chunk n=4 bytes=32 t=4134
+wall=2026-12-18T19:33:15.363+09:00 elapsed=290319 pid=7279 evt=js tick n=1 drift=4
+wall=2026-12-18T19:33:15.446+09:00 elapsed=290401 pid=7279 evt=js ping ok n=1 status=200
+wall=2026-12-18T19:33:15.495+09:00 elapsed=290449 pid=7279 evt=js stream chunk n=5 bytes=40 t=5135
+wall=2026-12-18T19:33:16.511+09:00 elapsed=291466 pid=7279 evt=js stream chunk n=6 bytes=48 t=6151
+wall=2026-12-18T19:33:17.520+09:00 elapsed=292475 pid=7279 evt=js stream chunk n=7 bytes=56 t=7161
+wall=2026-12-18T19:33:18.533+09:00 elapsed=293489 pid=7279 evt=js stream chunk n=8 bytes=64 t=8174
+wall=2026-12-18T19:33:19.548+09:00 elapsed=294503 pid=7279 evt=js stream chunk n=9 bytes=72 t=9188
+wall=2026-12-18T19:33:20.361+09:00 elapsed=295316 pid=7279 evt=js tick n=2 drift=2
+wall=2026-12-18T19:33:20.418+09:00 elapsed=295374 pid=7279 evt=js ping ok n=2 status=200
+wall=2026-12-18T19:33:20.549+09:00 elapsed=295504 pid=7279 evt=js stream chunk n=10 bytes=81 t=10189
+wall=2026-12-18T19:33:21.565+09:00 elapsed=296521 pid=7279 evt=js stream chunk n=11 bytes=90 t=11206
+wall=2026-12-18T19:33:22.579+09:00 elapsed=297534 pid=7279 evt=js stream chunk n=12 bytes=99 t=12219
+wall=2026-12-18T19:33:23.586+09:00 elapsed=298541 pid=7279 evt=js stream chunk n=13 bytes=108 t=13226
+wall=2026-12-18T19:33:24.604+09:00 elapsed=299559 pid=7279 evt=js stream chunk n=14 bytes=117 t=14244
+wall=2026-12-18T19:33:25.362+09:00 elapsed=300316 pid=7279 evt=js tick n=3 drift=2
+wall=2026-12-18T19:33:25.396+09:00 elapsed=300350 pid=7279 evt=js ping ok n=3 status=200
+wall=2026-12-18T19:33:25.609+09:00 elapsed=300563 pid=7279 evt=js stream chunk n=15 bytes=126 t=15250
+wall=2026-12-18T19:33:26.631+09:00 elapsed=301586 pid=7279 evt=js stream chunk n=16 bytes=135 t=16272
+wall=2026-12-18T19:33:27.634+09:00 elapsed=302589 pid=7279 evt=js stream chunk n=17 bytes=144 t=17275
+wall=2026-12-18T19:33:28.647+09:00 elapsed=303602 pid=7279 evt=js stream chunk n=18 bytes=153 t=18287
+wall=2026-12-18T19:33:29.660+09:00 elapsed=304615 pid=7279 evt=js stream chunk n=19 bytes=162 t=19300
+wall=2026-12-18T19:33:30.361+09:00 elapsed=305317 pid=7279 evt=js tick n=4 drift=3
+wall=2026-12-18T19:33:30.439+09:00 elapsed=305394 pid=7279 evt=js ping ok n=4 status=200
+wall=2026-12-18T19:33:30.670+09:00 elapsed=305625 pid=7279 evt=js stream chunk n=20 bytes=171 t=20310
+wall=2026-12-18T19:33:31.680+09:00 elapsed=306635 pid=7279 evt=js stream chunk n=21 bytes=180 t=21320
+wall=2026-12-18T19:33:32.696+09:00 elapsed=307651 pid=7279 evt=js stream chunk n=22 bytes=189 t=22336
+wall=2026-12-18T19:33:33.707+09:00 elapsed=308662 pid=7279 evt=js stream chunk n=23 bytes=198 t=23347
+wall=2026-12-18T19:33:34.718+09:00 elapsed=309673 pid=7279 evt=js stream chunk n=24 bytes=207 t=24358
+wall=2026-12-18T19:33:35.361+09:00 elapsed=310317 pid=7279 evt=js tick n=5 drift=2
+wall=2026-12-18T19:33:35.418+09:00 elapsed=310373 pid=7279 evt=js ping ok n=5 status=200
+wall=2026-12-18T19:33:35.730+09:00 elapsed=310685 pid=7279 evt=js stream chunk n=25 bytes=216 t=25370
+wall=2026-12-18T19:33:36.740+09:00 elapsed=311695 pid=7279 evt=js stream chunk n=26 bytes=225 t=26380
+wall=2026-12-18T19:33:37.750+09:00 elapsed=312705 pid=7279 evt=js stream chunk n=27 bytes=234 t=27390
+wall=2026-12-18T19:33:38.765+09:00 elapsed=313720 pid=7279 evt=js stream chunk n=28 bytes=243 t=28405
+wall=2026-12-18T19:33:39.778+09:00 elapsed=314733 pid=7279 evt=js stream chunk n=29 bytes=252 t=29419
+wall=2026-12-18T19:33:40.361+09:00 elapsed=315317 pid=7279 evt=js tick n=6 drift=2
+wall=2026-12-18T19:33:40.417+09:00 elapsed=315372 pid=7279 evt=js ping ok n=6 status=200
+wall=2026-12-18T19:33:40.783+09:00 elapsed=315738 pid=7279 evt=js stream chunk n=30 bytes=261 t=30422
+wall=2026-12-18T19:33:41.793+09:00 elapsed=316748 pid=7279 evt=js stream chunk n=31 bytes=270 t=31433
+wall=2026-12-18T19:33:42.805+09:00 elapsed=317760 pid=7279 evt=js stream chunk n=32 bytes=279 t=32445
+wall=2026-12-18T19:33:43.808+09:00 elapsed=318763 pid=7279 evt=js stream chunk n=33 bytes=288 t=33448
+wall=2026-12-18T19:33:44.819+09:00 elapsed=319774 pid=7279 evt=js stream chunk n=34 bytes=297 t=34459
+wall=2026-12-18T19:33:45.364+09:00 elapsed=320319 pid=7279 evt=js tick n=7 drift=5
+wall=2026-12-18T19:33:45.420+09:00 elapsed=320375 pid=7279 evt=js ping ok n=7 status=200
+wall=2026-12-18T19:33:45.832+09:00 elapsed=320787 pid=7279 evt=js stream chunk n=35 bytes=306 t=35472
+wall=2026-12-18T19:33:46.848+09:00 elapsed=321803 pid=7279 evt=js stream chunk n=36 bytes=315 t=36488
+wall=2026-12-18T19:33:47.848+09:00 elapsed=322803 pid=7279 evt=js stream chunk n=37 bytes=324 t=37489
+wall=2026-12-18T19:33:48.857+09:00 elapsed=323812 pid=7279 evt=js stream chunk n=38 bytes=333 t=38497
+wall=2026-12-18T19:33:49.871+09:00 elapsed=324826 pid=7279 evt=js stream chunk n=39 bytes=342 t=39511
+wall=2026-12-18T19:33:50.361+09:00 elapsed=325316 pid=7279 evt=js tick n=8 drift=2
+wall=2026-12-18T19:33:50.409+09:00 elapsed=325364 pid=7279 evt=js ping ok n=8 status=200
+wall=2026-12-18T19:33:50.873+09:00 elapsed=325828 pid=7279 evt=js stream chunk n=40 bytes=351 t=40514
+wall=2026-12-18T19:33:51.882+09:00 elapsed=326837 pid=7279 evt=js stream chunk n=41 bytes=360 t=41522
+wall=2026-12-18T19:33:52.894+09:00 elapsed=327849 pid=7279 evt=js stream chunk n=42 bytes=369 t=42534
+wall=2026-12-18T19:33:53.908+09:00 elapsed=328863 pid=7279 evt=js stream chunk n=43 bytes=378 t=43548
+wall=2026-12-18T19:33:54.914+09:00 elapsed=329869 pid=7279 evt=js stream chunk n=44 bytes=387 t=44554
+wall=2026-12-18T19:33:55.361+09:00 elapsed=330317 pid=7279 evt=js tick n=9 drift=3
+wall=2026-12-18T19:33:55.415+09:00 elapsed=330370 pid=7279 evt=js ping ok n=9 status=200
+wall=2026-12-18T19:33:55.915+09:00 elapsed=330870 pid=7279 evt=js stream chunk n=45 bytes=396 t=45555
+wall=2026-12-18T19:33:56.928+09:00 elapsed=331883 pid=7279 evt=js stream chunk n=46 bytes=405 t=46569
+wall=2026-12-18T19:33:57.943+09:00 elapsed=332898 pid=7279 evt=js stream chunk n=47 bytes=414 t=47583
+wall=2026-12-18T19:33:58.950+09:00 elapsed=333905 pid=7279 evt=js stream chunk n=48 bytes=423 t=48591
+wall=2026-12-18T19:33:59.965+09:00 elapsed=334920 pid=7279 evt=js stream chunk n=49 bytes=432 t=49605
+wall=2026-12-18T19:34:00.363+09:00 elapsed=335318 pid=7279 evt=js tick n=10 drift=2
+wall=2026-12-18T19:34:00.415+09:00 elapsed=335373 pid=7279 evt=js ping ok n=10 status=200
+wall=2026-12-18T19:34:00.977+09:00 elapsed=335933 pid=7279 evt=js stream chunk n=50 bytes=441 t=50618
+wall=2026-12-18T19:34:01.991+09:00 elapsed=336946 pid=7279 evt=js stream chunk n=51 bytes=450 t=51631
+wall=2026-12-18T19:34:03.004+09:00 elapsed=337959 pid=7279 evt=js stream chunk n=52 bytes=459 t=52644
+wall=2026-12-18T19:34:04.019+09:00 elapsed=338974 pid=7279 evt=js stream chunk n=53 bytes=468 t=53660
+wall=2026-12-18T19:34:05.032+09:00 elapsed=339987 pid=7279 evt=js stream chunk n=54 bytes=477 t=54673
+wall=2026-12-18T19:34:05.360+09:00 elapsed=340315 pid=7279 evt=js tick n=11 drift=1
+wall=2026-12-18T19:34:05.411+09:00 elapsed=340365 pid=7279 evt=js ping ok n=11 status=200
+wall=2026-12-18T19:34:06.042+09:00 elapsed=340997 pid=7279 evt=js stream chunk n=55 bytes=486 t=55683
+wall=2026-12-18T19:34:07.053+09:00 elapsed=342008 pid=7279 evt=js stream chunk n=56 bytes=495 t=56693
+wall=2026-12-18T19:34:08.065+09:00 elapsed=343020 pid=7279 evt=js stream chunk n=57 bytes=504 t=57706
+wall=2026-12-18T19:34:09.081+09:00 elapsed=344036 pid=7279 evt=js stream chunk n=58 bytes=513 t=58721
+wall=2026-12-18T19:34:09.815+09:00 elapsed=344769 pid=7279 evt=webview_destroyed ticks=11 ping_ok=11 ping_err=0 chunks=58 js=84
+wall=2026-12-18T19:34:09.829+09:00 elapsed=344784 pid=7279 evt=work_end stopped=false ticks=11 ping_ok=11 ping_err=0 chunks=58 js=84 pss_kb=77621
+wall=2026-12-18T19:34:09.870+09:00 elapsed=344824 pid=7279 evt=js stream err after chunks=58 ms=59456 TypeError: network error
+wall=2026-12-18T19:34:09.908+09:00 elapsed=344862 pid=7279 evt=pss at=stream_end pss_kb=79941
+wall=2026-12-18T19:38:45.617+09:00 elapsed=620572 pid=7279 evt=alarm_fired id=mxsuhi3q kind=allowIdle then=notify latenessMs=220382
+wall=2026-12-18T19:38:45.686+09:00 elapsed=620640 pid=7279 evt=notified id=mxsuhi3q
+wall=2026-12-18T19:43:26.768+09:00 elapsed=901722 pid=7279 evt=ctl action=dev.risu.n1probe.CANCEL
+wall=2026-12-18T19:43:26.789+09:00 elapsed=901743 pid=7279 evt=cancelled
+wall=2026-12-18T19:43:29.490+09:00 elapsed=904447 pid=16842 evt=proc_start
+wall=2026-12-18T19:43:29.510+09:00 elapsed=904464 pid=16842 evt=ctl action=dev.risu.n1probe.ARM
+wall=2026-12-18T19:43:29.542+09:00 elapsed=904496 pid=16842 evt=armed id=mxsv1bai kind=allowIdle then=notify delaySec=120 at=1797590729517 port=6280
+wall=2026-12-18T19:48:34.242+09:00 elapsed=1209197 pid=17246 evt=proc_start
+wall=2026-12-18T19:49:04.806+09:00 elapsed=1239760 pid=17246 evt=ctl action=dev.risu.n1probe.CANCEL
+wall=2026-12-18T19:49:04.829+09:00 elapsed=1239783 pid=17246 evt=cancelled
+wall=2026-12-18T19:49:05.537+09:00 elapsed=1240490 pid=17246 evt=dump sdk=29 model=SM-N960N webview=com.google.android.webview/156.0.8078.47 canScheduleExact=n/a ignoringBatteryOpt=false standbyBucket=10 notificationsEnabled=true port=6280
+wall=2026-12-18T19:49:05.538+09:00 elapsed=1240491 pid=17246 evt=scenario name=S6Dump
+wall=2026-12-18T19:49:11.705+09:00 elapsed=1246659 pid=17246 evt=ctl action=dev.risu.n1probe.WORK
+wall=2026-12-18T19:49:11.727+09:00 elapsed=1246681 pid=17246 evt=work_enqueued type=oneTime delaySec=60 fg=false webview=false holdSec=0 port=6280 expedited=false network=false
+wall=2026-12-18T19:49:12.292+09:00 elapsed=1247246 pid=17246 evt=ctl action=dev.risu.n1probe.ARM
+wall=2026-12-18T19:49:12.310+09:00 elapsed=1247264 pid=17246 evt=armed id=mxsv8ns6 kind=allowIdle then=notify delaySec=60 at=1797591012294 port=6280
+wall=2026-12-18T19:50:11.850+09:00 elapsed=1306804 pid=17246 evt=work_start runAttemptCount=0 tags=[dev.risu.n1probe.ProbeWorker, n1probe, oneTime] fg=false webview=false holdSec=0
+wall=2026-12-18T19:50:11.855+09:00 elapsed=1306809 pid=17246 evt=work_end stopped=false 
+wall=2026-12-18T19:50:12.369+09:00 elapsed=1307323 pid=17246 evt=alarm_fired id=mxsv8ns6 kind=allowIdle then=notify latenessMs=75
+wall=2026-12-18T19:50:12.458+09:00 elapsed=1307413 pid=17246 evt=notified id=mxsv8ns6

@@ -99,7 +99,7 @@ describe('T16: the pre-send cap gate', () => {
 
         expect(second).toEqual({ status: 'refused', reason: 'cap-stopped', message: '' })
         expect(prompts.confirmCap).toHaveBeenCalledTimes(1)
-        expect(prompts.confirmCap.mock.calls[0][0]).toEqual({ phase: 'pre-send', used: 600_000, limit: 500_000 })
+        expect(prompts.confirmCap.mock.calls[0][0]).toEqual({ phase: 'pre-send', used: 600_000, limit: 500_000, run: expect.any(Array) })
         expect(h.request).toHaveBeenCalledTimes(1)
         expect(utilityConversation.turns).toHaveLength(2)
         expect(getSavedConversation(openId())!.turns).toHaveLength(turnsBefore)
@@ -159,7 +159,7 @@ describe('T27: Continue, edit and the allowance', () => {
 
         expect((await sendUtility('p1', 'four')).status).toBe('sent')
         expect(prompts.confirmCap).toHaveBeenCalledTimes(2)
-        expect(prompts.confirmCap.mock.calls[1][0]).toEqual({ phase: 'pre-send', used: 1_700_000, limit: 1_700_000 })
+        expect(prompts.confirmCap.mock.calls[1][0]).toEqual({ phase: 'pre-send', used: 1_700_000, limit: 1_700_000, run: expect.any(Array) })
         expect(record().cap).toEqual({ allowance: 2_200_000 })
     })
 

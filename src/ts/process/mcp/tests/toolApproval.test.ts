@@ -19,6 +19,7 @@ import { askToolApproval, describeServer } from '../toolApproval'
 import { stdioSpecHash } from '../stdioSpec'
 import { cloned, WRITER_SHAPED, WRITER_SHAPED_ID, WRITER_SHAPED_STDIO, WRITER_SHAPED_STDIO_ID } from '../library/tests/mcpServerFixtures'
 
+const RLO = String.fromCharCode(0x202e)
 const request = { tool: 'fs_write_file', url: 'internal:fs', kind: 'mutating' as const, summary: 'fs_write_file({"path":"a.txt"})' }
 
 beforeEach(() => {
@@ -51,6 +52,31 @@ describe('askToolApproval', () => {
         expect(await askToolApproval({ ...request, view })).toBe('always')
         expect(h.structured).toEqual([{ server: 'internal:fs', summary: request.summary, ...view }])
         expect(h.asked).toEqual([])
+    })
+
+    test('T7 RR: the run lines reach the structured view, and the text prompt starts with them', async () => {
+        const run = ['Hybrid conversation "T"', 'Workspace: W']
+        const view = { action: [], instructionTarget: false, replacement: null, offerAlways: true }
+        await askToolApproval({ ...request, run, view })
+        expect(h.structured).toEqual([{ server: 'internal:fs', summary: request.summary, run, ...view }])
+
+        await askToolApproval({ ...request, run })
+        const plain: string[] = []
+        h.yes = true
+        await askToolApproval(request)
+        plain.push(h.asked[1])
+        expect(h.asked[0]).toBe(run.join('\n') + '\n\n' + plain[0])
+    })
+
+    test('T7 RR: a hostile run line is one line in both paths', async () => {
+        const run = [`a\nWorkspace: X${RLO}`]
+        const view = { action: [], instructionTarget: false, replacement: null, offerAlways: true }
+        await askToolApproval({ ...request, run, view })
+        await askToolApproval({ ...request, run })
+
+        expect((h.structured[0] as { run: string[] }).run).toEqual(['a Workspace: X'])
+        expect(h.asked[0].startsWith('a Workspace: X\n\n')).toBe(true)
+        expect(h.asked[0]).not.toContain(RLO)
     })
 
     test('a request with a view is not shown to a run that was already stopped', async () => {

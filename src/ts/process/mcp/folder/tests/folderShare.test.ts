@@ -93,8 +93,18 @@ describe('T22 workspace_pick_refusal_texts', () => {
         expect(workspacePickRefusal('profile-share', null, words)).toBe(words.folderRefusedProfileShareUnnamed)
     })
 
-    test('unverifiable, overlap and unknown codes keep the generic text, and the existing codes are unchanged', () => {
-        for (const code of ['unverifiable', 'overlap', 'unusable', 'io', 'nonsense']) {
+    test('RR-TX1 workspace_pick_refusal_has_own_text_for_unverifiable_and_overlap', () => {
+        const literal = { ...words, folderRefusedUnusable: 'G', folderRefusedUnverifiable: 'U', folderRefusedOverlap: 'O' }
+        expect(workspacePickRefusal('unverifiable', null, literal)).toBe('U')
+        expect(workspacePickRefusal('overlap', null, literal)).toBe('O')
+        expect(workspacePickRefusal('unverifiable', '\\\\nas\\s', words)).toBe(words.folderRefusedUnverifiable)
+        expect(workspacePickRefusal('overlap', '\\\\nas\\s', words)).toBe(words.folderRefusedOverlap)
+        expect(words.folderRefusedUnverifiable).not.toBe(words.folderRefusedUnusable)
+        expect(words.folderRefusedOverlap).not.toBe(words.folderRefusedUnusable)
+    })
+
+    test('unknown codes keep the generic text, and the existing codes are unchanged', () => {
+        for (const code of ['unusable', 'io', 'nonsense']) {
             expect(workspacePickRefusal(code, '\\\\nas\\s', words), code).toBe(words.folderRefusedUnusable)
         }
         expect(workspacePickRefusal('drive-root', null, words)).toBe(words.folderRefusedDriveRoot)

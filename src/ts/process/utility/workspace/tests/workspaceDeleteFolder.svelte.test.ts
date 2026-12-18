@@ -80,7 +80,8 @@ describe('F15 / F39 delete', () => {
 
         expect(await getFolderConsent('w1')).toBeNull()
         expect(await getFolderConsent('w2')).toBe(Y)
-        expect(narrowing()).toEqual([['forget', X], ['retain', [Y]]])
+        // The first bind loads an absent file, so the page's first-load reconcile retains an empty set before anything else.
+        expect(narrowing()).toEqual([['retain', []], ['forget', X], ['retain', [Y]]])
     })
 
     test('M118 with unwritable consent and an in-memory bind, the canon is still forgotten and nothing is retained', async () => {
@@ -97,7 +98,7 @@ describe('F15 / F39 delete', () => {
         await bindFolder('w1', X)
 
         expect(deleteWorkspace('w1')).toBe(true)
-        await vi.waitFor(() => expect(narrowing()).toEqual([['forget', X], ['retain', []]]))
+        await vi.waitFor(() => expect(narrowing()).toEqual([['retain', []], ['forget', X], ['retain', []]]))
     })
 
     test.each(['android', 'linux'] as const)('%s: only the desktop transports call the folder commands (android makes none, and no folder consent is read)', async (os) => {

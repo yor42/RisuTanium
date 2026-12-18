@@ -12,6 +12,7 @@ import { applyUsageRetention } from "./usage/usageRetention";
 import { reconcileChatDraftsAtBoot } from "./chatDraftStore";
 import { sweepVectorsAtBoot } from "./process/memory/chroMemory/vectorPersist";
 import { folderJournalAtBoot } from "./process/mcp/folder/folderUndo";
+import { folderGrantsAtBoot, registerFolderGrantsDeleteStep } from "./process/mcp/folder/folderGrants";
 import { repairBootDatabase } from "./storage/bootRepair";
 import { takePresetIdsMinted } from "./storage/presetMeta";
 import { takeConnectionsMigrated } from "./connections/migrate";
@@ -91,6 +92,9 @@ import { createReplyStore } from "./nativeReply/store";
 import { isMobile, isNodeServer, isTauri } from "./platform";
 import { isTauriDesktop } from "./tauriDesktop";
 import { startQuickChatShortcut } from "./quickChat/shortcutController.svelte";
+import { startQuickChatCompact } from "./quickChat/compactController.svelte";
+import { maximizeAtBoot } from "./quickChat/compactNative";
+import { defaultCall } from "./quickChat/shortcutNative";
 import { registerModelDynamic } from "./model/modellist";
 import { isRendererUnavailable } from "./parser/rendererChunk.svelte";
 
@@ -104,6 +108,13 @@ export async function loadData() {
     if (MEASURE) bootMark('loadData-start')
     const loaded = get(loadedStore)
     if (!loaded) {
+        // The grants step of an assistant delete is registered here, at app init and on every platform, so no delete can run
+        // before it exists. Its removal guards the native call itself.
+        try {
+            registerFolderGrantsDeleteStep()
+        } catch (error) {
+            console.error(error)
+        }
         // What a read-only legacy page installed that is not the whole current save (a partly decoded main file, or a
         // numbered backup), kept for the export and told once after the page may go live. Null for everything else.
         let legacyPartial: LegacyPartialSave | null = null
@@ -141,7 +152,7 @@ export async function loadData() {
                     }
                 }
                 LoadingStatusState.text = "Checking Files..."
-                appWindow?.maximize()
+                const bootWindow = maximizeAtBoot(appWindow, defaultCall)
                 // Creating is idempotent, so no existence check precedes it: one call per directory.
                 await appFsMkdirAll('')
                 await appFsMkdirAll('database')
@@ -242,6 +253,8 @@ export async function loadData() {
                 if (MEASURE) bootMark('updateCheck-start')
                 await checkRisuUpdate()
                 if (MEASURE) bootMark('updateCheck-end')
+                // The leave and maximize started at the top of this branch settle before the saved fullscreen setting is applied.
+                await bootWindow
                 await changeFullscreen()
                 if (MEASURE) bootMark('fullscreen-end')
 
@@ -508,6 +521,7 @@ export async function loadData() {
             loadedStore.set(true)
             if (isTauriDesktop) {
                 void startQuickChatShortcut().catch(console.error)
+                void startQuickChatCompact().catch(console.error)
             }
             // The acknowledged encoding of the stored tree is built after the first Home frame; a hidden page never
             // paints, and the save loop's first iteration builds it instead.
@@ -562,6 +576,14 @@ export async function loadData() {
                 // update below), and a throw never reaches the outer catch.
                 try {
                     void folderJournalAtBoot()
+                } catch (error) {
+                    console.error(error)
+                }
+                // The folder grants of this page: the page reset (a failure refuses grant use until a later call succeeds) and
+                // the revoke of grants whose assistant is gone. Desktop store2 only, never awaited, and a throw never reaches
+                // the outer catch.
+                try {
+                    void folderGrantsAtBoot()
                 } catch (error) {
                     console.error(error)
                 }

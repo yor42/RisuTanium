@@ -1,5 +1,6 @@
 import { alertConfirm, alertToolApproval, type ToolApprovalActionPart, type ToolApprovalFolderCard, type ToolApprovalRunClass } from 'src/ts/alert'
 import { language } from 'src/lang'
+import { consentLabelLines } from './consentLabel'
 import { parseMcpUrl, quoteForConsent, stdioSpecHash } from './stdioSpec'
 import { isWorkspaceServerUrl, parseWorkspaceServerUrl } from './workspaceServerUrl'
 import { SCRIPT_URL } from './toolCapability'
@@ -13,6 +14,8 @@ export type ToolApprovalRequest = {
     kind: 'mutating' | 'third-party'
     /** A readable, plain-text rendering of the call and its arguments. */
     summary: string
+    /** Display-only lines naming the run that asks (conversation, assistant, workspace); never read by a decision. */
+    run?: readonly string[]
     /**
      * Set for a workspace call, which gets the structured dialog: its action line, whether it changes instruction
      * files, the replacement text of an edit, and whether "always for this workspace" is offered.
@@ -116,15 +119,18 @@ export async function askToolApproval(request: ToolApprovalRequest, options?: To
         return 'deny'
     }
     const server = await describeServer(request.url)
+    const run = consentLabelLines(request.run)
     if(request.view) {
         return await alertToolApproval({
             server,
             summary: request.summary,
+            ...(run.length > 0 ? { run } : {}),
             ...request.view,
         }, { signal: options?.signal ?? null })
     }
-    const text = language.mcpAccessPrompt
+    const base = language.mcpAccessPrompt
         .replace('{{tool}}', () => server)
         .replace('{{action}}', () => request.summary)
+    const text = run.length > 0 ? run.join('\n') + '\n\n' + base : base
     return (await alertConfirm(text, { signal: options?.signal ?? null })) ? 'once' : 'deny'
 }

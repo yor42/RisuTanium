@@ -85,15 +85,15 @@
     import { hybridEntryVisible, takeUtilityLanding } from './hybridEntry'
     import { utilityOpen } from './utilityGate'
     import { holdUtilityQuestions } from './utilityQuestions.svelte'
+    import { utilityDraft } from './utilityDraft.svelte'
     import WorkspaceManager from './WorkspaceManager.svelte'
     import WorkspacePicker from './WorkspacePicker.svelte'
 
-    let draft = $state('')
     // Unsent text is a local draft while the input holds any, so a page that cannot save offers the drafts wording on its
     // park prompt. The composer kind keeps it out of the message-editor checks. Only the emptiness is tracked, so typing
     // does not register again.
     const draftKey = `utility-input-${v4()}`
-    const hasDraft = $derived(draft !== '')
+    const hasDraft = $derived(utilityDraft.text !== '')
     $effect(() => {
         if (hasDraft) {
             registerDraft(draftKey, COMPOSER_DRAFT_KIND)
@@ -152,7 +152,7 @@
     )
     const readOnly = $derived(utilityConversation.readOnly !== null || workspaceGone)
     const canRun = $derived(!running && !utilityConversation.preparing && !readOnly && chosen !== undefined && chosenProblems.length === 0)
-    const canSend = $derived(canRun && draft.trim() !== '')
+    const canSend = $derived(canRun && utilityDraft.text.trim() !== '')
 
     // The delete-oldest and token-cap questions are asked here, so the engine never deletes or continues unasked. The hold
     // is made at creation and released on destroy.
@@ -252,11 +252,11 @@
      * leaves it in place with a toast that names the reason and the fix.
      */
     async function runSlash(line: Exclude<UtilityLine, { kind: 'message' }>) {
-        const typed = draft
+        const typed = utilityDraft.text
         const skills = enabledSkills()
         if (line.kind === 'help') {
             alertToast(utilityHelpText(skills))
-            draft = ''
+            utilityDraft.text = ''
             return
         }
         if (line.kind === 'compact') {
@@ -265,11 +265,11 @@
                 return
             }
             notice = ''
-            draft = ''
+            utilityDraft.text = ''
             const ended = await compactUtilityNow(utilitySelection.presetId)
             if (ended === 'refused' || ended === 'page-parked' || ended === 'saving-stopped') {
-                if (draft === '') {
-                    draft = typed
+                if (utilityDraft.text === '') {
+                    utilityDraft.text = typed
                 }
                 alertToast(ended === 'refused' ? language.utility.slash.compactUnavailable : cannotSaveText(ended === 'saving-stopped' ? 'stopped' : 'parked'))
             }
@@ -292,14 +292,14 @@
             return
         }
         pinUtilitySkill(found.skill.label)
-        draft = ''
+        utilityDraft.text = ''
         if (asked.text === '') {
             return
         }
         notice = ''
         const result = await sendUtility(utilitySelection.presetId, asked.text)
-        if (result.status === 'refused' && draft === '') {
-            draft = typed
+        if (result.status === 'refused' && utilityDraft.text === '') {
+            utilityDraft.text = typed
         }
         showResult(result)
     }
@@ -308,18 +308,18 @@
         if (!canSend) {
             return
         }
-        const line = parseUtilityLine(draft)
+        const line = parseUtilityLine(utilityDraft.text)
         if (line.kind !== 'message') {
             await runSlash(line)
             return
         }
-        const text = draft
-        draft = ''
+        const text = utilityDraft.text
+        utilityDraft.text = ''
         notice = ''
         const result = await sendUtility(utilitySelection.presetId, text)
         // A refused send keeps the typed text, unless something new was typed meanwhile.
-        if (result.status === 'refused' && draft === '') {
-            draft = text
+        if (result.status === 'refused' && utilityDraft.text === '') {
+            utilityDraft.text = text
         }
         showResult(result)
     }
@@ -595,14 +595,14 @@
                 bind:open={slashOpen}
                 bind:activeId={slashActiveId}
                 area={draftField}
-                text={draft}
+                text={utilityDraft.text}
                 locked={false}
                 surface="utility"
                 owner={null}
                 origin={null}
                 sources={slashSources}
                 listId="utility-slash-list"
-                onaccept={(next) => { draft = next }}
+                onaccept={(next) => { utilityDraft.text = next }}
             />
             <textarea
                 bind:this={draftField}
@@ -614,7 +614,7 @@
                 aria-controls={slashOpen ? 'utility-slash-list' : undefined}
                 aria-activedescendant={slashOpen ? slashActiveId : undefined}
                 data-testid="utility-input"
-                bind:value={draft}
+                bind:value={utilityDraft.text}
                 onkeydown={(event) => { slash?.handleKey(event) }}
             ></textarea>
         </div>

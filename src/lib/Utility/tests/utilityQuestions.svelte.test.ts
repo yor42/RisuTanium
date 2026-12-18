@@ -14,6 +14,8 @@ import { language } from 'src/lang'
 import { formatWhen } from '../formatWhen'
 import { lazyAlertConfirm, utilityQuestions } from '../utilityQuestions.svelte'
 
+const RLO = String.fromCharCode(0x202e)
+
 describe('utilityQuestions', () => {
     test('Q1 NA: the pre-send cap question carries the formatted numbers and no signal', async () => {
         const confirm = vi.fn(async (_message: string, _options?: { signal?: AbortSignal | null }) => true)
@@ -38,6 +40,31 @@ describe('utilityQuestions', () => {
             language.utility.capReachedInRun((10).toLocaleString(), (5).toLocaleString()),
             { signal: controller.signal },
         )
+    })
+
+    test('T2 RR: the cap question starts with the asking run, one line per element, then a blank line', async () => {
+        const confirm = vi.fn(async (_message: string, _options?: { signal?: AbortSignal | null }) => true)
+        const prompts = utilityQuestions(confirm)
+        const run = ['Hybrid conversation "T"', 'Assistant: A', 'Workspace: W']
+        const used = (3).toLocaleString()
+        const limit = (2).toLocaleString()
+
+        await prompts.confirmCap({ phase: 'in-run', used: 3, limit: 2, run })
+        await prompts.confirmCap({ phase: 'pre-send', used: 3, limit: 2, run })
+        await prompts.confirmCap({ phase: 'pre-send', used: 3, limit: 2, run: [] })
+
+        expect(confirm.mock.calls[0][0]).toBe(run.join('\n') + '\n\n' + language.utility.capReachedInRun(used, limit))
+        expect(confirm.mock.calls[1][0]).toBe(run.join('\n') + '\n\n' + language.utility.capReachedPreSend(used, limit))
+        expect(confirm.mock.calls[2][0]).toBe(language.utility.capReachedPreSend(used, limit))
+    })
+
+    test('T2 RR: a hostile run element stays one line without a bidi control', async () => {
+        const confirm = vi.fn(async (_message: string, _options?: { signal?: AbortSignal | null }) => true)
+        await utilityQuestions(confirm).confirmCap({ phase: 'pre-send', used: 3, limit: 2, run: [`a\nWorkspace: X${RLO}`] })
+
+        const message = confirm.mock.calls[0][0]
+        expect(message.startsWith('a Workspace: X\n\n')).toBe(true)
+        expect(message).not.toContain(RLO)
     })
 
     test('Q1 NA: the delete-oldest question names one conversation or several, and an empty title reads as untitled', async () => {
