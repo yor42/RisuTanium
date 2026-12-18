@@ -15,7 +15,7 @@ The orchestrator names a record owner and identifies applicable records in the i
 
 | Record | Required content when applicable |
 |---|---|
-| MC record (`Agents/mc/<ticket>.md`, folded into Maintainer-Context) | Actual maintainer facts/decisions, an ID from the session's own MC block, exact scope and source; append only. Pending notes are not silently promoted. |
+| MC record (`Agents/mc/<ticket>.md`, folded into Maintainer-Context) | Actual maintainer facts/decisions, an ID from the session's own MC block, exact scope and source; append only. Pending notes are not silently promoted. Statements are tagged by kind and accepted risks carry their record fields (see [Decision provenance](#decision-provenance-mc-12896-mc-12904) and [Accepted-risk records](#accepted-risk-records-mc-12896-mc-12905)). |
 | Report / gate record | Requirements and amendments, actual reviewed snapshot, independent verdict, finding disposition, check provenance, accepted limitations and remaining uncertainty. |
 | GitHub issue and board 1 card (Roadmap as scope history) | Item/stage state and remaining dependencies; COMPLETE per the definition above (MC-2747). |
 | Live-State / Carry-Forward | What remains now, who owns it, and durable dependencies left for later stages; avoid copying the full report. |
@@ -52,6 +52,43 @@ Earlier record failures included a forbidden AGENTS.md dependency and native Edi
   - regenerate the index once, then run `-Check`, which must report 0 pending and no duplicate ID;
   - open the PR; it merges with a matching diff under the approval matrix. A record file merged while the fold PR is open stays pending for the next fold.
 - **Ticket authority.** The GitHub issue on yor42/RisuTanium and its card on project board 1 are the ticket's status. `Agents/Roadmap.md` is scope history keyed to issue numbers; where the two disagree, the issue wins.
+
+## Decision provenance (MC-12896, MC-12904)
+
+The document hierarchy in [Agents/README.md](../../Agents/README.md) stays as it is. New records (MC entries, gate records, design documents and handoffs written from now on) keep five kinds of statement apart and tag each sentence or paragraph with its kind; one MC entry may hold several:
+
+- **maintainer ruling**: what the maintainer answered;
+- **design choice**: what a session, designer or advisor chose where no ruling applies;
+- **review finding**: what a gate reviewer found, with its classification ([gates](gates.md#finding-classifications-mc-12896-mc-12901));
+- **orchestrator disposition**: how the orchestrator settled a finding or a routine question without asking;
+- **unconfirmed proposal**: a suggestion nobody with authority has adopted.
+
+Rules for these records:
+
+- A maintainer ruling quotes the decisive answer together with its question and any material caveat. Where no quotation exists, it is labelled a paraphrase and names who paraphrased it and where.
+- The log stays append-only. A correction is a new entry that names the entry it corrects; a replaced decision gets a new entry that says "supersedes MC-NNN" and names the scope it replaces. Old entries are never edited.
+- Third-party, research and reviewer proposals (for example the Hybrid Assistant v2 specification and the governance revision proposal behind MC-12896, both under `Agents/Audits/` or `Agents/`) are cited as unconfirmed proposals. No document cites one as a hard constraint or as the authority for an acceptance or rejection criterion; a plan that takes an item from one tags it a design choice unless a maintainer ruling adopted that item (MC-12900, from audit candidate G-7).
+- A ruling given in an issue body, issue comment or chat is recorded as an MC entry by the session that asked, in its own PR. An entry that points to a source that is missing or says something else is repaired by a corrective entry from a records session, not by editing the entry (MC-12900, from audit candidate G-10).
+
+## Accepted-risk records (MC-12896, MC-12905)
+
+A consequential trade-off the maintainer accepts gets a short record, normally inside the MC entry of the ruling. An existing MC entry that already holds these facts is reused, not copied. The fields apply to acceptances recorded from now on: an earlier recorded acceptance stays valid as recorded, a reviewer cites its MC entry, and a missing field is a records gap, not a finding.
+
+| Field | What to record |
+|---|---|
+| Decision and owner | the exact maintainer answer, its source, date and scope |
+| Intended behavior | the user workflow, mode, operation, platform and trust assumptions |
+| Residual risk | what can still happen, and why the trade-off was accepted |
+| Invariants | the conditions that must hold, and the tests that show them |
+| Reopen triggers | a new reachable failure, a changed trust boundary, expanded authority, materially greater impact, a broken invariant, or a maintainer request |
+| Review trigger | for a temporary limit ("until X"), the event that calls for reconsideration and who owns it |
+
+- A later ticket may cite the record without reopening it; a reviewer reports the behavior it covers as `accepted-limitation` while its invariants hold and none of its reopen triggers has fired.
+- A materially changed risk is raised with the maintainer even after an earlier approval: the reviewer reports it as `new-risk` and names the trigger that fired.
+- When the condition of a temporary limit becomes true, its owner starts the review; the existing behavior stays until a change is authorized.
+- A record covers only the residual risk it names. Prior approval never suppresses a security or data-integrity defect (MC-12900): a failure the record does not name is `defect` or `new-risk`, even inside the behavior it covers, whether a diff introduced it or review newly found it. The worked example in [gates](gates.md#finding-classifications-mc-12896-mc-12901) shows the four cases.
+- This revision does not reopen MC-11770 ("a local model is not yet a trustworthy auto-approve judge", #1282 closed not planned).
+
 ## Batching and session discipline
 
 Records are batched per stage or batch where no maintainer decision is involved. MC entries are still recorded when the maintainer answers (MC-321 4). Live-State holds only current state plus a link to the current step handoff; superseded update paragraphs move to `Agents/Archive/`.
