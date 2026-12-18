@@ -34,6 +34,8 @@ import {
     checkUserTurn, readAssistantBinding, readCompaction, readLastPrompt, readOnlyReason, RUNNABLE_MODES, TURN_STATES, type Compaction, type Conversation, type ReadOnlyReason, type Step, type Turn,
 } from './conversations/conversationModel'
 import { assistantAcceptsWork, findAssistant } from './assistants/assistantModel'
+import { DEFAULT_RECALL_LIMITS, recallMemory, renderMemoryBlock, revalidate, type RecalledItem } from './memory/memoryRecall'
+import type { MemoryScope } from './memory/memorySources'
 import {
     checkSummary, compactionTarget, COMPACT_NOW_MIN_TURNS, effectiveSummaryBytes, overWindow, shouldAutoCompact, summaryMaxTokens, uncoveredCount,
     type CompactionTarget,
@@ -1085,6 +1087,8 @@ interface GoSend {
     mode: UtilityMode
     /** The Hybrid assistant this send is bound to (null outside Hybrid or when unbound), taken with the mode. */
     assistantId: string | null
+    /** The assistant memory this send may read, decided once when the send was prepared; null when it may read none. */
+    memoryScope: MemoryScope | null
     userTurn: Turn
     preset: PresetCopy
     /** What the before-send rules add to this send's prompt, already capped; empty for a conversation with no workspace. */
@@ -1102,6 +1106,22 @@ interface GoSend {
 }
 
 type Prepared = { kind: 'refused', result: SendResult } | GoSend
+
+/**
+ * The assistant memory a send may read, or null. Only a Hybrid send bound to an assistant that accepts work and has memory
+ * switched on, with no workspace, reads it; an unbound or unreadable binding and a workspace chat never do, and no default
+ * assistant stands in.
+ */
+export function memoryScopeFor(input: { mode: string, assistantId: string | null, workspaceId: string | null, conversationId: string }): MemoryScope | null {
+    const { mode, assistantId, workspaceId, conversationId } = input
+    if (mode !== 'hybrid' || assistantId === null || workspaceId !== null) {
+        return null
+    }
+    if (!assistantAcceptsWork(assistantId) || findAssistant(assistantId)?.memory !== true) {
+        return null
+    }
+    return { assistantId, conversationId }
+}
 
 function hookLockMessage(lock: 'newer' | 'corrupt' | 'config'): string {
     return lock === 'newer' ? language.utility.refusalHooksNewer : lock === 'config' ? language.utility.refusalHooksConfig : language.utility.refusalHooksCorrupt
@@ -1213,10 +1233,12 @@ async function prepareSend(presetId: string, text: string, again: { userTurnId: 
     }
     utilityConversation.presetName = preset.name
     const saved = getSavedConversation(conversationId)
+    const memoryScope = memoryScopeFor({ mode, assistantId, workspaceId, conversationId })
     const go = (extra: Partial<GoSend>): Prepared => ({
         kind: 'go',
         mode,
         assistantId,
+        memoryScope,
         userTurn,
         preset,
         hookContext,
@@ -1645,6 +1667,9 @@ async function runSendWith(
             // True when workspace context rules put text in this prompt that the next send may not carry: a size measured with
             // it, or the incremental size shortcut, would be wrong for the next send.
             let hookVaries = false
+            // True when the main request carries an assistant-memory block: it changes from send to send, so a size measured with
+            // it must not be kept as the size of the turns alone.
+            let memoryVaries = false
             let sentThrough: string | null = priorThrough
             let pendingBudget: Promise<'go' | 'stop'> | null = null
             const askInRun = async (): Promise<'go' | 'stop'> => {
@@ -1699,7 +1724,7 @@ async function runSendWith(
                 // A size measured under an earlier compaction no longer describes what the next send carries.
                 if (sent !== null && utilityConversation.conversationId === conversationId && (sendingCompaction()?.through ?? null) === sentThrough) {
                     // A size measured with the pinned skill text does not describe the turns alone: the next send estimates in full.
-                    if (pinnedSkill === null && hookVaries === false) {
+                    if (pinnedSkill === null && hookVaries === false && memoryVaries === false) {
                         utilityConversation.lastPrompt = sent
                         persistLastPrompt(conversationId)
                     }
@@ -1766,8 +1791,10 @@ async function runSendWith(
             const userMessage: UtilityPromptTurn = { role: 'user', content: text }
             let through = priorThrough
             let summary = priorThrough !== null && priorCompaction !== null ? priorCompaction.summary : undefined
-            const assemble = (): OpenAIChat[] => assembleUtilityPrompt(preset, [...promptTurnsAfter(through), userMessage], instructions, summary, preset.persona, checklistBlock)
+            const assemble = (memoryBlock = ''): OpenAIChat[] => assembleUtilityPrompt(preset, [...promptTurnsAfter(through), userMessage], instructions, summary, preset.persona, checklistBlock, memoryBlock)
             const contextWindow = getModelContextLimit(getModelInfo(preset.model), db)
+            // The size of the prompt without any memory block, once measured; null while the window is unknown.
+            let sizeWithoutMemory: number | null = null
             if (contextWindow !== undefined) {
                 const lastShown = priorShown[priorShown.length - 1]
                 const last = utilityConversation.lastPrompt
@@ -1817,6 +1844,33 @@ async function runSendWith(
                 if (overWindow(size, contextWindow) && utilityConversation.conversationId === conversationId) {
                     utilityConversation.promptTooLong = true
                 }
+                sizeWithoutMemory = size
+            }
+            // Assistant memory: recalled after the compaction decision, which never sees the block. A failed recall sends the
+            // request without memory and shows nothing to the user.
+            let memoryItems: RecalledItem[] = []
+            if (prepared.memoryScope !== null && workspaceId === null) {
+                const memoryScope = prepared.memoryScope
+                try {
+                    const earlier = priorShown.filter((shownTurn) => shownTurn.role === 'user' && shownTurn.content !== '').slice(-2).map((shownTurn) => shownTurn.content)
+                    const recalled = await recallMemory({
+                        audience: { kind: 'private', assistantId: memoryScope.assistantId },
+                        askingConversationId: conversationId,
+                        query: { newest: text, earlier },
+                        limits: DEFAULT_RECALL_LIMITS,
+                        countTokens: (block) => estimatePrompt([{ role: 'system', content: block }]),
+                    })
+                    memoryItems = recalled.items
+                    // Memory is dropped first: a block that would put the prompt over the window is not sent.
+                    if (recalled.block !== '' && contextWindow !== undefined && sizeWithoutMemory !== null
+                        && overWindow(sizeWithoutMemory + await estimatePrompt([{ role: 'system', content: recalled.block }]), contextWindow)) {
+                        memoryItems = []
+                    }
+                }
+                catch (error) {
+                    console.error(error)
+                    memoryItems = []
+                }
             }
             sentThrough = through
             // The queued context rides exactly one main request: cleared here, in the same synchronous step as the request, so
@@ -1824,8 +1878,22 @@ async function runSendWith(
             if (queuedHookContext !== null && queuedHookContext.key === hookKey) {
                 queuedHookContext = null
             }
+            // The memory block is checked against the live data and rendered in this same synchronous step as the request, so
+            // nothing deleted, disabled or switched off before it is sent can still be in it. A failure here follows the rule
+            // of the recall: the request goes without memory and nothing is shown.
+            let memoryBlock = ''
+            if (prepared.memoryScope !== null) {
+                try {
+                    memoryBlock = renderMemoryBlock(revalidate(prepared.memoryScope, memoryItems))
+                }
+                catch (error) {
+                    console.error(error)
+                    memoryBlock = ''
+                }
+            }
+            memoryVaries = memoryBlock !== ''
             const result = await requestChatDataMain({
-                formated: assemble(),
+                formated: assemble(memoryBlock),
                 bias: {},
                 staticModel: preset.model,
                 tools: scope.tools,
