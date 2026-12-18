@@ -4,6 +4,7 @@ import { language } from "src/lang";
 import { isTauri } from "src/ts/platform";
 import { detach, raceAbort } from "../abortRace";
 import type { ToolLoopState } from "../request/toolLoop";
+import type { KeptSealedClear, KeptSealedOptions } from "./toolGrants";
 import { auditSpawnDecision } from "./toolAudit";
 import { formatStdioConsent, formatWorkspaceStdioConsent, stdioSpecHash, type StdioSpec, type WorkspaceStdioConsentView } from "./stdioSpec";
 
@@ -310,22 +311,30 @@ export type WorkspaceStdioClear =
  * - a file this build cannot read: its bytes stay untouched, and the location is returned as `kept`;
  * - a write that throws: nothing changes, the seal is lifted and the result is `ok:false`.
  * `release()` lifts the seal after a stopped restore; a landed restore keeps it until the page reloads. Never rejects.
+ *
+ * With `{ onFailure: 'keep-sealed' }` a failure keeps the seal and returns `release`, and the result also says whether a
+ * `ws:` row was removed. This store has no fresh read, so that is the memo's answer.
  */
-export async function clearWorkspaceStdioApprovalsForRestore(): Promise<WorkspaceStdioClear> {
+export async function clearWorkspaceStdioApprovalsForRestore(): Promise<WorkspaceStdioClear>;
+export async function clearWorkspaceStdioApprovalsForRestore(options: KeptSealedOptions): Promise<KeptSealedClear>;
+export async function clearWorkspaceStdioApprovalsForRestore(options?: KeptSealedOptions): Promise<WorkspaceStdioClear | KeptSealedClear> {
+    const keepSealed = options !== undefined;
     workspaceSealed = true;
     for (const listener of [...sealListeners]) {
         detach('MCP: a workspace stdio seal listener failed', listener);
     }
     const release = () => { workspaceSealed = false; };
-    const step = writeChain.then(async (): Promise<WorkspaceStdioClear> => {
+    const step = writeChain.then(async (): Promise<WorkspaceStdioClear | KeptSealedClear> => {
         try {
             const state = await loadState();
             if (state.mode === 'unwritable') {
-                return { ok: true, release, kept: approvalsLocation() };
+                return keepSealed
+                    ? { ok: true, release, removed: false, kept: approvalsLocation() }
+                    : { ok: true, release, kept: approvalsLocation() };
             }
             const workspaceOwners = Object.keys(state.approvals).filter((owner) => owner.startsWith(WORKSPACE_OWNER_PREFIX));
             if (workspaceOwners.length === 0) {
-                return { ok: true, release };
+                return keepSealed ? { ok: true, release, removed: false } : { ok: true, release };
             }
             const kept = emptyMap<Approvals[string]>();
             for (const [owner, hashes] of Object.entries(state.approvals)) {
@@ -339,16 +348,28 @@ export async function clearWorkspaceStdioApprovalsForRestore(): Promise<Workspac
             for (const owner of workspaceOwners) {
                 delete state.approvals[owner];
             }
-            return { ok: true, release };
+            return keepSealed ? { ok: true, release, removed: true } : { ok: true, release };
         } catch (error) {
             console.error('MCP: Failed to clear the workspace stdio approvals:', error);
-            return { ok: false, detail: error instanceof Error ? error.message : String(error) };
+            const detail = error instanceof Error ? error.message : String(error);
+            return keepSealed ? { ok: false, detail, release } : { ok: false, detail };
         }
     });
     writeChain = step.then(() => undefined);
     const result = await step;
-    if (!result.ok) {
+    if (!result.ok && !keepSealed) {
         release();
     }
     return result;
+}
+
+/** Forgets the loaded state, the write chain, the asks and declines and the seal flag between tests; the seal listeners stay. */
+export function resetStdioApprovalsForTests(): void {
+    statePromise = null;
+    writeChain = Promise.resolve();
+    workspaceSealed = false;
+    asks.clear();
+    declined.clear();
+    workspaceAsks.clear();
+    declinedWs.clear();
 }

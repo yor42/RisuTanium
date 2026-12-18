@@ -1,5 +1,5 @@
 import type { ByteStore } from 'src/ts/storage/store/contract'
-import type { ToolGrantsClear } from './toolGrants'
+import type { KeptSealedClear, KeptSealedOptions, ToolGrantsClear } from './toolGrants'
 
 /**
  * Script approvals: one script of one workspace, bound to the content hash it was approved with, keyed
@@ -321,23 +321,43 @@ export function resetCorruptScriptApprovals(): Promise<ResetResult> {
  * writes the empty v1 file on the chain over any file, newer or unreadable included. `ok:true` keeps the seal until
  * `release()` (a stopped restore); a landed restore keeps it until the page reloads. `ok:false` releases the seal itself
  * and names the cause. Never rejects.
+ *
+ * With `{ onFailure: 'keep-sealed' }` a failure keeps the seal and returns `release`, and the result also says whether the
+ * clear removed anything. That is one read of the file before the write: no workspace entry gives false; an entry, a file
+ * this build cannot read, or a read that fails gives true, since the write replaces whatever was there. A failed read
+ * never fails the clear.
  */
-export async function clearScriptApprovalsForRestore(): Promise<ToolGrantsClear> {
+export async function clearScriptApprovalsForRestore(): Promise<ToolGrantsClear>
+export async function clearScriptApprovalsForRestore(options: KeptSealedOptions): Promise<KeptSealedClear>
+export async function clearScriptApprovalsForRestore(options?: KeptSealedOptions): Promise<ToolGrantsClear | KeptSealedClear> {
+    const keepSealed = options !== undefined
     sealed = true
     const release = () => { sealed = false }
-    const step = chain.then(async (): Promise<ToolGrantsClear> => {
+    const step = chain.then(async (): Promise<ToolGrantsClear | KeptSealedClear> => {
         try {
             const store = await getAppStore()
+            let removed = false
+            if (keepSealed) {
+                try {
+                    const decoded = decode((await store.read(SCRIPT_APPROVALS_KEY)).bytes)
+                    removed = decoded.state === 'absent' ? false
+                        : decoded.state === 'ok' ? Object.keys(decoded.approvals).length > 0
+                        : true
+                } catch {
+                    removed = true
+                }
+            }
             await store.write(SCRIPT_APPROVALS_KEY, EMPTY_FILE(), 'unconditional')
-            return { ok: true, release }
+            return keepSealed ? { ok: true, release, removed } : { ok: true, release }
         } catch (error) {
             console.error('MCP: Failed to clear the script approvals:', error)
-            return { ok: false, detail: error instanceof Error ? error.message : String(error) }
+            const detail = error instanceof Error ? error.message : String(error)
+            return keepSealed ? { ok: false, detail, release } : { ok: false, detail }
         }
     })
     chain = step.then(() => undefined)
     const result = await step
-    if (!result.ok) {
+    if (!result.ok && !keepSealed) {
         release()
     }
     return result

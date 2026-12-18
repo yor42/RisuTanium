@@ -5454,6 +5454,19 @@ export const languageChineseTraditional = {
     "store2ImportDone": "備份已匯入。您之前的資料保留在較早儲存的版本清單中，並會像其他版本一樣隨時間被清理。正在重新整理應用程式。",
     "store2ImportRouteNative": "檔案由應用程式直接複製。",
     "store2ImportRouteStandard": "檔案已依標準方式複製。",
+    "binImportConsent": {
+        "toolApprovals": "工作區工具核准",
+        "programApprovals": "工作區伺服器程式核准",
+        "folderLinks": "工作區資料夾連結",
+        "scriptApprovals": "指令碼核准",
+        "notClearedPage": (items: string) =>
+            `匯入前無法移除這些已儲存的核准：\n\n${items}\n\n它們會保持關閉，直到應用程式重新啟動，而應用程式現在就會重新啟動。之後它們會再次生效。`,
+        "notClearedBoot": (items: string) =>
+            `匯入前無法移除這些已儲存的核准：\n\n${items}\n\n它們會保持關閉，直到您重新啟動應用程式。之後它們會再次生效。`,
+        "clearedNotImported": (items: string) =>
+            `備份未匯入，您的資料未被取代。以下項目已被移除，並將保持移除狀態：\n\n${items}`,
+        "offUntilRestart": "已儲存的核准和資料夾連結會保持關閉，直到您重新啟動應用程式。已移除的項目將保持移除狀態。",
+    },
     "store2ImportRouteFallback": "此檔案無法使用直接複製，檔案已依標準方式複製。",
     "rtbRestoreNeedsStore2": "此頁面未使用 RisuTanium 目前的儲存方式，因此無法在此還原 .rtb 備份。未還原任何內容。",
     "rtbRestoreNotRtb": "此檔案不是 RisuTanium 的 .rtb 備份，因此未還原任何內容。您目前的資料沒有變更。",

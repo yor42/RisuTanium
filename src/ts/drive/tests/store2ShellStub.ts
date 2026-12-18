@@ -32,6 +32,7 @@ import { setPageStorageMode } from 'src/ts/storage/pageStorageMode'
 import type { ByteStore } from 'src/ts/storage/store/contract'
 import type { AppStoreKind } from 'src/ts/storage/store/appStore'
 import type { Store2ImportCheck, Store2ImportEnd, Store2ImportRequest, Store2ImportTarget } from 'src/ts/drive/storeImport'
+import type { BootImportEnd } from 'src/ts/storage/store2/legacy/bootImport'
 import { injectRestoreStore } from './restoreSupport'
 
 /** One call of the stubbed `commitStore2Import`. */
@@ -53,6 +54,13 @@ export interface Store2ShellBox {
     check?: Store2ImportCheck
     /** The end the commit reports; `landed` with empty facts when absent. */
     end?: Store2ImportEnd
+    /**
+     * Decides the end of the commit after its decode, so a row can refuse, report an incomplete-items decline or throw;
+     * it takes precedence over `end`. Absent: `end`.
+     */
+    decide?: (request: Store2ImportRequest) => Promise<Store2ImportEnd>
+    /** What the stubbed `commitBootImport` answers instead of running the real one; the call is recorded as `boot-commit`. */
+    bootEnd?: BootImportEnd
     /** Asked at each commit call: whether every asset batch had settled. */
     batchesSettled?: () => boolean
     /** Called synchronously at each commit call, before the decode; a suite records what it needs to know at that moment. */
@@ -93,6 +101,8 @@ export function resetStore2ShellBox(box: Store2ShellBox): void {
     box.target = undefined
     box.check = undefined
     box.end = undefined
+    box.decide = undefined
+    box.bootEnd = undefined
     box.batchesSettled = undefined
     box.onCommit = undefined
     box.scale = undefined
@@ -150,12 +160,16 @@ export function store2ShellMock(box: Store2ShellBox) {
                     alertError(language.internalBackupUnreadable)
                     return { kind: 'refused', cause: 'decode-failed' }
                 }
-                const end = box.end ?? EMPTY_LANDED_END
+                const end = box.decide === undefined ? box.end ?? EMPTY_LANDED_END : await box.decide(request)
                 if (end.kind === 'unconfirmed') {
                     const { alertStore } = await import('src/ts/alert')
                     alertStore.set({ type: 'wait', msg: language.store2ImportUnconfirmed })
                 }
                 return end
+            },
+            async commitBootImport(...args: Parameters<typeof original.commitBootImport>): ReturnType<typeof original.commitBootImport> {
+                box.events.push('boot-commit')
+                return box.bootEnd === undefined ? original.commitBootImport(...args) : box.bootEnd
             },
         }
     }

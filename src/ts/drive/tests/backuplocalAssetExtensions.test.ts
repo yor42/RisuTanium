@@ -196,7 +196,8 @@ vi.mock(import('src/ts/util'), () => ({
 
 vi.mock('@tauri-apps/api/core', () => ({
     convertFileSrc: vi.fn((p: string) => p),
-    invoke: fakeFs.invoke,
+    // The Rust folder commands the import's device-consent clear calls on a desktop page answer an empty object on success.
+    invoke: async (...args: Parameters<typeof fakeFs.invoke>) => args[0] === 'folder_grants_revoke_all' || args[0] === 'folder_forget_all' ? {} : fakeFs.invoke(...args),
 }))
 
 vi.mock('@tauri-apps/api/path', () => ({
@@ -324,6 +325,11 @@ import { injectRestoreStore } from './restoreSupport'
 import { createTauriFilesStore } from 'src/ts/storage/store/tauriFilesStore'
 import { createForageBackedStore, createSwitchedStore } from 'src/ts/storage/tests/forageBackedStore'
 import { getAppStore } from 'src/ts/storage/store/appStore'
+import { resetToolGrantsForTests } from 'src/ts/process/mcp/toolGrants'
+import { resetStdioApprovalsForTests } from 'src/ts/process/mcp/stdioApproval'
+import { resetFolderConsentForTests } from 'src/ts/process/mcp/folder/folderConsent'
+import { resetFolderGrantsForTests } from 'src/ts/process/mcp/folder/folderGrants'
+import { resetScriptApprovalsForTests } from 'src/ts/process/mcp/scriptApprovals'
 import { getInlayAsset, getInlayAssetBlob, setInlayAsset, type InlayAsset } from 'src/ts/process/files/inlays'
 import { inlayLimits } from 'src/ts/process/files/inlayStore'
 import { cacheInlayRender, cachedInlayRender } from 'src/ts/process/files/inlayRenderCache'
@@ -549,6 +555,12 @@ beforeEach(() => {
     fakeFs.reset()
     fakeFs.directories.add('assets')
     emptyReads.clear()
+    // The import clears the device consent through the page's store; a row must not inherit another row's memo or seal.
+    resetToolGrantsForTests()
+    resetStdioApprovalsForTests()
+    resetFolderConsentForTests()
+    resetFolderGrantsForTests()
+    resetScriptApprovalsForTests()
     forageKeysMock.mockClear()
     forageGetItemMock.mockClear()
     forageSetItemMock.mockClear()

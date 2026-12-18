@@ -982,8 +982,9 @@ describe('a backup with no encryption.risudat entry anywhere restores every entr
         await loadBackupBytes(bytes)
 
         // The pass writes the assets in file order, once each; the cold entry and the database are not written by it: the
-        // cold unit and the database reach the store through the commit.
-        const writtenKeys = forageSetItemMock.mock.calls.map((call) => call[0])
+        // cold unit and the database reach the store through the commit. The device consent the import clears is written to the
+        // same store before the commit and is not part of the asset pass.
+        const writtenKeys = forageSetItemMock.mock.calls.map((call) => call[0]).filter((key) => !key.startsWith('consent/'))
         expect(writtenKeys).toEqual([
             'assets/asset1.png',
             'assets/asset2.png',
@@ -1002,8 +1003,11 @@ describe('a backup with no encryption.risudat entry anywhere restores every entr
         expect(committed.characters).toEqual([])
         expect(fetchMock).not.toHaveBeenCalled()
         // The one name the store cannot hold is reported after the database is written.
-        expect(alertMocks.alertNormalWait).toHaveBeenCalledTimes(1)
-        expect(alertMocks.alertNormalWait).toHaveBeenCalledWith(language.restoreAssetsSkipped(1, ['.hidden.png']))
+        // A page whose modules were reloaded by an earlier row has no store for the device-consent clear, which then adds its own
+        // not-cleared notice; this row is about the asset notice.
+        const consentNames = Object.values(language.binImportConsent).filter((entry): entry is string => typeof entry === 'string')
+        const noticeTexts = alertMocks.alertNormalWait.mock.calls.map((call: unknown[]) => String(call[0])).filter((text) => !consentNames.some((name) => text.includes(name)))
+        expect(noticeTexts).toEqual([language.restoreAssetsSkipped(1, ['.hidden.png'])])
         // A successful restore reloads instead of showing a "Success" alert,
         // and marks that reload app-initiated so the app's own "Leave site?"
         // guard lets it through.

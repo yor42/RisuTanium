@@ -258,6 +258,31 @@ describe('restore of a point on a store2 page', () => {
         expect(page.alert.alertConfirm, 'a confirmation was asked of a saved tab').not.toHaveBeenCalled()
         expect(page.alert.alertWait).toHaveBeenCalledWith(language.store2RestoreDone)
     })
+
+    // Compatibility guard (passes before and after the `.bin` consent clear): the device consent is not part of a restore point.
+    test('T18 restore_point_keeps_device_consent: the four consent keys are untouched by the restore of a point', async () => {
+        const page = await openPage()
+        const consent = new Map<string, Uint8Array>([
+            ['consent/workspace-tool-grants.json', new TextEncoder().encode('{"v":2,"grants":{"ws1":{}}}')],
+            ['consent/mcp-stdio-approvals.json', new TextEncoder().encode('{"v":1,"approvals":{"ws:A":{"s1":{"at":2}}}}')],
+            ['consent/folder-bindings.json', new TextEncoder().encode('{"v":1,"bindings":{}}')],
+            ['consent/script-approvals.json', new TextEncoder().encode('{"v":1,"approvals":{}}')],
+        ])
+        for (const [key, bytes] of consent) {
+            page.w.store.plant(key, bytes)
+        }
+        await commitEdit(page, 'second')
+        const opsBefore = page.w.store.ops.length
+
+        const { reload } = await runRestore(page)
+
+        expect(reload).toHaveBeenCalledTimes(1)
+        for (const [key, bytes] of consent) {
+            expect(page.w.store.peek(key), key).toEqual(bytes)
+        }
+        const touched = page.w.store.ops.slice(opsBefore).filter((op) => op.kind !== 'read' && op.kind !== 'has' && op.kind !== 'list' && op.key.startsWith('consent/'))
+        expect(touched).toEqual([])
+    })
 })
 
 describe('the picker', () => {
@@ -828,6 +853,29 @@ describe('old numbered backups as rows of the picker', () => {
         expect(await writeLockIsFree(page)).toBe(false)
     })
 
+    // Compatibility guard (passes before and after the `.bin` consent clear): the import of an old row shares `commitStore2Import`
+    // with the `.bin` import, and the device consent is cleared by the `.bin` flow only, never inside that commit.
+    test('T18b old_backup_row_keeps_device_consent: the four consent keys are untouched by the import of an old row', async () => {
+        const page = await openPage()
+        const consent = new Map<string, Uint8Array>([
+            ['consent/workspace-tool-grants.json', new TextEncoder().encode('{"v":2,"grants":{"ws1":{}}}')],
+            ['consent/mcp-stdio-approvals.json', new TextEncoder().encode('{"v":1,"approvals":{"ws:A":{"s1":{"at":2}}}}')],
+            ['consent/folder-bindings.json', new TextEncoder().encode('{"v":1,"bindings":{}}')],
+            ['consent/script-approvals.json', new TextEncoder().encode('{"v":1,"approvals":{}}')],
+        ])
+        for (const [key, bytes] of consent) {
+            page.w.store.plant(key, bytes)
+        }
+        page.w.store.plant(oldKey(OLD_TIME), await blockFileBytes(page, makeDb('old prompt', ['old-one'])))
+        pickLabelled(page, (options) => oldIndex(options))
+
+        const { reload } = await runRestore(page)
+
+        expect(reload).toHaveBeenCalledTimes(1)
+        for (const [key, bytes] of consent) {
+            expect(page.w.store.peek(key), key).toEqual(bytes)
+        }
+    })
     test('the empty message is shown only when there are neither restore points nor old backups', async () => {
         const page = await openPage()
         page.w.store.plant(oldKey(OLD_TIME), new Uint8Array([1]))

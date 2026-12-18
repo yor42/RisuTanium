@@ -5410,6 +5410,19 @@ export const languageKorean = {
     store2ImportDone: "백업을 가져왔습니다. 이전에 가지고 있던 데이터는 이전 저장 버전 목록에 보관되며, 다른 버전과 마찬가지로 시간이 지나면 정리됩니다. 앱을 새로 고치는 중입니다.",
     store2ImportRouteNative: "파일을 앱에서 직접 복사했습니다.",
     store2ImportRouteStandard: "파일을 표준 방식으로 복사했습니다.",
+    binImportConsent: {
+        toolApprovals: "워크스페이스 도구 승인",
+        programApprovals: "워크스페이스 서버 프로그램 승인",
+        folderLinks: "워크스페이스 폴더 연결",
+        scriptApprovals: "스크립트 승인",
+        notClearedPage: (items: string) =>
+            `임포트 전에 저장된 다음 승인을 제거하지 못했습니다:\n\n${items}\n\n이 승인은 앱을 다시 시작할 때까지 꺼져 있으며, 앱은 지금 다시 시작됩니다. 그 후에는 다시 적용됩니다.`,
+        notClearedBoot: (items: string) =>
+            `임포트 전에 저장된 다음 승인을 제거하지 못했습니다:\n\n${items}\n\n이 승인은 앱을 다시 시작할 때까지 꺼져 있습니다. 그 후에는 다시 적용됩니다.`,
+        clearedNotImported: (items: string) =>
+            `백업을 임포트하지 않았고 데이터도 교체하지 않았습니다. 다음 항목은 이미 제거되었으며 제거된 상태로 유지됩니다:\n\n${items}`,
+        offUntilRestart: "저장된 승인과 폴더 연결은 앱을 다시 시작할 때까지 꺼져 있습니다. 이미 제거된 항목은 제거된 상태로 유지됩니다.",
+    },
     store2ImportRouteFallback: "이 파일은 직접 복사를 사용할 수 없어 파일을 표준 방식으로 복사했습니다.",
     rtbRestoreNeedsStore2: "이 페이지는 RisuTanium의 현재 저장소를 사용하고 있지 않아 여기에서는 .rtb 백업을 복원할 수 없습니다. 아무것도 복원되지 않았습니다.",
     rtbRestoreNotRtb: "이 파일은 RisuTanium .rtb 백업이 아니므로 아무것도 복원되지 않았습니다. 현재 데이터는 변경되지 않았습니다.",
