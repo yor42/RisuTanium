@@ -86,7 +86,9 @@ import {
 } from "./globalApi.svelte";
 import { flushSync } from "svelte";
 import { flushPageBeforeLeaving } from "./process/saveOnHide";
-import { confirmQuit, pageDesktopQuitDeps, registerDesktopQuit } from "./desktopShell/desktopShellNative";
+import { confirmQuit, pageDesktopQuitDeps, registerDesktopQuit, registerTrayNavigation } from "./desktopShell/desktopShellNative";
+import { startTrayMenuSync } from "./desktopShell/trayMenu.svelte";
+import { navigateFromTray, pageTrayNavigationDeps } from "./desktopShell/trayNavigation";
 import { runQuitHandshake } from "./desktopShell/quitHandshake";
 import { fillLang } from "./../lang/fill";
 import { isAndroidTransport } from "./storage/tauriByteTransport";
@@ -620,7 +622,12 @@ export async function loadData() {
                     onStopped: onSavingStopped,
                     afterNextCommit: afterNextSaveCommit,
                     confirm: () => { void confirmQuit().catch(console.error) },
-                }))).catch(console.error)
+                }))).then(async () => {
+                    // After ready, because Rust takes the menu only from a ready page. The navigation listener comes first so
+                    // no item is offered before something can answer it.
+                    await registerTrayNavigation((target) => { navigateFromTray(target, pageTrayNavigationDeps()) })
+                    startTrayMenuSync()
+                }).catch(console.error)
             }
             moduleUpdate()
             // A copy a previous page of this app left running is found first: its job flag keeps the asset sweep stopped and
