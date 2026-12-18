@@ -2,7 +2,7 @@
     import { language } from 'src/lang'
     import type { ToolApprovalView } from 'src/ts/alert'
     import { folderActionParts } from 'src/ts/process/mcp/folder/folderUndoUi'
-    import { consentLabelLines } from 'src/ts/process/mcp/stdioSpec'
+    import { consentLabelLines } from 'src/ts/process/mcp/consentLabel'
 
     /**
      * The dialog of a model-driven tool call. Every string comes from a model's tool arguments and renders as text only,

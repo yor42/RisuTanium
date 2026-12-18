@@ -2,7 +2,7 @@ import { untrack } from 'svelte'
 import { language } from '../../lang'
 import { holdUtilityPrompts } from '../../ts/process/utility/utilityPromptHost'
 import type { UtilityPrompts } from '../../ts/process/utility/utilityConversation.svelte'
-import { consentLabelLines } from '../../ts/process/mcp/stdioSpec'
+import { consentLabelLines } from '../../ts/process/mcp/consentLabel'
 import { formatWhen } from './formatWhen'
 
 type Confirm = (message: string, options?: { signal?: AbortSignal | null }) => Promise<boolean>

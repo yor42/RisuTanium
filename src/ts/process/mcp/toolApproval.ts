@@ -1,6 +1,7 @@
 import { alertConfirm, alertToolApproval, type ToolApprovalActionPart, type ToolApprovalFolderCard, type ToolApprovalRunClass } from 'src/ts/alert'
 import { language } from 'src/lang'
-import { consentLabelLines, parseMcpUrl, quoteForConsent, stdioSpecHash } from './stdioSpec'
+import { consentLabelLines } from './consentLabel'
+import { parseMcpUrl, quoteForConsent, stdioSpecHash } from './stdioSpec'
 import { isWorkspaceServerUrl, parseWorkspaceServerUrl } from './workspaceServerUrl'
 import { SCRIPT_URL } from './toolCapability'
 

@@ -53,7 +53,7 @@ import {
 import { resolvePrice } from '../../usage/usageView'
 import { buildWorkspaceInstructions, type WorkspaceInstructions } from './workspace/instructionSources'
 import { hasWorkspace, listWorkspaces } from './workspace/workspaceModel.svelte'
-import { consentLabelText } from '../mcp/stdioSpec'
+import { consentLabelText } from '../mcp/consentLabel'
 import { getWorkspacePolicyView } from './workspace/workspacePolicy'
 import {
     beforeSendAuditKey, evaluateBeforeSend, fitHookContextItems, hookContextAt, hookSystemBlock, type BeforeSendDecision, type HookContextItem,

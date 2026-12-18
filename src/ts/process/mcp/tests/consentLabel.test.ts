@@ -3,7 +3,7 @@
  * of `consentLabelText` and `consentLabelLines`.
  */
 import { describe, expect, test } from 'vitest'
-import { consentLabelLines, consentLabelText } from '../stdioSpec'
+import { consentLabelLines, consentLabelText } from '../consentLabel'
 
 const ch = (code: number) => String.fromCodePoint(code)
 const ELLIPSIS = ch(0x2026)
