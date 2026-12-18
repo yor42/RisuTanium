@@ -81,7 +81,11 @@
         "$APPLOCALDATA/sync-stage*",
         "$APPLOCALDATA/sync-stage*/**",
         "**/sync-stage*",
-        "**/sync-stage*/**"
+        "**/sync-stage*/**",
+        "$APPLOCALDATA/.desktop-shell*",
+        "$APPLOCALDATA/.desktop-shell*/**",
+        "**/.desktop-shell*",
+        "**/.desktop-shell*/**"
       ]
     }
   ]
