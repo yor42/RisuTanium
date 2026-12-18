@@ -36,4 +36,4 @@ All under `language.utility.manager`: `title`, `manage`, `drawerItem`, `listLabe
 
 Existing keys reused: `utility.editor.*`, `utility.back`, `utility.damagedPreset`, `utility.createPersonaPreset`. Keys left in place, now without a call site: `utility.editPresets`, `utility.doneEditing` (a copy pass reports, never deletes).
 
-`localeParity` is red for all 7 locales until the translator adds these keys.
+The translator adds these keys to the 7 non-English locales in the same PR so `localeParity` passes.

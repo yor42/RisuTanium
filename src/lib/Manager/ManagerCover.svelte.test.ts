@@ -27,7 +27,7 @@ vi.mock('src/ts/storage/tauriByteTransport', async (importOriginal) => ({
 vi.mock('src/ts/alert', () => ({ alertConfirm: vi.fn(async () => true), alertError: vi.fn() }))
 vi.mock('../UI/ModelList.svelte', () => ({ default: (_anchor: unknown) => {} }))
 
-import { dispatchBack, resetBackHandlersForTests } from 'src/ts/backHandlers'
+import { dispatchBack, registerBackHandler, resetBackHandlersForTests } from 'src/ts/backHandlers'
 import { closeManager, managerOpen, openManager } from 'src/ts/manager/managerOpen'
 import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage/pageStorageMode'
 import { DBState, settingsOpen } from 'src/ts/stores.svelte'
@@ -36,8 +36,12 @@ import ManagerCover from './ManagerCover.svelte'
 
 const mounted: Array<{ instance: object, target: HTMLElement }> = []
 
-// jsdom lays nothing out and has no ResizeObserver; the screen's width binding reads clientWidth once and needs the class to exist.
+// jsdom lays nothing out and has no ResizeObserver; the stub lets a test report a new clientWidth to the screen's width binding.
+let reportResize: ((entries: Array<{ target: Element }>) => void) | null = null
 class ResizeObserverStub {
+    constructor(callback: (entries: Array<{ target: Element }>) => void) {
+        reportResize = callback
+    }
     observe() {}
     unobserve() {}
     disconnect() {}
@@ -233,6 +237,29 @@ describe('a cover over the manager', () => {
         expect(root.querySelector<HTMLInputElement>('[id$="-name"]')).toBe(name)
         expect(name.value).toBe('half typed')
         expect(DBState.db.taskPresets![0].name).toBe('half typed')
+    })
+
+    test('a width measured while visible survives the cover hiding the manager, and Back goes to the cover first', async () => {
+        width = 800
+        const root = await openAndMount()
+        rows(root)[0].click()
+        flushSync()
+        expect(byId(root, 'manager-screen')!.dataset.layout).toBe('split')
+        const closeSettings = vi.fn(() => { settingsOpen.set(false); return true })
+        const unregister = registerBackHandler(closeSettings)
+
+        settingsOpen.set(true)
+        width = 0
+        reportResize!([{ target: byId(root, 'manager-screen')! }])
+        flushSync()
+        expect(byId(root, 'manager-cover')!.style.display).toBe('none')
+        expect(byId(root, 'manager-screen')!.dataset.layout).toBe('split')
+
+        expect(dispatchBack()).toBe(true)
+        flushSync()
+        expect(closeSettings).toHaveBeenCalledTimes(1)
+        expect(get(managerOpen)).toBe(true)
+        unregister()
     })
 
     test('T1.15: Studio opened and closed over it does the same', async () => {

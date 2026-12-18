@@ -12,7 +12,13 @@
     // The entry that opened the manager may ask for a preset once; read at creation, so a remount asks for nothing.
     const request = takeManagerRequest()
 
+    // A cover over the manager hides it and the bound width reads 0; the layout keeps the last real measurement so a
+    // hidden manager neither flips to the stacked layout nor registers a Back handler above the cover's.
+    let measuredWidth = $state(0)
     let width = $state(0)
+    $effect(() => {
+        if (measuredWidth > 0) width = measuredWidth
+    })
     const layout = $derived(managerLayoutOf(width))
     const stacked = $derived(layout === 'stack')
 
@@ -71,7 +77,7 @@
     const title = $derived(stacked && view === 'editor' && selected !== undefined ? (selected.name || language.utility.editor.untitled) : language.utility.manager.title)
 </script>
 
-<div class="flex h-full w-full min-w-0 flex-col bg-bgcolor text-textcolor" data-testid="manager-screen" data-layout={layout} bind:clientWidth={width}>
+<div class="flex h-full w-full min-w-0 flex-col bg-bgcolor text-textcolor" data-testid="manager-screen" data-layout={layout} bind:clientWidth={measuredWidth}>
     <div class="flex w-full shrink-0 items-center gap-2 border-b border-darkborderc px-2 py-2" data-testid="manager-header">
         <button type="button" class="risu-focus-ring flex min-h-11 min-w-11 items-center justify-center text-textcolor2 hover:text-textcolor" aria-label={language.utility.back} data-testid="manager-back" onclick={goBack}>
             <ArrowLeft />
