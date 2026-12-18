@@ -5970,6 +5970,8 @@ export const languageVietnamese = {
         waiting: "Đang chờ phản hồi...",
         continue: "Tiếp tục",
         errorCapped: "Các lệnh gọi công cụ của mô hình đã thất bại {errors} lần liên tiếp nên phản hồi đã bị dừng.",
+        builtinTools: "Dùng công cụ tích hợp trong trò chuyện",
+        builtinToolsHelp: "Cho phép mô hình xem giờ, tính toán, tung xúc xắc và quy đổi đơn vị. Phản hồi được gửi đến cùng một lúc thay vì phát trực tuyến. Không dùng với Custom API hoặc mô hình tùy chỉnh. Hãy tắt tùy chọn này nếu mô hình của bạn không hỗ trợ công cụ.",
         live: {
             working: "Đang phản hồi",
             finished: "Đã phản hồi xong",

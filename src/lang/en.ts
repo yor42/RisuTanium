@@ -6139,6 +6139,8 @@ export const languageEnglish = {
         waiting: "Waiting for a reply...",
         continue: "Continue",
         errorCapped: "The model's tool calls failed {errors} times in a row, so the reply was stopped.",
+        builtinTools: "Use built-in tools in chat",
+        builtinToolsHelp: "Lets the model check the time, calculate, roll dice and convert units. Replies arrive all at once instead of streaming. Not used with the Custom API or custom models. Turn this off if your model doesn't support tools.",
         live: {
             working: "Reply in progress",
             finished: "Reply finished",

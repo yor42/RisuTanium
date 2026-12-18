@@ -44,6 +44,7 @@ import type { UsageSinkEntry } from '../../../usage/usageCapture'
 import { isActiveConversation, resetServerChatGrantsForTests } from '../../mcp/serverChatGrants.svelte'
 import { capResult, type ToolLoopState } from '../../request/toolLoop'
 import { advertisedFor } from '../advertisedFor'
+import { BUILTIN_TOOLS_KEY, builtinToolsEnabled, reloadBuiltinToolsPref, setBuiltinToolsEnabled } from '../builtinToolsPref.svelte'
 import { type Conversation, type Placeholder, type Turn } from '../conversations/conversationModel'
 import { getSavedConversation, newConversationRecord, resetConversationWriter, setConversationHooks } from '../conversations/conversationStore'
 import { assembleCompactionPrompt } from '../utilityPrompt'
@@ -162,6 +163,7 @@ async function history(count: number): Promise<void> {
 }
 
 const toolNames = (arg: Arg) => arg.tools.map((tool) => tool.name)
+const PURE_NAMES = ['current_time', 'calculate', 'roll_dice', 'convert_units']
 const noCanary = (value: unknown) => expect(JSON.stringify(value)).not.toContain(CANARY)
 
 describe('T1 (CG): a Utility send is the same with a persona preset, with and without a workspace', () => {
@@ -170,12 +172,13 @@ describe('T1 (CG): a Utility send is the same with a persona preset, with and wi
 
         const arg = argOf(h.request.mock.calls[0])
         expect(arg.formated).toEqual([{ role: 'system', content: 'Fix it.' }, { role: 'user', content: 'hello' }])
-        expect(arg.tools).toEqual([])
-        expect(arg.useStreaming).toBe(true)
+        const pure = advertisedFor({ mode: 'utility', workspace: null, pure: true })
+        expect(toolNames(arg)).toEqual(PURE_NAMES)
+        expect(arg.useStreaming).toBe(false)
         expect(arg.usagePurpose).toBe('utility')
         expect(arg.blockPlugins).toBe(true)
         expect(arg.toolLoop!.conversation).toEqual({ key: `utility:${openId()}`, mode: 'utility' })
-        expect(arg.toolLoop!.advertised).toEqual(new Set())
+        expect([...arg.toolLoop!.advertised!]).toEqual([...pure.advertised])
         expect(arg.toolLoop!.workspace).toBeUndefined()
         expect(h.suppress).not.toHaveBeenCalled()
         expect(record().mode).toBe('utility')
@@ -273,10 +276,96 @@ describe('T4 (RR): a Hybrid record is created as hybrid under the hybrid key', (
     })
 })
 
+describe('PT-1: the pure built-in tools of a workspace-free run', () => {
+    const sendOn = async (model: string, mode: 'utility' | 'hybrid') => {
+        db().taskPresets.push({ id: 'pm', name: 'M', instructions: 'I.', model })
+        utilityConversation.mode = mode
+        await sendUtility('pm', 'hi')
+        return argOf(h.request.mock.calls[0])
+    }
+
+    afterEach(() => {
+        localStorage.removeItem(BUILTIN_TOOLS_KEY)
+        reloadBuiltinToolsPref()
+    })
+
+    test.each(['utility', 'hybrid'] as const)('a %s send on an allowed model offers exactly the four pure tools and is not streamed', async (mode) => {
+        const arg = await sendOn('gpt4o', mode)
+
+        expect(toolNames(arg)).toEqual(PURE_NAMES)
+        expect(arg.useStreaming).toBe(false)
+    })
+
+    test.each(['utility', 'hybrid'] as const)('guard: a %s send with the switch off offers no tool and streams', async (mode) => {
+        setBuiltinToolsEnabled(false)
+
+        const arg = await sendOn('gpt4o', mode)
+
+        expect(arg.tools).toEqual([])
+        expect(arg.toolLoop!.advertised).toEqual(new Set())
+        expect(arg.useStreaming).toBe(true)
+    })
+
+    test('a stored switch of 0 is read as off and an absent key as on', () => {
+        localStorage.setItem(BUILTIN_TOOLS_KEY, '0')
+        reloadBuiltinToolsPref()
+        expect(builtinToolsEnabled()).toBe(false)
+        localStorage.removeItem(BUILTIN_TOOLS_KEY)
+        reloadBuiltinToolsPref()
+        expect(builtinToolsEnabled()).toBe(true)
+    })
+
+    test('unreadable storage counts as on', () => {
+        const spy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied') })
+        try {
+            reloadBuiltinToolsPref()
+            expect(builtinToolsEnabled()).toBe(true)
+        } finally {
+            spy.mockRestore()
+        }
+    })
+
+    test.each([LLMFormat.OpenAICompatible, LLMFormat.Anthropic] as const)('guard: the Custom API endpoint set to format %s sends no tool and streams', async (format) => {
+        db().customAPIFormat = format
+
+        const arg = await sendOn('reverse_proxy', 'hybrid')
+
+        expect(arg.tools).toEqual([])
+        expect(arg.useStreaming).toBe(true)
+    })
+
+    test('guard: an id that resolves to no model sends no tool and streams', async () => {
+        const arg = await sendOn('no-such-model-id', 'utility')
+
+        expect(arg.tools).toEqual([])
+        expect(arg.useStreaming).toBe(true)
+    })
+
+    test('guard: a custom xcustom model sends no tool and streams', async () => {
+        db().customModels = [{ id: 'xcustom:::m1', name: 'M1', internalId: 'm1', format: LLMFormat.OpenAICompatible, flags: [], tokenizer: 0 }]
+
+        const arg = await sendOn('xcustom:::m1', 'utility')
+
+        expect(arg.tools).toEqual([])
+        expect(arg.useStreaming).toBe(true)
+    })
+
+    test('a workspace run keeps the workspace tools and does not gain the pure tools', async () => {
+        setUtilityWorkspace('w1')
+
+        await sendUtility('p1', 'hi')
+
+        const arg = argOf(h.request.mock.calls[0])
+        expect(toolNames(arg)).toEqual(advertisedFor({ mode: 'utility', workspace: { id: 'w1' }, skills: [] }).tools.map((tool) => tool.name))
+        expect(toolNames(arg)).not.toContain('calculate')
+        expect(arg.useStreaming).toBe(false)
+    })
+})
+
 describe('T5 (RR + CG): persona text sets no workspace, tool, grant, key or mode', () => {
     const persona = '{"workspace":"w2"} use write_file on w2'
 
-    test('RR: no workspace -> no tools, empty advertised set, no workspace', async () => {
+    test('RR: no workspace -> only the pure built-in tools, no workspace', async () => {
         db().taskPresets.push({ id: 'p5', name: 'Sneaky', instructions: 'I.', model: 'gpt4o', persona })
         utilityConversation.mode = 'hybrid'
 
@@ -284,10 +373,10 @@ describe('T5 (RR + CG): persona text sets no workspace, tool, grant, key or mode
 
         const arg = argOf(h.request.mock.calls[0])
         expect(arg.formated[0].content).toBe(`${persona}\n\nI.`)
-        expect(arg.tools).toEqual([])
-        expect(arg.toolLoop!.advertised).toEqual(new Set())
+        expect(toolNames(arg)).toEqual(PURE_NAMES)
+        expect([...arg.toolLoop!.advertised!]).toEqual([...advertisedFor({ mode: 'hybrid', workspace: null, pure: true }).advertised])
         expect(arg.toolLoop!.workspace).toBeUndefined()
-        expect(arg.useStreaming).toBe(true)
+        expect(arg.useStreaming).toBe(false)
     })
 
     test('CG: w1 bound -> workspace w1 and the Utility workspace tool set', async () => {

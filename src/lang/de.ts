@@ -6000,6 +6000,8 @@ export const languageGerman = {
         "waiting": "Warte auf eine Antwort...",
         "continue": "Fortsetzen",
         "errorCapped": "Die Tool-Aufrufe des Modells sind {errors} Mal hintereinander fehlgeschlagen, daher wurde die Antwort gestoppt.",
+        builtinTools: "Integrierte Tools im Chat verwenden",
+        builtinToolsHelp: "Ermöglicht dem Modell, die Uhrzeit zu prüfen, zu rechnen, zu würfeln und Einheiten umzurechnen. Antworten kommen auf einmal an, statt gestreamt zu werden. Wird mit der Custom API und mit benutzerdefinierten Modellen nicht verwendet. Schalte dies aus, wenn dein Modell keine Tools unterstützt.",
         "live": {
             "working": "Antwort läuft",
             "finished": "Antwort abgeschlossen",

@@ -77,7 +77,7 @@ describe('Utility send', () => {
             '../process/mcp/runServerClients': () => ({ endRunServerClients: () => {} }),
             '../model/modellist': async () => {
                 const types = await import('../model/types')
-                return { LLMFormat: types.LLMFormat, getModelInfo: (id: string) => ({ id, format: types.LLMFormat.OpenAICompatible }) }
+                return { LLMFormat: types.LLMFormat, getModelInfo: (id: string) => ({ id, format: types.LLMFormat.OpenAICompatible }), isResolvedModelId: () => true }
             },
         }, () => import('../process/utility/utilityConversation.svelte'))
         const { DBState } = await import('../stores.svelte')
@@ -109,7 +109,7 @@ describe('Utility send', () => {
             '../process/mcp/runServerClients': () => ({ endRunServerClients: () => {} }),
             '../model/modellist': async () => {
                 const types = await import('../model/types')
-                return { LLMFormat: types.LLMFormat, getModelInfo: (id: string) => ({ id, format: types.LLMFormat.OpenAICompatible }) }
+                return { LLMFormat: types.LLMFormat, getModelInfo: (id: string) => ({ id, format: types.LLMFormat.OpenAICompatible }), isResolvedModelId: () => true }
             },
         }, () => import('../process/utility/utilityConversation.svelte'))
         const { DBState } = stores

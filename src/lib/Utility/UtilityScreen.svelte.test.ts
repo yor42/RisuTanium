@@ -57,6 +57,7 @@ vi.mock('src/ts/model/modellist', async () => {
             id,
             format: id.startsWith('pluginmodel:::') ? types.LLMFormat.Plugin : types.LLMFormat.OpenAICompatible,
         }),
+        isResolvedModelId: () => true,
     }
 })
 vi.mock('../UI/Realm/RealmMain.svelte', () => ({

@@ -32,7 +32,7 @@ vi.mock('src/ts/process/request/request', () => ({ requestChatDataMain: h.reques
 vi.mock('src/ts/alert', () => ({ alertConfirm: h.confirm }))
 vi.mock('src/ts/model/modellist', async () => {
     const types = await import('src/ts/model/types')
-    return { LLMFormat: types.LLMFormat, getModelInfo: (id: string) => ({ id, format: types.LLMFormat.OpenAICompatible }) }
+    return { LLMFormat: types.LLMFormat, getModelInfo: (id: string) => ({ id, format: types.LLMFormat.OpenAICompatible }), isResolvedModelId: () => true }
 })
 
 import { language } from 'src/lang'

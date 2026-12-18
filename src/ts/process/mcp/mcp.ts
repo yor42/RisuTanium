@@ -163,6 +163,11 @@ async function createMCPClient(mcp:string):Promise<MCPClientInstance | undefined
                 client = new IrisClient();
                 break;
             }
+            case 'internal:pure':{
+                const { PureClient } = await import('./pureclient');
+                client = new PureClient();
+                break;
+            }
             default:
                 throw new Error(`Unknown internal MCP: ${mcp}`);
         }

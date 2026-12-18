@@ -120,12 +120,12 @@ describe('the script listing of a send', () => {
         expect(utilityConversation.serverNotices[0].text).toBe('script notice')
     })
 
-    test.each(['utility', 'hybrid'] as const)('a %s send without a workspace lists no script and offers none', async (mode) => {
+    test.each(['utility', 'hybrid'] as const)('a %s send without a workspace lists no script and offers only the pure built-in tools', async (mode) => {
         utilityConversation.mode = mode
 
         await sendUtility('p1', 'go')
 
         expect(h.scripts).not.toHaveBeenCalled()
-        expect(sent().tools).toEqual([])
+        expect(sent().tools.map((tool) => tool.name)).toEqual(['current_time', 'calculate', 'roll_dice', 'convert_units'])
     })
 })

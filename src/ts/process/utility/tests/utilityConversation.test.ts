@@ -22,6 +22,7 @@ vi.mock('../../../model/modellist', async () => {
     return {
         LLMFormat: types.LLMFormat,
         getModelInfo: (id: string) => h.models[id] ?? { id, format: types.LLMFormat.OpenAICompatible },
+        isResolvedModelId: (id: string) => id === 'gpt4o' || id in h.models,
     }
 })
 
@@ -174,7 +175,7 @@ describe('result handling', () => {
 })
 
 describe('the request', () => {
-    test('the request carries the preset snapshot, the pinned model and no tools, schema or extraction', async () => {
+    test('the request carries the preset snapshot, the pinned model and only the pure tools, no schema or extraction', async () => {
         db().taskPresets = [preset({ temperature: 0.4, maxTokens: 500, model: 'claude-x' })]
         h.models['claude-x'] = { id: 'claude-x', format: LLMFormat.Anthropic }
         h.request.mockResolvedValue({ type: 'success', result: 'ok' })
@@ -186,7 +187,6 @@ describe('the request', () => {
         expect(arg).toMatchObject({
             formated: [{ role: 'system', content: 'Fix it.' }, { role: 'user', content: 'text' }],
             staticModel: 'claude-x',
-            tools: [],
             maxTokens: 500,
             temperatureOverride: 0.4,
             extractJson: '',
@@ -194,6 +194,7 @@ describe('the request', () => {
             noMultiGen: true,
             blockPlugins: true,
         })
+        expect(arg.tools.map((tool: { name: string }) => tool.name)).toEqual(['current_time', 'calculate', 'roll_dice', 'convert_units'])
     })
 
     test('later sends carry the earlier turns', async () => {
@@ -500,18 +501,42 @@ describe('library skills in a run (#1267 S4)', () => {
 })
 
 describe('no workspace (T20)', () => {
-    test('a conversation without a workspace sends no tools, an empty advertised set and a streamed request', async () => {
+    test('a conversation without a workspace sends only the pure built-in tools, an advertised set of exactly them and a request that is not streamed', async () => {
+        h.request.mockResolvedValue({ type: 'success', result: 'ok' })
+
+        await sendUtility('p1', 'hello')
+
+        const arg = h.request.mock.calls[0][0]
+        expect(arg.tools.map((tool: { name: string }) => tool.name)).toEqual(['current_time', 'calculate', 'roll_dice', 'convert_units'])
+        // The loop state exists with no workspace: the gate holds every call to the advertised pure tools.
+        expect(arg.toolLoop?.workspace).toBeUndefined()
+        expect(arg.toolLoop?.advertised).toEqual(new Set(['current_time', 'calculate', 'roll_dice', 'convert_units'].map((name) => advertisedToolKey(name, 'internal:pure'))))
+        expect(arg.useStreaming).toBe(false)
+        expect(arg.formated).toEqual([{ role: 'system', content: 'Fix it.' }, { role: 'user', content: 'hello' }])
+        expect(utilityConversation.workspaceId).toBeNull()
+    })
+
+    test('guard: an id that resolves to no catalog or added model sends no tools and streams', async () => {
+        db().taskPresets = [preset({ model: 'unlisted-model' })]
         h.request.mockResolvedValue({ type: 'success', result: 'ok' })
 
         await sendUtility('p1', 'hello')
 
         const arg = h.request.mock.calls[0][0]
         expect(arg.tools).toEqual([])
-        // The loop state exists with an empty advertised set and no workspace: the gate refuses any call.
-        expect(arg.toolLoop?.workspace).toBeUndefined()
         expect(arg.toolLoop?.advertised).toEqual(new Set())
         expect(arg.useStreaming).toBe(true)
-        expect(arg.formated).toEqual([{ role: 'system', content: 'Fix it.' }, { role: 'user', content: 'hello' }])
-        expect(utilityConversation.workspaceId).toBeNull()
+    })
+
+    test('guard: the Custom API endpoint sends no tools and streams', async () => {
+        h.models['reverse_proxy'] = { id: 'reverse_proxy', format: LLMFormat.OpenAICompatible }
+        db().taskPresets = [preset({ model: 'reverse_proxy' })]
+        h.request.mockResolvedValue({ type: 'success', result: 'ok' })
+
+        await sendUtility('p1', 'hello')
+
+        const arg = h.request.mock.calls[0][0]
+        expect(arg.tools).toEqual([])
+        expect(arg.useStreaming).toBe(true)
     })
 })

@@ -940,6 +940,26 @@ export function getModelInfo(id?: string | null): LLMModel{
     }
 }
 
+/**
+ * Whether `getModelInfo` resolves this id to a real entry (a catalog, local, horde, custom, plugin or added model),
+ * rather than answering with its generic OpenAI-compatible fallback for an id nothing knows.
+ */
+export function isResolvedModelId(id?: string | null): boolean{
+    if(!id){
+        return false
+    }
+    if(LLMModels.some(model => model.id === id) || id.startsWith('hf:::') || id.startsWith('horde:::')){
+        return true
+    }
+    if(id.startsWith('xcustom:::') && (getDatabase()?.customModels || []).some((model) => model.id === id)){
+        return true
+    }
+    if(id.startsWith('pluginmodel:::')){
+        return customV3ProviderMetaStore.some(model => model.id === id)
+    }
+    return !!resolveAdded(id)
+}
+
 interface GetModelListGroup {
     providerName: string
     models: LLMModel[]

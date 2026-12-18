@@ -408,6 +408,8 @@ describe('Utility keeps its text and ends failed at the cap', () => {
     test('S2-R17 a streaming Utility reply that kept calling tools ends failed and names the cap', async () => {
         const outer = outerOf('O2')
         installDb(outer)
+        // This test pins the tool-free streamed path, so the built-in chat tools (which make a request non-streamed) are off.
+        ;(await import('../utility/builtinToolsPref.svelte')).setBuiltinToolsEnabled(false)
         h.responder = everyRequestCallsTools(30)
 
         await utility.sendUtility('preset1', 'hello')
