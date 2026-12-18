@@ -29,9 +29,7 @@ use std::fs;
 use std::io::{self, Write};
 #[cfg(windows)]
 use std::io::{Read, Seek, SeekFrom};
-use std::path::Path;
-#[cfg(windows)]
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::durable_write::{rename_open_with_retry, FileOps};
 
@@ -363,6 +361,192 @@ pub(crate) fn write_durable<O: FileOps>(
     Ok(flush_after_rename(ops, directory, created))
 }
 
+// ---------------------------------------------------------------------------
+// The held store
+// ---------------------------------------------------------------------------
+
+/// What the store knows about its file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StoreState {
+    /// No file (only a NotFound read counts as missing). Windows production never
+    /// reports it: a missing file is created at open.
+    #[cfg_attr(windows, allow(dead_code))]
+    Missing,
+    Loaded,
+    /// Unreadable, or its bytes failed the caller's decode.
+    Unreadable,
+    /// Nothing is held (never opened, the hold could not be taken, was lost, or was
+    /// released at exit): nothing is read from or written to the file.
+    NotHeld,
+}
+
+/// One file with the three caller duties of the module above built in: a write with
+/// no hold refuses before it touches the disk (a), a failed write that lost the hold
+/// leaves `NotHeld` (b), and the exit release drops the hold and leaves `NotHeld`
+/// (c). The caller decides what the bytes mean; the store decides when they may be
+/// replaced.
+#[derive(Debug)]
+pub(crate) struct HeldStore {
+    path: PathBuf,
+    names: TempNames,
+    label: &'static str,
+    state: StoreState,
+    /// Windows: the file, open with no sharing.
+    #[cfg(windows)]
+    held: Option<fs::File>,
+}
+
+impl HeldStore {
+    /// The state before any open: `NotHeld`, so nothing is read or written.
+    pub(crate) fn unopened(names: TempNames, label: &'static str) -> HeldStore {
+        HeldStore {
+            path: PathBuf::new(),
+            names,
+            label,
+            state: StoreState::NotHeld,
+            #[cfg(windows)]
+            held: None,
+        }
+    }
+
+    /// Windows: takes the hold, reads the file through it and creates `empty` when it
+    /// is missing. Elsewhere reads the file by name and never writes. The bytes are
+    /// `None` when there is nothing to decode (missing, created, unreadable, not held).
+    #[cfg(windows)]
+    pub(crate) fn open<O: FileOps>(
+        path: &Path,
+        names: TempNames,
+        label: &'static str,
+        empty: &[u8],
+        ops: &O,
+    ) -> (HeldStore, Option<Vec<u8>>) {
+        let mut store = HeldStore::unopened(names, label);
+        store.path = path.to_path_buf();
+        let mut bytes = None;
+        match open_or_create_held(path, names, empty, label, ops) {
+            Held::Opened { file, bytes: read } => {
+                match read {
+                    Ok(read) => {
+                        store.state = StoreState::Loaded;
+                        bytes = Some(read);
+                    }
+                    Err(_) => store.state = StoreState::Unreadable,
+                }
+                store.held = Some(file);
+            }
+            Held::Created(held) => {
+                store.state = StoreState::Loaded;
+                store.held = held;
+            }
+            Held::NotHeld => {}
+        }
+        (store, bytes)
+    }
+
+    #[cfg(not(windows))]
+    pub(crate) fn open<O: FileOps>(
+        path: &Path,
+        names: TempNames,
+        label: &'static str,
+        _empty: &[u8],
+        _ops: &O,
+    ) -> (HeldStore, Option<Vec<u8>>) {
+        let mut store = HeldStore::unopened(names, label);
+        store.path = path.to_path_buf();
+        let mut bytes = None;
+        match fs::read(path) {
+            Ok(read) => {
+                store.state = StoreState::Loaded;
+                bytes = Some(read);
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => store.state = StoreState::Missing,
+            Err(_) => store.state = StoreState::Unreadable,
+        }
+        (store, bytes)
+    }
+
+    pub(crate) fn state(&self) -> StoreState {
+        self.state
+    }
+
+    /// The caller's decode failed: the bytes stay, nothing is honoured.
+    pub(crate) fn mark_unreadable(&mut self) {
+        if self.state != StoreState::NotHeld {
+            self.state = StoreState::Unreadable;
+        }
+    }
+
+    /// Replaces the file with `bytes`. `NotHeld` never writes; `Unreadable` writes only
+    /// with `over_unreadable`; on Windows nothing is written while the hold is `None`.
+    /// A failed write that lost the hold leaves `NotHeld`. `true` is a durable write.
+    pub(crate) fn write<O: FileOps>(&mut self, bytes: &[u8], ops: &O, over_unreadable: bool) -> bool {
+        match self.state {
+            StoreState::NotHeld => return false,
+            StoreState::Unreadable if !over_unreadable => return false,
+            _ => {}
+        }
+        #[cfg(windows)]
+        if self.held.is_none() {
+            return false;
+        }
+        #[cfg(windows)]
+        let written = write_durable(ops, &self.path, bytes, self.names, self.label, &mut self.held);
+        #[cfg(not(windows))]
+        let written = write_durable(ops, &self.path, bytes, self.names, self.label);
+        match written {
+            Ok(_) => {
+                self.state = StoreState::Loaded;
+                true
+            }
+            Err(_) => {
+                #[cfg(windows)]
+                if self.held.is_none() {
+                    self.state = StoreState::NotHeld;
+                }
+                false
+            }
+        }
+    }
+
+    /// The exit release: the hold is dropped so a restart child can take it, and the
+    /// state stays `NotHeld`, never empty.
+    pub(crate) fn release_for_exit(&mut self) {
+        self.state = StoreState::NotHeld;
+        #[cfg(windows)]
+        {
+            self.held = None;
+        }
+    }
+
+    /// The file's bytes as the tests read them: through the hold on Windows, where no
+    /// other open by name is allowed, and by name when nothing is held.
+    #[cfg(test)]
+    pub(crate) fn read_back(&self) -> Option<Vec<u8>> {
+        #[cfg(windows)]
+        if let Some(mut file) = self.held.as_ref() {
+            let mut bytes = Vec::new();
+            return file.seek(SeekFrom::Start(0)).and_then(|_| file.read_to_end(&mut bytes)).ok().map(|_| bytes);
+        }
+        fs::read(&self.path).ok()
+    }
+
+    /// A store in a given state over an explicit hold, for the duty tests.
+    #[cfg(all(test, windows))]
+    pub(crate) fn for_test(
+        path: &Path,
+        names: TempNames,
+        label: &'static str,
+        state: StoreState,
+        held: Option<fs::File>,
+    ) -> HeldStore {
+        let mut store = HeldStore::unopened(names, label);
+        store.path = path.to_path_buf();
+        store.state = state;
+        store.held = held;
+        store
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::TempNames;
@@ -390,6 +574,29 @@ mod tests {
             assert!(!GRANTS.matches(&name), "{name}");
         }
         assert!(!GRANTS.matches(".folder-roots-0123456789abcdef.tmp"));
+    }
+
+    /// Duty (a): a store with no hold writes nothing, whatever its state, and never
+    /// creates the target.
+    #[test]
+    fn folder_grant_h1_held_store_refuses_write_while_hold_is_none() {
+        #[cfg(windows)]
+        {
+            use super::{HeldStore, StoreState};
+            use crate::durable_write::RealOps;
+
+            let dir = std::env::temp_dir().join(format!("risu-held-store-{}", uuid::Uuid::new_v4().simple()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let target = dir.join("held-store.json");
+            let mut store = HeldStore::for_test(&target, GRANTS, "grants", StoreState::Loaded, None);
+            assert!(!store.write(b"{}", &RealOps, false));
+            assert!(!store.write(b"{}", &RealOps, true));
+            assert!(!target.exists(), "the target was never created");
+            assert_eq!(store.state(), StoreState::Loaded, "a refused write changes nothing");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        #[cfg(not(windows))]
+        println!("SKIPPED folder_grant_h1_held_store_refuses_write_while_hold_is_none: the Windows hold");
     }
 
     #[test]

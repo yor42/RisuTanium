@@ -12,6 +12,7 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 
+use super::ident::DirIdent;
 use super::{link_refused, marked, FolderFs, FolderWriteFs, Kind, Meta, OsMark};
 
 pub(crate) struct UnixDir {
@@ -129,6 +130,15 @@ impl FolderFs for RealFs {
 
     fn file_meta(&self, file: &File) -> io::Result<Meta> {
         fstat(file.as_raw_fd())
+    }
+
+    /// `st_dev` and `st_ino` of the directory itself (a link is refused).
+    fn dir_ident(&self, path: &Path) -> io::Result<DirIdent> {
+        let meta = self.lstat(path)?;
+        if meta.kind != Kind::Dir {
+            return Err(io::Error::from(io::ErrorKind::InvalidInput));
+        }
+        Ok(DirIdent { vol: meta.dev, file: Some(u128::from(meta.ino)) })
     }
 
     fn final_path_dir(&self, _dir: &UnixDir) -> Option<io::Result<PathBuf>> {

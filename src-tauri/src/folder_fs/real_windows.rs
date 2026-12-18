@@ -12,6 +12,7 @@ use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 
+use super::ident::{DirIdent, DriveType};
 use super::{marked, FolderFs, FolderWriteFs, Kind, Meta, OsMark, WINDOWS_DIR_OPEN_FLAGS, WINDOWS_FILE_OPEN_FLAGS};
 use crate::durable_write::{FileOps, RealOps};
 
@@ -35,6 +36,30 @@ const ERROR_ALREADY_EXISTS: i32 = 183;
 extern "system" {
     fn GetFinalPathNameByHandleW(handle: *mut c_void, buffer: *mut u16, length: u32, flags: u32) -> u32;
     fn MoveFileExW(existing: *const u16, new: *const u16, flags: u32) -> i32;
+    fn GetVolumeInformationByHandleW(
+        file: *mut c_void,
+        volume_name: *mut u16,
+        volume_name_size: u32,
+        serial: *mut u32,
+        max_component: *mut u32,
+        flags: *mut u32,
+        fs_name: *mut u16,
+        fs_name_size: u32,
+    ) -> i32;
+    fn GetFileInformationByHandleEx(file: *mut c_void, class: i32, info: *mut c_void, size: u32) -> i32;
+    fn GetDriveTypeW(root: *const u16) -> u32;
+}
+
+/// `FILE_INFO_BY_HANDLE_CLASS::FileIdInfo`.
+const FILE_ID_INFO_CLASS: i32 = 18;
+
+/// `FILE_ID_INFO`: the volume serial (64 bit) and the 128 bit file id, little endian.
+#[repr(C)]
+struct FileIdInfo {
+    /// Layout only: the serial of `vol` comes from the volume query, not from here.
+    #[allow(dead_code)]
+    volume_serial: u64,
+    file_id: [u8; 16],
 }
 
 /// The normalized DOS final path of an open handle (`\\?\C:\...`,
@@ -166,6 +191,56 @@ impl FolderFs for RealFs {
 
     fn read_into(&self, file: &mut WinFile, buf: &mut [u8]) -> io::Result<usize> {
         file.file.read(buf)
+    }
+
+    /// The volume serial of the handle and, where the volume gives one, the 128 bit
+    /// file id. A failing file-id query or an all-zero id leaves `file` empty (a
+    /// volume without stable ids); a failing serial query is an error.
+    fn dir_ident(&self, path: &Path) -> io::Result<DirIdent> {
+        let file = open_dir(path)?;
+        if !file.metadata()?.is_dir() {
+            return Err(io::Error::from(io::ErrorKind::InvalidInput));
+        }
+        let handle = file.as_raw_handle() as *mut c_void;
+        let mut serial: u32 = 0;
+        // SAFETY: `handle` stays valid for the call (borrowed from `file`); `serial` is
+        // a valid out pointer and every other out pointer is null with a zero size,
+        // which the call documents as "not requested".
+        let done = unsafe {
+            GetVolumeInformationByHandleW(
+                handle,
+                std::ptr::null_mut(),
+                0,
+                &mut serial,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        if done == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let mut info = FileIdInfo { volume_serial: 0, file_id: [0; 16] };
+        // SAFETY: `handle` stays valid for the call; `info` is a writable
+        // `FILE_ID_INFO` and the size passed is its size.
+        let done = unsafe {
+            GetFileInformationByHandleEx(
+                handle,
+                FILE_ID_INFO_CLASS,
+                (&raw mut info).cast::<c_void>(),
+                std::mem::size_of::<FileIdInfo>() as u32,
+            )
+        };
+        let id = u128::from_le_bytes(info.file_id);
+        let file_id = if done == 0 || id == 0 { None } else { Some(id) };
+        Ok(DirIdent { vol: u64::from(serial), file: file_id })
+    }
+
+    fn drive_type(&self, letter: u8) -> DriveType {
+        let root: [u16; 4] = [u16::from(letter), u16::from(b':'), u16::from(b'\\'), 0];
+        // SAFETY: `root` is NUL terminated and outlives the call.
+        DriveType::from_code(unsafe { GetDriveTypeW(root.as_ptr()) })
     }
 }
 

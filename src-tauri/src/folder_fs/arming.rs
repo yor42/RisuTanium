@@ -15,7 +15,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::grants::{lock_grants, Budget, Duration, GrantClass, GrantsLock, Ticket};
+use super::grants::{lock_grants, Budget, Duration, GrantsLock, Ticket};
+use super::ident::{DirIdent, DriveType, GrantClass};
 use super::{FolderFs, FolderWriteFs, Meta};
 
 /// The settle guard of one Once budget.
@@ -137,6 +138,14 @@ impl<F: FolderFs> FolderFs for ArmingFs<'_, F> {
 
     fn read_into(&self, file: &mut Self::File, buf: &mut [u8]) -> io::Result<usize> {
         self.inner.read_into(file, buf)
+    }
+
+    fn dir_ident(&self, path: &Path) -> io::Result<DirIdent> {
+        self.inner.dir_ident(path)
+    }
+
+    fn drive_type(&self, letter: u8) -> DriveType {
+        self.inner.drive_type(letter)
     }
 
     fn grant_class(&self, canon: &Path) -> GrantClass {

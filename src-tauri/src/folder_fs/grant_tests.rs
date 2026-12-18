@@ -19,10 +19,12 @@ use tauri::ipc::InvokeBody;
 
 use super::commands::{addr_of, prepare_args, prepare_write, Addr, Ctx, PickReply, ReadOptions, WalkCapsArg};
 use super::fake::{logical, Fail, Fake, FinalMode, Hold};
+use super::grants_file::Auto;
 use super::grants::{
-    classify_canon, new_state, CreateArgs, CreateReply, GrantClass, GrantPickReply, GrantsLock, Now, RunOpenReply, SubjectArg,
-    CLAIM_MAX, CLAIM_TTL_MS, OPEN_GRANTS_MAX, RUN_MAX,
+    lock_grants, new_state, CreateArgs, CreateReply, GrantPickReply, GrantState, GrantsLock, Now, RunOpenReply, SubjectArg, CLAIM_MAX,
+    CLAIM_TTL_MS, OPEN_GRANTS_MAX, RUN_MAX,
 };
+use super::ident::{chain, classify_canon, DirIdent, DriveType, GrantClass, CHAIN_MAX};
 use super::roots::{new_state as new_roots, roots_file_path, EnvInput, Policy, RawEnv, RootsLock};
 use super::walk::{self, PER_FILE_MAX, TOTAL_MAX, WALK_MAX_BYTES, WALK_MAX_MS};
 use super::write::{DeleteArgs, MoveArgs, RemoveTempArgs, WriteArgs};
@@ -506,7 +508,9 @@ fn folder_grant_n6_revoke_all_drops_runs_and_claims() {
     let rig = Rig::new();
     let live = rig.live("/work/proj", &["discover"], "session");
     let pending = rig.claim("/work/other");
-    rig.ctx().grants_revoke_all().expect("the revoke passes");
+    // The default store is not held, so the grants file cannot be replaced: `io`, with
+    // everything below already dropped.
+    assert_eq!(rig.ctx().grants_revoke_all().err(), Some(Code::Io));
     assert_eq!(rig.grant_count(), 0);
     assert_eq!(rig.list(&live.handle), Err(Code::BadHandle));
     assert_eq!(rig.try_create(&pending, "a1", &["discover"], "session", None).err(), Some(Code::ClaimGone));
@@ -882,7 +886,7 @@ fn folder_grant_n9r_overlap_refusal_keeps_claim() {
 fn folder_grant_n22_revoke_all_between_pick_and_create_is_claim_gone() {
     let rig = Rig::new();
     let claim = rig.claim("/work/proj");
-    rig.ctx().grants_revoke_all().expect("the revoke passes");
+    assert_eq!(rig.ctx().grants_revoke_all().err(), Some(Code::Io), "the default store is not held");
     assert_eq!(rig.try_create(&claim, "a1", &["discover"], "session", None).err(), Some(Code::ClaimGone));
     assert_eq!(rig.grant_count(), 0);
 }
@@ -1152,11 +1156,11 @@ fn folder_grant_n16_once_create_requires_run() {
 }
 
 #[test]
-fn folder_grant_list_reports_views_and_a_missing_store() {
+fn folder_grant_list_reports_views_and_the_default_store() {
     let rig = Rig::new();
     let made = rig.try_grant("/work/proj", "a1", &["discover", "read"], "session", None).unwrap();
     let listed = rig.ctx().grants_list();
-    assert_eq!(listed.store, "missing");
+    assert_eq!(listed.store, "not-held");
     assert_eq!(listed.grants.len(), 1);
     let view = &listed.grants[0];
     assert_eq!(view.id, made.grant.id);
@@ -1239,7 +1243,16 @@ impl FolderFs for LockProbe<'_> {
         self.note();
         self.inner.read_into(file, buf)
     }
+    fn dir_ident(&self, path: &Path) -> io::Result<DirIdent> {
+        self.note();
+        self.inner.dir_ident(path)
+    }
+    fn drive_type(&self, letter: u8) -> DriveType {
+        self.note();
+        self.inner.drive_type(letter)
+    }
     fn grant_class(&self, canon: &Path) -> GrantClass {
+        self.note();
         self.inner.grant_class(canon)
     }
 }
@@ -1492,14 +1505,31 @@ fn folder_grant_n28f_grant_pick_refuses_non_local_class() {
 }
 
 #[test]
-fn folder_grant_n28w_classify_canon_windows_forms() {
+fn folder_grant_n28a_classify_canon_windows_drive_types() {
     if !cfg!(windows) {
-        return skipped("folder_grant_n28w_classify_canon_windows_forms", "Windows path syntax");
+        return skipped("folder_grant_n28a_classify_canon_windows_drive_types", "Windows path syntax");
     }
-    assert_eq!(classify_canon(Path::new(r"\\?\C:\x")), GrantClass::Local);
-    for canon in [r"\\?\UNC\s\h\x", r"\\?\Volume{01234567-89ab-cdef-0123-456789abcdef}\x", r"C:\x", r"\\s\h\x", r"\\.\C:\x"] {
-        assert_eq!(classify_canon(Path::new(canon)), GrantClass::Unusable, "{canon}");
+    let by = |canon: &str, drive: DriveType| classify_canon(Path::new(canon), move |_| drive);
+    for drive in [DriveType::Fixed, DriveType::Removable, DriveType::CdRom, DriveType::RamDisk] {
+        assert_eq!(by(r"\\?\C:\x", drive), GrantClass::Local, "{drive:?}");
     }
+    assert_eq!(by(r"\\?\C:\x", DriveType::Remote), GrantClass::Network);
+    for drive in [DriveType::Unknown, DriveType::NoRoot] {
+        assert_eq!(by(r"\\?\C:\x", drive), GrantClass::Unusable, "{drive:?}");
+    }
+    // A verbatim UNC path is Network whatever the drive closure says; the other forms
+    // are Unusable.
+    assert_eq!(by(r"\\?\UNC\s\h\x", DriveType::Fixed), GrantClass::Network);
+    for canon in [r"\\?\Volume{01234567-89ab-cdef-0123-456789abcdef}\x", r"C:\x", r"\\s\h\x", r"\\.\C:\x"] {
+        assert_eq!(by(canon, DriveType::Fixed), GrantClass::Unusable, "{canon}");
+    }
+    // The letter reaches the closure in upper case.
+    let seen = std::cell::Cell::new(0u8);
+    let _ = classify_canon(Path::new(r"\\?\d:\x"), |letter| {
+        seen.set(letter);
+        DriveType::Fixed
+    });
+    assert_eq!(seen.get(), b'D');
 }
 
 #[test]
@@ -1508,7 +1538,7 @@ fn folder_grant_n28u_classify_canon_unix_is_local() {
         return skipped("folder_grant_n28u_classify_canon_unix_is_local", "Unix path rule");
     }
     for canon in ["/home/u/proj", "/mnt/nfs/share/x", "/media/usb/x"] {
-        assert_eq!(classify_canon(Path::new(canon)), GrantClass::Local, "{canon}");
+        assert_eq!(classify_canon(Path::new(canon), |_| DriveType::Unknown), GrantClass::Local, "{canon}");
     }
     let temp = fs::canonicalize(std::env::temp_dir()).expect("the temp directory canonicalizes");
     assert_eq!(RealFs.grant_class(&temp), GrantClass::Local);
@@ -1604,7 +1634,7 @@ mod windows_real {
         if RealFs.grant_class(&canon) != GrantClass::Local {
             return skipped(ROW, "the temp directory is not on a verbatim disk path");
         }
-        assert_eq!(classify_canon(&canon), GrantClass::Local);
+        assert_eq!(classify_canon(&canon, |letter| RealFs.drive_type(letter)), GrantClass::Local);
         let alias = short_name(&base.0.join("proj")).filter(|short| *short != base.0.join("proj"));
         let link = base.0.join("lnk");
         let linked = junction(&link, &base.0.join("proj"));
@@ -1627,7 +1657,8 @@ mod windows_real {
         }
 
         // A workspace, then a grant through each spelling.
-        ctx.grants_revoke_all().expect("the revoke passes");
+        // The default store is not held: `io`, with the memory set empty all the same.
+        assert_eq!(ctx.grants_revoke_all().err(), Some(Code::Io));
         assert!(ctx.pick(Some(canon.clone()), AT).is_ok());
         for spelling in &spellings {
             assert_eq!(create_over(&ctx, spelling).err(), Some(Code::Overlap), "{spelling:?}");
@@ -1636,5 +1667,385 @@ mod windows_real {
         if linked {
             let _ = fs::remove_dir(&link);
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Identity (D1-1b): chains, aliases, the protected-root bonus, run-open revalidation
+// ---------------------------------------------------------------------------
+
+/// The identity the fake answers for `path` with no override, as a `set_ident` value.
+fn ident_at(rig: &Rig, path: &str) -> (u64, Option<u128>) {
+    let (vol, file) = rig.fake.natural_ident(path);
+    (vol, Some(file))
+}
+
+/// `alias` is a directory the fake reports with the identity of `of`: a second name of
+/// the same folder.
+fn alias_of(rig: &Rig, alias: &str, of: &str) {
+    rig.fake.dir(alias);
+    rig.fake.set_ident(alias, Some(ident_at(rig, of)));
+}
+
+fn state_of(rig: &Rig, id: &str) -> GrantState {
+    rig.ctx().grants_list().grants.into_iter().find(|grant| grant.id == id).expect("the grant exists").state
+}
+
+#[test]
+fn folder_grant_i3_chain_stops_at_64_and_at_first_unreadable() {
+    let fake = Fake::new(FinalMode::Some);
+    let deep: String = (0..70).map(|n| format!("/d{n}")).collect();
+    fake.dir(&deep);
+    assert_eq!(chain(&fake, &logical(&deep)).len(), CHAIN_MAX);
+    fake.dir("/a/b/c/d/e");
+    fake.set_ident("/a/b/c", None);
+    assert_eq!(chain(&fake, &logical("/a/b/c/d/e")).len(), 2, "e and d, then the unreadable c ends the chain");
+    assert!(chain(&fake, &logical("/nowhere")).is_empty());
+}
+
+#[test]
+fn folder_grant_n28f_grant_pick_refuses_network_class() {
+    let rig = Rig::new();
+    rig.fake.set_network("/work/proj");
+    assert_eq!(rig.ctx().grant_pick(Some(logical("/work/proj")), NOW).err(), Some(Code::Unusable));
+    assert_eq!(rig.ctx().grant_pick(Some(logical("/work/proj/sub")), NOW).err(), Some(Code::Unusable));
+    assert!(rig.ctx().grant_pick(Some(logical("/work/other")), NOW).is_ok());
+    // A workspace pick has no class refusal: a network folder is the user's choice there.
+    assert!(matches!(rig.ctx().pick(Some(logical("/work/proj")), AT), Ok(PickReply::Picked { .. })));
+}
+
+#[test]
+fn folder_grant_remember_without_volume_identity_refused() {
+    let rig = Rig::new();
+    rig.fake.set_ident("/work/proj", None);
+    assert_eq!(rig.ctx().grant_pick(Some(logical("/work/proj")), NOW).err(), Some(Code::Unusable));
+    assert!(rig.ctx().grant_pick(Some(logical("/work/other")), NOW).is_ok());
+}
+
+#[test]
+fn folder_grant_n12a_overlap_by_identity_alias() {
+    // Equal and inside: the candidate's own identity or an ancestor's is the grant root's.
+    let rig = Rig::new();
+    rig.try_grant("/work/proj", "a2", &["discover"], "session", None).expect("the grant is created");
+    alias_of(&rig, "/work/alias", "/work/proj");
+    rig.fake.dir("/work/alias/x");
+    for dir in ["/work/alias", "/work/alias/x"] {
+        let claim = rig.claim(dir);
+        assert_eq!(rig.try_create(&claim, "a1", &["discover"], "session", None).err(), Some(Code::Overlap), "{dir}");
+    }
+    // Around: the candidate's identity is in the grant root's chain, kept in memory.
+    let around = Rig::new();
+    around.try_grant("/work/proj/sub", "a2", &["discover"], "session", None).expect("the grant is created");
+    alias_of(&around, "/work/alias", "/work/proj");
+    let claim = around.claim("/work/alias");
+    assert_eq!(around.try_create(&claim, "a1", &["discover"], "session", None).err(), Some(Code::Overlap));
+    assert_eq!(around.grant_count(), 1);
+}
+
+#[test]
+fn folder_grant_workspace_pick_identity_alias_of_grant_refused() {
+    let rig = Rig::new();
+    rig.try_grant("/work/proj", "a2", &["discover"], "session", None).expect("the grant is created");
+    alias_of(&rig, "/work/alias", "/work/proj");
+    rig.fake.dir("/work/alias/x");
+    assert_eq!(pick_code(&rig.ctx(), "/work/alias"), Some(Code::Overlap));
+    assert_eq!(pick_code(&rig.ctx(), "/work/alias/x"), Some(Code::Overlap));
+    let around = Rig::new();
+    around.try_grant("/work/proj/sub", "a2", &["discover"], "session", None).expect("the grant is created");
+    alias_of(&around, "/work/alias", "/work/proj");
+    assert_eq!(pick_code(&around.ctx(), "/work/alias"), Some(Code::Overlap));
+}
+
+#[test]
+fn folder_grant_n27a_identity_mismatch_with_disjoint_paths_is_allowed() {
+    let rig = Rig::new();
+    rig.try_grant("/work/proj", "a2", &["discover"], "session", None).expect("the first grant");
+    rig.try_grant("/work/other", "a1", &["discover"], "session", None).expect("a disjoint folder is allowed");
+    assert_eq!(pick_code(&rig.ctx(), "/work/c1"), None);
+}
+
+#[test]
+fn folder_grant_n27e_path_hit_with_different_idents_is_overlap() {
+    let rig = Rig::new();
+    rig.try_grant("/work/proj", "a2", &["discover"], "session", None).expect("the grant is created");
+    rig.fake.set_ident("/work/proj/sub", Some((9, Some(9))));
+    let claim = rig.claim("/work/proj/sub");
+    assert_eq!(rig.try_create(&claim, "a1", &["discover"], "session", None).err(), Some(Code::Overlap));
+    assert_eq!(pick_code(&rig.ctx(), "/work/proj/sub"), Some(Code::Overlap));
+}
+
+#[test]
+fn folder_grant_n27n_disjoint_paths_same_vol_without_file_ids_allowed() {
+    let rig = Rig::new();
+    rig.fake.set_ident("/work/proj", Some((1, None)));
+    rig.fake.set_ident("/work/other", Some((1, None)));
+    rig.try_grant("/work/proj", "a2", &["discover"], "session", None).expect("the first grant");
+    rig.try_grant("/work/other", "a1", &["discover"], "session", None).expect("two missing file ids are no overlap");
+    assert_eq!(pick_code(&rig.ctx(), "/work/c1"), None);
+}
+
+#[test]
+fn folder_grant_n26b_local_alias_of_home_by_identity_is_profile_root() {
+    let rig = Rig::new();
+    alias_of(&rig, "/work/homealias", "/home/u");
+    assert_eq!(rig.ctx().grant_pick(Some(logical("/work/homealias")), NOW).err(), Some(Code::ProfileRoot));
+    assert_eq!(pick_code(&rig.ctx(), "/work/homealias"), Some(Code::ProfileRoot));
+    // Run open: the folder is unchanged, but the profile root now has its identity.
+    let made = rig.try_grant("/work/other", "a1", &["discover"], "session", None).expect("the grant is created");
+    rig.fake.set_ident("/home/u", Some(ident_at(&rig, "/work/other")));
+    let opened = rig.open_grants(&[&made.grant.id], false);
+    assert!(opened.handles.is_empty());
+    assert_eq!(opened.refused[0].code, "profile-root");
+    assert_eq!(state_of(&rig, &made.grant.id), GrantState::Protected);
+}
+
+#[test]
+fn folder_grant_n26b_app_data_alias_inside_and_around_is_app_data() {
+    let rig = Rig::new();
+    alias_of(&rig, "/work/inside", "/appdata/risu");
+    rig.fake.dir("/work/inside/x");
+    alias_of(&rig, "/work/around", "/appdata");
+    for dir in ["/work/inside", "/work/inside/x", "/work/around"] {
+        assert_eq!(rig.ctx().grant_pick(Some(logical(dir)), NOW).err(), Some(Code::AppData), "grant pick {dir}");
+        assert_eq!(pick_code(&rig.ctx(), dir), Some(Code::AppData), "workspace pick {dir}");
+    }
+    let made = rig.try_grant("/work/other", "a1", &["discover"], "session", None).expect("the grant is created");
+    rig.fake.set_ident("/appdata/risu", Some(ident_at(&rig, "/work/other")));
+    let opened = rig.open_grants(&[&made.grant.id], false);
+    assert!(opened.handles.is_empty());
+    assert_eq!(opened.refused[0].code, "app-data");
+    assert_eq!(state_of(&rig, &made.grant.id), GrantState::Protected);
+}
+
+#[test]
+fn folder_grant_n26b_missing_app_data_uses_deepest_existing_ancestor() {
+    let mut rig = Rig::new();
+    rig.env = Ok(RawEnv {
+        app_data: logical("/work/gone/risu"),
+        app_local_data: logical("/work/gone/risu"),
+        home: logical("/home/u"),
+    });
+    // A missing application directory refuses nothing else.
+    assert!(rig.ctx().grant_pick(Some(logical("/work/proj")), NOW).is_ok());
+    assert!(rig.ctx().grant_pick(Some(logical("/work/c1")), NOW).is_ok());
+    // A folder around it (its deepest existing ancestor by identity) is refused.
+    alias_of(&rig, "/elsewhere", "/work");
+    assert_eq!(rig.ctx().grant_pick(Some(logical("/elsewhere")), NOW).err(), Some(Code::AppData));
+    assert_eq!(pick_code(&rig.ctx(), "/elsewhere"), Some(Code::AppData));
+}
+
+#[test]
+fn folder_grant_n26b_unreadable_env_ident_refuses_grant_pick_and_run_open() {
+    let rig = Rig::new();
+    let made = rig.try_grant("/work/proj", "a1", &["discover"], "session", None).expect("the grant is created");
+    rig.fake.set_ident("/home/u", None);
+    assert_eq!(rig.ctx().grant_pick(Some(logical("/work/other")), NOW).err(), Some(Code::Unusable));
+    let opened = rig.open_grants(&[&made.grant.id], false);
+    assert!(opened.handles.is_empty());
+    assert_eq!(opened.refused[0].code, "unusable");
+    assert_eq!(state_of(&rig, &made.grant.id), GrantState::Unverifiable);
+}
+
+#[test]
+fn folder_grant_n26b_unreadable_env_ident_skips_bonus_at_workspace_pick() {
+    let rig = Rig::new();
+    rig.fake.set_ident("/home/u", None);
+    rig.fake.set_ident("/appdata/risu", None);
+    assert!(matches!(rig.ctx().pick(Some(logical("/work/proj")), AT), Ok(PickReply::Picked { .. })));
+}
+
+#[test]
+fn folder_grant_n26b_unreadable_candidate_ident_skips_bonus_at_workspace_pick() {
+    let rig = Rig::new();
+    rig.fake.set_ident("/work/proj", None);
+    assert!(matches!(rig.ctx().pick(Some(logical("/work/proj")), AT), Ok(PickReply::Picked { .. })));
+    assert_eq!(rig.ctx().grant_pick(Some(logical("/work/proj")), NOW).err(), Some(Code::Unusable));
+}
+
+#[test]
+fn folder_grant_n10a_missing_root_grant_mints_no_handle() {
+    let rig = Rig::new();
+    let live = rig.live("/work/proj", &["discover"], "session");
+    rig.fake.remove("/work/proj");
+    let opened = rig.open_grants(&[&live.grant], false);
+    assert!(opened.handles.is_empty());
+    assert_eq!(opened.refused[0].code, "root-missing");
+    assert_eq!(state_of(&rig, &live.grant), GrantState::RootMissing);
+}
+
+#[test]
+fn folder_grant_n10a_identity_changed_grant_refused_at_open() {
+    let rig = Rig::new();
+    let live = rig.live("/work/proj", &["discover"], "session");
+    rig.fake.remove("/work/proj");
+    rig.fake.dir("/work/proj");
+    let opened = rig.open_grants(&[&live.grant], false);
+    assert!(opened.handles.is_empty());
+    assert_eq!(opened.refused[0].code, "identity-changed");
+    assert_eq!(state_of(&rig, &live.grant), GrantState::IdentityChanged);
+}
+
+#[test]
+fn folder_grant_n10b_revalidation_identity_rules() {
+    // A different volume serial.
+    let rig = Rig::new();
+    let made = rig.try_grant("/work/proj", "a1", &["discover"], "session", None).unwrap();
+    let (_, file) = ident_at(&rig, "/work/proj");
+    rig.fake.set_ident("/work/proj", Some((77, file)));
+    assert_eq!(rig.open_grants(&[&made.grant.id], false).refused[0].code, "identity-changed");
+
+    // A stored file id that is now absent.
+    let rig = Rig::new();
+    let made = rig.try_grant("/work/proj", "a1", &["discover"], "session", None).unwrap();
+    let (vol, _) = ident_at(&rig, "/work/proj");
+    rig.fake.set_ident("/work/proj", Some((vol, None)));
+    assert_eq!(rig.open_grants(&[&made.grant.id], false).refused[0].code, "identity-changed");
+
+    // No stored file id and an equal volume: honoured, whatever the file id now is.
+    let rig = Rig::new();
+    let (vol, file) = ident_at(&rig, "/work/proj");
+    rig.fake.set_ident("/work/proj", Some((vol, None)));
+    let made = rig.try_grant("/work/proj", "a1", &["discover"], "session", None).unwrap();
+    assert_eq!(rig.open_grants(&[&made.grant.id], false).handles.len(), 1);
+    rig.fake.set_ident("/work/proj", Some((vol, file)));
+    assert_eq!(rig.open_grants(&[&made.grant.id], false).handles.len(), 1);
+
+    // An identity that cannot be read now.
+    let rig = Rig::new();
+    let made = rig.try_grant("/work/proj", "a1", &["discover"], "session", None).unwrap();
+    rig.fake.set_ident("/work/proj", None);
+    let opened = rig.open_grants(&[&made.grant.id], false);
+    assert_eq!(opened.refused[0].code, "unverifiable");
+    assert_eq!(state_of(&rig, &made.grant.id), GrantState::Unverifiable);
+
+    // A grant with no stored identity at all is never honoured.
+    let rig = Rig::new();
+    let made = rig.try_grant("/work/proj", "a1", &["discover"], "session", None).unwrap();
+    lock_grants(&rig.grants).grants.get_mut(&made.grant.id).unwrap().ident = None;
+    assert_eq!(rig.open_grants(&[&made.grant.id], false).refused[0].code, "unverifiable");
+}
+
+#[test]
+fn folder_grant_n10b_check_root_unusable_refused_with_unusable_state_unverifiable() {
+    let mut rig = Rig::new();
+    let made = rig.try_grant("/work/proj", "a1", &["discover"], "session", None).unwrap();
+    rig.env = Err(Code::Unusable);
+    let opened = rig.open_grants(&[&made.grant.id], false);
+    assert!(opened.handles.is_empty());
+    assert_eq!(opened.refused[0].code, "unusable");
+    assert_eq!(state_of(&rig, &made.grant.id), GrantState::Unverifiable);
+}
+
+#[test]
+fn folder_grant_n10c_revalidation_rev_moved_is_grant_expired() {
+    let rig = Rig::new();
+    let live = rig.live("/work/proj", &["discover"], "session");
+    let pause = rig.fake.pause_before("dir_ident");
+    std::thread::scope(|scope| {
+        let open = scope.spawn(|| rig.open_grants(&[&live.grant], false));
+        pause.wait_reached();
+        // Between the snapshot and the record: the folder changes and the grant narrows.
+        rig.fake.set_ident("/work/proj", Some((9, Some(9))));
+        rig.ctx().grant_narrow(&live.grant, &strs(&["discover"])).expect("the narrow passes");
+        pause.release();
+        let opened = open.join().expect("the open finishes");
+        assert!(opened.handles.is_empty());
+        assert_eq!(opened.refused[0].code, "grant-expired");
+    });
+    assert_eq!(state_of(&rig, &live.grant), GrantState::Ok, "a moved revision records no state");
+}
+
+#[test]
+fn folder_grant_n10c_successful_revalidation_stores_chain() {
+    let rig = Rig::new();
+    let made = rig.try_grant("/work/proj", "a1", &["discover"], "session", None).unwrap();
+    lock_grants(&rig.grants).grants.get_mut(&made.grant.id).unwrap().chain = None;
+    assert_eq!(rig.open_grants(&[&made.grant.id], false).handles.len(), 1);
+    let stored = lock_grants(&rig.grants).grants.get(&made.grant.id).unwrap().chain.clone();
+    assert_eq!(stored.map(|chain| chain.len()), Some(3), "proj, work and the root");
+}
+
+#[test]
+fn folder_grant_n10e_run_open_reads_env_idents_once() {
+    let rig = Rig::new();
+    let ids: Vec<String> = ["/work/c1", "/work/c2", "/work/c3"]
+        .iter()
+        .map(|dir| rig.try_grant(dir, "a1", &["discover"], "session", None).unwrap().grant.id)
+        .collect();
+    rig.fake.clear_ident_reads();
+    let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+    assert_eq!(rig.open_grants(&refs, false).handles.len(), 3);
+    let home = logical("/home/u");
+    let reads = rig.fake.ident_reads();
+    assert_eq!(reads.iter().filter(|path| **path == home).count(), 1, "{reads:?}");
+}
+
+#[test]
+fn folder_grant_n17_run_open_reads_only_listed_grant_roots() {
+    let rig = Rig::new();
+    let one = rig.try_grant("/work/c1", "a1", &["discover"], "session", None).unwrap();
+    rig.try_grant("/work/c2", "a1", &["discover"], "session", None).unwrap();
+    rig.fake.clear_ident_reads();
+    assert_eq!(rig.open_grants(&[&one.grant.id], false).handles.len(), 1);
+    assert!(!rig.fake.ident_reads().contains(&logical("/work/c2")));
+}
+
+#[test]
+fn folder_grant_n17_pick_reads_existing_root_only_inside_chain_of_c() {
+    let rig = Rig::new();
+    rig.try_grant("/work/proj", "a2", &["discover"], "session", None).unwrap();
+    assert!(matches!(rig.ctx().pick(Some(logical("/work/other")), AT), Ok(PickReply::Picked { .. })));
+    rig.fake.clear_ident_reads();
+    assert!(rig.ctx().grant_pick(Some(logical("/work/proj/sub")), NOW).is_ok());
+    assert_eq!(pick_code(&rig.ctx(), "/work/proj/sub"), Some(Code::Overlap));
+    let allowed: Vec<PathBuf> = ["/work/proj/sub", "/home/u", "/appdata/risu"]
+        .iter()
+        .flat_map(|dir| logical(dir).ancestors().map(Path::to_path_buf).collect::<Vec<_>>())
+        .collect();
+    let reads = rig.fake.ident_reads();
+    assert!(!reads.is_empty());
+    for read in &reads {
+        assert!(allowed.contains(read), "{read:?} is neither in the chain of C nor an environment directory");
+    }
+    assert!(!reads.contains(&logical("/work/other")), "an unrelated allow-set root is never read");
+}
+
+#[test]
+fn folder_grant_n17_no_probe_under_locks() {
+    let rig = Rig::new();
+    let live = rig.live("/work/proj", &["discover", "read"], "session");
+    let probe = LockProbe { inner: &rig.fake, roots: &rig.lock, grants: &rig.grants, seen: RefCell::new(Vec::new()) };
+    let ctx = Ctx {
+        fs: &probe,
+        ops: &RealOps,
+        lock: &rig.lock,
+        grants: &rig.grants,
+        roots_path: &rig.roots_path,
+        env: &rig.env,
+        policy: Policy { fold: false, mount_check: false },
+    };
+    assert!(ctx.grant_pick(Some(logical("/work/other")), NOW).is_ok());
+    assert!(matches!(ctx.pick(Some(logical("/work/c1")), AT), Ok(PickReply::Picked { .. })));
+    assert_eq!(ctx.run_open(&sub("assistant", "a1"), &[live.grant.clone()], false).expect("run opens").handles.len(), 1);
+    assert_eq!(ctx.run_open(&sub("assistant", "a1"), &[live.grant.clone()], true).expect("undo run opens").handles.len(), 1);
+    let seen = probe.seen.borrow();
+    assert!(seen.len() > 20, "the probe saw the calls: {}", seen.len());
+    assert!(seen.iter().all(|held| *held == (false, false)), "a lock was held across a file-system call");
+}
+
+#[test]
+fn folder_grant_a8_auto_changes_no_native_outcome() {
+    for auto in [None, Some(Auto { create: 50 })] {
+        let rig = Rig::new();
+        rig.fake.file("/work/proj/f.txt", b"abc");
+        let live = rig.live("/work/proj", &["read", "create"], "session");
+        if auto.is_some() {
+            lock_grants(&rig.grants).grants.get_mut(&live.grant).expect("the grant exists").auto = auto;
+        }
+        for (at, cmd) in CMDS.iter().enumerate() {
+            let want = if permitted(*cmd, &["read", "create"]) { Ok(()) } else { Err(Code::NoRight) };
+            assert_eq!(drive(&rig, *cmd, &live.handle, at as u64 + 1), want, "{cmd:?} with auto {auto:?}");
+        }
+        assert_eq!(rig.open_grants(&[&live.grant], false).handles.len(), 1, "auto {auto:?}");
     }
 }
