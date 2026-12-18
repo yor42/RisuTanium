@@ -385,15 +385,31 @@ describe('leaving', () => {
     test('T6f: Open full chat restores without minimizing, then navigates, even when the restore fails', async () => {
         const log = vi.spyOn(console, 'error').mockImplementation(() => {})
         await controller.onPress()
+        const leavesWhenNavigating: number[] = []
+        openFull.mockImplementation(async () => { leavesWhenNavigating.push(leaveCalls().length) })
         await controller.openFull()
         expect(leaveCalls()).toEqual([['quick_chat_compact_leave', { minimize: false }]])
         expect(openFull).toHaveBeenCalledTimes(1)
+        // The window is restored before the full chat is shown.
+        expect(leavesWhenNavigating).toEqual([1])
         expect(controller.view.shown).toBe(false)
         await controller.onPress()
         rejectLeave = true
         await controller.leaveCompact('full')
         expect(openFull).toHaveBeenCalledTimes(2)
         log.mockRestore()
+    })
+})
+
+describe('restoring the window without a navigation', () => {
+    test('E3: restore leaves compact without minimizing and without opening the full chat; without a shown layer it does nothing', async () => {
+        await controller.restore()
+        expect(leaveCalls()).toEqual([])
+        await controller.onPress()
+        await controller.restore()
+        expect(leaveCalls()).toEqual([['quick_chat_compact_leave', { minimize: false }]])
+        expect(openFull).not.toHaveBeenCalled()
+        expect(controller.view.shown).toBe(false)
     })
 })
 

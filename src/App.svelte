@@ -125,8 +125,8 @@
     const loadSettings = lazySurface(() => import('./lib/SettingsShell/SettingsSurface.svelte'), () => settingsOpen.set(false))
     const loadCustomGUISettingMenu = lazySurface(() => import('./lib/Setting/Pages/CustomGUISettingMenu.svelte'), () => CustomGUISettingMenuStore.set(false))
     // The compact layer pulls in the Utility engine, so it loads on the first Quick Chat press. A chunk that cannot load
-    // dismisses the compact view, which gives the window back.
-    const loadQuickChatCompact = lazySurface(() => import('./lib/QuickChat/QuickChatCompact.svelte'), () => { void quickChatCompact.dismiss() })
+    // restores the window without minimizing it, so the load error shown next is visible.
+    const loadQuickChatCompact = lazySurface(() => import('./lib/QuickChat/QuickChatCompact.svelte'), () => { void quickChatCompact.restore() })
     const loadRealmPopUp = lazySurface(() => import('./lib/UI/Realm/RealmPopUp.svelte'), () => showRealmInfoStore.set(null))
     const loadRealmFrame = lazySurface(() => import('./lib/UI/Realm/RealmFrame.svelte'), () => ShowRealmFrameStore.set(''))
     const loadBotpreset = lazySurface(() => import('./lib/Setting/botpreset.svelte'), () => openPresetList.set(false))

@@ -296,7 +296,8 @@ mod imp {
         if window.is_minimized().unwrap_or(false) {
             step("unminimize", window.unminimize());
         }
-        // Fullscreen goes first: a fullscreen window reports its own maximized state until it leaves.
+        // Fullscreen is left before unmaximize so the remaining steps start from a plain window; the order is a
+        // choice that holds whether or not a platform keeps reporting the maximized state under fullscreen.
         let fullscreen = window.is_fullscreen().unwrap_or(false);
         if fullscreen {
             step("leave fullscreen", window.set_fullscreen(false));
@@ -458,6 +459,8 @@ mod tests {
         current: Option<MonitorInfo>,
         monitors: RefCell<Vec<MonitorInfo>>,
         failing: Option<&'static str>,
+        /// A getter that fails: `outer_position`, `inner_size` or `outer_size`.
+        failing_get: Option<&'static str>,
         /// A restore after unmaximize lands here, like a window that remembers its normal bounds.
         restored: ((i32, i32), (u32, u32)),
     }
@@ -475,6 +478,7 @@ mod tests {
                 current: Some(primary()),
                 monitors: RefCell::new(vec![primary()]),
                 failing: None,
+                failing_get: None,
                 restored: ((300, 200), (1200, 700)),
             }
         }
@@ -498,7 +502,7 @@ mod tests {
             Ok(self.fullscreen.get())
         }
 
-        /// A fullscreen window does not report its maximized state until it leaves fullscreen.
+        /// Models a platform that hides the maximized state while fullscreen is on.
         fn is_maximized(&self) -> Result<bool, String> {
             Ok(self.maximized.get() && !self.fullscreen.get())
         }
@@ -508,14 +512,23 @@ mod tests {
         }
 
         fn outer_position(&self) -> Result<(i32, i32), String> {
+            if self.failing_get == Some("outer_position") {
+                return Err("outer_position failed".to_string());
+            }
             Ok(self.pos.get())
         }
 
         fn inner_size(&self) -> Result<(u32, u32), String> {
+            if self.failing_get == Some("inner_size") {
+                return Err("inner_size failed".to_string());
+            }
             Ok(self.inner.get())
         }
 
         fn outer_size(&self) -> Result<(u32, u32), String> {
+            if self.failing_get == Some("outer_size") {
+                return Err("outer_size failed".to_string());
+            }
             let inner = self.inner.get();
             Ok((inner.0 + self.frame.0, inner.1 + self.frame.1))
         }
@@ -752,6 +765,83 @@ mod tests {
             assert_eq!(window.calls().last().map(String::as_str), Some("minimize"), "after {} failed", failing);
             assert!(state.prior.is_none(), "after {} failed", failing);
         }
+    }
+
+    #[test]
+    fn rw13_leave_from_minimized_unminimizes_first_and_does_not_record_the_minimized_bounds() {
+        let window = Fake::new();
+        let mut state = State::default();
+        enter(&window, &mut state).unwrap();
+        let before = LastCompact { pos: (10, 10), logical: (420.0, 640.0) };
+        state.last = Some(before);
+        // A minimized Win32 window reports a parked position and a tiny client size.
+        window.minimized.set(true);
+        window.pos.set((-32000, -32000));
+        window.inner.set((160, 28));
+        window.log.borrow_mut().clear();
+        leave(&window, &mut state, false).unwrap();
+        let calls = window.calls();
+        assert_eq!(calls.first().map(String::as_str), Some("unminimize"), "{:?}", calls);
+        assert!(!window.minimized.get());
+        assert_eq!(state.last, Some(before));
+        assert!(state.prior.is_none());
+    }
+
+    #[test]
+    fn rw14_leave_from_user_fullscreen_leaves_fullscreen_before_restoring() {
+        let window = Fake::new();
+        let mut state = State::default();
+        enter(&window, &mut state).unwrap();
+        let before = LastCompact { pos: (10, 10), logical: (420.0, 640.0) };
+        state.last = Some(before);
+        window.fullscreen.set(true);
+        window.log.borrow_mut().clear();
+        leave(&window, &mut state, false).unwrap();
+        let calls = window.calls();
+        assert_eq!(calls.first().map(String::as_str), Some("set_fullscreen(false)"), "{:?}", calls);
+        assert!(!window.fullscreen.get());
+        assert!(window.maximized.get());
+        assert_eq!(state.last, Some(before));
+    }
+
+    #[test]
+    fn rw15_enter_with_an_unreadable_geometry_restores_what_it_changed_and_stores_no_prior() {
+        for getter in ["outer_position", "inner_size", "outer_size"] {
+            let mut window = Fake::new();
+            window.failing_get = Some(getter);
+            let mut state = State::default();
+            let result = enter(&window, &mut state);
+            assert!(matches!(result, Err(WindowError::Window { .. })), "{}: {:?}", getter, result);
+            assert_eq!(window.calls(), vec!["unmaximize", "maximize"], "{}", getter);
+            assert!(window.maximized.get(), "{}", getter);
+            assert!(state.prior.is_none(), "{}", getter);
+        }
+        let mut window = Fake::new();
+        window.fullscreen.set(true);
+        window.failing_get = Some("outer_position");
+        let mut state = State::default();
+        let result = enter(&window, &mut state);
+        assert!(matches!(&result, Err(WindowError::Window { detail }) if detail.contains("read the position")), "{:?}", result);
+        assert_eq!(window.calls(), vec!["set_fullscreen(false)", "unmaximize", "maximize", "set_fullscreen(true)"]);
+        assert!(window.fullscreen.get() && window.maximized.get());
+        assert!(state.prior.is_none());
+    }
+
+    #[test]
+    fn rw16_leave_restores_to_the_monitor_holding_the_prior_not_the_one_the_compact_window_is_on() {
+        let right = monitor(1920, 0, 1920, 1080, 1040, 1.0);
+        let mut window = Fake::new();
+        *window.monitors.borrow_mut() = vec![primary(), right];
+        let mut state = State::default();
+        enter(&window, &mut state).unwrap();
+        // The user dragged the compact window to the second monitor.
+        window.current = Some(right);
+        window.pos.set((2500, 100));
+        window.inner.set((420, 640));
+        window.log.borrow_mut().clear();
+        leave(&window, &mut state, false).unwrap();
+        assert_eq!(window.calls(), vec!["set_position(300,200)", "set_size(1200,700)", "maximize"]);
+        assert_eq!(state.last, Some(LastCompact { pos: (2500, 100), logical: (420.0, 640.0) }));
     }
 
     #[test]

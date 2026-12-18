@@ -4644,7 +4644,7 @@ export const languageEnglish = {
     settingsShellHkUndoRefused: "This has changed since, so nothing was undone",
     settingsShellHkUndoFailed: "Couldn't undo the shortcut change",
     quickChatShortcutTitle: "Global shortcut",
-    quickChatShortcutToggle: "Show RisuTanium from any app",
+    quickChatShortcutToggle: "Open quick chat from any app",
     quickChatShortcutHelp: "This device only. While on, other apps and the Studio editor can't use this combination.",
     quickChatShortcutAria: (chord: string) => `Global shortcut ${chord}, press Enter to change`,
     quickChatShortcutRecHint: "If nothing happens, another app may be using that combination",

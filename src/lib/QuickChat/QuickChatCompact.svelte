@@ -2,6 +2,7 @@
     import { X } from '@lucide/svelte'
     import { language } from 'src/lang'
     import { alertConfirm } from 'src/ts/alert'
+    import { COMPOSER_DRAFT_KIND, registerDraft, unregisterDraft } from 'src/ts/localDrafts'
     import { isImeComposing } from 'src/ts/ime/compositionGuard'
     import {
         restoreUtilitySelection,
@@ -12,6 +13,7 @@
     } from 'src/ts/process/utility/utilityConversation.svelte'
     import { findAssistant } from 'src/ts/process/utility/assistants/assistantModel'
     import { parseUtilityLine } from 'src/ts/process/utility/slashUtility'
+    import { v4 } from 'uuid'
     import Button from '../UI/GUI/Button.svelte'
     import AllowanceChip from '../Utility/AllowanceChip.svelte'
     import { utilityDraft } from '../Utility/utilityDraft.svelte'
@@ -48,6 +50,17 @@
     const canSend = $derived(
         !running && !utilityConversation.preparing && utilityConversation.readOnly === null && utilityDraft.text.trim() !== '',
     )
+
+    // Unsent text is a local draft while the input holds any, so a page that cannot save offers the drafts wording on its
+    // park prompt even when the full screen is not mounted to register it. Only the emptiness is tracked.
+    const draftKey = `quick-chat-input-${v4()}`
+    const hasDraft = $derived(utilityDraft.text !== '')
+    $effect(() => {
+        if (hasDraft) {
+            registerDraft(draftKey, COMPOSER_DRAFT_KIND)
+            return () => unregisterDraft(draftKey)
+        }
+    })
 
     // The layer opens ready to type: the composer takes focus once it exists.
     $effect(() => {
@@ -97,9 +110,10 @@
     }
 </script>
 
-<!-- Escape is handled by the controller's window listener, which is live exactly while this layer is shown. The layer sits above the screen chain (z-30 at most) and below the alert and task layers. -->
+<!-- Escape is handled by the controller's window listener, which is live exactly while this layer is shown. The layer takes the pattern layer z-index and follows the screen chain in the DOM, so it paints above the chain's sheets and dialogs at the same z-index; the alert and task layers come later in the DOM and stay above it. -->
 <div
-    class="fixed inset-0 z-40 flex flex-col bg-bgcolor text-textcolor outline-hidden"
+    class="fixed inset-0 flex flex-col bg-bgcolor text-textcolor outline-hidden"
+    style="z-index: var(--pattern-z-layer)"
     role="dialog"
     aria-modal="true"
     aria-label={language.quickChatCompactLabel}
@@ -111,7 +125,7 @@
         <h1 class="min-w-0 grow truncate text-lg font-bold" data-testid="quick-chat-compact-assistant">{assistantName}</h1>
         <AllowanceChip />
         <Button className="min-h-11" styled="outlined" onclick={onopenfull}>{language.quickChatOpenFull}</Button>
-        <button class="flex min-h-11 min-w-11 items-center justify-center text-textcolor2 hover:text-green-500 risu-focus-ring" aria-label={language.quickChatClose} data-testid="quick-chat-compact-close" onclick={onclose}>
+        <button class="flex min-h-11 min-w-11 items-center justify-center text-textcolor2 hover:text-textcolor risu-focus-ring" aria-label={language.quickChatClose} data-testid="quick-chat-compact-close" onclick={onclose}>
             <X />
         </button>
     </div>

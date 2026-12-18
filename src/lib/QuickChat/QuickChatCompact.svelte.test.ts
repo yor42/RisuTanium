@@ -41,6 +41,7 @@ import { resetConversationWriter } from 'src/ts/process/utility/conversations/co
 import { newUtilityConversation, setUtilityAssistant, setUtilityMode, utilityConversation, utilitySelection } from 'src/ts/process/utility/utilityConversation.svelte'
 import { heldUtilityPrompts } from 'src/ts/process/utility/utilityPromptHost'
 import { DBState } from 'src/ts/stores.svelte'
+import { hasLocalDrafts, resetLocalDraftsForTest } from 'src/ts/localDrafts'
 import UtilityScreen from '../Utility/UtilityScreen.svelte'
 import { utilityDraft } from '../Utility/utilityDraft.svelte'
 import QuickChatCompact from './QuickChatCompact.svelte'
@@ -111,6 +112,7 @@ beforeEach(async () => {
     setUtilityMode('hybrid')
     utilitySelection.presetId = 'p1'
     utilityDraft.text = ''
+    resetLocalDraftsForTest()
 })
 
 afterEach(async () => {
@@ -241,6 +243,29 @@ describe('the layer itself', () => {
         expect(parts).toEqual(new Set(QUICK_CHAT_COMPACT_PARTS))
     })
 
+    test('guard: the root takes the pattern layer z-index so chain sheets left open underneath do not cover it', () => {
+        const root = open()
+        const dialog = root.querySelector<HTMLElement>('[data-part="quick-chat-compact"]')!
+        expect(dialog.style.zIndex).toBe('var(--pattern-z-layer)')
+        expect(dialog.className).not.toMatch(/(^|\s)z-\d+(\s|$)/)
+    })
+
+    test('unsent text is a local draft while the layer holds any, and it is released when emptied or unmounted', async () => {
+        const target = document.createElement('div')
+        document.body.appendChild(target)
+        const instance = mount(QuickChatCompact, { target, props: { onclose, onopenfull } })
+        flushSync()
+        expect(hasLocalDrafts()).toBe(false)
+        type(target, 'unsent')
+        expect(hasLocalDrafts()).toBe(true)
+        type(target, '')
+        expect(hasLocalDrafts()).toBe(false)
+        type(target, 'again')
+        expect(hasLocalDrafts()).toBe(true)
+        await unmount(instance)
+        target.remove()
+        expect(hasLocalDrafts()).toBe(false)
+    })
     test('C7: the compact and the full composer share one draft, and the full composer still inserts a newline on Enter', () => {
         const compact = open()
         type(compact, 'carried over')

@@ -4504,7 +4504,7 @@ export const languageSpanish = {
     "settingsShellHkUndoRefused": "Esto cambió desde entonces, así que no se deshizo nada",
     "settingsShellHkUndoFailed": "No se pudo deshacer el cambio de atajo",
     "quickChatShortcutTitle": "Atajo global",
-    "quickChatShortcutToggle": "Mostrar RisuTanium desde cualquier app",
+    "quickChatShortcutToggle": "Abrir chat rápido desde cualquier app",
     "quickChatShortcutHelp": "Solo en este dispositivo. Mientras esté activado, otras apps y el editor de Estudio no podrán usar esta combinación.",
     "quickChatShortcutAria": (chord: string) => `Atajo global ${chord}, pulsa Intro para cambiarlo`,
     "quickChatShortcutRecHint": "Si no ocurre nada, es posible que otra app esté usando esa combinación",

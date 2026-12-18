@@ -4545,7 +4545,7 @@ export const languageChineseTraditional = {
     "settingsShellHkUndoRefused": "此項目之後已變更，因此未復原",
     "settingsShellHkUndoFailed": "無法復原快速鍵變更",
     "quickChatShortcutTitle": "全域快速鍵",
-    "quickChatShortcutToggle": "在任何應用程式中顯示 RisuTanium",
+    "quickChatShortcutToggle": "在任何應用程式中開啟快速聊天",
     "quickChatShortcutHelp": "僅限此裝置。開啟後，其他應用程式和工作室編輯器將無法使用此組合鍵。",
     "quickChatShortcutAria": (chord: string) => `全域快速鍵 ${chord}，按 Enter 變更`,
     "quickChatShortcutRecHint": "若沒有反應，可能是其他應用程式正在使用該組合鍵",

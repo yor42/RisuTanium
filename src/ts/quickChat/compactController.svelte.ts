@@ -46,6 +46,8 @@ export interface CompactController {
     onPress(): Promise<void>
     /** Restores the window, minimizes it and removes the layer. */
     dismiss(): Promise<void>
+    /** Restores the window without minimizing it and removes the layer, so what the page shows next stays visible. */
+    restore(): Promise<void>
     /** Restores the window without minimizing and shows the full Hybrid screen. */
     openFull(): Promise<void>
     /** The one exit the hand-off of a later stage calls: 'full' opens the full chat, 'minimize' dismisses. */
@@ -126,6 +128,14 @@ export function createCompactController(deps: CompactDeps): CompactController {
         await leaveNative(true)
     }
 
+    async function restore(): Promise<void> {
+        if (!view.shown) {
+            return
+        }
+        hide()
+        await leaveNative(false)
+    }
+
     async function openFull(): Promise<void> {
         if (!view.shown) {
             return
@@ -180,7 +190,7 @@ export function createCompactController(deps: CompactDeps): CompactController {
         return kind === 'full' ? openFull() : dismiss()
     }
 
-    return { view, start, onPress, dismiss, openFull, leaveCompact, focusComposer }
+    return { view, start, onPress, dismiss, restore, openFull, leaveCompact, focusComposer }
 }
 
 export const quickChatCompact = createCompactController({

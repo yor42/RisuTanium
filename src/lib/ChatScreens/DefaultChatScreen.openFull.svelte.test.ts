@@ -3,8 +3,9 @@
 /**
  * `openFullChat` (the Quick Chat compact view's "open full chat") must land on the Utility screen even when the Playground
  * menu was open: `DefaultChatScreen.svelte` shows the Playground page whenever the playground store is non-zero, so
- * `openFullChat` resets it. Reproducer for row C10: with the playground store at 2 and no character selected, the call
- * leads `DefaultChatScreen` to render the Utility screen, not the Playground page.
+ * `openFullChat` resets it. NEW RULE row C10 (designed, not demonstrated against the pre-change base; a scratch mutant that
+ * removes the reset proves it): with the playground store at 2 and no character selected, the call leads
+ * `DefaultChatScreen` to render the Utility screen, not the Playground page.
  *
  * REAL: `DefaultChatScreen.svelte`, `hybridEntry.ts`, the Utility gate, the page-mode store and the grid and Studio flags.
  * MOCKED: everything `DefaultChatScreen` imports, as in `DefaultChatScreen.themeGate.svelte.test.ts`; the Home shell,

@@ -4504,7 +4504,7 @@ export const languageGerman = {
     "settingsShellHkUndoRefused": "Das hat sich seitdem geändert, daher wurde nichts rückgängig gemacht",
     "settingsShellHkUndoFailed": "Änderung des Tastenkürzels konnte nicht rückgängig gemacht werden",
     "quickChatShortcutTitle": "Globales Tastenkürzel",
-    "quickChatShortcutToggle": "RisuTanium aus jeder App anzeigen",
+    "quickChatShortcutToggle": "Schnellchat aus jeder App öffnen",
     "quickChatShortcutHelp": "Nur für dieses Gerät. Solange es aktiv ist, können andere Apps und der Studio-Editor diese Kombination nicht verwenden.",
     "quickChatShortcutAria": (chord: string) => `Globales Tastenkürzel ${chord}, zum Ändern Eingabetaste drücken`,
     "quickChatShortcutRecHint": "Wenn nichts passiert, verwendet möglicherweise eine andere App diese Kombination",

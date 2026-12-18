@@ -4498,7 +4498,7 @@ export const languageVietnamese = {
     "settingsShellHkUndoRefused": "Mục này đã thay đổi kể từ đó, nên không có gì được hoàn tác",
     "settingsShellHkUndoFailed": "Không thể hoàn tác thay đổi phím tắt",
     "quickChatShortcutTitle": "Phím tắt toàn cục",
-    "quickChatShortcutToggle": "Hiện RisuTanium từ mọi ứng dụng",
+    "quickChatShortcutToggle": "Mở trò chuyện nhanh từ mọi ứng dụng",
     "quickChatShortcutHelp": "Chỉ áp dụng cho thiết bị này. Khi bật, các ứng dụng khác và trình chỉnh sửa Studio không thể dùng tổ hợp phím này.",
     "quickChatShortcutAria": (chord: string) => `Phím tắt toàn cục ${chord}, nhấn Enter để thay đổi`,
     "quickChatShortcutRecHint": "Nếu không có phản hồi, có thể ứng dụng khác đang dùng tổ hợp phím đó",

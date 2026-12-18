@@ -4498,7 +4498,7 @@ export const languageChinese = {
     "settingsShellHkUndoRefused": "此内容之后已有更改，因此未撤销",
     "settingsShellHkUndoFailed": "无法撤销快捷键更改",
     "quickChatShortcutTitle": "全局快捷键",
-    "quickChatShortcutToggle": "在任意应用中显示 RisuTanium",
+    "quickChatShortcutToggle": "在任意应用中打开快速聊天",
     "quickChatShortcutHelp": "仅限此设备。开启后，其他应用和工作室编辑器将无法使用此组合键。",
     "quickChatShortcutAria": (chord: string) => `全局快捷键 ${chord}，按 Enter 更改`,
     "quickChatShortcutRecHint": "如果没有反应，可能是其他应用正在使用该组合键",

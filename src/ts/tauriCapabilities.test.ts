@@ -259,6 +259,7 @@ describe('capability files', () => {
         const shortcut = readFileSync(resolve(process.cwd(), 'src-tauri', 'src', 'quick_chat_shortcut.rs'), 'utf8')
         expect(/QUICK_CHAT_EVENT: &str = "([^"]*)"/.exec(shortcut)?.[1]).toBe(QUICK_CHAT_EVENT)
     })
+
     test('guard: tauri.conf.json sets neither requireLiteralLeadingDot nor appDirectoriesOverride at any key path', () => {
         const found: string[] = []
         const walk = (value: unknown, path: string) => {

@@ -4499,7 +4499,7 @@ export const languageKorean = {
     "settingsShellHkUndoRefused": "그 사이 변경되어 되돌리지 않았어요",
     "settingsShellHkUndoFailed": "단축키 변경을 되돌리지 못했어요",
     "quickChatShortcutTitle": "전역 단축키",
-    "quickChatShortcutToggle": "어느 앱에서나 RisuTanium 표시",
+    "quickChatShortcutToggle": "어느 앱에서나 빠른 채팅 열기",
     "quickChatShortcutHelp": "이 기기에만 적용돼요. 켜져 있는 동안 다른 앱과 스튜디오 에디터에서는 이 조합을 사용할 수 없어요.",
     "quickChatShortcutAria": (chord: string) => `전역 단축키 ${chord}, Enter를 눌러 변경`,
     "quickChatShortcutRecHint": "아무 반응이 없으면 다른 앱에서 해당 조합을 사용 중일 수 있어요",

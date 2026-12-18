@@ -4637,7 +4637,7 @@ export const languageJapanese = {
     settingsShellHkUndoRefused: "その後に変更があったため、元に戻しませんでした",
     settingsShellHkUndoFailed: "ショートカットの変更を元に戻せませんでした",
     quickChatShortcutTitle: "グローバルショートカット",
-    quickChatShortcutToggle: "どのアプリからでもRisuTaniumを表示",
+    quickChatShortcutToggle: "どのアプリからでもクイックチャットを開く",
     quickChatShortcutHelp: "このデバイスのみ。オンの間は、他のアプリやStudioエディターでこの組み合わせを使用できません。",
     quickChatShortcutAria: (chord: string) => `グローバルショートカット ${chord}、Enterキーで変更`,
     quickChatShortcutRecHint: "反応しない場合は、他のアプリがその組み合わせを使用している可能性があります",
