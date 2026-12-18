@@ -869,6 +869,11 @@ export function requestSaveNow(): void {
     requestSaveNowImpl?.()
 }
 
+/** True once `saveDb()` has installed the loop's real scheduler; false in a read-only page and before the loop starts. */
+export function hasLiveSaveLoop(): boolean {
+    return requestSaveNowImpl !== null
+}
+
 /** A hide or Back asked the store2 idle net to verdict every resident at its next turn; the loop takes it once. */
 let netSweepPending = false
 

@@ -1,0 +1,959 @@
+//! The desktop shell core: the close decision, the Quit and close save handshake, the optional tray icon and the
+//! device-local preference file that chooses between closing to the tray and exiting.
+//!
+//! Every close of the main window is prevented. A close either hides the window (close-to-tray with a tray icon
+//! present) or starts Quit, which hides the window, asks the page to finish its store2 save and exits when the page
+//! confirms or the watchdog bound expires. While Quit runs, closes, reveals and second launches are swallowed, because
+//! an allowed close would destroy the last window and the runtime would exit in the middle of a commit.
+//!
+//! The decisions and the state machine are plain code over an injected `Effects`; everything that names a Tauri
+//! window, tray or menu type lives in `imp`, which is built on desktop targets only. The commands exist on every
+//! target and answer `unavailable` off desktop.
+// Off desktop only the commands are reachable; the decisions and the state machine are built but unused there.
+#![cfg_attr(not(desktop), allow(dead_code))]
+
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
+
+use serde::Serialize;
+use tauri::{AppHandle, Runtime};
+
+use crate::durable_write::{write_durable_with, FileOps, RealOps};
+
+/// The unit event Rust sends to the page when Quit needs the page's save finished first. The page's
+/// `DESKTOP_QUIT_EVENT` spells the same name.
+#[cfg_attr(not(desktop), allow(dead_code))]
+pub(crate) const QUIT_REQUESTED_EVENT: &str = "desktop-quit-requested";
+
+/// How long Quit waits for the page to confirm before it exits anyway. A page that is frozen, reloading or still
+/// committing at the bound loses what the unfinished commit carried; the store2 crash safety keeps the stored data
+/// consistent.
+#[cfg_attr(not(desktop), allow(dead_code))]
+pub(crate) const QUIT_FLUSH_BOUND: Duration = Duration::from_secs(10);
+
+pub(crate) const PREFS_FILE_NAME: &str = ".desktop-shell.json";
+const PREFS_TEMP_PREFIX: &str = ".desktop-shell-";
+const PREFS_VERSION: u64 = 1;
+
+pub(crate) const MENU_QUIT: &str = "quit";
+pub(crate) const MENU_OPEN: &str = "open";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ClosePref {
+    Exit,
+    Tray,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CloseAction {
+    Hide,
+    Quit,
+    Ignore,
+}
+
+/// What a close of the main window does. The caller prevents the close in every case. Hide needs a tray icon to
+/// bring the window back from, so a tray that failed to build leaves the exit path.
+pub(crate) fn close_action(pref: ClosePref, tray_present: bool, quitting: bool) -> CloseAction {
+    if quitting {
+        CloseAction::Ignore
+    } else if pref == ClosePref::Tray && tray_present {
+        CloseAction::Hide
+    } else {
+        CloseAction::Quit
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ExitPolicy {
+    Allow,
+}
+
+/// What the run handler does with an exit request. Every request is allowed: `None` follows a programmatic destroy
+/// (which the app never does), `Some(0)` is Quit and the watchdog, and the restart code is not preventable.
+#[cfg_attr(not(desktop), allow(dead_code))]
+pub(crate) fn exit_policy(_code: Option<i32>) -> ExitPolicy {
+    ExitPolicy::Allow
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SecondLaunch {
+    QueueAndReveal,
+    Drop,
+}
+
+/// What the single-instance callback does with a second launch. While quitting its inputs are not queued, granted or
+/// announced and the window is not revealed: the process is about to exit.
+#[cfg_attr(not(desktop), allow(dead_code))]
+pub(crate) fn on_second_launch(quitting: bool) -> SecondLaunch {
+    if quitting {
+        SecondLaunch::Drop
+    } else {
+        SecondLaunch::QueueAndReveal
+    }
+}
+
+/// The tray menu's item ids, fixed in Rust. Open exists only where tray clicks raise no events (Linux).
+#[cfg_attr(not(desktop), allow(dead_code))]
+pub(crate) fn menu_ids(linux: bool) -> Vec<&'static str> {
+    if linux {
+        vec![MENU_OPEN, MENU_QUIT]
+    } else {
+        vec![MENU_QUIT]
+    }
+}
+
+#[cfg_attr(not(desktop), allow(dead_code))]
+pub(crate) fn menu_label(id: &str) -> &'static str {
+    match id {
+        MENU_OPEN => "Open",
+        _ => "Quit",
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MenuAction {
+    Open,
+    Quit,
+}
+
+/// The action of a menu item id; an id this build did not create does nothing.
+#[cfg_attr(not(desktop), allow(dead_code))]
+pub(crate) fn menu_action(id: &str) -> Option<MenuAction> {
+    match id {
+        MENU_OPEN => Some(MenuAction::Open),
+        MENU_QUIT => Some(MenuAction::Quit),
+        _ => None,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The preference file
+// ---------------------------------------------------------------------------
+
+/// The preference in a file's bytes. A file that is not JSON, holds the wrong types or carries another version reads
+/// as the default (exit); reading never writes.
+pub(crate) fn parse_prefs(bytes: &[u8]) -> ClosePref {
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(bytes) else {
+        return ClosePref::Exit;
+    };
+    if value.get("version").and_then(serde_json::Value::as_u64) != Some(PREFS_VERSION) {
+        return ClosePref::Exit;
+    }
+    match value.get("closeToTray").and_then(serde_json::Value::as_bool) {
+        Some(true) => ClosePref::Tray,
+        _ => ClosePref::Exit,
+    }
+}
+
+/// An absent or unreadable file is the default; nothing is written.
+pub(crate) fn read_prefs(path: &Path) -> ClosePref {
+    match std::fs::read(path) {
+        Ok(bytes) => parse_prefs(&bytes),
+        Err(_) => ClosePref::Exit,
+    }
+}
+
+/// Writes the preference durably. A missing parent directory is created by the write.
+pub(crate) fn write_prefs<O: FileOps>(ops: &O, path: &Path, pref: ClosePref) -> Result<(), String> {
+    let bytes = serde_json::json!({ "version": PREFS_VERSION, "closeToTray": pref == ClosePref::Tray }).to_string();
+    write_durable_with(ops, path, bytes.as_bytes()).map(|_| ())
+}
+
+/// The real file system with a temp name of its own: `.desktop-shell-` plus 16 lowercase hex digits plus `.tmp`. The
+/// default `risu-write-` name would sit inside the page's fs scope on macOS and Linux; a dot name does not, and the
+/// capability deny entries cover the rest.
+pub(crate) struct ShellOps;
+
+impl FileOps for ShellOps {
+    fn create_synced(&self, temp: &Path, bytes: &[u8]) -> io::Result<()> {
+        RealOps.create_synced(temp, bytes)
+    }
+    fn create_empty(&self, temp: &Path) -> io::Result<()> {
+        RealOps.create_empty(temp)
+    }
+    fn append(&self, temp: &Path, offset: u64, bytes: &[u8]) -> io::Result<()> {
+        RealOps.append(temp, offset, bytes)
+    }
+    fn sync_file(&self, path: &Path) -> io::Result<()> {
+        RealOps.sync_file(path)
+    }
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        RealOps.rename(from, to)
+    }
+    fn sync_dir(&self, dir: &Path) -> io::Result<()> {
+        RealOps.sync_dir(dir)
+    }
+    fn remove(&self, path: &Path) -> io::Result<()> {
+        RealOps.remove(path)
+    }
+    fn sleep_ms(&self, ms: u64) {
+        RealOps.sleep_ms(ms)
+    }
+    fn temp_name(&self) -> String {
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        format!("{}{}.tmp", PREFS_TEMP_PREFIX, &id[..16])
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The state machine
+// ---------------------------------------------------------------------------
+
+/// The shell's state. `quitting` is set once and never cleared: Quit ends in an exit.
+pub(crate) struct Shell {
+    pref: ClosePref,
+    tray_present: bool,
+    page_ready: bool,
+    quitting: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum QuitStep {
+    /// Already quitting: nothing happens a second time.
+    Ignore,
+    /// No ready document to wait for.
+    ExitNow,
+    /// Ask the page to finish its save and wait for its confirm or the watchdog.
+    AskPage,
+}
+
+impl Shell {
+    pub(crate) fn new(pref: ClosePref) -> Shell {
+        Shell { pref, tray_present: false, page_ready: false, quitting: false }
+    }
+
+    fn begin_quit(&mut self) -> QuitStep {
+        if self.quitting {
+            return QuitStep::Ignore;
+        }
+        self.quitting = true;
+        if self.page_ready {
+            QuitStep::AskPage
+        } else {
+            QuitStep::ExitNow
+        }
+    }
+
+    /// Ignored while quitting: the page that reports ready then is one that reloaded, and the watchdog handles it.
+    fn page_ready(&mut self) {
+        if !self.quitting {
+            self.page_ready = true;
+        }
+    }
+
+    /// A document commit starts a new page: it is not ready until its own boot reports.
+    fn page_started(&mut self) {
+        self.page_ready = false;
+    }
+}
+
+/// The shell state and the lock that serializes preference changes.
+pub(crate) struct DesktopShell {
+    state: Mutex<Shell>,
+    apply: Mutex<()>,
+}
+
+impl DesktopShell {
+    pub(crate) fn new() -> DesktopShell {
+        DesktopShell { state: Mutex::new(Shell::new(ClosePref::Exit)), apply: Mutex::new(()) }
+    }
+}
+
+fn lock(state: &Mutex<Shell>) -> MutexGuard<'_, Shell> {
+    state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// What the machine does to the outside world. Effects run after the state lock is released, so a thread that
+/// dispatches to the main thread cannot deadlock against the close handler.
+pub(crate) trait Effects {
+    fn hide(&self);
+    fn reveal(&self);
+    fn emit_quit_requested(&self);
+    fn arm_watchdog(&self);
+    fn exit(&self);
+}
+
+/// Quit: hide the window, then exit at once without a ready page, otherwise ask the page and arm the watchdog.
+pub(crate) fn request_quit<E: Effects>(state: &Mutex<Shell>, fx: &E) {
+    let step = lock(state).begin_quit();
+    match step {
+        QuitStep::Ignore => {}
+        QuitStep::ExitNow => {
+            fx.hide();
+            fx.exit();
+        }
+        QuitStep::AskPage => {
+            fx.hide();
+            fx.emit_quit_requested();
+            fx.arm_watchdog();
+        }
+    }
+}
+
+/// The page's confirm exits only while Quit is running; at any other time the page has no way to end the process.
+pub(crate) fn confirm_quit<E: Effects>(state: &Mutex<Shell>, fx: &E) {
+    let quitting = lock(state).quitting;
+    if quitting {
+        fx.exit();
+    }
+}
+
+pub(crate) fn watchdog_expired<E: Effects>(state: &Mutex<Shell>, fx: &E) {
+    confirm_quit(state, fx);
+}
+
+/// A reveal (tray click, Open, Reopen) does nothing while quitting.
+pub(crate) fn reveal_unless_quitting<E: Effects>(state: &Mutex<Shell>, fx: &E) {
+    let quitting = lock(state).quitting;
+    if !quitting {
+        fx.reveal();
+    }
+}
+
+/// The close decision of the main window, run after the close was prevented.
+pub(crate) fn handle_close<E: Effects>(state: &Mutex<Shell>, fx: &E) {
+    let action = {
+        let shell = lock(state);
+        close_action(shell.pref, shell.tray_present, shell.quitting)
+    };
+    match action {
+        CloseAction::Hide => fx.hide(),
+        CloseAction::Quit => request_quit(state, fx),
+        CloseAction::Ignore => {}
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Commands
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PrefsView {
+    close_to_tray: bool,
+    tray_present: bool,
+}
+
+#[cfg_attr(not(desktop), allow(dead_code))]
+fn view_of(shell: &Shell) -> PrefsView {
+    PrefsView { close_to_tray: shell.pref == ClosePref::Tray, tray_present: shell.tray_present }
+}
+
+#[cfg_attr(not(desktop), allow(dead_code))]
+const UNAVAILABLE: &str = "unavailable";
+
+/// The stored choice and whether the tray icon exists now.
+#[tauri::command(async)]
+pub(crate) fn desktop_shell_get_prefs<R: Runtime>(app: AppHandle<R>) -> Result<PrefsView, String> {
+    #[cfg(desktop)]
+    {
+        imp::get_prefs(&app)
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = app;
+        Err(UNAVAILABLE.to_string())
+    }
+}
+
+/// Writes the choice durably, then builds or removes the tray icon. A tray that cannot be built leaves
+/// `trayPresent` false and the choice stored.
+#[tauri::command(async)]
+pub(crate) fn desktop_shell_set_prefs<R: Runtime>(app: AppHandle<R>, close_to_tray: bool) -> Result<PrefsView, String> {
+    #[cfg(desktop)]
+    {
+        imp::set_prefs(&app, close_to_tray)
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = (app, close_to_tray);
+        Err(UNAVAILABLE.to_string())
+    }
+}
+
+/// The page's boot has registered its quit listener. Ignored while quitting.
+#[tauri::command]
+pub(crate) fn desktop_shell_page_ready<R: Runtime>(app: AppHandle<R>) {
+    #[cfg(desktop)]
+    imp::page_ready(&app);
+    #[cfg(not(desktop))]
+    let _ = app;
+}
+
+/// The page finished its save. It exits the process only while Rust has already set `quitting`, and the page holds
+/// no exit permission of its own.
+#[tauri::command]
+pub(crate) fn desktop_quit_confirm<R: Runtime>(app: AppHandle<R>) {
+    #[cfg(desktop)]
+    imp::quit_confirm(&app);
+    #[cfg(not(desktop))]
+    let _ = app;
+}
+
+/// Measurement builds only: drives the handlers without native input. `close` runs the decision a close request
+/// runs, `quit` is the tray's Quit and `state` reports the machine.
+#[cfg(feature = "measure")]
+#[tauri::command]
+pub(crate) fn measure_desktop_shell<R: Runtime>(app: AppHandle<R>, action: String) -> Result<serde_json::Value, String> {
+    #[cfg(desktop)]
+    {
+        imp::measure(&app, &action)
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = (app, action);
+        Err(UNAVAILABLE.to_string())
+    }
+}
+
+/// True while Quit runs; false when the shell is not managed.
+#[cfg_attr(not(desktop), allow(dead_code))]
+pub(crate) fn is_quitting<R: Runtime>(app: &AppHandle<R>) -> bool {
+    use tauri::Manager;
+    app.try_state::<DesktopShell>().map_or(false, |shell| lock(&shell.state).quitting)
+}
+
+/// The path of the preference file under the app's local data directory.
+#[cfg_attr(not(desktop), allow(dead_code))]
+fn prefs_path<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
+    use tauri::Manager;
+    app.path().app_local_data_dir().map(|dir| dir.join(PREFS_FILE_NAME)).map_err(|e| e.to_string())
+}
+
+#[cfg(desktop)]
+pub(crate) use imp::{on_page_load, on_window_event, setup};
+#[cfg(target_os = "macos")]
+pub(crate) use imp::reveal_main;
+
+#[cfg(desktop)]
+mod imp {
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+    use std::sync::mpsc;
+
+    use tauri::menu::{Menu, MenuItem};
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+    use tauri::webview::{PageLoadEvent, PageLoadPayload};
+    use tauri::{AppHandle, Emitter, Manager, Runtime, Webview, Window, WindowEvent};
+
+    use super::*;
+
+    const TRAY_ID: &str = "risu-desktop-shell";
+    const TRAY_TOOLTIP: &str = "RisuTanium";
+    const TRAY_BUILD_WAIT: Duration = Duration::from_secs(5);
+
+    pub(super) struct AppEffects<R: Runtime>(pub(super) AppHandle<R>);
+
+    impl<R: Runtime> Effects for AppEffects<R> {
+        fn hide(&self) {
+            if let Some(window) = self.0.get_webview_window("main") {
+                if let Err(error) = window.hide() {
+                    eprintln!("the main window was not hidden: {}", error);
+                }
+            }
+        }
+
+        fn reveal(&self) {
+            crate::quick_chat_shortcut::reveal_main_window(&self.0);
+        }
+
+        fn emit_quit_requested(&self) {
+            if let Err(error) = self.0.emit(QUIT_REQUESTED_EVENT, ()) {
+                eprintln!("the quit request was not sent to the page: {}", error);
+            }
+        }
+
+        fn arm_watchdog(&self) {
+            let app = self.0.clone();
+            let spawned = std::thread::Builder::new().name("risu-quit-watchdog".into()).spawn(move || {
+                std::thread::sleep(QUIT_FLUSH_BOUND);
+                if let Some(shell) = app.try_state::<DesktopShell>() {
+                    watchdog_expired(&shell.state, &AppEffects(app.clone()));
+                }
+            });
+            // Without a watchdog a frozen page would keep a hidden process alive for good.
+            if spawned.is_err() {
+                self.exit();
+            }
+        }
+
+        fn exit(&self) {
+            self.0.exit(0);
+        }
+    }
+
+    fn with_shell<R: Runtime, T>(app: &AppHandle<R>, f: impl FnOnce(&DesktopShell) -> T) -> Option<T> {
+        app.try_state::<DesktopShell>().map(|shell| f(&shell))
+    }
+
+    /// The close handler of the main window: every close is prevented, then decided.
+    pub(crate) fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
+        if window.label() != "main" {
+            return;
+        }
+        if let WindowEvent::CloseRequested { api, .. } = event {
+            api.prevent_close();
+            let app = window.app_handle();
+            with_shell(app, |shell| handle_close(&shell.state, &AppEffects(app.clone())));
+        }
+    }
+
+    /// A document commit of the main window clears the ready flag.
+    pub(crate) fn on_page_load<R: Runtime>(webview: &Webview<R>, payload: &PageLoadPayload<'_>) {
+        if webview.label() == "main" && payload.event() == PageLoadEvent::Started {
+            with_shell(webview.app_handle(), |shell| lock(&shell.state).page_started());
+        }
+    }
+
+    /// Reopen and tray clicks: reveal unless quitting.
+    pub(crate) fn reveal_main<R: Runtime>(app: &AppHandle<R>) {
+        with_shell(app, |shell| reveal_unless_quitting(&shell.state, &AppEffects(app.clone())));
+    }
+
+    /// Reads the preference, registers the one menu handler and builds the tray when the choice is Tray. The build
+    /// is not awaited: setup already runs on the thread the build needs.
+    pub(crate) fn setup<R: Runtime>(app: &AppHandle<R>) {
+        let pref = match prefs_path(app) {
+            Ok(path) => read_prefs(&path),
+            Err(_) => ClosePref::Exit,
+        };
+        with_shell(app, |shell| lock(&shell.state).pref = pref);
+        // Once, here: a tray build's own `on_menu_event` is appended to the manager's list on every build and never
+        // removed, so a toggled tray would run one click several times.
+        app.on_menu_event(|app, event| match menu_action(event.id().as_ref()) {
+            Some(MenuAction::Quit) => {
+                with_shell(app, |shell| request_quit(&shell.state, &AppEffects(app.clone())));
+            }
+            Some(MenuAction::Open) => reveal_main(app),
+            None => {}
+        });
+        if pref == ClosePref::Tray {
+            if let Err(error) = dispatch_tray(app, true, false) {
+                eprintln!("the tray icon was not built: {}", error);
+            }
+        }
+    }
+
+    fn build_tray_on_main<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+        if app.tray_by_id(TRAY_ID).is_some() {
+            return Ok(());
+        }
+        let menu = Menu::new(app).map_err(|e| e.to_string())?;
+        for id in menu_ids(cfg!(target_os = "linux")) {
+            let item = MenuItem::with_id(app, id, menu_label(id), true, None::<&str>).map_err(|e| e.to_string())?;
+            menu.append(&item).map_err(|e| e.to_string())?;
+        }
+        let mut builder = TrayIconBuilder::with_id(TRAY_ID)
+            .menu(&menu)
+            .tooltip(TRAY_TOOLTIP)
+            .show_menu_on_left_click(false)
+            .on_tray_icon_event(|tray, event| {
+                if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                    reveal_main(tray.app_handle());
+                }
+            });
+        if let Some(icon) = app.default_window_icon() {
+            builder = builder.icon(icon.clone());
+        }
+        builder.build(app).map(|_| ()).map_err(|e| e.to_string())
+    }
+
+    /// Builds or removes the tray on the main thread inside `catch_unwind`: the Linux appindicator panics
+    /// when no host exists, and a panic unwinding through the GTK loop aborts the process. `tray_present`
+    /// follows the outcome. With `wait` the caller blocks for the result and must not be the main thread.
+    fn dispatch_tray<R: Runtime>(app: &AppHandle<R>, build: bool, wait: bool) -> Result<(), String> {
+        let (sender, receiver) = mpsc::channel();
+        let handle = app.clone();
+        app.run_on_main_thread(move || {
+            let outcome = catch_unwind(AssertUnwindSafe(|| {
+                if build {
+                    build_tray_on_main(&handle)
+                } else {
+                    drop(handle.remove_tray_by_id(TRAY_ID));
+                    Ok(())
+                }
+            }))
+            .unwrap_or_else(|_| Err("the tray build panicked".to_string()));
+            let present = build && outcome.is_ok();
+            with_shell(&handle, |shell| lock(&shell.state).tray_present = present);
+            let _ = sender.send(outcome);
+        })
+        .map_err(|e| e.to_string())?;
+        if !wait {
+            return Ok(());
+        }
+        receiver.recv_timeout(TRAY_BUILD_WAIT).map_err(|e| e.to_string())?
+    }
+
+    pub(super) fn get_prefs<R: Runtime>(app: &AppHandle<R>) -> Result<PrefsView, String> {
+        with_shell(app, |shell| view_of(&lock(&shell.state))).ok_or_else(|| UNAVAILABLE.to_string())
+    }
+
+    pub(super) fn set_prefs<R: Runtime>(app: &AppHandle<R>, close_to_tray: bool) -> Result<PrefsView, String> {
+        let shell = app.try_state::<DesktopShell>().ok_or_else(|| UNAVAILABLE.to_string())?;
+        let _serial = shell.apply.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let pref = if close_to_tray { ClosePref::Tray } else { ClosePref::Exit };
+        // The file first: a failed write leaves the choice and the tray as they were.
+        write_prefs(&ShellOps, &prefs_path(app)?, pref)?;
+        lock(&shell.state).pref = pref;
+        if let Err(error) = dispatch_tray(app, close_to_tray, true) {
+            eprintln!("the tray icon was not {}: {}", if close_to_tray { "built" } else { "removed" }, error);
+            if close_to_tray {
+                lock(&shell.state).tray_present = false;
+            }
+        }
+        let view = view_of(&lock(&shell.state));
+        Ok(view)
+    }
+
+    pub(super) fn page_ready<R: Runtime>(app: &AppHandle<R>) {
+        with_shell(app, |shell| lock(&shell.state).page_ready());
+    }
+
+    pub(super) fn quit_confirm<R: Runtime>(app: &AppHandle<R>) {
+        with_shell(app, |shell| confirm_quit(&shell.state, &AppEffects(app.clone())));
+    }
+
+    #[cfg(feature = "measure")]
+    pub(super) fn measure<R: Runtime>(app: &AppHandle<R>, action: &str) -> Result<serde_json::Value, String> {
+        let shell = app.try_state::<DesktopShell>().ok_or_else(|| UNAVAILABLE.to_string())?;
+        match action {
+            "close" => handle_close(&shell.state, &AppEffects(app.clone())),
+            "quit" => request_quit(&shell.state, &AppEffects(app.clone())),
+            "state" => {}
+            other => return Err(format!("unknown action {}", other)),
+        }
+        let state = lock(&shell.state);
+        Ok(serde_json::json!({
+            "quitting": state.quitting,
+            "pageReady": state.page_ready,
+            "trayPresent": state.tray_present,
+            "closeToTray": state.pref == ClosePref::Tray,
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use super::*;
+
+    // T-R1: every row of the close decision.
+    #[test]
+    fn close_action_table() {
+        use CloseAction::*;
+        use ClosePref::*;
+        let rows = [
+            (Exit, false, false, Quit),
+            (Exit, true, false, Quit),
+            (Tray, false, false, Quit),
+            (Tray, true, false, Hide),
+            (Exit, false, true, Ignore),
+            (Exit, true, true, Ignore),
+            (Tray, false, true, Ignore),
+            (Tray, true, true, Ignore),
+        ];
+        for (pref, tray, quitting, expected) in rows {
+            assert_eq!(close_action(pref, tray, quitting), expected, "{:?} tray={} quitting={}", pref, tray, quitting);
+        }
+    }
+
+    // T-R1b: no exit request is prevented. The match is exhaustive, so a new variant must be handled here.
+    #[test]
+    fn every_exit_request_is_allowed() {
+        for code in [None, Some(0), Some(tauri::RESTART_EXIT_CODE), Some(1)] {
+            match exit_policy(code) {
+                ExitPolicy::Allow => {}
+            }
+        }
+    }
+
+    // T-R2
+    struct ScratchDir(PathBuf);
+
+    impl ScratchDir {
+        fn new(name: &str) -> ScratchDir {
+            ScratchDir(std::env::temp_dir().join(format!("risu-desktop-shell-{}-{}", name, uuid::Uuid::new_v4().simple())))
+        }
+    }
+
+    impl Drop for ScratchDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn prefs_read_as_defaults_unless_exactly_valid() {
+        let cases: [(&str, &[u8], ClosePref); 11] = [
+            ("tray", br#"{"version":1,"closeToTray":true}"#, ClosePref::Tray),
+            ("exit", br#"{"version":1,"closeToTray":false}"#, ClosePref::Exit),
+            ("not json", b"closeToTray", ClosePref::Exit),
+            ("empty", b"", ClosePref::Exit),
+            ("string flag", br#"{"version":1,"closeToTray":"true"}"#, ClosePref::Exit),
+            ("number flag", br#"{"version":1,"closeToTray":1}"#, ClosePref::Exit),
+            ("newer version", br#"{"version":2,"closeToTray":true}"#, ClosePref::Exit),
+            ("no version", br#"{"closeToTray":true}"#, ClosePref::Exit),
+            ("string version", br#"{"version":"1","closeToTray":true}"#, ClosePref::Exit),
+            ("no flag", br#"{"version":1}"#, ClosePref::Exit),
+            ("not an object", b"[true]", ClosePref::Exit),
+        ];
+        for (name, bytes, expected) in cases {
+            assert_eq!(parse_prefs(bytes), expected, "{}", name);
+        }
+    }
+
+    #[test]
+    fn reading_never_writes_and_absent_is_the_default() {
+        let dir = ScratchDir::new("read");
+        std::fs::create_dir_all(&dir.0).unwrap();
+        let path = dir.0.join(PREFS_FILE_NAME);
+        assert_eq!(read_prefs(&path), ClosePref::Exit);
+        assert!(!path.exists(), "an absent file stays absent");
+        std::fs::write(&path, b"garbage").unwrap();
+        assert_eq!(read_prefs(&path), ClosePref::Exit);
+        assert_eq!(std::fs::read(&path).unwrap(), b"garbage", "an unreadable file is not rewritten");
+        let names: Vec<_> = std::fs::read_dir(&dir.0).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(names.len(), 1);
+    }
+
+    /// Records the temp file names the write creates and delegates to the real file system.
+    struct Recording {
+        temps: RefCell<Vec<String>>,
+    }
+
+    impl FileOps for Recording {
+        fn create_synced(&self, temp: &Path, bytes: &[u8]) -> io::Result<()> {
+            self.temps.borrow_mut().push(temp.file_name().unwrap().to_string_lossy().into_owned());
+            ShellOps.create_synced(temp, bytes)
+        }
+        fn create_empty(&self, temp: &Path) -> io::Result<()> {
+            ShellOps.create_empty(temp)
+        }
+        fn append(&self, temp: &Path, offset: u64, bytes: &[u8]) -> io::Result<()> {
+            ShellOps.append(temp, offset, bytes)
+        }
+        fn sync_file(&self, path: &Path) -> io::Result<()> {
+            ShellOps.sync_file(path)
+        }
+        fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+            ShellOps.rename(from, to)
+        }
+        fn sync_dir(&self, dir: &Path) -> io::Result<()> {
+            ShellOps.sync_dir(dir)
+        }
+        fn remove(&self, path: &Path) -> io::Result<()> {
+            ShellOps.remove(path)
+        }
+        fn sleep_ms(&self, ms: u64) {
+            ShellOps.sleep_ms(ms)
+        }
+        fn temp_name(&self) -> String {
+            ShellOps.temp_name()
+        }
+    }
+
+    fn is_shell_temp_name(name: &str) -> bool {
+        name.strip_prefix(".desktop-shell-")
+            .and_then(|rest| rest.strip_suffix(".tmp"))
+            .map_or(false, |hex| hex.len() == 16 && hex.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+    }
+
+    #[test]
+    fn the_setter_creates_the_parent_uses_its_own_temp_name_and_round_trips() {
+        let dir = ScratchDir::new("write");
+        let path = dir.0.join("missing").join("parent").join(PREFS_FILE_NAME);
+        let ops = Recording { temps: RefCell::new(Vec::new()) };
+        write_prefs(&ops, &path, ClosePref::Tray).unwrap();
+        assert_eq!(read_prefs(&path), ClosePref::Tray);
+        {
+            let temps = ops.temps.borrow();
+            assert_eq!(temps.len(), 1);
+            assert!(is_shell_temp_name(&temps[0]), "temp name {}", temps[0]);
+        }
+        assert!(!is_shell_temp_name("risu-write-0123456789abcdef.tmp"));
+        // The scope deny entries and the key-command tests name this literal: a rename must fail here first.
+        assert_eq!(PREFS_FILE_NAME, ".desktop-shell.json");
+        let left: Vec<_> = std::fs::read_dir(path.parent().unwrap()).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(left, vec![std::ffi::OsString::from(PREFS_FILE_NAME)], "the temp file is renamed away");
+        write_prefs(&ops, &path, ClosePref::Exit).unwrap();
+        assert_eq!(read_prefs(&path), ClosePref::Exit);
+        let stored: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(stored, serde_json::json!({"version": 1, "closeToTray": false}));
+    }
+
+    // T-R3: the quit state machine over recording effects.
+    #[derive(Default)]
+    struct Fake {
+        calls: RefCell<Vec<&'static str>>,
+    }
+
+    impl Fake {
+        fn calls(&self) -> Vec<&'static str> {
+            self.calls.borrow().clone()
+        }
+        fn count(&self, name: &str) -> usize {
+            self.calls.borrow().iter().filter(|call| **call == name).count()
+        }
+    }
+
+    impl Effects for Fake {
+        fn hide(&self) {
+            self.calls.borrow_mut().push("hide");
+        }
+        fn reveal(&self) {
+            self.calls.borrow_mut().push("reveal");
+        }
+        fn emit_quit_requested(&self) {
+            self.calls.borrow_mut().push("emit");
+        }
+        fn arm_watchdog(&self) {
+            self.calls.borrow_mut().push("arm");
+        }
+        fn exit(&self) {
+            self.calls.borrow_mut().push("exit");
+        }
+    }
+
+    fn ready_shell() -> Mutex<Shell> {
+        let mut shell = Shell::new(ClosePref::Exit);
+        shell.page_ready();
+        Mutex::new(shell)
+    }
+
+    #[test]
+    fn quit_without_a_ready_page_exits_at_once() {
+        let shell = Mutex::new(Shell::new(ClosePref::Exit));
+        let fx = Fake::default();
+        request_quit(&shell, &fx);
+        assert_eq!(fx.calls(), vec!["hide", "exit"]);
+    }
+
+    #[test]
+    fn quit_with_a_ready_page_waits_for_the_confirm() {
+        let shell = ready_shell();
+        let fx = Fake::default();
+        request_quit(&shell, &fx);
+        assert_eq!(fx.calls(), vec!["hide", "emit", "arm"], "no exit before the confirm");
+        confirm_quit(&shell, &fx);
+        assert_eq!(fx.count("exit"), 1);
+    }
+
+    #[test]
+    fn a_second_quit_is_a_no_op() {
+        let shell = ready_shell();
+        let fx = Fake::default();
+        request_quit(&shell, &fx);
+        request_quit(&shell, &fx);
+        assert_eq!(fx.count("hide"), 1);
+        assert_eq!(fx.count("emit"), 1);
+        assert_eq!(fx.count("arm"), 1, "the watchdog is armed once");
+        assert_eq!(fx.count("exit"), 0);
+    }
+
+    #[test]
+    fn a_confirm_outside_quitting_does_nothing() {
+        let shell = ready_shell();
+        let fx = Fake::default();
+        confirm_quit(&shell, &fx);
+        watchdog_expired(&shell, &fx);
+        assert!(fx.calls().is_empty());
+    }
+
+    #[test]
+    fn the_watchdog_exits_a_quit_the_page_never_confirmed() {
+        let shell = ready_shell();
+        let fx = Fake::default();
+        request_quit(&shell, &fx);
+        assert_eq!(fx.count("arm"), 1);
+        watchdog_expired(&shell, &fx);
+        assert_eq!(fx.count("exit"), 1);
+    }
+
+    #[test]
+    fn page_ready_while_quitting_is_ignored_and_a_page_start_clears_ready() {
+        let shell = Mutex::new(Shell::new(ClosePref::Exit));
+        lock(&shell).page_ready();
+        assert!(lock(&shell).page_ready);
+        lock(&shell).page_started();
+        assert!(!lock(&shell).page_ready, "a document commit clears ready");
+        let fx = Fake::default();
+        request_quit(&shell, &fx);
+        lock(&shell).page_ready();
+        assert!(!lock(&shell).page_ready, "ready is not taken while quitting");
+    }
+
+    #[test]
+    fn a_page_start_before_quit_makes_quit_exit_at_once() {
+        let shell = ready_shell();
+        lock(&shell).page_started();
+        let fx = Fake::default();
+        request_quit(&shell, &fx);
+        assert_eq!(fx.calls(), vec!["hide", "exit"]);
+    }
+
+    #[test]
+    fn reveal_is_swallowed_while_quitting() {
+        let shell = ready_shell();
+        let fx = Fake::default();
+        reveal_unless_quitting(&shell, &fx);
+        assert_eq!(fx.count("reveal"), 1);
+        request_quit(&shell, &fx);
+        reveal_unless_quitting(&shell, &fx);
+        assert_eq!(fx.count("reveal"), 1, "no reveal after Quit began");
+    }
+
+    #[test]
+    fn a_close_while_quitting_does_not_end_the_process() {
+        let shell = ready_shell();
+        let fx = Fake::default();
+        request_quit(&shell, &fx);
+        handle_close(&shell, &fx);
+        assert_eq!(fx.count("exit"), 0);
+        assert_eq!(fx.count("hide"), 1);
+    }
+
+    #[test]
+    fn handle_close_follows_the_decision() {
+        let fx = Fake::default();
+        let tray = {
+            let mut shell = Shell::new(ClosePref::Tray);
+            shell.tray_present = true;
+            Mutex::new(shell)
+        };
+        handle_close(&tray, &fx);
+        assert_eq!(fx.calls(), vec!["hide"], "close-to-tray hides and does not quit");
+        assert!(!lock(&tray).quitting);
+        let fx = Fake::default();
+        let exit_mode = Mutex::new(Shell::new(ClosePref::Exit));
+        handle_close(&exit_mode, &fx);
+        assert!(lock(&exit_mode).quitting, "exit mode quits");
+        assert_eq!(fx.calls(), vec!["hide", "exit"]);
+    }
+
+    #[test]
+    fn a_second_launch_is_dropped_only_while_quitting() {
+        assert_eq!(on_second_launch(false), SecondLaunch::QueueAndReveal);
+        assert_eq!(on_second_launch(true), SecondLaunch::Drop);
+    }
+
+    // T-R5, the S1 part: the menu model.
+    #[test]
+    fn menu_ids_are_fixed_and_open_is_linux_only() {
+        assert_eq!(menu_ids(false), vec!["quit"]);
+        assert_eq!(menu_ids(true), vec!["open", "quit"]);
+        assert_eq!(menu_action("quit"), Some(MenuAction::Quit));
+        assert_eq!(menu_action("open"), Some(MenuAction::Open));
+        assert_eq!(menu_action("settings"), None);
+        assert_eq!(menu_action("home:rp"), None);
+        assert_eq!(menu_label("quit"), "Quit");
+        assert_eq!(menu_label("open"), "Open");
+    }
+
+    #[test]
+    fn the_quit_bound_is_ten_seconds() {
+        assert_eq!(QUIT_FLUSH_BOUND, Duration::from_secs(10));
+    }
+}

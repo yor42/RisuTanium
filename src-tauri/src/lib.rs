@@ -11,6 +11,7 @@ mod asset_batch;
 pub mod avatar_preview;
 mod chunk_stage;
 mod chunked_io;
+mod desktop_shell;
 mod durable_write;
 mod env_secret;
 mod export_append;
@@ -931,11 +932,20 @@ pub fn run() {
         .manage(app_fs::StartupSweep::new())
         .manage(folder_fs::roots::new_state())
         .manage(folder_fs::grants::new_state())
-        .manage(sync_folder::record::SyncState::new());
+        .manage(sync_folder::record::SyncState::new())
+        .manage(desktop_shell::DesktopShell::new());
 
     #[cfg(desktop)]
     {
+        // Every close of the main window is prevented and decided by the shell; a document commit clears its ready flag.
+        builder = builder
+            .on_window_event(|window, event| desktop_shell::on_window_event(window, event))
+            .on_page_load(|webview, payload| desktop_shell::on_page_load(webview, payload));
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            // A process that is quitting queues, grants and reveals nothing: it is about to exit.
+            if desktop_shell::on_second_launch(desktop_shell::is_quitting(app)) == desktop_shell::SecondLaunch::Drop {
+                return;
+            }
             queue_launch_inputs(
                 app,
                 launch_inputs::classify(args.into_iter().map(Into::into), Some(std::path::Path::new(&cwd))),
@@ -967,6 +977,8 @@ pub fn run() {
     app_plugins(builder, std::env::consts::OS)
         .setup(|app| {
             quick_chat_shortcut::install(app.handle());
+            #[cfg(desktop)]
+            desktop_shell::setup(app.handle());
             #[cfg(target_os = "linux")]
             appimage_register::run(app.handle());
             // The write-temp walk starts with the process so that the boot does not wait on it.
@@ -1001,6 +1013,10 @@ pub fn run() {
             quick_chat_shortcut::quick_chat_shortcut_check,
             quick_chat_window::quick_chat_compact_enter,
             quick_chat_window::quick_chat_compact_leave,
+            desktop_shell::desktop_shell_get_prefs,
+            desktop_shell::desktop_shell_set_prefs,
+            desktop_shell::desktop_shell_page_ready,
+            desktop_shell::desktop_quit_confirm,
             read_env_secret,
             write_durable,
             put_assets_batch,
@@ -1112,6 +1128,8 @@ pub fn run() {
             measure_bakeoff::measure_bakeoff_run,
             #[cfg(feature = "measure")]
             native_measure::measure_stage_status,
+            #[cfg(feature = "measure")]
+            desktop_shell::measure_desktop_shell,
             #[cfg(all(feature = "measure", target_os = "android"))]
             native_measure::measure_restore_log_write
         ])
@@ -1122,6 +1140,8 @@ pub fn run() {
             // A failed write cannot hold the restart back, so it is logged and the restart proceeds.
             #[cfg(desktop)]
             if let tauri::RunEvent::ExitRequested { code, .. } = &_event {
+                // Every exit request is allowed; nothing here calls prevent_exit.
+                let desktop_shell::ExitPolicy::Allow = desktop_shell::exit_policy(*code);
                 if restart_marker::restart_requested(*code, tauri::RESTART_EXIT_CODE) {
                     if let Err(error) =
                         restart_marker::record_restart(_app.path().app_cache_dir(), restart_marker::now_ms())
@@ -1151,6 +1171,10 @@ pub fn run() {
                 if let Some(state) = _app.try_state::<folder_fs::roots::RootsLock>() {
                     folder_fs::roots::release_for_exit(&state);
                 }
+            }
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = &_event {
+                desktop_shell::reveal_main(_app);
             }
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Opened { urls } = _event {

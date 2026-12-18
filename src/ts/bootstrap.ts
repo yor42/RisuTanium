@@ -77,10 +77,17 @@ import {
     forageStorage,
     getCommittedSaveMarkCount,
     getSaveMarkCount,
+    hasLiveSaveLoop,
+    isSavingStopped,
+    onSavingStopped,
     requestSaveNow,
     saveDb,
     checkCharOrder
 } from "./globalApi.svelte";
+import { flushSync } from "svelte";
+import { flushPageBeforeLeaving } from "./process/saveOnHide";
+import { confirmQuit, pageDesktopQuitDeps, registerDesktopQuit } from "./desktopShell/desktopShellNative";
+import { runQuitHandshake } from "./desktopShell/quitHandshake";
 import { fillLang } from "./../lang/fill";
 import { isAndroidTransport } from "./storage/tauriByteTransport";
 import { markCharacterForSave } from "./storage/characterSaveMarks";
@@ -597,6 +604,23 @@ export async function loadData() {
                 // After saving has started: the reconcile appends replies the native side received while this page
                 // could not see them, and their saves are waited for through the commits saveDb makes.
                 startNativeReply()
+            }
+            // After the writable/read-only branch, whose saveDb() has installed the save loop: the quit listener is
+            // registered first and the page then reports ready. A read-only page registers the same way and its handler
+            // confirms at once (no live loop). Never awaited, so a slow bridge cannot hold up boot.
+            if (isTauriDesktop) {
+                void registerDesktopQuit(pageDesktopQuitDeps(() => runQuitHandshake({
+                    flushPage: flushPageBeforeLeaving,
+                    settle: flushSync,
+                    getMarkCount: getSaveMarkCount,
+                    getCommittedMarkCount: getCommittedSaveMarkCount,
+                    isStopped: isSavingStopped,
+                    hasLiveLoop: hasLiveSaveLoop,
+                    requestSaveNow,
+                    onStopped: onSavingStopped,
+                    afterNextCommit: afterNextSaveCommit,
+                    confirm: () => { void confirmQuit().catch(console.error) },
+                }))).catch(console.error)
             }
             moduleUpdate()
             // A copy a previous page of this app left running is found first: its job flag keeps the asset sweep stopped and

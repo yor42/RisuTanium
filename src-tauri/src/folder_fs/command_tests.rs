@@ -1316,6 +1316,105 @@ fn folder_r33_the_fs_scope_never_reaches_the_roots_file_in_any_spelling() {
 }
 
 #[test]
+fn desktop_shell_the_key_commands_refuse_the_prefs_file_and_its_temp() {
+    use crate::app_fs::{exists_key, remove_key_guarded};
+    use crate::chunked_io::{read_key_range, write_chunk_key};
+    use crate::durable_write::write_key_durable;
+    use base64::{engine::general_purpose, Engine};
+
+    let scratch = Scratch::new();
+    let base = scratch.path().join("base");
+    let original = br#"{"version":1,"closeToTray":true}"#;
+    let keys = [".desktop-shell.json", ".desktop-shell-0123456789abcdef.tmp"];
+    for key in keys {
+        let planted = base.join(key);
+        fs::create_dir_all(planted.parent().unwrap()).unwrap();
+        fs::write(&planted, original).unwrap();
+    }
+    let chunk = general_purpose::STANDARD.encode(b"OVERWRITTEN");
+    for key in keys {
+        assert!(write_key_durable(&base, key, b"OVERWRITTEN").is_err(), "write_durable {key}");
+        assert!(write_chunk_key(&base, key, "0123456789abcdef", 0, &chunk, true, false, None).is_err(), "write_chunk {key}");
+        assert!(remove_key_guarded(&base, key).is_err(), "remove {key}");
+        assert!(read_key_range(&base, key, 0, 64).is_err(), "read_range {key}");
+        assert!(exists_key(&base, key).is_err(), "exists {key}");
+        assert_eq!(fs::read(base.join(key)).unwrap(), original, "{key}");
+    }
+}
+
+#[test]
+fn desktop_shell_the_fs_scope_never_reaches_the_prefs_file_in_any_spelling() {
+    let scratch = Scratch::new();
+    let (data, local) = if cfg!(windows) {
+        (scratch.path().join("roaming"), scratch.path().join("local"))
+    } else {
+        (scratch.path().join("home"), scratch.path().join("home"))
+    };
+    let directories = if cfg!(windows) {
+        AppDirectoriesOverride::Directories(AppDirectoryOverrides {
+            data: Some(data.clone()),
+            local_data: Some(local.clone()),
+            ..Default::default()
+        })
+    } else {
+        AppDirectoriesOverride::Root(data.clone())
+    };
+    let app = mock_app(Some(directories));
+    fs::create_dir_all(&data).unwrap();
+    fs::create_dir_all(&local).unwrap();
+    let (allow, deny) = desktop_scope_lists();
+    let scope = tauri::scope::fs::Scope::new(&app, &FsScope::Scope { allow, deny, require_literal_leading_dot: None })
+        .expect("the desktop scope resolves");
+
+    let spellings = [
+        ".desktop-shell.json",
+        ".desktop-shell.json.",
+        ".desktop-shell.json ",
+        ".DESKTOP-SHELL.JSON",
+        ".desktop-shell-0123456789abcdef.tmp",
+        ".desktop-shell",
+        ".desktop-shell.",
+        ".desktop-shell ",
+        ".DESKTOP-SHELL",
+    ];
+    let targets = |local: &Path| -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        for spelling in spellings {
+            out.push(local.join(spelling));
+        }
+        for spelling in [".desktop-shell", ".desktop-shell.", ".desktop-shell ", ".DESKTOP-SHELL"] {
+            out.push(local.join(spelling).join("prefs.json"));
+        }
+        out
+    };
+    let check = |phase: &str| {
+        let mut failures = Vec::new();
+        for path in targets(&local) {
+            if reachable(&scope, &path) {
+                failures.push(format!("{phase}: reachable {}", path.display()));
+            }
+        }
+        failures
+    };
+    let mut failures = check("absent");
+    fs::write(local.join(".desktop-shell.json"), br#"{"version":1,"closeToTray":true}"#).unwrap();
+    fs::write(local.join(".desktop-shell-0123456789abcdef.tmp"), b"temp").unwrap();
+    fs::create_dir_all(local.join(".desktop-shell")).unwrap();
+    fs::write(local.join(".desktop-shell").join("prefs.json"), b"{}").unwrap();
+    failures.extend(check("present"));
+    // A dialog grant adds an allow entry; the deny still wins.
+    scope.allow_directory(&local, true).expect("allow the local data directory");
+    failures.extend(check("after a grant on the directory"));
+    scope.allow_directory(local.parent().unwrap(), true).expect("allow the parent of the local data directory");
+    failures.extend(check("after a grant on its parent"));
+    // Positive control: the grants do reach an ordinary file, so a clean result is not vacuous.
+    let control = local.join("control.json");
+    fs::write(&control, b"{}").unwrap();
+    assert!(reachable(&scope, &control), "the grants should reach {}", control.display());
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
 fn folder_r34_planted_files_at_the_old_spellings_are_never_loaded() {
     let dirs = Scratch::new();
     let (data, local) = if cfg!(windows) {
