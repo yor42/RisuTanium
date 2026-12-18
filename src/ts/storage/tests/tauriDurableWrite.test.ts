@@ -17,8 +17,9 @@ vi.mock('@tauri-apps/plugin-fs', () => fakeFs.module)
 vi.mock('@tauri-apps/api/path', () => fakePaths.pathModule)
 vi.mock('@tauri-apps/api/core', () => ({ ...fakePaths.coreModule, invoke: invokeMock }))
 
+import { SCHEDULE_STATE_KEY } from 'src/ts/process/utility/schedules/scheduleState'
 import { sweepAtomicWriteTemps } from 'src/ts/storage/tauriAtomicWrite'
-import { DURABLE_KEY_HEADER, DURABLE_WRITE_COMMAND, isDurableKey, writeFileDurable } from 'src/ts/storage/tauriDurableWrite'
+import { DURABLE_KEY_HEADER, DURABLE_WRITE_COMMAND, durableKeyRefusal, isDurableKey, writeFileDurable } from 'src/ts/storage/tauriDurableWrite'
 import { createTauriFilesStore } from 'src/ts/storage/store/tauriFilesStore'
 
 const BYTES = Uint8Array.from([1, 2, 3, 4])
@@ -121,7 +122,7 @@ describe('routing in the Tauri files store', () => {
         'blocks/head', 'blocks/gen/root', 'blocks/gen/c/6162', 'database/dbbackup-17909517188.bin', 'coldstorage/unit-1',
         'database/database.pre-blocks.bin', 'database/database.pre-blocks-2.bin',
         'store2/u/abc', 'store2-commit', 'store2-fence',
-        'consent/folder-undo/index.json', 'consent/folder-undo/p-x',
+        'consent/folder-undo/index.json', 'consent/folder-undo/p-x', SCHEDULE_STATE_KEY,
     ]
     const PLAIN = [
         'database/database.bin', 'assets/abc123', 'remotes/x', 'database/dbbackup-x.bin',
@@ -158,6 +159,11 @@ describe('routing in the Tauri files store', () => {
         for (const key of PLAIN) {
             expect(isDurableKey(key)).toBe(false)
         }
+    })
+
+    test('the schedule state key is a durable key the command accepts', () => {
+        expect(isDurableKey(SCHEDULE_STATE_KEY)).toBe(true)
+        expect(durableKeyRefusal(SCHEDULE_STATE_KEY)).toBeNull()
     })
 
     test('a durable store write carries the status the command answered into WriteResult.flushed', async () => {

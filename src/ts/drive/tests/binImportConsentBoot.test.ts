@@ -160,6 +160,7 @@ vi.mock('src/ts/process/mcp/scriptApprovals', async (importOriginal) => {
 import { resetStore2ShellBox, store2ShellMock, type Store2ShellBox } from './store2ShellStub'
 import { injectRestoreStore } from './restoreSupport'
 import { loadPickedBackupAtBoot } from '../backuplocal'
+import { alertConfirm } from 'src/ts/alert'
 import { alertStore } from 'src/ts/stores.svelte'
 import { createMemoryByteStore, type MemoryByteStore } from 'src/ts/process/files/tests/memoryByteStore'
 import { firstCommitKey } from 'src/ts/storage/store2/commitKey'
@@ -171,6 +172,7 @@ import * as stdio from 'src/ts/process/mcp/stdioApproval'
 import * as folder from 'src/ts/process/mcp/folder/folderConsent'
 import * as folderGrants from 'src/ts/process/mcp/folder/folderGrants'
 import * as scripts from 'src/ts/process/mcp/scriptApprovals'
+import { resetScheduleStateForTests, scheduleStateSealed, SCHEDULE_STATE_KEY } from 'src/ts/process/utility/schedules/scheduleState'
 
 const GOLDEN = path.join(process.cwd(), 'src/ts/drive/tests/binGoldens/upstream-full.bin')
 const STDIO_KEY = stdio.MCP_STDIO_APPROVALS_KEY
@@ -205,6 +207,7 @@ beforeEach(() => {
     folder.resetFolderConsentForTests()
     folderGrants.resetFolderGrantsForTests()
     scripts.resetScriptApprovalsForTests()
+    resetScheduleStateForTests()
     h.os = null
     h.confirm = true
     h.closeErrors = true
@@ -433,5 +436,107 @@ describe('a boot import that does not install', () => {
         expect(end).toEqual({ kind: 'cancelled' })
         expect(shell.events).toEqual([...FULL_EVENTS, 'boot-commit'])
         expect(normals()).toEqual([])
+    })
+})
+describe('the boot .bin import disarms the reminders and scheduled runs before every other clear', () => {
+    const ARMED = JSON.stringify({ v: 1, arms: { a: { hv: 1, hash: 'h', at: 1 } }, ledger: { slot: 7 }, extra: { deep: [1, 2] } })
+    const seedArmed = () => { store.files.set(SCHEDULE_STATE_KEY, encode(ARMED)) }
+    const stateWrites = () => store.writes.filter((key) => key === SCHEDULE_STATE_KEY)
+    const consentWrites = () => store.writes.filter((key) => key.startsWith('consent/'))
+
+    test('B1 the state-file write follows the last write of any other profile file and precedes every other consent clear; the arms are emptied and the rest kept', async () => {
+        await seedAll()
+        seedArmed()
+        store.writes.length = 0
+
+        const end = await importAtBoot(fakeTarget(INSTALLED))
+
+        expect(end.kind).toBe('finished')
+        const at = store.writes.indexOf(SCHEDULE_STATE_KEY)
+        expect(at).toBeGreaterThanOrEqual(0)
+        // The golden carries an asset: the additive copy ran, and it is entirely before the disarm.
+        const copied = store.writes.filter((key) => !key.startsWith('consent/'))
+        expect(copied.length).toBeGreaterThan(0)
+        expect(store.writes.lastIndexOf(copied[copied.length - 1])).toBeLessThan(at)
+        expect(consentWrites()[0]).toBe(SCHEDULE_STATE_KEY)
+        expect(shell.events).toEqual([...FULL_EVENTS, 'boot-commit'])
+        expect(JSON.parse(text(SCHEDULE_STATE_KEY))).toEqual({ v: 1, arms: {}, ledger: { slot: 7 }, extra: { deep: [1, 2] } })
+    })
+
+    test('B2 dormancy: with no state file nothing is written or created', async () => {
+        await seedAll()
+
+        const end = await importAtBoot(fakeTarget(INSTALLED))
+
+        expect(end.kind).toBe('finished')
+        expect(stateWrites()).toEqual([])
+        expect(store.files.has(SCHEDULE_STATE_KEY)).toBe(false)
+    })
+
+    test('B3 a failed disarm refuses with the schedules message: no consent clear, no installer, the import ends cancelled, the seal released', async () => {
+        await seedAll()
+        seedArmed()
+        store.failWrite = (written) => (written === SCHEDULE_STATE_KEY ? new Error('disk full') : null)
+        let installed = false
+        const target: BootImportTarget = { ...fakeTarget(INSTALLED), install: async () => { installed = true; return INSTALLED } }
+        const consentBefore = [TOOL_KEY, STDIO_KEY, FOLDER_KEY, SCRIPTS_KEY].map((key) => text(key))
+        store.writes.length = 0
+
+        const { done } = await runUntilError(() => importAtBoot(target), language.restoreSchedulesClearFailed('disk full'))
+        alertStore.set({ type: 'none', msg: '' })
+
+        expect(await done).toEqual({ kind: 'cancelled' })
+        expect(installed).toBe(false)
+        expect(shell.events).toEqual([])
+        expect(consentWrites()).toEqual([])
+        expect([TOOL_KEY, STDIO_KEY, FOLDER_KEY, SCRIPTS_KEY].map((key) => text(key))).toEqual(consentBefore)
+        expect(text(SCHEDULE_STATE_KEY)).toBe(ARMED)
+        expect(scheduleStateSealed()).toBe(false)
+        expect(normals()).toEqual([])
+    })
+
+    test.each<[string, BootImportResult, boolean]>([
+        ['installed', INSTALLED, false],
+        ['declined', { status: 'declined' }, false],
+        ['reclassify', { status: 'reclassify' }, true],
+        ['blocked', BLOCKED, true],
+        ['exit', { status: 'exit', exit: { status: 'refused', reason: 'too-new', detail: 'x' } }, true],
+    ])('B4 settlement: a boot end %s leaves the schedule seal %s', async (_name, result, sealed) => {
+        seedArmed()
+
+        await importAtBoot(fakeTarget(result))
+
+        expect(scheduleStateSealed()).toBe(sealed)
+    })
+
+    test('B4 settlement: an installer that throws keeps the schedule seal', async () => {
+        seedArmed()
+
+        const { done } = await runUntilError(() => importAtBoot(fakeTarget(new Error('the installer failed'))), language.backupRestoreFailed)
+        alertStore.set({ type: 'none', msg: '' })
+        await done
+
+        expect(scheduleStateSealed()).toBe(true)
+    })
+
+    test('B5 lower bound: the left-out question declined before the disarm writes nothing to the state file and leaves it unsealed', async () => {
+        seedArmed()
+        h.confirm = false
+        store.writes.length = 0
+        const bytes = new Uint8Array(fs.readFileSync(path.join(process.cwd(), 'src/ts/drive/tests/binGoldens/upstream-kv-unreadable.bin')))
+        vi.mocked(alertConfirm).mockClear()
+
+        const end = await loadPickedBackupAtBoot(new File([bytes], 'backup.bin'), fakeTarget(INSTALLED))
+
+        // The question was asked and declined; the same file with the question accepted reaches the disarm.
+        expect(vi.mocked(alertConfirm)).toHaveBeenCalled()
+        expect(end).toEqual({ kind: 'cancelled' })
+        expect(stateWrites()).toEqual([])
+        expect(text(SCHEDULE_STATE_KEY)).toBe(ARMED)
+        expect(scheduleStateSealed()).toBe(false)
+
+        h.confirm = true
+        expect((await loadPickedBackupAtBoot(new File([bytes], 'backup.bin'), fakeTarget(INSTALLED))).kind).toBe('finished')
+        expect(stateWrites()).toHaveLength(1)
     })
 })

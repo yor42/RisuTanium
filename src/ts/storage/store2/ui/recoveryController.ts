@@ -21,6 +21,7 @@ import {
     type BootQuestion, type BootScreenModel,
 } from './bootText'
 import { createPresenceProbes } from './presenceProbes'
+import { disarmSchedulesForRestore } from '../../../process/utility/schedules/scheduleRestoreClear'
 
 /**
  * The recovery screen's controller: it lists the saved versions, and runs a pick, a conversion or a start-empty seed over
@@ -38,6 +39,10 @@ import { createPresenceProbes } from './presenceProbes'
  *    reloads, and `runRecovery` never settles.
  *  - A conversion or seed that stopped before its marker returns to the saved versions: it wrote nothing of its own.
  *  - Only one exit runs at a time: each exit is started from one sequential flow after a single-answer question.
+ *  - The install of a saved version disarms the reminders and scheduled runs first, inside the install loop after the
+ *    confirmation, so every retry disarms again and a declined install disarms nothing. A disarm that fails ends the attempt
+ *    with the install-failed notice and installs nothing. Its seal is kept where the screen ends or the install may have
+ *    landed, and released where the install definitely did not happen.
  */
 
 /** The screens the controller shows. The production port is the boot screen; the tests record. */
@@ -56,6 +61,8 @@ export interface RecoveryCalls {
     listCandidates: typeof listRecoveryCandidates
     pick: typeof pickCandidate
     install: typeof installPick
+    /** Disarms the reminders and scheduled runs and seals the arms, right before each install attempt; never rejects. */
+    disarmSchedules: typeof disarmSchedulesForRestore
     convert: typeof convertLegacyProfile
     convertWithout: typeof convertLegacyWithout
     seed: typeof seedStore2Profile
@@ -65,6 +72,7 @@ const DEFAULT_CALLS: RecoveryCalls = {
     listCandidates: listRecoveryCandidates,
     pick: pickCandidate,
     install: installPick,
+    disarmSchedules: disarmSchedulesForRestore,
     convert: convertLegacyProfile,
     convertWithout: convertLegacyWithout,
     seed: seedStore2Profile,
@@ -192,6 +200,15 @@ async function drive(request: Store2RecoveryRequest, port: RecoveryPort, calls: 
         }
         for (;;) {
             port.show(recoveryWorkingScreen())
+            const disarmed = await safeCall(() => calls.disarmSchedules())
+            if (disarmed.ok === false) {
+                // The disarm released its own seal and nothing was installed; a retry runs it again.
+                console.error(disarmed.detail)
+                if (await question(recoveryNoticeScreen({ kind: 'install-failed', detail: disarmed.detail })) === 'retry') {
+                    continue
+                }
+                return
+            }
             const result = await safeCall(() => calls.install(ready, { confirm: true }))
             switch (result.status) {
                 case 'installed':
@@ -199,10 +216,12 @@ async function drive(request: Store2RecoveryRequest, port: RecoveryPort, calls: 
                 case 'abandoned':
                     throw stopWith(recoveryChangedScreen())
                 case 'invalid':
+                    disarmed.release()
                     await question(recoveryNoticeScreen({ kind: 'problem', problem: result.problem, markerStands: true }))
                     return
                 case 'upload-failed':
                 case 'failed':
+                    disarmed.release()
                     if (await question(recoveryNoticeScreen({ kind: 'install-failed', detail: result.cause.message })) === 'retry') {
                         continue
                     }

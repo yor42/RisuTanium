@@ -226,6 +226,8 @@ const EXCLUDED_BY_NAME = [
     'utilityAssistants', 'defaultUtilityAssistantId',
     // the assistant memory: notes belong to the profile, so a settings-only file leaves them out
     'utilityMemory',
+    // the reminders and scheduled runs: they belong to the profile, so a settings-only file leaves them out
+    'utilitySchedules',
     // per-character memos and library thumbnails: a profile field, carried by the full `.rtb` and the `.bin`
     'risutaniumCharMeta',
     // plugin display names: they go with the plugins, which a settings-only file leaves out

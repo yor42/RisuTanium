@@ -35,7 +35,8 @@ const MCP_SERVERS: BinLeaveOutEntry = { kind: 'mcpServers', count: 2, names: ['D
 const SLASH_COMMANDS: BinLeaveOutEntry = { kind: 'slashCommands', count: 2, unreadable: 1, names: ['greet', '#2'] }
 const ASSISTANTS: BinLeaveOutEntry = { kind: 'utilityAssistants', count: 2, unreadable: 1, names: ['Helper', '#2'] }
 const ASSISTANT_MEMORY: BinLeaveOutEntry = { kind: 'assistantMemory', count: 3, unreadable: 1 }
-const ALL = [ALTERNATIVES, FORK_CHAT, PRESETS, WORKSPACES, PACKS, USAGE, CHRO, DRAFTS, LOCKS, TASK_PARAMETERS, IRIS, CONVERSATIONS, SKILL_LIBRARY, MCP_SERVERS, SLASH_COMMANDS, ASSISTANTS, ASSISTANT_MEMORY]
+const SCHEDULES: BinLeaveOutEntry = { kind: 'schedules', count: 3, unreadable: 1 }
+const ALL = [ALTERNATIVES, FORK_CHAT, PRESETS, WORKSPACES, PACKS, USAGE, CHRO, DRAFTS, LOCKS, TASK_PARAMETERS, IRIS, CONVERSATIONS, SKILL_LIBRARY, MCP_SERVERS, SLASH_COMMANDS, ASSISTANTS, ASSISTANT_MEMORY, SCHEDULES]
 
 /** The count text each entry must put on a shown line. */
 function countText(entry: BinLeaveOutEntry): string {
@@ -58,6 +59,7 @@ function countText(entry: BinLeaveOutEntry): string {
         case 'slashCommands': return language.settingsShellDataLeaveOutSlashCommands(entry.count, entry.unreadable)
         case 'utilityAssistants': return language.settingsShellDataLeaveOutAssistants(entry.count, entry.unreadable)
         case 'assistantMemory': return language.settingsShellDataLeaveOutAssistantMemory(entry.count, entry.unreadable)
+        case 'schedules': return language.settingsShellDataLeaveOutSchedules(entry.count, entry.unreadable)
     }
 }
 
@@ -70,8 +72,8 @@ function subsets(): BinLeaveOutEntry[][] {
 }
 
 describe('leaveOutSheetDef', () => {
-    test('there are 131071 non-empty combinations of the seventeen kinds', () => {
-        expect(subsets()).toHaveLength(131071)
+    test('there are 262143 non-empty combinations of the eighteen kinds', () => {
+        expect(subsets()).toHaveLength(262143)
     })
 
     test('the assistant memory notes are one app item, name no list in the detail and are labelled in the result line', () => {
@@ -80,6 +82,15 @@ describe('leaveOutSheetDef', () => {
         expect(leaveOutSheetDef([only(1, 0)]).consequences).toEqual([language.settingsShellDataLeaveOutAppData('1 assistant memory note')])
         expect(leaveOutSheetDef([only(2, 1)]).consequences).toEqual([language.settingsShellDataLeaveOutAppData("2 assistant memory notes (1 this version can't read)")])
         expect(leftOutKindLabels([only(1, 1)])).toEqual([language.settingsShellDataKindAssistantMemory])
+    })
+
+    test('the schedules are one app item, name no list in the detail and are labelled in the result line', () => {
+        const only = (count: number, unreadable: number): BinLeaveOutEntry => ({ kind: 'schedules', count, unreadable })
+        expect(leaveOutSheetDef([only(3, 0)]).consequences).toEqual([language.settingsShellDataLeaveOutAppData('3 reminders and scheduled runs')])
+        expect(leaveOutSheetDef([only(1, 0)]).consequences).toEqual([language.settingsShellDataLeaveOutAppData('1 reminder or scheduled run')])
+        expect(leaveOutSheetDef([only(2, 1)]).consequences).toEqual([language.settingsShellDataLeaveOutAppData("2 reminders and scheduled runs (1 this version can't read)")])
+        expect(leaveOutSheetDef([only(3, 0)]).detail).toEqual([language.settingsShellDataLeaveOutStays])
+        expect(leftOutKindLabels([only(1, 1)])).toEqual(['Reminders and scheduled runs'])
     })
 
     test('T3b the MCP servers are one app item, name the servers in the detail and are labelled in the result line', () => {
@@ -187,7 +198,7 @@ describe('leaveOutSheetDef', () => {
                 expect(lines.some((line) => line.includes(text)), `${entry.kind} in ${summary.map((e) => e.kind).join('+')}`).toBe(true)
             }
         }
-    })
+    }, 120_000)
 
     test('the sheet is a caution with Cancel, a secondary .rtb action and a primary .bin action', () => {
         const def = leaveOutSheetDef(ALL)
@@ -288,6 +299,7 @@ describe('leftOutKindLabels', () => {
             language.settingsShellDataKindSlashCommands,
             language.settingsShellDataKindAssistants,
             language.settingsShellDataKindAssistantMemory,
+            language.settingsShellDataKindSchedules,
         ])
     })
 })

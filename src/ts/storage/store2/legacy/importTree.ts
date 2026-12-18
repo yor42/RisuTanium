@@ -116,6 +116,8 @@ export interface ImportRequest {
     defaultUtilityAssistantId?: JsonValue
     /** The page's own assistant memory container, kept by value and verbatim (an inert container and an unreadable entry included): a `.bin` carries none. Absent: the imported profile has none; the tree's own key is removed either way. */
     utilityMemory?: JsonValue
+    /** The page's own schedule list, kept by value and verbatim (a non-array container, an inert entry and an unreadable entry included): a `.bin` carries none. Absent: the imported profile has none; the tree's own key is removed either way. */
+    utilitySchedules?: JsonValue
     /**
      * The page's own installed theme packs, kept by value: a `.bin` carries none, so the list the page holds is set on the
      * imported tree. Absent or empty: the imported profile has none. The tree's own `themePacks` key is removed either way.
@@ -290,7 +292,7 @@ export function repairImportRoot(tree: Database): void {
  * `resolveLegacyTree` has already removed `taskPresets`. Shared by the whole and the streamed prepare.
  */
 export function applyImportOverlay(
-    database: Database, request: Pick<ImportRequest, 'taskPresets' | 'utilityWorkspaces' | 'utilityConversations' | 'utilityHistoryLimits' | 'utilityToolRounds' | 'utilityLibrary' | 'utilityLibraryLimits' | 'utilityMcpServers' | 'slashCommands' | 'utilityAssistants' | 'defaultUtilityAssistantId' | 'utilityMemory' | 'themePacks' | 'activeThemePack' | 'usageStatics' | 'usagePriceOverrides' | 'ltmEngine' | 'ltmSettings' | 'chatDrafts'>,
+    database: Database, request: Pick<ImportRequest, 'taskPresets' | 'utilityWorkspaces' | 'utilityConversations' | 'utilityHistoryLimits' | 'utilityToolRounds' | 'utilityLibrary' | 'utilityLibraryLimits' | 'utilityMcpServers' | 'slashCommands' | 'utilityAssistants' | 'defaultUtilityAssistantId' | 'utilityMemory' | 'utilitySchedules' | 'themePacks' | 'activeThemePack' | 'usageStatics' | 'usagePriceOverrides' | 'ltmEngine' | 'ltmSettings' | 'chatDrafts'>,
 ): void {
     if (request.taskPresets !== undefined && request.taskPresets.length > 0) {
         // The objects stay open: the type names the fields this build reads, the stored object keeps every key.
@@ -350,6 +352,11 @@ export function applyImportOverlay(
     delete database.utilityMemory
     if (request.utilityMemory !== undefined) {
         database.utilityMemory = structuredClone(request.utilityMemory) as unknown as Database['utilityMemory']
+    }
+    // The schedule list sits in the config root too: the file's own key is removed, then the page's value is set as it is.
+    delete database.utilitySchedules
+    if (request.utilitySchedules !== undefined) {
+        database.utilitySchedules = structuredClone(request.utilitySchedules) as unknown as Database['utilitySchedules']
     }
     delete database.themePacks
     delete database.activeThemePack
@@ -476,7 +483,7 @@ export type PrepareStop = Extract<ImportOutcome, { status: 'declined' | 'read-fa
  * repair would replace.
  */
 export async function prepareImport(
-    request: Pick<ImportRequest, 'source' | 'reader' | 'lists' | 'env' | 'resolve' | 'taskPresets' | 'utilityWorkspaces' | 'utilityConversations' | 'utilityHistoryLimits' | 'utilityToolRounds' | 'utilityLibrary' | 'utilityLibraryLimits' | 'utilityMcpServers' | 'slashCommands' | 'utilityAssistants' | 'defaultUtilityAssistantId' | 'utilityMemory' | 'themePacks' | 'activeThemePack' | 'usageStatics' | 'usagePriceOverrides' | 'ltmEngine' | 'ltmSettings' | 'chatDrafts' | 'baseContent'>, hooks: ImportHooks,
+    request: Pick<ImportRequest, 'source' | 'reader' | 'lists' | 'env' | 'resolve' | 'taskPresets' | 'utilityWorkspaces' | 'utilityConversations' | 'utilityHistoryLimits' | 'utilityToolRounds' | 'utilityLibrary' | 'utilityLibraryLimits' | 'utilityMcpServers' | 'slashCommands' | 'utilityAssistants' | 'defaultUtilityAssistantId' | 'utilityMemory' | 'utilitySchedules' | 'themePacks' | 'activeThemePack' | 'usageStatics' | 'usagePriceOverrides' | 'ltmEngine' | 'ltmSettings' | 'chatDrafts' | 'baseContent'>, hooks: ImportHooks,
 ): Promise<PreparedImport | PrepareStop> {
     let tree = request.source.tree
     if (tree === null) {
