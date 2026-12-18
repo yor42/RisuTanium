@@ -44,6 +44,14 @@ Also merged 2026-12-18 and relevant to the campaign: PR #2208 (recfold3 records)
 
 Open PR at read: #2236 (D1-1c); #2240 (upstream merge `-s ours`) merged at 15:28 +09:00 and is the `origin/main` head `1d2886da5`. Open campaign issues: #2150, #2192, #2193, #2194 (design), #2174, #2218, #2219, #2229, #2238, #2239; also #2235 (parked tab lets Utility/Hybrid Send run), #2237 (CI macOS job), #2241 (CI unit shard hit the 25-minute limit on #2220 and #2236), #2111, #1920, #410.
 
+## 0b. Addendum 2026-12-18: background and scheduled runs (bgdir)
+
+Source: the maintainer's product direction of 2026-12-18, recorded as MC-13200 to MC-13212 (`Agents/mc/bgdir.md`, pending fold); detail in `BACKGROUND-DIRECTION.md`. Where this addendum disagrees with sections 0a to 4, this addendum is newer. It records direction and planning only; no runtime, permission implementation, dependency, storage format or rewrite is approved by it (MC-13200).
+
+**Final requirements are kept apart from milestones** (`BACKGROUND-DIRECTION.md` section 1). FR-1 reminders (native notification, in-app list, reboot persistence where supported, inexact OK; exact scheduling investigated, optional), FR-2 genuine unattended scheduled runs on Android (best effort; options A and B are milestones or degraded modes only and never complete the feature), FR-3 explicitly authorized scoped unattended read access (tool-free an acceptable first stage; candidate scopes to evaluate), FR-4 subagents evaluated inside the background architecture, FR-5 optional assistant-initiated messages, FR-6 controls (budgets, cancellation, history, notification controls, kill switch, no duplicates; bounded retries to be evaluated), FR-7 desktop tray residency, FR-8 Node always-on investigation.
+
+**Proposed stage order** (planning, not a ruling; replaces the sequencing of the S5 row of `SUBAGENTS-RESEARCH.md` 5.1): S0 (merged); S1 reminders (#2192); S2 sub-run (#2193); S3 Quick Chat inline reply into a live process (not an S5 prerequisite); S5 headless: S5-0 Android runner feasibility after S0 only, #2194 design after S0 and the #2192 design, milestone S5-a only if the design wants one, then S5-b, the unattended runner (the final requirement). Each item keeps its own dependencies; this is not a serial chain. In parallel, each its own track: desktop tray, Node investigation, unattended-read-access design, proactive-message policy design. S4 and B4 are not re-ordered. Affected tickets and the new tickets lane A should file: `BACKGROUND-DIRECTION.md` sections 4 and 5. Remaining product questions: section 6 there.
+
 ## 1. Ticket and stage table
 
 State legend: MERGED (PR number), FILED (open issue, no PR), NOT STAGED (no issue; named in a sizing document).

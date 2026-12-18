@@ -13,6 +13,8 @@ const h = vi.hoisted(() => ({
     request: vi.fn(),
     limit: vi.fn(),
     suppress: vi.fn(),
+    parked: false,
+    stopped: false,
     script: {
         summary: undefined as unknown as (arg: Arg, signal: AbortSignal) => Promise<unknown>,
         main: undefined as unknown as (arg: Arg, signal: AbortSignal) => Promise<unknown>,
@@ -27,6 +29,11 @@ vi.mock('../../request/interceptorSuppression', async (importOriginal) => ({
 vi.mock('../../../model/modelData/modelDataService.svelte', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../../model/modelData/modelDataService.svelte')>()),
     getModelContextLimit: h.limit,
+}))
+vi.mock('../../../storage/store2/saveLoop', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../storage/store2/saveLoop')>()),
+    isSaveLoopParked: () => h.parked,
+    isSaveLoopStopped: () => h.stopped,
 }))
 vi.mock('../../../tokenizer', () => ({ tokenizeNum: async (text: string) => new Array<number>(text.length).fill(0) }))
 vi.mock('../../../storage/tauriByteTransport', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../storage/tauriByteTransport')>()), isDesktopTransport: () => true }))
@@ -96,6 +103,8 @@ beforeEach(async () => {
     h.request.mockReset()
     h.limit.mockReset()
     h.suppress.mockReset()
+    h.parked = false
+    h.stopped = false
     saveNow.mockReset()
     prompts.confirmDeleteOldest.mockReset()
     prompts.confirmDeleteOldest.mockResolvedValue(true)
@@ -1061,6 +1070,38 @@ describe('H2b: Compact now is refused while the workspace rules are locked', () 
         workspace.config = { v: 1, denyTools: 'x' }
 
         expect(getUtilityCompaction()).toMatchObject({ canCompactNow: true, compactNowReason: null })
+        expect(await compactUtilityNow('p1')).toBe('stored')
+    })
+})
+
+describe('T5: Compact now on a page that cannot save', () => {
+    test('(R) T5 a parked page refuses Compact now before any request or write', async () => {
+        await history(2)
+        const before = JSON.stringify(getSavedConversation(openId()))
+        h.parked = true
+
+        expect(await compactUtilityNow('p1')).toBe('page-parked')
+
+        expect(summaryCalls()).toHaveLength(0)
+        expect(utilityConversation.compacting).toBe(false)
+        expect(utilityConversation.runId).toBeNull()
+        expect(JSON.stringify(getSavedConversation(openId()))).toBe(before)
+    })
+
+    test('(R) T5b a stopped page refuses with its own value, and stopped wins over parked', async () => {
+        await history(2)
+        h.stopped = true
+
+        expect(await compactUtilityNow('p1')).toBe('saving-stopped')
+        h.parked = true
+        expect(await compactUtilityNow('p1')).toBe('saving-stopped')
+
+        expect(summaryCalls()).toHaveLength(0)
+    })
+
+    test('(G) a page that can save still compacts', async () => {
+        await history(2)
+
         expect(await compactUtilityNow('p1')).toBe('stored')
     })
 })

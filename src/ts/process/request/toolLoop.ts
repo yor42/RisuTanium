@@ -64,6 +64,12 @@ export type ToolLoopState = {
      * Set only by a Utility run (its token cap); Iris and plain chat leave it unset and so have no cap.
      */
     budget?: () => Promise<'go' | 'stop'>
+    /**
+     * Asked synchronously immediately before a model tool call is handed to its client, after every wait `callMCPTool` makes
+     * itself (the budget question and the approval); 'stop' dispatches nothing. Read only through `dispatchGateOf`. The run
+     * that sets it ends itself when it answers 'stop'. Unset, every call dispatches.
+     */
+    dispatchGate?: () => 'go' | 'stop'
     /** The changed-file refusals of each folder path in this reply (G12, `folderApproval.ts`); created on first use. */
     folderChanged?: Map<string, number>
 }
@@ -310,6 +316,22 @@ export async function budgetGate(loop: ToolLoopState | undefined): Promise<'go' 
     }
     try{
         return await loop.budget() === 'go' ? 'go' : 'stop'
+    }
+    catch{
+        return 'stop'
+    }
+}
+
+/**
+ * Whether a tool call may be handed to its client now. A loop without a dispatch gate always goes. Fails closed: a gate
+ * that throws, or answers anything but 'go', stops the call.
+ */
+export function dispatchGateOf(loop: ToolLoopState | undefined): 'go' | 'stop' {
+    if(!loop?.dispatchGate){
+        return 'go'
+    }
+    try{
+        return loop.dispatchGate() === 'go' ? 'go' : 'stop'
     }
     catch{
         return 'stop'

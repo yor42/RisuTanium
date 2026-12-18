@@ -113,23 +113,34 @@ function productionDeps(): RestoreDeps {
     }
 }
 
+/** The part of `RestoreDeps` that says whether the app is still idle on Home. */
+export type HomeIdleDeps = Pick<RestoreDeps,
+    'didFirstSetup' | 'botSettingAtStart' | 'botMakerMode' | 'selectedCharID' | 'settingsOpen' | 'studioOpen' | 'customGuiMenu'
+    | 'playground' | 'utilityOpen' | 'realmStore' | 'charGrid' | 'library' | 'restoreInProgress' | 'busyKinds' | 'alertType'
+    | 'taskShown' | 'bootNoticeShowing' | 'realmLinkInUrl'>
+
+/** The production sources of `homeIdleAtLaunch`; read when used, like the restore's own. */
+export function productionHomeIdleDeps(): HomeIdleDeps {
+    return productionDeps()
+}
+
 /**
  * What the launch has already decided, as `startLaunchNavigation` passes it: `launchClaimed` is true when a
- * notification tap named a target that resolved and is being opened as the user's own pick. It is a
- * parameter and not a dependency so this module never imports the launch, which imports it.
+ * notification tap named a target that resolved and is being opened as the user's own pick, or a startup
+ * resume that will open its own screen. It is a parameter and not a dependency so this module never imports
+ * the launch, which imports it.
  */
 export interface RestoreLaunch {
     launchClaimed: boolean
 }
 
 /**
- * True when nothing has taken the app off Home or is about to; evaluated once, synchronously, at the start.
- * A claimed launch never holds: the target's own pick is the restore, and a second pick would compete with
- * it while an archived target still waits at Home.
+ * True when nothing has taken the app off Home or is about to: no Home-level surface is open, no import or
+ * restore runs and the first setup is done. Shared by the restore and the startup resume, so a surface added
+ * to the list guards both.
  */
-function guardHolds(deps: RestoreDeps, launch?: RestoreLaunch): boolean {
-    return !launch?.launchClaimed
-        && deps.didFirstSetup()
+export function homeIdleAtLaunch(deps: HomeIdleDeps): boolean {
+    return deps.didFirstSetup()
         && !deps.botSettingAtStart()
         && !get(deps.botMakerMode)
         && get(deps.selectedCharID) === -1
@@ -146,6 +157,15 @@ function guardHolds(deps: RestoreDeps, launch?: RestoreLaunch): boolean {
         && !get(deps.realmStore)
         && !get(deps.charGrid)
         && !deps.library.isOpen()
+}
+
+/**
+ * True when the restore may pick; evaluated once, synchronously, at the start. A claimed launch never holds:
+ * the target's own pick is the restore, and a second pick would compete with it while an archived target
+ * still waits at Home.
+ */
+function guardHolds(deps: RestoreDeps, launch?: RestoreLaunch): boolean {
+    return !launch?.launchClaimed && homeIdleAtLaunch(deps)
 }
 
 /**

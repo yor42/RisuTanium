@@ -16,7 +16,7 @@
  * No promise or callback here is left unobserved except through `detach` (abortRace.ts).
  */
 import { detach, linkedAbort, raceAbort, type RaceOutcome } from "../abortRace";
-import { advertisedToolKey, type ToolLoopState } from "../request/toolLoop";
+import { advertisedToolKey, dispatchGateOf, type ToolLoopState } from "../request/toolLoop";
 import type { WorkspaceStdioResolution } from "../utility/runServerTools";
 import type { MCPClient, MCPTool, RPCToolCallContent } from "./mcplib";
 import { onServerInvalidated, readServerStamp, runWorkspaceOf, type ServerStamp } from "./runServerClients";
@@ -320,6 +320,10 @@ async function runOnEntry<T>(url: string, run: Run, seams: WorkspaceStdioSeams, 
     }
 
     if (runSignal.aborted) {
+        return fail('stopped');
+    }
+    // A spawn consent answered after the run's page can no longer save starts no call; a listing is not a model call.
+    if (run.purpose === 'call' && dispatchGateOf(toolLoop) === 'stop') {
         return fail('stopped');
     }
     const now = readServerStamp(parsed.id, workspaceId);

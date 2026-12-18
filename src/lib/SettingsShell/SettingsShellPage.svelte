@@ -24,6 +24,7 @@
     import LanguageShellPage from './LanguageShellPage.svelte'
     import PluginsShellPage from './PluginsShellPage.svelte'
     import ModeVisibilityGroup from './ModeVisibilityGroup.svelte'
+    import StartupResumeSwitch from './StartupResumeSwitch.svelte'
     import ModeVisibilityConfirm from './ModeVisibilityConfirm.svelte'
     import { showAllModes, type HomeMode } from '../../ts/storage/homeModes'
     import type { PatternAnswer } from '../Nexus/pattern/patternWarning'
@@ -144,6 +145,7 @@
                     <OtherBotSettings />
                 {:else if current === 3}
                     <ModeVisibilityGroup onaskshowall={(trigger, hidden) => { showAllAsk = { trigger, hidden } }} />
+                    <StartupResumeSwitch />
                     <DisplayShellPage bind:this={displayPage} {phone} />
                 {:else if current === 4}
                     <PluginsShellPage />

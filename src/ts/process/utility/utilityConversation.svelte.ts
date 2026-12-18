@@ -59,6 +59,7 @@ import {
 } from './workspace/hookEngine'
 import { appendAudit } from '../mcp/toolAudit'
 import { randomUuid } from '../../util/randomUuid'
+import { isSaveLoopParked, isSaveLoopStopped } from '../../storage/store2/saveLoop'
 
 /**
  * What a workspace's real folder is on this device right now. `unavailable`: this page cannot use a folder (no consent read,
@@ -575,7 +576,7 @@ async function settleTurn(result: requestDataResponse, turn: UtilityTurn, signal
 export type SendRefusal =
     | 'busy' | 'empty' | 'turn-over-limit' | 'turn-over-ceiling' | 'workspace-gone' | 'preset-gone'
     | 'conversation-full' | 'entry-full' | 'storage-full' | 'read-only' | 'stale' | 'model-refused' | 'cap-stopped'
-    | 'hook-blocked' | 'hooks-unreadable'
+    | 'hook-blocked' | 'hooks-unreadable' | 'page-parked' | 'saving-stopped'
 
 /**
  * How a send ended. A refusal at send steps 1 to 5 (and a refused total prompt on a saved conversation) creates no record
@@ -631,6 +632,23 @@ function activePrompts(): UtilityPrompts {
 
 function refused(reason: SendRefusal, message: string): SendResult {
     return { status: 'refused', reason, message }
+}
+
+/**
+ * Why this page cannot keep a run's work. A stopped save loop never saves again; a parked one saves only if the park clears.
+ * Stopped wins when both hold. Reads the save loop's state only, never the transport.
+ */
+export function utilityCannotSave(): 'stopped' | 'parked' | null {
+    return isSaveLoopStopped() ? 'stopped' : isSaveLoopParked() ? 'parked' : null
+}
+
+/** The refusal text for a page that cannot save: a parked page is told to reload, a stopped one is not. */
+export function cannotSaveText(kind: 'stopped' | 'parked'): string {
+    return kind === 'stopped' ? language.utility.refusalSavingStopped : language.utility.refusalCannotSave
+}
+
+function cannotSaveRefusal(kind: 'stopped' | 'parked'): SendResult {
+    return refused(kind === 'stopped' ? 'saving-stopped' : 'page-parked', cannotSaveText(kind))
 }
 
 /** The id of the open conversation. */
@@ -1098,6 +1116,11 @@ async function prepareSend(presetId: string, text: string, again: { userTurnId: 
     // Read once: the mode is locked from `preparing`, and every use below and in runSend takes this value.
     const mode = utilityConversation.mode
     const assistantId = mode === 'hybrid' ? utilityConversation.assistantId : null
+    // First, before any rule, audit, question or write: a page that cannot save runs nothing it could not keep.
+    const cannotSave = utilityCannotSave()
+    if (cannotSave !== null) {
+        return { kind: 'refused', result: cannotSaveRefusal(cannotSave) }
+    }
     if (utilityConversation.readOnly !== null) {
         return { kind: 'refused', result: refused('read-only', language.utility.refusalReadOnly) }
     }
@@ -1198,6 +1221,11 @@ async function prepareSend(presetId: string, text: string, again: { userTurnId: 
         }
         if (utilityConversation.conversationId !== conversationId) {
             return { kind: 'refused', result: refused('stale', '') }
+        }
+        // The answer came after a park or stop: no cap is written for a send that will not run.
+        const cannotSaveNow = utilityCannotSave()
+        if (cannotSaveNow !== null) {
+            return { kind: 'refused', result: cannotSaveRefusal(cannotSaveNow) }
         }
         applyCap(conversationId, continueCap(used, utilityConversation.cap))
     }
@@ -1339,6 +1367,11 @@ async function runSendWith(
         || (prepared.assistantId !== null && !assistantAcceptsWork(prepared.assistantId))) {
         return refused('stale', '')
     }
+    // The last check before the first write: it also covers a park or stop that began during the delete-oldest question.
+    const cannotSaveAtStart = utilityCannotSave()
+    if (cannotSaveAtStart !== null) {
+        return cannotSaveRefusal(cannotSaveAtStart)
+    }
     // Begun here, in the same synchronous stretch as the request's preparation, and only while the page is visible (a
     // hidden page begins nothing until it is shown); a refusal above never started the service.
     keepAlive.start()
@@ -1470,6 +1503,15 @@ async function runSendWith(
         // Ended in the `finally` below, before any await, whatever way the run ends.
         let allowanceState: ToolLoopState | null = null
         const hookKey = `${mode}:${conversationId}`
+        // Set when this run was ended because the page can no longer save (not when the user had already stopped it).
+        let stoppedForSave = false
+        const stopForSave = (): 'stop' => {
+            if (!run.signal.aborted) {
+                stoppedForSave = true
+            }
+            abortUtilityRun(run.id)
+            return 'stop'
+        }
 
         try {
             // The tool set and the loop's workspace binding are fixed here, before any workspace text is read: instruction
@@ -1560,6 +1602,10 @@ async function runSendWith(
                     abortUtilityRun(run.id)
                     return 'stop'
                 }
+                // The answer came after a park or stop: Continue writes no cap on a page that cannot keep it.
+                if (utilityCannotSave() !== null) {
+                    return stopForSave()
+                }
                 // Continue keeps this run and its allowance; grants are not touched.
                 applyCap(conversationId, continueCap(used, utilityConversation.cap))
                 return 'go'
@@ -1567,6 +1613,9 @@ async function runSendWith(
             toolLoop.budget = async () => {
                 if (run.signal.aborted || utilityConversation.conversationId !== conversationId) {
                     return 'stop'
+                }
+                if (utilityCannotSave() !== null) {
+                    return stopForSave()
                 }
                 // Parallel tool calls of one round share one question. A question that throws ends the run as stopped.
                 try {
@@ -1579,6 +1628,8 @@ async function runSendWith(
                     return 'stop'
                 }
             }
+            // The last check before a call reaches its client, after the approval and cap waits.
+            toolLoop.dispatchGate = () => utilityCannotSave() === null ? 'go' : stopForSave()
             // The main request's sink: the usage, and the size of one prompt: the first round's when rounds were reported,
             // else the reported or estimated total. A summary request's sink adds usage only, so it never sets the last prompt.
             const applyUsage = (entry: UsageSinkEntry): void => {
@@ -1748,6 +1799,12 @@ async function runSendWith(
                     turn.capped = 'rounds'
                 }
             }
+            // Invariant: after the capped block, so a run ended because the page cannot save always shows that cause and
+            // is never offered Continue, whatever else ended it too. The text received so far is kept.
+            if (stoppedForSave) {
+                failedTurn(turn, language.utility.failureCannotSave)
+                delete turn.capped
+            }
             if (workspaceId !== null && turn.state === 'done' && utilityConversation.runId === run.id && utilityConversation.conversationId === conversationId) {
                 queueHookContext(hookKey, hookContextAt(getWorkspacePolicyView(workspaceId).hooks, 'after-reply', { mode, text: turn.content }))
             }
@@ -1758,6 +1815,10 @@ async function runSendWith(
             }
             else {
                 failedTurn(turn, errorText(error))
+            }
+            if (stoppedForSave) {
+                failedTurn(turn, language.utility.failureCannotSave)
+                delete turn.capped
             }
         }
         finally {
@@ -1785,13 +1846,12 @@ async function runSendWith(
             // The remembered library zip is dropped when a workspace run ends. A read that a Stop abandoned mid-load can still
             // store its zip after this; it is then dropped when the next workspace run ends. Only a run with a workspace can
             // read one, and the reader module (which loads the app store) is not loaded for a run that has none.
+            // Not awaited: nothing between the reply settling and the settled write below may wait, because a frozen hidden
+            // page may run no loading task until it is shown, and the turn would stay unstored with the keep-alive held. A
+            // clear that lands after the next run memoised a zip only costs that run a re-read. A reader that cannot load
+            // holds no zip.
             if (workspaceId !== null) {
-                try {
-                    (await import('./library/libraryRead')).clearLibraryReadMemo()
-                }
-                catch {
-                    // A reader that cannot load holds no zip.
-                }
+                void import('./library/libraryRead').then(({ clearLibraryReadMemo }) => clearLibraryReadMemo()).catch(() => { })
             }
             if (utilityConversation.runId === run.id) {
                 utilityConversation.runId = null
@@ -1927,8 +1987,13 @@ export function getUtilityCompaction(): UtilityCompactionView {
  * turn that the current summary does not, so it needs at least `COMPACT_NOW_MIN_TURNS` such turns and no live run. It is
  * a run of its own: Stop aborts it, and a delete of the conversation aborts it and stores nothing.
  */
-export async function compactUtilityNow(presetId: string): Promise<'stored' | 'failed' | 'aborted' | 'refused'> {
+export async function compactUtilityNow(presetId: string): Promise<'stored' | 'failed' | 'aborted' | 'refused' | 'page-parked' | 'saving-stopped'> {
     const db = DBState.db
+    // A summary this page cannot keep is not paid for. Nothing is awaited between this check and the run's first write.
+    const cannotSave = utilityCannotSave()
+    if (cannotSave !== null) {
+        return cannotSave === 'stopped' ? 'saving-stopped' : 'page-parked'
+    }
     if (utilityConversation.runId !== null || utilityConversation.preparing || utilityConversation.readOnly !== null) {
         return 'refused'
     }
@@ -2003,6 +2068,14 @@ export async function compactUtilityNow(presetId: string): Promise<'stored' | 'f
 /** A New or an open-other asks first when a run is live or the open conversation is unsaved and not empty. */
 function needsDiscardAsk(): boolean {
     return utilityConversation.runId !== null || (!isUtilityConversationSaved() && utilityConversation.turns.length > 0)
+}
+
+/**
+ * True when nothing here needs protecting: no send is being prepared and `needsDiscardAsk` is false, so an entry that
+ * replaces the open conversation asks nothing and loses nothing. The startup resume gates on this instead of asking.
+ */
+export function utilityEngineIdle(): boolean {
+    return !utilityConversation.preparing && !needsDiscardAsk()
 }
 
 /**
