@@ -1,6 +1,7 @@
 <script lang="ts">
     import { language } from 'src/lang'
     import { builtinToolsEnabled, setBuiltinToolsEnabled } from 'src/ts/process/utility/builtinToolsPref.svelte'
+    import { setSubTasksEnabled, subTasksEnabled } from 'src/ts/process/utility/subTasksPref.svelte'
     import CheckInput from '../UI/GUI/CheckInput.svelte'
 </script>
 
@@ -11,4 +12,8 @@
         <span class="rounded-md border border-darkborderc px-2 text-xs text-textcolor2" data-testid="builtin-tools-chip">{language.chatShellOnThisDevice}</span>
     </div>
     <p class="text-sm text-textcolor2" data-testid="builtin-tools-help">{language.utility.builtinToolsHelp}</p>
+    <div class="flex flex-wrap items-center gap-2" data-testid="sub-tasks-toggle">
+        <CheckInput check={subTasksEnabled()} onChange={setSubTasksEnabled} name={language.utility.subTasks} />
+    </div>
+    <p class="text-sm text-textcolor2" data-testid="sub-tasks-help">{language.utility.subTasksHelp}</p>
 </section>

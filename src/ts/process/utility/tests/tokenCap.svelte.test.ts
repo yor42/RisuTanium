@@ -21,6 +21,8 @@ import { setPageStorageMode } from '../../../storage/pageStorageMode'
 import { DBState } from '../../../stores.svelte'
 import type { UsageSinkEntry } from '../../../usage/usageCapture'
 import type { ToolLoopState } from '../../request/toolLoop'
+import { delegateSinkOf, type DelegateSink } from '../../mcp/delegateSink'
+import { setSubTasksEnabled } from '../subTasksPref.svelte'
 import type { Conversation, Placeholder } from '../conversations/conversationModel'
 import { getSavedConversation, resetConversationWriter, setConversationHooks } from '../conversations/conversationStore'
 import {
@@ -586,5 +588,61 @@ describe('persistence', () => {
 
         expect(getUtilityUsage()).toMatchObject({ used: 42, estimated: true })
         expect(getUtilityUsage().cost).toEqual({ kind: 'unknown' })
+    })
+})
+
+describe('A-T7 a sub-task\'s spend counts against the conversation cap', () => {
+    /** A request that stands in for the parent's tool round that called `delegate_task`: it reaches the owner's sink as the sub-task does. */
+    function delegating(body: (sink: DelegateSink, loop: ToolLoopState) => Promise<void>): void {
+        h.request.mockImplementation(async (arg: Arg) => {
+            const sink = delegateSinkOf(arg.toolLoop)
+            expect(sink, 'the run registered no sub-task sink').toBeDefined()
+            await body(sink!, arg.toolLoop!)
+            return { type: 'success', result: 'parent reply' }
+        })
+    }
+
+    beforeEach(() => {
+        setSubTasksEnabled(true)
+    })
+
+    afterEach(() => {
+        setSubTasksEnabled(false)
+    })
+
+    test('(R) progress past the cap asks once; declining aborts the root signal the child shares', async () => {
+        let asked: 'go' | 'stop' | null = null
+        let signal: AbortSignal | null = null
+        delegating(async (sink, loop) => {
+            sink.progress(600_000)
+            asked = await loop.budget!()
+            signal = loop.signal
+        })
+
+        await sendUtility('p1', 'go')
+
+        expect(asked).toBe('stop')
+        expect(prompts.confirmCap).toHaveBeenCalledTimes(1)
+        expect(prompts.confirmCap.mock.calls[0][0]).toMatchObject({ phase: 'in-run', used: 600_000, limit: 500_000 })
+        expect(signal!.aborted).toBe(true)
+        expect(utilityConversation.turns.at(-1)!.state).toBe('stopped')
+    })
+
+    test('(R) the child usage lands in the conversation and clears the in-flight count, so it is not counted twice', async () => {
+        prompts.confirmCap.mockResolvedValue(true)
+        const seen: Array<'go' | 'stop'> = []
+        delegating(async (sink, loop) => {
+            sink.progress(600_000)
+            seen.push(await loop.budget!())
+            sink.usage({ modelKey: 'm', reported: tokens(600_000), estimated: null })
+            seen.push(await loop.budget!())
+        })
+
+        await sendUtility('p1', 'go')
+
+        expect(seen).toEqual(['go', 'go'])
+        expect(prompts.confirmCap).toHaveBeenCalledTimes(1)
+        expect(record().usage).toEqual({ byModel: [{ modelKey: 'm', i: 600_000, o: 0, cr: 0, cw: 0, ei: 0, eo: 0 }] })
+        expect(utilityConversation.lastPrompt).toBeNull()
     })
 })

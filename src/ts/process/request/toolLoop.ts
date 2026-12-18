@@ -8,6 +8,9 @@ import type { RequestDataArgumentExtended, requestDataResponse } from './request
 /** The most tool rounds one user turn may spend, across every loop, retry, fallback and nested call. */
 export const TOOL_LOOP_MAX_ROUNDS = 25
 
+/** The most rounds any root's `maxRounds` may give a turn; a larger value is cut to it. */
+export const TOOL_ROUNDS_MAX = 250
+
 /** The most consecutive failed tool calls a loop that opts in may spend before its turn is capped. */
 export const TOOL_LOOP_MAX_CONSECUTIVE_ERRORS = 5
 
@@ -25,6 +28,22 @@ export type ToolLoopState = {
     /** The `error` steps since the last `ran` step; `denied`, `refused` and `stopped` neither add to nor reset it. */
     consecutiveErrors?: number
     readonly signal: AbortSignal | null
+    /**
+     * The tool rounds this turn may spend. Set only by a run owner on a root, when it creates the loop; a child never sets it.
+     * Absent, or not a whole number of at least 1, the turn has `TOOL_LOOP_MAX_ROUNDS`. Read only through `roundLimitOf`.
+     */
+    maxRounds?: number
+    /**
+     * The turn's root state, on a sub-task's state. The child spends the root's rounds, errors and budget and has no allowance of
+     * its own; `rootOf` follows exactly one link, and a state whose parent has a parent is capped.
+     */
+    readonly parent?: ToolLoopState
+    /** Set on a sub-task's state by `applyTurnScope`: only side-effect-free tools may run, whatever else is advertised. */
+    readOnly?: boolean
+    /** Set on a sub-task's state when its round ceiling was passed; the root is not capped by it. */
+    childCapped?: boolean
+    /** Set on a sub-task's state once its last round is charged: every call is refused and the follow-up answers without tools. */
+    windDown?: boolean
     /**
      * The workspace this run's `internal:workspace` tools act on. Set only by the run that owns the workspace;
      * never taken from tool arguments. A call to a workspace tool without it is refused before any prompt.
@@ -92,7 +111,7 @@ export type ToolLoopFolder = {
 }
 
 /** Why the gate refused a call, as the step list can tell the user; the model is never told more than the matching refusal text. */
-export type ToolRefusalReason = 'no-server' | 'unadvertised' | 'no-workspace' | 'no-folder' | 'folder-missing' | 'floor' | 'deny-list' | 'hook' | 'server-changed'
+export type ToolRefusalReason = 'no-server' | 'unadvertised' | 'no-workspace' | 'no-folder' | 'folder-missing' | 'floor' | 'deny-list' | 'hook' | 'server-changed' | 'limit'
 
 /** How a tool call ended: it `ran` (was let through to run), the user `denied` it, the loop `refused` it, it failed with an `error`, or the run was `stopped`. */
 export type ToolStepOutcome = 'ran' | 'denied' | 'refused' | 'error' | 'stopped'
@@ -206,15 +225,17 @@ export function redactedStepSummary(url: string | undefined, name: string, args:
  */
 export function reportToolStep(state: ToolLoopState | undefined, name: string, args: unknown, outcome: ToolStepOutcome, reason?: ToolRefusalReason, via?: ToolStepVia, url?: string, extra?: { undo?: ToolStepUndo }): void {
     if(state){
+        // A sub-task's errors count on the root: the turn has one run of consecutive errors.
+        const root = rootOf(state)
         if(outcome === 'error'){
-            state.consecutiveErrors = (state.consecutiveErrors ?? 0) + 1
-            if(state.maxConsecutiveErrors !== undefined && state.consecutiveErrors >= state.maxConsecutiveErrors){
-                state.capped = true
-                state.errorCapped = true
+            root.consecutiveErrors = (root.consecutiveErrors ?? 0) + 1
+            if(root.maxConsecutiveErrors !== undefined && root.consecutiveErrors >= root.maxConsecutiveErrors){
+                root.capped = true
+                root.errorCapped = true
             }
         }
         else if(outcome === 'ran'){
-            state.consecutiveErrors = 0
+            root.consecutiveErrors = 0
         }
     }
     const hook = state?.onStep
@@ -258,8 +279,33 @@ export function abortedResult(): requestDataResponse {
     }
 }
 
-function toolLoopLimitText(): string {
-    return fillLang(language.errors.toolLoopLimit, { rounds: TOOL_LOOP_MAX_ROUNDS })
+/** The turn's root: a sub-task's parent, otherwise the state itself. Follows exactly one link. */
+export function rootOf(state: ToolLoopState): ToolLoopState {
+    return state.parent ?? state
+}
+
+/**
+ * The most tool rounds the turn of `state` may spend, read from the root. A `maxRounds` that is not a whole number of at
+ * least 1 fails closed to `TOOL_LOOP_MAX_ROUNDS`, and a larger one is cut to `TOOL_ROUNDS_MAX`. Every round check of a root
+ * and of its sub-task reads the limit here.
+ */
+export function roundLimitOf(state: ToolLoopState): number {
+    const limit = rootOf(state).maxRounds
+    return limit !== undefined && Number.isSafeInteger(limit) && limit >= 1 ? Math.min(limit, TOOL_ROUNDS_MAX) : TOOL_LOOP_MAX_ROUNDS
+}
+
+/** Whether `state` is a sub-task that cannot take another round: its own ceiling passed, its root capped, or it sits under a sub-task. */
+function childBlocked(state: ToolLoopState): boolean {
+    return state.parent !== undefined && (state.childCapped === true || state.parent.capped || state.parent.parent !== undefined)
+}
+
+function toolLoopLimitText(limit: number = TOOL_LOOP_MAX_ROUNDS): string {
+    return fillLang(language.errors.toolLoopLimit, { rounds: limit })
+}
+
+/** The cap text naming the limit `loop`'s turn ran under. */
+export function capTextFor(loop: ToolLoopState): string {
+    return toolLoopLimitText(roundLimitOf(loop))
 }
 
 /** The failure of a turn whose tool budget is spent: no retry, no fallback model, and the error names the cap. */
@@ -289,7 +335,28 @@ export function beginToolRound(arg: ToolLoopArg): ToolLoopGate {
     if(runAborted(arg) || state.signal?.aborted === true){
         return 'aborted'
     }
-    if(state.capped || state.rounds >= TOOL_LOOP_MAX_ROUNDS){
+    const root = rootOf(state)
+    const limit = roundLimitOf(state)
+    if(state.parent !== undefined){
+        // A sub-task draws from the root's remaining rounds: it never gets an allowance of its own, and its ceiling leaves
+        // the wind-down round and the parent's reserved round.
+        if(childBlocked(state) || state.windDown === true){
+            state.childCapped = true
+            return 'cap'
+        }
+        if(root.rounds < limit - 2){
+            root.rounds++
+            return 'go'
+        }
+        if(root.rounds < limit - 1){
+            root.rounds++
+            state.windDown = true
+            return 'go'
+        }
+        state.childCapped = true
+        return 'cap'
+    }
+    if(state.capped || state.rounds >= limit){
         state.capped = true
         return 'cap'
     }
@@ -302,7 +369,7 @@ export function toolBlockGate(arg: ToolLoopArg): ToolLoopGate {
     if(runAborted(arg) || arg.toolLoop?.signal?.aborted === true){
         return 'aborted'
     }
-    if(arg.toolLoop?.capped === true){
+    if(arg.toolLoop?.capped === true || (arg.toolLoop !== undefined && childBlocked(arg.toolLoop))){
         return 'cap'
     }
     return 'go'
@@ -313,11 +380,13 @@ export function toolBlockGate(arg: ToolLoopArg): ToolLoopGate {
  * closed ('stop'): an unreadable limit must never let a run spend past it.
  */
 export async function budgetGate(loop: ToolLoopState | undefined): Promise<'go' | 'stop'> {
-    if(!loop?.budget){
+    // A sub-task asks the root's budget: its spend is the turn's.
+    const budget = loop === undefined ? undefined : rootOf(loop).budget
+    if(!budget){
         return 'go'
     }
     try{
-        return await loop.budget() === 'go' ? 'go' : 'stop'
+        return await budget() === 'go' ? 'go' : 'stop'
     }
     catch{
         return 'stop'
@@ -329,11 +398,12 @@ export async function budgetGate(loop: ToolLoopState | undefined): Promise<'go' 
  * that throws, or answers anything but 'go', stops the call.
  */
 export function dispatchGateOf(loop: ToolLoopState | undefined): 'go' | 'stop' {
-    if(!loop?.dispatchGate){
+    const gate = loop === undefined ? undefined : rootOf(loop).dispatchGate
+    if(!gate){
         return 'go'
     }
     try{
-        return loop.dispatchGate() === 'go' ? 'go' : 'stop'
+        return gate() === 'go' ? 'go' : 'stop'
     }
     catch{
         return 'stop'

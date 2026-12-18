@@ -96,6 +96,8 @@ export interface ImportRequest {
     utilityConversations?: readonly JsonObject[]
     /** The page's own history limits, kept by value. Absent: the imported profile has none; the tree's own key is removed either way. */
     utilityHistoryLimits?: JsonObject
+    /** The page's own tool rounds per reply, kept by value and verbatim (a junk or out-of-range value included): a `.bin` carries none. Absent: the imported profile has none; the tree's own key is removed either way. */
+    utilityToolRounds?: JsonValue
     /**
      * The page's own skill library container, kept by value and verbatim (a container that is not an array, and a record this
      * build cannot read, included): a `.bin` carries none. Absent: the imported profile has none; the tree's own key is removed
@@ -288,7 +290,7 @@ export function repairImportRoot(tree: Database): void {
  * `resolveLegacyTree` has already removed `taskPresets`. Shared by the whole and the streamed prepare.
  */
 export function applyImportOverlay(
-    database: Database, request: Pick<ImportRequest, 'taskPresets' | 'utilityWorkspaces' | 'utilityConversations' | 'utilityHistoryLimits' | 'utilityLibrary' | 'utilityLibraryLimits' | 'utilityMcpServers' | 'slashCommands' | 'utilityAssistants' | 'defaultUtilityAssistantId' | 'utilityMemory' | 'themePacks' | 'activeThemePack' | 'usageStatics' | 'usagePriceOverrides' | 'ltmEngine' | 'ltmSettings' | 'chatDrafts'>,
+    database: Database, request: Pick<ImportRequest, 'taskPresets' | 'utilityWorkspaces' | 'utilityConversations' | 'utilityHistoryLimits' | 'utilityToolRounds' | 'utilityLibrary' | 'utilityLibraryLimits' | 'utilityMcpServers' | 'slashCommands' | 'utilityAssistants' | 'defaultUtilityAssistantId' | 'utilityMemory' | 'themePacks' | 'activeThemePack' | 'usageStatics' | 'usagePriceOverrides' | 'ltmEngine' | 'ltmSettings' | 'chatDrafts'>,
 ): void {
     if (request.taskPresets !== undefined && request.taskPresets.length > 0) {
         // The objects stay open: the type names the fields this build reads, the stored object keeps every key.
@@ -308,6 +310,11 @@ export function applyImportOverlay(
     }
     if (request.utilityHistoryLimits !== undefined) {
         database.utilityHistoryLimits = structuredClone(request.utilityHistoryLimits) as UtilityHistoryLimits
+    }
+    // The tool rounds sit in the config root as well: the file's own key is removed, then the page's value is set as it is.
+    delete database.utilityToolRounds
+    if (request.utilityToolRounds !== undefined) {
+        database.utilityToolRounds = structuredClone(request.utilityToolRounds) as unknown as Database['utilityToolRounds']
     }
     // The skill library and its limits sit in the config root too: the file's own keys are removed, then the page's values are
     // set as they are, so a container this build cannot read survives the import.
@@ -469,7 +476,7 @@ export type PrepareStop = Extract<ImportOutcome, { status: 'declined' | 'read-fa
  * repair would replace.
  */
 export async function prepareImport(
-    request: Pick<ImportRequest, 'source' | 'reader' | 'lists' | 'env' | 'resolve' | 'taskPresets' | 'utilityWorkspaces' | 'utilityConversations' | 'utilityHistoryLimits' | 'utilityLibrary' | 'utilityLibraryLimits' | 'utilityMcpServers' | 'slashCommands' | 'utilityAssistants' | 'defaultUtilityAssistantId' | 'utilityMemory' | 'themePacks' | 'activeThemePack' | 'usageStatics' | 'usagePriceOverrides' | 'ltmEngine' | 'ltmSettings' | 'chatDrafts' | 'baseContent'>, hooks: ImportHooks,
+    request: Pick<ImportRequest, 'source' | 'reader' | 'lists' | 'env' | 'resolve' | 'taskPresets' | 'utilityWorkspaces' | 'utilityConversations' | 'utilityHistoryLimits' | 'utilityToolRounds' | 'utilityLibrary' | 'utilityLibraryLimits' | 'utilityMcpServers' | 'slashCommands' | 'utilityAssistants' | 'defaultUtilityAssistantId' | 'utilityMemory' | 'themePacks' | 'activeThemePack' | 'usageStatics' | 'usagePriceOverrides' | 'ltmEngine' | 'ltmSettings' | 'chatDrafts' | 'baseContent'>, hooks: ImportHooks,
 ): Promise<PreparedImport | PrepareStop> {
     let tree = request.source.tree
     if (tree === null) {

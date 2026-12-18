@@ -395,6 +395,9 @@ async function exportCopyOf(db: Database, inlined: ReadonlyMap<string, Database[
     // first); both keys are removed, not set to undefined, and the page keeps its values.
     delete plain.utilityConversations
     delete plain.utilityHistoryLimits
+    // The tool rounds per reply in Utility and Hybrid are fork-only and have no place in a .bin (the export confirm names them
+    // first); the key is removed, not set to undefined, and the page keeps its value.
+    delete plain.utilityToolRounds
     // The skill library records and their limits are fork-only and have no place in a .bin (the export confirm names them first);
     // both keys are removed, not set to undefined, and the page keeps its values. The library's asset files are filtered from the
     // asset listing below.
@@ -1176,6 +1179,23 @@ async function confirmOmitConversations(session: ExportSession, left: { count: n
 }
 
 /**
+ * Whether the tool rounds field is stored, whatever its value: a stored junk or out-of-range value is fork data too, and a
+ * `.bin` drops it. Nothing is asked when the field is absent.
+ */
+function toolRoundsLeftOut(db: Database): boolean {
+    return db.utilityToolRounds !== undefined
+}
+
+/**
+ * Asks, before the writer opens, whether to create the backup without the tool rounds per reply (a `.bin` has no place for
+ * them; this device keeps them and a `.rtb` carries them). True when none are stored or the person confirms; declining
+ * writes nothing.
+ */
+async function confirmOmitToolRounds(session: ExportSession, present: boolean): Promise<boolean> {
+    return await confirmDuringExport(session, present, async () => !present || await alertConfirm(language.backupToolRoundsConfirm))
+}
+
+/**
  * What a `.bin` leaves out of the skill library: one label per record (name, or position when there is no readable name; an
  * unreadable record is counted too), the position label of a container that is not an array, and whether the limits field is
  * present. An absent field or an empty array names nothing. Nothing is asked when no label and no limits are present.
@@ -1406,6 +1426,7 @@ async function confirmForkOnlyLeaveOut(session: ExportSession, options: BackupEx
         && await confirmOmitTaskParameters(session, taskParameterLeaveOut(db))
         && await confirmOmitIrisHistory(session, irisHistory)
         && await confirmOmitConversations(session, conversationsLeftOut(db))
+        && await confirmOmitToolRounds(session, toolRoundsLeftOut(db))
         && await confirmOmitSkillLibrary(session, skillLibraryLeftOut(db))
         && await confirmOmitMcpServers(session, mcpServersLeftOut(db))
         && await confirmOmitSlashCommands(session, slashCommandsLeftOut(db))
@@ -1415,7 +1436,7 @@ async function confirmForkOnlyLeaveOut(session: ExportSession, options: BackupEx
     if (ask === undefined) {
         return await perKind()
     }
-    const summary = binLeaveOutSummary({ chats: forkOnlyLabels, taskPresets: taskPresetLabels(db), workspaces: workspaceLabels(db), workspacesConfigured: configuredWorkspaceLabels(db), themePacks: themePackLabels(db), usageStats: hasUsageData(db), chroMemory: chroMemoryLeftOut(db, vectors), chatDrafts: chatDraftsLeftOut(db), presetLocks: forkOnlyLockIds(db), taskParameters: taskParameterLeaveOut(db), irisHistory, utilityConversations: conversationsLeftOut(db), skillLibrary: skillLibraryLeftOut(db), mcpServers: mcpServersLeftOut(db), slashCommands: slashCommandsLeftOut(db), utilityAssistants: assistantsLeftOut(db), assistantMemory: memoryLeftOut(db) })
+    const summary = binLeaveOutSummary({ chats: forkOnlyLabels, taskPresets: taskPresetLabels(db), workspaces: workspaceLabels(db), workspacesConfigured: configuredWorkspaceLabels(db), themePacks: themePackLabels(db), usageStats: hasUsageData(db), chroMemory: chroMemoryLeftOut(db, vectors), chatDrafts: chatDraftsLeftOut(db), presetLocks: forkOnlyLockIds(db), taskParameters: taskParameterLeaveOut(db), irisHistory, utilityConversations: conversationsLeftOut(db), utilityToolRounds: toolRoundsLeftOut(db), skillLibrary: skillLibraryLeftOut(db), mcpServers: mcpServersLeftOut(db), slashCommands: slashCommandsLeftOut(db), utilityAssistants: assistantsLeftOut(db), assistantMemory: memoryLeftOut(db) })
     if (summary.length === 0) {
         return true
     }

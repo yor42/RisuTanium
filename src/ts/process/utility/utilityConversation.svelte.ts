@@ -22,7 +22,7 @@ import { allowanceClasses, endAllowance } from '../mcp/toolAllowance.svelte'
 import type { CapabilityClass } from '../mcp/toolCapability'
 import { suppressInterceptorsFor } from '../request/interceptorSuppression'
 import { fillLang } from 'src/lang/fill'
-import { newToolLoop, TOOL_LOOP_MAX_CONSECUTIVE_ERRORS, type ToolLoopFolder, type ToolLoopState, type ToolStep } from '../request/toolLoop'
+import { capTextFor, newToolLoop, TOOL_LOOP_MAX_CONSECUTIVE_ERRORS, type ToolLoopFolder, type ToolLoopState, type ToolStep } from '../request/toolLoop'
 import { assembleCompactionPrompt, assembleUtilityPrompt, type LabelledTurn, type UtilityPromptTurn } from './utilityPrompt'
 import { abortConversationRuns, abortUtilityRun, startUtilityRun, utilityRunLive, type UtilityRun } from './utilityRuns.svelte'
 import { createRunKeepAlive, type RunKeepAlive } from './runKeepAlive'
@@ -46,6 +46,9 @@ import {
 } from './conversations/conversationStore'
 import { checklistPromptBlock, readChecklist, type ChecklistItem, type ChecklistState } from './conversations/checklist'
 import { registerChecklistSink } from '../mcp/checklistSink'
+import { registerDelegateSink } from '../mcp/delegateSink'
+import { subTasksEnabled } from './subTasksPref.svelte'
+import { readToolRounds } from './toolRounds'
 import {
     addUsage, capJson, capLimit, capReached, capTokens, continueCap, editCap, emptyUsage, hasEstimate, isEmptyUsage, readCap, readUsage, usageCost, usageJson, usedTokens,
     type CapField, type ConversationUsage, type UsageCost,
@@ -1552,6 +1555,8 @@ async function runSendWith(
             // tool set is still fixed before any text is read.
             const skills = workspaceId === null ? [] : runSkillCandidates(workspaceId)
             const toolLoop: ToolLoopState = newToolLoop(run.signal)
+            // The reply's round limit is read once, here: a later change of the setting moves the next send, never this run.
+            toolLoop.maxRounds = readToolRounds(db)
             toolLoop.onUserWait = keepAlive.wait
             allowanceState = toolLoop
             heldRun = { runId: run.id, state: toolLoop }
@@ -1609,10 +1614,31 @@ async function runSendWith(
             // The checklist is offered in either kind of run under the same switch and format gate, unless the stored value is
             // one this build cannot read (it is never written over, so the tool is not offered).
             const checklist = pureToolsAllowed(preset.model, builtinToolsEnabled()) && checklistAtStart.unreadable !== true
-            const scope = buildTurnScope({ mode, workspace: workspaceId === null ? null : { id: workspaceId }, folder: runFolder, skills, scripts: scriptTools, servers: serverTools, pure, checklist })
+            // Sub-tasks are offered only where the pure tools are, and only while their own switch is on.
+            const delegate = pure && subTasksEnabled()
+            const scope = buildTurnScope({ mode, workspace: workspaceId === null ? null : { id: workspaceId }, folder: runFolder, skills, scripts: scriptTools, servers: serverTools, pure, checklist, delegate })
             applyTurnScope(toolLoop, scope)
             // Reported tokens of the attempt in flight that the conversation's usage does not hold yet; the sink moves them there.
             let runReported = 0
+            // The same for a sub-task's request in flight; it is zeroed when that request's usage lands in the conversation.
+            let childReported = 0
+            if (delegate) {
+                registerDelegateSink(toolLoop, {
+                    mode,
+                    model: preset.model,
+                    instructions: preset.instructions,
+                    persona: preset.persona,
+                    maxTokens: preset.maxTokens,
+                    temperature: preset.temperature,
+                    usage: (entry) => {
+                        addUsageTo(conversationId, entry)
+                        childReported = 0
+                    },
+                    progress: (reported) => {
+                        childReported = reported
+                    },
+                })
+            }
             // The first round's prompt size of the main request (input and cache), and the compaction point it was sent with.
             // The usage meter sums every tool round, so only the first round is the size of one prompt.
             let firstRound: number | null = null
@@ -1622,7 +1648,7 @@ async function runSendWith(
             let sentThrough: string | null = priorThrough
             let pendingBudget: Promise<'go' | 'stop'> | null = null
             const askInRun = async (): Promise<'go' | 'stop'> => {
-                const used = usedTokens(utilityConversation.usage) + runReported
+                const used = usedTokens(utilityConversation.usage) + runReported + childReported
                 const limit = capLimit(utilityConversation.cap)
                 if (limit === null || !capReached(used, utilityConversation.cap)) {
                     return 'go'
@@ -1826,6 +1852,8 @@ async function runSendWith(
                     turn.capped = 'errors'
                 }
                 else {
+                    // The provider's cap text carries the default limit; the stored text names the limit this reply ran under.
+                    turn.error = capTextFor(toolLoop)
                     turn.capped = 'rounds'
                 }
             }

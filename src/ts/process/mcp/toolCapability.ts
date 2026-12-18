@@ -152,6 +152,8 @@ const INTERNAL_CAPABILITIES: Readonly<Record<string, ClassRows>> = {
     'internal:pure': rows('free', ['current_time', 'calculate', 'roll_dice', 'convert_units']),
     // The checklist of the conversation the run belongs to: it writes only that conversation's own record field.
     'internal:checklist': rows('free', ['update_checklist']),
+    // A sub-task of the turn: one child request that spends the turn's own rounds and budget, with only side-effect-free tools.
+    'internal:delegate': rows('free', ['delegate_task']),
     'internal:workspace': {
         ...rows('read', ['list_files', 'read_file', 'search_files', 'read_skill']),
         ...rows('workspace-write', ['write_file', 'edit_file', 'move_file']),
@@ -188,6 +190,18 @@ const INTERNAL_CAPABILITIES: Readonly<Record<string, ClassRows>> = {
             'iris-propose-greeting-edit',
         ]),
     },
+}
+
+/**
+ * The tools a read-only sub-task may run: the `internal:pure` tools, which read no chat, file or setting and reach no network.
+ * An allow-list on purpose: a tool of the `free` class that is not named here (the checklist, a nested model call, a web
+ * search, the delegation itself) is refused in a sub-task.
+ */
+export const SIDE_EFFECT_FREE_TOOLS: ReadonlySet<string> = new Set(['current_time', 'calculate', 'roll_dice', 'convert_units'])
+
+/** Whether a sub-task marked read-only may run `name` of the client `url`. */
+export function isSideEffectFree(url: string, name: string): boolean {
+    return url === 'internal:pure' && SIDE_EFFECT_FREE_TOOLS.has(name)
 }
 
 /** The client URL of approved workspace scripts. */

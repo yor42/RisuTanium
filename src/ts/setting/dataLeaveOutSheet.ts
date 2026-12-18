@@ -99,6 +99,9 @@ export function leaveOutSheetDef(summary: readonly BinLeaveOutEntry[]): PatternW
             case 'utilityConversations':
                 appItems.push(language.settingsShellDataLeaveOutConversations(entry.count, entry.unreadable, entry.limits));
                 break;
+            case 'utilityToolRounds':
+                appItems.push(language.settingsShellDataLeaveOutToolRounds);
+                break;
             case 'skillLibrary':
                 appItems.push(language.settingsShellDataLeaveOutSkillLibrary(entry.count, entry.limits));
                 if (entry.count > 0) {
@@ -155,6 +158,7 @@ export function leftOutKindLabels(summary: readonly BinLeaveOutEntry[]): string[
             case 'taskParameters': return language.settingsShellDataKindTaskParameters;
             case 'irisHistory': return language.settingsShellDataKindIrisHistory;
             case 'utilityConversations': return language.settingsShellDataKindConversations;
+            case 'utilityToolRounds': return language.settingsShellDataKindToolRounds;
             case 'skillLibrary': return language.settingsShellDataKindSkillLibrary;
             case 'mcpServers': return language.settingsShellDataKindMcpServers;
             case 'slashCommands': return language.settingsShellDataKindSlashCommands;

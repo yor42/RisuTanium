@@ -15,6 +15,8 @@ export type TurnScope = {
     readonly advertised: ReadonlySet<string>
     readonly folder: ToolLoopFolder | null
     readonly useStreaming: boolean
+    /** Whether the request is a read-only sub-task: its loop refuses every tool outside the side-effect-free set. */
+    readonly readOnly: boolean
 }
 
 /** The default streaming rule: a request streams only when it offers no tool. */
@@ -29,7 +31,7 @@ export function streamingPolicy(tools: readonly AdvertisedTool[]): boolean {
  */
 export function buildTurnScope(input: TurnScopeInput): TurnScope {
     const { tools, advertised } = advertisedFor(input)
-    return { tools, advertised, folder: input.folder ?? null, useStreaming: (input.streamingPolicy ?? streamingPolicy)(tools) }
+    return { tools, advertised, folder: input.folder ?? null, useStreaming: (input.streamingPolicy ?? streamingPolicy)(tools), readOnly: input.readOnly === true }
 }
 
 /**
@@ -40,6 +42,9 @@ export function buildTurnScope(input: TurnScopeInput): TurnScope {
  */
 export function applyTurnScope(toolLoop: ToolLoopState, scope: TurnScope): void {
     toolLoop.advertised = scope.advertised
+    if (scope.readOnly) {
+        toolLoop.readOnly = true
+    }
     if (scope.folder !== null) {
         toolLoop.folder = scope.folder
     }

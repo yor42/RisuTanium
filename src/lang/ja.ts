@@ -402,6 +402,7 @@ export const languageJapanese = {
         unreadable > 0 ? `読み取れなかった保存済みのユーティリティとハイブリッドの会話 ${unreadable} 件` : '',
         limits ? '保存済みのユーティリティとハイブリッドの会話に設定した上限' : '',
     ].filter((part) => part !== '').join('、'),
+    settingsShellDataLeaveOutToolRounds: "ユーティリティとハイブリッドに設定した返信ごとのツールラウンド数",
     settingsShellDataLeaveOutSkillLibrary: (count: number, limits: boolean) => [
         count > 0 ? `スキルライブラリのエントリ ${count} 件` : '',
         limits ? 'スキルライブラリに設定した上限' : '',
@@ -424,6 +425,7 @@ export const languageJapanese = {
     settingsShellDataKindUsage: "使用統計とモデル価格",
     settingsShellDataKindIrisHistory: "Irisとの会話",
     settingsShellDataKindConversations: "保存済みのユーティリティとハイブリッドの会話とその上限",
+    settingsShellDataKindToolRounds: "ユーティリティとハイブリッドの返信ごとのツールラウンド数",
     settingsShellDataKindSkillLibrary: "スキルライブラリとその上限",
     settingsShellDataKindMcpServers: "MCP サーバー",
     settingsShellDataKindSlashCommands: "カスタムスラッシュコマンド",
@@ -4895,6 +4897,7 @@ export const languageJapanese = {
         `${count}件のユーティリティのワークスペースはこのデバイスと .rtb バックアップにのみ保存されており、.bin バックアップファイルには保存できる場所がないため、このバックアップから除外されます。ワークスペースはこのアプリに残り、バックアップにだけ含まれません。除外してバックアップを作成しますか？拒否した場合、バックアップファイルは作成されません。まだ何も書き込まれていません。\n\n${names.join('\n')}${count > names.length ? `\n...ほか${count - names.length}件` : ''}`,
     backupThemePacksConfirm: (count: number, names: string[]) =>
         `${count}件のテーマパックはこのデバイスと.rtbバックアップにのみ保存されており、.binバックアップファイルにはそれらとそのファイルを保存できる場所がないため、このバックアップから除外されます。テーマパックはこのアプリに残り、バックアップにだけ含まれません。除外してバックアップを作成しますか？拒否した場合、バックアップファイルは作成されません。まだ何も書き込まれていません。\n\n${names.join('\n')}${count > names.length ? `\n...ほか${count - names.length}件` : ''}`,
+    backupToolRoundsConfirm: ".bin バックアップには、ユーティリティとハイブリッドに設定した返信ごとのツールラウンド数を保存する場所がないため、このバックアップではその設定が除外されます。この端末には残り、.rtb バックアップには含まれます。この設定を含めずにバックアップを作成しますか？",
     backupConversationsConfirm: (what: string) => `.bin バックアップには保存済みのユーティリティとハイブリッドの会話やその上限を保存する場所がないため、このバックアップでは次が除外されます：${what}。この端末には残り、.rtb バックアップには含まれます。それらを含めずにバックアップを作成しますか？`,
     backupAssistantsConfirm: (what: string, names: string[], more: number) => `.bin バックアップにはハイブリッドアシスタントを保存する場所がないため、このバックアップでは次が除外されます：${what}。この端末には残り、.rtb バックアップには含まれます。それらを含めずにバックアップを作成しますか？${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n...ほか ${more} 件` : ''}` : ''}`,
     backupAssistantMemoryConfirm: (what: string) => `.bin バックアップにはアシスタントのメモリーノートを保存する場所がないため、このバックアップでは次が除外されます：${what}。この端末には残り、.rtb バックアップには含まれます。それらを含めずにバックアップを作成しますか？`,
@@ -6140,6 +6143,15 @@ export const languageJapanese = {
         errorCapped: "モデルのツール呼び出しが{errors}回連続で失敗したため、返信を停止しました。",
         builtinTools: "チャットで内蔵ツールを使用",
         builtinToolsHelp: "モデルがチェックリストを管理し、ワークスペースのない会話では時刻の確認、計算、サイコロ、単位換算を行えるようにします。返信はストリーミングされず、まとめて届きます。Custom APIとカスタムモデルでは使用されません。モデルがツールに対応していない場合はオフにしてください。",
+        subTasks: "サブタスクを許可",
+        subTasksHelp: "ワークスペースのない会話では、モデルがタスクの一部をヘルパーに任せられます。内蔵ツールが必要です。",
+        toolRounds: {
+            label: "返信ごとのツールラウンド数",
+            help: "サブタスクも同じ上限のラウンドを使用します。",
+            outOfRange: (min: number, max: number) => `${min}から${max}までの整数を入力してください。`,
+            restoring: "復元を実行中です。完了してからもう一度お試しください。",
+            readOnly: "このページは現在、変更を保存できません。",
+        },
         checklist: {
             title: "チェックリスト",
             progress: "{total}件中{done}件完了",

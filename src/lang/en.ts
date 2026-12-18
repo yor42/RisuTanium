@@ -407,6 +407,7 @@ export const languageEnglish = {
         unreadable > 0 ? (unreadable === 1 ? '1 saved Utility or Hybrid conversation that could not be read' : `${unreadable} saved Utility and Hybrid conversations that could not be read`) : '',
         limits ? 'the limits you set for saved Utility and Hybrid conversations' : '',
     ].filter((part) => part !== '').join(' and '),
+    settingsShellDataLeaveOutToolRounds: 'the tool rounds per reply you set for Utility and Hybrid',
     settingsShellDataLeaveOutSkillLibrary: (count: number, limits: boolean) => [
         count > 0 ? (count === 1 ? '1 skill library entry' : `${count} skill library entries`) : '',
         limits ? 'the limits you set for the skill library' : '',
@@ -429,6 +430,7 @@ export const languageEnglish = {
     settingsShellDataKindUsage: 'Usage statistics and model prices',
     settingsShellDataKindIrisHistory: 'Iris conversations',
     settingsShellDataKindConversations: 'Saved Utility and Hybrid conversations and their limits',
+    settingsShellDataKindToolRounds: 'Utility and Hybrid tool rounds per reply',
     settingsShellDataKindSkillLibrary: 'Skill library and its limits',
     settingsShellDataKindMcpServers: 'MCP servers',
     settingsShellDataKindSlashCommands: 'Custom slash commands',
@@ -4902,6 +4904,7 @@ export const languageEnglish = {
         `${count === 1 ? '1 utility workspace is' : `${count} utility workspaces are`} saved on this device and in .rtb backups only, and a .bin backup file has no place for ${count === 1 ? 'it' : 'them'}, so ${count === 1 ? 'it' : 'they'} would be left out of this backup. ${count === 1 ? 'It stays' : 'They stay'} in this app; only the backup lacks ${count === 1 ? 'it' : 'them'}. Create the backup without ${count === 1 ? 'it' : 'them'}? If you decline, no backup file is created. Nothing has been written yet.\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
     backupThemePacksConfirm: (count: number, names: string[]) =>
         `${count === 1 ? '1 theme pack is' : `${count} theme packs are`} saved on this device and in .rtb backups only, and a .bin backup file has no place for ${count === 1 ? 'it or its files' : 'them or their files'}, so ${count === 1 ? 'it' : 'they'} would be left out of this backup. ${count === 1 ? 'It stays' : 'They stay'} in this app; only the backup lacks ${count === 1 ? 'it' : 'them'}. Create the backup without ${count === 1 ? 'it' : 'them'}? If you decline, no backup file is created. Nothing has been written yet.\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
+    backupToolRoundsConfirm: "A .bin backup has no place for the tool rounds per reply you set for Utility and Hybrid, so this backup leaves that setting out. This device keeps it, and .rtb backups include it. Create the backup without it?",
     backupConversationsConfirm: (what: string) => `A .bin backup has no place for saved Utility and Hybrid conversations or their limits, so this backup leaves out ${what}. This device keeps them, and .rtb backups include them. Create the backup without them?`,
     backupAssistantsConfirm: (what: string, names: string[], more: number) => `A .bin backup has no place for Hybrid assistants, so this backup leaves out ${what}. This device keeps them, and .rtb backups include them. Create the backup without them?${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n...and ${more} more` : ''}` : ''}`,
     backupAssistantMemoryConfirm: (what: string) => `A .bin backup has no place for assistant memory notes, so this backup leaves out ${what}. This device keeps them, and .rtb backups include them. Create the backup without them?`,
@@ -6154,6 +6157,15 @@ export const languageEnglish = {
         errorCapped: "The model's tool calls failed {errors} times in a row, so the reply was stopped.",
         builtinTools: "Use built-in tools in chat",
         builtinToolsHelp: "Lets the model keep a checklist and, in conversations without a workspace, check the time, calculate, roll dice and convert units. Replies arrive all at once instead of streaming. Not used with the Custom API or custom models. Turn this off if your model doesn't support tools.",
+        subTasks: "Allow sub-tasks",
+        subTasksHelp: "In conversations without a workspace, the model can hand part of a task to a helper. Requires built-in tools.",
+        toolRounds: {
+            label: "Tool rounds per reply",
+            help: "Sub-tasks use rounds from the same limit.",
+            outOfRange: (min: number, max: number) => `Enter a whole number from ${min} to ${max}.`,
+            restoring: "A restore is running. Try again when it has finished.",
+            readOnly: "This page can't save changes right now.",
+        },
         checklist: {
             title: "Checklist",
             progress: "{done} of {total} done",
