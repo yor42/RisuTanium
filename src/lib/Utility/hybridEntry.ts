@@ -4,10 +4,11 @@ import { charGridOpen } from '../../ts/charGridOpen'
 import { studioOpen } from '../../ts/studio/studioOpen'
 import { shownModes, type ModeState } from '../../ts/storage/homeModes'
 import type { PageStorageMode } from '../../ts/storage/pageStorageMode'
+import { closeManager, openManager } from '../../ts/manager/managerOpen'
 import { utilityOpen, utilityVisible } from './utilityGate'
 
-/** Where the Utility screen lands once when it mounts: its history panel or the new-preset editor. */
-export type UtilityLanding = 'history' | 'newPreset'
+/** Where the Utility screen lands once when it mounts: its history panel. */
+export type UtilityLanding = 'history'
 
 let pendingLanding: UtilityLanding | null = null
 
@@ -90,6 +91,7 @@ export async function openFullChat(): Promise<void> {
     const stores = await import('../../ts/stores.svelte')
     const { closeStudio } = await import('../../ts/studio/studioScreen.svelte')
     stores.settingsOpen.set(false)
+    closeManager()
     if (get(studioOpen)) {
         closeStudio()
     }
@@ -214,12 +216,12 @@ export function openUtilityHistory(): void {
     openScreen('history')
 }
 
-/** Opens the Utility screen in Hybrid with the new-persona-preset editor open. */
-export function openPersonaPresetEditor(): Promise<boolean> {
-    return openUtilityEntry('hybrid', 'newPreset')
+/** Opens the manager on a new preset, led by the Hybrid start. The screen and the open conversation stay as they are. */
+export async function openPersonaPresetEditor(): Promise<boolean> {
+    return openManager({ tab: 'presets', mode: 'hybrid', newPreset: true })
 }
 
-/** Opens the Utility screen in Utility mode with the new-preset editor open. */
-export function openTaskPresetEditor(): Promise<boolean> {
-    return openUtilityEntry('utility', 'newPreset')
+/** Opens the manager on a new preset, led by the Utility start. The screen and the open conversation stay as they are. */
+export async function openTaskPresetEditor(): Promise<boolean> {
+    return openManager({ tab: 'presets', mode: 'utility', newPreset: true })
 }

@@ -52,6 +52,7 @@ import {
     startHomeConversation, takeUtilityLanding,
 } from '../hybridEntry'
 import { utilityOpen } from '../utilityGate'
+import { closeManager, managerOpen } from 'src/ts/manager/managerOpen'
 
 const VOICE = { id: 'p1', name: 'Fixer', instructions: 'Fix it.', model: 'gpt4o', persona: 'Voice.' }
 const OTHER_VOICE = { id: 'p2', name: 'Editor', instructions: 'Edit it.', model: 'gpt4o', persona: 'Other voice.' }
@@ -86,6 +87,7 @@ beforeEach(async () => {
 afterEach(() => {
     utilityConversation.mode = 'utility'
     utilityConversation.preparing = false
+    closeManager()
     utilityOpen.set(false)
     takeUtilityLanding()
     resetPageStorageModeForTests()
@@ -344,12 +346,12 @@ describe('the one-shot landing', () => {
         expect(takeUtilityLanding()).toBeNull()
     })
 
-    test('N: openPersonaPresetEditor enters Hybrid and lands on the new-preset editor once', async () => {
+    test('T1.2 (R): openPersonaPresetEditor opens the manager and leaves the Utility screen, the mode and the landing alone', async () => {
         expect(await openPersonaPresetEditor()).toBe(true)
 
-        expect(getUtilityMode()).toBe('hybrid')
-        expect(get(utilityOpen)).toBe(true)
-        expect(takeUtilityLanding()).toBe('newPreset')
+        expect(get(managerOpen)).toBe(true)
+        expect(get(utilityOpen)).toBe(false)
+        expect(getUtilityMode()).toBe('utility')
         expect(takeUtilityLanding()).toBeNull()
     })
 
@@ -365,7 +367,7 @@ describe('the one-shot landing', () => {
         utilityConversation.turns.push({ role: 'user', content: 'typed here' })
         h.confirm.mockResolvedValueOnce(false)
 
-        expect(await openUtilityEntry('hybrid', 'newPreset')).toBe(false)
+        expect(await openUtilityEntry('hybrid', 'history')).toBe(false)
 
         expect(takeUtilityLanding()).toBeNull()
         expect(get(utilityOpen)).toBe(false)

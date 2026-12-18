@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * The remaining text fields of the A3c sweep are named through aria-labelledby to a label element, with that element
- * first in aria-describedby: the custom-sidebar settings search, the model grid search, the task-preset editor's name
+ * first in aria-describedby: the custom-sidebar settings search, the model grid search, the manager preset editor's name
  * and instructions fields and the multilingual field (named through the optional `labelId`/`label` it forwards).
  * REAL: the four components, TextInput, TextAreaInput (the highlight module is mocked, as TextAreaInput's own tests
  * do), CheckInput and the real language table. MOCKED: `stores.svelte`, the settings data lists, the model picker and
@@ -48,7 +48,7 @@ import { language } from 'src/lang'
 import { DBState } from 'src/ts/stores.svelte'
 import CustomSidebarConfig from './Others/CustomSidebarConfig.svelte'
 import ModelGrid from './UI/ModelGrid.svelte'
-import TaskPresetEditor from './Utility/TaskPresetEditor.svelte'
+import ManagerPresetEditor from './Manager/ManagerPresetEditor.svelte'
 import MultiLangInput from './UI/GUI/MultiLangInput.svelte'
 
 const mounted: Array<ReturnType<typeof mount>> = []
@@ -99,10 +99,8 @@ describe('misc field names', () => {
         expect(unnamedControls(target, { fields: true })).toEqual([])
     })
 
-    test('TaskPresetEditor: the name, instructions and persona fields are named by their label elements; the temperature switches are named', () => {
-        const target = show(TaskPresetEditor)
-        buttonWithText(target, 'one').click()
-        flushSync()
+    test('ManagerPresetEditor: the name, instructions and persona fields are named by their label elements; the temperature switches are named', () => {
+        const target = show(ManagerPresetEditor, { preset: DBState.db.taskPresets![0], onremoved: () => {}, onduplicated: () => {} })
         const [name, instructions, persona] = fields(target)
         expectNamed(name, language.utility.editor.name)
         expectNamed(instructions, language.utility.editor.instructions)

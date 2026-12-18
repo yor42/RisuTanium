@@ -1,6 +1,7 @@
 <script lang="ts">
-    import { PlusIcon, ToolboxIcon } from '@lucide/svelte'
+    import { PlusIcon, SlidersHorizontalIcon, ToolboxIcon } from '@lucide/svelte'
     import { language } from 'src/lang'
+    import { openManager } from 'src/ts/manager/managerOpen'
     import { DBState } from 'src/ts/stores.svelte'
     import MainMenu from '../MainMenu.svelte'
     import { formatWhen } from '../../Utility/formatWhen'
@@ -57,6 +58,10 @@
         <button type="button" data-testid="utility-home-new" class={buttonClass} onclick={() => run(() => startUtilityConversation({}))}>
             <PlusIcon size={18} />
             {language.homeUtilityNew}
+        </button>
+        <button type="button" data-testid="utility-home-manage" class={buttonClass} onclick={() => openManager({ tab: 'presets', mode: 'utility' })}>
+            <SlidersHorizontalIcon size={18} />
+            {language.utility.manager.manage}
         </button>
         {#if band !== 'phone'}
             <button type="button" class={buttonClass} onclick={openHomePlayground}>
