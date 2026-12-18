@@ -1,7 +1,7 @@
 name: Desktop test build
 
-# Manual only. Builds the six desktop targets and uploads the installers as workflow
-# artifacts. No release or tag is created. The installers are unsigned. This repository is
+# Manual only. Builds the six desktop targets (the two macOS ones in sequence in one job) and uploads the
+# installers as workflow artifacts. No release or tag is created. The installers are unsigned. This repository is
 # public, so anyone who can read it can download the artifacts until they expire.
 #
 # No updater signing key is passed here: tauri.test-build.conf.json turns createUpdaterArtifacts
@@ -24,15 +24,14 @@ env:
 
 jobs:
   build-desktop:
-    name: Build ${{ matrix.settings.target }}
+    name: Build ${{ matrix.settings.target2 && format('{0} and {1}', matrix.settings.target, matrix.settings.target2) || matrix.settings.target }}
     strategy:
       fail-fast: false
       matrix:
         settings:
-          - platform: macos-latest # Apple silicon
+          - platform: macos-latest # Apple silicon; also builds target2 (Intel) after it, in the same job
             target: aarch64-apple-darwin
-          - platform: macos-latest # Intel
-            target: x86_64-apple-darwin
+            target2: x86_64-apple-darwin
           - platform: ubuntu-latest
             target: x86_64-unknown-linux-gnu
           - platform: ubuntu-24.04-arm # native arm64 runner
@@ -86,12 +85,12 @@ jobs:
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.settings.target }}
+          targets: ${{ matrix.settings.target2 && format('{0},{1}', matrix.settings.target, matrix.settings.target2) || matrix.settings.target }}
 
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
-          key: ${{ matrix.settings.platform }}-${{ matrix.settings.target }}
+          key: ${{ matrix.settings.platform }}-${{ matrix.settings.target2 && format('{0}-{1}', matrix.settings.target, matrix.settings.target2) || matrix.settings.target }}
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
@@ -114,5 +113,27 @@ jobs:
             src-tauri/target/${{ matrix.settings.target }}/release/bundle/deb/*.deb
             src-tauri/target/${{ matrix.settings.target }}/release/bundle/rpm/*.rpm
             src-tauri/target/${{ matrix.settings.target }}/release/bundle/appimage/*.AppImage
+          if-no-files-found: error
+          retention-days: 7
+
+      # The second macOS build (target2), only on the row that has one.
+      - name: Build ${{ matrix.settings.target2 }}
+        if: matrix.settings.target2
+        uses: tauri-apps/tauri-action@v1
+        with:
+          args: --target ${{ matrix.settings.target2 }} --config src-tauri/tauri.test-build.conf.json
+          tauriScript: pnpm tauri
+
+      - name: Upload installers
+        if: matrix.settings.target2
+        uses: actions/upload-artifact@v7
+        with:
+          name: risutanium-${{ matrix.settings.target2 }}
+          path: |
+            src-tauri/target/${{ matrix.settings.target2 }}/release/bundle/dmg/*.dmg
+            src-tauri/target/${{ matrix.settings.target2 }}/release/bundle/nsis/*.exe
+            src-tauri/target/${{ matrix.settings.target2 }}/release/bundle/deb/*.deb
+            src-tauri/target/${{ matrix.settings.target2 }}/release/bundle/rpm/*.rpm
+            src-tauri/target/${{ matrix.settings.target2 }}/release/bundle/appimage/*.AppImage
           if-no-files-found: error
           retention-days: 7

@@ -3,6 +3,8 @@ name: Desktop draft release
 # Manual only. Builds every desktop target and attaches the installers to a DRAFT release
 # named after the version in src-tauri/tauri.conf.json. Nothing is published until the
 # draft is published by hand (which also creates the v* tag and so triggers docker-publish.yml).
+# The two macOS targets build in sequence in one job on one macOS runner, as separate builds (not a universal
+# binary). A failure in either fails that job, and "Re-run failed jobs" rebuilds both.
 #
 # The installers are unsigned: no Apple or Windows signing secrets exist (MC-3231). Updates are
 # signed: tauri.conf.json has createUpdaterArtifacts on, the fork's own Tauri updater (minisign)
@@ -103,7 +105,7 @@ jobs:
           node util/androidPublish.mjs check
 
   build-desktop:
-    name: Build ${{ matrix.settings.target }}
+    name: Build ${{ matrix.settings.target2 && format('{0} and {1}', matrix.settings.target, matrix.settings.target2) || matrix.settings.target }}
     needs: release-check
     environment: desktop-release
     permissions:
@@ -112,10 +114,9 @@ jobs:
       fail-fast: false
       matrix:
         settings:
-          - platform: macos-latest # Apple silicon
+          - platform: macos-latest # Apple silicon; also builds target2 (Intel) after it, in the same job
             target: aarch64-apple-darwin
-          - platform: macos-latest # Intel
-            target: x86_64-apple-darwin
+            target2: x86_64-apple-darwin
           - platform: ubuntu-latest
             target: x86_64-unknown-linux-gnu
           - platform: ubuntu-24.04-arm # native arm64 runner
@@ -169,12 +170,12 @@ jobs:
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.settings.target }}
+          targets: ${{ matrix.settings.target2 && format('{0},{1}', matrix.settings.target, matrix.settings.target2) || matrix.settings.target }}
 
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
-          key: ${{ matrix.settings.platform }}-${{ matrix.settings.target }}
+          key: ${{ matrix.settings.platform }}-${{ matrix.settings.target2 && format('{0}-{1}', matrix.settings.target, matrix.settings.target2) || matrix.settings.target }}
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
@@ -205,7 +206,7 @@ jobs:
             Back up your data with Settings, Backup & Files before trying a build, and see the
             Migrating-from-upstream wiki page if you are coming from RisuAI.
           releaseDraft: true
-          # Default true; stated because the updater depends on it. Each matrix job adds its
+          # Default true; stated because the updater depends on it. Each build adds its
           # platform to the draft's latest.json.
           uploadUpdaterJson: true
           prerelease: false
@@ -225,6 +226,60 @@ jobs:
         with:
           name: cargo-lock-${{ matrix.settings.target }}
           path: ${{ runner.temp }}/lock/Cargo.lock-${{ matrix.settings.target }}
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+
+      # The second macOS build (target2), only on the row that has one. Same inputs as the first build.
+      - name: Build ${{ matrix.settings.target2 }}
+        if: matrix.settings.target2
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # The build fails without the private key while createUpdaterArtifacts is on.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          # __VERSION__ is replaced by the app version.
+          tagName: v__VERSION__
+          # The tag is created at the commit this run built, not at the default branch head.
+          releaseCommitish: ${{ github.sha }}
+          releaseName: v__VERSION__
+          releaseBody: |
+            ${{ inputs.releaseNotes }}
+
+            Desktop and Android builds of RisuTanium. The Windows and macOS installers are unsigned; the update files and the Android APK are signed with the fork's own keys.
+
+            - Windows: SmartScreen warns about an unknown publisher. Choose "More info", then "Run anyway".
+            - macOS: the app is not signed or notarised. Right-click the app, choose Open, and confirm.
+            - Linux: use the AppImage, deb or rpm for your architecture.
+            - Android: install the APK. A build signed with the earlier key cannot be updated in place: back up, uninstall it, install this APK and restore the backup.
+
+            Back up your data with Settings, Backup & Files before trying a build, and see the
+            Migrating-from-upstream wiki page if you are coming from RisuAI.
+          releaseDraft: true
+          # Default true; stated because the updater depends on it. Each build adds its
+          # platform to the draft's latest.json.
+          uploadUpdaterJson: true
+          prerelease: false
+          args: --target ${{ matrix.settings.target2 }}
+          tauriScript: pnpm tauri
+
+      # The lock the second build resolved. Runs only after that build succeeded; no secret is read here.
+      - name: Name the resolved Cargo.lock
+        if: matrix.settings.target2
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/lock"
+          cp src-tauri/Cargo.lock "$RUNNER_TEMP/lock/Cargo.lock-${{ matrix.settings.target2 }}"
+
+      - name: Upload the resolved Cargo.lock
+        if: matrix.settings.target2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cargo-lock-${{ matrix.settings.target2 }}
+          path: ${{ runner.temp }}/lock/Cargo.lock-${{ matrix.settings.target2 }}
           if-no-files-found: error
           overwrite: true
           retention-days: 3

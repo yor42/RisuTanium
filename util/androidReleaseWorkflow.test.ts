@@ -649,7 +649,16 @@ describe('D4b: the updater signing key reaches only the build-desktop tauri-acti
   test('TAURI_SIGNING_* is read from secrets in that one step and nowhere else in any workflow', () => {
     const where = (f: string) => leaves(load(f)).filter(l => !l.isKey && /secrets\s*\.\s*TAURI_SIGNING|TAURI_SIGNING[A-Z_]*\s*\}\}/i.test(l.value)).map(l => l.loc.join('.'))
     for (const f of workflowFiles) {
-      expect(where(f), f).toEqual(f === DESKTOP ? ['jobs.build-desktop.steps.8.env.TAURI_SIGNING_PRIVATE_KEY', 'jobs.build-desktop.steps.8.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD'] : [])
+      expect(where(f), f).toEqual(
+        f === DESKTOP
+          ? [
+              'jobs.build-desktop.steps.8.env.TAURI_SIGNING_PRIVATE_KEY',
+              'jobs.build-desktop.steps.8.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD',
+              'jobs.build-desktop.steps.11.env.TAURI_SIGNING_PRIVATE_KEY',
+              'jobs.build-desktop.steps.11.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD',
+            ]
+          : [],
+      )
     }
     expect(text(DESKTOP)).toContain('environment desktop-release')
   })
@@ -682,6 +691,7 @@ describe('D5: checkouts, scripts and notes in the two keyless jobs', () => {
     expect(notes).toEqual([
       'jobs.release-check.steps.2.env.RELEASE_NOTES',
       'jobs.build-desktop.steps.8.with.releaseBody',
+      'jobs.build-desktop.steps.11.with.releaseBody',
       'jobs.publish.steps.4.env.RELEASE_NOTES',
     ])
   })
@@ -739,28 +749,44 @@ describe('D7: the header carries the publish checklist', () => {
 const isTauriBuild = (step: Obj) => /^tauri-apps\/tauri-action@/.test(String(step.uses ?? '')) || /\bpnpm tauri\b/.test(String(step.run ?? ''))
 const isLockUpload = (step: Obj) => /^actions\/upload-artifact@/.test(String(step.uses ?? '')) && String(asObj(step.with).name ?? '').startsWith('cargo-lock-')
 const isLockCopy = (step: Obj) => /\bcp src-tauri\/Cargo\.lock /.test(String(step.run ?? ''))
-const lastIndex = (steps: Obj[], pred: (s: Obj) => boolean) => steps.reduce((at, s, i) => (pred(s) ? i : at), -1)
 const matrixTargets = () =>
-  asArr(asObj(asObj(asObj(dJobs()['build-desktop']).strategy).matrix).settings).map(s => String(asObj(s).target))
+  asArr(asObj(asObj(asObj(dJobs()['build-desktop']).strategy).matrix).settings).flatMap(s => [asObj(s).target, asObj(s).target2].filter(t => t !== undefined).map(String))
 
 describe('L1: every release build uploads the Cargo.lock it resolved', () => {
-  test('each release job that builds with Tauri copies and uploads src-tauri/Cargo.lock after its last build step', () => {
+  test('each release job that builds with Tauri follows every build with its own lock copy and upload, before the next build', () => {
     for (const [file, expected] of [[DESKTOP, ['build-desktop']], [RELEASE, ['build']]] as const) {
       const builders = Object.entries(jobsOf(load(file))).filter(([, job]) => stepsOf(job).some(isTauriBuild))
       expect(builders.map(([id]) => id), file).toEqual(expected)
       for (const [id, job] of builders) {
         const steps = stepsOf(job)
-        const built = lastIndex(steps, isTauriBuild)
-        const copy = steps.findIndex(isLockCopy)
-        const up = steps.findIndex(isLockUpload)
-        expect(copy, `${file} ${id} copy`).toBeGreaterThan(built)
-        expect(up, `${file} ${id} upload`).toBeGreaterThan(copy)
-        expect(steps[copy].if, 'the copy runs only after a green build').toBeUndefined()
-        expect(steps[up].if, 'the upload runs only after a green build').toBeUndefined()
-        const withs = asObj(steps[up].with)
-        expect(withs['if-no-files-found']).toBe('error')
-        expect(withs.overwrite).toBe(true)
-        expect(JSON.stringify([steps[copy], steps[up]]), `${file} ${id}`).not.toMatch(/secrets\.|ANDROID_KEY|TAURI_SIGNING/)
+        const builds = steps.flatMap((s, i) => (isTauriBuild(s) ? [i] : []))
+        expect(builds.length, `${file} ${id} builds`).toBeGreaterThan(0)
+        builds.forEach((built, n) => {
+          const next = n + 1 < builds.length ? builds[n + 1] : steps.length
+          const copy = steps.findIndex((s, i) => i > built && isLockCopy(s))
+          const up = steps.findIndex((s, i) => i > built && isLockUpload(s))
+          expect(copy, `${file} ${id} build ${n} copy`).toBeGreaterThan(built)
+          expect(copy, `${file} ${id} build ${n} copy is before the next build`).toBeLessThan(next)
+          expect(up, `${file} ${id} build ${n} upload`).toBeGreaterThan(copy)
+          expect(up, `${file} ${id} build ${n} upload is before the next build`).toBeLessThan(next)
+          // The pair runs under the build's own condition and under no status function: a skipped or failed build leaves no lock.
+          expect(steps[copy].if, `${file} ${id} build ${n} copy condition`).toBe(steps[built].if)
+          expect(steps[up].if, `${file} ${id} build ${n} upload condition`).toBe(steps[built].if)
+          expect(JSON.stringify([steps[copy].if ?? '', steps[up].if ?? '']), `${file} ${id}`).not.toMatch(/always|cancelled|failure|success/)
+          if (file === DESKTOP) {
+            const target = /--target \$\{\{ (matrix\.settings\.target2?) \}\}/.exec(String(asObj(steps[built].with).args))?.[1]
+            expect(target, `${file} ${id} build ${n} target expression`).toBeDefined()
+            expect(runOf(steps[copy]), `${file} ${id} build ${n}`).toContain(`Cargo.lock-\${{ ${target} }}"`)
+            expect(asObj(steps[up].with), `${file} ${id} build ${n}`).toMatchObject({
+              name: `cargo-lock-\${{ ${target} }}`,
+              path: `\${{ runner.temp }}/lock/Cargo.lock-\${{ ${target} }}`,
+            })
+          }
+          const withs = asObj(steps[up].with)
+          expect(withs['if-no-files-found']).toBe('error')
+          expect(withs.overwrite).toBe(true)
+          expect(JSON.stringify([steps[copy], steps[up]]), `${file} ${id}`).not.toMatch(/secrets\.|ANDROID_KEY|TAURI_SIGNING/)
+        })
       }
     }
   })
@@ -770,6 +796,16 @@ describe('L1: every release build uploads the Cargo.lock it resolved', () => {
     expect(asObj(d[d.findIndex(isLockUpload)].with)).toMatchObject({
       name: 'cargo-lock-${{ matrix.settings.target }}',
       path: '${{ runner.temp }}/lock/Cargo.lock-${{ matrix.settings.target }}',
+    })
+    // L1n': the second macOS build records its own lock under the target2 name.
+    const copies = d.filter(isLockCopy)
+    const uploads = d.filter(isLockUpload)
+    expect(copies).toHaveLength(2)
+    expect(uploads).toHaveLength(2)
+    expect(runOf(copies[1])).toContain('"$RUNNER_TEMP/lock/Cargo.lock-${{ matrix.settings.target2 }}"')
+    expect(asObj(uploads[1].with)).toMatchObject({
+      name: 'cargo-lock-${{ matrix.settings.target2 }}',
+      path: '${{ runner.temp }}/lock/Cargo.lock-${{ matrix.settings.target2 }}',
     })
     const a = stepsOf(jobsOf(load(RELEASE)).build)
     expect(runOf(a[a.findIndex(isLockCopy)])).toContain('"$RUNNER_TEMP/lock/Cargo.lock-android-$ABI"')
@@ -812,6 +848,122 @@ describe('L1: every release build uploads the Cargo.lock it resolved', () => {
     expect(needsOf(dJobs()['attach-locks-android'])).toContain('publish')
     expect(needsOf(dJobs()['attach-locks'])).not.toContain('publish')
     expect(needsOf(dJobs()['attach-locks'])).toContain('build-desktop')
+  })
+})
+
+// ---------------------------------------------------------------- macOS: both targets build in one job (#2237)
+// The macOS row builds aarch64 and then x86_64 on one runner, as two separate targets (no universal binary). The second
+// build, its lock copy and its lock upload are the first build's steps with `target2` in place of `target`, run only on
+// the row that has a target2.
+const TEST_BUILD = 'desktop-test-build.yml'
+const AARCH64_MAC = 'aarch64-apple-darwin'
+const X64_MAC = 'x86_64-apple-darwin'
+const macJob = (file: string) => asObj(jobsOf(load(file))['build-desktop'])
+const macSteps = (file: string) => stepsOf(macJob(file))
+const macRows = (file: string) => asArr(asObj(asObj(macJob(file).strategy).matrix).settings).map(asObj)
+/** The JSON of a step with every `matrix.settings.target }}` replaced by `matrix.settings.target2 }}`. */
+const withTarget2 = (step: Obj): Obj => JSON.parse(JSON.stringify(step).split('matrix.settings.target }}').join('matrix.settings.target2 }}')) as Obj
+const ONLY_IF_TARGET2 = 'matrix.settings.target2'
+const NAME_EXPR = "Build ${{ matrix.settings.target2 && format('{0} and {1}', matrix.settings.target, matrix.settings.target2) || matrix.settings.target }}"
+const TARGETS_EXPR = "${{ matrix.settings.target2 && format('{0},{1}', matrix.settings.target, matrix.settings.target2) || matrix.settings.target }}"
+const KEY_EXPR = "${{ matrix.settings.platform }}-${{ matrix.settings.target2 && format('{0}-{1}', matrix.settings.target, matrix.settings.target2) || matrix.settings.target }}"
+// The unchanged steps of each file, without the two fields that name the target pair, as a hash of their parsed JSON.
+const UNCHANGED_STEPS_SHA256: Record<string, { count: number; sha256: string }> = {
+  [DESKTOP]: { count: 11, sha256: 'b5acfbac1fea77712eec4b2f3711633b95bec5ae85ba1ddbed76fd3631c784cb' },
+  [TEST_BUILD]: { count: 10, sha256: 'd3d35257f3a4d9c8f1c4f2c6034b0e7a9de73af57e08f7443124e8d881b71b5e' },
+}
+
+describe.each([DESKTOP, TEST_BUILD])('macOS single job: %s', file => {
+  test('T1: one macOS row carries both targets; the other four rows are unchanged', () => {
+    const rows = macRows(file)
+    expect(rows).toHaveLength(5)
+    expect(rows.filter(r => String(r.platform).startsWith('macos'))).toEqual([{ platform: 'macos-latest', target: AARCH64_MAC, target2: X64_MAC }])
+    expect(rows.filter(r => !String(r.platform).startsWith('macos'))).toEqual([
+      { platform: 'ubuntu-latest', target: 'x86_64-unknown-linux-gnu' },
+      { platform: 'ubuntu-24.04-arm', target: 'aarch64-unknown-linux-gnu' },
+      { platform: 'windows-latest', target: 'x86_64-pc-windows-msvc' },
+      { platform: 'windows-11-arm', target: 'aarch64-pc-windows-msvc' },
+    ])
+  })
+  test('T5: job name, Rust targets and cache key name both targets and give the old values on rows without target2', () => {
+    expect(macJob(file).name).toBe(NAME_EXPR)
+    const steps = macSteps(file)
+    expect(asObj(steps[5].with).targets).toBe(TARGETS_EXPR)
+    expect(asObj(steps[6].with).key).toBe(KEY_EXPR)
+  })
+  test('T6: the other steps are unchanged, apart from the two target-pair fields', () => {
+    const { count, sha256: want } = UNCHANGED_STEPS_SHA256[file]
+    const steps = JSON.parse(JSON.stringify(macSteps(file).slice(0, count))) as Obj[]
+    delete asObj(steps[5].with).targets
+    delete asObj(steps[6].with).key
+    expect(sha256(JSON.stringify(steps))).toBe(want)
+  })
+  test('T7: the timeout stays 90 minutes and a failing row does not cancel the others', () => {
+    expect(macJob(file)['timeout-minutes']).toBe(90)
+    expect(asObj(macJob(file).strategy)['fail-fast']).toBe(false)
+  })
+  test('no step and no job of the build job continues on error', () => {
+    expect(keysAnywhere(macJob(file), 'continue-on-error')).toEqual([])
+  })
+})
+
+describe('macOS single job: release-desktop.yml build steps', () => {
+  const steps = () => macSteps(DESKTOP)
+  test('T2: step 11 is the target2 build, whole-step equal to the first build apart from its name and condition', () => {
+    expect(steps()).toHaveLength(14)
+    expect(steps().filter(s => /^tauri-apps\/tauri-action@/.test(String(s.uses ?? '')))).toHaveLength(2)
+    expect(steps()[8].if).toBeUndefined()
+    expect(steps()[11]).toEqual({ ...withTarget2(steps()[8]), name: 'Build ${{ matrix.settings.target2 }}', if: ONLY_IF_TARGET2 })
+    expect(asObj(steps()[11].with).args).toBe('--target ${{ matrix.settings.target2 }}')
+    expect(steps()[11].env).toEqual(steps()[8].env)
+  })
+  test('T2: the lock copy and the lock upload of target2 are the first pair with target2 and the condition', () => {
+    expect(steps()[12]).toEqual({ ...withTarget2(steps()[9]), if: ONLY_IF_TARGET2 })
+    expect(steps()[13]).toEqual({ ...withTarget2(steps()[10]), if: ONLY_IF_TARGET2 })
+  })
+  test('the first build and its lock pair run on every row and keep their order: build, copy, upload, build 2, copy 2, upload 2', () => {
+    expect(steps().map(s => isTauriBuild(s) || isLockCopy(s) || isLockUpload(s))).toEqual([
+      ...Array<boolean>(8).fill(false), true, true, true, true, true, true,
+    ])
+    expect([9, 10, 12, 13].map(i => steps()[i].if)).toEqual([undefined, undefined, ONLY_IF_TARGET2, ONLY_IF_TARGET2])
+  })
+})
+
+describe('macOS single job: desktop-test-build.yml build steps', () => {
+  const steps = () => macSteps(TEST_BUILD)
+  test('T8: step 10 is the target2 build and step 11 its upload, each whole-step equal to the first with target2 and the condition', () => {
+    expect(steps()).toHaveLength(12)
+    expect(steps().filter(s => /^tauri-apps\/tauri-action@/.test(String(s.uses ?? '')))).toHaveLength(2)
+    expect(steps()[8].if).toBeUndefined()
+    expect(steps()[9].if).toBeUndefined()
+    expect(steps()[10]).toEqual({ ...withTarget2(steps()[8]), name: 'Build ${{ matrix.settings.target2 }}', if: ONLY_IF_TARGET2 })
+    expect(asObj(steps()[10].with).args).toBe('--target ${{ matrix.settings.target2 }} --config src-tauri/tauri.test-build.conf.json')
+    expect(steps()[11]).toEqual({ ...withTarget2(steps()[9]), if: ONLY_IF_TARGET2 })
+    expect(asObj(steps()[11].with).name).toBe('risutanium-${{ matrix.settings.target2 }}')
+  })
+  test('T8: it publishes nothing and reads no secret', () => {
+    for (const i of [8, 10]) {
+      for (const key of ['env', 'tagName', 'releaseId', 'releaseName', 'releaseBody']) {
+        expect(steps()[i][key], `step ${i}`).toBeUndefined()
+        expect(asObj(steps()[i].with)[key], `step ${i} with`).toBeUndefined()
+      }
+    }
+    expect(text(TEST_BUILD)).not.toContain('secrets.')
+    expect(keysAnywhere(load(TEST_BUILD), 'environment')).toEqual([])
+    expect(load(TEST_BUILD).permissions).toEqual({ contents: 'read' })
+  })
+})
+
+describe('macOS single job: T9 the two files carry the same expressions', () => {
+  test('job name, Rust targets, cache key and the step conditions', () => {
+    const pick = (file: string) => ({
+      name: macJob(file).name,
+      targets: asObj(macSteps(file)[5].with).targets,
+      key: asObj(macSteps(file)[6].with).key,
+      ifs: macSteps(file).map(s => s.if).filter(i => i === ONLY_IF_TARGET2),
+    })
+    expect(pick(TEST_BUILD)).toEqual({ ...pick(DESKTOP), ifs: [ONLY_IF_TARGET2, ONLY_IF_TARGET2] })
+    expect(pick(DESKTOP)).toEqual({ name: NAME_EXPR, targets: TARGETS_EXPR, key: KEY_EXPR, ifs: [ONLY_IF_TARGET2, ONLY_IF_TARGET2, ONLY_IF_TARGET2] })
   })
 })
 
