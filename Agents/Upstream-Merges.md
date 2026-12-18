@@ -741,3 +741,22 @@ Kimi is stored as 1001 (`MC-12260`). An upstream `.bin` that carries Kimi's 28 o
 
 - Optional, not filed: a guard test that `takeStore2Snapshot` clears all five tracker flags (`area:tests`, `size:tiny`).
 - **Next merge:** `git log --first-parent a82c63f72..upstream/main`. The version suffix did not move (`appSubVer`, `version.json` unchanged); no `src-tauri/Cargo.toml` change, so no `cargo update -w`. The #1830 notes from the earlier merge apply unchanged.
+
+## 2026-12-18 — merge of upstream/main `f7c9b759a`
+
+**Upstream range:** `b50f29ab6..f7c9b759a`: 1 commit by `git log`, `f7c9b759a` "chore: update Vite to 8.4.2" (2026-12-17; `package.json` and `pnpm-lock.yaml` only). Triage: this PR (no triage issue; lane A request of 2026-12-18, MC-13160). Strategy `ours`: the tree is unchanged; `git rev-list --count HEAD..upstream/main` is 0 after the merge. Recipe as MC-2341, MC-2976 and MC-4470: port PRs first (none here), then this merge PR, merged with a merge commit so the upstream parent stays.
+
+### Disposition
+
+| Upstream commit | Disposition | Reason / where |
+|---|---|---|
+| `f7c9b759a` Vite 8.4.2 (range `^8.3.5` to `^8.4.2`, rolldown 1.2.16 to 1.4.0 in the lock) | SKIPPED | The fork deliberately holds `vite` at `~8.3.7` (tilde; `package.json`, the lock resolves 8.3.7; MC-335 moved it to a tilde range), so upstream's caret range change does not apply. A bundler minor bump with a rolldown minor jump is a build-output change, not a fix: no security or feature driver, no source file touched. Revisit as a separate dependency ticket only if wanted (MC-13161). |
+
+### Persistence
+
+No change to any stored shape, `.bin`, `.rtb` or migration (`MC-175`, `MC-223`).
+
+### Follow-ups
+
+- Optional dependency ticket (maintainer's choice): raise `vite` to `~8.4.2`. CI evidence it would need: `pnpm install --frozen-lockfile`, `pnpm build`, `pnpm check:dist` (release check, `util/checkReleaseDist.mjs`, which asserts source-map exclusion for `vite build --sourcemap`), bundle smoke and the server smoke job, on its own PR.
+- **Next merge:** `git log --first-parent f7c9b759a..upstream/main`. The version suffix did not move (`appSubVer`, `version.json` unchanged). The #1830 notes from the previous merge apply unchanged.
