@@ -11,6 +11,8 @@ import { newToolLoop, denyListedToolContent, FOLDER_NO_EXACT_FILE_TEXT, folderMi
 import type { RPCToolCallContent } from '../../mcplib'
 import { NOT_APPROVED } from '../../risuaccess/approvalBinding'
 import { FolderClient, FOLDER_READ_TOOLS } from '../../folderclient'
+import type { FolderCode } from '../folderBackend'
+import { folderCodeTag } from '../folderApproval'
 import { installFolderWire, readManyFrame, RejectWith, type FolderWire } from './folderWire'
 
 vi.mock('src/ts/stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: 0 } }))
@@ -277,6 +279,23 @@ describe('coded replies give the model fixed texts', () => {
         fw.reply = () => new RejectWith('root-missing')
         expect(await call('folder_list', {})).toEqual(folderMissingToolContent('folder_list'))
         expect(await call('folder_search', { query: 'q' })).toEqual(folderMissingToolContent('folder_search'))
+    })
+
+    test('C2 grant_codes_on_the_read_path_are_refusals', async () => {
+        const notAllowed = [{ type: 'text', text: 'This folder access does not allow that; nothing was done.' }]
+        const expected: [string, RPCToolCallContent[], unknown][] = [
+            ['bad-handle', refusedToolContent('folder_read'), { outcome: 'refused', reason: 'no-folder' }],
+            ['grant-expired', refusedToolContent('folder_read'), { outcome: 'refused', reason: 'no-folder' }],
+            ['no-right', notAllowed as RPCToolCallContent[], { outcome: 'refused', reason: 'floor' }],
+            ['once-used', notAllowed as RPCToolCallContent[], { outcome: 'refused', reason: 'floor' }],
+            ['identity-changed', folderMissingToolContent('folder_read'), { outcome: 'refused', reason: 'folder-missing' }],
+        ]
+        for (const [code, content, tag] of expected) {
+            expect(await readWith(code), code).toEqual(content)
+            fw.reply = () => new RejectWith(code)
+            expect(await call('folder_read', { path: 'a.txt' }), code).toEqual(content)
+            expect(folderCodeTag(code as FolderCode), code).toEqual(tag)
+        }
     })
 
     test('(NR) changed and unverifiable give the unverifiable text with no file content', async () => {

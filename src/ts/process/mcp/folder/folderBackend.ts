@@ -91,6 +91,12 @@ export type FolderWalkEntry = {
 export type FolderWalkCaps = { maxFiles: number, maxBytes: number, ms: number }
 export type FolderReadOptions = { perFile: number, total: number }
 
+/**
+ * The folder a call names: a workspace root (a plain string is a root) or a grant handle. Exactly one of the two keys is
+ * set; an address with both, neither or a non-string value is answered `invalid` without a native call.
+ */
+export type FolderAddress = { root: string, handle?: undefined } | { handle: string, root?: undefined }
+
 export type FolderReadFile =
     | { rel: string, ok: true, bytes: Uint8Array, sha256: string, size: number }
     | { rel: string, ok: false, code: FolderCode }
@@ -100,17 +106,17 @@ export interface FolderBackend {
     retain(keep: string[]): Promise<FolderResult<{ roots: number, kept: boolean }>>
     forget(canon: string): Promise<FolderResult<{ roots: number, kept: boolean }>>
     forgetAll(): Promise<FolderResult<Record<never, never>>>
-    checkRoot(root: string): Promise<FolderResult<Record<never, never>>>
-    list(root: string, dir: string, cap: number): Promise<FolderResult<{ entries: FolderListEntry[], truncated: boolean }>>
-    walk(root: string, prefix: string, caps: FolderWalkCaps): Promise<FolderResult<{ files: FolderWalkEntry[], truncated: boolean }>>
-    readMany(root: string, rels: string[], options: FolderReadOptions): Promise<FolderResult<{ files: FolderReadFile[], truncated: boolean }>>
+    checkRoot(at: string | FolderAddress): Promise<FolderResult<Record<never, never>>>
+    list(at: string | FolderAddress, dir: string, cap: number): Promise<FolderResult<{ entries: FolderListEntry[], truncated: boolean }>>
+    walk(at: string | FolderAddress, prefix: string, caps: FolderWalkCaps): Promise<FolderResult<{ files: FolderWalkEntry[], truncated: boolean }>>
+    readMany(at: string | FolderAddress, rels: string[], options: FolderReadOptions): Promise<FolderResult<{ files: FolderReadFile[], truncated: boolean }>>
     /** `mode` is the permission bits (`& 0o777`) on Unix and `null` where the file system has none. */
-    hash(root: string, rel: string): Promise<FolderResult<{ hash: string, size: number, mode: number | null }>>
+    hash(at: string | FolderAddress, rel: string): Promise<FolderResult<{ hash: string, size: number, mode: number | null }>>
     /** Replaces the file when `expectPreHash` is a hash, creates it when it is `absent`; `mode` only with `absent`. */
-    write(root: string, rel: string, bytes: Uint8Array, expectPreHash: string, tmp: string, mode?: number): Promise<FolderWriteResult<{ flushed: boolean }>>
-    move(root: string, from: string, to: string, expectPreHash: string, token: string): Promise<FolderWriteResult<{ flushed: boolean }>>
-    delete(root: string, rel: string, expectPreHash: string, token: string): Promise<FolderWriteResult<{ flushed: boolean }>>
-    removeTemp(root: string, dir: string, tmp: string, token: string): Promise<FolderWriteResult<{ removed: boolean, flushed: boolean }>>
+    write(at: string | FolderAddress, rel: string, bytes: Uint8Array, expectPreHash: string, tmp: string, mode?: number): Promise<FolderWriteResult<{ flushed: boolean }>>
+    move(at: string | FolderAddress, from: string, to: string, expectPreHash: string, token: string): Promise<FolderWriteResult<{ flushed: boolean }>>
+    delete(at: string | FolderAddress, rel: string, expectPreHash: string, token: string): Promise<FolderWriteResult<{ flushed: boolean }>>
+    removeTemp(at: string | FolderAddress, dir: string, tmp: string, token: string): Promise<FolderWriteResult<{ removed: boolean, flushed: boolean }>>
 }
 
 /** 16 lower-case hex digits, fresh per call: the native record keys a write call by it. */
@@ -137,6 +143,24 @@ export function failure(error: unknown): FolderFailure {
 }
 
 type Fields = Record<string, unknown>
+
+/** The wire keys of an address, built from named fields only; null when the address does not name exactly one folder. */
+function addressArgs(at: string | FolderAddress): { root: string } | { handle: string } | null {
+    if (typeof at === 'string') {
+        return { root: at }
+    }
+    if (typeof at !== 'object' || at === null) {
+        return null
+    }
+    const { root, handle } = at
+    if (typeof root === 'string' && handle === undefined) {
+        return { root }
+    }
+    if (typeof handle === 'string' && root === undefined) {
+        return { handle }
+    }
+    return null
+}
 
 function asFields(value: unknown): Fields | null {
     return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Fields : null
@@ -287,6 +311,12 @@ export function createFolderBackend(): FolderBackend {
         return map(raw)
     }
 
+    /** Runs `send` with the wire keys of `at`, or answers `invalid` and sends nothing (the code native answers for both or neither key). */
+    function addressed<R>(at: string | FolderAddress, send: (address: { root: string } | { handle: string }) => Promise<R>): Promise<R | FolderFailure> {
+        const address = addressArgs(at)
+        return address === null ? Promise.resolve({ ok: false, code: 'invalid' }) : send(address)
+    }
+
     return {
         pick: () => call('folder_pick', undefined, (raw) => {
             const reply = asFields(raw)
@@ -304,11 +334,11 @@ export function createFolderBackend(): FolderBackend {
         retain: (keep) => call('folder_retain', { keep }, parseRoots),
         forget: (canon) => call('folder_forget', { canon }, parseRoots),
         forgetAll: () => call('folder_forget_all', undefined, () => ({ ok: true })),
-        checkRoot: (root) => call('folder_check_root', { root }, (raw) => asFields(raw)?.ok === true ? { ok: true } : IO),
-        list: (root, dir, cap) => call('folder_list', { root, dir, cap }, parseList),
-        walk: (root, prefix, caps) => call('folder_walk', { root, prefix, caps }, parseWalk),
-        readMany: (root, rels, options) => call('folder_read_many', { root, rels, options }, (raw) => parseReadMany(raw, rels)),
-        hash: (root, rel) => call('folder_hash', { root, rel }, (raw) => {
+        checkRoot: (at) => addressed(at, (address) => call('folder_check_root', { ...address }, (raw) => asFields(raw)?.ok === true ? { ok: true } : IO)),
+        list: (at, dir, cap) => addressed(at, (address) => call('folder_list', { ...address, dir, cap }, parseList)),
+        walk: (at, prefix, caps) => addressed(at, (address) => call('folder_walk', { ...address, prefix, caps }, parseWalk)),
+        readMany: (at, rels, options) => addressed(at, (address) => call('folder_read_many', { ...address, rels, options }, (raw) => parseReadMany(raw, rels))),
+        hash: (at, rel) => addressed(at, (address) => call('folder_hash', { ...address, rel }, (raw) => {
             const reply = asFields(raw)
             if (!reply || typeof reply.hash !== 'string' || !isCount(reply.size)) {
                 return IO
@@ -318,24 +348,24 @@ export function createFolderBackend(): FolderBackend {
                 return IO
             }
             return { ok: true, hash: reply.hash, size: reply.size, mode }
-        }),
-        write: (root, rel, bytes, expectPreHash, tmp, mode) => {
-            const args: Record<string, unknown> = { root, rel, expectPreHash, tmp, size: bytes.byteLength }
+        })),
+        write: (at, rel, bytes, expectPreHash, tmp, mode) => addressed(at, (address) => {
+            const args: Record<string, unknown> = { ...address, rel, expectPreHash, tmp, size: bytes.byteLength }
             if (mode !== undefined) {
                 args.mode = mode
             }
             const headers = { [FOLDER_WRITE_ARGS_HEADER]: encodeURIComponent(JSON.stringify(args)) }
             return writeCall('folder_write', bytes, { headers }, parseFlushed)
-        },
-        move: (root, from, to, expectPreHash, token) => writeCall('folder_move', { root, from, to, expectPreHash, token }, undefined, parseFlushed),
-        delete: (root, rel, expectPreHash, token) => writeCall('folder_delete', { root, rel, expectPreHash, token }, undefined, parseFlushed),
-        removeTemp: (root, dir, tmp, token) => writeCall('folder_remove_temp', { root, dir, tmp, token }, undefined, (raw) => {
+        }),
+        move: (at, from, to, expectPreHash, token) => addressed(at, (address) => writeCall('folder_move', { ...address, from, to, expectPreHash, token }, undefined, parseFlushed)),
+        delete: (at, rel, expectPreHash, token) => addressed(at, (address) => writeCall('folder_delete', { ...address, rel, expectPreHash, token }, undefined, parseFlushed)),
+        removeTemp: (at, dir, tmp, token) => addressed(at, (address) => writeCall('folder_remove_temp', { ...address, dir, tmp, token }, undefined, (raw) => {
             const reply = asFields(raw)
             if (!reply || typeof reply.removed !== 'boolean' || typeof reply.flushed !== 'boolean') {
                 return UNKNOWN
             }
             return { ok: true, removed: reply.removed, flushed: reply.flushed }
-        }),
+        })),
     }
 }
 
