@@ -206,6 +206,8 @@ const EMBEDDED = [
     'src/lib/SideBars/DevTool.svelte',
     // Enters through the TaskToastHarness test harness; it paints nothing (display: contents).
     'src/lib/UI/GUI/AlertInertScope.svelte',
+    // The waiting pill in the shell header and the Home badge in the shell sidebar (#2277).
+    'src/lib/Utility/UtilityWaiting.svelte',
 ]
 
 const surfaceSvelte = SURFACE_DIRS.flatMap((d) => listFiles(d, '.svelte'))
