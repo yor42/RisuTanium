@@ -6,7 +6,8 @@
  * The side menu sits above the composer by its measured height (the composer row sets --classic-composer-h on the
  * menu; 4rem is the fallback before a measure) and scrolls when it is taller than the screen allows.
  * The phone header carries the sidebar toggle and the character name; it exists in the markup everywhere but shows on the phone
- * layout only, where the floating arrow steps aside and the top-bar pill sits below it.
+ * layout only, where the floating arrow steps aside and the top-bar pill sits below it. While a Utility question waits
+ * for its holder the header carries data-utility-waiting and shows on every layout, so its pill is reachable.
  * Controls reach 44px on touch and 40px on hover.
  */
 html[data-input="touch"] [data-classic-composer] { position: sticky; bottom: 0; z-index: 29; background-color: var(--color-bgcolor); margin: 0; padding-top: .5rem; padding-bottom: max(.5rem, env(safe-area-inset-bottom)) }
@@ -17,5 +18,6 @@ html[data-input="hover"] :is([data-classic-actions] button, [data-classic-tap], 
 
 [data-classic-header] { display: none }
 html[data-layout="phone"] [data-classic-header] { display: flex }
+[data-classic-header][data-utility-waiting] { display: flex }
 html[data-layout="phone"] [data-classic-arrow-yield] { display: none }
 html[data-layout="phone"] [data-classic-pill="top"] { top: 3.5rem }

@@ -13,6 +13,7 @@ import { builtinToolsEnabled } from './builtinToolsPref.svelte'
 import { pureToolsAllowed } from './pureToolsGate'
 import { applyTurnScope, buildTurnScope } from './turnScope'
 import { heldUtilityPrompts } from './utilityPromptHost'
+import { PARKING_PROMPTS } from './utilityParkedQuestions.svelte'
 import { listWorkspaceServerTools, type ServerNotice } from './runServerTools'
 import { listWorkspaceScriptTools } from './runScriptTools'
 import { endRunServerClients } from '../mcp/runServerClients'
@@ -626,7 +627,8 @@ let promptsOverride: UtilityPrompts | null = null
 
 /**
  * Installs the prompts a send may need (tests supply stubs; the screen and Home hold theirs through utilityPromptHost).
- * The override wins over a holder. With neither, the question is answered No, so nothing is ever deleted unasked.
+ * The override wins over a holder; a partial override answers the missing question No. With neither override nor holder,
+ * the question waits for the next holder (utilityParkedQuestions), so nothing is ever deleted unasked.
  * Pass null to remove the override.
  */
 export function setUtilityPrompts(next: Partial<UtilityPrompts> | null): void {
@@ -635,7 +637,7 @@ export function setUtilityPrompts(next: Partial<UtilityPrompts> | null): void {
 
 // Read at question time, so a holder that appears or goes away between sends is honoured.
 function activePrompts(): UtilityPrompts {
-    return promptsOverride ?? heldUtilityPrompts() ?? DECLINING_PROMPTS
+    return promptsOverride ?? heldUtilityPrompts() ?? PARKING_PROMPTS
 }
 
 /**

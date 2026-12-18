@@ -19,6 +19,8 @@
     import { setDatabase } from "../../ts/storage/database.svelte";
     import { DBState } from 'src/ts/stores.svelte';
     import BarIcon from "./BarIcon.svelte";
+    import UtilityWaiting, { waitingLabel } from "../Utility/UtilityWaiting.svelte";
+    import { parkedCount } from "../../ts/process/utility/utilityParkedQuestions.svelte";
     import {
     ToolboxIcon,
     Settings,
@@ -268,6 +270,8 @@
 >
 <button
   class="flex items-center justify-center py-2 flex-col gap-1 w-full mt-4"
+  class:relative={parkedCount() > 0}
+  aria-label={parkedCount() > 0 ? waitingLabel(language.home, parkedCount()) : undefined}
   class:text-textcolor2={!(
     $selectedCharID < 0 &&
     $PlaygroundStore === 0 &&
@@ -283,6 +287,7 @@
 >
   <HomeIcon aria-hidden="true" />
   <span class="text-xs">{language.home}</span>
+  <UtilityWaiting kind="badge" />
 </button>
 <button
   data-part="rail-settings"
@@ -351,11 +356,12 @@
   <button
     data-risu-hover-on-borderc
     class="flex h-8 min-h-8 w-14 min-w-14 cursor-pointer text-white mt-2 items-center justify-center rounded-md bg-textcolor2 transition-colors hover:bg-borderc"
-    aria-label={language.menu}
+    class:relative={parkedCount() > 0}
+    aria-label={menuMode === 0 ? waitingLabel(language.menu, parkedCount()) : language.menu}
     aria-expanded={menuMode === 1}
     onclick={() => {
       menuMode = 1 - menuMode;
-    }}><ListIcon aria-hidden="true" />
+    }}><ListIcon aria-hidden="true" />{#if menuMode === 0}<UtilityWaiting kind="badge" />{/if}
   </button>
   <div data-rail-menu-wrap class="mt-2 border-b border-b-selected w-full relative text-white ">
     {#if menuMode === 1}
@@ -376,7 +382,7 @@
         </div>
       <div class="mt-2"></div>
       <BarIcon
-        label={language.home}
+        label={waitingLabel(language.home, parkedCount())}
         onClick={() => {
           reseter();
           selectedCharID.set(-1)
@@ -442,7 +448,7 @@
         </div>
       <div class="mt-2"></div>
       <BarIcon
-        label={language.home}
+        label={waitingLabel(language.home, parkedCount())}
         onClick={() => {
           reseter();
           selectedCharID.set(-1)
@@ -489,11 +495,12 @@
   <button
     data-risu-hover-on-borderc
     class="flex h-8 min-h-8 w-14 min-w-14 cursor-pointer text-white mb-2 mt-2 items-center justify-center rounded-md bg-textcolor2 transition-colors hover:bg-borderc"
-    aria-label={language.menu}
+    class:relative={parkedCount() > 0}
+    aria-label={menuMode === 0 ? waitingLabel(language.menu, parkedCount()) : language.menu}
     aria-expanded={menuMode === 1}
     onclick={() => {
       menuMode = 1 - menuMode;
-    }}><ListIcon aria-hidden="true" />
+    }}><ListIcon aria-hidden="true" />{#if menuMode === 0}<UtilityWaiting kind="badge" />{/if}
   </button>
   {/if}
 </div>
