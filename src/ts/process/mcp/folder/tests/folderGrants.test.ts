@@ -13,8 +13,9 @@ import { assistantDeleteStepsInOrder, resetAssistantDeleteSteps } from '../../..
 import { clearAssistantDeleting, markAssistantDeleting } from '../../../utility/assistants/assistantModel'
 import { bindFolder, clearFolderConsentForRestore, getFolderConsent, resetFolderConsentForTests, unbindFolder } from '../folderConsent'
 import {
-    ensureFolderPageReset, folderGrantsAtBoot, listFolderGrants, openFolderRun, reconcileFolderGrantsAtBoot, registerFolderGrantsDeleteStep,
-    resetFolderGrantsForTests, revokeAllFolderGrants, revokeFolderGrantsOfSubject, sealFolderGrants,
+    closeFolderRun, createFolderGrant, ensureFolderPageReset, folderGrantsAtBoot, listFolderGrants, narrowFolderGrant, openFolderRun, openUndoRun,
+    pickFolderGrant, reconcileFolderGrantsAtBoot, registerFolderGrantsDeleteStep, resetFolderGrantsForTests, revokeAllFolderGrants,
+    revokeFolderGrant, revokeFolderGrantsOfSubject, sealFolderGrants,
 } from '../folderGrants'
 import { defaultFolderReply, installFolderWire, RejectWith, type FolderWire } from './folderWire'
 
@@ -165,10 +166,10 @@ describe('the page reset fails closed (F1 to F7)', () => {
     test('the run_open arguments and reply follow the native shapes', async () => {
         replies.folder_run_open = { run: 'r9', handles: [{ grant: 'g1', handle: 'h1', rights: ['read'] }], refused: [{ grant: 'g2', code: 'root-missing' }] }
 
-        const opened = await openFolderRun(A1, ['g1', 'g2'], true)
+        const opened = await openFolderRun(A1, ['g1', 'g2'])
 
         expect(opened).toEqual({ ok: true, run: 'r9', handles: [{ grant: 'g1', handle: 'h1', rights: ['read'] }], refused: [{ grant: 'g2', code: 'root-missing' }] })
-        expect(fw.callsOf('folder_run_open')[0].args).toEqual({ subject: { kind: 'assistant', id: 'a1' }, grants: ['g1', 'g2'], undo: true })
+        expect(fw.callsOf('folder_run_open')[0].args).toEqual({ subject: { kind: 'assistant', id: 'a1' }, grants: ['g1', 'g2'] })
         replies.folder_run_open = { run: 'r9' }
         expect(await openFolderRun(A1, [])).toEqual({ ok: false, code: 'io' })
     })
@@ -436,5 +437,151 @@ describe('the restore clear seals the grant authority calls (T2s)', () => {
         expect(result).toEqual({ ok: false, detail: 'folder_grants_revoke_all: io' })
         expect((await openFolderRun(U1, [])).ok).toBe(true)
         expect(fw.names()).toContain('folder_run_open')
+    })
+})
+
+describe('the grant wrappers (D1-3a)', () => {
+    const G1 = 'a'.repeat(32)
+    const CLAIM = 'c'.repeat(32)
+    const HANDLE = 'b'.repeat(32)
+    const view = (rights: string[] = ['read']) => ({ ...grantView(G1, 'assistant', 'a1'), rights })
+    const sentCalls = () => fw.calls.filter((call) => call.cmd !== 'folder_page_reset')
+
+    test('W1 pick_parses_both_reply_shapes_and_refuses_others', async () => {
+        replies.folder_grant_pick = { claim: CLAIM, canon: X, label: 'x' }
+        expect(await pickFolderGrant(A1)).toEqual({ ok: true, cancelled: false, claim: CLAIM, canon: X, label: 'x' })
+        replies.folder_grant_pick = { cancelled: true }
+        expect(await pickFolderGrant(A1)).toEqual({ ok: true, cancelled: true })
+        for (const malformed of [null, {}, { claim: CLAIM }, { claim: CLAIM, canon: X, label: 1 }, { cancelled: false }, [], 'x']) {
+            replies.folder_grant_pick = malformed
+            expect(await pickFolderGrant(A1), JSON.stringify(malformed)).toEqual({ ok: false, code: 'io' })
+        }
+    })
+
+    test('W2 create_sends_claim_subject_rights_duration_and_run', async () => {
+        replies.folder_grant_create = { grant: view(['read', 'create']), kept: true, handle: HANDLE }
+        const created = await createFolderGrant({ claim: CLAIM, subject: A1, rights: ['read', 'create'], duration: 'session', run: 'r1' })
+        expect(created).toEqual({ ok: true, grant: view(['read', 'create']), kept: true, handle: HANDLE })
+        expect(fw.callsOf('folder_grant_create')[0].args).toEqual({ claim: CLAIM, subject: { kind: 'assistant', id: 'a1' }, rights: ['read', 'create'], duration: 'session', run: 'r1' })
+
+        replies.folder_grant_create = { grant: view(), kept: false }
+        const without = await createFolderGrant({ claim: CLAIM, subject: A1, rights: ['read'], duration: 'once' })
+        expect(without).toEqual({ ok: true, grant: view(), kept: false })
+        const args = fw.callsOf('folder_grant_create')[1].args as Record<string, unknown>
+        expect('run' in args).toBe(false)
+
+        for (const malformed of [{ grant: view(), kept: true, handle: 5 }, { grant: view() }, { kept: true }, { grant: { id: 1 }, kept: true }, null]) {
+            replies.folder_grant_create = malformed
+            expect(await createFolderGrant({ claim: CLAIM, subject: A1, rights: ['read'], duration: 'once', run: 'r1' }), JSON.stringify(malformed)).toEqual({ ok: false, code: 'io' })
+        }
+    })
+
+    test('W3 narrow_and_revoke_send_the_grant_and_parse_their_replies', async () => {
+        replies.folder_grant_narrow = { grant: view(), kept: true }
+        expect(await narrowFolderGrant(G1, ['read'])).toEqual({ ok: true, grant: view(), kept: true })
+        expect(fw.callsOf('folder_grant_narrow')[0].args).toEqual({ grant: G1, rights: ['read'] })
+        replies.folder_grant_narrow = { kept: true }
+        expect(await narrowFolderGrant(G1, ['read'])).toEqual({ ok: false, code: 'io' })
+
+        replies.folder_grant_revoke = { kept: false }
+        expect(await revokeFolderGrant(G1)).toEqual({ ok: true, kept: false })
+        expect(fw.callsOf('folder_grant_revoke')[0].args).toEqual({ grant: G1 })
+        replies.folder_grant_revoke = { kept: 'no' }
+        expect(await revokeFolderGrant(G1)).toEqual({ ok: false, code: 'io' })
+    })
+
+    test('W4 close_sends_the_run', async () => {
+        expect(await closeFolderRun('r1')).toEqual({ ok: true })
+        expect(fw.callsOf('folder_run_close')[0].args).toEqual({ run: 'r1' })
+        replies.folder_run_close = null
+        expect(await closeFolderRun('r1')).toEqual({ ok: false, code: 'io' })
+    })
+
+    test('W5 open_undo_run_is_a_one_grant_undo_open', async () => {
+        replies.folder_run_open = { run: 'r9', handles: [{ grant: G1, handle: HANDLE, rights: ['read'] }], refused: [] }
+        expect(await openUndoRun(A1, G1)).toEqual({ ok: true, run: 'r9', handles: [{ grant: G1, handle: HANDLE, rights: ['read'] }], refused: [] })
+        expect(fw.callsOf('folder_run_open')[0].args).toEqual({ subject: { kind: 'assistant', id: 'a1' }, grants: [G1], undo: true })
+    })
+
+    test('W9 open_folder_run_never_sends_undo', async () => {
+        const widened = openFolderRun as unknown as (subject: typeof A1, grants: string[], undo: boolean) => ReturnType<typeof openFolderRun>
+        await widened(A1, ['g1'], true)
+        const args = fw.callsOf('folder_run_open')[0].args as Record<string, unknown>
+        expect('undo' in args).toBe(false)
+    })
+
+    test('W6 pick_create_run_and_undo_open_are_gated', async () => {
+        const gated: [string, () => Promise<unknown>][] = [
+            ['pick', () => pickFolderGrant(A1)],
+            ['create', () => createFolderGrant({ claim: CLAIM, subject: A1, rights: ['read'], duration: 'once' })],
+            ['run', () => openFolderRun(A1, [G1])],
+            ['undo', () => openUndoRun(A1, G1)],
+        ]
+        const unseal = sealFolderGrants()
+        for (const [name, run] of gated) {
+            expect(await run(), name).toEqual({ ok: false, code: 'grant-expired' })
+        }
+        unseal()
+        markAssistantDeleting('a1')
+        for (const [name, run] of gated) {
+            expect(await run(), name).toEqual({ ok: false, code: 'grant-expired' })
+        }
+        clearAssistantDeleting('a1')
+        expect(fw.calls).toEqual([])
+
+        replies.folder_page_reset = new RejectWith('io')
+        for (const [name, run] of gated) {
+            expect(await run(), name).toEqual({ ok: false, code: 'io' })
+        }
+        expect(sentCalls()).toEqual([])
+        expect(fw.names()).toEqual(['folder_page_reset', 'folder_page_reset', 'folder_page_reset', 'folder_page_reset'])
+    })
+
+    test('W7 removals_are_never_gated', async () => {
+        const unseal = sealFolderGrants()
+        markAssistantDeleting('a1')
+        replies.folder_grant_narrow = { grant: view(), kept: true }
+        replies.folder_grant_revoke = { kept: true }
+        expect((await narrowFolderGrant(G1, ['read'])).ok).toBe(true)
+        expect((await revokeFolderGrant(G1)).ok).toBe(true)
+        expect((await closeFolderRun('r1')).ok).toBe(true)
+        expect(fw.names()).toEqual(['folder_grant_narrow', 'folder_grant_revoke', 'folder_run_close'])
+        unseal()
+        clearAssistantDeleting('a1')
+
+        for (const [os, mode] of [['android', { kind: 'store2' }], ['windows', { kind: 'unset' }]] as const) {
+            install(os)
+            setPageStorageMode(mode as never)
+            const unsupported = { ok: false, code: 'folder-unsupported' }
+            expect(await narrowFolderGrant(G1, ['read'])).toEqual(unsupported)
+            expect(await revokeFolderGrant(G1)).toEqual(unsupported)
+            expect(await closeFolderRun('r1')).toEqual(unsupported)
+            expect(await pickFolderGrant(A1)).toEqual(unsupported)
+            expect(await createFolderGrant({ claim: CLAIM, subject: A1, rights: ['read'], duration: 'once' })).toEqual(unsupported)
+            expect(await openUndoRun(A1, G1)).toEqual(unsupported)
+            expect(fw.calls, os).toEqual([])
+        }
+    })
+
+    test('W8 grant_codes_pass_through_and_non_codes_are_io', async () => {
+        for (const code of ['bad-handle', 'grant-expired', 'no-right', 'once-used', 'identity-changed', 'claim-gone', 'overlap', 'not-saved', 'run-limit', 'other-share', 'this-pc', 'wsl-folder', 'profile-share']) {
+            replies.folder_grant_pick = new RejectWith(code)
+            replies.folder_grant_create = new RejectWith(code)
+            replies.folder_grant_narrow = new RejectWith(code)
+            replies.folder_grant_revoke = new RejectWith(code)
+            replies.folder_run_close = new RejectWith(code)
+            replies.folder_run_open = new RejectWith(code)
+            const expected = { ok: false, code }
+            expect(await pickFolderGrant(A1), code).toEqual(expected)
+            expect(await createFolderGrant({ claim: CLAIM, subject: A1, rights: ['read'], duration: 'once' }), code).toEqual(expected)
+            expect(await narrowFolderGrant(G1, ['read']), code).toEqual(expected)
+            expect(await revokeFolderGrant(G1), code).toEqual(expected)
+            expect(await closeFolderRun('r1'), code).toEqual(expected)
+            expect(await openUndoRun(A1, G1), code).toEqual(expected)
+        }
+        replies.folder_grant_pick = new RejectWith('nonsense')
+        expect(await pickFolderGrant(A1)).toEqual({ ok: false, code: 'io' })
+        replies.folder_grant_revoke = new RejectWith(new Error('x'))
+        expect(await revokeFolderGrant(G1)).toEqual({ ok: false, code: 'io' })
     })
 })

@@ -1,4 +1,4 @@
-import type { ToolLoopFolder, ToolLoopState } from '../request/toolLoop'
+import type { ToolLoopFolder, ToolLoopGrants, ToolLoopState } from '../request/toolLoop'
 import { advertisedFor, type AdvertisedTool } from './advertisedFor'
 
 /**
@@ -7,6 +7,8 @@ import { advertisedFor, type AdvertisedTool } from './advertisedFor'
  */
 export type TurnScopeInput = Parameters<typeof advertisedFor>[0] & {
     streamingPolicy?: (tools: readonly AdvertisedTool[]) => boolean
+    /** The run's assistant folder grants, as the owner opened them. */
+    grants?: ToolLoopGrants
 }
 
 /** The tools a request offers, the set the gate holds its calls to, the run's folder and whether the request streams. */
@@ -14,6 +16,7 @@ export type TurnScope = {
     readonly tools: AdvertisedTool[]
     readonly advertised: ReadonlySet<string>
     readonly folder: ToolLoopFolder | null
+    readonly grants: ToolLoopGrants | null
     readonly useStreaming: boolean
     /** Whether the request is a read-only sub-task: its loop refuses every tool outside the side-effect-free set. */
     readonly readOnly: boolean
@@ -31,7 +34,7 @@ export function streamingPolicy(tools: readonly AdvertisedTool[]): boolean {
  */
 export function buildTurnScope(input: TurnScopeInput): TurnScope {
     const { tools, advertised } = advertisedFor(input)
-    return { tools, advertised, folder: input.folder ?? null, useStreaming: (input.streamingPolicy ?? streamingPolicy)(tools), readOnly: input.readOnly === true }
+    return { tools, advertised, folder: input.folder ?? null, grants: input.grants ?? null, useStreaming: (input.streamingPolicy ?? streamingPolicy)(tools), readOnly: input.readOnly === true }
 }
 
 /**
@@ -47,5 +50,8 @@ export function applyTurnScope(toolLoop: ToolLoopState, scope: TurnScope): void 
     }
     if (scope.folder !== null) {
         toolLoop.folder = scope.folder
+    }
+    if (scope.grants !== null) {
+        toolLoop.grants = scope.grants
     }
 }

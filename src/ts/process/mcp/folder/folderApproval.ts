@@ -154,6 +154,7 @@ export const FOLDER_READ_ONLY_TEXT = 'The file is read-only; nothing was written
 export const FOLDER_UNSUPPORTED_FS_TEXT = "This folder's file system cannot replace files safely; nothing was written."
 export const FOLDER_UNVERIFIABLE_WRITE_TEXT = 'The file could not be checked safely; nothing was done.'
 export const FOLDER_IO_WRITE_TEXT = 'The file could not be written; nothing was changed.'
+export const FOLDER_NOT_ALLOWED_TEXT = 'This folder access does not allow that; nothing was done.'
 export const FOLDER_COPY_FAILED_TEXT = 'A copy of the file for Undo could not be saved, so nothing was written.'
 export const FOLDER_UNKNOWN_TEXT = 'The folder did not answer, so the file may or may not have changed. Read it before trying again.'
 export const FOLDER_DESTINATION_EXISTS_TEXT = 'A file already exists at the destination; nothing was moved.'
@@ -169,7 +170,9 @@ const plain = folderPlainContent
 /**
  * The answer to the codes the read and the write path tell the model alike: a missing name and a name that differs only in
  * case or form read alike, a link, floor or invalid name reads like a deny rule, a missing root is a missing folder, and a
- * consent the device no longer holds is no folder. `null` for every other code, which each path words for itself.
+ * consent the device no longer holds is no folder. A handle the page no longer holds, or whose grant ended, is no folder; a
+ * right the access lacks or a once-use already spent is told as not allowed; a grant whose folder was replaced is a missing
+ * folder. `null` for every other code, which each path words for itself.
  */
 export function folderSharedCodeContent(name: string, code: FolderCode): RPCToolCallContent[] | null {
     switch (code) {
@@ -181,10 +184,16 @@ export function folderSharedCodeContent(name: string, code: FolderCode): RPCTool
         case 'invalid':
             return denyListedToolContent(name)
         case 'root-missing':
+        case 'identity-changed':
             return folderMissingToolContent(name)
         case 'not-consented':
         case 'folder-unsupported':
+        case 'bad-handle':
+        case 'grant-expired':
             return refusedToolContent(name)
+        case 'no-right':
+        case 'once-used':
+            return plain(FOLDER_NOT_ALLOWED_TEXT)
         default:
             return null
     }
@@ -193,20 +202,36 @@ export function folderSharedCodeContent(name: string, code: FolderCode): RPCTool
 /**
  * How a call ended when the native side answered a coded refusal (MC-9284, Q2): a link, floor or invalid name is a floor
  * refusal, a missing root is a missing folder, a consent the device no longer holds is no folder, and `changed` is a refusal
- * with no reason that never counts toward the run's error cap. Every other code is a failed call.
+ * with no reason that never counts toward the run's error cap. Every grant-era code is a refusal too and never counts toward
+ * the cap: a handle that is gone or ended is no folder, a missing right or a spent once-use is a floor refusal, a replaced
+ * folder is a missing folder, and the codes only a pick, create or run open answer carry no reason. Every other code is a
+ * failed call.
  */
 export function folderCodeTag(code: FolderCode): StepTag {
     switch (code) {
         case 'link':
         case 'floor':
         case 'invalid':
+        case 'no-right':
+        case 'once-used':
             return { outcome: 'refused', reason: 'floor' }
         case 'root-missing':
+        case 'identity-changed':
             return { outcome: 'refused', reason: 'folder-missing' }
         case 'not-consented':
         case 'folder-unsupported':
+        case 'bad-handle':
+        case 'grant-expired':
             return { outcome: 'refused', reason: 'no-folder' }
         case 'changed':
+        case 'claim-gone':
+        case 'overlap':
+        case 'not-saved':
+        case 'run-limit':
+        case 'other-share':
+        case 'this-pc':
+        case 'wsl-folder':
+        case 'profile-share':
             return { outcome: 'refused' }
         default:
             return { outcome: 'error' }

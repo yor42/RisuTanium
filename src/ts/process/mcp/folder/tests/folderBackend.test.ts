@@ -9,7 +9,8 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { installTauriWire, type TauriWire } from '../../../../storage/tests/tauriWireFake'
-import { createFolderBackend, FOLDER_CODES, FOLDER_WRITE_ARGS_HEADER, mintWriteTemp, mintWriteToken, type FolderBackend } from '../folderBackend'
+import { createFolderBackend, FOLDER_CODES, FOLDER_WRITE_ARGS_HEADER, mintWriteTemp, mintWriteToken, type FolderAddress, type FolderBackend } from '../folderBackend'
+import { FOLDER_RIGHTS } from '../folderRights'
 
 type Invoke = (cmd: string, args?: unknown, options?: unknown) => Promise<unknown>
 type Internals = { invoke: Invoke }
@@ -405,10 +406,91 @@ describe('the native code twin', () => {
         expect([...FOLDER_CODES]).toEqual(arms)
     })
 
+    test('R1 folder_rights_match_the_native_names', () => {
+        const source = readFileSync(resolve(process.cwd(), 'src-tauri', 'src', 'folder_fs', 'grants.rs'), 'utf8')
+        const arms = [...source.matchAll(/Right::\w+ => "([a-z]+)",/g)].map((match) => match[1])
+        expect(arms.length).toBeGreaterThan(0)
+        expect([...FOLDER_RIGHTS]).toEqual(arms)
+    })
+
     test('a rejection naming a granted-folder code is that code, not io', async () => {
         for (const code of ['bad-handle', 'grant-expired', 'no-right', 'once-used', 'claim-gone', 'overlap', 'run-limit']) {
             reply = () => new RejectWith(code)
             expect(await backend.checkRoot('/r')).toEqual({ ok: false, code })
+        }
+    })
+})
+
+describe('folder addresses', () => {
+    const HASH = 'a'.repeat(64)
+    const TMP = '.rt-0123456789abcdef.tmp'
+    const TOKEN = '0123456789abcdef'
+    const HANDLE = 'b'.repeat(32)
+    const carriedHeader = (opts: unknown): Record<string, unknown> => {
+        const carried = JSON.parse(JSON.stringify(opts)) as { headers: Record<string, string> }
+        return JSON.parse(decodeURIComponent(carried.headers[FOLDER_WRITE_ARGS_HEADER])) as Record<string, unknown>
+    }
+    const calls = (at: string | FolderAddress): [string, () => Promise<unknown>][] => [
+        ['folder_check_root', () => backend.checkRoot(at)],
+        ['folder_list', () => backend.list(at, 'd', 5)],
+        ['folder_walk', () => backend.walk(at, '', { maxFiles: 1, maxBytes: 1, ms: 1 })],
+        ['folder_read_many', () => backend.readMany(at, ['a'], { perFile: 1, total: 1 })],
+        ['folder_hash', () => backend.hash(at, 'a')],
+        ['folder_write', () => backend.write(at, 'a', new Uint8Array(1), 'absent', TMP)],
+        ['folder_move', () => backend.move(at, 'a', 'b', HASH, TOKEN)],
+        ['folder_delete', () => backend.delete(at, 'a', HASH, TOKEN)],
+        ['folder_remove_temp', () => backend.removeTemp(at, '', TMP, TOKEN)],
+    ]
+
+    test('B1 handle_address_sends_handle_only', async () => {
+        for (const [cmd, run] of calls({ handle: HANDLE })) {
+            recorded.length = 0
+            options.length = 0
+            reply = () => ({})
+            await run()
+            expect(recorded, cmd).toHaveLength(1)
+            expect(recorded[0].cmd).toBe(cmd)
+            const args = cmd === 'folder_write' ? carriedHeader(options[0]) : recorded[0].args as Record<string, unknown>
+            expect(args.handle, cmd).toBe(HANDLE)
+            expect('root' in args, cmd).toBe(false)
+        }
+    })
+
+    test('B2 handle_address_rides_in_the_write_header', async () => {
+        reply = () => ({ flushed: true })
+        await backend.write({ handle: HANDLE }, 'd/a.txt', new Uint8Array(4), HASH, TMP)
+        expect(carriedHeader(options[0])).toEqual({ handle: HANDLE, rel: 'd/a.txt', expectPreHash: HASH, tmp: TMP, size: 4 })
+        expect(Object.keys(carriedHeader(options[0]))[0]).toBe('handle')
+    })
+
+    test('B3 root_object_and_string_send_the_same_args', async () => {
+        for (const [cmd, run] of calls('/r')) {
+            reply = () => ({})
+            recorded.length = 0
+            options.length = 0
+            await run()
+            const asString = cmd === 'folder_write' ? options[0] : recorded[0].args
+            const asObject = calls({ root: '/r' }).find(([name]) => name === cmd)
+            recorded.length = 0
+            options.length = 0
+            await asObject?.[1]()
+            const second = cmd === 'folder_write' ? options[0] : recorded[0].args
+            expect(second, cmd).toEqual(asString)
+            const args = cmd === 'folder_write' ? carriedHeader(second) : second as Record<string, unknown>
+            expect(args.root, cmd).toBe('/r')
+            expect('handle' in args, cmd).toBe(false)
+        }
+    })
+
+    test('B4 an_address_with_both_or_neither_key_is_invalid_without_a_call', async () => {
+        const bad = [{ root: '/r', handle: HANDLE }, {}, { root: 1 }, { handle: 1 }, { root: '/r', handle: 1 }, null, 7] as unknown as FolderAddress[]
+        for (const at of bad) {
+            for (const [cmd, run] of calls(at)) {
+                recorded.length = 0
+                reply = () => ({})
+                expect(await run(), cmd + JSON.stringify(at)).toEqual({ ok: false, code: 'invalid' })
+                expect(recorded, cmd + JSON.stringify(at)).toEqual([])
+            }
         }
     })
 })
