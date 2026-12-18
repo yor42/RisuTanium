@@ -1,10 +1,48 @@
 # Hybrid Assistant v2 campaign map (tickets, dependencies, acceptance ownership)
 
-Status date 2026-12-18. Tracker: #2150. Spec: `Agents/RisuTanium-Hybrid-Assistant-v2.md` (sections 9 to 11). Sources read for this map: the spec sections 9 and 10, `ASSIST-SIZING.md` 1.5/3.6/4/5, `FOLDERS-SIZING.md` 1.3/2.3/3.3/4/5, `MEMQC-SIZING.md` 5/7.6/8, `D1-DESIGN.md` section 13, `A1-PLAN.md`, the lane A handoff `Agents/Handoffs/laneA-2026-12-17.md` (section 3 and UPDATE block), folded entries MC-12700 to MC-12703, and `gh issue view` for #2167, #2168, #2174, #2177 and #2178 plus `gh pr view 2164` on 2026-12-18. Not re-read here: `RECON.md` in full, `C0-SPIKE.md`, `B1.0-BENCH.md`, `M1-PROVENANCE-EVAL.md` bodies (their results are taken from the handoff and the sizing docs; UNKNOWN where only those were read).
+Status date 2026-12-18 (refreshed by section 0a). Tracker: #2150. Spec: `Agents/RisuTanium-Hybrid-Assistant-v2.md` (sections 9 to 11). Sources read for this map: the spec sections 9 and 10, `ASSIST-SIZING.md` 1.5/3.6/4/5, `FOLDERS-SIZING.md` 1.3/2.3/3.3/4/5, `MEMQC-SIZING.md` 5/7.6/8, `D1-DESIGN.md` section 13, `A1-PLAN.md`, the lane A handoff `Agents/Handoffs/laneA-2026-12-17.md` (section 3 and UPDATE block), folded entries MC-12700 to MC-12703, and `gh issue view` for #2167, #2168, #2174, #2177 and #2178 plus `gh pr view 2164` on 2026-12-18. Not re-read here: `RECON.md` in full, `C0-SPIKE.md`, `B1.0-BENCH.md`, `M1-PROVENANCE-EVAL.md` bodies (their results are taken from the handoff and the sizing docs; UNKNOWN where only those were read).
 
 **Every default in the spec is a proposal, not an MC decision.** Only the maintainer rulings in the issue #2150 preamble, MC-12700 to MC-12703 and the D-01..D-29 answers recorded in `D1-DESIGN.md` are decided. Ticket stages below marked "not staged" have no issue or PR yet; their dependencies come from the sizing documents and may change at their own Gate 1. The "Owns" column for V-IDs is this map's assignment from the spec section 10 labels and the sizing documents' stage rows; it is INFERRED, not a ruling.
 
 **Reconciliation (2026-12-18):** every spec section, default and V-ID is classified against the primary records in `SPEC-RECONCILIATION.md`, applying the 2026-12-18 rulings recorded by recfold3 (MC-12895 to MC-12899). Rows below tagged *[R ...]* were amended by it; its appendix A holds the remaining questions (QA-2 to QA-6 and QA-8; QA-1 and QA-7 withdrawn) for lane A's waves.
+
+## 0a. Addendum 2026-12-18: lane A decisions and state refresh (rec1218)
+
+Sources: `gh pr list --state merged` and `gh pr list --state open` (read 2026-12-18, `origin/main` `8b8335347`), `gh issue view` for each issue named, folded entries MC-12920 to MC-12929 (batch grant), MC-12930 to MC-12936 (D2 boundary), MC-13000 and MC-13001 (W2-pre), `BATCH-GRANT-DESIGN.md` 4.1. The stage layering below is lane A's decision of 2026-12-18 as relayed to the records session; it matches MC-12927 (design choice, recorded in `BATCH-GRANT-DESIGN.md`), but this map did not receive the maintainer's wording and does not upgrade it to a maintainer ruling. Where this addendum disagrees with a table row below, this addendum is newer.
+
+**Stage layering for batch approval and auto-create (MC-12927; amends the section 1 table and the section 2 graph):**
+
+- **BG-1** (native ledger and allowance) runs after D1-1c and after D1-3's binding shape is fixed, and before D3-1. D1-1b owns the `auto` field on a grant (store and load only, honours nothing).
+- **BG-2** (plan tool, preview, executor) is the plan tool and executor and **absorbs D3-3** (multi-item plans); D3-3 is no longer a separate stage.
+- **BG-3** (opt-in and gate skip) is the opt-in control inside the D1-4 manager, so it comes after D1-4.
+- **D3-1** (native `folder_copy`) adds a `copy` kind with `plan`/`item` from birth and needs BG-1 first. **D3-2** is TS only (through BG-2). D3-4 is unchanged; D3-0 adds single-copy plans and the delete confirmation.
+- Planned order for the folder chain: D1-1c -> D1-2 -> D1-3 (binding shape) -> BG-1 -> D3-1; D1-4 -> BG-3; BG-2 after BG-1; D3-2 after D3-1 and BG-2.
+
+### Ticket and state refresh (merged since the section 1 table was written; state as read 2026-12-18)
+
+| Stage | Ticket / PR | State | Note |
+|---|---|---|---|
+| D1-1b-pre | #2185, PR #2189 | MERGED 2026-12-17 | `held_file.rs` extracted from `roots.rs`, no behaviour change |
+| D1-1a | #2191, PR #2209 | MERGED 2026-12-18 | native memory authority, claims, overlap; MC-12800 to MC-12802 |
+| D1-1b | #2214, PR #2224 | MERGED 2026-12-18 | grant persistence and identity; MC-12940 to MC-12945 |
+| W2-pre | PR #2226 (docs only) | MERGED 2026-12-18 | rows 1-5 diagnostic on this PC, results in `W2-PRE-RESULTS.md` and MC-13000; folder-mount rows not run (needs elevation) |
+| D1-1c | #2229, PR #2236 | OPEN (PR head `b12d48034`, not merged at read) | network-share lift; session "D1-1c" listed idle |
+| D2-0 | #2222, PR #2225 | MERGED 2026-12-18 | `turnScope` seam for Utility/Hybrid turns, no behaviour change (MC-12990 to MC-12992) |
+| D2 boundary sizing | PR #2216 (docs only) | MERGED 2026-12-18 | per-turn authorized request boundary; MC-12930 to MC-12936 |
+| PT-1 | #2204, PR #2217 | MERGED 2026-12-18 | pure built-in tools for workspace-free turns; MC-12880 to MC-12882. PT-0 amendments to `ASSIST-SIZING.md` line 164 and `PURETOOLS-SIZING.md` section 8 applied in this records PR |
+| S0 | #2195, PRs #2205 (plan) and #2220 (implementation) | MERGED | Android keep-alive for Hybrid/Utility runs; follow-ups #2218 (hidden non-streamed stall, MC-12838) and #2219 (Home run card) open |
+| #2211 checklist tool | #2211, design PR #2223, implementation PR #2232 | MERGED 2026-12-18 | `update_checklist`; MC-12980 to MC-12986, MC-13020 to MC-13023 |
+| M1 | PR #2200 (reader and classifier), re-size PR #2190 | MERGED | file text never a retrieval source; the M1-W stub (section 1 table) is still not filed |
+| A2 | PR #2199 | MERGED 2026-12-17 | A1 leftovers |
+| C1 | #2198, PR #2212 | MERGED 2026-12-18 | Quick Chat global shortcut and window activation; MC-12850 to MC-12856 |
+| Batch-grant design | PR #2221 (docs only) | MERGED 2026-12-18 | `BATCH-GRANT-DESIGN.md`; MC-12920 to MC-12929 (BG-1..BG-3 above) |
+| C2 | #2239 | FILED, session "C2" listed busy | compact Quick Chat presentation |
+| A3 | #2238 | FILED, session "A3" listed busy | opt-in startup resume |
+| Sub-run | #2193 | FILED; worktree `subrun` exists on disk (UNKNOWN whether a session is running it) | read-only sub-run |
+
+Also merged 2026-12-18 and relevant to the campaign: PR #2208 (recfold3 records), #2210 (spec reconciliation), #2213 (govrev governance), #2215 and #2227 (MC heading fixes), #2228 and #2234 (always-on feasibility and experiment findings, docs), #2231 (#410 sync folder design, docs), #2230 and #2233 (#2111 E3 kit and Fold 7 50k findings). Not verified from this PR's sources: any code detail of the above beyond PR titles, issue states and the folded MC entries.
+
+Open PR at read: #2236 (D1-1c); #2240 (upstream merge `-s ours`) merged at 15:28 +09:00 and is the `origin/main` head `1d2886da5`. Open campaign issues: #2150, #2192, #2193, #2194 (design), #2174, #2218, #2219, #2229, #2238, #2239; also #2235 (parked tab lets Utility/Hybrid Send run), #2237 (CI macOS job), #2241 (CI unit shard hit the 25-minute limit on #2220 and #2236), #2111, #1920, #410.
 
 ## 1. Ticket and stage table
 
