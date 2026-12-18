@@ -849,6 +849,15 @@ function pageAssistantMemory(db: Database): JsonValue | undefined {
 }
 
 /**
+ * The page's schedule list as the import keeps it: a plain copy read through the reactive proxy, only when the page holds a
+ * value, and verbatim (a non-array container, an inert entry and an unreadable entry survive). A `.bin` carries none, so the
+ * profile keeps the page's own.
+ */
+function pageSchedules(db: Database): JsonValue | undefined {
+    return toPlainJson(db.utilitySchedules)
+}
+
+/**
  * The page's utility workspaces as the import keeps them: plain objects read through the reactive proxy (a copy that does
  * not follow later edits, every key and every file's text kept). A `.bin` carries none, so the profile keeps the page's own.
  * An absent or non-list value gives none, and an item that is not an object is left out.
@@ -937,6 +946,8 @@ export async function commitStore2Import(request: Store2ImportRequest): Promise<
     const { utilityAssistants, defaultUtilityAssistantId } = pageAssistants(getDatabase())
     // And the assistant memory container: not in a `.bin` either, so the profile keeps the page's own, by value and verbatim.
     const utilityMemory = pageAssistantMemory(getDatabase())
+    // And the schedule list: not in a `.bin` either, so the profile keeps the page's own, by value and verbatim.
+    const utilitySchedules = pageSchedules(getDatabase())
     // The same for the installed theme packs and the active pack id: neither is in a `.bin`, so the profile keeps the
     // page's own, by value (a copy that is structured-cloneable and does not follow later edits).
     const { themePacks, activeThemePack } = pageThemePacks(getDatabase())
@@ -985,7 +996,7 @@ export async function commitStore2Import(request: Store2ImportRequest): Promise<
         }
         const streamRequest = stream === undefined
             ? null
-            : { stream, reader: request.reader, lists, taskPresets, utilityWorkspaces, utilityConversations, utilityHistoryLimits, utilityToolRounds, utilityLibrary, utilityLibraryLimits, utilityMcpServers, slashCommands, utilityAssistants, defaultUtilityAssistantId, utilityMemory, themePacks, activeThemePack, usageStatics, usagePriceOverrides, ltmEngine, ltmSettings, chatDrafts, yieldToMain: request.yieldToMain ?? yieldToEventLoop, baseContent }
+            : { stream, reader: request.reader, lists, taskPresets, utilityWorkspaces, utilityConversations, utilityHistoryLimits, utilityToolRounds, utilityLibrary, utilityLibraryLimits, utilityMcpServers, slashCommands, utilityAssistants, defaultUtilityAssistantId, utilityMemory, utilitySchedules, themePacks, activeThemePack, usageStatics, usagePriceOverrides, ltmEngine, ltmSettings, chatDrafts, yieldToMain: request.yieldToMain ?? yieldToEventLoop, baseContent }
         // The library releases the tree it is handed once the tree is resolved; nothing here may keep another reference.
         let source: ImportSource | null = null
         // What the streamed prepare decided when it did not hand the file back to the whole path.
@@ -1025,7 +1036,7 @@ export async function commitStore2Import(request: Store2ImportRequest): Promise<
                 }
                 outcome = await importLegacyTree(
                     {
-                        source, reader: request.reader, committer, backend: request.target.backend, lists, taskPresets, utilityWorkspaces, utilityConversations, utilityHistoryLimits, utilityToolRounds, utilityLibrary, utilityLibraryLimits, utilityMcpServers, slashCommands, utilityAssistants, defaultUtilityAssistantId, utilityMemory, themePacks, activeThemePack, usageStatics, usagePriceOverrides, ltmEngine, ltmSettings, chatDrafts,
+                        source, reader: request.reader, committer, backend: request.target.backend, lists, taskPresets, utilityWorkspaces, utilityConversations, utilityHistoryLimits, utilityToolRounds, utilityLibrary, utilityLibraryLimits, utilityMcpServers, slashCommands, utilityAssistants, defaultUtilityAssistantId, utilityMemory, utilitySchedules, themePacks, activeThemePack, usageStatics, usagePriceOverrides, ltmEngine, ltmSettings, chatDrafts,
                         baseContent,
                     },
                     hooks,

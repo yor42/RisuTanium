@@ -74,7 +74,8 @@ import { getLegacyPartialSave, legacyPartialExportText } from "../storage/legacy
 import { BinFileChangedError, type ColdEntryIndex } from "../storage/store2/legacy/binReader";
 import type { BootImportEnd, BootImportTarget } from "../storage/store2/legacy/bootImport";
 import { emptyImportFacts, outcomeOfBootFinish, type ExportOmitted, type ExportOutcome, type ImportFacts, type OperationCause, type OperationEnd, type OperationName, type OperationOutcome } from "./operationEnd";
-import { clearDeviceConsentForImport, settleDeviceConsent, showConsentNotices, type ImportConsentClear } from "./deviceConsentClear";
+import { clearDeviceConsentForImport, settleDeviceConsent, showConsentNotices, type ImportConsentClear, type ImportConsentOutcome } from "./deviceConsentClear";
+import { disarmSchedulesForRestore, scheduleSealReleased } from "../process/utility/schedules/scheduleRestoreClear";
 import { announceStore2Import, binChangeText, checkStore2Import, commitBootImport, commitStore2Import, confirmImportScale, confirmLeftOut, createBinImportReader, hasDatabaseEntry, IMPORT_COPY_PHASE_EVERY, noteImportPhase, readBinDatabaseOmitted, readBinDatabaseTree, scanBinForImport, UnsavedGuard, type Store2ImportTarget } from "./storeImport";
 
 import { chatLabelKey, forkOnlyChatLabels, forkOnlyConfirmKey, forkOnlyConfirmKeys, lateForkOnlyChats, withoutForkOnlyChatData, type ForkOnlyChatLabel, type ForkOnlyKind } from "./exportAlternatives";
@@ -94,6 +95,7 @@ import { flushPersistedDrafts } from "../draftContentOrphanGate";
 import { readCustoms } from "../process/customCommands";
 import { assistantsLeftOut as assistantsLeftOutOf } from "../process/utility/assistants/assistantModel";
 import { memoryLeftOut } from "../process/utility/assistants/memoryModel";
+import { schedulesLeftOut } from "../process/utility/schedules/scheduleList";
 
 function getBasename(data:string){
     const baseNameRegex = /\\/g
@@ -417,6 +419,9 @@ async function exportCopyOf(db: Database, inlined: ReadonlyMap<string, Database[
     // The assistant memory has no place in a .bin either (the export confirm names the notes only; the choice, the recall count
     // and the suppressions are dropped without being named); the key is removed, not set to undefined, and the page keeps its value.
     delete plain.utilityMemory
+    // The reminders and scheduled runs have no place in a .bin either (the export confirm names them); the key is removed, not
+    // set to undefined, and the page keeps its value.
+    delete plain.utilitySchedules
     // Upstream resolves a loadout's preset by name only. A loadout whose preset id resolves carries that preset's current
     // name in the copy, so both builds select the same preset; the page's loadouts are never changed.
     if (Array.isArray(db.loadouts) && Array.isArray(db.botPresets)) {
@@ -1333,6 +1338,18 @@ async function confirmOmitAssistantMemory(session: ExportSession, left: { count:
 }
 
 /**
+ * Asks, before the writer opens, whether to create the backup without the reminders and scheduled runs (a `.bin` has no place
+ * for them; this device keeps them and a `.rtb` carries them). True when there are none or the person confirms; declining
+ * writes nothing. An unreadable container counts as one.
+ */
+async function confirmOmitSchedules(session: ExportSession, left: { count: number, unreadable: number }): Promise<boolean> {
+    const present = left.count > 0
+    return await confirmDuringExport(session, present, async () => {
+        return !present || await alertConfirm(language.backupSchedulesConfirm(language.settingsShellDataLeaveOutSchedules(left.count, left.unreadable)))
+    })
+}
+
+/**
  * Asks, before the writer opens, whether to create the backup without the Iris conversations (a `.bin` has no place for
  * them; this device keeps them and a `.rtb` carries them). True when there are none or the person confirms; declining
  * writes nothing.
@@ -1433,11 +1450,12 @@ async function confirmForkOnlyLeaveOut(session: ExportSession, options: BackupEx
         && await confirmOmitSlashCommands(session, slashCommandsLeftOut(db))
         && await confirmOmitAssistants(session, assistantsLeftOut(db))
         && await confirmOmitAssistantMemory(session, memoryLeftOut(db))
+        && await confirmOmitSchedules(session, schedulesLeftOut(db))
     const ask = options.askLeaveOut
     if (ask === undefined) {
         return await perKind()
     }
-    const summary = binLeaveOutSummary({ chats: forkOnlyLabels, taskPresets: taskPresetLabels(db), workspaces: workspaceLabels(db), workspacesConfigured: configuredWorkspaceLabels(db), themePacks: themePackLabels(db), usageStats: hasUsageData(db), chroMemory: chroMemoryLeftOut(db, vectors), chatDrafts: chatDraftsLeftOut(db), presetLocks: forkOnlyLockIds(db), taskParameters: taskParameterLeaveOut(db), irisHistory, utilityConversations: conversationsLeftOut(db), utilityToolRounds: toolRoundsLeftOut(db), skillLibrary: skillLibraryLeftOut(db), mcpServers: mcpServersLeftOut(db), slashCommands: slashCommandsLeftOut(db), utilityAssistants: assistantsLeftOut(db), assistantMemory: memoryLeftOut(db) })
+    const summary = binLeaveOutSummary({ chats: forkOnlyLabels, taskPresets: taskPresetLabels(db), workspaces: workspaceLabels(db), workspacesConfigured: configuredWorkspaceLabels(db), themePacks: themePackLabels(db), usageStats: hasUsageData(db), chroMemory: chroMemoryLeftOut(db, vectors), chatDrafts: chatDraftsLeftOut(db), presetLocks: forkOnlyLockIds(db), taskParameters: taskParameterLeaveOut(db), irisHistory, utilityConversations: conversationsLeftOut(db), utilityToolRounds: toolRoundsLeftOut(db), skillLibrary: skillLibraryLeftOut(db), mcpServers: mcpServersLeftOut(db), slashCommands: slashCommandsLeftOut(db), utilityAssistants: assistantsLeftOut(db), assistantMemory: memoryLeftOut(db), schedules: schedulesLeftOut(db) })
     if (summary.length === 0) {
         return true
     }
@@ -3837,7 +3855,16 @@ function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | u
                     // A boot import has no earlier saved state and no page to reload: the dispatch opens what was installed.
                     alertWait(language.backupRestoreLoading);
                     noteImportPhase('loading backup, boot');
-                    // Every question is answered by here; the clears land before the install starts.
+                    // The reminders and scheduled runs are disarmed first: the questions of the index and the additive asset copy are
+                    // done, and no other clear has run, so a failure leaves nothing of this import behind but the copied assets. The
+                    // install still asks about incomplete items after it.
+                    const bootSchedules = await disarmSchedulesForRestore();
+                    if (bootSchedules.ok === false) {
+                        console.error(bootSchedules.detail);
+                        alertError(language.restoreSchedulesClearFailed(bootSchedules.detail));
+                        return refused('schedule-arms-unwritable');
+                    }
+                    // The device consent clears land before the install starts.
                     importConsentOnBoot = true;
                     const bootConsent = await clearDeviceConsentForImport();
                     importConsent = bootConsent;
@@ -3848,9 +3875,13 @@ function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | u
                         reader: createBinImportReader(file, store2Import.index, store2Import.boot.readColdStorageItem),
                         onAccepted: (items) => { facts.incomplete = items; },
                     });
-                    const bootConsentNotices = settleDeviceConsent(bootConsent, bootEnd.kind === 'cancelled'
+                    const bootOutcome: ImportConsentOutcome = bootEnd.kind === 'cancelled'
                         ? 'boot-cancelled'
-                        : bootEnd.result.status === 'installed' ? 'boot-installed' : 'boot-kept').notices;
+                        : bootEnd.result.status === 'installed' ? 'boot-installed' : 'boot-kept';
+                    const bootConsentNotices = settleDeviceConsent(bootConsent, bootOutcome).notices;
+                    if (scheduleSealReleased(bootOutcome)) {
+                        bootSchedules.release();
+                    }
                     // Waits for a refusal message the install left on screen to be read first.
                     await showConsentNotices(bootConsentNotices);
                     // Only an install that landed has anything left out to report; each notice is awaited so the dispatch
@@ -3885,8 +3916,17 @@ function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | u
                 }
                 progress.phase('load', language.backupRestoreLoading);
                 noteImportPhase('loading backup');
-                // Every question is answered by here; the clears land before the commit, outside it (a restore point shares
-                // the commit and clears nothing).
+                // The reminders and scheduled runs are disarmed first: the unsaved-edits and file-changed checks above are
+                // done, and no other clear has run, so a failure leaves nothing of this import behind but the copied assets.
+                // The commit still asks about incomplete items and checks busy after it.
+                const pageSchedules = await disarmSchedulesForRestore();
+                if (pageSchedules.ok === false) {
+                    console.error(pageSchedules.detail);
+                    alertError(language.restoreSchedulesClearFailed(pageSchedules.detail));
+                    return refused('schedule-arms-unwritable');
+                }
+                // The device consent clears land before the commit, outside it (the old numbered backup shares the commit and
+                // clears none).
                 const pageConsent = await clearDeviceConsentForImport();
                 importConsent = pageConsent;
                 const end = await commitStore2Import({
@@ -3899,6 +3939,9 @@ function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | u
                 switch (end.kind) {
                     case 'refused': {
                         const refusedNotices = settleDeviceConsent(pageConsent, 'page-refused').notices;
+                        if (scheduleSealReleased('page-refused')) {
+                            pageSchedules.release();
+                        }
                         if (refusedNotices.length > 0) {
                             progress.leave();
                             // Waits for the refusal message to be read before the cleared-stores notice.

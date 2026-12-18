@@ -7,10 +7,15 @@ import { get, writable } from 'svelte/store'
 vi.mock(import('src/ts/stores.svelte'), () => ({
     alertStore: writable({ type: 'none', msg: '' }),
 }) as unknown as typeof import('src/ts/stores.svelte'))
-vi.mock(import('src/ts/storage/store/appStore'), () => ({
-    getAppStore: async () => { throw new Error('The page store is not selected in this test.') },
-    getAppStoreKind: async () => { throw new Error('The page store is not selected in this test.') },
-}) as unknown as typeof import('src/ts/storage/store/appStore'))
+// A page with no store: the install's schedule disarm reads that as "no arms to clear", as the real selection does on a plain page.
+vi.mock(import('src/ts/storage/store/appStore'), () => {
+    class AppStoreUnavailableError extends Error { }
+    return {
+        AppStoreUnavailableError,
+        getAppStore: async () => { throw new AppStoreUnavailableError('The page store is not selected in this test.') },
+        getAppStoreKind: async () => { throw new Error('The page store is not selected in this test.') },
+    } as unknown as typeof import('src/ts/storage/store/appStore')
+})
 
 // MOCKED: `alertSelect`, so the in-session peer prompt needs no application chain; it asks through the real prompt controller
 // and builds the message as `alertSelect` does.

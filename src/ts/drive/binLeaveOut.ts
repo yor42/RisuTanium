@@ -43,6 +43,8 @@ export type BinLeaveOutEntry =
     | { kind: 'utilityAssistants', count: number, unreadable: number, names: readonly string[] }
     /** The assistant memory notes (every stored note entry) and how many of them this version cannot read: a `.bin` has no place for them, and they stay on this device. The choice, the recall count and the suppressions are dropped without being named. */
     | { kind: 'assistantMemory', count: number, unreadable: number }
+    /** The reminders and scheduled runs (every stored entry) and how many of them this version cannot read: a `.bin` has no place for them, and they stay on this device. */
+    | { kind: 'schedules', count: number, unreadable: number }
 
 export interface BinLeaveOutInput {
     /** Every chat that loses fork-only data, as the export labelled them. */
@@ -76,6 +78,8 @@ export interface BinLeaveOutInput {
     utilityAssistants: { names: readonly string[], unreadable: number }
     /** The assistant memory notes and how many this version cannot read (a container it cannot read counts as one); zero notes means the entry is absent. */
     assistantMemory: { count: number, unreadable: number }
+    /** The schedule entries and how many this version cannot read (a container it cannot read counts as one); zero entries means the entry is absent. */
+    schedules: { count: number, unreadable: number }
 }
 
 /** The kinds the chat table names, in table order. */
@@ -147,6 +151,9 @@ export function binLeaveOutSummary(input: BinLeaveOutInput): BinLeaveOutEntry[] 
     }
     if (input.assistantMemory.count > 0) {
         summary.push({ kind: 'assistantMemory', count: input.assistantMemory.count, unreadable: input.assistantMemory.unreadable })
+    }
+    if (input.schedules.count > 0) {
+        summary.push({ kind: 'schedules', count: input.schedules.count, unreadable: input.schedules.unreadable })
     }
     return summary
 }

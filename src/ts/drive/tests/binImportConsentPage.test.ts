@@ -176,6 +176,7 @@ import * as stdio from 'src/ts/process/mcp/stdioApproval'
 import * as folder from 'src/ts/process/mcp/folder/folderConsent'
 import * as folderGrants from 'src/ts/process/mcp/folder/folderGrants'
 import * as scripts from 'src/ts/process/mcp/scriptApprovals'
+import { resetScheduleStateForTests, scheduleStateSealed, SCHEDULE_STATE_KEY } from 'src/ts/process/utility/schedules/scheduleState'
 
 const GOLDEN = path.join(process.cwd(), 'src/ts/drive/tests/binGoldens/upstream-full.bin')
 const STDIO_KEY = stdio.MCP_STDIO_APPROVALS_KEY
@@ -208,6 +209,7 @@ beforeEach(() => {
     folder.resetFolderConsentForTests()
     folderGrants.resetFolderGrantsForTests()
     scripts.resetScriptApprovalsForTests()
+    resetScheduleStateForTests()
     h.os = null
     h.clean = true
     h.confirm = true
@@ -547,5 +549,117 @@ describe('a question the person declines', () => {
         expect(end.outcome).toBe('nothing-replaced')
         expect(shell.events).toEqual([])
         expect(await seals()).toEqual(OPEN)
+    })
+})
+
+describe('the page .bin import disarms the reminders and scheduled runs before every other clear', () => {
+    const ARMED = JSON.stringify({ v: 1, arms: { a: { hv: 1, hash: 'h', at: 1 } }, ledger: { slot: 7 }, extra: { deep: [1, 2] } })
+    const stateWrites = () => store.writes.filter((key) => key === SCHEDULE_STATE_KEY)
+    const consentWrites = () => store.writes.filter((key) => key.startsWith('consent/'))
+    const seedArmed = () => { store.files.set(SCHEDULE_STATE_KEY, encode(ARMED)) }
+    const failState = () => { store.failWrite = (written) => (written === SCHEDULE_STATE_KEY ? new Error('disk full') : null) }
+
+    test('S1 the state-file write precedes the first write of every other consent clear and the commit; the arms are emptied and the rest kept', async () => {
+        await seedAll()
+        seedArmed()
+        store.writes.length = 0
+        let writesAtCommit: string[] = []
+        shell.onCommit = () => { writesAtCommit = [...store.writes]; h.timeline.push('commit') }
+
+        const end = await importPicked()
+
+        expect(end.outcome).toBe('committed')
+        expect(consentWrites()[0]).toBe(SCHEDULE_STATE_KEY)
+        expect(writesAtCommit).toContain(SCHEDULE_STATE_KEY)
+        expect(writesAtCommit.indexOf(SCHEDULE_STATE_KEY)).toBeLessThan(writesAtCommit.indexOf(TOOL_KEY))
+        expect(JSON.parse(text(SCHEDULE_STATE_KEY))).toEqual({ v: 1, arms: {}, ledger: { slot: 7 }, extra: { deep: [1, 2] } })
+    })
+
+    test('S2 dormancy: with no state file nothing is written or created', async () => {
+        await seedAll()
+        store.writes.length = 0
+
+        const end = await importPicked()
+
+        expect(end.outcome).toBe('committed')
+        expect(stateWrites()).toEqual([])
+        expect(store.files.has(SCHEDULE_STATE_KEY)).toBe(false)
+    })
+
+    test('S3 a failed disarm refuses with the schedules message: no consent clear, no commit, no other write, the seal released', async () => {
+        await seedAll()
+        seedArmed()
+        failState()
+        const consentBefore = [TOOL_KEY, STDIO_KEY, FOLDER_KEY, SCRIPTS_KEY].map((key) => text(key))
+        store.writes.length = 0
+
+        const end = await importPicked()
+
+        expect(end.outcome).toBe('nothing-replaced')
+        expect(end.cause).toBe('schedule-arms-unwritable')
+        expect(h.seen.filter((entry) => entry.type === 'error').map((entry) => entry.msg)).toEqual([language.restoreSchedulesClearFailed('disk full')])
+        expect(shell.events).toEqual([])
+        expect(consentWrites()).toEqual([])
+        expect([TOOL_KEY, STDIO_KEY, FOLDER_KEY, SCRIPTS_KEY].map((key) => text(key))).toEqual(consentBefore)
+        expect(text(SCHEDULE_STATE_KEY)).toBe(ARMED)
+        expect(scheduleStateSealed()).toBe(false)
+        expect(normals()).toEqual([])
+    })
+
+    test('S4 settlement: landed, unconfirmed and a throw keep the schedule seal; a refusal releases it', async () => {
+        seedArmed()
+        expect((await importPicked()).outcome).toBe('committed')
+        expect(scheduleStateSealed()).toBe(true)
+
+        resetScheduleStateForTests()
+        shell.end = { kind: 'unconfirmed' }
+        expect((await importPicked()).outcome).toBe('unknown')
+        expect(scheduleStateSealed()).toBe(true)
+
+        resetScheduleStateForTests()
+        shell.end = { kind: 'refused', cause: 'declined' }
+        expect((await importPicked()).outcome).toBe('nothing-replaced')
+        expect(scheduleStateSealed()).toBe(false)
+
+        resetScheduleStateForTests()
+        delete shell.end
+        shell.decide = async () => { throw new Error('commit threw') }
+        expect((await importPicked()).outcome).toBe('failed')
+        expect(scheduleStateSealed()).toBe(true)
+    })
+
+    test('S5 lower bound: the unsaved-edits decline writes nothing to the state file and leaves it unsealed', async () => {
+        seedArmed()
+        h.clean = false
+        h.confirm = false
+        store.writes.length = 0
+
+        const end = await importPicked()
+
+        expect(end.outcome).toBe('canceled')
+        expect(stateWrites()).toEqual([])
+        expect(text(SCHEDULE_STATE_KEY)).toBe(ARMED)
+        expect(scheduleStateSealed()).toBe(false)
+    })
+
+    test('S6 lower bound: a file that changed at the last check before the commit writes nothing to the state file and leaves it unsealed', async () => {
+        seedArmed()
+        const bytes = new Uint8Array(fs.readFileSync(GOLDEN))
+        let asks = 0
+        const counting: ImportSource = { ...importSourceOfBytes('backup.bin', bytes), stat: async () => { asks++; return { size: bytes.length, modified: 7 } } }
+        expect((await LoadLocalBackup(undefined, { source: counting, name: 'backup.bin', lastModified: 0 })).outcome).toBe('committed')
+        expect(asks).toBeGreaterThan(1)
+        resetScheduleStateForTests()
+        store.files.set(SCHEDULE_STATE_KEY, encode(ARMED))
+        store.writes.length = 0
+        let calls = 0
+        const flipping: ImportSource = { ...importSourceOfBytes('backup.bin', bytes), stat: async () => ({ size: bytes.length, modified: calls++ >= asks - 1 ? 9 : 7 }) }
+
+        const end = await LoadLocalBackup(undefined, { source: flipping, name: 'backup.bin', lastModified: 0 })
+
+        expect(end.outcome).toBe('nothing-replaced')
+        expect(stateWrites()).toEqual([])
+        expect(text(SCHEDULE_STATE_KEY)).toBe(ARMED)
+        expect(scheduleStateSealed()).toBe(false)
     })
 })
