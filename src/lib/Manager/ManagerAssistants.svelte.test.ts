@@ -1,0 +1,524 @@
+// @vitest-environment jsdom
+
+/**
+ * The assistants tab of the manager as App mounts it. T3.1/T3.2 (mounted half): the delete dialog text and the controls held off
+ * during a delete; T3.4 (compatibility guard, passes before and after on the switch): the default toggles the Settings switch;
+ * T3.5: one host, a root child, the same node across tabs, Back order; T3.6 (mounted half): the duplicate dialog; T3.7: create,
+ * New preset, Back returns with the preset selected; T3.8 (mounted half): "98 of 100"; T3.9: both switches share the
+ * preference and show the reason; T3.13: an assistant on a deleted preset. All are unit (diagnostic) tests of new components.
+ *
+ * REAL: the cover, the screen, the assistants views, the assistant store and lifecycle, the manager actions, the Back stack, the
+ * conversation engine and its writer, the Settings switch. MOCKED: `stores.svelte` (a `$state` `DBState`), the desktop-transport
+ * probe, the model request, the confirm dialog and the model picker.
+ */
+import { flushSync, mount, unmount } from 'svelte'
+import { get, writable } from 'svelte/store'
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import type { Database } from 'src/ts/storage/database.svelte'
+
+const h = vi.hoisted(() => ({
+    confirm: vi.fn(async (_message: string) => true),
+    request: vi.fn(),
+}))
+
+vi.mock(import('src/ts/stores.svelte'), () => {
+    const state = $state({ db: {} as unknown as Database })
+    return { DBState: state, settingsOpen: writable(false), alertStore: writable({ type: 'none', msg: '' }), selIdState: { selId: -1 } } as unknown as typeof import('src/ts/stores.svelte')
+})
+vi.mock('src/ts/storage/tauriByteTransport', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('src/ts/storage/tauriByteTransport')>()),
+    isDesktopTransport: () => true,
+}))
+vi.mock('src/ts/process/request/request', () => ({ requestChatDataMain: h.request }))
+vi.mock('src/ts/alert', () => ({ alertConfirm: h.confirm, alertError: vi.fn() }))
+vi.mock('../UI/ModelList.svelte', () => ({ default: (_anchor: unknown) => {} }))
+
+import { language } from 'src/lang'
+import { dispatchBack, resetBackHandlersForTests } from 'src/ts/backHandlers'
+import { createAssistantNav } from 'src/ts/manager/assistantNav.svelte'
+import { closeManager, managerOpen, openManager } from 'src/ts/manager/managerOpen'
+import { clearAssistantDeleting, findAssistant, liveAssistants } from 'src/ts/process/utility/assistants/assistantModel'
+import { registerAssistantDeleteStep, resetAssistantDeleteSteps } from 'src/ts/process/utility/assistants/assistantLifecycle'
+import { clearDefaultAssistant, createAssistant, setDefaultAssistant } from 'src/ts/process/utility/assistants/assistantStore'
+import { resetConversationWriter, setConversationHooks } from 'src/ts/process/utility/conversations/conversationStore'
+import { newUtilityConversation, utilityConversation, utilitySelection } from 'src/ts/process/utility/utilityConversation.svelte'
+import { readStartupResume, writeStartupResume } from '../Utility/startupResumePref'
+import { utilityOpen } from '../Utility/utilityGate'
+import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage/pageStorageMode'
+import { DBState, settingsOpen } from 'src/ts/stores.svelte'
+import { studioOpen } from 'src/ts/studio/studioOpen'
+import StartupResumeSwitch from '../SettingsShell/StartupResumeSwitch.svelte'
+import ManagerAssistants from './ManagerAssistants.svelte'
+import ManagerCover from './ManagerCover.svelte'
+
+const mounted: Array<{ instance: object, target: HTMLElement }> = []
+
+class ResizeObserverStub {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+}
+
+type Db = { taskPresets: Array<Record<string, unknown>>, utilityAssistants?: unknown[], defaultUtilityAssistantId?: string, visibleModes?: unknown }
+const db = () => DBState.db as unknown as Db
+
+function seed(): void {
+    DBState.db = {
+        customAPIFormat: 0,
+        useInstructPrompt: false,
+        taskPresets: [
+            { id: 'p1', name: 'Fixer', instructions: 'Fix it.', model: 'gpt4o', persona: 'Voice.' },
+            { id: 'p2', name: 'Plain', instructions: 'Plain.', model: 'gpt4o' },
+        ],
+    } as never
+}
+
+function makeAssistant(presetId: string, name?: string): string {
+    const made = createAssistant({ presetId, name })
+    expect(made.ok).toBe(true)
+    return (made as { id: string }).id
+}
+
+function mountCover(): HTMLElement {
+    const target = document.createElement('div')
+    document.body.appendChild(target)
+    mounted.push({ instance: mount(ManagerCover, { target, props: {} }), target })
+    flushSync()
+    return target
+}
+
+const byId = (root: ParentNode, testId: string) => root.querySelector<HTMLElement>(`[data-testid="${testId}"]`)
+const allById = (root: ParentNode, testId: string) => Array.from(root.querySelectorAll<HTMLElement>(`[data-testid="${testId}"]`))
+const button = (root: ParentNode, label: string) => Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find((candidate) => candidate.textContent?.trim() === label)
+const click = (element: HTMLElement | null | undefined) => {
+    expect(element).toBeTruthy()
+    element!.click()
+    flushSync()
+}
+
+async function openAssistants(request: Parameters<typeof openManager>[0] = {}): Promise<HTMLElement> {
+    const root = mountCover()
+    expect(openManager({ tab: 'assistants', ...request })).toBe(true)
+    await vi.waitFor(() => expect(byId(root, 'manager-assistants')).not.toBeNull(), { timeout: 5000 })
+    flushSync()
+    return root
+}
+
+beforeAll(async () => {
+    await import('./ManagerScreen.svelte')
+}, 120_000)
+
+beforeEach(async () => {
+    vi.stubGlobal('ResizeObserver', ResizeObserverStub)
+    seed()
+    localStorage.clear()
+    h.confirm.mockReset()
+    h.confirm.mockResolvedValue(true)
+    resetAssistantDeleteSteps()
+    resetBackHandlersForTests()
+    resetPageStorageModeForTests()
+    setPageStorageMode({ kind: 'store2' })
+    resetConversationWriter()
+    setConversationHooks({ requestSaveNow: vi.fn(), fetchLogRedactor: () => (_field, text) => text })
+    settingsOpen.set(false)
+    studioOpen.set(false)
+    utilityOpen.set(false)
+    closeManager()
+    utilitySelection.presetId = 'p1'
+    await newUtilityConversation(async () => true)
+})
+
+afterEach(async () => {
+    for (const { instance, target } of mounted.splice(0)) {
+        await unmount(instance as never).catch(() => {})
+        target.remove()
+    }
+    closeManager()
+    resetAssistantDeleteSteps()
+    resetBackHandlersForTests()
+    resetPageStorageModeForTests()
+    setConversationHooks(null)
+    resetConversationWriter()
+    utilityConversation.mode = 'utility'
+    utilityOpen.set(false)
+    localStorage.clear()
+    vi.unstubAllGlobals()
+})
+
+describe('the list and create', () => {
+    test('T3.8: 98 readable plus 2 unreadable shows "98 of 100", and the create refusal names the 2 unreadable', async () => {
+        db().utilityAssistants = [
+            ...Array.from({ length: 98 }, (_, index) => ({ v: 1, id: `a${index}`, presetId: 'p1' })),
+            { v: 2, id: 'future-1', presetId: 'p1' },
+            'not an object',
+        ]
+        const root = await openAssistants()
+
+        expect(byId(root, 'manager-assistant-count')?.textContent).toBe('98 of 100')
+        expect(byId(root, 'manager-assistant-unreadable')?.textContent).toBe(language.utility.manager.assistantUnreadableNote(2))
+        expect(allById(root, 'manager-assistant-row')).toHaveLength(98)
+
+        click(button(root, language.utility.manager.assistantNew))
+        const select = byId(root, 'manager-assistant-create-preset') as HTMLSelectElement
+        select.value = 'p1'
+        select.dispatchEvent(new Event('change', { bubbles: true }))
+        flushSync()
+        click(button(root, language.utility.manager.assistantCreate))
+
+        expect(byId(root, 'manager-assistant-create-notice')?.textContent).toBe(language.utility.manager.refusalLimit(100, 2))
+    })
+
+    test('T3.8: a short list shows no count', async () => {
+        makeAssistant('p1', 'Alpha')
+        const root = await openAssistants()
+
+        expect(byId(root, 'manager-assistant-count')).toBeNull()
+        expect(byId(root, 'manager-assistant-row')?.textContent).toContain('Alpha')
+    })
+
+    test('T3.7: with no preset, New preset opens the editor with the new preset selected, and Back returns to the create view with it chosen', async () => {
+        db().taskPresets = []
+        const root = await openAssistants()
+        click(button(root, language.utility.manager.assistantNew))
+        expect(byId(root, 'manager-assistant-create-nopresets')).not.toBeNull()
+
+        click(button(root, language.utility.manager.assistantNewPreset))
+
+        expect(db().taskPresets).toHaveLength(1)
+        const created = db().taskPresets[0].id as string
+        expect(byId(root, 'manager-preset-editor')).not.toBeNull()
+        expect(byId(root, 'manager-assistants')).toBeNull()
+
+        expect(dispatchBack()).toBe(true)
+        flushSync()
+
+        expect(byId(root, 'manager-assistant-create')).not.toBeNull()
+        expect((byId(root, 'manager-assistant-create-preset') as HTMLSelectElement).value).toBe(created)
+        click(button(root, language.utility.manager.assistantCreate))
+        expect(byId(root, 'manager-assistant-detail')).not.toBeNull()
+        expect(liveAssistants().map((view) => view.presetId)).toEqual([created])
+    })
+
+    test('T3.7: the header Back from the preset editor also returns to the create view', async () => {
+        const root = await openAssistants()
+        click(button(root, language.utility.manager.assistantNew))
+        click(button(root, language.utility.manager.assistantNewPreset))
+
+        click(byId(root, 'manager-back'))
+
+        expect(byId(root, 'manager-assistant-create')).not.toBeNull()
+        expect(get(managerOpen)).toBe(true)
+    })
+})
+
+describe('the detail', () => {
+    test('T3.13: a dangling preset shows "choose a preset" with the picker open and the Start buttons disabled with that reason', async () => {
+        const id = makeAssistant('p1', 'Alpha')
+        ;(db().utilityAssistants![0] as { presetId: string }).presetId = 'gone'
+        const root = await openAssistants({ focusAssistantId: id })
+
+        expect(byId(root, 'manager-assistant-choose-preset')?.textContent).toBe(language.utility.manager.assistantChoosePresetNotice)
+        const picker = byId(root, 'manager-assistant-preset') as HTMLSelectElement
+        expect(picker.disabled).toBe(false)
+        expect(picker.value).toBe('')
+        const starts = Array.from(byId(root, 'manager-start')!.querySelectorAll('button'))
+        expect(starts.length).toBeGreaterThan(0)
+        expect(starts.every((start) => start.disabled)).toBe(true)
+        expect(byId(root, 'manager-start-reason-hybrid')?.textContent).toBe(language.utility.manager.startAssistantChoosePreset)
+
+        picker.value = 'p1'
+        picker.dispatchEvent(new Event('change', { bubbles: true }))
+        flushSync()
+
+        expect(findAssistant(id)?.presetId).toBe('p1')
+        expect(byId(root, 'manager-assistant-choose-preset')).toBeNull()
+        expect(button(root, language.utility.manager.startHybrid)?.disabled).toBe(false)
+    })
+
+    test('a persona-less assistant disables the Hybrid start with the persona reason, and a rename and the default write through the store', async () => {
+        const id = makeAssistant('p2', 'Alpha')
+        const root = await openAssistants({ focusAssistantId: id })
+
+        expect(button(root, language.utility.manager.startHybrid)?.disabled).toBe(true)
+        expect(byId(root, 'manager-start-reason-hybrid')?.textContent).toBe(language.utility.manager.startHybridNeedsPersona)
+
+        const name = byId(root, 'manager-assistant-name') as HTMLInputElement
+        name.value = 'Beta'
+        name.dispatchEvent(new Event('change', { bubbles: true }))
+        flushSync()
+        expect(findAssistant(id)?.name).toBe('Beta')
+        expect(byId(root, 'manager-assistant-title')?.textContent).toBe('Beta')
+
+        click(byId(root, 'manager-assistant-default-switch'))
+        expect(db().defaultUtilityAssistantId).toBe(id)
+        click(byId(root, 'manager-assistant-default-switch'))
+        expect(db().defaultUtilityAssistantId).toBeUndefined()
+        expect('defaultUtilityAssistantId' in db()).toBe(false)
+    })
+
+    test('Start chat on a persona assistant starts a bound Hybrid chat and closes the manager', async () => {
+        const id = makeAssistant('p1', 'Alpha')
+        const root = await openAssistants({ focusAssistantId: id })
+
+        click(button(root, language.utility.manager.startHybrid))
+        await vi.waitFor(() => expect(get(managerOpen)).toBe(false))
+
+        expect(utilityConversation.assistantId).toBe(id)
+        expect(utilityConversation.mode).toBe('hybrid')
+    })
+})
+
+describe('delete', () => {
+    test('T3.1: the dialog text is the confirm text with the step lines, and the controls stay off until the answer (T3.2)', async () => {
+        registerAssistantDeleteStep({ key: 'grants', order: 100, describe: () => 'LINE-OF-GRANTS', invalidate: () => {}, remove: () => {} })
+        const id = makeAssistant('p1', 'Alpha')
+        const root = await openAssistants({ focusAssistantId: id })
+        let answer: (value: boolean) => void = () => {}
+        h.confirm.mockImplementation(() => new Promise<boolean>((resolve) => { answer = resolve }))
+
+        click(button(root, language.utility.editor.delete))
+
+        expect(h.confirm).toHaveBeenCalledWith([language.utility.assistantDeleteConfirm('Alpha'), 'LINE-OF-GRANTS'].join('\n'))
+        expect(button(root, language.utility.editor.delete)?.disabled).toBe(true)
+        expect(button(root, language.utility.manager.duplicate)?.disabled).toBe(true)
+        expect((byId(root, 'manager-assistant-name') as HTMLInputElement).disabled).toBe(true)
+        expect((byId(root, 'manager-assistant-preset') as HTMLSelectElement).disabled).toBe(true)
+        expect((byId(root, 'manager-assistant-default-switch') as HTMLButtonElement).disabled).toBe(true)
+
+        answer(true)
+        await vi.waitFor(() => expect(findAssistant(id)).toBeUndefined())
+        flushSync()
+        expect(byId(root, 'manager-assistant-list')).not.toBeNull()
+    })
+
+    test('T3.2: a failing step shows its key in the notice and the assistant stays with its controls back on', async () => {
+        registerAssistantDeleteStep({ key: 'grants', order: 100, describe: () => null, invalidate: () => {}, remove: () => { throw new Error('boom') } })
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+        const id = makeAssistant('p1', 'Alpha')
+        const root = await openAssistants({ focusAssistantId: id })
+
+        click(button(root, language.utility.editor.delete))
+        await vi.waitFor(() => expect(byId(root, 'manager-assistant-notice')).not.toBeNull())
+
+        expect(byId(root, 'manager-assistant-notice')?.textContent).toBe(language.utility.manager.deleteFailed('grants'))
+        expect(findAssistant(id)).toBeDefined()
+        expect(button(root, language.utility.editor.delete)?.disabled).toBe(false)
+        clearAssistantDeleting(id)
+    })
+
+    test('a declined delete changes and says nothing', async () => {
+        const id = makeAssistant('p1', 'Alpha')
+        const root = await openAssistants({ focusAssistantId: id })
+        h.confirm.mockResolvedValue(false)
+
+        click(button(root, language.utility.editor.delete))
+        await vi.waitFor(() => expect(h.confirm).toHaveBeenCalled())
+        await Promise.resolve()
+        flushSync()
+
+        expect(findAssistant(id)).toBeDefined()
+        expect(byId(root, 'manager-assistant-notice')).toBeNull()
+        expect(button(root, language.utility.editor.delete)?.disabled).toBe(false)
+    })
+})
+
+describe('duplicate', () => {
+    test('T3.6: the dialog names what is copied and what is not, lives in the root host, and Back closes it before the detail', async () => {
+        const id = makeAssistant('p1', 'Alpha')
+        const root = await openAssistants({ focusAssistantId: id })
+        const host = byId(root, 'manager-dialog-host')!
+
+        click(button(root, language.utility.manager.duplicate))
+
+        const dialog = byId(host, 'manager-duplicate-dialog')!
+        expect(dialog).not.toBeNull()
+        expect(byId(dialog, 'manager-duplicate-keeps')?.textContent).toContain(language.utility.manager.duplicateKeepsName('Alpha (Copy)'))
+        expect(byId(dialog, 'manager-duplicate-keeps')?.textContent).toContain(language.utility.manager.duplicateKeepsPreset)
+        expect(byId(dialog, 'manager-duplicate-keeps')?.textContent).toContain(language.utility.manager.duplicateKeepsMemory)
+        expect(byId(dialog, 'manager-duplicate-skips')?.textContent).toContain(language.utility.manager.duplicateSkipsNotes)
+        expect(byId(dialog, 'manager-duplicate-skips')?.textContent).toContain(language.utility.manager.duplicateSkipsFolders)
+
+        expect(dispatchBack()).toBe(true)
+        flushSync()
+        expect(byId(root, 'manager-duplicate-dialog')).toBeNull()
+        expect(byId(root, 'manager-assistant-detail')).not.toBeNull()
+
+        click(button(root, language.utility.manager.duplicate))
+        click(button(byId(root, 'manager-duplicate-dialog')!, language.utility.manager.duplicateConfirm))
+
+        expect(byId(root, 'manager-duplicate-dialog')).toBeNull()
+        expect(liveAssistants().map((view) => view.name)).toEqual(['Alpha', 'Alpha (Copy)'])
+        expect(byId(root, 'manager-assistant-title')?.textContent).toBe('Alpha (Copy)')
+    })
+})
+
+describe('one host and Back order', () => {
+    test('T3.5: one dialog host, a child of the screen root, the same node across the tabs', async () => {
+        const root = await openAssistants()
+        const screen = byId(root, 'manager-screen')!
+        const host = byId(root, 'manager-dialog-host')!
+
+        expect(allById(root, 'manager-dialog-host')).toHaveLength(1)
+        expect(host.parentElement).toBe(screen)
+
+        click(byId(root, 'manager-tab-presets'))
+        expect(byId(root, 'manager-dialog-host')).toBe(host)
+        expect(byId(root, 'manager-preset-list')).not.toBeNull()
+        click(byId(root, 'manager-tab-assistants'))
+        expect(byId(root, 'manager-dialog-host')).toBe(host)
+        expect(allById(root, 'manager-dialog-host')).toHaveLength(1)
+    })
+
+    test('T3.5: the tab survives a tab switch, and Back runs notes, then detail, then leaves the list to the surface', async () => {
+        const id = makeAssistant('p1', 'Alpha')
+        const target = document.createElement('div')
+        document.body.appendChild(target)
+        const nav = createAssistantNav()
+        mounted.push({ instance: mount(ManagerAssistants, { target, props: { nav, onnewpreset: () => {} } }), target })
+        flushSync()
+
+        nav.openDetail(id)
+        flushSync()
+        expect(byId(target, 'manager-assistant-detail')).not.toBeNull()
+        nav.openNotes(id)
+        flushSync()
+        expect(byId(target, 'manager-assistant-notes')).not.toBeNull()
+        expect(byId(target, 'manager-assistant-detail')).toBeNull()
+
+        expect(dispatchBack()).toBe(true)
+        flushSync()
+        expect(nav.notesFor).toBeNull()
+        expect(nav.view).toBe('detail')
+        expect(byId(target, 'manager-assistant-detail')).not.toBeNull()
+
+        expect(dispatchBack()).toBe(true)
+        flushSync()
+        expect(nav.view).toBe('list')
+        expect(byId(target, 'manager-assistant-list')).not.toBeNull()
+        expect(byId(target, 'manager-assistant-list-anchor')).not.toBeNull()
+
+        expect(nav.back()).toBe(false)
+    })
+
+    test('F1: a preset opened in the stacked editor does not keep a Back handler once the Assistants tab is shown', async () => {
+        const root = mountCover()
+        expect(openManager({})).toBe(true)
+        await vi.waitFor(() => expect(byId(root, 'manager-preset-list')).not.toBeNull(), { timeout: 5000 })
+        click(allById(root, 'manager-preset-row')[0])
+        expect(byId(root, 'manager-preset-editor')).not.toBeNull()
+
+        click(byId(root, 'manager-tab-assistants'))
+        expect(byId(root, 'manager-assistant-list')).not.toBeNull()
+
+        expect(dispatchBack()).toBe(true)
+        flushSync()
+        expect(get(managerOpen)).toBe(false)
+    })
+
+    test('F1: create, New preset, Back, Back, Back closes the manager on the third press', async () => {
+        const root = await openAssistants()
+        click(button(root, language.utility.manager.assistantNew))
+        click(button(root, language.utility.manager.assistantNewPreset))
+        expect(byId(root, 'manager-preset-editor')).not.toBeNull()
+
+        expect(dispatchBack()).toBe(true)
+        flushSync()
+        expect(byId(root, 'manager-assistant-create')).not.toBeNull()
+
+        expect(dispatchBack()).toBe(true)
+        flushSync()
+        expect(byId(root, 'manager-assistant-list')).not.toBeNull()
+        expect(get(managerOpen)).toBe(true)
+
+        expect(dispatchBack()).toBe(true)
+        flushSync()
+        expect(get(managerOpen)).toBe(false)
+    })
+
+    test('the detail keeps its place across a switch to the presets tab and back', async () => {
+        const id = makeAssistant('p1', 'Alpha')
+        const root = await openAssistants({ focusAssistantId: id })
+        expect(byId(root, 'manager-assistant-detail')).not.toBeNull()
+        expect(byId(root, 'manager-assistant-memory')).not.toBeNull()
+
+        click(byId(root, 'manager-tab-presets'))
+        click(byId(root, 'manager-tab-assistants'))
+
+        expect(byId(root, 'manager-assistant-detail')?.getAttribute('data-assistant-id')).toBe(id)
+    })
+})
+
+describe('the startup-resume switches', () => {
+    function mountSettingsSwitch(): HTMLElement {
+        const target = document.createElement('div')
+        document.body.appendChild(target)
+        mounted.push({ instance: mount(StartupResumeSwitch, { target, props: {} }), target })
+        flushSync()
+        return target
+    }
+
+    test('T3.9: both switches read and write the one preference, and both show the reason when the default has no persona', async () => {
+        const plain = makeAssistant('p2', 'Plain')
+        expect(setDefaultAssistant(plain).ok).toBe(true)
+        const root = await openAssistants({ focusAssistantId: plain })
+
+        const managerSwitch = byId(root, 'manager-startup-resume-switch')!
+        expect(managerSwitch.getAttribute('aria-checked')).toBe('false')
+        click(managerSwitch)
+        expect(readStartupResume()).toBe(true)
+        expect(managerSwitch.getAttribute('aria-checked')).toBe('true')
+        expect(byId(root, 'manager-startup-resume-reason')?.textContent).toBe(language.utility.manager.startupResumeNeedsPersona)
+
+        const settings = mountSettingsSwitch()
+        const settingsSwitch = settings.querySelector<HTMLElement>('[data-part="settings-startup-resume-switch"]')!
+        expect(settingsSwitch.getAttribute('aria-checked')).toBe('true')
+        expect(settings.querySelector('[data-part="settings-startup-resume-reason"]')?.textContent).toBe(language.utility.manager.startupResumeNeedsPersona)
+
+        settingsSwitch.click()
+        flushSync()
+        expect(readStartupResume()).toBe(false)
+    })
+
+    test('F2: the manager switch shows the stored value after Settings changed it over the manager', async () => {
+        const plain = makeAssistant('p2', 'Plain')
+        expect(setDefaultAssistant(plain).ok).toBe(true)
+        const root = await openAssistants({ focusAssistantId: plain })
+        const managerSwitch = byId(root, 'manager-startup-resume-switch')!
+        expect(managerSwitch.getAttribute('aria-checked')).toBe('false')
+
+        settingsOpen.set(true)
+        flushSync()
+        writeStartupResume(true)
+        settingsOpen.set(false)
+        flushSync()
+
+        expect(managerSwitch.getAttribute('aria-checked')).toBe('true')
+        expect(readStartupResume()).toBe(true)
+    })
+
+    test('T3.9: a default whose preset has a persona shows no reason in either switch', async () => {
+        const voiced = makeAssistant('p1', 'Voiced')
+        expect(setDefaultAssistant(voiced).ok).toBe(true)
+        writeStartupResume(true)
+        const root = await openAssistants({ focusAssistantId: voiced })
+        const settings = mountSettingsSwitch()
+
+        expect(byId(root, 'manager-startup-resume-switch')?.getAttribute('aria-checked')).toBe('true')
+        expect(byId(root, 'manager-startup-resume-reason')).toBeNull()
+        expect(settings.querySelector('[data-part="settings-startup-resume-reason"]')).toBeNull()
+    })
+
+    test('T3.4: setting and clearing the default shows and hides the Settings switch', () => {
+        const id = makeAssistant('p1', 'Alpha')
+        const settings = mountSettingsSwitch()
+        expect(settings.querySelector('[data-part="settings-startup-resume-switch"]')).toBeNull()
+
+        expect(setDefaultAssistant(id).ok).toBe(true)
+        flushSync()
+        expect(settings.querySelector('[data-part="settings-startup-resume-switch"]')).not.toBeNull()
+
+        clearDefaultAssistant()
+        flushSync()
+        expect(settings.querySelector('[data-part="settings-startup-resume-switch"]')).toBeNull()
+    })
+})

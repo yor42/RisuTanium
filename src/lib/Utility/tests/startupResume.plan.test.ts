@@ -24,6 +24,7 @@ interface World {
     engineIdle: boolean
     assistant: { id: string, presetId: string } | undefined
     accepts: boolean
+    canStart: boolean
     presetExists: boolean
     conversations: Conversation[]
     savedMissing: Set<string>
@@ -62,6 +63,7 @@ function deps(): StartupResumeDeps {
         hybridVisible: () => world.hybridVisible,
         defaultAssistant: () => world.assistant,
         acceptsWork: () => world.accepts,
+        canStartHybrid: () => world.canStart,
         presetExists: () => world.presetExists,
         conversations: () => world.conversations,
         savedConversation: (id) => world.savedMissing.has(id) ? undefined : world.conversations.find((conversation) => conversation.id === id),
@@ -109,6 +111,7 @@ beforeEach(() => {
         engineIdle: true,
         assistant: { id: ASSISTANT, presetId: 'p1' },
         accepts: true,
+        canStart: true,
         presetExists: true,
         conversations: [],
         savedMissing: new Set(),
@@ -130,6 +133,7 @@ describe('T2: every guard clause gives no plan', () => {
         ['no default assistant', () => { world.assistant = undefined }],
         ['K9 assistant refuses work (deleting)', () => { world.accepts = false }],
         ['K9 preset gone', () => { world.presetExists = false }],
+        ['MGR-R11 default cannot start Hybrid (no persona)', () => { world.canStart = false }],
     ])('%s', (_name, change) => {
         world.conversations = [chat('a')]
         change()

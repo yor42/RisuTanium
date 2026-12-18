@@ -3,9 +3,13 @@
     import { language } from 'src/lang'
     import { backCloseHandler, registerBackHandler } from 'src/ts/backHandlers'
     import { managerLayoutOf } from 'src/ts/manager/managerLayout'
-    import { closeManager, takeManagerRequest } from 'src/ts/manager/managerOpen'
+    import { createAssistantNav } from 'src/ts/manager/assistantNav.svelte'
+    import { closeManager, takeManagerRequest, type ManagerTab } from 'src/ts/manager/managerOpen'
     import { addPreset } from 'src/ts/manager/presetActions'
+    import { findAssistant } from 'src/ts/process/utility/assistants/assistantModel'
     import { DBState } from 'src/ts/stores.svelte'
+    import ManagerAssistants from './ManagerAssistants.svelte'
+    import ManagerDuplicateDialog from './ManagerDuplicateDialog.svelte'
     import ManagerPresetEditor from './ManagerPresetEditor.svelte'
     import ManagerPresetList from './ManagerPresetList.svelte'
 
@@ -37,6 +41,30 @@
         view = 'editor'
     }
 
+    // The assistants tab keeps its place here, so a switch to the presets tab and back (or the "New preset" round trip of the
+    // create view) finds it as it was.
+    const assistantNav = createAssistantNav()
+    let tab = $state<ManagerTab>(request.tab === 'assistants' || request.focusAssistantId !== undefined ? 'assistants' : 'presets')
+    if (request.focusAssistantId !== undefined && findAssistant(request.focusAssistantId) !== undefined) {
+        assistantNav.openDetail(request.focusAssistantId)
+    }
+
+    const tabs: ReadonlyArray<readonly [ManagerTab, string]> = [['presets', language.utility.manager.tabPresets], ['assistants', language.utility.manager.tabAssistants]]
+
+    function newPresetForAssistant(): void {
+        selectedId = addPreset()
+        assistantNav.createPresetId = selectedId
+        assistantNav.returnToCreate = true
+        view = 'editor'
+        tab = 'presets'
+    }
+
+    // Back from the preset editor that the create view opened returns to the create view with that preset chosen.
+    function returnToCreate(): void {
+        assistantNav.returnToCreate = false
+        tab = 'assistants'
+    }
+
     // A preset that went away (deleted here, or by another page) leaves the editor for the list.
     $effect(() => {
         if (selectedId !== null && selected === undefined) {
@@ -48,16 +76,32 @@
     // The manager's own close is the App bridge (Back at the list closes it). The editor pane of the stacked layout is
     // the one layer above it, and it steps back to the list like the header button does.
     $effect(() => {
-        if (!stacked || view !== 'editor') return
+        if (!stacked || view !== 'editor' || tab !== 'presets') return
         return registerBackHandler(backCloseHandler({
-            isOpen: () => stacked && view === 'editor',
+            isOpen: () => stacked && view === 'editor' && tab === 'presets',
             snapshot: () => view,
             close: () => { view = 'list' },
         }))
     })
 
+    // Declared after the editor handler above, so it runs first: the round trip returns before the editor steps to its list.
+    $effect(() => {
+        if (tab !== 'presets' || !assistantNav.returnToCreate) return
+        return registerBackHandler(backCloseHandler({
+            isOpen: () => tab === 'presets' && assistantNav.returnToCreate,
+            snapshot: () => tab,
+            close: returnToCreate,
+        }))
+    })
+
     function goBack(): void {
-        if (stacked && view === 'editor') {
+        if (tab === 'presets' && assistantNav.returnToCreate) {
+            returnToCreate()
+        }
+        else if (tab === 'assistants' && assistantNav.back()) {
+            // One layer of the assistants tab closed.
+        }
+        else if (tab === 'presets' && stacked && view === 'editor') {
             view = 'list'
         }
         else {
@@ -74,7 +118,7 @@
         select(addPreset())
     }
 
-    const title = $derived(stacked && view === 'editor' && selected !== undefined ? (selected.name || language.utility.editor.untitled) : language.utility.manager.title)
+    const title = $derived(tab === 'assistants' ? language.utility.manager.assistantsTitle : stacked && view === 'editor' && selected !== undefined ? (selected.name || language.utility.editor.untitled) : language.utility.manager.title)
 </script>
 
 <div class="flex h-full w-full min-w-0 flex-col bg-bgcolor text-textcolor" data-testid="manager-screen" data-layout={layout} bind:clientWidth={measuredWidth}>
@@ -84,13 +128,30 @@
         </button>
         <h1 class="min-w-0 text-2xl font-bold [overflow-wrap:anywhere]">{title}</h1>
     </div>
+    <div class="flex w-full shrink-0 gap-2 border-b border-darkborderc px-2 py-1" role="tablist" aria-label={language.utility.manager.tabsLabel} data-testid="manager-tabs">
+        {#each tabs as [name, label] (name)}
+            <button
+                type="button"
+                role="tab"
+                aria-selected={tab === name}
+                data-testid="manager-tab-{name}"
+                class="risu-focus-ring min-h-11 rounded-md px-4 {tab === name ? 'bg-selected/30 text-textcolor' : 'text-textcolor2 hover:text-textcolor'}"
+                onclick={() => { tab = name; assistantNav.returnToCreate = false }}
+            >{label}</button>
+        {/each}
+    </div>
     <div class="flex min-h-0 w-full grow {stacked ? 'flex-col' : 'flex-row'}">
-        {#if !stacked || view === 'list'}
+        {#if tab === 'assistants'}
+            <div class="min-h-0 min-w-0 grow overflow-y-auto p-4" data-testid="manager-assistants-pane">
+                <ManagerAssistants nav={assistantNav} onnewpreset={newPresetForAssistant} />
+            </div>
+        {/if}
+        {#if tab === 'presets' && (!stacked || view === 'list')}
             <div class="min-h-0 overflow-y-auto p-4 {stacked ? 'w-full' : 'w-72 shrink-0 border-r border-darkborderc'}" data-testid="manager-list-pane">
                 <ManagerPresetList {presets} selectedId={selectedId} onselect={select} onnew={create} />
             </div>
         {/if}
-        {#if !stacked || view === 'editor'}
+        {#if tab === 'presets' && (!stacked || view === 'editor')}
             <div class="min-h-0 min-w-0 grow overflow-y-auto p-4" data-testid="manager-editor-pane">
                 {#if selected !== undefined}
                     {#key selected.id}
@@ -108,5 +169,9 @@
         {/if}
     </div>
     <!-- The one host for the manager's own dialogs: a root child, outside the scrolling panes and every view, so it lives as long as the manager. -->
-    <div data-testid="manager-dialog-host"></div>
+    <div data-testid="manager-dialog-host">
+        {#if assistantNav.dialog?.kind === 'duplicate'}
+            <ManagerDuplicateDialog nav={assistantNav} id={assistantNav.dialog.id} />
+        {/if}
+    </div>
 </div>

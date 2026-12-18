@@ -18,6 +18,7 @@ import { homeIdleAtLaunch, productionHomeIdleDeps, type HomeIdleDeps } from '../
 import '../../ts/alert'
 import './workspacePick'
 import { defaultAssistant, assistantAcceptsWork } from '../../ts/process/utility/assistants/assistantModel'
+import { canStartHybrid } from '../../ts/process/utility/assistants/hybridPersona'
 import { readAssistantBinding, readOnlyReason, type Conversation } from '../../ts/process/utility/conversations/conversationModel'
 import { getSavedConversation, readableConversations } from '../../ts/process/utility/conversations/conversationStore'
 import { utilityEngineIdle } from '../../ts/process/utility/utilityConversation.svelte'
@@ -44,6 +45,7 @@ export interface StartupResumeDeps {
     hybridVisible(): boolean
     defaultAssistant(): ResumeAssistant | undefined
     acceptsWork(id: string): boolean
+    canStartHybrid(id: string): boolean
     presetExists(id: string): boolean
     conversations(): readonly Conversation[]
     savedConversation(id: string): Conversation | undefined
@@ -66,6 +68,7 @@ export function productionStartupResumeDeps(): StartupResumeDeps {
             return view !== undefined && view.id !== null && view.presetId !== null ? { id: view.id, presetId: view.presetId } : undefined
         },
         acceptsWork: (id) => assistantAcceptsWork(id),
+        canStartHybrid: (id) => canStartHybrid(id),
         presetExists: (id) => (DBState.db.taskPresets ?? []).some((preset) => preset.id === id),
         conversations: () => readableConversations(),
         savedConversation: (id) => getSavedConversation(id),
@@ -117,7 +120,8 @@ export function planStartupResume(deps: StartupResumeDeps): ResumePlan | null {
             return null
         }
         const assistant = deps.defaultAssistant()
-        if (assistant === undefined || !deps.acceptsWork(assistant.id) || !deps.presetExists(assistant.presetId)) {
+        if (assistant === undefined || !deps.acceptsWork(assistant.id) || !deps.presetExists(assistant.presetId) || !deps.canStartHybrid(assistant.id)) {
+            // A default without a persona behaves as if the switch were off: no plan, so the launch is not claimed.
             return null
         }
         const id = newestEligible(assistant.id, deps)
