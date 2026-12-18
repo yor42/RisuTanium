@@ -1,0 +1,1640 @@
+//! Host tests for the grant registry (D1-1a). Rows named `folder_grant_*`;
+//! `cargo test --lib folder_grant` selects them. All rows run against the fake file
+//! system except the Windows real rows, which use a host temp directory and print
+//! `SKIPPED <row>: <reason>` where their precondition is missing.
+//!
+//! Fixtures go through the production paths: a grant is a `grant_pick` followed by a
+//! `grant_create`, a settled write is `prepare_write` followed by
+//! `WriteRecord::settle`.
+
+use std::cell::RefCell;
+use std::ffi::{OsStr, OsString};
+use std::fs;
+use std::io;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::{Path, PathBuf};
+use std::sync::TryLockError;
+
+use tauri::ipc::InvokeBody;
+
+use super::commands::{addr_of, prepare_args, prepare_write, Addr, Ctx, PickReply, ReadOptions, WalkCapsArg};
+use super::fake::{logical, Fail, Fake, FinalMode, Hold};
+use super::grants::{
+    classify_canon, new_state, CreateArgs, CreateReply, GrantClass, GrantPickReply, GrantsLock, Now, RunOpenReply, SubjectArg,
+    CLAIM_MAX, CLAIM_TTL_MS, OPEN_GRANTS_MAX, RUN_MAX,
+};
+use super::roots::{new_state as new_roots, roots_file_path, EnvInput, Policy, RawEnv, RootsLock};
+use super::walk::{self, PER_FILE_MAX, TOTAL_MAX, WALK_MAX_BYTES, WALK_MAX_MS};
+use super::write::{DeleteArgs, MoveArgs, RemoveTempArgs, WriteArgs};
+use super::write_record::{WriteRecord, WriteReply};
+use super::{Code, FResult, FolderFs, Meta, OsMark, RealFs};
+use crate::durable_write::{FileOps, RealOps};
+
+const AT: u64 = 1_700_000_000_000;
+const NOW: Now = Now { wall: AT, mono: 1_000 };
+
+fn skipped(row: &str, reason: &str) {
+    println!("SKIPPED {row}: {reason}");
+}
+
+struct Scratch(PathBuf);
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        if self.0.starts_with(std::env::temp_dir()) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Harness
+// ---------------------------------------------------------------------------
+
+/// A fake file system, both locks and a real scratch directory for the roots file.
+struct Rig {
+    fake: Fake,
+    lock: RootsLock,
+    grants: GrantsLock,
+    roots_path: PathBuf,
+    env: EnvInput,
+    fold: bool,
+    /// Dropped last, after the hold on the roots file.
+    _scratch: Scratch,
+}
+
+/// A grant with one run and one handle in it.
+struct Live {
+    grant: String,
+    run: String,
+    handle: String,
+}
+
+impl Rig {
+    fn new() -> Rig {
+        Rig::with_fold(false)
+    }
+
+    fn with_fold(fold: bool) -> Rig {
+        let fake = Fake::new(FinalMode::Some);
+        fake.dir("/work/proj").dir("/work/proj/sub").dir("/work/other").dir("/home/u").dir("/appdata/risu");
+        for n in 1..=6 {
+            fake.dir(&format!("/work/c{n}"));
+        }
+        let path = std::env::temp_dir().join(format!("risu-folder-grants-{}", uuid::Uuid::new_v4().simple()));
+        fs::create_dir_all(&path).expect("create the scratch directory");
+        let roots_path = roots_file_path(&path.join("local"));
+        Rig {
+            fake,
+            lock: new_roots(),
+            grants: new_state(),
+            roots_path,
+            env: Ok(RawEnv {
+                app_data: logical("/appdata/risu"),
+                app_local_data: logical("/appdata/risu"),
+                home: logical("/home/u"),
+            }),
+            fold,
+            _scratch: Scratch(path),
+        }
+    }
+
+    fn ctx(&self) -> Ctx<'_, Fake, RealOps> {
+        Ctx {
+            fs: &self.fake,
+            ops: &RealOps,
+            lock: &self.lock,
+            grants: &self.grants,
+            roots_path: &self.roots_path,
+            env: &self.env,
+            policy: Policy { fold: self.fold, mount_check: false },
+        }
+    }
+
+    /// A claim for `dir`, from the same pick the command runs.
+    fn claim_at(&self, dir: &str, now: Now) -> String {
+        match self.ctx().grant_pick(Some(logical(dir)), now).expect("the grant pick passes") {
+            GrantPickReply::Picked { claim, .. } => claim,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn claim(&self, dir: &str) -> String {
+        self.claim_at(dir, NOW)
+    }
+
+    fn try_create(&self, claim: &str, who: &str, rights: &[&str], duration: &str, run: Option<&str>) -> FResult<CreateReply> {
+        self.try_create_at(claim, who, rights, duration, run, NOW)
+    }
+
+    fn try_create_at(
+        &self,
+        claim: &str,
+        who: &str,
+        rights: &[&str],
+        duration: &str,
+        run: Option<&str>,
+        now: Now,
+    ) -> FResult<CreateReply> {
+        let args = CreateArgs {
+            claim: claim.to_owned(),
+            subject: sub("assistant", who),
+            rights: strs(rights),
+            duration: duration.to_owned(),
+            run: run.map(str::to_owned),
+        };
+        self.ctx().grant_create(&args, now)
+    }
+
+    /// A claim for `dir`, then the create.
+    fn try_grant(&self, dir: &str, who: &str, rights: &[&str], duration: &str, run: Option<&str>) -> FResult<CreateReply> {
+        let claim = self.claim(dir);
+        self.try_create(&claim, who, rights, duration, run)
+    }
+
+    fn open_run_for(&self, who: &str) -> String {
+        self.ctx().run_open(&sub("assistant", who), &[], false).expect("the run opens").run
+    }
+
+    fn open_run(&self) -> String {
+        self.open_run_for("a1")
+    }
+
+    /// A grant of subject `a1` over `dir`, with a handle in a fresh run.
+    fn live(&self, dir: &str, rights: &[&str], duration: &str) -> Live {
+        let run = self.open_run();
+        let reply = self.try_grant(dir, "a1", rights, duration, Some(&run)).expect("the grant is created");
+        Live { grant: reply.grant.id, run, handle: reply.handle.expect("a handle is minted in the run") }
+    }
+
+    fn open_grants(&self, grants: &[&str], undo: bool) -> RunOpenReply {
+        self.ctx().run_open(&sub("assistant", "a1"), &strs(grants), undo).expect("the run opens")
+    }
+
+    fn list(&self, handle: &str) -> FResult<()> {
+        self.ctx().list_at(&Addr::Handle(handle), "", 10).map(|_| ())
+    }
+
+    fn grant_count(&self) -> usize {
+        self.ctx().grants_list().grants.len()
+    }
+}
+
+fn sub(kind: &str, id: &str) -> SubjectArg {
+    SubjectArg { kind: kind.into(), id: id.into() }
+}
+
+fn strs(items: &[&str]) -> Vec<String> {
+    items.iter().map(|item| (*item).to_owned()).collect()
+}
+
+fn root_text() -> String {
+    logical("/work/proj").to_string_lossy().into_owned()
+}
+
+fn pick_code(ctx: &Ctx<'_, Fake, RealOps>, dir: &str) -> Option<Code> {
+    ctx.pick(Some(logical(dir)), AT).err()
+}
+
+fn tmp(n: u64) -> String {
+    format!(".rt-{n:016x}.tmp")
+}
+
+fn tok(n: u64) -> String {
+    format!("{n:016x}")
+}
+
+fn sha_abc() -> String {
+    walk::sha256_hex(b"abc")
+}
+
+fn write_args(handle: &str, rel: &str, n: u64) -> WriteArgs {
+    WriteArgs {
+        root: None,
+        handle: Some(handle.into()),
+        rel: rel.into(),
+        expect_pre_hash: "absent".into(),
+        tmp: tmp(n),
+        size: 3,
+        mode: None,
+    }
+}
+
+fn modify_args(handle: &str, rel: &str, hash: &str, n: u64) -> WriteArgs {
+    WriteArgs { expect_pre_hash: hash.into(), ..write_args(handle, rel, n) }
+}
+
+fn mv_args(handle: &str, from: &str, to: &str, hash: &str, n: u64) -> MoveArgs {
+    MoveArgs {
+        root: None,
+        handle: Some(handle.into()),
+        from: from.into(),
+        to: to.into(),
+        expect_pre_hash: hash.into(),
+        token: tok(n),
+    }
+}
+
+fn del_args(handle: &str, rel: &str, hash: &str, n: u64) -> DeleteArgs {
+    DeleteArgs { root: None, handle: Some(handle.into()), rel: rel.into(), expect_pre_hash: hash.into(), token: tok(n) }
+}
+
+fn rt_args(handle: &str, n: u64) -> RemoveTempArgs {
+    RemoveTempArgs { root: None, handle: Some(handle.into()), dir: String::new(), tmp: tmp(9), token: tok(n) }
+}
+
+/// One write through the same steps the command runs: prepare, then the record.
+fn settled_write(
+    ctx: &Ctx<'_, Fake, RealOps>,
+    rec: &WriteRecord,
+    args: &WriteArgs,
+    body: &[u8],
+) -> Result<WriteReply, String> {
+    let header = serde_json::to_string(args).unwrap();
+    let call = prepare_write(true, Some(&header), &InvokeBody::Raw(body.to_vec()))?;
+    rec.settle(&call.token, call.fp, || ctx.write(&call.args, &call.body))
+}
+
+fn flushed() -> Result<WriteReply, String> {
+    Ok(WriteReply::Flushed { flushed: true })
+}
+
+fn caps() -> WalkCapsArg {
+    WalkCapsArg { max_files: 100, max_bytes: WALK_MAX_BYTES, ms: WALK_MAX_MS }
+}
+
+fn read_options() -> ReadOptions {
+    ReadOptions { per_file: PER_FILE_MAX, total: TOTAL_MAX }
+}
+
+const FORGED: &str = "0123456789abcdef0123456789abcdef";
+
+// ---------------------------------------------------------------------------
+// N1: the rights matrix
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug)]
+enum Cmd {
+    Check,
+    List,
+    Walk,
+    ReadMany,
+    Hash,
+    Create,
+    Modify,
+    Move,
+    Delete,
+    RemoveTemp,
+}
+
+const CMDS: [Cmd; 10] = [
+    Cmd::Check,
+    Cmd::List,
+    Cmd::Walk,
+    Cmd::ReadMany,
+    Cmd::Hash,
+    Cmd::Create,
+    Cmd::Modify,
+    Cmd::Move,
+    Cmd::Delete,
+    Cmd::RemoveTemp,
+];
+
+const RIGHT_SETS: [&[&str]; 6] =
+    [&["discover"], &["read"], &["read", "create"], &["read", "modify"], &["read", "move"], &["read", "delete"]];
+
+fn permitted(cmd: Cmd, rights: &[&str]) -> bool {
+    let has = |name: &str| rights.contains(&name);
+    match cmd {
+        Cmd::Check => true,
+        Cmd::List | Cmd::Walk => has("discover"),
+        Cmd::ReadMany | Cmd::Hash => has("read"),
+        Cmd::Create => has("create"),
+        Cmd::Modify => has("modify"),
+        Cmd::Move => has("move"),
+        Cmd::Delete => has("delete"),
+        Cmd::RemoveTemp => has("create") || has("modify") || has("move") || has("delete"),
+    }
+}
+
+/// One command over a handle, with a fixture that lets it succeed when it is allowed.
+fn drive(rig: &Rig, cmd: Cmd, handle: &str, n: u64) -> FResult<()> {
+    let ctx = rig.ctx();
+    let addr = Addr::Handle(handle);
+    let hash = sha_abc();
+    match cmd {
+        Cmd::Check => ctx.check_root_at(&addr).map(|_| ()),
+        Cmd::List => ctx.list_at(&addr, "", 10).map(|_| ()),
+        Cmd::Walk => ctx.walk_at(&addr, "", &caps()).map(|_| ()),
+        Cmd::ReadMany => ctx.read_many_at(&addr, &["f.txt".to_owned()], &read_options()).map(|_| ()),
+        Cmd::Hash => ctx.hash_at(&addr, "f.txt").map(|_| ()),
+        Cmd::Create => ctx.write(&write_args(handle, &format!("n{n}.txt"), n), b"abc").map(|_| ()),
+        Cmd::Modify => {
+            let rel = format!("m{n}.txt");
+            rig.fake.file(&format!("/work/proj/{rel}"), b"abc");
+            ctx.write(&modify_args(handle, &rel, &hash, n), b"xyz").map(|_| ())
+        }
+        Cmd::Move => {
+            let (from, to) = (format!("s{n}.txt"), format!("t{n}.txt"));
+            rig.fake.file(&format!("/work/proj/{from}"), b"abc");
+            ctx.mv(&mv_args(handle, &from, &to, &hash, n)).map(|_| ())
+        }
+        Cmd::Delete => {
+            let rel = format!("d{n}.txt");
+            rig.fake.file(&format!("/work/proj/{rel}"), b"abc");
+            ctx.delete(&del_args(handle, &rel, &hash, n)).map(|_| ())
+        }
+        Cmd::RemoveTemp => ctx.remove_temp(&rt_args(handle, n)).map(|_| ()),
+    }
+}
+
+#[test]
+fn folder_grant_n1_rights_matrix_refuses_every_command_without_its_right() {
+    for rights in RIGHT_SETS {
+        let rig = Rig::new();
+        rig.fake.file("/work/proj/f.txt", b"abc");
+        let live = rig.live("/work/proj", rights, "session");
+        for (at, cmd) in CMDS.iter().enumerate() {
+            let want = if permitted(*cmd, rights) { Ok(()) } else { Err(Code::NoRight) };
+            assert_eq!(drive(&rig, *cmd, &live.handle, at as u64 + 1), want, "{cmd:?} with {rights:?}");
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// N2, N3, N4: runs, handles and the address shape
+// ---------------------------------------------------------------------------
+
+#[test]
+fn folder_grant_n2_handle_of_closed_run_is_bad_handle() {
+    let rig = Rig::new();
+    let live = rig.live("/work/proj", &["discover"], "session");
+    assert_eq!(rig.list(&live.handle), Ok(()));
+    rig.ctx().run_close(&live.run);
+    assert_eq!(rig.list(&live.handle), Err(Code::BadHandle));
+}
+
+#[test]
+fn folder_grant_n2_foreign_subject_grant_refused_at_open() {
+    let rig = Rig::new();
+    let live = rig.live("/work/proj", &["discover"], "session");
+    for undo in [false, true] {
+        let reply = rig.ctx().run_open(&sub("assistant", "a2"), &[live.grant.clone()], undo).expect("the run opens");
+        assert!(reply.handles.is_empty(), "undo {undo}");
+        let refused: Vec<(&str, &str)> = reply.refused.iter().map(|r| (r.grant.as_str(), r.code)).collect();
+        assert_eq!(refused, vec![(live.grant.as_str(), "bad-handle")], "undo {undo}");
+    }
+}
+
+#[test]
+fn folder_grant_n3_token_reused_with_another_handle_is_invalid() {
+    let rig = Rig::new();
+    let run = rig.open_run();
+    let first = rig.try_grant("/work/proj", "a1", &["discover", "read", "create"], "session", Some(&run)).unwrap();
+    let second = rig.try_grant("/work/other", "a1", &["discover", "read", "create"], "session", Some(&run)).unwrap();
+    let (h1, h2) = (first.handle.unwrap(), second.handle.unwrap());
+    let rec = WriteRecord::with_capacity(256);
+    let ctx = rig.ctx();
+    assert_eq!(settled_write(&ctx, &rec, &write_args(&h1, "a.txt", 1), b"abc"), flushed());
+    // The same token over another handle is another call: no run, no change.
+    let calls = rig.fake.total_calls();
+    assert_eq!(settled_write(&ctx, &rec, &write_args(&h2, "a.txt", 1), b"abc"), Err("invalid".to_owned()));
+    assert_eq!(rig.fake.total_calls(), calls);
+    assert!(!rig.fake.exists("/work/other/a.txt"));
+    // The same call again is a re-send and answers its first reply.
+    assert_eq!(settled_write(&ctx, &rec, &write_args(&h1, "a.txt", 1), b"abc"), flushed());
+}
+
+#[test]
+fn folder_grant_n4_forged_and_malformed_handles_are_bad_handle() {
+    let rig = Rig::new();
+    let ctx = rig.ctx();
+    let hash = sha_abc();
+    for handle in ["zz", "","0123456789ABCDEF0123456789ABCDEF", "0123456789abcdef0123456789abcde"] {
+        assert_eq!(addr_of(None, Some(handle)).err(), Some(Code::BadHandle), "{handle:?}");
+        assert_eq!(ctx.write(&write_args(handle, "a.txt", 1), b"abc").err(), Some(Code::BadHandle), "write {handle:?}");
+        assert_eq!(ctx.mv(&mv_args(handle, "a.txt", "b.txt", &hash, 2)).err(), Some(Code::BadHandle), "move {handle:?}");
+        assert_eq!(ctx.delete(&del_args(handle, "a.txt", &hash, 3)).err(), Some(Code::BadHandle), "delete {handle:?}");
+        assert_eq!(ctx.remove_temp(&rt_args(handle, 4)).err(), Some(Code::BadHandle), "remove_temp {handle:?}");
+    }
+    // A well-formed handle nobody minted is refused by the read commands too.
+    let forged = Addr::Handle(FORGED);
+    assert_eq!(ctx.check_root_at(&forged).err(), Some(Code::BadHandle));
+    assert_eq!(ctx.list_at(&forged, "", 10).err(), Some(Code::BadHandle));
+    assert_eq!(ctx.walk_at(&forged, "", &caps()).err(), Some(Code::BadHandle));
+    assert_eq!(ctx.read_many_at(&forged, &[], &read_options()).err(), Some(Code::BadHandle));
+    assert_eq!(ctx.hash_at(&forged, "f.txt").err(), Some(Code::BadHandle));
+}
+
+#[test]
+fn folder_grant_n4_root_and_handle_together_or_neither_is_invalid() {
+    let rig = Rig::new();
+    let ctx = rig.ctx();
+    let hash = sha_abc();
+    let root = || Some(root_text());
+    let handle = || Some(FORGED.to_owned());
+    assert_eq!(addr_of(Some("r"), Some(FORGED)).err(), Some(Code::Invalid));
+    assert_eq!(addr_of(None, None).err(), Some(Code::Invalid));
+    for (root, handle) in [(root(), handle()), (None, None)] {
+        let args = WriteArgs { root: root.clone(), handle: handle.clone(), ..write_args(FORGED, "a.txt", 1) };
+        assert_eq!(ctx.write(&args, b"abc").err(), Some(Code::Invalid));
+        let args = MoveArgs { root: root.clone(), handle: handle.clone(), ..mv_args(FORGED, "a", "b", &hash, 2) };
+        assert_eq!(ctx.mv(&args).err(), Some(Code::Invalid));
+        let args = DeleteArgs { root: root.clone(), handle: handle.clone(), ..del_args(FORGED, "a", &hash, 3) };
+        assert_eq!(ctx.delete(&args).err(), Some(Code::Invalid));
+        let args = RemoveTempArgs { root: root.clone(), handle: handle.clone(), ..rt_args(FORGED, 4) };
+        assert_eq!(ctx.remove_temp(&args).err(), Some(Code::Invalid));
+        // The prepare step answers the same before any file-system call.
+        let wargs = WriteArgs { root: root.clone(), handle: handle.clone(), ..write_args(FORGED, "a.txt", 1) };
+        let header = serde_json::to_string(&wargs).unwrap();
+        assert_eq!(
+            prepare_write(true, Some(&header), &InvokeBody::Raw(b"abc".to_vec())).err(),
+            Some("invalid".to_owned())
+        );
+        let margs = MoveArgs { root, handle, ..mv_args(FORGED, "a", "b", &hash, 2) };
+        assert_eq!(prepare_args(true, "folder_move", margs).err(), Some("invalid".to_owned()));
+    }
+    assert_eq!(rig.fake.total_calls(), 0);
+}
+
+// ---------------------------------------------------------------------------
+// N5, N6, N7: narrowing, revoking and settled retries
+// ---------------------------------------------------------------------------
+
+#[test]
+fn folder_grant_n5_narrowing_kills_older_handles() {
+    let rig = Rig::new();
+    rig.fake.file("/work/proj/f.txt", b"abc");
+    let live = rig.live("/work/proj", &["discover", "read"], "session");
+    assert_eq!(rig.list(&live.handle), Ok(()));
+    let reply = rig.ctx().grant_narrow(&live.grant, &strs(&["discover"])).expect("the narrow passes");
+    assert_eq!(reply.grant.rights, vec!["discover"]);
+    assert!(reply.kept);
+    assert_eq!(rig.list(&live.handle), Err(Code::GrantExpired));
+    // A handle opened after the narrowing carries the narrowed rights.
+    let reopened = rig.open_grants(&[&live.grant], false);
+    let fresh = reopened.handles[0].handle.clone();
+    assert_eq!(rig.list(&fresh), Ok(()));
+    assert_eq!(rig.ctx().hash_at(&Addr::Handle(&fresh), "f.txt").err(), Some(Code::NoRight));
+}
+
+#[test]
+fn folder_grant_n6_revoked_grant_refuses_live_handle() {
+    let rig = Rig::new();
+    let live = rig.live("/work/proj", &["discover"], "session");
+    assert_eq!(rig.list(&live.handle), Ok(()));
+    assert!(rig.ctx().grant_revoke(&live.grant).kept);
+    assert_eq!(rig.list(&live.handle), Err(Code::GrantExpired));
+    // An unknown grant is already gone.
+    assert!(rig.ctx().grant_revoke(FORGED).kept);
+}
+
+#[test]
+fn folder_grant_n6_revoke_subject_removes_only_that_subject() {
+    let rig = Rig::new();
+    let one = rig.try_grant("/work/proj", "a1", &["discover"], "session", None).unwrap();
+    let two = rig.try_grant("/work/other", "a2", &["discover"], "session", None).unwrap();
+    let reply = rig.ctx().grants_revoke_subject(&sub("assistant", "a1")).expect("the revoke passes");
+    assert_eq!((reply.revoked, reply.kept), (1, true));
+    let left: Vec<String> = rig.ctx().grants_list().grants.into_iter().map(|grant| grant.id).collect();
+    assert_eq!(left, vec![two.grant.id]);
+    assert_ne!(left[0], one.grant.id);
+}
+
+#[test]
+fn folder_grant_n6_revoke_all_drops_runs_and_claims() {
+    let rig = Rig::new();
+    let live = rig.live("/work/proj", &["discover"], "session");
+    let pending = rig.claim("/work/other");
+    rig.ctx().grants_revoke_all().expect("the revoke passes");
+    assert_eq!(rig.grant_count(), 0);
+    assert_eq!(rig.list(&live.handle), Err(Code::BadHandle));
+    assert_eq!(rig.try_create(&pending, "a1", &["discover"], "session", None).err(), Some(Code::ClaimGone));
+    let reopened = rig.open_grants(&[&live.grant], false);
+    assert!(reopened.handles.is_empty());
+    assert_eq!(reopened.refused[0].code, "grant-expired");
+    // The dropped run is gone: a create into it is refused.
+    let fresh = rig.claim("/work/other");
+    assert_eq!(rig.try_create(&fresh, "a1", &["discover"], "session", Some(&live.run)).err(), Some(Code::BadHandle));
+}
+
+#[test]
+fn folder_grant_n7_settled_write_retry_after_revoke_returns_first_reply_without_io() {
+    let rig = Rig::new();
+    let live = rig.live("/work/proj", &["discover", "read", "create"], "session");
+    let rec = WriteRecord::with_capacity(256);
+    let ctx = rig.ctx();
+    let args = write_args(&live.handle, "a.txt", 1);
+    assert_eq!(settled_write(&ctx, &rec, &args, b"abc"), flushed());
+    assert!(rig.ctx().grant_revoke(&live.grant).kept);
+    let calls = rig.fake.total_calls();
+    assert_eq!(settled_write(&ctx, &rec, &args, b"abc"), flushed());
+    assert_eq!(rig.fake.total_calls(), calls, "the re-send does no file-system call");
+    // A new token over the revoked grant is refused.
+    assert_eq!(
+        settled_write(&ctx, &rec, &write_args(&live.handle, "b.txt", 2), b"abc"),
+        Err("grant-expired".to_owned())
+    );
+}
+
+// ---------------------------------------------------------------------------
+// N8: the Once budget
+// ---------------------------------------------------------------------------
+
+#[test]
+fn folder_grant_n8a_once_allows_one_mutation_then_grant_expired() {
+    let rig = Rig::new();
+    let live = rig.live("/work/proj", &["discover", "read", "create"], "once");
+    let ctx = rig.ctx();
+    // Reads never touch the budget.
+    assert_eq!(rig.list(&live.handle), Ok(()));
+    assert!(ctx.write(&write_args(&live.handle, "a.txt", 1), b"abc").is_ok());
+    assert_eq!(ctx.write(&write_args(&live.handle, "b.txt", 2), b"abc").err(), Some(Code::GrantExpired));
+    assert_eq!(rig.list(&live.handle), Err(Code::GrantExpired));
+    assert_eq!(rig.grant_count(), 0);
+    assert!(!rig.fake.exists("/work/proj/b.txt"));
+}
+
+#[test]
+fn folder_grant_n8b_once_precheck_in_use_keeps_budget() {
+    let rig = Rig::new();
+    rig.fake.file("/work/proj/a.txt", b"abc").file("/work/proj/b.txt", b"abc");
+    rig.fake.hold("/work/proj/a.txt", Hold::Read);
+    let live = rig.live("/work/proj", &["discover", "read", "modify"], "once");
+    let ctx = rig.ctx();
+    let hash = sha_abc();
+    assert_eq!(ctx.write(&modify_args(&live.handle, "a.txt", &hash, 1), b"xyz").err(), Some(Code::InUse));
+    assert_eq!(rig.grant_count(), 1, "a refusal before any mutating primitive keeps the grant");
+    assert!(ctx.write(&modify_args(&live.handle, "b.txt", &hash, 2), b"xyz").is_ok());
+    assert_eq!(ctx.write(&modify_args(&live.handle, "b.txt", &hash, 3), b"xyz").err(), Some(Code::GrantExpired));
+}
+
+#[test]
+fn folder_grant_n8c_once_commit_failure_consumes() {
+    let rig = Rig::new();
+    rig.fake.file("/work/proj/a.txt", b"abc");
+    let live = rig.live("/work/proj", &["discover", "read", "modify"], "once");
+    let ctx = rig.ctx();
+    let hash = sha_abc();
+    rig.fake.fail_next("rename_replace", Fail::Mark(OsMark::InUse));
+    assert_eq!(ctx.write(&modify_args(&live.handle, "a.txt", &hash, 1), b"xyz").err(), Some(Code::InUse));
+    assert_eq!(ctx.write(&modify_args(&live.handle, "a.txt", &hash, 2), b"xyz").err(), Some(Code::GrantExpired));
+}
+
+#[test]
+fn folder_grant_n8d_once_concurrent_second_mutation_is_once_used() {
+    let rig = Rig::new();
+    let live = rig.live("/work/proj", &["discover", "read", "create"], "once");
+    let pause = rig.fake.pause_before("create_temp");
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| rig.ctx().write(&write_args(&live.handle, "a.txt", 1), b"abc"));
+        pause.wait_reached();
+        let calls = rig.fake.total_calls();
+        assert_eq!(rig.ctx().write(&write_args(&live.handle, "b.txt", 2), b"abc").err(), Some(Code::OnceUsed));
+        assert_eq!(rig.fake.total_calls(), calls, "the refusal makes no file-system call");
+        pause.release();
+        assert!(first.join().expect("the first write finishes").is_ok());
+    });
+    assert_eq!(rig.list(&live.handle), Err(Code::GrantExpired));
+}
+
+#[test]
+fn folder_grant_n8e_once_remove_temp_is_not_budgeted() {
+    let rig = Rig::new();
+    let live = rig.live("/work/proj", &["discover", "read", "create"], "once");
+    let ctx = rig.ctx();
+    assert!(ctx.remove_temp(&rt_args(&live.handle, 1)).is_ok());
+    assert!(ctx.remove_temp(&rt_args(&live.handle, 2)).is_ok());
+    assert_eq!(rig.grant_count(), 1);
+    assert!(ctx.write(&write_args(&live.handle, "a.txt", 3), b"abc").is_ok());
+    assert_eq!(ctx.remove_temp(&rt_args(&live.handle, 4)).err(), Some(Code::GrantExpired));
+}
+
+#[test]
+fn folder_grant_n8f_once_mutation_without_any_ts_step_is_still_budgeted() {
+    let rig = Rig::new();
+    let live = rig.live("/work/proj", &["discover", "read", "create"], "once");
+    let ctx = rig.ctx();
+    // The very first call over the handle is the mutation: no check, no read.
+    assert!(ctx.write(&write_args(&live.handle, "a.txt", 1), b"abc").is_ok());
+    assert_eq!(ctx.write(&write_args(&live.handle, "b.txt", 2), b"abc").err(), Some(Code::GrantExpired));
+}
+
+#[test]
+fn folder_grant_n8f_closing_run_deletes_its_once_grants() {
+    let rig = Rig::new();
+    let once = rig.live("/work/proj", &["discover"], "once");
+    let kept = rig.try_grant("/work/other", "a1", &["discover"], "session", None).unwrap();
+    assert_eq!(rig.grant_count(), 2);
+    rig.ctx().run_close(&once.run);
+    let left: Vec<String> = rig.ctx().grants_list().grants.into_iter().map(|grant| grant.id).collect();
+    assert_eq!(left, vec![kept.grant.id]);
+    assert_eq!(rig.list(&once.handle), Err(Code::BadHandle));
+}
+
+#[test]
+fn folder_grant_n8g_replace_during_inflight_once_keeps_new_grant() {
+    for duration in ["session", "once"] {
+        let rig = Rig::new();
+        let live = rig.live("/work/proj", &["discover", "read", "create"], "once");
+        let run2 = rig.open_run();
+        let claim = rig.claim("/work/proj");
+        let pause = rig.fake.pause_before("create_temp");
+        let replaced = std::thread::scope(|scope| {
+            let first = scope.spawn(|| rig.ctx().write(&write_args(&live.handle, "a.txt", 1), b"abc"));
+            pause.wait_reached();
+            let replaced = rig
+                .try_create(&claim, "a1", &["discover", "read", "create"], duration, Some(&run2))
+                .expect("the replace passes");
+            pause.release();
+            assert!(first.join().expect("the first write finishes").is_ok(), "{duration}");
+            replaced
+        });
+        assert_eq!(replaced.grant.id, live.grant, "{duration}");
+        let listed = rig.ctx().grants_list().grants;
+        assert_eq!(listed.len(), 1, "{duration}: the settle of the old write must not delete the new grant");
+        assert_eq!(listed[0].duration, duration);
+        // The new grant is whole: its handle still works, and a Once budget is still free.
+        let ctx = rig.ctx();
+        let fresh = replaced.handle.expect("a handle in the new run");
+        assert!(ctx.write(&write_args(&fresh, "b.txt", 2), b"abc").is_ok(), "{duration}");
+    }
+}
+
+#[test]
+fn folder_grant_n8g_stale_settle_leaves_the_new_inflight_budget_alone() {
+    let rig = Rig::new();
+    let live = rig.live("/work/proj", &["discover", "read", "create"], "once");
+    let run2 = rig.open_run();
+    let claim = rig.claim("/work/proj");
+    let first_pause = rig.fake.pause_before("create_temp");
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| rig.ctx().write(&write_args(&live.handle, "a.txt", 1), b"abc"));
+        first_pause.wait_reached();
+        let replaced = rig
+            .try_create(&claim, "a1", &["discover", "read", "create"], "once", Some(&run2))
+            .expect("the replace passes");
+        let fresh = replaced.handle.expect("a handle in the new run");
+        // A write through the new handle takes the new grant's budget in flight.
+        let second_pause = rig.fake.pause_before("create_temp");
+        let (rig_ref, handle) = (&rig, fresh.clone());
+        let second = scope.spawn(move || rig_ref.ctx().write(&write_args(&handle, "b.txt", 2), b"abc"));
+        second_pause.wait_reached();
+        first_pause.release();
+        assert!(first.join().expect("the first write finishes").is_ok());
+        // The old write settled nothing: the new budget is still in flight and the grant is listed.
+        assert_eq!(rig.grant_count(), 1);
+        assert_eq!(rig.ctx().write(&write_args(&fresh, "c.txt", 3), b"abc").err(), Some(Code::OnceUsed));
+        second_pause.release();
+        assert!(second.join().expect("the second write finishes").is_ok());
+        assert_eq!(rig.ctx().write(&write_args(&fresh, "d.txt", 4), b"abc").err(), Some(Code::GrantExpired));
+    });
+    assert_eq!(rig.grant_count(), 0);
+}
+
+#[test]
+fn folder_grant_n8g_revoke_during_inflight_once_is_not_reinserted() {
+    let rig = Rig::new();
+    let live = rig.live("/work/proj", &["discover", "read", "create"], "once");
+    let pause = rig.fake.pause_before("create_temp");
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| rig.ctx().write(&write_args(&live.handle, "a.txt", 1), b"abc"));
+        pause.wait_reached();
+        assert!(rig.ctx().grant_revoke(&live.grant).kept);
+        pause.release();
+        assert!(first.join().expect("the first write finishes").is_ok());
+    });
+    assert_eq!(rig.grant_count(), 0);
+    assert_eq!(rig.list(&live.handle), Err(Code::GrantExpired));
+}
+
+#[test]
+fn folder_grant_n8h_panicking_once_body_consumes() {
+    // `create_temp` is an arming primitive; `open_for_delete` comes first and is not,
+    // so only an unwind-aware settle consumes in the second case.
+    for op in ["create_temp", "open_for_delete"] {
+        let rig = Rig::new();
+        rig.fake.file("/work/proj/a.txt", b"abc");
+        let live = rig.live("/work/proj", &["discover", "read", "modify"], "once");
+        let ctx = rig.ctx();
+        let hash = sha_abc();
+        rig.fake.panic_before(op);
+        let unwound = catch_unwind(AssertUnwindSafe(|| ctx.write(&modify_args(&live.handle, "a.txt", &hash, 1), b"xyz")));
+        assert!(unwound.is_err(), "{op}");
+        assert_eq!(
+            ctx.write(&modify_args(&live.handle, "a.txt", &hash, 2), b"xyz").err(),
+            Some(Code::GrantExpired),
+            "{op}"
+        );
+    }
+}
+
+#[test]
+fn folder_grant_n8i_once_replace_changed_after_staging_consumes() {
+    let rig = Rig::new();
+    rig.fake.file("/work/proj/a.txt", b"abc");
+    let live = rig.live("/work/proj", &["discover", "read", "modify"], "once");
+    let ctx = rig.ctx();
+    let hash = sha_abc();
+    rig.fake.after_sync_temp(|state| state.set_bytes("/work/proj/a.txt", b"zzz"));
+    assert_eq!(ctx.write(&modify_args(&live.handle, "a.txt", &hash, 1), b"xyz").err(), Some(Code::Changed));
+    assert_eq!(ctx.write(&modify_args(&live.handle, "a.txt", &hash, 2), b"xyz").err(), Some(Code::GrantExpired));
+}
+
+#[test]
+fn folder_grant_n8i_once_move_changed_without_new_dirs_releases() {
+    let rig = Rig::new();
+    rig.fake.file("/work/proj/a.txt", b"abc");
+    let live = rig.live("/work/proj", &["discover", "read", "move"], "once");
+    let ctx = rig.ctx();
+    let wrong = walk::sha256_hex(b"other");
+    assert_eq!(ctx.mv(&mv_args(&live.handle, "a.txt", "b.txt", &wrong, 1)).err(), Some(Code::Changed));
+    assert!(rig.fake.exists("/work/proj/a.txt"));
+    assert_eq!(rig.grant_count(), 1, "no mutating primitive was called, so the budget is free");
+    assert!(ctx.mv(&mv_args(&live.handle, "a.txt", "b.txt", &sha_abc(), 2)).is_ok());
+    assert_eq!(ctx.mv(&mv_args(&live.handle, "b.txt", "c.txt", &sha_abc(), 3)).err(), Some(Code::GrantExpired));
+}
+
+#[test]
+fn folder_grant_n8i_once_failed_first_primitive_consumes() {
+    let rig = Rig::new();
+    let live = rig.live("/work/proj", &["discover", "read", "create"], "once");
+    let ctx = rig.ctx();
+    rig.fake.fail_next("create_temp", Fail::Io);
+    assert_eq!(ctx.write(&write_args(&live.handle, "a.txt", 1), b"abc").err(), Some(Code::Io));
+    // The failure was one-shot: only a consumed budget refuses the next call.
+    assert_eq!(ctx.write(&write_args(&live.handle, "b.txt", 2), b"abc").err(), Some(Code::GrantExpired));
+}
+
+// The arming points `rename_replace` and `link_at` only run after an armed `create_temp`,
+// so a missing arm there is unobservable; the three below can be the first mutating call.
+
+#[test]
+fn folder_grant_n8i_once_failed_unlink_consumes() {
+    let rig = Rig::new();
+    rig.fake.file("/work/proj/a.txt", b"abc");
+    let live = rig.live("/work/proj", &["discover", "read", "delete"], "once");
+    let ctx = rig.ctx();
+    rig.fake.fail_next("unlink_at", Fail::Mark(OsMark::InUse));
+    assert_eq!(ctx.delete(&del_args(&live.handle, "a.txt", &sha_abc(), 1)).err(), Some(Code::InUse));
+    assert_eq!(ctx.delete(&del_args(&live.handle, "a.txt", &sha_abc(), 2)).err(), Some(Code::GrantExpired));
+    assert!(rig.fake.exists("/work/proj/a.txt"));
+}
+
+#[test]
+fn folder_grant_n8i_once_failed_rename_noreplace_consumes() {
+    for mark in [OsMark::InUse, OsMark::Exists] {
+        let rig = Rig::new();
+        rig.fake.file("/work/proj/a.txt", b"abc");
+        let live = rig.live("/work/proj", &["discover", "read", "move"], "once");
+        let ctx = rig.ctx();
+        rig.fake.fail_next("rename_noreplace", Fail::Mark(mark));
+        assert!(ctx.mv(&mv_args(&live.handle, "a.txt", "b.txt", &sha_abc(), 1)).is_err());
+        assert_eq!(ctx.mv(&mv_args(&live.handle, "a.txt", "b.txt", &sha_abc(), 2)).err(), Some(Code::GrantExpired));
+    }
+}
+
+#[test]
+fn folder_grant_n8i_once_move_changed_after_new_dir_consumes() {
+    let rig = Rig::new();
+    rig.fake.file("/work/proj/a.txt", b"abc");
+    let live = rig.live("/work/proj", &["discover", "read", "move"], "once");
+    let ctx = rig.ctx();
+    let wrong = walk::sha256_hex(b"other");
+    assert_eq!(ctx.mv(&mv_args(&live.handle, "a.txt", "newdir/b.txt", &wrong, 1)).err(), Some(Code::Changed));
+    assert!(rig.fake.exists("/work/proj/newdir"), "a folder was already created");
+    assert_eq!(ctx.mv(&mv_args(&live.handle, "a.txt", "newdir/b.txt", &sha_abc(), 2)).err(), Some(Code::GrantExpired));
+    assert!(rig.fake.exists("/work/proj/a.txt"));
+}
+
+#[test]
+fn folder_grant_n8j_once_root_check_failure_releases_budget() {
+    let rig = Rig::new();
+    let live = rig.live("/work/proj", &["discover", "read", "create"], "once");
+    let ctx = rig.ctx();
+    rig.fake.remove("/work/proj");
+    assert_eq!(ctx.write(&write_args(&live.handle, "a.txt", 1), b"abc").err(), Some(Code::RootMissing));
+    assert_eq!(rig.grant_count(), 1, "a refused root check releases the budget");
+    // The restored directory is empty: the retry is a create, so only the budget decides.
+    rig.fake.dir("/work/proj");
+    assert!(ctx.write(&write_args(&live.handle, "a.txt", 2), b"abc").is_ok());
+    assert_eq!(rig.list(&live.handle), Err(Code::GrantExpired));
+}
+
+#[test]
+fn folder_grant_n8j_once_root_check_panic_consumes() {
+    let rig = Rig::new();
+    let live = rig.live("/work/proj", &["discover", "read", "create"], "once");
+    let ctx = rig.ctx();
+    rig.fake.panic_before("canonicalize");
+    let unwound = catch_unwind(AssertUnwindSafe(|| ctx.write(&write_args(&live.handle, "a.txt", 1), b"abc")));
+    assert!(unwound.is_err());
+    assert_eq!(ctx.write(&write_args(&live.handle, "a.txt", 2), b"abc").err(), Some(Code::GrantExpired));
+}
+
+// ---------------------------------------------------------------------------
+// N9, N22: reset and claims
+// ---------------------------------------------------------------------------
+
+#[test]
+fn folder_grant_n9_page_reset_drops_session_once_and_claims() {
+    let rig = Rig::new();
+    let once = rig.live("/work/proj", &["discover"], "once");
+    let session = rig.live("/work/other", &["discover"], "session");
+    let pending = rig.claim("/work/c1");
+    rig.ctx().page_reset();
+    assert_eq!(rig.grant_count(), 0);
+    assert_eq!(rig.list(&once.handle), Err(Code::BadHandle));
+    assert_eq!(rig.list(&session.handle), Err(Code::BadHandle));
+    assert_eq!(rig.try_create(&pending, "a1", &["discover"], "session", None).err(), Some(Code::ClaimGone));
+    // Every run slot is free again.
+    for _ in 0..RUN_MAX {
+        rig.open_run();
+    }
+}
+
+#[test]
+fn folder_grant_n9r_remembered_answers_not_saved_and_keeps_claim() {
+    let rig = Rig::new();
+    let claim = rig.claim("/work/proj");
+    assert_eq!(rig.try_create(&claim, "a1", &["discover"], "remembered", None).err(), Some(Code::NotSaved));
+    assert_eq!(rig.grant_count(), 0);
+    assert!(rig.try_create(&claim, "a1", &["discover"], "session", None).is_ok());
+    assert_eq!(rig.try_create(&claim, "a1", &["discover"], "session", None).err(), Some(Code::ClaimGone));
+    assert_eq!(rig.grant_count(), 1);
+}
+
+#[test]
+fn folder_grant_n9r_overlap_refusal_keeps_claim() {
+    let rig = Rig::new();
+    let ctx = rig.ctx();
+    let bound = match ctx.pick(Some(logical("/work/proj")), AT).expect("the workspace pick passes") {
+        PickReply::Picked { canon, .. } => canon,
+        other => panic!("{other:?}"),
+    };
+    let claim = rig.claim("/work/proj/sub");
+    assert_eq!(rig.try_create(&claim, "a1", &["discover"], "session", None).err(), Some(Code::Overlap));
+    ctx.forget(&bound);
+    assert!(rig.try_create(&claim, "a1", &["discover"], "session", None).is_ok());
+}
+
+#[test]
+fn folder_grant_n22_revoke_all_between_pick_and_create_is_claim_gone() {
+    let rig = Rig::new();
+    let claim = rig.claim("/work/proj");
+    rig.ctx().grants_revoke_all().expect("the revoke passes");
+    assert_eq!(rig.try_create(&claim, "a1", &["discover"], "session", None).err(), Some(Code::ClaimGone));
+    assert_eq!(rig.grant_count(), 0);
+}
+
+#[test]
+fn folder_grant_n22_page_reset_between_pick_and_create_is_claim_gone() {
+    let rig = Rig::new();
+    let claim = rig.claim("/work/proj");
+    rig.ctx().page_reset();
+    assert_eq!(rig.try_create(&claim, "a1", &["discover"], "session", None).err(), Some(Code::ClaimGone));
+    assert_eq!(rig.grant_count(), 0);
+}
+
+// ---------------------------------------------------------------------------
+// N11, N12a: overlap
+// ---------------------------------------------------------------------------
+
+#[test]
+fn folder_grant_n11_grant_inside_bound_workspace_refused() {
+    let rig = Rig::new();
+    assert_eq!(pick_code(&rig.ctx(), "/work/proj"), None);
+    for dir in ["/work/proj/sub", "/work", "/work/proj"] {
+        assert_eq!(rig.try_grant(dir, "a1", &["discover"], "session", None).err(), Some(Code::Overlap), "{dir}");
+    }
+    assert_eq!(rig.grant_count(), 0);
+    // A folder beside the workspace is fine.
+    assert!(rig.try_grant("/work/other", "a1", &["discover"], "session", None).is_ok());
+}
+
+#[test]
+fn folder_grant_n11_workspace_pick_over_grant_refused() {
+    let rig = Rig::new();
+    rig.try_grant("/work/proj", "a1", &["discover"], "session", None).unwrap();
+    let ctx = rig.ctx();
+    for dir in ["/work/proj", "/work/proj/sub", "/work"] {
+        assert_eq!(pick_code(&ctx, dir), Some(Code::Overlap), "{dir}");
+    }
+    assert_eq!(pick_code(&ctx, "/work/other"), None);
+}
+
+#[test]
+fn folder_grant_n11_grant_overlapping_other_subject_refused() {
+    let rig = Rig::new();
+    rig.try_grant("/work/proj", "a1", &["discover"], "session", None).unwrap();
+    for dir in ["/work/proj/sub", "/work", "/work/proj"] {
+        assert_eq!(rig.try_grant(dir, "a2", &["discover"], "session", None).err(), Some(Code::Overlap), "{dir}");
+    }
+    assert_eq!(rig.grant_count(), 1);
+}
+
+#[test]
+fn folder_grant_n11_nested_same_subject_refused() {
+    let rig = Rig::new();
+    rig.try_grant("/work/proj", "a1", &["discover"], "session", None).unwrap();
+    for dir in ["/work/proj/sub", "/work"] {
+        assert_eq!(rig.try_grant(dir, "a1", &["discover"], "session", None).err(), Some(Code::Overlap), "{dir}");
+    }
+    assert_eq!(rig.grant_count(), 1);
+}
+
+#[test]
+fn folder_grant_n11_same_subject_same_root_replaces() {
+    let rig = Rig::new();
+    let first = rig.live("/work/proj", &["discover", "read"], "session");
+    let run2 = rig.open_run();
+    let second = rig.try_grant("/work/proj", "a1", &["discover"], "session", Some(&run2)).expect("the replace passes");
+    assert_eq!(second.grant.id, first.grant);
+    assert_eq!(second.grant.rights, vec!["discover"]);
+    assert_eq!(rig.grant_count(), 1);
+    assert_eq!(rig.list(&first.handle), Err(Code::GrantExpired), "the old handle is of an older revision");
+    assert_eq!(rig.list(&second.handle.expect("a handle in the new run")), Ok(()));
+}
+
+#[test]
+fn folder_grant_n11_shorter_duration_replace_refused() {
+    let rig = Rig::new();
+    rig.try_grant("/work/proj", "a1", &["discover"], "session", None).unwrap();
+    let run = rig.open_run();
+    assert_eq!(rig.try_grant("/work/proj", "a1", &["discover"], "once", Some(&run)).err(), Some(Code::Overlap));
+    assert_eq!(rig.ctx().grants_list().grants[0].duration, "session");
+    // A longer duration replaces a shorter one.
+    let other = rig.try_grant("/work/other", "a1", &["discover"], "once", Some(&run)).unwrap();
+    let upgraded = rig.try_grant("/work/other", "a1", &["discover"], "session", None).unwrap();
+    assert_eq!(upgraded.grant.id, other.grant.id);
+    assert_eq!(upgraded.grant.duration, "session");
+}
+
+#[test]
+fn folder_grant_n12a_overlap_case_folded() {
+    let rig = Rig::with_fold(true);
+    rig.fake.dir("/WORK/proj/sub");
+    rig.try_grant("/work/proj", "a1", &["discover"], "session", None).unwrap();
+    assert_eq!(
+        rig.try_grant("/WORK/proj/sub", "a2", &["discover"], "session", None).err(),
+        Some(Code::Overlap),
+        "another spelling inside the grant"
+    );
+    // The same subject over a folded-equal spelling is an overlap, never a replace.
+    assert_eq!(
+        rig.try_grant("/WORK/proj", "a1", &["discover"], "session", None).err(),
+        Some(Code::Overlap),
+        "a folded-equal root"
+    );
+    assert_eq!(pick_code(&rig.ctx(), "/WORK/proj/sub"), Some(Code::Overlap), "a workspace over a folded spelling");
+    assert_eq!(rig.grant_count(), 1);
+}
+
+#[test]
+fn folder_grant_n12a_control_without_fold_the_spellings_are_apart() {
+    let rig = Rig::with_fold(false);
+    rig.fake.dir("/WORK/proj/sub");
+    rig.try_grant("/work/proj", "a1", &["discover"], "session", None).unwrap();
+    assert!(rig.try_grant("/WORK/proj/sub", "a2", &["discover"], "session", None).is_ok());
+    assert_eq!(pick_code(&rig.ctx(), "/WORK/proj/sub"), Some(Code::Overlap), "now over the second grant");
+}
+
+// ---------------------------------------------------------------------------
+// N13: inv. 1
+// ---------------------------------------------------------------------------
+
+#[test]
+fn folder_grant_n13_grant_root_not_consented_on_root_string_path() {
+    let rig = Rig::new();
+    rig.fake.file("/work/proj/f.txt", b"abc");
+    let live = rig.live("/work/proj", &["discover", "read", "create", "modify", "move", "delete"], "session");
+    assert_eq!(rig.list(&live.handle), Ok(()));
+    let ctx = rig.ctx();
+    let root = root_text();
+    let hash = sha_abc();
+    assert_eq!(ctx.check_root(&root).err(), Some(Code::NotConsented));
+    assert_eq!(ctx.list(&root, "", 10).err(), Some(Code::NotConsented));
+    assert_eq!(ctx.walk(&root, "", &caps()).err(), Some(Code::NotConsented));
+    assert_eq!(ctx.read_many(&root, &["f.txt".to_owned()], &read_options()).err(), Some(Code::NotConsented));
+    assert_eq!(ctx.hash(&root, "f.txt").err(), Some(Code::NotConsented));
+    let args = WriteArgs { root: Some(root.clone()), handle: None, ..write_args(FORGED, "a.txt", 1) };
+    assert_eq!(ctx.write(&args, b"abc").err(), Some(Code::NotConsented));
+    let args = MoveArgs { root: Some(root.clone()), handle: None, ..mv_args(FORGED, "f.txt", "g.txt", &hash, 2) };
+    assert_eq!(ctx.mv(&args).err(), Some(Code::NotConsented));
+    let args = DeleteArgs { root: Some(root.clone()), handle: None, ..del_args(FORGED, "f.txt", &hash, 3) };
+    assert_eq!(ctx.delete(&args).err(), Some(Code::NotConsented));
+    let args = RemoveTempArgs { root: Some(root), handle: None, ..rt_args(FORGED, 4) };
+    assert_eq!(ctx.remove_temp(&args).err(), Some(Code::NotConsented));
+    assert!(rig.fake.exists("/work/proj/f.txt"));
+    assert!(!rig.fake.exists("/work/proj/a.txt"));
+}
+
+// ---------------------------------------------------------------------------
+// N14: claims and runs
+// ---------------------------------------------------------------------------
+
+#[test]
+fn folder_grant_n14_claim_single_use() {
+    let rig = Rig::new();
+    let claim = rig.claim("/work/proj");
+    assert!(rig.try_create(&claim, "a1", &["discover"], "session", None).is_ok());
+    assert_eq!(rig.try_create(&claim, "a1", &["discover"], "session", None).err(), Some(Code::ClaimGone));
+    assert_eq!(rig.try_create(FORGED, "a1", &["discover"], "session", None).err(), Some(Code::ClaimGone));
+    assert_eq!(rig.try_create("nope", "a1", &["discover"], "session", None).err(), Some(Code::Invalid));
+}
+
+#[test]
+fn folder_grant_n14_expired_claim_is_claim_gone() {
+    let rig = Rig::new();
+    let live = rig.claim("/work/c1");
+    let late = rig.claim("/work/c2");
+    let at_limit = Now { wall: AT, mono: NOW.mono + CLAIM_TTL_MS };
+    let past = Now { wall: AT, mono: NOW.mono + CLAIM_TTL_MS + 1 };
+    assert!(rig.try_create_at(&live, "a1", &["discover"], "session", None, at_limit).is_ok());
+    assert_eq!(rig.try_create_at(&late, "a1", &["discover"], "session", None, past).err(), Some(Code::ClaimGone));
+    // The wall clock plays no part: a wall clock far in the future keeps a young claim.
+    let young = rig.claim("/work/c3");
+    let jumped = Now { wall: AT * 2, mono: NOW.mono };
+    assert!(rig.try_create_at(&young, "a1", &["discover"], "session", None, jumped).is_ok());
+}
+
+#[test]
+fn folder_grant_n14_claim_overflow_evicts_oldest() {
+    let rig = Rig::new();
+    let claims: Vec<String> = (1..=CLAIM_MAX + 1).map(|n| rig.claim(&format!("/work/c{n}"))).collect();
+    assert_eq!(rig.try_create(&claims[0], "a1", &["discover"], "session", None).err(), Some(Code::ClaimGone));
+    for claim in &claims[1..] {
+        assert!(rig.try_create(claim, "a1", &["discover"], "session", None).is_ok());
+    }
+}
+
+#[test]
+fn folder_grant_n14_earlier_now_does_not_panic() {
+    let rig = Rig::new();
+    let claim = rig.claim_at("/work/proj", Now { wall: AT, mono: 5_000 });
+    let earlier = Now { wall: AT, mono: 100 };
+    assert!(rig.try_create_at(&claim, "a1", &["discover"], "session", None, earlier).is_ok());
+}
+
+#[test]
+fn folder_grant_n14_run_open_over_limit_is_run_limit() {
+    let rig = Rig::new();
+    let runs: Vec<String> = (0..RUN_MAX).map(|_| rig.open_run()).collect();
+    assert_eq!(rig.ctx().run_open(&sub("assistant", "a1"), &[], false).err(), Some(Code::RunLimit));
+    rig.ctx().run_close(&runs[0]);
+    rig.open_run();
+    assert_eq!(rig.ctx().run_open(&sub("assistant", "a1"), &[], false).err(), Some(Code::RunLimit));
+    // Too many grants in one open is a shape error, with no run opened.
+    let many = vec![FORGED.to_owned(); OPEN_GRANTS_MAX + 1];
+    let other = Rig::new();
+    assert_eq!(other.ctx().run_open(&sub("assistant", "a1"), &many, false).err(), Some(Code::Invalid));
+}
+
+// ---------------------------------------------------------------------------
+// N16: shape of a create and a narrow
+// ---------------------------------------------------------------------------
+
+#[test]
+fn folder_grant_n16_write_rights_require_read() {
+    let rig = Rig::new();
+    let claim = rig.claim("/work/proj");
+    for rights in [&["create"][..], &["modify"], &["move"], &["delete"], &["discover", "create"], &[]] {
+        assert_eq!(rig.try_create(&claim, "a1", rights, "session", None).err(), Some(Code::Invalid), "{rights:?}");
+    }
+    // Every refusal above left the claim alone.
+    let made = rig.try_create(&claim, "a1", &["discover", "read", "create"], "session", None).expect("the claim is intact");
+    for rights in [&["create"][..], &["discover", "create"]] {
+        assert_eq!(rig.ctx().grant_narrow(&made.grant.id, &strs(rights)).err(), Some(Code::Invalid), "{rights:?}");
+    }
+}
+
+#[test]
+fn folder_grant_n16_remember_only_for_assistant() {
+    let rig = Rig::new();
+    let claim = rig.claim("/work/proj");
+    let args = |kind: &str| CreateArgs {
+        claim: claim.clone(),
+        subject: sub(kind, "t1"),
+        rights: strs(&["discover"]),
+        duration: "remembered".into(),
+        run: None,
+    };
+    assert_eq!(rig.ctx().grant_create(&args("utility-task"), NOW).err(), Some(Code::Invalid));
+    assert_eq!(rig.ctx().grant_create(&args("assistant"), NOW).err(), Some(Code::NotSaved));
+    assert_eq!(rig.ctx().grant_create(&args("robot"), NOW).err(), Some(Code::Invalid));
+    // The claim survived all three.
+    assert!(rig.try_create(&claim, "t1", &["discover"], "session", None).is_ok());
+}
+
+#[test]
+fn folder_grant_n16_narrow_is_subset_only() {
+    let rig = Rig::new();
+    let made = rig.try_grant("/work/proj", "a1", &["discover", "read"], "session", None).unwrap();
+    let ctx = rig.ctx();
+    assert_eq!(ctx.grant_narrow(&made.grant.id, &strs(&["discover", "read", "create"])).err(), Some(Code::Invalid));
+    assert_eq!(ctx.grant_narrow(&made.grant.id, &strs(&[])).err(), Some(Code::Invalid));
+    assert_eq!(ctx.grant_narrow(&made.grant.id, &strs(&["fly"])).err(), Some(Code::Invalid));
+    assert_eq!(ctx.grant_narrow(FORGED, &strs(&["discover"])).err(), Some(Code::GrantExpired));
+    let narrowed = ctx.grant_narrow(&made.grant.id, &strs(&["read"])).expect("a subset narrows");
+    assert_eq!(narrowed.grant.rights, vec!["read"]);
+    assert!(ctx.grant_narrow(&made.grant.id, &strs(&["discover"])).is_err(), "no way back up");
+}
+
+#[test]
+fn folder_grant_n16_once_create_requires_run() {
+    let rig = Rig::new();
+    let claim = rig.claim("/work/proj");
+    assert_eq!(rig.try_create(&claim, "a1", &["discover"], "once", None).err(), Some(Code::Invalid));
+    assert_eq!(rig.try_create(&claim, "a1", &["discover"], "once", Some(FORGED)).err(), Some(Code::BadHandle));
+    assert_eq!(rig.try_create(&claim, "a1", &["discover"], "forever", None).err(), Some(Code::Invalid));
+    let run = rig.open_run();
+    assert!(rig.try_create(&claim, "a1", &["discover"], "once", Some(&run)).is_ok());
+}
+
+#[test]
+fn folder_grant_list_reports_views_and_a_missing_store() {
+    let rig = Rig::new();
+    let made = rig.try_grant("/work/proj", "a1", &["discover", "read"], "session", None).unwrap();
+    let listed = rig.ctx().grants_list();
+    assert_eq!(listed.store, "missing");
+    assert_eq!(listed.grants.len(), 1);
+    let view = &listed.grants[0];
+    assert_eq!(view.id, made.grant.id);
+    assert_eq!(view.label, "proj");
+    assert_eq!(view.rights, vec!["discover", "read"]);
+    assert_eq!(view.duration, "session");
+    assert_eq!(view.at, AT);
+}
+
+// ---------------------------------------------------------------------------
+// N17a, N17b: no lock across I/O
+// ---------------------------------------------------------------------------
+
+/// Forwards to the fake and records, at every call, whether either lock is held.
+struct LockProbe<'a> {
+    inner: &'a Fake,
+    roots: &'a RootsLock,
+    grants: &'a GrantsLock,
+    /// `(roots held, grants held)` per call.
+    seen: RefCell<Vec<(bool, bool)>>,
+}
+
+impl LockProbe<'_> {
+    fn note(&self) {
+        let roots = matches!(self.roots.try_lock(), Err(TryLockError::WouldBlock));
+        let grants = matches!(self.grants.try_lock(), Err(TryLockError::WouldBlock));
+        self.seen.borrow_mut().push((roots, grants));
+    }
+}
+
+impl FolderFs for LockProbe<'_> {
+    type Dir = <Fake as FolderFs>::Dir;
+    type File = <Fake as FolderFs>::File;
+
+    fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
+        self.note();
+        self.inner.canonicalize(path)
+    }
+    fn lstat(&self, path: &Path) -> io::Result<Meta> {
+        self.note();
+        self.inner.lstat(path)
+    }
+    fn open_root(&self, canon: &Path) -> io::Result<Self::Dir> {
+        self.note();
+        self.inner.open_root(canon)
+    }
+    fn lstat_at(&self, dir: &Self::Dir, name: &OsStr) -> io::Result<Meta> {
+        self.note();
+        self.inner.lstat_at(dir, name)
+    }
+    fn open_dir_at(&self, dir: &Self::Dir, name: &OsStr) -> io::Result<Self::Dir> {
+        self.note();
+        self.inner.open_dir_at(dir, name)
+    }
+    fn open_file_at(&self, dir: &Self::Dir, name: &OsStr) -> io::Result<Self::File> {
+        self.note();
+        self.inner.open_file_at(dir, name)
+    }
+    fn dir_meta(&self, dir: &Self::Dir) -> io::Result<Meta> {
+        self.note();
+        self.inner.dir_meta(dir)
+    }
+    fn file_meta(&self, file: &Self::File) -> io::Result<Meta> {
+        self.note();
+        self.inner.file_meta(file)
+    }
+    fn final_path_dir(&self, dir: &Self::Dir) -> Option<io::Result<PathBuf>> {
+        self.note();
+        self.inner.final_path_dir(dir)
+    }
+    fn final_path_file(&self, file: &Self::File) -> Option<io::Result<PathBuf>> {
+        self.note();
+        self.inner.final_path_file(file)
+    }
+    fn list(&self, dir: &Self::Dir) -> io::Result<Vec<(OsString, Meta)>> {
+        self.note();
+        self.inner.list(dir)
+    }
+    fn read_into(&self, file: &mut Self::File, buf: &mut [u8]) -> io::Result<usize> {
+        self.note();
+        self.inner.read_into(file, buf)
+    }
+    fn grant_class(&self, canon: &Path) -> GrantClass {
+        self.inner.grant_class(canon)
+    }
+}
+
+#[test]
+fn folder_grant_n17a_grant_root_check_runs_outside_both_locks() {
+    let rig = Rig::new();
+    let live = rig.live("/work/proj", &["discover", "read"], "session");
+    let probe = LockProbe { inner: &rig.fake, roots: &rig.lock, grants: &rig.grants, seen: RefCell::new(Vec::new()) };
+    let ctx = Ctx {
+        fs: &probe,
+        ops: &RealOps,
+        lock: &rig.lock,
+        grants: &rig.grants,
+        roots_path: &rig.roots_path,
+        env: &rig.env,
+        policy: Policy { fold: false, mount_check: false },
+    };
+    assert!(ctx.check_root_at(&Addr::Handle(&live.handle)).is_ok());
+    assert!(ctx.list_at(&Addr::Handle(&live.handle), "", 10).is_ok());
+    assert!(ctx.grant_pick(Some(logical("/work/other")), NOW).is_ok());
+    let seen = probe.seen.borrow();
+    assert!(seen.len() > 10, "the probe saw the calls: {}", seen.len());
+    assert!(seen.iter().all(|held| *held == (false, false)), "a lock was held across a file-system call");
+}
+
+#[test]
+fn folder_grant_n17a_the_probe_sees_a_held_lock() {
+    let rig = Rig::new();
+    let probe = LockProbe { inner: &rig.fake, roots: &rig.lock, grants: &rig.grants, seen: RefCell::new(Vec::new()) };
+    {
+        let _grants = rig.grants.lock().unwrap();
+        probe.note();
+    }
+    {
+        let _roots = rig.lock.lock().unwrap();
+        probe.note();
+    }
+    probe.note();
+    assert_eq!(*probe.seen.borrow(), vec![(false, true), (true, false), (false, false)]);
+}
+
+/// The real file operations, recording whether `GrantsLock` is held at each one.
+struct GrantsProbe<'a> {
+    grants: &'a GrantsLock,
+    seen: RefCell<Vec<(&'static str, bool)>>,
+}
+
+impl GrantsProbe<'_> {
+    fn note(&self, op: &'static str) {
+        let held = matches!(self.grants.try_lock(), Err(TryLockError::WouldBlock));
+        self.seen.borrow_mut().push((op, held));
+    }
+}
+
+impl FileOps for GrantsProbe<'_> {
+    fn create_synced(&self, temp: &Path, bytes: &[u8]) -> io::Result<()> {
+        self.note("create_synced");
+        RealOps.create_synced(temp, bytes)
+    }
+    fn create_empty(&self, temp: &Path) -> io::Result<()> {
+        self.note("create_empty");
+        RealOps.create_empty(temp)
+    }
+    fn append(&self, temp: &Path, offset: u64, bytes: &[u8]) -> io::Result<()> {
+        self.note("append");
+        RealOps.append(temp, offset, bytes)
+    }
+    fn sync_file(&self, path: &Path) -> io::Result<()> {
+        self.note("sync_file");
+        RealOps.sync_file(path)
+    }
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        self.note("rename");
+        RealOps.rename(from, to)
+    }
+    fn rename_open(&self, file: &fs::File, from: &Path, to: &Path) -> io::Result<()> {
+        self.note("rename_open");
+        RealOps.rename_open(file, from, to)
+    }
+    fn sync_dir(&self, dir: &Path) -> io::Result<()> {
+        self.note("sync_dir");
+        RealOps.sync_dir(dir)
+    }
+    fn remove(&self, path: &Path) -> io::Result<()> {
+        self.note("remove");
+        RealOps.remove(path)
+    }
+    fn sleep_ms(&self, ms: u64) {
+        RealOps.sleep_ms(ms)
+    }
+    fn temp_name(&self) -> String {
+        RealOps.temp_name()
+    }
+    fn create_dir_all(&self, dir: &Path) -> io::Result<()> {
+        self.note("create_dir_all");
+        fs::create_dir_all(dir)
+    }
+}
+
+#[test]
+fn folder_grant_n17b_workspace_pick_writes_roots_without_grants_lock() {
+    let rig = Rig::new();
+    let probe = GrantsProbe { grants: &rig.grants, seen: RefCell::new(Vec::new()) };
+    let ctx = Ctx {
+        fs: &rig.fake,
+        ops: &probe,
+        lock: &rig.lock,
+        grants: &rig.grants,
+        roots_path: &rig.roots_path,
+        env: &rig.env,
+        policy: Policy { fold: false, mount_check: false },
+    };
+    assert!(matches!(ctx.pick(Some(logical("/work/proj")), AT), Ok(PickReply::Picked { kept: true, .. })));
+    let seen = probe.seen.borrow();
+    // The durable write commits by a rename of the staged file over the roots file.
+    assert!(seen.iter().any(|(op, _)| matches!(*op, "rename" | "rename_open")), "the roots write happened: {seen:?}");
+    assert!(seen.iter().all(|(_, held)| !held), "GrantsLock was held during {seen:?}");
+}
+
+// ---------------------------------------------------------------------------
+// N18a, N20, N21, N23: root check, platform gate, undo, foreign runs
+// ---------------------------------------------------------------------------
+
+#[test]
+fn folder_grant_n18a_grant_path_checks_its_root_every_call() {
+    let rig = Rig::new();
+    let live = rig.live("/work/proj", &["discover", "read"], "session");
+    assert_eq!(rig.list(&live.handle), Ok(()));
+    rig.fake.remove("/work/proj");
+    assert_eq!(rig.list(&live.handle), Err(Code::RootMissing));
+    assert_eq!(rig.ctx().check_root_at(&Addr::Handle(&live.handle)).err(), Some(Code::RootMissing));
+    rig.fake.dir("/work/proj");
+    assert_eq!(rig.list(&live.handle), Ok(()));
+}
+
+#[test]
+fn folder_grant_n20_handle_calls_are_folder_unsupported_off_desktop() {
+    let hash = sha_abc();
+    let unsupported = Some("folder-unsupported".to_owned());
+    let root = || Some(root_text());
+    let handle = || Some(FORGED.to_owned());
+    // A well-formed call: a header whose size matches the body, so the only difference
+    // between the gate answering first and the shape answering first is the code.
+    for (root, handle) in [(None, handle()), (root(), handle())] {
+        let args = WriteArgs { root: root.clone(), handle: handle.clone(), ..write_args(FORGED, "a.txt", 1) };
+        let header = serde_json::to_string(&args).unwrap();
+        let body = InvokeBody::Raw(b"abc".to_vec());
+        assert_eq!(prepare_write(false, Some(&header), &body).err(), unsupported, "write {root:?}");
+        let margs = MoveArgs { root: root.clone(), handle: handle.clone(), ..mv_args(FORGED, "a", "b", &hash, 2) };
+        assert_eq!(prepare_args(false, "folder_move", margs).err(), unsupported, "move {root:?}");
+        let dargs = DeleteArgs { root: root.clone(), handle: handle.clone(), ..del_args(FORGED, "a", &hash, 3) };
+        assert_eq!(prepare_args(false, "folder_delete", dargs).err(), unsupported, "delete {root:?}");
+        let rargs = RemoveTempArgs { root: root.clone(), handle: handle.clone(), ..rt_args(FORGED, 4) };
+        assert_eq!(prepare_args(false, "folder_remove_temp", rargs).err(), unsupported, "remove_temp {root:?}");
+    }
+    // On desktop the same both-present call reaches the shape check.
+    let args = WriteArgs { root: root(), handle: handle(), ..write_args(FORGED, "a.txt", 1) };
+    let header = serde_json::to_string(&args).unwrap();
+    let body = InvokeBody::Raw(b"abc".to_vec());
+    assert_eq!(prepare_write(true, Some(&header), &body).err(), Some("invalid".to_owned()));
+}
+
+#[test]
+fn folder_grant_n21_undo_handle_skips_right_check_and_budget() {
+    let rig = Rig::new();
+    // No write right at all: the undo handle writes anyway.
+    let bare = rig.live("/work/proj", &["discover", "read"], "once");
+    let undo = rig.open_grants(&[&bare.grant], true);
+    let undo_handle = undo.handles[0].handle.clone();
+    let ctx = rig.ctx();
+    assert!(ctx.write(&write_args(&undo_handle, "a.txt", 1), b"abc").is_ok());
+    assert!(ctx.write(&write_args(&undo_handle, "b.txt", 2), b"abc").is_ok(), "no budget on an undo handle");
+    assert_eq!(rig.grant_count(), 1, "an undo mutation never consumes the grant");
+    // A Once grant with the right: the undo mutation leaves its budget free.
+    let owner = rig.live("/work/other", &["discover", "read", "create"], "once");
+    let undo = rig.open_grants(&[&owner.grant], true);
+    assert!(ctx.write(&write_args(&undo.handles[0].handle, "a.txt", 3), b"abc").is_ok());
+    assert!(ctx.write(&write_args(&owner.handle, "b.txt", 4), b"abc").is_ok(), "the owner's one mutation is still there");
+    assert_eq!(ctx.write(&write_args(&owner.handle, "c.txt", 5), b"abc").err(), Some(Code::GrantExpired));
+}
+
+#[test]
+fn folder_grant_n21_undo_run_takes_one_grant() {
+    let rig = Rig::new();
+    let one = rig.try_grant("/work/proj", "a1", &["discover"], "session", None).unwrap();
+    let two = rig.try_grant("/work/other", "a1", &["discover"], "session", None).unwrap();
+    let ctx = rig.ctx();
+    let a1 = sub("assistant", "a1");
+    assert_eq!(ctx.run_open(&a1, &[], true).err(), Some(Code::Invalid));
+    assert_eq!(ctx.run_open(&a1, &[one.grant.id.clone(), two.grant.id.clone()], true).err(), Some(Code::Invalid));
+    assert_eq!(ctx.run_open(&a1, &[one.grant.id], true).expect("one grant opens").handles.len(), 1);
+}
+
+#[test]
+fn folder_grant_n21_grant_create_into_undo_run_is_bad_handle() {
+    let rig = Rig::new();
+    let owner = rig.try_grant("/work/proj", "a1", &["discover"], "session", None).unwrap();
+    let undo = rig.open_grants(&[&owner.grant.id], true);
+    let claim = rig.claim("/work/other");
+    for duration in ["session", "once"] {
+        assert_eq!(
+            rig.try_create(&claim, "a1", &["discover"], duration, Some(&undo.run)).err(),
+            Some(Code::BadHandle),
+            "{duration}"
+        );
+    }
+    assert_eq!(rig.grant_count(), 1);
+    // The refused claim is still good for an ordinary run.
+    let run = rig.open_run();
+    assert!(rig.try_create(&claim, "a1", &["discover"], "session", Some(&run)).is_ok());
+}
+
+#[test]
+fn folder_grant_n23_run_open_refuses_once_grant_of_another_run() {
+    let rig = Rig::new();
+    let owner = rig.live("/work/proj", &["discover"], "once");
+    let second = rig.open_grants(&[&owner.grant], false);
+    assert!(second.handles.is_empty());
+    assert_eq!(second.refused.len(), 1);
+    assert_eq!((second.refused[0].grant.as_str(), second.refused[0].code), (owner.grant.as_str(), "bad-handle"));
+    assert_eq!(rig.list(&owner.handle), Ok(()), "the owner's handle is untouched");
+}
+
+#[test]
+fn folder_grant_n23_grant_create_refuses_run_of_another_subject() {
+    let rig = Rig::new();
+    let foreign = rig.open_run_for("a2");
+    let claim = rig.claim("/work/proj");
+    assert_eq!(rig.try_create(&claim, "a1", &["discover"], "session", Some(&foreign)).err(), Some(Code::BadHandle));
+    assert_eq!(rig.try_create(&claim, "a1", &["discover"], "once", Some(&foreign)).err(), Some(Code::BadHandle));
+    assert_eq!(rig.grant_count(), 0);
+    assert!(rig.try_create(&claim, "a2", &["discover"], "session", Some(&foreign)).is_ok());
+}
+
+// ---------------------------------------------------------------------------
+// N28: the grant class
+// ---------------------------------------------------------------------------
+
+#[test]
+fn folder_grant_n28f_grant_pick_refuses_non_local_class() {
+    let rig = Rig::new();
+    rig.fake.set_unusable("/work/proj");
+    assert_eq!(rig.ctx().grant_pick(Some(logical("/work/proj")), NOW).err(), Some(Code::Unusable));
+    assert_eq!(rig.ctx().grant_pick(Some(logical("/work/proj/sub")), NOW).err(), Some(Code::Unusable));
+    // A folder of the local class still gets its claim.
+    assert!(rig.ctx().grant_pick(Some(logical("/work/other")), NOW).is_ok());
+    // A cancelled dialog is not a claim.
+    assert_eq!(rig.ctx().grant_pick(None, NOW).ok(), Some(GrantPickReply::Cancelled { cancelled: true }));
+}
+
+#[test]
+fn folder_grant_n28w_classify_canon_windows_forms() {
+    if !cfg!(windows) {
+        return skipped("folder_grant_n28w_classify_canon_windows_forms", "Windows path syntax");
+    }
+    assert_eq!(classify_canon(Path::new(r"\\?\C:\x")), GrantClass::Local);
+    for canon in [r"\\?\UNC\s\h\x", r"\\?\Volume{01234567-89ab-cdef-0123-456789abcdef}\x", r"C:\x", r"\\s\h\x", r"\\.\C:\x"] {
+        assert_eq!(classify_canon(Path::new(canon)), GrantClass::Unusable, "{canon}");
+    }
+}
+
+#[test]
+fn folder_grant_n28u_classify_canon_unix_is_local() {
+    if cfg!(windows) {
+        return skipped("folder_grant_n28u_classify_canon_unix_is_local", "Unix path rule");
+    }
+    for canon in ["/home/u/proj", "/mnt/nfs/share/x", "/media/usb/x"] {
+        assert_eq!(classify_canon(Path::new(canon)), GrantClass::Local, "{canon}");
+    }
+    let temp = fs::canonicalize(std::env::temp_dir()).expect("the temp directory canonicalizes");
+    assert_eq!(RealFs.grant_class(&temp), GrantClass::Local);
+}
+
+// ---------------------------------------------------------------------------
+// N12b: Windows real rows (8.3 names and junctions)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn folder_grant_n12b_overlap_real_8dot3_and_junction() {
+    #[cfg(windows)]
+    windows_real::overlap_real_8dot3_and_junction();
+    #[cfg(not(windows))]
+    skipped("folder_grant_n12b_overlap_real_8dot3_and_junction", "Windows 8.3 names and junctions");
+}
+
+#[cfg(windows)]
+mod windows_real {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    use std::process::Command;
+
+    use super::*;
+
+    /// The 8.3 name of an existing path, or `None` when the call fails.
+    fn short_name(path: &Path) -> Option<PathBuf> {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetShortPathNameW(long: *const u16, short: *mut u16, len: u32) -> u32;
+        }
+
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let mut buffer = vec![0u16; 1024];
+        // SAFETY: `wide` is NUL terminated and `buffer` holds `len` units.
+        let written = unsafe { GetShortPathNameW(wide.as_ptr(), buffer.as_mut_ptr(), buffer.len() as u32) };
+        if written == 0 || written as usize >= buffer.len() {
+            return None;
+        }
+        buffer.truncate(written as usize);
+        Some(PathBuf::from(OsString::from_wide(&buffer)))
+    }
+
+    fn junction(link: &Path, target: &Path) -> bool {
+        Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+    }
+
+    fn create_over(ctx: &Ctx<'_, RealFs, RealOps>, spelling: &Path) -> FResult<CreateReply> {
+        let claim = match ctx.grant_pick(Some(spelling.to_path_buf()), NOW)? {
+            GrantPickReply::Picked { claim, .. } => claim,
+            other => panic!("{other:?}"),
+        };
+        let args = CreateArgs {
+            claim,
+            subject: sub("assistant", "a1"),
+            rights: strs(&["discover"]),
+            duration: "session".into(),
+            run: None,
+        };
+        ctx.grant_create(&args, NOW)
+    }
+
+    pub(super) fn overlap_real_8dot3_and_junction() {
+        const ROW: &str = "folder_grant_n12b_overlap_real_8dot3_and_junction";
+        let state = Scratch(std::env::temp_dir().join(format!("risu-folder-grants-{}", uuid::Uuid::new_v4().simple())));
+        let base = Scratch(std::env::temp_dir().join(format!("risu-folder-grants-{}", uuid::Uuid::new_v4().simple())));
+        fs::create_dir_all(&state.0).unwrap();
+        fs::create_dir_all(base.0.join("proj")).unwrap();
+        let canon = fs::canonicalize(base.0.join("proj")).unwrap();
+        let roots_path = roots_file_path(&state.0.join("local"));
+        let env: EnvInput = Ok(RawEnv {
+            app_data: state.0.join("roaming"),
+            app_local_data: state.0.join("local"),
+            home: state.0.join("no-home"),
+        });
+        let lock = new_roots();
+        let grants = new_state();
+        let ctx = Ctx {
+            fs: &RealFs,
+            ops: &RealOps,
+            lock: &lock,
+            grants: &grants,
+            roots_path: &roots_path,
+            env: &env,
+            policy: Policy::host(),
+        };
+        // A canonical temp path is a verbatim disk path unless the temp directory is remote.
+        if RealFs.grant_class(&canon) != GrantClass::Local {
+            return skipped(ROW, "the temp directory is not on a verbatim disk path");
+        }
+        assert_eq!(classify_canon(&canon), GrantClass::Local);
+        let alias = short_name(&base.0.join("proj")).filter(|short| *short != base.0.join("proj"));
+        let link = base.0.join("lnk");
+        let linked = junction(&link, &base.0.join("proj"));
+        if alias.is_none() {
+            skipped(ROW, "no 8.3 names on this volume (junction part still runs)");
+        }
+        if !linked {
+            skipped(ROW, "junction creation failed (8.3 part still runs)");
+        }
+
+        // A grant, then a workspace pick through each spelling of the same folder.
+        create_over(&ctx, &canon).expect("the grant is created");
+        let mut spellings: Vec<PathBuf> = Vec::new();
+        spellings.extend(alias.clone());
+        if linked {
+            spellings.push(link.clone());
+        }
+        for spelling in &spellings {
+            assert_eq!(ctx.pick(Some(spelling.clone()), AT).err(), Some(Code::Overlap), "{spelling:?}");
+        }
+
+        // A workspace, then a grant through each spelling.
+        ctx.grants_revoke_all().expect("the revoke passes");
+        assert!(ctx.pick(Some(canon.clone()), AT).is_ok());
+        for spelling in &spellings {
+            assert_eq!(create_over(&ctx, spelling).err(), Some(Code::Overlap), "{spelling:?}");
+        }
+        assert_eq!(ctx.grants_list().grants.len(), 0);
+        if linked {
+            let _ = fs::remove_dir(&link);
+        }
+    }
+}

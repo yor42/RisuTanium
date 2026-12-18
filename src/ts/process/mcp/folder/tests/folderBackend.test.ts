@@ -5,9 +5,11 @@
  * local fake that answers with the native shapes (a raw reply as an ArrayBuffer, an error as a rejected code
  * string), everything else to the original. It proves argument names and reply decoding, not the native side.
  */
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { installTauriWire, type TauriWire } from '../../../../storage/tests/tauriWireFake'
-import { createFolderBackend, FOLDER_WRITE_ARGS_HEADER, mintWriteTemp, mintWriteToken, type FolderBackend } from '../folderBackend'
+import { createFolderBackend, FOLDER_CODES, FOLDER_WRITE_ARGS_HEADER, mintWriteTemp, mintWriteToken, type FolderBackend } from '../folderBackend'
 
 type Invoke = (cmd: string, args?: unknown, options?: unknown) => Promise<unknown>
 type Internals = { invoke: Invoke }
@@ -391,5 +393,22 @@ describe('unaddressable names', () => {
         })
         const result = await backend.walk('/r', '', { maxFiles: 10, maxBytes: 10, ms: 10 })
         expect(result.ok && result.files.map((f) => !!f.unaddressable)).toEqual([true, true, false, false])
+    })
+})
+
+describe('the native code twin', () => {
+    test('folder_codes_match_the_native_set', () => {
+        // The native side is read as text: the page cannot call it from a unit test, and CI runs vitest and cargo apart.
+        const source = readFileSync(resolve(process.cwd(), 'src-tauri', 'src', 'folder_fs', 'mod.rs'), 'utf8')
+        const arms = [...source.matchAll(/Code::\w+ => "([a-z-]+)",/g)].map((match) => match[1])
+        expect(arms.length).toBeGreaterThan(0)
+        expect([...FOLDER_CODES]).toEqual(arms)
+    })
+
+    test('a rejection naming a granted-folder code is that code, not io', async () => {
+        for (const code of ['bad-handle', 'grant-expired', 'no-right', 'once-used', 'claim-gone', 'overlap', 'run-limit']) {
+            reply = () => new RejectWith(code)
+            expect(await backend.checkRoot('/r')).toEqual({ ok: false, code })
+        }
     })
 })

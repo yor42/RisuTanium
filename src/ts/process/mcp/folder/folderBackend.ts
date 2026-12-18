@@ -28,12 +28,26 @@ export type FolderCode =
     | 'too-large'
     | 'io'
     | 'folder-unsupported'
+    | 'bad-handle'
+    | 'grant-expired'
+    | 'no-right'
+    | 'once-used'
+    | 'identity-changed'
+    | 'claim-gone'
+    | 'overlap'
+    | 'not-saved'
+    | 'run-limit'
 
-const FOLDER_CODES: readonly string[] = [
+/** Every native code, in the native order; the type below fails the check when a union member is missing. */
+export const FOLDER_CODES = [
     'not-consented', 'root-missing', 'app-data', 'drive-root', 'profile-root', 'floor-dir', 'unusable', 'invalid',
     'link', 'not-exact', 'not-found', 'floor', 'changed', 'in-use', 'read-only', 'unsupported-fs', 'unverifiable',
-    'too-large', 'io', 'folder-unsupported',
-]
+    'too-large', 'io', 'folder-unsupported', 'bad-handle', 'grant-expired', 'no-right', 'once-used',
+    'identity-changed', 'claim-gone', 'overlap', 'not-saved', 'run-limit',
+] as const satisfies readonly FolderCode[]
+
+const allListed: [Exclude<FolderCode, typeof FOLDER_CODES[number]>] extends [never] ? true : never = true
+void allListed
 
 export type FolderFailure = { ok: false, code: FolderCode }
 export type FolderResult<T> = ({ ok: true } & T) | FolderFailure
@@ -109,7 +123,7 @@ export function mintWriteTemp(): string {
 const IO: FolderFailure = { ok: false, code: 'io' }
 
 function isCode(value: unknown): value is FolderCode {
-    return typeof value === 'string' && FOLDER_CODES.includes(value)
+    return typeof value === 'string' && (FOLDER_CODES as readonly string[]).includes(value)
 }
 
 function failure(error: unknown): FolderFailure {

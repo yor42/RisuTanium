@@ -15,11 +15,14 @@
 
 use std::ffi::OsStr;
 use std::io;
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::commands::Ctx;
+use super::arming::ArmingFs;
+use super::commands::{addr_of, Ctx};
+use super::grants::{Need, Right};
 use super::walk::{self, Ancestor, DirNode, Session, Want};
 use super::write_record::{Fingerprint, WriteReply};
 use super::{floor, grammar, is_link_refused, mark_of, Code, FResult, FolderWriteFs, Kind, OsMark};
@@ -35,7 +38,12 @@ const ATTR_READONLY: u32 = 0x1;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct WriteArgs {
-    pub(crate) root: String,
+    /// Exactly one of `root` and `handle` is present; a call that carries only
+    /// `root` serializes exactly as it did before handles existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) root: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) handle: Option<String>,
     pub(crate) rel: String,
     pub(crate) expect_pre_hash: String,
     pub(crate) tmp: String,
@@ -48,7 +56,10 @@ pub(crate) struct WriteArgs {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MoveArgs {
-    pub(crate) root: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) root: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) handle: Option<String>,
     pub(crate) from: String,
     pub(crate) to: String,
     pub(crate) expect_pre_hash: String,
@@ -58,7 +69,10 @@ pub(crate) struct MoveArgs {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct DeleteArgs {
-    pub(crate) root: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) root: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) handle: Option<String>,
     pub(crate) rel: String,
     pub(crate) expect_pre_hash: String,
     pub(crate) token: String,
@@ -67,7 +81,10 @@ pub(crate) struct DeleteArgs {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RemoveTempArgs {
-    pub(crate) root: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) root: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) handle: Option<String>,
     pub(crate) dir: String,
     pub(crate) tmp: String,
     pub(crate) token: String,
@@ -99,6 +116,35 @@ impl Tokened for DeleteArgs {
 impl Tokened for RemoveTempArgs {
     fn token(&self) -> &str {
         &self.token
+    }
+}
+
+/// How a call names its folder: `(root, handle)`, exactly one of them present.
+pub(crate) trait Addressed {
+    fn addr(&self) -> (Option<&str>, Option<&str>);
+}
+
+impl Addressed for WriteArgs {
+    fn addr(&self) -> (Option<&str>, Option<&str>) {
+        (self.root.as_deref(), self.handle.as_deref())
+    }
+}
+
+impl Addressed for MoveArgs {
+    fn addr(&self) -> (Option<&str>, Option<&str>) {
+        (self.root.as_deref(), self.handle.as_deref())
+    }
+}
+
+impl Addressed for DeleteArgs {
+    fn addr(&self) -> (Option<&str>, Option<&str>) {
+        (self.root.as_deref(), self.handle.as_deref())
+    }
+}
+
+impl Addressed for RemoveTempArgs {
+    fn addr(&self) -> (Option<&str>, Option<&str>) {
+        (self.root.as_deref(), self.handle.as_deref())
     }
 }
 
@@ -316,7 +362,21 @@ impl<F: FolderWriteFs, O: FileOps> Ctx<'_, F, O> {
     /// `folder_write`: a replace when `expect_pre_hash` is a hash, a create when it
     /// is `"absent"`.
     pub(crate) fn write(&self, args: &WriteArgs, body: &[u8]) -> FResult<WriteReply> {
-        let canon = self.allowed(&args.root)?;
+        let (root, handle) = args.addr();
+        let right = if args.expect_pre_hash == "absent" { Right::Create } else { Right::Modify };
+        let mut target = self.address(&addr_of(root, handle)?, Need::Budgeted(right), Some(args.token()))?;
+        let Some(arm) = target.arm.as_mut() else {
+            return self.write_in(&target.canon, args, body);
+        };
+        let result = {
+            let fs = ArmingFs::new(self.fs, arm.flag());
+            self.sibling(&fs).write_in(&target.canon, args, body)
+        };
+        arm.finish(result.is_ok());
+        result
+    }
+
+    fn write_in(&self, canon: &Path, args: &WriteArgs, body: &[u8]) -> FResult<WriteReply> {
         let create = args.expect_pre_hash == "absent";
         if !create && !is_hash(&args.expect_pre_hash) {
             return Err(Code::Invalid);
@@ -339,7 +399,7 @@ impl<F: FolderWriteFs, O: FileOps> Ctx<'_, F, O> {
             return Err(Code::TooLarge);
         }
         let tmp = OsStr::new(&args.tmp);
-        let mut session = Session::new(self.fs, &canon, self.policy.fold, Code::Unverifiable);
+        let mut session = Session::new(self.fs, canon, self.policy.fold, Code::Unverifiable);
         if create {
             self.create(&mut session, &segments, leaf, tmp, mode, body)
         } else {
@@ -423,7 +483,20 @@ impl<F: FolderWriteFs, O: FileOps> Ctx<'_, F, O> {
 
     /// `folder_move`: never replaces and has no link fallback.
     pub(crate) fn mv(&self, args: &MoveArgs) -> FResult<WriteReply> {
-        let canon = self.allowed(&args.root)?;
+        let (root, handle) = args.addr();
+        let mut target = self.address(&addr_of(root, handle)?, Need::Budgeted(Right::Move), Some(args.token()))?;
+        let Some(arm) = target.arm.as_mut() else {
+            return self.mv_in(&target.canon, args);
+        };
+        let result = {
+            let fs = ArmingFs::new(self.fs, arm.flag());
+            self.sibling(&fs).mv_in(&target.canon, args)
+        };
+        arm.finish(result.is_ok());
+        result
+    }
+
+    fn mv_in(&self, canon: &Path, args: &MoveArgs) -> FResult<WriteReply> {
         if !is_hash(&args.expect_pre_hash) {
             return Err(Code::Invalid);
         }
@@ -438,7 +511,7 @@ impl<F: FolderWriteFs, O: FileOps> Ctx<'_, F, O> {
             return Err(Code::Floor);
         }
         let (from_leaf, to_leaf) = (OsStr::new(from_leaf), OsStr::new(to_leaf));
-        let mut session = Session::new(self.fs, &canon, self.policy.fold, Code::Unverifiable);
+        let mut session = Session::new(self.fs, canon, self.policy.fold, Code::Unverifiable);
         let from_parent = session.resolve_dir(&from[..from.len() - 1]).map_err(changed_if_missing)?;
         pre(self.fs, &mut session, &from_parent, from_leaf, false)?;
         let ancestor = session.resolve_ancestor(&to).map_err(changed_if_missing)?;
@@ -466,7 +539,20 @@ impl<F: FolderWriteFs, O: FileOps> Ctx<'_, F, O> {
 
     /// `folder_delete`: a file only; a directory never gets past the precheck.
     pub(crate) fn delete(&self, args: &DeleteArgs) -> FResult<WriteReply> {
-        let canon = self.allowed(&args.root)?;
+        let (root, handle) = args.addr();
+        let mut target = self.address(&addr_of(root, handle)?, Need::Budgeted(Right::Delete), Some(args.token()))?;
+        let Some(arm) = target.arm.as_mut() else {
+            return self.delete_in(&target.canon, args);
+        };
+        let result = {
+            let fs = ArmingFs::new(self.fs, arm.flag());
+            self.sibling(&fs).delete_in(&target.canon, args)
+        };
+        arm.finish(result.is_ok());
+        result
+    }
+
+    fn delete_in(&self, canon: &Path, args: &DeleteArgs) -> FResult<WriteReply> {
         if !is_hash(&args.expect_pre_hash) {
             return Err(Code::Invalid);
         }
@@ -476,7 +562,7 @@ impl<F: FolderWriteFs, O: FileOps> Ctx<'_, F, O> {
             return Err(Code::Floor);
         }
         let leaf = OsStr::new(leaf);
-        let mut session = Session::new(self.fs, &canon, self.policy.fold, Code::Unverifiable);
+        let mut session = Session::new(self.fs, canon, self.policy.fold, Code::Unverifiable);
         let parent = session.resolve_dir(&segments[..segments.len() - 1]).map_err(changed_if_missing)?;
         pre(self.fs, &mut session, &parent, leaf, true)?;
         fresh_hash(self.fs, &mut session, &parent, leaf, &args.expect_pre_hash)?;
@@ -487,7 +573,9 @@ impl<F: FolderWriteFs, O: FileOps> Ctx<'_, F, O> {
     /// `folder_remove_temp`: a missing temp or directory is a success, so a caller
     /// that resolves a pending write by state can call it safely.
     pub(crate) fn remove_temp(&self, args: &RemoveTempArgs) -> FResult<WriteReply> {
-        let canon = self.allowed(&args.root)?;
+        let (root, handle) = args.addr();
+        let target = self.address(&addr_of(root, handle)?, Need::AnyWrite, None)?;
+        let canon = target.canon.as_path();
         if tmp_digits(&args.tmp).is_none() {
             return Err(Code::Invalid);
         }
@@ -499,7 +587,7 @@ impl<F: FolderWriteFs, O: FileOps> Ctx<'_, F, O> {
         }
         let gone = Ok(WriteReply::Removed { removed: false, flushed: true });
         let tmp = OsStr::new(&args.tmp);
-        let mut session = Session::new(self.fs, &canon, self.policy.fold, Code::Unverifiable);
+        let mut session = Session::new(self.fs, canon, self.policy.fold, Code::Unverifiable);
         let parent = match session.resolve_dir(&dir) {
             Ok(parent) => parent,
             Err(Code::NotFound) => return gone,

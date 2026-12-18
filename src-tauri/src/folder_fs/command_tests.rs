@@ -16,6 +16,7 @@ use tauri::Manager;
 
 use super::commands::{Ctx, PickReply, ReadOptions, RootsReply, WalkCapsArg};
 use super::fake::{logical, Fake, FinalMode};
+use super::grants::{new_state as new_grants, GrantsLock};
 use super::roots::{
     check_pick, check_root, is_roots_temp_name, new_state, roots_file_path, with_roots, EnvInput, FileState, FolderRoots,
     Policy, RawEnv, RootsLock,
@@ -67,6 +68,7 @@ impl Drop for Scratch {
 struct Rig {
     fake: Fake,
     lock: RootsLock,
+    grants: GrantsLock,
     roots_path: PathBuf,
     env: EnvInput,
     /// Owns the directory the roots file lives in. It is the last field so the
@@ -82,6 +84,7 @@ impl Rig {
         Rig {
             fake,
             lock: new_state(),
+            grants: new_grants(),
             roots_path,
             env: Ok(RawEnv {
                 app_data: logical("/appdata/risu"),
@@ -97,7 +100,15 @@ impl Rig {
     }
 
     fn ctx<'a, O: FileOps>(&'a self, ops: &'a O) -> Ctx<'a, Fake, O> {
-        Ctx { fs: &self.fake, ops, lock: &self.lock, roots_path: &self.roots_path, env: &self.env, policy: policy(false) }
+        Ctx {
+            fs: &self.fake,
+            ops,
+            lock: &self.lock,
+            grants: &self.grants,
+            roots_path: &self.roots_path,
+            env: &self.env,
+            policy: policy(false),
+        }
     }
 
     fn pick(&self, dir: &str) -> PickReply {
@@ -1352,8 +1363,9 @@ fn folder_r34_planted_files_at_the_old_spellings_are_never_loaded() {
     assert!(!roots_path.exists());
 
     let lock = new_state();
+    let grants = new_grants();
     let env: EnvInput = Ok(RawEnv { app_data, app_local_data: app_local, home: dirs.path().join("no-home") });
-    let ctx = Ctx { fs: &RealFs, ops: &RealOps, lock: &lock, roots_path: &roots_path, env: &env, policy: Policy::host() };
+    let ctx = Ctx { fs: &RealFs, ops: &RealOps, lock: &lock, grants: &grants, roots_path: &roots_path, env: &env, policy: Policy::host() };
     let options = ReadOptions { per_file: PER_FILE_MAX, total: TOTAL_MAX };
     assert_eq!(ctx.read_many(&text, &["a.txt".to_owned()], &options).err(), Some(Code::NotConsented));
     assert_eq!(ctx.list(&text, "", 10).err(), Some(Code::NotConsented));
@@ -1423,8 +1435,9 @@ fn folder_r35_an_old_roots_file_is_never_read_and_never_touched() {
 
     let roots_path = super::commands::roots_path(app.path()).unwrap();
     let lock = new_state();
+    let grants = new_grants();
     let env: EnvInput = Ok(RawEnv { app_data, app_local_data: app_local, home: dirs.path().join("no-home") });
-    let ctx = Ctx { fs: &RealFs, ops: &RealOps, lock: &lock, roots_path: &roots_path, env: &env, policy: Policy::host() };
+    let ctx = Ctx { fs: &RealFs, ops: &RealOps, lock: &lock, grants: &grants, roots_path: &roots_path, env: &env, policy: Policy::host() };
     assert_eq!(ctx.list(&text, "", 10).err(), Some(Code::NotConsented));
     if cfg!(windows) {
         // The start creates the empty v1 file and holds it; the old file is not read.

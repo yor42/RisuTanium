@@ -12,9 +12,11 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
+mod arming;
 pub(crate) mod commands;
 pub(crate) mod floor;
 pub(crate) mod grammar;
+pub(crate) mod grants;
 mod held_file;
 pub(crate) mod roots;
 pub(crate) mod walk;
@@ -31,6 +33,8 @@ mod command_tests;
 #[cfg(test)]
 mod fake;
 #[cfg(test)]
+mod grant_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod write_tests;
@@ -41,7 +45,8 @@ pub(crate) use real_unix::RealFs;
 pub(crate) use real_windows::RealFs;
 
 /// Every refusal a folder command can answer. The strings are the wire codes.
-/// InUse, ReadOnly and UnsupportedFs are answered by the write stage.
+/// InUse, ReadOnly and UnsupportedFs are answered by the write stage; the last nine
+/// by the grant stage.
 #[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Code {
@@ -65,11 +70,20 @@ pub(crate) enum Code {
     TooLarge,
     Io,
     FolderUnsupported,
+    BadHandle,
+    GrantExpired,
+    NoRight,
+    OnceUsed,
+    IdentityChanged,
+    ClaimGone,
+    Overlap,
+    NotSaved,
+    RunLimit,
 }
 
 impl Code {
     #[cfg(test)]
-    pub(crate) const ALL: [Code; 20] = [
+    pub(crate) const ALL: [Code; 29] = [
         Code::NotConsented,
         Code::RootMissing,
         Code::AppData,
@@ -90,6 +104,15 @@ impl Code {
         Code::TooLarge,
         Code::Io,
         Code::FolderUnsupported,
+        Code::BadHandle,
+        Code::GrantExpired,
+        Code::NoRight,
+        Code::OnceUsed,
+        Code::IdentityChanged,
+        Code::ClaimGone,
+        Code::Overlap,
+        Code::NotSaved,
+        Code::RunLimit,
     ];
 
     pub(crate) const fn as_str(self) -> &'static str {
@@ -114,6 +137,15 @@ impl Code {
             Code::TooLarge => "too-large",
             Code::Io => "io",
             Code::FolderUnsupported => "folder-unsupported",
+            Code::BadHandle => "bad-handle",
+            Code::GrantExpired => "grant-expired",
+            Code::NoRight => "no-right",
+            Code::OnceUsed => "once-used",
+            Code::IdentityChanged => "identity-changed",
+            Code::ClaimGone => "claim-gone",
+            Code::Overlap => "overlap",
+            Code::NotSaved => "not-saved",
+            Code::RunLimit => "run-limit",
         }
     }
 }
@@ -247,6 +279,11 @@ pub(crate) trait FolderFs {
     fn list(&self, dir: &Self::Dir) -> io::Result<Vec<(OsString, Meta)>>;
     /// One chunk; zero means end of file.
     fn read_into(&self, file: &mut Self::File, buf: &mut [u8]) -> io::Result<usize>;
+    /// Where a grant root lives, from its canonical path alone; the fake overrides it
+    /// because its canons are logical.
+    fn grant_class(&self, canon: &Path) -> grants::GrantClass {
+        grants::classify_canon(canon)
+    }
 }
 
 /// The write half: OS primitives only, like `FolderFs`; every rule lives in

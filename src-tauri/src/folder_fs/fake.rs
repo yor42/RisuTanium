@@ -9,8 +9,9 @@ use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 
+use super::grants::GrantClass;
 use super::{
     link_refused, marked, FolderFs, FolderWriteFs, Kind, Meta, OsMark, WINDOWS_DIR_OPEN_FLAGS, WINDOWS_FILE_OPEN_FLAGS,
 };
@@ -208,10 +209,39 @@ fn fold_name(name: &OsStr) -> String {
     name.to_string_lossy().to_lowercase().replace("e\u{301}", "\u{e9}")
 }
 
+/// One-shot knobs checked at the entry of every `FolderFs` and `FolderWriteFs` call,
+/// before the state lock, so a paused or panicking call never holds or poisons the
+/// fake's state.
+#[derive(Default)]
+struct Knobs {
+    pauses: Vec<(&'static str, mpsc::Sender<()>, mpsc::Receiver<()>)>,
+    panics: Vec<&'static str>,
+    unusable: Vec<PathBuf>,
+}
+
+/// The test side of a `pause_before` knob.
+pub(crate) struct Pause {
+    reached: mpsc::Receiver<()>,
+    release: mpsc::Sender<()>,
+}
+
+impl Pause {
+    /// Blocks until the paused call has arrived.
+    pub(crate) fn wait_reached(&self) {
+        self.reached.recv().expect("the paused call arrives");
+    }
+
+    /// Lets the paused call go on.
+    pub(crate) fn release(self) {
+        let _ = self.release.send(());
+    }
+}
+
 pub(crate) struct Fake {
     insensitive: bool,
     pub(crate) mode: FinalMode,
     state: Arc<Mutex<State>>,
+    knobs: Mutex<Knobs>,
 }
 
 pub(crate) struct FakeDir {
@@ -281,6 +311,47 @@ impl Fake {
                 no_replace: false,
                 no_link: false,
             })),
+            knobs: Mutex::new(Knobs::default()),
+        }
+    }
+
+    fn knobs(&self) -> std::sync::MutexGuard<'_, Knobs> {
+        self.knobs.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// The next call of `op` (a trait method name) blocks until the returned `Pause`
+    /// is released.
+    pub(crate) fn pause_before(&self, op: &'static str) -> Pause {
+        let (reached_tx, reached_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        self.knobs().pauses.push((op, reached_tx, release_rx));
+        Pause { reached: reached_rx, release: release_tx }
+    }
+
+    /// The next call of `op` panics.
+    pub(crate) fn panic_before(&self, op: &'static str) {
+        self.knobs().panics.push(op);
+    }
+
+    /// A grant root at or under `path` classifies as `Unusable`.
+    pub(crate) fn set_unusable(&self, path: &str) {
+        self.knobs().unusable.push(logical(path));
+    }
+
+    /// The knob check of one call, before the state lock is taken.
+    fn knob(&self, op: &'static str) {
+        let (pause, panics) = {
+            let mut knobs = self.knobs();
+            let pause = knobs.pauses.iter().position(|(name, ..)| *name == op).map(|at| knobs.pauses.remove(at));
+            let panics = knobs.panics.iter().position(|name| *name == op).map(|at| knobs.panics.remove(at)).is_some();
+            (pause, panics)
+        };
+        if let Some((_, reached, release)) = pause {
+            let _ = reached.send(());
+            let _ = release.recv();
+        }
+        if panics {
+            panic!("the fake panics before {op}");
         }
     }
 
@@ -607,6 +678,7 @@ impl FolderFs for Fake {
     type File = FakeFile;
 
     fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
+        self.knob("canonicalize");
         self.with(|s| {
             s.calls.canonicalize += 1;
             self.locate(s, path, true).map(|(p, _)| p).ok_or_else(Fake::not_found)
@@ -614,6 +686,7 @@ impl FolderFs for Fake {
     }
 
     fn lstat(&self, path: &Path) -> io::Result<Meta> {
+        self.knob("lstat");
         self.with(|s| {
             s.calls.lstat += 1;
             self.locate(s, path, false).map(|(_, e)| Fake::meta_of(&e)).ok_or_else(Fake::not_found)
@@ -621,6 +694,7 @@ impl FolderFs for Fake {
     }
 
     fn open_root(&self, canon: &Path) -> io::Result<FakeDir> {
+        self.knob("open_root");
         self.with(|s| {
             s.calls.open += 1;
             if let Some(at) = s.before_open.iter().position(|(p, _)| *p == canon) {
@@ -637,6 +711,7 @@ impl FolderFs for Fake {
     }
 
     fn lstat_at(&self, dir: &FakeDir, name: &OsStr) -> io::Result<Meta> {
+        self.knob("lstat_at");
         self.with(|s| {
             s.calls.lstat_at += 1;
             let (_, e) = self.child(s, &dir.path, name).ok_or_else(Fake::not_found)?;
@@ -645,6 +720,7 @@ impl FolderFs for Fake {
     }
 
     fn open_dir_at(&self, dir: &FakeDir, name: &OsStr) -> io::Result<FakeDir> {
+        self.knob("open_dir_at");
         self.with(|s| {
             s.calls.open += 1;
             let (child_path, _) = self.child(s, &dir.path, name).ok_or_else(Fake::not_found)?;
@@ -671,10 +747,12 @@ impl FolderFs for Fake {
     }
 
     fn open_file_at(&self, dir: &FakeDir, name: &OsStr) -> io::Result<FakeFile> {
+        self.knob("open_file_at");
         self.with(|s| self.open_file_inner(s, dir, name, Op::OpenFile))
     }
 
     fn dir_meta(&self, dir: &FakeDir) -> io::Result<Meta> {
+        self.knob("dir_meta");
         self.with(|s| {
             s.calls.meta += 1;
             s.entries.get(&dir.path).map(Fake::meta_of).ok_or_else(Fake::not_found)
@@ -682,6 +760,7 @@ impl FolderFs for Fake {
     }
 
     fn file_meta(&self, file: &FakeFile) -> io::Result<Meta> {
+        self.knob("file_meta");
         self.with(|s| {
             s.calls.meta += 1;
             Ok(file.meta)
@@ -689,14 +768,17 @@ impl FolderFs for Fake {
     }
 
     fn final_path_dir(&self, dir: &FakeDir) -> Option<io::Result<PathBuf>> {
+        self.knob("final_path_dir");
         self.final_of(&dir.path)
     }
 
     fn final_path_file(&self, file: &FakeFile) -> Option<io::Result<PathBuf>> {
+        self.knob("final_path_file");
         self.final_of(&file.path)
     }
 
     fn list(&self, dir: &FakeDir) -> io::Result<Vec<(OsString, Meta)>> {
+        self.knob("list");
         self.with(|s| {
             s.calls.list += 1;
             let listed: Vec<(OsString, Meta)> = s
@@ -714,6 +796,7 @@ impl FolderFs for Fake {
     }
 
     fn read_into(&self, file: &mut FakeFile, buf: &mut [u8]) -> io::Result<usize> {
+        self.knob("read_into");
         self.with(|s| {
             s.calls.read += 1;
             s.max_read_buf = s.max_read_buf.max(buf.len());
@@ -722,6 +805,14 @@ impl FolderFs for Fake {
         buf[..n].copy_from_slice(&file.data[file.pos..file.pos + n]);
         file.pos += n;
         Ok(n)
+    }
+
+    fn grant_class(&self, canon: &Path) -> GrantClass {
+        if self.knobs().unusable.iter().any(|path| canon.starts_with(path)) {
+            GrantClass::Unusable
+        } else {
+            GrantClass::Local
+        }
     }
 }
 
@@ -745,6 +836,7 @@ impl FolderWriteFs for Fake {
     type Temp = FakeTemp;
 
     fn create_temp(&self, dir: &FakeDir, name: &OsStr, mode: u32) -> io::Result<FakeTemp> {
+        self.knob("create_temp");
         let path = self.with(|s| {
             s.calls.write += 1;
             s.log.push(Op::CreateTemp { mode });
@@ -766,6 +858,7 @@ impl FolderWriteFs for Fake {
     }
 
     fn write_temp(&self, temp: &mut FakeTemp, bytes: &[u8]) -> io::Result<()> {
+        self.knob("write_temp");
         self.with(|s| {
             s.calls.write += 1;
             s.log.push(Op::WriteTemp);
@@ -780,6 +873,7 @@ impl FolderWriteFs for Fake {
     }
 
     fn sync_temp(&self, temp: &mut FakeTemp) -> io::Result<()> {
+        self.knob("sync_temp");
         let _ = &temp;
         self.with(|s| {
             s.calls.write += 1;
@@ -795,6 +889,7 @@ impl FolderWriteFs for Fake {
     }
 
     fn set_mode(&self, temp: &mut FakeTemp, bits: u32) -> io::Result<()> {
+        self.knob("set_mode");
         self.with(|s| {
             s.calls.write += 1;
             s.log.push(Op::SetMode(bits & 0o777));
@@ -809,6 +904,7 @@ impl FolderWriteFs for Fake {
     }
 
     fn final_path_temp(&self, temp: &FakeTemp) -> Option<io::Result<PathBuf>> {
+        self.knob("final_path_temp");
         self.with(|s| {
             s.calls.write += 1;
             if self.mode == FinalMode::None {
@@ -819,6 +915,7 @@ impl FolderWriteFs for Fake {
     }
 
     fn open_for_delete(&self, dir: &FakeDir, name: &OsStr) -> Option<io::Result<FakeFile>> {
+        self.knob("open_for_delete");
         if self.mode == FinalMode::None {
             return None;
         }
@@ -837,6 +934,7 @@ impl FolderWriteFs for Fake {
     }
 
     fn rename_replace(&self, dir: &FakeDir, from: &OsStr, to: &OsStr) -> io::Result<()> {
+        self.knob("rename_replace");
         self.with(|s| {
             s.calls.write += 1;
             s.log.push(Op::RenameReplace);
@@ -864,6 +962,7 @@ impl FolderWriteFs for Fake {
     }
 
     fn rename_noreplace(&self, from_dir: &FakeDir, from: &OsStr, to_dir: &FakeDir, to: &OsStr) -> io::Result<()> {
+        self.knob("rename_noreplace");
         self.with(|s| {
             s.calls.write += 1;
             s.log.push(Op::RenameNoReplace);
@@ -894,6 +993,7 @@ impl FolderWriteFs for Fake {
     }
 
     fn link_at(&self, dir: &FakeDir, from: &OsStr, to: &OsStr) -> io::Result<()> {
+        self.knob("link_at");
         self.with(|s| {
             s.calls.write += 1;
             s.log.push(Op::LinkAt);
@@ -913,6 +1013,7 @@ impl FolderWriteFs for Fake {
     }
 
     fn unlink_at(&self, dir: &FakeDir, name: &OsStr) -> io::Result<()> {
+        self.knob("unlink_at");
         self.with(|s| {
             s.calls.write += 1;
             s.log.push(Op::UnlinkAt);
@@ -932,6 +1033,7 @@ impl FolderWriteFs for Fake {
     }
 
     fn mkdir_at(&self, dir: &FakeDir, name: &OsStr) -> io::Result<()> {
+        self.knob("mkdir_at");
         self.with(|s| {
             s.calls.write += 1;
             s.log.push(Op::MkdirAt);
@@ -948,6 +1050,7 @@ impl FolderWriteFs for Fake {
     }
 
     fn sync_dir(&self, _dir: &FakeDir) -> io::Result<()> {
+        self.knob("sync_dir");
         self.with(|s| {
             s.calls.write += 1;
             s.log.push(Op::SyncDir);
