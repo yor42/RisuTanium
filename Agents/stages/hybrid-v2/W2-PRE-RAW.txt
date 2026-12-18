@@ -1,0 +1,192 @@
+=== volumes
+\\?\Volume{69cfb3aa-c3f1-4948-af5b-e8222fa34b0c}\ mounts=["C:\\"] serial=E47E6FAC file_id=00000000000000000005000000000005(idvol=F8E47EAFE47E6FAC)
+\\?\Volume{9bce620a-49ce-437d-9074-589dbf705271}\ mounts=[] open-err 장치가 준비되지 않았습니다. (os error 21)
+\\?\Volume{da0ed4e3-8468-4af2-a2fe-cf657818992a}\ mounts=["D:\\"] serial=D0327236 file_id=00000000000000000005000000000005(idvol=CCD03281D0327236)
+\\?\Volume{fcdf0c83-82c7-4567-a078-753db6e5a661}\ mounts=["E:\\"] serial=60EBBA24 file_id=00000000000000000005000000000005(idvol=2060EBDF60EBBA24)
+\\?\Volume{a1ef4f82-fd46-4090-842b-54e6ed27a1cd}\ mounts=[] open-err 장치가 준비되지 않았습니다. (os error 21)
+\\?\Volume{3532f372-cd97-48fb-8d90-095e39f5d516}\ mounts=["F:\\"] serial=267C3E18 file_id=00000000000000000005000000000005(idvol=DC267C60267C3E18)
+\\?\Volume{31d0b27d-3a57-45b3-9670-9c1655df3bec}\ mounts=[] open-err 액세스가 거부되었습니다. (os error 5)
+=== local direct
+IN C:\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn\a
+  canon=\\?\C:\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn\a
+  first_component: VerbatimDisk(67) as_os_str="\\\\?\\C:"
+  first4="\\\\?\\C:" | "\\" | "Users" | "yor42"
+  drive_type(C)=3
+  serial=E47E6FAC file_id=00000000000000000056000000192e2d(idvol=F8E47EAFE47E6FAC)
+=== row2/3 loopback names
+IN \\localhost\c$\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn\a
+  canon=\\?\UNC\localhost\c$\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn\a
+  first_component: VerbatimUNC("localhost", "c$") as_os_str="\\\\?\\UNC\\localhost\\c$"
+  first4="\\\\?\\UNC\\localhost\\c$" | "\\" | "Users" | "yor42"
+  serial=E47E6FAC file_id=00000000000000000056000000192e2d(idvol=F8E47EAFE47E6FAC)
+IN \\DESKTOP-UET8V7C\c$\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn\a
+  canon=\\?\UNC\DESKTOP-UET8V7C\c$\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn\a
+  first_component: VerbatimUNC("DESKTOP-UET8V7C", "c$") as_os_str="\\\\?\\UNC\\DESKTOP-UET8V7C\\c$"
+  first4="\\\\?\\UNC\\DESKTOP-UET8V7C\\c$" | "\\" | "Users" | "yor42"
+  serial=E47E6FAC file_id=00000000000000000056000000192e2d(idvol=F8E47EAFE47E6FAC)
+IN \\172.30.1.65\c$\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn\a
+  canon=\\?\UNC\172.30.1.65\c$\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn\a
+  first_component: VerbatimUNC("172.30.1.65", "c$") as_os_str="\\\\?\\UNC\\172.30.1.65\\c$"
+  first4="\\\\?\\UNC\\172.30.1.65\\c$" | "\\" | "Users" | "yor42"
+  serial=E47E6FAC file_id=00000000000000000056000000192e2d(idvol=F8E47EAFE47E6FAC)
+IN \\10.204.103.126\c$\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn\a
+  canon=\\?\UNC\10.204.103.126\c$\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn\a
+  first_component: VerbatimUNC("10.204.103.126", "c$") as_os_str="\\\\?\\UNC\\10.204.103.126\\c$"
+  first4="\\\\?\\UNC\\10.204.103.126\\c$" | "\\" | "Users" | "yor42"
+  serial=E47E6FAC file_id=00000000000000000056000000192e2d(idvol=F8E47EAFE47E6FAC)
+IN \\100.82.142.23\c$\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn\a
+  canon=\\?\UNC\100.82.142.23\c$\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn\a
+  first_component: VerbatimUNC("100.82.142.23", "c$") as_os_str="\\\\?\\UNC\\100.82.142.23\\c$"
+  first4="\\\\?\\UNC\\100.82.142.23\\c$" | "\\" | "Users" | "yor42"
+  serial=E47E6FAC file_id=00000000000000000056000000192e2d(idvol=F8E47EAFE47E6FAC)
+IN \\127.0.0.1\c$\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn\a
+  canon=\\?\UNC\127.0.0.1\c$\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn\a
+  first_component: VerbatimUNC("127.0.0.1", "c$") as_os_str="\\\\?\\UNC\\127.0.0.1\\c$"
+  first4="\\\\?\\UNC\\127.0.0.1\\c$" | "\\" | "Users" | "yor42"
+  serial=E47E6FAC file_id=00000000000000000056000000192e2d(idvol=F8E47EAFE47E6FAC)
+=== ipv6 literal
+IN \\ipv6-literal.net\c$\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn\a
+  canon-err 네트워크 경로를 찾지 못했습니다. (os error 53)
+IN \\::1\c$\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn\a
+  canon=\\?\UNC\::1\c$\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn\a
+  first_component: VerbatimUNC("::1", "c$") as_os_str="\\\\?\\UNC\\::1\\c$"
+  first4="\\\\?\\UNC\\::1\\c$" | "\\" | "Users" | "yor42"
+  serial=E47E6FAC file_id=00000000000000000056000000192e2d(idvol=F8E47EAFE47E6FAC)
+IN \\[::1]\c$\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn\a
+  canon=\\?\UNC\[::1]\c$\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn\a
+  first_component: VerbatimUNC("[::1]", "c$") as_os_str="\\\\?\\UNC\\[::1]\\c$"
+  first4="\\\\?\\UNC\\[::1]\\c$" | "\\" | "Users" | "yor42"
+  serial=E47E6FAC file_id=00000000000000000056000000192e2d(idvol=F8E47EAFE47E6FAC)
+=== verbatim UNC input
+IN \\?\UNC\localhost\c$\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn\a
+  canon=\\?\UNC\localhost\c$\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn\a
+  first_component: VerbatimUNC("localhost", "c$") as_os_str="\\\\?\\UNC\\localhost\\c$"
+  first4="\\\\?\\UNC\\localhost\\c$" | "\\" | "Users" | "yor42"
+  serial=E47E6FAC file_id=00000000000000000056000000192e2d(idvol=F8E47EAFE47E6FAC)
+=== drive types
+C: drive_type=3
+D: drive_type=3
+E: drive_type=3
+F: drive_type=3
+Y: drive_type=4
+Z: drive_type=4
+W: drive_type=1
+S: drive_type=1
+=== setup
+The command completed successfully.
+
+=== subst + net use list
+S:\: => C:\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn
+
+OK           W:        \\localhost\c$            Microsoft Windows Network
+=== row1
+IN S:\a
+  canon=\\?\C:\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn\a
+  first_component: VerbatimDisk(67) as_os_str="\\\\?\\C:"
+  first4="\\\\?\\C:" | "\\" | "Users" | "yor42"
+  drive_type(C)=3
+  serial=E47E6FAC file_id=00000000000000000056000000192e2d(idvol=F8E47EAFE47E6FAC)
+IN W:\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn\a
+  canon=\\?\UNC\localhost\c$\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn\a
+  first_component: VerbatimUNC("localhost", "c$") as_os_str="\\\\?\\UNC\\localhost\\c$"
+  first4="\\\\?\\UNC\\localhost\\c$" | "\\" | "Users" | "yor42"
+  serial=E47E6FAC file_id=00000000000000000056000000192e2d(idvol=F8E47EAFE47E6FAC)
+IN S:\
+  canon=\\?\C:\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn
+  first_component: VerbatimDisk(67) as_os_str="\\\\?\\C:"
+  first4="\\\\?\\C:" | "\\" | "Users" | "yor42"
+  drive_type(C)=3
+  serial=E47E6FAC file_id=00000000000000000051000000192dfe(idvol=F8E47EAFE47E6FAC)
+=== drive types
+S: drive_type=3
+W: drive_type=4
+=== row 1 extra: relative/forward-slash and lowercase letter
+IN s:\a
+  canon=\\?\C:\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn\a
+  first_component: VerbatimDisk(67) as_os_str="\\\\?\\C:"
+  first4="\\\\?\\C:" | "\\" | "Users" | "yor42"
+  drive_type(C)=3
+  serial=E47E6FAC file_id=00000000000000000056000000192e2d(idvol=F8E47EAFE47E6FAC)
+IN w:\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn\a
+  canon=\\?\UNC\localhost\c$\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn\a
+  first_component: VerbatimUNC("localhost", "c$") as_os_str="\\\\?\\UNC\\localhost\\c$"
+  first4="\\\\?\\UNC\\localhost\\c$" | "\\" | "Users" | "yor42"
+  serial=E47E6FAC file_id=00000000000000000056000000192e2d(idvol=F8E47EAFE47E6FAC)
+=== row 3 via mapped letter vs UNC same share
+IN \\localhost\c$\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn\a
+  canon=\\?\UNC\localhost\c$\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn\a
+  first_component: VerbatimUNC("localhost", "c$") as_os_str="\\\\?\\UNC\\localhost\\c$"
+  first4="\\\\?\\UNC\\localhost\\c$" | "\\" | "Users" | "yor42"
+  serial=E47E6FAC file_id=00000000000000000056000000192e2d(idvol=F8E47EAFE47E6FAC)
+=== row 4 proxies: volume GUID path, junction
+IN \\?\Volume{69cfb3aa-c3f1-4948-af5b-e8222fa34b0c}\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn\a
+  canon=\\?\C:\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn\a
+  first_component: VerbatimDisk(67) as_os_str="\\\\?\\C:"
+  first4="\\\\?\\C:" | "\\" | "Users" | "yor42"
+  drive_type(C)=3
+  serial=E47E6FAC file_id=00000000000000000056000000192e2d(idvol=F8E47EAFE47E6FAC)
+
+=== wsl dists
+Ubuntu
+
+docker-desktop
+
+
+=== row5 (root of distro only, no listing)
+IN \\wsl.localhost\Ubuntu
+  canon=\\?\UNC\wsl.localhost\Ubuntu
+  first_component: VerbatimUNC("wsl.localhost", "Ubuntu") as_os_str="\\\\?\\UNC\\wsl.localhost\\Ubuntu"
+  first4="\\\\?\\UNC\\wsl.localhost\\Ubuntu"
+  serial=00000000 file_id=ERR
+IN \\wsl.localhost\Ubuntu\tmp
+  canon=\\?\UNC\wsl.localhost\Ubuntu\tmp
+  first_component: VerbatimUNC("wsl.localhost", "Ubuntu") as_os_str="\\\\?\\UNC\\wsl.localhost\\Ubuntu"
+  first4="\\\\?\\UNC\\wsl.localhost\\Ubuntu" | "\\" | "tmp"
+  serial=00000000 file_id=ERR
+IN \\wsl$\Ubuntu
+  canon=\\?\UNC\wsl$\Ubuntu
+  first_component: VerbatimUNC("wsl$", "Ubuntu") as_os_str="\\\\?\\UNC\\wsl$\\Ubuntu"
+  first4="\\\\?\\UNC\\wsl$\\Ubuntu"
+  serial=00000000 file_id=ERR
+IN \\wsl$\Ubuntu\tmp
+  canon=\\?\UNC\wsl$\Ubuntu\tmp
+  first_component: VerbatimUNC("wsl$", "Ubuntu") as_os_str="\\\\?\\UNC\\wsl$\\Ubuntu"
+  first4="\\\\?\\UNC\\wsl$\\Ubuntu" | "\\" | "tmp"
+  serial=00000000 file_id=ERR
+=== row4 proxy: junction
+Junction created for C:\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\junc <<===>> C:\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn\a
+IN C:\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\junc
+  canon=\\?\C:\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn\a
+  first_component: VerbatimDisk(67) as_os_str="\\\\?\\C:"
+  first4="\\\\?\\C:" | "\\" | "Users" | "yor42"
+  drive_type(C)=3
+  serial=E47E6FAC file_id=00000000000000000056000000192e2d(idvol=F8E47EAFE47E6FAC)
+IN C:\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn\a
+  canon=\\?\C:\Users\yor42\AppData\Local\Temp\risu-b715\w2pre\syn\a
+  first_component: VerbatimDisk(67) as_os_str="\\\\?\\C:"
+  first4="\\\\?\\C:" | "\\" | "Users" | "yor42"
+  drive_type(C)=3
+  serial=E47E6FAC file_id=00000000000000000056000000192e2d(idvol=F8E47EAFE47E6FAC)
+junction removed: True
+src intact: True
+=== CLEANUP
+W: was deleted successfully.
+
+--- verify
+subst list: []
+
+Disconnected Y:        \\home\YOR                Microsoft Windows Network
+Disconnected Z:        \\home\share              Microsoft Windows Network
+C
+D
+E
+F
+Temp
+Y
+Z
+wsl running:
+�� �x� 0���� �ŵ�Ȳ�.
+
+
+
+
