@@ -124,7 +124,7 @@ export type ToolLoopGrantEntry = {
     readonly grant: string
     readonly handle: string
     readonly rights: readonly FolderRight[]
-    /** The consented canonical root of the granted folder, for identity checks; held in memory only. */
+    /** The `folderRootKey` of the granted canon (64 lower hex); the binding and the write lock compare it. Held in memory only. */
     readonly rootKey: string
     readonly sub: GrantSubject
     readonly duration: FolderGrantDuration

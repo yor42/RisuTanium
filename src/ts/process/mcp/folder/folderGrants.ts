@@ -266,6 +266,15 @@ function refusalOf(subject: GrantSubject): FolderResult<never> | null {
     return null
 }
 
+/**
+ * Whether a handle already minted for `subject` may still be used: the same rule `gatedCall` applies to minting, so false while
+ * a restore or import clear holds the seal and for an assistant that accepts no work (deleting, or gone). A `utility-task` is
+ * bound by the seal only. Synchronous and never awaits: callers check it right before each native call or card they guard.
+ */
+export function folderGrantSubjectHolds(subject: GrantSubject): boolean {
+    return refusalOf(subject) === null
+}
+
 /** The one path of a call that mints or widens authority: platform, seal and assistant, then the page reset, then the seal and assistant again. */
 async function gatedCall<T>(subject: GrantSubject, send: () => Promise<FolderResult<T>>): Promise<FolderResult<T>> {
     if (!grantsAvailable()) {

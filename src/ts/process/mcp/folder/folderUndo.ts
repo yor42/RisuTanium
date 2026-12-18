@@ -2,7 +2,7 @@ import { sha256Hex } from '../../../assetHash'
 import { getPageStorageMode } from '../../../storage/pageStorageMode'
 import { isDesktopTransport } from '../../../storage/tauriByteTransport'
 import type { ByteStore } from '../../../storage/store/contract'
-import { createFolderBackend, mintWriteTemp, mintWriteToken, type FolderBackend, type FolderCode } from './folderBackend'
+import { createFolderBackend, mintWriteTemp, mintWriteToken, type FolderAddress, type FolderBackend, type FolderCode } from './folderBackend'
 import {
     blobKeyOf, classifyFolderUndo, decodeIndex, encodeIndex, FOLDER_UNDO_BLOB_MAX, FOLDER_UNDO_BLOB_PREFIX, FOLDER_UNDO_CAPS,
     FOLDER_UNDO_INDEX_KEY, liveEffects, newEntryId, planFolderUndo, replyScope, selectCaps, selectSweep, selectTrim, stepScope, type UndoEffect,
@@ -337,8 +337,8 @@ export function folderJournalStatus(): Promise<FolderJournalStatus> {
 
 type Seen = { kind: 'file', hash: string, size: number, mode: number | null } | { kind: 'absent' } | { kind: 'code', code: FolderCode }
 
-async function seeHash(backend: FolderBackend, canon: string, rel: string): Promise<Seen> {
-    const result = await backend.hash(canon, rel)
+async function seeHash(backend: FolderBackend, at: string | FolderAddress, rel: string): Promise<Seen> {
+    const result = await backend.hash(at, rel)
     if (result.ok === true) {
         return { kind: 'file', hash: result.hash, size: result.size, mode: result.mode }
     }
@@ -551,6 +551,61 @@ async function journaledWriteHeld(input: JournaledWriteInput, rootKey: string): 
         await removeLink(entry.id)
     }
     return { ok: false, kind: 'code', code: result.code }
+}
+
+export type FolderGrantWriteInput = {
+    handle: string
+    rootKey: string
+    op: FolderJournalOp
+    signal: AbortSignal
+    /** The grant's synchronous barrier (`folderGrantSubjectHolds` of its subject). */
+    holds: () => boolean
+}
+
+/**
+ * A grant's folder write: the same hash check and backend call as `journaledWrite`, addressed by the grant's handle, with no
+ * journal, index, blob or pending entry. `holds` is checked on entering the lock and again right before the native call with
+ * no await in between, so a write never follows a barrier that stopped holding. A barrier that fails answers `grant-expired`,
+ * as the native revoke would. Takes the root lock itself.
+ */
+export async function folderGrantWrite(input: FolderGrantWriteInput): Promise<JournaledWriteResult> {
+    const { handle, op, signal, holds } = input
+    return await withFolderLock(input.rootKey, async (): Promise<JournaledWriteResult> => {
+        const expired: JournaledWriteResult = { ok: false, kind: 'code', code: 'grant-expired' }
+        if (!holds()) {
+            return expired
+        }
+        const backend = createFolderBackend()
+        const at = { handle }
+        const source = opSource(op)
+        const seen = await seeHash(backend, at, source.rel)
+        if (seen.kind === 'code') {
+            return { ok: false, kind: 'code', code: seen.code }
+        }
+        if (seenState(seen) !== source.preHash) {
+            return { ok: false, kind: 'code', code: 'changed' }
+        }
+        if (signal.aborted) {
+            return { ok: false, kind: 'stopped' }
+        }
+        if (!holds()) {
+            return expired
+        }
+        const result = op.op === 'create'
+            ? await backend.write(at, op.rel, op.bytes, 'absent', mintWriteTemp())
+            : op.op === 'replace'
+                ? await backend.write(at, op.rel, op.bytes, op.preHash, mintWriteTemp())
+                : op.op === 'delete'
+                    ? await backend.delete(at, op.rel, op.preHash, mintWriteToken())
+                    : await backend.move(at, op.rel, op.to, op.preHash, mintWriteToken())
+        if (result.ok === true) {
+            return { ok: true, entryId: null, settled: true }
+        }
+        if ('unknown' in result) {
+            return { ok: false, kind: 'unknown', entryId: null }
+        }
+        return { ok: false, kind: 'code', code: result.code }
+    })
 }
 
 // ---- listing ----

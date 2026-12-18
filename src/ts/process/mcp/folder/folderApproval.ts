@@ -1,10 +1,14 @@
 import type { RPCToolCallContent } from '../mcplib'
 import {
-    denyListedToolContent, FOLDER_NO_EXACT_FILE_TEXT, folderMissingToolContent, refusedToolContent, type StepTag, type ToolLoopState,
+    denyListedToolContent, FOLDER_NO_EXACT_FILE_TEXT, folderMissingToolContent, refusedToolContent, type StepTag, type ToolLoopFolder, type ToolLoopGrantEntry,
+    type ToolLoopGrants, type ToolLoopState,
 } from '../../request/toolLoop'
 import { normalizeWorkspacePath } from '../../utility/workspace/paths'
 import type { ToolApprovalFolderCard } from '../../../alert'
-import type { FolderCode } from './folderBackend'
+import type { FolderAddress, FolderCode } from './folderBackend'
+import type { FolderGrantDuration, GrantSubject } from './folderGrants'
+import type { FolderRight } from './folderRights'
+import type { FolderGrantAudit } from '../toolAudit'
 
 /**
  * The approval of a folder write (#1269, T6-4): the arguments snapshot the gate judged, the bytes the card showed, and the
@@ -65,6 +69,9 @@ export type FolderBinding = {
     readonly op: 'create' | 'replace' | 'delete' | 'move'
     readonly rels: readonly string[]
     readonly rootKey: string
+    /** The alias and handle of the granted folder the write was approved for; both null on a workspace folder's binding, both set on a grant's. */
+    readonly alias: string | null
+    readonly handle: string | null
     readonly argsJson: string
     /** `absent` for a create, otherwise the sha256 of `preImage` or, with no `preImage`, of the file as the preview hashed it. */
     readonly preHash: string
@@ -94,6 +101,130 @@ export function takeFolderAuthority(args: unknown): FolderBinding | null {
     approvals.delete(args)
     return binding ?? null
 }
+
+// ---- the folder a call acts on ----
+
+/** The key of the alias argument a call names its granted folder by. */
+export const FOLDER_GRANT_ARG = 'folder'
+
+/** The one folder a call acts on: the run's workspace folder, or exactly one granted folder of the run. */
+export type FolderTarget = { kind: 'root', folder: ToolLoopFolder } | { kind: 'grant', entry: ToolLoopGrantEntry }
+
+/**
+ * The subject every entry of the run shares. Null when there are no entries or two entries differ: a native run has one
+ * subject, so a mixed run can only come from a producer defect and no call acts under it.
+ */
+export function folderRunSubjectOf(grants: ToolLoopGrants): GrantSubject | null {
+    const first = grants.entries[0]
+    if (first === undefined) {
+        return null
+    }
+    return grants.entries.every((entry) => entry.sub.kind === first.sub.kind && entry.sub.id === first.sub.id) ? first.sub : null
+}
+
+/**
+ * The folder a call acts on, or null when it acts on none and is refused. A run holds a workspace folder or grants, never both
+ * (grants set means `grants != null`, whatever its entries hold): both is null, so a workspace input never takes grants. With
+ * grants the call must name exactly one entry's alias, exactly (case-sensitive, untrimmed), in a run whose entries share one
+ * subject. A workspace folder ignores any alias key. Synchronous, never throws.
+ */
+export function folderTargetOf(toolLoop: ToolLoopState | undefined, args: unknown): FolderTarget | null {
+    if (toolLoop === undefined) {
+        return null
+    }
+    const folder = toolLoop.folder
+    const grants = toolLoop.grants
+    if (folder && grants != null) {
+        return null
+    }
+    if (folder) {
+        return { kind: 'root', folder }
+    }
+    if (grants == null || folderRunSubjectOf(grants) === null) {
+        return null
+    }
+    const alias = folderArgString(args, FOLDER_GRANT_ARG)
+    if (alias === undefined) {
+        return null
+    }
+    const matches = grants.entries.filter((entry) => entry.alias === alias)
+    return matches.length === 1 ? { kind: 'grant', entry: matches[0] } : null
+}
+
+/**
+ * What the approval log is told of a folder decision. Undefined for a run with no grants, so a workspace folder is logged as
+ * it always was. In a grant run every audited decision is a grant entry: the resolved entry's fields, or, when the alias did not resolve
+ * (or the run is mixed), the run's one subject (null when it has none) and no grant, rights or duration. Never the alias.
+ */
+export function folderGrantAuditOf(toolLoop: ToolLoopState | undefined, target: FolderTarget | null): FolderGrantAudit | undefined {
+    const grants = toolLoop?.grants
+    if (grants == null) {
+        return undefined
+    }
+    if (target !== null && target.kind === 'grant') {
+        const { entry } = target
+        return { subject: entry.sub, grant: entry.grant, rights: entry.rights, duration: entry.duration }
+    }
+    return { subject: folderRunSubjectOf(grants), grant: null, rights: null, duration: null }
+}
+
+/** What every native call of this target is addressed by: the canonical root of a workspace folder, the handle of a grant. */
+export function folderAddressOf(target: FolderTarget): string | FolderAddress {
+    return target.kind === 'root' ? target.folder.canon : { handle: target.entry.handle }
+}
+
+/** The key a changed-file refusal of `rel` is counted on: the path itself for a workspace folder, the alias and path for a grant. */
+export function folderChangedKey(target: FolderTarget, rel: string): string {
+    return target.kind === 'root' ? rel : JSON.stringify([target.entry.alias, rel])
+}
+
+/**
+ * Whether a grant's rights allow the tool at all, judged before any native call; mirrors what the native side needs for each
+ * command plus the reads the preview makes. A name outside the folder tools is never allowed.
+ */
+export function folderToolRightsAllow(name: string, rights: readonly FolderRight[]): boolean {
+    const has = (right: FolderRight): boolean => rights.includes(right)
+    switch (name) {
+        case 'folder_list':
+            return has('discover')
+        case 'folder_read':
+            return has('read')
+        case 'folder_search':
+            return has('discover') && has('read')
+        case 'folder_write':
+            return has('read') && (has('create') || has('modify'))
+        case 'folder_edit':
+            return has('read') && has('modify')
+        case 'folder_move':
+            return has('read') && has('move')
+        case 'folder_delete':
+            return has('read') && has('delete')
+        default:
+            return false
+    }
+}
+
+/** The right a write of this op needs. */
+export function folderWriteRightOf(op: FolderBinding['op']): FolderRight {
+    switch (op) {
+        case 'create':
+            return 'create'
+        case 'replace':
+            return 'modify'
+        case 'move':
+            return 'move'
+        default:
+            return 'delete'
+    }
+}
+
+/** The undo mode of a grant's change: a Once change is never journaled and can never be undone; any other follows `journalMode`. */
+export function folderGrantUndoMode(duration: FolderGrantDuration, journalMode: FolderUndoMode): FolderUndoMode {
+    return duration === 'once' ? 'off' : journalMode
+}
+
+/** The journal mode of every grant change for now: the journal index cannot hold grant-owned entries until its next version, so none is journaled. */
+export const FOLDER_GRANT_JOURNAL_MODE: FolderUndoMode = 'off'
 
 /**
  * The most refusals for a changed file one path gets in one reply (G12, #1916). Both the preview that saw the file change
