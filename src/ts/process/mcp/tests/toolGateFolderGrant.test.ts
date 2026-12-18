@@ -60,7 +60,7 @@ const A = 'a'.repeat(32)
 const B = 'b'.repeat(32)
 const ROOT_KEY = 'k'.repeat(64)
 const ALL: FolderRight[] = ['discover', 'read', 'create', 'modify', 'move', 'delete']
-/** Takes the grant seal and returns an idempotent release; fterEach releases it so a failing row cannot leak the seal. */
+/** Takes the grant seal and returns an idempotent release; afterEach releases it so a failing row cannot leak the seal. */
 function takeSeal(): () => void {
     const release = sealFolderGrants()
     const once = () => {
