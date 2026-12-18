@@ -1,0 +1,73 @@
+use std::ffi::c_void;
+use std::fs::{self, OpenOptions};
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
+use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::io::AsRawHandle;
+use std::path::{Component, Path};
+
+#[repr(C)] struct FileIdInfo { serial: u64, id: [u8; 16] }
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetDriveTypeW(r: *const u16) -> u32;
+    fn GetVolumeInformationByHandleW(h: *mut c_void, a: *mut u16, b: u32, serial: *mut u32, c: *mut u32, d: *mut u32, e: *mut u16, f: u32) -> i32;
+    fn GetFileInformationByHandleEx(h: *mut c_void, class: i32, info: *mut c_void, size: u32) -> i32;
+    fn FindFirstVolumeW(buf: *mut u16, len: u32) -> *mut c_void;
+    fn FindNextVolumeW(h: *mut c_void, buf: *mut u16, len: u32) -> i32;
+    fn FindVolumeClose(h: *mut c_void) -> i32;
+    fn GetVolumePathNamesForVolumeNameW(vol: *const u16, names: *mut u16, len: u32, ret: *mut u32) -> i32;
+}
+fn wide(s: &str) -> Vec<u16> { std::ffi::OsStr::new(s).encode_wide().chain(Some(0)).collect() }
+fn ident(p: &Path) -> String {
+    let f = match OpenOptions::new().read(true).custom_flags(0x0200_0000).open(p) { Ok(f) => f, Err(e) => return format!("open-err {e}") };
+    let h = f.as_raw_handle() as *mut c_void;
+    let mut s: u32 = 0;
+    let ok = unsafe { GetVolumeInformationByHandleW(h, std::ptr::null_mut(), 0, &mut s, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), 0) };
+    let mut i = FileIdInfo { serial: 0, id: [0; 16] };
+    let ok2 = unsafe { GetFileInformationByHandleEx(h, 18, (&raw mut i).cast(), 24) };
+    format!("serial={} file_id={}", if ok != 0 { format!("{:08X}", s) } else { "ERR".into() },
+        if ok2 != 0 { format!("{:032x}(idvol={:016X})", u128::from_le_bytes(i.id), i.serial) } else { "ERR".into() })
+}
+fn main() {
+    let a: Vec<String> = std::env::args().skip(1).collect();
+    if a.first().map(|s| s.as_str()) == Some("volumes") {
+        let mut buf = [0u16; 260];
+        let h = unsafe { FindFirstVolumeW(buf.as_mut_ptr(), 260) };
+        loop {
+            let n = buf.iter().position(|&c| c == 0).unwrap();
+            let name = String::from_utf16_lossy(&buf[..n]);
+            let mut names = vec![0u16; 4096]; let mut r = 0u32;
+            unsafe { GetVolumePathNamesForVolumeNameW(wide(&name).as_ptr(), names.as_mut_ptr(), 4096, &mut r) };
+            let list: Vec<String> = names.split(|&c| c == 0).filter(|s| !s.is_empty()).map(|s| String::from_utf16_lossy(s)).collect();
+            println!("{name} mounts={list:?} {}", ident(Path::new(&name)));
+            if unsafe { FindNextVolumeW(h, buf.as_mut_ptr(), 260) } == 0 { break; }
+        }
+        unsafe { FindVolumeClose(h) };
+        return;
+    }
+    if a.first().map(|s| s.as_str()) == Some("dt") {
+        for l in a[1..].iter() { let r = format!("{}:\\", l); println!("{l}: drive_type={}", unsafe { GetDriveTypeW(wide(&r).as_ptr()) }); }
+        return;
+    }
+    for p in a {
+        print!("IN {p}\n  ");
+        match fs::canonicalize(&p) {
+            Err(e) => println!("canon-err {e}"),
+            Ok(c) => {
+                let first = c.components().next();
+                let pre = match first { Some(Component::Prefix(pc)) => format!("{:?} as_os_str={:?}", pc.kind(), pc.as_os_str()), o => format!("{o:?}") };
+                println!("canon={}", c.display());
+                println!("  first_component: {pre}");
+                let cs: Vec<String> = c.components().take(4).map(|x| format!("{:?}", x.as_os_str())).collect();
+                println!("  first4={}", cs.join(" | "));
+                if let Some(Component::Prefix(pc)) = c.components().next() {
+                    let s = pc.as_os_str().to_string_lossy().to_string();
+                    if s.len() >= 6 && s.as_bytes()[4].is_ascii_alphabetic() && s.as_bytes()[5] == b':' {
+                        let r = format!("{}:\\", &s[4..5]); println!("  drive_type({})={}", &s[4..5], unsafe { GetDriveTypeW(wide(&r).as_ptr()) });
+                    }
+                }
+                println!("  {}", ident(&c));
+            }
+        }
+    }
+    let _ = std::ffi::OsString::from_wide(&[]);
+}
