@@ -24,6 +24,10 @@ import { fillLang } from 'src/lang/fill'
 import { newToolLoop, TOOL_LOOP_MAX_CONSECUTIVE_ERRORS, type ToolLoopFolder, type ToolLoopState, type ToolStep } from '../request/toolLoop'
 import { assembleCompactionPrompt, assembleUtilityPrompt, type LabelledTurn, type UtilityPromptTurn } from './utilityPrompt'
 import { abortConversationRuns, abortUtilityRun, startUtilityRun, utilityRunLive, type UtilityRun } from './utilityRuns.svelte'
+import { createRunKeepAlive, type RunKeepAlive } from './runKeepAlive'
+import { cancelReplyNotification, notifyReply } from '../../android/replyNotifications.svelte'
+import { holdHiddenReplySave } from '../hiddenReplySaveGuard'
+import { beginInFlight } from '../inFlightWork'
 import { readUtilityLimits, type UtilityLimits } from './conversations/conversationLimits'
 import {
     checkUserTurn, readAssistantBinding, readCompaction, readLastPrompt, readOnlyReason, RUNNABLE_MODES, TURN_STATES, type Compaction, type Conversation, type ReadOnlyReason, type Step, type Turn,
@@ -1041,7 +1045,7 @@ function openAsConversation(limits: UtilityLimits, mode: UtilityMode, preset: Pr
  * pair is removed and the resend appended, so the pair is not counted and the resend is. A plain send measures the
  * conversation as it is. Either way the conversation is full at or above the limit, and a send may overshoot by one exchange.
  */
-async function prepareSend(presetId: string, text: string, again: { userTurnId: string, assistantTurnId: string } | null): Promise<Prepared> {
+async function prepareSend(presetId: string, text: string, again: { userTurnId: string, assistantTurnId: string } | null, keepAlive: RunKeepAlive): Promise<Prepared> {
     const db = DBState.db
     const limits = readUtilityLimits(db)
     const conversationId = utilityConversation.conversationId
@@ -1142,7 +1146,7 @@ async function prepareSend(presetId: string, text: string, again: { userTurnId: 
     const used = usedTokens(utilityConversation.usage)
     const limit = capLimit(utilityConversation.cap)
     if (limit !== null && capReached(used, utilityConversation.cap)) {
-        const keepGoing = await activePrompts().confirmCap({ phase: 'pre-send', used, limit })
+        const keepGoing = await whileAsking(keepAlive, () => activePrompts().confirmCap({ phase: 'pre-send', used, limit }))
         if (!keepGoing) {
             return { kind: 'refused', result: refused('cap-stopped', '') }
         }
@@ -1192,7 +1196,7 @@ async function prepareSend(presetId: string, text: string, again: { userTurnId: 
         return go({})
     }
     const oldest = candidates[0]
-    const yes = await activePrompts().confirmDeleteOldest({ reason, title: oldest.record.title, updatedAt: oldest.record.updatedAt, remove })
+    const yes = await whileAsking(keepAlive, () => activePrompts().confirmDeleteOldest({ reason, title: oldest.record.title, updatedAt: oldest.record.updatedAt, remove }))
     if (!yes) {
         // Declined: a new conversation runs unsaved and the question comes again at the next send. A saved conversation
         // cannot run unsaved without its stored copy falling behind, so it is not sent.
@@ -1212,14 +1216,69 @@ export async function sendUtility(presetId: string, text: string): Promise<SendR
     return await runSend(presetId, text, null)
 }
 
+/** The key of the needs-you notice: one per page, since at most one run is live. */
+const NEEDS_YOU_KEY = 'utility:needs-you'
+
+const pageHidden = (): boolean => typeof document !== 'undefined' && document.visibilityState === 'hidden'
+
+/** A run's keep-alive handle wired to the in-flight registry, the page's visibility, the save hold and the reply notifications. */
+function createPageRunKeepAlive(): RunKeepAlive {
+    return createRunKeepAlive({
+        begin: () => beginInFlight('utility'),
+        isHidden: pageHidden,
+        onVisibility: (callback) => {
+            if (typeof document === 'undefined') {
+                return () => { }
+            }
+            document.addEventListener('visibilitychange', callback)
+            return () => document.removeEventListener('visibilitychange', callback)
+        },
+        holdSave: holdHiddenReplySave,
+        notifyNeedsYou: () => notifyReply(NEEDS_YOU_KEY, language.utilityNeedsYouTitle, language.utilityNeedsYouBody, false),
+        cancelNeedsYou: () => cancelReplyNotification(NEEDS_YOU_KEY),
+    })
+}
+
+/** Runs `ask` as a user wait of the run: a hidden page releases the run's keep-alive while it is open. */
+async function whileAsking<T>(keepAlive: RunKeepAlive, ask: () => Promise<T>): Promise<T> {
+    const endWait = keepAlive.wait()
+    try {
+        return await ask()
+    }
+    finally {
+        endWait()
+    }
+}
+
+/** The shown assistant turn of a run, as the keep-alive reads its end from. */
+type ShownTurn = (typeof utilityConversation.turns)[number]
+
 async function runSend(presetId: string, text: string, again: { userTurnId: string, assistantTurnId: string } | null): Promise<SendResult> {
     if (utilityConversation.runId !== null || utilityConversation.preparing) {
         return refused('busy', '')
     }
+    const keepAlive = createPageRunKeepAlive()
+    // Read at the end: `turn` exists only once the run is past its refusals, so the end must not need it.
+    const shown: { turn: ShownTurn | null } = { turn: null }
+    try {
+        return await runSendWith(presetId, text, again, keepAlive, shown)
+    }
+    finally {
+        keepAlive.finish(shown.turn?.state === 'stopped' ? 'stopped' : shown.turn?.state === 'failed' ? 'failed' : undefined)
+    }
+}
+
+async function runSendWith(
+    presetId: string,
+    text: string,
+    again: { userTurnId: string, assistantTurnId: string } | null,
+    keepAlive: RunKeepAlive,
+    shown: { turn: ShownTurn | null },
+): Promise<SendResult> {
     utilityConversation.preparing = true
     let prepared: Prepared
     try {
-        prepared = await prepareSend(presetId, text, again)
+        prepared = await prepareSend(presetId, text, again, keepAlive)
     }
     finally {
         utilityConversation.preparing = false
@@ -1234,6 +1293,9 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
         || (prepared.assistantId !== null && !assistantAcceptsWork(prepared.assistantId))) {
         return refused('stale', '')
     }
+    // Begun here, in the same synchronous stretch as the request's preparation, and only while the page is visible (a
+    // hidden page begins nothing until it is shown); a refusal above never started the service.
+    keepAlive.start()
     const workspaceId = getUtilityWorkspace()
     const db = DBState.db
     // The pin belongs to this run alone: taken here, so it is gone however the run ends.
@@ -1309,6 +1371,7 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
     utilityConversation.turns.push({ role: 'assistant', content: '', state: 'streaming' })
     utilityConversation.turnMeta.push(assistantMeta)
     const turn = utilityConversation.turns[utilityConversation.turns.length - 1]
+    shown.turn = turn
     const runSteps: Step[] = []
 
     // The settled assistant turn is stored once, however the run ends. A conversation deleted meanwhile ignores the write.
@@ -1367,6 +1430,7 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
             // tool set is still fixed before any text is read.
             const skills = workspaceId === null ? [] : runSkillCandidates(workspaceId)
             const toolLoop: ToolLoopState = newToolLoop(run.signal)
+            toolLoop.onUserWait = keepAlive.wait
             allowanceState = toolLoop
             heldRun = { runId: run.id, state: toolLoop }
             toolLoop.conversation = { key: `${mode}:${conversationId}`, mode }
@@ -1438,7 +1502,7 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
                 if (limit === null || !capReached(used, utilityConversation.cap)) {
                     return 'go'
                 }
-                const keepGoing = await activePrompts().confirmCap({ phase: 'in-run', used, limit, signal: run.signal })
+                const keepGoing = await whileAsking(keepAlive, () => activePrompts().confirmCap({ phase: 'in-run', used, limit, signal: run.signal }))
                 if (!keepGoing || run.signal.aborted || utilityConversation.conversationId !== conversationId) {
                     abortUtilityRun(run.id)
                     return 'stop'
@@ -1680,7 +1744,14 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
         return { status: 'sent', saved: persisted, notice }
     }
     finally {
-        persistSettled()
+        try {
+            persistSettled()
+        }
+        finally {
+            // After the settled write and before the run's token ends: a hidden page then holds the save before the
+            // service could let go.
+            keepAlive.settled()
+        }
     }
 }
 
@@ -1836,6 +1907,10 @@ export async function compactUtilityNow(presetId: string): Promise<'stored' | 'f
     utilityConversation.compactionNote = null
     utilityConversation.promptTooLong = false
     utilityConversation.compacting = true
+    // Begun in the same synchronous stretch as the run, before the first wait, while the page is still visible.
+    const keepAlive = createPageRunKeepAlive()
+    keepAlive.start()
+    let ended: 'stored' | 'failed' | 'aborted' | 'refused' | null = null
     try {
         // Plugin body interceptors never see a summary of a conversation that has a workspace or is Hybrid (MC-3378, MC-7886).
         if (suppressesInterceptors(mode, workspaceId)) {
@@ -1844,12 +1919,21 @@ export async function compactUtilityNow(presetId: string): Promise<'stored' | 'f
         const current = sendingCompaction()
         const turns = utilityConversation.turns.slice(target.coveredFrom, target.coveredTo + 1).map(labelledTurn).filter(carriesSummaryText)
         const outcome = await runCompaction(run, conversationId, mode, preset, limits, target, { previousSummary: current === null ? null : current.summary, turns })
+        ended = outcome.status
         if (utilityConversation.conversationId === conversationId) {
             utilityConversation.compactionNote = outcome.status === 'stored' ? 'compacted' : outcome.status === 'failed' ? 'failed' : null
         }
         return outcome.status
     }
     finally {
+        try {
+            keepAlive.settled()
+        }
+        finally {
+            // A failed summary records no outcome: the closing card's failure copy speaks of a reply, and the
+            // conversation's turns are untouched; the screen shows the compaction note instead.
+            keepAlive.finish(ended === 'aborted' ? 'stopped' : undefined)
+        }
         if (utilityConversation.conversationId === conversationId) {
             utilityConversation.compacting = false
         }

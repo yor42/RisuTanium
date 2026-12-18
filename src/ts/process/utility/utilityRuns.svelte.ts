@@ -61,6 +61,18 @@ export function abortConversationRuns(conversationId: string): number {
     return aborted
 }
 
+/** Aborts every live run; returns how many were aborted. The notification Stop calls it: at most one run is live at a time. */
+export function abortAllUtilityRuns(): number {
+    let aborted = 0
+    for (const live of liveRuns.values()) {
+        if (!live.controller.signal.aborted) {
+            live.controller.abort()
+            aborted += 1
+        }
+    }
+    return aborted
+}
+
 /** Whether `conversationId` has a run that has not ended or been aborted. */
 export function utilityRunLive(conversationId: string): boolean {
     for (const live of liveRuns.values()) {

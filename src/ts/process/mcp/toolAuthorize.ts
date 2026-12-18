@@ -674,7 +674,21 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
             ...(offerRun && (cap === 'workspace-write' || cap === 'workspace-delete') ? { offerRun: true, runClass: cap } : {}),
         }
     }
-    const decision = await askToolApproval(request, { signal })
+    // The run owner hears of the wait and never changes it: a hook that throws, at its start or its end, leaves the decision as is.
+    let endWait: (() => void) | undefined
+    try {
+        endWait = info.toolLoop?.onUserWait?.()
+    } catch {
+        endWait = undefined
+    }
+    let decision: Awaited<ReturnType<typeof askToolApproval>>
+    try {
+        decision = await askToolApproval(request, { signal })
+    } finally {
+        try {
+            endWait?.()
+        } catch { /* the owner's hook never changes the decision */ }
+    }
     if(stopped()) {
         return stoppedBefore(name, cap)
     }

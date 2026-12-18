@@ -102,6 +102,8 @@ export interface KeepAliveStateLabels {
     repliesFailed: string
     /** The closing title when two or more replies were stopped and none failed; `{count}` is how many. */
     repliesStopped: string
+    /** The title while a Utility or Hybrid run works and no chat does; falls back to the plain working title. */
+    assistantWorking?: string
     /** The live count line, with a `{count}` placeholder; without it no count is shown. */
     characters?: string
 }
@@ -196,6 +198,8 @@ export interface KeepAliveDeps {
     labels: () => KeepAliveLabels
     /** Aborts the reply being generated and the speech being played. */
     stopWork: () => void
+    /** Aborts the Utility or Hybrid run; called only when a `utility` token is live at the Stop tap. */
+    stopUtilityWork?: () => void
     lingerMs?: number
     v2?: KeepAliveV2Deps
 }
@@ -246,12 +250,20 @@ function sameTarget(left: InFlightTarget, right: InFlightTarget): boolean {
     return left.chaId === right.chaId && left.chatId === right.chatId
 }
 
-/** The state the highest-priority kind in flight gives: chat, then speech, image, translation, other work. */
+/** True while a chat reply is in flight: only then does a notice name a chat record. */
+function chatLive(kinds: InFlightKind[]): boolean {
+    return kinds.includes('chat')
+}
+
+/** The state the highest-priority kind in flight gives: chat and Utility runs, then speech, image, translation, other work. */
 function stateOf(kinds: InFlightKind[]): KeepAliveState {
     if (onlySavePending(kinds)) {
         return 'savePending'
     }
     if (kinds.includes('chat')) {
+        return 'generating'
+    }
+    if (kinds.includes('utility')) {
         return 'generating'
     }
     if (kinds.includes('tts')) {
@@ -276,7 +288,7 @@ function noticeFor(kinds: InFlightKind[], labels: KeepAliveLabels): Notice {
         return { title: labels.savePending, stopLabel: '' }
     }
     const chat = kinds.includes('chat')
-    const stoppable = chat || kinds.includes('tts')
+    const stoppable = chat || kinds.includes('utility') || kinds.includes('tts')
     return {
         title: chat ? labels.generating : labels.working,
         stopLabel: stoppable ? labels.stop : '',
@@ -423,7 +435,7 @@ export function createKeepAliveConsumer(deps: KeepAliveDeps): KeepAliveConsumer 
 
     /** True while two or more chats write: the card then counts them and names none. */
     const isCountCard = (kinds: InFlightKind[], v2Deps: KeepAliveV2Deps): boolean =>
-        stateOf(kinds) === 'generating' && (v2Deps.chatCount?.() ?? 1) >= 2
+        stateOf(kinds) === 'generating' && chatLive(kinds) && (v2Deps.chatCount?.() ?? 1) >= 2
 
     /** The speaker the notice for the work in flight names right now, without deciding anything new. */
     const liveSpeakerKey = (kinds: InFlightKind[]): string | null => {
@@ -431,7 +443,7 @@ export function createKeepAliveConsumer(deps: KeepAliveDeps): KeepAliveConsumer 
         if (v2 !== null && isCountCard(kinds, v2)) {
             return null
         }
-        const record = state === 'generating' ? lastChat : state === 'speaking' ? speechSubject?.record ?? null : null
+        const record = state === 'generating' ? (chatLive(kinds) ? lastChat : null) : state === 'speaking' ? speechSubject?.record ?? null : null
         return record?.identity?.key ?? null
     }
 
@@ -449,7 +461,7 @@ export function createKeepAliveConsumer(deps: KeepAliveDeps): KeepAliveConsumer 
     const startedAtOf = (state: KeepAliveState, v2Deps: KeepAliveV2Deps): number | null => {
         switch (state) {
             case 'generating':
-                return v2Deps.since('chat')
+                return v2Deps.since('chat') ?? v2Deps.since('utility')
             case 'speaking':
                 return v2Deps.since('tts')
             case 'image':
@@ -488,13 +500,14 @@ export function createKeepAliveConsumer(deps: KeepAliveDeps): KeepAliveConsumer 
         if (countCard) {
             record = null
         } else if (state === 'generating') {
-            record = lastChat
+            // A Utility-only run names no chat: lastChat outlives its chat and would leak onto the card.
+            record = chatLive(kinds) ? lastChat : null
         } else if (state === 'speaking') {
             speechSubject ??= { record: endedChatInWindow() }
             record = speechSubject.record
         }
         const title = countCard ? fillLang(stateLabels.repliesWriting, { count: numberFormat.format(v2Deps.chatCount?.() ?? 0) }) : {
-            generating: labels.generating,
+            generating: chatLive(kinds) ? labels.generating : (stateLabels.assistantWorking ?? labels.working),
             speaking: stateLabels.speaking,
             image: stateLabels.image,
             translating: stateLabels.translating,
@@ -508,7 +521,7 @@ export function createKeepAliveConsumer(deps: KeepAliveDeps): KeepAliveConsumer 
             v: 2,
             state,
             title,
-            text: state === 'generating' ? countText(record, v2Deps) : '',
+            text: state === 'generating' && chatLive(kinds) ? countText(record, v2Deps) : '',
             startedAt: startedAtOf(state, v2Deps),
             stopLabel: state === 'generating' || state === 'speaking' ? labels.stop : '',
             publicTitle: title,
@@ -593,7 +606,7 @@ export function createKeepAliveConsumer(deps: KeepAliveDeps): KeepAliveConsumer 
             callHost(host, 'updateState', json)
         }
         // The count is refreshed once a second, and only while a reply is being generated.
-        if (v2Deps.characters !== undefined && payload.state === 'generating') {
+        if (v2Deps.characters !== undefined && payload.state === 'generating' && chatLive(kinds)) {
             countTimer ??= setInterval(onCountTick, COUNT_INTERVAL_MS)
         } else {
             stopCounting()
@@ -605,7 +618,7 @@ export function createKeepAliveConsumer(deps: KeepAliveDeps): KeepAliveConsumer 
             return
         }
         const kinds = deps.kinds()
-        if (stateOf(kinds) !== 'generating') {
+        if (stateOf(kinds) !== 'generating' || !chatLive(kinds)) {
             stopCounting()
             return
         }
@@ -695,7 +708,7 @@ export function createKeepAliveConsumer(deps: KeepAliveDeps): KeepAliveConsumer 
             return
         }
         const kinds = deps.kinds()
-        if (stateOf(kinds) !== 'generating' || isCountCard(kinds, v2) || Date.now() - lastNoticeAt < COUNT_INTERVAL_MS) {
+        if (stateOf(kinds) !== 'generating' || !chatLive(kinds) || isCountCard(kinds, v2) || Date.now() - lastNoticeAt < COUNT_INTERVAL_MS) {
             return
         }
         sync(true)
@@ -704,8 +717,15 @@ export function createKeepAliveConsumer(deps: KeepAliveDeps): KeepAliveConsumer 
 
     const stopHook = (): void => {
         const kinds = deps.kinds()
-        if (kinds.includes('chat') || kinds.includes('tts')) {
+        const chatOrSpeech = kinds.includes('chat') || kinds.includes('tts')
+        const utility = kinds.includes('utility')
+        if (chatOrSpeech) {
             deps.stopWork()
+        }
+        if (utility) {
+            deps.stopUtilityWork?.()
+        }
+        if (chatOrSpeech || utility) {
             return
         }
         if (onlySavePending(kinds)) {
@@ -816,6 +836,7 @@ export function startKeepAliveService(): KeepAliveConsumer | null {
                 repliesWriting: language.keepAliveRepliesWriting,
                 repliesFailed: language.keepAliveRepliesFailed,
                 repliesStopped: language.keepAliveRepliesStopped,
+                assistantWorking: language.keepAliveAssistantWorking,
                 characters: language.keepAliveCharacters,
             }),
             takeRunOutcome,
@@ -843,6 +864,14 @@ export function startKeepAliveService(): KeepAliveConsumer | null {
                 tts.stopTTS()
             }).catch((error) => {
                 console.error('keep-alive stop failed', error)
+            })
+        },
+        // Its own import chain: a failure to load the composer or speech code must not keep a Utility run from stopping.
+        stopUtilityWork: () => {
+            void import('../process/utility/utilityRuns.svelte').then((runs) => {
+                runs.abortAllUtilityRuns()
+            }).catch((error) => {
+                console.error('keep-alive utility stop failed', error)
             })
         },
     })
