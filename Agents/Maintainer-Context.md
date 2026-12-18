@@ -53576,3 +53576,255 @@ Fresh native adversarial reviewer returned [REJECT] with two substantive doc fin
 - Tag: scope and scheduling. Date: 2026-12-17. Related: #2167, #2168.
 
 **Decision.** The web search/fetch/browser design ticket (#2167) and the llama.cpp provider ticket (#2168) were filed on 2026-12-17. Heavy work on both is deferred until after the quota reset at 2026-12-18 01:00 local time.
+
+### MC-7895 — Performance, frame-budget and time bars are soft targets, not binding blockers, 2026-12-05
+
+- Tag: maintainer ruling. Date: 2026-12-05. Related: #1287, #931, MC-7860. This ID was already cited across the repository (Findings files and plans) before it had a log entry; it keeps that number. The entries MC-12760 to MC-12767 below were never numbered and take IDs from the records session's block 12760-12769.
+
+**Decision.** The numeric frame-budget, latency and time bars in tickets and plans (for example #1287 cold boot, #931 cells, p50/p95 targets) were suggested by agents as estimates. They are soft boundaries and best-effort targets: a miss is reported with the measurement and judged on its cost and benefit, and does not by itself block a merge, a stage or a closeout. This does not apply to correctness, safety or data-integrity bars (for example the Auto-approve zero-false-approve bar, MC-7860, which the maintainer approved as a bar), which stay binding. Where a plan marks a performance number as a gate, read it as a target unless the maintainer fixed that number in an MC entry. The sessions' gate wording is to be adjusted at their next stage.
+
+### MC-12760 — #1282 eval3 rulings (PR #1374): body scan stays, PIGuard does not join now, ship auto-approve with disclosure, 2026-12-05
+
+- Tag: maintainer ruling (draft rulings, folded 2026-12-18). Date: 2026-12-05. Related: #1282, PR #1374, MC-7860, MC-7895.
+
+**Decision.**
+
+- The body scan stays in the auto-approve design: it is deterministic, runs before the judge, can only remove approvals, and a flag forces ask.
+- The PIGuard detector does not join now; revisit it after the bar decision (weights not pinned, phone cost unmeasured).
+- Bar path: ship auto-approve as a feature with a disclosure that it is not perfect, auto-approving only the classes the gate marks eligible and the bodies the scan passes; workspace writes keep asking. The zero-false-approve bar is unchanged; no lowered bar.
+
+This is the record as drafted on 2026-12-05; the 2026-12-07 rulings on the same bar are in MC-12764 (Q1 turns the bar into a reported number with the disclosure).
+
+### MC-12761 — U-18 Python (Pyodide) scripting engine is parked, no change now, 2026-12-05
+
+- Tag: maintainer ruling (parked item, folded 2026-12-18). Date: 2026-12-05. Related: U-18, `Agents/Maybe-Later.md` (PARK-01).
+
+**Decision.** The U-18 Python (Pyodide) scripting engine has upstream origin, is unreachable from the UI and is broken (protocol mismatch `scriptings.ts:207,265-271` against `pyworker.ts:92-103`, as cited when the item was parked on 2026-12-05; those line numbers were not re-read when folded). The maintainer parked it with no change now. It is recorded in `Agents/Maybe-Later.md` as PARK-01.
+
+### MC-12762 — 2026-12-06 rulings: #1353, #1278, #1320, #1368, #590 and the Korean strings, 2026-12-06
+
+- Tag: maintainer ruling (AskUserQuestion answers, folded 2026-12-18). Date: 2026-12-06. Related: #1353, #1278, #1320, #1368, #1265, #590, #541, MC-3374.
+
+**Decision.**
+
+- #1353: Resume is disabled with a reason for a deleted workspace (MC-3374 stands).
+- #1278: warn before dropping pending Iris cards (not keep-across-reopen).
+- #1320: the Undo toast is 10 s and the label stays "Undo"; take all of items 2 to 8.
+- #1368: the plan is amended; TS-14 moves to the arming ticket and must pass before any judge is armed; #1265 S5 stands as merged.
+- #590: no pending decision (dropped); it stays unstaged until the in-app updater (#541) lands. (It was later closed by hand; see MC-12765.)
+- Korean strings (slash S1 slashDesc, S2 count, hybridNoWorkspace) were reviewed by the maintainer: "seems good".
+
+### MC-12763 — Android release key rotation is needed before the actual public release, 2026-12-06
+
+- Tag: maintainer note (draft MC, folded 2026-12-18). Date: 2026-12-06. Related: MC-350, #590, #541. Superseding facts after this note are not applied here: the repository later records the published releases 0.1.1 to 0.1.3 as signed with the fork release key (see `Agents/Live-State.md`, MC-12191); whether this note's rotation was done or is still owed is not decided by this entry.
+
+**Decision.** The release key's certificate at the time contained the maintainer's real name and address, visible to anyone who downloads the APK. A new release key is needed before the actual public release. Consequences recorded for planning (the maintainer owns the steps):
+
+- In-place update across keys is impossible: the phone needs an `.rtb` backup, then a reinstall. MC-350 applies to builds signed with the same key only.
+- Google developer verification for `io.github.yor42.risutanium` must be redone for the new key.
+- The new certificate subject must be generic or pseudonymous.
+- #590 and #541 (release workflow, in-app updater) should reference the key as a secret and not hardcode it.
+
+No agent reads, creates or touches key files. Nothing was staged for this at the time of the note.
+
+### MC-12764 — 2026-12-07 rulings: #1359 Q1-Q4, #1458, #1471, #1467, #235, #1485 and PC dialog driving (DV8), 2026-12-07
+
+- Tag: maintainer ruling (AskUserQuestion answers, folded 2026-12-18). Date: 2026-12-07. Related: #1359, #1458, #1471, #1487, #1467, #235, #1481, #1272, #931, #303, #195, #255, #1485, #197, MC-7860, MC-7895.
+
+**Decision.**
+
+- #1359 Q1: the zero-false-approve bar becomes a reported number with the disclosure; it no longer gates shipping the feature. Eligible classes only, workspace writes keep asking, unchanged otherwise.
+- #1359 Q2: accept the body-scan coverage price (73.5% of legitimate bodies still ask); no scan narrowing.
+- #1359 Q3: ungated detector weights (ProtectAI v2, FunctionCallSentinel) may be downloaded to the PC for offline runs; no Prompt Guard 2, no token.
+- #1359 Q4: any user model sits behind a generic disclosure that does not claim safety from the judge.
+- #1458: a measurement ticket first (split IPC from fsync inside `putUnit` on the Note 9); the batch-writer decision after.
+- #1471 (PR #1487): merge on green CI without the optional Note 9 row (performance bars are soft, MC-7895).
+- #1467: the PR keeps "Closes #1467"; the lower-cadence streaming sanitize became #1471.
+- #235: close, with one follow-up (#1481). Closed by hand: #1272, #931, #303, #195, #255.
+- #1485: the shortcut icon is a theme-pack glyph with a slash through it.
+- PC desktop rows may drive the app's own native dialogs through window messages (DV8, #197); this counts as a valid PC row. The draft asked to fold this rule into `docs/workflow/live-checks.md`; this records the ruling and does not edit that file (still owed).
+
+### MC-12765 — 2026-12-08 rulings: performance revisit direction, #1287 stays parked, #590 closed by hand, #515 stays open, 2026-12-08
+
+- Tag: maintainer ruling (draft MC, folded 2026-12-18). Date: 2026-12-08. Related: #1287, #827, #1463, #1589, #1612, #1599, #931, #590, #541, #515, MC-350, MC-7895.
+
+**Decision.**
+
+- #1287 stays parked, with the owed-cell table commented on the issue. After the current ticket set, revisit performance as a whole: optimise existing code toward the 1 s Home cold-boot bar, stated as "as fast as reasonably possible" (a soft target, MC-7895). Candidate levers: #827 store2 read trimming, nearViewport measurement deferral and store2 verdict work (#1463 F2, F9), #1589/#1612 save-pass cost, #1599 cold first send.
+- Clarification (maintainer): "reasonably possible" means without breaking multiplatform compatibility, adding excessive maintenance burden, or adding risk to persistence or security. Direction of the revisit: move as many processes as practical out of the WebView process and make the WebView as light as possible (WebView crashes are rare on the MVP but still happen under heavy app or phone load, so memory and main-thread pressure matter as much as speed). A side benefit to explore: optimising subsystems with other approaches such as native Rust. Candidate areas: store2 encode/hash/save work, tokenizing, import/export, Argon2id and similar CPU work (workers and Tauri commands, per the #931 findings that a worker leaves the UI unblocked).
+- #590 was closed by hand on 2026-12-08 on apksigner (O=RisuTanium, CN=yor42) plus emulator proof; in-place update over a release-signed build is impossible (no earlier build with that key). #515 stays open until the first real desktop release is published.
+
+### MC-12766 — 2026-12-09 plugin Worker host deferred (amends MC-9891; superseded the same day by MC-12767), 2026-12-09
+
+- Tag: maintainer ruling (draft MC, folded 2026-12-18). Date: 2026-12-09. Related: #1583, MC-9891, MC-9892. Superseded by MC-12767.
+
+**Decision.** For #1583: almost all existing plugins touch the DOM or UI (config panels, asset/bot management, incremental backups), so the opt-in Worker host (MC-9891, T-B) would help very few. T-B is DEFERRED, not opened; reopen only if the plugin inventory shows enough DOM-free, CPU-heavy plugins. The maintainer will export their installed plugins as soon as possible; lane A then stages a read-only plugin inventory (DOM use, host-API call volume, memory, residency) before any further plugin-offload ticket. Still ruled and proposed at that point: T-A (Stop for this session on the slow toast plus an RPC-rate heavy notice, MC-9892) and T-C (a relaunch-loop guard, only if the owed device row shows a loop). Options raised and not chosen: a native unresponsive-renderer guard, a cheaper host API for heavy callers, absorbing popular plugin functions into the app. T-A was not yet staged (awaiting the maintainer).
+
+### MC-12767 — 2026-12-09 plugin direction after the inventory: Worker host dropped, #1660 and #1661 ticketed, 2026-12-09
+
+- Tag: maintainer ruling (draft MC, folded 2026-12-18). Date: 2026-12-09. Related: #1583, #1660, #1661, MC-9891, MC-9892, MC-12766. Supersedes MC-12766.
+
+**Decision.**
+
+- #1583: the opt-in plugin Worker host (MC-9891, T-B) is DROPPED, not deferred.
+- A narrow, bounded host API for library-sized reads and writes is ticketed as #1660 (design, Tier 2).
+- Folder organisation, folder management and asset/character management are best built into the app: sizing and product design are ticketed as #1661.
+- T-A (Stop on the toast, RPC-rate notice) and T-C stand as before; #1583 stays open until the maintainer decides to close it.
+
+### MC-12780 — Q1: the file-access note is written on the assistant's replies only, not on the user's own messages
+2026-12-18, asked by the m1resize session (Hybrid v2 #2150, M1 re-size). After the 2026-12-17 rulings (MC-12701: Ask A format yes, Ask B1 yes, Ask B2 yes) the maintainer was asked whether to keep the `fileCtx` note only on the assistant's replies, since the user's own messages are searchable either way. Answer: "Only on replies". This build never writes the `'task'` note on a user turn; the memory-eligibility reader still accepts `'task'` and `'ctx'` on any turn and classifies user turns identically. Consequence accepted: a note on the user message would no longer act as a positional backstop if a producer bug left a reply unmarked; tests guard the reply note instead. The question text omitted that backstop fact (Gate 1 E1); the maintainer answered the text as shown. Refs: `Agents/stages/hybrid-v2/M1-RESIZE.md`.
+
+# MC entries for #2168 (block 12750-12759)
+
+### MC-12750 — #2168, 2026-12-18: llama.cpp ships as a catalog preset on the custom connection, with model-list discovery
+
+- Tag: decisions (maintainer chose "B + model list discovery" via AskUserQuestion). Date: 2026-12-18. Related: `#2168`, `Agents/stages/2168/SIZING.md`.
+
+**What the maintainer chose.** Option B plus discovery: a "llama.cpp" entry in the add flow stores an ordinary `custom` connection (URL prefilled `http://127.0.0.1:8080/v1`, key optional); a "Fetch models" button on a custom connection reads `<url>/models` and adds the ids it has no model for. No new persisted format, so `.bin`/`.rtb` are unchanged. Not decided: `/props` context size and `reasoning_content` display (separate tickets); the Android release cleartext reach to a LAN host stays a device row.
+
+### MC-12840 — Pure built-in tools in grant-free Hybrid and Utility: tools on by default with a device-local switch, off for the Custom API endpoint and unknown formats (#2150)
+2026-12-18, asked by the puretools session (Hybrid v2 sizing, `Agents/stages/hybrid-v2/PURETOOLS-SIZING.md`). Answers: Q-P2 both modes (workspace-free Utility runs also offer the pure tools and become non-streamed; the recommendation was Hybrid only); Q-P3 a device-local "Use built-in tools in chat" switch, default on; Q-P4 tools off by default for the Custom API endpoint (judged from the real custom format at request time) and for unknown formats, on elsewhere, fallback models of another format run tool-free. Consequence accepted: every ordinary grant-free chat in both modes stops streaming while tools are advertised. Extends the 2026-12-17 ruling Q-T0 (amends MC-12540 for non-file tools).
+
+### MC-12841 — First pure tool set: current_time, calculate, roll_dice and unit conversion; current date also as a system-prompt line (#2150)
+2026-12-18, puretools session. Q-P5 answer: the first slice adds unit conversion to the three tools (not the smallest set the recommendation named). Q-P6: the current_time tool plus a one-line date and zone in the system prompt as its own slice. Q-P7: the pure-tool slice PT-1 is built now in parallel with D1, and D2-1 is amended to drop what PT-1 delivers.
+
+### MC-12842 — SPEC:91 scope: the LTM exclusion applies to tools that can read or send data, not to pure local tools (#2150)
+2026-12-18, puretools session. Q-P1 answer: "Do not send personal LTM in a tool-enabled request by default" applies to tools that read or send data (files, workspace, library, network, devices); a request whose only tools are pure and local keeps LTM recall. Needed before the B1 and MEMQC stages; B1-2 and the spec line are amended there.
+
+### MC-12830 — S0: the keep-alive notification Stop also stops Utility/Hybrid runs
+2026-12-18, asked by the s0 session (#2195, Hybrid v2 #2150 slice S0). Once a Utility/Hybrid run is registered as in-flight work, the keep-alive notification's Stop ends it as `stopped`, like the in-app stop, as it already does for every chat reply (MC-3309, MC-3790). Answer: "Yes, stop the run" (recommended). A Stop of a chat-only card does not abort a Utility run (plan I5). Refs: `Agents/stages/2195/PLAN.md`.
+
+### MC-12831 — S0: the "needs you" notice is gated on the Reply notifications switch
+2026-12-18, s0 session. When a hidden Utility/Hybrid run waits on the user and its keep-alive is released, the "needs you" notice uses the existing reply-notification plumbing and follows its switch; no Kotlin. Consequence accepted: with the switch off there is no signal; the keep-alive notice simply ends. Answer: "Gate on the switch" (recommended).
+
+### MC-12832 — S0: every user wait releases the keep-alive while hidden
+2026-12-18, s0 session. The Q-B2 release covers every question a run waits on: tool approval, the in-run token cap, the pre-send cap and the delete-oldest questions, so no hidden pending question holds the shared `dataSync` budget. Answer: "Every user wait" (recommended).
+
+### MC-12833 — S0: a Utility/Hybrid run gets its own keep-alive notice title
+2026-12-18, s0 session. New key (proposed "Working on your request…"), with the needs-you keys, in all 8 locales in the same PR (MC-058). Answer: "Own title" (recommended).
+
+### MC-12834 — S0: the Hybrid Home run card is a Tier 1 follow-up
+2026-12-18, s0 session. The research S0 row listed it; it moves out of the critical PR (UI only; Hybrid questions over Home would extend MC-10639, which is Utility-only). Answer: "Tier 1 follow-up" (recommended).
+
+### MC-12835 — S0: the needs-you notice is posted at the release
+2026-12-18, s0 session, after Gate 1 r1 F1 (a hidden page timer may never run). The notice is posted at the release (a hide during a wait, or a wait starting while hidden) and removed on return; the native 10 s linger is the release bound. Consequence accepted: a short hide during a wait shows the notice briefly. Answer: "At the release" (recommended; the alternatives were a best-effort page timer, or a native delayed post needing Kotlin).
+
+### MC-12836 — S0: device rows on the Note 9s only
+2026-12-18, s0 session. The Note 9s run API 29, below the API 31+ hidden-start refusal; the maintainer chose no Tab S9 row. That property rests on unit tests and the existing `KeepAliveBridge` refusal handling. Answer: "Note 9 only".
+
+### MC-12837 — S0: plan approved for implementation
+2026-12-18, s0 session. `Agents/stages/2195/PLAN.md` (Gate 1 r1 [REJECT], r2 [EDITORIAL] by fresh opus-reviewers; N1-N4 folded, N5 to the Gate 2 ui-copy review) was approved for implementation. Answer: "Approve, implement".
+
+# MC entries for #2196 (block 12820-12829)
+
+### MC-12820 — #2196, 2026-12-18: A2 is the A1 leftovers; the assistant chips, picker and default buttons are a later slice
+
+- Tag: scope. Date: 2026-12-18. Related: `#2196`, `#2150`, `Agents/stages/hybrid-v2/ASSIST-SIZING.md` section A2.
+
+The stage brief from lane A defines A2 as the A1 leftovers: mark orphan assistants on Home, run Compact on the assistant preset (F3), the in-memory delete-step registry contract, the settle of a stopped run (F4) and duplicate ids in a corrupt list (F7). ASSIST-SIZING lists A2 as the Home UI (assistant chips and rows, Set and Clear default, New chat, picker). This PR follows the brief. The Home chips, picker and default buttons are not built here and stay open under `#2150`. This is a session reading of the brief, not a maintainer ruling.
+
+### MC-12821 — #2196, 2026-12-18: deleting an assistant removes every list entry with its exact id
+
+- Tag: decisions (session ruling, critical contract: persisted assistant list). Date: 2026-12-18. Related: `#2196`, MC-12550 to MC-12558 (A1).
+
+A list with repeated ids reads the first readable entry as the assistant and the later ones as unreadable. Removing only the first would make the next repeat the readable record of the same id, so the conversations and any grants bound to the deleted identity would resolve to it. The delete's final assign now filters out every entry that carries the id, readable or not, and an entry of another id is kept exactly as stored. Home marks a bound conversation as orphaned by the exact id against the readable list only.
+
+### MC-12822 — #2196, 2026-12-18: the stopped run of a deleted assistant still stores its settled turn
+
+- Tag: decisions (session ruling). Date: 2026-12-18. Related: `#2196`, `src/ts/process/utility/assistants/assistantLifecycle.ts`.
+
+A delete stops a bound open run. That run's own settle still writes the stopped turn into its conversation, which keeps its `assistantId` and raw history. This is history of the conversation, not work under the assistant, and it never touches the assistant list; a test pins both. Registrants' `invalidate` must be idempotent because a failed delete is retried and the retry runs every `invalidate` again. Steps register at app init because the registry lives in memory only.
+
+### MC-12810 — Hybrid v2 M1 implemented from the Gate-1-approved M1-RESIZE plan; no second designer pass
+2026-12-18, m1impl session (#2197, campaign #2150). `Agents/stages/hybrid-v2/M1-RESIZE.md` rev 2 already carries a designer plan and two independent Gate 1 rounds (r2 editorial only), so this session implemented it directly through one `sonnet-coder` dispatch (`m1impl-coder`) and ran Gate 2 on the result. Delivered: `readFileContextMark`, `FILE_CONTEXT_KEY` and `FILE_CONTEXT_MARKS` in `conversationModel.ts`; pure `memoryEligibility.ts` (six classes, `fileContextBoundary`, `retrievalSources`); tests T01-T17 minus T10b. No writer and no `UC`/`CS` edit; the `'task'` mark is read but never written (MC-12780). Refs: MC-12701, MC-12780.
+
+### MC-12811 — M1 Gate 2 disposition
+2026-12-18, m1impl session. Fresh `opus-reviewer` Gate 2: `[EDITORIAL]`, no substantive finding; 109 of 109 targeted tests pass, 30 of 30 scratch mutants killed, svelte-check 0 errors. E1 (comment said "nothing else" though `SourceTurn` carries id, role, index) fixed in this PR with the Gate 1 E-c wording. E2 (T13 guard compares the `continueCapped` prefix one turn short; the mark is still asserted) and E3 (codec row round-trips 4 of the 9 odd values; the rest go through the store writers, and the reviewer confirmed by execution that all survive the codec) are accepted known limitations of coverage only. Report: the reviewer's `gate2-report.md` under the session's scratch folder.
+
+# MC entries from the #2167 session (web search, page fetch and browser access design)
+
+Maintainer rulings asked with AskUserQuestion in the #2167 ticket session on 2026-12-18. Exact times: UNKNOWN. Design: `Agents/stages/hybrid-v2/WEB-DESIGN.md`. Related: #2150, #2167, MC-3375, MC-7193, MC-12540, MC-12701.
+
+### MC-12740 — #2167: Hybrid web search and page reading on desktop and Android together, 2026-12-18
+
+- Tag: maintainer ruling. Related: #2167.
+
+**Decision.** "Desktop + Android" over "Desktop first" and "Desktop only". Both platforms use the same native fetch route; Android keeps its key in the existing Keystore key path. A Node-hosted page gets search only; a plain web page gets neither.
+
+**Amendment, 2026-12-18 (AskUserQuestion after the three-reject senior-advisor escalation; no new ID).** "Defer Node web tools" over "Keep Node search via proxy". v1 offers no web tools on a Node-hosted page. Both web switches there are disabled, with a line saying the feature is not yet available on this server. Node search and page reading come later, together, in one ticket with a dedicated server route. Desktop and Android are unchanged. Reason: the planned search request on Node would go from the page straight to the search service instead of through the server proxy, and that route failed three security review rounds.
+
+### MC-12741 — #2167: after web text enters a chat, approval shortcuts are off for the rest of that chat, 2026-12-18
+
+- Tag: maintainer ruling. Related: #2167, MC-3375.
+
+**Decision.** "Strict for the chat" over "Strict for that reply", "Only file changes ask" and "Every file tool asks". Once a reply uses web search or reads a page, file changes, anything that sends data out and third-party tools ask again. "Always allow" and "allow for this reply" stay off for the rest of the chat until the user starts a new one. The approval dialog says why.
+
+**Amendment, 2026-12-18 (AskUserQuestion; no new ID).** "Accept" over "Older builds refuse". An older build that does not know the web mark opens such a chat normally, and its tools run without this gate. The existing `req` field is not used.
+
+### MC-12742 — #2167: page reading asks per site; addresses the assistant invents always ask with the full address, 2026-12-18
+
+- Tag: maintainer ruling. Related: #2167.
+
+**Decision.** "Ask per site" over "Per site + typed addresses free" and "Add 'always for this site'". The choices are Allow once, Allow this site for this chat and Deny. Approvals are held in memory only; v1 saves no "always" approval. An address that did not come from the user's message, a search result or a page link always asks with the full address shown, and offers only Allow once or Deny.
+
+**Amendment, 2026-12-18 (AskUserQuestion after the Gate 1 security review; no new ID, the session block was spent).** "Page links ask" over "Everything asks" and "Keep, cap links". An address taken from a fetched page counts as one the assistant invented: it always asks with the full address shown, offering Allow once or Deny, and no site grant covers it. Site grants still cover addresses from the user's message and from search results. Reason: a site grant that covered page links would let an injected page choose which links get opened, a channel that leaks data with no dialog.
+
+### MC-12743 — #2167: web tools are switched on per assistant; Hybrid chats ignore OpenAI's server-side search, 2026-12-18
+
+- Tag: maintainer ruling. Related: #2167.
+
+**Decision.** "Per assistant, OpenAI off" over "Per assistant, OpenAI kept" and "One global switch". Each assistant has its own switches, off by default, with search and page reading switched separately. Hybrid and Utility chats ignore OpenAI's own server-side search (the global "search" model tool); role-play chats keep it.
+
+### MC-12744 — #2167: web tools are offered in a Hybrid chat with no folder or workspace; those replies are not streamed, 2026-12-18
+
+- Tag: maintainer ruling. Narrowly supersedes MC-7193 and MC-12540 for web tools only. Related: #2167.
+
+**Decision.** "Yes, web only" over "Only with a workspace" and "Wait for streaming tools". When the assistant's switch is on, a chat with no folder or workspace is offered the web tools and no others, and such a reply appears all at once at the end instead of streaming.
+
+### MC-12745 — #2167: v1 search uses the Brave Search API and/or the user's own SearXNG; usage is shown as counts, 2026-12-18
+
+- Tag: maintainer ruling. Related: #2167.
+
+**Decision.** "Brave + SearXNG" over "Brave only", "Google Custom Search" and "Tavily". The Brave key is sent in a header. A SearXNG address needs no key. Settings shows usage as counts per month, with no money amounts.
+
+### MC-12746 — #2167: web authority is app-side approval plus two native safety flags, not a native-minted network grant, 2026-12-18
+
+- Tag: maintainer ruling. Departs from the issue text by the maintainer's choice. Related: #2167, #2159.
+
+**Decision.** "App checks + 2 Rust flags" over "Native Rust grant" and "Search first, fetch later". Approval is checked in the app. Rust refuses addresses the policy does not allow and rechecks every redirect. There is no native per-run network grant registry.
+
+### MC-12747 — #2167: a separate web mark keeps the assistant's web-informed replies out of other chats' recall, 2026-12-18
+
+- Tag: maintainer ruling. Analogue of MC-12701 for web text. Related: #2167, MC-12701.
+
+**Decision.** "Yes, separate web mark" over "Reuse the file mark" and "Exclude whole chat". The assistant's replies that used the web carry a web mark distinct from the file mark and are never recalled in other chats. The user's own messages stay searchable. Reuse is possible with the user's approval and the source shown.
+
+**Amendment, 2026-12-18 (AskUserQuestion; no new ID).** "Store the host" over "Store nothing". A reply that used the web stores the host names it read, with no page text, so that later reuse can show its source. Those host names are kept in the conversation and in `.rtb` backups.
+
+### MC-12748 — #2167: a third-party tool result switches off approval shortcuts, as web text does, 2026-12-18
+
+- Tag: maintainer ruling. Related: #2167, MC-12741.
+
+**Decision.** "Yes" over "No in v1". A result from a third-party (MCP) tool switches off approval shortcuts in the same way that built-in web text does (MC-12741).
+
+**Amendment, 2026-12-18 (AskUserQuestion; no new ID).** "Hybrid/Utility only" over "Role-play too". The rule applies in Hybrid and Utility chats. Role-play chats, including module MCP servers under the MC-3413 chat grant, keep today's approval behaviour.
+
+### MC-12749 — #2167: web tools may read home-network pages when the device's "allow private network" switch is on; loopback stays refused, 2026-12-18
+
+- Tag: maintainer ruling. NOT the session's recommendation ("Never in v1"). Related: #2167.
+
+**Decision.** "Follow private switch" over "Never in v1". The web tools may reach private (home-network) addresses only while the existing device-local "allow private network" switch is on. Loopback addresses (the user's own PC) stay refused for the web tools.
+
+**Amendment, 2026-12-18 (AskUserQuestion; no new ID).** "Yes, for search" over "No". The loopback refusal applies to page reading. Web search may use a SearXNG address on the same PC (`localhost`), because the user types that address in Settings and the assistant cannot change it.
+
+# MC entries for #2201 (block 12870-12879)
+
+### MC-12870 — #2201, 2026-12-18: the llama.cpp preset stores the full chat URL; the model list is read beside it
+
+- Tag: decisions (maintainer chose option (a) via AskUserQuestion). Date: 2026-12-18. Related: `#2201`, `#2168`, MC-12750.
+
+**What the maintainer chose.** The preset prefills `http://127.0.0.1:8080/v1/chat/completions`. Test and Fetch models derive the list URL by dropping a trailing `/chat/completions` (`modelsBase` in `connectionTest.ts`). The request builder is untouched: a custom model still posts chat to its connection URL exactly as typed, so a `.bin` connection from upstream behaves as before and no persisted format changes.
+
+**Not chosen.** (c) appending `/chat/completions` to a `/v1` URL in the builder (changes requests of existing connections whose URL ends in `/v1`), (b) a preset marker (needs a persisted field). Known gap: a hand-typed `.../v1` base still posts to `/v1`, as before.
+
+**Side effect.** Test and Fetch models on an existing connection whose URL is a full `.../chat/completions` path now read `<base>/models` instead of `.../chat/completions/models` (which no server serves).
