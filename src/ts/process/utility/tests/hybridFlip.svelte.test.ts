@@ -121,7 +121,7 @@ describe('U1 (RR, M30 killer): a Hybrid record opens editable under the real RUN
         expect(getUtilityMode()).toBe('hybrid')
         expect(await sendUtility('p1', 'more')).toMatchObject({ status: 'sent' })
         const arg = argOf(0)
-        expect(arg.toolLoop!.conversation).toEqual({ key: 'hybrid:h1', mode: 'hybrid' })
+        expect(arg.toolLoop!.conversation).toEqual({ key: 'hybrid:h1', mode: 'hybrid', label: expect.any(Function) })
         expect(arg.formated[0]).toEqual({ role: 'system', content: `${PERSONA}\n\nFix it.` })
         expect(arg.usagePurpose).toBe('hybrid')
         expect(getSavedConversation('h1')!.record.mode).toBe('hybrid')

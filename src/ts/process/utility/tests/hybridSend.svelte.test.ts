@@ -181,7 +181,7 @@ describe('T1 (CG): a Utility send is the same with a persona preset, with and wi
         expect(arg.useStreaming).toBe(false)
         expect(arg.usagePurpose).toBe('utility')
         expect(arg.blockPlugins).toBe(true)
-        expect(arg.toolLoop!.conversation).toEqual({ key: `utility:${openId()}`, mode: 'utility' })
+        expect(arg.toolLoop!.conversation).toEqual({ key: `utility:${openId()}`, mode: 'utility', label: expect.any(Function) })
         expect([...arg.toolLoop!.advertised!]).toEqual([...pure.advertised])
         expect(arg.toolLoop!.workspace).toBeUndefined()
         expect(h.suppress).not.toHaveBeenCalled()
@@ -212,7 +212,7 @@ describe('T1 (CG): a Utility send is the same with a persona preset, with and wi
         expect(arg.useStreaming).toBe(false)
         expect(arg.usagePurpose).toBe('utility')
         expect(arg.blockPlugins).toBe(true)
-        expect(arg.toolLoop!.conversation).toEqual({ key: `utility:${openId()}`, mode: 'utility' })
+        expect(arg.toolLoop!.conversation).toEqual({ key: `utility:${openId()}`, mode: 'utility', label: expect.any(Function) })
         expect(arg.toolLoop!.workspace).toEqual({ id: 'w1' })
         expect(h.suppress).toHaveBeenCalledTimes(1)
         expect(h.suppress.mock.calls[0][0]).toBe(signalOf(h.request.mock.calls[0]))
@@ -263,7 +263,7 @@ describe('T4 (RR): a Hybrid record is created as hybrid under the hybrid key', (
         await sendUtility('p1', 'hi')
 
         expect(record().mode).toBe('hybrid')
-        expect(argOf(h.request.mock.calls[0]).toolLoop!.conversation).toEqual({ key: `hybrid:${openId()}`, mode: 'hybrid' })
+        expect(argOf(h.request.mock.calls[0]).toolLoop!.conversation).toEqual({ key: `hybrid:${openId()}`, mode: 'hybrid', label: expect.any(Function) })
         expect(isActiveConversation(`hybrid:${openId()}`)).toBe(true)
     })
 
@@ -617,7 +617,7 @@ describe('T10: the open mode follows the record and is locked with the conversat
         expect(getUtilityMode()).toBe('hybrid')
         expect(getUtilityReadOnly()).toBeNull()
         await sendUtility('p1', 'more')
-        expect(argOf(h.request.mock.calls[0]).toolLoop!.conversation).toEqual({ key: 'hybrid:h1', mode: 'hybrid' })
+        expect(argOf(h.request.mock.calls[0]).toolLoop!.conversation).toEqual({ key: 'hybrid:h1', mode: 'hybrid', label: expect.any(Function) })
     })
 
     test('NEW: the entry on an empty conversation sets the mode without asking; a saved or live one asks first and New runs', async () => {
@@ -684,7 +684,7 @@ describe('T18 (CG + M27 killer): a record this build cannot run stays read-only 
             expect(await sendUtility('p1', 'fresh')).toMatchObject({ status: 'sent' })
 
             const arg = argOf(h.request.mock.calls[0])
-            expect(arg.toolLoop!.conversation).toEqual({ key: `utility:${openId()}`, mode: 'utility' })
+            expect(arg.toolLoop!.conversation).toEqual({ key: `utility:${openId()}`, mode: 'utility', label: expect.any(Function) })
             expect(arg.formated).toEqual([{ role: 'system', content: 'Fix it.' }, { role: 'user', content: 'fresh' }])
             expect(arg.usagePurpose).toBe('utility')
             expect(h.suppress).not.toHaveBeenCalled()

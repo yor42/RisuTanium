@@ -2,6 +2,7 @@
     import { language } from 'src/lang'
     import type { ToolApprovalView } from 'src/ts/alert'
     import { folderActionParts } from 'src/ts/process/mcp/folder/folderUndoUi'
+    import { consentLabelLines } from 'src/ts/process/mcp/consentLabel'
 
     /**
      * The dialog of a model-driven tool call. Every string comes from a model's tool arguments and renders as text only,
@@ -43,6 +44,8 @@
                 : language.toolApprovalAllowRunWrites,
     )
 
+    // Run lines are untrusted names: each shows as one line even when a caller skipped the producer's normalising.
+    const runLines = $derived(consentLabelLines(view.run))
     const summary = $derived(preview(view.summary, expanded))
     const replacement = $derived(view.replacement === null ? null : preview(view.replacement, expanded))
     const collapsible = $derived(summary.clipped || (replacement?.clipped ?? false) || expanded)
@@ -55,6 +58,13 @@
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div id={bodyId} class="flex min-w-0 flex-col gap-3 max-h-[50vh] overflow-y-auto" tabindex="0" role="region" aria-labelledby={labelId} data-tool-approval-body>
         <span id={labelId} class="sr-only" data-tool-approval-body-label>{language.toolApprovalDetails}</span>
+        {#if runLines.length > 0}
+            <div class="flex min-w-0 flex-col text-sm text-textcolor [overflow-wrap:anywhere]" data-tool-approval-run>
+                {#each runLines as line}
+                    <div class="min-w-0 break-words"><bdi>{line}</bdi></div>
+                {/each}
+            </div>
+        {/if}
         <div class="min-w-0 text-sm text-textcolor2 break-all [overflow-wrap:anywhere]" data-tool-approval-server><bdi>{view.server}</bdi></div>
         {#if view.action.length > 0}
             <div class="min-w-0 text-base text-textcolor whitespace-pre-wrap break-words [overflow-wrap:anywhere]" data-tool-approval-action>{#each view.action as part}{#if part.path}<bdi class="font-mono">{part.text}</bdi>{:else}{part.text}{/if}{/each}</div>

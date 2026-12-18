@@ -674,6 +674,13 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
             ...(offerRun && (cap === 'workspace-write' || cap === 'workspace-delete') ? { offerRun: true, runClass: cap } : {}),
         }
     }
+    // The asking run's label is display-only: a label that throws leaves the request without one and the decision as is.
+    try {
+        const run = info.toolLoop?.conversation?.label?.()
+        if(run !== undefined) {
+            request.run = run
+        }
+    } catch { /* the label never changes the decision */ }
     // The run owner hears of the wait and never changes it: a hook that throws, at its start or its end, leaves the decision as is.
     let endWait: (() => void) | undefined
     try {

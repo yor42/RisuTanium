@@ -1,6 +1,7 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { sha256Hex } from "src/ts/assetHash";
 import { language } from "src/lang";
+import { isHiddenCode } from "./consentLabel";
 
 export type StdioSpec = {
     command: string;
@@ -96,11 +97,6 @@ export function workspaceSpawnHash(defHash: string, secretEnv: readonly [string,
 /** The environment the program is started with: plain entries, then secret entries. */
 export function commandEnvOf(spec: WorkspaceStdioSpec): Record<string, string> {
     return Object.fromEntries([...spec.plainEnv, ...spec.secretEnv]);
-}
-
-function isHiddenCode(code: number): boolean {
-    return code <= 0x1f || (code >= 0x7f && code <= 0x9f) || (code >= 0x200b && code <= 0x200f) || (code >= 0x2028 && code <= 0x202e)
-        || code === 0x2060 || (code >= 0x2066 && code <= 0x2069) || code === 0xfeff
 }
 
 /** A quoted literal in which quotes, backslashes, controls, bidi and zero-width characters are written as escapes. */

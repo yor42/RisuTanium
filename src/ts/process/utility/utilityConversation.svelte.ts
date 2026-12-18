@@ -52,7 +52,8 @@ import {
 } from './conversations/conversationUsage'
 import { resolvePrice } from '../../usage/usageView'
 import { buildWorkspaceInstructions, type WorkspaceInstructions } from './workspace/instructionSources'
-import { hasWorkspace } from './workspace/workspaceModel.svelte'
+import { hasWorkspace, listWorkspaces } from './workspace/workspaceModel.svelte'
+import { consentLabelText } from '../mcp/consentLabel'
 import { getWorkspacePolicyView } from './workspace/workspacePolicy'
 import {
     beforeSendAuditKey, evaluateBeforeSend, fitHookContextItems, hookContextAt, hookSystemBlock, type BeforeSendDecision, type HookContextItem,
@@ -604,6 +605,8 @@ export interface CapPrompt {
     used: number
     limit: number
     signal?: AbortSignal
+    /** Display-only lines naming the asking run (conversation, assistant, workspace); the question's decision never reads them. */
+    run?: readonly string[]
 }
 
 export interface UtilityPrompts {
@@ -628,6 +631,33 @@ export function setUtilityPrompts(next: Partial<UtilityPrompts> | null): void {
 // Read at question time, so a holder that appears or goes away between sends is honoured.
 function activePrompts(): UtilityPrompts {
     return promptsOverride ?? heldUtilityPrompts() ?? DECLINING_PROMPTS
+}
+
+/**
+ * The lines that say which run asks, read at ask time: the conversation (mode and saved title), the bound assistant and
+ * the workspace by name. Every name is user text, so each goes through `consentLabelText`. A failure gives no lines and
+ * never changes the question.
+ */
+function askingRunLines(conversationId: string, mode: string, workspaceId: string | null, assistantId: string | null): string[] {
+    try {
+        const modeName = mode === 'hybrid' ? language.settingsShellModesNameHybrid : language.settingsShellModesNameUtility
+        const stored = getSavedConversation(conversationId)?.record.title
+        const title = consentLabelText(typeof stored === 'string' ? stored : '')
+        const lines = [language.utility.askingRun(modeName, title === '' ? language.utility.history.untitled : title)]
+        if (mode === 'hybrid' && assistantId !== null) {
+            const name = consentLabelText(findAssistant(assistantId)?.name ?? '')
+            if (name !== '') {
+                lines.push(language.utility.askingAssistant(name))
+            }
+        }
+        if (workspaceId !== null) {
+            const name = consentLabelText(listWorkspaces().find((item) => item.id === workspaceId)?.name ?? '')
+            lines.push(name === '' ? language.utility.askingWorkspaceMissing : language.utility.askingWorkspace(name))
+        }
+        return lines
+    } catch {
+        return []
+    }
 }
 
 function refused(reason: SendRefusal, message: string): SendResult {
@@ -1215,7 +1245,7 @@ async function prepareSend(presetId: string, text: string, again: { userTurnId: 
     const used = usedTokens(utilityConversation.usage)
     const limit = capLimit(utilityConversation.cap)
     if (limit !== null && capReached(used, utilityConversation.cap)) {
-        const keepGoing = await whileAsking(keepAlive, () => activePrompts().confirmCap({ phase: 'pre-send', used, limit }))
+        const keepGoing = await whileAsking(keepAlive, () => activePrompts().confirmCap({ phase: 'pre-send', used, limit, run: askingRunLines(conversationId, mode, workspaceId, assistantId) }))
         if (!keepGoing) {
             return { kind: 'refused', result: refused('cap-stopped', '') }
         }
@@ -1525,7 +1555,7 @@ async function runSendWith(
             toolLoop.onUserWait = keepAlive.wait
             allowanceState = toolLoop
             heldRun = { runId: run.id, state: toolLoop }
-            toolLoop.conversation = { key: `${mode}:${conversationId}`, mode }
+            toolLoop.conversation = { key: `${mode}:${conversationId}`, mode, label: () => askingRunLines(conversationId, mode, workspaceId, prepared.assistantId) }
             // The checklist tool reaches this conversation only through this sink, bound to the run's own conversation id.
             registerChecklistSink(toolLoop, (items) => applyChecklist(conversationId, items))
             // Plugin body interceptors never see a request that offers workspace tools (file text and tool arguments stay
@@ -1597,7 +1627,7 @@ async function runSendWith(
                 if (limit === null || !capReached(used, utilityConversation.cap)) {
                     return 'go'
                 }
-                const keepGoing = await whileAsking(keepAlive, () => activePrompts().confirmCap({ phase: 'in-run', used, limit, signal: run.signal }))
+                const keepGoing = await whileAsking(keepAlive, () => activePrompts().confirmCap({ phase: 'in-run', used, limit, signal: run.signal, run: askingRunLines(conversationId, mode, workspaceId, prepared.assistantId) }))
                 if (!keepGoing || run.signal.aborted || utilityConversation.conversationId !== conversationId) {
                     abortUtilityRun(run.id)
                     return 'stop'

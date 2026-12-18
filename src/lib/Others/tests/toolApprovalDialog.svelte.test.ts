@@ -29,6 +29,7 @@ import { dispatchBack, resetBackHandlersForTests } from 'src/ts/backHandlers'
 import { alertStore } from 'src/ts/stores.svelte'
 import ToolApprovalPrompt from '../ToolApprovalPrompt.svelte'
 
+const RLO = String.fromCharCode(0x202e)
 const HOSTILE = '<img src=x onerror="window.__toolXss = true"><script>window.__toolXss = true</script>'
 
 const VIEW: ToolApprovalView = {
@@ -93,6 +94,31 @@ describe('ToolApprovalPrompt.svelte', () => {
         expect(target.querySelector('[data-tool-approval-action] bdi')?.textContent).toBe(HOSTILE)
         expect(target.querySelector('[data-tool-approval-replacement]')?.textContent).toBe(HOSTILE)
         expect(target.querySelector('[data-tool-approval-server]')?.textContent).toBe(HOSTILE)
+    })
+
+    test('T8 RR: the run lines show above the server line, one block per line, as text', () => {
+        const target = mountPrompt({ ...VIEW, run: ['Hybrid conversation "T"', '<b>x</b>', 'Workspace: W'] })
+        const block = target.querySelector('[data-tool-approval-run]')!
+
+        expect(block.children).toHaveLength(3)
+        expect([...block.children].map(el => el.textContent)).toEqual(['Hybrid conversation "T"', '<b>x</b>', 'Workspace: W'])
+        expect(block.querySelector('b')).toBeNull()
+        expect(block.compareDocumentPosition(target.querySelector('[data-tool-approval-server]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+        expect(button(target, language.toolApprovalAllowOnce)).toBeDefined()
+        expect(button(target, language.toolApprovalDeny)).toBeDefined()
+    })
+
+    test('T8 RR: a hostile run line stays one line in the card even when the caller skipped normalising', () => {
+        const target = mountPrompt({ ...VIEW, run: [`a\nWorkspace: X${RLO}`, 'b'] })
+        const block = target.querySelector('[data-tool-approval-run]')!
+
+        expect(block.children).toHaveLength(2)
+        expect(block.textContent).not.toMatch(new RegExp(`[\\n${RLO}]`))
+    })
+
+    test('T8 CG: no run lines, no block', () => {
+        const target = mountPrompt(VIEW)
+        expect(target.querySelector('[data-tool-approval-run]')).toBeNull()
     })
 
     test('each path of the action line sits in its own isolated run', () => {
