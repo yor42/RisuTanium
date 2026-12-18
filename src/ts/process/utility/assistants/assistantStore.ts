@@ -137,6 +137,20 @@ export function duplicateAssistant(id: string, name?: string): AssistantWrite {
     return { ok: true, id: copy.id }
 }
 
+/** Turns the assistant's memory on or off; the flag only, never a note. The identity and every other key stay. */
+export function setAssistantMemory(id: string, on: boolean): AssistantWrite {
+    const list = liveList()
+    if (list === null) {
+        return { ok: false, reason: 'container' }
+    }
+    const found = target(list, id)
+    if ('refusal' in found) {
+        return { ok: false, reason: found.refusal }
+    }
+    assign(replaceAt(list, found.at, { ...found.record, memory: on }))
+    return { ok: true, id }
+}
+
 /** Makes a readable assistant the default. */
 export function setDefaultAssistant(id: string): AssistantWrite {
     if (isAssistantDeleting(id)) {
