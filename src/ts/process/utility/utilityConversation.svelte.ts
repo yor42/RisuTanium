@@ -8,9 +8,10 @@ import type { OpenAIChat } from '../index.svelte'
 import { requestChatDataMain, type requestDataResponse } from '../request/request'
 import type { UsageSinkEntry } from '../../usage/usageCapture'
 import { personaOf, type TaskPreset } from './taskPreset'
-import { advertisedFor, type AdvertisedTool } from './advertisedFor'
+import type { AdvertisedTool } from './advertisedFor'
 import { builtinToolsEnabled } from './builtinToolsPref.svelte'
 import { pureToolsAllowed } from './pureToolsGate'
+import { applyTurnScope, buildTurnScope } from './turnScope'
 import { heldUtilityPrompts } from './utilityPromptHost'
 import { listWorkspaceServerTools, type ServerNotice } from './runServerTools'
 import { listWorkspaceScriptTools } from './runScriptTools'
@@ -1479,13 +1480,11 @@ async function runSendWith(
                     alertToast(language.utility.folderNotFoundNotice)
                 }
             }
-            // The folder and the advertised set that holds its tools are set together, so no call sees one without the other.
+            // The folder and the advertised set that holds its tools are set together by `applyTurnScope`, in the same step
+            // as the scope is built, so no call sees one without the other.
             const pure = workspaceId === null && pureToolsAllowed(preset.model, builtinToolsEnabled())
-            const { tools, advertised } = advertisedFor({ mode, workspace: workspaceId === null ? null : { id: workspaceId }, folder: runFolder, skills, scripts: scriptTools, servers: serverTools, pure })
-            toolLoop.advertised = advertised
-            if (runFolder !== null) {
-                toolLoop.folder = runFolder
-            }
+            const scope = buildTurnScope({ mode, workspace: workspaceId === null ? null : { id: workspaceId }, folder: runFolder, skills, scripts: scriptTools, servers: serverTools, pure })
+            applyTurnScope(toolLoop, scope)
             // Reported tokens of the attempt in flight that the conversation's usage does not hold yet; the sink moves them there.
             let runReported = 0
             // The first round's prompt size of the main request (input and cache), and the compaction point it was sent with.
@@ -1665,10 +1664,10 @@ async function runSendWith(
                 formated: assemble(),
                 bias: {},
                 staticModel: preset.model,
-                tools,
+                tools: scope.tools,
                 toolLoop,
                 noMultiGen: true,
-                useStreaming: tools.length === 0,
+                useStreaming: scope.useStreaming,
                 maxTokens: preset.maxTokens,
                 temperatureOverride: preset.temperature,
                 extractJson: '',

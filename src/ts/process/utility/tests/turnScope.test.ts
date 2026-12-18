@@ -1,0 +1,110 @@
+/**
+ * E0 (D2-0): `buildTurnScope` is `advertisedFor` plus the folder and the streaming value, for every input shape a
+ * Utility or Hybrid run has today; `applyTurnScope` puts exactly the scope's set and folder on the loop.
+ */
+import { describe, expect, test, vi } from 'vitest'
+
+vi.mock('../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
+
+import { WORKSPACE_TOOLS } from '../../mcp/workspaceclient'
+import { advertisedToolKey, newToolLoop, type ToolLoopFolder } from '../../request/toolLoop'
+import { advertisedFor, type AdvertisedTool } from '../advertisedFor'
+import { applyTurnScope, buildTurnScope, streamingPolicy, type TurnScopeInput } from '../turnScope'
+
+const SKILL = { label: 's', src: 'user', id: 'u1', name: 's', description: 'd' } as const
+const SCRIPTS: AdvertisedTool[] = [
+    { ...WORKSPACE_TOOLS[0], name: 'script_a', mcpURL: 'wsscript:w1/a' },
+    { ...WORKSPACE_TOOLS[0], name: 'script_b', mcpURL: 'wsscript:w1/b' },
+]
+const SERVERS: AdvertisedTool[] = [{ name: 'lookup', description: 'd', inputSchema: { type: 'object' }, mcpURL: `wsmcp:http/srv-1/${'a'.repeat(64)}` }]
+const SAME_FOLDER: ToolLoopFolder = { workspaceId: 'w1', canon: 'C:/synthetic/w1' }
+const OTHER_FOLDER: ToolLoopFolder = { workspaceId: 'w2', canon: 'C:/synthetic/w2' }
+
+function matrix(): Array<{ name: string, input: TurnScopeInput }> {
+    const cases: Array<{ name: string, input: TurnScopeInput }> = []
+    for (const mode of ['utility', 'hybrid'] as const) {
+        for (const workspace of [null, { id: 'w1' }]) {
+            for (const pure of [false, true]) {
+                for (const [folderName, folder] of [['omitted', undefined], ['null', null], ['same', SAME_FOLDER], ['other', OTHER_FOLDER]] as const) {
+                    for (const skills of [[], [SKILL]]) {
+                        for (const scripts of [[], SCRIPTS]) {
+                            for (const servers of [[], SERVERS]) {
+                                const input: TurnScopeInput = { mode, workspace, skills, scripts, servers, pure }
+                                if (folder !== undefined) {
+                                    input.folder = folder
+                                }
+                                const name = `${mode} ws=${workspace === null ? 'none' : 'w1'} pure=${pure} folder=${folderName} skills=${skills.length} scripts=${scripts.length} servers=${servers.length}`
+                                cases.push({ name, input })
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return cases
+}
+
+describe('E0: buildTurnScope is advertisedFor plus the folder and the streaming rule', () => {
+    test.each(matrix())('$name', ({ input }) => {
+        const expected = advertisedFor(input)
+        const scope = buildTurnScope(input)
+
+        expect(scope.tools).toEqual(expected.tools)
+        expect([...scope.advertised]).toEqual([...expected.advertised])
+        expect([...scope.advertised]).toEqual(scope.tools.map((tool) => advertisedToolKey(tool.name, tool.mcpURL)))
+        expect(scope.useStreaming).toBe(scope.tools.length === 0)
+        expect(scope.folder).toBe(input.folder ?? null)
+    })
+
+    test('anchors: a workspace-free run with pure tools does not stream; one without them streams; a workspace run does not', () => {
+        expect(buildTurnScope({ mode: 'hybrid', workspace: null, pure: true }).useStreaming).toBe(false)
+        expect(buildTurnScope({ mode: 'hybrid', workspace: null, pure: false }).useStreaming).toBe(true)
+        expect(buildTurnScope({ mode: 'utility', workspace: { id: 'w1' } }).useStreaming).toBe(false)
+    })
+
+    test('an injected streaming rule decides the streaming value and receives the scope\'s tools', () => {
+        const policy = vi.fn((_tools: readonly AdvertisedTool[]) => true)
+        const scope = buildTurnScope({ mode: 'utility', workspace: { id: 'w1' }, streamingPolicy: policy })
+
+        expect(scope.useStreaming).toBe(true)
+        expect(policy).toHaveBeenCalledTimes(1)
+        expect(policy.mock.calls[0][0]).toBe(scope.tools)
+        expect(buildTurnScope({ mode: 'hybrid', workspace: null, streamingPolicy: () => false }).useStreaming).toBe(false)
+    })
+
+    test('the default streaming rule streams only without tools', () => {
+        expect(streamingPolicy([])).toBe(true)
+        expect(streamingPolicy(SERVERS)).toBe(false)
+    })
+})
+
+describe('E0: applyTurnScope', () => {
+    test('a scope without a folder sets the advertised set and leaves the folder absent', () => {
+        const loop = newToolLoop(null)
+        const scope = buildTurnScope({ mode: 'hybrid', workspace: null, pure: true })
+
+        expect(applyTurnScope(loop, scope)).toBeUndefined()
+        expect(loop.advertised).toBe(scope.advertised)
+        expect('folder' in loop).toBe(false)
+    })
+
+    test('a scope with a folder sets the folder and the advertised set together', () => {
+        const loop = newToolLoop(null)
+        const scope = buildTurnScope({ mode: 'utility', workspace: { id: 'w1' }, folder: SAME_FOLDER })
+
+        applyTurnScope(loop, scope)
+
+        expect(loop.folder).toBe(SAME_FOLDER)
+        expect(loop.advertised).toBe(scope.advertised)
+    })
+
+    test('guard: a scope without a folder leaves a folder already on the loop as it was', () => {
+        const loop = newToolLoop(null)
+        loop.folder = SAME_FOLDER
+
+        applyTurnScope(loop, buildTurnScope({ mode: 'utility', workspace: { id: 'w1' } }))
+
+        expect(loop.folder).toBe(SAME_FOLDER)
+    })
+})

@@ -34,6 +34,7 @@ import type { ServerListing } from '../runServerTools'
 import {
     newUtilityConversation, sendUtility, setUtilityWorkspace, stopUtility, utilityConversation,
 } from '../utilityConversation.svelte'
+import { expectScopedRequests } from './requestScopeCheck'
 
 type Sent = {
     formated: Array<{ role: string, content: string }>
@@ -103,6 +104,7 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
+    expectScopedRequests(h.request.mock.calls)
     utilityConversation.mode = 'utility'
 })
 
