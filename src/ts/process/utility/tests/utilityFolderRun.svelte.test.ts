@@ -417,8 +417,8 @@ describe('T7d a folder write approved after the page can no longer save', () => 
 
         await sendUtility('p1', 'go')
 
-        // The approval reads the file's hash first; the write command itself must never reach the wire.
-        expect(fw.names().filter((cmd) => !['folder_check_root', 'folder_hash'].includes(cmd))).toEqual([])
+        // The approval reads the file's hash first and the first consent read retains the bound root; the write command itself must never reach the wire.
+        expect(fw.names().filter((cmd) => !['folder_check_root', 'folder_hash'].includes(cmd))).toEqual(['folder_retain'])
         expect(content).toEqual([{ type: 'text', text: 'Stopped before folder_write ran.' }])
         expect(utilityConversation.steps.map((step) => step.outcome)).toEqual(['stopped'])
         expect(utilityConversation.turns.at(-1)).toMatchObject({ state: 'failed', error: 'This tab can no longer save, so the reply was stopped.' })
