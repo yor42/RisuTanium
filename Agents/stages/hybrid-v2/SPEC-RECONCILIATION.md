@@ -214,7 +214,7 @@ Not filed; lane A files it. Small follow-up code change to the M1 classifier, no
 ## 7. Records gaps (for lane A; no question needed)
 
 - R-1 to R-3 of the first draft are closed on main: the dangling MC-12700 pointer and the missing Q1-Q8 verbatim text (MC-12899 item 1), the issue-text rulings (MC-12892 to MC-12895), and the two "L1" labels (MC-12899 item 3).
-- R-4: SUBAGENTS-RESEARCH line 146 labels SPEC:50 and SPEC:111 a hard constraint; both are proposal text (SR-13, SR-27). Not edited here (that document is outside this ticket's amendment list); later briefs cite this file instead.
+- R-4: SUBAGENTS-RESEARCH line 146 labels SPEC:50 and SPEC:111 a hard constraint; both are proposal text (SR-13, SR-27). Not edited here (that document is outside this ticket's amendment list); later briefs cite this file instead. Closed 2026-12-18 (rec1218): SUBAGENTS-RESEARCH line 146 now calls them proposals.
 
 ## Appendix A. Minimal questions for the maintainer (for lane A's waves; not asked here)
 

@@ -53828,3 +53828,569 @@ Maintainer rulings asked with AskUserQuestion in the #2167 ticket session on 202
 **Not chosen.** (c) appending `/chat/completions` to a `/v1` URL in the builder (changes requests of existing connections whose URL ends in `/v1`), (b) a preset marker (needs a persisted field). Known gap: a hand-typed `.../v1` base still posts to `/v1`, as before.
 
 **Side effect.** Test and Fetch models on an existing connection whose URL is a full `.../chat/completions` path now read `<base>/models` instead of `.../chat/completions/models` (which no server serves).
+
+### MC-12838 — S0: ship with the long hidden non-streamed stall as a follow-up
+2026-12-18, s0 session. Device row DV-2195-2 found that a hidden workspace Hybrid run with a ~70 s non-streamed request gets its reply but completes only on return; the keep-alive stays up and a force-stop in that window loses the turn. The code path is on main too. Asked whether to fix it inside S0 or ship S0 and file a follow-up. Answer: "Ship S0, file follow-up" (recommended). Follow-up: #2218. The Hybrid Home run card (MC-12834) is #2219.
+
+### MC-12890 — #2167 amendments given without an ID, numbered here for citation, 2026-12-18
+
+- Tag: consolidation record, no new decision. Related: #2167, MC-12740, MC-12741, MC-12742, MC-12747, MC-12748, MC-12749.
+
+The #2167 entries MC-12740 to MC-12749 each hold one or more "Amendment, 2026-12-18 (AskUserQuestion; no new ID)" paragraphs because that session's block was spent. The binding text stays in the parent entry; this entry gives each amendment a citable number and states its answer in one line. The parent entry's paragraph wins where the two differ.
+
+1. **MC-12890(1)**, amends MC-12740: "Defer Node web tools" over "Keep Node search via proxy". Version 1 offers no web tools on a Node-hosted page; both switches there are disabled with a line saying the feature is not yet available on this server.
+2. **MC-12890(2)**, amends MC-12741: "Accept" over "Older builds refuse". An older build that does not know the web mark opens such a chat normally and its tools run without the strict gate. The `req` field is not used.
+3. **MC-12890(3)**, amends MC-12742: "Page links ask" over "Everything asks" and "Keep, cap links". An address taken from a fetched page always asks with the full address shown (Allow once or Deny) and no site grant covers it.
+4. **MC-12890(4)**, amends MC-12747: "Store the host" over "Store nothing". A reply that used the web stores the host names it read, no page text, kept in the conversation and in `.rtb` backups.
+5. **MC-12890(5)**, amends MC-12748: "Hybrid/Utility only" over "Role-play too". The third-party-result rule applies in Hybrid and Utility chats only.
+6. **MC-12890(6)**, amends MC-12749: "Yes, for search" over "No". Web search may use a SearXNG address on the same PC (`localhost`); the loopback refusal applies to page reading.
+
+### MC-12891 — Q-T0: grant-free, workspace-free Hybrid turns offer read-only built-ins and a reminder; those turns are not streamed, 2026-12-18
+
+- Tag: **ruling** (the answer) plus **design consequence** (non-streamed). Date: relayed 2026-12-18; PURETOOLS-SIZING.md, MC-12840 and issue #2192 date the same answer 2026-12-17 (source of the discrepancy UNKNOWN). Amends MC-12540 for non-file tools. Related: #2150, #2192, MC-7193, MC-12840 to MC-12842, MC-12744.
+
+**Question as proposed** (`SUBAGENTS-RESEARCH.md`, Q-T0): "Does MC-12540's 'tool-free' cover only file tools (the MC-7193 context) or every tool? Options: offer read-only built-ins and a reminder there, which makes those turns non-streamed (D2-1/D2-3) (recommended if #2177 adds built-ins); only in conversations with a workspace or a grant; no."
+
+**Answer.** "YES" (relayed as: "grant-free workspace-free Hybrid turns offer read-only built-ins and a reminder, non-streamed"). Whether the asked option carried a "(Recommended)" label is UNKNOWN.
+
+**Effect.** MC-12540's "no grant = tool-free and streamed" now covers file and folder tools only. Without a folder grant the assistant may be offered read-only built-in tools and a reminder, and such a reply appears all at once (MC-12744 did the same for web tools alone; MC-12840 to MC-12842 extend it to the pure tools). Nothing is built by this entry. Consequence stated in the sizing documents: every ordinary grant-free Hybrid chat stops streaming while tools are advertised.
+
+### MC-12892 — Q-B3/Q-B4: a reminder tool plus tool-free scheduled model runs, not the recommendation; issue-text rulings of #2192 and #2194 recorded, 2026-12-18
+
+- Tag: **ruling**, NOT the recommendation. Date: relayed 2026-12-18; issues #2192 and #2194 date it 2026-12-17. Related: #2192, #2194, #2195, #2177, #2178, MC-12891.
+
+**Question as proposed** (`SUBAGENTS-RESEARCH.md`): Q-B3 "Timer/alarm tool scope for #2177. Options: reminder only: a notification that opens the conversation, no model run (recommended); a scheduled model turn (needs Q-B4 and an Android architecture change); no timer tool." Q-B4 "Unattended (scheduled) model runs. Options: not in this campaign (recommended until S2 and S3 are in use); tool-free scheduled runs only; with read access through a new 'allowed unattended' level, extending the inert approval slot (MC-7980). Any option but the first needs a service-hosted headless WebView or a native run loop on Android."
+
+**Answer.** "Reminder plus tool-free scheduled runs", which is not the Q-B4 recommendation ("not in this campaign").
+
+**Recorded from the issue texts** (their bodies, which state these rulings and said they were to be recorded as MC entries):
+
+- **#2192** (reminder tool): a built-in reminder tool; persisted list plus native scheduling; the notification opens the conversation; no model run. Tier 2 critical (persisted format and native scheduling). Needs the pure-tools slice sized first.
+- **#2194** (scheduled runs): reminder plus tool-free scheduled model runs. On Android this needs a service-hosted headless WebView or a native run loop, an architecture change (Tier 2 critical design, not a measurement). Depends on the S0 keep-alive slice and the reminder tool.
+
+**Not decided here.** Unattended runs with read access (the "allowed unattended" level), assistant-initiated first messages, desktop tray or autostart, Android exact-alarm and boot-receiver permissions. Spec lines that forbid background services and automatic execution on resume (`Agents/RisuTanium-Hybrid-Assistant-v2.md` lines 50 and 111) are third-party proposals; this ruling amends them only for tool-free scheduled runs and the reminder, and the design ticket must say how it meets them.
+
+### MC-12893 — Q-S1 to Q-S4: a read-only sub-run first, no grants, shared cap, preset and model only; issue-text ruling of #2193 recorded, 2026-12-18
+
+- Tag: **ruling** (all four answers match the research document's recommended options). Date: relayed 2026-12-18; issue #2193 dates it 2026-12-17. Related: #2193, #2178, MC-3375.
+
+**Answers** (options as proposed in `SUBAGENTS-RESEARCH.md`):
+
+- Q-S1: a read-only delegated sub-run first (over fan-out first and not now).
+- Q-S2: the child gets no grants: read-only built-ins and workspace read tools only (over a read-only folder handle and inheriting the parent's grants).
+- Q-S3: the child's tokens count toward the parent conversation's cap and its 25 rounds (over a separate child cap and the `runLLM` behaviour).
+- Q-S4: specialist assistants used as children carry preset and model only, no grants or memory reads (over also their memory reads and not offered).
+
+**Open (not in the relayed answers).** The research document's Q-S3 side question, whether MC-3375's "the nested AI call runs without a prompt" stays for children, is UNKNOWN; a design must ask it. Needs sizing (issue #2193). Fan-out and specialists with memory remain unruled.
+
+### MC-12894 — Q-B1, Q-B2, Q-Q1: keep-alive for the whole run, "needs you" notice and never auto-approve, Quick Chat inline reply only into a live process; issue-text ruling of #2195 recorded, 2026-12-18
+
+- Tag: **ruling** (answers match the recommended options). Date: relayed 2026-12-18; issue #2195 dates them 2026-12-17/18. Related: #2195, S0 entries MC-12830 to MC-12837, MC-3309, MC-3790.
+
+**Answers** (options as proposed in `SUBAGENTS-RESEARCH.md`):
+
+- Q-B1: a Utility or Hybrid run keeps the app alive on Android for the whole run, including the settle save, like a chat reply (over today's partial behaviour). The notification's Stop also stops these runs (recorded as MC-12830).
+- Q-B2: when approval is needed while the app is hidden, release the run's keep-alive after a short bound and post a "needs you" notification; never auto-approve (over waiting with the service up, ending the run `stopped`, and auto-deny on timeout).
+- Q-Q1: Android Quick Chat inline reply only into a live process (over opening the app only and a background reply without opening the app). With the process dead the notification only opens the app. This belongs to slice S3, not S0.
+
+**Not decided.** The home-screen widget form of the Quick Chat idea (comment on #2150) and any background reply without a live process.
+
+### MC-12895 — C1 shortcut, B1.0 item cap and context fusion, M1 re-size and D1 stage order, 2026-12-18
+
+- Tag: mixed; each item is labelled. Date: relayed 2026-12-18. Related: #2198, #2162, #2185, #2197, MC-12571, MC-12780, MC-12810, `Agents/stages/hybrid-v2/CAMPAIGN-MAP.md`.
+
+1. **C1 Quick Chat shortcut (ruling).** Rust route with no capability change for the plugin; default chord Ctrl+Shift+Space, off by default and pre-filled (opt-in); pressing it only reveals the window in C1; dropping `minHeight` belongs to C2. Source: relayed answers and the #2198 body (which states the same rulings, dated 2026-12-17/18). The verbatim question is not in the repository. The earlier handoff idea "Ctrl+Alt+Space" is not adopted.
+2. **B1.0 (ruling, lane-A-relayed paraphrase of the AskUserQuestion answer, 2026-12-17/18).** Answer as relayed: "keep cap 8 limit visible; fuse context; no up-front dialog". The cap of 8 stays and the context is fused; this closes the two open items of MC-12571 (MC-12571 notes the bench found fusion never helped and lowered recall on 1,000 notes). The "no up-front dialog" part answers the question "whether the keep-screen-on notice should ALSO be an up-front dialog (today it is only on the restore progress card; #2145, PR #2146)": the notice stays on the progress card only. The verbatim question and answer are in lane A's session transcript, not in the repository; the pairing of the cap and fusion with that dialog answer is as relayed by lane A.
+3. **M1 re-size ruling (lane-A-relayed paraphrase of the AskUserQuestion answer, 2026-12-17/18).** The maintainer answered "Stage re-size now" to "after your Ask B1 = YES ruling, stage a Tier 2 session to revise the M1 boundary and classifier so that only file text is excluded from cross-chat recall". The re-size itself is PR #2190 (`M1-RESIZE.md`); its own question Q1 "Only on replies" is MC-12780, and the implementation is MC-12810. The verbatim text is in lane A's transcript, not the repository.
+4. **D1 stage order (ruling; design choice for the stage names).** D1-1b-pre, then D1-1a, then D1-1b, then W2-pre, then D1-1c, serialized on `roots.rs`. This matches `CAMPAIGN-MAP.md` ("D1-0 -> D1-1b-pre -> D1-1a -> D1-1b -> W2-pre -> D1-1c"), an agent-written plan that the maintainer's answer now confirms; D1 is not complete until D1-1c lands.
+
+### MC-12896 — Governance: the full proposal section 2 package is adopted with the verdict vocabulary unchanged, 2026-12-18
+
+- Tag: **ruling** (adoption); the text adopted is section 2 of the maintainer-supplied proposal. Date: relayed 2026-12-18. Related: `Agents/Audits/RisuTanium-Lane-A-Revision-Proposal.md` section 2, audit sections 21 and 22 (G-1, G-3, G-4, G-5, G-7, G-8, G-10), MC-8040, MC-3638, MC-2469.
+
+**Answer.** Adopt the FULL section 2 package ("Governance amendment") of the Lane A revision proposal, with vocabulary unchanged: 2.1 authority and provenance (separate maintainer ruling, design choice, review finding, orchestrator disposition and unconfirmed proposal; quote the decisive answer with its question and caveats; scope, authority, protected asset, concrete failure, affected workflow and least restrictive alternative for each proposed restriction), 2.2 the six finding classifications for Gate 1 and Gate 2 reports with the existing verdict tokens and escalation counters unchanged, and 2.3 the short accepted-risk record with reopen and review triggers.
+
+**Scope limits.** The edits to `docs/workflow/**`, agent profiles and skills ship in a separate PR from the govrev session, which this entry references (PR number UNKNOWN when written). Until that PR merges the repository's gates are unchanged. This answer adopts section 2 only; sections 3 and 4 of the proposal are taken up by MC-12897 and MC-12898 (each item answered separately), and section 5 candidates left "for separate review" (plugin trust, MCP, web tools, background autonomy, links, secret exclusions, shell, Iris, CSP) stay unchanged. This records the answer; the proposal document itself remains an input and is not an MC entry.
+
+### MC-12897 — Memory: five independent rulings on the Hybrid memory amendment, 2026-12-18
+
+- Tag: **ruling** for each numbered item; each is independent. Date: relayed 2026-12-18. Related: audit CAND-04 to CAND-08, MC-12701, MC-12780, MC-12842, MC-7881, MC-902, M1 classifier `memoryEligibility.ts`.
+
+1. **Personal LTM in tool-capable requests (CAND-04, AUD-051).** Allow eligible personal long-term memory in tool-capable requests. This removes the spec's blanket omission ("do not send personal LTM in a tool-enabled request by default"); advertising a tool alone does not change source eligibility, which stays decided by the M1 classifier (records session's reading of "eligible"). In the records session's reading it supersedes the omission that MC-12842 kept for tools that read or send data (that link is not stated in the answer).
+2. **Workspace chats (CAND-05, AUD-050).** Workspace conversations use project-local recall by default, with explicit user control over personal context entering a workspace and over anything leaving it. This replaces the M1 exclusion "W1", which was an unasked designer assumption. Follow-up needed: the shipped classifier predicate admits only `mode === 'hybrid' && workspaceId === null` (`memoryEligibility.ts`), so a small change plus its tests is owed; the controls for personal context entering and leaving a workspace need a design and are not specified by this answer.
+3. **Durable-fact approval (CAND-06, AUD-053).** Approval is required only for facts extracted after a file task (MC-12701 Ask B2), not for all durable facts. This is the reading of MC-902 item 3 ("does not mandate review but still allows the user to review").
+4. **MC-7881 (CAND-08, AUD-046).** MC-7881 ("the first Hybrid does not use ChroMemory; memory is decided later on measured need") is recorded as superseded, as the answer directs. The relayed answer names no superseding entry; the campaign's memory rulings (MC-12701 and this entry) are what replaced it in practice. The deferral no longer blocks Hybrid memory work.
+5. **Legacy unmarked chats (CAND-07, AUD-056): OPEN.** Whether chats saved before the mark existed count as clean, count as ineligible or are asked at first enablement was NOT answered. The planned default (treated as clean, "L1" in `M1-PROVENANCE-EVAL.md`) is an unasked designer assumption (not the #2174 "L1" of MC-12702; see MC-12899).
+
+### MC-12898 — Tool authorization: scoped Create grant, plan-scoped batch approval, Once unchanged; same-chat transition to be designed; MC-7191 condition status, 2026-12-18
+
+- Tag: **ruling** for (j); **design instruction** for (k). Date: relayed 2026-12-18. Related: audit CAND-01, CAND-02, CAND-14, MC-7191, MC-10740, MC-12540, MC-12541, MC-3374, MC-9281, proposal section 4.
+
+**(j) Rulings.**
+
+- An opt-in, scoped Create grant: no overwrite and a finite operation cap.
+- A plan-scoped batch approval for an enumerated, previewed selection of operations (bound to the exact operations and both endpoints, per proposal section 4).
+- "Once" stays as MC-12541 defines it: it ends at the first approved change; a batch approval is a different, plan-scoped authorization and does not change Once.
+- Modification of an existing file keeps diff review. Deletion and external transfer keep their own separate approvals; folder consent does not confer them.
+
+**MC-7191 condition status.** MC-7191 (2026-12-04) said an "Allow for this reply" and a saved "always" for real-folder writes "arrive only after undo ships". The audit records that undo shipped (journal of 50 entries, 5 MiB per copy, 50 MiB total, 30 days) and that no later record asked whether the condition is met; MC-10740 generally confirmed the 2026-12-04 rulings without naming it. Undo shipping is the audit's reading (the maintainer did not state in words that the condition is met); the answer above is the one that addresses the condition. It does not by itself add "allow for this reply" or a saved "always" for modifications or deletes. Current behaviour (every real-folder write asks, once or deny, with a diff) stays until a ticket is approved and built.
+
+**Open, to settle in the D1/D2 designs.** D1's recorded rule that every mutation shows the allow-once card even under a Remember grant (CAND-14; `D1-DESIGN.md`) has to be reconciled with an opt-in Create grant; cross-root move source removal (D3, CAND-15) and binary-safe copy (CAND-16) are separate unanswered items.
+
+**(k) Same-chat transition (CAND-02): design instruction.** Design a per-turn authorized request boundary in D2, sized first (Gate 1 sizing), with no code before approval. The workspace lock after the first turn and the MC-3374 one-or-none rule stay in force until that design is approved; MC-9281 requires the advertised tool set and the gate to change in one step.
+
+### MC-12899 — Corrections to the record: MC-12700 pointer, MC-12704 to MC-12709, the two "L1" labels, DV8, 2026-12-18
+
+- Tag: corrective addendum; nothing here is a new maintainer decision. Date: 2026-12-18. Related: MC-12700, MC-12702, MC-12764, audit section 10.2 and section 14 item 2. Entries are append-only; this entry corrects by addendum.
+
+1. **MC-12700 is a dangling pointer.** It says the maintainer's Q1-Q8 answers (2026-12-17) "are recorded in the preamble of issue #2150 and in the sizing documents". Checked on 2026-12-18 with `gh`: the #2150 body is 1,173 characters with no Q1-Q8 answers, and its only comment (2026-12-17T10:11:45Z, 701 characters) is the Android Quick Chat "Maintainer idea". The pointer is wrong. The verbatim text of Q1-Q8 and of the maintainer's file-context requirements R1-R10 is MISSING from the repository (audit section 14 item 2); it is not reconstructed here. What survives is lane A's paraphrase in `Agents/Handoffs/archive/laneA-2026-12-13.md` (event log lines for 2026-12-17: Q1 to Q4, then Q5, Q7, Q8 and Q6) and the later summaries in `Agents/stages/hybrid-v2/CAMPAIGN-MAP.md`, and, for the separate A1 questions of #2160 (their own Q1 to Q5), MC-12554 to MC-12558. Lane A also records that for Q6 the maintainer rejected both marker options and asked for provenance-aware asymmetric eligibility. Of the answers only Q3 (durations all three from the start, Remember in the first release) and Q8 (Utility temporary access included) are recorded as NOT the recommendation; whether any other answer differed is UNKNOWN. The wording of those paraphrases is lane A's, not the maintainer's. Use MC-12701 and MC-12780, which carry the maintainer's own answers for memory provenance.
+2. **MC-12704 to MC-12709 do not exist.** They appear only in the audit brief. No entry on origin/main uses them, and none is created here; a citation of them cites nothing. The IDs stay unused.
+3. **"L1" names two different items.** `CAMPAIGN-MAP.md` line 151 lists "L1 (MC-12702)": that L1 is the #2174 shell-hardening item and the citation is correct. The legacy-chat "L1" (old chats without a workspace count as clean) is a different row, in `M1-PROVENANCE-EVAL.md`, and is an unasked designer assumption; it carries no MC. The audit's section 10.2 reading that the map mis-cites it is not supported by the map; do not cite MC-12702 for the legacy-chat rule. See MC-12897 item 5.
+4. **The issue-text rulings** of #2192, #2193, #2194 and #2195 (previously only in issue bodies) are recorded in MC-12892, MC-12893 and MC-12894. The #2198 body ruling is in MC-12895.
+5. **DV8.** MC-12764 recorded the PC window-message dialog ruling but did not edit `docs/workflow/live-checks.md`, which the draft asked for. The rule is now written there (bullet "Native dialogs on the desktop build", PC browser and desktop rows) in the same PR as this entry.
+6. **MC-7191's "until undo exists" condition** is addressed in MC-12898.
+
+### MC-12800 — Folder grants on non-Windows desktop (E4-f), 2026-12-18
+
+Question: should the folder-grant commands be switched off on desktop builds other than Windows (answer `folder-unsupported`, like Android), or work there with a stated residual?
+Answer (maintainer): **work on every desktop, with the residual stated.** Non-Windows desktop grants are outside ruling 8's acceptance (Windows 11); two Unix mount points (or bind mounts) of one export answer No at the overlap check, so one folder can be granted twice through two mount paths without being caught. Android and web keep answering `folder-unsupported`.
+
+### MC-12801 — A refused grant create keeps its claim, 2026-12-18
+
+Question: when `folder_grant_create` is refused (`overlap`, `not-saved`, `invalid`, `bad-handle`), does the folder pick (claim) stay usable for a retry within its TTL?
+Answer (maintainer): **keep the claim.** Only a successful create consumes it, so one pick still yields at most one grant; "Remember could not be saved, use This session" (D-09) needs no second folder dialog. Claims still drop on TTL, overflow, revoke-all, page reset and exit.
+
+### MC-12802 — Linux case-insensitive mounts until D1-1b, 2026-12-18
+
+Question: on Linux the overlap check compares paths case-sensitively, so on a case-insensitive mount (vfat, exFAT, ntfs3, ext4 casefold) `/m/Proj` and `/m/proj` could be granted twice until D1-1b's identity match. Accept as part of MC-12800's residual?
+Answer (maintainer): **accept.** No D1-1a change. D1-1b's Unix identity match (`st_dev`/`st_ino`, Yes-only) is expected to close it, and bind mounts, before D1-4 makes grants user-reachable; the mount-point case of MC-12800 remains.
+
+### MC-12916 — specrecon: classification of the v2 spec against primary records (session disposition), 2026-12-18
+
+- Tag: session disposition, not a maintainer ruling. Date: 2026-12-18. Related: #2150, MC-12895 to MC-12899, `Agents/stages/hybrid-v2/SPEC-RECONCILIATION.md`.
+
+Every spec section and default is classified APPROVED, SUPERSEDED, DESIGN INSTRUCTION, UNRATIFIED (design default or needs ruling), CONFLICT or FACT, with the deciding record quoted. Spec rows and the affected sizing-document lines are tagged in place; nothing is deleted. D1 R(9) is not treated as amended: MC-12898 leaves its reconciliation with the opt-in Create grant to the D1/D2 designs. The remaining questions for lane A's waves are QA-2 (legacy chats, CAND-07), QA-3 (external transfer), QA-4 (streaming for tool turns), QA-5a to QA-5d (D3), QA-6 (B1 remainder) and QA-8 (D4); QA-1 and QA-7 are withdrawn (a confirm-only note and a stated policy under MC-12896). The W1 classifier change is ticket stub M1-W, not filed.
+
+### MC-12917 — specrecon: Gate 2 disposition, 2026-12-18
+
+- Tag: session disposition, not a maintainer ruling. Date: 2026-12-18. Related: MC-12916, #2150.
+
+Gate 2 ran three rounds, each with a fresh doc-verifier on every "approved by MC-x" claim and a fresh native adversarial reviewer on the reconciliation logic (an Opus reviewer was refused by the dispatch policy without a named escalation trigger; the adversarial-reviewer route was used, as the brief allows). Round 1 REJECT: the base was stale; PR #2208 had already recorded the same 2026-12-18 answers as MC-12895 to MC-12899, so the draft's own MC-12910 to MC-12915 were dropped and every citation moved to those entries. Round 2 REJECT: the Create scope's card waiver and post-cap outcome were stated as decided, which MC-12898 leaves to the D1/D2 designs; MC-12894 Q-Q1 was missed; stale tags. Round 3 APPROVE [EDITORIAL]. Doc-verifier rounds: no REFUTED claim; all CORRECTED items fixed. Nits accepted as known limitations: SR-05 and SR-13 wording; the QA-2 (b2) gloss left to the stage's Gate 1. The decision on the mechanism was not changed at the second rejection because every finding was a text-level misstatement, not a design flaw. Reports: session scratch, not committed.
+
+### MC-12850 — Quick Chat shortcut: Rust registration route, Ctrl+Shift+Space as the default chord
+2026-12-17, maintainer ruling passed to the C1 session (#2198, Hybrid v2 #2150) by lane A. The global shortcut is registered from a Rust command (`tauri-plugin-global-shortcut` 2.4.1, the C0 route), so the page gets no global-shortcut capability. The default chord is Ctrl+Shift+Space, not the spec's proposed Ctrl+Alt+Space (C0 found Ctrl+Alt+Space already held by another program on the maintainer's PC). Refs: `Agents/stages/hybrid-v2/C0-SPIKE.md`, `MEMQC-SIZING.md` 7.2.
+
+### MC-12851 — Quick Chat shortcut is off by default, with Ctrl+Shift+Space pre-filled
+2026-12-18, asked by the C1 session. The question stated that while the global shortcut is registered Windows delivers Ctrl+Shift+Space only to it, so the Studio editor's Ctrl+Shift+Space CBS macro-sheet shortcut stops working (its `{ }` button still works). Answer: "Off, pre-filled". The shortcut is an opt-in setting; turning it on registers Ctrl+Shift+Space unless the user picked another chord. Consequence accepted: users who opt in with the default chord lose the Studio keyboard shortcut until they rebind.
+
+### MC-12852 — In C1 the shortcut only reveals the main window
+2026-12-18, asked by the C1 session. Answer: "Reveal window only". Pressing the shortcut unminimizes, shows and focuses the main window and changes no page state; opening Hybrid or a compact view is C2's work.
+
+### MC-12853 — Dropping `minHeight` lands in C2, not C1
+2026-12-18, asked by the C1 session after the 2026-12-17 ruling to drop `minHeight`. Answer: "In C2". C1 leaves `tauri.conf.json` window limits unchanged; C2 drops `minHeight` together with the compact layout and its drag check.
+
+### MC-12854 — A saved Quick Chat chord that fails to register at launch stays on and shows inline
+2026-12-18, asked by the C1 session. Answer: "Stay on, show inline". If the stored chord cannot be registered at app start (another app took it), the setting stays on and is retried at the next launch; the Hotkey settings section shows "Not active" with the reason. No toast or popup at startup.
+
+### MC-12855 — No in-app hotkey overlap check for the Quick Chat chord
+2026-12-18, asked by the C1 session. Answer: "No check, help line". Settings shows a help line that other apps and the Studio editor cannot use the chosen combination while the shortcut is on; there is no match test against in-app hotkey rows (they use `key`, the global chord uses `code`).
+
+### MC-12856 — PC rows that bring a window forward or press the global chord are asked right before they run
+2026-12-18, asked by the C1 session. Answer: "Ask me when ready". The second-launch restore row and the SendInput press row run only after a fresh AskUserQuestion yes at the time; otherwise they are recorded NOT RUN.
+
+### MC-12900 — govrev: audit candidates G-7, G-8 and G-10 adopted alongside MC-12896; prior approval never suppresses a security finding; MC-11770 stays closed, 2026-12-18
+
+- Tag: maintainer ruling. Source: AskUserQuestion in the govrev session, 2026-12-18. Exact time: UNKNOWN. These items were first relayed in lane A's staging prompt for this session and are not in MC-12896.
+- Question (verbatim): "govrev governance PR: lane A's merged record MC-12896 says you adopted proposal section 2 only. Lane A's brief to this session said you also adopted audit items G-7 (proposals are tagged and never cited as hard constraints), G-8 (designs that add a restriction state how they were weighed against MC-8040 'warn rather than restrict') and G-10 (rulings given in issues get MC entries; wrong MC pointers are fixed by a corrective entry from a records session), plus 'prior approval never suppresses a security finding' and 'MC-11770 stays closed'. The draft writes all of these into gates.md and records.md. Is that right?"
+- Answer: "Yes, all adopted (Recommended)". The option text read: "Keep G-7, G-8, G-10, the security rule and MC-11770 in the docs; MC-12900 records your answer here as the source." The recommended label was written by this session. Not chosen: "Only section 2"; "Some of them".
+- Maintainer ruling (relayed by lane A in the same staging prompt, paraphrase, not re-asked): parser-facing tokens are not changed, and their consumers are checked first.
+- Session evidence (observation, not a ruling or choice): on 2026-12-18 searches of `.claude/scripts`, `.claude/settings*.json`, `.claude/workflow-policy.json`, `.claude/rules`, `.github` and the tracked `Agents/` tree found these consumers: `workflow-control.mjs` and its test use the escalation kind `three-reject` (unchanged); `.github/ISSUE_TEMPLATE/follow-up.yml` names blocks-merge in prose; the archived `Agents/Handoffs/archive/lane-a-pr-check.template.js` reads the three verdict tokens and a SUBSTANTIVE/EDITORIAL `severity` per finding. `.claude/hooks` does not exist.
+- G-10 repairs of existing pointers are left to a records session; MC-12899 already corrected the MC-12700 pointer; this PR changes no existing entry.
+
+### MC-12901 — govrev: six finding classifications map onto the unchanged review labels, 2026-12-18
+
+- Tag: design choice (this session), implementing MC-12896. Where: `docs/workflow/gates.md` "Finding classifications".
+- Design choice: report names `defect`, `verification-gap`, `new-risk`, `policy-conflict`, `advisory` and `accepted-limitation`. The first three classify SUBSTANTIVE findings; `defect` covers every existing SUBSTANTIVE ground that is not a gap or a new risk, including a breach of a settled ruling. An EDITORIAL finding keeps its label and takes no classification.
+- Design choice: `new-risk` keeps the `[REJECT]` token and counts toward the streak; unaffected work continues in the worktree, but the change does not commit or merge while the affected behavior is reachable.
+- Design choice: `policy-conflict` means an unresolved choice and is listed under "Maintainer questions", unlabelled, so it neither sets the token nor counts toward the streak, as MC-778 says for a product question the grilling missed; applying that at Gate 2 too is this session's choice. A PR whose diff contains the questioned behavior does not commit or merge until the answer is recorded. `advisory` is listed under non-blocking improvements, as the existing `[APPROVE]` wording does.
+- Design choice: an accepted limitation whose invariants hold and whose reopen triggers have not fired yields no finding. Theme-pack capabilities keep the MC-3638 report form (EDITORIAL) and, like any EDITORIAL item, take no classification.
+- Design choice: the commit row of the approval matrix and the pre-merge checklist name the open holds.
+
+### MC-12902 — govrev: blocking record, Gate 1 and Gate 2 records, prerequisites and label history, 2026-12-18
+
+- Tag: design choice (this session), implementing MC-12896 (proposal 2.2).
+- Design choice: every SUBSTANTIVE finding records contract, input or reachable state, expected and observed or predicted outcome, scope, evidence and a testable closure condition. A missing field is completed, never grounds for dismissal; a fix closes the finding when the condition is met and the contract then holds.
+- Design choice: the Gate 1 workflow, boundaries, acceptance checks and known limitations live in the designer's existing Requirements and scope, Acceptance scenarios and Risks and trade-offs sections; `.claude/agents/designer.md` is unchanged, and the Tier 2 designer brief carries the restriction fields. For Tier 0 and Tier 1, Gate 2 compares with the in-session plan or the issue's acceptance text.
+- Design choice: a changed label or classification does not reset the round count, the reject streak or the history of the same unresolved issue; moving an open SUBSTANTIVE finding to a non-blocking class states what evidence changed, and a disputed classification takes the arbiter route.
+
+### MC-12903 — govrev: the governance dry run is the worked example in gates.md, 2026-12-18
+
+- Tag: design choice (this session). Three of the four cases come from the adopted proposal 2.3 example; the dry-run framing is proposal section 6 item 1, which stays an unconfirmed proposal.
+- Design choice: a permitted create is `accepted-limitation` and cannot block; an unauthorized overwrite breaks an invariant and is a `defect`; a new background caller leaves the invariants intact but breaks the trust assumption and expands authority, so it is `new-risk` and the change does not merge while that path is reachable; an optional extra warning is `advisory`.
+
+### MC-12904 — govrev: where decision provenance, product-restriction fields, the MC-8040 check and the choice-question rule are written, 2026-12-18
+
+- Tag: design choice (this session) on placement and wording; the rules are MC-12896 (proposal 2.1) and MC-12900 (G-7, G-8, G-10).
+- Design choice: provenance goes in `docs/workflow/records.md` "Decision provenance"; restriction fields, the MC-8040 check and the question rule go in `docs/workflow/gates.md` "Before Gate 1".
+- Design choice: a restriction's authority names its kind; a design choice recorded in an MC entry does not settle product policy. G-7 forbids citing a proposal as a hard constraint or as the authority for an acceptance or rejection criterion; a plan may take an item as a tagged design choice.
+- Design choice: MC-8040's ruling text is about workspace security (#1269 T6-G). The check weighs it everywhere, not as a ban (the maintainer kept hard restrictions after weighing it: MC-8861, MC-8863), and it never weighs against enforcing the user's own rules or closing a `defect`.
+
+### MC-12905 — govrev: accepted-risk record fields and reopen rules, 2026-12-18
+
+- Tag: design choice (this session) on placement; the fields and rules are MC-12896 (proposal 2.3, which includes the substance of audit candidates G-1 and G-5).
+- Design choice: the record normally lives inside the ruling's MC entry, reusing an existing entry that holds the facts. The fields apply to acceptances recorded from now on; earlier recorded acceptances stay valid as recorded, and a missing field is a records gap, not a finding.
+- Design choice: a record covers only the residual risk it names; a security or data-integrity failure it does not name is `defect` or `new-risk` even inside the behavior it covers (MC-12900).
+
+### MC-12930 — Hybrid v2 D2: a per-turn authorized request boundary in the same conversation; locks, approval guards and provider streaming kept; LTM allowed in tool-capable requests for eligible sources; project-local recall for workspace chats (#2150)
+- Tag: maintainer ruling, 2026-12-18 (AskUserQuestion, given to lane A and passed in the d2boundary staging prompt; paraphrase of the answer as relayed, not verbatim). Related: CAND-02 (option b), CAND-04, CAND-05 of the 2026-12-18 constraints audit; MC-9281, MC-3374, MC-3412, MC-12540, MC-12840, MC-12842; `Agents/stages/hybrid-v2/D2-BOUNDARY-SIZING.md`.
+
+D2 designs a per-turn authorized request boundary: the same conversation moves from ordinary chat to a tool-assisted task and back. Tools and gate keys are rebuilt together at an authorized request boundary (advertised set and gate set in one synchronous block, MC-9281). Workspace locks, existing approval guards and provider-specific streaming behaviour are preserved; the return to ordinary chat (and to its streaming value) is tested. Personal LTM may ride tool-capable requests for eligible sources (CAND-04; widens MC-12842, which kept the exclusion for tools that read or send data). Workspace-bound chats get project-local recall (CAND-05; owner M1/B1, whose classifier today excludes every workspace-bound conversation). The workspace lock now has a maintainer source for being kept; the lock's original introduction remains of unknown provenance (audit AUD-012).
+
+### MC-12931 — D2: an attached folder stays attached until the user detaches it or the grant ends (#2150)
+- Tag: maintainer ruling, 2026-12-18, AskUserQuestion in the d2boundary session; answer "Until detached (Recommended)" over "One turn only" and "Reply + re-attach".
+
+In a workspace-free Hybrid chat the attached folder's tools ride every following turn until the user detaches it or its grant ends (Once, Session, revoke, page reset). The attachment is per conversation, in memory only, and never saved in the record (design choice of the sizing, MC-350 untouched).
+
+### MC-12932 — D2: the model may ask for folder access, one card per reply (#2150)
+- Tag: maintainer ruling, 2026-12-18, AskUserQuestion in the d2boundary session; answer "Yes, 1 per reply (Recommended)" over "Only if attached" and "No tool". The question named the risk that injected text could make the model ask.
+
+A request-access tool is offered in any tool-enabled workspace-free turn. It never takes a path; it opens the trusted picker card; at most one card per reply; a denial ends requests for that reply and revokes nothing. Accepted-risk record AR-D2-2 in `D2-BOUNDARY-SIZING.md` section 9 (reopen when #2167 web fetch ships or any unattended caller appears).
+
+### MC-12933 — D2: after an approval inside a reply, the same reply continues (#2150)
+- Tag: maintainer ruling, 2026-12-18, AskUserQuestion in the d2boundary session; answer "Same reply continues (Recommended)" over "Reply ends, resend".
+
+An approved request ends the in-flight provider request after that tool round and a continuation request with the rebuilt tool set completes the same reply: one transcript turn, the same run, Stop, caps and allowance. Design choice that follows (sizing section 3): Design X (same logical and native run), because a Once grant is bound to the native run it was created for (D1-DESIGN section 2).
+
+### MC-12934 — D2: a Session grant approved on the in-reply card joins the chat's attached-folder chip; Once ends with the run (#2150)
+- Tag: maintainer ruling, 2026-12-18, AskUserQuestion in the d2boundary session; answer "Join chip if Session (Recommended)" over "This reply only".
+
+### MC-12935 — D2: the model-initiated folder card offers Once (default) and Session; Remember only in the access manager (#2150)
+- Tag: maintainer ruling, 2026-12-18, AskUserQuestion in the d2boundary session; answer "Once + Session (Recommended)" over "All three".
+
+### MC-12936 — D2: the model's request card pre-ticks every right the model asked for; Attach pre-ticks Discover and Read (#2150)
+- Tag: maintainer ruling, 2026-12-18, AskUserQuestion in the d2boundary session; answer "Tick what was asked", NOT the recommendation ("Discover and Read ticked, asked write rights listed but ticked by the user"). The user can still untick (narrow) before approving; every change still shows its own approval card (MC-3375), so a pre-ticked write right authorizes no write by itself.
+
+### MC-12880 — PT-1 tools-off set: the Custom API endpoint whatever its format, user-added custom models and unresolved model ids (#2204)
+2026-12-18, asked by the pt1 session (AskUserQuestion). Answer: the recommendation. `reverse_proxy` runs without built-in tools whatever `customAPIFormat` says, because local OpenAI-compatible servers cannot be told apart by format; `xcustom:::` models (user-defined URL) and model ids that do not resolve to the catalog are also tool-free; other models get the tools when their format is on the PT-1 allowlist. Refines MC-12840 Q-P4.
+
+### MC-12881 — PT-1 switch placement: the Utility screen panel, next to Conversation limits (#2204)
+2026-12-18, pt1 session. Answer: the recommendation. The device-local "Use built-in tools in chat" switch (MC-12840 Q-P3) sits in the Utility screen panel beside Conversation limits; one UI serves Utility and Hybrid. Not added to Settings.
+
+### MC-12882 — PT-1 plugin interceptors: runs whose only tools are pure keep plugin body interceptors (#2204)
+2026-12-18, pt1 session. Answer: the recommendation. `suppressesInterceptors` is unchanged: suppression stays for workspace runs (MC-3378, MC-7886); a workspace-free Utility run that offers only the pure built-in tools keeps plugin body interceptors, since pure tool arguments come from conversation text the plugin already sees.
+
+### MC-12920 — Batch approval and scoped Create for folder grants (maintainer ruling), 2026-12-18
+
+Source: maintainer ruling, AskUserQuestion, relayed by lane A; binding.
+
+> "design an opt-in scoped Create grant (no overwrite, finite operation cap) plus a plan-scoped batch approval (one user approval for an enumerated, previewed selection, bound to exact operations and BOTH endpoints; per-item recheck; invalidated by revocation, changed arguments, target replacement or profile change; stop new work on cancel, report committed effects, never auto-retry a completed mutation); Once is unchanged (MC-12541); existing-file modification keeps diff review or an explicitly approved bounded plan, remembering a root never approves a modification; deletion, external transfer and arbitrary execution keep their separate approvals; cross-volume move verifies the destination before removing the source and otherwise reports a copy and keeps the source; binary-safe cross-root transfer needs separate sizing (MC-8007); the recovery limits (Undo availability, 5 MiB cap per copy, Undo needs a live grant) must be shown before approval and no Undo promise after expiry. Personal preferences may guide a plan but never constitute consent; verify the flow from model context into tool arguments and show relevant destinations and payloads for sensitive external actions. MC-11770 (no model-as-approval-judge) stays closed."
+
+Plain reading (design choice, not asked): deletes are never plan items; a second batch confirmation for deletes is deferred to D3-0.
+
+Related: #2150, MC-12540, MC-12541, MC-12542, MC-8007, MC-11770, CAND-01, CAND-14..16.
+
+### MC-12921 — Under Once, an approved plan is MC-12541's "one approved batch" (consequence, no amendment), 2026-12-18
+
+Source: consequence of MC-12541 and MC-12920; mechanism is a design choice accepted at Gate 1.
+
+At approve, each Once grant that holds a selected item moves its budget from `Free` to `Plan(plan)`. While the budget is `Plan(plan)`, only that plan's items pass; every other budgeted call and every undo-mode call on the grant answers `once-used`.
+
+The plan settles natively when it is terminal and no item is running:
+- If an item on the grant armed or finished, the grant is deleted.
+- Otherwise the grant returns to `Free`.
+
+Further rules:
+- Close refuses while an item is running.
+- An undo run refuses a Once grant whose budget is not `Free`.
+- Once plan items take no Undo journal entry.
+- A Once grant bound only through deselected items keeps `Free` and leaves the plan's bound set.
+
+D1 invariant 6, 4(1) and 4(7) are amended at design level (3.5).
+
+### MC-12922 — D1 R(9) "every mutation shows the card" amended for Create only (CAND-14), 2026-12-18
+
+Source: consequence of MC-12920 and MC-12923.
+
+Opt-in scoped Create is a per-grant attribute (MC-12923). Modifications, moves and deletes keep their cards or a bounded plan, and Remember never approves a modification.
+
+### MC-12923 — Auto-create duration and runnable types (maintainer answers Q-A1, Q-A2), 2026-12-18
+
+**Q-A1.** Question: how long does an opt-in auto-create allowance last, and with what cap?
+
+Options shown:
+- "One reply, 20 files (Recommended)"
+- "One reply, pick 5/20/50"
+- "Saved with Remember": "Stored with a remembered folder grant (per assistant and folder), cap applying per reply. Outlives the task; needs a control in the access manager and a field in the grants file (no migration if decided before D1-1b merges)."
+
+Answer (maintainer): **"Saved with Remember"** (not the recommendation).
+
+**Q-A2.** Question: may auto-create make runnable files?
+
+Answer (maintainer): **"Exclude runnables (Recommended): scripts, programs and shortcuts always show the usual card even when auto-create is on."**
+
+Consequences:
+- `auto: {create: n}` is a per-grant attribute.
+- D1-1b stores it as an optional field in grants file v1. A value out of `1..=AUTO_CREATE_MAX` (50), or `auto` on a row without Create, makes the file unreadable.
+- It is never allowed on Once grants.
+- Native code arms n per grant per run at run open and is the only authority; TS keeps a display mirror. There is no refill.
+- Narrowing away Create drops it.
+- It is turned on by re-pick in the D1-4 manager (MC-12540: widening means picking the folder again). Off or lower is a narrow.
+- Native code refuses runnable names.
+
+Design choices:
+- **n = 20 per reply** is a default the maintainer may change within `1..=50`, with no format or native change.
+- **Continue:** a round-cap Continue is a user click that starts a new run and a fresh count. A cost-cap Continue keeps the count (MC-7851).
+
+Reading (not asked): `auto` is also allowed on Session grants, held in memory until restart or reload. This falls within Q-A1 because a Session grant lives no longer than a Remember grant.
+
+### MC-12924 — spare
+
+Was Q-B. It was dropped because MC-12920's plain reading covers deletes.
+
+### MC-12925 — Big plans versus the Undo journal (maintainer answer Q-C), 2026-12-18
+
+Answer (maintainer): **"Up to 200, show losses (Recommended): one approval for big jobs; before approval the preview lists which items will have no Undo and how many earlier changes lose theirs. No format change."**
+
+Correction for the record: option (a) was described as "Limit plans so every item keeps Undo", which overstated it. Because each later part evicts the earlier part's Undo, (a) also ends with Undo for the newest 50 only. The corrected text is in design section 10. The error made (a) look better than it is, so it did not bias the choice toward (b).
+
+### MC-12926 — Accepted risks AR-1..AR-3 (batch approval, auto-create, partial results), 2026-12-18
+
+Source: accepted at Gate 1 (opus-reviewer r3 [EDITORIAL]; senior-advisor SOUND WITH AMENDMENTS). Full records: design section 9.
+
+- **AR-1 Plan approval is a TS-layer consent with native item binding.**
+  - Residual risk: a TS bug that approves without the click, or sends mutations without `plan`, is not bounded natively; hostile page code is unbounded (L1).
+  - Reopen triggers: an approve caller outside the preview; a background caller that can freeze or approve; L1 lands; a plan kind that leaves granted folders.
+- **AR-2 Auto-create skips the card in TS; native code bounds count, kind and names.**
+  - Residual risk: the consent outlives the task; names and contents are not previewed; parent folders are uncounted and kept after Undo; Undo eviction.
+  - Reopen triggers: a non-create kind becomes auto-eligible; `auto` becomes reachable from a run the user did not start; a TS path opens a further native run within a reply without a user action; the runnable list shrinks; `AUTO_CREATE_MAX` is lowered.
+- **AR-3 Partial results without rollback.**
+  - Residual risk: a half-applied organization; an armed failure may leave new folders; under Once the grant ends even if every item failed after arming (MC-12541).
+  - Reopen trigger: a plan kind whose partial application loses data.
+
+### MC-12927 — Stage layering for batch approval and auto-create (design choice), 2026-12-18
+
+| Stage | What it does |
+|---|---|
+| D1-1b | Owns the `auto` field of grants file v1: store and load, honour nothing. |
+| BG-1 (native ledger and allowance) | Runs after D1-1c and D1-3's binding shape, before D3-1. |
+| BG-2 (plan tool, preview, executor) | Absorbs D3-3. |
+| BG-3 (opt-in and gate skip) | In the D1-4 manager, after D1-4. |
+| D3-1 | Adds the `copy` kind natively. |
+| D3-2 | TS only. |
+| D1-1a | Merged unchanged. |
+
+CAMPAIGN-MAP needs an addendum for BG-1..BG-3 and the D3-2/D3-3 rescoping. Lane A owns it.
+
+### MC-12928 — One rule for a changed bound grant (design choice), 2026-12-18
+
+When a bound grant's rev changes, or the grant disappears, by a path that leaves the plan in place, the plan becomes `expired`, and every later item call and approve answers `grant-expired`. Registry operations expire the plan eagerly; 4d and approve keep a backstop.
+
+Run close, page reset and revoke-all drop the plan together with the handles. The next item then answers `bad-handle`, and the remaining items are labelled `not-run`.
+
+### MC-12929 — spare
+
+### MC-12980 — Checklist tool: available in every Utility/Hybrid run that allows tools, with or without a workspace (#2211), 2026-12-18
+2026-12-18, asked by the plan2211 session (AskUserQuestion). Answer: the recommendation. The model gets the checklist tool in runs with and without a workspace folder, whenever tools are allowed (the device-local built-in tools switch is on, the model's format is on the PT-1 allowlist, not the Custom API endpoint; MC-12840, MC-12880). Not limited to the workspace-free runs where PT-1's pure tools appear.
+
+### MC-12981 — Checklist tool: a short capped copy of the saved checklist goes into each request (#2211), 2026-12-18
+2026-12-18, plan2211 session. Answer: the recommendation. When a conversation has a checklist, a compact copy is added to each request so the model keeps following it after a new user message or compaction; it costs those tokens every turn. Rejected: no injection, list visible to the model only by calling the tool.
+
+### MC-12982 — Checklist panel is view only; the model owns the list (#2211), 2026-12-18
+2026-12-18, plan2211 session. Answer: the recommendation. The Utility/Hybrid screen shows the checklist and updates it live; the user cannot tick, edit or clear items. Rejected: a Clear button; full tick-and-edit.
+
+### MC-12983 — Checklist limits, statuses and names (#2211), 2026-12-18
+2026-12-18, plan2211 session. Answer: the third option, not the recommendation. At most 20 items, at most 200 characters of text per item; statuses to do, in progress, done and skipped, with at most one item in progress. The UI calls it "Checklist" and the model-facing tool is `update_checklist`, so it is not confused with BG-2's plan-scoped folder batch approval. Rejected: three statuses without skipped; 50 items and 500 characters.
+
+### MC-12984 — Checklist this build cannot read: the panel shows one neutral line (#2211), 2026-12-18
+2026-12-18, plan2211 session. Answer: the recommendation. When a conversation's stored checklist was written by a newer app version and this build cannot read it, the data is kept untouched, the model is not offered the tool, and the Checklist panel shows one neutral line ("Can't show this checklist. It was saved by a newer version of the app."). Rejected: show nothing (the MC-7208 quiet precedent).
+
+### MC-12985 — Checklist read rule: limits are writer rules; shape, version and status are read rules (#2211), 2026-12-18
+2026-12-18, plan2211 session (persisted-format choice, raised by the senior-advisor challenge). Answer: the recommendation. A stored checklist with `v: 1`, an items array of objects with a string text and a known status, and no unknown item members, reads as a checklist even when it breaks this build's limits (item count, text length, characters, more than one item in progress); those limits apply only when the model writes, and the prompt block and panel bound and sanitise what they show. A wrong version, an unknown status or an unknown item member reads as unreadable: kept untouched, the panel shows the MC-12984 line, the tool is not offered. Rejected: treating any limit breach as unreadable, which would make every later cap change a format version.
+
+### MC-12986 — plan2211: Gate 1 and senior-advisor disposition for the #2211 design (session disposition), 2026-12-18
+- Tag: session disposition, not a maintainer ruling. Date: 2026-12-18. Related: #2211, MC-12980 to MC-12985, `Agents/stages/2211/DESIGN.md`.
+
+Gate 1 ran three rounds, each with a fresh opus-reviewer (critical contract: persisted read/write of `record.checklist`). Round 1 [REJECT]: F1, the v1 reader dropped unknown item members on replace, overwriting data this build cannot read (issue #2211 ruling, MC-350); F2-F6 editorial. A senior-advisor challenge (trigger expensive-plan: under MC-350 the first shipped reader's rules are permanent) ran beside round 1: keep the record field, `v`, the per-loop sink, the always-reserved name and no `req` token; make limits writer rules (asked, MC-12985); never-overwrite decided in one store write function; sinks bound and sanitise their own output; one PR after S0. Round 2 [REJECT]: N1, the F1 closure made an unknown item member a read rule, so the executor must build stored items from text and status alone (TodoWrite-style `id`/`activeForm` args would otherwise kill the feature for that conversation); N2-N5 editorial. At the second rejection the mechanism was reconsidered and kept: N1 was a missing invariant and test row, not a design flaw, and no product simplification of the edge case was needed. Round 3 [EDITORIAL]: N1-N5 met, no regression of F1-F6; E1 (mutant M22 named no site and was equivalent at one site) corrected by the orchestrator with the reviewer's stated wording. The replace contract: a replace discards the previous items whole, unknown item members included (a stored value with unknown item members is unreadable and never replaced); unknown top-level members survive a replace unchanged. Reports: `Agents/stages/2211/`.
+
+### MC-12940 — Largest saved auto-create count in the grants file, 2026-12-18
+
+Question: the grants file v1 carries an optional per-grant `"auto": {"create": n}` (maintainer answer Q-A1 of the batch-grant session: auto-create is saved with Remember). What is the largest `n` a file may hold? It is frozen into the format; a different value later makes some files unreadable to some builds.
+Answer (maintainer): **50** (recommended). It equals the largest Q-A option and the batch design's native per-run clamp. An `n` outside 1..50 makes the whole file unreadable, as every other out-of-range field does. The per-reply default (20, pending) is a UI value and is not stored.
+
+### MC-12941 — Auto-create on a grant without Create, 2026-12-18
+
+Question: if `folder_grant_create` asks for auto-create on a grant whose rights lack Create, what happens?
+Answer (maintainer): **refuse as `invalid`** (recommended). A file row that carries `auto` without the `create` right is unreadable. This matches the rule that a narrow removing Create drops the field.
+
+### MC-12942 — MC-12802 closes only partly in D1-1b, 2026-12-18
+
+Question: D1-1b's identity match closes Linux case-insensitive-mount doubles for grant vs grant and for a workspace pick vs a grant, but not for a grant pick vs an existing workspace root (allow-set roots store no identity) nor for a new folder around a remembered grant not yet revalidated since start. Closing them needs a roots-file format change or probing existing roots at pick time, which D1 invariant 10 forbids. Accept as residual?
+Answer (maintainer): **accept** (recommended). Both gaps join the MC-12800/MC-12802 residual; Linux and other non-Windows desktops stay outside ruling 8's acceptance. The PR names them.
+
+### MC-12943 — Remember while the roots file is not held, 2026-12-18
+
+Question: if the workspace roots file could not be opened at start (Windows NotHeld), the overlap check cannot see saved workspace roots, so a new Remember grant could overlap a workspace on disk (no right gained, but ruling 4 breaks on disk). Refuse Remember while the roots file is NotHeld?
+Answer (maintainer): **refuse** (recommended). `folder_grant_create` with `remembered` answers `not-saved` while the roots file is NotHeld; This session still works. The reverse direction (a workspace pick while the grants file is NotHeld) stays a named limitation of D1-1b.
+
+### MC-12944 — Workspace pick gains the identity checks (MC-091 amendment, design record), 2026-12-18
+
+Not a maintainer question: a shared-cause scope amendment under MC-091, as D1-DESIGN Risk 10 foresaw. Failure: without identity, a workspace `folder_pick` could bind a folder that is the same directory as a grant root (8.3 name, junction, case on a case-insensitive mount) or an alias of the profile or app-data folder. Causal connection: D1-1b adds the Yes-only identity match and the protected-root identity bonus to both picks (design 6.5, 6.7). Smallest correction: the workspace pick refuses `overlap` against a grant by identity and applies the identity bonus; an unreadable identity (candidate or environment folder) only skips the bonus and adds no new refusal, so workspace picks never fail on identity trouble. Already bound workspaces are not re-checked (MC-011).
+
+### MC-12945 — A loaded `ident: null` row is kept, never originated (design reading), 2026-12-18
+
+Not a maintainer question: the Gate 1 r2 ruling (O11) on D1-DESIGN section 5, "v1 writers never write `ident: null`". Reading: the writer never ORIGINATES a null ident (every grant this build creates has a volume identity; the pick refuses a candidate without one), but a row loaded with `ident: null` is written back as it was and is never honoured (run open refuses it). Dropping the row on the next unrelated write would be an implicit revoke and lose data a build cannot use (MC-350 keep-data direction). Do not "fix" the writer to drop such rows.
+
+### MC-12990 — d20: D2-0 seam shape (session disposition), 2026-12-18
+
+- Tag: session disposition, not a maintainer ruling. Date: 2026-12-18. Related: #2222, #2150, MC-9281, `Agents/stages/hybrid-v2/D2-BOUNDARY-SIZING.md` 4.1 and 12.2.
+
+`src/ts/process/utility/turnScope.ts` holds `buildTurnScope` (pure; `advertisedFor`'s input plus an optional `streamingPolicy`, returning `{tools, advertised, folder, useStreaming}`), `streamingPolicy(tools)` (default `tools.length === 0`, PT-1's rule) and the synchronous `applyTurnScope`, the only Utility/Hybrid writer of the loop's `advertised` and `folder`. The run owner builds and applies at the old position, before any workspace text is read, and the main request takes `scope.tools` and `scope.useStreaming`. No behaviour change. Choices: `pure` stays computed by the owner, so `turnScope.ts` imports no model catalog; `folder` is passed through as given (not filtered by workspace), as the owner set it before; a null folder leaves the loop's folder untouched; `grants` is not on the types yet (`ToolLoopState` has none), and the S0 source guard already refuses a `.grants` writer in `utilityConversation.svelte.ts` or `turnScope.ts` outside `applyTurnScope` (writers elsewhere, or by aliasing, are outside a text guard; the request checks carry the behaviour), so D1-3/D2-1 add it there. Iris is out of scope. The sizing's mutant cite for "folder not applied" (`utilityWorkspaceRun`) is stale: `utilityFolderRun` and the E0 unit kill it.
+
+### MC-12991 — d20: Gate 1 disposition, 2026-12-18
+
+- Tag: session disposition, not a maintainer ruling. Date: 2026-12-18. Related: MC-12990, #2222.
+
+Designer plan; Gate 1 by a fresh opus-reviewer (the dispatch policy routes a security-boundary review there): ACCEPT WITH CHANGES, all editorial. Applied in implementation: C1 the S0 order check anchors on the `await buildWorkspaceInstructions(` and `await readPinnedSkill(` call sites, not the declarations; C2 the writer regex is stated as one JS literal in the test; C3 S0 refuses `await buildTurnScope`; C4 S0 requires `useStreaming: scope.useStreaming` and `tools: scope.tools` in the owner and no `tools.length === 0` there. Reports: session scratch, not committed.
+
+### MC-12992 — d20: Gate 2 disposition, 2026-12-18
+
+- Tag: session disposition, not a maintainer ruling. Date: 2026-12-18. Related: MC-12990, MC-12991, #2222.
+
+Gate 2 by a fresh opus-reviewer on the critical contract MC-9281: [EDITORIAL], round 1. E1 (MC-12990 overstated the reach of the S0 guard) is fixed in that entry. E2 (the diff file handed to the reviewer was taken against a newer origin/main) is a process note: the branch diff from `11b27bac6` is the reviewed one; the files of this change are unchanged on main since. Evidence: pre-fix base S0 4/4 red on the intended defect, I1 green on base (compatibility guard); after the change the 77 files under `src/ts/process/utility` pass (1742 tests); svelte-check 0 errors; 12 mutants killed (M1 to M9 from the sizing and plan, C3 `await buildTurnScope`, C4 request streaming not from the scope). Local runs used the shared `node_modules` with vite 8.3.5 while the lock pins 8.3.7; CI runs the lock. Reports: session scratch, not committed.
+
+### MC-13000 — w2pre: W2-pre rows 1-5 results and D1-1c consequences, 2026-12-18
+
+- Tag: session disposition, not a maintainer ruling. Date: 2026-12-18. Related: #2150, `Agents/stages/hybrid-v2/D1-DESIGN.md` 6.2, 6.3, 6.9, 13, O-W2, E4-a; `Agents/stages/hybrid-v2/W2-PRE-RESULTS.md`.
+
+Diagnostic probes on this PC (not elevated, synthetic `%TEMP%` folder, no application code). Row 1: `canonicalize` dissolves a mapped letter into `\\?\UNC\server\share\...` and a `subst` letter into the target's `\\?\C:\...`, so 6.9 cost 3 does not apply. Row 2: own name, all local IPv4s and both IPv6 loopback spellings report the local serial and file id; no folder-mounted volume exists here, so that part was not run. Row 3: the first component of a UNC canon is the whole `\\?\UNC\server\share`. Row 4: letter, volume-GUID and junction spellings give one `\\?\C:\...` canon; a real folder mount was not run (needs elevation). Row 5: WSL is installed; the canon keeps the host as written (`wsl.localhost` and `wsl$` stay distinct), serial 0, no file id.
+
+### MC-13001 — w2pre: Gate 2 disposition, 2026-12-18
+
+- Tag: session disposition. Date: 2026-12-18. Related: MC-13000.
+
+doc-verifier read RESULTS against RAW: 22 claims, 17 verified, 5 corrections (loopback-only scope of row 1, unlogged WSL steps, count of nine spellings, C:-only limit on row 2, MC typo), all applied in the PR.
+
+### MC-12960 — E3 measurement variant: side-by-side package, own empty data (maintainer ruling), 2026-12-18
+
+- **MC-12960** (2026-12-18, maintainer via AskUserQuestion, #2111 E3): the Fold 7 E3 run uses a side-by-side measurement variant with package `io.github.yor42.risutanium.measure`, signed with the test key and holding its own empty data; the release-signed app and its real data are never touched, and the variant is uninstalled afterwards. Chosen over running E3 inside the real app after a backup, and over skipping E3. The suffix is a measurement-build switch only; the release package name and key stay as fixed.
+
+### MC-12961 — E3 MEASURE build writes the restore-timing log automatically (maintainer ruling), 2026-12-18
+
+- **MC-12961** (2026-12-18, maintainer via AskUserQuestion, #2111 E3): a MEASURE build writes the restore-timing log and the device/app profile automatically, flushed every few seconds, to the app's external files dir (`Android/data/<package>/files/Documents/risu-e3/`), pulled with `adb pull` or USB file transfer; no UI change. Chosen over an added measure-only export button and over an export button alone (which loses the log on a crash).
+
+### MC-12962 — E3 kit design choices inside MC-12960 and MC-12961 (orchestrator design choice), 2026-12-18
+
+- **MC-12962** (2026-12-18, orchestrator design choice inside MC-12960/12961, not a maintainer ruling): the restore-log command is registered only for `target_os = "android"` measure builds (desktop measure builds write nothing); the `.measure` variant carries an empty launcher-shortcuts overlay so no shortcut opens the release app; the log carries no source kind or file name, because the page cannot tell a picked `content://` File from a path File and the extra source note added a failure surface (Gate 1 r1 simpler path); the maintainer's hand-back line records the file and the folder picked from, and the header carries the source size; `restore-timing.jsonl` appends runs keyed by `runId` and `restore-profile.json` keeps the latest run.
+
+### MC-12970 — Folder backup retention deletes only this PC's own verified backups, 2026-12-18
+
+Asked: "which files may the automatic clean-up delete?" Answer: "Only this PC's own (Recommended)": "Deletes only backups this PC wrote and checked (it keeps its own list). Other PCs' backups and your own copies are never touched. 'Keep 3' means 3 per PC; files from before a reinstall stay until you delete them."
+
+Rejected: folder-wide newest 3 by name pattern.
+
+### MC-12971 — A folder backup that left data out does not prune older backups, 2026-12-18
+
+Asked: a folder backup finishes but left some data out (an unreadable asset, keys written empty after the unreadable-key confirm, or skipped conversations). Answer: "Keep older ones (Recommended)": "New file is saved, nothing older is deleted, and the card says why. The last complete backup survives; the folder can hold more than 3 until a clean run."
+
+### MC-12972 — Leftover backups get a user-confirmed delete action, 2026-12-18
+
+Asked: backups left behind after a reinstall or a folder change are never deleted automatically. Answer: "Offer a delete button": "A 'Delete older backups in this folder' action that lists them and deletes after you confirm. More UI and another delete path to review."
+
+Rejected: a count on the card only (recommended in the ask); saying nothing.
+
+### MC-12973 — Low free space before a folder backup warns and lets the user continue, 2026-12-18
+
+Answer: "Warn, let me continue (Recommended)": "If free space is below the last backup's size, show a warning with Continue/Cancel. A run that still fails deletes its partial file and leaves older backups intact."
+
+Rejected: refuse the run; no check.
+
+### MC-12974 — A backup folder that overlaps a workspace folder is allowed with a warning at pick, 2026-12-18
+
+Asked: the chosen backup folder is also a #1269 workspace folder (or inside one), so assistant tools in that workspace could read or delete backups. Answer: "Allow, warn at pick (Recommended)": "Pick succeeds with a one-time warning naming the risk (warn rather than restrict, MC-8040)."
+
+### MC-12975 — Verify before prune includes a sampled content check, 2026-12-18
+
+Answer: "Add sampled check (Recommended)": "Also checksum ~64 entries spread across the file (sealed: the same spread of chunks, if the format allows). Seconds of extra reading against a multi-GB write; catches wrap-around media before anything is deleted."
+
+Rejected: structural check only.
+
+### MC-12976 — Restore from folder lists every top-level .rtb in the folder, 2026-12-18
+
+Answer: "All .rtb in the folder (Recommended)": "Shows this PC's backups and any other .rtb there (e.g. another PC's synced copies), newest first. Restoring still runs the normal confirm and newer-data check."
+
+### MC-12977 — Where folder backup is unavailable, the row shows disabled with a reason, 2026-12-18
+
+Asked for Android (until #1920), the Node/hosted page and the browser. Answer: "Disabled with reason (Recommended)": "Row shown greyed out with 'Backup folders are only available in the desktop app.' Existing export buttons unchanged."
+
+### MC-12978 — No notice when a workspace folder is picked later over the backup folder, 2026-12-18
+
+Asked: if a #1269 workspace folder is picked later over or above the existing backup folder, should anything warn? Answer: "No extra notice (Recommended)": "Warning only when picking the backup folder, as you ruled. #1269 code untouched; this case is listed as a known limitation."
+
+Rejected: a warning at the workspace pick; a persistent note on the backup row.
+
+Status note: MC-12970 to MC-12978 were ruled for the full-`.rtb` keep-last-3 folder design. Later on 2026-12-18 the maintainer redirected #410 to incremental sync (relayed by lane A, then MC-12979), which paused that design. They stay recorded as rulings for that design (DESIGN.md appendix); which of them carry over to the sync folder is a design question for the next plan, not settled here.
+
+### MC-12979 — #410 re-framed to incremental sync between Tauri instances: per-chat delta, new folder layout, folder key, approvals kept, and the sync design answers, 2026-12-18
+
+Source: maintainer redirect relayed by lane A on 2026-12-18 ("the initial idea was INCREMENTAL backup of save data so it can be easily and quickly synced between different Tauri instances; the current design seems closer to multiple .rtb files in a single folder"), then answers through AskUserQuestion in the fm410 session, 2026-12-18 (items 1-4 on the shape, items 5-12 on the plan-v3 design questions, items 13-14 on storage after the plan-v3 challenge, items 15-16 on plan-v4 open items O1-O2, item 17 after the second Gate 1 reject); binding. One entry because the session's MC block ended here; lane A may split it at fold.
+
+1. Shape. Asked which sync shape. Answer: "Per-chat delta now": "Only changed chats/characters travel and are applied in place. Fastest syncs, but a new identity layer and a partial-apply commit path (critical, large)." Rejected: shared assets plus a small whole-state snapshot per sync (recommended in the ask); keeping full `.rtb` files.
+2. Format. Asked whether to re-rule the 2026-12-16 "no format change" (the ask's text misprinted the year as 2016). Answer: "New folder layout OK (Recommended)": "Allow a fork-only sync-folder layout. .rtb and .bin stay unchanged and round-trip as today; a normal single-file .rtb can still be exported. Needs MC-350 care once Android uses it." This amends the 2026-12-16 "no format change" and "full self-contained .rtb files, no dedup" for the sync folder only.
+3. Encryption. Answer: "Seal everything, folder key": "One folder key, wrapped by your password, encrypts assets too. Private images protected; reverses 'fresh key per file' for the folder and adds a new object envelope." Rejected: seal the snapshot with assets plain (recommended in the ask); plain first. The ask stated the password is still typed each time, so "no remembered secrets" stands. This amends MC-698's fresh-master-key-per-file for the sync folder only; single-file sealed `.rtb` keeps it.
+4. Approvals on pull. Asked whether a pull keeps clearing this device's tool, folder, script approvals and plugin grants as every restore does (MC-3415, MC-2252). Answer: "Keep this PC's approvals": "A pull from your own sync folder keeps this PC's approvals and grants. Fewer prompts; a changed plugin/script from the other PC runs under old approvals (security choice)." Rejected: clear on every pull (recommended in the ask). Restore from a `.rtb` or `.bin` keeps clearing them.
+
+Unchanged from 2026-12-16: desktop first, Android after #1920; manual runs only (no unattended or scheduled sync); no remembered secrets; biometrics out.
+
+5. Both PCs changed since the last sync. Answer: "Pick a side (Recommended)": "You choose whose data wins (whole state), seeing a list of differing characters/chats; Cancel is the default. Matches 'devices take turns, no merge'. Merging can be a later ticket." Rejected: merge disjoint changes.
+6. Retention. Answer: "Newest 3 overall (Recommended)": "Keep the newest 3 of the shared history plus any unmerged branch tips, whoever wrote them. Old snapshots' unshared objects are deleted later." Rejected: 3 per PC. This replaces MC-12970 for the sync folder.
+7. Per-PC data. Answer: "Sync all but UI/plugin perms (Recommended)": "All settings (API keys included, sealed) and memory/search/plugin storage sync; UI prefs, plugin permissions and Android-wrapped keys stay per PC." Rejected: also keep display settings and local endpoints per PC.
+8. Buttons. Answer: "One Sync button (Recommended)": "It pulls, pushes or asks, based on which side is newer (by sync history, not clocks), then shows a summary."
+9. Pick-a-side dialog. Answer: "Theirs / mine / Cancel (Recommended)": "'Use the other PC's sync and discard this PC's changes since last sync', 'Keep this PC's data and publish it', or Cancel (default). Lists differing characters/chats. The losing side stays in its snapshot until clean-up." Rejected: also 'keep both for now'.
+10. GC grace. Answer: "7 days (Recommended)": "A laptop offline longer than 7 days whose next sync references swept objects is detected (never silent) and repaired by re-uploading from that PC."
+11. After a .rtb/.bin restore on a bound PC. Answer: "Name it and ask (Recommended)": "'This PC's data was replaced by a restore since the last sync', then asks before publishing it as the new latest."
+12. Approvals, confirmation of item 4's scope. Answer: "Yes, no extra clearing (Recommended)": "Pull keeps approvals; hash binding already re-asks for changed code. .rtb/.bin restore still clears everything."
+13. Sync tools (a product fact, multi-select). Asked which tool(s) the sync folder will live in. Answer: MEGA with MegaSync (typed in), Dropbox / Google Drive, Syncthing / NAS / SMB, and USB / external drive. OneDrive was not selected. The design must suit all four.
+14. Storage shape. Answer: "Packs in v1 (Recommended)": "~1-2 thousand files instead of ~480k; safe for cloud-drive clients and the later Android route. About +10-15% work in push/clean-up; dead space in old packs is reported, repacking is a follow-up." Rejected: one file per object; measure first.
+15. Lost or damaged base record (plan-v4 O1). Answer: "Ask before publishing (Recommended)": "'This PC's data may have been replaced since the last sync' with Publish / Cancel. One extra question in a rare case; nothing published silently." Rejected: push without asking.
+16. Folder rolled back to an older sync (plan-v4 O2). Answer: "Ask to publish again (Recommended)": "'The sync folder went back to an older sync (from <device>, <time>), maybe by a version restore in your sync app. Publish this PC's data again?' Publish / Cancel. A deliberate rollback isn't undone silently." Rejected: publish automatically.
+17. Two or more competing newest syncs (the edge case behind the second Gate 1 reject; product simplification offered per gates.md). Answer: "Keep full choices, fix plan (Recommended)": "Still offer 'use <PC>'s sync' for any competing sync, or 'keep mine', or Cancel. The designer applies the reviewer's two mechanism fixes (supersede by history ids; all replacing writes after the commit under one recovery record)." Rejected: offer only 'keep mine' or Cancel when 2+ competing syncs exist.
+18. A damaged or incomplete latest sync that the PC which wrote it cannot repair (reinstalled or retired), with no local changes on this PC (plan v5 O3). Answer: "Offer Keep mine (Recommended)": "Show 'Keep this PC's data and publish it' next to Cancel (Cancel is the default). Any PC can make the folder usable again; the broken sync is replaced by the user's choice." Rejected: message only (the folder stays unpullable until the writing PC runs Check and repair or a new folder is set up).
+19. Left-out data in the sync folder (MC-12971 carry-over; the advisor's three-reject escalation found that a permanently left-out item would stop retention and GC forever). Answer: "Name it, keep cleaning (Recommended)": "Every Sync names the left-out items on its result card. Old syncs are still cleaned up (newest 3 kept), so cleanup never gets stuck." MC-12971 therefore does not carry over to the sync folder. Rejected: block cleanup while anything is left out.
+
+### MC-13020 — impl2211: the checklist offer flag goes through D2-0's turn scope (session disposition), 2026-12-18
+- Tag: session disposition, not a maintainer ruling. Date: 2026-12-18. Related: #2211, #2222 (D2-0), MC-9281, MC-12980, `Agents/stages/2211/DESIGN.md`.
+
+The design was written before D2-0 moved the tool list into `buildTurnScope`/`applyTurnScope` (src/ts/process/utility/turnScope.ts). It anticipated this ("assign `advertised` through it"), so no decision changed: `checklist` is one more field of the `buildTurnScope` input (which is `advertisedFor`'s input), and `applyTurnScope` stays the only writer of the loop's advertised set. One consequence follows from MC-12980 and is intended: a workspace run now evaluates `pureToolsAllowed` (before, the workspace check short-circuited it). Streaming is unchanged: a workspace run always offers workspace tools, and in a workspace-free run the checklist is offered only when the pure tools are, so no request changes from streaming to non-streaming.
+
+### MC-13021 — impl2211: checklist copy and `builtinToolsHelp` wording (session disposition), 2026-12-18
+- Tag: session disposition, not a maintainer ruling. Date: 2026-12-18. Related: #2211, MC-5574 to MC-5576, MC-058, MC-12983, MC-12984.
+
+The design's `utility.checklist` strings were reviewed with the ui-copy skill and kept as written. The design's draft for `utility.builtinToolsHelp` was reworded for grammar with the same meaning: "Lets the model keep a checklist and, in conversations without a workspace, check the time, calculate, roll dice and convert units. ..." (the remaining sentences unchanged). The translator wrote all 7 non-English locales; the German line uses the locale's existing term "Arbeitsbereich" for workspace.
+
+### MC-13022 — impl2211: the checklist replace contract (record of the design rule), 2026-12-18
+- Tag: session record of a design rule, not a new maintainer ruling. Date: 2026-12-18. Related: #2211, MC-350, MC-12985, MC-12986.
+
+A replace discards the previous items whole; items have no identity, and a stored value whose items carry a member this build does not know is unreadable and never replaced. Unknown top-level members survive a replace unchanged, so a later top-level member that describes the items must be self-checking or come with `v: 2`. The same sentence is the module doc of src/ts/process/utility/conversations/checklist.ts. Read rule: MC-12985.
+
+### MC-13023 — impl2211: Gate 2 disposition for the #2211 implementation (session disposition), 2026-12-18
+- Tag: session disposition, not a maintainer ruling. Date: 2026-12-18. Related: #2211, MC-350, MC-12985, MC-13020 to MC-13022.
+
+Gate 2: one round, fresh opus-reviewer (critical contract: persisted read/write of `record.checklist`), verdict [EDITORIAL], no substantive finding; the reviewer re-ran M1, M19b, M22 and two mutants of its own (all killed), 41 targeted test files passed and `pnpm check` had 0 errors. F1 (hybridSend rows T3-hybrid, T4n, T5c, T6, T7, T8 fail on base only with scratch shims or by TypeError): reclassified as guards of new behaviour whose evidence is the mutants they kill; the base reproducers that fail by assertion through the real gate are pureToolsRun T1/T3/T4, utilityWorkspaceRun T2/T2d, utilityPrompt T9, runServerTools T15, toolCapability T16 and the static T17 panel rows. F2: the MC-13020 streaming sentence was wrong and is corrected. F3 (T14 fixture uses a simplified usage shape): known limitation; the reviewer's scratch probe with the real usage shape at its maxima measured 4,167,604 B against HARD_UNIT_BYTES 4,194,304 B. F4: the unused `getUtilityChecklist` export was removed. F5: input report only. Report: `Agents/stages/2211/g2-r1.md`
+
+### MC-13070 — e3r: maintainer facts about the E3 run, 2026-12-18
+
+- Tag: maintainer fact (answer to AskUserQuestion, relayed in the session brief; not checked). Date: 2026-12-18. Related: #2111, `Agents/Findings-2026-12-18-2111-e3-50k-fold7.md` section 1.
+
+The E3 fixture was copied to the Fold 7 with `adb push` and then chosen through the system picker (`content://` route), not a path `File`. The maintainer's first slow import was on the earlier non-measure app and was not logged, so whether it was a flake is unproven.
+
+### MC-13071 — e3r: reading of the E3 50k result against PLAN.md 2.4, 2026-12-18
+
+- Tag: session disposition, not a maintainer ruling. Date: 2026-12-18. Related: MC-13070, `Agents/stages/2111/PLAN.md` H1-H7 and 2.4.
+
+Measured 37.7 s for 50,000 entries (1,326 files/s), source read 0.134 ms per slice, `flightWait` 0, rate flat over 10 windows. H1's per-slice constant (37 to 41 ms) is not supported at 50k on this phone and route; the 2.4 branch "at or below the Note 9's" applies (H1 does not explain the Fold 7 at 50k). Count dependence at 451k, offset dependence, thermal state, real-library content and the unlogged first run are untested. #2111 stays open.
+
+### MC-13072 — e3r: 450k scratch fixture generated, 2026-12-18
+
+- Tag: session disposition. Date: 2026-12-18. Related: MC-13071, `E3-RUNBOOK.md` section 7.
+
+`assets-450000-45568-136704-s1337.rtb` was generated with the repo harness (same parameters as the 50k fixture, RTB_ASSETS=450000, seed 1337) under `%TEMP%\risu-b715\e3kit\fixture450`; path, size and hash are in the findings section 7. It is scratch, never committed, not copied anywhere; the maintainer pushes it to the phone.

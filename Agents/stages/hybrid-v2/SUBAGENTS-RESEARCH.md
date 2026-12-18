@@ -143,7 +143,7 @@ A **read-only researcher** fits every rule above and needs no new consent surfac
 
 ## 3. Background task models
 
-Hard constraint first: the spec says "Keep prompts visible and actionable. Refuse or cancel on loss of approval context. No background consent or automatic execution on resume." (`Agents/RisuTanium-Hybrid-Assistant-v2.md:111`) and "Do not add ... background network services" (`:50`). Both are proposal text in a spec the maintainer adopted as a campaign base, not MC entries. Anything below beyond B1 needs a maintainer ruling against them (Q-B1, Q-B2 in section 5).
+Spec proposals first (not hard constraints; amended 2026-12-18 per `SPEC-RECONCILIATION.md` SR-13, SR-27 and R-4): the spec says "Keep prompts visible and actionable. Refuse or cancel on loss of approval context. No background consent or automatic execution on resume." (`Agents/RisuTanium-Hybrid-Assistant-v2.md:111`) and "Do not add ... background network services" (`:50`). Both are proposal text in a spec the maintainer adopted as a campaign base, not MC entries. Anything below beyond B1 needs a maintainer ruling against them (Q-B1, Q-B2 in section 5).
 
 ### B1. Long run while the app is open but the user leaves the chat
 
