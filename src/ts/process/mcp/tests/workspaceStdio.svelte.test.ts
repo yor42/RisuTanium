@@ -1264,3 +1264,33 @@ describe('no failure of a stop is left unobserved', () => {
         expect(stopFailures).toHaveLength(3)
     })
 })
+
+describe('a dispatch gate that turns to stop during the spawn consent', () => {
+    test('(R) a call starts no program, sends no call and is a stopped step', async () => {
+        let parked = false
+        h.onPrompt = () => { parked = true }
+        const run = startRun()
+        run.toolLoop.dispatchGate = () => parked ? 'stop' : 'go'
+        const steps: ToolStep[] = []
+        run.toolLoop.onStep = (step) => { steps.push(step) }
+
+        await M.mcp.callMCPTool('echo', { a: 1 }, { mcpURL: urlOf(), toolLoop: run.toolLoop })
+
+        expect(h.prompts).toHaveLength(1)
+        expect(rig.children).toHaveLength(0)
+        expect(fc.calls).toEqual([])
+        expect(steps.map((step) => step.outcome)).toEqual(['stopped'])
+    })
+
+    test('(G) a listing under the same gate still starts its program', async () => {
+        let parked = false
+        h.onPrompt = () => { parked = true }
+        const run = startRun()
+        run.toolLoop.dispatchGate = () => parked ? 'stop' : 'go'
+
+        await list(run)
+
+        expect(h.prompts).toHaveLength(1)
+        expect(rig.children).toHaveLength(1)
+    })
+})
