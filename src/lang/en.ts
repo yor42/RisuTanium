@@ -4657,6 +4657,11 @@ export const languageEnglish = {
     quickChatShortcutUnavailable: "Global shortcuts aren't available here",
     quickChatShortcutFailed: "Couldn't change the shortcut",
     quickChatShortcutNotActive: (reason: string) => `Not active: ${reason}`,
+    quickChatCompactLabel: "Quick chat",
+    quickChatOpenFull: "Open full chat",
+    quickChatClose: "Close quick chat",
+    quickChatComposerHint: "Enter to send, Shift+Enter for a new line",
+    quickChatCommandsInFull: "Commands work in the full chat.",
     hotkey: "Hotkey",
     hotkeyDesc: {
         reroll: "Reroll",

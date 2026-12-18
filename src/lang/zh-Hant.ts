@@ -4558,6 +4558,11 @@ export const languageChineseTraditional = {
     "quickChatShortcutUnavailable": "此處無法使用全域快速鍵",
     "quickChatShortcutFailed": "無法變更快速鍵",
     "quickChatShortcutNotActive": (reason: string) => `未啟用：${reason}`,
+    "quickChatCompactLabel": "快速聊天",
+    "quickChatOpenFull": "開啟完整聊天",
+    "quickChatClose": "關閉快速聊天",
+    "quickChatComposerHint": "按 Enter 傳送，Shift+Enter 換行",
+    "quickChatCommandsInFull": "指令請在完整聊天中使用",
     "hotkey": "快捷鍵",
     "hotkeyDesc": {
         "reroll": "重新產生",

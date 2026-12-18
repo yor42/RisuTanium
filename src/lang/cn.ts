@@ -4511,6 +4511,11 @@ export const languageChinese = {
     "quickChatShortcutUnavailable": "此处无法使用全局快捷键",
     "quickChatShortcutFailed": "无法更改快捷键",
     "quickChatShortcutNotActive": (reason: string) => `未生效：${reason}`,
+    "quickChatCompactLabel": "快速聊天",
+    "quickChatOpenFull": "打开完整聊天",
+    "quickChatClose": "关闭快速聊天",
+    "quickChatComposerHint": "按 Enter 发送，Shift+Enter 换行",
+    "quickChatCommandsInFull": "命令请在完整聊天中使用",
     "hotkey": "快捷键",
     "hotkeyDesc": {
         "reroll": "重新生成",

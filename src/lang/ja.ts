@@ -4650,6 +4650,11 @@ export const languageJapanese = {
     quickChatShortcutUnavailable: "ここではグローバルショートカットを使用できません",
     quickChatShortcutFailed: "ショートカットを変更できませんでした",
     quickChatShortcutNotActive: (reason: string) => `無効: ${reason}`,
+    quickChatCompactLabel: "クイックチャット",
+    quickChatOpenFull: "フルチャットを開く",
+    quickChatClose: "クイックチャットを閉じる",
+    quickChatComposerHint: "Enterで送信、Shift+Enterで改行",
+    quickChatCommandsInFull: "コマンドはフルチャットで使用できます。",
     hotkey: "ホットキー",
     hotkeyDesc: {
         reroll: "再生成",

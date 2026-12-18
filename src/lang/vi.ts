@@ -4511,6 +4511,11 @@ export const languageVietnamese = {
     "quickChatShortcutUnavailable": "Phím tắt toàn cục không khả dụng ở đây",
     "quickChatShortcutFailed": "Không thể thay đổi phím tắt",
     "quickChatShortcutNotActive": (reason: string) => `Không hoạt động: ${reason}`,
+    "quickChatCompactLabel": "Trò chuyện nhanh",
+    "quickChatOpenFull": "Mở trò chuyện đầy đủ",
+    "quickChatClose": "Đóng trò chuyện nhanh",
+    "quickChatComposerHint": "Nhấn Enter để gửi, Shift+Enter để xuống dòng",
+    "quickChatCommandsInFull": "Lệnh chỉ dùng được trong trò chuyện đầy đủ.",
     "hotkey": "Phím nóng",
     "hotkeyDesc": {
         "reroll": "Tạo lại (Reroll)",

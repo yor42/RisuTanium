@@ -4512,6 +4512,11 @@ export const languageKorean = {
     "quickChatShortcutUnavailable": "여기서는 전역 단축키를 사용할 수 없어요",
     "quickChatShortcutFailed": "단축키를 변경하지 못했어요",
     "quickChatShortcutNotActive": (reason: string) => `비활성: ${reason}`,
+    "quickChatCompactLabel": "빠른 채팅",
+    "quickChatOpenFull": "전체 채팅 열기",
+    "quickChatClose": "빠른 채팅 닫기",
+    "quickChatComposerHint": "Enter로 전송, Shift+Enter로 줄바꿈",
+    "quickChatCommandsInFull": "명령어는 전체 채팅에서 사용할 수 있어요",
     "hotkey": "단축키",
     "hotkeyDesc": {
         "reroll": "재생성",

@@ -4517,6 +4517,11 @@ export const languageGerman = {
     "quickChatShortcutUnavailable": "Globale Tastenkürzel sind hier nicht verfügbar",
     "quickChatShortcutFailed": "Tastenkürzel konnte nicht geändert werden",
     "quickChatShortcutNotActive": (reason: string) => `Nicht aktiv: ${reason}`,
+    "quickChatCompactLabel": "Schnellchat",
+    "quickChatOpenFull": "Vollständigen Chat öffnen",
+    "quickChatClose": "Schnellchat schließen",
+    "quickChatComposerHint": "Eingabetaste zum Senden, Umschalt+Eingabetaste für einen Zeilenumbruch",
+    "quickChatCommandsInFull": "Befehle funktionieren im vollständigen Chat.",
     "hotkey": "Hotkey",
     "hotkeyDesc": {
         "reroll": "Regenerieren",

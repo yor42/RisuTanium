@@ -136,3 +136,6 @@ export function isAreaPart(area: ScopedArea, name: string): boolean {
     if (area === 'home') return isHomePart(name)
     return area === 'settings' ? isSettingsPart(name) : isStudioPart(name)
 }
+
+/** The data-part names the Quick Chat compact layer renders (src/lib/QuickChat). The layer is not a themed screen, so no stylesheet area names these; QuickChatCompact.svelte.test.ts holds the markup to this list. */
+export const QUICK_CHAT_COMPACT_PARTS: ReadonlySet<string> = new Set<string>(['quick-chat-compact', 'quick-chat-compact-turns', 'quick-chat-compact-input'])

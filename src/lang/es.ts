@@ -4517,6 +4517,11 @@ export const languageSpanish = {
     "quickChatShortcutUnavailable": "Los atajos globales no están disponibles aquí",
     "quickChatShortcutFailed": "No se pudo cambiar el atajo",
     "quickChatShortcutNotActive": (reason: string) => `No activo: ${reason}`,
+    "quickChatCompactLabel": "Chat rápido",
+    "quickChatOpenFull": "Abrir chat completo",
+    "quickChatClose": "Cerrar chat rápido",
+    "quickChatComposerHint": "Intro para enviar, Mayús+Intro para una nueva línea",
+    "quickChatCommandsInFull": "Los comandos funcionan en el chat completo.",
     "hotkey": "Tecla de Acceso Rápido",
     "hotkeyDesc": {
         "reroll": "Regenerar",

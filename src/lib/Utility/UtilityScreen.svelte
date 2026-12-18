@@ -81,10 +81,10 @@
     import { hybridEntryVisible, takeUtilityLanding } from './hybridEntry'
     import { utilityOpen } from './utilityGate'
     import { holdUtilityQuestions } from './utilityQuestions.svelte'
+    import { utilityDraft } from './utilityDraft.svelte'
     import WorkspaceManager from './WorkspaceManager.svelte'
     import WorkspacePicker from './WorkspacePicker.svelte'
 
-    let draft = $state('')
     let draftField = $state<HTMLTextAreaElement>()
     let slash = $state<{ handleKey: (event: KeyboardEvent) => boolean }>()
     let slashOpen = $state(false)
@@ -137,7 +137,7 @@
     )
     const readOnly = $derived(utilityConversation.readOnly !== null || workspaceGone)
     const canRun = $derived(!running && !utilityConversation.preparing && !readOnly && chosen !== undefined && chosenProblems.length === 0)
-    const canSend = $derived(canRun && draft.trim() !== '')
+    const canSend = $derived(canRun && utilityDraft.text.trim() !== '')
 
     // The delete-oldest and token-cap questions are asked here, so the engine never deletes or continues unasked. The hold
     // is made at creation and released on destroy.
@@ -234,11 +234,11 @@
      * leaves it in place with a toast that names the reason and the fix.
      */
     async function runSlash(line: Exclude<UtilityLine, { kind: 'message' }>) {
-        const typed = draft
+        const typed = utilityDraft.text
         const skills = enabledSkills()
         if (line.kind === 'help') {
             alertToast(utilityHelpText(skills))
-            draft = ''
+            utilityDraft.text = ''
             return
         }
         if (line.kind === 'compact') {
@@ -247,10 +247,10 @@
                 return
             }
             notice = ''
-            draft = ''
+            utilityDraft.text = ''
             if (await compactUtilityNow(utilitySelection.presetId) === 'refused') {
-                if (draft === '') {
-                    draft = typed
+                if (utilityDraft.text === '') {
+                    utilityDraft.text = typed
                 }
                 alertToast(language.utility.slash.compactUnavailable)
             }
@@ -273,14 +273,14 @@
             return
         }
         pinUtilitySkill(found.skill.label)
-        draft = ''
+        utilityDraft.text = ''
         if (asked.text === '') {
             return
         }
         notice = ''
         const result = await sendUtility(utilitySelection.presetId, asked.text)
-        if (result.status === 'refused' && draft === '') {
-            draft = typed
+        if (result.status === 'refused' && utilityDraft.text === '') {
+            utilityDraft.text = typed
         }
         showResult(result)
     }
@@ -289,18 +289,18 @@
         if (!canSend) {
             return
         }
-        const line = parseUtilityLine(draft)
+        const line = parseUtilityLine(utilityDraft.text)
         if (line.kind !== 'message') {
             await runSlash(line)
             return
         }
-        const text = draft
-        draft = ''
+        const text = utilityDraft.text
+        utilityDraft.text = ''
         notice = ''
         const result = await sendUtility(utilitySelection.presetId, text)
         // A refused send keeps the typed text, unless something new was typed meanwhile.
-        if (result.status === 'refused' && draft === '') {
-            draft = text
+        if (result.status === 'refused' && utilityDraft.text === '') {
+            utilityDraft.text = text
         }
         showResult(result)
     }
@@ -575,14 +575,14 @@
                 bind:open={slashOpen}
                 bind:activeId={slashActiveId}
                 area={draftField}
-                text={draft}
+                text={utilityDraft.text}
                 locked={false}
                 surface="utility"
                 owner={null}
                 origin={null}
                 sources={slashSources}
                 listId="utility-slash-list"
-                onaccept={(next) => { draft = next }}
+                onaccept={(next) => { utilityDraft.text = next }}
             />
             <textarea
                 bind:this={draftField}
@@ -594,7 +594,7 @@
                 aria-controls={slashOpen ? 'utility-slash-list' : undefined}
                 aria-activedescendant={slashOpen ? slashActiveId : undefined}
                 data-testid="utility-input"
-                bind:value={draft}
+                bind:value={utilityDraft.text}
                 onkeydown={(event) => { slash?.handleKey(event) }}
             ></textarea>
         </div>
