@@ -1,6 +1,7 @@
 <script lang="ts">
-    import { PlusIcon, ToolboxIcon } from '@lucide/svelte'
+    import { PlusIcon, SlidersHorizontalIcon, ToolboxIcon } from '@lucide/svelte'
     import { language } from 'src/lang'
+    import { openManager } from 'src/ts/manager/managerOpen'
     import { DBState } from 'src/ts/stores.svelte'
     import { liveAssistants } from 'src/ts/process/utility/assistants/assistantModel'
     import MainMenu from '../MainMenu.svelte'
@@ -59,6 +60,10 @@
         <button type="button" data-testid="hybrid-home-new" class={buttonClass} onclick={() => run(() => startHybridConversation({}))}>
             <PlusIcon size={18} />
             {language.homeHybridNew}
+        </button>
+        <button type="button" data-testid="hybrid-home-manage" class={buttonClass} onclick={() => openManager({ tab: 'presets', mode: 'hybrid' })}>
+            <SlidersHorizontalIcon size={18} />
+            {language.utility.manager.manage}
         </button>
         {#if band !== 'phone'}
             <button type="button" class={buttonClass} onclick={openHomePlayground}>

@@ -12,6 +12,10 @@
     import { installSettingsOrigin } from './ts/settingsShell/settingsOrigin';
     import { releaseSystemBarsAfterPaint } from './ts/gui/systemBars';
     import { studioOpen } from './ts/studio/studioOpen';
+    import { managerOpen } from './ts/manager/managerOpen';
+    import { pageStorageModeStore } from './ts/storage/pageStorageMode';
+    import { utilityVisible } from './lib/Utility/utilityGate';
+    import ManagerCover from './lib/Manager/ManagerCover.svelte';
     import { charGridOpen } from './ts/charGridOpen';
     import { leaveStudio } from './ts/studio/studioBack.svelte';
     import { backCloseHandler, registerBackHandler } from './ts/backHandlers';
@@ -61,11 +65,13 @@
     let didFirstSetup: boolean  = $derived(DBState.db?.didFirstSetup)
     // The grid flag outlives App, so each mount starts with the grid closed.
     charGridOpen.set(false)
-    // Settings and Studio each replace the sidebar and grid and hide the still-mounted chat surface.
-    const covered = $derived($settingsOpen || $studioOpen)
-    // A theme pack's screen sheet is on only while its screen is declared and its own mask is off: chat sits under Settings and
-    // Studio, Studio shows only while it is open.
-    const screenState = $derived({ settingsOpen: $settingsOpen, studioOpen: $studioOpen })
+    // The manager is shown only where this page offers Utility; a flag left set elsewhere covers nothing.
+    const managerShown = $derived($managerOpen && utilityVisible($pageStorageModeStore))
+    // Settings, Studio and the manager each replace the sidebar and grid and hide the still-mounted chat surface.
+    const covered = $derived($settingsOpen || $studioOpen || managerShown)
+    // A theme pack's screen sheet is on only while its screen is declared and its own mask is off: chat sits under Settings,
+    // Studio and the manager, Studio shows only while it is open.
+    const screenState = $derived({ settingsOpen: $settingsOpen, studioOpen: $studioOpen, managerOpen: managerShown })
     installThemePackGate((area) => screenMasked(area, screenState))
     // Settings paints the own scheme at the root in the flush that mounts it. The store is the only tracked read.
     $effect.pre(() => {
@@ -328,6 +334,8 @@
                 <!-- loadStudioScreen has already closed Studio and reported the failure. -->
             {/await}
         {/if}
+        <!-- Its own block, not an else branch of the one above: Settings or Studio opened over the manager must not unmount it. -->
+        <ManagerCover />
         {#if $charGridOpen}
             {#if !covered}
                 <GridChars endGrid={() => {charGridOpen.set(false)}} />
@@ -346,7 +354,7 @@
                     </div>
                 {/if}
             {/if}
-            <!-- The chat stays mounted while Settings or Studio is open; display:contents keeps its layout as a direct flex child of main. -->
+            <!-- The chat stays mounted while Settings, Studio or the manager is open; display:contents keeps its layout as a direct flex child of main. -->
             <div data-chat-surface style:display={covered ? 'none' : 'contents'} inert={covered}>
                 {#key chatSurface.remountEpoch}
                     <ChatScreen />

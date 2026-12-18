@@ -80,7 +80,7 @@
     import ConversationLimits from './ConversationLimits.svelte'
     import ToolRoundsSetting from './ToolRoundsSetting.svelte'
     import InstructionSources from './InstructionSources.svelte'
-    import TaskPresetEditor from './TaskPresetEditor.svelte'
+    import { openManager } from 'src/ts/manager/managerOpen'
     import ToolStepList from './ToolStepList.svelte'
     import { hybridEntryVisible, takeUtilityLanding } from './hybridEntry'
     import { utilityOpen } from './utilityGate'
@@ -106,13 +106,10 @@
     let slashActiveId = $state<string | undefined>(undefined)
     // The entry that opened the screen may ask for a panel once; read at creation, so a remount lands nowhere.
     const landing = takeUtilityLanding()
-    let editing = $state(landing === 'newPreset')
     let managing = $state(false)
     let historyOpen = $state(landing === 'history')
     let notice = $state('')
     let unsavedWhy = $state<UnsavedNotice | null>(null)
-    // Each tap on "create a persona preset" remounts the editor once with a new preset; 0 means none was asked for.
-    let newPresetTaps = $state(landing === 'newPreset' ? 1 : 0)
 
     // Back does what the screen's own controls do: each open panel closes like its toggle, then the screen like
     // its Back button. The screen's effect is declared first, so the panels registered after it run before it.
@@ -124,10 +121,6 @@
     $effect(() => {
         if (!managing) return
         return registerBackHandler(backCloseHandler({ isOpen: () => managing, snapshot: () => managing, close: () => { managing = false } }))
-    })
-    $effect(() => {
-        if (!editing) return
-        return registerBackHandler(backCloseHandler({ isOpen: () => editing, snapshot: () => editing, close: () => { editing = false; newPresetTaps = 0 } }))
     })
 
     const mode = $derived(getUtilityMode())
@@ -399,12 +392,12 @@
                 </SelectInput>
             {:else if hybrid}
                 <span class="text-textcolor2" data-testid="utility-no-presets">{language.utility.hybridNoPresets}</span>
-                <Button className="min-h-11" onclick={() => { editing = true; newPresetTaps += 1 }}>{language.utility.createPersonaPreset}</Button>
+                <Button className="min-h-11" onclick={() => { openManager({ tab: 'presets', mode: 'hybrid', newPreset: true }) }}>{language.utility.createPersonaPreset}</Button>
             {:else}
                 <span class="text-textcolor2" data-testid="utility-no-presets">{language.utility.noPresets}</span>
             {/if}
-            <Button className="min-h-11" styled="outlined" onclick={() => { editing = !editing; newPresetTaps = 0 }}>
-                {editing ? language.utility.doneEditing : language.utility.editPresets}
+            <Button className="min-h-11" styled="outlined" onclick={() => { openManager({ tab: 'presets', mode }) }}>
+                {language.utility.manager.manage}
             </Button>
         </div>
 
@@ -435,12 +428,6 @@
                     {/each}
                 </ul>
             </div>
-        {/if}
-
-        {#if editing}
-            {#key newPresetTaps}
-                <TaskPresetEditor startNew={newPresetTaps > 0} />
-            {/key}
         {/if}
 
         <div class="flex flex-wrap items-center gap-2">

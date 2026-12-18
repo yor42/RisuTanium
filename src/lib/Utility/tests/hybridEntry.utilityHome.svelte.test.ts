@@ -43,6 +43,7 @@ import { setWorkspacePresetId } from 'src/ts/process/utility/workspace/workspace
 import { createWorkspace } from 'src/ts/process/utility/workspace/workspaceModel.svelte'
 import { DBState } from 'src/ts/stores.svelte'
 import { openTaskPresetEditor, openHomeConversation, startUtilityConversation, takeUtilityLanding } from '../hybridEntry'
+import { closeManager, managerOpen } from 'src/ts/manager/managerOpen'
 import { homeStartTargetExists } from '../workspacePick'
 import { utilityOpen } from '../utilityGate'
 
@@ -76,6 +77,7 @@ afterEach(() => {
     utilityConversation.mode = 'utility'
     utilityConversation.preparing = false
     utilityOpen.set(false)
+    closeManager()
     takeUtilityLanding()
     resetPageStorageModeForTests()
 })
@@ -138,14 +140,14 @@ describe('startUtilityConversation', () => {
 })
 
 describe('openTaskPresetEditor', () => {
-    test('S5 NA: it enters Utility mode and the screen takes the new-preset landing once', async () => {
+    test('T1.1 (R): it opens the manager and leaves the Utility screen, the mode and the landing alone', async () => {
         setUtilityMode('hybrid')
 
         expect(await openTaskPresetEditor()).toBe(true)
 
-        expect(getUtilityMode()).toBe('utility')
-        expect(get(utilityOpen)).toBe(true)
-        expect(takeUtilityLanding()).toBe('newPreset')
+        expect(get(managerOpen)).toBe(true)
+        expect(get(utilityOpen)).toBe(false)
+        expect(getUtilityMode()).toBe('hybrid')
         expect(takeUtilityLanding()).toBeNull()
     })
 })

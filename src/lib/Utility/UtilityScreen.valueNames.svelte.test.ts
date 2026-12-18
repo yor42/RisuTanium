@@ -2,8 +2,8 @@
 
 /**
  * `UtilityScreen.svelte` value control: the preset select is named by the visible preset label span
- * through `aria-labelledby`, alone and together with the open preset editor (whose own number inputs are
- * named by their own spans). Mounts the REAL screen and editor with the real form components; the
+ * through `aria-labelledby`. The screen carries no preset editor (the manager owns editing), so a preset with its own
+ * sampler values adds no control here. Mounts the REAL screen with the real form components; the
  * conversation engine's model request, `DBState`, confirm dialog and model picker are mocks of
  * `UtilityScreen.svelte.test.ts`.
  */
@@ -81,18 +81,7 @@ describe('UtilityScreen value control is named', () => {
         check(open([GOOD]), [{ name: language.utility.presetLabel }, { name: language.utility.workspaces.pickerLabel }, { name: language.utility.capLabel, help: language.utility.capHelp }])
     })
 
-    test('with the editor open: the select and the editor number inputs keep distinct names', () => {
-        const target = open([{ ...GOOD, temperature: 0.5, maxTokens: 10 }])
-        Array.from(target.querySelectorAll('button')).find((button) => button.textContent?.trim() === language.utility.editPresets)!.click()
-        flushSync()
-        Array.from(target.querySelectorAll('button')).find((button) => button.textContent?.trim() === 'Fixer')!.click()
-        flushSync()
-        check(target, [
-            { name: language.utility.presetLabel },
-            { name: language.utility.workspaces.pickerLabel },
-            { name: language.utility.editor.temperature },
-            { name: language.utility.editor.maxTokens },
-            { name: language.utility.capLabel, help: language.utility.capHelp },
-        ])
+    test('a preset with its own sampler values adds no number input to the screen', () => {
+        check(open([{ ...GOOD, temperature: 0.5, maxTokens: 10 }]), [{ name: language.utility.presetLabel }, { name: language.utility.workspaces.pickerLabel }, { name: language.utility.capLabel, help: language.utility.capHelp }])
     })
 })

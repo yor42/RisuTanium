@@ -7,6 +7,7 @@ import type { DbWriteVisit } from '../../ts/storage/dbWriteVisit'
 import { topLevelChangeCount } from '../../ts/storage/topLevelChanges'
 import { language } from '../../lang'
 import { studioOpen } from '../../ts/studio/studioOpen'
+import { managerOpen } from '../../ts/manager/managerOpen'
 import { displayHandlersPresent, resetDisplayHandlerProbe } from '../../ts/plugins/displayHandlerProbe'
 import { isChatRowInertKey, isChatRowLiveKey } from './chatRowInertKeys'
 
@@ -99,7 +100,7 @@ async function onSettingsClosed(){
     const thisVisit = visit
     await afterFlush()
     // A reopen during the flush owns the next release.
-    if(visit !== thisVisit || get(settingsOpen) || get(studioOpen) || !chatSurface.hidden){
+    if(visit !== thisVisit || get(settingsOpen) || get(studioOpen) || get(managerOpen) || !chatSurface.hidden){
         return
     }
     // One decision per return, after every event the Settings teardown raised.
@@ -147,9 +148,10 @@ export function installChatSurface(){
     let previous = false
     let settingsIsOpen = false
     let studioIsOpen = false
-    // The surface is covered while either page is open; only a change of the combined state is a hide or a release.
+    let managerIsOpen = false
+    // The surface is covered while any of the pages is open; only a change of the combined state is a hide or a release.
     const followCovered = () => {
-        const open = settingsIsOpen || studioIsOpen
+        const open = settingsIsOpen || studioIsOpen || managerIsOpen
         if(open === previous){
             return
         }
@@ -169,9 +171,14 @@ export function installChatSurface(){
         studioIsOpen = open
         followCovered()
     })
+    const stopManagerFlag = managerOpen.subscribe((open) => {
+        managerIsOpen = open
+        followCovered()
+    })
     const stopSettings = () => {
         stopSettingsFlag()
         stopStudioFlag()
+        stopManagerFlag()
     }
     const stopGui = ReloadGUIPointer.subscribe((value) => {
         if(chatSurface.hidden){

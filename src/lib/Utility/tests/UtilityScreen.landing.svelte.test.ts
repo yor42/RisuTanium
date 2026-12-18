@@ -2,10 +2,10 @@
 
 /**
  * The one-shot landing the Utility screen takes when it mounts (#1581 S5): 'history' opens the history panel,
- * 'newPreset' opens the preset editor on a new preset, nothing lands nowhere, and a landing is used by one mount only.
+ * nothing lands nowhere, and a landing is used by one mount only. The screen never carries a preset editor (the manager owns\n * editing): a create-preset entry opens the manager and leaves the screen and the conversation alone.
  * N = new-API specification (the landing does not exist on the base), G = compatibility guard.
  *
- * REAL: the screen, the preset editor, History, the conversation engine, the entry's landing store, the page-mode store.
+ * REAL: the screen, History, the manager's open flag, the conversation engine, the entry's landing store, the page-mode store.
  * MOCKED: the model request, the desktop-transport probe, the confirm dialog, `downloadFile`, `DBState` and the model picker.
  */
 import { flushSync, mount, unmount } from 'svelte'
@@ -40,6 +40,9 @@ import { resetConversationWriter } from 'src/ts/process/utility/conversations/co
 import { newUtilityConversation, utilityConversation, utilitySelection } from 'src/ts/process/utility/utilityConversation.svelte'
 import { DBState } from 'src/ts/stores.svelte'
 import UtilityScreen from '../UtilityScreen.svelte'
+import { managerOpen, closeManager } from 'src/ts/manager/managerOpen'
+import { utilityOpen } from '../utilityGate'
+import { get } from 'svelte/store'
 import { openPersonaPresetEditor, openUtilityHistory, openUtilityScreen, takeUtilityLanding } from '../hybridEntry'
 
 const mounted: Array<{ instance: object, target: HTMLElement }> = []
@@ -85,6 +88,8 @@ afterEach(async () => {
         target.remove()
     }
     takeUtilityLanding()
+    closeManager()
+    utilityOpen.set(false)
     utilityConversation.mode = 'utility'
     resetPageStorageModeForTests()
 })
@@ -107,14 +112,17 @@ describe('the screen landing', () => {
         expect(presetCount()).toBe(1)
     })
 
-    test("N: a 'newPreset' landing opens the editor on a new preset at mount and leaves history closed", async () => {
+    test('T1.3 (R): create-preset opens the manager; no landing is left and no editor is on the screen', async () => {
         expect(await openPersonaPresetEditor()).toBe(true)
 
+        expect(get(managerOpen)).toBe(true)
+        expect(get(utilityOpen)).toBe(false)
+        expect(takeUtilityLanding()).toBeNull()
         const root = open()
 
-        expect(byId(root, 'task-preset-editor')).not.toBeNull()
+        expect(byId(root, 'task-preset-editor')).toBeNull()
         expect(byId(root, 'conversation-history')).toBeNull()
-        expect(presetCount()).toBe(2)
+        expect(presetCount()).toBe(1)
     })
 
     test('N: the landing is taken once: a second mount lands nowhere', () => {
