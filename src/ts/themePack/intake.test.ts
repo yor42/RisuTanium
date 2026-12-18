@@ -659,6 +659,43 @@ describe('T1-34 and I8 a pack with no sheet of an applied area (MC-3123)', () =>
     })
 })
 
+describe('TT.3 the manager sheet is an applied screen area (#2287)', () => {
+    const MANAGER_LEAF = '[data-part="manager-title"]{letter-spacing:1px}'
+    const POPUPS_LEAF = '[data-part="toast"]{border-radius:4px}'
+
+    it('TT.3a (reproducer; fails at the base with noArea): a pack with manager.css alone is accepted and judged, and manager is not skipped', async () => {
+        const spy = spyJudge()
+        const entries = [entry('manifest.json', manifestText()), entry('manager.css', MANAGER_LEAF)]
+        const { result } = await runRaw(entries, {}, spy.judge)
+        const pack = packOf(result)
+        expect(pack.skippedAreas).toEqual([])
+        expect(Object.keys(spy.calls[0])).toEqual(['manager'])
+        expect(pack.sheets.manager?.result.ok).toBe(true)
+    })
+
+    it('TT.3b (guard, passes before and after): a pack with popups.css alone is still refused as no-area', async () => {
+        const entries = [entry('manifest.json', manifestText()), entry('popups.css', POPUPS_LEAF)]
+        const { result } = await runRaw(entries, {}, spyJudge().judge)
+        expect(refusalsOf(result)).toEqual([{ code: 'noArea' }])
+    })
+
+    it('TT.3c (reproducer; fails at the base with noArea): manager.css beside popups.css is accepted and neither is skipped', async () => {
+        const entries = [entry('manifest.json', manifestText()), entry('manager.css', MANAGER_LEAF), entry('popups.css', POPUPS_LEAF)]
+        const { result } = await runRaw(entries, {}, spyJudge().judge)
+        const pack = packOf(result)
+        expect(pack.skippedAreas).toEqual([])
+        expect(pack.sheets.manager?.result.ok).toBe(true)
+        expect(pack.sheets.popups?.result.ok).toBe(true)
+    })
+
+    it('a manager.css naming a part of another screen is refused with the manager membership reason', async () => {
+        const { result } = await run(zipPack(validPackFiles({ 'manager.css': '[data-part="home-body"]{padding:4px}' })))
+        const refusal = refusalsOf(result).find((candidate) => candidate.code === 'sheetRefused')
+        expect(refusal).toBeDefined()
+        expect(JSON.stringify(refusal)).toContain('is not a part of the manager screen')
+    })
+})
+
 describe('T1-35 targets of a refused sheet', () => {
     it('a refused sheet gives the validator reasons only, with no target check and no asset read', async () => {
         const css = '[data-part]{background-image:url(images/missing.png);padding-inline:60px}'
@@ -956,8 +993,8 @@ describe('T1-36 applied-area tripwire', () => {
         ['S1', '[data-part]{padding-inline:60px}'],
     ] as const
 
-    it('the applied areas are exactly chat, studio, settings, home and popups, and every R20 row is refused in each of them', () => {
-        expect([...APPLIED_AREAS]).toEqual(['chat', 'studio', 'settings', 'home', 'popups'])
+    it('the applied areas are exactly chat, studio, settings, home, manager and popups, and every R20 row is refused in each of them', () => {
+        expect([...APPLIED_AREAS]).toEqual(['chat', 'studio', 'settings', 'home', 'manager', 'popups'])
         for (const area of APPLIED_AREAS) {
             for (const [id, css] of ROWS) {
                 expect(judgeAreaSheet(area, css).result.ok, `${id} in ${area}`).toBe(false)

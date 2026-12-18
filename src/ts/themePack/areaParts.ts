@@ -8,7 +8,7 @@
 import { isPopupsPart } from './registries/popups'
 
 /** The areas whose stylesheets the scope rules judge. */
-export type ScopedArea = 'chat' | 'studio' | 'settings' | 'home' | 'popups'
+export type ScopedArea = 'chat' | 'studio' | 'settings' | 'home' | 'popups' | 'manager'
 
 /** Parts the shell renders from a component under src/lib/ChatScreens/** that the legacy chat screen renders as well. The partial-edit layers render from ChatScreens/PartialEditController.svelte in the shell rows, the legacy rows and the bookmark rows. The slash-command list renders from ChatScreens/SlashSuggest.svelte in both composers. */
 export const SHARED_CHAT_PARTS: readonly string[] = [
@@ -130,11 +130,27 @@ const HOME_PART_NAMES: readonly string[] = [
 /** The `home-*` and `library-*` parts the Home screen renders (the HomeShell tree). homeParts.test.ts recomputes the list from the markup and prints the expected constant on a mismatch. */
 export const HOME_PARTS: ReadonlySet<string> = new Set<string>(HOME_PART_NAMES)
 
+const MANAGER_PART = /^manager(-[a-z0-9-]+)?$/
+
+/** The Presets screen's parts as a stylesheet may name them: `manager` and every `manager-*` name. */
+export const isManagerPart = (name: string): boolean => MANAGER_PART.test(name)
+
+/** The manager parts the Presets screen renders (ManagerScreen, ManagerPresetList and ManagerPresetEditor). A later Manager component that carries a part extends this list and the reach list of registries/manager.ts; managerParts.test.ts recomputes the list from the markup and prints the expected constant on a mismatch. */
+export const MANAGER_PART_NAMES: readonly string[] = [
+    'manager-back', 'manager-body', 'manager-choose', 'manager-editor-pane', 'manager-field', 'manager-field-label', 'manager-header', 'manager-list-pane',
+    'manager-preset-actions', 'manager-preset-damaged', 'manager-preset-editor', 'manager-preset-empty', 'manager-preset-item', 'manager-preset-items', 'manager-preset-list',
+    'manager-preset-new', 'manager-preset-note', 'manager-preset-persona-count', 'manager-preset-persona-help', 'manager-preset-persona-unreadable', 'manager-preset-row',
+    'manager-preset-row-damaged', 'manager-preset-row-model', 'manager-preset-row-name', 'manager-screen', 'manager-start', 'manager-start-mode', 'manager-start-reason', 'manager-title',
+]
+
+export const MANAGER_PARTS: ReadonlySet<string> = new Set<string>(MANAGER_PART_NAMES)
+
 /** Whether a stylesheet of the area may name this part. */
 export function isAreaPart(area: ScopedArea, name: string): boolean {
     if (area === 'chat') return CHAT_PARTS.has(name)
     if (area === 'popups') return isPopupsPart(name)
     if (area === 'home') return isHomePart(name)
+    if (area === 'manager') return isManagerPart(name)
     return area === 'settings' ? isSettingsPart(name) : isStudioPart(name)
 }
 

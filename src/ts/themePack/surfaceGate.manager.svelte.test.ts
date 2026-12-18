@@ -20,6 +20,17 @@ describe('screenMasked with the manager open', () => {
         expect(screenMasked('chat', closed)).toBe(false)
     })
 
+    test('TT.4u (reproducer): the manager sheet is on while the manager is open and nothing covers it, and off while it is closed', () => {
+        expect(screenMasked('manager', { ...closed, managerOpen: true })).toBe(false)
+        expect(screenMasked('manager', { ...closed, managerOpen: false })).toBe(true)
+        expect(screenMasked('manager', closed)).toBe(true)
+    })
+
+    test('TT.4g (guard, passes at the base): Settings or Studio over the open manager masks its sheet', () => {
+        expect(screenMasked('manager', { settingsOpen: true, studioOpen: false, managerOpen: true })).toBe(true)
+        expect(screenMasked('manager', { settingsOpen: false, studioOpen: true, managerOpen: true })).toBe(true)
+    })
+
     test('guard: the studio and settings masks do not read the manager flag', () => {
         expect(screenMasked('studio', { ...closed, managerOpen: true })).toBe(true)
         expect(screenMasked('studio', { settingsOpen: false, studioOpen: true, managerOpen: true })).toBe(false)
