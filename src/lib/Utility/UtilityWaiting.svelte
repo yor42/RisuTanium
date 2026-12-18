@@ -9,7 +9,6 @@
 
 <script lang="ts">
     import { parkedCount } from '../../ts/process/utility/utilityParkedQuestions.svelte'
-    import { openWaitingQuestions } from './hybridEntry'
 
     interface Props {
         kind: 'pill' | 'badge'
@@ -17,11 +16,16 @@
 
     let { kind }: Props = $props()
     let count = $derived(parkedCount())
+
+    // Loaded at the tap so chat chrome that embeds the pill does not statically reach the Home entry graph.
+    function openWaiting(): void {
+        void import('./hybridEntry').then((entry) => entry.openWaitingQuestions())
+    }
 </script>
 
 {#if count > 0}
     {#if kind === 'pill'}
-        <button type="button" data-part="utility-waiting-pill" class="utility-waiting-pill" onclick={() => { void openWaitingQuestions() }}>{language.utility.waitingPill}</button>
+        <button type="button" data-part="utility-waiting-pill" class="utility-waiting-pill" onclick={openWaiting}>{language.utility.waitingPill}</button>
     {:else}
         <span data-part="utility-waiting-badge" class="utility-waiting-badge" aria-hidden="true">{count}</span>
     {/if}
