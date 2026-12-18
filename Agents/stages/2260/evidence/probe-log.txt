@@ -1,0 +1,18 @@
+2026-12-18T09:27:08.811Z before-chrome: server ws=68MB priv=69MB | chrome procs=0 ws=0MB priv=0MB
+2026-12-18T09:27:08.819Z chrome pid 59904
+2026-12-18T09:27:29.529Z text after load: Reading your save | RisuTanium | Reading your save | 2 / 7 | Large libraries can take a minute. | Input | Set a password | OK
+2026-12-18T09:27:30.878Z after-load: server ws=70MB priv=73MB | chrome procs=15 ws=718MB priv=411MB
+2026-12-18T09:27:30.954Z password entered (0) valueLen=18 okClicked=true
+2026-12-18T09:27:40.958Z text: 7단계 중 1단계 · 환영 | 7단계 중 1단계 · 환영 | RisuTanium에 오신 것을 환영합니다 | 언어를 선택해 주세요. 나중에 설정에서 언제든 바꿀 수 있어요. | 언어 | Deutsch | English | 한국어 | 브라우저 기본값 | 中文 | Tiếng Việt | 中文(繁體) | Español | 日本語 | 설정 시작 | 백업 복원 | 설정 건너뛰기 | No saved data was found, so RisuTanium created a new empty profile. If you expected your characters here, they are not in this storage. Open RisuTanium where you used it before, or restore a backup file. | OK
+2026-12-18T09:28:01.040Z text after login: 7단계 중 1단계 · 환영 | 7단계 중 1단계 · 환영 | RisuTanium에 오신 것을 환영합니다 | 언어를 선택해 주세요. 나중에 설정에서 언제든 바꿀 수 있어요. | 언어 | Deutsch | English | 한국어 | 브라우저 기본값 | 中文 | Tiếng Việt | 中文(繁體) | Español | 日本語 | 설정 시작 | 백업 복원 | 설정 건너뛰기 | No saved data was found, so RisuTanium created a new empty profile. If you expected your characters here, they are not in this storage. Open RisuTanium where you used it before, or restore a backup file. | OK
+2026-12-18T09:28:02.329Z after-login+20s: server ws=71MB priv=72MB | chrome procs=9 ws=582MB priv=381MB
+2026-12-18T09:28:02.331Z visibility: visible hidden=false focus=true
+2026-12-18T09:29:03.319Z idle 60s: server ws=71MB priv=71MB | chrome procs=9 ws=578MB priv=364MB
+2026-12-18T09:30:04.254Z idle 120s: server ws=71MB priv=71MB | chrome procs=9 ws=577MB priv=363MB
+2026-12-18T09:31:05.139Z idle 180s: server ws=71MB priv=71MB | chrome procs=9 ws=577MB priv=363MB
+2026-12-18T09:32:06.294Z idle 240s: server ws=71MB priv=71MB | chrome procs=9 ws=578MB priv=363MB
+2026-12-18T09:32:06.295Z timer drift: {"max":14,"ticks":243}
+2026-12-18T09:32:06.297Z visibility end: visible
+2026-12-18T09:32:06.367Z request hosts: 127.0.0.1:6281, 
+2026-12-18T09:32:06.368Z page exceptions (0): 
+2026-12-18T09:32:10.558Z after-close: server ws=71MB priv=72MB | chrome procs=0 ws=0MB priv=0MB
