@@ -91,7 +91,7 @@ Assumed interface (mine to state, hv2assist to confirm or replace):
 
 1. Per-exchange boolean `fileContext` (or `eligibility: 'clean' | 'file' | 'unknown'`), stored in the open `Turn` extras, written before the request that may carry file data is sent, never after. *[R replaced by the turn-level reply note (MC-12701 Ask A, MC-12780)]*
 2. Conversation-level latch: once set, `record` is excluded from automatic indexing for its remainder; survives restart and compaction (set on the record extras, not derived from steps). *[R superseded for user turns by MC-12701 Ask B1; assistant turns at or after the boundary stay excluded]*
-3. Default for legacy or unmarked turns: `unknown` is treated as ineligible for automatic extraction only if the conversation has any tool-capable history; otherwise clean (maintainer decision, section 9). Fail closed on parse problems. *[R OPEN (CAND-07, SPEC-RECONCILIATION QA-2)]*
+3. Default for legacy or unmarked turns: `unknown` is treated as ineligible for automatic extraction only if the conversation has any tool-capable history; otherwise clean (maintainer decision, section 9). Fail closed on parse problems. *[R OPEN (CAND-07, SPEC-RECONCILIATION QA-2)]* *[Ruled by MC-13231 (charter D2): ask once when Hybrid memory is first enabled whether eligible older chats without file-context markers may be used, explaining that they may hold unmarked file text; until the user chooses inclusion they are not ingested; the choice is remembered; inclusion stays within the assistant, project and source boundaries, including MC-13232]*
 4. Marker reader is one pure function `isEligibleForMemory(record, turn)` exported by whoever owns it; B1's adapter calls only that function.
 5. Compaction summaries inherit the latch (a summary of a latched conversation is ineligible). *[R consistent with the campaign Q6 requirement 'summaries not memory sources']*
 
@@ -122,7 +122,7 @@ Tests:
 - Contract: empty or disabled memory leaves `formated` byte-identical (extend `hybridSend.svelte.test.ts:167-184`, `utilityPrompt.test.ts`); tool-enabled request carries no block; block absent from compaction prompt (`compactionGolden.test.ts`). *[R 'tool-enabled request carries no block' is reversed by MC-12897 item 1]*
 - Mutants: invalidation on source edit, delete, suppression; tombstone and restart (late async completion must not recreate a deleted note, R3); `continueCapped` re-id (R4).
 - Persistence: codec round-trip of unknown fields; `settingsFields` allowlist tests under `drive/tests/rtb/*`; `binLeaveOut.test.ts` and `exportLeaveOutSheet.svelte.test.ts` for the warning; localeParity; ID collision; read-only record; interrupted commit (V02).
-- Canary: V03 and V11 canary facts across other assistant, RP, Utility, workspace, unbound, unsaved histories. *[R workspace canaries amended by MC-12897 item 2 (project-local)]*
+- Canary: V03 and V11 canary facts across other assistant, RP, Utility, workspace, unbound, unsaved histories. *[R workspace canaries amended by MC-12897 item 2 (project-local)]* *[MC-13232 (charter D3): an unbound Hybrid chat neither queries nor feeds any assistant's cross-chat memory and is never assigned to the default assistant implicitly; its own history stays available in that chat]*
 
 PC rows (Windows 11 desktop, synthetic profile only, production `dist` or dev server stated; CDP-only per `docs/workflow/live-checks.md:101-109`): B1-R1 Korean preference note recalled in a new chat with source link shown; B1-R2 English same; B1-R3 disable, clear, delete, suppress each stop recall without restart; B1-R4 restart then late-completion check; B1-R5 backup then restore full `.rtb` and settings-only `.rtb` (notes excluded in the latter); B1-R6 `.bin` export shows the named leave-out warning; B1-R7 recall latency and index memory on a synthetic 200-conversation profile. Mock provider rows prove application behavior only; real-model rows are separate (V13). No Note 9 rows unless the maintainer scopes B1 to Android (decision 9).
 
@@ -204,7 +204,7 @@ Rows: C-R1 shortcut shows and focuses from background (OS input); C-R2 conflict 
 | # | Decision | Recommendation | Consequence |
 |---|---|---|---|
 | 1 | B1 storage route: new top-level db field (R-a) versus new Store2 unit (R-b) | R-a | R-b adds about 15 files and a mandatory advisor challenge for no B1-visible benefit |
-| 2 | Unknown or unmarked legacy turns: eligible or ineligible for automatic memory | Ineligible once a conversation has tool-capable history, else eligible; manual notes unaffected | More exclusion means less recall, never leakage *[R OPEN (CAND-07, QA-2); as a consequence of MC-12897 item 2 (this reconciliation's reading) it now also covers legacy workspace chats]* |
+| 2 | Unknown or unmarked legacy turns: eligible or ineligible for automatic memory | Ineligible once a conversation has tool-capable history, else eligible; manual notes unaffected | More exclusion means less recall, never leakage *[R OPEN (CAND-07, QA-2); as a consequence of MC-12897 item 2 (this reconciliation's reading) it now also covers legacy workspace chats]* *[Ruled by MC-13231 (charter D2): ask once at first enablement; not ingested until the user chooses inclusion]* |
 | 3 | B1 platform reach: desktop-only or all store2 platforms (Android reads in place) | Ship the read path wherever Hybrid runs, but measure on Note 9 before enabling by default | Note 9 RAM and latency are unmeasured |
 | 4 | Injection budget: spec 8 items, 1,024 tokens, 384 per item versus ChroMemory's min(2400, 15%) | Spec values as a cap, with a new final-size check | Needs the new output-reserve logic regardless |
 | 5 | Notes in settings-only `.rtb`: excluded (spec) even though `ltmSettings` is included today | Exclude notes, include only enablement flags | Behavior differs from the ChroMemory precedent; requires a deliberate allowlist entry |
@@ -224,6 +224,15 @@ Appended by the spec reconciliation (`SPEC-RECONCILIATION.md` section 4); nothin
 
 - B1 adapter: the section 6 contract "tool-enabled request carries no block" is reversed by MC-12897 item 1; tool detection still feeds the budget recompute, it no longer gates memory.
 - W1: the workspace canary is amended by MC-12897 item 2 (project-local recall; crossing only under explicit user control). Classifier change: stub M1-W.
-- L1 / legacy turns (section 4 item 3, section 9 item 2): OPEN (CAND-07, QA-2).
+- L1 / legacy turns (section 4 item 3, section 9 item 2): OPEN (CAND-07, QA-2). *[Ruled 2026-12-18 by MC-13231; see the charter addendum below]*
 - V11 file-context: section 4 item 1 is replaced by the turn-level reply note (MC-12701 Ask A, MC-12780); item 2's latch holds for assistant turns only (MC-12701 Ask B1); extraction approval applies only after a file boundary (MC-12897 item 3). The rewritten V11 is in SPEC-RECONCILIATION section 2.
 - Section 9 item 7 (Quick Chat shortcut) is settled by #2198.
+
+## Charter v1.2 addendum (2026-12-18, charterrec2)
+
+Maintainer rulings recorded in `Agents/mc/charterrec2.md`; nothing above was deleted.
+
+- **MC-13231 (D2), legacy chats:** when Hybrid memory is first enabled, one question asks whether eligible older chats without file-context markers may be used, explaining that they may hold unmarked file text. Until the user chooses inclusion these chats are not ingested; the choice is remembered; inclusion stays subject to the assistant, project and source boundaries, including MC-13232. This answers MC-12897 item 5 (CAND-07, QA-2).
+- **MC-13232 (D3), unbound chats:** while a Hybrid chat is unbound it neither queries any assistant's cross-chat memory nor contributes to it; it is never assigned to the default assistant implicitly; its own history stays available in that chat. B1b's assistant scoping key follows this.
+- **MC-13234 (D5), board reuse:** B1a and B1b come before the Shared Board. The B1 design accounts for authorship, audience-scoped retrieval and invalidation after edits or removals, so the board can reuse that work, and keeps assistant-private memory separate from shared notes.
+- **MC-13230 (D1), recall count:** the recall cap 8 (MC-12895 item 2) stays the default and becomes adjustable when this area is next revised.
