@@ -8,7 +8,7 @@ Status date 2026-12-18 (refreshed by section 0a). Tracker: #2150. Spec: `Agents/
 
 ## 0a. Addendum 2026-12-18: lane A decisions and state refresh (rec1218)
 
-Sources: `gh pr list --state merged` and `gh pr list --state open` (read 2026-12-18, `origin/main` `8b8335347`), `gh issue view` for each issue named, folded entries MC-12920 to MC-12929 (batch grant), MC-12930 to MC-12936 (D2 boundary), MC-13000 and MC-13001 (W2-pre), `BATCH-GRANT-DESIGN.md` 4.1. The stage layering below is lane A's decision of 2026-12-18 as relayed to the records session; it matches MC-12927 (design choice, recorded in `BATCH-GRANT-DESIGN.md`), but this map did not receive the maintainer's wording and does not upgrade it to a maintainer ruling. Where this addendum disagrees with a table row below, this addendum is newer.
+Sources: `gh pr list --state merged` and `gh pr list --state open` (read 2026-12-18; `origin/main` was `8b8335347` when reading began and `1d2886da5` after #2240), `gh issue view` for each issue named, folded entries MC-12920 to MC-12929 (batch grant), MC-12930 to MC-12936 (D2 boundary), MC-13000 and MC-13001 (W2-pre), `BATCH-GRANT-DESIGN.md` 4.1. The stage layering below is lane A's decision of 2026-12-18 as relayed to the records session; it matches MC-12927 (design choice, recorded in `BATCH-GRANT-DESIGN.md`), but this map did not receive the maintainer's wording and does not upgrade it to a maintainer ruling. Where this addendum disagrees with a table row below, this addendum is newer.
 
 **Stage layering for batch approval and auto-create (MC-12927; amends the section 1 table and the section 2 graph):**
 
@@ -16,7 +16,7 @@ Sources: `gh pr list --state merged` and `gh pr list --state open` (read 2026-12
 - **BG-2** (plan tool, preview, executor) is the plan tool and executor and **absorbs D3-3** (multi-item plans); D3-3 is no longer a separate stage.
 - **BG-3** (opt-in and gate skip) is the opt-in control inside the D1-4 manager, so it comes after D1-4.
 - **D3-1** (native `folder_copy`) adds a `copy` kind with `plan`/`item` from birth and needs BG-1 first. **D3-2** is TS only (through BG-2). D3-4 is unchanged; D3-0 adds single-copy plans and the delete confirmation.
-- Planned order for the folder chain: D1-1c -> D1-2 -> D1-3 (binding shape) -> BG-1 -> D3-1; D1-4 -> BG-3; BG-2 after BG-1; D3-2 after D3-1 and BG-2.
+- Planned order for the folder chain: D1-1c -> D1-2 -> D1-3 (binding shape) -> BG-1 -> D3-1; D1-4 -> BG-3; BG-2 after BG-1, D1-3 and D2-1 (`BATCH-GRANT-DESIGN.md` 4.1); BG-3 after BG-1, D1-3 and D1-4; D3-2 after D3-1 and BG-2.
 
 ### Ticket and state refresh (merged since the section 1 table was written; state as read 2026-12-18)
 
