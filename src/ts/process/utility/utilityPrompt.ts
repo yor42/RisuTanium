@@ -15,7 +15,7 @@ export interface UtilityPromptTurn {
  * no system text leaves out the system message rather than sending an empty one. Workspace instruction text is data and
  * nothing else is derived from it.
  */
-export function assembleUtilityPrompt(preset: Pick<TaskPreset, 'instructions'>, turns: readonly UtilityPromptTurn[], workspaceInstructions = '', summary?: string, persona = '', checklist = ''): OpenAIChat[] {
+export function assembleUtilityPrompt(preset: Pick<TaskPreset, 'instructions'>, turns: readonly UtilityPromptTurn[], workspaceInstructions = '', summary?: string, persona = '', checklist = '', memory = ''): OpenAIChat[] {
     const messages: OpenAIChat[] = []
     const system = [persona, preset.instructions, workspaceInstructions].filter(part => part.trim() !== '').join('\n\n')
     if (system !== '') {
@@ -28,6 +28,10 @@ export function assembleUtilityPrompt(preset: Pick<TaskPreset, 'instructions'>, 
     // The checklist block (already bounded and escaped) goes after the summary, before the turns; blank sends no message.
     if (checklist.trim() !== '') {
         messages.push({ role: 'system', content: checklist })
+    }
+    // The assistant-memory block (already bounded and delimited) goes after the checklist, before the turns; blank sends no message.
+    if (memory.trim() !== '') {
+        messages.push({ role: 'system', content: memory })
     }
     for (const turn of turns) {
         messages.push({ role: turn.role, content: turn.content })

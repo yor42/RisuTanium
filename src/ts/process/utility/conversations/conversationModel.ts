@@ -225,6 +225,20 @@ export function readFileContextMark(turn: Turn): 'absent' | 'task' | 'ctx' | 'un
     return typeof value === 'string' && FILE_CONTEXT_MARKS.includes(value) ? value as 'task' | 'ctx' : 'unknown'
 }
 
+/** The record key that marks a conversation written by a build that applies the turn-marking rules; this build writes neither key nor value. */
+export const MARKER_ERA_KEY = 'markerEra'
+
+/**
+ * The marker era of a record: 'absent' when the key is missing, 'known' only for the number 1, 'unknown' for any other present
+ * value (a later era is a new number). A conversation is legacy unless this reads 'known'.
+ */
+export function readMarkerEra(record: ConversationRecord): 'absent' | 'known' | 'unknown' {
+    if (!Object.hasOwn(record, MARKER_ERA_KEY)) {
+        return 'absent'
+    }
+    return record[MARKER_ERA_KEY] === 1 ? 'known' : 'unknown'
+}
+
 /** `{tokens, source}` of the last prompt, or undefined when the field is absent or uninterpretable. */
 export function readLastPrompt(conversation: Conversation): { tokens: number, source: string } | undefined {
     const value = conversation.record.lastPrompt

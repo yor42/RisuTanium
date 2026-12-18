@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { assembleUtilityPrompt } from '../utilityPrompt'
+import { assembleCompactionPrompt, assembleUtilityPrompt } from '../utilityPrompt'
 
 describe('assembleUtilityPrompt', () => {
     test('the instructions are the system message and the turns follow in order', () => {
@@ -86,6 +86,35 @@ describe('T2 (RR): the persona slot of the system message', () => {
         expect(messages.map((message) => message.role)).toEqual(['system', 'system', 'user'])
         expect(messages[0].content).toBe('voice\n\nFix.')
         expect(messages[1].content.endsWith('SUM')).toBe(true)
+    })
+})
+
+describe('T-B9: the assistant-memory slot', () => {
+    const turns = [{ role: 'user' as const, content: 'a' }]
+    const base = [{ role: 'system', content: 'Fix.' }, { role: 'user', content: 'a' }]
+
+    // GUARD: a blank slot adds no message, so this leg passes on a base without the slot too.
+    test('a blank or missing memory adds no message', () => {
+        expect(assembleUtilityPrompt({ instructions: 'Fix.' }, turns)).toEqual(base)
+        expect(assembleUtilityPrompt({ instructions: 'Fix.' }, turns, '', undefined, '', '', '')).toEqual(base)
+        expect(assembleUtilityPrompt({ instructions: 'Fix.' }, turns, '', undefined, '', '', ' \n\t')).toEqual(base)
+    })
+
+    test('a non-blank block is its own system message after the checklist and before the turns, verbatim', () => {
+        const messages = assembleUtilityPrompt({ instructions: 'Fix.' }, [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }], '', 'SUM', 'voice', 'CHECKLIST', ' MEMORY \n')
+
+        expect(messages.map((message) => [message.role, message.content])).toEqual([
+            ['system', 'voice\n\nFix.'],
+            ['system', expect.stringContaining('SUM')],
+            ['system', 'CHECKLIST'],
+            ['system', ' MEMORY \n'],
+            ['user', 'a'],
+            ['assistant', 'b'],
+        ])
+    })
+
+    test('the summary request never carries it', () => {
+        expect(JSON.stringify(assembleCompactionPrompt(null, [{ role: 'user', content: 'a' }]))).not.toContain('MEMORY')
     })
 })
 
