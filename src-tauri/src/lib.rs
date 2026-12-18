@@ -20,6 +20,7 @@ mod free_space;
 mod fs_boundary_tests;
 mod fs_guard;
 mod launch_inputs;
+mod quick_chat_shortcut;
 #[cfg_attr(not(desktop), allow(dead_code))]
 mod restart_marker;
 #[cfg(feature = "measure")]
@@ -936,10 +937,7 @@ pub fn run() {
                 app,
                 launch_inputs::classify(args.into_iter().map(Into::into), Some(std::path::Path::new(&cwd))),
             );
-            let _ = app
-                .get_webview_window("main")
-                .expect("no main window")
-                .set_focus();
+            quick_chat_shortcut::reveal_main_window(app);
         }));
         // Right after single-instance, so a second launch ends before it could take a marker. The setup runs inside
         // Builder::build, before any webview exists, so the restart answer is decided before the page can ask.
@@ -962,6 +960,7 @@ pub fn run() {
 
     app_plugins(builder, std::env::consts::OS)
         .setup(|app| {
+            quick_chat_shortcut::install(app.handle());
             #[cfg(target_os = "linux")]
             appimage_register::run(app.handle());
             // The write-temp walk starts with the process so that the boot does not wait on it.
@@ -990,6 +989,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             take_launch_inputs,
             launch_was_restart,
+            quick_chat_shortcut::quick_chat_shortcut_set,
+            quick_chat_shortcut::quick_chat_shortcut_clear,
+            quick_chat_shortcut::quick_chat_shortcut_status,
+            quick_chat_shortcut::quick_chat_shortcut_check,
             read_env_secret,
             write_durable,
             put_assets_batch,
@@ -1121,6 +1124,7 @@ pub fn run() {
             #[cfg(desktop)]
             if let tauri::RunEvent::Exit = _event {
                 std::env::set_var(launch_inputs::LAUNCH_CONSUMED_ENV, "1");
+                quick_chat_shortcut::release_shortcut_at_exit(_app);
             }
             // Before the restart spawn: the child's open of the roots file would otherwise overlap the
             // parent's hold. The state stays `NotHeld`, so a command already dispatched cannot reopen
