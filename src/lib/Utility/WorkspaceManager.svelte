@@ -490,12 +490,11 @@
         let message = ''
         try {
             const consent = await import('src/ts/process/mcp/folder/folderConsent')
-            const { createFolderBackend } = await import('src/ts/process/mcp/folder/folderBackend')
-            let picked = await createFolderBackend().pick()
+            let picked = await consent.pickWorkspaceFolder()
             // A binding of a deleted workspace on a network share blocks every other share; dropping it and asking once more
             // leaves a refusal only when a live workspace holds the share.
             if (picked.ok === false && picked.code === 'other-share' && await consent.dropOrphanShareBindings(hasWorkspace) > 0) {
-                picked = await createFolderBackend().pick()
+                picked = await consent.pickWorkspaceFolder()
             }
             if (picked.ok === false) {
                 message = await pickRefusal(picked.code, consent)

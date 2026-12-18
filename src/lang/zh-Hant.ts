@@ -6425,6 +6425,8 @@ export const languageChineseTraditional = {
             "folderRefusedOtherShareUnnamed": "一次只能使用一個網路共用，而另一個共用已在使用中。請選擇該共用中的資料夾，或先移除其中的資料夾。",
             "folderRefusedProfileShare": (share: string) => `您的使用者資料夾或應用程式資料所在資料夾位於 ${share}，因此只能使用該共用中的網路資料夾。`,
             "folderRefusedProfileShareUnnamed": "您的使用者資料夾或應用程式資料所在資料夾位於網路共用上，因此只能使用該共用中的網路資料夾。",
+            "folderRefusedUnverifiable": "無法確認這是哪個網路資料夾。請檢查網路位置是否可存取，然後重新選擇。",
+            "folderRefusedOverlap": "已有助理可以存取此資料夾，或存取其中的資料夾或包含它的資料夾。請選擇其他資料夾。",
             "folderBindRestoring": "正在還原。請在完成後重試。",
             "folderPickNotKept": "該資料夾在應用程式關閉前保持連結，但連結未能儲存。",
             "folderConsentUnwritable": "此裝置上已儲存的資料夾連結無法讀取，因此均不會使用。您現在選擇的資料夾在應用程式關閉前保持連結。",

@@ -8,6 +8,11 @@ import {
     assistantAcceptsWork, clearAssistantDeleting, findAssistant, isAssistantDeleting, markAssistantDeleting, type AssistantView,
 } from './assistantModel'
 import { removeAssistantRecord } from './assistantStore'
+import {
+    assistantDeleteStepsInOrder, registerAssistantDeleteStep, resetAssistantDeleteSteps, type AssistantDeleteStep,
+} from './assistantDeleteSteps'
+
+export { registerAssistantDeleteStep, resetAssistantDeleteSteps, type AssistantDeleteStep }
 
 /**
  * The deletion of a Hybrid assistant, as an ordered contract other features join.
@@ -26,17 +31,6 @@ import { removeAssistantRecord } from './assistantStore'
  * not work under the assistant, and it never touches the assistant list.
  */
 
-export interface AssistantDeleteStep {
-    key: string
-    order: number
-    /** One line for the confirmation about what this step removes, or null for none. */
-    describe: (view: AssistantView) => string | null
-    /** Synchronous: from now on nothing may be started or written under this id. */
-    invalidate: (id: string) => void
-    /** Removes this step's data of the assistant. A throw or a rejection stops the whole delete. */
-    remove: (id: string) => Promise<void> | void
-}
-
 export interface AssistantDeleteInfo {
     name: string
     isDefault: boolean
@@ -52,31 +46,6 @@ export type AssistantDeleteResult =
     | { ok: true }
     | { ok: false, reason: 'absent' | 'busy' | 'declined' }
     | { ok: false, reason: 'failed', failed: string }
-
-const steps: AssistantDeleteStep[] = []
-
-/** Adds a delete step; the returned function removes it again. A repeated key or order throws. */
-export function registerAssistantDeleteStep(step: AssistantDeleteStep): () => void {
-    if (steps.some((held) => held.key === step.key)) {
-        throw new Error(`assistant delete step "${step.key}" is already registered`)
-    }
-    if (steps.some((held) => held.order === step.order)) {
-        throw new Error(`assistant delete step order ${step.order} is already registered`)
-    }
-    steps.push(step)
-    steps.sort((a, b) => a.order - b.order)
-    return () => {
-        const at = steps.indexOf(step)
-        if (at >= 0) {
-            steps.splice(at, 1)
-        }
-    }
-}
-
-/** Test seam: drops every registered step. */
-export function resetAssistantDeleteSteps(): void {
-    steps.length = 0
-}
 
 export { assistantAcceptsWork }
 
@@ -107,7 +76,7 @@ function infoOf(view: AssistantView, id: string): AssistantDeleteInfo {
         isDefault: DBState.db.defaultUtilityAssistantId === id,
         conversations: bound.length,
         running: bound.some((conversationId) => utilityRunLive(conversationId)),
-        lines: steps.map((step) => step.describe(view)).filter((line): line is string => line !== null),
+        lines: assistantDeleteStepsInOrder().map((step) => step.describe(view)).filter((line): line is string => line !== null),
     }
 }
 
@@ -147,7 +116,7 @@ export async function deleteAssistant(id: string, confirm: (info: AssistantDelet
         return { ok: false, reason: 'busy' }
     }
     // One synchronous stretch: nothing may start or write under this id from here on.
-    const held = [...steps]
+    const held = assistantDeleteStepsInOrder()
     markAssistantDeleting(id)
     let failedKey: string | null = null
     try {

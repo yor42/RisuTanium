@@ -186,7 +186,7 @@ describe('the page restore (installRtbRestore)', () => {
         const end = await page.install.installRtbRestore(r.plan, r.hold, r.deps)
 
         expect(end.kind).toBe('landed')
-        expect(h.log).toEqual(['copy', 'plan', 'clear-grants', 'clear-stdio', 'folder_forget_all', 'script-write', 'plugin-clear', 'commit'])
+        expect(h.log).toEqual(['copy', 'plan', 'clear-grants', 'clear-stdio', 'folder_grants_revoke_all', 'folder_forget_all', 'script-write', 'plugin-clear', 'commit'])
         expect(stored()).toBe(EMPTY_V1)
         expect(await page.scripts.approveScript('w1', 'aaaaaaaa', HASH)).toEqual({ ok: false, reason: 'sealed' })
         expect(await page.scripts.lookupScriptApproval('w1', 'aaaaaaaa', HASH)).toBe(false)
@@ -313,7 +313,7 @@ describe('the start-up restore (runRtbBootRestore)', () => {
 
         expect(await r.run()).toEqual({ kind: 'finished', result: INSTALLED })
 
-        expect(h.log).toEqual(['clear-grants', 'clear-stdio', 'folder_forget_all', 'script-write', 'plugin-clear', 'stage-keys'])
+        expect(h.log).toEqual(['clear-grants', 'clear-stdio', 'folder_grants_revoke_all', 'folder_forget_all', 'script-write', 'plugin-clear', 'stage-keys'])
         expect(r.installerStarted()).toBe(true)
         expect(stored()).toBe(EMPTY_V1)
     })

@@ -6392,6 +6392,8 @@ export const languageSpanish = {
             folderRefusedOtherShareUnnamed: "Solo se puede usar un recurso compartido de red a la vez, y ya hay otro en uso. Elige una carpeta de ese recurso compartido o quita antes las carpetas que haya en él.",
             folderRefusedProfileShare: (share: string) => `Tu carpeta de usuario o de datos de la app está en ${share}, por lo que solo se pueden usar carpetas de red de ese recurso compartido.`,
             folderRefusedProfileShareUnnamed: "Tu carpeta de usuario o de datos de la app está en un recurso compartido de red, por lo que solo se pueden usar carpetas de red de ese recurso compartido.",
+            folderRefusedUnverifiable: "No se puede confirmar de qué carpeta de red se trata. Comprueba que la ubicación de red esté disponible y vuelve a elegirla.",
+            folderRefusedOverlap: "Un asistente ya tiene acceso a esta carpeta, o a una carpeta dentro de ella o que la contiene. Elige otra carpeta.",
             folderBindRestoring: "Hay una restauración en curso. Inténtalo de nuevo cuando termine.",
             folderPickNotKept: "La carpeta queda vinculada hasta que se cierre la app, pero no se pudo guardar el vínculo.",
             folderConsentUnwritable: "No se pueden leer los vínculos de carpeta guardados en este dispositivo, así que no se usa ninguno. Una carpeta que elijas ahora queda vinculada hasta que se cierre la app.",

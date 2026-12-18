@@ -6,7 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ByteStore } from 'src/ts/storage/store/contract'
-import { setPageStorageMode } from '../../../../storage/pageStorageMode'
+import { resetPageStorageModeForTests, setPageStorageMode } from '../../../../storage/pageStorageMode'
 import type { WireOs } from '../../../../storage/tests/tauriWireFake'
 import { createMemoryByteStore, type MemoryByteStore } from '../../../files/tests/memoryByteStore'
 import {
@@ -16,13 +16,15 @@ import {
     folderAvailable,
     folderIdentityFold,
     getFolderConsent,
+    dropOrphanShareBindings,
     hasFolderConsent,
+    pickWorkspaceFolder,
     removeWorkspaceFolderConsent,
     resetFolderConsentForTests,
     takeFolderConsentNotice,
     unbindFolder,
 } from '../folderConsent'
-import { installFolderWire, RejectWith, type FolderWire } from './folderWire'
+import { defaultFolderReply, installFolderWire, RejectWith, type FolderWire } from './folderWire'
 
 const h = vi.hoisted(() => ({ store: null as ByteStore | null }))
 
@@ -75,6 +77,8 @@ beforeEach(() => {
     store = createMemoryByteStore()
     h.store = store
     resetFolderConsentForTests()
+    // A row that sets a page mode must not leak it into a later row; every existing row runs with the mode unset.
+    resetPageStorageModeForTests()
     fw = installFolderWire('windows')
     vi.spyOn(console, 'error').mockImplementation(() => { })
     vi.spyOn(console, 'warn').mockImplementation(() => { })
@@ -482,7 +486,8 @@ describe('the restore clear (C-CLR)', () => {
         expect(await bindFolder('wsA', X)).toEqual({ ok: false, reason: 'sealed' })
         const result = await clearing
         expect(result.ok).toBe(true)
-        expect(events.indexOf('folder_forget_all')).toBeGreaterThanOrEqual(0)
+        expect(events.indexOf('folder_grants_revoke_all')).toBeGreaterThanOrEqual(0)
+        expect(events.indexOf('folder_forget_all')).toBeGreaterThan(events.indexOf('folder_grants_revoke_all'))
         expect(events.indexOf(`write ${FOLDER_CONSENT_KEY}`)).toBeGreaterThan(events.indexOf('folder_forget_all'))
         expect(text(store.files.get(FOLDER_CONSENT_KEY)!)).toBe('{"v":1,"bindings":{}}')
         if (result.ok) {
@@ -501,7 +506,8 @@ describe('the restore clear (C-CLR)', () => {
     test('a failed forget_all writes nothing and releases the seal', async () => {
         await bindFolder('wsA', X)
         store.writes.length = 0
-        fw.reply = () => new RejectWith('io')
+        // Only forget_all fails: a blanket rejection would stop at the grants revoke first and no longer test forget_all.
+        fw.reply = (cmd) => cmd === 'folder_forget_all' ? new RejectWith('io') : defaultFolderReply(cmd)
         const result = await clearFolderConsentForRestore()
         expect(result).toEqual({ ok: false, detail: 'folder_forget_all: io' })
         expect(store.writes).toEqual([])
@@ -539,5 +545,186 @@ describe('availability (C-AV)', () => {
         expect(folderAvailable()).toBe(expected)
         setPageStorageMode({ kind: 'unset' })
         expect(folderAvailable()).toBe(false)
+    })
+})
+
+const P = 'C:\\work\\picked'
+const PICKED = { cancelled: false, canon: P, label: 'picked', kept: true }
+
+/** The page's native allow set is retained once, on the first consent call (A4). */
+describe('the first-load allow-set reconcile', () => {
+    beforeEach(() => {
+        setPageStorageMode({ kind: 'store2' })
+    })
+
+    test('RR2 first_load_retains_only_bound_canons', async () => {
+        putFile({ w1: X })
+
+        expect(await getFolderConsent('w1')).toBe(X)
+
+        expect(narrowing()).toEqual([['retain', [X]]])
+    })
+
+    test.each([
+        ['an absent file', () => { /* nothing stored */ }],
+        ['an empty v1 file', () => putFile({})],
+    ])('RR2-A4 first_load_with_no_bindings_retains_empty (%s)', async (_label, arrange) => {
+        arrange()
+
+        expect(await getFolderConsent('w1')).toBeNull()
+
+        expect(narrowing()).toEqual([['retain', []]])
+    })
+
+    test('R1 reconcile_runs_once_per_page', async () => {
+        putFile({ w1: X })
+        fw.reply = (cmd) => cmd === 'folder_pick' ? PICKED : defaultFolderReply(cmd)
+
+        await getFolderConsent('w1')
+        await getFolderConsent('w1')
+        await pickWorkspaceFolder()
+        await bindFolder('w2', Y)
+
+        expect(fw.callsOf('folder_retain').filter((call) => (call.args as { keep: string[] }).keep.length === 1)).toHaveLength(1)
+        expect(narrowing()).toEqual([['retain', [X]], ['folder_pick']])
+    })
+
+    test('R2 unwritable_first_load_never_retains', async () => {
+        store.files.set(FOLDER_CONSENT_KEY, new TextEncoder().encode('{nope'))
+
+        expect(await getFolderConsent('w1')).toBeNull()
+        fw.reply = (cmd) => cmd === 'folder_pick' ? PICKED : defaultFolderReply(cmd)
+        await pickWorkspaceFolder()
+
+        expect(fw.callsOf('folder_retain')).toEqual([])
+    })
+
+    test('R3 sealed_first_load_skips_retain_and_pick_runs_owed_reconcile', async () => {
+        putFile({ w1: X })
+        fw.reply = (cmd) => {
+            if (cmd === 'folder_grants_revoke_all') {
+                return new RejectWith('io')
+            }
+            return cmd === 'folder_pick' ? PICKED : defaultFolderReply(cmd)
+        }
+
+        const cleared = await clearFolderConsentForRestore()
+        expect(cleared).toEqual({ ok: false, detail: 'folder_grants_revoke_all: io' })
+        expect(fw.names()).toEqual(['folder_grants_revoke_all'])
+
+        await pickWorkspaceFolder()
+
+        expect(narrowing()).toEqual([['folder_grants_revoke_all'], ['retain', [X]], ['folder_pick']])
+    })
+
+    test('R4 no_retain_off_store2_or_off_desktop', async () => {
+        setPageStorageMode({ kind: 'unset' })
+        putFile({ w1: X })
+        expect(await getFolderConsent('w1')).toBe(X)
+        expect(fw.calls).toEqual([])
+
+        resetFolderConsentForTests()
+        setPageStorageMode({ kind: 'store2' })
+        useOs('android')
+        expect(await getFolderConsent('w1')).toBe(X)
+        expect(fw.calls).toEqual([])
+    })
+
+    test('R5 failed_retain_never_changes_consent_result', async () => {
+        putFile({ w1: X })
+        fw.reply = (cmd) => cmd === 'folder_retain' ? new RejectWith('io') : defaultFolderReply(cmd)
+
+        expect(await getFolderConsent('w1')).toBe(X)
+        expect(await hasFolderConsent('w1', X)).toBe(true)
+        expect(await bindFolder('w2', Y)).toEqual({ ok: true, persisted: true })
+    })
+
+    test('RR2b pick_then_first_bind_keeps_the_picked_root', async () => {
+        putFile({ w1: X })
+        fw.reply = (cmd) => cmd === 'folder_pick' ? PICKED : defaultFolderReply(cmd)
+
+        const picked = await pickWorkspaceFolder()
+        expect(picked).toEqual({ ok: true, ...PICKED })
+        expect(await bindFolder('w2', P)).toEqual({ ok: true, persisted: true })
+        expect(await unbindFolder('w1')).toEqual({ ok: true, persisted: true })
+
+        const order = narrowing()
+        expect(order[0]).toEqual(['retain', [X]])
+        expect(order[1]).toEqual(['folder_pick'])
+        // The unbind narrows to the honoured bindings, and the picked root is one of them.
+        expect(order.slice(2)).toEqual([['forget', X], ['retain', [P]]])
+    })
+
+    test('R6 pick_waits_for_a_held_reconcile', async () => {
+        putFile({ w1: X })
+        let release: (value: unknown) => void = () => { }
+        const held = new Promise((resolve) => { release = resolve })
+        fw.reply = (cmd) => {
+            if (cmd === 'folder_retain') {
+                return held
+            }
+            return cmd === 'folder_pick' ? PICKED : defaultFolderReply(cmd)
+        }
+
+        const picking = pickWorkspaceFolder()
+        await vi.waitFor(() => expect(fw.names()).toEqual(['folder_retain']))
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        expect(fw.names()).toEqual(['folder_retain'])
+
+        release({ roots: 1, kept: true })
+        expect((await picking).ok).toBe(true)
+        expect(fw.names()).toEqual(['folder_retain', 'folder_pick'])
+    })
+
+    test('a pick that throws answers io', async () => {
+        fw.reply = (cmd) => cmd === 'folder_pick' ? new RejectWith({ weird: true }) : defaultFolderReply(cmd)
+
+        expect(await pickWorkspaceFolder()).toEqual({ ok: false, code: 'io' })
+    })
+})
+
+describe('the restore clear revokes the grants first (T2)', () => {
+    test.each([
+        ['unset', { kind: 'unset' }],
+        ['read-only', { kind: 'read-only' }],
+        ['store2', { kind: 'store2' }],
+    ] as const)('T2a restore_clear_revokes_grants_before_forget_all_on_any_desktop_page (mode %s)', async (_name, mode) => {
+        putFile({ wsA: X })
+        setPageStorageMode(mode as never)
+
+        const result = await clearFolderConsentForRestore()
+
+        expect(result.ok).toBe(true)
+        expect(fw.names()).toEqual(['folder_grants_revoke_all', 'folder_forget_all'])
+        expect(text(store.files.get(FOLDER_CONSENT_KEY)!)).toBe('{"v":1,"bindings":{}}')
+    })
+
+    test('T2b failed_grant_revoke_fails_the_clear', async () => {
+        putFile({ wsA: X })
+        const before = Array.from(store.files.get(FOLDER_CONSENT_KEY)!)
+        fw.reply = (cmd) => cmd === 'folder_grants_revoke_all' ? new RejectWith('io') : defaultFolderReply(cmd)
+
+        const result = await clearFolderConsentForRestore()
+
+        expect(result).toEqual({ ok: false, detail: 'folder_grants_revoke_all: io' })
+        expect(fw.names()).toEqual(['folder_grants_revoke_all'])
+        expect(Array.from(store.files.get(FOLDER_CONSENT_KEY)!)).toEqual(before)
+        expect(await bindFolder('wsB', Y)).toEqual({ ok: true, persisted: true })
+    })
+})
+
+describe('an unbind never calls a grant command (T7b)', () => {
+    test('T7b unbind_never_calls_grant_commands', async () => {
+        setPageStorageMode({ kind: 'store2' })
+
+        await bindFolder('w1', X)
+        await bindFolder('w2', Y)
+        await unbindFolder('w1')
+        await removeWorkspaceFolderConsent('w2')
+        await bindFolder('w3', '\\\\srv\\share\\a')
+        await dropOrphanShareBindings(() => false)
+
+        expect(fw.names().filter((name) => /^folder_(grant|run|page_reset)/.test(name))).toEqual([])
+        expect(fw.names().length).toBeGreaterThan(0)
     })
 })

@@ -6381,6 +6381,8 @@ export const languageKorean = {
             folderRefusedOtherShareUnnamed: "네트워크 공유는 한 번에 하나만 사용할 수 있으며 다른 공유를 이미 사용 중입니다. 해당 공유의 폴더를 선택하거나 먼저 그 공유의 폴더를 제거하세요.",
             folderRefusedProfileShare: (share: string) => `사용자 폴더 또는 앱 데이터 폴더가 ${share}에 있으므로 해당 공유의 네트워크 폴더만 사용할 수 있습니다.`,
             folderRefusedProfileShareUnnamed: "사용자 폴더 또는 앱 데이터 폴더가 네트워크 공유에 있으므로 해당 공유의 네트워크 폴더만 사용할 수 있습니다.",
+            folderRefusedUnverifiable: "어떤 네트워크 폴더인지 확인할 수 없습니다. 네트워크 위치에 접근할 수 있는지 확인한 다음 다시 선택하세요.",
+            folderRefusedOverlap: "이 폴더나 그 안의 폴더 또는 이 폴더를 포함하는 폴더에 이미 어시스턴트가 접근할 수 있습니다. 다른 폴더를 선택하세요.",
             folderBindRestoring: "복원이 진행 중입니다. 완료된 후 다시 시도하세요.",
             folderPickNotKept: "앱을 닫을 때까지는 폴더가 연결되지만 연결을 저장하지 못했습니다.",
             folderConsentUnwritable: "이 기기에 저장된 폴더 연결을 읽을 수 없어 사용하지 않습니다. 지금 선택하는 폴더는 앱을 닫을 때까지 연결됩니다.",
