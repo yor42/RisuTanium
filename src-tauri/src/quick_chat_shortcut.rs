@@ -356,7 +356,8 @@ mod imp {
         fn register(&self, shortcut: &Shortcut) -> Result<(), String> {
             self.0
                 .on_shortcut(*shortcut, |app, _, event| {
-                    if should_reveal(event.state) {
+                    // While Quit runs the window stays hidden until the process exits, so the chord does nothing.
+                    if should_reveal(event.state) && !crate::desktop_shell::is_quitting(app) {
                         on_press(app.get_webview_window("main").as_ref(), || {
                             if let Err(error) = app.emit(QUICK_CHAT_EVENT, ()) {
                                 eprintln!("the quick chat event was not delivered: {}", error);
