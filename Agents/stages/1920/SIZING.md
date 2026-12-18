@@ -1,204 +1,199 @@
-# #1920 sizing: Android SAF folder workspaces (MC-8003)
+# #1920 sizing, revision 2 (post-S0): Android SAF folder workspaces and the shared SAF tree primitive
 
-Refs #1920 (no closing keyword). Docs only; no application code. Input: origin/main c7b5cf164 (2026-12-16), v0.1.1 published. Session: sizing ticket `claude/size1920`. Investigator reports (scratch, not committed): `%TEMP%\size1920\A-decisions.md`, `B-desktop-code.md`, `C-android-saf.md`.
+Refs #1920 (no closing keyword), #2126 (S0 spike, closed), #410 (sync folder), #2150 (Hybrid v2). Docs only; no application code. Input: origin/main 8b8335347 (2026-12-18). Session `claude/saf1920`. Revision 1 (pre-spike, `claude/size1920`, origin/main c7b5cf164) is superseded by this file; its content is kept where still true and its line numbers are corrected.
 
-Tags: **[OBS]** read in source or a record at the cited place. **[INF]** inference, not verified. **[UNVERIFIED]** needs a device or crate-source read, named where it is settled. Line numbers in `Agents/Maintainer-Context.md` are written as `MC-Context:NNNN`.
+Evidence labels: **MEASURED** = a device row of the S0 spike (`Agents/Findings-2026-12-16-saf-tree-spike.md`, row IDs F-, B-, R-, N-, W-, G-), Note 9 SM-N960N phone 1, Android 10 (SDK 29), `externalstorage` provider, one run each unless the row states more. **OBS** = read in source or a record at the cited place at 8b8335347. **INF** = inference, not verified. **UNMEASURED** = needs a device row, named where it is settled. Investigator reports (scratch, not committed): `%TEMP%\risu-b715\saf1920\saf1920-A.md` (Android boundary), `-B.md` (D1 grant model), `-C.md` (#410 and records); each load-bearing claim used below was spot-checked by the session at the cited line.
 
 ## 0. Bottom line
 
-- Nothing for a tree grant exists in the repo. There is no `ACTION_OPEN_DOCUMENT_TREE`, `DocumentFile`, `DocumentsContract` or `takePersistableUriPermission` code anywhere in `src-tauri/**` or `src/**` [OBS: investigator C grep, "Nothing" list]. The only Android document code reads or appends to a single picked document.
-- The desktop feature splits cleanly into a platform-neutral top (tool names, gate order, floor names, diff card, undo engine, labels) and a path-and-handle bottom (canonical-path roots, symlink/inode proofs, atomic rename, fsync, Windows share modes). SAF reuses the top and needs a new bottom [OBS/INF, section 2.3].
-- Recommended first shippable slice: **read-only** (`folder_list`, `folder_read`, `folder_search`) over one `externalstorage` tree, behind the same gate, floor and deny rules. Writes, move, delete and undo follow as a second stage, because SAF cannot give the desktop's atomic replace [OBS: B report, write.rs:350-368 vs `renameDocument` semantics, INF].
-- Hard prerequisite: a device spike on the Note 9 pool. There is **zero** measurement of tree list/stat/create/rename rates or of the tree picker on the Note 9 [OBS: C report section 2].
-- #410 and #1920 need the same primitive (tree pick, persisted grant, list/read/write/delete). Build it once, in a stage owned by whichever ticket is approved first; section 5.
+- S0 answered the grant model, bind refusals, confinement and the cost model with a **GO** (MEASURED, F-1..F-6, B-1/B-2, G-1..G-6, R-1..R-16). Three items it was asked for stayed open and were carried into S1 by the #2126 closing comment (OBS): JNI versus JS round trip, maximum persisted grants, revoke from Settings. #410 adds three more it did not measure: ranged read at an offset, truncate to an arbitrary length, free space (OBS: 410 `DESIGN.md:485`, `-C.md` 8, 4, 12).
+- The primitive both tickets need is a **native SAF tree adapter with a Rust-owned authority**: pick, persisted-grant lifecycle, list, stat, ranged read, exact-name create, write modes, truncate, sync, exact-name rename, move, file-only delete, free space. #410's `SyncSink` (a method list only, no signatures yet: OBS `Agents/stages/410/DESIGN.md:476`) and #1920's folder backend both sit on it; neither adds its own picker or grant store.
+- The desktop authority (roots allow set, Hybrid v2 D1 grants) is path-text and inode keyed and cannot host a SAF root as-is (OBS, `-B.md` 2-3; `grants_file.rs:68-105` `deny_unknown_fields`). A SAF root is a new root class with its own Android-only native store; the platform-neutral top (tool names, grammar, floor, gate order, diff card, undo engine, run handles, rights) is reused.
+- Stage plan: **S1a** primitive read half and grant lifecycle (with a probe step for the open device rows), **S1b** primitive write half, **S2** read-only workspace (first shippable), **S3** writes and undo, **S4** closeout. #410's Android sink consumes S1a+S1b later (MC-12979: Android after #1920). All Tier 2; S1a, S1b and S3 are critical-contract stages.
+- Maintainer decisions: none were asked in revision 1's time (OBS, `-C.md` part 2: no #1920 MC after MC-11171). This session asked them after the grilling step; answers MC-13150..MC-13159 (section 10).
+- New security prerequisite found while planning (MC-13158 item 1): once the app holds a tree grant, the existing page content-URI routes (`export_append::check_target`, the Android fs `open` verdict) would accept tree-form URIs into the bound folder and bypass the folder gate (OBS `picker-result-v1/uris.txt:2` is an accept row; `fs_boundary_tests.rs:500-510` runs accept rows through `check_target` and `export_append_b64`; `fs_guard.rs:89-107` checks only `foreign_content_uri`). S1a refuses them.
 
-## 1. What the ticket promises and what the repo already fixes
+## 1. What the ticket promises
 
-Issue #1920 [OBS, `gh issue view 1920`]: sizing ticket for an Android Storage Access Framework tree pick (`ACTION_OPEN_DOCUMENT_TREE`, persisted URI permission) as the folder root, "behind the same gate, floor, deny rules, diff card and undo journal as desktop (#1614)". Open questions it lists: permission persistence and revocation, the undo copy budget on phone storage, performance on the Note 9 floor, and bindings after `.rtb` restore on another device. Size: Tier 2, security surface, native plugin work. Post-0.1.1, unscheduled (MC-11171, MC-Context:47296-47298; not in 0.1.1: `Agents/stages/1825/RELEASE_RUNBOOK_0.1.1.md:195`).
+Issue #1920 (OBS, `gh issue view 1920`, no comments): an Android SAF tree pick (`ACTION_OPEN_DOCUMENT_TREE`, persisted URI permission) as the folder root, "behind the same gate, floor, deny rules, diff card and undo journal as desktop (#1614)". Open questions it names: permission persistence and revocation, the undo copy budget on phone storage, performance on the Note 9 floor, bindings after `.rtb` restore on another device. Tier 2, security surface, native plugin work; post-0.1.1, unscheduled (MC-11171).
 
-Decisions that **already fix** behaviour (carry over by default; a change is a maintainer ask):
+Fixed by existing decisions (carry over; a change is a maintainer ask):
 
 | Topic | Decision | Source |
 |---|---|---|
-| Scope today | Real folders desktop Tauri only; hidden on Android; SAF later; Node host-folder rejected | MC-8003, MC-Context:46561-46563 |
-| Tool names | Separate `folder_*` tools beside workspace tools | MC-8006, :46573 |
-| Limits | Text only, MC-3373-style caps, keep line endings, skip `.git`/`node_modules` in search | MC-8007, :46577 |
-| Binding | One folder per workspace, picked per device, never shared; overlap refused | MC-8004, MC-8008(1), :46565, :46583 |
-| Backup | Record/`.rtb`/`.bin` carry a label only; after restore the folder is inert until re-picked | MC-8005, :46569 |
-| Secret floor | Hard floor on all operations, no record/grant/import lifts it; `.env.example/.sample/.template` exempt | MC-8002, MC-8009(1), :46557, :46599 |
-| Prompts | Folder writes prompt on every call, no "always"; deletes never auto | MC-7191, :45338 |
-| Undo | Pre-image kept on delete/overwrite; last 50 ops, 5 MiB per copy, 50 MiB total, 30 days, device-local, "unmeasured soft targets" | MC-8000, MC-8001, :46549-46555 |
-| Undo rules | Check all first; restore-anyway/skip; stop on mid-undo change; per-file reply undo | MC-8008(2)-(11), :46584-46593 |
-| Diff card | Clipped diff stays approvable with counts | MC-8009(2), :46600 |
-| Hybrid | Hybrid gets the same folder tools under Utility rules; shipped 0.1.1 with "no Android rows" | MC-11880, MC-11883, :52594-52616 |
-| Compat | Android data saved by a release-signed install is read in place by every later build; unreadable data is kept | MC-350 (AGENTS.md) |
+| Scope | Real folders desktop Tauri only until this ticket; Android SAF is a later ticket; **a host-folder route on the Node server is rejected as a new remote file-access surface** (out of scope here) | MC-8003 (Maintainer-Context.md:46561-46563) |
+| Tools | Separate `folder_*` tools; text only; MC-3373-style caps; keep line endings | MC-8006, MC-8007 |
+| Binding | One folder per workspace, picked per device, never shared; overlap refused | MC-8004, MC-8008(1) |
+| Backup | Record, `.rtb`, `.bin` keep a label only; after restore the folder is inert until re-picked (answers the ticket's restore question) | MC-8005 |
+| Floor | Secret-name floor on every operation; nothing lifts it | MC-8002, MC-8009(1) |
+| Prompts | Writes prompt every call; deletes never automatic | MC-7191 |
+| Undo | Pre-image on overwrite/delete; 50 ops, 5 MiB per copy, 50 MiB total, 30 days, device-local, soft targets | MC-8000, MC-8001, MC-8008(2)-(11) |
+| Hybrid | Same folder tools under Utility rules | MC-11880, MC-11883 |
+| Hybrid v2 grants | D1 grant authority is desktop only (every desktop OS; Windows 11 is the acceptance platform, other desktops carry the MC-12800 residual); Android and web keep `folder-unsupported` | MC-12800; D1-DESIGN invariant 13 (`Agents/stages/hybrid-v2/D1-DESIGN.md:336`) |
+| Sync folder | Desktop first, Android after #1920 | MC-12979 (`Agents/mc/fm410.md:64`) |
+| Compat | Data a release-signed Android build saved is read in place by every later build; unreadable data kept | MC-350 |
 
-Decisions **wrongly assumed to carry over, not asked for SAF**: [INF: not asked for SAF] MC-8009(6) (network/mapped folders allowed) and MC-8009(7) (cloud online-only files treated as normal files, :46604-46605). SAF providers such as Drive are exactly that case. The only SAF cloud statement is MC-2242: Drive "NOT RUN" (MC-Context:32066) [OBS: A report].
+Consequence (INF): #1920 brings **workspace folder bindings** to Android for Utility and Hybrid folder tools. Hybrid v2 per-assistant grants on Android stay out (MC-12800) unless the maintainer reopens that; nothing below depends on it. When D1-3 later moves Hybrid tools onto grants on desktop, Android Hybrid keeps the workspace path only; the S2 plan states this as a known limitation.
 
-No decision exists anywhere about an Android tree grant, a phone folder budget or an Android folder row except Note 9 N1 "the folder feature is hidden" (MC-11172, tracker #349) [OBS: A report section 3]. Hybrid sizing explicitly did not trace Android (`Agents/Findings-2026-12-14-hybrid-folder-tools-sizing.md:23`).
+## 2. What S0 measured, and what it left open
 
-## 2. Mechanism and subsystems
-
-### 2.1 What exists on Android today [OBS unless marked]
-
-- **Picker.** `tauri-plugin-dialog 2.8.1`'s Android Kotlin uses `ACTION_GET_CONTENT` for open and `ACTION_CREATE_DOCUMENT` for save; no directory intent and no persistable flag. `pick_folder` exists only in the desktop implementation. [OBS: registry crate `commands.rs:152-186` returns `FolderPickerNotImplemented` on mobile; `desktop.rs:172` is the only `pick_folder`.] [INF: a tree pick needs new native code.]
-- **Own native pattern is not a Tauri Kotlin plugin.** Page-to-host bridges are `addJavascriptInterface` objects registered in `MainActivity.kt` (OpenedFilesBridge, ImportPickBridge; `MainActivity.kt:496-506`); Kotlin reaches Rust through JNI (`NativeStreams`, `src/lib.rs:756-874`, jni =0.21.1, `Cargo.toml:63`). Picker results pass `onActivityResult` and `PickerResultPolicy.checkedActivityResult` (`MainActivity.kt:305-331`).
-- **Capture binding.** `ImportPickCapture.kt:7` accepts only `android.intent.action.GET_CONTENT`; `ImportPickCapture.kt:58` returns for any other action. A tree launch is not covered [OBS], so a tree pick needs its own page-armed launch token or an extension of the capture (a Gate 1 design item).
-- **Fs boundary.** Android fs plugin grants are read-only: `android.json` allows `fs:open/read/seek/fstat/read-dir` over app-data directories only; `fs_guard.rs` `android_command_kind` lets the page list by path and open a foreign `content://` link read-only; the one write exception is `export_append_b64` (`check_target`). `src-tauri/tests/fixtures/android-boundary.json` pins this and is cross-checked by `fs_boundary_tests.rs` [OBS; exact coupling INF]. Consequence: a tree URI is **not usable through the existing gate**, and any new write/list surface changes the guard, fixture, `android.json` and `tauriWireFake.ts` together.
-- **Manifest.** No storage permission at all; SAF needs none (grant comes from the picker) [OBS: manifest uses-permission list]. `OwnFileProvider` is unexported.
-- **Desktop folder commands are compiled for Android but refuse.** `platform_gate(cfg!(desktop))` answers `folder-unsupported` (`folder_fs/mod.rs:122-130`), and `folder_pick`'s non-desktop branch does the same (`folder_fs/commands.rs:268-272`). TS: `folderAvailable() = isDesktopTransport() && store2` (`src/ts/process/mcp/folder/folderConsent.ts:485`).
-
-### 2.2 How a user-picked tree becomes a workspace (proposed; INF)
-
-1. User taps "Pick folder" in the workspace manager (copy: "folder on this phone"; localized, MC-058). Native launches `ACTION_OPEN_DOCUMENT_TREE` with flags read + write + persistable.
-2. On result the native side calls `takePersistableUriPermission(treeUri, READ|WRITE)` and checks the tree against the **bind refusals** (2.4), then returns `{root: treeUri, label: displayName}`.
-3. The label is stored in the workspace record via the existing `setWorkspaceFolderLabel` (`workspaceConfig.ts:642-666`); the root URI is stored device-local in the binding record (2.5). Nothing about the URI enters the DB, `.rtb` or `.bin` (MC-8005).
-4. Unbind (or workspace delete) calls `releasePersistableUriPermission` so a removed binding does not leave a lingering grant [INF; Android caps persisted grants per app, believed 128 before API 30 and 512 after, UNVERIFIED].
-5. Tools run through the existing gate: `toolAuthorize` -> `folderConsentHolds` -> root check -> `previewFolderWrite` -> approval card -> backend call (`toolAuthorize.ts` 425, 444, 487-488, 507-508 [OBS: B report]).
-
-### 2.3 Seam: what is reusable and what is not
-
-Desktop shape [OBS: B report]: TS `FolderBackend` (12 methods, `folderBackend.ts:79-95`) over 13 Rust commands (`commands.rs:237-434`, registered `lib.rs:1060-1072`), each taking `root: String` (canonical path text) plus a `/`-joined NFC relative path (grammar: 255 B segment, 1024 B path, depth 32, `grammar.rs:11-58`). Below the commands, `FolderFs`/`FolderWriteFs` (`mod.rs:228-279`) take `&Path`, `OsStr` names, `canonicalize`, `lstat` with dev/ino.
-
-| Layer | Reuse for SAF | Evidence |
+| Area | Result | Label |
 |---|---|---|
-| Tool defs, names, args, rel-path grammar, gate order, deny paths, diff card, approval, audit | reuse unchanged | `toolPathArgs.ts:17-21`, `folderclient.ts:35-110`, `advertisedFor.ts:36-38` [OBS]; backend-agnostic because tools never see the root [INF] |
-| Floor name tables | reuse unchanged (pure on segments; shared fixture `folder-floor-cases.json`) | `floor.rs:11-104` [OBS] |
-| Content-hash change detection (`expectPreHash`, `folder_hash`) | reuse; **no mtime or inode in the tool contract** | `walk.rs:724-744`, grep found none [OBS] |
-| Undo engine and journal | reuse; journal is the page byte store `consent/folder-undo/*`, not the folder; only the POSIX `mode` restore is moot (`mode: null` already legal) | `folderUndo.ts`, `folderUndoPlan.ts:39`, `folderBackend.ts:88-89` [OBS] |
-| Idempotent write token record | reuse (process-scope) | `write_record.rs` [OBS] |
-| Roots allow set and consent | **new analogue**: canon string, `canonicalize` equality, mount/home/app-data containment by path components | `roots.rs:686-722`, `folderConsent.ts:163-211` [OBS] |
-| Resolver (no-follow opens, dev/ino proofs) | **no SAF meaning**; a separate SAF resolver is likelier than a third `FolderFs` impl | `walk.rs:141,198,290` [OBS]; B's judgement [INF] |
-| Atomic replace, no-clobber create, fsync, in-use probe, read-only attr | **new semantics** (2.6) | `write.rs:176-201, 259-305, 350-420` [OBS] |
+| Picker | `ACTION_OPEN_DOCUMENT_TREE` with read+write+persistable+prefix flags opens DocumentsUI, honours `EXTRA_INITIAL_URI`; two taps (confirm naming the folder, then a system allow dialog); returns `content://com.android.externalstorage.documents/tree/primary%3A<path>`, flags 195 | MEASURED F-1 |
+| Grant persistence | Survives force-stop, app update (same key), reboot; release revokes at once (`SecurityException` on next call) | MEASURED F-2..F-6 |
+| Bind refusals | On Android 10 the picker allows the volume root and Download (confirm enabled); the app must refuse them itself and release the grant | MEASURED B-1, B-2 |
+| Confinement | Provider refuses parent, traversal, sibling, raw document URIs and creates outside the tree; a `..` that lands inside the tree resolves | MEASURED G-1..G-6, G-3 |
+| Rates | create+1 KiB write about 19 ms/file; create cost grows with directory size (9.7 to 27.6 ms over 10k); list 80 us/entry; stat 2.3 ms; small read 1.8 ms; rename 32 ms; delete 65 ms; large write 140-200 MB/s with `sync()` | MEASURED R-1..R-15 |
+| Names | Create and rename auto-suffix on conflict, case-insensitively; MIME can append an extension; `/ : ?` sanitised; `..` becomes `(invalid)`; 255-char cut | MEASURED N-5..N-9 |
+| Write modes | `"w"` does not truncate; `"wt"` truncates; `"wa"` appends; `"rw"` in place | MEASURED W-1..W-3 |
+| Atomic replace | Rename never overwrites; no atomic replace found (others untested) | MEASURED N-7, INF W-4 |
+| Missing ids | Query of a missing document id throws `IllegalArgumentException` | MEASURED N-3 |
 
-Counts [OBS: B]: 13 Rust commands; 8 touch content/tree (`list, walk, read_many, hash, write, move, delete, remove_temp`) and 5 are root management (`pick, retain, forget, forget_all, check_root`). TS: 13 non-test `createFolderBackend()` call sites in 7 files, plus about 3 direct `isDesktopTransport()` gates to widen (`folderConsent.ts:460,485`, `folderUndo.ts:1058`) and 3 indirect ones through `folderAvailable`.
+Left open (UNMEASURED; settled in S1a's probe step, section 8): JNI or plugin round-trip cost (spike judged it below noise, INF); maximum persisted grants; revoke from Settings; uninstall-only revoke; ranged read at an offset; truncate to an arbitrary length; free space through SAF; directory delete guard behaviour on a non-empty directory (R-11 shows recursion); secure-lock-screen boot; non-`externalstorage` providers; SD card; mid-write kill; two concurrent calls.
 
-Backend placement is a Gate 1 choice, not a maintainer product ask [INF]. Option P (recommended): keep the Rust command layer (allow set, grammar, floor, idempotency token, binary read frame) and dispatch by root scheme (`content://` -> a Kotlin-backed SAF module reached through the existing JNI pattern). Option Q: a Kotlin `addJavascriptInterface` bridge implementing the TS `FolderBackend` directly. P reuses more security-relevant code; Q avoids JNI plumbing but carries file bytes through a string bridge and recreates the allow set in Kotlin. The spike (S0) should measure a JNI list/read round trip so the designer can choose.
+**Persisted grant cap (task item: verify).** Not verified in this session. The public API docs state no limit (OBS: Android SDK 37 sources, `android/content/ContentResolver.java` 3029-3094, no cap mentioned). The AOSP server constant (`UriGrantsManagerService`, believed 128 per app before Android 11 and 512 from Android 11, with oldest-first silent pruning) could not be read here: the SDK ships no server sources, and the controller does not allow a web-fetch dispatch role. **UNMEASURED/INF.** Design consequence that holds for either value: the app takes persistable grants nowhere else (OBS, `-A.md` Q4: no `takePersistableUriPermission` in `src-tauri/**` or `src/**`), one binding needs one grant, and a grant that disappears for any reason (eviction, Settings, uninstall) is handled as revocation (section 7). S1a pins the constant from AOSP source (a maintainer-approved fetch or a source checkout) or reads `getPersistedUriPermissions().size` after a scripted run of picks.
 
-### 2.4 Security boundary (what the AI may touch)
+## 3. Android native boundary today (OBS unless marked; `-A.md`)
 
-Fixed by the repo: the model sees only the bound tree through `folder_*` tools; reads run unprompted, writes prompt every call; secret names are floored on every operation; file contents go to a remote provider, which is why the floor cannot be lifted (MC-8002, MC-7191). Page JS "can open the picker but cannot add to the allow set" is the desktop threat model (`PLAN.md` A1, A2.0) [OBS: A report].
+- **No app-owned Tauri mobile plugin.** No `register_android_plugin`, `android_path` or `@TauriPlugin` in app code; `src-tauri/plugins` does not exist. The app's own native pattern is `addJavascriptInterface` bridges (`MainActivity.kt:505-516`), an origin-restricted `addWebMessageListener` (`MainActivity.kt:374-386`) and JNI from Kotlin into Rust (`NativeStreams.kt:9`; exports `lib.rs:757-861`; `jni =0.21.1`). Rust reaches Kotlin today only through the third-party fs plugin: `tauri-plugin-fs 2.6.0` `run_mobile_plugin("getFileDescriptor")` -> `FsPlugin.kt:63-67` `openAssetFileDescriptor(...).detachFd()` -> `File::from_raw_fd` (`android.rs:66-76` in the registry crate at the `Cargo.lock` pin).
+- **content:// write route.** `export_append_b64` (`export_append.rs:118-166`) validates the target with `check_target` (:22-46, exact `content://`, host, 4096 bytes, `fs_guard::foreign_content_uri`) and writes through `app.fs().open(FilePath::Url(..))`, i.e. FsPlugin's descriptor, as a separate app command outside the page-facing guard. `native_asset.rs` and `native_export.rs:1475` follow the same descriptor route.
+- **Page-facing fs boundary.** `fs_guard.rs` `android_command_kind` (:53-60) and `android_verdict` (:79-110) allow `read_dir` by path and `open` of a foreign content URI read-only; `capabilities/android.json` grants only `fs:allow-open/read/seek/fstat/read-dir` over app-data directories; pinned by `tests/fixtures/android-boundary.json` through `fs_boundary_tests.rs`, `tauriWireFake.ts:27-31`, `androidBoundary.producers.test.ts`, `tauriCapabilities.test.ts`. A native-only SAF module (own commands or a mobile plugin with no page permission) leaves all of these untouched (INF from the registration and capability files).
+- **Picker results.** Every result passes `PickerResultPolicy.checkedActivityResult` (`MainActivity.kt:314-337`); a tree URI from any plain-authority provider passes it (OBS `PickerResultPolicy.kt:13-67`). `ImportPickCapture` binds only `GET_CONTENT` launches (`ImportPickCapture.kt:7`, returns at :58), so a tree launch needs its own path. The fs and dialog plugins' Kotlin has no tree intent (`DialogPlugin.kt:63` uses `ACTION_GET_CONTENT`).
+- **folder_fs on Android.** Compiled for every target (`lib.rs:17`); every folder and grant command is registered (`lib.rs:1067-1089`) and answers `folder-unsupported` through `platform_gate` (`folder_fs/mod.rs:160-166`) or `#[cfg(not(desktop))]` branches (`commands.rs:425-438`, `:635-648`). Roots and grants files are desktop-only (`lib.rs:933-962`). TS: `folderAvailable() = isDesktopTransport() && store2` (`folderConsent.ts:485-487`); other desktop gates `folderConsent.ts:460` (restore clear), `folderUndo.ts:1058` (boot journal); callers `WorkspaceManager.svelte:367`, `utilityConversation.svelte.ts:81`, `workspaceModel.svelte.ts:179`.
+- **Manifest.** No storage permission of any kind (`AndroidManifest.xml:3-10`); a tree pick needs none (INF, consistent with F-1/F-2 on a harness without storage permissions).
+- **Kotlin tests.** Plain-Kotlin policies under `gen/android/app/src/test/...` (34 files) run in CI as `:app:testUniversalDebugUnitTest` (`ci.yml:246-248`); no Robolectric seen (INF), so `ContentResolver` calls are covered by device rows, policies by JVM tests.
 
-SAF specifics, all INF unless marked:
+## 4. The shared primitive
 
-- **The OS grant is not the app's allow set.** The app also holds read grants for unrelated URIs (share intents, import picks, `AppUpdateService`). Only a tree URI the user picked **for a folder binding** may be accepted. The allow set must be recorded natively at pick time (and compared byte-exact on every call, as `roots.contains` does), not taken from page input. This is the load-bearing security design question.
-- **Confinement.** Every operation resolves its relative path from the tree's root document by listing children and matching display names per segment, never by concatenating a document id or URI from model-controlled text. Segment lookups cost one provider query each; cache a directory listing per run [INF cost, unmeasured].
-- **Exact names.** MC-8009(5) "no file with exactly that name" must hold: SAF providers are often case-insensitive or normalizing, and `createDocument` auto-renames on conflict ("name (1)") [INF]. Match the display name exactly after listing; refuse a create when a case-folded sibling exists.
-- **Bind refusals needing an SAF form** (analogues of MC-8008(4),(9), MC-8009(8); MC-8008(10) (WSL home not refused) has no SAF analogue): refuse the primary-volume root and any whole-volume tree; refuse trees whose root display name or ancestors fall in the floor directory names (`.ssh`, `.gnupg`, `.aws`); refuse Downloads root; app-private directories are not reachable by SAF so the app-data overlap rule becomes N/A [INF]. Android 11+ blocks volume roots and Downloads in the picker itself; the Note 9's Android version is **UNVERIFIED** (believed Android 10, where the picker allows a volume root), so the app must refuse these itself.
-- **Provider trust.** MC-8009(6)/(7) do not answer cloud providers. Q3 below asks.
-- **Guard surface.** If Option P is chosen the Rust commands gain an Android reachable path; `android.json`, the fixture and `fs_guard.rs` are untouched only if the SAF module is native-only and not exposed through the fs plugin. Any exposure through the page-visible fs plugin is a security-contract change (opus-reviewer).
-- Secrets: signing material is never read (AGENTS.md). Android Keystore keys are not touched by a folder binding (MC-3074 N/A) [INF: binding stores a URI, not a key].
+### 4.1 Placement (a Gate 1 design choice inside S1a, not a maintainer ask)
 
-### 2.5 Persisted-format: the binding record (MC-350 applies)
+Authority stays in Rust: the Android allow set, rel-path grammar (`grammar.rs`), floor (`floor.rs`), write-token records, run handles and rights where reused, and every refusal code. Kotlin is a thin, policy-free adapter over `DocumentsContract`/`ContentResolver` that only accepts a tree id and a validated document id built by Rust. Rationale: one enforcement point for both platforms' rules; spike R-6/R-7 make transport cost (tens of microseconds, INF) irrelevant against 2-3 ms provider hops.
 
-`consent/folder-bindings.json` today is `{v:1, bindings:{workspaceId:{canon, at}}}` (`folderConsent.ts:13,22,31`) and the Rust allow set is `.folder-roots.json` (MC-8870/MC-9060; `PLAN.md` still says `.folder-roots/roots.json`, stale) [OBS]. Both hold canonical paths. A SAF binding stores a tree URI. 0.1.1 has shipped, so a later build must read what 0.1.1 wrote: 0.1.1 never writes an Android binding, so existing records are untouched, but any record shape change is a persisted-format choice and goes to the maintainer (Q5). `folderIdentityFold` splits `canon` on `/` and `\` (`folderConsent.ts:163-167`), which would crudely work on a URI but gives wrong nesting; do not rely on it.
+Transport options for Rust -> Kotlin, for the designer:
 
-### 2.6 Read/write/list/watch semantics and cost on SAF
+| Option | Mechanism | For | Against |
+|---|---|---|---|
+| T1 (lean) | In-tree Tauri mobile plugin crate (`register_android_plugin`, Kotlin `@Command`s called only from Rust via `run_mobile_plugin`; **no capability permission granted to the page**) | Idiomatic; activity-result callback for the picker; same route FsPlugin uses; `detachFd` gives Rust a real descriptor for large reads/writes | First app-owned plugin (build.rs `android_path`, plugin crate); must prove the page cannot invoke `plugin:<name>|*` (Tauri forwards unknown plugin commands to the mobile plugin subject to the ACL: INF, needs a test) |
+| T2 | JNI call-in from Rust to a Kotlin singleton (`jni` crate, attach thread) plus `MainActivity.onActivityResult` hook for the picker | Reuses the existing `jni` dependency; no page-invokable surface at all | Hand-written thread attach and exception mapping; picker result plumbing through MainActivity |
+| T3 (reject) | `addJavascriptInterface` bridge implementing the TS backend | Smallest Kotlin | Page-reachable; recreates the allow set in Kotlin; bytes as strings; a second enforcement point |
 
-| Operation | Desktop | SAF (INF unless marked) |
-|---|---|---|
-| List | `readdir` | `DocumentsContract.queryChildDocuments`, one provider IPC per directory; name, mime, size, `lastModified` are columns |
-| Walk (5000 files, 32 MiB, 5 s budget; `commands.rs:16-20`) | fd walk | per-directory query; budget needs re-measuring on phone, no number exists |
-| Read | open fd, chunks | `ContentResolver.openInputStream`/`openFileDescriptor`; a native copy loop over one SAF descriptor measured 122.5 MB/s on Note 9 for a Downloads document, n=1 (`Findings-2026-11-30-rust-slice0-device-rows.md:19`; reload row 121.4 at :20) [OBS] |
-| Write/replace | temp in same dir + atomic rename-over (`write.rs:350-368`) | no atomic replace: `renameDocument` does not overwrite; options are open `"wt"` in place (a crash or provider failure can leave a truncated file) or temp + delete + rename (two-step window) |
-| Create no-clobber | `rename_noreplace`/hard link | `createDocument` auto-renames; check-then-create is racy |
-| Durable | fsync file and dir; `flushed` reply | file `sync()` maybe; no directory sync; `flushed` must be false or provider-dependent |
-| In-use, read-only | Windows share probe, attr/mode | not applicable; read-only from `COLUMN_FLAGS` (no `FLAG_SUPPORTS_WRITE`) |
-| Symlinks (`link` code) | refused | not exposed; `link` is not producible |
-| Watch | none | none; the tool model polls on demand, so "watch" is not in scope |
-| Change detection | content sha256 | unchanged; streamed hash |
+Large bytes: the adapter returns a detached descriptor (`openFileDescriptor` mode `r`, `wt`, `wa`, `rw`) and Rust does the I/O (`File::from_raw_fd`, as FsPlugin's route does), so ranged reads, appends, `set_len` and `sync_all` are ordinary file calls on that descriptor (INF; whether `ftruncate` and `pread` work on a provider descriptor is in the S1a probe).
 
-Measured SAF numbers in the repo (all single-document; none for tree list/stat/many small files) [OBS: C report section 2]:
+### 4.2 Verbs (union of #1920 tools, #410 `SyncSink` list and D1 `FolderFs` needs)
 
-- `Agents/Findings-2026-12-04-1131-m1.md`: 17,070 files / 1,561,430,596 B written through one held `wt` descriptor to a Downloads-provider document in 15,830 ms (write alone 4,556 ms; slowest single write 7.9 ms), on Note 9 SM-N960N, spike branch; the `externalstorage` provider was **not measurable** there (picker drawer empty).
-- Page-driven `export_append_b64` SAF append about 13 MB/s (`Findings-2026-11-28-stage0-hidden-page.md:26,70-71`), versus the held-descriptor native path at 98.6 MB/s end to end.
-- CHORE-841: a SAF export truncated mid-write still reported "Backup saved" until the `reopenSize` compare was added (MC-2241, MC-Context:31943-31947). This is repo evidence that SAF writes can truncate; it motivates verify-after-write here.
-- Samsung DocumentsUI limits: externalstorage document URIs cannot be granted from adb shell (`Findings-2026-12-07-phone-import-349-inventory.md:53-55`), so picker legs may need a manual or UI-driven step (also MC-4125, MC-5414: the guard cannot drive the SAF picker).
-
-Note the cost model that matters for tools: folder work is many small files, which is the case with **no measurement**. Do not state a rate until S0.
-
-### 2.7 Failure scenarios and critical contracts
-
-| Scenario | Handling (proposed) | Contract class |
-|---|---|---|
-| Grant revoked in system settings, app data cleared, or folder deleted | `check_root` at run start finds no persisted grant or missing root document; tools answer the existing `folder-missing` reply; binding stays, the UI shows "pick it again" | security enforcement |
-| Tree URI string forged or replayed by page JS | allow set recorded natively at pick; page input is only compared, never added | security enforcement (opus-reviewer) |
-| Overwrite fails or truncates mid-write | pre-image saved first (MC-8000, MC-8008(3): refuse if the copy cannot be saved), write, re-read hash, compare; on mismatch report and offer Undo from the pre-image | durability/commit order |
-| Provider auto-renames on create ("name (1)") | detect by re-listing after create; delete the stray and report `changed`, write nothing further | persisted write |
-| Large directory or slow provider | the walk budget returns `truncated` as on desktop; retune numbers after S0 | availability |
-| Two tool calls race on one path | desktop relies on dev/ino proofs; SAF has none, so state the accepted gap: `expectPreHash` is checked immediately before the write but not atomic with it | accepted limitation (disclose) |
-| App killed between pre-image and write | journal entry pending, same recovery as desktop (`folderJournalAtBoot`) | durability |
-| Boot hook hashes each bound root at launch (`PLAN.md` A10) | on SAF this is a provider walk per root at every launch; gate it so it does no provider I/O unless an entry is pending [INF cost, not ruled on] | startup cost |
-| Restore on another device | label only; folder inert until re-picked; no grant travels (MC-8005); restore clear makes no folder call under `isDesktopTransport()`, must also clear Android bindings (`folderConsent.ts:460`) | persisted read/write |
-
-Critical contracts changed, per AGENTS.md: persisted binding format (MC-350), security enforcement (allow set, confinement, bind refusals), durability/commit order (pre-image then in-place write then verify), the android fs boundary fixture. These stages use `opus-reviewer` at Gate 2 and name the failure scenario.
-
-## 3. Staged plan
-
-Tiers per MC-2746. Each stage is its own session, worktree, branch and PR. No token costs are estimated.
-
-| Stage | Tier | Content | Depends on | Device rows (Note 9 pool, synthetic data, Fold 7 never touched) |
+| Verb | SAF call | Contract | Needed by | Evidence |
 |---|---|---|---|---|
-| S0 spike | 1 (diagnostic, docs + throwaway branch, nothing merged but findings) | Measure on Note 9: does `ACTION_OPEN_DOCUMENT_TREE` offer `externalstorage` roots; Android version; persistence across force-stop and reboot; revoke from Settings; `queryChildDocuments` rate on 1k and 10k files and per-segment resolve; create/rename/delete/overwrite semantics (`"wt"` vs temp+rename; auto-rename on conflict); JNI list/read round trip vs a JS bridge; max persisted grants. | none | Tree pick may need a manual step (guard cannot drive SAF picker, MC-4125) |
-| S1 primitive | 2, critical (security enforcement, persisted state) | Native `SafTree`: pick with persistable flags, native-recorded allow set, release, `check_root`, list, read, create/write, delete, rename; confinement by per-segment display-name resolve; exact-name rule; bind refusals. Shared with #410. | S0 | Pick, persist, revoke rows |
-| S2 read-only workspace | 2 (touches gate availability, binding record) | Android `FolderBackend` read half; widen `folderAvailable`, `folderUndo.ts:1058`, restore clear; binding record per Q5; bind UI + copy + 7 locales; Utility and Hybrid advertise read tools; N1 row becomes "read-only works". **First shippable slice.** | S1, Q1, Q3, Q5 | Bind, list/read, floor refusal, revoke mid-run, restore on same device |
-| S3 writes and undo | 2, critical (durability/commit order) | write/edit/move/delete over SAF, pre-image first, verify-after-write, journal reuse, approval card unchanged, disclose non-atomic replace; Android undo rows; phone caps per Q4. | S2, Q2, Q4 | Write, overwrite, conflict, undo, undo-after-kill rows |
-| S4 closeout | 1 | `.rtb`/`.bin` restore row on a second phone, Hybrid parity row, docs, #349 N1 update | S3 | Restore on a second device (Note 9 pool; Tab S9 only if asked) |
+| `pick` | `ACTION_OPEN_DOCUMENT_TREE` (+`EXTRA_INITIAL_URI`), `takePersistableUriPermission(READ|WRITE)` | Native records the tree in the Android store; page gets `{label}` only; refusals (4.4) release the grant and record nothing | both | MEASURED F-1, F-2 |
+| `forget` / `forget_all` | `releasePersistableUriPermission` | Store row removed after release; a failed release is retried at next start (INF) | both | MEASURED F-6 |
+| `check` (run start) | `getPersistedUriPermissions()` contains the tree with R+W; root document query | Missing grant -> `root-revoked`; missing root -> `root-missing` | both | MEASURED F-3..F-6, N-3 |
+| `resolve` | externalstorage: direct document id `<treeDocId>/<rel>`; other providers: per-segment listing | Only Rust-validated segments; tree-form URIs only | both | MEASURED N-1, N-2, G-4 |
+| `list` | `queryChildDocuments` with id, name, mime, size, mtime, flags | One query per directory; exact names | both | MEASURED R-4, R-5 |
+| `stat` | single-document query | not-found from `IllegalArgumentException` | both | MEASURED R-6, N-3 |
+| `read_range` | `openFileDescriptor("r")` + `pread` | Exact bytes, past-EOF error | #410 (`read_range`), #1920 chunked reads | UNMEASURED (offset reads) |
+| `create_exact` | `createDocument(parent, application/octet-stream, name)` | Compare returned display name with the requested one; mismatch -> delete the stray, answer `exists`/`changed`. This is the only exclusive create SAF offers | both (#410 exclusive temp create and marker) | MEASURED N-5, N-6, N-8 |
+| `open_write` | `openFileDescriptor` `"wt"` (replace), `"wa"` (append), `"rw"` (in place); never `"w"` | Size verified after write | both | MEASURED W-1..W-3 |
+| `set_len` | `ftruncate` on an `"rw"` descriptor | #410 rollback | #410 | UNMEASURED |
+| `sync` | `ParcelFileDescriptor`/`FileDescriptor.sync()` | file durability only | both | MEASURED R-12, R-13 |
+| `sync_dir` | none | declared no-op; verify-after-write covers it (#410 DESIGN:485) | #410 | INF |
+| `rename_exact` | `renameDocument` | Never overwrites; compare returned name; mismatch -> rename back, answer `exists` | both (#410 publish, capability `none`) | MEASURED N-7, R-9 |
+| `move` | `moveDocument` (flag `FLAG_SUPPORTS_MOVE`) | Same exact-name check | #1920 `folder_move` | MEASURED N-11 (n=1) |
+| `delete_file` | `deleteDocument` after a stat confirms a non-directory MIME | **Directory deletes refused** (provider deletes recursively, R-11; desktop deletes files only, `unlink_at`, `folder_fs/mod.rs:329`); size check by caller for #410 GC | both | MEASURED R-10, R-11 |
+| `free_bytes` | `StatFs` on the volume, or root `COLUMN_AVAILABLE_BYTES` | Best effort; `null` when unknown | #410 (MC-12973 warning), #1920 undo budget | UNMEASURED |
 
-Tests [INF]: Kotlin JVM unit tests (the repo has them, e.g. `BridgeScopeTest.kt`) with an in-memory document-tree fake for confinement and exact-name rules; extend `tauriWireFake.ts` with an Android folder wire; the shared floor fixture stays shared; mutants for the allow set and the verify step; a regression reproducer for "page-supplied URI is not added to the allow set" that fails on a base where it is. Mocked success does not prove native behaviour; the device rows above do.
+Error mapping (INF from N-3, F-6, G-1): `SecurityException` -> `root-revoked` when the persisted grant is gone, else `denied`; `IllegalArgumentException`/`FileNotFoundException` -> `not-found`; provider `IOException` -> `io`.
 
-## 4. Decision-critical questions (AskUserQuestion style)
+### 4.3 Identity, overlap and no-follow on SAF (D1 ideas mapped; `-B.md` 2)
 
-Asked via lane A; nothing below is decided. Recommendation first.
+| D1 element | Desktop key | SAF form | Strength |
+|---|---|---|---|
+| Root identity | canonical path text + `DirIdent{vol,file}` | `(authority, treeDocId)` decoded from the tree URI; never the raw URI string (`primary%3AX` vs `primary:X`) | No inode: a folder deleted and recreated under the same name is the same root (weaker than desktop; disclose) |
+| Revalidation | `root-missing`, `identity-changed`, `unverifiable` | `root-missing` (root query fails), new `root-revoked` (grant gone), `unverifiable` (provider error); `identity-changed` cannot fire | weaker |
+| Overlap (MC-8008(1)) | component prefix of canonical paths, folded | externalstorage: component prefix of the doc-id path after `volume:`, case-folded (provider is case-insensitive, N-6); other providers: equality only | equal for externalstorage |
+| No-follow resolver | `openat(O_NOFOLLOW)`, dirfd-relative | Provider enforces containment (G-1..G-6); Rust still refuses `.`, `..`, empty and `/`-bearing segments (G-3) and builds every URI in tree form (G-4) | equivalent for externalstorage; no symlinks exposed (INF) |
+| Protected roots | drive root, home, app data | volume root (`<volume>:` with empty path) only (Download allowed, MC-13153); app data is not pickable (INF) | n/a |
+| Floor, grammar | relative segments | unchanged | equal |
+| Rights, handles, Once budget, arming | in-memory | unchanged if reused | equal |
+| Atomic write | temp + rename-over | none; pre-image, `"wt"`, verify (S3) | weaker (MC-13151) |
 
-1. **Q1: First slice scope.**
-   - Read-only first, writes in a second stage (Recommended).
-   - Read and write together.
-   - Blocked until answered: S2/S3 split and Gate 1 scope for the write path.
-2. **Q2: Overwrite semantics.** SAF cannot replace atomically (2.6).
-   - Pre-image, in-place write, verify by hash, disclose "an interrupted write can leave a partial file; Undo restores it" (Recommended).
-   - Temp file + delete + rename (two-step window, provider-dependent, may leave a stray temp).
-   - Writes disabled on Android until a provider-safe path is proven.
-   - Blocked: S3 only.
-3. **Q3: Which providers may be bound.**
-   - Local `externalstorage` trees only; any other provider authority refused with a message (Recommended; avoids MC-8009(7)'s cloud case).
-   - Any provider, with a disclosure like the desktop's best-effort note.
-   - Blocked: S1 provider check and bind refusal list.
-4. **Q4: Undo copy budget on phone.** Desktop caps (5 MiB per copy, 50 MiB total, 50 ops, 30 days; MC-8001) are unmeasured soft targets.
-   - Keep the same soft caps, remeasure after S3 (Recommended).
-   - Lower phone caps up front (for example 20 MiB total).
-   - Blocked: S3 numbers only; the journal lives in the app store, not in the folder, so nothing in S1/S2 depends on it.
-5. **Q5: Binding record format** (persisted-format ask).
-   - Additive: bump the record to v2 with a `kind` field and the tree URI in a separate field; v1 desktop records unchanged, unknown kinds are kept, never overwritten (Recommended).
-   - Reuse the v1 `canon` field for the URI (smaller diff; wrong identity folding, and a path-shaped field holding a URI).
-   - Blocked: S2.
-6. **Q6: Order against #410.**
-   - Build the shared native primitive (S1) under whichever ticket the maintainer starts first, the other consumes it (Recommended).
-   - #1920 first, #410 after S1.
-   - #410 first.
-   - Blocked: S1 ownership only; S0 is independent of both.
-7. **Q7: Run S0 now?** S0 is a device spike on the Note 9 pool (synthetic data). Recommended: yes, as the first step once the maintainer wants #1920 started; everything else waits on it.
+### 4.4 Bind refusals
 
-Fixed, not asked (restating): restore carries a label only and the folder is re-picked (MC-8005); one folder per workspace (MC-8004); floor, prompts and deny rules as desktop.
+Refuse and release when: the authority is not `com.android.externalstorage.documents` (MC-13152); the tree doc id has an empty path (volume root; desktop drive-root analogue, `roots.rs` `check_root`; MC-13153, which allows Download); a segment of the tree path is a floor directory name (`.ssh`, `.gnupg`, `.aws`, `.git`, `.docker`; `floor.rs`); the tree overlaps another binding on this device (MC-8008(1)). The picker allows all of these on Android 10 (MEASURED B-1, B-2), so the check is the app's.
 
-## 5. Dependency on #410 (not designed here)
+### 4.5 Stores (persisted format; MC-350)
 
-`Agents/stages/410/SIZING.md` does **not** exist on origin/main and no `size410` branch or PR existed when this was written [OBS: C report section 3; re-check before relying on it]. #410's body (an Android SAF tree plugin for a sync folder with snapshots, keep-last-N and a newer-data marker) needs: tree pick with a persisted grant, large sequential create/write (hundreds of MB), list with names and sizes, delete, small-file read [INF from the issue body]. #1920 needs per-file read, in-place write, rename, delete, a per-call confinement check, a floor and pre-image copies. Shared primitive: **native tree pick + persisted grant + native-recorded allow set + list/read/create/write/delete/rename over a document tree**. Dependency order: S1 first; #410's snapshot policy and #1920's tool layer sit on top and do not depend on each other. Do not let #410 add its own picker or grant store.
+- Desktop files are not reused: the grants file rejects any new key (`grants_file.rs:68-105`) and a SAF row would need a fake `ident` or `ident:null`, which is never honoured (MC-12945); the roots file would be canonicalised as a path (`-B.md` 3). Both are `#[cfg(desktop)]` today.
+- Decided (MC-13155): a new Android-only native store (for example `.folder-roots.saf.json`, `v:1`, strict schema, written durably in the app's no-backup directory, outside the page fs scope and outside Auto Backup) holding `{treeKey, authority, treeDocId, at}` rows; the page record `consent/folder-bindings.json` gains an additive Android row kind keyed by an opaque id with no URI. Unknown or newer versions are kept and never rewritten except by forget (MC-350 pattern, as #410's `.sync-folder.json`, `DESIGN.md:284`). Persisted-format choice: decided by MC-13155.
+- #410's `.sync-folder.json` already treats an unknown root kind as not honoured (`DESIGN.md:284`, OBS via `-C.md`), so a later `kind:"saf"` there is a safe forward extension that references the same Android store (INF).
 
-## 6. Risks, upstream compatibility, what not to build
+## 5. What #410 needs from the primitive (`-C.md` part 1)
 
-Risks: no measured tree rates; non-atomic writes; Android version and provider variety (Samsung DocumentsUI quirks); a second allow-set implementation drifting from the Rust one; SAF per-segment query cost on the Note 9 floor; persisted grant caps; boot-time provider walk.
+`SyncSink` list (OBS `DESIGN.md:476`): exact-name listing with sizes; dot-file and unknown-dir ignore; exclusive temp create; append-write; `set_len` rollback; `sync_all`; publish (no-replace, link, plain rename, declared capability); `read_range`; delete-if-size-matches; `sync_dir`; free bytes. Mapping: listing -> `list` (sizes free in the projection, R-4); exclusive create -> `create_exact` (SAF never fails a duplicate create, N-5, so #410's marker "created exclusively" must use compare-and-delete); append -> `open_write("wa")`; `set_len` -> UNMEASURED; `sync_all` -> `sync`; publish -> `rename_exact` with capability `none` (safe per `DESIGN.md:485` because names are random); `read_range` -> UNMEASURED; delete-if-size -> `stat` + `delete_file` (non-atomic, tolerated by GC's two-sightings rule, `DESIGN.md:502`); `sync_dir` -> no-op; free bytes -> UNMEASURED. Cost (INF arithmetic on MEASURED rates): first push of about 1,300 files and 39 GB is about 25 s of create overhead plus 195-280 s of writes; a one-message push is about 5 files.
 
-Upstream compat: nothing here touches `.bin`. The binding is device-local and absent from backups (MC-8005), the workspace record carries only the existing label, and upstream has no equivalent, so upstream round trips are unaffected [INF]. Only a future change to a persisted workspace key would need the MC-223/MC-774 check.
+Gaps the #410 Android stage must accept or close (INF): no `sync_dir`; `set_len` and ranged reads until S1a's probe; marker exclusivity by compare-and-delete. #410 S1 is unstarted (OBS: no `sync_folder` path on origin/main, no s1sync PR) and desktop-only; it does not wait for #1920, and the Rust trait it defines must be implementable over 4.2. S1a's plan names the trait shape it expects so the two converge.
 
-Do **not** build: a Node or web folder route (MC-8003); `MANAGE_EXTERNAL_STORAGE` or any broad storage permission; a generic file manager UI; folder watching; auto-approve (#1272); Hybrid-specific tools; sharing one folder between workspaces (MC-8004); a path-based Android resolver that treats `content://` as a filesystem path; any opening of the SAF tree through the page-visible fs plugin; recovery of already-corrupted fork-local state (AGENTS.md).
+## 6. Security boundary
 
-## 7. Recommendation
+- **No broad permission.** No `MANAGE_EXTERNAL_STORAGE`, no `READ/WRITE_EXTERNAL_STORAGE`, no manifest permission change (OBS manifest; SAF grants come from the picker).
+- **Scope isolation.** The allow set is recorded natively at pick time; page input is compared, never added (revision 1, kept). The OS also grants the app read access to unrelated URIs (share intents, import picks); only a tree taken by `pick` counts. The tree URI never reaches the page (label only; MC-8005 and #410 I1).
+- **Page surface.** No new page-visible fs permission; `android.json`, the boundary fixture and `fs_guard.rs` stay unchanged. Under T1 the plugin's commands get no capability permission, proven by a test that a page `invoke('plugin:<name>|...')` is refused (security-enforcement contract; opus-reviewer).
+- **Confinement.** Provider-enforced (MEASURED G-1..G-6) plus Rust segment validation and tree-form URIs.
+- **Destructive verbs.** Directory delete refused in the adapter (R-11 recursion). Writes stay per-call prompted (MC-7191).
+- **Grant lifecycle.** Every unbind, workspace delete, forget-all and restore clear releases the persisted grant; a stale grant outliving its binding is an authority leak (INF). Cap: see section 2.
+- **Secrets.** No signing material, no Keystore key involved (MC-3074 N/A: the store holds a URI, not a secret).
 
-Ask Q1-Q6 together, then run S0. Treat #1920 as Tier 2 and critical-contract work: read-only first (S1, S2), writes after (S3), the shared primitive built once with #410. Do not schedule implementation before S0 produces tree-rate and persistence numbers, and do not begin S3 before the maintainer rules on non-atomic overwrite (Q2).
+## 7. Failure scenarios
 
-## 8. Evidence and verification status
+| Scenario | Handling | Contract |
+|---|---|---|
+| Grant revoked (Settings, uninstall, eviction past the cap, release) | `check` at run start and every adapter `SecurityException` -> `root-revoked`; tools answer like `folder-missing`; UI "pick it again"; row kept until the user forgets or re-picks | security enforcement |
+| Folder deleted, or deleted and recreated with the same name | missing -> `root-missing`; recreated -> silently the same root (disclosed limitation) | security enforcement |
+| Page forges or replays a tree URI | not accepted: allow set native, page never sees URIs | security enforcement |
+| Picked tree is volume root, another provider, a volume id other than `primary` or `XXXX-XXXX`, the app's own external dir, a floor directory, or overlaps | refuse with a reason before any grant is taken, record nothing (PLAN F2) | security enforcement |
+| Create or rename collides (case-insensitive) or is sanitised | compare names, delete or rename back, answer `exists`/`changed` | persisted write |
+| Overwrite interrupted or truncated | S3: pre-image first (refuse if it cannot be saved, MC-8008(3)), `"wt"`, sync, re-read size and hash, offer Undo on mismatch | durability/commit order |
+| Model asks to delete a directory | refused (`is-directory`) | security enforcement |
+| App killed between pre-image and write | journal pending, desktop recovery path (`folderJournalAtBoot`), boot hook does provider I/O only when an entry is pending | durability |
+| Large or slow directory | walk budget returns `truncated`; budget retuned from R-4 (about 0.4 s per 5,000 entries) | availability |
+| Two calls race on one path | `expectPreHash` checked before the write, not atomic with it (accepted, disclosed) | accepted limitation |
+| `.rtb`/`.bin` restore on this or another device | label only, inert until re-picked (MC-8005); restore clear also forgets Android rows and releases grants (`folderConsent.ts:460` widened) | persisted read/write |
+| Store file unreadable or newer | nothing honoured, bytes kept, Remember/pick still offered only after forget-all (MC-350 pattern) | persisted format |
 
-- Investigator reports A, B, C (native `investigator`, dispatches size1920-A/B/C). Not read: untracked `Agents/Handoffs` and `Agents/Archive` (A), Kotlin internals beyond `ImportPickCapture` (B), `FolderFs` trait body beyond the signatures (C).
-- Orchestrator spot-checks: `platform_gate` and the non-desktop `folder_pick` branch (`mod.rs:122-130`, `commands.rs:268-272`); `folderAvailable` at `folderConsent.ts:485`; `ImportPickCapture.kt:7` (the only action constant); `tauri-plugin-dialog` 2.8.1 `commands.rs:152-153` handles `options.directory` only under `#[cfg(desktop)]`, `pick_folder` is defined only in `desktop.rs:172`, and the Android Kotlin has no `OPEN_DOCUMENT_TREE` (registry crate read).
-- Gate 2 (doc-verifier, REVISE minor, corrections applied): did not re-open the B-report citations in 2.3 (`toolAuthorize.ts`, `folderBackend.ts`, `grammar.rs`, `floor.rs`, `roots.rs`, `walk.rs`), `MainActivity.kt:305-331` or the end of `lib.rs:756-874`; those rest on the investigator report. Independent `doc-verifier` check recorded in the PR.
+## 8. Stages
+
+Each stage: own session, worktree, branch, PR. Line counts are INF estimates from revision 1 and the desktop module sizes, not measurements.
+
+| Stage | Tier | Content | Depends | Device rows (Note 9 pool, synthetic, Fold 7 never) |
+|---|---|---|---|---|
+| S1a primitive: grants and reads | 2, critical (security enforcement, persisted format, lifecycle) | Probe step first (spike harness `Agents/Tools/saf-spike/`): offset read, `ftruncate`, free space, non-empty directory delete, uninstall revoke, grant-count read, plugin/JNI round trip. Then: transport T1/T2, Kotlin adapter (pick, release, persisted list, list, stat, read descriptor), Rust Android authority (store, `check`, refusals, overlap, segment validation, error map), page-ACL refusal test. About 1,200-1,800 lines incl. tests | MC-13152, MC-13153, MC-13155 | pick, refuse root/Download (observe only), persist across restart/update/reboot, revoke (Settings revoke by the maintainer by hand, MC-4125 picker taps rule) |
+| S1b primitive: writes | 2, critical (durability/commit order) | `create_exact`, write modes, `set_len`, `sync`, `rename_exact`, `move`, `delete_file`, `free_bytes`; JVM tests for name-compare and refusal policies; Rust tests over a fake adapter | S1a | collision, sanitisation, write-mode, directory-delete refusal rows |
+| S2 read-only workspace | 2 (availability gates, binding record) | Widen `folderAvailable`, restore clear, boot journal gate; Android `FolderBackend` read half over S1a; bind UI and copy ("folder on this phone"), 7 locales (MC-058); Utility and Hybrid advertise read tools; #349 N1 row updated. **First shippable** | S1a, MC-13150 | bind, list/read/search, floor refusal, revoke mid-run, restore on same device |
+| S3 writes and undo | 2, critical (durability/commit order) | write/edit/move/delete over S1b; pre-image, `"wt"`, verify; journal reuse; phone caps per MC-13154; disclosure of non-atomic overwrite per MC-13151 | S2, S1b, MC-13151, MC-13154 | write, overwrite, conflict, undo, undo after kill |
+| S4 closeout | 1 | second-phone restore row, Hybrid parity row, docs | S3 | restore on a second Note 9 |
+| #410 Android sink (not this ticket) | 2 | `SyncSink` over S1a+S1b, MC-350 migration of both #410 records, MC-3074/3076 confirm | #410 S1, S1b | #410's own |
+
+Tests (required kinds; the designer names them): JVM tests for refusal and URI-shape policies; Rust tests of the Android authority over a fake adapter (allow set from native only, segment validation, overlap, error map, store schema and keep-unreadable); a regression reproducer that a page-supplied URI never enters the allow set; a compatibility guard that `android-boundary.json` and `android.json` are unchanged; the page-ACL refusal test under T1; mutants on the allow-set check, the name compare, the directory-delete refusal and the release-on-refusal. Mocked success does not prove native behaviour; device rows do.
+
+## 9. Do not build
+
+A Node or web host-folder route (MC-8003); any broad storage permission; exposure of the tree through the page-visible fs plugin; a Kotlin-side allow set or a page-reachable SAF bridge (T3); a path-based resolver treating `content://` as a path; reuse of the desktop roots or grants files for SAF rows; D1 per-assistant grants on Android (MC-12800); folder watching; auto-approve; sharing a folder between workspaces (MC-8004); a separate picker or grant store for #410; per-file SAF restore of the large store (spike section 2 item 5); recovery of already-corrupted fork-local state.
+
+## 10. Maintainer decisions (asked 2026-12-18, answered; `Agents/mc/saf1920.md`)
+
+Settled before asking and not asked: restore behaviour (MC-8005); order against #410 (MC-12979: Android after #1920, so #1920's S1 builds the primitive); D1 grants stay desktop (MC-12800); Node route rejected (MC-8003); S0 (done, #2126 closed); undo history after unbind and re-bind (MC-8009(3)/(4)); floor and root/overlap refusals (MC-8002, MC-8008(1)/(4), MC-8009(8), MC-8861, MC-8863).
+
+The six questions drafted here went through the MC-778 grilling step (independent investigator, `%TEMP%\risu-b715\saf1920\grill.md`), which reframed Q3 and Q5 against MC-8040, turned the plan's page-route finding into a security prerequisite and added five more. All were asked with AskUserQuestion in three batches, then two more after Gate 1 round 2 (MC-13158 items 5 and 6); every answer took the recommended option:
+
+| MC | Decision |
+|---|---|
+| MC-13150 | Read-only first; writes and undo in S3 |
+| MC-13151 | Overwrite = pre-image (refuse if it cannot be saved), `"wt"` in place, sync, verify; partial-write risk disclosed on the card |
+| MC-13152 | `externalstorage` only for now; other providers "not supported yet" (deferral, follow-up ticket) |
+| MC-13153 | Refuse the volume root only; **Download is allowed** (this sizing's draft recommendation to refuse it was withdrawn after the MC-8040 weighing) |
+| MC-13154 | Same undo soft caps as MC-8001, remeasured after S3 |
+| MC-13155 | New Android-only store in the app's **no-backup** directory plus an additive page row; desktop files untouched |
+| MC-13156 | Android Hybrid uses the workspace folder, disclosed in copy; D1 invariant 13 narrows to the grant/handle/run commands |
+| MC-13157 | Same-name recreate identity accepted and disclosed |
+| MC-13158 | Page routes refuse tree-form URIs; no pick while the store is unreadable; Undo paused while access is removed; SD-card trees allowed and marked untested; a pick whose link can't be saved is refused and gives back the grant it took; `home` and long volume ids refused for now |
+| MC-13159 | Undo journal restored by Auto Backup stays inert until trim |
+
+Sections 4.4, 4.5 and 6 above read with these answers: the Download refusal in 4.4 is dropped (MC-13153); the store location in 4.5 is the no-backup directory (MC-13155). The 'refuse and release' wording in sections 2, 4.2, 4.4 and 7 is replaced by PLAN F2: refusals run before any take, so a refused pick takes and releases nothing. The plan (`PLAN.md`) is the authority for the resulting design.
