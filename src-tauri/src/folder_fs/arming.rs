@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::grants::{lock_grants, Budget, Duration, GrantsLock, Ticket};
-use super::ident::{DirIdent, DriveType, GrantClass};
+use super::ident::{DirIdent, DriveType, GrantClass, LocalVolume, NetView};
 use super::{FolderFs, FolderWriteFs, Meta};
 
 /// The settle guard of one Once budget.
@@ -146,6 +146,18 @@ impl<F: FolderFs> FolderFs for ArmingFs<'_, F> {
 
     fn drive_type(&self, letter: u8) -> DriveType {
         self.inner.drive_type(letter)
+    }
+
+    fn net_view(&self) -> NetView {
+        self.inner.net_view()
+    }
+
+    fn host_names(&self) -> Vec<String> {
+        self.inner.host_names()
+    }
+
+    fn local_volumes(&self) -> io::Result<Vec<LocalVolume>> {
+        self.inner.local_volumes()
     }
 
     fn grant_class(&self, canon: &Path) -> GrantClass {

@@ -18,6 +18,13 @@ const h = vi.hoisted(() => ({
     select: vi.fn(async () => '0'),
     toast: vi.fn(),
     store: null as ByteStore | null,
+    dirs: { home: async () => 'C:\\Users\\u', data: async () => 'C:\\Users\\u\\AppData\\Roaming', local: async () => 'C:\\Users\\u\\AppData\\Local' },
+}))
+vi.mock('@tauri-apps/api/path', async (importOriginal) => ({
+    ...await importOriginal<typeof import('@tauri-apps/api/path')>(),
+    homeDir: () => h.dirs.home(),
+    appDataDir: () => h.dirs.data(),
+    appLocalDataDir: () => h.dirs.local(),
 }))
 
 vi.mock('src/ts/storage/store/appStore', () => ({ getAppStore: async () => h.store }))
@@ -206,7 +213,7 @@ describe('the states', () => {
         expect(byId(root, 'workspace-folder-name')).toBeNull()
     })
 
-    test('E4 consent the native side does not honour still offers Remove, so a stale binding can be removed', async () => {
+    test('consent the native side does not honour still offers Remove, so a stale binding can be removed', async () => {
         await bindFolder('w1', CANON)
         native.checkRoot = new RejectWith('not-consented')
         const root = open()
@@ -234,7 +241,7 @@ describe('the states', () => {
         expect(buttonWithText(root, text.folderPick)).not.toBeNull()
     })
 
-    test('E4 state 3 offers Remove with the same confirm, and removing unlinks the folder', async () => {
+    test('state 3 offers Remove with the same confirm, and removing unlinks the folder', async () => {
         await bindFolder('w1', CANON)
         native.checkRoot = new RejectWith('root-missing')
         const root = open()
@@ -358,6 +365,10 @@ describe('F30 the pick', () => {
         ['profile-root', new RejectWith('profile-root'), text.folderRefusedProfileRoot],
         ['app-data', new RejectWith('app-data'), text.folderRefusedAppData],
         ['floor-dir', new RejectWith('floor-dir'), text.folderRefusedFloorDir],
+        ['this-pc', new RejectWith('this-pc'), text.folderRefusedThisPc],
+        ['wsl-folder', new RejectWith('wsl-folder'), text.folderRefusedWsl],
+        ['unverifiable', new RejectWith('unverifiable'), text.folderRefusedUnusable],
+        ['overlap', new RejectWith('overlap'), text.folderRefusedUnusable],
         ['unusable', new RejectWith('unusable'), text.folderRefusedUnusable],
         ['io', new RejectWith('io'), text.folderRefusedUnusable],
         ['folder-unsupported', new RejectWith('folder-unsupported'), text.folderRefusedUnusable],
@@ -639,5 +650,95 @@ describe('F13 saved folder links that cannot be read', () => {
         const second = open('w2')
         await shown(second, 'workspace-folder-secret')
         expect(byId(second, 'workspace-folder-unwritable')?.textContent).toBe(text.folderConsentUnwritable)
+    })
+})
+
+describe('network share refusals and orphan auto-drop', () => {
+    const SHARE_X = '\\\\?\\UNC\\nas\\x\\a'
+    const SHARE_Y = '\\\\?\\UNC\\other\\y\\b'
+    const dirs = { ...h.dirs }
+
+    afterEach(() => {
+        Object.assign(h.dirs, dirs)
+    })
+
+    async function pickOnce(root: HTMLElement): Promise<HTMLElement> {
+        await until(root, () => expect(buttonWithText(root, text.folderPick)).not.toBeNull())
+        await click(root, text.folderPick)
+        return await shown(root, 'workspace-folder-notice')
+    }
+
+    test('other-share with a live holder names the share, drops nothing and asks once', async () => {
+        await bindFolder('w2', SHARE_X)
+        native.pick = () => new RejectWith('other-share')
+        const root = open('w1')
+
+        const notice = await pickOnce(root)
+
+        expect(notice.textContent).toBe(text.folderRefusedOtherShare('\\\\nas\\x'))
+        expect(await getFolderConsent('w2')).toBe(SHARE_X)
+        expect(fw.callsOf('folder_pick')).toHaveLength(1)
+        expect(fw.callsOf('folder_forget')).toEqual([])
+    })
+
+    test('other-share caused by an orphan binding drops it through the unbind path and the retried pick binds', async () => {
+        await bindFolder('gone', SHARE_X)
+        let asked = 0
+        native.pick = () => (++asked === 1 ? new RejectWith('other-share') : picked(SHARE_Y))
+        const root = open('w1')
+
+        await until(root, () => expect(buttonWithText(root, text.folderPick)).not.toBeNull())
+        await click(root, text.folderPick)
+        await shown(root, 'workspace-folder-bound')
+
+        expect(asked).toBe(2)
+        expect(await getFolderConsent('gone')).toBeNull()
+        expect(await getFolderConsent('w1')).toBe(SHARE_Y)
+        expect(fw.callsOf('folder_forget').map((call) => (call.args as { canon: string }).canon)).toContain(SHARE_X)
+    })
+
+    test('other-share refused again after an orphan was dropped shows the refusal, with one retry only', async () => {
+        await bindFolder('gone', SHARE_X)
+        native.pick = () => new RejectWith('other-share')
+        const root = open('w1')
+
+        const notice = await pickOnce(root)
+
+        expect(fw.callsOf('folder_pick')).toHaveLength(2)
+        expect(await getFolderConsent('gone')).toBeNull()
+        expect(notice.textContent).toBe(text.folderRefusedOtherShareUnnamed)
+    })
+
+    test('an orphan that is not on a counted network share is not dropped', async () => {
+        await bindFolder('gone', 'C:\\work\\old')
+        native.pick = () => new RejectWith('other-share')
+        const root = open('w1')
+
+        await pickOnce(root)
+
+        expect(fw.callsOf('folder_pick')).toHaveLength(1)
+        expect(await getFolderConsent('gone')).toBe('C:\\work\\old')
+    })
+
+    test('profile-share names the share of the first UNC profile directory', async () => {
+        h.dirs.data = async () => '\\\\corp\\home$\\u\\AppData\\Roaming'
+        native.pick = () => new RejectWith('profile-share')
+        const root = open('w1')
+
+        const notice = await pickOnce(root)
+
+        expect(notice.textContent).toBe(text.folderRefusedProfileShare('\\\\corp\\home$'))
+        h.dirs.data = async () => 'C:\\Users\\u\\AppData\\Roaming'
+    })
+
+    test('a rejected path API shows the unnamed profile-share sentence', async () => {
+        h.dirs.home = async () => { throw new Error('no path capability') }
+        native.pick = () => new RejectWith('profile-share')
+        const root = open('w1')
+
+        const notice = await pickOnce(root)
+
+        expect(notice.textContent).toBe(text.folderRefusedProfileShareUnnamed)
+        h.dirs.home = async () => 'C:\\Users\\u'
     })
 })
