@@ -8,6 +8,12 @@ Block MC-13390..MC-13399 (lane A). Lane A folds these into Maintainer-Context. D
 
 **Question.** The design's pre-fix diagnostic P0 sends WM_CLOSE to the desktop build's own main window within 200 ms of an edit (10 reps) and needs the maintainer's OK for that window message. **Chosen option.** "Skip P0 (Recommended)": P0 is recorded as NOT RUN; the post-fix PC rows still run through the measure-build hook. Running P0 was declined.
 
+### MC-13392 — P0 runs after all (supersedes MC-13390), 2026-12-18
+
+- Tag: **maintainer ruling**. Related: MC-13390, #2279.
+
+**Context.** After MC-13390 the maintainer typed "GO AHEAD with the P0 diagnostic" to lane A, which relayed it. Asked directly which ruling stands, the maintainer chose "Run P0": build the pre-fix base for the synthetic sandbox profile and send WM_CLOSE only to the app's own main window within 200 ms of a synthetic edit, 10 reps. MC-13390 is superseded.
+
 ### MC-13391 — The page's core tray commands stay granted (known limitation), 2026-12-18
 
 - Tag: **maintainer ruling (security choice)**. Related: #2279, Gate 2 round 1 F2.
