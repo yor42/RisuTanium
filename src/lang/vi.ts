@@ -6375,6 +6375,8 @@ export const languageVietnamese = {
             folderRefusedOtherShareUnnamed: "Chỉ có thể dùng một thư mục chia sẻ mạng tại một thời điểm và một thư mục chia sẻ khác đang được dùng. Hãy chọn một thư mục trên chia sẻ đó, hoặc gỡ các thư mục trên đó trước.",
             folderRefusedProfileShare: (share: string) => `Thư mục người dùng hoặc thư mục dữ liệu ứng dụng của bạn nằm trên ${share} nên chỉ có thể dùng các thư mục mạng trên chia sẻ đó.`,
             folderRefusedProfileShareUnnamed: "Thư mục người dùng hoặc thư mục dữ liệu ứng dụng của bạn nằm trên một chia sẻ mạng nên chỉ có thể dùng các thư mục mạng trên chia sẻ đó.",
+            folderRefusedUnverifiable: "Không thể xác nhận đây là thư mục mạng nào. Hãy kiểm tra vị trí mạng có truy cập được không, rồi chọn lại.",
+            folderRefusedOverlap: "Một trợ lý đã có quyền truy cập thư mục này, hoặc một thư mục bên trong hay chứa thư mục này. Hãy chọn một thư mục khác.",
             folderBindRestoring: "Đang khôi phục. Hãy thử lại khi hoàn tất.",
             folderPickNotKept: "Thư mục được liên kết cho đến khi ứng dụng đóng, nhưng không thể lưu liên kết.",
             folderConsentUnwritable: "Không đọc được các liên kết thư mục đã lưu trên thiết bị này nên không dùng liên kết nào. Thư mục bạn chọn bây giờ vẫn được liên kết cho đến khi ứng dụng đóng.",

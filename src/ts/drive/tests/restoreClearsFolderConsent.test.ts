@@ -85,6 +85,8 @@ type Loaded = {
     install: typeof import('src/ts/drive/rtbRestoreInstall')
     boot: typeof import('src/ts/drive/rtbBootRestore')
     grants: typeof import('src/ts/process/mcp/toolGrants')
+    /** The reloaded graph's own page-mode module: a mode set on it is the one the reloaded consent reads. */
+    mode: typeof import('src/ts/storage/pageStorageMode')
 }
 
 /** A fresh page over the same store: every module reloaded, so the consent state is read again. */
@@ -100,6 +102,7 @@ async function load(): Promise<Loaded> {
         install: await import('src/ts/drive/rtbRestoreInstall'),
         boot: await import('src/ts/drive/rtbBootRestore'),
         grants: await import('src/ts/process/mcp/toolGrants'),
+        mode: await import('src/ts/storage/pageStorageMode'),
     }
     setPageStorageMode({ kind: 'store2' })
     if (wireOs !== 'web') {
@@ -213,11 +216,44 @@ describe('the page restore (installRtbRestore)', () => {
         const end = await page.install.installRtbRestore(r.plan, r.hold, r.deps)
 
         expect(end.kind).toBe('landed')
-        expect(h.log).toEqual(['copy', 'plan', 'clear-grants', 'clear-stdio', 'folder_forget_all', 'consent-write', 'plugin-clear', 'commit'])
+        expect(h.log).toEqual(['copy', 'plan', 'clear-grants', 'clear-stdio', 'folder_grants_revoke_all', 'folder_forget_all', 'consent-write', 'plugin-clear', 'commit'])
         expect(stored()).toEqual(EMPTY_V1)
         expect(await page.consent.bindFolder('w3', 'C:\\work\\z')).toEqual({ ok: false, reason: 'sealed' })
         expect(await page.consent.getFolderConsent('w1')).toBeNull()
         expect(r.audits).toEqual(['restore'])
+    })
+
+    test('T2a-page a restore on a page whose mode is not store2 still revokes the grants before forget_all', async () => {
+        await seedBindings()
+        const page = await load()
+        page.mode.resetPageStorageModeForTests()
+        logConsentWrites()
+        const r = rig(page)
+
+        const end = await page.install.installRtbRestore(r.plan, r.hold, r.deps)
+
+        expect(end.kind).toBe('landed')
+        expect(h.log.filter((entry) => entry.startsWith('folder_') || entry === 'consent-write')).toEqual(['folder_grants_revoke_all', 'folder_forget_all', 'consent-write'])
+    })
+
+    test('T2c a rejected folder_grants_revoke_all stops with nothing replaced and the log ends at the revoke', async () => {
+        await seedBindings()
+        const before = Array.from(store.files.get(KEY)!)
+        const page = await load()
+        fw!.reply = (cmd) => {
+            h.log.push(cmd)
+            return cmd === 'folder_grants_revoke_all' ? new RejectWith('io') : { ok: true }
+        }
+        const r = rig(page)
+
+        const end = await page.install.installRtbRestore(r.plan, r.hold, r.deps)
+
+        expect(end).toMatchObject({ kind: 'stopped', outcome: 'nothing-replaced', cause: 'folder-consent-unwritable' })
+        expect(r.errors).toEqual([withCopiedKept(language.restoreFolderClearFailed('folder_grants_revoke_all: io'))])
+        expect(r.commit).not.toHaveBeenCalled()
+        expect(h.log).toEqual(['copy', 'plan', 'clear-grants', 'clear-stdio', 'folder_grants_revoke_all'])
+        expect(Array.from(store.files.get(KEY)!)).toEqual(before)
+        expect(await page.consent.bindFolder('w3', 'C:\\work\\z')).toMatchObject({ ok: true })
     })
 
     test('M91 an unreadable and a newer consent file are overwritten with the empty v1 file', async () => {
@@ -240,7 +276,8 @@ describe('the page restore (installRtbRestore)', () => {
         await page.install.installRtbRestore(r.plan, r.hold, r.deps)
 
         expect(h.log.filter((entry) => entry === 'folder_forget_all')).toHaveLength(1)
-        expect(h.log.filter((entry) => entry.startsWith('folder_') && entry !== 'folder_forget_all')).toEqual([])
+        expect(h.log.filter((entry) => entry === 'folder_grants_revoke_all')).toHaveLength(1)
+        expect(h.log.filter((entry) => entry.startsWith('folder_') && entry !== 'folder_forget_all' && entry !== 'folder_grants_revoke_all')).toEqual([])
     })
 
     test('F14 a rejected folder_forget_all stops with nothing replaced before the staging, names the folder message and leaves the file and the seal alone', async () => {
@@ -258,7 +295,7 @@ describe('the page restore (installRtbRestore)', () => {
         expect(end).toMatchObject({ kind: 'stopped', outcome: 'nothing-replaced', cause: 'folder-consent-unwritable' })
         expect(r.errors).toEqual([withCopiedKept(language.restoreFolderClearFailed('folder_forget_all: io'))])
         expect(r.commit).not.toHaveBeenCalled()
-        expect(h.log).toEqual(['copy', 'plan', 'clear-grants', 'clear-stdio', 'folder_forget_all'])
+        expect(h.log).toEqual(['copy', 'plan', 'clear-grants', 'clear-stdio', 'folder_grants_revoke_all', 'folder_forget_all'])
         expect(r.releases).toEqual([false])
         expect(r.audits).toEqual(['restore-stopped'])
         expect(Array.from(store.files.get(KEY)!)).toEqual(before)
@@ -376,9 +413,40 @@ describe('the start-up restore (runRtbBootRestore)', () => {
         const end = await r.run()
 
         expect(end).toEqual({ kind: 'finished', result: INSTALLED })
-        expect(h.log).toEqual(['clear-grants', 'clear-stdio', 'folder_forget_all', 'consent-write', 'plugin-clear', 'stage-keys'])
+        expect(h.log).toEqual(['clear-grants', 'clear-stdio', 'folder_grants_revoke_all', 'folder_forget_all', 'consent-write', 'plugin-clear', 'stage-keys'])
         expect(r.installerStarted()).toBe(true)
         expect(stored()).toEqual(EMPTY_V1)
+    })
+
+    test('F14 T2a-boot a start-up restore on a page whose mode is still unset revokes grants before forget_all', async () => {
+        await seedBindings()
+        const page = await load()
+        page.mode.resetPageStorageModeForTests()
+        logConsentWrites()
+        const r = bootRig(page)
+
+        const end = await r.run()
+
+        expect(end).toEqual({ kind: 'finished', result: INSTALLED })
+        expect(h.log.filter((entry) => entry.startsWith('folder_') || entry === 'consent-write')).toEqual(['folder_grants_revoke_all', 'folder_forget_all', 'consent-write'])
+    })
+
+    test('T2c a rejected folder_grants_revoke_all ends cancelled and the log ends at the revoke', async () => {
+        await seedBindings()
+        const before = Array.from(store.files.get(KEY)!)
+        const page = await load()
+        fw!.reply = (cmd) => {
+            h.log.push(cmd)
+            return cmd === 'folder_grants_revoke_all' ? new RejectWith('io') : { ok: true }
+        }
+        const r = bootRig(page)
+
+        expect(await r.run()).toEqual({ kind: 'cancelled' })
+
+        expect(r.errors).toEqual([withCopiedKept(language.restoreFolderClearFailed('folder_grants_revoke_all: io'))])
+        expect(r.installerStarted()).toBe(false)
+        expect(h.log).toEqual(['clear-grants', 'clear-stdio', 'folder_grants_revoke_all'])
+        expect(Array.from(store.files.get(KEY)!)).toEqual(before)
     })
 
     test('M91 an unreadable and a newer consent file are overwritten with the empty v1 file', async () => {
@@ -418,7 +486,7 @@ describe('the start-up restore (runRtbBootRestore)', () => {
         expect(end).toEqual({ kind: 'cancelled' })
         expect(r.errors).toEqual([withCopiedKept(language.restoreFolderClearFailed('folder_forget_all: io'))])
         expect(r.installerStarted()).toBe(false)
-        expect(h.log).toEqual(['clear-grants', 'clear-stdio', 'folder_forget_all'])
+        expect(h.log).toEqual(['clear-grants', 'clear-stdio', 'folder_grants_revoke_all', 'folder_forget_all'])
         expect(r.releases).toEqual([false])
         expect(r.audits).toEqual(['restore-stopped'])
         expect(Array.from(store.files.get(KEY)!)).toEqual(before)

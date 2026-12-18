@@ -71,6 +71,8 @@ function seedDb(): void {
 const sent = (call = 0) => h.request.mock.calls[call][0] as Sent
 const toolNames = (call = 0) => sent(call).tools.map((tool) => tool.name)
 const checkRoots = () => fw.callsOf('folder_check_root')
+/** The one native command a store2 page sends on its first consent call: the retain of an empty allow set. */
+const FIRST_LOAD_RETAIN = [{ cmd: 'folder_retain', args: { keep: [] } }]
 const folderTools = (call = 0) => sent(call).tools.filter((tool) => tool.mcpURL === 'internal:folder').map((tool) => tool.name)
 
 function useOs(os: WireOs): void {
@@ -111,19 +113,19 @@ afterEach(() => {
 })
 
 describe('F12b the folder tools need device consent and a present root', () => {
-    test('no binding: no folder tool, no folder on the loop, no native command, no toast; a model call to folder_read is refused no-folder', async () => {
+    test('no binding: no folder tool, no folder on the loop, no native command besides the first-load reconcile, no toast; a model call to folder_read is refused no-folder', async () => {
         setUtilityWorkspace('w1')
 
         await sendUtility('p1', 'go')
 
         expect(toolNames()).toEqual([...WORKSPACE_TOOLS.map((tool) => tool.name), 'update_checklist'])
         expect(sent().toolLoop?.folder).toBeUndefined()
-        expect(fw.calls).toEqual([])
+        expect(fw.calls).toEqual(FIRST_LOAD_RETAIN)
         expect(h.toast).not.toHaveBeenCalled()
         expect(await authorizeToolCall('folder_read', { path: 'a.txt' }, { mcpURL: 'internal:folder', toolLoop: sent().toolLoop })).toEqual(refusedToolContent('folder_read'))
     })
 
-    test('M19 a label from another device without consent gives no folder, no tool and no native command', async () => {
+    test('M19 a label from another device without consent gives no folder, no tool and no native command besides the first-load reconcile', async () => {
         expect(setWorkspaceFolderLabel('w1', 'notes')).toEqual({ ok: true })
         setUtilityWorkspace('w1')
 
@@ -131,7 +133,7 @@ describe('F12b the folder tools need device consent and a present root', () => {
 
         expect(folderTools()).toEqual([])
         expect(sent().toolLoop?.folder).toBeUndefined()
-        expect(fw.calls).toEqual([])
+        expect(fw.calls).toEqual(FIRST_LOAD_RETAIN)
         expect(h.toast).not.toHaveBeenCalled()
     })
 
@@ -210,13 +212,13 @@ describe('E4 the folder and the advertised set are set together', () => {
         expect(h.toast).not.toHaveBeenCalled()
     })
 
-    test('M-E4h a Hybrid run with no binding gets no folder, no tool and no native command; an unbind makes the next send folder-less', async () => {
+    test('M-E4h a Hybrid run with no binding gets no folder, no tool and no native command besides the first-load reconcile; an unbind makes the next send folder-less', async () => {
         utilityConversation.mode = 'hybrid'
         setUtilityWorkspace('w1')
 
         await sendUtility('p1', 'go')
 
-        expect(fw.calls).toEqual([])
+        expect(fw.calls).toEqual(FIRST_LOAD_RETAIN)
         expect(sent().toolLoop?.folder).toBeUndefined()
         expect(folderTools()).toEqual([])
 
@@ -328,7 +330,8 @@ describe('F19 / F28 where no folder is used', () => {
         expect(await resolveRunFolder('w1')).toEqual({ kind: 'unavailable' })
 
         expect(reads).not.toHaveBeenCalled()
-        expect(fw.calls).toEqual([])
+        // Only what the earlier bind on this store2 page sent: its first-load reconcile.
+        expect(fw.calls).toEqual(FIRST_LOAD_RETAIN)
     })
 
     test('F18 a record whose folder value holds a path gives no folder and no tool', async () => {
@@ -339,7 +342,7 @@ describe('F19 / F28 where no folder is used', () => {
 
         expect(folderTools()).toEqual([])
         expect(sent().toolLoop?.folder).toBeUndefined()
-        expect(fw.calls).toEqual([])
+        expect(fw.calls).toEqual(FIRST_LOAD_RETAIN)
     })
 })
 

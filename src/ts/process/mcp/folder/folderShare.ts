@@ -17,6 +17,8 @@ export type WorkspacePickWords = {
     folderRefusedOtherShareUnnamed: string
     folderRefusedProfileShare: (share: string) => string
     folderRefusedProfileShareUnnamed: string
+    folderRefusedUnverifiable: string
+    folderRefusedOverlap: string
 }
 
 const VERBATIM_UNC = /^\\\\\?\\UNC\\([^\\]+)\\([^\\]+)/i
@@ -104,8 +106,8 @@ export async function profileShareFrom(readers: readonly (() => Promise<string>)
 }
 
 /**
- * The text of a refused workspace pick. `share` is the share the code concerns, `null` when it cannot be named. `overlap`,
- * `unverifiable` and every code without its own text read as the generic one.
+ * The text of a refused workspace pick. `share` is the share the code concerns, `null` when it cannot be named. Every code
+ * without its own text reads as the generic one.
  */
 export function workspacePickRefusal(code: string, share: string | null, words: WorkspacePickWords): string {
     switch (code) {
@@ -117,6 +119,8 @@ export function workspacePickRefusal(code: string, share: string | null, words: 
         case 'wsl-folder': return words.folderRefusedWsl
         case 'other-share': return share === null ? words.folderRefusedOtherShareUnnamed : words.folderRefusedOtherShare(share)
         case 'profile-share': return share === null ? words.folderRefusedProfileShareUnnamed : words.folderRefusedProfileShare(share)
+        case 'unverifiable': return words.folderRefusedUnverifiable
+        case 'overlap': return words.folderRefusedOverlap
         default: return words.folderRefusedUnusable
     }
 }
