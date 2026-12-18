@@ -67,7 +67,8 @@
 //! - `folder_grant_narrow({grant, rights})` -> `{grant, kept}`
 //! - `folder_grant_revoke({grant})` -> `{kept}`
 //! - `folder_grants_revoke_subject({subject})` -> `{revoked, kept}`
-//! - `folder_grants_revoke_all()` -> `{}`
+//! - `folder_grants_revoke_all()` -> `{}`; an `io` error when the grants file could not
+//!   be replaced or is not held (the in-memory grants are gone anyway)
 //! - `folder_grants_list()` -> `{grants, store}`; no I/O
 //! - `folder_run_open({subject, grants, undo?})` -> `{run, handles, refused}`
 //! - `folder_run_close({run})` and `folder_page_reset()` -> `{}`
@@ -94,8 +95,11 @@ use super::grants::{
     self, with_both_then, CreateArgs, CreateReply, GrantPickReply, GrantsLock, KeptReply, ListReply as GrantsListReply,
     NarrowReply, Need, Now, Right, RevokedReply, RunOpenReply, SubjectArg,
 };
+use super::grants_file::grants_file_path;
+use super::ident::{self, GrantClass};
 use super::roots::{
-    check_pick, check_root, roots_file_path, with_roots_ops, EnvInput, Policy, RawEnv, RootsLock,
+    check_pick, check_root, env_idents, protected_by_identity, roots_file_path, with_roots_ops, EnvInput, EnvMode, Policy,
+    RawEnv, RootsLock,
 };
 use super::walk::{self, HashReply, ListReply, ReadBudget, WalkCaps, WalkReply};
 use super::write::{
@@ -189,21 +193,37 @@ pub(crate) struct Target<'a> {
 
 impl<'a, F: FolderFs, O: FileOps> Ctx<'a, F, O> {
     #[cfg_attr(not(desktop), allow(dead_code))] // the dialog exists on desktop only
-    /// The pick after the dialog: the check, then the add under the lock. `None`
-    /// is a cancelled dialog. A root that equals, lies inside or contains a grant
-    /// root is `overlap`; the roots write runs under `RootsLock` alone.
+    /// The pick after the dialog: the check, the identity reads outside every lock,
+    /// then the add under the lock. `None` is a cancelled dialog. A root that equals,
+    /// lies inside or contains a grant root, by path or by identity, is `overlap`; a
+    /// local root that is the profile root or an application directory by identity
+    /// is refused. An identity that cannot be read adds no refusal here. The roots
+    /// write runs under `RootsLock` alone.
     pub(crate) fn pick(&self, chosen: Option<PathBuf>, at: u64) -> FResult<PickReply> {
         let Some(chosen) = chosen else {
             return Ok(PickReply::Cancelled { cancelled: true });
         };
         let (canon, text) = check_pick(self.fs, self.env, &chosen, self.policy)?;
+        let class = self.fs.grant_class(&canon);
+        let cid = self.fs.dir_ident(&canon).ok();
+        let cchain = cid.map(|_| ident::chain(self.fs, &canon)).unwrap_or_default();
+        if let (GrantClass::Local, Some(cid)) = (class, &cid) {
+            let env = env_idents(self.fs, self.env, EnvMode::Lenient)?;
+            protected_by_identity(&env, cid, &cchain)?;
+        }
         let fold = self.policy.fold;
         let kept = with_both_then(
             self.lock,
             self.roots_path,
             self.ops,
             self.grants,
-            |_roots, registry| if registry.overlaps_any(&canon, fold) { Err(Code::Overlap) } else { Ok(()) },
+            |_roots, registry| {
+                if registry.overlaps_any(&canon, fold) || registry.overlaps_ident(cid.as_ref(), &cchain) {
+                    Err(Code::Overlap)
+                } else {
+                    Ok(())
+                }
+            },
             |roots| roots.add(text.clone(), at, self.ops),
         )?;
         Ok(PickReply::Picked { canon: text, label: label_of(&canon), kept })
@@ -349,6 +369,13 @@ pub(crate) fn raw_env<R: Runtime>(resolver: &PathResolver<R>) -> EnvInput {
 /// page's fs scope denies, never under the roaming app data directory it allows.
 pub(crate) fn roots_path<R: Runtime>(resolver: &PathResolver<R>) -> FResult<PathBuf> {
     resolver.app_local_data_dir().map(|dir| roots_file_path(&dir)).map_err(|_| Code::Io)
+}
+
+/// Where the grants file lives, beside the allow-set file. The page's fs scope denies
+/// both through the `**/.folder-roots*` glob.
+#[cfg_attr(not(desktop), allow(dead_code))] // the grants file plugin exists on desktop only
+pub(crate) fn grants_path<R: Runtime>(resolver: &PathResolver<R>) -> FResult<PathBuf> {
+    resolver.app_local_data_dir().map(|dir| grants_file_path(&dir)).map_err(|_| Code::Io)
 }
 
 /// Gate, then `body` on a blocking thread with the real file system.

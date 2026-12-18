@@ -956,6 +956,9 @@ pub fn run() {
         {
             builder = builder.plugin(folder_fs::roots::hold_plugin());
         }
+        // After `.manage(grants::new_state())` above and, like the roots hold, before any webview exists: on
+        // Windows the grants file is held from this setup until the exit hook below. Every desktop OS loads it.
+        builder = builder.plugin(folder_fs::grants_file::store_plugin());
     }
 
     app_plugins(builder, std::env::consts::OS)
@@ -1125,6 +1128,10 @@ pub fn run() {
             if let tauri::RunEvent::Exit = _event {
                 std::env::set_var(launch_inputs::LAUNCH_CONSUMED_ENV, "1");
                 quick_chat_shortcut::release_shortcut_at_exit(_app);
+                // The owed grants-file write, then the release of its hold, before the restart spawn below.
+                if let Some(state) = _app.try_state::<folder_fs::grants::GrantsLock>() {
+                    folder_fs::grants_file::exit_attempt(&state, &durable_write::RealOps);
+                }
             }
             // Before the restart spawn: the child's open of the roots file would otherwise overlap the
             // parent's hold. The state stays `NotHeld`, so a command already dispatched cannot reopen

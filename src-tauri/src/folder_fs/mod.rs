@@ -17,7 +17,9 @@ pub(crate) mod commands;
 pub(crate) mod floor;
 pub(crate) mod grammar;
 pub(crate) mod grants;
+pub(crate) mod grants_file;
 mod held_file;
+pub(crate) mod ident;
 pub(crate) mod roots;
 pub(crate) mod walk;
 pub(crate) mod write;
@@ -34,6 +36,8 @@ mod command_tests;
 mod fake;
 #[cfg(test)]
 mod grant_tests;
+#[cfg(test)]
+mod grants_file_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -279,10 +283,21 @@ pub(crate) trait FolderFs {
     fn list(&self, dir: &Self::Dir) -> io::Result<Vec<(OsString, Meta)>>;
     /// One chunk; zero means end of file.
     fn read_into(&self, file: &mut Self::File, buf: &mut [u8]) -> io::Result<usize>;
+    /// The identity of the directory at `path`, following no link the walk would
+    /// not. The default fails closed: a seam without an identity source grants no
+    /// folder.
+    fn dir_ident(&self, _path: &Path) -> io::Result<ident::DirIdent> {
+        Err(io::Error::from(io::ErrorKind::Unsupported))
+    }
+    /// The Windows drive type of the drive letter `letter` (an upper-case ASCII
+    /// byte); `Unknown` where the seam cannot tell.
+    fn drive_type(&self, _letter: u8) -> ident::DriveType {
+        ident::DriveType::Unknown
+    }
     /// Where a grant root lives, from its canonical path alone; the fake overrides it
     /// because its canons are logical.
-    fn grant_class(&self, canon: &Path) -> grants::GrantClass {
-        grants::classify_canon(canon)
+    fn grant_class(&self, canon: &Path) -> ident::GrantClass {
+        ident::classify_canon(canon, |letter| self.drive_type(letter))
     }
 }
 

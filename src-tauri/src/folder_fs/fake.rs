@@ -11,7 +11,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc, Mutex};
 
-use super::grants::GrantClass;
+use super::ident::{DirIdent, GrantClass};
 use super::{
     link_refused, marked, FolderFs, FolderWriteFs, Kind, Meta, OsMark, WINDOWS_DIR_OPEN_FLAGS, WINDOWS_FILE_OPEN_FLAGS,
 };
@@ -139,6 +139,11 @@ pub(crate) struct State {
     temp_final: Option<PathBuf>,
     no_replace: bool,
     no_link: bool,
+    /// Identity overrides by on-disk path: `Some((vol, file))` answers that identity,
+    /// `None` makes the read fail.
+    ident_overrides: BTreeMap<PathBuf, Option<(u64, Option<u128>)>>,
+    /// Every path `dir_ident` was asked for, as spelled by the caller.
+    ident_reads: Vec<PathBuf>,
 }
 
 impl State {
@@ -217,6 +222,7 @@ struct Knobs {
     pauses: Vec<(&'static str, mpsc::Sender<()>, mpsc::Receiver<()>)>,
     panics: Vec<&'static str>,
     unusable: Vec<PathBuf>,
+    network: Vec<PathBuf>,
 }
 
 /// The test side of a `pause_before` knob.
@@ -310,6 +316,8 @@ impl Fake {
                 temp_final: None,
                 no_replace: false,
                 no_link: false,
+                ident_overrides: BTreeMap::new(),
+                ident_reads: Vec::new(),
             })),
             knobs: Mutex::new(Knobs::default()),
         }
@@ -336,6 +344,35 @@ impl Fake {
     /// A grant root at or under `path` classifies as `Unusable`.
     pub(crate) fn set_unusable(&self, path: &str) {
         self.knobs().unusable.push(logical(path));
+    }
+
+    /// A grant root at or under `path` classifies as `Network`.
+    pub(crate) fn set_network(&self, path: &str) {
+        self.knobs().network.push(logical(path));
+    }
+
+    /// The identity of the directory at `path` (an existing path; its on-disk entry is
+    /// the key): `Some((vol, file))` answers that identity, `None` makes the read fail.
+    pub(crate) fn set_ident(&self, path: &str, ident: Option<(u64, Option<u128>)>) {
+        let at = self.with(|s| self.locate(s, &logical(path), true).map(|(p, _)| p)).expect("the path exists");
+        self.with(|s| s.ident_overrides.insert(at, ident));
+    }
+
+    /// The identity the fake answers for `path` with no override.
+    pub(crate) fn natural_ident(&self, path: &str) -> (u64, u128) {
+        self.with(|s| {
+            let (_, entry) = self.locate(s, &logical(path), true).expect("the path exists");
+            (entry.dev, u128::from(entry.ino))
+        })
+    }
+
+    /// Every path `dir_ident` was asked for so far.
+    pub(crate) fn ident_reads(&self) -> Vec<PathBuf> {
+        self.with(|s| s.ident_reads.clone())
+    }
+
+    pub(crate) fn clear_ident_reads(&self) {
+        self.with(|s| s.ident_reads.clear());
     }
 
     /// The knob check of one call, before the state lock is taken.
@@ -807,9 +844,30 @@ impl FolderFs for Fake {
         Ok(n)
     }
 
+    /// Reads no counter and logs nothing, so call-count assertions of the existing rows
+    /// stay valid; the knob and the read recorder are its only side effects.
+    fn dir_ident(&self, path: &Path) -> io::Result<DirIdent> {
+        self.knob("dir_ident");
+        self.with(|s| {
+            s.ident_reads.push(path.to_path_buf());
+            let (at, entry) = self.locate(s, path, true).ok_or_else(Fake::not_found)?;
+            if !matches!(entry.kind, NodeKind::Dir) {
+                return Err(io::Error::from(io::ErrorKind::InvalidInput));
+            }
+            match s.ident_overrides.get(&at) {
+                Some(Some((vol, file))) => Ok(DirIdent { vol: *vol, file: *file }),
+                Some(None) => Err(io::Error::from(io::ErrorKind::Other)),
+                None => Ok(DirIdent { vol: entry.dev, file: Some(u128::from(entry.ino)) }),
+            }
+        })
+    }
+
     fn grant_class(&self, canon: &Path) -> GrantClass {
-        if self.knobs().unusable.iter().any(|path| canon.starts_with(path)) {
+        let knobs = self.knobs();
+        if knobs.unusable.iter().any(|path| canon.starts_with(path)) {
             GrantClass::Unusable
+        } else if knobs.network.iter().any(|path| canon.starts_with(path)) {
+            GrantClass::Network
         } else {
             GrantClass::Local
         }

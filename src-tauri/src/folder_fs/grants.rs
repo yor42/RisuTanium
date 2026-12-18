@@ -1,16 +1,20 @@
-//! The grant registry (D1-1a): the native memory authority for folder grants.
+//! The grant registry: the native memory authority for folder grants.
 //!
 //! A grant gives one subject (an assistant or a utility task) a set of rights on one
 //! folder. The page holds no right: a command addresses a folder either by `root`
 //! (the allow set, every right, unchanged) or by `handle`, a native-minted capability
-//! that resolves to one grant through one run. Nothing here is persisted; every grant,
-//! claim, run and handle dies with the process, and `remembered` answers `not-saved`.
+//! that resolves to one grant through one run. Session and Once grants, claims, runs
+//! and handles die with the process. A `remembered` grant of an assistant is also
+//! written to the grants file (`grants_file`); it is loaded `unchecked` at start and
+//! checked against its folder's identity each time a run opens.
 //!
 //! Two locks guard shared state: `RootsLock` (the allow set) and `GrantsLock` (this
 //! registry). Both are taken only through `with_both` and `with_both_then`, always
-//! `RootsLock` first. Neither lock is held across I/O of this module's own: the root
-//! check of a handle call, the dialog and every `FolderFs` call run outside both. A
-//! settled Once budget and a handle step run under `GrantsLock` alone.
+//! `RootsLock` first. Neither lock is held across a `FolderFs` call: the root and
+//! identity checks of a handle call or a run open, the dialog and every pick read run
+//! outside both. The one write under the locks is the grants-file write of a
+//! remembered change. A settled Once budget and a handle step run under `GrantsLock`
+//! alone.
 //!
 //! Ids (claims, grants, runs, handles) are 32 lower-case hex digits. A claim is the
 //! single-use result of a pick: at most `CLAIM_MAX` live, each for `CLAIM_TTL_MS` of
@@ -25,7 +29,12 @@ use serde::{Deserialize, Serialize};
 
 use super::arming::OnceArm;
 use super::commands::{EmptyReply, Ctx};
-use super::roots::{check_pick, with_roots_ops, FolderRoots, RootsLock};
+use super::grants_file::{Auto, GrantsStore};
+use super::ident::{self, identity_yes, revalidate_ident, DirIdent, GrantClass};
+use super::roots::{
+    check_pick, check_root, env_idents, protected_by_identity, with_roots_ops, EnvIdents, EnvInput, EnvMode, FileState,
+    FolderRoots, Policy, RootsLock,
+};
 use super::walk::starts_with_components;
 use super::{Code, FResult, FolderFs};
 use crate::durable_write::FileOps;
@@ -134,7 +143,7 @@ impl Rights {
         self.0 & !other.0 == 0
     }
 
-    fn names(self) -> Vec<&'static str> {
+    pub(crate) fn names(self) -> Vec<&'static str> {
         RIGHTS.iter().filter(|right| self.has(**right)).map(|right| right.name()).collect()
     }
 }
@@ -185,6 +194,8 @@ pub(crate) enum Budget {
 pub(crate) enum Duration {
     Once { run: String, budget: Budget },
     Session,
+    /// Written to the grants file; assistants only.
+    Remembered,
 }
 
 impl Duration {
@@ -192,6 +203,7 @@ impl Duration {
         match self {
             Duration::Once { .. } => 0,
             Duration::Session => 1,
+            Duration::Remembered => 2,
         }
     }
 
@@ -199,11 +211,12 @@ impl Duration {
         match self {
             Duration::Once { .. } => "once",
             Duration::Session => "session",
+            Duration::Remembered => "remembered",
         }
     }
 }
 
-/// What the page asked for; `Remembered` has no stored form until the grants file.
+/// What the page asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum DurationKind {
     Once,
@@ -234,6 +247,16 @@ impl DurationKind {
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum GrantState {
     Ok,
+    /// The folder is gone or no longer a root.
+    RootMissing,
+    /// The folder at the path is another directory than the one granted.
+    IdentityChanged,
+    /// The folder's identity could not be read or was never stored.
+    Unverifiable,
+    /// The folder is now the profile root, app data or a floor directory.
+    Protected,
+    /// Loaded from the grants file; not checked since.
+    Unchecked,
 }
 
 // ---------------------------------------------------------------------------
@@ -250,6 +273,15 @@ pub(crate) struct Grant {
     pub(crate) at: u64,
     pub(crate) rev: u32,
     pub(crate) state: GrantState,
+    /// The folder's identity at the pick; `None` only for a file row that carried
+    /// `null`, which is never honoured.
+    pub(crate) ident: Option<DirIdent>,
+    /// Memory only: the identities of the folder and its ancestors, stored by the last
+    /// successful check, for the "around" overlap by identity.
+    pub(crate) chain: Option<Vec<DirIdent>>,
+    /// Stored and written back; honoured by nothing in this build and set by no
+    /// command. Dropped when a narrow removes Create, absent after a replace.
+    pub(crate) auto: Option<Auto>,
 }
 
 #[derive(Debug)]
@@ -257,6 +289,8 @@ struct Claim {
     id: String,
     canon: String,
     mono_at: u64,
+    ident: DirIdent,
+    chain: Vec<DirIdent>,
 }
 
 #[derive(Debug)]
@@ -279,6 +313,8 @@ pub(crate) struct GrantRegistry {
     claims: VecDeque<Claim>,
     runs: HashMap<String, Run>,
     handles: HashMap<String, HandleEntry>,
+    /// The grants file; `NotHeld` until `grants_file::install` runs.
+    pub(crate) store: GrantsStore,
 }
 
 fn related(a: &Path, b: &Path, fold: bool) -> bool {
@@ -293,6 +329,12 @@ impl GrantRegistry {
     /// Whether `canon` equals, lies inside or contains any grant root.
     pub(super) fn overlaps_any(&self, canon: &Path, fold: bool) -> bool {
         self.grants.values().any(|grant| related(canon, Path::new(&grant.canon), fold))
+    }
+
+    /// Whether the candidate (identity `c` and its chain) is the same folder as, inside
+    /// or around any grant root, by identity. No evidence is `false`.
+    pub(super) fn overlaps_ident(&self, c: Option<&DirIdent>, c_chain: &[DirIdent]) -> bool {
+        self.grants.values().any(|grant| identity_yes(c, c_chain, grant.ident.as_ref(), grant.chain.as_deref()))
     }
 
     fn view(grant: &Grant) -> GrantView {
@@ -326,7 +368,14 @@ impl GrantRegistry {
         self.grants.retain(|_, grant| !matches!(&grant.duration, Duration::Once { run: owner, .. } if owner == run));
     }
 
-    fn create(&mut self, roots: &FolderRoots, new: &NewGrant<'_>, now: Now, fold: bool) -> FResult<CreateReply> {
+    fn create<O: FileOps>(
+        &mut self,
+        roots: &FolderRoots,
+        new: &NewGrant<'_>,
+        now: Now,
+        fold: bool,
+        ops: &O,
+    ) -> FResult<CreateReply> {
         let at = self.claims.iter().position(|claim| claim.id == new.claim).ok_or(Code::ClaimGone)?;
         if now.mono.saturating_sub(self.claims[at].mono_at) > CLAIM_TTL_MS {
             self.claims.remove(at);
@@ -339,6 +388,7 @@ impl GrantRegistry {
             }
         }
         let canon = self.claims[at].canon.clone();
+        let (claim_ident, claim_chain) = (self.claims[at].ident, self.claims[at].chain.clone());
         let path = Path::new(&canon);
         if roots.canons().any(|root| related(path, Path::new(root), fold)) {
             return Err(Code::Overlap);
@@ -350,7 +400,9 @@ impl GrantRegistry {
                     return Err(Code::Overlap);
                 }
                 replace = Some(id.clone());
-            } else if related(path, Path::new(&grant.canon), fold) {
+            } else if related(path, Path::new(&grant.canon), fold)
+                || identity_yes(Some(&claim_ident), &claim_chain, grant.ident.as_ref(), grant.chain.as_deref())
+            {
                 return Err(Code::Overlap);
             }
         }
@@ -358,9 +410,16 @@ impl GrantRegistry {
             (DurationKind::Once, Some(run)) => Duration::Once { run: run.to_owned(), budget: Budget::Free },
             (DurationKind::Once, None) => return Err(Code::Invalid),
             (DurationKind::Session, _) => Duration::Session,
-            (DurationKind::Remembered, _) => return Err(Code::NotSaved),
+            (DurationKind::Remembered, _) => {
+                // A grant overlapping an on-disk root could not be seen while the
+                // roots file is not held, and nothing is written to a grants file
+                // that is unreadable or not held.
+                if roots.file_state() == FileState::NotHeld || !self.store.writable() {
+                    return Err(Code::NotSaved);
+                }
+                Duration::Remembered
+            }
         };
-        self.claims.remove(at);
         let (id, rev) = match &replace {
             Some(id) => (id.clone(), self.grants.get(id).map_or(1, |old| old.rev.wrapping_add(1))),
             None => (new_id(), 1),
@@ -374,7 +433,17 @@ impl GrantRegistry {
             at: now.wall,
             rev,
             state: GrantState::Ok,
+            ident: Some(claim_ident),
+            chain: Some(claim_chain),
+            auto: None,
         };
+        if matches!(grant.duration, Duration::Remembered) {
+            let would_be = self.grants.values().filter(|other| other.id != id).chain(std::iter::once(&grant));
+            if !self.store.persist(would_be, ops) {
+                return Err(Code::NotSaved);
+            }
+        }
+        self.claims.remove(at);
         let view = GrantRegistry::view(&grant);
         let handle = new.run.map(|run| self.mint_handle(run, &grant, false));
         self.grants.insert(id, grant);
@@ -395,7 +464,8 @@ struct NewGrant<'a> {
 // The lock helpers
 // ---------------------------------------------------------------------------
 
-/// Both locks, `RootsLock` first; `f` runs with both held and must do no I/O.
+/// Both locks, `RootsLock` first; `f` runs with both held and must do no I/O except
+/// the grants-file write of a remembered change.
 pub(crate) fn with_both<O: FileOps, T>(
     roots_lock: &RootsLock,
     roots_path: &Path,
@@ -499,36 +569,6 @@ pub(crate) fn step4<'a>(
 }
 
 // ---------------------------------------------------------------------------
-// The grant class (design 6.2, string part)
-// ---------------------------------------------------------------------------
-
-/// Where a grant root lives. The network class arrives with the identity stage.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum GrantClass {
-    Local,
-    #[cfg_attr(not(windows), allow(dead_code))]
-    Unusable,
-}
-
-/// Windows: only a verbatim drive path (`\\?\X:\`) is Local; a UNC, volume-GUID or
-/// device path is `Unusable`.
-#[cfg(windows)]
-pub(crate) fn classify_canon(canon: &Path) -> GrantClass {
-    use std::path::{Component, Prefix};
-    match canon.components().next() {
-        Some(Component::Prefix(prefix)) if matches!(prefix.kind(), Prefix::VerbatimDisk(_)) => GrantClass::Local,
-        _ => GrantClass::Unusable,
-    }
-}
-
-/// Unix desktop keeps the path rule: it has no network class and a Unix path has no
-/// prefix to classify, so every canon is Local.
-#[cfg(not(windows))]
-pub(crate) fn classify_canon(_canon: &Path) -> GrantClass {
-    GrantClass::Local
-}
-
-// ---------------------------------------------------------------------------
 // Replies and arguments
 // ---------------------------------------------------------------------------
 
@@ -614,12 +654,68 @@ pub(crate) struct CreateArgs {
 }
 
 // ---------------------------------------------------------------------------
+// Run-open revalidation
+// ---------------------------------------------------------------------------
+
+/// What phase 1 of a run open keeps of a grant: its revision, root and identity.
+struct Snapshot {
+    rev: u32,
+    canon: String,
+    ident: Option<DirIdent>,
+}
+
+/// A grant after phase 1: refused by id, or to be checked.
+enum Screened {
+    Refused(Code),
+    Check(Snapshot),
+}
+
+/// A grant after phase 2: refused by id, or the revision it was checked at with the
+/// verdict: the chain of its folder, or the code and the state to record.
+enum Checked {
+    Refused(Code),
+    Verdict(u32, Result<Vec<DirIdent>, (Code, GrantState)>),
+}
+
+/// One grant's root against the disk: the root check, the stored identity against the
+/// current one and the protected-root identity check. A stored identity of `None` or
+/// an unreadable current one is never honoured. The chain it returns is computed
+/// before the protected-root check, which needs it.
+fn revalidate<F: FolderFs>(
+    fs: &F,
+    env: &EnvInput,
+    env_idents: &EnvIdents,
+    policy: Policy,
+    snapshot: &Snapshot,
+) -> Result<Vec<DirIdent>, (Code, GrantState)> {
+    if let Err(code) = check_root(fs, env, &snapshot.canon, policy) {
+        let state = match code {
+            Code::RootMissing => GrantState::RootMissing,
+            Code::DriveRoot | Code::ProfileRoot | Code::AppData | Code::FloorDir => GrantState::Protected,
+            _ => GrantState::Unverifiable,
+        };
+        return Err((code, state));
+    }
+    let unverifiable = (Code::Unverifiable, GrantState::Unverifiable);
+    let stored = snapshot.ident.ok_or(unverifiable)?;
+    let canon = Path::new(&snapshot.canon);
+    let now = fs.dir_ident(canon).map_err(|_| unverifiable)?;
+    revalidate_ident(&stored, &now).map_err(|code| (code, GrantState::IdentityChanged))?;
+    let chain = ident::chain(fs, canon);
+    protected_by_identity(env_idents, &now, &chain).map_err(|code| (code, GrantState::Protected))?;
+    Ok(chain)
+}
+
+// ---------------------------------------------------------------------------
 // The command bodies
 // ---------------------------------------------------------------------------
 
 impl<F: FolderFs, O: FileOps> Ctx<'_, F, O> {
-    /// The grant pick after the dialog: the pick check and the class outside every
-    /// lock, then the claim under `GrantsLock`. `None` is a cancelled dialog.
+    /// The grant pick after the dialog: the pick check, the class, the identity of the
+    /// folder and its chain, and the protected-root identity check, all outside every
+    /// lock, then the claim under `GrantsLock`. `None` is a cancelled dialog. A folder
+    /// whose identity cannot be read, or an environment directory whose identity
+    /// cannot be read, is `unusable`.
     #[cfg_attr(not(desktop), allow(dead_code))] // the dialog exists on desktop only
     pub(crate) fn grant_pick(&self, chosen: Option<PathBuf>, now: Now) -> FResult<GrantPickReply> {
         let Some(chosen) = chosen else {
@@ -629,10 +725,14 @@ impl<F: FolderFs, O: FileOps> Ctx<'_, F, O> {
         if self.fs.grant_class(&canon) != GrantClass::Local {
             return Err(Code::Unusable);
         }
+        let ident = self.fs.dir_ident(&canon).map_err(|_| Code::Unusable)?;
+        let chain = ident::chain(self.fs, &canon);
+        let env = env_idents(self.fs, self.env, EnvMode::Strict)?;
+        protected_by_identity(&env, &ident, &chain)?;
         let claim = new_id();
         let label = label_of(&text);
         let mut registry = lock_grants(self.grants);
-        registry.claims.push_back(Claim { id: claim.clone(), canon: text.clone(), mono_at: now.mono });
+        registry.claims.push_back(Claim { id: claim.clone(), canon: text.clone(), mono_at: now.mono, ident, chain });
         while registry.claims.len() > CLAIM_MAX {
             registry.claims.pop_front();
         }
@@ -653,50 +753,81 @@ impl<F: FolderFs, O: FileOps> Ctx<'_, F, O> {
         }
         let new = NewGrant { claim: &args.claim, subject, rights, kind, run: args.run.as_deref() };
         let fold = self.policy.fold;
-        with_both(self.lock, self.roots_path, self.ops, self.grants, |roots, registry| registry.create(roots, &new, now, fold))
+        with_both(self.lock, self.roots_path, self.ops, self.grants, |roots, registry| {
+            registry.create(roots, &new, now, fold, self.ops)
+        })
     }
 
+    /// Narrows to a subset: the revision moves, so a live handle is `grant-expired`.
+    /// Narrowing away Create drops `auto`. `kept` is whether a remembered grant's new
+    /// state is on disk; a failed write leaves the narrowed grant in memory and the
+    /// write owed at exit.
     pub(crate) fn grant_narrow(&self, grant: &str, rights: &[String]) -> FResult<NarrowReply> {
         let rights = Rights::parse(rights)?;
-        let mut registry = lock_grants(self.grants);
-        let found = registry.grants.get_mut(grant).ok_or(Code::GrantExpired)?;
-        if !rights.within(found.rights) {
-            return Err(Code::Invalid);
-        }
-        found.rights = rights;
-        found.rev = found.rev.wrapping_add(1);
-        Ok(NarrowReply { grant: GrantRegistry::view(found), kept: true })
+        with_both(self.lock, self.roots_path, self.ops, self.grants, |_roots, registry| {
+            let found = registry.grants.get_mut(grant).ok_or(Code::GrantExpired)?;
+            if !rights.within(found.rights) {
+                return Err(Code::Invalid);
+            }
+            found.rights = rights;
+            if !rights.has(Right::Create) {
+                found.auto = None;
+            }
+            found.rev = found.rev.wrapping_add(1);
+            let remembered = matches!(found.duration, Duration::Remembered);
+            let view = GrantRegistry::view(found);
+            let kept = !remembered || registry.store.persist(registry.grants.values(), self.ops);
+            Ok(NarrowReply { grant: view, kept })
+        })
     }
 
     /// An unknown grant is already gone.
     pub(crate) fn grant_revoke(&self, grant: &str) -> KeptReply {
-        lock_grants(self.grants).grants.remove(grant);
-        KeptReply { kept: true }
+        let kept = with_both(self.lock, self.roots_path, self.ops, self.grants, |_roots, registry| {
+            match registry.grants.remove(grant) {
+                Some(removed) if matches!(removed.duration, Duration::Remembered) => {
+                    registry.store.persist(registry.grants.values(), self.ops)
+                }
+                _ => true,
+            }
+        });
+        KeptReply { kept }
     }
 
     pub(crate) fn grants_revoke_subject(&self, subject: &SubjectArg) -> FResult<RevokedReply> {
         let subject = Subject::parse(subject)?;
-        let mut registry = lock_grants(self.grants);
-        let before = registry.grants.len();
-        registry.grants.retain(|_, grant| grant.subject != subject);
-        Ok(RevokedReply { revoked: before - registry.grants.len(), kept: true })
+        Ok(with_both(self.lock, self.roots_path, self.ops, self.grants, |_roots, registry| {
+            let before = registry.grants.len();
+            let had_remembered = registry
+                .grants
+                .values()
+                .any(|grant| grant.subject == subject && matches!(grant.duration, Duration::Remembered));
+            registry.grants.retain(|_, grant| grant.subject != subject);
+            let kept = !had_remembered || registry.store.persist(registry.grants.values(), self.ops);
+            RevokedReply { revoked: before - registry.grants.len(), kept }
+        }))
     }
 
-    /// Grants, claims, runs and handles, all dropped.
+    /// Grants, claims, runs and handles, all dropped, and the grants file replaced by
+    /// an empty one (an unreadable or newer file too). Memory is empty whatever the
+    /// write does; a store that is not held or a failed write answers `io` and owes
+    /// the clear at exit.
     pub(crate) fn grants_revoke_all(&self) -> FResult<EmptyReply> {
-        let mut registry = lock_grants(self.grants);
-        registry.grants.clear();
-        registry.claims.clear();
-        registry.runs.clear();
-        registry.handles.clear();
+        with_both(self.lock, self.roots_path, self.ops, self.grants, |_roots, registry| {
+            registry.grants.clear();
+            registry.claims.clear();
+            registry.runs.clear();
+            registry.handles.clear();
+            registry.store.clear(self.ops)
+        })?;
         Ok(EmptyReply {})
     }
 
-    /// No I/O: `store` is `missing` until the grants file exists (a missing file is an
-    /// empty loaded set, so the page raises no notice for it).
+    /// No I/O: `store` is the state of the grants file (`loaded`, `missing`,
+    /// `unreadable` or `not-held`).
     pub(crate) fn grants_list(&self) -> ListReply {
         let registry = lock_grants(self.grants);
-        ListReply { grants: registry.grants.values().map(GrantRegistry::view).collect(), store: "missing" }
+        ListReply { grants: registry.grants.values().map(GrantRegistry::view).collect(), store: registry.store.label() }
     }
 
     pub(crate) fn run_open(&self, subject: &SubjectArg, grants: &[String], undo: bool) -> FResult<RunOpenReply> {
@@ -704,6 +835,51 @@ impl<F: FolderFs, O: FileOps> Ctx<'_, F, O> {
         if grants.len() > OPEN_GRANTS_MAX || (undo && grants.len() != 1) {
             return Err(Code::Invalid);
         }
+        // Phase 1, under `GrantsLock`: the run limit and each grant's verdict by id.
+        let screened: Vec<Screened> = {
+            let registry = lock_grants(self.grants);
+            if registry.runs.len() >= RUN_MAX {
+                return Err(Code::RunLimit);
+            }
+            grants
+                .iter()
+                .map(|id| match registry.grants.get(id) {
+                    None => Screened::Refused(Code::GrantExpired),
+                    Some(grant) if grant.subject != subject => Screened::Refused(Code::BadHandle),
+                    Some(grant) if !undo && matches!(grant.duration, Duration::Once { .. }) => {
+                        Screened::Refused(Code::BadHandle)
+                    }
+                    Some(grant) => Screened::Check(Snapshot {
+                        rev: grant.rev,
+                        canon: grant.canon.clone(),
+                        ident: grant.ident,
+                    }),
+                })
+                .collect()
+        };
+        // Phase 2, outside every lock: the environment identities once, then the root
+        // check, the identity and the protected-root identity check of each grant.
+        let env = screened
+            .iter()
+            .any(|entry| matches!(entry, Screened::Check(_)))
+            .then(|| env_idents(self.fs, self.env, EnvMode::Strict));
+        let checked: Vec<Checked> = screened
+            .into_iter()
+            .map(|entry| match (entry, &env) {
+                (Screened::Refused(code), _) => Checked::Refused(code),
+                (Screened::Check(snapshot), Some(Ok(env))) => {
+                    let verdict = revalidate(self.fs, self.env, env, self.policy, &snapshot);
+                    Checked::Verdict(snapshot.rev, verdict)
+                }
+                (Screened::Check(snapshot), Some(Err(code))) => {
+                    Checked::Verdict(snapshot.rev, Err((*code, GrantState::Unverifiable)))
+                }
+                (Screened::Check(snapshot), None) => Checked::Verdict(snapshot.rev, Err((Code::Unusable, GrantState::Unverifiable))),
+            })
+            .collect();
+        // Phase 3, under `GrantsLock`: the run, the states and the handles. A grant
+        // that is gone or has moved on since phase 1 is `grant-expired` and keeps its
+        // state.
         let mut registry = lock_grants(self.grants);
         if registry.runs.len() >= RUN_MAX {
             return Err(Code::RunLimit);
@@ -712,14 +888,25 @@ impl<F: FolderFs, O: FileOps> Ctx<'_, F, O> {
         registry.runs.insert(run.clone(), Run { subject: subject.clone(), handles: Vec::new(), undo });
         let mut handles = Vec::new();
         let mut refused = Vec::new();
-        for id in grants {
-            let verdict = match registry.grants.get(id) {
-                None => Err(Code::GrantExpired),
-                Some(grant) if grant.subject != subject => Err(Code::BadHandle),
-                Some(grant) if !undo && matches!(grant.duration, Duration::Once { .. }) => Err(Code::BadHandle),
-                Some(grant) => Ok(grant.clone()),
+        for (id, entry) in grants.iter().zip(checked) {
+            let outcome: Result<Grant, Code> = match entry {
+                Checked::Refused(code) => Err(code),
+                Checked::Verdict(rev, verdict) => match registry.grants.get_mut(id) {
+                    Some(grant) if grant.rev == rev => match verdict {
+                        Ok(chain) => {
+                            grant.state = GrantState::Ok;
+                            grant.chain = Some(chain);
+                            Ok(grant.clone())
+                        }
+                        Err((code, state)) => {
+                            grant.state = state;
+                            Err(code)
+                        }
+                    },
+                    _ => Err(Code::GrantExpired),
+                },
             };
-            match verdict {
+            match outcome {
                 Ok(grant) => {
                     let handle = registry.mint_handle(&run, &grant, undo);
                     handles.push(HandleView { grant: id.clone(), handle, rights: grant.rights.names() });
@@ -737,13 +924,13 @@ impl<F: FolderFs, O: FileOps> Ctx<'_, F, O> {
         EmptyReply {}
     }
 
-    /// Every run closed, every Session and Once grant (all grants in this stage)
-    /// deleted, every claim dropped.
+    /// Every run closed, every Session and Once grant deleted, every claim dropped;
+    /// remembered grants stay and nothing is written.
     pub(crate) fn page_reset(&self) -> EmptyReply {
         let mut registry = lock_grants(self.grants);
         registry.runs.clear();
         registry.handles.clear();
-        registry.grants.clear();
+        registry.grants.retain(|_, grant| matches!(grant.duration, Duration::Remembered));
         registry.claims.clear();
         EmptyReply {}
     }

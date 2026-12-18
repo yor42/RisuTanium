@@ -35,6 +35,7 @@ use super::floor;
 #[cfg(windows)]
 use super::held_file::{open_or_create_held, Held};
 use super::held_file::{write_durable, TempNames};
+use super::ident::{self, same_dir, DirIdent};
 use super::walk::{starts_with_components, Session};
 use super::{Code, FResult, FolderFs, Kind};
 use crate::durable_write::{FileOps, RealOps};
@@ -198,7 +199,8 @@ impl FolderRoots {
         self.roots.len()
     }
 
-    #[cfg(test)]
+    /// The state of the roots file; a Remember refuses to persist while it is
+    /// `NotHeld` (a grant overlapping an on-disk root could not be seen).
     pub(crate) fn file_state(&self) -> FileState {
         self.file
     }
@@ -481,6 +483,106 @@ pub(crate) fn check_pick<F: FolderFs>(fs: &F, env: &EnvInput, chosen: &Path, pol
     let canon = check_root(fs, env, &text, policy)?;
     Session::new(fs, &canon, policy.fold, Code::Unusable).root()?;
     Ok((canon, text))
+}
+
+// ---------------------------------------------------------------------------
+// The protected-root identity bonus (design 6.7, Local candidates)
+// ---------------------------------------------------------------------------
+
+/// How a pick treats an environment directory whose identity cannot be read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EnvMode {
+    /// The pick or open is refused (`unusable`): a grant is not honoured against an
+    /// environment it cannot check.
+    Strict,
+    /// That directory adds no bonus check: the workspace pick gains no new refusal.
+    Lenient,
+}
+
+/// An application directory: whether it exists (`rest_empty`) and the chain of the
+/// directory itself, or of its deepest existing ancestor when it does not.
+struct AppDir {
+    rest_empty: bool,
+    chain: Vec<DirIdent>,
+}
+
+/// The identities the protected-root bonus compares a candidate with.
+pub(crate) struct EnvIdents {
+    home: Option<DirIdent>,
+    app_dirs: Vec<AppDir>,
+}
+
+/// The deepest existing ancestor of `path` canonicalized, and whether `path` itself
+/// exists (nothing left over). A canonicalize failure other than NotFound is `unusable`.
+fn canonical_existing<F: FolderFs>(fs: &F, path: &Path) -> FResult<(PathBuf, bool)> {
+    let mut rest_empty = true;
+    let mut cur = path.to_path_buf();
+    loop {
+        match fs.canonicalize(&cur) {
+            Ok(canon) => return Ok((canon, rest_empty)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                rest_empty = false;
+                cur = cur.parent().map(Path::to_path_buf).ok_or(Code::Unusable)?;
+            }
+            Err(_) => return Err(Code::Unusable),
+        }
+    }
+}
+
+/// Reads the identities of the profile root and the two application directories,
+/// once, outside every lock. A directory that does not exist contributes the chain of
+/// its deepest existing ancestor. An existing directory whose identity cannot be read
+/// is `unusable` in `Strict` mode and skipped in `Lenient`.
+pub(crate) fn env_idents<F: FolderFs>(fs: &F, env: &EnvInput, mode: EnvMode) -> FResult<EnvIdents> {
+    let mut out = EnvIdents { home: None, app_dirs: Vec::new() };
+    let env = match env {
+        Ok(env) => env,
+        Err(code) if mode == EnvMode::Strict => return Err(*code),
+        Err(_) => return Ok(out),
+    };
+    let mut part = |dir: &Path, home: bool| -> FResult<()> {
+        let (existing, rest_empty) = match canonical_existing(fs, dir) {
+            Ok(found) => found,
+            Err(_) if mode == EnvMode::Lenient => return Ok(()),
+            Err(code) => return Err(code),
+        };
+        if home && !rest_empty {
+            return Ok(());
+        }
+        let chain = ident::chain(fs, &existing);
+        if chain.is_empty() {
+            return if mode == EnvMode::Strict { Err(Code::Unusable) } else { Ok(()) };
+        }
+        if home {
+            out.home = chain.first().copied();
+        } else {
+            out.app_dirs.push(AppDir { rest_empty, chain });
+        }
+        Ok(())
+    };
+    part(&env.home, true)?;
+    part(&env.app_data, false)?;
+    part(&env.app_local_data, false)?;
+    Ok(out)
+}
+
+/// The candidate `c` (identity and chain) against the protected roots by identity:
+/// the profile root itself, or an application directory it equals, lies inside or
+/// contains. A directory that does not exist is only caught through its deepest
+/// existing ancestor: the candidate must contain it.
+pub(crate) fn protected_by_identity(env: &EnvIdents, c: &DirIdent, c_chain: &[DirIdent]) -> FResult<()> {
+    if env.home.as_ref().is_some_and(|home| same_dir(c, home)) {
+        return Err(Code::ProfileRoot);
+    }
+    for dir in &env.app_dirs {
+        let inside = dir.rest_empty
+            && dir.chain.first().is_some_and(|d| c_chain.iter().any(|x| same_dir(d, x)));
+        let around = dir.chain.iter().any(|x| same_dir(c, x));
+        if inside || around {
+            return Err(Code::AppData);
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
