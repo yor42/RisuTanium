@@ -172,6 +172,8 @@ export const languageChinese = {
     "settingsShellModesLockLast": "至少要保留一个可见",
     "settingsShellModesLockOff": "隐藏已关闭",
     "settingsShellModesHide": "隐藏未使用的模式",
+    "settingsShellStartupResume": "启动时打开默认助手",
+    "settingsShellStartupResumeHelp": "默认助手会取代上次打开的角色而打开。它会继续上次没有工作区的对话，或新建一个。",
     "settingsShellModesBanner": (names: string) => `主页只显示${names}`,
     "settingsShellModesBannerSub": "你可以在下方重新显示其他模式。",
     "settingsShellModesStatusAll": "3 个模式全部可见",

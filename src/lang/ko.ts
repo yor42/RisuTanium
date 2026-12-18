@@ -172,6 +172,8 @@ export const languageKorean = {
     settingsShellModesLockLast: "하나는 꼭 보여야 해요",
     settingsShellModesLockOff: "숨기기가 꺼져 있어요",
     settingsShellModesHide: "안 쓰는 모드 숨기기",
+    settingsShellStartupResume: "시작할 때 기본 어시스턴트 열기",
+    settingsShellStartupResumeHelp: "마지막 캐릭터 대신 기본 어시스턴트가 열려요. 워크스페이스 없이 진행한 마지막 대화를 이어가거나 새 대화를 시작해요.",
     settingsShellModesBanner: (names: string) => `홈에 ${names}만 보여요`,
     settingsShellModesBannerSub: "아래에서 다른 모드를 다시 보이게 할 수 있어요.",
     settingsShellModesStatusAll: "3개 모드가 모두 보여요",

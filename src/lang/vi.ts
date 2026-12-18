@@ -172,6 +172,8 @@ export const languageVietnamese = {
     settingsShellModesLockLast: "Phải giữ lại ít nhất một chế độ",
     settingsShellModesLockOff: "Tính năng ẩn đang tắt",
     settingsShellModesHide: "Ẩn các chế độ không dùng",
+    settingsShellStartupResume: "Mở trợ lý mặc định khi khởi động",
+    settingsShellStartupResumeHelp: "Trợ lý mặc định sẽ mở thay cho nhân vật gần nhất của bạn. Trợ lý tiếp tục cuộc trò chuyện gần nhất không có không gian làm việc, hoặc bắt đầu cuộc trò chuyện mới.",
     settingsShellModesBanner: (names: string) => `Trang chủ chỉ hiển thị ${names}`,
     settingsShellModesBannerSub: "Bạn có thể hiện lại các chế độ khác bên dưới.",
     settingsShellModesStatusAll: "Cả 3 chế độ đều đang hiển thị",

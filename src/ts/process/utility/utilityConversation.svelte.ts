@@ -2072,6 +2072,14 @@ function needsDiscardAsk(): boolean {
 }
 
 /**
+ * True when nothing here needs protecting: no send is being prepared and `needsDiscardAsk` is false, so an entry that
+ * replaces the open conversation asks nothing and loses nothing. The startup resume gates on this instead of asking.
+ */
+export function utilityEngineIdle(): boolean {
+    return !utilityConversation.preparing && !needsDiscardAsk()
+}
+
+/**
  * Starts a new conversation. `confirmDiscard` must agree first when a run is live or the open conversation is unsaved and
  * not empty; a live run is aborted (a saved conversation keeps the partial turn it stored) and its late text can no longer
  * reach the new conversation. Resolves true when the conversation was cleared.

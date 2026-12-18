@@ -172,6 +172,8 @@ export const languageGerman = {
     "settingsShellModesLockLast": "Einer muss sichtbar bleiben",
     "settingsShellModesLockOff": "Ausblenden ist aus",
     "settingsShellModesHide": "Ungenutzte Modi ausblenden",
+    "settingsShellStartupResume": "Standardassistent beim Start öffnen",
+    "settingsShellStartupResumeHelp": "Der Standardassistent wird anstelle Ihres zuletzt geöffneten Charakters geöffnet. Er setzt seine letzte Unterhaltung ohne Arbeitsbereich fort oder startet eine neue.",
     "settingsShellModesBanner": (names: string) => `Die Startseite zeigt nur ${names}`,
     "settingsShellModesBannerSub": "Die anderen können Sie unten wieder einblenden.",
     "settingsShellModesStatusAll": "Alle 3 Modi sind sichtbar",

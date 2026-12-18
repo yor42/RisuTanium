@@ -172,6 +172,8 @@ export const languageSpanish = {
     settingsShellModesLockLast: "Uno debe seguir visible",
     settingsShellModesLockOff: "Ocultar está desactivado",
     settingsShellModesHide: "Ocultar modos sin usar",
+    settingsShellStartupResume: "Abrir el asistente predeterminado al iniciar",
+    settingsShellStartupResumeHelp: "Tu asistente predeterminado se abre en lugar de tu último personaje. Continúa su última conversación sin espacio de trabajo, o inicia una nueva.",
     settingsShellModesBanner: (names: string) => `Inicio solo muestra ${names}`,
     settingsShellModesBannerSub: "Puedes volver a mostrar los demás abajo.",
     settingsShellModesStatusAll: "Los 3 modos están visibles",

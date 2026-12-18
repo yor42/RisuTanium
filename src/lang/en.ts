@@ -173,6 +173,8 @@ export const languageEnglish = {
     settingsShellModesLockLast: 'One has to stay visible',
     settingsShellModesLockOff: 'Hiding is off',
     settingsShellModesHide: 'Hide unused modes',
+    settingsShellStartupResume: 'Open the default assistant at startup',
+    settingsShellStartupResumeHelp: 'Your default assistant opens instead of your last character. It continues its last chat without a workspace, or starts a new one.',
     settingsShellModesBanner: (names: string) => `Home shows only ${names}`,
     settingsShellModesBannerSub: 'You can show the others again below.',
     settingsShellModesStatusAll: 'All 3 modes are visible',

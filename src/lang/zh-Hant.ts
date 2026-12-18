@@ -172,6 +172,8 @@ export const languageChineseTraditional = {
     "settingsShellModesLockLast": "至少要保留一個可見",
     "settingsShellModesLockOff": "隱藏已關閉",
     "settingsShellModesHide": "隱藏未使用的模式",
+    "settingsShellStartupResume": "啟動時開啟預設助理",
+    "settingsShellStartupResumeHelp": "預設助理會取代上次開啟的角色而開啟。它會繼續上次未使用工作區的對話，或開始新的對話。",
     "settingsShellModesBanner": (names: string) => `首頁只顯示${names}`,
     "settingsShellModesBannerSub": "你可以在下方重新顯示其他模式。",
     "settingsShellModesStatusAll": "3 個模式全部可見",

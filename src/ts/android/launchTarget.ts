@@ -8,9 +8,11 @@
  * Launch order (`startLaunchNavigation`, the boot's last step): the target, when it resolves, is opened as
  * the user's own pick and the last-character restore is told the launch is claimed, so a cold tap shows
  * the target and not the remembered character. The recorder is armed before the pick, so the target is the
- * character remembered next. A refused or unknown target is no tap and the restore runs as usual. A tap
- * that arrives later (a warm tap, or an answer after the wait) opens the same way, over whatever is open,
- * and counts as user navigation: a pending restore pick ends superseded.
+ * character remembered next. A refused or unknown target is no tap and the restore runs as usual. With no
+ * target and the device's startup-resume preference on, a resume that plans to open claims the launch the
+ * same way and opens the default assistant's chat instead of the remembered character; a resume that has
+ * no plan changes nothing. A tap that arrives later (a warm tap, or an answer after the wait) opens the
+ * same way, over whatever is open, and counts as user navigation: a pending restore pick ends superseded.
  */
 import { changeCharOrAlert } from '../characterPick'
 import { openChatOf } from '../chatShell/chatOpen'
@@ -19,6 +21,7 @@ import { resolveRestoreIndex } from '../lastCharacterMemory'
 import { startLastCharacterRestore } from '../lastCharacterRestore'
 import { readAt } from '../process/chatOrigin'
 import { busyKinds } from '../process/memory/busyActions'
+import { readStartupResume } from '../../lib/Utility/startupResumePref'
 import { getDatabase } from '../storage/database.svelte'
 import { onKeepAliveHost, type KeepAliveHostObject } from './keepAliveService'
 
@@ -55,6 +58,11 @@ let phase: Phase = 'none'
 let heldTarget: LaunchTarget | null = null
 let activeHost: KeepAliveHostObject | null = null
 let wakeLaunch: (() => void) | null = null
+
+type StartupResumeModule = typeof import('../../lib/Utility/startupResume')
+
+/** The resume module, loaded only for a launch with the preference on; null when it is off or the load failed. */
+let resumeModule: StartupResumeModule | null = null
 
 function idOf(value: unknown): string | null {
     if (typeof value !== 'string' || value.length < 1 || value.length > MAX_ID_LENGTH || CONTROL_CHARACTERS.test(value)) {
@@ -197,10 +205,11 @@ function waitForAnswer(): Promise<void> {
 }
 
 /**
- * One synchronous block: take the target, resolve it, tell the restore whether the launch is claimed (this
- * arms the recorder before the pick, so an unarchived target is recorded), then open the target. The claim
- * must come from the resolution and not from a selection read after the pick: an archived target's pick
- * waits with the selection still at Home, which would let the restore pick a second character.
+ * One synchronous block: take the target, resolve it, plan the startup resume when no target resolved, tell the
+ * restore whether the launch is claimed (this arms the recorder before the pick, so an unarchived target is
+ * recorded), then open the target or the resume. The claim must come from the resolution and the plan and not
+ * from a selection read after the pick: an archived target's pick waits with the selection still at Home, which
+ * would let the restore pick a second character. A plan that throws is no plan, and the restore runs as usual.
  */
 function runLaunchStretch(): void {
     const target = heldTarget
@@ -212,22 +221,47 @@ function runLaunchStretch(): void {
     } catch (error) {
         console.error(error)
     }
+    const resume = resumeModule
+    resumeModule = null
+    let resumeDeps: ReturnType<StartupResumeModule['productionStartupResumeDeps']> | null = null
+    let plan: ReturnType<StartupResumeModule['planStartupResume']> = null
+    if (resolved === null && resume !== null) {
+        try {
+            resumeDeps = resume.productionStartupResumeDeps()
+            plan = resume.planStartupResume(resumeDeps)
+        } catch (error) {
+            console.error(error)
+            plan = null
+        }
+    }
     try {
-        void startLastCharacterRestore(undefined, { launchClaimed: resolved !== null })
+        void startLastCharacterRestore(undefined, { launchClaimed: resolved !== null || plan !== null })
     } catch (error) {
         console.error(error)
     }
     if (resolved) {
         void openResolved(resolved)
+    } else if (resume !== null && resumeDeps !== null && plan !== null) {
+        void resume.applyStartupResume(plan, resumeDeps)
     }
 }
 
 /**
  * The boot's last step. With no host, or an answer already in, the launch order runs before this returns;
  * while the host's answer is still pending it waits for it at most `ANSWER_WAIT_MS`, and an answer after that
- * opens as a warm tap. Not awaited by the boot; never throws and never rejects.
+ * opens as a warm tap. With the startup-resume preference on, the resume module is loaded first (an await
+ * that does not happen with it off). Not awaited by the boot; never throws and never rejects.
  */
 export async function startLaunchNavigation(): Promise<void> {
+    resumeModule = null
+    try {
+        if (readStartupResume()) {
+            resumeModule = await import('../../lib/Utility/startupResume')
+        }
+    } catch (error) {
+        console.error(error)
+        resumeModule = null
+    }
     try {
         if (phase === 'waiting') {
             await waitForAnswer()
@@ -248,6 +282,7 @@ export function resetLaunchTargetForTests(): void {
     heldTarget = null
     activeHost = null
     wakeLaunch = null
+    resumeModule = null
     if (typeof window !== 'undefined') {
         delete window.__risuTaniumLaunchTarget
         delete window.__risuTaniumLaunchTargetReady

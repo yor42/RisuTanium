@@ -1,3 +1,4 @@
+import { assistantAcceptsWork, findAssistant } from 'src/ts/process/utility/assistants/assistantModel'
 import { hasPersona } from 'src/ts/process/utility/taskPreset'
 import { getUtilityMode, setUtilityWorkspace, utilityConversation, utilitySelection } from 'src/ts/process/utility/utilityConversation.svelte'
 import { applyWorkspacePreset, type WorkspacePresetOutcome } from 'src/ts/process/utility/workspace/workspaceConfig'
@@ -32,7 +33,14 @@ export function pickUtilityWorkspace(id: string | null): 'refused' | 'none' | Wo
  * carries a persona), a workspace chip needs the workspace record. Absent lists read as empty. The engine binds any
  * workspace id without checking it, so the entry asks this before it clears anything.
  */
-export function homeStartTargetExists(mode: 'hybrid' | 'utility', target: { workspaceId?: string, presetId?: string }): boolean {
+export function homeStartTargetExists(mode: 'hybrid' | 'utility', target: { workspaceId?: string, presetId?: string, assistantId?: string }): boolean {
+    if (target.assistantId !== undefined) {
+        // An assistant is Hybrid's; its own preset is the one the send uses, so no persona is required of it here.
+        const assistant = mode === 'hybrid' && assistantAcceptsWork(target.assistantId) ? findAssistant(target.assistantId) : undefined
+        if (assistant === undefined || !(DBState.db.taskPresets ?? []).some((preset) => preset.id === assistant.presetId)) {
+            return false
+        }
+    }
     if (target.presetId !== undefined) {
         const preset = (DBState.db.taskPresets ?? []).find((candidate) => candidate.id === target.presetId)
         if (preset === undefined || (mode === 'hybrid' && !hasPersona(preset))) {
