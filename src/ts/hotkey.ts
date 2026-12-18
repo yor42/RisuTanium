@@ -20,6 +20,8 @@ import { settingsShellEscape } from "./settingsShell/settingsNavigation"
 import { hotkeyIsApple } from "./hotkeyChord"
 import { presetIndexForSlot, presetSlotOf } from "./storage/presetMeta"
 import { compactLayerShown } from "./quickChat/compactLayer"
+import { managerOpen } from "./manager/managerOpen"
+import { dispatchBack } from "./backHandlers"
 
 // Shortcuts that act on the chat screen. Settings keeps the chat mounted but hidden, so
 // these must not reach its buttons while Settings is open.
@@ -161,7 +163,7 @@ export function initHotkey(){
         // A chat shortcut is consumed but does nothing while Settings is open.
         const chatAct = (name: string, action: () => void) => {
             act(() => {
-                if(chatHotkeyMayAct(name, get(settingsOpen) || get(studioOpen))){
+                if(chatHotkeyMayAct(name, get(settingsOpen) || get(studioOpen) || get(managerOpen))){
                     action()
                 }
             })
@@ -377,6 +379,21 @@ export function initHotkey(){
                 if(!settingsShellEscape()){
                     settingsOpen.set(false)
                 }
+            }
+            else if(
+                get(managerOpen) &&
+                !get(settingsOpen) &&
+                !get(studioOpen) &&
+                !compactLayerShown() &&
+                escapeAction !== 'close' &&
+                !ev.defaultPrevented &&
+                !ev.repeat &&
+                !ev.isComposing &&
+                ev.keyCode !== 229
+            ){
+                // The manager answers Escape like its Back: an inner layer that took the key (a dialog's own capture
+                // listener) has marked it handled, and an alert this key closed is not answered twice.
+                dispatchBack()
             }
             ev.preventDefault()
         }

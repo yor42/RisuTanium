@@ -5,10 +5,13 @@
 import { describe, expect, test } from 'vitest'
 import {
     DESKTOP_QUIT_EVENT,
+    DESKTOP_TRAY_NAVIGATE_EVENT,
     confirmQuit,
     getShellPrefs,
     registerDesktopQuit,
+    registerTrayNavigation,
     setShellPrefs,
+    setTrayMenu,
     type NativeCall,
 } from './desktopShellNative'
 import bootstrapSource from '../bootstrap.ts?raw'
@@ -122,5 +125,43 @@ describe('the boot wiring in bootstrap.ts', () => {
         const line = source.slice(source.lastIndexOf('\n', registration), registration)
         expect(line).toContain('void ')
         expect(line).not.toContain('await')
+    })
+})
+
+describe('the tray menu bridge', () => {
+    test('setTrayMenu hands the spec to desktop_shell_set_menu', async () => {
+        const calls: Array<[string, unknown]> = []
+        const spec = { open: 'O', settings: 'S', home: 'H', quit: 'Q', modes: [{ id: 'rp', label: 'R' }] }
+        await setTrayMenu(spec, async (command, args) => {
+            calls.push([command, args])
+            return null
+        })
+        expect(calls).toEqual([['desktop_shell_set_menu', { spec }]])
+    })
+
+    test('registerTrayNavigation listens on the navigate event and passes the payload through', async () => {
+        const seen: unknown[] = []
+        let registered: { event: string, handler: (event: { payload: unknown }) => void } | null = null
+        await registerTrayNavigation((target) => seen.push(target), async (event, handler) => {
+            registered = { event, handler }
+        })
+        expect(registered!.event).toBe(DESKTOP_TRAY_NAVIGATE_EVENT)
+        expect(DESKTOP_TRAY_NAVIGATE_EVENT).toBe('desktop-tray-navigate')
+        registered!.handler({ payload: 'home:rp' })
+        expect(seen).toEqual(['home:rp'])
+    })
+})
+
+describe('the tray wiring in bootstrap.ts', () => {
+    const source = bootstrapSource.replace(/\r\n/g, '\n')
+
+    test('starts only after the page reported ready, listener first', () => {
+        const ready = source.indexOf('registerDesktopQuit(')
+        const listener = source.indexOf('registerTrayNavigation(')
+        const sync = source.indexOf('startTrayMenuSync()')
+        expect(ready).toBeGreaterThan(-1)
+        expect(listener).toBeGreaterThan(ready)
+        expect(sync).toBeGreaterThan(listener)
+        expect(source.slice(ready, listener)).toContain('.then(async () => {')
     })
 })

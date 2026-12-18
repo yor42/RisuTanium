@@ -23,6 +23,7 @@ import { clearWorkspaceStdioApprovalsForRestore, type WorkspaceStdioClear } from
 import { clearFolderConsentForRestore } from '../process/mcp/folder/folderConsent'
 import { clearScriptApprovalsForRestore } from '../process/mcp/scriptApprovals'
 import { auditRestore } from '../process/mcp/toolAudit'
+import { disarmSchedulesForRestore } from '../process/utility/schedules/scheduleRestoreClear'
 import { realVerifyDeps, verifyAndConfirm, type PickedRtb, type RtbVerifyDeps, type RtbVerifyEnd, type VerifiedRtb } from './rtbRestorePlan'
 
 /**
@@ -39,7 +40,8 @@ import { realVerifyDeps, verifyAndConfirm, type PickedRtb, type RtbVerifyDeps, t
  *   caller that may open a profile on this page, and a write lock kept closed would make every save of that page wait forever.
  * - Nothing is written to the profile before every question is answered. The busy re-check is the gate (`beforeFirstWrite`),
  *   the last check before the installer call; it never runs inside `build`, where a throw would leave the marker standing.
- *   The gate then clears the saved tool approvals (MC-3415), the workspace stdio approvals, the folder links and the script
+ *   The gate then disarms the reminders and scheduled runs, then clears the saved tool approvals (MC-3415), the workspace
+ *   stdio approvals, the folder links and the script
  *   approvals, in that order (a failed clear keeps its own text and the gate returns `false`, so nothing is installed and
  *   neither the plugin grants nor the staging ran), then the plugin grants, and stages `side.connection-keys` (add-only), so every staging record is durable
  *   before the profile commit can land; every other side section runs after the install landed, and the finish never applies a
@@ -75,6 +77,8 @@ export interface RtbBootDeps {
     copy(plan: RtbBootPlan, hold: RestoreHold): Promise<CopyEnd>
     reread(plan: RtbBootPlan): ReturnType<typeof rereadUnits>
     planRestore(input: RestorePlanInput): RestoreRequest
+    /** Disarms the reminders and scheduled runs and seals the arms, right after the busy gate and before every other clear; never rejects. */
+    clearSchedules(): Promise<ToolGrantsClear>
     /** Clears the saved tool approvals and seals them (MC-3415); never rejects. */
     clearToolGrants(): Promise<ToolGrantsClear>
     /** Clears the saved workspace stdio approvals and seals them, right after the grants clear; never rejects. */
@@ -149,6 +153,7 @@ function realBootDeps(box: CardBox): RtbBootDeps {
         copy: (plan, hold) => copyRtbEntries(plan, hold, box.card === null ? {} : bootCardWiring(box.card).copyDeps),
         reread: (plan) => rereadUnits(plan, liveBlockInflater),
         planRestore,
+        clearSchedules: disarmSchedulesForRestore,
         clearToolGrants: clearToolGrantsForRestore,
         clearStdioApprovals: clearWorkspaceStdioApprovalsForRestore,
         clearFolderConsent: clearFolderConsentForRestore,
@@ -222,6 +227,8 @@ export async function runRtbBootRestore(picked: PickedRtb, target: BootImportTar
     let gatePassed = false
     // The connection-keys staging result of the gate; null when that action is not a `restore`.
     let staged: SideRestoreResult | null = null
+    // The seal of the schedule arms clear.
+    let scheduleSeal: (() => void) | null = null
     // The seal of the tool-approvals clear, and the text of a clear that failed.
     let grantsSeal: (() => void) | null = null
     let grantsText: string | null = null
@@ -335,6 +342,13 @@ export async function runRtbBootRestore(picked: PickedRtb, target: BootImportTar
                 if (deps.refuseWhileBusy(own)) {
                     return false
                 }
+                const schedules = await deps.clearSchedules()
+                if (schedules.ok === false) {
+                    console.error(schedules.detail)
+                    grantsText = language.restoreSchedulesClearFailed(schedules.detail)
+                    return false
+                }
+                scheduleSeal = schedules.release
                 const toolGrants = await deps.clearToolGrants()
                 if (toolGrants.ok === false) {
                     console.error(toolGrants.detail)
@@ -461,6 +475,11 @@ export async function runRtbBootRestore(picked: PickedRtb, target: BootImportTar
         leaveCard()
         // The one release site: every end that returns, a throw included.
         if (!handedOff) {
+            try {
+                scheduleSeal?.()
+            } catch (error) {
+                console.error(error)
+            }
             try {
                 grantsSeal?.()
             } catch (error) {

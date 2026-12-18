@@ -3,9 +3,18 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 // The dispatch reaches the page store selection only through the legacy block owner it disables; the selection drags in
 // the app's boot chain, which a protocol test must not load.
+// A test that runs the real schedule disarm sets `pageStore.store` to the rig's boot store, as the boot passes the page's one
+// store to the dispatch; every other test leaves it unset and the selection fails.
+const pageStore = vi.hoisted(() => ({ store: null as unknown }))
 vi.mock(import('src/ts/storage/store/appStore'), () => ({
-    getAppStore: async () => { throw new Error('The page store is not selected in this test.') },
+    getAppStore: async () => {
+        if (pageStore.store === null) {
+            throw new Error('The page store is not selected in this test.')
+        }
+        return pageStore.store
+    },
     getAppStoreKind: async () => { throw new Error('The page store is not selected in this test.') },
+    AppStoreUnavailableError: class AppStoreUnavailableError extends Error { },
 }) as unknown as typeof import('src/ts/storage/store/appStore'))
 
 // The tree library behind a boot import repairs characters through app modules that need a browser; the protocol under test
@@ -48,6 +57,9 @@ import { Store2Session } from 'src/ts/storage/store2/session'
 import { backupDate, pickButtonKey, type BootScreenModel } from 'src/ts/storage/store2/ui/bootText'
 import { runRecovery, type RecoveryCalls, type RecoveryPort } from 'src/ts/storage/store2/ui/recoveryController'
 import type { Database } from 'src/ts/storage/database.svelte'
+import type { ToolGrantsClear } from 'src/ts/process/mcp/toolGrants'
+import { disarmSchedulesForRestore } from 'src/ts/process/utility/schedules/scheduleRestoreClear'
+import { resetScheduleStateForTests, scheduleStateSealed, SCHEDULE_STATE_KEY } from 'src/ts/process/utility/schedules/scheduleState'
 import { createClock, createPeerDouble, testEnv } from '../store2SaveKit'
 import { buildSmall, fakeLists } from './codecFixtures'
 import { flushConfirming } from './flushConfirmBackend'
@@ -194,6 +206,8 @@ interface Rig {
     /** The saved versions, newest first. */
     manifests: string[]
     counts: Record<keyof RecoveryCalls, number>
+    /** The disarm, install and release calls in the order they were made. */
+    sequence: string[]
     /** The commit-key read each pick was started over, in order. */
     pickBases: Store2Read[]
     results: { picks: PickResult[], installs: InstallResult[] }
@@ -274,7 +288,8 @@ async function rig(options: RigOptions = {}): Promise<Rig> {
     const request = requests[0]
     trace.log.length = 0
 
-    const counts: Rig['counts'] = { listCandidates: 0, pick: 0, install: 0, convert: 0, convertWithout: 0, seed: 0 }
+    const counts: Rig['counts'] = { listCandidates: 0, pick: 0, install: 0, disarmSchedules: 0, convert: 0, convertWithout: 0, seed: 0 }
+    const sequence: string[] = []
     const pickBases: Store2Read[] = []
     const results: Rig['results'] = { picks: [], installs: [] }
     // A controller that retries on its own would spin without a press; the bound turns that into a failure, not a hang.
@@ -293,8 +308,17 @@ async function rig(options: RigOptions = {}): Promise<Rig> {
             results.picks.push(result)
             return result
         },
+        disarmSchedules: async (...args) => {
+            count('disarmSchedules')
+            sequence.push('disarm')
+            if (options.calls?.disarmSchedules !== undefined) {
+                return await options.calls.disarmSchedules(...args)
+            }
+            return { ok: true, release: () => { sequence.push('release') } }
+        },
         install: async (...args) => {
             count('install')
+            sequence.push('install')
             const result = await (options.calls?.install ?? installPick)(...args)
             results.installs.push(result)
             return result
@@ -306,7 +330,7 @@ async function rig(options: RigOptions = {}): Promise<Rig> {
     const port = new FakePort()
     port.snapshotEnd = () => ({ log: trace.log.length, counts: { ...counts } })
     const rigged: Rig = {
-        memory, store, trace, port, request, planted, manifests, counts, pickBases, results,
+        memory, store, trace, port, request, planted, manifests, counts, sequence, pickBases, results,
         start: () => { void runRecovery(request, port, calls) },
         toOffers: () => until(() => expect(port.current?.title).toBe(text().recoveryTitle)),
         async pickToInstallScreen(index = 0) {
@@ -330,6 +354,7 @@ async function rig(options: RigOptions = {}): Promise<Rig> {
 
 beforeEach(() => {
     changeLanguage('en')
+    resetScheduleStateForTests()
     resetStore2SaveForTest()
     resetStore2BootForTest()
     resetPageStorageModeForTests()
@@ -339,6 +364,8 @@ afterEach(() => {
     resetStore2SaveForTest()
     resetStore2BootForTest()
     resetPageStorageModeForTests()
+    pageStore.store = null
+    resetScheduleStateForTests()
 })
 
 function terminalOf(t: Rig): BootScreenModel {
@@ -1489,5 +1516,185 @@ describe('the recovery screen restores the newest backup and imports a backup fi
         await missing.port.press('recoveryRestoreOffer')
         await until(() => expect(missing.port.current.title).toBe(text().recoveryRestoreTitle(backupDate(300))))
         expect(missing.port.current.paragraphs).toEqual([text().recoveryRestoreBody])
+    })
+})
+
+// ---- the install disarms the reminders and scheduled runs first (R-1a1) ----
+
+describe('the install of a saved version disarms the reminders and scheduled runs first', () => {
+    const installRetry: [string, InstallResult][] = [
+        ['failed', { status: 'failed', cause: new Store2BackendFailureError('Injected install failure.') }],
+        ['upload-failed', { status: 'upload-failed', cause: new Store2BackendFailureError('Injected upload failure.') }],
+    ]
+    const installRows: [string, InstallResult][] = [
+        ['abandoned', { status: 'abandoned', current: { bytes: null, token: { kind: 'bytes', bytes: null } } }],
+        ['unknown', { status: 'unknown', cause: new Store2UnknownOutcomeError('lost') }],
+    ]
+    const failed = async (): Promise<ToolGrantsClear> => ({ ok: false, detail: 'the state file is locked' })
+    const ARMED = JSON.stringify({ v: 1, arms: { a: { hv: 1, hash: 'h', at: 1 } }, ledger: { slot: 7 }, extra: { deep: [1, 2] } })
+    const armedBytes = () => new TextEncoder().encode(ARMED)
+    const stateOf = (t: Rig) => JSON.parse(new TextDecoder().decode(t.store.files.get(SCHEDULE_STATE_KEY))) as Record<string, unknown>
+    const stateWrites = (t: Rig) => t.store.writes.filter((key) => key === SCHEDULE_STATE_KEY)
+
+    async function toInstallGo(t: Rig): Promise<void> {
+        t.start()
+        await t.toOffers()
+        await t.pickToInstallScreen(0)
+        await t.port.press('recoveryInstallGo')
+    }
+
+    test('new behaviour (a): the disarm is called immediately before each install', async () => {
+        const t = await rig()
+        await toInstallGo(t)
+        await until(() => expect(t.port.reloads).toBe(1))
+        expect(t.sequence).toEqual(['disarm', 'install'])
+    })
+
+    test('new behaviour (b): a failed disarm installs nothing and shows the install-failed notice with the detail; Back returns to the offers', async () => {
+        const t = await rig({ calls: { disarmSchedules: failed } })
+        await toInstallGo(t)
+        await until(() => expect(t.port.current.paragraphs).toEqual([text().recoveryInstallFailed, text().recoveryStaysInRecovery]))
+        expect(t.port.current.details).toContain('the state file is locked')
+        expect(keysOf(t.port.current)).toEqual(['recoveryBack', 'recoveryRetry'])
+        await t.port.press('recoveryBack')
+        await t.toOffers()
+        await settle()
+        expect(t.counts.install).toBe(0)
+        expect(t.port.reloads).toBe(0)
+        expect(t.port.terminalModel).toBeNull()
+    })
+
+    test('new behaviour (c): Try again after a failed disarm disarms again, then installs', async () => {
+        let first = true
+        const t = await rig({
+            calls: {
+                disarmSchedules: async () => {
+                    if (first) {
+                        first = false
+                        return await failed()
+                    }
+                    return { ok: true, release: () => { } }
+                },
+            },
+        })
+        await toInstallGo(t)
+        await until(() => expect(t.port.current.paragraphs).toEqual([text().recoveryInstallFailed, text().recoveryStaysInRecovery]))
+        await t.port.press('recoveryRetry')
+        await until(() => expect(t.port.reloads).toBe(1))
+        expect(t.counts.disarmSchedules).toBe(2)
+        expect(t.counts.install).toBe(1)
+        expect(t.sequence).toEqual(['disarm', 'disarm', 'install'])
+    })
+
+    test.each(installRetry)('new behaviour (d): Try again after an install that %s disarms again before the second install', async (_name, failure) => {
+        let firstInstall = true
+        const t = await rig({
+            calls: {
+                install: async (...args) => {
+                    if (firstInstall) {
+                        firstInstall = false
+                        return failure
+                    }
+                    return installPick(...args)
+                },
+            },
+        })
+        await toInstallGo(t)
+        await until(() => expect(t.port.current.paragraphs).toEqual([text().recoveryInstallFailed, text().recoveryStaysInRecovery]))
+        await t.port.press('recoveryRetry')
+        await until(() => expect(t.port.reloads).toBe(1))
+        expect(t.counts.disarmSchedules).toBe(2)
+        expect(t.counts.install).toBe(2)
+        // Each release comes once, before the next disarm: a superseded release never lifts a newer seal.
+        expect(t.sequence).toEqual(['disarm', 'install', 'release', 'disarm', 'install'])
+    })
+
+    test('new behaviour (e): the seal is kept on installed', async () => {
+        const t = await rig()
+        await toInstallGo(t)
+        await until(() => expect(t.port.reloads).toBe(1))
+        await settle()
+        expect(t.sequence).not.toContain('release')
+    })
+
+    test.each(installRows)('new behaviour (e): the seal is kept on an install that ends %s', async (_name, result) => {
+        const t = await rig({ calls: { install: async () => result } })
+        await toInstallGo(t)
+        await until(() => expect(t.port.terminalModel).not.toBeNull())
+        await settle()
+        expect(t.sequence).toEqual(['disarm', 'install'])
+    })
+
+    test('new behaviour (e): the seal is kept when the install rejects', async () => {
+        const t = await rig({ calls: { install: async () => { throw new TypeError('install broke') } } })
+        await toInstallGo(t)
+        await endsAndStaysQuiet(t, [text().recoveryUnexpected])
+        expect(t.sequence).toEqual(['disarm', 'install'])
+    })
+
+    test('new behaviour (e): the seal is released once on an install whose tree went unusable', async () => {
+        const t = await rig({ calls: { install: async () => ({ status: 'invalid', problem: { kind: 'missing', keys: ['store2/u-x'] } }) } })
+        await toInstallGo(t)
+        await until(() => expect(t.port.current.title).toBe(text().recoveryProblemTitle))
+        expect(t.sequence).toEqual(['disarm', 'install', 'release'])
+    })
+
+    test.each(installRetry)('new behaviour (e): the seal is released once on an install that %s, and Back does not release again', async (_name, failure) => {
+        const t = await rig({ calls: { install: async () => failure } })
+        await toInstallGo(t)
+        await until(() => expect(t.port.current.paragraphs).toEqual([text().recoveryInstallFailed, text().recoveryStaysInRecovery]))
+        expect(t.sequence).toEqual(['disarm', 'install', 'release'])
+        await t.port.press('recoveryBack')
+        await t.toOffers()
+        expect(t.sequence).toEqual(['disarm', 'install', 'release'])
+    })
+
+    test('new behaviour (f): with the real disarm and no state file, nothing is written or created and the install proceeds', async () => {
+        const t = await rig({ calls: { disarmSchedules: disarmSchedulesForRestore } })
+        pageStore.store = t.store
+        await toInstallGo(t)
+        await until(() => expect(t.port.reloads).toBe(1))
+        expect(stateWrites(t)).toEqual([])
+        expect(t.store.files.has(SCHEDULE_STATE_KEY)).toBe(false)
+        expect(scheduleStateSealed()).toBe(true)
+    })
+
+    test('new behaviour (f): with the real disarm and a state file, the arms are emptied, the other members kept and the seal stays after the install', async () => {
+        const t = await rig({ calls: { disarmSchedules: disarmSchedulesForRestore } })
+        pageStore.store = t.store
+        t.store.files.set(SCHEDULE_STATE_KEY, armedBytes())
+        await toInstallGo(t)
+        await until(() => expect(t.port.reloads).toBe(1))
+        expect(stateOf(t)).toEqual({ v: 1, arms: {}, ledger: { slot: 7 }, extra: { deep: [1, 2] } })
+        expect(scheduleStateSealed()).toBe(true)
+    })
+
+    test('new behaviour (f): with the real disarm and a store whose write fails, nothing is installed and the seal is released', async () => {
+        const t = await rig({ calls: { disarmSchedules: disarmSchedulesForRestore } })
+        pageStore.store = t.store
+        t.store.files.set(SCHEDULE_STATE_KEY, armedBytes())
+        t.store.failWrite = (key) => key === SCHEDULE_STATE_KEY ? new Error('disk full') : null
+        await toInstallGo(t)
+        await until(() => expect(t.port.current.paragraphs).toEqual([text().recoveryInstallFailed, text().recoveryStaysInRecovery]))
+        expect(t.port.current.details).toContain('disk full')
+        expect(t.counts.install).toBe(0)
+        expect(scheduleStateSealed()).toBe(false)
+        expect(new TextDecoder().decode(t.store.files.get(SCHEDULE_STATE_KEY))).toBe(ARMED)
+    })
+
+    test('lower bound: Cancel at the install confirmation disarms nothing and leaves an armed file byte-identical and unsealed', async () => {
+        const t = await rig({ calls: { disarmSchedules: disarmSchedulesForRestore } })
+        pageStore.store = t.store
+        t.store.files.set(SCHEDULE_STATE_KEY, armedBytes())
+        t.start()
+        await t.toOffers()
+        await t.pickToInstallScreen(0)
+        await t.port.press('recoveryCancel')
+        await t.toOffers()
+        await settle()
+        expect(t.counts.disarmSchedules).toBe(0)
+        expect(stateWrites(t)).toEqual([])
+        expect(new TextDecoder().decode(t.store.files.get(SCHEDULE_STATE_KEY))).toBe(ARMED)
+        expect(scheduleStateSealed()).toBe(false)
     })
 })

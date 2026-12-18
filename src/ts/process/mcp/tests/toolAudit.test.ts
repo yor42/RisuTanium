@@ -16,11 +16,12 @@ vi.mock('src/ts/storage/store/appStore', () => ({ getAppStore: async () => h.sto
 vi.mock('src/ts/alertPrompts', () => ({ queueNotice: (text: string) => { h.notices.push(text) } }))
 
 import {
-    AUDIT_ENTRY_KEYS, AUDIT_ENTRY_MAX_BYTES, AUDIT_MAX_AGE_MS, AUDIT_MAX_ENTRIES, TOOL_AUDIT_KEY, appendAudit, auditClearAllowed, auditServer,
+    AUDIT_ENTRY_KEYS, AUDIT_ENTRY_MAX_BYTES, AUDIT_GRANT_KEYS, AUDIT_MAX_AGE_MS, AUDIT_MAX_ENTRIES, TOOL_AUDIT_KEY, appendAudit, auditClearAllowed, auditServer,
     auditSpawnDecision, auditWritable, buildAuditEntry, clearAudit, flushAudit, listAudit, mergeAuditEntries, resetToolAuditForTests,
     type AuditEntry,
 } from '../toolAudit'
 import { newToolLoop } from '../../request/toolLoop'
+import { FOLDER_RIGHTS } from '../folder/folderRights'
 
 const WS = 'internal:workspace'
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes)
@@ -337,11 +338,11 @@ describe('H2a: the hook key of an entry', () => {
         const toolLoop = newToolLoop(null)
         toolLoop.workspace = { id: 'ws1' }
         const hooked = buildAuditEntry({ dec: 'refused', src: null, why: 'hook', cap: 'workspace-write', tool: 'write_file', url: WS, toolLoop, ws: 'ws1', hook: HOOK }, WS)
-        expect(Object.keys(hooked)).toEqual([...AUDIT_ENTRY_KEYS])
+        expect(Object.keys(hooked)).toEqual(AUDIT_ENTRY_KEYS.filter((key) => !AUDIT_GRANT_KEYS.includes(key)))
         expect(hooked.hook).toBe(HOOK)
         expect(hooked.ws).toBe('ws1')
         const plain = buildAuditEntry({ dec: 'refused', src: null, why: 'deny-list', cap: 'workspace-write', tool: 'write_file', url: WS, toolLoop }, WS)
-        expect(Object.keys(plain)).toEqual(AUDIT_ENTRY_KEYS.filter((key) => key !== 'hook'))
+        expect(Object.keys(plain)).toEqual(AUDIT_ENTRY_KEYS.filter((key) => key !== 'hook' && !AUDIT_GRANT_KEYS.includes(key)))
         expect('hook' in plain).toBe(false)
         expect(buildAuditEntry({ dec: 'refused', src: null, why: 'hook', tool: 'x', url: WS, hook: 5 as unknown as string }, WS)).not.toHaveProperty('hook')
     })
@@ -379,5 +380,104 @@ describe('H2b S15 (G): an entry built without mode or conv keeps the run-state d
         toolLoop.conversation = { key: 'utility:c1', mode: 'utility' }
         expect(buildAuditEntry({ dec: 'once', src: 'dialog', tool: 'write_file', url: WS, toolLoop }, WS)).toMatchObject({ conv: 'utility:c1', mode: 'utility' })
         expect(buildAuditEntry({ dec: 'refused', src: null, why: 'hook', tool: 'write_file', url: WS, hook: 'before-tool-call:abcd1234' }, WS)).toMatchObject({ conv: null, mode: 'rp' })
+    })
+})
+
+describe('D1-3a: the folder grant fields of an entry', () => {
+    const GR = 'a1'.repeat(16)
+    const UUID = '123e4567-e89b-42d3-a456-426614174000'
+    const ASSISTANT = { kind: 'assistant', id: UUID } as const
+    const grantInput = (extra: Partial<Parameters<typeof buildAuditEntry>[0]> = {}) => ({
+        dec: 'grant', src: 'settings', tool: null, url: null,
+        folderGrant: { subject: ASSISTANT, grant: GR, rights: ['read', 'modify'], duration: 'session' },
+        ...extra,
+    }) as Parameters<typeof buildAuditEntry>[0]
+    const bytes = (entry: AuditEntry) => new TextEncoder().encode(JSON.stringify(entry)).length
+
+    test('A1 grant_audit_entries_carry_no_path_or_label', () => {
+        const toolLoop = newToolLoop(null)
+        toolLoop.folder = { workspaceId: 'ws1', canon: 'C:\\SECRETPATH\\root' }
+        toolLoop.grants = { run: 'r1', entries: [{ alias: 'ALIASCANARY', grant: GR, handle: 'HANDLECANARY', rights: ['read'], rootKey: 'ROOTKEYCANARY', sub: ASSISTANT, duration: 'session' }] }
+        const folderGrant = { subject: ASSISTANT, grant: GR, rights: ['read'], duration: 'session', canon: 'C:\\SECRETPATH', label: 'LABELCANARY', alias: 'ALIASCANARY', handle: 'HANDLECANARY' }
+        const entry = buildAuditEntry(grantInput({ toolLoop, folderGrant }), null)
+        const text = JSON.stringify(entry)
+        for (const canary of ['SECRETPATH', 'LABELCANARY', 'ALIASCANARY', 'HANDLECANARY', 'ROOTKEYCANARY']) {
+            expect(text, canary).not.toContain(canary)
+        }
+    })
+
+    test('A2 audit_entry_keys_whitelist', () => {
+        const entry = buildAuditEntry(grantInput(), null)
+        expect(Object.keys(entry)).toEqual(AUDIT_ENTRY_KEYS.filter((key) => key !== 'hook'))
+        const hooked = buildAuditEntry(grantInput({ hook: 'before-tool-call:abcd1234' }), null)
+        expect(Object.keys(hooked)).toEqual([...AUDIT_ENTRY_KEYS])
+        const plain = buildAuditEntry({ dec: 'once', src: 'dialog', tool: 'a', url: WS }, WS)
+        for (const key of AUDIT_GRANT_KEYS) {
+            expect(key in plain, key).toBe(false)
+        }
+        expect(entry).toMatchObject({ sub: 'a:' + UUID, gr: GR, rt: 'read,modify', dur: 'session', dec: 'grant' })
+    })
+
+    test('A3 grant_entry_ws_is_null_with_a_folder_on_the_loop_and_an_explicit_ws', () => {
+        const toolLoop = newToolLoop(null)
+        toolLoop.folder = { workspaceId: 'ws1', canon: 'C:\\x' }
+        expect(buildAuditEntry(grantInput({ toolLoop, url: 'internal:folder' }), null).ws).toBeNull()
+        expect(buildAuditEntry(grantInput({ ws: 'ws9' }), null).ws).toBeNull()
+        expect(buildAuditEntry({ dec: 'once', src: 'dialog', url: 'internal:folder', toolLoop }, null).ws).toBe('ws1')
+    })
+
+    test('A4 grant_entry_fits_512_and_keeps_its_grant_fields', () => {
+        const wide = 'c'.repeat(64)
+        const input = (id: string, hook?: string) => grantInput({
+            conv: wide, why: 'audit-unwritable', cap: 'instruction-write', dec: 'narrow',
+            folderGrant: { subject: { kind: 'assistant', id }, grant: GR, rights: [...FOLDER_RIGHTS], duration: 'remembered' },
+            ...(hook === undefined ? {} : { hook }),
+        })
+        const long = 'x'.repeat(64)
+        const HOOKN = 40
+        for (const hook of [undefined, 'é'.repeat(HOOKN)]) {
+            const entry = buildAuditEntry(input(long, hook), 'https://' + 'h'.repeat(120))
+            expect(bytes(entry), String(hook)).toBeLessThanOrEqual(AUDIT_ENTRY_MAX_BYTES)
+            expect(typeof entry.sub).toBe('string')
+            expect(entry.sub!.startsWith('a:')).toBe(true)
+            expect(Array.from(entry.sub!).length).toBeGreaterThanOrEqual(8)
+            expect(entry).toMatchObject({ gr: GR, rt: FOLDER_RIGHTS.join(','), dur: 'remembered' })
+        }
+        const clipped = buildAuditEntry(input(long, 'é'.repeat(HOOKN)), 'https://' + 'h'.repeat(120))
+        expect(Array.from(clipped.sub!).length).toBeLessThan(66)
+        const uuid = buildAuditEntry(input(UUID), null)
+        expect(uuid.sub).toBe('a:' + UUID)
+    })
+
+    test('A5 grant_fields_are_validated', () => {
+        const build = (folderGrant: NonNullable<Parameters<typeof buildAuditEntry>[0]['folderGrant']>) => buildAuditEntry(grantInput({ folderGrant }), null)
+        const ok = { subject: ASSISTANT, grant: GR, rights: ['read'], duration: 'once' }
+        for (const bad of ['G'.repeat(32), 'a'.repeat(33), 'a'.repeat(31), '../x', null]) {
+            expect(build({ ...ok, grant: bad }).gr, String(bad)).toBeNull()
+        }
+        expect(build({ ...ok, rights: ['delete', 'bogus', 'read', 'discover'] }).rt).toBe('discover,read,delete')
+        expect(build({ ...ok, rights: ['bogus'] }).rt).toBeNull()
+        expect(build({ ...ok, rights: [] }).rt).toBeNull()
+        expect(build({ ...ok, rights: null }).rt).toBeNull()
+        expect(build({ ...ok, duration: 'forever' }).dur).toBeNull()
+        expect(build({ ...ok, duration: null }).dur).toBeNull()
+        expect(build(ok).sub).toBe('a:' + UUID)
+        expect(build({ ...ok, subject: { kind: 'utility-task', id: 'task_1-x' } }).sub).toBe('u:task_1-x')
+        for (const id of ['a/b', 'a:b', 'a b', 'x'.repeat(65), '']) {
+            expect(build({ ...ok, subject: { kind: 'assistant', id } }).sub, id).toBe('invalid')
+        }
+        expect(build({ ...ok, subject: { kind: 'other', id: 'x' } as unknown as typeof ASSISTANT }).sub).toBe('invalid')
+    })
+
+    test('A6 a_log_with_grant_entries_is_kept_and_listed (compatibility guard: passes before and after)', async () => {
+        const grant = buildAuditEntry(grantInput(), null)
+        const plain = buildAuditEntry({ dec: 'once', src: 'dialog', tool: 'a', url: WS }, WS)
+        store.files.set(TOOL_AUDIT_KEY, new TextEncoder().encode(JSON.stringify({ v: 1, entries: [grant] })))
+        expect(mergeAuditEntries([JSON.parse(JSON.stringify(grant))], [plain], Date.now())[0]).toEqual(grant)
+        appendAudit({ dec: 'once', src: 'dialog', tool: 'b', url: WS })
+        await flushAudit()
+        expect(fileEntries().find((entry) => entry.dec === 'grant')).toEqual(grant)
+        expect((await listAudit()).find((entry) => entry.dec === 'grant')).toEqual(grant)
+        expect(JSON.parse(fileText())).toHaveProperty('v', 1)
     })
 })

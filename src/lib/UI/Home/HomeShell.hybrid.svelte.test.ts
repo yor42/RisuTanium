@@ -23,6 +23,7 @@ import { flushSync, mount, unmount } from 'svelte'
 import { get, writable } from 'svelte/store'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { language } from 'src/lang'
+import { closeManager, managerOpen, takeManagerRequest } from 'src/ts/manager/managerOpen'
 
 // The hero opens the chooser through selectFileByDom; the real module pulls in the parser, which these stores mocks do not cover.
 vi.mock('src/ts/util', () => ({ selectFileByDom: vi.fn(async () => null) }))
@@ -294,6 +295,7 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
+    closeManager()
     stopWatching?.()
     stopWatching = undefined
     OpenRealmStore.set(false)
@@ -487,6 +489,17 @@ describe('the Hybrid Home parts', () => {
         await tap(byTestId(root, 'hybrid-home-create-preset')!)
         expect(h.editor).toHaveBeenCalledTimes(1)
         expect(byTestId(root, 'hybrid-home-all')).toBeNull()
+    })
+
+    test('Manage presets opens the manager on the presets tab in Hybrid mode', async () => {
+        makeUtilityAvailable()
+        setDb({ lastHomeMode: 'hybrid' })
+        const root = mountShell()
+
+        await tap(byTestId(root, 'hybrid-home-manage')!)
+
+        expect(get(managerOpen)).toBe(true)
+        expect(takeManagerRequest()).toEqual({ tab: 'presets', mode: 'hybrid' })
     })
 
     // T18, class R.

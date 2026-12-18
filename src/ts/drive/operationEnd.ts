@@ -38,7 +38,7 @@ export type OperationName = 'export' | 'export-partial' | 'import' | 'boot-impor
 export type OperationOutcome = 'canceled' | 'nothing-replaced' | 'committed' | 'failed' | 'permitted-partial' | 'unknown'
 
 /** Why an operation ended as it did, where its library core distinguishes a cause. */
-export type OperationCause = Store2ImportRefusal | BlockedReason
+export type OperationCause = Store2ImportRefusal | BlockedReason | 'schedule-arms-unwritable'
 
 export interface OperationEnd<D, C extends string = OperationCause> {
     operation: OperationName

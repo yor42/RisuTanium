@@ -4,7 +4,7 @@
  * The Utility screen in Hybrid (#1271 S2). RR = regression reproducer (red on the pre-flip base by assertion), CG =
  * compatibility guard (passes before and after), NEW-API = needs an export the base lacks.
  *
- * REAL: the screen, the preset editor, the workspace picker, History, the conversation engine and the run registry, the
+ * REAL: the screen, the workspace picker, History, the conversation engine and the run registry, the
  * page-mode store. MOCKED: the model request, the desktop-transport probe (so a non-desktop page can be simulated), the
  * confirm dialog, `downloadFile`, `DBState` (a `$state` object, as the page holds it) and the model picker.
  */
@@ -44,6 +44,7 @@ import {
     getUtilityMode, newUtilityConversation, setUtilityMode, setUtilityWorkspace, utilityConversation, utilitySelection,
 } from 'src/ts/process/utility/utilityConversation.svelte'
 import { DBState } from 'src/ts/stores.svelte'
+import { closeManager, takeManagerRequest } from 'src/ts/manager/managerOpen'
 import ConversationHistory from '../ConversationHistory.svelte'
 import UtilityScreen, { utilityMarkdown } from '../UtilityScreen.svelte'
 
@@ -138,6 +139,7 @@ afterEach(async () => {
         target.remove()
     }
     utilityConversation.mode = 'utility'
+    closeManager()
     resetPageStorageModeForTests()
 })
 
@@ -305,7 +307,7 @@ describe('U7: the empty-preset state', () => {
         expect(maybe(root, 'task-preset-fields')).toBeNull()
     })
 
-    test('RR: tapping create opens the editor on exactly one new empty preset, selected', () => {
+    test('RR: tapping create opens the manager on a new preset; the screen shows no editor and adds nothing itself', () => {
         seed([])
         const root = open()
         expect(setUtilityMode('hybrid')).toBe(true)
@@ -314,32 +316,23 @@ describe('U7: the empty-preset state', () => {
         buttonWithText(root, language.utility.createPersonaPreset).click()
         flushSync()
 
-        const presets = DBState.db.taskPresets!
-        expect(presets).toHaveLength(1)
-        expect(presets[0]).toMatchObject({ name: '', instructions: '' })
-        expect('persona' in presets[0]).toBe(false)
-        expect(maybe(root, 'task-preset-fields')).not.toBeNull()
-        expect(root.querySelector<HTMLInputElement>('#task-preset-name')!.value).toBe('')
-        expect(root.querySelectorAll('#task-preset-persona')).toHaveLength(1)
+        expect(DBState.db.taskPresets).toHaveLength(0)
+        expect(maybe(root, 'task-preset-fields')).toBeNull()
+        expect(root.querySelector('#task-preset-name')).toBeNull()
+        expect(takeManagerRequest()).toEqual({ tab: 'presets', mode: 'hybrid', newPreset: true })
     })
 
-    test('RR: Create, Done, then Edit presets reopens the editor without adding a second preset', () => {
-        seed([])
+    test('RR: Manage presets opens the manager in the screen\'s mode and adds no preset', () => {
+        seed([PLAIN])
         const root = open()
         expect(setUtilityMode('hybrid')).toBe(true)
         flushSync()
 
-        buttonWithText(root, language.utility.createPersonaPreset).click()
-        flushSync()
-        expect(DBState.db.taskPresets).toHaveLength(1)
-
-        buttonWithText(root, language.utility.doneEditing).click()
-        flushSync()
-        buttonWithText(root, language.utility.editPresets).click()
+        buttonWithText(root, language.utility.manager.manage).click()
         flushSync()
 
-        expect(buttonWithText(root, language.utility.doneEditing)).toBeDefined()
         expect(DBState.db.taskPresets).toHaveLength(1)
+        expect(takeManagerRequest()).toEqual({ tab: 'presets', mode: 'hybrid' })
     })
 
     test('CG: Utility with no presets keeps the plain message and offers no create button', () => {

@@ -90,7 +90,7 @@ vi.mock(import('src/ts/util'), () => ({
     BufferToText: (buf: Uint8Array) => new TextDecoder().decode(buf),
 }) as unknown as typeof import('src/ts/util'))
 vi.mock(import('src/ts/gui/systemBars'), () => ({ syncSystemBars: vi.fn() }) as unknown as typeof import('src/ts/gui/systemBars'))
-vi.mock(import('src/ts/storage/pageStorageMode'), () => ({ getPageStorageMode: vi.fn(() => ({ kind: 'store2' })) }) as unknown as typeof import('src/ts/storage/pageStorageMode'))
+vi.mock(import('src/ts/storage/pageStorageMode'), async (importOriginal) => ({ ...(await importOriginal()), getPageStorageMode: vi.fn(() => ({ kind: 'store2' })) }) as unknown as typeof import('src/ts/storage/pageStorageMode'))
 vi.mock(import('src/ts/storage/store/appStore'), () => ({
     getAppStore: async () => ({ read: async () => ({ bytes: null, version: null }) }),
 }) as unknown as typeof import('src/ts/storage/store/appStore'))

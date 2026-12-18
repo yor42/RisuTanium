@@ -641,6 +641,7 @@ describe('the callers hand the planner the page\'s store', () => {
             listCandidates: listRecoveryCandidates,
             pick: pickCandidate,
             install: installPick,
+            disarmSchedules: async () => ({ ok: true, release: () => { } }),
             convert: convertLegacyProfile,
             convertWithout: convertLegacyWithout,
             seed: seedStore2Profile,

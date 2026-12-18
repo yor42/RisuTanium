@@ -428,6 +428,20 @@ describe('T5 (guard): no credential, connection, endpoint or omitted preset fiel
         expect(reads).not.toContain('characters')
     })
 
+    test('the schedule list is left out of the file, its decoded entries and the sealed plaintext, and is never read', async () => {
+        const { db } = seededDb()
+        const marker = 'schedule-list-marker-text'
+        Object.assign(db, { utilitySchedules: [{ v: 1, id: 's1', action: 'remind', target: { kind: 'self' }, trigger: { kind: 'at', at: 5 }, createdAt: 1, updatedAt: 1, text: marker }] })
+        const reads: string[] = []
+        for (const password of [undefined, PASSWORD]) {
+            const sent = await run(db, password, { reads })
+            const plain = password === undefined ? sent.bytes : referenceOpen(sent.bytes, password)
+            expect(textOf(await readRtbFile(plain))).not.toContain(marker)
+            expect(plain.toString('latin1')).not.toContain(marker)
+        }
+        expect(reads).not.toContain('utilitySchedules')
+    })
+
     test('the selected preset is carried without its omitted fields, other presets too', async () => {
         const { db } = seededDb()
         const sent = await run(db)

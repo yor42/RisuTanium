@@ -3,9 +3,10 @@
  * very arguments object it was given for, and every coded refusal of the native side is tagged as MC-9284 and Q2 say.
  */
 import { describe, expect, test } from 'vitest'
-import type { FolderCode } from '../folderBackend'
+import { FOLDER_CODES, type FolderCode } from '../folderBackend'
+import { newToolLoop, refusedToolContent, folderMissingToolContent, reportToolStep } from '../../../request/toolLoop'
 import {
-    FOLDER_WRITE_NAMES, folderArgsJson, folderCodeTag, folderWriteCodeContent, recordFolderApproval, takeFolderAuthority, type FolderBinding,
+    FOLDER_IO_WRITE_TEXT, FOLDER_NOT_ALLOWED_TEXT, FOLDER_WRITE_NAMES, folderArgsJson, folderCodeTag, folderWriteCodeContent, recordFolderApproval, takeFolderAuthority, type FolderBinding,
 } from '../folderApproval'
 
 const binding: FolderBinding = {
@@ -77,5 +78,69 @@ describe('the step tag of a coded refusal', () => {
             expect(text, code).not.toMatch(/C:|\/work|\\\\/)
             expect(text.length, code).toBeGreaterThan(20)
         }
+    })
+})
+
+const PRE_GRANT_TAGS: [FolderCode, unknown][] = [
+    ['link', { outcome: 'refused', reason: 'floor' }],
+    ['floor', { outcome: 'refused', reason: 'floor' }],
+    ['invalid', { outcome: 'refused', reason: 'floor' }],
+    ['root-missing', { outcome: 'refused', reason: 'folder-missing' }],
+    ['not-consented', { outcome: 'refused', reason: 'no-folder' }],
+    ['folder-unsupported', { outcome: 'refused', reason: 'no-folder' }],
+    ['changed', { outcome: 'refused' }],
+    ...(['app-data', 'drive-root', 'profile-root', 'floor-dir', 'unusable', 'not-exact', 'not-found', 'in-use', 'read-only', 'unsupported-fs', 'unverifiable', 'too-large', 'io'] as FolderCode[]).map((code): [FolderCode, unknown] => [code, { outcome: 'error' }]),
+]
+const GRANT_TOOL_CODES: FolderCode[] = ['bad-handle', 'grant-expired', 'no-right', 'once-used', 'identity-changed']
+const PICK_TIME_CODES: FolderCode[] = ['claim-gone', 'overlap', 'not-saved', 'run-limit', 'other-share', 'this-pc', 'wsl-folder', 'profile-share']
+const GRANT_ERA_CODES = FOLDER_CODES.slice(FOLDER_CODES.indexOf('bad-handle'))
+
+describe('the grant-era codes (D1-3a)', () => {
+    test('C1 new_grant_codes_map_to_refusals_not_errors', () => {
+        const expected: [FolderCode, unknown, unknown][] = [
+            ['bad-handle', { outcome: 'refused', reason: 'no-folder' }, refusedToolContent('folder_write')],
+            ['grant-expired', { outcome: 'refused', reason: 'no-folder' }, refusedToolContent('folder_write')],
+            ['no-right', { outcome: 'refused', reason: 'floor' }, [{ type: 'text', text: 'This folder access does not allow that; nothing was done.' }]],
+            ['once-used', { outcome: 'refused', reason: 'floor' }, [{ type: 'text', text: 'This folder access does not allow that; nothing was done.' }]],
+            ['identity-changed', { outcome: 'refused', reason: 'folder-missing' }, folderMissingToolContent('folder_write')],
+        ]
+        for (const [code, tag, content] of expected) {
+            expect(folderCodeTag(code), code).toEqual(tag)
+            expect(folderWriteCodeContent('folder_write', code), code).toEqual(content)
+        }
+        expect(FOLDER_NOT_ALLOWED_TEXT).toBe('This folder access does not allow that; nothing was done.')
+    })
+
+    test('C3 grant_code_refusals_do_not_cap_the_run', () => {
+        expect(GRANT_ERA_CODES).toHaveLength(13)
+        for (const code of GRANT_ERA_CODES) {
+            const state = newToolLoop(null)
+            state.maxConsecutiveErrors = 1
+            const tag = folderCodeTag(code)
+            reportToolStep(state, 'folder_read', {}, tag.outcome, tag.reason)
+            expect(state.capped, code).toBe(false)
+            expect(state.errorCapped, code).toBeUndefined()
+        }
+    })
+
+    test('C4 pick_time_codes_are_refusals_without_a_reason', () => {
+        for (const code of PICK_TIME_CODES) {
+            const tag = folderCodeTag(code)
+            expect(tag, code).toEqual({ outcome: 'refused' })
+            expect(tag.reason, code).toBeUndefined()
+            expect(folderWriteCodeContent('folder_write', code), code).toEqual([{ type: 'text', text: FOLDER_IO_WRITE_TEXT }])
+        }
+        for (const code of GRANT_ERA_CODES) {
+            expect(folderCodeTag(code).outcome, code).not.toBe('error')
+        }
+        expect([...GRANT_TOOL_CODES, ...PICK_TIME_CODES].sort()).toEqual([...GRANT_ERA_CODES].sort())
+    })
+
+    test('C5 pre_grant_codes_keep_their_tags (compatibility guard: passes before and after)', () => {
+        expect(PRE_GRANT_TAGS).toHaveLength(20)
+        for (const [code, tag] of PRE_GRANT_TAGS) {
+            expect(folderCodeTag(code), code).toEqual(tag)
+        }
+        expect(new Set([...PRE_GRANT_TAGS.map(([code]) => code), ...GRANT_ERA_CODES]).size).toBe(FOLDER_CODES.length)
     })
 })

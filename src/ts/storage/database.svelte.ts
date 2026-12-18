@@ -1016,6 +1016,12 @@ export interface Database{
      */
     utilityMemory?:UtilityMemoryContainer
     /**
+     * The shared schedule list (reminders and scheduled runs): an open-JSON array of entries, kept as stored (an entry this
+     * build cannot read, an inert entry and a non-array container included). Absent until the first write; a config-root field
+     * (not partitioned) that no `.bin` and no settings-only `.rtb` carries, and that the full `.rtb` does.
+     */
+    utilitySchedules?:unknown[]
+    /**
      * The library's import limits: per-key non-negative integers, an absent key is the default and 0 turns that limit off. Unknown
      * keys and unusable values are kept as stored; device storage policy, carried by the full `.rtb` and never by a `.bin`.
      */

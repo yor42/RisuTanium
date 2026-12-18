@@ -10,6 +10,17 @@ export type NativeCall = (command: string, args?: Record<string, unknown>) => Pr
 /** The unit event Rust sends when Quit needs the page's save finished first; Rust's `QUIT_REQUESTED_EVENT` spells the same name. */
 export const DESKTOP_QUIT_EVENT = 'desktop-quit-requested'
 
+/** The event Rust sends after revealing the window for a navigating tray item; the payload is the item id. */
+export const DESKTOP_TRAY_NAVIGATE_EVENT = 'desktop-tray-navigate'
+
+export interface TrayMenuSpec {
+    open: string
+    settings: string
+    home: string
+    quit: string
+    modes: { id: string, label: string }[]
+}
+
 export interface DesktopShellPrefs {
     closeToTray: boolean
     trayPresent: boolean
@@ -35,6 +46,11 @@ export async function setShellPrefs(closeToTray: boolean, call: NativeCall = def
     return prefsOf(await call('desktop_shell_set_prefs', { closeToTray }))
 }
 
+/** Hands Rust the localized tray labels and the Home modes on offer; Rust ignores it before the page is ready. */
+export async function setTrayMenu(spec: TrayMenuSpec, call: NativeCall = defaultCall): Promise<void> {
+    await call('desktop_shell_set_menu', { spec })
+}
+
 export async function confirmQuit(call: NativeCall = defaultCall): Promise<void> {
     await call('desktop_quit_confirm')
 }
@@ -53,6 +69,14 @@ export interface DesktopQuitDeps {
 export async function registerDesktopQuit(deps: DesktopQuitDeps): Promise<void> {
     await deps.listen(DESKTOP_QUIT_EVENT, () => deps.onQuitRequested())
     await deps.call('desktop_shell_page_ready')
+}
+
+/** Registers the tray navigation listener; the handler gets the event's payload. */
+export async function registerTrayNavigation(
+    onNavigate: (target: unknown) => void,
+    listenTo: (event: string, handler: (event: { payload: unknown }) => void) => Promise<unknown> = (event, handler) => listen(event, handler),
+): Promise<void> {
+    await listenTo(DESKTOP_TRAY_NAVIGATE_EVENT, (event) => onNavigate(event.payload))
 }
 
 /** The production bridge for `registerDesktopQuit`. */

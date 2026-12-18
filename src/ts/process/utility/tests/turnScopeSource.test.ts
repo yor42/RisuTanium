@@ -153,3 +153,32 @@ describe('A-T12: no second limit on a sub-task path', () => {
         expect(writes(/\b(?:toolLoop|loop|child|state)\s*\.\s*readOnly\s*=(?!=)/)).toEqual(['utility/turnScope.ts'])
     })
 })
+
+/**
+ * L2 (D1-3a): a loop's `grants` is assigned only by `applyTurnScope`. The scan covers every production source under `src`
+ * (tests excluded) with the receivers a loop travels under. `mcp/toolGrants.ts` is excluded by path: its `state.grants` is the
+ * workspace tool-grant map, not a loop field. The guard reads source text, so aliasing (bracket access, `Object.assign`)
+ * evades it, as it does for S0.
+ */
+describe('L2: only applyTurnScope assigns a loop\'s grants', () => {
+    const SRC_DIR = resolve(UTILITY_DIR, '..', '..', '..')
+
+    function sources(dir: string): string[] {
+        return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+            const path = resolve(dir, entry.name)
+            if (entry.isDirectory()) {
+                return entry.name === 'tests' || entry.name === 'node_modules' ? [] : sources(path)
+            }
+            return /\.(ts|svelte)$/.test(entry.name) && !/\.test\./.test(entry.name) ? [path] : []
+        })
+    }
+
+    test('the only production assignment of a loop receiver\'s grants is in utility/turnScope.ts', () => {
+        const found = sources(SRC_DIR)
+            .filter((path) => !/[\\/]mcp[\\/]toolGrants\.ts$/.test(path))
+            .filter((path) => /\b(?:toolLoop|loop|child|root|state)\??\.grants\s*(?:=(?![=>])|\?\?=|\|\|=|&&=)/.test(stripComments(readFileSync(path, 'utf8'))))
+            .map((path) => path.slice(SRC_DIR.length + 1).replaceAll('\\', '/'))
+
+        expect(found).toEqual(['ts/process/utility/turnScope.ts'])
+    })
+})

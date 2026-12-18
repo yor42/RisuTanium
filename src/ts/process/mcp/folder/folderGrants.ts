@@ -5,6 +5,7 @@ import { DBState } from '../../../stores.svelte'
 import { assistantDeleteStepsInOrder, registerAssistantDeleteStep } from '../../utility/assistants/assistantDeleteSteps'
 import { assistantAcceptsWork, findAssistant, readAssistants } from '../../utility/assistants/assistantModel'
 import { FOLDER_CODES, failure, type FolderCode, type FolderResult } from './folderBackend'
+import type { FolderRight } from './folderRights'
 
 /**
  * The page side of the folder grant commands (D1-2a). Desktop and store2 only: a page that is not one sends nothing and every
@@ -13,7 +14,9 @@ import { FOLDER_CODES, failure, type FolderCode, type FolderResult } from './fol
  *
  * Authority is minted only through `gatedCall`: it refuses while the grants are sealed by a restore, for an assistant that no
  * longer accepts work, and on a page whose `folder_page_reset` has not succeeded. A failed reset is retried by the next gated
- * call. Removals and the list are never gated, since refusing a removal would keep authority.
+ * call. Removals and the list are never gated, since refusing a removal would keep authority. Gated: pick, create, run open and
+ * undo run open. Not gated: narrow, single revoke, run close, revoke of a subject, revoke all and the list. `openUndoRun` is the
+ * only door to undo-mode handles.
  *
  * This module never changes the native allow set (no retain, forget or forget_all), and it must not import `folderConsent`,
  * which imports it. Log lines name the command and the code only, never a canon, a label or an id.
@@ -21,16 +24,23 @@ import { FOLDER_CODES, failure, type FolderCode, type FolderResult } from './fol
 
 export type GrantSubject = { kind: 'assistant' | 'utility-task', id: string }
 
+export type FolderGrantDuration = 'once' | 'session' | 'remembered'
+
 export type FolderGrantView = {
     id: string
     subject: GrantSubject
     label: string
     canon: string
     rights: string[]
-    duration: 'once' | 'session' | 'remembered'
+    duration: FolderGrantDuration
     state: string
     at: number
 }
+
+/** A folder chosen in the native dialog: the claim is redeemed once by `createFolderGrant`; canon and label are for the UI only. */
+export type FolderGrantPick =
+    | { cancelled: true, claim?: undefined }
+    | { cancelled: false, claim: string, canon: string, label: string }
 
 export type FolderGrantsStore = 'loaded' | 'missing' | 'unreadable' | 'not-held'
 
@@ -158,6 +168,47 @@ function parseRunOpened(raw: unknown): FolderResult<FolderRunOpened> {
     return { ok: true, run: reply.run, handles, refused }
 }
 
+function parsePick(raw: unknown): FolderResult<FolderGrantPick> {
+    const reply = asFields(raw)
+    if (reply === null) {
+        return IO
+    }
+    if (reply.cancelled === true) {
+        return { ok: true, cancelled: true }
+    }
+    if (typeof reply.claim !== 'string' || typeof reply.canon !== 'string' || typeof reply.label !== 'string') {
+        return IO
+    }
+    return { ok: true, cancelled: false, claim: reply.claim, canon: reply.canon, label: reply.label }
+}
+
+function parseCreated(raw: unknown): FolderResult<{ grant: FolderGrantView, kept: boolean, handle?: string }> {
+    const reply = asFields(raw)
+    const grant = reply === null ? null : parseGrant(reply.grant)
+    const handle = reply?.handle
+    if (reply === null || grant === null || typeof reply.kept !== 'boolean') {
+        return IO
+    }
+    if (typeof handle === 'string') {
+        return { ok: true, grant, kept: reply.kept, handle }
+    }
+    return handle === undefined ? { ok: true, grant, kept: reply.kept } : IO
+}
+
+function parseNarrowed(raw: unknown): FolderResult<{ grant: FolderGrantView, kept: boolean }> {
+    const reply = asFields(raw)
+    const grant = reply === null ? null : parseGrant(reply.grant)
+    if (reply === null || grant === null || typeof reply.kept !== 'boolean') {
+        return IO
+    }
+    return { ok: true, grant, kept: reply.kept }
+}
+
+function parseKept(raw: unknown): FolderResult<{ kept: boolean }> {
+    const reply = asFields(raw)
+    return reply === null || typeof reply.kept !== 'boolean' ? IO : { ok: true, kept: reply.kept }
+}
+
 // ---------------------------------------------------------------------------
 // Seal and page reset
 // ---------------------------------------------------------------------------
@@ -264,15 +315,76 @@ export function revokeAllFolderGrants(): Promise<FolderResult<Empty>> {
     return grantCall('folder_grants_revoke_all', undefined, parseEmpty)
 }
 
-/** Opens a run over the named grants; refused while sealed, for an assistant that accepts no work, and until the page reset succeeded. */
-export function openFolderRun(subject: GrantSubject, grants: string[], undo?: boolean): Promise<FolderResult<FolderRunOpened>> {
-    return gatedCall(subject, () => {
-        const args: Record<string, unknown> = { subject: { kind: subject.kind, id: subject.id }, grants }
-        if (undo !== undefined) {
-            args.undo = undo
+/**
+ * Opens a run over the named grants; refused while sealed, for an assistant that accepts no work, and until the page reset
+ * succeeded. The caller closes the run in `finally` whatever `refused` says: the native side creates the run even when every
+ * grant is refused. It never opens an undo run (see `openUndoRun`).
+ */
+export function openFolderRun(subject: GrantSubject, grants: string[]): Promise<FolderResult<FolderRunOpened>> {
+    return gatedCall(subject, () => grantCall('folder_run_open', { subject: { kind: subject.kind, id: subject.id }, grants }, parseRunOpened))
+}
+
+/**
+ * Opens an undo run over one grant: the only function that sends `undo` to `folder_run_open`, so the handles an undo run
+ * mints (which may restore what a grant's rights could not write) have one door. Only the undo UI module imports it. Gated
+ * and closed like `openFolderRun`.
+ */
+export function openUndoRun(subject: GrantSubject, grantId: string): Promise<FolderResult<FolderRunOpened>> {
+    return gatedCall(subject, () => grantCall('folder_run_open', { subject: { kind: subject.kind, id: subject.id }, grants: [grantId], undo: true }, parseRunOpened))
+}
+
+/** Asks the native side to choose a folder to grant; nothing is granted until `createFolderGrant` redeems the claim. */
+export function pickFolderGrant(subject: GrantSubject): Promise<FolderResult<FolderGrantPick>> {
+    return gatedCall(subject, () => grantCall('folder_grant_pick', undefined, parsePick))
+}
+
+export type CreateFolderGrantInput = {
+    claim: string
+    subject: GrantSubject
+    rights: readonly FolderRight[]
+    duration: FolderGrantDuration
+    /** The open run that gets a handle for the new grant; absent when the grant is only recorded. */
+    run?: string
+}
+
+/** Redeems a pick claim into a grant, and into a handle when `run` is given. */
+export function createFolderGrant(input: CreateFolderGrantInput): Promise<FolderResult<{ grant: FolderGrantView, kept: boolean, handle?: string }>> {
+    return gatedCall(input.subject, () => {
+        const args: Record<string, unknown> = {
+            claim: input.claim,
+            subject: { kind: input.subject.kind, id: input.subject.id },
+            rights: [...input.rights],
+            duration: input.duration,
         }
-        return grantCall('folder_run_open', args, parseRunOpened)
+        if (input.run !== undefined) {
+            args.run = input.run
+        }
+        return grantCall('folder_grant_create', args, parseCreated)
     })
+}
+
+/** Removes rights from a grant. Never gated: refusing a removal would keep authority. */
+export function narrowFolderGrant(grant: string, rights: readonly FolderRight[]): Promise<FolderResult<{ grant: FolderGrantView, kept: boolean }>> {
+    if (!grantsAvailable()) {
+        return Promise.resolve(UNSUPPORTED)
+    }
+    return grantCall('folder_grant_narrow', { grant, rights: [...rights] }, parseNarrowed)
+}
+
+/** Revokes one grant. Never gated. */
+export function revokeFolderGrant(grant: string): Promise<FolderResult<{ kept: boolean }>> {
+    if (!grantsAvailable()) {
+        return Promise.resolve(UNSUPPORTED)
+    }
+    return grantCall('folder_grant_revoke', { grant }, parseKept)
+}
+
+/** Closes a run and drops its handles. Never gated. */
+export function closeFolderRun(run: string): Promise<FolderResult<Empty>> {
+    if (!grantsAvailable()) {
+        return Promise.resolve(UNSUPPORTED)
+    }
+    return grantCall('folder_run_close', { run }, parseEmpty)
 }
 
 // ---------------------------------------------------------------------------

@@ -122,6 +122,8 @@ interface Page {
     restore: typeof import('src/ts/drive/storeRestore')
     internal: typeof import('src/ts/drive/internalBackup')
     errors: typeof import('src/ts/storage/store2/backend/errors')
+    /** The world's own schedule state module: its seal is the one this page's restore sets. */
+    schedules: typeof import('src/ts/process/utility/schedules/scheduleState')
     /** The fake Web Locks origin this page's tab lives in. */
     locks: FakeLockManagerCore
     /** The options the picker was opened with, one entry per opening. */
@@ -160,6 +162,7 @@ async function openPage(options: { webLocks?: boolean, loopCommitter?: (real: Co
         restore: await import('src/ts/drive/storeRestore'),
         internal: await import('src/ts/drive/internalBackup'),
         errors: await import('src/ts/storage/store2/backend/errors'),
+        schedules: await import('src/ts/process/utility/schedules/scheduleState'),
         locks,
         shown: [],
         waitScreens: [],
@@ -214,6 +217,32 @@ async function writeLockIsFree(page: Page): Promise<boolean> {
 }
 
 const alertErrorTexts = (page: Page): unknown[] => vi.mocked(page.alert.alertError).mock.calls.map((call) => call[0])
+
+const STATE_KEY = 'consent/schedule-state.json'
+const ARMED = JSON.stringify({ v: 1, arms: { a: { hv: 1, hash: 'h', at: 1 } }, ledger: { slot: 7 }, extra: { deep: [1, 2] } })
+
+/** Makes the page's committer record the state file and the schedule seal at the moment its first commit or restore is called. */
+function recordAtFirstCommit(page: Page): { state: unknown, sealed: boolean | null } {
+    const record: { state: unknown, sealed: boolean | null } = { state: undefined, sealed: null }
+    const watched = new Proxy(page.k.committer, {
+        get(target, name, receiver) {
+            const value: unknown = Reflect.get(target, name, receiver)
+            if (typeof value !== 'function' || !/^(commit|restore)/.test(String(name))) {
+                return value
+            }
+            return (...args: unknown[]) => {
+                if (record.sealed === null) {
+                    const bytes = page.w.store.peek(STATE_KEY)
+                    record.state = bytes === null ? null : JSON.parse(new TextDecoder().decode(bytes))
+                    record.sealed = page.schedules.scheduleStateSealed()
+                }
+                return (value as (...rest: unknown[]) => unknown).apply(target, args)
+            }
+        },
+    })
+    page.useCommitter(watched)
+    return record
+}
 
 describe('restore of a point on a store2 page', () => {
     // New behaviour, pinned by mutants: the restore keeps the write lock closed, so the page's own loop neither parks on the restore nor
@@ -1023,5 +1052,192 @@ describe('old numbered backups as rows of the picker', () => {
         expect(await currentKey(page)).toBe(before)
         end()
         expect(page.busy.isBusy()).toBe(false)
+    })
+
+    describe('the numbered row disarms the reminders and scheduled runs before its commit', () => {
+        const stateOps = (page: Page) => page.w.store.mutating().filter((op) => op.key === STATE_KEY)
+        const stateIn = (page: Page) => JSON.parse(new TextDecoder().decode(page.w.store.peek(STATE_KEY) as Uint8Array)) as unknown
+
+        test('new behaviour: the state file is emptied before the commit, the rest kept, and a landed row keeps the seal', async () => {
+            const page = await openPage()
+            page.w.store.plant(STATE_KEY, new TextEncoder().encode(ARMED))
+            page.w.store.plant(oldKey(OLD_TIME), await blockFileBytes(page, makeDb('old prompt', ['old-one'])))
+            pickLabelled(page, (options) => oldIndex(options))
+            const atCommit = recordAtFirstCommit(page)
+
+            const { reload } = await runRestore(page)
+
+            expect(reload).toHaveBeenCalledTimes(1)
+            expect(atCommit.state).toEqual({ v: 1, arms: {}, ledger: { slot: 7 }, extra: { deep: [1, 2] } })
+            expect(stateIn(page)).toEqual({ v: 1, arms: {}, ledger: { slot: 7 }, extra: { deep: [1, 2] } })
+            expect(page.schedules.scheduleStateSealed()).toBe(true)
+        })
+
+        test('dormancy: with no state file nothing is written or created', async () => {
+            const page = await openPage()
+            page.w.store.plant(oldKey(OLD_TIME), await blockFileBytes(page, makeDb('old prompt', ['old-one'])))
+            pickLabelled(page, (options) => oldIndex(options))
+
+            const { reload } = await runRestore(page)
+
+            expect(reload).toHaveBeenCalledTimes(1)
+            expect(stateOps(page)).toEqual([])
+            expect(page.w.store.peek(STATE_KEY)).toBeNull()
+        })
+
+        test('new behaviour: a failed disarm replaces nothing, shows the schedules message, keeps the file and frees the lock and the seal', async () => {
+            const page = await openPage()
+            const before = await currentKey(page)
+            page.w.store.plant(STATE_KEY, new TextEncoder().encode(ARMED))
+            page.w.store.plant(oldKey(OLD_TIME), await blockFileBytes(page, makeDb('old prompt', ['old-one'])))
+            pickLabelled(page, (options) => oldIndex(options))
+            page.w.store.gate = async (key) => { if (key === STATE_KEY) { throw new Error('disk full') } }
+
+            const { reload } = await runRestore(page)
+
+            expect(alertErrorTexts(page)).toContain(language.restoreSchedulesClearFailed('disk full'))
+            expect(reload).not.toHaveBeenCalled()
+            expect(await currentKey(page)).toBe(before)
+            expect(new TextDecoder().decode(page.w.store.peek(STATE_KEY) as Uint8Array)).toBe(ARMED)
+            expect(page.schedules.scheduleStateSealed()).toBe(false)
+            expect(await writeLockIsFree(page)).toBe(true)
+            expect(page.busy.isBusy()).toBe(false)
+        })
+
+        test('settlement: a refused commit releases the seal', async () => {
+            const page = await openPage()
+            page.w.store.plant(STATE_KEY, new TextEncoder().encode(ARMED))
+            page.w.store.plant(oldKey(OLD_TIME), await blockFileBytes(page, makeDb('old prompt', ['old-one'])))
+            pickLabelled(page, (options) => oldIndex(options))
+            const refusing = { ...page.k.committer, commitStreamed: undefined, commit: async () => ({ status: 'refused', reason: 'too-new' }) as unknown as WriteResult }
+            page.useCommitter(refusing as unknown as Committer)
+
+            const { reload } = await runRestore(page)
+
+            expect(reload).not.toHaveBeenCalled()
+            expect(stateOps(page)).toHaveLength(1)
+            expect(page.schedules.scheduleStateSealed()).toBe(false)
+        })
+
+        test('lower bound: a decline of the left-out question writes nothing to the state file and leaves it unsealed', async () => {
+            const page = await openPage()
+            page.w.store.plant(STATE_KEY, new TextEncoder().encode(ARMED))
+            page.w.store.plant(oldKey(OLD_TIME), breakDataChecksum(await blockFileBytes(page, makeDb('old', ['alpha', 'omega'])), 'omega'))
+            pickLabelled(page, (options) => oldIndex(options))
+            vi.mocked(page.alert.alertConfirm).mockImplementation(async () => false)
+
+            const { reload } = await runRestore(page)
+
+            expect(vi.mocked(page.alert.alertConfirm).mock.calls.map((call) => String(call[0]))[0]).toContain('omega')
+            expect(reload).not.toHaveBeenCalled()
+            expect(stateOps(page)).toEqual([])
+            expect(new TextDecoder().decode(page.w.store.peek(STATE_KEY) as Uint8Array)).toBe(ARMED)
+            expect(page.schedules.scheduleStateSealed()).toBe(false)
+        })
+    })
+})
+
+describe('a restore point disarms the reminders and scheduled runs before its commit', () => {
+    const stateOps = (page: Page) => page.w.store.mutating().filter((op) => op.key === STATE_KEY)
+
+    test('new behaviour: the state file is emptied before the restore, the rest kept, and a landed restore keeps the seal', async () => {
+        const page = await openPage()
+        await commitEdit(page, 'second')
+        page.w.store.plant(STATE_KEY, new TextEncoder().encode(ARMED))
+        const atCommit = recordAtFirstCommit(page)
+
+        const { reload } = await runRestore(page)
+
+        expect(reload).toHaveBeenCalledTimes(1)
+        expect(atCommit.state).toEqual({ v: 1, arms: {}, ledger: { slot: 7 }, extra: { deep: [1, 2] } })
+        expect(page.schedules.scheduleStateSealed()).toBe(true)
+    })
+
+    test('dormancy: with no state file nothing is written or created', async () => {
+        const page = await openPage()
+        await commitEdit(page, 'second')
+
+        const { reload } = await runRestore(page)
+
+        expect(reload).toHaveBeenCalledTimes(1)
+        expect(stateOps(page)).toEqual([])
+        expect(page.w.store.peek(STATE_KEY)).toBeNull()
+    })
+
+    test('new behaviour: a failed disarm restores nothing, shows the schedules message and frees the lock and the seal', async () => {
+        const page = await openPage()
+        await commitEdit(page, 'second')
+        const before = await currentKey(page)
+        page.w.store.plant(STATE_KEY, new TextEncoder().encode(ARMED))
+        page.w.store.gate = async (key) => { if (key === STATE_KEY) { throw new Error('disk full') } }
+
+        const { reload } = await runRestore(page)
+
+        expect(alertErrorTexts(page)).toContain(language.restoreSchedulesClearFailed('disk full'))
+        expect(reload).not.toHaveBeenCalled()
+        expect(await currentKey(page)).toBe(before)
+        expect(new TextDecoder().decode(page.w.store.peek(STATE_KEY) as Uint8Array)).toBe(ARMED)
+        expect(page.schedules.scheduleStateSealed()).toBe(false)
+        expect(await writeLockIsFree(page)).toBe(true)
+        expect(page.busy.isBusy()).toBe(false)
+    })
+
+    test.each([
+        ['unknown', true],
+        ['failed', false],
+    ] as const)('settlement: a restore that ends %s leaves the seal %s', async (status, sealed) => {
+        const page = await openPage()
+        await commitEdit(page, 'second')
+        page.w.store.plant(STATE_KEY, new TextEncoder().encode(ARMED))
+        const result: WriteResult = status === 'unknown'
+            ? { status: 'unknown', cause: new page.errors.Store2UnknownOutcomeError('lost') }
+            : { status: 'failed', cause: new page.errors.Store2BackendFailureError('write failed') } as unknown as WriteResult
+        page.useCommitter({ ...page.k.committer, restore: async () => result })
+
+        await runRestore(page)
+
+        expect(page.schedules.scheduleStateSealed()).toBe(sealed)
+    })
+
+    test('lower bound: the unsaved-edits refusal writes nothing to the state file and leaves it unsealed', async () => {
+        const page = await openPage()
+        await peerCommit(page.k, (db) => { db.mainPrompt = 'peer' })
+        page.db.mainPrompt = 'mine'
+        page.flush()
+        await until(() => page.loop.isSaveLoopParked(), 'the loop to park on the peer commit')
+        page.w.store.plant(STATE_KEY, new TextEncoder().encode(ARMED))
+        vi.mocked(page.alert.alertConfirm).mockImplementation(async () => false)
+
+        const { reload } = await runRestore(page)
+
+        expect(page.alert.alertConfirm).toHaveBeenCalledTimes(1)
+        expect(reload).not.toHaveBeenCalled()
+        expect(stateOps(page)).toEqual([])
+        expect(new TextDecoder().decode(page.w.store.peek(STATE_KEY) as Uint8Array)).toBe(ARMED)
+        expect(page.schedules.scheduleStateSealed()).toBe(false)
+    })
+
+    test('lower bound: work that starts while the unsaved-edits question is open refuses at the busy check, with the state file untouched and unsealed', async () => {
+        const page = await openPage()
+        await peerCommit(page.k, (db) => { db.mainPrompt = 'peer' })
+        page.db.mainPrompt = 'mine'
+        page.flush()
+        await until(() => page.loop.isSaveLoopParked(), 'the loop to park on the peer commit')
+        page.w.store.plant(STATE_KEY, new TextEncoder().encode(ARMED))
+        let end = () => { }
+        vi.mocked(page.alert.alertConfirm).mockImplementation(async () => {
+            const handle = page.busy.beginBusy('import')
+            end = () => handle.end()
+            return true
+        })
+
+        const { reload } = await runRestore(page)
+
+        expect(alertErrorTexts(page)).toContain(language.backupLoadWorkInProgress)
+        expect(reload).not.toHaveBeenCalled()
+        expect(stateOps(page)).toEqual([])
+        expect(new TextDecoder().decode(page.w.store.peek(STATE_KEY) as Uint8Array)).toBe(ARMED)
+        expect(page.schedules.scheduleStateSealed()).toBe(false)
+        end()
     })
 })

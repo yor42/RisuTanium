@@ -7,7 +7,7 @@ import { describe, expect, test, vi } from 'vitest'
 vi.mock('../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
 
 import { WORKSPACE_TOOLS } from '../../mcp/workspaceclient'
-import { advertisedToolKey, newToolLoop, type ToolLoopFolder } from '../../request/toolLoop'
+import { advertisedToolKey, newToolLoop, type ToolLoopFolder, type ToolLoopGrants } from '../../request/toolLoop'
 import { advertisedFor, type AdvertisedTool } from '../advertisedFor'
 import { applyTurnScope, buildTurnScope, streamingPolicy, type TurnScopeInput } from '../turnScope'
 
@@ -106,6 +106,32 @@ describe('E0: applyTurnScope', () => {
         applyTurnScope(loop, buildTurnScope({ mode: 'utility', workspace: { id: 'w1' } }))
 
         expect(loop.folder).toBe(SAME_FOLDER)
+    })
+})
+
+describe('D1-3a: the grants of a scope', () => {
+    const GRANTS: ToolLoopGrants = {
+        run: 'r1',
+        entries: [{ alias: 'docs', grant: 'g1', handle: 'h1', rights: ['read'], rootKey: 'rk', sub: { kind: 'assistant', id: 'a1' }, duration: 'session' }],
+    }
+
+    test('L1 apply_turn_scope_sets_grants_and_a_scope_without_leaves_them', () => {
+        const withGrants = buildTurnScope({ mode: 'utility', workspace: null, pure: true, grants: GRANTS })
+        const without = buildTurnScope({ mode: 'utility', workspace: null, pure: true })
+        const loop = newToolLoop(null)
+        const other = newToolLoop(null)
+        other.grants = GRANTS
+
+        expect(withGrants.grants).toBe(GRANTS)
+        expect(without.grants).toBeNull()
+        applyTurnScope(loop, withGrants)
+        applyTurnScope(other, without)
+
+        expect(loop.grants).toBe(GRANTS)
+        expect(other.grants).toBe(GRANTS)
+        const bare = newToolLoop(null)
+        applyTurnScope(bare, without)
+        expect('grants' in bare).toBe(false)
     })
 })
 

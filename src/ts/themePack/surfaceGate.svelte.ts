@@ -56,11 +56,13 @@ export function declareSurface(area: GatedArea): () => void {
  * Settings is open or Studio is closed, so the chat and studio masks are exclusive: exactly one of `studioOpen` and
  * `!studioOpen` holds, and a late release of a closing Studio can never turn its sheet on. Settings is hidden while it is
  * closed and while the own colours are on (`ownColours.on`): the own-colour Settings is never painted over by a pack sheet.
+ * The manager covers chat and Home like Studio does, and it declares no screen of its own yet, so while it is open
+ * no pack sheet is on under it.
  */
-export function screenMasked(area: GatedArea, open: { settingsOpen: boolean, studioOpen: boolean }): boolean {
+export function screenMasked(area: GatedArea, open: { settingsOpen: boolean, studioOpen: boolean, managerOpen?: boolean }): boolean {
     if (area === 'settings') return !open.settingsOpen || ownColours.on
     if (area === 'studio') return open.settingsOpen || !open.studioOpen
-    return open.settingsOpen || open.studioOpen
+    return open.settingsOpen || open.studioOpen || open.managerOpen === true
 }
 
 /** The highest-precedence screen that is declared and not masked, or null (no gate installed, nothing declared, or all masked). At most one sheet is on. */

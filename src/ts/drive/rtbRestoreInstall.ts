@@ -19,6 +19,7 @@ import { clearWorkspaceStdioApprovalsForRestore, type WorkspaceStdioClear } from
 import { clearFolderConsentForRestore } from '../process/mcp/folder/folderConsent'
 import { clearScriptApprovalsForRestore } from '../process/mcp/scriptApprovals'
 import { auditRestore } from '../process/mcp/toolAudit'
+import { disarmSchedulesForRestore } from '../process/utility/schedules/scheduleRestoreClear'
 import type { RestorePlan } from './rtbRestorePlan'
 import type { Store2ImportRefusal } from './storeImport'
 
@@ -44,7 +45,10 @@ import type { Store2ImportRefusal } from './storeImport'
  *   only adds records, keyed by the file's envelopes, and never removes one. Every other side section, and the
  *   connection-keys `absent`/`newer` clear, runs after the commit landed; the finish never applies a connection-keys `restore`.
  * - The plugin grants are cleared after the guard, the plan and the staging, immediately before the commit, and not before.
- * - The saved tool approvals are cleared after the plan and before anything is staged or cleared. A clear that fails stops the
+ * - The armed reminders and scheduled runs are disarmed after the plan, before every other clear and the commit. A disarm
+ *   that fails stops the restore with nothing replaced and nothing else cleared. Its seal is released on every `stopped` end
+ *   and stays on after `landed` or `unconfirmed` until the page reloads.
+ * - The saved tool approvals are cleared after the plan and the disarm, and before anything is staged or cleared. A clear that fails stops the
  *   restore with nothing replaced, before the plugin grants and the commit. The workspace stdio approvals, then the folder
  *   links and then the script approvals are cleared right after, with the same stop. Each seal is released on every `stopped` end and stays on after
  *   `landed` or `unconfirmed` until the page reloads.
@@ -62,6 +66,7 @@ export type RtbInstallCause =
     | 'stdio-approvals-unwritable'
     | 'folder-consent-unwritable'
     | 'script-approvals-unwritable'
+    | 'schedule-arms-unwritable'
 
 export type RtbInstallEnd =
     /** The commit landed; the hold is still held and the finish stage releases it. `staged` is the connection-keys staging done before the commit, null when that action is not a `restore`. `stdioApprovalsKept` names the approvals file that could not be read and was left untouched. */
@@ -86,6 +91,8 @@ export interface RtbInstallDeps {
     /** The facts of a landed end, built after the commit returned. */
     facts(copied: RtbInstallFacts): RtbInstallFacts
     sideBackends: SideBackends
+    /** Disarms the reminders and scheduled runs and seals the arms, before every other clear; never rejects. */
+    clearSchedules(): Promise<ToolGrantsClear>
     /** Clears the saved tool approvals and seals them (MC-3415); never rejects. */
     clearToolGrants(): Promise<ToolGrantsClear>
     /** Clears the saved workspace stdio approvals and seals them, right after the grants clear; never rejects. */
@@ -106,6 +113,7 @@ function realInstallDeps(): Omit<RtbInstallDeps, 'copy'> {
         planRestore,
         facts: landedFactsOf,
         sideBackends: defaultSideBackends,
+        clearSchedules: disarmSchedulesForRestore,
         clearToolGrants: clearToolGrantsForRestore,
         clearStdioApprovals: clearWorkspaceStdioApprovalsForRestore,
         clearFolderConsent: clearFolderConsentForRestore,
@@ -218,6 +226,7 @@ export async function installRtbRestore(plan: RtbInstallPlan, hold: RestoreHold,
     let commitStarted = false
     let facts = emptyFacts()
     let staged: SideRestoreResult | null = null
+    let scheduleSeal: (() => void) | null = null
     let grantsSeal: (() => void) | null = null
     let stdioSeal: (() => void) | null = null
     let folderSeal: (() => void) | null = null
@@ -325,6 +334,15 @@ export async function installRtbRestore(plan: RtbInstallPlan, hold: RestoreHold,
             throw error
         }
 
+        // The armed reminders and scheduled runs are disarmed first: every question and check above is answered, and no other
+        // clear has run, so a failure leaves nothing of this restore behind but the copy.
+        const schedules = await deps.clearSchedules()
+        if (schedules.ok === false) {
+            console.error(schedules.detail)
+            return keptStop('nothing-replaced', 'schedule-arms-unwritable', language.restoreSchedulesClearFailed(schedules.detail))
+        }
+        scheduleSeal = schedules.release
+
         // The saved tool approvals go before anything is staged, so a failed clear leaves nothing of this restore behind but the copy.
         const grants = await deps.clearToolGrants()
         if (grants.ok === false) {
@@ -406,6 +424,7 @@ export async function installRtbRestore(plan: RtbInstallPlan, hold: RestoreHold,
         }
         try {
             if (end.kind === 'stopped') {
+                scheduleSeal?.()
                 grantsSeal?.()
                 stdioSeal?.()
                 folderSeal?.()

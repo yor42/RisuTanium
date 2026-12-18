@@ -6,6 +6,7 @@
     import { backCloseHandler, registerBackHandler } from 'src/ts/backHandlers'
     import { settingsOpen } from 'src/ts/stores.svelte'
     import { studioOpen } from 'src/ts/studio/studioOpen'
+    import { managerOpen } from 'src/ts/manager/managerOpen'
     import { isTopmostShell, makeInert, registerShell, returnFocus, trapTab, watchFocus } from 'src/lib/Nexus/pattern/patternFocus'
     import PluginDefinedIcon from 'src/lib/Others/PluginDefinedIcon.svelte'
     import { holdReturnedFocus } from './homeFocusHold'
@@ -46,10 +47,10 @@
         onclose()
     }
 
-    // A cover (Settings, Studio) owns the screen: the drawer goes without taking focus back, so
+    // A cover (Settings, Studio, the manager) owns the screen: the drawer goes without taking focus back, so
     // no modal layer is ever held under it.
     $effect(() => {
-        if ($settingsOpen || $studioOpen) {
+        if ($settingsOpen || $studioOpen || $managerOpen) {
             returnOnTeardown = false
             close()
         }
@@ -106,7 +107,7 @@
             // A blur to nothing shortly after the return (a late tap on empty space) puts focus back
             // on the menu button; a move to a real control, a cover or the window's end ends the hold.
             if (returnOnTeardown && returnFocus(opener) && holdAfterClose) {
-                holdReturnedFocus(opener, () => get(settingsOpen) || get(studioOpen))
+                holdReturnedFocus(opener, () => get(settingsOpen) || get(studioOpen) || get(managerOpen))
             }
         }
     })

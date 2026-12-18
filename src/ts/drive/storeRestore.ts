@@ -21,6 +21,7 @@ import {
     announceStore2Import, commitStore2Import, confirmDatabaseSize, confirmLeftOut, decodeNumberedBackup, UnsavedGuard,
     type Store2ImportEnd,
 } from './storeImport'
+import { disarmSchedulesForRestore } from '../process/utility/schedules/scheduleRestoreClear'
 import { emptyImportFacts, numberedBackupTarget, type ImportFacts, type OperationCause, type OperationEnd, type OperationName, type OperationOutcome } from './operationEnd'
 import { cardRestoreProgress, legacyRestoreProgress, restoreOldCardDef, restorePointCardDef, type RestoreProgress } from './restoreProgress'
 
@@ -30,6 +31,11 @@ import { cardRestoreProgress, legacyRestoreProgress, restoreOldCardDef, restoreP
  * and no unit is written. An old numbered backup is imported as a whole new profile through the shared import
  * (`storeImport.ts`), which writes the units of the imported tree. Either way the previous state stays reachable as a
  * restore point because the commit keeps what was `current` in `retained`.
+ *
+ * Both restores disarm the reminders and scheduled runs after the last question and before their commit (one step in
+ * `runExclusively`); a failed disarm ends the restore with nothing replaced. The saved tool approvals and the other device
+ * consent are not cleared here. The disarm's seal stays on where the restore landed or its outcome is unknown, and is
+ * released on every other end.
  *
  * Stub loads in flight are not refused by the busy guard. That is harmless
  * here: the restore ends in a reload, which rebuilds residency, stubs and the
@@ -280,6 +286,7 @@ async function runExclusively(busy: BusyHandle, progress: RestoreProgress, perfo
     }
 
     let releaseDbWriteLock: (() => void) | null = null
+    let scheduleSeal: (() => void) | null = null
     try {
         if (!run.releaseExclusiveHold) {
             releaseDbWriteLock = await dbWriteLock.acquire()
@@ -305,6 +312,16 @@ async function runExclusively(busy: BusyHandle, progress: RestoreProgress, perfo
             return cancelExit()
         }
 
+        // The last step before the commit: every question and check above is answered. A disarm that fails ends the restore
+        // here, with nothing replaced.
+        const schedules = await disarmSchedulesForRestore()
+        if (schedules.ok === false) {
+            console.error(schedules.detail)
+            alertError(language.restoreSchedulesClearFailed(schedules.detail))
+            return nothingReplaced('schedule-arms-unwritable')
+        }
+        scheduleSeal = schedules.release
+
         return await perform(run)
     } catch (error) {
         console.error(error)
@@ -329,6 +346,7 @@ async function runExclusively(busy: BusyHandle, progress: RestoreProgress, perfo
         // First, so no release await below leaves the card up after the run's outcome.
         progress.leave()
         if (!run.staysClosed) {
+            scheduleSeal?.()
             if (releaseDbWriteLock) {
                 releaseDbWriteLock()
             }

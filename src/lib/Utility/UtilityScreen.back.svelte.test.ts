@@ -62,6 +62,7 @@ import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage
 import { newUtilityConversation } from 'src/ts/process/utility/utilityConversation.svelte'
 import { DBState } from 'src/ts/stores.svelte'
 import { dispatchBack, resetBackHandlersForTests } from 'src/ts/backHandlers'
+import { closeManager } from 'src/ts/manager/managerOpen'
 import { utilityOpen } from './utilityGate'
 import UtilityScreen from './UtilityScreen.svelte'
 
@@ -97,6 +98,7 @@ afterEach(async () => {
     }
     resetBackHandlersForTests()
     resetPageStorageModeForTests()
+    closeManager()
     utilityOpen.set(false)
 })
 
@@ -107,15 +109,11 @@ describe('Back on the Utility screen', () => {
         expect(get(utilityOpen)).toBe(false)
     })
 
-    test('(R) Back closes the open preset editor first and leaves the screen on the next press', () => {
+    test('(R) Manage presets adds no Back layer to the screen: the first Back leaves it', () => {
         const root = open()
-        button(root, language.utility.editPresets).click()
+        button(root, language.utility.manager.manage).click()
         flushSync()
-        expect(button(root, language.utility.doneEditing)).toBeTruthy()
-        expect(dispatchBack()).toBe(true)
-        flushSync()
-        expect(get(utilityOpen)).toBe(true)
-        expect(button(root, language.utility.editPresets)).toBeTruthy()
+        expect(root.querySelector('[data-testid="task-preset-editor"]')).toBeNull()
         expect(dispatchBack()).toBe(true)
         expect(get(utilityOpen)).toBe(false)
     })

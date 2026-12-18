@@ -2,6 +2,8 @@ import type { ByteStore } from 'src/ts/storage/store/contract'
 import { StoreVersionConflictError } from 'src/ts/storage/store/errors'
 import type { ToolLoopState } from '../request/toolLoop'
 import { escapeBidiControls } from './bidiEscape'
+import type { GrantSubject } from './folder/folderGrants'
+import { FOLDER_RIGHTS } from './folder/folderRights'
 import { classifiedInternalUrls, isCapabilityClass } from './toolCapability'
 import { workspacePathTarget } from './toolPathArgs'
 import { isWorkspaceServerUrl, parseWorkspaceServerUrl } from './workspaceServerUrl'
@@ -30,7 +32,7 @@ const SERVER_MAX_POINTS = 128
 const WRITE_ATTEMPTS = 3
 const DEBOUNCE_MS = 1000
 
-export type AuditDecision = 'once' | 'always' | 'run' | 'server' | 'deny' | 'refused' | 'stopped' | 'covered' | 'expired' | 'revoked' | 'auto' | 'restore' | 'restore-stopped' | 'undone'
+export type AuditDecision = 'once' | 'always' | 'run' | 'server' | 'deny' | 'refused' | 'stopped' | 'covered' | 'expired' | 'revoked' | 'auto' | 'restore' | 'restore-stopped' | 'undone' | 'grant' | 'narrow'
 export type AuditSource = 'dialog' | 'grant' | 'run' | 'server' | 'restore' | 'settings' | 'slot' | 'undo'
 export type AuditWhy = 'no-server' | 'unadvertised' | 'no-workspace' | 'no-folder' | 'deny-list' | 'floor' | 'folder-missing' | 'audit-unwritable' | 'hook'
 export type AuditMode = 'utility' | 'hybrid' | 'rp'
@@ -52,6 +54,11 @@ export type AuditEntry = {
     why: AuditWhy | null
     tgt: string | null
     n: number | null
+    /** Written only on a folder grant entry: the subject as `a:<id>` or `u:<id>` (`invalid` for an id outside the id charset), the grant id, the rights and the duration. */
+    sub?: string | null
+    gr?: string | null
+    rt?: string | null
+    dur?: string | null
     /** Written only on hook decisions: the event and the rule id (or `locked`/`error`). */
     hook?: string
 }
@@ -72,13 +79,27 @@ export type AuditInput = {
     toolLoop?: ToolLoopState
     target?: { readonly kind: string, readonly id: string } | null
     hook?: string
+    /**
+     * Set only by a folder grant decision. Read by named field only: the subject (never a label or a path), the grant id, the
+     * rights and the duration. A grant entry has no workspace, so `ws` is always null on it.
+     */
+    folderGrant?: { subject: GrantSubject, grant: string | null, rights: readonly string[] | null, duration: string | null }
     /** Set only by a caller with no tool loop (the before-send refusal); every other caller leaves it unset and keeps the loop-derived value. */
     mode?: AuditMode
     /** Set only by a caller with no tool loop (the before-send refusal); every other caller leaves it unset and keeps the loop-derived value. */
     conv?: string | null
 }
 
-const FIELD_KEYS: readonly string[] = ['t', 'seq', 'launch', 'run', 'conv', 'mode', 'ws', 'cap', 'tool', 'srv', 'dec', 'src', 'why', 'tgt', 'n', 'hook']
+/** The keys only a folder grant entry carries, in entry order. */
+export const AUDIT_GRANT_KEYS: readonly string[] = ['sub', 'gr', 'rt', 'dur']
+
+const FIELD_KEYS: readonly string[] = ['t', 'seq', 'launch', 'run', 'conv', 'mode', 'ws', 'cap', 'tool', 'srv', 'dec', 'src', 'why', 'tgt', 'n', ...AUDIT_GRANT_KEYS, 'hook']
+
+const SUBJECT_ID = /^[0-9A-Za-z_-]{1,64}$/
+const GRANT_ID = /^[0-9a-f]{32}$/
+const GRANT_DURATIONS: readonly string[] = ['once', 'session', 'remembered']
+/** The fewest code points `sub` is clipped to when an entry is still over the size limit. */
+const SUBJECT_MIN_POINTS = 8
 
 function randomHex(bytes: number): string {
     const buffer = new Uint8Array(bytes)
@@ -232,12 +253,34 @@ function contentBytesOf(input: AuditInput): number | null {
     return null
 }
 
+/** `a:<id>` or `u:<id>`; `invalid` for an unknown kind or an id outside the id charset, so a path or label never reaches the log. */
+function subjectOf(subject: GrantSubject): string {
+    if (typeof subject.id !== 'string' || !SUBJECT_ID.test(subject.id)) {
+        return 'invalid'
+    }
+    switch (subject.kind) {
+        case 'assistant': return `a:${subject.id}`
+        case 'utility-task': return `u:${subject.id}`
+        default: return 'invalid'
+    }
+}
+
+/** The known rights in the native order, comma-joined; null when none is known. */
+function rightsOf(rights: readonly string[] | null): string | null {
+    if (!Array.isArray(rights)) {
+        return null
+    }
+    const known = FOLDER_RIGHTS.filter((right) => rights.includes(right))
+    return known.length === 0 ? null : known.join(',')
+}
+
 /** Everything of an entry except its server, from named fields only and synchronously, so the arguments are read before any await. */
 function buildSkeleton(input: AuditInput): Skeleton {
     const loop = input.toolLoop
     const url = input.url
+    const folderGrant = input.folderGrant
     const derivedWs = url === 'internal:folder' ? loop?.folder?.workspaceId : url === 'internal:workspace' ? loop?.workspace?.id : undefined
-    const ws = input.ws !== undefined ? input.ws : derivedWs ?? null
+    const ws = folderGrant !== undefined ? null : input.ws !== undefined ? input.ws : derivedWs ?? null
     return {
         t: Date.now(),
         seq: seqCounter++,
@@ -255,6 +298,12 @@ function buildSkeleton(input: AuditInput): Skeleton {
         why: input.why ?? null,
         tgt: targetOf(input),
         n: contentBytesOf(input),
+        ...(folderGrant !== undefined ? {
+            sub: subjectOf(folderGrant.subject),
+            gr: typeof folderGrant.grant === 'string' && GRANT_ID.test(folderGrant.grant) ? folderGrant.grant : null,
+            rt: rightsOf(folderGrant.rights),
+            dur: typeof folderGrant.duration === 'string' && GRANT_DURATIONS.includes(folderGrant.duration) ? folderGrant.duration : null,
+        } : {}),
         ...(typeof input.hook === 'string' ? { hook: cleanText(input.hook, ID_MAX_POINTS) } : {}),
     }
 }
@@ -265,7 +314,13 @@ function fitEntry(skeleton: Skeleton, srv: string | null): AuditEntry {
         ws: skeleton.ws, cap: skeleton.cap, tool: skeleton.tool, srv: srv === null ? null : clipEnd(srv, SERVER_MAX_POINTS),
         dec: skeleton.dec, src: skeleton.src, why: skeleton.why, tgt: skeleton.tgt, n: skeleton.n,
     }
-    // Set before the size loop so its bytes count toward the limit; last, so an entry without it keeps its exact keys.
+    // Set before the size loop so its bytes count toward the limit; before `hook`, so an entry without them keeps its exact keys.
+    if (skeleton.sub !== undefined) {
+        entry.sub = skeleton.sub
+        entry.gr = skeleton.gr ?? null
+        entry.rt = skeleton.rt ?? null
+        entry.dur = skeleton.dur ?? null
+    }
     if (skeleton.hook !== undefined) {
         entry.hook = skeleton.hook
     }
@@ -285,6 +340,14 @@ function fitEntry(skeleton: Skeleton, srv: string | null): AuditEntry {
             const next = Math.floor(points.length * 0.75)
             entry[field] = field === 'tgt' ? clipMiddle(value, next) : points.slice(0, next).join('')
         }
+    }
+    // The subject goes last and keeps its kind prefix: clipped, never dropped.
+    while (size() > AUDIT_ENTRY_MAX_BYTES && typeof entry.sub === 'string') {
+        const points = Array.from(entry.sub)
+        if (points.length <= SUBJECT_MIN_POINTS) {
+            break
+        }
+        entry.sub = points.slice(0, Math.max(SUBJECT_MIN_POINTS, Math.floor(points.length * 0.75))).join('')
     }
     return entry
 }

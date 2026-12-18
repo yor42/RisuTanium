@@ -8,6 +8,7 @@
     import { previewTargets, replyTargets, stopWorkIn } from 'src/ts/process/chatOrigin'
     import { DBState, settingsOpen } from 'src/ts/stores.svelte'
     import { studioOpen } from 'src/ts/studio/studioOpen'
+    import { managerOpen } from 'src/ts/manager/managerOpen'
     import PatternDialog from 'src/lib/Nexus/pattern/PatternDialog.svelte'
     import { makeInert, returnFocus } from 'src/lib/Nexus/pattern/patternFocus'
     import { buildTaskLabels } from 'src/lib/Nexus/pattern/taskToastPresenter'
@@ -76,7 +77,7 @@
         returnFocus(button ?? null)
     }
 
-    // A cover (Settings, Studio) owns the screen: the dialog closes without taking focus back. PatternDialog
+    // A cover (Settings, Studio, the manager) owns the screen: the dialog closes without taking focus back. PatternDialog
     // is given no trigger, so nothing in its teardown returns focus either.
     // The stores are subscribed only while the dialog is open, so a closed Home reads neither.
     $effect(() => {
@@ -84,7 +85,7 @@
         const closeOnCover = (covered: boolean) => {
             if (covered) open = false
         }
-        const unsubscribers = [settingsOpen.subscribe(closeOnCover), studioOpen.subscribe(closeOnCover)]
+        const unsubscribers = [settingsOpen.subscribe(closeOnCover), studioOpen.subscribe(closeOnCover), managerOpen.subscribe(closeOnCover)]
         return () => {
             for (const unsubscribe of unsubscribers) unsubscribe()
         }

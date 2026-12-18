@@ -18,6 +18,8 @@ import { flushSync, mount, unmount } from 'svelte'
 import { writable } from 'svelte/store'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { language } from 'src/lang'
+import { get } from 'svelte/store'
+import { closeManager, managerOpen, takeManagerRequest } from 'src/ts/manager/managerOpen'
 
 vi.mock('src/ts/util', () => ({ selectFileByDom: vi.fn(async () => null) }))
 import { UPSTREAM_AGREEMENT_KEY, resetUpstreamAgreementForTests } from 'src/ts/upstreamAgreement'
@@ -269,6 +271,7 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
+    closeManager()
     stopWatching?.()
     stopWatching = undefined
     for (const instance of instances.splice(0)) {
@@ -407,6 +410,18 @@ describe('the Utility Home parts', () => {
         expect(text(create)).toBe(language.homeUtilityCreateTaskPreset)
         click(create)
         expect(h.editor).toHaveBeenCalledTimes(1)
+    })
+
+    test('U8: Manage presets opens the manager on the presets tab in Utility mode', () => {
+        makeUtilityAvailable()
+        setDb({ lastHomeMode: 'utility' })
+        const root = mountShell()
+        settle()
+
+        click(byTestId(root, 'utility-home-manage')!)
+
+        expect(get(managerOpen)).toBe(true)
+        expect(takeManagerRequest()).toEqual({ tab: 'presets', mode: 'utility' })
     })
 })
 

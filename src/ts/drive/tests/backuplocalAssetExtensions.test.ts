@@ -330,6 +330,7 @@ import { resetStdioApprovalsForTests } from 'src/ts/process/mcp/stdioApproval'
 import { resetFolderConsentForTests } from 'src/ts/process/mcp/folder/folderConsent'
 import { resetFolderGrantsForTests } from 'src/ts/process/mcp/folder/folderGrants'
 import { resetScriptApprovalsForTests } from 'src/ts/process/mcp/scriptApprovals'
+import { resetScheduleStateForTests } from 'src/ts/process/utility/schedules/scheduleState'
 import { getInlayAsset, getInlayAssetBlob, setInlayAsset, type InlayAsset } from 'src/ts/process/files/inlays'
 import { inlayLimits } from 'src/ts/process/files/inlayStore'
 import { cacheInlayRender, cachedInlayRender } from 'src/ts/process/files/inlayRenderCache'
@@ -561,6 +562,7 @@ beforeEach(() => {
     resetFolderConsentForTests()
     resetFolderGrantsForTests()
     resetScriptApprovalsForTests()
+    resetScheduleStateForTests()
     forageKeysMock.mockClear()
     forageGetItemMock.mockClear()
     forageSetItemMock.mockClear()

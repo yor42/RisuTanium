@@ -1,6 +1,8 @@
 import { language } from 'src/lang'
 import { fillLang } from 'src/lang/fill'
 import type { RPCToolCallContent } from '../mcp/mcplib'
+import type { FolderGrantDuration, GrantSubject } from '../mcp/folder/folderGrants'
+import type { FolderRight } from '../mcp/folder/folderRights'
 import { escapeBidiControls } from '../mcp/bidiEscape'
 import { workspacePathTarget } from '../mcp/toolPathArgs'
 import type { RequestDataArgumentExtended, requestDataResponse } from './request'
@@ -56,6 +58,11 @@ export type ToolLoopState = {
      */
     folder?: ToolLoopFolder
     /**
+     * The assistant folder grants this run holds: the open run and one entry per granted folder. Set only through
+     * `applyTurnScope`, never taken from tool arguments or a workspace record; assigning it anywhere else is a defect.
+     */
+    grants?: ToolLoopGrants
+    /**
      * The Utility or Hybrid conversation this run belongs to. Set only by the run owner, never taken from tool arguments;
      * the key is supplied by the owner of the conversation. Absent, the chat grant of the run's origin applies as before.
      * Present but not the active conversation, no server grant is offered or honoured. The key is `<mode>:<conversation id>`;
@@ -108,6 +115,25 @@ export type ToolLoopFolder = {
     readonly workspaceId: string
     /** The consented canonical root of the folder. Held in memory only; never stored, audited or shown. */
     readonly canon: string
+}
+
+/** One folder a run holds a grant for. The handle is held in memory only; never stored, audited or shown. */
+export type ToolLoopGrantEntry = {
+    /** The name the model addresses the folder by. */
+    readonly alias: string
+    readonly grant: string
+    readonly handle: string
+    readonly rights: readonly FolderRight[]
+    /** The consented canonical root of the granted folder, for identity checks; held in memory only. */
+    readonly rootKey: string
+    readonly sub: GrantSubject
+    readonly duration: FolderGrantDuration
+}
+
+export type ToolLoopGrants = {
+    /** The native run that owns the handles; closed when the run ends. */
+    readonly run: string
+    readonly entries: readonly ToolLoopGrantEntry[]
 }
 
 /** Why the gate refused a call, as the step list can tell the user; the model is never told more than the matching refusal text. */
