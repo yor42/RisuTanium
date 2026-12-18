@@ -59,10 +59,10 @@ function conversation(id: string, title: unknown): SavedConversation {
 const instances: unknown[] = []
 let saved: SavedConversation[] = []
 
-async function mountCard(): Promise<HTMLElement> {
+async function mountCard(mode: 'utility' | 'hybrid' = 'utility'): Promise<HTMLElement> {
     const target = document.createElement('div')
     document.body.appendChild(target)
-    instances.push(mount(HomeRunCard, { target, props: { saved } }))
+    instances.push(mount(HomeRunCard, { target, props: { saved, mode } }))
     flushSync()
     // The card loads the engine lazily; let that load settle.
     await new Promise<void>((resolve) => setTimeout(resolve, 0))
@@ -156,7 +156,7 @@ describe('the run card', () => {
         expect(h.stop).toHaveBeenCalledTimes(1)
     })
 
-    test('RC6 NA: idle, or a Hybrid run, shows no card; the card goes when the run ends', async () => {
+    test('RC6 NA: idle, or a run of the other mode, shows no card; the card goes when the run ends', async () => {
         const idle = await mountCard()
         expect(byTestId(idle, 'utility-home-run-card')).toBeNull()
 
@@ -183,5 +183,42 @@ describe('the run card', () => {
             expect(part(root, name), name).not.toBeNull()
         }
         expect(part(root, 'home-run-status')!.getAttribute('role')).toBe('status')
+    })
+
+    test('RC8 NA: a Hybrid Home shows a live Hybrid run with the Hybrid test ids, and not a Utility run', async () => {
+        fake.runId = 'r1'
+        fake.steps = [{ name: 'read_file' }]
+        const root = await mountCard('hybrid')
+        expect(byTestId(root, 'hybrid-home-run-card')).toBeNull()
+
+        fake.mode = 'hybrid'
+        flushSync()
+        expect(byTestId(root, 'hybrid-home-run-card')).not.toBeNull()
+        expect(byTestId(root, 'utility-home-run-card')).toBeNull()
+        expect(text(part(root, 'home-run-title'))).toBe('My run')
+        expect(text(part(root, 'home-run-status'))).toBe(language.utility.live.working)
+        expect(part(root, 'home-run-meta')!.textContent).toBe('read_file')
+    })
+
+    test('RC9 NA: the Hybrid card Stop calls only the engine stop, its tap opens the screen, preparing has no Stop, and it goes when the run ends', async () => {
+        fake.mode = 'hybrid'
+        fake.runId = 'r1'
+        const root = await mountCard('hybrid')
+
+        byTestId(root, 'hybrid-home-run-stop')!.click()
+        expect(h.stop).toHaveBeenCalledTimes(1)
+        expect(h.openScreen).not.toHaveBeenCalled()
+        byTestId(root, 'hybrid-home-run-open')!.click()
+        expect(h.openScreen).toHaveBeenCalledTimes(1)
+
+        fake.runId = null
+        fake.preparing = true
+        flushSync()
+        expect(text(part(root, 'home-run-status'))).toBe(language.homeUtilityRunPreparing)
+        expect(part(root, 'home-run-stop')).toBeNull()
+
+        fake.preparing = false
+        flushSync()
+        expect(byTestId(root, 'hybrid-home-run-card')).toBeNull()
     })
 })

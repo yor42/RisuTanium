@@ -7,9 +7,11 @@
 
     interface Props {
         saved: readonly SavedConversation[]
+        /** The Home the card sits on: it shows only a run of the open conversation in this mode. */
+        mode: 'utility' | 'hybrid'
     }
 
-    let { saved }: Props = $props()
+    let { saved, mode }: Props = $props()
 
     const uid = $props.id()
     const titleId = `${uid}-home-run-title`
@@ -21,13 +23,13 @@
         engine = { utilityConversation: loaded.utilityConversation, stopUtility: loaded.stopUtility }
     }, () => {})
 
-    // Only the open Utility-mode conversation shows here; Compacting is checked before the run because a run id is set
+    // Only the open conversation in this Home's mode shows here; Compacting is checked before the run because a run id is set
     // while the conversation is summarized.
     const live = $derived(engine?.utilityConversation ?? null)
     const compacting = $derived(live?.compacting === true)
     const preparing = $derived(live?.preparing === true)
     const running = $derived(live !== null && live.runId !== null)
-    const visible = $derived(live !== null && live.mode === 'utility' && (running || preparing || compacting))
+    const visible = $derived(live !== null && live.mode === mode && (running || preparing || compacting))
     const status = $derived(compacting ? language.utility.compacting : preparing ? language.homeUtilityRunPreparing : language.utility.live.working)
     // Steps are stale while preparing or compacting, so the step name shows only for a run in its tool loop.
     const step = $derived(live !== null && running && !compacting ? live.steps.at(-1)?.name ?? '' : '')
@@ -41,8 +43,8 @@
 </script>
 
 {#if visible}
-    <section data-part="home-run-card" data-testid="utility-home-run-card" aria-labelledby={titleId} class="flex flex-wrap items-center gap-[var(--home-space-4)]">
-        <button type="button" data-testid="utility-home-run-open" class="{buttonClass} min-w-0 flex-1 flex-col items-start text-left" onclick={openUtilityScreen}>
+    <section data-part="home-run-card" data-testid="{mode}-home-run-card" aria-labelledby={titleId} class="flex flex-wrap items-center gap-[var(--home-space-4)]">
+        <button type="button" data-testid="{mode}-home-run-open" class="{buttonClass} min-w-0 flex-1 flex-col items-start text-left" onclick={openUtilityScreen}>
             <span id={titleId} data-part="home-run-title" class="font-bold [overflow-wrap:anywhere]">{title}</span>
             <span data-part="home-run-status" role="status" class="text-[length:var(--home-text-sm)] text-[color:var(--home-ink-2)]">{status}</span>
             {#if step !== ''}
@@ -50,7 +52,7 @@
             {/if}
         </button>
         {#if running}
-            <button type="button" data-part="home-run-stop" data-testid="utility-home-run-stop" aria-describedby={titleId} class={buttonClass} onclick={() => engine?.stopUtility()}>
+            <button type="button" data-part="home-run-stop" data-testid="{mode}-home-run-stop" aria-describedby={titleId} class={buttonClass} onclick={() => engine?.stopUtility()}>
                 {language.utility.stop}
             </button>
         {/if}
