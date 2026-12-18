@@ -42,6 +42,7 @@ import { WORKSPACE_TOOLS } from '../../mcp/workspaceclient'
 import { advertisedToolKey, refusedToolContent, type ToolLoopState } from '../../request/toolLoop'
 import { setWorkspaceFolderLabel } from '../workspace/workspaceConfig'
 import { newUtilityConversation, resolveRunFolder, sendUtility, setUtilityWorkspace, stopUtility, utilityConversation } from '../utilityConversation.svelte'
+import { expectScopedRequests } from './requestScopeCheck'
 
 type Sent = {
     formated: Array<{ role: string, content: string }>
@@ -103,6 +104,7 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
+    expectScopedRequests(h.request.mock.calls)
     fw.uninstall()
     utilityConversation.mode = 'utility'
     vi.restoreAllMocks()

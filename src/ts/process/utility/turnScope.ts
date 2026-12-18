@@ -1,0 +1,46 @@
+import type { ToolLoopFolder, ToolLoopState } from '../request/toolLoop'
+import { advertisedFor, type AdvertisedTool } from './advertisedFor'
+
+/**
+ * What a Utility or Hybrid request is built from: `advertisedFor`'s input (the caller decides `pure`), and an optional
+ * streaming rule that replaces `streamingPolicy`.
+ */
+export type TurnScopeInput = Parameters<typeof advertisedFor>[0] & {
+    streamingPolicy?: (tools: readonly AdvertisedTool[]) => boolean
+}
+
+/** The tools a request offers, the set the gate holds its calls to, the run's folder and whether the request streams. */
+export type TurnScope = {
+    readonly tools: AdvertisedTool[]
+    readonly advertised: ReadonlySet<string>
+    readonly folder: ToolLoopFolder | null
+    readonly useStreaming: boolean
+}
+
+/** The default streaming rule: a request streams only when it offers no tool. */
+export function streamingPolicy(tools: readonly AdvertisedTool[]): boolean {
+    return tools.length === 0
+}
+
+/**
+ * The scope of one Utility or Hybrid request. `tools` and `advertised` are exactly `advertisedFor`'s, so `advertised`
+ * holds the keys of `tools` and nothing else. `folder` is the caller's folder as given, whether or not it earned folder
+ * tools; `applyTurnScope` puts it on the loop.
+ */
+export function buildTurnScope(input: TurnScopeInput): TurnScope {
+    const { tools, advertised } = advertisedFor(input)
+    return { tools, advertised, folder: input.folder ?? null, useStreaming: (input.streamingPolicy ?? streamingPolicy)(tools) }
+}
+
+/**
+ * The only writer of a Utility or Hybrid loop's `advertised` set and folder (MC-9281). It is synchronous and the owner
+ * calls it in the same step as `buildTurnScope`, so no tool call sees the folder without the set that holds its tools,
+ * and no workspace text read later can change what the run may call. A null folder leaves the loop's folder as it was.
+ * Grants, when a turn takes them, are set here and nowhere else.
+ */
+export function applyTurnScope(toolLoop: ToolLoopState, scope: TurnScope): void {
+    toolLoop.advertised = scope.advertised
+    if (scope.folder !== null) {
+        toolLoop.folder = scope.folder
+    }
+}

@@ -35,6 +35,7 @@ import { advertisedToolKey, type ToolLoopState } from '../../request/toolLoop'
 import {
     newUtilityConversation, sendUtility, setUtilityWorkspace, utilityConversation,
 } from '../utilityConversation.svelte'
+import { expectScopedRequests } from './requestScopeCheck'
 
 type Sent = {
     tools: Array<{ name: string, mcpURL?: string }>
@@ -77,6 +78,7 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
+    expectScopedRequests(h.request.mock.calls)
     utilityConversation.mode = 'utility'
 })
 

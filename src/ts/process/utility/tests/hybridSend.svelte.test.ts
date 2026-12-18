@@ -54,6 +54,7 @@ import {
     newUtilityConversation, openUtilityConversation, sendUtility, setUtilityMode, setUtilityPrompts, setUtilityWorkspace, utilityConversation, utilitySelection,
     type DeleteOldestPrompt,
 } from '../utilityConversation.svelte'
+import { expectScopedRequests } from './requestScopeCheck'
 
 type Chat = { role: string, content: string }
 type Arg = {
@@ -139,6 +140,7 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
+    expectScopedRequests(h.request.mock.calls)
     resetModes()
     setUtilityPrompts(null)
     setConversationHooks(null)

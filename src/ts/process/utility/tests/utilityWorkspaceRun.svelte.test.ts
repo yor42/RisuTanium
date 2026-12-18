@@ -3,7 +3,7 @@
  * bound to the conversation's workspace with the advertised set, a non-streamed reply and the workspace instruction text;
  * instruction text never changes the tool set; a conversation without a workspace is the request it always was.
  */
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
     request: vi.fn(),
@@ -23,6 +23,7 @@ import { language } from 'src/lang'
 import {
     getUtilityInstructions, getUtilitySteps, getUtilityWorkspace, isUtilityWorkspaceLocked, newUtilityConversation, sendUtility, setUtilityWorkspace, utilityConversation,
 } from '../utilityConversation.svelte'
+import { expectScopedRequests } from './requestScopeCheck'
 
 type Sent = {
     formated: Array<{ role: string, content: string }>
@@ -55,6 +56,10 @@ beforeEach(async () => {
     seedDb({ 'AGENTS.md': 'Be brief.', 'skills/s/SKILL.md': '---\nname: s\ndescription: A skill.\n---\nBODY' })
     setPageStorageMode({ kind: 'store2' })
     await newUtilityConversation(async () => true)
+})
+
+afterEach(() => {
+    expectScopedRequests(h.request.mock.calls)
 })
 
 describe('a run with a workspace', () => {
