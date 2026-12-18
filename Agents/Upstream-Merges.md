@@ -750,7 +750,7 @@ Kimi is stored as 1001 (`MC-12260`). An upstream `.bin` that carries Kimi's 28 o
 
 | Upstream commit | Disposition | Reason / where |
 |---|---|---|
-| `f7c9b759a` Vite 8.4.2 (range `^8.3.5` to `^8.4.2`, rolldown 1.2.16 to 1.4.0 in the lock) | SKIPPED | The fork deliberately holds `vite` at `~8.3.5` (tilde; `package.json`, lock resolves 8.3.5), so upstream's caret range change does not apply. A bundler minor bump with a rolldown minor jump is a build-output change, not a fix: no security or feature driver, no source file touched. Revisit as a separate dependency ticket only if wanted (MC-13161). |
+| `f7c9b759a` Vite 8.4.2 (range `^8.3.5` to `^8.4.2`, rolldown 1.2.16 to 1.4.0 in the lock) | SKIPPED | The fork deliberately holds `vite` at `~8.3.7` (tilde; `package.json`, the lock resolves 8.3.7; MC-335 moved it to a tilde range), so upstream's caret range change does not apply. A bundler minor bump with a rolldown minor jump is a build-output change, not a fix: no security or feature driver, no source file touched. Revisit as a separate dependency ticket only if wanted (MC-13161). |
 
 ### Persistence
 
