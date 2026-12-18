@@ -15,6 +15,9 @@ const h = vi.hoisted(() => ({
     request: vi.fn(),
     toast: vi.fn(),
     store: null as ByteStore | null,
+    parked: false,
+    stopped: false,
+    approve: null as null | (() => void),
 }))
 
 vi.mock('src/ts/storage/store/appStore', () => ({ getAppStore: async () => h.store }))
@@ -22,7 +25,22 @@ vi.mock('src/ts/alertPrompts', () => ({ queueNotice: () => { } }))
 vi.mock('src/ts/platform', () => ({ isTauri: false, isNodeServer: false }))
 vi.mock('../../request/request', () => ({ requestChatDataMain: h.request }))
 vi.mock('../../../alert', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../alert')>()), alertToast: h.toast }))
-vi.mock('../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
+vi.mock('../../../stores.svelte', async () => {
+    const { writable } = await import('svelte/store')
+    return { DBState: { db: {} }, selIdState: { selId: -1 }, selectedCharID: writable(-1) }
+})
+vi.mock('../../../storage/store2/saveLoop', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../storage/store2/saveLoop')>()),
+    isSaveLoopParked: () => h.parked,
+    isSaveLoopStopped: () => h.stopped,
+}))
+vi.mock('../../mcp/toolApproval', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../mcp/toolApproval')>()),
+    askToolApproval: vi.fn(async () => {
+        h.approve?.()
+        return 'once' as const
+    }),
+}))
 vi.mock('../runServerTools', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../runServerTools')>()),
     listWorkspaceServerTools: async () => ({ tools: [], notices: [] }),
@@ -88,6 +106,9 @@ beforeEach(async () => {
     h.store = store
     h.request.mockReset()
     h.toast.mockReset()
+    h.parked = false
+    h.stopped = false
+    h.approve = null
     atRequest = []
     h.request.mockImplementation(async (request: Sent) => {
         atRequest.push({ folder: request.toolLoop?.folder, advertised: request.toolLoop?.advertised })
@@ -375,5 +396,28 @@ describe('F20 the canon stays out of steps, records and the request text', () =>
         const visible = JSON.stringify([sent().formated, sent().tools, utilityConversation.turns, utilityConversation.steps, DBState.db])
         expect(visible).not.toContain(CANARY)
         expect(visible).not.toContain('C:\\\\work')
+    })
+})
+
+describe('T7d a folder write approved after the page can no longer save', () => {
+    test('(R) the approved call reaches no folder command, its step is stopped and the turn fails with the cannot-save text', async () => {
+        await bindFolder('w1', CANON)
+        setUtilityWorkspace('w1')
+        h.approve = () => { h.parked = true }
+        fw.reply = (cmd) => cmd === 'folder_hash' ? new RejectWith('not-found') : cmd === 'folder_write' ? { flushed: true } : { ok: true }
+        let content: unknown = null
+        h.request.mockImplementation(async (request: Sent) => {
+            const { callMCPTool } = await import('../../mcp/mcp')
+            content = await callMCPTool('folder_write', { path: 'a.txt', text: 'x' }, { mcpURL: 'internal:folder', toolLoop: request.toolLoop })
+            return { type: 'success', result: 'done' }
+        })
+
+        await sendUtility('p1', 'go')
+
+        // The approval reads the file's hash first; the write command itself must never reach the wire.
+        expect(fw.names().filter((cmd) => !['folder_check_root', 'folder_hash'].includes(cmd))).toEqual([])
+        expect(content).toEqual([{ type: 'text', text: 'Stopped before folder_write ran.' }])
+        expect(utilityConversation.steps.map((step) => step.outcome)).toEqual(['stopped'])
+        expect(utilityConversation.turns.at(-1)).toMatchObject({ state: 'failed', error: 'This tab can no longer save, so the reply was stopped.' })
     })
 })

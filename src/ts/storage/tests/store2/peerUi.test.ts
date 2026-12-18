@@ -874,11 +874,24 @@ describe('decide: the Node wording says what Reload drops and what the automatic
         expect(title).toContain(language.loadBackupLocal)
         expect(title).toBe(`${base()} ${restore()}`)
         expect(text().peerNodeReloadDrops).toMatch(/Reload drops this tab's unsaved changes/)
-        expect(text().peerNodeReloadDrops).toMatch(/makes a \.bin backup of this tab, including those changes but without other images, assets and inlays/)
+        expect(text().peerNodeReloadDrops).toMatch(/makes a \.bin backup of this tab with those changes/)
         expect(text().peerRestoreFromBin).toMatch(/replaces all your saved data/)
         expect(labels).toEqual([text().peerReload, text().peerExportFirst])
     })
 
+    test('reproducer: both Node texts list what the backup lacks, including unsent text and any data the export lists first, and promise no unsaved change', () => {
+        for (const value of [text().peerNodeReloadDrops, text().peerAutoExportSaved]) {
+            expect(value).toMatch(/text you typed and did not send/)
+            expect(value).toMatch(/any data the export list(s|ed) first/)
+            expect(value).not.toMatch(/including (those|its)( unsaved)? changes but/)
+        }
+    })
+
+    test('compatibility guard: neither Node text names Utility, Hybrid or task presets', () => {
+        for (const value of [text().peerNodeReloadDrops, text().peerAutoExportSaved]) {
+            expect(value).not.toMatch(/Utility|Hybrid|task preset/i)
+        }
+    })
     /** A peer UI whose export ends as `exportThisTab` says, with the export button shown unless told otherwise. */
     const exporting = (exportThisTab: (manifestKey: string) => Promise<PeerExportResult>, exportAvailable = true) =>
         createPeerUi({ reload: vi.fn(), exportAvailable, exportThisTab })

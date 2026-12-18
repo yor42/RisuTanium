@@ -14,7 +14,7 @@ import localforage from "localforage";
 import { MCP_TOOL_CALLS_STORE } from "src/ts/drive/rtb/sideStoreConfig";
 import { registeredCustomPluginMCPs } from "./pluginmcp";
 import type { RunSubject } from "../chatOrigin";
-import { budgetGate, reportToolStep, stepResultTag, type ToolLoopState, type ToolStepOutcome, type ToolStepVia } from "../request/toolLoop";
+import { budgetGate, dispatchGateOf, reportToolStep, stepResultTag, type ToolLoopState, type ToolStepOutcome, type ToolStepVia } from "../request/toolLoop";
 import { withAfterToolContext } from "../utility/workspace/hookEngine";
 import { authorizeToolCall, type SlotApproval } from "./toolAuthorize";
 import { snapshotArgs } from "./approvalSlot";
@@ -425,6 +425,12 @@ export async function callMCPTool(methodName:string, args:any, ctx?:MCPCallConte
     // A call let through as slot-approved with no snapshot to hold it to cannot be checked, so it does not run.
     if(via === 'auto' && approval === undefined) {
         return await refuseSlotCall(methodName, args, approval, toolLoop, mcpURL);
+    }
+    // Asked after the budget and approval waits and before the dispatch, with nothing awaited in between: a run that can no
+    // longer keep its work dispatches nothing.
+    if(dispatchGateOf(toolLoop) === 'stop') {
+        reportToolStep(toolLoop, methodName, args, 'stopped', undefined, undefined, mcpURL);
+        return [{ type: 'text', text: stoppedBeforeText(methodName) }];
     }
     let result:RPCToolCallContent[];
     try {
