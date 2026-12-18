@@ -12,6 +12,11 @@
 # sign-release.ps1 keeps the full check, so a measurement build cannot pass it.
 # -MeasureFeature (needs -Measure, refused before building otherwise) appends --features measure, so the APK also carries the Rust
 # measure code. It changes nothing else: the signing refusal, the fresh-unsigned check and the --fault-only dist check all still run.
+# -MeasurePackage (needs -Measure and -MeasureFeature, refused before building otherwise) sets the Gradle property risuMeasurePackage=1
+# through ORG_GRADLE_PROJECT_risuMeasurePackage, so the APK is the side-by-side io.github.yor42.risutanium.measure variant with its
+# own label and no launcher shortcuts (#2111 E3 kit); Gradle itself refuses it with a release signing source. An
+# ORG_GRADLE_PROJECT_risuMeasurePackage in the environment or in -BuildEnv without -MeasurePackage is refused, so the variant is never
+# built by accident. result.json records measure_package=true.
 # Reads no signing material. A release build signs with src-tauri/gen/android/keystore.properties when that file exists
 # (existence is reported, the content is never read); sign-install.ps1 re-signs release output with the persistent test key.
 param(
@@ -21,6 +26,7 @@ param(
     [switch]$CleanBuild,
     [switch]$Measure,
     [switch]$MeasureFeature,
+    [switch]$MeasurePackage,
     [string]$Config,
     [string]$Target = 'aarch64',
     [hashtable]$BuildEnv = @{},
@@ -46,6 +52,12 @@ if (-not $releaseRefusal -and $Measure -and $Kind -ne 'release') {
     $releaseRefusal = 'refused: -Measure is only accepted with -Kind release'
 }
 if (-not $releaseRefusal -and $MeasureFeature -and -not $Measure) { $releaseRefusal = 'refused: -MeasureFeature is only accepted with -Measure' }
+if (-not $releaseRefusal -and $MeasurePackage -and -not ($Measure -and $MeasureFeature)) { $releaseRefusal = 'refused: -MeasurePackage is only accepted with -Measure and -MeasureFeature' }
+if (-not $releaseRefusal -and -not $MeasurePackage) {
+    $packageEnvName = 'ORG_GRADLE_PROJECT_risuMeasurePackage'
+    if ($BuildEnv.ContainsKey($packageEnvName)) { $releaseRefusal = 'refused: ' + $packageEnvName + ' in -BuildEnv needs -MeasurePackage' }
+    elseif (-not [string]::IsNullOrEmpty([Environment]::GetEnvironmentVariable($packageEnvName))) { $releaseRefusal = 'refused: ' + $packageEnvName + ' in the process environment needs -MeasurePackage' }
+}
 if (-not $releaseRefusal -and $Measure) { $releaseRefusal = Get-MeasureSigningRefusal $RepoRoot $BuildEnv }
 if ($releaseRefusal) { $missing = $releaseRefusal }
 elseif (-not (Test-Path -LiteralPath (Join-Path $jdk 'bin\java.exe'))) { $missing = 'JDK 21 not found at ' + $jdk }
@@ -97,6 +109,10 @@ try {
         $envMap['VITE_RISU_MEASURE'] = '1'
         Write-Output 'note: measurement build requested (VITE_RISU_MEASURE=1); the label is given only if the build passes'
     }
+    if ($MeasurePackage) {
+        $envMap['ORG_GRADLE_PROJECT_risuMeasurePackage'] = '1'
+        Write-Output 'note: measurement package requested (risuMeasurePackage=1); the APK is the side-by-side .measure variant'
+    }
 
     $pnpm = (Get-Command pnpm.cmd -CommandType Application | Select-Object -First 1).Source
     $argv = @('tauri', 'android', 'build')
@@ -146,6 +162,7 @@ if ($Kind -eq 'release' -and ($code -eq 0 -or $measureRefusal)) {
             $res = Get-Content -LiteralPath $resultPath -Raw | ConvertFrom-Json -AsHashtable
             $res['measure_build'] = $true
             if ($MeasureFeature) { $res['measure_feature'] = $true }
+            if ($MeasurePackage) { $res['measure_package'] = $true }
             $res['label'] = Get-MeasureBuildLabel
             Write-JsonAtomic $resultPath $res
         }

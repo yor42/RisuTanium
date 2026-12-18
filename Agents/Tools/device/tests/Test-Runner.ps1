@@ -342,6 +342,23 @@ try {
     $mrPort = [int](($mrAst.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'Port' }).DefaultValue.Value)
     Assert ($mrPort -ge 6000 -and $mrPort -le 6399 -and ($mrPort -lt 6270 -or $mrPort -gt 6399)) ('ports: mock-reverse default port ' + $mrPort + ' is inside lane A and clear of both phone ranges and the 6330-6399 script defaults')
 
+    # sign-install -SignOnly refusals: each is decided before any adb, toolchain or APK lookup, so none needs the built APK.
+    $soDir = Join-Path $work 'sign-only'
+    New-Item -ItemType Directory -Force -Path $soDir | Out-Null
+    function Invoke-SignOnlyRefusal([string]$RunName, [string[]]$Extra, [string]$Keystore = (Join-Path $soDir 'never-created\test-release.p12')) {
+        $text = (& pwsh -NoProfile -File (Join-Path $RunnerDir 'sign-install.ps1') -OutDir (Join-Path $soDir $RunName) -SignOnly -TestKeystore $Keystore -MaxSeconds 60 @Extra | Out-String)
+        return [pscustomobject]@{ Exit = $LASTEXITCODE; Text = $text; Dir = (Join-Path $soDir $RunName) }
+    }
+    $soSerial = Invoke-SignOnlyRefusal 'serial' @('-Kind', 'release', '-Serial', $note9Serial)
+    Assert ($soSerial.Exit -eq 1 -and $soSerial.Text -match 'verdict=fail' -and $soSerial.Text -match '-SignOnly takes no -Serial' -and -not (Test-Path -LiteralPath (Join-Path $soSerial.Dir 'adb'))) 'sign-install -SignOnly: a -Serial is refused and no adb directory is created'
+    $soDebug = Invoke-SignOnlyRefusal 'debug' @('-Kind', 'debug')
+    Assert ($soDebug.Exit -eq 1 -and $soDebug.Text -match 'verdict=fail' -and $soDebug.Text -match '-SignOnly is only accepted with -Kind release' -and -not (Test-Path -LiteralPath (Join-Path $soDebug.Dir 'adb'))) 'sign-install -SignOnly: -Kind debug is refused'
+    $soFakeProfile = Join-Path $soDir 'fakeprofile'
+    $soSavedProfile = $env:USERPROFILE
+    $env:USERPROFILE = $soFakeProfile
+    try { $soRelease = Invoke-SignOnlyRefusal 'release-location' @('-Kind', 'release') (Join-Path (Join-Path $soFakeProfile '.risu-signing') 'test-release.p12') } finally { $env:USERPROFILE = $soSavedProfile }
+    Assert ($soRelease.Exit -eq 1 -and $soRelease.Text -match 'verdict=fail' -and $soRelease.Text -match 'release key location' -and -not (Test-Path -LiteralPath (Join-Path $soFakeProfile '.risu-signing'))) 'sign-install -SignOnly: a -TestKeystore under the release key location is still refused and creates nothing'
+
     # sign-install: the persistent test keystore is created once, reused by every later run and never deleted.
     # A small APK is cut from the built release APK (manifest and resources only) and a fake adb accepts the install.
     $siApkSource = Join-Path $PSScriptRoot '..\..\..\..\src-tauri\gen\android\app\build\outputs\apk\universal\release\app-universal-release-unsigned.apk'
@@ -416,6 +433,15 @@ try {
         try { $siRefuseRun = Invoke-SignInstallForKeyTest 'refuse' $siReleaseLike } finally { $env:USERPROFILE = $savedUserProfile }
         Assert ($siRefuseRun.Exit -eq 1 -and $siRefuseRun.Text -match 'verdict=fail' -and $siRefuseRun.Text -match 'release key location') 'sign-install: a -TestKeystore under the release key location is refused'
         Assert (-not (Test-Path -LiteralPath (Join-Path $siFakeProfile '.risu-signing'))) 'sign-install: the refused path creates nothing'
+
+        # -SignOnly: signs with the test key, starts no adb and installs nothing
+        $soRunText = (& pwsh -NoProfile -File (Join-Path $RunnerDir 'sign-install.ps1') -OutDir (Join-Path $siDir 'signonly') -Kind release -SignOnly -Apk $siSmallApk -TestKeystore $siKeystore -MaxSeconds 240 | Out-String)
+        $soRunExit = $LASTEXITCODE
+        $soRunDigest = if ($soRunText -match 'test-key-sha256=([0-9a-f]{64})') { $Matches[1] } else { $null }
+        $soRunResultPath = Join-Path (Join-Path $siDir 'signonly') 'result.json'
+        $soRunResult = if (Test-Path -LiteralPath $soRunResultPath) { Get-Content -LiteralPath $soRunResultPath -Raw | ConvertFrom-Json -AsHashtable } else { $null }
+        Assert ($soRunExit -eq 0 -and $soRunText -match 'verdict=pass' -and $soRunText -match 'not installed' -and (Test-Path -LiteralPath (Join-Path (Join-Path $siDir 'signonly') 'signed.apk')) -and $soRunDigest -and $soRunDigest -eq $siRun1.Digest) 'sign-install -SignOnly: signs with the existing test key and passes without installing'
+        Assert (-not (Test-Path -LiteralPath (Join-Path (Join-Path $siDir 'signonly') 'adb')) -and $soRunResult -and $soRunResult.install.signOnly -eq $true -and $null -eq $soRunResult.install.installOutput -and $null -eq $soRunResult.install.pmPath) 'sign-install -SignOnly: no adb directory is written and the result records no install'
     }
 
     # Test isolation: a child Test-Runner in -CheckIsolationOnly mode shows what the filter and the refusal do.
@@ -851,7 +877,7 @@ try {
             'const mode = env.FAKE_APK || "unsigned"',
             'if (mode === "unsigned" || mode === "both") fs.writeFileSync(path.join(apkDir, "app-universal-release-unsigned.apk"), "apk")',
             'if (mode === "signed" || mode === "both") fs.writeFileSync(path.join(apkDir, "app-universal-release.apk"), "apk")',
-            'fs.writeFileSync(path.join(root, "obs.json"), JSON.stringify({ measure: env.VITE_RISU_MEASURE === undefined ? null : env.VITE_RISU_MEASURE, argv: process.argv.slice(2) }))'
+            'fs.writeFileSync(path.join(root, "obs.json"), JSON.stringify({ measure: env.VITE_RISU_MEASURE === undefined ? null : env.VITE_RISU_MEASURE, pkg: env.ORG_GRADLE_PROJECT_risuMeasurePackage === undefined ? null : env.ORG_GRADLE_PROJECT_risuMeasurePackage, argv: process.argv.slice(2) }))'
         )
         function Invoke-MeasureBuildCase([string]$Name, [string]$Extra, [switch]$Props, [switch]$StaleUnsigned) {
             $mbRepo = Join-Path $srDir ('mb-' + $Name)
@@ -885,13 +911,14 @@ try {
         $mbSentinel = 'sentinel-secret-value'
         try {
             $env:NDK_HOME = 'C:\fake-ndk'
-            foreach ($mbName in 'VITE_RISU_MEASURE', $faultName, 'RISU_ANDROID_KEY_ALIAS', 'FAKE_APK', 'FAKE_FAULT') { [Environment]::SetEnvironmentVariable($mbName, $null) }
+            foreach ($mbName in 'VITE_RISU_MEASURE', $faultName, 'RISU_ANDROID_KEY_ALIAS', 'FAKE_APK', 'FAKE_FAULT', 'ORG_GRADLE_PROJECT_risuMeasurePackage') { [Environment]::SetEnvironmentVariable($mbName, $null) }
 
             $mbPlain = Invoke-MeasureBuildCase 'plain' '-BuildEnv @{ VITE_RISU_MEASURE = ''1'' }'
             Assert ($mbPlain.Code -eq 1 -and $mbPlain.Res -and $mbPlain.Res.verdict -eq 'fail' -and $mbPlain.Res.reason -match '__risuGcNow') 'measure build: without -Measure a build with measurement code fails the full dist check at the build-apk call site'
             $mbOk = Invoke-MeasureBuildCase 'ok' '-Measure -BuildEnv @{ VITE_RISU_MEASURE = ''0'' }'
             Assert ($mbOk.Code -eq 0 -and $mbOk.Res -and $mbOk.Res.verdict -eq 'pass' -and $mbOk.Res.measure_build -eq $true -and $mbOk.Res.label -match 'MEASUREMENT build' -and $mbOk.Text -match 'label=MEASUREMENT build' -and $mbOk.Obs.measure -eq '1') 'measure build: -Measure passes the fault-only check, labels the result, and sets VITE_RISU_MEASURE=1 over a -BuildEnv value'
             Assert (@($mbOk.Obs.argv) -notcontains '--features') 'measure build: -Measure alone carries no --features argument'
+            Assert ($mbOk.Obs.pkg -ne '1' -and $null -eq $mbOk.Res.measure_package) 'measure build package: without -MeasurePackage the build is not handed risuMeasurePackage=1 and result.json has no measure_package'
             $mbFeat = Invoke-MeasureBuildCase 'feature' '-Measure -MeasureFeature'
             $mbFeatArgv = @($mbFeat.Obs.argv)
             $mbFeatAt = [array]::IndexOf($mbFeatArgv, '--features')
@@ -900,6 +927,23 @@ try {
             Assert ($mbFeatBare.Code -eq 1 -and $mbFeatBare.Res -and $mbFeatBare.Res.verdict -eq 'fail' -and $mbFeatBare.Res.reason -match 'refused: -MeasureFeature is only accepted with -Measure' -and $null -eq $mbFeatBare.Obs) 'measure build: -MeasureFeature without -Measure is refused before building'
             $mbFeatFault = Invoke-MeasureBuildCase 'feature-fault' '-Measure -MeasureFeature -BuildEnv @{ FAKE_FAULT = ''1'' }'
             Assert ($mbFeatFault.Code -eq 1 -and $mbFeatFault.Res -and $mbFeatFault.Res.verdict -eq 'fail' -and $mbFeatFault.Res.reason -match 'module fault switch') 'measure build: -Measure -MeasureFeature still fails a build whose dist carries the fault marker'
+            $mpBare = Invoke-MeasureBuildCase 'package-bare' '-MeasurePackage'
+            Assert ($mpBare.Code -eq 1 -and $mpBare.Res -and $mpBare.Res.verdict -eq 'fail' -and $null -eq $mpBare.Obs) 'measure build package: -MeasurePackage alone is refused before building'
+            $mpNoFeature = Invoke-MeasureBuildCase 'package-no-feature' '-Measure -MeasurePackage'
+            Assert ($mpNoFeature.Code -eq 1 -and $mpNoFeature.Res -and $mpNoFeature.Res.verdict -eq 'fail' -and $mpNoFeature.Res.reason -match 'refused: -MeasurePackage is only accepted with -Measure and -MeasureFeature' -and $null -eq $mpNoFeature.Obs) 'measure build package: -MeasurePackage without -MeasureFeature is refused before building'
+            $mpNoMeasure = Invoke-MeasureBuildCase 'package-no-measure' '-MeasureFeature -MeasurePackage'
+            Assert ($mpNoMeasure.Code -eq 1 -and $mpNoMeasure.Res -and $mpNoMeasure.Res.verdict -eq 'fail' -and $null -eq $mpNoMeasure.Obs) 'measure build package: -MeasurePackage without -Measure is refused before building'
+            $mpOk = Invoke-MeasureBuildCase 'package-ok' '-Measure -MeasureFeature -MeasurePackage'
+            Assert ($mpOk.Code -eq 0 -and $mpOk.Res -and $mpOk.Res.verdict -eq 'pass' -and $mpOk.Res.measure_package -eq $true -and $mpOk.Res.measure_feature -eq $true -and $mpOk.Obs.pkg -eq '1' -and $mpOk.Obs.measure -eq '1') 'measure build package: -Measure -MeasureFeature -MeasurePackage passes, hands Gradle risuMeasurePackage=1 and records measure_package=true'
+            $mpEnvMap = Invoke-MeasureBuildCase 'package-env-map' '-Measure -MeasureFeature -BuildEnv @{ ORG_GRADLE_PROJECT_risuMeasurePackage = ''1'' }'
+            Assert ($mpEnvMap.Code -eq 1 -and $mpEnvMap.Res -and $mpEnvMap.Res.verdict -eq 'fail' -and $mpEnvMap.Res.reason -match 'ORG_GRADLE_PROJECT_risuMeasurePackage' -and $mpEnvMap.Res.reason -match '-BuildEnv' -and $null -eq $mpEnvMap.Obs) 'measure build package: an ORG_GRADLE_PROJECT_risuMeasurePackage in -BuildEnv without -MeasurePackage is refused before building'
+            [Environment]::SetEnvironmentVariable('ORG_GRADLE_PROJECT_risuMeasurePackage', '1')
+            try {
+                $mpAmbient = Invoke-MeasureBuildCase 'package-ambient' '-Measure -MeasureFeature'
+                $mpAmbientPlain = Invoke-MeasureBuildCase 'package-ambient-plain' ''
+            } finally { [Environment]::SetEnvironmentVariable('ORG_GRADLE_PROJECT_risuMeasurePackage', $null) }
+            Assert ($mpAmbient.Code -eq 1 -and $mpAmbient.Res -and $mpAmbient.Res.verdict -eq 'fail' -and $mpAmbient.Res.reason -match 'ORG_GRADLE_PROJECT_risuMeasurePackage' -and $mpAmbient.Res.reason -match 'process environment' -and $null -eq $mpAmbient.Obs) 'measure build package: an ambient ORG_GRADLE_PROJECT_risuMeasurePackage without -MeasurePackage is refused before building'
+            Assert ($mpAmbientPlain.Code -eq 1 -and $mpAmbientPlain.Res -and $mpAmbientPlain.Res.reason -match 'process environment' -and $null -eq $mpAmbientPlain.Obs) 'measure build package: an ambient ORG_GRADLE_PROJECT_risuMeasurePackage is refused for a plain release build too'
             $mbFault = Invoke-MeasureBuildCase 'fault' '-Measure -BuildEnv @{ FAKE_FAULT = ''1'' }'
             Assert ($mbFault.Code -eq 1 -and $mbFault.Res -and $mbFault.Res.verdict -eq 'fail' -and $mbFault.Res.reason -match 'module fault switch') 'measure build: -Measure still fails a build whose dist carries the fault marker'
 

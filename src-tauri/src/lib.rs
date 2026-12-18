@@ -1103,7 +1103,9 @@ pub fn run() {
             #[cfg(feature = "measure")]
             measure_bakeoff::measure_bakeoff_run,
             #[cfg(feature = "measure")]
-            native_measure::measure_stage_status
+            native_measure::measure_stage_status,
+            #[cfg(all(feature = "measure", target_os = "android"))]
+            native_measure::measure_restore_log_write
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

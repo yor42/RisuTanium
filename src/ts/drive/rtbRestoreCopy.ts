@@ -23,7 +23,16 @@ import { RtbCouldNotReadError, type RangeSource } from './rtb/rangeSource'
 import { copyRanges } from './rtb/readAheadSource'
 import { RtbSealedAuthError } from './rtb/sealed/errors'
 import { readEntry, type ContainerFinding } from './rtb/zip64Reader'
-import { noteRtbCopyEntries, noteRtbCopyStage, resetRtbCopyTimersAndNative } from './rtbCopyTimers'
+import {
+    noteRtbCopyEntries,
+    noteRtbCopyStage,
+    readRtbCopyNativeStatus,
+    resetRtbCopyTimersAndNative,
+    rtbCopyLogPage,
+    rtbCopyResetGeneration,
+    rtbCopySeriesSnapshot,
+} from './rtbCopyTimers'
+import { noteRestoreLogError, startRestoreLog, stopRestoreLog, type RestoreLogProgress } from './rtbRestoreLog'
 import type { RestoreHold } from './rtbRestoreHold'
 import type { RestorePlan } from './rtbRestorePlan'
 
@@ -524,7 +533,57 @@ async function copyInlays(state: CopyState): Promise<Halt | null> {
     return null
 }
 
+/** Where the copy's state is visible to the measurement recorder's timer; filled once the state exists. */
+interface CopyProgressBox {
+    state: CopyState | null
+}
+
+function progressOf(box: CopyProgressBox): RestoreLogProgress {
+    const state = box.state
+    if (state === null) {
+        return { entries: 0, bytes: 0 }
+    }
+    return {
+        entries: state.submitted + state.equal + state.skipped.length + state.inlaysWritten + state.inlaysSkipped.length,
+        bytes: state.doneBytes,
+    }
+}
+
+/**
+ * The copy, with the measurement recorder around it in a measurement build. The recorder is never awaited and guards
+ * itself; a normal build calls the body directly. The recorder reads the timers only through the functions passed here. The
+ * early return and the gated timer exports keep the recorder's and the timers' names out of a normal build; empty stub
+ * functions of the timers remain.
+ */
 export async function copyRtbEntries(plan: RtbCopyPlan, hold: RtbCopyHold, deps: Partial<RtbCopyDeps> = {}): Promise<CopyEnd> {
+    if (!MEASURE) {
+        return copyRtbEntriesUnlogged(plan, hold, deps)
+    }
+    const box: CopyProgressBox = { state: null }
+    if (MEASURE) {
+        startRestoreLog(
+            () => ({ assets: plan.assets.copy.length, inlays: plan.inlays.copy.length, bytesTotal: plan.assets.copyBytes + plan.inlays.copyBytes, sourceSize: plan.source.size }),
+            () => progressOf(box),
+            { page: rtbCopyLogPage, series: rtbCopySeriesSnapshot, native: readRtbCopyNativeStatus, generation: rtbCopyResetGeneration },
+        )
+    }
+    let end: CopyEnd
+    try {
+        end = await copyRtbEntriesUnlogged(plan, hold, deps, box)
+    } catch (error) {
+        if (MEASURE) {
+            noteRestoreLogError(error)
+            stopRestoreLog('threw')
+        }
+        throw error
+    }
+    if (MEASURE) {
+        stopRestoreLog(end)
+    }
+    return end
+}
+
+async function copyRtbEntriesUnlogged(plan: RtbCopyPlan, hold: RtbCopyHold, deps: Partial<RtbCopyDeps>, box?: CopyProgressBox): Promise<CopyEnd> {
     const all: RtbCopyDeps = { ...realCopyDeps(), ...deps }
     let state: CopyState | null = null
     const stop = (outcome: 'nothing-replaced' | 'failed', cause: RtbCopyCause, text: string, shown: boolean | null): CopyEnd => ({
@@ -553,6 +612,9 @@ export async function copyRtbEntries(plan: RtbCopyPlan, hold: RtbCopyHold, deps:
             ...freshCounts(),
             totalBytes: plan.assets.copyBytes + plan.inlays.copyBytes, doneBytes: 0, lastPercent: -1,
         }
+        if (MEASURE && box !== undefined) {
+            box.state = state
+        }
         const halt = await copyAssets(state) ?? await copyInlays(state)
         if (halt !== null) {
             return stop('nothing-replaced', halt.cause, halt.kept ? withCopiedKept(halt.text) : halt.text, null)
@@ -560,6 +622,9 @@ export async function copyRtbEntries(plan: RtbCopyPlan, hold: RtbCopyHold, deps:
         return { kind: 'copied', facts: factsOf(plan, state) }
     } catch (error) {
         console.error(error)
+        if (MEASURE) {
+            noteRestoreLogError(error)
+        }
         return stop('failed', 'write-failed', language.restoreWriteFailed, null)
     }
 }

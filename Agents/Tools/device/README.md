@@ -150,6 +150,14 @@ pwsh -NoProfile -File Agents\Tools\device\build-apk.ps1 -OutDir $env:TEMP\risu-b
   The signing refusal, the fresh-unsigned check and the `--fault-only` dist check run unchanged. On a pass `result.json` also
   gains `measure_feature=true` and the `label=` line carries ` feature=measure`:
   `pwsh -NoProfile -File Agents\Tools\device\build-apk.ps1 -OutDir <scratch> -Kind release -Measure -MeasureFeature`.
+- `-MeasurePackage` (accepted only with `-Measure` and `-MeasureFeature`; otherwise a recorded refusal before building) sets
+  `ORG_GRADLE_PROJECT_risuMeasurePackage=1`, so Gradle builds the side-by-side variant `io.github.yor42.risutanium.measure`
+  (label "RisuTanium Measure", no launcher shortcuts, own app data). Gradle itself refuses the property with a release signing
+  source or without `VITE_RISU_MEASURE=1`. An `ORG_GRADLE_PROJECT_risuMeasurePackage` in `-BuildEnv` or the process environment
+  without `-MeasurePackage` is refused before building. `result.json` gains `measure_package=true`. Sign it without a device:
+  `pwsh -NoProfile -File Agents\Tools\device\sign-install.ps1 -OutDir <scratch> -Kind release -SignOnly` (no `-Serial`, no adb, no
+  package allowlist check, no install; it writes `<OutDir>\signed.apk` with the test key, whose location refusal still applies).
+  The device allowlist names only the release package, so installing the variant through these tools needs a separate change.
 - Without `-Measure` nothing changes: the full default check runs, and a build made with `VITE_RISU_MEASURE=1` in `-BuildEnv`
   fails it. `sign-release.ps1` (the real release key) always runs the full default check and has no such switch, so a
   measurement APK cannot pass it.
@@ -214,7 +222,8 @@ pwsh -NoProfile -File Agents\Tools\device\build-apk.ps1 -OutDir $env:TEMP\risu-b
 ### sign-install.ps1
 
 `-OutDir`, `-Kind debug|release` (both required), `-Apk`, `-Serial`, `-AllowedSerials`, `-Package`, `-ResignThrowaway`,
-`-TestKeystore`, `-AllowClear`, `-MaxSeconds 600`, `-RepoRoot`. There is no `-AdbExe`: its adb calls run through the guard
+`-TestKeystore`, `-AllowClear`, `-SignOnly`, `-MaxSeconds 600`, `-RepoRoot`. `-SignOnly` (release only, no `-Serial`) stops after
+signing and verifying: no adb, no package check, no install, and `<OutDir>\signed.apk` is the result. There is no `-AdbExe`: its adb calls run through the guard
 (`<OutDir>\adb\adb-commands.log`) and each install is bounded at 590 s. A debug APK is verified and installed as built
 (same stable debug key, so reinstalls stay signature-compatible). A release APK, or any APK with `-ResignThrowaway`, is
 zipaligned and signed with the persistent TEST keystore, by default `%LOCALAPPDATA%\risu-test-signing\test-release.p12`

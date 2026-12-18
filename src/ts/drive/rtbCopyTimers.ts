@@ -61,6 +61,7 @@ function emptyTotals(): RtbCopyTotals {
 // No top-level call: a normal build must be able to drop this module, and a call kept for its possible side effect would keep it.
 let liveTotals: RtbCopyTotals | undefined
 const series: RtbCopySeriesRow[] = []
+let resetGeneration = 0
 
 function totalsNow(): RtbCopyTotals {
     liveTotals ??= emptyTotals()
@@ -78,6 +79,30 @@ export function noteRtbCopyStage(stage: RtbCopyStage, ms: number): void {
     total.maxMs = Math.max(total.maxMs, ms)
 }
 
+/** The series rows noted so far, copied. */
+export function rtbCopySeriesSnapshot(): RtbCopySeriesRow[] {
+    if (!MEASURE) {
+        return []
+    }
+    return series.map((row) => ({ ...row, totals: { ...row.totals } }))
+}
+
+/** How many times the copy cleared the totals; a recorder compares it with its start to know the numbers are its run's. */
+export function rtbCopyResetGeneration(): number {
+    if (!MEASURE) {
+        return 0
+    }
+    return resetGeneration
+}
+
+/** The page totals for the restore recorder: `null` in a normal build, where this module has to fold away. */
+export function rtbCopyLogPage(): RtbCopyTotals | null {
+    if (!MEASURE) {
+        return null
+    }
+    return rtbCopyPageSnapshot()
+}
+
 export function rtbCopyPageSnapshot(): RtbCopyTotals {
     const copy = emptyTotals()
     for (const stage of RTB_COPY_STAGES) {
@@ -93,6 +118,7 @@ export function resetRtbCopyTimers(): void {
     }
     liveTotals = emptyTotals()
     series.length = 0
+    resetGeneration++
 }
 
 /** Called once per entry visited; at every `RTB_COPY_SERIES_EVERY`th it stores the totals and notes them into the phase ring. */
@@ -114,6 +140,14 @@ async function readNative(command: 'measure_asset_status' | 'measure_asset_reset
         // Absent in a page without the app or in an app without the measure feature.
         return null
     }
+}
+
+/** The native `measure_asset_status`, or `null` where the command is absent. */
+export function readRtbCopyNativeStatus(): Promise<unknown> {
+    if (!MEASURE) {
+        return Promise.resolve(null)
+    }
+    return readNative('measure_asset_status')
 }
 
 /** Resets the native counters too; the copy calls this at its start so the numbers cover the copy phase alone. */

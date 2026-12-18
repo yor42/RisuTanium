@@ -25,6 +25,8 @@ export const ABSENT_IN_RELEASE = [
   'measure_put_step1',
   'measure_put_step2',
   'measure_stage_status',
+  'measure_restore_log_write',
+  'risu-e3',
 ]
 
 /** What a measurement build must contain: as above, with the arm markers in their ';'-terminated form. */
@@ -45,6 +47,8 @@ export const PRESENT_IN_MEASURE = [
   'measure_put_step1',
   'measure_put_step2',
   'measure_stage_status',
+  'measure_restore_log_write',
+  'risu-e3',
 ]
 
 /** Production commands and JNI exports every Android build carries (the binary stage ships in release, #1709); they prove the scan reads a real library. */

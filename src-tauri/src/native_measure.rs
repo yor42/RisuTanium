@@ -1553,6 +1553,148 @@ pub async fn measure_put_step2(enabled: bool) -> Value {
     serde_json::json!({ "step2": put_step2_enabled(), "marker": STEP2_MARKER, "command": "measure_put_step2" })
 }
 
+/// The directory, under the app's document directory, that holds the restore log.
+#[cfg(feature = "measure")]
+const RESTORE_LOG_DIR: &str = "risu-e3";
+
+/// The only two file names the restore log command writes.
+#[cfg(feature = "measure")]
+const RESTORE_LOG_FILES: [&str; 2] = ["restore-timing.jsonl", "restore-profile.json"];
+
+/// The most text one restore log call may carry.
+#[cfg(feature = "measure")]
+const RESTORE_LOG_MAX_TEXT: usize = 1024 * 1024;
+
+/// `base/risu-e3/<file>` for one of the two fixed names, byte for byte; any other
+/// name, a path, a different case or a padded name is refused.
+#[cfg(feature = "measure")]
+fn restore_log_target(base: &std::path::Path, file: &str) -> Result<std::path::PathBuf, String> {
+    if !RESTORE_LOG_FILES.iter().any(|name| *name == file) {
+        return Err("restore log: unknown file".to_string());
+    }
+    Ok(base.join(RESTORE_LOG_DIR).join(file))
+}
+
+/// Writes `text` to one restore log file under `base`: an append creates the file when
+/// missing, a replace goes through `<file>.tmp` and a rename. No fsync: a process kill
+/// keeps the data, a power loss may drop the last seconds.
+#[cfg(feature = "measure")]
+fn write_restore_log(base: &std::path::Path, file: &str, text: &str, append: bool) -> Result<usize, String> {
+    use std::io::Write;
+    if text.len() > RESTORE_LOG_MAX_TEXT {
+        return Err("restore log: text too large".to_string());
+    }
+    let target = restore_log_target(base, file)?;
+    std::fs::create_dir_all(base.join(RESTORE_LOG_DIR)).map_err(|e| format!("restore log: {}", e.kind()))?;
+    if append {
+        let mut handle = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&target)
+            .map_err(|e| format!("restore log: {}", e.kind()))?;
+        handle.write_all(text.as_bytes()).map_err(|e| format!("restore log: {}", e.kind()))?;
+    } else {
+        let temp = base.join(RESTORE_LOG_DIR).join(format!("{}.tmp", file));
+        std::fs::write(&temp, text.as_bytes()).map_err(|e| format!("restore log: {}", e.kind()))?;
+        std::fs::rename(&temp, &target).map_err(|e| format!("restore log: {}", e.kind()))?;
+    }
+    Ok(text.len())
+}
+
+/// Appends to or replaces one of the two restore log files under
+/// `getExternalFilesDir(DIRECTORY_DOCUMENTS)/risu-e3/` on Android. Compiled for every
+/// measurement target so a host `cargo test --features measure` covers the body;
+/// registered only on Android. The reply names the command so its string is in the
+/// binary for a release-absence scan.
+#[cfg(feature = "measure")]
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+#[tauri::command]
+pub async fn measure_restore_log_write<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    file: String,
+    text: String,
+    append: bool,
+) -> Result<Value, String> {
+    use tauri::Manager;
+    let base = app.path().document_dir().map_err(|_| "restore log: no document directory".to_string())?;
+    let written = write_restore_log(&base, &file, &text, append)?;
+    Ok(serde_json::json!({ "written": written, "command": "measure_restore_log_write" }))
+}
+
+#[cfg(all(test, feature = "measure"))]
+mod restore_log_tests {
+    use super::*;
+
+    fn scratch() -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("risu-e3-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn the_allowlist_takes_the_two_names_and_nothing_else() {
+        let base = std::path::Path::new("base");
+        for good in ["restore-timing.jsonl", "restore-profile.json"] {
+            assert_eq!(restore_log_target(base, good).unwrap(), base.join("risu-e3").join(good));
+        }
+        for bad in [
+            "",
+            "x.json",
+            "../restore-timing.jsonl",
+            "risu-e3/restore-timing.jsonl",
+            "restore-timing.jsonl/..",
+            "RESTORE-TIMING.JSONL",
+            "restore-timing.jsonl ",
+            "restore-timing.jsonl\0",
+            "/abs",
+            "C:\\x",
+            "..\\restore-profile.json",
+            "x/restore-profile.json",
+            "restore-profile.json.tmp",
+        ] {
+            assert!(restore_log_target(base, bad).is_err(), "{:?} must be refused", bad);
+        }
+    }
+
+    #[test]
+    fn append_concatenates_and_replace_replaces_inside_the_log_directory_only() {
+        let base = scratch();
+        write_restore_log(&base, "restore-timing.jsonl", "a\n", true).unwrap();
+        write_restore_log(&base, "restore-timing.jsonl", "b\n", true).unwrap();
+        let dir = base.join("risu-e3");
+        assert_eq!(std::fs::read_to_string(dir.join("restore-timing.jsonl")).unwrap(), "a\nb\n");
+        write_restore_log(&base, "restore-profile.json", "one", false).unwrap();
+        write_restore_log(&base, "restore-profile.json", "two", false).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("restore-profile.json")).unwrap(), "two");
+        let mut names: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        assert_eq!(names, vec!["restore-profile.json".to_string(), "restore-timing.jsonl".to_string()]);
+        let mut top: Vec<String> = std::fs::read_dir(&base).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        top.sort();
+        assert_eq!(top, vec!["risu-e3".to_string()]);
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn text_over_one_mebibyte_is_refused_and_writes_nothing() {
+        let base = scratch();
+        let big = "x".repeat(RESTORE_LOG_MAX_TEXT + 1);
+        assert!(write_restore_log(&base, "restore-timing.jsonl", &big, true).is_err());
+        assert!(!base.join("risu-e3").exists());
+        let edge = "x".repeat(RESTORE_LOG_MAX_TEXT);
+        assert_eq!(write_restore_log(&base, "restore-timing.jsonl", &edge, true).unwrap(), RESTORE_LOG_MAX_TEXT);
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn a_refused_name_creates_no_directory() {
+        let base = scratch();
+        assert!(write_restore_log(&base, "../evil", "x", true).is_err());
+        assert!(!base.join("risu-e3").exists());
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+}
+
 #[cfg(all(test, not(feature = "measure")))]
 mod off_tests {
     use super::*;

@@ -7,6 +7,9 @@
 # keystore.properties is read. Its certificate SHA-256 is printed on every signing run and recorded in result.json.
 # A signature mismatch is reported (verdict fail, reason signature-mismatch) and
 # nothing is uninstalled unless -AllowClear is given, because uninstalling wipes the app data.
+# -SignOnly (needs -Kind release, takes no -Serial) aligns, signs with the test key and verifies, then writes <OutDir>\signed.apk and
+# result.json. It starts no adb, checks no package against the device allowlist and installs nothing, so a measurement package built
+# by build-apk.ps1 -MeasurePackage is signed without any agent touching a device. The -TestKeystore location refusal still applies.
 param(
     [Parameter(Mandatory)][string]$OutDir,
     [Parameter(Mandatory)][ValidateSet('debug', 'release')][string]$Kind,
@@ -17,6 +20,7 @@ param(
     [switch]$ResignThrowaway,
     [string]$TestKeystore,
     [switch]$AllowClear,
+    [switch]$SignOnly,
     [ValidateRange(1, 1800)][int]$MaxSeconds = 600,
     [string]$RepoRoot
 )
@@ -24,7 +28,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 Disable-StdHandleInherit
 if (-not $RepoRoot) { $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path }
-Assert-DeviceSerial $Serial
+if (-not $SignOnly) { Assert-DeviceSerial $Serial }
 if (-not $AllowedSerials) { $AllowedSerials = @($Serial) }
 if (-not $Package) { $Package = $script:DefaultPackage }
 if (-not $Apk) {
@@ -68,8 +72,14 @@ function Finish([string]$Verdict, [string]$Reason) {
 }
 
 try {
-    if ($Serial -notin $AllowedSerials) { Finish 'fail' ('serial ' + $Serial + ' is not in the allowed list') }
-    if ($Package -notin $script:AllowedPackages) { Finish 'fail' ('package ' + $Package + ' is not in the allowed list') }
+    if ($SignOnly) {
+        if ($Serial) { Finish 'fail' '-SignOnly takes no -Serial: it starts no adb and installs nothing' }
+        if ($Kind -ne 'release') { Finish 'fail' '-SignOnly is only accepted with -Kind release' }
+        $r.install.signOnly = $true
+    } else {
+        if ($Serial -notin $AllowedSerials) { Finish 'fail' ('serial ' + $Serial + ' is not in the allowed list') }
+        if ($Package -notin $script:AllowedPackages) { Finish 'fail' ('package ' + $Package + ' is not in the allowed list') }
+    }
     $releaseKeyDir = [IO.Path]::GetFullPath((Join-Path $env:USERPROFILE '.risu-signing')).TrimEnd('\') + '\'
     if ([IO.Path]::GetFullPath($TestKeystore).StartsWith($releaseKeyDir, [StringComparison]::OrdinalIgnoreCase)) {
         Finish 'fail' ('-TestKeystore must not be under the release key location ' + $releaseKeyDir + '; the test key never lives beside the release key')
@@ -80,12 +90,14 @@ try {
     $env:JAVA_HOME = $jdk
     $apksigner = Join-Path $bt.FullName 'apksigner.bat'
 
-    Start-Phase 'adb'
-    $adbDir = Join-Path $OutDir 'adb'
-    if (-not (Initialize-AdbGuard -Dir $adbDir -Serial $Serial -Log (Join-Path $adbDir 'adb-commands.log'))) { Finish 'fail' (Get-AdbInitReason) }
-    if ((Get-DeviceState $Serial) -ne 'device') { Finish 'fail' 'device-offline' }
-    $r.device = Get-DeviceInfo $Serial
-    End-Phase $null
+    if (-not $SignOnly) {
+        Start-Phase 'adb'
+        $adbDir = Join-Path $OutDir 'adb'
+        if (-not (Initialize-AdbGuard -Dir $adbDir -Serial $Serial -Log (Join-Path $adbDir 'adb-commands.log'))) { Finish 'fail' (Get-AdbInitReason) }
+        if ((Get-DeviceState $Serial) -ne 'device') { Finish 'fail' 'device-offline' }
+        $r.device = Get-DeviceInfo $Serial
+        End-Phase $null
+    }
 
     $toInstall = $Apk
     if ($Kind -eq 'release' -or $ResignThrowaway) {
@@ -142,6 +154,8 @@ try {
     if ($t.ExitCode -ne 0) { Finish 'fail' ('apksigner verify exit ' + $t.ExitCode + ': ' + $t.Err) }
     $r.build.apkSha256 = (Get-FileHash -LiteralPath $toInstall -Algorithm SHA256).Hash
     End-Phase $null
+
+    if ($SignOnly) { Finish 'pass' ('signed, not installed: ' + $toInstall) }
 
     Start-Phase 'install'
     $left = Get-Remaining
