@@ -61,14 +61,14 @@ jobs:
           set -euo pipefail
           bash .github/scripts/ci-relevance.sh git "$EVENT" | tee -a "$GITHUB_OUTPUT" | sed 's/^/CI scope: /' >> "$GITHUB_STEP_SUMMARY"
 
-  # The full unit test run is about an hour of vitest time, split into four shards (vitest picks files by a hash of the path, so shard times vary run to run; three shards peaked at 24.6 of the 25 minutes, #1188).
+  # The full unit test run is about an hour of vitest time, split into four shards (vitest picks files by a hash of the path, so shard times vary run to run; three shards peaked at 24.6 of 25 minutes, #1188; four shards peaked at 24.2 of 25 minutes, #2241, so the limit is 30 and the heavy shard rotates between runs, which a fifth shard would not fix).
   # fail-fast is off so one failing shard does not hide failures in the others.
   test:
     name: Unit tests (shard ${{ matrix.shard }}/4)
     needs: changes
     if: needs.changes.outputs.relevant == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:

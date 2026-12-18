@@ -31,9 +31,12 @@
     import { fillLang } from 'src/lang/fill'
     import { alertConfirm, alertToast } from 'src/ts/alert'
     import { copyPlainText } from 'src/ts/chatCopy'
+    import { COMPOSER_DRAFT_KIND, registerDraft, unregisterDraft } from 'src/ts/localDrafts'
+    import { v4 } from 'uuid'
     import { downloadFile } from 'src/ts/globalApi.svelte'
     import { hasPersona, validateTaskPreset } from 'src/ts/process/utility/taskPreset'
     import {
+        cannotSaveText,
         clearUtilityPin,
         compactUtilityNow,
         continueUtility,
@@ -85,6 +88,17 @@
     import WorkspaceManager from './WorkspaceManager.svelte'
     import WorkspacePicker from './WorkspacePicker.svelte'
 
+    // Unsent text is a local draft while the input holds any, so a page that cannot save offers the drafts wording on its
+    // park prompt. The composer kind keeps it out of the message-editor checks. Only the emptiness is tracked, so typing
+    // does not register again.
+    const draftKey = `utility-input-${v4()}`
+    const hasDraft = $derived(utilityDraft.text !== '')
+    $effect(() => {
+        if (hasDraft) {
+            registerDraft(draftKey, COMPOSER_DRAFT_KIND)
+            return () => unregisterDraft(draftKey)
+        }
+    })
     let draftField = $state<HTMLTextAreaElement>()
     let slash = $state<{ handleKey: (event: KeyboardEvent) => boolean }>()
     let slashOpen = $state(false)
@@ -151,7 +165,10 @@
             return
         }
         notice = ''
-        await compactUtilityNow(utilitySelection.presetId)
+        const ended = await compactUtilityNow(utilitySelection.presetId)
+        if (ended === 'page-parked' || ended === 'saving-stopped') {
+            notice = cannotSaveText(ended === 'saving-stopped' ? 'stopped' : 'parked')
+        }
     }
 
     const usage = $derived(getUtilityUsage())
@@ -248,11 +265,12 @@
             }
             notice = ''
             utilityDraft.text = ''
-            if (await compactUtilityNow(utilitySelection.presetId) === 'refused') {
+            const ended = await compactUtilityNow(utilitySelection.presetId)
+            if (ended === 'refused' || ended === 'page-parked' || ended === 'saving-stopped') {
                 if (utilityDraft.text === '') {
                     utilityDraft.text = typed
                 }
-                alertToast(language.utility.slash.compactUnavailable)
+                alertToast(ended === 'refused' ? language.utility.slash.compactUnavailable : cannotSaveText(ended === 'saving-stopped' ? 'stopped' : 'parked'))
             }
             return
         }

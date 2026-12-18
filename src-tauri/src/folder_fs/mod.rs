@@ -18,7 +18,7 @@ pub(crate) mod floor;
 pub(crate) mod grammar;
 pub(crate) mod grants;
 pub(crate) mod grants_file;
-mod held_file;
+pub(crate) mod held_file;
 pub(crate) mod ident;
 pub(crate) mod roots;
 pub(crate) mod walk;
@@ -33,7 +33,7 @@ pub(crate) mod real_windows;
 #[cfg(test)]
 mod command_tests;
 #[cfg(test)]
-mod fake;
+pub(crate) mod fake;
 #[cfg(test)]
 mod grant_tests;
 #[cfg(test)]
@@ -49,8 +49,8 @@ pub(crate) use real_unix::RealFs;
 pub(crate) use real_windows::RealFs;
 
 /// Every refusal a folder command can answer. The strings are the wire codes.
-/// InUse, ReadOnly and UnsupportedFs are answered by the write stage; the last nine
-/// by the grant stage.
+/// InUse, ReadOnly and UnsupportedFs are answered by the write stage; BadHandle to
+/// RunLimit by the grant stage; the last four by the network share rules of both picks.
 #[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Code {
@@ -83,11 +83,15 @@ pub(crate) enum Code {
     Overlap,
     NotSaved,
     RunLimit,
+    OtherShare,
+    ThisPc,
+    WslFolder,
+    ProfileShare,
 }
 
 impl Code {
     #[cfg(test)]
-    pub(crate) const ALL: [Code; 29] = [
+    pub(crate) const ALL: [Code; 33] = [
         Code::NotConsented,
         Code::RootMissing,
         Code::AppData,
@@ -117,6 +121,10 @@ impl Code {
         Code::Overlap,
         Code::NotSaved,
         Code::RunLimit,
+        Code::OtherShare,
+        Code::ThisPc,
+        Code::WslFolder,
+        Code::ProfileShare,
     ];
 
     pub(crate) const fn as_str(self) -> &'static str {
@@ -150,6 +158,10 @@ impl Code {
             Code::Overlap => "overlap",
             Code::NotSaved => "not-saved",
             Code::RunLimit => "run-limit",
+            Code::OtherShare => "other-share",
+            Code::ThisPc => "this-pc",
+            Code::WslFolder => "wsl-folder",
+            Code::ProfileShare => "profile-share",
         }
     }
 }
@@ -294,10 +306,30 @@ pub(crate) trait FolderFs {
     fn drive_type(&self, _letter: u8) -> ident::DriveType {
         ident::DriveType::Unknown
     }
-    /// Where a grant root lives, from its canonical path alone; the fake overrides it
-    /// because its canons are logical.
+    /// The drive types of A to Z, once, as the snapshot every class and share decision
+    /// of a command reads; the fake overrides it because its canons are logical.
+    fn net_view(&self) -> ident::NetView {
+        let mut types = [ident::DriveType::Unknown; 26];
+        for (at, slot) in types.iter_mut().enumerate() {
+            *slot = self.drive_type(b'A' + at as u8);
+        }
+        ident::NetView::from_drives(types)
+    }
+    /// This PC's computer names (NetBIOS, DNS host and fully qualified). The default
+    /// is empty: a seam without a name source makes no root an own name, so an own-name
+    /// root counts as a share in use.
+    fn host_names(&self) -> Vec<String> {
+        Vec::new()
+    }
+    /// The serial of every mounted local volume. The default fails closed: a seam
+    /// without a volume source cannot rule out that a network folder is on this PC.
+    fn local_volumes(&self) -> io::Result<Vec<ident::LocalVolume>> {
+        Err(io::Error::from(io::ErrorKind::Unsupported))
+    }
+    /// Where a grant root lives, from its canonical path alone.
+    #[cfg_attr(not(test), allow(dead_code))] // the commands classify through one `net_view`
     fn grant_class(&self, canon: &Path) -> ident::GrantClass {
-        ident::classify_canon(canon, |letter| self.drive_type(letter))
+        self.net_view().class(canon)
     }
 }
 

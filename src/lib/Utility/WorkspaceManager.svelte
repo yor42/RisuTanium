@@ -32,6 +32,7 @@
     } from 'src/ts/process/utility/workspace/workspaceZip'
     import { escapeBidiControls } from 'src/ts/process/mcp/bidiEscape'
     import type { FolderUndoItem } from 'src/ts/process/mcp/folder/folderUndo'
+    import { profileShareFrom, shareInUse, workspacePickRefusal } from 'src/ts/process/mcp/folder/folderShare'
     import { itemParts } from 'src/ts/process/mcp/folder/folderUndoUi'
     import { readLibraryList } from 'src/ts/process/utility/library/libraryRecord'
     import {
@@ -466,14 +467,17 @@
         void recentUndo.start(workspaceId, { kind: 'step', id: item.id }, `recent:${workspaceId}`)
     }
 
-    function pickRefusal(code: string): string {
-        switch (code) {
-            case 'drive-root': return text.folderRefusedDriveRoot
-            case 'profile-root': return text.folderRefusedProfileRoot
-            case 'app-data': return text.folderRefusedAppData
-            case 'floor-dir': return text.folderRefusedFloorDir
-            default: return text.folderRefusedUnusable
+    // The share a share refusal names: the workspace bindings' share for `other-share`, the user or app data directories'
+    // share for `profile-share`; anything that cannot be read or named gives the unnamed sentence.
+    async function pickRefusal(code: string, consent: typeof import('src/ts/process/mcp/folder/folderConsent')): Promise<string> {
+        let share: string | null = null
+        if (code === 'other-share') {
+            share = shareInUse((await consent.listFolderBindings()).map((binding) => binding.canon))
+        } else if (code === 'profile-share') {
+            const path = await import('@tauri-apps/api/path').catch(() => null)
+            share = path === null ? null : await profileShareFrom([path.homeDir, path.appDataDir, path.appLocalDataDir])
         }
+        return workspacePickRefusal(code, share, text)
     }
 
     // The pick belongs to the workspace that was selected when "Choose folder" was clicked; a later selection change never
@@ -487,9 +491,14 @@
         try {
             const consent = await import('src/ts/process/mcp/folder/folderConsent')
             const { createFolderBackend } = await import('src/ts/process/mcp/folder/folderBackend')
-            const picked = await createFolderBackend().pick()
+            let picked = await createFolderBackend().pick()
+            // A binding of a deleted workspace on a network share blocks every other share; dropping it and asking once more
+            // leaves a refusal only when a live workspace holds the share.
+            if (picked.ok === false && picked.code === 'other-share' && await consent.dropOrphanShareBindings(hasWorkspace) > 0) {
+                picked = await createFolderBackend().pick()
+            }
             if (picked.ok === false) {
-                message = pickRefusal(picked.code)
+                message = await pickRefusal(picked.code, consent)
             } else if (picked.cancelled === false) {
                 if (picked.canon === '') {
                     message = text.folderRefusedUnusable

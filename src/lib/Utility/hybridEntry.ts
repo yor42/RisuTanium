@@ -109,13 +109,30 @@ export function openUtilityScreen(): void {
     openScreen(null)
 }
 
+/** What a Home start names: a workspace, a preset, or (Hybrid only) an assistant, whose own preset is then selected. */
+export interface HomeStartTarget {
+    workspaceId?: string
+    presetId?: string
+    assistantId?: string
+}
+
+/**
+ * Optional launch controls of the Home entries. `ask` replaces the engine's confirm (the startup resume passes one that
+ * always declines, so nothing is shown and nothing is replaced). `stillIdle` runs synchronously right before the screen
+ * opens; false opens nothing.
+ */
+export interface HomeEntryOptions {
+    ask?: () => Promise<boolean>
+    stillIdle?: () => boolean
+}
+
 /**
  * Starts a fresh conversation in `mode` from Home and opens the screen. `workspaceId` binds that workspace (applying its
  * remembered preset the way the picker does); `presetId` selects that preset with no workspace (in Hybrid, a persona
- * preset). A target that no longer exists, a send being prepared or a declined ask changes nothing and resolves false.
+ * preset); `assistantId` binds the Hybrid assistant and selects its preset. A target that no longer exists, a send being prepared or a declined ask changes nothing and resolves false.
  * The ask is the engine's: only a live run or an unsaved non-empty conversation is asked about.
  */
-export async function startHomeConversation(mode: 'hybrid' | 'utility', target: { workspaceId?: string, presetId?: string } = {}): Promise<boolean> {
+export async function startHomeConversation(mode: 'hybrid' | 'utility', target: HomeStartTarget = {}, options: HomeEntryOptions = {}): Promise<boolean> {
     const engine = await import('../../ts/process/utility/utilityConversation.svelte')
     const { alertConfirm } = await import('../../ts/alert')
     const { homeStartTargetExists, pickUtilityWorkspace } = await import('./workspacePick')
@@ -126,7 +143,8 @@ export async function startHomeConversation(mode: 'hybrid' | 'utility', target: 
     if (!homeStartTargetExists(mode, target)) {
         return false
     }
-    if (!(await engine.newUtilityConversation(() => alertConfirm(language.utility.newConversationConfirm)))) {
+    const ask = options.ask ?? (() => alertConfirm(language.utility.newConversationConfirm))
+    if (!(await engine.newUtilityConversation(ask))) {
         return false
     }
     if (!engine.setUtilityMode(mode)) {
@@ -135,7 +153,22 @@ export async function startHomeConversation(mode: 'hybrid' | 'utility', target: 
     if (target.presetId !== undefined) {
         engine.utilitySelection.presetId = target.presetId
     }
+    if (target.assistantId !== undefined) {
+        // A refused bind (the assistant went away or began deleting) opens nothing.
+        if (!engine.setUtilityAssistant(target.assistantId)) {
+            return false
+        }
+        const { findAssistant } = await import('../../ts/process/utility/assistants/assistantModel')
+        const assistant = findAssistant(target.assistantId)
+        if (assistant === undefined || assistant.presetId === null) {
+            return false
+        }
+        engine.utilitySelection.presetId = assistant.presetId
+    }
     if (target.workspaceId !== undefined && pickUtilityWorkspace(target.workspaceId) === 'refused') {
+        return false
+    }
+    if (options.stillIdle !== undefined && !options.stillIdle()) {
         return false
     }
     openScreen(null)
@@ -143,8 +176,8 @@ export async function startHomeConversation(mode: 'hybrid' | 'utility', target: 
 }
 
 /** Starts a fresh Hybrid conversation from Home (see `startHomeConversation`). */
-export function startHybridConversation(target: { workspaceId?: string, presetId?: string } = {}): Promise<boolean> {
-    return startHomeConversation('hybrid', target)
+export function startHybridConversation(target: HomeStartTarget = {}, options: HomeEntryOptions = {}): Promise<boolean> {
+    return startHomeConversation('hybrid', target, options)
 }
 
 /** Starts a fresh Utility conversation from Home (see `startHomeConversation`). */
@@ -153,14 +186,18 @@ export function startUtilityConversation(target: { workspaceId?: string, presetI
 }
 
 /** Opens saved conversation `id` on the screen. The engine's ask applies; declined or unavailable leaves the screen closed. */
-export async function openHomeConversation(id: string): Promise<boolean> {
+export async function openHomeConversation(id: string, options: HomeEntryOptions = {}): Promise<boolean> {
     const engine = await import('../../ts/process/utility/utilityConversation.svelte')
     const { alertConfirm } = await import('../../ts/alert')
     if (engine.utilityConversation.preparing) {
         return false
     }
-    const result = await engine.openUtilityConversation(id, () => alertConfirm(language.utility.history.leaveConfirm))
+    const ask = options.ask ?? (() => alertConfirm(language.utility.history.leaveConfirm))
+    const result = await engine.openUtilityConversation(id, ask)
     if (result !== 'opened') {
+        return false
+    }
+    if (options.stillIdle !== undefined && !options.stillIdle()) {
         return false
     }
     openScreen(null)

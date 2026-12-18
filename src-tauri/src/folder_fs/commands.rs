@@ -98,8 +98,8 @@ use super::grants::{
 use super::grants_file::grants_file_path;
 use super::ident::{self, GrantClass};
 use super::roots::{
-    check_pick, check_root, env_idents, protected_by_identity, roots_file_path, with_roots_ops, EnvInput, EnvMode, Policy,
-    RawEnv, RootsLock,
+    check_pick, check_root, env_idents, env_net_keys, env_share_conflict, protected_by_identity, roots_file_path,
+    with_roots_ops, EnvInput, EnvMode, Policy, RawEnv, RootsLock,
 };
 use super::walk::{self, HashReply, ListReply, ReadBudget, WalkCaps, WalkReply};
 use super::write::{
@@ -163,7 +163,7 @@ pub(crate) struct Ctx<'a, F: FolderFs, O: FileOps> {
 }
 
 #[cfg_attr(not(desktop), allow(dead_code))] // the dialog exists on desktop only
-fn label_of(canon: &Path) -> String {
+pub(crate) fn label_of(canon: &Path) -> String {
     canon.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
@@ -193,19 +193,35 @@ pub(crate) struct Target<'a> {
 
 impl<'a, F: FolderFs, O: FileOps> Ctx<'a, F, O> {
     #[cfg_attr(not(desktop), allow(dead_code))] // the dialog exists on desktop only
-    /// The pick after the dialog: the check, the identity reads outside every lock,
-    /// then the add under the lock. `None` is a cancelled dialog. A root that equals,
-    /// lies inside or contains a grant root, by path or by identity, is `overlap`; a
-    /// local root that is the profile root or an application directory by identity
-    /// is refused. An identity that cannot be read adds no refusal here. The roots
-    /// write runs under `RootsLock` alone.
+    /// The pick after the dialog: the check, the class, the identity reads outside
+    /// every lock, then the add under the lock. `None` is a cancelled dialog. An
+    /// unusable class is refused. A root that equals, lies inside or contains a grant
+    /// root, by path or by identity, is `overlap`; a local root that is the profile root
+    /// or an application directory by identity is refused. A local root's unreadable
+    /// identity adds no refusal here. A network root is refused when it is a spelling
+    /// of this PC or a WSL folder, when its identity or the local volumes cannot be
+    /// read, when an environment directory lives on another share (`profile-share`),
+    /// and, after the overlap test, when another counted share is in use
+    /// (`other-share`). The roots write runs under `RootsLock` alone.
     pub(crate) fn pick(&self, chosen: Option<PathBuf>, at: u64) -> FResult<PickReply> {
         let Some(chosen) = chosen else {
             return Ok(PickReply::Cancelled { cancelled: true });
         };
         let (canon, text) = check_pick(self.fs, self.env, &chosen, self.policy)?;
-        let class = self.fs.grant_class(&canon);
+        let view = self.fs.net_view();
+        let class = view.class(&canon);
+        if class == GrantClass::Unusable {
+            return Err(Code::Unusable);
+        }
         let cid = self.fs.dir_ident(&canon).ok();
+        let (own, share) = if class == GrantClass::Network {
+            let own = self.fs.host_names();
+            let key = ident::network_candidate(self.fs, &view, &canon, cid.as_ref(), &own)?;
+            env_share_conflict(&key, &env_net_keys(self.fs, self.env, &view)?, &own)?;
+            (own, Some(key))
+        } else {
+            (Vec::new(), None)
+        };
         let cchain = cid.map(|_| ident::chain(self.fs, &canon)).unwrap_or_default();
         if let (GrantClass::Local, Some(cid)) = (class, &cid) {
             let env = env_idents(self.fs, self.env, EnvMode::Lenient)?;
@@ -217,11 +233,14 @@ impl<'a, F: FolderFs, O: FileOps> Ctx<'a, F, O> {
             self.roots_path,
             self.ops,
             self.grants,
-            |_roots, registry| {
+            |roots, registry| {
                 if registry.overlaps_any(&canon, fold) || registry.overlaps_ident(cid.as_ref(), &cchain) {
-                    Err(Code::Overlap)
-                } else {
-                    Ok(())
+                    return Err(Code::Overlap);
+                }
+                let held = roots.canons().chain(registry.grants.values().map(|grant| grant.canon.as_str()));
+                match &share {
+                    Some(key) if ident::share_conflict(key, held, &view, &own) => Err(Code::OtherShare),
+                    _ => Ok(()),
                 }
             },
             |roots| roots.add(text.clone(), at, self.ops),
@@ -345,7 +364,7 @@ fn code_text(code: Code) -> String {
 }
 
 #[cfg_attr(not(desktop), allow(dead_code))] // the dialog exists on desktop only
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
@@ -409,7 +428,7 @@ where
 /// The native folder dialog; `None` is a cancel. The dialog is over before any lock
 /// is taken.
 #[cfg(desktop)]
-async fn pick_dialog(app: &AppHandle) -> Result<Option<PathBuf>, String> {
+pub(crate) async fn pick_dialog(app: &AppHandle) -> Result<Option<PathBuf>, String> {
     use tauri_plugin_dialog::DialogExt;
     let (sender, receiver) = futures::channel::oneshot::channel();
     app.dialog().file().pick_folder(move |picked| {

@@ -40,6 +40,7 @@ mod store2_gate;
 mod store2_put_batch;
 mod store_keys;
 mod streamed_fetch;
+mod sync_folder;
 mod writeback;
 use launch_inputs::LaunchInputs;
 use std::sync::Mutex;
@@ -929,7 +930,8 @@ pub fn run() {
         .manage(reply_store::ReplyStore::new())
         .manage(app_fs::StartupSweep::new())
         .manage(folder_fs::roots::new_state())
-        .manage(folder_fs::grants::new_state());
+        .manage(folder_fs::grants::new_state())
+        .manage(sync_folder::record::SyncState::new());
 
     #[cfg(desktop)]
     {
@@ -1090,6 +1092,9 @@ pub fn run() {
             folder_fs::commands::folder_run_open,
             folder_fs::commands::folder_run_close,
             folder_fs::commands::folder_page_reset,
+            sync_folder::pick::sync_folder_pick,
+            sync_folder::pick::sync_folder_forget,
+            sync_folder::pick::sync_folder_status,
             // Measurement builds only, and last: the handler-list source scans read up to the first `]`.
             #[cfg(feature = "measure")]
             native_measure::measure_put_status,

@@ -181,7 +181,7 @@ describe('the selected fill carries the on-selected text role (A5)', () => {
     // A static or conditional fill on the selected role must name the text role in the same element, unless it draws no text (a toggle
     // track, a dot, a swatch or a marker). The pinned counts name those fill-only elements per file, so a new one is reviewed.
     const NO_TEXT: Readonly<Record<string, number>> = {
-        'ModeVisibilityGroup.svelte': 1, 'ShellSettingRow.svelte': 1, 'display/ThemeCards.svelte': 3, 'input/NewMessageButtonRow.svelte': 1, 'plugins/PluginRow.svelte': 1,
+        'ModeVisibilityGroup.svelte': 1, 'ShellSettingRow.svelte': 1, 'StartupResumeSwitch.svelte': 1, 'display/ThemeCards.svelte': 3, 'input/NewMessageButtonRow.svelte': 1, 'plugins/PluginRow.svelte': 1,
     }
     const tagAround = (text: string, at: number): string => {
         let depth = 0

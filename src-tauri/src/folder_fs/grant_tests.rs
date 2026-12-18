@@ -24,8 +24,8 @@ use super::grants::{
     lock_grants, new_state, CreateArgs, CreateReply, GrantPickReply, GrantState, GrantsLock, Now, RunOpenReply, SubjectArg, CLAIM_MAX,
     CLAIM_TTL_MS, OPEN_GRANTS_MAX, RUN_MAX,
 };
-use super::ident::{chain, classify_canon, DirIdent, DriveType, GrantClass, CHAIN_MAX};
-use super::roots::{new_state as new_roots, roots_file_path, EnvInput, Policy, RawEnv, RootsLock};
+use super::ident::{chain, classify_canon, DirIdent, DriveType, GrantClass, LocalVolume, NetView, CHAIN_MAX};
+use super::roots::{new_state as new_roots, roots_file_path, with_roots, EnvInput, Policy, RawEnv, RootsLock};
 use super::walk::{self, PER_FILE_MAX, TOTAL_MAX, WALK_MAX_BYTES, WALK_MAX_MS};
 use super::write::{DeleteArgs, MoveArgs, RemoveTempArgs, WriteArgs};
 use super::write_record::{WriteRecord, WriteReply};
@@ -1251,6 +1251,18 @@ impl FolderFs for LockProbe<'_> {
         self.note();
         self.inner.drive_type(letter)
     }
+    fn net_view(&self) -> NetView {
+        self.note();
+        self.inner.net_view()
+    }
+    fn host_names(&self) -> Vec<String> {
+        self.note();
+        self.inner.host_names()
+    }
+    fn local_volumes(&self) -> io::Result<Vec<LocalVolume>> {
+        self.note();
+        self.inner.local_volumes()
+    }
     fn grant_class(&self, canon: &Path) -> GrantClass {
         self.note();
         self.inner.grant_class(canon)
@@ -1668,6 +1680,65 @@ mod windows_real {
             let _ = fs::remove_dir(&link);
         }
     }
+
+    /// The pick of a scratch folder through `\\localhost\<drive>$\...`: the canonical
+    /// text is `\\?\UNC\localhost\...` and no rule of the base reads it as this PC.
+    pub(super) fn workspace_pick_refuses_loopback_unc_spelling() -> Option<Option<Code>> {
+        const ROW: &str = "folder_rr4_workspace_pick_refuses_loopback_unc_spelling";
+        let state = Scratch(std::env::temp_dir().join(format!("risu-folder-grants-{}", uuid::Uuid::new_v4().simple())));
+        let base = Scratch(std::env::temp_dir().join(format!("risu-folder-grants-{}", uuid::Uuid::new_v4().simple())));
+        fs::create_dir_all(&state.0).unwrap();
+        fs::create_dir_all(base.0.join("proj")).unwrap();
+        let canon = fs::canonicalize(base.0.join("proj")).unwrap();
+        let text = canon.to_string_lossy().into_owned();
+        let Some(rest) = text.strip_prefix(r"\\?\") else {
+            skipped(ROW, "the temp directory is not a verbatim path");
+            return None;
+        };
+        let mut parts = rest.splitn(2, ':');
+        let (Some(drive), Some(tail)) = (parts.next(), parts.next()) else {
+            skipped(ROW, "the temp directory is not on a drive letter");
+            return None;
+        };
+        let spelling = PathBuf::from(format!(r"\\localhost\{drive}${tail}"));
+        match fs::canonicalize(&spelling) {
+            Ok(canonical) if canonical.to_string_lossy().starts_with(r"\\?\UNC\") => {}
+            _ => {
+                skipped(ROW, r"\\localhost\<drive>$ does not canonicalize on this PC");
+                return None;
+            }
+        }
+        let roots_path = roots_file_path(&state.0.join("local"));
+        let env: EnvInput = Ok(RawEnv {
+            app_data: state.0.join("roaming"),
+            app_local_data: state.0.join("local"),
+            home: state.0.join("no-home"),
+        });
+        let lock = new_roots();
+        let grants = new_state();
+        let ctx = Ctx {
+            fs: &RealFs,
+            ops: &RealOps,
+            lock: &lock,
+            grants: &grants,
+            roots_path: &roots_path,
+            env: &env,
+            policy: Policy::host(),
+        };
+        Some(ctx.pick(Some(spelling), AT).err())
+    }
+}
+
+#[test]
+fn folder_rr4_workspace_pick_refuses_loopback_unc_spelling() {
+    #[cfg(windows)]
+    {
+        if let Some(outcome) = windows_real::workspace_pick_refuses_loopback_unc_spelling() {
+            assert_eq!(outcome, Some(Code::ThisPc), "the pick of a loopback spelling of this PC is refused as this-pc");
+        }
+    }
+    #[cfg(not(windows))]
+    skipped("folder_rr4_workspace_pick_refuses_loopback_unc_spelling", "Windows UNC paths");
 }
 
 // ---------------------------------------------------------------------------
@@ -1704,14 +1775,14 @@ fn folder_grant_i3_chain_stops_at_64_and_at_first_unreadable() {
 }
 
 #[test]
-fn folder_grant_n28f_grant_pick_refuses_network_class() {
+fn folder_grant_n28f_network_grant_candidate_is_allowed() {
     let rig = Rig::new();
-    rig.fake.set_network("/work/proj");
-    assert_eq!(rig.ctx().grant_pick(Some(logical("/work/proj")), NOW).err(), Some(Code::Unusable));
-    assert_eq!(rig.ctx().grant_pick(Some(logical("/work/proj/sub")), NOW).err(), Some(Code::Unusable));
+    rig.fake.dir("/nas/s/a");
+    rig.fake.set_network("/nas/s");
+    assert!(rig.ctx().grant_pick(Some(logical("/nas/s/a")), NOW).is_ok());
     assert!(rig.ctx().grant_pick(Some(logical("/work/other")), NOW).is_ok());
-    // A workspace pick has no class refusal: a network folder is the user's choice there.
-    assert!(matches!(rig.ctx().pick(Some(logical("/work/proj")), AT), Ok(PickReply::Picked { .. })));
+    // A workspace pick of a network folder on the only share stays allowed.
+    assert!(matches!(rig.ctx().pick(Some(logical("/nas/s/a")), AT), Ok(PickReply::Picked { .. })));
 }
 
 #[test]
@@ -2048,4 +2119,522 @@ fn folder_grant_a8_auto_changes_no_native_outcome() {
         }
         assert_eq!(rig.open_grants(&[&live.grant], false).handles.len(), 1, "auto {auto:?}");
     }
+}
+
+// ---------------------------------------------------------------------------
+// D1-1c: the share rule, the this-PC and WSL rules and the class at the picks
+// ---------------------------------------------------------------------------
+
+#[test]
+fn folder_grant_n24_workspace_pick_on_other_share_refused() {
+    let rig = Rig::new();
+    rig.fake.dir("/nas/home/a").dir("/nas/homes/b");
+    rig.fake.set_network("/nas/home");
+    rig.fake.set_network("/nas/homes");
+    assert!(rig.ctx().pick(Some(logical("/nas/home/a")), AT).is_ok());
+    assert!(rig.ctx().pick(Some(logical("/nas/homes/b")), AT).is_err(), "a second share is refused");
+}
+
+#[test]
+fn folder_grant_n26_workspace_pick_of_loopback_name_refused() {
+    let rig = Rig::new();
+    rig.fake.dir("/localhost/c$/x");
+    rig.fake.set_network("/localhost/c$");
+    assert!(rig.ctx().pick(Some(logical("/localhost/c$/x")), AT).is_err(), "a loopback spelling of this PC is refused");
+}
+
+#[test]
+fn folder_grant_n26_workspace_pick_of_wsl_refused() {
+    let rig = Rig::new();
+    rig.fake.dir("/wsl.localhost/Ubuntu/tmp").dir("/wsl$/Ubuntu/tmp");
+    rig.fake.set_network("/wsl.localhost/Ubuntu");
+    rig.fake.set_network("/wsl$/Ubuntu");
+    assert!(rig.ctx().pick(Some(logical("/wsl.localhost/Ubuntu/tmp")), AT).is_err());
+    assert!(rig.ctx().pick(Some(logical("/wsl$/Ubuntu/tmp")), AT).is_err());
+}
+
+#[test]
+fn folder_grant_n28_workspace_pick_of_unusable_class_refused() {
+    let rig = Rig::new();
+    rig.fake.set_unusable("/work/proj");
+    assert!(rig.ctx().pick(Some(logical("/work/proj")), AT).is_err());
+    assert!(rig.ctx().pick(Some(logical("/work/other")), AT).is_ok());
+}
+
+#[test]
+fn folder_grant_n26e_workspace_pick_off_the_profile_share_refused() {
+    let mut rig = Rig::new();
+    rig.fake.dir("/corp/u/proj").dir("/nas/s/a");
+    rig.fake.set_network("/corp/u");
+    rig.fake.set_network("/nas/s");
+    rig.env = Ok(RawEnv {
+        app_data: logical("/appdata/risu"),
+        app_local_data: logical("/appdata/risu"),
+        home: logical("/corp/u"),
+    });
+    assert!(rig.ctx().pick(Some(logical("/nas/s/a")), AT).is_err(), "another share than the profile's is refused");
+}
+
+/// A fake with five shares (`/nas/home`, `/nas/homes`, `/nas/s`, `/192.168.0.5/s`,
+/// `/nas2/t`) and a folder or two on each.
+fn net_rig() -> Rig {
+    let rig = Rig::new();
+    rig.fake
+        .dir("/nas/home/a")
+        .dir("/nas/home/c")
+        .dir("/nas/homes/b")
+        .dir("/192.168.0.5/s/z")
+        .dir("/nas/s/a/sub")
+        .dir("/nas/s/c")
+        .dir("/nas/s/off")
+        .dir("/nas/s/g/inner")
+        .dir("/nas2/t/z");
+    for share in ["/nas/home", "/nas/homes", "/nas/s", "/192.168.0.5/s", "/nas2/t"] {
+        rig.fake.set_network(share);
+    }
+    rig
+}
+
+/// A root in the allow set that no pick checked: the state an older build left.
+fn add_root(rig: &Rig, dir: &str) {
+    let text = logical(dir).to_string_lossy().into_owned();
+    with_roots(&rig.lock, &rig.roots_path, |roots| roots.add(text, AT, &RealOps));
+}
+
+fn gpick_code(rig: &Rig, dir: &str) -> Option<Code> {
+    rig.ctx().grant_pick(Some(logical(dir)), NOW).err()
+}
+
+/// The create of a claim at `dir`; the claim itself passed the grant pick.
+fn create_code(rig: &Rig, dir: &str, who: &str) -> Option<Code> {
+    let claim = rig.claim(dir);
+    rig.try_create(&claim, who, &["discover"], "session", None).err()
+}
+
+/// A workspace pick that is expected to pass.
+fn picked(rig: &Rig, dir: &str) {
+    assert!(matches!(rig.ctx().pick(Some(logical(dir)), AT), Ok(PickReply::Picked { .. })), "{dir}");
+}
+
+#[test]
+fn folder_grant_n24_network_pair_on_other_share_is_refused() {
+    // An allow-set root against a workspace pick and a create, by name and by IP,
+    // whatever the identities say.
+    for (first, second) in [("/nas/home/a", "/nas/homes/b"), ("/nas/s/a", "/192.168.0.5/s/z")] {
+        for same_ident in [false, true] {
+            let rig = net_rig();
+            if same_ident {
+                rig.fake.set_ident(second, Some(ident_at(&rig, first)));
+            }
+            picked(&rig, first);
+            assert_eq!(pick_code(&rig.ctx(), second), Some(Code::OtherShare), "{first} {second} {same_ident}");
+            assert_eq!(gpick_code(&rig, second), None, "the claim is issued; the create refuses");
+            assert_eq!(create_code(&rig, second, "a1"), Some(Code::OtherShare), "{first} {second} {same_ident}");
+            assert_eq!(rig.grant_count(), 0);
+        }
+    }
+    // A grant against a workspace pick and another grant.
+    let rig = net_rig();
+    rig.try_grant("/nas/home/a", "a1", &["discover"], "session", None).expect("the first share is free");
+    assert_eq!(pick_code(&rig.ctx(), "/nas/homes/b"), Some(Code::OtherShare));
+    assert_eq!(create_code(&rig, "/nas/homes/b", "a2"), Some(Code::OtherShare));
+    assert_eq!(rig.grant_count(), 1);
+    // Overlap keeps its code when a share rule would also refuse: a root of another
+    // share is in use, and the candidate lies inside a grant of its own share.
+    let rig = net_rig();
+    rig.try_grant("/nas/s/a", "a1", &["discover"], "session", None).expect("the share is free");
+    add_root(&rig, "/nas2/t/z");
+    assert_eq!(pick_code(&rig.ctx(), "/nas/s/a/sub"), Some(Code::Overlap));
+    assert_eq!(create_code(&rig, "/nas/s/a/sub", "a2"), Some(Code::Overlap));
+}
+
+#[test]
+fn folder_grant_n24b_same_share_disjoint_paths_allowed_without_file_ids() {
+    let rig = net_rig();
+    for dir in ["/nas/s/a", "/nas/s/c", "/nas/s/off"] {
+        rig.fake.set_ident(dir, Some((5, None)));
+    }
+    picked(&rig, "/nas/s/a");
+    picked(&rig, "/nas/s/c");
+    rig.try_grant("/nas/s/off", "a1", &["discover"], "session", None).expect("a grant beside roots of its share");
+    rig.try_grant("/nas/s/g", "a2", &["discover"], "session", None).expect("a second grant on the same share");
+}
+
+#[test]
+fn folder_grant_n24b_same_share_nested_is_overlap() {
+    let rig = net_rig();
+    rig.try_grant("/nas/s/a", "a1", &["discover"], "session", None).expect("the grant is created");
+    assert_eq!(pick_code(&rig.ctx(), "/nas/s/a/sub"), Some(Code::Overlap));
+    assert_eq!(create_code(&rig, "/nas/s/a/sub", "a2"), Some(Code::Overlap));
+}
+
+#[test]
+fn folder_grant_n24b_share_key_is_case_folded() {
+    let rig = Rig::new();
+    rig.fake.dir("/NAS/s/a").dir("/nas/S/b");
+    rig.fake.set_network("/NAS/s");
+    rig.fake.set_network("/nas/S");
+    picked(&rig, "/NAS/s/a");
+    rig.try_grant("/nas/S/b", "a1", &["discover"], "session", None).expect("one share by two spellings of its case");
+    picked(&rig, "/NAS/s/a");
+}
+
+#[test]
+fn folder_grant_n24x_this_pc_and_wsl_roots_do_not_count_as_share_in_use() {
+    let rig = net_rig();
+    rig.fake.dir("/localhost/c$/x").dir("/wsl.localhost/Ubuntu/y").dir("/ownpc/s/w");
+    for share in ["/localhost/c$", "/wsl.localhost/Ubuntu", "/ownpc/s"] {
+        rig.fake.set_network(share);
+    }
+    rig.fake.set_host_names(&["OWNPC"]);
+    for legacy in ["/localhost/c$/x", "/wsl.localhost/Ubuntu/y", "/ownpc/s/w"] {
+        add_root(&rig, legacy);
+    }
+    picked(&rig, "/nas/s/a");
+    rig.try_grant("/nas/s/c", "a1", &["discover"], "session", None).expect("a share is free beside legacy roots");
+    // A root of a real share still counts.
+    let control = net_rig();
+    add_root(&control, "/nas2/t/z");
+    assert_eq!(pick_code(&control.ctx(), "/nas/s/a"), Some(Code::OtherShare));
+    assert_eq!(create_code(&control, "/nas/s/a", "a1"), Some(Code::OtherShare));
+    // With no own names known, a root on an own name counts: the rule fails closed.
+    let unknown = net_rig();
+    unknown.fake.dir("/ownpc/s/w");
+    unknown.fake.set_network("/ownpc/s");
+    add_root(&unknown, "/ownpc/s/w");
+    assert_eq!(pick_code(&unknown.ctx(), "/nas/s/a"), Some(Code::OtherShare));
+}
+
+#[test]
+fn folder_grant_n25_offline_network_root_costs_no_io_and_adds_no_refusal_beyond_the_path_and_share_rules() {
+    let rig = net_rig();
+    rig.try_grant("/nas/s/g", "a2", &["discover"], "session", None).expect("the grant is created");
+    add_root(&rig, "/nas/s/off");
+    rig.fake.set_ident("/nas/s/g", None);
+    rig.fake.set_ident("/nas/s/off", None);
+    rig.fake.clear_ident_reads();
+    picked(&rig, "/work/other");
+    picked(&rig, "/nas/s/c");
+    assert!(rig.ctx().grant_pick(Some(logical("/nas/s/a")), NOW).is_ok());
+    assert_eq!(pick_code(&rig.ctx(), "/nas/s/g/inner"), Some(Code::Overlap));
+    // An offline root is still the share in use.
+    assert_eq!(pick_code(&rig.ctx(), "/nas2/t/z"), Some(Code::OtherShare));
+    let candidates = ["/work/other", "/nas/s/c", "/nas/s/a", "/nas/s/g/inner", "/nas2/t/z", "/home/u", "/appdata/risu"];
+    let allowed: Vec<PathBuf> =
+        candidates.iter().flat_map(|dir| logical(dir).ancestors().map(Path::to_path_buf).collect::<Vec<_>>()).collect();
+    let reads = rig.fake.ident_reads();
+    assert!(!reads.is_empty());
+    for read in &reads {
+        assert!(allowed.contains(read), "{read:?} is neither in the chain of a candidate nor an environment directory");
+    }
+    assert!(!reads.contains(&logical("/nas/s/off")), "an offline allow-set root is never read");
+}
+
+#[test]
+fn folder_grant_n26_this_pc_by_host_name_at_both_picks() {
+    let rig = net_rig();
+    let prefixes = ["/localhost/c$", "/LocalHost/c$", "/127.0.0.1/c$", "/[::1]/c$", "/ownpc/s", "/OwnPC.corp.local/s"];
+    for prefix in prefixes {
+        rig.fake.dir(&format!("{prefix}/x"));
+        rig.fake.set_network(prefix);
+    }
+    rig.fake.set_host_names(&["OWNPC", "ownpc.CORP.local"]);
+    for prefix in prefixes {
+        let dir = format!("{prefix}/x");
+        assert_eq!(pick_code(&rig.ctx(), &dir), Some(Code::ThisPc), "{dir}");
+        assert_eq!(gpick_code(&rig, &dir), Some(Code::ThisPc), "{dir}");
+    }
+    assert_eq!(rig.ctx().grants_list().grants.len(), 0);
+}
+
+#[test]
+fn folder_grant_n26_this_pc_by_serial_at_both_picks() {
+    let rig = net_rig();
+    rig.fake.set_ident("/nas/s/a", Some((77, Some(5))));
+    rig.fake.set_local_volumes(Ok(vec![LocalVolume::Serial(3), LocalVolume::NoMedia, LocalVolume::Serial(77)]));
+    assert_eq!(pick_code(&rig.ctx(), "/nas/s/a"), Some(Code::ThisPc));
+    assert_eq!(gpick_code(&rig, "/nas/s/a"), Some(Code::ThisPc));
+    // A volume that is not the candidate's changes nothing.
+    rig.fake.set_local_volumes(Ok(vec![LocalVolume::Serial(78)]));
+    picked(&rig, "/nas/s/a");
+    assert!(rig.ctx().grant_pick(Some(logical("/nas/s/c")), NOW).is_ok());
+}
+
+#[test]
+fn folder_grant_n26_serial_unreadable_is_unverifiable_at_both_picks() {
+    let rig = net_rig();
+    rig.fake.set_ident("/nas/s/a", None);
+    assert_eq!(pick_code(&rig.ctx(), "/nas/s/a"), Some(Code::Unverifiable));
+    assert_eq!(gpick_code(&rig, "/nas/s/a"), Some(Code::Unverifiable));
+    // A Local folder keeps its own rule: the workspace pick adds no refusal, the grant pick is unusable.
+    rig.fake.set_ident("/work/other", None);
+    picked(&rig, "/work/other");
+    assert_eq!(gpick_code(&rig, "/work/other"), Some(Code::Unusable));
+}
+
+#[test]
+fn folder_grant_n26_wsl_is_refused_at_both_picks() {
+    let rig = net_rig();
+    for prefix in ["/wsl.localhost/Ubuntu", "/WSL$/Ubuntu", "/wsl$/Debian"] {
+        rig.fake.dir(&format!("{prefix}/tmp"));
+        rig.fake.set_network(prefix);
+        let dir = format!("{prefix}/tmp");
+        assert_eq!(pick_code(&rig.ctx(), &dir), Some(Code::WslFolder), "{dir}");
+        assert_eq!(gpick_code(&rig, &dir), Some(Code::WslFolder), "{dir}");
+    }
+}
+
+#[test]
+fn folder_grant_n26_the_host_rule_comes_before_the_volume_read() {
+    let rig = net_rig();
+    rig.fake.dir("/localhost/c$/x");
+    rig.fake.set_network("/localhost/c$");
+    rig.fake.set_local_volumes(Err(()));
+    assert_eq!(pick_code(&rig.ctx(), "/localhost/c$/x"), Some(Code::ThisPc), "a failed enumeration does not hide a name");
+    assert_eq!(rig.fake.calls().local_volumes, 0);
+}
+
+#[test]
+fn folder_grant_n26v_volume_without_media_is_skipped() {
+    let rig = net_rig();
+    rig.fake.set_ident("/nas/s/a", Some((77, Some(5))));
+    rig.fake.set_local_volumes(Ok(vec![LocalVolume::NoMedia, LocalVolume::Serial(3), LocalVolume::NoMedia]));
+    picked(&rig, "/nas/s/a");
+    assert!(rig.ctx().grant_pick(Some(logical("/nas/s/c")), NOW).is_ok());
+}
+
+#[test]
+fn folder_grant_n26v_unreadable_mounted_volume_is_unverifiable() {
+    let rig = net_rig();
+    rig.fake.set_ident("/nas/s/a", Some((77, Some(5))));
+    rig.fake.set_local_volumes(Ok(vec![LocalVolume::Serial(3), LocalVolume::Unreadable]));
+    assert_eq!(pick_code(&rig.ctx(), "/nas/s/a"), Some(Code::Unverifiable));
+    assert_eq!(gpick_code(&rig, "/nas/s/a"), Some(Code::Unverifiable));
+    // A match is still this-pc, whatever else could not be read.
+    rig.fake.set_local_volumes(Ok(vec![LocalVolume::Unreadable, LocalVolume::Serial(77)]));
+    assert_eq!(pick_code(&rig.ctx(), "/nas/s/a"), Some(Code::ThisPc));
+}
+
+#[test]
+fn folder_grant_n26v_volume_enumeration_failure_is_unverifiable() {
+    let rig = net_rig();
+    rig.fake.set_local_volumes(Err(()));
+    assert_eq!(pick_code(&rig.ctx(), "/nas/s/a"), Some(Code::Unverifiable));
+    assert_eq!(gpick_code(&rig, "/nas/s/a"), Some(Code::Unverifiable));
+}
+
+#[test]
+fn folder_grant_n26v_a_seam_without_a_volume_source_is_unverifiable() {
+    // The default `local_volumes` of the trait fails closed.
+    struct NoVolumes<'a>(&'a Fake);
+    impl FolderFs for NoVolumes<'_> {
+        type Dir = <Fake as FolderFs>::Dir;
+        type File = <Fake as FolderFs>::File;
+        fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
+            self.0.canonicalize(path)
+        }
+        fn lstat(&self, path: &Path) -> io::Result<Meta> {
+            self.0.lstat(path)
+        }
+        fn open_root(&self, canon: &Path) -> io::Result<Self::Dir> {
+            self.0.open_root(canon)
+        }
+        fn lstat_at(&self, dir: &Self::Dir, name: &OsStr) -> io::Result<Meta> {
+            self.0.lstat_at(dir, name)
+        }
+        fn open_dir_at(&self, dir: &Self::Dir, name: &OsStr) -> io::Result<Self::Dir> {
+            self.0.open_dir_at(dir, name)
+        }
+        fn open_file_at(&self, dir: &Self::Dir, name: &OsStr) -> io::Result<Self::File> {
+            self.0.open_file_at(dir, name)
+        }
+        fn dir_meta(&self, dir: &Self::Dir) -> io::Result<Meta> {
+            self.0.dir_meta(dir)
+        }
+        fn file_meta(&self, file: &Self::File) -> io::Result<Meta> {
+            self.0.file_meta(file)
+        }
+        fn final_path_dir(&self, dir: &Self::Dir) -> Option<io::Result<PathBuf>> {
+            self.0.final_path_dir(dir)
+        }
+        fn final_path_file(&self, file: &Self::File) -> Option<io::Result<PathBuf>> {
+            self.0.final_path_file(file)
+        }
+        fn list(&self, dir: &Self::Dir) -> io::Result<Vec<(OsString, Meta)>> {
+            self.0.list(dir)
+        }
+        fn read_into(&self, file: &mut Self::File, buf: &mut [u8]) -> io::Result<usize> {
+            self.0.read_into(file, buf)
+        }
+        fn dir_ident(&self, path: &Path) -> io::Result<DirIdent> {
+            self.0.dir_ident(path)
+        }
+        fn net_view(&self) -> NetView {
+            self.0.net_view()
+        }
+    }
+    let rig = net_rig();
+    let wrapped = NoVolumes(&rig.fake);
+    let ctx = Ctx {
+        fs: &wrapped,
+        ops: &RealOps,
+        lock: &rig.lock,
+        grants: &rig.grants,
+        roots_path: &rig.roots_path,
+        env: &rig.env,
+        policy: Policy { fold: false, mount_check: false },
+    };
+    assert_eq!(ctx.pick(Some(logical("/nas/s/a")), AT).err(), Some(Code::Unverifiable));
+    assert!(ctx.pick(Some(logical("/work/other")), AT).is_ok());
+}
+
+#[test]
+fn folder_grant_n26v_local_candidate_never_enumerates() {
+    let rig = net_rig();
+    rig.fake.set_local_volumes(Ok(vec![LocalVolume::Unreadable]));
+    rig.fake.set_host_names(&["OWNPC"]);
+    picked(&rig, "/work/other");
+    let claim = rig.claim("/work/proj");
+    rig.try_create(&claim, "a1", &["discover"], "session", None).expect("a local grant is created");
+    let calls = rig.fake.calls();
+    assert_eq!((calls.host_names, calls.local_volumes), (0, 0), "a Local pick reads neither the names nor the volumes");
+    // The counters count: a Network pick reads both.
+    assert_eq!(pick_code(&rig.ctx(), "/nas/s/a"), Some(Code::Unverifiable));
+    let calls = rig.fake.calls();
+    assert_eq!((calls.host_names, calls.local_volumes), (1, 1));
+}
+
+/// The environment with one directory on the share `/corp/u`; `which` is 0 for the
+/// profile root, 1 for the roaming and 2 for the local application data directory.
+fn profile_rig(which: usize) -> Rig {
+    let mut rig = net_rig();
+    rig.fake.dir("/corp/u/proj");
+    rig.fake.set_network("/corp/u");
+    let mut env = (logical("/home/u"), logical("/appdata/risu"), logical("/appdata/risu"));
+    match which {
+        0 => env.0 = logical("/corp/u"),
+        1 => env.1 = logical("/corp/u"),
+        _ => env.2 = logical("/corp/u"),
+    }
+    rig.env = Ok(RawEnv { home: env.0, app_data: env.1, app_local_data: env.2 });
+    rig
+}
+
+#[test]
+fn folder_grant_n26e_network_env_dir_share_rule() {
+    for which in 0..3 {
+        let rig = profile_rig(which);
+        // Another share is the profile-share refusal, never the other-share one.
+        assert_eq!(pick_code(&rig.ctx(), "/nas/s/a"), Some(Code::ProfileShare), "{which}");
+        assert_eq!(gpick_code(&rig, "/nas/s/a"), Some(Code::ProfileShare), "{which}");
+        let (equal, inside) = if which == 0 {
+            (Some(Code::ProfileRoot), None)
+        } else {
+            (Some(Code::AppData), Some(Code::AppData))
+        };
+        assert_eq!(pick_code(&rig.ctx(), "/corp/u"), equal, "{which}");
+        assert_eq!(gpick_code(&rig, "/corp/u"), equal, "{which}");
+        assert_eq!(pick_code(&rig.ctx(), "/corp/u/proj"), inside, "{which}");
+        assert_eq!(gpick_code(&rig, "/corp/u/proj"), inside, "{which}");
+    }
+}
+
+#[test]
+fn folder_grant_n26e_a_candidate_on_the_profile_share_is_allowed_and_another_share_is_not() {
+    let rig = profile_rig(0);
+    rig.fake.dir("/corp/v/d");
+    rig.fake.set_network("/corp/v");
+    assert_eq!(pick_code(&rig.ctx(), "/corp/v/d"), Some(Code::ProfileShare));
+    picked(&rig, "/corp/u/proj");
+}
+
+#[test]
+fn folder_grant_n26e_environment_on_this_pc_or_wsl_is_not_a_share_in_use() {
+    for (home, share) in [("/wsl.localhost/Ubuntu/home/u", "/wsl.localhost/Ubuntu"), ("/localhost/c$/Users/u", "/localhost/c$")] {
+        let mut rig = net_rig();
+        rig.fake.dir(home);
+        rig.fake.set_network(share);
+        rig.env = Ok(RawEnv { home: logical(home), app_data: logical("/appdata/risu"), app_local_data: logical("/appdata/risu") });
+        picked(&rig, "/nas/s/a");
+        assert!(rig.ctx().grant_pick(Some(logical("/nas/s/c")), NOW).is_ok(), "{home}");
+    }
+}
+
+#[test]
+fn folder_grant_n26e_environment_directory_that_fails_to_canonicalize_refuses() {
+    for which in 0..3 {
+        for grant in [false, true] {
+            let rig = profile_rig(which);
+            rig.fake.before_open("/nas/s/a", |state| state.fail_canonicalize_once("/corp/u"));
+            let code = if grant { gpick_code(&rig, "/nas/s/a") } else { pick_code(&rig.ctx(), "/nas/s/a") };
+            assert_eq!(code, Some(Code::Unusable), "{which} {grant}");
+        }
+    }
+}
+
+#[test]
+fn folder_grant_n26c_existing_wsl_and_loopback_roots_keep_working() {
+    let rig = net_rig();
+    rig.fake.dir("/localhost/c$/x").dir("/wsl.localhost/Ubuntu/y");
+    rig.fake.set_network("/localhost/c$");
+    rig.fake.set_network("/wsl.localhost/Ubuntu");
+    for legacy in ["/localhost/c$/x", "/wsl.localhost/Ubuntu/y"] {
+        add_root(&rig, legacy);
+        let text = logical(legacy).to_string_lossy().into_owned();
+        assert!(rig.ctx().check_root(&text).is_ok(), "{legacy}");
+        assert!(rig.ctx().list(&text, "", 10).is_ok(), "{legacy}");
+    }
+}
+
+#[test]
+fn folder_grant_n27c_same_share_nested_by_path_is_overlap_whatever_the_identities_say() {
+    // The grant's identity has no file id, so identity gives no evidence: the path alone decides.
+    let rig = net_rig();
+    rig.fake.set_ident("/nas/s/a", Some((1, None)));
+    rig.try_grant("/nas/s/a", "a1", &["discover"], "session", None).expect("the grant is created");
+    rig.fake.set_ident("/nas/s/a/sub", Some((99, Some(1))));
+    assert_eq!(pick_code(&rig.ctx(), "/nas/s/a/sub"), Some(Code::Overlap));
+    assert_eq!(create_code(&rig, "/nas/s/a/sub", "a2"), Some(Code::Overlap));
+}
+
+#[test]
+fn folder_grant_n27d_local_and_network_on_different_volumes_are_allowed() {
+    let rig = net_rig();
+    rig.fake.set_ident("/nas/s/a", Some((99, Some(1))));
+    rig.try_grant("/work/proj", "a1", &["discover"], "session", None).expect("the local grant is created");
+    picked(&rig, "/nas/s/a");
+    rig.try_grant("/nas/s/c", "a2", &["discover"], "session", None).expect("a network grant beside a local one");
+}
+
+#[test]
+fn folder_grant_n17_network_picks_and_create_hold_no_lock_across_io() {
+    let rig = net_rig();
+    rig.try_grant("/nas/s/g", "a2", &["discover"], "session", None).expect("a network grant is in memory");
+    add_root(&rig, "/nas/s/off");
+    let probe = LockProbe { inner: &rig.fake, roots: &rig.lock, grants: &rig.grants, seen: RefCell::new(Vec::new()) };
+    let ctx = Ctx {
+        fs: &probe,
+        ops: &RealOps,
+        lock: &rig.lock,
+        grants: &rig.grants,
+        roots_path: &rig.roots_path,
+        env: &rig.env,
+        policy: Policy { fold: false, mount_check: false },
+    };
+    let claim = match ctx.grant_pick(Some(logical("/nas/s/a")), NOW).expect("a network claim") {
+        GrantPickReply::Picked { claim, .. } => claim,
+        other => panic!("{other:?}"),
+    };
+    assert!(matches!(ctx.pick(Some(logical("/nas/s/c")), AT), Ok(PickReply::Picked { .. })));
+    let args = CreateArgs {
+        claim,
+        subject: sub("assistant", "a1"),
+        rights: strs(&["discover"]),
+        duration: "session".into(),
+        run: None,
+    };
+    ctx.grant_create(&args, NOW).expect("the network grant is created");
+    let seen = probe.seen.borrow();
+    assert!(seen.len() > 20, "the probe saw the calls: {}", seen.len());
+    assert!(seen.iter().all(|held| *held == (false, false)), "a lock was held across a file-system call");
 }

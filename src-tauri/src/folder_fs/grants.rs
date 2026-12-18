@@ -30,10 +30,10 @@ use serde::{Deserialize, Serialize};
 use super::arming::OnceArm;
 use super::commands::{EmptyReply, Ctx};
 use super::grants_file::{Auto, GrantsStore};
-use super::ident::{self, identity_yes, revalidate_ident, DirIdent, GrantClass};
+use super::ident::{self, identity_yes, revalidate_ident, share_conflict, DirIdent, GrantClass, NetView};
 use super::roots::{
-    check_pick, check_root, env_idents, protected_by_identity, with_roots_ops, EnvIdents, EnvInput, EnvMode, FileState,
-    FolderRoots, Policy, RootsLock,
+    check_pick, check_root, env_idents, env_net_keys, env_share_conflict, protected_by_identity, with_roots_ops,
+    EnvIdents, EnvInput, EnvMode, FileState, FolderRoots, Policy, RootsLock,
 };
 use super::walk::starts_with_components;
 use super::{Code, FResult, FolderFs};
@@ -291,6 +291,9 @@ struct Claim {
     mono_at: u64,
     ident: DirIdent,
     chain: Vec<DirIdent>,
+    /// The share key of a Network folder, memory only: the create tests it against
+    /// every share in use.
+    net: Option<String>,
 }
 
 #[derive(Debug)]
@@ -327,13 +330,13 @@ fn label_of(canon: &str) -> String {
 
 impl GrantRegistry {
     /// Whether `canon` equals, lies inside or contains any grant root.
-    pub(super) fn overlaps_any(&self, canon: &Path, fold: bool) -> bool {
+    pub(crate) fn overlaps_any(&self, canon: &Path, fold: bool) -> bool {
         self.grants.values().any(|grant| related(canon, Path::new(&grant.canon), fold))
     }
 
     /// Whether the candidate (identity `c` and its chain) is the same folder as, inside
     /// or around any grant root, by identity. No evidence is `false`.
-    pub(super) fn overlaps_ident(&self, c: Option<&DirIdent>, c_chain: &[DirIdent]) -> bool {
+    pub(crate) fn overlaps_ident(&self, c: Option<&DirIdent>, c_chain: &[DirIdent]) -> bool {
         self.grants.values().any(|grant| identity_yes(c, c_chain, grant.ident.as_ref(), grant.chain.as_deref()))
     }
 
@@ -372,6 +375,7 @@ impl GrantRegistry {
         &mut self,
         roots: &FolderRoots,
         new: &NewGrant<'_>,
+        shares: Option<&ShareContext<'_>>,
         now: Now,
         fold: bool,
         ops: &O,
@@ -389,6 +393,7 @@ impl GrantRegistry {
         }
         let canon = self.claims[at].canon.clone();
         let (claim_ident, claim_chain) = (self.claims[at].ident, self.claims[at].chain.clone());
+        let claim_net = self.claims[at].net.clone();
         let path = Path::new(&canon);
         if roots.canons().any(|root| related(path, Path::new(root), fold)) {
             return Err(Code::Overlap);
@@ -404,6 +409,14 @@ impl GrantRegistry {
                 || identity_yes(Some(&claim_ident), &claim_chain, grant.ident.as_ref(), grant.chain.as_deref())
             {
                 return Err(Code::Overlap);
+            }
+        }
+        // After every overlap test, so an overlap keeps its code; text only.
+        if let Some(key) = &claim_net {
+            let context = shares.ok_or(Code::Unverifiable)?;
+            let held = roots.canons().chain(self.grants.values().map(|grant| grant.canon.as_str()));
+            if share_conflict(key, held, context.view, context.own) {
+                return Err(Code::OtherShare);
             }
         }
         let duration = match (new.kind, new.run) {
@@ -449,6 +462,12 @@ impl GrantRegistry {
         self.grants.insert(id, grant);
         Ok(CreateReply { grant: view, kept: true, handle })
     }
+}
+
+/// What a create of a Network claim needs for the share rule, read before any lock.
+struct ShareContext<'a> {
+    view: &'a NetView,
+    own: &'a [String],
 }
 
 /// Everything `create` reads from the page, checked.
@@ -713,26 +732,42 @@ fn revalidate<F: FolderFs>(
 impl<F: FolderFs, O: FileOps> Ctx<'_, F, O> {
     /// The grant pick after the dialog: the pick check, the class, the identity of the
     /// folder and its chain, and the protected-root identity check, all outside every
-    /// lock, then the claim under `GrantsLock`. `None` is a cancelled dialog. A folder
-    /// whose identity cannot be read, or an environment directory whose identity
-    /// cannot be read, is `unusable`.
+    /// lock, then the claim under `GrantsLock`. `None` is a cancelled dialog. An
+    /// unusable class is refused. A local folder whose identity cannot be read, or an
+    /// environment directory whose identity cannot be read, is `unusable`. A network
+    /// folder is refused when it is a spelling of this PC or a WSL folder
+    /// (`this-pc`, `wsl-folder`), when its identity or the local volumes cannot be
+    /// read (`unverifiable`), and when an environment directory lives on another share
+    /// (`profile-share`). Its share against the shares in use is tested at the create.
     #[cfg_attr(not(desktop), allow(dead_code))] // the dialog exists on desktop only
     pub(crate) fn grant_pick(&self, chosen: Option<PathBuf>, now: Now) -> FResult<GrantPickReply> {
         let Some(chosen) = chosen else {
             return Ok(GrantPickReply::Cancelled { cancelled: true });
         };
         let (canon, text) = check_pick(self.fs, self.env, &chosen, self.policy)?;
-        if self.fs.grant_class(&canon) != GrantClass::Local {
+        let view = self.fs.net_view();
+        let class = view.class(&canon);
+        if class == GrantClass::Unusable {
             return Err(Code::Unusable);
         }
-        let ident = self.fs.dir_ident(&canon).map_err(|_| Code::Unusable)?;
+        let read = self.fs.dir_ident(&canon);
+        let (ident, net) = if class == GrantClass::Network {
+            let own = self.fs.host_names();
+            let key = ident::network_candidate(self.fs, &view, &canon, read.as_ref().ok(), &own)?;
+            env_share_conflict(&key, &env_net_keys(self.fs, self.env, &view)?, &own)?;
+            (read.map_err(|_| Code::Unverifiable)?, Some(key))
+        } else {
+            (read.map_err(|_| Code::Unusable)?, None)
+        };
         let chain = ident::chain(self.fs, &canon);
-        let env = env_idents(self.fs, self.env, EnvMode::Strict)?;
-        protected_by_identity(&env, &ident, &chain)?;
+        if net.is_none() {
+            let env = env_idents(self.fs, self.env, EnvMode::Strict)?;
+            protected_by_identity(&env, &ident, &chain)?;
+        }
         let claim = new_id();
         let label = label_of(&text);
         let mut registry = lock_grants(self.grants);
-        registry.claims.push_back(Claim { id: claim.clone(), canon: text.clone(), mono_at: now.mono, ident, chain });
+        registry.claims.push_back(Claim { id: claim.clone(), canon: text.clone(), mono_at: now.mono, ident, chain, net });
         while registry.claims.len() > CLAIM_MAX {
             registry.claims.pop_front();
         }
@@ -753,8 +788,12 @@ impl<F: FolderFs, O: FileOps> Ctx<'_, F, O> {
         }
         let new = NewGrant { claim: &args.claim, subject, rights, kind, run: args.run.as_deref() };
         let fold = self.policy.fold;
+        // The snapshot and the names are read before any lock, and only for a Network claim.
+        let network = lock_grants(self.grants).claims.iter().any(|claim| claim.id == args.claim && claim.net.is_some());
+        let shares = network.then(|| (self.fs.net_view(), self.fs.host_names()));
+        let context = shares.as_ref().map(|(view, own)| ShareContext { view, own });
         with_both(self.lock, self.roots_path, self.ops, self.grants, |roots, registry| {
-            registry.create(roots, &new, now, fold, self.ops)
+            registry.create(roots, &new, context.as_ref(), now, fold, self.ops)
         })
     }
 

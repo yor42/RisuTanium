@@ -8,7 +8,9 @@
 //! stored identity is checked again when a run opens: any mismatch refuses, and a
 //! missing stored or current identity is never honoured as a match.
 
-use std::path::Path;
+use std::io;
+use std::net::IpAddr;
+use std::path::{Component, Path, Prefix};
 
 use super::{Code, FResult, FolderFs};
 
@@ -101,8 +103,9 @@ impl DriveType {
     }
 }
 
-/// Where a grant root lives. Only `Local` roots are granted in this stage; a
-/// `Network` root is `unusable` until the share key lands.
+/// Where a grant root lives. A `Network` root is subject to the share rule and the
+/// this-PC rules (`network_candidate`, `share_conflict`); an `Unusable` root is
+/// refused at both picks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum GrantClass {
     Local,
@@ -118,7 +121,6 @@ pub(crate) enum GrantClass {
 /// path is Unusable.
 #[cfg(windows)]
 pub(crate) fn classify_canon(canon: &Path, drive_type: impl Fn(u8) -> DriveType) -> GrantClass {
-    use std::path::{Component, Prefix};
     match canon.components().next() {
         Some(Component::Prefix(prefix)) => match prefix.kind() {
             Prefix::VerbatimDisk(letter) => match drive_type(letter.to_ascii_uppercase()) {
@@ -138,6 +140,218 @@ pub(crate) fn classify_canon(canon: &Path, drive_type: impl Fn(u8) -> DriveType)
 #[cfg(not(windows))]
 pub(crate) fn classify_canon(_canon: &Path, _drive_type: impl Fn(u8) -> DriveType) -> GrantClass {
     GrantClass::Local
+}
+
+// ---------------------------------------------------------------------------
+// The network share rules
+// ---------------------------------------------------------------------------
+
+/// The drive types of A to Z, read once per command. Every class and share decision
+/// of that command is text work over this snapshot: it reads no file, so it can run
+/// under the locks, and an existing root is never probed.
+#[derive(Clone, Debug)]
+pub(crate) struct NetView {
+    kind: ViewKind,
+}
+
+#[derive(Clone, Debug)]
+enum ViewKind {
+    Drives([DriveType; 26]),
+    /// The fake's model of logical canons: a canon under a `network` prefix is a
+    /// share whose host is the prefix's first component, under an `unusable` prefix
+    /// it is unusable.
+    #[cfg(test)]
+    Listed { network: Vec<std::path::PathBuf>, unusable: Vec<std::path::PathBuf> },
+}
+
+/// The share a Network canon lives on: the key two canons of one share have in
+/// common, and the server the key names where the canon spells one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct NetRoot {
+    pub(crate) key: String,
+    pub(crate) host: Option<String>,
+}
+
+fn drive_of(types: &[DriveType; 26], letter: u8) -> DriveType {
+    letter.checked_sub(b'A').and_then(|at| types.get(usize::from(at))).copied().unwrap_or(DriveType::Unknown)
+}
+
+impl NetView {
+    pub(crate) fn from_drives(types: [DriveType; 26]) -> NetView {
+        NetView { kind: ViewKind::Drives(types) }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn listed(network: Vec<std::path::PathBuf>, unusable: Vec<std::path::PathBuf>) -> NetView {
+        NetView { kind: ViewKind::Listed { network, unusable } }
+    }
+
+    /// Where a canon lives, from its text and the snapshot alone.
+    pub(crate) fn class(&self, canon: &Path) -> GrantClass {
+        match &self.kind {
+            ViewKind::Drives(types) => classify_canon(canon, |letter| drive_of(types, letter)),
+            #[cfg(test)]
+            ViewKind::Listed { network, unusable } => {
+                if unusable.iter().any(|prefix| canon.starts_with(prefix)) {
+                    GrantClass::Unusable
+                } else if network.iter().any(|prefix| canon.starts_with(prefix)) {
+                    GrantClass::Network
+                } else {
+                    GrantClass::Local
+                }
+            }
+        }
+    }
+
+    /// The share of a canon that lives on one, else `None`. A verbatim UNC canon's key
+    /// is its whole first component (`\\?\UNC\server\share`), and its host is the
+    /// server; a verbatim drive canon on a remote drive has the drive as its key and
+    /// no host.
+    pub(crate) fn net_root(&self, canon: &Path) -> Option<NetRoot> {
+        match &self.kind {
+            ViewKind::Drives(types) => {
+                let Some(Component::Prefix(prefix)) = canon.components().next() else {
+                    return None;
+                };
+                let key = prefix.as_os_str().to_string_lossy().into_owned();
+                match prefix.kind() {
+                    Prefix::VerbatimUNC(server, _) => {
+                        Some(NetRoot { key, host: Some(server.to_string_lossy().into_owned()) })
+                    }
+                    Prefix::VerbatimDisk(letter)
+                        if drive_of(types, letter.to_ascii_uppercase()) == DriveType::Remote =>
+                    {
+                        Some(NetRoot { key, host: None })
+                    }
+                    _ => None,
+                }
+            }
+            #[cfg(test)]
+            ViewKind::Listed { network, .. } => network.iter().find(|prefix| canon.starts_with(prefix)).map(|prefix| NetRoot {
+                key: prefix.to_string_lossy().into_owned(),
+                host: prefix.components().find_map(|part| match part {
+                    Component::Normal(name) => Some(name.to_string_lossy().into_owned()),
+                    _ => None,
+                }),
+            }),
+        }
+    }
+}
+
+/// Two share keys name one share when they are equal under the case fold the path
+/// rules use (`walk::starts_with_components`).
+pub(crate) fn same_share(a: &str, b: &str) -> bool {
+    a.to_lowercase() == b.to_lowercase()
+}
+
+/// The host of a share as the name rules read it: a WebDAV `@...` suffix and IPv6
+/// brackets removed, case folded.
+fn host_core(host: &str) -> String {
+    let name = host.split('@').next().unwrap_or(host);
+    name.trim_start_matches('[').trim_end_matches(']').to_lowercase()
+}
+
+/// A loopback name or address, or one of this PC's own names.
+pub(crate) fn host_is_this_pc(host: &str, own_names: &[String]) -> bool {
+    let core = host_core(host);
+    if core == "localhost" {
+        return true;
+    }
+    match core.parse::<IpAddr>() {
+        Ok(IpAddr::V4(v4)) if v4.is_loopback() => return true,
+        Ok(IpAddr::V6(v6)) if v6.is_loopback() || v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback()) => return true,
+        _ => {}
+    }
+    own_names.iter().any(|name| name.to_lowercase() == core)
+}
+
+/// A WSL file-system host.
+pub(crate) fn host_is_wsl(host: &str) -> bool {
+    let core = host_core(host);
+    core == "wsl.localhost" || core == "wsl$"
+}
+
+/// The refusal a host's name alone gives a candidate, the one list both the picks and
+/// the share count read.
+pub(crate) fn host_name_refusal(host: &str, own_names: &[String]) -> Option<Code> {
+    if host_is_wsl(host) {
+        Some(Code::WslFolder)
+    } else if host_is_this_pc(host, own_names) {
+        Some(Code::ThisPc)
+    } else {
+        None
+    }
+}
+
+/// Whether a root is the network share in use. A root whose host a pick refuses by
+/// name (this PC, WSL) is not: it cannot be a second share, and counting it would
+/// refuse every other share on a path no pick admits. With no own names known a
+/// root on an own name counts (fail closed). A root with no host (a remote drive)
+/// counts.
+pub(crate) fn counts_as_share_in_use(root: &NetRoot, own_names: &[String]) -> bool {
+    root.host.as_deref().map_or(true, |host| host_name_refusal(host, own_names).is_none())
+}
+
+/// Whether any counted root of `nets` is on another share than `key`.
+pub(crate) fn nets_conflict<'a>(key: &str, nets: impl IntoIterator<Item = &'a NetRoot>, own_names: &[String]) -> bool {
+    nets.into_iter().any(|root| counts_as_share_in_use(root, own_names) && !same_share(&root.key, key))
+}
+
+/// Whether any counted root among `canons` is on another share than `key`. Text
+/// only: it reads no file, so it may run under the locks.
+pub(crate) fn share_conflict<'a>(
+    key: &str,
+    canons: impl IntoIterator<Item = &'a str>,
+    view: &NetView,
+    own_names: &[String],
+) -> bool {
+    let nets: Vec<NetRoot> = canons.into_iter().filter_map(|canon| view.net_root(Path::new(canon))).collect();
+    nets_conflict(key, &nets, own_names)
+}
+
+/// What reading one mounted local volume gave.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LocalVolume {
+    Serial(u64),
+    /// No medium in the drive: nothing to compare.
+    NoMedia,
+    /// Mounted, and its serial could not be read.
+    Unreadable,
+}
+
+/// A candidate serial against every mounted local volume. A match is `this-pc`.
+/// Otherwise a failed enumeration or any unreadable volume is `unverifiable`: the
+/// comparison could not be made, and a candidate is never admitted unchecked.
+pub(crate) fn this_pc_by_serial(vol: u64, volumes: &io::Result<Vec<LocalVolume>>) -> FResult<()> {
+    let volumes = volumes.as_ref().map_err(|_| Code::Unverifiable)?;
+    if volumes.iter().any(|volume| *volume == LocalVolume::Serial(vol)) {
+        return Err(Code::ThisPc);
+    }
+    if volumes.iter().any(|volume| *volume == LocalVolume::Unreadable) {
+        return Err(Code::Unverifiable);
+    }
+    Ok(())
+}
+
+/// A Network candidate against the rules of this PC, in order: a WSL host, this PC's
+/// host names, an unreadable identity, then the serial against the local volumes.
+/// `own_names` is read once by the caller. It returns the candidate's share key.
+/// Volumes are read only here, so a Local candidate never enumerates them.
+pub(crate) fn network_candidate<F: FolderFs>(
+    fs: &F,
+    view: &NetView,
+    canon: &Path,
+    ident: Option<&DirIdent>,
+    own_names: &[String],
+) -> FResult<String> {
+    let root = view.net_root(canon).ok_or(Code::Unusable)?;
+    if let Some(code) = root.host.as_deref().and_then(|host| host_name_refusal(host, own_names)) {
+        return Err(code);
+    }
+    let ident = ident.ok_or(Code::Unverifiable)?;
+    this_pc_by_serial(ident.vol, &fs.local_volumes())?;
+    Ok(root.key)
 }
 
 // ---------------------------------------------------------------------------
@@ -328,5 +542,179 @@ mod tests {
         for bad in [String::new(), "ab".to_owned(), file_hex(1).to_uppercase().replace('0', "A"), format!("{}0", file_hex(1))] {
             assert_eq!(parse_file(&bad), None, "{bad:?}");
         }
+    }
+
+    fn own() -> Vec<String> {
+        vec!["OWNPC".to_owned(), "ownpc.corp.local".to_owned()]
+    }
+
+    #[test]
+    fn folder_grant_n26u_host_is_this_pc_and_wsl_rules() {
+        for host in [
+            "localhost",
+            "LOCALHOST",
+            "127.0.0.1",
+            "127.1.2.3",
+            "::1",
+            "[::1]",
+            "::ffff:127.0.0.1",
+            "ownpc",
+            "OwnPC",
+            "OWNPC.CORP.LOCAL",
+        ] {
+            assert!(host_is_this_pc(host, &own()), "{host}");
+            assert!(!host_is_wsl(host), "{host}");
+        }
+        for host in ["nas", "10.0.0.1", "192.168.0.5", "128.0.0.1", "::2", "ownpc2", "wsl.localhost", "wsl$", "localhost.example"] {
+            assert!(!host_is_this_pc(host, &own()), "{host}");
+        }
+        // With no own names known, an own name is just a name.
+        assert!(!host_is_this_pc("ownpc", &[]));
+        for host in ["wsl.localhost", "WSL.LOCALHOST", "wsl$", "WSL$"] {
+            assert!(host_is_wsl(host), "{host}");
+        }
+        for host in ["localhost", "nas", "wsl", "wsl.localhost.example"] {
+            assert!(!host_is_wsl(host), "{host}");
+        }
+    }
+
+    #[test]
+    fn folder_grant_n26u_a_webdav_suffix_is_not_part_of_the_host() {
+        for host in ["localhost@SSL@443", "localhost@8080", "127.0.0.1@8080", "ownpc@SSL"] {
+            assert!(host_is_this_pc(host, &own()), "{host}");
+        }
+        assert!(host_is_wsl("wsl.localhost@SSL"));
+        for host in ["nas@8080", "nas@SSL@443", "10.0.0.1@8080"] {
+            assert!(!host_is_this_pc(host, &own()), "{host}");
+            assert!(!host_is_wsl(host), "{host}");
+        }
+    }
+
+    #[test]
+    fn folder_grant_n26u_the_share_count_excludes_exactly_the_hosts_a_pick_refuses_by_name() {
+        use crate::folder_fs::fake::{logical, Fake, FinalMode};
+
+        let fake = Fake::new(FinalMode::Some);
+        let hosts = [
+            "localhost",
+            "LocalHost@SSL@443",
+            "127.0.0.1",
+            "127.9.9.9",
+            "[::1]",
+            "::ffff:127.0.0.1",
+            "ownpc",
+            "OWNPC.corp.local",
+            "wsl.localhost",
+            "WSL$",
+            "nas",
+            "nas@8080",
+            "10.0.0.1",
+            "ownpc.example",
+            "localhostx",
+        ];
+        let mut refused = 0;
+        for host in hosts {
+            let share = format!("/{host}/s");
+            fake.dir(&format!("{share}/x"));
+            let view = NetView::listed(vec![logical(&share)], Vec::new());
+            let root = view.net_root(&logical(&format!("{share}/x"))).expect("the fake share is a net root");
+            assert_eq!(root.host.as_deref(), Some(host));
+            let by_name = host_name_refusal(host, &own());
+            refused += usize::from(by_name.is_some());
+            assert_eq!(counts_as_share_in_use(&root, &own()), by_name.is_none(), "{host}");
+            let ident = fake.dir_ident(&logical(&format!("{share}/x"))).ok();
+            let candidate = network_candidate(&fake, &view, &logical(&format!("{share}/x")), ident.as_ref(), &own());
+            match by_name {
+                Some(code) => assert_eq!(candidate, Err(code), "{host}"),
+                None => assert_eq!(candidate, Ok(root.key.clone()), "{host}"),
+            }
+        }
+        assert_eq!(refused, 10, "the table holds ten refused and five counted hosts");
+    }
+
+    #[test]
+    fn folder_grant_n26u_a_host_less_remote_drive_root_counts_as_a_share_in_use() {
+        let root = NetRoot { key: r"\\?\Z:".into(), host: None };
+        assert!(counts_as_share_in_use(&root, &[]));
+        assert!(counts_as_share_in_use(&root, &own()));
+    }
+
+    #[test]
+    fn folder_grant_n26u_this_pc_by_serial_rules() {
+        let ok = |volumes: &[LocalVolume]| this_pc_by_serial(7, &Ok(volumes.to_vec()));
+        assert_eq!(ok(&[]), Ok(()));
+        assert_eq!(ok(&[LocalVolume::Serial(8), LocalVolume::NoMedia]), Ok(()));
+        assert_eq!(ok(&[LocalVolume::Serial(8), LocalVolume::Serial(7)]), Err(Code::ThisPc));
+        assert_eq!(ok(&[LocalVolume::Unreadable, LocalVolume::Serial(8)]), Err(Code::Unverifiable));
+        assert_eq!(ok(&[LocalVolume::Unreadable, LocalVolume::Serial(7)]), Err(Code::ThisPc), "a match wins");
+        assert_eq!(this_pc_by_serial(7, &Err(io::Error::from(io::ErrorKind::Other))), Err(Code::Unverifiable));
+    }
+
+    #[test]
+    fn folder_grant_n24u_same_share_is_a_case_folded_key_comparison() {
+        assert!(same_share(r"\\?\UNC\Nas\Share", r"\\?\UNC\nas\share"));
+        assert!(!same_share(r"\\?\UNC\nas\home", r"\\?\UNC\nas\homes"));
+        assert!(!same_share(r"\\?\UNC\nas\s", r"\\?\UNC\192.168.0.5\s"));
+    }
+
+    #[test]
+    fn folder_grant_n28b_share_key_is_whole_unc_prefix() {
+        if !cfg!(windows) {
+            return println!("SKIPPED folder_grant_n28b_share_key_is_whole_unc_prefix: Windows path syntax");
+        }
+        let mut types = [DriveType::Fixed; 26];
+        types[usize::from(b'Z' - b'A')] = DriveType::Remote;
+        let view = NetView::from_drives(types);
+        let root = |canon: &str| view.net_root(Path::new(canon));
+        assert_eq!(
+            root(r"\\?\UNC\nas\share\x\y"),
+            Some(NetRoot { key: r"\\?\UNC\nas\share".to_owned(), host: Some("nas".to_owned()) })
+        );
+        assert_eq!(root(r"\\?\UNC\nas\home").map(|r| r.key), Some(r"\\?\UNC\nas\home".to_owned()));
+        assert_eq!(root(r"\\?\UNC\nas\homes").map(|r| r.key), Some(r"\\?\UNC\nas\homes".to_owned()));
+        assert_eq!(root(r"\\?\UNC\10.0.0.5\s\x").and_then(|r| r.host), Some("10.0.0.5".to_owned()));
+        assert_eq!(root(r"\\?\UNC\[::1]\c$\x").and_then(|r| r.host), Some("[::1]".to_owned()));
+        assert_eq!(root(r"\\?\Z:\x"), Some(NetRoot { key: r"\\?\Z:".to_owned(), host: None }));
+        assert_eq!(root(r"\\?\C:\x"), None, "a local letter is no share");
+        assert_eq!(root(r"\\?\Volume{0123}\x"), None);
+        assert_eq!(view.class(Path::new(r"\\?\Volume{0123}\x")), GrantClass::Unusable);
+        assert_eq!(view.class(Path::new(r"\\?\UNC\nas\share\x")), GrantClass::Network);
+        assert_eq!(view.class(Path::new(r"\\?\Z:\x")), GrantClass::Network);
+        assert_eq!(view.class(Path::new(r"\\?\C:\x")), GrantClass::Local);
+    }
+
+    #[test]
+    fn folder_grant_w_v1_real_local_volumes_hold_the_temp_drive_serial() {
+        #[cfg(windows)]
+        {
+            use crate::folder_fs::real_windows::{guid_reads, letter_reads};
+            use crate::folder_fs::RealFs;
+            let scratch = Scratch::new();
+            let serial = RealFs.dir_ident(&scratch.0).expect("the scratch directory has an identity").vol;
+            let volumes = RealFs.local_volumes().expect("the local volumes read");
+            assert!(volumes.contains(&LocalVolume::Serial(serial)), "{serial:#x} is not among {volumes:?}");
+            let mut both = guid_reads().expect("the volume GUIDs enumerate");
+            both.extend(letter_reads().expect("the drive letters read"));
+            assert_eq!(volumes, both, "the volumes are the GUID reads then the letter reads");
+            assert!(this_pc_by_serial(serial, &Ok(volumes)).is_err(), "a serial of this PC is refused");
+        }
+        #[cfg(not(windows))]
+        println!("SKIPPED folder_grant_w_v1_real_local_volumes_hold_the_temp_drive_serial: Windows volumes");
+    }
+
+    #[test]
+    fn folder_grant_w_v2_real_host_names_hold_the_computer_name() {
+        #[cfg(windows)]
+        {
+            use crate::folder_fs::RealFs;
+            let Ok(name) = std::env::var("COMPUTERNAME") else {
+                return println!("SKIPPED folder_grant_w_v2: no COMPUTERNAME");
+            };
+            let names = RealFs.host_names();
+            assert!(names.iter().any(|have| have.eq_ignore_ascii_case(&name)), "{name} is not among {} names", names.len());
+            assert!(host_is_this_pc(&name, &names));
+        }
+        #[cfg(not(windows))]
+        println!("SKIPPED folder_grant_w_v2_real_host_names_hold_the_computer_name: Windows computer names");
     }
 }
