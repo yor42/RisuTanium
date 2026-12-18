@@ -6540,6 +6540,8 @@ export const languageJapanese = {
             folderRefusedOtherShareUnnamed: "ネットワーク共有は一度に 1 つしか使用できず、別の共有がすでに使用されています。その共有上のフォルダを選択するか、先にその共有上のフォルダを外してください。",
             folderRefusedProfileShare: (share: string) => `ユーザーフォルダまたはアプリデータフォルダが ${share} にあるため、その共有上のネットワークフォルダのみ使用できます。`,
             folderRefusedProfileShareUnnamed: "ユーザーフォルダまたはアプリデータフォルダがネットワーク共有上にあるため、その共有上のネットワークフォルダのみ使用できます。",
+            folderRefusedUnverifiable: "どのネットワークフォルダか確認できません。ネットワーク上の場所にアクセスできることを確認してから、もう一度選択してください。",
+            folderRefusedOverlap: "このフォルダ、またはその中にある、あるいはこれを含むフォルダには、すでにアシスタントがアクセスできます。別のフォルダを選択してください。",
             folderBindRestoring: "復元の実行中です。完了してからもう一度お試しください。",
             folderPickNotKept: "フォルダはアプリを閉じるまでリンクされますが、リンクを保存できませんでした。",
             folderConsentUnwritable: "このデバイスに保存されたフォルダのリンクを読み取れないため、どれも使用されません。今選択したフォルダは、アプリを閉じるまでリンクされたままになります。",

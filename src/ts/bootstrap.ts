@@ -12,6 +12,7 @@ import { applyUsageRetention } from "./usage/usageRetention";
 import { reconcileChatDraftsAtBoot } from "./chatDraftStore";
 import { sweepVectorsAtBoot } from "./process/memory/chroMemory/vectorPersist";
 import { folderJournalAtBoot } from "./process/mcp/folder/folderUndo";
+import { folderGrantsAtBoot, registerFolderGrantsDeleteStep } from "./process/mcp/folder/folderGrants";
 import { repairBootDatabase } from "./storage/bootRepair";
 import { takePresetIdsMinted } from "./storage/presetMeta";
 import { takeConnectionsMigrated } from "./connections/migrate";
@@ -107,6 +108,13 @@ export async function loadData() {
     if (MEASURE) bootMark('loadData-start')
     const loaded = get(loadedStore)
     if (!loaded) {
+        // The grants step of an assistant delete is registered here, at app init and on every platform, so no delete can run
+        // before it exists. Its removal guards the native call itself.
+        try {
+            registerFolderGrantsDeleteStep()
+        } catch (error) {
+            console.error(error)
+        }
         // What a read-only legacy page installed that is not the whole current save (a partly decoded main file, or a
         // numbered backup), kept for the export and told once after the page may go live. Null for everything else.
         let legacyPartial: LegacyPartialSave | null = null
@@ -568,6 +576,14 @@ export async function loadData() {
                 // update below), and a throw never reaches the outer catch.
                 try {
                     void folderJournalAtBoot()
+                } catch (error) {
+                    console.error(error)
+                }
+                // The folder grants of this page: the page reset (a failure refuses grant use until a later call succeeds) and
+                // the revoke of grants whose assistant is gone. Desktop store2 only, never awaited, and a throw never reaches
+                // the outer catch.
+                try {
+                    void folderGrantsAtBoot()
                 } catch (error) {
                     console.error(error)
                 }

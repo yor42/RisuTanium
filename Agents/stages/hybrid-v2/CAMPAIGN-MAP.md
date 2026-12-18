@@ -1,12 +1,14 @@
 # Hybrid Assistant v2 campaign map (tickets, dependencies, acceptance ownership)
 
-Status date 2026-12-18 (refreshed by section 0a). Tracker: #2150. Spec: `Agents/RisuTanium-Hybrid-Assistant-v2.md` (sections 9 to 11). Sources read for this map: the spec sections 9 and 10, `ASSIST-SIZING.md` 1.5/3.6/4/5, `FOLDERS-SIZING.md` 1.3/2.3/3.3/4/5, `MEMQC-SIZING.md` 5/7.6/8, `D1-DESIGN.md` section 13, `A1-PLAN.md`, the lane A handoff `Agents/Handoffs/laneA-2026-12-17.md` (section 3 and UPDATE block), folded entries MC-12700 to MC-12703, and `gh issue view` for #2167, #2168, #2174, #2177 and #2178 plus `gh pr view 2164` on 2026-12-18. Not re-read here: `RECON.md` in full, `C0-SPIKE.md`, `B1.0-BENCH.md`, `M1-PROVENANCE-EVAL.md` bodies (their results are taken from the handoff and the sizing docs; UNKNOWN where only those were read).
+Status date 2026-12-18 (refreshed by section 0a; charter v1.2 rulings and the state refresh in section 0c are newer). Tracker: #2150. Spec: `Agents/RisuTanium-Hybrid-Assistant-v2.md` (sections 9 to 11). Sources read for this map: the spec sections 9 and 10, `ASSIST-SIZING.md` 1.5/3.6/4/5, `FOLDERS-SIZING.md` 1.3/2.3/3.3/4/5, `MEMQC-SIZING.md` 5/7.6/8, `D1-DESIGN.md` section 13, `A1-PLAN.md`, the lane A handoff `Agents/Handoffs/laneA-2026-12-17.md` (section 3 and UPDATE block), folded entries MC-12700 to MC-12703, and `gh issue view` for #2167, #2168, #2174, #2177 and #2178 plus `gh pr view 2164` on 2026-12-18. Not re-read here: `RECON.md` in full, `C0-SPIKE.md`, `B1.0-BENCH.md`, `M1-PROVENANCE-EVAL.md` bodies (their results are taken from the handoff and the sizing docs; UNKNOWN where only those were read).
 
 **Every default in the spec is a proposal, not an MC decision.** Only the maintainer rulings in the issue #2150 preamble, MC-12700 to MC-12703 and the D-01..D-29 answers recorded in `D1-DESIGN.md` are decided. Ticket stages below marked "not staged" have no issue or PR yet; their dependencies come from the sizing documents and may change at their own Gate 1. The "Owns" column for V-IDs is this map's assignment from the spec section 10 labels and the sizing documents' stage rows; it is INFERRED, not a ruling.
 
 **Reconciliation (2026-12-18):** every spec section, default and V-ID is classified against the primary records in `SPEC-RECONCILIATION.md`, applying the 2026-12-18 rulings recorded by recfold3 (MC-12895 to MC-12899). Rows below tagged *[R ...]* were amended by it; its appendix A holds the remaining questions (QA-2 to QA-6 and QA-8; QA-1 and QA-7 withdrawn) for lane A's waves.
 
 ## 0a. Addendum 2026-12-18: lane A decisions and state refresh (rec1218)
+
+*[Stale on ticket state: D1-1c (#2229), A3 (#2238), #2218 and #2235 are now CLOSED; see section 0c.]*
 
 Sources: `gh pr list --state merged` and `gh pr list --state open` (read 2026-12-18; `origin/main` was `8b8335347` when reading began and `1d2886da5` after #2240), `gh issue view` for each issue named, folded entries MC-12920 to MC-12929 (batch grant), MC-12930 to MC-12936 (D2 boundary), MC-13000 and MC-13001 (W2-pre), `BATCH-GRANT-DESIGN.md` 4.1. The stage layering below is lane A's decision of 2026-12-18 as relayed to the records session; it matches MC-12927 (design choice, recorded in `BATCH-GRANT-DESIGN.md`), but this map did not receive the maintainer's wording and does not upgrade it to a maintainer ruling. Where this addendum disagrees with a table row below, this addendum is newer.
 
@@ -44,6 +46,8 @@ Also merged 2026-12-18 and relevant to the campaign: PR #2208 (recfold3 records)
 
 Open PR at read: #2236 (D1-1c); #2240 (upstream merge `-s ours`) merged at 15:28 +09:00 and is the `origin/main` head `1d2886da5`. Open campaign issues: #2150, #2192, #2193, #2194 (design), #2174, #2218, #2219, #2229, #2238, #2239; also #2235 (parked tab lets Utility/Hybrid Send run), #2237 (CI macOS job), #2241 (CI unit shard hit the 25-minute limit on #2220 and #2236), #2111, #1920, #410.
 
+Ruling 2026-12-18 (MC-13335, `Agents/mc/n5rulings.md`): a waiting Hybrid question appears over Home as Utility's does (MC-10639); follow-up ticket #2263. The #2260 Node rulings are MC-13330..MC-13334 in the same file.
+
 ## 0b. Addendum 2026-12-18: background and scheduled runs (bgdir)
 
 Source: the maintainer's product direction of 2026-12-18, recorded as MC-13200 to MC-13212 (`Agents/mc/bgdir.md`, pending fold); detail in `BACKGROUND-DIRECTION.md`. Where this addendum disagrees with sections 0a to 4, this addendum is newer. It records direction and planning only; no runtime, permission implementation, dependency, storage format or rewrite is approved by it (MC-13200).
@@ -51,6 +55,57 @@ Source: the maintainer's product direction of 2026-12-18, recorded as MC-13200 t
 **Final requirements are kept apart from milestones** (`BACKGROUND-DIRECTION.md` section 1). FR-1 reminders (native notification, in-app list, reboot persistence where supported, inexact OK; exact scheduling investigated, optional), FR-2 genuine unattended scheduled runs on Android (best effort; options A and B are milestones or degraded modes only and never complete the feature), FR-3 explicitly authorized scoped unattended read access (tool-free an acceptable first stage; candidate scopes to evaluate), FR-4 subagents evaluated inside the background architecture, FR-5 optional assistant-initiated messages, FR-6 controls (budgets, cancellation, history, notification controls, kill switch, no duplicates; bounded retries to be evaluated), FR-7 desktop tray residency, FR-8 Node always-on investigation.
 
 **Proposed stage order** (planning, not a ruling; replaces the sequencing of the S5 row of `SUBAGENTS-RESEARCH.md` 5.1): S0 (merged); S1 reminders (#2192); S2 sub-run (#2193); S3 Quick Chat inline reply into a live process (not an S5 prerequisite); S5 headless: S5-0 Android runner feasibility after S0 only, #2194 design after S0 and the #2192 design, milestone S5-a only if the design wants one, then S5-b, the unattended runner (the final requirement). Each item keeps its own dependencies; this is not a serial chain. In parallel, each its own track: desktop tray, Node investigation, unattended-read-access design, proactive-message policy design. S4 and B4 are not re-ordered. Affected tickets and the new tickets lane A should file: `BACKGROUND-DIRECTION.md` sections 4 and 5. Remaining product questions: section 6 there.
+
+## 0c. Addendum 2026-12-18: charter v1.2 rulings D1 to D6 and state refresh (charterrec2)
+
+Source: the maintainer's answers to the six reconciliation questions D1 to D6 of the charter reconciliation report (section 6.1), recorded as MC-13230 to MC-13235 in `Agents/mc/charterrec2.md` (pending lane A's fold). D1 to D6 are reconciliation question IDs, not the campaign stages D1-x and D2-x in the tables below. Where this addendum disagrees with sections 0a to 4, this addendum is newer. The charter (`Agents/RisuTanium-Product-Vision-and-Capability-Charter-v1.2.md`) is maintainer direction; only the six answers below are rulings.
+
+**Rulings (maintainer; detail and verbatim text in the MC entries).**
+
+| MC | Question | Ruling (short) | Affects |
+|---|---|---|---|
+| MC-13230 | D1 ruled fixed limits | Amends MC-1010: tool rounds per user turn in Utility and Hybrid default 25, user-adjustable including above 25, persisted, 25 for configs with no saved value, Continue kept at the effective limit, a child draws from the parent turn's remaining budget, no second fixed 25 in a child path; the setting comes with the #2193 implementation. Other PC-2 limits keep their values as defaults and become adjustable as each area is next revised: recall count 8 (MC-12895 item 2), plan size 200 (MC-12925), auto-compaction 80% (MC-7202), missed-run grace 15 minutes (MC-13144); retry limits keep the existing retry rules' scope (MC-13148 addendum). No new retry categories, repeated mutations or standalone settings rewrite | #2193, B1b, BG-2, compaction, #2194 |
+| MC-13231 | D2 legacy unmarked Hybrid chats | Ask once when Hybrid memory is first enabled; not ingested until the user chooses inclusion; choice remembered; boundaries (incl. MC-13232) still apply. Answers MC-12897 item 5 (CAND-07, QA-2) | B1b, M1-W |
+| MC-13232 | D3 unbound Hybrid chats | Neither query nor feed any assistant's cross-chat memory; never implicitly the default assistant's; own history stays in the chat | B1b |
+| MC-13233 | D4 who creates reminders and schedules (Q-R2) | Assistant proposes in chat, user confirms creation on a card; direct user creation stays; scheduled executions cannot create schedules; no tap per due time of an authorized run; tool permissions still apply | #2192, #2194 |
+| MC-13234 | D5 Shared Board order | After B1a and B1b; the B1 design accounts for authorship, audience-scoped retrieval and invalidation after edits or removals; assistant-private memory separate from shared notes; user-editable operational handovers first; opt-in social interaction a distinct remaining outcome; the handover board need not wait for unattended execution | B1a, B1b, board stages |
+| MC-13235 | D6 chatting while a task runs | Side conversation is a required behavior and acceptance criterion of the capability that lets an assistant launch a background task and wait for its result; no immediate rewrite of the current foreground loop | background-task and delegation design (N9 or a detached task run) |
+
+**Stage order changes (MC-13234).** B1a -> B1b -> Shared Board. The board's first milestone is user-editable operational handovers; opt-in social interaction between assistants is a separate, later, distinct outcome and is not completed by the handover board. The handover board does not wait for unattended execution (S5-b). Board stages have no name or ticket yet (proposed below).
+
+**D6 as a requirement of the background-task and delegation capability (MC-13235).** Whichever stage first lets an assistant dispatch authorized work and wait for its result (N9 or a detached task run; #2193 slice 1's synchronous child is not such a stage, orchestrator reading) carries side conversation in its design and acceptance. Its acceptance includes the maintainer's three checks (verbatim; check 1 is MC-13230's and belongs to #2193):
+
+1. "Test tool-round settings below and above 25, including a child run. Verify persistence, the shared budget and the point where Continue appears."
+2. "Hold a background task pending on a controlled external wait. Ask an unrelated question in the same Hybrid chat. Verify an actual reply arrives before releasing the wait. Then complete the task and verify a single attributable result, intact intervening turns and unchanged original instructions."
+3. "Repeat with task cancellation and with task completion during an ordinary reply. Verify that neither path overwrites the other turn or replays a completed side effect."
+
+**Final outcomes versus milestones (kept apart).** A milestone never closes the outcome it moves toward (MC-13200, MC-13203). Examples: #2194 stage 1 (app open) is a milestone of unattended scheduled runs; the handover board is a milestone of the Shared Board, whose social exchange stays a separate outcome; #2193 slice 1 (pure-tools child) is a milestone of delegation; enabling typing or queuing messages would fall short of D6 and is not a milestone that closes it.
+
+**Ticket state refresh (`gh issue view`, 2026-12-18, after c3d3fc773).**
+
+| Ticket | State | Replaces in 0a |
+|---|---|---|
+| #2229 D1-1c | CLOSED | "OPEN (PR head ...)" |
+| #2238 A3 | CLOSED | "FILED, session busy" |
+| #2218 hidden stall | CLOSED | open follow-up |
+| #2235 parked tab | CLOSED (page guard level; see `BACKGROUND-DIRECTION.md` R28) | open |
+| #2239 C2 | OPEN | unchanged |
+| #2246 D1-2a, #2248 D1-2b | OPEN | new since 0a |
+| #2192, #2193, #2194, #2150 | OPEN | unchanged; #2193 and #2194 have a merged design (#2254, `Agents/stages/2193/DESIGN.md`) |
+
+**Unticketed stages (the reconciliation report's count at c3d3fc773: 26 active plus 2 deferred).** No GitHub issue exists for:
+- D1: D1-3, D1-4, D1-5.
+- D2: D2-1, D2-2, D2-3.
+- Batch grant: BG-1, BG-2 (absorbs D3-3), BG-3.
+- D3: D3-0, D3-1, D3-2, D3-4.
+- D4: D4-0, D4-1, D4-2, D4-3.
+- Memory: B1a, B1b, B1c, B2a, B2b.
+- Other: C3, M1-W, the Utility parity slice, the V13 integration run.
+- Deferred: D3-5, D4-4.
+
+Also unticketed: the six #2167 implementation stages (T, S, F, R, W6, W7 in `WEB-DESIGN.md` section 12) and outcomes from the charter with no stage name yet (Shared Board handover, Shared Board social exchange, configurability settings per area, memory inspect, correct and forget as a charter test, an RP departure register, a Utility persona non-leak test and RP-isolation guard tests).
+
+**Proposed, unfiled tickets N1 to N9** (`BACKGROUND-DIRECTION.md` section 5): N1 Android unattended runner feasibility; N2 optional exact reminders; N3 desktop tray, close setting, login launch and Quit; N4 desktop resident scheduled runner; N5 Node always-on investigation; N6 unattended read authorization; N7 proactive-message policy; N8 background execution controls; N9 sub-runs inside background runs. All proposed, unfiled; lane A files them.
 
 ## 1. Ticket and stage table
 
@@ -216,7 +271,7 @@ Decided so far: campaign Q1-Q8 (MC-12700; Q3 Remember in v1 and Q8 Utility inclu
 | D3 | cross-root move source-removal permission (Delete versus Move), Undo semantics, file size cap for cross-root copy, whether D3 ships copy first | `FOLDERS-SIZING.md` section 5 (items 5, 6, 8), D3-0 *[R QA-5]* |
 | D4 *[R QA-8]* | consent model (aggregate first, names only with separate consent), Windows API choice, second volume | `FOLDERS-SIZING.md` section 5, D4-0 |
 | Quick Chat | default shortcut (not Ctrl+Alt+Space per the handoff), approval hand-off, second window, whether to keep `minHeight`, Rust versus JS route | C0 findings, `MEMQC-SIZING.md` 7.6 and 8 *[R shortcut settled by #2198]* |
-| B1 | item cap and context fusion (MC-12571), budget, legacy turns, platform, settings-only notes | B1.0 results, `MEMQC-SIZING.md` section 5 *[R cap 8 and fusion settled (MC-12895 item 2); legacy turns: QA-2 (CAND-07); rest: QA-6]* |
+| B1 | item cap and context fusion (MC-12571), budget, legacy turns, platform, settings-only notes | B1.0 results, `MEMQC-SIZING.md` section 5 *[R cap 8 and fusion settled (MC-12895 item 2); legacy turns: QA-2 (CAND-07); rest: QA-6]* *[legacy turns ruled by MC-13231 (ask once at first enablement); unbound chats by MC-13232; cap 8 is a default, adjustable when next revised (MC-13230)]* |
 | Handle trust boundary | whether the page's TS gate is the trusted backend for handle resolution | `FOLDERS-SIZING.md` decision 4; settled in part by D1-0 (the D-answers; check `D1-DESIGN.md`) |
 | Release placement | which release carries which stages | spec section 9 |
 | MC-902 confirmation conflict | named in the handoff; text of the conflict not re-read here (UNKNOWN) | handoff section 3 *[R resolved by MC-12897 item 3: approval only for post-file extraction]* |

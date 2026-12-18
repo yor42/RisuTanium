@@ -131,7 +131,8 @@ function isCode(value: unknown): value is FolderCode {
     return typeof value === 'string' && (FOLDER_CODES as readonly string[]).includes(value)
 }
 
-function failure(error: unknown): FolderFailure {
+/** The result a rejected native call gives: its code when it is a native code, else `io`. The one mapping every folder wire shares. */
+export function failure(error: unknown): FolderFailure {
     return isCode(error) ? { ok: false, code: error } : IO
 }
 

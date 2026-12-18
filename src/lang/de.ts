@@ -6415,6 +6415,8 @@ export const languageGerman = {
             "folderRefusedOtherShareUnnamed": "Es kann jeweils nur eine Netzwerkfreigabe verwendet werden, und eine andere wird bereits verwendet. Wählen Sie einen Ordner auf dieser Freigabe aus oder entfernen Sie zuerst die Ordner darauf.",
             "folderRefusedProfileShare": (share: string) => `Ihr Benutzer- oder App-Datenordner liegt auf ${share}, daher können nur Netzwerkordner auf dieser Freigabe verwendet werden.`,
             "folderRefusedProfileShareUnnamed": "Ihr Benutzer- oder App-Datenordner liegt auf einer Netzwerkfreigabe, daher können nur Netzwerkordner auf dieser Freigabe verwendet werden.",
+            "folderRefusedUnverifiable": "Es lässt sich nicht bestätigen, um welchen Netzwerkordner es sich handelt. Prüfen Sie, ob der Netzwerkspeicherort erreichbar ist, und wählen Sie ihn erneut aus.",
+            "folderRefusedOverlap": "Ein Assistent hat bereits Zugriff auf diesen Ordner oder auf einen Ordner darin oder darüber. Wählen Sie einen anderen Ordner aus.",
             "folderBindRestoring": "Eine Wiederherstellung läuft. Versuchen Sie es nach Abschluss erneut.",
             "folderPickNotKept": "Der Ordner bleibt bis zum Schließen der App verknüpft, die Verknüpfung konnte aber nicht gespeichert werden.",
             "folderConsentUnwritable": "Gespeicherte Ordnerverknüpfungen auf diesem Gerät können nicht gelesen werden, daher wird keine verwendet. Ein Ordner, den Sie jetzt auswählen, bleibt bis zum Schließen der App verknüpft.",

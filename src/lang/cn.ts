@@ -6386,6 +6386,8 @@ export const languageChinese = {
             "folderRefusedOtherShareUnnamed": "一次只能使用一个网络共享，而另一个共享已在使用中。请选择该共享中的文件夹，或先移除其中的文件夹。",
             "folderRefusedProfileShare": (share: string) => `您的用户文件夹或应用数据文件夹位于 ${share}，因此只能使用该共享中的网络文件夹。`,
             "folderRefusedProfileShareUnnamed": "您的用户文件夹或应用数据文件夹位于网络共享上，因此只能使用该共享中的网络文件夹。",
+            "folderRefusedUnverifiable": "无法确认这是哪个网络文件夹。请检查网络位置是否可访问，然后重新选择。",
+            "folderRefusedOverlap": "已有助手可以访问此文件夹，或访问其中的文件夹或包含它的文件夹。请选择其他文件夹。",
             "folderBindRestoring": "正在进行还原。请在完成后重试。",
             "folderPickNotKept": "该文件夹在应用关闭前保持关联，但关联未能保存。",
             "folderConsentUnwritable": "此设备上已保存的文件夹关联无法读取，因此均不会使用。您现在选择的文件夹在应用关闭前保持关联。",
