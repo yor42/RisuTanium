@@ -99,6 +99,19 @@ export async function openFullChat(): Promise<void> {
     openUtilityScreen()
 }
 
+/**
+ * Leaves whatever is on screen for the Utility screen, so its holder answers the questions that wait. Resets the
+ * selection as the shell's Home entry does (a restore still loading cannot select its character later, and the realm
+ * store closes), then opens full chat. The roleplay chat stays saved.
+ */
+export async function openWaitingQuestions(): Promise<void> {
+    const stores = await import('../../ts/stores.svelte')
+    const { abandonPendingSwitch } = await import('../../ts/chatShell/switchTarget.svelte')
+    abandonPendingSwitch()
+    stores.OpenRealmStore.set(false)
+    await openFullChat()
+}
+
 /** Opens the Utility screen in Hybrid, with the same ask as `openUtilityEntry`. */
 export function openHybridEntry(): Promise<boolean> {
     return openUtilityEntry('hybrid')
