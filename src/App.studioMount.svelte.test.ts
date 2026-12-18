@@ -153,7 +153,13 @@ async function showApp() {
         ? () => { throw new Error('chunk failed to load') }
         : () => countingStub('studio')())
     if (settingsChunkFails) vi.doMock('./lib/SettingsShell/SettingsSurface.svelte', () => { throw new Error('chunk failed to load') })
-    else vi.doUnmock('./lib/SettingsShell/SettingsSurface.svelte')
+    else {
+        vi.doUnmock('./lib/SettingsShell/SettingsSurface.svelte')
+        // SettingsSurface is the one lazy chunk that is not mocked: its first import transforms the real module, which
+        // takes an unbounded time on a loaded machine. Awaiting it here makes App's later import resolve from the module
+        // cache, so `settleLazyImports` waits only on macrotask hops, never on a cold transform.
+        await import('./lib/SettingsShell/SettingsSurface.svelte')
+    }
     if (presetChunkFails) vi.doMock('./lib/Setting/botpreset.svelte', () => { throw new Error('chunk failed to load') })
     const { default: App } = await import('./App.svelte')
     target = document.createElement('div')
