@@ -192,7 +192,10 @@ describe('HomeDrawer focus after close', () => {
     const greetingTimers = (): number => document.querySelectorAll('[data-part="home-greeting"]').length
 
     beforeEach(() => {
-        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        // The top bar's seasonal brand arms its own timers on an occasion day, which would break the exact
+        // timer counts below; an ordinary day keeps the result independent of the machine's date.
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+        vi.setSystemTime(new Date(2026, 6, 15, 12, 0, 0))
     })
 
     // Leaves no hold timer and no document listener behind for the next test: every hold ends at
