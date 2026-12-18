@@ -188,6 +188,11 @@ impl FolderRoots {
         self.roots.contains_key(canon)
     }
 
+    /// Every allow-set root, for the overlap check against grants.
+    pub(crate) fn canons(&self) -> impl Iterator<Item = &str> {
+        self.roots.keys().map(String::as_str)
+    }
+
     #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.roots.len()

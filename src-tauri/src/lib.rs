@@ -926,7 +926,8 @@ pub fn run() {
         .manage(streamed_fetch::process_registry())
         .manage(reply_store::ReplyStore::new())
         .manage(app_fs::StartupSweep::new())
-        .manage(folder_fs::roots::new_state());
+        .manage(folder_fs::roots::new_state())
+        .manage(folder_fs::grants::new_state());
 
     #[cfg(desktop)]
     {
@@ -1070,6 +1071,16 @@ pub fn run() {
             folder_fs::commands::folder_move,
             folder_fs::commands::folder_delete,
             folder_fs::commands::folder_remove_temp,
+            folder_fs::commands::folder_grant_pick,
+            folder_fs::commands::folder_grant_create,
+            folder_fs::commands::folder_grant_narrow,
+            folder_fs::commands::folder_grant_revoke,
+            folder_fs::commands::folder_grants_revoke_subject,
+            folder_fs::commands::folder_grants_revoke_all,
+            folder_fs::commands::folder_grants_list,
+            folder_fs::commands::folder_run_open,
+            folder_fs::commands::folder_run_close,
+            folder_fs::commands::folder_page_reset,
             // Measurement builds only, and last: the handler-list source scans read up to the first `]`.
             #[cfg(feature = "measure")]
             native_measure::measure_put_status,

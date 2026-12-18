@@ -88,6 +88,15 @@ fn folder_codes_use_the_wire_strings() {
         "too-large",
         "io",
         "folder-unsupported",
+        "bad-handle",
+        "grant-expired",
+        "no-right",
+        "once-used",
+        "identity-changed",
+        "claim-gone",
+        "overlap",
+        "not-saved",
+        "run-limit",
     ];
     let have: Vec<&str> = Code::ALL.iter().map(|c| c.as_str()).collect();
     assert_eq!(have, wire);

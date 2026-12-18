@@ -50,6 +50,30 @@
 //! steps make none at all; they come before the allow set on purpose, as pure
 //! argument and record checks with no I/O.
 //!
+//! Every command above that names a folder takes exactly one of `root` (the allow set,
+//! unchanged) and `handle` (a grant capability); both or neither is `invalid`, and a
+//! handle that is not 32 lower-case hex digits is `bad-handle`. By handle, the gate
+//! and the token and record steps come first as for a root; then, inside the record's
+//! body where the allow set sits for a root, step 4 under the grants lock alone
+//! (handle known, grant at the handle's revision, the right, the Once budget) and the
+//! root check outside every lock. A Once budget taken at step 4 is settled by the
+//! `OnceArm` that step builds: it lives until the command scope ends, so a refusal at
+//! the root check or in the arguments releases the budget, a body that called a
+//! mutating primitive or unwound consumes it. The grant commands:
+//!
+//! - `folder_grant_pick()` -> `{claim, canon, label}` | `{cancelled: true}`
+//! - `folder_grant_create({claim, subject, rights, duration, run?})` -> `{grant,
+//!   kept, handle?}`; a refusal leaves the claim, only success consumes it
+//! - `folder_grant_narrow({grant, rights})` -> `{grant, kept}`
+//! - `folder_grant_revoke({grant})` -> `{kept}`
+//! - `folder_grants_revoke_subject({subject})` -> `{revoked, kept}`
+//! - `folder_grants_revoke_all()` -> `{}`
+//! - `folder_grants_list()` -> `{grants, store}`; no I/O
+//! - `folder_run_open({subject, grants, undo?})` -> `{run, handles, refused}`
+//! - `folder_run_close({run})` and `folder_page_reset()` -> `{}`
+//!
+//! Replies carry `canon` only for the two picks and the grant views.
+//!
 //! After the commit call returns Ok a write command answers success, and so does
 //! every re-send of its token within the process. A call whose outcome the page
 //! cannot know (the blocking task panicked) answers the non-code
@@ -57,20 +81,25 @@
 //! leaves the call unsettled on the page.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, LazyLock};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use tauri::ipc::{InvokeBody, Request};
 use tauri::path::PathResolver;
 use tauri::{AppHandle, Manager, Runtime};
 
+use super::arming::OnceArm;
+use super::grants::{
+    self, with_both_then, CreateArgs, CreateReply, GrantPickReply, GrantsLock, KeptReply, ListReply as GrantsListReply,
+    NarrowReply, Need, Now, Right, RevokedReply, RunOpenReply, SubjectArg,
+};
 use super::roots::{
     check_pick, check_root, roots_file_path, with_roots_ops, EnvInput, Policy, RawEnv, RootsLock,
 };
 use super::walk::{self, HashReply, ListReply, ReadBudget, WalkCaps, WalkReply};
 use super::write::{
-    fingerprint, tmp_digits, valid_token, DeleteArgs, MoveArgs, RemoveTempArgs, Tokened, WriteArgs,
+    fingerprint, tmp_digits, valid_token, Addressed, DeleteArgs, MoveArgs, RemoveTempArgs, Tokened, WriteArgs,
 };
 use super::write_record::{Fingerprint, WriteRecord, WriteReply, OUTCOME_UNKNOWN, WRITE_RECORD};
 use super::{platform_gate, Code, FResult, FolderFs, RealFs};
@@ -123,6 +152,7 @@ pub(crate) struct Ctx<'a, F: FolderFs, O: FileOps> {
     pub(crate) fs: &'a F,
     pub(crate) ops: &'a O,
     pub(crate) lock: &'a RootsLock,
+    pub(crate) grants: &'a GrantsLock,
     pub(crate) roots_path: &'a Path,
     pub(crate) env: &'a EnvInput,
     pub(crate) policy: Policy,
@@ -133,17 +163,78 @@ fn label_of(canon: &Path) -> String {
     canon.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-impl<F: FolderFs, O: FileOps> Ctx<'_, F, O> {
+/// How a call names its folder: an allow-set root string or a grant handle.
+pub(crate) enum Addr<'a> {
+    Root(&'a str),
+    Handle(&'a str),
+}
+
+/// Exactly one of `root` and `handle` is present, else `invalid`; a handle is 32
+/// lower-case hex digits, else `bad-handle`.
+pub(crate) fn addr_of<'a>(root: Option<&'a str>, handle: Option<&'a str>) -> FResult<Addr<'a>> {
+    match (root, handle) {
+        (Some(root), None) => Ok(Addr::Root(root)),
+        (None, Some(handle)) if grants::is_id(handle) => Ok(Addr::Handle(handle)),
+        (None, Some(_)) => Err(Code::BadHandle),
+        _ => Err(Code::Invalid),
+    }
+}
+
+/// A resolved call target: the checked canonical root and, for a budgeted handle
+/// call on a Once grant, the arm that settles the budget when it drops.
+pub(crate) struct Target<'a> {
+    pub(crate) canon: PathBuf,
+    pub(crate) arm: Option<OnceArm<'a>>,
+}
+
+impl<'a, F: FolderFs, O: FileOps> Ctx<'a, F, O> {
     #[cfg_attr(not(desktop), allow(dead_code))] // the dialog exists on desktop only
     /// The pick after the dialog: the check, then the add under the lock. `None`
-    /// is a cancelled dialog.
+    /// is a cancelled dialog. A root that equals, lies inside or contains a grant
+    /// root is `overlap`; the roots write runs under `RootsLock` alone.
     pub(crate) fn pick(&self, chosen: Option<PathBuf>, at: u64) -> FResult<PickReply> {
         let Some(chosen) = chosen else {
             return Ok(PickReply::Cancelled { cancelled: true });
         };
         let (canon, text) = check_pick(self.fs, self.env, &chosen, self.policy)?;
-        let kept = with_roots_ops(self.lock, self.roots_path, self.ops, |roots| roots.add(text.clone(), at, self.ops));
+        let fold = self.policy.fold;
+        let kept = with_both_then(
+            self.lock,
+            self.roots_path,
+            self.ops,
+            self.grants,
+            |_roots, registry| if registry.overlaps_any(&canon, fold) { Err(Code::Overlap) } else { Ok(()) },
+            |roots| roots.add(text.clone(), at, self.ops),
+        )?;
         Ok(PickReply::Picked { canon: text, label: label_of(&canon), kept })
+    }
+
+    /// The same context over another file-system seam (the arming wrapper).
+    pub(super) fn sibling<'b, G: FolderFs>(&'b self, fs: &'b G) -> Ctx<'b, G, O> {
+        Ctx {
+            fs,
+            ops: self.ops,
+            lock: self.lock,
+            grants: self.grants,
+            roots_path: self.roots_path,
+            env: self.env,
+            policy: self.policy,
+        }
+    }
+
+    /// Steps two to five of a call: by root, the allow set and the root check; by
+    /// handle, step 4 under `GrantsLock` alone, then the root check outside every
+    /// lock with the Once arm alive, so a refusal settles the budget by its flag and
+    /// an unwind consumes it.
+    pub(super) fn address(&self, addr: &Addr<'_>, need: Need, token: Option<&str>) -> FResult<Target<'a>> {
+        match addr {
+            Addr::Root(root) => Ok(Target { canon: self.allowed(root)?, arm: None }),
+            Addr::Handle(handle) => {
+                let (text, arm) = grants::step4(self.grants, handle, need, token)?;
+                let canon = check_root(self.fs, self.env, &text, self.policy)?;
+                Ok(Target { canon, arm })
+            }
+        }
     }
 
     pub(crate) fn retain(&self, keep: &[String]) -> RootsReply {
@@ -170,33 +261,58 @@ impl<F: FolderFs, O: FileOps> Ctx<'_, F, O> {
         check_root(self.fs, self.env, root, self.policy)
     }
 
+    #[cfg_attr(not(test), allow(dead_code))] // the commands call `check_root_at`
     pub(crate) fn check_root(&self, root: &str) -> FResult<OkReply> {
-        self.allowed(root)?;
-        Ok(OkReply { ok: true })
+        self.check_root_at(&Addr::Root(root))
     }
 
+    #[cfg_attr(not(test), allow(dead_code))] // the commands call `list_at`
     pub(crate) fn list(&self, root: &str, dir: &str, cap: usize) -> FResult<ListReply> {
-        let canon = self.allowed(root)?;
-        walk::list(self.fs, &canon, dir, cap, self.policy.fold)
+        self.list_at(&Addr::Root(root), dir, cap)
     }
 
+    #[cfg_attr(not(test), allow(dead_code))] // the commands call `walk_at`
     pub(crate) fn walk(&self, root: &str, prefix: &str, caps: &WalkCapsArg) -> FResult<WalkReply> {
-        let canon = self.allowed(root)?;
-        let caps = WalkCaps { max_files: caps.max_files, max_bytes: caps.max_bytes, ms: caps.ms };
-        walk::walk(self.fs, &canon, prefix, caps, self.policy.fold)
+        self.walk_at(&Addr::Root(root), prefix, caps)
     }
 
     /// The whole reply frame.
+    #[cfg_attr(not(test), allow(dead_code))] // the commands call `read_many_at`
     pub(crate) fn read_many(&self, root: &str, rels: &[String], options: &ReadOptions) -> FResult<Vec<u8>> {
-        let canon = self.allowed(root)?;
+        self.read_many_at(&Addr::Root(root), rels, options)
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))] // the commands call `hash_at`
+    pub(crate) fn hash(&self, root: &str, rel: &str) -> FResult<HashReply> {
+        self.hash_at(&Addr::Root(root), rel)
+    }
+
+    pub(crate) fn check_root_at(&self, addr: &Addr<'_>) -> FResult<OkReply> {
+        self.address(addr, Need::Any, None)?;
+        Ok(OkReply { ok: true })
+    }
+
+    pub(crate) fn list_at(&self, addr: &Addr<'_>, dir: &str, cap: usize) -> FResult<ListReply> {
+        let target = self.address(addr, Need::One(Right::Discover), None)?;
+        walk::list(self.fs, &target.canon, dir, cap, self.policy.fold)
+    }
+
+    pub(crate) fn walk_at(&self, addr: &Addr<'_>, prefix: &str, caps: &WalkCapsArg) -> FResult<WalkReply> {
+        let target = self.address(addr, Need::One(Right::Discover), None)?;
+        let caps = WalkCaps { max_files: caps.max_files, max_bytes: caps.max_bytes, ms: caps.ms };
+        walk::walk(self.fs, &target.canon, prefix, caps, self.policy.fold)
+    }
+
+    pub(crate) fn read_many_at(&self, addr: &Addr<'_>, rels: &[String], options: &ReadOptions) -> FResult<Vec<u8>> {
+        let target = self.address(addr, Need::One(Right::Read), None)?;
         let budget = ReadBudget { per_file: options.per_file, total: options.total };
-        let reply = walk::read_many(self.fs, &canon, rels, budget, self.policy.fold)?;
+        let reply = walk::read_many(self.fs, &target.canon, rels, budget, self.policy.fold)?;
         Ok(walk::encode_frame(&reply))
     }
 
-    pub(crate) fn hash(&self, root: &str, rel: &str) -> FResult<HashReply> {
-        let canon = self.allowed(root)?;
-        walk::hash(self.fs, &canon, rel, self.policy.fold)
+    pub(crate) fn hash_at(&self, addr: &Addr<'_>, rel: &str) -> FResult<HashReply> {
+        let target = self.address(addr, Need::One(Right::Read), None)?;
+        walk::hash(self.fs, &target.canon, rel, self.policy.fold)
     }
 }
 
@@ -211,6 +327,13 @@ fn code_text(code: Code) -> String {
 #[cfg_attr(not(desktop), allow(dead_code))] // the dialog exists on desktop only
 fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
+/// The origin of the process-monotonic clock a claim's age is measured on.
+static MONO_ORIGIN: LazyLock<Instant> = LazyLock::new(Instant::now);
+
+fn clock() -> Now {
+    Now { wall: now_ms(), mono: MONO_ORIGIN.elapsed().as_millis() as u64 }
 }
 
 /// The resolver's directories; a failure is `unusable` when the root check needs
@@ -239,7 +362,16 @@ where
         let roots_path = roots_path(app.path())?;
         let env = raw_env(app.path());
         let state = app.state::<RootsLock>();
-        let ctx = Ctx { fs: &RealFs, ops: &RealOps, lock: &state, roots_path: &roots_path, env: &env, policy: Policy::host() };
+        let grants = app.state::<GrantsLock>();
+        let ctx = Ctx {
+            fs: &RealFs,
+            ops: &RealOps,
+            lock: &state,
+            grants: &grants,
+            roots_path: &roots_path,
+            env: &env,
+            policy: Policy::host(),
+        };
         body(&ctx)
     })
     .await
@@ -247,22 +379,28 @@ where
     .map_err(code_text)
 }
 
+/// The native folder dialog; `None` is a cancel. The dialog is over before any lock
+/// is taken.
+#[cfg(desktop)]
+async fn pick_dialog(app: &AppHandle) -> Result<Option<PathBuf>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let (sender, receiver) = futures::channel::oneshot::channel();
+    app.dialog().file().pick_folder(move |picked| {
+        let _ = sender.send(picked);
+    });
+    let picked = receiver.await.map_err(|_| code_text(Code::Io))?;
+    match picked {
+        Some(path) => Ok(Some(path.into_path().map_err(|_| code_text(Code::Unusable))?)),
+        None => Ok(None),
+    }
+}
+
 #[tauri::command]
 pub(crate) async fn folder_pick(app: AppHandle) -> Result<PickReply, String> {
     platform_gate(cfg!(desktop)).map_err(code_text)?;
     #[cfg(desktop)]
     {
-        use tauri_plugin_dialog::DialogExt;
-        let (sender, receiver) = futures::channel::oneshot::channel();
-        app.dialog().file().pick_folder(move |picked| {
-            let _ = sender.send(picked);
-        });
-        // The dialog is over before the allow-set lock is taken.
-        let picked = receiver.await.map_err(|_| code_text(Code::Io))?;
-        let chosen = match picked {
-            Some(path) => Some(path.into_path().map_err(|_| code_text(Code::Unusable))?),
-            None => None,
-        };
+        let chosen = pick_dialog(&app).await?;
         run(app, move |ctx| ctx.pick(chosen, now_ms())).await
     }
     #[cfg(not(desktop))]
@@ -288,34 +426,52 @@ pub(crate) async fn folder_forget_all(app: AppHandle) -> Result<EmptyReply, Stri
 }
 
 #[tauri::command]
-pub(crate) async fn folder_check_root(app: AppHandle, root: String) -> Result<OkReply, String> {
-    run(app, move |ctx| ctx.check_root(&root)).await
+pub(crate) async fn folder_check_root(app: AppHandle, root: Option<String>, handle: Option<String>) -> Result<OkReply, String> {
+    run(app, move |ctx| ctx.check_root_at(&addr_of(root.as_deref(), handle.as_deref())?)).await
 }
 
 #[tauri::command]
-pub(crate) async fn folder_list(app: AppHandle, root: String, dir: String, cap: usize) -> Result<ListReply, String> {
-    run(app, move |ctx| ctx.list(&root, &dir, cap)).await
+pub(crate) async fn folder_list(
+    app: AppHandle,
+    root: Option<String>,
+    handle: Option<String>,
+    dir: String,
+    cap: usize,
+) -> Result<ListReply, String> {
+    run(app, move |ctx| ctx.list_at(&addr_of(root.as_deref(), handle.as_deref())?, &dir, cap)).await
 }
 
 #[tauri::command]
-pub(crate) async fn folder_walk(app: AppHandle, root: String, prefix: String, caps: WalkCapsArg) -> Result<WalkReply, String> {
-    run(app, move |ctx| ctx.walk(&root, &prefix, &caps)).await
+pub(crate) async fn folder_walk(
+    app: AppHandle,
+    root: Option<String>,
+    handle: Option<String>,
+    prefix: String,
+    caps: WalkCapsArg,
+) -> Result<WalkReply, String> {
+    run(app, move |ctx| ctx.walk_at(&addr_of(root.as_deref(), handle.as_deref())?, &prefix, &caps)).await
 }
 
 #[tauri::command]
 pub(crate) async fn folder_read_many(
     app: AppHandle,
-    root: String,
+    root: Option<String>,
+    handle: Option<String>,
     rels: Vec<String>,
     options: ReadOptions,
 ) -> Result<tauri::ipc::Response, String> {
-    let frame = run(app, move |ctx| ctx.read_many(&root, &rels, &options)).await?;
+    let frame = run(app, move |ctx| ctx.read_many_at(&addr_of(root.as_deref(), handle.as_deref())?, &rels, &options)).await?;
     Ok(tauri::ipc::Response::new(frame))
 }
 
 #[tauri::command]
-pub(crate) async fn folder_hash(app: AppHandle, root: String, rel: String) -> Result<HashReply, String> {
-    run(app, move |ctx| ctx.hash(&root, &rel)).await
+pub(crate) async fn folder_hash(
+    app: AppHandle,
+    root: Option<String>,
+    handle: Option<String>,
+    rel: String,
+) -> Result<HashReply, String> {
+    run(app, move |ctx| ctx.hash_at(&addr_of(root.as_deref(), handle.as_deref())?, &rel)).await
 }
 
 // ---------------------------------------------------------------------------
@@ -348,14 +504,18 @@ pub(crate) fn prepare_write(
     if args.size != bytes.len() as u64 {
         return Err(invalid());
     }
+    let (root, handle) = args.addr();
+    addr_of(root, handle).map_err(code_text)?;
     let token = tmp_digits(&args.tmp).ok_or_else(invalid)?.to_owned();
     let fp = fingerprint("folder_write", &args, &bytes);
     Ok(WriteCall { token, fp, args, body: bytes })
 }
 
 /// The same steps for the three JSON write commands, which carry no body.
-pub(crate) fn prepare_args<A: Tokened + Serialize>(desktop: bool, op: &str, args: A) -> Result<WriteCall<A>, String> {
+pub(crate) fn prepare_args<A: Tokened + Addressed + Serialize>(desktop: bool, op: &str, args: A) -> Result<WriteCall<A>, String> {
     platform_gate(desktop).map_err(code_text)?;
+    let (root, handle) = args.addr();
+    addr_of(root, handle).map_err(code_text)?;
     if !valid_token(args.token()) {
         return Err(code_text(Code::Invalid));
     }
@@ -387,7 +547,8 @@ fn with_ctx<T>(app: &AppHandle, body: impl FnOnce(&Ctx<'_, RealFs, RealOps>) -> 
     let roots_path = roots_path(app.path())?;
     let env = raw_env(app.path());
     let state = app.state::<RootsLock>();
-    let ctx = Ctx { fs: &RealFs, ops: &RealOps, lock: &state, roots_path: &roots_path, env: &env, policy: Policy::host() };
+    let grants = app.state::<GrantsLock>();
+    let ctx = Ctx { fs: &RealFs, ops: &RealOps, lock: &state, grants: &grants, roots_path: &roots_path, env: &env, policy: Policy::host() };
     body(&ctx)
 }
 
@@ -401,36 +562,118 @@ pub(crate) async fn folder_write(app: AppHandle, request: Request<'_>) -> Result
 #[tauri::command]
 pub(crate) async fn folder_move(
     app: AppHandle,
-    root: String,
+    root: Option<String>,
+    handle: Option<String>,
     from: String,
     to: String,
     expect_pre_hash: String,
     token: String,
 ) -> Result<WriteReply, String> {
-    let call = prepare_args(cfg!(desktop), "folder_move", MoveArgs { root, from, to, expect_pre_hash, token })?;
+    let call = prepare_args(cfg!(desktop), "folder_move", MoveArgs { root, handle, from, to, expect_pre_hash, token })?;
     settle_write(WRITE_RECORD.clone(), call, move |args, _| with_ctx(&app, |ctx| ctx.mv(&args))).await
 }
 
 #[tauri::command]
 pub(crate) async fn folder_delete(
     app: AppHandle,
-    root: String,
+    root: Option<String>,
+    handle: Option<String>,
     rel: String,
     expect_pre_hash: String,
     token: String,
 ) -> Result<WriteReply, String> {
-    let call = prepare_args(cfg!(desktop), "folder_delete", DeleteArgs { root, rel, expect_pre_hash, token })?;
+    let call = prepare_args(cfg!(desktop), "folder_delete", DeleteArgs { root, handle, rel, expect_pre_hash, token })?;
     settle_write(WRITE_RECORD.clone(), call, move |args, _| with_ctx(&app, |ctx| ctx.delete(&args))).await
 }
 
 #[tauri::command]
 pub(crate) async fn folder_remove_temp(
     app: AppHandle,
-    root: String,
+    root: Option<String>,
+    handle: Option<String>,
     dir: String,
     tmp: String,
     token: String,
 ) -> Result<WriteReply, String> {
-    let call = prepare_args(cfg!(desktop), "folder_remove_temp", RemoveTempArgs { root, dir, tmp, token })?;
+    let call = prepare_args(cfg!(desktop), "folder_remove_temp", RemoveTempArgs { root, handle, dir, tmp, token })?;
     settle_write(WRITE_RECORD.clone(), call, move |args, _| with_ctx(&app, |ctx| ctx.remove_temp(&args))).await
+}
+
+// ---------------------------------------------------------------------------
+// The grant commands
+// ---------------------------------------------------------------------------
+
+/// The pick of a folder to grant: the dialog, then a claim for `folder_grant_create`.
+/// Nothing is added to the allow set.
+#[tauri::command]
+pub(crate) async fn folder_grant_pick(app: AppHandle) -> Result<GrantPickReply, String> {
+    platform_gate(cfg!(desktop)).map_err(code_text)?;
+    #[cfg(desktop)]
+    {
+        let chosen = pick_dialog(&app).await?;
+        run(app, move |ctx| ctx.grant_pick(chosen, clock())).await
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = app;
+        Err(code_text(Code::FolderUnsupported))
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn folder_grant_create(
+    app: AppHandle,
+    claim: String,
+    subject: SubjectArg,
+    rights: Vec<String>,
+    duration: String,
+    run: Option<String>,
+) -> Result<CreateReply, String> {
+    let args = CreateArgs { claim, subject, rights, duration, run };
+    self::run(app, move |ctx| ctx.grant_create(&args, clock())).await
+}
+
+#[tauri::command]
+pub(crate) async fn folder_grant_narrow(app: AppHandle, grant: String, rights: Vec<String>) -> Result<NarrowReply, String> {
+    run(app, move |ctx| ctx.grant_narrow(&grant, &rights)).await
+}
+
+#[tauri::command]
+pub(crate) async fn folder_grant_revoke(app: AppHandle, grant: String) -> Result<KeptReply, String> {
+    run(app, move |ctx| Ok(ctx.grant_revoke(&grant))).await
+}
+
+#[tauri::command]
+pub(crate) async fn folder_grants_revoke_subject(app: AppHandle, subject: SubjectArg) -> Result<RevokedReply, String> {
+    run(app, move |ctx| ctx.grants_revoke_subject(&subject)).await
+}
+
+#[tauri::command]
+pub(crate) async fn folder_grants_revoke_all(app: AppHandle) -> Result<EmptyReply, String> {
+    run(app, |ctx| ctx.grants_revoke_all()).await
+}
+
+#[tauri::command]
+pub(crate) async fn folder_grants_list(app: AppHandle) -> Result<GrantsListReply, String> {
+    run(app, |ctx| Ok(ctx.grants_list())).await
+}
+
+#[tauri::command]
+pub(crate) async fn folder_run_open(
+    app: AppHandle,
+    subject: SubjectArg,
+    grants: Vec<String>,
+    undo: Option<bool>,
+) -> Result<RunOpenReply, String> {
+    run(app, move |ctx| ctx.run_open(&subject, &grants, undo.unwrap_or(false))).await
+}
+
+#[tauri::command]
+pub(crate) async fn folder_run_close(app: AppHandle, run: String) -> Result<EmptyReply, String> {
+    self::run(app, move |ctx| Ok(ctx.run_close(&run))).await
+}
+
+#[tauri::command]
+pub(crate) async fn folder_page_reset(app: AppHandle) -> Result<EmptyReply, String> {
+    run(app, |ctx| Ok(ctx.page_reset())).await
 }

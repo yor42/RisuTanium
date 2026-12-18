@@ -22,6 +22,7 @@ use tauri::ipc::InvokeBody;
 
 use super::commands::{prepare_args, prepare_write, settle_write, Ctx, PickReply, WriteCall};
 use super::fake::{logical, Calls, Fail, Fake, FinalMode, Hold, NodeKind, Op};
+use super::grants::{new_state as new_grants, GrantsLock};
 use super::roots::{new_state, roots_file_path, EnvInput, Policy, RawEnv, RootsLock};
 use super::walk;
 use super::write::{DeleteArgs, MoveArgs, RemoveTempArgs, WriteArgs, WRITE_MAX};
@@ -67,6 +68,7 @@ impl Drop for Scratch {
 struct Rig<F: FolderWriteFs> {
     fs: F,
     lock: RootsLock,
+    grants: GrantsLock,
     roots_path: PathBuf,
     env: EnvInput,
     policy: Policy,
@@ -80,7 +82,15 @@ struct Rig<F: FolderWriteFs> {
 
 impl<F: FolderWriteFs> Rig<F> {
     fn ctx(&self) -> Ctx<'_, F, RealOps> {
-        Ctx { fs: &self.fs, ops: &RealOps, lock: &self.lock, roots_path: &self.roots_path, env: &self.env, policy: self.policy }
+        Ctx {
+            fs: &self.fs,
+            ops: &RealOps,
+            lock: &self.lock,
+            grants: &self.grants,
+            roots_path: &self.roots_path,
+            env: &self.env,
+            policy: self.policy,
+        }
     }
 
     fn go(&self, call: &Call) -> Result<WriteReply, String> {
@@ -98,6 +108,7 @@ fn fake_rig_with(fake: Fake) -> Rig<Fake> {
     let mut rig = Rig {
         fs: fake,
         lock: new_state(),
+        grants: new_grants(),
         roots_path: roots_file_path(&scratch.path().join("local")),
         env: Ok(RawEnv {
             app_data: logical("/appdata/risu"),
@@ -125,6 +136,7 @@ fn real_rig() -> Rig<RealFs> {
     let mut rig = Rig {
         fs: RealFs,
         lock: new_state(),
+        grants: new_grants(),
         roots_path: roots_file_path(&dirs.path().join("local")),
         env: Ok(RawEnv {
             app_data: dirs.path().join("roaming"),
@@ -191,7 +203,8 @@ fn exec<F: FolderWriteFs>(ctx: &Ctx<'_, F, RealOps>, rec: &WriteRecord, root: &s
     match call {
         Call::Write { rel, expect, tmp, body, mode } => {
             let args = WriteArgs {
-                root: root.into(),
+                root: Some(root.into()),
+                handle: None,
                 rel: rel.clone(),
                 expect_pre_hash: expect.clone(),
                 tmp: tmp.clone(),
@@ -203,17 +216,17 @@ fn exec<F: FolderWriteFs>(ctx: &Ctx<'_, F, RealOps>, rec: &WriteRecord, root: &s
             rec.settle(&c.token, c.fp, || ctx.write(&c.args, &c.body))
         }
         Call::Move { from, to, expect, token } => {
-            let args = MoveArgs { root: root.into(), from: from.clone(), to: to.clone(), expect_pre_hash: expect.clone(), token: token.clone() };
+            let args = MoveArgs { root: Some(root.into()), handle: None, from: from.clone(), to: to.clone(), expect_pre_hash: expect.clone(), token: token.clone() };
             let c = prepare_args(true, "folder_move", args)?;
             rec.settle(&c.token, c.fp, || ctx.mv(&c.args))
         }
         Call::Delete { rel, expect, token } => {
-            let args = DeleteArgs { root: root.into(), rel: rel.clone(), expect_pre_hash: expect.clone(), token: token.clone() };
+            let args = DeleteArgs { root: Some(root.into()), handle: None, rel: rel.clone(), expect_pre_hash: expect.clone(), token: token.clone() };
             let c = prepare_args(true, "folder_delete", args)?;
             rec.settle(&c.token, c.fp, || ctx.delete(&c.args))
         }
         Call::RemoveTemp { dir, tmp, token } => {
-            let args = RemoveTempArgs { root: root.into(), dir: dir.clone(), tmp: tmp.clone(), token: token.clone() };
+            let args = RemoveTempArgs { root: Some(root.into()), handle: None, dir: dir.clone(), tmp: tmp.clone(), token: token.clone() };
             let c = prepare_args(true, "folder_remove_temp", args)?;
             rec.settle(&c.token, c.fp, || ctx.remove_temp(&c.args))
         }
@@ -1067,7 +1080,8 @@ fn write_header(args: &WriteArgs) -> String {
 
 fn good_args() -> WriteArgs {
     WriteArgs {
-        root: "/r".into(),
+        root: Some("/r".into()),
+        handle: None,
         rel: "a.txt".into(),
         expect_pre_hash: "absent".into(),
         tmp: tmp(1),
@@ -1103,14 +1117,14 @@ fn folder_rw3_the_sync_seams_refuse_before_any_io() {
     assert_eq!((raw_call.token.clone(), raw_call.fp), (array_call.token.clone(), array_call.fp));
     assert_eq!(raw_call.body, array_call.body);
 
-    let move_args = |token: &str| MoveArgs { root: "/r".into(), from: "a".into(), to: "b".into(), expect_pre_hash: sha("x"), token: token.into() };
+    let move_args = |token: &str| MoveArgs { root: Some("/r".into()), handle: None, from: "a".into(), to: "b".into(), expect_pre_hash: sha("x"), token: token.into() };
     assert_eq!(prepare_args(false, "folder_move", move_args("zz")).err(), Some("folder-unsupported".into()));
     assert!(prepare_args(true, "folder_move", move_args("0123456789abcdef")).is_ok());
     for bad in ["0123456789abcde", "0123456789abcdef0", "0123456789ABCDEF", ""] {
         assert_eq!(prepare_args(true, "folder_move", move_args(bad)).err(), Some("invalid".into()), "{bad:?}");
-        let delete = DeleteArgs { root: "/r".into(), rel: "a".into(), expect_pre_hash: sha("x"), token: bad.into() };
+        let delete = DeleteArgs { root: Some("/r".into()), handle: None, rel: "a".into(), expect_pre_hash: sha("x"), token: bad.into() };
         assert_eq!(prepare_args(true, "folder_delete", delete).err(), Some("invalid".into()), "{bad:?}");
-        let remove = RemoveTempArgs { root: "/r".into(), dir: "".into(), tmp: tmp(1), token: bad.into() };
+        let remove = RemoveTempArgs { root: Some("/r".into()), handle: None, dir: "".into(), tmp: tmp(1), token: bad.into() };
         assert_eq!(prepare_args(true, "folder_remove_temp", remove).err(), Some("invalid".into()), "{bad:?}");
     }
 }
