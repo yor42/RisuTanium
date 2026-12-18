@@ -93,6 +93,9 @@ import { createReplyStore } from "./nativeReply/store";
 import { isMobile, isNodeServer, isTauri } from "./platform";
 import { isTauriDesktop } from "./tauriDesktop";
 import { startQuickChatShortcut } from "./quickChat/shortcutController.svelte";
+import { startQuickChatCompact } from "./quickChat/compactController.svelte";
+import { maximizeAtBoot } from "./quickChat/compactNative";
+import { defaultCall } from "./quickChat/shortcutNative";
 import { registerModelDynamic } from "./model/modellist";
 import { isRendererUnavailable } from "./parser/rendererChunk.svelte";
 
@@ -156,7 +159,7 @@ export async function loadData() {
                     }
                 }
                 LoadingStatusState.text = "Checking Files..."
-                appWindow?.maximize()
+                const bootWindow = maximizeAtBoot(appWindow, defaultCall)
                 // Creating is idempotent, so no existence check precedes it: one call per directory.
                 await appFsMkdirAll('')
                 await appFsMkdirAll('database')
@@ -257,6 +260,8 @@ export async function loadData() {
                 if (MEASURE) bootMark('updateCheck-start')
                 await checkRisuUpdate()
                 if (MEASURE) bootMark('updateCheck-end')
+                // The leave and maximize started at the top of this branch settle before the saved fullscreen setting is applied.
+                await bootWindow
                 await changeFullscreen()
                 if (MEASURE) bootMark('fullscreen-end')
 
@@ -523,6 +528,7 @@ export async function loadData() {
             loadedStore.set(true)
             if (isTauriDesktop) {
                 void startQuickChatShortcut().catch(console.error)
+                void startQuickChatCompact().catch(console.error)
             }
             // The acknowledged encoding of the stored tree is built after the first Home frame; a hidden page never
             // paints, and the save loop's first iteration builds it instead.

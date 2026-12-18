@@ -21,6 +21,7 @@ mod fs_boundary_tests;
 mod fs_guard;
 mod launch_inputs;
 mod quick_chat_shortcut;
+mod quick_chat_window;
 #[cfg_attr(not(desktop), allow(dead_code))]
 mod restart_marker;
 #[cfg(feature = "measure")]
@@ -998,6 +999,8 @@ pub fn run() {
             quick_chat_shortcut::quick_chat_shortcut_clear,
             quick_chat_shortcut::quick_chat_shortcut_status,
             quick_chat_shortcut::quick_chat_shortcut_check,
+            quick_chat_window::quick_chat_compact_enter,
+            quick_chat_window::quick_chat_compact_leave,
             read_env_secret,
             write_durable,
             put_assets_batch,

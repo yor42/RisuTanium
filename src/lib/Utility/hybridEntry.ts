@@ -1,4 +1,7 @@
+import { get } from 'svelte/store'
 import { language } from '../../lang'
+import { charGridOpen } from '../../ts/charGridOpen'
+import { studioOpen } from '../../ts/studio/studioOpen'
 import { shownModes, type ModeState } from '../../ts/storage/homeModes'
 import type { PageStorageMode } from '../../ts/storage/pageStorageMode'
 import { utilityOpen, utilityVisible } from './utilityGate'
@@ -40,6 +43,60 @@ export async function openUtilityEntry(mode: 'hybrid' | 'utility', landing: Util
         openScreen(landing)
     }
     return entered
+}
+
+/**
+ * Makes the open conversation a Hybrid one for the Quick Chat compact view, with the same ask as `openUtilityEntry`. An
+ * empty, unlocked Hybrid conversation with no assistant (a new one, or one restored at boot) is bound to the default
+ * assistant when there is one; a conversation with turns or an assistant already is left as it is. Never opens a screen.
+ */
+export async function enterQuickChatConversation(): Promise<boolean> {
+    const engine = await import('../../ts/process/utility/utilityConversation.svelte')
+    const { alertConfirm } = await import('../../ts/alert')
+    const { defaultAssistant } = await import('../../ts/process/utility/assistants/assistantModel')
+    if (!(await engine.enterUtilityMode('hybrid', () => alertConfirm(language.utility.newConversationConfirm)))) {
+        return false
+    }
+    const conversation = engine.utilityConversation
+    if (conversation.mode === 'hybrid' && conversation.turns.length === 0 && !engine.isUtilityWorkspaceLocked() && conversation.assistantId === null) {
+        const assistantId = defaultAssistant()?.id
+        if (assistantId !== undefined && assistantId !== null) {
+            engine.setUtilityAssistant(assistantId)
+        }
+    }
+    return true
+}
+
+/**
+ * Whether the shortcut may open the compact view: the Hybrid entry shows (the Hybrid toggle is on and Utility is available),
+ * the welcome flow is done and the Custom GUI settings menu is closed. The last two replace the whole screen, so the full
+ * Hybrid screen could not be shown over them.
+ */
+export async function quickChatCompactAvailable(): Promise<boolean> {
+    const { DBState, CustomGUISettingMenuStore } = await import('../../ts/stores.svelte')
+    const { pageStorageModeStore } = await import('../../ts/storage/pageStorageMode')
+    if (!DBState.db?.didFirstSetup || get(CustomGUISettingMenuStore)) {
+        return false
+    }
+    return hybridEntryVisible({ visibleModes: DBState.db.visibleModes, hideUnusedModes: DBState.db.hideUnusedModes }, get(pageStorageModeStore))
+}
+
+/**
+ * Open full chat from the compact view: closes what lies over the Utility screen, then shows it with the same conversation
+ * and draft. Settings closes outright (not by its back step, which only closes a search or a sub-level first); Studio closes
+ * through its own close, which writes its held fields; the grid and Playground close; an RP chat is left (it stays saved).
+ */
+export async function openFullChat(): Promise<void> {
+    const stores = await import('../../ts/stores.svelte')
+    const { closeStudio } = await import('../../ts/studio/studioScreen.svelte')
+    stores.settingsOpen.set(false)
+    if (get(studioOpen)) {
+        closeStudio()
+    }
+    charGridOpen.set(false)
+    stores.PlaygroundStore.set(0)
+    stores.selectedCharID.set(-1)
+    openUtilityScreen()
 }
 
 /** Opens the Utility screen in Hybrid, with the same ask as `openUtilityEntry`. */
