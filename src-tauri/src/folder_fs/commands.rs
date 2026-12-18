@@ -163,7 +163,7 @@ pub(crate) struct Ctx<'a, F: FolderFs, O: FileOps> {
 }
 
 #[cfg_attr(not(desktop), allow(dead_code))] // the dialog exists on desktop only
-fn label_of(canon: &Path) -> String {
+pub(crate) fn label_of(canon: &Path) -> String {
     canon.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
@@ -364,7 +364,7 @@ fn code_text(code: Code) -> String {
 }
 
 #[cfg_attr(not(desktop), allow(dead_code))] // the dialog exists on desktop only
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
@@ -428,7 +428,7 @@ where
 /// The native folder dialog; `None` is a cancel. The dialog is over before any lock
 /// is taken.
 #[cfg(desktop)]
-async fn pick_dialog(app: &AppHandle) -> Result<Option<PathBuf>, String> {
+pub(crate) async fn pick_dialog(app: &AppHandle) -> Result<Option<PathBuf>, String> {
     use tauri_plugin_dialog::DialogExt;
     let (sender, receiver) = futures::channel::oneshot::channel();
     app.dialog().file().pick_folder(move |picked| {

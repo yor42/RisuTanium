@@ -18,7 +18,7 @@ pub(crate) mod floor;
 pub(crate) mod grammar;
 pub(crate) mod grants;
 pub(crate) mod grants_file;
-mod held_file;
+pub(crate) mod held_file;
 pub(crate) mod ident;
 pub(crate) mod roots;
 pub(crate) mod walk;
@@ -33,7 +33,7 @@ pub(crate) mod real_windows;
 #[cfg(test)]
 mod command_tests;
 #[cfg(test)]
-mod fake;
+pub(crate) mod fake;
 #[cfg(test)]
 mod grant_tests;
 #[cfg(test)]
