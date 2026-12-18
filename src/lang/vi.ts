@@ -4888,7 +4888,7 @@ export const languageVietnamese = {
     "themePackInstalled": (name: string) => `Đã cài đặt \"${name}\".`,
     "themePackPacksOffSession": "Gói chủ đề đã tắt trong phiên này.",
     "themePackSelectToTurnOn": "Chọn gói này để bật ngay.",
-    "themePackSkippedAreas": (files: string) => `Gói này còn có ${files}. Phiên bản này chỉ áp dụng chủ đề cho màn hình trò chuyện mới, Studio, màn hình Cài đặt mới, Trang chủ và các cửa sổ bật lên (thông báo, hộp thoại và cửa sổ tương tự) hiển thị phía trên chúng; các phần đó vẫn được giữ cùng gói.`,
+    "themePackSkippedAreas": (files: string) => `Gói này còn có ${files}. Phiên bản này chỉ áp dụng chủ đề cho màn hình trò chuyện mới, Studio, màn hình Cài đặt mới, Trang chủ, màn hình Cài đặt trước và các cửa sổ bật lên (thông báo, hộp thoại và cửa sổ tương tự) hiển thị phía trên chúng; các phần đó vẫn được giữ cùng gói.`,
     "themePackColoursHeld": (files: string) => `Chỉ các hình dạng từ ${files} được áp dụng. Màu sắc của chúng chỉ hiển thị khi chat.css của gói đặt các màu chính.`,
     "themePackInstalledWithWarnings": (sheet: string) => `Đã cài đặt kèm cảnh báo (${sheet}):`,
     "themePackInstalledWithNotes": (sheet: string) => `Ghi chú (${sheet}):`,

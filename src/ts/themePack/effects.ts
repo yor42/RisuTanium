@@ -25,6 +25,7 @@ import type { JudgedArea } from './index'
 import { HOME_REGISTRY } from './registries/home'
 import { POPUPS_REGISTRY } from './registries/popups'
 import { SETTINGS_LINT_REGISTRY } from './registries/settings5b'
+import { MANAGER_REGISTRY } from './registries/manager'
 import { STUDIO_REGISTRY } from './registries/studio'
 import { parseSelectorEntry } from './scope'
 import { splitTop } from './structure'
@@ -37,6 +38,7 @@ export function effectsRegistry(area: JudgedArea): RegistryInput {
         case 'studio': return STUDIO_REGISTRY
         case 'home': return HOME_REGISTRY
         case 'popups': return POPUPS_REGISTRY
+        case 'manager': return MANAGER_REGISTRY
     }
 }
 

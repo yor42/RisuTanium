@@ -4889,7 +4889,7 @@ export const languageChinese = {
     "themePackInstalled": (name: string) => `已安装“${name}”。`,
     "themePackPacksOffSession": '本次会话中主题包已关闭。',
     "themePackSelectToTurnOn": '选择此包即可立即开启。',
-    "themePackSkippedAreas": (files: string) => `此包还包含 ${files}。此版本仅为新的聊天界面、工作室、新的设置界面、主页以及叠在它们上方的弹窗换肤；这些部分会随主题包一并保留。`,
+    "themePackSkippedAreas": (files: string) => `此包还包含 ${files}。此版本仅为新的聊天界面、工作室、新的设置界面、主页、预设界面以及叠在它们上方的弹窗换肤；这些部分会随主题包一并保留。`,
     "themePackColoursHeld": (files: string) => `仅应用 ${files} 中的形状。只有当主题包的 chat.css 设置了主要颜色时，其颜色才会显示。`,
     "themePackInstalledWithWarnings": (sheet: string) => `已安装，但有警告（${sheet}）：`,
     "themePackInstalledWithNotes": (sheet: string) => `备注（${sheet}）：`,

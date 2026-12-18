@@ -143,7 +143,7 @@ describe('W1-T6b the overlay vocabulary is rendered only by files the census rea
 
 describe('W1-T6c popups names belong to no other area, and membership stays exact (guard)', () => {
     it('no popups part is a chat, studio, settings or home part', () => {
-        for (const area of ['chat', 'studio', 'settings', 'home'] as const) {
+        for (const area of ['chat', 'studio', 'settings', 'home', 'manager'] as const) {
             expect(POPUPS_PARTS.filter((name) => isAreaPart(area, name)), area).toEqual([])
         }
     })

@@ -5029,7 +5029,7 @@ export const languageJapanese = {
     themePackInstalled: (name: string) => `「${name}」をインストールしました。`,
     themePackPacksOffSession: "このセッションではテーマパックはオフです。",
     themePackSelectToTurnOn: "このパックを選ぶと、今すぐオンになります。",
-    themePackSkippedAreas: (files: string) => `このパックには${files}も含まれています。このバージョンでは新しいチャット画面、スタジオ、新しい設定画面、ホーム、およびそれらの上に表示されるポップアップのみがテーマの対象となり、それ以外の部分はパックとともに保持されます。`,
+    themePackSkippedAreas: (files: string) => `このパックには${files}も含まれています。このバージョンでは新しいチャット画面、スタジオ、新しい設定画面、ホーム、プリセット画面、およびそれらの上に表示されるポップアップのみがテーマの対象となり、それ以外の部分はパックとともに保持されます。`,
     themePackColoursHeld: (files: string) => `${files}の形状のみが適用されます。色は、パックのchat.cssがメインカラーを設定している場合にのみ表示されます。`,
     themePackInstalledWithWarnings: (sheet: string) => `警告付きでインストールしました（${sheet}）:`,
     themePackInstalledWithNotes: (sheet: string) => `メモ（${sheet}）:`,

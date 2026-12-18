@@ -4897,7 +4897,7 @@ export const languageGerman = {
     "themePackPacksOffSession": "Design-Pakete sind in dieser Sitzung ausgeschaltet.",
     "themePackSelectToTurnOn": "Wählen Sie dieses Paket aus, um es jetzt einzuschalten.",
     "themePackSkippedAreas": (files: string) =>
-        `Dieses Paket enthält außerdem ${files}. Diese Version gestaltet nur den neuen Chatbildschirm, Studio, den neuen Einstellungsbildschirm, die Startseite und Popups darüber; diese Teile werden mit dem Paket aufbewahrt.`,
+        `Dieses Paket enthält außerdem ${files}. Diese Version gestaltet nur den neuen Chatbildschirm, Studio, den neuen Einstellungsbildschirm, die Startseite, den Bildschirm „Voreinstellungen“ und Popups darüber; diese Teile werden mit dem Paket aufbewahrt.`,
     "themePackColoursHeld": (files: string) => `Nur die Formen aus ${files} werden angewendet. Ihre Farben erscheinen nur, wenn die chat.css des Pakets seine Hauptfarben festlegt.`,
     "themePackInstalledWithWarnings": (sheet: string) => `Mit Warnungen installiert (${sheet}):`,
     "themePackInstalledWithNotes": (sheet: string) => `Hinweise (${sheet}):`,

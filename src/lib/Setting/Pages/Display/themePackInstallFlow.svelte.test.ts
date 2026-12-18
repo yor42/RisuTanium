@@ -457,6 +457,14 @@ describe('T4-4 a pack with another area keeps it and says so', () => {
         expect(outcomeLines()).toEqual([language.themePackInstalled('Test Pack'), language.themePackSkippedAreas('sidebar.css')])
         expect(storedPacks()).toHaveLength(1)
     })
+
+    test('TT.3e (reproducer; fails at the base with the skipped-areas line): a pack with chat.css and manager.css installs with the installed line alone', async () => {
+        attach()
+        const bytes = zipPack(validPackFiles({ 'manager.css': '[data-part="manager-title"]{letter-spacing:1px}' }))
+        await runThemePackInstall(runOf(bytes).deps)
+        expect(outcomeLines()).toEqual([language.themePackInstalled('Test Pack')])
+        expect(storedPacks()).toHaveLength(1)
+    })
 })
 
 describe('W1 a studio-only pack installs (MC-3121, MC-3123)', () => {

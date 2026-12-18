@@ -4934,7 +4934,7 @@ export const languageChineseTraditional = {
     "themePackInstalled": (name: string) => `已安裝「${name}」。`,
     "themePackPacksOffSession": '本次工作階段已關閉主題包。',
     "themePackSelectToTurnOn": '選取此主題包即可立即開啟。',
-    "themePackSkippedAreas": (files: string) => `此主題包還包含 ${files}。此版本僅為新聊天畫面、工作室、新設定畫面、首頁以及疊在它們上方的彈窗套用主題；這些部分會隨主題包一併保留。`,
+    "themePackSkippedAreas": (files: string) => `此主題包還包含 ${files}。此版本僅為新聊天畫面、工作室、新設定畫面、首頁、預設集畫面以及疊在它們上方的彈窗套用主題；這些部分會隨主題包一併保留。`,
     "themePackColoursHeld": (files: string) => `僅套用 ${files} 中的形狀。只有當主題包的 chat.css 設定了主要顏色時，其顏色才會顯示。`,
     "themePackInstalledWithWarnings": (sheet: string) => `已安裝，但有警告（${sheet}）：`,
     "themePackInstalledWithNotes": (sheet: string) => `備註（${sheet}）：`,

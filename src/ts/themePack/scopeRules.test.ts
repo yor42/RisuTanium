@@ -445,6 +445,25 @@ describe('SC-H: Rule SCOPE judges a home stylesheet', () => {
     })
 })
 
+// The manager is a scoped area (#2287): a manager stylesheet may name only manager parts and sets no custom property but its own --pack-* helpers.
+describe('SC-M: Rule SCOPE judges a manager stylesheet', () => {
+    const whys = (css: string): string[] => scopePass('manager', css, []).map((e) => e.why)
+
+    it('SC-1 (reproducer; fails at the base because the scope pass returns [] for the area): a part of another screen and a token of the chat set are refused', () => {
+        expect(whys('[data-part="home-body"]{padding:4px}').some((why) => /is not a part of the manager screen/.test(why))).toBe(true)
+        expect(whys('[data-part="manager-title"] [data-part="chat-composer"]{padding:4px}').some((why) => /the part chat-composer is not a part of the manager screen/.test(why))).toBe(true)
+        // The chat set admits this token, so only the manager's own empty token set refuses it.
+        expect(scopePass('chat', ':root{--nexus-accent:#f00}', [])).toEqual([])
+        expect(whys(':root{--nexus-accent:#f00}').some((why) => /manager stylesheet may set/.test(why))).toBe(true)
+        expect(judgeAreaSheet('manager', ':root{--nexus-accent:#f00}').result.ok).toBe(false)
+    })
+
+    it('SC-2 (guard, passes before and after): a manager part rule and a --pack-* helper are accepted', () => {
+        expect(whys('[data-part="manager-title"]{padding:4px}')).toEqual([])
+        expect(whys(':root{--pack-x:1px}')).toEqual([])
+    })
+})
+
 // MC-4146: scroll-snap-type, and no other scroll property, joins PROP_ALLOW.
 describe('SS-1: scroll-snap-type on the property allow-list (MC-4146)', () => {
     const SNAP = 'scroll-snap-type:y mandatory'

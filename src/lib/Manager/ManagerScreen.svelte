@@ -6,11 +6,14 @@
     import { closeManager, takeManagerRequest } from 'src/ts/manager/managerOpen'
     import { addPreset } from 'src/ts/manager/presetActions'
     import { DBState } from 'src/ts/stores.svelte'
+    import { declareSurface } from 'src/ts/themePack/surfaceGate.svelte'
     import ManagerPresetEditor from './ManagerPresetEditor.svelte'
     import ManagerPresetList from './ManagerPresetList.svelte'
 
     // The entry that opened the manager may ask for a preset once; read at creation, so a remount asks for nothing.
     const request = takeManagerRequest()
+
+    $effect(() => declareSurface('manager'))
 
     // A cover over the manager hides it and the bound width reads 0; the layout keeps the last real measurement so a
     // hidden manager neither flips to the stacked layout nor registers a Back handler above the cover's.
@@ -77,21 +80,21 @@
     const title = $derived(stacked && view === 'editor' && selected !== undefined ? (selected.name || language.utility.editor.untitled) : language.utility.manager.title)
 </script>
 
-<div class="flex h-full w-full min-w-0 flex-col bg-bgcolor text-textcolor" data-testid="manager-screen" data-layout={layout} bind:clientWidth={measuredWidth}>
-    <div class="flex w-full shrink-0 items-center gap-2 border-b border-darkborderc px-2 py-2" data-testid="manager-header">
-        <button type="button" class="risu-focus-ring flex min-h-11 min-w-11 items-center justify-center text-textcolor2 hover:text-textcolor" aria-label={language.utility.back} data-testid="manager-back" onclick={goBack}>
+<div class="flex h-full w-full min-w-0 flex-col bg-bgcolor text-textcolor" data-testid="manager-screen" data-part="manager-screen" data-layout={layout} bind:clientWidth={measuredWidth}>
+    <div class="flex w-full shrink-0 items-center gap-2 border-b border-darkborderc px-2 py-2" data-testid="manager-header" data-part="manager-header">
+        <button type="button" class="risu-focus-ring flex min-h-11 min-w-11 items-center justify-center text-textcolor2 hover:text-textcolor" aria-label={language.utility.back} data-testid="manager-back" data-part="manager-back" onclick={goBack}>
             <ArrowLeft />
         </button>
-        <h1 class="min-w-0 text-2xl font-bold [overflow-wrap:anywhere]">{title}</h1>
+        <h1 class="min-w-0 text-2xl font-bold [overflow-wrap:anywhere]" data-part="manager-title">{title}</h1>
     </div>
-    <div class="flex min-h-0 w-full grow {stacked ? 'flex-col' : 'flex-row'}">
+    <div class="flex min-h-0 w-full grow {stacked ? 'flex-col' : 'flex-row'}" data-part="manager-body">
         {#if !stacked || view === 'list'}
-            <div class="min-h-0 overflow-y-auto p-4 {stacked ? 'w-full' : 'w-72 shrink-0 border-r border-darkborderc'}" data-testid="manager-list-pane">
+            <div class="min-h-0 overflow-y-auto p-4 {stacked ? 'w-full' : 'w-72 shrink-0 border-r border-darkborderc'}" data-testid="manager-list-pane" data-part="manager-list-pane">
                 <ManagerPresetList {presets} selectedId={selectedId} onselect={select} onnew={create} />
             </div>
         {/if}
         {#if !stacked || view === 'editor'}
-            <div class="min-h-0 min-w-0 grow overflow-y-auto p-4" data-testid="manager-editor-pane">
+            <div class="min-h-0 min-w-0 grow overflow-y-auto p-4" data-testid="manager-editor-pane" data-part="manager-editor-pane">
                 {#if selected !== undefined}
                     {#key selected.id}
                         <ManagerPresetEditor
@@ -102,7 +105,7 @@
                         />
                     {/key}
                 {:else}
-                    <p class="text-textcolor2" data-testid="manager-choose">{language.utility.editor.choose}</p>
+                    <p class="text-textcolor2" data-testid="manager-choose" data-part="manager-choose">{language.utility.editor.choose}</p>
                 {/if}
             </div>
         {/if}

@@ -107,6 +107,9 @@ const SETTINGS_SHAPE_TOKEN_NAMES: ReadonlySet<string> = new Set([...SHAPE_TOKEN_
  */
 const POPUPS_SHAPE_TOKEN_NAMES: ReadonlySet<string> = new Set(['--overlay-font'])
 
+/** The manager declares no custom property but its own `--pack-*` helpers (Rule SCOPE), which the shape strip always keeps; spelled out here for the same reason as popups. */
+const MANAGER_SHAPE_TOKEN_NAMES: ReadonlySet<string> = new Set<string>()
+
 /**
  * The custom properties an applied area's shape variant keeps. Chat keeps its own list. Studio keeps the chat list, which its
  * allowlist also accepts, and its geometry tokens; Home likewise with its own; Settings keeps the chat list and its font token. A test pins each against `allowedTokenNames(area)`; popups is pinned against its font role by the popups judge test.
@@ -115,6 +118,7 @@ export function shapeTokenNames(area: AppliedArea): ReadonlySet<string> {
     if (area === 'studio') return STUDIO_SHAPE_TOKEN_NAMES
     if (area === 'home') return HOME_SHAPE_TOKEN_NAMES
     if (area === 'popups') return POPUPS_SHAPE_TOKEN_NAMES
+    if (area === 'manager') return MANAGER_SHAPE_TOKEN_NAMES
     return area === 'settings' ? SETTINGS_SHAPE_TOKEN_NAMES : SHAPE_TOKEN_NAMES
 }
 
