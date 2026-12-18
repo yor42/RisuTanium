@@ -40,14 +40,16 @@ import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage
 import { getSavedConversation, newConversationRecord, resetConversationWriter } from 'src/ts/process/utility/conversations/conversationStore'
 import type { Conversation } from 'src/ts/process/utility/conversations/conversationModel'
 import {
-    getUtilityMode, getUtilityWorkspace, newUtilityConversation, sendUtility, setUtilityMode, setUtilityWorkspace, utilityConversation, utilitySelection,
+    getUtilityAssistant, getUtilityMode, getUtilityWorkspace, newUtilityConversation, sendUtility, setUtilityMode, setUtilityWorkspace, utilityConversation, utilitySelection,
 } from 'src/ts/process/utility/utilityConversation.svelte'
+import { createAssistant } from 'src/ts/process/utility/assistants/assistantStore'
+import { clearAssistantDeleting, markAssistantDeleting } from 'src/ts/process/utility/assistants/assistantModel'
 import { setWorkspacePresetId } from 'src/ts/process/utility/workspace/workspaceConfig'
 import { createWorkspace, deleteWorkspace } from 'src/ts/process/utility/workspace/workspaceModel.svelte'
 import { DBState } from 'src/ts/stores.svelte'
 import {
-    openHybridConversation, openPersonaPresetEditor, openUtilityEntry, openUtilityHistory, openUtilityScreen, startHybridConversation,
-    takeUtilityLanding,
+    openHomeConversation, openHybridConversation, openPersonaPresetEditor, openUtilityEntry, openUtilityHistory, openUtilityScreen, startHybridConversation,
+    startHomeConversation, takeUtilityLanding,
 } from '../hybridEntry'
 import { utilityOpen } from '../utilityGate'
 
@@ -377,5 +379,132 @@ describe('the one-shot landing', () => {
 
         expect(get(utilityOpen)).toBe(true)
         expect(takeUtilityLanding()).toBeNull()
+    })
+})
+
+describe('launch options (startup resume)', () => {
+    test('K11: a passed ask replaces the confirm dialog; declining keeps the screen closed and the conversation', async () => {
+        utilityConversation.turns.push({ role: 'user', content: 'typed here' })
+        const before = utilityConversation.conversationId
+        const ask = vi.fn(() => Promise.resolve(false))
+
+        expect(await startHybridConversation({}, { ask })).toBe(false)
+
+        expect(ask).toHaveBeenCalledTimes(1)
+        expect(h.confirm).not.toHaveBeenCalled()
+        expect(utilityConversation.conversationId).toBe(before)
+        expect(utilityConversation.turns).toHaveLength(1)
+        expect(get(utilityOpen)).toBe(false)
+    })
+
+    test('K11: a passed ask replaces the leave confirm when opening a saved conversation', async () => {
+        expect(setUtilityMode('hybrid')).toBe(true)
+        expect((await sendUtility('p1', 'hello')).status).toBe('sent')
+        const saved = utilityConversation.conversationId
+        await newUtilityConversation(async () => true)
+        utilityConversation.turns.push({ role: 'user', content: 'typed here' })
+        const ask = vi.fn(() => Promise.resolve(false))
+
+        expect(await openHomeConversation(saved, { ask })).toBe(false)
+
+        expect(ask).toHaveBeenCalledTimes(1)
+        expect(h.confirm).not.toHaveBeenCalled()
+        expect(get(utilityOpen)).toBe(false)
+    })
+
+    test('an assistant target binds the Hybrid chat and selects the assistant preset', async () => {
+        const made = createAssistant({ presetId: 'p2' })
+        expect(made.ok).toBe(true)
+        const id = (made as { id: string }).id
+
+        expect(await startHybridConversation({ assistantId: id })).toBe(true)
+
+        expect(getUtilityAssistant()).toBe(id)
+        expect(utilitySelection.presetId).toBe('p2')
+        expect(getUtilityMode()).toBe('hybrid')
+        expect(get(utilityOpen)).toBe(true)
+    })
+
+    test('a vanished or deleting assistant target changes nothing, asks nothing and opens nothing', async () => {
+        const made = createAssistant({ presetId: 'p2' })
+        const id = (made as { id: string }).id
+        utilityConversation.turns.push({ role: 'user', content: 'typed here' })
+        const before = utilityConversation.conversationId
+
+        expect(await startHybridConversation({ assistantId: 'nope' })).toBe(false)
+        markAssistantDeleting(id)
+        try {
+            expect(await startHybridConversation({ assistantId: id })).toBe(false)
+        } finally {
+            clearAssistantDeleting(id)
+        }
+
+        expect(h.confirm).not.toHaveBeenCalled()
+        expect(utilityConversation.conversationId).toBe(before)
+        expect(utilityConversation.turns).toHaveLength(1)
+        expect(get(utilityOpen)).toBe(false)
+    })
+
+    test('an assistant target on a Utility start is refused', async () => {
+        const id = (createAssistant({ presetId: 'p2' }) as { id: string }).id
+
+        expect(await startHomeConversation('utility', { assistantId: id })).toBe(false)
+
+        expect(get(utilityOpen)).toBe(false)
+    })
+
+    test('A1: a refused bind (the mode setter or the assistant binder returns false) opens no screen', async () => {
+        const id = (createAssistant({ presetId: 'p2' }) as { id: string }).id
+        // The ask resolves after the target check, so the assistant can go away in between, exactly as a delete would.
+        const ask = vi.fn(async () => {
+            markAssistantDeleting(id)
+            return true
+        })
+        utilityConversation.turns.push({ role: 'user', content: 'typed here' })
+        try {
+            expect(await startHybridConversation({ assistantId: id }, { ask })).toBe(false)
+        } finally {
+            clearAssistantDeleting(id)
+        }
+
+        expect(getUtilityAssistant()).toBeNull()
+        expect(get(utilityOpen)).toBe(false)
+    })
+
+    test('A1: a refused mode change (a send began while the ask was open) opens no screen', async () => {
+        const id = (createAssistant({ presetId: 'p2' }) as { id: string }).id
+        const ask = vi.fn(async () => {
+            utilityConversation.preparing = true
+            return true
+        })
+        utilityConversation.turns.push({ role: 'user', content: 'typed here' })
+
+        expect(await startHybridConversation({ assistantId: id }, { ask })).toBe(false)
+        expect(get(utilityOpen)).toBe(false)
+
+        utilityConversation.preparing = false
+        utilityConversation.turns.push({ role: 'user', content: 'typed here' })
+        expect(await startHybridConversation({}, { ask })).toBe(false)
+        expect(get(utilityOpen)).toBe(false)
+    })
+
+    test('A2: stillIdle runs right before the screen opens; false opens nothing on either entry', async () => {
+        const id = (createAssistant({ presetId: 'p2' }) as { id: string }).id
+        const stillIdle = vi.fn(() => false)
+
+        expect(await startHybridConversation({ assistantId: id }, { stillIdle })).toBe(false)
+        expect(stillIdle).toHaveBeenCalledTimes(1)
+        expect(get(utilityOpen)).toBe(false)
+
+        expect(setUtilityMode('hybrid')).toBe(true)
+        expect((await sendUtility('p1', 'hello')).status).toBe('sent')
+        const saved = utilityConversation.conversationId
+        await newUtilityConversation(async () => true)
+        expect(await openHomeConversation(saved, { stillIdle })).toBe(false)
+        expect(stillIdle).toHaveBeenCalledTimes(2)
+        expect(get(utilityOpen)).toBe(false)
+
+        expect(await openHomeConversation(saved, { stillIdle: () => true })).toBe(true)
+        expect(get(utilityOpen)).toBe(true)
     })
 })

@@ -172,6 +172,8 @@ export const languageJapanese = {
     settingsShellModesLockLast: "1つは表示したままにする必要があります",
     settingsShellModesLockOff: "「未使用のモードを非表示」がオフです",
     settingsShellModesHide: "未使用のモードを非表示",
+    settingsShellStartupResume: "起動時にデフォルトのアシスタントを開く",
+    settingsShellStartupResumeHelp: "前回のキャラクターの代わりに、デフォルトのアシスタントが開きます。ワークスペースなしの前回の会話を続けるか、新しい会話を始めます。",
     settingsShellModesBanner: (names: string) => `ホームには${names}だけが表示されます`,
     settingsShellModesBannerSub: "他のモードは下で再び表示できます。",
     settingsShellModesStatusAll: "3つのモードすべてが表示されています",
