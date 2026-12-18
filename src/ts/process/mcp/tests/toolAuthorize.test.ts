@@ -529,4 +529,22 @@ describe('the run owner hears of a user wait (#2195)', () => {
         expect(h.approvals.length).toBe(1)
         expect(ended).toHaveBeenCalledTimes(1)
     })
+
+    test('(CG) a hidden page changes no decision: the approval is still asked and an allow runs the call', async () => {
+        const plain = await callDelete(loopWith(() => () => { }))
+        h.approvals.length = 0
+        vi.stubGlobal('document', { visibilityState: 'hidden' })
+        try {
+            const ended = vi.fn()
+            const hidden = await callDelete(loopWith(() => ended))
+
+            expect(hidden).toBe(plain)
+            expect(hidden).not.toMatch(/^Denied|stopped/i)
+            expect(h.approvals.length).toBe(1)
+            expect(ended).toHaveBeenCalledTimes(1)
+        }
+        finally {
+            vi.unstubAllGlobals()
+        }
+    })
 })

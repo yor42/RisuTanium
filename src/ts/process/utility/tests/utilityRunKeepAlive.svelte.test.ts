@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
     notify: vi.fn(),
     cancel: vi.fn(),
     settleThrows: false,
+    appendFails: false,
     onToken: undefined as undefined | (() => void),
 }))
 
@@ -44,6 +45,7 @@ vi.mock('../conversations/conversationStore', async (importOriginal) => {
     const original = await importOriginal<typeof import('../conversations/conversationStore')>()
     return {
         ...original,
+        appendUserTurn: (...args: Parameters<typeof original.appendUserTurn>) => (h.appendFails ? { ok: false as const, reason: 'absent' as const } : original.appendUserTurn(...args)),
         settleAssistantTurn: (...args: Parameters<typeof original.settleAssistantTurn>) => {
             if (h.settleThrows) {
                 throw new Error('settle failed')
@@ -107,6 +109,7 @@ beforeEach(async () => {
     h.notify.mockReset()
     h.cancel.mockReset()
     h.settleThrows = false
+    h.appendFails = false
     h.onToken = undefined
     h.request.mockImplementation(async () => ({ type: 'success', result: 'reply' }))
     prompts.confirmCap.mockReset()
@@ -231,7 +234,9 @@ describe('T3: a run that ends hidden holds the save before its token ends', () =
 describe('T7: a user wait of a hidden run', () => {
     test('(RR) releases the token at once, posts needs-you under the utility key (the approval itself: toolAuthorize T9)', async () => {
         const trace: Array<number | boolean> = []
-        h.request.mockImplementation(async (arg: Arg) => {
+        const signals: AbortSignal[] = []
+        h.request.mockImplementation(async (arg: Arg, _kind: string, signal: AbortSignal) => {
+            signals.push(signal)
             setVisibility('hidden')
             const end = arg.toolLoop!.onUserWait!()
             trace.push(hasUtility())
@@ -245,6 +250,9 @@ describe('T7: a user wait of a hidden run', () => {
         await sendUtility('p1', 'hello')
 
         expect(trace).toEqual([false, 1, 1, false])
+        // A hidden wait releases the keep-alive only: the run itself goes on and completes.
+        expect(signals[0].aborted).toBe(false)
+        expect(utilityConversation.turns.at(-1)?.state).toBe('done')
         expect(h.notify.mock.calls[0][0]).toBe('utility:needs-you')
         expect(h.cancel.mock.calls[0][0]).toBe('utility:needs-you')
     })
@@ -288,6 +296,27 @@ describe('T7b: the cap questions of a hidden page post needs-you', () => {
         const second = await sendUtility('p1', 'second')
 
         expect(second).toMatchObject({ status: 'refused', reason: 'cap-stopped' })
+        expect(seen).toEqual({ notified: 1, live: false })
+        expect(h.notify.mock.calls[0][0]).toBe('utility:needs-you')
+        expect(h.cancel).toHaveBeenCalled()
+    })
+
+    test('(RR) the pre-send delete-oldest question', async () => {
+        await sendUtility('p1', 'first')
+        await newUtilityConversation(async () => true)
+        ;(DBState.db as unknown as { utilityHistoryLimits: unknown }).utilityHistoryLimits = { count: 1 }
+        h.notify.mockClear()
+        h.cancel.mockClear()
+        let seen: { notified: number, live: boolean } | null = null
+        prompts.confirmDeleteOldest.mockImplementationOnce(async () => {
+            setVisibility('hidden')
+            seen = { notified: h.notify.mock.calls.length, live: hasUtility() }
+            return false
+        })
+
+        await sendUtility('p1', 'second')
+
+        expect(prompts.confirmDeleteOldest).toHaveBeenCalledTimes(1)
         expect(seen).toEqual({ notified: 1, live: false })
         expect(h.notify.mock.calls[0][0]).toBe('utility:needs-you')
         expect(h.cancel).toHaveBeenCalled()
@@ -348,6 +377,23 @@ describe('T8: refusals and throws leave no token', () => {
     })
 })
 
+describe('T8b: a refusal after the token began ends it', () => {
+    test('(RR) a refused write of the user turn leaves no token, though no assistant turn exists yet', async () => {
+        await sendUtility('p1', 'first')
+        h.appendFails = true
+        const during: boolean[] = []
+        const stop = subscribeInFlight(() => { during.push(hasUtility()) })
+
+        const second = await sendUtility('p1', 'second')
+        stop()
+
+        expect(second).toMatchObject({ status: 'refused', reason: 'stale' })
+        expect(during).toContain(true)
+        expect(hasUtility()).toBe(false)
+        expect(inFlightKinds()).toEqual([])
+    })
+})
+
 describe('T15: a throwing settle still ends the token', () => {
     test('(CG) settleAssistantTurn throws', async () => {
         h.settleThrows = true
@@ -389,5 +435,21 @@ describe('T14: Compact now holds the keep-alive', () => {
         expect(await compactUtilityNow('p1')).toBe('stored')
 
         expect(seen).toEqual([['utility']])
+    })
+
+    test('(RR) a throwing save hold of a hidden Compact now still ends the token', async () => {
+        for (let index = 0; index < 2; index++) {
+            await sendUtility('p1', `U${index}${'u'.repeat(198)}`)
+        }
+        h.hold.mockImplementation(() => { throw new Error('hold failed') })
+        h.request.mockImplementation(async () => {
+            setVisibility('hidden')
+            return { type: 'success', result: 'SUMMARY' }
+        })
+
+        await expect(compactUtilityNow('p1')).rejects.toThrow('hold failed')
+
+        expect(hasUtility()).toBe(false)
+        expect(inFlightKinds()).toEqual([])
     })
 })

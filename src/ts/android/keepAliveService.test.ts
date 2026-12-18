@@ -2125,6 +2125,26 @@ describe('Utility and Hybrid runs (#2195)', () => {
         endUtility()
     })
 
+    test('(RR) a warm that finishes for the ended chat sends nothing to a utility-only card, which names no speaker', async () => {
+        const host = fakeHostV2()
+        const avatar = fakeAvatar()
+        // A start time that moves after the card went out makes any re-evaluation of the card visible as an update.
+        let startedAt = 1000
+        attachWithUtility(host, { subjectOf: () => ALICE_SUBJECT, avatar, since: () => startedAt })
+        const endChat = beginInFlight('chat', { target: CHAT_TARGET })
+        expect(avatar.warm).toHaveBeenCalledWith('assets/alice.png')
+        endChat()
+        const endUtility = beginInFlight('utility')
+        host.updateState.mockClear()
+        startedAt = 2000
+
+        await avatar.settle('assets/alice.png', ALICE_AVATAR)
+
+        expect(host.updateState).not.toHaveBeenCalled()
+        expect(avatarsSent(host)).toEqual([])
+        endUtility()
+    })
+
     test('a chat card keeps its record and count, and a utility run beside it does not rename it', () => {
         const host = fakeHostV2()
         attachWithUtility(host, {
