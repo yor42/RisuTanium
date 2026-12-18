@@ -2,6 +2,7 @@ import { untrack } from 'svelte'
 import { language } from '../../lang'
 import { holdUtilityPrompts } from '../../ts/process/utility/utilityPromptHost'
 import type { UtilityPrompts } from '../../ts/process/utility/utilityConversation.svelte'
+import { consentLabelLines } from '../../ts/process/mcp/stdioSpec'
 import { formatWhen } from './formatWhen'
 
 type Confirm = (message: string, options?: { signal?: AbortSignal | null }) => Promise<boolean>
@@ -23,9 +24,11 @@ export function utilityQuestions(confirm: Confirm): UtilityPrompts {
         confirmCap: (info) => {
             const used = info.used.toLocaleString()
             const limit = info.limit.toLocaleString()
-            return confirm(info.phase === 'pre-send'
+            const run = consentLabelLines(info.run)
+            const prefix = run.length > 0 ? run.join('\n') + '\n\n' : ''
+            return confirm(prefix + (info.phase === 'pre-send'
                 ? language.utility.capReachedPreSend(used, limit)
-                : language.utility.capReachedInRun(used, limit), { signal: info.signal })
+                : language.utility.capReachedInRun(used, limit)), { signal: info.signal })
         },
     }
 }

@@ -37,6 +37,7 @@ const h = vi.hoisted(() => ({
     open: vi.fn(async (_id: string) => true),
     history: vi.fn(),
     editor: vi.fn(async () => true),
+    confirm: vi.fn(async (_message: string, _options?: { signal?: AbortSignal | null }) => true),
 }))
 
 vi.mock('src/ts/storage/tauriByteTransport', async (importOriginal) => ({
@@ -107,7 +108,7 @@ vi.mock('../Realm/RealmMain.svelte', () => ({
     default: (_target: unknown) => ({ destroy: () => {} }),
 }))
 
-vi.mock('src/ts/alert', () => ({ alertError: vi.fn() }))
+vi.mock('src/ts/alert', () => ({ alertError: vi.fn(), alertConfirm: h.confirm }))
 
 vi.mock('./HomeLibrary.svelte', () => ({
     default: (anchor: Comment) => {
@@ -125,6 +126,7 @@ import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage
 import HomeShell from './HomeShell.svelte'
 import { openHomeLibrary, requestHomeLibrary, requestHomeReturnFocus, showHomeLanding, startHomeView, homeView, takeHomeReturnFocus } from './homeView.svelte'
 import { homeMode } from './homeMode.svelte'
+import { heldUtilityPrompts } from 'src/ts/process/utility/utilityPromptHost'
 import { DBState, OpenRealmStore, PlaygroundStore } from 'src/ts/stores.svelte'
 
 type Slot = Record<string, unknown>
@@ -308,6 +310,37 @@ afterEach(async () => {
     resetPageStorageModeForTests()
     localStorage.removeItem(UPSTREAM_AGREEMENT_KEY)
     resetUpstreamAgreementForTests()
+})
+
+describe('the cap question reaches the dialog while Home shows', () => {
+    // The shell holds the Utility questions whatever Home mode shows, so a Hybrid run's cap question is asked while Hybrid
+    // or Roleplay is on screen. The visibility test is a compatibility guard that also passes on the base; the label test
+    // is a regression reproducer (the base shows no asking-run lines).
+    test.each(['hybrid', 'rp'])('T1 CG: with %s shown, the held cap question reaches the dialog and the hold ends with the shell', async (homeShown) => {
+        makeUtilityAvailable()
+        setDb({ lastHomeMode: homeShown })
+        h.confirm.mockClear()
+        mountShell()
+
+        const held = heldUtilityPrompts()
+        expect(held).not.toBeNull()
+        expect(await held!.confirmCap({ phase: 'in-run', used: 3, limit: 2 })).toBe(true)
+        expect(h.confirm).toHaveBeenCalledTimes(1)
+
+        await unmount(instances.pop() as never)
+        expect(heldUtilityPrompts()).toBeNull()
+    })
+
+    test('T1 RR: the question held by the shell starts with the asking-run lines', async () => {
+        makeUtilityAvailable()
+        setDb({ lastHomeMode: 'hybrid' })
+        h.confirm.mockClear()
+        mountShell()
+
+        await heldUtilityPrompts()!.confirmCap({ phase: 'in-run', used: 3, limit: 2, run: ['Hybrid conversation "T"'] })
+
+        expect(h.confirm.mock.calls[0][0].startsWith('Hybrid conversation "T"\n\n')).toBe(true)
+    })
 })
 
 describe('the Hybrid Home parts', () => {

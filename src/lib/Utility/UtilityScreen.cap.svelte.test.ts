@@ -234,7 +234,8 @@ describe('the cap dialog', () => {
         await send(root, 'second')
 
         expect(h.confirm).toHaveBeenCalledTimes(1)
-        expect(h.confirm.mock.calls[0][0]).toBe(language.utility.capReachedPreSend('600,000', '500,000'))
+        expect(h.confirm.mock.calls[0][0]).toMatch(/^\w+ conversation ".*"\n\n/)
+        expect(h.confirm.mock.calls[0][0].endsWith(language.utility.capReachedPreSend('600,000', '500,000'))).toBe(true)
         expect(h.request).not.toHaveBeenCalled()
         expect(byId<HTMLTextAreaElement>(root, 'utility-input').value).toBe('second')
         expect(utilityConversation.turns).toHaveLength(2)
@@ -270,7 +271,8 @@ describe('the cap dialog', () => {
         flushSync()
         await vi.waitFor(() => expect(h.confirm).toHaveBeenCalledTimes(1))
 
-        expect(h.confirm.mock.calls[0][0]).toBe(language.utility.capReachedInRun('700,000', '500,000'))
+        expect(h.confirm.mock.calls[0][0]).toMatch(/^\w+ conversation ".*"\n\n/)
+        expect(h.confirm.mock.calls[0][0].endsWith(language.utility.capReachedInRun('700,000', '500,000'))).toBe(true)
         expect(h.confirm.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal)
         Object.defineProperty(document, 'hidden', { configurable: true, value: true })
         document.dispatchEvent(new Event('visibilitychange'))

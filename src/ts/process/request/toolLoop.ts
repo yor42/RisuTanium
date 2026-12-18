@@ -81,6 +81,8 @@ export type ToolLoopWorkspace = {
 export type ToolLoopConversation = {
     readonly key: string
     readonly mode: 'utility' | 'hybrid'
+    /** Display-only lines naming the asking run, read when an approval is asked; they never reach the model, a grant or the audit. */
+    readonly label?: () => readonly string[]
 }
 
 export type ToolLoopFolder = {
