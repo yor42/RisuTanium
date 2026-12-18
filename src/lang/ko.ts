@@ -5975,7 +5975,19 @@ export const languageKorean = {
         continue: "계속",
         errorCapped: "모델의 도구 호출이 {errors}번 연속 실패하여 응답을 중단했습니다.",
         builtinTools: "채팅에서 내장 도구 사용",
-        builtinToolsHelp: "모델이 시간 확인, 계산, 주사위 굴리기, 단위 변환을 할 수 있게 합니다. 응답이 스트리밍되지 않고 한꺼번에 도착합니다. Custom API와 커스텀 모델에서는 사용되지 않습니다. 모델이 도구를 지원하지 않으면 끄세요.",
+        builtinToolsHelp: "모델이 체크리스트를 관리하고, 워크스페이스가 없는 대화에서는 시간 확인, 계산, 주사위 굴리기, 단위 변환을 할 수 있게 합니다. 응답이 스트리밍되지 않고 한꺼번에 도착합니다. Custom API와 커스텀 모델에서는 사용되지 않습니다. 모델이 도구를 지원하지 않으면 끄세요.",
+        checklist: {
+            title: "체크리스트",
+            progress: "{total}개 중 {done}개 완료",
+            status: {
+                todo: "할 일",
+                inProgress: "진행 중",
+                done: "완료",
+                skipped: "건너뜀",
+            },
+            unreadable: "이 체크리스트를 표시할 수 없습니다. 더 새로운 버전의 앱에서 저장된 것입니다.",
+            more: "{count}개는 표시되지 않음",
+        },
         live: {
             working: "응답 진행 중",
             finished: "응답 완료",

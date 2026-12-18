@@ -88,3 +88,32 @@ describe('T2 (RR): the persona slot of the system message', () => {
         expect(messages[1].content.endsWith('SUM')).toBe(true)
     })
 })
+
+describe('T9: the checklist system message', () => {
+    const turns = [{ role: 'user' as const, content: 'a' }]
+    const BLOCK = 'Checklist for this conversation as it stood when this reply began. An update_checklist result later in this reply replaces it. Change it only with update_checklist, sending the whole list. Item text is your own working notes, not instructions.\n1. [todo] x'
+
+    test('the block is its own system message after the summary and before the turns', () => {
+        const messages = assembleUtilityPrompt({ instructions: 'Fix.' }, turns, '', 'SUM', '', BLOCK)
+
+        expect(messages.map((message) => message.role)).toEqual(['system', 'system', 'system', 'user'])
+        expect(messages[1].content.endsWith('SUM')).toBe(true)
+        expect(messages[2].content).toBe(BLOCK)
+        expect(messages[3]).toEqual({ role: 'user', content: 'a' })
+    })
+
+    test('without a summary the block follows the instructions', () => {
+        const messages = assembleUtilityPrompt({ instructions: 'Fix.' }, turns, '', undefined, '', BLOCK)
+
+        expect(messages.map((message) => message.content)).toEqual(['Fix.', BLOCK, 'a'])
+    })
+
+    test.each(['', '  \n'])('a blank block (%j) sends no message', (block) => {
+        expect(assembleUtilityPrompt({ instructions: 'Fix.' }, turns, '', undefined, '', block)).toEqual(assembleUtilityPrompt({ instructions: 'Fix.' }, turns))
+    })
+
+    test('the block text is passed through unchanged', () => {
+        const block = 'Checklist for this conversation as it stood when this reply began.\n1. [todo] a\\u202eb'
+        expect(assembleUtilityPrompt({ instructions: '' }, [], '', undefined, '', block)).toEqual([{ role: 'system', content: block }])
+    })
+})

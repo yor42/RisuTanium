@@ -171,6 +171,31 @@ describe('T14: a Hybrid record and a persona preset travel in a full .rtb (compa
     })
 })
 
+describe('T12: the checklist record field travels in a full .rtb (compatibility guard, passes on the base too)', () => {
+    test('v1 with a top-level extra, an item-extra value and version 2 restore deep-equal and the export omits nothing', async () => {
+        const database = JSON.parse(JSON.stringify(buildSmall(2))) as Obj
+        const checklists: unknown[] = [
+            { v: 1, items: [{ text: 'a', status: 'done' }], future: { n: [1] } },
+            { v: 1, items: [{ text: 'a', status: 'todo', activeForm: 'b' }] },
+            { v: 2, items: [{ text: 'a', status: 'todo' }] },
+        ]
+        database.utilityConversations = checklists.map((checklist, index) => ({
+            id: `k${index}`,
+            record: { mode: 'utility', workspaceId: null, preset: null, title: `K${index}`, createdAt: 1, updatedAt: 2, checklist },
+            turns: [{ id: `t${index}`, role: 'user', content: 'hello', at: 10, state: 'done' }],
+        }))
+        const withChecklist = await rtbWorld({ layout: 1, database })
+        const file = await captureExport(await withChecklist.open())
+        expect(file.omitted).toEqual([])
+
+        const request = planRestore({ frames: file.frames, root: file.root, omitted: new Set(), target: { legacyKeep: null, req: [] } })
+        const result = await commitRestore(request)
+        const back = assembleStore(result.units, result.manifestKey) as Obj
+        expect((back.utilityConversations as Obj[]).map((item) => (item.record as Obj).checklist)).toEqual(checklists)
+        expect(back).toEqual(assembleStore(withChecklist.store, withChecklist.manifestKey))
+    })
+})
+
 describe('T42: a damaged conversation unit is left out and the restore drops its whole conversation', () => {
     test('(a) a CRC-damaged chunk is omitted at the chunk row; the export succeeds and its readable siblings travel', async () => {
         const key = units[0].chunkKeys[0]

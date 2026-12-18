@@ -71,6 +71,7 @@ vi.mock('src/ts/model/modellist', async () => {
     return {
         LLMFormat: types.LLMFormat,
         getModelInfo: (id: string) => ({ id, format: types.LLMFormat.OpenAICompatible }),
+        isResolvedModelId: () => false,
     }
 })
 

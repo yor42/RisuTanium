@@ -5975,7 +5975,19 @@ export const languageChinese = {
         "continue": "继续",
         "errorCapped": "模型的工具调用连续失败 {errors} 次，因此已停止回复。",
         "builtinTools": "在聊天中使用内置工具",
-        "builtinToolsHelp": "让模型可以查看时间、计算、掷骰子和换算单位。回复会一次性送达，而不是流式输出。不适用于 Custom API 或自定义模型。如果你的模型不支持工具，请关闭此项。",
+        "builtinToolsHelp": "让模型可以维护一份清单，并在没有工作区的对话中查看时间、计算、掷骰子和换算单位。回复会一次性送达，而不是流式输出。不适用于 Custom API 或自定义模型。如果你的模型不支持工具，请关闭此项。",
+        "checklist": {
+            "title": "清单",
+            "progress": "已完成 {done}/{total}",
+            "status": {
+                "todo": "待办",
+                "inProgress": "进行中",
+                "done": "已完成",
+                "skipped": "已跳过",
+            },
+            "unreadable": "无法显示此清单。它由更新版本的应用保存。",
+            "more": "另有 {count} 项未显示",
+        },
         "live": {
             "working": "正在回复",
             "finished": "回复已完成",

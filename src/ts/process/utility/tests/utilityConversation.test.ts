@@ -194,7 +194,7 @@ describe('the request', () => {
             noMultiGen: true,
             blockPlugins: true,
         })
-        expect(arg.tools.map((tool: { name: string }) => tool.name)).toEqual(['current_time', 'calculate', 'roll_dice', 'convert_units'])
+        expect(arg.tools.map((tool: { name: string }) => tool.name)).toEqual(['current_time', 'calculate', 'roll_dice', 'convert_units', 'update_checklist'])
     })
 
     test('later sends carry the earlier turns', async () => {
@@ -507,10 +507,10 @@ describe('no workspace (T20)', () => {
         await sendUtility('p1', 'hello')
 
         const arg = h.request.mock.calls[0][0]
-        expect(arg.tools.map((tool: { name: string }) => tool.name)).toEqual(['current_time', 'calculate', 'roll_dice', 'convert_units'])
+        expect(arg.tools.map((tool: { name: string }) => tool.name)).toEqual(['current_time', 'calculate', 'roll_dice', 'convert_units', 'update_checklist'])
         // The loop state exists with no workspace: the gate holds every call to the advertised pure tools.
         expect(arg.toolLoop?.workspace).toBeUndefined()
-        expect(arg.toolLoop?.advertised).toEqual(new Set(['current_time', 'calculate', 'roll_dice', 'convert_units'].map((name) => advertisedToolKey(name, 'internal:pure'))))
+        expect(arg.toolLoop?.advertised).toEqual(new Set([...['current_time', 'calculate', 'roll_dice', 'convert_units'].map((name) => advertisedToolKey(name, 'internal:pure')), advertisedToolKey('update_checklist', 'internal:checklist')]))
         expect(arg.useStreaming).toBe(false)
         expect(arg.formated).toEqual([{ role: 'system', content: 'Fix it.' }, { role: 'user', content: 'hello' }])
         expect(utilityConversation.workspaceId).toBeNull()

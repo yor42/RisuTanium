@@ -41,9 +41,11 @@ import {
 import { getModelContextLimit } from '../../model/modelData/modelDataService.svelte'
 import {
     appendUserTurn, canAddConversation, continueCapped, conversationBytes, createConversation, deleteAllConversations, deleteConversation, deleteOldest,
-    deletionCandidates, entryGuardTripped, getSavedConversation, newConversationRecord, readableConversations, recordPresetOf, saveUnsavedWhole,
-    settleAssistantTurn, storedAssistantTurn, storedStep, totalSavedBytes, writeRecordField,
+    deletionCandidates, entryGuardTripped, getSavedConversation, isConversationTombstoned, newConversationRecord, readableConversations, recordPresetOf, saveUnsavedWhole,
+    settleAssistantTurn, storedAssistantTurn, storedStep, totalSavedBytes, writeChecklist, writeRecordField,
 } from './conversations/conversationStore'
+import { checklistPromptBlock, readChecklist, type ChecklistItem, type ChecklistState } from './conversations/checklist'
+import { registerChecklistSink } from '../mcp/checklistSink'
 import {
     addUsage, capJson, capLimit, capReached, capTokens, continueCap, editCap, emptyUsage, hasEstimate, isEmptyUsage, readCap, readUsage, usageCost, usageJson, usedTokens,
     type CapField, type ConversationUsage, type UsageCost,
@@ -177,6 +179,11 @@ export interface UtilityConversationState {
     usage: ConversationUsage
     /** The open conversation's token cap and the allowance a Continue or an edit set. */
     cap: CapField
+    /**
+     * The open conversation's checklist as shown: a display cache of the stored value, and the holder of an unsaved
+     * conversation's list. `unreadable` marks a stored value this build cannot read (never written over).
+     */
+    checklist: ChecklistState
     /** The compaction of the open conversation, saved or not. The shown and stored turns are never changed by it; only what is sent is. */
     compaction: Compaction | null
     /** The size of the last main request's prompt, reported or estimated, or null when unknown (also after a compaction). */
@@ -219,6 +226,7 @@ export const utilityConversation: UtilityConversationState = $state({
     preparing: false,
     usage: emptyUsage(),
     cap: {},
+    checklist: { items: [] },
     compaction: null,
     lastPrompt: null,
     compactionNote: null,
@@ -695,6 +703,42 @@ function persistGathered(conversationId: string): void {
         persistCompaction(conversationId, utilityConversation.compaction)
     }
     persistLastPrompt(conversationId)
+    // The record was just created, so its checklist is empty and readable: nothing unreadable can be written over.
+    if (utilityConversation.checklist.items.length > 0 && utilityConversation.checklist.unreadable !== true) {
+        writeChecklist(conversationId, utilityConversation.checklist.items)
+    }
+}
+
+/** The mirror form of a read checklist: items and the unreadable mark only; the carried top-level members stay in the store. */
+function checklistMirror(state: ChecklistState): ChecklistState {
+    return { items: state.items.map((item) => ({ text: item.text, status: item.status })), ...(state.unreadable === true ? { unreadable: true as const } : {}) }
+}
+
+/**
+ * Takes the checklist a run's tool call sends, for `conversationId`. Synchronous, so a call is one step. A conversation
+ * deleted in this session is 'gone' before anything changes. A saved one is written by `writeChecklist`, which refuses
+ * a stored value this build cannot read; the open mirror then follows the value written. An unsaved open conversation
+ * holds the list in memory until it is saved.
+ */
+function applyChecklist(conversationId: string, items: ChecklistItem[]): 'ok' | 'unreadable' | 'gone' {
+    if (isConversationTombstoned(conversationId)) {
+        return 'gone'
+    }
+    if (getSavedConversation(conversationId) !== undefined) {
+        const written = writeChecklist(conversationId, items)
+        if (written.ok === false) {
+            return written.reason === 'unreadable' ? 'unreadable' : 'gone'
+        }
+        if (utilityConversation.conversationId === conversationId) {
+            utilityConversation.checklist = checklistMirror(readChecklist(written.value))
+        }
+        return 'ok'
+    }
+    if (utilityConversation.conversationId === conversationId) {
+        utilityConversation.checklist = checklistMirror({ items })
+        return 'ok'
+    }
+    return 'gone'
 }
 
 /**
@@ -959,6 +1003,7 @@ function clearOpenConversation(): void {
     utilityConversation.readOnly = null
     utilityConversation.usage = emptyUsage()
     utilityConversation.cap = {}
+    utilityConversation.checklist = { items: [] }
     utilityConversation.compaction = null
     utilityConversation.lastPrompt = null
     utilityConversation.compactionNote = null
@@ -1297,6 +1342,10 @@ async function runSendWith(
     // Begun here, in the same synchronous stretch as the request's preparation, and only while the page is visible (a
     // hidden page begins nothing until it is shown); a refusal above never started the service.
     keepAlive.start()
+    // The checklist this reply starts from: read in the same synchronous stretch as the stale check, before the first
+    // await, so a later update or a switch of conversation cannot change what this send carries or offers.
+    const checklistAtStart: ChecklistState = { items: utilityConversation.checklist.items.map((item) => ({ ...item })), ...(utilityConversation.checklist.unreadable === true ? { unreadable: true as const } : {}) }
+    const checklistBlock = checklistPromptBlock(checklistAtStart)
     const workspaceId = getUtilityWorkspace()
     const db = DBState.db
     // The pin belongs to this run alone: taken here, so it is gone however the run ends.
@@ -1435,6 +1484,8 @@ async function runSendWith(
             allowanceState = toolLoop
             heldRun = { runId: run.id, state: toolLoop }
             toolLoop.conversation = { key: `${mode}:${conversationId}`, mode }
+            // The checklist tool reaches this conversation only through this sink, bound to the run's own conversation id.
+            registerChecklistSink(toolLoop, (items) => applyChecklist(conversationId, items))
             // Plugin body interceptors never see a request that offers workspace tools (file text and tool arguments stay
             // away from plugins) or any Hybrid request (MC-3378, MC-7886). Registered before instructions, automatic
             // compaction and the main request, so main, follow-ups, Continue and the auto summary all carry it. A Utility run
@@ -1483,7 +1534,10 @@ async function runSendWith(
             // The folder and the advertised set that holds its tools are set together by `applyTurnScope`, in the same step
             // as the scope is built, so no call sees one without the other.
             const pure = workspaceId === null && pureToolsAllowed(preset.model, builtinToolsEnabled())
-            const scope = buildTurnScope({ mode, workspace: workspaceId === null ? null : { id: workspaceId }, folder: runFolder, skills, scripts: scriptTools, servers: serverTools, pure })
+            // The checklist is offered in either kind of run under the same switch and format gate, unless the stored value is
+            // one this build cannot read (it is never written over, so the tool is not offered).
+            const checklist = pureToolsAllowed(preset.model, builtinToolsEnabled()) && checklistAtStart.unreadable !== true
+            const scope = buildTurnScope({ mode, workspace: workspaceId === null ? null : { id: workspaceId }, folder: runFolder, skills, scripts: scriptTools, servers: serverTools, pure, checklist })
             applyTurnScope(toolLoop, scope)
             // Reported tokens of the attempt in flight that the conversation's usage does not hold yet; the sink moves them there.
             let runReported = 0
@@ -1605,14 +1659,17 @@ async function runSendWith(
             const userMessage: UtilityPromptTurn = { role: 'user', content: text }
             let through = priorThrough
             let summary = priorThrough !== null && priorCompaction !== null ? priorCompaction.summary : undefined
-            const assemble = (): OpenAIChat[] => assembleUtilityPrompt(preset, [...promptTurnsAfter(through), userMessage], instructions, summary, preset.persona)
+            const assemble = (): OpenAIChat[] => assembleUtilityPrompt(preset, [...promptTurnsAfter(through), userMessage], instructions, summary, preset.persona, checklistBlock)
             const contextWindow = getModelContextLimit(getModelInfo(preset.model), db)
             if (contextWindow !== undefined) {
                 const lastShown = priorShown[priorShown.length - 1]
                 const last = utilityConversation.lastPrompt
                 // A run with a pinned skill sizes the whole prompt: the incremental path never sees the skill text.
                 const promptSize = pinnedSkill === null && hookVaries === false && last !== null && again === null && lastShown !== undefined && lastShown.role === 'assistant' && lastShown.content !== ''
+                    // The checklist block is added on top of the stored size: that size already holds the previous send's block, so this
+                    // can overestimate by at most one block, which is safe for the 80% check.
                     ? last.tokens + await estimatePrompt([{ role: 'assistant', content: lastShown.content }, userMessage])
+                        + (checklistBlock === '' ? 0 : await estimatePrompt([{ role: 'system', content: checklistBlock }]))
                     : await estimatePrompt(assemble())
                 let size = promptSize
                 const ids = [...priorIds, userTurn.id]
@@ -2033,6 +2090,7 @@ export async function openUtilityConversation(id: string, confirmDiscard: () => 
     }
     utilityConversation.usage = readUsage(target.record.usage)
     utilityConversation.cap = readCap(target.record.cap)
+    utilityConversation.checklist = checklistMirror(readChecklist(target.record.checklist))
     utilityConversation.compaction = readCompaction(target) ?? null
     const storedPrompt = readLastPrompt(target)
     utilityConversation.lastPrompt = storedPrompt === undefined

@@ -8,6 +8,7 @@ import {
     boundAssistantTurn, canContinueCapped, cutToCodePoints, ENTRY_MAX_BYTES, isPlaceholder, PRESET_NAME_MAX, STEP_NAME_MAX, STEP_SUMMARY_MAX,
     TITLE_MAX, turnBytes, type Conversation, type ConversationRecord, type Placeholder, type RecordPreset, type SavedConversation, type Step, type Turn,
 } from './conversationModel'
+import { checklistJson, readChecklist, type ChecklistItem } from './checklist'
 
 /**
  * The writer of saved Utility conversations: every change to `DBState.db.utilityConversations` goes through here.
@@ -398,6 +399,27 @@ export function writeRecordField(id: string, change: RecordFieldWrite): WriteRes
         requestSaveNow()
     }
     return { ok: true }
+}
+
+/**
+ * The model's checklist replaced whole. The decision to write is made here from the stored value: one this build cannot
+ * read is refused and nothing is assigned, so it is never written over. Unknown top-level members of the stored value
+ * are written back unchanged. No immediate save is requested (the debounced save and the settle's save suffice).
+ */
+export function writeChecklist(id: string, items: readonly ChecklistItem[]): { ok: true, value: JsonObject } | { ok: false, reason: 'absent' | 'unreadable' } {
+    const index = indexOfReadable(id)
+    if (index < 0) {
+        return { ok: false, reason: 'absent' }
+    }
+    const held = currentList()[index] as Conversation
+    const stored = readChecklist(held.record.checklist)
+    if (stored.unreadable === true) {
+        return { ok: false, reason: 'unreadable' }
+    }
+    const value = checklistJson(items, stored.extra)
+    const next: Conversation = { id: held.id, record: { ...held.record, checklist: value }, turns: held.turns }
+    assign(replaceAt(index, next))
+    return { ok: true, value }
 }
 
 /**

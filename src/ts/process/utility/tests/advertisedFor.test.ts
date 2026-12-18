@@ -170,6 +170,36 @@ describe('advertisedFor', () => {
         expect(advertised.has(advertisedToolKey('add_two', 'internal:workspace'))).toBe(false)
     })
 
+    const CHECKLIST_KEY = advertisedToolKey('update_checklist', 'internal:checklist')
+
+    test.each(['utility', 'hybrid'] as const)('T1 %s without a workspace offers the checklist after the four pure tools, advertised under its own client', (mode) => {
+        const { tools, advertised } = advertisedFor({ mode, workspace: null, pure: true, checklist: true })
+
+        expect(tools.map(tool => `${tool.mcpURL}#${tool.name}`)).toEqual([
+            ...['current_time', 'calculate', 'roll_dice', 'convert_units'].map(name => `internal:pure#${name}`), 'internal:checklist#update_checklist',
+        ])
+        expect(advertised.has(CHECKLIST_KEY)).toBe(true)
+        expect(advertised.size).toBe(5)
+    })
+
+    test('T2 a workspace run offers the checklist after the workspace and folder tools and before scripts and servers', () => {
+        const { tools, advertised } = advertisedFor({ mode: 'utility', workspace: { id: 'w1' }, folder: FOLDER, scripts: [SCRIPT_TOOL], servers: [SERVER_TOOL], checklist: true })
+
+        const names = tools.map(tool => tool.name)
+        expect(names.slice(-3)).toEqual(['update_checklist', 'add_two', 'lookup'])
+        expect(names.indexOf('update_checklist')).toBe(WORKSPACE_TOOLS.length + FOLDER_ALL.length)
+        expect(advertised.has(CHECKLIST_KEY)).toBe(true)
+    })
+
+    test.each([undefined, false] as const)('T2 guard: checklist %s offers no checklist tool in either kind of run', (checklist) => {
+        expect(advertisedFor({ mode: 'utility', workspace: null, pure: true, checklist }).advertised.has(CHECKLIST_KEY)).toBe(false)
+        expect(advertisedFor({ mode: 'hybrid', workspace: { id: 'w1' }, checklist }).advertised.has(CHECKLIST_KEY)).toBe(false)
+    })
+
+    test('the checklist flag alone, without pure, offers only the checklist tool', () => {
+        expect(advertisedFor({ mode: 'utility', workspace: null, checklist: true }).tools.map(tool => tool.name)).toEqual(['update_checklist'])
+    })
+
     test('no workspace offers no script', () => {
         const { tools, advertised } = advertisedFor({ mode: 'utility', workspace: null, scripts: [SCRIPT_TOOL] })
 

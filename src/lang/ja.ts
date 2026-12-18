@@ -6129,7 +6129,19 @@ export const languageJapanese = {
         continue: "続行",
         errorCapped: "モデルのツール呼び出しが{errors}回連続で失敗したため、返信を停止しました。",
         builtinTools: "チャットで内蔵ツールを使用",
-        builtinToolsHelp: "モデルが時刻の確認、計算、サイコロ、単位換算を行えるようにします。返信はストリーミングされず、まとめて届きます。Custom APIとカスタムモデルでは使用されません。モデルがツールに対応していない場合はオフにしてください。",
+        builtinToolsHelp: "モデルがチェックリストを管理し、ワークスペースのない会話では時刻の確認、計算、サイコロ、単位換算を行えるようにします。返信はストリーミングされず、まとめて届きます。Custom APIとカスタムモデルでは使用されません。モデルがツールに対応していない場合はオフにしてください。",
+        checklist: {
+            title: "チェックリスト",
+            progress: "{total}件中{done}件完了",
+            status: {
+                todo: "未着手",
+                inProgress: "進行中",
+                done: "完了",
+                skipped: "スキップ",
+            },
+            unreadable: "このチェックリストを表示できません。新しいバージョンのアプリで保存されたものです。",
+            more: "ほか{count}件は表示されていません",
+        },
         live: {
             working: "返信を生成中",
             finished: "返信が完了しました",

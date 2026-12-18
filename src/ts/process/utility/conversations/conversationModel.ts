@@ -97,6 +97,8 @@ export interface ConversationRecord {
     compaction?: unknown
     lastPrompt?: unknown
     usage?: unknown
+    /** The model's checklist; read through `readChecklist` and written only by `writeChecklist`. */
+    checklist?: unknown
     cap?: unknown
     req?: string[]
     /** The Hybrid assistant the conversation is bound to; written once with the record and never changed. Read through `readAssistantBinding`. */

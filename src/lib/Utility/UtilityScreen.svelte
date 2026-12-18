@@ -71,6 +71,7 @@
     import Button from '../UI/GUI/Button.svelte'
     import SelectInput from '../UI/GUI/SelectInput.svelte'
     import AllowanceChip from './AllowanceChip.svelte'
+    import ChecklistPanel from './ChecklistPanel.svelte'
     import ConversationHistory from './ConversationHistory.svelte'
     import BuiltinToolsToggle from './BuiltinToolsToggle.svelte'
     import ConversationLimits from './ConversationLimits.svelte'
@@ -510,6 +511,7 @@
             {/if}
         </div>
 
+        <ChecklistPanel checklist={utilityConversation.checklist} />
         <InstructionSources sources={getUtilityInstructions()} />
         <ToolStepList steps={getUtilitySteps()} />
 

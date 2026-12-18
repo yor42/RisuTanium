@@ -463,4 +463,20 @@ describe('T8a a .bin export names the saved Utility conversations', () => {
         expect((db as unknown as PageFields).utilityConversations).toHaveLength(1)
         expect((db as unknown as PageFields).utilityHistoryLimits).toEqual({ maxConversations: 3 })
     }, 120_000)
+
+    test('T13 guard (passes on the base too): conversations that hold a checklist, readable or not, are named by the same entry and no .bin member carries the checklist', async () => {
+        const withChecklist = (id: string, checklist: unknown) => ({ id, record: { checklist }, turns: [{ role: 'user', text: 'hello' }] })
+        const db = page({ utilityConversations: [withChecklist('c1', { v: 1, items: [{ text: 'SECRET-ITEM', status: 'todo' }], extra: 1 }), withChecklist('c2', { v: 2, items: [] })] })
+        let summary: readonly BinLeaveOutEntry[] = []
+
+        const outcome = await run({ askLeaveOut: async (given) => { summary = given; return true } })
+
+        expect(outcome).toMatchObject({ status: 'saved' })
+        expect(summary.filter((entry) => entry.kind === 'utilityConversations')).toEqual([{ kind: 'utilityConversations', count: 2, unreadable: 0, limits: false }])
+        const written = await decodedDatabase()
+        expect(Object.hasOwn(written, 'utilityConversations')).toBe(false)
+        const everything = exportedEntries().map((entry) => new TextDecoder().decode(entry.data)).join('')
+        expect(everything).not.toContain('SECRET-ITEM')
+        expect((db as unknown as PageFields).utilityConversations).toHaveLength(2)
+    }, 120_000)
 })

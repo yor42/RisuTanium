@@ -150,6 +150,8 @@ const INTERNAL_CAPABILITIES: Readonly<Record<string, ClassRows>> = {
     'internal:googlesearch': rows('free', ['google_search', 'google_search_images']),
     'internal:dice': rows('free', ['rollDice']),
     'internal:pure': rows('free', ['current_time', 'calculate', 'roll_dice', 'convert_units']),
+    // The checklist of the conversation the run belongs to: it writes only that conversation's own record field.
+    'internal:checklist': rows('free', ['update_checklist']),
     'internal:workspace': {
         ...rows('read', ['list_files', 'read_file', 'search_files', 'read_skill']),
         ...rows('workspace-write', ['write_file', 'edit_file', 'move_file']),

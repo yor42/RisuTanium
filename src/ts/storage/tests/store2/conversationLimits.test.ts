@@ -12,7 +12,7 @@ vi.mock(import('src/ts/globalApi.svelte'), () => ({
 import { DBState } from 'src/ts/stores.svelte'
 import { LIMIT_DEFAULTS, LIMIT_KEYS, LIMIT_MAX, LIMIT_MIN, readUtilityLimits, writeUtilityLimit } from 'src/ts/process/utility/conversations/conversationLimits'
 import {
-    boundAssistantTurn, checkUserTurn, cutToEncodedBytes, ERROR_MAX_BYTES, HARD_TURN_BYTES, HARD_UNIT_BYTES, STEPS_MAX, turnBytes,
+    boundAssistantTurn, checkUserTurn, cutToEncodedBytes, ERROR_MAX_BYTES, HARD_SUMMARY_BYTES, HARD_TURN_BYTES, HARD_UNIT_BYTES, STEPS_MAX, turnBytes,
     type Turn,
 } from 'src/ts/process/utility/conversations/conversationModel'
 import { assembleDatabase, unitMapSource } from 'src/ts/storage/store2/codec'
@@ -138,5 +138,27 @@ describe('T25: turn bounds', () => {
         }
         const read = (assembleDatabase(tree.manifest, unitMapSource(tree.units)) as unknown as Obj).utilityConversations as Obj[]
         expect((read[0].turns as Obj[]).length).toBe(3)
+    })
+
+    test('T14 guard (passes on the base too): the record unit stays within HARD_UNIT_BYTES with the largest checklist, a maximal summary and the usage rows', () => {
+        // The bound is shown for this fixture only: 20 items of 200 four-byte characters beside a summary of HARD_SUMMARY_BYTES.
+        const items = Array.from({ length: 20 }, () => ({ text: '\u{1F600}'.repeat(200), status: 'todo' }))
+        const usage = Array.from({ length: 17 }, (_, k) => ({ at: k, tokens: 123456, model: 'm'.repeat(64) }))
+        const conversation = {
+            id: 'c1',
+            record: {
+                mode: 'utility', workspaceId: null, preset: null, title: 't'.repeat(100), createdAt: 1, updatedAt: 2, usage,
+                compaction: { summary: 's'.repeat(HARD_SUMMARY_BYTES), through: 'a', createdAt: 1, modelKey: 'm' },
+                checklist: { v: 1, items },
+            },
+            turns: [turn({ id: 'a', role: 'user', content: 'q' })],
+        }
+        const db: Database = asDatabase({ ...(buildSmall(1) as unknown as Obj), archiveCharacters: false, utilityConversations: [conversation] })
+        const tree = encodeWith(db)
+        const record = tree.units.find(unit => unit.identity.startsWith('uc:'))!
+        expect(bytesOf(record).length).toBeGreaterThan(20 * 200 * 4)
+        expect(bytesOf(record).length).toBeLessThanOrEqual(HARD_UNIT_BYTES)
+        const read = (assembleDatabase(tree.manifest, unitMapSource(tree.units)) as unknown as Obj).utilityConversations as Obj[]
+        expect((read[0].record as Obj).checklist).toEqual({ v: 1, items })
     })
 })

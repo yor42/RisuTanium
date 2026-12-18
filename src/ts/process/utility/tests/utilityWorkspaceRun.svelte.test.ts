@@ -24,6 +24,12 @@ import {
     getUtilityInstructions, getUtilitySteps, getUtilityWorkspace, isUtilityWorkspaceLocked, newUtilityConversation, sendUtility, setUtilityWorkspace, utilityConversation,
 } from '../utilityConversation.svelte'
 import { expectScopedRequests } from './requestScopeCheck'
+import { BUILTIN_TOOLS_KEY, reloadBuiltinToolsPref, setBuiltinToolsEnabled } from '../builtinToolsPref.svelte'
+import { getSavedConversation } from '../conversations/conversationStore'
+
+function getSavedRecordChecklist(): unknown {
+    return (getSavedConversation(utilityConversation.conversationId)?.record as { checklist?: unknown } | undefined)?.checklist
+}
 
 type Sent = {
     formated: Array<{ role: string, content: string }>
@@ -69,12 +75,66 @@ describe('a run with a workspace', () => {
         await sendUtility('p1', 'go')
 
         const request = sent()
-        expect(request.tools.map(tool => tool.name)).toEqual(WORKSPACE_TOOLS.map(tool => tool.name))
-        expect(request.tools.every(tool => tool.mcpURL === 'internal:workspace')).toBe(true)
+        expect(request.tools.map(tool => tool.name)).toEqual([...WORKSPACE_TOOLS.map(tool => tool.name), 'update_checklist'])
+        expect(request.tools.filter(tool => tool.name !== 'update_checklist').every(tool => tool.mcpURL === 'internal:workspace')).toBe(true)
         expect(request.toolLoop?.workspace).toEqual({ id: 'w1' })
         expect([...(request.toolLoop?.advertised ?? [])].sort()).toEqual(
-            WORKSPACE_TOOLS.map(tool => advertisedToolKey(tool.name, 'internal:workspace')).sort())
+            [...WORKSPACE_TOOLS.map(tool => advertisedToolKey(tool.name, 'internal:workspace')), advertisedToolKey('update_checklist', 'internal:checklist')].sort())
         expect(request.toolLoop?.signal).toBeInstanceOf(AbortSignal)
+    })
+
+    describe('the checklist tool in a workspace run', () => {
+        afterEach(() => {
+            localStorage.removeItem(BUILTIN_TOOLS_KEY)
+            reloadBuiltinToolsPref()
+        })
+
+        test('T2 on: it follows the workspace tools and is advertised under its own client', async () => {
+            setUtilityWorkspace('w1')
+
+            await sendUtility('p1', 'go')
+
+            const request = sent()
+            const names = request.tools.map(tool => tool.name)
+            expect(names[names.length - 1]).toBe('update_checklist')
+            expect(names).toHaveLength(WORKSPACE_TOOLS.length + 1)
+            expect(request.toolLoop?.advertised?.has(advertisedToolKey('update_checklist', 'internal:checklist'))).toBe(true)
+        })
+
+        test('T2 guard (off row): with the built-in tools switch off the workspace run offers the workspace tools and no checklist', async () => {
+            setBuiltinToolsEnabled(false)
+            setUtilityWorkspace('w1')
+
+            await sendUtility('p1', 'go')
+
+            expect(sent().tools.map(tool => tool.name)).toEqual(WORKSPACE_TOOLS.map(tool => tool.name))
+            expect(sent().toolLoop?.advertised?.has(advertisedToolKey('update_checklist', 'internal:checklist'))).toBe(false)
+        })
+
+        test.each([LLMFormat.OpenAICompatible, LLMFormat.Anthropic] as const)('T2 guard (Custom API row, format %s): a workspace run on a Custom API model offers no checklist', async (format) => {
+            ;(DBState.db as unknown as { taskPresets: Array<Record<string, unknown>> }).taskPresets.push({ id: 'pc', name: 'C', instructions: 'I.', model: 'reverse_proxy' })
+            ;(DBState.db as unknown as { customAPIFormat: LLMFormat }).customAPIFormat = format
+            setUtilityWorkspace('w1')
+
+            await sendUtility('pc', 'go')
+
+            expect(sent().tools.map(tool => tool.name)).toEqual(WORKSPACE_TOOLS.map(tool => tool.name))
+        })
+
+        test('T2d a workspace that denies every tool still offers it, and the real gate refuses the call with the deny-list text and no client runs', async () => {
+            ;(DBState.db as unknown as { utilityWorkspaces: Array<Record<string, unknown>> }).utilityWorkspaces[0].config = { v: 1, denyTools: [5] }
+            setUtilityWorkspace('w1')
+
+            await sendUtility('p1', 'go')
+
+            const request = sent()
+            expect(request.tools.some(tool => tool.name === 'update_checklist')).toBe(true)
+            const { authorizeToolCall } = await import('../../mcp/toolAuthorize')
+            const { denyListedToolContent } = await import('../../request/toolLoop')
+            const result = await authorizeToolCall('update_checklist', { items: [] }, { mcpURL: 'internal:checklist', toolLoop: request.toolLoop as unknown as ToolLoopState })
+            expect(result).toEqual(denyListedToolContent('update_checklist'))
+            expect(getSavedRecordChecklist()).toBeUndefined()
+        })
     })
 
     test('is not streamed', async () => {
@@ -108,10 +168,10 @@ describe('a run with a workspace', () => {
         await sendUtility('p1', 'go')
 
         const request = sent()
-        expect(request.tools.map(tool => tool.name)).toEqual(WORKSPACE_TOOLS.map(tool => tool.name))
-        expect(new Set(request.tools.map(tool => tool.mcpURL))).toEqual(new Set(['internal:workspace']))
+        expect(request.tools.map(tool => tool.name)).toEqual([...WORKSPACE_TOOLS.map(tool => tool.name), 'update_checklist'])
+        expect(new Set(request.tools.map(tool => tool.mcpURL))).toEqual(new Set(['internal:workspace', 'internal:checklist']))
         expect(request.toolLoop?.workspace).toEqual({ id: 'w1' })
-        expect(request.toolLoop?.advertised?.size).toBe(WORKSPACE_TOOLS.length)
+        expect(request.toolLoop?.advertised?.size).toBe(WORKSPACE_TOOLS.length + 1)
     })
 
     test('a workspace that no longer exists refuses the send, creates no turn and sends nothing', async () => {
@@ -139,8 +199,8 @@ describe('a conversation without a workspace', () => {
         await sendUtility('p1', 'go')
 
         const request = sent()
-        const pure = advertisedFor({ mode: 'utility', workspace: null, pure: true })
-        expect(request.tools.map((tool) => tool.name)).toEqual(['current_time', 'calculate', 'roll_dice', 'convert_units'])
+        const pure = advertisedFor({ mode: 'utility', workspace: null, pure: true, checklist: true })
+        expect(request.tools.map((tool) => tool.name)).toEqual(['current_time', 'calculate', 'roll_dice', 'convert_units', 'update_checklist'])
         // The loop state exists with no workspace: the gate holds every call to the advertised pure tools.
         expect(request.toolLoop?.workspace).toBeUndefined()
         expect([...request.toolLoop!.advertised!]).toEqual([...pure.advertised])
