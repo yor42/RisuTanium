@@ -9,6 +9,7 @@
 import { createHash } from 'node:crypto'
 import { FOLDER_WRITE_ARGS_HEADER, type FolderCode } from '../folderBackend'
 import { readFloor, writeFloor } from '../folderFloor'
+import type { FolderRight } from '../folderRights'
 import { RejectWith, defaultFolderReply, readManyFrame, type FolderAnswer, type FolderWire, type FrameFile } from './folderWire'
 
 const WRITE_MAX = 5 * 1024 * 1024
@@ -16,6 +17,7 @@ const UMASK = 0o022
 const TMP_NAME = /^\.rt-([0-9a-f]{16})\.tmp$/
 const TOKEN = /^[0-9a-f]{16}$/
 const HASH = /^[0-9a-f]{64}$/
+const HANDLE = /^[0-9a-f]{32}$/
 
 type Node =
     | { kind: 'file', bytes: Uint8Array, perm: number, readOnly: boolean }
@@ -42,6 +44,11 @@ export type WriteFakeOptions = {
     /** The volume has no permission bits (a Windows host): `folder_hash` answers `mode: null`, as the native side does. */
     nullMode?: boolean
 }
+
+/** A grant the fake answers handle-addressed calls for: the folder it resolves to, its rights, and whether one change spends it. */
+export type HandleGrantOptions = { rights: readonly FolderRight[], root?: string, once?: boolean }
+
+type HandleGrant = { root: string, rights: Set<FolderRight>, once: boolean, expired: boolean }
 
 export type WriteFakeDump = { files: Record<string, { text: string, perm: number }>, dirs: string[] }
 
@@ -85,6 +92,7 @@ export class FolderWriteFake {
     private noReplace: boolean
     private noLink: boolean
     private readonly nullMode: boolean
+    private readonly handles = new Map<string, HandleGrant>()
 
     constructor(readonly root: string, options: WriteFakeOptions = {}) {
         this.consented = new Set([root])
@@ -131,6 +139,21 @@ export class FolderWriteFake {
     /** A file that appears at `rel` just before the next commit rename. */
     appear(rel: string, text: string): this {
         this.appearing = { path: rel, bytes: new TextEncoder().encode(text) }
+        return this
+    }
+
+    /** Makes handle (32 lower hex) a known grant of this fake's root, or of options.root. */
+    grant(handle: string, options: HandleGrantOptions): this {
+        this.handles.set(handle, { root: options.root ?? this.root, rights: new Set(options.rights), once: options.once === true, expired: false })
+        return this
+    }
+
+    /** The grant ended natively (revoked, or its run closed): its handle answers grant-expired from now on. */
+    expire(handle: string): this {
+        const grant = this.handles.get(handle)
+        if (grant) {
+            grant.expired = true
+        }
         return this
     }
 
@@ -181,9 +204,105 @@ export class FolderWriteFake {
                 return this.hashReply(args)
             case 'folder_read_many':
                 return this.readManyReply(args)
+            case 'folder_check_root':
+            case 'folder_list':
+            case 'folder_walk':
+                return this.gateOnly(cmd, args)
             default:
                 return defaultFolderReply(cmd)
         }
+    }
+
+    /**
+     * The native steps 1 to 4 of an addressed call (D1-DESIGN section 2), up to the root the body runs on: exactly one of `root` and `handle`
+     * (never both, never neither), a known handle, a grant that has not ended, the right the command needs. A root-addressed call is answered
+     * by the root's own steps and is returned as is.
+     */
+    private addressRoot(cmd: string, fields: Record<string, unknown>): string {
+        const hasRoot = fields.root !== undefined
+        const hasHandle = fields.handle !== undefined
+        if (hasRoot === hasHandle) {
+            throw new Refusal('invalid')
+        }
+        if (!hasHandle) {
+            return typeof fields.root === 'string' ? fields.root : ''
+        }
+        if (typeof fields.handle !== 'string' || !HANDLE.test(fields.handle)) {
+            throw new Refusal('bad-handle')
+        }
+        const grant = this.handles.get(fields.handle)
+        if (!grant) {
+            throw new Refusal('bad-handle')
+        }
+        if (grant.expired) {
+            throw new Refusal('grant-expired')
+        }
+        const need = NEEDS[cmd]
+        const right = typeof need === 'function' ? need(fields) : need
+        if (right !== null && !grant.rights.has(right)) {
+            throw new Refusal('no-right')
+        }
+        return grant.root
+    }
+
+    /** A Once grant's budget is spent by its first settled write-side call. */
+    private spend(fields: Record<string, unknown>): void {
+        const grant = typeof fields.handle === 'string' ? this.handles.get(fields.handle) : undefined
+        if (grant?.once) {
+            grant.expired = true
+        }
+    }
+
+    /** folder_check_root, folder_list and folder_walk: a handle-addressed call is judged here, anything else keeps its default reply. */
+    private gateOnly(cmd: string, args: unknown): FolderAnswer {
+        const fields = asRecord(args)
+        if (!fields || fields.handle === undefined) {
+            return defaultFolderReply(cmd)
+        }
+        try {
+            this.addressRoot(cmd, fields)
+        } catch (error) {
+            if (error instanceof Refusal) {
+                return new RejectWith(error.code)
+            }
+            throw error
+        }
+        if (cmd === 'folder_list') {
+            return this.listReply(typeof fields.dir === 'string' ? fields.dir : '')
+        }
+        if (cmd === 'folder_walk') {
+            return this.walkReply(typeof fields.prefix === 'string' ? fields.prefix : '')
+        }
+        return defaultFolderReply(cmd)
+    }
+
+    /** The plain files and directories directly under dir, as the native list shapes them. */
+    private listReply(dir: string): FolderAnswer {
+        const base = dir === '' ? '' : dir + '/'
+        const entries: { name: string, kind: 'file' | 'dir', size: number }[] = []
+        for (const [path, node] of this.nodes) {
+            if (!path.startsWith(base) || path.slice(base.length).includes('/') || path === dir) {
+                continue
+            }
+            if (node.kind === 'file') {
+                entries.push({ name: path.slice(base.length), kind: 'file', size: node.bytes.byteLength })
+            } else if (node.kind === 'dir') {
+                entries.push({ name: path.slice(base.length), kind: 'dir', size: 0 })
+            }
+        }
+        return { entries, truncated: false }
+    }
+
+    /** Every plain file at or under prefix, as the native walk shapes them. */
+    private walkReply(prefix: string): FolderAnswer {
+        const base = prefix === '' ? '' : prefix + '/'
+        const files: { rel: string, size: number }[] = []
+        for (const [path, node] of this.nodes) {
+            if (node.kind === 'file' && path.startsWith(base)) {
+                files.push({ rel: path, size: node.bytes.byteLength })
+            }
+        }
+        return { files, truncated: false }
     }
 
     // The record and the chain ------------------------------------------------------------------------------------------
@@ -216,6 +335,9 @@ export class FolderWriteFake {
             return { code: 'invalid' }
         }
         const bytes = body instanceof Uint8Array ? body : new Uint8Array(0)
+        if ((fields.root === undefined) === (fields.handle === undefined)) {
+            return { code: 'invalid' }
+        }
         const token = this.tokenOf(cmd, fields)
         if (token === null) {
             return { code: 'invalid' }
@@ -228,6 +350,9 @@ export class FolderWriteFake {
         let outcome: Outcome
         try {
             outcome = { reply: this.run(cmd, fields, bytes) }
+            if (cmd !== 'folder_remove_temp') {
+                this.spend(fields)
+            }
         } catch (error) {
             if (!(error instanceof Refusal)) {
                 throw error
@@ -260,7 +385,8 @@ export class FolderWriteFake {
     }
 
     private run(cmd: string, fields: Record<string, unknown>, body: Uint8Array): Record<string, boolean> {
-        if (typeof fields.root !== 'string' || !this.consented.has(fields.root)) {
+        const root = this.addressRoot(cmd, fields)
+        if (!this.consented.has(root)) {
             throw new Refusal('not-consented')
         }
         const text = (name: string): string => {
@@ -577,10 +703,14 @@ export class FolderWriteFake {
 
     private hashReply(args: unknown): FolderAnswer {
         const fields = asRecord(args)
-        if (!fields || typeof fields.root !== 'string' || typeof fields.rel !== 'string' || !this.consented.has(fields.root)) {
+        if (!fields) {
             return new RejectWith('not-consented')
         }
         try {
+            const root = this.addressRoot('folder_hash', fields)
+            if (typeof fields.rel !== 'string' || !this.consented.has(root)) {
+                return new RejectWith('not-consented')
+            }
             const node = this.readable(fields.rel)
             return { hash: sha256(node.bytes), size: node.bytes.byteLength, mode: this.nullMode ? null : node.perm & 0o777 }
         } catch (error) {
@@ -599,8 +729,18 @@ export class FolderWriteFake {
     private readManyReply(args: unknown): FolderAnswer {
         const fields = asRecord(args)
         const limits = asRecord(fields?.options)
-        if (!fields || typeof fields.root !== 'string' || !this.consented.has(fields.root)) {
+        if (!fields) {
             return new RejectWith('not-consented')
+        }
+        try {
+            if (!this.consented.has(this.addressRoot('folder_read_many', fields))) {
+                return new RejectWith('not-consented')
+            }
+        } catch (error) {
+            if (error instanceof Refusal) {
+                return new RejectWith(error.code)
+            }
+            throw error
         }
         if (!Array.isArray(fields.rels) || !fields.rels.every((rel) => typeof rel === 'string') || !limits
             || typeof limits.perFile !== 'number' || typeof limits.total !== 'number') {
@@ -646,8 +786,21 @@ const READ_MANY_TOTAL = 32 * 1024 * 1024
 
 /** The argument order of the fingerprint, as the native structs serialize them. */
 const FIELD_ORDER: Record<string, string[]> = {
-    folder_write: ['root', 'rel', 'expectPreHash', 'tmp', 'size', 'mode'],
-    folder_move: ['root', 'from', 'to', 'expectPreHash', 'token'],
-    folder_delete: ['root', 'rel', 'expectPreHash', 'token'],
-    folder_remove_temp: ['root', 'dir', 'tmp', 'token'],
+    folder_write: ['root', 'handle', 'rel', 'expectPreHash', 'tmp', 'size', 'mode'],
+    folder_move: ['root', 'handle', 'from', 'to', 'expectPreHash', 'token'],
+    folder_delete: ['root', 'handle', 'rel', 'expectPreHash', 'token'],
+    folder_remove_temp: ['root', 'handle', 'dir', 'tmp', 'token'],
+}
+
+/** The right each command needs of a handle (native address calls); a function reads it from the arguments, null needs any. */
+const NEEDS: Record<string, FolderRight | null | ((fields: Record<string, unknown>) => FolderRight)> = {
+    folder_check_root: null,
+    folder_list: 'discover',
+    folder_walk: 'discover',
+    folder_read_many: 'read',
+    folder_hash: 'read',
+    folder_write: (fields) => fields.expectPreHash === 'absent' ? 'create' : 'modify',
+    folder_move: 'move',
+    folder_delete: 'delete',
+    folder_remove_temp: null,
 }

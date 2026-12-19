@@ -348,3 +348,86 @@ describe('reading a file', () => {
         expect(jsonOf(await call('folder_read', { path: 'bin.dat' }))).toMatchObject({ code: 'binary' })
     })
 })
+
+describe('A11 the workspace deny view is read after the native list or walk returns', () => {
+    const WALKED = [{ rel: 'secret/k.txt', size: 12 }, { rel: 'a.txt', size: 12 }]
+
+    /** Holds the one native answer of `cmd` until `release()`; the wire records the call before it waits. */
+    function hold(cmd: string, answer: unknown): { release(): void, seen(): Promise<void> } {
+        let open = () => { }
+        const gate = new Promise<void>((resolve) => { open = resolve })
+        const previous = fw.reply
+        fw.reply = async (name, args, options) => {
+            if (name === cmd) {
+                await gate
+                return answer
+            }
+            if (name === 'folder_read_many') {
+                const rels = (args as { rels: string[] }).rels
+                return readManyFrame(rels.map((rel) => ({ rel, bytes: enc('a needle here\n') })))
+            }
+            return previous(name, args, options)
+        }
+        return { release: open, seen: () => vi.waitFor(() => { expect(fw.callsOf(cmd)).toHaveLength(1) }) }
+    }
+
+    const readRels = () => fw.callsOf('folder_read_many').flatMap((entry) => (entry.args as { rels: string[] }).rels)
+
+    test('(CG) a deny rule added while a search waits on its walk still hides what it names (passes before and after)', async () => {
+        const held = hold('folder_walk', { files: WALKED, truncated: false })
+        const pending = call('folder_search', { query: 'needle' })
+        await held.seen()
+        seed(['secret'])
+        held.release()
+
+        const result = jsonOf(await pending)
+
+        expect(readRels()).toEqual(['a.txt'])
+        expect((result.matches as Array<{ path: string }>).map((match) => match.path)).toEqual(['a.txt'])
+    })
+
+    test('(CG) the control: with no change while the walk waits, the secret file is read and matched', async () => {
+        const held = hold('folder_walk', { files: WALKED, truncated: false })
+        const pending = call('folder_search', { query: 'needle' })
+        await held.seen()
+        held.release()
+
+        const result = jsonOf(await pending)
+
+        expect(readRels()).toEqual(['a.txt', 'secret/k.txt'])
+        expect((result.matches as Array<{ path: string }>).map((match) => match.path)).toEqual(['a.txt', 'secret/k.txt'])
+    })
+
+    test('(CG) a workspace removed while a search waits on its walk reads nothing and matches nothing', async () => {
+        const held = hold('folder_walk', { files: WALKED, truncated: false })
+        const pending = call('folder_search', { query: 'needle' })
+        await held.seen()
+        DBState.db = { utilityWorkspaces: [] } as unknown as Database
+        held.release()
+
+        const result = jsonOf(await pending)
+
+        expect(fw.callsOf('folder_read_many')).toHaveLength(0)
+        expect(result.matches).toEqual([])
+    })
+
+    test('(CG) a deny rule added while a listing waits on its list hides the name; the control lists both', async () => {
+        const entries = [{ name: 'secret', kind: 'dir', size: 0 }, { name: 'a.txt', kind: 'file', size: 1 }]
+        const names = (content: RPCToolCallContent[]) => (jsonOf(content).entries as Array<{ name: string }>).map((entry) => entry.name)
+
+        const held = hold('folder_list', { entries, truncated: false })
+        const pending = call('folder_list', {})
+        await held.seen()
+        seed(['secret'])
+        held.release()
+        expect(names(await pending)).toEqual(['a.txt'])
+
+        seed()
+        fw.calls.length = 0
+        const control = hold('folder_list', { entries, truncated: false })
+        const waiting = call('folder_list', {})
+        await control.seen()
+        control.release()
+        expect(names(await waiting)).toEqual(['a.txt', 'secret'])
+    })
+})

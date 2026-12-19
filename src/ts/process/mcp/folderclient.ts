@@ -2,14 +2,16 @@ import { language } from "src/lang";
 import { MCPClientLike } from "./internalmcp";
 import type { MCPTool, RPCToolCallContent } from "./mcplib";
 import type { RunSubject } from "../chatOrigin";
-import { denyListedToolContent, refusedToolContent, tagStepResult, type ToolLoopFolder, type ToolLoopState } from "../request/toolLoop";
+import { denyListedToolContent, refusedToolContent, tagStepResult, type ToolLoopState } from "../request/toolLoop";
 import { decodeWorkspaceBytes } from "../utility/workspace/textGuard";
 import { filterDeniedPaths, getWorkspacePolicyView, type WorkspacePolicyView } from "../utility/workspace/workspacePolicy";
 import { createFolderBackend, type FolderCode, type FolderListEntry, type FolderWalkEntry } from "./folder/folderBackend";
 import { floorRefuses } from "./folder/folderFloor";
+import type { JournaledWriteResult } from "./folder/folderUndo";
 import {
-    FOLDER_COPY_FAILED_TEXT, FOLDER_UNKNOWN_TEXT, FOLDER_UNVERIFIABLE_WRITE_TEXT, FOLDER_WRITE_NAMES, folderArgString, folderArgsJson, folderCodeTag,
-    folderPathArg, folderPlainContent, folderSharedCodeContent, folderWriteCodeContent, noteFolderChanged, takeFolderAuthority, type FolderBinding,
+    FOLDER_COPY_FAILED_TEXT, FOLDER_GRANT_ARG, FOLDER_UNKNOWN_TEXT, FOLDER_UNVERIFIABLE_WRITE_TEXT, FOLDER_WRITE_NAMES, folderAddressOf, folderArgString, folderArgsJson, folderChangedKey,
+    folderCodeTag, folderPathArg, folderPlainContent, folderSharedCodeContent, folderTargetOf, folderToolRightsAllow, folderWriteCodeContent, folderWriteRightOf,
+    noteFolderChanged, takeFolderAuthority, type FolderBinding, type FolderTarget,
 } from "./folder/folderApproval";
 import { NOT_APPROVED } from "./risuaccess/approvalBinding";
 import { SEARCH_LINE_MAX, SEARCH_MATCH_MAX } from "./workspaceclient";
@@ -103,6 +105,69 @@ export const FOLDER_WRITE_TOOLS: readonly MCPTool[] = [
         name: 'folder_delete',
         description: 'Delete a file of the real folder on this computer. A copy is kept for Undo when the file is 5 MiB or smaller. Names are exact: list first.',
         inputSchema: { type: 'object', properties: { path: stringProp('Path of the file, exactly as listed.') }, required: ['path'] },
+    },
+];
+
+/** The alias property every grant tool requires, added first: the call names the granted folder by it. */
+const grantFolderProp = { [FOLDER_GRANT_ARG]: stringProp('The granted folder, by the name it was given to you.') };
+
+function grantSchema(properties: Record<string, unknown>, required: readonly string[]) {
+    return { type: 'object', properties: { ...grantFolderProp, ...properties }, required: [FOLDER_GRANT_ARG, ...required] };
+}
+
+/**
+ * The tools a run that holds assistant folder grants uses: the same seven names, each taking the alias of the folder it acts
+ * on. Nothing advertises them in this client; the run that holds the grants lists them. No description mentions Undo, because
+ * a grant's change is never offered for undo here.
+ */
+export const FOLDER_GRANT_TOOLS: readonly MCPTool[] = [
+    {
+        name: 'folder_list',
+        description: 'List a directory of a folder you were granted. Names are exact: list first, then use the names exactly as listed.',
+        inputSchema: grantSchema({ dir: stringProp('Directory to list, e.g. "notes". Omit for the top of the folder.') }, []),
+    },
+    {
+        name: 'folder_read',
+        description: 'Read a text file of a folder you were granted, by line range. Names are exact: list first. At most 64 KiB of text come back per call.',
+        inputSchema: grantSchema({
+            path: stringProp('Path of the file, exactly as listed.'),
+            offset: { type: 'integer', description: 'First line to return, starting at 1.' },
+            limit: { type: 'integer', description: 'Number of lines to return.' },
+        }, ['path']),
+    },
+    {
+        name: 'folder_search',
+        description: 'Find lines containing a piece of text (plain substring, not a pattern) in the text files of a folder you were granted. Names are exact: list first.',
+        inputSchema: grantSchema({
+            query: stringProp('Text to look for.'),
+            path_prefix: stringProp('Only search inside this directory.'),
+            case_sensitive: { type: 'boolean', description: 'Match case. Default false.' },
+        }, ['query']),
+    },
+    {
+        name: 'folder_write',
+        description: 'Create a file in a folder you were granted, or replace the whole text of an existing one. Names are exact: list first.',
+        inputSchema: grantSchema({ path: stringProp('Path of the file.'), text: stringProp('The new text of the file.') }, ['path', 'text']),
+    },
+    {
+        name: 'folder_edit',
+        description: 'Replace text in an existing text file of a folder you were granted. old_text must match exactly once unless replace_all is true. Names are exact: list first.',
+        inputSchema: grantSchema({
+            path: stringProp('Path of the file, exactly as listed.'),
+            old_text: stringProp('The text to replace.'),
+            new_text: stringProp('The replacement text.'),
+            replace_all: { type: 'boolean', description: 'Replace every match. Default false.' },
+        }, ['path', 'old_text', 'new_text']),
+    },
+    {
+        name: 'folder_move',
+        description: 'Move or rename a file of a folder you were granted. It keeps its content and never replaces an existing file. Names are exact: list first.',
+        inputSchema: grantSchema({ from: stringProp('Current path, exactly as listed.'), to: stringProp('New path.') }, ['from', 'to']),
+    },
+    {
+        name: 'folder_delete',
+        description: 'Delete a file of a folder you were granted. Names are exact: list first.',
+        inputSchema: grantSchema({ path: stringProp('Path of the file, exactly as listed.') }, ['path']),
     },
 ];
 
@@ -202,20 +267,29 @@ function pathRulesExist(view: WorkspacePolicyView): boolean {
     return view.denyAllPaths || view.denyPaths.length > 0;
 }
 
-async function listTool(folder: ToolLoopFolder, name: string, args: unknown): Promise<RPCToolCallContent[]> {
+/**
+ * The workspace deny rules that hide names from a folder call: the run workspace's view for a workspace folder, none for a grant.
+ * A grant has no workspace, and a view of no workspace denies everything, so a grant must never reach the policy store.
+ */
+function folderDenyViewOf(target: FolderTarget): WorkspacePolicyView | null {
+    return target.kind === 'root' ? getWorkspacePolicyView(target.folder.workspaceId) : null;
+}
+
+async function listTool(target: FolderTarget, name: string, args: unknown): Promise<RPCToolCallContent[]> {
     const dir = optionalDir(args, 'dir');
     if (dir === null || floorRefuses('list', dir)) {
         return floorRefusal(name);
     }
-    const result = await createFolderBackend().list(folder.canon, dir, FOLDER_LIST_CAP);
+    const result = await createFolderBackend().list(folderAddressOf(target), dir, FOLDER_LIST_CAP);
     if (result.ok === false) {
         return codedReply(name, result.code);
     }
-    const view = getWorkspacePolicyView(folder.workspaceId);
+    // Read after the native list returns, so a deny rule added, or a workspace removed or made unreadable, during that call still hides what it names.
+    const view = folderDenyViewOf(target);
     const addressed = result.entries.map((entry) => ({ entry, path: dir === '' ? entry.name : `${dir}/${entry.name}` }));
     const unfloored = addressed.filter(({ entry, path }) => !floorRefuses(entry.kind === 'dir' ? 'list' : 'read', path));
-    const allowed = filterDeniedPaths(view, unfloored);
-    const visible = pathRulesExist(view) ? allowed.filter(({ entry }) => entry.unaddressable !== true) : allowed;
+    const allowed = view === null ? unfloored : filterDeniedPaths(view, unfloored);
+    const visible = view !== null && pathRulesExist(view) ? allowed.filter(({ entry }) => entry.unaddressable !== true) : allowed;
     const entries = visible.map(({ entry }) => entry).sort(byName).map((entry: FolderListEntry) => {
         const shown: ToolResult = { name: entry.name, kind: entry.kind, size: entry.size };
         if (entry.link) {
@@ -232,7 +306,7 @@ async function listTool(folder: ToolLoopFolder, name: string, args: unknown): Pr
     return asContent({ dir, entries, truncated: result.truncated });
 }
 
-async function readTool(folder: ToolLoopFolder, name: string, args: unknown): Promise<RPCToolCallContent[]> {
+async function readTool(target: FolderTarget, name: string, args: unknown): Promise<RPCToolCallContent[]> {
     const rel = requiredPath(args, 'path');
     if (rel === null || floorRefuses('read', rel)) {
         return floorRefusal(name);
@@ -242,7 +316,7 @@ async function readTool(folder: ToolLoopFolder, name: string, args: unknown): Pr
     if ((offset !== undefined && offset < 1) || (limit !== undefined && limit < 1)) {
         return asContent(fail('"offset" and "limit" must be at least 1.'));
     }
-    const result = await createFolderBackend().readMany(folder.canon, [rel], { perFile: READ_FILE_BYTES, total: READ_FILE_BYTES });
+    const result = await createFolderBackend().readMany(folderAddressOf(target), [rel], { perFile: READ_FILE_BYTES, total: READ_FILE_BYTES });
     if (result.ok === false) {
         return codedReply(name, result.code);
     }
@@ -287,7 +361,7 @@ async function readTool(folder: ToolLoopFolder, name: string, args: unknown): Pr
     });
 }
 
-async function searchTool(folder: ToolLoopFolder, name: string, args: unknown): Promise<RPCToolCallContent[]> {
+async function searchTool(target: FolderTarget, name: string, args: unknown): Promise<RPCToolCallContent[]> {
     const query = folderArgString(args, 'query');
     if (query === undefined || query === '') {
         return asContent(fail('"query" must be a non-empty string.'));
@@ -299,13 +373,15 @@ async function searchTool(folder: ToolLoopFolder, name: string, args: unknown): 
     const caseSensitive = argFlag(args, 'case_sensitive');
     const needle = caseSensitive ? query : query.toLowerCase();
     const backend = createFolderBackend();
-    const walked = await backend.walk(folder.canon, prefix, SEARCH_WALK);
+    const walked = await backend.walk(folderAddressOf(target), prefix, SEARCH_WALK);
     if (walked.ok === false) {
         return codedReply(name, walked.code);
     }
-    // Floor, deny, unaddressable and large names are dropped before any file is read, so none reaches the wire.
-    const view = getWorkspacePolicyView(folder.workspaceId);
-    const candidates = filterDeniedPaths(view, walked.files.filter((file: FolderWalkEntry) => !floorRefuses('read', file.rel)).map((file) => ({ ...file, path: file.rel })))
+    // Floor, deny, unaddressable and large names are dropped before any file is read, so none reaches the wire. The view is read
+    // after the native walk returns, so a deny rule added, or a workspace removed, during that call still hides what it names.
+    const view = folderDenyViewOf(target);
+    const floored = walked.files.filter((file: FolderWalkEntry) => !floorRefuses('read', file.rel)).map((file) => ({ ...file, path: file.rel }));
+    const candidates = (view === null ? floored : filterDeniedPaths(view, floored))
         .filter((file) => file.unaddressable !== true && file.large !== true)
         .sort(byRel);
     const matches: { path: string, line: number, text: string }[] = [];
@@ -317,7 +393,7 @@ async function searchTool(folder: ToolLoopFolder, name: string, args: unknown): 
             break;
         }
         const batch = candidates.slice(start, start + SEARCH_BATCH).map((file) => file.rel);
-        const read = await backend.readMany(folder.canon, batch, { perFile: READ_FILE_BYTES, total: remaining });
+        const read = await backend.readMany(folderAddressOf(target), batch, { perFile: READ_FILE_BYTES, total: remaining });
         if (read.ok === false) {
             return codedReply(name, read.code);
         }
@@ -351,7 +427,7 @@ async function searchTool(folder: ToolLoopFolder, name: string, args: unknown): 
     return asContent({ matches, truncated });
 }
 
-const HANDLERS: Readonly<Record<string, (folder: ToolLoopFolder, name: string, args: unknown) => Promise<RPCToolCallContent[]>>> = {
+const HANDLERS: Readonly<Record<string, (target: FolderTarget, name: string, args: unknown) => Promise<RPCToolCallContent[]>>> = {
     folder_list: listTool,
     folder_read: readTool,
     folder_search: searchTool,
@@ -379,18 +455,30 @@ function unknownOutcome(): RPCToolCallContent[] {
 
 /**
  * Runs one approved folder write. It writes only what the gate's binding holds, through the journal, and only when the
- * binding is the one recorded for this very arguments object, for this tool and this root, and the arguments still read the
- * same. The live arguments are never read for content. Nothing here throws.
+ * binding is the one recorded for this very arguments object, for this tool and this folder, and the arguments still read the
+ * same. The live arguments are never read for content. A workspace folder's write goes through the journal. A grant's write
+ * needs the binding to carry the live entry's alias, handle and root key, an `off` undo mode and the right its op needs, and
+ * goes through `folderGrantWrite`, which re-checks the grant's subject right before the native call. Nothing here throws.
  */
-async function writeTool(folder: ToolLoopFolder, name: string, args: unknown, toolLoop: ToolLoopState): Promise<RPCToolCallContent[]> {
+async function writeTool(target: FolderTarget, name: string, args: unknown, toolLoop: ToolLoopState): Promise<RPCToolCallContent[]> {
     const binding = takeFolderAuthority(args);
     const refused = () => tagStepResult(folderPlainContent(NOT_APPROVED), { outcome: 'error' });
     if (binding === null || binding.tool !== name || folderArgsJson(args) !== binding.argsJson) {
         return refused();
     }
+    if (target.kind === 'root') {
+        if (binding.alias !== null || binding.handle !== null) {
+            return refused();
+        }
+    } else {
+        const { entry } = target;
+        if (binding.alias !== entry.alias || binding.handle !== entry.handle || binding.rootKey !== entry.rootKey || binding.undo !== 'off' || !entry.rights.includes(folderWriteRightOf(binding.op))) {
+            return refused();
+        }
+    }
     try {
-        const { folderRootKey, journaledWrite } = await import("./folder/folderUndo");
-        if (binding.rootKey !== await folderRootKey(folder.canon)) {
+        const { folderGrantWrite, folderRootKey, journaledWrite } = await import("./folder/folderUndo");
+        if (target.kind === 'root' && binding.rootKey !== await folderRootKey(target.folder.canon)) {
             return refused();
         }
         const { auditRunId } = await import("./toolAudit");
@@ -403,25 +491,33 @@ async function writeTool(folder: ToolLoopFolder, name: string, args: unknown, to
                 : binding.op === 'delete'
                     ? { op: 'delete' as const, rel, preHash: binding.preHash, preImage: binding.preImage ?? undefined }
                     : { op: 'move' as const, rel, to, preHash: binding.preHash, preImage: binding.preImage ?? undefined };
-        const result = await journaledWrite({
-            ws: folder.workspaceId,
-            conv: toolLoop.conversation?.key ?? null,
-            run,
-            canon: folder.canon,
-            op,
-            undo: binding.undo,
-            signal: toolLoop.signal ?? new AbortController().signal,
-        });
+        const signal = toolLoop.signal ?? new AbortController().signal;
+        let result: JournaledWriteResult;
+        if (target.kind === 'root') {
+            result = await journaledWrite({
+                ws: target.folder.workspaceId,
+                conv: toolLoop.conversation?.key ?? null,
+                run,
+                canon: target.folder.canon,
+                op,
+                undo: binding.undo,
+                signal,
+            });
+        } else {
+            const { folderGrantSubjectHolds } = await import("./folder/folderGrants");
+            const { entry } = target;
+            result = await folderGrantWrite({ handle: entry.handle, rootKey: entry.rootKey, op, signal, holds: () => folderGrantSubjectHolds(entry.sub) });
+        }
         if (result.ok === true) {
-            const undo = result.entryId !== null && result.settled && run !== null
-                ? { id: result.entryId, ws: folder.workspaceId, run }
+            const undo = target.kind === 'root' && result.entryId !== null && result.settled && run !== null
+                ? { id: result.entryId, ws: target.folder.workspaceId, run }
                 : undefined;
             return tagStepResult(asContent(writeSuccess(binding)), undo === undefined ? { outcome: 'ran' } : { outcome: 'ran', undo });
         }
         switch (result.kind) {
             case 'code':
                 if (result.code === 'changed') {
-                    noteFolderChanged(toolLoop, binding.rels[0]);
+                    noteFolderChanged(toolLoop, folderChangedKey(target, binding.rels[0]));
                 }
                 return tagStepResult(folderWriteCodeContent(name, result.code), folderCodeTag(result.code));
             case 'copy-failed': {
@@ -458,19 +554,29 @@ export class FolderClient extends MCPClientLike {
     }
 
     async callTool(toolName: string, args: unknown, ctx?: { subject?: RunSubject, toolLoop?: ToolLoopState }): Promise<RPCToolCallContent[]> {
-        const folder = ctx?.toolLoop?.folder;
-        if (!folder) {
+        const target = folderTargetOf(ctx?.toolLoop, args);
+        if (target === null) {
             return refusedToolContent(toolName);
         }
+        if (target.kind === 'grant') {
+            // A grant call is held to its subject and its rights here too, so a caller that skips the gate still reaches no native call.
+            const { folderGrantSubjectHolds } = await import("./folder/folderGrants");
+            if (!folderGrantSubjectHolds(target.entry.sub)) {
+                return tagStepResult(refusedToolContent(toolName), folderCodeTag('grant-expired'));
+            }
+            if (!folderToolRightsAllow(toolName, target.entry.rights)) {
+                return tagStepResult(folderWriteCodeContent(toolName, 'no-right'), folderCodeTag('no-right'));
+            }
+        }
         if (FOLDER_WRITE_NAMES.has(toolName) && ctx?.toolLoop) {
-            return await writeTool(folder, toolName, args, ctx.toolLoop);
+            return await writeTool(target, toolName, args, ctx.toolLoop);
         }
         const handler = Object.hasOwn(HANDLERS, toolName) ? HANDLERS[toolName] : undefined;
         if (!handler) {
             return refusedToolContent(toolName);
         }
         try {
-            return await handler(folder, toolName, args);
+            return await handler(target, toolName, args);
         } catch {
             return asContent(fail('The folder could not be read.', 'io'));
         }
