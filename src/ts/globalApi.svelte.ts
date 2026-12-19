@@ -2323,6 +2323,8 @@ export function getUncleanablesSync(db: Database, options?:{
     collectLibraryAssetRefs(db.utilityLibrary, addUncleanable);
     // The per-character meta's thumbnails are kept the same way: any value shape, whether or not this build reads it.
     collectCharMetaAssetRefs(db.risutaniumCharMeta, addUncleanable);
+    // A Hybrid assistant's icon and state images are kept the same way, on every record whether or not this build reads it.
+    collectCharMetaAssetRefs(db.utilityAssistants, addUncleanable);
     return Array.from(uncleanable);
 }
 
