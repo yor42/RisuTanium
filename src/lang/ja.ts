@@ -7583,6 +7583,7 @@ export const languageJapanese = {
     connectionsVertexEffect: "保存済みの Vertex サインイントークンも消去されます。",
     connectionsGlobalEffect: "キーを再度追加するまで、{provider} のモデルは使えません。",
     connectionsServiceGlobalEffect: "キーを再度追加するまで、{provider} の機能は使えません。",
+    connectionsTaskPresetsEffect: "これらのタスクプリセットは、接続を選び直すかグローバル設定に切り替えるまで送信されません。",
     connectionsRenameNoticeTitle: "接続に名前を付けましょう",
     connectionsRenameNoticeBody: "キーをここに移したとき、サービス名またはアドレスで名前を付けました。タップすると名前を変更できます。",
     connectionsRenameNoticeDismiss: "了解",

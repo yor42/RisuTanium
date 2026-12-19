@@ -108,7 +108,7 @@
         {#if state !== 'global'}
             <Button className="min-h-11" styled="outlined" onclick={useGlobal}>{language.utility.manager.connection.useGlobal}</Button>
         {/if}
-        {#if state === 'pinned' && isProxy}
+        {#if isProxy && selectedId !== ''}
             <label id="{uid}-request-model-label" class="text-textcolor2" for="{uid}-request-model">{language.utility.manager.connection.requestModel}</label>
             <input
                 id="{uid}-request-model"

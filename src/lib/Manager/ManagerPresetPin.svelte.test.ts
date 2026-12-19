@@ -116,6 +116,42 @@ describe('ManagerPresetConnection', () => {
         expect(stored().proxyFormat).toBe(LLMFormat.Anthropic)
     })
 
+    test('T2.17f (R): a pin under a global format that cannot be pinned still shows the request model and format controls, and picking an allowed format clears the mismatch', () => {
+        const root = open(ManagerPresetConnection, {}, { customAPIFormat: LLMFormat.OpenAIResponseAPI })
+        pick(root.querySelector('select')!, 'c1')
+        expect(byId(root, 'manager-preset-connection-mismatch')).not.toBeNull()
+        expect(root.querySelectorAll('select').length).toBe(2)
+        expect(root.querySelector('input[type="text"]')).not.toBeNull()
+        expect(stored().connectionId).toBe('c1')
+
+        pick(root.querySelectorAll('select')[1], String(LLMFormat.Anthropic))
+
+        expect(stored().proxyFormat).toBe(LLMFormat.Anthropic)
+        expect(stored().connectionId).toBe('c1')
+        expect(byId(root, 'manager-preset-connection-mismatch')).toBeNull()
+    })
+
+    test('T2.17g (R): a stored format outside the allowed list shows the mismatch and the controls with a way back to global', () => {
+        const root = open(ManagerPresetConnection, { connectionId: 'c1', proxyFormat: LLMFormat.VertexAIGemini, proxyRequestModel: 'm' })
+
+        expect(byId(root, 'manager-preset-connection-mismatch')).not.toBeNull()
+        expect(root.querySelectorAll('select').length).toBe(2)
+        buttonWithText(root, 'Use global setting').click()
+        flushSync()
+        expect(Object.hasOwn(stored(), 'proxyFormat')).toBe(false)
+        expect(Object.hasOwn(stored(), 'connectionId')).toBe(false)
+    })
+
+    test('T2.17h (R): changing the request model never rewrites the pin or the format', () => {
+        const root = open(ManagerPresetConnection, { connectionId: 'c1', connectionLabel: 'Main proxy', proxyFormat: LLMFormat.Anthropic })
+        const input = root.querySelector<HTMLInputElement>('input[type="text"]')!
+        input.value = 'other'
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+        expect(stored().connectionId).toBe('c1')
+        expect(stored().connectionLabel).toBe('Main proxy')
+        expect(stored().proxyFormat).toBe(LLMFormat.Anthropic)
+    })
+
     test('T2.17e (R): a non-pinnable model shows the global-only note and a stored pin shows the mismatch with a way out', () => {
         const root = open(ManagerPresetConnection, { model: 'gpt4o' })
         expect(byId(root, 'manager-preset-connection-provider')).not.toBeNull()

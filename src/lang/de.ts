@@ -7458,6 +7458,7 @@ export const languageGerman = {
     "connectionsVertexEffect": "Das gespeicherte Vertex-Anmeldetoken wird ebenfalls gelöscht.",
     "connectionsGlobalEffect": "{provider}-Modelle können nicht verwendet werden, bis wieder ein Schlüssel hinzugefügt wird.",
     "connectionsServiceGlobalEffect": "Funktionen von {provider} funktionieren nicht mehr, bis wieder ein Schlüssel hinzugefügt wird.",
+    "connectionsTaskPresetsEffect": "Diese Aufgaben-Voreinstellungen werden nicht gesendet, bis Sie wieder eine Verbindung auswählen oder auf die globale Einstellung umstellen.",
     "connectionsRenameNoticeTitle": "Benennen Sie Ihre Verbindungen",
     "connectionsRenameNoticeBody": "Diese wurden nach ihrem Dienst oder ihrer Adresse benannt, als die Schlüssel hierher verschoben wurden. Tippen Sie auf eine, um sie umzubenennen.",
     "connectionsRenameNoticeDismiss": "Verstanden",

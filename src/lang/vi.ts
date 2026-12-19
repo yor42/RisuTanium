@@ -7428,6 +7428,7 @@ export const languageVietnamese = {
     connectionsVertexEffect: "Token đăng nhập Vertex đã lưu cũng bị xóa.",
     connectionsGlobalEffect: "Không thể dùng các mô hình {provider} cho đến khi thêm lại khóa.",
     connectionsServiceGlobalEffect: "Các tính năng của {provider} sẽ ngừng hoạt động cho đến khi bạn thêm lại khóa.",
+    connectionsTaskPresetsEffect: "Các cài đặt trước tác vụ này sẽ không được gửi cho đến khi bạn chọn lại kết nối hoặc chuyển sang cài đặt chung.",
     connectionsRenameNoticeTitle: "Đặt tên cho các kết nối",
     connectionsRenameNoticeBody: "Các kết nối này được đặt tên theo dịch vụ hoặc địa chỉ khi khóa được chuyển về đây. Chạm vào một kết nối để đổi tên.",
     connectionsRenameNoticeDismiss: "Đã hiểu",

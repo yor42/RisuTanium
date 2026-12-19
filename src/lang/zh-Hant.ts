@@ -7473,6 +7473,7 @@ export const languageChineseTraditional = {
     "connectionsVertexEffect": "已儲存的 Vertex 登入權杖也會一併清除。",
     "connectionsGlobalEffect": "在重新新增金鑰之前，無法使用 {provider} 模型。",
     "connectionsServiceGlobalEffect": "在重新新增金鑰之前，{provider} 功能將無法使用。",
+    "connectionsTaskPresetsEffect": "這些任務預設集在重新選擇連線或改用全域設定之前不會傳送。",
     "connectionsRenameNoticeTitle": "為你的連線命名",
     "connectionsRenameNoticeBody": "金鑰遷移到這裡時，這些連線是依服務或位址命名的。點選其中一個即可重新命名。",
     "connectionsRenameNoticeDismiss": "知道了",

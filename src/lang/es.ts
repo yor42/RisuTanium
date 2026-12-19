@@ -7440,6 +7440,7 @@ export const languageSpanish = {
     connectionsVertexEffect: "También se borra el token de inicio de sesión de Vertex guardado.",
     connectionsGlobalEffect: "Los modelos de {provider} no se pueden usar hasta que se vuelva a añadir una clave.",
     connectionsServiceGlobalEffect: "Las funciones de {provider} dejan de funcionar hasta que se vuelva a añadir una clave.",
+    connectionsTaskPresetsEffect: "Estos presets de tarea no se enviarán hasta que elijas una conexión de nuevo o los cambies a la configuración global.",
     connectionsRenameNoticeTitle: "Pon nombre a tus conexiones",
     connectionsRenameNoticeBody: "Se les puso el nombre de su servicio o dirección cuando las claves se movieron aquí. Toca una para cambiarle el nombre.",
     connectionsRenameNoticeDismiss: "Entendido",

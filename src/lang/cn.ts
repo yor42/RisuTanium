@@ -7429,6 +7429,7 @@ export const languageChinese = {
     "connectionsVertexEffect": "已保存的 Vertex 登录令牌也会一并清除。",
     "connectionsGlobalEffect": "在重新添加密钥之前，无法使用 {provider} 模型。",
     "connectionsServiceGlobalEffect": "在重新添加密钥之前，{provider} 功能将无法使用。",
+    "connectionsTaskPresetsEffect": "这些任务预设在重新选择连接或改用全局设置之前不会发送。",
     "connectionsRenameNoticeTitle": "为你的连接命名",
     "connectionsRenameNoticeBody": "密钥迁移到这里时，这些连接是按服务或地址命名的。点按其中一个即可重命名。",
     "connectionsRenameNoticeDismiss": "知道了",

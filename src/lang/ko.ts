@@ -7429,6 +7429,7 @@ export const languageKorean = {
     connectionsVertexEffect: "저장된 Vertex 로그인 토큰도 함께 지워져요.",
     connectionsGlobalEffect: "키를 다시 추가하기 전까지 {provider} 모델을 쓸 수 없어요.",
     connectionsServiceGlobalEffect: "키를 다시 추가하기 전까지 {provider} 기능을 쓸 수 없어요.",
+    connectionsTaskPresetsEffect: "이 작업 프리셋은 연결을 다시 고르거나 전역 설정으로 바꾸기 전까지 전송되지 않아요.",
     connectionsRenameNoticeTitle: "연결 이름을 정해 주세요",
     connectionsRenameNoticeBody: "키를 이곳으로 옮기면서 서비스나 주소를 따라 이름을 붙였어요. 하나를 눌러 이름을 바꿀 수 있어요.",
     connectionsRenameNoticeDismiss: "확인",

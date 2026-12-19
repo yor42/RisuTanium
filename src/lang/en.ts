@@ -7596,6 +7596,7 @@ export const languageEnglish = {
     connectionsVertexEffect: "The saved Vertex sign-in token is cleared too.",
     connectionsGlobalEffect: "{provider} models can't be used until a key is added again.",
     connectionsServiceGlobalEffect: "{provider} features stop working until a key is added again.",
+    connectionsTaskPresetsEffect: "These task presets won't send until you pick a connection again or switch them to the global setting.",
     connectionsRenameNoticeTitle: "Name your connections",
     connectionsRenameNoticeBody: "These were named after their service or address when keys moved here. Tap one to rename it.",
     connectionsRenameNoticeDismiss: "Got it",

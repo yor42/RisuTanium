@@ -331,6 +331,65 @@ describe('header filter (MC-13480)', () => {
     })
 })
 
+describe('header filter: the pinned custom model and the builders (MC-13480)', () => {
+    const customParams = 'header::X-Model-Token=m1\nfoo=bar'
+    const customModel = (extra: Record<string, unknown> = {}) => [{ id: 'xcustom:::c1', name: 'c1', internalId: 'custom-model', url: '', key: '', format: 0, flags: [], tokenizer: 0, connectionId: 'conn-custom', params: customParams, ...extra }]
+
+    test('T2.30d: a pinned custom model drops its own header:: parameter lines and keeps its body lines', async () => {
+        installDb({ customModels: customModel(), taskPresets: [{ id: 'tp1', name: 'preset', connectionId: 'conn-custom' }] })
+
+        await send('xcustom:::c1', { connectionPin: pin({ id: 'conn-custom' }) })
+
+        expect(h.calls.map((call) => call.url)).toEqual([customConn.url])
+        expect(h.calls[0].headers['X-Model-Token']).toBeUndefined()
+        expect(wire()).not.toContain('m1')
+        expect(bodyOfCall().foo).toBe('bar')
+    })
+
+    test('guard: an unpinned custom model send keeps its own header:: parameter lines (passes with or without the filter)', async () => {
+        installDb({ customModels: customModel({ url: 'https://own.invalid/v1/chat/completions', key: 'OWN-KEY' }) })
+
+        await send('xcustom:::c1')
+
+        expect(h.calls[0].headers['X-Model-Token']).toBe('m1')
+        expect(bodyOfCall().foo).toBe('bar')
+    })
+
+    test('T2.30e: a pinned send drops a stored Cookie header:: line', async () => {
+        installDb({ additionalParams: [['header::Cookie', 'session=abc'], ['seed', '7']], applyAdditionalParamsToAll: true })
+
+        await send('reverse_proxy', { connectionPin: pin() })
+
+        expect(wire()).not.toContain('session=abc')
+        expect(bodyOfCall().seed).toBe(7)
+    })
+
+    test('T2.30f: a pinned Anthropic send keeps the builder beta and drops a stored anthropic-beta header:: line', async () => {
+        installDb({ additionalParams: [['header::anthropic-beta', 'custom-beta']], applyAdditionalParamsToAll: true, claude1HourCaching: true })
+
+        await send('reverse_proxy', { connectionPin: pin({ proxyFormat: 2, proxyRequestModel: 'claude-x' }) })
+
+        expect(h.calls[0].headers['anthropic-beta']).toContain('extended-cache-ttl-2025-04-11')
+        expect(h.calls[0].headers['anthropic-beta']).not.toContain('custom-beta')
+    })
+
+    test('guard: an unpinned Anthropic send keeps the stored anthropic-beta header:: line', async () => {
+        installDb({ additionalParams: [['header::anthropic-beta', 'custom-beta']], applyAdditionalParamsToAll: true, claude1HourCaching: true, customAPIFormat: 2 })
+
+        await send('reverse_proxy')
+
+        expect(h.calls[0].headers['anthropic-beta']).toBe('custom-beta')
+    })
+
+    test('guard: an unpinned Google send keeps header:: pairs', async () => {
+        installDb({ additionalParams: [['header::X-Extra', 'yes']], applyAdditionalParamsToAll: true, customAPIFormat: 5 })
+
+        await send('reverse_proxy')
+
+        expect(h.calls[0].headers['X-Extra']).toBe('yes')
+    })
+})
+
 describe('sampler overrides', () => {
     test('T2.21: parameterOverrides replace the global sampler values in an OpenAI-compatible body', async () => {
         installDb({ top_p: 1 })
