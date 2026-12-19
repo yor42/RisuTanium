@@ -780,7 +780,7 @@ async function requestChatDataByFormat(arg:requestDataArgument, model:ModelModeE
     if(targ.connectionPin === undefined && targ.aiModel.startsWith('xcustom:::')){
         // An id no custom model owns is refused before any send: it never falls back to a provider default host or to
         // the global model, either of which would be a destination the user never chose. A known model with no
-        // connection sends to a relative path, as an empty url did.
+        // connection keeps an empty url, which the OpenAI-style builders send to a relative path.
         if(target.url === undefined){
             return {
                 type: 'fail',

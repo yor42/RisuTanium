@@ -1,7 +1,7 @@
 /**
  * B-T4p: what the request path sends per route is what it sent before `requestTargetIdentity` fed it, and the same values are
  * the identity's. Drives the real `requestChatData` with the transports replaced by recorders; mocked transports say nothing
- * about a native backend. These are compatibility guards: the literal half passes on the base too. The mutants "the request
+ * about a native backend. These are compatibility guards (the literal half passes on the base too), except the unknown-custom-model test, a regression reproducer that fails on the base, where the send went to api.openai.com. The mutants "the request
  * uses the model-info format for reverse_proxy" and "an unknown custom model gets '' as its url" turn them red.
  */
 import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
