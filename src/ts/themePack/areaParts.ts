@@ -146,10 +146,19 @@ export const MANAGER_MEMORY_PART_NAMES: readonly string[] = [
 
 /** The manager parts the Presets screen renders (ManagerScreen, ManagerPresetList and ManagerPresetEditor). A later Manager component that carries a part extends this list and the reach list of registries/manager.ts; managerParts.test.ts recomputes the list from the markup and prints the expected constant on a mismatch. */
 export const MANAGER_PART_NAMES: readonly string[] = [
-    'manager-back', 'manager-body', 'manager-choose', 'manager-editor-pane', 'manager-field', 'manager-field-label', 'manager-header', 'manager-list-pane',
+    'manager-alert', 'manager-assistant-actions', 'manager-assistant-avatar-slot', 'manager-assistant-count', 'manager-assistant-create',
+    'manager-assistant-create-nopresets', 'manager-assistant-create-title', 'manager-assistant-default', 'manager-assistant-detail', 'manager-assistant-empty',
+    'manager-assistant-identity', 'manager-assistant-item', 'manager-assistant-items', 'manager-assistant-list', 'manager-assistant-list-head',
+    'manager-assistant-persona-help', 'manager-assistant-persona-unreadable', 'manager-assistant-row', 'manager-assistant-row-name', 'manager-assistant-row-preset',
+    'manager-assistant-subtitle', 'manager-assistant-title', 'manager-assistant-unreadable', 'manager-assistants',
+    'manager-back', 'manager-badge', 'manager-body', 'manager-choose', 'manager-editor-pane', 'manager-field', 'manager-field-label', 'manager-header', 'manager-list-pane',
+    'manager-pin', 'manager-pin-heading', 'manager-pin-proxy', 'manager-pin-state',
     'manager-preset-actions', 'manager-preset-damaged', 'manager-preset-editor', 'manager-preset-empty', 'manager-preset-item', 'manager-preset-items', 'manager-preset-list',
     'manager-preset-new', 'manager-preset-note', 'manager-preset-persona-count', 'manager-preset-persona-help', 'manager-preset-persona-unreadable', 'manager-preset-row',
-    'manager-preset-row-damaged', 'manager-preset-row-model', 'manager-preset-row-name', 'manager-screen', 'manager-start', 'manager-start-mode', 'manager-start-reason', 'manager-title',
+    'manager-preset-row-damaged', 'manager-preset-row-model', 'manager-preset-row-name',
+    'manager-sampler', 'manager-sampler-head', 'manager-sampler-label', 'manager-samplers', 'manager-samplers-heading',
+    'manager-screen', 'manager-section', 'manager-start', 'manager-start-mode', 'manager-start-reason',
+    'manager-startup-resume', 'manager-startup-resume-help', 'manager-startup-resume-reason', 'manager-switch', 'manager-switch-thumb', 'manager-switch-track', 'manager-title',
     ...MANAGER_MEMORY_PART_NAMES,
 ]
 
