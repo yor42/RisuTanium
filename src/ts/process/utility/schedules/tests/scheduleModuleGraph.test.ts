@@ -46,7 +46,7 @@ describe('the restore step module graph', () => {
     })
 
     test('the state module reaches the store only on demand', () => {
-        expect(valueImports('scheduleState.ts')).toEqual([])
+        expect(valueImports('scheduleState.ts')).toEqual(['./scheduleRecordGuard'])
         expect(dynamicImports('scheduleState.ts')).toEqual(['src/ts/storage/store/appStore'])
     })
 
