@@ -4,7 +4,7 @@ Maintainer ruling MC-13422 split D1-3 into three stages. This file closes stage 
 
 ## Completed
 
-- PR for branch `claude/d13b` (closes #2292), base origin/main 5b6ca3dbd.
+- PR for branch `claude/d13b` (closes #2292), planned on origin/main 5b6ca3dbd, fast-forwarded to d924592cf before commit (no overlapping file).
 - Gate 1 by fresh `opus-reviewer`s: round 1 REJECT (grant barrier ignored the restore/import seal; deletion barrier not re-checked right before the native write; refusals in a grant run with an unresolved alias carried no `sub`), round 2 REJECT (the revision read the workspace deny view before `list`/`walk` on the root path), round 3 EDITORIAL (E1-E4, applied in implementation). Gate 2: EDITORIAL (F1-F5 applied in this PR; F6, F7 known limitations).
 - Changed contract: security boundary. A folder tool call in a run holding assistant folder grants names its folder by the `folder` alias argument; it acts only on the one grant entry with that exact alias, and every native call uses that entry's handle. TS refuses a call whose grant lacks the tool's rights before any native read, preview or card (`folder_write` is checked again after the existence probe). The approval binding gains `alias` and `handle`; the client writes only when kind, alias, handle and rootKey match the live entry. A deleting assistant or a sealed grant store refuses grant calls in the gate, at the end of the preview and synchronously before the native write. Grant-run decisions are audited with `sub/gr/rt/dur` and `ws: null`. The root (workspace) path keeps today's order of calls.
 
@@ -23,7 +23,7 @@ Source: `src/ts/process/mcp/folder/{folderGrants,folderApproval,folderGate,folde
 ## Tests and evidence
 
 - `pnpm check` 0 errors (run independently by the session).
-- Targeted vitest over `src/ts/process/mcp/tests`, `src/ts/process/mcp/folder/tests`, the turnScope tests and `src/ts/bootstrap.folderGrants.test.ts`: see the PR body for the final counts.
+- Targeted vitest over `src/ts/process/mcp/tests`, `src/ts/process/mcp/folder/tests`, the turnScope tests and `src/ts/bootstrap.folderGrants.test.ts`: 115 files, 2987 tests pass on the merged base d924592cf (run by the session).
 - Red on base: the new-behaviour rows fail on assertions against a scratch copy with the base source; T22 (root path order) is a compatibility guard and passes on base, its evidence is mutant M34.
 - Mutants: every planned mutant (M1-M36, M17 split in two) killed in scratch copies (implementer 34, test-warrior M22, M28, M36); the Gate 2 reviewer's own set in its report.
 - Local runs used the main checkout's installed packages, which predate origin/main's lockfile; CI uses the lockfile.
