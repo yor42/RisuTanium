@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sched_channel_name">计划回复</string>
+    <string name="sched_channel_description">应用在后台时，一条计划回复已完成。</string>
+</resources>

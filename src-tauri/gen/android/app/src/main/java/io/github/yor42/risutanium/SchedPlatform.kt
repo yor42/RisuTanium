@@ -22,6 +22,7 @@ import java.io.IOException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 // The platform side of the scheduled-run host: ports, job ids and specs, the production file system, the
 // worker and the thin Android classes. The ports and specs are plain Kotlin so the JVM tests drive the
@@ -310,11 +311,22 @@ object SchedAndroid {
     built?.let { return it }
     val app = context.applicationContext
     val sdk = Build.VERSION.SDK_INT
+    // The sender reads `visible` only when a send needs it, after the visibility object below exists; until
+    // then the page counts as visible, so nothing is posted.
+    val visibilityRef = AtomicReference<SchedVisibility?>(null)
     SchedProcess.configure {
-      SchedState(
+      schedStateWith(
         FileFsOps { path -> AndroidDirSync.sync(path) },
+        FileOutboxFs { path -> AndroidDirSync.sync(path) },
         app.noBackupFilesDir.path.replace('\\', '/'),
-        ::androidBase64
+        ::androidBase64,
+        SchedWiring(
+          { SchedVault { envelope -> VaultService.shared.policy.unwrap(envelope) } },
+          { visibilityRef.get()?.visible ?: true },
+          SchedNotifier(app),
+          UrlConnectionTransport(),
+          { code -> log(code) }
+        )
       )
     }
     val state = SchedProcess.state() ?: throw IllegalStateException("no sched state")
@@ -323,6 +335,7 @@ object SchedAndroid {
     val rearm = SchedRearm(state, AndroidAlarmPort(app), AndroidJobPort(app), sdk, logger)
     val post: (RearmReason) -> Unit = { reason -> worker.post { rearm.rearm(reason) } }
     val visibility = SchedVisibility(post, logger)
+    visibilityRef.set(visibility)
     val executor = SchedExecutor(state, { visibility.visible }, sdk, logger)
     val host = SchedJobHost(state, executor, post, logger)
     return SchedGraph(state, worker, rearm, host, visibility).also { built = it }

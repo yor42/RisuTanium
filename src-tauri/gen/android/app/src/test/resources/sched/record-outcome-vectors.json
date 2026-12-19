@@ -1,0 +1,190 @@
+{
+  "doc": "recordOutcome vectors (B-2b1 S4, K-T17). The call is SchedClaims.recordOutcome for the owner {page, INC1, p1}. 'install' is 'on' (a sync armed entry a with the switch on), 'off' (switch off) or 'none' (no sync ever ran, so no install.json). 'claims' is absent (no claims file), {raw} (the file text as given), or {v, rows, day} (a claims document of installId, rows and optional day). 'expect.written' says the claims file changed; when it did not, its bytes (or absence) are unchanged. 'expect.row' is the row stored under 'expect.rowKey', member order included. 'expect.day' is the day member after the call: absent means no day member, otherwise it equals the planted day.",
+  "owner": {"host": "page", "incarnation": "INC1", "instance": "p1"},
+  "slotKey": "2027-01-15T08:00",
+  "slotAt": 1800000000000,
+  "now": 1800000005000,
+  "cases": [
+    {
+      "name": "switch on, no claims file: the file is created with the one row and no day",
+      "install": "on",
+      "call": {"id": "a", "slot": "2027-01-15T08:00", "slotAt": 1800000000000, "state": "skipped", "reason": "no-key"},
+      "expect": {
+        "code": null,
+        "written": true,
+        "rowKey": "a|2027-01-15T08:00|1800000000000",
+        "row": {"id": "a", "slot": "2027-01-15T08:00", "slotAt": 1800000000000, "state": "skipped", "owner": {"host": "page", "incarnation": "INC1", "instance": "p1"}, "at": 1800000005000, "reason": "no-key"},
+        "members": ["v", "installId", "claims"]
+      }
+    },
+    {
+      "name": "missed is recorded the same way",
+      "install": "on",
+      "call": {"id": "a", "slot": "2027-01-15T08:00", "slotAt": 1800000000000, "state": "missed", "reason": "app-closed"},
+      "expect": {
+        "code": null,
+        "written": true,
+        "rowKey": "a|2027-01-15T08:00|1800000000000",
+        "row": {"id": "a", "slot": "2027-01-15T08:00", "slotAt": 1800000000000, "state": "missed", "owner": {"host": "page", "incarnation": "INC1", "instance": "p1"}, "at": 1800000005000, "reason": "app-closed"},
+        "members": ["v", "installId", "claims"]
+      }
+    },
+    {
+      "name": "switch off: refused, nothing written (MK-55)",
+      "install": "off",
+      "call": {"id": "a", "slot": "2027-01-15T08:00", "slotAt": 1800000000000, "state": "skipped", "reason": "no-key"},
+      "expect": {"code": "switch-off", "written": false}
+    },
+    {
+      "name": "switch off with a claims file: refused, bytes unchanged (MK-55)",
+      "install": "off",
+      "claims": {"v": 1, "rows": {}},
+      "call": {"id": "a", "slot": "2027-01-15T08:00", "slotAt": 1800000000000, "state": "missed", "reason": "x"},
+      "expect": {"code": "switch-off", "written": false}
+    },
+    {
+      "name": "no install at all: refused as switch-off and nothing is created",
+      "install": "none",
+      "call": {"id": "a", "slot": "2027-01-15T08:00", "slotAt": 1800000000000, "state": "skipped", "reason": "no-key"},
+      "expect": {"code": "switch-off", "written": false}
+    },
+    {
+      "name": "a row of the id at the same slotAt: resolved (MK-56)",
+      "install": "on",
+      "claims": {"v": 1, "rows": {"a|2027-01-15T08:00|1800000000000": {"id": "a", "slot": "2027-01-15T08:00", "slotAt": 1800000000000, "state": "done", "attempt": 1, "owner": {"host": "page", "incarnation": "INC1", "instance": "p1"}, "at": 1800000001000}}},
+      "call": {"id": "a", "slot": "2027-01-15T08:00", "slotAt": 1800000000000, "state": "skipped", "reason": "no-key"},
+      "expect": {"code": "resolved", "written": false}
+    },
+    {
+      "name": "a row of the id above slotAt: resolved (MK-56)",
+      "install": "on",
+      "claims": {"v": 1, "rows": {"a|2027-01-15T08:01|1800000060000": {"id": "a", "slot": "2027-01-15T08:01", "slotAt": 1800000060000, "state": "failed", "owner": {"host": "page", "incarnation": "INC1", "instance": "p1"}, "at": 1800000061000}}},
+      "call": {"id": "a", "slot": "2027-01-15T08:00", "slotAt": 1800000000000, "state": "skipped", "reason": "no-key"},
+      "expect": {"code": "resolved", "written": false}
+    },
+    {
+      "name": "a claimed row of the id above slotAt: resolved",
+      "install": "on",
+      "claims": {"v": 1, "rows": {"a|2027-01-15T08:01|1800000060000": {"id": "a", "slot": "2027-01-15T08:01", "slotAt": 1800000060000, "state": "claimed", "attempt": 1, "owner": {"host": "page", "incarnation": "INC1", "instance": "p1"}, "at": 1800000061000}}},
+      "call": {"id": "a", "slot": "2027-01-15T08:00", "slotAt": 1800000000000, "state": "missed", "reason": "x"},
+      "expect": {"code": "resolved", "written": false}
+    },
+    {
+      "name": "a row of the id with an unreadable slotAt: resolved",
+      "install": "on",
+      "claims": {"v": 1, "rows": {"a|2027-01-15T08:00|x": {"id": "a", "slot": "2027-01-15T08:00", "slotAt": "x", "state": "done", "at": 1}}},
+      "call": {"id": "a", "slot": "2027-01-15T08:00", "slotAt": 1800000000000, "state": "skipped", "reason": "no-key"},
+      "expect": {"code": "resolved", "written": false}
+    },
+    {
+      "name": "an older row of the id does not block and stays in file order",
+      "install": "on",
+      "claims": {"v": 1, "rows": {"a|2027-01-14T08:00|1799913600000": {"id": "a", "slot": "2027-01-14T08:00", "slotAt": 1799913600000, "state": "done", "attempt": 1, "owner": {"host": "page", "incarnation": "INC1", "instance": "p1"}, "at": 1799913601000}}},
+      "call": {"id": "a", "slot": "2027-01-15T08:00", "slotAt": 1800000000000, "state": "skipped", "reason": "no-key"},
+      "expect": {
+        "code": null,
+        "written": true,
+        "rowKey": "a|2027-01-15T08:00|1800000000000",
+        "row": {"id": "a", "slot": "2027-01-15T08:00", "slotAt": 1800000000000, "state": "skipped", "owner": {"host": "page", "incarnation": "INC1", "instance": "p1"}, "at": 1800000005000, "reason": "no-key"},
+        "rowKeys": ["a|2027-01-14T08:00|1799913600000", "a|2027-01-15T08:00|1800000000000"]
+      }
+    },
+    {
+      "name": "another id's newer row does not block",
+      "install": "on",
+      "claims": {"v": 1, "rows": {"b|2027-01-15T08:00|1800000100000": {"id": "b", "slot": "2027-01-15T08:00", "slotAt": 1800000100000, "state": "done", "attempt": 1, "at": 1800000101000}}},
+      "call": {"id": "a", "slot": "2027-01-15T08:00", "slotAt": 1800000000000, "state": "skipped", "reason": "no-key"},
+      "expect": {
+        "code": null,
+        "written": true,
+        "rowKey": "a|2027-01-15T08:00|1800000000000",
+        "row": {"id": "a", "slot": "2027-01-15T08:00", "slotAt": 1800000000000, "state": "skipped", "owner": {"host": "page", "incarnation": "INC1", "instance": "p1"}, "at": 1800000005000, "reason": "no-key"},
+        "rowKeys": ["b|2027-01-15T08:00|1800000100000", "a|2027-01-15T08:00|1800000000000"]
+      }
+    },
+    {
+      "name": "the day counters are untouched",
+      "install": "on",
+      "claims": {"v": 1, "rows": {}, "day": {"date": "2027-01-15", "runs": 3, "tokens": 7}},
+      "call": {"id": "a", "slot": "2027-01-15T08:00", "slotAt": 1800000000000, "state": "skipped", "reason": "no-key"},
+      "expect": {
+        "code": null,
+        "written": true,
+        "rowKey": "a|2027-01-15T08:00|1800000000000",
+        "row": {"id": "a", "slot": "2027-01-15T08:00", "slotAt": 1800000000000, "state": "skipped", "owner": {"host": "page", "incarnation": "INC1", "instance": "p1"}, "at": 1800000005000, "reason": "no-key"},
+        "day": {"date": "2027-01-15", "runs": 3, "tokens": 7}
+      }
+    },
+    {
+      "name": "an unreadable day member is kept as it is",
+      "install": "on",
+      "claims": {"v": 1, "rows": {}, "day": "garbage"},
+      "call": {"id": "a", "slot": "2027-01-15T08:00", "slotAt": 1800000000000, "state": "skipped", "reason": "no-key"},
+      "expect": {
+        "code": null,
+        "written": true,
+        "rowKey": "a|2027-01-15T08:00|1800000000000",
+        "row": {"id": "a", "slot": "2027-01-15T08:00", "slotAt": 1800000000000, "state": "skipped", "owner": {"host": "page", "incarnation": "INC1", "instance": "p1"}, "at": 1800000005000, "reason": "no-key"},
+        "day": "garbage"
+      }
+    },
+    {
+      "name": "state done is refused",
+      "install": "on",
+      "call": {"id": "a", "slot": "2027-01-15T08:00", "slotAt": 1800000000000, "state": "done", "reason": "x"},
+      "expect": {"code": "bad-state", "written": false}
+    },
+    {
+      "name": "state claimed is refused",
+      "install": "on",
+      "call": {"id": "a", "slot": "2027-01-15T08:00", "slotAt": 1800000000000, "state": "claimed", "reason": "x"},
+      "expect": {"code": "bad-state", "written": false}
+    },
+    {
+      "name": "state failed is refused",
+      "install": "on",
+      "call": {"id": "a", "slot": "2027-01-15T08:00", "slotAt": 1800000000000, "state": "failed", "reason": "x"},
+      "expect": {"code": "bad-state", "written": false}
+    },
+    {
+      "name": "an id holding the key separator is refused",
+      "install": "on",
+      "call": {"id": "a|b", "slot": "2027-01-15T08:00", "slotAt": 1800000000000, "state": "skipped", "reason": "x"},
+      "expect": {"code": "bad-state", "written": false}
+    },
+    {
+      "name": "a slot key that is not a slot key is refused",
+      "install": "on",
+      "call": {"id": "a", "slot": "nope", "slotAt": 1800000000000, "state": "skipped", "reason": "x"},
+      "expect": {"code": "bad-state", "written": false}
+    },
+    {
+      "name": "claims text that is not JSON: refused and kept",
+      "install": "on",
+      "claims": {"raw": "{not json"},
+      "call": {"id": "a", "slot": "2027-01-15T08:00", "slotAt": 1800000000000, "state": "skipped", "reason": "x"},
+      "expect": {"code": "claims-unreadable", "written": false}
+    },
+    {
+      "name": "a newer claims file: refused and kept",
+      "install": "on",
+      "claims": {"v": 2, "rows": {}},
+      "call": {"id": "a", "slot": "2027-01-15T08:00", "slotAt": 1800000000000, "state": "skipped", "reason": "x"},
+      "expect": {"code": "claims-unreadable", "written": false}
+    },
+    {
+      "name": "a claims member that is not an object: refused and kept",
+      "install": "on",
+      "claims": {"raw": "{\"v\":1,\"installId\":\"@INSTALL@\",\"claims\":5}"},
+      "call": {"id": "a", "slot": "2027-01-15T08:00", "slotAt": 1800000000000, "state": "skipped", "reason": "x"},
+      "expect": {"code": "claims-unreadable", "written": false}
+    },
+    {
+      "name": "the write fails: io, nothing changes",
+      "install": "on",
+      "faultWrite": true,
+      "call": {"id": "a", "slot": "2027-01-15T08:00", "slotAt": 1800000000000, "state": "skipped", "reason": "x"},
+      "expect": {"code": "io", "written": false}
+    }
+  ]
+}

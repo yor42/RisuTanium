@@ -16,7 +16,8 @@ import kotlin.concurrent.withLock
 //
 // Every operation takes the one process-wide store lock for its whole length and writes at most once, by
 // atomic rename. Nothing is cached: each operation reads its file afresh. An absent file is created only
-// by a granted claim. An unreadable, newer or mismatched file is never overwritten here.
+// by a granted claim or a recorded outcome. An unreadable, newer or mismatched file is never overwritten
+// here. claimState and snapshot only read.
 //
 // Liveness (B3): an android-job claim joins the live set inside the claim's lock hold, only after its
 // write fully succeeded, and leaves it inside settle's hold, so a sweep never sees a granted row as
@@ -135,12 +136,44 @@ sealed class ClaimResult {
   class Refused(val code: String) : ClaimResult()
 }
 
-// The answer of noteAttempt and settle: ok, or a fixed refusal code (or io).
-class GateResult(val ok: Boolean, val code: String?) {
+// The answer of noteAttempt, settle and recordOutcome: ok, or a fixed refusal code (or io). `cause` is
+// set only on a `cancelled` refusal and names the cause of the row's cancel mark.
+class GateResult(val ok: Boolean, val code: String?, val cause: String? = null) {
   companion object {
     val OK = GateResult(true, null)
     fun refused(code: String): GateResult = GateResult(false, code)
+    fun cancelled(cause: String): GateResult = GateResult(false, SCHED_CODE_CANCELLED, cause)
   }
+}
+
+// What claimState reads for one owner: whether the owner holds the claim now (the row is claimed and
+// owned), the row's state when the owner matches, and the cause of its cancel mark. Advisory only.
+sealed class ClaimStateRead {
+  class Ok(val owned: Boolean, val state: String?, val cancel: String?) : ClaimStateRead()
+  class Refused(val code: String) : ClaimStateRead()
+}
+
+// One item a snapshot is asked about: an entry id and the arm hash the page believes in.
+class SnapshotItem(val id: String, val armHash: String?)
+
+// The newest row of an id as a run entry the page can read (the page's `attempts` is the row's attempt).
+class SnapshotEntry(
+  val slot: String,
+  val slotAt: Long,
+  val state: String,
+  val reason: String?,
+  val at: Long,
+  val owner: SchedOwner?,
+  val attempts: Long?
+)
+
+// `armAt` is set only when the due copy holds the id with exactly the asked hash. `entry` is null when no
+// row of the id exists; `opaque` is true when a row (or the claims file) cannot be read as a run entry.
+class SnapshotView(val id: String, val armAt: Long?, val entry: SnapshotEntry?, val opaque: Boolean)
+
+sealed class SnapshotRead {
+  class Ok(val switchOn: Boolean, val caps: SchedCaps, val views: List<SnapshotView>) : SnapshotRead()
+  class Refused(val code: String) : SnapshotRead()
 }
 
 enum class RecordVerdict { SUCCESS, OTHER, UNKNOWN }
@@ -291,9 +324,10 @@ class SchedClaims(
   // Grants the occurrence (id, slotKey, slotAt) to `owner`. Checks in order: install, claims readable,
   // due readable, switch, entry present with equal rev and arm hash and the slot listed (unarmed), the
   // slot not before the arm, not in the future, no row of the id at or above slotAt (resolved), within
-  // the grace (inclusive), day readable, runs and tokens under the caps. The grant is on disk before
-  // this returns; an android-job grant is live from that point on.
-  fun claim(owner: SchedOwner, id: String, slotKey: String, slotAt: Long, rev: String, armHash: String, now: Long): ClaimResult =
+  // the grace (inclusive), day readable, runs and tokens under the caps. A null `rev` skips the rev
+  // comparison; the arm hash still has to match. The grant is on disk before this returns; an android-job
+  // grant is live from that point on.
+  fun claim(owner: SchedOwner, id: String, slotKey: String, slotAt: Long, rev: String?, armHash: String, now: Long): ClaimResult =
     lock.withLock {
       val ready = when (val loaded = load(true)) {
         is Load.Fail -> return ClaimResult.Refused(loaded.code)
@@ -310,7 +344,7 @@ class SchedClaims(
       }
       if (!dueRead.switchOn) return ClaimResult.Refused(SCHED_CODE_SWITCH_OFF)
       val entry = dueRead.entries[id] ?: return ClaimResult.Refused(SCHED_CODE_UNARMED)
-      if (entry.rev != rev || entry.arm.hash != armHash) return ClaimResult.Refused(SCHED_CODE_UNARMED)
+      if ((rev != null && entry.rev != rev) || entry.arm.hash != armHash) return ClaimResult.Refused(SCHED_CODE_UNARMED)
       if (entry.slots.none { it.key == slotKey && it.at == slotAt }) return ClaimResult.Refused(SCHED_CODE_UNARMED)
       if (slotAt < entry.arm.at) return ClaimResult.Refused(SCHED_CODE_BEFORE_ARM)
       if (slotAt > now) return ClaimResult.Refused(SCHED_CODE_FUTURE)
@@ -358,7 +392,7 @@ class SchedClaims(
       is Load.Ready -> loaded
     }
     val row = ownedRow(ready.rows, claimKey, owner) ?: return GateResult.refused(SCHED_CODE_NOT_OWNED)
-    if (row.members.containsKey("cancel")) return GateResult.refused(SCHED_CODE_CANCELLED)
+    if (row.members.containsKey("cancel")) return GateResult.cancelled(causeOf(row))
     val attempt = row.num("attempt")?.toLongOrNull() ?: return GateResult.refused(SCHED_CODE_STALE)
     if (n == 1L) return if (attempt == 1L) GateResult.OK else GateResult.refused(SCHED_CODE_STALE)
     if (n < 2 || n != attempt + 1) return GateResult.refused(SCHED_CODE_STALE)
@@ -429,6 +463,117 @@ class SchedClaims(
     }
     if (!changed) return MarkResult.OK
     if (store.write(SCHED_CLAIMS_FILE, ready.doc).ok) MarkResult.OK else MarkResult.IO
+  }
+
+  // The cause of the cancel mark on this owner's claimed row, or null for no cause. Null also for a file
+  // that is absent, unreadable, newer or mismatched, a missing row, a row another owner holds and a row
+  // with no mark: a read problem is never a cause, and the gate and the settle decide then. Read afresh
+  // under the store lock, like every claims operation.
+  fun cancelCause(claimKey: String, owner: SchedOwner): String? = lock.withLock {
+    val ready = load(false) as? Load.Ready ?: return null
+    val row = ownedRow(ready.rows, claimKey, owner) ?: return null
+    if (!row.members.containsKey("cancel")) return null
+    causeOf(row)
+  }
+
+  // The page owner of this incarnation for `instance`, or null when `instance` is not the registered page
+  // instance. The host and the incarnation come from here, never from a caller.
+  fun pageOwner(instance: String): SchedOwner? = lock.withLock {
+    if (pageInstance == instance) SchedOwner(SCHED_HOST_PAGE, incarnation, instance) else null
+  }
+
+  // What the row of `claimKey` says to `owner`: owned only while the row is claimed and the owner matches;
+  // the state is shown only for a matching owner; the cancel cause (or `unknown` for a mark without one)
+  // only while owned. A file that cannot be read answers its code, an absent one a not-owned read.
+  fun claimState(claimKey: String, owner: SchedOwner): ClaimStateRead = lock.withLock {
+    val ready = when (val loaded = load(false)) {
+      is Load.Fail -> return ClaimStateRead.Refused(loaded.code)
+      is Load.NoFile -> return ClaimStateRead.Ok(false, null, null)
+      is Load.Ready -> loaded
+    }
+    val row = ready.rows[claimKey] as? JsonObj
+    if (row == null || SchedOwner.read(row["owner"]) != owner) return ClaimStateRead.Ok(false, null, null)
+    val state = row.str("state")
+    val owned = state == SCHED_STATE_CLAIMED
+    ClaimStateRead.Ok(owned, state, if (owned && row.members.containsKey("cancel")) causeOf(row) else null)
+  }
+
+  // Records a skipped or missed occurrence with no claim: one owner-stamped terminal row, the day counters
+  // untouched, written only while the switch is on. Checks in order: state skipped or missed and a valid
+  // id, slot key and instant (bad-state); install and claims readable; due readable; switch on
+  // (switch-off, also for an install that does not exist); no row of the id at or above slotAt (resolved);
+  // the write (io). The row is on disk before this returns.
+  fun recordOutcome(owner: SchedOwner, id: String, slotKey: String, slotAt: Long, state: String, reason: String, now: Long): GateResult =
+    lock.withLock {
+      if (state != SCHED_STATE_SKIPPED && state != SCHED_STATE_MISSED) return GateResult.refused(SCHED_CODE_BAD_STATE)
+      if (!SchedDue.isValidId(id) || !SchedDue.isSlotKey(slotKey) || slotAt < 0 || slotAt > SCHED_MAX_AT) {
+        return GateResult.refused(SCHED_CODE_BAD_STATE)
+      }
+      val ready = when (val loaded = load(true)) {
+        is Load.Fail -> return GateResult.refused(loaded.code)
+        is Load.NoFile -> return GateResult.refused(SCHED_CODE_SWITCH_OFF)
+        is Load.Ready -> loaded
+      }
+      val dueRead = when (val read = due()) {
+        is DueRead.Ready -> read
+        is DueRead.Absent -> return GateResult.refused(SCHED_CODE_SWITCH_OFF)
+        is DueRead.InstallLost -> return GateResult.refused(SCHED_CODE_INSTALL_LOST)
+        is DueRead.Unreadable -> return GateResult.refused(SCHED_CODE_DUE_UNREADABLE)
+        is DueRead.Newer -> return GateResult.refused(SCHED_CODE_DUE_NEWER)
+        is DueRead.Mismatched -> return GateResult.refused(SCHED_CODE_DUE_MISMATCHED)
+      }
+      if (!dueRead.switchOn) return GateResult.refused(SCHED_CODE_SWITCH_OFF)
+      for ((_, value) in ready.rows.members) {
+        val row = value as? JsonObj ?: continue
+        if (row.str("id") != id) continue
+        val at = SchedDue.integerAt(row["slotAt"])
+        if (at == null || at >= slotAt) return GateResult.refused(SCHED_CODE_RESOLVED)
+      }
+      val row = JsonObj()
+      row["id"] = JsonStr(id)
+      row["slot"] = JsonStr(slotKey)
+      row["slotAt"] = JsonNum.of(slotAt)
+      row["state"] = JsonStr(state)
+      row["owner"] = owner.toJson()
+      row["at"] = JsonNum.of(now)
+      row["reason"] = JsonStr(reason)
+      ready.rows[claimKeyOf(id, slotKey, slotAt)] = row
+      if (!store.write(SCHED_CLAIMS_FILE, ready.doc).ok) GateResult.refused(SCHED_CODE_IO) else GateResult.OK
+    }
+
+  // Read-only: the switch, the caps and, for each asked id, the arm (its instant, only when the hash
+  // matches) and the newest row of that id. Nothing is written or created; only the asked ids are read.
+  // An id with a row this build cannot read as a run entry, and every id when the claims file cannot be
+  // read, is `opaque`. A due or install problem is refused with its code.
+  fun snapshot(items: List<SnapshotItem>): SnapshotRead = lock.withLock {
+    val dueRead = when (val read = due()) {
+      is DueRead.Ready -> read
+      is DueRead.Absent -> null
+      is DueRead.InstallLost -> return SnapshotRead.Refused(SCHED_CODE_INSTALL_LOST)
+      is DueRead.Unreadable -> return SnapshotRead.Refused(SCHED_CODE_DUE_UNREADABLE)
+      is DueRead.Newer -> return SnapshotRead.Refused(SCHED_CODE_DUE_NEWER)
+      is DueRead.Mismatched -> return SnapshotRead.Refused(SCHED_CODE_DUE_MISMATCHED)
+    }
+    var rows: JsonObj? = null
+    var unreadable = false
+    when (val loaded = load(false)) {
+      is Load.Fail -> if (loaded.code == SCHED_CODE_CLAIMS_UNREADABLE) unreadable = true else return SnapshotRead.Refused(loaded.code)
+      is Load.NoFile -> Unit
+      is Load.Ready -> rows = loaded.rows
+    }
+    val views = ArrayList<SnapshotView>()
+    for (item in items) {
+      val dueEntry = dueRead?.entries?.get(item.id)
+      val armAt = if (dueEntry != null && item.armHash != null && dueEntry.arm.hash == item.armHash) dueEntry.arm.at else null
+      views.add(
+        when {
+          unreadable -> SnapshotView(item.id, armAt, null, true)
+          rows == null -> SnapshotView(item.id, armAt, null, false)
+          else -> newestView(rows, item.id, armAt)
+        }
+      )
+    }
+    SnapshotRead.Ok(dueRead?.switchOn ?: false, dueRead?.caps ?: SchedCapsReader.of(null), views)
   }
 
   // Two-phase sweep. Phase 1 (lock) snapshots abandoned claimed rows. Phase 2 (no lock) asks the
@@ -544,6 +689,34 @@ class SchedClaims(
   }
 
   private fun attemptOf(row: JsonObj): Long = row.num("attempt")?.toLongOrNull() ?: 0L
+
+  // The cause of a row's cancel mark, `unknown` for a mark without a readable cause.
+  private fun causeOf(row: JsonObj): String = (row["cancel"] as? JsonObj)?.str("cause") ?: "unknown"
+
+  // The row of `id` with the greatest slotAt, as a run entry. A row of the id whose slotAt or fields cannot
+  // be read makes the view opaque; the page never sees such a row's text.
+  private fun newestView(rows: JsonObj, id: String, armAt: Long?): SnapshotView {
+    var newest: JsonObj? = null
+    var newestAt = Long.MIN_VALUE
+    for ((_, value) in rows.members) {
+      val row = value as? JsonObj ?: continue
+      if (row.str("id") != id) continue
+      val at = SchedDue.integerAt(row["slotAt"]) ?: return SnapshotView(id, armAt, null, true)
+      if (newest == null || at > newestAt) {
+        newest = row
+        newestAt = at
+      }
+    }
+    val row = newest ?: return SnapshotView(id, armAt, null, false)
+    val slot = row.str("slot")
+    val state = row.str("state")
+    val at = row.num("at")?.toLongOrNull()
+    if (slot == null || state == null || at == null || (state != SCHED_STATE_CLAIMED && state !in SCHED_TERMINAL_STATES)) {
+      return SnapshotView(id, armAt, null, true)
+    }
+    val entry = SnapshotEntry(slot, newestAt, state, row.str("reason"), at, SchedOwner.read(row["owner"]), row.num("attempt")?.toLongOrNull())
+    return SnapshotView(id, armAt, entry, false)
+  }
 
   private fun candidatesOf(rows: JsonObj): List<SweepCandidate> {
     val out = ArrayList<SweepCandidate>()

@@ -1912,4 +1912,142 @@ mod tests {
         assert!(owner.notice.is_none());
         fs::remove_dir_all(&base).unwrap();
     }
+
+    // The Kotlin outbox fixtures and reader vectors live with the app's JVM tests. The producer below is
+    // the format authority for the fixtures, the committed copy of the frozen v1 record must stay byte
+    // equal to the frozen fixture, and the reader vectors' rust column is what `list` answers.
+    fn sched_resources() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("gen").join("android").join("app").join("src").join("test").join("resources").join("sched")
+    }
+
+    const OUTBOX_ESCAPES_BLOB: &str = "{\"k\":\"a\\\\b/\u{2028}\u{1}\t\n\r\u{8}\u{c}\u{1f} \u{d55c}\u{ae00} \u{1f642}\"}";
+    const OUTBOX_PLAIN_BLOB: &str = "{\"v\":1,\"kind\":\"sched\"}";
+    const OUTBOX_DONE_BODY: &str = "data: {\"t\":\"\u{d55c}\"}\n\ndata: [DONE]\n\n";
+
+    fn outbox_end(outcome: ReplyOutcome, status: Option<u16>, body_bytes: Option<u64>, error: Option<&str>, visibility: Visibility) -> ReplyEnd {
+        ReplyEnd { outcome, status, body_bytes, detail: None, error: error.map(str::to_string), visibility, announced: false }
+    }
+
+    /// The four Kotlin writer cases as the real producer writes them: (case, key).
+    fn produce_outbox_cases(base: &Path) -> Vec<(&'static str, String)> {
+        let store = plain_store();
+        let mut cases = Vec::new();
+
+        let key = key_n(1);
+        let mut record = store.open_record(base, &key, 1, OUTBOX_ESCAPES_BLOB).unwrap();
+        record.write_body(OUTBOX_DONE_BODY.as_bytes()).unwrap();
+        record
+            .write_end(&outbox_end(ReplyOutcome::Done, Some(200), Some(OUTBOX_DONE_BODY.len() as u64), None, Visibility::Hidden))
+            .unwrap();
+        drop(record);
+        cases.push(("done", key));
+
+        // The V7 shape: failed, no status, no detail.
+        let key = key_n(2);
+        let mut record = store.open_record(base, &key, 1, OUTBOX_PLAIN_BLOB).unwrap();
+        record.write_end(&outbox_end(ReplyOutcome::Failed, None, None, Some("io"), Visibility::Visible)).unwrap();
+        drop(record);
+        cases.push(("failed-v7", key));
+
+        let key = key_n(3);
+        let mut record = store.open_record(base, &key, 1, OUTBOX_PLAIN_BLOB).unwrap();
+        record.write_end(&outbox_end(ReplyOutcome::Stopped, None, None, Some("aborted"), Visibility::Hidden)).unwrap();
+        drop(record);
+        cases.push(("stopped", key));
+
+        // Opened and never ended: `dead` for a reader with another nonce.
+        let key = key_n(4);
+        drop(store.open_record(base, &key, 1, OUTBOX_PLAIN_BLOB).unwrap());
+        cases.push(("dead", key));
+        cases
+    }
+
+    /// Regenerates the committed Kotlin outbox fixtures with the real writer. Run once on purpose:
+    /// `cargo test --lib write_outbox_v1_fixtures -- --ignored`.
+    #[test]
+    #[ignore]
+    fn write_outbox_v1_fixtures() {
+        let base = scratch("outbox-fixture-producer");
+        let target = sched_resources().join("outbox-v1");
+        for (case, key) in produce_outbox_cases(&base) {
+            let to = target.join(case);
+            fs::create_dir_all(&to).unwrap();
+            let from = record_dir(&base, &key);
+            for name in names_in(&from) {
+                fs::write(to.join(&name), fs::read(from.join(&name)).unwrap()).unwrap();
+            }
+        }
+        let frozen = target.join("frozen-722");
+        fs::create_dir_all(&frozen).unwrap();
+        for name in [TICKET_FILE, BODY_FILE, END_FILE] {
+            fs::write(frozen.join(name), fs::read(fixture_dir().join(name)).unwrap()).unwrap();
+        }
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn outbox_fixtures_match_the_rust_producer() {
+        let base = scratch("outbox-fixture-compare");
+        let committed = sched_resources().join("outbox-v1");
+        for (case, key) in produce_outbox_cases(&base) {
+            let produced = record_dir(&base, &key);
+            let to = committed.join(case);
+            assert_eq!(names_in(&produced), names_in(&to), "{}: the file set differs", case);
+            for name in names_in(&produced) {
+                assert_eq!(fs::read(produced.join(&name)).unwrap(), fs::read(to.join(&name)).unwrap(), "{}/{} differs from the producer", case, name);
+            }
+        }
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn outbox_frozen_copy_is_the_frozen_v1_fixture() {
+        let copy = sched_resources().join("outbox-v1").join("frozen-722");
+        assert_eq!(names_in(&copy), names_in(&fixture_dir()));
+        for name in [TICKET_FILE, BODY_FILE, END_FILE] {
+            assert_eq!(fs::read(copy.join(name)).unwrap(), fs::read(fixture_dir().join(name)).unwrap(), "{} differs", name);
+        }
+    }
+
+    fn vector_bytes(text: &str) -> Vec<u8> {
+        match text.strip_prefix("hex:") {
+            None => text.as_bytes().to_vec(),
+            Some(hex) => (0..hex.len() / 2).map(|i| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).unwrap()).collect(),
+        }
+    }
+
+    #[test]
+    fn outbox_reader_vectors_hold_the_rust_column() {
+        let text = fs::read_to_string(sched_resources().join("outbox-reader-vectors.json")).unwrap();
+        let doc: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let key = doc["key"].as_str().unwrap().to_string();
+        let nonce = doc["nonce"].as_str().unwrap().to_string();
+        let cases = doc["cases"].as_array().unwrap();
+        assert!(cases.len() >= 40, "the vector file lost cases");
+        for case in cases {
+            let name = case["name"].as_str().unwrap();
+            let base = scratch("outbox-reader-vector");
+            let dir = record_dir(&base, &key);
+            fs::create_dir_all(&dir).unwrap();
+            for (file, content) in case["files"].as_object().unwrap() {
+                fs::write(dir.join(file), vector_bytes(content.as_str().unwrap())).unwrap();
+            }
+            let store = ReplyStore::with_parts(FaultOps::new(), nonce.clone(), fixed_clock);
+            let listings = store.list(&base).unwrap();
+            assert!(listings.len() <= 1, "{}", name);
+            let got = match listings.first().map(|listing| listing.state) {
+                None => "nothing",
+                Some(ReplyState::Terminal) => "terminal",
+                Some(ReplyState::Incomplete) => "incomplete",
+                Some(ReplyState::Dead) => "dead",
+                Some(ReplyState::Unreadable) => "unreadable",
+                Some(ReplyState::Live) => "live",
+            };
+            assert_eq!(got, case["rust"].as_str().unwrap(), "{}: the rust column is wrong", name);
+            if got == "unreadable" {
+                assert_eq!(case["kotlin"].as_str().unwrap(), "unreadable", "{}: Rust cannot read it, so Kotlin must not", name);
+            }
+            fs::remove_dir_all(&base).unwrap();
+        }
+    }
 }

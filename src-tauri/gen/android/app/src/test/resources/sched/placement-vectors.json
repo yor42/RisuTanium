@@ -1,0 +1,436 @@
+{
+ "_about": "Key placement vectors: SchedPlacement.place(kind, placementName, url, headers, body, key). result is placed (with outUrl, outHeaders, outBody) or mismatch. P is RISU_SCHED_KEY_PLACEHOLDER_V1; it must occur exactly once across the URL, header names and values and the body, in the place the kind names.",
+ "placeholder": "RISU_SCHED_KEY_PLACEHOLDER_V1",
+ "cases": [
+  {
+   "name": "bearer",
+   "kind": "bearer",
+   "placementName": "Authorization",
+   "url": "https://api.example.invalid/v1/chat",
+   "headers": [
+    [
+     "Authorization",
+     "Bearer RISU_SCHED_KEY_PLACEHOLDER_V1"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ],
+   "body": "{\"m\":1}",
+   "key": "sk-test-123",
+   "result": "placed",
+   "outUrl": "https://api.example.invalid/v1/chat",
+   "outHeaders": [
+    [
+     "Authorization",
+     "Bearer sk-test-123"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ],
+   "outBody": "{\"m\":1}"
+  },
+  {
+   "name": "bearer, header name in another case",
+   "kind": "bearer",
+   "placementName": "Authorization",
+   "url": "https://api.example.invalid/v1/chat",
+   "headers": [
+    [
+     "authorization",
+     "Bearer RISU_SCHED_KEY_PLACEHOLDER_V1"
+    ]
+   ],
+   "body": "{}",
+   "key": "k",
+   "result": "placed",
+   "outUrl": "https://api.example.invalid/v1/chat",
+   "outHeaders": [
+    [
+     "authorization",
+     "Bearer k"
+    ]
+   ],
+   "outBody": "{}"
+  },
+  {
+   "name": "header",
+   "kind": "header",
+   "placementName": "x-api-key",
+   "url": "https://api.example.invalid/v1/chat",
+   "headers": [
+    [
+     "x-api-key",
+     "RISU_SCHED_KEY_PLACEHOLDER_V1"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ],
+   "body": "{}",
+   "key": "abc.DEF_123",
+   "result": "placed",
+   "outUrl": "https://api.example.invalid/v1/chat",
+   "outHeaders": [
+    [
+     "x-api-key",
+     "abc.DEF_123"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ],
+   "outBody": "{}"
+  },
+  {
+   "name": "query, percent-encoded",
+   "kind": "query",
+   "placementName": "key",
+   "url": "https://api.example.invalid/v1/chat?alt=sse&key=RISU_SCHED_KEY_PLACEHOLDER_V1",
+   "headers": [
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ],
+   "body": "{}",
+   "key": "a b&c=d/é+",
+   "result": "placed",
+   "outUrl": "https://api.example.invalid/v1/chat?alt=sse&key=a%20b%26c%3Dd%2F%C3%A9%2B",
+   "outHeaders": [
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ],
+   "outBody": "{}"
+  },
+  {
+   "name": "query, unreserved key unchanged",
+   "kind": "query",
+   "placementName": "key",
+   "url": "https://api.example.invalid/v1/chat?key=RISU_SCHED_KEY_PLACEHOLDER_V1#frag",
+   "headers": [],
+   "body": "{}",
+   "key": "AZaz09-._~",
+   "result": "placed",
+   "outUrl": "https://api.example.invalid/v1/chat?key=AZaz09-._~#frag",
+   "outHeaders": [],
+   "outBody": "{}"
+  },
+  {
+   "name": "placeholder twice (header and body)",
+   "kind": "bearer",
+   "placementName": "Authorization",
+   "url": "https://api.example.invalid/v1/chat",
+   "headers": [
+    [
+     "Authorization",
+     "Bearer RISU_SCHED_KEY_PLACEHOLDER_V1"
+    ]
+   ],
+   "body": "{\"k\":\"RISU_SCHED_KEY_PLACEHOLDER_V1\"}",
+   "key": "k",
+   "result": "mismatch"
+  },
+  {
+   "name": "placeholder twice (two headers)",
+   "kind": "header",
+   "placementName": "x-api-key",
+   "url": "https://api.example.invalid/v1/chat",
+   "headers": [
+    [
+     "x-api-key",
+     "RISU_SCHED_KEY_PLACEHOLDER_V1"
+    ],
+    [
+     "x-other",
+     "RISU_SCHED_KEY_PLACEHOLDER_V1"
+    ]
+   ],
+   "body": "{}",
+   "key": "k",
+   "result": "mismatch"
+  },
+  {
+   "name": "placeholder twice in one value",
+   "kind": "header",
+   "placementName": "x-api-key",
+   "url": "https://api.example.invalid/v1/chat",
+   "headers": [
+    [
+     "x-api-key",
+     "RISU_SCHED_KEY_PLACEHOLDER_V1RISU_SCHED_KEY_PLACEHOLDER_V1"
+    ]
+   ],
+   "body": "{}",
+   "key": "k",
+   "result": "mismatch"
+  },
+  {
+   "name": "no placeholder",
+   "kind": "bearer",
+   "placementName": "Authorization",
+   "url": "https://api.example.invalid/v1/chat",
+   "headers": [
+    [
+     "Authorization",
+     "Bearer none"
+    ]
+   ],
+   "body": "{}",
+   "key": "k",
+   "result": "mismatch"
+  },
+  {
+   "name": "placeholder only in the body",
+   "kind": "bearer",
+   "placementName": "Authorization",
+   "url": "https://api.example.invalid/v1/chat",
+   "headers": [
+    [
+     "Authorization",
+     "Bearer none"
+    ]
+   ],
+   "body": "{\"k\":\"RISU_SCHED_KEY_PLACEHOLDER_V1\"}",
+   "key": "k",
+   "result": "mismatch"
+  },
+  {
+   "name": "bearer without the prefix",
+   "kind": "bearer",
+   "placementName": "Authorization",
+   "url": "https://api.example.invalid/v1/chat",
+   "headers": [
+    [
+     "Authorization",
+     "RISU_SCHED_KEY_PLACEHOLDER_V1"
+    ]
+   ],
+   "body": "{}",
+   "key": "k",
+   "result": "mismatch"
+  },
+  {
+   "name": "header kind with a Bearer prefix",
+   "kind": "header",
+   "placementName": "x-api-key",
+   "url": "https://api.example.invalid/v1/chat",
+   "headers": [
+    [
+     "x-api-key",
+     "Bearer RISU_SCHED_KEY_PLACEHOLDER_V1"
+    ]
+   ],
+   "body": "{}",
+   "key": "k",
+   "result": "mismatch"
+  },
+  {
+   "name": "placeholder in a header name",
+   "kind": "header",
+   "placementName": "x-api-key",
+   "url": "https://api.example.invalid/v1/chat",
+   "headers": [
+    [
+     "RISU_SCHED_KEY_PLACEHOLDER_V1",
+     "v"
+    ]
+   ],
+   "body": "{}",
+   "key": "k",
+   "result": "mismatch"
+  },
+  {
+   "name": "placeholder in the wrong header",
+   "kind": "bearer",
+   "placementName": "Authorization",
+   "url": "https://api.example.invalid/v1/chat",
+   "headers": [
+    [
+     "x-other",
+     "Bearer RISU_SCHED_KEY_PLACEHOLDER_V1"
+    ]
+   ],
+   "body": "{}",
+   "key": "k",
+   "result": "mismatch"
+  },
+  {
+   "name": "query kind, placeholder in the path",
+   "kind": "query",
+   "placementName": "key",
+   "url": "https://api.example.invalid/RISU_SCHED_KEY_PLACEHOLDER_V1?key=1",
+   "headers": [],
+   "body": "{}",
+   "key": "k",
+   "result": "mismatch"
+  },
+  {
+   "name": "query kind, placeholder under another parameter",
+   "kind": "query",
+   "placementName": "key",
+   "url": "https://api.example.invalid/v1/chat?other=RISU_SCHED_KEY_PLACEHOLDER_V1",
+   "headers": [],
+   "body": "{}",
+   "key": "k",
+   "result": "mismatch"
+  },
+  {
+   "name": "query kind, no query",
+   "kind": "query",
+   "placementName": "key",
+   "url": "https://api.example.invalid/v1/chat",
+   "headers": [],
+   "body": "{}",
+   "key": "k",
+   "result": "mismatch"
+  },
+  {
+   "name": "query kind, placeholder as a parameter name",
+   "kind": "query",
+   "placementName": "key",
+   "url": "https://api.example.invalid/v1/chat?RISU_SCHED_KEY_PLACEHOLDER_V1=1&key=2",
+   "headers": [],
+   "body": "{}",
+   "key": "k",
+   "result": "mismatch"
+  },
+  {
+   "name": "unknown kind",
+   "kind": "cookie",
+   "placementName": "sid",
+   "url": "https://api.example.invalid/v1/chat",
+   "headers": [
+    [
+     "Cookie",
+     "sid=RISU_SCHED_KEY_PLACEHOLDER_V1"
+    ]
+   ],
+   "body": "{}",
+   "key": "k",
+   "result": "mismatch"
+  },
+  {
+   "name": "control character or empty key: CR",
+   "kind": "bearer",
+   "placementName": "Authorization",
+   "url": "https://api.example.invalid/v1/chat",
+   "headers": [
+    [
+     "Authorization",
+     "Bearer RISU_SCHED_KEY_PLACEHOLDER_V1"
+    ]
+   ],
+   "body": "{}",
+   "key": "a\rb",
+   "result": "mismatch"
+  },
+  {
+   "name": "control character or empty key: LF",
+   "kind": "bearer",
+   "placementName": "Authorization",
+   "url": "https://api.example.invalid/v1/chat",
+   "headers": [
+    [
+     "Authorization",
+     "Bearer RISU_SCHED_KEY_PLACEHOLDER_V1"
+    ]
+   ],
+   "body": "{}",
+   "key": "a\nb",
+   "result": "mismatch"
+  },
+  {
+   "name": "control character or empty key: CRLF header injection",
+   "kind": "bearer",
+   "placementName": "Authorization",
+   "url": "https://api.example.invalid/v1/chat",
+   "headers": [
+    [
+     "Authorization",
+     "Bearer RISU_SCHED_KEY_PLACEHOLDER_V1"
+    ]
+   ],
+   "body": "{}",
+   "key": "a\r\nX-Evil: 1",
+   "result": "mismatch"
+  },
+  {
+   "name": "control character or empty key: NUL",
+   "kind": "bearer",
+   "placementName": "Authorization",
+   "url": "https://api.example.invalid/v1/chat",
+   "headers": [
+    [
+     "Authorization",
+     "Bearer RISU_SCHED_KEY_PLACEHOLDER_V1"
+    ]
+   ],
+   "body": "{}",
+   "key": "a\u0000b",
+   "result": "mismatch"
+  },
+  {
+   "name": "control character or empty key: DEL",
+   "kind": "bearer",
+   "placementName": "Authorization",
+   "url": "https://api.example.invalid/v1/chat",
+   "headers": [
+    [
+     "Authorization",
+     "Bearer RISU_SCHED_KEY_PLACEHOLDER_V1"
+    ]
+   ],
+   "body": "{}",
+   "key": "ab",
+   "result": "mismatch"
+  },
+  {
+   "name": "control character or empty key: TAB",
+   "kind": "bearer",
+   "placementName": "Authorization",
+   "url": "https://api.example.invalid/v1/chat",
+   "headers": [
+    [
+     "Authorization",
+     "Bearer RISU_SCHED_KEY_PLACEHOLDER_V1"
+    ]
+   ],
+   "body": "{}",
+   "key": "a\tb",
+   "result": "mismatch"
+  },
+  {
+   "name": "control character or empty key: empty",
+   "kind": "bearer",
+   "placementName": "Authorization",
+   "url": "https://api.example.invalid/v1/chat",
+   "headers": [
+    [
+     "Authorization",
+     "Bearer RISU_SCHED_KEY_PLACEHOLDER_V1"
+    ]
+   ],
+   "body": "{}",
+   "key": "",
+   "result": "mismatch"
+  },
+  {
+   "name": "query kind with a control key",
+   "kind": "query",
+   "placementName": "key",
+   "url": "https://api.example.invalid/v1/chat?key=RISU_SCHED_KEY_PLACEHOLDER_V1",
+   "headers": [],
+   "body": "{}",
+   "key": "a\nb",
+   "result": "mismatch"
+  }
+ ]
+}

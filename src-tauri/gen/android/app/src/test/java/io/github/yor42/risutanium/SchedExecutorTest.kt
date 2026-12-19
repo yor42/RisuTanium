@@ -311,6 +311,86 @@ class SchedExecutorTest {
     assertNotEquals("sched-worker", senderThread[0])
   }
 
+  // K-T14: a normal return with the reason `stopped` settles `interrupted (system)` only when onStopJob
+  // set the system flag. The tokens of the outcome are kept.
+  @Test
+  fun aStoppedReplyAfterOnStopJobSettlesInterruptedSystem() {
+    k.kit.arm()
+    k.kit.clock.t = T_S1 + 1000
+    k.sender {
+      k.host.onStop()
+      SendOutcome("failed", SCHED_REASON_STOPPED, 5)
+    }
+    k.runJob()
+    val row = k.kit.row(keyA)
+    assertEquals("failed", row.str("state"))
+    assertEquals(SCHED_REASON_INTERRUPTED_SYSTEM, row.str("reason"))
+    assertEquals(5L, k.kit.claimsTree().obj("day")!!.num("tokens")!!.toLongOrNull())
+  }
+
+  // K-T14, MK-11: a clear sets the abort flag alone, so `stopped` stays `stopped`.
+  @Test
+  fun aStoppedReplyAfterAClearKeepsStopped() {
+    k.kit.arm()
+    k.kit.clock.t = T_S1 + 1000
+    k.sender {
+      k.rearm.afterClear()
+      SendOutcome("failed", SCHED_REASON_STOPPED, 0)
+    }
+    k.runJob()
+    assertEquals(SCHED_REASON_STOPPED, k.kit.row(keyA).str("reason"))
+  }
+
+  // K-T14, MK-54, AS-11b: no other reason is rewritten by onStopJob.
+  @Test
+  fun everyOtherOutcomeIsKeptWhenOnStopJobArrivesAfterIt() {
+    val cases = listOf(
+      SendOutcome("failed", "http 402", 3) to "http 402",
+      SendOutcome("failed", "interrupted (bound)", 0) to "interrupted (bound)",
+      SendOutcome("failed", "key (invalidated)", 0) to "key (invalidated)",
+      SendOutcome("done", "done", 3) to "done"
+    )
+    for ((outcome, reason) in cases) {
+      val kit = RearmKit()
+      try {
+        kit.kit.arm()
+        kit.kit.clock.t = T_S1 + 1000
+        kit.sender {
+          kit.host.onStop()
+          outcome
+        }
+        kit.runJob()
+        assertEquals(reason, kit.kit.row(keyA).str("reason"))
+        assertEquals(outcome.state, kit.kit.row(keyA).str("state"))
+      } finally {
+        kit.close()
+      }
+    }
+  }
+
+  // The sender gets the occurrence the executor just claimed: its slot, the claim time and the caps of the
+  // same read.
+  @Test
+  fun theContextCarriesTheClaimedOccurrenceAndTheCaps() {
+    k.kit.arm(caps = """{"minutes":3,"runsPerDay":7,"replyTokens":300}""")
+    k.kit.clock.t = T_S1 + 1000
+    var seen: RunContext? = null
+    k.sender { ctx ->
+      seen = ctx
+      SendOutcome("done", null, 0)
+    }
+    k.runJob()
+    val ctx = seen!!
+    assertEquals("a", ctx.id)
+    assertEquals(T_K1, ctx.slot)
+    assertEquals(T_S1, ctx.slotAt)
+    assertEquals(T_S1 + 1000, ctx.startedAt)
+    assertEquals(T_S1 + 1000, k.kit.row(keyA).num("at")!!.toLongOrNull())
+    assertEquals(3L, ctx.caps.minutes)
+    assertEquals(7L, ctx.caps.runsPerDay)
+    assertEquals(300L, ctx.caps.replyTokens)
+  }
+
   @Test
   fun aRunSenderIsNeverRegisteredByDefault() {
     assertNull(k.kit.state.runSender)
