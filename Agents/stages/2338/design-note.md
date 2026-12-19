@@ -21,7 +21,7 @@ All seven are already in the ManagerScreen import closure, so `managerParts.test
 - Colours only from the theme tokens (`textcolor`, `textcolor2`, `bgcolor`, `darkbg`, `darkbutton`, `selected`, `borderc`, `darkborderc`, `draculared`), opacity modifiers allowed. No new fonts: the app face carries the type.
 - Every `data-testid`, role, label association, `aria-*`, handler, `{#if}` branch and DOM order of interactive controls stays. Wrappers are added around existing nodes; no control is removed, merged or reordered, except Duplicate/Delete keep their order and only gain spacing.
 - No new `en.ts` keys (so no translator round). Every visible word already exists.
-- Phone-first: Note 9 is 360 CSS px wide; all targets keep `min-h-11`; nothing relies on hover.
+- Phone-first: Note 9 is 360 CSS px wide; every control this change touches keeps or gains `min-h-11` (the sampler "Use global" checks gain it through `className`; the untouched Temperature and Max response tokens checks in ManagerPresetEditor stay as they were); nothing relies on hover.
 - B1c mount points (`manager-assistant-notes`, `manager-assistant-list-anchor`, `manager-assistant-memory`) stay empty and untouched apart from gaining no classes.
 
 ## Direction
@@ -36,12 +36,12 @@ Information encoding, not decoration:
 
 ## Wireframes (360 px)
 
-Assistant list
+Assistant list (the Default badge follows the preset name on the second line, so the row's text order is unchanged)
 ```
 [ New assistant ]                  9/10
 ┌──────────────────────────────────────┐
-│ Name (bold)                (Default) │  selected: border-borderc bg-selected/30
-│ Preset name (textcolor2)             │
+│ Name (bold)                          │  selected: border-borderc bg-selected/30
+│ Preset name (textcolor2)  (Default)  │
 └──────────────────────────────────────┘
 ┌──────────────────────────────────────┐
 │ ...                                  │
@@ -54,8 +54,10 @@ Assistant editor (detail)
 [slot] Name (xl bold)
        Preset name   (Default)
 ──────────────────────────────────────
-Name     [ input                    ]
-Preset   [ select                   ]
+Name                (label above field)
+[ input                             ]
+Preset
+[ select                            ]
   ┌ alert: choose a preset ┐ (when unresolved)
 ──────────────────────────────────────
 Persona
@@ -108,7 +110,7 @@ The final names and the reach list are whatever `managerParts.test.ts` recompute
 
 ## Required tests
 
-1. `src/ts/themePack/managerParts.test.ts` (census: names and reach recomputed from markup) and the settingsParts census (`src/ts/themePack/settingsParts*.test.ts`), green.
+1. `src/ts/themePack/managerParts.test.ts` (census: names and reach recomputed from markup), `src/ts/themePack/areaParts.test.ts` and `src/ts/themePack/packEffects.test.ts` (E7 iterates MANAGER_PARTS), green. The settings census is not touched by the manager closure.
 2. Existing behavior tests unchanged and green: `ManagerAssistants.svelte.test.ts`, `ManagerPresetEditor.svelte.test.ts`, `ManagerPresetPin.svelte.test.ts`, `ManagerScreen.themeSurface.svelte.test.ts`, `ManagerCover.svelte.test.ts`. A test edit is allowed only where it pins a class string, and must be named in the PR.
 3. `src/lang` localeParity (no key added; run as a guard).
 4. `pnpm check`.
@@ -119,3 +121,8 @@ The final names and the reach list are whatever `managerParts.test.ts` recompute
 - Census: a wrapper that holds a control is reach; wrong classification fails the test, which is the intended check.
 - Layout: the identity subtitle repeats the preset name also shown in the select; acceptable (header summarizes, select edits). It uses the list's existing `assistantChoosePresetRow` text when the preset is gone.
 - Tests querying `getByText(presetName)` may hit the subtitle as a second match; fix by scoping in the test only if that happens, and record it.
+
+## Gate outcomes
+
+- Gate 1 round 1 ([EDITORIAL], `%TEMP%\mgrtheme-g1-r1-report.md`): F1 badge stays after the preset name (no text reorder); F2 the editor's preset summary is a pure derived string with the list's fallback text; F3 labels stay above fields; F4 title block `min-w-0 grow`; F5 sampler checks `min-h-11`; F6 structural guard test for the avatar slot added to `ManagerAssistants.svelte.test.ts`, test list corrected; F7 ManagerDuplicateDialog is intentionally out of scope (it renders the shared `modal-*` parts).
+- Gate 2 round 1 ([EDITORIAL], `%TEMP%\mgrtheme-g2-r1-report.md`): E1 this note's stale wording, fixed here. E2 and E3 are leftovers (see the stage handoff).
