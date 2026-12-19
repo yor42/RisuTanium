@@ -243,7 +243,7 @@ describe('deleteConnection', () => {
         const proxy = proxyOf(db)
         expect(db.proxyConnectionId).toBe(proxy.id)
         const removed = deleteConnection(db, proxy.id)!
-        expect(removed.refs).toEqual({ presetIds: ['p1', 'p2'], working: true, modelIds: [] })
+        expect(removed.refs).toEqual({ presetIds: ['p1', 'p2'], working: true, modelIds: [], taskPresetIds: [] })
         expect(removed.index).toBe(storedConnections(migratedDb()).findIndex((c) => c.provider === 'reverse_proxy'))
         expect(storedConnections(db).some((c) => c.id === proxy.id)).toBe(false)
         expect(db.proxyConnectionId).toBe('')
@@ -392,5 +392,42 @@ describe('restoreConnection', () => {
         db.connections = []
         expect(restoreConnection(db, { ...removed, index: 9 })).toBe('restored')
         expect(storedConnections(db)).toHaveLength(1)
+    })
+})
+
+describe('task preset pins', () => {
+    function withTaskPresets(db: Database): void {
+        const proxy = proxyOf(db)
+        ;(db as unknown as { taskPresets: unknown[] }).taskPresets = [
+            { id: 't1', name: 'pinned', connectionId: proxy.id, connectionLabel: 'L' },
+            { id: 't2', name: 'unpinned' },
+            { id: 't3', name: 'global-note', connectionId: 'other-id' },
+        ]
+    }
+
+    it('T2.9: a delete blanks the task-preset pin to an empty string and keeps its label', () => {
+        const db = migratedDb()
+        withTaskPresets(db)
+        const removed = deleteConnection(db, proxyOf(db).id)!
+        const presets = (db as unknown as { taskPresets: Record<string, unknown>[] }).taskPresets
+        expect(removed.refs.taskPresetIds).toEqual(['t1'])
+        expect(presets[0].connectionId).toBe('')
+        expect(presets[0].connectionLabel).toBe('L')
+        expect(Object.hasOwn(presets[1], 'connectionId')).toBe(false)
+        expect(presets[2].connectionId).toBe('other-id')
+    })
+
+    it('T2.9b: a restore re-points only presets still reading an empty pin', () => {
+        const db = migratedDb()
+        withTaskPresets(db)
+        const proxy = proxyOf(db)
+        const removed = deleteConnection(db, proxy.id)!
+        const presets = (db as unknown as { taskPresets: Record<string, unknown>[] }).taskPresets
+        expect(restoreConnection(db, removed)).toBe('restored')
+        expect(presets[0].connectionId).toBe(proxy.id)
+        const again = deleteConnection(db, proxy.id)!
+        presets[0].connectionId = 'user-picked'
+        expect(restoreConnection(db, again)).toBe('restored')
+        expect(presets[0].connectionId).toBe('user-picked')
     })
 })

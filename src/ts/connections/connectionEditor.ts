@@ -28,7 +28,7 @@ export type ConnectionSnapshot = { id: string, name: string, provider: Connectio
 export type RemovedConnection = {
     snapshot: ConnectionSnapshot
     index: number
-    refs: { presetIds: string[], working: boolean, modelIds: string[] }
+    refs: { presetIds: string[], working: boolean, modelIds: string[], taskPresetIds: string[] }
 }
 
 export type AddConnectionInput = { provider: ConnectionProvider, name: string, key: string, url?: string }
@@ -189,7 +189,9 @@ export async function clearKey(db: Database, id: string): Promise<KeyChangeResul
 }
 
 /**
- * Removes a connection and blanks every reference to it (`''` reads as none everywhere). The
+ * Removes a connection and blanks every reference to it (`''` reads as none everywhere, with one exception: a task
+ * preset's `connectionId` of `''` means its pinned connection was removed, and its send refuses). The label and the
+ * proxy fields of a blanked task preset stay, so picking a connection again restores the setup. The
  * returned snapshot is rebuilt field by field, so a key or an unknown field never travels with it.
  * The sync body writes no key.
  */
@@ -204,7 +206,7 @@ export function deleteConnection(db: Database, id: string): RemovedConnection | 
     }
     const conn = conns[index]
     const snapshot = snapshotOf(conn)
-    const refs: RemovedConnection['refs'] = { presetIds: [], working: false, modelIds: [] }
+    const refs: RemovedConnection['refs'] = { presetIds: [], working: false, modelIds: [], taskPresetIds: [] }
     db.connections = conns.filter((item) => item.id !== id)
     if (db.proxyConnectionId === id) {
         db.proxyConnectionId = ''
@@ -225,6 +227,15 @@ export function deleteConnection(db: Database, id: string): RemovedConnection | 
             const modelId = str(model.id)
             if (modelId !== '') {
                 refs.modelIds.push(modelId)
+            }
+        }
+    }
+    for (const preset of Array.isArray(db.taskPresets) ? db.taskPresets : []) {
+        if (isRecord(preset) && preset.connectionId === id) {
+            preset.connectionId = ''
+            const presetId = str(preset.id)
+            if (presetId !== '') {
+                refs.taskPresetIds.push(presetId)
             }
         }
     }
@@ -273,6 +284,11 @@ export function restoreConnection(db: Database, removed: RemovedConnection): Res
     for (const model of Array.isArray(db.customModels) ? db.customModels : []) {
         if (isRecord(model) && refs.modelIds.includes(str(model.id)) && model.connectionId === '') {
             model.connectionId = snapshot.id
+        }
+    }
+    for (const preset of Array.isArray(db.taskPresets) ? db.taskPresets : []) {
+        if (isRecord(preset) && refs.taskPresetIds.includes(str(preset.id)) && preset.connectionId === '') {
+            preset.connectionId = snapshot.id
         }
     }
     needsKey.add(snapshot.id)

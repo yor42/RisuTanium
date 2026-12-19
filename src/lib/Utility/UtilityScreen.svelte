@@ -109,6 +109,8 @@
     let managing = $state(false)
     let historyOpen = $state(landing === 'history')
     let notice = $state('')
+    // The refusal text and preset a refused send's "Fix in manager" button belongs to; the button shows only while that text is the notice.
+    let noticeFix = $state<{ text: string, presetId: string } | null>(null)
     let unsavedWhy = $state<UnsavedNotice | null>(null)
 
     // Back does what the screen's own controls do: each open panel closes like its toggle, then the screen like
@@ -219,6 +221,7 @@
     /** A refusal says why and sends nothing; an unsaved run says why it is not saved. */
     function showResult(result: SendResult) {
         unsavedWhy = result.status === 'sent' && !result.saved ? (result.notice ?? null) : null
+        noticeFix = result.status === 'refused' && result.fixPresetId !== undefined ? { text: result.message, presetId: result.fixPresetId } : null
         if (result.status === 'refused' && result.message !== '') {
             notice = result.message
         }
@@ -237,7 +240,8 @@
         const reason = compaction.compactNowReason
         return reason === 'no-preset' ? language.utility.compactNeedsPreset
             : reason === 'too-few' ? language.utility.slash.compactNothing
-                : language.utility.slash.compactUnavailable
+                : compaction.refusal !== null ? compaction.refusal.text
+                    : language.utility.slash.compactUnavailable
     }
 
     /**
@@ -535,6 +539,13 @@
                 >{language.utility.compactNow}</button>
                 {#if compaction.compactNowReason === 'no-preset'}
                     <span data-testid="utility-compact-reason">{language.utility.compactNeedsPreset}</span>
+                {:else if compaction.refusal !== null}
+                    <span data-testid="utility-compact-reason">{compaction.refusal.text}</span>
+                    <button
+                        class="min-h-11 rounded-md border border-darkborderc bg-transparent px-4 py-2 text-md text-textcolor2 shadow-xs transition-colors duration-200 hover:bg-darkbg risu-focus-ring"
+                        data-testid="utility-compact-manage"
+                        onclick={() => { if (compaction.refusal !== null) openManager({ tab: 'presets', focusPresetId: compaction.refusal.presetId }) }}
+                    >{language.utility.fixInManager}</button>
                 {/if}
             </div>
         {/if}
@@ -617,6 +628,9 @@
             <Button className="min-h-11" styled="outlined" disabled={utilityConversation.turns.length === 0} onclick={saveMarkdown}>{language.utility.saveMarkdown}</Button>
             {#if notice}
                 <span class="text-sm text-textcolor2" role="status">{notice}</span>
+                {#if noticeFix !== null && noticeFix.text === notice}
+                    <Button className="min-h-11" styled="outlined" onclick={() => { if (noticeFix !== null) openManager({ tab: 'presets', focusPresetId: noticeFix.presetId }) }}>{language.utility.fixInManager}</Button>
+                {/if}
             {/if}
         </div>
     </div>

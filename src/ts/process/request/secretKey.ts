@@ -38,13 +38,25 @@ export function slotHasKey(db: ConnectionHolder, field: ConnectionSlot): boolean
 }
 
 /** What a request carries by key: the rotation (when it can rotate) and whether this is a preview. */
-export type KeyLeaseArg = { previewBody?: boolean, keyRotation?: KeyRotation }
+export type KeyLeaseArg = { previewBody?: boolean, keyRotation?: KeyRotation, connectionPin?: unknown }
+
+/** A request that carries a connection pin asked for a global key slot: the pin's gate sets the only key it may send. */
+export class ConnectionPinError extends Error {
+    constructor(field: KeyFieldId) {
+        super(`A request pinned to a connection never reads the global key field ${field}.`)
+        this.name = 'ConnectionPinError'
+    }
+}
 
 /**
  * The credential of one line of `field` for a request. A preview shows the current line as typed.
  * A real request leases a line through the rotation of its attempt and resolves a reference per line.
+ * A pinned request never leases: the entry gate has already set its key.
  */
 export async function leaseRequestKey(arg: KeyLeaseArg, field: KeyFieldId): Promise<string> {
+    if (arg.connectionPin !== undefined) {
+        throw new ConnectionPinError(field)
+    }
     const value = await readKeyField(getDatabase(), field)
     if (arg.previewBody) {
         return pickLine(undefined, field, value)
@@ -105,6 +117,14 @@ export async function sendKeyLine(arg: KeySendArg, field: KeyFieldId): Promise<s
 export async function sendArgKey(arg: KeySendArg & { previewBody?: boolean }): Promise<string> {
     arg.sentKeyField = arg.keyField
     return await resolveRequestKey(arg, arg.key)
+}
+
+/**
+ * The credential a builder sends: the key the entry gate set when the request is pinned (even an empty one, so a keyless
+ * connection never falls back to a global slot), otherwise `unpinned()`.
+ */
+export async function sendPinnedOr(arg: KeySendArg & { previewBody?: boolean }, unpinned: () => Promise<string>): Promise<string> {
+    return arg.connectionPin !== undefined ? await sendArgKey(arg) : await unpinned()
 }
 
 /**

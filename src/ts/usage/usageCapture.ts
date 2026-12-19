@@ -1,5 +1,5 @@
 import { DBState } from '../stores.svelte'
-import { ChatTokenizer, tokenize } from '../tokenizer'
+import { ChatTokenizer, encodeWithTokenizer, tokenize } from '../tokenizer'
 import type { OpenAIChat } from '../process/index.svelte'
 import type { requestDataResponse, StreamResponseChunk } from '../process/request/request'
 import type { ReplyUsageContext } from '../nativeReply/blob'
@@ -31,6 +31,10 @@ export interface UsageCaptureArg {
     formated?: OpenAIChat[]
     usageSink?: (entry: UsageSinkEntry) => void
     usageProgress?: (soFar: TokenUsage) => void
+    /** Set by the entry gate of a pinned request: the fallback estimate counts locally and never calls a global tokenizer. */
+    usageLocalOnly?: boolean
+    /** Set by the entry gate of a pinned `reverse_proxy` request: the request model its ledger label carries. */
+    usageRequestModel?: string
 }
 
 /** One settled attempt as a sink sees it: the ledger's model label plus what the ledger recorded. */
@@ -72,10 +76,10 @@ export function usageModelKey(aiModel: string, db: {
     nanogptRequestModel?: string
     ollamaModel?: string
     ollamaCloudModel?: string
-} | undefined): string {
+} | undefined, requestModel?: string): string {
     switch (aiModel) {
         case 'openrouter': return `openrouter>${db?.openrouterRequestModel ?? ''}`
-        case 'reverse_proxy': return `reverse_proxy>${db?.customProxyRequestModel ?? ''}`
+        case 'reverse_proxy': return `reverse_proxy>${requestModel ?? db?.customProxyRequestModel ?? ''}`
         case 'nanogpt': return `nanogpt>${db?.nanogptRequestModel ?? ''}`
         case 'ollama-hosted': return `ollama>${db?.ollamaModel ?? ''}`
         case 'ollama-cloud': return `ollama>${db?.ollamaCloudModel ?? ''}`
@@ -87,17 +91,29 @@ function textOfMultiline(result: [string, string][]): string {
     return result.map((pair) => pair[1]).join('\n')
 }
 
-async function estimateTokens(inputEstimate: number | undefined, formated: OpenAIChat[] | undefined, text: string): Promise<{ input: number, output: number } | null> {
+/** The size of `text` by the bundled `tik` tokenizer alone: no remote count and no account is reached. */
+async function localTokenCount(text: string): Promise<number> {
+    return (await encodeWithTokenizer(text, 'tik')).length
+}
+
+async function estimateTokens(inputEstimate: number | undefined, formated: OpenAIChat[] | undefined, text: string, localOnly: boolean): Promise<{ input: number, output: number } | null> {
     try {
         let input = inputEstimate
         if (input === undefined) {
-            const tokenizer = new ChatTokenizer(0, 'noName')
             input = 0
-            for (const chat of formated ?? []) {
-                input += await tokenizer.tokenizeChat(chat)
+            if (localOnly) {
+                for (const chat of formated ?? []) {
+                    input += (await localTokenCount(chat.content)) + 4
+                }
+            }
+            else {
+                const tokenizer = new ChatTokenizer(0, 'noName')
+                for (const chat of formated ?? []) {
+                    input += await tokenizer.tokenizeChat(chat)
+                }
             }
         }
-        const output = text ? await tokenize(text) : 0
+        const output = text ? (localOnly ? await localTokenCount(text) : await tokenize(text)) : 0
         return { input, output }
     } catch (error) {
         return null
@@ -109,9 +125,10 @@ function snapshotAttempt(arg: UsageCaptureArg, mode: UsageMode) {
     const db = DBState.db
     return {
         meter: arg.usageMeter,
-        modelKey: usageModelKey(arg.aiModel ?? '', db),
+        modelKey: usageModelKey(arg.aiModel ?? '', db, arg.usageRequestModel),
         purpose: usagePurposeOf(arg, mode),
         inputEstimate: arg.usageInputEstimate,
+        localOnly: arg.usageLocalOnly === true,
         formated: arg.formated,
         sink: arg.usageSink,
     }
@@ -143,7 +160,7 @@ function finishAttempt(attempt: Attempt, how: Settlement, outputText: string): v
         if (how === 'failed' || attempt.meter?.failed()) {
             return
         }
-        void estimateTokens(attempt.inputEstimate, attempt.formated, outputText)
+        void estimateTokens(attempt.inputEstimate, attempt.formated, outputText, attempt.localOnly)
             .then((estimated) => record(attempt, { reported: null, estimated }))
             .catch(() => {})
     } catch (error) {}
@@ -161,6 +178,7 @@ export function settleRecoveredUsage(context: ReplyUsageContext, meter: UsageMet
             modelKey: context.modelKey,
             purpose: 'chat',
             inputEstimate: context.inputEstimate,
+            localOnly: false,
             formated: undefined,
             sink: undefined,
         }, how, outputText)

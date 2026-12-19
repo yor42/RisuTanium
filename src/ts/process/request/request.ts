@@ -25,15 +25,18 @@ import { newToolLoop, type ToolLoopState } from './toolLoop';
 import { requestGoogleCloudVertex } from './google';
 import { wholeCharacterStream } from './wholeCharacterStream';
 import { requestOpenAI, requestOpenAILegacyInstruct, requestOpenAIResponseAPI } from "./openAI/requests";
-import { applyAdditionalParameters, applyParameters, getAdditionalParameters, type ModelModeExtended } from './shared';
+import { applyAdditionalParameters, applyParameters, getAdditionalParameters, type LLMParameter, type ModelModeExtended } from './shared';
 import { buildOllamaOptions } from './providerOptions';
 import { auxSlotModel } from './auxModelSlot';
-import { leaseArgKey, limitedField, readKeyField, sendArgKey, sendKeyLine, slotHasKey, type KeyFieldId } from './secretKey';
+import { ConnectionPinError, leaseArgKey, limitedField, readKeyField, resolveRequestKey, sendArgKey, sendKeyLine, slotHasKey, type KeyFieldId } from './secretKey';
 import { requestTargetIdentity } from './requestTarget';
-import { afterLimit, clearLease, newKeyRotation, splitKeys, type KeyRotation } from './keyRing';
+import { connectionKey } from 'src/ts/connections/keyAccess';
+import { pinnedEntry, type ConnectionPin, type PinRefusalReason } from '../utility/presetConnection';
+import type { ThinkingOverrides } from '../utility/taskPreset';
+import { afterLimit, clearLease, newKeyRotation, pickLine, splitKeys, type KeyRotation } from './keyRing';
 import { SecretRefError } from '../../secretRef';
 import { VaultKeyUnavailableError } from 'src/ts/connections/keyVaultStore.svelte';
-import { beginUsageCapture, settleUsage, settleUsageFailure, type UsageSinkEntry } from '../../usage/usageCapture';
+import { beginUsageCapture, settleUsage, settleUsageFailure, usageModelKey, type UsageSinkEntry } from '../../usage/usageCapture';
 import type { TokenUsage, UsageMeterState, UsagePurpose } from '../../usage/usageTypes';
 import type { NativeReplyGrant } from '../../nativeReply/grant';
 import { raceAbort } from '../abortRace';
@@ -101,6 +104,17 @@ interface requestDataArgument{
     // Set only by the main chat send. Offered to the first attempt of the first fallback model alone, and bound only by an
     // eligible request. Never cloned and never handed to a plugin: the plugin provider builds its own argument.
     nativeReplyGrant?: NativeReplyGrant
+    // Set only by a Utility run, from its preset copy. The pin of the preset's connection: the entry gate resolves it on every
+    // attempt and sends to that connection's URL with its key, or refuses; absent means the global setting. Never cloned and
+    // never handed to a plugin: the plugin provider builds its own argument.
+    connectionPin?: ConnectionPin
+    // Set only by a Utility run. Replace the configured sampler and thinking values for the parameters they name.
+    parameterOverrides?: Partial<Record<LLMParameter, number>>
+    thinkingOverrides?: ThinkingOverrides
+    // Set by the entry gate of a pinned request: its token counts never go to a global tokenizer account.
+    usageLocalOnly?: boolean
+    // Set by the entry gate of a pinned `reverse_proxy` request: the request model its ledger label carries.
+    usageRequestModel?: string
 }
 
 export interface RequestDataArgumentExtended extends requestDataArgument{
@@ -126,6 +140,8 @@ export type requestDataResponse = {
     type: 'success'|'fail'
     result: string
     noRetry?: boolean,
+    // Set by the pin gate when it refused the request before any send: why the preset's connection pin was refused.
+    pinRefusal?: PinRefusalReason
     failByServerError?: boolean
     // The turn is over (its tool budget is spent, or it was stopped): no retry and no fallback model follows.
     endsTurn?: boolean
@@ -665,6 +681,14 @@ export async function requestChatDataMain(arg:requestDataArgument, model:ModelMo
     }
     catch(error){
         settleUsageFailure(arg, model)
+        if(error instanceof ConnectionPinError){
+            return {
+                type: 'fail',
+                result: language.utility.pinRefusedAtSend,
+                noRetry: true,
+                pinRefusal: 'mismatch'
+            }
+        }
         if(error instanceof SecretRefError || error instanceof VaultKeyUnavailableError){
             return {
                 type: 'fail',
@@ -675,6 +699,33 @@ export async function requestChatDataMain(arg:requestDataArgument, model:ModelMo
         throw error
     }
     return settleUsage(arg, model, result)
+}
+
+/**
+ * The entry gate of a pinned request. It resolves the pin against the live database on every attempt and either refuses
+ * (`noRetry`, before any send) or sets exactly the resolved connection on the argument: its URL, its key (never a leased
+ * global line, so no key field) and the request model and format. The unpinned `reverse_proxy` and `xcustom` blocks never
+ * run for this argument. Token counts of the request stay local and its ledger label carries the pinned request model.
+ */
+async function applyConnectionPin(targ:RequestDataArgumentExtended, db:ReturnType<typeof getDatabase>):Promise<requestDataResponse|null>{
+    const entry = pinnedEntry(db, { aiModel: targ.aiModel, connectionPin: targ.connectionPin })
+    if(entry.ok === false){
+        return {
+            type: 'fail',
+            result: language.utility.pinRefusedAtSend,
+            noRetry: true,
+            pinRefusal: entry.reason
+        }
+    }
+    targ.modelInfo.internalID = entry.target.requestModel
+    targ.modelInfo.format = entry.target.format as LLMFormat
+    targ.customURL = entry.target.url
+    targ.key = await resolveRequestKey(targ, pickLine(undefined, entry.field, await connectionKey(entry.conn)))
+    targ.keyField = undefined
+    targ.sentKeyField = undefined
+    targ.usageLocalOnly = true
+    targ.usageRequestModel = entry.target.requestModel
+    return null
 }
 
 async function requestChatDataByFormat(arg:requestDataArgument, model:ModelModeExtended, abortSignal:AbortSignal=null):Promise<requestDataResponse> {
@@ -712,22 +763,28 @@ async function requestChatDataByFormat(arg:requestDataArgument, model:ModelModeE
     targ.toolLoop ??= newToolLoop(abortSignal)
     targ.mode = model
     targ.extractJson = arg.extractJson ?? db.extractJson
-    // One identity per attempt: both routing branches and the usage label read it, so they cannot disagree.
+    if(targ.connectionPin !== undefined){
+        const refused = await applyConnectionPin(targ, db)
+        if(refused !== null){
+            return refused
+        }
+    }
+    // One identity for the unpinned routes: the routing branches below and the schedule arm hash read the same one.
     const target = requestTargetIdentity(targ.aiModel, db)
-    if(targ.aiModel === 'reverse_proxy'){
+    if(targ.connectionPin === undefined && targ.aiModel === 'reverse_proxy'){
         targ.modelInfo.internalID = target.internalID
         targ.modelInfo.format = target.format
         targ.customURL = target.url ?? ''
         await leaseArgKey(targ, 'proxyKey')
     }
-    if(targ.aiModel.startsWith('xcustom:::')){
+    if(targ.connectionPin === undefined && targ.aiModel.startsWith('xcustom:::')){
         // A model with no resolvable connection sends to a relative path, as an empty url did: it never falls back
         // to a provider default host, which would be a destination the user never chose.
         targ.customURL = target.url ?? undefined
         await leaseArgKey(targ, `customModels:${targ.aiModel}`)
     }
 
-    targ.replyUsageModelKey = target.usageKey
+    targ.replyUsageModelKey = usageModelKey(targ.aiModel, db, targ.usageRequestModel)
     const format = targ.modelInfo.format
     // The format is read after the reverse proxy chose its own.
     if(!formatOwnsReply(format, targ.useStreaming)){
