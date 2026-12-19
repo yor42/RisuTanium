@@ -4880,7 +4880,6 @@ export const languageChinese = {
         "cardConfirmLabel": (n: number) => `确认提醒 ${n}`,
         "cardEditLabel": (n: number) => `编辑提醒 ${n}`,
         "cardDismissLabel": (n: number) => `忽略提醒 ${n}`,
-        "cardAndroidNote": "仅在应用打开时通知。",
         "cardFailBusy": "正在确认此提醒。",
         "cardFailReadOnly": "无法更改此对话。",
         "cardFailGone": "此提醒卡片已不存在。",

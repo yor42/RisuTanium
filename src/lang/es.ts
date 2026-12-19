@@ -4886,7 +4886,6 @@ export const languageSpanish = {
         "cardConfirmLabel": (n: number) => `Confirmar recordatorio ${n}`,
         "cardEditLabel": (n: number) => `Editar recordatorio ${n}`,
         "cardDismissLabel": (n: number) => `Descartar recordatorio ${n}`,
-        "cardAndroidNote": "Solo notifica mientras la app está abierta.",
         "cardFailBusy": "Ya se está confirmando este recordatorio.",
         "cardFailReadOnly": "Esta conversación no se puede cambiar.",
         "cardFailGone": "Esta tarjeta de recordatorio ya no existe.",

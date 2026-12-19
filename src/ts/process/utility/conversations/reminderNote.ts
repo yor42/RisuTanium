@@ -11,7 +11,7 @@ import { reminderNoteLines } from './reminderCardView'
  * each request from the stored turn and the reminder list, never stored, never shown and never part of a summary request.
  */
 
-/** The most lines the note of compacted turns adds after the summary. */
+/** The most lines one turn's note holds, and the most the note of compacted turns adds after the summary. */
 export const COMPACTED_NOTE_MAX_LINES = 3
 
 export interface ReminderNoteSources {
@@ -71,7 +71,7 @@ export function reminderNotes(sources: ReminderNoteSources): ReminderNotes {
     const can = canNotify()
     const compacted: string[] = []
     for (const { id, index, cards } of withCards) {
-        const lines = reminderNoteLines(cards, views, now, zone, can)
+        const lines = reminderNoteLines(cards.slice(0, COMPACTED_NOTE_MAX_LINES), views, now, zone, can)
         if (index <= coveredTo) {
             compacted.push(...lines)
         }

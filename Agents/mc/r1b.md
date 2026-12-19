@@ -3,7 +3,7 @@
 ### MC-13720 — R-1b ships engine first with a minimal confirm card, 2026-12-20
 
 - Tag: **orchestrator ruling within the approved plan** (PLAN 3.3, MC-13233, MC-13298). Related: #2192, #2349.
-- **Effect.** The tool, the persisted card, the Confirm/Dismiss/Edit outcome writer and the request-only outcome note land with one plain card component and its copy. Richer card screens are a separate frontend-design session. Android shows the stage line "notifies only while the app is open" on the card (g1-r1 F2a).
+- **Effect.** The tool, the persisted card, the Confirm/Dismiss/Edit outcome writer and the request-only outcome note land with one plain card component and its copy. Richer card screens are a separate frontend-design session. No state, card or note promises a notification where canNotify() is false (I-R12); on Android the card carries no stage line until R-2 makes canNotify() true (Gate 2 F1 chose the plan's bridge-gated option over g1-r1 F2a's stage line).
 
 ### MC-13721 — Card Edit reuses the R-1a reminder editor in a card mode, 2026-12-20
 

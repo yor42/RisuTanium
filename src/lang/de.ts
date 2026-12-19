@@ -4886,7 +4886,6 @@ export const languageGerman = {
         "cardConfirmLabel": (n: number) => `Erinnerung ${n} bestätigen`,
         "cardEditLabel": (n: number) => `Erinnerung ${n} bearbeiten`,
         "cardDismissLabel": (n: number) => `Erinnerung ${n} verwerfen`,
-        "cardAndroidNote": "Benachrichtigt nur, solange die App geöffnet ist.",
         "cardFailBusy": "Diese Erinnerung wird bereits bestätigt.",
         "cardFailReadOnly": "Diese Unterhaltung kann nicht geändert werden.",
         "cardFailGone": "Diese Erinnerungskarte existiert nicht mehr.",

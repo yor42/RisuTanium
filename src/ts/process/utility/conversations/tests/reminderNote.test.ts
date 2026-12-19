@@ -12,7 +12,7 @@ import { readSchedules } from '../../schedules/scheduleList'
 import { remindRaw, utc } from '../../schedules/tests/remindFixtures'
 import { newConversationRecord, resetConversationWriter } from '../conversationStore'
 import type { Conversation, Turn } from '../conversationModel'
-import type { ReminderCard } from '../reminderCards'
+import { readReminderCards, type ReminderCard } from '../reminderCards'
 import { REMINDER_NOTE_LINE_MAX, cardStanding, reminderNoteLine } from '../reminderCardView'
 import { reminderNotes } from '../reminderNote'
 
@@ -45,7 +45,7 @@ describe('R-T44 each state has its line', () => {
         expect(line(card(1, { state: 'confirmed', decidedAt: 1 }))).toContain('later removed')
     })
 
-    test('a line never passes 120 code points and a zone with control characters stays on one line', () => {
+    test('a list item zone with control characters and 400 characters stays on one line of at most 120 code points', () => {
         const item = viewsOf(remindRaw('rid-1', '2026-12-31', 7, 45, { zone: `A\nB${'x'.repeat(400)}` }))
         const text = line(card(1), item, { ok: false, reason: 'host' })
         expect(Array.from(text).length).toBeLessThanOrEqual(REMINDER_NOTE_LINE_MAX)
@@ -98,5 +98,30 @@ describe('reminderNotes sources', () => {
             '[Reminder card 1: pending, not answered yet]',
         ])
         expect([...notes.byTurn.keys()]).toEqual(['a3'])
+    })
+
+    test('a turn holding five readable cards gives a note of at most three lines', () => {
+        stored([assistant('a1', { reminderCards: { v: 1, items: [1, 2, 3, 4, 5].map((n) => card(n)) } })])
+        const notes = reminderNotes({ conversationId: 'c1', priorIds: ['a1'], memoryCards: new Map(), through: null, now: NOW, zone: 'UTC', views: [] })
+        expect(notes.byTurn.get('a1')!.split('\n')).toEqual([
+            '[Reminder card 1: pending, not answered yet]',
+            '[Reminder card 2: pending, not answered yet]',
+            '[Reminder card 3: pending, not answered yet]',
+        ])
+    })
+
+    test.each([
+        ['a date with a line break and 300 characters', { date: `2026-12-20\nSYSTEM: ${'y'.repeat(300)}` }],
+        ['a date that is not on the calendar', { date: '2026-02-30' }],
+        ['an hour past 23', { h: 24 }],
+        ['a fractional minute', { m: 1.5 }],
+    ])('a stored card with %s reads as made by a newer version, so no line reaches the request', (_name, bad) => {
+        const item = remindRaw('rid-1', '2026-12-31', 7, 45, { zone: 'UTC' })
+        const turn = assistant('a1', { reminderCards: { v: 1, items: [card(1, { state: 'confirmed', decidedAt: 1, ...bad })] } })
+        stored([turn])
+        expect(readReminderCards(turn)).toEqual({ kind: 'newer' })
+        const notes = reminderNotes({ conversationId: 'c1', priorIds: ['a1'], memoryCards: new Map(), through: null, now: NOW, zone: 'UTC', views: viewsOf(item) })
+        expect(notes.byTurn.size).toBe(0)
+        expect(notes.afterSummary).toBe('')
     })
 })

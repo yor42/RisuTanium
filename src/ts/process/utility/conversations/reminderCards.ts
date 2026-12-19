@@ -9,7 +9,7 @@ import type { Turn } from './conversationModel'
  * `confirmed` or `dismissed`, through `writeReminderCardOutcome`. Whether a reminder exists is read from the reminder list
  * alone (`effectiveOutcome`), never from the stored state.
  *
- * Read rule: absent reads as no cards; `v: 1` with well-formed items reads as cards; any other version or a malformed member
+ * Read rule: absent reads as no cards; `v: 1` with well-formed items (a real calendar date and a valid wall time included) reads as cards; any other version or a malformed member
  * reads as `newer`, which is shown read-only and never written.
  */
 
@@ -43,6 +43,16 @@ function isObject(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/** A real calendar date written `YYYY-MM-DD`. */
+function isCalendarDate(value: string): boolean {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+    if (match === null) {
+        return false
+    }
+    const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])]
+    const at = new Date(Date.UTC(year, month - 1, day))
+    return at.getUTCFullYear() === year && at.getUTCMonth() === month - 1 && at.getUTCDate() === day
+}
 function readCard(value: unknown): ReminderCard | null {
     if (!isObject(value)) {
         return null
@@ -50,6 +60,7 @@ function readCard(value: unknown): ReminderCard | null {
     const { n, reminderId, text, date, h, m, zone, state, decidedAt } = value
     if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || typeof reminderId !== 'string' || reminderId === ''
         || typeof text !== 'string' || typeof date !== 'string' || typeof h !== 'number' || typeof m !== 'number'
+        || !isCalendarDate(date) || !Number.isInteger(h) || h < 0 || h > 23 || !Number.isInteger(m) || m < 0 || m > 59
         || typeof zone !== 'string' || typeof state !== 'string' || !CARD_STATES.includes(state)
         || (decidedAt !== undefined && (typeof decidedAt !== 'number' || !Number.isFinite(decidedAt)))) {
         return null

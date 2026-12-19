@@ -9,7 +9,6 @@
     } from 'src/ts/process/utility/schedules/remindCardCommands'
     import { cardFailureText, formatRemindDate, formatRemindTime } from 'src/ts/process/utility/schedules/remindCopy'
     import type { RemindDerived } from 'src/ts/process/utility/schedules/remindDue'
-    import { isAndroidTransport } from 'src/ts/storage/tauriByteTransport'
     import { SettingsMenuIndex, settingsOpen } from 'src/ts/stores.svelte'
     import ReminderEditor from './ReminderEditor.svelte'
 
@@ -32,7 +31,6 @@
     // The Settings page of reminders, by its menu index.
     const REMINDERS_SETTINGS_INDEX = 21
 
-    const android = isAndroidTransport()
     let read = $state<ReminderCardsRead>({ kind: 'none' })
     let rows = $state<Row[]>([])
     let version = $state(0)
@@ -165,9 +163,6 @@
                         <button class="min-h-11 text-textcolor underline risu-focus-ring" data-testid="reminder-card-open-settings" onclick={openRemindersSettings}>{language.reminders.cardOpenSettings}</button>
                     {/if}
                 </div>
-                {#if android && (pendingLike(row) || row.standing.outcome === 'confirmed')}
-                    <div class="text-textcolor2" data-testid="reminder-card-android-note">{language.reminders.cardAndroidNote}</div>
-                {/if}
                 {#if failures[row.card.n]}
                     <p class="text-draculared" role="alert" data-testid="reminder-card-error">{failures[row.card.n]}</p>
                 {/if}

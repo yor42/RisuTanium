@@ -4880,7 +4880,6 @@ export const languageVietnamese = {
         "cardConfirmLabel": (n: number) => `Xác nhận lời nhắc ${n}`,
         "cardEditLabel": (n: number) => `Sửa lời nhắc ${n}`,
         "cardDismissLabel": (n: number) => `Bỏ qua lời nhắc ${n}`,
-        "cardAndroidNote": "Chỉ thông báo khi ứng dụng đang mở.",
         "cardFailBusy": "Đang xác nhận lời nhắc này.",
         "cardFailReadOnly": "Không thể thay đổi cuộc trò chuyện này.",
         "cardFailGone": "Thẻ lời nhắc này không còn tồn tại.",

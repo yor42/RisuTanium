@@ -431,7 +431,8 @@ export type ReminderOutcomeRefusal = 'absent' | 'read-only' | 'no-turn' | 'unrea
  * conversation, a turn that is missing, a member this build cannot read (any other version, a malformed card), a missing
  * card and a card that was already answered are refused with nothing assigned. Every other member of the turn, and every
  * unknown member of the cards member and of each card, is written back unchanged. No save is requested: the caller asks for
- * it after the reminder is written.
+ * it after the reminder is written. The chunk guards of the other writers are not re-run: the outcome adds about 30 bytes, which
+ * can move a chunk boundary only at the entry and page ceilings, far beyond any realistic list.
  */
 export function writeReminderCardOutcome(
     conversationId: string,

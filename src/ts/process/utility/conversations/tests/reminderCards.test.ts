@@ -12,7 +12,7 @@ import { utf8Length } from '../../../../storage/store2/codec/normalize'
 import { canonicalJson } from '../../../../storage/store2/format/canonicalJson'
 import { assembled, conversation as codecConversation, dbWith, plain, turn as codecTurn } from '../../../../storage/tests/store2/conversationFixtures'
 import { encodeWith } from '../../../../storage/tests/store2/codecFixtures'
-import { turnBytes, type Conversation, type Placeholder, type Turn } from '../conversationModel'
+import { turnBudget, turnBytes, type Conversation, type Placeholder, type Turn } from '../conversationModel'
 import {
     createConversation, deleteConversation, getSavedConversation, newConversationRecord, resetConversationWriter, setConversationHooks, settleAssistantTurn, storedAssistantTurn,
     writeReminderCardOutcome,
@@ -93,6 +93,22 @@ describe('R-T40 the settle stores pending cards and the bound keeps them', () =>
         expect(stored.content.length).toBeLessThan(40_000)
         expect(turnBytes(stored) + 3 * REMINDER_CARD_RESERVE_BYTES).toBeLessThanOrEqual(limit)
         expect(turnBytes(stored) + 3 * REMINDER_CARD_RESERVE_BYTES).toBeGreaterThan(limit - 16)
+    })
+
+    test('a turn that fits without the reserve but lies within the reserve of the budget is still cut (MR27 first check)', () => {
+        const limit = 16 * 1024
+        const member = reminderCardsMember([card(1), card(2), card(3)])
+        const reserve = 3 * REMINDER_CARD_RESERVE_BYTES
+        const base = turnBytes(turn('a1', 'assistant', '', { reminderCards: member }))
+        const content = 'x'.repeat(turnBudget(limit) - base - 32)
+        const fits = turn('a1', 'assistant', content, { reminderCards: member })
+        expect(turnBytes(fits)).toBeLessThanOrEqual(turnBudget(limit))
+        expect(turnBytes(fits) + reserve).toBeGreaterThan(turnBudget(limit))
+
+        const stored = storedAssistantTurn(fits, limit)
+        expect(stored.truncated).toBe(true)
+        expect(stored.reminderCards).toEqual(member)
+        expect(turnBytes(stored) + reserve).toBeLessThanOrEqual(turnBudget(limit))
     })
 
     test('an outcome write on a turn bounded at the limit never pushes it over (the reserve is enough)', () => {

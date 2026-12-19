@@ -38,6 +38,8 @@ const h = vi.hoisted(() => ({
     entryCalls: [] as number[],
     /** Runs when the remembered-tool-call store is written. */
     onEncode: null as null | (() => void),
+    /** What the page's canNotify() answers, which decides whether propose_reminder is offered. */
+    canNotify: false,
 }))
 
 const shell = vi.hoisted(() => ({
@@ -71,6 +73,10 @@ vi.mock('../../../storage/tauriByteTransport', async (importOriginal) => ({
 }))
 vi.mock('../../../storage/characterSaveMarks', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../storage/characterSaveMarks')>()), markCharacterForSave: () => {} }))
 vi.mock('../../../storage/store/appStore', () => ({ getAppStore: async () => h.store }))
+vi.mock('../schedules/pageCanNotify', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../schedules/pageCanNotify')>()),
+    canNotify: () => h.canNotify ? { ok: true } : { ok: false, reason: 'host' },
+}))
 
 vi.mock('@tauri-apps/plugin-shell', () => ({
     Command: {
@@ -374,6 +380,20 @@ describe('a workspace-free Hybrid or Utility run on an Anthropic model offers an
         expect(f.calls).toEqual([])
         expect(lastTurn().state).toBe('done')
         expect(utility.utilityConversation.steps).toMatchObject([{ name: 'calculate', outcome: 'ran', redacted: '' }])
+    })
+
+    test.each([true, false])('PT-T3c propose_reminder is offered beside the pure tools only when this page can notify (canNotify %s)', async (can) => {
+        install([], [])
+        h.canNotify = can
+        try {
+            h.script.push(reply(text('done')))
+            await sendUtility()
+            const names = (h.fetches[0].body.tools as Array<{ name: string }>).map((tool) => tool.name)
+            expect(names).toEqual(can ? [...OFFERED_NAMES, 'propose_reminder'] : OFFERED_NAMES)
+        }
+        finally {
+            h.canNotify = false
+        }
     })
 
     test('PT-T3b the saved turn keeps the step by name and outcome, with no argument text stored', async () => {

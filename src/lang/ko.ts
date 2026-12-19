@@ -4879,7 +4879,6 @@ export const languageKorean = {
         "cardConfirmLabel": (n: number) => `리마인더 ${n} 확인`,
         "cardEditLabel": (n: number) => `리마인더 ${n} 편집`,
         "cardDismissLabel": (n: number) => `리마인더 ${n} 무시`,
-        "cardAndroidNote": "앱이 열려 있는 동안에만 알립니다.",
         "cardFailBusy": "이미 이 리마인더를 확인하는 중입니다.",
         "cardFailReadOnly": "이 대화는 변경할 수 없습니다.",
         "cardFailGone": "이 리마인더 카드가 더 이상 없습니다.",

@@ -5020,7 +5020,6 @@ export const languageJapanese = {
         cardConfirmLabel: (n: number) => `リマインダー ${n} を確認`,
         cardEditLabel: (n: number) => `リマインダー ${n} を編集`,
         cardDismissLabel: (n: number) => `リマインダー ${n} を却下`,
-        cardAndroidNote: "アプリを開いている間のみ通知されます。",
         cardFailBusy: "このリマインダーはすでに確認中です。",
         cardFailReadOnly: "この会話は変更できません。",
         cardFailGone: "このリマインダーカードは存在しません。",

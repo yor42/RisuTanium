@@ -5027,7 +5027,6 @@ export const languageEnglish = {
         cardConfirmLabel: (n: number) => `Confirm reminder ${n}`,
         cardEditLabel: (n: number) => `Edit reminder ${n}`,
         cardDismissLabel: (n: number) => `Dismiss reminder ${n}`,
-        cardAndroidNote: 'Notifies only while the app is open.',
         cardFailBusy: 'Already confirming this reminder.',
         cardFailReadOnly: "This conversation can't be changed.",
         cardFailGone: 'This reminder card no longer exists.',

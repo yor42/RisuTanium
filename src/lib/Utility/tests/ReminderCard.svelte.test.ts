@@ -2,7 +2,7 @@
 
 /**
  * The reminder card of an assistant turn: what it shows for each effective outcome, which buttons exist only while the card is
- * pending, what Confirm, Dismiss and Edit's Save send to the commands, the message of every refusal, the Android stage line,
+ * pending, what Confirm, Dismiss and Edit's Save send to the commands, the message of every refusal, that a card on a host that cannot notify promises no notification,
  * and that the card text is shown as plain text with bidirectional controls escaped.
  *
  * The stored turn carries the member the real run writes (`reminderCardsMember`).
@@ -24,7 +24,6 @@ const mocks = vi.hoisted(() => ({
     confirm: vi.fn(),
     dismiss: vi.fn(),
     view: vi.fn(),
-    android: vi.fn(() => false),
     alertToast: vi.fn(),
 }))
 vi.mock('src/ts/process/utility/conversations/conversationStore', async (importOriginal) => ({
@@ -49,10 +48,6 @@ vi.mock(import('src/ts/stores.svelte'), async () => {
         alertStore: writable({ type: 'none', msg: '' }),
     } as unknown as typeof import('src/ts/stores.svelte')
 })
-vi.mock('src/ts/storage/tauriByteTransport', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('src/ts/storage/tauriByteTransport')>()),
-    isAndroidTransport: mocks.android,
-}))
 
 import { language } from 'src/lang'
 import { reminderCardsMember } from 'src/ts/process/utility/conversations/reminderCards'
@@ -98,7 +93,6 @@ const buttons = (root: HTMLElement): string[] =>
 
 beforeEach(() => {
     vi.clearAllMocks()
-    mocks.android.mockReturnValue(false)
     mocks.view.mockResolvedValue(view('pending'))
     mocks.confirm.mockResolvedValue({ ok: true, id: 'rid-1', armed: true, duplicate: false, outcomeWritten: true })
     mocks.dismiss.mockReturnValue({ ok: true })
@@ -243,30 +237,17 @@ describe('the other outcomes', () => {
     })
 })
 
-describe('the Android stage line', () => {
-    test('(R) shown on Android for a pending card and a confirmed one, absent on other hosts and for a dismissed card', async () => {
-        mocks.android.mockReturnValue(true)
+describe('a host that cannot notify', () => {
+    test('(R) a pending and a confirmed card on such a host show no text that promises a notification', async () => {
         let root = await open()
-        expect(byId(root, 'reminder-card-android-note')!.textContent).toBe(text.cardAndroidNote)
+        expect(root.textContent).not.toMatch(/notif/i)
         for (const component of mounted.splice(0)) unmount(component)
         document.body.replaceChildren()
 
-        mocks.view.mockResolvedValue(view('confirmed', { kind: 'listed', instant: 1, reason: 'later-update' }))
+        mocks.view.mockResolvedValue(view('confirmed', { kind: 'listed', instant: 1, reason: 'later-update' }, true))
         root = await open()
-        expect(byId(root, 'reminder-card-android-note')).not.toBeNull()
-        for (const component of mounted.splice(0)) unmount(component)
-        document.body.replaceChildren()
-
-        mocks.view.mockResolvedValue(view('dismissed'))
-        root = await open()
-        expect(byId(root, 'reminder-card-android-note')).toBeNull()
-        for (const component of mounted.splice(0)) unmount(component)
-        document.body.replaceChildren()
-
-        mocks.android.mockReturnValue(false)
-        mocks.view.mockResolvedValue(view('pending'))
-        root = await open()
-        expect(byId(root, 'reminder-card-android-note')).toBeNull()
+        expect(byId(root, 'reminder-card-state')!.textContent).toContain('Confirmed · Listed only')
+        expect(root.textContent).not.toMatch(/notif/i)
     })
 })
 
