@@ -8,7 +8,7 @@ export const HYBRID_RECENT_LIMIT = 5
 export const HYBRID_CHIP_LIMIT = 4
 
 /**
- * 'newer': this build cannot run the conversation (a newer build saved it). 'assistant': its Hybrid assistant was deleted or
+ * 'newer': this build cannot run the conversation (a newer build saved it). 'assistant': its assistant was deleted or
  * cannot be read, so it opens read-only. 'workspace': its workspace was deleted, so it opens read-only. null: it resumes
  * normally.
  */
@@ -26,7 +26,7 @@ function noteOf(conversation: Conversation, workspaceIds: ReadonlySet<string>, a
     if (readOnlyReason(conversation) !== null) {
         return 'newer'
     }
-    if (assistantIds !== undefined && conversation.record.mode === 'hybrid') {
+    if (assistantIds !== undefined) {
         // Exact id only: a binding this build cannot read or an id the page's list does not hold is an orphan.
         const binding = readAssistantBinding(conversation.record)
         if (binding.kind === 'unreadable' || (binding.kind === 'bound' && !assistantIds.has(binding.id))) {
@@ -39,7 +39,7 @@ function noteOf(conversation: Conversation, workspaceIds: ReadonlySet<string>, a
 
 /**
  * The newest conversations of `mode` by `updatedAt`, newest first. Placeholders and other modes are skipped; read-only
- * ones stay listed with their note. `assistantIds` are the readable assistants of the page: a Hybrid row bound to another id
+ * ones stay listed with their note. `assistantIds` are the readable assistants of the page: a row bound to another id
  * is marked 'assistant'; without the set no row is. The input list is never mutated.
  */
 export function recentModeRows(saved: readonly SavedConversation[], workspaceIds: ReadonlySet<string>, mode: 'hybrid' | 'utility', assistantIds?: ReadonlySet<string>): HybridRow[] {

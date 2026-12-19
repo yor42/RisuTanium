@@ -1,7 +1,7 @@
 /**
  * Hybrid assistants: stored as data in `DBState.db.utilityAssistants`, never as code.
  *
- * Format v1. The field is an array of open-JSON records `{v: 1, id, presetId, name?, memory?}` and the default is the
+ * Format v1. The field is an array of open-JSON records `{v: 1, id, presetId, name?, memory?, persona?}` and the default is the
  * separate string `DBState.db.defaultUtilityAssistantId`:
  * - `id`: a UUID v4 made once at creation and never reissued. Every lookup is by this exact id; a name, a preset or a
  *   position never stands in for it.
@@ -9,6 +9,8 @@
  *   that no longer exists is repaired by pointing the assistant at another one; the identity does not change.
  * - `name`: optional, read only when it is a string.
  * - `memory`: reserved for the assistant memory; read as false unless it is a boolean.
+ * - `persona`: optional text a Hybrid chat of this assistant sends in place of its preset's persona. Absent reads as an
+ *   empty string; a value that is not a string reads as null (unreadable), is never sent and is never rewritten.
  *
  * Nothing here throws on stored data of any shape, and nothing here writes while reading. A record this version cannot
  * read, a record's unknown keys, a container that is not an array and a default id that is not a known id are kept as
@@ -26,6 +28,7 @@ export interface UtilityAssistantRecord {
     presetId: string
     name?: string
     memory?: boolean
+    persona?: string
     [extra: string]: unknown
 }
 
@@ -41,6 +44,8 @@ export interface AssistantView {
     presetId: string | null
     name: string | null
     memory: boolean
+    /** The assistant's own persona text as stored, `''` when the key is absent, null when the stored value is not a string. */
+    persona: string | null
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -59,7 +64,7 @@ export function readAssistants(stored: unknown): AssistantView[] {
     const seen = new Set<string>()
     return stored.map((raw: unknown, index): AssistantView => {
         const record = isObject(raw) ? raw : null
-        const unreadable: AssistantView = { raw, index, readable: false, id: null, presetId: null, name: null, memory: false }
+        const unreadable: AssistantView = { raw, index, readable: false, id: null, presetId: null, name: null, memory: false, persona: null }
         if (record === null || record.v !== 1 || !nonEmptyString(record.id) || !nonEmptyString(record.presetId) || seen.has(record.id)) {
             return unreadable
         }
@@ -72,6 +77,7 @@ export function readAssistants(stored: unknown): AssistantView[] {
             presetId: record.presetId,
             name: typeof record.name === 'string' ? record.name : null,
             memory: record.memory === true,
+            persona: record.persona === undefined ? '' : typeof record.persona === 'string' ? record.persona : null,
         }
     })
 }
@@ -95,6 +101,18 @@ export function findAssistant(id: string): AssistantView | undefined {
 export function defaultAssistant(): AssistantView | undefined {
     const stored: unknown = DBState.db.defaultUtilityAssistantId
     return typeof stored === 'string' ? findAssistant(stored) : undefined
+}
+
+/**
+ * The name an assistant is shown by: its own, else its preset's, else its position. It lives here, with no conversation
+ * engine behind it, so the Home screens can label a chip without loading the engine.
+ */
+export function assistantLabel(view: AssistantView): string {
+    if (view.name !== null && view.name.trim() !== '') {
+        return view.name
+    }
+    const preset = DBState.db.taskPresets?.find((candidate) => candidate.id === view.presetId)
+    return preset !== undefined && preset.name.trim() !== '' ? preset.name : `#${view.index + 1}`
 }
 
 const deleting = new Set<string>()

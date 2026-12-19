@@ -3,6 +3,7 @@
     import { language } from 'src/lang'
     import { openManager } from 'src/ts/manager/managerOpen'
     import { DBState } from 'src/ts/stores.svelte'
+    import { assistantLabel, liveAssistants } from 'src/ts/process/utility/assistants/assistantModel'
     import MainMenu from '../MainMenu.svelte'
     import { formatWhen } from '../../Utility/formatWhen'
     import { openHomeConversation, openTaskPresetEditor, openUtilityHistory, startUtilityConversation } from '../../Utility/hybridEntry'
@@ -10,7 +11,7 @@
     import HomeGreeting from './HomeGreeting.svelte'
     import HomeRunCard from './HomeRunCard.svelte'
     import { openHomePlayground } from './homeDrawerItems'
-    import { hasReadableConversation, recentModeRows, taskPresetChips, workspaceChips } from './homeHybrid'
+    import { HYBRID_CHIP_LIMIT, hasReadableConversation, recentModeRows, taskPresetChips, workspaceChips } from './homeHybrid'
     import type { HomeBand } from './homeLayout'
 
     interface Props {
@@ -28,10 +29,12 @@
     const workspaces = $derived(DBState.db.utilityWorkspaces ?? [])
     const presets = $derived(DBState.db.taskPresets ?? [])
     const workspaceIds = $derived(new Set(workspaces.map((workspace) => workspace.id)))
-    const rows = $derived(recentModeRows(saved, workspaceIds, 'utility'))
+    const assistantIds = $derived(new Set(liveAssistants().flatMap((assistant) => assistant.id === null ? [] : [assistant.id])))
+    const rows = $derived(recentModeRows(saved, workspaceIds, 'utility', assistantIds))
     const showAll = $derived(hasReadableConversation(saved))
     const workspaceList = $derived(workspaceChips(workspaces))
     const presetList = $derived(taskPresetChips(presets))
+    const assistantList = $derived(liveAssistants().slice(0, HYBRID_CHIP_LIMIT))
 
     // One action runs at a time: a tap while another is still asking or preparing is dropped, as the pill's pending flag does.
     let busy = false
@@ -91,6 +94,8 @@
                             <time data-part="home-thread-time" class="text-[length:var(--home-text-sm)] text-[color:var(--home-ink-3)]">{language.utility.history.updated(formatWhen(row.updatedAt))}</time>
                             {#if row.note === 'newer'}
                                 <span class="text-[length:var(--home-text-sm)] text-draculared">{language.utility.history.needsNewer}</span>
+                            {:else if row.note === 'assistant'}
+                                <span class="text-[length:var(--home-text-sm)] text-draculared">{language.utility.history.assistantGone}</span>
                             {:else if row.note === 'workspace'}
                                 <span class="text-[length:var(--home-text-sm)] text-draculared">{language.utility.history.workspaceGone}</span>
                             {/if}
@@ -129,7 +134,23 @@
                 </div>
             </div>
         {/if}
-        {#if workspaceList.length === 0 && presetList.length === 0}
+        {#if assistantList.length > 0}
+            <div class="mb-[var(--home-space-8)]">
+                <p class={groupLabelClass}>{language.homeAssistantsHeading}</p>
+                <div role="group" aria-label={language.homeAssistantsHeading} data-part="home-quick-list" class="flex flex-wrap gap-[var(--home-space-4)]">
+                    {#each assistantList as assistant (assistant.id)}
+                        <button
+                            type="button"
+                            data-part="home-quick-start"
+                            data-testid="home-assistant-chip"
+                            class={chipClass}
+                            onclick={() => { const id = assistant.id; if (id !== null) void run(() => startUtilityConversation({ assistantId: id })) }}
+                        >{assistantLabel(assistant)}</button>
+                    {/each}
+                </div>
+            </div>
+        {/if}
+        {#if workspaceList.length === 0 && presetList.length === 0 && assistantList.length === 0}
             <p class="mb-[var(--home-space-6)] text-[color:var(--home-ink-2)]">{language.homeUtilityStartEmpty}</p>
             <button type="button" data-testid="utility-home-create-preset" class={buttonClass} onclick={() => run(openTaskPresetEditor)}>
                 {language.homeUtilityCreateTaskPreset}

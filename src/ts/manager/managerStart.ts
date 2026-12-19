@@ -8,7 +8,7 @@ import { closeManager } from './managerOpen'
 
 export type ManagerStartMode = 'utility' | 'hybrid'
 
-/** A preset, or an assistant (which is Hybrid's: its own preset is the one the chat uses). */
+/** A preset, or an assistant (its own preset is the one the chat uses). */
 export type ManagerStartTarget = { presetId: string } | { assistantId: string }
 
 export interface ManagerStartState {
@@ -35,7 +35,7 @@ export function managerStartState(mode: ManagerStartMode, target: ManagerStartTa
     return { enabled: true }
 }
 
-// An assistant starts Hybrid only; the Utility start of an assistant stays closed until the mode gate lifts.
+// An assistant starts in either mode; a Hybrid start also needs a persona on the assistant or its preset.
 function assistantStartState(mode: ManagerStartMode, assistantId: string): ManagerStartState {
     const view = findAssistant(assistantId)
     if (view === undefined || !assistantAcceptsWork(assistantId)) {
@@ -48,10 +48,7 @@ function assistantStartState(mode: ManagerStartMode, assistantId: string): Manag
     if (validateTaskPreset(preset).length > 0) {
         return { enabled: false, reason: language.utility.manager.startDamaged }
     }
-    if (mode !== 'hybrid') {
-        return { enabled: false, reason: language.utility.manager.startAssistantHybridOnly }
-    }
-    if (!canStartHybrid(assistantId)) {
+    if (mode === 'hybrid' && !canStartHybrid(assistantId)) {
         return { enabled: false, reason: language.utility.manager.startHybridNeedsPersona }
     }
     return { enabled: true }

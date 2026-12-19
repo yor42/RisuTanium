@@ -54,7 +54,8 @@ import { setPageStorageMode } from '../../../storage/pageStorageMode'
 import { DBState } from '../../../stores.svelte'
 import type { UsageSinkEntry } from '../../../usage/usageCapture'
 import { resetServerChatGrantsForTests } from '../../mcp/serverChatGrants.svelte'
-import { createAssistant, setAssistantMemory, setDefaultAssistant } from '../assistants/assistantStore'
+import { enterQuickChatConversation } from '../../../../lib/Utility/hybridEntry'
+import { createAssistant, setAssistantMemory, setAssistantPersona, setDefaultAssistant } from '../assistants/assistantStore'
 import { type Conversation, type Turn } from '../conversations/conversationModel'
 import {
     appendUserTurn, createConversation, deleteConversation, newConversationRecord, resetConversationWriter, setConversationHooks, settleAssistantTurn,
@@ -154,12 +155,16 @@ afterEach(() => {
     h.revalidateImpl = null
 })
 
-/** Opens a new Hybrid conversation bound to `id` (or unbound), sends `text` and returns the main request's messages. */
-async function askAs(id: string | null, text = QUERY): Promise<{ formated: Chat[], arg: Arg }> {
+/** Opens a new conversation of `mode` bound to `id` (or unbound), sends `text` and returns the main request's messages. */
+async function askAs(id: string | null, text = QUERY, mode: 'hybrid' | 'utility' = 'hybrid'): Promise<{ formated: Chat[], arg: Arg }> {
     await newUtilityConversation(async () => true)
-    utilityConversation.mode = 'hybrid'
-    if (id !== null) {
+    utilityConversation.mode = mode
+    if (id !== null && mode === 'hybrid') {
         expect(setUtilityAssistant(id)).toBe(true)
+    }
+    else if (id !== null) {
+        // As state, so a base that refuses the setter in Utility still reaches the assertions of its rows.
+        utilityConversation.assistantId = id
     }
     h.request.mockClear()
     const result = await sendUtility('p1', text)
@@ -203,6 +208,57 @@ describe('T-B3 (REPRO): a preference stated in a bound chat reaches another chat
     })
 })
 
+describe('T4.18 and T4.19: a Utility chat bound to the assistant', () => {
+    test('T4.18 (REPRO): a bound Utility ask with memory on recalls a Hybrid source chat and a bound Utility source chat of the same assistant', async () => {
+        const id = makeAssistant(true)
+        db().utilityMemory = { v: 1, legacyChats: include }
+        seedChat({ assistantId: id })
+        seedChat({ assistantId: id, mode: 'utility' }, `Also remember ${FACT} is my favourite topic.`)
+
+        const { formated } = await askAs(id, QUERY, 'utility')
+
+        const block = blockOf(formated)
+        expect(block).toBeDefined()
+        expect(block!.content).toContain(SOURCE_USER)
+        expect(block!.content).toContain('Also remember')
+        expect(formated.at(-1)).toEqual({ role: 'user', content: QUERY })
+    })
+
+    test('T4.19 (GUARD): with memory off the request is byte-identical to an unbound Utility send', async () => {
+        const id = makeAssistant(false)
+        db().utilityMemory = { v: 1, legacyChats: include }
+        seedChat({ assistantId: id })
+
+        const bound = await askAs(id, QUERY, 'utility')
+        const unbound = await askAs(null, QUERY, 'utility')
+
+        expect(blockOf(bound.formated)).toBeUndefined()
+        expect(JSON.stringify(bound.formated)).toBe(JSON.stringify(unbound.formated))
+    })
+})
+
+describe('T4.12b (REPRO, recall half): a Quick Chat bound to a default whose persona is on the assistant only', () => {
+    test('the chat binds the default and its send carries the recall block under the memory switch', async () => {
+        const id = makeAssistant(true)
+        delete (db().taskPresets[0] as { persona?: string }).persona
+        expect(setAssistantPersona(id, 'ASSISTANT-VOICE').ok).toBe(true)
+        expect(setDefaultAssistant(id).ok).toBe(true)
+        db().utilityMemory = { v: 1, legacyChats: include }
+        seedChat({ assistantId: id })
+
+        await newUtilityConversation(async () => true)
+        expect(await enterQuickChatConversation()).toBe(true)
+        expect(utilityConversation.mode).toBe('hybrid')
+        expect(utilityConversation.assistantId).toBe(id)
+        h.request.mockClear()
+        expect((await sendUtility('p1', QUERY)).status).toBe('sent')
+
+        const formated = argOf(h.request.mock.calls[0]).formated
+        expect(blockOf(formated)?.content).toContain(FACT)
+        expect(JSON.stringify(formated)).toContain('ASSISTANT-VOICE')
+    })
+})
+
 describe('T-B4 (GUARD): memory never reaches a request it must not (each case has a positive control)', () => {
     async function control(): Promise<string> {
         const id = makeAssistant(true)
@@ -214,7 +270,9 @@ describe('T-B4 (GUARD): memory never reaches a request it must not (each case ha
 
     test.each([
         ['a chat bound to another assistant', (_id: string) => ({ assistantId: 'another-assistant' })],
-        ['a Utility-mode chat', (id: string) => ({ assistantId: id, mode: 'utility' })],
+        ['an unbound Utility-mode chat', (_id: string) => ({ assistantId: undefined, mode: 'utility' })],
+        ['a Utility-mode chat with an unreadable binding', (_id: string) => ({ assistantId: 5, mode: 'utility' })],
+        ['a Utility-mode chat of a workspace', (id: string) => ({ assistantId: id, mode: 'utility', workspaceId: 'w1' })],
         ['a workspace chat', (id: string) => ({ assistantId: id, workspaceId: 'w1' })],
         ['an unbound chat', (_id: string) => ({ assistantId: undefined })],
         ['an unreadable binding', (_id: string) => ({ assistantId: 5 })],
@@ -272,11 +330,13 @@ describe('T-B4 (GUARD): memory never reaches a request it must not (each case ha
         expect(blockOf(formated)).toBeUndefined()
     })
 
-    test('memoryScopeFor is null without Hybrid, without a binding and in a workspace', async () => {
+    test('memoryScopeFor gives a scope in either mode and is null without a binding and in a workspace', async () => {
         const id = makeAssistant(true)
         const base = { mode: 'hybrid', assistantId: id, workspaceId: null, conversationId: 'c1' }
         expect(memoryScopeFor(base)).toEqual({ assistantId: id, conversationId: 'c1' })
-        expect(memoryScopeFor({ ...base, mode: 'utility' })).toBeNull()
+        expect(memoryScopeFor({ ...base, mode: 'utility' })).toEqual({ assistantId: id, conversationId: 'c1' })
+        expect(memoryScopeFor({ ...base, mode: 'utility', assistantId: null })).toBeNull()
+        expect(memoryScopeFor({ ...base, mode: 'utility', workspaceId: 'w1' })).toBeNull()
         expect(memoryScopeFor({ ...base, assistantId: null })).toBeNull()
         expect(memoryScopeFor({ ...base, workspaceId: 'w1' })).toBeNull()
         expect(memoryScopeFor({ ...base, assistantId: 'unknown' })).toBeNull()

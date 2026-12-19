@@ -112,9 +112,9 @@ describe('leaveOutSheetDef', () => {
 
     test('the Hybrid assistants are one app item, name the assistants in the detail and are labelled in the result line', () => {
         const only = (names: string[], unreadable: number): BinLeaveOutEntry => ({ kind: 'utilityAssistants', count: names.length, unreadable, names })
-        expect(leaveOutSheetDef([only(['A', 'B'], 0)]).consequences).toEqual([language.settingsShellDataLeaveOutAppData('2 Hybrid assistants')])
-        expect(leaveOutSheetDef([only(['A'], 0)]).consequences).toEqual([language.settingsShellDataLeaveOutAppData('1 Hybrid assistant')])
-        expect(leaveOutSheetDef([only(['A', '#2'], 1)]).consequences).toEqual([language.settingsShellDataLeaveOutAppData("2 Hybrid assistants (1 this version can't read)")])
+        expect(leaveOutSheetDef([only(['A', 'B'], 0)]).consequences).toEqual([language.settingsShellDataLeaveOutAppData('2 assistants')])
+        expect(leaveOutSheetDef([only(['A'], 0)]).consequences).toEqual([language.settingsShellDataLeaveOutAppData('1 assistant')])
+        expect(leaveOutSheetDef([only(['A', '#2'], 1)]).consequences).toEqual([language.settingsShellDataLeaveOutAppData("2 assistants (1 this version can't read)")])
         expect((leaveOutSheetDef([only(['A', '#2'], 1)]).detail ?? []).some((line) => line.includes('A, #2'))).toBe(true)
         expect(leftOutKindLabels([only(['A'], 0)])).toEqual([language.settingsShellDataKindAssistants])
     })

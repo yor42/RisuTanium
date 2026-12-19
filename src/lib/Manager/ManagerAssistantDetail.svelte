@@ -6,10 +6,11 @@
     import { managerStartState, startFromManager, type ManagerStartMode } from 'src/ts/manager/managerStart'
     import { assistantLabel } from 'src/ts/process/utility/assistants/assistantLifecycle'
     import { findAssistant } from 'src/ts/process/utility/assistants/assistantModel'
-    import { clearDefaultAssistant, renameAssistant, setAssistantPreset, setDefaultAssistant, type AssistantWrite } from 'src/ts/process/utility/assistants/assistantStore'
+    import { clearDefaultAssistant, renameAssistant, setAssistantPreset, setAssistantPersona, setDefaultAssistant, type AssistantWrite } from 'src/ts/process/utility/assistants/assistantStore'
     import { shownModes } from 'src/ts/storage/homeModes'
     import { DBState } from 'src/ts/stores.svelte'
     import Button from '../UI/GUI/Button.svelte'
+    import TextAreaInput from '../UI/GUI/TextAreaInput.svelte'
     import ManagerStartupResume from './ManagerStartupResume.svelte'
 
     interface Props {
@@ -57,6 +58,12 @@
     function repoint(event: Event & { currentTarget: HTMLSelectElement }): void {
         const presetId = event.currentTarget.value
         if (presetId !== '') report(setAssistantPreset(id, presetId))
+    }
+
+    // Committed on change, like the name; the store keeps a blank text as no persona and refuses an unreadable stored value.
+    function savePersona(event: { currentTarget: HTMLTextAreaElement | HTMLDivElement }): void {
+        const field = event.currentTarget
+        if (field instanceof HTMLTextAreaElement) report(setAssistantPersona(id, field.value))
     }
 
     function toggleDefault(): void {
@@ -112,6 +119,22 @@
                 <option value={preset.id}>{preset.name || language.utility.editor.untitled}</option>
             {/each}
         </select>
+
+        {#if view.persona === null}
+            <p class="text-sm text-textcolor2" data-testid="manager-assistant-persona-unreadable">{language.utility.editor.personaUnreadable}</p>
+        {:else}
+            <label id="{uid}-persona-label" class="text-textcolor2" for="{uid}-persona">{language.utility.editor.persona}</label>
+            <TextAreaInput
+                id="{uid}-persona"
+                labelId="{uid}-persona-label"
+                value={view.persona}
+                height="32"
+                fullwidth
+                highlight={false}
+                onchange={savePersona}
+            />
+            <p class="text-sm text-textcolor2" data-testid="manager-assistant-persona-help">{language.utility.manager.assistantPersonaHelp}</p>
+        {/if}
 
         <div class="mt-2 flex flex-col gap-2" data-testid="manager-assistant-default">
             <button

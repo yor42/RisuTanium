@@ -326,7 +326,7 @@ import { decodeRisuSave } from 'src/ts/storage/risuSave'
 //#region helpers
 
 const MEMORY_PROMPT = 'memory notes'
-const ASSISTANT_MARKER = 'Hybrid assistants'
+const ASSISTANT_MARKER = 'no place for assistants, so this backup'
 const CANARY = 'note-text-canary'
 
 interface PageFields {

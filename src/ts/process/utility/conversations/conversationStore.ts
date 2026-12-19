@@ -226,7 +226,7 @@ export function newConversationRecord(input: { mode?: string, workspaceId: strin
         createdAt: input.at,
         updatedAt: input.at,
     }
-    // The Hybrid assistant binding is written here, once, and only when there is one; no later writer touches the key.
+    // The assistant binding is written here, once, and only when there is one; no later writer touches the key.
     if (typeof input.assistantId === 'string') {
         record.assistantId = input.assistantId
     }

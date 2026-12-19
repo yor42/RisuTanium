@@ -34,7 +34,7 @@ import { resetBackHandlersForTests } from 'src/ts/backHandlers'
 
 const h = vi.hoisted(() => ({
     desktop: true,
-    start: vi.fn(async (_target: { workspaceId?: string, presetId?: string }) => true),
+    start: vi.fn(async (_target: { workspaceId?: string, presetId?: string, assistantId?: string }) => true),
     open: vi.fn(async (_id: string) => true),
     history: vi.fn(),
     editor: vi.fn(async () => true),
@@ -266,6 +266,7 @@ const chip = (root: ParentNode) => root.querySelector('[data-part="home-persona-
 const stubs = (root: ParentNode) => root.querySelectorAll('[data-testid="library-stub"]')
 const byTestId = (root: ParentNode, id: string) => root.querySelector<HTMLElement>(`[data-testid="${id}"]`)
 const partsOf = (root: ParentNode, part: string) => Array.from(root.querySelectorAll<HTMLElement>(`[data-part="${part}"]`))
+const byTestIds = (root: ParentNode, id: string) => Array.from(root.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`))
 const text = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
 const click = (el: HTMLElement) => { el.click(); flushSync() }
 // The Home actions are guarded while one is pending, so a test that taps twice lets the first action settle between taps.
@@ -426,6 +427,30 @@ describe('the Hybrid Home parts', () => {
         expect(text(rows[1])).not.toContain(language.utility.history.assistantGone)
         await tap(rows[0])
         expect(h.open.mock.calls.map(([id]) => id)).toEqual(['orphan'])
+    })
+
+    test('M4 R: assistant chips start the assistant; one with no persona on it or its preset is disabled with the reason', async () => {
+        makeUtilityAvailable()
+        setDb({
+            lastHomeMode: 'hybrid',
+            utilityAssistants: [{ v: 1, id: 'a1', presetId: 'p1', name: 'Ann' }, { v: 1, id: 'a2', presetId: 'p2', name: 'Bob' }, { v: 1, id: 'a3', presetId: 'p2', name: 'Cy', persona: 'Cy speaks.' }],
+            taskPresets: [presetRecord('p1', 'voice'), presetRecord('p2')],
+        })
+        const root = mountShell()
+
+        const chips = byTestIds(root, 'home-assistant-chip')
+        expect(chips.map((el) => el.getAttribute('data-part'))).toEqual(['home-quick-start', 'home-quick-start', 'home-quick-start'])
+        expect(chips.map((el) => (el as HTMLButtonElement).disabled)).toEqual([false, true, false])
+        expect(text(chips[0])).toBe('Ann')
+        expect(text(chips[1])).toBe(`Bob ${language.utility.manager.startHybridNeedsPersona}`)
+        await tap(chips[1])
+        expect(h.start).not.toHaveBeenCalled()
+        await tap(chips[0])
+        expect(h.start).toHaveBeenLastCalledWith({ assistantId: 'a1' })
+        await tap(chips[2])
+        expect(h.start).toHaveBeenLastCalledWith({ assistantId: 'a3' })
+        expect(partsOf(root, 'home-quick-list').map((list) => list.getAttribute('aria-label'))).toContain(language.homeAssistantsHeading)
+        expect(byTestId(root, 'hybrid-home-create-preset')).toBeNull()
     })
 
     // T16, class R.
