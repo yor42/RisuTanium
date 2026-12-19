@@ -113,6 +113,10 @@
         return lines
     }
 
+    function taskPresetLines(users: ConnectionUser[]): string[] {
+        return users.length === 0 ? [] : [language.connectionsTaskPresetsEffect, ...userLines(users)]
+    }
+
     function askDef(current: Ask): PatternWarningDef | null {
         const conn = askConn
         if (!conn) return null
@@ -127,8 +131,8 @@
         }
         const users = connectionUsers(DBState.db, conn)
         const lines = [...effects]
-        if (users.kind === 'presets') lines.push(...userLines(users.presets))
-        else if (users.kind === 'models') lines.push(...userLines(users.models))
+        if (users.kind === 'presets') lines.push(...userLines(users.presets), ...taskPresetLines(users.taskPresets))
+        else if (users.kind === 'models') lines.push(...userLines(users.models), ...taskPresetLines(users.taskPresets))
         else if (users.kind === 'provider') lines.push(fillLang(catalogEntry(conn.provider)?.group === 'services' ? language.connectionsServiceGlobalEffect : language.connectionsGlobalEffect, { provider: providerLabel(conn.provider) }))
         return {
             severity: 'danger',

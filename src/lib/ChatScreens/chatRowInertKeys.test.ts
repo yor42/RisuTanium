@@ -33,6 +33,8 @@ const SAFE_READERS: readonly RegExp[] = [
     /^ts\/studio\/(edit|history)\//,
     // The approval judge route resolver reads connection and model keys when a judge call is made; it never runs in row creation (the render-path import check still guards it).
     /^ts\/process\/mcp\/approvalJudgeRoute\.ts$/,
+    // The task preset connection and sampler editors and their format helpers read the global values as the starting point of a pin or sampler and when a task request is built; none runs in row creation (the render-path import check still guards them), and the same-named keys on a task preset are not the chat row's.
+    /^lib\/Manager\/ManagerPreset(Connection|Samplers)\.svelte$/, /^ts\/process\/utility\/(presetConnection|taskPreset)\.ts$/,
 ]
 // Declarations, defaults, migrations and serialisation; the save-effect file is not exempt.
 const DECLARATION_ONLY: readonly RegExp[] = [/^ts\/storage\/(?!.*dbChangeEffects)/]
