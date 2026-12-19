@@ -55,7 +55,6 @@
     let busy = $state(false)
     let runsWith = $state('')
     let limits = $state('')
-    let maxSchedules = $state(0)
     let count = $derived([...text].length)
 
     // The preset line is what Save will store now, so it is read for a new run, an edit and Turn on again alike.
@@ -74,7 +73,6 @@
             }
             runsWith = language.scheduledRuns.runsWith(prepared.presetName)
             limits = language.scheduledRuns.limitsInForce(prepared.caps.replyTokens, prepared.caps.minutes)
-            maxSchedules = prepared.caps.maxSchedules
         }).catch((caught) => {
             console.error('Scheduled runs: The card could not read the preset:', caught)
         })
@@ -125,7 +123,7 @@
                 ? await createRun({ ...input, conversationId })
                 : await editRun(editing.view, input)
             if (result.ok === false) {
-                error = failureText(result, maxSchedules)
+                error = failureText(result)
                 return
             }
             alertToast(result.armed ? language.scheduledRuns.saved : language.scheduledRuns.savedNotArmed)

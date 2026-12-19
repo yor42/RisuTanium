@@ -10,9 +10,9 @@ import type { WallRepeat } from './scheduleDue'
  * message. Only type imports from the commands: the runner stays unloaded.
  */
 
-type FailureInput = Pick<RunFailure, 'reason' | 'presetText'>
+type FailureInput = Pick<RunFailure, 'reason' | 'presetText' | 'max'>
 
-const FAILURE_TEXT: Readonly<Record<RunFailureReason, (failure: FailureInput, maxSchedules: number) => string>> = {
+const FAILURE_TEXT: Readonly<Record<RunFailureReason, (failure: FailureInput) => string>> = {
     'empty-text': () => language.scheduledRuns.failEmptyText,
     'text-too-long': () => language.scheduledRuns.failTextTooLong,
     'invalid-time': () => language.scheduledRuns.failInvalidTime,
@@ -24,7 +24,7 @@ const FAILURE_TEXT: Readonly<Record<RunFailureReason, (failure: FailureInput, ma
     'assistant': () => language.scheduledRuns.failAssistant,
     'preset-refused': (failure) => failure.presetText !== undefined && failure.presetText !== '' ? failure.presetText : language.scheduledRuns.failPresetRefused,
     'no-model': () => language.scheduledRuns.failNoModel,
-    'max-schedules': (_failure, maxSchedules) => language.scheduledRuns.failMaxSchedules(maxSchedules),
+    'max-schedules': (failure) => failure.max === undefined ? language.scheduledRuns.failGeneric : language.scheduledRuns.failMaxSchedules(failure.max),
     'state-unreadable': () => language.scheduledRuns.failStateUnreadable,
     'sealed': () => language.scheduledRuns.failSealed,
     'unsupported': () => language.scheduledRuns.failUnsupported,
@@ -39,12 +39,12 @@ const FAILURE_TEXT: Readonly<Record<RunFailureReason, (failure: FailureInput, ma
 }
 
 /**
- * The message of a refused command. `maxSchedules` is the limit in force, named by the `max-schedules` message; the other
- * reasons ignore it.
+ * The message of a refused command. A `max-schedules` failure carries the limit in force, which its message names; without
+ * it the message is the generic one, never a limit of 0.
  */
-export function failureText(failure: FailureInput, maxSchedules: number = 0): string {
+export function failureText(failure: FailureInput): string {
     const text = FAILURE_TEXT[failure.reason]
-    return text === undefined ? language.scheduledRuns.failGeneric : text(failure, maxSchedules)
+    return text === undefined ? language.scheduledRuns.failGeneric : text(failure)
 }
 
 /** The message under a limit field the save refused. */
@@ -111,11 +111,6 @@ export function repeatSummary(repeat: WallRepeat): string {
             return language.scheduledRuns.repeatWeeklyOn(new Intl.ListFormat(undefined, { style: 'long', type: 'conjunction' }).format(days))
         }
     }
-}
-
-/** A list of already-translated parts in the locale's list format, such as the meta line of a row. */
-export function joinParts(parts: string[]): string {
-    return new Intl.ListFormat(undefined, { style: 'narrow', type: 'unit' }).format(parts)
 }
 
 /** The next line of a row. */

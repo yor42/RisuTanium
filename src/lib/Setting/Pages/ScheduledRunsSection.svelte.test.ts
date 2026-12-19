@@ -85,7 +85,7 @@ function view(index: number, id: string, paused = false): ScheduleView {
 
 function row(id: string, group: RunGroup, options: {
     repeat?: WallRepeat, h?: number, m?: number, conversationGone?: boolean, title?: string | null, nextAt?: number | null,
-    last?: RunListEntry['last'], inert?: boolean,
+    last?: RunListEntry['last'], inert?: boolean, presetName?: string | null,
 } = {}): RunListEntry {
     const index = Number(id.replace(/\D/g, '')) || 0
     const inert = options.inert === true
@@ -97,7 +97,7 @@ function row(id: string, group: RunGroup, options: {
         },
         title: options.title === undefined ? 'Trip plan' : options.title,
         conversationGone: options.conversationGone === true,
-        presetName: 'Alpha',
+        presetName: options.presetName === undefined ? 'Alpha' : options.presetName,
         group,
         nextAt: options.nextAt ?? null,
         last: options.last ?? null,
@@ -189,6 +189,12 @@ describe('the state of the section', () => {
         expect(byId(root, 'scheduled-runs-group-needs-confirmation')).toBeNull()
     })
 
+    test('T-W2 (E2b) off the app with no run there is no empty line, since it points to a Schedule button the web page lacks', async () => {
+        const root = await render(listing([], { ok: false, reason: 'unsupported' }))
+        expect(byId(root, 'scheduled-runs-off-app')).not.toBeNull()
+        expect(byId(root, 'scheduled-runs-empty')).toBeNull()
+    })
+
     test('T-W2 an unreadable state shows its banner, no switch, read-only Limits, and keeps only Pause and Delete (N3)', async () => {
         const root = await render(listing([row('a1', 'active'), row('p2', 'paused')], unreadable()))
         expect(byId(root, 'scheduled-runs-state-banner')?.textContent).toBe(text.stateUnreadableBanner)
@@ -265,13 +271,22 @@ describe('the rows', () => {
         expect(time.className).toContain('tabular-nums')
         expect(time.textContent).toContain('9:30')
         expect(byId(item, 'scheduled-run-text')?.textContent).toBe('text a1')
-        expect(byId(item, 'scheduled-run-meta')?.textContent).toContain('Trip plan')
-        expect(byId(item, 'scheduled-run-meta')?.textContent).toContain('Alpha')
+        expect(byId(item, 'scheduled-run-meta')?.textContent).toBe('Trip plan')
+        expect(byId(item, 'scheduled-run-preset')?.textContent).toBe(language.scheduledRuns.runsWith('Alpha'))
         const strip = item.querySelector('[data-testid="week-strip"]')!
         expect(strip.getAttribute('aria-hidden')).toBe('true')
         expect([...strip.querySelectorAll('[data-day]')].filter((day) => day.getAttribute('data-filled') === 'true').map((day) => day.getAttribute('data-day'))).toEqual(['1', '3'])
         expect(byId(item, 'scheduled-run-next')?.textContent).toContain('Next:')
         expect(byId(item, 'scheduled-run-last')?.textContent).toContain('Last: done')
+    })
+
+    test('T-W2 (F1) the title and the preset are separate elements, and a run with no preset has no preset element', async () => {
+        const root = await render(listing([row('a1', 'active'), row('a2', 'active', { presetName: null })]))
+        const items = [...root.querySelectorAll('[data-testid="scheduled-run-item"]')]
+        expect(byId(items[0] as HTMLElement, 'scheduled-run-meta')?.textContent).toBe('Trip plan')
+        expect(byId(items[0] as HTMLElement, 'scheduled-run-preset')?.textContent).toBe('Runs with Alpha')
+        expect(byId(items[1] as HTMLElement, 'scheduled-run-meta')?.textContent).toBe('Trip plan')
+        expect(byId(items[1] as HTMLElement, 'scheduled-run-preset')).toBeNull()
     })
 
     test('T-W2 weekdays fill Monday to Friday, daily fills seven, and a once run shows its date and no strip', async () => {
@@ -354,6 +369,18 @@ describe('the actions', () => {
         press(root, text.resume)
         await settle()
         expect(mocks.setRunPaused).toHaveBeenLastCalledWith(paused.view, false)
+    })
+
+    test('T-W2 (E4) a second action reaching the handler while the first is pending calls nothing again', async () => {
+        let release: (value: { ok: true }) => void = () => {}
+        mocks.setRunPaused.mockReturnValue(new Promise((resolve) => { release = resolve }))
+        const root = await render(listing([row('a1', 'active')]))
+        // No flush between the two clicks: the button is not yet disabled, so the second click reaches the handler.
+        press(root, text.pause)
+        press(root, text.pause)
+        expect(mocks.setRunPaused).toHaveBeenCalledTimes(1)
+        release({ ok: true })
+        await settle()
     })
 
     test('T-W2 Turn on again opens the card pre-filled, and its Save calls editRun with the stored fields', async () => {

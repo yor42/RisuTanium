@@ -75,9 +75,11 @@ export type RunFailure = {
     presetText?: string
     /** The limits a `caps-invalid` answer names. */
     fields?: (keyof ScheduleCaps)[]
+    /** The run limit in force, for `max-schedules`. */
+    max?: number
 }
 
-function fail(reason: RunFailureReason, extra: { listReason?: ScheduleRefusal, presetText?: string, fields?: (keyof ScheduleCaps)[] } = {}): RunFailure {
+function fail(reason: RunFailureReason, extra: { listReason?: ScheduleRefusal, presetText?: string, fields?: (keyof ScheduleCaps)[], max?: number } = {}): RunFailure {
     return { ok: false, reason, ...extra }
 }
 
@@ -459,7 +461,7 @@ export async function createRun(input: CreateRunInput, partial?: Partial<RunDeps
         return pre
     }
     if (storedRunCount(views) >= pre.maxSchedules) {
-        return fail('max-schedules')
+        return fail('max-schedules', { max: pre.maxSchedules })
     }
     const id = deps.newId()
     const values: RunEditValues = { text, h: input.h, m: input.m, repeat: input.repeat, presetId }
@@ -489,7 +491,7 @@ export async function createRun(input: CreateRunInput, partial?: Partial<RunDeps
         return fail('list-refused', { listReason: 'container' })
     }
     if (storedRunCount(after) >= pre.maxSchedules) {
-        return fail('max-schedules')
+        return fail('max-schedules', { max: pre.maxSchedules })
     }
     const written = createSchedule(raw)
     if (written.ok === false) {

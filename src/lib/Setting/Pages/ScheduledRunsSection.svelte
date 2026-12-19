@@ -6,7 +6,7 @@
         deleteRun, listRuns, setRunPaused,
         type RunDone, type RunFields, type RunGroup, type RunListEntry, type RunListing,
     } from 'src/ts/process/utility/schedules/runCommands'
-    import { failureText, formatRunDate, formatRunTime, groupTitle, joinParts, lastLine, nextLine, repeatSummary } from 'src/ts/process/utility/schedules/runCopy'
+    import { failureText, formatRunTime, groupTitle, lastLine, nextLine, repeatSummary } from 'src/ts/process/utility/schedules/runCopy'
     import { onRescanRequest } from 'src/ts/process/utility/schedules/remindRuntime'
     import type { WallRepeat } from 'src/ts/process/utility/schedules/scheduleDue'
     import type { ScheduleView } from 'src/ts/process/utility/schedules/scheduleList'
@@ -62,7 +62,6 @@
     // Off the app no arm store exists: the list is read-only and nothing offers a change.
     const offApp = $derived(read !== null && read.ok === false && read.reason === 'unsupported')
     const stateOk = $derived(read !== null && read.ok === true)
-    const maxSchedules = $derived(read !== null && read.ok === true ? read.caps.maxSchedules : 0)
     const readFailure = $derived(read !== null && read.ok === false && read.reason === 'failed' ? failureText({ reason: 'store-refused' }) : '')
     const groups = $derived(GROUP_ORDER.map((group) => ({
         group,
@@ -107,7 +106,7 @@
         try {
             const result = await action()
             if (result.ok === false) {
-                actionError = failureText(result, maxSchedules)
+                actionError = failureText(result)
             }
         } catch (error) {
             console.error('Scheduled runs: An action failed:', error)
@@ -164,7 +163,7 @@
             <ScheduledRunLimits state={read} onsaved={() => { void refresh() }} />
         {/if}
 
-        {#if entries.length === 0 && !listing.listUnreadable}
+        {#if entries.length === 0 && !listing.listUnreadable && !offApp}
             <p class="mb-4 text-textcolor2" data-testid="scheduled-runs-empty">{language.scheduledRuns.empty}</p>
         {/if}
 
@@ -184,7 +183,10 @@
                                     {/if}
                                 </div>
                                 <p class="whitespace-pre-wrap break-words text-textcolor" data-testid="scheduled-run-text">{fields.text}</p>
-                                <p class="text-sm text-textcolor2 break-words" data-testid="scheduled-run-meta">{joinParts(entry.presetName === null ? [titleOf(entry)] : [titleOf(entry), entry.presetName])}</p>
+                                <p class="text-sm text-textcolor2 break-words" data-testid="scheduled-run-meta">{titleOf(entry)}</p>
+                                {#if entry.presetName !== null}
+                                    <p class="text-sm text-textcolor2 break-words" data-testid="scheduled-run-preset">{language.scheduledRuns.runsWith(entry.presetName)}</p>
+                                {/if}
                                 <div class="my-1 flex items-center gap-2" data-testid="scheduled-run-repeat">
                                     {#if days === null}
                                         <span class="text-sm text-textcolor2">{repeatSummary(fields.repeat)}</span>

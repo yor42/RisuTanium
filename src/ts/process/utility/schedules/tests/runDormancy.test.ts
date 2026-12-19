@@ -16,6 +16,7 @@ const GUARDED = [
     'src/lib/Utility/UtilityScreen.svelte',
     'src/lib/Setting/Pages/ScheduledRunsSection.svelte',
     'src/lib/Setting/Pages/ScheduledRunLimits.svelte',
+    'src/lib/Setting/Pages/RemindersSettings.svelte',
 ]
 const RUNNER = /(^|\/)scheduledRun(Boot)?$/
 

@@ -111,10 +111,10 @@ function need(root: HTMLElement): HTMLButtonElement {
 const turn = (id: string, role: 'user' | 'assistant', content: string): Turn =>
     ({ id, role, content, at: 1000, ...(role === 'assistant' ? { state: 'done' } : {}) } as Turn)
 
-function stored(id: string): Conversation {
+function stored(id: string, mode?: string): Conversation {
     return {
         id,
-        record: { ...newConversationRecord({ workspaceId: null, preset: { id: 'p1', name: 'Fixer' }, firstText: `title ${id}`, at: 1 }), updatedAt: 5000 },
+        record: { ...newConversationRecord({ mode, workspaceId: null, preset: { id: 'p1', name: 'Fixer' }, firstText: `title ${id}`, at: 1 }), updatedAt: 5000 },
         turns: [turn('t1', 'user', 'hi'), turn('t2', 'assistant', 'hello')],
     }
 }
@@ -140,7 +140,7 @@ beforeEach(async () => {
         useInstructPrompt: false,
         taskPresets: [{ id: 'p1', name: 'Fixer', instructions: 'Fix it.', model: 'gpt4o' }],
         utilityWorkspaces: [],
-        utilityConversations: [stored('saved-a'), stored('saved-b')],
+        utilityConversations: [stored('saved-a'), stored('saved-b'), stored('saved-hybrid', 'hybrid')],
     } as never
     setPageStorageMode({ kind: 'store2' })
     await newUtilityConversation(async () => true)
@@ -165,6 +165,15 @@ describe('the Schedule entry', () => {
         flushSync()
         expect(h.cardIds).toEqual(['saved-a'])
         expect(need(root).getAttribute('aria-pressed')).toBe('true')
+    })
+
+    test('T-U1 (MC-13678) a saved Hybrid-mode conversation shows the enabled entry and opens the card for its id', async () => {
+        const root = await open()
+        await resume('saved-hybrid')
+        expect(need(root).disabled).toBe(false)
+        need(root).click()
+        flushSync()
+        expect(h.cardIds).toEqual(['saved-hybrid'])
     })
 
     test('T-U1 a page without the arm store has no Schedule entry at all', async () => {

@@ -289,7 +289,9 @@ describe('createRun: fields and limits', () => {
         createSchedule(runRaw('r2', 'c1'))
         const before = listOf()
 
-        expect(reasonOf(await createRun(INPUT, deps()))).toBe('max-schedules')
+        const refused = await createRun(INPUT, deps())
+        expect(reasonOf(refused)).toBe('max-schedules')
+        expect((refused as RunFailure).max).toBe(2)
         expect(listOf()).toBe(before)
         expect(world.store.writes).toEqual([])
     })

@@ -184,6 +184,30 @@ describe('Save and Reset', () => {
         expect(root.querySelector('[role="alert"]')?.textContent).toBe(text.failGeneric)
     })
 
+    test('T-W3 (E3) a refresh with new limits never replaces a field being edited, and fills the untouched ones', async () => {
+        const props = $state<{ state: RunStateRead }>({ state: okState() })
+        const target = document.createElement('div')
+        document.body.appendChild(target)
+        mounted.push(mount(ScheduledRunLimits, { target, props }))
+        await settle()
+        type(target, 'runsPerDay', '12')
+        props.state = okState({ caps: { ...caps, runsPerDay: 40, minutes: 9 } })
+        await settle()
+        expect(field(target, 'runsPerDay').value).toBe('12')
+        expect(field(target, 'minutes').value).toBe(String(caps.minutes))
+    })
+
+    test('T-W3 a refresh with new limits fills the fields when nothing was typed', async () => {
+        const props = $state<{ state: RunStateRead }>({ state: okState() })
+        const target = document.createElement('div')
+        document.body.appendChild(target)
+        mounted.push(mount(ScheduledRunLimits, { target, props }))
+        await settle()
+        props.state = okState({ caps: { ...caps, runsPerDay: 40 } })
+        await settle()
+        expect(field(target, 'runsPerDay').value).toBe('40')
+    })
+
     test('T-W3 a second press while a save is pending starts nothing', async () => {
         let release: (value: { ok: true }) => void = () => {}
         mocks.saveRunCaps.mockReturnValue(new Promise((resolve) => { release = resolve }))

@@ -157,7 +157,6 @@ describe('creating', () => {
         ['no-preset', text.failNoPreset],
         ['assistant', text.failAssistant],
         ['no-model', text.failNoModel],
-        ['max-schedules', text.failMaxSchedules(3)],
         ['state-unreadable', text.failStateUnreadable],
         ['sealed', text.failSealed],
         ['arm-failed', text.failArmFailed],
@@ -173,6 +172,16 @@ describe('creating', () => {
         expect(onclose).not.toHaveBeenCalled()
         expect(onsaved).not.toHaveBeenCalled()
         expect(mocks.alertToast).not.toHaveBeenCalled()
+    })
+
+    test('a max-schedules refusal names the limit it carries, even when the preview was refused', async () => {
+        mocks.prepareRun.mockResolvedValue({ ok: false, reason: 'no-model' })
+        mocks.createRun.mockResolvedValue({ ok: false, reason: 'max-schedules', max: 5 })
+        const { root } = await open()
+        fill(root, { text: 'x', time: '08:05' })
+        await save(root)
+        expect(errorOf(root)).toBe(text.failMaxSchedules(5))
+        expect(errorOf(root)).not.toBe(text.failMaxSchedules(0))
     })
 
     test('a preset refusal shows the preset text', async () => {

@@ -1,14 +1,14 @@
 // @vitest-environment happy-dom
 /**
  * The words of scheduled runs: every refusal code of the run commands has its own message, the formatters follow Intl, and the
- * module takes only types from the commands. Mutants "a refusal code without a message", "two codes sharing one message" and
- * "a hard-coded middle dot in the meta line" turn these red.
+ * module takes only types from the commands. Mutants "a refusal code without a message" and "two codes sharing one message"
+ * turn these red.
  */
 import { describe, expect, test } from 'vitest'
 import { language } from 'src/lang'
 import type { RunFailureReason } from '../runCommands'
 import {
-    capLabel, failureText, formatRunDate, formatRunTime, groupTitle, joinParts, lastLine, nextLine, repeatSummary, weekdayLabel,
+    capLabel, failureText, formatRunDate, formatRunTime, groupTitle, lastLine, nextLine, repeatSummary, weekdayLabel,
 } from '../runCopy'
 
 const REASONS: Record<RunFailureReason, true> = {
@@ -21,7 +21,7 @@ const ALL = Object.keys(REASONS) as RunFailureReason[]
 
 describe('refusal messages', () => {
     test.each(ALL)('%s has its own non-empty message', (reason) => {
-        const message = failureText({ reason }, 7)
+        const message = failureText({ reason, max: 7 })
         expect(message.length).toBeGreaterThan(0)
         expect(message).not.toContain('undefined')
         expect(message).not.toBe(reason)
@@ -29,12 +29,16 @@ describe('refusal messages', () => {
     })
 
     test('no two codes share a message', () => {
-        const messages = ALL.map((reason) => failureText({ reason }, 7))
+        const messages = ALL.map((reason) => failureText({ reason, max: 7 }))
         expect(new Set(messages).size).toBe(ALL.length)
     })
 
+    test('max-schedules without its limit is the generic message, never a limit of 0', () => {
+        expect(failureText({ reason: 'max-schedules' })).toBe(language.scheduledRuns.failGeneric)
+    })
+
     test('max-schedules names the limit; preset-refused shows the preset own text when given', () => {
-        expect(failureText({ reason: 'max-schedules' }, 12)).toContain('12')
+        expect(failureText({ reason: 'max-schedules', max: 12 })).toContain('12')
         expect(failureText({ reason: 'preset-refused', presetText: 'This preset has no model.' })).toBe('This preset has no model.')
         expect(failureText({ reason: 'preset-refused' })).toBe(language.scheduledRuns.failPresetRefused)
     })
@@ -64,11 +68,6 @@ describe('formatters', () => {
         const days = [3, 1].sort((a, b) => a - b).map((day) => weekdayLabel(day, 'short'))
         const expected = language.scheduledRuns.repeatWeeklyOn(new Intl.ListFormat(undefined, { style: 'long', type: 'conjunction' }).format(days))
         expect(repeatSummary({ kind: 'weekly', days: [3, 1] })).toBe(expected)
-    })
-
-    test('the meta line joins through Intl.ListFormat with no hard-coded middle dot', () => {
-        expect(joinParts(['Morning triage', 'Preset'])).toBe(new Intl.ListFormat(undefined, { style: 'narrow', type: 'unit' }).format(['Morning triage', 'Preset']))
-        expect(joinParts(['a', 'b'])).not.toContain('·')
     })
 
     test('the next and last lines give state and time only', () => {
