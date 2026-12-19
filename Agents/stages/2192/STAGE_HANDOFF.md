@@ -36,3 +36,13 @@ None run: documentation only. Required tests, mutants and device rows for each i
 ## Next stage instructions
 
 Lane A files the implementation tickets R-1a, R-1b, R-2, R-3 (PLAN 3.5) and the work with no ticket (PLAN section 11) after the maintainer approves the plan. Each implementation session reads this file, PLAN.md, SIZING.md and `Agents/mc/remind2192.md`, not the planning transcripts, and starts only after the maintainer is asked (MC-3621, MC-3622).
+
+# R-1b stage handoff (#2349, branch claude/r1b)
+
+Completed: `propose_reminder` tool, per-run sink (no outcome path), `remind` advertise flag (workspace-free branch, `pure && canNotify()`), `reminderCards` v1 turn member (always `pending` at settle, 64-byte reserve per card in `boundAssistantTurn`), `writeReminderCardOutcome`, Confirm (F4 order, in-flight set, re-check, item before outcome) and Dismiss in `remindCardCommands.ts`, effective outcome read from the list, request-only outcome note (`reminderNote.ts`), minimal `ReminderCard.svelte` wired in `UtilityScreen.svelte`, editor card mode, 20 `language.reminders.card*` keys in all 8 locales. MC entries: `Agents/mc/r1b.md`.
+
+Not done (other stages): R-2 Android alarm and tap target, R-3 boot receiver; richer card screens (separate frontend-design session). Device row PR-3 (card pending across reload, Confirm, next request carries the note) is owed by a PC run and was not run here.
+
+Test notes: the worktree `node_modules` is unusable, so vitest ran from the main checkout with a scratch config. Compatibility guards R-T46/R-T47 are lighter than PLAN's (the `.bin` leave-out is content-blind; the existing `binExportConversations` test covers the real path). Mutants killed: MR23, 26, 27, 28, 70-73, 75, 77, 79, 85, 86, 88-90, 102. MR20-22, 25, 29, 87 are asserted directly and not mutated; MR76 and MR78 were not run; the torn writer-refusal case has no test.
+
+Next: R-2 reads this file, PLAN 3.4 and `Agents/mc/remind2192.md`.
