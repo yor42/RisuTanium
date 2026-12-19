@@ -58,9 +58,14 @@ import {
 
 vi.setConfig({ testTimeout: 40_000 })
 
+/** One platform stand-in per file: a case that wants another kind sets `kind`, because two same-path `vi.doMock` registrations resolve in completion order and the earlier can win. */
+const platformKind = vi.hoisted(() => ({ nodeServer: false }))
+
 vi.mock(import('src/ts/platform'), () => ({
     isTauri: false,
-    isNodeServer: false,
+    get isNodeServer() {
+        return platformKind.nodeServer
+    },
     isIOS: () => false,
 }) as unknown as typeof import('src/ts/platform'))
 
@@ -131,7 +136,7 @@ beforeEach(() => {
 
 afterEach(() => {
     kit.parkAll()
-    vi.doMock('src/ts/platform', () => ({ isTauri: false, isNodeServer: false, isIOS: () => false }))
+    platformKind.nodeServer = false
     vi.doUnmock('src/ts/storage/nodeBodyLimit')
     vi.doUnmock('src/ts/process/index.svelte')
     vi.restoreAllMocks()
@@ -266,7 +271,7 @@ describe('the rewritten save path writes in proportion to what changed', () => {
     // store2 path by construction (no size gate in the commit path), and the in-memory backend means "Node" is the session
     // kind only; the list and restore API is what the mutants falsify.
     test('Node snapshot: a database over the Node size limit still gets its restore point', async () => {
-        vi.doMock('src/ts/platform', () => ({ isTauri: false, isNodeServer: true, isIOS: () => false }))
+        platformKind.nodeServer = true
         vi.doMock('src/ts/storage/nodeBodyLimit', () => ({ NODE_BODY_LIMIT_BYTES: NODE_TEST_LIMIT }))
         const characters = Array.from({ length: 30 }, (_, i) => `many-${i}`)
         h.db = makeDb('first', characters)

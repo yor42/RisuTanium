@@ -27,8 +27,13 @@ import type { ImportFacts } from 'src/ts/drive/operationEnd'
 
 vi.setConfig({ testTimeout: 40_000 })
 
+/** One platform stand-in per file: a case that wants another kind sets `kind`, because two same-path `vi.doMock` registrations resolve in completion order and the earlier can win. */
+const platformKind = vi.hoisted(() => ({ tauri: false }))
+
 vi.mock(import('src/ts/platform'), () => ({
-    isTauri: false,
+    get isTauri() {
+        return platformKind.tauri
+    },
     isNodeServer: false,
     isIOS: () => false,
 }) as unknown as typeof import('src/ts/platform'))
@@ -131,7 +136,7 @@ beforeEach(() => {
 
 afterEach(() => {
     worlds.parkAll()
-    vi.doMock('src/ts/platform', () => ({ isTauri: false, isNodeServer: false, isIOS: () => false }))
+    platformKind.tauri = false
     vi.doUnmock('src/ts/drive/backupWorkGuard')
     vi.doUnmock('src/ts/drive/restoreProgress')
     vi.restoreAllMocks()
@@ -602,7 +607,7 @@ describe('Cancel before the point of no return', () => {
     })
 
     test('SP-C2b (RR): on a page without the tabs step a Cancel while the write lock is awaited ends cancelled and frees it', async () => {
-        vi.doMock('src/ts/platform', () => ({ isTauri: true, isNodeServer: false, isIOS: () => false }))
+        platformKind.tauri = true
         const page = await openPage()
         await commitEdit(page, 'second')
         const restoreSpy = vi.fn()
