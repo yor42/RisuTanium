@@ -5468,11 +5468,13 @@ export const languageChineseTraditional = {
         "toolApprovals": "工作區工具核准",
         "programApprovals": "工作區伺服器程式核准",
         "folderLinks": "工作區資料夾連結",
+        "grantHistory": "助理資料夾的復原與記錄歷程",
         "scriptApprovals": "指令碼核准",
         "notClearedPage": (items: string) =>
             `匯入前無法移除這些已儲存的核准：\n\n${items}\n\n它們會保持關閉，直到應用程式重新啟動，而應用程式現在就會重新啟動。之後它們會再次生效。`,
         "notClearedBoot": (items: string) =>
             `匯入前無法移除這些已儲存的核准：\n\n${items}\n\n它們會保持關閉，直到您重新啟動應用程式。之後它們會再次生效。`,
+        "historyNotCleared": "匯入前無法移除助理資料夾的復原與記錄歷程。",
         "clearedNotImported": (items: string) =>
             `備份未匯入，您的資料未被取代。以下項目已被移除，並將保持移除狀態：\n\n${items}`,
         "offUntilRestart": "已儲存的核准和資料夾連結會保持關閉，直到您重新啟動應用程式。已移除的項目將保持移除狀態。",
@@ -5500,7 +5502,8 @@ export const languageChineseTraditional = {
     "rtbRestoreCopiedKept": "備份中的部分圖片或聊天媒體可能已被新增或取代。它們會保留在此裝置上，再次還原同一份備份時會略過已存在的內容。",
     "toolGrantsClearFailed": (detail: string) => `備份未還原。工作區工具已儲存的「一律允許」核准無法清除（${detail}），而還原必須先清除它們，這樣還原後的工作區才會再次詢問。您目前的資料未做任何變更。您可以重試。`,
     "restoreFolderClearFailed": (detail: string) => `備份未還原。工作區的資料夾連結無法清除（${detail}），而還原必須先清除它們，這樣還原後的工作區才不會連結到此裝置上的資料夾。工作區工具和工作區伺服器程式已儲存的「一律允許」核准已被清除，已連結的資料夾可能需要重新選擇。您目前的其他資料未做任何變更。您可以重試。`,
-    "restoreScriptsClearFailed": (detail: string) => `備份未還原。此裝置上的指令碼核准無法清除（${detail}），而還原必須先清除它們，這樣還原後的指令碼才會在執行前再次需要核准。工作區工具和工作區伺服器程式已儲存的「一律允許」核准已被清除，工作區的資料夾連結也已被清除，因此已連結的資料夾可能需要重新選擇。您目前的其他資料未做任何變更。您可以重試。`,
+    "restoreGrantHistoryClearFailed": (detail: string) => `備份未還原。助理資料夾的復原與記錄歷程無法清除（${detail}），而還原必須先清除它，這樣先前透過資料夾存取所做的變更在還原後就無法再被復原。該歷程可能已被部分移除。工作區工具和工作區伺服器程式已儲存的「一律允許」核准已被清除，工作區的資料夾連結和助理的資料夾存取權也已被清除，因此可能需要重新選擇資料夾。您目前的其他資料未做任何變更。您可以重試；如果該歷程由較新版本的 RisuTanium 儲存，請先更新應用程式。`,
+    "restoreScriptsClearFailed": (detail: string) => `備份未還原。此裝置上的指令碼核准無法清除（${detail}），而還原必須先清除它們，這樣還原後的指令碼才會在執行前再次需要核准。工作區工具和工作區伺服器程式已儲存的「一律允許」核准已被清除，工作區的資料夾連結、助理的資料夾存取權及其復原與記錄歷程也已被清除，因此資料夾可能需要重新選擇。您目前的其他資料未做任何變更。您可以重試。`,
     "restoreSchedulesClearFailed": (detail: string) => `未還原任何內容。此裝置上的提醒和排程執行無法先行關閉（${detail}）。您目前的資料未做任何變更。您可以重試。`,
     "mcpStdioApprovalsClearFailed": (detail: string) => `備份未還原。啟動工作區伺服器程式的已儲存核准無法清除（${detail}），而還原必須先清除它們，這樣還原後的工作區伺服器才會在啟動程式前再次詢問。工作區工具已儲存的「一律允許」核准已被清除。您目前的其他資料未做任何變更。您可以重試。`,
     "rtbRestoreLeftOut": (lines: string[]) => `備份已還原，但以下內容除外：\n\n${lines.join('\n')}`,

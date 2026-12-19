@@ -11,7 +11,7 @@ import { createMemoryByteStore, type MemoryByteStore } from '../../../files/test
 import { FOLDER_WRITE_ARGS_HEADER } from '../folderBackend'
 import { bindFolder, resetFolderConsentForTests } from '../folderConsent'
 import { journaledWrite, precheckFolderUndo, resetFolderUndoForTests, type FolderUndoPrecheck, type FolderUndoResult } from '../folderUndo'
-import { decodeIndex, encodeIndex, FOLDER_UNDO_BLOB_PREFIX, FOLDER_UNDO_INDEX_KEY, type FolderUndoEntry, type FolderUndoIndex } from '../folderUndoPlan'
+import { decodeIndex, encodeIndex, FOLDER_UNDO_BLOB_PREFIX, FOLDER_UNDO_INDEX_KEY, type FolderUndoEntry, type FolderUndoIndex, type FolderUndoOwner } from '../folderUndoPlan'
 import { FolderWriteFake, type WriteFakeOptions } from './folderWriteFake'
 import { installFolderWire, RejectWith, type FolderWire } from './folderWire'
 
@@ -88,19 +88,21 @@ export function readIndexOf(store: MemoryByteStore): FolderUndoIndex {
 }
 
 export function putIndex(store: MemoryByteStore, entries: FolderUndoEntry[]): void {
-    store.files.set(FOLDER_UNDO_INDEX_KEY, encodeIndex({ v: 1, entries }))
+    store.files.set(FOLDER_UNDO_INDEX_KEY, encodeIndex(entries))
 }
 
 let counter = 0
 
-/** A v1 entry with defaults; override what a row needs. */
-export function entryOf(over: Partial<FolderUndoEntry> & Pick<FolderUndoEntry, 'op' | 'rel'>): FolderUndoEntry {
+/** A workspace entry of `ws1` with defaults, or a grant entry (`ws` null) when `owner` is given; override what a row needs. */
+export function entryOf(over: Partial<Omit<FolderUndoEntry, 'ws' | 'owner'>> & { ws?: string, owner?: FolderUndoOwner } & Pick<FolderUndoEntry, 'op' | 'rel'>): FolderUndoEntry {
     counter++
     const id = over.id ?? `${(1_700_000_000_000 + counter).toString(36)}-${counter.toString(16).padStart(16, '0')}`
+    const { ws, owner, ...rest } = over
     return {
-        id, at: 1_700_000_000_000 + counter, state: 'done', run: 'r1', conv: 'c1', ws: 'ws1', rootKey: 'rk', preKey: null,
+        id, at: 1_700_000_000_000 + counter, state: 'done', run: 'r1', conv: 'c1', ...(owner === undefined ? { ws: ws ?? 'ws1' } : { ws: null, owner }),
+        rootKey: 'rk', preKey: null,
         preHash: over.op === 'create' ? 'absent' : sha('old'), postHash: over.op === 'delete' ? 'absent' : sha('new'),
-        mode: null, tmp: null, size: 0, ...over,
+        mode: null, tmp: null, size: 0, ...rest,
     }
 }
 

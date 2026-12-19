@@ -1,7 +1,7 @@
 <script lang="ts">
     import { language } from 'src/lang'
     import type { UndoLine, UndoPart } from 'src/ts/process/mcp/folder/folderUndoUi'
-    import { folderUndoBlocked, type FolderUndoController } from './folderUndoRun.svelte'
+    import { folderUndoPanelBlocked, type FolderUndoController } from './folderUndoRun.svelte'
 
     /**
      * The result line and the conflict panel of one undo surface, inline under its list. A file name is hostile text: it is
@@ -12,7 +12,7 @@
 
     const text = $derived(language.utility.workspaces)
     const open = $derived(controller.panel)
-    const blocked = $derived(open !== null && folderUndoBlocked(open.ws))
+    const blocked = $derived(open !== null && folderUndoPanelBlocked(open))
     const buttonClass = 'min-h-[44px] rounded-md border border-darkborderc px-3 text-sm text-textcolor hover:bg-darkbutton disabled:cursor-not-allowed disabled:opacity-50'
 </script>
 

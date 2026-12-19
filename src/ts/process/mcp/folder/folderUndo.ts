@@ -5,10 +5,11 @@ import type { ByteStore } from '../../../storage/store/contract'
 import { createFolderBackend, mintWriteTemp, mintWriteToken, type FolderAddress, type FolderBackend, type FolderCode } from './folderBackend'
 import {
     blobKeyOf, classifyFolderUndo, decodeIndex, encodeIndex, FOLDER_UNDO_BLOB_MAX, FOLDER_UNDO_BLOB_PREFIX, FOLDER_UNDO_CAPS,
-    FOLDER_UNDO_INDEX_KEY, liveEffects, newEntryId, planFolderUndo, replyScope, selectCaps, selectSweep, selectTrim, stepScope, type UndoEffect,
-    type ClassifiedStep, type FolderUndoEntry, type FolderUndoIndex, type FolderUndoPlan, type Observed, type PlannedAction,
-    type UndoScope,
+    FOLDER_UNDO_INDEX_KEY, liveEffects, newEntryId, ownsEntry, planFolderUndo, replyScope, selectCaps, selectSweep, selectTrim, stepScope,
+    type UndoEffect, type ClassifiedStep, type FolderUndoEntry, type FolderUndoIndex, type FolderUndoOwner, type FolderUndoPlan, type Observed,
+    type PlannedAction, type UndoScope,
 } from './folderUndoPlan'
+import type { GrantSubject } from './folderGrants'
 
 export { FOLDER_UNDO_BLOB_MAX, FOLDER_UNDO_CAPS }
 
@@ -102,9 +103,14 @@ const blobChecked = new Map<string, boolean>()
 const locks = new Map<string, Promise<void>>()
 let queueTail: Promise<void> = Promise.resolve()
 
+/**
+ * A ticket keeps no native address for a grant: `canon` is the workspace's folder and is null for a grant ticket, whose
+ * `grantId` is checked again by `executeGrantFolderUndo` against the handle of the execution's own undo run.
+ */
 type TicketState = {
-    ws: string
-    canon: string
+    owner: string | FolderUndoOwner
+    grantId: string | null
+    canon: string | null
     rootKey: string
     scope: UndoScope
     entries: FolderUndoEntry[]
@@ -237,7 +243,7 @@ function appendLink(entry: FolderUndoEntry, blob: Uint8Array | null): Promise<bo
                 await putKey(store, entry.preKey, blob)
             }
             try {
-                await putKey(store, FOLDER_UNDO_INDEX_KEY, encodeIndex({ v: 1, entries: [...read.index.entries, entry] }))
+                await putKey(store, FOLDER_UNDO_INDEX_KEY, encodeIndex([...read.index.entries, entry]))
             } catch (error) {
                 if (blob !== null && entry.preKey !== null) {
                     await deleteBlobs(store, [entry.preKey])
@@ -265,7 +271,7 @@ function removeLink(id: string): Promise<void> {
             if (entry === undefined) {
                 return
             }
-            await putKey(store, FOLDER_UNDO_INDEX_KEY, encodeIndex({ v: 1, entries: read.index.entries.filter((candidate) => candidate.id !== id) }))
+            await putKey(store, FOLDER_UNDO_INDEX_KEY, encodeIndex(read.index.entries.filter((candidate) => candidate.id !== id)))
             if (entry.preKey !== null) {
                 await deleteBlobs(store, [entry.preKey])
             }
@@ -288,7 +294,7 @@ function doneLink(id: string): Promise<boolean> {
                 return true
             }
             const entries = read.index.entries.map((entry) => entry.id === id ? { ...entry, state: 'done' as const } : entry)
-            await putKey(store, FOLDER_UNDO_INDEX_KEY, encodeIndex({ v: 1, entries }))
+            await putKey(store, FOLDER_UNDO_INDEX_KEY, encodeIndex(entries))
             return true
         } catch (error) {
             console.error('Folder: Failed to settle an undo journal entry:', error)
@@ -311,7 +317,7 @@ function capsLink(): Promise<void> {
                 return
             }
             const keys = read.index.entries.filter((entry) => evict.has(entry.id) && entry.preKey !== null).map((entry) => entry.preKey as string)
-            await putKey(store, FOLDER_UNDO_INDEX_KEY, encodeIndex({ v: 1, entries: read.index.entries.filter((entry) => !evict.has(entry.id)) }))
+            await putKey(store, FOLDER_UNDO_INDEX_KEY, encodeIndex(read.index.entries.filter((entry) => !evict.has(entry.id))))
             await deleteBlobs(store, keys)
         } catch (error) {
             console.error('Folder: Failed to apply the undo journal caps:', error)
@@ -351,6 +357,12 @@ function seenState(seen: Seen): string {
 
 // ---- pending resolution ----
 
+/** A code that aborts a resolution and leaves the entries pending: the observation says nothing about the folder's state. A grant's codes included, so a lost handle never reads as "absent". */
+const RESOLVE_ABORT_CODES: readonly FolderCode[] = ['root-missing', 'not-consented', 'io', 'grant-expired', 'bad-handle', 'no-right', 'identity-changed']
+
+/** What a resolution addresses: a workspace's folder by its canon, or a grant's folder by its handle and barrier. */
+type ResolveAt = { kind: 'root', canon: string } | { kind: 'grant', handle: string, holds: () => boolean }
+
 function doneStateHolds(entry: FolderUndoEntry, state: (rel: string) => string): boolean {
     switch (entry.op) {
         case 'create':
@@ -382,20 +394,31 @@ function preStateHolds(entry: FolderUndoEntry, state: (rel: string) => string): 
 /**
  * The pending entries of the root a previous launch (or an unresolved lazy pass) left: done state promotes, pre state
  * removes the entry and its blob and then its temp, anything else becomes done. Called with the root lock held. The root is
- * marked resolved only after the root check is ok and a binding still holds the canon; any abort leaves the entries pending
- * and inert for a later use to retry. This launch's in-flight entries are never touched. Never throws.
+ * marked resolved only after the root check is ok and the authority still holds (a binding that holds the canon, or a grant's
+ * barrier); any abort leaves the entries pending and inert for a later use to retry. Resolution is physical, so whichever
+ * pass reaches a root first resolves every previous-launch entry there, whoever owns it. This launch's in-flight entries are
+ * never touched. Never throws.
  */
-async function resolveHeld(rootKey: string, canon: string): Promise<void> {
+async function resolveHeld(rootKey: string, resolveAt: ResolveAt): Promise<void> {
     if (resolved.has(rootKey)) {
         return
     }
     try {
         const backend = createFolderBackend()
-        if (!(await backend.checkRoot(canon)).ok) {
+        const at: string | FolderAddress = resolveAt.kind === 'root' ? resolveAt.canon : { handle: resolveAt.handle }
+        if (resolveAt.kind === 'grant' && !resolveAt.holds()) {
             return
         }
-        const { listFolderBindings } = await import('./folderConsent')
-        if (!(await listFolderBindings()).some((binding) => binding.canon === canon)) {
+        if (!(await backend.checkRoot(at)).ok) {
+            return
+        }
+        if (resolveAt.kind === 'root') {
+            const { canon } = resolveAt
+            const { listFolderBindings } = await import('./folderConsent')
+            if (!(await listFolderBindings()).some((binding) => binding.canon === canon)) {
+                return
+            }
+        } else if (!resolveAt.holds()) {
             return
         }
         const snapshot = await journalStep(async (): Promise<FolderUndoEntry[] | null> => {
@@ -411,8 +434,8 @@ async function resolveHeld(rootKey: string, canon: string): Promise<void> {
         for (const entry of snapshot) {
             const states = new Map<string, string>()
             for (const rel of entry.op === 'move' ? [entry.rel, entry.to ?? ''] : [entry.rel]) {
-                const seen = await seeHash(backend, canon, rel)
-                if (seen.kind === 'code' && (seen.code === 'root-missing' || seen.code === 'not-consented' || seen.code === 'io')) {
+                const seen = await seeHash(backend, at, rel)
+                if (seen.kind === 'code' && RESOLVE_ABORT_CODES.includes(seen.code)) {
                     return
                 }
                 states.set(rel, seenState(seen))
@@ -438,7 +461,7 @@ async function resolveHeld(rootKey: string, canon: string): Promise<void> {
                     }
                 }
                 if (verdicts.size > 0) {
-                    await putKey(store, FOLDER_UNDO_INDEX_KEY, encodeIndex({ v: 1, entries }))
+                    await putKey(store, FOLDER_UNDO_INDEX_KEY, encodeIndex(entries))
                 }
                 await deleteBlobs(store, removed.filter((entry) => entry.preKey !== null).map((entry) => entry.preKey as string))
                 return removed.filter((entry) => entry.tmp !== null).map((entry) => ({ rel: entry.rel, tmp: entry.tmp as string }))
@@ -451,7 +474,7 @@ async function resolveHeld(rootKey: string, canon: string): Promise<void> {
             return
         }
         for (const { rel, tmp } of temps) {
-            await backend.removeTemp(canon, dirOf(rel), tmp, mintWriteToken())
+            await backend.removeTemp(at, dirOf(rel), tmp, mintWriteToken())
         }
         resolved.add(rootKey)
     } catch (error) {
@@ -471,16 +494,45 @@ function opSource(op: FolderJournalOp): { rel: string, preHash: string } {
  */
 export async function journaledWrite(input: JournaledWriteInput): Promise<JournaledWriteResult> {
     const rootKey = await folderRootKey(input.canon)
-    return await withFolderLock(rootKey, () => journaledWriteHeld(input, rootKey))
+    return await withFolderLock(rootKey, () => writeHeld({
+        at: input.canon, resolveAt: { kind: 'root', canon: input.canon }, owner: input.ws, holds: null,
+        conv: input.conv, run: input.run, op: input.op, undo: input.undo, signal: input.signal,
+    }, rootKey))
 }
 
-async function journaledWriteHeld(input: JournaledWriteInput, rootKey: string): Promise<JournaledWriteResult> {
-    const { canon, op, signal } = input
+/** The `ws`/`owner` pair of an entry: a workspace id names its workspace, a grant owner leaves `ws` null. */
+function ownerFields(owner: string | FolderUndoOwner): { ws: string, owner?: undefined } | { ws: null, owner: FolderUndoOwner } {
+    return typeof owner === 'string' ? { ws: owner } : { ws: null, owner }
+}
+
+type WriteSpec = {
+    at: string | FolderAddress
+    resolveAt: ResolveAt
+    owner: string | FolderUndoOwner
+    /** A grant's synchronous barrier; null for a workspace write. */
+    holds: (() => boolean) | null
+    conv: string | null
+    run: string | null
+    op: FolderJournalOp
+    undo: 'keep' | 'no-copy' | 'off'
+    signal: AbortSignal
+}
+
+/**
+ * The one write core of a workspace write and a grant write, called with the root lock held. A grant's order is `holds`
+ * on entry, resolution, hash check, the entry's append, the abort signal, then `holds` again and the native call with no
+ * await in between: a seal or delete that lands while the append is under way stops the write and removes its entry.
+ */
+async function writeHeld(spec: WriteSpec, rootKey: string): Promise<JournaledWriteResult> {
+    const { at, op, signal, holds } = spec
+    if (holds !== null && !holds()) {
+        return { ok: false, kind: 'code', code: 'grant-expired' }
+    }
     const backend = createFolderBackend()
-    await resolveHeld(rootKey, canon)
+    await resolveHeld(rootKey, spec.resolveAt)
 
     const source = opSource(op)
-    const seen = await seeHash(backend, canon, source.rel)
+    const seen = await seeHash(backend, at, source.rel)
     if (seen.kind === 'code') {
         return { ok: false, kind: 'code', code: seen.code }
     }
@@ -489,7 +541,7 @@ async function journaledWriteHeld(input: JournaledWriteInput, rootKey: string): 
     }
     const mode = op.op === 'create' ? null : seen.kind === 'file' ? seen.mode : null
 
-    const keepsImage = input.undo === 'keep' && op.op !== 'create'
+    const keepsImage = spec.undo === 'keep' && op.op !== 'create'
     let image: Uint8Array | null = null
     if (keepsImage) {
         if (op.preImage === undefined || await sha256Hex(op.preImage) !== op.preHash) {
@@ -500,11 +552,11 @@ async function journaledWriteHeld(input: JournaledWriteInput, rootKey: string): 
 
     const tmp = op.op === 'create' || op.op === 'replace' ? mintWriteTemp() : null
     let entry: FolderUndoEntry | null = null
-    if (input.undo !== 'off') {
+    if (spec.undo !== 'off') {
         const id = mintEntryId()
         const postHash = op.op === 'delete' ? 'absent' : op.op === 'move' ? op.preHash : await sha256Hex(op.bytes)
         const candidate: FolderUndoEntry = {
-            id, at: Date.now(), state: 'pending', run: input.run, conv: input.conv, ws: input.ws, rootKey,
+            id, at: Date.now(), state: 'pending', run: spec.run, conv: spec.conv, ...ownerFields(spec.owner), rootKey,
             op: op.op, rel: op.rel, preKey: image === null ? null : blobKeyOf(id), preHash: source.preHash, postHash, mode, tmp,
             size: image === null ? 0 : image.byteLength,
         }
@@ -515,7 +567,7 @@ async function journaledWriteHeld(input: JournaledWriteInput, rootKey: string): 
             entry = candidate
             inFlight.add(id)
             void capsLink()
-        } else if (input.undo === 'keep') {
+        } else if (spec.undo === 'keep') {
             return { ok: false, kind: 'copy-failed' }
         }
     }
@@ -526,14 +578,20 @@ async function journaledWriteHeld(input: JournaledWriteInput, rootKey: string): 
         }
         return { ok: false, kind: 'stopped' }
     }
+    if (holds !== null && !holds()) {
+        if (entry !== null) {
+            await removeLink(entry.id)
+        }
+        return { ok: false, kind: 'code', code: 'grant-expired' }
+    }
 
     const result = op.op === 'create'
-        ? await backend.write(canon, op.rel, op.bytes, 'absent', tmp as string)
+        ? await backend.write(at, op.rel, op.bytes, 'absent', tmp as string)
         : op.op === 'replace'
-            ? await backend.write(canon, op.rel, op.bytes, op.preHash, tmp as string)
+            ? await backend.write(at, op.rel, op.bytes, op.preHash, tmp as string)
             : op.op === 'delete'
-                ? await backend.delete(canon, op.rel, op.preHash, mintWriteToken())
-                : await backend.move(canon, op.rel, op.to, op.preHash, mintWriteToken())
+                ? await backend.delete(at, op.rel, op.preHash, mintWriteToken())
+                : await backend.move(at, op.rel, op.to, op.preHash, mintWriteToken())
     if (result.ok === true) {
         if (entry === null) {
             return { ok: true, entryId: null, settled: true }
@@ -556,56 +614,30 @@ async function journaledWriteHeld(input: JournaledWriteInput, rootKey: string): 
 export type FolderGrantWriteInput = {
     handle: string
     rootKey: string
+    sub: GrantSubject
+    conv: string | null
+    run: string | null
     op: FolderJournalOp
+    /** keep: a copy is promised; no-copy: an entry without a copy; off: no entry (a Once grant, or an unusable journal). */
+    undo: 'keep' | 'no-copy' | 'off'
     signal: AbortSignal
     /** The grant's synchronous barrier (`folderGrantSubjectHolds` of its subject). */
     holds: () => boolean
 }
 
 /**
- * A grant's folder write: the same hash check and backend call as `journaledWrite`, addressed by the grant's handle, with no
- * journal, index, blob or pending entry. `holds` is checked on entering the lock and again right before the native call with
- * no await in between, so a write never follows a barrier that stopped holding. A barrier that fails answers `grant-expired`,
- * as the native revoke would. Takes the root lock itself.
+ * A grant's folder write: `journaledWrite`'s write core addressed by the grant's handle, with an entry owned by the grant's
+ * subject (`ws` null) when `undo` is not `off`. `holds` is checked on entering the lock and again, after the entry's append,
+ * right before the native call with no await in between, so a write never follows a barrier that stopped holding; a barrier
+ * that fails removes the entry and answers `grant-expired`, as the native revoke would. A previous launch's pending entries at
+ * the root are resolved through the grant's own handle. Takes the root lock itself.
  */
 export async function folderGrantWrite(input: FolderGrantWriteInput): Promise<JournaledWriteResult> {
-    const { handle, op, signal, holds } = input
-    return await withFolderLock(input.rootKey, async (): Promise<JournaledWriteResult> => {
-        const expired: JournaledWriteResult = { ok: false, kind: 'code', code: 'grant-expired' }
-        if (!holds()) {
-            return expired
-        }
-        const backend = createFolderBackend()
-        const at = { handle }
-        const source = opSource(op)
-        const seen = await seeHash(backend, at, source.rel)
-        if (seen.kind === 'code') {
-            return { ok: false, kind: 'code', code: seen.code }
-        }
-        if (seenState(seen) !== source.preHash) {
-            return { ok: false, kind: 'code', code: 'changed' }
-        }
-        if (signal.aborted) {
-            return { ok: false, kind: 'stopped' }
-        }
-        if (!holds()) {
-            return expired
-        }
-        const result = op.op === 'create'
-            ? await backend.write(at, op.rel, op.bytes, 'absent', mintWriteTemp())
-            : op.op === 'replace'
-                ? await backend.write(at, op.rel, op.bytes, op.preHash, mintWriteTemp())
-                : op.op === 'delete'
-                    ? await backend.delete(at, op.rel, op.preHash, mintWriteToken())
-                    : await backend.move(at, op.rel, op.to, op.preHash, mintWriteToken())
-        if (result.ok === true) {
-            return { ok: true, entryId: null, settled: true }
-        }
-        if ('unknown' in result) {
-            return { ok: false, kind: 'unknown', entryId: null }
-        }
-        return { ok: false, kind: 'code', code: result.code }
-    })
+    const { handle, holds } = input
+    return await withFolderLock(input.rootKey, () => writeHeld({
+        at: { handle }, resolveAt: { kind: 'grant', handle, holds }, owner: { kind: 'grant', sub: input.sub }, holds,
+        conv: input.conv, run: input.run, op: input.op, undo: input.undo, signal: input.signal,
+    }, input.rootKey))
 }
 
 // ---- listing ----
@@ -732,40 +764,64 @@ export async function replyUndoAvailable(ws: string, canon: string, run: string)
 
 type Refusal = { refused: 'not-consented' | 'root-missing' }
 
-async function checkConsent(backend: FolderBackend, ws: string, canon: string): Promise<Refusal | null> {
-    if (!(await boundTo(ws, canon))) {
+/** The codes of a lost consent or a lost grant: an undo that meets one is refused as `not-consented`. */
+const CONSENT_LOST_CODES: readonly FolderCode[] = ['not-consented', 'grant-expired', 'bad-handle', 'no-right', 'identity-changed']
+
+function refusalOfCode(code: FolderCode): Refusal {
+    return { refused: CONSENT_LOST_CODES.includes(code) ? 'not-consented' : 'root-missing' }
+}
+
+/**
+ * Whom an undo works for and where: a workspace (`owner` its id, `canon` and `at` the folder's canon, no `holds`) or a grant
+ * (`owner` its subject, `at` the handle of an undo run the caller opened, `holds` its barrier). `canon` is null for a grant.
+ */
+type UndoTarget = {
+    owner: string | FolderUndoOwner
+    canon: string | null
+    at: string | FolderAddress
+    grantId: string | null
+    holds: (() => boolean) | null
+    rootKey: string
+}
+
+async function checkConsent(backend: FolderBackend, target: UndoTarget): Promise<Refusal | null> {
+    if (target.holds !== null) {
+        if (!target.holds()) {
+            return { refused: 'not-consented' }
+        }
+    } else if (typeof target.owner !== 'string' || target.canon === null || !(await boundTo(target.owner, target.canon))) {
         return { refused: 'not-consented' }
     }
-    const checked = await backend.checkRoot(canon)
+    const checked = await backend.checkRoot(target.at)
     if (checked.ok === false) {
-        return { refused: checked.code === 'not-consented' ? 'not-consented' : 'root-missing' }
+        return refusalOfCode(checked.code)
     }
     return null
 }
 
 /** Each distinct path once: a file, absent (not-found and not a directory), or blocked. A root or consent loss refuses the undo. */
-async function observePaths(backend: FolderBackend, canon: string, rels: readonly string[]): Promise<Map<string, Observed> | Refusal> {
+async function observePaths(backend: FolderBackend, at: string | FolderAddress, rels: readonly string[]): Promise<Map<string, Observed> | Refusal> {
     const observed = new Map<string, Observed>()
     for (const rel of new Set(rels)) {
-        const seen = await seeHash(backend, canon, rel)
+        const seen = await seeHash(backend, at, rel)
         if (seen.kind === 'file') {
             observed.set(rel, { kind: 'file', hash: seen.hash, size: seen.size, mode: seen.mode })
             continue
         }
         if (seen.kind === 'code') {
-            if (seen.code === 'root-missing' || seen.code === 'not-consented') {
-                return { refused: seen.code }
+            if (seen.code === 'root-missing' || CONSENT_LOST_CODES.includes(seen.code)) {
+                return refusalOfCode(seen.code)
             }
             observed.set(rel, { kind: 'blocked' })
             continue
         }
-        const probe = await backend.list(canon, rel, 1)
+        const probe = await backend.list(at, rel, 1)
         if (probe.ok === true) {
             observed.set(rel, { kind: 'blocked' })
         } else if (probe.code === 'not-found') {
             observed.set(rel, { kind: 'absent' })
-        } else if (probe.code === 'root-missing' || probe.code === 'not-consented') {
-            return { refused: probe.code }
+        } else if (probe.code === 'root-missing' || CONSENT_LOST_CODES.includes(probe.code)) {
+            return refusalOfCode(probe.code)
         } else {
             observed.set(rel, { kind: 'blocked' })
         }
@@ -824,12 +880,30 @@ function conflictsOf(classified: readonly ClassifiedStep[]): { rel: string, reas
  */
 export async function precheckFolderUndo(ws: string, canon: string, scope: FolderUndoScope): Promise<FolderUndoPrecheck> {
     const rootKey = await folderRootKey(canon)
+    return await precheckAt({ owner: ws, canon, at: canon, grantId: null, holds: null, rootKey }, scope)
+}
+
+/** The grant a pre-check or an execution works through: its subject and id, the handle of the caller's own undo run and its barrier. */
+export type FolderUndoGrantAt = { sub: GrantSubject, grant: string, handle: string, holds: () => boolean }
+
+/**
+ * `precheckFolderUndo` for a grant's entries: the scope is the subject's entries at `rootKey`, observed and restored through
+ * the handle of an undo run the caller opened for this call. The ticket keeps the grant id and no handle.
+ */
+export async function precheckGrantFolderUndo(at: FolderUndoGrantAt & { rootKey: string }, scope: FolderUndoScope): Promise<FolderUndoPrecheck> {
+    return await precheckAt({
+        owner: { kind: 'grant', sub: at.sub }, canon: null, at: { handle: at.handle }, grantId: at.grant, holds: at.holds, rootKey: at.rootKey,
+    }, scope)
+}
+
+async function precheckAt(target: UndoTarget, scope: FolderUndoScope): Promise<FolderUndoPrecheck> {
+    const { owner, rootKey } = target
     return await withFolderLock(rootKey, async () => {
         const token = Symbol('folder-undo')
         let keepPins = false
         try {
             const backend = createFolderBackend()
-            const refusal = await checkConsent(backend, ws, canon)
+            const refusal = await checkConsent(backend, target)
             if (refusal !== null) {
                 return { kind: 'refused', reason: refusal.refused }
             }
@@ -839,10 +913,10 @@ export async function precheckFolderUndo(ws: string, canon: string, scope: Folde
                     return null
                 }
                 const { entries } = read.index
-                const target = scope.kind === 'step' ? entries.find((entry) => entry.id === scope.id) : undefined
-                const visible = target !== undefined && target.ws === ws && target.rootKey === rootKey && target.state === 'done' && target.op !== 'mark'
+                const found = scope.kind === 'step' ? entries.find((entry) => entry.id === scope.id) : undefined
+                const visible = found !== undefined && ownsEntry(found, owner) && found.rootKey === rootKey && found.state === 'done' && found.op !== 'mark'
                 const planned = scope.kind === 'reply'
-                    ? replyScope(entries, ws, rootKey, scope.run)
+                    ? replyScope(entries, owner, rootKey, scope.run)
                     : visible ? stepScope(entries, scope.id) : { steps: [], extras: [] }
                 if (planned.steps.length > 0) {
                     pin(token, planned, entries)
@@ -857,18 +931,19 @@ export async function precheckFolderUndo(ws: string, canon: string, scope: Folde
                 return { kind: 'refused', reason: 'empty-scope' }
             }
             const blobs = await readBlobs(planned)
-            const observed = await observePaths(backend, canon, planned.steps.flatMap((step) => step.effects.map((effect) => effect.path)))
+            const observed = await observePaths(backend, target.at, planned.steps.flatMap((step) => step.effects.map((effect) => effect.path)))
             if ('refused' in observed) {
                 return { kind: 'refused', reason: observed.refused }
             }
             const classified = classifyFolderUndo(planned.steps, observed, (key) => blobs.has(key), 'all')
             if (classified.every((item) => item.status === 'ok')) {
                 const result = await runPlan({
-                    ws, canon, rootKey, backend, entries, plan: planFolderUndo(classified, observed, planned.extras), blobs,
+                    owner, at: target.at, grantId: target.grantId, holds: target.holds, rootKey, backend, entries,
+                    plan: planFolderUndo(classified, observed, planned.extras), blobs,
                 })
                 return { kind: 'done', result }
             }
-            const state: TicketState = { ws, canon, rootKey, scope: planned, entries, observed, used: false }
+            const state: TicketState = { owner, grantId: target.grantId, canon: target.canon, rootKey, scope: planned, entries, observed, used: false }
             tickets.set(token, state)
             keepPins = true
             return {
@@ -885,27 +960,60 @@ export async function precheckFolderUndo(ws: string, canon: string, scope: Folde
     })
 }
 
+export type FolderUndoExecuted = FolderUndoResult | { refused: 'not-consented' | 'root-missing' | 'expired' }
+
 /**
  * Runs the undo the ticket's pre-check described, under the choice. Consent and root are checked again, the copies are read
  * and verified again, and the plan is rebuilt from the observed states of the pre-check; a path that changed since is a stop.
+ * A grant's ticket is refused here, and dropped: only `executeGrantFolderUndo` runs it.
  */
-export async function executeFolderUndo(ticket: FolderUndoTicket, choice: 'restore-anyway' | 'skip'): Promise<FolderUndoResult | { refused: 'not-consented' | 'root-missing' | 'expired' }> {
+export async function executeFolderUndo(ticket: FolderUndoTicket, choice: 'restore-anyway' | 'skip'): Promise<FolderUndoExecuted> {
     const state = tickets.get(ticket.token)
     if (state === undefined || state.used) {
         return { refused: 'expired' }
     }
+    if (state.grantId !== null || state.canon === null) {
+        cancelFolderUndo(ticket)
+        return { refused: 'not-consented' }
+    }
+    return await executeTicket(ticket, state, choice, state.canon, null)
+}
+
+/**
+ * `executeFolderUndo` for a grant's ticket, through the handle of an undo run the caller opened for this execution. Refused
+ * as `not-consented`, with no native call, unless the ticket is a grant ticket of the same subject and `at.grant` is its grant id.
+ */
+export async function executeGrantFolderUndo(ticket: FolderUndoTicket, choice: 'restore-anyway' | 'skip', at: FolderUndoGrantAt): Promise<FolderUndoExecuted> {
+    const state = tickets.get(ticket.token)
+    if (state === undefined || state.used) {
+        return { refused: 'expired' }
+    }
+    const { owner } = state
+    if (state.grantId === null || state.grantId !== at.grant || typeof owner === 'string' || owner.sub.kind !== at.sub.kind || owner.sub.id !== at.sub.id) {
+        return { refused: 'not-consented' }
+    }
+    return await executeTicket(ticket, state, choice, { handle: at.handle }, at.holds)
+}
+
+async function executeTicket(
+    ticket: FolderUndoTicket,
+    state: TicketState,
+    choice: 'restore-anyway' | 'skip',
+    at: string | FolderAddress,
+    holds: (() => boolean) | null,
+): Promise<FolderUndoExecuted> {
     state.used = true
     return await withFolderLock(state.rootKey, async () => {
         try {
             const backend = createFolderBackend()
-            const refusal = await checkConsent(backend, state.ws, state.canon)
+            const refusal = await checkConsent(backend, { owner: state.owner, canon: state.canon, at, grantId: state.grantId, holds, rootKey: state.rootKey })
             if (refusal !== null) {
                 return refusal
             }
             const blobs = await readBlobs(state.scope)
             const classified = classifyFolderUndo(state.scope.steps, state.observed, (key) => blobs.has(key), choice)
             return await runPlan({
-                ws: state.ws, canon: state.canon, rootKey: state.rootKey, backend, entries: state.entries,
+                owner: state.owner, at, grantId: state.grantId, holds, rootKey: state.rootKey, backend, entries: state.entries,
                 plan: planFolderUndo(classified, state.observed, state.scope.extras), blobs,
             })
         } finally {
@@ -922,8 +1030,11 @@ export function cancelFolderUndo(ticket: FolderUndoTicket): void {
 }
 
 type PlanContext = {
-    ws: string
-    canon: string
+    owner: string | FolderUndoOwner
+    at: string | FolderAddress
+    grantId: string | null
+    /** A grant's barrier, checked right before each native call of the plan; null for a workspace. */
+    holds: (() => boolean) | null
     rootKey: string
     backend: FolderBackend
     entries: readonly FolderUndoEntry[]
@@ -942,10 +1053,12 @@ function toSkips(plan: FolderUndoPlan): FolderUndoSkip[] {
 /**
  * The actions of a plan, one at a time, each as an intent-log write of its own: the observed content is the undo copy, and
  * the Rust call expects exactly the observed state. A stop leaves what was restored as done undo entries, and the no-call
- * paths are marked. Called with the root lock held.
+ * paths are marked. A grant's marks are written only while its barrier holds, checked in the same synchronous turn that
+ * queues the mark link, so a seal's clear (queued after the seal) can never be followed by a surviving mark. Called with the
+ * root lock held.
  */
 async function runPlan(context: PlanContext): Promise<FolderUndoResult> {
-    const { ws, rootKey, entries, plan } = context
+    const { owner, rootKey, entries, plan, holds } = context
     const executionRun = `u-${randomHex(6)}`
     const convOf = new Map(entries.map((entry) => [entry.id, entry.conv] as const))
     const done: PlannedAction[] = []
@@ -960,10 +1073,10 @@ async function runPlan(context: PlanContext): Promise<FolderUndoResult> {
         done.push(action)
     }
 
-    if (plan.marks.length > 0) {
-        const at = Date.now()
+    if (plan.marks.length > 0 && (holds === null || holds())) {
+        const now = Date.now()
         const written: FolderUndoEntry[] = plan.marks.map((mark) => ({
-            id: mintEntryId(), at, state: 'done', run: executionRun, conv: convOf.get(mark.undoOf[0]) ?? null, ws, rootKey, op: 'mark',
+            id: mintEntryId(), at: now, state: 'done', run: executionRun, conv: convOf.get(mark.undoOf[0]) ?? null, ...ownerFields(owner), rootKey, op: 'mark',
             rel: mark.rel, preKey: null, preHash: mark.hash, postHash: mark.hash, mode: null, tmp: null, size: 0, undoOf: mark.undoOf,
         }))
         await journalStep(async () => {
@@ -971,7 +1084,7 @@ async function runPlan(context: PlanContext): Promise<FolderUndoResult> {
                 const store = await getAppStore()
                 const read = await readIndex(store)
                 if (read.kind === 'ok') {
-                    await putKey(store, FOLDER_UNDO_INDEX_KEY, encodeIndex({ v: 1, entries: [...read.index.entries, ...written] }))
+                    await putKey(store, FOLDER_UNDO_INDEX_KEY, encodeIndex([...read.index.entries, ...written]))
                 }
             } catch (error) {
                 console.error('Folder: Failed to mark the unchanged paths of an undo:', error)
@@ -983,7 +1096,7 @@ async function runPlan(context: PlanContext): Promise<FolderUndoResult> {
     await auditRestored([
         ...done.map((action) => ({ rel: action.rel, absent: action.target === 'absent', undoOf: action.undoOf })),
         ...plan.marks.map((mark) => ({ rel: mark.rel, absent: mark.hash === 'absent', undoOf: mark.undoOf })),
-    ], ws, convOf)
+    ], owner, context.grantId, convOf)
     return { restored, total: plan.total, stop, skipped: toSkips(plan), noCopy }
 }
 
@@ -994,11 +1107,11 @@ async function runAction(
     convOf: ReadonlyMap<string, string | null>,
     noCopy: string[],
 ): Promise<FolderUndoStop | null> {
-    const { ws, canon, rootKey, backend, blobs } = context
+    const { owner, at, holds, rootKey, backend, blobs } = context
     const { rel, observed } = action
     let copy: Uint8Array | null = null
     if (observed.kind === 'file' && !action.noCopy) {
-        const read = await backend.readMany(canon, [rel], { perFile: FOLDER_UNDO_BLOB_MAX, total: FOLDER_UNDO_BLOB_MAX })
+        const read = await backend.readMany(at, [rel], { perFile: FOLDER_UNDO_BLOB_MAX, total: FOLDER_UNDO_BLOB_MAX })
         if (read.ok === false) {
             return { kind: 'failed', rel, reason: failReason(read.code) }
         }
@@ -1024,7 +1137,7 @@ async function runAction(
     const tmp = action.kind === 'delete' ? null : mintWriteTemp()
     const id = mintEntryId()
     const entry: FolderUndoEntry = {
-        id, at: Date.now(), state: 'pending', run: executionRun, conv: convOf.get(action.undoOf[0]) ?? null, ws, rootKey,
+        id, at: Date.now(), state: 'pending', run: executionRun, conv: convOf.get(action.undoOf[0]) ?? null, ...ownerFields(owner), rootKey,
         op: action.kind, rel, preKey: copy === null ? null : blobKeyOf(id),
         preHash: observed.kind === 'file' ? observed.hash : 'absent', postHash: action.target,
         mode: observed.kind === 'file' ? observed.mode : null, tmp, size: copy === null ? 0 : copy.byteLength, undoOf: action.undoOf,
@@ -1034,12 +1147,16 @@ async function runAction(
     }
     inFlight.add(id)
     void capsLink()
+    if (holds !== null && !holds()) {
+        await removeLink(id)
+        return { kind: 'failed', rel, reason: 'blocked' }
+    }
 
     const result = action.kind === 'delete'
-        ? await backend.delete(canon, rel, action.expect, mintWriteToken())
+        ? await backend.delete(at, rel, action.expect, mintWriteToken())
         : action.kind === 'create'
-            ? await backend.write(canon, rel, target as Uint8Array, 'absent', tmp as string, action.mode ?? undefined)
-            : await backend.write(canon, rel, target as Uint8Array, action.expect, tmp as string)
+            ? await backend.write(at, rel, target as Uint8Array, 'absent', tmp as string, action.mode ?? undefined)
+            : await backend.write(at, rel, target as Uint8Array, action.expect, tmp as string)
     if (result.ok === true) {
         if (await doneLink(id)) {
             inFlight.delete(id)
@@ -1055,7 +1172,8 @@ async function runAction(
 
 async function auditRestored(
     paths: readonly { rel: string, absent: boolean, undoOf: readonly string[] }[],
-    ws: string,
+    owner: string | FolderUndoOwner,
+    grantId: string | null,
     convOf: ReadonlyMap<string, string | null>,
 ): Promise<void> {
     if (paths.length === 0) {
@@ -1068,7 +1186,9 @@ async function auditRestored(
             const conv = convOf.get(path.undoOf[0]) ?? null
             appendAudit({
                 dec: 'undone', src: 'undo', url: 'internal:folder', tool: path.absent ? 'folder_delete' : 'folder_write',
-                cap: path.absent ? 'folder-delete' : 'folder-write', args: { path: path.rel }, ws,
+                cap: path.absent ? 'folder-delete' : 'folder-write', args: { path: path.rel },
+                // A grant entry has no workspace: it carries the subject and the grant id, which the grant-history clear selects by.
+                ...(typeof owner === 'string' ? { ws: owner } : { folderGrant: { subject: owner.sub, grant: grantId, rights: null, duration: null } }),
                 conv, mode: conv !== null && conv.startsWith('hybrid:') ? 'hybrid' : 'utility',
             })
         }
@@ -1077,27 +1197,87 @@ async function auditRestored(
     }
 }
 
-// ---- workspace removal ----
+// ---- availability ----
+
+/**
+ * The id of a live grant that can undo `subject`'s entries at `rootKey`: the same subject, state `ok` or `unchecked`, any
+ * duration, and a canon whose root key is `rootKey`. Null when there is none or the grant list fails. This lives here because
+ * `folderGrants` must not import `folderConsent`, which `folderRootKey` imports lazily.
+ */
+export async function findFolderUndoGrant(subject: GrantSubject, rootKey: string): Promise<string | null> {
+    try {
+        const { listFolderGrants } = await import('./folderGrants')
+        const listed = await listFolderGrants()
+        if (listed.ok === false) {
+            return null
+        }
+        for (const grant of listed.grants) {
+            if (grant.subject.kind === subject.kind && grant.subject.id === subject.id && (grant.state === 'ok' || grant.state === 'unchecked')
+                && await folderRootKey(grant.canon) === rootKey) {
+                return grant.id
+            }
+        }
+        return null
+    } catch (error) {
+        console.error('Folder: Failed to look up the grant for an undo:', error)
+        return null
+    }
+}
+
+// ---- owner removal ----
+
+/**
+ * Removes the entries `owns` selects, pinned or in flight, index first and then the copies, in one journal link. The index
+ * is written only when something is selected, and as v1 when no grant entry remains. Returns `null` when the index is
+ * unreadable or newer (nothing written), else whether an entry was removed. Throws what the store throws.
+ */
+function removeOwnedEntries(owns: (entry: FolderUndoEntry) => boolean): Promise<boolean | null> {
+    return journalStep(async () => {
+        const store = await getAppStore()
+        const read = await readIndex(store)
+        if (read.kind !== 'ok') {
+            return null
+        }
+        const gone = read.index.entries.filter(owns)
+        if (gone.length === 0) {
+            return false
+        }
+        const ids = new Set(gone.map((entry) => entry.id))
+        await putKey(store, FOLDER_UNDO_INDEX_KEY, encodeIndex(read.index.entries.filter((entry) => !ids.has(entry.id))))
+        await deleteBlobs(store, gone.filter((entry) => entry.preKey !== null).map((entry) => entry.preKey as string))
+        return true
+    })
+}
 
 /** Removes every entry of the workspace, pinned or in flight, index first and then the copies. Never rejects. */
 export async function removeWorkspaceFolderUndo(ws: string): Promise<void> {
     try {
-        await journalStep(async () => {
-            const store = await getAppStore()
-            const read = await readIndex(store)
-            if (read.kind !== 'ok') {
-                return
-            }
-            const gone = read.index.entries.filter((entry) => entry.ws === ws)
-            if (gone.length === 0) {
-                return
-            }
-            const ids = new Set(gone.map((entry) => entry.id))
-            await putKey(store, FOLDER_UNDO_INDEX_KEY, encodeIndex({ v: 1, entries: read.index.entries.filter((entry) => !ids.has(entry.id)) }))
-            await deleteBlobs(store, gone.filter((entry) => entry.preKey !== null).map((entry) => entry.preKey as string))
-        })
+        await removeOwnedEntries((entry) => ownsEntry(entry, ws))
     } catch (error) {
         console.error('Folder: Failed to remove the undo journal of a workspace:', error)
+    }
+}
+
+/** Removes every entry the grant subject owns, pinned or in flight. Never rejects. */
+export async function removeGrantFolderUndo(subject: GrantSubject): Promise<void> {
+    try {
+        await removeOwnedEntries((entry) => ownsEntry(entry, { kind: 'grant', sub: subject }))
+    } catch (error) {
+        console.error('Folder: Failed to remove the undo journal of a grant subject:', error)
+    }
+}
+
+/**
+ * Removes every grant-owned entry and its copy, pinned or in flight: an entry a write appended just before a seal is removed
+ * here, and the write's own `doneLink` then finds no id. Workspace entries stay. An unreadable or newer index is not written
+ * (MC-350) and answers `ok: false`; no grant entry answers `removed: false` with no write. Never rejects.
+ */
+export async function clearGrantFolderUndo(): Promise<{ ok: true, removed: boolean } | { ok: false, detail: string }> {
+    try {
+        const removed = await removeOwnedEntries((entry) => entry.owner !== undefined)
+        return removed === null ? { ok: false, detail: 'folder undo index: unreadable or newer' } : { ok: true, removed }
+    } catch (error) {
+        return { ok: false, detail: error instanceof Error ? error.message : 'folder undo index: failed' }
     }
 }
 
@@ -1128,7 +1308,7 @@ export async function folderJournalAtBoot(deps?: { desktop?: () => boolean }): P
             }
             if (trimmed.size > 0) {
                 const keys = read.index.entries.filter((entry) => trimmed.has(entry.id) && entry.preKey !== null).map((entry) => entry.preKey as string)
-                await putKey(store, FOLDER_UNDO_INDEX_KEY, encodeIndex({ v: 1, entries: read.index.entries.filter((entry) => !trimmed.has(entry.id)) }))
+                await putKey(store, FOLDER_UNDO_INDEX_KEY, encodeIndex(read.index.entries.filter((entry) => !trimmed.has(entry.id))))
                 await deleteBlobs(store, keys)
             }
             return true
@@ -1154,7 +1334,7 @@ export async function folderJournalAtBoot(deps?: { desktop?: () => boolean }): P
         for (const binding of await listFolderBindings()) {
             const rootKey = await folderRootKey(binding.canon)
             if (pending.has(rootKey)) {
-                await withFolderLock(rootKey, () => resolveHeld(rootKey, binding.canon))
+                await withFolderLock(rootKey, () => resolveHeld(rootKey, { kind: 'root', canon: binding.canon }))
             }
         }
     } catch (error) {

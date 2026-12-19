@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 /**
- * The script approvals clear sits fourth, right after the folder clear, on the page path (`installRtbRestore`) and the
- * start-up path (`runRtbBootRestore`): the stages run for real with injected collaborators and the script clear is the
- * stage's DEFAULT dependency, over the real approvals store on an in-memory byte store. A failed clear stops the restore with
+ * The grant history clear sits right after the folder clear and the script approvals clear right after that, on the page
+ * path (`installRtbRestore`) and the start-up path (`runRtbBootRestore`): the stages run for real with injected collaborators
+ * and the script clear is the stage's DEFAULT dependency, over the real approvals store on an in-memory byte store. A failed clear stops the restore with
  * nothing replaced and the new message; every seal is released on a stop; a landed restore and a first-life reload keep the
  * script seal, and the recovery exit releases it. This file loads the script module, so it only runs on a build that has it;
  * the byte-level reproducers are in restoreClearsScriptApprovals.test.ts.
@@ -68,6 +68,8 @@ vi.mock('src/ts/stores.svelte', async () => {
 })
 
 const KEY = 'consent/script-approvals.json'
+const JOURNAL_KEY = 'consent/folder-undo/index.json'
+const NEWER_JOURNAL = '{"v":3,"entries":[]}'
 const FACTS: RtbInstallFacts = { assetsWritten: 0, assetsPresent: 0, skippedAssets: [], inlays: { written: 0, skipped: [], changed: false } }
 const HASH = '931b725c0952f3f44273d527d98dfde14d8b9e93ae8389759bba6442c824a82f'
 const GOLDEN_APPROVALS = `{"v":1,"approvals":{"w1":{"aaaaaaaa":{"hash":"${HASH}","at":1700000000000}}}}`
@@ -82,6 +84,7 @@ type Loaded = {
     boot: typeof import('src/ts/drive/rtbBootRestore')
     grants: typeof import('src/ts/process/mcp/toolGrants')
     scripts: typeof import('src/ts/process/mcp/scriptApprovals')
+    history: typeof import('src/ts/process/mcp/folder/folderGrantHistory')
 }
 
 /** A fresh page over the same store: every module reloaded. */
@@ -96,6 +99,7 @@ async function load(): Promise<Loaded> {
         boot: await import('src/ts/drive/rtbBootRestore'),
         grants: await import('src/ts/process/mcp/toolGrants'),
         scripts: await import('src/ts/process/mcp/scriptApprovals'),
+        history: await import('src/ts/process/mcp/folder/folderGrantHistory'),
     }
     setPageStorageMode({ kind: 'store2' })
     fw = installFolderWire('windows')
@@ -229,6 +233,47 @@ describe('the page restore (installRtbRestore)', () => {
         expect(await page.scripts.lookupScriptApproval('w1', 'aaaaaaaa', HASH)).toBe(true)
     })
 
+    test('B11 the grant history clear runs right after the folder clear and before the script clear', async () => {
+        seed(GOLDEN_APPROVALS)
+        const page = await load()
+        logScriptWrites()
+        const r = rig(page, { deps: { clearGrantHistory: async () => { h.log.push('clear-history'); return await page.history.clearGrantHistoryForRestore() } } })
+
+        expect((await page.install.installRtbRestore(r.plan, r.hold, r.deps)).kind).toBe('landed')
+
+        expect(h.log).toEqual(['copy', 'plan', 'clear-grants', 'clear-stdio', 'folder_grants_revoke_all', 'folder_forget_all', 'clear-history', 'script-write', 'plugin-clear', 'commit'])
+    })
+
+    test('B11 a grant history clear that fails stops with nothing replaced and its own message; the script clear, the plugin clear and the commit do not run', async () => {
+        seed(GOLDEN_APPROVALS)
+        const page = await load()
+        logScriptWrites()
+        const r = rig(page, { deps: { clearGrantHistory: async () => ({ ok: false, detail: 'journal busy' }) } })
+
+        const end = await page.install.installRtbRestore(r.plan, r.hold, r.deps)
+
+        expect(end).toMatchObject({ kind: 'stopped', outcome: 'nothing-replaced', cause: 'grant-history-unwritable' })
+        expect(r.errors).toEqual([withCopiedKept(language.restoreGrantHistoryClearFailed('journal busy'))])
+        expect(h.log).not.toContain('script-write')
+        expect(h.log).not.toContain('plugin-clear')
+        expect(h.log).not.toContain('commit')
+        expect(r.releases).toEqual([false])
+        expect(stored()).toBe(GOLDEN_APPROVALS)
+    })
+
+    test('B11 a journal written by a newer build is not touched, and the real history clear stops the restore', async () => {
+        store.files.set(JOURNAL_KEY, new TextEncoder().encode(NEWER_JOURNAL))
+        const page = await load()
+        const r = rig(page)
+
+        const end = await page.install.installRtbRestore(r.plan, r.hold, r.deps)
+
+        expect(end).toMatchObject({ kind: 'stopped', outcome: 'nothing-replaced', cause: 'grant-history-unwritable' })
+        expect(r.errors).toEqual([withCopiedKept(language.restoreGrantHistoryClearFailed('folder undo index: unreadable or newer'))])
+        expect(new TextDecoder().decode(store.files.get(JOURNAL_KEY))).toBe(NEWER_JOURNAL)
+        expect(h.log).not.toContain('commit')
+    })
+
     test('B10 a restore that stops after the clear (the commit is refused) releases the script seal, with the file already empty', async () => {
         seed(GOLDEN_APPROVALS)
         const page = await load()
@@ -261,7 +306,7 @@ describe('the start-up restore (runRtbBootRestore)', () => {
     } as unknown as VerifiedRtb
     const INSTALLED = { status: 'installed', manifestKey: 'm', value: null as unknown as CommitKey, flushed: true, repair: { dropped: 0, changed: 0, recovered: 0 } } as BootImportFinish
 
-    function bootRig(page: Loaded, entry: 'exit' | 'first-life' = 'exit') {
+    function bootRig(page: Loaded, entry: 'exit' | 'first-life' = 'exit', extra: Partial<RtbBootDeps> = {}) {
         const errors: string[] = []
         const releases: boolean[] = []
         const audits: string[] = []
@@ -301,6 +346,7 @@ describe('the start-up restore (runRtbBootRestore)', () => {
             clearAlert: () => { },
             markReload: () => { },
             reload: () => { h.log.push('reload') },
+            ...extra,
         }
         return { run: () => page.boot.runRtbBootRestore(picked, target, deps), errors, releases, audits, installerStarted: () => installerStarted }
     }
@@ -337,6 +383,45 @@ describe('the start-up restore (runRtbBootRestore)', () => {
         expect(page.approval.workspaceStdioSealed()).toBe(false)
         store.failWrite = null
         expect(await page.scripts.approveScript('w1', 'bbbbbbbb', HASH)).toEqual({ ok: true })
+    })
+
+    test('B11 the grant history clear comes right after the folder clear and before the script clear', async () => {
+        seed(GOLDEN_APPROVALS)
+        const page = await load()
+        logScriptWrites()
+        const r = bootRig(page, 'exit', { clearGrantHistory: async () => { h.log.push('clear-history'); return await page.history.clearGrantHistoryForRestore() } })
+
+        expect(await r.run()).toEqual({ kind: 'finished', result: INSTALLED })
+
+        expect(h.log).toEqual(['clear-grants', 'clear-stdio', 'folder_grants_revoke_all', 'folder_forget_all', 'clear-history', 'script-write', 'plugin-clear', 'stage-keys'])
+    })
+
+    test('B11 a grant history clear that fails ends cancelled with its own message: no script clear, no installer, no staging, every seal released', async () => {
+        seed(GOLDEN_APPROVALS)
+        const page = await load()
+        logScriptWrites()
+        const r = bootRig(page, 'exit', { clearGrantHistory: async () => ({ ok: false, detail: 'journal busy' }) })
+
+        expect(await r.run()).toEqual({ kind: 'cancelled' })
+
+        expect(r.errors).toEqual([withCopiedKept(language.restoreGrantHistoryClearFailed('journal busy'))])
+        expect(r.installerStarted()).toBe(false)
+        expect(h.log).not.toContain('script-write')
+        expect(h.log).not.toContain('stage-keys')
+        expect(r.releases).toEqual([false])
+        expect(stored()).toBe(GOLDEN_APPROVALS)
+    })
+
+    test('B11 a journal written by a newer build is not touched, and the real history clear cancels the restore', async () => {
+        store.files.set(JOURNAL_KEY, new TextEncoder().encode(NEWER_JOURNAL))
+        const page = await load()
+        const r = bootRig(page)
+
+        expect(await r.run()).toEqual({ kind: 'cancelled' })
+
+        expect(r.errors).toEqual([withCopiedKept(language.restoreGrantHistoryClearFailed('folder undo index: unreadable or newer'))])
+        expect(new TextDecoder().decode(store.files.get(JOURNAL_KEY))).toBe(NEWER_JOURNAL)
+        expect(r.installerStarted()).toBe(false)
     })
 
     test('B10 the recovery exit releases the script seal like the other seals, with the file empty', async () => {
