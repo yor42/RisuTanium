@@ -6575,6 +6575,7 @@ export const languageJapanese = {
         pinUnknownConnection: "名前のない接続",
         fixInManager: "プリセット管理で修正",
         pinRefusedAtSend: "このプリセットの接続がないか、モデルに合わなくなったため、何も送信されませんでした。プリセット管理で接続を選択してください。",
+        customModelNotFound: "カスタムモデルが見つからないため、何も送信されませんでした。別のモデルを選択してください。",
         editor: {
             heading: "タスクプリセット",
             newPreset: "新しいタスクプリセット",
