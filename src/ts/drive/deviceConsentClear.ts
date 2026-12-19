@@ -3,10 +3,11 @@ import { alertNormalWait, waitUnreadNotice } from '../alert'
 import { clearWorkspaceStdioApprovalsForRestore } from '../process/mcp/stdioApproval'
 import { clearToolGrantsForRestore, type KeptSealedClear } from '../process/mcp/toolGrants'
 import { clearFolderConsentForRestore } from '../process/mcp/folder/folderConsent'
+import { clearGrantHistoryForRestore } from '../process/mcp/folder/folderGrantHistory'
 import { clearScriptApprovalsForRestore } from '../process/mcp/scriptApprovals'
 
 /**
- * The device-local consent a `.bin` import clears (D-06): the four stores a `.rtb` restore also clears. A `.bin` carries none
+ * The device-local consent a `.bin` import clears (D-06): the five stores a `.rtb` restore also clears. A `.bin` carries none
  * of them, so an import that replaces the profile must not leave approvals made for the profile it replaces. The clear runs
  * after every question the import asks and before its commit; this file never touches a restore point (D-19).
  *
@@ -17,7 +18,7 @@ import { clearScriptApprovalsForRestore } from '../process/mcp/scriptApprovals'
  * - an end that cannot be told (unconfirmed, a throw) keeps every seal.
  */
 
-export type ConsentStore = 'tool-approvals' | 'program-approvals' | 'folder-links' | 'script-approvals'
+export type ConsentStore = 'tool-approvals' | 'program-approvals' | 'folder-links' | 'grant-history' | 'script-approvals'
 
 export type StoreClear =
     | { store: ConsentStore, state: 'cleared', release: () => void, removed: boolean, kept: string | null }
@@ -31,11 +32,12 @@ export type ImportConsentClear = {
 
 export type ImportClearStep = { store: ConsentStore, clear: () => Promise<KeptSealedClear> }
 
-/** The `.rtb` order: tool grants, workspace stdio, folder links, script approvals. Each keeps its seal on failure. */
+/** The `.rtb` order: tool grants, workspace stdio, folder links, grant history, script approvals. Each keeps its seal on failure. */
 export const DEFAULT_IMPORT_CLEARS: readonly ImportClearStep[] = [
     { store: 'tool-approvals', clear: () => clearToolGrantsForRestore({ onFailure: 'keep-sealed' }) },
     { store: 'program-approvals', clear: () => clearWorkspaceStdioApprovalsForRestore({ onFailure: 'keep-sealed' }) },
     { store: 'folder-links', clear: () => clearFolderConsentForRestore({ onFailure: 'keep-sealed' }) },
+    { store: 'grant-history', clear: () => clearGrantHistoryForRestore({ onFailure: 'keep-sealed' }) },
     { store: 'script-approvals', clear: () => clearScriptApprovalsForRestore({ onFailure: 'keep-sealed' }) },
 ]
 
@@ -77,6 +79,8 @@ function nameOf(store: ConsentStore): string {
             return language.binImportConsent.programApprovals
         case 'folder-links':
             return language.binImportConsent.folderLinks
+        case 'grant-history':
+            return language.binImportConsent.grantHistory
         case 'script-approvals':
             return language.binImportConsent.scriptApprovals
     }
@@ -95,7 +99,10 @@ export function settleDeviceConsent(clear: ImportConsentClear, outcome: ImportCo
         return { notices: [] }
     }
     clear.settled = true
-    const failed = clear.stores.filter((entry) => entry.state === 'failed')
+    const failedAll = clear.stores.filter((entry) => entry.state === 'failed')
+    // The history store has no seal and is not an approval, so the shared "off until restart" wrappers do not describe it.
+    const failed = failedAll.filter((entry) => entry.store !== 'grant-history')
+    const historyFailed = failedAll.some((entry) => entry.store === 'grant-history')
     const removed = clear.stores.filter((entry) => entry.state === 'cleared' && entry.removed)
     const stdioKept = clear.stores.find((entry): entry is Extract<StoreClear, { state: 'cleared' }> =>
         entry.store === 'program-approvals' && entry.state === 'cleared' && entry.kept !== null)
@@ -103,6 +110,11 @@ export function settleDeviceConsent(clear: ImportConsentClear, outcome: ImportCo
     const failedNotice = (text: (items: string) => string) => {
         if (failed.length > 0) {
             notices.push(text(listOf(failed)))
+        }
+    }
+    const historyNotice = () => {
+        if (historyFailed) {
+            notices.push(language.binImportConsent.historyNotCleared)
         }
     }
     const stdioNotice = () => {
@@ -123,10 +135,12 @@ export function settleDeviceConsent(clear: ImportConsentClear, outcome: ImportCo
     switch (outcome) {
         case 'page-landed':
             failedNotice(language.binImportConsent.notClearedPage)
+            historyNotice()
             stdioNotice()
             break
         case 'page-unconfirmed':
             failedNotice(language.binImportConsent.notClearedBoot)
+            historyNotice()
             break
         case 'page-refused':
             releaseAll()
@@ -143,6 +157,7 @@ export function settleDeviceConsent(clear: ImportConsentClear, outcome: ImportCo
                 }
             }
             failedNotice(language.binImportConsent.notClearedBoot)
+            historyNotice()
             stdioNotice()
             break
         case 'boot-cancelled':

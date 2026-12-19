@@ -98,8 +98,8 @@ describe('entry status', () => {
         }
     })
 
-    test('the shipped table is empty: reminders and scheduled runs read inert', () => {
-        expect(Object.keys(SCHEDULE_ACTIONS)).toEqual([])
+    test('the shipped table holds run only: a reminder reads inert, and so does a run of another shape', () => {
+        expect(Object.keys(SCHEDULE_ACTIONS)).toEqual(['run'])
         for (const action of ['remind', 'run']) {
             expect(statusOf(entry({ action }), SCHEDULE_ACTIONS)).toBe('inert')
         }
@@ -117,5 +117,14 @@ describe('schedulesLeftOut', () => {
         const list = [entry(), entry({ id: 'b', action: 'other' }), 4]
         expect(schedulesLeftOut({ utilitySchedules: list }, TEST_ACTIONS)).toEqual({ count: 3, unreadable: 2 })
         expect(schedulesLeftOut({ utilitySchedules: list })).toEqual({ count: 3, unreadable: 3 })
+    })
+
+    test('a well-formed run counts as left out but not as unreadable; a broken one counts in both', () => {
+        const run = (id: string, presetId: string) => entry({
+            id, action: 'run', target: { kind: 'utility', conversationId: 'c' },
+            trigger: { kind: 'wall', time: { h: 1, m: 2 }, repeat: { kind: 'daily' } }, run: { presetId }, text: 't',
+        })
+        expect(schedulesLeftOut({ utilitySchedules: [run('a', 'p')] })).toEqual({ count: 1, unreadable: 0 })
+        expect(schedulesLeftOut({ utilitySchedules: [run('a', 'p'), run('b', '')] })).toEqual({ count: 2, unreadable: 1 })
     })
 })

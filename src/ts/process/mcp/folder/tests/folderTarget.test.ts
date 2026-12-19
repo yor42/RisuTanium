@@ -6,7 +6,7 @@
 import { describe, expect, test, vi } from 'vitest'
 import { newToolLoop, type ToolLoopGrantEntry, type ToolLoopState } from '../../../request/toolLoop'
 import {
-    FOLDER_GRANT_ARG, FOLDER_GRANT_JOURNAL_MODE, folderAddressOf, folderChangedKey, folderGrantAuditOf, folderGrantUndoMode, folderRunSubjectOf,
+    FOLDER_GRANT_ARG, folderAddressOf, folderChangedKey, folderGrantAuditOf, folderGrantUndoMode, folderRunSubjectOf,
     folderTargetOf, folderToolRightsAllow, folderWriteRightOf,
 } from '../folderApproval'
 import type { FolderRight } from '../folderRights'
@@ -154,10 +154,6 @@ describe('the grant undo rule', () => {
         expect(folderGrantUndoMode('once', 'no-copy')).toBe('off')
         expect(folderGrantUndoMode('session', 'keep')).toBe('keep')
         expect(folderGrantUndoMode('remembered', 'no-copy')).toBe('no-copy')
-    })
-
-    test('(NR) no grant change is journaled in this version', () => {
-        expect(FOLDER_GRANT_JOURNAL_MODE).toBe('off')
     })
 })
 

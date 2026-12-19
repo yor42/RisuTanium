@@ -16,8 +16,8 @@ import { callTool, decodeToolCall, encodeToolCall } from "../mcp/mcp"
 import type { RPCToolCallContent } from "../mcp/mcplib"
 import type { RequestDataArgumentExtended, requestDataResponse, StreamResponseChunk } from './request'
 import { abortedResult, beginToolRound, gateResult, refusedToolContent, runAborted, toolBlockGate } from './toolLoop'
-import { applyAdditionalParameters, applyParameters, getAdditionalParameters } from './shared'
-import { limitedField, sendArgKey, sendKeyLine } from './secretKey'
+import { applyAdditionalParameters, applyParameters, requestAdditionalParameters } from './shared'
+import { limitedField, sendArgKey, sendKeyLine, sendPinnedOr } from './secretKey'
 import { isSecretRef } from 'src/ts/secretRef'
 import { parseAnthropicUsage } from '../../usage/usageParse'
 import { createAnthropicStreamReader } from './anthropicStreamRead'
@@ -88,9 +88,9 @@ export async function requestClaude(arg:RequestDataArgumentExtended):Promise<req
     const ollamaCloudAnthropic = aiModel === 'ollama-cloud'
     let replacerURL = arg.customURL ?? ('https://api.anthropic.com/v1/messages')
     // One line of the field, resolved whole: a Bedrock key line is the AKID:SECRET:region triple and is split after resolution.
-    let apiKey = arg.key
+    let apiKey = await sendPinnedOr(arg, async () => arg.key
         ? await sendArgKey(arg)
-        : await sendKeyLine(arg, (aiModel === 'reverse_proxy') ? 'proxyKey' : 'claudeAPIKey')
+        : await sendKeyLine(arg, (aiModel === 'reverse_proxy') ? 'proxyKey' : 'claudeAPIKey'))
     const maxTokens = arg.maxTokens
     if(aiModel === 'reverse_proxy' && db.autofillRequestUrl){
         if(replacerURL.endsWith('v1')){
@@ -396,11 +396,12 @@ export async function requestClaude(arg:RequestDataArgumentExtended):Promise<req
         'thinking_tokens': 'thinking.budget_tokens'
     }, arg.mode, {
         modelId: arg.modelInfo.id,
-        temperature: arg.temperatureOverride
+        temperature: arg.temperatureOverride,
+        parameterOverrides: arg.parameterOverrides
     })
 
     // Handle thinking mode: off, adaptive, or budget
-    const thinkingType = resolveClaudeThinkingType(arg.modelInfo.flags, db.thinkingType)
+    const thinkingType = resolveClaudeThinkingType(arg.modelInfo.flags, arg.thinkingOverrides?.thinkingType ?? db.thinkingType)
 
     if(thinkingType === 'off'){
         if(arg.modelInfo.flags.includes(LLMFlags.claudeThinkingOnByDefault) && !arg.modelInfo.flags.includes(LLMFlags.claudeThinkingAlwaysOn)){
@@ -414,7 +415,7 @@ export async function requestClaude(arg:RequestDataArgumentExtended):Promise<req
         // Adaptive thinking mode
         delete body.thinking
         body.thinking = { type: 'adaptive', display: 'summarized' }
-        let effort = db.adaptiveThinkingEffort ?? 'high'
+        let effort = arg.thinkingOverrides?.adaptiveThinkingEffort ?? db.adaptiveThinkingEffort ?? 'high'
         if(effort === 'xhigh' && !arg.modelInfo.flags.includes(LLMFlags.claudeXHighEffort)){
             effort = 'high'
         }
@@ -436,7 +437,7 @@ export async function requestClaude(arg:RequestDataArgumentExtended):Promise<req
     }
 
     const bedrock = arg.modelInfo.format === LLMFormat.AWSBedrockClaude
-    const additionalParams = getAdditionalParameters(aiModel)
+    const additionalParams = requestAdditionalParameters(arg)
     const hasCustomAnthropicBeta = additionalParams.some(([key]) => {
         return key.startsWith('header::') && key.slice('header::'.length).toLocaleLowerCase() === 'anthropic-beta'
     })

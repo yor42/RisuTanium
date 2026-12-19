@@ -193,7 +193,7 @@ describe('an index this build cannot use is never touched (J42, MC-350)', () => 
     const entry = () => entryOf({ op: 'replace', rel: 'a.md' })
     const cases: [string, () => Uint8Array][] = [
         ['unreadable bytes', () => new Uint8Array([0xff, 0xfe])],
-        ['a newer version', () => enc(JSON.stringify({ v: 2, entries: [] }))],
+        ['a newer version', () => enc(JSON.stringify({ v: 3, entries: [] }))],
         ['an unknown op', () => enc(JSON.stringify({ v: 1, entries: [{ ...entry(), op: 'copy' }] }))],
         ['a duplicate id', () => { const e = entry(); return enc(JSON.stringify({ v: 1, entries: [e, e] })) }],
         ['an unknown entry key', () => enc(JSON.stringify({ v: 1, entries: [{ ...entry(), extra: 1 }] }))],

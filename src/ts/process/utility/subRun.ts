@@ -1,5 +1,4 @@
 import type { OpenAIChat } from '../index.svelte'
-import { requestChatDataMain, type requestDataResponse } from '../request/request'
 import { roundLimitOf, type ToolLoopState } from '../request/toolLoop'
 import { escapeBidiControls } from '../mcp/bidiEscape'
 import { DELEGATE_FIELD_MAX } from '../mcp/delegateclient'
@@ -7,11 +6,11 @@ import type { DelegateSink } from '../mcp/delegateSink'
 import { applyTurnScope, buildTurnScope } from './turnScope'
 
 /**
- * What a sub-task runs on. The default is the real request; a test supplies its own. The request is `requestChatDataMain`
- * and never `requestChatData`, which would try the configured fallback models.
+ * What a sub-task runs on. The default is the sink's own request, which carries the owner's model and connection; a test
+ * supplies its own. The sub-task never names a model, so it cannot leave the preset's pin.
  */
 export type SubRunDeps = {
-    request?: (arg: Parameters<typeof requestChatDataMain>[0], mode: 'model', signal: AbortSignal | null) => Promise<requestDataResponse>
+    request?: DelegateSink['request']
 }
 
 /** The system text every sub-task starts with. */
@@ -61,11 +60,10 @@ export async function runSubTask(root: ToolLoopState, sink: DelegateSink, task: 
         { role: 'system', content: system },
         { role: 'user', content: context === '' ? task : `${task}\n\nContext:\n${context}` },
     ]
-    const request = deps.request ?? requestChatDataMain
+    const request = deps.request ?? sink.request
     const result = await request({
         formated,
         bias: {},
-        staticModel: sink.model,
         tools: scope.tools,
         toolLoop: child,
         noMultiGen: true,
@@ -79,7 +77,7 @@ export async function runSubTask(root: ToolLoopState, sink: DelegateSink, task: 
         usagePurpose: sink.mode,
         usageSink: (entry) => sink.usage(entry),
         usageProgress: (soFar) => sink.progress(soFar.input + soFar.output + soFar.cacheRead + soFar.cacheWrite),
-    }, 'model', root.signal)
+    }, root.signal)
     if (root.signal?.aborted === true) {
         return 'Stopped before delegate_task finished.'
     }

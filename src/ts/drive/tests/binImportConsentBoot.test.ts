@@ -150,6 +150,12 @@ vi.mock('src/ts/process/mcp/folder/folderConsent', async (importOriginal) => {
         shell.events.push('folder:start'); const r = await real.clearFolderConsentForRestore(...args); shell.events.push('folder:end'); return r
     } }
 })
+vi.mock('src/ts/process/mcp/folder/folderGrantHistory', async (importOriginal) => {
+    const real = await importOriginal<typeof import('src/ts/process/mcp/folder/folderGrantHistory')>()
+    return { ...real, clearGrantHistoryForRestore: async (...args: Parameters<typeof real.clearGrantHistoryForRestore>) => {
+        shell.events.push('history:start'); const r = await (real.clearGrantHistoryForRestore as (...a: typeof args) => Promise<unknown>)(...args); shell.events.push('history:end'); return r
+    } }
+})
 vi.mock('src/ts/process/mcp/scriptApprovals', async (importOriginal) => {
     const real = await importOriginal<typeof import('src/ts/process/mcp/scriptApprovals')>()
     return { ...real, clearScriptApprovalsForRestore: async (...args: Parameters<typeof real.clearScriptApprovalsForRestore>) => {
@@ -172,6 +178,9 @@ import * as stdio from 'src/ts/process/mcp/stdioApproval'
 import * as folder from 'src/ts/process/mcp/folder/folderConsent'
 import * as folderGrants from 'src/ts/process/mcp/folder/folderGrants'
 import * as scripts from 'src/ts/process/mcp/scriptApprovals'
+import { resetFolderUndoForTests } from 'src/ts/process/mcp/folder/folderUndo'
+import { encodeIndex, FOLDER_UNDO_INDEX_KEY, type FolderUndoEntry } from 'src/ts/process/mcp/folder/folderUndoPlan'
+import { resetToolAuditForTests } from 'src/ts/process/mcp/toolAudit'
 import { resetScheduleStateForTests, scheduleStateSealed, SCHEDULE_STATE_KEY } from 'src/ts/process/utility/schedules/scheduleState'
 
 const GOLDEN = path.join(process.cwd(), 'src/ts/drive/tests/binGoldens/upstream-full.bin')
@@ -186,8 +195,13 @@ const UNREADABLE_STDIO = '{"v":2,"approvals":{"m1":{"h1":{"at":1}},"ws:A":{"s1":
 const SEEDED_SCRIPTS = JSON.stringify({ v: 1, approvals: { ws1: { abcd1234: { hash: 'a'.repeat(64), at: 1 } } } })
 const EMPTY_SCRIPTS = '{"v":1,"approvals":{}}'
 const N = language.binImportConsent
-const ALL_NAMES = [N.toolApprovals, N.programApprovals, N.folderLinks, N.scriptApprovals].map((name) => `- ${name}`).join('\n')
-const FULL_EVENTS = ['tool:start', 'tool:end', 'stdio:start', 'stdio:end', 'folder:start', 'folder:end', 'scripts:start', 'scripts:end']
+const ALL_NAMES = [N.toolApprovals, N.programApprovals, N.folderLinks, N.grantHistory, N.scriptApprovals].map((name) => `- ${name}`).join('\n')
+const FULL_EVENTS = ['tool:start', 'tool:end', 'stdio:start', 'stdio:end', 'folder:start', 'folder:end', 'history:start', 'history:end', 'scripts:start', 'scripts:end']
+/** One grant-owned journal entry: the history store's removable content. */
+const GRANT_ENTRY: FolderUndoEntry = {
+    id: 'g1', at: 1_700_000_000_000, state: 'done', run: 'r1', conv: 'c1', ws: null, owner: { kind: 'grant', sub: { kind: 'assistant', id: 'x' } },
+    rootKey: 'rk', op: 'replace', rel: 'a.txt', preKey: null, preHash: 'b'.repeat(64), postHash: 'c'.repeat(64), mode: null, tmp: null, size: 0,
+}
 const INSTALLED: BootImportResult = { status: 'installed', manifestKey: 'm', value: firstCommitKey({ current: { key: 'm', at: 0 }, staging: null }), flushed: true, repair: { dropped: 0, changed: 0, recovered: 0 } }
 const BLOCKED: BootImportResult = { status: 'blocked', reason: 'install-failed', detail: 'recorded' }
 const encode = (text: string) => new TextEncoder().encode(text)
@@ -207,6 +221,8 @@ beforeEach(() => {
     folder.resetFolderConsentForTests()
     folderGrants.resetFolderGrantsForTests()
     scripts.resetScriptApprovalsForTests()
+    resetFolderUndoForTests()
+    resetToolAuditForTests()
     resetScheduleStateForTests()
     h.os = null
     h.confirm = true
@@ -261,12 +277,13 @@ function importAtBoot(target: BootImportTarget) {
     return loadPickedBackupAtBoot(golden(), target)
 }
 
-/** One approval in each of the four stores, through each store's own writer or its own encoding. */
+/** One approval in each of the five stores, through each store's own writer or its own encoding. */
 async function seedAll(): Promise<void> {
     expect(await tool.addToolGrant('ws1', 'internal:workspace', 'write_file')).toBe(true)
     store.files.set(STDIO_KEY, encode(SEEDED_STDIO))
     expect(await folder.bindFolder('ws1', 'C:\\work\\x')).toEqual({ ok: true, persisted: true })
     store.files.set(SCRIPTS_KEY, encode(SEEDED_SCRIPTS))
+    store.files.set(FOLDER_UNDO_INDEX_KEY, encodeIndex([GRANT_ENTRY]))
 }
 
 const failKey = (key: string) => { store.failWrite = (written) => (written === key ? new Error('disk full') : null) }
@@ -318,6 +335,33 @@ describe('the boot .bin import clears device consent before its installer', () =
         expect(text(SCRIPTS_KEY)).toBe(EMPTY_SCRIPTS)
         expect(text(FOLDER_KEY)).toBe('{"v":1,"bindings":{}}')
         expect(JSON.parse(text(TOOL_KEY))).toEqual({ v: 2, grants: {} })
+        expect(JSON.parse(text(FOLDER_UNDO_INDEX_KEY))).toEqual({ v: 1, entries: [] })
+    })
+
+    test('T17f a failed grant history gets its own notice, is never listed in the approvals notice, and the later store is still cleared', async () => {
+        await seedAll()
+        const journal = text(FOLDER_UNDO_INDEX_KEY)
+        failKey(FOLDER_UNDO_INDEX_KEY)
+
+        const end = await importAtBoot(fakeTarget(INSTALLED))
+
+        expect(end.kind).toBe('finished')
+        expect(shell.events).toEqual([...FULL_EVENTS, 'boot-commit'])
+        expect(text(SCRIPTS_KEY)).toBe(EMPTY_SCRIPTS)
+        expect(text(FOLDER_UNDO_INDEX_KEY)).toBe(journal)
+        expect(normals()).toEqual([N.historyNotCleared])
+    })
+
+    test('T17g a journal written by a newer build is kept as it is and named in the history notice', async () => {
+        await seedAll()
+        const newer = '{"v":3,"entries":[]}'
+        store.files.set(FOLDER_UNDO_INDEX_KEY, encode(newer))
+
+        const end = await importAtBoot(fakeTarget(INSTALLED))
+
+        expect(end.kind).toBe('finished')
+        expect(text(FOLDER_UNDO_INDEX_KEY)).toBe(newer)
+        expect(normals()).toEqual([N.historyNotCleared])
     })
 
     test('T17a boot_bin_import_landed_releases_cleared_seals', async () => {
@@ -367,7 +411,17 @@ describe('a boot import that does not install', () => {
         expect(end).toEqual({ kind: 'cancelled' })
         expect(await seals()).toEqual(OPEN)
         // The failed store is never listed, and the stores that did clear are.
-        expect(normals()).toEqual([N.clearedNotImported([N.toolApprovals, N.programApprovals, N.folderLinks].map((name) => `- ${name}`).join('\n'))])
+        expect(normals()).toEqual([N.clearedNotImported([N.toolApprovals, N.programApprovals, N.folderLinks, N.grantHistory].map((name) => `- ${name}`).join('\n'))])
+    })
+
+    test('T17c3 boot_cancelled_never_lists_a_failed_grant_history', async () => {
+        await seedAll()
+        failKey(FOLDER_UNDO_INDEX_KEY)
+
+        const end = await importAtBoot(fakeTarget({ status: 'declined' }))
+
+        expect(end).toEqual({ kind: 'cancelled' })
+        expect(normals()).toEqual([N.clearedNotImported([N.toolApprovals, N.programApprovals, N.folderLinks, N.scriptApprovals].map((name) => `- ${name}`).join('\n'))])
     })
 
     test('T17c2 boot_read_failed_cancel_lists_after_message', async () => {

@@ -12,10 +12,10 @@ import { language } from "src/lang";
 import { fillLang } from "src/lang/fill";
 import { addFetchLog } from "src/ts/globalApi.svelte"
 import type { RequestDataArgumentExtended, requestDataResponse, StreamResponseChunk } from './request'
-import { applyAdditionalParameters, applyParameters, getAdditionalParameters, type LLMParameter } from './shared'
+import { applyAdditionalParameters, applyParameters, requestAdditionalParameters, type LLMParameter } from './shared'
 import { notifyBodyInterceptors } from "./bodyInterceptors"
 import { isSecretRef } from "src/ts/secretRef"
-import { limitedField, readKeyField, sendArgKey, sendKeyLine } from "./secretKey"
+import { limitedField, readKeyField, sendArgKey, sendKeyLine, sendPinnedOr } from "./secretKey"
 import { beginToolRound, endStreamForGate, gateResult, toolBlockGate } from "./toolLoop"
 import { isAndroidTransport } from "src/ts/storage/tauriByteTransport"
 import { parseJsonBody, readBodyText } from "src/ts/network/frozenBody"
@@ -352,7 +352,8 @@ export async function requestGoogleCloudVertex(arg:RequestDataArgumentExtended):
         }, arg.mode, {
             ignoreTopKIfZero: true,
             modelId: arg.modelInfo.id,
-            temperature: arg.temperatureOverride
+            temperature: arg.temperatureOverride,
+            parameterOverrides: arg.parameterOverrides
         }),
         safetySettings: uncensoredCatagory,
         systemInstruction: {
@@ -480,7 +481,7 @@ export async function requestGoogleCloudVertex(arg:RequestDataArgumentExtended):
     // an unusable reference in the Gemini key must not fail it.
     const urlCarriesKey = !!arg.customURL || arg.modelInfo.format !== LLMFormat.VertexAIGemini
     let apiKey = urlCarriesKey
-        ? (arg.key ? await sendArgKey(arg) : await sendKeyLine(arg, 'google.accessToken'))
+        ? await sendPinnedOr(arg, async () => arg.key ? await sendArgKey(arg) : await sendKeyLine(arg, 'google.accessToken'))
         : (arg.key || await readKeyField(db, 'google.accessToken'))
 
     if(arg.customURL){
@@ -518,7 +519,7 @@ export async function requestGoogleCloudVertex(arg:RequestDataArgumentExtended):
         body.tools = undefined
     }
 
-    body = applyAdditionalParameters(body, headers, getAdditionalParameters(arg.aiModel))
+    body = applyAdditionalParameters(body, headers, requestAdditionalParameters(arg))
 
     if(arg.previewBody){
         return {
