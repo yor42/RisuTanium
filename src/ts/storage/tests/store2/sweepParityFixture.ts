@@ -58,6 +58,10 @@ export const PARITY_ASSETS = {
     charMetaThumb: asset('risutaniumCharMeta.entries.thumb', hashed('2c3e4f50', 'jpg')),
     /** Held only by the value this build cannot read (`parityCharMetaUnreadable`), under a field no reader names. */
     charMetaExtra: asset('risutaniumCharMeta (unreadable value)', hashed('3e4f5061', 'png')),
+    assistantIcon: asset('utilityAssistants.icon', hashed('4f506172', 'png')),
+    assistantState: asset('utilityAssistants.states', hashed('50617283', 'gif')),
+    /** Held only by the record this build cannot read (`parityCharMetaUnreadable`), under a field no reader names. */
+    assistantUnreadable: asset('utilityAssistants (unreadable record)', hashed('61728394', 'webp')),
 } satisfies Record<string, ParityAsset>
 
 /** Assets nothing in the database refers to. */
@@ -93,6 +97,7 @@ export function parityDatabase(): Database {
         ],
         loadouts: [{ id: 'loadout-one', icons: parityLoadoutIcons() }],
         risutaniumCharMeta: { v: 1, entries: [{ chaId: 'cha-main', thumb: A.charMetaThumb.ref }] },
+        utilityAssistants: [{ v: 1, id: 'assistant-one', presetId: 'preset-one', name: 'assistant-one', icon: A.assistantIcon.ref, states: { working: A.assistantState.ref } }],
         characterOrder: [{ imgFile: A.folderImage.ref, data: [], name: 'folder' }, 'cha-main', 'cha-trashed', 'grp-main'],
         characters: [
             {
@@ -139,6 +144,10 @@ export function parityDatabase(): Database {
 export function parityCharMetaUnreadable(): Database {
     const db = parityDatabase() as unknown as Record<string, unknown>
     db.risutaniumCharMeta = { v: 99, entries: [{ chaId: 'cha-main', thumb: A.charMetaThumb.ref, x: { pic: A.charMetaExtra.ref } }] }
+    db.utilityAssistants = [
+        ...(db.utilityAssistants as unknown[]),
+        { v: 9, id: 'assistant-future', presetId: 'preset-future', future: { pic: A.assistantUnreadable.ref } },
+    ]
     return db as unknown as Database
 }
 

@@ -9,7 +9,7 @@ import { usageModelKey } from '../../usage/usageCapture'
  *
  * - `reverse_proxy`: the proxy's request model and API format, and the proxy connection's URL (`''` when it has none).
  * - `xcustom:::<id>`: the custom model's own id and format; the URL is its connection's, `''` for a known model with no
- *   connection, and `undefined` for an id no custom model owns, as the request path has always sent it.
+ *   connection, and `undefined` for an id no custom model owns, which the request path refuses before any send.
  * - every other model: the model list's id and format, and no URL.
  *
  * `usageKey` is the usage ledger's label of the routed model. A connection's name or id is never part of the identity: renaming

@@ -6612,6 +6612,7 @@ export const languageEnglish = {
         pinUnknownConnection: "Unnamed connection",
         fixInManager: "Fix in manager",
         pinRefusedAtSend: "This preset's connection is missing or no longer fits its model, so nothing was sent. Choose a connection for it in the manager.",
+        customModelNotFound: "Custom model not found, so nothing was sent. Choose another model.",
         editor: {
             heading: "Task presets",
             newPreset: "New task preset",

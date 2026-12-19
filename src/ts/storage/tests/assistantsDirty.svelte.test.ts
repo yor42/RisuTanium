@@ -21,7 +21,7 @@ vi.mock(import('../../stores.svelte'), () => {
 })
 
 import { DBState } from '../../stores.svelte'
-import { removeAssistantRecord, clearDefaultAssistant, createAssistant, duplicateAssistant, renameAssistant, setAssistantPreset, setDefaultAssistant } from '../../process/utility/assistants/assistantStore'
+import { removeAssistantRecord, clearDefaultAssistant, createAssistant, duplicateAssistant, renameAssistant, setAssistantIcon, setAssistantPreset, setAssistantStateImage, setDefaultAssistant } from '../../process/utility/assistants/assistantStore'
 
 function makeTracker(): toSaveType {
     return { character: [], chat: [], botPreset: false, modules: false, loadouts: false, plugins: false, pluginCustomStorage: false }
@@ -75,6 +75,17 @@ describe('T10: the assistant writers mark the page dirty', () => {
         expect(marks(markChanged, () => { removeAssistantRecord(id) })).toBe(true)
         expect(DBState.db.utilityAssistants).toHaveLength(1)
         expect(Object.hasOwn(DBState.db, 'defaultUtilityAssistantId')).toBe(false)
+    })
+
+    test('T18: setting and clearing an icon and a state image mark the page dirty', () => {
+        const markChanged = startEffects()
+        const id = (createAssistant({ presetId: 'p-1' }) as { id: string }).id
+        const key = `assets/${'c'.repeat(64)}.png`
+
+        expect(marks(markChanged, () => { setAssistantIcon(id, key) })).toBe(true)
+        expect(marks(markChanged, () => { setAssistantStateImage(id, 'idle', key) })).toBe(true)
+        expect(marks(markChanged, () => { setAssistantStateImage(id, 'idle', null) })).toBe(true)
+        expect(marks(markChanged, () => { setAssistantIcon(id, null) })).toBe(true)
     })
 
     test('deleting the default key alone marks the page dirty', () => {

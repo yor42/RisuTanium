@@ -175,17 +175,23 @@ function addRetainedNames(collector: AssetRefCollector, retained: unknown): void
     }
 }
 
+export type ConfigAssetScope = 'all' | 'without-assistants'
+
 /**
  * Config-level fields: background, user icon, image-generation reference images,
  * persona icons and their embedded modules, loadout icons, and folder images in the
  * character order. The loadouts live outside the config root in the codec, so a
  * caller holding them apart passes them; a whole old database carries its own.
+ *
+ * The Hybrid assistants' images are config fields too. `'without-assistants'` leaves them out for the one reader whose
+ * file has no assistant record (the `.bin` export's asset selection); every other caller keeps the default.
  */
 export function collectConfigAssets(
     collector: AssetRefCollector,
     config: object,
     characterOrder: unknown,
     loadouts: unknown = (config as PlainRecord).loadouts,
+    scope: ConfigAssetScope = 'all',
 ): void {
     const db = config as PlainRecord
     collector.add(db.customBackground)
@@ -228,6 +234,9 @@ export function collectConfigAssets(
     collectPackAssetRefs(db.themePacks, (name) => collector.add(name))
     collectLibraryAssetRefs(db.utilityLibrary, (name) => collector.add(name))
     collectCharMetaAssetRefs(db.risutaniumCharMeta, (name) => collector.add(name))
+    if (scope === 'all') {
+        collectCharMetaAssetRefs(db.utilityAssistants, (name) => collector.add(name))
+    }
 }
 
 export function deriveCharacterAssets(character: object): AssetList {

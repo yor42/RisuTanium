@@ -6474,6 +6474,7 @@ export const languageGerman = {
         "pinUnknownConnection": "Unbenannte Verbindung",
         "fixInManager": "In der Voreinstellungsverwaltung korrigieren",
         "pinRefusedAtSend": "Die Verbindung dieser Voreinstellung fehlt oder passt nicht mehr zu ihrem Modell, daher wurde nichts gesendet. Wählen Sie in der Voreinstellungsverwaltung eine Verbindung dafür aus.",
+        customModelNotFound: "Benutzerdefiniertes Modell nicht gefunden, daher wurde nichts gesendet. Wählen Sie ein anderes Modell.",
         "editor": {
             "heading": "Aufgaben-Voreinstellungen",
             "newPreset": "Neue Aufgaben-Voreinstellung",
