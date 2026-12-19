@@ -181,12 +181,33 @@ function rig(options: Options = {}): Rig {
         // The shell's own clear would wipe the wait text this run is asked about.
         deps.clearAlert = () => { log.push('clear-alert') }
     }
+    // A run that never settles parks right after its last call: the reload, or the restart text when no reload can follow.
+    // The park is awaited as a signal; a wall-clock race truncates the log whenever the restore runs slower than the timer.
+    let park!: () => void
+    const parked = new Promise<typeof PENDING>((resolve) => { park = () => resolve(PENDING) })
+    const reload = deps.reload
+    deps.reload = () => {
+        try {
+            reload?.()
+        } finally {
+            park()
+        }
+    }
+    const wait = deps.wait
+    if (wait !== undefined) {
+        deps.wait = (text) => {
+            try {
+                wait(text)
+            } finally {
+                if (text === language.restoreSavedReloadOrRestart) {
+                    park()
+                }
+            }
+        }
+    }
     return {
         log, releases, errors, waits, notices, planInputs, stagedSeen,
-        run: () => Promise.race([
-            runRtbBootRestore(picked, target, deps),
-            new Promise<typeof PENDING>((resolve) => { setTimeout(() => resolve(PENDING), 30) }),
-        ]),
+        run: () => Promise.race([runRtbBootRestore(picked, target, deps), parked]),
     }
 }
 
