@@ -296,6 +296,8 @@ describe('a module that cannot be loaded (I11: no form stays read-only because a
 
     // A chunk that cannot load: its module factory throws, as a failed dynamic import does.
     function failToLoad(path: string): void {
+        // The previous case's afterEach registration of this path may still be pending, and same-action registrations resolve in parallel, so the earlier could win; an unmock between them puts the two in separate, ordered groups.
+        vi.doUnmock(path)
         vi.doMock(path, () => {
             throw new Error('the chunk could not be loaded')
         })

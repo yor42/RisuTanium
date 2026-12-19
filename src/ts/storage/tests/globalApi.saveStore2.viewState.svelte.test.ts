@@ -39,7 +39,11 @@ const worlds = createWorldKit({
 
 type Entry = Record<string, unknown>
 
+/** The one parser stand-in of this file: a case that needs the rest of the parser sets `factory`, because two same-path `vi.doMock` registrations resolve in completion order and the earlier can win. */
+const parserStandIn = vi.hoisted(() => ({ factory: null as null | (() => Record<string, unknown>) }))
+
 beforeAll(() => {
+    vi.doMock('src/ts/parser/parser.svelte', () => parserStandIn.factory?.() ?? { hasher: (text: string) => text })
     class FakeChannel {
         onmessage: ((event: { data: unknown }) => void) | null = null
         constructor(public name: string) { h.channels.push(this) }
@@ -95,7 +99,7 @@ afterEach(() => {
     worlds.parkAll()
     vi.doUnmock('src/ts/storage/svelteStatePatch')
     // Back to the shared stand-in, which a row that needs the rest of the parser replaced.
-    vi.doMock('src/ts/parser/parser.svelte', () => ({ hasher: (text: string) => text }))
+    parserStandIn.factory = null
     vi.doMock('src/ts/platform', () => ({ isTauri: false, isNodeServer: false, isIOS: () => false }))
     vi.restoreAllMocks()
 })
@@ -445,7 +449,7 @@ describe('TK-P: a take in the real page, then an immediate park, gives the clean
         h.db = {} as Entry
         // The shared mocks stand in for the parser with `hasher` alone, and the real fast-forward host imports the page
         // modules that use the rest of it. Every other export of the stand-in returns its first argument.
-        vi.doMock('src/ts/parser/parser.svelte', () => {
+        parserStandIn.factory = () => {
             const defined: Record<string, unknown> = { hasher: (text: string) => text }
             return new Proxy(defined, {
                 has: (target, key) => typeof key === 'string' && key !== 'then' ? true : key in target,
@@ -453,7 +457,7 @@ describe('TK-P: a take in the real page, then an immediate park, gives the clean
                     ? Reflect.get(target, key)
                     : (text: unknown) => text,
             })
-        })
+        }
         const w = await worlds.startWorld({
             kind: 'tauri',
             startLoop: false,
