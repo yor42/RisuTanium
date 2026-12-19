@@ -11,6 +11,7 @@
     import { DBState } from 'src/ts/stores.svelte'
     import Button from '../UI/GUI/Button.svelte'
     import TextAreaInput from '../UI/GUI/TextAreaInput.svelte'
+    import AssistantMemoryControls from '../Utility/memory/AssistantMemoryControls.svelte'
     import ManagerStartupResume from './ManagerStartupResume.svelte'
 
     interface Props {
@@ -26,6 +27,11 @@
     const view = $derived(findAssistant(id))
     const presets = $derived(DBState.db.taskPresets ?? [])
     const presetResolves = $derived(view !== undefined && presets.some((preset) => preset.id === view.presetId))
+    // The header's summary of the preset: the same text the list row shows.
+    const presetSummary = $derived.by(() => {
+        const preset = view === undefined ? undefined : presets.find((candidate) => candidate.id === view.presetId)
+        return preset === undefined ? language.utility.manager.assistantChoosePresetRow : (preset.name || language.utility.editor.untitled)
+    })
     const isDefault = $derived(DBState.db.defaultUtilityAssistantId === id)
     const busy = $derived(nav.deleting.has(id))
     let notice = $state('')
@@ -33,7 +39,7 @@
     // An assistant that went away (deleted here, or by another page) leaves its detail for the list.
     $effect(() => {
         if (view === undefined) {
-            nav.notesFor = null
+            nav.closeNotes()
             nav.view = 'list'
         }
     })
@@ -104,54 +110,71 @@
 </script>
 
 {#if view !== undefined}
-    <div class="flex flex-col gap-2 text-textcolor" data-testid="manager-assistant-detail" data-assistant-id={id}>
-        <h2 class="text-xl font-bold [overflow-wrap:anywhere]" data-testid="manager-assistant-title">{assistantLabel(view)}</h2>
+    <div class="flex flex-col gap-4 text-textcolor" data-testid="manager-assistant-detail" data-part="manager-assistant-detail" data-assistant-id={id}>
+        <!-- Identity header. The first child is the seat of the avatar/icon picker (#2336 screens): it stays empty here and takes no space while empty. -->
+        <div class="flex items-start gap-3" data-testid="manager-assistant-identity" data-part="manager-assistant-identity">
+            <div class="shrink-0 empty:hidden" data-testid="manager-assistant-avatar-slot" data-part="manager-assistant-avatar-slot"></div>
+            <div class="flex min-w-0 grow flex-col gap-1">
+                <h2 class="text-2xl font-bold leading-tight [overflow-wrap:anywhere]" data-testid="manager-assistant-title" data-part="manager-assistant-title">{assistantLabel(view)}</h2>
+                <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span class="min-w-0 text-sm text-textcolor2 [overflow-wrap:anywhere]" data-part="manager-assistant-subtitle">{presetSummary}</span>
+                    {#if isDefault}
+                        <span class="rounded-full border border-borderc px-2 text-xs text-textcolor" data-part="manager-badge">{language.utility.manager.assistantDefaultMark}</span>
+                    {/if}
+                </div>
+            </div>
+        </div>
 
-        <label class="text-textcolor2" for="{uid}-name">{language.utility.manager.assistantNameLabel}</label>
-        <input id="{uid}-name" class={fieldClass} type="text" disabled={busy} value={view.name ?? ''} onchange={rename} data-testid="manager-assistant-name" />
+        <div class="flex flex-col gap-2 border-t border-darkborderc pt-4" data-part="manager-section">
+            <label class="text-textcolor2" for="{uid}-name" data-part="manager-field-label">{language.utility.manager.assistantNameLabel}</label>
+            <input id="{uid}-name" class={fieldClass} type="text" disabled={busy} value={view.name ?? ''} onchange={rename} data-testid="manager-assistant-name" data-part="manager-field" />
 
-        <label class="text-textcolor2" for="{uid}-preset">{language.utility.manager.assistantPresetLabel}</label>
-        {#if !presetResolves}
-            <p class="text-draculared" role="alert" data-testid="manager-assistant-choose-preset">{language.utility.manager.assistantChoosePresetNotice}</p>
-        {/if}
-        <select id="{uid}-preset" class={fieldClass} disabled={busy} value={presetResolves ? view.presetId : ''} onchange={repoint} data-testid="manager-assistant-preset">
+            <label class="mt-2 text-textcolor2" for="{uid}-preset" data-part="manager-field-label">{language.utility.manager.assistantPresetLabel}</label>
             {#if !presetResolves}
-                <option value="">{language.utility.manager.assistantChoosePreset}</option>
+                <p class="rounded-md border border-draculared p-2 text-draculared" role="alert" data-testid="manager-assistant-choose-preset" data-part="manager-alert">{language.utility.manager.assistantChoosePresetNotice}</p>
             {/if}
-            {#each presets as preset (preset.id)}
-                <option value={preset.id}>{preset.name || language.utility.editor.untitled}</option>
-            {/each}
-        </select>
+            <select id="{uid}-preset" class={fieldClass} disabled={busy} value={presetResolves ? view.presetId : ''} onchange={repoint} data-testid="manager-assistant-preset" data-part="manager-field">
+                {#if !presetResolves}
+                    <option value="">{language.utility.manager.assistantChoosePreset}</option>
+                {/if}
+                {#each presets as preset (preset.id)}
+                    <option value={preset.id}>{preset.name || language.utility.editor.untitled}</option>
+                {/each}
+            </select>
+        </div>
 
-        {#if view.persona === null}
-            <p class="text-sm text-textcolor2" data-testid="manager-assistant-persona-unreadable">{language.utility.editor.personaUnreadable}</p>
-        {:else}
-            <label id="{uid}-persona-label" class="text-textcolor2" for="{uid}-persona">{language.utility.editor.persona}</label>
-            <TextAreaInput
-                id="{uid}-persona"
-                labelId="{uid}-persona-label"
-                bind:value={personaDraft}
-                height="32"
-                fullwidth
-                highlight={false}
-                onInput={savePersona}
-            />
-            <p class="text-sm text-textcolor2" data-testid="manager-assistant-persona-help">{language.utility.manager.assistantPersonaHelp}</p>
-        {/if}
+        <div class="flex flex-col gap-2 border-t border-darkborderc pt-4" data-part="manager-section">
+            {#if view.persona === null}
+                <p class="text-sm text-textcolor2" data-testid="manager-assistant-persona-unreadable" data-part="manager-assistant-persona-unreadable">{language.utility.editor.personaUnreadable}</p>
+            {:else}
+                <label id="{uid}-persona-label" class="text-textcolor2" for="{uid}-persona" data-part="manager-field-label">{language.utility.editor.persona}</label>
+                <TextAreaInput
+                    id="{uid}-persona"
+                    labelId="{uid}-persona-label"
+                    bind:value={personaDraft}
+                    height="32"
+                    fullwidth
+                    highlight={false}
+                    onInput={savePersona}
+                />
+                <p class="text-sm text-textcolor2" data-testid="manager-assistant-persona-help" data-part="manager-assistant-persona-help">{language.utility.manager.assistantPersonaHelp}</p>
+            {/if}
+        </div>
 
-        <div class="mt-2 flex flex-col gap-2" data-testid="manager-assistant-default">
+        <div class="flex flex-col gap-2 border-t border-darkborderc pt-4" data-testid="manager-assistant-default" data-part="manager-assistant-default">
             <button
                 type="button"
                 role="switch"
-                class="risu-focus-ring flex min-h-11 w-full items-center justify-between gap-3 rounded-md border border-darkborderc bg-darkbg px-3 text-textcolor"
+                class="risu-focus-ring flex min-h-11 w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left text-textcolor {isDefault ? 'border-borderc bg-selected/30' : 'border-darkborderc bg-darkbg'}"
                 aria-checked={isDefault}
                 disabled={busy}
                 data-testid="manager-assistant-default-switch"
+                data-part="manager-switch"
                 onclick={toggleDefault}
             >
-                <span>{language.utility.manager.assistantDefaultLabel}</span>
-                <span class="flex h-6 w-10 items-center rounded-full border border-borderc px-0.5 {isDefault ? 'justify-end bg-selected' : ''}" aria-hidden="true">
-                    <span class="h-5 w-5 rounded-full bg-textcolor"></span>
+                <span class="min-w-0 [overflow-wrap:anywhere]">{language.utility.manager.assistantDefaultLabel}</span>
+                <span class="flex h-6 w-10 shrink-0 items-center rounded-full border border-borderc px-0.5 {isDefault ? 'justify-end bg-selected' : ''}" aria-hidden="true" data-part="manager-switch-track">
+                    <span class="h-5 w-5 rounded-full bg-textcolor" data-part="manager-switch-thumb"></span>
                 </span>
             </button>
             {#if isDefault}
@@ -159,13 +182,21 @@
             {/if}
         </div>
 
-        <!-- Mount point of the memory section (B1c); empty here. -->
-        <div data-testid="manager-assistant-memory" data-assistant-id={id}></div>
+        <div data-testid="manager-assistant-memory" data-assistant-id={id}>
+            <AssistantMemoryControls
+                assistantId={id}
+                disabled={busy}
+                onopennotes={() => nav.openNotes(id)}
+                onopenprofile={() => nav.openProfile()}
+                focusNotesEntry={nav.notesReturnFor === id}
+                onfocusdone={() => { nav.notesReturnFor = null }}
+            />
+        </div>
 
-        <div class="mt-2 flex flex-col gap-2" data-testid="manager-start">
+        <div class="flex flex-col gap-2 border-t border-darkborderc pt-4" data-testid="manager-start" data-part="manager-start">
             {#each startModes as startMode (startMode)}
                 {@const startState = managerStartState(startMode, { assistantId: id })}
-                <div class="flex flex-col gap-1">
+                <div class="flex flex-col gap-1" data-part="manager-start-mode">
                     <Button
                         className="min-h-11"
                         styled={startMode === 'hybrid' ? 'primary' : 'outlined'}
@@ -175,17 +206,18 @@
                         {startMode === 'hybrid' ? language.utility.manager.startHybrid : language.utility.manager.startUtility}
                     </Button>
                     {#if !startState.enabled}
-                        <p class="text-sm text-textcolor2" data-testid="manager-start-reason-{startMode}">{startState.reason}</p>
+                        <p class="text-sm text-textcolor2" data-testid="manager-start-reason-{startMode}" data-part="manager-start-reason">{startState.reason}</p>
                     {/if}
                 </div>
             {/each}
         </div>
 
         {#if notice !== ''}
-            <p class="text-draculared" role="alert" data-testid="manager-assistant-notice">{notice}</p>
+            <p class="rounded-md border border-draculared p-2 text-draculared" role="alert" data-testid="manager-assistant-notice" data-part="manager-alert">{notice}</p>
         {/if}
 
-        <div class="mt-2 flex flex-wrap gap-2">
+        <!-- Delete sits apart from Duplicate, at the far end of the row. -->
+        <div class="flex flex-wrap justify-between gap-2 border-t border-darkborderc pt-4" data-part="manager-assistant-actions">
             <Button className="min-h-11" styled="outlined" disabled={busy} onclick={() => { nav.dialog = { kind: 'duplicate', id } }}>{language.utility.manager.duplicate}</Button>
             <Button className="min-h-11" styled="danger" disabled={busy} onclick={remove}>{language.utility.editor.delete}</Button>
         </div>

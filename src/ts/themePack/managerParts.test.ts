@@ -16,6 +16,8 @@ const root = path.resolve(fileURLToPath(new URL('../../../', import.meta.url)))
 const src = path.join(root, 'src')
 const TEST_COMPONENT = /\.test\.|Harness|Stub|testHost|\/tests\//
 const MANAGER_PREFIXED = /^manager(-[a-z0-9-]+)?$/
+// The memory screens live beside the memory engine, not in src/lib/Manager, and are mounted by the Manager; their manager-memory-* parts are part of the census.
+const MEMORY_DIR = path.join(src, 'lib/Utility/memory')
 
 /** The `.svelte` imports of a source file, static and dynamic, as absolute paths; a specifier that is not a relative or `src/` path is not followed. */
 function svelteImports(file: string): string[] {
@@ -56,6 +58,10 @@ const census = censusOfParts(closure)
 /** The names the Presets screen's closure renders that are not manager-* parts: each belongs to another area (the shared components it mounts). */
 const FOREIGN: readonly string[] = [
     'modal-close', 'modal-footer', 'modal-frame', 'modal-header', 'modal-model-list', 'modal-row', 'modal-text', 'modal-title',
+    // The memory dialog host renders the shared pattern sheet (PatternDialog, PatternWarning); a manager sheet can never name them.
+    'pattern-dialog', 'pattern-dialog-announce', 'pattern-layer', 'pattern-scrim', 'pattern-warn-ack', 'pattern-warn-actions', 'pattern-warn-cancel', 'pattern-warn-caret',
+    'pattern-warn-consequence', 'pattern-warn-consequences', 'pattern-warn-detail', 'pattern-warn-detail-toggle', 'pattern-warn-headline', 'pattern-warn-mark',
+    'pattern-warn-primary', 'pattern-warn-root', 'pattern-warn-secondary', 'pattern-warn-undo',
 ]
 
 describe('Manager census: the rendered manager parts', () => {
@@ -86,13 +92,14 @@ describe('Manager census: the rendered manager parts', () => {
     })
 
     it('no manager component renders a non-literal data-part', () => {
-        for (const file of svelteUnder(path.join(src, 'lib/Manager'), []).filter((candidate) => !TEST_COMPONENT.test(candidate))) {
+        const scanned = [...svelteUnder(path.join(src, 'lib/Manager'), []), ...svelteUnder(MEMORY_DIR, [])]
+        for (const file of scanned.filter((candidate) => !TEST_COMPONENT.test(candidate))) {
             expect(/data-part=\{/.test(readFileSync(file, 'utf8')), path.basename(file)).toBe(false)
         }
     })
 
-    it('no manager-* name is rendered by a component outside src/lib/Manager', () => {
-        const outside = svelteUnder(path.join(src, 'lib'), []).filter((file) => !TEST_COMPONENT.test(file) && !file.includes(`${path.sep}Manager${path.sep}`))
+    it('no manager-* name is rendered by a component outside src/lib/Manager and the memory screens it mounts', () => {
+        const outside = svelteUnder(path.join(src, 'lib'), []).filter((file) => !TEST_COMPONENT.test(file) && !file.includes(`${path.sep}Manager${path.sep}`) && !file.startsWith(`${MEMORY_DIR}${path.sep}`))
         expect(censusOfParts(outside).parts.filter((n) => MANAGER_PREFIXED.test(n))).toEqual([])
     })
 

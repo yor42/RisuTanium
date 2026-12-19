@@ -35,12 +35,14 @@ vi.mock('src/ts/alert', () => ({ alertConfirm: h.confirm, alertError: vi.fn() })
 vi.mock('../UI/ModelList.svelte', () => ({ default: (_anchor: unknown) => {} }))
 
 import { language } from 'src/lang'
-import { dispatchBack, resetBackHandlersForTests } from 'src/ts/backHandlers'
+import { dispatchBack, registerBackHandler, resetBackHandlersForTests } from 'src/ts/backHandlers'
+import { resetMemoryDialogsForTests } from '../Utility/memory/memoryDialogs.svelte'
 import { createAssistantNav } from 'src/ts/manager/assistantNav.svelte'
 import { closeManager, managerOpen, openManager } from 'src/ts/manager/managerOpen'
 import { clearAssistantDeleting, findAssistant, liveAssistants } from 'src/ts/process/utility/assistants/assistantModel'
 import { registerAssistantDeleteStep, resetAssistantDeleteSteps } from 'src/ts/process/utility/assistants/assistantLifecycle'
 import { clearDefaultAssistant, createAssistant, setAssistantPersona, setDefaultAssistant } from 'src/ts/process/utility/assistants/assistantStore'
+import { createNote } from 'src/ts/process/utility/assistants/memoryStore'
 import { resetConversationWriter, setConversationHooks } from 'src/ts/process/utility/conversations/conversationStore'
 import { newUtilityConversation, utilityConversation, utilitySelection } from 'src/ts/process/utility/utilityConversation.svelte'
 import { readStartupResume, writeStartupResume } from '../Utility/startupResumePref'
@@ -213,6 +215,22 @@ describe('the list and create', () => {
 })
 
 describe('the detail', () => {
+    // A structural guard for the avatar/icon picker's seat (#2338, compatibility guard: written with the seat, it fails if a later
+    // change drops, moves or fills the slot without updating this test): the identity header's first child, empty, beside the title.
+    test('the identity header keeps an empty avatar slot as its first child, before the title block', async () => {
+        const id = makeAssistant('p1', 'Alpha')
+        setDefaultAssistant(id)
+        const root = await openAssistants({ focusAssistantId: id })
+
+        const identity = byId(root, 'manager-assistant-identity')!
+        const slot = byId(root, 'manager-assistant-avatar-slot')!
+        expect(identity.firstElementChild).toBe(slot)
+        expect(slot.childElementCount).toBe(0)
+        expect(slot.textContent).toBe('')
+        expect(identity.contains(byId(root, 'manager-assistant-title'))).toBe(true)
+        expect(slot.contains(byId(root, 'manager-assistant-title'))).toBe(false)
+    })
+
     test('T3.13: a dangling preset shows "choose a preset" with the picker open and the Start buttons disabled with that reason', async () => {
         const id = makeAssistant('p1', 'Alpha')
         ;(db().utilityAssistants![0] as { presetId: string }).presetId = 'gone'
@@ -604,5 +622,296 @@ describe('the startup-resume switches', () => {
         clearDefaultAssistant()
         flushSync()
         expect(settings.querySelector('[data-part="settings-startup-resume-switch"]')).toBeNull()
+    })
+})
+
+/**
+ * T-1e (memory wiring in the manager) and the nav layers of the note editor. NEW (no pre-fix base): the value is the mutants it
+ * kills. UM1 (the host outside the root host div), UM2 (empty background), UM3/UM17 (the controls ignore `disabled`, or have no
+ * click guard), UM6 (`onfocusdone` not called), UM11 (`back()` does not set `notesReturnFor`), UM12 (`back()` skips the editing
+ * layer), UM13 (`depth` omits the editing segment), UM16 (no `notesView` guard), UM18 (the leave path and `openNotes` do not
+ * clear the drafts), UM19 (the notes manager's teardown clears the editor or the drafts) and M26 (Back discards the draft). The
+ * header-click, device-Back and tab-round-trip rows drive the real notes manager and editor; the nav-level rows set
+ * `nav.editing` and `nav.drafts` directly, which is what the editor does.
+ */
+describe('memory wiring', () => {
+    beforeEach(() => {
+        resetMemoryDialogsForTests()
+    })
+    afterEach(() => {
+        resetMemoryDialogsForTests()
+    })
+
+    const sheet = () => document.body.querySelector<HTMLElement>('[role="alertdialog"]')
+    const sheetButton = (label: string) => Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')).find((candidate) => candidate.textContent?.trim() === label)
+    const memoryOf = () => DBState.db.utilityMemory as unknown as Record<string, unknown> | undefined
+
+    function mountNav(): { nav: ReturnType<typeof createAssistantNav>, target: HTMLElement } {
+        const target = document.createElement('div')
+        document.body.appendChild(target)
+        const nav = createAssistantNav()
+        mounted.push({ instance: mount(ManagerAssistants, { target, props: { nav, onnewpreset: () => {} } }), target })
+        flushSync()
+        return { nav, target }
+    }
+
+    test('T-1e(1) UM1/UM2: the detail switch opens the older-chats sheet inside the root host div, the manager is inert, and Include turns memory on', async () => {
+        const id = makeAssistant('p1', 'Alpha')
+        const root = await openAssistants({ focusAssistantId: id })
+        const host = byId(root, 'manager-dialog-host')!
+
+        click(byId(root, 'manager-memory-switch'))
+        expect(sheet()).not.toBeNull()
+        expect(host.contains(sheet())).toBe(true)
+        expect(byId(root, 'manager-header')?.hasAttribute('inert')).toBe(true)
+        expect(byId(root, 'manager-tabs')?.hasAttribute('inert')).toBe(true)
+        expect(root.querySelector('[data-part="manager-body"]')?.hasAttribute('inert')).toBe(true)
+        expect(findAssistant(id)?.memory).toBe(false)
+
+        sheetButton(language.utility.memory.legacyInclude)?.click()
+        await vi.waitFor(() => expect(findAssistant(id)?.memory).toBe(true))
+        flushSync()
+        expect((memoryOf()?.legacyChats as { choice: string }).choice).toBe('include')
+        expect(byId(root, 'manager-header')?.hasAttribute('inert')).toBe(false)
+        expect(allById(root, 'manager-dialog-host')).toHaveLength(1)
+    })
+
+    test('T-1e(2) UM6/UM11: Back from the notes view returns to the detail with focus on the notes entry, once; Back again reaches the list', async () => {
+        const id = makeAssistant('p1', 'Alpha')
+        const root = await openAssistants({ focusAssistantId: id })
+
+        click(byId(root, 'manager-memory-notes-entry'))
+        expect(byId(root, 'manager-assistant-notes')).not.toBeNull()
+
+        expect(dispatchBack()).toBe(true)
+        flushSync()
+        expect(byId(root, 'manager-assistant-detail')).not.toBeNull()
+        expect(document.activeElement).toBe(byId(root, 'manager-memory-notes-entry'))
+
+        byId(root, 'manager-memory-switch')?.focus()
+        click(byId(root, 'manager-tab-presets'))
+        click(byId(root, 'manager-tab-assistants'))
+        expect(document.activeElement).not.toBe(byId(root, 'manager-memory-notes-entry'))
+
+        expect(dispatchBack()).toBe(true)
+        flushSync()
+        expect(byId(root, 'manager-assistant-list')).not.toBeNull()
+    })
+
+    test('T-1e(2) UM12/M26: Back closes the editor first and keeps the draft; the second Back closes the notes view and clears it', () => {
+        const id = makeAssistant('p1', 'Alpha')
+        const { nav, target } = mountNav()
+        nav.openDetail(id)
+        nav.openNotes(id)
+        nav.editing = 'new'
+        nav.drafts.set('new', 'half a thought')
+        flushSync()
+
+        expect(nav.back()).toBe(true)
+        expect(nav.editing).toBeNull()
+        expect(nav.notesFor).toBe(id)
+        expect(nav.drafts.get('new')).toBe('half a thought')
+        expect(byId(target, 'manager-assistant-notes')).not.toBeNull()
+
+        expect(nav.back()).toBe(true)
+        expect(nav.notesFor).toBeNull()
+        expect(nav.notesReturnFor).toBe(id)
+        expect(nav.drafts.size).toBe(0)
+    })
+
+    test('T-1e(2) UM13: device Back with the editor open is handled by the assistants handler and does not fall through to an older handler', () => {
+        const id = makeAssistant('p1', 'Alpha')
+        let bridged = 0
+        registerBackHandler(() => { bridged++; return true })
+        // An editor shows only for a note that exists, so the editor here is the real one of a stored note.
+        const noteId = (createNote(id, 'stored') as { id: string }).id
+        const { nav } = mountNav()
+        nav.openDetail(id)
+        nav.openNotes(id)
+        nav.editing = noteId
+        nav.drafts.set(noteId, 'edit in flight')
+        flushSync()
+
+        expect(dispatchBack()).toBe(true)
+        flushSync()
+        expect(bridged).toBe(0)
+        expect(nav.editing).toBeNull()
+        expect(nav.notesFor).toBe(id)
+        expect(nav.drafts.get(noteId)).toBe('edit in flight')
+    })
+
+    test('T-1e(3) UM6: "Change for all assistants" shows the list with the profile section focused once, and Included asks, then stores include', async () => {
+        const id = makeAssistant('p1', 'Alpha')
+        const root = await openAssistants({ focusAssistantId: id })
+        const { setLegacyChoice } = await import('src/ts/process/utility/assistants/memoryStore')
+        expect(setLegacyChoice('exclude').ok).toBe(true)
+        flushSync()
+
+        click(byId(root, 'manager-memory-profile-link'))
+        expect(byId(root, 'manager-assistant-list')).not.toBeNull()
+        const profile = byId(root, 'manager-memory-profile')!
+        expect(document.activeElement).toBe(profile)
+
+        profile.blur()
+        click(byId(root, 'manager-tab-presets'))
+        click(byId(root, 'manager-tab-assistants'))
+        expect(document.activeElement).not.toBe(byId(root, 'manager-memory-profile'))
+
+        click(byId(root, 'manager-memory-legacy-include'))
+        expect(sheet()?.textContent).toContain(language.utility.memory.includeTitle)
+        expect((memoryOf()?.legacyChats as { choice: string }).choice).toBe('exclude')
+        sheetButton(language.utility.memory.legacyInclude)?.click()
+        await vi.waitFor(() => expect((memoryOf()?.legacyChats as { choice: string }).choice).toBe('include'))
+    })
+
+    test('T-1e(4) UM3/UM17: while a delete is pending the switch is aria-disabled and a click on it opens nothing and stores nothing', async () => {
+        const id = makeAssistant('p1', 'Alpha')
+        const root = await openAssistants({ focusAssistantId: id })
+        h.confirm.mockImplementation(() => new Promise<boolean>(() => {}))
+
+        click(button(root, language.utility.editor.delete))
+        expect(byId(root, 'manager-memory-switch')?.getAttribute('aria-disabled')).toBe('true')
+        const before = JSON.stringify(DBState.db)
+        click(byId(root, 'manager-memory-switch'))
+        expect(sheet()).toBeNull()
+        expect(JSON.stringify(DBState.db)).toBe(before)
+        expect((byId(root, 'manager-memory-notes-entry') as HTMLButtonElement).disabled).toBe(true)
+    })
+
+    test('T-1e(5) UM16/UM18: an assistant removed while its notes are open sends the view to the list without an error, clears the editor and the drafts, and the next assistant starts clean', () => {
+        const gone = makeAssistant('p1', 'Alpha')
+        const next = makeAssistant('p1', 'Beta')
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+        logged.mockClear()
+        const { nav, target } = mountNav()
+        nav.openDetail(gone)
+        nav.openNotes(gone)
+        nav.editing = 'new'
+        nav.drafts.set('new', 'for Alpha')
+        flushSync()
+
+        db().utilityAssistants = (db().utilityAssistants ?? []).filter((entry) => (entry as { id: string }).id !== gone)
+        flushSync()
+        expect(byId(target, 'manager-assistant-list')).not.toBeNull()
+        expect(nav.editing).toBeNull()
+        expect(nav.notesFor).toBeNull()
+        expect(logged).not.toHaveBeenCalled()
+
+        nav.openDetail(next)
+        nav.openNotes(next)
+        flushSync()
+        expect(nav.drafts.size).toBe(0)
+        expect(nav.editing).toBeNull()
+        logged.mockRestore()
+    })
+
+    test('opening the notes view of a different assistant starts with no editor and no drafts', () => {
+        const first = makeAssistant('p1', 'Alpha')
+        const second = makeAssistant('p1', 'Beta')
+        const nav = createAssistantNav()
+        nav.openNotes(first)
+        nav.editing = 'new'
+        nav.drafts.set('new', 'for Alpha')
+
+        nav.openNotes(second)
+        expect(nav.editing).toBeNull()
+        expect(nav.drafts.size).toBe(0)
+    })
+
+    function typeInto(root: ParentNode, value: string): void {
+        const field = root.querySelector('textarea')
+        expect(field).toBeTruthy()
+        field!.value = value
+        field!.dispatchEvent(new Event('input', { bubbles: true }))
+        flushSync()
+    }
+    const draftField = (root: ParentNode) => root.querySelector('textarea')?.value
+
+    test('T-1e(2) UM11/UM12/M26: the header Back closes the real editor first and keeps the typed draft; the next two clicks close the notes view, with focus on the notes entry', async () => {
+        const id = makeAssistant('p1', 'Alpha')
+        const root = await openAssistants({ focusAssistantId: id })
+        click(byId(root, 'manager-memory-notes-entry'))
+        click(byId(root, 'manager-memory-add'))
+        typeInto(root, 'a draft typed before Back')
+
+        click(byId(root, 'manager-back'))
+        expect(byId(root, 'manager-memory-note-editor')).toBeNull()
+        expect(byId(root, 'manager-assistant-notes')).not.toBeNull()
+        expect(byId(root, 'manager-screen')).not.toBeNull()
+
+        click(byId(root, 'manager-memory-add'))
+        expect(draftField(root)).toBe('a draft typed before Back')
+
+        click(byId(root, 'manager-back'))
+        click(byId(root, 'manager-back'))
+        expect(byId(root, 'manager-assistant-notes')).toBeNull()
+        expect(byId(root, 'manager-assistant-detail')).not.toBeNull()
+        expect(byId(root, 'manager-screen')).not.toBeNull()
+        expect(document.activeElement).toBe(byId(root, 'manager-memory-notes-entry'))
+    })
+
+    test('T-1e(2) UM13: device Back closes the real editor only; the notes view and the manager stay and the draft is kept', async () => {
+        const id = makeAssistant('p1', 'Alpha')
+        const root = await openAssistants({ focusAssistantId: id })
+        click(byId(root, 'manager-memory-notes-entry'))
+        click(byId(root, 'manager-memory-add'))
+        typeInto(root, 'device Back keeps this')
+
+        expect(dispatchBack()).toBe(true)
+        flushSync()
+        expect(byId(root, 'manager-memory-note-editor')).toBeNull()
+        expect(byId(root, 'manager-assistant-notes')).not.toBeNull()
+        expect(byId(root, 'manager-screen')).not.toBeNull()
+
+        click(byId(root, 'manager-memory-add'))
+        expect(draftField(root)).toBe('device Back keeps this')
+    })
+
+    test('T-1e(6) UM19: a typed draft survives a Presets tab round trip with the editor open', async () => {
+        const id = makeAssistant('p1', 'Alpha')
+        const root = await openAssistants({ focusAssistantId: id })
+        click(byId(root, 'manager-memory-notes-entry'))
+        click(byId(root, 'manager-memory-add'))
+        typeInto(root, 'typed before the tab switch')
+
+        click(byId(root, 'manager-tab-presets'))
+        expect(byId(root, 'manager-assistant-notes')).toBeNull()
+        click(byId(root, 'manager-tab-assistants'))
+
+        expect(byId(root, 'manager-assistant-notes')?.getAttribute('data-assistant-id')).toBe(id)
+        expect(byId(root, 'manager-memory-note-editor')).not.toBeNull()
+        expect(draftField(root)).toBe('typed before the tab switch')
+    })
+
+    test('T-1e(5) UM18: the next assistant\'s Add editor starts empty after the first one was removed under an open draft', () => {
+        const gone = makeAssistant('p1', 'Alpha')
+        const next = makeAssistant('p1', 'Beta')
+        const { nav, target } = mountNav()
+        nav.openDetail(gone)
+        nav.openNotes(gone)
+        flushSync()
+        click(byId(target, 'manager-memory-add'))
+        typeInto(target, 'for Alpha only')
+
+        db().utilityAssistants = (db().utilityAssistants ?? []).filter((entry) => (entry as { id: string }).id !== gone)
+        flushSync()
+        expect(byId(target, 'manager-assistant-list')).not.toBeNull()
+
+        nav.openDetail(next)
+        nav.openNotes(next)
+        flushSync()
+        click(byId(target, 'manager-memory-add'))
+        expect(draftField(target)).toBe('')
+    })
+
+    test('a tab round trip keeps the open editor and its draft on nav', async () => {
+        const id = makeAssistant('p1', 'Alpha')
+        const root = await openAssistants({ focusAssistantId: id })
+        click(byId(root, 'manager-memory-notes-entry'))
+        expect(byId(root, 'manager-assistant-notes')).not.toBeNull()
+
+        click(byId(root, 'manager-tab-presets'))
+        click(byId(root, 'manager-tab-assistants'))
+        expect(byId(root, 'manager-assistant-notes')?.getAttribute('data-assistant-id')).toBe(id)
     })
 })
