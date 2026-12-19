@@ -50,6 +50,15 @@ describe('the restore step module graph', () => {
         expect(dynamicImports('scheduleState.ts')).toEqual(['src/ts/storage/store/appStore'])
     })
 
+    test('the restore step reaches neither the runner, its events nor the Utility conversation', () => {
+        const reached = ['scheduleRestoreClear.ts', 'scheduleClaimRegistry.ts', 'scheduleLedger.ts', 'scheduleState.ts']
+        for (const name of reached) {
+            for (const specifier of [...valueImports(name), ...dynamicImports(name)]) {
+                expect(specifier).not.toMatch(/scheduledRun|scheduleRunEvents|scheduleDue|scheduleRunTarget|utilityConversation|utilityRuns/)
+            }
+        }
+    })
+
     test('the import scanner sees a multi-line value import and skips a type import', () => {
         const probe = 'import type { A } from \'./a\'\nimport {\n    b,\n    type C,\n} from \'./b\'\nimport \'./c\'\n'
         const found = [...probe.matchAll(/^import\s+(?!type\b)(?:[\s\S]*?\sfrom\s+)?['"]([^'"]+)['"]/gm)].map((match) => match[1])

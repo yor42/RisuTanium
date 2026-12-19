@@ -33,14 +33,19 @@ export type ScheduleClaimResult =
     | { ok: true, ticket: ScheduleClaimTicket, reports: ScheduleOutcomeReport[] }
     | { ok: false, reason: ClaimRefusal, reports: ScheduleOutcomeReport[] }
 export type NoteAttemptResult = { ok: true } | { ok: false, reason: ScheduleStateRefusal | 'stale' | 'day-unreadable' | 'cap-tokens' }
-export type SettleDecision = { state: 'done' | 'failed', reason?: string, tokens: number }
+export type SettleDecision = { state: 'done' | 'failed' | 'skipped' | 'missed', reason?: string, tokens: number }
 export type SettleResult = { ok: true } | { ok: false, reason: ScheduleStateRefusal | 'unowned' | 'declined' }
-export type OutcomeRefusal = ScheduleStateRefusal | 'resolved' | 'busy' | 'foreign'
+export type OutcomeRefusal = ScheduleStateRefusal | 'switch-off' | 'resolved' | 'busy' | 'foreign'
 export type ScheduleOutcomeResult =
     | { ok: true, reports: ScheduleOutcomeReport[] }
     | { ok: false, reason: OutcomeRefusal, reports: ScheduleOutcomeReport[] }
 export type ResolveAbandonedResult = { ok: true, reports: ScheduleOutcomeReport[] } | { ok: false, reason: ScheduleStateRefusal }
 export type ScheduleCapsRead = { ok: true, caps: ScheduleCaps } | { ok: false, reason: ScheduleStateRefusal }
+/** What one requested item looks like in the state file: its arm when it confirms the given hash, and its ledger entry (`'opaque'` when it is not a run entry). */
+export type ScheduleRunView = { arm: { at: number } | null, entry: ScheduleRunEntry | 'opaque' | null }
+export type ScheduleSnapshotRead =
+    | { ok: true, switchOn: boolean, caps: ScheduleCaps, views: Map<string, ScheduleRunView> }
+    | { ok: false, reason: ScheduleStateRefusal }
 
 export interface ScheduleClaimPort {
     claim(args: { id: string, slot: string, slotAt: number, armHash: string | null, abort?: (cause: ScheduleAbortCause) => void }): Promise<ScheduleClaimResult>
@@ -50,6 +55,11 @@ export interface ScheduleClaimPort {
     recordOutcome(args: { id: string, slot: string, slotAt: number, state: 'skipped' | 'missed', reason: string }): Promise<ScheduleOutcomeResult>
     resolveAbandonedClaims(): Promise<ResolveAbandonedResult>
     caps(): Promise<ScheduleCapsRead>
+    /**
+     * One read-only step: the switch, the caps and the view of each requested item. Only the requested ids are read, so another
+     * action's entry never crosses the port. It is advisory: every write decision is made again inside the operation that writes.
+     */
+    snapshot(items: readonly { id: string, armHash: string | null }[]): Promise<ScheduleSnapshotRead>
 }
 
 export type ScheduleClaimPortOptions = { now: () => number, owner: ScheduleOwner, graceMs?: number }
@@ -288,6 +298,9 @@ export function createStateFileClaimPort(options: ScheduleClaimPortOptions): Sch
                 if (sealedNow) {
                     return refuse('sealed')
                 }
+                if (!(isRecord(view.runs) && view.runs.on === true)) {
+                    return refuse('switch-off')
+                }
                 const look = lookSlot(view, id, slotAt, owner)
                 if (look.ok === false) {
                     return refuse(look.reason)
@@ -360,6 +373,28 @@ export function createStateFileClaimPort(options: ScheduleClaimPortOptions): Sch
                 (view) => ({ next: null, result: { ok: true, caps: capsOf(view.caps) } }),
                 stateRefusals((reason) => ({ ok: false, reason })),
             )
+        },
+
+        async snapshot(items) {
+            return await updateScheduleState<ScheduleSnapshotRead>((view) => {
+                const ledger = ledgerOf(view)
+                const views = new Map<string, ScheduleRunView>()
+                for (const { id, armHash } of items) {
+                    const arm = isRecord(view.arms) ? ownMember(view.arms, id) : undefined
+                    let entry: ScheduleRunView['entry'] = null
+                    if (ledger === null) {
+                        entry = 'opaque'
+                    } else if (ledger !== undefined) {
+                        const raw = ownMember(ledger, id)
+                        if (raw !== undefined) {
+                            const read = readRunEntry(raw)
+                            entry = read.kind === 'run' ? read.entry : 'opaque'
+                        }
+                    }
+                    views.set(id, { arm: isArmed(arm, armHash) ? { at: arm.at } : null, entry })
+                }
+                return { next: null, result: { ok: true, switchOn: isRecord(view.runs) && view.runs.on === true, caps: capsOf(view.caps), views } }
+            }, stateRefusals((reason) => ({ ok: false, reason })))
         },
     }
 }

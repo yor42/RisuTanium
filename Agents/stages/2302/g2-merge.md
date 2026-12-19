@@ -1,0 +1,65 @@
+[REJECT]
+
+# Gate 2 delta review: #2302 B-1b merge of origin/main b288b2641 (M4 #2290, R-1a #2314, #2324)
+
+## Summary
+
+One SUBSTANTIVE finding, fix-in-this-PR: after M4 an assistant binding is mode-neutral (MC-13372, MC-13550), but the runner's `schedulePresetId` and the new `scheduleBoundAssistant` still return early for every non-Hybrid record. A scheduled run on a bound Utility conversation therefore sends on the item's preset instead of the assistant's preset, is not refused when the assistant is gone or being deleted, and does not suppress plugin body interceptors. The attended send does all three. A scratch probe fails on the merged tree and passes once the two mode guards are removed. The engine is dormant (no in-app writer creates run items yet and the switch writer comes later), so nothing is exposed now. That is why this is fix-in-this-PR and not blocks-merge.
+
+The three textual conflict resolutions are correct. R-1a's code and our claim port can share the state file without harm, and the #2324 guard allows our writes. The bootstrap order is fine. One EDITORIAL item covers a test fixture.
+
+Scope: a delta review only. It covers the staged merge resolutions in `src/ts/bootstrap.ts`, `schedules/scheduleState.ts` and `utilityConversation.svelte.ts`, compared with both parents, and the unstaged adaptation (`git diff`, 4 files). It also covers how merged main code meets the runner and port. Snapshot: worktree `C:\Projects\RisuAI\.claude\worktrees\b1b`, HEAD 45edb5928, MERGE_HEAD b288b2641, index = the merge resolution, plus the 4 unstaged files. The only untracked file is `Agents/stages/2302/merge1.md`. Running my checks left the worktree unchanged (`git diff --stat` and the untracked list were the same afterwards).
+
+## Findings
+
+### F1 SUBSTANTIVE (fix-in-this-PR; plan-level: no, but PLAN step 3 / T6 / D B3.3 wording needs an erratum): a bound Utility conversation does not run as its attended send does
+
+- Changed contract: P5/T15, "a run is the conversation as an attended send builds it" and "suppresses plugin body interceptors like an attended one". M4 changed that attended rule. `setUtilityAssistant` now binds "in either mode" (`utilityConversation.svelte.ts:408-424`). The open path reads the binding "in any mode" (`:2477-2483`). `prepareSend` swaps in `assistant.presetId` and refuses a gone or deleting assistant without checking the mode (`:1286-1293`). `suppressesInterceptors` returns true for any `assistantId !== null` (`:905-906`). The record comment now reads "bound to, in either mode" (`conversationModel.ts:104`). Stage handoff 2290 lines 7-8 says: "A bound Utility send ... now run[s] on the assistant's preset ... (T4.17)" and "`suppressesInterceptors` suppresses every bound run" (MC-13372, MC-13550).
+- Runner: `schedulePresetId` begins with `if (record.mode !== 'hybrid') return { ok: true, presetId: itemPresetId }` (`scheduleRunTarget.ts:22-24`), and the new `scheduleBoundAssistant` begins with `if (record.mode !== 'hybrid') return undefined` (`:45-47`). `readItem` takes the mode from the record, so a Utility-mode target is a shape the runner accepts (`scheduledRun.ts:138-146`). The run then calls `suppressesInterceptors('utility', null, null)`, which is false (`:430`).
+- Failure scenario: take a run item that targets a Utility conversation bound to assistant A, where A's preset pins connection X. The scheduled reply goes to the item's preset and its routing. The attended send would use A's preset and pin. The run is not refused if A is gone or being deleted, while the attended send refuses it as read-only. Plugin body interceptors see the bound run's request, while the attended send suppresses them (MC-13550). `scheduleRunModel` and the arm hash follow the same wrong preset. Arm and run therefore agree with each other, but both differ from what the person's attended send uses, and the L4 arm writer will inherit the same input.
+- merge1.md says "bound Utility is not a scheduled shape" (Red evidence) and "schedulePresetId already equals UC" (checklist 2). Both are REFUTED on the merged tree, as shown above.
+- The committed test row `scheduleRunTarget.test.ts:150` (`expect(scheduleBoundAssistant(record({ assistantId: 'a1' }))).toBeUndefined()`, mode utility) asserts the defect. So does the title of `:127` ("a Utility conversation ... use[s] the item's preset"), which is still true for an unbound one but needs a bound-Utility counter-row.
+- Smallest fix, verified in scratch: delete the two `record.mode !== 'hybrid'` early returns, so both functions follow the binding in any mode, as `prepareSend` does. `resolvePresetCopy` already sends no persona outside Hybrid (`:1162`), so the persona path is unchanged. Flip the `:150` row. Add the two probe rows below as reproducers; the second also makes the `suppressesInterceptors(..., item.assistantId)` plumbing red-able, which merge1 said it was not. Update the doc comments of `schedulePresetId` and `scheduleBoundAssistant` and the PLAN/T6 wording ("bound Hybrid" becomes "bound").
+- Not covered here (outside the delta, see Open items): memory recall for bound runs.
+
+### F2 EDITORIAL (fix-in-this-PR): the "reminder entry" fixture is not an R-1a reminder entry
+
+`scheduledRunRequest.test.ts`, "a reminder entry in the same state file stays opaque to a run", stores `{ slot, slotAt, state: 'notified', at, rev: 'r' }`. R-1a's `readRemindEntry` needs a numeric `rev` equal to the item's `updatedAt` (`remindLedger.ts:97-108`), so R-1a would read this fixture as malformed. merge1 already says the shape came from a port test. As a guard (it passes before and after) it still shows the run leaves an opaque entry alone. To match its name it should use `rev: remind.updatedAt` and `slot: remind`'s wall key, as `transitionLedger` writes them.
+
+## Conflict resolutions (a)
+
+- `src/ts/bootstrap.ts`: OK. Compared with HEAD, the merge adds only main's `startReminders` import and block. Compared with MERGE_HEAD, it adds only our dynamic `scheduledRunBoot` block. The order is folderGrants, then startReminders, then scheduled runs, then startNativeReply, all inside the writable branch (`bootstrap.ts:599-623`). Neither block awaits or depends on the other. Both queue on the same state chain (`patchScheduleState` / `updateScheduleState`), which serializes them.
+- `scheduleState.ts` header: OK. Compared with MERGE_HEAD, only the creation sentence differs. Main's text ("created ... by `updateScheduleState` (the first ledger entry `recordOutcome` writes)") was stale from B-1a. Our B-1b `recordOutcome` refuses `switch-off` (`scheduleClaimPort.ts:301-303`), `claim` refuses `switch-off` (`:171-174`), and `noteAttempt`/`settle` need an owned entry, `resolveAbandonedClaims` needs a ledger, and `caps`/`snapshot` write nothing. So "no claim-port step creates it" is true, and adding `patchScheduleState` is correct. Compared with HEAD, all the other changes are main's guard and `patchScheduleState` code, taken verbatim. Style nit, not a finding: the resolved line 20 is wider than the rest of the paragraph.
+- `utilityConversation.svelte.ts`: OK. The diff of the merge against MERGE_HEAD is exactly our base-to-HEAD change set (exports, `promptTurnsAfter` lift, `newToolFreeLoop`, `reloadOpenConversation`/`shownStateOf`, the `utilityRunLive` busy refusals, `observe`). It carries main's 3-argument `suppressesInterceptors` and `PresetPersona` with `assistant`, now exported. `pnpm check` finds no caller left on the 2-argument form (0 errors).
+
+## Semantic interactions (b)
+
+- R-1a and our ledger: reminders write `ledger` only through `patchScheduleState`. That step reads fresh state inside the same chain and is synchronous, so no lost update of run entries (`scheduleState.ts:215-259`, `remindStore.ts:161-176`). `transitionLedger` and `pruneLedgerPatch` change only the ids they name (`remindLedger.ts:132-208`). Pruning happens only for deleted reminder views (`remindCommands.ts:386-466`), and the reminder code skips views that are not `remind` (`:341`, `:452`, `reminderTimer.ts:210`). A run entry has no numeric `rev`, so `readRemindEntry` reads it as null. The runner skips non-`run` views (`scheduledRun.ts:126`). `resolveAbandonedClaims` converts only `claimed` run entries (`scheduleClaimPort.ts:345`), and reminder states are `notified`/`missed`. Ids are distinct list ids, so no collision. The switches are separate members (`runs.on` and `remind.notify`).
+- Restore: main's `disarmSchedulesForRestore` still seals synchronously and calls `abortScheduledRunsForRestore()` right after the state clear is queued. The Node clear runs after that and relies on the same seal, and both failure paths release and queue `convertStrandedClaims` (`scheduleRestoreClear.ts`, per the main diff). Our abort and settle ordering is unchanged. The clear keeps `ledger` as a value.
+- #2324 guard: `putState` judges the members our port adds: `slot, slotAt, state, at, owner{host,incarnation,instance}, attempts, reason, prior`, and `day`. None contains grant, handle, alias or approval (`scheduleRecordGuard.ts:15`, `scheduleLedger.ts:103-105`). `ledger`/`arms` keys are id-exempt. The guard does not apply to conversation turns (only `scheduleState.ts` and `scheduleStore.ts` use it), so the `sched` turn extra (`scheduledRun.ts:385`) is outside it.
+- Arm-hash model with M4 pin resolution: for Hybrid, `scheduleRunModel(db, resolved.found)` runs on the same preset object the send copies, so the armed model is the sent model. merge1 checklist 2 is CONFIRMED for Hybrid and REFUTED for bound Utility (F1).
+- Module graph: `scheduleState.ts` now value-imports `scheduleRecordGuard` (no imports of its own). The restore-graph row passes.
+
+## Evidence (executed)
+
+1. `node node_modules/vitest/vitest.mjs run src/ts/process/utility/schedules src/ts/process/utility/tests/boundUtilityChat.svelte.test.ts src/ts/bootstrap` in the worktree: 68 files, 1068 tests passed. This includes M4's T4.2/T4.23 (attended bound Utility runs on the assistant preset and registers suppression) and `scheduleRunTarget.test.ts:150` (runner ignores a Utility binding). Both halves of F1 are therefore executed facts on this snapshot. Log: `g2m-vitest1.txt`.
+2. svelte-check (`NODE_OPTIONS=--max-old-space-size=8192`, `--output machine`) in the worktree: COMPLETED, 11818 files, 0 errors, 9 warnings (the same 9 pre-existing tsconfig overwrite warnings merge1 reports). Log: `g2m-check.txt`.
+3. F1 reproducer, run in a scratch copy (src, patches, configs, version.json copied; node_modules junctioned; vitest run directly through node, not pnpm). `g2mProbe.test.ts`, on the merged code: both rows fail. (a) Bound Utility, assistant a1 on preset p2: `expected 'Do it.\nearlier question…' to contain 'Bound instructions.'`, so the request used the item preset p1. (b) Bound Utility with a missing assistant: the request was called once, so there was no `skipped: assistant` refusal. Log: `g2m-probe-before.txt`.
+4. The candidate fix (both mode guards removed) in scratch, then the whole schedules directory: 37 files, 758 passed, 1 failed. The single failure is `scheduleRunTarget.test.ts:150`, the row that encodes the defect; both probe rows pass. Log: `g2m-probe-after.txt`.
+5. Independent check of merge1's red claim. Mutant in scratch: `{ kind: 'mode', mode, assistant }` changed to `{ kind: 'mode', mode }`. "the bound assistant is the persona and the preset of the request" fails with `expected 'PRESET-VOICE…' to contain 'ASSISTANT-VOICE'`: CONFIRMED. Restored afterwards. Log: `g2m-mutant-persona.txt`.
+
+No repository files were written and no git state was changed. The commands I ran were read-only (`git status/diff/show/log/rev-parse`).
+
+## Rebuttals from the previous round
+
+None. This is the first delta round. The Gate 2 r3 [EDITORIAL] items are not reopened.
+
+## Open items
+
+- Outside this delta, not a finding: attended bound sends recall assistant memory (`memoryScopeFor`). This applied to bound Hybrid before the merge (base 46753e933) and also to bound Utility after MC-13550. The runner sends no memory block and the B-1b plan does not mention memory. If the person expects scheduled replies to recall memory, this needs a recorded limitation or a lane A leftover. TODO(evidence): whether g2-r3 or the PLAN accepted this.
+- After F1 is fixed, the arm writer (leftover L4) gets the corrected preset input automatically, because it must call `schedulePresetId`.
+
+## Artifacts (scratch, outside the repository)
+
+- `C:\Users\yor42\AppData\Local\Temp\risu-b715\b1b\g2m-copy\` (scratch source copy with a node_modules junction to `C:\Projects\RisuAI\node_modules`; contains the probe `src\ts\process\utility\schedules\tests\g2mProbe.test.ts` and the fix applied to its `scheduleRunTarget.ts`. Remove the junction first, never recursively through it.)
+- `g2m-vitest1.txt`, `g2m-check.txt`, `g2m-probe-before.txt`, `g2m-probe-after.txt`, `g2m-mutant-persona.txt`, `uc-vs-main.diff`, `uc-vs-ours.diff`, `uc-ours-vs-base.diff`, `g2m-main-sched.diff` (all in `C:\Users\yor42\AppData\Local\Temp\risu-b715\b1b\`)
