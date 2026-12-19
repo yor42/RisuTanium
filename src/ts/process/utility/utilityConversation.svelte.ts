@@ -52,6 +52,9 @@ import {
 } from './conversations/conversationStore'
 import { checklistPromptBlock, readChecklist, type ChecklistItem, type ChecklistState } from './conversations/checklist'
 import { registerChecklistSink } from '../mcp/checklistSink'
+import { createReminderSink, registerReminderSink, type ReminderSink } from '../mcp/reminderSink'
+import { REMINDER_CARDS_KEY, reminderCardsMember } from './conversations/reminderCards'
+import { canNotify } from './schedules/pageCanNotify'
 import { registerDelegateSink, type PresetRequestRest } from '../mcp/delegateSink'
 import { subTasksEnabled } from './subTasksPref.svelte'
 import { readToolRounds } from './toolRounds'
@@ -1620,6 +1623,8 @@ async function runSendWith(
     const turn = utilityConversation.turns[utilityConversation.turns.length - 1]
     shown.turn = turn
     const runSteps: Step[] = []
+    // The run's reminder proposals; set only for a run whose conversation is saved.
+    let reminderSink: ReminderSink | null = null
 
     // The settled assistant turn is stored once, however the run ends. A conversation deleted meanwhile ignores the write.
     const persistSettled = (): void => {
@@ -1638,6 +1643,11 @@ async function runSendWith(
         }
         if (runSteps.length > 0) {
             stored.steps = runSteps
+        }
+        // The cards are always stored pending: only the person's tap answers one.
+        const proposed = reminderSink?.cards() ?? []
+        if (proposed.length > 0) {
+            stored[REMINDER_CARDS_KEY] = reminderCardsMember(proposed)
         }
         // The shown turn keeps its full text until the conversation is reloaded; the marker says the stored copy was cut.
         if (settleAssistantTurn(conversationId, stored, limits.turnBytes).ok) {
@@ -1694,6 +1704,11 @@ async function runSendWith(
             toolLoop.conversation = { key: `${mode}:${conversationId}`, mode, label: () => askingRunLines(conversationId, mode, workspaceId, prepared.assistantId) }
             // The checklist tool reaches this conversation only through this sink, bound to the run's own conversation id.
             registerChecklistSink(toolLoop, (items) => applyChecklist(conversationId, items))
+            // The reminder tool reaches this run's proposals only through this sink, and only for a saved conversation.
+            if (persisted) {
+                reminderSink = createReminderSink(newId)
+                registerReminderSink(toolLoop, reminderSink)
+            }
             // Plugin body interceptors never see a request that offers workspace tools (file text and tool arguments stay
             // away from plugins), any Hybrid request or any request bound to an assistant, whose memory and granted files
             // stay away from plugins (MC-3378, MC-7886, MC-13550). Registered before instructions, automatic compaction and
@@ -1748,7 +1763,9 @@ async function runSendWith(
             const checklist = pureToolsAllowed(preset.model, builtinToolsEnabled()) && checklistAtStart.unreadable !== true
             // Sub-tasks are offered only where the pure tools are, and only while their own switch is on.
             const delegate = pure && subTasksEnabled()
-            const scope = buildTurnScope({ mode, workspace: workspaceId === null ? null : { id: workspaceId }, folder: runFolder, skills, scripts: scriptTools, servers: serverTools, pure, checklist, delegate })
+            // Reminders are proposed only where the pure tools are and this page can notify.
+            const remind = pure && canNotify().ok
+            const scope = buildTurnScope({ mode, workspace: workspaceId === null ? null : { id: workspaceId }, folder: runFolder, skills, scripts: scriptTools, servers: serverTools, pure, checklist, remind, delegate })
             applyTurnScope(toolLoop, scope)
             // Reported tokens of the attempt in flight that the conversation's usage does not hold yet; the sink moves them there.
             let runReported = 0
