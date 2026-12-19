@@ -4,14 +4,18 @@
     import { assistantLabel } from 'src/ts/process/utility/assistants/assistantLifecycle'
     import { DBState } from 'src/ts/stores.svelte'
     import Button from '../UI/GUI/Button.svelte'
+    import ProfileMemorySettings from '../Utility/memory/ProfileMemorySettings.svelte'
 
     interface Props {
         selectedId: string | null
         onselect: (id: string) => void
         onnew: () => void
+        /** A request to scroll to and focus the "Memory for all assistants" section; cleared through `onprofilefocusdone`. */
+        profileFocus?: boolean
+        onprofilefocusdone?: () => void
     }
 
-    let { selectedId, onselect, onnew }: Props = $props()
+    let { selectedId, onselect, onnew, profileFocus = false, onprofilefocusdone }: Props = $props()
 
     const views = $derived(readAssistants(DBState.db.utilityAssistants))
     const readable = $derived(views.filter((view): view is AssistantView & { id: string } => view.readable && view.id !== null))
@@ -31,8 +35,6 @@
             <span class="text-sm text-textcolor2" data-testid="manager-assistant-count">{language.utility.manager.assistantCount(readable.length, MAX_ASSISTANTS)}</span>
         {/if}
     </div>
-    <!-- Anchor of the list view for the memory screens (B1c); empty here. -->
-    <div data-testid="manager-assistant-list-anchor"></div>
     {#if readable.length === 0}
         <p class="text-textcolor2" data-testid="manager-assistant-empty">{language.utility.manager.assistantsEmpty}</p>
     {:else}
@@ -59,4 +61,7 @@
     {#if unreadable > 0}
         <p class="text-sm text-textcolor2" data-testid="manager-assistant-unreadable">{language.utility.manager.assistantUnreadableNote(unreadable)}</p>
     {/if}
+    <div data-testid="manager-assistant-list-anchor">
+        <ProfileMemorySettings focusRequest={profileFocus} onfocusdone={onprofilefocusdone} />
+    </div>
 </div>

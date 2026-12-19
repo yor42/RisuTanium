@@ -5,10 +5,14 @@
 import { lintPack, type LintResult, type RegistryInput } from '../engine'
 import { MANAGER_PART_NAMES } from '../areaParts'
 
+// The memory screens' interactive parts (src/lib/Utility/memory); a separate block, spread into MANAGER_REACH below. Their other parts (the summary line, the notice) stay safe.
+export const MANAGER_MEMORY_REACH: string[] = ['manager-memory-excluded', 'manager-memory-note', 'manager-memory-note-actions', 'manager-memory-note-editor', 'manager-memory-notes',
+    'manager-memory-profile', 'manager-memory-search', 'manager-memory-switch']
 // Every part that is or holds an interactive element (button, label, textarea, component, bind: or a handler): a pack may restyle them but never hide or disable them.
 export const MANAGER_REACH: string[] = ['manager-back', 'manager-body', 'manager-editor-pane', 'manager-field', 'manager-field-label', 'manager-header', 'manager-list-pane',
     'manager-preset-actions', 'manager-preset-editor', 'manager-preset-item', 'manager-preset-items', 'manager-preset-list', 'manager-preset-new', 'manager-preset-row',
-    'manager-screen', 'manager-start', 'manager-start-mode']
+    'manager-screen', 'manager-start', 'manager-start-mode',
+    ...MANAGER_MEMORY_REACH]
 // The parts a pack may style freely: every part that is not reach.
 export const MANAGER_SAFE: string[] = MANAGER_PART_NAMES.filter((name) => !MANAGER_REACH.includes(name))
 
