@@ -83,6 +83,8 @@
     import BuiltinToolsToggle from './BuiltinToolsToggle.svelte'
     import ConversationLimits from './ConversationLimits.svelte'
     import ReminderEditor from './ReminderEditor.svelte'
+    import ScheduleRunCard from './ScheduleRunCard.svelte'
+    import { runsSupported } from 'src/ts/process/utility/schedules/runCommands'
     import ToolRoundsSetting from './ToolRoundsSetting.svelte'
     import InstructionSources from './InstructionSources.svelte'
     import { openManager } from 'src/ts/manager/managerOpen'
@@ -160,6 +162,15 @@
     const conversationId = $derived(getUtilityConversationId())
     let reminderFor = $state<string | null>(null)
     const reminderOpen = $derived(saved && reminderFor === conversationId)
+    // A scheduled run needs the app's arm store; off the app the Schedule entry is absent. Same ownership rule as a reminder.
+    let runsAvailable = $state(false)
+    $effect(() => {
+        let live = true
+        void runsSupported().then((supported) => { if (live) runsAvailable = supported })
+        return () => { live = false }
+    })
+    let scheduleFor = $state<string | null>(null)
+    const scheduleOpen = $derived(runsAvailable && saved && scheduleFor === conversationId)
     const interrupted = $derived(isUtilityInterrupted())
     // A conversation whose workspace was deleted keeps its turns but cannot run: Send and Continue are off, Copy and Save work.
     const boundWorkspace = $derived(getUtilityWorkspace())
@@ -698,6 +709,9 @@
             <Button className="min-h-11" styled="outlined" disabled={utilityConversation.turns.length === 0} onclick={copyMarkdown}>{language.utility.copyMarkdown}</Button>
             <Button className="min-h-11" styled="outlined" disabled={utilityConversation.turns.length === 0} onclick={saveMarkdown}>{language.utility.saveMarkdown}</Button>
             <Button className="min-h-11" styled="outlined" disabled={!saved} ariaPressed={reminderOpen} onclick={() => { reminderFor = reminderOpen ? null : conversationId }}>{language.reminders.remindMe}</Button>
+            {#if runsAvailable}
+                <Button className="min-h-11" styled="outlined" disabled={!saved} ariaPressed={scheduleOpen} onclick={() => { scheduleFor = scheduleOpen ? null : conversationId }}>{language.scheduledRuns.schedule}</Button>
+            {/if}
             {#if notice}
                 <span class="text-sm text-textcolor2" role="status">{notice}</span>
                 {#if noticeFix !== null && noticeFix.text === notice}
@@ -707,6 +721,9 @@
         </div>
         {#if reminderOpen}
             <ReminderEditor conversationId={conversationId} onclose={() => { reminderFor = null }} />
+        {/if}
+        {#if scheduleOpen}
+            <ScheduleRunCard conversationId={conversationId} onclose={() => { scheduleFor = null }} />
         {/if}
     </div>
 </div>
