@@ -11,6 +11,7 @@
     import { DBState } from 'src/ts/stores.svelte'
     import Button from '../UI/GUI/Button.svelte'
     import TextAreaInput from '../UI/GUI/TextAreaInput.svelte'
+    import AssistantMemoryControls from '../Utility/memory/AssistantMemoryControls.svelte'
     import ManagerStartupResume from './ManagerStartupResume.svelte'
 
     interface Props {
@@ -38,7 +39,7 @@
     // An assistant that went away (deleted here, or by another page) leaves its detail for the list.
     $effect(() => {
         if (view === undefined) {
-            nav.notesFor = null
+            nav.closeNotes()
             nav.view = 'list'
         }
     })
@@ -181,8 +182,16 @@
             {/if}
         </div>
 
-        <!-- Mount point of the memory section (B1c); empty here. -->
-        <div data-testid="manager-assistant-memory" data-assistant-id={id}></div>
+        <div data-testid="manager-assistant-memory" data-assistant-id={id}>
+            <AssistantMemoryControls
+                assistantId={id}
+                disabled={busy}
+                onopennotes={() => nav.openNotes(id)}
+                onopenprofile={() => nav.openProfile()}
+                focusNotesEntry={nav.notesReturnFor === id}
+                onfocusdone={() => { nav.notesReturnFor = null }}
+            />
+        </div>
 
         <div class="flex flex-col gap-2 border-t border-darkborderc pt-4" data-testid="manager-start" data-part="manager-start">
             {#each startModes as startMode (startMode)}

@@ -9,6 +9,7 @@
     import { findAssistant } from 'src/ts/process/utility/assistants/assistantModel'
     import { DBState } from 'src/ts/stores.svelte'
     import { declareSurface } from 'src/ts/themePack/surfaceGate.svelte'
+    import MemoryDialogHost from '../Utility/memory/MemoryDialogHost.svelte'
     import ManagerAssistants from './ManagerAssistants.svelte'
     import ManagerDuplicateDialog from './ManagerDuplicateDialog.svelte'
     import ManagerPresetEditor from './ManagerPresetEditor.svelte'
@@ -51,6 +52,12 @@
     if (request.focusAssistantId !== undefined && findAssistant(request.focusAssistantId) !== undefined) {
         assistantNav.openDetail(request.focusAssistantId)
     }
+
+    // The page roots a memory sheet makes inert: everything of the manager except the host itself.
+    let headerRoot = $state<HTMLElement>()
+    let tabsRoot = $state<HTMLElement>()
+    let bodyRoot = $state<HTMLElement>()
+    const sheetBackground = $derived([headerRoot, tabsRoot, bodyRoot].filter((root): root is HTMLElement => root !== undefined))
 
     const tabs: ReadonlyArray<readonly [ManagerTab, string]> = [['presets', language.utility.manager.tabPresets], ['assistants', language.utility.manager.tabAssistants]]
 
@@ -125,13 +132,13 @@
 </script>
 
 <div class="flex h-full w-full min-w-0 flex-col bg-bgcolor text-textcolor" data-testid="manager-screen" data-part="manager-screen" data-layout={layout} bind:clientWidth={measuredWidth}>
-    <div class="flex w-full shrink-0 items-center gap-2 border-b border-darkborderc px-2 py-2" data-testid="manager-header" data-part="manager-header">
+    <div class="flex w-full shrink-0 items-center gap-2 border-b border-darkborderc px-2 py-2" data-testid="manager-header" data-part="manager-header" bind:this={headerRoot}>
         <button type="button" class="risu-focus-ring flex min-h-11 min-w-11 items-center justify-center text-textcolor2 hover:text-textcolor" aria-label={language.utility.back} data-testid="manager-back" data-part="manager-back" onclick={goBack}>
             <ArrowLeft />
         </button>
         <h1 class="min-w-0 text-2xl font-bold [overflow-wrap:anywhere]" data-part="manager-title">{title}</h1>
     </div>
-    <div class="flex w-full shrink-0 gap-2 border-b border-darkborderc px-2 py-1" role="tablist" aria-label={language.utility.manager.tabsLabel} data-testid="manager-tabs">
+    <div class="flex w-full shrink-0 gap-2 border-b border-darkborderc px-2 py-1" role="tablist" aria-label={language.utility.manager.tabsLabel} data-testid="manager-tabs" bind:this={tabsRoot}>
         {#each tabs as [name, label] (name)}
             <button
                 type="button"
@@ -143,7 +150,7 @@
             >{label}</button>
         {/each}
     </div>
-    <div class="flex min-h-0 w-full grow {stacked ? 'flex-col' : 'flex-row'}" data-part="manager-body">
+    <div class="flex min-h-0 w-full grow {stacked ? 'flex-col' : 'flex-row'}" data-part="manager-body" bind:this={bodyRoot}>
         {#if tab === 'assistants'}
             <div class="min-h-0 min-w-0 grow overflow-y-auto p-4" data-testid="manager-assistants-pane">
                 <ManagerAssistants nav={assistantNav} onnewpreset={newPresetForAssistant} />
@@ -176,5 +183,6 @@
         {#if assistantNav.dialog?.kind === 'duplicate'}
             <ManagerDuplicateDialog nav={assistantNav} id={assistantNav.dialog.id} />
         {/if}
+        <MemoryDialogHost background={sheetBackground} />
     </div>
 </div>

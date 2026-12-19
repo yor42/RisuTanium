@@ -135,6 +135,15 @@ const MANAGER_PART = /^manager(-[a-z0-9-]+)?$/
 /** The Presets screen's parts as a stylesheet may name them: `manager` and every `manager-*` name. */
 export const isManagerPart = (name: string): boolean => MANAGER_PART.test(name)
 
+/**
+ * The manager parts the memory screens render (src/lib/Utility/memory, mounted by the Manager). A separate block so the
+ * memory screens' names stay one reviewable unit; managerParts.test.ts recomputes the whole manager list, this block included.
+ */
+export const MANAGER_MEMORY_PART_NAMES: readonly string[] = [
+    'manager-memory-excluded', 'manager-memory-note', 'manager-memory-note-actions', 'manager-memory-note-editor', 'manager-memory-notes', 'manager-memory-notice',
+    'manager-memory-profile', 'manager-memory-search', 'manager-memory-summary', 'manager-memory-switch',
+]
+
 /** The manager parts the Presets screen renders (ManagerScreen, ManagerPresetList and ManagerPresetEditor). A later Manager component that carries a part extends this list and the reach list of registries/manager.ts; managerParts.test.ts recomputes the list from the markup and prints the expected constant on a mismatch. */
 export const MANAGER_PART_NAMES: readonly string[] = [
     'manager-alert', 'manager-assistant-actions', 'manager-assistant-avatar-slot', 'manager-assistant-count', 'manager-assistant-create',
@@ -150,6 +159,7 @@ export const MANAGER_PART_NAMES: readonly string[] = [
     'manager-sampler', 'manager-sampler-head', 'manager-sampler-label', 'manager-samplers', 'manager-samplers-heading',
     'manager-screen', 'manager-section', 'manager-start', 'manager-start-mode', 'manager-start-reason',
     'manager-startup-resume', 'manager-startup-resume-help', 'manager-startup-resume-reason', 'manager-switch', 'manager-switch-thumb', 'manager-switch-track', 'manager-title',
+    ...MANAGER_MEMORY_PART_NAMES,
 ]
 
 export const MANAGER_PARTS: ReadonlySet<string> = new Set<string>(MANAGER_PART_NAMES)

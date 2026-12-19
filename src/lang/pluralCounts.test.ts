@@ -20,6 +20,8 @@ interface Case {
     /** English text at a count of 1, and a fragment the plural form must contain at 5. */
     one: string
     five: string
+    /** The string reads a count of 0 as a word ("No notes"), so the digit checks skip 0 for this case only. */
+    zeroWord?: boolean
 }
 
 const cases: Case[] = [
@@ -36,6 +38,10 @@ const cases: Case[] = [
     { name: 'hypaV3Modal.lorebookTransferSkippedNote', call: (l, n) => l.hypaV3Modal.lorebookTransferSkippedNote(n), one: '1 already present will be skipped.', five: '5 already present will be skipped.' },
     { name: 'hypaV3Modal.exportToLorebookDone', call: (l, n) => l.hypaV3Modal.exportToLorebookDone(n), one: 'Added 1 entry to this chat\'s lorebook.', five: 'Added 5 entries to this chat\'s lorebook.' },
     { name: 'hypaV3Modal.importFromLorebookDone', call: (l, n) => l.hypaV3Modal.importFromLorebookDone(n), one: 'Added 1 summary.', five: 'Added 5 summaries.' },
+    { name: 'utility.memory.summaryNotes', call: (l, n) => l.utility.memory.summaryNotes(n), one: '1 note', five: '5 notes', zeroWord: true },
+    { name: 'utility.memory.notesUnreadable', call: (l, n) => l.utility.memory.notesUnreadable(n), one: '1 note was saved by a newer version of the app and isn\'t shown.', five: '5 notes were saved by a newer version of the app and aren\'t shown.' },
+    { name: 'utility.memory.clearCount', call: (l, n) => l.utility.memory.clearCount(n), one: '1 note will be deleted permanently.', five: '5 notes will be deleted permanently.' },
+    { name: 'utility.memory.clearKeepsNewer', call: (l, n) => l.utility.memory.clearKeepsNewer(n), one: '1 note saved by a newer version of the app will be kept.', five: '5 notes saved by a newer version of the app will be kept.' },
 ]
 
 const locales: Array<[string, Lang]> = [
@@ -54,20 +60,26 @@ describe('English count-branching strings', () => {
         expect(call(languageEnglish, 5)).toContain(five)
     })
 
-    test.each(cases.filter(c => c.name !== 'hypaV3Modal.bulkApplyConfirm'))('$name: 0 keeps the plural form', ({ call, five }) => {
+    test.each(cases.filter(c => c.name !== 'hypaV3Modal.bulkApplyConfirm' && c.zeroWord !== true))('$name: 0 keeps the plural form', ({ call, five }) => {
         const zero = call(languageEnglish, 0)
         expect(zero).toContain(five.replace(/5/g, '0'))
+    })
+
+    test('a count that reads 0 as a word says so, and 1 and 5 still carry their digit', () => {
+        expect(languageEnglish.utility.memory.summaryNotes(0)).toBe('No notes')
+        expect(cases.filter(c => c.zeroWord === true).map(c => c.name)).toEqual(['utility.memory.summaryNotes'])
     })
 })
 
 describe('every locale renders the count', () => {
     for (const [code, lang] of locales) {
-        test.each(cases)(`${code} $name`, ({ name, call }) => {
+        test.each(cases)(`${code} $name`, ({ name, call, zeroWord }) => {
             for (const n of [0, 1, 5]) {
                 const text = call(lang, n)
                 expect(typeof text).toBe('string')
                 // bulkApplyConfirm shows the merged count (n + 1); its removed count may read as a word at 1.
-                expect(text).toContain(String(name === 'hypaV3Modal.bulkApplyConfirm' ? n + 1 : n))
+                // A zero-word case may read 0 as a word, so only its 0 skips the digit check.
+                if (!(zeroWord === true && n === 0)) expect(text).toContain(String(name === 'hypaV3Modal.bulkApplyConfirm' ? n + 1 : n))
                 expect(text).not.toMatch(/undefined|NaN|\{\w+\}/)
             }
         })

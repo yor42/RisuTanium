@@ -6,6 +6,9 @@
 import { lintPack, type LintResult, type RegistryInput } from '../engine'
 import { MANAGER_PART_NAMES } from '../areaParts'
 
+// The memory screens' interactive parts (src/lib/Utility/memory); a separate block, spread into MANAGER_REACH below. Their other parts (the summary line, the notice) stay safe.
+export const MANAGER_MEMORY_REACH: string[] = ['manager-memory-excluded', 'manager-memory-note', 'manager-memory-note-actions', 'manager-memory-note-editor', 'manager-memory-notes',
+    'manager-memory-profile', 'manager-memory-search', 'manager-memory-switch']
 // Every part that is or holds an interactive element (button, label, textarea, component, bind: or a handler): a pack may restyle them but never hide or disable them.
 // The avatar slot of the assistant editor is empty and therefore safe; the session that mounts the avatar picker in it moves it here.
 export const MANAGER_REACH: string[] = ['manager-assistant-actions', 'manager-assistant-create', 'manager-assistant-default', 'manager-assistant-detail',
@@ -14,7 +17,8 @@ export const MANAGER_REACH: string[] = ['manager-assistant-actions', 'manager-as
     'manager-pin', 'manager-pin-proxy',
     'manager-preset-actions', 'manager-preset-editor', 'manager-preset-item', 'manager-preset-items', 'manager-preset-list', 'manager-preset-new', 'manager-preset-row',
     'manager-sampler', 'manager-sampler-head', 'manager-samplers',
-    'manager-screen', 'manager-section', 'manager-start', 'manager-start-mode', 'manager-startup-resume', 'manager-switch']
+    'manager-screen', 'manager-section', 'manager-start', 'manager-start-mode', 'manager-startup-resume', 'manager-switch',
+    ...MANAGER_MEMORY_REACH]
 // The parts a pack may style freely: every part that is not reach.
 export const MANAGER_SAFE: string[] = MANAGER_PART_NAMES.filter((name) => !MANAGER_REACH.includes(name))
 
