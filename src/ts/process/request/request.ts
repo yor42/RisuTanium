@@ -29,11 +29,11 @@ import { applyAdditionalParameters, applyParameters, getAdditionalParameters, ty
 import { buildOllamaOptions } from './providerOptions';
 import { auxSlotModel } from './auxModelSlot';
 import { leaseArgKey, limitedField, readKeyField, sendArgKey, sendKeyLine, slotHasKey, type KeyFieldId } from './secretKey';
-import { slotConnection } from 'src/ts/connections/connections';
+import { requestTargetIdentity } from './requestTarget';
 import { afterLimit, clearLease, newKeyRotation, splitKeys, type KeyRotation } from './keyRing';
 import { SecretRefError } from '../../secretRef';
 import { VaultKeyUnavailableError } from 'src/ts/connections/keyVaultStore.svelte';
-import { beginUsageCapture, settleUsage, settleUsageFailure, usageModelKey, type UsageSinkEntry } from '../../usage/usageCapture';
+import { beginUsageCapture, settleUsage, settleUsageFailure, type UsageSinkEntry } from '../../usage/usageCapture';
 import type { TokenUsage, UsageMeterState, UsagePurpose } from '../../usage/usageTypes';
 import type { NativeReplyGrant } from '../../nativeReply/grant';
 import { raceAbort } from '../abortRace';
@@ -712,21 +712,22 @@ async function requestChatDataByFormat(arg:requestDataArgument, model:ModelModeE
     targ.toolLoop ??= newToolLoop(abortSignal)
     targ.mode = model
     targ.extractJson = arg.extractJson ?? db.extractJson
+    // One identity per attempt: both routing branches and the usage label read it, so they cannot disagree.
+    const target = requestTargetIdentity(targ.aiModel, db)
     if(targ.aiModel === 'reverse_proxy'){
-        targ.modelInfo.internalID = db.customProxyRequestModel
-        targ.modelInfo.format = db.customAPIFormat
-        targ.customURL = slotConnection(db, 'proxyKey')?.url ?? ''
+        targ.modelInfo.internalID = target.internalID
+        targ.modelInfo.format = target.format
+        targ.customURL = target.url ?? ''
         await leaseArgKey(targ, 'proxyKey')
     }
     if(targ.aiModel.startsWith('xcustom:::')){
         // A model with no resolvable connection sends to a relative path, as an empty url did: it never falls back
         // to a provider default host, which would be a destination the user never chose.
-        const known = db.customModels.some(m => m.id === targ.aiModel)
-        targ.customURL = slotConnection(db, `customModels:${targ.aiModel}`)?.url ?? (known ? '' : undefined)
+        targ.customURL = target.url ?? undefined
         await leaseArgKey(targ, `customModels:${targ.aiModel}`)
     }
 
-    targ.replyUsageModelKey = usageModelKey(targ.aiModel, db)
+    targ.replyUsageModelKey = target.usageKey
     const format = targ.modelInfo.format
     // The format is read after the reverse proxy chose its own.
     if(!formatOwnsReply(format, targ.useStreaming)){

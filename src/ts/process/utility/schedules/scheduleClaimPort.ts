@@ -1,0 +1,371 @@
+import { isArmed } from './scheduleArmHash'
+import {
+    dropGranted, isInFlight, leaveInFlight, recordGrant, ticketKey, type ScheduleClaimTicket,
+} from './scheduleClaimRegistry'
+import {
+    capsOf, claimKey, classifyClaim, copyRecord, dayOf, dayRecord, interruptedRecord, interruptedReport, isRecord, ledgerOf, localDayKey,
+    outcomeReport, ownMember, ownerRecord, ownersEqual, readRunEntry, rollDay, setMember,
+    type ScheduleAbortCause, type ScheduleCaps, type ScheduleOutcomeReport, type ScheduleOwner, type ScheduleRunEntry,
+} from './scheduleLedger'
+import { updateScheduleState, type ScheduleStateRefusals } from './scheduleState'
+
+/**
+ * The claim behind the scheduled-run runner, as a port. `createStateFileClaimPort` implements it over the device state file: each
+ * operation is one locked step of the state chain (`updateScheduleState`), the grant is durable before `claim` answers, and a
+ * seal set by the restore clear is honoured at the start of the step, after the read, and for `claim` and `noteAttempt` also after the write.
+ *
+ * Every write copies the stored `ledger` and the stored entry and sets only the members it changes, so a reminder's entry and a
+ * member this build does not know stay as stored. A `ledger` that is not an object, an entry that is not a run entry and a `day`
+ * that is not readable are refused and kept. A refusal decided before the write writes and reports nothing; the post-write
+ * `sealed` answer of `claim` and `noteAttempt` and the `cap-tokens` answer keep what they wrote and return its reports.
+ *
+ * Day tokens: each amount is the tokens of exactly one attempt, added to `day` in the same write as the ledger change after
+ * rolling `day` to the calendar day of the write. `noteAttempt(n)` carries attempt n-1's tokens; `settle` carries the tokens of
+ * the attempt no `noteAttempt` has carried (zero after a `noteAttempt` that wrote its tokens and then refused). A run that
+ * succeeds on its first attempt is counted by its `settle`. A sealed, unowned or refused `settle` adds nothing, and a conversion
+ * never adds tokens.
+ */
+
+export type ScheduleStateRefusal = 'sealed' | 'unsupported' | 'unreadable' | 'failed'
+export type ClaimRefusal = ScheduleStateRefusal
+    | 'switch-off' | 'unarmed' | 'before-arm' | 'future' | 'resolved' | 'busy' | 'foreign' | 'late' | 'day-unreadable' | 'cap-runs' | 'cap-tokens'
+export type ScheduleClaimResult =
+    | { ok: true, ticket: ScheduleClaimTicket, reports: ScheduleOutcomeReport[] }
+    | { ok: false, reason: ClaimRefusal, reports: ScheduleOutcomeReport[] }
+export type NoteAttemptResult = { ok: true } | { ok: false, reason: ScheduleStateRefusal | 'stale' | 'day-unreadable' | 'cap-tokens' }
+export type SettleDecision = { state: 'done' | 'failed', reason?: string, tokens: number }
+export type SettleResult = { ok: true } | { ok: false, reason: ScheduleStateRefusal | 'unowned' | 'declined' }
+export type OutcomeRefusal = ScheduleStateRefusal | 'resolved' | 'busy' | 'foreign'
+export type ScheduleOutcomeResult =
+    | { ok: true, reports: ScheduleOutcomeReport[] }
+    | { ok: false, reason: OutcomeRefusal, reports: ScheduleOutcomeReport[] }
+export type ResolveAbandonedResult = { ok: true, reports: ScheduleOutcomeReport[] } | { ok: false, reason: ScheduleStateRefusal }
+export type ScheduleCapsRead = { ok: true, caps: ScheduleCaps } | { ok: false, reason: ScheduleStateRefusal }
+
+export interface ScheduleClaimPort {
+    claim(args: { id: string, slot: string, slotAt: number, armHash: string | null, abort?: (cause: ScheduleAbortCause) => void }): Promise<ScheduleClaimResult>
+    noteAttempt(ticket: ScheduleClaimTicket, n: number, usedTokens: number): Promise<NoteAttemptResult>
+    /** `decide` runs synchronously right after the read, with whether a seal stands and whether the ticket still owns its entry. */
+    settle(ticket: ScheduleClaimTicket, decide: (state: { sealed: boolean, owned: boolean }) => SettleDecision | null): Promise<SettleResult>
+    recordOutcome(args: { id: string, slot: string, slotAt: number, state: 'skipped' | 'missed', reason: string }): Promise<ScheduleOutcomeResult>
+    resolveAbandonedClaims(): Promise<ResolveAbandonedResult>
+    caps(): Promise<ScheduleCapsRead>
+}
+
+export type ScheduleClaimPortOptions = { now: () => number, owner: ScheduleOwner, graceMs?: number }
+
+const DEFAULT_GRACE_MS = 15 * 60 * 1000
+
+type Stranded = { key: string, raw: Record<string, unknown>, entry: ScheduleRunEntry }
+type SlotLook =
+    | { ok: false, reason: 'unreadable' | 'resolved' | 'busy' | 'foreign' }
+    | { ok: true, ledger: Record<string, unknown> | undefined, raw: Record<string, unknown> | undefined, stranded: Stranded | null }
+
+function stateRefusals<T>(make: (reason: ScheduleStateRefusal) => T): ScheduleStateRefusals<T> {
+    return { sealed: make('sealed'), unsupported: make('unsupported'), unreadable: make('unreadable'), failed: make('failed') }
+}
+
+/** The ledger rules shared by `claim` and `recordOutcome`: what the stored entry of `id` allows for a slot at `slotAt`. */
+function lookSlot(view: Record<string, unknown>, id: string, slotAt: number, current: ScheduleOwner): SlotLook {
+    const ledger = ledgerOf(view)
+    if (ledger === null) {
+        return { ok: false, reason: 'unreadable' }
+    }
+    const raw = ledger === undefined ? undefined : ownMember(ledger, id)
+    if (raw === undefined) {
+        return { ok: true, ledger, raw: undefined, stranded: null }
+    }
+    const read = readRunEntry(raw)
+    if (read.kind === 'opaque' || !isRecord(raw)) {
+        return { ok: false, reason: 'unreadable' }
+    }
+    if (slotAt <= read.entry.slotAt) {
+        return { ok: false, reason: 'resolved' }
+    }
+    if (read.entry.state !== 'claimed') {
+        return { ok: true, ledger, raw, stranded: null }
+    }
+    const key = claimKey(id, read.entry.slot, read.entry.slotAt)
+    const kind = classifyClaim(read.entry.owner, current, isInFlight(key))
+    if (kind === 'own-live') {
+        return { ok: false, reason: 'busy' }
+    }
+    if (kind === 'pending-instance' || kind === 'other-host') {
+        return { ok: false, reason: 'foreign' }
+    }
+    return { ok: true, ledger, raw, stranded: { key, raw, entry: read.entry } }
+}
+
+/**
+ * The entry written over `look.raw`: a copy with `members` set and `drop` removed. A stranded claim becomes `failed:
+ * interrupted` and is kept as `prior` (without its own `prior`); an earlier `prior` is returned in `reports` and replaced.
+ */
+function newEntry(
+    id: string, look: Extract<SlotLook, { ok: true }>, at: number, members: Record<string, unknown>, drop: string[], reports: ScheduleOutcomeReport[],
+): Record<string, unknown> {
+    const out = copyRecord(look.raw)
+    for (const name of drop) {
+        delete out[name]
+    }
+    for (const name of Object.keys(members)) {
+        setMember(out, name, members[name])
+    }
+    if (look.stranded !== null) {
+        const earlier = readRunEntry(ownMember(look.stranded.raw, 'prior'))
+        if (earlier.kind === 'run') {
+            reports.push(outcomeReport(id, earlier.entry))
+        }
+        const converted = interruptedRecord(look.stranded.raw, at)
+        delete converted.prior
+        setMember(out, 'prior', converted)
+        reports.push(interruptedReport(id, look.stranded.entry, at))
+    }
+    return out
+}
+
+function withLedgerEntry(view: Record<string, unknown>, ledger: Record<string, unknown> | undefined, id: string, entry: Record<string, unknown>): void {
+    const next = copyRecord(ledger)
+    setMember(next, id, entry)
+    setMember(view, 'ledger', next)
+}
+
+/** The own `claimed` entry of `ticket` in the stored ledger, or null when this ticket no longer owns it. */
+function ownedEntry(view: Record<string, unknown>, ticket: ScheduleClaimTicket): { raw: Record<string, unknown>, entry: ScheduleRunEntry } | null {
+    const ledger = ledgerOf(view)
+    const raw = ledger ? ownMember(ledger, ticket.id) : undefined
+    const read = readRunEntry(raw)
+    if (read.kind !== 'run' || !isRecord(raw) || read.entry.state !== 'claimed' || read.entry.slot !== ticket.slot
+        || read.entry.slotAt !== ticket.slotAt || !ownersEqual(read.entry.owner, ticket.owner)) {
+        return null
+    }
+    return { raw, entry: read.entry }
+}
+
+function usedOf(tokens: number): number {
+    return Number.isFinite(tokens) && tokens > 0 ? tokens : 0
+}
+
+export function createStateFileClaimPort(options: ScheduleClaimPortOptions): ScheduleClaimPort {
+    const { now, owner } = options
+    const graceMs = options.graceMs ?? DEFAULT_GRACE_MS
+
+    return {
+        async claim(args) {
+            const { id, slot, slotAt, armHash, abort } = args
+            const dropped: string[] = []
+            const refuse = (reason: ClaimRefusal): { next: null, result: ScheduleClaimResult } => ({ next: null, result: { ok: false, reason, reports: [] } })
+            return await updateScheduleState<ScheduleClaimResult>((view, sealedNow) => {
+                if (sealedNow) {
+                    return refuse('sealed')
+                }
+                const switchOn = isRecord(view.runs) && view.runs.on === true
+                if (!switchOn) {
+                    return refuse('switch-off')
+                }
+                const arm = isRecord(view.arms) ? ownMember(view.arms, id) : undefined
+                if (!isArmed(arm, armHash)) {
+                    return refuse('unarmed')
+                }
+                if (slotAt < arm.at) {
+                    return refuse('before-arm')
+                }
+                const at = now()
+                if (slotAt > at) {
+                    return refuse('future')
+                }
+                const look = lookSlot(view, id, slotAt, owner)
+                if (look.ok === false) {
+                    return refuse(look.reason)
+                }
+                if (at > slotAt + graceMs) {
+                    return refuse('late')
+                }
+                const dayRead = dayOf(view.day)
+                if (dayRead.kind === 'unreadable') {
+                    return refuse('day-unreadable')
+                }
+                const rolled = rollDay(dayRead, localDayKey(at))
+                const caps = capsOf(view.caps)
+                if (rolled.runs >= caps.runsPerDay) {
+                    return refuse('cap-runs')
+                }
+                if (rolled.tokens >= caps.tokensPerDay) {
+                    return refuse('cap-tokens')
+                }
+                const reports: ScheduleOutcomeReport[] = []
+                const entry = newEntry(id, look, at, { slot, slotAt, state: 'claimed', at, owner: ownerRecord(owner), attempts: 1 }, ['reason'], reports)
+                withLedgerEntry(view, look.ledger, id, entry)
+                setMember(view, 'day', dayRecord(view.day, { ...rolled, runs: rolled.runs + 1 }))
+                if (look.stranded !== null) {
+                    dropped.push(look.stranded.key)
+                }
+                return { next: view, result: { ok: true, ticket: { id, slot, slotAt, owner: { ...owner } }, reports } }
+            }, stateRefusals((reason) => ({ ok: false, reason, reports: [] })), (result, sealedAfterWrite) => {
+                if (!result.ok) {
+                    return result
+                }
+                for (const key of dropped) {
+                    dropGranted(key)
+                }
+                recordGrant(result.ticket, !sealedAfterWrite, abort)
+                return sealedAfterWrite ? { ok: false, reason: 'sealed', reports: result.reports } : result
+            })
+        },
+
+        async noteAttempt(ticket, n, usedTokens) {
+            const refuse = (reason: 'stale' | 'day-unreadable' | 'sealed'): { next: null, result: NoteAttemptResult } => ({ next: null, result: { ok: false, reason } })
+            return await updateScheduleState<NoteAttemptResult>((view, sealedNow) => {
+                if (sealedNow) {
+                    return refuse('sealed')
+                }
+                const owned = ownedEntry(view, ticket)
+                if (owned === null || owned.entry.attempts === undefined || n !== owned.entry.attempts + 1) {
+                    return refuse('stale')
+                }
+                const dayRead = dayOf(view.day)
+                if (dayRead.kind === 'unreadable') {
+                    return refuse('day-unreadable')
+                }
+                const at = now()
+                const rolled = rollDay(dayRead, localDayKey(at))
+                rolled.tokens += usedOf(usedTokens)
+                setMember(view, 'day', dayRecord(view.day, rolled))
+                if (rolled.tokens >= capsOf(view.caps).tokensPerDay) {
+                    return { next: view, result: { ok: false, reason: 'cap-tokens' } }
+                }
+                withLedgerEntry(view, ledgerOf(view) ?? undefined, ticket.id, newEntryAttempts(owned.raw, n))
+                return { next: view, result: { ok: true } }
+            }, stateRefusals((reason) => ({ ok: false, reason })), (result, sealedAfterWrite) => {
+                return result.ok && sealedAfterWrite ? { ok: false, reason: 'sealed' } : result
+            })
+        },
+
+        async settle(ticket, decide) {
+            const key = ticketKey(ticket)
+            const refuse = (reason: 'sealed' | 'unowned' | 'declined'): { next: null, result: SettleResult } => ({ next: null, result: { ok: false, reason } })
+            return await updateScheduleState<SettleResult>((view, sealedNow) => {
+                const owned = ownedEntry(view, ticket)
+                const verdict = decide({ sealed: sealedNow, owned: owned !== null })
+                if (sealedNow) {
+                    return refuse('sealed')
+                }
+                if (owned === null) {
+                    return refuse('unowned')
+                }
+                if (verdict === null) {
+                    return refuse('declined')
+                }
+                const at = now()
+                const done = copyRecord(owned.raw)
+                setMember(done, 'state', verdict.state)
+                if (verdict.reason === undefined) {
+                    delete done.reason
+                } else {
+                    setMember(done, 'reason', verdict.reason)
+                }
+                setMember(done, 'at', at)
+                withLedgerEntry(view, ledgerOf(view) ?? undefined, ticket.id, done)
+                const dayRead = dayOf(view.day)
+                if (dayRead.kind !== 'unreadable') {
+                    const rolled = rollDay(dayRead, localDayKey(at))
+                    rolled.tokens += usedOf(verdict.tokens)
+                    setMember(view, 'day', dayRecord(view.day, rolled))
+                }
+                return { next: view, result: { ok: true } }
+            }, stateRefusals((reason) => ({ ok: false, reason })), (result) => {
+                if (result.ok) {
+                    dropGranted(key)
+                }
+                return result
+            }, () => leaveInFlight(key))
+        },
+
+        async recordOutcome(args) {
+            const { id, slot, slotAt, state, reason } = args
+            const dropped: string[] = []
+            const refuse = (why: OutcomeRefusal): { next: null, result: ScheduleOutcomeResult } => ({ next: null, result: { ok: false, reason: why, reports: [] } })
+            return await updateScheduleState<ScheduleOutcomeResult>((view, sealedNow) => {
+                if (sealedNow) {
+                    return refuse('sealed')
+                }
+                const look = lookSlot(view, id, slotAt, owner)
+                if (look.ok === false) {
+                    return refuse(look.reason)
+                }
+                const at = now()
+                const reports: ScheduleOutcomeReport[] = []
+                const entry = newEntry(id, look, at, { slot, slotAt, state, reason, at }, ['owner', 'attempts'], reports)
+                withLedgerEntry(view, look.ledger, id, entry)
+                if (look.stranded !== null) {
+                    dropped.push(look.stranded.key)
+                }
+                return { next: view, result: { ok: true, reports } }
+            }, stateRefusals((why) => ({ ok: false, reason: why, reports: [] })), (result) => {
+                if (result.ok) {
+                    for (const key of dropped) {
+                        dropGranted(key)
+                    }
+                }
+                return result
+            })
+        },
+
+        async resolveAbandonedClaims() {
+            const settled: string[] = []
+            return await updateScheduleState<ResolveAbandonedResult>((view, sealedNow) => {
+                if (sealedNow) {
+                    return { next: null, result: { ok: false, reason: 'sealed' } }
+                }
+                const ledger = ledgerOf(view)
+                if (ledger === undefined) {
+                    return { next: null, result: { ok: true, reports: [] } }
+                }
+                if (ledger === null) {
+                    return { next: null, result: { ok: false, reason: 'unreadable' } }
+                }
+                const next = copyRecord(ledger)
+                const reports: ScheduleOutcomeReport[] = []
+                const at = now()
+                for (const id of Object.keys(ledger)) {
+                    const raw = ledger[id]
+                    const read = readRunEntry(raw)
+                    if (read.kind !== 'run' || !isRecord(raw) || read.entry.state !== 'claimed') {
+                        continue
+                    }
+                    const key = claimKey(id, read.entry.slot, read.entry.slotAt)
+                    const kind = classifyClaim(read.entry.owner, owner, isInFlight(key))
+                    if (kind === 'abandoned' || kind === 'own-stranded') {
+                        setMember(next, id, interruptedRecord(raw, at))
+                        reports.push(interruptedReport(id, read.entry, at))
+                        settled.push(key)
+                    }
+                }
+                if (reports.length === 0) {
+                    return { next: null, result: { ok: true, reports } }
+                }
+                setMember(view, 'ledger', next)
+                return { next: view, result: { ok: true, reports } }
+            }, stateRefusals((reason) => ({ ok: false, reason })), (result) => {
+                if (result.ok) {
+                    for (const key of settled) {
+                        dropGranted(key)
+                    }
+                }
+                return result
+            })
+        },
+
+        async caps() {
+            return await updateScheduleState<ScheduleCapsRead>(
+                (view) => ({ next: null, result: { ok: true, caps: capsOf(view.caps) } }),
+                stateRefusals((reason) => ({ ok: false, reason })),
+            )
+        },
+    }
+}
+
+function newEntryAttempts(raw: Record<string, unknown>, attempts: number): Record<string, unknown> {
+    const out = copyRecord(raw)
+    setMember(out, 'attempts', attempts)
+    return out
+}
