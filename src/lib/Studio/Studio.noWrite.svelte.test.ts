@@ -9,6 +9,7 @@
  */
 import { flushSync, mount, unmount } from 'svelte'
 import { get, writable } from 'svelte/store'
+import { isStudioModuleLoading } from '../../ts/studio/assets/moduleStubLoad.svelte'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import {
     listerOver,
@@ -238,7 +239,12 @@ beforeEach(() => {
     setStudioEnabled(true)
 })
 
+// Selecting a stub starts a load whose import of the real loader nothing else awaits; leaving it in flight lets that import
+// land after the file's environment is torn down.
 afterEach(async () => {
+    await vi.waitFor(() => {
+        for (const id of ['stub', 'stub-other']) expect(isStudioModuleLoading(id)).toBe(false)
+    }, { timeout: 60_000, interval: 20 })
     if (app) await unmount(app)
     app = undefined
     host?.remove()
@@ -249,7 +255,7 @@ afterEach(async () => {
     setStudioEnabled(false)
     localStorage.clear()
     vi.unstubAllGlobals()
-})
+}, 70_000)
 
 describe('3l a whole visit writes nothing', () => {
     test('open, expand all, open items, search, link out on each route, close', async () => {
