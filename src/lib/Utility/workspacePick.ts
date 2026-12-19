@@ -1,4 +1,5 @@
 import { assistantAcceptsWork, findAssistant } from 'src/ts/process/utility/assistants/assistantModel'
+import { canStartHybrid } from 'src/ts/process/utility/assistants/hybridPersona'
 import { hasPersona } from 'src/ts/process/utility/taskPreset'
 import { getUtilityMode, setUtilityWorkspace, utilityConversation, utilitySelection } from 'src/ts/process/utility/utilityConversation.svelte'
 import { applyWorkspacePreset, type WorkspacePresetOutcome } from 'src/ts/process/utility/workspace/workspaceConfig'
@@ -35,8 +36,8 @@ export function pickUtilityWorkspace(id: string | null): 'refused' | 'none' | Wo
  */
 export function homeStartTargetExists(mode: 'hybrid' | 'utility', target: { workspaceId?: string, presetId?: string, assistantId?: string }): boolean {
     if (target.assistantId !== undefined) {
-        // An assistant is Hybrid's; its own preset is the one the send uses, so no persona is required of it here.
-        const assistant = mode === 'hybrid' && assistantAcceptsWork(target.assistantId) ? findAssistant(target.assistantId) : undefined
+        // An assistant is Hybrid's, and a Hybrid start from it needs a persona on its preset (`canStartHybrid`).
+        const assistant = mode === 'hybrid' && assistantAcceptsWork(target.assistantId) && canStartHybrid(target.assistantId) ? findAssistant(target.assistantId) : undefined
         if (assistant === undefined || !(DBState.db.taskPresets ?? []).some((preset) => preset.id === assistant.presetId)) {
             return false
         }

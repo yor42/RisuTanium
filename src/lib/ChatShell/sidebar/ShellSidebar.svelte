@@ -15,6 +15,8 @@
     import { openChatOf, selectedOwner } from "../../../ts/chatShell/chatOpen";
     import { recentCharacters } from "../../../ts/chatShell/recentCharacters";
     import { abandonPendingSwitch, switchCharacter, switchTarget } from "../../../ts/chatShell/switchTarget.svelte";
+    import UtilityWaiting, { waitingLabel } from "../../Utility/UtilityWaiting.svelte";
+    import { parkedCount } from "../../../ts/process/utility/utilityParkedQuestions.svelte";
     import { readChatSort, writeChatSort, type ChatSort } from "../../../ts/chatShell/deviceSettings";
     import { resolveSwitchFocus, setOverlayReturnFocus } from "../../../ts/chatShell/overlayFocus";
     import { WIDE_LAYOUT_MIN_PX } from "../../SideBars/panelGesture";
@@ -743,9 +745,10 @@
         <div data-part="chat-bulk-status" role="status" aria-live="polite" class={bulkStatus ? "text-sm text-textcolor2" : "sr-only"}>{bulkStatus}</div>
     {/if}
     <div data-part="chat-sidebar-footer" class="flex gap-1 border-t border-(--nexus-edge) pt-2">
-        <button data-part="sidebar-home" class={footerClass} onclick={goHome}>
+        <button data-part="sidebar-home" class={footerClass} class:relative={parkedCount() > 0} aria-label={parkedCount() > 0 ? waitingLabel(language.home, parkedCount()) : undefined} onclick={goHome}>
             <HomeIcon size={20} />
             <span>{language.home}</span>
+            <UtilityWaiting kind="badge" />
         </button>
         <button data-part="sidebar-settings" data-part-critical use:ownScheme={'escape'} class={footerClass} onclick={toggleSettings}>
             <SettingsIcon size={20} />

@@ -73,6 +73,7 @@ import { newUtilityConversation, utilityConversation, utilitySelection } from 's
 import { DBState } from 'src/ts/stores.svelte'
 import { UPSTREAM_AGREEMENT_KEY, resetUpstreamAgreementForTests } from 'src/ts/upstreamAgreement'
 import MainMenu from '../UI/MainMenu.svelte'
+import { PARKING_PROMPTS, parkedCount, resetParkedQuestions } from 'src/ts/process/utility/utilityParkedQuestions.svelte'
 import UtilityScreen, { utilityMarkdown } from './UtilityScreen.svelte'
 import { utilityOpen } from './utilityGate'
 
@@ -165,6 +166,7 @@ afterEach(async () => {
         await unmount(instance as never).catch(() => {})
         target.remove()
     }
+    resetParkedQuestions()
     localStorage.removeItem(UPSTREAM_AGREEMENT_KEY)
     resetUpstreamAgreementForTests()
     resetPageStorageModeForTests()
@@ -487,5 +489,28 @@ describe('New, Copy and Save', () => {
             '## You\n\nagain',
             '## Assistant\n\n_Failed: boom_',
         ].join('\n\n') + '\n')
+    })
+})
+
+describe('W-T8c the screen is a holder of parked questions', () => {
+    test('mounting it with one entry parked asks the confirm once, and the answer resolves and removes the entry', async () => {
+        const answer = PARKING_PROMPTS.confirmCap({ phase: 'pre-send', used: 600_000, limit: 500_000 })
+        expect(parkedCount()).toBe(1)
+        expect(h.confirm).not.toHaveBeenCalled()
+
+        open(UtilityScreen)
+
+        await vi.waitFor(() => expect(h.confirm).toHaveBeenCalledTimes(1))
+        expect(await answer).toBe(true)
+        expect(parkedCount()).toBe(0)
+        expect(h.confirm).toHaveBeenCalledTimes(1)
+    })
+
+    test('a dismissed dialog answers No', async () => {
+        h.confirm.mockResolvedValue(false)
+        const answer = PARKING_PROMPTS.confirmCap({ phase: 'pre-send', used: 600_000, limit: 500_000 })
+        open(UtilityScreen)
+        expect(await answer).toBe(false)
+        expect(parkedCount()).toBe(0)
     })
 })

@@ -26,6 +26,7 @@ import { HOME_REGISTRY } from './registries/home'
 import { STUDIO_REGISTRY } from './registries/studio'
 import { SETTINGS_LINT_REGISTRY } from './registries/settings5b'
 import { POPUPS_REGISTRY } from './registries/popups'
+import { MANAGER_REGISTRY } from './registries/manager'
 import { DARK_BASE_TOKENS, DOCS_ONLY_NAMES } from './darkBase'
 import { readAppValues } from './valueRules'
 import { APP_TOKEN_FILES, isUserSettingReadName } from './appThemeNames'
@@ -43,6 +44,7 @@ const SHELLS: Record<string, [string, string[]]> = {
     settings: ['src/lib/SettingsShell/SettingsShell.svelte', ['settings-tokens.css', 'settings-roles.css', 'settings-pack-base.css', 'settings-light-base.css']],
     studio: ['src/lib/Studio/StudioScreen.svelte', ['studio-tokens.css', 'studio-roles.css', 'studio-pack-base.css', 'studio-light-base.css']],
     popups: ['', []],
+    manager: ['src/lib/Manager/ManagerScreen.svelte', []],
 }
 const STYLES_IMPORTS = ['tailwindcss', './styles/nexus.css', './styles/pattern-tokens.css', './styles/own-scheme.css']
 const APP_IMPORTS = ['./styles/overlay-roles.css', './styles/overlay-pack-base.css']
@@ -151,8 +153,8 @@ function evalCompound(sel: string, root: Record<string, string>): Eval {
 const LAYERS = ['theme', 'base', 'components', 'utilities']
 
 // ---------- judged maps ----------
-const REGS: Record<JudgedArea, RegistryInput> = { chat: CHAT_REGISTRY, home: HOME_REGISTRY, studio: STUDIO_REGISTRY, settings: SETTINGS_LINT_REGISTRY, popups: POPUPS_REGISTRY }
-const AREAS: readonly JudgedArea[] = ['chat', 'home', 'studio', 'settings', 'popups']
+const REGS: Record<JudgedArea, RegistryInput> = { chat: CHAT_REGISTRY, home: HOME_REGISTRY, studio: STUDIO_REGISTRY, settings: SETTINGS_LINT_REGISTRY, popups: POPUPS_REGISTRY, manager: MANAGER_REGISTRY }
+const AREAS: readonly JudgedArea[] = ['chat', 'home', 'studio', 'settings', 'popups', 'manager']
 const TRIPLE = /^\s*(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s*$/
 const kind = (v: string): string | null => {
     const t = TRIPLE.exec(v); if (t) return 't:' + t.slice(1, 4).map((x) => Math.round(+x)).join(' ')

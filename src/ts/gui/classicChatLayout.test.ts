@@ -128,6 +128,18 @@ describe('G the phone header', () => {
         expect(declared(arrow, 'display')).toEqual(['none'])
     })
 
+    test('W-T8w a header marked data-utility-waiting shows on every layout; unmarked, it stays hidden off the phone layout', () => {
+        const waiting = build({ 'data-classic-header': '', 'data-utility-waiting': '' }, 'header')
+        const idle = build({ 'data-classic-header': '' }, 'header')
+        expect(declared(waiting, 'display')).toEqual(['none', 'flex'])
+        expect(declared(idle, 'display')).toEqual(['none'])
+        document.documentElement.dataset.layout = 'wide'
+        expect(declared(waiting, 'display')).toEqual(['none', 'flex'])
+        expect(declared(idle, 'display')).toEqual(['none'])
+        document.documentElement.dataset.layout = 'phone'
+        expect(declared(idle, 'display')).toEqual(['none', 'flex'])
+    })
+
     test('G T1b the top-bar pill drops below the header on the phone layout only', () => {
         const pill = build({ 'data-classic-pill': 'top' }, 'button')
         expect(declared(pill, 'top')).toEqual([])

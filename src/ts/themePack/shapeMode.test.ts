@@ -469,6 +469,12 @@ describe('H1 the home shape token list and scroll-snap-type (MC-4146)', () => {
         expect(paintReads(probe, SHAPE_PROPERTY).outside.some((line) => line.includes('--home-hairline'))).toBe(true)
     })
 
+    it('SH-1 (reproducer; at the base both read the chat sets): the manager keeps no custom property of the chat list and may set none', () => {
+        expect([...shapeTokenNames('manager')]).toEqual([])
+        expect([...allowedTokenNames('manager')]).toEqual([])
+        expect(shapeOnlySheet(':root{--pack-x:1px;--ui-radius:0px}', shapeTokenNames('manager'))).toBe(':root{--pack-x:1px;}')
+    })
+
     it('SP-2: the home strip keeps scroll-snap-type and drops the colour beside it; the geometry token stays', () => {
         const sheet = '[data-part="home-shelf"]{scroll-snap-type:none;color:#7a1f5c}:root{--home-card-radius:4px;--home-composer-bg:#fff}'
         expect(shapeOnlySheet(sheet, shapeTokenNames('home'))).toBe('[data-part="home-shelf"]{scroll-snap-type:none;}:root{--home-card-radius:4px;}')

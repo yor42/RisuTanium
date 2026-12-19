@@ -97,9 +97,9 @@
     const fieldClass = 'w-full resize-y rounded-md border border-darkborderc bg-transparent px-4 py-2 text-textcolor focus:border-borderc focus:outline-hidden risu-focus-ring'
 </script>
 
-<div class="flex flex-col gap-2 text-textcolor" data-testid="manager-preset-editor">
+<div class="flex flex-col gap-2 text-textcolor" data-testid="manager-preset-editor" data-part="manager-preset-editor">
     {#if problems.length > 0}
-        <div class="rounded-md border border-draculared p-2 text-draculared" role="alert" data-testid="manager-preset-damaged">
+        <div class="rounded-md border border-draculared p-2 text-draculared" role="alert" data-testid="manager-preset-damaged" data-part="manager-preset-damaged">
             <p>{language.utility.damagedPreset}</p>
             <ul class="list-disc pl-6">
                 {#each problems as problem}
@@ -109,33 +109,35 @@
         </div>
     {/if}
 
-    <label id="{uid}-name-label" class="text-textcolor2" for="{uid}-name">{language.utility.editor.name}</label>
+    <label id="{uid}-name-label" class="text-textcolor2" data-part="manager-field-label" for="{uid}-name">{language.utility.editor.name}</label>
     <TextInput id="{uid}-name" labelId="{uid}-name-label" fullwidth bind:value={preset.name} />
 
-    <label id="{uid}-instructions-label" class="text-textcolor2" for="{uid}-instructions">{language.utility.editor.instructions}</label>
+    <label id="{uid}-instructions-label" class="text-textcolor2" data-part="manager-field-label" for="{uid}-instructions">{language.utility.editor.instructions}</label>
     <textarea
         id="{uid}-instructions"
         aria-labelledby="{uid}-instructions-label"
         aria-describedby="{uid}-instructions-label"
         class="min-h-40 {fieldClass}"
+        data-part="manager-field"
         bind:value={preset.instructions}
     ></textarea>
 
     {#if personaUnreadable}
-        <p class="text-sm text-textcolor2" data-testid="manager-preset-persona-unreadable">{language.utility.editor.personaUnreadable}</p>
+        <p class="text-sm text-textcolor2" data-testid="manager-preset-persona-unreadable" data-part="manager-preset-persona-unreadable">{language.utility.editor.personaUnreadable}</p>
     {:else}
         {@const persona = personaOf(preset)}
-        <label id="{uid}-persona-label" class="text-textcolor2" for="{uid}-persona">{language.utility.editor.persona}</label>
+        <label id="{uid}-persona-label" class="text-textcolor2" data-part="manager-field-label" for="{uid}-persona">{language.utility.editor.persona}</label>
         <textarea
             id="{uid}-persona"
             aria-labelledby="{uid}-persona-label"
             aria-describedby="{uid}-persona-label {uid}-persona-help {uid}-persona-count"
             class="min-h-24 {fieldClass}"
+            data-part="manager-field"
             value={persona}
             oninput={(event) => { preset.persona = event.currentTarget.value }}
         ></textarea>
-        <p id="{uid}-persona-help" class="text-sm text-textcolor2" data-testid="manager-preset-persona-help">{language.utility.editor.personaHelp}</p>
-        <p id="{uid}-persona-count" class="text-sm text-textcolor2" data-testid="manager-preset-persona-count">{language.utility.editor.personaCount([...persona].length, estimateTokens(persona))}</p>
+        <p id="{uid}-persona-help" class="text-sm text-textcolor2" data-testid="manager-preset-persona-help" data-part="manager-preset-persona-help">{language.utility.editor.personaHelp}</p>
+        <p id="{uid}-persona-count" class="text-sm text-textcolor2" data-testid="manager-preset-persona-count" data-part="manager-preset-persona-count">{language.utility.editor.personaCount([...persona].length, estimateTokens(persona))}</p>
     {/if}
 
     <span class="text-textcolor2">{language.utility.editor.model}</span>
@@ -164,10 +166,10 @@
     <ManagerPresetConnection {preset} />
     <ManagerPresetSamplers {preset} />
 
-    <div class="mt-2 flex flex-col gap-2" data-testid="manager-start">
+    <div class="mt-2 flex flex-col gap-2" data-testid="manager-start" data-part="manager-start">
         {#each startModes as startMode (startMode)}
             {@const startState = managerStartState(startMode, { presetId: preset.id })}
-            <div class="flex flex-col gap-1">
+            <div class="flex flex-col gap-1" data-part="manager-start-mode">
                 <Button
                     className="min-h-11"
                     styled={startMode === mode ? 'primary' : 'outlined'}
@@ -177,17 +179,17 @@
                     {startMode === 'hybrid' ? language.utility.manager.startHybrid : language.utility.manager.startUtility}
                 </Button>
                 {#if !startState.enabled}
-                    <p class="text-sm text-textcolor2" data-testid="manager-start-reason-{startMode}">{startState.reason}</p>
+                    <p class="text-sm text-textcolor2" data-testid="manager-start-reason-{startMode}" data-part="manager-start-reason">{startState.reason}</p>
                 {/if}
             </div>
         {/each}
     </div>
 
-    <div class="mt-2 flex flex-wrap gap-2">
+    <div class="mt-2 flex flex-wrap gap-2" data-part="manager-preset-actions">
         <Button className="min-h-11" styled="outlined" onclick={duplicate}>{language.utility.manager.duplicate}</Button>
         <Button className="min-h-11" styled="danger" onclick={remove}>{language.utility.editor.delete}</Button>
     </div>
 
-    <p class="text-sm text-textcolor2" data-testid="manager-preset-device-note">{language.utility.editor.deviceOnlyNote}</p>
-    <p class="text-sm text-textcolor2" data-testid="manager-preset-global-note">{language.utility.editor.globalSettingsNote}</p>
+    <p class="text-sm text-textcolor2" data-testid="manager-preset-device-note" data-part="manager-preset-note">{language.utility.editor.deviceOnlyNote}</p>
+    <p class="text-sm text-textcolor2" data-testid="manager-preset-global-note" data-part="manager-preset-note">{language.utility.editor.globalSettingsNote}</p>
 </div>

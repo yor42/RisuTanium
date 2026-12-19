@@ -15,19 +15,19 @@ describe('the per-area colour spec table (T1, guard)', () => {
         }
     })
 
-    test('every area has its own light proof declarations, and only chat decides the default scheme', () => {
+    test('every area has its own light proof declarations except manager (no proof), and only chat decides the default scheme', () => {
         for (const area of SCREEN_AREAS) {
-            expect(COLOUR_AREA_SPECS[area].lightProofDeclarations).toEqual(area === 'chat' ? LIGHT_BASE_DECLARATIONS : AREA_LIGHT_DECLARATIONS[area])
+            expect(COLOUR_AREA_SPECS[area].lightProofDeclarations).toEqual(area === 'chat' ? LIGHT_BASE_DECLARATIONS : area === 'manager' ? null : AREA_LIGHT_DECLARATIONS[area])
             expect(COLOUR_AREA_SPECS[area].defaultScheme).toBe(area === 'chat')
         }
     })
 
-    test('chat, studio and settings trigger the own colours; home never does', () => {
+    test('chat, studio and settings trigger the own colours; home and manager never do', () => {
         expect(SCREEN_AREAS.filter((area) => COLOUR_AREA_SPECS[area].triggersOwnColours)).toEqual(['chat', 'studio', 'settings'])
     })
 
-    test('the screen areas are exactly chat, studio, settings and home, and popups is not one (MC-5224, H-7.9)', () => {
-        expect([...SCREEN_AREAS]).toEqual(['chat', 'studio', 'settings', 'home'])
+    test('the screen areas are exactly chat, studio, settings, home and manager, and popups is not one (MC-5224, H-7.9)', () => {
+        expect([...SCREEN_AREAS]).toEqual(['chat', 'studio', 'settings', 'home', 'manager'])
         expect(Object.keys(COLOUR_AREA_SPECS)).not.toContain('popups')
     })
 })

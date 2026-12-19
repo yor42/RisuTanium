@@ -76,6 +76,18 @@ describe('T3W-6 the judge worker handler', () => {
         expect(answer.results.home.result.ok).toBe(true)
     })
 
+    it('JH-M1 (reproducer; the handler drops an area it does not apply): a manager job and a manager#shape job are judged in the manager area, under their labels', () => {
+        const sheet = '[data-part="manager-title"]{letter-spacing:1px}'
+        const answer = handleJudgeRequest({
+            id: 13,
+            jobs: [{ label: 'manager', area: 'manager', text: sheet }, { label: 'manager#shape', area: 'manager', text: sheet }],
+        })
+        if (answer.ok === false) throw new Error('expected an answer')
+        expect(Object.keys(answer.results)).toEqual(['manager', 'manager#shape'])
+        expect(answer.results.manager).toEqual(judgeAreaSheet('manager', sheet, undefined, 'manager'))
+        expect(answer.results.manager.result.ok).toBe(true)
+    })
+
     it('W-1: a popups job and a popups#shape job are judged in the popups area, under their labels', () => {
         const sheet = '[data-part="toast"]{border-radius:4px}'
         const answer = handleJudgeRequest({

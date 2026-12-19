@@ -1,9 +1,9 @@
 import type { ToolLoopFolder, ToolLoopState } from '../../request/toolLoop'
 import { WORKSPACE_DENY_PATH_ARGS } from '../toolPathArgs'
-import type { FolderBackend, FolderCode } from './folderBackend'
+import type { FolderAddress, FolderBackend, FolderCode } from './folderBackend'
 import {
-    FOLDER_BINARY_TEXT, FOLDER_DESTINATION_EXISTS_TEXT, FOLDER_TOO_LARGE_TEXT, folderArgsJson, folderArgString, folderPathArg, folderPathClosed, noteFolderChanged,
-    type FolderBinding, type FolderPreview,
+    FOLDER_BINARY_TEXT, FOLDER_DESTINATION_EXISTS_TEXT, FOLDER_GRANT_JOURNAL_MODE, FOLDER_TOO_LARGE_TEXT, folderAddressOf, folderArgsJson, folderArgString, folderChangedKey,
+    folderGrantUndoMode, folderPathArg, folderPathClosed, noteFolderChanged, type FolderBinding, type FolderPreview, type FolderTarget,
 } from './folderApproval'
 import type { PreText } from './folderDiff'
 import { floorRefuses, type FolderFloorOp } from './folderFloor'
@@ -28,6 +28,23 @@ const FOLDER_FLOOR_OPS: Readonly<Record<string, FolderFloorOp>> = {
 export async function folderConsentHolds(folder: ToolLoopFolder): Promise<boolean> {
     const { hasFolderConsent } = await import('./folderConsent')
     return await hasFolderConsent(folder.workspaceId, folder.canon)
+}
+
+/**
+ * Whether the folder a call acts on may be used right now. A workspace folder is held to its saved consent. A grant is held to
+ * its subject (`folderGrantSubjectHolds`: false while a restore or import clear holds the seal, and for an assistant that
+ * accepts no work); a failure to load that rule counts as false. The grant rule loads on first use, like the consent.
+ */
+export async function folderTargetHolds(target: FolderTarget): Promise<boolean> {
+    if (target.kind === 'root') {
+        return await folderConsentHolds(target.folder)
+    }
+    try {
+        const { folderGrantSubjectHolds } = await import('./folderGrants')
+        return folderGrantSubjectHolds(target.entry.sub)
+    } catch {
+        return false
+    }
 }
 
 /**
@@ -74,8 +91,8 @@ type ReadBytes = { ok: true, bytes: Uint8Array } | { ok: false, preview: FolderP
  * Reads one file's bytes, at most `limit`, and holds them to the hash the preview took: the bytes' own sha256 is computed
  * here, so a header that vouches for other bytes cannot pass. A difference is the file changing under the read.
  */
-async function readHashed(backend: FolderBackend, canon: string, rel: string, hash: string, limit: number): Promise<ReadBytes> {
-    const read = await backend.readMany(canon, [rel], { perFile: limit, total: limit })
+async function readHashed(backend: FolderBackend, at: string | FolderAddress, rel: string, hash: string, limit: number): Promise<ReadBytes> {
+    const read = await backend.readMany(at, [rel], { perFile: limit, total: limit })
     if (read.ok === false) {
         return { ok: false, preview: codeStop(read.code) }
     }
@@ -105,18 +122,20 @@ export async function previewFolderWrite(
     name: string,
     snapshot: string,
     args: unknown,
-    folder: ToolLoopFolder,
+    target: FolderTarget,
     judgePaths: (parsed: unknown) => boolean,
     toolLoop?: ToolLoopState,
 ): Promise<FolderPreview> {
     try {
-        // The path the reply's changed-file refusals are counted on (G12): the first path of the call, as the floor reads it.
-        // A path that is already closed is refused before the file is read; a preview that finds the file changed counts one.
-        const key = changedKey(name, snapshot)
+        // The path the reply's changed-file refusals are counted on (G12): the first path of the call, as the floor reads it, in
+        // the target's own ledger key. A path that is already closed is refused before the file is read; a preview that finds the
+        // file changed counts one.
+        const rel = changedKey(name, snapshot)
+        const key = rel === null ? null : folderChangedKey(target, rel)
         if (key !== null && folderPathClosed(toolLoop, key)) {
             return { ok: false, stop: { kind: 'closed' } }
         }
-        const preview = await previewWrite(name, snapshot, args, folder, judgePaths)
+        const preview = await previewWrite(name, snapshot, args, target, judgePaths)
         if (key !== null && preview.ok === false && preview.stop.kind === 'changed') {
             noteFolderChanged(toolLoop, key)
         }
@@ -141,7 +160,7 @@ async function previewWrite(
     name: string,
     snapshot: string,
     args: unknown,
-    folder: ToolLoopFolder,
+    target: FolderTarget,
     judgePaths: (parsed: unknown) => boolean,
 ): Promise<FolderPreview> {
     const argsChanged: FolderPreview = { ok: false, stop: { kind: 'args-changed' } }
@@ -161,12 +180,14 @@ async function previewWrite(
         return codeStop('floor')
     }
     const [rel, to] = rels as string[]
-    const canon = folder.canon
+    const at = folderAddressOf(target)
     const [{ createFolderBackend }, undoModule, { buildFolderCard, editBytes, readPreText, writeBytes }] = await Promise.all([
         import('./folderBackend'),
         import('./folderUndo'),
         import('./folderDiff'),
     ])
+    // The grant rule loads before the first native call; the card is gated on it again after the last one (below).
+    const grantHolds = target.kind === 'grant' ? (await import('./folderGrants')).folderGrantSubjectHolds : null
     const backend = createFolderBackend()
     const copyMax = undoModule.FOLDER_UNDO_BLOB_MAX
     let op: FolderBinding['op']
@@ -188,16 +209,20 @@ async function previewWrite(
         if (edit && (oldText === undefined || oldText === '' || newText === undefined)) {
             return errorStop(jsonError('"old_text" must be a non-empty string and "new_text" a string.'))
         }
-        const hashed = await backend.hash(canon, rel)
+        const hashed = await backend.hash(at, rel)
         if (hashed.ok === false && (edit || hashed.code !== 'not-found')) {
             return codeStop(hashed.code)
+        }
+        // A grant that lacks the right this write needs is refused before the file's content is read or a card is shown.
+        if (target.kind === 'grant' && !target.entry.rights.includes(hashed.ok === true ? 'modify' : 'create')) {
+            return codeStop('no-right')
         }
         let pre: PreText | null = null
         if (hashed.ok === true) {
             if (hashed.size > PREVIEW_TEXT_MAX) {
                 return errorStop(FOLDER_TOO_LARGE_TEXT)
             }
-            const read = await readHashed(backend, canon, rel, hashed.hash, PREVIEW_TEXT_MAX)
+            const read = await readHashed(backend, at, rel, hashed.hash, PREVIEW_TEXT_MAX)
             if (read.ok === false) {
                 return read.preview
             }
@@ -234,14 +259,14 @@ async function previewWrite(
         preSize = hashed.ok === true ? hashed.size : null
     } else {
         op = name === 'folder_delete' ? 'delete' : 'move'
-        const hashed = await backend.hash(canon, rel)
+        const hashed = await backend.hash(at, rel)
         if (hashed.ok === false) {
             return codeStop(hashed.code)
         }
         preHash = hashed.hash
         preSize = hashed.size
         if (hashed.size <= copyMax) {
-            const read = await readHashed(backend, canon, rel, hashed.hash, copyMax)
+            const read = await readHashed(backend, at, rel, hashed.hash, copyMax)
             if (read.ok === false) {
                 return read.preview
             }
@@ -251,33 +276,43 @@ async function previewWrite(
             noCopy = true
         }
         if (op === 'move') {
-            const target = await backend.hash(canon, to)
-            if (target.ok === true || (target.ok === false && target.code === 'not-exact')) {
+            const destination = await backend.hash(at, to)
+            if (destination.ok === true || (destination.ok === false && destination.code === 'not-exact')) {
                 return errorStop(FOLDER_DESTINATION_EXISTS_TEXT)
             }
-            if (target.code !== 'not-found') {
-                return codeStop(target.code)
+            if (destination.code !== 'not-found') {
+                return codeStop(destination.code)
             }
         }
     }
 
-    const status = await undoModule.folderJournalStatus()
+    // The journal is read for a workspace folder only: a grant's change is never journaled in this version.
+    const status = target.kind === 'root' ? await undoModule.folderJournalStatus() : null
     const binding: FolderBinding = {
         tool: name,
         op,
         rels: to === undefined ? [rel] : [rel, to],
-        rootKey: await undoModule.folderRootKey(canon),
+        rootKey: target.kind === 'root' ? await undoModule.folderRootKey(target.folder.canon) : target.entry.rootKey,
+        alias: target.kind === 'root' ? null : target.entry.alias,
+        handle: target.kind === 'root' ? null : target.entry.handle,
         argsJson: snapshot,
         preHash,
         preImage,
         preSize,
         afterBytes,
-        undo: status === 'disabled' ? 'off' : noCopy ? 'no-copy' : 'keep',
+        undo: target.kind === 'grant'
+            ? folderGrantUndoMode(target.entry.duration, FOLDER_GRANT_JOURNAL_MODE)
+            : status === 'disabled' ? 'off' : noCopy ? 'no-copy' : 'keep',
         replacements,
     }
     const card = await buildFolderCard(binding)
     if (!unchanged()) {
         return argsChanged
+    }
+    // The last statement before the card: a grant whose subject stopped holding during the preview (a delete, a restore or an
+    // import clear) gets no card and no binding. The gate awaits nothing between this return and the question.
+    if (target.kind === 'grant' && grantHolds !== null && !grantHolds(target.entry.sub)) {
+        return codeStop('grant-expired')
     }
     return { ok: true, card, binding, parsed }
 }
@@ -295,6 +330,27 @@ export async function folderRootCheck(folder: ToolLoopFolder): Promise<FolderRoo
         const result = await createFolderBackend().checkRoot(folder.canon)
         if (result.ok === false) {
             return result.code === 'not-consented' ? 'no-folder' : 'folder-missing'
+        }
+        return 'ok'
+    } catch {
+        return 'folder-missing'
+    }
+}
+
+/**
+ * The root check of the folder a call acts on. A workspace folder is checked as `folderRootCheck` does. A grant is checked by
+ * its handle: a handle the page no longer holds, a grant that ended and a consent the device no longer holds are `no-folder`;
+ * every other failure and any reply that is not a plain ok (a rejection, a malformed answer) is `folder-missing`.
+ */
+export async function folderTargetCheck(target: FolderTarget): Promise<FolderRootCheck> {
+    if (target.kind === 'root') {
+        return await folderRootCheck(target.folder)
+    }
+    try {
+        const { createFolderBackend } = await import('./folderBackend')
+        const result = await createFolderBackend().checkRoot({ handle: target.entry.handle })
+        if (result.ok === false) {
+            return result.code === 'not-consented' || result.code === 'bad-handle' || result.code === 'grant-expired' ? 'no-folder' : 'folder-missing'
         }
         return 'ok'
     } catch {

@@ -12,9 +12,9 @@ import { addToolGrant, lookupToolGrant, toolGrantsOffered } from './toolGrants'
 import { isWorkspaceServerUrl, parseWorkspaceServerUrl } from './workspaceServerUrl'
 import { runWorkspaceOf, serverChangedInRun } from './runServerClients'
 import { denyPathArgs, WORKSPACE_DENY_PATH_ARGS } from './toolPathArgs'
-import { folderConsentHolds, folderFloorRefuses, folderRootCheck, previewFolderWrite } from './folder/folderGate'
-import { FOLDER_PATH_CLOSED_TEXT, FOLDER_PREVIEW_CHANGED_TEXT, FOLDER_WRITE_NAMES, folderArgsChangedText, folderArgsJson, folderCodeTag, folderWriteCodeContent, recordFolderApproval, type FolderPreviewStop } from './folder/folderApproval'
-import { appendAudit, appendAuditAwaited, appendAuditOnce, type AuditDecision, type AuditSource, type AuditWhy } from './toolAudit'
+import { folderFloorRefuses, folderTargetCheck, folderTargetHolds, previewFolderWrite } from './folder/folderGate'
+import { FOLDER_GRANT_ARG, FOLDER_PATH_CLOSED_TEXT, FOLDER_PREVIEW_CHANGED_TEXT, FOLDER_WRITE_NAMES, folderArgsChangedText, folderArgsJson, folderCodeTag, folderGrantAuditOf, folderTargetOf, folderToolRightsAllow, folderWriteCodeContent, recordFolderApproval, type FolderPreviewStop, type FolderTarget } from './folder/folderApproval'
+import { appendAudit, appendAuditAwaited, appendAuditOnce, type AuditDecision, type AuditSource, type AuditWhy, type FolderGrantAudit } from './toolAudit'
 import { addServerChatGrant, addServerConversationGrant, chatKeyOf, hasServerChatGrant, hasServerConversationGrant, isActiveConversation, isVisibleChat } from './serverChatGrants.svelte'
 import type { ToolApprovalActionPart, ToolApprovalRunClass } from 'src/ts/alert'
 import { recordApproval } from './risuaccess/approvalBinding'
@@ -188,14 +188,18 @@ function denyByPathRefuses(view: WorkspacePolicyView, url: string, name: string,
  * Returns the content to answer the model with when the call must not run, or null when it may.
  */
 export async function authorizeToolCall(name: string, args: unknown, info: ToolCallInfo): Promise<RPCToolCallContent[] | null> {
+    // The folder a folder call acts on is resolved once, synchronously, before the first await: the gate, the preview and the
+    // audit all judge this one target. In a grant run every audited decision of a folder call is a grant entry, whether or not its alias resolved.
+    const folderTarget = info.mcpURL === 'internal:folder' ? folderTargetOf(info.toolLoop, args) : null
+    const grantAudit = info.mcpURL === 'internal:folder' ? folderGrantAuditOf(info.toolLoop, folderTarget) : undefined
     let decision: ToolDecision
     try {
-        decision = await decideToolCall(name, args, info)
+        decision = await decideToolCall(name, args, info, folderTarget)
     } catch (error) {
         reportToolStep(info.toolLoop, name, args, 'error', undefined, undefined, info.mcpURL)
         throw error
     }
-    recordDecision(decision.audit, name, args, info)
+    recordDecision(decision.audit, name, args, info, grantAudit)
     // A call that may run is reported by `callMCPTool` after it ends, so it is the one step of that call.
     if(decision.content) {
         reportToolStep(info.toolLoop, name, args, decision.outcome, decision.reason, undefined, info.mcpURL)
@@ -235,7 +239,7 @@ type DecisionAudit = {
 }
 
 /** Appends the decision's entry. The entry is debounced and the builder reads only named fields; a failure here changes nothing about the call. */
-function recordDecision(audit: DecisionAudit | undefined, name: string, args: unknown, info: ToolCallInfo): void {
+function recordDecision(audit: DecisionAudit | undefined, name: string, args: unknown, info: ToolCallInfo, folderGrant?: FolderGrantAudit): void {
     if(audit === undefined) {
         return
     }
@@ -251,6 +255,7 @@ function recordDecision(audit: DecisionAudit | undefined, name: string, args: un
             toolLoop: info.toolLoop,
             target: audit.target ?? null,
             ...(audit.hook === undefined ? {} : { hook: audit.hook, ws: audit.ws }),
+            ...(folderGrant === undefined ? {} : { folderGrant }),
         })
     } catch (error) {
         console.error(error)
@@ -405,7 +410,12 @@ async function consultSlot(name: string, args: unknown, info: ToolCallInfo, cap:
     return goAuto(snapshot, cap)
 }
 
-async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): Promise<ToolDecision> {
+/** The parsed arguments with the granted folder's alias first, so the clipped summary of a grant call always names the folder. Display only. */
+function aliasFirst(parsed: unknown, alias: string): unknown {
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? { [FOLDER_GRANT_ARG]: alias, ...(parsed as Record<string, unknown>) } : parsed
+}
+
+async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, folderTarget: FolderTarget | null): Promise<ToolDecision> {
     const url = info.mcpURL
     if(!url) {
         return refusal(refused(`Tool ${name} was called without a server and was not run.`), 'no-server')
@@ -433,7 +443,7 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
     if(url === 'internal:workspace' && !info.toolLoop?.workspace) {
         return refusal(refusedToolContent(name), 'no-workspace', cap)
     }
-    if(url === 'internal:folder' && !info.toolLoop?.folder) {
+    if(url === 'internal:folder' && folderTarget === null) {
         return refusal(refusedToolContent(name), 'no-folder', cap)
     }
     // A workspace server's tool exists only in a run that listed it: with no advertised set or no bound workspace it is refused cheaply.
@@ -451,9 +461,14 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
     if(url === SCRIPT_URL && !info.toolLoop?.workspace) {
         return refusal(refusedToolContent(name), 'no-workspace', cap)
     }
-    // A folder call needs the workspace's saved consent for the very root this run holds; nothing below runs without it.
-    if(url === 'internal:folder' && info.toolLoop?.folder && !(await folderConsentHolds(info.toolLoop.folder))) {
+    // A folder call needs the workspace's saved consent for the very root this run holds, or, for a grant, its subject to still
+    // hold (no restore or import clear, an assistant that accepts work); nothing below runs without it.
+    if(url === 'internal:folder' && folderTarget !== null && !(await folderTargetHolds(folderTarget))) {
         return refusal(refusedToolContent(name), 'no-folder', cap)
+    }
+    // A grant whose rights do not allow the tool is refused before any native call, as the native side would refuse it.
+    if(url === 'internal:folder' && folderTarget?.kind === 'grant' && !folderToolRightsAllow(name, folderTarget.entry.rights)) {
+        return refusal(folderWriteCodeContent(name, 'no-right'), 'floor', cap)
     }
     // The module that tells whether the server is still offered is loaded here, the last await before the view read below.
     const isOffered = wsmcp ? (await import('../utility/runServerTools')).isServerOffered : null
@@ -495,8 +510,8 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
         return serverChangedRefusal(name, cap)
     }
     // The folder must still be consented and present for every folder class, before any answer or cover.
-    if(url === 'internal:folder' && info.toolLoop?.folder) {
-        const root = await folderRootCheck(info.toolLoop.folder)
+    if(url === 'internal:folder' && folderTarget !== null) {
+        const root = await folderTargetCheck(folderTarget)
         if(root === 'no-folder') {
             return refusal(refusedToolContent(name), 'no-folder', cap)
         }
@@ -515,8 +530,8 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
     // A folder write is previewed before anything else: the file is read, the bytes the write will carry are worked out, and
     // the card and the binding are built from them. A call that cannot be carded is decided here and asks nothing. The floor and
     // the deny paths are judged again on the parsed snapshot, so the value that is carded and bound is the value that was judged.
-    const folderPlan = folderSnapshot !== null && info.toolLoop?.folder
-        ? await previewFolderWrite(name, folderSnapshot, args, info.toolLoop.folder, (parsed) => {
+    const folderPlan = folderSnapshot !== null && folderTarget !== null
+        ? await previewFolderWrite(name, folderSnapshot, args, folderTarget, (parsed) => {
             if(folderFloorRefuses(name, parsed)) {
                 return true
             }
@@ -632,7 +647,7 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
         kind: kind === 'third-party' ? 'third-party' : 'mutating',
         // describeToolCall is skipped for a planned risuai write: it would stringify arguments of up to millions of characters.
         // A previewed folder write is described from the parsed snapshot, never from the live arguments.
-        summary: risuPlan?.ok ? risuPlan.summary : folderPlan?.ok ? describeToolCall(name, folderPlan.parsed, actionOf(name, folderPlan.parsed, url)) : describeToolCall(name, args, actionOf(name, args, url)),
+        summary: risuPlan?.ok ? risuPlan.summary : folderPlan?.ok ? describeToolCall(name, folderTarget?.kind === 'grant' ? aliasFirst(folderPlan.parsed, folderTarget.entry.alias) : folderPlan.parsed, actionOf(name, folderPlan.parsed, url)) : describeToolCall(name, args, actionOf(name, args, url)),
     }
     if(risuPlan?.ok) {
         request.view = {

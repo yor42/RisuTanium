@@ -49,19 +49,22 @@ export async function openUtilityEntry(mode: 'hybrid' | 'utility', landing: Util
 /**
  * Makes the open conversation a Hybrid one for the Quick Chat compact view, with the same ask as `openUtilityEntry`. An
  * empty, unlocked Hybrid conversation with no assistant (a new one, or one restored at boot) is bound to the default
- * assistant when there is one; a conversation with turns or an assistant already is left as it is. Never opens a screen.
+ * assistant when there is one and it can start Hybrid (`canStartHybrid`); a conversation with turns or an assistant already is left as it is. Never opens a screen.
  */
 export async function enterQuickChatConversation(): Promise<boolean> {
     const engine = await import('../../ts/process/utility/utilityConversation.svelte')
     const { alertConfirm } = await import('../../ts/alert')
     const { defaultAssistant } = await import('../../ts/process/utility/assistants/assistantModel')
+    const { canStartHybrid } = await import('../../ts/process/utility/assistants/hybridPersona')
     if (!(await engine.enterUtilityMode('hybrid', () => alertConfirm(language.utility.newConversationConfirm)))) {
         return false
     }
     const conversation = engine.utilityConversation
     if (conversation.mode === 'hybrid' && conversation.turns.length === 0 && !engine.isUtilityWorkspaceLocked() && conversation.assistantId === null) {
         const assistantId = defaultAssistant()?.id
-        if (assistantId !== undefined && assistantId !== null) {
+        // A default that cannot start Hybrid (no persona on its preset) is not bound: the chat opens unbound, so it reaches
+        // neither the default's memory nor its folder access.
+        if (assistantId !== undefined && assistantId !== null && canStartHybrid(assistantId)) {
             engine.setUtilityAssistant(assistantId)
         }
     }
@@ -99,6 +102,19 @@ export async function openFullChat(): Promise<void> {
     stores.PlaygroundStore.set(0)
     stores.selectedCharID.set(-1)
     openUtilityScreen()
+}
+
+/**
+ * Leaves whatever is on screen for the Utility screen, so its holder answers the questions that wait. Resets the
+ * selection as the shell's Home entry does (a restore still loading cannot select its character later, and the realm
+ * store closes), then opens full chat. The roleplay chat stays saved.
+ */
+export async function openWaitingQuestions(): Promise<void> {
+    const stores = await import('../../ts/stores.svelte')
+    const { abandonPendingSwitch } = await import('../../ts/chatShell/switchTarget.svelte')
+    abandonPendingSwitch()
+    stores.OpenRealmStore.set(false)
+    await openFullChat()
 }
 
 /** Opens the Utility screen in Hybrid, with the same ask as `openUtilityEntry`. */

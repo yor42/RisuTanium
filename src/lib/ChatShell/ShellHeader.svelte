@@ -4,6 +4,7 @@
     import EllipsisVerticalIcon from '@lucide/svelte/icons/ellipsis-vertical'
     import { DynamicGUI, sideBarClosing, sideBarStore } from '../../ts/stores.svelte'
     import { language } from '../../lang'
+    import UtilityWaiting from '../Utility/UtilityWaiting.svelte'
 
     interface Props {
         name: string
@@ -37,6 +38,7 @@
 <header data-part="chat-header" data-hidden={concealed ? '' : undefined} onfocusin={() => focused = true} onfocusout={(event) => focused = event.currentTarget.contains(event.relatedTarget as Node)}>
     <button data-part="chat-header-back" data-kind="icon-button" aria-label={language.chatShellBack} onclick={back}><ChevronLeftIcon aria-hidden="true" /></button>
     <span data-part="chat-header-heading"><span data-part="chat-header-title">{name}</span>{#if chatName}<span data-part="chat-header-chat">{chatName}</span>{/if}</span>
+    <UtilityWaiting kind="pill" />
     <button data-part="chat-header-menu" data-kind="icon-button" aria-label={language.chatShellThisChat} title={language.chatShellThisChat} aria-haspopup="dialog" onclick={(event) => onthischat(event.currentTarget)}><EllipsisVerticalIcon aria-hidden="true" /></button>
 </header>
 

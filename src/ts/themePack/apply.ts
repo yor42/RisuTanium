@@ -143,7 +143,7 @@ function shapeJobText(area: ScreenArea, sheet: AreaSheetJudgement): string | nul
 
 /** One judgement slot per screen area; null where the pack has no such sheet or no verdict came back. */
 type AreaSheets = Readonly<Record<ScreenArea, AreaSheetJudgement | null>>
-const NO_SHEETS: AreaSheets = { chat: null, studio: null, settings: null, home: null }
+const NO_SHEETS: AreaSheets = { chat: null, studio: null, settings: null, home: null, manager: null }
 
 const POPUPS_SHAPE_LABEL = 'popups#shape'
 const POPUPS_LIGHT_LABEL = 'popups#light'
@@ -218,7 +218,7 @@ async function judgeVariants(modes: readonly string[], sheets: AreaSheets, popup
         return STALE
     }
     const verdictOf = (label: string): AreaSheetJudgement | null => results !== null && Object.hasOwn(results, label) ? results[label] : null
-    const verdictsOf = (label: (area: ScreenArea) => string): AreaSheets => ({ chat: verdictOf(label('chat')), studio: verdictOf(label('studio')), settings: verdictOf(label('settings')), home: verdictOf(label('home')) })
+    const verdictsOf = (label: (area: ScreenArea) => string): AreaSheets => ({ chat: verdictOf(label('chat')), studio: verdictOf(label('studio')), settings: verdictOf(label('settings')), home: verdictOf(label('home')), manager: verdictOf(label('manager')) })
     return { light: verdictsOf(lightLabel), shape: verdictsOf(shapeLabel), popupsShape: verdictOf(POPUPS_SHAPE_LABEL), popupsLight: verdictOf(POPUPS_LIGHT_LABEL) }
 }
 
@@ -428,7 +428,7 @@ async function prepareVerified(stored: Uint8Array, session: JudgeSession, isCurr
     }
 
     const pack = intake.pack
-    const sheets: AreaSheets = { chat: pack.sheets.chat ?? null, studio: pack.sheets.studio ?? null, settings: pack.sheets.settings ?? null, home: pack.sheets.home ?? null }
+    const sheets: AreaSheets = { chat: pack.sheets.chat ?? null, studio: pack.sheets.studio ?? null, settings: pack.sheets.settings ?? null, home: pack.sheets.home ?? null, manager: pack.sheets.manager ?? null }
     const urlOfRaw = new Map<string, string>()
     // Order: the resources of every area's sheet, then one request for every variant, then the popups resources, which follow the
     // texts that will exist.

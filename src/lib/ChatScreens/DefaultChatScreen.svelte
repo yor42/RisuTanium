@@ -40,7 +40,9 @@
     import { coldStorageHeader, preLoadChat, retryLegacyColdChatLoad } from 'src/ts/process/coldstorage.svelte';
     import { coldChatNoticeText, legacyRetryStateFor, legacyRetryView, matchColdStorageLoadErrorKey, type LegacyRetryState } from 'src/ts/process/coldstorageData';
     import { getPageStorageMode, pageStorageModeStore } from 'src/ts/storage/pageStorageMode';
-    import { utilityOpen, utilityVisible } from '../Utility/utilityGate';
+    import { utilityOpen, utilityScreenMounts } from '../Utility/utilityGate';
+    import UtilityWaiting from '../Utility/UtilityWaiting.svelte';
+    import { parkedCount } from '../../ts/process/utility/utilityParkedQuestions.svelte';
     import { loadUtilityScreen as loadUtilityScreenOnce } from '../Utility/loadUtilityScreen';
     import Chats from './Chats.svelte';
     import Button from '../UI/GUI/Button.svelte';
@@ -656,7 +658,7 @@
     {/if}
     {#if $selectedCharID < 0}
         {#if $PlaygroundStore === 0}
-            {#if $utilityOpen && utilityVisible($pageStorageModeStore)}
+            {#if utilityScreenMounts({ selectedCharID: $selectedCharID, playground: $PlaygroundStore, utilityOpen: $utilityOpen, pageMode: $pageStorageModeStore })}
                 {#await loadUtilityScreen() then UtilityScreen}
                     <UtilityScreen />
                 {:catch}
@@ -674,9 +676,10 @@
         <div class="h-full w-full"></div>
     {:else}
         <div class="h-full w-full flex flex-col">
-        <header data-classic-header class="items-center gap-2 h-12 shrink-0 border-b border-darkborderc bg-bgcolor text-textcolor">
+        <header data-classic-header data-utility-waiting={parkedCount() > 0 ? '' : undefined} class="items-center gap-2 h-12 shrink-0 border-b border-darkborderc bg-bgcolor text-textcolor">
             {@render phoneHeaderToggle?.()}
             <span class="truncate min-w-0 grow text-lg">{currentCharacter.name}</span>
+            <UtilityWaiting kind="pill" />
         </header>
         {#if currentCharacter.coldstorage}
         <!-- An archived placeholder holds no chat and no first messages: the chat below reads both. `changeChar`

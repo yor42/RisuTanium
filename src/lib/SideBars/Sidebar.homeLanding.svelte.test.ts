@@ -111,6 +111,8 @@ vi.mock(import('../../ts/stores.svelte'), () => {
     } as unknown as typeof import('../../ts/stores.svelte')
 })
 
+vi.mock('../Utility/hybridEntry', () => ({ openWaitingQuestions: vi.fn(async () => {}) }))
+
 // The chat panel's list is not under test; a selected character would otherwise mount its full toggle tree.
 vi.mock('./SideChatList.svelte', () => ({ default: () => {} }))
 
@@ -118,6 +120,7 @@ import { DBState, DynamicGUI, OpenRealmStore, PlaygroundStore, selectedCharID, s
 import { language } from '../../lang'
 import { homeChrome } from '../UI/Home/homeChrome.svelte'
 import { requestHomeReturnFocus, showHomeLanding, takeHomeReturnFocus } from '../UI/Home/homeView.svelte'
+import { PARKING_PROMPTS, resetParkedQuestions } from '../../ts/process/utility/utilityParkedQuestions.svelte'
 import Sidebar from './Sidebar.svelte'
 import { resetRailMemory } from './sidebarDnd.testKit'
 
@@ -393,5 +396,70 @@ describe('Sidebar Home look', () => {
         const panel = panelOf(target)!
         expect(panel.querySelector('h1')?.textContent).toBe(language.sidebarWelcome)
         expect(panel.textContent).toContain(language.sidebarWelcomeHint)
+    })
+})
+
+describe('W-T9 the waiting badge on the classic Home entries', () => {
+    const park = () => PARKING_PROMPTS.confirmCap({ phase: 'pre-send', used: 1, limit: 1 })
+    const badgesIn = (el: Element) => Array.from(el.querySelectorAll('[data-part="utility-waiting-badge"]'))
+
+    afterEach(() => {
+        resetParkedQuestions()
+    })
+
+    test('(b) the rail Home button carries the badge with the count, and none when nothing waits', () => {
+        const target = mountSidebar({ menuSideBar: true })
+        const home = () => Array.from(target.querySelectorAll('button')).find((b) => b.textContent?.includes(language.home))!
+        expect(badgesIn(home())).toHaveLength(0)
+        expect(home().hasAttribute('aria-label')).toBe(false)
+        void park()
+        flushSync()
+        expect(badgesIn(home()).map((b) => b.textContent)).toEqual(['1'])
+        expect(home().getAttribute('aria-label')).toBe(language.utility.waitingCount(language.home, 1))
+        void park()
+        flushSync()
+        expect(badgesIn(home()).map((b) => b.textContent)).toEqual(['2'])
+        expect(home().getAttribute('aria-label')).toBe(language.utility.waitingCount(language.home, 2))
+        resetParkedQuestions()
+        flushSync()
+        expect(badgesIn(home())).toHaveLength(0)
+        expect(home().hasAttribute('aria-label')).toBe(false)
+    })
+
+    test.each([['top', false], ['bottom', true]])('(c, d) the %s menu Home entry names the count in its accessible name', (_name, bottom) => {
+        const target = mountSidebar({ hamburgerButtonBottom: bottom })
+        target.querySelector<HTMLButtonElement>('button.min-w-14')!.click()
+        flushSync()
+        const home = () => target.querySelectorAll<HTMLButtonElement>('div.absolute.w-20 button.ico')[1]
+        expect(home().getAttribute('aria-label')).toBe(language.home)
+        void park()
+        flushSync()
+        expect(home().getAttribute('aria-label')).toBe(language.utility.waitingCount(language.home, 1))
+        void park()
+        flushSync()
+        expect(home().getAttribute('aria-label')).toBe(language.utility.waitingCount(language.home, 2))
+        resetParkedQuestions()
+        flushSync()
+        expect(home().getAttribute('aria-label')).toBe(language.home)
+    })
+
+    test.each([['top', false], ['bottom', true]])('(e) the %s menu toggle carries the badge and the count while the menu is collapsed only', (_name, bottom) => {
+        const target = mountSidebar({ hamburgerButtonBottom: bottom })
+        const toggles = () => Array.from(target.querySelectorAll<HTMLButtonElement>('button.min-w-14'))
+        expect(toggles()).toHaveLength(1)
+        void park()
+        flushSync()
+        expect(badgesIn(toggles()[0]).map((b) => b.textContent)).toEqual(['1'])
+        expect(toggles()[0].getAttribute('aria-label')).toBe(language.utility.waitingCount(language.menu, 1))
+
+        toggles()[0].click()
+        flushSync()
+        expect(badgesIn(toggles()[0])).toHaveLength(0)
+        expect(toggles()[0].getAttribute('aria-label')).toBe(language.menu)
+        resetParkedQuestions()
+        flushSync()
+        toggles()[0].click()
+        flushSync()
+        expect(badgesIn(toggles()[0])).toHaveLength(0)
     })
 })

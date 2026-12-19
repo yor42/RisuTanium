@@ -162,6 +162,11 @@ export function createRig(h: StoreHolder, options: { os?: WireOs, fake?: WriteFa
             once.delete(cmd)
             return hook(args, wireOptions)
         }
+        const addressed = (args ?? {}) as Record<string, unknown>
+        if (addressed.handle !== undefined && (cmd === 'folder_check_root' || cmd === 'folder_list' || cmd === 'folder_walk')) {
+            // A handle-addressed call is judged and answered by the fake's grant table, not by the root emulations below.
+            return inner(cmd, args, wireOptions)
+        }
         switch (cmd) {
             case 'folder_check_root':
                 return missing ? new RejectWith('root-missing') : { ok: true }

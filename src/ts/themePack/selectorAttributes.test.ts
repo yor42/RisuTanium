@@ -9,13 +9,14 @@ import { describe, expect, it } from 'vitest'
 import { judgeAreaSheet, lintAreaPack, type JudgedArea } from './index'
 import { PACK_SELECTOR_ATTRIBUTES } from './stateAttributes'
 
-const AREAS: readonly JudgedArea[] = ['chat', 'studio', 'settings', 'home', 'popups']
+const AREAS: readonly JudgedArea[] = ['chat', 'studio', 'settings', 'home', 'popups', 'manager']
 const PART: Record<JudgedArea, string> = {
     chat: 'chat-message-text',
     studio: 'studio-asset-row',
     settings: 'settings-section-heading',
     home: 'home-brand',
     popups: 'modal-title',
+    manager: 'manager-title',
 }
 const P = (area: JudgedArea): string => `[data-part="${PART[area]}"]`
 const MC5390 = /\(MC-5390\)/

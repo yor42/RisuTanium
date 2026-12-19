@@ -64,6 +64,12 @@ export type AuditEntry = {
 }
 
 /**
+ * The grant fields of a folder grant decision. The subject is null when the run's entries name no one subject, and the grant,
+ * rights and duration are null when the call named no one entry; the entry is still a grant entry, with `sub` `invalid`.
+ */
+export type FolderGrantAudit = { subject: GrantSubject | null, grant: string | null, rights: readonly string[] | null, duration: string | null }
+
+/**
  * What a caller says about a decision. `args` is read only to derive `tgt` and `n` (never copied); `url` becomes `srv`
  * through `auditServer`; `target` is the resolved write target of a planned risuai write (kind and id only).
  */
@@ -83,7 +89,7 @@ export type AuditInput = {
      * Set only by a folder grant decision. Read by named field only: the subject (never a label or a path), the grant id, the
      * rights and the duration. A grant entry has no workspace, so `ws` is always null on it.
      */
-    folderGrant?: { subject: GrantSubject, grant: string | null, rights: readonly string[] | null, duration: string | null }
+    folderGrant?: FolderGrantAudit
     /** Set only by a caller with no tool loop (the before-send refusal); every other caller leaves it unset and keeps the loop-derived value. */
     mode?: AuditMode
     /** Set only by a caller with no tool loop (the before-send refusal); every other caller leaves it unset and keeps the loop-derived value. */
@@ -254,7 +260,10 @@ function contentBytesOf(input: AuditInput): number | null {
 }
 
 /** `a:<id>` or `u:<id>`; `invalid` for an unknown kind or an id outside the id charset, so a path or label never reaches the log. */
-function subjectOf(subject: GrantSubject): string {
+function subjectOf(subject: GrantSubject | null): string {
+    if (subject === null) {
+        return 'invalid'
+    }
     if (typeof subject.id !== 'string' || !SUBJECT_ID.test(subject.id)) {
         return 'invalid'
     }

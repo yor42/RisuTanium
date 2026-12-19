@@ -9,6 +9,7 @@ import { extractFontFaces, type FontFaceExtraction } from './fontFace'
 import { pushUnique, splitFindings } from './failclosed'
 import { packSizeWarning, type PackSizeVerdict } from './packSize'
 import { lintHome } from './registries/home'
+import { lintManager } from './registries/manager'
 import { lintPopups, POPUPS_REGISTRY } from './registries/popups'
 import { POPUPS_LIGHT_TOKENS } from './lightBase'
 import { lint5b } from './registries/settings5b'
@@ -32,9 +33,9 @@ export { PACK_SIZE_WARN_BYTES } from './packSize'
 export type ThemeArea = 'chat' | 'settings' | 'studio' | 'home'
 /** The reference-parity list: the reference validator has no popups lint, so popups is judged only through judgeAreaSheet and the judge worker. */
 export const THEME_AREAS: readonly ThemeArea[] = ['chat', 'settings', 'studio', 'home']
-/** Every area judgeAreaSheet judges: the reference areas and the popups area. */
-export type JudgedArea = ThemeArea | 'popups'
-const JUDGED_AREAS: readonly JudgedArea[] = [...THEME_AREAS, 'popups']
+/** Every area judgeAreaSheet judges: the reference areas, the popups area and the manager area (shape and parts only, no reference lint). */
+export type JudgedArea = ThemeArea | 'popups' | 'manager'
+const JUDGED_AREAS: readonly JudgedArea[] = [...THEME_AREAS, 'popups', 'manager']
 
 /** The reference lint of each area: the registry its newest page set is judged with (docs/design/theme/checks/lib.mjs); popups is judged with the registry built from the popups census. */
 export const AREA_LINT: Readonly<Record<JudgedArea, (css: string, name: string) => LintResult>> = {
@@ -43,6 +44,7 @@ export const AREA_LINT: Readonly<Record<JudgedArea, (css: string, name: string) 
     studio: (css, name) => lintStudio(css, name),
     home: (css, name) => lintHome(css, name),
     popups: (css, name) => lintPopups(css, name),
+    manager: (css, name) => lintManager(css, name),
 }
 
 /**

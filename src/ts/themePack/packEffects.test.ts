@@ -13,7 +13,7 @@ import { AREA_LINT, judgeAreaSheet, preprocessCss } from './index'
 import type { JudgedArea } from './index'
 import { canonicalStylesheet } from './canonical'
 import { structurePass } from './structure'
-import { CHAT_PARTS, HOME_PARTS, SETTINGS_PARTS } from './areaParts'
+import { CHAT_PARTS, HOME_PARTS, MANAGER_PARTS, SETTINGS_PARTS } from './areaParts'
 import { SAFE_LEAVES } from './engine'
 import { shapeOnlySheet, shapeTokenNames } from './shapeMode'
 import { HOME_CRITICAL, HOME_REACH, HOME_SAFE } from './registries/home'
@@ -21,7 +21,7 @@ import { POPUPS_CRITICAL, POPUPS_PARTS, POPUPS_REACH, POPUPS_SAFE } from './regi
 import { CRITICAL5B, SAFE5B } from './registries/settings5b'
 import { STUDIO_CRITICAL, STUDIO_REACH, STUDIO_SAFE } from './registries/studio'
 
-const AREAS: readonly JudgedArea[] = ['chat', 'studio', 'settings', 'home', 'popups']
+const AREAS: readonly JudgedArea[] = ['chat', 'studio', 'settings', 'home', 'popups', 'manager']
 const A = '[data-part="chat-message-avatar"]'
 const B = '[data-part="chat-header-title"]'
 const SEND = '[data-part="chat-send"]'
@@ -29,7 +29,7 @@ const HEADER = '[data-part="chat-header"]'
 const SHEET = '[data-part="chat-sheet"]'
 const K = '@keyframes pack-chat-pulse{from{opacity:.6}to{opacity:1}}'
 const ANIM = 'animation:pack-chat-pulse 1.2s infinite alternate'
-const SAFE_PART: Record<JudgedArea, string> = { chat: 'chat-message-avatar', studio: 'studio-asset-row', settings: 'settings-section-heading', home: 'home-brand', popups: POPUPS_SAFE[0] }
+const SAFE_PART: Record<JudgedArea, string> = { chat: 'chat-message-avatar', studio: 'studio-asset-row', settings: 'settings-section-heading', home: 'home-brand', popups: POPUPS_SAFE[0], manager: 'manager-title' }
 const safe = (area: JudgedArea, suffix = ''): string => `[data-part="${SAFE_PART[area]}"]${suffix}`
 const EFFECT_PROPS = new Set(['transition', 'animation', 'transform', 'translate', 'scale', 'rotate', 'transform-origin', 'filter', 'backdrop-filter'])
 
@@ -365,6 +365,7 @@ describe('new modules: unit rows (GUARD, new exports)', () => {
             settings: [...SETTINGS_PARTS, ...SAFE5B, ...CRITICAL5B],
             home: [...HOME_PARTS, ...HOME_SAFE, ...HOME_REACH, ...HOME_CRITICAL],
             popups: [...POPUPS_PARTS, ...POPUPS_SAFE, ...POPUPS_REACH, ...POPUPS_CRITICAL],
+            manager: [...MANAGER_PARTS],
         }
         for (const area of AREAS) {
             const subject = subjectJudge(effectsRegistry(area))

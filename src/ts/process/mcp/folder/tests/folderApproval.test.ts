@@ -10,7 +10,7 @@ import {
 } from '../folderApproval'
 
 const binding: FolderBinding = {
-    tool: 'folder_write', op: 'replace', rels: ['a.txt'], rootKey: 'rk', argsJson: '{}', preHash: 'h', preImage: null, preSize: null,
+    tool: 'folder_write', op: 'replace', rels: ['a.txt'], rootKey: 'rk', alias: null, handle: null, argsJson: '{}', preHash: 'h', preImage: null, preSize: null,
     afterBytes: new Uint8Array(0), undo: 'keep', replacements: null,
 }
 

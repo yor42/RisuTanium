@@ -23,6 +23,8 @@ export const APP_TOKEN_FILES: Readonly<Record<JudgedArea, readonly TokenFile[]>>
     home: ['chat/theme-tokens.css', 'theme/nexus-tokens.css', 'home/home-tokens.css'],
     // popups.css declares only the nine --overlay-* roles (Rule SCOPE); the other files only name what a value may read.
     popups: ['chat/theme-tokens.css', 'theme/nexus-tokens.css', 'theme/pattern-tokens.css', 'popups/overlay-tokens.css'],
+    // manager.css sets no token but its own --pack-* helpers; the files only name what a value may read.
+    manager: ['chat/theme-tokens.css', 'theme/nexus-tokens.css'],
 }
 
 const APP_THEME_NAME_LIST: readonly string[] = [
@@ -161,6 +163,9 @@ export function stackingNameReason(area: JudgedArea, name: string): string {
     return area === 'settings' && SETTINGS_STACKING_TOKENS.has(name) ? STACKING_WHY(name) : ''
 }
 
+/** The manager sets no token a pack stylesheet may name: only its own --pack-* helpers, which Rule SCOPE admits before it asks this set. */
+const NO_TOKENS: ReadonlySet<string> = new Set<string>()
+
 const allowedCache = new Map<ScopedArea, ReadonlySet<string>>()
 /**
  * A_tok(area): the names the area's token stylesheets declare or its registry bounds that the engine admits as pack-settable,
@@ -168,6 +173,7 @@ const allowedCache = new Map<ScopedArea, ReadonlySet<string>>()
  * helpers, and nothing else.
  */
 export function allowedTokenNames(area: ScopedArea): ReadonlySet<string> {
+    if (area === 'manager') return NO_TOKENS
     let names = allowedCache.get(area)
     if (!names) {
         const registry = area === 'studio' ? STUDIO_REGISTRY : area === 'settings' ? SETTINGS_LINT_REGISTRY : area === 'home' ? HOME_REGISTRY : area === 'popups' ? POPUPS_REGISTRY : undefined

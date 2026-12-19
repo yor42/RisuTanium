@@ -263,6 +263,7 @@ import { DBState, ScrollToMessageStore, selectedCharID, settingsOpen } from 'src
 import { chatFoldedStateMessageIndex } from 'src/ts/globalApi.svelte'
 import { registerDraft, resetLocalDraftsForTest } from 'src/ts/localDrafts'
 import * as composerDrafts from 'src/ts/process/composerDrafts.svelte'
+import { PARKING_PROMPTS, resetParkedQuestions } from 'src/ts/process/utility/utilityParkedQuestions.svelte'
 import DefaultChatScreen from './DefaultChatScreen.svelte'
 import { installChatSurface, resetChatSurfaceForTests } from './chatSurface.svelte'
 
@@ -509,6 +510,28 @@ describe('the phone header', () => {
     test('G T1a without a toggle snippet the header still renders the name', async () => {
         const root = await showScreen(4)
         expect(root.querySelector('[data-classic-header] .truncate')!.textContent).toBe('cha-1')
+    })
+})
+
+describe('the waiting pill', () => {
+    test.each<[string, 'character' | 'group']>([['a single character', 'character'], ['a group chat', 'group']])('W-T8 (%s) one parked entry shows one non-modal pill and marks the header; an empty registry shows neither', async (_name, type) => {
+        const root = await showScreen(4)
+        DBState.db.characters[0].type = type
+        flushSync()
+        const header = root.querySelector<HTMLElement>('[data-classic-header]')!
+        expect(header.hasAttribute('data-utility-waiting')).toBe(false)
+        expect(root.querySelector('[data-part="utility-waiting-pill"]')).toBeNull()
+
+        void PARKING_PROMPTS.confirmCap({ phase: 'in-run', used: 1, limit: 1 })
+        flushSync()
+        expect(header.hasAttribute('data-utility-waiting')).toBe(true)
+        expect(header.querySelectorAll('[data-part="utility-waiting-pill"]')).toHaveLength(1)
+        expect(header.querySelector('[role="dialog"], [inert]')).toBeNull()
+
+        resetParkedQuestions()
+        flushSync()
+        expect(header.hasAttribute('data-utility-waiting')).toBe(false)
+        expect(root.querySelector('[data-part="utility-waiting-pill"]')).toBeNull()
     })
 })
 
