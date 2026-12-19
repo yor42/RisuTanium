@@ -1000,7 +1000,7 @@ export interface Database{
      */
     slashCommands?:CustomCommandRecord[]
     /**
-     * The Hybrid assistants a user made: one open-JSON record per assistant `{v: 1, id, presetId, name?, memory?}`. Absent until
+     * The assistants a user made: one open-JSON record per assistant `{v: 1, id, presetId, name?, persona?, memory?}`. Absent until
      * the first one; a config-root field (not partitioned) that no `.bin` and no settings-only `.rtb` carries, and that the full
      * `.rtb` does. A record this build cannot read, a record's unknown keys and a value that is not a list are kept as stored and
      * never rebuilt (format note in `assistantModel.ts`).

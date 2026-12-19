@@ -1,5 +1,5 @@
 import { DBState } from '../../../stores.svelte'
-import { hasPersona, personaOf } from '../taskPreset'
+import { personaOf } from '../taskPreset'
 import { assistantAcceptsWork, findAssistant, type AssistantView } from './assistantModel'
 
 /**

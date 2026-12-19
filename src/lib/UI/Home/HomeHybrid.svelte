@@ -140,7 +140,8 @@
                 <p class={groupLabelClass}>{language.homeAssistantsHeading}</p>
                 <div role="group" aria-label={language.homeAssistantsHeading} data-part="home-quick-list" class="flex flex-wrap gap-[var(--home-space-4)]">
                     {#each assistantList as assistant (assistant.id)}
-                        {@const startable = assistant.id !== null && canStartHybrid(assistant.id)}
+                        {@const presetGone = !presets.some((preset) => preset.id === assistant.presetId)}
+                        {@const startable = !presetGone && assistant.id !== null && canStartHybrid(assistant.id)}
                         <button
                             type="button"
                             data-part="home-quick-start"
@@ -151,7 +152,7 @@
                         >
                             {assistantLabel(assistant)}
                             {#if !startable}
-                                <span class="block text-[length:var(--home-text-sm)] text-[color:var(--home-ink-2)]">{language.utility.manager.startHybridNeedsPersona}</span>
+                                <span class="block text-[length:var(--home-text-sm)] text-[color:var(--home-ink-2)]">{presetGone ? language.utility.manager.startAssistantChoosePreset : language.utility.manager.startHybridNeedsPersona}</span>
                             {/if}
                         </button>
                     {/each}

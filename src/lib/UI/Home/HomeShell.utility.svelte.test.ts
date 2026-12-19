@@ -422,6 +422,25 @@ describe('the Utility Home parts', () => {
         expect(text(rows[1])).not.toContain(language.utility.history.assistantGone)
     })
 
+    test('M4 R: an assistant chip whose preset is gone is disabled with the choose-preset reason', () => {
+        makeUtilityAvailable()
+        setDb({
+            lastHomeMode: 'utility',
+            utilityAssistants: [{ v: 1, id: 'a1', presetId: 'gone', name: 'Ann' }],
+            utilityConversations: [],
+            utilityWorkspaces: [],
+            taskPresets: [presetRecord('p1', 'voice')],
+        })
+        const root = mountShell()
+        settle()
+
+        const chips = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-testid="home-assistant-chip"]'))
+        expect(chips.map((el) => el.disabled)).toEqual([true])
+        expect(text(chips[0])).toBe(`Ann ${language.utility.manager.startAssistantChoosePreset}`)
+        click(chips[0])
+        expect(h.start).not.toHaveBeenCalled()
+    })
+
     test('U6 RR: with no chips the empty note shows and Create a task preset opens the editor', () => {
         makeUtilityAvailable()
         setDb({ lastHomeMode: 'utility', utilityConversations: [], utilityWorkspaces: [], taskPresets: [] })

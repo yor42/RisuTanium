@@ -23,7 +23,8 @@ const h = vi.hoisted(() => ({
 
 vi.mock(import('src/ts/stores.svelte'), () => {
     const state = $state({ db: {} as unknown as Database })
-    return { DBState: state, settingsOpen: writable(false), alertStore: writable({ type: 'none', msg: '' }), selIdState: { selId: -1 } } as unknown as typeof import('src/ts/stores.svelte')
+    const popUpEditorStore = $state({ open: false, value: '', mode: 'default', language: 'markdown' })
+    return { popUpEditorStore, disableHighlight: writable(true), DBState: state, settingsOpen: writable(false), alertStore: writable({ type: 'none', msg: '' }), selIdState: { selId: -1 } } as unknown as typeof import('src/ts/stores.svelte')
 })
 vi.mock('src/ts/storage/tauriByteTransport', async (importOriginal) => ({
     ...(await importOriginal<typeof import('src/ts/storage/tauriByteTransport')>()),
@@ -45,7 +46,7 @@ import { newUtilityConversation, utilityConversation, utilitySelection } from 's
 import { readStartupResume, writeStartupResume } from '../Utility/startupResumePref'
 import { utilityOpen } from '../Utility/utilityGate'
 import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage/pageStorageMode'
-import { DBState, settingsOpen } from 'src/ts/stores.svelte'
+import { DBState, popUpEditorStore, settingsOpen } from 'src/ts/stores.svelte'
 import { studioOpen } from 'src/ts/studio/studioOpen'
 import StartupResumeSwitch from '../SettingsShell/StartupResumeSwitch.svelte'
 import ManagerAssistants from './ManagerAssistants.svelte'
@@ -280,6 +281,23 @@ describe('the detail', () => {
 
         expect('persona' in (db().utilityAssistants![0] as object)).toBe(false)
         expect(button(root, language.utility.manager.startHybrid)?.disabled).toBe(true)
+    })
+
+    test('M4: a persona edited in the popup editor is saved', async () => {
+        const id = makeAssistant('p2', 'Alpha')
+        ;(DBState.db as unknown as Record<string, unknown>).longPressToPopupEditor = true
+        const root = await openAssistants({ focusAssistantId: id })
+        const field = root.querySelector<HTMLTextAreaElement>('[data-testid="manager-assistant-detail"] textarea')!
+
+        field.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+        expect(popUpEditorStore.open).toBe(true)
+        popUpEditorStore.value = 'Alpha speaks.'
+        popUpEditorStore.open = false
+        await new Promise((resolve) => setTimeout(resolve, 300))
+        flushSync()
+
+        expect(field.value).toBe('Alpha speaks.')
+        expect((db().utilityAssistants![0] as { persona?: string }).persona).toBe('Alpha speaks.')
     })
 
     test('M4: an unreadable stored persona shows the unreadable note and no field, and is kept as stored', async () => {

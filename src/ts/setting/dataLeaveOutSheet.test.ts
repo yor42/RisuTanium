@@ -110,7 +110,7 @@ describe('leaveOutSheetDef', () => {
         expect(leftOutKindLabels([only(['A'], 0)])).toEqual([language.settingsShellDataKindSlashCommands])
     })
 
-    test('the Hybrid assistants are one app item, name the assistants in the detail and are labelled in the result line', () => {
+    test('the assistants are one app item, name the assistants in the detail and are labelled in the result line', () => {
         const only = (names: string[], unreadable: number): BinLeaveOutEntry => ({ kind: 'utilityAssistants', count: names.length, unreadable, names })
         expect(leaveOutSheetDef([only(['A', 'B'], 0)]).consequences).toEqual([language.settingsShellDataLeaveOutAppData('2 assistants')])
         expect(leaveOutSheetDef([only(['A'], 0)]).consequences).toEqual([language.settingsShellDataLeaveOutAppData('1 assistant')])

@@ -60,10 +60,13 @@
         if (presetId !== '') report(setAssistantPreset(id, presetId))
     }
 
-    // Committed on change, like the name; the store keeps a blank text as no persona and refuses an unreadable stored value.
-    function savePersona(event: { currentTarget: HTMLTextAreaElement | HTMLDivElement }): void {
-        const field = event.currentTarget
-        if (field instanceof HTMLTextAreaElement) report(setAssistantPersona(id, field.value))
+    // The field's text, which follows the stored persona and which the field writes while the user types.
+    let personaDraft = $derived(view?.persona ?? '')
+
+    // Saved from the field's input callback, which every edit path reaches (typing, the final change, both popup editors);
+    // the store keeps a blank text as no persona and refuses an unreadable stored value.
+    function savePersona(): void {
+        report(setAssistantPersona(id, personaDraft))
     }
 
     function toggleDefault(): void {
@@ -127,11 +130,11 @@
             <TextAreaInput
                 id="{uid}-persona"
                 labelId="{uid}-persona-label"
-                value={view.persona}
+                bind:value={personaDraft}
                 height="32"
                 fullwidth
                 highlight={false}
-                onchange={savePersona}
+                onInput={savePersona}
             />
             <p class="text-sm text-textcolor2" data-testid="manager-assistant-persona-help">{language.utility.manager.assistantPersonaHelp}</p>
         {/if}

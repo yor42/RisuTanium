@@ -207,7 +207,7 @@ describe('T4.4 to T4.6: the persona is Hybrid-only', () => {
         expect(system(mainCalls()[0])).toContain('PRESET-VOICE')
     })
 
-    test('T4.4 (R): a bound Hybrid chat whose assistant persona is blank sends the preset persona', async () => {
+    test('T4.4 (G): a bound Hybrid chat whose assistant persona is blank sends the preset persona', async () => {
         const id = makeAssistant('p1')
         expect(setAssistantPersona(id, '   ').ok).toBe(true)
         utilityConversation.mode = 'hybrid'
@@ -262,7 +262,7 @@ describe('T4.7 and T4.8: the mode switch keeps or drops the binding', () => {
         expect(utilityConversation.mode).toBe('hybrid')
     })
 
-    test('T4.7b (G): an assistant that is being deleted is unbound by a switch to Hybrid; Utility keeps whatever is bound', () => {
+    test('T4.7b (G): an assistant that is being deleted is unbound by a switch to Hybrid', () => {
         const voiced = makeAssistant('p1')
         bindState(voiced)
         markAssistantDeleting(voiced)
@@ -272,6 +272,17 @@ describe('T4.7 and T4.8: the mode switch keeps or drops the binding', () => {
         } finally {
             clearAssistantDeleting(voiced)
         }
+    })
+
+    test('T4.7c (G, evidence: mutants): a switch to Utility keeps the binding of an assistant that could not start Hybrid', () => {
+        const plain = makeAssistant('p3')
+        utilityConversation.mode = 'hybrid'
+        bindState(plain)
+
+        expect(setUtilityMode('utility')).toBe(true)
+
+        expect(getUtilityAssistant()).toBe(plain)
+        expect(utilityConversation.mode).toBe('utility')
     })
 
     test('T4.8 (G): a locked conversation refuses the switch and nothing changes', async () => {

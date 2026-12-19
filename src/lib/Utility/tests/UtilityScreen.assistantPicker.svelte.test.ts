@@ -337,8 +337,17 @@ describe('T4.16b (D): the select handler writes', () => {
         const stray = document.createElement('option')
         stray.value = 'assistant:no-such-assistant'
         select.appendChild(stray)
+        const strayPreset = document.createElement('option')
+        strayPreset.value = 'no-such-preset'
+        select.appendChild(strayPreset)
 
         choose(root, 'assistant:no-such-assistant')
+        await settle()
+
+        expect(utilityConversation.assistantId).toBeNull()
+        expect(utilitySelection.presetId).toBe('p1')
+
+        choose(root, 'no-such-preset')
         await settle()
 
         expect(utilityConversation.assistantId).toBeNull()

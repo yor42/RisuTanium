@@ -429,6 +429,22 @@ describe('the Hybrid Home parts', () => {
         expect(h.open.mock.calls.map(([id]) => id)).toEqual(['orphan'])
     })
 
+    test('M4 R: an assistant chip whose preset is gone is disabled with the choose-preset reason, not the persona reason', async () => {
+        makeUtilityAvailable()
+        setDb({
+            lastHomeMode: 'hybrid',
+            utilityAssistants: [{ v: 1, id: 'a1', presetId: 'gone', name: 'Ann', persona: 'Ann speaks.' }],
+            taskPresets: [presetRecord('p1', 'voice')],
+        })
+        const root = mountShell()
+
+        const chips = byTestIds(root, 'home-assistant-chip')
+        expect((chips[0] as HTMLButtonElement).disabled).toBe(true)
+        expect(text(chips[0])).toBe(`Ann ${language.utility.manager.startAssistantChoosePreset}`)
+        await tap(chips[0])
+        expect(h.start).not.toHaveBeenCalled()
+    })
+
     test('M4 R: assistant chips start the assistant; one with no persona on it or its preset is disabled with the reason', async () => {
         makeUtilityAvailable()
         setDb({

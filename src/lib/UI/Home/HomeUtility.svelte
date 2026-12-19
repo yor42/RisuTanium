@@ -139,13 +139,20 @@
                 <p class={groupLabelClass}>{language.homeAssistantsHeading}</p>
                 <div role="group" aria-label={language.homeAssistantsHeading} data-part="home-quick-list" class="flex flex-wrap gap-[var(--home-space-4)]">
                     {#each assistantList as assistant (assistant.id)}
+                        {@const presetGone = !presets.some((preset) => preset.id === assistant.presetId)}
                         <button
                             type="button"
                             data-part="home-quick-start"
                             data-testid="home-assistant-chip"
                             class={chipClass}
+                            disabled={presetGone}
                             onclick={() => { const id = assistant.id; if (id !== null) void run(() => startUtilityConversation({ assistantId: id })) }}
-                        >{assistantLabel(assistant)}</button>
+                        >
+                            {assistantLabel(assistant)}
+                            {#if presetGone}
+                                <span class="block text-[length:var(--home-text-sm)] text-[color:var(--home-ink-2)]">{language.utility.manager.startAssistantChoosePreset}</span>
+                            {/if}
+                        </button>
                     {/each}
                 </div>
             </div>

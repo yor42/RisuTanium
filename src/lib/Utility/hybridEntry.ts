@@ -127,7 +127,7 @@ export function openUtilityScreen(): void {
     openScreen(null)
 }
 
-/** What a Home start names: a workspace, a preset, or (Hybrid only) an assistant, whose own preset is then selected. */
+/** What a Home start names: a workspace, a preset, or an assistant (Hybrid or Utility), whose own preset is then selected. */
 export interface HomeStartTarget {
     workspaceId?: string
     presetId?: string
