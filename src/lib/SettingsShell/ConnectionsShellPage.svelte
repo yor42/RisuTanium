@@ -127,8 +127,8 @@
         }
         const users = connectionUsers(DBState.db, conn)
         const lines = [...effects]
-        if (users.kind === 'presets') lines.push(...userLines(users.presets))
-        else if (users.kind === 'models') lines.push(...userLines(users.models))
+        if (users.kind === 'presets') lines.push(...userLines(users.presets), ...userLines(users.taskPresets))
+        else if (users.kind === 'models') lines.push(...userLines(users.models), ...userLines(users.taskPresets))
         else if (users.kind === 'provider') lines.push(fillLang(catalogEntry(conn.provider)?.group === 'services' ? language.connectionsServiceGlobalEffect : language.connectionsGlobalEffect, { provider: providerLabel(conn.provider) }))
         return {
             severity: 'danger',

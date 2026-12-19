@@ -81,6 +81,19 @@ export function getAdditionalParameters(aiModel?: string): [string, string][] {
     return additionalParams
 }
 
+/**
+ * The additional parameters one request sends. A request that carries a connection pin (`connectionPin` set) sends the body
+ * lines only: every `header::` line is removed, the global lines and a custom model's own alike, so a header stored for
+ * another connection never reaches the pinned host. The predicate is the one `applyAdditionalParameters` uses for headers.
+ */
+export function requestAdditionalParameters(arg: { aiModel?: string, connectionPin?: unknown }): [string, string][] {
+    const params = getAdditionalParameters(arg.aiModel)
+    if (arg.connectionPin === undefined) {
+        return params
+    }
+    return params.filter(([key]) => !key.startsWith('header::'))
+}
+
 export function applyAdditionalParameters<T extends Record<string, any>>(
     body: T,
     headers: Record<string, string>,
@@ -150,14 +163,17 @@ export function applyParameters(
         // A per-request temperature (already on the provider's scale). It replaces the configured one for a model
         // that takes a temperature, and is applied after the separate-parameters check, which still must pass.
         temperature?: number
+        // Per-request values from a Utility preset, on the provider's scale (effort and verbosity are the global codes).
+        // Each replaces the configured value after the block or global loop, and only for a parameter the model lists.
+        parameterOverrides?: Partial<Record<LLMParameter, number>>
     },
 ): Record<string, any> {
     const db = getDatabase()
     const applyTemperatureOverride = (body: Record<string, any>): Record<string, any> => {
-        if (arg.temperature === undefined || !parameters.includes('temperature')) {
-            return body
+        if (arg.temperature !== undefined && parameters.includes('temperature')) {
+            body = setObjectValue(body, rename.temperature ?? 'temperature', arg.temperature)
         }
-        return setObjectValue(body, rename.temperature ?? 'temperature', arg.temperature)
+        return applyParameterOverrides(body)
     }
     const reasoningDisabledEffort = parameters.includes('reasoning_effort_none') ? 'none' : 'minimal'
     const reasoningDisabledMedium = parameters.includes('reasoning_effort_min_medium')
@@ -193,6 +209,30 @@ export function applyParameters(
 
     function getVerbosity(verbosity: number) {
         return ['low', 'medium', 'high'][verbosity] ?? 'medium'
+    }
+
+    function applyParameterOverrides(body: Record<string, any>): Record<string, any> {
+        const overrides = arg.parameterOverrides
+        if (overrides === undefined) {
+            return body
+        }
+        for (const parameter of parameters) {
+            const override = overrides[parameter]
+            if (override === undefined || isReasoningCapabilityParameter(parameter)) {
+                continue
+            }
+            const key = rename[parameter] ?? parameter
+            if (parameter === 'top_k' && arg.ignoreTopKIfZero && override === 0) {
+                // The same rule as the global value: a zero top-k is not sent, so the configured one must not stay either.
+                delete body[key]
+                continue
+            }
+            const value: number | string = parameter === 'reasoning_effort'
+                ? getEffort(override, reasoningDisabledEffort, supportsXHighReasoning, supportsMaxReasoning, reasoningMinEffort)
+                : parameter === 'verbosity' ? getVerbosity(override) : override
+            body = setObjectValue(body, key, value)
+        }
+        return body
     }
 
     // A task reads its own block only when its mode is `own`; a `same` task, and the main model without by-model, read the

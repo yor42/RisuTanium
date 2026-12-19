@@ -11,6 +11,8 @@
     import NumberInput from '../UI/GUI/NumberInput.svelte'
     import TextInput from '../UI/GUI/TextInput.svelte'
     import ModelList from '../UI/ModelList.svelte'
+    import ManagerPresetConnection from './ManagerPresetConnection.svelte'
+    import ManagerPresetSamplers from './ManagerPresetSamplers.svelte'
 
     interface Props {
         /** The stored preset itself: every edit assigns one of its fields in place, so a key this build does not know stays. */
@@ -158,6 +160,9 @@
     {#if preset.maxTokens !== undefined}
         <NumberInput id="{uid}-max-tokens" labelId="{uid}-max-tokens-label" min={1} value={preset.maxTokens} onChange={(event) => setMaxTokens(event.currentTarget.valueAsNumber)} />
     {/if}
+
+    <ManagerPresetConnection {preset} />
+    <ManagerPresetSamplers {preset} />
 
     <div class="mt-2 flex flex-col gap-2" data-testid="manager-start">
         {#each startModes as startMode (startMode)}
