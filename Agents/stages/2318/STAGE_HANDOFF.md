@@ -6,7 +6,7 @@ Ticket #2318 (refs #2194, #2150), branch `claude/schedui`, one PR. Rulings MC-13
 
 - `28f0ea8be`: the scheduled-runs screens.
 - `0a2c91ed2`: the final Gate 2 fixes.
-- A merge of origin/main.
+- `710363528`: a merge of origin/main, with no conflicts.
 - The PR is opened by this session and merged by lane A.
 
 ## Architectural decisions
@@ -54,7 +54,17 @@ Ticket #2318 (refs #2194, #2150), branch `claude/schedui`, one PR. Rulings MC-13
 ## Device evidence
 
 - APK: debug, built from `0a2c91ed2`, SHA-256 `B7975495FED42EF2F0D0C6697A9B13FCE165BD54AF7B31FDED0D8238AA087F28`. The build worktree's only status lines were line-ending rewrites by the Tauri build (no content diff with `--ignore-cr-at-eol`).
-- Note 9 phone 2, synthetic data: see the "Device run" section below once it is filled.
+- Note 9 phone 2 (`2ac80128013f7ece`), synthetic data: lease `schedui-phone3`, rows R0 to R7 all ran (`device-run.md`; screenshots in `%TEMP%\schedui\dev3`). Wi-Fi was off at the start and at the end, the reverse list was empty, and the end census equalled the start (released clean). Observations:
+  - the switch is locked and does not change on a tap;
+  - Limits refuses 9999 with "Enter a whole number from 1 to 50."; Reset to defaults restores all five values;
+  - Schedule is enabled only after a send;
+  - the card refuses an empty day set and saves a Mon+Thu weekly run;
+  - the row shows the title and "Runs with Synthetic Preset" on separate lines, with the week strip and the Next line;
+  - Edit re-saves with the new time; Pause and Resume move the run between the groups;
+  - Delete asks first and returns the empty state;
+  - the Korean page and Limits show no clipping;
+  - in the nested Edit card the weekly toggles wrap to a second line (E6).
+- Two earlier attempts ran no row: phone 2's signer mismatch and the reset-helper stop (incident 4), then a screen that was off because the brief had no wake key.
 - Run incidents: `incidents.md` items 3 and 4.
 
 ## Unresolved items and leftovers
