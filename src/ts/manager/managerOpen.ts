@@ -8,7 +8,7 @@ import { pageStorageModeStore } from '../storage/pageStorageMode'
  */
 export const managerOpen = writable(false)
 
-export type ManagerTab = 'presets'
+export type ManagerTab = 'presets' | 'assistants'
 
 /** What an entry asks the manager to show on mount. Every field is optional; an absent one asks for nothing. */
 export interface ManagerRequest {
@@ -19,6 +19,8 @@ export interface ManagerRequest {
     newPreset?: boolean
     /** Selects this preset when it exists. */
     focusPresetId?: string
+    /** Selects this assistant's detail when it is readable; asks for the assistants tab. */
+    focusAssistantId?: string
 }
 
 let pending: ManagerRequest | null = null

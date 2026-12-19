@@ -11,7 +11,7 @@ import type { Database } from 'src/ts/storage/database.svelte'
 
 vi.mock(import('src/ts/stores.svelte'), () => {
     const state = $state({ db: {} as unknown as Database })
-    return { DBState: state, settingsOpen: writable(false), alertStore: writable({ type: 'none', msg: '' }) } as unknown as typeof import('src/ts/stores.svelte')
+    return { DBState: state, selIdState: { selId: -1 }, settingsOpen: writable(false), alertStore: writable({ type: 'none', msg: '' }) } as unknown as typeof import('src/ts/stores.svelte')
 })
 vi.mock('src/ts/storage/tauriByteTransport', async (importOriginal) => ({
     ...(await importOriginal<typeof import('src/ts/storage/tauriByteTransport')>()),

@@ -130,7 +130,8 @@ vi.mock(import('src/ts/storage/characterSaveMarks'), () => ({
     markCharacterForSave: vi.fn(),
 }) as unknown as typeof import('src/ts/storage/characterSaveMarks'))
 
-vi.mock(import('src/ts/storage/tauriByteTransport'), () => ({
+vi.mock(import('src/ts/storage/tauriByteTransport'), async (importOriginal) => ({
+    ...(await importOriginal<typeof import('src/ts/storage/tauriByteTransport')>()),
     isAndroidTransport: () => true,
 }) as unknown as typeof import('src/ts/storage/tauriByteTransport'))
 
@@ -412,5 +413,77 @@ describe('T9: a failing resume leaves the boot legacy', () => {
         resume.apply.mockRejectedValue(new Error('apply'))
 
         await expect(startLaunchNavigation()).resolves.toBeUndefined()
+    })
+})
+
+describe('MGR-R11: the real plan over the real assistant store', () => {
+    /** The real plan and the real production deps, with only the app-shell reads (idle Home, visible Hybrid) replaced. */
+    function useRealPlan(): void {
+        vi.doMock('src/lib/Utility/startupResume', async () => {
+            const actual = await vi.importActual<typeof import('src/lib/Utility/startupResume')>('src/lib/Utility/startupResume')
+            return {
+                planStartupResume: actual.planStartupResume,
+                applyStartupResume: resume.apply,
+                productionStartupResumeDeps: () => ({
+                    ...actual.productionStartupResumeDeps(),
+                    home: {
+                        didFirstSetup: () => true,
+                        botSettingAtStart: () => false,
+                        botMakerMode: { subscribe: (run: (value: boolean) => void) => { run(false); return () => {} } },
+                        selectedCharID: { subscribe: (run: (value: number) => void) => { run(-1); return () => {} } },
+                        settingsOpen: { subscribe: (run: (value: boolean) => void) => { run(false); return () => {} } },
+                        studioOpen: { subscribe: (run: (value: boolean) => void) => { run(false); return () => {} } },
+                        customGuiMenu: { subscribe: (run: (value: boolean) => void) => { run(false); return () => {} } },
+                        playground: { subscribe: (run: (value: number) => void) => { run(0); return () => {} } },
+                        utilityOpen: { subscribe: (run: (value: boolean) => void) => { run(false); return () => {} } },
+                        realmStore: { subscribe: (run: (value: boolean) => void) => { run(false); return () => {} } },
+                        charGrid: { subscribe: (run: (value: boolean) => void) => { run(false); return () => {} } },
+                        library: { isOpen: () => false, watch: () => ({ subscribe: (run: (value: boolean) => void) => { run(false); return () => {} } }) },
+                        restoreInProgress: () => false,
+                        busyKinds: () => [],
+                        alertType: () => 'none',
+                        taskShown: () => false,
+                        bootNoticeShowing: () => false,
+                        realmLinkInUrl: () => false,
+                    },
+                    hybridVisible: () => true,
+                    readOnlyPage: () => false,
+                    engineIdle: () => true,
+                }),
+            }
+        })
+    }
+
+    async function seedDefaultAssistant(persona: string | undefined): Promise<void> {
+        const { createAssistant, setDefaultAssistant } = await import('src/ts/process/utility/assistants/assistantStore')
+        const db = DBState.db as unknown as { taskPresets: Array<Record<string, unknown>> }
+        db.taskPresets = [{ id: 'p1', name: 'Fixer', instructions: 'Fix it.', model: 'gpt4o', ...(persona === undefined ? {} : { persona }) }]
+        const made = createAssistant({ presetId: 'p1' })
+        expect(made.ok).toBe(true)
+        expect(setDefaultAssistant((made as { id: string }).id).ok).toBe(true)
+    }
+
+    test('T3.11b: the switch on and a persona-less default: no resume is applied and the last-character restore picks', async () => {
+        writeLastChaId('alpha')
+        prefOn()
+        useRealPlan()
+        await seedDefaultAssistant(undefined)
+
+        await startLaunchNavigation()
+
+        expect(resume.apply).not.toHaveBeenCalled()
+        expect(restorePicks()).toEqual([1])
+    })
+
+    test('T3.11b: with a persona the same state claims the launch, the resume applies and the restore does not pick (compatibility guard)', async () => {
+        writeLastChaId('alpha')
+        prefOn()
+        useRealPlan()
+        await seedDefaultAssistant('Voice.')
+
+        await startLaunchNavigation()
+
+        expect(resume.apply).toHaveBeenCalledTimes(1)
+        expect(restorePicks()).toEqual([])
     })
 })
