@@ -29,7 +29,7 @@ import { applyAdditionalParameters, applyParameters, getAdditionalParameters, ty
 import { buildOllamaOptions } from './providerOptions';
 import { auxSlotModel } from './auxModelSlot';
 import { ConnectionPinError, leaseArgKey, limitedField, readKeyField, resolveRequestKey, sendArgKey, sendKeyLine, slotHasKey, type KeyFieldId } from './secretKey';
-import { slotConnection } from 'src/ts/connections/connections';
+import { requestTargetIdentity } from './requestTarget';
 import { connectionKey } from 'src/ts/connections/keyAccess';
 import { pinnedEntry, type ConnectionPin, type PinRefusalReason } from '../utility/presetConnection';
 import type { ThinkingOverrides } from '../utility/taskPreset';
@@ -769,17 +769,18 @@ async function requestChatDataByFormat(arg:requestDataArgument, model:ModelModeE
             return refused
         }
     }
+    // One identity for the unpinned routes: the routing branches below and the schedule arm hash read the same one.
+    const target = requestTargetIdentity(targ.aiModel, db)
     if(targ.connectionPin === undefined && targ.aiModel === 'reverse_proxy'){
-        targ.modelInfo.internalID = db.customProxyRequestModel
-        targ.modelInfo.format = db.customAPIFormat
-        targ.customURL = slotConnection(db, 'proxyKey')?.url ?? ''
+        targ.modelInfo.internalID = target.internalID
+        targ.modelInfo.format = target.format
+        targ.customURL = target.url ?? ''
         await leaseArgKey(targ, 'proxyKey')
     }
     if(targ.connectionPin === undefined && targ.aiModel.startsWith('xcustom:::')){
         // A model with no resolvable connection sends to a relative path, as an empty url did: it never falls back
         // to a provider default host, which would be a destination the user never chose.
-        const known = db.customModels.some(m => m.id === targ.aiModel)
-        targ.customURL = slotConnection(db, `customModels:${targ.aiModel}`)?.url ?? (known ? '' : undefined)
+        targ.customURL = target.url ?? undefined
         await leaseArgKey(targ, `customModels:${targ.aiModel}`)
     }
 

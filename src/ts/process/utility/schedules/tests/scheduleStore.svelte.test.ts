@@ -74,11 +74,17 @@ describe('createSchedule', () => {
         expect(stored()).toBe(list)
     })
 
-    test('with the shipped table a reminder and a run are refused as inert', () => {
+    test('with the shipped table a reminder is refused as inert, a run of another shape too, and a well-formed run is created', () => {
         for (const action of ['remind', 'run']) {
             expect(createSchedule(item('a', { action }))).toEqual({ ok: false, reason: 'inert' })
         }
         expect(stored()).toBeUndefined()
+        const run = item('r', {
+            action: 'run', target: { kind: 'utility', conversationId: 'c' },
+            trigger: { kind: 'wall', time: { h: 1, m: 2 }, repeat: { kind: 'daily' } }, run: { presetId: 'p' }, text: 't',
+        })
+        expect(createSchedule(run)).toEqual({ ok: true })
+        expect((stored() as JsonObject[]).map((entry) => entry.id)).toEqual(['r'])
     })
 
     test('a cycle is refused as unserializable and never throws', () => {

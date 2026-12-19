@@ -1,0 +1,205 @@
+/**
+ * B-T4p: what the request path sends per route is what it sent before `requestTargetIdentity` fed it, and the same values are
+ * the identity's. Drives the real `requestChatData` with the transports replaced by recorders; mocked transports say nothing
+ * about a native backend. These are compatibility guards: the literal half passes on the base too. The mutants "the request
+ * uses the model-info format for reverse_proxy" and "an unknown custom model gets '' as its url" turn them red.
+ */
+import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { writable } from 'svelte/store'
+import type { Database } from '../../storage/database.svelte'
+import '../../polyfill'
+
+const h = vi.hoisted(() => ({ calls: [] as Array<{ via: string, url: string, headers: Record<string, string>, body: string }> }))
+
+vi.mock('localforage', () => ({ default: { createInstance: () => ({ getItem: vi.fn(async () => null), setItem: vi.fn(async () => {}), removeItem: vi.fn(async () => {}) }) } }))
+vi.mock('@tauri-apps/plugin-fs', () => ({ writeFile: vi.fn(), exists: vi.fn(async () => false), mkdir: vi.fn(), readFile: vi.fn(), BaseDirectory: { AppData: 0 } }))
+vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn(async () => null) }))
+vi.mock('@tauri-apps/api/path', () => ({ basename: vi.fn(async (p: string) => p.split('/').pop()) }))
+vi.mock('@tauri-apps/api/webviewWindow', () => ({ getCurrentWebviewWindow: vi.fn(() => ({ listen: vi.fn(), setTitle: vi.fn() })) }))
+vi.mock('src/lib/UI/PopupList.svelte', () => ({ default: class {} }))
+vi.mock('dompurify', () => ({ default: { addHook: vi.fn(), sanitize: (html: string) => html } }))
+vi.mock('../../platform', () => ({ isTauri: false, isNodeServer: false }))
+vi.mock('../../storage/characterSaveMarks', () => ({ markCharacterForSave: vi.fn() }))
+vi.mock('../../stores.svelte', () => ({
+    DBState: { db: {} },
+    CharEmotion: writable({}), selectedCharID: writable(-1), selIdState: { selId: 0 },
+    CurrentTriggerIdStore: writable(null), ReloadChatPointer: writable({}), ReloadGUIPointer: writable(0),
+    HideIconStore: writable(false), moduleBackgroundEmbedding: writable(''), bodyIntercepterStore: writable(null),
+}))
+vi.mock('../../alert', () => ({
+    alertError: vi.fn(), alertToast: vi.fn(), alertInput: vi.fn(async () => ''), alertNormal: vi.fn(), alertSelect: vi.fn(async () => ''),
+    alertConfirm: vi.fn(async () => true), alertClear: vi.fn(), alertModuleSelect: vi.fn(async () => -1), alertStore: writable({ type: '', msg: '' }), alertWait: vi.fn(),
+}))
+
+function record(via: string, url: string, headers: unknown, body: unknown) {
+    const normalized: Record<string, string> = {}
+    if (headers instanceof Headers) {
+        headers.forEach((value, key) => { normalized[key.toLowerCase()] = value })
+    } else if (headers && typeof headers === 'object' && !Array.isArray(headers)) {
+        for (const [key, value] of Object.entries(headers)) { normalized[key.toLowerCase()] = String(value) }
+    }
+    let text = ''
+    if (typeof body === 'string') { text = body }
+    else if (body instanceof Uint8Array || body instanceof ArrayBuffer) { text = new TextDecoder().decode(body) }
+    else if (body !== undefined && body !== null) { text = JSON.stringify(body) }
+    h.calls.push({ via, url: String(url), headers: normalized, body: text })
+}
+
+vi.mock('../../globalApi.svelte', () => ({
+    fetchNative: vi.fn(async (url: string, init?: { headers?: unknown, body?: unknown }) => {
+        record('fetchNative', url, init?.headers, init?.body)
+        return new Response(JSON.stringify({ message: { content: 'ok' } }), { status: 500 })
+    }),
+    globalFetch: vi.fn(async (url: string, opts?: { headers?: unknown, body?: unknown }) => {
+        record('globalFetch', url, opts?.headers, opts?.body)
+        return { ok: false, data: {} }
+    }),
+    addFetchLog: vi.fn(), textifyReadableStream: vi.fn(async () => ''),
+    readImage: vi.fn(), aiWatermarkingLawApplies: vi.fn(() => false), getFileSrc: vi.fn(async () => ''),
+    forageStorage: { keys: vi.fn(async () => []), getItem: vi.fn(async () => null), setItem: vi.fn(async () => {}) },
+    AppendableBuffer: class {}, LocalWriter: class {}, VirtualWriter: class {}, downloadFile: vi.fn(), saveAsset: vi.fn(async () => ''),
+}))
+vi.mock('../../tokenizer', () => ({
+    ChatTokenizer: class { constructor(_a: number, _b: string) {} async tokenizeChat() { return 1 } },
+    tokenize: vi.fn(async (s: string) => (s?.length ?? 0)), tokenizeNum: vi.fn(async () => [] as number[]),
+}))
+vi.mock('../../characters', () => ({ createBlankChar: vi.fn(() => ({ name: '', chaId: '' })), getCharImage: vi.fn() }))
+vi.mock('../command', () => ({ processMultiCommand: vi.fn(async () => {}) }))
+vi.mock('../files/inlays', () => ({
+    getInlayAsset: vi.fn(), getInlayAssetBlob: vi.fn(async () => undefined), writeInlayImage: vi.fn(async () => 'x'), supportsInlayImage: vi.fn(() => false),
+    saveInlayedSignature: vi.fn(), setInlayAsset: vi.fn(),
+}))
+vi.mock('../../media', () => ({ compressImage: vi.fn(async (v: unknown) => v) }))
+vi.mock('../tts', () => ({ sayTTS: vi.fn() }))
+vi.mock('../../plugins/plugins.svelte', () => ({
+    pluginV2: {
+        editdisplay: new Set(), editoutput: new Set(), editprocess: new Set(), editinput: new Set(), chatOutput: new Set(),
+        replacerbeforeRequest: new Set(), replacerafterRequest: new Set(), providers: new Map(),
+    },
+    pluginProcess: vi.fn(),
+}))
+vi.mock('../mcp/mcp', () => ({ getTools: vi.fn(async () => []), callTool: vi.fn(), decodeToolCall: vi.fn(), encodeToolCall: vi.fn() }))
+vi.mock('../../util', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../util')>()), sleep: async () => {} }))
+vi.mock('../../storage/database.svelte', async () => {
+    const stores = await import('../../stores.svelte')
+    const state = stores.DBState as unknown as { db: object }
+    return {
+        appVer: '0.0.0', presetTemplate: {}, changeToPreset: vi.fn(), setCurrentChat: vi.fn(), setDatabase: vi.fn(),
+        getDatabase: vi.fn(() => state.db), getCurrentCharacter: vi.fn(() => undefined), getCurrentChat: vi.fn(() => undefined),
+    }
+})
+
+import { requestTargetIdentity, type RequestTargetDb } from './requestTarget'
+
+type Result = { type: string, result: unknown }
+let requestChatData: (arg: Record<string, unknown>, model: string, abortSignal?: AbortSignal | null) => Promise<Result>
+let DBState: { db: Database }
+
+beforeAll(async () => {
+    requestChatData = (await import('./request')).requestChatData as never
+    DBState = (await import('../../stores.svelte')).DBState as unknown as { db: Database }
+})
+
+function installDb(extra: Record<string, unknown>): void {
+    DBState.db = {
+        characters: [], enabledModules: [], modules: [], templateDefaultVariables: '', fallbackModels: {}, requestRetrys: 0, banCharacterset: [],
+        aiModel: 'gpt4o', subModel: 'gpt4o', maxResponse: 100, temperature: 80, maxContext: 4000, username: 'GlobalUser', personas: [], selectedPersona: 0,
+        seperateModelsForAxModels: false, seperateModels: {}, globalChatVariables: {}, additionalParams: [],
+        cipherChat: false, newOAIHandle: false, useStreaming: false, openAIKey: 'k', openrouterKey: 'k', nanogptKey: 'k',
+        instructChatTemplate: 'chatml', localStopStrings: ['{{char}}:', '{{user}}:'], OaiCompAPIKeys: {}, modelTools: [],
+        openrouterRequestModel: 'x/y', nanogptRequestModel: 'n/m', customProxyRequestModel: 'proxy-m', customAPIFormat: 0,
+        ollamaCloudModel: 'cloud-m', ollamaModel: 'local-m', ollamaURL: 'http://ollama.test', ollamaThinkingMode: 'default',
+        connections: [
+            { id: 'c-proxy', name: 'Proxy', provider: 'reverse_proxy', key: 'pk', url: 'http://proxy.test/v1/chat/completions' },
+            { id: 'c-custom', name: 'Custom', provider: 'custom', key: 'ck', url: 'http://custom.test/v1/chat/completions' },
+        ],
+        proxyConnectionId: 'c-proxy',
+        customModels: [
+            { id: 'xcustom:::c1', name: 'c1', internalId: 'c-model', format: 0, connectionId: 'c-custom', flags: [], tokenizer: 0, params: '' },
+            { id: 'xcustom:::bare', name: 'bare', internalId: 'b-model', format: 0, flags: [], tokenizer: 0, params: '' },
+        ],
+        ...extra,
+    } as unknown as Database
+}
+
+const messages = () => [{ role: 'system', content: 'ORIG' }, { role: 'user', content: 'hi' }]
+
+async function ask(aiModel: string) {
+    h.calls.length = 0
+    DBState.db.aiModel = aiModel
+    const result = await requestChatData({ formated: messages(), bias: {}, useStreaming: false, noMultiGen: true, tools: [] }, 'model', null)
+        .catch(() => ({ type: 'threw', result: '' }) as Result)
+    return { result, calls: [...h.calls] }
+}
+
+const sentModel = (call: { body: string }): unknown => {
+    try {
+        return (JSON.parse(call.body) as { model?: unknown }).model
+    } catch {
+        return undefined
+    }
+}
+
+beforeEach(() => {
+    h.calls.length = 0
+    installDb({})
+})
+
+describe('requests per route match literals and the identity', () => {
+    test('reverse_proxy: the proxy connection url and request model go out, and they are the identity', async () => {
+        const { calls } = await ask('reverse_proxy')
+        const identity = requestTargetIdentity('reverse_proxy', DBState.db as unknown as RequestTargetDb)
+        expect(calls.length).toBeGreaterThan(0)
+        expect(calls[0].url).toBe('http://proxy.test/v1/chat/completions')
+        expect(sentModel(calls[0])).toBe('proxy-m')
+        expect(identity).toMatchObject({ internalID: 'proxy-m', url: 'http://proxy.test/v1/chat/completions', usageKey: 'reverse_proxy>proxy-m' })
+    })
+
+    test('reverse_proxy in the Anthropic format goes out as that format, not as the model list format', async () => {
+        installDb({ customAPIFormat: 2 })
+        const { calls } = await ask('reverse_proxy')
+        expect(calls.length).toBeGreaterThan(0)
+        expect(calls[0].headers['x-api-key']).toBe('pk')
+        expect(requestTargetIdentity('reverse_proxy', DBState.db as unknown as RequestTargetDb).format).toBe(2)
+    })
+
+    test('a known custom model goes to its connection url with its own request id', async () => {
+        const { calls } = await ask('xcustom:::c1')
+        expect(calls.length).toBeGreaterThan(0)
+        expect(calls[0].url).toBe('http://custom.test/v1/chat/completions')
+        expect(sentModel(calls[0])).toBe('c-model')
+        expect(requestTargetIdentity('xcustom:::c1', DBState.db as unknown as RequestTargetDb))
+            .toMatchObject({ internalID: 'c-model', url: 'http://custom.test/v1/chat/completions' })
+    })
+
+    test('a known custom model without a connection sends to the relative path, never a provider default host', async () => {
+        const { calls } = await ask('xcustom:::bare')
+        expect(requestTargetIdentity('xcustom:::bare', DBState.db as unknown as RequestTargetDb).url).toBe('')
+        for (const call of calls) {
+            expect(call.url).not.toMatch(/^https?:\/\//)
+        }
+    })
+
+    test('an unknown custom model keeps its url undefined and the request goes where it went before', async () => {
+        const { calls } = await ask('xcustom:::ghost')
+        expect(requestTargetIdentity('xcustom:::ghost', DBState.db as unknown as RequestTargetDb).url).toBeUndefined()
+        expect(calls.length).toBeGreaterThan(0)
+        expect(calls[0].url).toBe('https://api.openai.com/v1/chat/completions')
+    })
+
+    test.each<[string, string, string]>([
+        ['openrouter', 'x/y', 'openrouter>x/y'],
+        ['nanogpt', 'n/m', 'nanogpt>n/m'],
+    ])('%s goes out with its routed request model, and the usage key names it', async (aiModel, requestModel, usageKey) => {
+        const { calls } = await ask(aiModel)
+        expect(calls.length).toBeGreaterThan(0)
+        expect(sentModel(calls[0])).toBe(requestModel)
+        expect(requestTargetIdentity(aiModel, DBState.db as unknown as RequestTargetDb).usageKey).toBe(usageKey)
+    })
+
+    test('a plain model keeps the model list id', async () => {
+        const { calls } = await ask('gpt4o')
+        expect(calls.length).toBeGreaterThan(0)
+        expect(sentModel(calls[0])).toBe(requestTargetIdentity('gpt4o', DBState.db as unknown as RequestTargetDb).internalID)
+    })
+})

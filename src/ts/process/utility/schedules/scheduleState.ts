@@ -5,15 +5,16 @@ import type { ToolGrantsClear } from '../../mcp/toolGrants'
  * The device-local schedule state file (`consent/schedule-state.json`), never in the database, a `.bin` or a `.rtb`.
  *
  * File v1: `{v:1, arms:{id:{hv:1, hash, at}}}` plus members later features add (a ledger, a day, caps, reminder data). This
- * module reads and writes only `arms` and keeps every other member as an opaque value. An arm is the person's confirmation of
- * one definition, identified by the hash of that definition (`scheduleArmHash.ts`).
+ * module reads and writes only `arms` and keeps every other member as an opaque value, apart from the members a caller's step
+ * (`updateScheduleState`) changes: the scheduled-run claim port sets only the ledger entry and the day counters it owns. An arm
+ * is the person's confirmation of one definition, identified by the hash of that definition (`scheduleArmHash.ts`).
  *
  * A file this build cannot read (the read threw, bytes that are not UTF-8 JSON, another shape, a newer `v`) is kept byte for
  * byte and honours no arm; only the restore clear replaces it. Every step reads fresh bytes: nothing is memoized, so another
  * page's change is never overwritten from a stale copy. Every write is a step of one chain, and a seal set by the restore clear
  * refuses arm writes until it is released.
  *
- * The file is created only by `writeScheduleArm`. The restore clear never creates it: a clear that finds no file reads only and
+ * The file is created by `writeScheduleArm`, or by the first ledger entry `recordOutcome` writes. The restore clear never creates it: a clear that finds no file reads only and
  * writes nothing.
  */
 export const SCHEDULE_STATE_KEY = 'consent/schedule-state.json'
@@ -173,6 +174,53 @@ export async function writeScheduleArm(id: string, arm: ScheduleArm | null): Pro
         await putState(store, next)
         return { ok: true }
     }, { ok: false, reason: 'failed' })
+}
+
+export interface ScheduleStateRefusals<T> { sealed: T, unsupported: T, unreadable: T, failed: T }
+export interface ScheduleStateDecision<T> { next: Record<string, unknown> | null, result: T }
+
+/**
+ * One locked step over the state file for a feature that keeps its own members in it. The step answers `refusals.sealed` while
+ * a restore holds the seal, `refusals.unsupported` unless the store is the Tauri one (MC-13206) and `refusals.unreadable` for a
+ * file this build cannot read, which is kept as stored. Otherwise `decide` runs synchronously right after the fresh read, with a
+ * shallow copy of the file and whether the seal stands at that moment. Its `next` is written only when it is not null and no
+ * seal stands; its `result` goes through `after` synchronously after the write, inside the step, with whether a seal stands then.
+ * `onEnd` runs at the end of every step, whatever the answer. A throw anywhere is `refusals.failed`. Never rejects.
+ */
+export async function updateScheduleState<T>(
+    decide: (view: Record<string, unknown>, sealedNow: boolean) => ScheduleStateDecision<T>,
+    refusals: ScheduleStateRefusals<T>,
+    after?: (result: T, sealedAfterWrite: boolean) => T,
+    onEnd?: () => void,
+): Promise<T> {
+    return await inChain(async (): Promise<T> => {
+        try {
+            if (sealed) {
+                return refusals.sealed
+            }
+            const module = await appStoreModule()
+            if (await module.getAppStoreKind() !== 'tauri') {
+                return refusals.unsupported
+            }
+            const store = await module.getAppStore()
+            const decoded = decode((await store.read(SCHEDULE_STATE_KEY)).bytes)
+            if (decoded.kind === 'unreadable') {
+                return refusals.unreadable
+            }
+            const view = decoded.kind === 'loaded' ? copyOwn(decoded.raw) : copyOwn({ v: FORMAT_VERSION })
+            const step = decide(view, sealed)
+            if (step.next !== null && !sealed) {
+                await putState(store, step.next)
+            }
+            return after === undefined ? step.result : after(step.result, sealed)
+        } finally {
+            try {
+                onEnd?.()
+            } catch (error) {
+                console.error('Schedules: A schedule state step end hook failed:', error)
+            }
+        }
+    }, refusals.failed)
 }
 
 /**
