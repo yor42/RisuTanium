@@ -447,12 +447,15 @@ describe('launch options (startup resume)', () => {
         expect(get(utilityOpen)).toBe(false)
     })
 
-    test('an assistant target on a Utility start is refused', async () => {
+    test('an assistant target on a Utility start binds the assistant, selects its preset and opens the screen', async () => {
         const id = (createAssistant({ presetId: 'p2' }) as { id: string }).id
 
-        expect(await startHomeConversation('utility', { assistantId: id })).toBe(false)
+        expect(await startHomeConversation('utility', { assistantId: id })).toBe(true)
 
-        expect(get(utilityOpen)).toBe(false)
+        expect(utilityConversation.mode).toBe('utility')
+        expect(utilityConversation.assistantId).toBe(id)
+        expect(utilitySelection.presetId).toBe('p2')
+        expect(get(utilityOpen)).toBe(true)
     })
 
     test('A1: a refused bind (the mode setter or the assistant binder returns false) opens no screen', async () => {

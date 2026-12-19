@@ -113,8 +113,18 @@ describe('recentHybridRows', () => {
         expect(recentHybridRows([conversation('n', 1, { assistantId: 'a-gone', req: ['future-feature'] })], none, none)[0].note).toBe('newer')
     })
 
-    test('a Utility row is never marked by the assistant set', () => {
-        expect(recentModeRows([conversation('u', 1, { mode: 'utility', assistantId: 'a-gone' })], none, 'utility', none)[0].note).toBeNull()
+    test('a Utility row bound to an assistant is marked by the assistant set like a Hybrid one', () => {
+        const rows = recentModeRows([
+            conversation('orphan', 4, { mode: 'utility', assistantId: 'a-gone' }),
+            conversation('junk', 3, { mode: 'utility', assistantId: 7 }),
+            conversation('live', 2, { mode: 'utility', assistantId: 'a1' }),
+            conversation('unbound', 1, { mode: 'utility' }),
+        ], none, 'utility', new Set(['a1']))
+        expect(rows.map((row) => [row.id, row.note])).toEqual([['orphan', 'assistant'], ['junk', 'assistant'], ['live', null], ['unbound', null]])
+    })
+
+    test('a Utility row is not marked without the assistant set', () => {
+        expect(recentModeRows([conversation('u', 1, { mode: 'utility', assistantId: 'a-gone' })], none, 'utility')[0].note).toBeNull()
     })
 
     test('the row carries the id and the updated time', () => {

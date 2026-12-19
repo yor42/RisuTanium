@@ -27,7 +27,7 @@ import { resetBackHandlersForTests } from 'src/ts/backHandlers'
 
 const h = vi.hoisted(() => ({
     desktop: true,
-    start: vi.fn(async (_target: { workspaceId?: string, presetId?: string }) => true),
+    start: vi.fn(async (_target: { workspaceId?: string, presetId?: string, assistantId?: string }) => true),
     open: vi.fn(async (_id: string) => true),
     history: vi.fn(),
     editor: vi.fn(async () => true),
@@ -397,6 +397,48 @@ describe('the Utility Home parts', () => {
         click(presetChips[1])
         expect(h.start).toHaveBeenLastCalledWith({ presetId: 'p2' })
         expect(byTestId(root, 'utility-home-create-preset')).toBeNull()
+    })
+
+    test('M4 R: assistant chips start the assistant in Utility whatever its persona; a row of a gone assistant carries its note', async () => {
+        makeUtilityAvailable()
+        setDb({
+            lastHomeMode: 'utility',
+            utilityAssistants: [{ v: 1, id: 'a1', presetId: 'p1', name: 'Ann' }, { v: 1, id: 'a2', presetId: 'p2' }],
+            utilityConversations: [conversation('orphan', 20, { mode: 'utility', assistantId: 'a-deleted' }), conversation('live', 10, { mode: 'utility', assistantId: 'a1' })],
+            utilityWorkspaces: [],
+            taskPresets: [presetRecord('p1', 'voice'), presetRecord('p2')],
+        })
+        const root = mountShell()
+        settle()
+
+        const chips = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-testid="home-assistant-chip"]'))
+        expect(chips.map((el) => el.getAttribute('data-part'))).toEqual(['home-quick-start', 'home-quick-start'])
+        expect(chips.map((el) => el.disabled)).toEqual([false, false])
+        expect(chips.map(text)).toEqual(['Ann', 'preset p2'])
+        click(chips[1])
+        expect(h.start).toHaveBeenLastCalledWith({ assistantId: 'a2' })
+        const rows = partsOf(root, 'home-thread-row')
+        expect(text(rows[0])).toContain(language.utility.history.assistantGone)
+        expect(text(rows[1])).not.toContain(language.utility.history.assistantGone)
+    })
+
+    test('M4 R: an assistant chip whose preset is gone is disabled with the choose-preset reason', () => {
+        makeUtilityAvailable()
+        setDb({
+            lastHomeMode: 'utility',
+            utilityAssistants: [{ v: 1, id: 'a1', presetId: 'gone', name: 'Ann' }],
+            utilityConversations: [],
+            utilityWorkspaces: [],
+            taskPresets: [presetRecord('p1', 'voice')],
+        })
+        const root = mountShell()
+        settle()
+
+        const chips = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-testid="home-assistant-chip"]'))
+        expect(chips.map((el) => el.disabled)).toEqual([true])
+        expect(text(chips[0])).toBe(`Ann ${language.utility.manager.startAssistantChoosePreset}`)
+        click(chips[0])
+        expect(h.start).not.toHaveBeenCalled()
     })
 
     test('U6 RR: with no chips the empty note shows and Create a task preset opens the editor', () => {

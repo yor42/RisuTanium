@@ -127,7 +127,7 @@ export function openUtilityScreen(): void {
     openScreen(null)
 }
 
-/** What a Home start names: a workspace, a preset, or (Hybrid only) an assistant, whose own preset is then selected. */
+/** What a Home start names: a workspace, a preset, or an assistant (Hybrid or Utility), whose own preset is then selected. */
 export interface HomeStartTarget {
     workspaceId?: string
     presetId?: string
@@ -147,7 +147,7 @@ export interface HomeEntryOptions {
 /**
  * Starts a fresh conversation in `mode` from Home and opens the screen. `workspaceId` binds that workspace (applying its
  * remembered preset the way the picker does); `presetId` selects that preset with no workspace (in Hybrid, a persona
- * preset); `assistantId` binds the Hybrid assistant and selects its preset. A target that no longer exists, a send being prepared or a declined ask changes nothing and resolves false.
+ * preset); `assistantId` binds the assistant, in either mode, and selects its preset. A target that no longer exists, a send being prepared or a declined ask changes nothing and resolves false.
  * The ask is the engine's: only a live run or an unsaved non-empty conversation is asked about.
  */
 export async function startHomeConversation(mode: 'hybrid' | 'utility', target: HomeStartTarget = {}, options: HomeEntryOptions = {}): Promise<boolean> {
@@ -199,7 +199,7 @@ export function startHybridConversation(target: HomeStartTarget = {}, options: H
 }
 
 /** Starts a fresh Utility conversation from Home (see `startHomeConversation`). */
-export function startUtilityConversation(target: { workspaceId?: string, presetId?: string } = {}): Promise<boolean> {
+export function startUtilityConversation(target: { workspaceId?: string, presetId?: string, assistantId?: string } = {}): Promise<boolean> {
     return startHomeConversation('utility', target)
 }
 

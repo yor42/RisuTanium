@@ -3,7 +3,8 @@
     import { language } from 'src/lang'
     import { openManager } from 'src/ts/manager/managerOpen'
     import { DBState } from 'src/ts/stores.svelte'
-    import { liveAssistants } from 'src/ts/process/utility/assistants/assistantModel'
+    import { assistantLabel, liveAssistants } from 'src/ts/process/utility/assistants/assistantModel'
+    import { canStartHybrid } from 'src/ts/process/utility/assistants/hybridPersona'
     import MainMenu from '../MainMenu.svelte'
     import { formatWhen } from '../../Utility/formatWhen'
     import { openHybridConversation, openPersonaPresetEditor, openUtilityHistory, startHybridConversation } from '../../Utility/hybridEntry'
@@ -11,7 +12,7 @@
     import HomeGreeting from './HomeGreeting.svelte'
     import HomeRunCard from './HomeRunCard.svelte'
     import { openHomePlayground } from './homeDrawerItems'
-    import { hasReadableConversation, personaChips, recentHybridRows, workspaceChips } from './homeHybrid'
+    import { HYBRID_CHIP_LIMIT, hasReadableConversation, personaChips, recentHybridRows, workspaceChips } from './homeHybrid'
     import type { HomeBand } from './homeLayout'
 
     interface Props {
@@ -34,6 +35,7 @@
     const showAll = $derived(hasReadableConversation(saved))
     const workspaceList = $derived(workspaceChips(workspaces))
     const personaList = $derived(personaChips(presets))
+    const assistantList = $derived(liveAssistants().slice(0, HYBRID_CHIP_LIMIT))
 
     // One action runs at a time: a tap while another is still asking or preparing is dropped, as the pill's pending flag does.
     let busy = false
@@ -133,7 +135,31 @@
                 </div>
             </div>
         {/if}
-        {#if workspaceList.length === 0 && personaList.length === 0}
+        {#if assistantList.length > 0}
+            <div class="mb-[var(--home-space-8)]">
+                <p class={groupLabelClass}>{language.homeAssistantsHeading}</p>
+                <div role="group" aria-label={language.homeAssistantsHeading} data-part="home-quick-list" class="flex flex-wrap gap-[var(--home-space-4)]">
+                    {#each assistantList as assistant (assistant.id)}
+                        {@const presetGone = !presets.some((preset) => preset.id === assistant.presetId)}
+                        {@const startable = !presetGone && assistant.id !== null && canStartHybrid(assistant.id)}
+                        <button
+                            type="button"
+                            data-part="home-quick-start"
+                            data-testid="home-assistant-chip"
+                            class={chipClass}
+                            disabled={!startable}
+                            onclick={() => { const id = assistant.id; if (id !== null) void run(() => startHybridConversation({ assistantId: id })) }}
+                        >
+                            {assistantLabel(assistant)}
+                            {#if !startable}
+                                <span class="block text-[length:var(--home-text-sm)] text-[color:var(--home-ink-2)]">{presetGone ? language.utility.manager.startAssistantChoosePreset : language.utility.manager.startHybridNeedsPersona}</span>
+                            {/if}
+                        </button>
+                    {/each}
+                </div>
+            </div>
+        {/if}
+        {#if workspaceList.length === 0 && personaList.length === 0 && assistantList.length === 0}
             <p class="mb-[var(--home-space-6)] text-[color:var(--home-ink-2)]">{language.homeHybridStartEmpty}</p>
             <button type="button" data-testid="hybrid-home-create-preset" class={buttonClass} onclick={() => run(openPersonaPresetEditor)}>
                 {language.utility.createPersonaPreset}
