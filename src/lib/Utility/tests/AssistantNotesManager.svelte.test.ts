@@ -400,6 +400,24 @@ describe('delete all', () => {
         expect(rowTexts(root)).toHaveLength(2)
     })
 
+    test('Cancel on Delete all keeps an open Edit editor and its draft', async () => {
+        mountHost()
+        seedRaw([rawNote('n-1', A, 'one'), rawNote('n-2', A, 'two')])
+        const { root, nav } = mountManager()
+        click(byId(root, 'manager-memory-note-edit'))
+        const editing = nav.editing
+        expect(editing).not.toBeNull()
+        type(root, 'half-written')
+
+        click(byId(root, 'manager-memory-delete-all'))
+        sheetButton(language.cancel)?.click()
+        await settle()
+
+        expect(nav.editing).toBe(editing)
+        expect(root.querySelector('textarea')?.value).toBe('half-written')
+        expect(container()?.notes).toHaveLength(2)
+    })
+
     test('M16/M17: the danger sheet names the count and the kept line only with unreadable notes; confirming leaves them, the suppressions and the other assistant\'s notes', async () => {
         mountHost()
         seedRaw([
@@ -423,6 +441,22 @@ describe('delete all', () => {
         expect(container()?.suppressed).toHaveLength(1)
         expect(byId(root, 'manager-memory-notes-empty')).not.toBeNull()
         expect(byId(root, 'manager-memory-notes-unreadable')?.textContent).toBe(text.notesUnreadable(1))
+        await vi.waitFor(() => expect(document.activeElement).toBe(byId(root, 'manager-memory-notes-heading')))
+    })
+
+    test('a confirmed Delete all with an Edit editor open closes it without the note-gone text', async () => {
+        mountHost()
+        seedRaw([rawNote('n-1', A, 'one'), rawNote('n-2', A, 'two')])
+        const { root, nav } = mountManager()
+        click(byId(root, 'manager-memory-note-edit'))
+        type(root, 'half-written')
+
+        click(byId(root, 'manager-memory-delete-all'))
+        await confirmDanger(text.clearAll)
+
+        expect(container()?.notes ?? []).toHaveLength(0)
+        expect(nav.editing).toBeNull()
+        expect(byId(root, 'manager-memory-notes-notice')?.textContent ?? '').toBe('')
         await vi.waitFor(() => expect(document.activeElement).toBe(byId(root, 'manager-memory-notes-heading')))
     })
 
@@ -527,13 +561,13 @@ describe('states', () => {
 
     test('a source chat title is bidi-escaped in the meta line', () => {
         const record = newConversationRecord({ workspaceId: null, preset: null, firstText: 'x', at: 5000 })
-        record.title = '‮evil'
+        record.title = `${String.fromCharCode(0x202e)}evil`
         expect(createConversation({ id: 'chat-1', record, turns: [] }).ok).toBe(true)
         seedRaw([rawNote('n-1', A, 'a note', { source: { conversationId: 'chat-1', turnId: 't-1', rawHash: 'h-1' } })])
         const { root } = mountManager()
 
         const meta = byId(root, 'manager-memory-note-meta')?.textContent ?? ''
         expect(meta).toContain(text.sourceChat('\\u202eevil'))
-        expect(meta).not.toContain('‮')
+        expect(meta).not.toContain(String.fromCharCode(0x202e))
     })
 })

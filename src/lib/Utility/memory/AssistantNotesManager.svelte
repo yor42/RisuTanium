@@ -167,7 +167,7 @@
         try {
             const written = add ? createNote(assistantId, value) : editNote(assistantId, key, value)
             if (written.ok === false) {
-                say(refusalText(add ? 'add-note' : 'edit-note', written.reason,{ assistantId, cap: capHit(readView(assistantId), add ? 'add' : 'edit', value) }))
+                say(refusalText(add ? 'add-note' : 'edit-note', written.reason, { assistantId, cap: capHit(readView(assistantId), add ? 'add' : 'edit', value) }))
                 return false
             }
         }
@@ -227,6 +227,13 @@
             say(memoryNoticeText(result))
             return
         }
+        // A confirmed delete-all removed the note an Edit editor was open on. Closing it here, with its
+        // draft, keeps the stale-editor refusal from contradicting the action the user just confirmed.
+        if (nav.editing !== null && nav.editing !== 'new') {
+            nav.drafts.delete(nav.editing)
+            nav.editing = null
+        }
+        say('')
         await tick()
         heading?.focus()
     }

@@ -163,13 +163,13 @@ describe('Use again', () => {
 describe('chat titles', () => {
     test('a chat title is bidi-escaped before it is shown', () => {
         const record = newConversationRecord({ workspaceId: null, preset: null, firstText: 'x', at: 5000 })
-        record.title = '‮evil'
+        record.title = `${String.fromCharCode(0x202e)}evil`
         expect(createConversation({ id: 'chat-1', record, turns: [] }).ok).toBe(true)
         suppressSource(A, { conversationId: 'chat-1', rawHash: 'h-1' })
         const root = mountExcluded(A)
 
         const label = rows(root)[0].querySelector('span')?.textContent
         expect(label).toBe(text.excludedRow('\\u202eevil'))
-        expect(label).not.toContain('‮')
+        expect(label).not.toContain(String.fromCharCode(0x202e))
     })
 })
