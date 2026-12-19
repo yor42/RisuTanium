@@ -55,11 +55,18 @@ function filterOf(selection: BinAssetSelection): (key: string) => boolean {
 
 const keyOf = (name: string): string => `assets/${name}`
 
+/** Named only by a Hybrid assistant record: a `.bin` has no assistant record, so none of these is selected. */
+const ASSISTANT_LABELS = ['assistantIcon', 'assistantState', 'assistantUnreadable']
+
 describe('G1: every location of the parity fixture is held, and no orphan is', () => {
     const selection = selectOf(parityDatabase())
 
-    test.each(Object.entries(PARITY_ASSETS).filter(([label]) => label !== 'charMetaExtra'))('%s is held', (_label, asset) => {
+    test.each(Object.entries(PARITY_ASSETS).filter(([label]) => label !== 'charMetaExtra' && !ASSISTANT_LABELS.includes(label)))('%s is held', (_label, asset) => {
         expect(filterOf(selection)(keyOf(asset.name)), asset.kind).toBe(true)
+    })
+
+    test.each(ASSISTANT_LABELS)('guard: %s, named only by an assistant record, is not held', (label) => {
+        expect(filterOf(selection)(keyOf(PARITY_ASSETS[label as keyof typeof PARITY_ASSETS].name))).toBe(false)
     })
 
     test('a file no field names is not held', () => {
@@ -188,6 +195,36 @@ describe('N1: how a stored name is compared', () => {
 
         expect(filter('assets/voice.wav')).toBe(true)
         expect(filter('assets/voice.mp3')).toBe(false)
+    })
+})
+
+describe('an assistant image and the .bin selection', () => {
+    const shared = hashedName('3d4e5f60', 'png')
+    const assistantOnly = hashedName('4e5f6071', 'gif')
+    const db = {
+        personas: [{ icon: keyOf(shared) }],
+        utilityAssistants: [{ v: 1, id: 'assistant-one', presetId: 'preset-one', name: 'A', icon: keyOf(shared), states: { working: keyOf(assistantOnly) } }],
+    }
+
+    test('guard: a key a persona also names stays held, a key only the assistant names is not', () => {
+        const holds = filterOf(selectOf(db))
+
+        expect(holds(keyOf(shared))).toBe(true)
+        expect(holds(keyOf(assistantOnly))).toBe(false)
+    })
+
+    test('guard: the encode-time top-up adds neither: the shared key is early, the assistant-only key is in no encoded tree', () => {
+        const early = selectOf(db)
+        const encoded = selectOf({ personas: db.personas })
+        const fullListing = { keys: [keyOf(shared), keyOf(assistantOnly)], sized: [{ key: keyOf(shared), size: 1 }, { key: keyOf(assistantOnly), size: 1 }] }
+
+        expect(lateAssetsOf({ early, fullListing, limitBytes: 100 }, encoded)).toEqual({ lateKeys: [], lateTooLarge: [] })
+    })
+
+    test('guard: a key a character names and an assistant names too stays held', () => {
+        const holds = filterOf(selectOf({ ...db, characters: [{ chaId: 'c', image: keyOf(assistantOnly) }] }))
+
+        expect(holds(keyOf(assistantOnly))).toBe(true)
     })
 })
 

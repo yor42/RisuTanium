@@ -95,7 +95,7 @@ describe('the sweep keeps what the boot-time collector keeps', () => {
         const kept = new Set(expectedKeep(parityDatabase()))
         const keptUnreadable = new Set(expectedKeep(parityCharMetaUnreadable()))
         for (const [label, asset] of Object.entries(PARITY_ASSETS)) {
-            if (label === 'charMetaExtra') {
+            if (label === 'charMetaExtra' || label === 'assistantUnreadable') {
                 expect(kept.has(asset.name), `${label} is named only by the unreadable value`).toBe(false)
                 expect(keptUnreadable.has(asset.name), `${label} (${asset.kind}) is kept by the collector`).toBe(true)
                 continue
@@ -303,7 +303,7 @@ describe('G1: every field the collector reads is read by the list derivation', (
         for (const path of [
             '.characters[].image', '.characters[].emotionImages[][]', '.characters[].vits.files.*', '.modules[].icon',
             '.personas[].embeddedModule.assets[][]', '.characterOrder[].imgFile', '.themePacks',
-            '.utilityLibrary', '.risutaniumCharMeta',
+            '.utilityLibrary', '.risutaniumCharMeta', '.utilityAssistants',
         ]) {
             expect([...reads].some(read => read === path || read.startsWith(path)), path).toBe(true)
         }

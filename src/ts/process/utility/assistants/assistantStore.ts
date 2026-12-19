@@ -1,6 +1,14 @@
 import { v4 as uuidv4 } from 'uuid'
 import { DBState } from '../../../stores.svelte'
-import { findAssistantIn, isAssistantDeleting, MAX_ASSISTANTS, type UtilityAssistantRecord } from './assistantModel'
+import {
+    findAssistantIn,
+    isAssistantDeleting,
+    isAssistantImageKey,
+    isAssistantStateName,
+    MAX_ASSISTANT_STATE_IMAGES,
+    MAX_ASSISTANTS,
+    type UtilityAssistantRecord,
+} from './assistantModel'
 
 /**
  * The writer of the Hybrid assistants: every change to `DBState.db.utilityAssistants` and
@@ -14,6 +22,9 @@ import { findAssistantIn, isAssistantDeleting, MAX_ASSISTANTS, type UtilityAssis
 
 export type AssistantRefusal = 'container' | 'absent' | 'unreadable' | 'preset-gone' | 'limit' | 'deleting'
 export type AssistantWrite = { ok: true, id: string } | { ok: false, reason: AssistantRefusal }
+/** The image setters add three refusals; `AssistantRefusal` itself stays as it is, because other code switches over it exhaustively. */
+export type AssistantImageRefusal = AssistantRefusal | 'bad-key' | 'bad-name' | 'state-limit'
+export type AssistantImageWrite = { ok: true, id: string } | { ok: false, reason: AssistantImageRefusal }
 
 function presetExists(presetId: string): boolean {
     return DBState.db.taskPresets?.some((preset) => preset.id === presetId) === true
@@ -110,8 +121,9 @@ export function setAssistantPreset(id: string, presetId: string): AssistantWrite
 }
 
 /**
- * Copies an assistant under a new id. Only `v`, `presetId`, `name`, `memory` and a string `persona` are copied: an unknown
- * key may carry data scoped to the old identity.
+ * Copies an assistant under a new id. Only `v`, `presetId`, `name`, `memory`, a string `persona`, a non-empty key-form `icon` and
+ * the key-form entries of `states` are copied: an unknown key may carry data scoped to the old identity. The copy shares the
+ * image keys, which name content-addressed assets, so no asset is duplicated.
  */
 export function duplicateAssistant(id: string, name?: string): AssistantWrite {
     const list = liveList()
@@ -135,6 +147,21 @@ export function duplicateAssistant(id: string, name?: string): AssistantWrite {
     }
     if (typeof found.record.persona === 'string') {
         copy.persona = found.record.persona
+    }
+    if (isAssistantImageKey(found.record.icon)) {
+        copy.icon = found.record.icon
+    }
+    const storedStates = found.record.states
+    if (typeof storedStates === 'object' && storedStates !== null && !Array.isArray(storedStates)) {
+        const kept: Record<string, string> = {}
+        for (const [stateName, key] of Object.entries(storedStates)) {
+            if (isAssistantStateName(stateName) && isAssistantImageKey(key)) {
+                kept[stateName] = key
+            }
+        }
+        if (Object.keys(kept).length > 0) {
+            copy.states = kept
+        }
     }
     assign([...list, copy])
     return { ok: true, id: copy.id }
@@ -166,6 +193,127 @@ export function setAssistantPersona(id: string, text: string): AssistantWrite {
     }
     assign(replaceAt(list, found.at, next))
     return { ok: true, id }
+}
+
+/** A key-form placeholder the pre-checks use where the real key is not known yet. */
+const PROBE_KEY = 'assets/probe.png'
+
+type ImagePlan = { refusal: AssistantImageRefusal } | { next: unknown[] | null }
+
+function planIcon(id: string, key: string | null): ImagePlan {
+    const list = liveList()
+    if (list === null) {
+        return { refusal: 'container' }
+    }
+    const found = target(list, id)
+    if ('refusal' in found) {
+        return { refusal: found.refusal }
+    }
+    if (key !== null && !isAssistantImageKey(key)) {
+        return { refusal: 'bad-key' }
+    }
+    const stored = found.record.icon
+    if (stored !== undefined && stored !== '' && !isAssistantImageKey(stored)) {
+        return { refusal: 'unreadable' }
+    }
+    if (key === null && stored === undefined) {
+        return { next: null }
+    }
+    const next: Record<string, unknown> = { ...found.record }
+    if (key === null) {
+        delete next.icon
+    }
+    else {
+        next.icon = key
+    }
+    return { next: replaceAt(list, found.at, next) }
+}
+
+function planStateImage(id: string, name: string, key: string | null): ImagePlan {
+    const list = liveList()
+    if (list === null) {
+        return { refusal: 'container' }
+    }
+    const found = target(list, id)
+    if ('refusal' in found) {
+        return { refusal: found.refusal }
+    }
+    if (key !== null && !isAssistantImageKey(key)) {
+        return { refusal: 'bad-key' }
+    }
+    if (!isAssistantStateName(name)) {
+        return { refusal: 'bad-name' }
+    }
+    const stored = found.record.states
+    if (stored !== undefined && (typeof stored !== 'object' || stored === null || Array.isArray(stored))) {
+        return { refusal: 'unreadable' }
+    }
+    const states: Record<string, unknown> = stored === undefined ? {} : { ...(stored as Record<string, unknown>) }
+    const present = Object.hasOwn(states, name)
+    if (present && !isAssistantImageKey(states[name])) {
+        return { refusal: 'unreadable' }
+    }
+    if (key === null && !present) {
+        return { next: null }
+    }
+    if (key !== null && !present && Object.keys(states).length >= MAX_ASSISTANT_STATE_IMAGES) {
+        return { refusal: 'state-limit' }
+    }
+    if (key === null) {
+        delete states[name]
+    }
+    else {
+        states[name] = key
+    }
+    const next: Record<string, unknown> = { ...found.record }
+    if (Object.keys(states).length === 0) {
+        delete next.states
+    }
+    else {
+        next.states = states
+    }
+    return { next: replaceAt(list, found.at, next) }
+}
+
+function applyImagePlan(id: string, plan: ImagePlan): AssistantImageWrite {
+    if ('refusal' in plan) {
+        return { ok: false, reason: plan.refusal }
+    }
+    if (plan.next !== null) {
+        assign(plan.next)
+    }
+    return { ok: true, id }
+}
+
+/**
+ * Sets or clears (`null`) the assistant's icon key. Only a key-form string is stored. A stored `icon` that is neither absent,
+ * `''` nor a key is kept as stored and the edit is refused as `'unreadable'`. Clearing an absent icon writes nothing. The
+ * identity and every other key stay.
+ */
+export function setAssistantIcon(id: string, key: string | null): AssistantImageWrite {
+    return applyImagePlan(id, planIcon(id, key))
+}
+
+/**
+ * Sets or clears (`null`) the image of one named state. Only a key-form string under a valid name is stored, and a new name
+ * is refused at `MAX_ASSISTANT_STATE_IMAGES` names (replacing or clearing one is always allowed). A stored `states` that is not
+ * a plain object, or a stored entry under `name` that is not a key, is kept as stored and the edit is refused as
+ * `'unreadable'`. An emptied `states` is removed; clearing an absent entry writes nothing. The identity and every other key stay.
+ */
+export function setAssistantStateImage(id: string, name: string, key: string | null): AssistantImageWrite {
+    return applyImagePlan(id, planStateImage(id, name, key))
+}
+
+/** The refusal `setAssistantIcon` would give for some valid key now, or null. Writes nothing. */
+export function precheckAssistantIcon(id: string): AssistantImageRefusal | null {
+    const plan = planIcon(id, PROBE_KEY)
+    return 'refusal' in plan ? plan.refusal : null
+}
+
+/** The refusal `setAssistantStateImage` would give for some valid key now, or null. Writes nothing. */
+export function precheckAssistantStateImage(id: string, name: string): AssistantImageRefusal | null {
+    const plan = planStateImage(id, name, PROBE_KEY)
+    return 'refusal' in plan ? plan.refusal : null
 }
 
 /** Turns the assistant's memory on or off; the flag only, never a note. The identity and every other key stay. */
