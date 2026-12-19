@@ -714,6 +714,17 @@ export function isSaveLoopParked(): boolean {
     return readParked !== null && readParked()
 }
 
+/** Reads whether the running loop is parked on `tree-replaced`; `null` until a loop starts on this page. */
+let readTreeReplaced: (() => boolean) | null = null
+
+/**
+ * Whether this page's save loop is parked because another page replaced the whole tree (an import, a restore or an install).
+ * A read only, `false` while no loop runs and for every other park reason.
+ */
+export function isSaveLoopTreeReplaced(): boolean {
+    return readTreeReplaced !== null && readTreeReplaced()
+}
+
 /**
  * Whether this page's save loop has stopped for good because a body is over what the server accepts; only a reload ends
  * it. A read only, `false` while no loop runs.
@@ -783,6 +794,7 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
     let moduleHold: ModuleHold = NO_MODULE_HOLD
     let park: Park | null = null
     readParked = () => park !== null
+    readTreeReplaced = () => park?.reason === 'tree-replaced'
     readOwnBase = () => {
         try {
             return encoder.pendingKey === null && !encoder.fastForwarded ? encoder.manifestKey : null

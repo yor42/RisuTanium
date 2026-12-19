@@ -325,7 +325,7 @@ import { resetBusyActionsForTest } from 'src/ts/process/memory/busyActions'
 import { decodeRisuSave } from 'src/ts/storage/risuSave'
 //#region helpers
 
-const ASSISTANT_PROMPT = 'Hybrid assistants'
+const ASSISTANT_PROMPT = 'no place for assistants, so this backup'
 const SLASH_MARKER = 'custom slash commands'
 
 interface PageFields {
@@ -497,7 +497,7 @@ describe('T7 the assistants leave-out entry and prompt', () => {
         expect(outcome).toMatchObject({ status: 'saved' })
         expect(assistantPrompts()).toHaveLength(1)
         expect(assistantPrompts()[0]).toContain('Marker-helper-name')
-        expect(assistantPrompts()[0]).toContain("2 Hybrid assistants (1 this version can't read)")
+        expect(assistantPrompts()[0]).toContain("2 assistants (1 this version can't read)")
         expect(assistantPrompts()[0]).not.toContain(DEFAULT_ID)
     }, 120_000)
 
@@ -512,7 +512,7 @@ describe('T7 the assistants leave-out entry and prompt', () => {
         })
         expect(await SaveLocalBackup()).toMatchObject({ status: 'saved' })
         expect(assistantPrompts()).toHaveLength(1)
-        expect(assistantPrompts()[0]).toContain('1 Hybrid assistant')
+        expect(assistantPrompts()[0]).toContain('1 assistant')
         expect(writesAtPrompt).toBe(0)
 
         backupSink.writes.length = 0

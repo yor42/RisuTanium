@@ -24,9 +24,15 @@ const turn = (id: string, role: 'user' | 'assistant', content: string, extra: Pa
 
 type Spec = [role: 'user' | 'assistant', content: string, extra?: Partial<Turn>]
 
-/** A conversation written turn by turn by the store writers: `t0`, `t1`, ... Hybrid and workspace-free unless the record says otherwise. */
+/**
+ * A conversation written turn by turn by the store writers: `t0`, `t1`, ... Hybrid, bound to `a-1` and workspace-free unless
+ * the record says otherwise; `assistantId: undefined` in `over` leaves the key out, as the producer does for an unbound chat.
+ */
 function build(id: string, spec: Spec[], over: Partial<ConversationRecord> = {}): Conversation {
-    const record = { ...newConversationRecord({ mode: 'hybrid', workspaceId: null, preset: null, firstText: id, at: 1, assistantId: 'a-1' }), ...over }
+    const record: ConversationRecord = { ...newConversationRecord({ mode: 'hybrid', workspaceId: null, preset: null, firstText: id, at: 1, assistantId: 'a-1' }), ...over }
+    if (Object.hasOwn(over, 'assistantId') && over.assistantId === undefined) {
+        delete record.assistantId
+    }
     expect(createConversation({ id, record, turns: [] }).ok).toBe(true)
     spec.forEach(([role, content, extra], index) => {
         const stored = turn(`t${index}`, role, content, extra)
@@ -86,13 +92,21 @@ describe('T02 conversation exclusion beats every turn rule', () => {
     const marked: Spec[] = [['user', 'u0'], ['assistant', 'a1', CTX], ['user', 'u2'], ['assistant', 'a3']]
 
     test.each([
-        ['a Utility conversation', { mode: 'utility' }],
+        ['an unbound Utility conversation', { mode: 'utility', assistantId: undefined }],
         ['a workspace-bound conversation', { workspaceId: 'w' }],
     ])('%s: every turn, user turns included, is excluded', (_name, over) => {
         const item = build('c1', marked, over as Partial<ConversationRecord>)
         expect(item.turns.some(stored => stored.role === 'user')).toBe(true)
         expect(classesOf(item)).toEqual(['excluded', 'excluded', 'excluded', 'excluded'])
         expect(retrievalSources(item)).toEqual([])
+    })
+
+    test('a bound Utility conversation with no workspace is classified like a Hybrid one', () => {
+        const utility = build('c1', marked, { mode: 'utility' })
+        const hybrid = build('c2', marked)
+        expect(classesOf(utility)).toEqual(['user', 'post-assistant', 'user', 'post-assistant'])
+        expect(classesOf(utility)).toEqual(classesOf(hybrid))
+        expect(indexesOf(utility)).toEqual(indexesOf(hybrid))
     })
 
     test('an unknown mark on a user turn beats eligibility and position', () => {
@@ -169,7 +183,10 @@ describe('T06 conversations that are never eligible', () => {
     const spec: Spec[] = [['user', 'u0'], ['assistant', 'a1'], ['user', 'u2']]
 
     test.each<[string, Partial<ConversationRecord>]>([
-        ['a Utility conversation', { mode: 'utility' }],
+        ['an unbound Utility conversation', { mode: 'utility', assistantId: undefined }],
+        ['a Utility conversation with a number as its binding', { mode: 'utility', assistantId: 5 }],
+        ['a Utility conversation with an empty binding', { mode: 'utility', assistantId: '' }],
+        ['a bound Utility conversation with a workspace', { mode: 'utility', workspaceId: 'w' }],
         ['an unknown mode', { mode: 'future' }],
         ['a workspace id', { workspaceId: 'w' }],
         ['an object workspace id', { workspaceId: {} as never }],

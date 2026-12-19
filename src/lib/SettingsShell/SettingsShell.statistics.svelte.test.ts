@@ -113,14 +113,14 @@ afterEach(() => {
 })
 
 describe('Statistics page in the shell', () => {
-    test('(R) the index lists Statistics directly before Advanced, with its own label', async () => {
+    test('(R) the index lists Statistics directly before Reminders, with its own label', async () => {
         setWidth(1280)
         SettingsMenuIndex.set(3)
         settingsOpen.set(true)
         const target = mountHost()
         await settle()
         const pages = entries(target).map((candidate) => candidate.dataset.page)
-        expect(pages.indexOf('statistics')).toBe(pages.indexOf('advanced') - 1)
+        expect(pages.indexOf('statistics')).toBe(pages.indexOf('reminders') - 1)
         const found = entries(target).find((candidate) => candidate.dataset.page === 'statistics')!
         expect(found.textContent?.trim()).toBe(language.settingsShellPageStatistics)
     })

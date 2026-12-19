@@ -1,0 +1,87 @@
+import { language } from 'src/lang'
+import type { RemindFailure, RemindFailureReason } from './remindCommands'
+import type { RemindListedReason, RemindMissedCause } from './remindDue'
+import { REMIND_MISSED_REASONS } from './remindLedger'
+import type { ReminderLabels } from './reminderTimer'
+
+/**
+ * The words of reminders: every refusal code, listed reason and missed reason of the commands and the timer mapped to the
+ * current language. Pure and light (no store), so the commands never show text and the screens never see a code. Each lookup reads
+ * `language` when called, so a language change applies to the next message.
+ */
+
+const FAILURE_TEXT: Readonly<Record<RemindFailureReason, () => string>> = {
+    'empty-text': () => language.reminders.failEmptyText,
+    'text-too-long': () => language.reminders.failTextTooLong,
+    'invalid-time': () => language.reminders.failInvalidTime,
+    'past': () => language.reminders.failPast,
+    'too-soon': () => language.reminders.failTooSoon,
+    'cap-reached': () => language.reminders.failCapReached,
+    'arm-store-unreadable': () => language.reminders.failArmStoreUnreadable,
+    'arm-failed': () => language.reminders.failArmFailed,
+    'sealed': () => language.reminders.failSealed,
+    'no-arm-store': () => language.reminders.failNoArmStore,
+    'list-refused': () => language.reminders.failListRefused,
+    'absent': () => language.reminders.failAbsent,
+    'not-editable': () => language.reminders.failNotEditable,
+    'not-future': () => language.reminders.failNotFuture,
+    'not-missed': () => language.reminders.failGeneric,
+    'edit-failed': () => language.reminders.failListRefused,
+    'count-changed': () => language.reminders.failGeneric,
+    'store-refused': () => language.reminders.failStoreRefused,
+}
+
+/** The message of a refused command. */
+export function failureText(failure: Pick<RemindFailure, 'reason'>): string {
+    const text = FAILURE_TEXT[failure.reason]
+    return text === undefined ? language.reminders.failGeneric : text()
+}
+
+/** Why a reminder is only listed on this host. */
+export function listedReasonText(reason: RemindListedReason): string {
+    switch (reason) {
+        case 'host': return language.reminders.listedHost
+        case 'app': return language.reminders.listedApp
+        default: return language.reminders.listedLater
+    }
+}
+
+/** What stands behind a Missed reminder; null when the stored reason is not one this build knows. */
+export function missedReasonText(cause: RemindMissedCause, reason: string | null): string | null {
+    if (cause === 'not-armed') {
+        return language.reminders.missedNotArmed
+    }
+    if (cause === 'not-open') {
+        return language.reminders.missedAppNotOpen
+    }
+    if (cause === 'cannot-notify') {
+        return language.reminders.missedCannotNotify
+    }
+    switch (reason) {
+        case REMIND_MISSED_REASONS.appNotOpen: return language.reminders.missedAppNotOpen
+        case REMIND_MISSED_REASONS.remindersOff: return language.reminders.missedRemindersOff
+        case REMIND_MISSED_REASONS.notificationsOff: return language.reminders.missedNotificationsOff
+        case REMIND_MISSED_REASONS.cannotShow: return language.reminders.missedCannotShow
+        default: return null
+    }
+}
+
+/** The text of a post and a toast in the current language, read when the timer needs it, so a language change applies. */
+export function localizedReminderLabels(): ReminderLabels {
+    return {
+        get title() { return language.reminders.notificationTitle },
+        late: (text, due) => language.reminders.notificationLate(text, due),
+        missedToast: (count) => language.reminders.missedToast(count),
+    }
+}
+
+/** A calendar date `YYYY-MM-DD` in the person's locale. */
+export function formatRemindDate(date: string): string {
+    const [year, month, day] = date.split('-').map(Number)
+    return new Date(year, month - 1, day).toLocaleDateString(undefined, { dateStyle: 'medium' })
+}
+
+/** A wall time in the person's locale. */
+export function formatRemindTime(h: number, m: number): string {
+    return new Date(2000, 0, 1, h, m).toLocaleTimeString(undefined, { timeStyle: 'short' })
+}

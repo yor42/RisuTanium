@@ -23,7 +23,8 @@ const h = vi.hoisted(() => ({
 
 vi.mock(import('src/ts/stores.svelte'), () => {
     const state = $state({ db: {} as unknown as Database })
-    return { DBState: state, settingsOpen: writable(false), alertStore: writable({ type: 'none', msg: '' }), selIdState: { selId: -1 } } as unknown as typeof import('src/ts/stores.svelte')
+    const popUpEditorStore = $state({ open: false, value: '', mode: 'default', language: 'markdown' })
+    return { popUpEditorStore, disableHighlight: writable(true), DBState: state, settingsOpen: writable(false), alertStore: writable({ type: 'none', msg: '' }), selIdState: { selId: -1 } } as unknown as typeof import('src/ts/stores.svelte')
 })
 vi.mock('src/ts/storage/tauriByteTransport', async (importOriginal) => ({
     ...(await importOriginal<typeof import('src/ts/storage/tauriByteTransport')>()),
@@ -39,13 +40,13 @@ import { createAssistantNav } from 'src/ts/manager/assistantNav.svelte'
 import { closeManager, managerOpen, openManager } from 'src/ts/manager/managerOpen'
 import { clearAssistantDeleting, findAssistant, liveAssistants } from 'src/ts/process/utility/assistants/assistantModel'
 import { registerAssistantDeleteStep, resetAssistantDeleteSteps } from 'src/ts/process/utility/assistants/assistantLifecycle'
-import { clearDefaultAssistant, createAssistant, setDefaultAssistant } from 'src/ts/process/utility/assistants/assistantStore'
+import { clearDefaultAssistant, createAssistant, setAssistantPersona, setDefaultAssistant } from 'src/ts/process/utility/assistants/assistantStore'
 import { resetConversationWriter, setConversationHooks } from 'src/ts/process/utility/conversations/conversationStore'
 import { newUtilityConversation, utilityConversation, utilitySelection } from 'src/ts/process/utility/utilityConversation.svelte'
 import { readStartupResume, writeStartupResume } from '../Utility/startupResumePref'
 import { utilityOpen } from '../Utility/utilityGate'
 import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage/pageStorageMode'
-import { DBState, settingsOpen } from 'src/ts/stores.svelte'
+import { DBState, popUpEditorStore, settingsOpen } from 'src/ts/stores.svelte'
 import { studioOpen } from 'src/ts/studio/studioOpen'
 import StartupResumeSwitch from '../SettingsShell/StartupResumeSwitch.svelte'
 import ManagerAssistants from './ManagerAssistants.svelte'
@@ -256,6 +257,71 @@ describe('the detail', () => {
         expect('defaultUtilityAssistantId' in db()).toBe(false)
     })
 
+    test('M4: the persona field saves on change, enables the Hybrid start, and an emptied field removes the key', async () => {
+        const id = makeAssistant('p2', 'Alpha')
+        const root = await openAssistants({ focusAssistantId: id })
+        const field = root.querySelector<HTMLTextAreaElement>('[data-testid="manager-assistant-detail"] textarea')!
+        expect(field.value).toBe('')
+        expect(byId(root, 'manager-assistant-persona-help')?.textContent).toBe(language.utility.manager.assistantPersonaHelp)
+        expect(button(root, language.utility.manager.startHybrid)?.disabled).toBe(true)
+
+        field.value = 'Alpha speaks.'
+        field.dispatchEvent(new Event('input', { bubbles: true }))
+        field.dispatchEvent(new Event('change', { bubbles: true }))
+        flushSync()
+
+        expect((db().utilityAssistants![0] as { persona?: string }).persona).toBe('Alpha speaks.')
+        expect(button(root, language.utility.manager.startHybrid)?.disabled).toBe(false)
+        expect(byId(root, 'manager-start-reason-hybrid')).toBeNull()
+
+        field.value = '   '
+        field.dispatchEvent(new Event('input', { bubbles: true }))
+        field.dispatchEvent(new Event('change', { bubbles: true }))
+        flushSync()
+
+        expect('persona' in (db().utilityAssistants![0] as object)).toBe(false)
+        expect(button(root, language.utility.manager.startHybrid)?.disabled).toBe(true)
+    })
+
+    test('M4: a persona edited in the popup editor is saved', async () => {
+        const id = makeAssistant('p2', 'Alpha')
+        ;(DBState.db as unknown as Record<string, unknown>).longPressToPopupEditor = true
+        const root = await openAssistants({ focusAssistantId: id })
+        const field = root.querySelector<HTMLTextAreaElement>('[data-testid="manager-assistant-detail"] textarea')!
+
+        field.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+        expect(popUpEditorStore.open).toBe(true)
+        popUpEditorStore.value = 'Alpha speaks.'
+        popUpEditorStore.open = false
+        await new Promise((resolve) => setTimeout(resolve, 300))
+        flushSync()
+
+        expect(field.value).toBe('Alpha speaks.')
+        expect((db().utilityAssistants![0] as { persona?: string }).persona).toBe('Alpha speaks.')
+    })
+
+    test('M4: an unreadable stored persona shows the unreadable note and no field, and is kept as stored', async () => {
+        const id = makeAssistant('p2', 'Alpha')
+        ;(db().utilityAssistants![0] as { persona?: unknown }).persona = 7
+        const root = await openAssistants({ focusAssistantId: id })
+
+        expect(byId(root, 'manager-assistant-persona-unreadable')?.textContent).toBe(language.utility.editor.personaUnreadable)
+        expect(root.querySelector('[data-testid="manager-assistant-detail"] textarea')).toBeNull()
+        expect((db().utilityAssistants![0] as { persona?: unknown }).persona).toBe(7)
+    })
+
+    test('M4: Start Utility chat is enabled without a persona and binds the assistant in Utility', async () => {
+        const id = makeAssistant('p2', 'Alpha')
+        const root = await openAssistants({ focusAssistantId: id })
+
+        expect(button(root, language.utility.manager.startUtility)?.disabled).toBe(false)
+        click(button(root, language.utility.manager.startUtility))
+        await vi.waitFor(() => expect(get(managerOpen)).toBe(false))
+
+        expect(utilityConversation.assistantId).toBe(id)
+        expect(utilityConversation.mode).toBe('utility')
+    })
+
     test('Start chat on a persona assistant starts a bound Hybrid chat and closes the manager', async () => {
         const id = makeAssistant('p1', 'Alpha')
         const root = await openAssistants({ focusAssistantId: id })
@@ -349,6 +415,24 @@ describe('duplicate', () => {
         expect(byId(root, 'manager-duplicate-dialog')).toBeNull()
         expect(liveAssistants().map((view) => view.name)).toEqual(['Alpha', 'Alpha (Copy)'])
         expect(byId(root, 'manager-assistant-title')?.textContent).toBe('Alpha (Copy)')
+    })
+
+    test('M4: the dialog lists the persona only when the source has one, and the copy carries it', async () => {
+        const id = makeAssistant('p1', 'Alpha')
+        const root = await openAssistants({ focusAssistantId: id })
+
+        click(button(root, language.utility.manager.duplicate))
+        expect(byId(root, 'manager-duplicate-keeps')?.textContent).not.toContain(language.utility.manager.duplicateKeepsPersona)
+        expect(dispatchBack()).toBe(true)
+        flushSync()
+
+        expect(setAssistantPersona(id, 'Alpha speaks.').ok).toBe(true)
+        flushSync()
+        click(button(root, language.utility.manager.duplicate))
+        expect(byId(root, 'manager-duplicate-keeps')?.textContent).toContain(language.utility.manager.duplicateKeepsPersona)
+        click(button(byId(root, 'manager-duplicate-dialog')!, language.utility.manager.duplicateConfirm))
+
+        expect(liveAssistants().map((view) => view.persona)).toEqual(['Alpha speaks.', 'Alpha speaks.'])
     })
 })
 

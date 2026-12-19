@@ -7,7 +7,7 @@ import { DBState } from '../../stores.svelte'
 import type { OpenAIChat } from '../index.svelte'
 import { requestChatDataMain, type requestDataResponse } from '../request/request'
 import type { UsageSinkEntry } from '../../usage/usageCapture'
-import { parameterOverridesOf, personaOf, thinkingOverridesOf, validateTaskPreset, type TaskPreset, type ThinkingOverrides } from './taskPreset'
+import { parameterOverridesOf, thinkingOverridesOf, validateTaskPreset, type TaskPreset, type ThinkingOverrides } from './taskPreset'
 import { effectiveProxyFormat, PINNABLE_FORMATS, pinOf, presetConnectionState, type ConnectionPin } from './presetConnection'
 import type { LLMParameter } from '../request/shared'
 import type { AdvertisedTool } from './advertisedFor'
@@ -36,7 +36,8 @@ import { readUtilityLimits, type UtilityLimits } from './conversations/conversat
 import {
     checkUserTurn, readAssistantBinding, readCompaction, readLastPrompt, readOnlyReason, RUNNABLE_MODES, TURN_STATES, type Compaction, type Conversation, type ReadOnlyReason, type Step, type Turn,
 } from './conversations/conversationModel'
-import { assistantAcceptsWork, findAssistant } from './assistants/assistantModel'
+import { assistantAcceptsWork, findAssistant, type AssistantView } from './assistants/assistantModel'
+import { canStartHybrid, sendPersonaOf } from './assistants/hybridPersona'
 import { DEFAULT_RECALL_LIMITS, recallMemory, renderMemoryBlock, revalidate, type RecalledItem } from './memory/memoryRecall'
 import type { MemoryScope } from './memory/memorySources'
 import {
@@ -112,7 +113,7 @@ export async function resolveRunFolder(workspaceId: string): Promise<RunFolder> 
  * its request from the preset and the turns alone and calls `requestChatDataMain` with a pinned model, so no chat,
  * character, persona, lorebook or trigger can reach the body. Calling `requestChatDataMain` directly skips the before and
  * after request hooks, and `blockPlugins` refuses plugin model providers. V3 body interceptors with the replacer grant
- * still see and can replace the body of a Utility run without a workspace, but never of a run with one or of a Hybrid run. Without a workspace, only the pure
+ * still see and can replace the body of an unbound Utility run without a workspace, but never of a run with a workspace, of a run bound to an assistant or of a Hybrid run. Without a workspace, only the pure
  * built-in tools are advertised, and only when the device switch is on and the model's format carries tools (`pureToolsAllowed`);
  * otherwise `tools` is `[]`. A run that advertises any tool is not streamed, and a run that advertises none streams.
  * A conversation that has picked a workspace advertises only the workspace tools, fixed before any workspace
@@ -141,7 +142,7 @@ export interface UtilityTurnMeta {
     steps?: Step[]
 }
 
-/** Why the open conversation cannot be continued: a reading tier of its record, its workspace is gone, or its Hybrid assistant is gone or unreadable. */
+/** Why the open conversation cannot be continued: a reading tier of its record, its workspace is gone, or its assistant is gone or unreadable. */
 export type UtilityReadOnly = ReadOnlyReason | 'workspace' | 'assistant'
 
 /**
@@ -165,8 +166,8 @@ export interface UtilityConversationState {
     /** The one workspace this conversation picked, or null for none (no workspace tools, streamed). */
     workspaceId: string | null
     /**
-     * The Hybrid assistant this conversation is bound to, or null. Locked with the workspace (`isUtilityWorkspaceLocked`); a
-     * saved record carries it from its first send and never changes it. Always null outside Hybrid.
+     * The assistant this conversation is bound to, in either mode, or null. Locked with the workspace (`isUtilityWorkspaceLocked`); a
+     * saved record carries it from its first send and never changes it.
      */
     assistantId: string | null
     /** The tool steps of the current run, in call order. Emptied when a turn is sent and by New. */
@@ -399,20 +400,20 @@ export function setUtilityWorkspace(workspaceId: string | null): boolean {
     return true
 }
 
-/** The Hybrid assistant the open conversation is bound to, or null. */
+/** The assistant the open conversation is bound to, or null. */
 export function getUtilityAssistant(): string | null {
     return utilityConversation.assistantId
 }
 
 /**
- * Binds the open, still unlocked Hybrid conversation to the readable assistant `assistantId`, or unbinds it with null. The
+ * Binds the open, still unlocked conversation, in either mode, to the readable assistant `assistantId`, or unbinds it with null. The
  * binding locks with the workspace choice; only New unlocks it. Returns whether the choice is now `assistantId`.
  */
 export function setUtilityAssistant(assistantId: string | null): boolean {
     if (utilityConversation.assistantId === assistantId) {
         return true
     }
-    if (isUtilityWorkspaceLocked() || utilityConversation.mode !== 'hybrid') {
+    if (isUtilityWorkspaceLocked()) {
         return false
     }
     if (assistantId !== null && !assistantAcceptsWork(assistantId)) {
@@ -457,7 +458,8 @@ export function getUtilityMode(): UtilityMode {
 /**
  * Sets the mode of the open conversation. A mode outside `RUNNABLE_MODES` is refused, and so is any change while the
  * conversation is locked (it has turns, or a send is being checked or a run is live). Setting the current mode is true.
- * Returns whether the open mode is now `mode`.
+ * Returns whether the open mode is now `mode`. A binding to an assistant survives the change, except that a switch to
+ * Hybrid drops it when the assistant cannot start Hybrid (`canStartHybrid`); the preset selection is left as it is.
  */
 export function setUtilityMode(mode: string): boolean {
     if (!RUNNABLE_MODES.includes(mode)) {
@@ -471,8 +473,9 @@ export function setUtilityMode(mode: string): boolean {
     }
     // Sound while RUNNABLE_MODES is a subset of UtilityMode.
     utilityConversation.mode = mode as UtilityMode
-    // An assistant belongs to Hybrid only.
-    utilityConversation.assistantId = null
+    if (mode === 'hybrid' && utilityConversation.assistantId !== null && !canStartHybrid(utilityConversation.assistantId)) {
+        utilityConversation.assistantId = null
+    }
     return true
 }
 
@@ -653,7 +656,7 @@ function askingRunLines(conversationId: string, mode: string, workspaceId: strin
         const stored = getSavedConversation(conversationId)?.record.title
         const title = consentLabelText(typeof stored === 'string' ? stored : '')
         const lines = [language.utility.askingRun(modeName, title === '' ? language.utility.history.untitled : title)]
-        if (mode === 'hybrid' && assistantId !== null) {
+        if (assistantId !== null) {
             const name = consentLabelText(findAssistant(assistantId)?.name ?? '')
             if (name !== '') {
                 lines.push(language.utility.askingAssistant(name))
@@ -895,11 +898,12 @@ interface CompactionInput {
 type CompactionOutcome = { status: 'stored', compaction: Compaction } | { status: 'failed' } | { status: 'aborted' }
 
 /**
- * Whether a run of this mode and workspace registers for plugin body interceptor suppression: every Hybrid run, and every
- * run with a workspace. A Utility run without a workspace keeps its interceptors.
+ * Whether a run of this mode, workspace and binding registers for plugin body interceptor suppression: every Hybrid run,
+ * every run with a workspace and every run bound to an assistant. An unbound Utility run without a workspace keeps its
+ * interceptors.
  */
-export function suppressesInterceptors(mode: UtilityMode, workspaceId: string | null): boolean {
-    return mode === 'hybrid' || workspaceId !== null
+export function suppressesInterceptors(mode: UtilityMode, workspaceId: string | null, assistantId: string | null): boolean {
+    return mode === 'hybrid' || workspaceId !== null || assistantId !== null
 }
 
 /**
@@ -1099,8 +1103,11 @@ export interface PresetCopy {
     thinkingOverrides: ThinkingOverrides
 }
 
-/** Which persona a resolved copy carries: none (summaries and the view), or the one `mode` reads. */
-export type PresetPersona = { kind: 'none' } | { kind: 'mode', mode: UtilityMode }
+/**
+ * Which persona a resolved copy carries: none (summaries and the view), or the one `mode` reads. In Hybrid the persona is
+ * the bound assistant's own when it has one, else the preset's (`sendPersonaOf`); `assistant` is the send's bound assistant.
+ */
+export type PresetPersona = { kind: 'none' } | { kind: 'mode', mode: UtilityMode, assistant?: AssistantView }
 
 type PresetRefusalReason = 'damaged' | 'model-refused' | 'pin-missing' | 'pin-mismatch'
 
@@ -1152,7 +1159,7 @@ export function resolvePresetCopy(db: Database, presetId: string, persona: Prese
             model: found.model,
             temperature: found.temperature,
             maxTokens: found.maxTokens,
-            persona: persona.kind === 'mode' && persona.mode === 'hybrid' ? personaOf(found) : '',
+            persona: persona.kind === 'mode' && persona.mode === 'hybrid' ? sendPersonaOf(persona.assistant, found) : '',
             connectionPin: pin,
             parameterOverrides: parameterOverridesOf(found),
             thinkingOverrides: thinkingOverridesOf(found),
@@ -1184,7 +1191,7 @@ interface GoSend {
     kind: 'go'
     /** The mode taken when the send was prepared; locked from `preparing`, so the whole send reads this, never the live field. */
     mode: UtilityMode
-    /** The Hybrid assistant this send is bound to (null outside Hybrid or when unbound), taken with the mode. */
+    /** The assistant this send is bound to (null when unbound), taken with the mode. */
     assistantId: string | null
     /** The assistant memory this send may read, decided once when the send was prepared; null when it may read none. */
     memoryScope: MemoryScope | null
@@ -1207,13 +1214,13 @@ interface GoSend {
 type Prepared = { kind: 'refused', result: SendResult } | GoSend
 
 /**
- * The assistant memory a send may read, or null. Only a Hybrid send bound to an assistant that accepts work and has memory
- * switched on, with no workspace, reads it; an unbound or unreadable binding and a workspace chat never do, and no default
- * assistant stands in.
+ * The assistant memory a send may read, or null. Only a send, in either mode, bound to an assistant that accepts work and
+ * has memory switched on, with no workspace, reads it; an unbound or unreadable binding and a workspace chat never do, and
+ * no default assistant stands in.
  */
 export function memoryScopeFor(input: { mode: string, assistantId: string | null, workspaceId: string | null, conversationId: string }): MemoryScope | null {
-    const { mode, assistantId, workspaceId, conversationId } = input
-    if (mode !== 'hybrid' || assistantId === null || workspaceId !== null) {
+    const { assistantId, workspaceId, conversationId } = input
+    if (assistantId === null || workspaceId !== null) {
         return null
     }
     if (!assistantAcceptsWork(assistantId) || findAssistant(assistantId)?.memory !== true) {
@@ -1249,7 +1256,7 @@ function openAsConversation(limits: UtilityLimits, mode: UtilityMode, preset: Pr
         preset: recordPresetOf(preset),
         firstText: first?.content ?? '',
         at: utilityConversation.createdAt,
-        assistantId: mode === 'hybrid' ? utilityConversation.assistantId : null,
+        assistantId: utilityConversation.assistantId,
     })
     return { id: utilityConversation.conversationId, record, turns }
 }
@@ -1267,7 +1274,7 @@ async function prepareSend(presetId: string, text: string, again: { userTurnId: 
     const conversationId = utilityConversation.conversationId
     // Read once: the mode is locked from `preparing`, and every use below and in runSend takes this value.
     const mode = utilityConversation.mode
-    const assistantId = mode === 'hybrid' ? utilityConversation.assistantId : null
+    const assistantId = utilityConversation.assistantId
     // First, before any rule, audit, question or write: a page that cannot save runs nothing it could not keep.
     const cannotSave = utilityCannotSave()
     if (cannotSave !== null) {
@@ -1302,7 +1309,7 @@ async function prepareSend(presetId: string, text: string, again: { userTurnId: 
     }
     // The copy is taken now: a later edit or deletion of the preset does not change this send. A preset the resolver refuses
     // (damaged, model, pin) sends nothing, so it creates no record and asks no count or total question.
-    const resolved = resolvePresetCopy(db, presetId, { kind: 'mode', mode })
+    const resolved = resolvePresetCopy(db, presetId, { kind: 'mode', mode, assistant })
     if (resolved.ok === false) {
         if (resolved.reason === 'gone') {
             return { kind: 'refused', result: refused('preset-gone', language.utility.failurePresetGone(utilityConversation.presetName ?? presetId)) }
@@ -1688,10 +1695,11 @@ async function runSendWith(
             // The checklist tool reaches this conversation only through this sink, bound to the run's own conversation id.
             registerChecklistSink(toolLoop, (items) => applyChecklist(conversationId, items))
             // Plugin body interceptors never see a request that offers workspace tools (file text and tool arguments stay
-            // away from plugins) or any Hybrid request (MC-3378, MC-7886). Registered before instructions, automatic
-            // compaction and the main request, so main, follow-ups, Continue and the auto summary all carry it. A Utility run
+            // away from plugins), any Hybrid request or any request bound to an assistant, whose memory and granted files
+            // stay away from plugins (MC-3378, MC-7886, MC-13550). Registered before instructions, automatic compaction and
+            // the main request, so main, follow-ups, Continue and the auto summary all carry it. An unbound Utility run
             // without a workspace stays unregistered and keeps its interceptors.
-            if (suppressesInterceptors(mode, workspaceId)) {
+            if (suppressesInterceptors(mode, workspaceId, prepared.assistantId)) {
                 suppressInterceptorsFor(run.signal)
             }
             // The workspace's HTTP servers list their tools now: after the loop state exists (its clients belong to this run and
@@ -2163,11 +2171,11 @@ function workspaceHooksLocked(workspaceId: string | null): boolean {
 }
 
 /**
- * The preset Compact now and its screen state run on (the automatic compaction takes the send's already resolved preset): the bound Hybrid assistant's own preset, as a send does,
+ * The preset Compact now and its screen state run on (the automatic compaction takes the send's already resolved preset): the bound assistant's own preset, as a send does,
  * else `presetId`. A bound conversation whose assistant does not resolve yields null, which every caller treats as refused.
  */
 function compactionPresetId(presetId: string): string | null {
-    const assistantId = utilityConversation.mode === 'hybrid' ? utilityConversation.assistantId : null
+    const assistantId = utilityConversation.assistantId
     if (assistantId === null) {
         return presetId
     }
@@ -2249,6 +2257,7 @@ export async function compactUtilityNow(presetId: string): Promise<'stored' | 'f
         return 'refused'
     }
     const effectiveId = compactionPresetId(presetId)
+    const boundAssistantId = utilityConversation.assistantId
     // Summaries are persona-neutral: no persona is carried into this copy. Any refusal (missing, damaged, model, pin) stops
     // before a run starts; the entry gate stays the binding check for a pin that changes after this point.
     const resolved = effectiveId === null ? null : resolvePresetCopy(db, effectiveId, { kind: 'none' })
@@ -2285,8 +2294,8 @@ export async function compactUtilityNow(presetId: string): Promise<'stored' | 'f
     keepAlive.start()
     let ended: 'stored' | 'failed' | 'aborted' | 'refused' | null = null
     try {
-        // Plugin body interceptors never see a summary of a conversation that has a workspace or is Hybrid (MC-3378, MC-7886).
-        if (suppressesInterceptors(mode, workspaceId)) {
+        // Plugin body interceptors never see a summary of a conversation that has a workspace, is Hybrid or is bound to an assistant (MC-3378, MC-7886, MC-13550).
+        if (suppressesInterceptors(mode, workspaceId, boundAssistantId)) {
             suppressInterceptorsFor(run.signal)
         }
         const current = sendingCompaction()
@@ -2465,9 +2474,9 @@ export async function openUtilityConversation(id: string, confirmDiscard: () => 
     if (typeof target.record.mode === 'string' && RUNNABLE_MODES.includes(target.record.mode)) {
         utilityConversation.mode = target.record.mode as UtilityMode
     }
-    // The binding is read from the record only in Hybrid; an unreadable one, or an id that resolves to no readable assistant,
+    // The binding is read from the record in any mode; an unreadable one, or an id that resolves to no readable assistant,
     // opens read-only. The record is never written here.
-    const binding = utilityConversation.mode === 'hybrid' ? readAssistantBinding(target.record) : { kind: 'none' as const }
+    const binding = readAssistantBinding(target.record)
     utilityConversation.assistantId = binding.kind === 'bound' ? binding.id : null
     const assistantGone = binding.kind === 'unreadable' || (binding.kind === 'bound' && !assistantAcceptsWork(binding.id))
     utilityConversation.readOnly = readOnlyReason(target)

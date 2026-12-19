@@ -5,7 +5,7 @@ import { readableConversations } from '../conversations/conversationStore'
 import { refreshAssistantTier, stopAssistantRun } from '../utilityConversation.svelte'
 import { utilityRunLive } from '../utilityRuns.svelte'
 import {
-    assistantAcceptsWork, clearAssistantDeleting, findAssistant, isAssistantDeleting, markAssistantDeleting, type AssistantView,
+    assistantAcceptsWork, assistantLabel, clearAssistantDeleting, findAssistant, isAssistantDeleting, markAssistantDeleting, type AssistantView,
 } from './assistantModel'
 import { removeAssistantRecord } from './assistantStore'
 import {
@@ -47,16 +47,7 @@ export type AssistantDeleteResult =
     | { ok: false, reason: 'absent' | 'busy' | 'declined' }
     | { ok: false, reason: 'failed', failed: string }
 
-export { assistantAcceptsWork }
-
-/** The name an assistant is shown by: its own, else its preset's, else its position. */
-export function assistantLabel(view: AssistantView): string {
-    if (view.name !== null && view.name.trim() !== '') {
-        return view.name
-    }
-    const preset = DBState.db.taskPresets?.find((candidate) => candidate.id === view.presetId)
-    return preset !== undefined && preset.name.trim() !== '' ? preset.name : `#${view.index + 1}`
-}
+export { assistantAcceptsWork, assistantLabel }
 
 function boundConversations(id: string): string[] {
     const bound: string[] = []

@@ -30,9 +30,9 @@ function dynamicImports(name: string): string[] {
 }
 
 describe('the restore step module graph', () => {
-    test('the restore step value-imports the registry and the state module only', () => {
+    test('the restore step value-imports the registry and the state module only and loads the Node arm store on demand', () => {
         expect(valueImports('scheduleRestoreClear.ts')).toEqual(['./scheduleClaimRegistry', './scheduleState'])
-        expect(dynamicImports('scheduleRestoreClear.ts')).toEqual([])
+        expect(dynamicImports('scheduleRestoreClear.ts')).toEqual(['./remindArmsLocal'])
     })
 
     test('the registry value-imports the ledger rules and the state module only, and loads the transport on demand', () => {
@@ -46,7 +46,7 @@ describe('the restore step module graph', () => {
     })
 
     test('the state module reaches the store only on demand', () => {
-        expect(valueImports('scheduleState.ts')).toEqual([])
+        expect(valueImports('scheduleState.ts')).toEqual(['./scheduleRecordGuard'])
         expect(dynamicImports('scheduleState.ts')).toEqual(['src/ts/storage/store/appStore'])
     })
 

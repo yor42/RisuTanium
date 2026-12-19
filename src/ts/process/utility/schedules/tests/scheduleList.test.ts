@@ -1,5 +1,5 @@
 /**
- * T1: the schedule list reader. A test rule stands in for an action, since the shipped table is empty. The mutants "an unknown
+ * T1: the schedule list reader. A test rule stands in for an action, so the reader is tested apart from the shipped table. The mutants "an unknown
  * action reads readable" and "a broken envelope reads inert" turn these red.
  */
 import { describe, expect, test } from 'vitest'
@@ -98,8 +98,10 @@ describe('entry status', () => {
         }
     })
 
-    test('the shipped table holds run only: a reminder reads inert, and so does a run of another shape', () => {
-        expect(Object.keys(SCHEDULE_ACTIONS)).toEqual(['run'])
+    test('the shipped table holds exactly run and remind: a reminder aimed at a self target reads inert, and so does a run of another shape', () => {
+        expect(Object.keys(SCHEDULE_ACTIONS).sort()).toEqual(['remind', 'run'])
+        expect(Object.getPrototypeOf(SCHEDULE_ACTIONS)).toBeNull()
+        expect(Object.isFrozen(SCHEDULE_ACTIONS)).toBe(true)
         for (const action of ['remind', 'run']) {
             expect(statusOf(entry({ action }), SCHEDULE_ACTIONS)).toBe('inert')
         }

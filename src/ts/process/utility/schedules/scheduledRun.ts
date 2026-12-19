@@ -35,7 +35,7 @@ import { dueSlot, readWallTrigger, type DueResult, type WallTrigger } from './sc
 import type { ScheduleAbortCause, ScheduleCaps, ScheduleOutcomeReport, ScheduleRunEntry, ScheduleRunState } from './scheduleLedger'
 import { readSchedules, type ScheduleView } from './scheduleList'
 import { deliver, emitScheduleRunEvent, type ScheduleRunEvent } from './scheduleRunEvents'
-import { schedulePresetId, scheduleRunModel } from './scheduleRunTarget'
+import { scheduleBoundAssistant, schedulePresetId, scheduleRunModel } from './scheduleRunTarget'
 import { scheduleStateSealed } from './scheduleState'
 
 /**
@@ -92,6 +92,8 @@ type Item = {
     trigger: WallTrigger
     saved: Conversation | undefined
     mode: UtilityMode
+    /** The bound assistant's id, as an attended send of the conversation reads it; null when unbound. */
+    assistantId: string | null
     assistantRefused: boolean
     copy: PresetCopy | null
     /** The canonical hash input the arm confirmed (null when the item can never be armed). */
@@ -135,11 +137,12 @@ function readItem(db: Database, view: ScheduleView): Item | null {
     const saved = getSavedConversation(target.conversationId)
     const mode: UtilityMode = saved?.record.mode === 'hybrid' ? 'hybrid' : 'utility'
     const presetRead = saved === undefined ? { ok: true as const, presetId: run.presetId } : schedulePresetId(saved.record, run.presetId)
-    const resolved = presetRead.ok ? resolvePresetCopy(db, presetRead.presetId, { kind: 'mode', mode }) : null
+    const assistant = saved === undefined ? undefined : scheduleBoundAssistant(saved.record)
+    const resolved = presetRead.ok ? resolvePresetCopy(db, presetRead.presetId, { kind: 'mode', mode, assistant }) : null
     const model = resolved !== null && resolved.ok ? scheduleRunModel(db, resolved.found) : null
     return {
         id: envelope.id, raw, createdAt: envelope.createdAt, paused: envelope.paused, conversationId: target.conversationId, text: envelope.text,
-        trigger, saved, mode, assistantRefused: !presetRead.ok, copy: resolved !== null && resolved.ok ? resolved.copy : null,
+        trigger, saved, mode, assistantId: assistant === undefined ? null : assistant.id, assistantRefused: !presetRead.ok, copy: resolved !== null && resolved.ok ? resolved.copy : null,
         input: model === null ? null : scheduleArmHashInput(raw, model),
     }
 }
@@ -424,7 +427,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         // Exhausted before the first round: a tool request ends the reply at once and sets `capped`.
         const toolLoop: ToolLoopState = newToolFreeLoop(run.signal)
         applyTurnScope(toolLoop, buildTurnScope({ mode: item.mode, workspace: null, readOnly: true }))
-        if (suppressesInterceptors(item.mode, null)) {
+        if (suppressesInterceptors(item.mode, null, item.assistantId)) {
             suppressInterceptorsFor(run.signal)
         }
 

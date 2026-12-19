@@ -209,4 +209,18 @@ describe('a streamed Hybrid run without a workspace', () => {
         expect(h.seen).toContain('gemini_base_stream')
         expect(h.seen).toContain('meta_gemini_stream')
     })
+
+    test('RR: a Utility run bound to an assistant, with no workspace, reaches no body interceptor', async () => {
+        const { createAssistant } = await import('../assistants/assistantStore')
+        const made = createAssistant({ presetId: 'p1' })
+        expect(made.ok).toBe(true)
+        utility.utilityConversation.assistantId = (made as { id: string }).id
+        expect(utility.utilityConversation.mode).toBe('utility')
+
+        const reply = await sendStreamed()
+
+        expect(reply).toBe('ahoy')
+        expect(h.sent).toHaveLength(1)
+        expect(h.seen).toEqual([])
+    })
 })

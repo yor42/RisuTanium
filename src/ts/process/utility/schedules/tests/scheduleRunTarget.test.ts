@@ -29,7 +29,7 @@ import type { Database } from '../../../../storage/database.svelte'
 import type { ConversationRecord } from '../../conversations/conversationModel'
 import type { TaskPreset } from '../../taskPreset'
 import { scheduleArmHashInput } from '../scheduleArmHash'
-import { schedulePresetId, scheduleRunModel } from '../scheduleRunTarget'
+import { scheduleBoundAssistant, schedulePresetId, scheduleRunModel } from '../scheduleRunTarget'
 
 const ITEM = {
     v: 1, id: 'r1', action: 'run', target: { kind: 'utility', conversationId: 'c1' },
@@ -124,7 +124,7 @@ describe('schedulePresetId', () => {
     const record = (extra: Record<string, unknown>) => ({ mode: 'utility', ...extra }) as unknown as ConversationRecord
     const assistant = (extra: Record<string, unknown> = {}) => (h.db.utilityAssistants as unknown[]).push({ v: 1, id: 'a1', name: 'A', presetId: 'p2', ...extra })
 
-    test('a Utility conversation, and an unbound Hybrid one, use the item\'s preset', () => {
+    test('an unbound Utility conversation, and an unbound Hybrid one, use the item\'s preset', () => {
         expect(schedulePresetId(record({}), 'p1')).toEqual({ ok: true, presetId: 'p1' })
         expect(schedulePresetId(record({ mode: 'hybrid' }), 'p1')).toEqual({ ok: true, presetId: 'p1' })
     })
@@ -140,5 +140,21 @@ describe('schedulePresetId', () => {
         expect(schedulePresetId(record({ mode: 'hybrid', assistantId: '' }), 'p1')).toEqual({ ok: false, reason: 'assistant' })
         expect(schedulePresetId(record({ mode: 'hybrid', assistantId: 7 }), 'p1')).toEqual({ ok: false, reason: 'assistant' })
         expect(schedulePresetId(record({ mode: 'hybrid', assistantId: 'missing' }), 'p1')).toEqual({ ok: false, reason: 'assistant' })
+    })
+
+    test('a bound Utility conversation follows its assistant as an attended send does', () => {
+        assistant()
+        expect(schedulePresetId(record({ assistantId: 'a1' }), 'p1')).toEqual({ ok: true, presetId: 'p2' })
+        expect(schedulePresetId(record({ assistantId: 'missing' }), 'p1')).toEqual({ ok: false, reason: 'assistant' })
+        expect(schedulePresetId(record({ assistantId: 7 }), 'p1')).toEqual({ ok: false, reason: 'assistant' })
+    })
+
+    test('scheduleBoundAssistant is the bound assistant in either mode, and nothing else', () => {
+        assistant()
+        expect(scheduleBoundAssistant(record({ mode: 'hybrid', assistantId: 'a1' }))?.id).toBe('a1')
+        expect(scheduleBoundAssistant(record({ assistantId: 'a1' }))?.id).toBe('a1')
+        expect(scheduleBoundAssistant(record({ mode: 'hybrid' }))).toBeUndefined()
+        expect(scheduleBoundAssistant(record({}))).toBeUndefined()
+        expect(scheduleBoundAssistant(record({ assistantId: 'missing' }))).toBeUndefined()
     })
 })

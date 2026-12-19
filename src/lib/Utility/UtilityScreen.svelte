@@ -34,7 +34,9 @@
     import { COMPOSER_DRAFT_KIND, registerDraft, unregisterDraft } from 'src/ts/localDrafts'
     import { v4 } from 'uuid'
     import { downloadFile } from 'src/ts/globalApi.svelte'
-    import { hasPersona, validateTaskPreset } from 'src/ts/process/utility/taskPreset'
+    import { validateTaskPreset } from 'src/ts/process/utility/taskPreset'
+    import { assistantAcceptsWork, assistantLabel, findAssistant, liveAssistants } from 'src/ts/process/utility/assistants/assistantModel'
+    import { canStartHybrid, sendPersonaOf } from 'src/ts/process/utility/assistants/hybridPersona'
     import {
         cannotSaveText,
         clearUtilityPin,
@@ -42,6 +44,7 @@
         continueUtility,
         getUtilityCompaction,
         getUtilityInstructions,
+        getUtilityConversationId,
         getUtilityMode,
         getUtilityPinnedSkill,
         getUtilitySteps,
@@ -53,6 +56,7 @@
         newUtilityConversation,
         pinUtilitySkill,
         sendUtility,
+        setUtilityAssistant,
         setUtilityCap,
         setUtilityMode,
         restoreUtilitySelection,
@@ -78,6 +82,7 @@
     import ConversationHistory from './ConversationHistory.svelte'
     import BuiltinToolsToggle from './BuiltinToolsToggle.svelte'
     import ConversationLimits from './ConversationLimits.svelte'
+    import ReminderEditor from './ReminderEditor.svelte'
     import ToolRoundsSetting from './ToolRoundsSetting.svelte'
     import InstructionSources from './InstructionSources.svelte'
     import { openManager } from 'src/ts/manager/managerOpen'
@@ -135,10 +140,26 @@
     restoreUtilitySelection()
 
     const presets = $derived(DBState.db.taskPresets ?? [])
-    const chosen = $derived(presets.find((preset) => preset.id === utilitySelection.presetId))
+    // Option values of the picker; the prefix only tells an assistant option from a preset option and is never stored.
+    const ASSISTANT_PREFIX = 'assistant:'
+    const assistants = $derived(liveAssistants())
+    const boundAssistantId = $derived(utilityConversation.assistantId)
+    const boundView = $derived(boundAssistantId === null ? undefined : findAssistant(boundAssistantId))
+    // While bound, the assistant's current preset is the one that runs, so the screen follows the binding and not the selection.
+    const chosen = $derived(
+        boundAssistantId === null
+            ? presets.find((preset) => preset.id === utilitySelection.presetId)
+            : presets.find((preset) => preset.id === boundView?.presetId),
+    )
     const chosenProblems = $derived(chosen ? validateTaskPreset(chosen) : [])
+    const effectivePersona = $derived(chosen === undefined ? '' : sendPersonaOf(boundView, chosen))
+    const shownChoice = $derived(boundAssistantId === null ? utilitySelection.presetId : ASSISTANT_PREFIX + boundAssistantId)
     const running = $derived(utilityConversation.runId !== null)
     const saved = $derived(isUtilityConversationSaved())
+    // A reminder belongs to a saved conversation only; the editor closes when that conversation changes or is not saved.
+    const conversationId = $derived(getUtilityConversationId())
+    let reminderFor = $state<string | null>(null)
+    const reminderOpen = $derived(saved && reminderFor === conversationId)
     const interrupted = $derived(isUtilityInterrupted())
     // A conversation whose workspace was deleted keeps its turns but cannot run: Send and Continue are off, Copy and Save work.
     const boundWorkspace = $derived(getUtilityWorkspace())
@@ -148,6 +169,40 @@
     const readOnly = $derived(utilityConversation.readOnly !== null || workspaceGone)
     const canRun = $derived(!running && !utilityConversation.preparing && !readOnly && chosen !== undefined && chosenProblems.length === 0)
     const canSend = $derived(canRun && utilityDraft.text.trim() !== '')
+
+    // An assistant option is pickable only while the choice is still open, the assistant takes work, and, in Hybrid, a persona
+    // is on it or on its preset.
+    function assistantPickable(id: string): boolean {
+        return !modeLocked && assistantAcceptsWork(id) && (!hybrid || canStartHybrid(id))
+    }
+
+    // The picker's only writer of the selection and the binding. An assistant pick binds it and selects its preset; a preset
+    // pick unbinds first. A refusal or an unlisted value changes nothing.
+    function pick(value: string): void {
+        if (value === shownChoice) {
+            return
+        }
+        if (value.startsWith(ASSISTANT_PREFIX)) {
+            const view = findAssistant(value.slice(ASSISTANT_PREFIX.length))
+            if (view !== undefined && view.id !== null && view.presetId !== null && assistantPickable(view.id) && setUtilityAssistant(view.id)) {
+                utilitySelection.presetId = view.presetId
+            }
+            return
+        }
+        if (presets.some((preset) => preset.id === value) && setUtilityAssistant(null)) {
+            utilitySelection.presetId = value
+        }
+    }
+
+    // The mode radio unbinds an assistant that cannot start Hybrid; the chat keeps its preset, and the screen says so.
+    function chooseMode(value: string): void {
+        const before = utilityConversation.assistantId
+        notice = ''
+        setUtilityMode(value)
+        if (before !== null && utilityConversation.assistantId === null) {
+            notice = language.utility.manager.startHybridNeedsPersona
+        }
+    }
 
     // The delete-oldest and token-cap questions are asked here, so the engine never deletes or continues unasked. The hold
     // is made at creation and released on destroy.
@@ -370,7 +425,7 @@
                             checked={mode === option.value}
                             disabled={modeLocked}
                             aria-describedby={modeLocked ? 'utility-mode-locked' : undefined}
-                            onchange={() => { setUtilityMode(option.value) }}
+                            onchange={() => { chooseMode(option.value) }}
                         />
                         <span>{option.label}</span>
                     </label>
@@ -384,15 +439,29 @@
         <div class="flex flex-wrap items-center gap-2">
             {#if presets.length > 0}
                 <span id="utility-preset-label" class="text-textcolor2">{language.utility.presetLabel}</span>
-                <SelectInput labelId="utility-preset-label" bind:value={utilitySelection.presetId} className="min-w-48">
+                <SelectInput
+                    labelId="utility-preset-label"
+                    bind:value={() => shownChoice, pick}
+                    onchange={(event) => { if (event.currentTarget.value !== shownChoice) event.currentTarget.value = shownChoice }}
+                    className="min-w-48"
+                >
                     <option value="" disabled>{language.utility.presetLabel}</option>
-                    {#each presets as preset (preset.id)}
-                        <option value={preset.id}>
-                            {validateTaskPreset(preset).length > 0
-                                ? fillLang(language.utility.damagedOption, { name: preset.name })
-                                : preset.name || language.utility.editor.untitled}
-                        </option>
-                    {/each}
+                    {#if assistants.length > 0}
+                        <optgroup label={language.utility.manager.tabAssistants}>
+                            {#each assistants as assistant (assistant.id)}
+                                <option value={ASSISTANT_PREFIX + assistant.id} disabled={assistant.id === null || !assistantPickable(assistant.id)}>{assistantLabel(assistant)}</option>
+                            {/each}
+                        </optgroup>
+                    {/if}
+                    <optgroup label={language.utility.manager.tabPresets}>
+                        {#each presets as preset (preset.id)}
+                            <option value={preset.id} disabled={boundAssistantId !== null && modeLocked}>
+                                {validateTaskPreset(preset).length > 0
+                                    ? fillLang(language.utility.damagedOption, { name: preset.name })
+                                    : preset.name || language.utility.editor.untitled}
+                            </option>
+                        {/each}
+                    </optgroup>
                 </SelectInput>
             {:else if hybrid}
                 <span class="text-textcolor2" data-testid="utility-no-presets">{language.utility.hybridNoPresets}</span>
@@ -419,8 +488,10 @@
         {#if hybrid && boundWorkspace === null}
             <p class="text-sm text-textcolor2" data-testid="utility-hybrid-no-workspace">{language.utility.hybridNoWorkspace}</p>
         {/if}
-        {#if hybrid && chosen !== undefined && !hasPersona(chosen)}
+        {#if hybrid && chosen !== undefined && effectivePersona.trim() === ''}
             <p class="text-sm text-textcolor2" data-testid="utility-hybrid-no-persona">{language.utility.hybridNoPersona}</p>
+        {:else if !hybrid && chosen !== undefined && effectivePersona.trim() !== ''}
+            <p class="text-sm text-textcolor2" data-testid="utility-persona-hybrid-only">{language.utility.personaHybridOnly}</p>
         {/if}
 
         {#if chosenProblems.length > 0}
@@ -626,6 +697,7 @@
             <Button className="min-h-11" styled="outlined" onclick={startNew}>{language.utility.newConversation}</Button>
             <Button className="min-h-11" styled="outlined" disabled={utilityConversation.turns.length === 0} onclick={copyMarkdown}>{language.utility.copyMarkdown}</Button>
             <Button className="min-h-11" styled="outlined" disabled={utilityConversation.turns.length === 0} onclick={saveMarkdown}>{language.utility.saveMarkdown}</Button>
+            <Button className="min-h-11" styled="outlined" disabled={!saved} ariaPressed={reminderOpen} onclick={() => { reminderFor = reminderOpen ? null : conversationId }}>{language.reminders.remindMe}</Button>
             {#if notice}
                 <span class="text-sm text-textcolor2" role="status">{notice}</span>
                 {#if noticeFix !== null && noticeFix.text === notice}
@@ -633,6 +705,9 @@
                 {/if}
             {/if}
         </div>
+        {#if reminderOpen}
+            <ReminderEditor conversationId={conversationId} onclose={() => { reminderFor = null }} />
+        {/if}
     </div>
 </div>
 </div>

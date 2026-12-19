@@ -1,4 +1,4 @@
-import { isPlaceholder, readFileContextMark, readOnlyReason, type Conversation, type SavedConversation, type Turn } from './conversationModel'
+import { isPlaceholder, readAssistantBinding, readFileContextMark, readOnlyReason, type Conversation, type SavedConversation, type Turn } from './conversationModel'
 
 /**
  * Which stored turns may become automatic-memory sources. File text never becomes a retrieval source: an assistant turn
@@ -25,9 +25,15 @@ export function fileContextBoundary(turns: readonly Turn[]): number | null {
     return found < 0 ? null : found
 }
 
-/** Only a workspace-free Hybrid conversation this build can read is eligible; everything else is excluded whole. */
+/**
+ * Only a workspace-free conversation this build can read is eligible, and only when it is Hybrid or bound to an assistant
+ * (a Utility conversation needs the binding, which memory reads by id); everything else is excluded whole. An unreadable
+ * binding is not a binding.
+ */
 function isEligibleConversation(item: Conversation): boolean {
-    return readOnlyReason(item) === null && item.record.mode === 'hybrid' && item.record.workspaceId === null
+    return readOnlyReason(item) === null
+        && item.record.workspaceId === null
+        && (item.record.mode === 'hybrid' || readAssistantBinding(item.record).kind === 'bound')
 }
 
 /** One class per stored turn, in order. */

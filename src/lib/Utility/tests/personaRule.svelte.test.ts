@@ -40,7 +40,7 @@ vi.mock('src/ts/model/modellist', async () => {
 import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage/pageStorageMode'
 import { canStartHybrid } from 'src/ts/process/utility/assistants/hybridPersona'
 import { clearAssistantDeleting, markAssistantDeleting } from 'src/ts/process/utility/assistants/assistantModel'
-import { createAssistant, setDefaultAssistant } from 'src/ts/process/utility/assistants/assistantStore'
+import { createAssistant, setAssistantPersona, setDefaultAssistant } from 'src/ts/process/utility/assistants/assistantStore'
 import { resetConversationWriter, setConversationHooks } from 'src/ts/process/utility/conversations/conversationStore'
 import {
     newUtilityConversation, sendUtility, setUtilityAssistant, setUtilityMode, utilityConversation, utilitySelection,
@@ -146,7 +146,12 @@ describe('T3.10: the Home start of an assistant', () => {
 
         expect(homeStartTargetExists('hybrid', { assistantId: plain })).toBe(false)
         expect(homeStartTargetExists('hybrid', { assistantId: voiced })).toBe(true)
-        expect(homeStartTargetExists('utility', { assistantId: voiced })).toBe(false)
+        expect(setAssistantPersona(plain, 'ASSISTANT-VOICE').ok).toBe(true)
+        expect(homeStartTargetExists('hybrid', { assistantId: plain })).toBe(true)
+        expect(setAssistantPersona(plain, '').ok).toBe(true)
+        expect(homeStartTargetExists('utility', { assistantId: voiced })).toBe(true)
+        expect(homeStartTargetExists('utility', { assistantId: plain })).toBe(true)
+        expect(homeStartTargetExists('utility', { assistantId: 'absent' })).toBe(false)
     })
 })
 
@@ -177,6 +182,17 @@ describe('T3.11: the startup resume plan', () => {
         expect(planStartupResume(deps())).toBeNull()
     })
 
+    test('T4.14: a default whose persona is on the assistant only plans a fresh chat; a blank assistant persona does not', () => {
+        const plain = makeAssistant('p2')
+        expect(setDefaultAssistant(plain).ok).toBe(true)
+        expect(setAssistantPersona(plain, 'ASSISTANT-VOICE').ok).toBe(true)
+
+        expect(planStartupResume(deps())).toEqual({ kind: 'fresh', assistantId: plain })
+
+        expect(setAssistantPersona(plain, '   ').ok).toBe(true)
+        expect(planStartupResume(deps())).toBeNull()
+    })
+
     test('a default with a persona still plans a fresh chat (compatibility guard)', () => {
         const voiced = makeAssistant('p1')
         expect(setDefaultAssistant(voiced).ok).toBe(true)
@@ -194,6 +210,17 @@ describe('T3.12: Quick Chat', () => {
 
         expect(utilityConversation.mode).toBe('hybrid')
         expect(utilityConversation.assistantId).toBeNull()
+    })
+
+    test('T4.12b (reproducer): a default whose persona is on the assistant only is bound', async () => {
+        const plain = makeAssistant('p2')
+        expect(setDefaultAssistant(plain).ok).toBe(true)
+        expect(setAssistantPersona(plain, 'ASSISTANT-VOICE').ok).toBe(true)
+
+        expect(await enterQuickChatConversation()).toBe(true)
+
+        expect(utilityConversation.mode).toBe('hybrid')
+        expect(utilityConversation.assistantId).toBe(plain)
     })
 
     test('a default with a persona is bound (compatibility guard)', async () => {

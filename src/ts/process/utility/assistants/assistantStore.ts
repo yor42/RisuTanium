@@ -110,8 +110,8 @@ export function setAssistantPreset(id: string, presetId: string): AssistantWrite
 }
 
 /**
- * Copies an assistant under a new id. Only `v`, `presetId`, `name` and `memory` are copied: an unknown key may carry data
- * scoped to the old identity.
+ * Copies an assistant under a new id. Only `v`, `presetId`, `name`, `memory` and a string `persona` are copied: an unknown
+ * key may carry data scoped to the old identity.
  */
 export function duplicateAssistant(id: string, name?: string): AssistantWrite {
     const list = liveList()
@@ -133,8 +133,39 @@ export function duplicateAssistant(id: string, name?: string): AssistantWrite {
     if (typeof found.record.memory === 'boolean') {
         copy.memory = found.record.memory
     }
+    if (typeof found.record.persona === 'string') {
+        copy.persona = found.record.persona
+    }
     assign([...list, copy])
     return { ok: true, id: copy.id }
+}
+
+/**
+ * Sets the assistant's own persona text. Blank text removes the key; any other text is stored as typed. A stored `persona`
+ * that is not a string is kept as stored and the edit is refused as `'unreadable'`. The identity and every other key stay.
+ */
+export function setAssistantPersona(id: string, text: string): AssistantWrite {
+    const list = liveList()
+    if (list === null) {
+        return { ok: false, reason: 'container' }
+    }
+    const found = target(list, id)
+    if ('refusal' in found) {
+        return { ok: false, reason: found.refusal }
+    }
+    const stored = found.record.persona
+    if (stored !== undefined && typeof stored !== 'string') {
+        return { ok: false, reason: 'unreadable' }
+    }
+    const next: Record<string, unknown> = { ...found.record }
+    if (text.trim() === '') {
+        delete next.persona
+    }
+    else {
+        next.persona = text
+    }
+    assign(replaceAt(list, found.at, next))
+    return { ok: true, id }
 }
 
 /** Turns the assistant's memory on or off; the flag only, never a note. The identity and every other key stay. */

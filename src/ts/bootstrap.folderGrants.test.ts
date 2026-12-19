@@ -16,6 +16,7 @@ const world = vi.hoisted(() => ({
     hook: 'ok' as 'ok' | 'throw-sync' | 'reject' | 'never',
     steps: [] as string[],
     memoryThrows: false,
+    remindThrows: false,
     /** Clears the one delete-step registry the boot and the mocked modules share; null until the first boot imports it. */
     resetRegistry: null as (() => void) | null,
 }))
@@ -40,6 +41,7 @@ const stores = new Proxy({} as ReturnType<typeof holder.make>, {
 
 const hookSpy = vi.hoisted(() => vi.fn())
 const registerSpy = vi.hoisted(() => vi.fn())
+const remindSpy = vi.hoisted(() => vi.fn())
 const moduleUpdateSpy = vi.hoisted(() => vi.fn(async () => { }))
 
 vi.mock('localforage', () => ({
@@ -207,6 +209,18 @@ vi.mock(import('src/ts/process/mcp/folder/folderGrants'), async (importOriginal)
     }
 })
 
+// The reminder start is pinned here as a call: the timer and the cleanup have their own suites.
+vi.mock(import('src/ts/process/utility/schedules/reminderTimer'), () => ({
+    startReminders: () => {
+        world.events.push('reminders-boot')
+        remindSpy()
+        if (world.remindThrows) {
+            throw new Error('reminders threw')
+        }
+        return Promise.resolve()
+    },
+}) as unknown as typeof import('src/ts/process/utility/schedules/reminderTimer'))
+
 // Pins one registry instance for every importer (the boot, the mocked modules and the test), so a read after the boot sees what
 // the boot registered; the module reset between tests does not clear a factory result, so the registry is emptied explicitly.
 vi.mock(import('src/ts/process/utility/assistants/assistantDeleteSteps'), async (importOriginal) => {
@@ -347,6 +361,8 @@ beforeEach(() => {
     world.readOnly = false
     hookSpy.mockReset()
     registerSpy.mockReset()
+    remindSpy.mockReset()
+    world.remindThrows = false
     world.steps = []
     world.memoryThrows = false
     world.resetRegistry?.()
@@ -449,5 +465,33 @@ describe('loadData(): the folder grants wiring', () => {
         await bootOnce()
 
         expect(world.steps).toEqual(['grants:100'])
+    })
+})
+
+describe('loadData(): the reminder start', () => {
+    test('a writable page starts the reminders once, after the boot save started', async () => {
+        await bootOnce()
+
+        expect(remindSpy).toHaveBeenCalledTimes(1)
+        expect(world.events.indexOf('saveDb')).toBeLessThan(world.events.indexOf('reminders-boot'))
+    })
+
+    test('a read-only page does not start them', async () => {
+        world.readOnly = true
+
+        await bootOnce()
+
+        expect(remindSpy).not.toHaveBeenCalled()
+    })
+
+    test('a start that throws does not break the boot', async () => {
+        world.remindThrows = true
+        const errors = vi.spyOn(console, 'error').mockImplementation(() => { })
+
+        await expect(bootOnce()).resolves.toBeUndefined()
+
+        expect(errors).toHaveBeenCalledWith(expect.objectContaining({ message: 'reminders threw' }))
+        expect(moduleUpdateSpy).toHaveBeenCalled()
+        errors.mockRestore()
     })
 })

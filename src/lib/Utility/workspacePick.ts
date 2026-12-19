@@ -26,18 +26,21 @@ export function pickUtilityWorkspace(id: string | null): 'refused' | 'none' | Wo
         selection: utilitySelection,
         mode: getUtilityMode(),
         personaPresetIds: (DBState.db.taskPresets ?? []).filter((preset) => hasPersona(preset)).map((preset) => preset.id),
+        bound: utilityConversation.assistantId !== null,
     })
 }
 
 /**
  * Whether the target of a Home start chip still exists: a preset chip needs a preset that exists (in Hybrid, one that
- * carries a persona), a workspace chip needs the workspace record. Absent lists read as empty. The engine binds any
- * workspace id without checking it, so the entry asks this before it clears anything.
+ * carries a persona), an assistant chip needs an assistant that accepts work with an existing preset (in Hybrid, also a
+ * persona on it or its preset), a workspace chip needs the workspace record. Absent lists read as empty. The engine binds
+ * any workspace id without checking it, so the entry asks this before it clears anything.
  */
 export function homeStartTargetExists(mode: 'hybrid' | 'utility', target: { workspaceId?: string, presetId?: string, assistantId?: string }): boolean {
     if (target.assistantId !== undefined) {
-        // An assistant is Hybrid's, and a Hybrid start from it needs a persona on its preset (`canStartHybrid`).
-        const assistant = mode === 'hybrid' && assistantAcceptsWork(target.assistantId) && canStartHybrid(target.assistantId) ? findAssistant(target.assistantId) : undefined
+        // A Hybrid start from an assistant needs a persona (`canStartHybrid`); a Utility start needs only that it accepts work.
+        const startable = assistantAcceptsWork(target.assistantId) && (mode !== 'hybrid' || canStartHybrid(target.assistantId))
+        const assistant = startable ? findAssistant(target.assistantId) : undefined
         if (assistant === undefined || !(DBState.db.taskPresets ?? []).some((preset) => preset.id === assistant.presetId)) {
             return false
         }

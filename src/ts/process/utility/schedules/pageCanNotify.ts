@@ -1,0 +1,113 @@
+import { type as osType } from '@tauri-apps/plugin-os'
+import { readNotificationStatus, type NotificationStatus } from 'src/ts/gui/notificationPermission'
+import { isMobile, isNodeServer } from 'src/ts/platform'
+import { currentBaselineStamp } from 'src/ts/storage/store2/baselineStamp'
+import { isSaveLoopTreeReplaced } from 'src/ts/storage/store2/saveLoop'
+import { transportKind } from 'src/ts/storage/tauriByteTransport'
+import type { RemindCanNotify, RemindListedReason } from './remindDue'
+
+/**
+ * Whether this page can show a reminder notification now, and when it cannot, why the reminder is only listed. It gates the
+ * tool, the page timer, the derived states and the can't-notify note: where it answers `ok:false` no timer runs and nothing is
+ * posted. `denied` rides `ok:true`: the reminder is Upcoming with the notifications-off reason, and a page that is hidden at
+ * the due time records a miss.
+ *
+ * Windows desktop stays `app` until the desktop toast check passes on a Windows build: a notification the OS swallows must
+ * never read as delivered. Flipping the one constant below is the whole change.
+ */
+export const WINDOWS_PC4_PASSED = false
+
+/** The English fallback of each listed-only reason (the settings page resolves its own localized copy). */
+export const LISTED_REASON_TEXT: Readonly<Record<RemindListedReason, string>> = {
+    host: 'this host can\'t notify',
+    app: 'this app can\'t show notifications here',
+    'later-update': 'notifications arrive in a later update',
+}
+
+/** What the answer rests on, so a test supplies each fact instead of a global. */
+export type CanNotifyFacts = {
+    kind: 'android' | 'tauri' | 'node' | 'none'
+    /** The native reminder bridge answers (Android). */
+    bridge: boolean
+    windows: boolean
+    status: NotificationStatus
+    /** A notification constructor threw earlier in this page life. */
+    threw: boolean
+    secure: boolean
+    mobile: boolean
+    baselineKnown: boolean
+    treeReplaced: boolean
+}
+
+export function canNotifyFrom(facts: CanNotifyFacts): RemindCanNotify {
+    switch (facts.kind) {
+        case 'android':
+            return facts.bridge ? { ok: true } : { ok: false, reason: 'later-update' }
+        case 'tauri':
+            if (facts.status === 'unsupported' || facts.threw || (facts.windows && !WINDOWS_PC4_PASSED)) {
+                return { ok: false, reason: 'app' }
+            }
+            return facts.status === 'denied' ? { ok: true, denied: true } : { ok: true }
+        case 'node':
+            if (!facts.secure || facts.mobile || facts.status !== 'granted' || facts.threw || !facts.baselineKnown || facts.treeReplaced) {
+                return { ok: false, reason: 'host' }
+            }
+            return { ok: true }
+        default:
+            return { ok: false, reason: 'host' }
+    }
+}
+
+let constructorThrew = false
+
+/** Records that `new Notification` threw: the page cannot notify for the rest of this page life. */
+export function markNotificationThrew(): void {
+    constructorThrew = true
+}
+
+export function resetCanNotifyForTests(): void {
+    constructorThrew = false
+}
+
+/** The native reminder bridge; none exists until the Android alarm lands. */
+function reminderBridgePresent(): boolean {
+    return false
+}
+
+function onWindows(): boolean {
+    try {
+        return osType() === 'windows'
+    } catch {
+        return false
+    }
+}
+
+function pageKind(): CanNotifyFacts['kind'] {
+    const transport = transportKind()
+    if (transport === 'android') {
+        return 'android'
+    }
+    if (transport === 'desktop') {
+        return 'tauri'
+    }
+    return isNodeServer ? 'node' : 'none'
+}
+
+/** The page's answer now, read from the real platform. Synchronous; never throws. */
+export function canNotify(): RemindCanNotify {
+    try {
+        return canNotifyFrom({
+            kind: pageKind(),
+            bridge: reminderBridgePresent(),
+            windows: onWindows(),
+            status: readNotificationStatus(),
+            threw: constructorThrew,
+            secure: typeof isSecureContext !== 'undefined' && isSecureContext,
+            mobile: isMobile,
+            baselineKnown: currentBaselineStamp().known,
+            treeReplaced: isSaveLoopTreeReplaced(),
+        })
+    } catch {
+        return { ok: false, reason: 'host' }
+    }
+}

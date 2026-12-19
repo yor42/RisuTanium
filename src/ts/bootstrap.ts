@@ -13,6 +13,7 @@ import { reconcileChatDraftsAtBoot } from "./chatDraftStore";
 import { sweepVectorsAtBoot } from "./process/memory/chroMemory/vectorPersist";
 import { folderJournalAtBoot } from "./process/mcp/folder/folderUndo";
 import { folderGrantsAtBoot, registerFolderGrantsDeleteStep } from "./process/mcp/folder/folderGrants";
+import { startReminders } from "./process/utility/schedules/reminderTimer";
 import { registerAssistantMemoryDeleteStep } from "./process/utility/assistants/memoryLifecycle";
 import { repairBootDatabase } from "./storage/bootRepair";
 import { takePresetIdsMinted } from "./storage/presetMeta";
@@ -600,6 +601,13 @@ export async function loadData() {
                 // the outer catch.
                 try {
                     void folderGrantsAtBoot()
+                } catch (error) {
+                    console.error(error)
+                }
+                // The reminder timer and the removal of delivered reminders older than 30 days. Writable page only, never
+                // awaited, and a throw never reaches the outer catch.
+                try {
+                    void startReminders()
                 } catch (error) {
                     console.error(error)
                 }

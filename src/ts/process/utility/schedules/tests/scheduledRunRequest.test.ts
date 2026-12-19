@@ -40,11 +40,13 @@ vi.mock('../../../request/interceptorSuppression', async (importOriginal) => {
 })
 vi.mock('../../../../studio/edit/saveAck.svelte', () => ({ ACK_BOUND_MS: 30_000, ACK_CEILING_MS: 120_000 }))
 
+import { DBState } from '../../../../stores.svelte'
 import { setPageStorageMode } from '../../../../storage/pageStorageMode'
 import { suppressInterceptorsFor } from '../../../request/interceptorSuppression'
 import { getSavedConversation, appendUserTurn } from '../../conversations/conversationStore'
 import { abortAllUtilityRuns } from '../../utilityRuns.svelte'
-import { CONVERSATION_ID, setup, streamOf, type Harness } from './scheduledRunHarness'
+import { buildRemindItem, remindSlotKey } from '../remindRule'
+import { CONVERSATION_ID, NOW, SLOT_AT, setup, streamOf, type Harness } from './scheduledRunHarness'
 
 let h: Harness
 
@@ -101,6 +103,79 @@ describe('T15: the prompt is the conversation as an attended send builds it', ()
         expect(messages[0].content).toContain('Do it.')
         const rest = messages.slice(1).map((message) => message.content)
         expect(rest).toEqual(['earlier question', 'earlier answer', 'good morning'])
+    })
+})
+
+describe('a bound Hybrid conversation runs as its attended send does', () => {
+    const bind = (persona: string): void => {
+        const db = DBState.db
+        ;(db.taskPresets as unknown[]).push({ id: 'p2', name: 'Bound', instructions: 'Bound instructions.', model: 'gpt4o', persona: 'PRESET-VOICE' })
+        ;(db.utilityAssistants as unknown[]).push({ v: 1, id: 'a1', name: 'A', presetId: 'p2', persona })
+    }
+
+    test('the bound assistant is the persona and the preset of the request', async () => {
+        h = await setup({ conversationExtra: { mode: 'hybrid', assistantId: 'a1' } })
+        bind('ASSISTANT-VOICE')
+        rig.request.mockImplementation(async () => streamOf(['ok']))
+        await h.runner.trigger()
+        expect(h.ledger()).toMatchObject({ state: 'done' })
+        const text = (sent().formated ?? []).map((message) => message.content).join('\n')
+        expect(text).toContain('Bound instructions.')
+        expect(text).toContain('ASSISTANT-VOICE')
+        expect(text).not.toContain('PRESET-VOICE')
+    })
+
+    test('an assistant without a persona of its own sends the preset persona', async () => {
+        h = await setup({ conversationExtra: { mode: 'hybrid', assistantId: 'a1' } })
+        bind('')
+        rig.request.mockImplementation(async () => streamOf(['ok']))
+        await h.runner.trigger()
+        const text = (sent().formated ?? []).map((message) => message.content).join('\n')
+        expect(text).toContain('PRESET-VOICE')
+    })
+})
+
+describe('a bound Utility conversation runs as its attended send does', () => {
+    const bindUtility = (): void => {
+        ;(DBState.db.taskPresets as unknown[]).push({ id: 'p2', name: 'Bound', instructions: 'Bound instructions.', model: 'gpt4o' })
+        ;(DBState.db.utilityAssistants as unknown[]).push({ v: 1, id: 'a1', name: 'A', presetId: 'p2' })
+    }
+
+    test('it runs on the assistant\'s preset and suppresses plugin interceptors', async () => {
+        h = await setup({ conversationExtra: { assistantId: 'a1' } })
+        bindUtility()
+        rig.request.mockImplementation(async () => streamOf(['ok']))
+        await h.runner.trigger()
+        expect(h.ledger()).toMatchObject({ state: 'done' })
+        const text = (sent().formated ?? []).map((message) => message.content).join('\n')
+        expect(text).toContain('Bound instructions.')
+        expect(text).not.toContain('Do it.')
+        expect(suppressInterceptorsFor).toHaveBeenCalledTimes(1)
+    })
+
+    test('a gone assistant sends nothing', async () => {
+        h = await setup({ conversationExtra: { assistantId: 'gone' } })
+        rig.request.mockImplementation(async () => streamOf(['ok']))
+        await h.runner.trigger()
+        expect(rig.request).not.toHaveBeenCalled()
+        expect(suppressInterceptorsFor).not.toHaveBeenCalled()
+    })
+})
+
+describe('a reminder entry in the same state file stays opaque to a run', () => {
+    test('a due run settles done and leaves the reminder item, its ledger entry and its unknown members as they were', async () => {
+        h = await setup()
+        const remind = buildRemindItem({ id: 'rem1', conversationId: CONVERSATION_ID, date: '2026-12-19', h: 11, m: 55, zone: 'UTC', text: 'Call', now: NOW - 86_400_000 })
+        ;(DBState.db.utilitySchedules as unknown[]).push(remind)
+        const ledgerEntry = { slot: remindSlotKey('2026-12-19', 11, 55), slotAt: SLOT_AT, state: 'notified', at: NOW - 60_000, rev: remind.updatedAt }
+        const file = h.file()
+        h.put({ ...file, ledger: { rem1: ledgerEntry }, remind: { notify: false, extra: 1 } })
+        rig.request.mockImplementation(async () => streamOf(['ok']))
+        await h.runner.trigger()
+        expect(h.ledger()).toMatchObject({ state: 'done' })
+        expect(h.file().ledger).toMatchObject({ rem1: ledgerEntry })
+        expect(h.file().remind).toEqual({ notify: false, extra: 1 })
+        expect((DBState.db.utilitySchedules as Array<{ id: string }>).find((item) => item.id === 'rem1')).toEqual(remind)
     })
 })
 

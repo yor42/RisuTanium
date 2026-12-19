@@ -1,21 +1,23 @@
 import type { ByteStore } from 'src/ts/storage/store/contract'
 import type { ToolGrantsClear } from '../../mcp/toolGrants'
+import { ScheduleRecordGuardError, introducedForbidden } from './scheduleRecordGuard'
 
 /**
  * The device-local schedule state file (`consent/schedule-state.json`), never in the database, a `.bin` or a `.rtb`.
  *
  * File v1: `{v:1, arms:{id:{hv:1, hash, at}}}` plus members later features add (a ledger, a day, caps, reminder data). This
- * module reads and writes only `arms` and keeps every other member as an opaque value, apart from the members a caller's step
- * (`updateScheduleState`) changes: the scheduled-run claim port sets only the ledger entry and the day counters it owns. An arm
- * is the person's confirmation of one definition, identified by the hash of that definition (`scheduleArmHash.ts`).
+ * module reads and writes `arms` itself; every other member is an opaque value that only a caller's step may change: the
+ * scheduled-run claim port through `updateScheduleState` (the ledger entry and the day counters it owns) and the reminders
+ * through `patchScheduleState` (one patch at a time); every other write keeps them. An arm is the person's confirmation of one
+ * definition, identified by the hash of that definition (`scheduleArmHash.ts`).
  *
  * A file this build cannot read (the read threw, bytes that are not UTF-8 JSON, another shape, a newer `v`) is kept byte for
  * byte and honours no arm; only the restore clear replaces it. Every step reads fresh bytes: nothing is memoized, so another
  * page's change is never overwritten from a stale copy. Every write is a step of one chain, and a seal set by the restore clear
  * refuses arm writes until it is released.
  *
- * The file is created only by `writeScheduleArm` (and the later switch writer); no claim-port step creates it, because each needs
- * the switch or an existing ledger entry. The restore clear never creates it: a clear that finds no file reads only and
+ * The file is created only by `writeScheduleArm`, `patchScheduleState` (reminders) and the later switch writer; no claim-port
+ * step creates it, because each needs the switch or an existing ledger entry. The restore clear never creates it: a clear that finds no file reads only and
  * writes nothing.
  */
 export const SCHEDULE_STATE_KEY = 'consent/schedule-state.json'
@@ -28,6 +30,10 @@ export type ScheduleArmsRead = { mode: 'absent' | 'loaded' | 'unreadable', arms:
 export type ScheduleArmWrite = { ok: true } | { ok: false, reason: 'sealed' | 'unreadable' | 'unsupported' | 'failed' }
 
 type StateObject = Record<string, unknown>
+export type ScheduleStateObject = StateObject
+/** The change a step asks for: members to set and members to remove. `v` and `arms` can never be named. */
+export type ScheduleStatePatch = { set?: Record<string, unknown>, remove?: string[] }
+export type ScheduleStateUpdate<T> = { ok: true, result: T } | { ok: false, reason: 'sealed' | 'unreadable' | 'unsupported' | 'failed' }
 type Decoded = { kind: 'absent' } | { kind: 'loaded', raw: StateObject } | { kind: 'unreadable', raw: StateObject | null }
 
 /** The page's byte store module, loaded on demand; the store and the unavailable-store check come from one module instance. */
@@ -135,8 +141,20 @@ export async function readScheduleArms(): Promise<ScheduleArmsRead> {
     }, { mode: 'unreadable', arms: new Map<string, ScheduleArm>() })
 }
 
-/** A directory flush that did not happen counts as written, with a warning (the undo journal's rule). */
-async function putState(store: ByteStore, state: StateObject): Promise<void> {
+/** The members of the file keyed by schedule id; the record-shape guard judges their values, not their keys. */
+const ID_KEYED_MEMBERS: readonly string[] = ['arms', 'ledger']
+
+/**
+ * Writes the file. `stored` is the file as read for this step (`null` when there was none). A write that adds a grant, handle,
+ * alias or approval member anywhere is refused by throwing before any byte is written (MC-13207); one that keeps such a member
+ * a newer build stored is written as is (MC-350).
+ */
+async function putState(store: ByteStore, state: StateObject, stored: StateObject | null): Promise<void> {
+    const introduced = introducedForbidden(stored, state, ID_KEYED_MEMBERS)
+    if (introduced.length > 0) {
+        throw new ScheduleRecordGuardError(introduced)
+    }
+    // A directory flush that did not happen counts as written, with a warning (the undo journal's rule).
     const result = await store.write(SCHEDULE_STATE_KEY, encode(state), 'unconditional')
     if (result.flushed === false) {
         console.warn('Schedules: The schedule state was written without a confirmed flush')
@@ -172,8 +190,71 @@ export async function writeScheduleArm(id: string, arm: ScheduleArm | null): Pro
             setOwn(arms, id, arm)
         }
         setOwn(next, 'arms', arms)
-        await putState(store, next)
+        await putState(store, next, decoded.kind === 'loaded' ? decoded.raw : null)
         return { ok: true }
+    }, { ok: false, reason: 'failed' })
+}
+
+/** Whether a patch names a member only this module may write. */
+function patchNamesReserved(patch: ScheduleStatePatch): boolean {
+    const names = [...Object.keys(patch.set ?? {}), ...(patch.remove ?? [])]
+    return names.some((name) => name === 'v' || name === 'arms')
+}
+
+/**
+ * One patch-shaped read-modify-write step on every member besides `arms`, as a link of the same chain and under the same seal. The step is
+ * synchronous and gets a copy of the freshly read state (an empty v1 when the file is absent); nothing is awaited between that
+ * read and the write. It answers a patch: the module applies it to its own copy, so every member the patch does not name,
+ * `arms` and members of a newer build included, is kept by the module and never by the step. A patch of `null` writes nothing.
+ *
+ * Refused with nothing written: a sealed page (checked before the chain, first in the step and again right before the step
+ * runs), a store that is not Tauri's, an unreadable file (its bytes stay and the step never runs), a step that throws, a patch
+ * naming `v` or `arms`, and a patched state that would not read back as a loaded file. A write that fails answers `failed`
+ * after the step's own effects (a post) have happened, so a caller that posts keeps its own record of it. Never rejects.
+ */
+export async function patchScheduleState<T>(
+    step: (state: Readonly<ScheduleStateObject>) => { patch: ScheduleStatePatch | null, result: T },
+): Promise<ScheduleStateUpdate<T>> {
+    if (sealed) {
+        return { ok: false, reason: 'sealed' }
+    }
+    return await inChain(async (): Promise<ScheduleStateUpdate<T>> => {
+        if (sealed) {
+            return { ok: false, reason: 'sealed' }
+        }
+        const module = await appStoreModule()
+        if (await module.getAppStoreKind() !== 'tauri') {
+            return { ok: false, reason: 'unsupported' }
+        }
+        const store = await module.getAppStore()
+        const decoded = decode((await store.read(SCHEDULE_STATE_KEY)).bytes)
+        if (decoded.kind === 'unreadable') {
+            return { ok: false, reason: 'unreadable' }
+        }
+        const start = decoded.kind === 'loaded' ? decoded.raw : { v: FORMAT_VERSION }
+        if (sealed) {
+            return { ok: false, reason: 'sealed' }
+        }
+        const answer = step(copyOwn(start))
+        if (answer.patch === null) {
+            return { ok: true, result: answer.result }
+        }
+        if (patchNamesReserved(answer.patch)) {
+            return { ok: false, reason: 'failed' }
+        }
+        const next = copyOwn(start)
+        for (const key of Object.keys(answer.patch.set ?? {})) {
+            setOwn(next, key, (answer.patch.set ?? {})[key])
+        }
+        for (const key of answer.patch.remove ?? []) {
+            delete next[key]
+        }
+        const bytes = encode(next)
+        if (decode(bytes).kind !== 'loaded') {
+            return { ok: false, reason: 'failed' }
+        }
+        await putState(store, next, decoded.kind === 'loaded' ? decoded.raw : null)
+        return { ok: true, result: answer.result }
     }, { ok: false, reason: 'failed' })
 }
 
@@ -209,9 +290,11 @@ export async function updateScheduleState<T>(
                 return refusals.unreadable
             }
             const view = decoded.kind === 'loaded' ? copyOwn(decoded.raw) : copyOwn({ v: FORMAT_VERSION })
+            // `view` is shallow: a step that changes a nested member in place must not change what the guard compares against.
+            const stored = decoded.kind === 'loaded' ? structuredClone(decoded.raw) : null
             const step = decide(view, sealed)
             if (step.next !== null && !sealed) {
-                await putState(store, step.next)
+                await putState(store, step.next, stored)
             }
             return after === undefined ? step.result : after(step.result, sealed)
         } finally {
@@ -257,7 +340,7 @@ export async function clearScheduleArmsForRestore(): Promise<ToolGrantsClear> {
                 setOwn(next, 'remind', decoded.raw.remind)
             }
             setOwn(next, 'arms', emptyArms())
-            await putState(store, next)
+            await putState(store, next, decoded.raw)
             return { ok: true, release }
         } catch (error) {
             console.error('Schedules: Failed to clear the schedule arms:', error)
