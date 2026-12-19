@@ -9,7 +9,15 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ByteStore } from 'src/ts/storage/store/contract'
 import { createMemoryByteStore, type MemoryByteStore } from '../../../files/tests/memoryByteStore'
 
-const rig = vi.hoisted(() => ({ store: null as unknown }))
+const rig = vi.hoisted(() => ({
+    store: null as unknown,
+    native: (async () => ({ ok: true })) as () => Promise<{ ok: true } | { ok: false, detail: string }>,
+    nativeCalls: [] as { sealed: boolean, arms: unknown }[],
+}))
+
+vi.mock('src/ts/android/schedHost', () => ({
+    clearScheduledRunsNative: () => rig.native(),
+}))
 
 vi.mock('src/ts/storage/store/appStore', () => {
     class AppStoreUnavailableError extends Error { }
@@ -52,6 +60,12 @@ beforeEach(() => {
     store = createMemoryByteStore()
     rig.store = store
     resetScheduleStateForTests()
+    rig.nativeCalls = []
+    rig.native = async () => {
+        const bytes = store.files.get(SCHEDULE_STATE_KEY)
+        rig.nativeCalls.push({ sealed: scheduleStateSealed(), arms: bytes === undefined ? null : JSON.parse(new TextDecoder().decode(bytes)).arms })
+        return { ok: true }
+    }
 })
 
 describe('scheduleSealReleased', () => {
@@ -106,5 +120,77 @@ describe('disarmSchedulesForRestore', () => {
         expect(result.ok).toBe(true)
         expect(store.writes).toEqual([])
         expect(store.files.has(SCHEDULE_STATE_KEY)).toBe(false)
+    })
+})
+
+describe('the native clear of the restore step', () => {
+    const ARMED = { v: 1, arms: { a: { hv: 1, hash: 'h', at: 1 } }, ledger: { n: 1 } }
+
+    function seedArmed(): void {
+        store.files.set(SCHEDULE_STATE_KEY, new TextEncoder().encode(JSON.stringify(ARMED)))
+    }
+
+    test('MS8 the native clear runs once, after the page arms are cleared and while the seal is held', async () => {
+        seedArmed()
+
+        const result = await disarmSchedulesForRestore()
+
+        expect(result.ok).toBe(true)
+        expect(rig.nativeCalls).toEqual([{ sealed: true, arms: {} }])
+        expect(scheduleStateSealed()).toBe(true)
+        if (result.ok) {
+            result.release()
+        }
+        expect(scheduleStateSealed()).toBe(false)
+    })
+
+    test('MS8 a failed native clear stops the step with the detail, lifts the seal and names the partial state: page arms cleared', async () => {
+        seedArmed()
+        rig.native = async () => ({ ok: false, detail: 'device-runs-io' })
+
+        const result = await disarmSchedulesForRestore()
+
+        expect(result).toEqual({ ok: false, detail: 'device-runs-io' })
+        expect(scheduleStateSealed()).toBe(false)
+        expect(JSON.parse(new TextDecoder().decode(store.files.get(SCHEDULE_STATE_KEY)))).toEqual({ v: 1, arms: {}, ledger: { n: 1 } })
+    })
+
+    test('MS8 a native clear that throws is a failure of the step, not a rejection', async () => {
+        seedArmed()
+        rig.native = async () => { throw new Error('bridge exploded') }
+        vi.spyOn(console, 'error').mockImplementation(() => { })
+
+        const result = await disarmSchedulesForRestore()
+
+        expect(result).toEqual({ ok: false, detail: 'bridge exploded' })
+        expect(scheduleStateSealed()).toBe(false)
+    })
+
+    test('a failed page clear never reaches the native clear', async () => {
+        seedArmed()
+        store.failWrite = (key) => (key === SCHEDULE_STATE_KEY ? new Error('disk full') : null)
+        vi.spyOn(console, 'error').mockImplementation(() => { })
+
+        const result = await disarmSchedulesForRestore()
+
+        expect(result).toEqual({ ok: false, detail: 'disk full' })
+        expect(rig.nativeCalls).toEqual([])
+    })
+
+    test('MS8 a host module that fails to load is a failure of the step, not an absent bridge', async () => {
+        seedArmed()
+        vi.resetModules()
+        vi.doMock('src/ts/android/schedHost', () => {
+            throw new Error('chunk load failed')
+        })
+        vi.spyOn(console, 'error').mockImplementation(() => { })
+        const step = await import('../scheduleRestoreClear')
+        const state = await import('../scheduleState')
+
+        const result = await step.disarmSchedulesForRestore()
+
+        expect(result.ok).toBe(false)
+        expect(state.scheduleStateSealed()).toBe(false)
+        vi.doUnmock('src/ts/android/schedHost')
     })
 })

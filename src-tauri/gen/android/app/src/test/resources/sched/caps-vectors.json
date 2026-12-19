@@ -1,0 +1,186 @@
+{
+ "v": 1,
+ "note": "expected = scheduleLedger.ts capsOf over the raw member; expected values computed by a line-for-line Node re-implementation of capsOf and CAP_RANGES",
+ "cases": [
+  {
+   "name": "absent",
+   "raw": null,
+   "absent": true,
+   "expected": {
+    "replyTokens": 1000,
+    "minutes": 5,
+    "runsPerDay": 10,
+    "tokensPerDay": 100000,
+    "maxSchedules": 20
+   }
+  },
+  {
+   "name": "null",
+   "raw": "null",
+   "absent": false,
+   "expected": {
+    "replyTokens": 1000,
+    "minutes": 5,
+    "runsPerDay": 10,
+    "tokensPerDay": 100000,
+    "maxSchedules": 20
+   }
+  },
+  {
+   "name": "array",
+   "raw": "[1,2]",
+   "absent": false,
+   "expected": {
+    "replyTokens": 1000,
+    "minutes": 5,
+    "runsPerDay": 10,
+    "tokensPerDay": 100000,
+    "maxSchedules": 20
+   }
+  },
+  {
+   "name": "string",
+   "raw": "\"x\"",
+   "absent": false,
+   "expected": {
+    "replyTokens": 1000,
+    "minutes": 5,
+    "runsPerDay": 10,
+    "tokensPerDay": 100000,
+    "maxSchedules": 20
+   }
+  },
+  {
+   "name": "empty",
+   "raw": "{}",
+   "absent": false,
+   "expected": {
+    "replyTokens": 1000,
+    "minutes": 5,
+    "runsPerDay": 10,
+    "tokensPerDay": 100000,
+    "maxSchedules": 20
+   }
+  },
+  {
+   "name": "inRange",
+   "raw": "{\"replyTokens\":2000,\"minutes\":7,\"runsPerDay\":20,\"tokensPerDay\":500000,\"maxSchedules\":30}",
+   "absent": false,
+   "expected": {
+    "replyTokens": 2000,
+    "minutes": 7,
+    "runsPerDay": 20,
+    "tokensPerDay": 500000,
+    "maxSchedules": 30
+   }
+  },
+  {
+   "name": "belowMin",
+   "raw": "{\"replyTokens\":1,\"minutes\":0,\"runsPerDay\":0,\"tokensPerDay\":10,\"maxSchedules\":-5}",
+   "absent": false,
+   "expected": {
+    "replyTokens": 100,
+    "minutes": 1,
+    "runsPerDay": 1,
+    "tokensPerDay": 1000,
+    "maxSchedules": 1
+   }
+  },
+  {
+   "name": "aboveMax",
+   "raw": "{\"replyTokens\":99999,\"minutes\":16,\"runsPerDay\":51,\"tokensPerDay\":99999999,\"maxSchedules\":1000}",
+   "absent": false,
+   "expected": {
+    "replyTokens": 8000,
+    "minutes": 15,
+    "runsPerDay": 50,
+    "tokensPerDay": 2000000,
+    "maxSchedules": 50
+   }
+  },
+  {
+   "name": "fractions",
+   "raw": "{\"replyTokens\":1500.9,\"minutes\":5.99,\"runsPerDay\":10.5,\"tokensPerDay\":1000.1,\"maxSchedules\":2.5}",
+   "absent": false,
+   "expected": {
+    "replyTokens": 1500,
+    "minutes": 5,
+    "runsPerDay": 10,
+    "tokensPerDay": 1000,
+    "maxSchedules": 2
+   }
+  },
+  {
+   "name": "negativeFraction",
+   "raw": "{\"replyTokens\":-0.5,\"minutes\":0.5,\"runsPerDay\":-0,\"tokensPerDay\":999.9,\"maxSchedules\":0.99}",
+   "absent": false,
+   "expected": {
+    "replyTokens": 100,
+    "minutes": 1,
+    "runsPerDay": 1,
+    "tokensPerDay": 1000,
+    "maxSchedules": 1
+   }
+  },
+  {
+   "name": "wrongTypes",
+   "raw": "{\"replyTokens\":\"2000\",\"minutes\":true,\"runsPerDay\":null,\"tokensPerDay\":[5000],\"maxSchedules\":{\"a\":1}}",
+   "absent": false,
+   "expected": {
+    "replyTokens": 1000,
+    "minutes": 5,
+    "runsPerDay": 10,
+    "tokensPerDay": 100000,
+    "maxSchedules": 20
+   }
+  },
+  {
+   "name": "overflowLexeme",
+   "raw": "{\"replyTokens\":1e400,\"minutes\":-1e400,\"runsPerDay\":1e2,\"tokensPerDay\":2e6,\"maxSchedules\":1E1}",
+   "absent": false,
+   "expected": {
+    "replyTokens": 1000,
+    "minutes": 5,
+    "runsPerDay": 50,
+    "tokensPerDay": 2000000,
+    "maxSchedules": 10
+   }
+  },
+  {
+   "name": "unknownMembers",
+   "raw": "{\"minutes\":3,\"extra\":9,\"nested\":{\"minutes\":15}}",
+   "absent": false,
+   "expected": {
+    "replyTokens": 1000,
+    "minutes": 3,
+    "runsPerDay": 10,
+    "tokensPerDay": 100000,
+    "maxSchedules": 20
+   }
+  },
+  {
+   "name": "exactEdges",
+   "raw": "{\"replyTokens\":100,\"minutes\":15,\"runsPerDay\":50,\"tokensPerDay\":2000000,\"maxSchedules\":1}",
+   "absent": false,
+   "expected": {
+    "replyTokens": 100,
+    "minutes": 15,
+    "runsPerDay": 50,
+    "tokensPerDay": 2000000,
+    "maxSchedules": 1
+   }
+  },
+  {
+   "name": "bigInteger",
+   "raw": "{\"replyTokens\":12345678901234567890,\"minutes\":1.0,\"runsPerDay\":1e0,\"tokensPerDay\":0,\"maxSchedules\":9007199254740993}",
+   "absent": false,
+   "expected": {
+    "replyTokens": 8000,
+    "minutes": 1,
+    "runsPerDay": 1,
+    "tokensPerDay": 1000,
+    "maxSchedules": 50
+   }
+  }
+ ]
+}

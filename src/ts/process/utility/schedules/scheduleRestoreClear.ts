@@ -12,7 +12,8 @@ import { clearScheduleArmsForRestore } from './scheduleState'
  * The two type imports are erased, so the recovery screen's static module graph is this file, `scheduleState.ts` and the claim
  * registry (which imports only `scheduleState.ts` and the pure ledger rules); the Node arm store is loaded on demand, its load
  * started before the clear and awaited after it, so the seal stays synchronous with the call. A failed load answers `ok:false`
- * like a failed Node clear and leaves the Node arms as they were. Whatever a later feature must
+ * like a failed Node clear and leaves the Node arms as they were. The native clear (`clearNativeRuns`) runs last, loaded on
+ * demand too, and answers `ok:false` the same way when the host cannot clear its due copy and live runs. Whatever a later feature must
  * also clear on a restore (a due-copy store, the pending reminders) joins here under the same result and one composed
  * `release`, so no caller changes.
  *
@@ -56,7 +57,28 @@ export async function disarmSchedulesForRestore(): Promise<ToolGrantsClear> {
         release()
         return { ok: false, detail: node.detail }
     }
+    const native = await clearNativeRuns()
+    if (native.ok === false) {
+        release()
+        return { ok: false, detail: native.detail }
+    }
     return { ok: true, release }
+}
+
+/**
+ * The host's native due copy and live runs, cleared after the page arms. The host module loads on demand (the recovery
+ * screen's static graph stays free of the channel); a host without the schedule channel answers ok. A failed load or a
+ * failed clear stops the restore. The page arms are already cleared by then and the native due copy may remain until the
+ * next sync, which a later restore attempt tolerates; the native copy is written only once a sender exists.
+ */
+async function clearNativeRuns(): Promise<{ ok: true } | { ok: false, detail: string }> {
+    try {
+        const host = await import('src/ts/android/schedHost')
+        return await host.clearScheduledRunsNative()
+    } catch (error) {
+        console.error('Schedules: Failed to clear the native scheduled runs:', error)
+        return { ok: false, detail: error instanceof Error ? error.message : String(error) }
+    }
 }
 
 /**

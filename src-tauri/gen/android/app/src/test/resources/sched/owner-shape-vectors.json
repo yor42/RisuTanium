@@ -1,0 +1,37 @@
+{
+ "v": 1,
+ "note": "readOwner and ownersEqual of scheduleLedger.ts: an owner is an object whose host, incarnation and instance members are all strings (empty strings count); extra members are ignored; two owners are equal only when both read and all three strings match. Read by SchedVectorsTest (JVM) and, later, by scheduleVectors.test.ts against scheduleLedger.ts.",
+ "owners": [
+  { "name": "plain", "raw": "{\"host\":\"android-job\",\"incarnation\":\"i1\",\"instance\":\"j1\"}", "valid": true, "host": "android-job", "incarnation": "i1", "instance": "j1" },
+  { "name": "extraMembersIgnored", "raw": "{\"instance\":\"j1\",\"x\":{\"y\":1},\"host\":\"page\",\"incarnation\":\"i1\"}", "valid": true, "host": "page", "incarnation": "i1", "instance": "j1" },
+  { "name": "emptyStringsAreStrings", "raw": "{\"host\":\"\",\"incarnation\":\"\",\"instance\":\"\"}", "valid": true, "host": "", "incarnation": "", "instance": "" },
+  { "name": "korean", "raw": "{\"host\":\"page\",\"incarnation\":\"한국어\",\"instance\":\"인스턴스-😀\"}", "valid": true, "host": "page", "incarnation": "한국어", "instance": "인스턴스-😀" },
+  { "name": "escapedUnits", "raw": "{\"host\":\"desktop\",\"incarnation\":\"a\\u0000b\",\"instance\":\"\\ud83d\\ude00\"}", "valid": true, "host": "desktop", "incarnation": "a\u0000b", "instance": "😀" },
+  { "name": "jsonNull", "raw": "null", "valid": false },
+  { "name": "string", "raw": "\"android-job\"", "valid": false },
+  { "name": "number", "raw": "7", "valid": false },
+  { "name": "array", "raw": "[\"android-job\",\"i1\",\"j1\"]", "valid": false },
+  { "name": "emptyObject", "raw": "{}", "valid": false },
+  { "name": "missingHost", "raw": "{\"incarnation\":\"i1\",\"instance\":\"j1\"}", "valid": false },
+  { "name": "missingIncarnation", "raw": "{\"host\":\"page\",\"instance\":\"j1\"}", "valid": false },
+  { "name": "missingInstance", "raw": "{\"host\":\"page\",\"incarnation\":\"i1\"}", "valid": false },
+  { "name": "numberHost", "raw": "{\"host\":1,\"incarnation\":\"i1\",\"instance\":\"j1\"}", "valid": false },
+  { "name": "nullIncarnation", "raw": "{\"host\":\"page\",\"incarnation\":null,\"instance\":\"j1\"}", "valid": false },
+  { "name": "boolInstance", "raw": "{\"host\":\"page\",\"incarnation\":\"i1\",\"instance\":true}", "valid": false },
+  { "name": "objectInstance", "raw": "{\"host\":\"page\",\"incarnation\":\"i1\",\"instance\":{\"id\":\"j1\"}}", "valid": false },
+  { "name": "arrayHost", "raw": "{\"host\":[\"page\"],\"incarnation\":\"i1\",\"instance\":\"j1\"}", "valid": false }
+ ],
+ "pairs": [
+  { "name": "identical", "a": "{\"host\":\"page\",\"incarnation\":\"i1\",\"instance\":\"p1\"}", "b": "{\"host\":\"page\",\"incarnation\":\"i1\",\"instance\":\"p1\"}", "equal": true },
+  { "name": "memberOrderAndExtrasIgnored", "a": "{\"host\":\"page\",\"incarnation\":\"i1\",\"instance\":\"p1\"}", "b": "{\"z\":0,\"instance\":\"p1\",\"incarnation\":\"i1\",\"host\":\"page\"}", "equal": true },
+  { "name": "emptyEqualsEmpty", "a": "{\"host\":\"\",\"incarnation\":\"\",\"instance\":\"\"}", "b": "{\"host\":\"\",\"incarnation\":\"\",\"instance\":\"\"}", "equal": true },
+  { "name": "koreanEqual", "a": "{\"host\":\"page\",\"incarnation\":\"한국어\",\"instance\":\"😀\"}", "b": "{\"host\":\"page\",\"incarnation\":\"한국어\",\"instance\":\"\\ud83d\\ude00\"}", "equal": true },
+  { "name": "hostDiffers", "a": "{\"host\":\"page\",\"incarnation\":\"i1\",\"instance\":\"p1\"}", "b": "{\"host\":\"android-job\",\"incarnation\":\"i1\",\"instance\":\"p1\"}", "equal": false },
+  { "name": "incarnationDiffers", "a": "{\"host\":\"page\",\"incarnation\":\"i1\",\"instance\":\"p1\"}", "b": "{\"host\":\"page\",\"incarnation\":\"i2\",\"instance\":\"p1\"}", "equal": false },
+  { "name": "instanceDiffers", "a": "{\"host\":\"page\",\"incarnation\":\"i1\",\"instance\":\"p1\"}", "b": "{\"host\":\"page\",\"incarnation\":\"i1\",\"instance\":\"p2\"}", "equal": false },
+  { "name": "caseDiffers", "a": "{\"host\":\"page\",\"incarnation\":\"abc\",\"instance\":\"p1\"}", "b": "{\"host\":\"page\",\"incarnation\":\"ABC\",\"instance\":\"p1\"}", "equal": false },
+  { "name": "invalidVersusValid", "a": "{\"host\":\"page\",\"incarnation\":\"i1\"}", "b": "{\"host\":\"page\",\"incarnation\":\"i1\",\"instance\":\"p1\"}", "equal": false },
+  { "name": "invalidVersusInvalid", "a": "null", "b": "null", "equal": false },
+  { "name": "bothMalformedAlike", "a": "{\"host\":1,\"incarnation\":1,\"instance\":1}", "b": "{\"host\":1,\"incarnation\":1,\"instance\":1}", "equal": false }
+ ]
+}

@@ -32,7 +32,14 @@ function dynamicImports(name: string): string[] {
 describe('the restore step module graph', () => {
     test('the restore step value-imports the registry and the state module only and loads the Node arm store on demand', () => {
         expect(valueImports('scheduleRestoreClear.ts')).toEqual(['./scheduleClaimRegistry', './scheduleState'])
-        expect(dynamicImports('scheduleRestoreClear.ts')).toEqual(['./remindArmsLocal'])
+        expect(dynamicImports('scheduleRestoreClear.ts')).toEqual(['./remindArmsLocal', 'src/ts/android/schedHost'])
+    })
+
+    test('the host accessor value-imports the host bridge only and imports nothing on demand', () => {
+        const code = readFileSync(resolve(process.cwd(), 'src/ts/android/schedHost.ts'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+        const imports = [...code.matchAll(/^import\s+(?!type\b)(?:[\s\S]*?\sfrom\s+)?['"]([^'"]+)['"]/gm)].map((match) => match[1])
+        expect(imports).toEqual(['./hostBridge'])
+        expect([...code.matchAll(/\bimport\(/g)]).toHaveLength(0)
     })
 
     test('the registry value-imports the ledger rules and the state module only, and loads the transport on demand', () => {

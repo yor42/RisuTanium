@@ -1,0 +1,114 @@
+{
+ "v": 1,
+ "namespace": "bfea0ad8-3343-5ccf-81b4-63097c527e49",
+ "derivation": "python -I -c \"import uuid;print(uuid.uuid5(uuid.NAMESPACE_URL,'urn:risutanium:sched:record-key:v1'))\"",
+ "generator": "python -I gen-record-key-vectors.py",
+ "name": "<id>\\n<slot>\\n<slotAt>\\n<attempt>",
+ "cases": [
+  {
+   "id": "daily-report",
+   "slot": "2026-12-20T09:00",
+   "slotAt": 1766221200000,
+   "attempt": 1,
+   "key": "66ed418a-e3ab-5d9e-932a-e5303cef5727"
+  },
+  {
+   "id": "daily-report",
+   "slot": "2026-12-20T09:00",
+   "slotAt": 1766221200000,
+   "attempt": 2,
+   "key": "f6722e1a-39c8-591d-8394-a1618ed2b58c"
+  },
+  {
+   "id": "daily-report",
+   "slot": "2026-12-20T09:00",
+   "slotAt": 1766221200000,
+   "attempt": 3,
+   "key": "579222e2-1c91-59b2-95e1-f1a2343606d8"
+  },
+  {
+   "id": "daily-report",
+   "slot": "2026-12-20T09:00",
+   "slotAt": 1766224800000,
+   "attempt": 1,
+   "key": "5f8ef55e-ce39-51f4-82be-9e291ea35be0"
+  },
+  {
+   "id": "daily-report",
+   "slot": "2026-12-21T09:00",
+   "slotAt": 1766221200000,
+   "attempt": 1,
+   "key": "0b2b754b-8ddb-5f95-9fad-030e000426b0"
+  },
+  {
+   "id": "daily-report",
+   "slot": "2026-12-20T09:01",
+   "slotAt": 1766221200000,
+   "attempt": 1,
+   "key": "58b75e3b-fa48-5dc1-a5f8-739831afeeeb"
+  },
+  {
+   "id": "a",
+   "slot": "2026-01-01T00:00",
+   "slotAt": 0,
+   "attempt": 1,
+   "key": "bf340074-5b7c-5c3a-8864-8506b7283f46"
+  },
+  {
+   "id": "a",
+   "slot": "2026-01-01T00:00",
+   "slotAt": 9007199254740991,
+   "attempt": 1,
+   "key": "7dde8eec-ee95-509e-a034-b68130e7ab7b"
+  },
+  {
+   "id": "한국어 일정",
+   "slot": "2026-12-20T09:00",
+   "slotAt": 1766221200000,
+   "attempt": 1,
+   "key": "a027fc9a-b510-569a-bda9-c52f4fcabd9e"
+  },
+  {
+   "id": "한국어 일정",
+   "slot": "2026-12-20T09:00",
+   "slotAt": 1766221200000,
+   "attempt": 2,
+   "key": "8fae51dc-b9c4-5d57-a629-991f70e66dab"
+  },
+  {
+   "id": "😀 morning",
+   "slot": "2026-12-20T09:00",
+   "slotAt": 1766221200000,
+   "attempt": 1,
+   "key": "e50300fa-237c-50b0-a210-a8ff7f3e1401"
+  },
+  {
+   "id": "éé",
+   "slot": "2026-12-20T09:00",
+   "slotAt": 1766221200000,
+   "attempt": 1,
+   "key": "9f7ae0e7-fc7f-5905-b4b4-371c4b840551"
+  },
+  {
+   "id": "line sep",
+   "slot": "2026-12-20T09:00",
+   "slotAt": 1766221200000,
+   "attempt": 1,
+   "key": "d6eecfdf-498b-518e-a354-25a182a49427"
+  },
+  {
+   "id": "with space and \"quotes\" and \\ slash",
+   "slot": "2026-12-20T09:00",
+   "slotAt": 1766221200000,
+   "attempt": 1,
+   "key": "e203ff16-112f-5515-bf6b-32af83a7e3c4"
+  },
+  {
+   "id": "👨‍👩‍👧 family",
+   "slot": "2026-12-20T09:00",
+   "slotAt": 1766221200000,
+   "attempt": 2,
+   "key": "5bba98d9-743f-5529-9fcb-e4b6b149947c"
+  }
+ ]
+}

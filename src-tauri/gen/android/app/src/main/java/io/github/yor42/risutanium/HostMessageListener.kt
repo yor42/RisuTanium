@@ -32,7 +32,8 @@ class HostMessageListener(
   private val keepScreenOn: KeepScreenOnBridge,
   private val keepAlive: KeepAliveBridge,
   private val replyNotifications: ReplyNotificationsBridge,
-  private val openedFiles: OpenedFilesBridge
+  private val openedFiles: OpenedFilesBridge,
+  private val sched: SchedBridge
 ) : WebViewCompat.WebMessageListener {
   private val mainHandler = Handler(Looper.getMainLooper())
   private val takeWorker: ExecutorService = Executors.newSingleThreadExecutor()
@@ -226,6 +227,8 @@ class HostMessageListener(
       is BridgeCommand.AppUpdateCancel -> AppUpdateService.shared.cancel()
       is BridgeCommand.AppUpdateMalformed ->
         reply(replyProxy, encodeUpdateReply(command.id, command.method, UpdateReply.Failure(UpdateErrorCode.OTHER)))
+      // The work runs on the sched worker; the answer is posted back to the main thread.
+      is BridgeCommand.SchedCommand -> sched.run(command) { answer -> mainHandler.post { reply(replyProxy, answer) } }
     }
   }
 
