@@ -52,7 +52,8 @@ import type { Store2ImportRefusal } from './storeImport'
  * - The saved tool approvals are cleared after the plan and the disarm, and before anything is staged or cleared. A clear that fails stops the
  *   restore with nothing replaced, before the plugin grants and the commit. The workspace stdio approvals, then the folder
  *   links, then the undo and log history of the assistant folder grants and then the script approvals are cleared right after,
- *   with the same stop. The history clear has no seal; the folder clear before it already stopped every grant from writing.
+ *   with the same stop. The history clear has no seal of its own; the folder clear before it already sealed the grants, so a write
+ *   already past its last barrier check may still complete, and the history clear then removes its entry.
  *   Each seal is released on every `stopped` end and stays on after
  *   `landed` or `unconfirmed` until the page reloads.
  * - Every stop after the copy began names what the copy left on this device, unless its message already says so.

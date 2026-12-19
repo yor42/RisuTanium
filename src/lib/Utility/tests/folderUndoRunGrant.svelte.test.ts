@@ -11,7 +11,7 @@ import type { ByteStore } from 'src/ts/storage/store/contract'
 import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage/pageStorageMode'
 import { createMemoryByteStore } from 'src/ts/process/files/tests/memoryByteStore'
 import { defaultFolderReply, installFolderWire, RejectWith, type FolderWire } from 'src/ts/process/mcp/folder/tests/folderWire'
-import { resetFolderGrantsForTests, setFolderGrantRunProbe, type GrantSubject } from 'src/ts/process/mcp/folder/folderGrants'
+import { resetFolderGrantsForTests, sealFolderGrants, setFolderGrantRunProbe, type GrantSubject } from 'src/ts/process/mcp/folder/folderGrants'
 import { refusalLine } from 'src/ts/process/mcp/folder/folderUndoUi'
 import type { FolderUndoPrecheck, FolderUndoTicket } from 'src/ts/process/mcp/folder/folderUndo'
 import { createFolderUndoController, folderGrantUndoBlocked, folderUndoPanelBlocked, loadFolderUndoModules, type FolderUndoPanel } from '../folderUndoRun.svelte'
@@ -193,6 +193,38 @@ describe('the undo run of a grant pre-check and of its execution (T20)', () => {
 
         expect(controller.lines.length).toBeGreaterThan(0)
         expect(controller.panel).toBeNull()
+    })
+
+    test('the pre-check passes the real grant barrier: it holds while the grants are live and fails once a restore seals them', async () => {
+        const controller = createFolderUndoController(() => { })
+        await controller.startGrant(SUB, ROOT_KEY, SCOPE, 'o1')
+        const holds = h.precheck.mock.calls[0][0].holds as () => boolean
+
+        expect(holds()).toBe(true)
+        const release = sealFolderGrants()
+        try {
+            expect(holds()).toBe(false)
+        }
+        finally {
+            release()
+        }
+    })
+
+    test('the execution passes the real grant barrier: it holds while the grants are live and fails once a restore seals them', async () => {
+        h.precheck.mockResolvedValue(CHOOSE)
+        const controller = createFolderUndoController(() => { })
+        await controller.startGrant(SUB, ROOT_KEY, SCOPE, 'o1')
+        await controller.choose('restore-anyway')
+        const holds = h.execute.mock.calls[0][2].holds as () => boolean
+
+        expect(holds()).toBe(true)
+        const release = sealFolderGrants()
+        try {
+            expect(holds()).toBe(false)
+        }
+        finally {
+            release()
+        }
     })
 })
 

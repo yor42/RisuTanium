@@ -512,7 +512,7 @@ const GRANTS_STEP_KEY = 'grants'
  * and sends nothing: the barrier for new work is `assistantAcceptsWork`, which `deleteAssistant` makes false first and
  * `openFolderRun` checks. `remove` revokes the assistant's native grants, then drops the assistant's grant-owned undo entries
  * (and their copies), and never throws or rejects: a refused or unsaved revoke is logged and the delete goes on, since the
- * native memory is already revoked. The revoke runs first, so no live grant can append an entry after the drop.
+ * native memory is already revoked. The subject's barrier is already false once the delete starts, so an entry a live grant appends after the drop removes itself.
  */
 export function registerFolderGrantsDeleteStep(): void {
     if (assistantDeleteStepsInOrder().some((step) => step.key === GRANTS_STEP_KEY)) {

@@ -157,7 +157,7 @@ export function createFolderUndoController(onChange: () => void) {
     }
 
     /**
-     * The grant's pre-check: one undo run is opened for this call and closed in inally, whatever the answer. The subject's
+     * The grant's pre-check: one undo run is opened for this call and closed in `finally`, whatever the answer. The subject's
      * run state is read again after every await, so a run that starts meanwhile stops the undo before it touches a file.
      */
     async function startGrant(sub: GrantSubject, rootKey: string, scope: FolderUndoScope, from: string): Promise<void> {
