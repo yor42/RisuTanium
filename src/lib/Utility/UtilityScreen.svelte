@@ -44,6 +44,7 @@
         continueUtility,
         getUtilityCompaction,
         getUtilityInstructions,
+        getUtilityConversationId,
         getUtilityMode,
         getUtilityPinnedSkill,
         getUtilitySteps,
@@ -81,6 +82,7 @@
     import ConversationHistory from './ConversationHistory.svelte'
     import BuiltinToolsToggle from './BuiltinToolsToggle.svelte'
     import ConversationLimits from './ConversationLimits.svelte'
+    import ReminderEditor from './ReminderEditor.svelte'
     import ToolRoundsSetting from './ToolRoundsSetting.svelte'
     import InstructionSources from './InstructionSources.svelte'
     import { openManager } from 'src/ts/manager/managerOpen'
@@ -154,6 +156,10 @@
     const shownChoice = $derived(boundAssistantId === null ? utilitySelection.presetId : ASSISTANT_PREFIX + boundAssistantId)
     const running = $derived(utilityConversation.runId !== null)
     const saved = $derived(isUtilityConversationSaved())
+    // A reminder belongs to a saved conversation only; the editor closes when that conversation changes or is not saved.
+    const conversationId = $derived(getUtilityConversationId())
+    let reminderFor = $state<string | null>(null)
+    const reminderOpen = $derived(saved && reminderFor === conversationId)
     const interrupted = $derived(isUtilityInterrupted())
     // A conversation whose workspace was deleted keeps its turns but cannot run: Send and Continue are off, Copy and Save work.
     const boundWorkspace = $derived(getUtilityWorkspace())
@@ -691,6 +697,7 @@
             <Button className="min-h-11" styled="outlined" onclick={startNew}>{language.utility.newConversation}</Button>
             <Button className="min-h-11" styled="outlined" disabled={utilityConversation.turns.length === 0} onclick={copyMarkdown}>{language.utility.copyMarkdown}</Button>
             <Button className="min-h-11" styled="outlined" disabled={utilityConversation.turns.length === 0} onclick={saveMarkdown}>{language.utility.saveMarkdown}</Button>
+            <Button className="min-h-11" styled="outlined" disabled={!saved} ariaPressed={reminderOpen} onclick={() => { reminderFor = reminderOpen ? null : conversationId }}>{language.reminders.remindMe}</Button>
             {#if notice}
                 <span class="text-sm text-textcolor2" role="status">{notice}</span>
                 {#if noticeFix !== null && noticeFix.text === notice}
@@ -698,6 +705,9 @@
                 {/if}
             {/if}
         </div>
+        {#if reminderOpen}
+            <ReminderEditor conversationId={conversationId} onclose={() => { reminderFor = null }} />
+        {/if}
     </div>
 </div>
 </div>

@@ -1,0 +1,202 @@
+/**
+ * R-T10 (derived state), R-T11b (zone), R-T14 (cap, duplicate, lead time): the pure reminder due module. The mutants "the instant
+ * is computed in the item's zone", "matching by instant", "a Listed only host shows Needs confirmation or Upcoming", "the cap
+ * counts only armed items", "the cap counts Missed", "the duplicate check does not trim" and "a 30 second lead is accepted" turn
+ * these red.
+ */
+import { describe, expect, test } from 'vitest'
+import type { JsonObject } from 'src/ts/storage/blockFrame'
+import {
+    REMIND_UPCOMING_CAP, checkLeadTime, countUpcoming, deriveRemindState, hasDuplicate, remindInstant, remindTag, upcomingCapReached,
+    wallInstant, type RemindCanNotify, type RemindDerived,
+} from '../remindDue'
+import { REMIND_MISSED_REASONS, matchedEntry } from '../remindLedger'
+import { buildRemindItem, readRemindFields } from '../remindRule'
+import { readSchedule } from '../scheduleList'
+
+const utc = (y: number, mo: number, d: number, h: number, m: number) => Date.UTC(y, mo - 1, d, h, m)
+const DUE = utc(2026, 12, 19, 9, 0)
+const MIN = 60 * 1000
+
+function remind(extra: { id?: string, date?: string, h?: number, m?: number, zone?: string, text?: string, now?: number } = {}): JsonObject {
+    return buildRemindItem({ id: 'a', conversationId: 'c', date: '2026-12-19', h: 9, m: 0, zone: 'Asia/Seoul', text: 'Call', now: 7, ...extra })
+}
+
+type Opts = {
+    now?: number, zone?: string, lifeStart?: number, canNotify?: RemindCanNotify, switchOn?: boolean, armed?: boolean,
+    ledger?: Record<string, unknown>, posted?: string[], raw?: unknown
+}
+
+function derive(opts: Opts = {}): RemindDerived {
+    const raw = opts.raw ?? remind()
+    const view = readSchedule(raw, 0)
+    const fields = view.status === 'readable' ? readRemindFields(view.raw) : null
+    return deriveRemindState({
+        view, now: opts.now ?? DUE - 60 * MIN, zone: opts.zone ?? 'UTC', lifeStart: opts.lifeStart ?? DUE - 120 * MIN,
+        canNotify: opts.canNotify ?? { ok: true }, switchOn: opts.switchOn ?? true, armed: opts.armed ?? true,
+        matched: fields === null ? null : matchedEntry(fields, opts.ledger ?? {}),
+        posted: new Set(opts.posted ?? []),
+    })
+}
+
+const entry = (extra: Record<string, unknown> = {}) => ({
+    slot: '2026-12-19T09:00', slotAt: DUE, state: 'notified', at: DUE, rev: 7, ...extra,
+})
+
+describe('instants', () => {
+    test('wall time in a fixed-offset zone', () => {
+        expect(wallInstant('2026-12-19', 9, 0, 'Asia/Seoul')).toBe(utc(2026, 12, 19, 0, 0))
+        expect(wallInstant('2026-12-19', 9, 0, 'Asia/Bangkok')).toBe(utc(2026, 12, 19, 2, 0))
+        expect(wallInstant('2026-12-19', 9, 0, 'UTC')).toBe(DUE)
+    })
+
+    test('an unknown zone and a date that does not exist have no instant', () => {
+        expect(wallInstant('2026-12-19', 9, 0, 'Not/AZone')).toBeNull()
+        expect(wallInstant('2026-02-30', 9, 0, 'UTC')).toBeNull()
+    })
+
+    test('a clock gap is the first valid instant after it', () => {
+        // New York 2026-03-08: 02:00 EST jumps to 03:00 EDT at 07:00 UTC.
+        for (const [h, m] of [[2, 0], [2, 30], [2, 59]]) {
+            expect(wallInstant('2026-03-08', h, m, 'America/New_York')).toBe(utc(2026, 3, 8, 7, 0))
+        }
+        expect(wallInstant('2026-03-08', 3, 0, 'America/New_York')).toBe(utc(2026, 3, 8, 7, 0))
+        expect(wallInstant('2026-03-08', 1, 59, 'America/New_York')).toBe(utc(2026, 3, 8, 6, 59))
+    })
+
+    test('a clock overlap is the first instance', () => {
+        // New York 2026-11-01: 02:00 EDT falls back to 01:00 EST at 06:00 UTC, so 01:30 happens at 05:30 and 06:30 UTC.
+        expect(wallInstant('2026-11-01', 1, 30, 'America/New_York')).toBe(utc(2026, 11, 1, 5, 30))
+        expect(wallInstant('2026-11-01', 2, 0, 'America/New_York')).toBe(utc(2026, 11, 1, 7, 0))
+    })
+
+    test('the instant uses the page zone, never the zone stored on the item', () => {
+        const fields = readRemindFields(remind({ zone: 'America/New_York' }))!
+        expect(remindInstant(fields, 'Asia/Seoul')).toBe(utc(2026, 12, 19, 0, 0))
+        expect(remindInstant(fields, 'Asia/Bangkok')).toBe(utc(2026, 12, 19, 2, 0))
+    })
+
+    test('the tag carries id, slot and updated time', () => {
+        expect(remindTag(readRemindFields(remind())!)).toBe('rem:a:2026-12-19T09:00:7')
+    })
+})
+
+describe('derived state', () => {
+    test('unreadable and newer-version entries', () => {
+        expect(derive({ raw: { id: 'x' } })).toEqual({ kind: 'unreadable' })
+        expect(derive({ raw: { ...remind(), target: { kind: 'daily', conversationId: 'c' } } })).toEqual({ kind: 'newer' })
+    })
+
+    test('a future item is Upcoming when armed and able, Needs confirmation when unarmed', () => {
+        expect(derive()).toEqual({ kind: 'upcoming', instant: DUE, remindersOff: false, notificationsOff: false })
+        expect(derive({ armed: false })).toEqual({ kind: 'needs-confirmation', instant: DUE })
+    })
+
+    test('a future item where the host cannot notify is Listed only, armed or not, with its reason', () => {
+        for (const reason of ['host', 'app', 'later-update'] as const) {
+            for (const armed of [true, false]) {
+                expect(derive({ canNotify: { ok: false, reason }, armed })).toEqual({ kind: 'listed', instant: DUE, reason })
+            }
+        }
+    })
+
+    test('the switch and a denied permission only flag an Upcoming item', () => {
+        expect(derive({ switchOn: false, canNotify: { ok: true, denied: true } }))
+            .toEqual({ kind: 'upcoming', instant: DUE, remindersOff: true, notificationsOff: true })
+    })
+
+    test('Notified only on a matched notified entry or a posted key', () => {
+        const now = DUE + 5 * MIN
+        expect(derive({ now, ledger: { a: entry() } })).toEqual({ kind: 'notified', instant: DUE })
+        expect(derive({ now, posted: ['rem:a:2026-12-19T09:00:7'] })).toEqual({ kind: 'notified', instant: DUE })
+        expect(derive({ now, posted: ['rem:a:2026-12-19T09:00:8'] }).kind).not.toBe('notified')
+    })
+
+    test('an entry of another slot or rev is ignored: an edited or restored same-id item is not Notified', () => {
+        expect(derive({ ledger: { a: entry({ slot: '2026-12-18T09:00' }) } }).kind).toBe('upcoming')
+        expect(derive({ ledger: { a: entry({ rev: 6 }) } }).kind).toBe('upcoming')
+        expect(derive({ now: DUE + MIN, armed: false, ledger: { a: entry({ rev: 6 }) } }).kind).toBe('missed')
+    })
+
+    test('editing a Notified item to a later date makes it Upcoming', () => {
+        const edited = { ...remind({ date: '2027-01-15' }), updatedAt: 99 }
+        expect(derive({ raw: edited, now: DUE + MIN, ledger: { a: entry() } })).toMatchObject({ kind: 'upcoming' })
+    })
+
+    test('a delivery key survives a zone change: no second post, still Notified (matching is by key, not instant)', () => {
+        const seoulInstant = wallInstant('2026-12-19', 9, 0, 'Asia/Seoul')!
+        const ledger = { a: entry({ slotAt: seoulInstant }) }
+        expect(derive({ zone: 'Asia/Bangkok', now: seoulInstant + 30 * MIN, ledger })).toMatchObject({ kind: 'notified' })
+        expect(derive({ zone: 'Asia/Bangkok', now: seoulInstant + 30 * MIN, ledger: {} })).toMatchObject({ kind: 'upcoming' })
+    })
+
+    test('a past armed item due after the page started, not settled, with the timer able, stays Upcoming', () => {
+        const now = DUE + 5 * MIN
+        expect(derive({ now, lifeStart: DUE - MIN }).kind).toBe('upcoming')
+        expect(derive({ now, lifeStart: DUE - MIN, ledger: { a: entry({ state: 'missed', reason: REMIND_MISSED_REASONS.appNotOpen }) } }).kind)
+            .toBe('upcoming')
+    })
+
+    test('a past item is Missed with its recorded reason when the record settles it', () => {
+        const now = DUE + 5 * MIN
+        expect(derive({ now, lifeStart: DUE - MIN, ledger: { a: entry({ state: 'missed', reason: REMIND_MISSED_REASONS.remindersOff }) } }))
+            .toEqual({ kind: 'missed', instant: DUE, cause: 'recorded', reason: REMIND_MISSED_REASONS.remindersOff })
+    })
+
+    test('a past item due before the page started, unarmed, or on a host that cannot notify is Missed with its cause', () => {
+        const now = DUE + 5 * MIN
+        expect(derive({ now, lifeStart: DUE + MIN })).toEqual({ kind: 'missed', instant: DUE, cause: 'not-open', reason: null })
+        expect(derive({ now, lifeStart: DUE - MIN, armed: false })).toEqual({ kind: 'missed', instant: DUE, cause: 'not-armed', reason: null })
+        expect(derive({ now, lifeStart: DUE - MIN, canNotify: { ok: false, reason: 'app' } }))
+            .toEqual({ kind: 'missed', instant: DUE, cause: 'cannot-notify', reason: null })
+        expect(derive({ now, lifeStart: DUE + MIN, ledger: { a: entry({ state: 'missed', reason: REMIND_MISSED_REASONS.appNotOpen }) } }))
+            .toEqual({ kind: 'missed', instant: DUE, cause: 'recorded', reason: REMIND_MISSED_REASONS.appNotOpen })
+    })
+
+    test('the item\'s own zone never moves its instant (zone rows)', () => {
+        const raw = remind({ zone: 'America/New_York' })
+        expect(derive({ raw, zone: 'Asia/Seoul', now: utc(2026, 12, 19, 0, 0) + MIN, lifeStart: 0 }).kind).toBe('upcoming')
+        expect(derive({ raw, zone: 'Asia/Seoul', now: utc(2026, 12, 19, 0, 0) - MIN }))
+            .toMatchObject({ kind: 'upcoming', instant: utc(2026, 12, 19, 0, 0) })
+    })
+})
+
+describe('cap, duplicate and lead time', () => {
+    const views = (...raws: unknown[]) => raws.map((raw, index) => readSchedule(raw, index))
+    const now = DUE - 60 * MIN
+
+    test('the cap counts readable reminders with a future instant, whatever their arm state, and not Missed or inert ones', () => {
+        const list = views(
+            remind({ id: 'f1' }), remind({ id: 'f2', date: '2027-01-01' }), remind({ id: 'past', date: '2026-12-01' }),
+            { ...remind({ id: 'inert' }), target: { kind: 'self' } }, { id: 'broken' },
+        )
+        expect(countUpcoming(list, now, 'UTC')).toBe(2)
+    })
+
+    test('the 51st is refused: 49 do not reach the cap, 50 do', () => {
+        expect(REMIND_UPCOMING_CAP).toBe(50)
+        expect(upcomingCapReached(49)).toBe(false)
+        expect(upcomingCapReached(50)).toBe(true)
+        const fifty = views(...Array.from({ length: 50 }, (_unused, index) => remind({ id: `r${index}` })))
+        expect(upcomingCapReached(countUpcoming(fifty, now, 'UTC'))).toBe(true)
+    })
+
+    test('a duplicate has the same trimmed text, date and time; an Edit does not duplicate itself', () => {
+        const list = views(remind({ id: 'a', text: 'Call' }))
+        const candidate = { text: '  Call ', date: '2026-12-19', h: 9, m: 0 }
+        expect(hasDuplicate(list, candidate)).toBe(true)
+        expect(hasDuplicate(list, candidate, 'a')).toBe(false)
+        expect(hasDuplicate(list, { ...candidate, m: 1 })).toBe(false)
+        expect(hasDuplicate(list, { ...candidate, date: '2026-12-20' })).toBe(false)
+        expect(hasDuplicate(list, { ...candidate, text: 'Call2' })).toBe(false)
+    })
+
+    test('the lead rule: past refused, 30 seconds ahead refused, exactly 1 minute accepted', () => {
+        expect(checkLeadTime(null, now)).toBe('invalid')
+        expect(checkLeadTime(now - 1, now)).toBe('past')
+        expect(checkLeadTime(now, now)).toBe('past')
+        expect(checkLeadTime(now + 30 * 1000, now)).toBe('too-soon')
+        expect(checkLeadTime(now + MIN - 1, now)).toBe('too-soon')
+        expect(checkLeadTime(now + MIN, now)).toBe('ok')
+    })
+})

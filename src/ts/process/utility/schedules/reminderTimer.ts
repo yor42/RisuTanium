@@ -1,0 +1,348 @@
+import { readNotificationStatus, type NotificationStatus } from 'src/ts/gui/notificationPermission'
+import { DBState } from '../../../stores.svelte'
+import { canNotify, markNotificationThrew } from './pageCanNotify'
+import { cleanupNotified } from './remindCommands'
+import { remindIsArmed } from './remindArm'
+import { localizedReminderLabels } from './remindCopy'
+import { remindInstant, remindTag, type RemindCanNotify } from './remindDue'
+import {
+    REMIND_MISSED_REASONS, matchedEntry, readRemindLedger, settles, transitionLedger, type RemindRecord,
+} from './remindLedger'
+import { readRemindFields, type RemindFields } from './remindRule'
+import {
+    cachedArmHash, localZone, markPosted, onRescanRequest, pageLifeStart, postedKeys, setPageLifeStart,
+} from './remindRuntime'
+import { claimRemindDeliver, readRemindSnapshot, subscribeRemindChanges, updateRemindState } from './remindStore'
+import { readSchedules, type ScheduleView } from './scheduleList'
+
+/**
+ * The page timer of reminders: it posts a reminder that falls due while this page is open. It runs only while `canNotify()`
+ * holds; where the page cannot notify there is no timer, and nothing is posted or toasted. Android never runs it: the native
+ * alarm posts there.
+ *
+ * One `setTimeout` waits for the next armed due instant and is capped at 60 seconds, so a zone change or a list another tab
+ * changed is seen within a minute; the start, a visibility change, a list or switch change in this page and a `storage` event of
+ * the Node store scan at once. A scan looks at every armed, readable reminder whose instant has passed:
+ * - before this page life started and no ledger entry matches: recorded `missed` as "the app wasn't open", one toast for all,
+ *   never a post;
+ * - at or after the start and not settled: delivered, with the due time in the body when it is more than 5 minutes late.
+ *
+ * A delivery is one step of the store (Tauri: a chain step of the state file; Node: one callback under the store lock) that
+ * re-reads the arm, the item and the ledger, skips what is settled, edited or no longer armed, posts and returns the ledger
+ * record. The posted set of this page life holds the key of everything posted, so a record write that fails never becomes a
+ * second post.
+ */
+
+const MINUTE_MS = 60 * 1000
+/** A reminder this much later than its due time says when it was due. */
+const LATE_LABEL_MS = 5 * MINUTE_MS
+export const REMIND_CHECK_INTERVAL_MS = MINUTE_MS
+
+export interface ReminderLabels {
+    title: string
+    /** The body of a post that is late: the reminder text and the time it was due. */
+    late: (text: string, due: string) => string
+    /** The toast for reminders found missed because the app was closed. */
+    missedToast: (count: number) => string
+}
+
+/** English fallbacks for a start that passes none; the boot start passes the localized ones (`bootReminderDeps`). */
+export const DEFAULT_REMINDER_LABELS: ReminderLabels = {
+    title: 'Reminder',
+    late: (text, due) => `${text}\n(due ${due})`,
+    missedToast: (count) => (count === 1 ? '1 reminder was missed while the app was closed' : `${count} reminders were missed while the app was closed`),
+}
+
+export interface ReminderTimerDeps {
+    now: () => number
+    zone: () => string
+    canNotify: () => RemindCanNotify
+    labels: ReminderLabels
+    /** An in-app toast. */
+    toast: (message: string) => void
+    isVisible: () => boolean
+    permission: () => NotificationStatus
+    /** Posts the system notification; throws where the host refuses. */
+    post: (title: string, options: { body: string, tag: string }) => void
+}
+
+export function defaultReminderTimerDeps(): ReminderTimerDeps {
+    return {
+        now: () => Date.now(),
+        zone: localZone,
+        canNotify,
+        labels: DEFAULT_REMINDER_LABELS,
+        toast: () => { },
+        isVisible: () => typeof document !== 'undefined' && document.visibilityState === 'visible',
+        permission: readNotificationStatus,
+        post: (title, options) => { new Notification(title, options) },
+    }
+}
+
+/**
+ * The wait until the next check: the nearest future due instant, never more than 60 seconds and never less than 1 ms. Instants
+ * that have passed are the scan's work, not a wait.
+ */
+export function nextCheck(now: number, dueInstants: readonly number[]): number {
+    let wait = REMIND_CHECK_INTERVAL_MS
+    for (const instant of dueInstants) {
+        if (instant > now && instant - now < wait) {
+            wait = instant - now
+        }
+    }
+    return Math.max(1, wait)
+}
+
+function dateIn(zone: string, at: number): string {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(at))
+}
+
+/** The due time as the person set it: the clock time, with the date when it is not today in this zone. */
+function dueText(slot: string, now: number, zone: string): string {
+    const [date, time] = slot.split('T')
+    try {
+        return date === dateIn(zone, now) ? time : `${date} ${time}`
+    } catch {
+        return `${date} ${time}`
+    }
+}
+
+type Delivery = 'skipped' | 'notified' | 'missed'
+type DueItem = { view: ScheduleView, fields: RemindFields, instant: number, hash: string | null }
+
+function record(fields: RemindFields, instant: number, at: number, state: 'notified' | 'missed', reason?: string): RemindRecord {
+    const made: RemindRecord = { slot: fields.slot, slotAt: instant, rev: fields.updatedAt, state, at }
+    if (reason !== undefined) {
+        made.reason = reason
+    }
+    return made
+}
+
+async function deliver(item: DueItem, deps: ReminderTimerDeps): Promise<Delivery> {
+    const { view, fields, instant, hash } = item
+    const tag = remindTag(fields)
+    const answer = await claimRemindDeliver<Delivery>((stored) => {
+        if (postedKeys().has(tag) || !remindIsArmed(stored.arms.get(fields.id), hash)) {
+            return { record: null, result: 'skipped' }
+        }
+        // The item is the same stored object the scan read: an edit replaces the object, so an edited item posts nothing here.
+        const list = readSchedules(DBState.db.utilitySchedules)
+        if (list.kind !== 'list' || list.raw.indexOf(view.raw) < 0) {
+            return { record: null, result: 'skipped' }
+        }
+        const matched = matchedEntry(fields, stored.ledger)
+        if (matched !== null && settles(matched)) {
+            return { record: null, result: 'skipped' }
+        }
+        const at = deps.now()
+        const missed = (reason: string): { record: { id: string, record: RemindRecord }, result: Delivery } => (
+            { record: { id: fields.id, record: record(fields, instant, at, 'missed', reason) }, result: 'missed' }
+        )
+        if (!stored.notify) {
+            return missed(REMIND_MISSED_REASONS.remindersOff)
+        }
+        const zone = deps.zone()
+        const body = at - instant > LATE_LABEL_MS ? deps.labels.late(fields.text, dueText(fields.slot, at, zone)) : fields.text
+        const done = { record: { id: fields.id, record: record(fields, instant, at, 'notified') }, result: 'notified' as const }
+        if (deps.permission() === 'granted') {
+            try {
+                deps.post(deps.labels.title, { body, tag })
+            } catch (error) {
+                console.error('Reminders: The notification could not be shown:', error)
+                markNotificationThrew()
+                return missed(REMIND_MISSED_REASONS.cannotShow)
+            }
+            markPosted(tag)
+            return done
+        }
+        if (deps.isVisible()) {
+            deps.toast(body)
+            markPosted(tag)
+            return done
+        }
+        return missed(REMIND_MISSED_REASONS.notificationsOff)
+    })
+    return answer.ok ? answer.result : 'skipped'
+}
+
+/** Records every reminder found missed because the app was closed in one step; the number of new records, or 0. */
+async function recordClosedMisses(records: { id: string, record: RemindRecord }[]): Promise<number> {
+    const answer = await updateRemindState((state) => {
+        const read = readRemindLedger(state)
+        if (read.kind === 'unreadable') {
+            return { patch: null, result: 0 }
+        }
+        let ledger = read.ledger
+        let changed = 0
+        for (const entry of records) {
+            const next = transitionLedger(ledger, entry.id, entry.record)
+            if (next !== null) {
+                ledger = next
+                changed += 1
+            }
+        }
+        return { patch: changed === 0 ? null : { set: { ledger } }, result: changed }
+    })
+    return answer.ok ? answer.result : 0
+}
+
+/**
+ * One scan: records the reminders missed while the app was closed (one toast), delivers the due ones and answers the wait to
+ * the next check, or `null` where this page cannot notify and no timer may run.
+ */
+export async function scanReminders(deps: ReminderTimerDeps): Promise<number | null> {
+    if (!deps.canNotify().ok) {
+        return null
+    }
+    const snapshot = await readRemindSnapshot()
+    const started = deps.now()
+    if (snapshot.mode !== 'ok' || snapshot.ledger === null || snapshot.notify === null) {
+        return nextCheck(started, [])
+    }
+    const zone = deps.zone()
+    const lifeStart = pageLifeStart()
+    const list = readSchedules(DBState.db.utilitySchedules)
+    const views = list.kind === 'list' ? list.items : []
+    const future: number[] = []
+    const closed: { id: string, record: RemindRecord }[] = []
+    const due: DueItem[] = []
+    for (const view of views) {
+        const fields = view.status === 'readable' && view.envelope.action === 'remind' ? readRemindFields(view.raw) : null
+        const instant = fields === null ? null : remindInstant(fields, zone)
+        if (fields === null || instant === null) {
+            continue
+        }
+        const hash = await cachedArmHash(view.raw)
+        if (!remindIsArmed(snapshot.arms.get(fields.id), hash)) {
+            continue
+        }
+        if (instant > started) {
+            future.push(instant)
+            continue
+        }
+        const matched = matchedEntry(fields, snapshot.ledger)
+        if (postedKeys().has(remindTag(fields)) || (matched !== null && settles(matched))) {
+            continue
+        }
+        if (instant < lifeStart) {
+            if (matched === null) {
+                closed.push({ id: fields.id, record: record(fields, instant, started, 'missed', REMIND_MISSED_REASONS.appNotOpen) })
+            }
+            continue
+        }
+        due.push({ view, fields, instant, hash })
+    }
+    if (closed.length > 0) {
+        const recorded = await recordClosedMisses(closed)
+        if (recorded > 0) {
+            deps.toast(deps.labels.missedToast(recorded))
+        }
+    }
+    for (const item of due) {
+        await deliver(item, deps)
+    }
+    // A post that threw has just made this page unable to notify: no timer then.
+    return deps.canNotify().ok ? nextCheck(deps.now(), future) : null
+}
+
+let running = false
+let activeDeps: ReminderTimerDeps | null = null
+let timer: ReturnType<typeof setTimeout> | null = null
+let inFlight: Promise<void> | null = null
+let again = false
+let unsubscribers: (() => void)[] = []
+
+function clearTimer(): void {
+    if (timer !== null) {
+        clearTimeout(timer)
+        timer = null
+    }
+}
+
+/**
+ * Scans now. A scan already running is asked to run once more instead of overlapping, so two triggers never deliver twice.
+ * Resolves when the page is idle again.
+ */
+export function rescanReminders(): Promise<void> {
+    if (!running || activeDeps === null) {
+        return Promise.resolve()
+    }
+    if (inFlight !== null) {
+        again = true
+        return inFlight
+    }
+    const deps = activeDeps
+    inFlight = (async () => {
+        let wait: number | null = null
+        try {
+            do {
+                again = false
+                clearTimer()
+                wait = await scanReminders(deps)
+            } while (again && running)
+        } catch (error) {
+            console.error('Reminders: A scan failed:', error)
+            wait = REMIND_CHECK_INTERVAL_MS
+        } finally {
+            inFlight = null
+        }
+        if (running && wait !== null) {
+            clearTimer()
+            timer = setTimeout(() => { void rescanReminders() }, wait)
+        }
+    })()
+    return inFlight
+}
+
+/** Starts the page timer. `lifeStart` is this moment unless given. A second start replaces the first. */
+export function startReminderTimer(partial?: Partial<ReminderTimerDeps>, lifeStart?: number): void {
+    stopReminderTimer()
+    const deps: ReminderTimerDeps = { ...defaultReminderTimerDeps(), ...partial }
+    activeDeps = deps
+    running = true
+    setPageLifeStart(lifeStart ?? deps.now())
+    if (typeof document !== 'undefined') {
+        const onVisibility = (): void => { void rescanReminders() }
+        document.addEventListener('visibilitychange', onVisibility)
+        unsubscribers.push(() => document.removeEventListener('visibilitychange', onVisibility))
+    }
+    unsubscribers.push(onRescanRequest(() => { void rescanReminders() }))
+    unsubscribers.push(subscribeRemindChanges(() => { void rescanReminders() }))
+    void rescanReminders()
+}
+
+export function stopReminderTimer(): void {
+    running = false
+    again = false
+    clearTimer()
+    for (const unsubscribe of unsubscribers) {
+        unsubscribe()
+    }
+    unsubscribers = []
+    activeDeps = null
+}
+
+/**
+ * The deps of the page timer at boot: localized labels (resolved when a post is made, so a language change applies) and the
+ * app's toast, loaded on first use so the timer's module graph stays light.
+ */
+export function bootReminderDeps(): Partial<ReminderTimerDeps> {
+    return {
+        labels: localizedReminderLabels(),
+        toast: (message) => {
+            void import('src/ts/alert').then((alert) => { alert.alertToast(message) }).catch((error) => {
+                console.error('Reminders: The toast could not be shown:', error)
+            })
+        },
+    }
+}
+
+/** The launch work of reminders: the page timer, then the removal of delivered reminders older than 30 days. Never throws. */
+export async function startReminders(partial?: Partial<ReminderTimerDeps>): Promise<void> {
+    try {
+        startReminderTimer({ ...bootReminderDeps(), ...partial })
+        await cleanupNotified()
+    } catch (error) {
+        console.error('Reminders: Failed to start:', error)
+    }
+}

@@ -29,8 +29,8 @@ beforeEach(() => {
 })
 
 describe('the run rule', () => {
-    test('the table holds run only, with a null prototype; remind stays inert', () => {
-        expect(Object.keys(SCHEDULE_ACTIONS)).toEqual(['run'])
+    test('the table holds run and remind, with a null prototype; a remind of the run shape reads inert', () => {
+        expect(Object.keys(SCHEDULE_ACTIONS).sort()).toEqual(['remind', 'run'])
         expect(Object.getPrototypeOf(SCHEDULE_ACTIONS)).toBeNull()
         expect(status(run({ action: 'remind' }))).toBe('inert')
         for (const action of ['constructor', '__proto__', 'toString']) {

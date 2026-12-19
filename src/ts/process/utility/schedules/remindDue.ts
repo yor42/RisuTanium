@@ -1,0 +1,219 @@
+import { settles, type RemindLedgerEntry } from './remindLedger'
+import { isCalendarDate, readRemindFields, type RemindFields } from './remindRule'
+import type { ScheduleView } from './scheduleList'
+
+/**
+ * Due time, delivery key and derived state of a reminder. Pure: the clock, the zone, the page's start, the capability and the
+ * ledger entry are all inputs, so no global decides a result.
+ *
+ * The instant of a reminder is its wall time in the page's current zone, never the zone stored on the item: moving the zone
+ * moves the instant, and the delivery key (`slot` plus `updatedAt`) stays the same. A wall time that does not exist (a clock
+ * gap) is the first instant after the gap; one that happens twice (an overlap) is its first instance.
+ */
+
+const MINUTE_MS = 60 * 1000
+const DAY_MS = 24 * 60 * MINUTE_MS
+
+/** A reminder must be at least this far ahead when it is created, edited or confirmed. */
+export const REMIND_MIN_LEAD_MS = MINUTE_MS
+export const REMIND_UPCOMING_CAP = 50
+
+const formatters = new Map<string, Intl.DateTimeFormat | null>()
+
+function formatterFor(zone: string): Intl.DateTimeFormat | null {
+    const known = formatters.get(zone)
+    if (known !== undefined) {
+        return known
+    }
+    let made: Intl.DateTimeFormat | null
+    try {
+        made = new Intl.DateTimeFormat('en-US', {
+            timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric',
+            hour: 'numeric', minute: 'numeric', second: 'numeric',
+        })
+    } catch {
+        made = null
+    }
+    formatters.set(zone, made)
+    return made
+}
+
+/** The zone's offset from UTC in milliseconds at the instant `at`, or null for a zone this runtime does not know. */
+function offsetAt(zone: string, at: number): number | null {
+    const format = formatterFor(zone)
+    if (format === null) {
+        return null
+    }
+    const parts: Record<string, number> = {}
+    for (const part of format.formatToParts(new Date(at))) {
+        if (part.type !== 'literal') {
+            parts[part.type] = Number(part.value)
+        }
+    }
+    const shown = new Date(0)
+    shown.setUTCFullYear(parts.year, parts.month - 1, parts.day)
+    shown.setUTCHours(parts.hour, parts.minute, parts.second, 0)
+    return shown.getTime() - Math.floor(at / 1000) * 1000
+}
+
+/** The instant of `date` `h:m` on a wall clock in `zone`, or null for an unknown zone or a date that does not exist. */
+export function wallInstant(date: string, h: number, m: number, zone: string): number | null {
+    if (!isCalendarDate(date)) {
+        return null
+    }
+    const [year, month, day] = date.split('-').map(Number)
+    const probe = new Date(0)
+    probe.setUTCFullYear(year, month - 1, day)
+    probe.setUTCHours(h, m, 0, 0)
+    const wall = probe.getTime()
+    const before = offsetAt(zone, wall - DAY_MS)
+    const after = offsetAt(zone, wall + DAY_MS)
+    if (before === null || after === null) {
+        return null
+    }
+    const valid = [wall - before, wall - after].filter((candidate) => offsetAt(zone, candidate) === wall - candidate)
+    if (valid.length > 0) {
+        return Math.min(...valid)
+    }
+    // The wall time falls in a gap: search for the first instant at which the zone's offset has changed.
+    let low = Math.min(wall - before, wall - after)
+    let high = Math.max(wall - before, wall - after)
+    const lowOffset = offsetAt(zone, low)
+    while (high - low > 1) {
+        const middle = Math.floor((low + high) / 2)
+        if (offsetAt(zone, middle) === lowOffset) {
+            low = middle
+        } else {
+            high = middle
+        }
+    }
+    return high
+}
+
+export function remindInstant(fields: Pick<RemindFields, 'date' | 'h' | 'm'>, zone: string): number | null {
+    return wallInstant(fields.date, fields.h, fields.m, zone)
+}
+
+/** The `tag` of a post and the key of the page's posted set: one per version of an item. */
+export function remindTag(fields: Pick<RemindFields, 'id' | 'slot' | 'updatedAt'>): string {
+    return `rem:${fields.id}:${fields.slot}:${fields.updatedAt}`
+}
+
+/** Why a host shows a reminder as Listed only. */
+export type RemindListedReason = 'host' | 'app' | 'later-update'
+export type RemindCanNotify = { ok: true, denied?: boolean } | { ok: false, reason: RemindListedReason }
+/** What stands behind a Missed state: a ledger record, a reminder never turned on, an app that was closed, a host that cannot post. */
+export type RemindMissedCause = 'recorded' | 'not-armed' | 'not-open' | 'cannot-notify'
+
+export type RemindDerived =
+    | { kind: 'upcoming', instant: number, remindersOff: boolean, notificationsOff: boolean }
+    | { kind: 'listed', instant: number, reason: RemindListedReason }
+    | { kind: 'needs-confirmation', instant: number }
+    | { kind: 'notified', instant: number }
+    | { kind: 'missed', instant: number, cause: RemindMissedCause, reason: string | null }
+    | { kind: 'newer' }
+    | { kind: 'unreadable' }
+
+export interface RemindDeriveInput {
+    view: ScheduleView
+    now: number
+    /** The page's current IANA zone. */
+    zone: string
+    /** When this page life started its timer module. */
+    lifeStart: number
+    canNotify: RemindCanNotify
+    switchOn: boolean
+    armed: boolean
+    /** The ledger entry that counts for this version (`matchedEntry`), or null. */
+    matched: RemindLedgerEntry | null
+    /** `remindTag` of every version this page life posted. */
+    posted: ReadonlySet<string>
+}
+
+export function deriveRemindState(input: RemindDeriveInput): RemindDerived {
+    const { view, now, canNotify, matched } = input
+    if (view.status === 'unreadable') {
+        return { kind: 'unreadable' }
+    }
+    const fields = view.status === 'readable' ? readRemindFields(view.raw) : null
+    if (fields === null) {
+        return { kind: 'newer' }
+    }
+    const instant = remindInstant(fields, input.zone)
+    if (instant === null) {
+        return { kind: 'unreadable' }
+    }
+    if ((matched !== null && matched.state === 'notified') || input.posted.has(remindTag(fields))) {
+        return { kind: 'notified', instant }
+    }
+    if (instant > now) {
+        if (canNotify.ok === false) {
+            return { kind: 'listed', instant, reason: canNotify.reason }
+        }
+        return input.armed
+            ? { kind: 'upcoming', instant, remindersOff: !input.switchOn, notificationsOff: canNotify.denied === true }
+            : { kind: 'needs-confirmation', instant }
+    }
+    const settled = matched !== null && settles(matched)
+    if (input.armed && canNotify.ok && instant >= input.lifeStart && !settled) {
+        return { kind: 'upcoming', instant, remindersOff: !input.switchOn, notificationsOff: canNotify.denied === true }
+    }
+    if (matched !== null) {
+        return { kind: 'missed', instant, cause: 'recorded', reason: matched.reason ?? null }
+    }
+    if (!input.armed) {
+        return { kind: 'missed', instant, cause: 'not-armed', reason: null }
+    }
+    return { kind: 'missed', instant, cause: canNotify.ok ? 'not-open' : 'cannot-notify', reason: null }
+}
+
+/** The number of readable reminders with a future instant, whatever their arm state: what the cap of 50 counts. */
+export function countUpcoming(views: readonly ScheduleView[], now: number, zone: string): number {
+    let count = 0
+    for (const view of views) {
+        if (view.status !== 'readable' || view.envelope.action !== 'remind') {
+            continue
+        }
+        const fields = readRemindFields(view.raw)
+        const instant = fields === null ? null : remindInstant(fields, zone)
+        if (instant !== null && instant > now) {
+            count += 1
+        }
+    }
+    return count
+}
+
+/** Whether one more upcoming reminder would pass the cap. */
+export function upcomingCapReached(upcoming: number): boolean {
+    return upcoming >= REMIND_UPCOMING_CAP
+}
+
+/** Whether a readable reminder other than `excludeId` has the same trimmed text, date and time. */
+export function hasDuplicate(
+    views: readonly ScheduleView[],
+    candidate: Pick<RemindFields, 'text' | 'date' | 'h' | 'm'>,
+    excludeId?: string,
+): boolean {
+    const text = candidate.text.trim()
+    return views.some((view) => {
+        if (view.status !== 'readable' || view.envelope.action !== 'remind') {
+            return false
+        }
+        const fields = readRemindFields(view.raw)
+        return fields !== null && fields.id !== excludeId && fields.text.trim() === text
+            && fields.date === candidate.date && fields.h === candidate.h && fields.m === candidate.m
+    })
+}
+
+export type RemindLeadCheck = 'ok' | 'past' | 'too-soon' | 'invalid'
+
+/** The "at least 1 minute ahead" rule for creation, Edit and Confirm. */
+export function checkLeadTime(instant: number | null, now: number): RemindLeadCheck {
+    if (instant === null) {
+        return 'invalid'
+    }
+    if (instant <= now) {
+        return 'past'
+    }
+    return instant - now < REMIND_MIN_LEAD_MS ? 'too-soon' : 'ok'
+}

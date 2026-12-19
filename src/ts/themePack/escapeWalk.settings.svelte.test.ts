@@ -97,6 +97,7 @@ vi.mock('src/lib/Setting/Pages/PromptSettings.svelte', () => ({ default: () => {
 vi.mock('src/lib/Setting/Pages/Module/ModuleSettings.svelte', () => ({ default: () => {} }))
 vi.mock('src/lib/Setting/Pages/HotkeySettings.svelte', () => ({ default: () => {} }))
 vi.mock('src/lib/Setting/Pages/UsageStatisticsPage.svelte', () => ({ default: () => {} }))
+vi.mock('src/lib/Setting/Pages/RemindersSettings.svelte', () => ({ default: () => {} }))
 vi.mock('src/lib/SettingsShell/PersonasShellPage.svelte', () => ({ default: () => {} }))
 vi.mock('src/lib/SettingsShell/PluginsShellPage.svelte', () => ({ default: () => {} }))
 vi.mock('src/lib/Setting/SettingsLegalLinks.svelte', () => ({ default: () => {} }))

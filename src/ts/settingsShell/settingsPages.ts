@@ -3,11 +3,11 @@ import { language } from '../../lang'
 /** Stored on the device as the last page shown, so a later rename must map old ids. */
 export type SettingsPageId =
     | 'models' | 'connections' | 'features' | 'display' | 'input' | 'language'
-    | 'personas' | 'extensions' | 'data' | 'shortcuts' | 'statistics' | 'advanced'
+    | 'personas' | 'extensions' | 'data' | 'shortcuts' | 'statistics' | 'reminders' | 'advanced'
 
 export type SettingsViewId =
     | 'chatBot' | 'prompt' | 'modelsConnections' | 'connections' | 'features' | 'display' | 'input' | 'language'
-    | 'personas' | 'plugins' | 'modules' | 'data' | 'shortcuts' | 'slashCommands' | 'statistics' | 'advanced'
+    | 'personas' | 'plugins' | 'modules' | 'data' | 'shortcuts' | 'slashCommands' | 'statistics' | 'reminders' | 'advanced'
 
 export interface SettingsViewEntry {
     id: SettingsViewId
@@ -59,6 +59,7 @@ const PAGES: readonly SettingsPageEntry[] = [
         ],
     },
     { id: 'statistics', labelKey: 'settingsShellPageStatistics', views: single('statistics', 17, 'settingsShellPageStatistics') },
+    { id: 'reminders', labelKey: 'settingsShellPageReminders', views: single('reminders', 21, 'settingsShellPageReminders') },
     { id: 'advanced', labelKey: 'settingsShellPageAdvanced', views: single('advanced', 6, 'settingsShellPageAdvanced') },
 ]
 
