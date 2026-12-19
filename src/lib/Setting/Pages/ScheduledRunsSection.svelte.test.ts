@@ -1,0 +1,459 @@
+// @vitest-environment jsdom
+
+/**
+ * The scheduled runs section of the Reminders page: nothing until the first read answers; the locked switch; the off-app list
+ * with no control; the banners of an unreadable state, an unreadable day and a restore; the empty line; the groups and their rows;
+ * the actions that stay and go with the state read; Delete's confirmation; Turn on again through the set-time card; and the
+ * refresh pattern (list change, rescan, stale answer).
+ *
+ * MOCKED: `stores.svelte` (a plain reactive `DBState`), `alert` and the run commands (recorded calls, scripted listings). The
+ * section, the limits editor, the set-time card, the week strip, the copy lookups and the shared inputs are real.
+ *
+ * Labels: (G) guard over a new component; M22 and M28 name the mutants of the plan each row kills.
+ */
+import { flushSync, mount, tick, unmount } from 'svelte'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import type { Database } from '../../../ts/storage/database.svelte'
+import type { RunGroup, RunListEntry, RunListing, RunStateRead } from '../../../ts/process/utility/schedules/runCommands'
+import type { ScheduleView } from '../../../ts/process/utility/schedules/scheduleList'
+import type { WallRepeat } from '../../../ts/process/utility/schedules/scheduleDue'
+
+vi.mock(import('../../../ts/stores.svelte'), () => {
+    const state = $state({ db: {} as unknown as Database })
+    return { DBState: state } as unknown as typeof import('../../../ts/stores.svelte')
+})
+
+const mocks = vi.hoisted(() => ({
+    alertConfirm: vi.fn(async (_message: string) => true),
+    alertToast: vi.fn(),
+    listRuns: vi.fn(),
+    setRunPaused: vi.fn(),
+    deleteRun: vi.fn(),
+    createRun: vi.fn(),
+    editRun: vi.fn(),
+    prepareRun: vi.fn(),
+    saveRunCaps: vi.fn(),
+    resetRunCaps: vi.fn(),
+}))
+
+vi.mock('../../../ts/alert', () => ({ alertConfirm: mocks.alertConfirm, alertToast: mocks.alertToast }))
+vi.mock('../../../ts/process/utility/schedules/runCommands', () => ({
+    listRuns: mocks.listRuns,
+    setRunPaused: mocks.setRunPaused,
+    deleteRun: mocks.deleteRun,
+    createRun: mocks.createRun,
+    editRun: mocks.editRun,
+    prepareRun: mocks.prepareRun,
+    saveRunCaps: mocks.saveRunCaps,
+    resetRunCaps: mocks.resetRunCaps,
+}))
+
+import { language } from '../../../lang'
+import { requestRescan, resetRemindRuntimeForTests } from '../../../ts/process/utility/schedules/remindRuntime'
+import { capsOf } from '../../../ts/process/utility/schedules/scheduleLedger'
+import { DBState } from '../../../ts/stores.svelte'
+import ScheduledRunsSection from './ScheduledRunsSection.svelte'
+
+const text = language.scheduledRuns
+const caps = { replyTokens: 1000, minutes: 5, runsPerDay: 10, tokensPerDay: 100000, maxSchedules: 3 }
+const mounted: Array<ReturnType<typeof mount>> = []
+
+async function settle(): Promise<void> {
+    for (let round = 0; round < 4; round++) {
+        flushSync()
+        await tick()
+        await Promise.resolve()
+    }
+}
+
+function okState(extra: Partial<Extract<RunStateRead, { ok: true }>> = {}): RunStateRead {
+    return {
+        ok: true,
+        switchOn: false,
+        caps,
+        capNotes: { replyTokens: null, minutes: null, runsPerDay: null, tokensPerDay: null, maxSchedules: null },
+        capsShape: 'absent',
+        dayUnreadable: false,
+        views: new Map(),
+        ...extra,
+    }
+}
+
+function view(index: number, id: string, paused = false): ScheduleView {
+    return { status: 'readable', raw: { id }, index, envelope: { id, paused } as never }
+}
+
+function row(id: string, group: RunGroup, options: {
+    repeat?: WallRepeat, h?: number, m?: number, conversationGone?: boolean, title?: string | null, nextAt?: number | null,
+    last?: RunListEntry['last'], inert?: boolean, presetName?: string | null,
+} = {}): RunListEntry {
+    const index = Number(id.replace(/\D/g, '')) || 0
+    const inert = options.inert === true
+    return {
+        view: inert ? { status: 'inert', raw: { id }, index, envelope: { id, paused: false } as never } : view(index, id, group === 'paused'),
+        fields: inert ? null : {
+            id, conversationId: `conv-${id}`, presetId: 'p1', text: `text ${id}`, h: options.h ?? 9, m: options.m ?? 30,
+            repeat: options.repeat ?? { kind: 'daily' },
+        },
+        title: options.title === undefined ? 'Trip plan' : options.title,
+        conversationGone: options.conversationGone === true,
+        presetName: options.presetName === undefined ? 'Alpha' : options.presetName,
+        group,
+        nextAt: options.nextAt ?? null,
+        last: options.last ?? null,
+    }
+}
+
+function listing(entries: RunListEntry[], state: RunStateRead = okState(), extra: Partial<RunListing> = {}): RunListing {
+    return { state, listUnreadable: false, entries, ...extra }
+}
+
+async function render(value: RunListing): Promise<HTMLElement> {
+    mocks.listRuns.mockResolvedValue(value)
+    const target = document.createElement('div')
+    document.body.appendChild(target)
+    mounted.push(mount(ScheduledRunsSection, { target }))
+    await settle()
+    return target
+}
+
+/** The buttons of the rows; the Limits editor's own buttons are not among them. */
+const labels = (root: ParentNode): string[] => [...root.querySelectorAll('[data-testid="scheduled-run-item"] button')].map((button) => button.textContent?.trim() ?? '')
+
+function press(root: ParentNode, label: string, nth = 0): void {
+    const found = [...root.querySelectorAll('button')].filter((candidate) => candidate.textContent?.trim() === label)[nth]
+    if (!found) throw new Error(`no button ${label}`)
+    found.click()
+}
+
+const byId = (root: ParentNode, id: string): HTMLElement | null => root.querySelector(`[data-testid="${id}"]`)
+const unreadable = (): RunStateRead => ({ ok: false, reason: 'unreadable' })
+
+beforeEach(() => {
+    vi.clearAllMocks()
+    resetRemindRuntimeForTests()
+    DBState.db = { utilitySchedules: [] } as unknown as Database
+    mocks.alertConfirm.mockResolvedValue(true)
+    mocks.setRunPaused.mockReturnValue({ ok: true })
+    mocks.deleteRun.mockResolvedValue({ ok: true })
+    mocks.editRun.mockResolvedValue({ ok: true, armed: true })
+    mocks.prepareRun.mockResolvedValue({ ok: true, presetName: 'Alpha', caps })
+    mocks.saveRunCaps.mockResolvedValue({ ok: true })
+    mocks.resetRunCaps.mockResolvedValue({ ok: true })
+})
+
+afterEach(() => {
+    for (const component of mounted.splice(0)) unmount(component)
+    document.body.replaceChildren()
+})
+
+describe('the state of the section', () => {
+    test('T-W2 nothing is rendered until the first read answers', async () => {
+        let answer: (value: RunListing) => void = () => {}
+        mocks.listRuns.mockReturnValue(new Promise<RunListing>((resolve) => { answer = resolve }))
+        const target = document.createElement('div')
+        document.body.appendChild(target)
+        mounted.push(mount(ScheduledRunsSection, { target }))
+        await settle()
+        expect(target.querySelector('*')).toBeNull()
+        answer(listing([]))
+        await settle()
+        expect(byId(target, 'scheduled-runs-section')).not.toBeNull()
+    })
+
+    test('T-W2 the switch is disabled, shows the stored value, and a click writes nothing', async () => {
+        const off = await render(listing([row('a1', 'active')]))
+        const box = off.querySelector<HTMLInputElement>('input[type="checkbox"]')!
+        expect(box.disabled).toBe(true)
+        expect(box.checked).toBe(false)
+        expect(byId(off, 'scheduled-runs-locked-note')?.textContent).toBe(text.switchLockedNote)
+        box.click()
+        await settle()
+        expect(box.checked).toBe(false)
+        for (const command of [mocks.setRunPaused, mocks.deleteRun, mocks.editRun, mocks.createRun, mocks.saveRunCaps, mocks.resetRunCaps]) {
+            expect(command).not.toHaveBeenCalled()
+        }
+        document.body.replaceChildren()
+        const on = await render(listing([], okState({ switchOn: true })))
+        expect(on.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(true)
+    })
+
+    test('T-W2 M22 off the app the list is read-only: no switch, no Limits, no button, and the off-app line', async () => {
+        const root = await render(listing([row('a1', 'active'), row('p2', 'paused'), row('w3', 'newer', { inert: true })], { ok: false, reason: 'unsupported' }))
+        expect(byId(root, 'scheduled-runs-off-app')?.textContent).toBe(text.offAppNote)
+        expect(root.querySelector('input[type="checkbox"]')).toBeNull()
+        expect(byId(root, 'scheduled-runs-limits')).toBeNull()
+        expect(byId(root, 'scheduled-runs-locked-note')).toBeNull()
+        expect(labels(root)).toEqual([])
+        expect(root.querySelectorAll('[data-testid="scheduled-run-item"]')).toHaveLength(3)
+        expect(byId(root, 'scheduled-runs-group-needs-confirmation')).toBeNull()
+    })
+
+    test('T-W2 (E2b) off the app with no run there is no empty line, since it points to a Schedule button the web page lacks', async () => {
+        const root = await render(listing([], { ok: false, reason: 'unsupported' }))
+        expect(byId(root, 'scheduled-runs-off-app')).not.toBeNull()
+        expect(byId(root, 'scheduled-runs-empty')).toBeNull()
+    })
+
+    test('T-W2 an unreadable state shows its banner, no switch, read-only Limits, and keeps only Pause and Delete (N3)', async () => {
+        const root = await render(listing([row('a1', 'active'), row('p2', 'paused')], unreadable()))
+        expect(byId(root, 'scheduled-runs-state-banner')?.textContent).toBe(text.stateUnreadableBanner)
+        expect(root.querySelector('input[type="checkbox"]')).toBeNull()
+        expect(byId(root, 'scheduled-runs-locked-note')).not.toBeNull()
+        const inputs = [...root.querySelectorAll<HTMLInputElement>('[data-testid^="scheduled-runs-cap-"]')].filter((node) => node.tagName === 'INPUT')
+        expect(inputs).toHaveLength(5)
+        expect(inputs.every((input) => input.readOnly)).toBe(true)
+        const defaults = capsOf(undefined)
+        expect(inputs.map((input) => input.value)).toEqual([defaults.replyTokens, defaults.minutes, defaults.runsPerDay, defaults.tokensPerDay, defaults.maxSchedules].map(String))
+        const limits = byId(root, 'scheduled-runs-limits')!
+        expect(labels(limits)).toEqual([])
+        expect(labels(root)).toEqual([text.pause, text.delete, text.resume, text.delete])
+        expect(byId(root, 'scheduled-runs-group-needs-confirmation')).toBeNull()
+    })
+
+    test.each<['sealed' | 'failed']>([['sealed'], ['failed']])('T-W2 a %s read keeps Pause and Delete, drops Edit and Turn on again', async (reason) => {
+        const root = await render(listing([row('a1', 'active')], { ok: false, reason }))
+        expect(labels(root)).toEqual([text.pause, text.delete])
+        expect(root.querySelector('input[type="checkbox"]')).toBeNull()
+        if (reason === 'sealed') {
+            expect(byId(root, 'scheduled-runs-sealed-note')?.textContent).toBe(text.sealedNote)
+        } else {
+            expect(byId(root, 'scheduled-runs-action-error')?.textContent).toBe(text.failStoreRefused)
+        }
+    })
+
+    test('T-W2 M28 a read that is not ok never offers Edit or Turn on again, whatever group a row is in', async () => {
+        const root = await render(listing([row('a1', 'active'), row('c2', 'needs-confirmation')], unreadable()))
+        expect(labels(root)).not.toContain(text.edit)
+        expect(labels(root)).not.toContain(text.turnOnAgain)
+    })
+
+    test('T-W2 an unreadable day shows the banner and no action', async () => {
+        const root = await render(listing([], okState({ dayUnreadable: true })))
+        const banner = byId(root, 'scheduled-runs-day-banner')!
+        expect(banner.textContent).toBe(text.dayUnreadableBanner)
+        expect(banner.querySelector('button')).toBeNull()
+        const calm = await render(listing([]))
+        expect(byId(calm, 'scheduled-runs-day-banner')).toBeNull()
+    })
+
+    test('T-W2 no run shows the empty line, and no group', async () => {
+        const root = await render(listing([]))
+        expect(byId(root, 'scheduled-runs-empty')?.textContent).toBe(text.empty)
+        expect(root.querySelector('[data-testid^="scheduled-runs-group-"]')).toBeNull()
+    })
+
+    test('T-W2 an unreadable list container shows no empty line', async () => {
+        const root = await render(listing([], okState(), { listUnreadable: true }))
+        expect(byId(root, 'scheduled-runs-empty')).toBeNull()
+    })
+})
+
+describe('the rows', () => {
+    test('T-W2 each group shows in the fixed order with its heading', async () => {
+        const root = await render(listing([
+            row('w4', 'newer', { inert: true }), row('c3', 'needs-confirmation'), row('p2', 'paused'), row('a1', 'active'),
+        ]))
+        const order = [...root.querySelectorAll('[data-testid^="scheduled-runs-group-"]')].map((node) => node.getAttribute('data-testid'))
+        expect(order).toEqual(['active', 'paused', 'needs-confirmation', 'newer'].map((group) => `scheduled-runs-group-${group}`))
+        expect(byId(root, 'scheduled-runs-group-active')!.querySelector('h4')?.textContent).toBe(text.groupActive)
+        expect(byId(root, 'scheduled-runs-group-newer')!.querySelector('h4')?.textContent).toBe(text.groupNewer)
+    })
+
+    test('T-W2 a row leads with its time, then its text, conversation and preset, repeat, next and last', async () => {
+        const root = await render(listing([
+            row('a1', 'active', { repeat: { kind: 'weekly', days: [1, 3] }, nextAt: Date.UTC(2027, 0, 5, 9, 30), last: { state: 'done', at: Date.UTC(2027, 0, 4, 9, 31), slotAt: 1 } as never }),
+        ]))
+        const item = root.querySelector<HTMLElement>('[data-testid="scheduled-run-item"]')!
+        const time = byId(item, 'scheduled-run-time')!
+        expect(time.className).toContain('text-xl')
+        expect(time.className).toContain('font-semibold')
+        expect(time.className).toContain('tabular-nums')
+        expect(time.textContent).toContain('9:30')
+        expect(byId(item, 'scheduled-run-text')?.textContent).toBe('text a1')
+        expect(byId(item, 'scheduled-run-meta')?.textContent).toBe('Trip plan')
+        expect(byId(item, 'scheduled-run-preset')?.textContent).toBe(language.scheduledRuns.runsWith('Alpha'))
+        const strip = item.querySelector('[data-testid="week-strip"]')!
+        expect(strip.getAttribute('aria-hidden')).toBe('true')
+        expect([...strip.querySelectorAll('[data-day]')].filter((day) => day.getAttribute('data-filled') === 'true').map((day) => day.getAttribute('data-day'))).toEqual(['1', '3'])
+        expect(byId(item, 'scheduled-run-next')?.textContent).toContain('Next:')
+        expect(byId(item, 'scheduled-run-last')?.textContent).toContain('Last: done')
+    })
+
+    test('T-W2 (F1) the title and the preset are separate elements, and a run with no preset has no preset element', async () => {
+        const root = await render(listing([row('a1', 'active'), row('a2', 'active', { presetName: null })]))
+        const items = [...root.querySelectorAll('[data-testid="scheduled-run-item"]')]
+        expect(byId(items[0] as HTMLElement, 'scheduled-run-meta')?.textContent).toBe('Trip plan')
+        expect(byId(items[0] as HTMLElement, 'scheduled-run-preset')?.textContent).toBe('Runs with Alpha')
+        expect(byId(items[1] as HTMLElement, 'scheduled-run-meta')?.textContent).toBe('Trip plan')
+        expect(byId(items[1] as HTMLElement, 'scheduled-run-preset')).toBeNull()
+    })
+
+    test('T-W2 weekdays fill Monday to Friday, daily fills seven, and a once run shows its date and no strip', async () => {
+        const root = await render(listing([
+            row('a1', 'active', { repeat: { kind: 'weekdays' } }),
+            row('a2', 'active', { repeat: { kind: 'daily' } }),
+            row('a3', 'active', { repeat: { kind: 'once', date: '2027-03-03' } }),
+        ]))
+        const items = [...root.querySelectorAll('[data-testid="scheduled-run-item"]')]
+        const filled = (item: Element) => [...item.querySelectorAll('[data-filled="true"]')].map((node) => node.getAttribute('data-day'))
+        expect(filled(items[0])).toEqual(['1', '2', '3', '4', '5'])
+        expect(filled(items[1])).toHaveLength(7)
+        expect(items[2].querySelector('[data-testid="week-strip"]')).toBeNull()
+        expect(byId(items[2], 'scheduled-run-repeat')?.textContent).toContain('2027')
+    })
+
+    test('T-W2 a paused row says Paused and offers Resume', async () => {
+        const root = await render(listing([row('p1', 'paused')]))
+        expect(byId(root, 'scheduled-run-paused')?.textContent).toBe(text.paused)
+        expect(labels(root)).toContain(text.resume)
+        expect(labels(root)).not.toContain(text.pause)
+    })
+
+    test('T-W2 a needs-confirmation row has its note, Edit, Turn on again, Pause and Delete', async () => {
+        const root = await render(listing([row('c1', 'needs-confirmation')]))
+        expect(byId(root, 'scheduled-run-note')?.textContent).toBe(text.needsConfirmationNote)
+        expect(labels(root)).toEqual([text.edit, text.turnOnAgain, text.pause, text.delete])
+    })
+
+    test('T-W2 (N4) a newer row shows only the newer note: no next, no last, and Delete only', async () => {
+        const opaque = row('n1', 'newer', { nextAt: 5, last: { state: 'done', at: 5, slotAt: 5 } as never })
+        const root = await render(listing([opaque, row('w2', 'newer', { inert: true })]))
+        for (const item of root.querySelectorAll('[data-testid="scheduled-run-item"]')) {
+            expect(item.querySelector('[data-testid="scheduled-run-note"]')?.textContent).toBe(text.newerNote)
+            expect(item.querySelector('[data-testid="scheduled-run-next"]')).toBeNull()
+            expect(item.querySelector('[data-testid="scheduled-run-last"]')).toBeNull()
+        }
+        expect(labels(root)).toEqual([text.delete, text.delete])
+    })
+
+    test('T-W2 (E1) a row whose conversation was deleted reads Conversation deleted and has no Edit or Turn on again', async () => {
+        const root = await render(listing([
+            row('a1', 'active', { conversationGone: true, title: null }),
+            row('c2', 'needs-confirmation', { conversationGone: true, title: null }),
+        ]))
+        for (const meta of root.querySelectorAll('[data-testid="scheduled-run-meta"]')) {
+            expect(meta.textContent).toContain(language.reminders.conversationDeleted)
+        }
+        expect(labels(root)).toEqual([text.pause, text.delete, text.pause, text.delete])
+        expect(labels(root)).not.toContain(text.turnOnAgain)
+    })
+
+    test('T-W2 a conversation with no title reads Untitled conversation', async () => {
+        const root = await render(listing([row('a1', 'active', { title: null })]))
+        expect(byId(root, 'scheduled-run-meta')?.textContent).toContain(language.reminders.untitledConversation)
+    })
+})
+
+describe('the actions', () => {
+    test('T-W2 Delete asks first: a cancel calls nothing, a confirm calls the command with the view', async () => {
+        const target = row('a1', 'active')
+        const root = await render(listing([target]))
+        mocks.alertConfirm.mockResolvedValueOnce(false)
+        press(root, text.delete)
+        await settle()
+        expect(mocks.alertConfirm).toHaveBeenCalledWith(text.deleteConfirm)
+        expect(mocks.deleteRun).not.toHaveBeenCalled()
+        press(root, text.delete)
+        await settle()
+        expect(mocks.deleteRun).toHaveBeenCalledWith(target.view)
+    })
+
+    test('T-W2 Pause and Resume call the command with the view and the new state', async () => {
+        const active = row('a1', 'active')
+        const paused = row('p2', 'paused')
+        const root = await render(listing([active, paused]))
+        press(root, text.pause)
+        await settle()
+        expect(mocks.setRunPaused).toHaveBeenLastCalledWith(active.view, true)
+        press(root, text.resume)
+        await settle()
+        expect(mocks.setRunPaused).toHaveBeenLastCalledWith(paused.view, false)
+    })
+
+    test('T-W2 (E4) a second action reaching the handler while the first is pending calls nothing again', async () => {
+        let release: (value: { ok: true }) => void = () => {}
+        mocks.setRunPaused.mockReturnValue(new Promise((resolve) => { release = resolve }))
+        const root = await render(listing([row('a1', 'active')]))
+        // No flush between the two clicks: the button is not yet disabled, so the second click reaches the handler.
+        press(root, text.pause)
+        press(root, text.pause)
+        expect(mocks.setRunPaused).toHaveBeenCalledTimes(1)
+        release({ ok: true })
+        await settle()
+    })
+
+    test('T-W2 Turn on again opens the card pre-filled, and its Save calls editRun with the stored fields', async () => {
+        const target = row('c1', 'needs-confirmation', { repeat: { kind: 'weekly', days: [2, 4] }, h: 7, m: 5 })
+        const root = await render(listing([target]))
+        press(root, text.turnOnAgain)
+        await settle()
+        expect(root.querySelector<HTMLTextAreaElement>('[data-testid="schedule-run-text"]')?.value).toBe('text c1')
+        expect(root.querySelector<HTMLInputElement>('[data-testid="schedule-run-time"]')?.value).toBe('07:05')
+        press(byId(root, 'schedule-run-card')!, text.cardSave)
+        await settle()
+        expect(mocks.editRun).toHaveBeenCalledWith(target.view, { text: 'text c1', h: 7, m: 5, repeat: { kind: 'weekly', days: [2, 4] } })
+    })
+
+    test('T-W2 Edit opens the card and Cancel closes it', async () => {
+        const root = await render(listing([row('a1', 'active')]))
+        press(root, text.edit)
+        await settle()
+        expect(byId(root, 'schedule-run-card')).not.toBeNull()
+        press(byId(root, 'schedule-run-card')!, text.cardCancel)
+        await settle()
+        expect(byId(root, 'schedule-run-card')).toBeNull()
+    })
+
+    test('T-W2 a refused action shows its message, and a throwing one the generic message', async () => {
+        mocks.deleteRun.mockResolvedValueOnce({ ok: false, reason: 'absent' })
+        const root = await render(listing([row('a1', 'active')]))
+        press(root, text.delete)
+        await settle()
+        expect(root.querySelector('[role="alert"]')?.textContent).toBe(text.failAbsent)
+        mocks.deleteRun.mockRejectedValueOnce(new Error('boom'))
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+        press(root, text.delete)
+        await settle()
+        expect(root.querySelector('[role="alert"]')?.textContent).toBe(text.failGeneric)
+    })
+})
+
+describe('the refresh', () => {
+    test('T-W2 the list is read again on a list change and on a rescan', async () => {
+        await render(listing([]))
+        expect(mocks.listRuns).toHaveBeenCalledTimes(1)
+        requestRescan()
+        await settle()
+        expect(mocks.listRuns).toHaveBeenCalledTimes(2)
+        DBState.db.utilitySchedules = []
+        await settle()
+        expect(mocks.listRuns.mock.calls.length).toBeGreaterThanOrEqual(3)
+    })
+
+    test('T-W2 a slow older answer never replaces a newer one', async () => {
+        const slow = listing([row('a1', 'active')])
+        let release: (value: RunListing) => void = () => {}
+        mocks.listRuns.mockReturnValueOnce(new Promise<RunListing>((resolve) => { release = resolve }))
+        const target = document.createElement('div')
+        document.body.appendChild(target)
+        mounted.push(mount(ScheduledRunsSection, { target }))
+        await settle()
+        mocks.listRuns.mockResolvedValueOnce(listing([]))
+        requestRescan()
+        await settle()
+        expect(byId(target, 'scheduled-runs-empty')).not.toBeNull()
+        release(slow)
+        await settle()
+        expect(byId(target, 'scheduled-runs-empty')).not.toBeNull()
+        expect(target.querySelector('[data-testid="scheduled-run-item"]')).toBeNull()
+    })
+
+    test('T-W2 nothing in the section writes the run switch', async () => {
+        const root = await render(listing([row('a1', 'active')]))
+        const html = root.innerHTML
+        expect(html).not.toContain('data-part')
+        expect(root.querySelectorAll('input[type="checkbox"]')).toHaveLength(1)
+        expect(root.querySelector<HTMLInputElement>('input[type="checkbox"]')!.disabled).toBe(true)
+    })
+})

@@ -73,6 +73,9 @@ vi.mock('../../../ts/platform', () => ({
 vi.mock('../../../ts/process/utility/conversations/conversationStore', () => ({
     getSavedConversation: (id: string) => mocks.saved.get(id),
 }))
+vi.mock('./ScheduledRunsSection.svelte', () => ({
+    default: (_anchor: unknown) => {},
+}))
 
 import { language } from '../../../lang'
 import { REMIND_MISSED_REASONS } from '../../../ts/process/utility/schedules/remindLedger'
@@ -160,6 +163,15 @@ beforeEach(() => {
 afterEach(() => {
     for (const component of mounted.splice(0)) unmount(component)
     document.body.replaceChildren()
+})
+
+describe('the page title', () => {
+    test('T-R1 the h2 reads Reminders and scheduled runs, over an h3 Reminders heading', async () => {
+        const root = await render([])
+        expect(text.title).toBe('Reminders and scheduled runs')
+        expect(root.querySelector('h2')?.textContent).toBe(text.title)
+        expect(root.querySelector('h3')?.textContent).toBe(language.scheduledRuns.remindersHeading)
+    })
 })
 
 describe('the Reminders page list', () => {

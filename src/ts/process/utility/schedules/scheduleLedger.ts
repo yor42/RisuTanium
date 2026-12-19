@@ -34,7 +34,7 @@ export type ScheduleDay = { date: string, runs: number, tokens: number }
 export type ScheduleDayRead = { kind: 'absent' } | { kind: 'day', day: ScheduleDay } | { kind: 'unreadable' }
 
 type CapRange = { fallback: number, min: number, max: number }
-const CAP_RANGES: Readonly<Record<keyof ScheduleCaps, CapRange>> = {
+export const CAP_RANGES: Readonly<Record<keyof ScheduleCaps, CapRange>> = {
     replyTokens: { fallback: 1000, min: 100, max: 8000 },
     minutes: { fallback: 5, min: 1, max: 15 },
     runsPerDay: { fallback: 10, min: 1, max: 50 },

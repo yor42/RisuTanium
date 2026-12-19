@@ -1,0 +1,770 @@
+import type { JsonObject } from 'src/ts/storage/blockFrame'
+import { toPlainJson } from 'src/ts/storage/store2/codec/normalize'
+import { randomUuid } from 'src/ts/util/randomUuid'
+import { DBState } from '../../../stores.svelte'
+import type { Database } from '../../../storage/database.svelte'
+import { findAssistant } from '../assistants/assistantModel'
+import { codePointLength } from '../assistants/memoryModel'
+import { readAssistantBinding, type ConversationRecord } from '../conversations/conversationModel'
+import { getSavedConversation } from '../conversations/conversationStore'
+import { resolvePresetCopy, type UtilityMode } from '../utilityConversation.svelte'
+import { checkLeadTime, remindInstant } from './remindDue'
+import { isCalendarDate, isWallTime } from './remindRule'
+import { localZone, requestRescan } from './remindRuntime'
+import { isArmed, makeArm, scheduleArmHash } from './scheduleArmHash'
+import { dueSlot, readWallTrigger, type DueResult, type WallRepeat, type WallTrigger } from './scheduleDue'
+import {
+    CAP_RANGES, capsOf, copyRecord, dayOf, isRecord, ledgerOf, ownMember, readRunEntry, setMember,
+    type ScheduleCaps, type ScheduleRunEntry,
+} from './scheduleLedger'
+import { SCHEDULE_TEXT_MAX_CODE_POINTS, readSchedules, type ScheduleView } from './scheduleList'
+import { scheduleBoundAssistant, schedulePresetId, scheduleRunModel } from './scheduleRunTarget'
+import { patchScheduleState, writeScheduleArm, type ScheduleArmWrite } from './scheduleState'
+import {
+    createSchedule, deleteSchedule, setSchedulePaused, updateSchedule, type ScheduleRefusal, type ScheduleWrite,
+} from './scheduleStore'
+
+/**
+ * The scheduled-run commands: everything the person does to a `run` item and to the device's run limits. Each is one typed
+ * result; a refusal carries a code the UI maps to its own copy, and nothing here shows text.
+ *
+ * Nothing here ever writes `runs` (the switch) or `day` (the counters): the switch ships locked and the counters belong to the
+ * runner's claim port. A write of the limits keeps every member of the state file it does not name, unknown members of `caps`
+ * included. A run is confirmed by its arm: the arm is written first and the item in one synchronous step after re-checking, so
+ * a failure between them leaves no new item (an orphan arm, harmless) or, for an edit, the old definition reading "Needs confirmation".
+ * A failure between arm and item writes never leaves a run that runs without the person's confirmation. A failed Turn on again
+ * with an unchanged hash stays armed on a confirmed definition. Only a page with no arm store at all saves a run disarmed.
+ *
+ * This module never imports the runner: the arm hash it computes is `runArmHashOf`, a step-for-step copy of how the runner
+ * reads an item, and the parity tests run the real runner against what is created here.
+ */
+
+export interface RunDeps {
+    now: () => number
+    /** The IANA zone of this page's clock. */
+    zone: () => string
+    newId: () => string
+}
+
+export function defaultRunDeps(): RunDeps {
+    return { now: () => Date.now(), zone: localZone, newId: () => randomUuid() }
+}
+
+function depsOf(partial: Partial<RunDeps> | undefined): RunDeps {
+    return { ...defaultRunDeps(), ...partial }
+}
+
+export type RunRepeatInput =
+    | { kind: 'once', date: string }
+    | { kind: 'daily' }
+    | { kind: 'weekdays' }
+    | { kind: 'weekly', days: number[] }
+export type RunInput = { text: string, h: number, m: number, repeat: RunRepeatInput }
+export type CreateRunInput = RunInput & { conversationId: string }
+
+export type RunFailureReason =
+    | 'empty-text' | 'text-too-long' | 'invalid-time' | 'invalid-days' | 'past' | 'too-soon'
+    | 'conversation-gone' | 'no-preset' | 'assistant' | 'preset-refused' | 'no-model' | 'max-schedules'
+    | 'state-unreadable' | 'sealed' | 'unsupported' | 'arm-failed'
+    | 'list-refused' | 'absent' | 'not-editable' | 'edit-failed' | 'caps-invalid' | 'caps-unreadable' | 'store-refused'
+export type RunFailure = {
+    ok: false
+    reason: RunFailureReason
+    listReason?: ScheduleRefusal
+    /** The preset's own refusal text, for `preset-refused`. */
+    presetText?: string
+    /** The limits a `caps-invalid` answer names. */
+    fields?: (keyof ScheduleCaps)[]
+    /** The run limit in force, for `max-schedules`. */
+    max?: number
+}
+
+function fail(reason: RunFailureReason, extra: { listReason?: ScheduleRefusal, presetText?: string, fields?: (keyof ScheduleCaps)[], max?: number } = {}): RunFailure {
+    return { ok: false, reason, ...extra }
+}
+
+export type RunFields = {
+    id: string
+    conversationId: string
+    presetId: string
+    text: string
+    h: number
+    m: number
+    repeat: WallRepeat
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function plainObject(value: unknown): JsonObject {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+        throw new Error('A run member is not an object')
+    }
+    return value as JsonObject
+}
+
+/** The fields of a readable `run` entry, or null for anything the rule would not read. Never throws. */
+export function readRunFields(raw: JsonObject): RunFields | null {
+    const { target, run } = raw
+    const trigger = readWallTrigger(raw.trigger)
+    if (!isObject(target) || typeof target.conversationId !== 'string' || target.conversationId === '' || !isObject(run)
+        || typeof run.presetId !== 'string' || run.presetId === '' || trigger === null || typeof raw.id !== 'string' || raw.id === ''
+        || typeof raw.text !== 'string' || raw.text === '') {
+        return null
+    }
+    return {
+        id: raw.id, conversationId: target.conversationId, presetId: run.presetId, text: raw.text, h: trigger.time.h, m: trigger.time.m,
+        repeat: trigger.repeat,
+    }
+}
+
+/**
+ * Whether this page has an arm store: the answer `patchScheduleState` and `writeScheduleArm` give is `unsupported` exactly
+ * when the store kind is not Tauri's, so this is the same predicate, never a platform guess.
+ */
+export async function runsSupported(): Promise<boolean> {
+    try {
+        const module = await import('src/ts/storage/store/appStore')
+        return await module.getAppStoreKind() === 'tauri'
+    } catch {
+        return false
+    }
+}
+
+// ---- The target: preset, arm hash ----
+
+/** The preset id a new or refreshed run stores: the bound assistant's own preset when the conversation is bound, else the record's. */
+export function runPresetChoiceOf(record: ConversationRecord): string | null {
+    const binding = readAssistantBinding(record)
+    if (binding.kind === 'bound') {
+        const assistant = findAssistant(binding.id)
+        if (assistant !== undefined) {
+            return assistant.presetId ?? record.preset?.id ?? null
+        }
+    }
+    return record.preset?.id ?? null
+}
+
+export type RunArmRefusal = {
+    reason: 'assistant' | 'no-preset' | 'preset-refused' | 'no-model' | 'not-editable'
+    presetText?: string
+}
+export type RunArmDerivation = {
+    hash: string | null
+    conversationGone: boolean
+    presetName: string | null
+    refusal: RunArmRefusal | null
+}
+
+/**
+ * The arm hash of a `run` definition as the runner reads it, the one derivation create, edit, the card's preview and the
+ * listing share. It copies the runner's item read step for step, the deleted-conversation branch included: a conversation that
+ * is gone hashes with the item's own `run.presetId`, mode `utility` and no assistant. A saved conversation resolves the preset
+ * only through `schedulePresetId`, never through the record's own preset.
+ */
+export async function runArmHashOf(db: Database, raw: JsonObject): Promise<RunArmDerivation> {
+    const target: unknown = raw.target
+    const run: unknown = raw.run
+    if (!isObject(target) || typeof target.conversationId !== 'string' || !isObject(run) || typeof run.presetId !== 'string'
+        || typeof raw.text !== 'string' || readWallTrigger(raw.trigger) === null) {
+        return { hash: null, conversationGone: false, presetName: null, refusal: { reason: 'not-editable' } }
+    }
+    const saved = getSavedConversation(target.conversationId)
+    const mode: UtilityMode = saved?.record.mode === 'hybrid' ? 'hybrid' : 'utility'
+    const presetRead = saved === undefined ? { ok: true as const, presetId: run.presetId } : schedulePresetId(saved.record, run.presetId)
+    const assistant = saved === undefined ? undefined : scheduleBoundAssistant(saved.record)
+    const resolved = presetRead.ok ? resolvePresetCopy(db, presetRead.presetId, { kind: 'mode', mode, assistant }) : null
+    const model = resolved !== null && resolved.ok ? scheduleRunModel(db, resolved.found) : null
+    const derived = { conversationGone: saved === undefined, presetName: resolved !== null && resolved.ok ? resolved.found.name : null }
+    if (!presetRead.ok) {
+        return { hash: null, ...derived, refusal: { reason: 'assistant' } }
+    }
+    if (resolved !== null && resolved.ok === false) {
+        return {
+            hash: null, ...derived,
+            refusal: resolved.reason === 'gone' ? { reason: 'no-preset' } : { reason: 'preset-refused', presetText: resolved.text },
+        }
+    }
+    if (model === null) {
+        return { hash: null, ...derived, refusal: { reason: 'no-model' } }
+    }
+    return { hash: await scheduleArmHash(raw, model), ...derived, refusal: null }
+}
+
+function refusalFailure(refusal: RunArmRefusal): RunFailure {
+    return refusal.presetText === undefined ? fail(refusal.reason) : fail(refusal.reason, { presetText: refusal.presetText })
+}
+
+// ---- The state file: read-only view ----
+
+export type RunViewRead = { armAt: number | null, entry: ScheduleRunEntry | 'opaque' | null }
+export type CapNote = 'default' | 'clamped' | null
+export type RunStateReadRefusal = 'sealed' | 'unsupported' | 'unreadable' | 'failed'
+export type RunStateRead =
+    | {
+        ok: true
+        switchOn: boolean
+        caps: ScheduleCaps
+        /** Per limit: `default` when the stored value is not a number, `clamped` when it was floored or clamped, else null. */
+        capNotes: Record<keyof ScheduleCaps, CapNote>
+        capsShape: 'absent' | 'object' | 'unreadable'
+        dayUnreadable: boolean
+        views: Map<string, RunViewRead>
+    }
+    | { ok: false, reason: RunStateReadRefusal }
+
+const CAP_NAMES = Object.keys(CAP_RANGES) as (keyof ScheduleCaps)[]
+
+function capNoteOf(stored: Record<string, unknown>, name: keyof ScheduleCaps): CapNote {
+    if (!Object.hasOwn(stored, name)) {
+        return null
+    }
+    const value = stored[name]
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+        return 'default'
+    }
+    const range = CAP_RANGES[name]
+    return Math.min(range.max, Math.max(range.min, Math.floor(value))) === value ? null : 'clamped'
+}
+
+/**
+ * One read-only step of the state chain: the switch, the limits with their notes, whether the day counters read, and the arm and
+ * ledger view of each requested item. The view logic is that of the claim port's snapshot. It never writes and never creates the
+ * file: its patch is always null.
+ */
+export async function readRunState(items: readonly { id: string, armHash: string | null }[]): Promise<RunStateRead> {
+    const answer = await patchScheduleState<RunStateRead>((state) => {
+        const ledger = ledgerOf(state)
+        const views = new Map<string, RunViewRead>()
+        for (const { id, armHash } of items) {
+            const arm = isRecord(state.arms) ? ownMember(state.arms, id) : undefined
+            let entry: RunViewRead['entry'] = null
+            if (ledger === null) {
+                entry = 'opaque'
+            } else if (ledger !== undefined) {
+                const raw = ownMember(ledger, id)
+                if (raw !== undefined) {
+                    const read = readRunEntry(raw)
+                    entry = read.kind === 'run' ? read.entry : 'opaque'
+                }
+            }
+            views.set(id, { armAt: isArmed(arm, armHash) ? arm.at : null, entry })
+        }
+        const capsShape = state.caps === undefined ? 'absent' : isRecord(state.caps) ? 'object' : 'unreadable'
+        const stored = isRecord(state.caps) ? state.caps : {}
+        const capNotes = {} as Record<keyof ScheduleCaps, CapNote>
+        for (const name of CAP_NAMES) {
+            capNotes[name] = capNoteOf(stored, name)
+        }
+        return {
+            patch: null,
+            result: {
+                ok: true, switchOn: isRecord(state.runs) && state.runs.on === true, caps: capsOf(state.caps), capNotes, capsShape,
+                dayUnreadable: dayOf(state.day).kind === 'unreadable', views,
+            },
+        }
+    })
+    return answer.ok === false ? { ok: false, reason: answer.reason } : answer.result
+}
+
+function stateFailure(reason: RunStateReadRefusal): RunFailure {
+    switch (reason) {
+        case 'sealed': return fail('sealed')
+        case 'unreadable': return fail('state-unreadable')
+        case 'unsupported': return fail('unsupported')
+        case 'failed': return fail('store-refused')
+    }
+}
+
+// ---- Fields ----
+
+function validDays(days: unknown): days is number[] {
+    return Array.isArray(days) && days.length > 0 && days.every((day) => typeof day === 'number' && Number.isInteger(day) && day >= 0 && day <= 6)
+        && new Set<unknown>(days).size === days.length
+}
+
+/** The first failure of the fields a run is created or edited with, or null. */
+function checkFields(text: string, h: number, m: number, repeat: RunRepeatInput, zone: string, now: number): RunFailure | null {
+    if (text === '') {
+        return fail('empty-text')
+    }
+    if (codePointLength(text) > SCHEDULE_TEXT_MAX_CODE_POINTS) {
+        return fail('text-too-long')
+    }
+    if (!isWallTime(h, m)) {
+        return fail('invalid-time')
+    }
+    switch (repeat.kind) {
+        case 'once': {
+            if (!isCalendarDate(repeat.date)) {
+                return fail('invalid-time')
+            }
+            const lead = checkLeadTime(remindInstant({ date: repeat.date, h, m }, zone), now)
+            return lead === 'ok' ? null : fail(lead === 'invalid' ? 'invalid-time' : lead)
+        }
+        case 'daily':
+        case 'weekdays':
+            return null
+        case 'weekly':
+            return validDays(repeat.days) ? null : fail('invalid-days')
+        default:
+            return fail('invalid-time')
+    }
+}
+
+/** The stored shape of a validated repeat: weekly days sorted. */
+function storedRepeat(repeat: RunRepeatInput): JsonObject {
+    switch (repeat.kind) {
+        case 'once': return { kind: 'once', date: repeat.date }
+        case 'weekly': return { kind: 'weekly', days: [...repeat.days].sort((a, b) => a - b) }
+        default: return { kind: repeat.kind }
+    }
+}
+
+export type RunEditValues = { text: string, h: number, m: number, repeat: RunRepeatInput, presetId: string }
+
+/**
+ * The assignments of an Edit, on a deep plain copy of the stored entry: text, time, repeat and preset. The repeat is edited in
+ * place: its kind is set, the member of the old kind (`date` or `days`) goes when the kind changes, and every other member stays.
+ */
+export function applyRunEdit(copy: JsonObject, values: RunEditValues): void {
+    const trigger = plainObject(copy.trigger)
+    const time = plainObject(trigger.time)
+    const repeat = plainObject(trigger.repeat)
+    const run = plainObject(copy.run)
+    const next = storedRepeat(values.repeat)
+    if (repeat.kind !== next.kind) {
+        if (repeat.kind === 'once') {
+            delete repeat.date
+        } else if (repeat.kind === 'weekly') {
+            delete repeat.days
+        }
+    }
+    for (const name of Object.keys(next)) {
+        repeat[name] = next[name]
+    }
+    copy.text = values.text
+    time.h = values.h
+    time.m = values.m
+    run.presetId = values.presetId
+}
+
+/** A new raw `run` entry with the rule's members only (MC-13207): never a grant, handle, approval or alias. */
+function buildRunItem(id: string, conversationId: string, values: RunEditValues, now: number): JsonObject {
+    return {
+        v: 1,
+        id,
+        action: 'run',
+        target: { kind: 'utility', conversationId },
+        trigger: { kind: 'wall', time: { h: values.h, m: values.m }, repeat: storedRepeat(values.repeat) },
+        run: { presetId: values.presetId },
+        text: values.text,
+        createdAt: now,
+        updatedAt: now,
+    }
+}
+
+// ---- The list ----
+
+function liveViews(): ScheduleView[] | null {
+    const state = readSchedules(DBState.db.utilitySchedules)
+    if (state.kind === 'container') {
+        return null
+    }
+    return state.kind === 'list' ? state.items : []
+}
+
+/** The live view the given one stands for (same stored object), or null when the list changed since. */
+function liveViewOf(view: ScheduleView): ScheduleView | null {
+    const state = readSchedules(DBState.db.utilitySchedules)
+    if (state.kind !== 'list') {
+        return null
+    }
+    const at = state.raw.indexOf(view.raw)
+    return at < 0 ? null : state.items[at]
+}
+
+/** Every stored `run` entry, readable or not understood by this build. */
+function storedRunCount(views: readonly ScheduleView[]): number {
+    return views.filter((view) => view.status !== 'unreadable' && view.envelope.action === 'run').length
+}
+
+function listFailure(written: Extract<ScheduleWrite, { ok: false }>): RunFailure {
+    return written.reason === 'absent' ? fail('absent') : fail('list-refused', { listReason: written.reason })
+}
+
+// ---- Arm writes ----
+
+/** The failure an arm-write answer maps to; null for `unsupported`, which saves the item disarmed. */
+function armFailure(written: Extract<ScheduleArmWrite, { ok: false }>): RunFailure | null {
+    switch (written.reason) {
+        case 'sealed': return fail('sealed')
+        case 'unreadable': return fail('state-unreadable')
+        case 'failed': return fail('arm-failed')
+        case 'unsupported': return null
+    }
+}
+
+/** Writes the arm of `id`; `armed` is false only for a page with no arm store. */
+async function writeArm(id: string, hash: string, at: number): Promise<{ ok: true, armed: boolean } | RunFailure> {
+    const written = await writeScheduleArm(id, makeArm(hash, at))
+    if (written.ok === false) {
+        return armFailure(written) ?? { ok: true, armed: false }
+    }
+    return { ok: true, armed: true }
+}
+
+/** The one state pre-read of a write: whether this page has an arm store, and the limits. */
+async function preRead(): Promise<{ ok: true, supported: boolean, maxSchedules: number } | RunFailure> {
+    const read = await readRunState([])
+    if (read.ok === true) {
+        return { ok: true, supported: true, maxSchedules: read.caps.maxSchedules }
+    }
+    if (read.reason === 'unsupported') {
+        return { ok: true, supported: false, maxSchedules: capsOf(undefined).maxSchedules }
+    }
+    return stateFailure(read.reason)
+}
+
+// ---- Commands ----
+
+export type CreateRunResult = { ok: true, id: string, armed: boolean } | RunFailure
+export type EditRunResult = { ok: true, armed: boolean } | RunFailure
+export type RunDone = { ok: true } | RunFailure
+
+/**
+ * Creates a run in a saved conversation: validates, resolves the preset the conversation uses now, writes the arm first and then
+ * the item in one synchronous step after re-checking the fields and the count of stored runs.
+ */
+export async function createRun(input: CreateRunInput, partial?: Partial<RunDeps>): Promise<CreateRunResult> {
+    const deps = depsOf(partial)
+    const text = input.text.trim()
+    const invalid = checkFields(text, input.h, input.m, input.repeat, deps.zone(), deps.now())
+    if (invalid !== null) {
+        return invalid
+    }
+    const saved = getSavedConversation(input.conversationId)
+    if (saved === undefined) {
+        return fail('conversation-gone')
+    }
+    const presetId = runPresetChoiceOf(saved.record)
+    if (presetId === null) {
+        return fail('no-preset')
+    }
+    const views = liveViews()
+    if (views === null) {
+        return fail('list-refused', { listReason: 'container' })
+    }
+    const pre = await preRead()
+    if (pre.ok === false) {
+        return pre
+    }
+    if (storedRunCount(views) >= pre.maxSchedules) {
+        return fail('max-schedules', { max: pre.maxSchedules })
+    }
+    const id = deps.newId()
+    const values: RunEditValues = { text, h: input.h, m: input.m, repeat: input.repeat, presetId }
+    const raw = buildRunItem(id, input.conversationId, values, deps.now())
+    const derived = await runArmHashOf(DBState.db, raw)
+    if (derived.refusal !== null) {
+        return refusalFailure(derived.refusal)
+    }
+    if (derived.hash === null) {
+        return fail('arm-failed')
+    }
+    let armed = false
+    if (pre.supported) {
+        const written = await writeArm(id, derived.hash, deps.now())
+        if (written.ok === false) {
+            return written
+        }
+        armed = written.armed
+    }
+    // One synchronous step from here: nothing is awaited between the re-check and the write.
+    const checked = checkFields(text, input.h, input.m, input.repeat, deps.zone(), deps.now())
+    if (checked !== null) {
+        return checked
+    }
+    const after = liveViews()
+    if (after === null) {
+        return fail('list-refused', { listReason: 'container' })
+    }
+    if (storedRunCount(after) >= pre.maxSchedules) {
+        return fail('max-schedules', { max: pre.maxSchedules })
+    }
+    const written = createSchedule(raw)
+    if (written.ok === false) {
+        if (written.reason === 'forbidden-member') {
+            console.error('Scheduled runs: A new run was refused for a forbidden member')
+        }
+        return fail('list-refused', { listReason: written.reason })
+    }
+    requestRescan()
+    return { ok: true, id, armed }
+}
+
+/**
+ * Edits a run, and serves Turn on again with the stored fields unchanged. Saving is the person's new confirmation: the new
+ * definition's arm is written first, whatever the prior arm state was, and the item in one synchronous step after re-checking
+ * that it still exists. `run.presetId` is refreshed to the conversation's current preset. A refusal of the item write after the
+ * arm write leaves the old definition stored under an arm of the new one, which reads "Needs confirmation": nothing runs that
+ * the person did not confirm.
+ */
+export async function editRun(view: ScheduleView, input: RunInput, partial?: Partial<RunDeps>): Promise<EditRunResult> {
+    const deps = depsOf(partial)
+    const text = input.text.trim()
+    const invalid = checkFields(text, input.h, input.m, input.repeat, deps.zone(), deps.now())
+    if (invalid !== null) {
+        return invalid
+    }
+    const live = liveViewOf(view)
+    const fields = live !== null && live.status === 'readable' && live.envelope.action === 'run' ? readRunFields(live.raw) : null
+    if (live === null || fields === null) {
+        return fail(live === null ? 'absent' : 'not-editable')
+    }
+    const saved = getSavedConversation(fields.conversationId)
+    if (saved === undefined) {
+        return fail('conversation-gone')
+    }
+    const presetId = runPresetChoiceOf(saved.record)
+    if (presetId === null) {
+        return fail('no-preset')
+    }
+    const values: RunEditValues = { text, h: input.h, m: input.m, repeat: input.repeat, presetId }
+    let draft: JsonObject
+    try {
+        draft = plainObject(toPlainJson(live.raw))
+        applyRunEdit(draft, values)
+    } catch {
+        return fail('edit-failed')
+    }
+    const derived = await runArmHashOf(DBState.db, draft)
+    if (derived.refusal !== null) {
+        return refusalFailure(derived.refusal)
+    }
+    if (derived.hash === null) {
+        return fail('arm-failed')
+    }
+    const pre = await preRead()
+    if (pre.ok === false) {
+        return pre
+    }
+    let armed = false
+    if (pre.supported) {
+        const written = await writeArm(fields.id, derived.hash, deps.now())
+        if (written.ok === false) {
+            return written
+        }
+        armed = written.armed
+    }
+    // One synchronous step from here: the item is found again, then written.
+    if (liveViewOf(view) === null) {
+        return fail('absent')
+    }
+    try {
+        const written = updateSchedule(view, (copy) => { applyRunEdit(copy, values) }, deps.now())
+        if (written.ok === false) {
+            return fail('list-refused', { listReason: written.reason })
+        }
+    } catch (error) {
+        console.error('Scheduled runs: An Edit failed:', error)
+        return fail('edit-failed')
+    }
+    requestRescan()
+    return { ok: true, armed }
+}
+
+/** Pauses or resumes a run. The arm is untouched: the hash ignores `paused`. */
+export function setRunPaused(view: ScheduleView, paused: boolean): RunDone {
+    const written = setSchedulePaused(view, paused)
+    if (written.ok === false) {
+        return listFailure(written)
+    }
+    requestRescan()
+    return { ok: true }
+}
+
+/** Deletes a run, then drops its arm best effort; its ledger entry is left (the claim port owns it). */
+export async function deleteRun(view: ScheduleView): Promise<RunDone> {
+    const written = deleteSchedule(view)
+    if (written.ok === false) {
+        return listFailure(written)
+    }
+    if (view.status !== 'unreadable') {
+        try {
+            await writeScheduleArm(view.envelope.id, null)
+        } catch (error) {
+            console.error('Scheduled runs: An arm could not be dropped:', error)
+        }
+    }
+    requestRescan()
+    return { ok: true }
+}
+
+// ---- The preview of the card ----
+
+export type PrepareRunResult = { ok: true, presetName: string, caps: ScheduleCaps } | RunFailure
+
+/** What the set-time card shows before Save: the preset a run would use now and the limits in force. Writes nothing. */
+export async function prepareRun(conversationId: string): Promise<PrepareRunResult> {
+    const saved = getSavedConversation(conversationId)
+    if (saved === undefined) {
+        return fail('conversation-gone')
+    }
+    const presetId = runPresetChoiceOf(saved.record)
+    if (presetId === null) {
+        return fail('no-preset')
+    }
+    const probe = buildRunItem('probe', conversationId, { text: 'probe', h: 0, m: 0, repeat: { kind: 'daily' }, presetId }, 0)
+    const derived = await runArmHashOf(DBState.db, probe)
+    if (derived.refusal !== null) {
+        return refusalFailure(derived.refusal)
+    }
+    if (derived.hash === null || derived.presetName === null) {
+        return fail('arm-failed')
+    }
+    const read = await readRunState([])
+    return { ok: true, presetName: derived.presetName, caps: read.ok ? read.caps : capsOf(undefined) }
+}
+
+// ---- The limits ----
+
+/** Writes the five limits after validating all of them: nothing is clamped, and a refusal writes nothing. */
+export async function saveRunCaps(values: ScheduleCaps): Promise<RunDone> {
+    const bad = CAP_NAMES.filter((name) => {
+        const value: unknown = values[name]
+        const range = CAP_RANGES[name]
+        return typeof value !== 'number' || !Number.isInteger(value) || value < range.min || value > range.max
+    })
+    if (bad.length > 0) {
+        return fail('caps-invalid', { fields: bad })
+    }
+    const answer = await patchScheduleState<'ok' | 'caps-unreadable'>((state) => {
+        if (state.caps !== undefined && !isRecord(state.caps)) {
+            return { patch: null, result: 'caps-unreadable' }
+        }
+        const next = copyRecord(isRecord(state.caps) ? state.caps : undefined)
+        for (const name of CAP_NAMES) {
+            setMember(next, name, values[name])
+        }
+        return { patch: { set: { caps: next } }, result: 'ok' }
+    })
+    if (answer.ok === false) {
+        return stateFailure(answer.reason)
+    }
+    return answer.result === 'ok' ? { ok: true } : fail('caps-unreadable')
+}
+
+/** Drops the five limits and keeps every other member of `caps`. An absent `caps` writes nothing, so Reset never creates the file. */
+export async function resetRunCaps(): Promise<RunDone> {
+    const answer = await patchScheduleState<'ok' | 'caps-unreadable'>((state) => {
+        if (state.caps === undefined) {
+            return { patch: null, result: 'ok' }
+        }
+        if (!isRecord(state.caps)) {
+            return { patch: null, result: 'caps-unreadable' }
+        }
+        const next = copyRecord(state.caps)
+        for (const name of CAP_NAMES) {
+            delete next[name]
+        }
+        return { patch: { set: { caps: next } }, result: 'ok' }
+    })
+    if (answer.ok === false) {
+        return stateFailure(answer.reason)
+    }
+    return answer.result === 'ok' ? { ok: true } : fail('caps-unreadable')
+}
+
+// ---- The listing ----
+
+export type RunGroup = 'active' | 'paused' | 'needs-confirmation' | 'newer'
+
+export interface RunListEntry {
+    view: ScheduleView
+    /** The readable fields, or null for an entry this build does not run. */
+    fields: RunFields | null
+    /** The conversation's title; null when it is gone or has none. */
+    title: string | null
+    conversationGone: boolean
+    presetName: string | null
+    group: RunGroup
+    /** The next slot or the slot due now; null where the state is not readable, a clock change stands, or the run does not wait. */
+    nextAt: number | null
+    last: ScheduleRunEntry | null
+}
+
+export interface RunListing {
+    state: RunStateRead
+    /** The list is not an array: no entry is shown and every list write refuses. */
+    listUnreadable: boolean
+    entries: RunListEntry[]
+}
+
+function nextOf(trigger: WallTrigger, zone: string, now: number, floorAt: number, entry: ScheduleRunEntry | null): number | null {
+    let due: DueResult
+    try {
+        due = dueSlot({ trigger, zone, now, floorAt, last: entry === null ? null : { slotAt: entry.slotAt, at: entry.at } })
+    } catch {
+        return null
+    }
+    if (due.kind === 'due') {
+        return due.slotAt
+    }
+    return due.kind === 'idle' ? due.nextAt : null
+}
+
+/**
+ * Every `run` entry of the list with its group. The arm hash of each is `runArmHashOf`, the runner's own reading, so a row reads
+ * "Active" exactly when the runner would treat its arm as confirming. Where the state file cannot be read no arm or ledger is
+ * known: rows are `active`, `paused` or `newer`, never `needs-confirmation`, and carry no next or last time.
+ */
+export async function listRuns(partial?: Partial<RunDeps>): Promise<RunListing> {
+    const deps = depsOf(partial)
+    const db = DBState.db
+    const list = readSchedules(db.utilitySchedules)
+    const items = list.kind === 'list' ? list.items : []
+    const found: { view: Exclude<ScheduleView, { status: 'unreadable' }>, fields: RunFields | null, derived: RunArmDerivation | null }[] = []
+    for (const view of items) {
+        if (view.status === 'unreadable' || view.envelope.action !== 'run') {
+            continue
+        }
+        if (view.status === 'inert') {
+            found.push({ view, fields: null, derived: null })
+        } else {
+            found.push({ view, fields: readRunFields(view.raw), derived: await runArmHashOf(db, view.raw) })
+        }
+    }
+    const state = await readRunState(found.map(({ view, derived }) => ({ id: view.envelope.id, armHash: derived === null ? null : derived.hash })))
+    const now = deps.now()
+    const zone = deps.zone()
+    const entries: RunListEntry[] = []
+    for (const { view, fields, derived } of found) {
+        const read = state.ok ? state.views.get(view.envelope.id) : undefined
+        let group: RunGroup
+        if (view.status === 'inert') {
+            group = 'newer'
+        } else if (view.envelope.paused) {
+            group = 'paused'
+        } else if (!state.ok) {
+            group = 'active'
+        } else if (read === undefined || read.entry === 'opaque') {
+            group = 'newer'
+        } else {
+            group = read.armAt === null ? 'needs-confirmation' : 'active'
+        }
+        const last = read !== undefined && read.entry !== 'opaque' ? read.entry : null
+        const trigger = fields === null ? null : readWallTrigger(view.raw.trigger)
+        const waits = group === 'active' || group === 'needs-confirmation'
+        const nextAt = waits && trigger !== null && read !== undefined
+            ? nextOf(trigger, zone, now, read.armAt ?? view.envelope.createdAt, last)
+            : null
+        const title = fields === null ? null : getSavedConversation(fields.conversationId)?.record.title ?? null
+        entries.push({
+            view, fields, title: title === '' ? null : title, conversationGone: derived !== null && derived.conversationGone,
+            presetName: derived === null ? null : derived.presetName, group, nextAt, last,
+        })
+    }
+    return { state, listUnreadable: list.kind === 'container', entries }
+}

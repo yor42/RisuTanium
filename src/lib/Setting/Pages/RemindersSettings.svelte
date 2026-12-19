@@ -20,6 +20,7 @@
     import Button from 'src/lib/UI/GUI/Button.svelte'
     import CheckInput from 'src/lib/UI/GUI/CheckInput.svelte'
     import ReminderEditor from 'src/lib/Utility/ReminderEditor.svelte'
+    import ScheduledRunsSection from './ScheduledRunsSection.svelte'
 
     /** The list is derived again at least this often, so a due time that passes while the page is open changes its state. */
     const TICK_MS = 30 * 1000
@@ -209,6 +210,7 @@
 </script>
 
 <h2 class="mb-2 text-2xl font-bold mt-2">{language.reminders.title}</h2>
+<h3 class="mb-2 text-lg font-semibold">{language.scheduledRuns.remindersHeading}</h3>
 
 <div class="mb-4">
     <CheckInput bind:check={switchOn} name={language.reminders.switchLabel} onChange={(on) => { void onSwitch(on) }} />
@@ -296,3 +298,5 @@
         </ul>
     </section>
 {/each}
+
+<ScheduledRunsSection />

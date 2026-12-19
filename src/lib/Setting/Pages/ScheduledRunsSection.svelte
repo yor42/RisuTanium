@@ -1,0 +1,242 @@
+<script lang="ts">
+    import { onMount, untrack } from 'svelte'
+    import { language } from 'src/lang'
+    import { alertConfirm } from 'src/ts/alert'
+    import {
+        deleteRun, listRuns, setRunPaused,
+        type RunDone, type RunFields, type RunGroup, type RunListEntry, type RunListing,
+    } from 'src/ts/process/utility/schedules/runCommands'
+    import { failureText, formatRunTime, groupTitle, lastLine, nextLine, repeatSummary } from 'src/ts/process/utility/schedules/runCopy'
+    import { onRescanRequest } from 'src/ts/process/utility/schedules/remindRuntime'
+    import type { WallRepeat } from 'src/ts/process/utility/schedules/scheduleDue'
+    import type { ScheduleView } from 'src/ts/process/utility/schedules/scheduleList'
+    import { DBState } from 'src/ts/stores.svelte'
+    import Button from 'src/lib/UI/GUI/Button.svelte'
+    import CheckInput from 'src/lib/UI/GUI/CheckInput.svelte'
+    import ScheduleRunCard from 'src/lib/Utility/ScheduleRunCard.svelte'
+    import WeekStrip from 'src/lib/Utility/WeekStrip.svelte'
+    import ScheduledRunLimits from './ScheduledRunLimits.svelte'
+
+    /** The list is derived again at least this often, so a slot that passes while the page is open changes its row. */
+    const TICK_MS = 30 * 1000
+    const GROUP_ORDER: readonly RunGroup[] = ['active', 'paused', 'needs-confirmation', 'newer']
+    const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6]
+    const WEEKDAYS = [1, 2, 3, 4, 5]
+
+    let listing = $state<RunListing | null>(null)
+    let editing = $state<{ view: ScheduleView, fields: RunFields } | null>(null)
+    let actionError = $state('')
+    let busy = $state(false)
+
+    // A refresh that finishes after a newer one started is dropped, so a slow read never shows an older list.
+    let refreshes = 0
+    async function refresh(): Promise<void> {
+        const mine = ++refreshes
+        try {
+            const next = await listRuns()
+            if (mine !== refreshes) {
+                return
+            }
+            listing = next
+        } catch (error) {
+            console.error('Scheduled runs: The list could not be read:', error)
+        }
+    }
+
+    // A change to the list in this page, a rescan after a command, and the tick all derive the list again.
+    $effect(() => {
+        void DBState.db.utilitySchedules
+        untrack(() => { void refresh() })
+    })
+    onMount(() => {
+        const stop = onRescanRequest(() => { void refresh() })
+        const tick = setInterval(() => { void refresh() }, TICK_MS)
+        return () => {
+            clearInterval(tick)
+            stop()
+        }
+    })
+
+    const read = $derived(listing?.state ?? null)
+    const entries = $derived(listing?.entries ?? [])
+    // Off the app no arm store exists: the list is read-only and nothing offers a change.
+    const offApp = $derived(read !== null && read.ok === false && read.reason === 'unsupported')
+    const stateOk = $derived(read !== null && read.ok === true)
+    const readFailure = $derived(read !== null && read.ok === false && read.reason === 'failed' ? failureText({ reason: 'store-refused' }) : '')
+    const groups = $derived(GROUP_ORDER.map((group) => ({
+        group,
+        label: groupTitle(group),
+        items: entries.filter((entry) => entry.group === group).sort((a, b) => a.view.index - b.view.index),
+    })).filter((section) => section.items.length > 0))
+
+    function keyOf(entry: RunListEntry): string {
+        return entry.view.status === 'unreadable' ? `entry-${entry.view.index}` : entry.view.envelope.id
+    }
+
+    function titleOf(entry: RunListEntry): string {
+        if (entry.conversationGone) {
+            return language.reminders.conversationDeleted
+        }
+        return entry.title ?? language.reminders.untitledConversation
+    }
+
+    function daysOf(repeat: WallRepeat): number[] | null {
+        switch (repeat.kind) {
+            case 'once': return null
+            case 'daily': return ALL_DAYS
+            case 'weekdays': return WEEKDAYS
+            case 'weekly': return repeat.days
+        }
+    }
+
+    function canEdit(entry: RunListEntry): boolean {
+        return stateOk && entry.fields !== null && !entry.conversationGone && entry.group !== 'newer'
+    }
+
+    function canPause(entry: RunListEntry): boolean {
+        return !offApp && entry.fields !== null && entry.group !== 'newer'
+    }
+
+    async function run(action: () => RunDone | Promise<RunDone>): Promise<void> {
+        if (busy) {
+            return
+        }
+        busy = true
+        actionError = ''
+        try {
+            const result = await action()
+            if (result.ok === false) {
+                actionError = failureText(result)
+            }
+        } catch (error) {
+            console.error('Scheduled runs: An action failed:', error)
+            actionError = language.scheduledRuns.failGeneric
+        } finally {
+            busy = false
+            await refresh()
+        }
+    }
+
+    async function onDelete(entry: RunListEntry): Promise<void> {
+        if (!(await alertConfirm(language.scheduledRuns.deleteConfirm))) {
+            return
+        }
+        await run(() => deleteRun(entry.view))
+    }
+
+    function openCard(entry: RunListEntry): void {
+        if (entry.fields !== null) {
+            editing = { view: entry.view, fields: entry.fields }
+        }
+    }
+</script>
+
+{#if listing !== null && read !== null}
+    <section class="mt-8 mb-6" aria-labelledby="scheduled-runs-title" data-testid="scheduled-runs-section">
+        <h3 id="scheduled-runs-title" class="mb-2 text-lg font-semibold">{language.scheduledRuns.sectionTitle}</h3>
+
+        {#if offApp}
+            <p class="mb-4 text-textcolor2" data-testid="scheduled-runs-off-app">{language.scheduledRuns.offAppNote}</p>
+        {:else}
+            {#if read.ok === true}
+                <div class="mb-1">
+                    <CheckInput check={read.switchOn} disabled name={language.scheduledRuns.switchLabel} />
+                </div>
+            {/if}
+            <p class="mb-4 text-sm text-textcolor2" data-testid="scheduled-runs-locked-note">{language.scheduledRuns.switchLockedNote}</p>
+        {/if}
+
+        {#if read.ok === false && read.reason === 'unreadable'}
+            <p class="mb-4 rounded-md border border-draculared p-3 text-textcolor" role="status" data-testid="scheduled-runs-state-banner">{language.scheduledRuns.stateUnreadableBanner}</p>
+        {/if}
+        {#if read.ok === true && read.dayUnreadable}
+            <p class="mb-4 rounded-md border border-draculared p-3 text-textcolor" role="status" data-testid="scheduled-runs-day-banner">{language.scheduledRuns.dayUnreadableBanner}</p>
+        {/if}
+        {#if read.ok === false && read.reason === 'sealed'}
+            <p class="mb-4 rounded-md border border-draculared p-3 text-textcolor" role="status" data-testid="scheduled-runs-sealed-note">{language.scheduledRuns.sealedNote}</p>
+        {/if}
+        {#if actionError !== '' || readFailure !== ''}
+            <p class="mb-4 text-draculared" role="alert" data-testid="scheduled-runs-action-error">{actionError !== '' ? actionError : readFailure}</p>
+        {/if}
+
+        {#if !offApp}
+            <ScheduledRunLimits state={read} onsaved={() => { void refresh() }} />
+        {/if}
+
+        {#if entries.length === 0 && !listing.listUnreadable && !offApp}
+            <p class="mb-4 text-textcolor2" data-testid="scheduled-runs-empty">{language.scheduledRuns.empty}</p>
+        {/if}
+
+        {#each groups as section (section.group)}
+            <div class="mb-6" role="group" aria-labelledby="scheduled-runs-heading-{section.group}" data-testid="scheduled-runs-group-{section.group}">
+                <h4 id="scheduled-runs-heading-{section.group}" class="mb-2 font-semibold">{section.label}</h4>
+                <ul class="flex flex-col gap-3">
+                    {#each section.items as entry (keyOf(entry))}
+                        {@const fields = entry.fields}
+                        {@const days = fields === null ? null : daysOf(fields.repeat)}
+                        <li class="rounded-md border border-darkborderc p-3" data-testid="scheduled-run-item">
+                            {#if fields !== null}
+                                <div class="flex flex-wrap items-baseline justify-between gap-2">
+                                    <p class="text-xl font-semibold tabular-nums text-textcolor" data-testid="scheduled-run-time">{formatRunTime(fields.h, fields.m)}</p>
+                                    {#if entry.group === 'paused'}
+                                        <span class="text-sm text-textcolor2" data-testid="scheduled-run-paused">{language.scheduledRuns.paused}</span>
+                                    {/if}
+                                </div>
+                                <p class="whitespace-pre-wrap break-words text-textcolor" data-testid="scheduled-run-text">{fields.text}</p>
+                                <p class="text-sm text-textcolor2 break-words" data-testid="scheduled-run-meta">{titleOf(entry)}</p>
+                                {#if entry.presetName !== null}
+                                    <p class="text-sm text-textcolor2 break-words" data-testid="scheduled-run-preset">{language.scheduledRuns.runsWith(entry.presetName)}</p>
+                                {/if}
+                                <div class="my-1 flex items-center gap-2" data-testid="scheduled-run-repeat">
+                                    {#if days === null}
+                                        <span class="text-sm text-textcolor2">{repeatSummary(fields.repeat)}</span>
+                                    {:else}
+                                        <WeekStrip {days} />
+                                        <span class="sr-only">{repeatSummary(fields.repeat)}</span>
+                                    {/if}
+                                </div>
+                                {#if entry.group !== 'newer'}
+                                    {#if entry.nextAt !== null}
+                                        <p class="text-sm text-textcolor2" data-testid="scheduled-run-next">{nextLine(entry.nextAt)}</p>
+                                    {/if}
+                                    {#if entry.last !== null}
+                                        <p class="text-sm text-textcolor2" data-testid="scheduled-run-last">{lastLine(entry.last)}</p>
+                                    {/if}
+                                {/if}
+                            {/if}
+                            {#if entry.group === 'needs-confirmation'}
+                                <p class="text-sm text-textcolor2" data-testid="scheduled-run-note">{language.scheduledRuns.needsConfirmationNote}</p>
+                            {:else if entry.group === 'newer'}
+                                <p class="text-sm text-textcolor2" data-testid="scheduled-run-note">{language.scheduledRuns.newerNote}</p>
+                            {/if}
+                            {#if !offApp}
+                                <div class="mt-2 flex flex-wrap gap-2">
+                                    {#if canEdit(entry)}
+                                        <Button className="min-h-11" styled="outlined" disabled={busy} onclick={() => { openCard(entry) }}>{language.scheduledRuns.edit}</Button>
+                                    {/if}
+                                    {#if canEdit(entry) && entry.group === 'needs-confirmation'}
+                                        <Button className="min-h-11" styled="outlined" disabled={busy} onclick={() => { openCard(entry) }}>{language.scheduledRuns.turnOnAgain}</Button>
+                                    {/if}
+                                    {#if canPause(entry)}
+                                        <Button className="min-h-11" styled="outlined" disabled={busy} onclick={() => { void run(() => setRunPaused(entry.view, entry.group !== 'paused')) }}>{entry.group === 'paused' ? language.scheduledRuns.resume : language.scheduledRuns.pause}</Button>
+                                    {/if}
+                                    <Button className="min-h-11" styled="outlined" disabled={busy} onclick={() => { void onDelete(entry) }}>{language.scheduledRuns.delete}</Button>
+                                </div>
+                            {/if}
+                            {#if editing !== null && fields !== null && editing.view.raw === entry.view.raw}
+                                <div class="mt-3">
+                                    <ScheduleRunCard
+                                        conversationId={fields.conversationId}
+                                        editing={editing}
+                                        onclose={() => { editing = null }}
+                                        onsaved={() => { void refresh() }}
+                                    />
+                                </div>
+                            {/if}
+                        </li>
+                    {/each}
+                </ul>
+            </div>
+        {/each}
+    </section>
+{/if}
