@@ -1090,3 +1090,20 @@ No finding is rebutted. Round 3 ACCEPTED the two revision 3 extensions (N1 wide-
 - **B2-T18 covers both copies.** The job's and the page's verdict functions run over one committed vector file.
 
 Per the advisor's round-4 note: a reject on a table row is finished normally; a reject on B-2b reference design moves to B-2b's Gate 1 inputs; a reject on a binding contract outside this layer returns to the advisor.
+
+## 21 Amendments returned by the #2304 plan (OI-C), added by the 2026-12-20 records pass
+
+Source: `Agents/stages/2304/PLAN.md`, "Amendments returned to the 2194 PLAN (OI-C)" (the #2304 plan passed Gate 1; its STAGE_HANDOFF lists A-1..A-8 only, the plan itself carries A-9 and A-10, so all ten are folded). Each line is the amendment's own one-line statement; the full reasoning stays in the #2304 plan. These amend this plan where they disagree with it. No ruling is changed and no new product decision is made. This section is a records fold, not a re-review of the amendments.
+
+- **A-1:** the blob carries `format` and `readRule`.
+- **A-2:** `slotAt` is part of the key.
+- **A-3:** the job never consumes.
+- **A-4:** `readRange` is V1 only.
+- **A-5:** `settle` is the atomic decide step; `claimState` is advisory.
+- **A-6:** `rev` is optional and the owner is native.
+- **A-7:** MC-13654 replaces AS-2-8 / B2-T11's needs-you notice.
+- **A-8:** V4 means a failure inside `connect()`; V7 means after connect, before the head.
+- **A-9:** "polls the mark between chunks" (5.8) becomes a poll of at most 1 s for the whole send, plus a transport check between reads.
+- **A-10:** a run that reaches the bound settles failed `interrupted (bound)`; this plan's V8 lists only `stopped` and `interrupted (system)`.
+
+**OI-2 (resolved by pointer).** `Agents/stages/2193/DESIGN.md` B3.3 and B4 now carry a one-line pointer to this plan's section 21 and to the #2304 plan.
