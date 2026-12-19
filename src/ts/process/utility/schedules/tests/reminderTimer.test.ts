@@ -39,7 +39,7 @@ import { writeRemindArm } from '../remindStore'
 import { makeArm } from '../scheduleArmHash'
 import { readSchedules, type ScheduleView } from '../scheduleList'
 import { createSchedule, updateSchedule } from '../scheduleStore'
-import { SCHEDULE_STATE_KEY, resetScheduleStateForTests } from '../scheduleState'
+import { SCHEDULE_STATE_KEY, clearScheduleArmsForRestore, resetScheduleStateForTests } from '../scheduleState'
 import { remindRaw, utc } from './remindFixtures'
 
 class FakeNotification {
@@ -230,6 +230,42 @@ describe('the due time', () => {
 
         expect(posts()).toEqual([])
         expect((await listRemind(deps())).entries[0].derived.kind).toBe('missed')
+    })
+})
+
+describe('after a declined restore the clear stays silent', () => {
+    test('nothing posts, no toast, the ledger is untouched, and the list reads Notified, Missed (not armed) and Needs confirmation', async () => {
+        await seed('n', '2026-12-19', 8, 30)
+        startReminderTimer(deps())
+        await idle()
+        at('2026-12-19T08:31:00Z')
+        await rescanReminders()
+        expect(ledger().n.state).toBe('notified')
+        stopReminderTimer()
+        FakeNotification.calls = []
+        await seed('old', '2026-12-19', 8, 40)
+        await seed('later', '2026-12-19', 12, 0)
+
+        const clear = await clearScheduleArmsForRestore()
+        expect(clear.ok).toBe(true)
+        if (clear.ok) {
+            clear.release()
+        }
+        const before = dec(store.files.get(SCHEDULE_STATE_KEY))
+        at('2026-12-19T09:00:00Z')
+        startReminderTimer(deps())
+        await idle()
+        await rescanReminders()
+
+        expect(posts()).toEqual([])
+        expect(toast).not.toHaveBeenCalled()
+        expect(dec(store.files.get(SCHEDULE_STATE_KEY))).toBe(before)
+        const kinds = new Map((await listRemind(deps())).entries.flatMap((entry) => (
+            entry.view.status === 'unreadable' ? [] : [[entry.view.envelope.id, entry.derived] as const]
+        )))
+        expect(kinds.get('n')).toMatchObject({ kind: 'notified' })
+        expect(kinds.get('old')).toMatchObject({ kind: 'missed', cause: 'not-armed' })
+        expect(kinds.get('later')).toMatchObject({ kind: 'needs-confirmation' })
     })
 })
 

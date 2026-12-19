@@ -238,7 +238,7 @@ export async function updateNodeRemind<T>(
     step: (state: Readonly<StateObject>) => { patch: ScheduleStatePatch | null, result: T },
 ): Promise<NodeRemindUpdate<T>> {
     return await locked((state) => {
-        const answer = step(state)
+        const answer = step(copyOwn(state))
         if (answer.patch === null) {
             return { next: null, result: answer.result }
         }

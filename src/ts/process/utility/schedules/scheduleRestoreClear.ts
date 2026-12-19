@@ -8,8 +8,8 @@ import { clearScheduleArmsForRestore } from './scheduleState'
  * scheduled runs, so an arm made for the profile a restore replaces is never honoured against the restored one. A step that
  * answers `ok:false` stops the restore with nothing replaced; `ok:true` keeps the arms sealed until `release()`.
  *
- * The first two imports above are type-only, so the recovery screen's module graph gains this file and `scheduleState.ts` only;
- * the Node arm store is loaded on demand, before anything is cleared, so a failed load leaves the state file untouched. The
+ * The imports above other than `scheduleState` are type-only, so the recovery screen's static module graph gains this file and
+ * `scheduleState.ts` only; the Node arm store is loaded on demand, before anything is cleared, so a failed load leaves the state file untouched. The
  * state clear runs first and sets the seal, which the Node clear relies on: it holds no seal of its own. A Node clear that
  * fails lifts the seal and answers `ok:false`; the state file stays cleared, which a later restore attempt tolerates. Whatever
  * a later feature must also clear on a restore (a due-copy store, the pending reminders) joins here under the same result and

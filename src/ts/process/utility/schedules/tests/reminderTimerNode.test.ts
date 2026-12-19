@@ -201,6 +201,44 @@ describe('two tabs of one browser', () => {
         a.timer.stopReminderTimer()
     })
 
+    test('after a declined restore: nothing posts, no toast, the stored ledger is untouched, and the list reads Notified, Missed (not armed) and Needs confirmation', async () => {
+        const a = await loadTab('A')
+        await addItem(a, 'n', 8, 30, true)
+        at('2026-12-19T08:00:00Z')
+        a.timer.startReminderTimer(a.deps())
+        await idle()
+        at('2026-12-19T08:31:00Z')
+        await a.timer.rescanReminders()
+        expect(ledger().n.state).toBe('notified')
+        a.timer.stopReminderTimer()
+        FakeNotification.calls = []
+        await addItem(a, 'old', 8, 40, true)
+        await addItem(a, 'later', 12, 0, true)
+
+        const { disarmSchedulesForRestore } = await import('../scheduleRestoreClear')
+        const clear = await disarmSchedulesForRestore()
+        expect(clear.ok).toBe(true)
+        if (clear.ok) {
+            clear.release()
+        }
+        const before = memory.getItem(REMIND_NODE_KEY)
+        at('2026-12-19T09:00:00Z')
+        a.timer.startReminderTimer(a.deps())
+        await idle()
+        await a.timer.rescanReminders()
+
+        expect(posts()).toEqual([])
+        expect(toast).not.toHaveBeenCalled()
+        expect(memory.getItem(REMIND_NODE_KEY)).toBe(before)
+        const kinds = new Map((await a.commands.listRemind(a.deps())).entries.flatMap((entry) => (
+            entry.view.status === 'unreadable' ? [] : [[entry.view.envelope.id, entry.derived] as const]
+        )))
+        expect(kinds.get('n')).toMatchObject({ kind: 'notified' })
+        expect(kinds.get('old')).toMatchObject({ kind: 'missed', cause: 'not-armed' })
+        expect(kinds.get('later')).toMatchObject({ kind: 'needs-confirmation' })
+        a.timer.stopReminderTimer()
+    })
+
     test('a `storage` event scans at once: an item that fell due while the timer slept is posted', async () => {
         const a = await loadTab('A')
         await addItem(a, 'x', 9, 0, true)

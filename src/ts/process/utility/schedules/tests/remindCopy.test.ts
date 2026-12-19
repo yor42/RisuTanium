@@ -36,6 +36,11 @@ describe('refusal messages', () => {
         expect(message).not.toBe(reason)
     })
 
+    test('a reminder that is no longer missed never reads as gone', () => {
+        expect(failureText({ reason: 'not-missed' })).toBe(language.reminders.failGeneric)
+        expect(failureText({ reason: 'not-missed' })).not.toBe(language.reminders.failAbsent)
+    })
+
     test('the decided past-time and plain cap wording', () => {
         expect(failureText({ reason: 'past' })).toBe('That time has passed. Pick a new one.')
         expect(failureText({ reason: 'cap-reached' })).toBe(language.reminders.failCapReached)

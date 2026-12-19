@@ -25,7 +25,7 @@ const FAILURE_TEXT: Readonly<Record<RemindFailureReason, () => string>> = {
     'absent': () => language.reminders.failAbsent,
     'not-editable': () => language.reminders.failNotEditable,
     'not-future': () => language.reminders.failNotFuture,
-    'not-missed': () => language.reminders.failAbsent,
+    'not-missed': () => language.reminders.failGeneric,
     'edit-failed': () => language.reminders.failListRefused,
     'count-changed': () => language.reminders.failGeneric,
     'store-refused': () => language.reminders.failStoreRefused,

@@ -349,6 +349,21 @@ describe('the member rule and patches', () => {
         expect(localStorage.getItem(REMIND_NODE_KEY)).toBe(before)
     })
 
+    test('a step that mutates its argument leaks nothing into the write', async () => {
+        seed({ v: 1, arms: { a: { ...ARM, stamp: null } }, day: { d: 1 } })
+
+        const result = await updateNodeRemind((state) => {
+            const own = state as Record<string, unknown>
+            own.arms = {}
+            own.day = { d: 99 }
+            own.extra = true
+            return { patch: { set: { remind: { notify: false } } }, result: 1 }
+        })
+
+        expect(result).toEqual({ ok: true, result: 1 })
+        expect(stored()).toEqual({ v: 1, arms: { a: { ...ARM, stamp: null } }, day: { d: 1 }, remind: { notify: false } })
+    })
+
     test('a patch of null and a step that throws write nothing', async () => {
         vi.spyOn(console, 'error').mockImplementation(() => { })
 
