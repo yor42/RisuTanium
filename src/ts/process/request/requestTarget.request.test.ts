@@ -1,10 +1,11 @@
 /**
  * B-T4p: what the request path sends per route is what it sent before `requestTargetIdentity` fed it, and the same values are
  * the identity's. Drives the real `requestChatData` with the transports replaced by recorders; mocked transports say nothing
- * about a native backend. These are compatibility guards (the literal half passes on the base too), except the unknown-custom-model test, a regression reproducer that fails on the base, where the send went to api.openai.com. The mutants "the request
+ * about a native backend. These are compatibility guards (the literal half passes on the base too), except the unknown-custom-model test (the send went to api.openai.com) and the Google/Vertex no-connection tests (the send went to Google's default host with the global credentials), which are regression reproducers that fail on the base. The mutants "the request
  * uses the model-info format for reverse_proxy" and "an unknown custom model gets '' as its url" turn them red.
  */
 import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { generateKeyPairSync } from 'node:crypto'
 import { writable } from 'svelte/store'
 import type { Database } from '../../storage/database.svelte'
 import '../../polyfill'
@@ -48,6 +49,7 @@ function record(via: string, url: string, headers: unknown, body: unknown) {
 vi.mock('../../globalApi.svelte', () => ({
     fetchNative: vi.fn(async (url: string, init?: { headers?: unknown, body?: unknown }) => {
         record('fetchNative', url, init?.headers, init?.body)
+        if (String(url).startsWith('https://oauth2.googleapis.com/token')) { return new Response(JSON.stringify({ access_token: 'GLOBAL-VERTEX-TOKEN' }), { status: 200 }) }
         return new Response(JSON.stringify({ message: { content: 'ok' } }), { status: 500 })
     }),
     globalFetch: vi.fn(async (url: string, opts?: { headers?: unknown, body?: unknown }) => {
@@ -183,24 +185,46 @@ describe('requests per route match literals and the identity', () => {
         }
     })
 
-    // Regression reproducer: on the base the Google builders tested only `if(arg.customURL)`, so the empty url fell through to
-    // Google's default host with the global Google key.
+    // Regression reproducers: on the base the Google builder tested only `if(arg.customURL)`, so an empty url went to Google's
+    // default host (GoogleCloud: with the global Google connection's key; Vertex: after minting a token from the global Vertex
+    // account). The global credentials are real connections here, so a leak shows as a call to googleapis.com.
+    const PEM = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()
+    const globals = (extra: Record<string, unknown> = {}) => ({
+        vertexClientEmail: 'sa@proj.iam.gserviceaccount.com', vertexRegion: 'us-central1', google: { accessToken: '', projectId: 'proj' },
+        connections: [
+            { id: 'c-proxy', name: 'Proxy', provider: 'reverse_proxy', key: 'pk', url: '' },
+            { id: 'g-glob', name: 'G', provider: 'google', key: 'GLOBAL-GOOGLE-KEY', url: '' },
+            { id: 'v-glob', name: 'V', provider: 'vertex', key: PEM, url: '' },
+        ],
+        ...extra,
+    })
+    const leaked = (calls: Array<{ url: string, headers: Record<string, string> }>) => calls.filter((c) =>
+        /googleapis.com/.test(c.url) || c.url.includes('GLOBAL-GOOGLE-KEY') || (c.headers['authorization'] ?? '').includes('GLOBAL-VERTEX-TOKEN'))
+
     test.each<[string, string]>([
         ['GoogleCloud', 'xcustom:::gbare'],
         ['Vertex', 'xcustom:::vbare'],
-    ])('a known %s-format custom model without a connection is refused before any network call or global key use', async (_label, aiModel) => {
-        installDb({ google: { accessToken: 'GLOBAL-GOOGLE-KEY', projectId: 'proj' }, vertexClientEmail: 'a@b.c', vertexPrivateKey: 'GLOBAL-VERTEX-KEY' })
+    ])('a known %s-format custom model without a connection is refused before any key read or network call', async (_label, aiModel) => {
+        installDb(globals())
         const { result, calls } = await ask(aiModel)
+        expect(leaked(calls)).toEqual([])
         expect(calls).toEqual([])
-        expect(JSON.stringify(calls)).not.toContain('GLOBAL-')
         expect(result).toMatchObject({ type: 'fail', noRetry: true, result: language.utility.customModelNoConnection })
     })
 
-    test('a reverse proxy in the Google format without a connection is refused the same way', async () => {
-        installDb({ customAPIFormat: 5, proxyConnectionId: '', google: { accessToken: 'GLOBAL-GOOGLE-KEY', projectId: 'proj' } })
+    test.each<[string, number]>([['GoogleCloud', 5], ['Vertex', 6]])('a reverse proxy in the %s format without a connection is refused the same way', async (_label, format) => {
+        installDb(globals({ customAPIFormat: format, proxyConnectionId: '' }))
         const { result, calls } = await ask('reverse_proxy')
+        expect(leaked(calls)).toEqual([])
         expect(calls).toEqual([])
         expect(result).toMatchObject({ type: 'fail', noRetry: true, result: language.utility.customModelNoConnection })
+    })
+
+    // Compatibility guard (passes before and after): the refusal never touches an ordinary Gemini model.
+    test('an ordinary Gemini model still goes to Google with the global Google key', async () => {
+        installDb(globals())
+        const { calls } = await ask('gemini-2.5-flash')
+        expect(calls.some((c) => c.url.startsWith('https://generativelanguage.googleapis.com/') && c.url.includes('key=GLOBAL-GOOGLE-KEY'))).toBe(true)
     })
 
     test('a Google-format custom model with a connection still goes to that connection with its key', async () => {
