@@ -7,6 +7,7 @@ import { SCHEDULE_ACTIONS, type ScheduleActionRule } from './scheduleActions'
 import {
     SCHEDULE_LIST_MAX_BYTES, SCHEDULE_TEXT_MAX_CODE_POINTS, isPlainObject, readSchedule, readSchedules, type ScheduleView,
 } from './scheduleList'
+import { forbiddenMemberPaths, introducedForbidden } from './scheduleRecordGuard'
 
 /**
  * The writer of the schedule list: every change to `DBState.db.utilitySchedules` goes through here.
@@ -18,13 +19,14 @@ import {
  * or inert entry is never edited or paused, and a container that is not an array refuses every write, Delete included, and
  * keeps its value.
  *
- * A write that adds or grows data checks the byte bound and the text limit; Pause and Delete never check a bound, so a list
+ * A write that adds or grows data refuses a grant, handle, alias or approval member (MC-13207; one a later build stored stays,
+ * is never stripped and does not refuse an edit that leaves it at its path) and checks the byte bound and the text limit; Pause and Delete never check a bound, so a list
  * that is already over it (a later build's data, a restore) can always shrink. A refused write changes nothing and a write
  * never throws.
  */
 
 export type ScheduleRefusal =
-    | 'container' | 'absent' | 'unreadable' | 'inert' | 'duplicate-id' | 'text-limit' | 'list-limit' | 'unserializable'
+    | 'container' | 'absent' | 'unreadable' | 'inert' | 'duplicate-id' | 'text-limit' | 'list-limit' | 'unserializable' | 'forbidden-member'
 export type ScheduleWrite = { ok: true } | { ok: false, reason: ScheduleRefusal }
 
 type Actions = Readonly<Record<string, ScheduleActionRule>>
@@ -113,6 +115,9 @@ export function createSchedule(raw: JsonObject, actions: Actions = SCHEDULE_ACTI
     } catch {
         return refuse('unserializable')
     }
+    if (forbiddenMemberPaths(plain).length > 0) {
+        return refuse('forbidden-member')
+    }
     const next = [...existing, plain]
     const bound = checkBound(next)
     if (!bound.ok) {
@@ -155,6 +160,9 @@ export function updateSchedule(
     }
     if (textTooLong(copy)) {
         return refuse('text-limit')
+    }
+    if (introducedForbidden(live.raw, copy).length > 0) {
+        return refuse('forbidden-member')
     }
     const next = replaceAt(found.list, found.at, copy)
     const bound = checkBound(next)

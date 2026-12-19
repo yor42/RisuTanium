@@ -1,5 +1,6 @@
 import type { ByteStore } from 'src/ts/storage/store/contract'
 import type { ToolGrantsClear } from '../../mcp/toolGrants'
+import { ScheduleRecordGuardError, introducedForbidden } from './scheduleRecordGuard'
 
 /**
  * The device-local schedule state file (`consent/schedule-state.json`), never in the database, a `.bin` or a `.rtb`.
@@ -134,8 +135,20 @@ export async function readScheduleArms(): Promise<ScheduleArmsRead> {
     }, { mode: 'unreadable', arms: new Map<string, ScheduleArm>() })
 }
 
-/** A directory flush that did not happen counts as written, with a warning (the undo journal's rule). */
-async function putState(store: ByteStore, state: StateObject): Promise<void> {
+/** The members of the file keyed by schedule id; the record-shape guard judges their values, not their keys. */
+const ID_KEYED_MEMBERS: readonly string[] = ['arms', 'ledger']
+
+/**
+ * Writes the file. `stored` is the file as read for this step (`null` when there was none). A write that adds a grant, handle,
+ * alias or approval member anywhere is refused by throwing before any byte is written (MC-13207); one that keeps such a member
+ * a newer build stored is written as is (MC-350).
+ */
+async function putState(store: ByteStore, state: StateObject, stored: StateObject | null): Promise<void> {
+    const introduced = introducedForbidden(stored, state, ID_KEYED_MEMBERS)
+    if (introduced.length > 0) {
+        throw new ScheduleRecordGuardError(introduced)
+    }
+    // A directory flush that did not happen counts as written, with a warning (the undo journal's rule).
     const result = await store.write(SCHEDULE_STATE_KEY, encode(state), 'unconditional')
     if (result.flushed === false) {
         console.warn('Schedules: The schedule state was written without a confirmed flush')
@@ -171,7 +184,7 @@ export async function writeScheduleArm(id: string, arm: ScheduleArm | null): Pro
             setOwn(arms, id, arm)
         }
         setOwn(next, 'arms', arms)
-        await putState(store, next)
+        await putState(store, next, decoded.kind === 'loaded' ? decoded.raw : null)
         return { ok: true }
     }, { ok: false, reason: 'failed' })
 }
@@ -208,9 +221,11 @@ export async function updateScheduleState<T>(
                 return refusals.unreadable
             }
             const view = decoded.kind === 'loaded' ? copyOwn(decoded.raw) : copyOwn({ v: FORMAT_VERSION })
+            // `view` is shallow: a step that changes a nested member in place must not change what the guard compares against.
+            const stored = decoded.kind === 'loaded' ? structuredClone(decoded.raw) : null
             const step = decide(view, sealed)
             if (step.next !== null && !sealed) {
-                await putState(store, step.next)
+                await putState(store, step.next, stored)
             }
             return after === undefined ? step.result : after(step.result, sealed)
         } finally {
@@ -256,7 +271,7 @@ export async function clearScheduleArmsForRestore(): Promise<ToolGrantsClear> {
                 setOwn(next, 'remind', decoded.raw.remind)
             }
             setOwn(next, 'arms', emptyArms())
-            await putState(store, next)
+            await putState(store, next, decoded.raw)
             return { ok: true, release }
         } catch (error) {
             console.error('Schedules: Failed to clear the schedule arms:', error)
