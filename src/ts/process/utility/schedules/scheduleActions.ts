@@ -1,4 +1,5 @@
 import type { JsonObject } from 'src/ts/storage/blockFrame'
+import { REMIND_RULE } from './remindRule'
 
 /**
  * The common fields of a schedule definition, as the reader returns them for an entry whose envelope is readable. `target` and
@@ -25,11 +26,12 @@ export interface ScheduleActionRule {
     read(raw: JsonObject, envelope: ScheduleEnvelope): 'readable' | 'inert'
 }
 
+const ACTION_RULES = Object.create(null) as Record<string, ScheduleActionRule>
+ACTION_RULES.remind = REMIND_RULE
+
 /**
  * The actions this build knows, by `action` value. A static table, not a registry filled at run time, so no load order decides
- * what reads. It is empty in the foundation: every entry reads inert until an action adds its rule here. The prototype is null
- * so an `action` such as `constructor` or `__proto__` finds nothing.
+ * what reads. Every entry of an action not listed here reads inert until an action adds its rule. The prototype is null so an
+ * `action` such as `constructor` or `__proto__` finds nothing.
  */
-export const SCHEDULE_ACTIONS: Readonly<Record<string, ScheduleActionRule>> = Object.freeze(
-    Object.create(null) as Record<string, ScheduleActionRule>,
-)
+export const SCHEDULE_ACTIONS: Readonly<Record<string, ScheduleActionRule>> = Object.freeze(ACTION_RULES)

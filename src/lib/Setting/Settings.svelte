@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { AccessibilityIcon, ActivityIcon, PackageIcon, BotIcon, CodeIcon, ContactIcon, LanguagesIcon, MonitorIcon, Sailboat, CircleXIcon, KeyboardIcon, SquareSlashIcon, SparkleIcon, ChartColumnIcon, KeyRoundIcon, SaveIcon } from "@lucide/svelte";
+    import { AccessibilityIcon, ActivityIcon, PackageIcon, BotIcon, CodeIcon, ContactIcon, LanguagesIcon, MonitorIcon, Sailboat, CircleXIcon, KeyboardIcon, SquareSlashIcon, SparkleIcon, ChartColumnIcon, KeyRoundIcon, SaveIcon, BellIcon } from "@lucide/svelte";
     import { language } from "src/lang";
     import DisplaySettings from "./Pages/DisplaySettings.svelte";
     import UserSettings from "./Pages/UserSettings.svelte";
@@ -18,6 +18,7 @@
     import HotkeySettings from "./Pages/HotkeySettings.svelte";
     import SlashCommandsSettings from "./Pages/SlashCommandsSettings.svelte";
     import UsageStatisticsPage from "./Pages/UsageStatisticsPage.svelte";
+    import RemindersSettings from "./Pages/RemindersSettings.svelte";
     import ConnectionsShellPage from "../SettingsShell/ConnectionsShellPage.svelte";
     import PluginDefinedIcon from "../Others/PluginDefinedIcon.svelte";
     import SettingsLegalLinks from "./SettingsLegalLinks.svelte";
@@ -192,6 +193,17 @@
                         <ChartColumnIcon aria-hidden="true" />
                         <span>{language.settingsShellPageStatistics}</span>
                     </button>
+                {/if}
+                <button class="flex gap-2 items-center hover:text-textcolor"
+                        class:text-textcolor={$SettingsMenuIndex === 21}
+                        class:text-textcolor2={$SettingsMenuIndex !== 21}
+                        onclick={() => {
+                        $SettingsMenuIndex = 21
+                    }}>
+                        <BellIcon aria-hidden="true" />
+                        <span>{language.settingsShellPageReminders}</span>
+                    </button>
+                {#if !$isLite}
                     <button class="flex gap-2 items-center hover:text-textcolor"
                         class:text-textcolor={$SettingsMenuIndex === 6}
                         class:text-textcolor2={$SettingsMenuIndex !== 6}
@@ -273,6 +285,8 @@
                         <SlashCommandsSettings/>
                     {:else if $SettingsMenuIndex === 17 && !$isLite}
                         <UsageStatisticsPage/>
+                    {:else if $SettingsMenuIndex === 21}
+                        <RemindersSettings/>
                     {:else if ($SettingsMenuIndex === 18 || $SettingsMenuIndex === 19) && !$isLite}
                         <ConnectionsShellPage/>
                     {/if}

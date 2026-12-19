@@ -92,12 +92,12 @@ afterEach(() => {
 })
 
 describe('Statistics entry in the classic Settings menu', () => {
-    test('(R) without Lite the entry sits between Hotkey and Advanced', () => {
+    test('(R) without Lite the entry sits between Hotkey and Reminders', () => {
         const labels = entries(mountSettings())
         const at = labels.indexOf(language.settingsShellPageStatistics)
         expect(at).toBeGreaterThan(-1)
         expect(labels[at - 1]).toBe(language.hotkey)
-        expect(labels[at + 1]).toBe(language.advancedSettings)
+        expect(labels[at + 1]).toBe(language.settingsShellPageReminders)
     })
 
     test('(R) under Lite the entry is absent, as Advanced is', () => {
