@@ -118,6 +118,8 @@ function installDb(extra: Record<string, unknown>): void {
         customModels: [
             { id: 'xcustom:::c1', name: 'c1', internalId: 'c-model', format: 0, connectionId: 'c-custom', flags: [], tokenizer: 0, params: '' },
             { id: 'xcustom:::bare', name: 'bare', internalId: 'b-model', format: 0, flags: [], tokenizer: 0, params: '' },
+            { id: 'xcustom:::gbare', name: 'gbare', internalId: 'g-model', format: 5, flags: [], tokenizer: 0, params: '' },
+            { id: 'xcustom:::vbare', name: 'vbare', internalId: 'v-model', format: 6, flags: [], tokenizer: 0, params: '' },
         ],
         ...extra,
     } as unknown as Database
@@ -179,6 +181,38 @@ describe('requests per route match literals and the identity', () => {
         for (const call of calls) {
             expect(call.url).not.toMatch(/^https?:\/\//)
         }
+    })
+
+    // Regression reproducer: on the base the Google builders tested only `if(arg.customURL)`, so the empty url fell through to
+    // Google's default host with the global Google key.
+    test.each<[string, string]>([
+        ['GoogleCloud', 'xcustom:::gbare'],
+        ['Vertex', 'xcustom:::vbare'],
+    ])('a known %s-format custom model without a connection is refused before any network call or global key use', async (_label, aiModel) => {
+        installDb({ google: { accessToken: 'GLOBAL-GOOGLE-KEY', projectId: 'proj' }, vertexClientEmail: 'a@b.c', vertexPrivateKey: 'GLOBAL-VERTEX-KEY' })
+        const { result, calls } = await ask(aiModel)
+        expect(calls).toEqual([])
+        expect(JSON.stringify(calls)).not.toContain('GLOBAL-')
+        expect(result).toMatchObject({ type: 'fail', noRetry: true, result: language.utility.customModelNoConnection })
+    })
+
+    test('a reverse proxy in the Google format without a connection is refused the same way', async () => {
+        installDb({ customAPIFormat: 5, proxyConnectionId: '', google: { accessToken: 'GLOBAL-GOOGLE-KEY', projectId: 'proj' } })
+        const { result, calls } = await ask('reverse_proxy')
+        expect(calls).toEqual([])
+        expect(result).toMatchObject({ type: 'fail', noRetry: true, result: language.utility.customModelNoConnection })
+    })
+
+    test('a Google-format custom model with a connection still goes to that connection with its key', async () => {
+        installDb({
+            google: { accessToken: '', projectId: 'proj' },
+            connections: [{ id: 'c-g', name: 'G', provider: 'custom', key: 'conn-key', url: 'http://g.test/v1beta' }],
+            customModels: [{ id: 'xcustom:::g1', name: 'g1', internalId: 'g-model', format: 5, connectionId: 'c-g', flags: [], tokenizer: 0, params: '' }],
+        })
+        const { calls } = await ask('xcustom:::g1')
+        expect(calls.length).toBeGreaterThan(0)
+        expect(calls[0].url).toContain('http://g.test/v1beta/models/g-model:generateContent')
+        expect(calls[0].url).toContain('key=conn-key')
     })
 
     test('an unknown custom model is refused before any network call, with no provider or global-model fallback', async () => {

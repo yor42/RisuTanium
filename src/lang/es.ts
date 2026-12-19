@@ -6437,6 +6437,7 @@ export const languageSpanish = {
         fixInManager: "Corregir en el gestor de presets",
         pinRefusedAtSend: "La conexión de este preset falta o ya no encaja con su modelo, así que no se envió nada. Elige una conexión para él en el gestor de presets.",
         customModelNotFound: "No se encontró el modelo personalizado, así que no se envió nada. Elige otro modelo.",
+        customModelNoConnection: "Este modelo no tiene conexión, así que no se envió nada. Añade una conexión o elige otro modelo.",
         editor: {
             heading: "Presets de tarea",
             newPreset: "Nuevo preset de tarea",

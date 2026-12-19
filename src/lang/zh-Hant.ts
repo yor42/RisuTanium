@@ -6466,6 +6466,7 @@ export const languageChineseTraditional = {
         "fixInManager": "在預設集管理中修正",
         "pinRefusedAtSend": "此預設集的連線遺失，或已不再適用於其模型，因此未傳送任何內容。請在預設集管理中為其選擇連線。",
         "customModelNotFound": "找不到自訂模型，因此未傳送任何內容。請選擇其他模型。",
+        "customModelNoConnection": "此模型沒有連線，因此未傳送任何內容。請為其新增連線或選擇其他模型。",
         "editor": {
             "heading": "任務預設集",
             "newPreset": "新增任務預設集",
