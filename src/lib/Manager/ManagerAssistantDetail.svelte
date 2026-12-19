@@ -1,0 +1,167 @@
+<script lang="ts">
+    import { language } from 'src/lang'
+    import { deleteFromManager } from 'src/ts/manager/assistantActions'
+    import type { AssistantNav } from 'src/ts/manager/assistantNav.svelte'
+    import { assistantRefusalText } from 'src/ts/manager/assistantRefusalText'
+    import { managerStartState, startFromManager, type ManagerStartMode } from 'src/ts/manager/managerStart'
+    import { assistantLabel } from 'src/ts/process/utility/assistants/assistantLifecycle'
+    import { findAssistant } from 'src/ts/process/utility/assistants/assistantModel'
+    import { clearDefaultAssistant, renameAssistant, setAssistantPreset, setDefaultAssistant, type AssistantWrite } from 'src/ts/process/utility/assistants/assistantStore'
+    import { shownModes } from 'src/ts/storage/homeModes'
+    import { DBState } from 'src/ts/stores.svelte'
+    import Button from '../UI/GUI/Button.svelte'
+    import ManagerStartupResume from './ManagerStartupResume.svelte'
+
+    interface Props {
+        nav: AssistantNav
+        id: string
+        /** Called after the assistant was deleted. */
+        ondeleted: () => void
+    }
+
+    let { nav, id, ondeleted }: Props = $props()
+
+    const uid = $props.id()
+    const view = $derived(findAssistant(id))
+    const presets = $derived(DBState.db.taskPresets ?? [])
+    const presetResolves = $derived(view !== undefined && presets.some((preset) => preset.id === view.presetId))
+    const isDefault = $derived(DBState.db.defaultUtilityAssistantId === id)
+    const busy = $derived(nav.deleting.has(id))
+    let notice = $state('')
+
+    // An assistant that went away (deleted here, or by another page) leaves its detail for the list.
+    $effect(() => {
+        if (view === undefined) {
+            nav.notesFor = null
+            nav.view = 'list'
+        }
+    })
+
+    const startModes = $derived.by(() => {
+        const shown = shownModes({ visibleModes: DBState.db.visibleModes, hideUnusedModes: DBState.db.hideUnusedModes })
+        const modes: ManagerStartMode[] = []
+        for (const candidate of ['hybrid', 'utility'] as const) {
+            if (shown.includes(candidate)) modes.push(candidate)
+        }
+        return modes
+    })
+
+    function report(write: AssistantWrite): void {
+        notice = 'reason' in write ? assistantRefusalText(write.reason) : ''
+    }
+
+    function rename(event: Event & { currentTarget: HTMLInputElement }): void {
+        report(renameAssistant(id, event.currentTarget.value))
+    }
+
+    function repoint(event: Event & { currentTarget: HTMLSelectElement }): void {
+        const presetId = event.currentTarget.value
+        if (presetId !== '') report(setAssistantPreset(id, presetId))
+    }
+
+    function toggleDefault(): void {
+        if (isDefault) {
+            clearDefaultAssistant()
+            notice = ''
+        }
+        else {
+            report(setDefaultAssistant(id))
+        }
+    }
+
+    // One start runs at a time: a second tap while the first still asks is dropped.
+    let starting = false
+    async function start(startMode: ManagerStartMode): Promise<void> {
+        if (starting) return
+        starting = true
+        try {
+            await startFromManager(startMode, { assistantId: id })
+        } finally {
+            starting = false
+        }
+    }
+
+    async function remove(): Promise<void> {
+        const outcome = await deleteFromManager(id, nav.deleting)
+        if (outcome.deleted) {
+            ondeleted()
+            return
+        }
+        notice = outcome.notice ?? ''
+    }
+
+    const fieldClass = 'w-full rounded-md border border-darkborderc bg-transparent px-4 py-2 min-h-11 text-textcolor focus:border-borderc focus:outline-hidden risu-focus-ring'
+</script>
+
+{#if view !== undefined}
+    <div class="flex flex-col gap-2 text-textcolor" data-testid="manager-assistant-detail" data-assistant-id={id}>
+        <h2 class="text-xl font-bold [overflow-wrap:anywhere]" data-testid="manager-assistant-title">{assistantLabel(view)}</h2>
+
+        <label class="text-textcolor2" for="{uid}-name">{language.utility.manager.assistantNameLabel}</label>
+        <input id="{uid}-name" class={fieldClass} type="text" disabled={busy} value={view.name ?? ''} onchange={rename} data-testid="manager-assistant-name" />
+
+        <label class="text-textcolor2" for="{uid}-preset">{language.utility.manager.assistantPresetLabel}</label>
+        {#if !presetResolves}
+            <p class="text-draculared" role="alert" data-testid="manager-assistant-choose-preset">{language.utility.manager.assistantChoosePresetNotice}</p>
+        {/if}
+        <select id="{uid}-preset" class={fieldClass} disabled={busy} value={presetResolves ? view.presetId : ''} onchange={repoint} data-testid="manager-assistant-preset">
+            {#if !presetResolves}
+                <option value="">{language.utility.manager.assistantChoosePreset}</option>
+            {/if}
+            {#each presets as preset (preset.id)}
+                <option value={preset.id}>{preset.name || language.utility.editor.untitled}</option>
+            {/each}
+        </select>
+
+        <div class="mt-2 flex flex-col gap-2" data-testid="manager-assistant-default">
+            <button
+                type="button"
+                role="switch"
+                class="risu-focus-ring flex min-h-11 w-full items-center justify-between gap-3 rounded-md border border-darkborderc bg-darkbg px-3 text-textcolor"
+                aria-checked={isDefault}
+                disabled={busy}
+                data-testid="manager-assistant-default-switch"
+                onclick={toggleDefault}
+            >
+                <span>{language.utility.manager.assistantDefaultLabel}</span>
+                <span class="flex h-6 w-10 items-center rounded-full border border-borderc px-0.5 {isDefault ? 'justify-end bg-selected' : ''}" aria-hidden="true">
+                    <span class="h-5 w-5 rounded-full bg-textcolor"></span>
+                </span>
+            </button>
+            {#if isDefault}
+                <ManagerStartupResume />
+            {/if}
+        </div>
+
+        <!-- Mount point of the memory section (B1c); empty here. -->
+        <div data-testid="manager-assistant-memory" data-assistant-id={id}></div>
+
+        <div class="mt-2 flex flex-col gap-2" data-testid="manager-start">
+            {#each startModes as startMode (startMode)}
+                {@const startState = managerStartState(startMode, { assistantId: id })}
+                <div class="flex flex-col gap-1">
+                    <Button
+                        className="min-h-11"
+                        styled={startMode === 'hybrid' ? 'primary' : 'outlined'}
+                        disabled={busy || !startState.enabled}
+                        onclick={() => start(startMode)}
+                    >
+                        {startMode === 'hybrid' ? language.utility.manager.startHybrid : language.utility.manager.startUtility}
+                    </Button>
+                    {#if !startState.enabled}
+                        <p class="text-sm text-textcolor2" data-testid="manager-start-reason-{startMode}">{startState.reason}</p>
+                    {/if}
+                </div>
+            {/each}
+        </div>
+
+        {#if notice !== ''}
+            <p class="text-draculared" role="alert" data-testid="manager-assistant-notice">{notice}</p>
+        {/if}
+
+        <div class="mt-2 flex flex-wrap gap-2">
+            <Button className="min-h-11" styled="outlined" disabled={busy} onclick={() => { nav.dialog = { kind: 'duplicate', id } }}>{language.utility.manager.duplicate}</Button>
+            <Button className="min-h-11" styled="danger" disabled={busy} onclick={remove}>{language.utility.editor.delete}</Button>
+        </div>
+    </div>
+{/if}

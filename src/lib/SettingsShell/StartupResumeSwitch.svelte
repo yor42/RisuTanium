@@ -1,6 +1,7 @@
 <script lang="ts">
     import { language } from '../../lang'
     import { defaultAssistant } from '../../ts/process/utility/assistants/assistantModel'
+    import { canStartHybrid } from '../../ts/process/utility/assistants/hybridPersona'
     import { pageStorageModeStore } from '../../ts/storage/pageStorageMode'
     import { DBState } from '../../ts/stores.svelte'
     import { hybridEntryVisible } from '../Utility/hybridEntry'
@@ -17,6 +18,10 @@
         hybridEntryVisible({ visibleModes: DBState.db.visibleModes, hideUnusedModes: DBState.db.hideUnusedModes }, $pageStorageModeStore)
         && defaultAssistant() !== undefined,
     )
+
+    // A default whose preset has no persona cannot start Hybrid, so the launch does not resume it; the switch says so.
+    const standing = $derived(defaultAssistant())
+    const blocked = $derived(standing?.id != null && !canStartHybrid(standing.id))
 
     function toggle(): void {
         on = !on
@@ -44,5 +49,8 @@
             <span class="rounded-md border border-(--settings-border-subtle) px-2 text-xs text-(--settings-text-2)" data-part="settings-device-chip">{language.chatShellOnThisDevice}</span>
         </div>
         <p id="{uid}-help" class="text-sm text-(--settings-text-2)" data-part="settings-startup-resume-help">{language.settingsShellStartupResumeHelp}</p>
+        {#if blocked}
+            <p class="text-sm text-(--settings-text-2)" data-part="settings-startup-resume-reason">{language.utility.manager.startupResumeNeedsPersona}</p>
+        {/if}
     </section>
 {/if}
