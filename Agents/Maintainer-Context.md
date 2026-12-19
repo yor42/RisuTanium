@@ -55590,13 +55590,15 @@ Also cited as MGR-R10 (id assigned by the records session from the reserved bloc
 
 **Question.** Gate 1 rejected the preset connection pin twice because the request code reads keys in many format-specific places. **Chosen option.** "Smaller mechanism, keep pin": keep MGR-R7's proxy/custom pin, resolve it once at request entry and treat its key as final; allow pins only for OpenAI-compatible, Anthropic and Google formats; Vertex-format custom models are refused (the session reads MGR-R2 as covering them). Declined: splitting the pin into a later ticket.
 
-### MGR-R11 — Startup resume with a persona-less default behaves as if the switch were off, 2026-12-18
+### MC-13740 — Startup resume with a persona-less default behaves as if the switch were off, 2026-12-18
+Also cited as MGR-R11 (id granted by lane A from the block MC-13740..MC-13749).
 
 - Tag: **maintainer ruling**. Related: MGR-R6, MC-12820.
 
 **Chosen option.** "Act as if the switch is off": when the default assistant and its preset have no persona, there is no resume; the app boots normally and the usual last-character restore runs. Declined: claiming the launch and staying on Home.
 
-### MGR-R12 — A preset pinned to a reverse proxy carries its own request model and format, 2026-12-18
+### MC-13741 — A preset pinned to a reverse proxy carries its own request model and format, 2026-12-18
+Also cited as MGR-R12 (id granted by lane A from the block MC-13740..MC-13749).
 
 - Tag: **maintainer ruling (persisted-format choice)**. Related: MC-13371, MC-13375, MGR-R7, MGR-R10.
 

@@ -5803,6 +5803,8 @@ Check: `pwsh -NoProfile -File .claude/scripts/update-decision-index.ps1 -Check`
 | [MC-13697](Maintainer-Context.md#mc-13697--a-pinned-preset-counts-tokens-with-a-local-estimate-2026-12-18) | A pinned preset counts tokens with a local estimate, 2026-12-18 |
 | [MC-13698](Maintainer-Context.md#mc-13698--quick-chat-opens-unbound-when-the-default-assistant-has-no-persona-2026-12-18) | Quick Chat opens unbound when the default assistant has no persona, 2026-12-18 |
 | [MC-13699](Maintainer-Context.md#mc-13699--after-two-gate-1-rejects-the-pin-keeps-its-scope-but-resolves-once-at-request-entry-2026-12-18) | After two Gate 1 rejects, the pin keeps its scope but resolves once at request entry, 2026-12-18 |
+| [MC-13740](Maintainer-Context.md#mc-13740--startup-resume-with-a-persona-less-default-behaves-as-if-the-switch-were-off-2026-12-18) | Startup resume with a persona-less default behaves as if the switch were off, 2026-12-18 |
+| [MC-13741](Maintainer-Context.md#mc-13741--a-preset-pinned-to-a-reverse-proxy-carries-its-own-request-model-and-format-2026-12-18) | A preset pinned to a reverse proxy carries its own request model and format, 2026-12-18 |
 | [MC-13430](Maintainer-Context.md#mc-13430--m1-gate-1-is-the-merged-2274-plan-2026-12-18) | M1 Gate 1 is the merged #2274 plan, 2026-12-18 |
 | [MC-13431](Maintainer-Context.md#mc-13431--the-manager-has-no-theme-area-in-m1-it-uses-existing-tokens-2026-12-18) | The manager has no theme area in M1; it uses existing tokens, 2026-12-18 |
 | [MC-13432](Maintainer-Context.md#mc-13432--edit-entries-are-removed-from-new-chat-and-home-the-old-preset-editor-landings-open-the-manager-2026-12-18) | Edit entries are removed from New Chat and Home; the old preset-editor landings open the manager, 2026-12-18 |
