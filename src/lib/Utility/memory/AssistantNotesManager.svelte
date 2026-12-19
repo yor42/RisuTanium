@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onMount, tick } from 'svelte'
+    import { onMount, tick, untrack } from 'svelte'
     import { SvelteSet } from 'svelte/reactivity'
     import { language } from '../../../lang'
     import type { AssistantNav } from '../../../ts/manager/assistantNav.svelte'
@@ -80,14 +80,17 @@
         shown = NOTES_PAGE
     })
 
-    // An editor of a note that is gone (or of Add over a container that became unusable) cannot show; close it with its draft.
+    // An editor of a note that is gone (or of Add over a container that became unusable) cannot show; close it with its draft and
+    // say why, so the text the user was typing does not vanish without a word.
     $effect(() => {
         const key = nav.editing
         if (key === null) return
         const stale = key === 'new' ? inert : !view.notes.some((note) => note.id === key)
         if (stale) {
+            const why = inert ? text.newerContainer : text.refusal.noteGone
             nav.drafts.delete(key)
             nav.editing = null
+            untrack(() => say(why))
         }
     })
 
@@ -139,7 +142,7 @@
     function sourceText(conversationId: string): string {
         const found = conversations.find((conversation) => conversation.id === conversationId)
         if (found === undefined) return text.sourceGone
-        return text.sourceChat(typeof found.record.title === 'string' && found.record.title !== '' ? found.record.title : language.utility.history.untitled)
+        return text.sourceChat(escapeBidiControls(typeof found.record.title === 'string' && found.record.title !== '' ? found.record.title : language.utility.history.untitled))
     }
 
     function metaOf(row: NoteRow): string[] {
@@ -164,7 +167,7 @@
         try {
             const written = add ? createNote(assistantId, value) : editNote(assistantId, key, value)
             if (written.ok === false) {
-                say(refusalText(add ? 'add-note' : 'edit-note', written.reason, { assistantId, cap: capHit(readView(assistantId), add ? 'add' : 'edit', value) }))
+                say(refusalText(add ? 'add-note' : 'edit-note', written.reason,{ assistantId, cap: capHit(readView(assistantId), add ? 'add' : 'edit', value) }))
                 return false
             }
         }
@@ -179,8 +182,14 @@
 
     function turnOffOrOn(row: NoteRow): void {
         say('')
-        const written = setNoteDisabled(assistantId, row.id, !row.disabled)
-        if (written.ok === false) say(refusalText('toggle-note', written.reason, { assistantId }))
+        try {
+            const written = setNoteDisabled(assistantId, row.id, !row.disabled)
+            if (written.ok === false) say(refusalText('toggle-note', written.reason, { assistantId }))
+        }
+        catch (error) {
+            console.error('AssistantNotesManager: turning a note off or on failed', error)
+            say(text.refusal.failed)
+        }
     }
 
     async function remove(row: NoteRow, event: MouseEvent & { currentTarget: HTMLButtonElement }): Promise<void> {
@@ -245,13 +254,15 @@
 <section bind:this={root} class="flex min-w-0 flex-col gap-3 text-textcolor" data-testid="manager-memory-notes" data-part="manager-memory-notes" data-assistant-id={assistantId}>
     <div class="flex flex-col gap-1">
         <h2 bind:this={heading} tabindex="-1" class="risu-focus-ring text-xl font-bold [overflow-wrap:anywhere]" data-testid="manager-memory-notes-heading">{text.notesHeading(assistantLabel)}</h2>
-        {#if !inert}
+        {#if !inert && view.notes.length > 0}
             <p class="text-sm text-textcolor2" data-testid="manager-memory-notes-count">{text.summaryNotes(view.notes.length)}</p>
         {/if}
     </div>
 
     {#if inert}
         <p class="text-sm text-textcolor2" data-testid="manager-memory-notes-newer">{text.newerContainer}</p>
+        <!-- The explanation above is the visible text; this region only announces why an open editor closed. -->
+        <p role="status" aria-live="polite" class="sr-only" data-part="manager-memory-notice" data-testid="manager-memory-notes-notice">{notice}</p>
     {:else}
         {#if !view.on}
             <p id="{uid}-off" class="text-sm text-textcolor2" data-testid="manager-memory-notes-off">{text.notesOff}</p>

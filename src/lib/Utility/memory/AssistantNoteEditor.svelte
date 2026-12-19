@@ -65,13 +65,30 @@
         nav.editing = null
     }
 
+    // The editor keeps its field and its Save row on screen: on focus, and when the soft keyboard resizes the visual viewport while
+    // focus is inside. Never smooth, which would chase the keyboard animation.
+    function reveal(): void {
+        root?.scrollIntoView?.({ block: 'nearest', behavior: 'auto' })
+    }
+
+    function revealOnResize(): void {
+        if (root !== undefined && root.contains(document.activeElement)) reveal()
+    }
+
     // The editor's own keydown listener sits on its wrapper because the text field exposes no keydown prop; the field takes focus once.
     $effect(() => {
         if (root === undefined) return
         const wrapper = root
+        const viewport = typeof window === 'undefined' ? null : (window.visualViewport ?? null)
         wrapper.addEventListener('keydown', onkey)
+        wrapper.addEventListener('focusin', reveal)
+        viewport?.addEventListener('resize', revealOnResize)
         wrapper.querySelector('textarea')?.focus()
-        return () => wrapper.removeEventListener('keydown', onkey)
+        return () => {
+            wrapper.removeEventListener('keydown', onkey)
+            wrapper.removeEventListener('focusin', reveal)
+            viewport?.removeEventListener('resize', revealOnResize)
+        }
     })
 </script>
 

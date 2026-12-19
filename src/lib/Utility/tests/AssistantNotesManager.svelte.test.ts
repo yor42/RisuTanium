@@ -24,6 +24,17 @@ vi.mock('src/ts/process/utility/assistants/memoryModel', async (importOriginal) 
     ...(await importOriginal<typeof import('src/ts/process/utility/assistants/memoryModel')>()),
     MAX_NOTES: 3,
 }))
+const writerFault = vi.hoisted(() => ({ on: false }))
+vi.mock('src/ts/process/utility/assistants/memoryStore', async (importOriginal) => {
+    const real = await importOriginal<typeof import('src/ts/process/utility/assistants/memoryStore')>()
+    return {
+        ...real,
+        setNoteDisabled: (...args: Parameters<typeof real.setNoteDisabled>) => {
+            if (writerFault.on) throw new Error('writer fault')
+            return real.setNoteDisabled(...args)
+        },
+    }
+})
 
 import { language } from 'src/lang'
 import { resetBackHandlersForTests } from 'src/ts/backHandlers'
@@ -32,6 +43,7 @@ import { markAssistantDeleting, clearAssistantDeleting } from 'src/ts/process/ut
 import { createAssistant, setAssistantMemory } from 'src/ts/process/utility/assistants/assistantStore'
 import { MAX_CONTAINER_BYTES, MAX_NOTES } from 'src/ts/process/utility/assistants/memoryModel'
 import { createNote, suppressSource } from 'src/ts/process/utility/assistants/memoryStore'
+import { createConversation, newConversationRecord, resetConversationWriter } from 'src/ts/process/utility/conversations/conversationStore'
 import { DBState } from 'src/ts/stores.svelte'
 import { formatWhen } from '../formatWhen'
 import AssistantNotesManager from '../memory/AssistantNotesManager.svelte'
@@ -105,6 +117,8 @@ beforeEach(() => {
     resetMemoryDialogsForTests()
     resetBackHandlersForTests()
     errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    writerFault.on = false
+    resetConversationWriter()
     DBState.db = { taskPresets: [{ id: 'p-1', name: 'One' }] } as unknown as Database
     A = (createAssistant({ presetId: 'p-1', name: 'Alpha' }) as { id: string }).id
     B = (createAssistant({ presetId: 'p-1', name: 'Beta' }) as { id: string }).id
@@ -117,6 +131,8 @@ afterEach(async () => {
     document.body.innerHTML = ''
     errors.mockRestore()
     clearAssistantDeleting(A)
+    writerFault.on = false
+    resetConversationWriter()
     resetMemoryDialogsForTests()
     resetBackHandlersForTests()
     DBState.db = {} as unknown as Database
@@ -474,5 +490,50 @@ describe('states', () => {
         expect(nav.editing).toBeNull()
         expect(nav.drafts.size).toBe(0)
         expect(byId(root, 'manager-memory-note-editor')).toBeNull()
+        expect(byId(root, 'manager-memory-notes-notice')?.textContent).toBe(text.refusal.noteGone)
+    })
+
+    test('an Add editor closed because the container turned unusable says so in the status region', () => {
+        const { root, nav } = mountManager()
+        click(byId(root, 'manager-memory-add'))
+        type(root, 'half done')
+
+        DBState.db.utilityMemory = { v: 2 } as never
+        flushSync()
+        expect(nav.editing).toBeNull()
+        expect(nav.drafts.size).toBe(0)
+        expect(byId(root, 'manager-memory-notes-notice')?.textContent).toBe(text.newerContainer)
+    })
+
+    test('the header count is hidden while there is no readable note, and shown with one', () => {
+        const { root } = mountManager()
+        expect(byId(root, 'manager-memory-notes-count')).toBeNull()
+        expect(byId(root, 'manager-memory-notes-empty')?.textContent).toBe(text.notesEmpty)
+
+        createNote(A, 'one')
+        flushSync()
+        expect(byId(root, 'manager-memory-notes-count')?.textContent).toBe(text.summaryNotes(1))
+    })
+
+    test('a throwing turn-off write is caught, logged and shown as the failure text', () => {
+        seedRaw([rawNote('n-1', A, 'a note')])
+        const { root } = mountManager()
+        writerFault.on = true
+
+        click(byId(root, 'manager-memory-note-toggle-off'))
+        expect(byId(root, 'manager-memory-notes-notice')?.textContent).toBe(text.refusal.failed)
+        expect(errors).toHaveBeenCalled()
+    })
+
+    test('a source chat title is bidi-escaped in the meta line', () => {
+        const record = newConversationRecord({ workspaceId: null, preset: null, firstText: 'x', at: 5000 })
+        record.title = '‮evil'
+        expect(createConversation({ id: 'chat-1', record, turns: [] }).ok).toBe(true)
+        seedRaw([rawNote('n-1', A, 'a note', { source: { conversationId: 'chat-1', turnId: 't-1', rawHash: 'h-1' } })])
+        const { root } = mountManager()
+
+        const meta = byId(root, 'manager-memory-note-meta')?.textContent ?? ''
+        expect(meta).toContain(text.sourceChat('\\u202eevil'))
+        expect(meta).not.toContain('‮')
     })
 })

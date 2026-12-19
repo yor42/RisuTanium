@@ -253,6 +253,60 @@ describe('Escape', () => {
     })
 })
 
+describe('the editor keeps itself on screen', () => {
+    let scroll: ReturnType<typeof vi.fn>
+    let viewport: EventTarget
+
+    beforeEach(() => {
+        scroll = vi.fn()
+        viewport = new EventTarget()
+        Object.defineProperty(Element.prototype, 'scrollIntoView', { value: scroll, configurable: true, writable: true })
+        Object.defineProperty(window, 'visualViewport', { value: viewport, configurable: true })
+    })
+    afterEach(() => {
+        Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+        Reflect.deleteProperty(window, 'visualViewport')
+    })
+
+    test('focus inside the editor scrolls its root into view, nearest and never smooth', () => {
+        const { root } = mountManager(freshNav())
+        click(byId(root, 'manager-memory-add'))
+        scroll.mockClear()
+
+        byId(root, 'manager-memory-note-save')!.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+        expect(scroll).toHaveBeenCalledTimes(1)
+        expect(scroll.mock.contexts[0]).toBe(byId(root, 'manager-memory-note-editor'))
+        expect(scroll).toHaveBeenCalledWith({ block: 'nearest', behavior: 'auto' })
+    })
+
+    test('a viewport resize scrolls only while the focus is inside the editor', () => {
+        const { root } = mountManager(freshNav())
+        click(byId(root, 'manager-memory-add'))
+        scroll.mockClear()
+
+        viewport.dispatchEvent(new Event('resize'))
+        expect(scroll).toHaveBeenCalledTimes(1)
+
+        ;(document.activeElement as HTMLElement).blur()
+        viewport.dispatchEvent(new Event('resize'))
+        expect(scroll).toHaveBeenCalledTimes(1)
+    })
+
+    test('the listeners are gone once the editor closes', () => {
+        const added = vi.spyOn(viewport, 'addEventListener')
+        const removed = vi.spyOn(viewport, 'removeEventListener')
+        const nav = freshNav()
+        const { root } = mountManager(nav)
+        click(byId(root, 'manager-memory-add'))
+        expect(added).toHaveBeenCalledWith('resize', expect.any(Function))
+        nav.back()
+        flushSync()
+
+        expect(removed).toHaveBeenCalledTimes(added.mock.calls.length)
+        for (const [name, handler] of added.mock.calls) expect(removed).toHaveBeenCalledWith(name, handler)
+    })
+})
+
 describe('unmount (a switch to the presets tab)', () => {
     test('UM19: unmounting the notes manager keeps the open editor and the drafts, and a remount shows the editor with the draft', async () => {
         const nav = freshNav()

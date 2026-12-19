@@ -6243,7 +6243,7 @@ export const languageKorean = {
             profileLink: "모든 어시스턴트에 대해 변경",
             legacyTitle: "이전 대화를 메모리에 사용할까요?",
             includeTitle: "이전 대화를 포함할까요?",
-            legacyFiles: "이전 대화에는 표시되지 않은 첨부 파일의 텍스트가 들어 있을 수 있습니다.",
+            legacyFiles: "이전 대화에는 첨부 파일에서 가져온 텍스트가 구분 표시 없이 들어 있을 수 있습니다.",
             legacyNotesOnly: "포함하지 않으면 메모리는 노트만 사용합니다.",
             legacyScope: "선택은 모든 어시스턴트에 적용됩니다.",
             legacyInclude: "이전 대화 포함",

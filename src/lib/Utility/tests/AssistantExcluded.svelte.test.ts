@@ -15,6 +15,17 @@ vi.mock(import('src/ts/stores.svelte'), () => {
     const state = $state({ db: {} as unknown as Database })
     return { DBState: state, disableHighlight: writable(true), settingsOpen: writable(false), alertStore: writable({ type: 'none', msg: '' }), selIdState: { selId: -1 } } as unknown as typeof import('src/ts/stores.svelte')
 })
+const writerFault = vi.hoisted(() => ({ on: false }))
+vi.mock('src/ts/process/utility/assistants/memoryStore', async (importOriginal) => {
+    const real = await importOriginal<typeof import('src/ts/process/utility/assistants/memoryStore')>()
+    return {
+        ...real,
+        unsuppressSource: (...args: Parameters<typeof real.unsuppressSource>) => {
+            if (writerFault.on) throw new Error('writer fault')
+            return real.unsuppressSource(...args)
+        },
+    }
+})
 
 import { language } from 'src/lang'
 import { clearAssistantDeleting, markAssistantDeleting } from 'src/ts/process/utility/assistants/assistantModel'
@@ -64,6 +75,7 @@ afterEach(async () => {
     }
     document.body.innerHTML = ''
     clearAssistantDeleting(A)
+    writerFault.on = false
     resetConversationWriter()
     DBState.db = {} as unknown as Database
 })
@@ -128,5 +140,36 @@ describe('Use again', () => {
         expect(root.querySelector('[data-testid="manager-memory-excluded-notice"]')?.textContent).toBe(text.refusal.deleting)
         expect(rows(root)).toHaveLength(1)
         expect(container()?.suppressed).toHaveLength(1)
+    })
+
+    test('a throwing write is caught, logged and shown as the failure text, and the row stays', () => {
+        suppressSource(A, { conversationId: 'chat-1', rawHash: 'h-1' })
+        const root = mountExcluded(A)
+        const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+        writerFault.on = true
+
+        try {
+            click(root.querySelector('[data-testid="manager-memory-excluded-undo"]'))
+            expect(root.querySelector('[data-testid="manager-memory-excluded-notice"]')?.textContent).toBe(text.refusal.failed)
+            expect(errors).toHaveBeenCalled()
+            expect(rows(root)).toHaveLength(1)
+        }
+        finally {
+            errors.mockRestore()
+        }
+    })
+})
+
+describe('chat titles', () => {
+    test('a chat title is bidi-escaped before it is shown', () => {
+        const record = newConversationRecord({ workspaceId: null, preset: null, firstText: 'x', at: 5000 })
+        record.title = '‮evil'
+        expect(createConversation({ id: 'chat-1', record, turns: [] }).ok).toBe(true)
+        suppressSource(A, { conversationId: 'chat-1', rawHash: 'h-1' })
+        const root = mountExcluded(A)
+
+        const label = rows(root)[0].querySelector('span')?.textContent
+        expect(label).toBe(text.excludedRow('\\u202eevil'))
+        expect(label).not.toContain('‮')
     })
 })

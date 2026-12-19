@@ -1,6 +1,7 @@
 <script lang="ts">
     import { tick } from 'svelte'
     import { language } from '../../../lang'
+    import { escapeBidiControls } from '../../../ts/process/mcp/bidiEscape'
     import { unsuppressSource } from '../../../ts/process/utility/assistants/memoryStore'
     import { readableConversations } from '../../../ts/process/utility/conversations/conversationStore'
     import { formatWhen } from '../formatWhen'
@@ -66,9 +67,16 @@
         show('')
         const at = rows.findIndex((row) => row.conversationId === conversationId && row.rawHash === rawHash)
         const next = rows[at + 1]
-        const written = unsuppressSource(assistantId, conversationId, rawHash)
-        if (written.ok === false) {
-            show(refusalText(written.reason))
+        try {
+            const written = unsuppressSource(assistantId, conversationId, rawHash)
+            if (written.ok === false) {
+                show(refusalText(written.reason))
+                return
+            }
+        }
+        catch (error) {
+            console.error('AssistantExcluded: using a message again failed', error)
+            show(text.refusal.failed)
             return
         }
         await tick()
@@ -86,7 +94,7 @@
                 {@const title = titleOf(row.conversationId)}
                 {@const key = keyOf(row.conversationId, row.rawHash)}
                 <li class="flex flex-col gap-1 rounded-md border border-darkborderc bg-darkbg p-3" data-testid="manager-memory-excluded-row">
-                    <span id="{uid}-t-{index}" class="[overflow-wrap:anywhere]">{title === null ? text.excludedRowGone : text.excludedRow(title)}</span>
+                    <span id="{uid}-t-{index}" class="[overflow-wrap:anywhere]">{title === null ? text.excludedRowGone : text.excludedRow(escapeBidiControls(title))}</span>
                     <span class="text-sm text-textcolor2">{formatWhen(row.at)}</span>
                     <div>
                         <button
