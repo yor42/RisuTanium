@@ -35,24 +35,25 @@
 </script>
 
 {#if visible}
-    <div class="flex flex-col gap-1" data-testid="manager-startup-resume">
+    <div class="flex flex-col gap-1" data-testid="manager-startup-resume" data-part="manager-startup-resume">
         <button
             type="button"
             role="switch"
-            class="risu-focus-ring flex min-h-11 w-full items-center justify-between gap-3 rounded-md border border-darkborderc bg-darkbg px-3 text-textcolor"
+            class="risu-focus-ring flex min-h-11 w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left text-textcolor {on ? 'border-borderc bg-selected/30' : 'border-darkborderc bg-darkbg'}"
             aria-checked={on}
             aria-describedby="{uid}-help"
             data-testid="manager-startup-resume-switch"
+            data-part="manager-switch"
             onclick={toggle}
         >
-            <span>{language.settingsShellStartupResume}</span>
-            <span class="flex h-6 w-10 items-center rounded-full border border-borderc px-0.5 {on ? 'justify-end bg-selected' : ''}" aria-hidden="true">
-                <span class="h-5 w-5 rounded-full bg-textcolor"></span>
+            <span class="min-w-0 [overflow-wrap:anywhere]">{language.settingsShellStartupResume}</span>
+            <span class="flex h-6 w-10 shrink-0 items-center rounded-full border border-borderc px-0.5 {on ? 'justify-end bg-selected' : ''}" aria-hidden="true" data-part="manager-switch-track">
+                <span class="h-5 w-5 rounded-full bg-textcolor" data-part="manager-switch-thumb"></span>
             </span>
         </button>
-        <p id="{uid}-help" class="text-sm text-textcolor2">{language.settingsShellStartupResumeHelp}</p>
+        <p id="{uid}-help" class="text-sm text-textcolor2" data-part="manager-startup-resume-help">{language.settingsShellStartupResumeHelp}</p>
         {#if blocked}
-            <p class="text-sm text-textcolor2" data-testid="manager-startup-resume-reason">{language.utility.manager.startupResumeNeedsPersona}</p>
+            <p class="text-sm text-textcolor2" data-testid="manager-startup-resume-reason" data-part="manager-startup-resume-reason">{language.utility.manager.startupResumeNeedsPersona}</p>
         {/if}
     </div>
 {/if}

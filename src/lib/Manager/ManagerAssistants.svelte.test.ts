@@ -213,6 +213,22 @@ describe('the list and create', () => {
 })
 
 describe('the detail', () => {
+    // A structural guard for the avatar/icon picker's seat (#2338, compatibility guard: written with the seat, it fails if a later
+    // change drops, moves or fills the slot without updating this test): the identity header's first child, empty, beside the title.
+    test('the identity header keeps an empty avatar slot as its first child, before the title block', async () => {
+        const id = makeAssistant('p1', 'Alpha')
+        setDefaultAssistant(id)
+        const root = await openAssistants({ focusAssistantId: id })
+
+        const identity = byId(root, 'manager-assistant-identity')!
+        const slot = byId(root, 'manager-assistant-avatar-slot')!
+        expect(identity.firstElementChild).toBe(slot)
+        expect(slot.childElementCount).toBe(0)
+        expect(slot.textContent).toBe('')
+        expect(identity.contains(byId(root, 'manager-assistant-title'))).toBe(true)
+        expect(slot.contains(byId(root, 'manager-assistant-title'))).toBe(false)
+    })
+
     test('T3.13: a dangling preset shows "choose a preset" with the picker open and the Start buttons disabled with that reason', async () => {
         const id = makeAssistant('p1', 'Alpha')
         ;(db().utilityAssistants![0] as { presetId: string }).presetId = 'gone'

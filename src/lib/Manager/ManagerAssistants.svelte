@@ -35,7 +35,7 @@
     })
 </script>
 
-<div class="flex min-w-0 flex-col" data-testid="manager-assistants">
+<div class="flex min-w-0 flex-col" data-testid="manager-assistants" data-part="manager-assistants">
     {#if nav.notesFor !== null}
         <!-- Mount point of the notes view (B1c); empty here. -->
         <div data-testid="manager-assistant-notes" data-assistant-id={nav.notesFor}></div>
