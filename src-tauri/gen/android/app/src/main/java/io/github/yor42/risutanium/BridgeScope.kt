@@ -111,6 +111,19 @@ sealed class BridgeCommand {
   data class AppUpdateInstall(val id: Int, val url: String, val size: Long, val versionCode: Long) : BridgeCommand()
   object AppUpdateCancel : BridgeCommand()
   data class AppUpdateMalformed(val id: Int, val method: String) : BridgeCommand()
+
+  // The scheduled-run host. A request that carries an integer id is always answered; a call without an
+  // id that needs one has nobody to answer and is dropped. Rearm and busy work with or without an id.
+  sealed class SchedCommand : BridgeCommand()
+  data class SchedIncarnation(val id: Int) : SchedCommand()
+  data class SchedSync(val id: Int, val json: String) : SchedCommand()
+  data class SchedClear(val id: Int) : SchedCommand()
+  data class SchedRegisterPage(val id: Int, val instance: String) : SchedCommand()
+  data class SchedRearmNow(val id: Int?) : SchedCommand()
+  // The page's busy conversation ids as a JSON array string, because toCommand rejects nested values.
+  data class SchedBusy(val id: Int?, val json: String) : SchedCommand()
+  // A known method with a wrong argument list and an id: answered with an `other` error.
+  data class SchedMalformed(val id: Int, val method: String) : SchedCommand()
 }
 
 // Largest magnitude a double holds exactly as an integer.
@@ -145,7 +158,44 @@ fun toCommand(bridge: String, method: String, args: List<Any?>, id: Any?): Bridg
   "importPick" -> importPickCommand(method, args, id)
   "keyVault" -> keyVaultCommand(method, args, id)
   "appUpdate" -> appUpdateCommand(method, args, id)
+  "sched" -> schedCommand(method, args, id)
   else -> null
+}
+
+// The longest page instance id the host accepts.
+const val SCHED_INSTANCE_MAX = 256
+
+// Incarnation, sync, clear and registerPage need an integer id (without one they are dropped); with an id and
+// a wrong argument list they are answered with an error. Rearm and busy are fire-and-forget without an id and
+// answered with one; an id that is present but not an integer drops the call.
+private fun schedCommand(method: String, args: List<Any?>, id: Any?): BridgeCommand? {
+  val requestId = intArg(id)
+  when (method) {
+    "incarnation", "sync", "clear", "registerPage" -> {
+      if (requestId == null) return null
+      val malformed = BridgeCommand.SchedMalformed(requestId, method)
+      return when (method) {
+        "incarnation" -> if (args.isEmpty()) BridgeCommand.SchedIncarnation(requestId) else malformed
+        "clear" -> if (args.isEmpty()) BridgeCommand.SchedClear(requestId) else malformed
+        "sync" -> (args.singleOrNull() as? String)?.let { BridgeCommand.SchedSync(requestId, it) } ?: malformed
+        else -> {
+          val instance = args.singleOrNull() as? String
+          if (instance != null && instance.isNotEmpty() && instance.length <= SCHED_INSTANCE_MAX) {
+            BridgeCommand.SchedRegisterPage(requestId, instance)
+          } else {
+            malformed
+          }
+        }
+      }
+    }
+    "rearm", "busy" -> {
+      if (id != null && requestId == null) return null
+      val fits = if (method == "rearm") args.isEmpty() else args.singleOrNull() is String
+      if (!fits) return requestId?.let { BridgeCommand.SchedMalformed(it, method) }
+      return if (method == "rearm") BridgeCommand.SchedRearmNow(requestId) else BridgeCommand.SchedBusy(requestId, args.single() as String)
+    }
+  }
+  return null
 }
 
 // The url is a bounded string (native re-validates it against the release pattern); size and
@@ -358,6 +408,30 @@ fun encodeVaultReply(id: Int, method: String, result: VaultResult): String {
     is VaultResult.Value -> "$head,\"vault\":\"ok\",\"value\":${jsonString(result.text)}}"
     is VaultResult.Flag -> "$head,\"vault\":\"ok\",\"value\":${result.value}}"
     is VaultResult.Error -> "$head,\"vault\":\"error\",\"code\":${jsonString(result.code.wire)}}"
+  }
+}
+
+// What a sched request answers. Codes are fixed strings; `entry` names the offending entry id of a refused
+// sync and nothing else of the page's text is echoed.
+sealed class SchedResult {
+  object Ok : SchedResult()
+  class Gen(val gen: Long) : SchedResult()
+  class Incarnation(val text: String) : SchedResult()
+  class Error(val code: String, val entry: String? = null) : SchedResult()
+}
+
+// A sched reply names its request's id and method (`sched.<method>`); success carries `ok:true` and any value,
+// failure `ok:false` and the code.
+fun encodeSchedReply(id: Int, method: String, result: SchedResult): String {
+  val head = "{\"id\":$id,\"method\":${jsonString("sched.$method")}"
+  return when (result) {
+    is SchedResult.Ok -> "$head,\"ok\":true}"
+    is SchedResult.Gen -> "$head,\"ok\":true,\"gen\":${result.gen}}"
+    is SchedResult.Incarnation -> "$head,\"ok\":true,\"incarnation\":${jsonString(result.text)}}"
+    is SchedResult.Error -> {
+      val entry = if (result.entry != null) ",\"entry\":${jsonString(result.entry)}" else ""
+      "$head,\"ok\":false,\"code\":${jsonString(result.code)}$entry}"
+    }
   }
 }
 

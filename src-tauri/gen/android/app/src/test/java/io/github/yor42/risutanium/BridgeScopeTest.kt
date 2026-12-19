@@ -671,4 +671,63 @@ class BridgeScopeTest {
     assertNull(toCommand("appUpdate", "cancel", listOf(1), 9))
     assertNull(toCommand("appUpdate", "cancel", listOf("x"), 9))
   }
+
+  // B2-T28: the sched bridge. A request that needs an id and has none is dropped; with an id and a wrong
+  // argument list it is answered `other`.
+  @Test
+  fun schedRequestsNeedAnIdAndAMalformedOneIsAnswered() {
+    assertEquals(BridgeCommand.SchedIncarnation(3), toCommand("sched", "incarnation", emptyList(), 3))
+    assertEquals(BridgeCommand.SchedClear(4), toCommand("sched", "clear", emptyList(), 4))
+    assertEquals(BridgeCommand.SchedSync(5, "{}"), toCommand("sched", "sync", listOf("{}"), 5))
+    assertEquals(BridgeCommand.SchedRegisterPage(6, "page-1"), toCommand("sched", "registerPage", listOf("page-1"), 6))
+    for (method in listOf("incarnation", "clear", "sync", "registerPage")) {
+      assertNull(method, toCommand("sched", method, listOf("x"), null))
+      assertNull(method, toCommand("sched", method, listOf("x"), "7"))
+      assertNull(method, toCommand("sched", method, listOf("x"), 7.5))
+    }
+    assertEquals(BridgeCommand.SchedMalformed(8, "incarnation"), toCommand("sched", "incarnation", listOf("x"), 8))
+    assertEquals(BridgeCommand.SchedMalformed(8, "clear"), toCommand("sched", "clear", listOf(1), 8))
+    assertEquals(BridgeCommand.SchedMalformed(8, "sync"), toCommand("sched", "sync", emptyList(), 8))
+    assertEquals(BridgeCommand.SchedMalformed(8, "sync"), toCommand("sched", "sync", listOf(1), 8))
+    assertEquals(BridgeCommand.SchedMalformed(8, "sync"), toCommand("sched", "sync", listOf("{}", "{}"), 8))
+    assertEquals(BridgeCommand.SchedMalformed(8, "registerPage"), toCommand("sched", "registerPage", listOf(""), 8))
+    assertEquals(BridgeCommand.SchedMalformed(8, "registerPage"), toCommand("sched", "registerPage", listOf("x".repeat(SCHED_INSTANCE_MAX + 1)), 8))
+    assertEquals(BridgeCommand.SchedRegisterPage(8, "x".repeat(SCHED_INSTANCE_MAX)), toCommand("sched", "registerPage", listOf("x".repeat(SCHED_INSTANCE_MAX)), 8))
+    assertNull(toCommand("sched", "register", listOf("p"), 8))
+    assertNull(toCommand("sched", "", emptyList(), 8))
+    assertNull(toCommand("schedule", "clear", emptyList(), 8))
+  }
+
+  @Test
+  fun schedRearmAndBusyWorkWithOrWithoutAnId() {
+    assertEquals(BridgeCommand.SchedRearmNow(null), toCommand("sched", "rearm", emptyList(), null))
+    assertEquals(BridgeCommand.SchedRearmNow(9), toCommand("sched", "rearm", emptyList(), 9))
+    assertEquals(BridgeCommand.SchedBusy(null, "[\"c\"]"), toCommand("sched", "busy", listOf("[\"c\"]"), null))
+    assertEquals(BridgeCommand.SchedBusy(9, "[]"), toCommand("sched", "busy", listOf("[]"), 9))
+    assertNull(toCommand("sched", "rearm", emptyList(), "9"))
+    assertNull(toCommand("sched", "busy", listOf("[]"), 9.5))
+    assertNull(toCommand("sched", "rearm", listOf(1), null))
+    assertNull(toCommand("sched", "busy", listOf(listOf("c")), null))
+    assertEquals(BridgeCommand.SchedMalformed(9, "rearm"), toCommand("sched", "rearm", listOf(1), 9))
+    assertEquals(BridgeCommand.SchedMalformed(9, "busy"), toCommand("sched", "busy", emptyList(), 9))
+    assertEquals(BridgeCommand.SchedMalformed(9, "busy"), toCommand("sched", "busy", listOf(5), 9))
+  }
+
+  @Test
+  fun schedRepliesNameTheIdAndMethodAndCarryFixedCodes() {
+    assertEquals("{\"id\":1,\"method\":\"sched.clear\",\"ok\":true}", encodeSchedReply(1, "clear", SchedResult.Ok))
+    assertEquals("{\"id\":2,\"method\":\"sched.sync\",\"ok\":true,\"gen\":7}", encodeSchedReply(2, "sync", SchedResult.Gen(7)))
+    assertEquals(
+      "{\"id\":3,\"method\":\"sched.incarnation\",\"ok\":true,\"incarnation\":\"ab12\"}",
+      encodeSchedReply(3, "incarnation", SchedResult.Incarnation("ab12"))
+    )
+    assertEquals(
+      "{\"id\":4,\"method\":\"sched.sync\",\"ok\":false,\"code\":\"dormant\"}",
+      encodeSchedReply(4, "sync", SchedResult.Error("dormant"))
+    )
+    assertEquals(
+      "{\"id\":5,\"method\":\"sched.sync\",\"ok\":false,\"code\":\"invalid-entry\",\"entry\":\"a\\\"b\"}",
+      encodeSchedReply(5, "sync", SchedResult.Error("invalid-entry", "a\"b"))
+    )
+  }
 }

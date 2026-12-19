@@ -371,6 +371,8 @@ class MainActivity : TauriActivity() {
     webView.addJavascriptInterface(ExitMarksBridge(mode), "__risuTaniumExitMarks")
     hostListener = null
     if (mode == BridgeMode.LISTENER) {
+      // Once per process; the observer feeds the job's visibility check and re-arms on show and hide.
+      SchedAndroid.observeVisibility(applicationContext)
       val listener = HostMessageListener(
         APP_ORIGIN,
         gestureInsets,
@@ -380,7 +382,8 @@ class MainActivity : TauriActivity() {
         KeepScreenOnBridge(::applyKeepScreenOn),
         KeepAliveBridge(applicationContext, ::requestKeepAliveNotificationPermissionOnce, ::answerOpenTarget, ::answerLaunchOptions),
         newReplyNotificationsBridge(),
-        OpenedFilesBridge(contentResolver)
+        OpenedFilesBridge(contentResolver),
+        newSchedBridge()
       )
       try {
         WebViewCompat.addWebMessageListener(webView, HOST_OBJECT_NAME, setOf(APP_ORIGIN), listener)
@@ -514,7 +517,24 @@ class MainActivity : TauriActivity() {
     webView.addJavascriptInterface(newReplyNotificationsBridge(), "__risuTaniumReplyNotificationsHost")
     webView.addJavascriptInterface(OpenedFilesBridge(contentResolver), "__risuTaniumOpenedFilesHost")
     webView.addJavascriptInterface(ImportPickBridge(), "__risuTaniumImportPickHost")
+    // No scheduled-run object exists on this path, so the page can never reach the native copy: it is
+    // cleared at every page creation here (MC-13602).
+    clearSchedForLegacy(
+      { SchedAndroid.graph(applicationContext).state },
+      { SchedAndroid.graph(applicationContext).worker },
+      { SchedAndroid.graph(applicationContext).rearm.afterClear() },
+      SchedAndroid::log
+    )
   }
+
+  // The channel half of the scheduled-run host. The process graph is built on first use and holds no file.
+  private fun newSchedBridge() = SchedBridge(
+    { SchedAndroid.graph(applicationContext).state },
+    { SchedAndroid.graph(applicationContext).worker },
+    { reason -> SchedAndroid.graph(applicationContext).rearm.rearm(reason) },
+    { SchedAndroid.graph(applicationContext).rearm.afterClear() },
+    SchedAndroid::log
+  )
 
   private fun newReplyNotificationsBridge() = ReplyNotificationsBridge(
     applicationContext,
