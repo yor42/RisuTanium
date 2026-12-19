@@ -518,6 +518,27 @@ describe('a full .bin export of a store2 page writes the referenced assets only'
         expect(names).not.toContain(library)
     })
 
+    test('guard: an image only a Hybrid assistant names stays out of the file, one a persona also names is written once', async () => {
+        const shared = hashedName('3d4e5f60', 'png')
+        const assistantOnly = hashedName('4e5f6071', 'gif')
+        plantStore()
+        plant(shared, filled(32, 5))
+        plant(assistantOnly, filled(32, 6))
+        useDatabase(referencingDatabase({
+            personas: [{ id: 'persona-one', name: 'Persona', icon: assetKeyOf(shared) }],
+            utilityAssistants: [{ v: 1, id: 'assistant-one', presetId: 'preset-one', name: 'A', icon: assetKeyOf(shared), states: { working: assetKeyOf(assistantOnly) } }],
+        }))
+        onStore2Page()
+
+        expectSaved(await SaveLocalBackup())
+
+        const names = assetEntryNames()
+        expect(names).toContain(A)
+        expect(names.filter((name) => name === shared)).toHaveLength(1)
+        expect(names).not.toContain(assistantOnly)
+        expect(fakeFs.removeLog).toEqual([])
+    })
+
     test('E1 an export changes nothing in the store: the same keys and bytes, no removal', async () => {
         plantStore()
         useDatabase(referencingDatabase())

@@ -15,7 +15,7 @@ vi.mock('../../../parser/parser.svelte', () => ({ risuChatParser: vi.fn() }))
 vi.mock('../../../process/modules', () => ({ moduleUpdate: vi.fn() }))
 
 import { getUncleanablesSync } from 'src/ts/globalApi.svelte'
-import { deriveConfigAssets } from 'src/ts/storage/store2/lists'
+import { AssetRefCollector, collectConfigAssets, deriveConfigAssets } from 'src/ts/storage/store2/lists'
 import type { Database } from 'src/ts/storage/database.svelte'
 import { listHolds } from './sweepFixtures'
 
@@ -60,6 +60,56 @@ describe('the store2 config list over risutaniumCharMeta', () => {
         for (const value of [undefined, null, 'x', 5, []]) {
             const list = deriveConfigAssets(dbOf(value), [])
             expect(list.l).toEqual([])
+        }
+    })
+})
+
+const ASSISTANT_ICON = 'assets/assistanticon0123456789.png'
+const ASSISTANT_STATE = 'assets/assistantstate0123456789.gif'
+const ASSISTANT_FUTURE = 'assets/assistantfuture0123456789.webp'
+
+function assistantDb(): Database {
+    const db = dbOf(undefined) as unknown as Slot
+    db.utilityAssistants = [
+        { v: 1, id: 'assistant-one', presetId: 'preset-one', name: 'A', icon: ASSISTANT_ICON, states: { working: ASSISTANT_STATE } },
+        { v: 9, id: 'assistant-future', presetId: 'preset-future', future: { pic: ASSISTANT_FUTURE } },
+    ]
+    return db as unknown as Database
+}
+
+describe('the collectors over utilityAssistants', () => {
+    test('R5 reproducer: the config list names the icon, the state image and the key of a record this build cannot read', () => {
+        const list = deriveConfigAssets(assistantDb(), [])
+        for (const key of [ASSISTANT_ICON, ASSISTANT_STATE, ASSISTANT_FUTURE]) {
+            expect(listHolds(list, key), key).toBe(true)
+        }
+    })
+
+    test('R5 reproducer: the boot keep list keeps the same three', () => {
+        expect(getUncleanablesSync(assistantDb()).sort()).toEqual(['assistanticon0123456789.png', 'assistantstate0123456789.gif', 'assistantfuture0123456789.webp'].sort())
+    })
+
+    test('guard: the scope that leaves assistants out names none of them and still names the other config fields', () => {
+        const db = assistantDb() as unknown as Slot
+        db.userIcon = 'assets/usericon0123456789.png'
+        const collector = new AssetRefCollector()
+        collectConfigAssets(collector, db, [], undefined, 'without-assistants')
+        const list = collector.toList()
+
+        expect(listHolds(list, 'assets/usericon0123456789.png')).toBe(true)
+        for (const key of [ASSISTANT_ICON, ASSISTANT_STATE, ASSISTANT_FUTURE]) {
+            expect(listHolds(list, key), key).toBe(false)
+        }
+    })
+
+    test('guard: an absent field, null and a non-object derive nothing and do not throw', () => {
+        for (const value of [undefined, null, 'x', 5, []]) {
+            const db = dbOf(undefined) as unknown as Slot
+            if (value !== undefined) {
+                db.utilityAssistants = value
+            }
+            expect(deriveConfigAssets(db as unknown as Database, []).l).toEqual([])
+            expect(getUncleanablesSync(db as unknown as Database)).toEqual([])
         }
     })
 })

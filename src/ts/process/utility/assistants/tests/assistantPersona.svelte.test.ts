@@ -181,6 +181,24 @@ describe('T4.11: duplicate copies a string persona and nothing else unknown', ()
         expect(Object.hasOwn(stored((second as { id: string }).id), 'persona')).toBe(false)
     })
 
+    test('T11 (reproducer on the base): the copy carries a key-form icon and only the readable state entries', () => {
+        const id = make('p-plain')
+        const hash = 'a'.repeat(64)
+        const record = stored(id)
+        record.icon = `assets/${hash}.png`
+        record.states = { idle: `assets/${hash}.gif`, thinking: `assets/${'b'.repeat(64)}.webp`, working: 'not a key', done: 7 }
+
+        const copy = duplicateAssistant(id) as { id: string }
+        expect(stored(copy.id).icon).toBe(`assets/${hash}.png`)
+        expect(stored(copy.id).states).toEqual({ idle: `assets/${hash}.gif`, thinking: `assets/${'b'.repeat(64)}.webp` })
+
+        record.icon = 7
+        record.states = ['x']
+        const second = duplicateAssistant(id) as { id: string }
+        expect(Object.hasOwn(stored(second.id), 'icon')).toBe(false)
+        expect(Object.hasOwn(stored(second.id), 'states')).toBe(false)
+    })
+
     test('an assistant with no persona gives a copy with no persona key', () => {
         const id = make('p-plain')
         const copy = duplicateAssistant(id) as { id: string }
