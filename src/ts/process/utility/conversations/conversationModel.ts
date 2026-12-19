@@ -101,12 +101,12 @@ export interface ConversationRecord {
     checklist?: unknown
     cap?: unknown
     req?: string[]
-    /** The Hybrid assistant the conversation is bound to; written once with the record and never changed. Read through `readAssistantBinding`. */
+    /** The assistant the conversation is bound to, in either mode; written once with the record and never changed. Read through `readAssistantBinding`. */
     assistantId?: unknown
     [extra: string]: unknown
 }
 
-/** How a record binds to a Hybrid assistant: no key, a usable id, or a value this build cannot use as an id. */
+/** How a record binds to an assistant: no key, a usable id, or a value this build cannot use as an id. */
 export type AssistantBinding = { kind: 'none' } | { kind: 'bound', id: string } | { kind: 'unreadable' }
 
 /** The binding of a record, read leniently; it never writes and never throws. */

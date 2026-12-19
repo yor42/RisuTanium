@@ -46,7 +46,7 @@ import { DBState } from '../stores.svelte'
 import { clearAssistantDeleting, findAssistant, markAssistantDeleting, MAX_ASSISTANTS } from '../process/utility/assistants/assistantModel'
 import { registerAssistantDeleteStep, resetAssistantDeleteSteps, assistantDeleteConfirmText } from '../process/utility/assistants/assistantLifecycle'
 import {
-    createAssistant, duplicateAssistant, renameAssistant, setAssistantPreset, type AssistantRefusal,
+    createAssistant, duplicateAssistant, renameAssistant, setAssistantPersona, setAssistantPreset, type AssistantRefusal,
 } from '../process/utility/assistants/assistantStore'
 import { resetConversationWriter, setConversationHooks } from '../process/utility/conversations/conversationStore'
 import { newUtilityConversation, utilityConversation, utilitySelection } from '../process/utility/utilityConversation.svelte'
@@ -281,7 +281,14 @@ describe('start state', () => {
         expect(managerStartState('hybrid', { assistantId: dangling })).toEqual({ enabled: false, reason: language.utility.manager.startAssistantChoosePreset })
         expect(managerStartState('hybrid', { assistantId: plain })).toEqual({ enabled: false, reason: language.utility.manager.startHybridNeedsPersona })
         expect(managerStartState('hybrid', { assistantId: voiced })).toEqual({ enabled: true })
-        expect(managerStartState('utility', { assistantId: voiced })).toEqual({ enabled: false, reason: language.utility.manager.startAssistantHybridOnly })
+        expect(setAssistantPersona(plain, 'ASSISTANT-VOICE').ok).toBe(true)
+        expect(managerStartState('hybrid', { assistantId: plain })).toEqual({ enabled: true })
+        expect(setAssistantPersona(plain, '').ok).toBe(true)
+        expect(managerStartState('hybrid', { assistantId: plain })).toEqual({ enabled: false, reason: language.utility.manager.startHybridNeedsPersona })
+        expect(managerStartState('utility', { assistantId: voiced })).toEqual({ enabled: true })
+        expect(managerStartState('utility', { assistantId: plain })).toEqual({ enabled: true })
+        expect(managerStartState('utility', { assistantId: dangling })).toEqual({ enabled: false, reason: language.utility.manager.startAssistantChoosePreset })
+        expect(managerStartState('utility', { assistantId: 'nobody' })).toEqual({ enabled: false, reason: language.utility.manager.startAssistantGone })
         expect(managerStartState('hybrid', { assistantId: 'nobody' })).toEqual({ enabled: false, reason: language.utility.manager.startAssistantGone })
     })
 

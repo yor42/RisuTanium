@@ -35,6 +35,7 @@ vi.mock('src/ts/model/modellist', async () => {
 
 import { language } from 'src/lang'
 import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage/pageStorageMode'
+import { createAssistant } from 'src/ts/process/utility/assistants/assistantStore'
 import { resetConversationWriter } from 'src/ts/process/utility/conversations/conversationStore'
 import {
     getUtilityMode, getUtilityWorkspace, newUtilityConversation, sendUtility, setUtilityMode, utilityConversation, utilitySelection,
@@ -109,6 +110,21 @@ describe('startUtilityConversation', () => {
         expect(utilityConversation.turns).toHaveLength(0)
         expect(get(utilityOpen)).toBe(true)
         expect(takeUtilityLanding()).toBeNull()
+    })
+
+    test('T4.9 (reproducer): an assistant chip with no persona starts a bound Utility conversation on the assistant preset; a vanished assistant starts nothing', async () => {
+        const made = createAssistant({ presetId: 'p3' })
+        expect(made.ok).toBe(true)
+        const id = (made as { id: string }).id
+        setUtilityMode('hybrid')
+
+        expect(await startUtilityConversation({ assistantId: 'gone' })).toBe(false)
+        expect(await startUtilityConversation({ assistantId: id })).toBe(true)
+
+        expect(getUtilityMode()).toBe('utility')
+        expect(utilityConversation.assistantId).toBe(id)
+        expect(utilitySelection.presetId).toBe('p3')
+        expect(get(utilityOpen)).toBe(true)
     })
 
     test('S3 NA: a workspace chip binds the workspace and applies its remembered preset in Utility mode, persona or not', async () => {

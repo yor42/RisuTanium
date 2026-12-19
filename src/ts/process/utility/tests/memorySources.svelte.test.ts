@@ -56,7 +56,9 @@ describe('T-B1: the sources of an assistant', () => {
         ['no binding', { assistantId: undefined }],
         ['an unreadable binding', { assistantId: 7 }],
         ['an empty binding', { assistantId: '' }],
-        ['a Utility chat', { mode: 'utility' }],
+        ['an unbound Utility chat', { mode: 'utility', assistantId: undefined }],
+        ['a Utility chat with an unreadable binding', { mode: 'utility', assistantId: 7 }],
+        ['a bound Utility chat with a workspace', { mode: 'utility', workspaceId: 'w1' }],
         ['a workspace chat', { workspaceId: 'w1' }],
         ['a mode this build cannot run', { mode: 'x-future' }],
     ])('%s is not a source', (_name, record) => {
@@ -64,6 +66,15 @@ describe('T-B1: the sources of an assistant', () => {
         seed('other', record)
 
         expect(ids()).toEqual(['control'])
+    })
+
+    test('a Utility chat bound to the assistant, with no workspace, is a source like a Hybrid one', () => {
+        seed('hybrid')
+        seed('utility', { mode: 'utility' })
+        seed('other-utility', { mode: 'utility', assistantId: 'assistant-b' })
+
+        expect(ids()).toEqual(['hybrid', 'utility'])
+        expect(memorySourceTurns(scope).filter((source) => source.conversationId === 'utility').map((source) => source.role)).toEqual(['user', 'assistant'])
     })
 
     test('a read-only chat (unknown turn role) and a placeholder are not sources', () => {

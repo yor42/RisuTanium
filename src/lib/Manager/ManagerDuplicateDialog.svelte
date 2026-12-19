@@ -51,6 +51,9 @@
                     <li class="[overflow-wrap:anywhere]">{language.utility.manager.duplicateKeepsName(copyName)}</li>
                     <li>{language.utility.manager.duplicateKeepsPreset}</li>
                     <li>{language.utility.manager.duplicateKeepsMemory}</li>
+                    {#if typeof view.persona === 'string' && view.persona.trim() !== ''}
+                        <li>{language.utility.manager.duplicateKeepsPersona}</li>
+                    {/if}
                 </ul>
             </div>
             <div>

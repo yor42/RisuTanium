@@ -126,11 +126,18 @@ describe('A3: the first Hybrid send writes the binding', () => {
         expect(argOf(h.request.mock.calls[0]).formated[0].content).not.toContain('FIRST-VOICE')
     })
 
-    test('M16: a Utility conversation never gets the key, even when state held an id', async () => {
+    test('M16: a Utility conversation bound to an assistant gets the key and runs on the assistant preset', async () => {
         const id = makeAssistant('p2')
-        bindNew(id)
-        utilityConversation.mode = 'utility'
+        utilityConversation.assistantId = id
+        expect(utilityConversation.mode).toBe('utility')
 
+        await sendUtility('p1', 'hello')
+
+        expect(record().assistantId).toBe(id)
+        expect(record().preset).toEqual({ id: 'p2', name: 'Other' })
+    })
+
+    test('an unbound Utility conversation has no key', async () => {
         await sendUtility('p1', 'hello')
 
         expect(Object.hasOwn(record(), 'assistantId')).toBe(false)
@@ -154,6 +161,21 @@ describe('A3: the first Hybrid send writes the binding', () => {
         expect(await sendUtility('p1', 'first')).toMatchObject({ status: 'sent', saved: false })
         expect(await sendUtility('p1', 'second')).toEqual({ status: 'sent', saved: true })
 
+        expect(record().assistantId).toBe(id)
+    })
+})
+
+describe('A3: the saveUnsavedWhole path of a bound Utility chat', () => {
+    test('(R) the binding is written when an unsaved Utility chat is saved whole after a declined delete-oldest', async () => {
+        db().utilityConversations = Array.from({ length: 200 }, (_, index) => saved(`c${index}`, [turn('t', 'user', `q${index}`)], 1000 + index))
+        const id = makeAssistant('p2')
+        utilityConversation.assistantId = id
+        prompts.confirmDeleteOldest.mockResolvedValueOnce(false)
+
+        expect(await sendUtility('p1', 'first')).toMatchObject({ status: 'sent', saved: false })
+        expect(await sendUtility('p1', 'second')).toEqual({ status: 'sent', saved: true })
+
+        expect(record().mode).toBe('utility')
         expect(record().assistantId).toBe(id)
     })
 })
@@ -184,14 +206,15 @@ describe('A4: the binding locks like the workspace choice', () => {
         expect(setUtilityAssistant(id)).toBe(true)
     })
 
-    test('only Hybrid binds, only a readable assistant is accepted, and leaving Hybrid clears the choice', () => {
+    test('either mode binds, only a readable assistant is accepted, and leaving Hybrid keeps the choice', () => {
         const id = makeAssistant('p2')
-        expect(setUtilityAssistant(id)).toBe(false)
-        utilityConversation.mode = 'hybrid'
         expect(setUtilityAssistant('nope')).toBe(false)
         expect(setUtilityAssistant(id)).toBe(true)
+        expect(setUtilityAssistant(null)).toBe(true)
+        utilityConversation.mode = 'hybrid'
+        expect(setUtilityAssistant(id)).toBe(true)
         expect(setUtilityMode('utility')).toBe(true)
-        expect(getUtilityAssistant()).toBeNull()
+        expect(getUtilityAssistant()).toBe(id)
     })
 
     test('M2: a second send of the settled conversation keeps the id', async () => {
