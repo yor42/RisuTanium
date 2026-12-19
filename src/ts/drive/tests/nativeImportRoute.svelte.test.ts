@@ -701,7 +701,7 @@ const posts: { bridge: string, method: string, args: unknown[], id?: number }[] 
 const order: string[] = []
 
 /**
- * A host channel that answers `importPick.take` with `uri` only for the token it saw armed, and never answers an arm. The
+ * A host channel that answers `importPick.take` with `uri` only for the token it saw armed, and never answers an arm; it answers `sched.clear` ok, as the host does. The
  * reply comes in a later turn, as the host's does.
  */
 function installChannel(uri: string): { armed: () => string | null } {
@@ -711,6 +711,13 @@ function installChannel(uri: string): { armed: () => string | null } {
         postMessage(message: string) {
             const parsed = JSON.parse(message) as { bridge: string, method: string, args: unknown[], id?: number }
             posts.push(parsed)
+            // The host that serves the channel also serves the schedule bridge; the restore's native clear waits for its answer.
+            if (parsed.bridge === 'sched' && parsed.method === 'clear') {
+                setTimeout(() => {
+                    listener?.({ data: JSON.stringify({ id: parsed.id, method: 'sched.clear', ok: true }) })
+                }, 0)
+                return
+            }
             if (parsed.bridge !== 'importPick') {
                 return
             }
