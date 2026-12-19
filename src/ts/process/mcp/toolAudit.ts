@@ -708,6 +708,47 @@ export function clearAudit(): Promise<boolean> {
     })
 }
 
+function isGrantElement(element: StoredElement): boolean {
+    return isRecord(element) && typeof element.sub === 'string'
+}
+
+/**
+ * Removes the folder grant entries (stored and pending) and keeps every other element, including those it cannot read. Entries
+ * still resolving their server name join first. One chain step: a fresh read that is unreadable or newer switches the module to
+ * `unwritable` and fails with the bytes kept (MC-350). `removed` is read from the fresh file before the write; nothing is
+ * written when no grant entry exists.
+ */
+export async function clearGrantAudit(): Promise<{ ok: true, removed: boolean } | { ok: false, detail: string }> {
+    await Promise.all([...inflight])
+    return await runStep(async (): Promise<{ ok: true, removed: boolean } | { ok: false, detail: string }> => {
+        if (mode === 'unwritable') {
+            return { ok: false, detail: 'tool audit: unreadable or newer' }
+        }
+        try {
+            const store = await getAppStore()
+            const read = await readFresh(store)
+            if (read.kind === 'unreadable') {
+                markUnwritable()
+                return { ok: false, detail: 'tool audit: unreadable or newer' }
+            }
+            const removed = read.stored.some(isGrantElement) || pending.some(isGrantElement)
+            if (!removed) {
+                return { ok: true, removed: false }
+            }
+            const result = await writeGuarded(store, (stored) => stored.filter((element) => !isGrantElement(element)))
+            if (result === 'unreadable') {
+                markUnwritable()
+                return { ok: false, detail: 'tool audit: unreadable or newer' }
+            }
+            pending = pending.filter((entry) => !isGrantElement(entry))
+            return { ok: true, removed: true }
+        } catch (error) {
+            console.error('MCP: Failed to clear the folder grant log:', error)
+            return { ok: false, detail: error instanceof Error ? error.message : 'tool audit: failed' }
+        }
+    })
+}
+
 /** Whether Clear log may be offered: reads the file now, so a file another page made unreadable or newer shows as not allowed. */
 export function auditClearAllowed(): Promise<boolean> {
     return runStep(async (): Promise<boolean> => {

@@ -1,5 +1,5 @@
 /**
- * R-T3s and R-T3s-keep: `updateScheduleState`, the shared patch-shaped step, over a byte-store fake. The mutants "the step drops
+ * R-T3s and R-T3s-keep: `patchScheduleState`, the shared patch-shaped step, over a byte-store fake. The mutants "the step drops
  * its in-step seal check", "the step drops the seal check right before it runs", "the step writes over an unreadable file",
  * "the step runs outside the chain", "the step writes a state that does not read back loaded", "a non-object ledger is read as
  * empty and overwritten", "a malformed notify reads as on", "the step drops a member it was not asked to change" and "a patch
@@ -25,7 +25,7 @@ vi.mock('src/ts/storage/store/appStore', () => {
 
 import { pruneLedgerPatch, recordPatch, switchPatch } from '../remindLedger'
 import {
-    SCHEDULE_STATE_KEY, clearScheduleArmsForRestore, readScheduleArms, resetScheduleStateForTests, updateScheduleState, writeScheduleArm,
+    SCHEDULE_STATE_KEY, clearScheduleArmsForRestore, readScheduleArms, resetScheduleStateForTests, patchScheduleState, writeScheduleArm,
     type ScheduleStatePatch,
 } from '../scheduleState'
 
@@ -54,12 +54,12 @@ beforeEach(() => {
     vi.spyOn(console, 'warn').mockImplementation(() => { })
 })
 
-describe('updateScheduleState refusals', () => {
+describe('patchScheduleState refusals', () => {
     test('a sealed page is refused before the chain: no read, no step, no write', async () => {
         await clearScheduleArmsForRestore()
         const readsBefore = store.reads.length
         const step = vi.fn(() => patchOf(null))
-        expect(await updateScheduleState(step)).toEqual({ ok: false, reason: 'sealed' })
+        expect(await patchScheduleState(step)).toEqual({ ok: false, reason: 'sealed' })
         expect(step).not.toHaveBeenCalled()
         expect(store.reads).toHaveLength(readsBefore)
         expect(store.writes).toEqual([])
@@ -71,7 +71,7 @@ describe('updateScheduleState refusals', () => {
         store.read = async (key) => { await held.wait; return await read(key) }
         const first = readScheduleArms()
         const step = vi.fn(() => patchOf({ set: { ledger: {} } }))
-        const queued = updateScheduleState(step)
+        const queued = patchScheduleState(step)
         const clear = clearScheduleArmsForRestore()
         held.open()
         await first
@@ -89,7 +89,7 @@ describe('updateScheduleState refusals', () => {
         let started = 0
         store.read = async (key) => { started += 1; await held.wait; return await read(key) }
         const step = vi.fn(() => patchOf({ set: { ledger: {} } }))
-        const update = updateScheduleState(step)
+        const update = patchScheduleState(step)
         await new Promise((resolve) => setTimeout(resolve, 0))
         expect(started).toBe(1)
         const clear = clearScheduleArmsForRestore()
@@ -103,7 +103,7 @@ describe('updateScheduleState refusals', () => {
     test('a store that is not Tauri\'s is unsupported and untouched', async () => {
         rig.kind = 'node'
         const step = vi.fn(() => patchOf({ set: { ledger: {} } }))
-        expect(await updateScheduleState(step)).toEqual({ ok: false, reason: 'unsupported' })
+        expect(await patchScheduleState(step)).toEqual({ ok: false, reason: 'unsupported' })
         expect(step).not.toHaveBeenCalled()
         expect(store.writes).toEqual([])
     })
@@ -111,7 +111,7 @@ describe('updateScheduleState refusals', () => {
     test.each(['not json', '{"v":2,"arms":{}}', '[]', '{"v":1,"arms":3}'])('an unreadable file (%s) keeps its bytes and never runs the step', async (bytes) => {
         put(bytes)
         const step = vi.fn(() => patchOf({ set: { ledger: {} } }))
-        expect(await updateScheduleState(step)).toEqual({ ok: false, reason: 'unreadable' })
+        expect(await patchScheduleState(step)).toEqual({ ok: false, reason: 'unreadable' })
         expect(step).not.toHaveBeenCalled()
         expect(stored()).toBe(bytes)
         expect(store.writes).toEqual([])
@@ -119,14 +119,14 @@ describe('updateScheduleState refusals', () => {
 
     test('a read that throws is a failure with nothing written', async () => {
         store.failRead = () => new Error('disk')
-        expect(await updateScheduleState(() => patchOf({ set: { ledger: {} } }))).toEqual({ ok: false, reason: 'failed' })
+        expect(await patchScheduleState(() => patchOf({ set: { ledger: {} } }))).toEqual({ ok: false, reason: 'failed' })
         expect(store.writes).toEqual([])
     })
 
     test('a step that throws is failed and writes nothing', async () => {
         put('{"v":1,"ledger":{"a":1}}')
         const before = stored()
-        expect(await updateScheduleState(() => { throw new Error('boom') })).toEqual({ ok: false, reason: 'failed' })
+        expect(await patchScheduleState(() => { throw new Error('boom') })).toEqual({ ok: false, reason: 'failed' })
         expect(stored()).toBe(before)
         expect(store.writes).toEqual([])
     })
@@ -135,7 +135,7 @@ describe('updateScheduleState refusals', () => {
         put('{"v":1,"arms":{"a":{"hv":1,"hash":"h","at":1}}}')
         const before = stored()
         for (const patch of [{ set: { arms: {} } }, { set: { v: 2 } }, { remove: ['arms'] }, { remove: ['v'] }, { set: { ledger: {} }, remove: ['arms'] }]) {
-            expect(await updateScheduleState(() => patchOf(patch))).toEqual({ ok: false, reason: 'failed' })
+            expect(await patchScheduleState(() => patchOf(patch))).toEqual({ ok: false, reason: 'failed' })
         }
         expect(stored()).toBe(before)
         expect(store.writes).toEqual([])
@@ -145,7 +145,7 @@ describe('updateScheduleState refusals', () => {
         put('{"v":1}')
         const before = stored()
         const hostile = { toJSON: () => 'not a state' }
-        expect(await updateScheduleState(() => patchOf({ set: { toJSON: hostile.toJSON } }))).toEqual({ ok: false, reason: 'failed' })
+        expect(await patchScheduleState(() => patchOf({ set: { toJSON: hostile.toJSON } }))).toEqual({ ok: false, reason: 'failed' })
         expect(stored()).toBe(before)
         expect(store.writes).toEqual([])
     })
@@ -153,15 +153,15 @@ describe('updateScheduleState refusals', () => {
     test('a failing write is failed after the step ran', async () => {
         const step = vi.fn(() => patchOf({ set: { ledger: {} } }))
         store.failWrite = () => new Error('full')
-        expect(await updateScheduleState(step)).toEqual({ ok: false, reason: 'failed' })
+        expect(await patchScheduleState(step)).toEqual({ ok: false, reason: 'failed' })
         expect(step).toHaveBeenCalledTimes(1)
     })
 })
 
-describe('updateScheduleState writes', () => {
+describe('patchScheduleState writes', () => {
     test('an absent file gives the step an empty v1 and is created by the patch', async () => {
         let seen: unknown
-        const result = await updateScheduleState((state) => {
+        const result = await patchScheduleState((state) => {
             seen = { ...state }
             return { patch: { set: { ledger: { a: 1 } } }, result: 42 }
         })
@@ -171,14 +171,14 @@ describe('updateScheduleState writes', () => {
     })
 
     test('a null patch writes nothing, not even an absent file, and answers the result', async () => {
-        expect(await updateScheduleState(() => patchOf(null))).toEqual({ ok: true, result: 'r' })
+        expect(await patchScheduleState(() => patchOf(null))).toEqual({ ok: true, result: 'r' })
         expect(store.writes).toEqual([])
         expect(store.files.has(SCHEDULE_STATE_KEY)).toBe(false)
     })
 
     test('the step sees what is stored now, a patch can remove members, and a __proto__ key stays an ordinary key', async () => {
         put('{"v":1,"ledger":{"a":1},"day":{"d":1}}')
-        const result = await updateScheduleState((state) => ({
+        const result = await patchScheduleState((state) => ({
             patch: { set: { remind: { notify: false }, ['__proto__']: { p: 1 } }, remove: ['day'] }, result: Object.keys(state),
         }))
         expect(result).toEqual({ ok: true, result: ['v', 'ledger', 'day'] })
@@ -187,7 +187,7 @@ describe('updateScheduleState writes', () => {
 
     test('a step may not change the file by mutating its copy', async () => {
         put('{"v":1,"ledger":{"a":1}}')
-        await updateScheduleState((state) => {
+        await patchScheduleState((state) => {
             ;(state as Record<string, unknown>).ledger = 'mutated'
             return patchOf(null)
         })
@@ -208,7 +208,7 @@ describe('updateScheduleState writes', () => {
             return done
         }
         const arm = writeScheduleArm('a', ARM)
-        const update = updateScheduleState(() => ({ patch: { set: { ledger: { x: 1 } } }, result: null }))
+        const update = patchScheduleState(() => ({ patch: { set: { ledger: { x: 1 } } }, result: null }))
         await new Promise((resolve) => setTimeout(resolve, 0))
         held.open()
         expect(await arm).toEqual({ ok: true })
@@ -218,7 +218,7 @@ describe('updateScheduleState writes', () => {
     })
 
     test('an arm write queued behind the step lands after it and both members survive', async () => {
-        const update = updateScheduleState(() => ({ patch: { set: { ledger: { x: 1 } } }, result: null }))
+        const update = patchScheduleState(() => ({ patch: { set: { ledger: { x: 1 } } }, result: null }))
         const arm = writeScheduleArm('a', ARM)
         await update
         await arm
@@ -238,7 +238,7 @@ describe('R-T3s-keep: every member the patch does not name is kept by the module
         ['a switch write', (state) => switchPatch(state, false), 'remind'],
     ])('%s', async (_name, build, written) => {
         put(JSON.stringify(SEED))
-        const result = await updateScheduleState((state) => {
+        const result = await patchScheduleState((state) => {
             const built = build(state)
             return { patch: built.patch, result: built.outcome }
         })
@@ -258,7 +258,7 @@ describe('F8: an unreadable reminder member writes nothing and the bytes stay', 
         'an unreadable ledger (%s) keeps its bytes when a record is attempted, and nothing is posted', async (bytes) => {
             put(bytes)
             let posted = 0
-            const result = await updateScheduleState((state) => {
+            const result = await patchScheduleState((state) => {
                 const built = recordPatch(state, 'a', RECORD)
                 if (built.outcome === 'changed') {
                     posted += 1
@@ -274,7 +274,7 @@ describe('F8: an unreadable reminder member writes nothing and the bytes stay', 
     test.each(['{"v":1,"remind":"x"}', '{"v":1,"remind":{"notify":"yes"}}', '{"v":1,"remind":[true]}'])(
         'an unreadable switch (%s) keeps its bytes when a switch write is attempted', async (bytes) => {
             put(bytes)
-            const result = await updateScheduleState((state) => {
+            const result = await patchScheduleState((state) => {
                 const built = switchPatch(state, false)
                 return { patch: built.patch, result: built.outcome }
             })
@@ -285,10 +285,10 @@ describe('F8: an unreadable reminder member writes nothing and the bytes stay', 
 
     test('an unreadable ledger does not stop a switch write, and an unreadable switch does not stop a record', async () => {
         put('{"v":1,"ledger":[1]}')
-        await updateScheduleState((state) => { const built = switchPatch(state, false); return { patch: built.patch, result: null } })
+        await patchScheduleState((state) => { const built = switchPatch(state, false); return { patch: built.patch, result: null } })
         expect(parsed()).toEqual({ v: 1, ledger: [1], remind: { notify: false } })
         put('{"v":1,"remind":{"notify":"yes"}}')
-        await updateScheduleState((state) => { const built = recordPatch(state, 'a', RECORD); return { patch: built.patch, result: null } })
+        await patchScheduleState((state) => { const built = recordPatch(state, 'a', RECORD); return { patch: built.patch, result: null } })
         expect(parsed().remind).toEqual({ notify: 'yes' })
         expect(parsed().ledger).toMatchObject({ a: { state: 'notified' } })
     })

@@ -231,7 +231,7 @@ function patchNamesReserved(patch: ScheduleStatePatch): boolean {
 
 /**
  * One read-modify-write on every member besides `arms` (the ledger, the switch, unknown members), with the semantics of
- * `updateScheduleState`: the module applies the step's patch to its own copy, so every member the patch does not name is kept.
+ * `patchScheduleState`: the module applies the step's patch to its own copy, so every member the patch does not name is kept.
  * A patch naming `v` or `arms` is refused; a patch of `null` writes nothing.
  */
 export async function updateNodeRemind<T>(

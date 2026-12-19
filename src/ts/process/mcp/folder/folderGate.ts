@@ -2,7 +2,7 @@ import type { ToolLoopFolder, ToolLoopState } from '../../request/toolLoop'
 import { WORKSPACE_DENY_PATH_ARGS } from '../toolPathArgs'
 import type { FolderAddress, FolderBackend, FolderCode } from './folderBackend'
 import {
-    FOLDER_BINARY_TEXT, FOLDER_DESTINATION_EXISTS_TEXT, FOLDER_GRANT_JOURNAL_MODE, FOLDER_TOO_LARGE_TEXT, folderAddressOf, folderArgsJson, folderArgString, folderChangedKey,
+    FOLDER_BINARY_TEXT, FOLDER_DESTINATION_EXISTS_TEXT, FOLDER_TOO_LARGE_TEXT, folderAddressOf, folderArgsJson, folderArgString, folderChangedKey,
     folderGrantUndoMode, folderPathArg, folderPathClosed, noteFolderChanged, type FolderBinding, type FolderPreview, type FolderTarget,
 } from './folderApproval'
 import type { PreText } from './folderDiff'
@@ -286,8 +286,9 @@ async function previewWrite(
         }
     }
 
-    // The journal is read for a workspace folder only: a grant's change is never journaled in this version.
-    const status = target.kind === 'root' ? await undoModule.folderJournalStatus() : null
+    // The journal is read for both target kinds: a Session or Remembered grant's change is journaled like a workspace's, a Once one never.
+    const status = await undoModule.folderJournalStatus()
+    const journalMode = status === 'disabled' ? 'off' : noCopy ? 'no-copy' : 'keep'
     const binding: FolderBinding = {
         tool: name,
         op,
@@ -300,9 +301,7 @@ async function previewWrite(
         preImage,
         preSize,
         afterBytes,
-        undo: target.kind === 'grant'
-            ? folderGrantUndoMode(target.entry.duration, FOLDER_GRANT_JOURNAL_MODE)
-            : status === 'disabled' ? 'off' : noCopy ? 'no-copy' : 'keep',
+        undo: target.kind === 'grant' ? folderGrantUndoMode(target.entry.duration, journalMode) : journalMode,
         replacements,
     }
     const card = await buildFolderCard(binding)

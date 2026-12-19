@@ -7,6 +7,8 @@
  * written in that one vocabulary.
  */
 
+import type { GrantSubject } from './folderGrants'
+
 /** The most bytes of a file the journal keeps as an undo copy. */
 export const FOLDER_UNDO_BLOB_MAX = 5 * 1024 * 1024
 export const FOLDER_UNDO_CAPS = { entries: 50, bytes: 50 * 1024 * 1024, days: 30, sweepMs: 3_600_000 }
@@ -16,17 +18,19 @@ export const FOLDER_UNDO_BLOB_PREFIX = `${FOLDER_UNDO_DIR}p-`
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
-// ---- index v1 ----
+// ---- index v1 and v2 ----
 
 export type FolderUndoOp = 'create' | 'replace' | 'delete' | 'move' | 'mark'
 
-export type FolderUndoEntry = {
+/** The grant subject that owns an entry (v2). A workspace entry has no owner and names its workspace in `ws`. */
+export type FolderUndoOwner = { kind: 'grant', sub: GrantSubject }
+
+type FolderUndoEntryBase = {
     id: string
     at: number
     state: 'pending' | 'done'
     run: string | null
     conv: string | null
-    ws: string
     rootKey: string
     op: FolderUndoOp
     rel: string
@@ -46,7 +50,10 @@ export type FolderUndoEntry = {
     undoOf?: string[]
 }
 
-export type FolderUndoIndex = { v: 1, entries: FolderUndoEntry[] }
+/** A workspace entry names its workspace; a grant entry has no workspace and an owner. The compiler enforces `ws === null` iff `owner`. */
+export type FolderUndoEntry = FolderUndoEntryBase & ({ ws: string, owner?: undefined } | { ws: null, owner: FolderUndoOwner })
+
+export type FolderUndoIndex = { v: 1 | 2, entries: FolderUndoEntry[] }
 
 export type DecodedIndex =
     | { kind: 'ok', index: FolderUndoIndex }
@@ -64,18 +71,35 @@ function stringOrNull(value: unknown): value is string | null {
     return value === null || typeof value === 'string'
 }
 
-function entryOf(raw: unknown): FolderUndoEntry | null {
-    if (!isRecord(raw) || Object.keys(raw).some((key) => !ENTRY_KEYS.includes(key))) {
+/** Exactly `{kind:'grant', sub:{kind:'assistant'|'utility-task', id: non-empty}}`; anything else is not an owner. */
+function ownerOf(raw: unknown): FolderUndoOwner | null {
+    if (!isRecord(raw) || Object.keys(raw).length !== 2 || raw.kind !== 'grant' || !isRecord(raw.sub)) {
         return null
     }
-    const { id, at, state, run, conv, ws, rootKey, op, rel, to, preKey, preHash, postHash, mode, tmp, size, undoOf } = raw
+    const { sub } = raw
+    if (Object.keys(sub).length !== 2 || (sub.kind !== 'assistant' && sub.kind !== 'utility-task') || typeof sub.id !== 'string' || sub.id === '') {
+        return null
+    }
+    return { kind: 'grant', sub: { kind: sub.kind, id: sub.id } }
+}
+
+/** `version` 1 knows no owner: a v1 entry with an `owner` key or a null `ws` is unreadable. */
+function entryOf(raw: unknown, version: 1 | 2): FolderUndoEntry | null {
+    if (!isRecord(raw) || Object.keys(raw).some((key) => !ENTRY_KEYS.includes(key) && !(version === 2 && key === 'owner'))) {
+        return null
+    }
+    const { id, at, state, run, conv, ws, rootKey, op, rel, to, preKey, preHash, postHash, mode, tmp, size, undoOf, owner } = raw
     if (typeof id !== 'string' || id === '' || typeof at !== 'number' || !Number.isFinite(at)) {
         return null
     }
     if (state !== 'pending' && state !== 'done') {
         return null
     }
-    if (!stringOrNull(run) || !stringOrNull(conv) || typeof ws !== 'string' || typeof rootKey !== 'string') {
+    if (!stringOrNull(run) || !stringOrNull(conv) || typeof rootKey !== 'string') {
+        return null
+    }
+    const grantOwner = owner === undefined ? null : ownerOf(owner)
+    if (owner === undefined ? typeof ws !== 'string' : grantOwner === null || ws !== null) {
         return null
     }
     if (typeof op !== 'string' || !OPS.includes(op) || typeof rel !== 'string') {
@@ -96,9 +120,9 @@ function entryOf(raw: unknown): FolderUndoEntry | null {
     if (undoOf !== undefined && !(Array.isArray(undoOf) && undoOf.every((item) => typeof item === 'string'))) {
         return null
     }
-    const entry: FolderUndoEntry = {
-        id, at, state, run, conv, ws, rootKey, op: op as FolderUndoOp, rel, preKey, preHash, postHash, mode: mode as number | null, tmp, size,
-    }
+    const entry: FolderUndoEntry = grantOwner === null
+        ? { id, at, state, run, conv, ws: ws as string, rootKey, op: op as FolderUndoOp, rel, preKey, preHash, postHash, mode: mode as number | null, tmp, size }
+        : { id, at, state, run, conv, ws: null, owner: grantOwner, rootKey, op: op as FolderUndoOp, rel, preKey, preHash, postHash, mode: mode as number | null, tmp, size }
     if (to !== undefined) {
         entry.to = to as string
     }
@@ -109,8 +133,9 @@ function entryOf(raw: unknown): FolderUndoEntry | null {
 }
 
 /**
- * Strict by design (MC-350): the whole index is `unreadable` when the top object or any entry fails the v1 shape, so a
- * later rewrite never drops data this build cannot read. A `v` above 1 is `newer`: a later field addition bumps `v`.
+ * Strict by design (MC-350): the whole index is `unreadable` when the top object or any entry fails the shape of its version,
+ * so a later rewrite never drops data this build cannot read. A `v` above 2 is `newer`: a later field addition bumps `v`.
+ * v2 adds only the entry `owner` (a grant-owned entry has `ws: null`); a v2 file without one decodes like v1.
  */
 export function decodeIndex(bytes: Uint8Array): DecodedIndex {
     let data: unknown
@@ -122,27 +147,40 @@ export function decodeIndex(bytes: Uint8Array): DecodedIndex {
     if (!isRecord(data) || typeof data.v !== 'number' || !Number.isInteger(data.v)) {
         return { kind: 'unreadable' }
     }
-    if (data.v > 1) {
+    if (data.v > 2) {
         return { kind: 'newer' }
     }
-    if (data.v !== 1 || !Array.isArray(data.entries) || Object.keys(data).length !== 2) {
+    if ((data.v !== 1 && data.v !== 2) || !Array.isArray(data.entries) || Object.keys(data).length !== 2) {
         return { kind: 'unreadable' }
     }
+    const version: 1 | 2 = data.v
     const entries: FolderUndoEntry[] = []
     const seen = new Set<string>()
     for (const raw of data.entries) {
-        const entry = entryOf(raw)
+        const entry = entryOf(raw, version)
         if (entry === null || seen.has(entry.id)) {
             return { kind: 'unreadable' }
         }
         seen.add(entry.id)
         entries.push(entry)
     }
-    return { kind: 'ok', index: { v: 1, entries } }
+    return { kind: 'ok', index: { v: version, entries } }
 }
 
-export function encodeIndex(index: FolderUndoIndex): Uint8Array {
-    return new TextEncoder().encode(JSON.stringify({ v: 1, entries: index.entries }))
+/**
+ * The version is chosen from the entries: v2 exactly when one is grant-owned, else v1, so a journal of workspace entries only
+ * stays readable by an older build (MC-13510). A v1 entry and a v2 workspace entry have the same keys, so the downgrade is lossless.
+ */
+export function encodeIndex(entries: readonly FolderUndoEntry[]): Uint8Array {
+    return new TextEncoder().encode(JSON.stringify({ v: entries.some((entry) => entry.owner !== undefined) ? 2 : 1, entries }))
+}
+
+/** Whether `entry` belongs to `owner`: a string is a workspace id (never a grant entry), a grant owner matches its subject. */
+export function ownsEntry(entry: FolderUndoEntry, owner: string | FolderUndoOwner): boolean {
+    if (typeof owner === 'string') {
+        return entry.owner === undefined && entry.ws === owner
+    }
+    return entry.owner !== undefined && entry.owner.sub.kind === owner.sub.kind && entry.owner.sub.id === owner.sub.id
 }
 
 // ---- ids ----
@@ -229,14 +267,14 @@ export type PlanStep = { id: string, effects: UndoEffect[] }
 export type UndoExtra = { path: string, id: string }
 export type UndoScope = { steps: PlanStep[], extras: UndoExtra[] }
 
-/** "Undo this reply": the run's done entries of this workspace and folder that still have a live effect, limited to those effects. */
-export function replyScope(entries: readonly FolderUndoEntry[], ws: string, rootKey: string, run: string): UndoScope {
+/** "Undo this reply": the run's done entries of this owner (a workspace id or a grant subject) and folder that still have a live effect, limited to those effects. */
+export function replyScope(entries: readonly FolderUndoEntry[], owner: string | FolderUndoOwner, rootKey: string, run: string): UndoScope {
     const live = liveEffects(entries)
     const steps: PlanStep[] = []
     for (let index = entries.length - 1; index >= 0; index--) {
         const entry = entries[index]
         const effects = live.get(entry.id)
-        if (entry.state === 'done' && entry.op !== 'mark' && entry.ws === ws && entry.rootKey === rootKey && entry.run === run && effects) {
+        if (entry.state === 'done' && entry.op !== 'mark' && ownsEntry(entry, owner) && entry.rootKey === rootKey && entry.run === run && effects) {
             steps.push({ id: entry.id, effects })
         }
     }
@@ -244,7 +282,7 @@ export function replyScope(entries: readonly FolderUndoEntry[], ws: string, root
 }
 
 /**
- * One step's live effects. Its undo also overwrites the content of newer live steps of the same run on the same path, so
+ * One step's live effects. Its undo also overwrites the content of newer live steps of the same run, folder and path, so
  * their ids are the extras its actions list in `undoOf`.
  */
 export function stepScope(entries: readonly FolderUndoEntry[], id: string): UndoScope {
@@ -260,7 +298,7 @@ export function stepScope(entries: readonly FolderUndoEntry[], id: string): Undo
         for (const effect of effects) {
             for (let index = at + 1; index < entries.length; index++) {
                 const newer = entries[index]
-                if (newer.state === 'done' && newer.op !== 'mark' && newer.run === entry.run && live.get(newer.id)?.some((item) => item.path === effect.path)) {
+                if (newer.state === 'done' && newer.op !== 'mark' && newer.run === entry.run && newer.rootKey === entry.rootKey && live.get(newer.id)?.some((item) => item.path === effect.path)) {
                     extras.push({ path: effect.path, id: newer.id })
                 }
             }

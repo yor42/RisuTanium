@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 /**
- * R-T5r: a Node arm store that cannot load stops the step before anything is cleared. The mutant "the state clear runs before
- * the lazy import" leaves the state file cleared and the seal held, and turns this red.
+ * R-T5r: a Node arm store that cannot load stops the step with `ok:false` and holds no seal. The seal stays synchronous with the
+ * call (the claim registry's contract), so the state clear has already run when the load failure is seen. The mutant "a failed
+ * load keeps the seal" turns this red.
  */
 import { beforeEach, expect, test, vi } from 'vitest'
 import type { ByteStore } from 'src/ts/storage/store/contract'
@@ -32,7 +33,7 @@ beforeEach(() => {
     resetScheduleStateForTests()
 })
 
-test('the step answers ok:false before it touches the state file, and holds no seal', async () => {
+test('a failed load answers ok:false, lifts the seal and leaves the state file cleared of arms', async () => {
     const bytes = new TextEncoder().encode(JSON.stringify({ v: 1, arms: { s: { hv: 1, hash: 'h', at: 1 } } }))
     state.files.set(SCHEDULE_STATE_KEY, bytes)
     vi.spyOn(console, 'error').mockImplementation(() => { })
@@ -41,7 +42,7 @@ test('the step answers ok:false before it touches the state file, and holds no s
 
     expect(result.ok).toBe(false)
     expect(scheduleStateSealed()).toBe(false)
-    expect(state.reads).toEqual([])
-    expect(state.writes).toEqual([])
-    expect(state.files.get(SCHEDULE_STATE_KEY)).toBe(bytes)
+    const written = state.files.get(SCHEDULE_STATE_KEY)
+    expect(written).not.toBe(bytes)
+    expect(JSON.parse(new TextDecoder().decode(written))).toEqual({ v: 1, arms: {} })
 })

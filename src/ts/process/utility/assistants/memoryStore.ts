@@ -2,7 +2,7 @@ import { v4 as uuidv4 } from 'uuid'
 import { DBState } from '../../../stores.svelte'
 import { findAssistant, isAssistantDeleting } from './assistantModel'
 import {
-    MAX_CONTAINER_BYTES, MAX_NOTE_CODE_POINTS, MAX_NOTES, MAX_SUPPRESSIONS, codePointLength, containerBytes, entryCarriesAssistant,
+    MAX_CONTAINER_BYTES, MAX_NOTE_CODE_POINTS, MAX_NOTES, MAX_RECALL_COUNT, MAX_SUPPRESSIONS, MIN_RECALL_COUNT, codePointLength, containerBytes, entryCarriesAssistant,
     readMemory, type LegacyChoiceValue, type MemoryAuthor, type MemoryNoteRecord, type MemoryNoteView, type MemorySuppressionRecord,
     type MemoryState, type UtilityMemoryContainer,
 } from './memoryModel'
@@ -14,9 +14,11 @@ import {
  * so the page's change tracking sees one replacement. A write spreads the live container and the live entry, so a key this
  * build does not know survives it, and every entry it does not touch (an unreadable one included) is copied through as
  * stored. An `inert` container (a newer `v`, a value that is not a plain object, a non-array `notes` or `suppressed`) is
- * never rewritten. `recallCount` is never written.
+ * never rewritten. `setRecallCount` is the only writer of `recallCount` and never replaces a stored value this build cannot read.
  *
  * A write that adds or grows data checks the caps and is refused with `limit` when it would pass one; nothing is evicted.
+ * `changeLegacyChoice` is the one write that can grow the container without a cap check: its growth is bounded by the width of
+ * the stored `at` field, and withdrawing consent must never fail on a cap.
  * A write that shrinks data (a delete, a disable, a clear, an unsuppress, the removal of an assistant's memory) never checks
  * a cap, so a container that is already over a cap (a later build's data, a restore) can always shrink. A refused write
  * changes nothing. A writer that names an assistant refuses an id whose deletion has begun or that is not a readable
@@ -261,6 +263,70 @@ export function setLegacyChoice(choice: LegacyChoiceValue, now: number = Date.no
         return { ok: false, reason: 'limit' }
     }
     assign(next)
+    return { ok: true }
+}
+
+/**
+ * Sets the profile-wide recall count, or removes the key with `null`. The rows apply in order and the first match wins: an inert
+ * container is refused (`container`); a stored value that is present but not an integer in 1..32, whatever `value` is (`null`
+ * included), is refused (`unreadable`) and kept; a non-null `value` outside 1..32 is refused (`limit`); an equal value, and
+ * `null` over an absent key, change nothing; `null` over a readable key deletes it. A write that grows the canonical container
+ * checks the cap. The comparison reads the stored member itself, never the effective value of the reader.
+ */
+export function setRecallCount(value: number | null): MemoryWrite {
+    const state = readMemory(DBState.db.utilityMemory)
+    if (state.kind === 'inert') {
+        return { ok: false, reason: 'container' }
+    }
+    const usable = state.kind === 'usable' ? state : null
+    const stored: unknown = usable?.raw.recallCount
+    if (stored !== undefined && !(typeof stored === 'number' && Number.isInteger(stored) && stored >= MIN_RECALL_COUNT && stored <= MAX_RECALL_COUNT)) {
+        return { ok: false, reason: 'unreadable' }
+    }
+    if (value !== null && !(Number.isInteger(value) && value >= MIN_RECALL_COUNT && value <= MAX_RECALL_COUNT)) {
+        return { ok: false, reason: 'limit' }
+    }
+    if (value === stored) {
+        return { ok: true }
+    }
+    if (value === null) {
+        if (usable === null || stored === undefined) {
+            return { ok: true }
+        }
+        const rest: Record<string, unknown> = { ...usable.raw }
+        delete rest.recallCount
+        assign(rest)
+        return { ok: true }
+    }
+    const next: Record<string, unknown> = { ...(usable?.raw ?? { v: 1 }), recallCount: value }
+    if (containerBytes(next) > (usable === null ? 0 : containerBytes(usable.raw)) && containerBytes(next) > MAX_CONTAINER_BYTES) {
+        return { ok: false, reason: 'limit' }
+    }
+    assign(next)
+    return { ok: true }
+}
+
+/**
+ * Changes the stored profile-wide answer about older chats. Only `enableAssistantMemory` stores the first answer, so an absent
+ * container or answer is refused (`absent`); an inert container (`container`) and an unreadable answer (`unreadable`) are
+ * refused first and never overwritten; the same answer changes nothing. A different answer replaces the record with its unknown
+ * keys kept. No cap is checked: the record grows only by the digit width of `at`, and withdrawing consent must not fail.
+ */
+export function changeLegacyChoice(choice: LegacyChoiceValue, now: number = Date.now()): MemoryWrite {
+    const state = readMemory(DBState.db.utilityMemory)
+    if (state.kind === 'inert') {
+        return { ok: false, reason: 'container' }
+    }
+    if (state.kind === 'absent' || state.choice.state === 'absent') {
+        return { ok: false, reason: 'absent' }
+    }
+    if (state.choice.state === 'unreadable') {
+        return { ok: false, reason: 'unreadable' }
+    }
+    if (state.choice.choice === choice) {
+        return { ok: true }
+    }
+    assign({ ...state.raw, legacyChats: { ...state.choice.record, v: 1, choice, at: now } })
     return { ok: true }
 }
 

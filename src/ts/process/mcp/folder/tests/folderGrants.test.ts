@@ -13,9 +13,9 @@ import { assistantDeleteStepsInOrder, resetAssistantDeleteSteps } from '../../..
 import { clearAssistantDeleting, markAssistantDeleting } from '../../../utility/assistants/assistantModel'
 import { bindFolder, clearFolderConsentForRestore, getFolderConsent, resetFolderConsentForTests, unbindFolder } from '../folderConsent'
 import {
-    closeFolderRun, createFolderGrant, ensureFolderPageReset, folderGrantsAtBoot, listFolderGrants, narrowFolderGrant, openFolderRun, openUndoRun,
+    closeFolderRun, createFolderGrant, ensureFolderPageReset, folderGrantSubjectRunning, folderGrantsAtBoot, listFolderGrants, narrowFolderGrant, openFolderRun, openUndoRun,
     pickFolderGrant, reconcileFolderGrantsAtBoot, registerFolderGrantsDeleteStep, resetFolderGrantsForTests, revokeAllFolderGrants,
-    revokeFolderGrant, revokeFolderGrantsOfSubject, sealFolderGrants,
+    revokeFolderGrant, revokeFolderGrantsOfSubject, sealFolderGrants, setFolderGrantRunProbe,
 } from '../folderGrants'
 import { defaultFolderReply, installFolderWire, RejectWith, type FolderWire } from './folderWire'
 
@@ -583,5 +583,28 @@ describe('the grant wrappers (D1-3a)', () => {
         expect(await pickFolderGrant(A1)).toEqual({ ok: false, code: 'io' })
         replies.folder_grant_revoke = new RejectWith(new Error('x'))
         expect(await revokeFolderGrant(G1)).toEqual({ ok: false, code: 'io' })
+    })
+})
+
+describe('the run probe a grant undo waits on (MC-13512)', () => {
+    const subject = { kind: 'assistant', id: 'a1' } as const
+
+    test('with no probe registered the subject counts as running: a page that cannot tell fails closed', () => {
+        expect(folderGrantSubjectRunning(subject)).toBe(true)
+    })
+
+    test('a registered probe answers per subject; null removes it; the test reset removes it', () => {
+        const seen: string[] = []
+        setFolderGrantRunProbe((asked) => { seen.push(`${asked.kind}:${asked.id}`); return asked.id === 'busy' })
+
+        expect(folderGrantSubjectRunning({ kind: 'assistant', id: 'busy' })).toBe(true)
+        expect(folderGrantSubjectRunning(subject)).toBe(false)
+        expect(seen).toEqual(['assistant:busy', 'assistant:a1'])
+
+        setFolderGrantRunProbe(null)
+        expect(folderGrantSubjectRunning(subject)).toBe(true)
+        setFolderGrantRunProbe(() => false)
+        resetFolderGrantsForTests()
+        expect(folderGrantSubjectRunning(subject)).toBe(true)
     })
 })

@@ -7,7 +7,9 @@ import { DBState } from '../../stores.svelte'
 import type { OpenAIChat } from '../index.svelte'
 import { requestChatDataMain, type requestDataResponse } from '../request/request'
 import type { UsageSinkEntry } from '../../usage/usageCapture'
-import { personaOf, type TaskPreset } from './taskPreset'
+import { parameterOverridesOf, personaOf, thinkingOverridesOf, validateTaskPreset, type TaskPreset, type ThinkingOverrides } from './taskPreset'
+import { effectiveProxyFormat, PINNABLE_FORMATS, pinOf, presetConnectionState, type ConnectionPin } from './presetConnection'
+import type { LLMParameter } from '../request/shared'
 import type { AdvertisedTool } from './advertisedFor'
 import { builtinToolsEnabled } from './builtinToolsPref.svelte'
 import { pureToolsAllowed } from './pureToolsGate'
@@ -49,7 +51,7 @@ import {
 } from './conversations/conversationStore'
 import { checklistPromptBlock, readChecklist, type ChecklistItem, type ChecklistState } from './conversations/checklist'
 import { registerChecklistSink } from '../mcp/checklistSink'
-import { registerDelegateSink } from '../mcp/delegateSink'
+import { registerDelegateSink, type PresetRequestRest } from '../mcp/delegateSink'
 import { subTasksEnabled } from './subTasksPref.svelte'
 import { readToolRounds } from './toolRounds'
 import {
@@ -494,7 +496,7 @@ export function utilityAvailable(): boolean {
  * The reason `preset` cannot be sent, or null. The format is judged as the request will judge it: a reverse proxy
  * takes its format from the database setting, not from the model entry.
  */
-export function utilityRefusal(preset: Pick<TaskPreset, 'model'>, db: Pick<Database, 'customAPIFormat' | 'useInstructPrompt'>): string | null {
+export function utilityRefusal(preset: Pick<TaskPreset, 'model'>, db: Pick<Database, 'customAPIFormat' | 'useInstructPrompt'>, pin: ConnectionPin | null = null): string | null {
     if (preset.model === '') {
         return language.utility.refusalNoModel
     }
@@ -502,8 +504,8 @@ export function utilityRefusal(preset: Pick<TaskPreset, 'model'>, db: Pick<Datab
     if (preset.model.startsWith('pluginmodel:::') || info.format === LLMFormat.Plugin) {
         return language.utility.refusalPluginModel
     }
-    const format = preset.model === 'reverse_proxy' ? db.customAPIFormat : info.format
-    if (!UTILITY_FORMATS.includes(format)) {
+    const format = preset.model === 'reverse_proxy' ? effectiveProxyFormat(pin, db) : info.format
+    if (format === undefined || !UTILITY_FORMATS.includes(format)) {
         return language.utility.refusalFormat
     }
     if (preset.model === 'openrouter' && db.useInstructPrompt) {
@@ -583,7 +585,7 @@ async function settleTurn(result: requestDataResponse, turn: UtilityTurn, signal
 export type SendRefusal =
     | 'busy' | 'empty' | 'turn-over-limit' | 'turn-over-ceiling' | 'workspace-gone' | 'preset-gone'
     | 'conversation-full' | 'entry-full' | 'storage-full' | 'read-only' | 'stale' | 'model-refused' | 'cap-stopped'
-    | 'hook-blocked' | 'hooks-unreadable' | 'page-parked' | 'saving-stopped'
+    | 'hook-blocked' | 'hooks-unreadable' | 'page-parked' | 'saving-stopped' | 'preset-damaged' | 'pin-missing' | 'pin-mismatch'
 
 /**
  * How a send ended. A refusal at send steps 1 to 5 (and a refused total prompt on a saved conversation) creates no record
@@ -592,7 +594,7 @@ export type SendRefusal =
  */
 export type SendResult =
     | { status: 'sent', saved: boolean, notice?: UnsavedNotice }
-    | { status: 'refused', reason: SendRefusal, message: string }
+    | { status: 'refused', reason: SendRefusal, message: string, /** The preset a "Fix in manager" button opens; set by the preset-damaged and pin refusals. */ fixPresetId?: string }
 
 export type UnsavedNotice = 'declined' | 'too-many-pages' | 'entry-full' | 'storage-full'
 
@@ -667,8 +669,8 @@ function askingRunLines(conversationId: string, mode: string, workspaceId: strin
     }
 }
 
-function refused(reason: SendRefusal, message: string): SendResult {
-    return { status: 'refused', reason, message }
+function refused(reason: SendRefusal, message: string, fixPresetId?: string): SendResult {
+    return fixPresetId === undefined ? { status: 'refused', reason, message } : { status: 'refused', reason, message, fixPresetId }
 }
 
 /**
@@ -865,16 +867,17 @@ function labelledTurn(turn: UtilityTurn): LabelledTurn {
 }
 
 /**
- * The prompt size as the global tokenizer counts it (not the preset's model), plus a small per-message overhead. A tokenizer
- * that fails counts as 0: compaction is best effort and must not fail the send.
+ * The prompt size as the global tokenizer counts it (not the preset's model), plus a small per-message overhead. With
+ * `localOnly` (a send whose preset carries a connection pin) the bundled `tik` tokenizer counts instead, so no remote count
+ * reaches another account. A tokenizer that fails counts as 0: compaction is best effort and must not fail the send.
  */
-async function estimatePrompt(messages: readonly OpenAIChat[]): Promise<number> {
+async function estimatePrompt(messages: readonly OpenAIChat[], localOnly: boolean): Promise<number> {
     try {
         // Loaded on first use: the tokenizer pulls in the whole chat pipeline. Every send whose model window is known loads it; a send whose window is unknown never does.
-        const { tokenizeNum } = await import('../../tokenizer')
+        const tokenizer = await import('../../tokenizer')
         let total = 0
         for (const message of messages) {
-            total += (await tokenizeNum(message.content)).length + 4
+            total += (localOnly ? (await tokenizer.encodeWithTokenizer(message.content, 'tik')).length : (await tokenizer.tokenizeNum(message.content)).length) + 4
         }
         return total
     }
@@ -908,10 +911,9 @@ async function runCompaction(run: UtilityRun, conversationId: string, mode: Util
     const summaryBytes = effectiveSummaryBytes(limits)
     let result: requestDataResponse
     try {
-        result = await requestChatDataMain({
+        result = await requestWithPreset(preset, {
             formated: assembleCompactionPrompt(input.previousSummary, input.turns),
             bias: {},
-            staticModel: preset.model,
             tools: [],
             noMultiGen: true,
             useStreaming: false,
@@ -921,7 +923,7 @@ async function runCompaction(run: UtilityRun, conversationId: string, mode: Util
             blockPlugins: true,
             usagePurpose: mode,
             usageSink: (entry) => addUsageTo(conversationId, entry),
-        }, 'model', run.signal)
+        }, run.signal)
     }
     catch {
         return run.signal.aborted ? { status: 'aborted' } : { status: 'failed' }
@@ -1081,6 +1083,87 @@ interface PresetCopy {
     maxTokens?: number
     /** The preset's persona as this send reads it: set only in Hybrid, '' otherwise. Never stored. */
     persona: string
+    /** The preset's connection pin as stored, or null for the global setting. The entry gate judges it on every request. */
+    connectionPin: ConnectionPin | null
+    /** The sampler values the preset replaces, on the provider's scale; empty when it replaces none. */
+    parameterOverrides: Partial<Record<LLMParameter, number>>
+    /** The thinking settings the preset replaces; empty when it replaces none. */
+    thinkingOverrides: ThinkingOverrides
+}
+
+/** Which persona a resolved copy carries: none (summaries and the view), or the one `mode` reads. */
+type PresetPersona = { kind: 'none' } | { kind: 'mode', mode: UtilityMode }
+
+type PresetRefusalReason = 'damaged' | 'model-refused' | 'pin-missing' | 'pin-mismatch'
+
+type PresetResolution =
+    | { ok: true, found: TaskPreset, copy: PresetCopy }
+    | { ok: false, reason: 'gone' }
+    | { ok: false, reason: PresetRefusalReason, text: string, presetId: string, found: TaskPreset }
+
+/**
+ * The one place a `PresetCopy` is built, and the one judgement of whether a preset may be sent: the lookup, the
+ * preset's own fields, the pin's format, the model's refusal and the pin's state, in that order. Synchronous and
+ * write-free, so a derived screen state can use it. Every refusal after the lookup carries the found preset. The copy is
+ * taken once per send, so a later edit or deletion of the preset does not change that send.
+ */
+function resolvePresetCopy(db: Database, presetId: string, persona: PresetPersona): PresetResolution {
+    const found = db.taskPresets?.find((candidate) => candidate.id === presetId)
+    if (!found) {
+        return { ok: false, reason: 'gone' }
+    }
+    const refuse = (reason: PresetRefusalReason, text: string): PresetResolution => ({ ok: false, reason, text, presetId: found.id, found })
+    if (validateTaskPreset(found).length > 0) {
+        return refuse('damaged', language.utility.refusalPresetDamaged(found.name))
+    }
+    const pin = pinOf(found)
+    const label = typeof found.connectionLabel === 'string' && found.connectionLabel !== '' ? found.connectionLabel : language.utility.pinUnknownConnection
+    const mismatch = (): PresetResolution => refuse('pin-mismatch', language.utility.refusalPinMismatch(found.name, label))
+    if (found.model === 'reverse_proxy' && pin !== null && typeof pin.id === 'string' && pin.id !== ''
+        && typeof pin.proxyFormat === 'number' && !PINNABLE_FORMATS.includes(pin.proxyFormat)) {
+        return mismatch()
+    }
+    const modelRefusal = utilityRefusal(found, db, pin)
+    if (modelRefusal !== null) {
+        return refuse('model-refused', modelRefusal)
+    }
+    const state = presetConnectionState(found, db)
+    if (state === 'missing') {
+        return refuse('pin-missing', language.utility.refusalPinMissing(found.name, label))
+    }
+    if (state === 'mismatch' || state === 'malformed') {
+        return mismatch()
+    }
+    return {
+        ok: true,
+        found,
+        copy: {
+            id: found.id,
+            name: found.name,
+            instructions: found.instructions,
+            model: found.model,
+            temperature: found.temperature,
+            maxTokens: found.maxTokens,
+            persona: persona.kind === 'mode' && persona.mode === 'hybrid' ? personaOf(found) : '',
+            connectionPin: pin,
+            parameterOverrides: parameterOverridesOf(found),
+            thinkingOverrides: thinkingOverridesOf(found),
+        },
+    }
+}
+
+/**
+ * The only way a Utility request reaches `requestChatDataMain`: the copy's model, pin and overrides are written after the
+ * caller's fields, so nothing in `rest` can replace them and no caller can send a pinned preset without its pin.
+ */
+function requestWithPreset(preset: PresetCopy, rest: PresetRequestRest, signal: AbortSignal | null): Promise<requestDataResponse> {
+    return requestChatDataMain({
+        ...rest,
+        staticModel: preset.model,
+        connectionPin: preset.connectionPin ?? undefined,
+        parameterOverrides: preset.parameterOverrides,
+        thinkingOverrides: preset.thinkingOverrides,
+    }, 'model', signal)
 }
 
 interface GoSend {
@@ -1203,25 +1286,17 @@ async function prepareSend(presetId: string, text: string, again: { userTurnId: 
     if (workspaceId !== null && !hasWorkspace(workspaceId)) {
         return { kind: 'refused', result: refused('workspace-gone', language.utility.failureWorkspaceGone) }
     }
-    const found = db.taskPresets?.find((candidate) => candidate.id === presetId)
-    if (!found) {
-        return { kind: 'refused', result: refused('preset-gone', language.utility.failurePresetGone(utilityConversation.presetName ?? presetId)) }
+    // The copy is taken now: a later edit or deletion of the preset does not change this send. A preset the resolver refuses
+    // (damaged, model, pin) sends nothing, so it creates no record and asks no count or total question.
+    const resolved = resolvePresetCopy(db, presetId, { kind: 'mode', mode })
+    if (resolved.ok === false) {
+        if (resolved.reason === 'gone') {
+            return { kind: 'refused', result: refused('preset-gone', language.utility.failurePresetGone(utilityConversation.presetName ?? presetId)) }
+        }
+        const reason: SendRefusal = resolved.reason === 'damaged' ? 'preset-damaged' : resolved.reason === 'model-refused' ? 'model-refused' : resolved.reason
+        return { kind: 'refused', result: refused(reason, resolved.text, resolved.reason === 'model-refused' ? undefined : resolved.presetId) }
     }
-    // Copy the fields now: a later edit or deletion of the preset does not change this send.
-    const preset: PresetCopy = {
-        id: found.id,
-        name: found.name,
-        instructions: found.instructions,
-        model: found.model,
-        temperature: found.temperature,
-        maxTokens: found.maxTokens,
-        persona: mode === 'hybrid' ? personaOf(found) : '',
-    }
-    // A preset the model check refuses sends nothing, so it creates no record and asks no count or total question.
-    const modelRefusal = utilityRefusal(preset, db)
-    if (modelRefusal !== null) {
-        return { kind: 'refused', result: refused('model-refused', modelRefusal) }
-    }
+    const preset = resolved.copy
     // The workspace's before-send rules judge the typed text and the mode only, before any question, write or request, so a
     // refused message leaves no trace but the audit key.
     let hookContext: readonly HookContextItem[] = []
@@ -1546,7 +1621,7 @@ async function runSendWith(
             failedTurn(turn, language.utility.failureUnavailable)
             return { status: 'sent', saved: false }
         }
-        const refusal = utilityRefusal(preset, db)
+        const refusal = utilityRefusal(preset, db, preset.connectionPin)
         if (refusal !== null) {
             failedTurn(turn, refusal)
             return { status: 'sent', saved: persisted, notice }
@@ -1649,7 +1724,7 @@ async function runSendWith(
             if (delegate) {
                 registerDelegateSink(toolLoop, {
                     mode,
-                    model: preset.model,
+                    request: (rest, signal) => requestWithPreset(preset, rest, signal),
                     instructions: preset.instructions,
                     persona: preset.persona,
                     maxTokens: preset.maxTokens,
@@ -1794,6 +1869,8 @@ async function runSendWith(
             let through = priorThrough
             let summary = priorThrough !== null && priorCompaction !== null ? priorCompaction.summary : undefined
             const assemble = (memoryBlock = ''): OpenAIChat[] => assembleUtilityPrompt(preset, [...promptTurnsAfter(through), userMessage], instructions, summary, preset.persona, checklistBlock, memoryBlock)
+            // Keyed on the send's copy, not the live preset: a pin removed mid-send must not move a later count to the global tokenizer.
+            const estimate = (messages: readonly OpenAIChat[]): Promise<number> => estimatePrompt(messages, preset.connectionPin !== null)
             const contextWindow = getModelContextLimit(getModelInfo(preset.model), db)
             // The size of the prompt without any memory block, once measured; null while the window is unknown.
             let sizeWithoutMemory: number | null = null
@@ -1804,9 +1881,9 @@ async function runSendWith(
                 const promptSize = pinnedSkill === null && hookVaries === false && last !== null && again === null && lastShown !== undefined && lastShown.role === 'assistant' && lastShown.content !== ''
                     // The checklist block is added on top of the stored size: that size already holds the previous send's block, so this
                     // can overestimate by at most one block, which is safe for the 80% check.
-                    ? last.tokens + await estimatePrompt([{ role: 'assistant', content: lastShown.content }, userMessage])
-                        + (checklistBlock === '' ? 0 : await estimatePrompt([{ role: 'system', content: checklistBlock }]))
-                    : await estimatePrompt(assemble())
+                    ? last.tokens + await estimate([{ role: 'assistant', content: lastShown.content }, userMessage])
+                        + (checklistBlock === '' ? 0 : await estimate([{ role: 'system', content: checklistBlock }]))
+                    : await estimate(assemble())
                 let size = promptSize
                 const ids = [...priorIds, userTurn.id]
                 const target = shouldAutoCompact(promptSize, contextWindow)
@@ -1834,7 +1911,7 @@ async function runSendWith(
                     if (outcome.status === 'stored') {
                         through = target.through
                         summary = outcome.compaction.summary
-                        size = await estimatePrompt(assemble())
+                        size = await estimate(assemble())
                         if (utilityConversation.conversationId === conversationId) {
                             utilityConversation.compactionNote = 'compacted'
                         }
@@ -1860,12 +1937,12 @@ async function runSendWith(
                         askingConversationId: conversationId,
                         query: { newest: text, earlier },
                         limits: DEFAULT_RECALL_LIMITS,
-                        countTokens: (block) => estimatePrompt([{ role: 'system', content: block }]),
+                        countTokens: (block) => estimate([{ role: 'system', content: block }]),
                     })
                     memoryItems = recalled.items
                     // Memory is dropped first: a block that would put the prompt over the window is not sent.
                     if (recalled.block !== '' && contextWindow !== undefined && sizeWithoutMemory !== null
-                        && overWindow(sizeWithoutMemory + await estimatePrompt([{ role: 'system', content: recalled.block }]), contextWindow)) {
+                        && overWindow(sizeWithoutMemory + await estimate([{ role: 'system', content: recalled.block }]), contextWindow)) {
                         memoryItems = []
                     }
                 }
@@ -1894,10 +1971,9 @@ async function runSendWith(
                 }
             }
             memoryVaries = memoryBlock !== ''
-            const result = await requestChatDataMain({
+            const result = await requestWithPreset(preset, {
                 formated: assemble(memoryBlock),
                 bias: {},
-                staticModel: preset.model,
                 tools: scope.tools,
                 toolLoop,
                 noMultiGen: true,
@@ -1913,7 +1989,7 @@ async function runSendWith(
                     runReported = soFar.input + soFar.output + soFar.cacheRead + soFar.cacheWrite
                     firstRound ??= soFar.input + soFar.cacheRead + soFar.cacheWrite
                 },
-            }, 'model', run.signal)
+            }, run.signal)
             await settleTurn(result, turn, run.signal)
             // The loop's own cap text names rounds, so a turn the error cap ended gets its own text.
             if (turn.state === 'failed' && toolLoop.capped === true) {
@@ -2038,7 +2114,7 @@ function compactionView(): { ids: string[], roles: ('user' | 'assistant')[], thr
     }
 }
 
-export type CompactNowReason = 'no-preset' | 'running' | 'read-only' | 'too-few' | 'refused'
+export type CompactNowReason = 'no-preset' | 'running' | 'read-only' | 'too-few' | 'refused' | 'preset-damaged' | 'pin'
 
 export interface UtilityCompactionView {
     /** The id of the last turn the current summary covers, or null. */
@@ -2052,6 +2128,8 @@ export interface UtilityCompactionView {
     compactNowReason: CompactNowReason | null
     /** Whether the chosen preset's model has a known context window (false when no preset is chosen). */
     windowKnown: boolean
+    /** The named refusal a damaged preset or a refused pin gives, with the preset the manager should open; null otherwise. */
+    refusal: { text: string, presetId: string } | null
 }
 
 /** Whether the workspace's rules are locked (unreadable by this build), which refuses every send and Compact now. */
@@ -2076,10 +2154,13 @@ function compactionPresetId(presetId: string): string | null {
 export function getUtilityCompaction(): UtilityCompactionView {
     const db = DBState.db
     const effectiveId = compactionPresetId(utilitySelection.presetId)
-    const preset = effectiveId === null ? undefined : db.taskPresets?.find((candidate) => candidate.id === effectiveId)
+    // Summaries are persona-neutral. The resolver is synchronous and writes nothing, so this stays safe in a derived state.
+    const resolved = effectiveId === null ? null : resolvePresetCopy(db, effectiveId, { kind: 'none' })
+    const preset = foundOf(resolved)
     const view = compactionView()
     const workspaceId = utilityConversation.workspaceId
     let reason: CompactNowReason | null = null
+    let refusal: UtilityCompactionView['refusal'] = null
     if (effectiveId === null) {
         // The bound assistant is gone, unreadable or being deleted: the conversation is read-only, not missing a preset.
         reason = 'read-only'
@@ -2096,7 +2177,12 @@ export function getUtilityCompaction(): UtilityCompactionView {
     else if (uncoveredCount(view.ids, view.through) < COMPACT_NOW_MIN_TURNS || compactionTarget(view.ids, view.roles, view.through) === null) {
         reason = 'too-few'
     }
-    else if (utilityRefusal(preset, db) !== null || !utilityAvailable() || workspaceHooksLocked(workspaceId)) {
+    else if (resolved.ok === false && resolved.reason !== 'gone' && resolved.reason !== 'model-refused') {
+        // A damaged preset or a refused pin: named, with the way to fix it, because the button path never shows an engine refusal.
+        reason = resolved.reason === 'damaged' ? 'preset-damaged' : 'pin'
+        refusal = { text: resolved.text, presetId: resolved.presetId }
+    }
+    else if (resolved.ok === false || !utilityAvailable() || workspaceHooksLocked(workspaceId)) {
         reason = 'refused'
     }
     return {
@@ -2107,7 +2193,19 @@ export function getUtilityCompaction(): UtilityCompactionView {
         canCompactNow: reason === null,
         compactNowReason: reason,
         windowKnown: preset !== undefined && getModelContextLimit(getModelInfo(preset.model), db) !== undefined,
+        refusal,
     }
+}
+
+/** The preset a resolution looked up: the found one of a success or of any refusal after the lookup; none for a missing preset. */
+function foundOf(resolved: PresetResolution | null): TaskPreset | undefined {
+    if (resolved === null) {
+        return undefined
+    }
+    if (resolved.ok === true) {
+        return resolved.found
+    }
+    return resolved.reason === 'gone' ? undefined : resolved.found
 }
 
 /**
@@ -2126,10 +2224,13 @@ export async function compactUtilityNow(presetId: string): Promise<'stored' | 'f
         return 'refused'
     }
     const effectiveId = compactionPresetId(presetId)
-    const found = effectiveId === null ? undefined : db.taskPresets?.find((candidate) => candidate.id === effectiveId)
-    if (!found || utilityRefusal(found, db) !== null || !utilityAvailable()) {
+    // Summaries are persona-neutral: no persona is carried into this copy. Any refusal (missing, damaged, model, pin) stops
+    // before a run starts; the entry gate stays the binding check for a pin that changes after this point.
+    const resolved = effectiveId === null ? null : resolvePresetCopy(db, effectiveId, { kind: 'none' })
+    if (resolved === null || resolved.ok === false || !utilityAvailable()) {
         return 'refused'
     }
+    const preset = resolved.copy
     const workspaceId = getUtilityWorkspace()
     if (workspaceId !== null && !hasWorkspace(workspaceId)) {
         return 'refused'
@@ -2143,8 +2244,6 @@ export async function compactUtilityNow(presetId: string): Promise<'stored' | 'f
     if (target === null || uncoveredCount(view.ids, view.through) < COMPACT_NOW_MIN_TURNS) {
         return 'refused'
     }
-    // Summaries are persona-neutral: no persona is carried into this copy.
-    const preset: PresetCopy = { id: found.id, name: found.name, instructions: found.instructions, model: found.model, temperature: found.temperature, maxTokens: found.maxTokens, persona: '' }
     const mode = getUtilityMode()
     const limits = readUtilityLimits(db)
     const conversationId = utilityConversation.conversationId

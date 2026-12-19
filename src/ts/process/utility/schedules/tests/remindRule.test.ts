@@ -69,11 +69,11 @@ describe('remind rule through the shipped table', () => {
         expect(statusOf(item({ v: 2 }))).toBe('unreadable')
     })
 
-    test('a scheduled run and names that are object members find no rule', () => {
+    test('a scheduled run of a reminder shape and names that are object members find no rule', () => {
         for (const action of ['run', 'constructor', '__proto__', 'toString', 'hasOwnProperty']) {
             expect(statusOf(item({ action }))).toBe('inert')
         }
-        expect(Object.keys(SCHEDULE_ACTIONS)).toEqual(['remind'])
+        expect(Object.keys(SCHEDULE_ACTIONS).sort()).toEqual(['remind', 'run'])
         expect(Object.getPrototypeOf(SCHEDULE_ACTIONS)).toBeNull()
         expect(Object.isFrozen(SCHEDULE_ACTIONS)).toBe(true)
     })

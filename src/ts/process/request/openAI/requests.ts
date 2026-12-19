@@ -15,7 +15,7 @@ import { supportsInlayImage } from "../../files/inlays"
 import { callTool, decodeToolCall, encodeToolCall } from "../../mcp/mcp"
 import { beginToolRound, endStreamForGate, gateResult, toolBlockGate } from '../toolLoop'
 import type { RequestDataArgumentExtended, requestDataResponse, StreamResponseChunk } from '../request'
-import { applyAdditionalParameters, applyParameters, getAdditionalParameters } from '../shared'
+import { applyAdditionalParameters, applyParameters, getAdditionalParameters, requestAdditionalParameters } from '../shared'
 
 import { buildUserContents } from './chatContents'
 import type { OpenAIChatExtra, OpenAIChatFull, ToolCall } from './types'
@@ -26,7 +26,7 @@ import { isAnnouncedFailure, knowledgeOfStamp } from 'src/ts/nativeReply/ownedBo
 import { createStreamProbe, endOwnedRead, retireOwnedStream } from 'src/ts/nativeReply/ownedStream'
 
 import { getLocalNetworkRequestOptions, type LocalNetworkRequestOptions } from './shared'
-import { leaseRequestKey, limitedField, sendArgKey, sendKeyLine } from '../secretKey'
+import { leaseRequestKey, limitedField, sendArgKey, sendKeyLine, sendPinnedOr } from '../secretKey'
 import { parseOpenAIChatUsage } from '../../../usage/usageParse'
 import { wantsStreamUsage } from '../../../usage/streamUsageHosts'
 import { openAIPromptCacheKey, openRouterReasoning, openRouterTakesCacheControl, withCacheControl } from '../providerOptions'
@@ -227,7 +227,8 @@ export async function requestOpenAI(arg:RequestDataArgumentExtended):Promise<req
     let requestModel = (aiModel === 'reverse_proxy' || aiModel === 'openrouter') ? db.proxyRequestModel : aiModel
     let openrouterRequestModel = db.openrouterRequestModel
     if(aiModel === 'reverse_proxy'){
-        requestModel = db.customProxyRequestModel
+        // A pinned request sends the model the entry gate resolved, which the legacy-name map below must not rewrite from the global one.
+        requestModel = arg.connectionPin !== undefined ? arg.modelInfo.internalID : db.customProxyRequestModel
     }
     if(aiModel === 'nanogpt'){
         requestModel = db.nanogptRequestModel
@@ -479,7 +480,8 @@ export async function requestOpenAI(arg:RequestDataArgumentExtended):Promise<req
         arg.mode,
         {
             modelId: arg.modelInfo.id,
-            temperature: arg.temperatureOverride
+            temperature: arg.temperatureOverride,
+            parameterOverrides: arg.parameterOverrides
         }
     )
 
@@ -494,7 +496,7 @@ export async function requestOpenAI(arg:RequestDataArgumentExtended):Promise<req
     }
 
     if(arg.modelInfo.flags.includes(LLMFlags.deepSeekThinkingToggle)){
-        if(db.deepseekThinkingType === 'enabled'){
+        if((arg.thinkingOverrides?.deepseekThinking ?? db.deepseekThinkingType) === 'enabled'){
             body.thinking = { type: 'enabled' }
             body.reasoning_effort = db.deepseekReasoningEffort ?? 'high'
             delete body.temperature
@@ -582,11 +584,11 @@ export async function requestOpenAI(arg:RequestDataArgumentExtended):Promise<req
 
     // The field is chosen first and only the chosen one is resolved, so an unset reference in a
     // field this model does not use cannot fail the request.
-    const chosenKey = arg.modelInfo?.keyIdentifier
+    const chosenKey = await sendPinnedOr(arg, async () => arg.modelInfo?.keyIdentifier
         ? await sendKeyLine(arg, `OaiCompAPIKeys:${arg.modelInfo.keyIdentifier}`)
         : (arg.key != null
             ? await sendArgKey(arg)
-            : await sendKeyLine(arg, aiModel === 'nanogpt' ? 'nanogptKey' : aiModel === 'reverse_proxy' ?  'proxyKey' : (aiModel === 'openrouter' ? 'openrouterKey' : 'openAIKey')))
+            : await sendKeyLine(arg, aiModel === 'nanogpt' ? 'nanogptKey' : aiModel === 'reverse_proxy' ?  'proxyKey' : (aiModel === 'openrouter' ? 'openrouterKey' : 'openAIKey'))))
     let headers = {
         "Authorization": "Bearer " + chosenKey,
         "Content-Type": "application/json"
@@ -620,7 +622,7 @@ export async function requestOpenAI(arg:RequestDataArgumentExtended):Promise<req
     if(arg.useStreaming && wantsStreamUsage(replacerURL)){
         body.stream_options = { include_usage: true }
     }
-    body = applyAdditionalParameters(body, headers, getAdditionalParameters(aiModel))
+    body = applyAdditionalParameters(body, headers, requestAdditionalParameters(arg))
 
     // Some aux flows are intentionally non-streaming (e.g. memory/translate).
     // If custom Additional Parameters contains stream=true, force non-stream mode back.

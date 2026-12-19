@@ -4,12 +4,12 @@ import {
 } from './remindArmsLocal'
 import { readRemindLedger, readRemindSwitch, transitionLedger } from './remindLedger'
 import {
-    updateScheduleState, writeScheduleArm, type ScheduleArm, type ScheduleStateObject, type ScheduleStatePatch,
+    patchScheduleState, writeScheduleArm, type ScheduleArm, type ScheduleStateObject, type ScheduleStatePatch,
 } from './scheduleState'
 
 /**
  * The one door of the reminder code to the device-local reminder members (arms, ledger, switch). The Tauri page keeps them in
- * the schedule state file (`updateScheduleState`, `writeScheduleArm`), the Node page in its own browser's store
+ * the schedule state file (`patchScheduleState`, `writeScheduleArm`), the Node page in its own browser's store
  * (`remindArmsLocal`); a page with neither has no store and every write is refused as `unsupported`. The commands and the timer
  * call only this module, so neither knows which store it is talking to.
  */
@@ -92,7 +92,7 @@ export async function readRemindSnapshot(): Promise<RemindSnapshot> {
     if (kind === 'none') {
         return { mode: 'none' }
     }
-    const answer = await updateScheduleState((state) => {
+    const answer = await patchScheduleState((state) => {
         const ledger = readRemindLedger(state)
         const notify = readRemindSwitch(state)
         return {
@@ -137,7 +137,7 @@ export async function updateRemindState<T>(
     if (kind === 'none') {
         return { ok: false, reason: 'unsupported' }
     }
-    return await updateScheduleState(step)
+    return await patchScheduleState(step)
 }
 
 type Delivered<T> = { refused: true } | { refused: false, value: T }
@@ -158,7 +158,7 @@ export async function claimRemindDeliver<T>(
     if (kind === 'none') {
         return { ok: false, reason: 'unsupported' }
     }
-    const answer = await updateScheduleState((state): { patch: ScheduleStatePatch | null, result: Delivered<T> } => {
+    const answer = await patchScheduleState((state): { patch: ScheduleStatePatch | null, result: Delivered<T> } => {
         const ledger = readRemindLedger(state)
         const notify = readRemindSwitch(state)
         if (ledger.kind === 'unreadable' || notify.kind === 'unreadable') {

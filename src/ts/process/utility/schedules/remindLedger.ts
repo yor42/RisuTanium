@@ -3,7 +3,7 @@ import type { ScheduleStateObject, ScheduleStatePatch } from './scheduleState'
 
 /**
  * The reminder members of the schedule state file: the delivery ledger and the device-local switch. Pure: nothing here touches
- * a store or `DBState`; the patches go to `updateScheduleState`.
+ * a store or `DBState`; the patches go to `patchScheduleState`.
  *
  * A ledger entry is `{slot, slotAt?, state, reason?, at, rev}`, one per item id. It counts for an item only when it names the
  * item's own version: its `slot` equals the item's wall-time key and its `rev` equals the item's `updatedAt` (`matchedEntry`,

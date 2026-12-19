@@ -53,7 +53,8 @@ import type { FolderRight } from '../folder/folderRights'
 import { clearAssistantDeleting, markAssistantDeleting } from '../../utility/assistants/assistantModel'
 import { NOT_APPROVED } from '../risuaccess/approvalBinding'
 import { refusedToolContent } from '../../request/toolLoop'
-import { createRig, sha, type Rig } from '../folder/tests/folderUndoRig'
+import { FOLDER_UNDO_BLOB_MAX, FOLDER_UNDO_INDEX_KEY } from '../folder/folderUndoPlan'
+import { createRig, readIndexOf, sha, type Rig } from '../folder/tests/folderUndoRig'
 
 const FOLDER = 'internal:folder'
 const A = 'a'.repeat(32)
@@ -374,16 +375,28 @@ describe('A6 an approval serves one call on one target', () => {
         expect(wireWrites()).toHaveLength(0)
     })
 
-    test('(NR) a forged grant binding that asks for a journaled write is not written', async () => {
+    test('(NR) a Once grant with a binding that asks for a journaled write is not written', async () => {
         const args = ARGS()
         recordFolderApproval(args, forged(args, { undo: 'keep' }))
 
-        expect(textOf(await client('folder_write', args, grantLoop(entry('docs', A))))).toBe(NOT_APPROVED)
+        expect(textOf(await client('folder_write', args, grantLoop(entry('docs', A, ALL, { duration: 'once' }))))).toBe(NOT_APPROVED)
         expect(wireWrites()).toHaveLength(0)
+        expect(rig.store.log).toEqual([])
+    })
+
+    test('(NR) a Session grant with a binding that asks for a journaled write is written and journaled', async () => {
+        const args = ARGS()
+        recordFolderApproval(args, forged(args, { undo: 'keep' }))
+
+        expect(textOf(await client('folder_write', args, grantLoop(entry('docs', A))))).toContain('a.txt')
+        expect(wireWrites()).toHaveLength(1)
+        const index = readIndexOf(rig.store)
+        expect(index.v).toBe(2)
+        expect(index.entries.map((item) => [item.state, item.ws, item.owner?.sub.id, item.rel])).toEqual([['done', null, 'asst1', 'a.txt']])
     })
 })
 
-describe('A7 a grant change is never journaled', () => {
+describe('A7 a Once grant change is never journaled; a Session or Remembered one is', () => {
     test('(NB) a Once write runs once with the handle, a card that says no undo, no index write and no undo tag', async () => {
         rig.fake.grant(A, { rights: ALL, once: true })
         const loop = grantLoop(entry('docs', A, ALL, { duration: 'once' }))
@@ -404,12 +417,32 @@ describe('A7 a grant change is never journaled', () => {
         }
     })
 
-    test('(NR) a Session grant write is also unjournaled in this version', async () => {
-        const result = await run('folder_write', { folder: 'docs', path: 'a.txt', text: 'n\n' }, grantLoop(entry('docs', A)))
+    test.each(['session', 'remembered'] as const)('(NR) a %s grant write is journaled: a card that offers undo, one done v2 entry owned by the subject, a copy of the old file, no undo tag', async (duration) => {
+        const result = await run('folder_write', { folder: 'docs', path: 'a.txt', text: 'n\n' }, grantLoop(entry('docs', A, ALL, { duration })))
 
         expect(textOf(result)).toContain('a.txt')
-        expect(h.asked[0].view?.folder?.undo).toBe('none')
-        expect(rig.store.log.filter((line) => line.startsWith('write '))).toEqual([])
+        expect(h.asked[0].view?.folder?.undo).toBe('available')
+        const index = readIndexOf(rig.store)
+        expect(index.v).toBe(2)
+        expect(index.entries).toHaveLength(1)
+        const [written] = index.entries
+        expect(written).toMatchObject({ state: 'done', ws: null, owner: { kind: 'grant', sub: { kind: 'assistant', id: 'asst1' } }, rootKey: ROOT_KEY, op: 'replace', rel: 'a.txt', preHash: sha('x\n') })
+        expect(written.preKey).not.toBeNull()
+        expect(new TextDecoder().decode(rig.store.files.get(written.preKey as string))).toBe('x\n')
+        expect(stepResultTag(result)).toEqual({ outcome: 'ran' })
+    })
+
+    test('(NR) a Session grant write over the copy limit keeps an entry with no copy; a disabled journal keeps none', async () => {
+        const big = 'z'.repeat(FOLDER_UNDO_BLOB_MAX + 1)
+        rig.fake.file('big.txt', big)
+        await run('folder_delete', { folder: 'docs', path: 'big.txt' }, grantLoop(entry('docs', A)))
+        expect(readIndexOf(rig.store).entries.map((item) => [item.rel, item.preKey])).toEqual([['big.txt', null]])
+
+        rig.store.files.set(FOLDER_UNDO_INDEX_KEY, enc('{"v":9,"entries":[]}'))
+        const result = await run('folder_write', { folder: 'docs', path: 'a.txt', text: 'n\n' }, grantLoop(entry('docs', A)))
+        expect(textOf(result)).toContain('a.txt')
+        expect(h.asked[h.asked.length - 1].view?.folder?.undo).toBe('none')
+        expect(new TextDecoder().decode(rig.store.files.get(FOLDER_UNDO_INDEX_KEY))).toBe('{"v":9,"entries":[]}')
     })
 })
 

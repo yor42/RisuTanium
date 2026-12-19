@@ -5,16 +5,18 @@ import type { ToolGrantsClear } from '../../mcp/toolGrants'
  * The device-local schedule state file (`consent/schedule-state.json`), never in the database, a `.bin` or a `.rtb`.
  *
  * File v1: `{v:1, arms:{id:{hv:1, hash, at}}}` plus members later features add (a ledger, a day, caps, reminder data). This
- * module reads and writes `arms` itself; every other member is an opaque value that only `updateScheduleState` may change, one
- * patch at a time, and that every other write keeps. An arm is the person's confirmation of one definition, identified by the
- * hash of that definition (`scheduleArmHash.ts`).
+ * module reads and writes `arms` itself; every other member is an opaque value that only a caller's step may change: the
+ * scheduled-run claim port through `updateScheduleState` (the ledger entry and the day counters it owns) and the reminders
+ * through `patchScheduleState` (one patch at a time); every other write keeps them. An arm is the person's confirmation of one
+ * definition, identified by the hash of that definition (`scheduleArmHash.ts`).
  *
  * A file this build cannot read (the read threw, bytes that are not UTF-8 JSON, another shape, a newer `v`) is kept byte for
  * byte and honours no arm; only the restore clear replaces it. Every step reads fresh bytes: nothing is memoized, so another
  * page's change is never overwritten from a stale copy. Every write is a step of one chain, and a seal set by the restore clear
  * refuses arm writes until it is released.
  *
- * The file is created only by `writeScheduleArm` or `updateScheduleState`. The restore clear never creates it: a clear that finds no file reads only and
+ * The file is created only by `writeScheduleArm`, `updateScheduleState` (the first ledger entry `recordOutcome` writes) or
+ * `patchScheduleState`. The restore clear never creates it: a clear that finds no file reads only and
  * writes nothing.
  */
 export const SCHEDULE_STATE_KEY = 'consent/schedule-state.json'
@@ -187,7 +189,7 @@ function patchNamesReserved(patch: ScheduleStatePatch): boolean {
 }
 
 /**
- * One read-modify-write step on every member besides `arms`, as a link of the same chain and under the same seal. The step is
+ * One patch-shaped read-modify-write step on every member besides `arms`, as a link of the same chain and under the same seal. The step is
  * synchronous and gets a copy of the freshly read state (an empty v1 when the file is absent); nothing is awaited between that
  * read and the write. It answers a patch: the module applies it to its own copy, so every member the patch does not name,
  * `arms` and members of a newer build included, is kept by the module and never by the step. A patch of `null` writes nothing.
@@ -197,7 +199,7 @@ function patchNamesReserved(patch: ScheduleStatePatch): boolean {
  * naming `v` or `arms`, and a patched state that would not read back as a loaded file. A write that fails answers `failed`
  * after the step's own effects (a post) have happened, so a caller that posts keeps its own record of it. Never rejects.
  */
-export async function updateScheduleState<T>(
+export async function patchScheduleState<T>(
     step: (state: Readonly<ScheduleStateObject>) => { patch: ScheduleStatePatch | null, result: T },
 ): Promise<ScheduleStateUpdate<T>> {
     if (sealed) {
@@ -241,6 +243,53 @@ export async function updateScheduleState<T>(
         await putState(store, next)
         return { ok: true, result: answer.result }
     }, { ok: false, reason: 'failed' })
+}
+
+export interface ScheduleStateRefusals<T> { sealed: T, unsupported: T, unreadable: T, failed: T }
+export interface ScheduleStateDecision<T> { next: Record<string, unknown> | null, result: T }
+
+/**
+ * One locked step over the state file for a feature that keeps its own members in it. The step answers `refusals.sealed` while
+ * a restore holds the seal, `refusals.unsupported` unless the store is the Tauri one (MC-13206) and `refusals.unreadable` for a
+ * file this build cannot read, which is kept as stored. Otherwise `decide` runs synchronously right after the fresh read, with a
+ * shallow copy of the file and whether the seal stands at that moment. Its `next` is written only when it is not null and no
+ * seal stands; its `result` goes through `after` synchronously after the write, inside the step, with whether a seal stands then.
+ * `onEnd` runs at the end of every step, whatever the answer. A throw anywhere is `refusals.failed`. Never rejects.
+ */
+export async function updateScheduleState<T>(
+    decide: (view: Record<string, unknown>, sealedNow: boolean) => ScheduleStateDecision<T>,
+    refusals: ScheduleStateRefusals<T>,
+    after?: (result: T, sealedAfterWrite: boolean) => T,
+    onEnd?: () => void,
+): Promise<T> {
+    return await inChain(async (): Promise<T> => {
+        try {
+            if (sealed) {
+                return refusals.sealed
+            }
+            const module = await appStoreModule()
+            if (await module.getAppStoreKind() !== 'tauri') {
+                return refusals.unsupported
+            }
+            const store = await module.getAppStore()
+            const decoded = decode((await store.read(SCHEDULE_STATE_KEY)).bytes)
+            if (decoded.kind === 'unreadable') {
+                return refusals.unreadable
+            }
+            const view = decoded.kind === 'loaded' ? copyOwn(decoded.raw) : copyOwn({ v: FORMAT_VERSION })
+            const step = decide(view, sealed)
+            if (step.next !== null && !sealed) {
+                await putState(store, step.next)
+            }
+            return after === undefined ? step.result : after(step.result, sealed)
+        } finally {
+            try {
+                onEnd?.()
+            } catch (error) {
+                console.error('Schedules: A schedule state step end hook failed:', error)
+            }
+        }
+    }, refusals.failed)
 }
 
 /**
