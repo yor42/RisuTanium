@@ -122,6 +122,37 @@ sealed class BridgeCommand {
   data class SchedRearmNow(val id: Int?) : SchedCommand()
   // The page's busy conversation ids as a JSON array string, because toCommand rejects nested values.
   data class SchedBusy(val id: Int?, val json: String) : SchedCommand()
+  // The claims and outbox surface. Every argument is a flat scalar; a nested value travels as a JSON text
+  // (snapshot, ack). No operation takes an owner: the host and the incarnation are native and `instance`
+  // must be the registered page instance.
+  data class SchedClaim(
+    val id: Int,
+    val instance: String,
+    val entryId: String,
+    val slot: String,
+    val slotAt: Long,
+    val rev: String?,
+    val armHash: String
+  ) : SchedCommand()
+  data class SchedNoteAttempt(val id: Int, val claimKey: String, val instance: String, val n: Long, val tokens: Long) : SchedCommand()
+  data class SchedClaimState(val id: Int, val claimKey: String, val instance: String) : SchedCommand()
+  data class SchedSettle(val id: Int, val claimKey: String, val instance: String, val state: String, val reason: String?, val tokens: Long) : SchedCommand()
+  data class SchedRecordOutcome(
+    val id: Int,
+    val instance: String,
+    val entryId: String,
+    val slot: String,
+    val slotAt: Long,
+    val state: String,
+    val reason: String
+  ) : SchedCommand()
+  data class SchedSnapshot(val id: Int, val json: String) : SchedCommand()
+  data class SchedListOutcomes(val id: Int) : SchedCommand()
+  data class SchedAck(val id: Int, val json: String) : SchedCommand()
+  data class SchedResolveAbandoned(val id: Int) : SchedCommand()
+  data class SchedOutboxList(val id: Int, val cursor: String, val limit: Int) : SchedCommand()
+  data class SchedOutboxRead(val id: Int, val key: String, val offset: Long, val len: Int) : SchedCommand()
+  data class SchedOutboxConsume(val id: Int, val key: String) : SchedCommand()
   // A known method with a wrong argument list and an id: answered with an `other` error.
   data class SchedMalformed(val id: Int, val method: String) : SchedCommand()
 }
@@ -165,12 +196,24 @@ fun toCommand(bridge: String, method: String, args: List<Any?>, id: Any?): Bridg
 // The longest page instance id the host accepts.
 const val SCHED_INSTANCE_MAX = 256
 
-// Incarnation, sync, clear and registerPage need an integer id (without one they are dropped); with an id and
-// a wrong argument list they are answered with an error. Rearm and busy are fire-and-forget without an id and
-// answered with one; an id that is present but not an integer drops the call.
+// Bounds of the claims and outbox arguments: a key-like text, a reason, a JSON text, an outbox page.
+const val SCHED_ARG_MAX = 1024
+const val SCHED_REASON_MAX = 256
+const val SCHED_JSON_ARG_MAX = 1 shl 20
+const val SCHED_OUTBOX_PAGE_DEFAULT = 8
+const val SCHED_OUTBOX_PAGE_MAX = 64
+
+// Incarnation, sync, clear, registerPage and the claims and outbox operations need an integer id (without one
+// they are dropped); with an id and a wrong argument list they are answered with an error. Rearm and busy are
+// fire-and-forget without an id and answered with one; an id that is present but not an integer drops the call.
 private fun schedCommand(method: String, args: List<Any?>, id: Any?): BridgeCommand? {
   val requestId = intArg(id)
   when (method) {
+    "claim", "noteAttempt", "claimState", "settle", "recordOutcome", "snapshot", "listOutcomes", "ack", "resolveAbandoned",
+    "outboxList", "outboxRead", "outboxConsume" -> {
+      if (requestId == null) return null
+      return schedOpCommand(method, args, requestId) ?: BridgeCommand.SchedMalformed(requestId, method)
+    }
     "incarnation", "sync", "clear", "registerPage" -> {
       if (requestId == null) return null
       val malformed = BridgeCommand.SchedMalformed(requestId, method)
@@ -196,6 +239,100 @@ private fun schedCommand(method: String, args: List<Any?>, id: Any?): BridgeComm
     }
   }
   return null
+}
+
+// The claims and outbox operations. A scalar is a string or a whole number; anything else (a list, a map,
+// a fraction, a boolean) is malformed, and so is a text over its bound. Null stands for an absent optional
+// argument. Returns null for a malformed call.
+private fun schedOpCommand(method: String, args: List<Any?>, requestId: Int): BridgeCommand.SchedCommand? {
+  fun text(index: Int, max: Int = SCHED_ARG_MAX): String? =
+    (args.getOrNull(index) as? String)?.takeIf { it.isNotEmpty() && it.length <= max }
+  fun whole(index: Int, min: Long, max: Long): Long? = integral(args.getOrNull(index))?.takeIf { it in min..max }
+  fun optionalText(index: Int, max: Int): Pair<Boolean, String?> {
+    val value = args.getOrNull(index) ?: return Pair(true, null)
+    val ok = value is String && value.length <= max
+    return Pair(ok, value as? String)
+  }
+  return when (method) {
+    "claim" -> {
+      if (args.size != 5 && args.size != 6) return null
+      val instance = text(0, SCHED_INSTANCE_MAX) ?: return null
+      val entryId = text(1)?.takeIf { SchedDue.isValidId(it) } ?: return null
+      val slot = text(2)?.takeIf { SchedDue.isSlotKey(it) } ?: return null
+      val slotAt = whole(3, 0L, SCHED_MAX_AT) ?: return null
+      var rev: String? = null
+      if (args.size == 6) {
+        val (ok, value) = optionalText(4, SCHED_ARG_MAX)
+        if (!ok || value?.isEmpty() == true) return null
+        rev = value
+      }
+      val armHash = text(args.size - 1) ?: return null
+      BridgeCommand.SchedClaim(requestId, instance, entryId, slot, slotAt, rev, armHash)
+    }
+    "noteAttempt" -> {
+      if (args.size != 4) return null
+      BridgeCommand.SchedNoteAttempt(
+        requestId,
+        text(0) ?: return null,
+        text(1, SCHED_INSTANCE_MAX) ?: return null,
+        whole(2, 1L, SCHED_MAX_AT) ?: return null,
+        whole(3, 0L, SCHED_MAX_AT) ?: return null
+      )
+    }
+    "claimState" -> {
+      if (args.size != 2) return null
+      BridgeCommand.SchedClaimState(requestId, text(0) ?: return null, text(1, SCHED_INSTANCE_MAX) ?: return null)
+    }
+    "settle" -> {
+      if (args.size != 5) return null
+      val (reasonOk, reason) = optionalText(3, SCHED_REASON_MAX)
+      if (!reasonOk) return null
+      BridgeCommand.SchedSettle(
+        requestId,
+        text(0) ?: return null,
+        text(1, SCHED_INSTANCE_MAX) ?: return null,
+        text(2, 32) ?: return null,
+        reason,
+        whole(4, 0L, SCHED_MAX_AT) ?: return null
+      )
+    }
+    "recordOutcome" -> {
+      if (args.size != 6) return null
+      val reason = args[5] as? String ?: return null
+      if (reason.length > SCHED_REASON_MAX) return null
+      BridgeCommand.SchedRecordOutcome(
+        requestId,
+        text(0, SCHED_INSTANCE_MAX) ?: return null,
+        text(1)?.takeIf { SchedDue.isValidId(it) } ?: return null,
+        text(2)?.takeIf { SchedDue.isSlotKey(it) } ?: return null,
+        whole(3, 0L, SCHED_MAX_AT) ?: return null,
+        text(4, 32) ?: return null,
+        reason
+      )
+    }
+    "snapshot" -> if (args.size == 1) text(0, SCHED_JSON_ARG_MAX)?.let { BridgeCommand.SchedSnapshot(requestId, it) } else null
+    "ack" -> if (args.size == 1) text(0, SCHED_JSON_ARG_MAX)?.let { BridgeCommand.SchedAck(requestId, it) } else null
+    "listOutcomes" -> if (args.isEmpty()) BridgeCommand.SchedListOutcomes(requestId) else null
+    "resolveAbandoned" -> if (args.isEmpty()) BridgeCommand.SchedResolveAbandoned(requestId) else null
+    "outboxList" -> {
+      if (args.size > 2) return null
+      val cursor = args.getOrNull(0)
+      if (cursor != null && (cursor !is String || cursor.length > SCHED_ARG_MAX)) return null
+      val limit = if (args.getOrNull(1) == null) SCHED_OUTBOX_PAGE_DEFAULT.toLong() else whole(1, 1L, SCHED_OUTBOX_PAGE_MAX.toLong()) ?: return null
+      BridgeCommand.SchedOutboxList(requestId, cursor as String? ?: "", limit.toInt())
+    }
+    "outboxRead" -> {
+      if (args.size != 3) return null
+      BridgeCommand.SchedOutboxRead(
+        requestId,
+        text(0) ?: return null,
+        whole(1, 0L, SCHED_MAX_AT) ?: return null,
+        whole(2, 1L, Int.MAX_VALUE.toLong())?.toInt() ?: return null
+      )
+    }
+    "outboxConsume" -> if (args.size == 1) text(0)?.let { BridgeCommand.SchedOutboxConsume(requestId, it) } else null
+    else -> null
+  }
 }
 
 // The url is a bounded string (native re-validates it against the release pattern); size and
@@ -417,7 +554,12 @@ sealed class SchedResult {
   object Ok : SchedResult()
   class Gen(val gen: Long) : SchedResult()
   class Incarnation(val text: String) : SchedResult()
-  class Error(val code: String, val entry: String? = null) : SchedResult()
+
+  // Success carrying JSON object members, already encoded and without the braces.
+  class Fields(val members: String) : SchedResult()
+
+  // `cause` is the cancel cause of a `cancelled` gate refusal; a fixed word, never page text.
+  class Error(val code: String, val entry: String? = null, val cause: String? = null) : SchedResult()
 }
 
 // A sched reply names its request's id and method (`sched.<method>`); success carries `ok:true` and any value,
@@ -428,11 +570,32 @@ fun encodeSchedReply(id: Int, method: String, result: SchedResult): String {
     is SchedResult.Ok -> "$head,\"ok\":true}"
     is SchedResult.Gen -> "$head,\"ok\":true,\"gen\":${result.gen}}"
     is SchedResult.Incarnation -> "$head,\"ok\":true,\"incarnation\":${jsonString(result.text)}}"
+    is SchedResult.Fields -> "$head,\"ok\":true,${result.members}}"
     is SchedResult.Error -> {
       val entry = if (result.entry != null) ",\"entry\":${jsonString(result.entry)}" else ""
-      "$head,\"ok\":false,\"code\":${jsonString(result.code)}$entry}"
+      val cause = if (result.cause != null) ",\"cause\":${jsonString(result.cause)}" else ""
+      "$head,\"ok\":false,\"code\":${jsonString(result.code)}$entry$cause}"
     }
   }
+}
+
+private const val BASE64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+// Standard padded base64 without line breaks. java.util.Base64 needs API 26 and the app supports 24.
+internal fun encodeBase64(bytes: ByteArray): String {
+  val out = StringBuilder((bytes.size + 2) / 3 * 4)
+  var i = 0
+  while (i < bytes.size) {
+    val b0 = bytes[i].toInt() and 0xff
+    val b1 = if (i + 1 < bytes.size) bytes[i + 1].toInt() and 0xff else 0
+    val b2 = if (i + 2 < bytes.size) bytes[i + 2].toInt() and 0xff else 0
+    out.append(BASE64_ALPHABET[b0 shr 2])
+    out.append(BASE64_ALPHABET[((b0 and 0x03) shl 4) or (b1 shr 4)])
+    out.append(if (i + 1 < bytes.size) BASE64_ALPHABET[((b1 and 0x0f) shl 2) or (b2 shr 6)] else '=')
+    out.append(if (i + 2 < bytes.size) BASE64_ALPHABET[b2 and 0x3f] else '=')
+    i += 3
+  }
+  return out.toString()
 }
 
 // Quotes, backslashes, control characters and the line separators U+2028/2029 are escaped; every

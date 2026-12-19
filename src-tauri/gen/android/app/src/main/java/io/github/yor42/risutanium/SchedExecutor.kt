@@ -14,7 +14,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 //   - Granted: the sender runs only after the grant is on disk and live. The claim always settles: a
 //     normal return settles with the sender's own outcome; a throw settles `failed: interrupted (error)`,
 //     or `failed: interrupted (system)` after onStopJob, or `failed: stopped` after a clear-driven abort.
-//     No second send follows.
+//     No second send follows. A sender that returns normally with the reason `stopped` settles
+//     `interrupted (system)` only when onStopJob set the system flag; every other reason it returns,
+//     including a final provider verdict recorded before the stop, is kept.
 //   - No run-time bound is asserted here; reading JobParameters.isExpeditedJob decides `expedited`.
 
 const val SCHED_REASON_INTERRUPTED_ERROR = "interrupted (error)"
@@ -37,7 +39,12 @@ class SchedExecutor(
   // Runs on the job thread. `expeditedJob` is what the platform reported for this job.
   fun runOne(scope: JobScope, expeditedJob: Boolean) {
     val now = state.clock.now()
-    val pick = state.withStoreLock { SchedTarget.pick(state, now) } ?: return
+    // The pick and the caps of the same read, under one lock hold.
+    val picked = state.withStoreLock {
+      SchedTarget.pick(state, now)?.let { found -> found to ((state.due.read() as? DueRead.Ready)?.caps ?: SchedCapsReader.of(null)) }
+    } ?: return
+    val pick = picked.first
+    val caps = picked.second
     val conversation = pick.entry.raw.str("conversationId")
     val hidden = !visible()
     val idle = conversation == null || !state.withStoreLock { state.busy.contains(conversation) }
@@ -51,7 +58,8 @@ class SchedExecutor(
       return
     }
     val owner = SchedOwner(SCHED_HOST_JOB, state.incarnation, "job-" + randomInstallId())
-    val claim = state.claims.claim(owner, pick.id, pick.slot.key, pick.slot.at, pick.entry.rev, pick.entry.arm.hash, state.clock.now())
+    val claimedAt = state.clock.now()
+    val claim = state.claims.claim(owner, pick.id, pick.slot.key, pick.slot.at, pick.entry.rev, pick.entry.arm.hash, claimedAt)
     state.withStoreLock { state.examined.add(pick.key) }
     val granted = claim as? ClaimResult.Granted ?: return
     val claimKey = granted.claimKey
@@ -62,7 +70,12 @@ class SchedExecutor(
       granted.recordKey,
       scope.abort,
       sdk >= SCHED_EXPEDITED_MIN_SDK && expeditedJob,
-      { attempt, tokens -> state.claims.noteAttempt(claimKey, owner, attempt, tokens) }
+      { attempt, tokens -> state.claims.noteAttempt(claimKey, owner, attempt, tokens) },
+      pick.id,
+      pick.slot.key,
+      pick.slot.at,
+      claimedAt,
+      caps
     )
     var settleState = SCHED_STATE_FAILED
     var settleReason: String? = SCHED_REASON_INTERRUPTED_ERROR
@@ -75,6 +88,9 @@ class SchedExecutor(
         settleState = outcome.state
         settleReason = outcome.reason
         tokens = outcome.usedTokens
+        if (settleState == SCHED_STATE_FAILED && settleReason == SCHED_REASON_STOPPED && scope.systemStop.get()) {
+          settleReason = SCHED_REASON_INTERRUPTED_SYSTEM
+        }
       }
     } catch (e: Throwable) {
       log(SCHED_LOG_JOB_BODY)

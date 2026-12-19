@@ -50,6 +50,16 @@ private class BridgeKit {
       events.add("afterClear:" + ((due as? DueRead.Ready)?.entries?.size ?: -1))
       k.rearm.afterClear()
     },
+    { logs.add(it) },
+    syncOpen = true
+  )
+
+  // The bridge as the activity builds it: no `syncOpen` argument.
+  val productionBridge = SchedBridge(
+    { stateProvider() },
+    { worker },
+    { reason -> events.add("rearm:$reason") },
+    { events.add("afterClear") },
     { logs.add(it) }
   )
 
@@ -87,6 +97,21 @@ class SchedBridgeTest {
   fun syncWithoutASenderIsDormantAndTouchesNothing() {
     val out = b.run(BridgeCommand.SchedSync(1, b.entryPatch()))
     assertEquals(listOf("""{"id":1,"method":"sched.sync","ok":false,"code":"dormant"}"""), out)
+    assertTrue(b.noFileWork())
+    assertTrue(b.k.kit.fs.log.isEmpty())
+    assertFalse(File(b.k.kit.state.store.dir).exists())
+    assertTrue(b.events.isEmpty())
+  }
+
+  // K-T25, INV-10, AS-17: a bridge built the way the activity builds it answers `dormant` and creates no
+  // file even though a sender is registered. K-T31 below keeps the rest of the bridge under syncOpen = true.
+  @Test
+  fun aProductionBuiltBridgeWithASenderAnswersDormantAndCreatesNoFile() {
+    b.k.sender()
+    assertFalse(SCHED_SYNC_OPEN)
+    val answered = ArrayList<String>()
+    b.productionBridge.run(BridgeCommand.SchedSync(70, b.entryPatch())) { answered.add(it) }
+    assertEquals(listOf("""{"id":70,"method":"sched.sync","ok":false,"code":"dormant"}"""), answered)
     assertTrue(b.noFileWork())
     assertTrue(b.k.kit.fs.log.isEmpty())
     assertFalse(File(b.k.kit.state.store.dir).exists())
@@ -331,6 +356,11 @@ class SchedBridgeTest {
     assertTrue(listener.contains("newSchedBridge()"))
     assertTrue(listener.contains("SchedAndroid.observeVisibility(applicationContext)"))
     assertFalse(listener.contains("clearSchedForLegacy"))
+    // K-T25b: the production construction never opens sync.
+    val construction = text.substringAfter("private fun newSchedBridge()").substringBefore("private fun newReplyNotificationsBridge")
+    assertTrue(construction.contains("SchedBridge("))
+    assertFalse(construction.contains("syncOpen"))
+    assertFalse(construction.contains("SCHED_SYNC_OPEN"))
     val legacy = text.substringAfter("private fun addSeparateHostObjects").substringBefore("private fun newSchedBridge")
     assertTrue(legacy.contains("clearSchedForLegacy("))
     assertFalse(legacy.contains("SchedBridge"))
@@ -347,5 +377,60 @@ class SchedBridgeTest {
     assertTrue(branch.contains("sched.run(command)"))
     assertTrue(branch.contains("mainHandler.post"))
     assertFalse(File(schedMainDir(), "SchedBridge.kt").readText().contains("import android"))
+  }
+
+  // The claims and outbox operations as a page sends them.
+  private fun opCalls(): List<Pair<String, List<Any?>>> = listOf(
+    "claim" to listOf("p1", "a", T_K1, T_S1, "r1", "h"),
+    "noteAttempt" to listOf("k", "p1", 1, 0),
+    "claimState" to listOf("k", "p1"),
+    "settle" to listOf("k", "p1", "done", null, 0),
+    "recordOutcome" to listOf("p1", "a", T_K1, T_S1, "skipped", "x"),
+    "snapshot" to listOf("[{\"id\":\"a\",\"armHash\":\"h\"}]"),
+    "listOutcomes" to emptyList(),
+    "ack" to listOf("[\"k\"]"),
+    "resolveAbandoned" to emptyList(),
+    "outboxList" to emptyList(),
+    "outboxRead" to listOf("00000000-0000-4000-8000-000000000001", 0, 10),
+    "outboxConsume" to listOf("00000000-0000-4000-8000-000000000001")
+  )
+
+  // K-T25 and AS-17 for the new operations: a bridge built as the activity builds it, over an absent install,
+  // refuses or reads nothing and creates no file or directory. The state here wires no outbox, so the outbox
+  // operations answer the fixed code `other`.
+  @Test
+  fun theClaimsAndOutboxOperationsOnAnAbsentInstallRefuseOrReadNothingAndCreateNoFile() {
+    b.k.kit.state.registerPageInstance("p1")
+    b.k.kit.fs.log.clear()
+    val answered = ArrayList<String>()
+    for ((index, call) in opCalls().withIndex()) {
+      val command = toCommand("sched", call.first, call.second, 100 + index) as BridgeCommand.SchedCommand
+      b.productionBridge.run(command) { answered.add(it) }
+    }
+    assertEquals(opCalls().size, answered.size)
+    for ((index, call) in opCalls().withIndex()) {
+      assertTrue(answered[index], answered[index].startsWith("{\"id\":${100 + index},\"method\":\"sched.${call.first}\","))
+    }
+    assertTrue(answered[0], answered[0].contains("\"code\":\"unarmed\""))
+    assertTrue(answered[4], answered[4].contains("\"code\":\"switch-off\""))
+    assertTrue(answered[5], answered[5].contains("\"switchOn\":false"))
+    assertTrue(answered[9], answered[9].contains("\"code\":\"other\""))
+    assertTrue(b.noFileWork())
+    assertTrue(b.k.kit.fs.log.isEmpty())
+    assertFalse(File(b.k.kit.state.store.dir).exists())
+    assertTrue(b.events.isEmpty())
+  }
+
+  // R7: a Throwable in the state provider answers every new operation `other` with the fixed log code and
+  // never echoes the exception text.
+  @Test
+  fun aThrowingStateAnswersEveryNewOperationOtherWithoutEchoingTheText() {
+    b.stateProvider = { throw IllegalStateException("https://canary.invalid/secret") }
+    for ((index, call) in opCalls().withIndex()) {
+      val command = toCommand("sched", call.first, call.second, 200 + index) as BridgeCommand.SchedCommand
+      val out = b.run(command)
+      assertEquals(listOf("{\"id\":${200 + index},\"method\":\"sched.${call.first}\",\"ok\":false,\"code\":\"other\"}"), out)
+    }
+    assertEquals(List(opCalls().size) { SCHED_LOG_BRIDGE }, b.logs.toList())
   }
 }

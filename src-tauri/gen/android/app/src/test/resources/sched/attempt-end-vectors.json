@@ -1,0 +1,629 @@
+{
+ "_about": "Attempt end vectors: SchedAttemptEnd.of(result, stopSet) for rows E1-E10 of the plan (both cause columns). outcome, status, detail and error are the end record the sender writes; null means the member is absent. A framing of LENGTH carries `length`. The TS port reads the same file.",
+ "cases": [
+  {
+   "name": "E1 NotConnected, no cause",
+   "result": {
+    "kind": "NotConnected",
+    "code": "connect"
+   },
+   "stopSet": false,
+   "outcome": "failed",
+   "status": null,
+   "detail": "transport",
+   "error": "connect"
+  },
+  {
+   "name": "E1 NotConnected, cause set",
+   "result": {
+    "kind": "NotConnected",
+    "code": "connect"
+   },
+   "stopSet": true,
+   "outcome": "stopped",
+   "status": null,
+   "detail": null,
+   "error": null
+  },
+  {
+   "name": "E1 NotConnected dns, no cause",
+   "result": {
+    "kind": "NotConnected",
+    "code": "dns"
+   },
+   "stopSet": false,
+   "outcome": "failed",
+   "status": null,
+   "detail": "transport",
+   "error": "dns"
+  },
+  {
+   "name": "E1 NotConnected dns, cause set",
+   "result": {
+    "kind": "NotConnected",
+    "code": "dns"
+   },
+   "stopSet": true,
+   "outcome": "stopped",
+   "status": null,
+   "detail": null,
+   "error": null
+  },
+  {
+   "name": "E2 NoHead, no cause",
+   "result": {
+    "kind": "NoHead",
+    "code": "timeout"
+   },
+   "stopSet": false,
+   "outcome": "failed",
+   "status": null,
+   "detail": null,
+   "error": "timeout"
+  },
+  {
+   "name": "E2 NoHead, cause set",
+   "result": {
+    "kind": "NoHead",
+    "code": "timeout"
+   },
+   "stopSet": true,
+   "outcome": "stopped",
+   "status": null,
+   "detail": null,
+   "error": null
+  },
+  {
+   "name": "E2 NoHead protocol, no cause",
+   "result": {
+    "kind": "NoHead",
+    "code": "protocol"
+   },
+   "stopSet": false,
+   "outcome": "failed",
+   "status": null,
+   "detail": null,
+   "error": "protocol"
+  },
+  {
+   "name": "E2 NoHead protocol, cause set",
+   "result": {
+    "kind": "NoHead",
+    "code": "protocol"
+   },
+   "stopSet": true,
+   "outcome": "stopped",
+   "status": null,
+   "detail": null,
+   "error": null
+  },
+  {
+   "name": "E3 SelfStopped BEFORE_CONNECT, no cause",
+   "result": {
+    "kind": "SelfStopped",
+    "point": "BEFORE_CONNECT",
+    "status": null,
+    "framing": null,
+    "bytes": 0
+   },
+   "stopSet": false,
+   "outcome": "stopped",
+   "status": null,
+   "detail": null,
+   "error": null
+  },
+  {
+   "name": "E3 SelfStopped BEFORE_CONNECT, cause set",
+   "result": {
+    "kind": "SelfStopped",
+    "point": "BEFORE_CONNECT",
+    "status": null,
+    "framing": null,
+    "bytes": 0
+   },
+   "stopSet": true,
+   "outcome": "stopped",
+   "status": null,
+   "detail": null,
+   "error": null
+  },
+  {
+   "name": "E3 SelfStopped BEFORE_WRITE, no cause",
+   "result": {
+    "kind": "SelfStopped",
+    "point": "BEFORE_WRITE",
+    "status": null,
+    "framing": null,
+    "bytes": 0
+   },
+   "stopSet": false,
+   "outcome": "stopped",
+   "status": null,
+   "detail": null,
+   "error": null
+  },
+  {
+   "name": "E3 SelfStopped BEFORE_WRITE, cause set",
+   "result": {
+    "kind": "SelfStopped",
+    "point": "BEFORE_WRITE",
+    "status": null,
+    "framing": null,
+    "bytes": 0
+   },
+   "stopSet": true,
+   "outcome": "stopped",
+   "status": null,
+   "detail": null,
+   "error": null
+  },
+  {
+   "name": "E3 SelfStopped BEFORE_HEAD, no cause",
+   "result": {
+    "kind": "SelfStopped",
+    "point": "BEFORE_HEAD",
+    "status": null,
+    "framing": null,
+    "bytes": 0
+   },
+   "stopSet": false,
+   "outcome": "stopped",
+   "status": null,
+   "detail": null,
+   "error": null
+  },
+  {
+   "name": "E3 SelfStopped BEFORE_HEAD, cause set",
+   "result": {
+    "kind": "SelfStopped",
+    "point": "BEFORE_HEAD",
+    "status": null,
+    "framing": null,
+    "bytes": 0
+   },
+   "stopSet": true,
+   "outcome": "stopped",
+   "status": null,
+   "detail": null,
+   "error": null
+  },
+  {
+   "name": "E3 SelfStopped BETWEEN_READS, no cause",
+   "result": {
+    "kind": "SelfStopped",
+    "point": "BETWEEN_READS",
+    "status": 200,
+    "framing": "CHUNKED",
+    "bytes": 12
+   },
+   "stopSet": false,
+   "outcome": "stopped",
+   "status": null,
+   "detail": null,
+   "error": null
+  },
+  {
+   "name": "E3 SelfStopped BETWEEN_READS, cause set",
+   "result": {
+    "kind": "SelfStopped",
+    "point": "BETWEEN_READS",
+    "status": 200,
+    "framing": "CHUNKED",
+    "bytes": 12
+   },
+   "stopSet": true,
+   "outcome": "stopped",
+   "status": null,
+   "detail": null,
+   "error": null
+  },
+  {
+   "name": "E3 SelfStopped between reads, LENGTH reached, no cause",
+   "result": {
+    "kind": "SelfStopped",
+    "point": "BETWEEN_READS",
+    "status": 200,
+    "framing": "LENGTH",
+    "length": 5,
+    "bytes": 5
+   },
+   "stopSet": false,
+   "outcome": "stopped",
+   "status": null,
+   "detail": null,
+   "error": null
+  },
+  {
+   "name": "E3 SelfStopped between reads, LENGTH reached, cause set",
+   "result": {
+    "kind": "SelfStopped",
+    "point": "BETWEEN_READS",
+    "status": 200,
+    "framing": "LENGTH",
+    "length": 5,
+    "bytes": 5
+   },
+   "stopSet": true,
+   "outcome": "stopped",
+   "status": null,
+   "detail": null,
+   "error": null
+  },
+  {
+   "name": "E4 LENGTH reached, no cause",
+   "result": {
+    "kind": "Body",
+    "status": 200,
+    "framing": "LENGTH",
+    "length": 5,
+    "bytes": 5,
+    "end": "MINUS_ONE"
+   },
+   "stopSet": false,
+   "outcome": "done",
+   "status": 200,
+   "detail": null,
+   "error": null
+  },
+  {
+   "name": "E4 LENGTH reached, cause set",
+   "result": {
+    "kind": "Body",
+    "status": 200,
+    "framing": "LENGTH",
+    "length": 5,
+    "bytes": 5,
+    "end": "MINUS_ONE"
+   },
+   "stopSet": true,
+   "outcome": "done",
+   "status": 200,
+   "detail": null,
+   "error": null
+  },
+  {
+   "name": "E4 empty body, status kept, no cause",
+   "result": {
+    "kind": "Body",
+    "status": 503,
+    "framing": "LENGTH",
+    "length": 0,
+    "bytes": 0,
+    "end": "MINUS_ONE"
+   },
+   "stopSet": false,
+   "outcome": "done",
+   "status": 503,
+   "detail": null,
+   "error": null
+  },
+  {
+   "name": "E4 empty body, status kept, cause set",
+   "result": {
+    "kind": "Body",
+    "status": 503,
+    "framing": "LENGTH",
+    "length": 0,
+    "bytes": 0,
+    "end": "MINUS_ONE"
+   },
+   "stopSet": true,
+   "outcome": "done",
+   "status": 503,
+   "detail": null,
+   "error": null
+  },
+  {
+   "name": "E5 LENGTH short, no cause",
+   "result": {
+    "kind": "Body",
+    "status": 200,
+    "framing": "LENGTH",
+    "length": 100,
+    "bytes": 10,
+    "end": "MINUS_ONE"
+   },
+   "stopSet": false,
+   "outcome": "failed",
+   "status": 200,
+   "detail": "transport",
+   "error": "short"
+  },
+  {
+   "name": "E5 LENGTH short, cause set",
+   "result": {
+    "kind": "Body",
+    "status": 200,
+    "framing": "LENGTH",
+    "length": 100,
+    "bytes": 10,
+    "end": "MINUS_ONE"
+   },
+   "stopSet": true,
+   "outcome": "stopped",
+   "status": null,
+   "detail": null,
+   "error": null
+  },
+  {
+   "name": "E5 LENGTH over, no cause",
+   "result": {
+    "kind": "Body",
+    "status": 200,
+    "framing": "LENGTH",
+    "length": 5,
+    "bytes": 9,
+    "end": "MINUS_ONE"
+   },
+   "stopSet": false,
+   "outcome": "failed",
+   "status": 200,
+   "detail": "transport",
+   "error": "short"
+  },
+  {
+   "name": "E5 LENGTH over, cause set",
+   "result": {
+    "kind": "Body",
+    "status": 200,
+    "framing": "LENGTH",
+    "length": 5,
+    "bytes": 9,
+    "end": "MINUS_ONE"
+   },
+   "stopSet": true,
+   "outcome": "stopped",
+   "status": null,
+   "detail": null,
+   "error": null
+  },
+  {
+   "name": "E6 CHUNKED terminator seen, no cause",
+   "result": {
+    "kind": "Body",
+    "status": 200,
+    "framing": "CHUNKED",
+    "bytes": 10,
+    "end": "MINUS_ONE"
+   },
+   "stopSet": false,
+   "outcome": "done",
+   "status": 200,
+   "detail": null,
+   "error": null
+  },
+  {
+   "name": "E6 CHUNKED terminator seen, cause set",
+   "result": {
+    "kind": "Body",
+    "status": 200,
+    "framing": "CHUNKED",
+    "bytes": 10,
+    "end": "MINUS_ONE"
+   },
+   "stopSet": true,
+   "outcome": "done",
+   "status": 200,
+   "detail": null,
+   "error": null
+  },
+  {
+   "name": "E6 CHUNKED empty, no cause",
+   "result": {
+    "kind": "Body",
+    "status": 200,
+    "framing": "CHUNKED",
+    "bytes": 0,
+    "end": "MINUS_ONE"
+   },
+   "stopSet": false,
+   "outcome": "done",
+   "status": 200,
+   "detail": null,
+   "error": null
+  },
+  {
+   "name": "E6 CHUNKED empty, cause set",
+   "result": {
+    "kind": "Body",
+    "status": 200,
+    "framing": "CHUNKED",
+    "bytes": 0,
+    "end": "MINUS_ONE"
+   },
+   "stopSet": true,
+   "outcome": "done",
+   "status": 200,
+   "detail": null,
+   "error": null
+  },
+  {
+   "name": "E7 CLOSE, no cause",
+   "result": {
+    "kind": "Body",
+    "status": 200,
+    "framing": "CLOSE",
+    "bytes": 9,
+    "end": "MINUS_ONE"
+   },
+   "stopSet": false,
+   "outcome": "done",
+   "status": 200,
+   "detail": null,
+   "error": null
+  },
+  {
+   "name": "E7 CLOSE, cause set",
+   "result": {
+    "kind": "Body",
+    "status": 200,
+    "framing": "CLOSE",
+    "bytes": 9,
+    "end": "MINUS_ONE"
+   },
+   "stopSet": true,
+   "outcome": "stopped",
+   "status": null,
+   "detail": null,
+   "error": null
+  },
+  {
+   "name": "E8 ERROR LENGTH, no cause",
+   "result": {
+    "kind": "Body",
+    "status": 200,
+    "framing": "LENGTH",
+    "length": 100,
+    "bytes": 3,
+    "end": "ERROR",
+    "code": "io"
+   },
+   "stopSet": false,
+   "outcome": "failed",
+   "status": 200,
+   "detail": "transport",
+   "error": "io"
+  },
+  {
+   "name": "E8 ERROR LENGTH, cause set",
+   "result": {
+    "kind": "Body",
+    "status": 200,
+    "framing": "LENGTH",
+    "length": 100,
+    "bytes": 3,
+    "end": "ERROR",
+    "code": "io"
+   },
+   "stopSet": true,
+   "outcome": "stopped",
+   "status": null,
+   "detail": null,
+   "error": null
+  },
+  {
+   "name": "E8 ERROR CHUNKED timeout, no cause",
+   "result": {
+    "kind": "Body",
+    "status": 503,
+    "framing": "CHUNKED",
+    "bytes": 0,
+    "end": "ERROR",
+    "code": "timeout"
+   },
+   "stopSet": false,
+   "outcome": "failed",
+   "status": 503,
+   "detail": "transport",
+   "error": "timeout"
+  },
+  {
+   "name": "E8 ERROR CHUNKED timeout, cause set",
+   "result": {
+    "kind": "Body",
+    "status": 503,
+    "framing": "CHUNKED",
+    "bytes": 0,
+    "end": "ERROR",
+    "code": "timeout"
+   },
+   "stopSet": true,
+   "outcome": "stopped",
+   "status": null,
+   "detail": null,
+   "error": null
+  },
+  {
+   "name": "E8 ERROR CLOSE no code, no cause",
+   "result": {
+    "kind": "Body",
+    "status": 200,
+    "framing": "CLOSE",
+    "bytes": 1,
+    "end": "ERROR"
+   },
+   "stopSet": false,
+   "outcome": "failed",
+   "status": 200,
+   "detail": "transport",
+   "error": "io"
+  },
+  {
+   "name": "E8 ERROR CLOSE no code, cause set",
+   "result": {
+    "kind": "Body",
+    "status": 200,
+    "framing": "CLOSE",
+    "bytes": 1,
+    "end": "ERROR"
+   },
+   "stopSet": true,
+   "outcome": "stopped",
+   "status": null,
+   "detail": null,
+   "error": null
+  },
+  {
+   "name": "E9 CAP, no cause",
+   "result": {
+    "kind": "Body",
+    "status": 200,
+    "framing": "LENGTH",
+    "length": 99999999,
+    "bytes": 33554432,
+    "end": "CAP"
+   },
+   "stopSet": false,
+   "outcome": "failed",
+   "status": 200,
+   "detail": "body-too-large",
+   "error": null
+  },
+  {
+   "name": "E9 CAP, cause set",
+   "result": {
+    "kind": "Body",
+    "status": 200,
+    "framing": "LENGTH",
+    "length": 99999999,
+    "bytes": 33554432,
+    "end": "CAP"
+   },
+   "stopSet": true,
+   "outcome": "stopped",
+   "status": null,
+   "detail": null,
+   "error": null
+  },
+  {
+   "name": "E10 STORE_FAIL, no cause",
+   "result": {
+    "kind": "Body",
+    "status": 200,
+    "framing": "CHUNKED",
+    "bytes": 4,
+    "end": "STORE_FAIL"
+   },
+   "stopSet": false,
+   "outcome": "failed",
+   "status": 200,
+   "detail": "body-not-stored",
+   "error": null
+  },
+  {
+   "name": "E10 STORE_FAIL, cause set",
+   "result": {
+    "kind": "Body",
+    "status": 200,
+    "framing": "CHUNKED",
+    "bytes": 4,
+    "end": "STORE_FAIL"
+   },
+   "stopSet": true,
+   "outcome": "stopped",
+   "status": null,
+   "detail": null,
+   "error": null
+  }
+ ]
+}

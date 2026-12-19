@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sched_channel_name">Geplante Antworten</string>
+    <string name="sched_channel_description">Eine geplante Antwort wurde beendet, während die App im Hintergrund war.</string>
+</resources>
