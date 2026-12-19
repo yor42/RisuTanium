@@ -457,8 +457,9 @@ function unknownOutcome(): RPCToolCallContent[] {
  * Runs one approved folder write. It writes only what the gate's binding holds, through the journal, and only when the
  * binding is the one recorded for this very arguments object, for this tool and this folder, and the arguments still read the
  * same. The live arguments are never read for content. A workspace folder's write goes through the journal. A grant's write
- * needs the binding to carry the live entry's alias, handle and root key, an `off` undo mode and the right its op needs, and
- * goes through `folderGrantWrite`, which re-checks the grant's subject right before the native call. Nothing here throws.
+ * needs the binding to carry the live entry's alias, handle and root key, the right its op needs, and an `off` undo mode when
+ * the grant is Once (a Once change is never journaled); it goes through `folderGrantWrite`, which journals a Session or
+ * Remembered change under the grant's subject and re-checks the subject right before the native call. Nothing here throws.
  */
 async function writeTool(target: FolderTarget, name: string, args: unknown, toolLoop: ToolLoopState): Promise<RPCToolCallContent[]> {
     const binding = takeFolderAuthority(args);
@@ -472,7 +473,7 @@ async function writeTool(target: FolderTarget, name: string, args: unknown, tool
         }
     } else {
         const { entry } = target;
-        if (binding.alias !== entry.alias || binding.handle !== entry.handle || binding.rootKey !== entry.rootKey || binding.undo !== 'off' || !entry.rights.includes(folderWriteRightOf(binding.op))) {
+        if (binding.alias !== entry.alias || binding.handle !== entry.handle || binding.rootKey !== entry.rootKey || (binding.undo !== 'off' && entry.duration === 'once') || !entry.rights.includes(folderWriteRightOf(binding.op))) {
             return refused();
         }
     }
@@ -506,7 +507,17 @@ async function writeTool(target: FolderTarget, name: string, args: unknown, tool
         } else {
             const { folderGrantSubjectHolds } = await import("./folder/folderGrants");
             const { entry } = target;
-            result = await folderGrantWrite({ handle: entry.handle, rootKey: entry.rootKey, op, signal, holds: () => folderGrantSubjectHolds(entry.sub) });
+            result = await folderGrantWrite({
+                handle: entry.handle,
+                rootKey: entry.rootKey,
+                sub: entry.sub,
+                conv: toolLoop.conversation?.key ?? null,
+                run,
+                op,
+                undo: binding.undo,
+                signal,
+                holds: () => folderGrantSubjectHolds(entry.sub),
+            });
         }
         if (result.ok === true) {
             const undo = target.kind === 'root' && result.entryId !== null && result.settled && run !== null

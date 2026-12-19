@@ -9,7 +9,10 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
     request: vi.fn(),
+    store: null as unknown as { files: Map<string, Uint8Array> } & import('src/ts/storage/store/contract').ByteStore,
 }))
+
+vi.mock('src/ts/storage/store/appStore', () => ({ getAppStore: async () => h.store }))
 
 vi.mock('../../request/request', () => ({ requestChatDataMain: h.request }))
 vi.mock('../../request/interceptorSuppression', async (importOriginal) => ({
@@ -27,7 +30,9 @@ import { LLMFormat } from '../../../model/types'
 import { resetPageStorageModeForTests, setPageStorageMode } from '../../../storage/pageStorageMode'
 import type { WireOs } from '../../../storage/tests/tauriWireFake'
 import { DBState } from '../../../stores.svelte'
+import { createMemoryByteStore } from '../../files/tests/memoryByteStore'
 import { registerFolderGrantsDeleteStep, resetFolderGrantsForTests } from '../../mcp/folder/folderGrants'
+import { resetFolderUndoForTests } from '../../mcp/folder/folderUndo'
 import { defaultFolderReply, installFolderWire, RejectWith, type FolderWire } from '../../mcp/folder/tests/folderWire'
 import { resetServerChatGrantsForTests } from '../../mcp/serverChatGrants.svelte'
 import { deleteAssistant, resetAssistantDeleteSteps } from '../assistants/assistantLifecycle'
@@ -54,6 +59,8 @@ function make(): string {
 }
 
 beforeEach(async () => {
+    h.store = createMemoryByteStore()
+    resetFolderUndoForTests()
     resetAssistantDeleteSteps()
     resetFolderGrantsForTests()
     resetPageStorageModeForTests()
@@ -131,6 +138,74 @@ describe('the grants step of an assistant delete', () => {
         expect(await deleteAssistant(id, yes)).toEqual({ ok: true })
 
         expect(fw.calls).toEqual([])
+        expect(findAssistant(id)).toBeUndefined()
+    })
+})
+
+describe('the grants step drops the subject\'s undo journal entries (D1-3c)', () => {
+    /** A v2 index laid out by hand, so the row does not depend on the writer under test. */
+    function seed(id: string): { keep: string[], gone: string[], blobOf: Record<string, string> } {
+        const entry = (name: string, owner: { kind: string, sub: { kind: string, id: string } } | null) => {
+            const entryId = `${(1_700_000_000_000 + counter++).toString(36)}-${name.padStart(16, '0')}`
+            return {
+                id: entryId, at: 1_700_000_000_000, state: 'done', run: 'r1', conv: 'c1', ws: owner === null ? 'ws1' : null, ...(owner === null ? {} : { owner }),
+                rootKey: 'rk', op: 'replace', rel: `${name}.md`, preKey: `consent/folder-undo/p-${entryId}`, preHash: 'a'.repeat(64), postHash: 'b'.repeat(64),
+                mode: null, tmp: null, size: 3,
+            }
+        }
+        const mine = entry('mine', { kind: 'grant', sub: { kind: 'assistant', id } })
+        const other = entry('other', { kind: 'grant', sub: { kind: 'assistant', id: `${id}-2` } })
+        const utility = entry('utility', { kind: 'grant', sub: { kind: 'utility-task', id } })
+        const workspace = entry('workspace', null)
+        const all = [mine, other, utility, workspace]
+        h.store.files.set('consent/folder-undo/index.json', new TextEncoder().encode(JSON.stringify({ v: 2, entries: all })))
+        for (const item of all) {
+            h.store.files.set(item.preKey, new TextEncoder().encode('old'))
+        }
+        return { keep: [other.id, utility.id, workspace.id], gone: [mine.id], blobOf: Object.fromEntries(all.map((item) => [item.id, item.preKey])) }
+    }
+    const indexIds = () => (JSON.parse(new TextDecoder().decode(h.store.files.get('consent/folder-undo/index.json'))) as { entries: { id: string }[] }).entries.map((item) => item.id)
+    let counter = 0
+
+    test('T23 the delete drops the assistant\'s grant-owned entries and copies and keeps other subjects\', the utility task\'s and the workspace\'s', async () => {
+        registerFolderGrantsDeleteStep()
+        const id = make()
+        const seeded = seed(id)
+
+        expect(await deleteAssistant(id, yes)).toEqual({ ok: true })
+
+        expect(indexIds().sort()).toEqual([...seeded.keep].sort())
+        for (const gone of seeded.gone) {
+            expect(h.store.files.has(seeded.blobOf[gone])).toBe(false)
+        }
+        for (const kept of seeded.keep) {
+            expect(h.store.files.has(seeded.blobOf[kept])).toBe(true)
+        }
+    })
+
+    test('T23 the journal drop also runs where no grant command is sent (android), so no entry outlives its assistant', async () => {
+        registerFolderGrantsDeleteStep()
+        install('android')
+        const id = make()
+        const seeded = seed(id)
+
+        expect(await deleteAssistant(id, yes)).toEqual({ ok: true })
+
+        expect(fw.calls).toEqual([])
+        expect(indexIds().sort()).toEqual([...seeded.keep].sort())
+    })
+
+    test.each([
+        ['unreadable', 'not json'],
+        ['newer', '{"v":9,"entries":[]}'],
+    ])('T23 an %s index is left byte-equal and the delete still completes', async (_name, bytes) => {
+        registerFolderGrantsDeleteStep()
+        const id = make()
+        h.store.files.set('consent/folder-undo/index.json', new TextEncoder().encode(bytes))
+
+        expect(await deleteAssistant(id, yes)).toEqual({ ok: true })
+
+        expect(new TextDecoder().decode(h.store.files.get('consent/folder-undo/index.json'))).toBe(bytes)
         expect(findAssistant(id)).toBeUndefined()
     })
 })

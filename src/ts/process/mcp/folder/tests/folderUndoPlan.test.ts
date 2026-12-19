@@ -7,18 +7,20 @@ import { describe, expect, test } from 'vitest'
 import {
     classifyFolderUndo, compareUtf8, decodeIndex, effectsOf, encodeIndex, FOLDER_UNDO_BLOB_MAX, FOLDER_UNDO_CAPS, idTime, liveEffects,
     newEntryId, planFolderUndo, replyScope, selectCaps, selectSweep, selectTrim, stepScope,
-    type FolderUndoEntry, type Observed, type PlanStep,
+    ownsEntry, type FolderUndoEntry, type FolderUndoOwner, type Observed, type PlanStep,
 } from '../folderUndoPlan'
 
 const DAY = 24 * 60 * 60 * 1000
 let serial = 0
 
-function entry(over: Partial<FolderUndoEntry> & Pick<FolderUndoEntry, 'id' | 'op' | 'rel'>): FolderUndoEntry {
+/** A workspace entry of workspace `w`, or a grant entry (`ws` null) when `owner` is given. */
+function entry(over: Partial<Omit<FolderUndoEntry, 'ws' | 'owner'>> & { ws?: string, owner?: FolderUndoOwner } & Pick<FolderUndoEntry, 'id' | 'op' | 'rel'>): FolderUndoEntry {
     serial++
+    const { ws, owner, ...rest } = over
     return {
-        at: 1000 + serial, state: 'done', run: 'r1', conv: 'c1', ws: 'w', rootKey: 'k', preKey: null,
+        at: 1000 + serial, state: 'done', run: 'r1', conv: 'c1', ...(owner === undefined ? { ws: ws ?? 'w' } : { ws: null, owner }), rootKey: 'k', preKey: null,
         preHash: over.op === 'create' ? 'absent' : 'H0', postHash: over.op === 'delete' ? 'absent' : 'H1', mode: null, tmp: null, size: 0,
-        ...over,
+        ...rest,
     }
 }
 
@@ -32,7 +34,7 @@ describe('the index codec (MC-350)', () => {
     const good = entry({ id: 'a-1', op: 'replace', rel: 'a.md', preKey: 'consent/folder-undo/p-a-1', undoOf: ['x'] })
 
     test('a v1 index round trips', () => {
-        const decoded = decodeIndex(encodeIndex({ v: 1, entries: [good] }))
+        const decoded = decodeIndex(encodeIndex([good]))
         expect(decoded).toEqual({ kind: 'ok', index: { v: 1, entries: [good] } })
     })
 
@@ -56,7 +58,69 @@ describe('the index codec (MC-350)', () => {
     })
 
     test('a newer version is `newer`, whatever it holds', () => {
-        expect(decodeIndex(indexBytes({ v: 2, entries: [{ strange: true }] }))).toEqual({ kind: 'newer' })
+        expect(decodeIndex(indexBytes({ v: 3, entries: [{ strange: true }] }))).toEqual({ kind: 'newer' })
+    })
+})
+
+describe('the index codec v2 (MC-13510, MC-350)', () => {
+    const sub = { kind: 'assistant' as const, id: 'a1' }
+    const workspace = entry({ id: 'w-1', op: 'replace', rel: 'a.md' })
+    const grant = entry({ id: 'g-1', op: 'replace', rel: 'a.md', owner: { kind: 'grant', sub } })
+    // Hand-encoded, as a v2 writer lays the keys out; never produced by this build's encoder.
+    const grantJson = {
+        id: 'g-1', at: 1, state: 'done', run: 'r1', conv: 'c1', ws: null, owner: { kind: 'grant', sub }, rootKey: 'k', op: 'replace',
+        rel: 'a.md', preKey: null, preHash: 'H0', postHash: 'H1', mode: null, tmp: null, size: 0,
+    }
+
+    test('a v2 grant entry decodes with its owner and a null ws', () => {
+        const decoded = decodeIndex(indexBytes({ v: 2, entries: [grantJson] }))
+        expect(decoded).toEqual({ kind: 'ok', index: { v: 2, entries: [{ ...grantJson }] } })
+    })
+
+    test('a v2 file without a grant entry decodes ok, with its workspace entries', () => {
+        expect(decodeIndex(indexBytes({ v: 2, entries: [workspace] }))).toEqual({ kind: 'ok', index: { v: 2, entries: [workspace] } })
+    })
+
+    test.each([
+        ['an owner on a v1 entry', indexBytes({ v: 1, entries: [grantJson] })],
+        ['a null ws on a v1 entry', indexBytes({ v: 1, entries: [{ ...grantJson, owner: undefined }] })],
+        ['an owner beside a string ws', indexBytes({ v: 2, entries: [{ ...grantJson, ws: 'w' }] })],
+        ['a null ws without an owner', indexBytes({ v: 2, entries: [{ ...grantJson, owner: undefined }] })],
+        ['an owner of another kind', indexBytes({ v: 2, entries: [{ ...grantJson, owner: { kind: 'workspace', sub } }] })],
+        ['an owner subject of an unknown kind', indexBytes({ v: 2, entries: [{ ...grantJson, owner: { kind: 'grant', sub: { kind: 'user', id: 'a1' } } }] })],
+        ['an owner subject with an empty id', indexBytes({ v: 2, entries: [{ ...grantJson, owner: { kind: 'grant', sub: { kind: 'assistant', id: '' } } }] })],
+        ['an extra owner key', indexBytes({ v: 2, entries: [{ ...grantJson, owner: { kind: 'grant', sub, extra: 1 } }] })],
+        ['an extra subject key', indexBytes({ v: 2, entries: [{ ...grantJson, owner: { kind: 'grant', sub: { ...sub, extra: 1 } } }] })],
+        ['an unknown entry key', indexBytes({ v: 2, entries: [{ ...grantJson, extra: 1 }] })],
+        ['an extra top key', indexBytes({ v: 2, entries: [], more: 1 })],
+    ])('%s is unreadable as a whole', (_name, bytes) => {
+        expect(decodeIndex(bytes)).toEqual({ kind: 'unreadable' })
+    })
+
+    test('the version is chosen from the entries: v2 with any grant entry, whatever its place, else v1', () => {
+        const versionOf = (entries: FolderUndoEntry[]) => (JSON.parse(new TextDecoder().decode(encodeIndex(entries))) as { v: number }).v
+        expect(versionOf([])).toBe(1)
+        expect(versionOf([workspace])).toBe(1)
+        expect(versionOf([grant])).toBe(2)
+        expect(versionOf([grant, workspace])).toBe(2)
+        expect(versionOf([workspace, grant])).toBe(2)
+    })
+
+    test('a v2 index round trips with its owner', () => {
+        const decoded = decodeIndex(encodeIndex([workspace, grant]))
+        expect(decoded).toEqual({ kind: 'ok', index: { v: 2, entries: [workspace, grant] } })
+        const again = decoded.kind === 'ok' ? decodeIndex(encodeIndex(decoded.index.entries)) : null
+        expect(again).toEqual(decoded)
+    })
+
+    test('ownsEntry: a workspace id never owns a grant entry; a grant owner matches its subject only', () => {
+        expect(ownsEntry(workspace, 'w')).toBe(true)
+        expect(ownsEntry(workspace, 'x')).toBe(false)
+        expect(ownsEntry(grant, 'w')).toBe(false)
+        expect(ownsEntry(grant, { kind: 'grant', sub })).toBe(true)
+        expect(ownsEntry(grant, { kind: 'grant', sub: { kind: 'utility-task', id: 'a1' } })).toBe(false)
+        expect(ownsEntry(grant, { kind: 'grant', sub: { kind: 'assistant', id: 'a2' } })).toBe(false)
+        expect(ownsEntry(workspace, { kind: 'grant', sub })).toBe(false)
     })
 })
 
@@ -136,6 +200,26 @@ describe('scopes', () => {
         const scope = stepScope(entries, 's1')
         expect(scope.steps.map((s) => s.id)).toEqual(['s1'])
         expect(scope.extras).toEqual([{ path: 'a.md', id: 's2' }])
+    })
+
+    test('a reply scope with a grant owner holds that subject\'s entries at the folder; a workspace id never selects grant entries', () => {
+        const mine = { kind: 'grant' as const, sub: { kind: 'assistant' as const, id: 'a1' } }
+        const entries = [
+            entry({ id: 'g1', op: 'create', rel: 'a.md', owner: mine }),
+            entry({ id: 'g2', op: 'create', rel: 'b.md', owner: { kind: 'grant', sub: { kind: 'assistant', id: 'a2' } } }),
+            entry({ id: 'g3', op: 'create', rel: 'c.md', owner: mine, rootKey: 'other' }),
+            entry({ id: 'w1', op: 'create', rel: 'd.md' }),
+        ]
+        expect(replyScope(entries, mine, 'k', 'r1').steps.map((s) => s.id)).toEqual(['g1'])
+        expect(replyScope(entries, 'w', 'k', 'r1').steps.map((s) => s.id)).toEqual(['w1'])
+    })
+
+    test('a step scope never lists a newer step of another folder on the same path as an extra', () => {
+        const entries = [
+            entry({ id: 's1', op: 'replace', rel: 'a.md', preHash: 'H0', postHash: 'H1', rootKey: 'k1' }),
+            entry({ id: 's2', op: 'replace', rel: 'a.md', preHash: 'H0', postHash: 'H5', rootKey: 'k2' }),
+        ]
+        expect(stepScope(entries, 's1').extras).toEqual([])
     })
 
     test('a step with no live effect has an empty scope', () => {

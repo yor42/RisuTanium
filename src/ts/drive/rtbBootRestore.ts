@@ -21,6 +21,7 @@ import { clearPluginGrants, rereadUnits } from './rtbRestoreInstall'
 import { clearToolGrantsForRestore, type ToolGrantsClear } from '../process/mcp/toolGrants'
 import { clearWorkspaceStdioApprovalsForRestore, type WorkspaceStdioClear } from '../process/mcp/stdioApproval'
 import { clearFolderConsentForRestore } from '../process/mcp/folder/folderConsent'
+import { clearGrantHistoryForRestore } from '../process/mcp/folder/folderGrantHistory'
 import { clearScriptApprovalsForRestore } from '../process/mcp/scriptApprovals'
 import { auditRestore } from '../process/mcp/toolAudit'
 import { disarmSchedulesForRestore } from '../process/utility/schedules/scheduleRestoreClear'
@@ -85,7 +86,9 @@ export interface RtbBootDeps {
     clearStdioApprovals(): Promise<WorkspaceStdioClear>
     /** Clears the folder links of every workspace and seals them, right after the stdio clear; never rejects. Native calls only on the desktop. */
     clearFolderConsent(): Promise<ToolGrantsClear>
-    /** Clears the script approvals and seals them, right after the folder clear; never rejects. */
+    /** Clears the undo and log history of assistant folder grants, right after the folder clear; no seal; never rejects. */
+    clearGrantHistory(): Promise<ToolGrantsClear>
+    /** Clears the script approvals and seals them, right after the grant history clear; never rejects. */
     clearScriptApprovals(): Promise<ToolGrantsClear>
     /** Appends the restore's entry to the tool approval log, awaited; a failure is logged and never changes the end. */
     auditRestore(kind: 'restore' | 'restore-stopped'): Promise<boolean>
@@ -157,6 +160,7 @@ function realBootDeps(box: CardBox): RtbBootDeps {
         clearToolGrants: clearToolGrantsForRestore,
         clearStdioApprovals: clearWorkspaceStdioApprovalsForRestore,
         clearFolderConsent: clearFolderConsentForRestore,
+        clearGrantHistory: clearGrantHistoryForRestore,
         clearScriptApprovals: clearScriptApprovalsForRestore,
         auditRestore,
         clearGrants: (plan) => clearPluginGrants(plan, defaultSideBackends),
@@ -237,6 +241,8 @@ export async function runRtbBootRestore(picked: PickedRtb, target: BootImportTar
     let stdioKept: string | null = null
     // The seal of the folder links clear.
     let folderSeal: (() => void) | null = null
+    // The no-op seal of the grant history clear, kept so every clear releases the same way.
+    let historySeal: (() => void) | null = null
     // The seal of the script approvals clear.
     let scriptSeal: (() => void) | null = null
     // The approval log's entry of this restore: set once the restore is known to have landed (or may have), and the label a
@@ -371,6 +377,13 @@ export async function runRtbBootRestore(picked: PickedRtb, target: BootImportTar
                     return false
                 }
                 folderSeal = folder.release
+                const history = await deps.clearGrantHistory()
+                if (history.ok === false) {
+                    console.error(history.detail)
+                    grantsText = language.restoreGrantHistoryClearFailed(history.detail)
+                    return false
+                }
+                historySeal = history.release
                 const scripts = await deps.clearScriptApprovals()
                 if (scripts.ok === false) {
                     console.error(scripts.detail)
@@ -492,6 +505,11 @@ export async function runRtbBootRestore(picked: PickedRtb, target: BootImportTar
             }
             try {
                 folderSeal?.()
+            } catch (error) {
+                console.error(error)
+            }
+            try {
+                historySeal?.()
             } catch (error) {
                 console.error(error)
             }

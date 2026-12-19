@@ -275,6 +275,21 @@ export function folderGrantSubjectHolds(subject: GrantSubject): boolean {
     return refusalOf(subject) === null
 }
 
+let runProbe: ((subject: GrantSubject) => boolean) | null = null
+
+/**
+ * Registers the page's answer to "does this subject have a run in progress?" (MC-13512); null removes it. The probe covers the
+ * subject's tool runs, never the undo runs the undo UI opens itself.
+ */
+export function setFolderGrantRunProbe(probe: ((subject: GrantSubject) => boolean) | null): void {
+    runProbe = probe
+}
+
+/** Whether `subject` has a run in progress. True while no probe is registered: a page that cannot tell treats the subject as running, so a grant's undo waits. */
+export function folderGrantSubjectRunning(subject: GrantSubject): boolean {
+    return runProbe === null ? true : runProbe(subject)
+}
+
 /** The one path of a call that mints or widens authority: platform, seal and assistant, then the page reset, then the seal and assistant again. */
 async function gatedCall<T>(subject: GrantSubject, send: () => Promise<FolderResult<T>>): Promise<FolderResult<T>> {
     if (!grantsAvailable()) {
@@ -495,8 +510,9 @@ const GRANTS_STEP_KEY = 'grants'
 /**
  * Adds the grants step to the assistant delete (order 100), unless the registry already holds it. `invalidate` is synchronous
  * and sends nothing: the barrier for new work is `assistantAcceptsWork`, which `deleteAssistant` makes false first and
- * `openFolderRun` checks. `remove` revokes the assistant's native grants and never throws or rejects: a refused or unsaved
- * revoke is logged and the delete goes on, since the native memory is already revoked.
+ * `openFolderRun` checks. `remove` revokes the assistant's native grants, then drops the assistant's grant-owned undo entries
+ * (and their copies), and never throws or rejects: a refused or unsaved revoke is logged and the delete goes on, since the
+ * native memory is already revoked. The revoke runs first, so no live grant can append an entry after the drop.
  */
 export function registerFolderGrantsDeleteStep(): void {
     if (assistantDeleteStepsInOrder().some((step) => step.key === GRANTS_STEP_KEY)) {
@@ -509,17 +525,22 @@ export function registerFolderGrantsDeleteStep(): void {
         invalidate: () => undefined,
         remove: async (id) => {
             try {
-                if (!grantsAvailable()) {
-                    return
-                }
-                const result = await revokeFolderGrantsOfSubject({ kind: 'assistant', id })
-                if (result.ok === false) {
-                    console.warn(`Folder: folder_grants_revoke_subject was refused (${result.code})`)
-                } else if (!result.kept) {
-                    console.warn('Folder: folder_grants_revoke_subject was not saved')
+                if (grantsAvailable()) {
+                    const result = await revokeFolderGrantsOfSubject({ kind: 'assistant', id })
+                    if (result.ok === false) {
+                        console.warn(`Folder: folder_grants_revoke_subject was refused (${result.code})`)
+                    } else if (!result.kept) {
+                        console.warn('Folder: folder_grants_revoke_subject was not saved')
+                    }
                 }
             } catch {
                 console.warn('Folder: folder_grants_revoke_subject failed')
+            }
+            try {
+                const { removeGrantFolderUndo } = await import('./folderUndo')
+                await removeGrantFolderUndo({ kind: 'assistant', id })
+            } catch {
+                console.warn('Folder: the undo entries of a deleted assistant could not be removed')
             }
         },
     })
@@ -530,4 +551,5 @@ export function resetFolderGrantsForTests(): void {
     grantsSealed = false
     resetDone = false
     resetInFlight = null
+    runProbe = null
 }

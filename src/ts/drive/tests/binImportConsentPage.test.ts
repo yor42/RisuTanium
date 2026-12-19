@@ -158,6 +158,12 @@ vi.mock('src/ts/process/mcp/folder/folderConsent', async (importOriginal) => {
         shell.events.push('folder:start'); const r = await real.clearFolderConsentForRestore(...args); shell.events.push('folder:end'); return r
     } }
 })
+vi.mock('src/ts/process/mcp/folder/folderGrantHistory', async (importOriginal) => {
+    const real = await importOriginal<typeof import('src/ts/process/mcp/folder/folderGrantHistory')>()
+    return { ...real, clearGrantHistoryForRestore: async (...args: Parameters<typeof real.clearGrantHistoryForRestore>) => {
+        shell.events.push('history:start'); const r = await (real.clearGrantHistoryForRestore as (...a: typeof args) => Promise<unknown>)(...args); shell.events.push('history:end'); return r
+    } }
+})
 vi.mock('src/ts/process/mcp/scriptApprovals', async (importOriginal) => {
     const real = await importOriginal<typeof import('src/ts/process/mcp/scriptApprovals')>()
     return { ...real, clearScriptApprovalsForRestore: async (...args: Parameters<typeof real.clearScriptApprovalsForRestore>) => {
@@ -176,6 +182,9 @@ import * as stdio from 'src/ts/process/mcp/stdioApproval'
 import * as folder from 'src/ts/process/mcp/folder/folderConsent'
 import * as folderGrants from 'src/ts/process/mcp/folder/folderGrants'
 import * as scripts from 'src/ts/process/mcp/scriptApprovals'
+import { resetFolderUndoForTests } from 'src/ts/process/mcp/folder/folderUndo'
+import { encodeIndex, FOLDER_UNDO_INDEX_KEY, type FolderUndoEntry } from 'src/ts/process/mcp/folder/folderUndoPlan'
+import { resetToolAuditForTests } from 'src/ts/process/mcp/toolAudit'
 import { resetScheduleStateForTests, scheduleStateSealed, SCHEDULE_STATE_KEY } from 'src/ts/process/utility/schedules/scheduleState'
 
 const GOLDEN = path.join(process.cwd(), 'src/ts/drive/tests/binGoldens/upstream-full.bin')
@@ -190,8 +199,13 @@ const UNREADABLE_STDIO = '{"v":2,"approvals":{"m1":{"h1":{"at":1}},"ws:A":{"s1":
 const SEEDED_SCRIPTS = JSON.stringify({ v: 1, approvals: { ws1: { abcd1234: { hash: 'a'.repeat(64), at: 1 } } } })
 const EMPTY_SCRIPTS = '{"v":1,"approvals":{}}'
 const N = language.binImportConsent
-const ALL_NAMES = [N.toolApprovals, N.programApprovals, N.folderLinks, N.scriptApprovals].map((name) => `- ${name}`).join('\n')
-const FULL_EVENTS = ['tool:start', 'tool:end', 'stdio:start', 'stdio:end', 'folder:start', 'folder:end', 'scripts:start', 'scripts:end']
+const ALL_NAMES = [N.toolApprovals, N.programApprovals, N.folderLinks, N.grantHistory, N.scriptApprovals].map((name) => `- ${name}`).join('\n')
+const FULL_EVENTS = ['tool:start', 'tool:end', 'stdio:start', 'stdio:end', 'folder:start', 'folder:end', 'history:start', 'history:end', 'scripts:start', 'scripts:end']
+/** One grant-owned journal entry: the history store's removable content. */
+const GRANT_ENTRY: FolderUndoEntry = {
+    id: 'g1', at: 1_700_000_000_000, state: 'done', run: 'r1', conv: 'c1', ws: null, owner: { kind: 'grant', sub: { kind: 'assistant', id: 'x' } },
+    rootKey: 'rk', op: 'replace', rel: 'a.txt', preKey: null, preHash: 'b'.repeat(64), postHash: 'c'.repeat(64), mode: null, tmp: null, size: 0,
+}
 const encode = (text: string) => new TextEncoder().encode(text)
 const text = (key: string) => new TextDecoder().decode(store.files.get(key) ?? new Uint8Array())
 
@@ -209,6 +223,8 @@ beforeEach(() => {
     folder.resetFolderConsentForTests()
     folderGrants.resetFolderGrantsForTests()
     scripts.resetScriptApprovalsForTests()
+    resetFolderUndoForTests()
+    resetToolAuditForTests()
     resetScheduleStateForTests()
     h.os = null
     h.clean = true
@@ -249,12 +265,13 @@ function importPicked() {
     return LoadPickedLocalBackup(golden())
 }
 
-/** One approval in each of the four stores, through each store's own writer or its own encoding. */
+/** One approval in each of the five stores, through each store's own writer or its own encoding. */
 async function seedAll(): Promise<void> {
     expect(await tool.addToolGrant('ws1', 'internal:workspace', 'write_file')).toBe(true)
     store.files.set(STDIO_KEY, encode(SEEDED_STDIO))
     expect(await folder.bindFolder('ws1', 'C:\\work\\x')).toEqual({ ok: true, persisted: true })
     store.files.set(SCRIPTS_KEY, encode(SEEDED_SCRIPTS))
+    store.files.set(FOLDER_UNDO_INDEX_KEY, encodeIndex([GRANT_ENTRY]))
 }
 
 const failKey = (key: string) => { store.failWrite = (written) => (written === key ? new Error('disk full') : null) }
@@ -344,8 +361,37 @@ describe('the page .bin import clears device consent before its commit', () => {
         expect(text(SCRIPTS_KEY)).toBe(EMPTY_SCRIPTS)
         expect(text(FOLDER_KEY)).toBe('{"v":1,"bindings":{}}')
         expect(JSON.parse(text(TOOL_KEY))).toEqual({ v: 2, grants: {} })
+        expect(JSON.parse(text(FOLDER_UNDO_INDEX_KEY))).toEqual({ v: 1, entries: [] })
         expect(await seals()).toEqual(SEALED)
         expect(normals()).toEqual([])
+    })
+
+    test('T4i a failed grant history gets its own notice, is never listed in the approvals notice, and the later store is still cleared', async () => {
+        await seedAll()
+        const journal = text(FOLDER_UNDO_INDEX_KEY)
+        failKey(FOLDER_UNDO_INDEX_KEY)
+
+        const end = await importPicked()
+
+        expect(end.outcome).toBe('committed')
+        expect(shell.events).toEqual([...FULL_EVENTS, 'commit'])
+        expect(text(SCRIPTS_KEY)).toBe(EMPTY_SCRIPTS)
+        expect(text(FOLDER_UNDO_INDEX_KEY)).toBe(journal)
+        expect(normals()).toEqual([N.historyNotCleared])
+        expect(h.timeline.indexOf(`alert:normal:${N.historyNotCleared}`)).toBeGreaterThan(h.timeline.indexOf('commit'))
+        expect(h.timeline.indexOf(`alert:normal:${N.historyNotCleared}`)).toBeLessThan(h.timeline.indexOf('reload'))
+    })
+
+    test('T4j a journal written by a newer build is kept as it is and named in the history notice', async () => {
+        await seedAll()
+        const newer = '{"v":3,"entries":[]}'
+        store.files.set(FOLDER_UNDO_INDEX_KEY, encode(newer))
+
+        const end = await importPicked()
+
+        expect(end.outcome).toBe('committed')
+        expect(text(FOLDER_UNDO_INDEX_KEY)).toBe(newer)
+        expect(normals()).toEqual([N.historyNotCleared])
     })
 
     test('T4a bin_import_continues_when_a_clear_fails_and_names_it', async () => {
@@ -433,6 +479,17 @@ describe('a refusal after the clears', () => {
         expect(normals()).toEqual([N.clearedNotImported(ALL_NAMES)])
     })
 
+    test('T4c2 page_refused_never_lists_a_failed_grant_history', async () => {
+        await seedAll()
+        failKey(FOLDER_UNDO_INDEX_KEY)
+        shell.decide = async () => ({ kind: 'refused', cause: 'declined' })
+
+        const end = await importPicked()
+
+        expect(end.outcome).toBe('nothing-replaced')
+        expect(normals()).toEqual([N.clearedNotImported([N.toolApprovals, N.programApprovals, N.folderLinks, N.scriptApprovals].map((name) => `- ${name}`).join('\n'))])
+    })
+
     test('T4c page_refused_releases_failed_store_seal', async () => {
         await seedAll()
         failKey(SCRIPTS_KEY)
@@ -444,7 +501,7 @@ describe('a refusal after the clears', () => {
         // The failed store's old approvals stay; its seal is released with the others, and it is never listed.
         expect(text(SCRIPTS_KEY)).toBe(SEEDED_SCRIPTS)
         expect(await seals()).toEqual(OPEN)
-        expect(normals()).toEqual([N.clearedNotImported([N.toolApprovals, N.programApprovals, N.folderLinks].map((name) => `- ${name}`).join('\n'))])
+        expect(normals()).toEqual([N.clearedNotImported([N.toolApprovals, N.programApprovals, N.folderLinks, N.grantHistory].map((name) => `- ${name}`).join('\n'))])
     })
 
     test('T19 incomplete_decline_after_clear_leaves_stores_cleared', async () => {
@@ -459,6 +516,7 @@ describe('a refusal after the clears', () => {
         expect(text(SCRIPTS_KEY)).toBe(EMPTY_SCRIPTS)
         expect(text(FOLDER_KEY)).toBe('{"v":1,"bindings":{}}')
         expect(JSON.parse(text(TOOL_KEY))).toEqual({ v: 2, grants: {} })
+        expect(JSON.parse(text(FOLDER_UNDO_INDEX_KEY))).toEqual({ v: 1, entries: [] })
         expect(normals()).toEqual([N.clearedNotImported(ALL_NAMES)])
     })
 
@@ -509,13 +567,13 @@ describe('a question the person declines', () => {
         await seedAll()
         h.clean = false
         h.confirm = false
-        const before = [TOOL_KEY, STDIO_KEY, FOLDER_KEY, SCRIPTS_KEY].map((key) => text(key))
+        const before = [TOOL_KEY, STDIO_KEY, FOLDER_KEY, FOLDER_UNDO_INDEX_KEY, SCRIPTS_KEY].map((key) => text(key))
 
         const end = await importPicked()
 
         expect(end.outcome).toBe('canceled')
         expect(shell.events).toEqual([])
-        expect([TOOL_KEY, STDIO_KEY, FOLDER_KEY, SCRIPTS_KEY].map((key) => text(key))).toEqual(before)
+        expect([TOOL_KEY, STDIO_KEY, FOLDER_KEY, FOLDER_UNDO_INDEX_KEY, SCRIPTS_KEY].map((key) => text(key))).toEqual(before)
         expect(await seals()).toEqual(OPEN)
         expect(normals()).toEqual([])
     })
@@ -590,7 +648,7 @@ describe('the page .bin import disarms the reminders and scheduled runs before e
         await seedAll()
         seedArmed()
         failState()
-        const consentBefore = [TOOL_KEY, STDIO_KEY, FOLDER_KEY, SCRIPTS_KEY].map((key) => text(key))
+        const consentBefore = [TOOL_KEY, STDIO_KEY, FOLDER_KEY, FOLDER_UNDO_INDEX_KEY, SCRIPTS_KEY].map((key) => text(key))
         store.writes.length = 0
 
         const end = await importPicked()
@@ -600,7 +658,7 @@ describe('the page .bin import disarms the reminders and scheduled runs before e
         expect(h.seen.filter((entry) => entry.type === 'error').map((entry) => entry.msg)).toEqual([language.restoreSchedulesClearFailed('disk full')])
         expect(shell.events).toEqual([])
         expect(consentWrites()).toEqual([])
-        expect([TOOL_KEY, STDIO_KEY, FOLDER_KEY, SCRIPTS_KEY].map((key) => text(key))).toEqual(consentBefore)
+        expect([TOOL_KEY, STDIO_KEY, FOLDER_KEY, FOLDER_UNDO_INDEX_KEY, SCRIPTS_KEY].map((key) => text(key))).toEqual(consentBefore)
         expect(text(SCHEDULE_STATE_KEY)).toBe(ARMED)
         expect(scheduleStateSealed()).toBe(false)
         expect(normals()).toEqual([])

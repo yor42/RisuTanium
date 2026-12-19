@@ -223,9 +223,6 @@ export function folderGrantUndoMode(duration: FolderGrantDuration, journalMode: 
     return duration === 'once' ? 'off' : journalMode
 }
 
-/** The journal mode of every grant change for now: the journal index cannot hold grant-owned entries until its next version, so none is journaled. */
-export const FOLDER_GRANT_JOURNAL_MODE: FolderUndoMode = 'off'
-
 /**
  * The most refusals for a changed file one path gets in one reply (G12, #1916). Both the preview that saw the file change
  * while it was read and the write that found it changed after the approval count; the next call for that path is then

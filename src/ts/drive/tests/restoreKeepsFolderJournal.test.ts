@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 /**
- * A `.rtb` restore empties the folder links and leaves the folder undo journal alone (#1269 T6-4 W23): its index and its
- * copies are byte-equal after the restore, on the page path and the start-up path. Same harness as the folder consent clear.
+ * A `.rtb` restore empties the folder links and the grant-owned part of the folder undo journal, and leaves the workspace
+ * part alone (#1269 T6-4 W23, #2293): a workspace-only journal's index and copies are byte-equal after the restore, and a
+ * grant entry and its copy are gone while the workspace entry and its copy stay, on the page path and the start-up path. Same
+ * harness as the folder consent clear.
  */
 import { beforeEach, afterEach, describe, expect, test, vi } from 'vitest'
 import { language } from 'src/lang'
@@ -20,6 +22,7 @@ import type { RtbBootDeps } from 'src/ts/drive/rtbBootRestore'
 import { setPageStorageMode } from 'src/ts/storage/pageStorageMode'
 import type { WireOs } from 'src/ts/storage/tests/tauriWireFake'
 import { installFolderWire, RejectWith, type FolderWire } from 'src/ts/process/mcp/folder/tests/folderWire'
+import { decodeIndex, encodeIndex, type FolderUndoEntry } from 'src/ts/process/mcp/folder/folderUndoPlan'
 
 const h = vi.hoisted(() => ({
     store: null as ByteStore | null,
@@ -123,12 +126,41 @@ async function seedBindings(): Promise<void> {
 
 const JOURNAL_INDEX = 'consent/folder-undo/index.json'
 const JOURNAL_BLOB = 'consent/folder-undo/p-0001'
+const GRANT_BLOB = 'consent/folder-undo/p-0002'
+const BEFORE = 'b'.repeat(64)
+const AFTER = 'c'.repeat(64)
 
-/** A journal as the engine leaves it: an index naming a copy, and the copy. */
-function seedJournal(): Record<string, number[]> {
-    store.files.set(JOURNAL_INDEX, encode({ v: 1, entries: [{ id: 'e1', preKey: JOURNAL_BLOB }] }))
+function workspaceEntry(): FolderUndoEntry {
+    return { id: 'e1', at: 1_700_000_000_000, state: 'done', run: 'r1', conv: 'c1', ws: 'w1', rootKey: 'rk', op: 'replace', rel: 'a.txt', preKey: JOURNAL_BLOB, preHash: BEFORE, postHash: AFTER, mode: null, tmp: null, size: 26 }
+}
+
+function grantEntry(): FolderUndoEntry {
+    return {
+        id: 'g1', at: 1_700_000_000_001, state: 'done', run: 'r2', conv: 'c2', ws: null, owner: { kind: 'grant', sub: { kind: 'assistant', id: 'x' } },
+        rootKey: 'rk', op: 'replace', rel: 'b.txt', preKey: GRANT_BLOB, preHash: BEFORE, postHash: AFTER, mode: null, tmp: null, size: 26,
+    }
+}
+
+/** A journal as the engine writes it: an index naming a copy per entry, and the copies. A grant entry makes the index v2. */
+function seedJournal(withGrant = false): Record<string, number[]> {
+    store.files.set(JOURNAL_INDEX, encodeIndex(withGrant ? [workspaceEntry(), grantEntry()] : [workspaceEntry()]))
     store.files.set(JOURNAL_BLOB, new TextEncoder().encode('the file before the change'))
+    if (withGrant) {
+        store.files.set(GRANT_BLOB, new TextEncoder().encode('the grant file before the change'))
+    }
     return { [JOURNAL_INDEX]: Array.from(store.files.get(JOURNAL_INDEX)!), [JOURNAL_BLOB]: Array.from(store.files.get(JOURNAL_BLOB)!) }
+}
+
+/** The workspace entry and its copy stay; the grant entry and its copy are gone; the index is a v1 file again. */
+function expectGrantPartGone(): void {
+    const decoded = decodeIndex(store.files.get(JOURNAL_INDEX)!)
+    expect(decoded.kind).toBe('ok')
+    if (decoded.kind === 'ok') {
+        expect(decoded.index.v).toBe(1)
+        expect(decoded.index.entries).toEqual([workspaceEntry()])
+    }
+    expect(new TextDecoder().decode(store.files.get(JOURNAL_BLOB))).toBe('the file before the change')
+    expect(store.files.has(GRANT_BLOB)).toBe(false)
 }
 
 function expectJournal(before: Record<string, number[]>): void {
@@ -227,6 +259,18 @@ describe('the page restore (installRtbRestore)', () => {
         expect(stored()).toEqual(EMPTY_V1)
         expectJournal(journal)
     })
+
+    test('(NR) W23 the grant entry and its copy are removed, the workspace entry and its copy and the index stay', async () => {
+        await seedBindings()
+        seedJournal(true)
+        const page = await load()
+        const r = rig(page)
+
+        expect((await page.install.installRtbRestore(r.plan, r.hold, r.deps)).kind).toBe('landed')
+
+        expect(stored()).toEqual(EMPTY_V1)
+        expectGrantPartGone()
+    })
 })
 
 describe('the start-up restore (runRtbBootRestore)', () => {
@@ -296,5 +340,17 @@ describe('the start-up restore (runRtbBootRestore)', () => {
 
         expect(stored()).toEqual(EMPTY_V1)
         expectJournal(journal)
+    })
+
+    test('(NR) W23 the grant entry and its copy are removed, the workspace entry and its copy and the index stay', async () => {
+        await seedBindings()
+        seedJournal(true)
+        const page = await load()
+        const r = bootRig(page)
+
+        expect(await r.run()).toEqual({ kind: 'finished', result: INSTALLED })
+
+        expect(stored()).toEqual(EMPTY_V1)
+        expectGrantPartGone()
     })
 })

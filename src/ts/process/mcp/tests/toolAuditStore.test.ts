@@ -262,6 +262,124 @@ describe('F1 and N1: a file another page made unreadable or newer is never writt
         expect((await a.listAudit()).map((entry) => entry.tool)).toEqual(['mine'])
     })
 })
+
+describe('clearGrantAudit: the folder grant entries go, every other element stays (MC-13513)', () => {
+    const GRANT = { subject: { kind: 'assistant', id: 'x' }, grant: 'a1'.repeat(16), rights: ['read'], duration: 'session' } as const
+    const grantEntry = (tool: string, url: string | null = null) => ({ dec: 'grant', src: 'settings', tool, url, folderGrant: GRANT }) as Parameters<AuditModule['appendAudit']>[0]
+    const rows = (store: ReturnType<typeof versionedStore>) => (JSON.parse(new TextDecoder().decode(store.files.get(KEY)!.bytes)) as { entries: Array<unknown> }).entries
+    const hasSub = (element: unknown) => typeof element === 'object' && element !== null && typeof (element as { sub?: unknown }).sub === 'string'
+
+    test('T24a stored and pending grant entries are removed; ordinary entries and a non-record element are kept', async () => {
+        const store = versionedStore()
+        h.store = store
+        const a = await page()
+        a.appendAudit({ dec: 'once', src: 'dialog', tool: 'keep-1', url: WS })
+        a.appendAudit(grantEntry('stored-grant'))
+        await a.flushAudit()
+        const written = JSON.parse(new TextDecoder().decode(store.files.get(KEY)!.bytes)) as { v: number, entries: unknown[] }
+        written.entries.push('a-string-element')
+        store.files.set(KEY, { bytes: new TextEncoder().encode(JSON.stringify(written)), version: 20 })
+        a.appendAudit(grantEntry('pending-grant'))
+        a.appendAudit({ dec: 'once', src: 'dialog', tool: 'keep-2', url: WS })
+
+        expect(await a.clearGrantAudit()).toEqual({ ok: true, removed: true })
+
+        const left = rows(store)
+        expect(left.some(hasSub)).toBe(false)
+        expect(left).toContain('a-string-element')
+        expect(left.filter((element) => typeof element === 'object').map((element) => (element as { tool: string }).tool)).toEqual(['keep-1'])
+        // The pending grant entry is gone too: a later flush writes only the ordinary one.
+        await a.flushAudit()
+        expect(rows(store).some(hasSub)).toBe(false)
+        expect(tools(store)).toEqual(expect.arrayContaining(['keep-1', 'keep-2']))
+    })
+
+    test('T24b with no grant entry nothing is written and removed is false', async () => {
+        const store = versionedStore()
+        h.store = store
+        const a = await page()
+        a.appendAudit({ dec: 'once', src: 'dialog', tool: 'only', url: WS })
+        await a.flushAudit()
+        store.log.length = 0
+
+        expect(await a.clearGrantAudit()).toEqual({ ok: true, removed: false })
+
+        expect(store.log.filter((line) => line.startsWith('write'))).toEqual([])
+        expect(tools(store)).toEqual(['only'])
+    })
+
+    test('T24c removed follows the file as it is now, not this page: another page wrote grant entries', async () => {
+        const store = versionedStore()
+        h.store = store
+        const a = await page()
+        const b = await page()
+        a.appendAudit({ dec: 'once', src: 'dialog', tool: 'first', url: WS })
+        await a.flushAudit()
+        b.appendAudit(grantEntry('from-b'))
+        await b.flushAudit()
+
+        expect(await a.clearGrantAudit()).toEqual({ ok: true, removed: true })
+
+        expect(rows(store).some(hasSub)).toBe(false)
+    })
+
+    test('T24d a pending grant entry alone is removed from memory with no write', async () => {
+        const store = versionedStore()
+        h.store = store
+        const a = await page()
+        a.appendAudit(grantEntry('only-pending'))
+
+        expect(await a.clearGrantAudit()).toEqual({ ok: true, removed: true })
+
+        await a.flushAudit()
+        expect((await a.listAudit()).some((entry) => entry.sub !== undefined)).toBe(false)
+    })
+
+    test('T24g an entry still resolving its server name when the clear starts is waited for and removed', async () => {
+        const store = versionedStore()
+        h.store = store
+        const a = await page()
+        a.appendAudit(grantEntry('resolving', 'stdio:resolving'))
+
+        expect(await a.clearGrantAudit()).toEqual({ ok: true, removed: true })
+
+        await a.flushAudit()
+        expect((await a.listAudit()).some((entry) => entry.sub !== undefined)).toBe(false)
+    })
+
+    test.each([
+        ['a file of a newer version', '{"v":2,"entries":[]}'],
+        ['unparsable bytes', '\u0000not json'],
+    ])('T24e %s: failed with the bytes kept, and the next flush leaves them', async (_name, text) => {
+        const store = versionedStore()
+        h.store = store
+        const a = await page()
+        a.appendAudit(grantEntry('g'))
+        await a.flushAudit()
+        const bytes = new TextEncoder().encode(text)
+        store.files.set(KEY, { bytes: bytes.slice(), version: 50 })
+        store.log.length = 0
+
+        const result = await a.clearGrantAudit()
+
+        expect(result).toEqual({ ok: false, detail: expect.any(String) })
+        expect([...store.files.get(KEY)!.bytes]).toEqual([...bytes])
+        expect(store.log.filter((line) => line.startsWith('write'))).toEqual([])
+        expect(a.auditWritable()).toBe(false)
+    })
+
+    test('T24f a store that fails the write answers failed and never rejects', async () => {
+        const store = versionedStore()
+        h.store = store
+        const a = await page()
+        a.appendAudit(grantEntry('g'))
+        await a.flushAudit()
+        vi.spyOn(store, 'write').mockRejectedValueOnce(new Error('disk full'))
+
+        expect(await a.clearGrantAudit()).toEqual({ ok: false, detail: 'disk full' })
+    })
+})
+
 describe('the entry of a spawn consent (auditSpawnDecision)', () => {
     const HASH = 'ab'.repeat(32)
 

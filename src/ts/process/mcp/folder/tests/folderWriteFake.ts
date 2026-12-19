@@ -279,6 +279,10 @@ export class FolderWriteFake {
     /** The plain files and directories directly under dir, as the native list shapes them. */
     private listReply(dir: string): FolderAnswer {
         const base = dir === '' ? '' : dir + '/'
+        // A path that is neither a node nor a parent of one is `not-found`, as the native list answers.
+        if (dir !== '' && !this.nodes.has(dir) && ![...this.nodes.keys()].some((path) => path.startsWith(base))) {
+            return new RejectWith('not-found')
+        }
         const entries: { name: string, kind: 'file' | 'dir', size: number }[] = []
         for (const [path, node] of this.nodes) {
             if (!path.startsWith(base) || path.slice(base.length).includes('/') || path === dir) {

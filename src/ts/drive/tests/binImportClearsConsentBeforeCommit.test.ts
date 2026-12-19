@@ -118,7 +118,7 @@ const shell = vi.hoisted((): Store2ShellBox => ({ commits: [], events: [] }))
 
 vi.mock(import('src/ts/drive/storeImport'), (importOriginal) => store2ShellMock(shell)(importOriginal))
 
-// The four consent wrappers: every argument forwarded, `x:start` before and `x:end` after the awaited real result.
+// The five consent wrappers: every argument forwarded, `x:start` before and `x:end` after the awaited real result.
 vi.mock('src/ts/process/mcp/toolGrants', async (importOriginal) => {
     const real = await importOriginal<typeof import('src/ts/process/mcp/toolGrants')>()
     return { ...real, clearToolGrantsForRestore: async (...args: Parameters<typeof real.clearToolGrantsForRestore>) => {
@@ -135,6 +135,12 @@ vi.mock('src/ts/process/mcp/folder/folderConsent', async (importOriginal) => {
     const real = await importOriginal<typeof import('src/ts/process/mcp/folder/folderConsent')>()
     return { ...real, clearFolderConsentForRestore: async (...args: Parameters<typeof real.clearFolderConsentForRestore>) => {
         shell.events.push('folder:start'); const r = await real.clearFolderConsentForRestore(...args); shell.events.push('folder:end'); return r
+    } }
+})
+vi.mock('src/ts/process/mcp/folder/folderGrantHistory', async (importOriginal) => {
+    const real = await importOriginal<typeof import('src/ts/process/mcp/folder/folderGrantHistory')>()
+    return { ...real, clearGrantHistoryForRestore: async (...args: Parameters<typeof real.clearGrantHistoryForRestore>) => {
+        shell.events.push('history:start'); const r = await (real.clearGrantHistoryForRestore as (...a: typeof args) => Promise<unknown>)(...args); shell.events.push('history:end'); return r
     } }
 })
 vi.mock('src/ts/process/mcp/scriptApprovals', async (importOriginal) => {
@@ -169,6 +175,6 @@ test('RR3 bin_import_clears_device_consent_before_commit', async () => {
 
     expect(end.outcome).toBe('committed')
     expect(shell.events).toEqual([
-        'tool:start', 'tool:end', 'stdio:start', 'stdio:end', 'folder:start', 'folder:end', 'scripts:start', 'scripts:end', 'commit',
+        'tool:start', 'tool:end', 'stdio:start', 'stdio:end', 'folder:start', 'folder:end', 'history:start', 'history:end', 'scripts:start', 'scripts:end', 'commit',
     ])
 })

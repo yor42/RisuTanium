@@ -5424,11 +5424,13 @@ export const languageChinese = {
         "toolApprovals": "工作区工具批准",
         "programApprovals": "工作区服务器程序批准",
         "folderLinks": "工作区文件夹关联",
+        "grantHistory": "助手文件夹的撤销和日志历史",
         "scriptApprovals": "脚本批准",
         "notClearedPage": (items: string) =>
             `导入前无法移除这些已保存的批准：\n\n${items}\n\n它们会保持关闭，直到应用重启，而应用现在就会重启。之后它们会再次生效。`,
         "notClearedBoot": (items: string) =>
             `导入前无法移除这些已保存的批准：\n\n${items}\n\n它们会保持关闭，直到您重启应用。之后它们会再次生效。`,
+        "historyNotCleared": "导入前无法移除助手文件夹的撤销和日志历史。",
         "clearedNotImported": (items: string) =>
             `备份未导入，您的数据未被替换。以下项目已被移除，并将保持移除状态：\n\n${items}`,
         "offUntilRestart": "已保存的批准和文件夹关联会保持关闭，直到您重启应用。已移除的项目将保持移除状态。",
@@ -5456,7 +5458,8 @@ export const languageChinese = {
     "rtbRestoreCopiedKept": "备份中的部分图片或聊天媒体可能已被添加或替换。它们会保留在此设备上，再次恢复同一备份时会跳过已存在的内容。",
     "toolGrantsClearFailed": (detail: string) => `备份未恢复。工作区工具已保存的“始终允许”批准无法清除（${detail}），而恢复必须先清除它们，这样恢复后的工作区才会再次询问。您当前的数据未做任何更改。您可以重试。`,
     "restoreFolderClearFailed": (detail: string) => `备份未恢复。工作区的文件夹关联无法清除（${detail}），而恢复必须先清除它们，这样恢复后的工作区才不会关联到此设备上的文件夹。工作区工具和工作区服务器程序已保存的“始终允许”批准已被清除，已关联的文件夹可能需要重新选择。您当前的其他数据未做任何更改。您可以重试。`,
-    "restoreScriptsClearFailed": (detail: string) => `备份未恢复。此设备上的脚本批准无法清除（${detail}），而恢复必须先清除它们，这样恢复后的脚本才会在运行前再次需要批准。工作区工具和工作区服务器程序已保存的“始终允许”批准已被清除，工作区的文件夹关联也已被清除，因此已关联的文件夹可能需要重新选择。您当前的其他数据未做任何更改。您可以重试。`,
+    "restoreGrantHistoryClearFailed": (detail: string) => `备份未恢复。助手文件夹的撤销和日志历史无法清除（${detail}），而恢复必须先清除它，这样此前通过文件夹访问所做的更改在恢复后就无法再被撤销。该历史可能已被部分移除。工作区工具和工作区服务器程序已保存的“始终允许”批准已被清除，工作区的文件夹关联和助手的文件夹访问权限也已被清除，因此可能需要重新选择文件夹。您当前的其他数据未做任何更改。您可以重试；如果该历史由更新版本的 RisuTanium 保存，请先更新应用。`,
+    "restoreScriptsClearFailed": (detail: string) => `备份未恢复。此设备上的脚本批准无法清除（${detail}），而恢复必须先清除它们，这样恢复后的脚本才会在运行前再次需要批准。工作区工具和工作区服务器程序已保存的“始终允许”批准已被清除，工作区的文件夹关联、助手的文件夹访问权限及其撤销和日志历史也已被清除，因此文件夹可能需要重新选择。您当前的其他数据未做任何更改。您可以重试。`,
     "restoreSchedulesClearFailed": (detail: string) => `未恢复任何内容。此设备上的提醒和计划运行无法先行关闭（${detail}）。您当前的数据未做任何更改。您可以重试。`,
     "mcpStdioApprovalsClearFailed": (detail: string) => `备份未恢复。启动工作区服务器程序的已保存批准无法清除（${detail}），而恢复必须先清除它们，这样恢复后的工作区服务器才会在启动程序前再次询问。工作区工具已保存的“始终允许”批准已被清除。您当前的其他数据未做任何更改。您可以重试。`,
     "rtbRestoreLeftOut": (lines: string[]) => `备份已恢复，但以下内容除外：\n\n${lines.join('\n')}`,

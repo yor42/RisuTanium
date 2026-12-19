@@ -17,6 +17,7 @@ import { stageConnectionKeys } from './rtbRestoreFinish'
 import { clearToolGrantsForRestore, type ToolGrantsClear } from '../process/mcp/toolGrants'
 import { clearWorkspaceStdioApprovalsForRestore, type WorkspaceStdioClear } from '../process/mcp/stdioApproval'
 import { clearFolderConsentForRestore } from '../process/mcp/folder/folderConsent'
+import { clearGrantHistoryForRestore } from '../process/mcp/folder/folderGrantHistory'
 import { clearScriptApprovalsForRestore } from '../process/mcp/scriptApprovals'
 import { auditRestore } from '../process/mcp/toolAudit'
 import { disarmSchedulesForRestore } from '../process/utility/schedules/scheduleRestoreClear'
@@ -50,7 +51,9 @@ import type { Store2ImportRefusal } from './storeImport'
  *   and stays on after `landed` or `unconfirmed` until the page reloads.
  * - The saved tool approvals are cleared after the plan and the disarm, and before anything is staged or cleared. A clear that fails stops the
  *   restore with nothing replaced, before the plugin grants and the commit. The workspace stdio approvals, then the folder
- *   links and then the script approvals are cleared right after, with the same stop. Each seal is released on every `stopped` end and stays on after
+ *   links, then the undo and log history of the assistant folder grants and then the script approvals are cleared right after,
+ *   with the same stop. The history clear has no seal; the folder clear before it already stopped every grant from writing.
+ *   Each seal is released on every `stopped` end and stays on after
  *   `landed` or `unconfirmed` until the page reloads.
  * - Every stop after the copy began names what the copy left on this device, unless its message already says so.
  */
@@ -65,6 +68,7 @@ export type RtbInstallCause =
     | 'grants-unwritable'
     | 'stdio-approvals-unwritable'
     | 'folder-consent-unwritable'
+    | 'grant-history-unwritable'
     | 'script-approvals-unwritable'
     | 'schedule-arms-unwritable'
 
@@ -99,7 +103,9 @@ export interface RtbInstallDeps {
     clearStdioApprovals(): Promise<WorkspaceStdioClear>
     /** Clears the folder links of every workspace and seals them, right after the stdio clear; never rejects. Native calls only on the desktop. */
     clearFolderConsent(): Promise<ToolGrantsClear>
-    /** Clears the script approvals and seals them, right after the folder clear; never rejects. */
+    /** Clears the undo and log history of assistant folder grants, right after the folder clear; no seal; never rejects. */
+    clearGrantHistory(): Promise<ToolGrantsClear>
+    /** Clears the script approvals and seals them, right after the grant history clear; never rejects. */
     clearScriptApprovals(): Promise<ToolGrantsClear>
     /** Appends the restore's entry to the tool approval log, awaited; a failure is logged and never changes the end. */
     auditRestore(kind: 'restore' | 'restore-stopped'): Promise<boolean>
@@ -117,6 +123,7 @@ function realInstallDeps(): Omit<RtbInstallDeps, 'copy'> {
         clearToolGrants: clearToolGrantsForRestore,
         clearStdioApprovals: clearWorkspaceStdioApprovalsForRestore,
         clearFolderConsent: clearFolderConsentForRestore,
+        clearGrantHistory: clearGrantHistoryForRestore,
         clearScriptApprovals: clearScriptApprovalsForRestore,
         auditRestore,
         error: alertError,
@@ -230,6 +237,7 @@ export async function installRtbRestore(plan: RtbInstallPlan, hold: RestoreHold,
     let grantsSeal: (() => void) | null = null
     let stdioSeal: (() => void) | null = null
     let folderSeal: (() => void) | null = null
+    let historySeal: (() => void) | null = null
     let scriptSeal: (() => void) | null = null
     let stdioKept: string | null = null
     const decided: Decided = { end: null, message: null }
@@ -370,7 +378,17 @@ export async function installRtbRestore(plan: RtbInstallPlan, hold: RestoreHold,
         }
         folderSeal = folder.release
 
-        // The script approvals go right after the folder links, for the same reason: an approval that survived would match the
+        // The history of the assistant folder grants goes right after the folder links: the folder clear has sealed the grants, so
+        // nothing new is recorded, and a surviving entry would let changes made through the old folder access be undone after the
+        // restore. A failed clear stops the restore here, with nothing replaced.
+        const history = await deps.clearGrantHistory()
+        if (history.ok === false) {
+            console.error(history.detail)
+            return keptStop('nothing-replaced', 'grant-history-unwritable', language.restoreGrantHistoryClearFailed(history.detail))
+        }
+        historySeal = history.release
+
+        // The script approvals go right after the grant history, for the same reason: an approval that survived would match the
         // restored scripts again after the reload. A failed clear stops the restore here, with nothing replaced.
         const scripts = await deps.clearScriptApprovals()
         if (scripts.ok === false) {
@@ -428,6 +446,7 @@ export async function installRtbRestore(plan: RtbInstallPlan, hold: RestoreHold,
                 grantsSeal?.()
                 stdioSeal?.()
                 folderSeal?.()
+                historySeal?.()
                 scriptSeal?.()
                 await hold.release(false)
             } else if (end.kind === 'unconfirmed') {
