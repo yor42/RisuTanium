@@ -107,7 +107,19 @@ describe('misc field names', () => {
         expectNamed(persona, language.utility.editor.persona)
         expect(fields(target)).toHaveLength(3)
         const boxes = [...target.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')]
-        expect(boxes.map((box) => box.getAttribute('aria-label'))).toEqual([language.utility.editor.useGlobalTemperature, language.utility.editor.useGlobalMaxTokens])
+        const samplers = language.utility.manager.samplers
+        const samplerSettings = [
+            samplers.topP, samplers.minP, samplers.topA, samplers.topK, samplers.repetitionPenalty, samplers.frequencyPenalty,
+            samplers.presencePenalty, samplers.reasoningEffort, samplers.verbosity, samplers.thinkingTokens,
+            samplers.thinkingType, samplers.adaptiveThinkingEffort, samplers.deepseekThinking,
+        ]
+        // Each sampler switch names its own setting, so no two switches share a name.
+        const names = boxes.map((box) => box.getAttribute('aria-label'))
+        expect(names).toEqual([
+            language.utility.editor.useGlobalTemperature, language.utility.editor.useGlobalMaxTokens,
+            ...samplerSettings.map((setting) => samplers.useGlobalFor(setting)),
+        ])
+        expect(new Set(names).size).toBe(names.length)
         expect(unnamedControls(target, { fields: true })).toEqual([])
     })
 

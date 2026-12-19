@@ -6234,6 +6234,7 @@ export const languageVietnamese = {
             samplers: {
                 heading: "Lấy mẫu và thinking",
                 useGlobal: "Dùng chung",
+                useGlobalFor: (setting: string) => `Dùng ${setting} chung`,
                 topP: "Top P",
                 minP: "Min P",
                 topA: "Top A",

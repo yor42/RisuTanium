@@ -6389,6 +6389,7 @@ export const languageJapanese = {
             samplers: {
                 heading: "サンプリングと思考",
                 useGlobal: "グローバルを使用",
+                useGlobalFor: (setting: string) => `グローバルの${setting}を使用`,
                 topP: "Top P",
                 minP: "Min P",
                 topA: "Top A",

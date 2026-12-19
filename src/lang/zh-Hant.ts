@@ -6279,6 +6279,7 @@ export const languageChineseTraditional = {
             "samplers": {
                 "heading": "取樣與思考",
                 "useGlobal": "使用全域",
+                "useGlobalFor": (setting: string) => `使用全域${setting}`,
                 "topP": "Top P",
                 "minP": "Min P",
                 "topA": "Top A",

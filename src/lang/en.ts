@@ -6402,6 +6402,7 @@ export const languageEnglish = {
             samplers: {
                 heading: "Sampling and thinking",
                 useGlobal: "Use global",
+                useGlobalFor: (setting: string) => `Use the global ${setting}`,
                 topP: "Top P",
                 minP: "Min P",
                 topA: "Top A",

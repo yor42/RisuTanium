@@ -100,6 +100,7 @@
         <span id="{uid}-{rule.key}-label" class="text-textcolor2">{labelOf(rule)}</span>
         <CheckInput
             name={language.utility.manager.samplers.useGlobal}
+            label={language.utility.manager.samplers.useGlobalFor(labelOf(rule))}
             check={value === undefined}
             onChange={(useGlobal) => setUseGlobal(rule, useGlobal)}
         />
@@ -111,6 +112,7 @@
     <span id="{uid}-thinkingType-label" class="text-textcolor2">{language.utility.manager.samplers.thinkingType}</span>
     <CheckInput
         name={language.utility.manager.samplers.useGlobal}
+        label={language.utility.manager.samplers.useGlobalFor(language.utility.manager.samplers.thinkingType)}
         check={preset.thinkingType === undefined}
         onChange={(useGlobal) => { if (useGlobal) delete preset.thinkingType; else preset.thinkingType = DBState.db.thinkingType ?? 'off' }}
     />
@@ -125,6 +127,7 @@
     <span id="{uid}-adaptive-label" class="text-textcolor2">{language.utility.manager.samplers.adaptiveThinkingEffort}</span>
     <CheckInput
         name={language.utility.manager.samplers.useGlobal}
+        label={language.utility.manager.samplers.useGlobalFor(language.utility.manager.samplers.adaptiveThinkingEffort)}
         check={preset.adaptiveThinkingEffort === undefined}
         onChange={(useGlobal) => { if (useGlobal) delete preset.adaptiveThinkingEffort; else preset.adaptiveThinkingEffort = DBState.db.adaptiveThinkingEffort ?? 'high' }}
     />
@@ -139,6 +142,7 @@
     <span id="{uid}-deepseek-label" class="text-textcolor2">{language.utility.manager.samplers.deepseekThinking}</span>
     <CheckInput
         name={language.utility.manager.samplers.useGlobal}
+        label={language.utility.manager.samplers.useGlobalFor(language.utility.manager.samplers.deepseekThinking)}
         check={preset.deepseekThinking === undefined}
         onChange={(useGlobal) => { if (useGlobal) delete preset.deepseekThinking; else preset.deepseekThinking = DBState.db.deepseekThinkingType === 'enabled' ? 'enabled' : 'disabled' }}
     />

@@ -6264,6 +6264,7 @@ export const languageGerman = {
             "samplers": {
                 "heading": "Sampling und Thinking",
                 "useGlobal": "Global verwenden",
+                "useGlobalFor": (setting: string) => `Globale Einstellung für ${setting} verwenden`,
                 "topP": "Top P",
                 "minP": "Min P",
                 "topA": "Top A",

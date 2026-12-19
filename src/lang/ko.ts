@@ -6235,6 +6235,7 @@ export const languageKorean = {
             samplers: {
                 heading: "샘플링 및 사고",
                 useGlobal: "전역 사용",
+                useGlobalFor: (setting: string) => `전역 ${setting} 사용`,
                 topP: "Top P",
                 minP: "Min P",
                 topA: "Top A",

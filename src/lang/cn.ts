@@ -6235,6 +6235,7 @@ export const languageChinese = {
             "samplers": {
                 "heading": "采样与思考",
                 "useGlobal": "使用全局",
+                "useGlobalFor": (setting: string) => `使用全局${setting}`,
                 "topP": "Top P",
                 "minP": "Min P",
                 "topA": "Top A",
