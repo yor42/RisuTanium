@@ -802,7 +802,7 @@ function applyChecklist(conversationId: string, items: ChecklistItem[]): 'ok' | 
  * Adds one settled attempt's usage to `conversationId`. The open conversation takes it in memory and in its saved copy; after
  * the user moved on, a saved copy still takes it, and a deleted or never-saved one drops it.
  */
-function addUsageTo(conversationId: string, entry: UsageSinkEntry): void {
+export function addUsageTo(conversationId: string, entry: UsageSinkEntry): void {
     if (utilityConversation.conversationId === conversationId) {
         utilityConversation.usage = addUsage(utilityConversation.usage, entry)
         persistUsage(conversationId)
@@ -855,7 +855,7 @@ function carriesSummaryText(turn: LabelledTurn): boolean {
 }
 
 /** A shown turn as a summary request reads it, labelled when it was stopped or failed. */
-function labelledTurn(turn: UtilityTurn): LabelledTurn {
+export function labelledTurn(turn: UtilityTurn): LabelledTurn {
     const labelled: LabelledTurn = { role: turn.role, content: turn.content }
     if (turn.role === 'assistant' && (turn.state === 'stopped' || turn.state === 'failed')) {
         labelled.state = turn.state
@@ -871,7 +871,7 @@ function labelledTurn(turn: UtilityTurn): LabelledTurn {
  * `localOnly` (a send whose preset carries a connection pin) the bundled `tik` tokenizer counts instead, so no remote count
  * reaches another account. A tokenizer that fails counts as 0: compaction is best effort and must not fail the send.
  */
-async function estimatePrompt(messages: readonly OpenAIChat[], localOnly: boolean): Promise<number> {
+export async function estimatePrompt(messages: readonly OpenAIChat[], localOnly: boolean): Promise<number> {
     try {
         // Loaded on first use: the tokenizer pulls in the whole chat pipeline. Every send whose model window is known loads it; a send whose window is unknown never does.
         const tokenizer = await import('../../tokenizer')
@@ -898,7 +898,7 @@ type CompactionOutcome = { status: 'stored', compaction: Compaction } | { status
  * Whether a run of this mode and workspace registers for plugin body interceptor suppression: every Hybrid run, and every
  * run with a workspace. A Utility run without a workspace keeps its interceptors.
  */
-function suppressesInterceptors(mode: UtilityMode, workspaceId: string | null): boolean {
+export function suppressesInterceptors(mode: UtilityMode, workspaceId: string | null): boolean {
     return mode === 'hybrid' || workspaceId !== null
 }
 
@@ -1017,8 +1017,16 @@ function storedTurnAt(index: number, turnBytesLimit: number): Turn {
     return storedAssistantTurn(base, turnBytesLimit)
 }
 
+/** The turns a prompt carries after the compaction point `through` (all of them when null); empty turns carry nothing. `ids` is parallel to `shown`. */
+export function promptTurnsAfter(shown: readonly LabelledTurn[], ids: readonly string[], through: string | null): UtilityPromptTurn[] {
+    return shown
+        .slice(through === null ? 0 : ids.indexOf(through) + 1)
+        .filter((turn) => turn.content !== '')
+        .map((turn) => ({ role: turn.role, content: turn.content }))
+}
+
 /** The shown turn of a stored one. A turn this build cannot show reads as its placeholder text or as failed; it is never altered in the store. */
-function shownTurnOf(turn: Turn): UtilityTurn {
+export function shownTurnOf(turn: Turn): UtilityTurn {
     const content = typeof turn.content === 'string' ? turn.content : language.utility.turnUnreadable
     if (turn.role === 'user') {
         return { role: 'user', content }
@@ -1074,7 +1082,7 @@ function clearOpenConversation(): void {
     endHeldAllowance()
 }
 
-interface PresetCopy {
+export interface PresetCopy {
     id: string
     name: string
     instructions: string
@@ -1092,11 +1100,11 @@ interface PresetCopy {
 }
 
 /** Which persona a resolved copy carries: none (summaries and the view), or the one `mode` reads. */
-type PresetPersona = { kind: 'none' } | { kind: 'mode', mode: UtilityMode }
+export type PresetPersona = { kind: 'none' } | { kind: 'mode', mode: UtilityMode }
 
 type PresetRefusalReason = 'damaged' | 'model-refused' | 'pin-missing' | 'pin-mismatch'
 
-type PresetResolution =
+export type PresetResolution =
     | { ok: true, found: TaskPreset, copy: PresetCopy }
     | { ok: false, reason: 'gone' }
     | { ok: false, reason: PresetRefusalReason, text: string, presetId: string, found: TaskPreset }
@@ -1107,7 +1115,7 @@ type PresetResolution =
  * write-free, so a derived screen state can use it. Every refusal after the lookup carries the found preset. The copy is
  * taken once per send, so a later edit or deletion of the preset does not change that send.
  */
-function resolvePresetCopy(db: Database, presetId: string, persona: PresetPersona): PresetResolution {
+export function resolvePresetCopy(db: Database, presetId: string, persona: PresetPersona): PresetResolution {
     const found = db.taskPresets?.find((candidate) => candidate.id === presetId)
     if (!found) {
         return { ok: false, reason: 'gone' }
@@ -1154,17 +1162,23 @@ function resolvePresetCopy(db: Database, presetId: string, persona: PresetPerson
 
 /**
  * The only way a Utility request reaches `requestChatDataMain`: the copy's model, pin and overrides are written after the
- * caller's fields, so nothing in `rest` can replace them and no caller can send a pinned preset without its pin.
+ * caller's fields, so nothing in `rest` can replace them and no caller can send a pinned preset without its pin. `observe`
+ * receives the exact argument object the request is made with, before the request starts; the request records its usage meter on it.
  */
-function requestWithPreset(preset: PresetCopy, rest: PresetRequestRest, signal: AbortSignal | null): Promise<requestDataResponse> {
-    return requestChatDataMain({
+export function requestWithPreset(preset: PresetCopy, rest: PresetRequestRest, signal: AbortSignal | null, observe?: (arg: PresetRequestArg) => void): Promise<requestDataResponse> {
+    const arg: PresetRequestArg = {
         ...rest,
         staticModel: preset.model,
         connectionPin: preset.connectionPin ?? undefined,
         parameterOverrides: preset.parameterOverrides,
         thinkingOverrides: preset.thinkingOverrides,
-    }, 'model', signal)
+    }
+    observe?.(arg)
+    return requestChatDataMain(arg, 'model', signal)
 }
+
+/** The argument object of one Utility request. */
+export type PresetRequestArg = Parameters<typeof requestChatDataMain>[0]
 
 interface GoSend {
     kind: 'go'
@@ -1422,13 +1436,24 @@ export async function sendUtility(presetId: string, text: string): Promise<SendR
     return await runSend(presetId, text, null)
 }
 
-/** The key of the needs-you notice: one per page, since at most one run is live. */
+/**
+ * The loop of a run that offers no tool: its rounds are spent before the first one, so a tool request ends the reply at once
+ * and sets `capped`. The Utility conversation stays the only module that assigns `maxRounds`.
+ */
+export function newToolFreeLoop(signal: AbortSignal): ToolLoopState {
+    const loop = newToolLoop(signal)
+    loop.maxRounds = 1
+    loop.rounds = 1
+    return loop
+}
+
+/** The key of the needs-you notice: one per page, since a run that can ask the person something is an attended run and at most one of those is live. */
 const NEEDS_YOU_KEY = 'utility:needs-you'
 
 const pageHidden = (): boolean => typeof document !== 'undefined' && document.visibilityState === 'hidden'
 
 /** A run's keep-alive handle wired to the in-flight registry, the page's visibility, the save hold and the reply notifications. */
-function createPageRunKeepAlive(): RunKeepAlive {
+export function createPageRunKeepAlive(): RunKeepAlive {
     return createRunKeepAlive({
         begin: () => beginInFlight('utility'),
         isHidden: pageHidden,
@@ -1460,7 +1485,8 @@ async function whileAsking<T>(keepAlive: RunKeepAlive, ask: () => Promise<T>): P
 type ShownTurn = (typeof utilityConversation.turns)[number]
 
 async function runSend(presetId: string, text: string, again: { userTurnId: string, assistantTurnId: string } | null): Promise<SendResult> {
-    if (utilityConversation.runId !== null || utilityConversation.preparing) {
+    // A run of another owner (a scheduled run) on the open conversation refuses the send here, before it is prepared or asks anything.
+    if (utilityConversation.runId !== null || utilityConversation.preparing || utilityRunLive(utilityConversation.conversationId)) {
         return refused('busy', '')
     }
     const keepAlive = createPageRunKeepAlive()
@@ -1498,6 +1524,10 @@ async function runSendWith(
         || (getSavedConversation(conversationId) !== undefined) !== prepared.savedAtStart
         || (prepared.assistantId !== null && !assistantAcceptsWork(prepared.assistantId))) {
         return refused('stale', '')
+    }
+    // A run that went live on this conversation while the send was preparing (a scheduled run) owns it.
+    if (utilityRunLive(conversationId)) {
+        return refused('busy', '')
     }
     // The last check before the first write: it also covers a park or stop that began during the delete-oldest question.
     const cannotSaveAtStart = utilityCannotSave()
@@ -1566,11 +1596,6 @@ async function runSendWith(
     const priorIds: string[] = utilityConversation.turnMeta.slice(0, keepTurns).map((meta) => meta.id)
     const priorCompaction = sendingCompaction()
     const priorThrough = priorCompaction !== null && priorIds.includes(priorCompaction.through) ? priorCompaction.through : null
-    // The turns a prompt carries after the compaction point `through` (all of them when null); empty turns carry nothing.
-    const promptTurnsAfter = (through: string | null): UtilityPromptTurn[] => priorShown
-        .slice(through === null ? 0 : priorIds.indexOf(through) + 1)
-        .filter((shown) => shown.content !== '')
-        .map((shown) => ({ role: shown.role, content: shown.content }))
     utilityConversation.compactionNote = null
     utilityConversation.promptTooLong = false
     if (again !== null) {
@@ -1868,7 +1893,7 @@ async function runSendWith(
             const userMessage: UtilityPromptTurn = { role: 'user', content: text }
             let through = priorThrough
             let summary = priorThrough !== null && priorCompaction !== null ? priorCompaction.summary : undefined
-            const assemble = (memoryBlock = ''): OpenAIChat[] => assembleUtilityPrompt(preset, [...promptTurnsAfter(through), userMessage], instructions, summary, preset.persona, checklistBlock, memoryBlock)
+            const assemble = (memoryBlock = ''): OpenAIChat[] => assembleUtilityPrompt(preset, [...promptTurnsAfter(priorShown, priorIds, through), userMessage], instructions, summary, preset.persona, checklistBlock, memoryBlock)
             // Keyed on the send's copy, not the live preset: a pin removed mid-send must not move a later count to the global tokenizer.
             const estimate = (messages: readonly OpenAIChat[]): Promise<number> => estimatePrompt(messages, preset.connectionPin !== null)
             const contextWindow = getModelContextLimit(getModelInfo(preset.model), db)
@@ -2345,6 +2370,45 @@ export async function enterUtilityMode(mode: string, confirmDiscard: () => Promi
     return setUtilityMode(mode)
 }
 
+/** What the open state shows of a saved conversation: its start time, its turns and the stored identity of each turn. */
+function shownStateOf(target: Conversation): { createdAt: number, turns: UtilityTurn[], turnMeta: UtilityTurnMeta[] } {
+    return {
+        createdAt: target.record.createdAt,
+        turns: target.turns.map(shownTurnOf),
+        turnMeta: target.turns.map((turn) => ({
+            id: typeof turn.id === 'string' ? turn.id : '',
+            at: typeof turn.at === 'number' ? turn.at : 0,
+            ...(Array.isArray(turn.steps) ? { steps: turn.steps } : {}),
+        })),
+    }
+}
+
+/**
+ * Re-reads the open conversation `id` from its saved copy after a run of another owner (a scheduled run) wrote to it, so the
+ * shown turns equal the stored ones. Synchronous, and only while the open conversation is `id` and neither a send nor a run of
+ * this module is going on (`runId` null, not `preparing`); otherwise, or when the conversation is not saved, it changes nothing and
+ * answers false. It rebuilds the start time, the turns and their identities, the usage, the cap and the compaction, and clears the
+ * run's steps; the rest of the view stays.
+ */
+export function reloadOpenConversation(id: string): boolean {
+    if (utilityConversation.conversationId !== id || utilityConversation.runId !== null || utilityConversation.preparing) {
+        return false
+    }
+    const target = getSavedConversation(id)
+    if (target === undefined) {
+        return false
+    }
+    const shownState = shownStateOf(target)
+    utilityConversation.createdAt = shownState.createdAt
+    utilityConversation.turns = shownState.turns
+    utilityConversation.turnMeta = shownState.turnMeta
+    utilityConversation.steps = []
+    utilityConversation.usage = readUsage(target.record.usage)
+    utilityConversation.cap = readCap(target.record.cap)
+    utilityConversation.compaction = readCompaction(target) ?? null
+    return true
+}
+
 /**
  * Opens the saved conversation `id` (it restores the workspace lock and the preset). The same ask as New first. A
  * conversation this build cannot run opens read-only (`readOnly` names why), and so does one whose workspace is gone.
@@ -2370,13 +2434,10 @@ export async function openUtilityConversation(id: string, confirmDiscard: () => 
     // A server allowed for the old conversation ends with it; the opened one starts with none.
     noteActiveConversation(null)
     queuedHookContext = null
-    utilityConversation.createdAt = target.record.createdAt
-    utilityConversation.turns = target.turns.map(shownTurnOf)
-    utilityConversation.turnMeta = target.turns.map((turn) => ({
-        id: typeof turn.id === 'string' ? turn.id : '',
-        at: typeof turn.at === 'number' ? turn.at : 0,
-        ...(Array.isArray(turn.steps) ? { steps: turn.steps } : {}),
-    }))
+    const shownState = shownStateOf(target)
+    utilityConversation.createdAt = shownState.createdAt
+    utilityConversation.turns = shownState.turns
+    utilityConversation.turnMeta = shownState.turnMeta
     utilityConversation.steps = []
     utilityConversation.instructions = null
     utilityConversation.serverNotices = []
