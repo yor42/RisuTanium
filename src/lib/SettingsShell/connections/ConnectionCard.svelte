@@ -56,10 +56,14 @@
             const parts: string[] = []
             if (users.working) parts.push(language.connectionsUsedByCurrent)
             if (users.presets.length > 0) parts.push(language.connectionsUsedByPresets(users.presets.length))
+            if (users.taskPresets.length > 0) parts.push(language.connectionsUsedByTaskPresets(users.taskPresets.length))
             return parts.length > 0 ? parts.join(' · ') : language.connectionsNotUsed
         }
         if (users.kind === 'models') {
-            return users.models.length > 0 ? language.connectionsUsedByModels(users.models.length) : language.connectionsNotUsed
+            const parts: string[] = []
+            if (users.models.length > 0) parts.push(language.connectionsUsedByModels(users.models.length))
+            if (users.taskPresets.length > 0) parts.push(language.connectionsUsedByTaskPresets(users.taskPresets.length))
+            return parts.length > 0 ? parts.join(' · ') : language.connectionsNotUsed
         }
         if (users.kind === 'shadowed') {
             return fillLang(language.connectionsShadowed, { provider: providerLabel(conn.provider) })

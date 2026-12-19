@@ -39,13 +39,14 @@ describe('connectionUsers', () => {
             kind: 'presets',
             presets: [{ id: 'p1', name: 'one' }, { id: 'p2', name: 'two' }],
             working: db.proxyConnectionId === proxy.id,
+            taskPresets: [],
         })
     })
 
     it('T12: a custom connection lists the models that name it', () => {
         const db = migratedDb()
         const custom = storedConnections(db).find((c) => c.provider === 'custom')!
-        expect(connectionUsers(db, custom)).toEqual({ kind: 'models', models: [{ id: 'ma', name: 'Model A' }] })
+        expect(connectionUsers(db, custom)).toEqual({ kind: 'models', models: [{ id: 'ma', name: 'Model A' }], taskPresets: [] })
     })
 
     it('T12: a second connection of one provider is shadowed, the first is the provider', async () => {
@@ -70,5 +71,22 @@ describe('connectionUsers', () => {
         expect(isOrphan(connectionUsers(db, proxy))).toBe(true)
         const bare = { id: 'conn-91', name: 'x', provider: 'custom' as const, key: '' }
         expect(isOrphan(connectionUsers(db, bare))).toBe(true)
+    })
+
+    it('T2.10: a pinned task preset counts as a user, so the connection is not an orphan', () => {
+        const db = migratedDb()
+        const proxy = storedConnections(db).find((c) => c.provider === 'reverse_proxy')!
+        const custom = storedConnections(db).find((c) => c.provider === 'custom')!
+        ;(db as unknown as { taskPresets: unknown[] }).taskPresets = [
+            { id: 't1', name: 'pinned', connectionId: custom.id },
+            { id: 't2', name: 'blanked', connectionId: '' },
+        ]
+        const users = connectionUsers(db, custom)
+        expect(users).toEqual({ kind: 'models', models: [{ id: 'ma', name: 'Model A' }], taskPresets: [{ id: 't1', name: 'pinned' }] })
+        expect(connectionUsers(db, proxy)).toMatchObject({ taskPresets: [] })
+        ;(db as unknown as { taskPresets: unknown[] }).taskPresets = [{ id: 't1', name: 'p', connectionId: proxy.id }]
+        ;(db as unknown as { proxyConnectionId: string }).proxyConnectionId = ''
+        for (const preset of db.botPresets) { preset.proxyConnectionId = '' }
+        expect(isOrphan(connectionUsers(db, proxy))).toBe(false)
     })
 })

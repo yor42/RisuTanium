@@ -19,7 +19,7 @@ export function connectionUndoAction(removed: RemovedConnection, texts: Connecti
             ...(snapshot.url !== undefined ? { url: snapshot.url } : {}),
         },
         index,
-        refs: { presetIds: [...refs.presetIds], working: refs.working, modelIds: [...refs.modelIds] },
+        refs: { presetIds: [...refs.presetIds], working: refs.working, modelIds: [...refs.modelIds], taskPresetIds: [...refs.taskPresetIds] },
     }
     return {
         id: 'connection:' + kept.snapshot.id,
