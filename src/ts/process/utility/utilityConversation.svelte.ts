@@ -53,7 +53,8 @@ import {
 import { checklistPromptBlock, readChecklist, type ChecklistItem, type ChecklistState } from './conversations/checklist'
 import { registerChecklistSink } from '../mcp/checklistSink'
 import { createReminderSink, registerReminderSink, type ReminderSink } from '../mcp/reminderSink'
-import { REMINDER_CARDS_KEY, reminderCardsMember } from './conversations/reminderCards'
+import { REMINDER_CARDS_KEY, reminderCardsMember, type ReminderCard } from './conversations/reminderCards'
+import { reminderNotes } from './conversations/reminderNote'
 import { canNotify } from './schedules/pageCanNotify'
 import { registerDelegateSink, type PresetRequestRest } from '../mcp/delegateSink'
 import { subTasksEnabled } from './subTasksPref.svelte'
@@ -143,6 +144,8 @@ export interface UtilityTurnMeta {
     id: string
     at: number
     steps?: Step[]
+    /** The cards of a turn whose settle was refused, so the next request can still say what was proposed. */
+    reminderCards?: ReminderCard[]
 }
 
 /** Why the open conversation cannot be continued: a reading tier of its record, its workspace is gone, or its assistant is gone or unreadable. */
@@ -1024,12 +1027,20 @@ function storedTurnAt(index: number, turnBytesLimit: number): Turn {
     return storedAssistantTurn(base, turnBytesLimit)
 }
 
-/** The turns a prompt carries after the compaction point `through` (all of them when null); empty turns carry nothing. `ids` is parallel to `shown`. */
-export function promptTurnsAfter(shown: readonly LabelledTurn[], ids: readonly string[], through: string | null): UtilityPromptTurn[] {
+/**
+ * The turns a prompt carries after the compaction point `through` (all of them when null); empty turns carry nothing. `ids` is
+ * parallel to `shown`. A turn's note (by id) follows its text after a blank line, or stands alone for a turn with no text; it is
+ * attached before empty turns are dropped, so a tool-only turn that proposed a card still carries it.
+ */
+export function promptTurnsAfter(shown: readonly LabelledTurn[], ids: readonly string[], through: string | null, notes?: ReadonlyMap<string, string>): UtilityPromptTurn[] {
+    const start = through === null ? 0 : ids.indexOf(through) + 1
     return shown
-        .slice(through === null ? 0 : ids.indexOf(through) + 1)
+        .slice(start)
+        .map((turn, offset) => {
+            const note = notes?.get(ids[start + offset])
+            return { role: turn.role, content: note === undefined ? turn.content : turn.content === '' ? note : `${turn.content}\n\n${note}` }
+        })
         .filter((turn) => turn.content !== '')
-        .map((turn) => ({ role: turn.role, content: turn.content }))
 }
 
 /** The shown turn of a stored one. A turn this build cannot show reads as its placeholder text or as failed; it is never altered in the store. */
@@ -1656,6 +1667,9 @@ async function runSendWith(
                 turn.truncated = true
             }
         }
+        else if (proposed.length > 0) {
+            assistantMeta.reminderCards = proposed.map((card, index) => ({ ...card, n: index + 1, state: 'pending' as const }))
+        }
     }
 
     try {
@@ -1918,7 +1932,19 @@ async function runSendWith(
             const userMessage: UtilityPromptTurn = { role: 'user', content: text }
             let through = priorThrough
             let summary = priorThrough !== null && priorCompaction !== null ? priorCompaction.summary : undefined
-            const assemble = (memoryBlock = ''): OpenAIChat[] => assembleUtilityPrompt(preset, [...promptTurnsAfter(priorShown, priorIds, through), userMessage], instructions, summary, preset.persona, checklistBlock, memoryBlock)
+            // The outcome note of reminder cards is derived at each assembly and exists only in this request: never in a stored
+            // turn, the screen or a summary request (those read `priorShown` directly).
+            const priorCards = new Map<string, readonly ReminderCard[]>()
+            for (const meta of utilityConversation.turnMeta.slice(0, keepTurns)) {
+                if (meta.reminderCards !== undefined) {
+                    priorCards.set(meta.id, meta.reminderCards)
+                }
+            }
+            const assemble = (memoryBlock = ''): OpenAIChat[] => {
+                const notes = reminderNotes({ conversationId, priorIds, memoryCards: priorCards, through })
+                const noted = summary !== undefined && notes.afterSummary !== '' ? `${summary}\n\n${notes.afterSummary}` : summary
+                return assembleUtilityPrompt(preset, [...promptTurnsAfter(priorShown, priorIds, through, notes.byTurn), userMessage], instructions, noted, preset.persona, checklistBlock, memoryBlock)
+            }
             // Keyed on the send's copy, not the live preset: a pin removed mid-send must not move a later count to the global tokenizer.
             const estimate = (messages: readonly OpenAIChat[]): Promise<number> => estimatePrompt(messages, preset.connectionPin !== null)
             const contextWindow = getModelContextLimit(getModelInfo(preset.model), db)
