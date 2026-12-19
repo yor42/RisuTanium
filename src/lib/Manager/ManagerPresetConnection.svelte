@@ -67,32 +67,32 @@
         }
     }
 
-    const fieldClass = 'w-full rounded-md border border-darkborderc bg-transparent px-4 py-2 text-textcolor focus:border-borderc focus:outline-hidden risu-focus-ring'
+    const fieldClass = 'min-h-11 w-full rounded-md border border-darkborderc bg-transparent px-4 py-2 text-textcolor focus:border-borderc focus:outline-hidden risu-focus-ring'
 </script>
 
-<div class="flex flex-col gap-2" data-testid="manager-preset-connection">
-    <span id="{uid}-label" class="text-textcolor2">{language.utility.manager.connection.heading}</span>
+<div class="mt-2 flex flex-col gap-2 border-t border-darkborderc pt-4" data-testid="manager-preset-connection" data-part="manager-pin">
+    <span id="{uid}-label" class="font-bold text-textcolor" data-part="manager-pin-heading">{language.utility.manager.connection.heading}</span>
     {#if !isProxy && !isCustom}
         {#if state === 'global'}
-            <p class="text-sm text-textcolor2" data-testid="manager-preset-connection-provider">{language.utility.manager.connection.usesProvider}</p>
+            <p class="text-sm text-textcolor2" data-part="manager-pin-state" data-testid="manager-preset-connection-provider">{language.utility.manager.connection.usesProvider}</p>
         {:else}
-            <p class="text-sm text-draculared" data-testid="manager-preset-connection-mismatch">{language.utility.manager.connection.mismatch(label)}</p>
+            <p class="rounded-md border border-draculared p-2 text-sm text-draculared" data-part="manager-alert" data-testid="manager-preset-connection-mismatch">{language.utility.manager.connection.mismatch(label)}</p>
             <Button className="min-h-11" styled="outlined" onclick={useGlobal}>{language.utility.manager.connection.useGlobal}</Button>
         {/if}
     {:else if isCustom && (customFormat === undefined || !PINNABLE_FORMATS.includes(customFormat))}
         {#if state === 'global'}
-            <p class="text-sm text-textcolor2" data-testid="manager-preset-connection-global-only">{language.utility.manager.connection.globalOnly}</p>
+            <p class="text-sm text-textcolor2" data-part="manager-pin-state" data-testid="manager-preset-connection-global-only">{language.utility.manager.connection.globalOnly}</p>
         {:else}
-            <p class="text-sm text-draculared" data-testid="manager-preset-connection-mismatch">{language.utility.manager.connection.mismatch(label)}</p>
+            <p class="rounded-md border border-draculared p-2 text-sm text-draculared" data-part="manager-alert" data-testid="manager-preset-connection-mismatch">{language.utility.manager.connection.mismatch(label)}</p>
             <Button className="min-h-11" styled="outlined" onclick={useGlobal}>{language.utility.manager.connection.useGlobal}</Button>
         {/if}
     {:else}
         {#if state === 'global'}
-            <p class="text-sm text-textcolor2" data-testid="manager-preset-connection-global">{language.utility.manager.connection.global}</p>
+            <p class="text-sm text-textcolor2" data-part="manager-pin-state" data-testid="manager-preset-connection-global">{language.utility.manager.connection.global}</p>
         {:else if state === 'missing'}
-            <p class="text-sm text-draculared" data-testid="manager-preset-connection-missing">{language.utility.manager.connection.missing(label)}</p>
+            <p class="rounded-md border border-draculared p-2 text-sm text-draculared" data-part="manager-alert" data-testid="manager-preset-connection-missing">{language.utility.manager.connection.missing(label)}</p>
         {:else if state === 'mismatch' || state === 'malformed'}
-            <p class="text-sm text-draculared" data-testid="manager-preset-connection-mismatch">{language.utility.manager.connection.mismatch(label)}</p>
+            <p class="rounded-md border border-draculared p-2 text-sm text-draculared" data-part="manager-alert" data-testid="manager-preset-connection-mismatch">{language.utility.manager.connection.mismatch(label)}</p>
         {/if}
         <!-- Not bound to the preset: a pick writes the id and the label, and "Use global setting" deletes the keys. -->
         <SelectInput
@@ -109,26 +109,29 @@
             <Button className="min-h-11" styled="outlined" onclick={useGlobal}>{language.utility.manager.connection.useGlobal}</Button>
         {/if}
         {#if isProxy && selectedId !== ''}
-            <label id="{uid}-request-model-label" class="text-textcolor2" for="{uid}-request-model">{language.utility.manager.connection.requestModel}</label>
-            <input
-                id="{uid}-request-model"
-                class={fieldClass}
-                type="text"
-                value={typeof preset.proxyRequestModel === 'string' ? preset.proxyRequestModel : ''}
-                placeholder={DBState.db.customProxyRequestModel}
-                oninput={(event) => setRequestModel(event.currentTarget.value)}
-            />
-            <span id="{uid}-format-label" class="text-textcolor2">{language.utility.manager.connection.format}</span>
-            <SelectInput
-                value={typeof preset.proxyFormat === 'number' ? preset.proxyFormat : ''}
-                labelId="{uid}-format-label"
-                onchange={(event) => setFormat(event.currentTarget.value)}
-            >
-                <OptionInput value="" selected={preset.proxyFormat === undefined}>{language.utility.manager.connection.formatGlobal}</OptionInput>
-                {#each formatOptions as option (option.value)}
-                    <OptionInput value={option.value} selected={preset.proxyFormat === option.value}>{option.text()}</OptionInput>
-                {/each}
-            </SelectInput>
+            <div class="flex flex-col gap-2 border-l-2 border-borderc pl-3" data-part="manager-pin-proxy">
+                <label id="{uid}-request-model-label" class="text-textcolor2" for="{uid}-request-model" data-part="manager-field-label">{language.utility.manager.connection.requestModel}</label>
+                <input
+                    id="{uid}-request-model"
+                    class={fieldClass}
+                    type="text"
+                    value={typeof preset.proxyRequestModel === 'string' ? preset.proxyRequestModel : ''}
+                    placeholder={DBState.db.customProxyRequestModel}
+                    oninput={(event) => setRequestModel(event.currentTarget.value)}
+                    data-part="manager-field"
+                />
+                <span id="{uid}-format-label" class="text-textcolor2" data-part="manager-field-label">{language.utility.manager.connection.format}</span>
+                <SelectInput
+                    value={typeof preset.proxyFormat === 'number' ? preset.proxyFormat : ''}
+                    labelId="{uid}-format-label"
+                    onchange={(event) => setFormat(event.currentTarget.value)}
+                >
+                    <OptionInput value="" selected={preset.proxyFormat === undefined}>{language.utility.manager.connection.formatGlobal}</OptionInput>
+                    {#each formatOptions as option (option.value)}
+                        <OptionInput value={option.value} selected={preset.proxyFormat === option.value}>{option.text()}</OptionInput>
+                    {/each}
+                </SelectInput>
+            </div>
         {/if}
     {/if}
 </div>

@@ -24,39 +24,42 @@
     }
 </script>
 
-<div class="flex min-h-0 flex-col gap-3" data-testid="manager-assistant-list">
-    <div class="flex flex-wrap items-center gap-3">
+<div class="flex min-h-0 flex-col gap-3" data-testid="manager-assistant-list" data-part="manager-assistant-list">
+    <div class="flex flex-wrap items-center justify-between gap-3" data-part="manager-assistant-list-head">
         <Button className="min-h-11" onclick={onnew}>{language.utility.manager.assistantNew}</Button>
         {#if views.length >= MAX_ASSISTANTS * 0.9}
-            <span class="text-sm text-textcolor2" data-testid="manager-assistant-count">{language.utility.manager.assistantCount(readable.length, MAX_ASSISTANTS)}</span>
+            <span class="text-sm text-textcolor2 tabular-nums" data-testid="manager-assistant-count" data-part="manager-assistant-count">{language.utility.manager.assistantCount(readable.length, MAX_ASSISTANTS)}</span>
         {/if}
     </div>
     <!-- Anchor of the list view for the memory screens (B1c); empty here. -->
     <div data-testid="manager-assistant-list-anchor"></div>
     {#if readable.length === 0}
-        <p class="text-textcolor2" data-testid="manager-assistant-empty">{language.utility.manager.assistantsEmpty}</p>
+        <p class="rounded-md border border-dashed border-darkborderc px-4 py-6 text-center text-textcolor2" data-testid="manager-assistant-empty" data-part="manager-assistant-empty">{language.utility.manager.assistantsEmpty}</p>
     {:else}
-        <ul class="flex flex-col gap-2" aria-label={language.utility.manager.assistantListLabel}>
+        <ul class="flex flex-col gap-2" aria-label={language.utility.manager.assistantListLabel} data-part="manager-assistant-items">
             {#each readable as view (view.id)}
-                <li class="min-w-0">
+                <li class="min-w-0" data-part="manager-assistant-item">
                     <button
                         type="button"
                         data-testid="manager-assistant-row"
+                        data-part="manager-assistant-row"
                         aria-current={view.id === selectedId ? 'true' : undefined}
-                        class="risu-focus-ring flex min-h-11 w-full flex-col items-start rounded-md border px-4 py-2 text-left text-textcolor hover:bg-selected/50 {view.id === selectedId ? 'border-borderc bg-selected/30' : 'border-darkborderc bg-darkbg'}"
+                        class="risu-focus-ring flex min-h-11 w-full flex-col items-start gap-0.5 rounded-md border px-4 py-3 text-left text-textcolor hover:bg-selected/50 {view.id === selectedId ? 'border-borderc bg-selected/30' : 'border-darkborderc bg-darkbg'}"
                         onclick={() => onselect(view.id)}
                     >
-                        <span class="max-w-full font-bold [overflow-wrap:anywhere]">{assistantLabel(view)}</span>
-                        <span class="max-w-full text-sm text-textcolor2 [overflow-wrap:anywhere]">{presetName(view)}</span>
-                        {#if view.id === defaultId}
-                            <span class="text-sm text-textcolor2" data-testid="manager-assistant-default-mark">{language.utility.manager.assistantDefaultMark}</span>
-                        {/if}
+                        <span class="max-w-full font-bold [overflow-wrap:anywhere]" data-part="manager-assistant-row-name">{assistantLabel(view)}</span>
+                        <span class="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1">
+                            <span class="min-w-0 text-sm text-textcolor2 [overflow-wrap:anywhere]" data-part="manager-assistant-row-preset">{presetName(view)}</span>
+                            {#if view.id === defaultId}
+                                <span class="rounded-full border border-borderc px-2 text-xs text-textcolor" data-testid="manager-assistant-default-mark" data-part="manager-badge">{language.utility.manager.assistantDefaultMark}</span>
+                            {/if}
+                        </span>
                     </button>
                 </li>
             {/each}
         </ul>
     {/if}
     {#if unreadable > 0}
-        <p class="text-sm text-textcolor2" data-testid="manager-assistant-unreadable">{language.utility.manager.assistantUnreadableNote(unreadable)}</p>
+        <p class="text-sm text-textcolor2" data-testid="manager-assistant-unreadable" data-part="manager-assistant-unreadable">{language.utility.manager.assistantUnreadableNote(unreadable)}</p>
     {/if}
 </div>

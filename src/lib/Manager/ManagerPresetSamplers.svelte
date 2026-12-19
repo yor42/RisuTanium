@@ -93,64 +93,93 @@
     }
 </script>
 
-<div class="flex flex-col gap-2" data-testid="manager-preset-samplers">
-    <span class="text-textcolor2">{language.utility.manager.samplers.heading}</span>
+<div class="mt-2 flex flex-col gap-3 border-t border-darkborderc pt-4" data-testid="manager-preset-samplers" data-part="manager-samplers">
+    <span class="font-bold text-textcolor" data-part="manager-samplers-heading">{language.utility.manager.samplers.heading}</span>
+    <!-- A row that overrides the global value carries the accent rule; a row on "Use global" keeps a transparent rule of the same width. -->
     {#each SAMPLER_RULES as rule (rule.key)}
         {@const value = present(rule)}
-        <span id="{uid}-{rule.key}-label" class="text-textcolor2">{labelOf(rule)}</span>
-        <CheckInput
-            name={language.utility.manager.samplers.useGlobal}
-            label={language.utility.manager.samplers.useGlobalFor(labelOf(rule))}
-            check={value === undefined}
-            onChange={(useGlobal) => setUseGlobal(rule, useGlobal)}
-        />
-        {#if value !== undefined}
-            <NumberInput id="{uid}-{rule.key}" labelId="{uid}-{rule.key}-label" min={rule.min} max={rule.max} value={value} onChange={(event) => setNumber(rule, event.currentTarget.valueAsNumber)} />
-        {/if}
+        <div class="flex flex-col gap-1 border-l-2 pl-3 {value === undefined ? 'border-transparent' : 'border-borderc'}" data-part="manager-sampler">
+            <div class="flex flex-wrap items-center justify-between gap-x-3" data-part="manager-sampler-head">
+                <span id="{uid}-{rule.key}-label" class="min-w-0 text-textcolor2 [overflow-wrap:anywhere]" data-part="manager-sampler-label">{labelOf(rule)}</span>
+                <CheckInput
+                    className="min-h-11"
+                    margin={false}
+                    grayText
+                    name={language.utility.manager.samplers.useGlobal}
+                    label={language.utility.manager.samplers.useGlobalFor(labelOf(rule))}
+                    check={value === undefined}
+                    onChange={(useGlobal) => setUseGlobal(rule, useGlobal)}
+                />
+            </div>
+            {#if value !== undefined}
+                <NumberInput id="{uid}-{rule.key}" labelId="{uid}-{rule.key}-label" min={rule.min} max={rule.max} value={value} onChange={(event) => setNumber(rule, event.currentTarget.valueAsNumber)} />
+            {/if}
+        </div>
     {/each}
 
-    <span id="{uid}-thinkingType-label" class="text-textcolor2">{language.utility.manager.samplers.thinkingType}</span>
-    <CheckInput
-        name={language.utility.manager.samplers.useGlobal}
-        label={language.utility.manager.samplers.useGlobalFor(language.utility.manager.samplers.thinkingType)}
-        check={preset.thinkingType === undefined}
-        onChange={(useGlobal) => { if (useGlobal) delete preset.thinkingType; else preset.thinkingType = DBState.db.thinkingType ?? 'off' }}
-    />
-    {#if preset.thinkingType !== undefined}
-        <SelectInput value={preset.thinkingType} labelId="{uid}-thinkingType-label" onchange={(event) => setThinkingType(event.currentTarget.value)}>
-            {#each THINKING_TYPES as type (type)}
-                <OptionInput value={type} selected={preset.thinkingType === type}>{thinkingLabels[type]()}</OptionInput>
-            {/each}
-        </SelectInput>
-    {/if}
+    <div class="flex flex-col gap-1 border-l-2 pl-3 {preset.thinkingType === undefined ? 'border-transparent' : 'border-borderc'}" data-part="manager-sampler">
+        <div class="flex flex-wrap items-center justify-between gap-x-3" data-part="manager-sampler-head">
+            <span id="{uid}-thinkingType-label" class="min-w-0 text-textcolor2 [overflow-wrap:anywhere]" data-part="manager-sampler-label">{language.utility.manager.samplers.thinkingType}</span>
+            <CheckInput
+                className="min-h-11"
+                margin={false}
+                grayText
+                name={language.utility.manager.samplers.useGlobal}
+                label={language.utility.manager.samplers.useGlobalFor(language.utility.manager.samplers.thinkingType)}
+                check={preset.thinkingType === undefined}
+                onChange={(useGlobal) => { if (useGlobal) delete preset.thinkingType; else preset.thinkingType = DBState.db.thinkingType ?? 'off' }}
+            />
+        </div>
+        {#if preset.thinkingType !== undefined}
+            <SelectInput value={preset.thinkingType} labelId="{uid}-thinkingType-label" onchange={(event) => setThinkingType(event.currentTarget.value)}>
+                {#each THINKING_TYPES as type (type)}
+                    <OptionInput value={type} selected={preset.thinkingType === type}>{thinkingLabels[type]()}</OptionInput>
+                {/each}
+            </SelectInput>
+        {/if}
+    </div>
 
-    <span id="{uid}-adaptive-label" class="text-textcolor2">{language.utility.manager.samplers.adaptiveThinkingEffort}</span>
-    <CheckInput
-        name={language.utility.manager.samplers.useGlobal}
-        label={language.utility.manager.samplers.useGlobalFor(language.utility.manager.samplers.adaptiveThinkingEffort)}
-        check={preset.adaptiveThinkingEffort === undefined}
-        onChange={(useGlobal) => { if (useGlobal) delete preset.adaptiveThinkingEffort; else preset.adaptiveThinkingEffort = DBState.db.adaptiveThinkingEffort ?? 'high' }}
-    />
-    {#if preset.adaptiveThinkingEffort !== undefined}
-        <SelectInput value={preset.adaptiveThinkingEffort} labelId="{uid}-adaptive-label" onchange={(event) => setAdaptive(event.currentTarget.value)}>
-            {#each ADAPTIVE_EFFORTS as effort (effort)}
-                <OptionInput value={effort} selected={preset.adaptiveThinkingEffort === effort}>{effort}</OptionInput>
-            {/each}
-        </SelectInput>
-    {/if}
+    <div class="flex flex-col gap-1 border-l-2 pl-3 {preset.adaptiveThinkingEffort === undefined ? 'border-transparent' : 'border-borderc'}" data-part="manager-sampler">
+        <div class="flex flex-wrap items-center justify-between gap-x-3" data-part="manager-sampler-head">
+            <span id="{uid}-adaptive-label" class="min-w-0 text-textcolor2 [overflow-wrap:anywhere]" data-part="manager-sampler-label">{language.utility.manager.samplers.adaptiveThinkingEffort}</span>
+            <CheckInput
+                className="min-h-11"
+                margin={false}
+                grayText
+                name={language.utility.manager.samplers.useGlobal}
+                label={language.utility.manager.samplers.useGlobalFor(language.utility.manager.samplers.adaptiveThinkingEffort)}
+                check={preset.adaptiveThinkingEffort === undefined}
+                onChange={(useGlobal) => { if (useGlobal) delete preset.adaptiveThinkingEffort; else preset.adaptiveThinkingEffort = DBState.db.adaptiveThinkingEffort ?? 'high' }}
+            />
+        </div>
+        {#if preset.adaptiveThinkingEffort !== undefined}
+            <SelectInput value={preset.adaptiveThinkingEffort} labelId="{uid}-adaptive-label" onchange={(event) => setAdaptive(event.currentTarget.value)}>
+                {#each ADAPTIVE_EFFORTS as effort (effort)}
+                    <OptionInput value={effort} selected={preset.adaptiveThinkingEffort === effort}>{effort}</OptionInput>
+                {/each}
+            </SelectInput>
+        {/if}
+    </div>
 
-    <span id="{uid}-deepseek-label" class="text-textcolor2">{language.utility.manager.samplers.deepseekThinking}</span>
-    <CheckInput
-        name={language.utility.manager.samplers.useGlobal}
-        label={language.utility.manager.samplers.useGlobalFor(language.utility.manager.samplers.deepseekThinking)}
-        check={preset.deepseekThinking === undefined}
-        onChange={(useGlobal) => { if (useGlobal) delete preset.deepseekThinking; else preset.deepseekThinking = DBState.db.deepseekThinkingType === 'enabled' ? 'enabled' : 'disabled' }}
-    />
-    {#if preset.deepseekThinking !== undefined}
-        <SelectInput value={preset.deepseekThinking} labelId="{uid}-deepseek-label" onchange={(event) => setDeepseek(event.currentTarget.value)}>
-            {#each DEEPSEEK_THINKING as mode (mode)}
-                <OptionInput value={mode} selected={preset.deepseekThinking === mode}>{deepseekLabels[mode]()}</OptionInput>
-            {/each}
-        </SelectInput>
-    {/if}
+    <div class="flex flex-col gap-1 border-l-2 pl-3 {preset.deepseekThinking === undefined ? 'border-transparent' : 'border-borderc'}" data-part="manager-sampler">
+        <div class="flex flex-wrap items-center justify-between gap-x-3" data-part="manager-sampler-head">
+            <span id="{uid}-deepseek-label" class="min-w-0 text-textcolor2 [overflow-wrap:anywhere]" data-part="manager-sampler-label">{language.utility.manager.samplers.deepseekThinking}</span>
+            <CheckInput
+                className="min-h-11"
+                margin={false}
+                grayText
+                name={language.utility.manager.samplers.useGlobal}
+                label={language.utility.manager.samplers.useGlobalFor(language.utility.manager.samplers.deepseekThinking)}
+                check={preset.deepseekThinking === undefined}
+                onChange={(useGlobal) => { if (useGlobal) delete preset.deepseekThinking; else preset.deepseekThinking = DBState.db.deepseekThinkingType === 'enabled' ? 'enabled' : 'disabled' }}
+            />
+        </div>
+        {#if preset.deepseekThinking !== undefined}
+            <SelectInput value={preset.deepseekThinking} labelId="{uid}-deepseek-label" onchange={(event) => setDeepseek(event.currentTarget.value)}>
+                {#each DEEPSEEK_THINKING as mode (mode)}
+                    <OptionInput value={mode} selected={preset.deepseekThinking === mode}>{deepseekLabels[mode]()}</OptionInput>
+                {/each}
+            </SelectInput>
+        {/if}
+    </div>
 </div>
