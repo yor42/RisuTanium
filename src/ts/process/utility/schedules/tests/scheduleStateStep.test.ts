@@ -293,3 +293,20 @@ describe('F8: an unreadable reminder member writes nothing and the bytes stay', 
         expect(parsed().ledger).toMatchObject({ a: { state: 'notified' } })
     })
 })
+
+describe('the record-shape guard applies to a patched write', () => {
+    test('a patch that adds a grant, handle, alias or approval member is failed and the bytes stay', async () => {
+        put(JSON.stringify({ v: 1, arms: {} }))
+        const before = stored()
+        const result = await patchScheduleState(() => patchOf({ set: { remind: { notify: true, approvals: {} } } }))
+        expect(result).toEqual({ ok: false, reason: 'failed' })
+        expect(stored()).toBe(before)
+    })
+
+    test('a member of that kind a newer build stored stays as stored and does not block a patch elsewhere', async () => {
+        put(JSON.stringify({ v: 1, arms: {}, handles: { x: 1 } }))
+        const result = await patchScheduleState(() => patchOf({ set: { remind: { notify: false } } }))
+        expect(result).toEqual({ ok: true, result: 'r' })
+        expect(parsed().handles).toEqual({ x: 1 })
+    })
+})

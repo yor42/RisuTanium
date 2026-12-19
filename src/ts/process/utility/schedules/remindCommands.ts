@@ -1,6 +1,7 @@
 import { requestNotifications } from 'src/ts/gui/notificationPermission'
 import type { JsonObject } from 'src/ts/storage/blockFrame'
 import { toPlainJson } from 'src/ts/storage/store2/codec/normalize'
+import { randomUuid } from 'src/ts/util/randomUuid'
 import { DBState } from '../../../stores.svelte'
 import { codePointLength } from '../assistants/memoryModel'
 import { canNotify } from './pageCanNotify'
@@ -45,7 +46,7 @@ export function defaultRemindDeps(): RemindDeps {
     return {
         now: () => Date.now(),
         zone: localZone,
-        newId: () => crypto.randomUUID(),
+        newId: () => randomUuid(),
         askPermission: requestNotifications,
         canNotify,
     }

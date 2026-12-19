@@ -253,7 +253,7 @@ export async function patchScheduleState<T>(
         if (decode(bytes).kind !== 'loaded') {
             return { ok: false, reason: 'failed' }
         }
-        await putState(store, next)
+        await putState(store, next, decoded.kind === 'loaded' ? decoded.raw : null)
         return { ok: true, result: answer.result }
     }, { ok: false, reason: 'failed' })
 }
