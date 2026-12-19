@@ -778,9 +778,17 @@ async function requestChatDataByFormat(arg:requestDataArgument, model:ModelModeE
         await leaseArgKey(targ, 'proxyKey')
     }
     if(targ.connectionPin === undefined && targ.aiModel.startsWith('xcustom:::')){
-        // A model with no resolvable connection sends to a relative path, as an empty url did: it never falls back
-        // to a provider default host, which would be a destination the user never chose.
-        targ.customURL = target.url ?? undefined
+        // An id no custom model owns is refused before any send: it never falls back to a provider default host or to
+        // the global model, either of which would be a destination the user never chose. A known model with no
+        // connection sends to a relative path, as an empty url did.
+        if(target.url === undefined){
+            return {
+                type: 'fail',
+                result: language.utility.customModelNotFound,
+                noRetry: true
+            }
+        }
+        targ.customURL = target.url
         await leaseArgKey(targ, `customModels:${targ.aiModel}`)
     }
 

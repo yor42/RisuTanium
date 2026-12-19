@@ -6420,6 +6420,7 @@ export const languageVietnamese = {
         pinUnknownConnection: "Kết nối chưa đặt tên",
         fixInManager: "Sửa trong trình quản lý",
         pinRefusedAtSend: "Kết nối của cài đặt trước này bị thiếu hoặc không còn phù hợp với mô hình của nó nên chưa gửi gì cả. Hãy chọn kết nối cho nó trong trình quản lý.",
+        customModelNotFound: "Không tìm thấy mô hình tùy chỉnh nên chưa gửi gì cả. Hãy chọn mô hình khác.",
         editor: {
             heading: "Cài đặt trước tác vụ",
             newPreset: "Cài đặt trước tác vụ mới",

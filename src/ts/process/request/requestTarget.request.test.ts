@@ -89,6 +89,7 @@ vi.mock('../../storage/database.svelte', async () => {
     }
 })
 
+import { language } from '../../../lang'
 import { requestTargetIdentity, type RequestTargetDb } from './requestTarget'
 
 type Result = { type: string, result: unknown }
@@ -180,11 +181,11 @@ describe('requests per route match literals and the identity', () => {
         }
     })
 
-    test('an unknown custom model keeps its url undefined and the request goes where it went before', async () => {
-        const { calls } = await ask('xcustom:::ghost')
+    test('an unknown custom model is refused before any network call, with no provider or global-model fallback', async () => {
+        const { result, calls } = await ask('xcustom:::ghost')
         expect(requestTargetIdentity('xcustom:::ghost', DBState.db as unknown as RequestTargetDb).url).toBeUndefined()
-        expect(calls.length).toBeGreaterThan(0)
-        expect(calls[0].url).toBe('https://api.openai.com/v1/chat/completions')
+        expect(calls).toEqual([])
+        expect(result).toMatchObject({ type: 'fail', noRetry: true, result: language.utility.customModelNotFound })
     })
 
     test.each<[string, string, string]>([

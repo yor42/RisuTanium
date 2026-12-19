@@ -6421,6 +6421,7 @@ export const languageKorean = {
         pinUnknownConnection: "이름 없는 연결",
         fixInManager: "프리셋 관리에서 수정",
         pinRefusedAtSend: "이 프리셋의 연결이 없거나 더 이상 모델과 맞지 않아 아무것도 전송되지 않았습니다. 프리셋 관리에서 연결을 선택하세요.",
+        customModelNotFound: "커스텀 모델을 찾을 수 없어 아무것도 전송되지 않았습니다. 다른 모델을 선택하세요.",
         editor: {
             heading: "작업 프리셋",
             newPreset: "새 작업 프리셋",

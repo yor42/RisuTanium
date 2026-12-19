@@ -1,0 +1,2 @@
+### MC-13710 — an unknown xcustom::: model id is refused before any send
+Maintainer ruling 2026-12-19 (#2319): a request whose model id is `xcustom:::` and names no custom model refuses with a "custom model not found" error before any network call. It never falls back to `api.openai.com` or to the global model, so a key or conversation cannot reach a host the user never chose. A model the user lists as a fallback model keeps working as configured.
