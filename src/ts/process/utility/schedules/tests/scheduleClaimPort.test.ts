@@ -767,6 +767,93 @@ describe('noteAttempt and settle: compare and set (T6c)', () => {
         expect(await port.settle(ticket, () => ({ state: 'failed', reason: 'timeout', tokens: 0 }))).toEqual({ ok: true })
         expect(file().ledger.r1).toMatchObject({ state: 'failed', reason: 'timeout', at: NOW + 5000, attempts: 1 })
     })
+
+    test.each(['skipped', 'missed'] as const)('a settle may write %s with its reason and adds no tokens at zero', async (state) => {
+        seed()
+        const ticket = await granted()
+        expect(await port.settle(ticket, () => ({ state, reason: 'busy', tokens: 0 }))).toEqual({ ok: true })
+        expect(file().ledger.r1).toMatchObject({ state, reason: 'busy', slot: SLOT, slotAt: SLOT_AT, attempts: 1 })
+        expect(file().day).toEqual({ date: '2026-12-19', runs: 1, tokens: 0 })
+    })
+})
+
+describe('snapshot', () => {
+    const items = [{ id: 'r1', armHash: 'H' }]
+
+    test('reads the switch, the caps, the arm that matches the hash and the run entry of a requested id', async () => {
+        seed({ caps: { runsPerDay: 3 }, ledger: { r1: { slot: SLOT, slotAt: SLOT_AT, state: 'done', at: 7 } } })
+        const result = await port.snapshot(items)
+        expect(result).toMatchObject({ ok: true, switchOn: true })
+        if (!result.ok) {
+            throw new Error('snapshot refused')
+        }
+        expect(result.caps.runsPerDay).toBe(3)
+        expect(result.views.get('r1')).toEqual({ arm: { at: ARM.at }, entry: { slot: SLOT, slotAt: SLOT_AT, state: 'done', at: 7, owner: null } })
+        expect(store.writes).toEqual([])
+    })
+
+    test('an arm of another hash, a null hash and a missing arm read unarmed', async () => {
+        seed()
+        for (const armHash of ['OTHER', null]) {
+            const result = await port.snapshot([{ id: 'r1', armHash }, { id: 'none', armHash: 'H' }])
+            expect(result.ok && result.views.get('r1')).toEqual({ arm: null, entry: null })
+            expect(result.ok && result.views.get('none')).toEqual({ arm: null, entry: null })
+        }
+    })
+
+    test('only requested ids are read: a reminder entry and another item never cross the port; a requested non-run entry is opaque', async () => {
+        seed({
+            ledger: {
+                other: { slot: 's', slotAt: 1, state: 'done', at: 1 },
+                rem: { slot: 'h', slotAt: 1, state: 'notified', at: 1, rev: 'r' },
+                weird: 'x',
+            },
+        })
+        const result = await port.snapshot([{ id: 'r1', armHash: 'H' }, { id: 'rem', armHash: null }, { id: 'weird', armHash: null }])
+        if (!result.ok) {
+            throw new Error('snapshot refused')
+        }
+        expect([...result.views.keys()].sort()).toEqual(['r1', 'rem', 'weird'])
+        expect(result.views.has('other')).toBe(false)
+        expect(result.views.get('rem')?.entry).toBe('opaque')
+        expect(result.views.get('weird')?.entry).toBe('opaque')
+        expect(result.views.get('r1')?.entry).toBeNull()
+    })
+
+    test('a ledger that is not an object reads opaque for a requested id', async () => {
+        seed({ ledger: 'x' })
+        const result = await port.snapshot(items)
+        expect(result.ok && result.views.get('r1')?.entry).toBe('opaque')
+    })
+
+    test('an absent file reads empty and is neither written nor created', async () => {
+        const result = await port.snapshot(items)
+        expect(result).toMatchObject({ ok: true, switchOn: false })
+        expect(result.ok && result.views.get('r1')).toEqual({ arm: null, entry: null })
+        expect(store.writes).toEqual([])
+        expect(store.files.has(SCHEDULE_STATE_KEY)).toBe(false)
+    })
+
+    test('the switch must be exactly true', async () => {
+        seed({ runs: { on: 'true' } })
+        expect(await port.snapshot(items)).toMatchObject({ ok: true, switchOn: false })
+    })
+
+    test('a seal, the Node store and an unreadable file are refusals that write nothing', async () => {
+        seed()
+        const cleared = await clearScheduleArmsForRestore()
+        const writes = store.writes.length
+        expect(await port.snapshot(items)).toEqual({ ok: false, reason: 'sealed' })
+        if (cleared.ok) {
+            cleared.release()
+        }
+        rig.kind = 'node'
+        expect(await port.snapshot(items)).toEqual({ ok: false, reason: 'unsupported' })
+        rig.kind = 'tauri'
+        put('{broken')
+        expect(await port.snapshot(items)).toEqual({ ok: false, reason: 'unreadable' })
+        expect(store.writes).toHaveLength(writes)
+    })
 })
 
 describe('recordOutcome', () => {
@@ -781,13 +868,33 @@ describe('recordOutcome', () => {
         expect(store.writes).toHaveLength(writes)
     })
 
-    test('it needs no arm, switch, grace or caps, and refuses a ledger it cannot read', async () => {
-        put({ v: 1 })
+    test('it needs the switch but no arm, grace or caps, and refuses a ledger it cannot read', async () => {
+        put({ v: 1, runs: { on: true } })
         expect((await port.recordOutcome({ id: 'x', slot: 's', slotAt: 5, state: 'missed', reason: 'late' })).ok).toBe(true)
-        put({ v: 1, ledger: 'x' })
+        put({ v: 1, runs: { on: true }, ledger: 'x' })
         expect(await port.recordOutcome({ id: 'x', slot: 's', slotAt: 5, state: 'missed', reason: 'late' }))
             .toEqual({ ok: false, reason: 'unreadable', reports: [] })
         expect(file().ledger).toBe('x')
+    })
+
+    test.each([
+        ['absent', { v: 1 }],
+        ['off', { v: 1, runs: { on: false } }],
+        ['the string true', { v: 1, runs: { on: 'true' } }],
+        ['not an object', { v: 1, runs: true }],
+    ])('with the switch %s it writes nothing and answers switch-off', async (_name, state) => {
+        put(state)
+        const before = text()
+        expect(await port.recordOutcome({ id: 'x', slot: 's', slotAt: 5, state: 'skipped', reason: 'paused' }))
+            .toEqual({ ok: false, reason: 'switch-off', reports: [] })
+        expect(text()).toBe(before)
+        expect(store.writes).toEqual([])
+    })
+
+    test('an absent file stays absent: no outcome creates the state file', async () => {
+        expect(await port.recordOutcome({ id: 'x', slot: 's', slotAt: 5, state: 'skipped', reason: 'paused' }))
+            .toEqual({ ok: false, reason: 'switch-off', reports: [] })
+        expect(store.files.has(SCHEDULE_STATE_KEY)).toBe(false)
     })
 
     test('an earlier live claim is busy, a foreign one foreign, a stranded one becomes prior', async () => {

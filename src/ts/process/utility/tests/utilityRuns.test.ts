@@ -1,5 +1,5 @@
-import { describe, expect, test } from 'vitest'
-import { abortUtilityRun, startUtilityRun, utilityRunLive } from '../utilityRuns.svelte'
+import { describe, expect, test, vi } from 'vitest'
+import { abortUtilityRun, onUtilityRunEnded, startUtilityRun, utilityRunLive } from '../utilityRuns.svelte'
 
 describe('Utility runs', () => {
     test('a conversation holds one run at a time and ending it frees the conversation', () => {
@@ -39,6 +39,41 @@ describe('Utility runs', () => {
 
         expect(utilityRunLive('conv-late')).toBe(true)
         next?.end()
+    })
+
+    test('the end listener fires once per run, after end() returns, never on abort alone and never on a second end()', async () => {
+        const seen: number[] = []
+        const off = onUtilityRunEnded(() => seen.push(seen.length))
+        const run = startUtilityRun('conv-listen')
+        abortUtilityRun(run?.id ?? '')
+        await Promise.resolve()
+        expect(seen).toEqual([])
+        run?.end()
+        expect(seen).toEqual([])
+        await Promise.resolve()
+        expect(seen).toEqual([0])
+        run?.end()
+        await Promise.resolve()
+        expect(seen).toEqual([0])
+        off()
+        const next = startUtilityRun('conv-listen')
+        next?.end()
+        await Promise.resolve()
+        expect(seen).toEqual([0])
+    })
+
+    test('a throwing end listener is logged and the others still run', async () => {
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => { })
+        const seen: string[] = []
+        const offThrowing = onUtilityRunEnded(() => { throw new Error('boom') })
+        const offOk = onUtilityRunEnded(() => seen.push('ok'))
+        startUtilityRun('conv-throw')?.end()
+        await Promise.resolve()
+        expect(seen).toEqual(['ok'])
+        expect(logged).toHaveBeenCalled()
+        offThrowing()
+        offOk()
+        logged.mockRestore()
     })
 
     test('aborting an id that is not live reports false', () => {

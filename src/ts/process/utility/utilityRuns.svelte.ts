@@ -16,7 +16,34 @@ interface LiveRun {
 }
 
 const liveRuns = new Map<string, LiveRun>()
+const endListeners = new Set<() => void>()
 let nextRunNumber = 0
+
+/**
+ * Calls `listener` once for every run that ends, in a microtask after `end()` so the ending code finishes first. A run that is
+ * only aborted has not ended; a second `end()` of the same run notifies nobody. A listener that throws is logged. Returns its unsubscribe.
+ */
+export function onUtilityRunEnded(listener: () => void): () => void {
+    endListeners.add(listener)
+    return () => {
+        endListeners.delete(listener)
+    }
+}
+
+function notifyRunEnded(): void {
+    if (endListeners.size === 0) {
+        return
+    }
+    queueMicrotask(() => {
+        for (const listener of [...endListeners]) {
+            try {
+                listener()
+            } catch (error) {
+                console.error('Utility: A run-end listener failed:', error)
+            }
+        }
+    })
+}
 
 /**
  * Starts a run for `conversationId`, or returns null while that conversation already has a live run. An aborted run
@@ -34,7 +61,9 @@ export function startUtilityRun(conversationId: string): UtilityRun | null {
         id,
         signal: controller.signal,
         end: () => {
-            liveRuns.delete(id)
+            if (liveRuns.delete(id)) {
+                notifyRunEnded()
+            }
         },
     }
 }
@@ -61,7 +90,7 @@ export function abortConversationRuns(conversationId: string): number {
     return aborted
 }
 
-/** Aborts every live run; returns how many were aborted. The notification Stop calls it: at most one run is live at a time. */
+/** Aborts every live run; returns how many were aborted. The notification Stop calls it: a run per conversation may be live, and all of them stop. */
 export function abortAllUtilityRuns(): number {
     let aborted = 0
     for (const live of liveRuns.values()) {

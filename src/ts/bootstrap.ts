@@ -611,6 +611,13 @@ export async function loadData() {
                 } catch (error) {
                     console.error(error)
                 }
+                // The scheduled runs of this page: the abandoned-claim pass, and the runner only when the device switch is on.
+                // Loaded on demand and never awaited, so boot neither waits for it nor pulls the runner into its graph.
+                try {
+                    void import('./process/utility/schedules/scheduledRunBoot').then((boot) => boot.scheduledRunsAtBoot()).catch(console.error)
+                } catch (error) {
+                    console.error(error)
+                }
                 // After saving has started: the reconcile appends replies the native side received while this page
                 // could not see them, and their saves are waited for through the commits saveDb makes.
                 startNativeReply()

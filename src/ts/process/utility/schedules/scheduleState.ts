@@ -16,8 +16,8 @@ import { ScheduleRecordGuardError, introducedForbidden } from './scheduleRecordG
  * page's change is never overwritten from a stale copy. Every write is a step of one chain, and a seal set by the restore clear
  * refuses arm writes until it is released.
  *
- * The file is created only by `writeScheduleArm`, `updateScheduleState` (the first ledger entry `recordOutcome` writes) or
- * `patchScheduleState`. The restore clear never creates it: a clear that finds no file reads only and
+ * The file is created only by `writeScheduleArm`, `patchScheduleState` (reminders) and the later switch writer; no claim-port
+ * step creates it, because each needs the switch or an existing ledger entry. The restore clear never creates it: a clear that finds no file reads only and
  * writes nothing.
  */
 export const SCHEDULE_STATE_KEY = 'consent/schedule-state.json'

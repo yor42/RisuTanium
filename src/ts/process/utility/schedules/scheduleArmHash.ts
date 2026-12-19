@@ -19,7 +19,11 @@ import type { ScheduleArm } from './scheduleState'
  */
 const HASH_VERSION = 1
 
-export async function scheduleArmHash(definition: unknown, model?: unknown): Promise<string | null> {
+/**
+ * The exact canonical string the hash encodes, or `null` where the hash is `null`. Synchronous and never throws, so a caller can
+ * compare two readings of a definition without hashing.
+ */
+export function scheduleArmHashInput(definition: unknown, model?: unknown): string | null {
     try {
         const plain = toPlainJson(definition)
         if (typeof plain !== 'object' || plain === null || Array.isArray(plain)) {
@@ -36,7 +40,16 @@ export async function scheduleArmHash(definition: unknown, model?: unknown): Pro
             }
             input.model = plainModel
         }
-        return await sha256Hex(new TextEncoder().encode(canonicalJson(input)))
+        return canonicalJson(input)
+    } catch {
+        return null
+    }
+}
+
+export async function scheduleArmHash(definition: unknown, model?: unknown): Promise<string | null> {
+    try {
+        const input = scheduleArmHashInput(definition, model)
+        return input === null ? null : await sha256Hex(new TextEncoder().encode(input))
     } catch {
         return null
     }

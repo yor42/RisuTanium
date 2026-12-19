@@ -5,7 +5,7 @@
  */
 import { createHash } from 'node:crypto'
 import { describe, expect, test } from 'vitest'
-import { isArmed, makeArm, scheduleArmHash } from '../scheduleArmHash'
+import { isArmed, makeArm, scheduleArmHash, scheduleArmHashInput } from '../scheduleArmHash'
 
 const sha = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex')
 
@@ -59,6 +59,28 @@ describe('scheduleArmHash', () => {
         expect(await scheduleArmHash({ a: 1 }, 1n)).toBeNull()
         for (const value of [null, undefined, 'x', 4, [1], () => 1]) {
             expect(await scheduleArmHash(value)).toBeNull()
+        }
+    })
+})
+
+describe('scheduleArmHashInput', () => {
+    test('is the canonical string the hash encodes, synchronously, for every input including the null cases', async () => {
+        const model = { m: [true, undefined] }
+        for (const [definition, withModel] of [[DEFINITION, undefined], [DEFINITION, model], [{ a: 1 }, null]] as const) {
+            const input = scheduleArmHashInput(definition, withModel)
+            expect(input).not.toBeNull()
+            expect(await scheduleArmHash(definition, withModel)).toBe(sha(input as string))
+        }
+        expect(scheduleArmHashInput({ a: 1 }, { m: [true, undefined] })).toBe('{"hv":1,"item":{"a":1},"model":{"m":[true,null]}}')
+        expect(scheduleArmHashInput({ ...DEFINITION, paused: true, updatedAt: 9 })).toBe(scheduleArmHashInput(DEFINITION))
+    })
+
+    test('is null exactly where the hash is null, and never throws', async () => {
+        const cycle: Record<string, unknown> = { a: 1 }
+        cycle.self = cycle
+        for (const [definition, model] of [[cycle, undefined], [{ a: 1n }, undefined], [{ a: 1 }, () => 1], [{ a: 1 }, 1n], [null, undefined], [[1], undefined]] as const) {
+            expect(scheduleArmHashInput(definition, model)).toBeNull()
+            expect(await scheduleArmHash(definition, model)).toBeNull()
         }
     })
 })

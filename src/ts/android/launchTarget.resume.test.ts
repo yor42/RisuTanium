@@ -20,17 +20,26 @@ const openChatMock = vi.hoisted(() => vi.fn())
 const resume = vi.hoisted(() => ({
     loads: 0,
     importFails: false,
+    /** Set by `useRealPlan`: the one registered factory then serves the real plan instead of the seam. */
+    realFactory: null as null | (() => Promise<Record<string, unknown>>),
     plan: vi.fn(),
     apply: vi.fn(),
     deps: vi.fn(),
 }))
 
-/** Registered per test (not hoisted) so each launch's dynamic import evaluates the factory afresh and a failed load can be staged. */
+/**
+ * Registered per test (not hoisted) so each launch's dynamic import evaluates the factory afresh and a failed load can be staged.
+ * It is the only registration for the path: two pending registrations for one path resolve in parallel and the one that
+ * finishes last wins, so a test that wants the real plan swaps `resume.realFactory` instead of registering again.
+ */
 function mockResumeModule(): void {
     vi.doMock('src/lib/Utility/startupResume', () => {
         resume.loads++
         if (resume.importFails) {
             throw new Error('chunk')
+        }
+        if (resume.realFactory !== null) {
+            return resume.realFactory()
         }
         return { planStartupResume: resume.plan, applyStartupResume: resume.apply, productionStartupResumeDeps: resume.deps }
     })
@@ -233,6 +242,7 @@ beforeEach(() => {
     pickMock.mockImplementation(fakePick)
     resume.loads = 0
     resume.importFails = false
+    resume.realFactory = null
     resume.plan.mockReset()
     resume.apply.mockReset()
     resume.deps.mockReset()
@@ -419,7 +429,7 @@ describe('T9: a failing resume leaves the boot legacy', () => {
 describe('MGR-R11: the real plan over the real assistant store', () => {
     /** The real plan and the real production deps, with only the app-shell reads (idle Home, visible Hybrid) replaced. */
     function useRealPlan(): void {
-        vi.doMock('src/lib/Utility/startupResume', async () => {
+        resume.realFactory = async () => {
             const actual = await vi.importActual<typeof import('src/lib/Utility/startupResume')>('src/lib/Utility/startupResume')
             return {
                 planStartupResume: actual.planStartupResume,
@@ -451,7 +461,7 @@ describe('MGR-R11: the real plan over the real assistant store', () => {
                     engineIdle: () => true,
                 }),
             }
-        })
+        }
     }
 
     async function seedDefaultAssistant(persona: string | undefined): Promise<void> {
