@@ -15,8 +15,13 @@ Two stages. Engine: PR #2384 (merged). UI: branch `claude/createfromchar`, the l
 - Gate 2: fresh opus-reviewer (asset-lifecycle contract) R1 [REJECT] on one test defect (T10 matched a short id inside random UUIDs, about 18% flaky); fixed with a non-hex source id. R2 (fresh Sonnet reviewer) [APPROVE].
 - Session copy pass (ui-copy): start help lines dropped, grid label "Create an assistant". The candidate tile's attribute is `data-picked`, not `data-selected`, because `data-selected` is a closed theme-pack state surface.
 
+## Device rows (Note 9, 2026-12-20)
+Debug APK built from e703ca78c (`src` identical to the PR head), SHA-256 F859143938CBCE4CB8C740C1C278AF9D0B61DB6DABE704971E0F0C4D4F9BF6F4; synthetic cards only, Wi-Fi off read back at start and end; card files delivered as an in-page File over CDP (the guard's `file-chooser` verb could not read `/sdcard/Download`).
+- DV-2366-1, archived source (phone 1): pass. Both library characters listed with the startup cold storage on; "Loading CFC Archived..." then the preview in about 240 ms; description shown literally with `{{char}}` and `<b>`; 16 of 24 emotion images on, the extra PNG off and the `.txt` asset marked not an image; thumbnails decoded and the grid scrolled without visible jank; Back stepped to the source list with the manager open; Create made the assistant and the library still held 2 characters. Not read: the slot's `coldstorage` flag (no CDP route to the database); the read path only reads a copy.
+- DV-2366-2, card file (phone 1): pass. "Reading the card file" draws above the dimmed manager; the preview followed (about 365 ms for a 5.9 MB card); the created assistant appeared and the library count stayed at 2. The progress card's Cancel was enabled and on top in the DOM but was not tapped; the card is the importer's own, unchanged by this PR.
+- DV-2366-3, grid entry (phone 2, rerun with a hold gesture): pass. One picked character shows "Create an assistant" in the bulk menu, which opens the manager on "From CFC Live"; two picked characters show no such item.
+
 ## Leftovers
-- Note 9 device rows (maintainer chose to run them before merge): card-read progress card above the manager, a large archived character's read (busy state, stays archived), 24 thumbnails decoding. Results are recorded below when run.
 - Gate 2 F2 (editorial, accepted): a dev build logs Svelte `ownership_invalid_mutation` warnings because the preview's children mutate the `draft` prop; behaviour is correct and production is unaffected. A later touch can pass the draft with `bind:` or route edits through nav.
 - Refresh/linked mode stays unbuilt (MC-13871); a later ticket decides it.
 
