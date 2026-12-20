@@ -30,10 +30,10 @@ export type RunNowRefusal =
     | 'absent' | 'not-ready' | 'pending' | 'state-unreadable' | 'sealed' | 'store-refused' | 'unsupported' | 'resolved' | 'already-done' | 'changed'
 
 /**
- * The command's answer. `not-sent`: the send did not store the message (`send` is its refusal, or null when the conversation did
- * not open or the send threw); nothing was recorded and the run is still offered. `not-recorded`: the message was stored but the
- * slot could not be marked done; `code` is the port's refusal, and `resolved` means the slot was settled elsewhere while the reply
- * ran, so it is not offered either.
+ * The command's answer. `not-sent`: the send did not store the message (`send` is its refusal, a `sent` result with `saved: false`
+ * that stored no turn, or null when the conversation did not open or the send threw); nothing was recorded and the run is still
+ * offered. `not-recorded`: the message was stored but the slot could not be marked done; `code` is the port's refusal, and
+ * `resolved` means the slot was settled elsewhere while the reply ran, so it is not offered either.
  */
 export type RunNowResult =
     | { ok: true, already: boolean }

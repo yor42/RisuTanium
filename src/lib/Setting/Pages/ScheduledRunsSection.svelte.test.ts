@@ -36,6 +36,8 @@ const mocks = vi.hoisted(() => ({
     resetRunCaps: vi.fn(),
     setScheduleSwitch: vi.fn(),
     isAndroid: vi.fn(() => false),
+    runNow: vi.fn(),
+    runNowAction: vi.fn(),
 }))
 
 vi.mock('../../../ts/alert', () => ({ alertConfirm: mocks.alertConfirm, alertToast: mocks.alertToast }))
@@ -53,10 +55,18 @@ vi.mock('../../../ts/process/utility/schedules/runCommands', () => ({
     saveRunCaps: mocks.saveRunCaps,
     resetRunCaps: mocks.resetRunCaps,
     setScheduleSwitch: mocks.setScheduleSwitch,
+    runNow: mocks.runNow,
+}))
+// The seam keeps its real `lastRunLine`; its engine-facing dependencies load only when a tap reaches them, which this suite never does.
+vi.mock('../../../ts/process/utility/schedules/runNowAction', async (original) => ({
+    ...(await original<typeof import('../../../ts/process/utility/schedules/runNowAction')>()),
+    runNowAction: mocks.runNowAction,
 }))
 
 import { language } from '../../../lang'
 import { requestRescan, resetRemindRuntimeForTests } from '../../../ts/process/utility/schedules/remindRuntime'
+import { formatRunWhen } from '../../../ts/process/utility/schedules/runCopy'
+import type { RunNowOutcome } from '../../../ts/process/utility/schedules/runNowAction'
 import { capsOf } from '../../../ts/process/utility/schedules/scheduleLedger'
 import { resetRunnerStatusForTests, setRunnerStatus } from '../../../ts/process/utility/schedules/scheduleRunnerStatus'
 import { resetPageStorageModeForTests, setPageStorageMode } from '../../../ts/storage/pageStorageMode'
@@ -596,5 +606,125 @@ describe('the runner status line', () => {
         setPageStorageMode({ kind: 'store2' })
         await settle()
         expect(line(root)?.textContent).toBe(text.runnerWaiting)
+    })
+})
+
+describe('Run now', () => {
+    const missed = (at = Date.UTC(2027, 0, 4, 9, 31)): RunListEntry['last'] => ({ slot: 's1', slotAt: 1000, state: 'missed', at, owner: null })
+    const runNowButton = (root: ParentNode): HTMLButtonElement | null => byId(root, 'scheduled-run-now')?.querySelector('button') ?? null
+
+    beforeEach(() => {
+        setRunnerStatus('running')
+        mocks.runNowAction.mockResolvedValue({ kind: 'none' } satisfies RunNowOutcome)
+    })
+
+    test('R1 an eligible missed row offers Run now', async () => {
+        const root = await render(listing([row('a1', 'active', { last: missed() })]))
+        expect(byId(root, 'scheduled-run-now')).not.toBeNull()
+        expect(runNowButton(root)?.textContent?.trim()).toBe(text.runNow)
+        expect(labels(root)[0]).toBe(text.runNow)
+    })
+
+    test('R2 a tap hands the entry to the action once, shows its error or note, and reads the list again', async () => {
+        const target = row('a1', 'active', { last: missed() })
+        const root = await render(listing([target]))
+        mocks.runNowAction.mockResolvedValueOnce({ kind: 'error', text: 'It failed.' })
+        const before = mocks.listRuns.mock.calls.length
+        runNowButton(root)!.click()
+        await settle()
+        expect(mocks.runNowAction).toHaveBeenCalledTimes(1)
+        expect(mocks.runNowAction.mock.calls[0][0].fields).toEqual(target.fields)
+        expect(byId(root, 'scheduled-runs-action-error')?.textContent).toBe('It failed.')
+        expect(mocks.listRuns.mock.calls.length).toBeGreaterThan(before)
+        mocks.runNowAction.mockResolvedValueOnce({ kind: 'note', text: 'It was sent.' })
+        runNowButton(root)!.click()
+        await settle()
+        expect(byId(root, 'scheduled-runs-action-note')?.textContent).toBe('It was sent.')
+        expect(byId(root, 'scheduled-runs-action-error')).toBeNull()
+    })
+
+    test('R3 an answer of none shows no error and no note', async () => {
+        const root = await render(listing([row('a1', 'active', { last: missed() })]))
+        expect(byId(root, 'scheduled-run-now')).not.toBeNull()
+        runNowButton(root)!.click()
+        await settle()
+        expect(mocks.runNowAction).toHaveBeenCalledTimes(1)
+        expect(byId(root, 'scheduled-runs-action-error')).toBeNull()
+        expect(byId(root, 'scheduled-runs-action-note')).toBeNull()
+    })
+
+    test('R4 a run done by you reads done by you, and a plain done run keeps its line', async () => {
+        const at = Date.UTC(2027, 0, 4, 9, 31)
+        const byYou = await render(listing([row('a1', 'active', { last: { slot: 's1', slotAt: 1000, state: 'done', reason: 'by-you', at, owner: null } })]))
+        const line = byId(byYou, 'scheduled-run-last')!.textContent
+        expect(line).not.toBe(text.lastDone(formatRunWhen(at)))
+        expect(line).toBe(text.lastDoneByYou(formatRunWhen(at)))
+    })
+
+    test('R5 while a Run now is in flight its buttons are disabled, a second tap does nothing, and only the row\'s own actions lock', async () => {
+        let release: (value: RunNowOutcome) => void = () => {}
+        mocks.runNowAction.mockReturnValue(new Promise<RunNowOutcome>((resolve) => { release = resolve }))
+        const root = await render(listing([row('a1', 'active', { last: missed() }), row('a2', 'active', { last: missed() })]))
+        const items = [...root.querySelectorAll<HTMLElement>('[data-testid="scheduled-run-item"]')]
+        const deleteOf = (item: HTMLElement): HTMLButtonElement => [...item.querySelectorAll('button')].find((button) => button.textContent?.trim() === text.delete)!
+        expect(runNowButton(items[0])).not.toBeNull()
+        runNowButton(items[0])!.click()
+        runNowButton(items[0])!.click()
+        await settle()
+        expect(mocks.runNowAction).toHaveBeenCalledTimes(1)
+        expect(runNowButton(items[0])!.disabled).toBe(true)
+        expect(runNowButton(items[1])!.disabled).toBe(true)
+        expect(deleteOf(items[0]).disabled).toBe(true)
+        expect(deleteOf(items[1]).disabled).toBe(false)
+        release({ kind: 'none' })
+        await settle()
+        expect(runNowButton(items[0])!.disabled).toBe(false)
+        expect(deleteOf(items[0]).disabled).toBe(false)
+    })
+
+    test.each<[string, RunListEntry['last']]>([
+        ['done', { slot: 's1', slotAt: 1000, state: 'done', at: 5, owner: null }],
+        ['done by you', { slot: 's1', slotAt: 1000, state: 'done', reason: 'by-you', at: 5, owner: null }],
+        ['failed', { slot: 's1', slotAt: 1000, state: 'failed', at: 5, owner: null }],
+        ['no entry', null],
+    ])('G1 (G) a row whose last outcome is %s has no Run now', async (_name, last) => {
+        const root = await render(listing([row('a1', 'active', { last })]))
+        expect(byId(root, 'scheduled-run-item')).not.toBeNull()
+        expect(byId(root, 'scheduled-run-now')).toBeNull()
+    })
+
+    test('G1 (G) a row whose conversation is gone has no Run now', async () => {
+        const root = await render(listing([row('a1', 'active', { last: missed(), conversationGone: true, title: null })]))
+        expect(byId(root, 'scheduled-run-item')).not.toBeNull()
+        expect(byId(root, 'scheduled-run-now')).toBeNull()
+    })
+
+    test('G2 (G) with no host to run on there is no Run now, and it comes back with the host', async () => {
+        setRunnerStatus('no-host')
+        const root = await render(listing([row('a1', 'active', { last: missed() })]))
+        expect(byId(root, 'scheduled-run-item')).not.toBeNull()
+        expect(byId(root, 'scheduled-run-now')).toBeNull()
+        setRunnerStatus('running')
+        await settle()
+        expect(byId(root, 'scheduled-run-now')).not.toBeNull()
+    })
+
+    test('G3 (G) a read-only page has no Run now', async () => {
+        setPageStorageMode({ kind: 'read-only', reason: 'backend-unavailable' })
+        const root = await render(listing([row('a1', 'active', { last: missed() })]))
+        expect(byId(root, 'scheduled-run-item')).not.toBeNull()
+        expect(byId(root, 'scheduled-run-now')).toBeNull()
+    })
+
+    test('G4 (G) off the app there is no Run now', async () => {
+        const root = await render(listing([row('a1', 'active', { last: missed() })], { ok: false, reason: 'unsupported' }))
+        expect(byId(root, 'scheduled-run-item')).not.toBeNull()
+        expect(byId(root, 'scheduled-run-now')).toBeNull()
+    })
+
+    test('G5 (G) a plain done run keeps the done line', async () => {
+        const at = Date.UTC(2027, 0, 4, 9, 31)
+        const root = await render(listing([row('a1', 'active', { last: { slot: 's1', slotAt: 1000, state: 'done', at, owner: null } })]))
+        expect(byId(root, 'scheduled-run-last')?.textContent).toBe(text.lastDone(formatRunWhen(at)))
     })
 })

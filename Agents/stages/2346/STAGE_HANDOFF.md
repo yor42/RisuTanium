@@ -27,3 +27,21 @@ Tier 2, critical contracts. Plan r1 `PLAN.md`; Gate 1 `g1-r1.md` [EDITORIAL], fo
 4. Two pages on one profile could both pass the fresh check and send twice (not proven reachable on Android).
 5. Pre-flip state-file entry resolved through the fall-back leaves no host row (existing limit).
 6. Node state file follow-up (scope cut, MC-14054): lane A to name the issue.
+
+# #2346 UI stage (runnowui): stage handoff
+
+Branch `claude/runnowui`, base origin/main `3693a4d62` (merged up before the PR). Rulings MC-14220..14224 in `Agents/mc/runnowui.md`. PR body `Closes #2346`, `Refs #2150`. Gate records in `ui/` (SIZING, PLAN r2, g1-r1 [REJECT], g1-r2 [ACCEPT], impl-1, tr-1, g2-r1 [ACCEPT]).
+
+## Completed
+- `runNowAction.ts` (new seam): picks the preset (assistant's, then the run's, then the current Utility preset; none gives the explain-on-tap message, MC-14222/14223), asks the confirm (MC-14220; Cancel calls nothing), runs `runNow` with an open-then-send closure and maps every `RunNowResult` and send refusal (by `send.reason`) to a UI outcome.
+- `ScheduledRunsSection.svelte`: a Run now button on eligible rows only (not off app, not `no-host`, not read-only); one Run now in flight; Settings stays in front (MC-14224); the last line reads "Last: done by you" for `isDoneByYou`. Run list only (MC-14221); runCopy.ts and runNotices.ts untouched.
+- `en.ts` 9 keys plus the 7 locales; localeParity passes. Copy presents Run now as optional recovery (lane A constraint, Direction-Autonomous-Execution-2026-12-21).
+- Engine leftovers: doc comments in `scheduleRunNow.ts` and `runCommands.ts` cover `sent` with `saved:false`; MC-14054 now points to #2395.
+
+## Tests
+Red before green: section tests 6 failed on the unchanged code (reproduced independently at Gate 2); green: section + seam + localeParity 90 passed; schedules folder passed. svelte-check 0 errors. Mutants: 21 coder mutants and 7 reviewer mutants killed.
+
+## Leftovers
+1. Device rows owed (Note 9, leased, synthetic data, https mock for a successful reply): D1 Run now on a missed native row shows "done by you" and no later missed toast (also closes engine leftover 1); D2 Cancel sends nothing; D3 leave question with a live reply elsewhere; D4 deleted run preset falls back to the current one; D5 360 dp row and long title; D6 a token-cap question during a Run now reply while Settings is open (MC-14224 caveat).
+2. Engine leftovers 2-5 above stand (Kotlin CI, crash window, two pages, pre-flip fall-back).
+3. Optional: `sealed` uses the generic copy, though `failSealed` exists.

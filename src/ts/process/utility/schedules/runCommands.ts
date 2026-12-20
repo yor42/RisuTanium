@@ -847,8 +847,8 @@ function snapshotRefusal(reason: 'sealed' | 'unsupported' | 'unreadable' | 'fail
  * The order is the contract. `id` must be a readable `run` item of `target.conversationId` (a reminder shares the ledger shape,
  * so the ledger alone cannot tell them apart); the port must be active; a fresh read must still show the target's outcome as the
  * newest entry; then `send`, which resolves `sent` once the person's message is stored, whatever becomes of the reply; and only
- * then the record, so a refused or failed send leaves the run offered. A crash between the send and the record may offer it once
- * more. This is the only caller of `resolveByYou` on the ports, which accept any valid id. Never rejects.
+ * then the record, so a refused or failed send, or a `sent` result with `saved: false` (no turn stored), leaves the run offered.
+ * A crash between the send and the record may offer it once more. This is the only caller of `resolveByYou` on the ports, which accept any valid id. Never rejects.
  */
 export async function runNow(target: RunNowTarget, send: () => Promise<SendResult | null>): Promise<RunNowResult> {
     const list = readSchedules(DBState.db.utilitySchedules)
