@@ -20,6 +20,7 @@
 import { writable } from 'svelte/store'
 import { beginInFlight, inFlightKinds, type InFlightKind } from '../inFlightWork'
 import { holdKeepScreenOn } from '../../android/keepScreenOn'
+import { holdRestoreTone } from '../../android/restoreTone'
 
 /** Names the kind of work in an entry, so entries can be told apart. */
 export type BusyKind =
@@ -74,6 +75,9 @@ const RESTORE_TOKEN_MAX_AGE_MS = 24 * 60 * 60 * 1000
 const inFlightTokens = new Map<BusyHandle, () => void>()
 // A backup restore keeps the Android screen on while its entry is open: the copy is page-driven, and a screen-off run stalled.
 const screenHolds = new Map<BusyHandle, () => void>()
+// A backup load also plays the inaudible keep-alive tone, so the page keeps running while hidden. It only helps the load
+// run: a refused or failed tone never changes the entry, its token or its screen hold.
+const toneHolds = new Map<BusyHandle, () => void>()
 
 // Diagnostic bookkeeping only: it never feeds a busy answer. Start times live
 // beside the handle so `BusyHandle` stays `{ kind, end }`.
@@ -123,6 +127,11 @@ export function beginBusy(kind: BusyKind): BusyHandle {
                 screenHolds.delete(handle)
                 releaseScreen()
             }
+            const releaseTone = toneHolds.get(handle)
+            if (releaseTone) {
+                toneHolds.delete(handle)
+                releaseTone()
+            }
             const endToken = inFlightTokens.get(handle)
             if (endToken) {
                 inFlightTokens.delete(handle)
@@ -138,6 +147,7 @@ export function beginBusy(kind: BusyKind): BusyHandle {
         : beginInFlight('busy', { maxAgeMs: BUSY_TOKEN_MAX_AGE_MS }))
     if (kind === 'backupLoad') {
         screenHolds.set(handle, holdKeepScreenOn())
+        toneHolds.set(handle, holdRestoreTone())
     }
     return handle
 }
@@ -295,6 +305,10 @@ export function resetBusyActionsForTest(): void {
         endToken()
     }
     inFlightTokens.clear()
+    for (const releaseTone of toneHolds.values()) {
+        releaseTone()
+    }
+    toneHolds.clear()
     startedAtByHandle.clear()
     dialogMarks.clear()
     dialogMsByHandle.clear()
