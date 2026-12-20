@@ -1,5 +1,6 @@
 import { canonicalJson } from '../../../storage/store2/format/canonicalJson'
 import { utf8Length } from '../../../storage/store2/codec/normalize'
+import { reminderCardReserve } from './reminderCards'
 
 /**
  * The model of a saved Utility conversation: the in-memory shapes, the backstop constants, the reading tiers and the
@@ -395,25 +396,28 @@ export function boundAssistantTurn(turn: Turn, turnBytesLimit: number): Turn {
         }
         return next
     }
+    // The reminder cards are never cut: their reserve is held back from the budget, so the content is cut first and a later
+    // outcome write always fits.
+    const reserve = reminderCardReserve(turn)
     let built = build(turn.content)
-    if (turnBytes(built) <= budget) {
+    if (turnBytes(built) + reserve <= budget) {
         return built
     }
     cut = true
     const content = typeof turn.content === 'string' ? turn.content : ''
     built = build('')
-    let overhead = turnBytes(built)
+    let overhead = turnBytes(built) + reserve
     while (overhead > budget && steps !== undefined && steps.length > 0) {
         steps = steps.slice(0, -1)
         omitted += 1
         if (steps.length === 0) {
             steps = undefined
         }
-        overhead = turnBytes(build(''))
+        overhead = turnBytes(build('')) + reserve
     }
     while (overhead > budget && typeof error === 'string' && error.length > 0) {
         error = cutToCodePoints(error, Math.floor(Array.from(error).length / 2))
-        overhead = turnBytes(build(''))
+        overhead = turnBytes(build('')) + reserve
     }
     return build(cutToEncodedBytes(content, budget - overhead))
 }

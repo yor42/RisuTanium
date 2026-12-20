@@ -173,6 +173,11 @@ async function createMCPClient(mcp:string):Promise<MCPClientInstance | undefined
                 client = new ChecklistClient();
                 break;
             }
+            case 'internal:remind':{
+                const { RemindClient } = await import('./remindclient');
+                client = new RemindClient();
+                break;
+            }
             case 'internal:delegate':{
                 const { DelegateClient } = await import('./delegateclient');
                 client = new DelegateClient();

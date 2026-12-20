@@ -73,7 +73,7 @@ function fail(reason: RemindFailureReason, extra: { listReason?: ScheduleRefusal
     return { ok: false, reason, ...extra }
 }
 
-function liveViews(): ScheduleView[] | null {
+export function liveViews(): ScheduleView[] | null {
     const state = readSchedules(DBState.db.utilitySchedules)
     if (state.kind === 'container') {
         return null
@@ -149,10 +149,19 @@ function applyEdit(copy: JsonObject, text: string, date: string, h: number, m: n
 }
 
 /**
+ * Steps a caller adds to the synchronous section of a creation. `recheck` runs first in that section and a failure it
+ * answers is returned with nothing written; `afterWrite` runs right after the item was written, with nothing awaited in between.
+ */
+export interface CreateRemindHooks {
+    recheck?: () => RemindFailure | null
+    afterWrite?: () => void
+}
+
+/**
  * Creates a reminder for a conversation: validates, asks permission once (a decline still creates), writes the arm first and then
  * the item in one synchronous step after re-checking. A duplicate of an existing reminder is a flag, not a refusal.
  */
-export async function createRemind(input: CreateRemindInput, partial?: Partial<RemindDeps>): Promise<CreateRemindResult> {
+export async function createRemind(input: CreateRemindInput, partial?: Partial<RemindDeps>, hooks?: CreateRemindHooks): Promise<CreateRemindResult> {
     const deps = depsOf(partial)
     const text = input.text.trim()
     const now = deps.now()
@@ -195,6 +204,10 @@ export async function createRemind(input: CreateRemindInput, partial?: Partial<R
         }
     }
     // One synchronous step from here: nothing is awaited between the re-check and the write.
+    const blocked = hooks?.recheck?.() ?? null
+    if (blocked !== null) {
+        return blocked
+    }
     const after = liveViews()
     const checked = checkFields(text, input.date, input.h, input.m, deps.zone(), deps.now())
     if (checked !== null) {
@@ -210,6 +223,7 @@ export async function createRemind(input: CreateRemindInput, partial?: Partial<R
     if (written.ok === false) {
         return fail('list-refused', { listReason: written.reason })
     }
+    hooks?.afterWrite?.()
     requestRescan()
     return { ok: true, id, armed, duplicate }
 }

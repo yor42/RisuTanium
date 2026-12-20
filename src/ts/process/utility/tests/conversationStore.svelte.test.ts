@@ -16,7 +16,7 @@ import {
     appendUserTurn, conversationBytes, continueCapped, createConversation, deleteAllConversations, deleteConversation, deleteOldest, deletionCandidates,
     entryGuardTripped, getSavedConversation, isConversationTombstoned, newConversationRecord, pagesFit, placeholderConversations, readableConversations,
     resetConversationWriter, saveUnsavedWhole, scrubStoredError, setConversationHooks, setConversationWriterParams, settleAssistantTurn, storedAssistantTurn,
-    storedStep, totalSavedBytes, writeChecklist, writeRecordField,
+    storedStep, totalSavedBytes, writeChecklist, writeRecordField, writeReminderCardOutcome,
 } from '../conversations/conversationStore'
 import * as conversationStoreExports from '../conversations/conversationStore'
 import { classifyTurns, fileContextBoundary } from '../conversations/memoryEligibility'
@@ -596,8 +596,20 @@ describe('M1: file-context marks through the writers (memory eligibility)', () =
             'deleteConversation', 'deleteOldest', 'deletionCandidates', 'entryGuardTripped', 'getSavedConversation', 'isConversationTombstoned',
             'newConversationRecord', 'pagesFit', 'placeholderConversations', 'readableConversations', 'recordPresetOf', 'resetConversationWriter',
             'saveUnsavedWhole', 'scrubStoredError', 'setConversationHooks', 'setConversationWriterParams', 'settleAssistantTurn',
-            'storedAssistantTurn', 'storedStep', 'titleOf', 'totalSavedBytes', 'writeChecklist', 'writeRecordField',
+            'storedAssistantTurn', 'storedStep', 'titleOf', 'totalSavedBytes', 'writeChecklist', 'writeRecordField', 'writeReminderCardOutcome',
         ])
+    })
+
+    test('T13 guard: a reminder card outcome leaves every turn mark and every other turn as it was', () => {
+        const card = { v: 1, items: [{ n: 1, reminderId: 'r1', text: 't', date: '2026-06-11', h: 9, m: 0, zone: 'Asia/Seoul', state: 'pending' }] }
+        seed(hybridConversation([turn('u0', 'user', 'a', { fileCtx: 'task' }), turn('a1', 'assistant', 'b', { fileCtx: 'ctx', reminderCards: card }), turn('u2', 'user', 'c')]))
+        const before = getSavedConversation('c1')!.turns
+        expect(writeReminderCardOutcome('c1', 'a1', 1, { state: 'confirmed', decidedAt: 5 })).toEqual({ ok: true })
+        const next = getSavedConversation('c1')!.turns
+        expect(next.map(item => item.fileCtx)).toEqual(['task', 'ctx', undefined])
+        expect(next[0]).toBe(before[0])
+        expect(next[2]).toBe(before[2])
+        expect(next[1]).toMatchObject({ content: 'b', fileCtx: 'ctx' })
     })
 })
 

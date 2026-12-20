@@ -231,8 +231,8 @@ describe('legacy classifyTool equivalence', () => {
             }
         }
         expect(pairs).toBeGreaterThan(60)
-        // internal:checklist and internal:delegate are new (no legacy class): they are the only classified URLs outside the legacy table.
-        expect(classifiedInternalUrls().sort()).toEqual([...Object.keys(OLD), 'internal:checklist', 'internal:delegate'].sort())
+        // internal:checklist, internal:delegate and internal:remind are new (no legacy class): they are the only classified URLs outside the legacy table.
+        expect(classifiedInternalUrls().sort()).toEqual([...Object.keys(OLD), 'internal:checklist', 'internal:delegate', 'internal:remind'].sort())
     })
 })
 

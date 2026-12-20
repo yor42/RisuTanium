@@ -18,6 +18,7 @@ import type { ScheduleView } from '../../ts/process/utility/schedules/scheduleLi
 const mocks = vi.hoisted(() => ({ alertToast: vi.fn(), createRemind: vi.fn(), editRemind: vi.fn() }))
 vi.mock('../../ts/alert', () => ({ alertToast: mocks.alertToast }))
 vi.mock('../../ts/process/utility/schedules/remindCommands', () => ({ createRemind: mocks.createRemind, editRemind: mocks.editRemind }))
+vi.mock('../../ts/process/utility/schedules/remindCardCommands', () => ({ confirmReminderCard: vi.fn() }))
 
 import { language } from '../../lang'
 import ReminderEditor from './ReminderEditor.svelte'
