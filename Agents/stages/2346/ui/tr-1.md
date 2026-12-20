@@ -1,0 +1,3 @@
+DONE. 9 keys added per locale (cn, de, es, ja, ko, vi, zh-Hant): lastDoneByYou after lastRunning; the other 8 after deleteConfirm in scheduledRuns. 9 lines x 7 locales, CRLF kept (CR==LF each file).
+Test: vitest run src/lang -> 17 files, 356 tests passed (localeParity included).
+Term choices to review: preset per locale (de Voreinstellung, es preset, vi cai dat truoc, zh-Hant preset-set term, ko/ja katakana); Utility -> cn/zh-Hant 工具/工具 (matches existing empty-state), de Werkzeuge, es Utilidad, vi Tiện ích. ko runNowConfirm uses "(으)로" after ${preset}. lastDoneByYou "done by you": ko 직접 완료, ja あなたが完了, cn/zh-Hant 由你完成. Consequence strings neutral. Quotes: de uses low/high German quotes, zh-Hant 「」, ja 「」, others straight.
