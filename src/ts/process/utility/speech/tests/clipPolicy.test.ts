@@ -27,6 +27,8 @@ describe('speechEndpoint', () => {
         ['https://tts.example.com/v1/audio/speech', 'https://tts.example.com/v1/audio/speech'],
         ['https://tts.example.com/v1/audio/speech/', 'https://tts.example.com/v1/audio/speech'],
         ['http://127.0.0.1:8000/v1', 'http://127.0.0.1:8000/v1/audio/speech'],
+        ['https://tts.example.com/v1/AUDIO/SPEECH', 'https://tts.example.com/v1/AUDIO/SPEECH'],
+        ['https://tts.example.com/Audio/Speech/', 'https://tts.example.com/Audio/Speech'],
     ])('builds %s as %s without duplicating the segment', (base, expected) => {
         const result = speechEndpoint(base, anon)
         expect(result.ok && result.url).toBe(expected)
@@ -39,6 +41,8 @@ describe('speechEndpoint', () => {
         'https://user:pw@tts.example.com/v1',
         'https://tts.example.com/v1?x=1',
         'https://tts.example.com/v1#frag',
+        'https://tts.example.com/v1?',
+        'https://tts.example.com/v1#',
         'not a url',
         '',
     ])('refuses %s', (base) => {
@@ -79,6 +83,8 @@ describe('speechEndpoint', () => {
             'http://192.169.1.1/v1',
             'http://169.253.1.1/v1',
             'http://11.0.0.1/v1',
+            'http://100.64.0.1/v1',
+            'http://100.127.255.254/v1',
             'http://[2001:db8::1]/v1',
             'http://[::ffff:8.8.8.8]/v1',
             'http://[fec0::1]/v1',
@@ -199,6 +205,15 @@ describe('readBounded', () => {
 })
 
 describe('redactDetail and readErrorDetail', () => {
+    it('finds a key that a control character was inserted into', () => {
+        const secret = 'sk-ABCDEFGHIJKLMNOP'
+        for (const control of ['\u0000', '\r\n', '\u001b', '\t']) {
+            const text = `bad key ${secret.slice(0, 8)}${control}${secret.slice(8)} given`
+            expect(redactDetail(text, [secret])).toBe('bad key [redacted] given')
+        }
+        expect(redactDetail('line one\nline two', ['sk-ABCDEFGHIJKLMNOP'])).toBe('line one line two')
+    })
+
     it('replaces every occurrence of every secret and truncates to 200 characters', () => {
         const text = redactDetail('bad key sk-SECRET-1 and sk-SECRET-1 again, also tok-2', ['sk-SECRET-1', 'tok-2'])
         expect(text).not.toContain('sk-SECRET-1')

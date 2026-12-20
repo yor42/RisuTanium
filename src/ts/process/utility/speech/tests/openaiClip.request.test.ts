@@ -1,9 +1,9 @@
 // @vitest-environment node
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createOpenAIClipAdapter, type ApprovedClipConnection } from '../adapters/openaiClip'
 import type { SpeechTransport, SpeechTransportRequest } from '../transport'
 import type { SpeechAdapter, SpeechRequest } from '../types'
-import { cancelTTSPlayback } from '../../../ttsPlayback'
+import { cancelTTSPlayback, currentTTSSignal } from '../../../ttsPlayback'
 import { inFlightKinds, resetInFlightForTest } from '../../../inFlightWork'
 
 interface Captured {
@@ -70,9 +70,11 @@ describe('clip request', () => {
         expect(calls[0].request.headers).toEqual({ 'Content-Type': 'application/json', Authorization: 'Bearer sk-SENTINEL-CONN' })
     })
 
-    it('returns the clip with its mime type and the playback era of its start', async () => {
+    it('returns the clip with its mime type, bytes and the playback era of its start', async () => {
         const { transport } = capture()
+        const era = currentTTSSignal()
         const result = await build({}, transport).start({ text: 'Hi.' }, live())
+        expect(result.ok && result.output.kind === 'clip' && result.output.era).toBe(era)
         expect(result.ok && result.output.kind === 'clip' && result.output.mimeType).toBe('audio/mpeg')
         expect(result.ok && result.output.kind === 'clip' && Array.from(new Uint8Array(result.output.bytes))).toEqual([1, 2, 3, 4])
     })
@@ -153,6 +155,47 @@ describe('clip request', () => {
         expect(!long.ok && long.failure.kind).toBe('input-too-long')
         expect(exact.ok).toBe(true)
         expect(calls).toHaveLength(1)
+    })
+
+    it('does not throw when the caller passes no signal', async () => {
+        const { transport } = capture()
+        const adapter = build({}, transport)
+        const result = await adapter.start({ text: 'Hi.' }, undefined as unknown as AbortSignal)
+        expect(result.ok).toBe(true)
+    })
+
+    it.each([NaN, -5, 0, Infinity, 'x' as unknown as number])('falls back to the default limits for an unusable value (%s)', async (bad) => {
+        const { calls, transport } = capture(() => new Response(new Uint8Array(100_000), { status: 200, headers: { 'content-type': 'audio/mpeg' } }))
+        const adapter = build({ limits: { timeoutMs: bad, maxAudioBytes: bad, maxInputCodePoints: bad } }, transport)
+        expect(adapter.capabilities().maxInput).toEqual({ value: 4096, unit: 'codePoints' })
+        const result = await adapter.start({ text: 'Hello.' }, live())
+        expect(result.ok).toBe(true)
+        expect(calls).toHaveLength(1)
+    })
+
+    it('falls back to the default timeout when it is larger than a timer can hold', async () => {
+        vi.useFakeTimers()
+        try {
+            const controller = new AbortController()
+            const hung: SpeechTransport = (_url, request) => new Promise<Response>((_resolve, reject) => {
+                request.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true })
+            })
+            const pending = build({ limits: { timeoutMs: 2 ** 31 } }, hung).start({ text: 'Hi.' }, controller.signal)
+            await vi.advanceTimersByTimeAsync(30_000)
+            controller.abort()
+            const result = await pending
+            expect(!result.ok && result.failure.kind).toBe('aborted')
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
+    it('keeps a finite positive limit and enforces it', async () => {
+        const { transport } = capture(() => new Response(new Uint8Array(50), { status: 200, headers: { 'content-type': 'audio/mpeg' } }))
+        const adapter = build({ limits: { maxAudioBytes: 10, maxInputCodePoints: 7 } }, transport)
+        expect(adapter.capabilities().maxInput).toEqual({ value: 7, unit: 'codePoints' })
+        const result = await adapter.start({ text: 'Hello.' }, live())
+        expect(!result.ok && result.failure.kind).toBe('oversized')
     })
 
     it('counts code points, not UTF-16 units, against the input limit', async () => {

@@ -34,3 +34,12 @@
 - Related: `MC-883`, `MC-13850`.
 
 **What was decided (maintainer).** With an API key, the speech endpoint must be https, or http only to a loopback or literal private-network address. Anything else returns a typed `insecure-transport` failure and sends nothing.
+
+### MC-13853 — Ticket 2368 (HV-TTS-02), 2026-12-20: keyed http to a VPN/CGNAT address stays refused
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-20. Sweep ref: none.
+- Source: Gate 2 round 1 maintainer question for #2368.
+- Alternatives rejected: treating 100.64.0.0/10 as private for the keyed-cleartext rule.
+- Related: `MC-13852`.
+
+**What was decided (maintainer).** A keyed speech connection to plain http on 100.64.0.0/10 or a MagicDNS name keeps returning `insecure-transport`; a self-hoster on a VPN uses https or an anonymous connection.

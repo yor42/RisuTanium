@@ -8,15 +8,16 @@ import type { SpeechCapabilities, SpeechFeature, SpeechLocality, SpeechOptions }
 /** The adapter a profile points at, as far as a preview can tell. */
 export interface AdapterSnapshot {
     capabilities: SpeechCapabilities
-    /** The destination host of a network adapter; null for one that has none. */
-    destinationHost: string | null
+    /** The destination origin (scheme, host and port) of a network adapter; null for one that has none. */
+    destination: string | null
     /** The selected voice id, or null when the adapter uses its implicit voice. */
     voiceId: string | null
     /** The options the profile currently sets. */
     options: SpeechOptions
     /**
-     * Whether a private-address block is enforced for this adapter: `native` in the app, `literal-only` in a
-     * browser page (only literal addresses are recognised, a name that resolves to one is not), `none` when
+     * Whether the connection's private-network decision is enforced for this adapter: `native` in the app,
+     * `literal-only` in a browser page (`localhost` and literal loopback or private addresses are refused
+     * when the connection does not allow them; a name that resolves to one is not recognised), `none` when
      * the adapter makes no network request.
      */
     privateEnforcement: 'native' | 'literal-only' | 'none'
@@ -70,11 +71,11 @@ export function previewAdapterChange(from: AdapterSnapshot, to: AdapterSnapshot)
     if (from.capabilities.locality !== to.capabilities.locality) {
         confirm.locality = { from: from.capabilities.locality, to: to.capabilities.locality }
     }
-    if (to.capabilities.locality === 'network' && (from.capabilities.locality !== 'network' || from.destinationHost !== to.destinationHost)) {
+    if (to.capabilities.locality === 'network' && (from.capabilities.locality !== 'network' || from.destination !== to.destination)) {
         confirm.network = true
     }
-    if (from.destinationHost !== to.destinationHost) {
-        confirm.destination = { from: from.destinationHost, to: to.destinationHost }
+    if (from.destination !== to.destination) {
+        confirm.destination = { from: from.destination, to: to.destination }
         if (to.privateEnforcement === 'literal-only') confirm.privateEnforcement = 'literal-only'
     }
     const fromLocale = from.options.locale ?? null
@@ -85,7 +86,7 @@ export function previewAdapterChange(from: AdapterSnapshot, to: AdapterSnapshot)
 
     const voiceReset = from.voiceId !== null && (
         from.capabilities.output !== to.capabilities.output
-        || from.destinationHost !== to.destinationHost
+        || from.destination !== to.destination
         || to.capabilities.voices === 'implicit'
     )
     return { kept, dropped, confirm, voiceReset }

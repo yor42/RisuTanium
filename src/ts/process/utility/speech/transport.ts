@@ -7,6 +7,7 @@
  * Node-safe at load: the platform and the native fetch are imported only inside the selection, so a
  * context without a window never loads them.
  */
+import { isPrivateOrLoopbackHost } from './clipPolicy'
 import type { SpeechFailure } from './types'
 
 export interface SpeechTransportRequest {
@@ -18,7 +19,7 @@ export interface SpeechTransportRequest {
 export type SpeechTransport = (url: string, request: SpeechTransportRequest) => Promise<Response>
 
 export interface TransportPolicy {
-    /** The approved connection's private-network decision; honoured by the native path only. */
+    /** The approved connection's private-network decision: enforced by the native side in the app, on literal hosts in a page. */
     allowPrivate: boolean
     /** Whether the request carries an Authorization header, which the native fetch log then masks. */
     keyed: boolean
@@ -39,8 +40,21 @@ export type TransportSelection =
     | { ok: true, transport: SpeechTransport, failure?: undefined }
     | { ok: false, failure: SpeechFailure }
 
-/** Plain `fetch` that never follows a redirect: a 3xx or an opaque redirect is refused and its body dropped. */
-export const browserSpeechTransport: SpeechTransport = async (url, request) => {
+/**
+ * Plain `fetch` that never follows a redirect: a 3xx or an opaque redirect is refused and its body dropped.
+ * A page cannot resolve names, so the private-network decision is enforced on the literal host only: with
+ * `allowPrivate` off, `localhost` and literal loopback or private addresses are refused before any request.
+ */
+export function createBrowserSpeechTransport(policy: TransportPolicy): SpeechTransport {
+    return async (url, request) => {
+        if (!policy.allowPrivate && isPrivateOrLoopbackHost(new URL(url).hostname)) {
+            throw new SpeechTransportError({ kind: 'blocked-private' })
+        }
+        return browserFetch(url, request)
+    }
+}
+
+async function browserFetch(url: string, request: SpeechTransportRequest): Promise<Response> {
     const response = await fetch(url, {
         method: 'POST',
         headers: request.headers,
@@ -87,5 +101,5 @@ export async function selectTransport(policy: TransportPolicy): Promise<Transpor
         return { ok: false, failure: { kind: 'unavailable', detail: 'Speech needs the app or a browser page.' } }
     }
     const { isTauri } = await import('src/ts/platform')
-    return { ok: true, transport: isTauri ? createNativeSpeechTransport(policy) : browserSpeechTransport }
+    return { ok: true, transport: isTauri ? createNativeSpeechTransport(policy) : createBrowserSpeechTransport(policy) }
 }

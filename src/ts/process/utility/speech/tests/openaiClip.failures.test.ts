@@ -234,6 +234,15 @@ describe('abort, stop and timeout', () => {
         expect(inFlightKinds()).not.toContain('tts')
     })
 
+    it('reports a Stop that lands after the response head on a non-audio 200 as stopped, not wrong-content-type', async () => {
+        const { transport } = counting(() => {
+            const response = new Response('<html></html>', { status: 200, headers: { 'content-type': 'text/html' } })
+            cancelTTSPlayback()
+            return response
+        })
+        expect(failureOf(await build(transport).start({ text: 'Hi.' }, live())).kind).toBe('stopped')
+    })
+
     it('reports a Stop that lands after the body was read, never a clip', async () => {
         const body = new ReadableStream<Uint8Array>({
             start(stream) {

@@ -53,6 +53,14 @@ const DEFAULT_LIMITS: ClipLimits = {
 
 const FORMATS: readonly ClipFormat[] = ['mp3', 'opus', 'aac', 'flac', 'wav']
 
+// The longest delay a timer honours; a larger one fires at once.
+const MAX_TIMER_MS = 2 ** 31 - 1
+
+/** A limit must be a finite positive number within max; anything else is replaced by the default. */
+function clampLimit(value: number | undefined, fallback: number, max: number): number {
+    return typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= max ? value : fallback
+}
+
 function exceedsCodePoints(text: string, max: number): boolean {
     const points = text[Symbol.iterator]()
     for (let count = 0; count <= max; count += 1) {
@@ -78,9 +86,9 @@ export function createOpenAIClipAdapter(conn: ApprovedClipConnection, seams: Cli
         return { ok: false, failure: failure('invalid-input', { detail: 'The speech connection needs a model, a voice and a supported format.' }) }
     }
     const limits: ClipLimits = {
-        timeoutMs: conn.limits?.timeoutMs ?? DEFAULT_LIMITS.timeoutMs,
-        maxAudioBytes: conn.limits?.maxAudioBytes ?? DEFAULT_LIMITS.maxAudioBytes,
-        maxInputCodePoints: conn.limits?.maxInputCodePoints ?? DEFAULT_LIMITS.maxInputCodePoints,
+        timeoutMs: clampLimit(conn.limits?.timeoutMs, DEFAULT_LIMITS.timeoutMs, MAX_TIMER_MS),
+        maxAudioBytes: clampLimit(conn.limits?.maxAudioBytes, DEFAULT_LIMITS.maxAudioBytes, Number.MAX_SAFE_INTEGER),
+        maxInputCodePoints: clampLimit(conn.limits?.maxInputCodePoints, DEFAULT_LIMITS.maxInputCodePoints, Number.MAX_SAFE_INTEGER),
     }
     const { url, hostname } = endpoint
     const locality = hostLocality(hostname)
@@ -102,7 +110,8 @@ export function createOpenAIClipAdapter(conn: ApprovedClipConnection, seams: Cli
             }
         },
 
-        async start(request: SpeechRequest, signal: AbortSignal): Promise<SpeechStartResult> {
+        async start(request: SpeechRequest, callerSignal: AbortSignal): Promise<SpeechStartResult> {
+            const signal = callerSignal ?? new AbortController().signal
             const era = currentTTSSignal()
             const endInFlight = beginInFlight('tts')
             const timeout = new AbortController()

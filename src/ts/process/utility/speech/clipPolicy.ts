@@ -8,6 +8,8 @@ export const SPEECH_PATH = '/audio/speech'
 export const MAX_DETAIL_CHARS = 200
 const ERROR_BODY_PREFIX_BYTES = 2048
 const MIN_PARTIAL_SECRET = 4
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]+/g
 
 export function failure(kind: SpeechFailureKind, extra: Omit<SpeechFailure, 'kind'> = {}): SpeechFailure {
     return { kind, ...extra }
@@ -106,6 +108,9 @@ export type SpeechEndpoint =
  * public route.
  */
 export function speechEndpoint(base: string, options: { keyed: boolean }): SpeechEndpoint {
+    if (/[?#]/.test(base)) {
+        return { ok: false, failure: failure('invalid-input', { detail: 'The speech server address must not carry a query or a fragment.' }) }
+    }
     let parsed: URL
     try {
         parsed = new URL(base)
@@ -125,7 +130,7 @@ export function speechEndpoint(base: string, options: { keyed: boolean }): Speec
         return { ok: false, failure: failure('insecure-transport') }
     }
     const path = parsed.pathname.replace(/\/+$/, '')
-    parsed.pathname = path.endsWith(SPEECH_PATH) ? path : `${path}${SPEECH_PATH}`
+    parsed.pathname = path.toLowerCase().endsWith(SPEECH_PATH) ? path : `${path}${SPEECH_PATH}`
     return { ok: true, url: parsed.toString(), origin: parsed.origin, hostname: parsed.hostname }
 }
 
@@ -226,14 +231,16 @@ export async function readBounded(response: Response, maxBytes: number, signal: 
     return { ok: true, bytes: bytes.buffer }
 }
 
-/** Replaces every secret with `[redacted]`, drops control characters and truncates to 200 characters. */
+/** Replaces every secret with `[redacted]`, replaces control characters and truncates to 200 characters last. */
 export function redactDetail(text: string, secrets: readonly string[]): string {
-    let result = text
+    // Control characters are removed first when that reveals a secret, so one inserted into a key cannot hide it.
+    const compact = text.replace(CONTROL_CHARS, '')
+    const revealed = secrets.some((secret) => secret !== '' && compact.includes(secret))
+    let result = revealed ? compact : text.replace(CONTROL_CHARS, ' ')
     for (const secret of secrets) {
         if (secret !== '') result = result.split(secret).join('[redacted]')
     }
-    // eslint-disable-next-line no-control-regex
-    result = result.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim()
+    result = result.trim()
     // A body cut mid-key leaves the start of the key at the end; drop any such partial prefix.
     for (const secret of secrets) {
         for (let length = Math.min(secret.length - 1, result.length); length >= MIN_PARTIAL_SECRET; length -= 1) {

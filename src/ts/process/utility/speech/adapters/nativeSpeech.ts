@@ -130,8 +130,9 @@ export function createNativeSpeechAdapter(config: NativeSpeechConfig, seams: Nat
             }
         },
 
-        async start(request: SpeechRequest, signal: AbortSignal): Promise<SpeechStartResult> {
+        async start(request: SpeechRequest, callerSignal: AbortSignal): Promise<SpeechStartResult> {
             try {
+                const signal = callerSignal ?? new AbortController().signal
                 const era = currentTTSSignal()
                 const host = lookupHost()
                 if (!host) return { ok: false, failure: failure('unavailable') }

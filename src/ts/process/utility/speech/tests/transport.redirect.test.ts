@@ -21,7 +21,7 @@ vi.mock('src/ts/platform', () => ({
     },
 }))
 
-import { browserSpeechTransport, createNativeSpeechTransport, selectTransport, SpeechTransportError } from '../transport'
+import { createBrowserSpeechTransport, createNativeSpeechTransport, selectTransport, SpeechTransportError } from '../transport'
 import { createOpenAIClipAdapter } from '../adapters/openaiClip'
 
 interface Hit {
@@ -67,7 +67,7 @@ beforeAll(async () => {
         } else {
             res.writeHead(200, { 'content-type': 'audio/mpeg' })
         }
-        res.end(req.url === '/audio/ok' ? Buffer.from([1]) : undefined)
+        res.end(res.statusCode === 200 ? Buffer.from([1]) : undefined)
     })
 })
 
@@ -88,6 +88,8 @@ afterEach(() => {
 })
 
 const request = () => ({ headers: { 'Content-Type': 'application/json', Authorization: 'Bearer sk-SENTINEL-T6' }, body: '{"input":"secret text"}', signal: new AbortController().signal })
+
+const browserSpeechTransport = createBrowserSpeechTransport({ allowPrivate: true, keyed: true })
 
 describe('browser transport', () => {
     it.each(['/cross307', '/cross302', '/same307'])('refuses the redirect at %s and the second server sees no request', async (path) => {
@@ -122,13 +124,68 @@ describe('browser transport', () => {
 
     it('reports redirect-refused through the adapter with one request and nothing sent onward', async () => {
         const built = createOpenAIClipAdapter({
-            baseUrl: `${a.origin}/cross307`, model: 'm', voice: 'v', format: 'mp3', key: async () => 'sk-SENTINEL-T6', allowPrivate: false,
+            baseUrl: `${a.origin}/cross307`, model: 'm', voice: 'v', format: 'mp3', key: async () => 'sk-SENTINEL-T6', allowPrivate: true,
         }, { transport: browserSpeechTransport })
         if (!built.ok) throw new Error('adapter refused')
         const result = await built.adapter.start({ text: 'secret text' }, new AbortController().signal)
         expect(!result.ok && result.failure.kind).toBe('redirect-refused')
         expect(a.hits).toHaveLength(1)
         expect(b.hits).toHaveLength(0)
+    })
+})
+
+describe('private-network decision on a page', () => {
+    const build = (baseUrl: string, allowPrivate: boolean, key: (() => Promise<string>) | null = null) => {
+        const built = createOpenAIClipAdapter({ baseUrl, model: 'm', voice: 'v', format: 'mp3', key, allowPrivate }, { transport: createBrowserSpeechTransport({ allowPrivate, keyed: key !== null }) })
+        if (!built.ok) throw new Error(`adapter refused: ${built.failure.kind}`)
+        return built.adapter
+    }
+    const stopSignal = () => new AbortController().signal
+
+    it('refuses a loopback literal without sending anything when the connection does not allow private hosts', async () => {
+        const result = await build(a.origin, false).start({ text: 'secret text' }, stopSignal())
+        expect(!result.ok && result.failure.kind).toBe('blocked-private')
+        expect(a.hits).toHaveLength(0)
+    })
+
+    it('reaches a loopback literal when the connection allows private hosts', async () => {
+        const result = await build(a.origin, true).start({ text: 'secret text' }, stopSignal())
+        expect(result.ok).toBe(true)
+        expect(a.hits).toHaveLength(1)
+    })
+
+    it('refuses a keyed http connection to a private literal without sending the key or the text', async () => {
+        const result = await build(a.origin, false, async () => 'sk-SENTINEL-T6').start({ text: 'secret text' }, stopSignal())
+        expect(!result.ok && result.failure.kind).toBe('blocked-private')
+        expect(a.hits).toHaveLength(0)
+    })
+
+    it.each(['http://localhost:9/v1', 'http://[::1]:9/v1', 'http://192.168.1.5:9/v1', 'http://10.0.0.7/v1', 'http://[::ffff:10.0.0.7]/v1'])('refuses %s before any request', async (baseUrl) => {
+        const fetchSpy = vi.fn()
+        vi.stubGlobal('fetch', fetchSpy)
+        const result = await build(baseUrl, false).start({ text: 'Hi.' }, stopSignal())
+        expect(!result.ok && result.failure.kind).toBe('blocked-private')
+        expect(fetchSpy).not.toHaveBeenCalled()
+    })
+
+    it('does not block a public host', async () => {
+        const fetchSpy = vi.fn(async () => new Response(new Uint8Array([1]), { status: 200, headers: { 'content-type': 'audio/mpeg' } }))
+        vi.stubGlobal('fetch', fetchSpy)
+        const result = await build('https://tts.example.com/v1', false).start({ text: 'Hi.' }, stopSignal())
+        expect(result.ok).toBe(true)
+        expect(fetchSpy).toHaveBeenCalledTimes(1)
+    })
+
+    it('applies the connection decision through the page branch of selectTransport', async () => {
+        vi.stubGlobal('window', {})
+        const selection = await selectTransport({ allowPrivate: false, keyed: false })
+        if (!selection.ok) throw new Error('expected a transport')
+        await expect(selection.transport(`${a.origin}/audio/speech`, request())).rejects.toMatchObject({ failure: { kind: 'blocked-private' } })
+        expect(a.hits).toHaveLength(0)
+        const allowed = await selectTransport({ allowPrivate: true, keyed: false })
+        if (!allowed.ok) throw new Error('expected a transport')
+        expect((await allowed.transport(`${a.origin}/audio/speech`, request())).status).toBe(200)
+        expect(a.hits).toHaveLength(1)
     })
 })
 
