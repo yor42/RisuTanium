@@ -2,6 +2,8 @@ import { language } from 'src/lang'
 import type { RunFailure, RunFailureReason, RunGroup } from './runCommands'
 import type { ScheduleRunEntry, ScheduleCaps } from './scheduleLedger'
 import type { WallRepeat } from './scheduleDue'
+import type { ScheduleRunnerStatus } from './scheduleRunEvents'
+import type { PrepareRefusal } from './scheduledRequestRest'
 
 /**
  * The words of scheduled runs: every refusal code of the run commands mapped to the current language, and the formatters of
@@ -36,7 +38,7 @@ const FAILURE_TEXT: Readonly<Record<RunFailureReason, (failure: FailureInput) =>
     'caps-invalid': () => language.scheduledRuns.failCapsInvalid,
     'caps-unreadable': () => language.scheduledRuns.failCapsUnreadable,
     'store-refused': () => language.scheduledRuns.failStoreRefused,
-    'native-refused': () => language.scheduledRuns.failGeneric,
+    'native-refused': () => language.scheduledRuns.failNativeRefused,
 }
 
 /**
@@ -129,4 +131,80 @@ export function lastLine(entry: Pick<ScheduleRunEntry, 'state' | 'at'>): string 
         case 'missed': return language.scheduledRuns.lastMissed(when)
         case 'claimed': return language.scheduledRuns.lastRunning(when)
     }
+}
+
+/** The headline of a toast for one outcome that did not complete. */
+export function outcomeHeadline(state: 'failed' | 'skipped' | 'missed'): string {
+    switch (state) {
+        case 'failed': return language.scheduledRuns.outcomeFailed
+        case 'skipped': return language.scheduledRuns.outcomeSkipped
+        case 'missed': return language.scheduledRuns.outcomeMissed
+    }
+}
+
+/** One toast for a burst of outcomes of the same state. */
+export function outcomesSummary(count: number): string {
+    return language.scheduledRuns.outcomesSummary(count)
+}
+
+/** The groups of refusals to prepare a run that a person is told about; the silent ones (`none` below) are the person's own choice or a full day. */
+export type PrepareGroup = 'key' | 'connection' | 'too-large' | 'conversation' | 'generic'
+
+/** Every refusal reason in its group. A new reason fails the type check until it is placed here. */
+const PREPARE_GROUP: Readonly<Record<PrepareRefusal, PrepareGroup | 'none'>> = {
+    'secret-ref': 'key', 'key-unknown': 'key', 'key-not-wrapped': 'key', 'key-reentry': 'key', 'multi-line-key': 'key',
+    'key-mismatch': 'key', 'placement': 'key', 'tripwire': 'key',
+    'format': 'connection', 'vertex': 'connection', 'bedrock': 'connection', 'http': 'connection', 'needs-plugin': 'connection',
+    'needs-tools': 'connection', 'header-control': 'connection',
+    'too-large': 'too-large',
+    'conversation': 'conversation',
+    'stamp-unknown': 'generic', 'ledger-unreadable': 'generic', 'prepare-threw': 'generic', 'key-pending': 'generic',
+    'key-unavailable': 'generic', 'key-changed': 'generic',
+    'unarmed': 'none', 'paused': 'none', 'no-slots': 'none',
+}
+
+/** The group of a refusal reason; a reason from a newer build is `generic`, and `none` is the silent group. */
+export function prepareGroupOf(reason: string): PrepareGroup | 'none' {
+    return Object.hasOwn(PREPARE_GROUP, reason) ? PREPARE_GROUP[reason as PrepareRefusal] : 'generic'
+}
+
+export function prepareRefusedText(group: PrepareGroup): string {
+    switch (group) {
+        case 'key': return language.scheduledRuns.prepareRefusedKey
+        case 'connection': return language.scheduledRuns.prepareRefusedConnection
+        case 'too-large': return language.scheduledRuns.prepareRefusedTooLarge
+        case 'conversation': return language.scheduledRuns.prepareRefusedConversation
+        case 'generic': return language.scheduledRuns.prepareRefusedGeneric
+    }
+}
+
+export function prepareRefusedSummary(count: number): string {
+    return language.scheduledRuns.prepareRefusedSummary(count)
+}
+
+export function clockChangedText(): string {
+    return language.scheduledRuns.clockChanged
+}
+
+export function clockChangedSummary(count: number): string {
+    return language.scheduledRuns.clockChangedSummary(count)
+}
+
+/** The line under the switch for a runner that has not started or gave up; null for a status that needs no words. */
+export function runnerStatusText(status: ScheduleRunnerStatus): string | null {
+    switch (status) {
+        case 'waiting-for-host': return language.scheduledRuns.runnerWaiting
+        case 'gave-up': return language.scheduledRuns.runnerGaveUp
+        case 'running':
+        case 'no-host': return null
+    }
+}
+
+const NOTICE_NAME_MAX = 60
+
+/** The name a notice gives a run: the first line of its message, cut to 60 code points with an ellipsis when longer. */
+export function noticeName(text: string): string {
+    const first = text.split(/\r\n|\r|\n/, 1)[0].trim()
+    const points = [...first]
+    return points.length > NOTICE_NAME_MAX ? `${points.slice(0, NOTICE_NAME_MAX).join('')}…` : first
 }

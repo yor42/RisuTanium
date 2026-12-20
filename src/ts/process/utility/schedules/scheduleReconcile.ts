@@ -5,6 +5,7 @@ import { DBState } from '../../../stores.svelte'
 import { readOnlyReason } from '../conversations/conversationModel'
 import { getSavedConversation } from '../conversations/conversationStore'
 import { readRunFields, readRunState, runArmHashOf, type RunStateRead } from './runCommands'
+import { requestRescan } from './remindRuntime'
 import { readSchedules } from './scheduleList'
 import { scheduleStateSealed } from './scheduleState'
 import type { ScheduleClaimPort } from './scheduleClaimPort'
@@ -346,6 +347,10 @@ export function createReconciler(deps: ReconcileDeps): Reconciler {
             const answer = await sendContent(patch, gateOpen)
             if (answer.ok === true) {
                 recordContentSent(patch, sentTokens)
+                if (patch.switchOn === true) {
+                    // The page's read of the switch is the host's; it must read again once the host holds the switch.
+                    requestRescan()
+                }
                 sentTokens.forEach((_token, id) => heldNulls.delete(id))
                 return finish(true, omitted || sweepRefused, answer.gen)
             }

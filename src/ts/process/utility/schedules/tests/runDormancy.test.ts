@@ -17,6 +17,9 @@ const GUARDED = [
     'src/lib/Setting/Pages/ScheduledRunsSection.svelte',
     'src/lib/Setting/Pages/ScheduledRunLimits.svelte',
     'src/lib/Setting/Pages/RemindersSettings.svelte',
+    'src/ts/process/utility/schedules/runNotices.ts',
+    'src/ts/process/utility/schedules/scheduleRunnerStatus.ts',
+    'src/App.svelte',
 ]
 const RUNNER = /(^|\/)scheduledRun(Boot)?$/
 /**

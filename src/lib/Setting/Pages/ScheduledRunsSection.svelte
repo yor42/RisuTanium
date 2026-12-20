@@ -3,13 +3,16 @@
     import { language } from 'src/lang'
     import { alertConfirm } from 'src/ts/alert'
     import {
-        deleteRun, listRuns, setRunPaused,
+        deleteRun, listRuns, setRunPaused, setScheduleSwitch,
         type RunDone, type RunFields, type RunGroup, type RunListEntry, type RunListing,
     } from 'src/ts/process/utility/schedules/runCommands'
-    import { failureText, formatRunTime, groupTitle, lastLine, nextLine, repeatSummary } from 'src/ts/process/utility/schedules/runCopy'
+    import { failureText, formatRunTime, groupTitle, lastLine, nextLine, repeatSummary, runnerStatusText } from 'src/ts/process/utility/schedules/runCopy'
     import { onRescanRequest } from 'src/ts/process/utility/schedules/remindRuntime'
     import type { WallRepeat } from 'src/ts/process/utility/schedules/scheduleDue'
     import type { ScheduleView } from 'src/ts/process/utility/schedules/scheduleList'
+    import { currentRunnerStatus, onRunnerStatus } from 'src/ts/process/utility/schedules/scheduleRunnerStatus'
+    import { pageStorageModeStore } from 'src/ts/storage/pageStorageMode'
+    import { isAndroidTransport } from 'src/ts/storage/tauriByteTransport'
     import { DBState } from 'src/ts/stores.svelte'
     import Button from 'src/lib/UI/GUI/Button.svelte'
     import CheckInput from 'src/lib/UI/GUI/CheckInput.svelte'
@@ -27,6 +30,10 @@
     let editing = $state<{ view: ScheduleView, fields: RunFields } | null>(null)
     let actionError = $state('')
     let busy = $state(false)
+    // The box shows the stored switch, except while the person's own ON confirm is open: a refresh then must not flip it.
+    let switchShown = $state(false)
+    let confirming = false
+    let runner = $state(currentRunnerStatus())
 
     // A refresh that finishes after a newer one started is dropped, so a slow read never shows an older list.
     let refreshes = 0
@@ -38,6 +45,9 @@
                 return
             }
             listing = next
+            if (!busy && !confirming) {
+                switchShown = next.state.ok === true && next.state.switchOn
+            }
         } catch (error) {
             console.error('Scheduled runs: The list could not be read:', error)
         }
@@ -51,9 +61,13 @@
     onMount(() => {
         const stop = onRescanRequest(() => { void refresh() })
         const tick = setInterval(() => { void refresh() }, TICK_MS)
+        const stopStatus = onRunnerStatus((next) => { runner = next })
+        // A change between the first read and the subscription is not lost.
+        runner = currentRunnerStatus()
         return () => {
             clearInterval(tick)
             stop()
+            stopStatus()
         }
     })
 
@@ -117,6 +131,32 @@
         }
     }
 
+    /** The box follows the stored switch again (a refused or ignored change leaves nothing to show but the stored value). */
+    function revertSwitch(): void {
+        switchShown = read !== null && read.ok === true && read.switchOn
+    }
+
+    async function onSwitch(on: boolean): Promise<void> {
+        if (busy || confirming) {
+            revertSwitch()
+            return
+        }
+        if (on) {
+            confirming = true
+            let ok: boolean
+            try {
+                ok = await alertConfirm(isAndroidTransport() ? language.scheduledRuns.switchConfirmAndroid : language.scheduledRuns.switchConfirmDesktop)
+            } finally {
+                confirming = false
+            }
+            if (!ok) {
+                revertSwitch()
+                return
+            }
+        }
+        await run(() => setScheduleSwitch(on))
+    }
+
     async function onDelete(entry: RunListEntry): Promise<void> {
         if (!(await alertConfirm(language.scheduledRuns.deleteConfirm))) {
             return
@@ -140,10 +180,12 @@
         {:else}
             {#if read.ok === true}
                 <div class="mb-1">
-                    <CheckInput check={read.switchOn} disabled name={language.scheduledRuns.switchLabel} />
+                    <CheckInput bind:check={switchShown} disabled={busy} onChange={(on) => { void onSwitch(on) }} name={language.scheduledRuns.switchLabel} />
                 </div>
+                {#if read.switchOn && $pageStorageModeStore.kind !== 'read-only' && runnerStatusText(runner) !== null}
+                    <p class="mb-4 text-sm {runner === 'gave-up' ? 'text-draculared' : 'text-textcolor2'}" role="status" data-testid="scheduled-runs-runner-status">{runnerStatusText(runner)}</p>
+                {/if}
             {/if}
-            <p class="mb-4 text-sm text-textcolor2" data-testid="scheduled-runs-locked-note">{language.scheduledRuns.switchLockedNote}</p>
         {/if}
 
         {#if read.ok === false && read.reason === 'unreadable'}
