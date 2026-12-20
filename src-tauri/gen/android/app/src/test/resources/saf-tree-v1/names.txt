@@ -1,0 +1,14 @@
+# saf-tree-v1 name table, shared by the Rust test saf_write_args_ascii_and_names_encoded and the JVM test
+# SafTreePolicyTest (decodeName). Lines starting with # are comments; blank lines are skipped.
+# A row has two tab-separated columns:
+#   1. a raw file name
+#   2. the nameEnc argument Rust sends for it: uri::encode_component of the name, produced by that function
+plain.dat	plain.dat
+p-50%.txt	p-50%25.txt
+p-#1.txt	p-%231.txt
+p- sp.txt	p-%20sp.txt
+p-é日本😀.txt	p-%C3%A9%E6%97%A5%E6%9C%AC%F0%9F%98%80.txt
+x%2F.ssh	x%252F.ssh
+a+b&c=d.txt	a%2Bb%26c%3Dd.txt
+q'(1)~!.txt	q'(1)~!.txt
+dup (1).dat	dup%20(1).dat

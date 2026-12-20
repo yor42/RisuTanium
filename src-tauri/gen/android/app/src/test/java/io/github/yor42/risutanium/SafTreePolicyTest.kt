@@ -19,8 +19,31 @@ class SafTreePolicyTest {
         assertEquals(it, 3, columns.size)
         (Class.forName(columns[0]).getDeclaredConstructor().newInstance() as Throwable) to columns[1]
       }
-    assertTrue(rows.size >= 7)
+    assertTrue(rows.size >= 10)
+    for (kind in listOf("refused", "is-directory", "uncertain")) assertTrue(kind, rows.any { it.second == kind })
     return rows
+  }
+
+  // The shared table saf-tree-v1/names.txt: raw name, then the nameEnc Rust sends for it.
+  private fun nameRows(): List<Pair<String, String>> {
+    val stream = javaClass.classLoader!!.getResourceAsStream("saf-tree-v1/names.txt")!!
+    val rows = stream.bufferedReader(Charsets.UTF_8).use { it.readLines() }
+      .map { it.trimEnd('\r') }
+      .filter { it.isNotEmpty() && !it.startsWith("#") }
+      .map {
+        val columns = it.split('\t')
+        assertEquals(it, 2, columns.size)
+        columns[0] to columns[1]
+      }
+    assertTrue(rows.size >= 9)
+    return rows
+  }
+
+  private fun thrownBy(block: () -> Unit): Throwable? = try {
+    block()
+    null
+  } catch (error: Throwable) {
+    error
   }
 
   @Test
@@ -164,5 +187,106 @@ class SafTreePolicyTest {
     var lost = false
     SafTreePolicy.complete({ "{}" }, log.settler) { lost = true }
     assertFalse(lost)
+  }
+
+  @Test
+  fun writeModesExcludeReadAndPlainW() {
+    for (mode in listOf("wt", "wa", "rw")) assertTrue(mode, SafTreePolicy.isWriteMode(mode))
+    for (mode in listOf("r", "w", "", "rwt", null)) assertFalse(mode ?: "null", SafTreePolicy.isWriteMode(mode))
+  }
+
+  @Test
+  fun deleteCheckedRefusesDirectoriesWithoutDeleting() {
+    var deletes = 0
+    val directory = thrownBy { SafTreePolicy.deleteChecked({ "vnd.android.document/directory" }, { deletes += 1; true }) }
+    assertEquals("is-directory", SafTreePolicy.kindFor(directory!!))
+    assertEquals(0, deletes)
+
+    val absent = thrownBy { SafTreePolicy.deleteChecked({ null }, { deletes += 1; true }) }
+    assertEquals("not-found", SafTreePolicy.kindFor(absent!!))
+    assertEquals(0, deletes)
+
+    assertNull(thrownBy { SafTreePolicy.deleteChecked({ "text/plain" }, { deletes += 1; true }) })
+    assertEquals(1, deletes)
+
+    // A provider that says it did not delete has not said that nothing changed.
+    val refusedByProvider = thrownBy { SafTreePolicy.deleteChecked({ "text/plain" }, { deletes += 1; false }) }
+    assertEquals("uncertain", SafTreePolicy.kindFor(refusedByProvider!!))
+    assertEquals(2, deletes)
+
+    val denied = thrownBy { SafTreePolicy.deleteChecked({ "text/plain" }, { throw SecurityException("no grant") }) }
+    assertEquals("security", SafTreePolicy.kindFor(denied!!))
+  }
+
+  @Test
+  fun changedReplyNeverThrows() {
+    assertEquals("{\"id\":\"primary:Docs/a.txt\"}", SafTreePolicy.changedReply { "primary:Docs/a.txt" })
+    assertEquals("{\"id\":\"primary:caf\\\\u00e9\"}", SafTreePolicy.changedReply { "primary:café" })
+    assertEquals("{\"id\":\"q\\\"\\\\u005c\"}", SafTreePolicy.changedReply { "q\"\\" })
+    val marker = "{\"unrepresentable\":true}"
+    assertEquals(marker, SafTreePolicy.changedReply { "lone\uD800surrogate" })
+    assertEquals(marker, SafTreePolicy.changedReply { null })
+    assertEquals(marker, SafTreePolicy.changedReply { throw IllegalArgumentException("bad uri") })
+    assertEquals(marker, SafTreePolicy.changedReply { throw StackOverflowError() })
+    assertEquals(marker, SafTreePolicy.changedReply { "a".repeat(SafTreePolicy.MAX_FIELD_CHARS + 1) })
+    val reply = SafTreePolicy.changedReply { "primary:日本😀" }
+    assertTrue(reply, reply.all { it.code in 0x20..0x7E })
+  }
+
+  @Test
+  fun decodeNameInvertsEncode() {
+    for ((raw, encoded) in nameRows()) assertEquals(encoded, raw, SafTreePolicy.decodeName(encoded))
+    assertEquals("a+b", SafTreePolicy.decodeName("a+b"))
+    assertEquals("a b", SafTreePolicy.decodeName("a%20b"))
+    for (bad in listOf("%G1", "%2", "abc%", "a%zzb", "%C3", "%FF%FE", "%C0%80", "%ED%A0%80", "é", "a b", "a\u0000b", "")) {
+      val error = thrownBy { SafTreePolicy.decodeName(bad) }
+      assertTrue(bad, error is IllegalArgumentException)
+      val refused = thrownBy { SafTreePolicy.refuseName(bad) }
+      assertEquals(bad, "refused", SafTreePolicy.kindFor(refused!!))
+    }
+    assertEquals("plain.dat", SafTreePolicy.refuseName("plain.dat"))
+  }
+
+  @Test
+  fun flagSupportsMoveIsTheAndroidConstant() {
+    assertEquals(256, SafTreePolicy.FLAG_SUPPORTS_MOVE)
+    assertEquals(android.provider.DocumentsContract.Document.FLAG_SUPPORTS_MOVE, SafTreePolicy.FLAG_SUPPORTS_MOVE)
+  }
+
+  @Test
+  fun afterCallTagsEveryPostCallFailureUncertain() {
+    val failures = listOf<Throwable>(
+      java.io.IOException("io"),
+      IllegalStateException("state"),
+      IllegalArgumentException("arg"),
+      java.io.FileNotFoundException("gone"),
+      RuntimeException("runtime"),
+      OutOfMemoryError(),
+      StackOverflowError()
+    )
+    for (failure in failures) {
+      val error = thrownBy { SafTreePolicy.afterCall<String> { throw failure } }
+      assertTrue(failure.javaClass.name, error is Uncertain)
+      assertEquals(failure.javaClass.name, "uncertain", SafTreePolicy.kindFor(error!!))
+      assertEquals(failure, error.cause)
+    }
+    val denied = SecurityException("no grant")
+    val security = thrownBy { SafTreePolicy.afterCall<String> { throw denied } }
+    assertTrue(security === denied)
+    assertEquals("security", SafTreePolicy.kindFor(security!!))
+    assertEquals("uncertain", SafTreePolicy.kindFor(thrownBy { SafTreePolicy.afterCall<String> { null } }!!))
+    assertEquals("value", SafTreePolicy.afterCall { "value" })
+    assertEquals("refused", SafTreePolicy.kindFor(thrownBy { SafTreePolicy.refuseUnless(false) }!!))
+    assertNull(thrownBy { SafTreePolicy.refuseUnless(true) })
+  }
+
+  @Test
+  fun mutatingRejectionsSettleOnceWithTheirKinds() {
+    val cases = listOf<Pair<Throwable, String>>(Refused() to "refused", IsDirectory() to "is-directory", Uncertain(null) to "uncertain")
+    for ((error, kind) in cases) {
+      val log = Log()
+      SafTreePolicy.complete({ throw error }, log.settler)
+      assertEquals(listOf("reject:$kind"), log.events)
+    }
   }
 }

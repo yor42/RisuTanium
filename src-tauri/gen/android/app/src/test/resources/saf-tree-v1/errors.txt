@@ -3,7 +3,7 @@
 # Lines starting with # are comments; blank lines are skipped. A row has three tab-separated columns:
 #   1. the Throwable class Kotlin catches
 #   2. the kind string Kotlin sends in the rejection message
-#   3. the Rust KotlinKind that kind decodes to (Security, FileNotFound or Io)
+#   3. the Rust KotlinKind that kind decodes to (Security, FileNotFound, Io, Refused, IsDirectory or Uncertain)
 # A kind string not in this table, or none, decodes to Io.
 java.lang.SecurityException	security	Security
 java.lang.IllegalArgumentException	not-found	FileNotFound
@@ -12,3 +12,6 @@ java.lang.IllegalStateException	io	Io
 java.io.IOException	io	Io
 java.lang.RuntimeException	io	Io
 java.lang.OutOfMemoryError	io	Io
+io.github.yor42.risutanium.Refused	refused	Refused
+io.github.yor42.risutanium.IsDirectory	is-directory	IsDirectory
+io.github.yor42.risutanium.Uncertain	uncertain	Uncertain

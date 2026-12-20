@@ -2,13 +2,14 @@
 //! (decoded identities, as the real list is compared), counts takes and releases, serves
 //! a scripted listing and file contents, and answers an injected Kotlin error for a
 //! named verb. Errors go through `map_kotlin_error` with the live grant state, as the
-//! real seam does.
+//! real seam does. The write verbs record their calls and change the scripted tree.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
 use super::tree_io::{
-    map_kotlin_error, Entry, EntryKind, Grant, Grants, Identity, KotlinKind, Picker, PickerAnswer, TreeErr, TreeIo, TreeResult,
+    map_kotlin_error, Caps, Entry, EntryKind, Grant, Grants, Identity, KotlinKind, Picker, PickerAnswer, Publish, TreeErr, TreeIo,
+    TreeResult, WriteMode,
 };
 use crate::fs_guard::android_path_segments;
 
@@ -125,6 +126,7 @@ fn joined(dir: &[String], name: &str) -> Vec<String> {
 impl TreeIo for FakeTree {
     type Dir = Vec<String>;
     type File = Vec<String>;
+    type WFile = FakeWrite;
 
     fn root(&self) -> TreeResult<Self::Dir> {
         self.enter("root", "")?;
@@ -175,6 +177,143 @@ impl TreeIo for FakeTree {
         let count = buf.len().min(bytes.len() - start);
         buf[..count].copy_from_slice(&bytes[start..start + count]);
         Ok(count)
+    }
+
+    fn caps(&self) -> Caps {
+        Caps { publish: Publish::None, sync_dir: false, set_len: true, read_at: true, free_bytes: false }
+    }
+
+    fn create_exact(&self, dir: &Self::Dir, name: &str) -> TreeResult<Self::WFile> {
+        self.enter("create_exact", name)?;
+        let mut state = self.lock();
+        let entries = state.dirs.get_mut(dir).ok_or(TreeErr::NotFound)?;
+        if entries.iter().any(|entry| entry.name == name) {
+            return Err(TreeErr::Exists);
+        }
+        entries.push(file_entry(name, 0));
+        let path = joined(dir, name);
+        state.files.insert(path.clone(), Vec::new());
+        Ok(FakeWrite { path, mode: WriteMode::Replace })
+    }
+
+    fn open_write(&self, dir: &Self::Dir, name: &str, mode: WriteMode) -> TreeResult<Self::WFile> {
+        self.enter("open_write", &format!("{name}:{}", mode.as_str()))?;
+        let mut state = self.lock();
+        let entries = state.dirs.get(dir).ok_or(TreeErr::NotFound)?;
+        match entries.iter().find(|entry| entry.name == name) {
+            Some(entry) if entry.kind == EntryKind::Dir => return Err(TreeErr::IsDir),
+            Some(_) => {}
+            None => return Err(TreeErr::NotFound),
+        }
+        let path = joined(dir, name);
+        if mode == WriteMode::Replace {
+            state.files.insert(path.clone(), Vec::new());
+            set_len_of(&mut state, dir, name, 0);
+        }
+        Ok(FakeWrite { path, mode })
+    }
+
+    /// Every mode appends to the recorded contents: the fake records, it does not seek.
+    fn write_all(&self, file: &Self::WFile, bytes: &[u8]) -> TreeResult<()> {
+        self.enter("write_all", "")?;
+        let mut state = self.lock();
+        let data = state.files.get_mut(&file.path).ok_or(TreeErr::NotFound)?;
+        data.extend_from_slice(bytes);
+        let len = data.len() as u64;
+        let (name, dir) = file.path.split_last().ok_or(TreeErr::NotFound)?;
+        set_len_of(&mut state, dir, name, len);
+        Ok(())
+    }
+
+    fn sync(&self, _file: &Self::WFile) -> TreeResult<()> {
+        self.enter("sync", "")
+    }
+
+    fn set_len(&self, file: &Self::WFile, len: u64) -> TreeResult<()> {
+        self.enter("set_len", "")?;
+        if file.mode != WriteMode::InPlace {
+            return Err(TreeErr::Unsupported);
+        }
+        let mut state = self.lock();
+        let data = state.files.get_mut(&file.path).ok_or(TreeErr::NotFound)?;
+        data.resize(len as usize, 0);
+        let (name, dir) = file.path.split_last().ok_or(TreeErr::NotFound)?;
+        set_len_of(&mut state, dir, name, len);
+        Ok(())
+    }
+
+    fn sync_dir(&self, _dir: &Self::Dir) -> TreeResult<()> {
+        self.enter("sync_dir", "")
+    }
+
+    fn rename_exact(&self, dir: &Self::Dir, from: &str, to: &str) -> TreeResult<()> {
+        self.enter("rename_exact", &format!("{from}>{to}"))?;
+        let mut state = self.lock();
+        let entries = state.dirs.get_mut(dir).ok_or(TreeErr::NotFound)?;
+        if from == to || entries.iter().any(|entry| entry.name == to) {
+            return Err(TreeErr::Exists);
+        }
+        let entry = entries.iter_mut().find(|entry| entry.name == from).ok_or(TreeErr::NotFound)?;
+        if entry.kind == EntryKind::Dir {
+            return Err(TreeErr::IsDir);
+        }
+        entry.name = to.to_owned();
+        if let Some(data) = state.files.remove(&joined(dir, from)) {
+            state.files.insert(joined(dir, to), data);
+        }
+        Ok(())
+    }
+
+    fn move_into(&self, from_dir: &Self::Dir, name: &str, to_dir: &Self::Dir) -> TreeResult<()> {
+        self.enter("move_into", name)?;
+        let mut state = self.lock();
+        if state.dirs.get(to_dir).ok_or(TreeErr::NotFound)?.iter().any(|entry| entry.name == name) {
+            return Err(TreeErr::Exists);
+        }
+        let entries = state.dirs.get_mut(from_dir).ok_or(TreeErr::NotFound)?;
+        let at = entries.iter().position(|entry| entry.name == name).ok_or(TreeErr::NotFound)?;
+        if entries[at].kind == EntryKind::Dir {
+            return Err(TreeErr::IsDir);
+        }
+        let entry = entries.remove(at);
+        state.dirs.get_mut(to_dir).ok_or(TreeErr::NotFound)?.push(entry);
+        if let Some(data) = state.files.remove(&joined(from_dir, name)) {
+            state.files.insert(joined(to_dir, name), data);
+        }
+        Ok(())
+    }
+
+    fn delete_file(&self, dir: &Self::Dir, name: &str, expect_len: Option<u64>) -> TreeResult<()> {
+        self.enter("delete_file", name)?;
+        let mut state = self.lock();
+        let entries = state.dirs.get_mut(dir).ok_or(TreeErr::NotFound)?;
+        let at = entries.iter().position(|entry| entry.name == name).ok_or(TreeErr::NotFound)?;
+        if entries[at].kind == EntryKind::Dir {
+            return Err(TreeErr::IsDir);
+        }
+        if expect_len.is_some_and(|len| entries[at].len != len) {
+            return Err(TreeErr::Changed);
+        }
+        entries.remove(at);
+        state.files.remove(&joined(dir, name));
+        Ok(())
+    }
+
+    fn free_bytes(&self) -> Option<u64> {
+        self.lock().calls.push("free_bytes".to_owned());
+        None
+    }
+}
+
+/// An open file of the fake: its path and the mode it was opened in.
+pub(crate) struct FakeWrite {
+    pub(crate) path: Vec<String>,
+    pub(crate) mode: WriteMode,
+}
+
+fn set_len_of(state: &mut State, dir: &[String], name: &str, len: u64) {
+    if let Some(entry) = state.dirs.get_mut(dir).and_then(|entries| entries.iter_mut().find(|entry| entry.name == name)) {
+        entry.len = len;
     }
 }
 

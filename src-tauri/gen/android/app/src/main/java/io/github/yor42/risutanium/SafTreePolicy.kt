@@ -29,7 +29,22 @@ object SafTreePolicy {
   const val KIND_NOT_FOUND = "not-found"
   const val KIND_IO = "io"
 
+  // Refused: a mutating verb declined before it called the provider. IsDirectory: the target is a
+  // directory and the delete was never issued. Uncertain: the provider call was issued and its outcome
+  // is not known. Plain RuntimeException subclasses, so kindFor must match them before the general cases.
+  const val KIND_REFUSED = "refused"
+  const val KIND_IS_DIRECTORY = "is-directory"
+  const val KIND_UNCERTAIN = "uncertain"
+
+  // DocumentsContract.Document.FLAG_SUPPORTS_MOVE, kept as a literal so this file stays free of Android types.
+  const val FLAG_SUPPORTS_MOVE = 256
+
+  private const val UNREPRESENTABLE_REPLY = "{\"unrepresentable\":true}"
+
   fun kindFor(error: Throwable): String = when (error) {
+    is Refused -> KIND_REFUSED
+    is IsDirectory -> KIND_IS_DIRECTORY
+    is Uncertain -> KIND_UNCERTAIN
     is SecurityException -> KIND_SECURITY
     is IllegalArgumentException -> KIND_NOT_FOUND
     is FileNotFoundException -> KIND_NOT_FOUND
@@ -45,6 +60,95 @@ object SafTreePolicy {
   private val MODES = setOf("r", "wt", "wa", "rw")
 
   fun isAllowedMode(mode: String?): Boolean = mode != null && mode in MODES
+
+  // openWrite takes the allowed modes except "r": a read goes through openRead.
+  fun isWriteMode(mode: String?): Boolean = isAllowedMode(mode) && mode != "r"
+
+  // An argument check of a mutating verb. A failure is raised before any provider call, so Rust may
+  // treat it as "nothing changed".
+  fun refuseUnless(condition: Boolean) {
+    if (!condition) throw Refused()
+  }
+
+  // The strict inverse of Uri.encode as Rust sends it: printable ASCII, "%XX" escapes only, and the
+  // escaped bytes must form well-formed UTF-8. "+" stays a plus. Anything else is an
+  // IllegalArgumentException; a mutating verb reports it through refuseName.
+  fun decodeName(encoded: String): String {
+    require(encoded.isNotEmpty()) { "empty name" }
+    val bytes = java.io.ByteArrayOutputStream(encoded.length)
+    var i = 0
+    while (i < encoded.length) {
+      val c = encoded[i]
+      if (c == '%') {
+        require(i + 2 < encoded.length) { "truncated escape" }
+        val high = Character.digit(encoded[i + 1], 16)
+        val low = Character.digit(encoded[i + 2], 16)
+        require(high >= 0 && low >= 0 && encoded[i + 1].code < 0x80 && encoded[i + 2].code < 0x80) { "bad escape" }
+        bytes.write(high * 16 + low)
+        i += 3
+      } else {
+        require(c.code in 0x21..0x7E) { "raw character outside printable ASCII" }
+        bytes.write(c.code)
+        i += 1
+      }
+    }
+    val decoder = Charsets.UTF_8.newDecoder()
+      .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+      .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+    return try {
+      decoder.decode(java.nio.ByteBuffer.wrap(bytes.toByteArray())).toString()
+    } catch (_: java.nio.charset.CharacterCodingException) {
+      throw IllegalArgumentException("not UTF-8")
+    }
+  }
+
+  // decodeName for a mutating verb: a name that does not decode is refused, not "not found".
+  fun refuseName(encoded: String): String = try {
+    decodeName(encoded)
+  } catch (_: IllegalArgumentException) {
+    throw Refused()
+  }
+
+  // Wraps the provider call and everything that depends on its result. After the call was issued the
+  // provider may have changed state, so every failure except a permission one is "uncertain", and so
+  // is a null result (a provider that answers null did not say what it did). A SecurityException is
+  // raised by the provider before it changes anything and keeps its own kind.
+  fun <T : Any> afterCall(block: () -> T?): T {
+    val result = try {
+      block()
+    } catch (error: SecurityException) {
+      throw error
+    } catch (error: Throwable) {
+      throw Uncertain(error)
+    }
+    return result ?: throw Uncertain()
+  }
+
+  // The delete of a file only. The MIME is read first: a directory is never deleted (deleteDocument
+  // removes a tree) and a document without a MIME is not there. Only the delete runs inside afterCall;
+  // a false answer is "uncertain" because the provider did not say whether it removed the document.
+  fun deleteChecked(mimeOf: () -> String?, delete: () -> Boolean) {
+    val mime = mimeOf() ?: throw FileNotFoundException("no such document")
+    if (isDirectoryMime(mime)) throw IsDirectory()
+    afterCall { if (delete()) true else null }
+  }
+
+  // The reply of createFile, rename and move: the id of the document the provider made or left. Never
+  // throws: after the provider call returned, an id that cannot be read or has no ASCII form is
+  // reported as the unrepresentable marker, which Rust treats as "state unknown".
+  fun changedReply(idOf: () -> String?): String {
+    val id = try {
+      idOf()?.let { asciiEscape(it) }
+    } catch (_: Throwable) {
+      null
+    }
+    return if (id == null) UNREPRESENTABLE_REPLY else "{\"id\":\"" + jsonEscape(id) + "\"}"
+  }
+
+  fun fdReply(fd: Int): String = "{\"fd\":$fd}"
+
+  // The text is printable ASCII already (asciiEscape): only the quote and the backslash need escaping.
+  private fun jsonEscape(text: String): String = text.replace("\\", "\\\\").replace("\"", "\\\"")
 
   // Shape only. The caller (Rust) hands over a finished string; Kotlin holds no allow set and checks
   // nothing but that the string is a content URI of the tree or document form with printable ASCII
@@ -122,9 +226,17 @@ object SafTreePolicy {
   }
 }
 
+// Rejections of the mutating verbs. Each has a no-argument constructor because the shared table
+// saf-tree-v1/errors.txt builds one of each by reflection.
+class Refused(message: String = "refused") : RuntimeException(message)
+
+class IsDirectory(message: String = "is a directory") : RuntimeException(message)
+
+class Uncertain(cause: Throwable? = null) : RuntimeException("outcome unknown", cause)
+
 // One-shot delivery of an outcome. The first resolve or reject wins; every later call is a no-op that
 // reports false. A delivery that throws still counts as the one outcome; accepted consequence: that invoke
-// is left unanswered, and the bounded verbs end at Rust's CALL_WAIT as Io. The picker has no bound: its future stays pending, holding no lock.
+// is left unanswered, and the bounded verbs end at Rust's CALL_WAIT as Io for a read verb and as Unknown for a mutating verb. The picker has no bound: its future stays pending, holding no lock.
 class Settler(private val onResolve: (String) -> Unit, private val onReject: (String) -> Unit) {
   private val settled = AtomicBoolean(false)
 

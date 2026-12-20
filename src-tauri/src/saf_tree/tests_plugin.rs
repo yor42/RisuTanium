@@ -301,6 +301,9 @@ fn kotlin_errors_map_through_the_kind_and_the_grant() {
             "Security" => KotlinKind::Security,
             "FileNotFound" => KotlinKind::FileNotFound,
             "Io" => KotlinKind::Io,
+            "Refused" => KotlinKind::Refused,
+            "IsDirectory" => KotlinKind::IsDirectory,
+            "Uncertain" => KotlinKind::Uncertain,
             other => panic!("unknown Rust kind {other:?}"),
         };
         assert_eq!(wire::kotlin_kind(Some(columns[1])), expected, "{}", columns[0]);

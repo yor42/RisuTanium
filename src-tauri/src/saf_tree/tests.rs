@@ -10,7 +10,7 @@ use super::store::{
     Row, StoreError, EMPTY_V1, STORE_FILE_NAME, STORE_TEMPS,
 };
 use super::fake::{dir_entry, file_entry, FakeTree};
-use super::tree_io::{map_kotlin_error, KotlinKind, TreeErr, TreeIo};
+use super::tree_io::{map_kotlin_error, tree_err_code, KotlinKind, TreeErr, TreeIo};
 use super::uri::{document_uri, encode_component};
 use super::{EXTERNAL_STORAGE_AUTHORITY, USE_FOLDER};
 use crate::durable_write::RealOps;
@@ -488,10 +488,29 @@ fn saf_error_map() {
         (KotlinKind::IllegalState, false, TreeErr::Io),
         (KotlinKind::Io, true, TreeErr::Io),
         (KotlinKind::Io, false, TreeErr::Io),
+        (KotlinKind::Refused, true, TreeErr::NotFound),
+        (KotlinKind::Refused, false, TreeErr::NotFound),
+        (KotlinKind::IsDirectory, true, TreeErr::IsDir),
+        (KotlinKind::IsDirectory, false, TreeErr::IsDir),
+        (KotlinKind::Uncertain, true, TreeErr::Io),
+        (KotlinKind::Uncertain, false, TreeErr::Io),
     ];
     for (kind, held, expected) in cases {
         assert_eq!(map_kotlin_error(kind, held), expected, "{kind:?} held={held}");
     }
+}
+
+/// The write answers reach the consumer as distinct codes; `Unknown` stays `io` so the
+/// consumer keeps the entry pending.
+#[test]
+fn saf_tree_err_code_write_codes() {
+    assert_eq!(tree_err_code(TreeErr::Exists), Code::Changed);
+    assert_eq!(tree_err_code(TreeErr::Changed), Code::Changed);
+    assert_eq!(tree_err_code(TreeErr::Unsupported), Code::UnsupportedFs);
+    assert_eq!(tree_err_code(TreeErr::Unknown), Code::Io);
+    assert_eq!(tree_err_code(TreeErr::Io), Code::Io);
+    assert_eq!(tree_err_code(TreeErr::IsDir), Code::Invalid);
+    assert_eq!(tree_err_code(TreeErr::NotFound), Code::NotFound);
 }
 
 #[test]
