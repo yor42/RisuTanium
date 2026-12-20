@@ -44,6 +44,7 @@
     function decisionText(dec: string): string {
         switch (dec) {
             case "once": return text.decision.once;
+            case "session": return text.decision.session;
             case "always": return text.decision.always;
             case "run": return text.decision.run;
             case "server": return text.decision.server;

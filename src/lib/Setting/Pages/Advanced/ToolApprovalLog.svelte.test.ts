@@ -110,6 +110,21 @@ describe('ToolApprovalLog', () => {
         expect(t.decision.undone).toBe('Undone')
     })
 
+    test('reproducer (T15): a program started for this session shows its own label, apart from once and always', async () => {
+        h.entries = [
+            entry(3, { tool: null, dec: 'always', src: 'dialog' }),
+            entry(2, { tool: null, dec: 'session', src: 'dialog' }),
+            entry(1, { tool: null, dec: 'once', src: 'dialog' }),
+        ]
+        const root = await open()
+        const t = language.utility.toolAudit.decision
+        const lines = all(root, 'tool-audit-decision').map((node) => node.textContent ?? '')
+        expect(t.session).toBeTruthy()
+        expect(lines[1]).toContain(t.session)
+        expect(lines[1]).not.toBe('')
+        expect(new Set([t.once, t.session, t.always]).size).toBe(3)
+    })
+
     test('a cover names its own source, and a source that repeats the decision is left out', async () => {
         h.entries = [
             entry(3, { dec: 'expired', src: 'grant' }),

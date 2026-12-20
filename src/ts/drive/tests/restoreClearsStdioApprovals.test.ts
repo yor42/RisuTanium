@@ -39,6 +39,13 @@ vi.mock('src/ts/alert', async (importOriginal) => ({
     alertError: vi.fn(),
     alertWait: vi.fn(),
     waitUnreadNotice: vi.fn(async () => { }),
+    alertSelect: vi.fn(async () => {
+        h.prompts += 1
+        if (h.gate !== null) {
+            await h.gate
+        }
+        return h.answer ? '0' : '3'
+    }),
     alertConfirm: vi.fn(async () => {
         h.prompts += 1
         if (h.gate !== null) {

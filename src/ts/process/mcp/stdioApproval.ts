@@ -1,5 +1,5 @@
 import { getAppStore } from "src/ts/storage/store/appStore";
-import { alertConfirm, alertError, waitUnreadNotice } from "src/ts/alert";
+import { alertError, alertSelect, waitUnreadNotice } from "src/ts/alert";
 import { language } from "src/lang";
 import { isTauri } from "src/ts/platform";
 import { detach, raceAbort } from "../abortRace";
@@ -35,6 +35,8 @@ let statePromise: Promise<ApprovalState> | null = null;
 let writeChain: Promise<void> = Promise.resolve();
 const asks = new Map<string, Promise<boolean>>();
 const declined = new Set<string>();
+/** "This session" answers, by owner key and hash: in memory only, never in the approvals file or the rows-only check. */
+const sessionGrants = new Set<string>();
 const workspaceAsks = new Map<string, Promise<AskOutcome>>();
 const declinedWs = new Map<string, { workspaceId: string, entryId: string }>();
 const sealListeners = new Set<() => void>();
@@ -140,24 +142,83 @@ type AskTarget = {
     toolLoop?: ToolLoopState;
 };
 
-type AskOutcome = 'accepted' | 'declined' | 'sealed';
+/** What the person chose: `once` admits this start only, `session` until the page reloads, `remember` stores a row. */
+type StdioChoice = 'once' | 'session' | 'remember' | 'declined';
+
+/** A choice, or `sealed`: the answer landed after the restore seal, so it admits and stores nothing. */
+type AskOutcome = StdioChoice | 'sealed';
+
+/** The select's own buttons in order; an answer outside the first three, including a dismissal, declines. */
+const CHOICE_BY_ANSWER: ReadonlyMap<string, StdioChoice> = new Map<string, StdioChoice>([['0', 'remember'], ['1', 'session'], ['2', 'once']]);
+const DECLINE_ANSWER = '3';
+
+/**
+ * The select dialog splits its message on the two-character separator, so a program argument holding it would cut the
+ * consent text and add buttons ahead of ours. Each pair becomes a bar and a literal escape, and a trailing bar is escaped
+ * too (it would merge with the separator that follows the text). `quoteForConsent` has already doubled every real
+ * backslash, so the escape cannot be mistaken for the program's own text.
+ */
+function neutralizeSelectSeparator(text: string): string {
+    return text.replace(/\|\|/g, '|\\u007c').replace(/\|$/, '\\u007c');
+}
+
+async function promptStdioConsent(prompt: string): Promise<StdioChoice> {
+    const answer = await alertSelect([
+        language.alerts.mcpStdioConsentRemember,
+        language.alerts.mcpStdioConsentSession,
+        language.alerts.mcpStdioConsentOnce,
+        language.alerts.mcpStdioConsentDecline,
+    ], neutralizeSelectSeparator(prompt), { cancel: DECLINE_ANSWER });
+    return (typeof answer === 'string' ? CHOICE_BY_ANSWER.get(answer) : undefined) ?? 'declined';
+}
+
+function sessionKey(ownerKey: string, hash: string): string {
+    return `${ownerKey}\u0000${hash}`;
+}
+
+/** Applies an answer: a workspace answer that lands after the restore seal stores nothing and admits nothing. */
+function recordStdioConsent(state: ApprovalState, target: AskTarget, choice: StdioChoice): AskOutcome {
+    if (choice === 'declined') {
+        return choice;
+    }
+    if (target.ws !== null && workspaceSealed) {
+        // The restore cleared the workspace rows while this prompt was open: its answer must not bring one back,
+        // and no answer admits a workspace start after the seal.
+        return 'sealed';
+    }
+    if (choice === 'once') {
+        return choice;
+    }
+    if (choice === 'session') {
+        sessionGrants.add(sessionKey(target.ownerKey, target.hash));
+    }
+    else {
+        (state.approvals[target.ownerKey] ??= emptyMap<{ at: number }>())[target.hash] = { at: Date.now() };
+        persist(state);
+    }
+    return choice;
+}
+
+function isGranted(state: ApprovalState, ownerKey: string, hash: string): boolean {
+    return isApprovedIn(state, ownerKey, hash) || sessionGrants.has(sessionKey(ownerKey, hash));
+}
+
+/** The approval log value of an answer; a sealed answer is logged by what was chosen. */
+function auditedDecision(choice: StdioChoice): 'once' | 'session' | 'always' | 'deny' {
+    switch (choice) {
+        case 'once': return 'once';
+        case 'session': return 'session';
+        case 'remember': return 'always';
+        case 'declined': return 'deny';
+    }
+}
 
 async function ask(state: ApprovalState, target: AskTarget): Promise<AskOutcome> {
     // A prompt shown while a notice is up would replace it unseen, including the unreadable-approvals notice of an earlier ask.
     await waitUnreadNotice();
-    const accepted = await alertConfirm(target.prompt);
-    let outcome: AskOutcome = accepted ? 'accepted' : 'declined';
-    if (accepted) {
-        if (target.ws !== null && workspaceSealed) {
-            // The restore cleared the workspace rows while this prompt was open: its answer must not bring one back.
-            outcome = 'sealed';
-        }
-        else {
-            (state.approvals[target.ownerKey] ??= emptyMap<{ at: number }>())[target.hash] = { at: Date.now() };
-            persist(state);
-        }
-    }
-    auditSpawnDecision({ url: target.url, dec: accepted ? 'always' : 'deny', ws: target.ws, toolLoop: target.toolLoop });
+    const choice = await promptStdioConsent(target.prompt);
+    const outcome = recordStdioConsent(state, target, choice);
+    auditSpawnDecision({ url: target.url, dec: auditedDecision(choice), ws: target.ws, toolLoop: target.toolLoop });
     // The notice follows the answered prompt; an ask started after it waits for it to be read first. An ask
     // already waiting on this prompt's answer can still cover it: the notice is informational and is lost
     // for the page only in that case.
@@ -168,10 +229,16 @@ async function ask(state: ApprovalState, target: AskTarget): Promise<AskOutcome>
     return outcome;
 }
 
+/** Whether an answer starts the program: any of the three accepting buttons, and never a sealed or declined answer. */
+function admits(outcome: AskOutcome): boolean {
+    return outcome === 'once' || outcome === 'session' || outcome === 'remember';
+}
+
 /**
- * Whether a program named by a module may start. A spec approved for any owner module (by id and spec hash)
- * is admitted; otherwise the first owner is asked once, concurrent asks share one prompt, and a decline is
- * remembered for the page. A spec with no owner is never admitted. `url` is the module's MCP URL, named in
+ * Whether a program named by a module may start. A spec approved for any owner module (by id and spec hash,
+ * stored or granted for this session) is admitted; otherwise the first owner is asked, concurrent asks share
+ * one prompt, and a decline is remembered for the page. An answer of "Once" admits only the callers waiting on
+ * that prompt: the next call asks again. A spec with no owner is never admitted. `url` is the module's MCP URL, named in
  * the approval log by its spec hash.
  */
 export async function admitStdio(spec: StdioSpec, owners: readonly StdioOwner[], url: string): Promise<boolean> {
@@ -180,7 +247,7 @@ export async function admitStdio(spec: StdioSpec, owners: readonly StdioOwner[],
     }
     const hash = await stdioSpecHash(spec);
     const state = await loadState();
-    if (owners.some((owner) => isApprovedIn(state, owner.moduleId, hash))) {
+    if (owners.some((owner) => isGranted(state, owner.moduleId, hash))) {
         return true;
     }
     const first = owners[0];
@@ -193,7 +260,7 @@ export async function admitStdio(spec: StdioSpec, owners: readonly StdioOwner[],
         pending = ask(state, {
             ownerKey: first.moduleId, hash, prompt: formatStdioConsent(first.moduleName, spec), url, ws: null,
         }).then((outcome) => {
-            const accepted = outcome === 'accepted';
+            const accepted = admits(outcome);
             if (!accepted) {
                 declined.add(askKey);
             }
@@ -227,7 +294,8 @@ export type WorkspaceStdioAdmitInput = {
  * looked at, so while it is set no workspace row matches and nothing is asked. Otherwise the row `ws:<id>` + spawn hash
  * admits; an earlier decline on this page answers `declinedEarlier` with no prompt; else the workspace is asked, and
  * concurrent asks for the same workspace and spawn share one prompt. A waiter whose own signal fires gets `stopped`
- * while the prompt stays; its answer is still stored and logged.
+ * while the prompt stays; its answer is still stored (Remember, This session) and logged. "Once" admits the waiters that
+ * are still waiting and leaves nothing behind.
  */
 export async function admitWorkspaceStdio(input: WorkspaceStdioAdmitInput): Promise<WorkspaceStdioAdmission> {
     const state = await loadState();
@@ -238,7 +306,7 @@ export async function admitWorkspaceStdio(input: WorkspaceStdioAdmitInput): Prom
         return 'stopped';
     }
     const ownerKey = `${WORKSPACE_OWNER_PREFIX}${input.workspaceId}`;
-    if (isApprovedIn(state, ownerKey, input.spawnHash)) {
+    if (isGranted(state, ownerKey, input.spawnHash)) {
         return 'admitted';
     }
     const askKey = `${ownerKey}\u0000${input.spawnHash}`;
@@ -264,7 +332,7 @@ export async function admitWorkspaceStdio(input: WorkspaceStdioAdmitInput): Prom
     if (!raced.settled) {
         return 'stopped';
     }
-    return raced.value === 'accepted' ? 'admitted' : raced.value;
+    return raced.value === 'declined' || raced.value === 'sealed' ? raced.value : 'admitted';
 }
 
 /** Forgets the page's decline of a workspace server, so the next use asks again. */
@@ -320,6 +388,12 @@ export async function clearWorkspaceStdioApprovalsForRestore(options: KeptSealed
 export async function clearWorkspaceStdioApprovalsForRestore(options?: KeptSealedOptions): Promise<WorkspaceStdioClear | KeptSealedClear> {
     const keepSealed = options !== undefined;
     workspaceSealed = true;
+    // The same prefix rule as the rows, applied at seal time: a stopped restore revives no session grant.
+    for (const grant of [...sessionGrants]) {
+        if (grant.startsWith(WORKSPACE_OWNER_PREFIX)) {
+            sessionGrants.delete(grant);
+        }
+    }
     for (const listener of [...sealListeners]) {
         detach('MCP: a workspace stdio seal listener failed', listener);
     }
@@ -370,6 +444,7 @@ export function resetStdioApprovalsForTests(): void {
     workspaceSealed = false;
     asks.clear();
     declined.clear();
+    sessionGrants.clear();
     workspaceAsks.clear();
     declinedWs.clear();
 }
