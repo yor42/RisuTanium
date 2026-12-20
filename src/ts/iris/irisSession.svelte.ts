@@ -16,6 +16,7 @@ import { irisToolList, IRIS_URL } from '../process/mcp/irisclient'
 import { irisSkillIndex } from './irisSkills'
 import { irisPersonaOf, type IrisPersona } from './irisPersona'
 import { registerIrisProposalSink } from './irisProposalSink'
+import { irisTargetFromSubject, registerIrisTarget, type IrisTarget } from './irisTarget'
 import type { IrisAnyProposal } from './irisProposal'
 import type { IrisApplyOutcome } from './irisApply'
 import {
@@ -47,6 +48,8 @@ type ReadyBucket = Extract<IrisBucket, { status: 'ready' }>
 type Binding = {
     /** The run's address of the open character's chat; null when the run can read none (a group, or no character). */
     subject: RunSubject | null
+    /** What the run's tools act on: the same subject, as a target; null exactly when `subject` is. */
+    target: IrisTarget | null
     characterName: string | null
     group: boolean
     /** The voice chosen when the run was sent; a Continue keeps it even if the setting changes meanwhile. */
@@ -244,17 +247,18 @@ function dropQuestion(finished: Run): void {
 function bindingOf(entry: character | groupChat | undefined): Binding {
     const persona = irisPersonaOf(DBState.db)
     if (entry === undefined) {
-        return { subject: null, characterName: null, group: false, persona }
+        return { subject: null, target: null, characterName: null, group: false, persona }
     }
     if (entry.type === 'group') {
-        return { subject: null, characterName: null, group: true, persona }
+        return { subject: null, target: null, characterName: null, group: true, persona }
     }
     const chat = entry.chats?.[entry.chatPage]
     const origin = chat ? originOf(entry, chat) : null
     if (origin === null) {
-        return { subject: null, characterName: null, group: false, persona }
+        return { subject: null, target: null, characterName: null, group: false, persona }
     }
-    return { subject: createRunSubject(origin), characterName: entry.name, group: false, persona }
+    const subject = createRunSubject(origin)
+    return { subject, target: irisTargetFromSubject(subject), characterName: entry.name, group: false, persona }
 }
 
 /**
@@ -302,6 +306,7 @@ async function runRequest(current: Run): Promise<void> {
             cards = [...cards, cardOf(proposal, 'pending', '')]
             return true
         })
+        registerIrisTarget(loop, current.binding.target)
         current.loop = loop
         const system = await getIrisSystemPrompt({
             characterName: current.binding.characterName,

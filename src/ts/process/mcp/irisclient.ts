@@ -2,6 +2,7 @@ import { MCPClientLike } from './internalmcp'
 import type { MCPTool, RPCToolCallContent } from './mcplib'
 import type { RunSubject } from '../chatOrigin'
 import type { ToolLoopState } from '../request/toolLoop'
+import { irisIdNamesTarget, irisTargetOf, resolveIrisTargetCharacter } from '../../iris/irisTarget'
 import { readIrisSkill } from '../../iris/irisSkills'
 import { irisProposalSinkOf } from '../../iris/irisProposalSink'
 import { callIrisListTool, irisListToolDefs, isIrisListTool } from '../../iris/irisListTools'
@@ -119,8 +120,8 @@ function refusal(text: string): RPCToolCallContent[] {
 }
 
 /**
- * The client of the Iris assistant. A call reaches `internal:risuai` only through the run's own subject: the model's
- * `id` can name the open character and nothing else, so no argument chooses what is read. The client lists no tools
+ * The client of the Iris assistant. A call reaches `internal:risuai` only through the run's target: the model's
+ * `id` can name the target character and nothing else, so no argument chooses what is read. The client lists no tools
  * itself; the run advertises `irisToolList`, so a module that names this URL gains none.
  */
 export class IrisClient extends MCPClientLike {
@@ -136,17 +137,17 @@ export class IrisClient extends MCPClientLike {
     }
 
     /** The creator-notes sections of the bound character, and nothing of any other. */
-    private readCreatorNotes(args: unknown, ctx?: { subject?: RunSubject }): RPCToolCallContent[] {
-        const subject = ctx?.subject
-        if (!subject) {
+    private readCreatorNotes(args: unknown, ctx?: { subject?: RunSubject, toolLoop?: ToolLoopState }): RPCToolCallContent[] {
+        const target = irisTargetOf(ctx)
+        if (!target) {
             return refusal('No character is open for this conversation, so there is nothing to read.')
         }
-        const owner = subject.resolve()?.owner
-        if (!owner || owner.type === 'group') {
+        const owner = resolveIrisTargetCharacter(target)
+        if (!owner) {
             return refusal('The open chat is not a character that can be read now.')
         }
         const id = isRecord(args) ? args.id : undefined
-        if (id !== undefined && id !== null && id !== '' && (typeof id !== 'string' || (id !== owner.chaId && id !== owner.name))) {
+        if (!irisIdNamesTarget(id, owner)) {
             return refusal(`Iris reads only the open character, ${owner.name}.`)
         }
         const sections = notesLanguages(typeof owner.creatorNotes === 'string' ? owner.creatorNotes : '')
@@ -159,8 +160,8 @@ export class IrisClient extends MCPClientLike {
      * assigns to the character and never loads the apply module, so the user's Apply tap is the only write.
      */
     private async propose(args: unknown, ctx?: { subject?: RunSubject, toolLoop?: ToolLoopState }): Promise<RPCToolCallContent[]> {
-        const subject = ctx?.subject
-        if (!subject) {
+        const target = irisTargetOf(ctx)
+        if (!target) {
             return refusal('No character is open for this conversation, so there is nothing to suggest.')
         }
         const sink = irisProposalSinkOf(ctx?.toolLoop)
@@ -168,8 +169,8 @@ export class IrisClient extends MCPClientLike {
             return refusal('suggestions are not available in this run')
         }
         const { parseProposalArgs, snapshotProposal } = await import('../../iris/irisProposal')
-        const owner = subject.resolve()?.owner
-        if (!owner || owner.type === 'group') {
+        const owner = resolveIrisTargetCharacter(target)
+        if (!owner) {
             return refusal('The open chat is not a character that can be changed now.')
         }
         const parsed = parseProposalArgs(args, owner)
@@ -210,20 +211,20 @@ export class IrisClient extends MCPClientLike {
         if (!IRIS_READ_TOOLS.includes(toolName)) {
             return refusal(`Iris cannot use ${toolName}.`)
         }
-        const subject = ctx?.subject
-        if (!subject) {
+        const target = irisTargetOf(ctx)
+        if (!target) {
             return refusal('No character is open for this conversation, so there is nothing to read.')
         }
-        const owner = subject.resolve()?.owner
-        if (!owner || owner.type === 'group') {
+        const owner = resolveIrisTargetCharacter(target)
+        if (!owner) {
             return refusal('The open chat is not a character that can be read now.')
         }
         const given = isRecord(args) ? args : {}
         const id = given.id
-        if (id !== undefined && id !== null && id !== '' && (typeof id !== 'string' || (id !== owner.chaId && id !== owner.name))) {
+        if (!irisIdNamesTarget(id, owner)) {
             return refusal(`Iris reads only the open character, ${owner.name}.`)
         }
         const { RisuAccessClient } = await import('./risuaccess')
-        return await new RisuAccessClient().callTool(toolName, { ...given, id: '' }, { subject })
+        return await new RisuAccessClient().callTool(toolName, { ...given, id: '' }, { subject: target.subject })
     }
 }

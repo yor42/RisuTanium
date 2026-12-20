@@ -13,6 +13,7 @@ import { triggerRowRef } from '../studio/edit/triggerOps'
 import { canonicalJson } from '../studio/history/objectListOps'
 import { checkTriggerModeKept, isEditorReadable, modeOfRows } from '../studio/scriptMode'
 import { irisBucketKey } from './irisDialogue'
+import { irisIdNamesTarget } from './irisTarget'
 import { diffView, lineDiff } from './irisLineDiff'
 import { sizeOf, type Refusal } from './irisProposal'
 import { afterTextTooLong, ELEMENTS_MAX, IRIS_MAX_CHARS, SCRIPT_OPS_MAX } from './irisScriptCaps'
@@ -78,7 +79,7 @@ export function parseScriptArgs(args: unknown, owner: { chaId: string, name: str
         }
     }
     const id = args.id
-    if (id !== undefined && id !== null && id !== '' && (typeof id !== 'string' || (id !== owner.chaId && id !== owner.name))) {
+    if (!irisIdNamesTarget(id, owner)) {
         return { ok: false, error: `Iris suggests changes only to the open character, ${owner.name}.` }
     }
     let lua: string | null = null
