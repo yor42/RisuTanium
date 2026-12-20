@@ -14,6 +14,8 @@ export const MANAGER_MEMORY_REACH: string[] = ['manager-memory-excluded', 'manag
 export const MANAGER_REACH: string[] = ['manager-assistant-actions', 'manager-assistant-avatar-slot', 'manager-assistant-create', 'manager-assistant-default', 'manager-assistant-detail',
     'manager-assistant-icon-pick', 'manager-assistant-icon-remove', 'manager-assistant-identity', 'manager-assistant-image-actions', 'manager-assistant-image-preview', 'manager-assistant-image-row',
     'manager-assistant-images',
+    'manager-assistant-candidate', 'manager-assistant-candidates', 'manager-assistant-created-notice', 'manager-assistant-part', 'manager-assistant-preview', 'manager-assistant-preview-section',
+    'manager-assistant-source', 'manager-assistant-source-list', 'manager-assistant-source-row', 'manager-assistant-start', 'manager-assistant-start-option',
     'manager-assistant-item', 'manager-assistant-items', 'manager-assistant-list', 'manager-assistant-list-head', 'manager-assistant-row', 'manager-assistants',
     'manager-back', 'manager-body', 'manager-editor-pane', 'manager-field', 'manager-field-label', 'manager-header', 'manager-list-pane',
     'manager-pin', 'manager-pin-proxy',

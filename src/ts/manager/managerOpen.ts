@@ -21,6 +21,8 @@ export interface ManagerRequest {
     focusPresetId?: string
     /** Selects this assistant's detail when it is readable; asks for the assistants tab. */
     focusAssistantId?: string
+    /** Opens the create-from-a-character preview for this library character (live or archived); asks for the assistants tab. */
+    fromCharacterId?: string
     /** With `focusAssistantId`: focuses the Voice section's heading of that assistant once. */
     focusVoice?: boolean
 }
