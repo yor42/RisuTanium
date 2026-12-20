@@ -42,7 +42,7 @@ vi.mock('./notificationAvatar', () => ({
     warmNotificationAvatar: async () => { },
 }))
 
-const LABELS = { generating: 'Generating a reply…', working: 'Working…', finishing: 'Finishing up…', savePending: 'Reply ready. Open the app to finish saving.', stop: 'Stop' }
+const LABELS = { generating: 'Generating a reply…', working: 'Working…', finishing: 'Finishing up…', savePending: 'Reply ready. Open the app to finish saving.', stop: 'Stop', restoring: 'Restoring backup…' }
 
 interface FakeHost extends KeepAliveHost {
     start: Mock<(title: string, stopLabel: string) => void>
@@ -80,6 +80,8 @@ const V2_LABELS: KeepAliveStateLabels = {
     repliesFailed: '{count} replies failed',
     repliesStopped: '{count} replies stopped',
     characters: '{count} characters',
+    restoreHidden: 'Progress may pause until you return to the app.',
+    restoreLimited: 'The system limited background running.',
 }
 
 interface FakeHostV2 extends FakeHost {
@@ -2200,5 +2202,93 @@ describe('Utility and Hybrid runs (#2195)', () => {
         await vi.waitFor(() => expect(abortChatMock).toHaveBeenCalledTimes(1))
         expect(released.signal.aborted).toBe(false)
         released.end()
+    })
+})
+
+describe('a backup restore in flight', () => {
+    const setHidden = (hidden: boolean): void => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (hidden ? 'hidden' : 'visible') })
+        document.dispatchEvent(new Event('visibilitychange'))
+    }
+    afterEach(() => {
+        delete (document as { visibilityState?: string }).visibilityState
+    })
+
+    // Regression reproducer: on the base a restore carries the generic busy token and the card reads "Working…".
+    test('a restore alone gives the restore title, and a plain busy entry keeps Working', () => {
+        const host = fakeHostV2()
+        attach(host, { pageHidden: () => false })
+
+        const endRestore = beginInFlight('restore')
+        expect(liveNotice(host)).toMatchObject({ state: 'working', title: LABELS.restoring, text: '', stopLabel: '' })
+        endRestore()
+        vi.advanceTimersByTime(KEEP_ALIVE_LINGER_MS)
+
+        const endBusy = beginInFlight('busy')
+        expect(liveNotice(host).title).toBe(LABELS.working)
+        endBusy()
+    })
+
+    // Compatibility guard: passes before and after.
+    test('a reply in flight outranks the restore title', () => {
+        const host = fakeHostV2()
+        attach(host, { pageHidden: () => false })
+        beginInFlight('restore')
+        beginInFlight('chat', { target: CHAT_TARGET })
+
+        expect(liveNotice(host).title).toBe(LABELS.generating)
+    })
+
+    test('the page hiding adds the pause line and returning removes it', () => {
+        const host = fakeHostV2()
+        attach(host, { pageHidden: () => document.visibilityState === 'hidden' })
+        beginInFlight('restore')
+
+        setHidden(true)
+        expect(liveNotice(host).text).toBe(V2_LABELS.restoreHidden)
+
+        setHidden(false)
+        expect(liveNotice(host).text).toBe('')
+    })
+
+    test('the hidden line is not sent for work that is not a restore', () => {
+        const host = fakeHostV2()
+        attach(host, { pageHidden: () => document.visibilityState === 'hidden' })
+        beginInFlight('busy')
+
+        setHidden(true)
+
+        expect(liveNotice(host).text).toBe('')
+    })
+
+    test('after the system ended the service the restore notice names the limit when the app returns, until the restore ends', () => {
+        const host = fakeHostV2()
+        attach(host, { pageHidden: () => document.visibilityState === 'hidden' })
+        const endRestore = beginInFlight('restore')
+        setHidden(true)
+        const starts = host.startState.mock.calls.length
+
+        window.__risuTaniumKeepAliveTimeout?.()
+        expect(host.startState.mock.calls.length).toBe(starts)
+        setHidden(false)
+
+        expect(host.startState.mock.calls.length).toBe(starts + 1)
+        expect(liveNotice(host)).toMatchObject({ title: LABELS.restoring, text: V2_LABELS.restoreLimited })
+
+        endRestore()
+        vi.advanceTimersByTime(KEEP_ALIVE_LINGER_MS)
+        beginInFlight('restore')
+        expect(liveNotice(host).text).toBe('')
+    })
+
+    test('a timeout during other work does not mark a later restore as limited', () => {
+        const host = fakeHostV2()
+        attach(host, { pageHidden: () => false })
+        const endImage = beginInFlight('image')
+        window.__risuTaniumKeepAliveTimeout?.()
+        beginInFlight('restore')
+        endImage()
+
+        expect(liveNotice(host).text).toBe('')
     })
 })

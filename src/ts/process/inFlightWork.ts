@@ -14,9 +14,10 @@
 
 /**
  * 'save' is a finished reply whose save has not yet landed while the page is hidden; it keeps the
- * process alive but is not work the user can stop.
+ * process alive but is not work the user can stop. 'restore' is a backup restore: it keeps the process alive like
+ * 'busy' and gives the foreground notice its restore wording.
  */
-export type InFlightKind = 'chat' | 'utility' | 'tts' | 'image' | 'request' | 'translate' | 'embed' | 'busy' | 'save'
+export type InFlightKind = 'chat' | 'utility' | 'tts' | 'image' | 'request' | 'translate' | 'embed' | 'busy' | 'restore' | 'save'
 
 /** The chat a unit of work belongs to: the owner (a group by its own id) and the chat. Never the speaking member. */
 export interface InFlightTarget {
