@@ -41,7 +41,9 @@ vi.mock('@tauri-apps/plugin-fs', () => ({
 
 import { DBState, selIdState } from 'src/ts/stores.svelte'
 import type { Database } from 'src/ts/storage/database.svelte'
-import { createRunSubject, originOf } from 'src/ts/process/chatOrigin'
+import { createRunSubject, originOf, type RunSubject } from 'src/ts/process/chatOrigin'
+import { newToolLoop } from 'src/ts/process/request/toolLoop'
+import { irisTargetFromSubject, registerIrisTarget } from 'src/ts/iris/irisTarget'
 import { RisuAccessClient } from '../risuaccess'
 import { IRIS_READ_TOOLS, IrisClient, irisToolList } from '../irisclient'
 
@@ -64,6 +66,13 @@ function subjectOf(index: number) {
     return createRunSubject(originOf(owner, owner.chats[owner.chatPage])!)
 }
 
+/** A call context whose loop carries subject as the run target, as a real run registers it. */
+function registeredLoop(subject: RunSubject) {
+    const toolLoop = newToolLoop(new AbortController().signal)
+    registerIrisTarget(toolLoop, irisTargetFromSubject(subject))
+    return { subject, toolLoop }
+}
+
 const textOf = (result: { type: string, text?: string }[]) => result.map((part) => part.text ?? '').join('\n')
 const info = (extra: Record<string, unknown> = {}) => ({ id: '', fields: ['name', 'greeting'], ...extra })
 
@@ -81,12 +90,12 @@ afterEach(() => {
 
 describe('the Iris client binding', () => {
     test('a read with no id reads the bound character, not the selected one', async () => {
-        const result = await new IrisClient().callTool('risu-get-character-info', info(), { subject: subjectOf(0) })
+        const result = await new IrisClient().callTool('risu-get-character-info', info(), registeredLoop(subjectOf(0)))
         expect(JSON.parse(textOf(result))).toEqual({ name: 'Alice', greeting: 'greeting of cha-a' })
     })
 
     test('B1 another character\'s chaId is refused, naming the open character', async () => {
-        const result = textOf(await new IrisClient().callTool('risu-get-character-info', info({ id: 'cha-b' }), { subject: subjectOf(0) }))
+        const result = textOf(await new IrisClient().callTool('risu-get-character-info', info({ id: 'cha-b' }), registeredLoop(subjectOf(0))))
         expect(result).toMatch(/^Error: /)
         expect(result).toContain('Alice')
         expect(result).not.toContain('greeting of cha-b')
@@ -94,14 +103,14 @@ describe('the Iris client binding', () => {
     })
 
     test('B2 another character\'s name is refused', async () => {
-        const result = textOf(await new IrisClient().callTool('risu-get-character-info', info({ id: 'Bob' }), { subject: subjectOf(0) }))
+        const result = textOf(await new IrisClient().callTool('risu-get-character-info', info({ id: 'Bob' }), registeredLoop(subjectOf(0))))
         expect(result).toMatch(/^Error: /)
         expect(accessSpy).not.toHaveBeenCalled()
     })
 
     test('B3 a name shared by two characters reads the bound one', async () => {
         install([character('cha-a', 'Twin'), character('cha-b', 'Twin')])
-        const result = textOf(await new IrisClient().callTool('risu-get-character-info', info({ id: 'Twin' }), { subject: subjectOf(1) }))
+        const result = textOf(await new IrisClient().callTool('risu-get-character-info', info({ id: 'Twin' }), registeredLoop(subjectOf(1))))
         expect(JSON.parse(result).greeting).toBe('greeting of cha-b')
         expect(accessSpy.mock.calls[0][1]).toMatchObject({ id: '' })
     })
@@ -109,7 +118,7 @@ describe('the Iris client binding', () => {
     test('the bound chaId and name are accepted and the id is never forwarded', async () => {
         const client = new IrisClient()
         for (const id of ['cha-a', 'Alice', '', undefined, null]) {
-            const result = textOf(await client.callTool('risu-get-character-info', info({ id }), { subject: subjectOf(0) }))
+            const result = textOf(await client.callTool('risu-get-character-info', info({ id }), registeredLoop(subjectOf(0))))
             expect(JSON.parse(result).name).toBe('Alice')
         }
         for (const call of accessSpy.mock.calls) {
@@ -130,7 +139,7 @@ describe('the Iris client binding', () => {
         const client = new IrisClient()
         const names = ['risu-set-character-info', 'risu-delete-character-lorebook', 'risu-list-characters', 'risu-list-modules', 'risu-get-module-info', 'risu-set-module-lorebook', 'unknown-tool']
         for (const name of names) {
-            const result = textOf(await client.callTool(name, { id: '', data: { name: 'Owned' } }, { subject: subjectOf(0) }))
+            const result = textOf(await client.callTool(name, { id: '', data: { name: 'Owned' } }, registeredLoop(subjectOf(0))))
             expect(result, name).toMatch(/^Error: /)
         }
         expect(accessSpy).not.toHaveBeenCalled()
@@ -140,17 +149,17 @@ describe('the Iris client binding', () => {
     test('B6 a group, a deleted owner and a cold-storage owner are refused', async () => {
         const group = { chaId: 'grp', name: 'Group', type: 'group', chatPage: 0, chats: [chat('grp-chat', [])] }
         install([character('cha-a', 'Alice'), group])
-        expect(textOf(await new IrisClient().callTool('risu-get-character-info', info(), { subject: subjectOf(1) }))).toMatch(/^Error: /)
+        expect(textOf(await new IrisClient().callTool('risu-get-character-info', info(), registeredLoop(subjectOf(1))))).toMatch(/^Error: /)
 
         install([character('cha-a', 'Alice')])
         const subject = subjectOf(0)
         DBState.db.characters.splice(0, 1)
-        expect(textOf(await new IrisClient().callTool('risu-get-character-info', info(), { subject }))).toMatch(/^Error: /)
+        expect(textOf(await new IrisClient().callTool('risu-get-character-info', info(), registeredLoop(subject)))).toMatch(/^Error: /)
 
         install([character('cha-a', 'Alice')])
         const cold = subjectOf(0)
         ;(DBState.db.characters[0] as unknown as { coldstorage: boolean }).coldstorage = true
-        expect(textOf(await new IrisClient().callTool('risu-get-character-info', info(), { subject: cold }))).toMatch(/^Error: /)
+        expect(textOf(await new IrisClient().callTool('risu-get-character-info', info(), registeredLoop(cold)))).toMatch(/^Error: /)
         expect(accessSpy).not.toHaveBeenCalled()
     })
 
@@ -159,7 +168,7 @@ describe('the Iris client binding', () => {
         DBState.db.characters[0].chatPage = 1
         const subject = subjectOf(0)
         DBState.db.characters[0].chatPage = 0
-        const result = textOf(await new IrisClient().callTool('risu-get-chat-history', { id: '' }, { subject }))
+        const result = textOf(await new IrisClient().callTool('risu-get-chat-history', { id: '' }, registeredLoop(subject)))
         expect(result).toContain('second chat')
         expect(result).not.toContain('first chat')
     })
@@ -168,9 +177,9 @@ describe('the Iris client binding', () => {
         const subject = subjectOf(0)
         const client = new IrisClient()
         selIdState.selId = 0
-        const first = textOf(await client.callTool('risu-get-character-info', info(), { subject }))
+        const first = textOf(await client.callTool('risu-get-character-info', info(), registeredLoop(subject)))
         selIdState.selId = 1
-        const second = textOf(await client.callTool('risu-get-character-info', info(), { subject }))
+        const second = textOf(await client.callTool('risu-get-character-info', info(), registeredLoop(subject)))
         expect(JSON.parse(first).name).toBe('Alice')
         expect(JSON.parse(second).name).toBe('Alice')
     })
@@ -196,12 +205,12 @@ describe('the Iris client binding', () => {
         const bob = { ...character('cha-b', 'Bob'), creatorNotes: 'bob notes' }
         install([alice, bob])
         const client = new IrisClient()
-        const result = JSON.parse(textOf(await client.callTool('iris-read-creator-notes', { id: '' }, { subject: subjectOf(0) })))
+        const result = JSON.parse(textOf(await client.callTool('iris-read-creator-notes', { id: '' }, registeredLoop(subjectOf(0)))))
         expect(result.character).toBe('Alice')
         expect(result.sections.map((section: { language: string }) => section.language)).toEqual(['ko', 'en'])
         expect(result.sections.find((section: { language: string }) => section.language === 'ko').text).toBe('안녕')
         expect(JSON.stringify(result)).not.toContain('bob notes')
-        expect(textOf(await client.callTool('iris-read-creator-notes', { id: 'cha-b' }, { subject: subjectOf(0) }))).toMatch(/^Error: .*Alice/)
+        expect(textOf(await client.callTool('iris-read-creator-notes', { id: 'cha-b' }, registeredLoop(subjectOf(0))))).toMatch(/^Error: .*Alice/)
         expect(textOf(await client.callTool('iris-read-creator-notes', {}, {}))).toMatch(/^Error: /)
         expect(accessSpy).not.toHaveBeenCalled()
     })
@@ -209,7 +218,7 @@ describe('the Iris client binding', () => {
     test('the propose tool refuses with no subject and, with no sink for the run, says suggestions are unavailable', async () => {
         const client = new IrisClient()
         expect(textOf(await client.callTool('iris-propose-character-edit', { description: 'x' }, {}))).toMatch(/^Error: /)
-        expect(textOf(await client.callTool('iris-propose-character-edit', { description: 'x' }, { subject: subjectOf(0) })))
+        expect(textOf(await client.callTool('iris-propose-character-edit', { description: 'x' }, registeredLoop(subjectOf(0)))))
             .toBe('Error: suggestions are not available in this run')
         expect((DBState.db.characters[0] as { desc?: string }).desc).toBe('desc of cha-a')
     })

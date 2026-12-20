@@ -170,6 +170,12 @@ const INTERNAL_CAPABILITIES: Readonly<Record<string, ClassRows>> = {
     // The Iris assistant: reads of the one bound character and chat, and the built-in skill texts. No write is listed:
     // the propose tools only hand a suggestion card to the user, and the user's Apply tap (after the confirmation
     // box of a code card) is the only write.
+    // The app-data family: six reads of the user's characters and settings, scoped to the run, and one that only moves
+    // the run's own target. Nothing advertises it yet (the client lists no tools).
+    'internal:appdata': {
+        ...rows('read', ['app_list', 'app_search', 'app_read', 'app_read_chat', 'app_read_settings']),
+        ...rows('free', ['app_open_character']),
+    },
     'internal:iris': {
         ...rows('read', [
             'risu-get-chat-history',

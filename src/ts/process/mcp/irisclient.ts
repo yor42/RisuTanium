@@ -216,7 +216,7 @@ export class IrisClient extends MCPClientLike {
             return refusal('No character is open for this conversation, so there is nothing to read.')
         }
         const owner = resolveIrisTargetCharacter(target)
-        if (!owner) {
+        if (!owner || target.kind !== 'character') {
             return refusal('The open chat is not a character that can be read now.')
         }
         const given = isRecord(args) ? args : {}

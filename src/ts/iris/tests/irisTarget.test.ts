@@ -71,6 +71,12 @@ function subjectOf(index: number): RunSubject {
     return createRunSubject(originOf(owner, owner.chats[owner.chatPage])!)
 }
 
+/** A call context whose loop carries `subject` as the run target, as a real run registers it. */
+function registeredLoop(subject: RunSubject, toolLoop: ToolLoopState = newToolLoop(new AbortController().signal)) {
+    registerIrisTarget(toolLoop, irisTargetFromSubject(subject))
+    return { subject, toolLoop }
+}
+
 const textOf = (result: { type: string, text?: string }[]) => result.map((part) => part.text ?? '').join('\n')
 
 const READS: readonly { tool: string, args: (id: string) => Record<string, unknown> }[] = [
@@ -120,11 +126,11 @@ describe('the run target governs every Iris tool', () => {
         const client = new IrisClient()
         for (const { tool, args } of READS) {
             for (const id of ['', 'cha-a', 'Alice']) {
-                const text = textOf(await client.callTool(tool, args(id), { subject: subjectOf(0) }))
+                const text = textOf(await client.callTool(tool, args(id), registeredLoop(subjectOf(0))))
                 expect(characterOfRead(text), `${tool} ${JSON.stringify(id)}`).toBe('Alice')
             }
             for (const id of ['cha-b', 'Bob']) {
-                const text = textOf(await client.callTool(tool, args(id), { subject: subjectOf(0) }))
+                const text = textOf(await client.callTool(tool, args(id), registeredLoop(subjectOf(0))))
                 expect(text, `${tool} ${id}`).toMatch(/^Error: .*Alice/)
                 expect(text).not.toContain('Bob"')
             }
@@ -135,7 +141,7 @@ describe('the run target governs every Iris tool', () => {
         const client = new IrisClient()
         for (const { tool, args } of PROPOSES) {
             const { toolLoop, delivered } = loopWithSink()
-            const ok = textOf(await client.callTool(tool, args(''), { subject: subjectOf(0), toolLoop }))
+            const ok = textOf(await client.callTool(tool, args(''), registeredLoop(subjectOf(0), toolLoop)))
             expect(ok, tool).toContain('Shown to the user as a suggestion card for "Alice"')
             expect(delivered, tool).toHaveLength(1)
             expect(delivered[0].chaId).toBe('cha-a')
@@ -143,7 +149,7 @@ describe('the run target governs every Iris tool', () => {
 
             const refused = loopWithSink()
             for (const id of ['cha-b', 'Bob']) {
-                const text = textOf(await client.callTool(tool, args(id), { subject: subjectOf(0), toolLoop: refused.toolLoop }))
+                const text = textOf(await client.callTool(tool, args(id), registeredLoop(subjectOf(0), refused.toolLoop)))
                 expect(text, `${tool} ${id}`).toMatch(/^Error: .*Alice/)
             }
             expect(refused.delivered, tool).toEqual([])
@@ -187,6 +193,43 @@ describe('the loop registration is authoritative', () => {
             registerIrisTarget(toolLoop, null)
             const text = textOf(await client.callTool(tool, args(''), { subject: subjectOf(0), toolLoop }))
             expect(text, tool).toMatch(/^Error: No character is open for this conversation/)
+            expect(delivered, tool).toEqual([])
+        }
+    })
+
+    test('T-FB1 a loop with no registration, or a call with no loop, refuses every handler even when the call carries a subject', async () => {
+        const client = new IrisClient()
+        for (const { tool, args } of READS) {
+            const unregistered = newToolLoop(new AbortController().signal)
+            for (const ctx of [{ subject: subjectOf(0), toolLoop: unregistered }, { subject: subjectOf(0) }]) {
+                const text = textOf(await client.callTool(tool, args(''), ctx))
+                expect(text, tool).toMatch(/^Error: No character is open for this conversation/)
+            }
+        }
+        expect(accessSpy).not.toHaveBeenCalled()
+        for (const { tool, args } of PROPOSES) {
+            const { toolLoop, delivered } = loopWithSink()
+            const text = textOf(await client.callTool(tool, args(''), { subject: subjectOf(0), toolLoop }))
+            expect(text, tool).toMatch(/^Error: No character is open for this conversation/)
+            expect(delivered, tool).toEqual([])
+        }
+    })
+
+    test('T-ID a character-id target names no run subject, so every handler refuses it', async () => {
+        const client = new IrisClient()
+        for (const { tool, args } of READS) {
+            const toolLoop = newToolLoop(new AbortController().signal)
+            registerIrisTarget(toolLoop, { kind: 'character-id', chaId: 'cha-a' })
+            const text = textOf(await client.callTool(tool, args(''), { subject: subjectOf(0), toolLoop }))
+            expect(text, tool).toMatch(/^Error: /)
+            expect(text, tool).not.toContain('Alice')
+        }
+        expect(accessSpy).not.toHaveBeenCalled()
+        for (const { tool, args } of PROPOSES) {
+            const { toolLoop, delivered } = loopWithSink()
+            registerIrisTarget(toolLoop, { kind: 'character-id', chaId: 'cha-a' })
+            const text = textOf(await client.callTool(tool, args(''), { subject: subjectOf(0), toolLoop }))
+            expect(text, tool).toMatch(/^Error: /)
             expect(delivered, tool).toEqual([])
         }
     })
