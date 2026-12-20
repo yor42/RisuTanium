@@ -573,12 +573,12 @@ describe('pause and delete (A6)', () => {
         const armBefore = structuredClone(armsOf().run1)
         putFile(world, { ...fileOf(world), ledger: { run1: { slot: '2026-12-18T13:00', slotAt: 1, state: 'done', at: 2 } } })
 
-        expect(setRunPaused(viewOf('run1'), true)).toEqual({ ok: true })
+        expect(await setRunPaused(viewOf('run1'), true)).toEqual({ ok: true })
         expect(itemOf('run1').paused).toBe(true)
         expect(armsOf().run1).toEqual(armBefore)
         expect((await listRuns(deps())).entries[0].group).toBe('paused')
 
-        expect(setRunPaused(viewOf('run1'), false)).toEqual({ ok: true })
+        expect(await setRunPaused(viewOf('run1'), false)).toEqual({ ok: true })
         expect((await listRuns(deps())).entries[0].group).toBe('active')
 
         expect(await deleteRun(viewOf('run1'))).toEqual({ ok: true })
@@ -733,7 +733,7 @@ describe('the read-only state (I6, A8)', () => {
             const created = await createRun(INPUT, deps())
             expect(created.ok).toBe(true)
             await editRun(viewOf('run1'), { ...FIELDS, text: 'Other' }, deps())
-            setRunPaused(viewOf('run1'), true)
+            await setRunPaused(viewOf('run1'), true)
             await saveRunCaps({ replyTokens: 2000, minutes: 7, runsPerDay: 12, tokensPerDay: 300000, maxSchedules: 30 })
             await resetRunCaps()
             await deleteRun(viewOf('run1'))
@@ -790,7 +790,7 @@ describe('the listing (A1, A14, A15, E1)', () => {
     test('T-L1 groups by the state file; reminders are left out; nothing is written', async () => {
         await createRun({ ...INPUT, conversationId: 'c1' }, deps())
         await createRun({ ...INPUT, conversationId: 'c1', text: 'paused one' }, deps())
-        setRunPaused(viewOf('run2'), true)
+        await setRunPaused(viewOf('run2'), true)
         createSchedule(runRaw('unarmed', 'c1'))
         createSchedule(runRaw('opaque', 'c1'))
         createSchedule(buildRemindItem({ id: 'rem', conversationId: 'c1', date: '2026-12-25', h: 9, m: 0, zone: 'UTC', text: 'remind', now: NOW }))
@@ -878,7 +878,7 @@ describe('the listing (A1, A14, A15, E1)', () => {
         rig.kind = 'node'
         await createRun(INPUT, deps())
         await createRun({ ...INPUT, text: 'two' }, deps())
-        setRunPaused(viewOf('run2'), true)
+        await setRunPaused(viewOf('run2'), true)
         const inert = { ...runRaw('newer', 'c1'), target: { kind: 'elsewhere', conversationId: 'c1' } }
         ;(DBState.db as unknown as { utilitySchedules: unknown[] }).utilitySchedules = [...listOf(), inert]
 
