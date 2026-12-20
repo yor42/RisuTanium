@@ -4,9 +4,18 @@
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
-const rig = vi.hoisted(() => ({ kind: 'android' as 'android' | 'desktop' | 'other', asked: 0 }))
+const rig = vi.hoisted(() => ({ kind: 'android' as 'android' | 'desktop' | 'other', asked: 0, failNext: false }))
 
-vi.mock('src/ts/storage/tauriByteTransport', () => ({ transportKind: () => { rig.asked++; return rig.kind } }))
+vi.mock('src/ts/storage/tauriByteTransport', () => ({
+    transportKind: () => {
+        rig.asked++
+        if (rig.failNext) {
+            rig.failNext = false
+            throw new Error('transport down')
+        }
+        return rig.kind
+    },
+}))
 vi.mock('src/ts/storage/store/appStore', () => ({
     AppStoreUnavailableError: class extends Error { }, getAppStore: async () => { throw new Error('unused') }, getAppStoreKind: async () => 'tauri',
 }))
@@ -15,6 +24,7 @@ beforeEach(() => {
     vi.resetModules()
     rig.asked = 0
     rig.kind = 'android'
+    rig.failNext = false
 })
 
 afterEach(() => {
@@ -49,6 +59,15 @@ describe('pageScheduleOwner', () => {
         const second = await (await registry()).pageScheduleOwner()
         expect(second.incarnation).not.toBe(first.incarnation)
         expect(second.instance).not.toBe(first.instance)
+    })
+
+    test('A1-T1 a failed owner build is not kept: the next call builds the owner again', async () => {
+        rig.failNext = true
+        const { pageScheduleOwner } = await registry()
+        await expect(pageScheduleOwner()).rejects.toThrow('transport down')
+        const owner = await pageScheduleOwner()
+        expect(owner.incarnation).toMatch(/^[0-9a-f]{32}$/)
+        expect(await pageScheduleOwner()).toBe(owner)
     })
 
     test('it works where randomUUID is missing, and the transport is asked only when the owner is', async () => {

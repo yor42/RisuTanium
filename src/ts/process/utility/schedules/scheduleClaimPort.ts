@@ -7,6 +7,7 @@ import {
     outcomeReport, ownMember, ownerRecord, ownersEqual, readRunEntry, rollDay, setMember,
     type ScheduleAbortCause, type ScheduleCaps, type ScheduleOutcomeReport, type ScheduleOwner, type ScheduleRunEntry,
 } from './scheduleLedger'
+import { SCHEDULE_GRACE_MS } from './scheduleGrace'
 import { updateScheduleState, type ScheduleStateRefusals } from './scheduleState'
 
 /**
@@ -32,7 +33,11 @@ export type ClaimRefusal = ScheduleStateRefusal
 export type ScheduleClaimResult =
     | { ok: true, ticket: ScheduleClaimTicket, reports: ScheduleOutcomeReport[] }
     | { ok: false, reason: ClaimRefusal, reports: ScheduleOutcomeReport[] }
-export type NoteAttemptResult = { ok: true } | { ok: false, reason: ScheduleStateRefusal | 'stale' | 'day-unreadable' | 'cap-tokens' }
+export type NoteAttemptResult =
+    | { ok: true }
+    | { ok: false, reason: ScheduleStateRefusal | 'stale' | 'day-unreadable' | 'cap-tokens' }
+    /** The host's claim row carries a cancel mark; `cause` is its fixed code (`restore` for a restore). */
+    | { ok: false, reason: 'cancelled', cause: string }
 export type SettleDecision = { state: 'done' | 'failed' | 'skipped' | 'missed', reason?: string, tokens: number }
 export type SettleResult = { ok: true } | { ok: false, reason: ScheduleStateRefusal | 'unowned' | 'declined' }
 export type OutcomeRefusal = ScheduleStateRefusal | 'switch-off' | 'resolved' | 'busy' | 'foreign'
@@ -64,14 +69,14 @@ export interface ScheduleClaimPort {
 
 export type ScheduleClaimPortOptions = { now: () => number, owner: ScheduleOwner, graceMs?: number }
 
-const DEFAULT_GRACE_MS = 15 * 60 * 1000
+const DEFAULT_GRACE_MS = SCHEDULE_GRACE_MS
 
 type Stranded = { key: string, raw: Record<string, unknown>, entry: ScheduleRunEntry }
 type SlotLook =
     | { ok: false, reason: 'unreadable' | 'resolved' | 'busy' | 'foreign' }
     | { ok: true, ledger: Record<string, unknown> | undefined, raw: Record<string, unknown> | undefined, stranded: Stranded | null }
 
-function stateRefusals<T>(make: (reason: ScheduleStateRefusal) => T): ScheduleStateRefusals<T> {
+export function stateRefusals<T>(make: (reason: ScheduleStateRefusal) => T): ScheduleStateRefusals<T> {
     return { sealed: make('sealed'), unsupported: make('unsupported'), unreadable: make('unreadable'), failed: make('failed') }
 }
 
@@ -377,26 +382,35 @@ export function createStateFileClaimPort(options: ScheduleClaimPortOptions): Sch
 
         async snapshot(items) {
             return await updateScheduleState<ScheduleSnapshotRead>((view) => {
-                const ledger = ledgerOf(view)
-                const views = new Map<string, ScheduleRunView>()
-                for (const { id, armHash } of items) {
-                    const arm = isRecord(view.arms) ? ownMember(view.arms, id) : undefined
-                    let entry: ScheduleRunView['entry'] = null
-                    if (ledger === null) {
-                        entry = 'opaque'
-                    } else if (ledger !== undefined) {
-                        const raw = ownMember(ledger, id)
-                        if (raw !== undefined) {
-                            const read = readRunEntry(raw)
-                            entry = read.kind === 'run' ? read.entry : 'opaque'
-                        }
-                    }
-                    views.set(id, { arm: isArmed(arm, armHash) ? { at: arm.at } : null, entry })
-                }
+                const views = stateFileRunViews(view, items)
                 return { next: null, result: { ok: true, switchOn: isRecord(view.runs) && view.runs.on === true, caps: capsOf(view.caps), views } }
             }, stateRefusals((reason) => ({ ok: false, reason })))
         },
     }
+}
+
+/**
+ * The view of each requested item in a state-file view: its arm when it confirms the given hash and its ledger entry. The
+ * state-file port answers `snapshot` with it, and the native port takes its arm and ledger side from it.
+ */
+export function stateFileRunViews(view: Record<string, unknown>, items: readonly { id: string, armHash: string | null }[]): Map<string, ScheduleRunView> {
+    const ledger = ledgerOf(view)
+    const views = new Map<string, ScheduleRunView>()
+    for (const { id, armHash } of items) {
+        const arm = isRecord(view.arms) ? ownMember(view.arms, id) : undefined
+        let entry: ScheduleRunView['entry'] = null
+        if (ledger === null) {
+            entry = 'opaque'
+        } else if (ledger !== undefined) {
+            const raw = ownMember(ledger, id)
+            if (raw !== undefined) {
+                const read = readRunEntry(raw)
+                entry = read.kind === 'run' ? read.entry : 'opaque'
+            }
+        }
+        views.set(id, { arm: isArmed(arm, armHash) ? { at: arm.at } : null, entry })
+    }
+    return views
 }
 
 function newEntryAttempts(raw: Record<string, unknown>, attempts: number): Record<string, unknown> {

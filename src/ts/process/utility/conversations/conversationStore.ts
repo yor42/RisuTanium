@@ -377,6 +377,36 @@ export function settleAssistantTurn(id: string, turn: Turn, turnBytesLimit: numb
     return { ok: true }
 }
 
+/**
+ * A reply the host stored while the page was away, imported as one user turn and one assistant turn in a single assignment.
+ * Either turn id already present answers `exists` and changes nothing, so an import repeated after a crash adds no second
+ * pair. The ids are the caller's (derived from the host's record key), which is what makes the answer an identity check.
+ */
+export function importScheduledPair(id: string, user: Turn, assistant: Turn, preset: RecordPreset | null, turnBytesLimit: number): WriteResult {
+    const index = indexOfReadable(id)
+    if (index < 0) {
+        return { ok: false, reason: 'absent' }
+    }
+    const held = currentList()[index] as Conversation
+    if (held.turns.some(turn => turn.id === user.id || turn.id === assistant.id)) {
+        return { ok: false, reason: 'exists' }
+    }
+    const next: Conversation = {
+        id: held.id,
+        record: { ...held.record, preset, updatedAt: assistant.at },
+        turns: [...held.turns, plainTurn(user), storedAssistantTurn(assistant, turnBytesLimit)],
+    }
+    if (entryGuardTripped(next)) {
+        return { ok: false, reason: 'entry-full' }
+    }
+    const list = replaceAt(index, next)
+    if (!pagesFit(list)) {
+        return { ok: false, reason: 'too-many-pages' }
+    }
+    assign(list)
+    return { ok: true }
+}
+
 export type RecordFieldWrite =
     | { key: 'usage', value: JsonValue }
     | { key: 'lastPrompt', value: JsonValue }
