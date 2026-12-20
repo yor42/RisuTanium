@@ -9,8 +9,13 @@ import type { ToolLoopState } from '../process/request/toolLoop'
 import type { character } from '../storage/database.svelte'
 import type { IrisAnyProposal } from './irisProposal'
 
-/** A character, addressed through the run's subject. The subject is resolved at each use, never when the target is built. */
-export type IrisTarget = { readonly kind: 'character', readonly subject: RunSubject }
+/**
+ * A character addressed through the run's subject, resolved at each use and never when the target is built, or a
+ * character addressed by its chaId alone, which has no run subject and so resolves to no live character.
+ */
+export type IrisTarget =
+    | { readonly kind: 'character', readonly subject: RunSubject }
+    | { readonly kind: 'character-id', readonly chaId: string }
 
 export function irisTargetFromSubject(subject: RunSubject): IrisTarget {
     return Object.freeze({ kind: 'character', subject })
@@ -24,20 +29,22 @@ export function registerIrisTarget(loop: ToolLoopState, target: IrisTarget | nul
 }
 
 /**
- * The target of a tool call. A registration on the call's loop is authoritative, `null` included; only a loop with no
- * registration falls back to the call's own subject, which is how a direct caller names its character.
+ * The target of a tool call: the registration on the call's loop, `null` included. A loop with no registration, or a
+ * call with no loop, has no target, so a tool never falls back to the call's own subject.
  */
 export function irisTargetOf(ctx?: { subject?: RunSubject, toolLoop?: ToolLoopState }): IrisTarget | null {
     const loop = ctx?.toolLoop
-    if (loop !== undefined && targets.has(loop)) {
-        return targets.get(loop) ?? null
-    }
-    const subject = ctx?.subject
-    return subject ? irisTargetFromSubject(subject) : null
+    return loop === undefined ? null : (targets.get(loop) ?? null)
 }
 
-/** The live character the target names, or null when it is gone, is a group, or cannot be resolved now. */
+/**
+ * The live character the target names, or null when it is gone, is a group, or cannot be resolved now. A `character-id`
+ * target has no subject to resolve through, so it fails closed here.
+ */
 export function resolveIrisTargetCharacter(target: IrisTarget): character | null {
+    if (target.kind !== 'character') {
+        return null
+    }
     const owner = target.subject.resolve()?.owner
     if (!owner || owner.type === 'group') {
         return null

@@ -4,7 +4,7 @@
  * The real `IrisClient` runs over a stub `RisuAccessClient`; nothing here says anything about a native backend.
  */
 import { describe, test, expect, vi, beforeEach } from 'vitest'
-import { advertisedToolKey, newToolLoop, type ToolStep } from '../../request/toolLoop'
+import { advertisedToolKey, newToolLoop, type ToolLoopState, type ToolStep } from '../../request/toolLoop'
 import type { RunSubject } from '../../chatOrigin'
 
 const h = vi.hoisted(() => ({
@@ -140,11 +140,18 @@ function irisLoop() {
     return { steps, toolLoop }
 }
 
+/** Registers the run target on `toolLoop` as a real run does; a tool resolves its target only from that registration. */
+async function registerFor(toolLoop: ToolLoopState, who: RunSubject = subject): Promise<void> {
+    const { irisTargetFromSubject, registerIrisTarget } = await import('../../../iris/irisTarget')
+    registerIrisTarget(toolLoop, irisTargetFromSubject(who))
+}
+
 const textOf = (result: Array<{ type: string, text?: string }>) => result.map((part) => part.text ?? '').join('\n')
 
 describe('Iris calls through the gate', () => {
     test('T-G1 a stamped read runs with no approval and returns the bound read', async () => {
         const { steps, toolLoop } = irisLoop()
+        await registerFor(toolLoop)
         const result = await mcp.callMCPTool('risu-get-chat-history', { id: '' }, { mcpURL: irisclient.IRIS_URL, subject, toolLoop })
         expect(textOf(result)).toBe('bound read')
         expect(h.prompts).toBe(0)
@@ -178,6 +185,7 @@ describe('Iris calls through the gate', () => {
     test('T4 the propose tool runs through the gate with no prompt, and with no sink for the run it answers Error', async () => {
         // Regression reproducer: on the base the tool is unlisted, so the gate classifies it mutating and asks (prompts is 1).
         const { steps, toolLoop } = irisLoop()
+        await registerFor(toolLoop)
         const result = await mcp.callMCPTool('iris-propose-character-edit', { description: 'new' }, { mcpURL: irisclient.IRIS_URL, subject, toolLoop })
         expect(textOf(result)).toMatch(/^Error: /)
         expect(h.prompts).toBe(0)
@@ -197,6 +205,7 @@ describe('Iris calls through the gate', () => {
         } as unknown as RunSubject
         const { registerIrisProposalSink } = await import('../../../iris/irisProposalSink')
         const { steps, toolLoop } = irisLoop()
+        await registerFor(toolLoop, local)
         const delivered: unknown[] = []
         registerIrisProposalSink(toolLoop, (proposal) => { delivered.push(proposal); return true })
         const result = await mcp.callMCPTool('iris-propose-character-edit', { description: 'new' }, { mcpURL: irisclient.IRIS_URL, subject: local, toolLoop })
@@ -216,6 +225,7 @@ describe('Iris calls through the gate', () => {
         // Regression reproducer on the unlisted tool: it would classify mutating and ask (prompts is 1).
         const { registerIrisProposalSink } = await import('../../../iris/irisProposalSink')
         const { steps, toolLoop } = irisLoop()
+        await registerFor(toolLoop)
         const delivered: unknown[] = []
         registerIrisProposalSink(toolLoop, (proposal) => { delivered.push(proposal); return true })
         const result = await mcp.callMCPTool('iris-propose-script-edit', { lua: 'print(2)' }, { mcpURL: irisclient.IRIS_URL, subject, toolLoop })
@@ -245,6 +255,7 @@ describe('Iris calls through the gate', () => {
         const local = { ...subject, resolve: () => ({ owner: stores.DBState.db.characters[0] }) } as unknown as RunSubject
         const { registerIrisProposalSink } = await import('../../../iris/irisProposalSink')
         const { steps, toolLoop } = listLoop()
+        await registerFor(toolLoop, local)
         const delivered: unknown[] = []
         registerIrisProposalSink(toolLoop, (proposal) => { delivered.push(proposal); return true })
         const result = await mcp.callMCPTool(name, { changes: [{ op: 'add' }] }, { mcpURL: irisclient.IRIS_URL, subject: local, toolLoop })
@@ -261,6 +272,7 @@ describe('Iris calls through the gate', () => {
 
     test.each(LIST_TOOLS)('T-G1 %s with no sink answers Error and a sink that refuses says not shown', async (name) => {
         const { toolLoop } = listLoop()
+        await registerFor(toolLoop)
         const none = await mcp.callMCPTool(name, { changes: [] }, { mcpURL: irisclient.IRIS_URL, subject, toolLoop })
         expect(textOf(none)).toMatch(/^Error: suggestions are not available/)
         const { registerIrisProposalSink } = await import('../../../iris/irisProposalSink')
@@ -272,6 +284,7 @@ describe('Iris calls through the gate', () => {
 
     test('T-G2 the lorebook read tool is a read: no prompt, and it answers from the bound owner only', async () => {
         const { steps, toolLoop } = listLoop()
+        await registerFor(toolLoop)
         const result = await mcp.callMCPTool('iris-read-lorebook-entries', { indexes: [0, 3] }, { mcpURL: irisclient.IRIS_URL, subject, toolLoop })
         expect(JSON.parse(textOf(result))).toEqual({ character: 'Alice', entries: [{ index: 0 }, { index: 3 }] })
         expect(steps.map((step) => step.outcome)).toEqual(['ran'])
@@ -284,6 +297,7 @@ describe('Iris calls through the gate', () => {
     test('T-G4 a list proposal that the parse or the snapshot refuses answers Error with its text and never reaches the sink', async () => {
         const { registerIrisProposalSink } = await import('../../../iris/irisProposalSink')
         const { toolLoop } = listLoop()
+        await registerFor(toolLoop)
         const delivered: unknown[] = []
         registerIrisProposalSink(toolLoop, (proposal) => { delivered.push(proposal); return true })
         const call = () => mcp.callMCPTool('iris-propose-lorebook-edit', { changes: [{ op: 'add' }] }, { mcpURL: irisclient.IRIS_URL, subject, toolLoop })
@@ -298,7 +312,10 @@ describe('Iris calls through the gate', () => {
 
     test('T-G2 the lorebook read tool takes 1 to 20 whole indexes and never reads for a group', async () => {
         const { toolLoop } = listLoop()
-        const read = async (args: unknown, who: RunSubject = subject) => textOf(await mcp.callMCPTool('iris-read-lorebook-entries', args, { mcpURL: irisclient.IRIS_URL, subject: who, toolLoop }))
+        const read = async (args: unknown, who: RunSubject = subject) => {
+            await registerFor(toolLoop, who)
+            return textOf(await mcp.callMCPTool('iris-read-lorebook-entries', args, { mcpURL: irisclient.IRIS_URL, subject: who, toolLoop }))
+        }
         expect(JSON.parse(await read({ indexes: Array.from({ length: 20 }, (_, n) => n) })).entries).toHaveLength(20)
         for (const indexes of [Array.from({ length: 21 }, (_, n) => n), [], [1.5]]) {
             expect(await read({ indexes })).toMatch(/^Error: "indexes" must be a list of 1 to 20/)
@@ -320,6 +337,7 @@ describe('Iris calls through the gate', () => {
         stores.DBState.db = { characters: [{ type: 'character', chaId: 'cha-a', name: 'Alice', desc: 'old' }] } as never
         const { registerIrisProposalSink } = await import('../../../iris/irisProposalSink')
         const { toolLoop } = irisLoop()
+        await registerFor(toolLoop)
         registerIrisProposalSink(toolLoop, () => false)
         const result = await mcp.callMCPTool('iris-propose-character-edit', { description: 'new' }, { mcpURL: irisclient.IRIS_URL, subject, toolLoop })
         expect(textOf(result)).toMatch(/^Error: .*not shown/)
