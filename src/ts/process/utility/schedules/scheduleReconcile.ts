@@ -20,15 +20,19 @@ import type { PrepareDueEntry, PrepareItem, PrepareRefusal } from './scheduledRe
  * 1. read the database runs, the state file (switch, limits, arms) and the host;
  * 2. the arm sweep: one revocation of every id the host may hold that the page no longer arms, plus the switch off when the state
  *    file says off. No preview runs before it;
- * 3. previews of the armed, unpaused runs. A final refusal is revoked once, before the content patch; a transient one keeps
- *    what the host has and leaves the round owed;
+ * 3. previews of the armed, unpaused runs. A final refusal is revoked once, before the content patch, unless the merged ledger
+ *    shows the id's newest entry `claimed`: a null would cancel the live claim, so the id is held, the round stays owed, and
+ *    the first round whose read shows it not claimed (terminal, absent or opaque) revokes it; a failed read holds every
+ *    candidate. A patch carrying the id that the host accepts, or a revocation by the sweep or a command, also ends the hold. A transient
+ *    refusal keeps what the host has and leaves the round owed;
  * 4. one content patch of the entries whose token differs from what was last sent, the switch on and the limits. It is built
  *    and queued in one synchronous step and is discarded if a command has run or is open since the round began. It never carries
  *    a null, so only a revocation removes a host entry.
  *
  * `owed` is the one flag for everything a round could not finish; a non-accepted answer, a transient omission, a refused sweep
  * and a discard all set it and schedule the backoff, and an accepted round with nothing omitted clears it. The round writes no
- * database data and the preview writes none, so it cannot move the counter that triggers it.
+ * database data and the preview writes none, so it cannot move the counter that triggers it. The host's invalid-entry answer
+ * for an id the host may hold revokes it under the same claimed check as step 3.
  */
 
 export type ReconcileTrigger = 'boot' | 'visible' | 'command' | 'intake-settled' | 'day' | 'marks' | 'hide' | 'backoff'
@@ -143,6 +147,24 @@ export function createReconciler(deps: ReconcileDeps): Reconciler {
     const reported = new Map<string, string>()
     /** Content the host refused as invalid, by id: it is not sent again until its token changes. */
     const invalidTokens = new Map<string, string>()
+    /** Ids whose content revocation waits because the merged ledger shows a live claim or could not be read, or because its release was refused; each leaves when its revocation is accepted, when a patch carrying it is accepted, or when its sent token is gone (the sweep or a command revoked it). */
+    const heldNulls = new Set<string>()
+
+    /** The ids among `ids` whose newest merged ledger entry is `claimed`, or null when the ledger could not be read. */
+    async function claimedAmong(hostPort: Pick<ScheduleClaimPort, 'snapshot'>, ids: readonly string[]): Promise<Set<string> | null> {
+        const read = await hostPort.snapshot(ids.map((id) => ({ id, armHash: null })))
+        if (read.ok === false) {
+            return null
+        }
+        const claimed = new Set<string>()
+        for (const id of ids) {
+            const entry = read.views.get(id)?.entry
+            if (entry !== undefined && entry !== null && entry !== 'opaque' && entry.state === 'claimed') {
+                claimed.add(id)
+            }
+        }
+        return claimed
+    }
 
     function clearBackoff(): void {
         if (backoffTimer !== null) {
@@ -266,9 +288,26 @@ export function createReconciler(deps: ReconcileDeps): Reconciler {
         for (const { id, reason } of finalRefusals) {
             reportRefusal(id, reason)
         }
-        if (refusedNulls.length > 0) {
-            const revoked = await revoke({ nulls: refusedNulls }, 'refusal')
-            sweepRefused = sweepRefused || revoked.ok === false
+        for (const id of [...heldNulls]) {
+            if (sentToken(id) === undefined) {
+                heldNulls.delete(id)
+            }
+        }
+        const candidates = [...new Set([...refusedNulls, ...heldNulls])]
+        if (candidates.length > 0) {
+            const claimed = await claimedAmong(hostPort, candidates)
+            const releasable = claimed === null ? [] : candidates.filter((id) => !claimed.has(id))
+            if (releasable.length > 0) {
+                const revoked = await revoke({ nulls: releasable }, 'refusal')
+                sweepRefused = sweepRefused || revoked.ok === false
+                if (revoked.ok === true) {
+                    releasable.forEach((id) => heldNulls.delete(id))
+                }
+            }
+            if (releasable.length < candidates.length) {
+                candidates.filter((id) => !releasable.includes(id)).forEach((id) => heldNulls.add(id))
+                omitted = true
+            }
         }
 
         // 4. Build and send. Each pass builds and queues in one synchronous step.
@@ -307,6 +346,7 @@ export function createReconciler(deps: ReconcileDeps): Reconciler {
             const answer = await sendContent(patch, gateOpen)
             if (answer.ok === true) {
                 recordContentSent(patch, sentTokens)
+                sentTokens.forEach((_token, id) => heldNulls.delete(id))
                 return finish(true, omitted || sweepRefused, answer.gen)
             }
             if (answer.code === GATED_CODE) {
@@ -327,8 +367,18 @@ export function createReconciler(deps: ReconcileDeps): Reconciler {
                 prepared.delete(rejected)
                 reportRefusal(rejected, 'invalid-entry')
                 if (sentToken(rejected) !== undefined) {
-                    const revoked = await revoke({ nulls: [rejected] }, 'invalid-entry')
-                    sweepRefused = sweepRefused || revoked.ok === false
+                    const claimed = await claimedAmong(hostPort, [rejected])
+                    if (claimed !== null && !claimed.has(rejected)) {
+                        const revoked = await revoke({ nulls: [rejected] }, 'invalid-entry')
+                        sweepRefused = sweepRefused || revoked.ok === false
+                        if (revoked.ok === false) {
+                            // The id is neither refused nor rebuilt, so only the hold gets its null retried.
+                            heldNulls.add(rejected)
+                        }
+                    } else {
+                        heldNulls.add(rejected)
+                        omitted = true
+                    }
                 }
                 continue
             }

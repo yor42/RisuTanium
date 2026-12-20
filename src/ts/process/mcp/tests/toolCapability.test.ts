@@ -43,7 +43,10 @@ async function realClients(): Promise<Record<string, ToolSource>> {
     const { READ_SKILL_TOOL, WORKSPACE_TOOLS } = await import('../workspaceclient')
     const { irisToolList } = await import('../irisclient')
     const { FOLDER_READ_TOOLS } = await import('../folderclient')
+    const { APPDATA_TOOLS } = await import('../appdata/appDataClient')
     return {
+        // The app-data client lists no tools itself; a run that advertises it offers this constant.
+        'internal:appdata': { getToolList: async () => [...APPDATA_TOOLS] },
         'internal:iris': { getToolList: async () => irisToolList(true) },
         'internal:folder': { getToolList: async () => [...FOLDER_READ_TOOLS] },
         'internal:workspace': { getToolList: async () => [...WORKSPACE_TOOLS, READ_SKILL_TOOL] },
@@ -76,6 +79,19 @@ describe('TS-5 every listed tool has a class', () => {
         expect(classifyTool('internal:checklist', 'update_checklist')).toBe('free')
         expect(baseCapability('internal:checklist', 'other')).toBe('unknown')
         expect(classifiedInternalUrls()).toContain('internal:checklist')
+    })
+
+    test('T-ROW1 the app-data reads are read, opening a character is free, and any other name under the client is unknown', () => {
+        for(const name of ['app_list', 'app_search', 'app_read', 'app_read_chat', 'app_read_settings']) {
+            expect(baseCapability('internal:appdata', name), name).toBe('read')
+            expect(classifyTool('internal:appdata', name), name).toBe('read')
+            expect(isToolClassified('internal:appdata', name), name).toBe(true)
+        }
+        expect(baseCapability('internal:appdata', 'app_open_character')).toBe('free')
+        expect(classifyTool('internal:appdata', 'app_open_character')).toBe('free')
+        expect(baseCapability('internal:appdata', 'app_write')).toBe('unknown')
+        expect(baseCapability('internal:appdata', 'risu-get-character-info')).toBe('unknown')
+        expect(classifiedInternalUrls()).toContain('internal:appdata')
     })
 
     test('A-T15 the sub-task tool is classified free under internal:delegate, and the read-only allow-list is exactly the pure tools', async () => {
@@ -231,8 +247,8 @@ describe('legacy classifyTool equivalence', () => {
             }
         }
         expect(pairs).toBeGreaterThan(60)
-        // internal:checklist, internal:delegate and internal:remind are new (no legacy class): they are the only classified URLs outside the legacy table.
-        expect(classifiedInternalUrls().sort()).toEqual([...Object.keys(OLD), 'internal:checklist', 'internal:delegate', 'internal:remind'].sort())
+        // internal:appdata, internal:checklist, internal:delegate and internal:remind are new (no legacy class): they are the only classified URLs outside the legacy table.
+        expect(classifiedInternalUrls().sort()).toEqual([...Object.keys(OLD), 'internal:appdata', 'internal:checklist', 'internal:delegate', 'internal:remind'].sort())
     })
 })
 

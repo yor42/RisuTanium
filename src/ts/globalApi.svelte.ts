@@ -85,10 +85,8 @@ import { decodeProxyJobWsChunk, formatProxyStreamErrorMessage, parseProxyJobWsEv
 import { getNodeServerProxyAuth, NodeStorage } from "./storage/nodeStorage";
 import { peerCommitWake, startNodePeerFeed, type NodePeerFeed } from "./storage/store2/nodePeerFeed";
 import { assertNoSecretRef, redactResolved } from "./secretRef";
-import { compileKnownSecrets, redactLogField, REVEAL_MIN_LENGTH, type FetchLogField, type KnownSecrets } from "./requestLogRedact";
-import { secretFieldValues } from "./shareStrip";
-import { splitKeys } from "./process/request/keyRing";
-import { vaultKnownPlaintexts } from "./connections/keyVaultStore.svelte";
+import { compileKnownSecrets, redactLogField, type FetchLogField, type KnownSecrets } from "./requestLogRedact";
+import { knownSecretValues } from "./knownSecretValues";
 import { hasLocalDrafts } from "./localDrafts";
 import { beginChokePoint, busyKinds } from "./process/memory/busyActions";
 import { installNetHold } from "./storage/measureExportHold";
@@ -135,25 +133,7 @@ function currentKnownSecrets(): KnownSecrets {
         if (typeof db !== 'object' || db === null) {
             return NO_KNOWN_SECRETS
         }
-        const values = new Set<string>()
-        const fields = secretFieldValues(db, 'database', (entry) => entry.field !== 'additionalParams' && entry.field !== 'vertexPrivateKey')
-        for (const field of fields) {
-            for (const line of splitKeys(field)) {
-                const trimmed = line.trim()
-                if (trimmed.length >= REVEAL_MIN_LENGTH) {
-                    values.add(trimmed)
-                }
-            }
-        }
-        for (const plain of vaultKnownPlaintexts()) {
-            for (const line of splitKeys(plain)) {
-                const trimmed = line.trim()
-                if (trimmed.length >= REVEAL_MIN_LENGTH) {
-                    values.add(trimmed)
-                }
-            }
-        }
-        const list = [...values]
+        const list = knownSecretValues(db, (entry) => entry.field !== 'additionalParams' && entry.field !== 'vertexPrivateKey')
         const signature = list.join('\n')
         if (signature !== knownSecretsSignature) {
             knownSecretsMatcher = compileKnownSecrets(list)

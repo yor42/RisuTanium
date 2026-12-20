@@ -95,8 +95,10 @@ describe('the run registers its target', () => {
         const { args } = h.requests[0]
         const resolved = target.irisTargetOf({ toolLoop: args.toolLoop as ToolLoopState, subject: OTHER })
         expect(resolved).not.toBeNull()
-        expect(resolved?.subject).toBe(args.subject)
-        expect(resolved?.subject).not.toBe(OTHER)
+        expect(resolved?.kind).toBe('character')
+        const subject = resolved?.kind === 'character' ? resolved.subject : undefined
+        expect(subject).toBe(args.subject)
+        expect(subject).not.toBe(OTHER)
         h.requests[0].resolve({ type: 'success', result: 'ok' })
         await sending
     })

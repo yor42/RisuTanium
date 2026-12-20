@@ -28,6 +28,7 @@ import { newToolLoop } from 'src/ts/process/request/toolLoop'
 import type { character } from 'src/ts/storage/database.svelte'
 import { LUA_ROW, V1 } from 'src/ts/studio/edit/tests/triggerOpsFixtures.test-helpers'
 import { registerIrisProposalSink } from '../irisProposalSink'
+import { irisTargetFromSubject, registerIrisTarget } from '../irisTarget'
 import { proposeScript } from '../irisScriptTools'
 
 describe('the propose path loads', () => {
@@ -37,6 +38,7 @@ describe('the propose path loads', () => {
         const toolLoop = newToolLoop(new AbortController().signal)
         const delivered: unknown[] = []
         registerIrisProposalSink(toolLoop, (proposal) => { delivered.push(proposal); return true })
+        registerIrisTarget(toolLoop, irisTargetFromSubject(subject))
         const result = await proposeScript({ lua: 'print(2)' }, { subject, toolLoop })
         expect(JSON.stringify(result)).toContain('Shown to the user')
         expect(delivered).toHaveLength(1)

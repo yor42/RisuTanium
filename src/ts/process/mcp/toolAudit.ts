@@ -228,7 +228,8 @@ function targetOf(input: AuditInput): string | null {
         const target = workspacePathTarget(tool, input.args)
         return target === null ? null : clipMiddle(escapeBidiControls(target), TARGET_MAX_POINTS)
     }
-    if (url === 'internal:risuai' && input.target) {
+    // The app-data family names the character by kind and id only, never by name or argument.
+    if ((url === 'internal:risuai' || url === 'internal:appdata') && input.target) {
         const { kind, id } = input.target
         if (typeof kind === 'string' && typeof id === 'string') {
             return `${cleanText(kind, 32)}:${cleanText(id, ID_MAX_POINTS)}`

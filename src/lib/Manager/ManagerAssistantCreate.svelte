@@ -5,6 +5,7 @@
     import { createAssistant } from 'src/ts/process/utility/assistants/assistantStore'
     import { DBState } from 'src/ts/stores.svelte'
     import Button from '../UI/GUI/Button.svelte'
+    import ManagerAssistantPresetField from './ManagerAssistantPresetField.svelte'
 
     interface Props {
         nav: AssistantNav
@@ -41,27 +42,7 @@
     <label class="text-textcolor2" for="{uid}-name" data-part="manager-field-label">{language.utility.manager.assistantNameOptional}</label>
     <input id="{uid}-name" class={fieldClass} type="text" bind:value={nav.createName} data-part="manager-field" />
 
-    <label class="mt-2 text-textcolor2" for="{uid}-preset" data-part="manager-field-label">{language.utility.manager.assistantPresetLabel}</label>
-    {#if presets.length === 0}
-        <p class="text-sm text-textcolor2" data-testid="manager-assistant-create-nopresets" data-part="manager-assistant-create-nopresets">{language.utility.manager.assistantNoPresets}</p>
-    {:else}
-        <select
-            id="{uid}-preset"
-            class={fieldClass}
-            data-part="manager-field"
-            data-testid="manager-assistant-create-preset"
-            value={chosen ?? ''}
-            onchange={(event) => { nav.createPresetId = event.currentTarget.value === '' ? null : event.currentTarget.value }}
-        >
-            <option value="">{language.utility.manager.assistantChoosePreset}</option>
-            {#each presets as preset (preset.id)}
-                <option value={preset.id}>{preset.name || language.utility.editor.untitled}</option>
-            {/each}
-        </select>
-    {/if}
-    <div data-part="manager-assistant-actions">
-        <Button className="min-h-11" styled="outlined" onclick={onnewpreset}>{language.utility.manager.assistantNewPreset}</Button>
-    </div>
+    <ManagerAssistantPresetField {nav} {onnewpreset} {chosen} />
 
     {#if notice !== ''}
         <p class="rounded-md border border-draculared p-2 text-draculared" role="alert" data-testid="manager-assistant-create-notice" data-part="manager-alert">{notice}</p>

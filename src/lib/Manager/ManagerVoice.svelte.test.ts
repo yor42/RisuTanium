@@ -1,0 +1,798 @@
+// @vitest-environment jsdom
+
+/**
+ * The Voice section of the assistant editor and the "Voices on this device" dialog (#2369 stage B): store status, the controls
+ * the voice supports, every confirm before a route switch (pick, device default, connection edit), Cancel and Escape writing
+ * nothing, Save as copy moving only the editing assistant, per-connection allowPrivate through the real transport selection, the
+ * dialog's keyboard and inert rules, and Test voice. All are regression reproducers of new components (the controls are absent
+ * on the base).
+ *
+ * REAL: the manager screens, the voice store writers over a memory byte store (the fixtures are written by the real writers),
+ * the voice view model, the adapter registry, the manual reader, the real transport selection and the browser transport.
+ * MOCKED: `stores.svelte` (a `$state` `DBState`), the byte store module, `fetch`, the speech globals and the node-server flag.
+ */
+import { flushSync, mount, unmount } from 'svelte'
+import { writable } from 'svelte/store'
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import type { Database } from 'src/ts/storage/database.svelte'
+import type { ByteStore } from 'src/ts/storage/store/contract'
+import { createMemoryByteStore, type MemoryByteStore } from 'src/ts/process/files/tests/memoryByteStore'
+
+const rig = vi.hoisted(() => ({
+    store: null as unknown,
+    node: false,
+    refuseProfile: null as ((id: string) => boolean) | null,
+}))
+
+vi.mock(import('src/ts/stores.svelte'), () => {
+    const state = $state({ db: {} as unknown as Database })
+    const popUpEditorStore = $state({ open: false, value: '', mode: 'default', language: 'markdown' })
+    return { popUpEditorStore, disableHighlight: writable(true), DBState: state, settingsOpen: writable(false), alertStore: writable({ type: 'none', msg: '' }), selIdState: { selId: -1 } } as unknown as typeof import('src/ts/stores.svelte')
+})
+vi.mock('src/ts/storage/tauriByteTransport', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('src/ts/storage/tauriByteTransport')>()),
+    isDesktopTransport: () => true,
+}))
+vi.mock('src/ts/alert', () => ({ alertConfirm: vi.fn(async () => true), alertError: vi.fn() }))
+vi.mock('../UI/ModelList.svelte', () => ({ default: (_anchor: unknown) => {} }))
+vi.mock('src/ts/storage/store/appStore', () => {
+    class AppStoreUnavailableError extends Error { }
+    return {
+        AppStoreUnavailableError,
+        getAppStore: async (): Promise<ByteStore> => rig.store as ByteStore,
+        getAppStoreKind: async () => 'tauri',
+    }
+})
+vi.mock('src/ts/platform', async (importOriginal) => {
+    const original = await importOriginal<typeof import('src/ts/platform')>()
+    return { ...original, get isNodeServer() { return rig.node } }
+})
+vi.mock('src/ts/process/utility/speech/voiceStore', async (importOriginal) => {
+    const original = await importOriginal<typeof import('src/ts/process/utility/speech/voiceStore')>()
+    return {
+        ...original,
+        upsertProfile: (id: string, patch: Parameters<typeof original.upsertProfile>[1]) => rig.refuseProfile?.(id) === true
+            ? Promise.resolve({ ok: false as const, reason: 'invalid' as const })
+            : original.upsertProfile(id, patch),
+    }
+})
+
+import { language } from 'src/lang'
+import { resetBackHandlersForTests } from 'src/ts/backHandlers'
+import { closeManager, openManager } from 'src/ts/manager/managerOpen'
+import { resetAssistantDeleteSteps } from 'src/ts/process/utility/assistants/assistantLifecycle'
+import { createAssistant } from 'src/ts/process/utility/assistants/assistantStore'
+import { resetConversationWriter, setConversationHooks } from 'src/ts/process/utility/conversations/conversationStore'
+import { resetManualReaderForTests } from 'src/ts/process/utility/speech/manualReader'
+import { resetVoiceEventsForTests } from 'src/ts/process/utility/speech/voiceEvents'
+import {
+    resetVoiceStoreForTests, setBinding, setDefaultProfile, upsertConnection, upsertProfile,
+} from 'src/ts/process/utility/speech/voiceStore'
+import { VOICE_STORE_KEY } from 'src/ts/process/utility/speech/voiceTypes'
+import { newUtilityConversation, utilityConversation, utilitySelection } from 'src/ts/process/utility/utilityConversation.svelte'
+import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage/pageStorageMode'
+import { DBState, settingsOpen } from 'src/ts/stores.svelte'
+import { studioOpen } from 'src/ts/studio/studioOpen'
+import { utilityOpen } from '../Utility/utilityGate'
+import ManagerCover from './ManagerCover.svelte'
+
+const t = language.utility.voice
+const KEY = VOICE_STORE_KEY
+const ORIGIN_B = 'http://192.168.1.20:8880'
+const ORIGIN_A = 'http://192.168.1.21:8880'
+
+const mounted: Array<{ instance: object, target: HTMLElement }> = []
+let store: MemoryByteStore
+
+class ResizeObserverStub {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+}
+
+type Entry = Record<string, unknown>
+interface FileShape {
+    defaultProfileId?: string
+    connections: Record<string, Entry & { settings?: Entry }>
+    profiles: Record<string, Entry & { settings?: Entry }>
+    bindings: Record<string, Entry>
+}
+const fileJson = (): FileShape => JSON.parse(new TextDecoder().decode(store.files.get(KEY))) as FileShape
+const voiceWrites = (): number => store.writes.filter((key) => key === KEY).length
+
+const byId = (root: ParentNode, testId: string) => root.querySelector<HTMLElement>(`[data-testid="${testId}"]`)
+const all = (root: ParentNode, testId: string) => Array.from(root.querySelectorAll<HTMLElement>(`[data-testid="${testId}"]`))
+const row = (root: ParentNode, testId: string, key: 'connection-id' | 'profile-id', id: string) => root.querySelector<HTMLElement>(`[data-testid="${testId}"][data-${key}="${id}"]`)
+const tick = async () => {
+    for (let round = 0; round < 8; round++) {
+        await Promise.resolve()
+        flushSync()
+    }
+}
+async function click(element: HTMLElement | null | undefined): Promise<void> {
+    expect(element).toBeTruthy()
+    element!.click()
+    await tick()
+}
+async function setValue(element: HTMLElement | null, value: string): Promise<void> {
+    expect(element).toBeTruthy()
+    const field = element as HTMLInputElement | HTMLSelectElement
+    field.value = value
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    field.dispatchEvent(new Event('change', { bubbles: true }))
+    await tick()
+}
+async function pressEscape(): Promise<void> {
+    const target = document.activeElement ?? document.body
+    target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    await tick()
+}
+
+const SERVER_A = { baseUrl: `${ORIGIN_A}/v1`, model: 'tts-1', format: 'mp3', allowPrivate: true }
+const SERVER_B = { baseUrl: `${ORIGIN_B}/v1`, model: 'tts-1', format: 'mp3', allowPrivate: false }
+
+/** The voice file as the real writers make it: a device connection and voice, a speech server B (private blocked) and its voice, a server A (private allowed) and its voice. */
+async function seedVoices(label = 'Device voice'): Promise<void> {
+    await upsertConnection('dev', { adapter: 'device-speech', label: 'This device' })
+    await upsertConnection('srvA', { adapter: 'openai-speech', label: 'Home A', settings: SERVER_A })
+    await upsertConnection('srvB', { adapter: 'openai-speech', label: 'Home B', settings: { ...SERVER_B, keep: [1] } })
+    await upsertProfile('V', { connectionId: 'dev', label, language: 'en-US', settings: { rate: 1.2 } })
+    await upsertProfile('S', { connectionId: 'srvB', label: 'Server voice', voice: 'nova' })
+    await upsertProfile('SA', { connectionId: 'srvA', label: 'Server A voice', voice: 'nova' })
+}
+
+function makeAssistant(name: string): string {
+    const made = createAssistant({ presetId: 'p1', name })
+    expect(made.ok).toBe(true)
+    return (made as { id: string }).id
+}
+
+async function openDetail(id: string, request: Parameters<typeof openManager>[0] = {}): Promise<HTMLElement> {
+    const target = document.createElement('div')
+    document.body.appendChild(target)
+    mounted.push({ instance: mount(ManagerCover, { target, props: {} }), target })
+    flushSync()
+    expect(openManager({ tab: 'assistants', focusAssistantId: id, ...request })).toBe(true)
+    await vi.waitFor(() => expect(byId(target, 'manager-voice-select')).not.toBeNull(), { timeout: 4000 })
+    await tick()
+    return target
+}
+
+async function openDialog(root: HTMLElement): Promise<HTMLElement> {
+    await click(byId(root, 'manager-voice-manage'))
+    await vi.waitFor(() => expect(byId(root, 'manager-voices-dialog')).not.toBeNull())
+    await vi.waitFor(() => expect(byId(root, 'manager-voices-default')).not.toBeNull())
+    await tick()
+    return byId(root, 'manager-voices-dialog')!
+}
+
+interface SpeechRig {
+    spoken: string[]
+    constructed: { count: number }
+    cancel: ReturnType<typeof vi.fn>
+}
+function installSpeech(options: { engine: boolean } = { engine: true }): SpeechRig {
+    const spoken: string[] = []
+    const constructed = { count: 0 }
+    const cancel = vi.fn()
+    class Utterance {
+        text: string
+        voice = null
+        lang = ''
+        rate = 1
+        pitch = 1
+        onend: (() => void) | null = null
+        onerror: (() => void) | null = null
+        constructor(text: string) {
+            this.text = text
+            constructed.count += 1
+        }
+    }
+    vi.stubGlobal('SpeechSynthesisUtterance', Utterance)
+    if (options.engine) vi.stubGlobal('speechSynthesis', { getVoices: () => [], speak: (utterance: { text: string }) => { spoken.push(utterance.text) }, cancel })
+    return { spoken, constructed, cancel }
+}
+
+beforeAll(async () => {
+    await import('./ManagerScreen.svelte')
+}, 120_000)
+
+beforeEach(async () => {
+    vi.stubGlobal('ResizeObserver', ResizeObserverStub)
+    DBState.db = {
+        customAPIFormat: 0,
+        useInstructPrompt: false,
+        taskPresets: [{ id: 'p1', name: 'Fixer', instructions: 'Fix it.', model: 'gpt4o' }],
+    } as never
+    localStorage.clear()
+    store = createMemoryByteStore()
+    rig.store = store
+    rig.node = false
+    rig.refuseProfile = null
+    resetVoiceStoreForTests()
+    resetVoiceEventsForTests()
+    resetManualReaderForTests()
+    resetAssistantDeleteSteps()
+    resetBackHandlersForTests()
+    resetPageStorageModeForTests()
+    setPageStorageMode({ kind: 'store2' })
+    resetConversationWriter()
+    setConversationHooks({ requestSaveNow: vi.fn(), fetchLogRedactor: () => (_field, text) => text })
+    settingsOpen.set(false)
+    studioOpen.set(false)
+    utilityOpen.set(false)
+    closeManager()
+    utilitySelection.presetId = 'p1'
+    await newUtilityConversation(async () => true)
+    vi.spyOn(console, 'error').mockImplementation(() => { })
+})
+
+afterEach(async () => {
+    for (const { instance, target } of mounted.splice(0)) {
+        await unmount(instance as never).catch(() => {})
+        target.remove()
+    }
+    closeManager()
+    resetManualReaderForTests()
+    resetAssistantDeleteSteps()
+    resetBackHandlersForTests()
+    resetPageStorageModeForTests()
+    setConversationHooks(null)
+    resetConversationWriter()
+    utilityOpen.set(false)
+    localStorage.clear()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+})
+
+describe('T-M3: the store status copy', () => {
+    test('a persisted file shows the device-only line and no status line; a node-hosted page says the server keeps it', async () => {
+        await seedVoices()
+        const id = makeAssistant('Xena')
+        const root = await openDetail(id)
+        expect(byId(root, 'manager-voice-status')!.textContent).toContain(t.deviceOnly)
+        expect(byId(root, 'manager-voice-status')!.textContent).not.toContain(t.statusSessionOnly)
+        expect(byId(root, 'manager-voice-status')!.textContent).not.toContain(t.serverOnly)
+    })
+
+    test('a node-hosted page shows the server line', async () => {
+        rig.node = true
+        await seedVoices()
+        const id = makeAssistant('Xena')
+        const root = await openDetail(id)
+        expect(byId(root, 'manager-voice-status')!.textContent).toContain(t.serverOnly)
+        expect(byId(root, 'manager-voice-status')!.textContent).not.toContain(t.deviceOnly)
+    })
+
+    test('a byte store that cannot be read shows the session-only line', async () => {
+        const id = makeAssistant('Xena')
+        store.failRead = () => new Error('store down')
+        const root = await openDetail(id)
+        expect(byId(root, 'manager-voice-status')!.textContent).toContain(t.statusSessionOnly)
+    })
+
+    test('a file this version cannot read shows the unreadable line, and the file is left as it is', async () => {
+        const id = makeAssistant('Xena')
+        const raw = new Uint8Array([0xff, 0xfe, 0x00, 0x7b])
+        store.files.set(KEY, raw)
+        const root = await openDetail(id)
+        expect(byId(root, 'manager-voice-status')!.textContent).toContain(t.statusUnreadable)
+        expect(Array.from(store.files.get(KEY)!)).toEqual(Array.from(raw))
+        expect(voiceWrites()).toBe(0)
+    })
+})
+
+describe('T-M4: the controls follow what the voice supports', () => {
+    test('a device voice shows the speaking rate and the language; a server voice shows neither', async () => {
+        await seedVoices()
+        const id = makeAssistant('Xena')
+        await setBinding(id, { selection: 'profile', profileId: 'V' })
+        const root = await openDetail(id)
+        expect(byId(root, 'manager-voice-rate')).not.toBeNull()
+        expect(byId(root, 'manager-voice-language')).not.toBeNull()
+        expect((byId(root, 'manager-voice-language') as HTMLInputElement).value).toBe('en-US')
+
+        await setValue(byId(root, 'manager-voice-select'), 'profile:S')
+        await click(byId(root, 'manager-voice-confirm-continue'))
+        await vi.waitFor(() => expect(byId(root, 'manager-voice-rate')).toBeNull())
+        expect(byId(root, 'manager-voice-language')).toBeNull()
+        expect(fileJson().profiles.V.language).toBe('en-US')
+    })
+
+    test('a stored level the section does not offer is shown as kept and nothing is written on render', async () => {
+        await seedVoices()
+        const id = makeAssistant('Xena')
+        await setBinding(id, { selection: 'profile', profileId: 'V', mode: 'after-reply' })
+        const before = voiceWrites()
+        const root = await openDetail(id)
+        expect((byId(root, 'manager-voice-mode') as HTMLSelectElement).value).toBe('kept')
+        expect(voiceWrites()).toBe(before)
+    })
+})
+
+describe('T-M8: a pick that moves speech to a network destination asks first', () => {
+    const starts: Array<[string, string, (id: string) => Promise<unknown>]> = [
+        ['Off', 'off', (id) => setBinding(id, { selection: 'off' })],
+        ['no binding', 'unset', async () => undefined],
+        ['the device default while none is set', 'device-default', (id) => setBinding(id, { selection: 'device-default' })],
+        ['a device voice', 'profile:V', (id) => setBinding(id, { selection: 'profile', profileId: 'V' })],
+    ]
+
+    test.each(starts)('from %s: the confirm names the origin, Cancel and Escape write nothing and show the stored choice, Continue writes once', async (_name, stored, start) => {
+        await seedVoices()
+        const id = makeAssistant('Xena')
+        await start(id)
+        const root = await openDetail(id)
+        const select = byId(root, 'manager-voice-select') as HTMLSelectElement
+        expect(select.value).toBe(stored)
+        const base = voiceWrites()
+
+        await setValue(select, 'profile:S')
+        const confirm = byId(root, 'manager-voice-confirm')
+        expect(confirm).not.toBeNull()
+        expect(confirm!.textContent).toContain(ORIGIN_B)
+        expect(confirm!.contains(document.activeElement)).toBe(true)
+        await click(byId(root, 'manager-voice-confirm-cancel'))
+        expect(byId(root, 'manager-voice-confirm')).toBeNull()
+        expect(voiceWrites()).toBe(base)
+        expect(select.value).toBe(stored)
+        expect(document.activeElement).toBe(select)
+
+        await setValue(select, 'profile:S')
+        expect(byId(root, 'manager-voice-confirm')).not.toBeNull()
+        await pressEscape()
+        expect(byId(root, 'manager-voice-confirm')).toBeNull()
+        expect(voiceWrites()).toBe(base)
+        expect(select.value).toBe(stored)
+        expect(document.activeElement).toBe(select)
+
+        await setValue(select, 'profile:S')
+        await click(byId(root, 'manager-voice-confirm-continue'))
+        await vi.waitFor(() => expect(voiceWrites()).toBe(base + 1))
+        expect(fileJson().bindings[id]).toMatchObject({ selection: 'profile', profileId: 'S' })
+    })
+
+    test('picking a device voice from Off needs no confirm and writes at once', async () => {
+        await seedVoices()
+        const id = makeAssistant('Xena')
+        await setBinding(id, { selection: 'off' })
+        const root = await openDetail(id)
+        const base = voiceWrites()
+        await setValue(byId(root, 'manager-voice-select'), 'profile:V')
+        expect(byId(root, 'manager-voice-confirm')).toBeNull()
+        await vi.waitFor(() => expect(voiceWrites()).toBe(base + 1))
+        expect(fileJson().bindings[id]).toMatchObject({ selection: 'profile', profileId: 'V' })
+    })
+
+    test('the device default that is a server voice asks too, and Off never asks', async () => {
+        await seedVoices()
+        await setDefaultProfile('S')
+        const id = makeAssistant('Xena')
+        await setBinding(id, { selection: 'profile', profileId: 'V' })
+        const root = await openDetail(id)
+        const select = byId(root, 'manager-voice-select') as HTMLSelectElement
+        await setValue(select, 'device-default')
+        expect(byId(root, 'manager-voice-confirm')!.textContent).toContain(ORIGIN_B)
+        await click(byId(root, 'manager-voice-confirm-cancel'))
+        const base = voiceWrites()
+        await setValue(select, 'off')
+        expect(byId(root, 'manager-voice-confirm')).toBeNull()
+        await vi.waitFor(() => expect(voiceWrites()).toBe(base + 1))
+    })
+})
+
+describe('T-M5: a shared voice edit and Save as copy', () => {
+    async function twoAssistants(selection: 'profile' | 'device-default'): Promise<{ x: string, y: string, root: HTMLElement }> {
+        await seedVoices('a'.repeat(80))
+        const x = makeAssistant('Xena')
+        const y = makeAssistant('Yuri')
+        if (selection === 'device-default') await setDefaultProfile('V')
+        await setBinding(x, selection === 'profile' ? { selection, profileId: 'V' } : { selection })
+        await setBinding(y, selection === 'profile' ? { selection, profileId: 'V' } : { selection })
+        const root = await openDetail(x)
+        return { x, y, root }
+    }
+
+    test('T-M5a: Save as copy moves only the editing assistant that used the profile directly', async () => {
+        const { x, y, root } = await twoAssistants('profile')
+        const before = fileJson()
+        const base = voiceWrites()
+        await setValue(byId(root, 'manager-voice-language'), 'fr-FR')
+        const notice = byId(root, 'manager-voice-shared')
+        expect(notice).not.toBeNull()
+        expect(notice!.textContent).toContain('Yuri')
+        expect(voiceWrites()).toBe(base)
+        await click(byId(root, 'manager-voice-shared-copy'))
+        await vi.waitFor(() => expect(fileJson().bindings[x].profileId).not.toBe('V'))
+        const after = fileJson()
+        const copyId = after.bindings[x].profileId as string
+        expect(Object.keys(after.profiles).sort()).toEqual(['S', 'SA', 'V', copyId].sort())
+        expect(after.profiles[copyId].language).toBe('fr-FR')
+        expect((after.profiles[copyId].label as string).length).toBeLessThanOrEqual(80)
+        expect(after.profiles[copyId].label).toMatch(/ \(copy\)$/)
+        expect(after.profiles.V.language).toBe('en-US')
+        expect(after.bindings[x]).toMatchObject({ selection: 'profile', profileId: copyId, mode: before.bindings[x].mode, quickChat: before.bindings[x].quickChat })
+        expect(after.bindings[y]).toMatchObject({ selection: 'profile', profileId: 'V' })
+        expect(after.defaultProfileId).toBeUndefined()
+    })
+
+    test('T-M5b: Save as copy of a voice reached through the device default moves only the editing assistant', async () => {
+        const { x, y, root } = await twoAssistants('device-default')
+        await setValue(byId(root, 'manager-voice-language'), 'fr-FR')
+        expect(byId(root, 'manager-voice-shared')!.textContent).toContain('Yuri')
+        await click(byId(root, 'manager-voice-shared-copy'))
+        await vi.waitFor(() => expect(fileJson().bindings[x].selection).toBe('profile'))
+        const after = fileJson()
+        expect(after.bindings[x].profileId).not.toBe('V')
+        expect(after.bindings[y]).toMatchObject({ selection: 'device-default' })
+        expect(after.bindings[y].profileId).toBeUndefined()
+        expect(after.defaultProfileId).toBe('V')
+        expect(after.profiles.V.language).toBe('en-US')
+    })
+
+    test('T-M5c: a refused write of the edited copy leaves the editing assistant on the original and shows the failure', async () => {
+        const { x, root } = await twoAssistants('profile')
+        rig.refuseProfile = (id) => !['V', 'S', 'SA'].includes(id)
+        await setValue(byId(root, 'manager-voice-language'), 'fr-FR')
+        await click(byId(root, 'manager-voice-shared-copy'))
+        await vi.waitFor(() => expect(byId(root, 'manager-voice-alert')).not.toBeNull())
+        expect(byId(root, 'manager-voice-alert')!.textContent).toContain(t.writeFailed)
+        expect(fileJson().bindings[x]).toMatchObject({ selection: 'profile', profileId: 'V' })
+        expect(fileJson().profiles.V.language).toBe('en-US')
+    })
+
+    test('Change for all writes the edit to the shared voice', async () => {
+        const { root } = await twoAssistants('profile')
+        await setValue(byId(root, 'manager-voice-language'), 'fr-FR')
+        await click(byId(root, 'manager-voice-shared-all'))
+        await vi.waitFor(() => expect(fileJson().profiles.V.language).toBe('fr-FR'))
+        expect(byId(root, 'manager-voice-shared')).toBeNull()
+    })
+
+    test('T-M5d: a dialog opened from an assistant that does not use the voice offers only Change for all', async () => {
+        await seedVoices()
+        const x = makeAssistant('Xena')
+        const y = makeAssistant('Yuri')
+        const z = makeAssistant('Zed')
+        await setBinding(x, { selection: 'profile', profileId: 'V' })
+        await setBinding(y, { selection: 'profile', profileId: 'V' })
+        await setBinding(z, { selection: 'off' })
+        const root = await openDetail(z)
+        await openDialog(root)
+        await click(byId(row(root, 'manager-voices-profile', 'profile-id', 'V'), 'manager-voices-profile-edit'))
+        await setValue(byId(root, 'manager-voices-prof-language'), 'fr-FR')
+        await click(byId(root, 'manager-voices-prof-save'))
+        const notice = byId(root, 'manager-voice-shared')
+        expect(notice).not.toBeNull()
+        expect(notice!.textContent).toContain('Xena')
+        expect(byId(root, 'manager-voice-shared-all')).not.toBeNull()
+        expect(byId(root, 'manager-voice-shared-copy')).toBeNull()
+    })
+})
+
+describe('Test voice', () => {
+    test('T-U1: Play speaks the typed text once through the chosen voice and creates no conversation; Stop ends it', async () => {
+        const speech = installSpeech()
+        await seedVoices()
+        const id = makeAssistant('Xena')
+        await setBinding(id, { selection: 'profile', profileId: 'V' })
+        const root = await openDetail(id)
+        const conversationBefore = utilityConversation.conversationId
+        await setValue(byId(root, 'manager-voice-test-text'), 'Typed words.')
+        await click(byId(root, 'manager-voice-test-play'))
+        await vi.waitFor(() => expect(speech.spoken).toEqual(['Typed words.']))
+        expect(utilityConversation.conversationId).toBe(conversationBefore)
+        await click(byId(root, 'manager-voice-test-stop'))
+        await vi.waitFor(() => expect(speech.cancel).toHaveBeenCalled())
+        expect(speech.spoken).toHaveLength(1)
+    })
+
+    test('T-U8 (Voice section): with no speech engine the test says so and never builds an utterance', async () => {
+        const speech = installSpeech({ engine: false })
+        await seedVoices()
+        const id = makeAssistant('Xena')
+        await setBinding(id, { selection: 'profile', profileId: 'V' })
+        const root = await openDetail(id)
+        await click(byId(root, 'manager-voice-test-play'))
+        await vi.waitFor(() => expect(byId(root, 'manager-voice-test-notice')?.textContent).toContain(t.failDevice))
+        expect(speech.constructed.count).toBe(0)
+    })
+
+    test('without a voice the test asks for one and does not start', async () => {
+        const speech = installSpeech()
+        await seedVoices()
+        const id = makeAssistant('Xena')
+        const root = await openDetail(id)
+        expect(byId(root, 'manager-voice-test')!.textContent).toContain(t.testNeedsVoice)
+        await click(byId(root, 'manager-voice-test-play'))
+        expect(speech.spoken).toEqual([])
+    })
+})
+
+describe('T-M2: allowPrivate is a per-connection decision, through the real transport selection', () => {
+    function stubFetch() {
+        const fetcher = vi.fn(async () => new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'audio/mpeg' } }))
+        vi.stubGlobal('fetch', fetcher)
+        return fetcher
+    }
+
+    test('Test voice on a server that does not allow private addresses is blocked before any request; on the one that does, one request goes out', async () => {
+        const fetcher = stubFetch()
+        await seedVoices()
+        const id = makeAssistant('Xena')
+        await setBinding(id, { selection: 'profile', profileId: 'S' })
+        const root = await openDetail(id)
+        await click(byId(root, 'manager-voice-test-play'))
+        await vi.waitFor(() => expect(byId(root, 'manager-voice-test-notice')?.textContent).toContain(t.failPrivate))
+        expect(fetcher).not.toHaveBeenCalled()
+        await unmount(mounted[0].instance as never)
+        mounted[0].target.remove()
+        mounted.splice(0)
+
+        await setBinding(id, { selection: 'profile', profileId: 'SA' })
+        const again = await openDetail(id)
+        await click(byId(again, 'manager-voice-test-play'))
+        await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1))
+    })
+
+    test('toggling one connection\'s switch writes only that connection\'s settings', async () => {
+        await seedVoices()
+        const id = makeAssistant('Xena')
+        await setBinding(id, { selection: 'profile', profileId: 'SA' })
+        const root = await openDetail(id)
+        await openDialog(root)
+        await click(byId(row(root, 'manager-voices-connection', 'connection-id', 'srvA'), 'manager-voices-connection-edit'))
+        const toggle = byId(root, 'manager-voices-conn-allow-private')!
+        expect(toggle.getAttribute('aria-checked')).toBe('true')
+        const before = fileJson()
+        await click(toggle)
+        expect(toggle.getAttribute('aria-checked')).toBe('false')
+        await click(byId(root, 'manager-voices-conn-save'))
+        await vi.waitFor(() => expect(fileJson().connections.srvA.settings?.allowPrivate).toBe(false))
+        const after = fileJson()
+        expect(after.connections.srvA.settings).toEqual({ ...before.connections.srvA.settings, allowPrivate: false })
+        expect(after.connections.srvB).toEqual(before.connections.srvB)
+        expect(after.connections.srvB.settings).toMatchObject({ allowPrivate: false, keep: [1] })
+    })
+})
+
+describe('the dialog', () => {
+    test('T-M1: a server address edit to another origin lists the destination; Cancel and Escape write nothing; Continue writes once', async () => {
+        await seedVoices()
+        const id = makeAssistant('Xena')
+        await setBinding(id, { selection: 'profile', profileId: 'S' })
+        const root = await openDetail(id)
+        await openDialog(root)
+        await click(byId(row(root, 'manager-voices-connection', 'connection-id', 'srvB'), 'manager-voices-connection-edit'))
+        const base = voiceWrites()
+        const url = byId(root, 'manager-voices-conn-url') as HTMLInputElement
+        await setValue(url, 'http://10.0.0.9:9000/v1')
+        await click(byId(root, 'manager-voices-conn-save'))
+        const confirm = byId(root, 'manager-voice-confirm')
+        expect(confirm).not.toBeNull()
+        expect(confirm!.textContent).toContain('http://10.0.0.9:9000')
+        await click(byId(root, 'manager-voice-confirm-cancel'))
+        expect(voiceWrites()).toBe(base)
+        expect(byId(root, 'manager-voice-confirm')).toBeNull()
+
+        await click(byId(root, 'manager-voices-conn-save'))
+        expect(byId(root, 'manager-voice-confirm')).not.toBeNull()
+        await pressEscape()
+        expect(voiceWrites()).toBe(base)
+        expect(byId(root, 'manager-voice-confirm')).toBeNull()
+        expect(root.querySelector('[role="dialog"]')).not.toBeNull()
+        expect(document.activeElement).toBe(url)
+
+        await click(byId(root, 'manager-voices-conn-save'))
+        await click(byId(root, 'manager-voice-confirm-continue'))
+        await vi.waitFor(() => expect(voiceWrites()).toBe(base + 1))
+        expect(fileJson().connections.srvB.settings).toMatchObject({ baseUrl: 'http://10.0.0.9:9000/v1', keep: [1] })
+    })
+
+    describe.each(['select', 'button'] as const)('T-M7: a device default change through the %s', (control) => {
+        async function change(root: HTMLElement, profileId: string | null): Promise<void> {
+            if (control === 'select') {
+                await setValue(byId(root, 'manager-voices-default'), profileId ?? '')
+            } else {
+                await click(byId(row(root, 'manager-voices-profile', 'profile-id', profileId!), 'manager-voices-profile-make-default'))
+            }
+        }
+
+        test.each([['a device voice', 'V'], ['none', null]])('from %s to a server voice: the confirm names the origin; Cancel writes nothing; Continue writes once', async (_name, from) => {
+            await seedVoices()
+            if (from !== null) await setDefaultProfile(from)
+            const id = makeAssistant('Dee')
+            await setBinding(id, { selection: 'device-default' })
+            const root = await openDetail(id)
+            await openDialog(root)
+            const base = voiceWrites()
+            await change(root, 'S')
+            expect(byId(root, 'manager-voice-confirm')!.textContent).toContain(ORIGIN_B)
+            await click(byId(root, 'manager-voice-confirm-cancel'))
+            expect(voiceWrites()).toBe(base)
+            expect(fileJson().defaultProfileId).toBe(from ?? undefined)
+            expect((byId(root, 'manager-voices-default') as HTMLSelectElement).value).toBe(from ?? '')
+
+            await change(root, 'S')
+            await click(byId(root, 'manager-voice-confirm-continue'))
+            await vi.waitFor(() => expect(voiceWrites()).toBe(base + 1))
+            expect(fileJson().defaultProfileId).toBe('S')
+        })
+
+        test('making a device voice the default from a server voice shows no confirm', async () => {
+            await seedVoices()
+            await setDefaultProfile('S')
+            const id = makeAssistant('Dee')
+            await setBinding(id, { selection: 'device-default' })
+            const root = await openDetail(id)
+            await openDialog(root)
+            const base = voiceWrites()
+            await change(root, 'V')
+            expect(byId(root, 'manager-voice-confirm')).toBeNull()
+            await vi.waitFor(() => expect(voiceWrites()).toBe(base + 1))
+            expect(fileJson().defaultProfileId).toBe('V')
+        })
+    })
+
+    test('T-M9: a server voice with no voice name is refused and nothing is written', async () => {
+        await seedVoices()
+        const id = makeAssistant('Xena')
+        const root = await openDetail(id)
+        await openDialog(root)
+        const base = voiceWrites()
+        await click(byId(root, 'manager-voices-add-profile'))
+        await setValue(byId(root, 'manager-voices-prof-connection'), 'srvB')
+        await setValue(byId(root, 'manager-voices-prof-voice'), '')
+        await click(byId(root, 'manager-voices-prof-save'))
+        expect(byId(root, 'manager-voices-form-error')!.textContent).toContain(t.voiceRequired)
+        expect(voiceWrites()).toBe(base)
+
+        await setValue(byId(root, 'manager-voices-prof-voice'), 'alloy')
+        await click(byId(root, 'manager-voices-prof-save'))
+        await vi.waitFor(() => expect(voiceWrites()).toBe(base + 1))
+        const made = Object.values(fileJson().profiles).filter((profile) => profile.voice === 'alloy')
+        expect(made).toHaveLength(1)
+        expect(made[0].connectionId).toBe('srvB')
+    })
+
+    test('T-M6: focus enters the dialog, its ancestors are never inert, the manager roots are, Escape closes the form then the dialog and focus returns', async () => {
+        await seedVoices()
+        const id = makeAssistant('Xena')
+        await setBinding(id, { selection: 'profile', profileId: 'V' })
+        const root = await openDetail(id)
+        const trigger = byId(root, 'manager-voice-manage')!
+        await openDialog(root)
+        const dialog = root.querySelector<HTMLElement>('[role="dialog"]')!
+        expect(dialog.contains(document.activeElement)).toBe(true)
+        for (let node: Element | null = dialog; node !== null; node = node.parentElement) {
+            expect(node.hasAttribute('inert'), node.tagName).toBe(false)
+        }
+        for (const part of ['manager-header', 'manager-body']) {
+            expect(root.querySelector(`[data-part="${part}"]`)!.hasAttribute('inert'), part).toBe(true)
+        }
+        expect(byId(root, 'manager-tabs')!.hasAttribute('inert')).toBe(true)
+
+        const edit = byId(row(root, 'manager-voices-profile', 'profile-id', 'V'), 'manager-voices-profile-edit')!
+        await click(edit)
+        expect(byId(root, 'manager-voices-prof-save')).not.toBeNull()
+        await pressEscape()
+        expect(byId(root, 'manager-voices-prof-save')).toBeNull()
+        expect(root.querySelector('[role="dialog"]')).not.toBeNull()
+        expect(document.activeElement).toBe(edit)
+
+        await pressEscape()
+        expect(root.querySelector('[role="dialog"]')).toBeNull()
+        expect(document.activeElement).toBe(trigger)
+        expect(root.querySelector('[data-part="manager-body"]')!.hasAttribute('inert')).toBe(false)
+    })
+
+    test('a connection no profile uses is removed at once; a voice that assistants use asks who goes quiet first', async () => {
+        await seedVoices()
+        await upsertConnection('spare', { adapter: 'device-speech', label: 'Spare' })
+        const id = makeAssistant('Xena')
+        await setBinding(id, { selection: 'profile', profileId: 'V' })
+        const root = await openDetail(id)
+        await openDialog(root)
+        await click(byId(row(root, 'manager-voices-connection', 'connection-id', 'spare'), 'manager-voices-connection-remove'))
+        await vi.waitFor(() => expect(fileJson().connections.spare).toBeUndefined())
+
+        await click(byId(row(root, 'manager-voices-profile', 'profile-id', 'V'), 'manager-voices-profile-remove'))
+        expect(byId(root, 'manager-voice-confirm')!.textContent).toContain('Xena')
+        expect(fileJson().profiles.V).toBeDefined()
+        await click(byId(root, 'manager-voice-confirm-continue'))
+        await vi.waitFor(() => expect(fileJson().profiles.V).toBeUndefined())
+    })
+
+    test('Repair: a request for the voice section focuses its heading once', async () => {
+        await seedVoices()
+        const id = makeAssistant('Xena')
+        const root = await openDetail(id, { focusVoice: true })
+        await vi.waitFor(() => expect(document.activeElement).toBe(byId(root, 'manager-voice-heading')))
+    })
+})
+
+describe('Remediation r1: display integrity of the Voice section', () => {
+    test('F2: an edit made while a pick confirm is open dismisses it and the select shows the stored voice again', async () => {
+        await seedVoices()
+        const id = makeAssistant('Xena')
+        await setBinding(id, { selection: 'profile', profileId: 'V' })
+        const root = await openDetail(id)
+        const select = byId(root, 'manager-voice-select') as HTMLSelectElement
+        await setValue(select, 'profile:S')
+        expect(byId(root, 'manager-voice-confirm')).not.toBeNull()
+        await setValue(byId(root, 'manager-voice-language'), 'fr-FR')
+        await vi.waitFor(() => expect(fileJson().profiles.V.language).toBe('fr-FR'))
+        expect(byId(root, 'manager-voice-confirm')).toBeNull()
+        expect(select.value).toBe('profile:V')
+        expect(fileJson().bindings[id]).toMatchObject({ selection: 'profile', profileId: 'V' })
+    })
+
+    test('F2: a new pick that drops a staged shared edit puts the language input back to the stored value', async () => {
+        await seedVoices()
+        const x = makeAssistant('Xena')
+        const y = makeAssistant('Yuri')
+        await setBinding(x, { selection: 'profile', profileId: 'V' })
+        await setBinding(y, { selection: 'profile', profileId: 'V' })
+        const root = await openDetail(x)
+        const input = byId(root, 'manager-voice-language') as HTMLInputElement
+        await setValue(input, 'fr-FR')
+        expect(byId(root, 'manager-voice-shared')).not.toBeNull()
+        await setValue(byId(root, 'manager-voice-select'), 'off')
+        await vi.waitFor(() => expect(fileJson().bindings[x].selection).toBe('off'))
+        expect(byId(root, 'manager-voice-shared')).toBeNull()
+        expect(input.value).toBe('en-US')
+        expect(fileJson().profiles.V.language).toBe('en-US')
+    })
+
+    test('E5: a refused profile write puts the language and rate inputs back to the stored values', async () => {
+        await seedVoices()
+        const id = makeAssistant('Xena')
+        await setBinding(id, { selection: 'profile', profileId: 'V' })
+        const root = await openDetail(id)
+        rig.refuseProfile = (profile) => profile === 'V'
+        const languageInput = byId(root, 'manager-voice-language') as HTMLInputElement
+        await setValue(languageInput, 'fr-FR')
+        await vi.waitFor(() => expect(byId(root, 'manager-voice-alert')).not.toBeNull())
+        expect(languageInput.value).toBe('en-US')
+        const rateInput = byId(root, 'manager-voice-rate') as HTMLInputElement
+        await setValue(rateInput, '1.8')
+        await vi.waitFor(() => expect(rateInput.value).toBe('1.2'))
+        expect(fileJson().profiles.V.language).toBe('en-US')
+    })
+
+    test('V3: the speaking rate slider takes the theme accent, not the browser default', async () => {
+        await seedVoices()
+        const id = makeAssistant('Xena')
+        await setBinding(id, { selection: 'profile', profileId: 'V' })
+        const root = await openDetail(id)
+        expect(byId(root, 'manager-voice-rate')!.className).toContain('accent-selected')
+    })
+
+    test('E4: a Test voice still preparing when the section is torn down is stopped, not left speaking', async () => {
+        const speech = installSpeech()
+        await seedVoices()
+        const id = makeAssistant('Xena')
+        await setBinding(id, { selection: 'profile', profileId: 'V' })
+        const root = await openDetail(id)
+        byId(root, 'manager-voice-test-play')!.click()
+        await unmount(mounted[0].instance as never)
+        mounted[0].target.remove()
+        mounted.splice(0)
+        await vi.waitFor(() => expect(speech.cancel).toHaveBeenCalled())
+        expect(root.isConnected).toBe(false)
+    })
+
+    test('V2: with no connection Add voice stays reachable, says why and opens nothing', async () => {
+        const id = makeAssistant('Xena')
+        const root = await openDetail(id)
+        await openDialog(root)
+        const add = byId(root, 'manager-voices-add-profile')!
+        expect(add.getAttribute('aria-disabled')).toBe('true')
+        expect(add.hasAttribute('disabled')).toBe(false)
+        const hint = byId(root, 'manager-voices-add-profile-hint')!
+        expect(hint.textContent).toBe(t.addProfileNeedsConnection)
+        expect(add.getAttribute('aria-describedby')).toBe(hint.id)
+        await click(add)
+        expect(byId(root, 'manager-voices-prof-save')).toBeNull()
+    })
+})

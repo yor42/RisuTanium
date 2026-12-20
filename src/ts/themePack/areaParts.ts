@@ -153,6 +153,9 @@ export const MANAGER_PART_NAMES: readonly string[] = [
     'manager-assistant-icon-pick', 'manager-assistant-icon-remove', 'manager-assistant-icon-unreadable', 'manager-assistant-image-actions', 'manager-assistant-image-label',
     'manager-assistant-image-preview', 'manager-assistant-image-row', 'manager-assistant-image-source', 'manager-assistant-images', 'manager-assistant-images-heading',
     'manager-assistant-images-help', 'manager-assistant-images-unreadable',
+    'manager-assistant-candidate', 'manager-assistant-candidate-status', 'manager-assistant-candidates', 'manager-assistant-created-notice', 'manager-assistant-part',
+    'manager-assistant-preview', 'manager-assistant-preview-count', 'manager-assistant-preview-heading', 'manager-assistant-preview-section',
+    'manager-assistant-source', 'manager-assistant-source-empty', 'manager-assistant-source-list', 'manager-assistant-source-row', 'manager-assistant-start', 'manager-assistant-start-option',
     'manager-assistant-subtitle', 'manager-assistant-title', 'manager-assistant-unreadable', 'manager-assistants',
     'manager-back', 'manager-badge', 'manager-body', 'manager-choose', 'manager-editor-pane', 'manager-field', 'manager-field-label', 'manager-header', 'manager-list-pane',
     'manager-pin', 'manager-pin-heading', 'manager-pin-proxy', 'manager-pin-state',
@@ -162,6 +165,8 @@ export const MANAGER_PART_NAMES: readonly string[] = [
     'manager-sampler', 'manager-sampler-head', 'manager-sampler-label', 'manager-samplers', 'manager-samplers-heading',
     'manager-screen', 'manager-section', 'manager-start', 'manager-start-mode', 'manager-start-reason',
     'manager-startup-resume', 'manager-startup-resume-help', 'manager-startup-resume-reason', 'manager-switch', 'manager-switch-thumb', 'manager-switch-track', 'manager-title',
+    'manager-voice', 'manager-voice-confirm', 'manager-voice-shared', 'manager-voice-status', 'manager-voice-test',
+    'manager-voices-dialog', 'manager-voices-form', 'manager-voices-list', 'manager-voices-row', 'manager-voices-used-by',
     ...MANAGER_MEMORY_PART_NAMES,
 ]
 

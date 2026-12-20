@@ -14,12 +14,15 @@ export const MANAGER_MEMORY_REACH: string[] = ['manager-memory-excluded', 'manag
 export const MANAGER_REACH: string[] = ['manager-assistant-actions', 'manager-assistant-avatar-slot', 'manager-assistant-create', 'manager-assistant-default', 'manager-assistant-detail',
     'manager-assistant-icon-pick', 'manager-assistant-icon-remove', 'manager-assistant-identity', 'manager-assistant-image-actions', 'manager-assistant-image-preview', 'manager-assistant-image-row',
     'manager-assistant-images',
+    'manager-assistant-candidate', 'manager-assistant-candidates', 'manager-assistant-created-notice', 'manager-assistant-part', 'manager-assistant-preview', 'manager-assistant-preview-section',
+    'manager-assistant-source', 'manager-assistant-source-list', 'manager-assistant-source-row', 'manager-assistant-start', 'manager-assistant-start-option',
     'manager-assistant-item', 'manager-assistant-items', 'manager-assistant-list', 'manager-assistant-list-head', 'manager-assistant-row', 'manager-assistants',
     'manager-back', 'manager-body', 'manager-editor-pane', 'manager-field', 'manager-field-label', 'manager-header', 'manager-list-pane',
     'manager-pin', 'manager-pin-proxy',
     'manager-preset-actions', 'manager-preset-editor', 'manager-preset-item', 'manager-preset-items', 'manager-preset-list', 'manager-preset-new', 'manager-preset-row',
     'manager-sampler', 'manager-sampler-head', 'manager-samplers',
     'manager-screen', 'manager-section', 'manager-start', 'manager-start-mode', 'manager-startup-resume', 'manager-switch',
+    'manager-voice', 'manager-voice-confirm', 'manager-voice-shared', 'manager-voice-test', 'manager-voices-dialog', 'manager-voices-form', 'manager-voices-list', 'manager-voices-row',
     ...MANAGER_MEMORY_REACH]
 // The parts a pack may style freely: every part that is not reach.
 export const MANAGER_SAFE: string[] = MANAGER_PART_NAMES.filter((name) => !MANAGER_REACH.includes(name))

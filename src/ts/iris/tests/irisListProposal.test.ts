@@ -57,6 +57,7 @@ import type { LiveReader } from 'src/ts/studio/history/historyModel'
 import { isListProposal, type IrisListName, type IrisListProposal } from '../irisListKind'
 import { callIrisListTool } from '../irisListTools'
 import { registerIrisProposalSink } from '../irisProposalSink'
+import { irisTargetFromSubject, registerIrisTarget } from '../irisTarget'
 import type { RunSubject } from 'src/ts/process/chatOrigin'
 import type { ToolLoopState } from 'src/ts/process/request/toolLoop'
 
@@ -524,6 +525,7 @@ describe('the list tools over the real proposal module', () => {
         const toolLoop = {} as ToolLoopState
         const delivered: unknown[] = []
         if (sink !== null) registerIrisProposalSink(toolLoop, (proposal) => { delivered.push(proposal); return sink(proposal) })
+        registerIrisTarget(toolLoop, irisTargetFromSubject(subjectOf(target)))
         const result = callIrisListTool(name, args, { subject: subjectOf(target), toolLoop })
         return { delivered, text: result.then((parts) => parts.map((part) => ('text' in part ? part.text : '')).join('\n')) }
     }
