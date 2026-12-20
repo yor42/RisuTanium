@@ -3,7 +3,7 @@
  * are, v1 stamping, the url refusal of `addToolGrant`, and revoke-all. Each "page" is a fresh copy of the module over one
  * in-memory byte store. (N) = new-rule test, proven by mutants rather than a pre-change failure; (G) = compatibility guard.
  */
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ByteStore } from 'src/ts/storage/store/contract'
 import { createMemoryByteStore, type MemoryByteStore } from '../../files/tests/memoryByteStore'
 
@@ -44,6 +44,13 @@ beforeEach(() => {
     h.store = store
     h.notices.length = 0
     vi.spyOn(console, 'error').mockImplementation(() => { })
+})
+
+// A revoke logs to the approval log without being awaited, and that log writes after a debounce to whatever `h.store` is
+// then, so an unflushed entry would land in the next test's store. Flushing here ends each test's writes inside it.
+afterEach(async () => {
+    const { flushAudit } = await import('../toolAudit')
+    await flushAudit()
 })
 
 const ACTIVE = { at: 5, cap: 'workspace-write', exp: null }
