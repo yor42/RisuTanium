@@ -927,7 +927,7 @@ export const languageEnglish = {
         allKeysLimited: (count: number) =>
             `All ${count} keys hit a rate or quota limit.`,
         secretRefUnsupported: (name: string) =>
-            `Environment variable ${name} cannot be used here: this platform has no access to the server's environment.`,
+            `Environment variable ${name} cannot be used for this feature on this platform.`,
         secretRefNotForeign: (name: string) =>
             `Environment variable ${name} is only sent to its own provider, so it was not used for this request.`,
         secretRefInRequest: (name: string) =>

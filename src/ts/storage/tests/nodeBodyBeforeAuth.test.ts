@@ -259,15 +259,15 @@ describe('guards: the authenticated paths still work', { timeout: 60_000 }, () =
         expect(await send({})).toBe('{}')
     })
 
-    test('S3-G6 env-secret answers a token and refuses the direct digest; a job is created with a token', async () => {
+    test('S3-G6 env-secret answers a token with the uniform 404 and refuses the direct digest; a job is created with a token', async () => {
         const ask = async (auth: string) => fetch(`${main.baseUrl}/api/env-secret`, {
             method: 'POST',
             headers: { 'content-type': 'application/json', 'risu-auth': auth },
             body: JSON.stringify({ name: 'RISU_BODY_TEST_KEY' }),
         })
         const withToken = await ask(await main.authHeader())
-        expect(withToken.status).toBe(200)
-        expect(await withToken.json()).toEqual({ value: 'secret-value' })
+        expect(withToken.status).toBe(404)
+        expect(await withToken.json()).toEqual({ error: 'unavailable' })
         const withDigest = await ask(DIGEST)
         expect(withDigest.status).toBeGreaterThanOrEqual(400)
         expect(await withDigest.text()).not.toContain('secret-value')

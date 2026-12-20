@@ -923,7 +923,7 @@ export const languageSpanish = {
         "requestLogRemovedDesc": "Este registro de solicitud se elimina cuando la aplicación se actualiza o recarga.",
         "secretRefUnavailable": (name: string) => `La variable de entorno ${name} no está disponible: no está definida, el servidor no la permite o el servidor rechazó la solicitud.`,
         "allKeysLimited": (count: number) => `Las ${count} claves de API alcanzaron un límite de frecuencia o de cuota.`,
-        "secretRefUnsupported": (name: string) => `La variable de entorno ${name} no se puede usar aquí: esta plataforma no tiene acceso al entorno del servidor.`,
+        "secretRefUnsupported": (name: string) => `La variable de entorno ${name} no se puede usar para esta función en esta plataforma.`,
         "secretRefNotForeign": (name: string) => `La variable de entorno ${name} solo se envía a su propio proveedor, por lo que no se usó en esta solicitud.`,
         "secretRefInRequest": (name: string) => `Una solicitud aún contiene la referencia a la variable de entorno ${name}. No se envió.`,
         "ttsAppKeyForeignHost": "Este personaje envía las solicitudes de TTS a otro servidor, por lo que no se envió la clave de OpenAI de toda la aplicación. Introduce una clave de API en los ajustes de TTS del personaje para usar ese servidor.",

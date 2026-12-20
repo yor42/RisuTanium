@@ -23,7 +23,7 @@ import { absorbLegacyForTest } from '../../connections/tests/legacyFixture'
 import { writable } from 'svelte/store'
 import type { Database } from '../../storage/database.svelte'
 import '../../polyfill'
-import { redactResolved, resetSecretRefState } from '../../secretRef'
+import { redactResolved, resetSecretRefState, SecretRefError } from '../../secretRef'
 import { resetVertexTokenStateForTest } from './vertexToken'
 import { language } from '../../../lang'
 import { fillLang } from '../../../lang/fill'
@@ -31,6 +31,8 @@ import { fillLang } from '../../../lang/fill'
 //#region module mocks
 
 const h = vi.hoisted(() => ({
+    /** True while the page is a Node server page: the real resolvers answer, so a reference becomes a deferred token or is refused. */
+    node: false,
     calls: [] as Array<{ via: string, url: string, headers: Record<string, string>, body: string }>,
     resolved: 'SENTINEL-resolved-value',
     resolveCalls: [] as string[],
@@ -65,7 +67,10 @@ vi.mock('@tauri-apps/api/path', () => ({ basename: vi.fn(async (p: string) => p.
 vi.mock('@tauri-apps/api/webviewWindow', () => ({ getCurrentWebviewWindow: vi.fn(() => ({ listen: vi.fn(), setTitle: vi.fn() })) }))
 vi.mock('src/lib/UI/PopupList.svelte', () => ({ default: class {} }))
 vi.mock('dompurify', () => ({ default: { addHook: vi.fn(), sanitize: (html: string) => html } }))
-vi.mock('../../platform', () => ({ isTauri: false, isNodeServer: false }))
+vi.mock('../../platform', () => ({
+    isTauri: false,
+    get isNodeServer() { return h.node },
+}))
 vi.mock('../../storage/characterSaveMarks', () => ({ markCharacterForSave: vi.fn() }))
 
 vi.mock('../../stores.svelte', () => ({
@@ -171,22 +176,24 @@ vi.mock('../../storage/database.svelte', async () => {
 // type stay real, so the failure path is the one the application takes.
 vi.mock('../../secretRef', async (importOriginal) => {
     const actual = await importOriginal<typeof import('../../secretRef')>()
+    const resolveValue = async (value: string) => {
+        const name = actual.secretRefName(value)
+        if (name === null) {
+            return value
+        }
+        h.resolveCalls.push(name)
+        if (name === 'RISU_UNSET_KEY') {
+            throw new actual.SecretRefError(name, 'unavailable')
+        }
+        if (name.startsWith('RISU_PEM')) {
+            return pem
+        }
+        return h.resolved
+    }
     return {
         ...actual,
-        resolveSecret: vi.fn(async (value: string) => {
-            const name = actual.secretRefName(value)
-            if (name === null) {
-                return value
-            }
-            h.resolveCalls.push(name)
-            if (name === 'RISU_UNSET_KEY') {
-                throw new actual.SecretRefError(name, 'unavailable')
-            }
-            if (name.startsWith('RISU_PEM')) {
-                return pem
-            }
-            return h.resolved
-        }),
+        resolveSecret: vi.fn(async (value: string) => h.node ? await actual.resolveSecret(value) : await resolveValue(value)),
+        resolveSecretForProxy: vi.fn(async (value: string) => h.node ? await actual.resolveSecretForProxy(value) : await resolveValue(value)),
     }
 })
 
@@ -250,6 +257,8 @@ function ask(extra: Record<string, unknown> = {}) {
 let realFetch: typeof globalThis.fetch
 
 beforeEach(() => {
+    h.node = false
+    resetSecretRefState()
     resetVertexTokenStateForTest()
     h.calls.length = 0
     h.resolveCalls.length = 0
@@ -390,6 +399,74 @@ describe('a referenced credential is resolved into the request', () => {
             if (row.previewShowsRequest !== false) {
                 expect(out.type).toBe('success')
             }
+        })
+    }
+})
+
+describe('a referenced credential on a Node server page', () => {
+    const NODE_REF = '${RISU_NODE_KEY}'
+    const unsupportedText = () => new SecretRefError('RISU_NODE_KEY', 'unsupported').message
+    const deferredIn = (text: string) => /risu-deferred-[0-9a-f]{32}-RISU_NODE_KEY/.exec(text)?.[0]
+
+    const PROXIED: Array<{ field: string, model: string, db: (k: string) => Record<string, unknown> }> = [
+        { field: 'openAIKey', model: 'gpt4o', db: (k) => ({ openAIKey: k }) },
+        { field: 'claudeAPIKey', model: 'claude-3-5-sonnet-latest', db: (k) => ({ claudeAPIKey: k }) },
+        { field: 'google.accessToken', model: 'gemini-2.5-flash', db: (k) => ({ google: { accessToken: k, projectId: 'proj' } }) },
+        { field: 'mistralKey', model: 'mistral-small-latest', db: (k) => ({ mistralKey: k }) },
+        { field: 'cohereAPIKey', model: 'cohere-command-r', db: (k) => ({ cohereAPIKey: k }) },
+    ]
+
+    for (const row of PROXIED) {
+        test(`${row.field}: the request carries a deferred token for the proxy, never the value or the bare reference`, async () => {
+            h.node = true
+            installDb({ aiModel: row.model, ...row.db(NODE_REF) })
+
+            await ask()
+
+            const sent = h.calls.filter((call) => !call.url.includes('oauth2'))
+            expect(sent.length).toBeGreaterThan(0)
+            expect(sent.some((call) => deferredIn(wire(call)) !== undefined)).toBe(true)
+            for (const call of sent) {
+                expect(wire(call)).not.toContain('${')
+                expect(wire(call)).not.toContain(h.resolved)
+            }
+        })
+    }
+
+    test('guard: a plain value is sent as typed and no token exists', async () => {
+        h.node = true
+        installDb({ aiModel: 'gpt4o', openAIKey: PLAIN })
+        await ask()
+        expect(h.calls.some((call) => call.headers['authorization'] === `Bearer ${PLAIN}`)).toBe(true)
+        expect(h.calls.every((call) => deferredIn(wire(call)) === undefined)).toBe(true)
+    })
+
+    test('guard: the preview shows the key as typed and makes no token', async () => {
+        h.node = true
+        installDb({ aiModel: 'gpt4o', openAIKey: NODE_REF })
+        const out = await ask({ previewBody: true })
+        expect(out.type).toBe('success')
+        expect(String(out.result)).toContain(NODE_REF)
+        expect(deferredIn(String(out.result))).toBeUndefined()
+    })
+
+    const REFUSED: Array<{ field: string, db: Record<string, unknown> }> = [
+        { field: 'the Horde key, sent by a bare fetch', db: { aiModel: 'horde:::auto', hordeConfig: { apiKey: NODE_REF } } },
+        { field: 'the Bedrock key, signed in the page', db: { aiModel: 'anthropic.claude-sonnet-4-5-20250929-v1:0', claudeAPIKey: NODE_REF } },
+        { field: 'the OpenRouter key of the risu/free model list, fetched bare', db: { aiModel: 'openrouter', openrouterRequestModel: 'risu/free', openrouterKey: NODE_REF } },
+    ]
+
+    for (const row of REFUSED) {
+        test(`${row.field}: fails as unsupported without a retry and without any network call`, async () => {
+            h.node = true
+            installDb(row.db)
+
+            const out = await ask()
+
+            expect(out.type).toBe('fail')
+            expect(out.noRetry).toBe(true)
+            expect(String(out.result)).toContain(unsupportedText())
+            expect(calledNetwork()).toBe(false)
         })
     }
 })

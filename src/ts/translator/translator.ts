@@ -9,7 +9,7 @@ import {
 import { globalFetch } from "../globalApi.svelte"
 import { isTauri, isNodeServer } from "src/ts/platform"
 import { alertError } from "../alert"
-import { resolveSecret } from "../secretRef"
+import { resolveSecret, resolveSecretForProxy } from "../secretRef"
 import { currentServiceKey } from "../process/request/secretKey"
 import { isKeyReadStop } from "../connections/serviceKeys"
 import { language } from "../../lang"
@@ -210,7 +210,7 @@ async function translateMain(text:string, arg:{from:string, to:string, host:stri
         let url = db.deeplOptions.freeApi ? "https://api-free.deepl.com/v2/translate" : "https://api.deepl.com/v2/translate"
         let deeplKey: string
         try {
-            deeplKey = await resolveSecret(await currentServiceKey('deeplOptions.key', db))
+            deeplKey = await resolveSecretForProxy(await currentServiceKey('deeplOptions.key', db))
         } catch (error) {
             if(isKeyReadStop(error)){
                 return 'ERR::' + error.message

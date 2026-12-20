@@ -57,7 +57,7 @@ function record(via: string, url: string, headers: unknown, body: unknown) {
 
 vi.mock('../../secretRef', async (importOriginal) => {
     const actual = await importOriginal<typeof import('../../secretRef')>()
-    return {
+    const mocked = {
         ...actual,
         resolveSecret: vi.fn(async (value: string) => {
             if (!actual.isSecretRef(value)) {
@@ -70,6 +70,7 @@ vi.mock('../../secretRef', async (importOriginal) => {
             return h.resolved
         }),
     }
+    return { ...mocked, resolveSecretForProxy: mocked.resolveSecret }
 })
 
 vi.mock('../../globalApi.svelte', () => ({

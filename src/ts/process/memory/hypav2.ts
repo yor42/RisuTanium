@@ -14,7 +14,7 @@ import { requestChatData } from "../request/request";
 import { HypaProcesser } from "./hypamemory";
 import { globalFetch } from "src/ts/globalApi.svelte";
 import { runSummarizer } from "../transformers";
-import { resolveSecret } from "src/ts/secretRef";
+import { resolveSecretForProxy } from "src/ts/secretRef";
 import { currentServiceKey } from "../request/secretKey";
 import { isKeyReadStop } from "src/ts/connections/serviceKeys";
 import { language } from "src/lang";
@@ -85,7 +85,7 @@ async function summary(
 
         let supaKey: string;
         try {
-            supaKey = await resolveSecret(await currentServiceKey("supaMemoryKey", db));
+            supaKey = await resolveSecretForProxy(await currentServiceKey("supaMemoryKey", db));
         } catch (error) {
             if (isKeyReadStop(error)) {
                 return { success: false, data: "SupaMemory: " + error.message, retryable: false };

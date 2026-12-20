@@ -227,13 +227,14 @@ describe('a blank direct credential on a server with no password', () => {
 describe('authorization on an initialized server', () => {
     const upgrade = { Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==' }
 
-    test('guard: a token authorizes env-secret and the WebSocket upgrade', async () => {
+    test('guard: a token passes auth on env-secret (the uniform 404, no value) and on the WebSocket upgrade', async () => {
         const fx = await startInitialized()
         const token = await fx.authHeader()
 
         const reply = await rawRequest(fx.baseUrl, 'POST', '/api/env-secret', { ...jsonType, 'risu-auth': token }, JSON.stringify({ name: ENV_NAME }))
-        expect(reply.status).toBe(200)
-        expect(reply.body).toContain(ENV_VALUE)
+        expect(reply.status).toBe(404)
+        expect(reply.body).not.toContain(ENV_VALUE)
+        expect(JSON.parse(reply.body)).toEqual({ error: 'unavailable' })
 
         const upgraded = await rawRequest(fx.baseUrl, 'GET', '/proxy-stream-jobs/nojob/ws', { ...upgrade, 'risu-auth': token })
         expect(upgraded.statusLine).toBe('HTTP/1.1 404 Not Found')

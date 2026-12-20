@@ -4,7 +4,7 @@ import { globalFetch } from "src/ts/globalApi.svelte";
 import { runEmbedding } from "../transformers";
 import { appendLastPath } from "src/ts/util";
 import { getDatabase } from "src/ts/storage/database.svelte";
-import { resolveSecret } from "src/ts/secretRef";
+import { resolveSecretForProxy } from "src/ts/secretRef";
 import { currentServiceKey } from "../request/secretKey";
 import { isContextModel, getContextProvider } from "./contextualEmbedding";
 import { withInFlight } from "../inFlightWork";
@@ -122,7 +122,7 @@ export class HypaProcesser{
 
             const db = getDatabase()
             const customKey = (await currentServiceKey('hypaCustomSettings.key', db)).trim()
-            const resolvedCustomKey = customKey ? await resolveSecret(customKey) : ''
+            const resolvedCustomKey = customKey ? await resolveSecretForProxy(customKey) : ''
             const fetchArgs = {
                 headers: {
                     ...(customKey ? {"Authorization": "Bearer " + resolvedCustomKey} : {})
@@ -144,7 +144,7 @@ export class HypaProcesser{
             }
 
             const chosenKey = this.oaikey?.trim() || (await currentServiceKey('supaMemoryKey', db)).trim()
-            const resolvedKey = chosenKey ? await resolveSecret(chosenKey) : chosenKey
+            const resolvedKey = chosenKey ? await resolveSecretForProxy(chosenKey) : chosenKey
 
             gf = await globalFetch("https://api.openai.com/v1/embeddings", {
                 headers: {

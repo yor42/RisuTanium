@@ -12,7 +12,7 @@ import type { RunSubject } from "./chatOrigin"
 import { language } from "src/lang"
 import { fillLang } from "src/lang/fill"
 import random from "lodash/random"
-import { resolveSecret } from "../secretRef"
+import { resolveSecret, resolveSecretForProxy } from "../secretRef"
 import { currentKey, currentServiceKey } from "./request/secretKey"
 import type { ServiceSlot } from "../connections/serviceKeys"
 import { canvasToBase64 } from "../media/canvasEncode"
@@ -23,9 +23,9 @@ import { buildNAICharacterPrompts, naiEmphasis, type NAIImageGenOptions } from "
  * resolved. A value that is not a `${NAME}` reference comes back unchanged. A key still being read (a
  * wrapped key) is awaited inside the same guard, so a rejected read is reported the same way.
  */
-async function resolveImageKey(value: string | Promise<string>): Promise<string|null> {
+async function resolveImageKey(value: string | Promise<string>, resolver: (value: string) => Promise<string>): Promise<string|null> {
     try {
-        return await resolveSecret(await value)
+        return await resolver(await value)
     } catch (error) {
         alertError(error instanceof Error ? error.message : `${error}`)
         return null
@@ -411,7 +411,7 @@ async function generateAIImageUntracked(genPrompt:string, currentChar:character,
             if(reqlist.headers){
                 reqlist.headers = {
                     ...reqlist.headers,
-                    "Authorization": "Bearer " + await resolveSecret(await currentServiceKey('NAIApiKey', db))
+                    "Authorization": "Bearer " + await resolveSecretForProxy(await currentServiceKey('NAIApiKey', db))
                 }
             }
             const da = await globalFetch(db.NAIImgUrl, reqlist)
@@ -448,7 +448,7 @@ async function generateAIImageUntracked(genPrompt:string, currentChar:character,
         }
     }
     if(db.sdProvider === 'dalle'){
-        const dalleKey = await resolveImageKey(currentKey('openAIKey', db))
+        const dalleKey = await resolveImageKey(currentKey('openAIKey', db), resolveSecretForProxy)
         if(dalleKey === null){
             return returnSdData === 'inlay' ? '' : false
         }
@@ -493,7 +493,7 @@ async function generateAIImageUntracked(genPrompt:string, currentChar:character,
         return returnSdData
     }
     if(db.sdProvider === 'stability'){
-        const stabilityKey = await resolveImageKey(currentServiceKey('stabilityKey', db))
+        const stabilityKey = await resolveImageKey(currentServiceKey('stabilityKey', db), resolveSecret)
         if(stabilityKey === null){
             return returnSdData === 'inlay' ? '' : false
         }
@@ -650,7 +650,7 @@ async function generateAIImageUntracked(genPrompt:string, currentChar:character,
     }
     if(db.sdProvider === 'fal'){
         const model = db.falModel
-        const token = await resolveImageKey(currentServiceKey('falToken', db))
+        const token = await resolveImageKey(currentServiceKey('falToken', db), resolveSecretForProxy)
         if(token === null){
             return returnSdData === 'inlay' ? '' : false
         }
@@ -735,7 +735,7 @@ async function generateAIImageUntracked(genPrompt:string, currentChar:character,
             }
         }
 
-        const imagenKey = await resolveImageKey(currentKey('google.accessToken', db))
+        const imagenKey = await resolveImageKey(currentKey('google.accessToken', db), resolveSecretForProxy)
         if(imagenKey === null){
             return returnSdData === 'inlay' ? '' : false
         }
@@ -791,7 +791,7 @@ async function generateAIImageUntracked(genPrompt:string, currentChar:character,
             return returnSdData === 'inlay' ? '' : false
         }
         if(storedCompatKey){
-            const compatKey = await resolveImageKey(storedCompatKey)
+            const compatKey = await resolveImageKey(storedCompatKey, resolveSecretForProxy)
             if(compatKey === null){
                 return returnSdData === 'inlay' ? '' : false
             }
@@ -840,7 +840,7 @@ async function generateAIImageUntracked(genPrompt:string, currentChar:character,
             alertError(language.errors.wavespeedEnterKey)
             return false
         }
-        const wavespeedKey = await resolveImageKey(storedWavespeedKey)
+        const wavespeedKey = await resolveImageKey(storedWavespeedKey, resolveSecretForProxy)
         if(wavespeedKey === null){
             return returnSdData === 'inlay' ? '' : false
         }

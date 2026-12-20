@@ -919,7 +919,7 @@ export const languageVietnamese = {
         "requestLogRemovedDesc": "Nhật ký yêu cầu này sẽ bị xóa khi ứng dụng được làm mới hoặc tải lại.",
         "secretRefUnavailable": (name: string) => `Biến môi trường ${name} không khả dụng: biến này chưa được đặt, máy chủ không cho phép, hoặc máy chủ đã từ chối yêu cầu.`,
         "allKeysLimited": (count: number) => `Tất cả ${count} khóa API đều đã chạm giới hạn tốc độ hoặc hạn mức.`,
-        "secretRefUnsupported": (name: string) => `Không thể dùng biến môi trường ${name} ở đây: nền tảng này không có quyền truy cập vào môi trường của máy chủ.`,
+        "secretRefUnsupported": (name: string) => `Không thể dùng biến môi trường ${name} cho tính năng này trên nền tảng này.`,
         "secretRefNotForeign": (name: string) => `Biến môi trường ${name} chỉ được gửi tới nhà cung cấp của chính nó, nên không được dùng cho yêu cầu này.`,
         "secretRefInRequest": (name: string) => `Yêu cầu vẫn còn chứa tham chiếu biến môi trường ${name}. Yêu cầu đã không được gửi.`,
         "ttsAppKeyForeignHost": "Nhân vật này gửi yêu cầu TTS đến một máy chủ khác, nên khóa OpenAI dùng chung cho toàn ứng dụng đã không được gửi. Để dùng máy chủ đó, hãy nhập khóa API trong phần cài đặt TTS của nhân vật.",

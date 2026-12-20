@@ -947,7 +947,7 @@ export const languageGerman = {
         "requestLogRemovedDesc": "Dieses Anfrage-Protokoll wird entfernt, wenn die App aktualisiert oder neu geladen wird.",
         "secretRefUnavailable": (name: string) => `Die Umgebungsvariable ${name} ist nicht verfügbar, weil sie nicht gesetzt ist, der Server sie nicht erlaubt oder der Server die Anfrage abgelehnt hat.`,
         "allKeysLimited": (count: number) => `Alle ${count} API-Schlüssel haben ein Ratenlimit oder Kontingent erreicht.`,
-        "secretRefUnsupported": (name: string) => `Die Umgebungsvariable ${name} kann hier nicht verwendet werden: Diese Plattform hat keinen Zugriff auf die Umgebung des Servers.`,
+        "secretRefUnsupported": (name: string) => `Die Umgebungsvariable ${name} kann auf dieser Plattform nicht für diese Funktion verwendet werden.`,
         "secretRefNotForeign": (name: string) => `Die Umgebungsvariable ${name} wird nur an ihren eigenen Anbieter gesendet und wurde daher für diese Anfrage nicht verwendet.`,
         "secretRefInRequest": (name: string) => `Eine Anfrage enthält noch den Verweis auf die Umgebungsvariable ${name}. Sie wurde nicht gesendet.`,
         "ttsAppKeyForeignHost": "Dieser Charakter sendet TTS-Anfragen an einen anderen Server, daher wurde der appweite OpenAI-Schlüssel nicht gesendet. Geben Sie in den TTS-Einstellungen des Charakters einen API-Schlüssel ein, um diesen Server zu verwenden.",

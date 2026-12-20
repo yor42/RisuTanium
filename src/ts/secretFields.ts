@@ -4,8 +4,9 @@ import type { StoredDatabase, botPreset, character } from 'src/ts/storage/databa
  * Every credential-bearing field, and whether an environment-variable
  * reference in it is resolved.
  *
- * - `resolved`: the reader calls `resolveSecret` at use time (`stage` is the
- *   rollout stage in which that reader is migrated).
+ * - `resolved`: the reader calls `resolveSecret`, or `resolveSecretForProxy` when
+ *   the request leaves through the page's proxy transports, at use time (`stage`
+ *   is the rollout stage in which that reader is migrated).
  * - `excluded`: a reference is never resolved there; `reason` says why.
  *
  * Every entry is also a credential that share exports (presets, the settings

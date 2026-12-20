@@ -919,7 +919,7 @@ export const languageChinese = {
         "requestLogRemovedDesc": "刷新或重新加载应用后，该请求记录会被删除。",
         "secretRefUnavailable": (name: string) => `环境变量 ${name} 不可用：该变量未设置、服务器不允许使用，或服务器拒绝了请求。`,
         "allKeysLimited": (count: number) => `全部 ${count} 个 API 密钥都已达到速率限制或配额限制。`,
-        "secretRefUnsupported": (name: string) => `环境变量 ${name} 无法在此处使用：此平台无法访问服务器的环境。`,
+        "secretRefUnsupported": (name: string) => `环境变量 ${name} 在此平台上无法用于此功能。`,
         "secretRefNotForeign": (name: string) => `环境变量 ${name} 只会发送给其对应的提供商，因此本次请求未使用它。`,
         "secretRefInRequest": (name: string) => `请求中仍包含环境变量引用 ${name}，该请求未被发送。`,
         "ttsAppKeyForeignHost": "此角色将 TTS 请求发送到其他服务器，因此未发送应用全局的 OpenAI 密钥。要使用该服务器，请在角色的 TTS 设置中输入 API 密钥。",
