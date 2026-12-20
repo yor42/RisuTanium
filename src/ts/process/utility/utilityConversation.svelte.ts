@@ -1117,6 +1117,7 @@ function clearOpenConversation(): void {
     noteActiveConversation(null)
     queuedHookContext = null
     endHeldAllowance()
+    invalidateSpeech('cleared')
 }
 
 export interface PresetCopy {
@@ -1472,8 +1473,8 @@ async function prepareSend(presetId: string, text: string, again: { userTurnId: 
  * (the caller keeps the typed text); a failure of the request itself is shown on the assistant turn, never raised and never
  * put in the shared alert store. Resolves when the run has ended.
  */
-export async function sendUtility(presetId: string, text: string): Promise<SendResult> {
-    return await runSend(presetId, text, null)
+export async function sendUtility(presetId: string, text: string, options?: SendOptions): Promise<SendResult> {
+    return await runSend(presetId, text, null, options?.surface)
 }
 
 /**
@@ -1524,24 +1525,133 @@ async function whileAsking<T>(keepAlive: RunKeepAlive, ask: () => Promise<T>): P
 /** The shown assistant turn of a run, as the keep-alive reads its end from. */
 type ShownTurn = (typeof utilityConversation.turns)[number]
 
-async function runSend(presetId: string, text: string, again: { userTurnId: string, assistantTurnId: string } | null): Promise<SendResult> {
+/** Where a send was made from: only a `hybrid` send is delivered to the final-reply listeners. */
+export type SendSurface = 'hybrid' | 'quick-chat'
+
+export interface SendOptions {
+    surface?: SendSurface
+}
+
+/** Names one finished reply: the conversation, the stored turn, its assistant and the epoch the send began. */
+interface FinalReplyOwner {
+    conversationId: string
+    turnId: string
+    assistantId: string
+    mode: 'hybrid'
+    epoch: number
+}
+
+export type FinalReplyEvent =
+    | { kind: 'final', owner: FinalReplyOwner, text: string, isCurrent: () => boolean }
+    | { kind: 'cancel', reason: 'new-send' | 'cleared' | 'opened' }
+
+type FinalReplyListener = (event: FinalReplyEvent) => void
+
+const finalReplyListeners = new Set<FinalReplyListener>()
+
+/** Bumped by every invalidation; a reply is current only while the epoch is the one its send began in. */
+let speechEpoch = 0
+
+/**
+ * Registers `listener` for the finished foreground Hybrid replies and for the cancels that end them. The listener runs
+ * synchronously inside the call that fired it, is never awaited and cannot change that call's outcome. Returns the unsubscribe.
+ */
+export function subscribeFinalReplies(listener: FinalReplyListener): () => void {
+    finalReplyListeners.add(listener)
+    return () => {
+        finalReplyListeners.delete(listener)
+    }
+}
+
+/** Clears every listener and the epoch; for tests only. */
+export function resetSpeechEventsForTests(): void {
+    finalReplyListeners.clear()
+    speechEpoch = 0
+}
+
+/** The only caller of a listener: it runs a copy of the set, so a listener added or removed during an emit changes the next emit only, and a throw reaches no one. */
+function emitSpeechEvent(event: FinalReplyEvent): void {
+    for (const listener of [...finalReplyListeners]) {
+        try {
+            listener(event)
+        }
+        catch (error) {
+            console.error('A speech event listener failed:', error)
+        }
+    }
+}
+
+/** Ends every reply made current before now. The epoch moves first, so a listener that asks `isCurrent` already sees the cancel. */
+function invalidateSpeech(reason: 'new-send' | 'cleared' | 'opened'): void {
+    speechEpoch++
+    emitSpeechEvent({ kind: 'cancel', reason })
+}
+
+/** What an accepted send knows of the reply it will make: set inside the no-await stretch, read when the run has ended. */
+interface ShownOwner {
+    conversationId: string
+    turnId: string
+    assistantId: string | null
+    mode: UtilityMode
+    epoch: number
+}
+
+/** The shown turn and owner of a run, as the end of the run reads them. */
+interface ShownRun {
+    turn: ShownTurn | null
+    owner: ShownOwner | null
+}
+
+/**
+ * Delivers the finished reply to the listeners, once, after the run's keep-alive has ended. Nothing in it throws or waits:
+ * the send's result is the same with no listener, a throwing one or one that never settles.
+ */
+function deliverFinal(result: SendResult, shown: ShownRun, surface: SendSurface | undefined): void {
+    try {
+        const owner = shown.owner
+        const turn = shown.turn
+        if (surface !== 'hybrid' || result.status !== 'sent' || turn === null || turn.state !== 'done' || turn.content.trim() === ''
+            || owner === null || owner.mode !== 'hybrid' || owner.assistantId === null) {
+            return
+        }
+        const final: FinalReplyOwner = { conversationId: owner.conversationId, turnId: owner.turnId, assistantId: owner.assistantId, mode: 'hybrid', epoch: owner.epoch }
+        const isCurrent = (): boolean => speechEpoch === final.epoch
+            && utilityConversation.conversationId === final.conversationId
+            && utilityConversation.turnMeta.some((meta) => meta.id === final.turnId)
+            && utilityConversation.assistantId === final.assistantId
+            && getUtilityMode() === 'hybrid'
+        if (!isCurrent()) {
+            return
+        }
+        emitSpeechEvent({ kind: 'final', owner: final, text: turn.content, isCurrent })
+    }
+    catch (error) {
+        console.error('A final reply could not be delivered:', error)
+    }
+}
+
+async function runSend(presetId: string, text: string, again: { userTurnId: string, assistantTurnId: string } | null, surface?: SendSurface): Promise<SendResult> {
     // A run of another owner (a scheduled run) on the open conversation refuses the send here, before it is prepared or asks anything.
     if (utilityConversation.runId !== null || utilityConversation.preparing || utilityRunLive(utilityConversation.conversationId)) {
         return refused('busy', '')
     }
     const keepAlive = createPageRunKeepAlive()
     // Read at the end: `turn` exists only once the run is past its refusals, so the end must not need it.
-    const shown: { turn: ShownTurn | null } = { turn: null }
+    const shown: ShownRun = { turn: null, owner: null }
     let activity: ActivityHandle | null = null
+    let result: SendResult
     try {
         // The first statement of the try, so nothing that can throw sits between the begin and the finally that ends it.
         activity = beginRunActivity(utilityConversation, newId())
-        return await runSendWith(presetId, text, again, countWaits(keepAlive, activity), activity, shown)
+        result = await runSendWith(presetId, text, again, countWaits(keepAlive, activity), activity, shown)
     }
     finally {
         activity?.end()
         keepAlive.finish(shown.turn?.state === 'stopped' ? 'stopped' : shown.turn?.state === 'failed' ? 'failed' : undefined)
     }
+    // After the run's end and its keep-alive: the reply is stored and the in-flight work released before any listener runs.
+    deliverFinal(result, shown, surface)
+    return result
 }
 
 async function runSendWith(
@@ -1550,7 +1660,7 @@ async function runSendWith(
     again: { userTurnId: string, assistantTurnId: string } | null,
     keepAlive: RunKeepAlive,
     activity: ActivityHandle,
-    shown: { turn: ShownTurn | null },
+    shown: ShownRun,
 ): Promise<SendResult> {
     utilityConversation.preparing = true
     let prepared: Prepared
@@ -1657,6 +1767,9 @@ async function runSendWith(
     utilityConversation.turnMeta.push(assistantMeta)
     const turn = utilityConversation.turns[utilityConversation.turns.length - 1]
     shown.turn = turn
+    // Still inside the no-await stretch: the epoch moves first, so the owner carries the epoch this send began in.
+    invalidateSpeech('new-send')
+    shown.owner = { conversationId, turnId: assistantMeta.id, assistantId: prepared.assistantId, mode, epoch: speechEpoch }
     const runSteps: Step[] = []
     // The run's reminder proposals; set only for a run whose conversation is saved.
     let reminderSink: ReminderSink | null = null
@@ -2182,7 +2295,7 @@ async function runSendWith(
  * in one writer assignment, and only after every refusing check has passed, so a refused resend leaves the stored pair.
  * An unsaved conversation is spliced in memory only.
  */
-export async function continueUtility(presetId: string): Promise<SendResult> {
+export async function continueUtility(presetId: string, options?: SendOptions): Promise<SendResult> {
     if (utilityConversation.runId !== null) {
         return refused('busy', '')
     }
@@ -2195,7 +2308,7 @@ export async function continueUtility(presetId: string): Promise<SendResult> {
         || lastMeta === undefined || askedMeta === undefined) {
         return refused('stale', '')
     }
-    return await runSend(presetId, asked.content, { userTurnId: askedMeta.id, assistantTurnId: lastMeta.id })
+    return await runSend(presetId, asked.content, { userTurnId: askedMeta.id, assistantTurnId: lastMeta.id }, options?.surface)
 }
 
 /** Stops the live run, keeping the text received so far. */
@@ -2551,6 +2664,7 @@ export async function openUtilityConversation(id: string, confirmDiscard: () => 
     utilityConversation.readOnly = readOnlyReason(target)
         ?? (assistantGone ? 'assistant' : null)
         ?? (workspaceId !== null && !hasWorkspace(workspaceId) ? 'workspace' : null)
+    invalidateSpeech('opened')
     return 'opened'
 }
 

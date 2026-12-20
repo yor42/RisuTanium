@@ -6763,6 +6763,7 @@ export const languageGerman = {
             "readReplies": "Antworten vorlesen",
             "levelOff": "Aus",
             "levelManual": "Auf Abruf",
+            "levelAfterReply": "Nach jeder Antwort",
             "levelKept": "Andere Einstellung (bleibt bis zur Änderung erhalten)",
             "quickChat": "Schnellchat",
             "quickChatHelp": "Der Schnellchat liest nie mehr vor, als dieser Assistent erlaubt.",

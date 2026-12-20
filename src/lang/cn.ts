@@ -6730,6 +6730,7 @@ export const languageChinese = {
             "readReplies": "朗读回复",
             "levelOff": "关闭",
             "levelManual": "按需",
+            "levelAfterReply": "每次回复后",
             "levelKept": "其他设置 (更改前保持不变)",
             "quickChat": "快速聊天",
             "quickChatHelp": "快速聊天朗读的内容不会超出此助手允许的范围。",

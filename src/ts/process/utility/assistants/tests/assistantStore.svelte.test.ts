@@ -134,6 +134,13 @@ describe('duplicateAssistant', () => {
         expect(JSON.stringify(DBState.db.utilityMemory)).toBe(before)
     })
 
+    test('T20 guard: a copy of an After reply assistant carries no voice setting, so it reads nothing aloud until set up', () => {
+        page({ utilityAssistants: [{ v: 1, id: 'a-1', presetId: 'p-1', name: 'Helper', mode: 'after-reply', voice: { mode: 'after-reply' } }] })
+        const copyId = idOf(duplicateAssistant('a-1'))
+        expect(Object.keys(listOf()[1]).sort()).toEqual(['id', 'name', 'presetId', 'v'])
+        expect(listOf()[1].id).toBe(copyId)
+    })
+
     test('a given name replaces the copied one', () => {
         page({ utilityAssistants: [{ v: 1, id: 'a-1', presetId: 'p-1', name: 'Helper' }] })
         duplicateAssistant('a-1', 'Second')

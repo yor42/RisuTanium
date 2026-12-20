@@ -63,6 +63,7 @@
         setUtilityMode,
         restoreUtilitySelection,
         stopUtility,
+        subscribeFinalReplies,
         utilityConversation,
         utilitySelection,
         type SendResult,
@@ -88,7 +89,7 @@
     import ReminderCard from './ReminderCard.svelte'
     import UtilityReadAloud from './UtilityReadAloud.svelte'
     import UtilityReadingBar from './UtilityReadingBar.svelte'
-    import { stopOwnReading, watchReadingContext } from './readAloudState.svelte'
+    import { attachAutoReading, stopOwnReading, watchReadingContext } from './readAloudState.svelte'
     import type { ReadingContext } from 'src/ts/process/utility/speech/voiceUiEntry'
     import ReminderEditor from './ReminderEditor.svelte'
     import ScheduleRunCard from './ScheduleRunCard.svelte'
@@ -181,6 +182,8 @@
     }
     $effect(() => { watchReadingContext(readingContext()) })
     $effect(() => stopOwnReading)
+    // After reply reading belongs to this screen: it listens to the finished Hybrid replies only while mounted and ends with it.
+    $effect(() => attachAutoReading(subscribeFinalReplies))
     let reminderFor = $state<string | null>(null)
     const reminderOpen = $derived(saved && reminderFor === conversationId)
     // A scheduled run needs the app's arm store; off the app the Schedule entry is absent. Same ownership rule as a reminder.
@@ -302,7 +305,7 @@
             return
         }
         notice = ''
-        showResult(await continueUtility(utilitySelection.presetId))
+        showResult(await continueUtility(utilitySelection.presetId, { surface: 'hybrid' }))
     }
 
     /** A refusal says why and sends nothing; an unsaved run says why it is not saved. */
@@ -381,7 +384,7 @@
             return
         }
         notice = ''
-        const result = await sendUtility(utilitySelection.presetId, asked.text)
+        const result = await sendUtility(utilitySelection.presetId, asked.text, { surface: 'hybrid' })
         if (result.status === 'refused' && utilityDraft.text === '') {
             utilityDraft.text = typed
         }
@@ -400,7 +403,7 @@
         const text = utilityDraft.text
         utilityDraft.text = ''
         notice = ''
-        const result = await sendUtility(utilitySelection.presetId, text)
+        const result = await sendUtility(utilitySelection.presetId, text, { surface: 'hybrid' })
         // A refused send keeps the typed text, unless something new was typed meanwhile.
         if (result.status === 'refused' && utilityDraft.text === '') {
             utilityDraft.text = text
