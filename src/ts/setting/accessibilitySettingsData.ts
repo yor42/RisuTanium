@@ -259,6 +259,22 @@ export const accessibilitySettingsItems: SettingItem[] = [
         keywords: ['iris', 'assistant', 'persona', 'personality', 'voice'],
     },
     {
+        id: 'acc.irisLimits',
+        type: 'custom',
+        componentId: 'IrisLimitsSetting',
+        condition: (ctx) => ctx.db.irisEnabled === true,
+        keywords: ['iris', 'limits', 'rounds', 'cards', 'suggestions'],
+    },
+    {
+        id: 'acc.irisHigherLimits',
+        type: 'check',
+        labelKey: 'settingsShellInputIrisHigherLimits',
+        bindKey: 'irisHigherLimits',
+        helpKey: 'irisHigherLimits',
+        condition: (ctx) => ctx.db.irisEnabled === true,
+        keywords: ['iris', 'limits', 'higher', 'rounds', 'cost'],
+    },
+    {
         id: 'acc.irisDeleteAll',
         type: 'button',
         labelKey: 'settingsShellInputIrisDeleteAll',

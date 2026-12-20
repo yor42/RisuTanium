@@ -10,7 +10,7 @@
 import { flushSync, mount, unmount } from 'svelte'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Database } from 'src/ts/storage/database.svelte'
-import type { ToolLoopState } from 'src/ts/process/request/toolLoop'
+import { roundLimitOf, type ToolLoopState } from 'src/ts/process/request/toolLoop'
 
 const forage = vi.hoisted(() => ({
     items: new Map<string, unknown>(),
@@ -336,6 +336,30 @@ describe('T-UI4 the tool-round limit', () => {
         expect(requests[1].arg.toolLoop).not.toBe(first.arg.toolLoop)
         expect(requests[1].arg.toolLoop?.rounds).toBe(0)
         expect(requests[1].signal).not.toBe(first.signal)
+    })
+
+    test('the banner names 25 with nothing saved', async () => {
+        const target = await openSheet()
+        const first = await ask(target, 'hello')
+        first.arg.toolLoop!.capped = true
+        first.resolve({ type: 'fail', result: 'limit' })
+        await settle()
+        expect(target.textContent).toContain(fillLang(language.errors.toolLoopLimit, { rounds: 25 }))
+    })
+
+    test('with higher limits on and 40 rounds the banner names 40, and Continue runs a fresh loop at 40', async () => {
+        Object.assign(DBState.db, { irisHigherLimits: true, irisToolRounds: 40 })
+        const target = await openSheet()
+        const first = await ask(target, 'hello')
+        expect(roundLimitOf(first.arg.toolLoop!)).toBe(40)
+        first.arg.toolLoop!.capped = true
+        first.resolve({ type: 'fail', result: 'limit' })
+        await settle()
+        expect(target.textContent).toContain(fillLang(language.errors.toolLoopLimit, { rounds: 40 }))
+        expect(target.textContent).not.toContain(fillLang(language.errors.toolLoopLimit, { rounds: 25 }))
+        buttonByText(target, language.iris.continue).click()
+        await vi.waitFor(() => expect(requests.length).toBe(2), { timeout: 8000 })
+        expect(roundLimitOf(requests[1].arg.toolLoop!)).toBe(40)
     })
 })
 

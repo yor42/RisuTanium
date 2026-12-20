@@ -804,6 +804,15 @@ function pageToolRounds(db: Database): JsonValue | undefined {
 }
 
 /**
+ * The page's Iris limits (rounds, card limit and the higher-limits switch) as the import keeps them: plain copies read through
+ * the reactive proxy, each only when the page holds a value, and verbatim (junk included). A `.bin` carries none, so the profile
+ * keeps the page's own.
+ */
+function pageIrisLimits(db: Database): { irisToolRounds: JsonValue | undefined, irisCardLimit: JsonValue | undefined, irisHigherLimits: JsonValue | undefined } {
+    return { irisToolRounds: toPlainJson(db.irisToolRounds), irisCardLimit: toPlainJson(db.irisCardLimit), irisHigherLimits: toPlainJson(db.irisHigherLimits) }
+}
+
+/**
  * The page's skill library and its limits as the import keeps them: plain copies read through the reactive proxy, each only
  * when the page holds a value, and verbatim. A container that is not an array, and a record this build cannot read, survive
  * (data a build cannot read is kept). A `.bin` carries neither, so the profile keeps the page's own.
@@ -936,6 +945,8 @@ export async function commitStore2Import(request: Store2ImportRequest): Promise<
     const utilityHistoryLimits = pageHistoryLimits(getDatabase())
     // And the tool rounds per reply: not in a `.bin`, so the profile keeps the page's own, by value and verbatim.
     const utilityToolRounds = pageToolRounds(getDatabase())
+    // And the Iris limits: not in a `.bin`, so the profile keeps the page's own, by value and verbatim.
+    const { irisToolRounds, irisCardLimit, irisHigherLimits } = pageIrisLimits(getDatabase())
     // And the skill library and its limits: neither is in a `.bin`, so the profile keeps the page's own, by value and verbatim.
     const { utilityLibrary, utilityLibraryLimits } = pageLibrary(getDatabase())
     // And the MCP servers: not in a `.bin` either, so the profile keeps the page's own, by value and verbatim.
@@ -996,7 +1007,7 @@ export async function commitStore2Import(request: Store2ImportRequest): Promise<
         }
         const streamRequest = stream === undefined
             ? null
-            : { stream, reader: request.reader, lists, taskPresets, utilityWorkspaces, utilityConversations, utilityHistoryLimits, utilityToolRounds, utilityLibrary, utilityLibraryLimits, utilityMcpServers, slashCommands, utilityAssistants, defaultUtilityAssistantId, utilityMemory, utilitySchedules, themePacks, activeThemePack, usageStatics, usagePriceOverrides, ltmEngine, ltmSettings, chatDrafts, yieldToMain: request.yieldToMain ?? yieldToEventLoop, baseContent }
+            : { stream, reader: request.reader, lists, taskPresets, utilityWorkspaces, utilityConversations, utilityHistoryLimits, utilityToolRounds, irisToolRounds, irisCardLimit, irisHigherLimits,utilityLibrary, utilityLibraryLimits, utilityMcpServers, slashCommands, utilityAssistants, defaultUtilityAssistantId, utilityMemory, utilitySchedules, themePacks, activeThemePack, usageStatics, usagePriceOverrides, ltmEngine, ltmSettings, chatDrafts, yieldToMain: request.yieldToMain ?? yieldToEventLoop, baseContent }
         // The library releases the tree it is handed once the tree is resolved; nothing here may keep another reference.
         let source: ImportSource | null = null
         // What the streamed prepare decided when it did not hand the file back to the whole path.
@@ -1036,7 +1047,7 @@ export async function commitStore2Import(request: Store2ImportRequest): Promise<
                 }
                 outcome = await importLegacyTree(
                     {
-                        source, reader: request.reader, committer, backend: request.target.backend, lists, taskPresets, utilityWorkspaces, utilityConversations, utilityHistoryLimits, utilityToolRounds, utilityLibrary, utilityLibraryLimits, utilityMcpServers, slashCommands, utilityAssistants, defaultUtilityAssistantId, utilityMemory, utilitySchedules, themePacks, activeThemePack, usageStatics, usagePriceOverrides, ltmEngine, ltmSettings, chatDrafts,
+                        source, reader: request.reader, committer, backend: request.target.backend, lists, taskPresets, utilityWorkspaces, utilityConversations, utilityHistoryLimits, utilityToolRounds, irisToolRounds, irisCardLimit, irisHigherLimits,utilityLibrary, utilityLibraryLimits, utilityMcpServers, slashCommands, utilityAssistants, defaultUtilityAssistantId, utilityMemory, utilitySchedules, themePacks, activeThemePack, usageStatics, usagePriceOverrides, ltmEngine, ltmSettings, chatDrafts,
                         baseContent,
                     },
                     hooks,

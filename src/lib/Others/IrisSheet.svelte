@@ -154,7 +154,7 @@
     {#if irisSession.capped}
         <div class="flex items-center gap-2 border-t border-darkborderc bg-bgcolor px-3 py-2" data-part="modal-row">
             <span class="flex-1 text-sm text-textcolor2" data-part="modal-text">
-                {fillLang(language.errors.toolLoopLimit, { rounds: TOOL_LOOP_MAX_ROUNDS })}
+                {fillLang(language.errors.toolLoopLimit, { rounds: irisSession.capRounds ?? TOOL_LOOP_MAX_ROUNDS })}
             </span>
             <button
                 class="risu-focus-ring min-h-11 rounded-lg border border-darkborderc px-4 text-sm text-textcolor hover:bg-darkbutton disabled:opacity-40"
