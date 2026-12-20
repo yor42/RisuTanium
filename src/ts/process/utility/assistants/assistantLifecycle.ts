@@ -8,6 +8,7 @@ import {
     assistantAcceptsWork, assistantLabel, clearAssistantDeleting, findAssistant, isAssistantDeleting, markAssistantDeleting, type AssistantView,
 } from './assistantModel'
 import { removeAssistantRecord } from './assistantStore'
+import { notifyAssistantDeleting, removeBindingAfterDelete } from '../speech/voiceStore'
 import {
     assistantDeleteStepsInOrder, registerAssistantDeleteStep, resetAssistantDeleteSteps, type AssistantDeleteStep,
 } from './assistantDeleteSteps'
@@ -109,6 +110,8 @@ export async function deleteAssistant(id: string, confirm: (info: AssistantDelet
     // One synchronous stretch: nothing may start or write under this id from here on.
     const held = assistantDeleteStepsInOrder()
     markAssistantDeleting(id)
+    // Announces the deletion so active speech of this assistant stops first; it isolates every listener and never throws.
+    notifyAssistantDeleting(id)
     let failedKey: string | null = null
     try {
         stopAssistantRun(id)
@@ -148,6 +151,8 @@ export async function deleteAssistant(id: string, confirm: (info: AssistantDelet
     }
     // Synchronous again: the live list is read at assign time, so an edit or a new assistant made while the steps ran stays.
     removeAssistantRecord(id)
+    // The voice binding goes only after the record did; not awaited and never rejecting, so the delete's result and timing stay.
+    void removeBindingAfterDelete(id)
     clearAssistantDeleting(id)
     refreshAssistantTier(id)
     return { ok: true }
