@@ -18,7 +18,7 @@ import type { RequestDataArgumentExtended, requestDataResponse, StreamResponseCh
 import { abortedResult, beginToolRound, gateResult, refusedToolContent, runAborted, toolBlockGate } from './toolLoop'
 import { applyAdditionalParameters, applyParameters, requestAdditionalParameters } from './shared'
 import { limitedField, sendArgKey, sendKeyLine, sendPinnedOr } from './secretKey'
-import { isSecretRef } from 'src/ts/secretRef'
+import { inPageKey, isSecretRef } from 'src/ts/secretRef'
 import { parseAnthropicUsage } from '../../usage/usageParse'
 import { createAnthropicStreamReader } from './anthropicStreamRead'
 import { midSystemPlacement } from './claudeMidSystem'
@@ -456,7 +456,7 @@ export async function requestClaude(arg:RequestDataArgumentExtended):Promise<req
         // triple, so the preview is signed with it as a stand-in and shows a placeholder region.
         const { accessKeyId, secretAccessKey, region } = (arg.previewBody && isSecretRef(apiKey))
             ? { accessKeyId: apiKey.trim(), secretAccessKey: apiKey.trim(), region: '%REGION%' }
-            : getCredentialParts(apiKey);
+            : getCredentialParts(inPageKey(apiKey)); // SigV4 is signed in the page, so a Node page's deferred token is no key
 
         const AMZ_HOST = "bedrock-runtime.%REGION%.amazonaws.com";
         const host = AMZ_HOST.replace("%REGION%", region);

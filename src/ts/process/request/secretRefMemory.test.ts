@@ -52,7 +52,7 @@ vi.mock('src/ts/globalApi.svelte', () => ({
 
 vi.mock('src/ts/secretRef', async () => {
     const actual = await vi.importActual<typeof import('src/ts/secretRef')>('src/ts/secretRef')
-    return {
+    const mocked = {
         ...actual,
         resolveSecret: vi.fn(async (value: string) => {
             const name = actual.secretRefName(value)
@@ -62,6 +62,7 @@ vi.mock('src/ts/secretRef', async () => {
             return h.resolved
         }),
     }
+    return { ...mocked, resolveSecretForProxy: mocked.resolveSecret }
 })
 
 vi.mock('src/ts/process/transformers', () => ({ runEmbedding: vi.fn(async () => []), runSummarizer: vi.fn(async () => '') }))

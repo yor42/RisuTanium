@@ -1,7 +1,7 @@
 import { globalFetch } from "src/ts/globalApi.svelte";
 import { getDatabase } from "src/ts/storage/database.svelte";
 import { contextHash, type VectorArray } from "./hypamemory";
-import { resolveSecret } from "src/ts/secretRef";
+import { resolveSecretForProxy } from "src/ts/secretRef";
 import { currentServiceKey } from "../request/secretKey";
 
 export interface ContextualEmbeddingProvider {
@@ -38,7 +38,7 @@ class VoyageContext3Provider implements ContextualEmbeddingProvider {
     if (!apiKey) {
       throw new Error('Voyage Context 3 requires a Voyage API Key');
     }
-    return await resolveSecret(apiKey);
+    return await resolveSecretForProxy(apiKey);
   }
 
   async embedDocumentGroups(groups: string[][]): Promise<VectorArray[][]> {

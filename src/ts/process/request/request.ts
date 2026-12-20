@@ -34,7 +34,7 @@ import { connectionKey } from 'src/ts/connections/keyAccess';
 import { pinnedEntry, type ConnectionPin, type PinRefusalReason } from '../utility/presetConnection';
 import type { ThinkingOverrides } from '../utility/taskPreset';
 import { afterLimit, clearLease, newKeyRotation, pickLine, splitKeys, type KeyRotation } from './keyRing';
-import { SecretRefError } from '../../secretRef';
+import { inPageKey, SecretRefError } from '../../secretRef';
 import { VaultKeyUnavailableError } from 'src/ts/connections/keyVaultStore.svelte';
 import { beginUsageCapture, settleUsage, settleUsageFailure, usageModelKey, type UsageSinkEntry } from '../../usage/usageCapture';
 import type { TokenUsage, UsageMeterState, UsagePurpose } from '../../usage/usageTypes';
@@ -1784,7 +1784,8 @@ async function requestHorde(arg:RequestDataArgumentExtended):Promise<requestData
 
     let apiKey = '0000000000'
     if((await readKeyField(db, 'hordeConfig.apiKey')).length > 2){
-        apiKey = await sendKeyLine(arg, 'hordeConfig.apiKey')
+        // The Horde call is a bare fetch, so a Node page cannot have the server substitute a reference here.
+        apiKey = inPageKey(await sendKeyLine(arg, 'hordeConfig.apiKey'))
     }
 
     let headers: Record<string, string> = {

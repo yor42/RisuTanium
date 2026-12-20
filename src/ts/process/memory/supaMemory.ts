@@ -9,7 +9,7 @@ import { runSummarizer } from "../transformers";
 import { parseChatML } from "src/ts/parser/chatML";
 import { getUserName } from "src/ts/util";
 import type { RunSubject } from "../chatOrigin";
-import { resolveSecret } from "src/ts/secretRef";
+import { resolveSecretForProxy } from "src/ts/secretRef";
 import { currentServiceKey } from "../request/secretKey";
 import { isKeyReadStop } from "src/ts/connections/serviceKeys";
 
@@ -244,7 +244,7 @@ export async function supaMemory(
 
                 let supaKey: string
                 try {
-                    supaKey = await resolveSecret(await currentServiceKey('supaMemoryKey', db))
+                    supaKey = await resolveSecretForProxy(await currentServiceKey('supaMemoryKey', db))
                 } catch (error) {
                     if(isKeyReadStop(error)){
                         return {

@@ -35,7 +35,7 @@ vi.mock('src/ts/android/keyVault', () => ({ wrapKey: fake.wrapKey, unwrapKey: fa
 vi.mock('src/ts/platform', () => ({ isMobile: false, isTauri: false, isNodeServer: false }))
 vi.mock('src/ts/storage/database.svelte', () => ({ getDatabase: () => h.db }))
 vi.mock('src/ts/globalApi.svelte', () => ({ globalFetch: (...a: unknown[]) => h.fetch(...a) }))
-vi.mock('src/ts/secretRef', () => ({ resolveSecret: async (s: string) => s }))
+vi.mock('src/ts/secretRef', () => ({ resolveSecret: async (s: string) => s, resolveSecretForProxy: async (s: string) => s }))
 vi.mock('src/ts/util', () => ({ appendLastPath: (a: string, b: string) => `${a}/${b}` }))
 vi.mock('src/ts/storage/saveYield', () => ({ yieldByMessage: async () => {} }))
 vi.mock('../../transformers', () => ({ runEmbedding: async () => { throw new Error('no local model in tests') } }))

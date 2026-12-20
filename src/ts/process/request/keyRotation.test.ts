@@ -137,19 +137,21 @@ vi.mock('../../storage/database.svelte', async () => {
 // A reference resolves to the value the test names for it; the reference syntax and the error type stay real.
 vi.mock('../../secretRef', async (importOriginal) => {
     const actual = await importOriginal<typeof import('../../secretRef')>()
+    const resolveValue = async (value: string) => {
+        const name = actual.secretRefName(value)
+        if (name === null) {
+            return value
+        }
+        const resolved = h.refs[name]
+        if (resolved === undefined) {
+            throw new actual.SecretRefError(name, 'unavailable')
+        }
+        return resolved
+    }
     return {
         ...actual,
-        resolveSecret: vi.fn(async (value: string) => {
-            const name = actual.secretRefName(value)
-            if (name === null) {
-                return value
-            }
-            const resolved = h.refs[name]
-            if (resolved === undefined) {
-                throw new actual.SecretRefError(name, 'unavailable')
-            }
-            return resolved
-        }),
+        resolveSecret: vi.fn(resolveValue),
+        resolveSecretForProxy: vi.fn(resolveValue),
     }
 })
 

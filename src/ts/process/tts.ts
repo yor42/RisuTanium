@@ -18,7 +18,7 @@ import {
     type AfterTTSResult,
 } from "./ttsHooks";
 import { createFishSpeechDefaults, createNovelAIVoiceDefaults, createVoicevoxDefaults } from "./ttsDefaults";
-import { SecretRefError, isSecretRef, resolveSecret, secretRefName } from "../secretRef";
+import { SecretRefError, isSecretRef, resolveSecret, resolveSecretForProxy, secretRefName } from "../secretRef";
 import { AndroidHttpBlockedError, directFetch } from "../network/androidHttp";
 import { currentKey, currentServiceKey } from "./request/secretKey";
 
@@ -323,7 +323,7 @@ export async function sayTTS(character:character,text:string, options?: { skipTe
                     if(!isDefaultOpenAIHost(baseURL)){
                         throw new SecretRefError(secretRefName(apiKey), 'foreign')
                     }
-                    apiKey = await resolveSecret(apiKey)
+                    apiKey = await resolveSecretForProxy(apiKey)
                 }
                 // The same binding for a plaintext app-wide key: a card that names another host gets no key it did not carry itself.
                 else if(!cfg?.apiKey && apiKey && !isDefaultOpenAIHost(baseURL)){
@@ -388,7 +388,7 @@ export async function sayTTS(character:character,text:string, options?: { skipTe
                 const response = await globalFetch(url, {
                     method: 'GET',
                     headers: {
-                        "Authorization": "Bearer " + await resolveSecret(await currentServiceKey('NAIApiKey', db)),
+                        "Authorization": "Bearer " + await resolveSecretForProxy(await currentServiceKey('NAIApiKey', db)),
                     },
                     rawResponse: true,
                     abortSignal: signal,
@@ -599,7 +599,7 @@ export async function sayTTS(character:character,text:string, options?: { skipTe
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
-                        'Authorization': `Bearer ${await resolveSecret(await currentServiceKey('fishSpeechKey', db))}`
+                        'Authorization': `Bearer ${await resolveSecretForProxy(await currentServiceKey('fishSpeechKey', db))}`
                     },
                     body: body,
                     rawResponse: true,

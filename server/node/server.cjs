@@ -21,6 +21,7 @@ const { ASSET_READ_AUDIENCE, assetKeyFromHex, contentTypeForKey, sniffContentTyp
 const { store2KeyFromHex } = require('./store2Keys.cjs');
 const { createExportJobs } = require('./exportJob.cjs');
 const { classifyAddress, isKindAllowed, redirectPolicy, literalHostKind, createCheckedLookup, blockedError, ProxyPolicyError, InvalidHeaderError, sanitizeOutboundHeaders } = require('./proxyPolicy.cjs');
+const { SECRET_REF_ERROR_HEADER, SecretRefUnavailableError, secretRefErrorBody, substituteReferences } = require('./envSecretRef.cjs');
 
 // A positive integer from the environment, else `fallback`. The environment
 // overrides exist so tests can use small limits and short timers.
@@ -823,7 +824,7 @@ async function isAuthorizedJwtHeader(authHeader) {
     return (await verifyJwt(normalized)).ok;
 }
 
-// Only RISU_*_KEY / RISU_*_TOKEN or operator-listed names are readable.
+// Only RISU_*_KEY / RISU_*_TOKEN or operator-listed names are substituted into a proxied request.
 const ENV_NAME_SYNTAX = /^[A-Z_][A-Z0-9_]*$/;
 const RISU_ENV_NAME = /^RISU_[A-Z0-9_]*_(KEY|TOKEN)$/;
 function isResolvableEnvName(name) {
@@ -1015,7 +1016,8 @@ function requestOnce(url, arg) {
 }
 
 // `arg`: method, headers (already sanitized), body (a Buffer or undefined), signal,
-// policy, maxRedirects (0 passes a 3xx through) and idleTimeoutMs (optional).
+// policy, maxRedirects (0 passes a 3xx through), idleTimeoutMs (optional) and
+// substitutedHeaders (names of headers that carry a substituted value, optional).
 // Redirects follow undici's rules: a 301/302 on POST and a 303 become a GET with
 // no body, and a hop to another origin drops the credentials.
 async function requestChecked(startUrl, arg) {
@@ -1071,6 +1073,10 @@ async function requestChecked(startUrl, arg) {
             for (const name of CROSS_ORIGIN_CREDENTIAL_HEADERS) {
                 delete headers[name];
             }
+            // A substituted value was meant for the first origin only, whatever the header is called.
+            for (const name of arg.substitutedHeaders ?? []) {
+                delete headers[name];
+            }
         }
         url = next;
     }
@@ -1118,7 +1124,7 @@ function proxyResponseHeaders(upstreamHeaders) {
     for (const [name, value] of Object.entries(upstreamHeaders)) {
         const key = name.toLowerCase();
         if (key === 'content-security-policy' || key === 'content-security-policy-report-only' || key === 'clear-site-data'
-            || key === 'cache-control' || HOP_BY_HOP_RESPONSE_HEADERS.has(key)) {
+            || key === 'cache-control' || key === SECRET_REF_ERROR_HEADER || HOP_BY_HOP_RESPONSE_HEADERS.has(key)) {
             continue;
         }
         out[key] = Array.isArray(value) ? (key === 'set-cookie' ? value[value.length - 1] : value.join(', ')) : value;
@@ -1139,7 +1145,8 @@ async function forwardProxyRequest(res, next, arg) {
             body: arg.body,
             signal: abort.signal,
             policy: PROXY_ROUTE_POLICY,
-            maxRedirects: MAX_PROXY_REDIRECTS
+            maxRedirects: MAX_PROXY_REDIRECTS,
+            substitutedHeaders: arg.substitutedHeaders
         });
         const headObj = proxyResponseHeaders(upstream.headers);
         res.header(headObj);
@@ -1270,7 +1277,7 @@ async function runProxyStreamJob(job, arg) {
 
         const filteredHeaders = {};
         for (const [key, value] of Object.entries(normalizeProxyResponseHeaders(upstreamResponse.headers))) {
-            if (key === 'content-security-policy' || key === 'content-security-policy-report-only' || key === 'clear-site-data') {
+            if (key === 'content-security-policy' || key === 'content-security-policy-report-only' || key === 'clear-site-data' || key === SECRET_REF_ERROR_HEADER) {
                 continue;
             }
             filteredHeaders[key] = value;
@@ -1472,6 +1479,41 @@ function readProxyRequest(req, res, hasBody) {
     return { urlParam, header };
 }
 
+// The 400 for a reference that cannot be resolved. It names the reference and
+// carries no value; nothing has been sent upstream when it is answered.
+function sendSecretRefRefusal(res, error) {
+    res.set(SECRET_REF_ERROR_HEADER, 'unavailable');
+    res.status(400).send(secretRefErrorBody(error));
+}
+
+// Substitutes ${NAME} references in the headers and the query of a request whose
+// target URL parses, updating request.urlParam and request.header. A URL that
+// does not parse is left to the gate's own refusal, and no environment is read
+// for it. Returns the names of the headers that now carry a value, or null after
+// the 400 answer for an unresolvable reference.
+function applySecretRefs(res, request) {
+    let href;
+    try {
+        href = new URL(request.urlParam).href;
+    } catch {
+        return [];
+    }
+    try {
+        const substituted = substituteReferences({ url: href, headers: request.header }, { isResolvableName: isResolvableEnvName });
+        if (substituted.url !== href) {
+            request.urlParam = substituted.url;
+        }
+        request.header = substituted.headers;
+        return substituted.substitutedHeaderNames;
+    } catch (error) {
+        if (!(error instanceof SecretRefUnavailableError)) {
+            throw error;
+        }
+        sendSecretRefRefusal(res, error);
+        return null;
+    }
+}
+
 const reverseProxyFunc = async (req, res, next) => {
     if(!await checkAuth(req, res)){
         return;
@@ -1481,9 +1523,14 @@ const reverseProxyFunc = async (req, res, next) => {
     if (proxyRequest === null) {
         return;
     }
+    const substitutedHeaders = applySecretRefs(res, proxyRequest);
+    if (substitutedHeaders === null) {
+        return;
+    }
     await forwardProxyRequest(res, next, {
         urlParam: proxyRequest.urlParam,
         header: proxyRequest.header,
+        substitutedHeaders,
         method: req.method,
         body: Buffer.from(JSON.stringify(req.body ?? {})),
         timeoutMs: getRequestTimeoutMs(req.headers['risu-timeout-ms'])
@@ -1499,9 +1546,14 @@ const reverseProxyFunc_get = async (req, res, next) => {
     if (proxyRequest === null) {
         return;
     }
+    const substitutedHeaders = applySecretRefs(res, proxyRequest);
+    if (substitutedHeaders === null) {
+        return;
+    }
     await forwardProxyRequest(res, next, {
         urlParam: proxyRequest.urlParam,
         header: proxyRequest.header,
+        substitutedHeaders,
         method: 'GET',
         body: undefined,
         timeoutMs: getRequestTimeoutMs(req.headers['risu-timeout-ms'])
@@ -1615,6 +1667,12 @@ app.post('/proxy-stream-jobs', authenticatedRouteLimiter, authBeforeBody(checkAu
         res.status(400).send({ error: 'Invalid risu-header' });
         return;
     }
+    const jobRequest = { urlParam: url, header: headers };
+    if (applySecretRefs(res, jobRequest) === null) {
+        return;
+    }
+    url = jobRequest.urlParam;
+    headers = jobRequest.header;
     const heartbeatSec = normalizeHeartbeatSec(Number(req.body?.heartbeatSec));
     const job = createProxyStreamJob({
         heartbeatSec,
@@ -1636,23 +1694,16 @@ app.post('/proxy-stream-jobs', authenticatedRouteLimiter, authBeforeBody(checkAu
     });
 }));
 
-// A name that is not allowed and one that is not set answer identically, so names cannot be probed.
+// Retired: a page no longer reads a value. ${NAME} references are substituted
+// inside /proxy, /proxy2 and the stream jobs. The route stays behind auth and
+// answers every call alike, so it reads no environment and a name's presence
+// cannot be probed; an old page bundle reads the 404 as "unavailable".
 app.post('/api/env-secret', authenticatedRouteLimiter, authBeforeBody(checkAuth), authenticatedBodyParsers, asyncRoute(async (req, res) => {
     if (!await checkAuth(req, res)) {
         return;
     }
     res.set('Cache-Control', 'no-store');
-    const name = typeof req.body?.name === 'string' ? req.body.name : '';
-    if (!isResolvableEnvName(name)) {
-        res.status(404).send({ error: 'unavailable' });
-        return;
-    }
-    const value = Object.hasOwn(process.env, name) ? String(process.env[name]).trim() : '';
-    if (value === '' || /[\r\n]/.test(value)) {
-        res.status(404).send({ error: 'unavailable' });
-        return;
-    }
-    res.send({ value });
+    res.status(404).send({ error: 'unavailable' });
 }));
 
 app.delete('/proxy-stream-jobs/:jobId', authenticatedRouteLimiter, asyncRoute(async (req, res) => {

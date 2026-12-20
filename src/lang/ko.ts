@@ -919,7 +919,7 @@ export const languageKorean = {
         "requestLogRemovedDesc": "요청 로그는 앱이 재시작되거나 새로고침되면 삭제됩니다.",
         "secretRefUnavailable": (name: string) => `환경 변수 ${name}을(를) 사용할 수 없습니다. 설정되지 않았거나, 서버에서 허용하지 않거나, 서버가 요청을 거부했습니다.`,
         "allKeysLimited": (count: number) => `API 키 ${count}개가 모두 요청 한도 또는 사용량 한도에 도달했습니다.`,
-        "secretRefUnsupported": (name: string) => `환경 변수 ${name}은(는) 여기서 사용할 수 없습니다: 이 플랫폼은 서버의 환경에 접근할 수 없습니다.`,
+        "secretRefUnsupported": (name: string) => `환경 변수 ${name}은(는) 이 플랫폼에서 이 기능에 사용할 수 없습니다.`,
         "secretRefNotForeign": (name: string) => `환경 변수 ${name}은(는) 해당 제공자에게만 전송되므로 이 요청에는 사용되지 않았습니다.`,
         "secretRefInRequest": (name: string) => `요청에 환경 변수 참조 ${name}이(가) 아직 남아 있습니다. 전송되지 않았습니다.`,
         "ttsAppKeyForeignHost": "이 캐릭터는 음성 읽기(TTS) 요청을 다른 서버로 보내므로 앱 전체 OpenAI 키는 전송되지 않았습니다. 해당 서버를 사용하려면 캐릭터의 음성 읽기(TTS) 설정에 API 키를 입력하세요.",

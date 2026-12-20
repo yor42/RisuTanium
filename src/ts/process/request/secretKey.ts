@@ -1,4 +1,4 @@
-import { resolveSecret } from 'src/ts/secretRef'
+import { resolveSecretForProxy } from 'src/ts/secretRef'
 import { slotConnection, type ConnectionHolder, type ConnectionSlot } from 'src/ts/connections/connections'
 import { connectionHasKey, connectionKey, connectionKeyForUi } from 'src/ts/connections/keyAccess'
 import { serviceKey, serviceKeyForUi, type ServiceSlot } from 'src/ts/connections/serviceKeys'
@@ -9,13 +9,15 @@ import { isKeyLimitStatus, pickLine, type KeyRotation } from './keyRing'
  * The credential to put in a request. A request preview keeps the value as typed, so a
  * `${NAME}` reference is shown as the reference and never resolved; a real request resolves
  * it, throwing `SecretRefError` when the variable cannot be read. A value that is not a
- * reference comes back unchanged either way.
+ * reference comes back unchanged either way. A request key goes out through `globalFetch` or
+ * `fetchNative`, so on a Node server page a reference comes back as a deferred token that those
+ * transports restore for the server to substitute; a use that stays in the page calls `inPageKey` on it.
  */
 export async function resolveRequestKey(arg: { previewBody?: boolean }, value: string): Promise<string> {
     if (arg.previewBody) {
         return value
     }
-    return await resolveSecret(value)
+    return await resolveSecretForProxy(value)
 }
 
 /** The database fields that hold API keys, one key per line. Custom and compatible models are keyed by model id. */
@@ -61,7 +63,7 @@ export async function leaseRequestKey(arg: KeyLeaseArg, field: KeyFieldId): Prom
     if (arg.previewBody) {
         return pickLine(undefined, field, value)
     }
-    return await resolveSecret(pickLine(arg.keyRotation, field, value))
+    return await resolveSecretForProxy(pickLine(arg.keyRotation, field, value))
 }
 
 /**

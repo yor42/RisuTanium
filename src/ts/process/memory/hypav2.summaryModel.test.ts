@@ -37,6 +37,7 @@ vi.mock('src/ts/process/request/request', () => ({ requestChatData: mocks.reques
 vi.mock('src/ts/globalApi.svelte', () => ({ globalFetch: mocks.globalFetch }))
 vi.mock('src/ts/secretRef', () => ({
     resolveSecret: mocks.resolveSecret,
+    resolveSecretForProxy: mocks.resolveSecret,
     SecretRefError: mocks.SecretRefError,
 }))
 vi.mock('src/ts/process/memory/hypamemory', () => ({

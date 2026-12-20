@@ -14,7 +14,7 @@ import { OpenAIModels } from './providers/openai'
 import { AnthropicModels } from './providers/anthropic'
 import { GoogleModels } from './providers/google'
 import { fetchNative } from "../globalApi.svelte"
-import { resolveSecret } from "../secretRef"
+import { resolveSecretForProxy } from "../secretRef"
 import { currentKey } from "../process/request/secretKey"
 import { DBState } from "../stores.svelte"
 import { customProviderStore, pluginV2 } from "../plugins/plugins.svelte"
@@ -760,7 +760,7 @@ async function refreshFamilyList(family: AddedFamily, isRegistryOn: () => boolea
         if(!keyValue){
             return 'skipped'
         }
-        const items = await fetchFamilyList(family, await resolveSecret(keyValue), isRegistryOn)
+        const items = await fetchFamilyList(family, await resolveSecretForProxy(keyValue), isRegistryOn)
         if(items === null){
             return 'skipped'
         }

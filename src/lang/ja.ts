@@ -923,7 +923,7 @@ export const languageJapanese = {
         allKeysLimited: (count: number) =>
             `${count} 個のキーすべてがレート制限またはクォータ制限に達しました。`,
         secretRefUnsupported: (name: string) =>
-            `環境変数 ${name} はここでは使用できません：このプラットフォームからはサーバーの環境にアクセスできません。`,
+            `環境変数 ${name} は、このプラットフォームではこの機能に使用できません。`,
         secretRefNotForeign: (name: string) =>
             `環境変数 ${name} は対応するプロバイダにのみ送信されるため、このリクエストでは使用されませんでした。`,
         secretRefInRequest: (name: string) =>
