@@ -332,7 +332,9 @@ async function prepareInner(item: PrepareItem, ctx: PrepareContext): Promise<Pre
         return refuse('format')
     }
     if (response.type !== 'success' || typeof response.result !== 'string') {
-        // A refused request that ends the attempt without a retry is a key the vault cannot read yet; every other failure is final.
+        // A refused request that ends the attempt without a retry and carries no pin refusal is read as a key the vault cannot read
+        // yet, and kept as transient. The other no-retry failures (an unresolved secret reference, a missing custom model) change
+        // the arm hash or the target first, so the sweep removes their entries before any preview; every other failure is final.
         return refuse(response.type === 'fail' && response.noRetry === true && response.pinRefusal === undefined ? 'key-unavailable' : 'format')
     }
     const captured = parsePreview(response.result)
@@ -469,7 +471,7 @@ async function prepareInner(item: PrepareItem, ctx: PrepareContext): Promise<Pre
         preset: recordPreset === null ? null : { id: recordPreset.id, name: recordPreset.name },
         prepAt: now,
         slots: slots.map((slot) => ({ key: slot.key, at: slot.at })),
-        request: { format: rule.kind, readRule: rule as unknown as JsonObject, method: 'POST', url: placed.url, headers: placed.headers, body: bodyText },
+        request: { format: rule.kind, readRule: rule, method: 'POST', url: placed.url, headers: placed.headers, body: bodyText },
         credential: { envelope, placement: { kind: candidate.kind, name: candidate.name } },
         maxTokens,
         promptTokensEstimate,

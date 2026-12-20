@@ -124,14 +124,22 @@ function recordRevoked(spec: RevokeSpec): void {
 let chain: Promise<unknown> = Promise.resolve()
 
 /** Every patch to the host passes here, in order. A failure to even send is the answer `other`, never a throw. */
-function nativeWrite(patch: SchedSyncPatch): Promise<SchedSyncResult> {
-    const next = chain.then(() => syncScheduledRuns(patch)).catch((): SchedSyncResult => ({ ok: false, code: 'other' }))
+function nativeWrite(patch: SchedSyncPatch, stillAllowed?: () => boolean): Promise<SchedSyncResult> {
+    const next = chain
+        .then((): Promise<SchedSyncResult> | SchedSyncResult => (stillAllowed !== undefined && !stillAllowed() ? { ok: false, code: 'gated' } : syncScheduledRuns(patch)))
+        .catch((): SchedSyncResult => ({ ok: false, code: 'other' }))
     chain = next
     return next
 }
 
-/** Sends a content patch. It cannot carry a null: its entries are entries. */
-export function sendContent(patch: ContentPatch): Promise<SchedSyncResult> {
+/** The answer code of a content patch whose `stillAllowed` check failed at the moment it reached the front of the chain: nothing was sent. */
+export const GATED_CODE = 'gated'
+
+/**
+ * Sends a content patch. It cannot carry a null: its entries are entries. `stillAllowed` is evaluated when the patch reaches the
+ * front of the chain, immediately before the host call; when it answers false nothing is sent and the answer is `gated`.
+ */
+export function sendContent(patch: ContentPatch, stillAllowed?: () => boolean): Promise<SchedSyncResult> {
     const wire: SchedSyncPatch = {}
     if (patch.entries !== undefined) {
         wire.entries = patch.entries
@@ -142,7 +150,7 @@ export function sendContent(patch: ContentPatch): Promise<SchedSyncResult> {
     if (patch.caps !== undefined) {
         wire.caps = { ...patch.caps }
     }
-    return nativeWrite(wire)
+    return nativeWrite(wire, stillAllowed)
 }
 
 function revocationPatch(spec: RevokeSpec): SchedSyncPatch | null {

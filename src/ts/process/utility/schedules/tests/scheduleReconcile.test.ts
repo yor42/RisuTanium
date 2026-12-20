@@ -55,15 +55,17 @@ vi.mock('../../../../storage/store2/saveLoop', async (importOriginal) => ({
 vi.mock('../../../../studio/edit/saveAck.svelte', () => ({ ACK_BOUND_MS: 30_000, ACK_CEILING_MS: 120_000 }))
 
 import { DBState } from '../../../../stores.svelte'
+import { beginRestoreRun, resetRestoreInProgressForTests } from '../../../../drive/restoreInProgress'
 import { setPageStorageMode } from '../../../../storage/pageStorageMode'
+import { deleteConversation } from '../../conversations/conversationStore'
 import { deleteRun, setScheduleSwitch } from '../runCommands'
 import { makeArm, scheduleArmHash } from '../scheduleArmHash'
 import type { ScheduleClaimPort, ScheduleSnapshotRead } from '../scheduleClaimPort'
 import { createReconciler, type ReconcileDeps, type Reconciler } from '../scheduleReconcile'
-import { UNKNOWN, beginCommand, recordContentSent, registerReconcile, resetScheduleRevokeForTests, revoke, sentToken } from '../scheduleRevoke'
+import { UNKNOWN, beginCommand, capsAreSent, recordContentSent, registerReconcile, resetScheduleRevokeForTests, revoke, sentToken } from '../scheduleRevoke'
 import { onScheduleRunEvent, resetScheduleRunEventsForTests, type ScheduleRunEvent } from '../scheduleRunEvents'
 import { scheduleRunModel } from '../scheduleRunTarget'
-import { patchScheduleState, resetScheduleStateForTests, writeScheduleArm } from '../scheduleState'
+import { clearScheduleArmsForRestore, patchScheduleState, resetScheduleStateForTests, writeScheduleArm } from '../scheduleState'
 import { createSchedule, deleteSchedule } from '../scheduleStore'
 import type { PrepareDueEntry, PrepareResult } from '../scheduledRequestRest'
 import { NOW, buildWorld, fileOf, presetOf, putFile, runRaw, viewOf, type RunRawOptions, type World } from './runCommandsFixture'
@@ -207,6 +209,18 @@ describe('A2-T22 the sweep comes first', () => {
         expect(seen[0]).toEqual([{ entries: { Z: null }, switch: { on: false } }])
         release()
         await running
+    })
+
+    test('a run whose conversation is gone is swept before any preview', async () => {
+        await storeRun('A')
+        recordContentSent({}, new Map([['A', 'old']]))
+        expect(deleteConversation('c1')).toBe(true)
+        make()
+
+        await reconciler.reconcileContent('visible')
+
+        expect(sent[0]).toEqual({ entries: { A: null }, switch: { on: false } })
+        expect(prepareCalls).toEqual([])
     })
 
     test('a paused run and a run whose arm no longer matches are swept too', async () => {
@@ -512,6 +526,151 @@ describe('A2-T30 the owed events', () => {
         expect(events).toContainEqual({ kind: 'sync-owed-at-hide', cause: 'changed' })
         expect(prepareCalls).toEqual(['A'])
         expect(sent).toEqual([])
+    })
+})
+
+/** A preparer that reads its limits from the port the round hands it, as the real preparer does. */
+const capsReadingPrepare: PrepareDueEntry = async (item, ctx) => {
+    const read = await ctx.port.snapshot([])
+    if (read.ok === false) {
+        return { ok: false, reason: 'ledger-unreadable' }
+    }
+    const { replyTokens, runsPerDay, maxSchedules } = read.caps
+    const entry: JsonObject = { v: 1, kind: 'run', id: item.id, rev: `tok-${item.id}`, maxTokens: replyTokens, convAllowance: runsPerDay, bound: maxSchedules }
+    return { ok: true, entry, token: `tok-${item.id}` }
+}
+
+describe('the entries are prepared under the limits the same patch leaves on the host', () => {
+    test('host limits 1000 / 10 / 20 and state limits 500 / 3 / 7: the first patch carries entries built under 500 / 3 / 7', async () => {
+        putFile(world, { v: 1, runs: { on: true }, caps: { replyTokens: 500, runsPerDay: 3, maxSchedules: 7 } })
+        await storeRun('A')
+        make({ prepare: capsReadingPrepare })
+
+        await reconciler.reconcileContent('boot')
+
+        expect(sent).toHaveLength(1)
+        expect(sent[0].caps).toMatchObject({ replyTokens: 500, runsPerDay: 3, maxSchedules: 7 })
+        expect(sent[0].entries?.A).toMatchObject({ maxTokens: 500, convAllowance: 3, bound: 7 })
+    })
+
+    test('host limits below the state limits stay: the entry is built under the stricter of the two', async () => {
+        putFile(world, { v: 1, runs: { on: true }, caps: { replyTokens: 5000, runsPerDay: 50, maxSchedules: 90 } })
+        await storeRun('A')
+        make({ prepare: capsReadingPrepare })
+
+        await reconciler.reconcileContent('boot')
+
+        expect(sent[0].entries?.A).toMatchObject({ maxTokens: 1000, convAllowance: 10, bound: 20 })
+    })
+
+    test('a too-large refusal of the entry patch does not keep the limits off the host', async () => {
+        putFile(world, { v: 1, runs: { on: true }, caps: { replyTokens: 500 } })
+        await storeRun('A')
+        syncAnswers.push({ ok: false, code: 'too-large' })
+        make({ prepare: capsReadingPrepare })
+
+        const result = await reconciler.reconcileContent('boot')
+
+        expect(result).toEqual({ kind: 'refused', code: 'too-large' })
+        expect(sent).toHaveLength(2)
+        expect(entryIds(sent[0])).toEqual(['A'])
+        expect(sent[1]).toEqual({ caps: expect.objectContaining({ replyTokens: 500 }) })
+        expect(capsAreSent({ ...CAPS, replyTokens: 500 })).toBe(true)
+        expect(reconciler.owed()).toBe(true)
+    })
+
+    test('a refusal other than too-large sends no limits on their own', async () => {
+        putFile(world, { v: 1, runs: { on: true }, caps: { replyTokens: 500 } })
+        await storeRun('A')
+        syncAnswers.push({ ok: false, code: 'io' })
+        make({ prepare: capsReadingPrepare })
+
+        await reconciler.reconcileContent('boot')
+
+        expect(sent).toHaveLength(1)
+    })
+})
+
+describe('a restore that seals while a round previews', () => {
+    afterEach(() => {
+        resetRestoreInProgressForTests()
+    })
+
+    test('the production gate: a seal during the previews leaves the pre-restore entries unsent, and the round is gated and owed', async () => {
+        putFile(world, { v: 1, runs: { on: true } })
+        await storeRun('A')
+        await storeRun('B')
+        make({
+            gate: undefined,
+            prepare: async (item) => {
+                if (item.id === 'B') {
+                    await clearScheduleArmsForRestore()
+                }
+                return { ok: true, entry: { v: 1, id: item.id }, token: `tok-${item.id}` }
+            },
+        })
+
+        const result = await reconciler.reconcileContent('boot')
+
+        expect(result).toEqual({ kind: 'gated' })
+        expect(sent.filter((patch) => patch.entries !== undefined && Object.keys(patch.entries).length > 0)).toEqual([])
+        expect(sent.some((patch) => patch.switch !== undefined)).toBe(false)
+        expect(reconciler.owed()).toBe(true)
+        expect(startRunner).not.toHaveBeenCalled()
+    })
+
+    test('the production gate: a restore under way during the previews leaves the entries unsent', async () => {
+        putFile(world, { v: 1, runs: { on: true } })
+        await storeRun('A')
+        await storeRun('B')
+        make({
+            gate: undefined,
+            prepare: async (item) => {
+                if (item.id === 'B') {
+                    beginRestoreRun()
+                }
+                return { ok: true, entry: { v: 1, id: item.id }, token: `tok-${item.id}` }
+            },
+        })
+
+        const result = await reconciler.reconcileContent('boot')
+
+        expect(result).toEqual({ kind: 'gated' })
+        expect(sent).toEqual([])
+    })
+
+    test('the production gate lets a round with no seal and no restore send', async () => {
+        putFile(world, { v: 1, runs: { on: true } })
+        await storeRun('A')
+        make({ gate: undefined })
+
+        expect((await reconciler.reconcileContent('boot')).kind).toBe('synced')
+    })
+
+    test('a seal that arrives after the patch was queued behind another write still stops it', async () => {
+        putFile(world, { v: 1, runs: { on: true } })
+        await storeRun('A')
+        let open = true
+        let release: () => void = () => { }
+        host.sync = async (patch) => {
+            sent.push(patch as SchedSyncPatch)
+            if (sent.length === 1) {
+                await new Promise<void>((resolve) => { release = resolve })
+            }
+            return { ok: true, gen: sent.length }
+        }
+        make({ gate: () => open })
+        const slow = revoke({ nulls: ['Z'] }, 'command')
+        const running = reconciler.reconcileContent('boot')
+        await vi.waitFor(() => expect(prepareCalls).toEqual(['A']))
+        await settle()
+        open = false
+        release()
+        await slow
+
+        expect(await running).toEqual({ kind: 'gated' })
+        expect(sent).toEqual([{ entries: { Z: null } }])
+        expect(reconciler.owed()).toBe(true)
     })
 })
 

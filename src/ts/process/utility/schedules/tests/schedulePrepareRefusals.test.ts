@@ -193,6 +193,14 @@ describe('A2-T1 the refusals, one row each', () => {
         expect(await prepare()).toEqual(final('secret-ref'))
     })
 
+    test('secret-ref: a reference in the URL path or in a header name', async () => {
+        await ready()
+        p.script.edit = (preview) => { preview.url = `${preview.url}/\${K}/chat` }
+        expect(await prepare()).toEqual(final('secret-ref'))
+        p.script.edit = (preview) => { preview.headers['X-${TOKEN}'] = 'v' }
+        expect(await prepare()).toEqual(final('secret-ref'))
+    })
+
     test('key-unknown: no field names a connection, or the connection is gone', async () => {
         await ready()
         p.script.keyField = null

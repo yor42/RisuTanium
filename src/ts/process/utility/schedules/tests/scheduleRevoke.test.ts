@@ -148,6 +148,28 @@ describe('the writer chain and the content channel', () => {
         expect(JSON.stringify(sent)).not.toContain('null')
     })
 
+    test('a content patch whose check fails when it reaches the front of the chain is not sent; a revocation behind it still is', async () => {
+        let release: () => void = () => { }
+        host.sync = async (patch) => {
+            sent.push(patch as SchedSyncPatch)
+            if (sent.length === 1) {
+                await new Promise<void>((resolve) => { release = resolve })
+            }
+            return { ok: true, gen: sent.length }
+        }
+        let allowed = true
+        const first = revoke({ nulls: ['B'] }, 'command')
+        const content = sendContent({ entries: { A: { v: 1 } } }, () => allowed)
+        const last = revoke({ nulls: ['C'] }, 'command')
+        await Promise.resolve()
+        allowed = false
+        release()
+        await Promise.all([first, content, last])
+
+        expect(await content).toEqual({ ok: false, code: 'gated' })
+        expect(sent).toEqual([{ entries: { B: null } }, { entries: { C: null } }])
+    })
+
     test('a throwing host call is the answer other, never a rejection', async () => {
         host.sync = async () => { throw new Error('boom') }
         expect(await sendContent({ switchOn: true })).toEqual({ ok: false, code: 'other' })

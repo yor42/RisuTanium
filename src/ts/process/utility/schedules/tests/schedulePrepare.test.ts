@@ -214,6 +214,13 @@ describe('A2-T11 the allowance', () => {
         expect(entry.convAllowance).toBe(8)
     })
 
+    test('the daily cap is min(runsPerDay, 10): a runsPerDay of 3 with one turn used leaves 2', async () => {
+        await ready({ seed: { caps: { runsPerDay: 3 } } })
+        sched(1, NOW - 3_600_000)
+        const { entry } = await entryOf()
+        expect(entry.convAllowance).toBe(2)
+    })
+
     test('turns of yesterday do not count', async () => {
         await ready()
         sched(1, NOW - DAY)
@@ -303,6 +310,13 @@ describe('the caps', () => {
         const { entry } = await entryOf()
         expect(entry.maxTokens).toBe(400)
         expect(entry.promptTokensEstimate).toBe(42)
+    })
+
+    test('a preset reply limit above the cap is cut to the cap, in the entry and in the sent body', async () => {
+        await ready({ presetExtra: { maxTokens: 2000 }, seed: { caps: { replyTokens: 400 } } })
+        const { entry } = await entryOf()
+        expect(entry.maxTokens).toBe(400)
+        expect(JSON.parse(entry.request.body)).toMatchObject({ max_tokens: 400 })
     })
 
     test('a preset reply limit below the cap wins', async () => {

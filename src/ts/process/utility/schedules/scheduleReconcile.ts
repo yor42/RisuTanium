@@ -8,7 +8,8 @@ import { readRunFields, readRunState, runArmHashOf, type RunStateRead } from './
 import { readSchedules } from './scheduleList'
 import { scheduleStateSealed } from './scheduleState'
 import type { ScheduleClaimPort } from './scheduleClaimPort'
-import { commandEpoch, capsAreSent, recordContentSent, revoke, seedUnknownOnce, sendContent, sentIds, sentSwitchOn, sentToken, type ContentPatch } from './scheduleRevoke'
+import type { ScheduleCaps } from './scheduleLedger'
+import { GATED_CODE, commandEpoch, capsAreSent, recordContentSent, revoke, seedUnknownOnce, sendContent, sentIds, sentSwitchOn, sentToken, type ContentPatch } from './scheduleRevoke'
 import { emitScheduleRunEvent } from './scheduleRunEvents'
 import type { PrepareDueEntry, PrepareItem, PrepareRefusal } from './scheduledRequestRest'
 
@@ -77,6 +78,29 @@ type DbRun = { id: string, raw: JsonObject, paused: boolean, readable: boolean }
 
 function defaultGate(): boolean {
     return peekNativeSyncState() === 'open' && !scheduleStateSealed() && !restoreInProgress()
+}
+
+/**
+ * A port whose snapshot carries, for the three limits a preparer reads (reply tokens, runs per day, schedule count), the lower of
+ * the host's value and the state file's value. The content patch of the same round sets the state file's limits, and an entry the
+ * host holds is never built under looser ones than either.
+ */
+function clampedPort(port: Pick<ScheduleClaimPort, 'snapshot'>, stateCaps: ScheduleCaps): Pick<ScheduleClaimPort, 'snapshot'> {
+    return {
+        snapshot: async (items) => {
+            const read = await port.snapshot(items)
+            if (read.ok === false) {
+                return read
+            }
+            const caps: ScheduleCaps = {
+                ...read.caps,
+                replyTokens: Math.min(read.caps.replyTokens, stateCaps.replyTokens),
+                runsPerDay: Math.min(read.caps.runsPerDay, stateCaps.runsPerDay),
+                maxSchedules: Math.min(read.caps.maxSchedules, stateCaps.maxSchedules),
+            }
+            return { ...read, caps }
+        },
+    }
 }
 
 /** Every run definition the database holds, or null when the list is not an array and nothing can be said about it. */
@@ -181,13 +205,15 @@ export function createReconciler(deps: ReconcileDeps): Reconciler {
             emitScheduleRunEvent({ kind: 'sync-refused', code: `state-${state.reason}`, channel: 'content' })
             return { kind: 'read-failed', code: `state-${state.reason}` }
         }
-        const port = deps.port()
-        const hostRead = port === null ? null : await port.snapshot([])
-        if (port === null || hostRead === null || hostRead.ok === false) {
+        const hostPort = deps.port()
+        const hostRead = hostPort === null ? null : await hostPort.snapshot([])
+        if (hostPort === null || hostRead === null || hostRead.ok === false) {
             setOwed()
             emitScheduleRunEvent({ kind: 'sync-refused', code: 'host-unreadable', channel: 'content' })
             return { kind: 'read-failed', code: 'host-unreadable' }
         }
+        // Every entry is prepared under the stricter of the limits the host holds and the ones this round leaves on it.
+        const port = clampedPort(hostPort, state.caps)
 
         // 2. The arm sweep: revocations first, no preview before them.
         const runs = (id: string): DbRun | undefined => {
@@ -276,10 +302,24 @@ export function createReconciler(deps: ReconcileDeps): Reconciler {
             if (patch.entries === undefined && patch.switchOn === undefined && patch.caps === undefined) {
                 return finish(false, omitted || sweepRefused, null)
             }
-            const answer = await sendContent(patch)
+            // The gate is read again when the patch reaches the front of the writer chain, immediately before the host call: a
+            // restore that sealed during the previews, or while the patch waited behind another write, must not see these entries.
+            const answer = await sendContent(patch, gateOpen)
             if (answer.ok === true) {
                 recordContentSent(patch, sentTokens)
                 return finish(true, omitted || sweepRefused, answer.gen)
+            }
+            if (answer.code === GATED_CODE) {
+                setOwed()
+                return { kind: 'gated' }
+            }
+            if (answer.code === 'too-large' && patch.entries !== undefined && patch.caps !== undefined) {
+                // The limits travel with the entries; a refused entry patch must not keep them off the host.
+                const capsPatch: ContentPatch = { caps: patch.caps }
+                const landed = await sendContent(capsPatch, gateOpen)
+                if (landed.ok === true) {
+                    recordContentSent(capsPatch, new Map())
+                }
             }
             const rejected = answer.entry
             if (answer.code === 'invalid-entry' && rejected !== undefined && sentTokens.has(rejected)) {

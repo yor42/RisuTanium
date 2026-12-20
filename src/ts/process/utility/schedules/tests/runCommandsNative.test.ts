@@ -203,6 +203,16 @@ describe('pause, resume, edit and create', () => {
         expect(sent).toEqual([])
     })
 
+    test('a create is a command: it asks for one content round when it ends and leaves the epoch moved', async () => {
+        const before = commandEpoch().epoch
+        requested.length = 0
+
+        expect(await createRun(INPUT, deps())).toMatchObject({ ok: true })
+
+        expect(requested).toEqual(['command'])
+        expect(commandEpoch()).toEqual({ epoch: before + 2, open: 0 })
+    })
+
     test('an edit revokes first; a refused revocation changes neither the item nor the arm', async () => {
         await createRun(INPUT, deps())
         const before = structuredClone(viewOf('run1').raw)
