@@ -20,6 +20,7 @@
     import ParkedReplyPrompt from './ParkedReplyPrompt.svelte';
     import UpdateOfferPrompt from './UpdateOfferPrompt.svelte';
     import ToolApprovalPrompt from './ToolApprovalPrompt.svelte';
+    import StdioConsentPrompt from './StdioConsentPrompt.svelte';
     import PresetBundlePrompt from './PresetBundlePrompt.svelte';
     import { XIcon, ChevronDownIcon, ChevronUpIcon, CopyIcon, CheckIcon } from "@lucide/svelte";
     import hljs from 'highlight.js/lib/core';
@@ -74,6 +75,7 @@
             case 'updateOffer':
             case 'presetBundle':
             case 'toolApproval':
+            case 'stdioConsent':
                 return 'confirm'
             case 'tos':
             case 'staleAccountNotice':
@@ -86,9 +88,9 @@
     }
 
     // Types that ask for an answer or report a failure interrupt a screen reader's reading; the rest are plain dialogs.
-    const ALERT_DIALOG_TYPES = new Set<alertData['type']>(['error', 'ask', 'select', 'input', 'tos', 'staleAccountNotice'])
+    const ALERT_DIALOG_TYPES = new Set<alertData['type']>(['error', 'ask', 'select', 'input', 'tos', 'staleAccountNotice', 'stdioConsent'])
     // Reports and tool content need more room than a message.
-    const WIDE_TYPES = new Set<alertData['type']>(['markdown', 'requestdata', 'hypaV2', 'requestlogs', 'cardexport', 'branches', 'selectChar', 'addchar', 'chatOptions', 'peerConflicts', 'parkedReply', 'updateOffer', 'presetBundle', 'toolApproval'])
+    const WIDE_TYPES = new Set<alertData['type']>(['markdown', 'requestdata', 'hypaV2', 'requestlogs', 'cardexport', 'branches', 'selectChar', 'addchar', 'chatOptions', 'peerConflicts', 'parkedReply', 'updateOffer', 'presetBundle', 'toolApproval', 'stdioConsent'])
     // Types whose body has no message element of its own; the dialog is named and described by the body instead.
     const NO_MESSAGE_TYPES = new Set<alertData['type']>(['select', 'selectChar', 'requestdata', 'addchar', 'hypaV2', 'requestlogs', 'cardexport', 'branches', 'chatOptions', 'peerConflicts', 'parkedReply'])
     // Viewers the person closes themselves: the head carries a named close, and Escape and Back close them as well.
@@ -102,6 +104,7 @@
         tos: 'message', cardexport: 'tool', requestdata: 'tool', addchar: 'tool', hypaV2: 'tool', selectModule: 'excluded',
         chatOptions: 'tool', branches: 'tool', progress: 'message', requestlogs: 'tool',
         staleAccountNotice: 'message', peerConflicts: 'message', parkedReply: 'message', updateOffer: 'tool', presetBundle: 'message', toolApproval: 'message',
+        stdioConsent: 'message',
     } satisfies Record<alertData['type'], 'message' | 'tool' | 'excluded'>
 
     // The headline of a dialog that has one. A tool dialog is named by it, so every tool dialog that moves into the shared box adds its case here.
@@ -135,6 +138,8 @@
                 return language.presetBundleTitle
             case 'toolApproval':
                 return language.toolApprovalTitle
+            case 'stdioConsent':
+                return language.alerts.mcpStdioConsentTitle
             default:
                 return null
         }
@@ -570,6 +575,12 @@
             {:else if a.type === 'toolApproval'}
                 {#if a.toolApproval}
                     <ToolApprovalPrompt view={a.toolApproval} {messageId} onanswer={(message) => {
+                        alertStore.set({ type: 'none', msg: message })
+                    }} />
+                {/if}
+            {:else if a.type === 'stdioConsent'}
+                {#if a.stdioConsent}
+                    <StdioConsentPrompt view={a.stdioConsent} {messageId} onanswer={(message) => {
                         alertStore.set({ type: 'none', msg: message })
                     }} />
                 {/if}

@@ -19,7 +19,7 @@ import { consentViewOf, type StdioSpec, type WorkspaceStdioSpec } from '../stdio
 const h = vi.hoisted(() => ({
     events: [] as string[],
     answer: true,
-    selects: [] as Array<{ options: string[], display: string, cancel: string | undefined }>,
+    views: [] as Array<{ details: string, question: string }>,
     errors: [] as string[],
     store: null as ByteStore | null,
     /** A notice is up until `waitUnreadNotice` is awaited, as in the real alert store. */
@@ -39,14 +39,16 @@ vi.mock('../../../alert', () => ({
         }
         return h.answer
     }),
-    alertSelect: vi.fn(async (options: string[], display?: string, cancel?: { cancel?: string }) => {
+    alertStdioConsent: vi.fn(async (view: { details: string, question: string }) => {
         h.events.push('prompt')
-        h.prompts.push(display ?? '')
-        h.selects.push({ options, display: display ?? '', cancel: cancel?.cancel })
+        h.prompts.push(`${view.details}
+
+${view.question}`)
+        h.views.push(view)
         if (h.gate !== null) {
             await h.gate
         }
-        return h.answer ? '0' : '3'
+        return h.answer ? 'remember' : 'decline'
     }),
     alertError: vi.fn((msg: string) => { h.events.push('error'); h.errors.push(String(msg)); h.noticeUp = true }),
     waitUnreadNotice: vi.fn(async () => {
@@ -106,7 +108,7 @@ beforeEach(() => {
     h.gate = null
     h.noticeUp = false
     h.answer = true
-    h.selects.length = 0
+    h.views.length = 0
 })
 
 describe('key placement', () => {

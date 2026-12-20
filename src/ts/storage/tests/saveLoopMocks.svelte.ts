@@ -75,6 +75,7 @@ vi.mock(import('src/ts/alert'), () => ({
         }
         return h.selectAnswer
     }),
+    alertStdioConsent: vi.fn(async () => 'remember' as const),
     alertToast: vi.fn(),
     alertInput: vi.fn(),
     alertNormalWait: vi.fn(),

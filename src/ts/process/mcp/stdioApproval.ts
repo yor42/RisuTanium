@@ -1,5 +1,5 @@
 import { getAppStore } from "src/ts/storage/store/appStore";
-import { alertError, alertSelect, waitUnreadNotice } from "src/ts/alert";
+import { alertError, alertStdioConsent, waitUnreadNotice, type StdioConsentView } from "src/ts/alert";
 import { language } from "src/lang";
 import { isTauri } from "src/ts/platform";
 import { detach, raceAbort } from "../abortRace";
@@ -148,28 +148,28 @@ type StdioChoice = 'once' | 'session' | 'remember' | 'declined';
 /** A choice, or `sealed`: the answer landed after the restore seal, so it admits and stores nothing. */
 type AskOutcome = StdioChoice | 'sealed';
 
-/** The select's own buttons in order; an answer outside the first three, including a dismissal, declines. */
-const CHOICE_BY_ANSWER: ReadonlyMap<string, StdioChoice> = new Map<string, StdioChoice>([['0', 'remember'], ['1', 'session'], ['2', 'once']]);
-const DECLINE_ANSWER = '3';
-
 /**
- * The select dialog splits its message on the two-character separator, so a program argument holding it would cut the
- * consent text and add buttons ahead of ours. Each pair becomes a bar and a literal escape, and a trailing bar is escaped
- * too (it would merge with the separator that follows the text). `quoteForConsent` has already doubled every real
- * backslash, so the escape cannot be mistaken for the program's own text.
+ * The prompt's two parts. The formatters put the question last, after a blank line, and no locale's question holds a
+ * blank line (pinned in stdioConsentPrompt.svelte.test.ts), so the last blank line is the one before the question and
+ * nothing a module or workspace names can move it.
  */
-function neutralizeSelectSeparator(text: string): string {
-    return text.replace(/\|\|/g, '|\\u007c').replace(/\|$/, '\\u007c');
+function promptViewOf(prompt: string): StdioConsentView {
+    const split = prompt.lastIndexOf('\n\n');
+    return split < 0 ? { details: prompt, question: '' } : { details: prompt.slice(0, split), question: prompt.slice(split + 2) };
 }
 
+/**
+ * Remember, This session and Once start the program; Decline, Escape, Back, a withdrawn prompt and any other answer
+ * decline. Each accepting answer is matched by name, so nothing the dialog returns can reach Remember by default.
+ */
 async function promptStdioConsent(prompt: string): Promise<StdioChoice> {
-    const answer = await alertSelect([
-        language.alerts.mcpStdioConsentRemember,
-        language.alerts.mcpStdioConsentSession,
-        language.alerts.mcpStdioConsentOnce,
-        language.alerts.mcpStdioConsentDecline,
-    ], neutralizeSelectSeparator(prompt), { cancel: DECLINE_ANSWER });
-    return (typeof answer === 'string' ? CHOICE_BY_ANSWER.get(answer) : undefined) ?? 'declined';
+    const answer: unknown = await alertStdioConsent(promptViewOf(prompt));
+    switch (answer) {
+        case 'remember': return 'remember';
+        case 'session': return 'session';
+        case 'once': return 'once';
+        default: return 'declined';
+    }
 }
 
 function sessionKey(ownerKey: string, hash: string): string {

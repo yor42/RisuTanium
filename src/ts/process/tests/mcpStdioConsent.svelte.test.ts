@@ -100,13 +100,16 @@ vi.mock('../mcp/toolApproval', () => ({ TOOL_SUMMARY_LIMIT: 800, askToolApproval
 
 vi.mock('../../alert', () => ({
     alertError: vi.fn(), alertToast: vi.fn(), alertInput: vi.fn(async () => h.typedUrl), alertNormal: vi.fn(),
-    alertSelect: vi.fn(async (_options: string[], display?: string) => {
+    alertStdioConsent: vi.fn(async (view: { details: string, question: string }) => {
+        const display = `${view.details}
+
+${view.question}`
         h.prompts.push(display ?? '')
         h.events.push('prompt')
         if (h.hold) { await h.hold }
         if (h.choice !== null) { return h.choice }
         const yes = h.answers.length > 1 ? h.answers.shift()! : h.answers[0]
-        return yes ? '0' : '3'
+        return yes ? 'remember' : 'decline'
     }),
     alertConfirm: vi.fn(async (message: string) => {
         h.prompts.push(message)
@@ -280,14 +283,14 @@ describe('a stdio program starts only with consent', () => {
 
     test('Once admits one start only: the next activity asks again even while the program runs, and a decline then starts no second child', async () => {
         install([['m1']], [mod('m1', 'Mod One', STDIO_URL)])
-        h.choice = '2'
+        h.choice = 'once'
 
         const first = await mcp.getMCPTools()
         expect(names(first)).toEqual(['tool'])
         expect(shell.created).toHaveLength(1)
         expect(h.prompts).toHaveLength(1)
 
-        h.choice = '3'
+        h.choice = 'decline'
         await mcp.getMCPTools()
 
         expect(h.prompts).toHaveLength(2)
