@@ -26,7 +26,7 @@ Kind: product ruling
 
 **Maintainer ruling.** Asked which typed refusals get copy here (MC-13800, MC-13802 deferred it), the maintainer chose "Revoke + prepare + clock (Recommended)": a specific message for `native-refused` replacing `failGeneric`, a toast for `prepare-refused` and a toast for `clock-changed`. `intake-held` and the sync-owed events stay console-only.
 
-Kind: scope cut (the console-only part only): user-facing copy for `intake-held` and the sync-owed events is deferred, not rejected; the follow-up issue is named in the PR leftovers.
+Kind: scope cut (the console-only part only): user-facing copy for `intake-held` and the sync-owed events is deferred, not rejected; the follow-up is #2426.
 
 ### MC-14044 — A report taken while the app is hidden is held in memory and toasted on return; no engine change, 2026-12-20
 
