@@ -598,14 +598,21 @@ describe('runBulkExport', () => {
         h.assets.set('x1', png(5))
         const a = makeChar('a', 'Ann', { additionalAssets: extra, memo: 'private memo text' })
         installDb([a])
-        for (const [format, type, name] of [['json', 'json', 'Ann_export.json'], ['charx', 'charx', 'Ann_export.charx']] as const) {
-            const sink = newSink()
-            await run(format, sink, { characters: [a] })
-            h.single.length = 0
-            await exportCharacterCard(cardExportCopy(a as unknown as Parameters<typeof cardExportCopy>[0]), type, { spec: 'v3' })
-            const single = Buffer.concat(h.single)
-            expect(Buffer.from(entryBody(sink, name)).equals(single)).toBe(true)
-            expect(Buffer.from(entryBody(sink, name)).includes('risutaniumCharMeta')).toBe(false)
+        // The card JSON carries modification_date in whole seconds from Date.now() and the zip stamps entries at 2-second
+        // resolution, so the bulk and single runs differ when they straddle a clock boundary. Both are pinned to one instant.
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000)
+        try {
+            for (const [format, type, name] of [['json', 'json', 'Ann_export.json'], ['charx', 'charx', 'Ann_export.charx']] as const) {
+                const sink = newSink()
+                await run(format, sink, { characters: [a] })
+                h.single.length = 0
+                await exportCharacterCard(cardExportCopy(a as unknown as Parameters<typeof cardExportCopy>[0]), type, { spec: 'v3' })
+                const single = Buffer.concat(h.single)
+                expect(Buffer.from(entryBody(sink, name)).equals(single)).toBe(true)
+                expect(Buffer.from(entryBody(sink, name)).includes('risutaniumCharMeta')).toBe(false)
+            }
+        } finally {
+            clock.mockRestore()
         }
     })
 
