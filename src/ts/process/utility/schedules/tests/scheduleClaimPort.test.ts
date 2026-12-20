@@ -990,3 +990,96 @@ describe('caps', () => {
         expect(await port.caps()).toEqual({ ok: false, reason: 'unsupported' })
     })
 })
+describe('the shown mark and the unshown prior (#2345)', () => {
+    const OLD = { slot: 'old', slotAt: 1, state: 'failed', reason: 'late', at: 3 }
+    const OLDER = { slot: 'older', slotAt: 0, state: 'missed', reason: 'late', at: 2 }
+    const outcome = (extra: Record<string, unknown> = {}) => ({ id: 'r1', slot: SLOT, slotAt: SLOT_AT, state: 'skipped' as const, reason: 'paused', ...extra })
+
+    test('T6: an outcome over an unshown failed entry keeps it as prior, and nothing is displaced', async () => {
+        seed({ ledger: { r1: OLD } })
+        const result = await port.recordOutcome(outcome())
+        expect(result).toEqual({ ok: true, reports: [] })
+        expect(file().ledger.r1).toEqual({ slot: SLOT, slotAt: SLOT_AT, state: 'skipped', reason: 'paused', at: NOW, prior: OLD })
+    })
+
+    test('T6: a claim over an unshown skipped entry keeps it as prior', async () => {
+        const skipped = { ...OLD, state: 'skipped' }
+        seed({ ledger: { r1: skipped } })
+        expect((await port.claim(args())).ok).toBe(true)
+        expect(file().ledger.r1.prior).toEqual(skipped)
+        expect(file().ledger.r1.state).toBe('claimed')
+    })
+
+    test('a done entry, a marked entry and a claim are not kept as prior', async () => {
+        seed({ ledger: { r1: { ...OLD, state: 'done' } } })
+        await port.recordOutcome(outcome())
+        expect(file().ledger.r1.prior).toBeUndefined()
+        seed({ ledger: { r1: { ...OLD, reported: true } } })
+        await port.recordOutcome(outcome())
+        expect(file().ledger.r1.prior).toBeUndefined()
+    })
+
+    test('T7: a third outcome displaces the oldest unshown prior into the reports, and the moved entry carries no prior of its own', async () => {
+        seed({ ledger: { r1: { ...OLD, prior: OLDER } } })
+        const result = await port.recordOutcome(outcome())
+        expect(result).toEqual({ ok: true, reports: [{ id: 'r1', slot: 'older', slotAt: 0, state: 'missed', reason: 'late', at: 2 }] })
+        expect(file().ledger.r1.prior).toEqual(OLD)
+        expect(file().ledger.r1.prior.prior).toBeUndefined()
+    })
+
+    test('T7: a shown prior is not displaced into the reports', async () => {
+        seed({ ledger: { r1: { ...OLD, prior: { ...OLDER, reported: true } } } })
+        const result = await port.recordOutcome(outcome())
+        expect(result).toEqual({ ok: true, reports: [] })
+        expect(file().ledger.r1.prior).toEqual(OLD)
+    })
+
+    test('T9: a settle of a claimed entry carrying the mark leaves it unmarked', async () => {
+        seed()
+        const ticket = await granted()
+        const state = file()
+        state.ledger.r1.reported = true
+        put(state)
+        expect(await port.settle(ticket, () => ({ state: 'failed', reason: 'x', tokens: 0 }))).toEqual({ ok: true })
+        expect(file().ledger.r1.reported).toBeUndefined()
+        expect(file().ledger.r1.state).toBe('failed')
+    })
+
+    test('T9: resolving an abandoned claim that carries the mark leaves it unmarked', async () => {
+        seed({ ledger: { r1: { slot: SLOT, slotAt: SLOT_AT, state: 'claimed', at: 1, attempts: 1, reported: true, owner: { ...ME, incarnation: 'inc-0' } } } })
+        const result = await port.resolveAbandonedClaims()
+        expect(result.ok && result.reports).toHaveLength(1)
+        expect(file().ledger.r1.reported).toBeUndefined()
+        expect(file().ledger.r1.state).toBe('failed')
+    })
+
+    test('T9: an outcome written over a marked entry is unmarked', async () => {
+        seed({ ledger: { r1: { ...OLD, reported: true } } })
+        await port.recordOutcome(outcome())
+        expect(file().ledger.r1.reported).toBeUndefined()
+    })
+
+    test('T9: a claim over a marked entry writes an unmarked claimed entry', async () => {
+        seed({ ledger: { r1: { ...OLD, reported: true } } })
+        expect((await port.claim(args())).ok).toBe(true)
+        expect(file().ledger.r1.reported).toBeUndefined()
+    })
+
+    test('T12: unknown members and a prior\'s mark survive a claim and its settle, and the entry views ignore the mark', async () => {
+        const prior = { ...OLD, reported: true, mystery: 7 }
+        seed({ ledger: { r1: { slot: 'p', slotAt: 5, state: 'done', at: 6, mystery: 1, prior } } })
+        const items = [{ id: 'r1', armHash: 'H' }]
+        const before = await port.snapshot(items)
+        const ticket = await granted()
+        expect(file().ledger.r1.prior).toEqual(prior)
+        await port.settle(ticket, () => done())
+        expect(file().ledger.r1.prior).toEqual(prior)
+        expect(file().ledger.r1.mystery).toBe(1)
+        const marked = { ...file(), ledger: { r1: { slot: 'p', slotAt: 5, state: 'done', at: 6, reported: true } } }
+        put(marked)
+        const seen = await port.snapshot(items)
+        put({ ...marked, ledger: { r1: { slot: 'p', slotAt: 5, state: 'done', at: 6 } } })
+        expect(seen).toEqual(await port.snapshot(items))
+        expect(before.ok).toBe(true)
+    })
+})

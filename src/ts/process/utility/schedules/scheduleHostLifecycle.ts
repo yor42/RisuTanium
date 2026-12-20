@@ -13,7 +13,7 @@ import { liveUtilityConversationIds, onUtilityRunEnded, onUtilityRunStarted } fr
  * and starts nothing, whatever it was started with.
  */
 
-export type IntakeTrigger = 'boot' | 'visible' | 'export'
+export type IntakeTrigger = 'boot' | 'visible' | 'export' | 'report'
 /**
  * What one finished pass found outside the database, in three disjoint sets: replies refused before any write (`held`), occurrences
  * whose record is still being written or not yet settled (`deferred`), and records the page cannot read, strays included

@@ -16,9 +16,9 @@ import { getSavedConversation, importScheduledPair, type WriteResult } from '../
 import { addUsageTo, reloadOpenConversation, utilityCannotSave, utilityConversation } from '../utilityConversation.svelte'
 import { utilityRunLive } from '../utilityRuns.svelte'
 import type { IntakeCount, IntakeTrigger } from './scheduleHostLifecycle'
-import type { ScheduleOutcomeReport, ScheduleRunState } from './scheduleLedger'
-import { readSchedules } from './scheduleList'
-import { deliver, emitScheduleRunEvent, type ScheduleRunEvent } from './scheduleRunEvents'
+import { isReportable, type ScheduleOutcomeReport, type ScheduleRunState } from './scheduleLedger'
+import { runIdsOf } from './scheduleList'
+import { emitScheduleRunEvent, showReport, type ScheduleRunEvent } from './scheduleRunEvents'
 import { scheduleStateSealed } from './scheduleState'
 import { schedRecordKey } from './scheduleRecordKey'
 import { attemptVerdict, type ListingState } from './scheduleVerdict'
@@ -39,6 +39,11 @@ import { attemptVerdict, type ListingState } from './scheduleVerdict'
  *   record-less, so the next pass converges without a second import or a second usage count.
  * - no-success: records, none a V1. Report, consume every record, acknowledge.
  * - record-less: a terminal row with no records. Report, acknowledge.
+ *
+ * A row's report is acknowledged only after a listener was told of it. A row that is not an outcome to tell (`done`, a claim) or
+ * whose id the database holds no run item for is acknowledged unshown. A row whose report no listener took stays unacknowledged
+ * and the occurrence is deferred, so the next pass (the report pass runs one when a listener attaches) offers it again; a report
+ * already shown this page life counts as told. The success branch is unaffected: its import is the delivery.
  *
  * The intake is the only caller of `ack`.
  */
@@ -75,7 +80,8 @@ export interface IntakeSeams {
     reload(conversationId: string): void
     addUsage(conversationId: string, entry: UsageSinkEntry): void
     replay(readRule: StreamReplyBlob['parse'], bytes: Uint8Array): Promise<{ modelText: string, usage: TokenUsage | null }>
-    deliver(report: ScheduleOutcomeReport): void
+    /** Offers a report to the page's listeners; true when a listener has been told of it (now or earlier this page life). */
+    deliver(report: ScheduleOutcomeReport): boolean
     emit(event: ScheduleRunEvent): void
 }
 
@@ -333,13 +339,26 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
         return answer.kind === 'ok' ? { kind: 'acked' } : { kind: 'deferred', counted: false }
     }
 
-    function offerReports(occurrence: Occurrence): void {
+    /** Offers each row's report and returns the claim keys that may be acknowledged: told, not an outcome to tell, or of a deleted run. */
+    function offerReports(occurrence: Occurrence): string[] {
+        const runIds = seams.runIds()
+        const settled: string[] = []
         for (const row of occurrence.rows) {
             const report = reportOf(row)
-            if (report !== null) {
-                seams.deliver(report)
+            if (report === null || !isReportable(report.state) || !runIds.has(report.id) || seams.deliver(report)) {
+                settled.push(row.claimKey)
             }
         }
+        return settled
+    }
+
+    /** Acknowledges the settled rows; the occurrence is acked only when every row was, and deferred (uncounted) while a report is withheld. */
+    async function ackSettled(occurrence: Occurrence, settled: readonly string[]): Promise<Outcome> {
+        if (settled.length === 0) {
+            return { kind: 'deferred', counted: false }
+        }
+        const answer = await seams.host.ack(settled)
+        return answer.kind === 'ok' && settled.length === occurrence.rows.length ? { kind: 'acked' } : { kind: 'deferred', counted: false }
     }
 
     async function importOccurrence(occurrence: Occurrence, successKey: string, blob: SchedBlob, others: readonly string[]): Promise<Outcome> {
@@ -422,11 +441,11 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
             const others = verdicts.filter((entry) => entry !== success).map((entry) => entry.listing.key)
             return await importOccurrence(occurrence, success.listing.key, success.blob, others)
         }
-        offerReports(occurrence)
+        const settled = offerReports(occurrence)
         if (!await consumeAll(verdicts.map((entry) => entry.listing.key))) {
             return hold(occurrence, 'consume', null)
         }
-        return await ack(occurrence)
+        return await ackSettled(occurrence, settled)
     }
 
     async function listAllRecords(): Promise<Listing[] | null> {
@@ -582,17 +601,10 @@ export async function replayScheduledBody(readRule: StreamReplyBlob['parse'], by
     return { modelText, usage: meter.reported() }
 }
 
-function dbRunIds(): ReadonlySet<string> {
-    const list = readSchedules(DBState.db?.utilitySchedules)
-    const ids = new Set<string>()
-    if (list.kind === 'list') {
-        for (const view of list.items) {
-            if (view.status !== 'unreadable' && view.envelope.action === 'run') {
-                ids.add(view.envelope.id)
-            }
-        }
-    }
-    return ids
+/** The production `deliver` seam: true when a listener has been told of the report, now or earlier this page life. */
+export function deliverForIntake(report: ScheduleOutcomeReport): boolean {
+    const shown = showReport(report)
+    return shown === 'shown' || shown === 'already'
 }
 
 function productionIntakeSeams(): IntakeSeams {
@@ -611,7 +623,7 @@ function productionIntakeSeams(): IntakeSeams {
         cannotSave: utilityCannotSave,
         root: () => DBState.db,
         stamp: bootBaselineStamp,
-        runIds: dbRunIds,
+        runIds: () => runIdsOf(DBState.db),
         saved: getSavedConversation,
         busyOn: (conversationId) => utilityRunLive(conversationId)
             || (utilityConversation.conversationId === conversationId && (utilityConversation.preparing || utilityConversation.runId !== null)),
@@ -621,9 +633,7 @@ function productionIntakeSeams(): IntakeSeams {
         addUsage: addUsageTo,
         replay: replayScheduledBody,
 
-        deliver: (report) => {
-            deliver(report)
-        },
+        deliver: deliverForIntake,
         emit: (event) => {
             emitScheduleRunEvent(event)
         },

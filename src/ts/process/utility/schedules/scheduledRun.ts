@@ -34,7 +34,7 @@ import { dueSlot, readWallTrigger, type DueResult, type WallTrigger } from './sc
 import { SCHEDULE_GRACE_MS } from './scheduleGrace'
 import type { ScheduleAbortCause, ScheduleCaps, ScheduleOutcomeReport, ScheduleRunEntry, ScheduleRunState } from './scheduleLedger'
 import { readSchedules, type ScheduleView } from './scheduleList'
-import { deliver, emitScheduleRunEvent, type ScheduleRunEvent } from './scheduleRunEvents'
+import { emitScheduleRunEvent, reportOutcomes, type ScheduleRunEvent } from './scheduleRunEvents'
 import { scheduleBoundAssistant, schedulePresetId, scheduleRunModel } from './scheduleRunTarget'
 import { scheduleStateSealed } from './scheduleState'
 import { scheduledRequestRest } from './scheduledRequestRest'
@@ -68,6 +68,11 @@ export interface ScheduledRunSeams {
     request: typeof requestWithPreset
     /** Takes a typed event; true when something received it. */
     notify: (event: ScheduleRunEvent) => boolean
+    /**
+     * Makes an order's outcome reach the listener: shows the reports a write displaced from the stored slots, then lets the drain
+     * show and acknowledge what is stored for `ids` (`null`: every id). Never rejects.
+     */
+    outcomes: (ids: readonly string[] | null, displaced: readonly ScheduleOutcomeReport[]) => Promise<void>
     /** Resolves after `ms`, or at once when `signal` aborts. */
     sleep: (ms: number, signal: AbortSignal) => Promise<void>
     commitDeps: RunCommitDeps
@@ -182,19 +187,14 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
     /** Whether the last pass found an item changed between its read and its claim. */
     let stale = false
 
-    const deliverReport = (report: ScheduleOutcomeReport): void => {
-        deliver(report, seams.notify)
-    }
-
     /** Records `skipped` or `missed` for a slot; only a settled outcome is reported, and a refusal that leaves the slot due changes nothing. */
     async function record(item: Item, due: { slot: string, slotAt: number }, state: 'skipped' | 'missed', reason: string): Promise<void> {
         const result = await port.recordOutcome({ id: item.id, slot: due.slot, slotAt: due.slotAt, state, reason })
-        for (const report of result.reports) {
-            deliverReport(report)
-        }
         if (result.ok) {
             waits.delete(waitKey(item.id, due.slotAt))
-            deliverReport({ id: item.id, slot: due.slot, slotAt: due.slotAt, state, reason, at: seams.now() })
+        }
+        if (result.ok || result.reports.length > 0) {
+            await seams.outcomes([item.id], result.reports)
         }
     }
 
@@ -305,8 +305,11 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 }
             },
         })
-        for (const report of claim.reports) {
-            deliverReport(report)
+        if (claim.reports.length > 0) {
+            // The claim's own reports never delay its run: nothing here waits for a listener or for the drain.
+            void seams.outcomes([item.id], claim.reports).catch((error: unknown) => {
+                console.error('Schedules: A scheduled-run report was not delivered:', error)
+            })
         }
         if (claim.ok === false) {
             switch (claim.reason) {
@@ -331,7 +334,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             const result = await port.settle(ticket, ({ sealed, owned }) => (sealed || !owned ? null : verdict))
             waits.delete(waitKey(item.id, due.slotAt))
             if (result.ok && verdict.state !== 'done') {
-                deliverReport({ id: item.id, slot: due.slot, slotAt: due.slotAt, state: verdict.state, reason: verdict.reason, at: seams.now() })
+                await seams.outcomes([item.id], [])
             }
         }
         const db = DBState.db
@@ -628,8 +631,8 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             const resolved = await port.resolveAbandonedClaims()
             if (resolved.ok === true) {
                 abandonedResolved = true
-                for (const report of resolved.reports) {
-                    deliverReport(report)
+                if (resolved.reports.length > 0) {
+                    await seams.outcomes(null, resolved.reports)
                 }
             } else if (resolved.reason === 'sealed' || resolved.reason === 'failed') {
                 return
@@ -782,6 +785,7 @@ export function createPageScheduledRunner(port: ScheduleClaimPort): ScheduledRun
         port,
         request: requestWithPreset,
         notify: emitScheduleRunEvent,
+        outcomes: reportOutcomes,
         sleep: sleepUntil,
         commitDeps: productionRunCommitDeps(),
         estimate: estimatePrompt,

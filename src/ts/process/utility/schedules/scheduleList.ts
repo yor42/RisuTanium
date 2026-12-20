@@ -91,6 +91,20 @@ export function readSchedules(value: unknown, actions: Readonly<Record<string, S
     return { kind: 'list', raw, items: raw.map((entry, index) => readSchedule(entry, index, actions)) }
 }
 
+/** The ids of the `run` items in a database's list: every entry whose envelope is readable, inert ones included. */
+export function runIdsOf(db: { utilitySchedules?: unknown } | undefined): ReadonlySet<string> {
+    const list = readSchedules(db?.utilitySchedules)
+    const ids = new Set<string>()
+    if (list.kind === 'list') {
+        for (const view of list.items) {
+            if (view.status !== 'unreadable' && view.envelope.action === 'run') {
+                ids.add(view.envelope.id)
+            }
+        }
+    }
+    return ids
+}
+
 /**
  * What a `.bin` leaves out of the schedules: every entry. `unreadable` counts the entries this version cannot read or act on
  * (unreadable plus inert); a container that is not a list counts as one unreadable. An absent list names nothing.

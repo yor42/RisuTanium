@@ -1,7 +1,7 @@
 import { vi } from 'vitest'
 import { resetRestoreInProgressForTests } from '../../../../drive/restoreInProgress'
 import type { ScheduleRunEvent } from '../scheduleRunEvents'
-import { resetScheduleRunEventsForTests } from '../scheduleRunEvents'
+import { resetScheduleRunEventsForTests, showReport } from '../scheduleRunEvents'
 import { DBState } from '../../../../stores.svelte'
 import type { RunCommitDeps } from '../../../../pluginImport/commitWait'
 import { createMemoryByteStore, type MemoryByteStore } from '../../../files/tests/memoryByteStore'
@@ -10,6 +10,7 @@ import {
     appendUserTurn, createConversation, newConversationRecord, resetConversationWriter, setConversationHooks, settleAssistantTurn,
 } from '../../conversations/conversationStore'
 import { createSchedule } from '../scheduleStore'
+import { createStateFileReportStore, drainStoredReports } from '../scheduleReportStore'
 import { makeArm, scheduleArmHash } from '../scheduleArmHash'
 import { createStateFileClaimPort, type ScheduleClaimPort } from '../scheduleClaimPort'
 import { resetScheduleClaimsForTests } from '../scheduleClaimRegistry'
@@ -137,6 +138,8 @@ export type SetupOptions = {
     presetExtra?: Record<string, unknown>
     conversationExtra?: { mode?: string, assistantId?: string | null }
     listener?: boolean
+    /** How far the claim port's clock runs ahead of the runner's, so a report stamped by the wrong clock differs from the ledger. */
+    portSkewMs?: number
 }
 
 export async function setup(options: SetupOptions = {}): Promise<Harness> {
@@ -194,7 +197,15 @@ export async function setup(options: SetupOptions = {}): Promise<Harness> {
     const sleeps: number[] = []
     const visible = { value: true }
     const estimate = { tokens: 0 }
-    const port = createStateFileClaimPort({ now: () => clock.now, owner: OWNER })
+    const port = createStateFileClaimPort({ now: () => clock.now + (options.portSkewMs ?? 0), owner: OWNER })
+    const notify = (event: ScheduleRunEvent): boolean => {
+        if (options.listener === false) {
+            return false
+        }
+        events.push(event)
+        return true
+    }
+    const reportStore = createStateFileReportStore()
     const seams: ScheduledRunSeams = {
         now: () => clock.now,
         zone: () => 'UTC',
@@ -202,12 +213,13 @@ export async function setup(options: SetupOptions = {}): Promise<Harness> {
         storeKind: async () => rig.kind,
         port,
         request: requestWithPreset,
-        notify: (event) => {
-            if (options.listener === false) {
-                return false
+        notify,
+        // The production door over the harness listener: displaced reports are shown, then the stored ones are listed, shown and marked.
+        outcomes: async (ids, displaced) => {
+            for (const report of displaced) {
+                showReport(report, notify)
             }
-            events.push(event)
-            return true
+            await drainStoredReports(reportStore, ids ?? [ITEM_ID], (report) => showReport(report, notify))
         },
         sleep: async (ms) => { sleeps.push(ms) },
         commitDeps: loop.deps,

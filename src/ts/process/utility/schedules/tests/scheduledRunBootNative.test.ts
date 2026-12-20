@@ -36,6 +36,8 @@ const intake = vi.hoisted(() => ({ run: vi.fn(async (_trigger: string) => { }) }
 vi.mock('../scheduleIntake', () => ({ startScheduleIntake: (trigger: string) => intake.run(trigger) }))
 // The content reconcile's wiring is not under test here: the boot's order and gate are, with the sync start each test registers.
 vi.mock('../scheduleNativeSync', () => ({ startNativeSync: async () => ({ stop: () => { } }) }))
+// The report drain reads the run items from the database, which it loads when a drain runs.
+vi.mock('../../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
 vi.mock('../scheduledRun', () => ({
     createPageScheduledRunner: (port: unknown) => {
         runner.created(port)
@@ -43,10 +45,13 @@ vi.mock('../scheduledRun', () => ({
     },
 }))
 
-import { activeClaimPort, registerNativeSync, resetScheduledRunBootForTests, scheduledRunsAtBoot, startScheduledRunsIfOn } from '../scheduledRunBoot'
+import { DBState } from '../../../../stores.svelte'
+import type { Database } from '../../../../storage/database.svelte'
+import { activeClaimPort, registerNativeSync, resetScheduledRunBootForTests, runnerStatus, scheduledRunsAtBoot, startScheduledRunsIfOn } from '../scheduledRunBoot'
+import { createStateFileClaimPort } from '../scheduleClaimPort'
 import { resetScheduleClaimsForTests } from '../scheduleClaimRegistry'
 import { registerIntake, resetHostLifecycleForTests } from '../scheduleHostLifecycle'
-import { onScheduleRunEvent, resetScheduleRunEventsForTests, type ScheduleRunEvent } from '../scheduleRunEvents'
+import { onScheduleRunEvent, resetScheduleRunEventsForTests, showReport, type ScheduleRunEvent } from '../scheduleRunEvents'
 import { SCHEDULE_STATE_KEY, resetScheduleStateForTests } from '../scheduleState'
 
 const CAPS = { replyTokens: 1000, minutes: 5, runsPerDay: 10, tokensPerDay: 100000, maxSchedules: 20 }
@@ -201,10 +206,133 @@ describe('A1-T12 and A1-T13 an unknown answer', () => {
         await vi.advanceTimersByTimeAsync(3_600_000)
         expect(calls.filter((method) => method === 'sync')).toHaveLength(6)
         expect(events.filter((event) => event.kind === 'probe-gave-up')).toHaveLength(1)
+        expect(events.filter((event) => event.kind === 'runner-status')).toEqual([{ kind: 'runner-status', status: 'gave-up' }])
+        expect(runnerStatus()).toBe('gave-up')
         expect(events.filter((event) => event.kind === 'probe-unknown')).toHaveLength(6)
         expect(nativeCalls()).toEqual([])
         expect(runner.created).not.toHaveBeenCalled()
         expect(store.writes).toEqual([])
+    })
+})
+
+describe('the runner status', () => {
+    const statusEvents = (events: ScheduleRunEvent[]) => events.filter((event) => event.kind === 'runner-status')
+
+    test('T21: an open host ends running with one event; an unknown answer stays waiting-for-host with none', async () => {
+        const events: ScheduleRunEvent[] = []
+        onScheduleRunEvent((event) => { events.push(event) })
+        expect(runnerStatus()).toBe('waiting-for-host')
+        await scheduledRunsAtBoot()
+        expect(runnerStatus()).toBe('running')
+        expect(statusEvents(events)).toEqual([{ kind: 'runner-status', status: 'running' }])
+        resetScheduledRunBootForTests()
+        resetSchedProbeForTests()
+        events.length = 0
+        syncCode = 'other'
+        await scheduledRunsAtBoot()
+        expect(runnerStatus()).toBe('waiting-for-host')
+        expect(statusEvents(events)).toEqual([])
+    })
+
+    test('T21: a host that gives no incarnation or refuses the page is gave-up with one event, and no runner exists', async () => {
+        const events: ScheduleRunEvent[] = []
+        onScheduleRunEvent((event) => { events.push(event) })
+        handlers.registerPage = () => ({ ok: false, code: 'other' })
+        await scheduledRunsAtBoot()
+        expect(runnerStatus()).toBe('gave-up')
+        expect(statusEvents(events)).toEqual([{ kind: 'runner-status', status: 'gave-up' }])
+        resetScheduledRunBootForTests()
+        resetSchedProbeForTests()
+        events.length = 0
+        handlers.incarnation = () => ({ ok: false, code: 'other' })
+        await scheduledRunsAtBoot()
+        expect(runnerStatus()).toBe('gave-up')
+        expect(statusEvents(events)).toEqual([{ kind: 'runner-status', status: 'gave-up' }])
+        expect(runner.created).not.toHaveBeenCalled()
+    })
+
+    test('T21r: a boot that rejects before it ends is gave-up with one event, the error is rethrown, and no runner is created', async () => {
+        const events: ScheduleRunEvent[] = []
+        onScheduleRunEvent((event) => { events.push(event) })
+        registerNativeSync(() => Promise.reject(new Error('sync failed')))
+        await expect(scheduledRunsAtBoot()).rejects.toThrow('sync failed')
+        expect(runnerStatus()).toBe('gave-up')
+        expect(statusEvents(events)).toEqual([{ kind: 'runner-status', status: 'gave-up' }])
+        expect(runner.created).not.toHaveBeenCalled()
+    })
+
+    test('T21s: a runner start that rejects after the boot ended leaves the status running, with no gave-up event', async () => {
+        const events: ScheduleRunEvent[] = []
+        onScheduleRunEvent((event) => { events.push(event) })
+        runner.started.mockImplementationOnce(async () => { throw new Error('start failed') })
+        await expect(scheduledRunsAtBoot()).rejects.toThrow('start failed')
+        expect(runnerStatus()).toBe('running')
+        expect(statusEvents(events)).toEqual([{ kind: 'runner-status', status: 'running' }])
+    })
+
+    test('a later unknown re-probe whose boot rejects is gave-up', async () => {
+        vi.useFakeTimers()
+        vi.spyOn(console, 'error').mockImplementation(() => { })
+        syncCode = 'other'
+        registerNativeSync(() => Promise.reject(new Error('sync failed')))
+        await scheduledRunsAtBoot()
+        syncCode = 'bad-patch'
+        await vi.advanceTimersByTimeAsync(2_000)
+        await vi.advanceTimersByTimeAsync(0)
+        expect(runnerStatus()).toBe('gave-up')
+    })
+})
+
+describe('the report drain on the native path', () => {
+    const SLOT = '2026-12-19T07:00'
+    const setRuns = (ids: string[]): void => {
+        ;(DBState as unknown as { db: Database }).db = {
+            utilitySchedules: ids.map((id) => ({
+                v: 1, id, action: 'run', target: { kind: 'utility', conversationId: 'c1' }, trigger: { kind: 'wall', time: { h: 7, m: 0 }, repeat: { kind: 'daily' } },
+                run: { presetId: 'p1' }, text: 'hi', createdAt: 1, updatedAt: 1,
+            })),
+        } as unknown as Database
+    }
+
+    test('T26: a listener attached during the boot intake pass gets a host row shown by the report pass, without a visibility change', async () => {
+        const events: ScheduleRunEvent[] = []
+        const calls: string[] = []
+        intake.run.mockImplementation(async (trigger) => {
+            calls.push(trigger)
+            if (trigger === 'boot') {
+                onScheduleRunEvent((event) => { events.push(event) })
+            } else if (trigger === 'report') {
+                showReport({ id: 'r1', slot: SLOT, slotAt: 1, state: 'failed', reason: 'http 500', at: 2 })
+            }
+        })
+        await scheduledRunsAtBoot()
+        await flush()
+        expect(calls).toEqual(['boot', 'report'])
+        expect(events.filter((event) => event.kind === 'outcome')).toEqual([
+            { kind: 'outcome', report: { id: 'r1', slot: SLOT, slotAt: 1, state: 'failed', reason: 'http 500', at: 2 } },
+        ])
+    })
+
+    test('T23: a listener attached before the boot gets the stored state-file outcome once, and the report pass runs', async () => {
+        const events: ScheduleRunEvent[] = []
+        setRuns(['r1'])
+        put({ v: 1, runs: { on: true } })
+        const earlier = createStateFileClaimPort({ now: () => 9_000, owner: { host: 'desktop', incarnation: 'earlier', instance: 'x' } })
+        expect(await earlier.recordOutcome({ id: 'r1', slot: SLOT, slotAt: 1, state: 'missed', reason: 'late' })).toMatchObject({ ok: true })
+        const off = onScheduleRunEvent((event) => { events.push(event) })
+        await scheduledRunsAtBoot()
+        await flush()
+        off()
+        expect(events.filter((event) => event.kind === 'outcome')).toEqual([
+            { kind: 'outcome', report: { id: 'r1', slot: SLOT, slotAt: 1, state: 'missed', reason: 'late', at: 9_000 } },
+        ])
+        expect(intake.run.mock.calls.map((call) => call[0])).toEqual(['boot', 'report'])
+    })
+
+    test('no listener and no outcome written: the boot runs no report pass', async () => {
+        await scheduledRunsAtBoot()
+        await flush()
+        expect(intake.run.mock.calls.map((call) => call[0])).toEqual(['boot'])
     })
 })
 

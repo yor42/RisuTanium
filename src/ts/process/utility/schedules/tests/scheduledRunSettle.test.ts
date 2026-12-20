@@ -42,7 +42,8 @@ import { disarmSchedulesForRestore } from '../scheduleRestoreClear'
 import { getSavedConversation, setConversationWriterParams } from '../../conversations/conversationStore'
 import { inFlightKinds, resetInFlightForTest } from '../../../inFlightWork'
 import { abortAllUtilityRuns, utilityRunLive } from '../../utilityRuns.svelte'
-import { CONVERSATION_ID, ITEM_ID, SLOT, flush, setup, streamOf, until, type Harness } from './scheduledRunHarness'
+import { createScheduledRunner } from '../scheduledRun'
+import { CONVERSATION_ID, ITEM_ID, OWNER, SLOT, SLOT_AT, flush, setup, streamOf, until, type Harness } from './scheduledRunHarness'
 import type { UsageSinkEntry } from '../../../../usage/usageCapture'
 
 let h: Harness
@@ -308,5 +309,49 @@ describe('E4: the run, its timer and its keep-alive end on every path', () => {
         expect(during[0]).toContain('utility')
         expect(inFlightKinds()).not.toContain('utility')
         expect(utilityRunLive(CONVERSATION_ID)).toBe(false)
+    })
+})
+
+describe('T15: a report equals the stored entry', () => {
+    test('a skipped slot is reported with the time the ledger holds, not the runner clock', async () => {
+        h = await setup({ paused: true, portSkewMs: 5 })
+        await h.runner.trigger()
+        await flush()
+        const stored = h.ledger()
+        expect(stored).toMatchObject({ state: 'skipped', reason: 'paused' })
+        expect(h.reports()).toHaveLength(1)
+        expect(h.reports()[0].at).toBe(stored!.at)
+        expect(h.reports()[0].slotAt).toBe(stored!.slotAt)
+    })
+
+    test('a failed settle is reported with the time the ledger holds', async () => {
+        h = await setup({ portSkewMs: 7 })
+        rig.request.mockImplementation(async () => ({ type: 'fail', result: 'x' }))
+        await h.runner.trigger()
+        await flush()
+        const stored = h.ledger()
+        expect(stored).toMatchObject({ state: 'failed' })
+        expect(h.reports()).toHaveLength(1)
+        expect(h.reports()[0].at).toBe(stored!.at)
+    })
+})
+
+describe('T28: a claim\'s own reports never delay its run', () => {
+    test('an outcomes seam that never resolves still lets a claim with reports reach the run', async () => {
+        h = await setup()
+        rig.request.mockImplementation(async () => streamOf(['reply']))
+        // A claim that answers with a displaced report, as one over a stranded claim does; the order's outcomes never settle.
+        const stranded = { id: ITEM_ID, slot: 'earlier', slotAt: 1, state: 'failed' as const, reason: 'interrupted', at: 2 }
+        const port = { ...h.port, claim: async (args: Parameters<typeof h.port.claim>[0]) => {
+            const claim = await h.port.claim(args)
+            return { ...claim, reports: [stranded] }
+        } }
+        const orders: Array<readonly string[] | null> = []
+        const runner = createScheduledRunner({ ...h.seams, port, outcomes: (ids) => { orders.push(ids); return new Promise<void>(() => { }) } })
+        void runner.trigger()
+        await until(() => turns().length >= 3)
+        expect(turns()[2].content).toBe('good morning')
+        expect(orders).toEqual([[ITEM_ID]])
+        runner.stop()
     })
 })
