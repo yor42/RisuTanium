@@ -36,7 +36,10 @@ async function realClients(): Promise<Record<string, ToolSource>> {
     const { WORKSPACE_TOOLS } = await import('../workspaceclient')
     const { irisToolList } = await import('../irisclient')
     const { FOLDER_READ_TOOLS } = await import('../folderclient')
+    const { APPDATA_TOOLS } = await import('../appdata/appDataClient')
     return {
+        // The app-data client lists no tools itself; a run that advertises it offers this constant.
+        'internal:appdata': { getToolList: async () => [...APPDATA_TOOLS] },
         // The folder client lists no tools itself; a run advertises these constants.
         'internal:folder': { getToolList: async () => [...FOLDER_READ_TOOLS] },
         // The Iris client lists no tools itself; the run advertises `irisToolList`.
