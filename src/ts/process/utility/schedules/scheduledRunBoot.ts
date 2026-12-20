@@ -110,6 +110,7 @@ async function bootNative(owner: ScheduleOwner): Promise<void> {
     startHostLifecycle()
     // Intake registration is awaited here, before the boot sync and the intake's first pass; a rejected load fails the boot closed.
     registerIntake((await import('./scheduleIntake')).startScheduleIntake)
+    await (await import('./scheduleNativeSync')).startNativeSync()
     await nativeSyncStart('boot')
     await runIntake('boot')
     bootReady = true

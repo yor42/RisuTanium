@@ -35,6 +35,8 @@ const SAFE_READERS: readonly RegExp[] = [
     /^ts\/process\/mcp\/approvalJudgeRoute\.ts$/,
     // The task preset connection and sampler editors and their format helpers read the global values as the starting point of a pin or sampler and when a task request is built; none runs in row creation (the render-path import check still guards them), and the same-named keys on a task preset are not the chat row's.
     /^lib\/Manager\/ManagerPreset(Connection|Samplers)\.svelte$/, /^ts\/process\/utility\/(presetConnection|taskPreset)\.ts$/,
+    // The scheduled-run preparer reads claudeBatching once, when a due entry is prepared on the page, to refuse a schedule whose Anthropic request would be a batch request; it never runs in row creation (the render-path import check still guards it).
+    /^ts\/process\/utility\/schedules\/schedulePrepare\.ts$/,
 ]
 // Declarations, defaults, migrations and serialisation; the save-effect file is not exempt.
 const DECLARATION_ONLY: readonly RegExp[] = [/^ts\/storage\/(?!.*dbChangeEffects)/]

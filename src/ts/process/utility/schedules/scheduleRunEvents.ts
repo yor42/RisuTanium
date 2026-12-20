@@ -15,6 +15,10 @@ export type ScheduleRunEvent =
     | { kind: 'intake-held', id?: string, slot: string, slotAt: number, reason: string }
     | { kind: 'probe-unknown', attempt: number, cause: string }
     | { kind: 'probe-gave-up' }
+    | { kind: 'prepare-refused', id: string, reason: string }
+    | { kind: 'sync-refused', code: string, id?: string, channel: 'revoke' | 'content' }
+    | { kind: 'sync-owed-at-hide', cause: 'owed' | 'changed' }
+    | { kind: 'sync-owed-cleared' }
 
 type Listener = (event: ScheduleRunEvent) => void
 

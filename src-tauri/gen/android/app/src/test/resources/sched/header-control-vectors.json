@@ -1,0 +1,130 @@
+{
+  "v": 1,
+  "reserved": [
+    "connection",
+    "accept-encoding",
+    "content-length",
+    "transfer-encoding",
+    "host"
+  ],
+  "cases": [
+    {
+      "name": "plain",
+      "headers": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer RISU_SCHED_KEY_PLACEHOLDER_V1"
+      },
+      "sendable": true
+    },
+    {
+      "name": "empty",
+      "headers": {},
+      "sendable": true
+    },
+    {
+      "name": "value-with-tab",
+      "headers": {
+        "X-Note": "a\tb"
+      },
+      "sendable": false
+    },
+    {
+      "name": "value-with-cr",
+      "headers": {
+        "X-Note": "a\rb"
+      },
+      "sendable": false
+    },
+    {
+      "name": "value-with-lf",
+      "headers": {
+        "X-Note": "a\nb"
+      },
+      "sendable": false
+    },
+    {
+      "name": "value-with-nul",
+      "headers": {
+        "X-Note": "a\u0000b"
+      },
+      "sendable": false
+    },
+    {
+      "name": "value-with-del",
+      "headers": {
+        "X-Note": "ab"
+      },
+      "sendable": false
+    },
+    {
+      "name": "value-non-ascii-text",
+      "headers": {
+        "X-Note": "café"
+      },
+      "sendable": true
+    },
+    {
+      "name": "name-with-space",
+      "headers": {
+        "X Note": "a"
+      },
+      "sendable": false
+    },
+    {
+      "name": "name-with-colon",
+      "headers": {
+        "X:Note": "a"
+      },
+      "sendable": false
+    },
+    {
+      "name": "name-empty",
+      "headers": {
+        "": "a"
+      },
+      "sendable": false
+    },
+    {
+      "name": "reserved-connection",
+      "headers": {
+        "connection": "x"
+      },
+      "sendable": false
+    },
+    {
+      "name": "reserved-accept-encoding",
+      "headers": {
+        "accept-encoding": "x"
+      },
+      "sendable": false
+    },
+    {
+      "name": "reserved-content-length",
+      "headers": {
+        "content-length": "x"
+      },
+      "sendable": false
+    },
+    {
+      "name": "reserved-transfer-encoding",
+      "headers": {
+        "transfer-encoding": "x"
+      },
+      "sendable": false
+    },
+    {
+      "name": "reserved-host",
+      "headers": {
+        "host": "x"
+      },
+      "sendable": false
+    },
+    {
+      "name": "reserved-mixed-case",
+      "headers": {
+        "Content-LENGTH": "3"
+      },
+      "sendable": false
+    }
+  ]
+}
