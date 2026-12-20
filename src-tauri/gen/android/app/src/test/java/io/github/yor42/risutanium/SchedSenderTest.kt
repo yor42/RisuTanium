@@ -773,6 +773,80 @@ class SchedSenderTest {
     }
   }
 
+  // K-T1: every row of the page-produced header vectors, both polarities. Each row gets the bearer header the
+  // placement needs unless it carries its own Authorization, so a sendable row always places.
+  @Test
+  fun kT1EveryHeaderVectorRowIsSentOrRefusedBeforeAnyGate() {
+    val root = SchedJson.parse(javaClass.getResourceAsStream("/sched/header-control-vectors.json")!!.readBytes()) as JsonObj
+    val rows = (root["cases"] as JsonArr).items.map { it as JsonObj }
+    assertTrue(rows.size >= 18)
+    assertEquals((root["reserved"] as JsonArr).items.map { (it as JsonStr).value }.toSet(), SchedHeaderRules.reserved)
+    var refused = 0
+    var sent = 0
+    for (row in rows) {
+      val name = row.str("name")!!
+      val members = LinkedHashMap<String, JsonValue>((row["headers"] as JsonObj).members)
+      if (members.keys.none { it == "Authorization" }) members["Authorization"] = JsonStr("Bearer $SCHED_KEY_PLACEHOLDER")
+      val one = SenderKit(headers = SchedJson.stringify(JsonObj(members)))
+      try {
+        one.transport.thenStatus(200)
+        val out = one.send()
+        if ((row["sendable"] as JsonBool).value) {
+          sent++
+          assertEquals(name, 1, one.transport.calls.size)
+          assertTrue(name, out.reason?.startsWith("prepare") != true)
+        } else {
+          refused++
+          assertEquals(name, "prepare (request)", out.reason)
+          assertEquals(name, SCHED_STATE_FAILED, out.state)
+          assertTrue(name, one.gates.isEmpty())
+          assertEquals(name, 0, one.vault.calls.get())
+          assertEquals(name, 0, one.transport.calls.size)
+        }
+      } finally {
+        one.close()
+      }
+    }
+    assertTrue(refused > 0 && sent > 0)
+  }
+
+  // K-T2: a header value with CR is refused once in prepare; no attempt, record, gate or token charge follows.
+  @Test
+  fun kT2ACarriageReturnValueSendsNothingAndIsNotRetried() {
+    val one = SenderKit(headers = "{\"X-Note\":\"a\\rb\",\"Authorization\":\"Bearer $SCHED_KEY_PLACEHOLDER\"}")
+    try {
+      for (i in 1..3) one.transport.then { TransportResult.NotConnected("connect") }
+      val out = one.send()
+      assertEquals("prepare (request)", out.reason)
+      assertEquals(SCHED_STATE_FAILED, out.state)
+      assertEquals(0L, out.usedTokens)
+      assertEquals(0, one.transport.calls.size)
+      assertTrue(one.gates.isEmpty())
+      assertNull(one.listing(1))
+    } finally {
+      one.close()
+    }
+  }
+
+  // K-T3: ordinary headers, a non-ASCII value and a provider version header pass the predicate and reach the transport (what the platform client does with a non-ASCII value is not verified).
+  @Test
+  fun kT3OrdinaryAndNonAsciiValuesReachTheTransport() {
+    val plain = k
+    plain.transport.thenStatus(200)
+    assertEquals(SCHED_STATE_DONE, plain.send().state)
+    val more = SenderKit(
+      headers = "{\"anthropic-version\":\"2023-06-01\",\"X-Note\":\"café\",\"Authorization\":\"Bearer $SCHED_KEY_PLACEHOLDER\"}"
+    )
+    try {
+      more.transport.thenStatus(200)
+      val out = more.send()
+      assertEquals(SCHED_STATE_DONE, out.state)
+      assertEquals(1, more.transport.calls.size)
+    } finally {
+      more.close()
+    }
+  }
+
   // AS-10b (r26): a CLEAR after a V1 end, before the notice: done, no notice.
   @Test
   fun r26AClearAfterTheV1EndSuppressesTheNoticeButStaysDone() {

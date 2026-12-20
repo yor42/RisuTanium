@@ -1151,6 +1151,86 @@ describe('unreadable saved Utility conversations (T42 c-e, MC-7208)', () => {
     })
 })
 
+describe('scheduled replies held outside the database (T-B5)', () => {
+    const counted = { kind: 'counted', total: 4, unreadable: 1 } as const
+
+    async function exportWith(scheduledReplies: RtbExportDeps['scheduledReplies'], log: string[], withKeysAndConversations = false) {
+        const backend = await world.open()
+        const built = rtbDeps({ backend, env: world.env, files: FILES })
+        const openWriter = built.deps.openWriter
+        built.deps.openWriter = async (session, fileName) => {
+            log.push('open')
+            return await openWriter(session, fileName)
+        }
+        const saveFirst = built.deps.saveFirst
+        built.deps.saveFirst = async (quiet) => {
+            log.push('saveFirst')
+            await saveFirst(quiet)
+        }
+        if (withKeysAndConversations) {
+            built.deps.keys = {
+                snapshot: async () => {
+                    log.push('keys:snapshot')
+                    return { values: new Map(), unreadable: new Set(), unavailableNow: new Set(), unreadableNames: [], unavailableNames: [] }
+                },
+                confirm: async () => { log.push('keys:confirm'); return true },
+                lines: () => ({ records: [], late: [] }),
+            }
+            built.deps.conversations = {
+                unreadable: () => ['Alpha'],
+                confirm: async () => { log.push('conversations:confirm'); return true },
+            }
+        }
+        built.deps.scheduledReplies = scheduledReplies
+        const result = await runRtbExportGuarded(built.deps, { fileName: 'test.rtb' })
+        return { ...built, result }
+    }
+
+    test('the count runs before the key snapshot and the confirm follows the conversation confirm, both before the writer and the save', async () => {
+        const log: string[] = []
+        const { result } = await exportWith({
+            leftOut: async () => { log.push('replies:leftOut'); return counted },
+            confirm: async (_session, leftOut) => { log.push(`replies:confirm:${leftOut.kind}`); return true },
+        }, log, true)
+        saved(result)
+        expect(log).toEqual([
+            'replies:leftOut', 'keys:snapshot', 'keys:confirm', 'conversations:confirm', 'replies:confirm:counted', 'open', 'saveFirst',
+        ])
+    })
+
+    test('declining the confirm ends declined with incomplete-data-declined, with no writer and nothing written', async () => {
+        const log: string[] = []
+        const { result, writer } = await exportWith({
+            leftOut: async () => counted,
+            confirm: async () => { log.push('replies:confirm'); return false },
+        }, log)
+        expect(result).toEqual({ status: 'ended', outcome: { status: 'declined', cause: 'incomplete-data-declined' }, report: null })
+        expect(log).toEqual(['replies:confirm'])
+        expect(writer.bytes().length).toBe(0)
+        expect(isBusy()).toBe(false)
+    })
+
+    test('guard: with nothing left out the confirm gets the none answer and the export saves', async () => {
+        const log: string[] = []
+        const { result } = await exportWith({
+            leftOut: async () => ({ kind: 'none' }),
+            confirm: async (_session, leftOut) => { log.push(`replies:confirm:${leftOut.kind}`); return true },
+        }, log)
+        saved(result)
+        expect(log).toEqual(['replies:confirm:none', 'open', 'saveFirst'])
+    })
+
+    test('guard: a caller with no scheduled-reply side saves without a confirm', async () => {
+        const log: string[] = []
+        saved((await exportWith(null, log)).result)
+        expect(log).toEqual(['open', 'saveFirst'])
+    })
+
+    test('the live deps carry the scheduled-reply side', () => {
+        expect(liveRtbExportDeps().scheduledReplies).not.toBeNull()
+    })
+})
+
 describe('the block worker in the export (T-E1 to T-E5)', () => {
     const BLOCK_MIN = 256 * 1024
 

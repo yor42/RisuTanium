@@ -4772,6 +4772,8 @@ export const languageChinese = {
     "backupConversationsConfirm": (what: string) => `.bin 备份中没有存放已保存的工具和混合对话或其限制的位置，因此此备份不会包含：${what}。它们仍保留在此设备上，.rtb 备份则会包含它们。是否创建不含它们的备份？`,
     "backupAssistantsConfirm": (what: string, names: string[], more: number) => `.bin 备份中没有存放助手的位置，因此此备份不会包含：${what}。它们仍保留在此设备上，.rtb 备份则会包含它们。是否创建不含它们的备份？${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n……另有 ${more} 项` : ''}` : ''}`,
     "backupSchedulesConfirm": (what: string) => `.bin 备份中没有存放提醒和计划运行的位置，因此此备份不会包含：${what}。它们仍保留在此设备上，.rtb 备份则会包含它们。是否创建不含它们的备份？`,
+    "backupScheduledRepliesConfirm": (total: number, unreadable: number) => `此设备上有 ${total} 条计划回复存放在数据之外，因此此备份不会包含它们。${unreadable > 0 ? (total === 1 ? '该回复无法读取。' : `其中 ${unreadable} 条无法读取。`) : ''}是否创建不含它们的备份？`,
+    "backupScheduledRepliesUncheckedConfirm": `此设备上可能有存放在数据之外的计划回复，但目前无法检查。此备份不会包含它们。是否仍要创建备份？`,
     "backupAssistantMemoryConfirm": (what: string) => `.bin 备份中没有存放助手记忆笔记的位置，因此此备份不会包含：${what}。它们仍保留在此设备上，.rtb 备份则会包含它们。是否创建不含它们的备份？`,
     "backupSlashCommandsConfirm": (what: string, names: string[], more: number) => `.bin 备份中没有存放自定义斜杠命令的位置，因此此备份不会包含：${what}。它们仍保留在此设备上，.rtb 备份则会包含它们。是否创建不含它们的备份？${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n……另有 ${more} 项` : ''}` : ''}`,
     "backupMcpServersConfirm": (what: string, names: string[], more: number) => `.bin 备份中没有存放 MCP 服务器或其机密值的位置，因此此备份不会包含：${what}。它们仍保留在此设备上，.rtb 备份则会包含它们。是否创建不含它们的备份？${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n……另有 ${more} 项` : ''}` : ''}`,

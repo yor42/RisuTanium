@@ -103,15 +103,25 @@ class SchedBridgeTest {
     assertTrue(b.events.isEmpty())
   }
 
-  // K-T25, INV-10, AS-17: a bridge built the way the activity builds it answers `dormant` and creates no
-  // file even though a sender is registered. K-T31 below keeps the rest of the bridge under syncOpen = true.
+  // K-T5: a bridge built the way the activity builds it (no `syncOpen` argument) with a sender registered
+  // answers `ok`, writes the due copy and records one SYNC rearm.
   @Test
-  fun aProductionBuiltBridgeWithASenderAnswersDormantAndCreatesNoFile() {
+  fun aProductionBuiltBridgeWithASenderSyncsAndWritesTheDueCopy() {
     b.k.sender()
-    assertFalse(SCHED_SYNC_OPEN)
     val answered = ArrayList<String>()
     b.productionBridge.run(BridgeCommand.SchedSync(70, b.entryPatch())) { answered.add(it) }
-    assertEquals(listOf("""{"id":70,"method":"sched.sync","ok":false,"code":"dormant"}"""), answered)
+    assertEquals(listOf("""{"id":70,"method":"sched.sync","ok":true,"gen":1}"""), answered)
+    assertTrue(File(b.k.kit.path(SCHED_DUE_FILE)).isFile)
+    assertEquals(listOf("rearm:SYNC"), b.events.toList())
+    assertEquals(1, ((b.k.kit.state.due.read()) as DueRead.Ready).entries.size)
+  }
+
+  // K-T6: the same production-built bridge with no sender registered answers `dormant` and creates no file.
+  @Test
+  fun aProductionBuiltBridgeWithoutASenderAnswersDormantAndCreatesNoFile() {
+    val answered = ArrayList<String>()
+    b.productionBridge.run(BridgeCommand.SchedSync(71, b.entryPatch())) { answered.add(it) }
+    assertEquals(listOf("""{"id":71,"method":"sched.sync","ok":false,"code":"dormant"}"""), answered)
     assertTrue(b.noFileWork())
     assertTrue(b.k.kit.fs.log.isEmpty())
     assertFalse(File(b.k.kit.state.store.dir).exists())
@@ -356,7 +366,7 @@ class SchedBridgeTest {
     assertTrue(listener.contains("newSchedBridge()"))
     assertTrue(listener.contains("SchedAndroid.observeVisibility(applicationContext)"))
     assertFalse(listener.contains("clearSchedForLegacy"))
-    // K-T25b: the production construction never opens sync.
+    // K-T25b: the production construction relies on the default and passes no `syncOpen`.
     val construction = text.substringAfter("private fun newSchedBridge()").substringBefore("private fun newReplyNotificationsBridge")
     assertTrue(construction.contains("SchedBridge("))
     assertFalse(construction.contains("syncOpen"))

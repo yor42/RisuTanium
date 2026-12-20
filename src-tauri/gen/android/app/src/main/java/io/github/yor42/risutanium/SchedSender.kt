@@ -3,7 +3,7 @@ package io.github.yor42.risutanium
 // The E1 sender: one provider request per attempt, up to three, recorded in the outbox. Plain Kotlin with
 // no android imports; the platform supplies the vault, the transport and the notifier.
 //
-// Order inside send: prepare (POST, https, reserved headers), the first poll and gate(1), one total
+// Order inside send: prepare (POST, https, sendable headers), the first poll and gate(1), one total
 // fail-closed unwrap, placement, then attempts 1..3. An attempt is gate(n) (n > 1), its record key, the
 // ticket (outbox.open), the transport call, the end decision, the end write and a single-key classify. The
 // outcome comes only from SchedVerdict.of on that listing (INV-3). A RETRY verdict (V2, V4) is retried at
@@ -26,6 +26,20 @@ const val SCHED_MAX_ATTEMPTS = 3
 
 private val RETRY_WAITS_MS = longArrayOf(20_000L, 60_000L)
 private val RESERVED_HEADERS = setOf("connection", "accept-encoding", "content-length", "transfer-encoding", "host")
+
+// The one rule for a stored request header, the native twin of the page's headersAreSendable. A name must be an
+// RFC 7230 token (ASCII letters, digits and !#$%&'*+.^_`|~-; an empty name is not one) and not reserved. A value
+// must hold no C0 control character and no DEL; characters from 0x80 up are not refused here, as on the page.
+internal object SchedHeaderRules {
+  private const val TOKEN_PUNCTUATION = "!#$%&'*+.^_`|~-"
+  val reserved: Set<String> get() = RESERVED_HEADERS
+
+  fun isSendable(name: String, value: String): Boolean {
+    if (name.isEmpty() || !name.all { it.code < 0x80 && (it.isLetterOrDigit() || TOKEN_PUNCTUATION.indexOf(it) >= 0) }) return false
+    if (name.lowercase() in RESERVED_HEADERS) return false
+    return value.none { it.code < 0x20 || it.code == 0x7f }
+  }
+}
 
 // Unwraps the stored key envelope. Resolved at send time, never when the graph is built.
 fun interface SchedVault {
@@ -86,7 +100,7 @@ class SchedSender(
     val headers = ArrayList<Pair<String, String>>()
     for ((name, value) in headersObj.members) {
       val text = (value as? JsonStr)?.value ?: return null
-      if (name.lowercase() in RESERVED_HEADERS) return null
+      if (!SchedHeaderRules.isSendable(name, text)) return null
       headers.add(name to text)
     }
     val body = (request["body"] as? JsonStr)?.value ?: return null

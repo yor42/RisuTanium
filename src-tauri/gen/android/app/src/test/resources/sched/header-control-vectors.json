@@ -85,6 +85,20 @@
       "sendable": false
     },
     {
+      "name": "name-non-ascii",
+      "headers": {
+        "Xé": "a"
+      },
+      "sendable": false
+    },
+    {
+      "name": "name-with-nul",
+      "headers": {
+        "X\u0000": "a"
+      },
+      "sendable": false
+    },
+    {
       "name": "reserved-connection",
       "headers": {
         "connection": "x"

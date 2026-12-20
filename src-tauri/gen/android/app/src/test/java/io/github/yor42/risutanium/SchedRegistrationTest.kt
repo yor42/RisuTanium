@@ -7,9 +7,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -23,7 +21,7 @@ private class RegistrationWorker : SchedWorker {
 }
 
 // K-T15 and AS-17: schedStateWith registers the sender and the resolver with no I/O, resolves the vault
-// only at send time, and a production-built bridge stays dormant over the registered state.
+// only at send time, and a production-built bridge over the registered state syncs and creates the sched directory.
 class SchedRegistrationTest {
   private lateinit var dir: File
   private val clock = TestClock(T_S1 + 1000)
@@ -160,20 +158,18 @@ class SchedRegistrationTest {
     assertEquals(0, dir.listFiles()!!.size)
   }
 
-  // AS-17, INV-10: the bridge the activity builds, over a state with the sender registered, answers
-  // `dormant` and leaves no file.
+  // K-T9: the bridge the activity builds, over a state with the sender registered, answers `gen`, creates
+  // the sched directory and records one SYNC rearm.
   @Test
-  fun aProductionBuiltBridgeOverTheRegisteredStateAnswersDormantAndLeavesNoFile() {
+  fun aProductionBuiltBridgeOverTheRegisteredStateSyncsAndCreatesTheSchedDirectory() {
     val state = build()
     assertNotNull(state.runSender)
     val rearms = CopyOnWriteArrayList<RearmReason>()
     val bridge = SchedBridge({ state }, { RegistrationWorker() }, { rearms.add(it) }, { }, { logs.add(it) })
     val answered = CopyOnWriteArrayList<String>()
     bridge.run(BridgeCommand.SchedSync(1, """{"switch":{"on":true},"entries":{"a":${entryJson()}}}""")) { answered.add(it) }
-    assertEquals(listOf("""{"id":1,"method":"sched.sync","ok":false,"code":"dormant"}"""), answered.toList())
-    assertEquals(0, dir.listFiles()!!.size)
-    assertTrue(rearms.isEmpty())
-    assertNull(File(root + "/sched").takeIf { it.exists() })
-    assertFalse(File(root + "/sched/install.json").exists())
+    assertEquals(listOf("""{"id":1,"method":"sched.sync","ok":true,"gen":1}"""), answered.toList())
+    assertTrue(File(root + "/sched").isDirectory)
+    assertEquals(listOf(RearmReason.SYNC), rearms.toList())
   }
 }

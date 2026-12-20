@@ -38,6 +38,7 @@ import { keyStateOf, writeLegacyFromConnections } from "../connections/binTransl
 import { migrateConnections } from "../connections/migrate";
 import { exportKeyReader, type ExportKeyReader, type ExportKeySnapshot } from "../connections/keyVaultStore.svelte";
 import { binKeySnapshot, confirmExportKeys, exportKeysLateText } from "./exportKeys";
+import { confirmScheduledReplies, scheduledRepliesLeftOut } from "./exportScheduledReplies";
 import { readArchivedUnitCharacter } from "./restoreReplace";
 import { repairCharacterTree } from "../storage/characterTreeRepair";
 import { language } from "src/lang";
@@ -1967,11 +1968,16 @@ async function writeLocalBackupWithModules(session: ExportSession, options: Back
     // The wrapped connection keys are read here, before the fork-only and key prompts, so no wait sits between the last
     // prompt and the writer and the writer never needs a vault call; the key confirm follows the fork-only consent.
     const keySnapshot = await binKeySnapshot(db)
+    // The intake pass and its wait come before every prompt of this export that follows, so none sits between the last prompt and the writer.
+    const scheduledReplies = await scheduledRepliesLeftOut(session)
     session.cancel.throwIfCancelled()
     if (!await confirmForkOnlyLeaveOut(session, options, db, forkOnlyLabels)) {
         return { status: 'declined', cause: 'incomplete-data-declined' }
     }
     if (!await confirmOmitConnectionKeys(session, keySnapshot)) {
+        return { status: 'declined', cause: 'incomplete-data-declined' }
+    }
+    if (!await confirmScheduledReplies(session, scheduledReplies)) {
         return { status: 'declined', cause: 'incomplete-data-declined' }
     }
     reportWriterStepWeb(session)
@@ -2400,11 +2406,16 @@ async function writePartialLocalBackupWithModules(session: ExportSession, option
     // before the writer opens.
     const forkOnlyLabels = exportForkOnlyLabels(db, cold)
     const keySnapshot = await binKeySnapshot(db)
+    // The intake pass and its wait come before every prompt of this export that follows, so none sits between the last prompt and the writer.
+    const scheduledReplies = await scheduledRepliesLeftOut(session)
     session.cancel.throwIfCancelled()
     if (!await confirmForkOnlyLeaveOut(session, options, db, forkOnlyLabels)) {
         return { status: 'declined', cause: 'incomplete-data-declined' }
     }
     if (!await confirmOmitConnectionKeys(session, keySnapshot)) {
+        return { status: 'declined', cause: 'incomplete-data-declined' }
+    }
+    if (!await confirmScheduledReplies(session, scheduledReplies)) {
         return { status: 'declined', cause: 'incomplete-data-declined' }
     }
     reportWriterStepWeb(session)

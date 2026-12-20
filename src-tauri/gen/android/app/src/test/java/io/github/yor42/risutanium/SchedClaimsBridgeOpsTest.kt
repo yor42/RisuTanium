@@ -495,7 +495,6 @@ class SchedClaimsBridgeOpsTest {
 
   @Test
   fun withoutAnInstallEveryNewOperationRefusesOrReadsNothingAndCreatesNoFile() {
-    assertFalse(SCHED_SYNC_OPEN)
     ops.register()
     ops.kit.fs.log.clear()
     assertEquals("unarmed", codeOf(ops.call("claim", "p1", "a", T_K1, T_S1, "r1", "h")))

@@ -571,6 +571,7 @@ export function rtbDeps(options: RtbDepsOptions): { deps: RtbExportDeps, writer:
         keyEnv: options.env,
         keys: null,
         conversations: null,
+        scheduledReplies: null,
         ...options.over,
     }
     return { deps, writer }

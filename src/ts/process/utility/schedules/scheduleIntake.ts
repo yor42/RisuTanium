@@ -15,7 +15,7 @@ import { readOnlyReason, type Conversation, type RecordPreset, type Turn } from 
 import { getSavedConversation, importScheduledPair, type WriteResult } from '../conversations/conversationStore'
 import { addUsageTo, reloadOpenConversation, utilityCannotSave, utilityConversation } from '../utilityConversation.svelte'
 import { utilityRunLive } from '../utilityRuns.svelte'
-import type { IntakeTrigger } from './scheduleHostLifecycle'
+import type { IntakeCount, IntakeTrigger } from './scheduleHostLifecycle'
 import type { ScheduleOutcomeReport, ScheduleRunState } from './scheduleLedger'
 import { readSchedules } from './scheduleList'
 import { deliver, emitScheduleRunEvent, type ScheduleRunEvent } from './scheduleRunEvents'
@@ -220,12 +220,21 @@ async function readBody(host: IntakeHost, key: string): Promise<Uint8Array | nul
 const removedOrAbsent = (answer: SchedAnswer<SchedOutboxConsumed>): boolean =>
     answer.kind === 'ok' && (answer.value.result === 'removed' || answer.value.result === 'absent')
 
-type Outcome = { kind: 'acked' | 'deferred' } | { kind: 'held', reason: string }
+/**
+ * What one occurrence's handling ended in. `counted` marks a reply the device holds outside the database, for the export's
+ * count: a deferred occurrence is counted only from the two exits before any import (a readable record not yet settled, a
+ * record still being written), a held one only when it refused before any write or could not be read. The acknowledgement's
+ * deferral, a consume hold and `not-saved` follow an import or a settled occurrence, so the reply is in the database or never existed.
+ */
+type Outcome =
+    | { kind: 'acked' }
+    | { kind: 'deferred', counted: boolean }
+    | { kind: 'held', reason: string, counted: 'held' | 'unreadable' | null }
 
 export interface ScheduleIntake {
-    start(trigger: IntakeTrigger): Promise<void>
+    /** Settles when the pass chain ends, with the final pass's count, or null when that pass could not list the host. */
+    start(trigger: IntakeTrigger): Promise<IntakeCount | null>
     held(): number
-    toTail(): Promise<void>
     resetForTests(): void
 }
 
@@ -263,7 +272,8 @@ function callAll<T extends unknown[]>(listeners: Set<(...args: T) => void>, what
 export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
     const announced = new Set<string>()
     let heldNow = 0
-    let running: Promise<void> | null = null
+    let lastCount: IntakeCount | null = null
+    let running: Promise<IntakeCount | null> | null = null
     let rerun = false
 
     /** Why this occurrence's import is blocked right now, or null. Every check is synchronous, so the stretch can repeat it. */
@@ -300,13 +310,13 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
         return { conversationId: blob.conversationId, saved }
     }
 
-    function hold(occurrence: Occurrence, reason: string): Outcome {
+    function hold(occurrence: Occurrence, reason: string, counted: 'held' | 'unreadable' | null = 'held'): Outcome {
         const key = occurrenceKey(occurrence.id, occurrence.slot, occurrence.slotAt)
         if (!announced.has(key)) {
             announced.add(key)
             seams.emit({ kind: 'intake-held', id: occurrence.id, slot: occurrence.slot, slotAt: occurrence.slotAt, reason })
         }
-        return { kind: 'held', reason }
+        return { kind: 'held', reason, counted }
     }
 
     async function consumeAll(keys: readonly string[]): Promise<boolean> {
@@ -320,7 +330,7 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
 
     async function ack(occurrence: Occurrence): Promise<Outcome> {
         const answer = await seams.host.ack(occurrence.rows.map((row) => row.claimKey))
-        return answer.kind === 'ok' ? { kind: 'acked' } : { kind: 'deferred' }
+        return answer.kind === 'ok' ? { kind: 'acked' } : { kind: 'deferred', counted: false }
     }
 
     function offerReports(occurrence: Occurrence): void {
@@ -384,17 +394,17 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
         const before = stretch.wrote ? stretch.before : Math.max(0, deps.getMarkCount() - 1)
         const exit = await saveAndWait(deps, before, new AbortController().signal)
         if (exit !== 'covered' || seams.cannotSave() !== null) {
-            return hold(occurrence, 'not-saved')
+            return hold(occurrence, 'not-saved', null)
         }
         if (!await consumeAll([...others, successKey])) {
-            return hold(occurrence, 'consume')
+            return hold(occurrence, 'consume', null)
         }
         return await ack(occurrence)
     }
 
     async function handle(occurrence: Occurrence): Promise<Outcome> {
         if (occurrence.rows.length === 0) {
-            return { kind: 'deferred' }
+            return { kind: 'deferred', counted: true }
         }
         const verdicts = occurrence.records.map(({ listing, blob }) => ({
             listing,
@@ -402,10 +412,10 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
             verdict: attemptVerdict({ state: listing.state, outcome: listing.outcome, status: listing.status, detail: listing.detail, reason: null }),
         }))
         if (verdicts.some((entry) => entry.listing.state === 'live')) {
-            return { kind: 'deferred' }
+            return { kind: 'deferred', counted: true }
         }
         if (occurrence.unreadable.length > 0 || verdicts.some((entry) => entry.verdict.cls === 'held')) {
-            return hold(occurrence, 'unreadable')
+            return hold(occurrence, 'unreadable', 'unreadable')
         }
         const success = verdicts.find((entry) => entry.verdict.cls === 'success')
         if (success !== undefined) {
@@ -414,7 +424,7 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
         }
         offerReports(occurrence)
         if (!await consumeAll(verdicts.map((entry) => entry.listing.key))) {
-            return hold(occurrence, 'consume')
+            return hold(occurrence, 'consume', null)
         }
         return await ack(occurrence)
     }
@@ -442,6 +452,8 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
     }
 
     async function pass(): Promise<void> {
+        // A pass that returns early leaves no count: the caller must not read the previous pass's count as this one's.
+        lastCount = null
         const outcomes = await seams.host.listOutcomes()
         if (outcomes.kind !== 'ok') {
             return
@@ -489,6 +501,7 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
         const runIds = seams.runIds()
         const stale = new Set<string>()
         const heldKeys = new Set<string>()
+        const count: IntakeCount = { held: 0, deferred: 0, unreadable: strays }
         let acked = 0
         for (const occurrence of [...occurrences.values()].sort((a, b) => a.slotAt - b.slotAt)) {
             if (!runIds.has(occurrence.id)) {
@@ -499,9 +512,15 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
                 acked += 1
             } else if (outcome.kind === 'held') {
                 heldKeys.add(occurrenceKey(occurrence.id, occurrence.slot, occurrence.slotAt))
+                if (outcome.counted !== null) {
+                    count[outcome.counted] += 1
+                }
+            } else if (outcome.counted) {
+                count.deferred += 1
             }
         }
         heldNow = heldKeys.size + strays
+        lastCount = count
         if (stale.size > 0) {
             callAll(staleListeners, 'stale-id', [...stale])
         }
@@ -511,17 +530,18 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
     }
 
     return {
-        start(_trigger: IntakeTrigger): Promise<void> {
+        start(_trigger: IntakeTrigger): Promise<IntakeCount | null> {
             if (running !== null) {
                 rerun = true
                 return running
             }
-            running = (async (): Promise<void> => {
+            running = (async (): Promise<IntakeCount | null> => {
                 try {
                     do {
                         rerun = false
                         await pass()
                     } while (rerun)
+                    return lastCount
                 } finally {
                     running = null
                 }
@@ -529,18 +549,10 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
             return running
         },
         held: () => heldNow,
-        toTail: async (): Promise<void> => {
-            while (running !== null) {
-                try {
-                    await running
-                } catch {
-                    // The pass's own failure belongs to its starter.
-                }
-            }
-        },
         resetForTests(): void {
             announced.clear()
             heldNow = 0
+            lastCount = null
             running = null
             rerun = false
         },
@@ -626,18 +638,8 @@ function productionIntake(): ScheduleIntake {
 }
 
 /** The intake's entry: one pass (or the re-run of a pass already running) that settles when the chain ends. */
-export function startScheduleIntake(trigger: IntakeTrigger): Promise<void> {
+export function startScheduleIntake(trigger: IntakeTrigger): Promise<IntakeCount | null> {
     return productionIntake().start(trigger)
-}
-
-/** Replies the host stored that this page could not import yet, counted from the last pass; deferred occurrences are not counted. */
-export function heldScheduledReplies(): number {
-    return production === null ? 0 : production.held()
-}
-
-/** Settles when the intake chain is idle. */
-export async function intakeToTail(): Promise<void> {
-    await production?.toTail()
 }
 
 /** Forgets the production intake and the subscribers between tests. */
