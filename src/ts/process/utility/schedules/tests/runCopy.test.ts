@@ -15,9 +15,10 @@ const REASONS: Record<RunFailureReason, true> = {
     'empty-text': true, 'text-too-long': true, 'invalid-time': true, 'invalid-days': true, 'past': true, 'too-soon': true,
     'conversation-gone': true, 'no-preset': true, 'assistant': true, 'preset-refused': true, 'no-model': true, 'max-schedules': true,
     'state-unreadable': true, 'sealed': true, 'unsupported': true, 'arm-failed': true, 'list-refused': true, 'absent': true,
-    'not-editable': true, 'edit-failed': true, 'caps-invalid': true, 'caps-unreadable': true, 'store-refused': true,
+    'not-editable': true, 'edit-failed': true, 'caps-invalid': true, 'caps-unreadable': true, 'store-refused': true, 'native-refused': true,
 }
-const ALL = Object.keys(REASONS) as RunFailureReason[]
+/** `native-refused` has no copy of its own yet (a new line needs the maintainer's wording and all locales); it shows the generic one. */
+const ALL = (Object.keys(REASONS) as RunFailureReason[]).filter((reason) => reason !== 'native-refused')
 
 describe('refusal messages', () => {
     test.each(ALL)('%s has its own non-empty message', (reason) => {
@@ -41,6 +42,10 @@ describe('refusal messages', () => {
         expect(failureText({ reason: 'max-schedules', max: 12 })).toContain('12')
         expect(failureText({ reason: 'preset-refused', presetText: 'This preset has no model.' })).toBe('This preset has no model.')
         expect(failureText({ reason: 'preset-refused' })).toBe(language.scheduledRuns.failPresetRefused)
+    })
+
+    test('a refusal by the host\'s copy shows the generic message until it has its own copy', () => {
+        expect(failureText({ reason: 'native-refused' })).toBe(language.scheduledRuns.failGeneric)
     })
 
     test('an unknown code falls back to the generic message', () => {
