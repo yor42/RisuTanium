@@ -186,6 +186,10 @@
 
     async function setLevel(field: 'mode' | 'quickChat', event: Event & { currentTarget: HTMLSelectElement }): Promise<void> {
         const level = event.currentTarget.value
+        if (field === 'mode' && level === 'after-reply') {
+            await writeBinding({ mode: level })
+            return
+        }
         if (level !== 'off' && level !== 'manual') return
         await writeBinding(field === 'mode' ? { mode: level } : { quickChat: level })
     }
@@ -381,6 +385,7 @@
         <select id="{uid}-mode" class={fieldClass} value={view.readReplies} disabled={writing} onchange={(event) => setLevel('mode', event)} data-testid="manager-voice-mode" data-part="manager-field">
             <option value="off">{text.levelOff}</option>
             <option value="manual">{text.levelManual}</option>
+            <option value="after-reply">{text.levelAfterReply}</option>
             {#if view.readReplies === 'kept'}
                 <option value="kept" disabled>{text.levelKept}</option>
             {/if}

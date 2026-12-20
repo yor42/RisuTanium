@@ -6690,6 +6690,7 @@ export const languageKorean = {
             readReplies: "답변 읽기",
             levelOff: "끔",
             levelManual: "요청 시",
+            levelAfterReply: "답변이 끝날 때마다",
             levelKept: "다른 설정 (변경하기 전까지 유지됨)",
             quickChat: "빠른 채팅",
             quickChatHelp: "빠른 채팅은 이 어시스턴트가 허용하는 범위를 넘어 읽지 않습니다.",

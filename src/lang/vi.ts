@@ -6689,6 +6689,7 @@ export const languageVietnamese = {
             readReplies: "Đọc phản hồi",
             levelOff: "Tắt",
             levelManual: "Theo yêu cầu",
+            levelAfterReply: "Sau mỗi phản hồi",
             levelKept: "Cài đặt khác (giữ nguyên đến khi bạn thay đổi)",
             quickChat: "Trò chuyện nhanh",
             quickChatHelp: "Trò chuyện nhanh không bao giờ đọc nhiều hơn mức trợ lý này cho phép.",

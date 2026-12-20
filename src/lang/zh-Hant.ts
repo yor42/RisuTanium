@@ -6734,6 +6734,7 @@ export const languageChineseTraditional = {
             "readReplies": "朗讀回覆",
             "levelOff": "關閉",
             "levelManual": "依需求",
+            "levelAfterReply": "每次回覆後",
             "levelKept": "其他設定 (變更前保持不變)",
             "quickChat": "快速聊天",
             "quickChatHelp": "快速聊天朗讀的內容不會超出此助手允許的範圍。",

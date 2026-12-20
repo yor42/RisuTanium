@@ -10,8 +10,13 @@ const h = vi.hoisted(() => ({
     android: false,
     models: {} as Record<string, { id: string, format: number }>,
     clearMemo: vi.fn(),
+    saveStopped: false,
 }))
 
+vi.mock('../../../storage/store2/saveLoop', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../storage/store2/saveLoop')>()),
+    isSaveLoopStopped: () => h.saveStopped,
+}))
 vi.mock('../library/libraryRead', async (importOriginal) => ({ ...(await importOriginal<typeof import('../library/libraryRead')>()), clearLibraryReadMemo: h.clearMemo }))
 
 vi.mock('../../request/request', () => ({ requestChatDataMain: h.request }))
@@ -30,9 +35,15 @@ import { LLMFormat } from '../../../model/types'
 import { setPageStorageMode } from '../../../storage/pageStorageMode'
 import { DBState } from '../../../stores.svelte'
 import { addServerConversationGrant, hasServerConversationGrant, noteActiveConversation } from '../../mcp/serverChatGrants.svelte'
-import { advertisedToolKey } from '../../request/toolLoop'
-import { newConversationRecord } from '../conversations/conversationStore'
-import { newUtilityConversation, sendUtility, setUtilityPrompts, setUtilityWorkspace, stopUtility, utilityAvailable, utilityConversation, utilityRefusal } from '../utilityConversation.svelte'
+import { inFlightKinds, subscribeInFlight } from '../../inFlightWork'
+import { advertisedToolKey, capResult, type ToolLoopState } from '../../request/toolLoop'
+import { reminderSinkOf } from '../../mcp/reminderSink'
+import { createAssistant } from '../assistants/assistantStore'
+import { getSavedConversation, newConversationRecord, resetConversationWriter, setConversationHooks } from '../conversations/conversationStore'
+import {
+    continueUtility, deleteSavedConversation, newUtilityConversation, openUtilityConversation, resetSpeechEventsForTests, sendUtility, setUtilityAssistant, setUtilityPrompts,
+    setUtilityWorkspace, stopUtility, subscribeFinalReplies, utilityAvailable, utilityConversation, utilityRefusal, type FinalReplyEvent, type SendResult,
+} from '../utilityConversation.svelte'
 
 type Db = { taskPresets?: Array<Record<string, unknown>>, customAPIFormat?: number, useInstructPrompt?: boolean, utilityConversations?: unknown[] }
 const db = () => DBState.db as unknown as Db
@@ -70,6 +81,7 @@ beforeEach(async () => {
     h.clearMemo.mockClear()
     h.desktop = true
     h.android = false
+    h.saveStopped = false
     h.models = {}
     DBState.db = { taskPresets: [preset()], customAPIFormat: LLMFormat.OpenAICompatible, useInstructPrompt: false } as never
     setPageStorageMode({ kind: 'store2' })
@@ -539,5 +551,462 @@ describe('no workspace (T20)', () => {
         const arg = h.request.mock.calls[0][0]
         expect(arg.tools).toEqual([])
         expect(arg.useStreaming).toBe(true)
+    })
+})
+
+/**
+ * The final-reply observer (T8 to T12 of the HV-TTS-06 plan). NEW: every test here calls an export this stage added, so its
+ * red-before-green evidence is the scratch mutant named per test, not a base run. REAL: the conversation engine, the writer,
+ * the assistant store and the in-flight registry. MOCKED: the request, `DBState` and the save loop's stopped flag.
+ */
+describe('final reply delivery', () => {
+    type Listener = Parameters<typeof subscribeFinalReplies>[0]
+    type FinalEvent = Extract<FinalReplyEvent, { kind: 'final' }>
+
+    const saveNow = vi.fn()
+    let assistantId = ''
+    let errors: ReturnType<typeof vi.spyOn>
+
+    beforeEach(async () => {
+        errors = vi.spyOn(console, 'error').mockImplementation(() => { })
+        resetSpeechEventsForTests()
+        resetConversationWriter()
+        setConversationHooks({ requestSaveNow: saveNow, fetchLogRedactor: () => (_field, text) => text })
+        db().taskPresets = [preset({ persona: 'VOICE' })]
+        const made = createAssistant({ presetId: 'p1' })
+        expect(made.ok).toBe(true)
+        assistantId = (made as { id: string }).id
+        h.request.mockResolvedValue({ type: 'success', result: 'fixed' })
+        await startHybrid()
+    })
+
+    afterEach(() => {
+        resetSpeechEventsForTests()
+        utilityConversation.mode = 'utility'
+        setConversationHooks(null)
+        resetConversationWriter()
+        errors.mockRestore()
+    })
+
+    /** An empty conversation in Hybrid, bound to the assistant unless `bound` is false. */
+    async function startHybrid(bound = true): Promise<void> {
+        expect(await newUtilityConversation(async () => true)).toBe(true)
+        utilityConversation.mode = 'hybrid'
+        if (bound) {
+            expect(setUtilityAssistant(assistantId)).toBe(true)
+        }
+    }
+
+    const HYBRID = { surface: 'hybrid' } as const
+
+    /** Records every event; `onEvent` runs inside the emit, as a real listener does. */
+    function record(onEvent?: Listener): FinalReplyEvent[] {
+        const events: FinalReplyEvent[] = []
+        subscribeFinalReplies((event) => {
+            events.push(event)
+            return onEvent?.(event)
+        })
+        return events
+    }
+
+    const finalsOf = (events: FinalReplyEvent[]): FinalEvent[] => events.filter((event): event is FinalEvent => event.kind === 'final')
+    const kindsOf = (events: FinalReplyEvent[]): string[] => events.map((event) => event.kind === 'cancel' ? `cancel:${event.reason}` : 'final')
+
+    /** What a send leaves behind that a listener must not change. */
+    function outcomeOf(result: SendResult) {
+        const stored = getSavedConversation(utilityConversation.conversationId)
+        return {
+            result,
+            shown: JSON.parse(JSON.stringify(utilityConversation.turns)) as unknown,
+            stored: stored?.turns.map((turn) => ({ role: turn.role, content: turn.content, state: turn.state })),
+            usage: JSON.parse(JSON.stringify(utilityConversation.usage)) as unknown,
+            cap: JSON.parse(JSON.stringify(utilityConversation.cap)) as unknown,
+            checklist: JSON.parse(JSON.stringify(utilityConversation.checklist)) as unknown,
+            runId: utilityConversation.runId,
+            preparing: utilityConversation.preparing,
+            inFlight: inFlightKinds(),
+        }
+    }
+
+    /** A fresh hybrid send with `listener` subscribed first (none when absent). */
+    async function sendWith(listener?: Listener) {
+        resetSpeechEventsForTests()
+        if (listener !== undefined) {
+            subscribeFinalReplies(listener)
+        }
+        await startHybrid()
+        return outcomeOf(await sendUtility('p1', 'broken', HYBRID))
+    }
+
+    describe('delivery (T9)', () => {
+        test('one final, after the stored turn and the release of the in-flight work, naming the stored turn', async () => {
+            let atFire: { storedLast: string | undefined, inFlight: string[], current: boolean } | null = null
+            const events = record((event) => {
+                if (event.kind === 'final') {
+                    atFire = {
+                        storedLast: getSavedConversation(event.owner.conversationId)?.turns.at(-1)?.id,
+                        inFlight: inFlightKinds(),
+                        current: event.isCurrent(),
+                    }
+                }
+            })
+
+            const result = await sendUtility('p1', 'broken', HYBRID)
+
+            expect(result).toEqual({ status: 'sent', saved: true })
+            const finals = finalsOf(events)
+            expect(finals).toHaveLength(1)
+            expect(finals[0].text).toBe('fixed')
+            expect(finals[0].owner).toMatchObject({ conversationId: utilityConversation.conversationId, assistantId, mode: 'hybrid' })
+            expect(finals[0].owner.turnId).toBe(utilityConversation.turnMeta.at(-1)?.id)
+            expect(atFire).toEqual({ storedLast: finals[0].owner.turnId, inFlight: [], current: true })
+            expect(kindsOf(events)).toEqual(['cancel:new-send', 'final'])
+        })
+
+        test('the owner carries the epoch the send began in, so the run\'s own reply is current', async () => {
+            await sendUtility('p1', 'first', HYBRID)
+            const events = record()
+
+            await sendUtility('p1', 'second', HYBRID)
+
+            const [final] = finalsOf(events)
+            expect(final.isCurrent()).toBe(true)
+            expect(final.owner.epoch).toBeGreaterThan(0)
+        })
+
+        test('a tool-advertising run delivers only the final prose, never its step or reminder text', async () => {
+            h.request.mockImplementation(async (arg: { tools: unknown[], toolLoop: ToolLoopState }) => {
+                expect(arg.tools.length).toBeGreaterThan(0)
+                arg.toolLoop.onStep?.({ name: 'current_time', summary: 'CANARY-STEP-SUMMARY', redacted: '', outcome: 'ran' })
+                reminderSinkOf(arg.toolLoop)?.propose({ text: 'CANARY-REMINDER-TEXT', date: '2030-01-01', h: 9, m: 0, zone: 'UTC' })
+                return { type: 'success', result: 'the final prose' }
+            })
+            const events = record()
+
+            await sendUtility('p1', 'broken', HYBRID)
+
+            const finals = finalsOf(events)
+            expect(finals).toHaveLength(1)
+            expect(finals[0].text).toBe('the final prose')
+            expect(JSON.stringify(finals[0])).not.toContain('CANARY')
+            // The step and the reminder card exist on the turn's own data, apart from the delivered text.
+            expect(utilityConversation.steps.map((step) => step.summary)).toEqual(['CANARY-STEP-SUMMARY'])
+            const stored = getSavedConversation(utilityConversation.conversationId)?.turns.at(-1)
+            expect(JSON.stringify(stored)).toContain('CANARY-REMINDER-TEXT')
+            expect(stored?.content).toBe('the final prose')
+            expect(lastTurn().content).toBe('the final prose')
+        })
+    })
+
+    describe('a listener cannot change the outcome (T8)', () => {
+        test('the outcome is the same with no listener, a throwing one on final or cancel, and one that never settles', async () => {
+            const baseline = await sendWith()
+            const never: Listener = () => new Promise<void>(() => { }) as unknown as void
+
+            expect(await sendWith((event) => { if (event.kind === 'final') { throw new Error('final boom') } })).toEqual(baseline)
+            expect(await sendWith((event) => { if (event.kind === 'cancel') { throw new Error('cancel boom') } })).toEqual(baseline)
+            expect(await sendWith(() => { throw new Error('boom') })).toEqual(baseline)
+            expect(await sendWith(never)).toEqual(baseline)
+            expect(baseline.inFlight).toEqual([])
+            expect(errors).toHaveBeenCalled()
+        })
+
+        test('a throwing listener does not keep the next listener from the final or the cancel', async () => {
+            subscribeFinalReplies(() => { throw new Error('boom') })
+            const next = record()
+
+            await sendUtility('p1', 'broken', HYBRID)
+            await newUtilityConversation(async () => true)
+
+            expect(kindsOf(next)).toEqual(['cancel:new-send', 'final', 'cancel:cleared'])
+        })
+
+        test('a listener that never settles does not hold the send', async () => {
+            subscribeFinalReplies(() => new Promise<void>(() => { }) as unknown as void)
+
+            const raced = await Promise.race([
+                sendUtility('p1', 'broken', HYBRID).then(() => 'done'),
+                new Promise<string>((resolve) => setTimeout(() => resolve('held'), 500)),
+            ])
+
+            expect(raced).toBe('done')
+        })
+
+        test('New and Open complete although the cancel listener throws', async () => {
+            await sendUtility('p1', 'broken', HYBRID)
+            const idA = utilityConversation.conversationId
+            expect(getSavedConversation(idA)).toBeDefined()
+            subscribeFinalReplies((event) => { if (event.kind === 'cancel') { throw new Error('cancel boom') } })
+
+            expect(await newUtilityConversation(async () => true)).toBe(true)
+            expect(utilityConversation.conversationId).not.toBe(idA)
+            expect(utilityConversation.turns).toEqual([])
+
+            expect(await openUtilityConversation(idA, async () => true)).toBe('opened')
+            expect(utilityConversation.conversationId).toBe(idA)
+            expect(utilityConversation.turns).toHaveLength(2)
+            expect(errors).toHaveBeenCalled()
+        })
+
+        test('a throwing cancel listener at an accepted send leaves the reply stored and done', async () => {
+            const throwing = record((event) => { if (event.kind === 'cancel') { throw new Error('cancel boom') } })
+
+            const result = await sendUtility('p1', 'broken', HYBRID)
+
+            expect(result).toEqual({ status: 'sent', saved: true })
+            expect(utilityConversation.turns.at(-1)).toMatchObject({ content: 'fixed', state: 'done' })
+            expect(getSavedConversation(utilityConversation.conversationId)?.turns.at(-1)).toMatchObject({ content: 'fixed', state: 'done' })
+            expect(finalsOf(throwing)).toHaveLength(1)
+        })
+
+        test('a listener subscribed during an emit misses that event and sees the next', async () => {
+            const late: FinalReplyEvent[] = []
+            let added = false
+            const first = record(() => {
+                if (!added) {
+                    added = true
+                    subscribeFinalReplies((event) => { late.push(event) })
+                }
+            })
+
+            await sendUtility('p1', 'broken', HYBRID)
+
+            expect(kindsOf(first)).toEqual(['cancel:new-send', 'final'])
+            expect(kindsOf(late)).toEqual(['final'])
+        })
+    })
+
+    describe('what is delivered (T10)', () => {
+        test('a failed reply delivers no final', async () => {
+            h.request.mockResolvedValue({ type: 'fail', result: 'boom' })
+            const events = record()
+
+            await sendUtility('p1', 'broken', HYBRID)
+
+            expect(finalsOf(events)).toEqual([])
+            expect(utilityConversation.turns.at(-1)?.state).toBe('failed')
+        })
+
+        test('a stopped reply delivers no final', async () => {
+            let release: () => void = () => { }
+            const hold = new Promise<void>((resolve) => { release = resolve })
+            h.request.mockResolvedValue({ type: 'streaming', result: streamOf([{ '0': 'par' }], hold) })
+            const events = record()
+
+            const sending = sendUtility('p1', 'broken', HYBRID)
+            await vi.waitFor(() => expect(lastTurn().content).toBe('par'))
+            stopUtility()
+            await sending
+            release()
+
+            expect(finalsOf(events)).toEqual([])
+            expect(lastTurn().state).toBe('stopped')
+        })
+
+        test('a capped reply delivers no final', async () => {
+            h.request.mockImplementation(async (arg: { toolLoop: { capped?: boolean } }) => {
+                arg.toolLoop.capped = true
+                return capResult()
+            })
+            const events = record()
+
+            await sendUtility('p1', 'long job', HYBRID)
+
+            expect(finalsOf(events)).toEqual([])
+            expect(lastTurn().capped).toBeDefined()
+        })
+
+        test('a refused send delivers nothing and cancels nothing', async () => {
+            db().taskPresets = []
+            const events = record()
+
+            const result = await sendUtility('p1', 'broken', HYBRID)
+
+            expect(result).toMatchObject({ status: 'refused', reason: 'preset-gone' })
+            expect(events).toEqual([])
+        })
+
+        test('a send the page cannot save is refused and delivers nothing', async () => {
+            h.saveStopped = true
+            const events = record()
+
+            const result = await sendUtility('p1', 'broken', HYBRID)
+
+            expect(result).toMatchObject({ status: 'refused', reason: 'saving-stopped' })
+            expect(events).toEqual([])
+        })
+
+        test('an empty reply delivers no final', async () => {
+            h.request.mockResolvedValue({ type: 'success', result: '   ' })
+            const events = record()
+
+            await sendUtility('p1', 'broken', HYBRID)
+
+            expect(finalsOf(events)).toEqual([])
+        })
+
+        test('a Utility-mode send delivers no final', async () => {
+            await newUtilityConversation(async () => true)
+            utilityConversation.mode = 'utility'
+            const events = record()
+
+            await sendUtility('p1', 'broken', HYBRID)
+
+            expect(finalsOf(events)).toEqual([])
+            expect(lastTurn().state).toBe('done')
+        })
+
+        test('a Hybrid send bound to no assistant delivers no final', async () => {
+            await startHybrid(false)
+            expect(utilityConversation.assistantId).toBeNull()
+            const events = record()
+
+            await sendUtility('p1', 'broken', HYBRID)
+
+            expect(finalsOf(events)).toEqual([])
+            expect(lastTurn().state).toBe('done')
+        })
+
+        test('a send without the hybrid surface delivers no final', async () => {
+            const events = record()
+
+            await sendUtility('p1', 'broken')
+            await sendUtility('p1', 'again', { surface: 'quick-chat' })
+
+            expect(finalsOf(events)).toEqual([])
+        })
+    })
+
+    describe('a New from the end of the run (T11)', () => {
+        test('a New started when the in-flight work ends delivers no final into the new conversation', async () => {
+            const events = record()
+            let began = false
+            let started = false
+            const idA = utilityConversation.conversationId
+            const unsubscribe = subscribeInFlight(() => {
+                if (inFlightKinds().includes('utility')) {
+                    began = true
+                }
+                else if (began && !started) {
+                    started = true
+                    void newUtilityConversation(async () => true)
+                }
+            })
+
+            try {
+                await sendUtility('p1', 'broken', HYBRID)
+            }
+            finally {
+                unsubscribe()
+            }
+
+            expect(started).toBe(true)
+            expect(utilityConversation.conversationId).not.toBe(idA)
+            expect(getSavedConversation(idA)?.turns.at(-1)).toMatchObject({ content: 'fixed', state: 'done' })
+            expect(finalsOf(events)).toEqual([])
+            expect(kindsOf(events)).toEqual(['cancel:new-send', 'cancel:cleared'])
+        })
+    })
+
+    describe('cancel events (T12)', () => {
+        test('an accepted send cancels with new-send and a refused send cancels nothing', async () => {
+            const events = record()
+
+            await sendUtility('p1', 'first', HYBRID)
+            expect(kindsOf(events)).toEqual(['cancel:new-send', 'final'])
+
+            events.length = 0
+            utilityConversation.runId = 'someone-else'
+            expect(await sendUtility('p1', 'second', HYBRID)).toMatchObject({ status: 'refused', reason: 'busy' })
+            utilityConversation.runId = null
+            expect(events).toEqual([])
+        })
+
+        test('an accepted continue cancels with new-send and delivers the new reply', async () => {
+            h.request.mockImplementationOnce(async (arg: { toolLoop: { capped?: boolean } }) => {
+                arg.toolLoop.capped = true
+                return capResult()
+            })
+            await sendUtility('p1', 'long job', HYBRID)
+            const events = record()
+
+            const result = await continueUtility('p1', HYBRID)
+
+            expect(result.status).toBe('sent')
+            expect(kindsOf(events)).toEqual(['cancel:new-send', 'final'])
+            expect(finalsOf(events)[0].owner.turnId).toBe(utilityConversation.turnMeta.at(-1)?.id)
+            expect(finalsOf(events)[0].isCurrent()).toBe(true)
+        })
+
+        test('a continue with nothing capped is refused and cancels nothing', async () => {
+            await sendUtility('p1', 'first', HYBRID)
+            const events = record()
+
+            expect(await continueUtility('p1', HYBRID)).toMatchObject({ status: 'refused', reason: 'stale' })
+
+            expect(events).toEqual([])
+        })
+
+        test('New and a delete of the open conversation cancel with cleared', async () => {
+            await sendUtility('p1', 'first', HYBRID)
+            const events = record()
+
+            await newUtilityConversation(async () => true)
+            expect(kindsOf(events)).toEqual(['cancel:cleared'])
+
+            await startHybrid()
+            await sendUtility('p1', 'second', HYBRID)
+            events.length = 0
+            expect(await deleteSavedConversation(utilityConversation.conversationId, async () => true)).toBe(true)
+            expect(kindsOf(events)).toEqual(['cancel:cleared'])
+        })
+
+        test('Open of another conversation cancels with opened; a same-id or unknown open cancels nothing', async () => {
+            await sendUtility('p1', 'first', HYBRID)
+            const idA = utilityConversation.conversationId
+            await startHybrid()
+            await sendUtility('p1', 'second', HYBRID)
+            const events = record()
+
+            expect(await openUtilityConversation(utilityConversation.conversationId, async () => true)).toBe('opened')
+            expect(await openUtilityConversation('no-such-conversation', async () => true)).toBe('unavailable')
+            expect(events).toEqual([])
+
+            expect(await openUtilityConversation(idA, async () => true)).toBe('opened')
+            expect(kindsOf(events)).toEqual(['cancel:opened'])
+        })
+
+        test.each([
+            ['a new send', async () => { await sendUtility('p1', 'next', HYBRID) }],
+            ['New', async () => { await newUtilityConversation(async () => true) }],
+            ['Open', async () => {
+                const other = utilityConversation.conversationId
+                await startHybrid()
+                await sendUtility('p1', 'other', HYBRID)
+                await openUtilityConversation(other, async () => true)
+            }],
+        ])('a reply is no longer current after %s', async (_name, act) => {
+            const events = record()
+            await sendUtility('p1', 'first', HYBRID)
+            const [final] = finalsOf(events)
+            expect(final.isCurrent()).toBe(true)
+
+            await act()
+
+            expect(final.isCurrent()).toBe(false)
+        })
+
+        test('a reply is no longer current once its assistant or mode changes', async () => {
+            const events = record()
+            await sendUtility('p1', 'first', HYBRID)
+            const [final] = finalsOf(events)
+
+            utilityConversation.mode = 'utility'
+            expect(final.isCurrent()).toBe(false)
+            utilityConversation.mode = 'hybrid'
+            expect(final.isCurrent()).toBe(true)
+            utilityConversation.assistantId = null
+            expect(final.isCurrent()).toBe(false)
+        })
     })
 })

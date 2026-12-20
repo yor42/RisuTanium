@@ -185,9 +185,9 @@ describe('a run with a workspace', () => {
         expect(utilityConversation.runId).toBeNull()
     })
 
-    test('a send takes its workspace from the conversation choice alone; it has no per-send workspace parameter', async () => {
-        expect(sendUtility.length).toBe(2)
-        await (sendUtility as unknown as (presetId: string, text: string, ...extra: unknown[]) => Promise<unknown>)('p1', 'go', 'w1')
+    test('a send takes its workspace from the conversation choice alone; its only extra parameter is the send options, which carry no workspace', async () => {
+        expect(sendUtility.length).toBe(3)
+        await (sendUtility as unknown as (presetId: string, text: string, ...extra: unknown[]) => Promise<unknown>)('p1', 'go', { workspaceId: 'w1' })
 
         expect(sent().toolLoop?.workspace).toBeUndefined()
         expect(getUtilityWorkspace()).toBeNull()

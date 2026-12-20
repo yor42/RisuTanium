@@ -130,3 +130,18 @@ describe('the voice UI modules in a context without a window (T-N1)', () => {
         expect(loads.names).toEqual([])
     })
 })
+
+describe('the automatic reading module in a context without a window', () => {
+    it('loads through the barrel and prepares a reply to its typed result without a lazy module', async () => {
+        expect(typeof window).toBe('undefined')
+        const autoRead = await import('../autoRead')
+        const entry = await import('../voiceUiEntry')
+        expect(autoRead.prepareAutoReading).toBeTypeOf('function')
+        expect(entry.prepareAutoReading).toBe(autoRead.prepareAutoReading)
+
+        const env = { inApp: false, refresh: async () => {}, snapshot: () => ({ loaded: true, raw: {} }), lookup: { find: () => 'ok' as const } }
+        expect(await autoRead.prepareAutoReading({ assistantId: 'a', text: 'Hi.', isCurrent: () => true }, env)).toEqual({ kind: 'off' })
+        await vi.dynamicImportSettled()
+        expect(loads.names).toEqual([])
+    })
+})
