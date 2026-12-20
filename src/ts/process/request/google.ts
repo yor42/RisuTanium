@@ -445,8 +445,11 @@ export async function requestGoogleCloudVertex(arg:RequestDataArgumentExtended):
     // Taken before the key read begins: the read can await, and an invalidation during it must make
     // the token attempt stale.
     const vertexTicket = vertexTokenTicket()
-    const vertexPrivateKey = await readKeyField(db, 'vertexPrivateKey')
-    if(arg.modelInfo.format === LLMFormat.VertexAIGemini && isSecretRef(vertexPrivateKey)){
+    // The global Vertex account authenticates only requests to Google's own Vertex hosts. A route with its own
+    // destination carries its connection's key in the url and never receives a token minted from that account.
+    const useGlobalVertexAuth = arg.modelInfo.format === LLMFormat.VertexAIGemini && !arg.customURL
+    const vertexPrivateKey = useGlobalVertexAuth ? await readKeyField(db, 'vertexPrivateKey') : ''
+    if(useGlobalVertexAuth && isSecretRef(vertexPrivateKey)){
         // A token minted from a referenced key is derived from a secret that is not stored, so it is
         // kept in memory only and never written to the database.
         if (!db.vertexClientEmail) {
@@ -466,7 +469,7 @@ export async function requestGoogleCloudVertex(arg:RequestDataArgumentExtended):
             headers['Authorization'] = "Bearer " + answer.token
         }
     }
-    else if(arg.modelInfo.format === LLMFormat.VertexAIGemini){
+    else if(useGlobalVertexAuth){
         // A request preview never acquires or renews a credential and never writes the database.
         if(arg.previewBody){
             headers['Authorization'] = "Bearer "
@@ -492,7 +495,11 @@ export async function requestGoogleCloudVertex(arg:RequestDataArgumentExtended):
     // an unusable reference in the Gemini key must not fail it.
     const urlCarriesKey = !!arg.customURL || arg.modelInfo.format !== LLMFormat.VertexAIGemini
     let apiKey = urlCarriesKey
-        ? await sendPinnedOr(arg, async () => arg.key ? await sendArgKey(arg) : await sendKeyLine(arg, 'google.accessToken'))
+        ? await sendPinnedOr(arg, async () => arg.key
+            ? await sendArgKey(arg)
+            // A route with its own destination sends its own connection's key, empty when blank; the global Gemini
+            // key goes only to Google's own host.
+            : arg.customURL ? '' : await sendKeyLine(arg, 'google.accessToken'))
         : (arg.key || await readKeyField(db, 'google.accessToken'))
 
     if(arg.customURL){
