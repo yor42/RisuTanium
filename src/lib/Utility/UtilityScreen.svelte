@@ -82,6 +82,7 @@
     import ConversationHistory from './ConversationHistory.svelte'
     import BuiltinToolsToggle from './BuiltinToolsToggle.svelte'
     import ConversationLimits from './ConversationLimits.svelte'
+    import ReminderCard from './ReminderCard.svelte'
     import ReminderEditor from './ReminderEditor.svelte'
     import ScheduleRunCard from './ScheduleRunCard.svelte'
     import { runsSupported } from 'src/ts/process/utility/schedules/runCommands'
@@ -564,6 +565,9 @@
                     </div>
                     <!-- Reply text is shown as plain text only; it is never parsed as markup. -->
                     <div class="whitespace-pre-wrap break-words" data-testid="utility-turn-text">{turn.content}</div>
+                    {#if turn.role === 'assistant' && turn.state !== 'streaming' && saved && (utilityConversation.turnMeta[index]?.id ?? '') !== ''}
+                        <ReminderCard conversationId={conversationId} turnId={utilityConversation.turnMeta[index].id} refreshKey={utilityConversation.runId ?? ''} />
+                    {/if}
                     {#if turn.truncated}
                         <div class="text-sm text-textcolor2" data-testid="utility-turn-truncated">{language.utility.savedCopyShortened}</div>
                     {/if}

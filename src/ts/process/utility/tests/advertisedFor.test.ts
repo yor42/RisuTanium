@@ -200,6 +200,36 @@ describe('advertisedFor', () => {
         expect(advertisedFor({ mode: 'utility', workspace: null, checklist: true }).tools.map(tool => tool.name)).toEqual(['update_checklist'])
     })
 
+    const REMIND_KEY = advertisedToolKey('propose_reminder', 'internal:remind')
+
+    test.each(['utility', 'hybrid'] as const)('R-T12 %s without a workspace offers the reminder tool after the pure tools and the checklist, under its own client', (mode) => {
+        const { tools, advertised } = advertisedFor({ mode, workspace: null, pure: true, checklist: true, remind: true })
+
+        expect(tools.map(tool => `${tool.mcpURL}#${tool.name}`)).toEqual([
+            ...['current_time', 'calculate', 'roll_dice', 'convert_units'].map(name => `internal:pure#${name}`), 'internal:checklist#update_checklist', 'internal:remind#propose_reminder',
+        ])
+        expect(advertised.has(REMIND_KEY)).toBe(true)
+    })
+
+    test.each([undefined, false] as const)('R-T12 guard: remind %s offers no reminder tool in any kind of run (MR23)', (remind) => {
+        expect(advertisedFor({ mode: 'utility', workspace: null, pure: true, checklist: true, remind }).advertised.has(REMIND_KEY)).toBe(false)
+        expect(advertisedFor({ mode: 'hybrid', workspace: { id: 'w1' }, remind }).advertised.has(REMIND_KEY)).toBe(false)
+    })
+
+    test('R-T12 a run with a workspace is never offered the reminder tool, whatever the flag says (MR23)', () => {
+        for (const mode of ['utility', 'hybrid'] as const) {
+            const { tools, advertised } = advertisedFor({ mode, workspace: { id: 'w1' }, folder: FOLDER, scripts: [SCRIPT_TOOL], servers: [SERVER_TOOL], pure: true, checklist: true, remind: true })
+            expect(advertised.has(REMIND_KEY)).toBe(false)
+            expect(tools.some(tool => tool.name === 'propose_reminder')).toBe(false)
+        }
+    })
+
+    test('R-T12 a read-only request is never offered the reminder tool, whatever the flag says (MR23)', () => {
+        const { tools, advertised } = advertisedFor({ mode: 'utility', workspace: null, pure: true, checklist: true, remind: true, readOnly: true })
+        expect(advertised.has(REMIND_KEY)).toBe(false)
+        expect(tools.map(tool => tool.name)).toEqual(['current_time', 'calculate', 'roll_dice', 'convert_units'])
+    })
+
     test('no workspace offers no script', () => {
         const { tools, advertised } = advertisedFor({ mode: 'utility', workspace: null, scripts: [SCRIPT_TOOL] })
 
