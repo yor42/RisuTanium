@@ -12,6 +12,9 @@ import type { ScheduleOutcomeReport } from './scheduleLedger'
 export type ScheduleRunEvent =
     | { kind: 'outcome', report: ScheduleOutcomeReport }
     | { kind: 'clock-changed', id: string, slotAt: number }
+    | { kind: 'intake-held', id?: string, slot: string, slotAt: number, reason: string }
+    | { kind: 'probe-unknown', attempt: number, cause: string }
+    | { kind: 'probe-gave-up' }
 
 type Listener = (event: ScheduleRunEvent) => void
 

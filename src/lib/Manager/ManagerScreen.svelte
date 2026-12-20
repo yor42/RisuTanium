@@ -150,19 +150,23 @@
             >{label}</button>
         {/each}
     </div>
+    <!-- Each scrolling pane is the containing block of its positioned descendants (the visually hidden inputs and live
+         regions), so they scroll and clip with it. Without it they sit against the page and stretch it past the screen,
+         and the page itself can then scroll: bringing a focused field above the soft keyboard would move the whole manager
+         up and leave a blank band above the keyboard. -->
     <div class="flex min-h-0 w-full grow {stacked ? 'flex-col' : 'flex-row'}" data-part="manager-body" bind:this={bodyRoot}>
         {#if tab === 'assistants'}
-            <div class="min-h-0 min-w-0 grow overflow-y-auto p-4" data-testid="manager-assistants-pane">
+            <div class="relative min-h-0 min-w-0 grow overflow-y-auto p-4" data-testid="manager-assistants-pane">
                 <ManagerAssistants nav={assistantNav} onnewpreset={newPresetForAssistant} />
             </div>
         {/if}
         {#if tab === 'presets' && (!stacked || view === 'list')}
-            <div class="min-h-0 overflow-y-auto p-4 {stacked ? 'w-full' : 'w-72 shrink-0 border-r border-darkborderc'}" data-testid="manager-list-pane" data-part="manager-list-pane">
+            <div class="relative min-h-0 overflow-y-auto p-4 {stacked ? 'w-full' : 'w-72 shrink-0 border-r border-darkborderc'}" data-testid="manager-list-pane" data-part="manager-list-pane">
                 <ManagerPresetList {presets} selectedId={selectedId} onselect={select} onnew={create} />
             </div>
         {/if}
         {#if tab === 'presets' && (!stacked || view === 'editor')}
-            <div class="min-h-0 min-w-0 grow overflow-y-auto p-4" data-testid="manager-editor-pane" data-part="manager-editor-pane">
+            <div class="relative min-h-0 min-w-0 grow overflow-y-auto p-4" data-testid="manager-editor-pane" data-part="manager-editor-pane">
                 {#if selected !== undefined}
                     {#key selected.id}
                         <ManagerPresetEditor

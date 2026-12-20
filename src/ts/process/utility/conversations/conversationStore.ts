@@ -5,10 +5,11 @@ import { canonicalJson } from '../../../storage/store2/format/canonicalJson'
 import { DBState } from '../../../stores.svelte'
 import { escapeBidiControls } from '../../mcp/bidiEscape'
 import {
-    boundAssistantTurn, canContinueCapped, cutToCodePoints, ENTRY_MAX_BYTES, isPlaceholder, PRESET_NAME_MAX, STEP_NAME_MAX, STEP_SUMMARY_MAX,
+    boundAssistantTurn, canContinueCapped, cutToCodePoints, ENTRY_MAX_BYTES, isPlaceholder, PRESET_NAME_MAX, readOnlyReason, STEP_NAME_MAX, STEP_SUMMARY_MAX,
     TITLE_MAX, turnBytes, type Conversation, type ConversationRecord, type Placeholder, type RecordPreset, type SavedConversation, type Step, type Turn,
 } from './conversationModel'
 import { checklistJson, readChecklist, type ChecklistItem } from './checklist'
+import { REMINDER_CARDS_KEY, readReminderCards } from './reminderCards'
 
 /**
  * The writer of saved Utility conversations: every change to `DBState.db.utilityConversations` goes through here.
@@ -376,6 +377,36 @@ export function settleAssistantTurn(id: string, turn: Turn, turnBytesLimit: numb
     return { ok: true }
 }
 
+/**
+ * A reply the host stored while the page was away, imported as one user turn and one assistant turn in a single assignment.
+ * Either turn id already present answers `exists` and changes nothing, so an import repeated after a crash adds no second
+ * pair. The ids are the caller's (derived from the host's record key), which is what makes the answer an identity check.
+ */
+export function importScheduledPair(id: string, user: Turn, assistant: Turn, preset: RecordPreset | null, turnBytesLimit: number): WriteResult {
+    const index = indexOfReadable(id)
+    if (index < 0) {
+        return { ok: false, reason: 'absent' }
+    }
+    const held = currentList()[index] as Conversation
+    if (held.turns.some(turn => turn.id === user.id || turn.id === assistant.id)) {
+        return { ok: false, reason: 'exists' }
+    }
+    const next: Conversation = {
+        id: held.id,
+        record: { ...held.record, preset, updatedAt: assistant.at },
+        turns: [...held.turns, plainTurn(user), storedAssistantTurn(assistant, turnBytesLimit)],
+    }
+    if (entryGuardTripped(next)) {
+        return { ok: false, reason: 'entry-full' }
+    }
+    const list = replaceAt(index, next)
+    if (!pagesFit(list)) {
+        return { ok: false, reason: 'too-many-pages' }
+    }
+    assign(list)
+    return { ok: true }
+}
+
 export type RecordFieldWrite =
     | { key: 'usage', value: JsonValue }
     | { key: 'lastPrompt', value: JsonValue }
@@ -420,6 +451,56 @@ export function writeChecklist(id: string, items: readonly ChecklistItem[]): { o
     const next: Conversation = { id: held.id, record: { ...held.record, checklist: value }, turns: held.turns }
     assign(replaceAt(index, next))
     return { ok: true, value }
+}
+
+export type ReminderOutcomeRefusal = 'absent' | 'read-only' | 'no-turn' | 'unreadable' | 'no-card' | 'not-pending'
+
+/**
+ * The person's answer to a reminder card: one card of one stored assistant turn moves from `pending` to `confirmed` or
+ * `dismissed`, with the time of the answer. Only that transition is written. A placeholder, deleted or newer-mode
+ * conversation, a turn that is missing, a member this build cannot read (any other version, a malformed card), a missing
+ * card and a card that was already answered are refused with nothing assigned. Every other member of the turn, and every
+ * unknown member of the cards member and of each card, is written back unchanged. No save is requested: the caller asks for
+ * it after the reminder is written. The chunk guards of the other writers are not re-run: the outcome adds about 30 bytes, which
+ * can move a chunk boundary only at the entry and page ceilings, far beyond any realistic list.
+ */
+export function writeReminderCardOutcome(
+    conversationId: string,
+    turnId: string,
+    n: number,
+    outcome: { state: 'confirmed' | 'dismissed', decidedAt: number },
+): { ok: true } | { ok: false, reason: ReminderOutcomeRefusal } {
+    const index = indexOfReadable(conversationId)
+    if (index < 0) {
+        return { ok: false, reason: 'absent' }
+    }
+    const held = currentList()[index] as Conversation
+    if (readOnlyReason(held) !== null) {
+        return { ok: false, reason: 'read-only' }
+    }
+    const turnIndex = held.turns.findIndex(turn => turn.id === turnId && turn.role === 'assistant')
+    if (turnIndex < 0) {
+        return { ok: false, reason: 'no-turn' }
+    }
+    const turn = held.turns[turnIndex]
+    const read = readReminderCards(turn)
+    if (read.kind === 'newer') {
+        return { ok: false, reason: 'unreadable' }
+    }
+    const card = read.kind === 'cards' ? read.cards.find(item => item.n === n) : undefined
+    if (card === undefined) {
+        return { ok: false, reason: 'no-card' }
+    }
+    if (card.state !== 'pending' || (outcome.state !== 'confirmed' && outcome.state !== 'dismissed') || !Number.isFinite(outcome.decidedAt)) {
+        return { ok: false, reason: 'not-pending' }
+    }
+    // The stored member, copied as plain JSON, so unknown members at any depth stay and no reactive proxy is written.
+    const member = JSON.parse(JSON.stringify(turn[REMINDER_CARDS_KEY])) as { items: Array<Record<string, JsonValue>> }
+    member.items = member.items.map(item => item.n === n ? { ...item, state: outcome.state, decidedAt: outcome.decidedAt } : item)
+    const turns = [...held.turns]
+    turns[turnIndex] = { ...turn, [REMINDER_CARDS_KEY]: member }
+    assign(replaceAt(index, { id: held.id, record: held.record, turns }))
+    return { ok: true }
 }
 
 /**

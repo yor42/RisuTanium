@@ -54,6 +54,7 @@ import type { ColdUnitRead } from 'src/ts/storage/store2/legacy/storeReader'
 import { createSaveEncoder } from 'src/ts/storage/store2/saveEncoder'
 import { readTreeBytes } from 'src/ts/storage/store2/treeBytes'
 import { getActiveStore2Save, getModuleLoader, resetStore2SaveForTest } from 'src/ts/storage/store2/saveActive'
+import { bootBaselineStamp, resetBootBaselineForTests } from 'src/ts/storage/store2/baselineStamp'
 import { resetResidencyForTest } from 'src/ts/storage/store2/residencyActive'
 import type { Store2Session } from 'src/ts/storage/store2/session'
 import { BLOCKED_TABLE, blockedScreen } from 'src/ts/storage/store2/ui/bootText'
@@ -656,6 +657,15 @@ describe('new behaviour: row 5, a normal store2 profile', () => {
         const node = rig({ memory: world.memory, kind: 'node' })
         expectStoreResult(await node.dispatch())
         expect((getActiveStore2Save() as { lineage?: unknown } | null)?.lineage).toBeDefined()
+    })
+
+    test('the boot records the stamp of the baseline it opened, on a Tauri page too, and a boot that opened nothing stays unknown', async () => {
+        resetBootBaselineForTests()
+        expect(bootBaselineStamp()).toEqual({ known: false })
+        const world = await seedWorld()
+        const tauri = rig({ memory: world.memory, kind: 'tauri' })
+        expectStoreResult(await tauri.dispatch())
+        expect(bootBaselineStamp().known).toBe(true)
     })
 })
 

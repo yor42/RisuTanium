@@ -9,8 +9,8 @@
 
 export type ScheduleOwner = { host: string, incarnation: string, instance: string }
 export type ScheduleRunState = 'claimed' | 'done' | 'failed' | 'skipped' | 'missed'
-/** Why a running run is stopped from outside. */
-export type ScheduleAbortCause = 'restore'
+/** Why a running run is stopped from outside: a restore replaces the profile, or the host's claim row carries a cancel mark. */
+export type ScheduleAbortCause = 'restore' | 'cancelled'
 
 /** What a page makes of the owner of a `claimed` entry. */
 export type ClaimClass = 'own-live' | 'own-stranded' | 'abandoned' | 'pending-instance' | 'other-host'

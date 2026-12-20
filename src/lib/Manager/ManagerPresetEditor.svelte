@@ -143,25 +143,45 @@
     <span class="text-textcolor2">{language.utility.editor.model}</span>
     <ModelList bind:value={preset.model} />
 
-    <span id="{uid}-temperature-label" class="text-textcolor2">{language.utility.editor.temperature}</span>
-    <CheckInput
-        name={language.utility.editor.useGlobalTemperature}
-        check={preset.temperature === undefined}
-        onChange={setGlobalTemperature}
-    />
-    {#if preset.temperature !== undefined}
-        <NumberInput id="{uid}-temperature" labelId="{uid}-temperature-label" min={0} max={TASK_PRESET_TEMPERATURE_MAX} value={preset.temperature} onChange={(event) => setTemperature(event.currentTarget.valueAsNumber)} />
-    {/if}
+    <!-- The same row shape as the sampler rows: the label with its "Use global" switch on one line, the accent rule while
+         the row overrides the global value, and a transparent rule of the same width while it does not. -->
+    <div class="mt-2 flex flex-col gap-3" data-testid="manager-preset-generation">
+        <div class="flex flex-col gap-1 border-l-2 pl-3 {preset.temperature === undefined ? 'border-transparent' : 'border-borderc'}" data-part="manager-sampler">
+            <div class="flex flex-wrap items-center justify-between gap-x-3" data-part="manager-sampler-head">
+                <span id="{uid}-temperature-label" class="min-w-0 text-textcolor2 [overflow-wrap:anywhere]" data-part="manager-sampler-label">{language.utility.editor.temperature}</span>
+                <CheckInput
+                    className="min-h-11"
+                    margin={false}
+                    grayText
+                    name={language.utility.manager.samplers.useGlobal}
+                    label={language.utility.editor.useGlobalTemperature}
+                    check={preset.temperature === undefined}
+                    onChange={setGlobalTemperature}
+                />
+            </div>
+            {#if preset.temperature !== undefined}
+                <NumberInput id="{uid}-temperature" labelId="{uid}-temperature-label" min={0} max={TASK_PRESET_TEMPERATURE_MAX} value={preset.temperature} onChange={(event) => setTemperature(event.currentTarget.valueAsNumber)} />
+            {/if}
+        </div>
 
-    <span id="{uid}-max-tokens-label" class="text-textcolor2">{language.utility.editor.maxTokens}</span>
-    <CheckInput
-        name={language.utility.editor.useGlobalMaxTokens}
-        check={preset.maxTokens === undefined}
-        onChange={setGlobalMaxTokens}
-    />
-    {#if preset.maxTokens !== undefined}
-        <NumberInput id="{uid}-max-tokens" labelId="{uid}-max-tokens-label" min={1} value={preset.maxTokens} onChange={(event) => setMaxTokens(event.currentTarget.valueAsNumber)} />
-    {/if}
+        <div class="flex flex-col gap-1 border-l-2 pl-3 {preset.maxTokens === undefined ? 'border-transparent' : 'border-borderc'}" data-part="manager-sampler">
+            <div class="flex flex-wrap items-center justify-between gap-x-3" data-part="manager-sampler-head">
+                <span id="{uid}-max-tokens-label" class="min-w-0 text-textcolor2 [overflow-wrap:anywhere]" data-part="manager-sampler-label">{language.utility.editor.maxTokens}</span>
+                <CheckInput
+                    className="min-h-11"
+                    margin={false}
+                    grayText
+                    name={language.utility.manager.samplers.useGlobal}
+                    label={language.utility.editor.useGlobalMaxTokens}
+                    check={preset.maxTokens === undefined}
+                    onChange={setGlobalMaxTokens}
+                />
+            </div>
+            {#if preset.maxTokens !== undefined}
+                <NumberInput id="{uid}-max-tokens" labelId="{uid}-max-tokens-label" min={1} value={preset.maxTokens} onChange={(event) => setMaxTokens(event.currentTarget.valueAsNumber)} />
+            {/if}
+        </div>
+    </div>
 
     <ManagerPresetConnection {preset} />
     <ManagerPresetSamplers {preset} />

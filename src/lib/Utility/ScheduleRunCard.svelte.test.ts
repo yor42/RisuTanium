@@ -228,6 +228,23 @@ describe('weekly days', () => {
         expect(errorOf(root)).toBe(text.failInvalidDays)
         expect(mocks.createRun).not.toHaveBeenCalled()
     })
+
+    // jsdom has no layout, so this pins the classes that keep the week on one line in a card narrower than seven 44 px
+    // squares, as the schedule cards are on a 360 CSS px phone.
+    test('the seven toggles sit in one seven-column row, each 44 px high with no minimum width', async () => {
+        const { root } = await open()
+        await pickRepeat(root, 'weekly')
+        const picker = root.querySelector<HTMLElement>('[data-testid="week-picker"]')!
+        expect(picker.classList.contains('grid')).toBe(true)
+        expect(picker.classList.contains('grid-cols-7')).toBe(true)
+        expect(picker.classList.contains('flex-wrap')).toBe(false)
+        const buttons = Array.from(picker.querySelectorAll<HTMLButtonElement>('button'))
+        expect(buttons).toHaveLength(7)
+        for (const button of buttons) {
+            expect(button.classList.contains('min-h-11')).toBe(true)
+            expect(button.classList.contains('min-w-11')).toBe(false)
+        }
+    })
 })
 
 describe('runs with', () => {

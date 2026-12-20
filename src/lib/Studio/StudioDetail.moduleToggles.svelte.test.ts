@@ -8,6 +8,9 @@ import { flushSync, mount, unmount } from 'svelte'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 vi.mock('src/ts/globalApi.svelte', () => ({ getSaveMarkCount: () => 0, getFileSrc: async (path: string, use: string) => `blob:${use}:${path}` }))
+// A stub module selected in the detail asks the loader for its body from an effect and nothing awaits that request; the real
+// loader pulls in most of the app, so its import lands after the test file's teardown. A refusal keeps the stub as it is.
+vi.mock('src/ts/process/moduleLoader', () => ({ loadModuleStubsOf: async () => ({ kind: 'refused' }), loadModule: vi.fn() }))
 vi.mock('src/ts/studio/assets/assetFileState', () => ({
     openAssetFileReader: async () => ({ concurrency: 1, stateOf: async () => 'present' }),
 }))

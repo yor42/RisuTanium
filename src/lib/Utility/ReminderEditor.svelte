@@ -1,8 +1,9 @@
 <script lang="ts">
     import { language } from 'src/lang'
     import { alertToast } from 'src/ts/alert'
+    import { confirmReminderCard, type CardRef, type CardValues } from 'src/ts/process/utility/schedules/remindCardCommands'
     import { createRemind, editRemind } from 'src/ts/process/utility/schedules/remindCommands'
-    import { failureText } from 'src/ts/process/utility/schedules/remindCopy'
+    import { cardFailureText, failureText } from 'src/ts/process/utility/schedules/remindCopy'
     import type { RemindFields } from 'src/ts/process/utility/schedules/remindRule'
     import type { ScheduleView } from 'src/ts/process/utility/schedules/scheduleList'
     import Button from '../UI/GUI/Button.svelte'
@@ -12,11 +13,13 @@
         conversationId: string
         /** Set to edit this reminder instead of creating one; `fields` then holds what it says now. */
         editing?: { view: ScheduleView, fields: RemindFields }
+        /** Set to confirm a reminder card with these values: Save is the card's Confirm with what the person edited. */
+        card?: { ref: CardRef, values: CardValues }
         onclose: () => void
         /** Called once after a save, before the editor closes. */
         onsaved?: () => void
     }
-    let { conversationId, editing, onclose, onsaved }: Props = $props()
+    let { conversationId, editing, card, onclose, onsaved }: Props = $props()
 
     const uid = $props.id()
 
@@ -26,8 +29,9 @@
 
     /** A new reminder starts one hour ahead, on the local clock. */
     function startValues(): { text: string, date: string, time: string } {
-        if (editing !== undefined) {
-            const { text, date, h, m } = editing.fields
+        const prefill = card?.values ?? editing?.fields
+        if (prefill !== undefined) {
+            const { text, date, h, m } = prefill
             return { text, date, time: `${pad(h)}:${pad(m)}` }
         }
         const ahead = new Date(Date.now() + 60 * 60 * 1000)
@@ -54,6 +58,17 @@
         busy = true
         error = ''
         try {
+            if (card !== undefined) {
+                const confirmed = await confirmReminderCard(card.ref, input)
+                if (confirmed.ok === false) {
+                    error = cardFailureText(confirmed)
+                    return
+                }
+                alertToast(confirmed.duplicate ? language.reminders.duplicateNote : language.reminders.saved)
+                onsaved?.()
+                onclose()
+                return
+            }
             const result = editing === undefined
                 ? await createRemind({ ...input, conversationId })
                 : await editRemind(editing.view, input)
@@ -79,7 +94,7 @@
     aria-labelledby="{uid}-title"
     data-testid="reminder-editor"
 >
-    <h3 id="{uid}-title" class="text-lg font-semibold">{editing === undefined ? language.reminders.editorTitle : language.reminders.editorEditTitle}</h3>
+    <h3 id="{uid}-title" class="text-lg font-semibold">{editing === undefined && card === undefined ? language.reminders.editorTitle : language.reminders.editorEditTitle}</h3>
     <label class="flex flex-col gap-1">
         <span class="text-textcolor2">{language.reminders.editorText}</span>
         <textarea

@@ -25,11 +25,14 @@
         {/each}
     </div>
 {:else}
-    <div class="flex flex-wrap gap-1" role="group" aria-label={label !== '' ? label : undefined} data-testid="week-picker">
+    <!-- One row of seven equal columns at any width, so the week always reads as one line: the cards that hold the picker
+         leave less than seven 44 px squares at 360 CSS px. Each toggle keeps its 44 px height and shares the row's width,
+         up to a 44 px square on a wider card. -->
+    <div class="grid w-full max-w-[20.75rem] grid-cols-7 gap-1" role="group" aria-label={label !== '' ? label : undefined} data-testid="week-picker">
         {#each week as day (day)}
             <button
                 type="button"
-                class="flex min-h-11 min-w-11 items-center justify-center rounded-md border text-textcolor risu-focus-ring {days.includes(day) ? 'border-selected bg-selected' : 'border-darkborderc bg-darkbutton'}"
+                class="flex min-h-11 min-w-0 items-center justify-center rounded-md border text-textcolor risu-focus-ring {days.includes(day) ? 'border-selected bg-selected' : 'border-darkborderc bg-darkbutton'}"
                 aria-pressed={days.includes(day)}
                 aria-label={weekdayLabel(day, 'long')}
                 data-day={day}
