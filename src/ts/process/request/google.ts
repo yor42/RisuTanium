@@ -55,6 +55,17 @@ interface GeminiChat {
 
 export async function requestGoogleCloudVertex(arg:RequestDataArgumentExtended):Promise<requestDataResponse> {
 
+    // A route that chose its own destination but has no connection carries an empty url. Without this refusal it would be
+    // read as "no custom url" and sent to Google's default host with the global Google key or a token minted from the global
+    // Vertex account, a destination and credential the user never chose for it.
+    if(arg.customURL === ''){
+        return {
+            type: 'fail',
+            result: language.utility.customModelNoConnection,
+            noRetry: true
+        }
+    }
+
     const formated = arg.formated
     const db = getDatabase()
     const maxTokens = arg.maxTokens

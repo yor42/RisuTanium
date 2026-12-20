@@ -6422,6 +6422,7 @@ export const languageChinese = {
         "fixInManager": "在预设管理中修复",
         "pinRefusedAtSend": "此预设的连接缺失，或已不再适配其模型，因此未发送任何内容。请在预设管理中为其选择连接。",
         "customModelNotFound": "找不到自定义模型，因此未发送任何内容。请选择其他模型。",
+        "customModelNoConnection": "此模型没有连接，因此未发送任何内容。请为其添加连接或选择其他模型。",
         "editor": {
             "heading": "任务预设",
             "newPreset": "新建任务预设",
