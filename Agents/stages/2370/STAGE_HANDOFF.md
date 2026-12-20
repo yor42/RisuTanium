@@ -1,6 +1,6 @@
 # Stage handoff: #2370 HV-TTS-04 speech projection and segmenter
 
-Status: PR pending Gate 2 round 4 (see the PR). Pure module, no integration.
+Status: Gate 2 passed [EDITORIAL] at round 9 (rounds 1-8 REJECT; advisor escalation after round 3 changed the withholding mechanism, maintainer approved 2026-12-20). Gate 1 was folded into that advisor challenge, not run as a separate stage. Pure module, no integration.
 
 ## What it is
 `src/ts/process/utility/speech/`:
