@@ -76,7 +76,8 @@ export type LibraryNativeFetchArgs = {
 };
 
 /**
- * Native fetch for the workspace-server transport (libraryTransport.ts is its only caller). The caller
+ * Native fetch for the workspace-server transport and the speech clip transport (libraryTransport.ts and
+ * speech/transport.ts are its callers). The caller
  * names the private-network decision; every request refuses a redirect that changes scheme, host or port.
  * Both flags travel in the third parameter and never through `arg`, so no plugin-facing options object
  * can set them. `redactHeaders` masks those header values in the fetch log.
