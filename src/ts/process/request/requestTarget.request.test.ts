@@ -239,6 +239,31 @@ describe('requests per route match literals and the identity', () => {
         expect(calls[0].url).toContain('key=conn-key')
     })
 
+    // Regression reproducer: on the base a Vertex-format route WITH a connection minted a token from the global Vertex account
+    // and sent it as a Bearer header to the connection's own host.
+    test.each<[string, Record<string, unknown>, string]>([
+        ['custom model', {}, 'xcustom:::v1'],
+        ['reverse proxy', { customAPIFormat: 6, proxyConnectionId: 'c-v' }, 'reverse_proxy'],
+    ])('a Vertex-format %s with a connection sends only its own key to its host, never the global Vertex token', async (_label, extra, aiModel) => {
+        installDb({
+            vertexClientEmail: 'sa@proj.iam.gserviceaccount.com', vertexRegion: 'us-central1', google: { accessToken: '', projectId: 'proj' },
+            connections: [
+                { id: 'c-v', name: 'V', provider: aiModel === 'reverse_proxy' ? 'reverse_proxy' : 'custom', key: 'conn-key', url: 'http://v.test/v1beta' },
+                { id: 'v-glob', name: 'Global', provider: 'vertex', key: PEM, url: '' },
+            ],
+            customModels: [{ id: 'xcustom:::v1', name: 'v1', internalId: 'v-model', format: 6, connectionId: 'c-v', flags: [], tokenizer: 0, params: '' }],
+            ...extra,
+        })
+        const { calls } = await ask(aiModel)
+        const sent = calls.filter((c) => c.url.startsWith('http://v.test/'))
+        expect(sent.length).toBeGreaterThan(0)
+        expect(sent[0].url).toContain('key=conn-key')
+        expect(calls.filter((c) => c.url.includes('oauth2.googleapis.com'))).toEqual([])
+        for (const c of calls) {
+            expect(c.headers['authorization'] ?? '').not.toContain('GLOBAL-VERTEX-TOKEN')
+        }
+    })
+
     test('an unknown custom model is refused before any network call, with no provider or global-model fallback', async () => {
         const { result, calls } = await ask('xcustom:::ghost')
         expect(requestTargetIdentity('xcustom:::ghost', DBState.db as unknown as RequestTargetDb).url).toBeUndefined()
