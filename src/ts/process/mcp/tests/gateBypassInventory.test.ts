@@ -205,6 +205,16 @@ describe('routes to an MCP client', () => {
 
     test('the model-driven request paths reach tools through callTool, which is callMCPTool', () => {
         const text = readFileSync(join(ROOT, 'ts/process/mcp/mcp.ts'), 'utf8')
-        expect(text).toMatch(/export async function callTool\([^)]*\)\s*\{\s*return await callMCPTool\(/)
+        const start = text.indexOf('export async function callTool(')
+        expect(start).toBeGreaterThan(-1)
+        const slice = text.slice(start, text.indexOf('\n}', start))
+        const body = slice.slice(slice.indexOf('{') + 1)
+        // The only calls are the display count, callMCPTool (exactly once) and the count's end: nothing can reach a client
+        // or skip the gate from here.
+        expect(body.match(/\bcallMCPTool\(/g)).toHaveLength(1)
+        expect(new Set([...body.matchAll(/([A-Za-z_$][\w$]*)\s*\(/g)].map((match) => match[1]))).toEqual(new Set(['toolCallStartOf', 'callMCPTool', 'endCall']))
+        expect(body.replace(/\s+/g, ' ').trim()).toBe(
+            'const endCall = toolCallStartOf(ctx?.toolLoop); try { return await callMCPTool(methodName, args, ctx); } finally { endCall(); }',
+        )
     })
 })

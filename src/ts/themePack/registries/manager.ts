@@ -10,8 +10,10 @@ import { MANAGER_PART_NAMES } from '../areaParts'
 export const MANAGER_MEMORY_REACH: string[] = ['manager-memory-excluded', 'manager-memory-note', 'manager-memory-note-actions', 'manager-memory-note-editor', 'manager-memory-notes',
     'manager-memory-profile', 'manager-memory-search', 'manager-memory-switch']
 // Every part that is or holds an interactive element (button, label, textarea, component, bind: or a handler): a pack may restyle them but never hide or disable them.
-// The avatar slot of the assistant editor is empty and therefore safe; the session that mounts the avatar picker in it moves it here.
-export const MANAGER_REACH: string[] = ['manager-assistant-actions', 'manager-assistant-create', 'manager-assistant-default', 'manager-assistant-detail',
+// The avatar slot of the assistant editor holds the icon tile and its Remove button, so it is reach with them.
+export const MANAGER_REACH: string[] = ['manager-assistant-actions', 'manager-assistant-avatar-slot', 'manager-assistant-create', 'manager-assistant-default', 'manager-assistant-detail',
+    'manager-assistant-icon-pick', 'manager-assistant-icon-remove', 'manager-assistant-identity', 'manager-assistant-image-actions', 'manager-assistant-image-preview', 'manager-assistant-image-row',
+    'manager-assistant-images',
     'manager-assistant-item', 'manager-assistant-items', 'manager-assistant-list', 'manager-assistant-list-head', 'manager-assistant-row', 'manager-assistants',
     'manager-back', 'manager-body', 'manager-editor-pane', 'manager-field', 'manager-field-label', 'manager-header', 'manager-list-pane',
     'manager-pin', 'manager-pin-proxy',

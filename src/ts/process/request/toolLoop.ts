@@ -86,6 +86,12 @@ export type ToolLoopState = {
      */
     onUserWait?: () => () => void
     /**
+     * Called when a model tool call begins; returns the function that ends it. Set only by a run owner that shows the
+     * calls; display only: it never changes the call, and anything it throws is ignored. Read only through
+     * `toolCallStartOf`, from the root so a sub-task's calls count on the turn.
+     */
+    onToolCall?: () => () => void
+    /**
      * Asked before each model-driven tool call is authorized; 'stop' refuses the call and the owner ends the run.
      * Set only by a Utility run (its token cap); Iris and plain chat leave it unset and so have no cap.
      */
@@ -433,6 +439,37 @@ export function dispatchGateOf(loop: ToolLoopState | undefined): 'go' | 'stop' {
     }
     catch{
         return 'stop'
+    }
+}
+
+/**
+ * Starts the display count of one model tool call and returns the function that ends it. No loop, no hook, a hook that
+ * throws, or an end that throws all leave the call unchanged: the returned end is then a no-op. The end is idempotent.
+ */
+export function toolCallStartOf(loop: ToolLoopState | undefined): () => void {
+    const start = loop === undefined ? undefined : rootOf(loop).onToolCall
+    if(!start){
+        return () => { }
+    }
+    let end: (() => void) | undefined
+    try{
+        end = start()
+    }
+    catch{
+        return () => { }
+    }
+    let ended = false
+    return () => {
+        if(ended){
+            return
+        }
+        ended = true
+        try{
+            end?.()
+        }
+        catch{
+            // Display only.
+        }
     }
 }
 

@@ -2,6 +2,7 @@
     import { language } from 'src/lang'
     import { deleteFromManager } from 'src/ts/manager/assistantActions'
     import type { AssistantNav } from 'src/ts/manager/assistantNav.svelte'
+    import { clearImage, defaultImagePickDeps, imageSlotKey, runImagePick, type ImageSlot, type ImagePickOutcome } from 'src/ts/manager/assistantImagePick'
     import { assistantRefusalText } from 'src/ts/manager/assistantRefusalText'
     import { managerStartState, startFromManager, type ManagerStartMode } from 'src/ts/manager/managerStart'
     import { assistantLabel } from 'src/ts/process/utility/assistants/assistantLifecycle'
@@ -12,6 +13,8 @@
     import Button from '../UI/GUI/Button.svelte'
     import TextAreaInput from '../UI/GUI/TextAreaInput.svelte'
     import AssistantMemoryControls from '../Utility/memory/AssistantMemoryControls.svelte'
+    import ManagerAssistantIcon from './ManagerAssistantIcon.svelte'
+    import ManagerAssistantStatusImages from './ManagerAssistantStatusImages.svelte'
     import ManagerStartupResume from './ManagerStartupResume.svelte'
 
     interface Props {
@@ -35,6 +38,11 @@
     const isDefault = $derived(DBState.db.defaultUtilityAssistantId === id)
     const busy = $derived(nav.deleting.has(id))
     let notice = $state('')
+    // The refusal of the last image pick or remove and the slot it belongs under; the next pick or remove clears it.
+    let imageNotice = $state<{ slot: string, text: string } | null>(null)
+    // The slot key of the pick that is running. While set, every pick and remove is off.
+    let picking = $state<string | null>(null)
+    const imagesDisabled = $derived(busy || picking !== null)
 
     // An assistant that went away (deleted here, or by another page) leaves its detail for the list.
     $effect(() => {
@@ -106,14 +114,32 @@
         notice = outcome.notice ?? ''
     }
 
+    function settleImage(slot: ImageSlot, outcome: ImagePickOutcome): void {
+        imageNotice = outcome.kind === 'refused' && outcome.text !== null ? { slot: imageSlotKey(slot), text: outcome.text } : null
+    }
+
+    async function pickImage(slot: ImageSlot): Promise<void> {
+        if (imagesDisabled) return
+        imageNotice = null
+        const outcome = await runImagePick(slot, id, { ...defaultImagePickDeps, picking: (on) => { picking = on ? imageSlotKey(slot) : null } })
+        settleImage(slot, outcome)
+    }
+
+    function removeImage(slot: ImageSlot): void {
+        if (imagesDisabled) return
+        settleImage(slot, clearImage(slot, id))
+    }
+
     const fieldClass = 'w-full rounded-md border border-darkborderc bg-transparent px-4 py-2 min-h-11 text-textcolor focus:border-borderc focus:outline-hidden risu-focus-ring'
 </script>
 
 {#if view !== undefined}
     <div class="flex flex-col gap-4 text-textcolor" data-testid="manager-assistant-detail" data-part="manager-assistant-detail" data-assistant-id={id}>
-        <!-- Identity header. The first child is the seat of the avatar/icon picker (#2336 screens): it stays empty here and takes no space while empty. -->
+        <!-- Identity header. The first child is the icon picker's seat: a 72 px tile with Remove under it. -->
         <div class="flex items-start gap-3" data-testid="manager-assistant-identity" data-part="manager-assistant-identity">
-            <div class="shrink-0 empty:hidden" data-testid="manager-assistant-avatar-slot" data-part="manager-assistant-avatar-slot"></div>
+            <div class="flex w-20 shrink-0 flex-col items-center gap-1" data-testid="manager-assistant-avatar-slot" data-part="manager-assistant-avatar-slot">
+                <ManagerAssistantIcon {view} disabled={imagesDisabled} busy={picking === 'icon'} onpick={() => pickImage({ kind: 'icon' })} onremove={() => removeImage({ kind: 'icon' })} />
+            </div>
             <div class="flex min-w-0 grow flex-col gap-1">
                 <h2 class="text-2xl font-bold leading-tight [overflow-wrap:anywhere]" data-testid="manager-assistant-title" data-part="manager-assistant-title">{assistantLabel(view)}</h2>
                 <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -122,8 +148,14 @@
                         <span class="rounded-full border border-borderc px-2 text-xs text-textcolor" data-part="manager-badge">{language.utility.manager.assistantDefaultMark}</span>
                     {/if}
                 </div>
+                {#if view.icon === null}
+                    <p class="text-sm text-textcolor2" data-testid="manager-assistant-icon-unreadable" data-part="manager-assistant-icon-unreadable">{language.utility.manager.images.iconUnreadable}</p>
+                {/if}
             </div>
         </div>
+        {#if imageNotice !== null && imageNotice.slot === 'icon'}
+            <p class="rounded-md border border-draculared p-2 text-draculared" role="alert" data-testid="manager-assistant-icon-notice" data-part="manager-alert">{imageNotice.text}</p>
+        {/if}
 
         <div class="flex flex-col gap-2 border-t border-darkborderc pt-4" data-part="manager-section">
             <label class="text-textcolor2" for="{uid}-name" data-part="manager-field-label">{language.utility.manager.assistantNameLabel}</label>
@@ -160,6 +192,8 @@
                 <p class="text-sm text-textcolor2" data-testid="manager-assistant-persona-help" data-part="manager-assistant-persona-help">{language.utility.manager.assistantPersonaHelp}</p>
             {/if}
         </div>
+
+        <ManagerAssistantStatusImages {view} disabled={imagesDisabled} {picking} notice={imageNotice} onpick={(name) => pickImage({ kind: 'state', name })} onremove={(name) => removeImage({ kind: 'state', name })} />
 
         <div class="flex flex-col gap-2 border-t border-darkborderc pt-4" data-testid="manager-assistant-default" data-part="manager-assistant-default">
             <button

@@ -217,7 +217,7 @@ describe('the list and create', () => {
 describe('the detail', () => {
     // A structural guard for the avatar/icon picker's seat (#2338, compatibility guard: written with the seat, it fails if a later
     // change drops, moves or fills the slot without updating this test): the identity header's first child, empty, beside the title.
-    test('the identity header keeps an empty avatar slot as its first child, before the title block', async () => {
+    test('the identity header keeps the avatar slot as its first child, holding the icon pick button before the title block', async () => {
         const id = makeAssistant('p1', 'Alpha')
         setDefaultAssistant(id)
         const root = await openAssistants({ focusAssistantId: id })
@@ -225,8 +225,8 @@ describe('the detail', () => {
         const identity = byId(root, 'manager-assistant-identity')!
         const slot = byId(root, 'manager-assistant-avatar-slot')!
         expect(identity.firstElementChild).toBe(slot)
-        expect(slot.childElementCount).toBe(0)
-        expect(slot.textContent).toBe('')
+        expect(slot.firstElementChild).toBe(byId(root, 'manager-assistant-icon-pick'))
+        expect(slot.firstElementChild!.tagName).toBe('BUTTON')
         expect(identity.contains(byId(root, 'manager-assistant-title'))).toBe(true)
         expect(slot.contains(byId(root, 'manager-assistant-title'))).toBe(false)
     })
