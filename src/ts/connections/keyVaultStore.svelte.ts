@@ -136,6 +136,11 @@ function hasPendingKey(conn: KeyCarrier): boolean {
     return pendingFor(conn) !== undefined
 }
 
+/** Read-only form of `hasPendingKey` for a reader outside the store: no listener, no state change, no bump. */
+export function hasPendingConnectionKey(conn: KeyCarrier): boolean {
+    return hasPendingKey(conn)
+}
+
 function platform(): VaultPlatform {
     return host?.platform ?? 'none'
 }

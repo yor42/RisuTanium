@@ -4,7 +4,7 @@
  * Type-only imports are erased and dynamic `import()` is lazy, so neither counts. The mutants "the registry imports the platform
  * transport eagerly" and "the restore step imports the claim port" turn these red.
  */
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, test } from 'vitest'
 
@@ -70,5 +70,64 @@ describe('the restore step module graph', () => {
         const probe = 'import type { A } from \'./a\'\nimport {\n    b,\n    type C,\n} from \'./b\'\nimport \'./c\'\n'
         const found = [...probe.matchAll(/^import\s+(?!type\b)(?:[\s\S]*?\sfrom\s+)?['"]([^'"]+)['"]/gm)].map((match) => match[1])
         expect(found).toEqual(['./b', './c'])
+    })
+})
+describe('A2-T37 the revocation, reconcile and wiring modules', () => {
+    const relative = (name: string): string[] => valueImports(name).filter((specifier) => specifier.startsWith('./')).map((specifier) => `${specifier.slice(2)}.ts`)
+
+    test('the revocation channel value-imports the host wrapper and the event door only', () => {
+        expect(valueImports('scheduleRevoke.ts')).toEqual(['./scheduleRunEvents', 'src/ts/android/schedHost'])
+    })
+
+    test('the reconcile has the preparer injected and imports neither the preparer nor the wiring', () => {
+        const imported = relative('scheduleReconcile.ts')
+        expect(imported).toContain('scheduleRevoke.ts')
+        expect(imported).not.toContain('schedulePrepare.ts')
+        expect(imported).not.toContain('scheduleNativeSync.ts')
+    })
+
+    test('the commands reach the revocation channel but not the reconcile, the preparer or the wiring', () => {
+        const imported = relative('runCommands.ts')
+        expect(imported).toContain('scheduleRevoke.ts')
+        for (const name of ['scheduleReconcile.ts', 'schedulePrepare.ts', 'scheduleNativeSync.ts']) {
+            expect(imported).not.toContain(name)
+        }
+    })
+
+    test('only the boot imports the wiring, and only on demand; no other module value-imports it', () => {
+        expect(dynamicImports('scheduledRunBoot.ts')).toContain('./scheduleNativeSync')
+        expect(valueImports('scheduledRunBoot.ts')).not.toContain('./scheduleNativeSync')
+        for (const name of readdirSync(DIR).filter((file) => file.endsWith('.ts'))) {
+            expect(valueImports(name), name).not.toContain('./scheduleNativeSync')
+        }
+    })
+
+    test('the value imports among the schedule modules form no cycle', () => {
+        const names = readdirSync(DIR).filter((file) => file.endsWith('.ts'))
+        const edges = new Map(names.map((name) => [name, relative(name).filter((target) => names.includes(target))]))
+        const state = new Map<string, 'open' | 'done'>()
+        const path: string[] = []
+        const visit = (name: string): string[] | null => {
+            if (state.get(name) === 'done') {
+                return null
+            }
+            if (state.get(name) === 'open') {
+                return [...path.slice(path.indexOf(name)), name]
+            }
+            state.set(name, 'open')
+            path.push(name)
+            for (const next of edges.get(name) ?? []) {
+                const found = visit(next)
+                if (found !== null) {
+                    return found
+                }
+            }
+            path.pop()
+            state.set(name, 'done')
+            return null
+        }
+        for (const name of names) {
+            expect(visit(name), `a cycle through ${name}`).toBeNull()
+        }
     })
 })

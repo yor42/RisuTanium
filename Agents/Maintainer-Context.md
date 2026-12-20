@@ -56112,3 +56112,131 @@ The fix: a file that needs another stand-in for one case sets a field of a `vi.h
 - Tag: **maintainer ruling, recorded from a relayed statement (paraphrase by the 2026-12-20 records session; the original answer and its date were not located in the repository)**. Related: MC-13698 (MGR-R9), MC-13695 (MGR-R6), MC-13550, #2290.
 
 The statement the lane A brief of 2026-12-20 gave for MC-13540: a Quick Chat bound to the default assistant uses that assistant's memory exactly like any other bound chat, under the assistant's own memory switch; when the default assistant has no persona, Quick Chat stays unbound (MGR-R9). The id MC-13540 was cited before this entry existed (MC-13550's entry and the #2290 plan quote it); the #2290 plan marks the text as taken from the brief only. UNVERIFIED against the maintainer's original answer. Session notes in the b1ce record say the behaviour already holds in `hybridEntry.ts` and the recall gate.
+
+### MC-13710 — an unknown xcustom::: model id is refused before any send
+Maintainer ruling 2026-12-19 (#2319): a request whose model id is `xcustom:::` and names no custom model refuses with a "custom model not found" error before any network call. It never falls back to `api.openai.com` or to the global model, so a key or conversation cannot reach a host the user never chose. A model the user lists as a fallback model keeps working as configured.
+
+### MC-13640 — #2336 route note: Sonnet coder under Opus review
+
+Issue #2336 (Hybrid assistant icon and status images, engine only) is a Tier 2 change to a critical contract (persisted asset lifecycle: both GC roots, `.rtb` bytes, `.bin` exclusion). Gate 1 approved the plan `Agents/stages/2336/PLAN.md` (r2). Routing is native: a Sonnet coder implements it in two stages (stage 1 record, setters, prep; stage 2 GC roots and transport), under Opus review of the changed contract (MC-2748, MC-785).
+
+### MC-13641 — #2336 rulings: what the images are and where they go
+
+- A `.bin` leaves assistant-only image bytes out: a key only a Hybrid assistant names is not selected by the `.bin` asset selection, a key another collector names stays held. The select-all fallbacks (page not store2, unread stub, module stub, selection error) may still write assistant-only bytes as unreferenced assets; accepted (O3).
+- No requirement token, no key prefix, no delete step and no `ASSET_REF_V` bump: an image is reclaimed by reachability, so deleting an assistant frees its images at the next sweep. An older build's sweep may reclaim them after a day; accepted.
+- State key spelling (O1): `idle`, `thinking`, `working`, `waiting-approval`, `error`, `done`, fallback `default`; no prefix.
+- Animated sources (O2): GIF, APNG and animated WebP are kept as their original bytes within passthrough caps; still sources are fitted and re-encoded.
+
+### MC-13642 — #2336 Gate 2 history and test-only closure of the GIF frame rule
+
+Gate 2 ran four substantive rounds, then round 5 EDITORIAL-only (APPROVE) (F1 source-pixel guard before decode, R2-1, R3-1 `gifFirstFrameExtent` site coverage, R4-1 vertical half of the GIF frame containment in `gifFrames`). After the third round a senior advisor confirmed the walker matches the decoder rule and moved the work to table-driven unit rows instead of one mutant at a time. R4-1 is closed by tests only: `top: 2` row in `imageHeader.test.ts` plus the vertical still-path and later-frame rows in `assistantImages.svelte.test.ts`; dropping the vertical half now fails eight tests (six unit, two prepare-level). No application source changed after round 1 apart from F1/R2-1 remediations.
+
+Block MC-13730..MC-13739 (lane A). Lane A folds these into Maintainer-Context.
+
+### MC-13730 — Studio tests settle or replace the stub-module loader import, 2026-12-20
+
+A Studio test that selects a module stub makes the detail call `requestStudioModuleLoad`, which imports `process/moduleLoader` (most of the app) without anything awaiting it. When the test file ends first, that import lands after the environment teardown and Vitest reports `EnvironmentTeardownError` against whichever file ran last. A test that does not assert on the real load path mocks `src/ts/process/moduleLoader` with a refusal (`StudioDetail.moduleToggles`, `StudioTogglePreview.module`). A test whose assertion is that the real load path writes nothing (`Studio.noWrite`) keeps the real loader and waits in `afterEach` until no stub id is loading. A path is mocked once per file, never twice.
+
+### MC-13750 — a Google or Vertex request whose route has no connection is refused before any send
+Maintainer ruling 2026-12-20 (#2353, refs #2319): a custom model, or a reverse proxy, in the GoogleCloud or Vertex format that has no connection never goes to Google's default host and never uses the global Google or Vertex credentials. The request refuses before any key is read or network call is made, with `utility.customModelNoConnection` and no retry. A fallback model the user listed still runs after the refusal (explicit user choice). Other formats keep sending an empty url as a relative path (unchanged).
+
+### MC-13720 — R-1b ships engine first with a minimal confirm card, 2026-12-20
+
+- Tag: **orchestrator ruling within the approved plan** (PLAN 3.3, MC-13233, MC-13298). Related: #2192, #2349.
+- **Effect.** The tool, the persisted card, the Confirm/Dismiss/Edit outcome writer and the request-only outcome note land with one plain card component and its copy. Richer card screens are a separate frontend-design session. No state, card or note promises a notification where canNotify() is false (I-R12); on Android the card carries no stage line until R-2 makes canNotify() true (Gate 2 F1 chose the plan's bridge-gated option over g1-r1 F2a's stage line).
+
+### MC-13721 — Card Edit reuses the R-1a reminder editor in a card mode, 2026-12-20
+
+- Tag: **design choice** inside PLAN 3.3 ("Card Edit = direct editor prefilled; its Save is Confirm with the edited values").
+- **Effect.** No second editor; Save runs Confirm with the edited values through `confirmReminderCard`.
+
+### MC-13722 — R-1a's `createRemind` gets optional recheck/afterWrite hooks, 2026-12-20
+
+- Tag: **design choice**. The Confirm re-check and the outcome write run inside `createRemind`'s existing synchronous section (PLAN F4 step 4) through two optional hooks; existing callers are unchanged.
+
+### MC-13770 — the global Vertex token never goes to a route's own host
+Ticket #2357 (refs #2353, MC-13750). A Vertex-format custom model or reverse proxy that HAS a connection (a custom url) no longer mints or sends a Bearer token from the global Vertex account, and no longer reads the global Vertex private key. It authenticates only with its own connection's key in the url (see MC-13771 for a blank key). The global Vertex account authenticates only requests to Google's own Vertex hosts (no custom url). Smallest rule chosen by the ticket session (credential for one host never goes to another); the product trade-offs it exposed are ruled in MC-13771. Upstream behavior differed (it sent the token); the change is a security correction. No persisted-format change, no `.bin`/`.rtb` impact. A side effect: such a route no longer fails with `vertexAuthIncomplete` when the global Vertex account is unset.
+
+### MC-13771 — a route with its own host sends only its own connection key; no Vertex-host exception
+Maintainer rulings 2026-12-20 (Gate 2 questions on #2357). (1) A Gemini or Vertex custom model or reverse proxy with a connection url but a blank connection key sends nothing (empty key) to its own host; the global Gemini key is no longer the fallback there (upstream did send it). A relay that relied on that fallback must carry its own key. (2) A Vertex-format custom url never receives the global Vertex token, even when it points at a Google Vertex host; such a url carries its own credential. The global Gemini and Vertex credentials go only to Google's own hosts (no custom url). Accepted compatibility change versus upstream; no persisted-format change.
+
+Block MC-13700..MC-13709 (lane A). Lane A folds these into Maintainer-Context. Sizing: `Agents/stages/2344/SIZING.md`. Rulings are the maintainer's answers through AskUserQuestion in the #2344 session on 2026-12-20, unless tagged otherwise.
+
+### MC-13700 — B-2b2 ships as two PRs: dormant TS page side, then export warning plus flip, 2026-12-20
+
+**Maintainer ruling.** Sizing put #2344 at about 2,500 prod and 3,400 test lines. The maintainer chose "Two PRs (Recommended)". PR-A: the TS page side (nativeClaimPort, owner, boot selection, preparer, writers, intake with importScheduledPair), still dormant because `SCHED_SYNC_OPEN` stays false. PR-B: the `.bin`/`.rtb` export warning with all 8 locales, the Kotlin F3 backstop and the `SCHED_SYNC_OPEN` flip. Each has its own Gate 1 and Gate 2. PR-A carries `Refs #2344`; PR-B carries `Closes #2344`. Refs #2150.
+
+### MC-13701 — convAllowance is a soft, page-counted cap of min(runsPerDay, 10) runs a day per conversation, 2026-12-20
+
+**Maintainer ruling** (resolves OI-B). The page recomputes the remaining allowance for a conversation and re-syncs the due entry after each settled intake; native only checks that the member exists. No Kotlin change and no claims-format change. Hidden runs can overshoot between syncs, bounded by `runsPerDay`. Records reading: 2194 PLAN 5.8 said "decremented natively"; this ruling replaces that for B-2b2.
+
+### MC-13702 — The typed arm, switch, caps and cancel writers belong to B-2b2; the UI ticket only calls them, 2026-12-20
+
+**Maintainer ruling.** Without a writer nothing creates a due entry and the flip would have no producer. No screens (MC-13650).
+
+### MC-13703 — Refusal reasons are typed events; their user-facing copy ships with the UI ticket, 2026-12-20
+
+**Maintainer ruling.** The engine refuses at confirm (http://, Bedrock, Vertex, `${NAME}`, multi-line key, tool-bearing preset, too large) with typed reasons (MC-13590). Only the `.bin`/`.rtb` export warning keys ship now, in all 8 locales (MC-13650).
+
+### MC-13704 — Defaults taken without asking, 2026-12-20
+
+**Orchestrator record** (not a maintainer ruling). Two sizing questions took their recommended answers: a held scheduled reply (read-only or full conversation, or an open conversation mid-run) stays held and listed, with no "merge anyway" in this ticket (2194 PLAN :389, :407); a preset is tool-bearing when its resolved copy enables any tool or MCP route, refused with the reason `needs tools` (MC-13541). Reopen either if the maintainer disagrees.
+
+### MC-13705 — An enabled MCP server counts as tool-bearing even when the resolved body does not reference it, 2026-12-20
+
+**Orchestrator record** (not a maintainer ruling; narrows MC-13704). Gate 1 round 1 asked whether an MCP server that is enabled but not referenced in the resolved body is tool-bearing. The conservative reading was taken: any enabled tool or MCP route on the resolved copy refuses the schedule with `needs-tools`, because a later tool-bearing run would park and notify (MC-13541) and the unattended path cannot do that yet. Reopen if the maintainer prefers the narrower reading.
+
+### MC-13706 — PR-A selects the native claim port only when native sync is open, and the writer is a full reconcile, 2026-12-20
+
+**Orchestrator record** (design direction from Gate 1 round 1, F1, F3 and the "simpler path" note; not a product ruling). While `SCHED_SYNC_OPEN` is false the page keeps the state-file port on Android, so stage-1 page runs do not stop between the two PRs. The writer sends the whole set (switch, caps, every armed entry, null for ids no longer armed) from the state file, which stays authoritative.
+
+### MC-13707 — Page built-in tools do not make a preset tool-bearing; a failing native revoke refuses the command, 2026-12-20
+
+**Orchestrator record** (design defaults from plan revision 2, OI-9 and OI-10; not maintainer rulings). Built-in page tools (pure, checklist, delegate) are never offered to the tool-free scheduled request, so they do not count as tool-bearing; enabled MCP servers still do (MC-13705). A probe that answers `unknown` keeps the state-file port for that page life. A command that must revoke a native entry and gets anything but success, `dormant` or `unavailable` is refused (`native-refused`), because a stale native entry would spend money unattended. Reopen if the maintainer disagrees.
+
+### MC-13708 — An unknown native probe never selects the state-file port; revocation, content reconcile and port selection are separate, 2026-12-20
+
+**Orchestrator record** (design direction from Gate 1 round 2, N1-N6; amends MC-13707's probe default, not a product ruling). A probe that answers `unknown` retries with bounded backoff and starts no scheduled runner for that page life, because after the flip the state-file port would double-run occurrences native still holds. Revocation (delete, pause, switch-off, cancel, any refusal) sends an override-only patch native-first; the content reconcile runs at boot and on content events with a content-addressed `rev`.
+
+### MC-13709 — Gate 1 escalation rulings: stale-content residual accepted, revokes pass on unreadable native states, three PRs, plan defaults accepted, 2026-12-20
+
+**Maintainer rulings** (after three Gate 1 rejects and the senior-advisor direction, `Agents/stages/2344/ADVISOR.md`; asked through AskUserQuestion). Amends MC-13700 and MC-13707.
+1. **Stale residual accepted.** "A change to a preset, connection, key or the target conversation made within a few seconds before leaving the app may not reach the native copy. Hidden runs then use the request as it was before that change until the sync finishes (normally seconds after hide, otherwise at next app open). Deleting or pausing a schedule is not affected." Native entries are removed only by revocation (delete, pause, switch-off, cancel, a non-transient refusal), never because content may have drifted. A typed event records a hide with a sync still owed and its clearing; a PR-B device row checks it.
+2. **Revoking commands pass on the native states that fire nothing** (`due-newer`, `due-mismatched`, `install-lost`, `due-unreadable`): native cannot fire in them, so the refusal protects nothing. Amends MC-13707's `native-refused`.
+3. **Three PRs, not two** (amends MC-13700). A1: claim port, probe, intake, import and the arm-authority fix (the paid-reply safety path). A2: preparer, writers and reconcile. PR-B: export warning with 8 locales, Kotlin F3 backstop and the `SCHED_SYNC_OPEN` flip. A1 and A2 carry `Refs #2344`; PR-B carries `Closes #2344`. All ship dormant until PR-B.
+4. **Plan defaults accepted:** technical refusal reasons (format, key-pending, key-mismatch, key-unknown, needs-plugin, placement, tripwire, no-slots and similar) ship as typed events with no copy now; notice title is the conversation title, else `replyNoticePublicTitle`, with `replyNoticePublicTitle` as the public title; a preset with active plugin body interceptors is refused `needs-plugin`; built-in page tools (pure, checklist, delegate) do not count as tool-bearing, enabled MCP servers do (MC-13705).
+
+Block note: this session used all of MC-13700..13709; further entries need another block from lane A.
+
+### MC-13760 — #2354 rulings: where the avatar UI appears and which run states exist
+
+Maintainer, 2026-12-20, asked in the #2354 session after sizing:
+
+- The assistant record has no Utility/Hybrid flag (mode belongs to the conversation). The icon picker and the status-image editor appear for every assistant; no new record field.
+- `working` (a tool call in flight) and `waiting-approval` become real run states in this ticket: small reactive counters on the open conversation in `utilityConversation.svelte.ts`, reviewed as a run-lifecycle change. They are runtime only and never persisted.
+
+### MC-13761 — #2354 rulings: animated images and the `animated-too-large` copy
+
+Maintainer, 2026-12-20:
+
+- One live animated image at a time: only the status image in the chat or Quick Chat animates. Editor previews and icons show a still frame and animate only while hovered or focused, one at a time. Under reduced motion every image is still.
+- Frame-memory worst case is bounded from the engine caps (status image 16 Mi frame-pixels, about 64 MiB if every decoded frame were kept; icon about 16 MiB) and confirmed by one Note 9 memory measurement on a synthetic worst-case file.
+- `animated-too-large` copy, generic: "This animated image is too large. Use a smaller or shorter one, or a still image." The limits combine bytes, side and total frames, so the message names no single number. An oversized GIF is kept as its first frame with no signal to the UI; accepted.
+
+### MC-13820 — Three shard-load test flakes are fixed in tests only, by the deterministic event, 2026-12-20
+Three shard-load test flakes fixed in tests only, each by the deterministic event rather than a tick count or retry; no assertion weakened. Causes rest on mechanism, not reproduction (shard load is needed): T4-G1 compared two exports that each stamp `Date.now()` seconds into the card JSON and the zip, so a clock boundary between the runs broke byte equality (clock now pinned, as T-B6 already did); T18 waited 200 microtask/fake-1ms ticks for a request that sits behind real store I/O (now `vi.waitFor`, which polls on real time and steps the fake clock); toolGrantsV2 revoke tests leave an unawaited debounced audit write that lands in the next test's store (T44 G asserts `store.writes` empty), now flushed in `afterEach`.
+
+### MC-13880 — MC-7887 is superseded for the Hybrid voice work
+Maintainer ruling, answered via AskUserQuestion, 2026-12-20 (Hybrid voice tracker #2373, tickets #2366-#2372): MC-7887 ("the first Hybrid has no TTS") is superseded for the Hybrid voice work.
+
+### MC-13881 — Hybrid voice follows the proposal's own rules; MC-204 stays for roleplay characters
+Maintainer ruling, answered via AskUserQuestion, 2026-12-20 (tracker #2373): for Hybrid voice the proposal's own rules in `Agents/Hybrid-Voice-Proposal.md` win: revised-prefix, continue, and speech-safe projection. MC-204 items 2, 4 and 5 (CBS parse, continuation-only, speak-from-first-change) stay for roleplay characters only. Hybrid persona text stays literal (MC-7889).
+
+### MC-13882 — a user-defined speech connection may need a new provider or slot kind
+Maintainer ruling, answered via AskUserQuestion, 2026-12-20 (ticket #2368): a user-defined speech connection may need a new ConnectionProvider or slot kind, which is a persisted-format change (MC-175 round-trip). The #2368 session first verifies how upstream `.bin` and `.rtb` treat an unknown provider and asks the maintainer before any format change. The maintainer accepts keeping speech connections device-local and out of `.bin` as the alternative.
+
+### MC-13883 — Iris v2 becomes the built-in default assistant on the Hybrid assistant engine
+Maintainer ruling, answered via AskUserQuestion, 2026-12-20 (tracker #2377): Iris becomes the built-in default assistant on the Hybrid assistant engine, and the old read-only sheet is retired after parity, with history kept (MC-6896). Edits by Iris or other assistants are propose-then-apply; creating or deleting a character also needs user approval. The built-in workspace is a virtual read/write view of app data through typed tools, never raw files, keys or credentials. Design goal: integrate the backend with Hybrid chat to cut complexity. A community plugin (a local plugin) serves as inspiration for ideas only (MC-027).
+
+### MC-13884 — Hybrid voice conflict list item (d) approved
+Maintainer ruling, answered via AskUserQuestion, 2026-12-20 (tracker #2373): item (d) of the Hybrid voice conflict list is approved.

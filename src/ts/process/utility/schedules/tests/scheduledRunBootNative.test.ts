@@ -34,6 +34,8 @@ vi.mock('src/ts/storage/tauriByteTransport', async (importOriginal) => ({ ...(aw
 // The boot's own wiring statement registers the real intake's entry; here that entry delegates to a hook each test scripts.
 const intake = vi.hoisted(() => ({ run: vi.fn(async (_trigger: string) => { }) }))
 vi.mock('../scheduleIntake', () => ({ startScheduleIntake: (trigger: string) => intake.run(trigger) }))
+// The content reconcile's wiring is not under test here: the boot's order and gate are, with the sync start each test registers.
+vi.mock('../scheduleNativeSync', () => ({ startNativeSync: async () => ({ stop: () => { } }) }))
 vi.mock('../scheduledRun', () => ({
     createPageScheduledRunner: (port: unknown) => {
         runner.created(port)
