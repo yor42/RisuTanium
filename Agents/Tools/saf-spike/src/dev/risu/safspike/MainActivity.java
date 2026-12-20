@@ -248,6 +248,8 @@ public class MainActivity extends Activity {
             case "sem": semantics(top); break;
             case "large": large(top, i.getIntExtra("mb", 64), i.getIntExtra("bufkb", 1024), i.getBooleanExtra("sync", true)); break;
             case "probe": probe(top); break;
+            case "p2": p2(top, dir); break;
+            case "p4": p4(top, dir); break;
             case "case": caseProbe(top, dir); break;
             case "deletefiles": deleteFiles(top, dir, n); break;
             case "deletedir": deleteDir(top, dir); break;
@@ -600,6 +602,101 @@ public class MainActivity extends Activity {
         }
         long rns = System.nanoTime() - a;
         log(String.format(Locale.US, "LARGE read mb=%d buf=%dKiB total_ms=%.0f MBps=%.1f crcMatch=%s", mb, bufkb, rns / 1e6, mb / (rns / 1e9), wc.getValue() == rc.getValue()));
+    }
+
+    // detached rw fd: ftruncate shorter then longer, re-stat through the provider and through fstat
+    void p2(String top, String dir) throws Exception {
+        String did = ensureDir(top, dir);
+        Uri f = DocumentsContract.createDocument(cr, docUri(did), "application/octet-stream", "p2.dat");
+        try {
+            write(f, "w", new byte[100]);
+            log("P2 start provider=" + size(f));
+            long[] steps = {40, 160};
+            String[] labels = {"shorter", "longer"};
+            for (int k = 0; k < steps.length; k++) {
+                try {
+                    ParcelFileDescriptor pfd = cr.openFileDescriptor(f, "rw");
+                    int raw = pfd.detachFd();
+                    ParcelFileDescriptor owner = ParcelFileDescriptor.adoptFd(raw);
+                    try {
+                        java.io.FileDescriptor fd = owner.getFileDescriptor();
+                        android.system.Os.ftruncate(fd, steps[k]);
+                        android.system.Os.fsync(fd);
+                        long fst = android.system.Os.fstat(fd).st_size;
+                        owner.close();
+                        log("P2 " + labels[k] + ": fstat=" + fst + " provider=" + size(f));
+                    } catch (android.system.ErrnoException e) {
+                        log("P2 " + labels[k] + " ErrnoException errno=" + e.errno + " " + e);
+                        try {
+                            owner.close();
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                } catch (Throwable e) {
+                    log("P2 " + labels[k] + " EXC " + e.getClass().getName() + ": " + e.getMessage());
+                }
+            }
+        } finally {
+            try {
+                DocumentsContract.deleteDocument(cr, f);
+            } catch (Throwable e) {
+                log("P2 cleanup EXC " + e);
+            }
+        }
+        log("P2 DONE");
+    }
+
+    // wt open through a detached fd: truncates to zero, then a 37-byte write must leave exactly 37 bytes
+    void p4(String top, String dir) throws Exception {
+        String did = ensureDir(top, dir);
+        Uri f = DocumentsContract.createDocument(cr, docUri(did), "application/octet-stream", "p4.dat");
+        byte[] payload = new byte[37];
+        for (int k = 0; k < payload.length; k++) payload[k] = (byte) (k * 7 + 3);
+        try {
+            write(f, "w", new byte[100]);
+            log("P4 start provider=" + size(f));
+            try {
+                ParcelFileDescriptor pfd = cr.openFileDescriptor(f, "wt");
+                int raw = pfd.detachFd();
+                ParcelFileDescriptor owner = ParcelFileDescriptor.adoptFd(raw);
+                try {
+                    java.io.FileDescriptor fd = owner.getFileDescriptor();
+                    int w = android.system.Os.write(fd, payload, 0, 37);
+                    android.system.Os.fsync(fd);
+                    log("P4 wrote=" + w);
+                } finally {
+                    owner.close();
+                }
+                log("P4 size=" + size(f) + " expected=37");
+                byte[] back = new byte[64];
+                int got = 0;
+                try (InputStream in = cr.openInputStream(f)) {
+                    int r;
+                    while ((r = in.read(back, got, back.length - got)) > 0) got += r;
+                }
+                log("P4 readback bytes=" + got + " contentMatch=" + (got == 37 && Arrays.equals(Arrays.copyOf(back, got), payload)));
+            } catch (android.system.ErrnoException e) {
+                log("P4 ErrnoException errno=" + e.errno + " " + e);
+            } catch (Throwable e) {
+                log("P4 EXC " + e.getClass().getName() + ": " + e.getMessage());
+            }
+            // zero-byte wt open with no write
+            try {
+                write(f, "w", new byte[100]);
+                ParcelFileDescriptor pfd = cr.openFileDescriptor(f, "wt");
+                pfd.close();
+                log("P4 zero-byte wt size=" + size(f) + " expected=0");
+            } catch (Throwable e) {
+                log("P4 zero-byte wt EXC " + e.getClass().getName() + ": " + e.getMessage());
+            }
+        } finally {
+            try {
+                DocumentsContract.deleteDocument(cr, f);
+            } catch (Throwable e) {
+                log("P4 cleanup EXC " + e);
+            }
+        }
+        log("P4 DONE");
     }
 
     void caseProbe(String top, String dir) throws Exception {
