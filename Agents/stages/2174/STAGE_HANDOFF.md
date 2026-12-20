@@ -1,8 +1,22 @@
-# #2174 stage handoff: sizing
+# #2174 stage handoff: S1 docs + S2 engine (stdio consent Once / Session / Remember)
 
-- Completed: sizing packet `Agents/stages/2174/SIZING.md` (docs only, PR `claude/shellsize`, `Refs #2174`). No application code.
-- Decisions: none made. Ten questions in SIZING.md section 8 await the maintainer; Q1 (compromised-page scope) decides whether S5 exists.
-- Changed files: `Agents/stages/2174/SIZING.md`, `Agents/stages/2174/STAGE_HANDOFF.md`.
-- Tests: none (docs). CI skips this PR.
-- Unresolved: whether any script-injection path exists (not traced); whether the Advanced settings panel lists stdio approvals; `#2344`, `#2354`, `#2358` file lists (no PR yet).
-- Next stage: after the maintainer answers, S1 (copy and docs) can start at once; S2 needs a designer plan and Gate 1; S3-S5 only on explicit choice. The next stage starts only after the maintainer is asked (MC-3621, MC-3622).
+- Completed: PR `claude/stdioconsent` (`Refs #2174`): the stdio consent engine and a minimal four-button prompt, the one-sentence disclosure in both stdio prompts, and the wiki update (`docs/wiki/Utility-Mode.md`). Rulings are MC-13810..MC-13815 in `Agents/mc/stdioconsent.md`.
+- Engine (`src/ts/process/mcp/stdioApproval.ts`): `ask()` shows `alertSelect` [Remember, This session, Once, Decline] with cancel = Decline (Escape and Back decline; any other answer declines, own-property lookup via a Map). Remember writes today's v1 row. This session is an in-memory set, `ws:` grants dropped at the restore seal. Once stores nothing and is literal: every admission asks again (MC-13812). An answer after the restore seal admits and stores nothing. The `||` and a trailing `|` in consent text are neutralized because the select dialog splits on `||`. The audit log gained `session`.
+- Unchanged: hash functions and prefixes, the v1 file shape, `mcp.ts`, `workspaceStdio.ts`, `stdioSpawn.ts`, `stdioSpec.ts`. Existing approval rows admit silently.
+- Gates: Gate 1 APPROVE (3 editorial). Gate 2 (opus-reviewer) REJECT on one defect (prototype-named answers failed open), fixed; fresh re-check APPROVE. Doc claims verified; two corrections applied.
+- Tests: new `stdioConsentChoice.test.ts`, `stdioConsentPrompt.svelte.test.ts`; migrated harnesses; svelte-check 0 errors; localeParity green with 7 locales. CI is the full run.
+- Leftovers for the UI session (Opus frontend-design, after merge): a real default highlight for Remember (a select has none; Remember is the first button); wide dialog and scrolling; short help lines for This session and Once; consider a dedicated alert type (needs ALERT_BACK_ACTIONS, ALERT_ESCAPE_ACTIONS, ALERT_BRANCH, WIDE_TYPES, hotkey coverage) and then drop the `||` neutralizer; the Filesystem starter note and the stdio editor note (disclosure sentence: "It runs with your own user rights and is not limited to the folders you've granted access to."); the unreadable-approvals notice (`mcpStdioApprovalsUnreadable`) still says each program is asked about once, no longer true with Once.
+- Open product questions: after Once, a Decline on the next ask leaves the already-started program running (it is only not used); should Decline end it? A remembered-programs list (view and revoke) is a later ticket (MC-13814).
+- Next stage: the UI session, started only after the maintainer is asked (MC-3621, MC-3622). Close #2174 only when the maintainer confirms it complete after the UI stage.
+
+# #2174 stage handoff: UI stage (stdio consent dialog and disclosure notes), final stage
+
+- Completed: PR `claude/stdioui` (`Closes #2174`; the maintainer confirmed the UI stage is the last one, MC-13901). Rulings and decisions are MC-13900..MC-13902 in `Agents/mc/stdioui.md`.
+- Dialog: a dedicated `stdioConsent` alert (`alertStdioConsent` in `src/ts/alert.ts`, `src/lib/Others/StdioConsentPrompt.svelte`), wide, with the details in a box that scrolls inside half the screen and the question and buttons outside it. Remember carries the confirm style (visible default) and is not focused; This session and Once each have a help line tied by `aria-describedby`. Back and Escape answer `decline` (cancel-if-offered, like `toolApproval`); any other answer declines, in `alertStdioConsent` and again by name in the engine.
+- Engine: `stdioApproval.ts` splits the formatted consent into details and question at the last blank line (`quoteForConsent` escapes every line break inside quoted text) and maps answers by name. The `||` neutralizer is gone. Hashes, the v1 file, the seal and session grants are unchanged.
+- Copy: help lines, title, details label; `mcpStdioApprovalsUnreadable` reworded (Remember lasts only for the session until restart); disclosure notes under the Filesystem starter folder field and in the stdio server editor. All 7 locales by the translator; localeParity green.
+- Revoke surface (item 7): verified absent at origin/main 362f453f2; stays a later ticket (MC-13900), filed as #2389.
+- Unchanged ruling: Decline after Once leaves the started program running (2026-12-20).
+- Tests: new `src/lib/Others/tests/stdioConsentDialog.svelte.test.ts`; `stdioConsentPrompt`, `stdioConsentChoice` rewritten for the dialog (the T11 separator tests became pass-through tests); harness mocks moved from `alertSelect` to `alertStdioConsent`; type-table tests extended; note tests in `McpServerEditor`/`McpServerLibrary` tests.
+- Gate 2 (fresh opus-reviewer): [EDITORIAL], no blockers. 7 mutants killed, 45 test files / 1110 tests rerun, svelte-check 0 errors. E1 (promptViewOf comment named the wrong invariant) fixed and pinned by a locale guard (no question holds a blank line); E2 (eproducer labels on new-protocol tests) relabelled cceptance; the editor note was added to MC-13902. Advisory, not done: point the dialog's aria-describedby at the details and question only (same pattern as ToolApprovalPrompt today).
+- Next stage: none. Leftover: #2389.

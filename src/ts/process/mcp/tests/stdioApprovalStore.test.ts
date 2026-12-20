@@ -19,6 +19,7 @@ import { consentViewOf, type StdioSpec, type WorkspaceStdioSpec } from '../stdio
 const h = vi.hoisted(() => ({
     events: [] as string[],
     answer: true,
+    views: [] as Array<{ details: string, question: string }>,
     errors: [] as string[],
     store: null as ByteStore | null,
     /** A notice is up until `waitUnreadNotice` is awaited, as in the real alert store. */
@@ -37,6 +38,17 @@ vi.mock('../../../alert', () => ({
             await h.gate
         }
         return h.answer
+    }),
+    alertStdioConsent: vi.fn(async (view: { details: string, question: string }) => {
+        h.events.push('prompt')
+        h.prompts.push(`${view.details}
+
+${view.question}`)
+        h.views.push(view)
+        if (h.gate !== null) {
+            await h.gate
+        }
+        return h.answer ? 'remember' : 'decline'
     }),
     alertError: vi.fn((msg: string) => { h.events.push('error'); h.errors.push(String(msg)); h.noticeUp = true }),
     waitUnreadNotice: vi.fn(async () => {
@@ -60,6 +72,10 @@ vi.mock('src/lang', () => ({
             mcpStdioConsentArgument: (index: number, argument: string) => `argument ${index} ${argument}`,
             mcpStdioConsentEnvironment: (name: string, value: string) => `environment ${name} ${value}`,
             mcpStdioConsentQuestion: 'question',
+            mcpStdioConsentRemember: 'Remember',
+            mcpStdioConsentSession: 'This session',
+            mcpStdioConsentOnce: 'Once',
+            mcpStdioConsentDecline: 'Decline',
             mcpWorkspaceStdioConsent: (server: string, workspace: string) => `ws-consent ${server} ${workspace}`,
             mcpStdioConsentSecretEnvironment: (name: string) => `secret-environment ${name}`,
             mcpWorkspaceStdioConsentQuestion: 'ws-question',
@@ -92,6 +108,7 @@ beforeEach(() => {
     h.gate = null
     h.noticeUp = false
     h.answer = true
+    h.views.length = 0
 })
 
 describe('key placement', () => {

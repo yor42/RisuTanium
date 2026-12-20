@@ -50,7 +50,7 @@ vi.mock('src/ts/globalApi.svelte', () => {
     }
     return { LocalWriter: class { }, TauriWriter, isSaveClean: () => true, moduleCommitVerdict: () => 'saved' as const, fetchNative: vi.fn(), globalFetch: vi.fn(), openURL: vi.fn() }
 })
-vi.mock('src/ts/alert', () => ({ alertError: vi.fn(), alertNormal: vi.fn(), alertNormalWait: vi.fn(), alertClear: vi.fn(), alertWait: vi.fn(), alertInput: vi.fn(), alertConfirm: vi.fn(async () => true), waitUnreadNotice: vi.fn(async () => { }) }))
+vi.mock('src/ts/alert', () => ({ alertError: vi.fn(), alertNormal: vi.fn(), alertNormalWait: vi.fn(), alertClear: vi.fn(), alertWait: vi.fn(), alertInput: vi.fn(), alertConfirm: vi.fn(async () => true), alertStdioConsent: vi.fn(async () => 'remember'), waitUnreadNotice: vi.fn(async () => { }) }))
 vi.mock('src/ts/stores.svelte', () => {
     const state = { db: {} as Record<string, unknown> }
     return { alertStore: writable({ type: 'none', msg: '' }), DBState: state, selectedCharID: writable(-1) }
@@ -404,7 +404,7 @@ describe('a record set that came back from a real full .rtb restore', () => {
         stores.DBState.db = JSON.parse(JSON.stringify(source)) as unknown as Database
         const first = await run()
         expect(first.tools.map((offered) => offered.name)).toEqual(['local_tool'])
-        expect(vi.mocked(alert.alertConfirm)).toHaveBeenCalledTimes(1)
+        expect(vi.mocked(alert.alertStdioConsent)).toHaveBeenCalledTimes(1)
         expect(sh.children[0].env).toMatchObject({ MODE: 'fast', API_TOKEN: 'value-one' })
 
         stores.DBState.db = restored as unknown as Database
@@ -412,7 +412,7 @@ describe('a record set that came back from a real full .rtb restore', () => {
         const second = await run()
 
         expect(second.tools.map((offered) => offered.name)).toEqual(['local_tool'])
-        expect(vi.mocked(alert.alertConfirm)).toHaveBeenCalledTimes(2)
+        expect(vi.mocked(alert.alertStdioConsent)).toHaveBeenCalledTimes(2)
         expect(sh.children).toHaveLength(2)
         expect(sh.children[1].env).toMatchObject({ MODE: 'fast', API_TOKEN: 'value-two' })
         expect(sh.log.indexOf('kill:0')).toBeGreaterThan(-1)

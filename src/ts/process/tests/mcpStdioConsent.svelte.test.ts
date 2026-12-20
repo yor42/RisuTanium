@@ -32,6 +32,8 @@ const h = vi.hoisted(() => ({
     answers: [true] as boolean[],
     /** When set, a prompt waits for it. */
     hold: null as null | Promise<void>,
+    /** A fixed select answer of the consent prompt ('1' This session, '2' Once); null follows `answers`. */
+    choice: null as string | null,
     typedUrl: '',
     store: null as ByteStore | null,
     marks: [] as string[],
@@ -97,7 +99,18 @@ vi.mock('../../stores.svelte', () => {
 vi.mock('../mcp/toolApproval', () => ({ TOOL_SUMMARY_LIMIT: 800, askToolApproval: vi.fn(async () => 'once') }))
 
 vi.mock('../../alert', () => ({
-    alertError: vi.fn(), alertToast: vi.fn(), alertInput: vi.fn(async () => h.typedUrl), alertNormal: vi.fn(), alertSelect: vi.fn(async () => ''),
+    alertError: vi.fn(), alertToast: vi.fn(), alertInput: vi.fn(async () => h.typedUrl), alertNormal: vi.fn(),
+    alertStdioConsent: vi.fn(async (view: { details: string, question: string }) => {
+        const display = `${view.details}
+
+${view.question}`
+        h.prompts.push(display ?? '')
+        h.events.push('prompt')
+        if (h.hold) { await h.hold }
+        if (h.choice !== null) { return h.choice }
+        const yes = h.answers.length > 1 ? h.answers.shift()! : h.answers[0]
+        return yes ? 'remember' : 'decline'
+    }),
     alertConfirm: vi.fn(async (message: string) => {
         h.prompts.push(message)
         h.events.push('prompt')
@@ -209,6 +222,7 @@ beforeEach(async () => {
     h.prompts.length = 0
     h.events.length = 0
     h.answers = [true]
+    h.choice = null
     h.hold = null
     h.typedUrl = ''
     h.store = createMemoryByteStore()
@@ -265,6 +279,22 @@ describe('a stdio program starts only with consent', () => {
 
         expect(shell.created).toEqual([])
         expect(tools).toEqual([])
+    })
+
+    test('Once admits one start only: the next activity asks again even while the program runs, and a decline then starts no second child', async () => {
+        install([['m1']], [mod('m1', 'Mod One', STDIO_URL)])
+        h.choice = 'once'
+
+        const first = await mcp.getMCPTools()
+        expect(names(first)).toEqual(['tool'])
+        expect(shell.created).toHaveLength(1)
+        expect(h.prompts).toHaveLength(1)
+
+        h.choice = 'decline'
+        await mcp.getMCPTools()
+
+        expect(h.prompts).toHaveLength(2)
+        expect(shell.created).toHaveLength(1)
     })
 
     test('the prompt names the module, the program and every argument, and comes before the spawn', async () => {

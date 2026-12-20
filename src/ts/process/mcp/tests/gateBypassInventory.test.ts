@@ -86,8 +86,15 @@ describe('routes to an MCP client', () => {
         expect(branch).not.toMatch(/ensureMCP\(|createMCPClient\(|registerMCP\(/)
     })
 
-    test('T33b only the library transport reaches the library native fetch, and no plugin or module surface imports the transport', () => {
-        expect(callersOf(/\blibraryNativeFetch\b/)).toEqual(['ts/network/untrustedFetch.ts', 'ts/process/mcp/libraryTransport.ts'])
+    test('T33b only the library transport and the speech clip transport reach the library native fetch, and no plugin or module surface imports the library transport', () => {
+        expect(callersOf(/\blibraryNativeFetch\b/)).toEqual([
+            'ts/network/untrustedFetch.ts',
+            'ts/process/mcp/libraryTransport.ts',
+            'ts/process/utility/speech/transport.ts',
+        ])
+        // The speech route is deliberate and uses only the policy-carrying wrapper, never the unpoliced natives.
+        const speech = readFileSync(join(ROOT, 'ts/process/utility/speech/transport.ts'), 'utf8')
+        expect(speech).not.toMatch(/\b(untrustedNativeFetch|untrustedGlobalFetch|globalFetch|fetchNative|userScriptFetch)\b/)
         const importers = callersOf(/from\s+["'][^"']*\blibraryTransport["']/)
         expect(importers).toEqual([
             'ts/process/mcp/library/mcpOAuthSignIn.ts',

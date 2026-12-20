@@ -71,6 +71,13 @@ describe('stdioSpecHash', () => {
     ])('%s changes it', async (_label, changed) => {
         expect(await hashOf(changed)).not.toBe(await hashOf(base))
     })
+
+    test('golden vectors (compatibility guard): rows written by an earlier build keep matching, computed outside the module with node:crypto', async () => {
+        expect(await hashOf('stdio:{"command":"node","args":["s.js"],"env":{"B":"2","A":"1"}}'))
+            .toBe('620d5f6458bcd104d410fbe6080090fed3bf24fc29202946b38c2ca69ada7700')
+        expect(await hashOf('stdio:{"command":"npx","args":["-y","@modelcontextprotocol/server-filesystem@2025.1.14","/home/user/docs"]}'))
+            .toBe('c6c152e0400b10823b883db7c0ac4facc93a5e77fd490181637deaf502e084fb')
+    })
 })
 
 describe('formatStdioConsent', () => {
@@ -107,6 +114,11 @@ describe('workspaceSpawnHash', () => {
     test('golden vector: two secrets of mixed case and a non-ASCII value, computed outside the module with node:crypto', () => {
         expect(workspaceSpawnHash(defHash, [['zeta', 'v\u00e4lue-\u00fc'], ['Alpha', 'x']]))
             .toBe('6bb544f8c12881bb1b0400669cfdef777f441a25dc84706a2ef46be8018a2fca')
+    })
+
+    test('golden vector (compatibility guard): one secret, computed outside the module with node:crypto', () => {
+        expect(workspaceSpawnHash('def-hash-golden', [['api_token', 's3cret']]))
+            .toBe('4d8870952e212955c43b76ed275fd3096361b596bff233083b20f93cd248f492')
     })
 
     test('slot name case and entry order do not change it; a changed value, name or definition does', () => {

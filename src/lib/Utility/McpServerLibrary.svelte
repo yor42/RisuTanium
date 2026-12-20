@@ -187,6 +187,7 @@
                             {#if starter.id === 'filesystem'}
                                 <span id="server-starter-folder-label" class="mt-1 text-sm text-textcolor2">{text.folderLabel}</span>
                                 <TextInput id="server-starter-folder" labelId="server-starter-folder-label" className="min-h-11 min-w-0" fullwidth bind:value={folder} />
+                                <span class="min-w-0 break-words text-sm text-textcolor2" data-testid="server-starter-folder-rights">{text.folderRightsNote}</span>
                                 {#if folderNotice}
                                     <span class="min-w-0 break-words text-sm text-draculared" role="alert" data-testid="server-folder-notice">{folderNotice}</span>
                                 {/if}

@@ -29,6 +29,7 @@ const SPECIFIED: Record<alertData['type'], AlertEscapeAction> = {
     parkedReply: 'ignore',
     updateOffer: 'ignore',
     toolApproval: 'ignore',
+    stdioConsent: 'ignore',
     presetBundle: 'ignore',
     progress: 'ignore',
     normal: 'close',

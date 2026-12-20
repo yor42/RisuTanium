@@ -1072,13 +1072,21 @@ export const languageEnglish = {
         mcpStdioConsentCommand: (command: string) => `Command: ${command}`,
         mcpStdioConsentArgument: (index: number, argument: string) => `Argument ${index}: ${argument}`,
         mcpStdioConsentEnvironment: (name: string, value: string) => `Environment ${name}: ${value}`,
-        mcpStdioConsentQuestion: "Start this program with these arguments? Only allow it if you trust where this module came from: a program you start can read and change files on this device.",
+        mcpStdioConsentQuestion: "Start this program with these arguments? Only allow it if you trust where this module came from: a program you start can read and change files on this device. It runs with your own user rights and is not limited to the folders you've granted access to.",
+        mcpStdioConsentTitle: "Start a program?",
+        mcpStdioConsentDetails: "Program details",
+        mcpStdioConsentRemember: "Remember",
+        mcpStdioConsentSession: "This session",
+        mcpStdioConsentSessionHelp: "Don't ask again until the app restarts.",
+        mcpStdioConsentOnce: "Once",
+        mcpStdioConsentOnceHelp: "Ask again the next time it's needed.",
+        mcpStdioConsentDecline: "Decline",
         mcpWorkspaceStdioConsent: (server: string, workspace: string) =>
             `The server ${server} in the workspace ${workspace} wants to start a program on this device to provide MCP tools.`,
         mcpStdioConsentSecretEnvironment: (name: string) => `Environment ${name}: (secret)`,
-        mcpWorkspaceStdioConsentQuestion: "Start this program with these arguments? Only allow it if you trust this server: a program you start can read and change files on this device.",
+        mcpWorkspaceStdioConsentQuestion: "Start this program with these arguments? Only allow it if you trust this server: a program you start can read and change files on this device. It runs with your own user rights and is not limited to the folders you've granted access to.",
         mcpStdioApprovalsUnreadable: (location: string) =>
-            `The saved approvals for MCP programs could not be read, so they were left untouched and no approval will be saved until the app is restarted. Each program will be asked about once until then. Location: ${location}`,
+            `The saved approvals for MCP programs couldn't be read, so they were left untouched. Until the app restarts, Remember lasts only for this session and no approval is saved. Location: ${location}`,
         mcpStdioApprovalsNotCleared: (location: string) =>
             `The saved approvals for MCP programs could not be read, so the restore left them untouched. Workspace servers ask again before starting a program. Location: ${location}`,
         workspaceToolGrantsUnreadable: (location: string) =>
@@ -6842,6 +6850,7 @@ export const languageEnglish = {
                 folderLabel: "Folder the server may access",
                 folderRequired: "Enter a folder.",
                 folderDash: "A folder path can't start with \"-\". Enter the folder's full path.",
+                folderRightsNote: "The server runs with your own user rights and is not limited to the folders you've granted access to.",
                 starterAdded: (name: string) => `Added "${name}".`,
             },
             editor: {
@@ -6884,6 +6893,7 @@ export const languageEnglish = {
                 signOut: "Sign out",
                 signedOut: (server: string) => `Signed out of ${server}.`,
                 desktopOnlyNote: "Programs run only in the desktop app. On this device the server is listed but offers no tools.",
+                programRightsNote: "The program runs with your own user rights and is not limited to the folders you've granted access to.",
                 failed: "The change could not be applied.",
             },
             refusal: {
@@ -7571,6 +7581,7 @@ export const languageEnglish = {
             unnamedTool: "(no tool)",
             decision: {
                 once: "Allowed once",
+                session: "Allowed this session",
                 always: "Always allowed",
                 run: "Allowed for this reply",
                 server: "Server allowed",

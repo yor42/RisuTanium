@@ -25,6 +25,7 @@ vi.mock('src/ts/alert', async (importOriginal) => ({
     alertError: vi.fn(),
     alertWait: vi.fn(),
     waitUnreadNotice: vi.fn(async () => { }),
+    alertStdioConsent: vi.fn(async () => 'remember'),
     alertConfirm: vi.fn(async () => true),
 }))
 vi.mock('src/ts/stores.svelte', async () => {

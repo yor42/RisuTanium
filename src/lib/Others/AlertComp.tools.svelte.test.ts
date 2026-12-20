@@ -1165,7 +1165,7 @@ const KIND_OF = {
     tos: 'message', cardexport: 'tool', requestdata: 'tool', addchar: 'tool', hypaV2: 'tool', selectModule: 'excluded',
     chatOptions: 'tool', branches: 'tool', progress: 'message', requestlogs: 'tool',
     staleAccountNotice: 'message', peerConflicts: 'message', parkedReply: 'message',
-    updateOffer: 'tool', presetBundle: 'message', toolApproval: 'message',
+    updateOffer: 'tool', presetBundle: 'message', toolApproval: 'message', stdioConsent: 'message',
 } satisfies Record<alertData['type'], 'message' | 'tool' | 'excluded'>
 
 const openStored = (data: Record<string, unknown>): Promise<HTMLElement> => openViewer(() => alertStore.set(data as never))
@@ -1187,6 +1187,7 @@ const OPEN: Record<Exclude<alertData['type'], 'none' | 'toast' | 'selectModule'>
     parkedReply: () => openParkedReply(),
     presetBundle: () => openStored({ type: 'presetBundle', msg: '', presetBundle: { rows: [{ name: 'A', folder: null, aiModel: 'm' }], existingNames: [] } }),
     toolApproval: () => openStored({ type: 'toolApproval', msg: '', cancelAnswer: 'deny', toolApproval: { server: 'internal:workspace', action: [{ text: 'delete workspace file (' }, { text: 'a.txt', path: true }, { text: ')' }], summary: 'delete_file({"path":"a.txt"})', instructionTarget: false, offerAlways: true, replacement: null } }),
+    stdioConsent: () => openStored({ type: 'stdioConsent', msg: '', cancelAnswer: 'decline', stdioConsent: { details: 'Command: "npx"', question: 'Start this program?' } }),
     selectChar: () => openChooser(() => alertSelectChar()),
     cardexport: () => openExport(),
     requestdata: () => openRequestData(),

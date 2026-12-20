@@ -231,6 +231,8 @@ async function trip(): Promise<Trip> {
     const alert = alertWithoutNotice
     const confirm = vi.mocked(alert.alertConfirm)
     confirm.mockImplementation(async () => true)
+    const consent = vi.mocked(alert.alertStdioConsent)
+    consent.mockImplementation(async () => 'remember')
     vi.spyOn(alert.alertStore, 'set').mockImplementation(() => { })
     vi.spyOn(window.location, 'reload').mockImplementation(() => { })
     vi.spyOn(window.history, 'replaceState').mockImplementation(() => { })
@@ -267,8 +269,9 @@ async function trip(): Promise<Trip> {
     const { admitStdio, MCP_STDIO_APPROVALS_KEY } = await import('src/ts/process/mcp/stdioApproval')
     const { stdioSpecHash } = await import('src/ts/process/mcp/stdioSpec')
     const confirmsBefore = confirm.mock.calls.length
+    const consentsBefore = consent.mock.calls.length
     expect(await admitStdio(SPEC, [{ moduleId: STDIO_MODULE.id, moduleName: STDIO_MODULE.name }], STDIO_URL)).toBe(true)
-    const prompts = confirm.mock.calls.length - confirmsBefore
+    const prompts = (confirm.mock.calls.length - confirmsBefore) + (consent.mock.calls.length - consentsBefore)
     const { getAppStore } = await import('src/ts/storage/store/appStore')
     const store = await getAppStore()
     await vi.waitFor(async () => { expect(await store.has(MCP_STDIO_APPROVALS_KEY)).toBe(true) })

@@ -108,7 +108,12 @@ vi.mock('../../stores.svelte', () => {
 vi.mock('../mcp/toolApproval', () => ({ TOOL_SUMMARY_LIMIT: 800, askToolApproval: vi.fn(async () => 'once') }))
 
 vi.mock('../../alert', () => ({
-    alertError: vi.fn(), alertToast: vi.fn(), alertInput: vi.fn(async () => ''), alertNormal: vi.fn(), alertSelect: vi.fn(async () => ''),
+    alertError: vi.fn(), alertToast: vi.fn(), alertInput: vi.fn(async () => ''), alertNormal: vi.fn(), alertStdioConsent: vi.fn(async (view: { details: string, question: string }) => {
+        h.prompts.push(`${view.details}
+
+${view.question}`)
+        return (h.answers.length > 1 ? h.answers.shift()! : h.answers[0]) ? 'remember' : 'decline'
+    }),
     alertConfirm: vi.fn(async (message: string) => {
         h.prompts.push(message)
         return h.answers.length > 1 ? h.answers.shift()! : h.answers[0]

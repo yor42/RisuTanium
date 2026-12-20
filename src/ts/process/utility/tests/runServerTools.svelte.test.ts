@@ -62,6 +62,15 @@ vi.mock('../../../alert', () => ({
     alertInput: vi.fn(),
     alertError: vi.fn(),
     waitUnreadNotice: vi.fn(async () => {}),
+    alertStdioConsent: vi.fn(async (view: { details: string, question: string }) => {
+        const message = `${view.details}
+
+${view.question}`
+        h.prompts.push(message)
+        const answer = h.policy(message)
+        const yes = answer !== null ? answer : await new Promise<boolean>((resolve) => { h.open.push(resolve) })
+        return yes ? 'remember' : 'decline'
+    }),
     alertConfirm: vi.fn(async (message: string) => {
         h.prompts.push(message)
         const answer = h.policy(message)
