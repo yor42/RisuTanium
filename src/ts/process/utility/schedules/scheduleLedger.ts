@@ -195,9 +195,20 @@ export function dayRecord(rawDay: unknown, day: ScheduleDay): Record<string, unk
     return out
 }
 
-/** A stored entry set to `failed: interrupted`, every other member kept. */
+/** Whether an outcome in this state is told to the person: a finished run is not, and a claim has no outcome yet. */
+export function isReportable(state: ScheduleRunState): boolean {
+    return state === 'failed' || state === 'skipped' || state === 'missed'
+}
+
+/** Whether a stored entry carries the mark that its outcome was shown and acknowledged. */
+export function isMarked(raw: unknown): boolean {
+    return isRecord(raw) && raw.reported === true
+}
+
+/** A stored entry set to `failed: interrupted`, every other member kept except the shown mark, which belongs to the state it replaces. */
 export function interruptedRecord(raw: Record<string, unknown>, at: number): Record<string, unknown> {
     const out = copyRecord(raw)
+    delete out.reported
     setMember(out, 'state', 'failed')
     setMember(out, 'reason', 'interrupted')
     setMember(out, 'at', at)

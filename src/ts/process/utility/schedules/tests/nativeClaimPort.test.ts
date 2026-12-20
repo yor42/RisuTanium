@@ -160,6 +160,25 @@ describe('A1-T2 the contract over the native port', () => {
         expect(callsOf('ack')).toEqual([])
     })
 
+    test('T20: the abandoned sweep reports only failed, skipped and missed rows, never a done or claimed one', async () => {
+        handlers.resolveAbandoned = () => ({
+            ok: true,
+            rows: [
+                { claimKey: 'k1', id: 'r1', slot: SLOT, slotAt: 5, state: 'done', at: 6 },
+                { claimKey: 'k2', id: 'r2', slot: SLOT, slotAt: 5, state: 'claimed', at: 6 },
+                { claimKey: 'k3', id: 'r3', slot: SLOT, slotAt: 5, state: 'skipped', reason: 'paused', at: 6 },
+                { claimKey: 'k4', id: 'r4', slot: SLOT, slotAt: 5, state: 'missed', at: 6 },
+            ],
+        })
+        await expect(port.resolveAbandonedClaims()).resolves.toEqual({
+            ok: true,
+            reports: [
+                { id: 'r3', slot: SLOT, slotAt: 5, state: 'skipped', reason: 'paused', at: 6 },
+                { id: 'r4', slot: SLOT, slotAt: 5, state: 'missed', at: 6 },
+            ],
+        })
+    })
+
     test('caps are the host snapshot of no items', async () => {
         handlers.snapshot = () => ({ ok: true, switchOn: false, caps: { replyTokens: 300, minutes: 2, runsPerDay: 3, tokensPerDay: 5000, maxSchedules: 4 }, views: [] })
         await expect(port.caps()).resolves.toEqual({ ok: true, caps: { replyTokens: 300, minutes: 2, runsPerDay: 3, tokensPerDay: 5000, maxSchedules: 4 } })

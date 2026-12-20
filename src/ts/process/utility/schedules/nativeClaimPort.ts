@@ -9,7 +9,7 @@ import {
 } from './scheduleClaimPort'
 import { leaveInFlight, dropGranted, recordGrant, ticketKey, type ScheduleClaimTicket } from './scheduleClaimRegistry'
 import {
-    capsOf, readRunEntry, type ScheduleAbortCause, type ScheduleOutcomeReport, type ScheduleOwner, type ScheduleRunEntry, type ScheduleRunState,
+    capsOf, isReportable, readRunEntry, type ScheduleAbortCause, type ScheduleOutcomeReport, type ScheduleOwner, type ScheduleRunEntry, type ScheduleRunState,
 } from './scheduleLedger'
 import { scheduleStateSealed, updateScheduleState } from './scheduleState'
 
@@ -73,7 +73,7 @@ function noteRefusal(answer: Exclude<SchedAnswer<unknown>, { kind: 'ok' }>): Ext
 function reportsOf(rows: readonly { id: string, slot: string, slotAt: number, state: string, reason?: string, at: number }[]): ScheduleOutcomeReport[] {
     const reports: ScheduleOutcomeReport[] = []
     for (const row of rows) {
-        if (RUN_STATES.includes(row.state)) {
+        if (RUN_STATES.includes(row.state) && isReportable(row.state as ScheduleRunState)) {
             const report: ScheduleOutcomeReport = { id: row.id, slot: row.slot, slotAt: row.slotAt, state: row.state as ScheduleRunState, at: row.at }
             if (row.reason !== undefined) {
                 report.reason = row.reason

@@ -3,7 +3,7 @@ import {
     dropGranted, isInFlight, leaveInFlight, recordGrant, ticketKey, type ScheduleClaimTicket,
 } from './scheduleClaimRegistry'
 import {
-    capsOf, claimKey, classifyClaim, copyRecord, dayOf, dayRecord, interruptedRecord, interruptedReport, isRecord, ledgerOf, localDayKey,
+    capsOf, claimKey, classifyClaim, copyRecord, dayOf, dayRecord, interruptedRecord, interruptedReport, isMarked, isRecord, isReportable, ledgerOf, localDayKey,
     outcomeReport, ownMember, ownerRecord, ownersEqual, readRunEntry, rollDay, setMember,
     type ScheduleAbortCause, type ScheduleCaps, type ScheduleOutcomeReport, type ScheduleOwner, type ScheduleRunEntry,
 } from './scheduleLedger'
@@ -111,9 +111,19 @@ function lookSlot(view: Record<string, unknown>, id: string, slotAt: number, cur
     return { ok: true, ledger, raw, stranded: { key, raw, entry: read.entry } }
 }
 
+/** The report of a stored `prior`, when it is an outcome nobody has been told about yet; null otherwise. */
+function unshownPrior(id: string, raw: Record<string, unknown>): ScheduleOutcomeReport | null {
+    const stored = ownMember(raw, 'prior')
+    const read = readRunEntry(stored)
+    return read.kind === 'run' && isReportable(read.entry.state) && !isMarked(stored) ? outcomeReport(id, read.entry) : null
+}
+
 /**
- * The entry written over `look.raw`: a copy with `members` set and `drop` removed. A stranded claim becomes `failed:
- * interrupted` and is kept as `prior` (without its own `prior`); an earlier `prior` is returned in `reports` and replaced.
+ * The entry written over `look.raw`: a copy with `members` set, `drop` removed and the shown mark always removed, since the
+ * mark belongs to the outcome it was set for. The outcome it replaces is kept as `prior` (without its own `prior`) while nobody
+ * has been told about it: a stranded claim becomes `failed: interrupted`, and an unshown `failed`, `skipped` or `missed`
+ * entry is kept as stored. An earlier unshown `prior` that this pushes out is returned in `reports`; a shown one is dropped
+ * silently, and an entry that stays is copied with its own `prior`.
  */
 function newEntry(
     id: string, look: Extract<SlotLook, { ok: true }>, at: number, members: Record<string, unknown>, drop: string[], reports: ScheduleOutcomeReport[],
@@ -122,18 +132,30 @@ function newEntry(
     for (const name of drop) {
         delete out[name]
     }
+    delete out.reported
     for (const name of Object.keys(members)) {
         setMember(out, name, members[name])
     }
     if (look.stranded !== null) {
-        const earlier = readRunEntry(ownMember(look.stranded.raw, 'prior'))
-        if (earlier.kind === 'run') {
-            reports.push(outcomeReport(id, earlier.entry))
+        const earlier = unshownPrior(id, look.stranded.raw)
+        if (earlier !== null) {
+            reports.push(earlier)
         }
         const converted = interruptedRecord(look.stranded.raw, at)
         delete converted.prior
         setMember(out, 'prior', converted)
         reports.push(interruptedReport(id, look.stranded.entry, at))
+    } else if (look.raw !== undefined) {
+        const read = readRunEntry(look.raw)
+        if (read.kind === 'run' && isReportable(read.entry.state) && !isMarked(look.raw)) {
+            const earlier = unshownPrior(id, look.raw)
+            if (earlier !== null) {
+                reports.push(earlier)
+            }
+            const moved = copyRecord(look.raw)
+            delete moved.prior
+            setMember(out, 'prior', moved)
+        }
     }
     return out
 }
@@ -272,6 +294,7 @@ export function createStateFileClaimPort(options: ScheduleClaimPortOptions): Sch
                 }
                 const at = now()
                 const done = copyRecord(owned.raw)
+                delete done.reported
                 setMember(done, 'state', verdict.state)
                 if (verdict.reason === undefined) {
                     delete done.reason

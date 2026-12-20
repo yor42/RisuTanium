@@ -27,11 +27,11 @@ import type { Turn } from '../../conversations/conversationModel'
 import { newConversationRecord, type WriteResult } from '../../conversations/conversationStore'
 import type { UsageSinkEntry } from 'src/ts/usage/usageCapture'
 import {
-    createScheduleIntake, onIntakeSettled, onStaleScheduleIds, resetScheduleIntakeForTests, type IntakeSeams, type ScheduleIntake,
+    createScheduleIntake, deliverForIntake, onIntakeSettled, onStaleScheduleIds, resetScheduleIntakeForTests, type IntakeSeams, type ScheduleIntake,
 } from '../scheduleIntake'
 import type { ScheduleOutcomeReport } from '../scheduleLedger'
 import { schedRecordKey } from '../scheduleRecordKey'
-import type { ScheduleRunEvent } from '../scheduleRunEvents'
+import { onScheduleRunEvent, resetScheduleRunEventsForTests, type ScheduleRunEvent } from '../scheduleRunEvents'
 
 const SLOT = '2026-12-19T07:00'
 const SLOT_AT = 1_766_000_000_000
@@ -52,6 +52,8 @@ interface Env {
     records: FakeRecord[]
     log: string[]
     reports: ScheduleOutcomeReport[]
+    /** Whether a listener takes an offered report (the `deliver` seam's answer). */
+    taken: boolean
     events: ScheduleRunEvent[]
     usage: Array<{ conversationId: string, entry: UsageSinkEntry }>
     turns: Turn[]
@@ -99,7 +101,7 @@ const ok = <T,>(value: T): SchedAnswer<T> => ({ kind: 'ok', value })
 
 function freshEnv(): Env {
     return {
-        rows: [], records: [], log: [], reports: [], events: [], usage: [], turns: [], sealed: false, restoring: false, cannotSave: null,
+        rows: [], records: [], log: [], reports: [], taken: true, events: [], usage: [], turns: [], sealed: false, restoring: false, cannotSave: null,
         root: {}, stamp: { known: true, stamp: 's1' }, runIds: new Set(['r1']), conversations: new Set(['c1']), readOnly: new Set(), busy: new Set(),
         marks: 0, committed: 0, commit: true, loop: true, ackAnswer: ok(true), consumeAnswer: ok({ result: 'removed', flushed: true }),
         replayUsage: null, pageLimit: 64, onReplay: () => { }, listAnswer: 'ok',
@@ -200,7 +202,12 @@ function seams(): IntakeSeams {
             }
             return { modelText: text, usage: env.replayUsage }
         },
-        deliver: (report) => { env.reports.push(report) },
+        deliver: (report) => {
+            if (env.taken) {
+                env.reports.push(report)
+            }
+            return env.taken
+        },
         emit: (event) => { env.events.push(event) },
     }
 }
@@ -435,6 +442,91 @@ describe('A1-T25 the record-less path and a crash between consume and ack', () =
         expect(env.log.filter((entry) => entry === 'import')).toHaveLength(1)
         expect(env.usage).toHaveLength(1)
         expect(env.rows).toEqual([])
+    })
+})
+
+describe('the no-success ack follows what a listener was told', () => {
+    test('T16: a failed row no listener took stays unacknowledged, and the pass counts nothing', async () => {
+        env.taken = false
+        env.rows = [row('ck1', { state: 'failed', reason: 'http 500' })]
+        const count = await intake.start('visible')
+        expect(acked()).toEqual([])
+        expect(env.rows.map((entry) => entry.claimKey)).toEqual(['ck1'])
+        expect(count).toEqual({ held: 0, deferred: 0, unreadable: 0 })
+    })
+
+    test('T17: a row of an id the database holds no run item for is acknowledged without being offered', async () => {
+        env.runIds = new Set()
+        env.rows = [row('ck1', { state: 'failed' })]
+        await runPass()
+        expect(env.reports).toEqual([])
+        expect(acked()).toEqual(['ack:ck1'])
+    })
+
+    test('T18: a done row and a success import are acknowledged whether or not a listener takes anything', async () => {
+        env.taken = false
+        env.rows = [row('ck1', { state: 'done' })]
+        await runPass()
+        expect(acked()).toEqual(['ack:ck1'])
+        env.rows = [row('ck2', { slotAt: SLOT_AT + 1 })]
+        env.records = [record('k2', { blob: blobText({ slotAt: SLOT_AT + 1 }) })]
+        await runPass()
+        expect(env.turns.map((turn) => turn.id)).toEqual(['k2/u', 'k2/a'])
+        expect(acked()).toEqual(['ack:ck1', 'ack:ck2'])
+    })
+
+    test('T19: a row withheld for want of a listener is shown once on the next pass, then acknowledged', async () => {
+        env.taken = false
+        env.rows = [row('ck1', { state: 'failed', reason: 'http 500' })]
+        env.records = [record('k1', { outcome: 'done', status: 500 })]
+        await runPass()
+        expect(env.reports).toEqual([])
+        expect(acked()).toEqual([])
+        env.taken = true
+        await runPass()
+        expect(env.reports).toEqual([{ id: 'r1', slot: SLOT, slotAt: SLOT_AT, state: 'failed', reason: 'http 500', at: SLOT_AT + 5 }])
+        expect(acked()).toEqual(['ack:ck1'])
+        expect(env.rows).toEqual([])
+    })
+
+    test('only the rows told or not reportable are acknowledged; the withheld one is re-offered and acknowledged later', async () => {
+        env.taken = false
+        env.rows = [row('ck1', { state: 'failed' }), row('ck2', { state: 'done' })]
+        await runPass()
+        expect(acked()).toEqual(['ack:ck2'])
+        expect(env.rows.map((entry) => entry.claimKey)).toEqual(['ck1'])
+        env.taken = true
+        await runPass()
+        expect(acked()).toEqual(['ack:ck2', 'ack:ck1'])
+    })
+
+    test('T19b: a report shown in one pass whose acknowledgement failed is acknowledged by the next pass with no second event', async () => {
+        resetScheduleRunEventsForTests()
+        const told: ScheduleRunEvent[] = []
+        const off = onScheduleRunEvent((event) => { told.push(event) })
+        const production = createScheduleIntake({ ...seams(), deliver: deliverForIntake })
+        env.rows = [row('ck1', { state: 'failed', reason: 'http 500' })]
+        env.ackAnswer = { kind: 'timeout' }
+        await production.start('visible')
+        expect(told.filter((event) => event.kind === 'outcome')).toHaveLength(1)
+        env.ackAnswer = ok(true)
+        await production.start('visible')
+        off()
+        expect(told.filter((event) => event.kind === 'outcome')).toHaveLength(1)
+        expect(acked()).toEqual(['ack:ck1', 'ack:ck1'])
+        expect(env.rows).toEqual([])
+        resetScheduleRunEventsForTests()
+    })
+
+    test('the production adapter is true for a report shown now or earlier and false while no listener takes it', () => {
+        resetScheduleRunEventsForTests()
+        const report: ScheduleOutcomeReport = { id: 'r1', slot: SLOT, slotAt: SLOT_AT, state: 'failed', at: SLOT_AT + 5 }
+        expect(deliverForIntake(report)).toBe(false)
+        const off = onScheduleRunEvent(() => { })
+        expect(deliverForIntake(report)).toBe(true)
+        expect(deliverForIntake(report)).toBe(true)
+        off()
+        resetScheduleRunEventsForTests()
     })
 })
 
