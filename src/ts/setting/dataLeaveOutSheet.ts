@@ -96,6 +96,9 @@ export function leaveOutSheetDef(summary: readonly BinLeaveOutEntry[]): PatternW
             case 'irisHistory':
                 appItems.push(language.settingsShellDataKindIrisHistory);
                 break;
+            case 'irisLimits':
+                appItems.push(language.settingsShellDataLeaveOutIrisLimits);
+                break;
             case 'utilityConversations':
                 appItems.push(language.settingsShellDataLeaveOutConversations(entry.count, entry.unreadable, entry.limits));
                 break;
@@ -160,6 +163,7 @@ export function leftOutKindLabels(summary: readonly BinLeaveOutEntry[]): string[
             case 'presetLocks': return language.settingsShellDataKindPresetLocks;
             case 'taskParameters': return language.settingsShellDataKindTaskParameters;
             case 'irisHistory': return language.settingsShellDataKindIrisHistory;
+            case 'irisLimits': return language.settingsShellDataKindIrisLimits;
             case 'utilityConversations': return language.settingsShellDataKindConversations;
             case 'utilityToolRounds': return language.settingsShellDataKindToolRounds;
             case 'skillLibrary': return language.settingsShellDataKindSkillLibrary;

@@ -43,16 +43,47 @@ describe('the Iris settings rows', () => {
         expect(placed.find((row) => row.item.id === 'acc.irisEnabled')?.hintKey).toBe('settingsShellInputIrisHint')
         expect(placed.find((row) => row.item.id === 'acc.irisDeleteAll')?.item).toBe(item('acc.irisDeleteAll'))
         const all = INPUT_SHELL_SECTIONS.flatMap((section) => section.rows).filter((row) => row.kind === 'setting' && row.item.id.startsWith('acc.iris'))
-        expect(all).toHaveLength(3)
-        // The persona select sits between the switch and the delete-all button, with its own hint.
+        expect(all).toHaveLength(5)
+        // The persona select and the two limit rows sit between the switch and the delete-all button, each with its own hint.
         const order = menu?.rows.flatMap((row) => (row.kind === 'setting' ? [row.item.id] : [])) ?? []
         const at = order.indexOf('acc.irisEnabled')
-        expect(order.slice(at, at + 3)).toEqual(['acc.irisEnabled', 'acc.irisPersona', 'acc.irisDeleteAll'])
+        expect(order.slice(at, at + 5)).toEqual(['acc.irisEnabled', 'acc.irisPersona', 'acc.irisLimits', 'acc.irisHigherLimits', 'acc.irisDeleteAll'])
         const persona = placed.find((row) => row.item.id === 'acc.irisPersona')
         expect(persona?.item).toBe(item('acc.irisPersona'))
         expect(persona?.hintKey).toBe('settingsShellInputIrisPersonaHint')
         for (const key of ['settingsShellInputIrisPersona', 'settingsShellInputIrisPersonaHint', 'settingsShellInputIrisPersonaIris', 'settingsShellInputIrisPersonaPlain']) {
             expect((languageEnglish as unknown as Record<string, string>)[key]).toBeTruthy()
+        }
+    })
+
+    test('T12 the limits rows show only while Iris is on, the switch is a plain check bound to irisHigherLimits, and help matches the hint', () => {
+        const ctx = (irisEnabled: unknown) => ({ db: { irisEnabled } }) as unknown as SettingContext
+        const numbers = item('acc.irisLimits')
+        expect(numbers?.type).toBe('custom')
+        expect(numbers?.componentId).toBe('IrisLimitsSetting')
+        const toggle = item('acc.irisHigherLimits')
+        expect(toggle?.type).toBe('check')
+        expect(toggle?.bindKey).toBe('irisHigherLimits')
+        expect(toggle?.labelKey).toBe('settingsShellInputIrisHigherLimits')
+        for (const row of [numbers, toggle]) {
+            expect(row?.condition?.(ctx(undefined))).toBe(false)
+            expect(row?.condition?.(ctx(false))).toBe(false)
+            expect(row?.condition?.(ctx('true'))).toBe(false)
+            expect(row?.condition?.(ctx(true))).toBe(true)
+        }
+        const help = (languageEnglish.help as Record<string, string>)[toggle?.helpKey ?? '']
+        expect(help).toBeTruthy()
+        expect(languageEnglish.settingsShellInputIrisHigherLimitsHint).toBe(help)
+        expect(help).toContain('take longer')
+        expect(help).toContain('requests')
+        expect(help).toContain('costs more')
+        expect(help).toContain('25 and 3')
+        const menu = INPUT_SHELL_SECTIONS.find((section) => section.id === 'input.menu')
+        const placed = menu?.rows.flatMap((row) => (row.kind === 'setting' ? [row] : [])) ?? []
+        expect(placed.find((row) => row.item.id === 'acc.irisLimits')?.hintKey).toBe('settingsShellInputIrisLimitsHint')
+        expect(placed.find((row) => row.item.id === 'acc.irisHigherLimits')?.hintKey).toBe('settingsShellInputIrisHigherLimitsHint')
+        for (const key of ['settingsShellInputIrisToolRounds', 'settingsShellInputIrisCardLimit', 'settingsShellInputIrisLimitsHint', 'settingsShellInputIrisHigherLimits']) {
+            expect((languageEnglish as unknown as Record<string, string>)[key], key).toBeTruthy()
         }
     })
 

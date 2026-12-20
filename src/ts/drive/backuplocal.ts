@@ -402,6 +402,11 @@ async function exportCopyOf(db: Database, inlined: ReadonlyMap<string, Database[
     // The tool rounds per reply in Utility and Hybrid are fork-only and have no place in a .bin (the export confirm names them
     // first); the key is removed, not set to undefined, and the page keeps its value.
     delete plain.utilityToolRounds
+    // The Iris limits (rounds, card limit and the higher-limits switch) are fork-only and have no place in a .bin (the export
+    // confirm names them first); the keys are removed, not set to undefined, and the page keeps its values.
+    delete plain.irisToolRounds
+    delete plain.irisCardLimit
+    delete plain.irisHigherLimits
     // The skill library records and their limits are fork-only and have no place in a .bin (the export confirm names them first);
     // both keys are removed, not set to undefined, and the page keeps its values. The library's asset files are filtered from the
     // asset listing below.
@@ -924,7 +929,7 @@ export type { ExportDeclinedCause, ExportOutcome } from './operationEnd'
 export interface BackupExportOptions extends ExportCollectionOptions {
     limitBytes?: number
     /**
-     * Answers, in one question, what the seventeen per-kind fork-only prompts ask. Called at most once per export, where those
+     * Answers, in one question, what the eighteen per-kind fork-only prompts ask. Called at most once per export, where those
      * prompts are asked (after the size prompts, before the writer opens), and never with an empty list. `true` continues,
      * `false` declines with nothing written, and `null` means nobody answered: the per-kind prompts run instead, in their
      * usual order. Unset also runs the per-kind prompts. The answer never reaches the encode, so the file is the same either way.
@@ -1351,6 +1356,22 @@ async function confirmOmitSchedules(session: ExportSession, left: { count: numbe
 }
 
 /**
+ * Whether any of the three Iris limit fields is stored, whatever its value: a stored junk or out-of-range value is fork data
+ * too, and a `.bin` drops it. Nothing is asked when none is stored.
+ */
+function irisLimitsLeftOut(db: Database): boolean {
+    return db.irisToolRounds !== undefined || db.irisCardLimit !== undefined || db.irisHigherLimits !== undefined
+}
+
+/**
+ * Asks, before the writer opens, whether to create the backup without the Iris limits (a `.bin` has no place for them; this
+ * device keeps them and a `.rtb` carries them). True when none are stored or the person confirms; declining writes nothing.
+ */
+async function confirmOmitIrisLimits(session: ExportSession, present: boolean): Promise<boolean> {
+    return await confirmDuringExport(session, present, async () => !present || await alertConfirm(language.backupIrisLimitsConfirm))
+}
+
+/**
  * Asks, before the writer opens, whether to create the backup without the Iris conversations (a `.bin` has no place for
  * them; this device keeps them and a `.rtb` carries them). True when there are none or the person confirms; declining
  * writes nothing.
@@ -1419,7 +1440,7 @@ async function confirmOmitTaskParameters(session: ExportSession, left: { lines: 
 }
 
 /**
- * The fork-only consent before the writer opens: the seventeen per-kind prompts, or one answer to `options.askLeaveOut` that
+ * The fork-only consent before the writer opens: the eighteen per-kind prompts, or one answer to `options.askLeaveOut` that
  * names every present kind. A summary with nothing in it asks nothing. An unanswered summary (`null`) falls back to the
  * per-kind prompts, so a sheet that could not be shown never turns the consent silent. `true` when the export may go on.
  */
@@ -1444,6 +1465,7 @@ async function confirmForkOnlyLeaveOut(session: ExportSession, options: BackupEx
         && await confirmOmitPresetLocks(session, forkOnlyLockIds(db))
         && await confirmOmitTaskParameters(session, taskParameterLeaveOut(db))
         && await confirmOmitIrisHistory(session, irisHistory)
+        && await confirmOmitIrisLimits(session, irisLimitsLeftOut(db))
         && await confirmOmitConversations(session, conversationsLeftOut(db))
         && await confirmOmitToolRounds(session, toolRoundsLeftOut(db))
         && await confirmOmitSkillLibrary(session, skillLibraryLeftOut(db))
@@ -1456,7 +1478,7 @@ async function confirmForkOnlyLeaveOut(session: ExportSession, options: BackupEx
     if (ask === undefined) {
         return await perKind()
     }
-    const summary = binLeaveOutSummary({ chats: forkOnlyLabels, taskPresets: taskPresetLabels(db), workspaces: workspaceLabels(db), workspacesConfigured: configuredWorkspaceLabels(db), themePacks: themePackLabels(db), usageStats: hasUsageData(db), chroMemory: chroMemoryLeftOut(db, vectors), chatDrafts: chatDraftsLeftOut(db), presetLocks: forkOnlyLockIds(db), taskParameters: taskParameterLeaveOut(db), irisHistory, utilityConversations: conversationsLeftOut(db), utilityToolRounds: toolRoundsLeftOut(db), skillLibrary: skillLibraryLeftOut(db), mcpServers: mcpServersLeftOut(db), slashCommands: slashCommandsLeftOut(db), utilityAssistants: assistantsLeftOut(db), assistantMemory: memoryLeftOut(db), schedules: schedulesLeftOut(db) })
+    const summary = binLeaveOutSummary({ chats: forkOnlyLabels, taskPresets: taskPresetLabels(db), workspaces: workspaceLabels(db), workspacesConfigured: configuredWorkspaceLabels(db), themePacks: themePackLabels(db), usageStats: hasUsageData(db), chroMemory: chroMemoryLeftOut(db, vectors), chatDrafts: chatDraftsLeftOut(db), presetLocks: forkOnlyLockIds(db), taskParameters: taskParameterLeaveOut(db), irisHistory, irisLimits: irisLimitsLeftOut(db), utilityConversations: conversationsLeftOut(db), utilityToolRounds: toolRoundsLeftOut(db), skillLibrary: skillLibraryLeftOut(db), mcpServers: mcpServersLeftOut(db), slashCommands: slashCommandsLeftOut(db), utilityAssistants: assistantsLeftOut(db), assistantMemory: memoryLeftOut(db), schedules: schedulesLeftOut(db) })
     if (summary.length === 0) {
         return true
     }

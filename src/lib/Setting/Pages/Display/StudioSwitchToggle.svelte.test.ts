@@ -17,6 +17,7 @@ vi.mock('src/ts/alert', () => ({ alertNormal: alerts }))
 // registry loads without the rest of the application.
 const otherCustomComponent = vi.hoisted(() => () => ({ default: () => { } }))
 vi.mock('src/lib/Setting/Pages/SeparateParametersSection.svelte', otherCustomComponent)
+vi.mock('src/lib/Setting/Pages/IrisLimitsSetting.svelte', otherCustomComponent)
 vi.mock('src/lib/Setting/Pages/Language/TranslatorPresetSettings.svelte', otherCustomComponent)
 vi.mock('src/lib/Setting/Pages/Advanced/BanCharacterSetSettings.svelte', otherCustomComponent)
 vi.mock('src/lib/Setting/Pages/Advanced/CustomModelsSettings.svelte', otherCustomComponent)

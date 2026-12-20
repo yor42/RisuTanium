@@ -86,6 +86,8 @@ export const INPUT_SHELL_SECTIONS: readonly ShellSection[] = [
             relabelled('acc.enableRisuaiProTools', 'settingsShellInputProTools', { hintKey: 'settingsShellInputProToolsHint' }),
             plain('acc.irisEnabled', { hintKey: 'settingsShellInputIrisHint' }),
             plain('acc.irisPersona', { hintKey: 'settingsShellInputIrisPersonaHint' }),
+            plain('acc.irisLimits', { hintKey: 'settingsShellInputIrisLimitsHint' }),
+            plain('acc.irisHigherLimits', { hintKey: 'settingsShellInputIrisHigherLimitsHint' }),
             plain('acc.irisDeleteAll'),
         ],
     },

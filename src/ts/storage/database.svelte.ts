@@ -982,6 +982,19 @@ export interface Database{
      */
     utilityToolRounds?:number
     /**
+     * Tool rounds per Iris reply. Absent reads as 25; above 25 only while `irisHigherLimits` is true. Read only through
+     * `readIrisToolRounds`. A stored value outside 4..250 is read clamped and kept as stored. Fork-only; a `.bin` leaves it out
+     * and names it; settings-only and full `.rtb` carry it.
+     */
+    irisToolRounds?:number
+    /**
+     * Suggestions Iris may hold undecided at once. Absent reads as 3; above 3 only while `irisHigherLimits` is true. Read only
+     * through `readIrisCardLimit`. Carried like `irisToolRounds`.
+     */
+    irisCardLimit?:number
+    /** Allows `irisToolRounds` above 25 and `irisCardLimit` above 3. Only the boolean true counts as on. Carried like `irisToolRounds`. */
+    irisHigherLimits?:boolean
+    /**
      * The skill library: one record per imported entry, whose zip archive is the `assets/sk-*.risuskill` file the record names.
      * Absent until the first import; a config-root field (not partitioned) that no `.bin` carries. A record this build cannot read
      * is kept as stored and still holds its file.

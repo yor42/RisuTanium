@@ -34,6 +34,7 @@ import StudioSwitchToggle from 'src/lib/Setting/Pages/Display/StudioSwitchToggle
 import UiSoundsRow from 'src/lib/SettingsShell/display/UiSoundsRow.svelte';
 import ServiceConnectionRow from 'src/lib/SettingsShell/connections/ServiceConnectionRow.svelte';
 import SlotKeyRow from 'src/lib/SettingsShell/connections/SlotKeyRow.svelte';
+import IrisLimitsSetting from 'src/lib/Setting/Pages/IrisLimitsSetting.svelte';
 // The loader is the only static import: the row, the install flow and the theme pack runtime load on first mount.
 import ThemePackRowLoader from 'src/lib/Setting/Pages/Display/ThemePackRowLoader.svelte';
 
@@ -61,6 +62,7 @@ export const customComponents: Record<string, Component<any>> = {
     'UiSoundsRow': UiSoundsRow,
     'ServiceConnectionRow': ServiceConnectionRow,
     'SlotKeyRow': SlotKeyRow,
+    'IrisLimitsSetting': IrisLimitsSetting,
     'ThemePackRow': ThemePackRowLoader,
     // Add more as we migrate complex settings
 } as const;

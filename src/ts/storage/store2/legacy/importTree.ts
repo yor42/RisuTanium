@@ -98,6 +98,10 @@ export interface ImportRequest {
     utilityHistoryLimits?: JsonObject
     /** The page's own tool rounds per reply, kept by value and verbatim (a junk or out-of-range value included): a `.bin` carries none. Absent: the imported profile has none; the tree's own key is removed either way. */
     utilityToolRounds?: JsonValue
+    /** The page's own Iris limits, kept by value and verbatim (junk included): a `.bin` carries none. Absent: the imported profile has none; the tree's own keys are removed either way. */
+    irisToolRounds?: JsonValue
+    irisCardLimit?: JsonValue
+    irisHigherLimits?: JsonValue
     /**
      * The page's own skill library container, kept by value and verbatim (a container that is not an array, and a record this
      * build cannot read, included): a `.bin` carries none. Absent: the imported profile has none; the tree's own key is removed
@@ -292,7 +296,7 @@ export function repairImportRoot(tree: Database): void {
  * `resolveLegacyTree` has already removed `taskPresets`. Shared by the whole and the streamed prepare.
  */
 export function applyImportOverlay(
-    database: Database, request: Pick<ImportRequest, 'taskPresets' | 'utilityWorkspaces' | 'utilityConversations' | 'utilityHistoryLimits' | 'utilityToolRounds' | 'utilityLibrary' | 'utilityLibraryLimits' | 'utilityMcpServers' | 'slashCommands' | 'utilityAssistants' | 'defaultUtilityAssistantId' | 'utilityMemory' | 'utilitySchedules' | 'themePacks' | 'activeThemePack' | 'usageStatics' | 'usagePriceOverrides' | 'ltmEngine' | 'ltmSettings' | 'chatDrafts'>,
+    database: Database, request: Pick<ImportRequest, 'taskPresets' | 'utilityWorkspaces' | 'utilityConversations' | 'utilityHistoryLimits' | 'utilityToolRounds' | 'irisToolRounds' | 'irisCardLimit' | 'irisHigherLimits' | 'utilityLibrary' | 'utilityLibraryLimits' | 'utilityMcpServers' | 'slashCommands' | 'utilityAssistants' | 'defaultUtilityAssistantId' | 'utilityMemory' | 'utilitySchedules' | 'themePacks' | 'activeThemePack' | 'usageStatics' | 'usagePriceOverrides' | 'ltmEngine' | 'ltmSettings' | 'chatDrafts'>,
 ): void {
     if (request.taskPresets !== undefined && request.taskPresets.length > 0) {
         // The objects stay open: the type names the fields this build reads, the stored object keeps every key.
@@ -317,6 +321,19 @@ export function applyImportOverlay(
     delete database.utilityToolRounds
     if (request.utilityToolRounds !== undefined) {
         database.utilityToolRounds = structuredClone(request.utilityToolRounds) as unknown as Database['utilityToolRounds']
+    }
+    // The Iris limits sit in the config root as well: the file's own keys are removed, then the page's values are set as they are.
+    delete database.irisToolRounds
+    delete database.irisCardLimit
+    delete database.irisHigherLimits
+    if (request.irisToolRounds !== undefined) {
+        database.irisToolRounds = structuredClone(request.irisToolRounds) as unknown as Database['irisToolRounds']
+    }
+    if (request.irisCardLimit !== undefined) {
+        database.irisCardLimit = structuredClone(request.irisCardLimit) as unknown as Database['irisCardLimit']
+    }
+    if (request.irisHigherLimits !== undefined) {
+        database.irisHigherLimits = structuredClone(request.irisHigherLimits) as unknown as Database['irisHigherLimits']
     }
     // The skill library and its limits sit in the config root too: the file's own keys are removed, then the page's values are
     // set as they are, so a container this build cannot read survives the import.
@@ -483,7 +500,7 @@ export type PrepareStop = Extract<ImportOutcome, { status: 'declined' | 'read-fa
  * repair would replace.
  */
 export async function prepareImport(
-    request: Pick<ImportRequest, 'source' | 'reader' | 'lists' | 'env' | 'resolve' | 'taskPresets' | 'utilityWorkspaces' | 'utilityConversations' | 'utilityHistoryLimits' | 'utilityToolRounds' | 'utilityLibrary' | 'utilityLibraryLimits' | 'utilityMcpServers' | 'slashCommands' | 'utilityAssistants' | 'defaultUtilityAssistantId' | 'utilityMemory' | 'utilitySchedules' | 'themePacks' | 'activeThemePack' | 'usageStatics' | 'usagePriceOverrides' | 'ltmEngine' | 'ltmSettings' | 'chatDrafts' | 'baseContent'>, hooks: ImportHooks,
+    request: Pick<ImportRequest, 'source' | 'reader' | 'lists' | 'env' | 'resolve' | 'taskPresets' | 'utilityWorkspaces' | 'utilityConversations' | 'utilityHistoryLimits' | 'utilityToolRounds' | 'irisToolRounds' | 'irisCardLimit' | 'irisHigherLimits' | 'utilityLibrary' | 'utilityLibraryLimits' | 'utilityMcpServers' | 'slashCommands' | 'utilityAssistants' | 'defaultUtilityAssistantId' | 'utilityMemory' | 'utilitySchedules' | 'themePacks' | 'activeThemePack' | 'usageStatics' | 'usagePriceOverrides' | 'ltmEngine' | 'ltmSettings' | 'chatDrafts' | 'baseContent'>, hooks: ImportHooks,
 ): Promise<PreparedImport | PrepareStop> {
     let tree = request.source.tree
     if (tree === null) {

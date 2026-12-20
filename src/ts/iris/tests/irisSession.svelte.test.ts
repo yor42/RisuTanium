@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { language } from 'src/lang'
 import { fillLang } from 'src/lang/fill'
 import { alertConfirm } from '../../alert'
+import { roundLimitOf } from '../../process/request/toolLoop'
 
 type Deferred = {
     args: Record<string, unknown>
@@ -29,7 +30,7 @@ const h = vi.hoisted(() => ({
     requests: [] as Deferred[],
     suppressed: [] as AbortSignal[],
     prompts: [] as Array<Record<string, unknown>>,
-    db: { characters: [] as unknown[], seperateModels: undefined, subModel: 'm' } as { characters: unknown[], seperateModels: undefined, subModel: string, assistantPersona?: string },
+    db: { characters: [] as unknown[], seperateModels: undefined, subModel: 'm' } as { characters: unknown[], seperateModels: undefined, subModel: string, assistantPersona?: string, irisToolRounds?: unknown, irisCardLimit?: unknown, irisHigherLimits?: unknown },
     sel: { selId: 0 },
     iris: { open: true, view: 'sheet' },
     apply: null as null | ((proposal: unknown, isLive: () => boolean) => Promise<unknown>),
@@ -130,6 +131,9 @@ beforeEach(async () => {
     h.apply = null
     h.applied.length = 0
     delete h.db.assistantPersona
+    delete h.db.irisToolRounds
+    delete h.db.irisCardLimit
+    delete h.db.irisHigherLimits
     h.db.characters = [character('A'), character('B'), { type: 'group', chaId: 'G', name: 'Group' }]
     h.sel.selId = 0
     h.iris.open = true
@@ -475,6 +479,111 @@ async function runWith(text = 'suggest'): Promise<{ sending: Promise<void>, deli
 
 const cards = () => session.irisCardList()
 const noteTexts = () => session.irisSession.lines.filter((line) => line.speaker === 'Note').map((line) => line.text)
+
+describe('the Iris limits', () => {
+    const loopOf = (index: number) => h.requests[index].args.toolLoop as { capped: boolean }
+    const limitOf = (index: number) => roundLimitOf(h.requests[index].args.toolLoop as never)
+
+    test('L1 the loop takes the saved rounds when higher limits are on, and Continue starts a fresh loop at the limit then in force', async () => {
+        Object.assign(h.db, { irisHigherLimits: true, irisToolRounds: 40 })
+        await open()
+        const first = session.sendIris('long job')
+        await vi.waitFor(() => expect(h.requests).toHaveLength(1))
+        expect(limitOf(0)).toBe(40)
+        loopOf(0).capped = true
+        h.requests[0].resolve({ type: 'fail', result: 'cap' })
+        await first
+        expect(session.irisSession.capped).toBe(true)
+        expect(session.irisSession.capRounds).toBe(40)
+
+        h.db.irisToolRounds = 60
+        const again = session.continueIris()
+        await vi.waitFor(() => expect(h.requests).toHaveLength(2))
+        expect(limitOf(1)).toBe(60)
+        expect(session.irisSession.capRounds).toBeNull()
+        loopOf(1).capped = true
+        h.requests[1].resolve({ type: 'fail', result: 'cap' })
+        await again
+        expect(session.irisSession.capRounds).toBe(60)
+    })
+
+    test('L1 capRounds is cleared by Stop and by a teardown of the view', async () => {
+        Object.assign(h.db, { irisHigherLimits: true, irisToolRounds: 40 })
+        await open()
+        const sending = session.sendIris('long job')
+        await vi.waitFor(() => expect(h.requests).toHaveLength(1))
+        loopOf(0).capped = true
+        h.requests[0].resolve({ type: 'fail', result: 'cap' })
+        await sending
+        expect(session.irisSession.capRounds).toBe(40)
+        session.stopIris()
+        expect(session.irisSession.capRounds).toBeNull()
+
+        const second = session.sendIris('again')
+        await vi.waitFor(() => expect(h.requests).toHaveLength(2))
+        loopOf(1).capped = true
+        h.requests[1].resolve({ type: 'fail', result: 'cap' })
+        await second
+        expect(session.irisSession.capRounds).toBe(40)
+        session.teardownIris()
+        expect(session.irisSession.capRounds).toBeNull()
+    })
+
+    test('L2 with higher limits on and 5 cards, five deliveries are accepted and the sixth is refused', async () => {
+        Object.assign(h.db, { irisHigherLimits: true, irisCardLimit: 5 })
+        const run = await runWith()
+        for (const id of ['p1', 'p2', 'p3', 'p4', 'p5']) {
+            expect(run.deliver(proposalOf(id)), id).toBe(true)
+        }
+        expect(run.deliver(proposalOf('p6'))).toBe(false)
+        expect(cards()).toHaveLength(5)
+        await run.finish()
+    })
+
+    test('L3 with higher limits off, saved 100 rounds and 7 cards read as 25 and 3 and the saved numbers stay', async () => {
+        for (const toggle of [undefined, false]) {
+            h.requests.length = 0
+            Object.assign(h.db, { irisHigherLimits: toggle, irisToolRounds: 100, irisCardLimit: 7 })
+            const run = await runWith()
+            expect(limitOf(0)).toBe(25)
+            expect(run.deliver(proposalOf('p1'))).toBe(true)
+            expect(run.deliver(proposalOf('p2'))).toBe(true)
+            expect(run.deliver(proposalOf('p3'))).toBe(true)
+            expect(run.deliver(proposalOf('p4'))).toBe(false)
+            expect(h.db).toMatchObject({ irisToolRounds: 100, irisCardLimit: 7 })
+            await run.finish()
+            session.stopIris()
+        }
+    })
+
+    test('L3 with nothing saved the limits are 25 rounds and 3 cards', async () => {
+        const run = await runWith()
+        expect(limitOf(0)).toBe(25)
+        for (const id of ['p1', 'p2', 'p3']) {
+            expect(run.deliver(proposalOf(id))).toBe(true)
+        }
+        expect(run.deliver(proposalOf('p4'))).toBe(false)
+        await run.finish()
+    })
+
+    test('L4 a run reads the card limit once, when its loop starts; a lower limit drops no card and holds for the next run', async () => {
+        Object.assign(h.db, { irisHigherLimits: true, irisCardLimit: 5 })
+        const run = await runWith()
+        for (const id of ['p1', 'p2', 'p3', 'p4']) {
+            run.deliver(proposalOf(id))
+        }
+        h.db.irisCardLimit = 2
+        expect(cards()).toHaveLength(4)
+        expect(run.deliver(proposalOf('p5'))).toBe(true)
+        await run.finish()
+
+        h.requests.length = 0
+        const next = await runWith('again')
+        expect(cards()).toHaveLength(5)
+        expect(next.deliver(proposalOf('p6'))).toBe(false)
+        await next.finish()
+    })
+})
 
 describe('suggestion cards', () => {
     test('T9 the sink delivers the identical frozen proposal as a pending card, and is refused past three undecided cards', async () => {

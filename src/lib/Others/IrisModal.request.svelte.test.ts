@@ -13,7 +13,7 @@ import { flushSync, mount, unmount } from 'svelte'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Database } from 'src/ts/storage/database.svelte'
 import type { MCPTool } from 'src/ts/process/mcp/mcplib'
-import type { ToolLoopState } from 'src/ts/process/request/toolLoop'
+import { roundLimitOf, type ToolLoopState } from 'src/ts/process/request/toolLoop'
 
 const storedBuckets = vi.hoisted(() => new Map<string, unknown>())
 
@@ -94,6 +94,7 @@ vi.mock(import('src/ts/keyEventBlocked'), () => ({
 
 import { DBState, irisStore } from 'src/ts/stores.svelte'
 import { language } from 'src/lang'
+import { fillLang } from 'src/lang/fill'
 import { classifyTool } from 'src/ts/process/mcp/toolPermission'
 import { interceptorsSuppressed } from 'src/ts/process/request/interceptorSuppression'
 import IrisModal from './IrisModal.svelte'
@@ -230,6 +231,30 @@ describe('the request of the Iris host', () => {
         const target = openWithCharacter()
         await send(target, 'hello')
         expect(interceptorsSuppressed(requests[0].signal)).toBe(true)
+    })
+})
+
+describe('the tool-round limit banner', () => {
+    test.each(['sheet', 'novel'] as const)('T-R5 reproducer: with higher limits on and 40 rounds the loop is capped at 40 and the banner of the %s view names 40', async (view) => {
+        const target = openWithCharacter(view)
+        Object.assign(DBState.db, { irisHigherLimits: true, irisToolRounds: 40 })
+        await send(target, 'hello')
+        const loop = requests[0].arg.toolLoop!
+        expect(roundLimitOf(loop)).toBe(40)
+        loop.capped = true
+        requests[0].resolve({ type: 'fail', result: 'limit' })
+        await settle()
+        expect(target.textContent).toContain(fillLang(language.errors.toolLoopLimit, { rounds: 40 }))
+        expect(target.textContent).not.toContain(fillLang(language.errors.toolLoopLimit, { rounds: 25 }))
+    })
+
+    test.each(['sheet', 'novel'] as const)('T-R5 guard: with nothing saved the banner of the %s view names 25', async (view) => {
+        const target = openWithCharacter(view)
+        await send(target, 'hello')
+        requests[0].arg.toolLoop!.capped = true
+        requests[0].resolve({ type: 'fail', result: 'limit' })
+        await settle()
+        expect(target.textContent).toContain(fillLang(language.errors.toolLoopLimit, { rounds: 25 }))
     })
 })
 
