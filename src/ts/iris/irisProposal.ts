@@ -13,6 +13,7 @@ import { IRIS_MAX_CHARS, irisBucketKey } from './irisDialogue'
 import { linksAdded, mergeLinks, type LinkWarning } from './irisLinks'
 import type { IrisListProposal } from './irisListKind'
 import type { IrisScriptProposal } from './irisScriptKind'
+import { irisIdNamesTarget } from './irisTarget'
 
 /** The tool argument of each proposable field and the Studio path it writes. The order is the apply order. */
 export const IRIS_PROPOSAL_FIELDS = {
@@ -93,7 +94,7 @@ export function parseProposalArgs(args: unknown, owner: { chaId: string, name: s
         }
     }
     const id = args.id
-    if (id !== undefined && id !== null && id !== '' && (typeof id !== 'string' || (id !== owner.chaId && id !== owner.name))) {
+    if (!irisIdNamesTarget(id, owner)) {
         return { ok: false, error: `Iris suggests changes only to the open character, ${owner.name}.` }
     }
     const entries: ParsedEntry[] = []

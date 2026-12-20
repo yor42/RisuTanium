@@ -2,13 +2,14 @@
  * The tools of an Iris list suggestion: three propose tools (lorebook, regex scripts, alternate greetings) that hand one
  * card to the run's sink, and one read tool for the lorebook entries. A propose handler writes nothing and never loads the
  * apply module; it loads the proposal module by dynamic import only, so the Studio list-op graph stays out of the static
- * Iris and MCP graph. Every read is bound to the run's own subject.
+ * Iris and MCP graph. Every read is bound to the run's target.
  */
 import type { MCPTool, RPCToolCallContent } from '../process/mcp/mcplib'
 import type { RunSubject } from '../process/chatOrigin'
 import type { ToolLoopState } from '../process/request/toolLoop'
 import { irisProposalSinkOf } from './irisProposalSink'
 import type { IrisListName } from './irisListKind'
+import { irisIdNamesTarget, irisTargetOf, resolveIrisTargetCharacter } from './irisTarget'
 
 export const IRIS_PROPOSE_LORE_TOOL = 'iris-propose-lorebook-edit'
 export const IRIS_PROPOSE_REGEX_TOOL = 'iris-propose-regex-edit'
@@ -165,8 +166,8 @@ const LISTS: Record<string, IrisListName> = {
 }
 
 async function propose(list: IrisListName, args: unknown, ctx?: Context): Promise<RPCToolCallContent[]> {
-    const subject = ctx?.subject
-    if (!subject) {
+    const target = irisTargetOf(ctx)
+    if (!target) {
         return refusal('No character is open for this conversation, so there is nothing to suggest.')
     }
     const sink = irisProposalSinkOf(ctx?.toolLoop)
@@ -174,8 +175,8 @@ async function propose(list: IrisListName, args: unknown, ctx?: Context): Promis
         return refusal('suggestions are not available in this run')
     }
     const { parseListArgs, snapshotListProposal } = await import('./irisListProposal')
-    const owner = subject.resolve()?.owner
-    if (!owner || owner.type === 'group') {
+    const owner = resolveIrisTargetCharacter(target)
+    if (!owner) {
         return refusal('The open chat is not a character that can be changed now.')
     }
     const parsed = parseListArgs(list, args, owner)
@@ -196,17 +197,17 @@ async function propose(list: IrisListName, args: unknown, ctx?: Context): Promis
 
 /** The lorebook entries of the bound character's own `globalLore`, and nothing of any chat or module lorebook. */
 async function readLore(args: unknown, ctx?: Context): Promise<RPCToolCallContent[]> {
-    const subject = ctx?.subject
-    if (!subject) {
+    const target = irisTargetOf(ctx)
+    if (!target) {
         return refusal('No character is open for this conversation, so there is nothing to read.')
     }
-    const owner = subject.resolve()?.owner
-    if (!owner || owner.type === 'group') {
+    const owner = resolveIrisTargetCharacter(target)
+    if (!owner) {
         return refusal('The open chat is not a character that can be read now.')
     }
     const given = isRecord(args) ? args : {}
     const id = given.id
-    if (id !== undefined && id !== null && id !== '' && (typeof id !== 'string' || (id !== owner.chaId && id !== owner.name))) {
+    if (!irisIdNamesTarget(id, owner)) {
         return refusal(`Iris reads only the open character, ${owner.name}.`)
     }
     const indexes = given.indexes

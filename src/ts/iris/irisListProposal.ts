@@ -18,6 +18,7 @@ import { splitLoreKeys } from '../process/loreKeys'
 import { pickHashRand } from '../hashRand'
 import { escapeForApproval, clipMiddle } from '../process/mcp/risuaccess/writeApproval'
 import { IRIS_MAX_CHARS, irisBucketKey } from './irisDialogue'
+import { irisIdNamesTarget } from './irisTarget'
 import { linksAdded, mergeLinks, type LinkWarning } from './irisLinks'
 import {
     drawFolderKeys,
@@ -200,7 +201,7 @@ function tooLong(where: string, arg: string): Refusal {
 }
 
 function boundCheck(id: unknown, owner: { chaId: string, name: string }): Refusal | null {
-    if (id !== undefined && id !== null && id !== '' && (typeof id !== 'string' || (id !== owner.chaId && id !== owner.name))) {
+    if (!irisIdNamesTarget(id, owner)) {
         return refuse(`Iris suggests changes only to the open character, ${owner.name}.`)
     }
     return null

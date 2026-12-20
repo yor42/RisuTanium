@@ -21,6 +21,7 @@ import { historyBannerText, loadStudioHistoryService } from '../studio/history/s
 import { bindStudioCharacterWhileClosed } from '../studio/studioScreen.svelte'
 import { studioVisitKind } from '../studio/studioSwitch.svelte'
 import { IRIS_MAX_CHARS } from './irisDialogue'
+import { irisCardTarget } from './irisTarget'
 
 export type IrisApplyOutcome =
     | { kind: 'discarded' }
@@ -148,13 +149,16 @@ function holdersOf(chaId: string): number {
     return (DBState.db.characters ?? []).filter((candidate) => candidate?.chaId === chaId).length
 }
 
-/** Whether the open entry is the proposal's own character, with exactly one holder of its id. */
-function boundToOpenCharacter(p: { chaId: string }): boolean {
+/**
+ * Whether the card's target is the open entry, with exactly one holder of its id. Studio History writes only the
+ * selected character, so a card whose target is not the open one is refused rather than written elsewhere.
+ */
+function cardTargetIsOpenAndSole(target: { chaId: string }): boolean {
     const open = DBState.db.characters?.[selIdState.selId]
-    if (!open || open.type === 'group' || open.coldstorage || open.chaId !== p.chaId || holdersOf(p.chaId) !== 1) {
+    if (!open || open.type === 'group' || open.coldstorage || open.chaId !== target.chaId || holdersOf(target.chaId) !== 1) {
         return false
     }
-    return bindStudioCharacterWhileClosed(p.chaId)
+    return bindStudioCharacterWhileClosed(target.chaId)
 }
 
 function readBack(
@@ -190,9 +194,10 @@ export async function applyIrisProposal(
     let attempted: { reader: ReturnType<typeof createLiveReader>, writes: PreparedWrite[], studioReachable: boolean } | null = null
     let service: OwnerHistoryService
     let owner: OwnerKey
+    const target = irisCardTarget(p)
     try {
         service = await deps.loadService()
-        owner = characterOwnerKey(p.chaId)
+        owner = characterOwnerKey(target.chaId)
         await service.whenReady(owner)
     } catch {
         return { kind: 'failed' }
@@ -201,7 +206,7 @@ export async function applyIrisProposal(
         if (!isLive()) {
             return { kind: 'discarded' }
         }
-        if (!boundToOpenCharacter(p)) {
+        if (!cardTargetIsOpenAndSole(target)) {
             return { kind: 'wrong-character' }
         }
         const resolved = resolveLiveTarget(owner)

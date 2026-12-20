@@ -8,6 +8,7 @@ import type { RunSubject } from '../process/chatOrigin'
 import type { character } from '../storage/database.svelte'
 import type { ToolLoopState } from '../process/request/toolLoop'
 import { irisProposalSinkOf } from './irisProposalSink'
+import { irisIdNamesTarget, irisTargetOf, resolveIrisTargetCharacter, type IrisTarget } from './irisTarget'
 
 export const IRIS_READ_TRIGGERS_TOOL = 'iris-read-triggers'
 export const IRIS_PROPOSE_SCRIPT_TOOL = 'iris-propose-script-edit'
@@ -76,25 +77,25 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** The open character of the run, or the refusal text for a run that has none or whose `id` names another. */
-function boundOwner(args: unknown, subject: RunSubject | undefined, none: string): { owner: character } | { error: string } {
-    if (!subject) {
+/** The target character of the run, or the refusal text for a run that has none or whose `id` names another. */
+function boundOwner(args: unknown, target: IrisTarget | null, none: string): { owner: character } | { error: string } {
+    if (!target) {
         return { error: none }
     }
-    const owner = subject.resolve()?.owner
-    if (!owner || owner.type === 'group') {
+    const owner = resolveIrisTargetCharacter(target)
+    if (!owner) {
         return { error: 'The open chat is not a character that can be read now.' }
     }
     const id = isRecord(args) ? args.id : undefined
-    if (id !== undefined && id !== null && id !== '' && (typeof id !== 'string' || (id !== owner.chaId && id !== owner.name))) {
+    if (!irisIdNamesTarget(id, owner)) {
         return { error: `Iris reads only the open character, ${owner.name}.` }
     }
     return { owner }
 }
 
 /** The scripts of the bound character: the mode, the count and row summaries, or one exact row. */
-export async function readTriggers(args: unknown, ctx?: { subject?: RunSubject }): Promise<RPCToolCallContent[]> {
-    const bound = boundOwner(args, ctx?.subject, 'No character is open for this conversation, so there is nothing to read.')
+export async function readTriggers(args: unknown, ctx?: { subject?: RunSubject, toolLoop?: ToolLoopState }): Promise<RPCToolCallContent[]> {
+    const bound = boundOwner(args, irisTargetOf(ctx), 'No character is open for this conversation, so there is nothing to read.')
     if ('error' in bound) {
         return refusal(bound.error)
     }
@@ -173,8 +174,8 @@ export async function readTriggers(args: unknown, ctx?: { subject?: RunSubject }
  * apply module nor the review state is loaded: the user's confirmation and Apply tap are the only write.
  */
 export async function proposeScript(args: unknown, ctx?: { subject?: RunSubject, toolLoop?: ToolLoopState }): Promise<RPCToolCallContent[]> {
-    const subject = ctx?.subject
-    if (!subject) {
+    const target = irisTargetOf(ctx)
+    if (!target) {
         return refusal('No character is open for this conversation, so there is nothing to suggest.')
     }
     const sink = irisProposalSinkOf(ctx?.toolLoop)
@@ -182,8 +183,8 @@ export async function proposeScript(args: unknown, ctx?: { subject?: RunSubject,
         return refusal('suggestions are not available in this run')
     }
     const { parseScriptArgs, snapshotScriptProposal } = await import('./irisScriptProposal')
-    const owner = subject.resolve()?.owner
-    if (!owner || owner.type === 'group') {
+    const owner = resolveIrisTargetCharacter(target)
+    if (!owner) {
         return refusal('The open chat is not a character that can be changed now.')
     }
     const parsed = parseScriptArgs(args, owner)
