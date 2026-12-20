@@ -363,6 +363,47 @@ class SchedClaimsBridgeOpsTest {
     assertEquals("switch-off", codeOf(ops.call("recordOutcome", "p1", "a", T_K1B, T_S1B, "skipped", "x")))
   }
 
+  // K9 (MK7): only the registered page instance may mark a row done by you; another instance, or none
+  // registered, is refused not-owned and writes nothing. The answer carries `already`, and a refusal of the
+  // claims op passes its code.
+  @Test
+  fun resolveByYouIsForTheRegisteredPageAndAnswersAlreadyOnARepeat() {
+    ops.kit.arm()
+    ops.kit.clock.t = T_S1 + 1000
+    assertEquals("not-owned", codeOf(ops.call("resolveByYou", "p1", "a", T_K1, T_S1, "missed", "app-closed")))
+    assertNull(ops.kit.claimsBytes())
+    ops.register("p1")
+    assertTrue(isOk(ops.call("recordOutcome", "p1", "a", T_K1, T_S1, "missed", "app-closed")))
+    val before = ops.kit.claimsBytes()!!.toList()
+    assertEquals("not-owned", codeOf(ops.call("resolveByYou", "p2", "a", T_K1, T_S1, "missed", "app-closed")))
+    assertEquals(before, ops.kit.claimsBytes()!!.toList())
+    assertEquals("changed", codeOf(ops.call("resolveByYou", "p1", "a", T_K1, T_S1, "skipped", "app-closed")))
+    assertEquals("absent", codeOf(ops.call("resolveByYou", "p1", "b", T_K1, T_S1, "missed", "app-closed")))
+    assertEquals(before, ops.kit.claimsBytes()!!.toList())
+    val first = ops.call("resolveByYou", "p1", "a", T_K1, T_S1, "missed", "app-closed")
+    assertTrue(first.toString(), isOk(first))
+    assertFalse((first["already"] as JsonBool).value)
+    val row = ops.kit.row("a|$T_K1|$T_S1")
+    assertEquals("done", row.str("state"))
+    assertEquals("by-you", row.str("reason"))
+    assertEquals(SchedOwner(SCHED_HOST_PAGE, ops.kit.incarnation, "p1"), SchedOwner.read(row["owner"]))
+    val again = ops.call("resolveByYou", "p1", "a", T_K1, T_S1, "missed", "app-closed")
+    assertTrue(isOk(again))
+    assertTrue((again["already"] as JsonBool).value)
+    assertEquals("sched.resolveByYou", again.str("method"))
+  }
+
+  @Test
+  fun resolveByYouTakesTheStoreLockOnceThroughTheBridge() {
+    ops.kit.arm()
+    ops.register()
+    ops.kit.clock.t = T_S1 + 1000
+    assertTrue(isOk(ops.call("recordOutcome", "p1", "a", T_K1, T_S1, "missed", "app-closed")))
+    val before = ops.kit.lock.takes
+    assertTrue(isOk(ops.call("resolveByYou", "p1", "a", T_K1, T_S1, "missed", "app-closed")))
+    assertEquals(1, ops.kit.lock.takes - before)
+  }
+
   @Test
   fun anAckWithABadTextChangesNothingAndAnswersOther() {
     ops.kit.arm()
@@ -502,6 +543,7 @@ class SchedClaimsBridgeOpsTest {
     assertFalse((ops.call("claimState", "a|$T_K1|$T_S1", "p1")["owned"] as JsonBool).value)
     assertEquals("not-owned", codeOf(ops.call("settle", "a|$T_K1|$T_S1", "p1", "done", null, 0)))
     assertEquals("switch-off", codeOf(ops.call("recordOutcome", "p1", "a", T_K1, T_S1, "skipped", "x")))
+    assertEquals("absent", codeOf(ops.call("resolveByYou", "p1", "a", T_K1, T_S1, "missed", null)))
     val snapshot = ops.call("snapshot", """[{"id":"a","armHash":"h"}]""")
     assertFalse((snapshot["switchOn"] as JsonBool).value)
     val view = (snapshot["views"] as JsonArr).items.single() as JsonObj
@@ -529,6 +571,7 @@ class SchedClaimsBridgeOpsTest {
       listOf("claimState", "k", "p1"),
       listOf("settle", "k", "p1", "done", null, 0),
       listOf("recordOutcome", "p1", "a", T_K1, T_S1, "skipped", "x"),
+      listOf("resolveByYou", "p1", "a", T_K1, T_S1, "missed", null),
       listOf("snapshot", "[]"),
       listOf("listOutcomes"),
       listOf("ack", "[]"),

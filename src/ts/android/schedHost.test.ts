@@ -14,6 +14,7 @@ import {
     rearmNow,
     registerPageInstance,
     schedIncarnation,
+    schedResolveByYou,
     setBusyConversations,
     syncScheduledRuns,
 } from './schedHost'
@@ -188,5 +189,37 @@ describe('the other accessors', () => {
         const refused = registerPageInstance('page-2')
         answer('registerPage', { ok: false, code: 'other' })
         await expect(refused).resolves.toBe(false)
+    })
+})
+
+describe('T13 schedResolveByYou', () => {
+    test('it sends the six arguments in order and reads the already flag', async () => {
+        const pending = schedResolveByYou('page-1', 'r1', '2026-12-19T11:59', 1_766_145_540_000, 'missed', 'late')
+        expect(fake.postedTo('sched', 'resolveByYou')[0].args).toEqual(['page-1', 'r1', '2026-12-19T11:59', 1_766_145_540_000, 'missed', 'late'])
+        answer('resolveByYou', { ok: true, already: true })
+        await expect(pending).resolves.toEqual({ kind: 'ok', value: { already: true } })
+
+        const fresh = schedResolveByYou('page-1', 'r1', 's', 5, 'skipped', null)
+        expect(fake.postedTo('sched', 'resolveByYou')[1].args).toEqual(['page-1', 'r1', 's', 5, 'skipped', null])
+        answer('resolveByYou', { ok: true, already: false })
+        await expect(fresh).resolves.toEqual({ kind: 'ok', value: { already: false } })
+    })
+
+    test('an ok reply with no boolean already is refused as other', async () => {
+        for (const reply of [{ ok: true }, { ok: true, already: 'yes' }, { ok: true, already: 1 }]) {
+            const pending = schedResolveByYou('page-1', 'r1', 's', 5, 'missed', null)
+            answer('resolveByYou', reply)
+            await expect(pending).resolves.toEqual({ kind: 'refused', code: 'other' })
+        }
+    })
+
+    test('a refusal carries the host code and no channel is unavailable', async () => {
+        const refused = schedResolveByYou('page-1', 'r1', 's', 5, 'missed', null)
+        answer('resolveByYou', { ok: false, code: 'busy' })
+        await expect(refused).resolves.toEqual({ kind: 'refused', code: 'busy' })
+
+        delete window.__risuTaniumHost
+        connectHostBridge()
+        await expect(schedResolveByYou('page-1', 'r1', 's', 5, 'missed', null)).resolves.toEqual({ kind: 'unavailable' })
     })
 })

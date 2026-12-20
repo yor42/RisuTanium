@@ -409,6 +409,210 @@ class SchedClaimsTest {
     assertTrue(kit.claim() is ClaimResult.Granted)
     assertTrue(File(kit.path(SCHED_CLAIMS_FILE)).exists())
   }
+
+  // ---- resolveByYou (Run now's marker): rows come from the real recordOutcome, as the page writes them ----
+
+  private val page get() = SchedOwner(SCHED_HOST_PAGE, kit.incarnation, "p1")
+
+  private fun recordMissed(slotKey: String = T_K1, slotAt: Long = T_S1, state: String = "missed", reason: String = "app-closed") {
+    assertTrue(kit.claims.recordOutcome(page, "a", slotKey, slotAt, state, reason, slotAt + 1000).ok)
+  }
+
+  private fun resolve(
+    slotKey: String = T_K1,
+    slotAt: Long = T_S1,
+    state: String = "missed",
+    reason: String? = "app-closed",
+    id: String = "a"
+  ): ResolveByYouResult = kit.claims.resolveByYou(id, slotKey, slotAt, state, reason, T_S2)
+
+  private fun resolveCode(r: ResolveByYouResult): String = (r as ResolveByYouResult.Refused).code
+
+  // K1: the row becomes done by you with the new instant, `reported` is dropped, the owner, an unknown member
+  // and every other row stay, and exactly one temp, rename, directory-sync write happens.
+  @Test
+  fun resolveByYouMarksTheMissedRowDoneByYouAndKeepsTheRest() {
+    kit.arm()
+    recordMissed()
+    kit.rewriteClaims { doc ->
+      doc.obj("claims")!!.obj("a|$T_K1|$T_S1")!!["extra"] = JsonStr("kept")
+      doc["unknown"] = JsonStr("kept")
+    }
+    assertEquals(AckResult.OK, kit.claims.ackOutcomes(listOf("a|$T_K1|$T_S1")))
+    assertEquals(JsonBool(true), kit.row("a|$T_K1|$T_S1")["reported"])
+    kit.fs.log.clear()
+    assertTrue(resolve() is ResolveByYouResult.Resolved)
+    assertEquals(listOf("write:claims-v1.json.tmp", "rename:claims-v1.json", "syncDir:sched"), kit.fs.log)
+    val row = kit.row("a|$T_K1|$T_S1")
+    assertEquals("done", row.str("state"))
+    assertEquals(SCHED_REASON_BY_YOU, row.str("reason"))
+    assertEquals(T_S2, row.num("at")!!.toLongOrNull())
+    assertNull(row["reported"])
+    assertEquals(listOf("at", "extra", "id", "owner", "reason", "slot", "slotAt", "state"), row.keys().sorted())
+    assertEquals(page, SchedOwner.read(row["owner"]))
+    assertEquals(JsonStr("kept"), kit.claimsTree()["unknown"])
+    assertEquals(T_S1, row.num("slotAt")!!.toLongOrNull())
+  }
+
+  // K2: one outermost lock take, and the write happens inside the hold.
+  @Test
+  fun resolveByYouTakesTheStoreLockOnceAndWritesInsideIt() {
+    kit.arm()
+    recordMissed()
+    val held = ArrayList<Boolean>()
+    kit.fs.failWrite = { held.add(kit.lock.isHeldByCurrentThread); false }
+    val before = kit.lock.takes
+    assertTrue(resolve() is ResolveByYouResult.Resolved)
+    kit.fs.failWrite = null
+    assertEquals(1, kit.lock.takes - before)
+    assertEquals(listOf(true), held)
+  }
+
+  // K3: a greater slotAt row of the id (or one whose slotAt cannot be read) makes the older slot resolved
+  // with nothing written; the newest row is the one that can be marked, and the older row is left as it was.
+  @Test
+  fun aNewerRowOfTheIdMakesTheOlderSlotResolvedAndOnlyTheNewestIsMarked() {
+    kit.arm()
+    recordMissed(T_K1, T_S1)
+    recordMissed(T_K2, T_S2)
+    val before = kit.claimsBytes()
+    kit.fs.log.clear()
+    assertEquals(SCHED_CODE_RESOLVED, resolveCode(resolve(T_K1, T_S1)))
+    assertArrayEquals(before, kit.claimsBytes())
+    assertTrue(kit.fs.log.isEmpty())
+    assertTrue(resolve(T_K2, T_S2) is ResolveByYouResult.Resolved)
+    assertEquals("done", kit.row("a|$T_K2|$T_S2").str("state"))
+    assertEquals("missed", kit.row("a|$T_K1|$T_S1").str("state"))
+    assertNull(kit.row("a|$T_K1|$T_S1")["reported"])
+    // A row of the id whose slotAt is unreadable is never walked past.
+    kit.rewriteClaims { doc ->
+      val odd = JsonObj()
+      odd["id"] = JsonStr("a")
+      odd["slotAt"] = JsonStr("x")
+      doc.obj("claims")!!["a|zz|x"] = odd
+    }
+    val unreadable = kit.claimsBytes()
+    assertEquals(SCHED_CODE_RESOLVED, resolveCode(resolve(T_K2, T_S2)))
+    assertArrayEquals(unreadable, kit.claimsBytes())
+  }
+
+  // K4: a claimed row is never turned done (the job's settle needs `claimed`), and its settle still works.
+  @Test
+  fun resolveByYouRefusesAClaimedRowAndTheJobStillSettlesIt() {
+    kit.arm()
+    val granted = kit.grant()
+    val before = kit.claimsBytes()
+    assertEquals(SCHED_CODE_BUSY, resolveCode(resolve(state = "missed", reason = null)))
+    assertEquals(SCHED_CODE_BUSY, resolveCode(resolve(state = "skipped", reason = "x")))
+    assertArrayEquals(before, kit.claimsBytes())
+    assertEquals("claimed", kit.row(granted.claimKey).str("state"))
+    assertTrue(kit.claims.settle(granted.claimKey, kit.job, "done", null, 0).ok)
+    assertEquals("done", kit.row(granted.claimKey).str("state"))
+  }
+
+  // K5: the state and the reason must still be the ones the page saw; a missing row or file is absent; a bad
+  // argument or an unreadable file is refused; every refusal writes nothing.
+  @Test
+  fun resolveByYouRefusesAChangedOrAbsentRowAndBadInputAndWritesNothing() {
+    // No install and no claims file: absent, and nothing is created.
+    assertEquals(SCHED_CODE_ABSENT, resolveCode(resolve()))
+    kit.arm()
+    assertEquals(SCHED_CODE_ABSENT, resolveCode(resolve()))
+    assertNull(kit.claimsBytes())
+    recordMissed()
+    val before = kit.claimsBytes()
+    kit.fs.log.clear()
+    assertEquals(SCHED_CODE_CHANGED, resolveCode(resolve(state = "skipped", reason = "app-closed")))
+    assertEquals(SCHED_CODE_CHANGED, resolveCode(resolve(reason = null)))
+    assertEquals(SCHED_CODE_CHANGED, resolveCode(resolve(reason = "other")))
+    assertEquals(SCHED_CODE_ABSENT, resolveCode(resolve(slotKey = T_K1B)))
+    assertEquals(SCHED_CODE_ABSENT, resolveCode(resolve(id = "b")))
+    assertEquals(SCHED_CODE_RESOLVED, resolveCode(resolve(slotAt = T_S1 - 1)))
+    assertEquals(SCHED_CODE_BAD_STATE, resolveCode(resolve(state = "done")))
+    assertEquals(SCHED_CODE_BAD_STATE, resolveCode(resolve(state = "claimed")))
+    assertEquals(SCHED_CODE_BAD_STATE, resolveCode(resolve(id = "a|b")))
+    assertEquals(SCHED_CODE_BAD_STATE, resolveCode(resolve(slotKey = "nope")))
+    assertEquals(SCHED_CODE_BAD_STATE, resolveCode(resolve(slotAt = -1)))
+    assertArrayEquals(before, kit.claimsBytes())
+    assertTrue(kit.fs.log.isEmpty())
+    kit.plantClaims("{")
+    val broken = kit.claimsBytes()
+    assertEquals(SCHED_CODE_CLAIMS_UNREADABLE, resolveCode(resolve()))
+    assertArrayEquals(broken, kit.claimsBytes())
+  }
+
+  // A missed row that carries no reason is matched by a null reason.
+  @Test
+  fun aNullReasonMatchesARowWithoutOne() {
+    kit.arm()
+    recordMissed()
+    kit.rewriteClaims { it.obj("claims")!!.obj("a|$T_K1|$T_S1")!!.members.remove("reason") }
+    assertEquals(SCHED_CODE_CHANGED, resolveCode(resolve(reason = "app-closed")))
+    assertTrue(resolve(reason = null) is ResolveByYouResult.Resolved)
+  }
+
+  // K6: a repeat answers Already and writes nothing, whatever state or reason the repeat names.
+  @Test
+  fun aRepeatedResolveByYouAnswersAlreadyAndWritesNothing() {
+    kit.arm()
+    recordMissed()
+    assertTrue(resolve() is ResolveByYouResult.Resolved)
+    val before = kit.claimsBytes()
+    kit.fs.log.clear()
+    assertTrue(resolve() is ResolveByYouResult.Already)
+    assertTrue(resolve(state = "skipped", reason = null) is ResolveByYouResult.Already)
+    assertArrayEquals(before, kit.claimsBytes())
+    assertTrue(kit.fs.log.isEmpty())
+  }
+
+  // K7: the switch is not read and no day counter is written, switch on or off.
+  @Test
+  fun resolveByYouIgnoresTheSwitchAndLeavesTheDayAlone() {
+    kit.arm()
+    recordMissed()
+    val day = JsonObj()
+    day["date"] = JsonStr("2027-01-15")
+    day["runs"] = JsonNum.of(3)
+    day["tokens"] = JsonNum.of(7)
+    kit.rewriteClaims { it["day"] = day }
+    val dayBefore = SchedJson.stringify(kit.claimsTree()["day"]!!)
+    assertTrue(kit.sync("""{"switch":{"on":false}}""") is SyncResult.Ok)
+    assertTrue(resolve() is ResolveByYouResult.Resolved)
+    assertEquals("done", kit.row("a|$T_K1|$T_S1").str("state"))
+    assertEquals(dayBefore, SchedJson.stringify(kit.claimsTree()["day"]!!))
+  }
+
+  // K7b: a file without a day member gains none.
+  @Test
+  fun resolveByYouDoesNotCreateADayMember() {
+    kit.arm()
+    recordMissed()
+    assertNull(kit.claimsTree()["day"])
+    assertTrue(resolve() is ResolveByYouResult.Resolved)
+    assertNull(kit.claimsTree()["day"])
+  }
+
+  // K8 guard (passes before and after): a job claim of the resolved slot is refused as resolved, so the runner
+  // never fires slot S again.
+  @Test
+  fun aResolvedSlotCannotBeClaimedByTheJob() {
+    kit.arm()
+    recordMissed()
+    assertTrue(resolve() is ResolveByYouResult.Resolved)
+    assertEquals(SCHED_CODE_RESOLVED, refusal(kit.claim(now = T_S1 + 1000)))
+  }
+
+  // A failed write answers io, and the file is as it was.
+  @Test
+  fun aFailedWriteAnswersIoAndKeepsTheFile() {
+    kit.arm()
+    recordMissed()
+    val before = kit.claimsBytes()
+    kit.fs.failRename = { it.endsWith(SCHED_CLAIMS_FILE) }
+    assertEquals(SCHED_CODE_IO, resolveCode(resolve()))
+    kit.fs.failRename = null
+    assertArrayEquals(before, kit.claimsBytes())
+  }
 }
 
 // S1.6: the process-wide state and its seams.

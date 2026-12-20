@@ -27,7 +27,7 @@ vi.mock('src/ts/storage/store/appStore', () => {
 import { createNativeClaimPort, type NativeClaimPort } from '../nativeClaimPort'
 import { convertStrandedClaims, isInFlight, resetScheduleClaimsForTests, setStrandedClaimConverter, ticketKey } from '../scheduleClaimRegistry'
 import type { ScheduleAbortCause, ScheduleOwner } from '../scheduleLedger'
-import { clearScheduleArmsForRestore, resetScheduleStateForTests } from '../scheduleState'
+import { SCHEDULE_STATE_KEY, clearScheduleArmsForRestore, resetScheduleStateForTests } from '../scheduleState'
 
 const OWNER: ScheduleOwner = { host: 'page', incarnation: 'a'.repeat(32), instance: 'page-instance' }
 const SLOT = '2026-12-19T11:55'
@@ -349,5 +349,105 @@ describe('the snapshot', () => {
 
     test('a host that does not answer refuses the snapshot as failed', async () => {
         await expect(port.snapshot([])).resolves.toEqual({ ok: false, reason: 'failed' })
+    })
+})
+
+/**
+ * T11, T12: "Done (by you)" over the native port, against the fake host (the answers are the host encoder's shapes; a passing test
+ * says nothing about the native op). The mutants "the fallback runs on any refusal" and "the fallback never runs" (M9), and "the
+ * `already` answer is ignored" (M10) turn these red.
+ */
+describe('resolveByYou', () => {
+    const BY_YOU_NOW = SLOT_AT + 60_000
+    const missed = { id: 'r1', slot: SLOT, slotAt: SLOT_AT, state: 'missed' as const, reason: 'late' }
+    const stateEntry = (extra: Record<string, unknown> = {}) => ({ slot: SLOT, slotAt: SLOT_AT, state: 'missed', reason: 'late', at: SLOT_AT + 1000, ...extra })
+    const seedState = (ledger: Record<string, unknown>) => {
+        store.files.set(SCHEDULE_STATE_KEY, new TextEncoder().encode(JSON.stringify({ v: 1, ledger })))
+    }
+    const ledgerOfState = () => (JSON.parse(new TextDecoder().decode(store.files.get(SCHEDULE_STATE_KEY))) as { ledger: Record<string, Record<string, unknown>> }).ledger
+    const nowPort = () => createNativeClaimPort({ owner: OWNER, now: () => BY_YOU_NOW })
+
+    test('T12 the host answer ok is the port answer, with its already flag, in one bridge call', async () => {
+        handlers.resolveByYou = () => ({ ok: true, already: false })
+        await expect(port.resolveByYou(missed)).resolves.toEqual({ ok: true, already: false })
+        expect(callsOf('resolveByYou')).toEqual([[OWNER.instance, 'r1', SLOT, SLOT_AT, 'missed', 'late']])
+        handlers.resolveByYou = () => ({ ok: true, already: true })
+        await expect(port.resolveByYou(missed)).resolves.toEqual({ ok: true, already: true })
+        expect(store.reads).toEqual([])
+        expect(store.writes).toEqual([])
+    })
+
+    test('T12 a reason that is null is sent as null', async () => {
+        handlers.resolveByYou = () => ({ ok: true, already: false })
+        await port.resolveByYou({ ...missed, reason: null })
+        expect(callsOf('resolveByYou')).toEqual([[OWNER.instance, 'r1', SLOT, SLOT_AT, 'missed', null]])
+    })
+
+    test('T12 not-owned is foreign; the unreadable codes are unreadable; resolved, changed and busy pass through', async () => {
+        const cases: [string, string][] = [
+            ['not-owned', 'foreign'], ['install-lost', 'unreadable'], ['due-unreadable', 'unreadable'], ['claims-unreadable', 'unreadable'],
+            ['resolved', 'resolved'], ['changed', 'changed'], ['busy', 'busy'], ['other', 'failed'], ['io', 'failed'],
+        ]
+        for (const [code, reason] of cases) {
+            handlers.resolveByYou = () => ({ ok: false, code })
+            await expect(port.resolveByYou(missed)).resolves.toEqual({ ok: false, reason })
+        }
+    })
+
+    test('T12 no reply is failed', async () => {
+        delete window.__risuTaniumHost
+        connectHostBridge()
+        await expect(port.resolveByYou(missed)).resolves.toEqual({ ok: false, reason: 'failed' })
+    })
+
+    test('T12 a reply that is ok without an already flag is refused, not read as done', async () => {
+        handlers.resolveByYou = () => ({ ok: true })
+        await expect(port.resolveByYou(missed)).resolves.toEqual({ ok: false, reason: 'failed' })
+    })
+
+    test('T9 a reason outside the allowlist is not offered and sends nothing', async () => {
+        await expect(port.resolveByYou({ ...missed, state: 'skipped', reason: 'conversation' })).resolves.toEqual({ ok: false, reason: 'not-offered' })
+        expect(calls).toEqual([])
+    })
+
+    test('T8 a seal refuses before the host call', async () => {
+        const clear = await clearScheduleArmsForRestore()
+        await expect(port.resolveByYou(missed)).resolves.toEqual({ ok: false, reason: 'sealed' })
+        expect(callsOf('resolveByYou')).toEqual([])
+        if (clear.ok) {
+            clear.release()
+        }
+    })
+
+    test('T11 the host has no row (absent): the pre-flip entry of the state file is resolved', async () => {
+        handlers.resolveByYou = () => ({ ok: false, code: 'absent' })
+        seedState({ r1: stateEntry() })
+        await expect(nowPort().resolveByYou(missed)).resolves.toEqual({ ok: true, already: false })
+        expect(callsOf('resolveByYou')).toHaveLength(1)
+        expect(ledgerOfState().r1).toMatchObject({ state: 'done', reason: 'by-you', at: BY_YOU_NOW })
+    })
+
+    test('T11 the host has no row and the state file holds a newer slot: resolved, the state file is left as it is', async () => {
+        handlers.resolveByYou = () => ({ ok: false, code: 'absent' })
+        seedState({ r1: stateEntry({ slot: 'newer', slotAt: SLOT_AT + 30_000 }) })
+        const bytes = new TextDecoder().decode(store.files.get(SCHEDULE_STATE_KEY))
+        await expect(nowPort().resolveByYou(missed)).resolves.toEqual({ ok: false, reason: 'resolved' })
+        expect(new TextDecoder().decode(store.files.get(SCHEDULE_STATE_KEY))).toBe(bytes)
+    })
+
+    test('T11 the host has no row and the state file has none either: absent', async () => {
+        handlers.resolveByYou = () => ({ ok: false, code: 'absent' })
+        await expect(nowPort().resolveByYou(missed)).resolves.toEqual({ ok: false, reason: 'absent' })
+    })
+
+    test('T11 a host busy, changed, resolved or foreign refusal never falls back to the state file', async () => {
+        seedState({ r1: stateEntry() })
+        const bytes = new TextDecoder().decode(store.files.get(SCHEDULE_STATE_KEY))
+        for (const code of ['busy', 'changed', 'resolved', 'not-owned', 'claims-unreadable', 'other']) {
+            handlers.resolveByYou = () => ({ ok: false, code })
+            await nowPort().resolveByYou(missed)
+        }
+        expect(new TextDecoder().decode(store.files.get(SCHEDULE_STATE_KEY))).toBe(bytes)
+        expect(store.writes).toEqual([])
     })
 })

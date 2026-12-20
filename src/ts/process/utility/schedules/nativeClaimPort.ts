@@ -1,15 +1,16 @@
 import {
-    schedClaim, schedClaimState, schedNoteAttempt, schedRecordOutcome, schedResolveAbandoned, schedSettle, schedSnapshot,
+    schedClaim, schedClaimState, schedNoteAttempt, schedRecordOutcome, schedResolveAbandoned, schedResolveByYou, schedSettle, schedSnapshot,
     type SchedAnswer,
 } from 'src/ts/android/schedHost'
 import {
-    stateFileRunViews, stateRefusals,
-    type ClaimRefusal, type NoteAttemptResult, type OutcomeRefusal, type ResolveAbandonedResult, type ScheduleCapsRead, type ScheduleClaimPort,
+    resolveByYouInStateFile, stateFileRunViews, stateRefusals,
+    type ClaimRefusal, type NoteAttemptResult, type OutcomeRefusal, type ResolveAbandonedResult, type ResolveByYouRefusal, type ResolveByYouResult,
+    type ScheduleCapsRead, type ScheduleClaimPort,
     type ScheduleClaimResult, type ScheduleOutcomeResult, type ScheduleRunView, type ScheduleSnapshotRead, type ScheduleStateRefusal, type SettleResult,
 } from './scheduleClaimPort'
 import { leaveInFlight, dropGranted, recordGrant, ticketKey, type ScheduleClaimTicket } from './scheduleClaimRegistry'
 import {
-    capsOf, isReportable, readRunEntry, type ScheduleAbortCause, type ScheduleOutcomeReport, type ScheduleOwner, type ScheduleRunEntry, type ScheduleRunState,
+    capsOf, isReportable, isRunNowOutcome, readRunEntry, type ScheduleAbortCause, type ScheduleOutcomeReport, type ScheduleOwner, type ScheduleRunEntry, type ScheduleRunState,
 } from './scheduleLedger'
 import { scheduleStateSealed, updateScheduleState } from './scheduleState'
 
@@ -28,7 +29,7 @@ import { scheduleStateSealed, updateScheduleState } from './scheduleState'
  * the intake.
  */
 
-export type NativeClaimPortOptions = { owner: ScheduleOwner, pollMs?: number }
+export type NativeClaimPortOptions = { owner: ScheduleOwner, pollMs?: number, now?: () => number }
 /** The port plus the conversion of one stranded claim, which the registry's converter seam calls. */
 export type NativeClaimPort = ScheduleClaimPort & { convertStranded(ticket: ScheduleClaimTicket): Promise<boolean> }
 
@@ -36,6 +37,7 @@ const CLAIM_POLL_MS = 2000
 const UNREADABLE_CODES: ReadonlySet<string> = new Set(['install-lost', 'due-unreadable', 'due-newer', 'due-mismatched', 'claims-unreadable'])
 const CLAIM_CODES: ReadonlySet<string> = new Set(['switch-off', 'unarmed', 'before-arm', 'future', 'resolved', 'late', 'day-unreadable', 'cap-runs', 'cap-tokens', 'busy'])
 const OUTCOME_CODES: ReadonlySet<string> = new Set(['switch-off', 'resolved', 'busy'])
+const BY_YOU_CODES: ReadonlySet<string> = new Set(['resolved', 'changed', 'busy'])
 const RUN_STATES: readonly string[] = ['claimed', 'done', 'failed', 'skipped', 'missed']
 
 function claimRefusal(answer: Exclude<SchedAnswer<unknown>, { kind: 'ok' }>): ClaimRefusal {
@@ -113,6 +115,7 @@ export function createNativeClaimPort(options: NativeClaimPortOptions): NativeCl
     const { owner } = options
     const instance = owner.instance
     const pollMs = options.pollMs ?? CLAIM_POLL_MS
+    const now = options.now ?? (() => Date.now())
     const hostKeys = new Map<string, string>()
     const polled = new Map<string, { claimKey: string, abort: ((cause: ScheduleAbortCause) => void) | undefined }>()
     let pollTimer: ReturnType<typeof setInterval> | null = null
@@ -251,6 +254,36 @@ export function createNativeClaimPort(options: NativeClaimPortOptions): NativeCl
         async resolveAbandonedClaims(): Promise<ResolveAbandonedResult> {
             const answer = await schedResolveAbandoned()
             return answer.kind === 'ok' ? { ok: true, reports: reportsOf(answer.value) } : { ok: false, reason: stateRefusal(answer) }
+        },
+
+        /**
+         * The host's op first. Only `absent` (the host has no row of the slot) falls back to the state file: a slot the page
+         * recorded before the flip lives there, and the view the list showed is the newer of the two. Every other host refusal
+         * is the answer, so a host `busy`, `changed` or `resolved` never reaches the state file.
+         */
+        async resolveByYou(args): Promise<ResolveByYouResult> {
+            if (!isRunNowOutcome(args.state, args.reason)) {
+                return { ok: false, reason: 'not-offered' }
+            }
+            if (scheduleStateSealed()) {
+                return { ok: false, reason: 'sealed' }
+            }
+            const answer = await schedResolveByYou(instance, args.id, args.slot, args.slotAt, args.state, args.reason)
+            if (answer.kind === 'ok') {
+                return { ok: true, already: answer.value.already }
+            }
+            if (answer.kind === 'refused' && answer.code === 'absent') {
+                return await resolveByYouInStateFile(args, now)
+            }
+            let reason: ResolveByYouRefusal = stateRefusal(answer)
+            if (answer.kind === 'refused') {
+                if (answer.code === 'not-owned') {
+                    reason = 'foreign'
+                } else if (BY_YOU_CODES.has(answer.code)) {
+                    reason = answer.code as ResolveByYouRefusal
+                }
+            }
+            return { ok: false, reason }
         },
 
         async caps(): Promise<ScheduleCapsRead> {

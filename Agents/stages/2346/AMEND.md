@@ -1,0 +1,8 @@
+# #2346 amendments to PLAN.md r1 (binding; Gate 1 g1-r1 [EDITORIAL], MC-14055)
+
+N1 (g1 F1, MC-14055). A stored user turn counts as sent even when the reply is not started or fails (`!available`, `utilityRefusal` at the :1704 case, `run === null`, a failed assistant request). Add test row T15b: `send` resolves `sent` with a failed reply -> `resolveByYou` is called and the entry becomes done by-you. S3 "preset gone" covers only a send-time `refused`.
+N2 (g1 F2). Add rows: (a) retry after a refused or throwing send proceeds (kills "never remove the `pending` key", T16b); (b) `resolveByYou` refusal after a successful send returns `{ok:false, sent:true, reason:'not-recorded'}` and a seal after the send is refused, no write (T20); (c) T11 also covers host `busy` and `changed` (no fall-back to the state file; kills M9 variant).
+N3 (g1 F3). Post-send `resolved` (a newer slot was written during the reply, so S sits in `prior`) is its own result `{ok:false, sent:true, reason:'not-recorded', code:'resolved'}` and the UI wiring list says "sent, slot already settled elsewhere; not offered", not "still offered". Add a test (T21): S2 recorded `missed: busy` mid-send, record answers `resolved`, entry unchanged.
+N4 (g1 F4). `runNow` is the only caller of `resolveByYou`; the port and the Kotlin op accept any valid id. State that in the doc comment of `resolveByYou` on both ports, and keep T18/M11.
+O1 -> H2 (no change to `sendUtility`). O2 -> keep the six MC-14050 reasons.
+Stage C note: a pre-flip state-file entry resolved through the fallback leaves no host row; a native claim of that slot is stopped only by `late` or the page view (existing limit).
