@@ -5,7 +5,7 @@ import { isTauri } from "src/ts/platform";
 import { detach, raceAbort } from "../abortRace";
 import type { ToolLoopState } from "../request/toolLoop";
 import type { KeptSealedClear, KeptSealedOptions } from "./toolGrants";
-import { auditSpawnDecision } from "./toolAudit";
+import { auditSpawnDecision, auditSpawnRevoked } from "./toolAudit";
 import { formatStdioConsent, formatWorkspaceStdioConsent, stdioSpecHash, type StdioSpec, type WorkspaceStdioConsentView } from "./stdioSpec";
 
 /** The approvals live only in this byte-store key: never in the database, a module, `.bin` or `.risum`. */
@@ -435,6 +435,84 @@ export async function clearWorkspaceStdioApprovalsForRestore(options?: KeptSeale
         release();
     }
     return result;
+}
+
+export type StdioApprovalRow = { ownerKey: string, hash: string, at: number };
+
+/** `unwritable` lists no rows: answers held in memory for an unreadable file are not shown and end at reload. */
+export type StdioApprovalSnapshot =
+    | { mode: 'loaded', rows: StdioApprovalRow[] }
+    | { mode: 'unwritable' };
+
+/** The stored rows as a fresh array, from the loaded state; an absent file is `loaded` with no rows. */
+export async function listStdioApprovals(): Promise<StdioApprovalSnapshot> {
+    const state = await loadState();
+    if (state.mode === 'unwritable') {
+        return { mode: 'unwritable' };
+    }
+    const rows: StdioApprovalRow[] = [];
+    for (const [ownerKey, hashes] of Object.entries(state.approvals)) {
+        for (const [hash, meta] of Object.entries(hashes)) {
+            rows.push({ ownerKey, hash, at: meta.at });
+        }
+    }
+    return { mode: 'loaded', rows };
+}
+
+export type StdioRevokeResult = { ok: true } | { ok: false, reason: 'unwritable' | 'failed' };
+
+/**
+ * Removes one row. One step on the write chain, like the restore's clear:
+ * - a file this build cannot read: no write, no memory change, `unwritable`;
+ * - no such row: `ok` with no write and no log entry;
+ * - otherwise the file is rewritten as v1 without the row, and only after the write returned is the row dropped from live
+ *   memory: the target hash, and its owner only when live memory holds no other hash for it (a Remember of another hash
+ *   for the same owner can land while the write is awaited, and must survive);
+ * - a write that throws: nothing changes and the result is `failed`.
+ * Session grants, declines and the seal are not touched. `audit.url` names the program in the approval log. Never rejects.
+ */
+export async function revokeStdioApproval(ownerKey: string, hash: string, audit: { url: string | null }): Promise<StdioRevokeResult> {
+    const step = writeChain.then(async (): Promise<StdioRevokeResult> => {
+        try {
+            const state = await loadState();
+            if (state.mode === 'unwritable') {
+                return { ok: false, reason: 'unwritable' };
+            }
+            if (!isApprovedIn(state, ownerKey, hash)) {
+                return { ok: true };
+            }
+            // The snapshot is used only for encoding; live memory is changed separately below.
+            const next = emptyMap<Approvals[string]>();
+            for (const [owner, hashes] of Object.entries(state.approvals)) {
+                const kept = emptyMap<{ at: number }>();
+                for (const [rowHash, meta] of Object.entries(hashes)) {
+                    if (!(owner === ownerKey && rowHash === hash)) {
+                        kept[rowHash] = meta;
+                    }
+                }
+                if (owner !== ownerKey || Object.keys(kept).length > 0) {
+                    next[owner] = kept;
+                }
+            }
+            const bytes = new TextEncoder().encode(JSON.stringify({ v: FORMAT_VERSION, approvals: next }));
+            const store = await getAppStore();
+            await store.write(MCP_STDIO_APPROVALS_KEY, bytes, 'unconditional');
+            const live = state.approvals[ownerKey];
+            if (live !== undefined) {
+                delete live[hash];
+                if (Object.keys(live).length === 0) {
+                    delete state.approvals[ownerKey];
+                }
+            }
+            auditSpawnRevoked({ url: audit.url, ws: ownerKey.startsWith(WORKSPACE_OWNER_PREFIX) ? ownerKey.slice(WORKSPACE_OWNER_PREFIX.length) : null });
+            return { ok: true };
+        } catch (error) {
+            console.error('MCP: Failed to revoke a stdio approval:', error);
+            return { ok: false, reason: 'failed' };
+        }
+    });
+    writeChain = step.then(() => undefined);
+    return await step;
 }
 
 /** Forgets the loaded state, the write chain, the asks and declines and the seal flag between tests; the seal listeners stay. */

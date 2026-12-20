@@ -777,6 +777,14 @@ export function auditSpawnDecision(input: { url: string, dec: 'once' | 'session'
     appendAudit({ dec: input.dec, src: 'dialog', cap: 'stdio-call', url: input.url, ws: input.ws, toolLoop: input.toolLoop })
 }
 
+/**
+ * A remembered stdio program revoked from settings: `url` names the program by its hash when it is known, and `ws` is the
+ * workspace of a workspace row (null for a module row). Fire-and-forget, like the decision it ends.
+ */
+export function auditSpawnRevoked(input: { url: string | null, ws: string | null }): void {
+    appendAudit({ dec: 'revoked', src: 'settings', cap: 'stdio-call', url: input.url, ws: input.ws })
+}
+
 /** How long a restore waits for its entry before it ends without it. */
 export const RESTORE_AUDIT_WAIT_MS = 5000
 

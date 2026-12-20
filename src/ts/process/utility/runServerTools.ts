@@ -116,6 +116,35 @@ export function isServerOffered(workspaceId: string, url: string): boolean {
     return false
 }
 
+export type WorkspaceStdioCandidate = { entryId: string, defHash: string, envSecrets: boolean }
+
+/**
+ * The stdio servers the workspace offers right now, by the listing's own filter (a first, resolvable reference in state ok
+ * or changed whose live record is a stdio server), with the definition hash its URL names and whether the record has
+ * `env` secret slots. Synchronous and read-only: it reads no secret.
+ */
+export function workspaceStdioCandidates(workspaceId: string): WorkspaceStdioCandidate[] {
+    const found: WorkspaceStdioCandidate[] = []
+    for (const resolved of resolveMcpRefs(workspaceConfigOf(workspaceId), DBState.db.utilityMcpServers)) {
+        if (resolved.shadowed || resolved.ref === null || resolved.current === undefined) {
+            continue
+        }
+        if (resolved.state !== 'ok' && resolved.state !== 'changed') {
+            continue
+        }
+        const record = liveRecord(resolved.ref.id)
+        if (record === null || record.kind !== 'stdio') {
+            continue
+        }
+        found.push({
+            entryId: record.id,
+            defHash: resolved.current.hash,
+            envSecrets: (record.secrets ?? []).some((slot) => slot.use === 'env'),
+        })
+    }
+    return found
+}
+
 /** The definition hash of the live record `entryId`, or null when it is gone, unreadable or held twice. Synchronous. */
 export function stdioDefHashNow(entryId: string): string | null {
     const record = liveRecord(entryId)
