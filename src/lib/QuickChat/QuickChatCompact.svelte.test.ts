@@ -21,7 +21,8 @@ vi.mock(import('src/ts/stores.svelte'), () => {
     const state = $state({ db: {} as unknown as Database })
     return { DBState: state, selIdState: { selId: -1 } } as unknown as typeof import('src/ts/stores.svelte')
 })
-vi.mock(import('src/ts/globalApi.svelte'), async (importOriginal) => ({ ...(await importOriginal()), downloadFile: vi.fn() }) as unknown as typeof import('src/ts/globalApi.svelte'))
+vi.mock(import('src/ts/globalApi.svelte'), async (importOriginal) => ({ ...(await importOriginal()), downloadFile: vi.fn(), getFileSrc: async (key: string) => `data:image/png;base64,${key.slice(7, 11)}` }) as unknown as typeof import('src/ts/globalApi.svelte'))
+vi.mock('../Utility/assistantImageStill', () => ({ drawStillFrame: async () => true }))
 vi.mock('src/ts/storage/tauriByteTransport', async (importOriginal) => ({
     ...(await importOriginal<typeof import('src/ts/storage/tauriByteTransport')>()),
     isDesktopTransport: () => true,
@@ -85,6 +86,7 @@ function key(field: HTMLElement, init: KeyboardEventInit): KeyboardEvent {
     return event
 }
 
+const IMAGE = `assets/${'7'.repeat(64)}.gif`
 const PRESET = { id: 'p1', name: 'Fixer', instructions: 'Fix it.', model: 'gpt4o', persona: 'Voice.' }
 
 beforeEach(async () => {
@@ -220,6 +222,46 @@ describe('Send, Stop and the turns', () => {
     })
 })
 
+describe('the chibi', () => {
+    async function openWithChibi(): Promise<HTMLElement> {
+        DBState.db.utilityAssistants = [{ v: 1, id: 'a1', presetId: 'p1', name: 'Scribe', states: { idle: IMAGE } }] as never
+        expect(setUtilityAssistant('a1')).toBe(true)
+        const root = open()
+        await vi.waitFor(() => expect(root.querySelector('[data-testid="quick-chat-compact-chibi"] img')).not.toBeNull())
+        return root
+    }
+
+    test('A9: the chibi shows the status image, is not a control and takes no pointer events', async () => {
+        const root = await openWithChibi()
+        const chibi = root.querySelector<HTMLElement>('[data-testid="quick-chat-compact-chibi"]')!
+        expect(chibi.getAttribute('data-part')).toBe('quick-chat-compact-chibi')
+        expect(chibi.className).toContain('pointer-events-none')
+        expect(chibi.tagName).not.toBe('BUTTON')
+        expect(chibi.closest('button')).toBeNull()
+        expect(chibi.querySelector('button, a, input')).toBeNull()
+        expect(chibi.querySelector('[role="img"]')?.getAttribute('aria-label')).toBe(language.utility.manager.images.status.idle)
+    })
+
+    test('A9: the close button stays the header\'s last control, after the chibi, and keeps its 44 px target', async () => {
+        const root = await openWithChibi()
+        const header = root.querySelector<HTMLElement>('[data-testid="quick-chat-compact-header"]')!
+        const close = root.querySelector<HTMLElement>('[data-testid="quick-chat-compact-close"]')!
+        const chibi = root.querySelector<HTMLElement>('[data-testid="quick-chat-compact-chibi"]')!
+        expect(chibi.compareDocumentPosition(close) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+        expect(chibi.contains(close)).toBe(false)
+        expect(close.className).toContain('min-h-11')
+        expect(close.className).toContain('min-w-11')
+        const group = close.parentElement!
+        expect(group.parentElement).toBe(header)
+        expect(header.lastElementChild).toBe(group)
+        expect(group.lastElementChild).toBe(close)
+    })
+
+    test('an assistant with no image has no chibi part', () => {
+        const bare = open()
+        expect(bare.querySelector('[data-part="quick-chat-compact-chibi"]')).toBeNull()
+    })
+})
 describe('the layer itself', () => {
     test('C5: the Utility questions are held while the layer is mounted and released after', async () => {
         expect(heldUtilityPrompts()).toBeNull()
@@ -233,8 +275,11 @@ describe('the layer itself', () => {
         expect(heldUtilityPrompts()).toBeNull()
     })
 
-    test('guard: the root is a modal dialog that can take focus, and the rendered part names are the census', () => {
+    test('guard: the root is a modal dialog that can take focus, and the rendered part names are the census', async () => {
+        DBState.db.utilityAssistants = [{ v: 1, id: 'a1', presetId: 'p1', name: 'Scribe', states: { idle: IMAGE } }] as never
+        expect(setUtilityAssistant('a1')).toBe(true)
         const root = open()
+        await vi.waitFor(() => expect(root.querySelector('[data-part="quick-chat-compact-chibi"]')).not.toBeNull())
         const dialog = root.querySelector<HTMLElement>('[data-part="quick-chat-compact"]')!
         expect(dialog.getAttribute('role')).toBe('dialog')
         expect(dialog.getAttribute('aria-modal')).toBe('true')

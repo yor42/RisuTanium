@@ -35,7 +35,9 @@
     import { v4 } from 'uuid'
     import { downloadFile } from 'src/ts/globalApi.svelte'
     import { validateTaskPreset } from 'src/ts/process/utility/taskPreset'
-    import { assistantAcceptsWork, assistantLabel, findAssistant, liveAssistants } from 'src/ts/process/utility/assistants/assistantModel'
+    import { assistantAcceptsWork, assistantLabel, findAssistant, liveAssistants, resolveAssistantImage } from 'src/ts/process/utility/assistants/assistantModel'
+    import { assistantRunStatus } from 'src/ts/process/utility/assistants/assistantStatus'
+    import { assistantStatusLabel } from 'src/ts/manager/assistantImageText'
     import { canStartHybrid, sendPersonaOf } from 'src/ts/process/utility/assistants/hybridPersona'
     import {
         cannotSaveText,
@@ -78,6 +80,7 @@
     import Button from '../UI/GUI/Button.svelte'
     import SelectInput from '../UI/GUI/SelectInput.svelte'
     import AllowanceChip from './AllowanceChip.svelte'
+    import AssistantImage from './AssistantImage.svelte'
     import ChecklistPanel from './ChecklistPanel.svelte'
     import ConversationHistory from './ConversationHistory.svelte'
     import BuiltinToolsToggle from './BuiltinToolsToggle.svelte'
@@ -147,6 +150,12 @@
     const assistants = $derived(liveAssistants())
     const boundAssistantId = $derived(utilityConversation.assistantId)
     const boundView = $derived(boundAssistantId === null ? undefined : findAssistant(boundAssistantId))
+    // Hybrid shows the image of the run status, Utility mode only the icon, always still. An unreadable part resolves to nothing.
+    const runStatus = $derived(assistantRunStatus(utilityConversation))
+    const faceKey = $derived(hybrid && boundView?.readable ? resolveAssistantImage(boundView, runStatus) : null)
+    const iconKey = $derived(!hybrid && boundView?.readable && boundView.icon !== null && boundView.icon !== '' ? boundView.icon : null)
+    let faceAvailable = $state(true)
+    let iconAvailable = $state(true)
     // While bound, the assistant's current preset is the one that runs, so the screen follows the binding and not the selection.
     const chosen = $derived(
         boundAssistantId === null
@@ -416,6 +425,15 @@
         <button class="flex min-h-11 min-w-11 items-center justify-center text-textcolor2 hover:text-green-500" aria-label={language.utility.back} onclick={() => utilityOpen.set(false)}>
             <ArrowLeft />
         </button>
+        {#if faceKey !== null}
+            <div class="flex h-16 w-16 shrink-0 items-center justify-center" class:hidden={!faceAvailable} data-testid="utility-face">
+                <AssistantImage imageKey={faceKey} mode="live" tier={1} fade size={64} alt={assistantStatusLabel(runStatus)} bind:available={faceAvailable} />
+            </div>
+        {:else if iconKey !== null && boundView}
+            <div class="flex h-8 w-8 shrink-0 items-center justify-center" class:hidden={!iconAvailable} data-testid="utility-icon">
+                <AssistantImage imageKey={iconKey} mode="still" size={32} alt={assistantLabel(boundView)} bind:available={iconAvailable} />
+            </div>
+        {/if}
         <h1 class="text-2xl font-bold">{hybrid ? language.utility.titleHybrid : language.utility.title}</h1>
         <AllowanceChip />
     </div>

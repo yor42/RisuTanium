@@ -150,6 +150,9 @@ export const MANAGER_PART_NAMES: readonly string[] = [
     'manager-assistant-create-nopresets', 'manager-assistant-create-title', 'manager-assistant-default', 'manager-assistant-detail', 'manager-assistant-empty',
     'manager-assistant-identity', 'manager-assistant-item', 'manager-assistant-items', 'manager-assistant-list', 'manager-assistant-list-head',
     'manager-assistant-persona-help', 'manager-assistant-persona-unreadable', 'manager-assistant-row', 'manager-assistant-row-name', 'manager-assistant-row-preset',
+    'manager-assistant-icon-pick', 'manager-assistant-icon-remove', 'manager-assistant-icon-unreadable', 'manager-assistant-image-actions', 'manager-assistant-image-label',
+    'manager-assistant-image-preview', 'manager-assistant-image-row', 'manager-assistant-image-source', 'manager-assistant-images', 'manager-assistant-images-heading',
+    'manager-assistant-images-help', 'manager-assistant-images-unreadable',
     'manager-assistant-subtitle', 'manager-assistant-title', 'manager-assistant-unreadable', 'manager-assistants',
     'manager-back', 'manager-badge', 'manager-body', 'manager-choose', 'manager-editor-pane', 'manager-field', 'manager-field-label', 'manager-header', 'manager-list-pane',
     'manager-pin', 'manager-pin-heading', 'manager-pin-proxy', 'manager-pin-state',
@@ -174,4 +177,4 @@ export function isAreaPart(area: ScopedArea, name: string): boolean {
 }
 
 /** The data-part names the Quick Chat compact layer renders (src/lib/QuickChat). The layer is not a themed screen, so no stylesheet area names these; QuickChatCompact.svelte.test.ts holds the markup to this list. */
-export const QUICK_CHAT_COMPACT_PARTS: ReadonlySet<string> = new Set<string>(['quick-chat-compact', 'quick-chat-compact-turns', 'quick-chat-compact-input'])
+export const QUICK_CHAT_COMPACT_PARTS: ReadonlySet<string> = new Set<string>(['quick-chat-compact', 'quick-chat-compact-turns', 'quick-chat-compact-input', 'quick-chat-compact-chibi'])

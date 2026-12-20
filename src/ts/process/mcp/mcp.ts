@@ -14,7 +14,7 @@ import localforage from "localforage";
 import { MCP_TOOL_CALLS_STORE } from "src/ts/drive/rtb/sideStoreConfig";
 import { registeredCustomPluginMCPs } from "./pluginmcp";
 import type { RunSubject } from "../chatOrigin";
-import { budgetGate, dispatchGateOf, reportToolStep, stepResultTag, type ToolLoopState, type ToolStepOutcome, type ToolStepVia } from "../request/toolLoop";
+import { budgetGate, dispatchGateOf, reportToolStep, stepResultTag, toolCallStartOf, type ToolLoopState, type ToolStepOutcome, type ToolStepVia } from "../request/toolLoop";
 import { withAfterToolContext } from "../utility/workspace/hookEngine";
 import { authorizeToolCall, type SlotApproval } from "./toolAuthorize";
 import { snapshotArgs } from "./approvalSlot";
@@ -683,9 +683,15 @@ export async function getTools(subject?:RunSubject){
     return await getMCPTools(undefined, subject);
 }
 
-//Currently just a wrapper for callMCPTool, but can be extended later for more than MCPs
+//The model's entry to a tool call: counts the call for display, then is exactly callMCPTool. Nothing is awaited before callMCPTool, and the counting never changes its result.
 export async function callTool(methodName:string, args:any, ctx?:MCPCallContext) {
-    return await callMCPTool(methodName, args, ctx);
+    const endCall = toolCallStartOf(ctx?.toolLoop);
+    try {
+        return await callMCPTool(methodName, args, ctx);
+    }
+    finally {
+        endCall();
+    }
 }
 
 /**
