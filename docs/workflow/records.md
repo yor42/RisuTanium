@@ -15,7 +15,7 @@ The orchestrator names a record owner and identifies applicable records in the i
 
 | Record | Required content when applicable |
 |---|---|
-| MC record (`Agents/mc/<ticket>.md`, folded into Maintainer-Context) | Actual maintainer facts/decisions, an ID from the session's own MC block, exact scope and source; append only. Pending notes are not silently promoted. Statements are tagged by kind and accepted risks carry their record fields (see [Decision provenance](#decision-provenance-mc-12896-mc-12904) and [Accepted-risk records](#accepted-risk-records-mc-12896-mc-12905)). |
+| MC record (`Agents/mc/<ticket>.md`, folded into Maintainer-Context) | Actual maintainer facts/decisions, an ID from the session's own MC block, exact scope and source; append only. Pending notes are not silently promoted. Statements are tagged by kind, every entry carries a `Kind` (product ruling or scope cut, [Decision kind](#decision-kind-product-ruling-or-scope-cut-mc-14060)) and accepted risks carry their record fields (see [Decision provenance](#decision-provenance-mc-12896-mc-12904) and [Accepted-risk records](#accepted-risk-records-mc-12896-mc-12905)). |
 | Report / gate record | Requirements and amendments, actual reviewed snapshot, independent verdict, finding disposition, check provenance, accepted limitations and remaining uncertainty. |
 | GitHub issue and board 1 card (Roadmap as scope history) | Item/stage state and remaining dependencies; COMPLETE per the definition above (MC-2747). |
 | Live-State / Carry-Forward | What remains now, who owns it, and durable dependencies left for later stages; avoid copying the full report. |
@@ -69,6 +69,23 @@ Rules for these records:
 - The log stays append-only. A correction is a new entry that names the entry it corrects; a replaced decision gets a new entry that says "supersedes MC-NNN" and names the scope it replaces. Old entries are never edited.
 - Third-party, research and reviewer proposals (for example the Hybrid Assistant v2 specification and the governance revision proposal behind MC-12896, both under `Agents/Audits/` or `Agents/`) are cited as unconfirmed proposals. No document cites one as a hard constraint or as the authority for an acceptance or rejection criterion; a plan that takes an item from one tags it a design choice unless a maintainer ruling adopted that item (MC-12900, from audit candidate G-7).
 - A ruling given in an issue body, issue comment or chat is recorded as an MC entry by the session that asked, in its own PR. An entry that points to a source that is missing or says something else is repaired by a corrective entry from a records session, not by editing the entry (MC-12900, from audit candidate G-10).
+
+## Decision kind: product ruling or scope cut (MC-14060)
+
+A decision made only to bound one ticket (for example "no scheduled runs on Node" or "other platforms have no engine yet") is not a product decision, but read later as the final spec it blocks follow-up work. Every MC entry written from 2026-12-20 on therefore carries a required `Kind:` field in its header bullets, beside Tag, Date and Source:
+
+- **`Kind: product ruling`**: the final spec. The maintainer decided what the product does or never does.
+- **`Kind: scope cut`**: decided only to bound this ticket. The entry names what is deferred and the follow-up issue filed (or the open issue named) at decision time.
+- An entry recorded from 2026-12-20 on with no `Kind` counts as a scope cut. A ruling meant as final spec says so.
+- Entries recorded before 2026-12-20 stay as written and keep their current binding force until a separate audit session tags them by corrective entry, naming the entry it corrects; a ticket session does not retag them.
+
+Rules for a scope cut:
+
+- It never binds a later ticket. A designer, reviewer or arbitrator does not cite one as a spec or as a rejection criterion, just as no document cites an unconfirmed proposal as a hard constraint (MC-12900, above).
+- A later ticket may build the deferred part without asking the maintainer for a reversal; its plan cites the entry and the follow-up issue.
+- A reviewer reports the old behavior as `accepted-limitation` only for the ticket that made the cut, naming the entry. For any other ticket the cut is background; derived (design choice): neither a diff that builds the deferred part nor one that leaves it deferred is a finding on that ground.
+- A scope cut is not an [accepted-risk record](#accepted-risk-records-mc-12896-mc-12905). Where the same entry also accepts a consequential trade-off, the risk fields below apply to that part unchanged (invariants, reopen triggers), and, derived (design choice), the cut's follow-up issue serves as the Review trigger when the limit is temporary. Prior approval of a cut never suppresses a security or data-integrity defect (MC-12900).
+- "Never / not wanted" is a product ruling. [Scope questions](gates.md#before-gate-1-sizing-and-product-behavior) offer it apart from "Not in this ticket, build later", so the answer says which kind it is.
 
 ## Accepted-risk records (MC-12896, MC-12905)
 
