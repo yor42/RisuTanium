@@ -91,8 +91,8 @@ const PRE_GRANT_TAGS: [FolderCode, unknown][] = [
     ['changed', { outcome: 'refused' }],
     ...(['app-data', 'drive-root', 'profile-root', 'floor-dir', 'unusable', 'not-exact', 'not-found', 'in-use', 'read-only', 'unsupported-fs', 'unverifiable', 'too-large', 'io'] as FolderCode[]).map((code): [FolderCode, unknown] => [code, { outcome: 'error' }]),
 ]
-const GRANT_TOOL_CODES: FolderCode[] = ['bad-handle', 'grant-expired', 'no-right', 'once-used', 'identity-changed']
-const PICK_TIME_CODES: FolderCode[] = ['claim-gone', 'overlap', 'not-saved', 'run-limit', 'other-share', 'this-pc', 'wsl-folder', 'profile-share']
+const GRANT_TOOL_CODES: FolderCode[] = ['bad-handle', 'grant-expired', 'no-right', 'once-used', 'identity-changed', 'root-revoked']
+const PICK_TIME_CODES: FolderCode[] = ['claim-gone', 'overlap', 'not-saved', 'run-limit', 'other-share', 'this-pc', 'wsl-folder', 'profile-share', 'provider-unsupported', 'store-write-failed']
 const GRANT_ERA_CODES = FOLDER_CODES.slice(FOLDER_CODES.indexOf('bad-handle'))
 
 describe('the grant-era codes (D1-3a)', () => {
@@ -112,7 +112,7 @@ describe('the grant-era codes (D1-3a)', () => {
     })
 
     test('C3 grant_code_refusals_do_not_cap_the_run', () => {
-        expect(GRANT_ERA_CODES).toHaveLength(13)
+        expect(GRANT_ERA_CODES).toHaveLength(16)
         for (const code of GRANT_ERA_CODES) {
             const state = newToolLoop(null)
             state.maxConsecutiveErrors = 1

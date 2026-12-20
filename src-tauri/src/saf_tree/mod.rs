@@ -1,0 +1,44 @@
+//! The Android document-tree store (#1920, S1a): the store codec, the tree key, the
+//! document-URI builder, the authority and the seam to the Kotlin plugin. Only `plugin`
+//! talks to the plugin, and it implements the `tree_io` traits the rest is written against.
+//!
+//! - `store`: `<noBackupFilesDir>/.folder-roots.saf.json`, strict and keep-unreadable.
+//! - `key`: the opaque `saf:<hex>` key of a tree, frozen by golden vectors.
+//! - `uri`: the one place a document URI is built, with Android's own encoding.
+//! - `tree_io`: the read verbs of a granted tree (`TreeIo`) and the Kotlin error map.
+//! - `refuse`: the pure refusals of a picked tree, run before anything is taken.
+//! - `authority`: pick, forget, retain, forget_all, sweep and check under one lock.
+//! - `wire`: the arguments and reply decoders of the Kotlin plugin, with no Tauri type.
+//! - `plugin`: the transport, the `tree_io` implementations over it and the `saf-tree`
+//!   Tauri plugin; the only module that names a Tauri type.
+
+// Part of this module serves later stages (the read verbs, the write half) and has no
+// non-test caller yet.
+#![cfg_attr(not(test), allow(dead_code))]
+
+pub(crate) mod authority;
+pub(crate) mod key;
+pub(crate) mod plugin;
+pub(crate) mod refuse;
+pub(crate) mod store;
+pub(crate) mod tree_io;
+pub(crate) mod uri;
+pub(crate) mod wire;
+
+#[cfg(test)]
+mod fake;
+#[cfg(test)]
+mod tests;
+#[cfg(test)]
+mod tests_authority;
+#[cfg(test)]
+mod tests_plugin;
+#[cfg(test)]
+mod tests_refuse;
+
+/// The only authority whose trees are honoured: the device's own storage provider.
+pub(crate) const EXTERNAL_STORAGE_AUTHORITY: &str = "com.android.externalstorage.documents";
+
+/// The `use` of a workspace-folder row. Rows of any other `use` are kept unchanged and
+/// never honoured.
+pub(crate) const USE_FOLDER: &str = "folder";

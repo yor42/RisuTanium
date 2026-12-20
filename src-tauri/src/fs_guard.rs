@@ -49,6 +49,59 @@ pub fn foreign_content_uri(text: &str, own: &str) -> bool {
     !under_own
 }
 
+/// The decoded path segments of a `scheme://authority/path?query#fragment` string, as Android's `Uri.parse` and
+/// `getPathSegments` see them. The authority ends at the first `/`, `\`, `?` or `#` and keeps any user info; the path
+/// ends at `?` or `#`. Empty segments are dropped, each `%XX` is decoded as UTF-8 (an invalid `%` becomes U+FFFD) and
+/// `+` stays `+`. A string with no `scheme://` is opaque or relative to Android and has no segments: `None`.
+pub fn android_path_segments(s: &str) -> Option<Vec<String>> {
+    let colon = s.find(':')?;
+    if s[..colon].contains(['/', '?', '#']) {
+        return None;
+    }
+    let rest = s[colon + 1..].strip_prefix("//")?;
+    let path_start = rest.find(['/', '\\', '?', '#']).unwrap_or(rest.len());
+    let after_authority = &rest[path_start..];
+    let path_end = after_authority.find(['?', '#']).unwrap_or(after_authority.len());
+    Some(
+        after_authority[..path_end]
+            .split('/')
+            .filter(|segment| !segment.is_empty())
+            .map(decode_segment)
+            .collect(),
+    )
+}
+
+fn decode_segment(segment: &str) -> String {
+    let bytes = segment.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hex = |b: u8| (b as char).to_digit(16);
+            match (bytes.get(i + 1).copied().and_then(hex), bytes.get(i + 2).copied().and_then(hex)) {
+                (Some(high), Some(low)) => {
+                    out.push((high * 16 + low) as u8);
+                    i += 3;
+                }
+                _ => {
+                    out.extend_from_slice("\u{FFFD}".as_bytes());
+                    i += 1;
+                }
+            }
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Whether Android would read `s` as a document-tree link: its first path segment is `tree`, whatever the authority.
+/// Android compares case-sensitively; refusing the case variants too is a harmless widening.
+pub fn names_document_tree(s: &str) -> bool {
+    android_path_segments(s).is_some_and(|segments| segments.first().is_some_and(|first| first.eq_ignore_ascii_case("tree")))
+}
+
 /// How the Android policy treats a command, as the shared fixture names it; `None` is a refused command.
 pub fn android_command_kind(command: &str) -> Option<&'static str> {
     match command {
@@ -89,7 +142,11 @@ pub fn android_verdict(command: &str, body: &InvokeBody, own: &str) -> Result<()
         Some("read-only-content-url") => {
             let (map, path) = path_of(body)?;
             match SafeFilePath::from_str(path) {
-                Ok(SafeFilePath::Url(url)) if foreign_content_uri(path, own) && foreign_content_uri(url.as_str(), own) => {}
+                Ok(SafeFilePath::Url(url))
+                    if foreign_content_uri(path, own)
+                        && foreign_content_uri(url.as_str(), own)
+                        && !names_document_tree(path)
+                        && !names_document_tree(url.as_str()) => {}
                 _ => return Err(REFUSED_LINK),
             }
             let read_only = match map.get("options") {

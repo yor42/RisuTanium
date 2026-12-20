@@ -9,7 +9,9 @@ use crate::asset_batch::{write_chunk_raw_with, Outcome, RawChunkHeaders};
 use crate::chunked_io::{abort_chunk_key, read_key_range, read_key_range_text, write_chunk_key};
 use crate::durable_write::{write_key_durable, RealOps};
 use crate::export_append::{check_target, export_append_b64};
-use crate::fs_guard::{android_command_kind, android_verdict, foreign_content_uri, for_os, Guarded};
+use crate::fs_guard::{
+    android_command_kind, android_path_segments, android_verdict, foreign_content_uri, for_os, names_document_tree, Guarded,
+};
 use crate::store_keys::{inside_store_set, ROOT_FILES, STORE_DIRECTORIES};
 use crate::store2_gate::{remove_with, ungated_remove_refusal, ungated_write_refusal, write_top, Store2Gate};
 use crate::store2_put_batch::run_put_batch;
@@ -171,9 +173,9 @@ fn harness_in(os: &str, commands: &[&str], root: TempRoot, directories_root: Pat
     context.config_mut().identifier = OWN.into();
     context.config_mut().app.app_directories_override = Some(AppDirectoriesOverride::Root(directories_root));
     for command in commands {
-        context
-            .runtime_authority_mut()
-            .__allow_command(format!("plugin:fs|{command}"), ExecutionContext::Local);
+        // A bare name is a command of the fs plugin; a plugin|command name is taken as it is.
+        let name = if command.contains('|') { format!("plugin:{command}") } else { format!("plugin:fs|{command}") };
+        context.runtime_authority_mut().__allow_command(name, ExecutionContext::Local);
     }
     let app = crate::app_plugins::<MockRuntime>(mock_builder(), os).build(context).expect("the mock app builds");
     let data = app.path().app_data_dir().expect("an app data directory");
@@ -497,11 +499,106 @@ fn t5_export_append_refuses_every_refuse_row_and_never_touches_the_marker() {
     assert!(failures.is_empty(), "refuse rows the export command did not refuse: {failures:#?}");
 }
 
+/// The `uris.txt` accept rows that name a document tree, listed by hand so the amended tests never share the
+/// predicate they check. The completeness assertion in `t4` keeps this list in step with the fixture.
+const TREE_FORM_ROWS: [&str; 1] = ["content://com.android.externalstorage.documents/tree/primary%3ADownload"];
+
+const TREE_AUTH: &str = "com.android.externalstorage.documents";
+
+/// Tree-form targets that are already canonical URLs, so only the tree predicate can refuse them.
+fn canonical_tree_form_uris() -> Vec<String> {
+    vec![
+        format!("content://{TREE_AUTH}/tree/primary%3AProj"),
+        format!("content://{TREE_AUTH}/tree/primary%3AProj/document/primary%3AProj%2F.env"),
+        format!("content://{TREE_AUTH}/%74ree/primary%3AProj"),
+        format!("content://{TREE_AUTH}/%74%72%65%65/primary%3AProj"),
+        format!("content://{TREE_AUTH}/%74REE/primary%3AProj"),
+        format!("content://{TREE_AUTH}/TREE/primary%3AProj"),
+        format!("content://{TREE_AUTH}//tree/primary%3AProj"),
+        format!("content://0@{TREE_AUTH}/%74ree/primary%3AProj/document/primary%3AProj%2F.env"),
+        "content://com.example.provider/tree/x".to_string(),
+        "content://media/tree/x".to_string(),
+    ]
+}
+
+/// Targets whose first decoded segment is not `tree`.
+fn not_tree_form_uris() -> Vec<String> {
+    vec![
+        format!("content://{TREE_AUTH}/document/primary%3AX"),
+        format!("content://{TREE_AUTH}/treeX/primary%3AX"),
+        format!("content://{TREE_AUTH}/%74ree%2Fx/primary%3AX"),
+    ]
+}
+
+#[test]
+fn t5c_check_target_refuses_tree_form_uris() {
+    for uri in TREE_FORM_ROWS.iter().map(|row| row.to_string()).chain(canonical_tree_form_uris()) {
+        match check_target(&uri, OWN) {
+            Err(message) => assert!(message.contains("names a document tree"), "{uri}: {message}"),
+            Ok(_) => panic!("expected Err, got Ok: {uri}"),
+        }
+    }
+    for uri in not_tree_form_uris() {
+        assert!(check_target(&uri, OWN).is_ok(), "{uri}");
+    }
+}
+
+#[test]
+fn t4c_android_open_refuses_tree_form_uris() {
+    let mut rows: Vec<String> = TREE_FORM_ROWS.iter().map(|row| row.to_string()).collect();
+    rows.extend(canonical_tree_form_uris());
+    // SafeFilePath normalizes dot segments, so only the serialized URL names a tree for these.
+    rows.push(format!("content://{TREE_AUTH}/./tree/primary%3AProj"));
+    rows.push(format!("content://{TREE_AUTH}/%2e/tree/primary%3AProj"));
+    rows.push(format!("content://{TREE_AUTH}/a/../tree/primary%3AProj"));
+    // The reverse: the raw string names a tree and the serialized URL does not, so only the raw clause refuses.
+    rows.push(format!("content://{TREE_AUTH}/tree/../x"));
+    rows.push(format!("content://{TREE_AUTH}/tree/%2e%2e/x"));
+    for uri in rows {
+        assert!(verdict("open", json!({ "path": uri })).is_err(), "{uri}");
+    }
+    for uri in not_tree_form_uris() {
+        assert!(verdict("open", json!({ "path": uri })).is_ok(), "{uri}");
+    }
+}
+
+#[test]
+fn android_path_segments_mirrors_uri_rule() {
+    let segments = |s: &str| android_path_segments(s).map(|v| v.join("|"));
+    assert_eq!(segments("content://auth//a///b/"), Some("a|b".to_string()), "empty segments are dropped");
+    assert_eq!(segments("content://auth/%74ree/p%3AX"), Some("tree|p:X".to_string()), "%XX decodes");
+    assert_eq!(segments("content://auth/a%2Fb/c"), Some("a/b|c".to_string()), "an encoded slash stays in its segment");
+    assert_eq!(segments("content://auth/a%zz/b%"), Some("a\u{FFFD}zz|b\u{FFFD}".to_string()), "an invalid % is U+FFFD");
+    assert_eq!(segments("content://auth/a+b"), Some("a+b".to_string()), "+ is kept");
+    assert_eq!(segments("content://auth/a?tree/x"), Some("a".to_string()), "? ends the path");
+    assert_eq!(segments("content://auth/a#tree/x"), Some("a".to_string()), "# ends the path");
+    assert_eq!(segments("content://auth?x/tree"), Some(String::new()), "? ends the authority");
+    assert_eq!(segments("content://0@auth/tree/x"), Some("tree|x".to_string()), "user info stays in the authority");
+    assert_eq!(segments("content://a@b@auth/tree/x"), Some("tree|x".to_string()));
+    assert_eq!(segments("content://auth"), Some(String::new()));
+    for opaque in ["content:/tree/x", "content:tree/x", "/tree/x", "tree", "", "a/b://x/tree"] {
+        assert_eq!(android_path_segments(opaque), None, "{opaque}");
+    }
+    // `\` ends the authority, so the first segment is `\tree`, never `tree`.
+    assert_eq!(segments("content://auth\\tree/x"), Some("\\tree|x".to_string()));
+    assert!(!names_document_tree("content://auth\\tree/x"));
+    assert!(names_document_tree("content://auth/TREE/x"));
+    assert!(!names_document_tree("content://auth/a/tree/x"));
+    assert!(!names_document_tree("content://auth"));
+}
+
 #[test]
 fn t5b_every_accept_row_passes_the_rule_and_fails_only_at_the_open() {
     let h = harness("android", &[]);
     let mut failures: Vec<String> = Vec::new();
     for row in uri_rows().into_iter().filter(|row| row.accept) {
+        if TREE_FORM_ROWS.contains(&row.text.as_str()) {
+            match check_target(&row.text, OWN) {
+                Err(message) if message.contains("names a document tree") => {}
+                other => failures.push(format!("{}: tree-form row not refused as a tree: {:?}", row.text, other)),
+            }
+            continue;
+        }
         if let Err(message) = check_target(&row.text, OWN) {
             failures.push(format!("{}: check_target {}", row.text, message));
             continue;
@@ -1392,17 +1489,25 @@ fn t4_the_rule_over_every_uris_row_and_the_open_verdict_agree_with_the_fixture()
         if foreign_content_uri(&row.text, OWN) != row.accept {
             failures.push(format!("rule: {}", row.text));
         }
+        let open_expected = row.accept && !TREE_FORM_ROWS.contains(&row.text.as_str());
         for options in [None, Some(json!({ "read": true })), Some(json!({})), Some(Value::Null)] {
             let mut body = json!({ "path": row.text });
             if let Some(options) = options {
                 body["options"] = options;
             }
-            if verdict("open", body.clone()).is_ok() != row.accept {
+            if verdict("open", body.clone()).is_ok() != open_expected {
                 failures.push(format!("open: {body}"));
             }
         }
     }
     assert!(failures.is_empty(), "rows the policy judged differently from the fixture: {failures:#?}");
+    let unlisted: Vec<String> = uri_rows()
+        .into_iter()
+        .filter(|row| row.accept && row.text.to_ascii_lowercase().contains("/tree/"))
+        .filter(|row| !TREE_FORM_ROWS.contains(&row.text.as_str()))
+        .map(|row| row.text)
+        .collect();
+    assert!(unlisted.is_empty(), "fixture rows naming a tree that TREE_FORM_ROWS lacks: {unlisted:?}");
     assert!(!foreign_content_uri("content://com.example.provider/x", ""), "an empty own id refuses");
 }
 
@@ -1756,4 +1861,34 @@ fn t17_an_accepted_string_is_a_url_that_does_not_convert_and_a_local_seed_does()
         assert!(parsed.into_path().is_ok(), "the seed must convert, which is why the rule refuses it: {seed}");
         assert!(!foreign_content_uri(seed, OWN), "{seed}");
     }
+}
+
+// ---------------------------------------------------------------------------
+// T-A12: the page cannot reach the saf-tree plugin
+// ---------------------------------------------------------------------------
+
+fn refused_saf(answer: &Answer) -> bool {
+    matches!(answer, Err(value) if value.as_str().map_or(false, |text| text.starts_with("refused-saf:")))
+}
+
+// Even with its commands allowed by an ACL entry, every page invoke of the plugin is refused by its own handler on
+// Android. This is a guard of the handler rule: the harness never reads `capabilities/*.json`.
+#[test]
+fn saf_tree_page_invoke_refused_by_acl() {
+    let commands = ["pick", "open", "openRead", "persisted", "takePersistable", "releasePersistable", "noBackupDir", "unknown_command"];
+    let allowed: Vec<String> = commands.iter().map(|command| format!("saf-tree|{command}")).collect();
+    let allowed: Vec<&str> = allowed.iter().map(String::as_str).collect();
+    let h = harness("android", &allowed);
+    for command in commands {
+        let answer = invoke_json(&h, &format!("plugin:saf-tree|{command}"), json!({ "uri": "content://x/tree/y" }));
+        assert!(refused_saf(&answer), "{command}: {answer:?}");
+    }
+    // A command no ACL entry names never reaches the handler.
+    let h = harness("android", &[]);
+    let answer = invoke_json(&h, "plugin:saf-tree|pick", json!({}));
+    assert!(answer.is_err() && !refused_saf(&answer), "{answer:?}");
+    // Off Android the plugin is not registered at all.
+    let h = harness("windows", &["saf-tree|pick"]);
+    let answer = invoke_json(&h, "plugin:saf-tree|pick", json!({}));
+    assert!(answer.is_err() && !refused_saf(&answer), "{answer:?}");
 }

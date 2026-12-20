@@ -1,0 +1,14 @@
+# saf-tree-v1 error kind table, shared by the Rust tests (wire::kotlin_kind, tree_io::map_kotlin_error)
+# and the JVM test SafTreePolicyTest (SafTreePolicy.kindFor).
+# Lines starting with # are comments; blank lines are skipped. A row has three tab-separated columns:
+#   1. the Throwable class Kotlin catches
+#   2. the kind string Kotlin sends in the rejection message
+#   3. the Rust KotlinKind that kind decodes to (Security, FileNotFound or Io)
+# A kind string not in this table, or none, decodes to Io.
+java.lang.SecurityException	security	Security
+java.lang.IllegalArgumentException	not-found	FileNotFound
+java.io.FileNotFoundException	not-found	FileNotFound
+java.lang.IllegalStateException	io	Io
+java.io.IOException	io	Io
+java.lang.RuntimeException	io	Io
+java.lang.OutOfMemoryError	io	Io
