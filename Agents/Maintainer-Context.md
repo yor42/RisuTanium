@@ -54394,3 +54394,1721 @@ Measured 37.7 s for 50,000 entries (1,326 files/s), source read 0.134 ms per sli
 - Tag: session disposition. Date: 2026-12-18. Related: MC-13071, `E3-RUNBOOK.md` section 7.
 
 `assets-450000-45568-136704-s1337.rtb` was generated with the repo harness (same parameters as the 50k fixture, RTB_ASSETS=450000, seed 1337) under `%TEMP%\risu-b715\e3kit\fixture450`; path, size and hash are in the findings section 7. It is scratch, never committed, not copied anywhere; the maintainer pushes it to the phone.
+
+### MC-13030 — A redirected network profile or AppData folder counts as the share in use, 2026-12-18
+
+Question: when this PC's user folder or AppData folder is itself on a network share (a redirected profile), does that share count as the one network share in use (D-21, MC-12543)? MC-12543 names only assistants' and workspaces' folders.
+Answer (maintainer): **it counts, with its own refusal text** (recommended). A network folder on another share, or on the same share by another name or IP, is refused `other-share` at both picks, so app data cannot be reached through a second spelling of the same server. Because nothing can be removed to free the share, the refusal names the user folder's share in a sentence of its own instead of the "remove the folder that uses it" text. Alternatives offered: count only AppData; do not count (residual).
+
+### MC-13031 — Bindings on loopback or WSL paths made before D1-1c do not count as the share in use, 2026-12-18
+
+Question: a workspace bound before D1-1c to a loopback (`\\localhost\c$\...`), this-PC-name or WSL path keeps working (MC-12543, MC-011). Does it count as the network share in use? If it did, every pick on another share would be refused with advice to choose a folder on that path, which the same pick refuses as `this-pc` or `wsl-folder`.
+Answer (maintainer): **they do not count** (recommended). Roots whose host is a loopback name or address, one of this PC's names, or a WSL host are left out of the share-in-use set, so an old binding never blocks other shares and the texts never contradict. They are still not re-checked (MC-011). Alternatives offered: count them with a remove-only sentence; count them as is.
+
+### MC-13032 — Network picks refused as unverifiable show the generic text until D1-2, 2026-12-18
+
+Question: when a mounted local volume cannot be read (other than no media) or volume enumeration fails, a network candidate is refused `unverifiable` (fail closed, E4-a). Until D1-2 adds a specific text, what does the workspace picker show?
+Answer (maintainer): **the existing generic "This folder can't be used."** (recommended). D1-2 owns the specific text; the case is disclosed in the PR. Alternatives offered: add a sentence now; skip unreadable volumes (fail open).
+
+### MC-13033 — Orphan network bindings are auto-dropped when they would block another share, 2026-12-18
+
+Question: MC-11352 auto-drops a binding whose workspace no longer exists when it would block a new bind. The D1-1c one-share rule refuses `other-share` in native code before `bindFolder` runs, so an orphan binding on one share would block every network folder on other shares, and the refusal would tell the user to remove a folder from a workspace that no longer exists.
+Answer (maintainer): **extend MC-11352: an orphan binding on the share in use counts as "would block"** (recommended). On an `other-share` refusal the picker drops orphan bindings holding a counted share through the existing drop path (which also forgets the native root) and retries once; the refusal shows only if a live workspace still holds the share. Alternative offered: accept as a known limitation.
+
+### MC-13034 — Workspace pick amended for network, this-PC and WSL folders (MC-091 shared cause), 2026-12-18
+
+- Tag: design record (shared-cause scope amendment under MC-091, named by MC-12543 and D-22). Related: #2229, MC-12543, MC-13030..13033.
+
+Failure: before D1-1c the workspace pick ran no class, share or this-PC rule on a network folder, so a workspace could bind a network spelling of this PC's own disk (`\\localhost\c$\...`, own name or IP), a WSL folder (`\mnt\c` shows this PC's drives) or a second share, getting around the protected-root and overlap checks that the grant pick enforces. Causal link: the grant pick and the workspace pick share the same roots and protected folders, so the D1-1c rules hold only if both picks apply them. Smallest correction: the workspace pick now refuses `this-pc`, `wsl-folder`, `other-share`, `profile-share`, `unusable` (unclassifiable drive) and `unverifiable` (network serial or a mounted local volume unreadable), with overlap tested before the share rule. Already-bound roots are not re-checked (MC-011), and per MC-13031 loopback, own-name and WSL roots do not count as the share in use. Wire codes grow from 29 to 33: `profile-share` is a 33rd code beyond the design's 32, the smallest precise signal for MC-13030; D1-4's grant UI must word it.
+
+### MC-13035 — E4-a settled: this-PC serial check over every mounted local volume by volume GUID, no elevated probe, 2026-12-18
+
+- Tag: design record (Gate 1 r1 of #2229, opus-reviewer). Related: D1-DESIGN Finding dispositions E4-a, RES-2.
+
+The this-PC serial backstop compares a network candidate's volume serial with every mounted local volume, enumerated by volume GUID path (`FindFirstVolumeW`, mount points from `GetVolumePathNamesForVolumeNameW`), plus Local-type drive letters. Only a volume with no mount point, or raw errors 21 / 1112 (no media), is skipped; any other unreadable volume, a failed path-name read or a failed enumeration makes the network candidate `unverifiable` (fail closed). A folder-mounted volume is caught whichever serial the server reports (the volume's or the share root's), so invariant 16 and D-22 are not narrowed and the elevated `mountvol` probe is optional, not needed for acceptance. RES-2 names a volume with no mount point, a volume the mount manager does not list with no Local-type letter, and re-exports by servers other than the Windows file server under unlisted names. Unobserved live: an unreadable or folder-mounted volume (tested through a seam only).
+
+### MC-13160 — upstream triage 2026-12-18: f7c9b759a "update Vite to 8.4.2" is skipped, 2026-12-18
+
+- Tag: session decision, triage. Date: 2026-12-18. Related: MC-335, MC-2341, MC-2976, MC-4470, `Agents/Upstream-Merges.md` (2026-12-18).
+
+**Decision.** The single new upstream commit changes only `package.json` and `pnpm-lock.yaml` (vite `^8.3.5` to `^8.4.2`, rolldown 1.2.16 to 1.4.0). The fork pins `vite` at `~8.3.7` on purpose (tilde range, `package.json`; MC-335 moved it to a tilde range for the Dependabot alerts), so the change does not apply. Skipped, with no port in this PR; recorded by the `git merge -s ours upstream/main` PR, merged with a merge commit.
+
+### MC-13161 — a vite 8.4 raise is a separate optional dependency ticket, 2026-12-18
+
+- Tag: session proposal, not a maintainer decision. Date: 2026-12-18. Related: MC-13160.
+
+**Proposal.** If wanted, raise to `~8.4.2` in its own PR. Evidence needed from CI: `pnpm install --frozen-lockfile`, `pnpm build`, `pnpm check:dist`, bundle and server smoke checks. No reason to do it now.
+### MC-13090 — e3big: maintainer facts about the 400k E3 run, 2026-12-18
+
+- Tag: maintainer fact (relayed in the session brief; not checked). Date: 2026-12-18. Related: #2111, `Agents/Findings-2026-12-18-2111-e3-400k-fold7.md` section 1.
+
+The maintainer ran the 450,000-entry synthetic file (41,110,218,419 B) on their Fold 7 with the MEASURE variant. The slowness did not reproduce from the visible side. The one pause in the process was another app taking focus from the test build, so the page was hidden. Neither this run's source route and folder nor whether the variant was cleared between the 50k and 400k runs was stated.
+
+### MC-13091 — e3big: reading of the 400k result, 2026-12-18
+
+- Tag: session disposition, not a maintainer ruling. Date: 2026-12-18. Related: MC-13090, MC-13071, `Agents/stages/2111/PLAN.md` 2.4.
+
+905.3 s for 400,000 copied entries (441.8 files/s; 815 files/s over the 490.8 s visible). The page was hidden 82.5 to 497.0 s (414.6 s): 29 to 41 files/s over the span, 3 to 5 times slower in its first minute, then no progress for about 355 s (one source read of 354.8 s, no timer row for 356 s, INFERRED a suspended page; the cause and layer are unmeasured). Visible per-slice read cost 0.11 to 0.27 ms, so PLAN 2.4's "at or below the Note 9's" branch holds at 400k and up to file offset 41 GB. After resume the page-side costs returned to the run's start values and drifted up together (CRC 2.4x by 300k to 400k); no file-count term is visible page-side. Temperature, the real library's content, whether the original run had hidden periods and a second run are untested. #2111 stays open.
+
+### MC-13092 — e3big: header 400,000 against file name 450,000, 2026-12-18
+
+- Tag: session disposition (INFERRED, strong). Date: 2026-12-18. Related: MC-13091, findings section 1.1.
+
+The header counts `plan.assets.copy` and the plan skips same-name, same-size hash assets the target already holds. The first 4.561 GB of the 50k and 450k fixtures are byte-identical (`cmp`), the earlier 50k run wrote them to the same variant profile, and 450,000 minus 50,000 is 400,000. The directory therefore held about 50,000 + entries-done files. To confirm with the maintainer: the variant was not cleared between the runs.
+
+### MC-13093 — e3big: candidate follow-ups named, none created, 2026-12-18
+
+- Tag: session disposition; no ticket created. Date: 2026-12-18. Related: MC-13091, findings section 8.
+
+Named as proposals only: a visible-page guard or keep-alive for `.rtb` restore, tolerance for a suspended page, temperature and clock in the MEASURE log, and a second 400k run with a hand-back line. Each is the maintainer's to decide; none is justified by one run.
+
+### MC-13080 — macone: both macOS targets build in one job, not a universal binary, 2026-12-18
+
+- Tag: maintainer ruling (AskUserQuestion, 2026-12-18), recorded by the session. Related: #2237, run 50047153364.
+
+The release and test-build workflows build aarch64-apple-darwin and x86_64-apple-darwin one after the other in ONE build-desktop job on one macos-latest runner, so a run waits on the macOS runner queue once instead of twice. A universal binary was rejected: it changes asset names, updater entries and download size. Each target keeps its own installers, updater entries (darwin-aarch64, darwin-x86_64 and their -app keys) and Cargo.lock artifact.
+
+### MC-13081 — macone: shape of the change and Gate 1 arbitration, 2026-12-18
+
+- Tag: session disposition. Related: MC-13080, #2237.
+
+The macOS matrix row carries `target2: x86_64-apple-darwin`; the tauri-action step and the lock copy and upload are repeated for `target2` under `if: matrix.settings.target2`, each lock uploaded right after its own build. The job name, Rust targets and cache key use `target2 && format(..) || target`, which evaluates to the old values on the other rows. Gate 1 (opus-reviewer) rejected round 1 because nothing pinned the whole shape of the new steps: a `continue-on-error` on the Intel build would turn a failed build into a green, publishable run with no Intel installer and no darwin-x86_64 updater entry. The orchestrator ruled a test-only fix: the new steps deep-equal the existing ones with the target swapped, and no build step carries `continue-on-error`.
+
+### MC-13082 — macone: what is verified by reading only, 2026-12-18
+
+- Tag: session disposition. Related: MC-13080, MC-13081.
+
+That the second tauri-action step, which uploads to the release with the signing env, finds the existing draft, replaces only its own assets and merges its darwin-x86_64 keys into the draft's latest.json without dropping darwin-aarch64 is verified by reading tauri-action v1 (commit 2bdb93444bec41549fade7826d20ae1631b599eb: create-release.ts, upload-release-assets.ts, upload-version-json.ts, index.ts). It first executes on the next release dispatch, which needs the maintainer's approval. The desktop-test-build trial exercises the build, the expressions and the cache, but no upload, signing or merge.
+
+### MC-13083 — macone: Gate 2 disposition, 2026-12-18
+
+- Tag: session disposition. Related: MC-13081, MC-13082.
+
+A fresh opus-reviewer approved round 1 with no substantive or editorial findings. It reproduced the red run on the base workflows (13 failed, 80 passed), the green run (androidReleaseWorkflow and androidPublish tests, 168 passed; buildPipelineWorkflows, 6 passed) and killed 15 mutants of its own in a scratch copy. Leftovers: the desktop-test-build trial on the branch and the first release dispatch after merge (MC-13082).
+
+### MC-13050 — The sync folder pick refuses folders inside or around the app data folders, 2026-12-18
+
+Asked: "when you pick the sync folder, which folders should the app refuse? The design only names 'inside app data'. The S1 plan also refuses any folder that CONTAINS the app's data (for example your user profile or the AppData folder itself), because a sync client would then carry the live store. USB drive roots like E:\ stay allowed." Answer: "Inside and around (Recommended)": "Refuse a folder inside the app data folders and any folder that contains them (profile, AppData). Drive roots and mount points are allowed."
+
+Rejected: "Inside only" (the design text of DESIGN.md row G-r). Amends DESIGN.md rows G-r and X15 for the pick refusal set; the overlap with a workspace still only warns (MC-12974).
+
+### MC-13051 — The page is denied the sync records both in app local data and anywhere in its scope, 2026-12-18
+
+Asked: "the page must not read or write the sync records (.sync-folder*, sync-base-*, sync-cache, sync-stage). The plan denies these names both in the app's local data folder AND under any path the page can reach (AppData, Downloads, folders you grant), the same over-deny already accepted for .folder-roots (MC-8862)." Answer: "Anchored + anywhere (Recommended)": "16 deny entries: each name in the local data folder and under **/ anywhere. Covers 8.3 short-name and duplicate path spellings; same as .folder-roots."
+
+Rejected: "Anchored only" (8 entries, no over-deny, alternate path spellings not covered). Accepted consequence: the page cannot touch any file named like `sync-base-*` or `.sync-folder*`, or any folder named `sync-cache` or `sync-stage`, anywhere in its fs scope. Widened by MC-13052 to names starting with `sync-cache` / `sync-stage`.
+
+### MC-13052 — The sync-cache and sync-stage denies match names starting with those words, 2026-12-18
+
+Asked (after Gate 1 round 1 showed a Windows trailing-dot bypass, `sync-cache.\x` landing inside `sync-cache`): "deny names STARTING with sync-cache / sync-stage (sync-cache*), as .folder-roots* already does. This slightly widens your MC-13051 over-deny." Answer: "Widen to sync-cache* (Recommended)": "Deny names starting with sync-cache / sync-stage; closes the trailing-dot/space bypass. No app code uses such names."
+
+Rejected: keep the exact names and accept the residual. Amends MC-13051's entry forms for the two directory families.
+
+### MC-13053 — A drive-root sync folder replies an empty label plus a driveRoot flag, 2026-12-18
+
+Asked: "when you pick a drive root (E:\) as the sync folder, its label is empty (no folder name), and the page must never see the full path. What should the pick reply carry?" Answer: "Empty label + flag (Recommended)": "Reply label \"\" plus driveRoot:true; the S7 UI words it as 'the root of a drive'. Full path never reaches the page."
+
+Rejected: the drive letter as the label (the whole path for a drive root; stretches MC-8005).
+
+### MC-13054 — A sync folder the page can reach is allowed with a warning at pick, 2026-12-18
+
+Asked: "a folder the app page itself can reach (for example Downloads\RisuSync, which the page may read, write or delete) could be picked as the sync folder. What should pick do?" Answer: "Warn at pick (Recommended)": "Allow with a warning flag, like the workspace-overlap warning (MC-12974). Contents are sealed anyway."
+
+Rejected: refuse; no check.
+
+### MC-13055 — Floor folders (.ssh, .gnupg, .aws, .git, .docker) are allowed as the sync folder, 2026-12-18
+
+Asked: "should pick allow sensitive 'floor' folders like .ssh, .gnupg, .aws, .git or .docker as the sync folder? (The workspace pick refuses them; your MC-13050 named only the app data folders.)" Answer: "Allow (Recommended)": "Allow; sync folder contents are sealed, and assistant-tool reads are guarded separately."
+
+Rejected: refuse as the workspace pick does.
+
+### MC-13190 — shard2241: raise the unit-test timeout to 30 minutes, keep four shards, 2026-12-18
+
+- Tag: session disposition, not a maintainer ruling. Date: 2026-12-18. Related: #2241, #1188.
+
+Of the last 60 `ci.yml` runs on yor42/RisuTanium (`gh run view --json jobs`), 25 ran the unit tests (the rest skipped them). Shard minutes, 100 shard jobs: maximum 24.2 (shard 2, run 50212314845), then 23.1 (shard 1), 22.5 (shard 2), 21.9 (shard 1 and shard 4), 21.8, 21.6, 21.5. Every shard has been the slowest at least once (vitest assigns files by path hash, so the heavy shard rotates), so a fifth shard would not remove the peak. `timeout-minutes` goes from 25 to 30; the shard count, the `CI gate` contract and `fail-fast: false` are unchanged.
+
+### MC-13120 — Startup resume preference is device-local, 2026-12-18
+2026-12-18, asked by the A3 session (#2238, Hybrid v2 #2150). Answer: "Device-local". The opt-in startup-resume setting is stored per device, like the Enter mode and chat sort, and never in the profile database, `.rtb` or `.bin`; backups and upstream export are unchanged and no migration is needed. Consequence accepted: on a restored profile or another computer the setting starts off.
+
+### MC-13121 — A3 is built now with its switch hidden until a default assistant exists, 2026-12-18
+2026-12-18, asked by the A3 session. No UI sets a default assistant yet (MC-12820). Answer: "Build now, hidden". A3 ships the launch logic, tests and the switch; the switch shows only when a default assistant exists, so it is invisible until the default/chips slice lands. A3's device rows move to that slice.
+
+### MC-13122 — Startup resume wins over the last-character restore, 2026-12-18
+2026-12-18, asked by the A3 session. Answer: "Resume wins". Launch precedence is notification target, then startup resume, then last-character restore; a resume that will open claims the launch so the restore does not run.
+
+### MC-13123 — The startup resume switch lives in Settings, Display, 2026-12-18
+2026-12-18, asked by the A3 session. Answer: "Settings > Display". The switch sits after the Home-mode switches, shows only while Hybrid is visible (and, per MC-13121, a default assistant exists), and is labelled as applying on this device.
+### MC-13180 — #2218: the device row runs before the PR opens, 2026-12-18
+
+- Tag: maintainer decision (AskUserQuestion), stall2218 session. Date: 2026-12-18. Related: MC-12838, MC-12836, #2195.
+
+**Decision.** The fix (the settled Utility/Hybrid turn no longer waits on the lazy library-reader import at the run's end) rests on a medium-confidence mechanism (a frozen hidden page loads no chunk). The Note 9 row DV-2218-1 (workspace run, non-streamed reply after 70 s hidden, force-stop while still hidden, turn kept) runs from this branch's debug APK before the PR opens, so the PR states the device result. Answer: "Run before the PR" (recommended; the alternatives were opening the PR with the row as a leftover, or running it after the PR opened).
+
+### MC-13200 — Background and scheduled runs: product goal, scope limit, and final requirements kept apart from milestones, 2026-12-18
+
+- Tag: **maintainer ruling (product direction)**. Related: MC-12892, MC-12894, #2150, #2192, #2194.
+
+**Goal, verbatim.** "My primary goal is to build a genuinely useful personal AI assistant that can perform explicitly authorized tasks without requiring the user to repeatedly open the application or intervene in routine operations."
+
+**Scope limit, verbatim.** "Please record the following as my product direction. Technical implementation choices remain open unless explicitly stated otherwise." ... "I am approving the product direction. I am not pre-approving a specific headless runtime, new permission implementation, dependency, storage format or architectural rewrite."
+
+**Planning rule, verbatim.** "Please distinguish final product requirements from intermediate implementation milestones. A smaller implementation may be delivered first when justified by technical complexity, but it must not silently redefine the intended final behavior."
+
+**Effect.** Every design or stage for background work names which final requirement it serves and whether it is the final behavior or an intermediate milestone. Each new runtime, permission implementation, dependency, storage format or rewrite still goes through its own Gate 1 and, where the approval matrix requires it, its own maintainer question.
+
+### MC-13201 — Q1 reminder delivery: C (native notification) with A (in-app due list) as fallback; reboot persistence; inexact scheduling accepted; exact scheduling to be investigated; calendar export optional, 2026-12-18
+
+- Tag: **maintainer ruling (product direction)**. Answers report Q1 and its sub-question Q1a in part. Related: #2192, MC-12892 ("Not decided": exact-alarm and boot-receiver permissions), `SUBAGENTS-RESEARCH.md` slice S1.
+
+**Answer, verbatim.** "Choose C with A as the fallback. I want native notifications, an in-app reminder list, and persistence across device reboots where supported. Inexact scheduling is acceptable for ordinary reminders and background tasks that tolerate delays. Please investigate optional exact scheduling for time-sensitive reminders where supported by Android and applicable distribution policies. Calendar export may be offered as an optional integration, but it must not be a prerequisite for using the reminder functionality."
+
+Options as the report proposed them: A in-app due list; B in-app list plus `.ics`; C native notification at due time; D web push. The report recommended "C with inexact alarms and a boot receiver, plus A as the always-correct fallback list inside the app".
+
+**Decided.** Native notification at due time plus an in-app reminder list; reminders persist across device reboots where the platform supports it; inexact scheduling is acceptable for ordinary reminders and delay-tolerant background tasks.
+
+**Left open.** Exact scheduling is to be investigated, optional and only for time-sensitive reminders, subject to Android support and applicable distribution policies (which channels apply is not established here); it is not approved as a manifest change by this entry. Calendar export may be offered, optional, never a prerequisite. The re-arm mechanism (a boot receiver, WorkManager or another) and its manifest permission are #2192 Gate 1 choices; MC-12892's "not decided: boot-receiver permission" is now answered at the requirement level (reboot persistence where supported), but no permission is pre-approved (MC-13200). D (web push) was not chosen.
+
+### MC-13202 — Q2 option E: genuine unattended scheduled execution is a product requirement; mechanism open, 2026-12-18
+
+- Tag: **maintainer ruling (product direction)**; a new option (E) the maintainer proposed, not one of the report's options A to D. Related: #2194, MC-12892, report Q2.
+
+**Answer, verbatim.** "I propose an additional option E. Commit to genuine unattended scheduled execution as a product requirement while leaving the implementation mechanism open for technical investigation. The intended experience is that an explicitly scheduled task can start, execute, persist its result and notify the user without requiring the application UI to be open or the user to tap a notification. This includes situations where the application's previous process has been reclaimed by Android, subject to supported OS behavior, device restrictions, credentials and execution conditions."
+
+**Decided.** The final requirement for scheduled model runs: an explicitly scheduled task starts, runs, persists its result and notifies, without the UI open and without a tap, including after Android reclaimed the previous process, subject to supported OS behavior, device restrictions, credentials and execution conditions.
+
+**Left open.** The mechanism (service-hosted headless WebView, native run loop, WorkManager-hosted work or another). MC-12892's "tool-free" scope remains the first stage's scope (see MC-13207); this entry does not widen what a scheduled run may access.
+
+### MC-13203 — Q2: options A and B are intermediate or degraded modes only; the feature is not complete on a notification that asks the user to start it; investigate C, D and others, 2026-12-18
+
+- Tag: **maintainer ruling (product direction)**. Related: MC-13202, #2194, MC-2747 (COMPLETE).
+
+**Answer, verbatim.** "Options A and B are acceptable as intermediate implementation stages, fallback behavior, or degraded operation under platform restrictions. However, they do not independently satisfy the final unattended scheduled execution requirement. Do not mark the scheduled execution feature complete solely because a notification asks the user to open the application and manually initiate the task. Please investigate options C, D, and other feasible approaches without committing prematurely to a particular runtime architecture. Prioritize reuse of existing infrastructure."
+
+**Analysis rule, verbatim.** "Distinguish: Android platform restrictions. Existing RisuTanium architectural limitations. Implementation complexity. Product policy decisions. Temporary implementation compromises. A limitation of the current architecture should not automatically become a permanent product restriction."
+
+Report options as proposed: A run only while the app process is alive (catch-up on open); B alarm, notification, tap opens the app, which runs the missed schedule; C service-hosted headless WebView; D native (Rust) run loop.
+
+**Effect.** A stage that ships A or B is recorded as a milestone; no issue, campaign record or release note calls the scheduled-execution feature complete until the MC-13202 requirement is met. A milestone or design ticket closes on its own scope. The report's recommendation ("ship A or B first as the product") is not adopted as the product; A or B first as a milestone is allowed.
+
+### MC-13204 — Q2: what unattended execution does not have to guarantee, 2026-12-18
+
+- Tag: **maintainer ruling (product direction)**. Related: MC-13202.
+
+**Answer, verbatim.** "I accept reasonable execution delays caused by Android power management for non-time-critical scheduled model runs. I do not require an always-running Android process, exact execution under all conditions, or execution after an explicit OS-level force-stop. The requirement is reliable best-effort unattended execution using supported platform mechanisms."
+
+**Effect.** Not required: an always-running process, exact timing under all conditions, execution after a force-stop. Required: reliable best-effort execution through supported platform mechanisms. Records reading: "supported platform mechanisms" excludes workarounds outside documented Android behavior; it does not by itself rule on any particular permission (for example a battery-optimization exemption request), which stays a design question.
+
+### MC-13205 — Q3 desktop: optional tray residency with a close setting, optional launch at login, explicit Quit; not gated on Android, 2026-12-18
+
+- Tag: **maintainer ruling (product direction)**. Answers report Q3 (desktop) against its recommendation ("keep today's model"). Related: MC-12892 ("Not decided": desktop tray or autostart), spec line 112 ("Tray behavior and launch at login remain separate decisions"), C1 (#2198), C2 (#2239).
+
+**Answer, verbatim.** "I want optional system tray residency. The user should be able to configure whether closing the main window exits the application or minimizes it to the tray. Optional launch at login, background execution, scheduled tasks and Quick Chat should be considered part of the desktop assistant direction. Explicit Quit must remain available. Please do not make completion of the Android background runtime a prerequisite for desktop tray functionality unless a genuine technical dependency exists."
+
+**Decided.** Tray residency is optional; a user setting chooses whether closing the main window exits or goes to the tray; launch at login is optional; an explicit Quit stays; background execution, scheduled tasks and Quick Chat belong to the desktop assistant direction. Desktop tray work does not wait for the Android runtime unless a genuine technical dependency is shown.
+
+**Left open.** The defaults (close-to-tray on or off; launch at login on or off), the tray menu, and the mechanism (plugins or crates). Spec line 112's "Do not change normal exit semantics" now reads: the default close behavior is not changed silently; a user setting may change it (records reading).
+
+### MC-13206 — Q3 Node: the self-hosted always-on assistant stays under independent architectural investigation; no new storage writers that depend on #2235 until it is resolved, 2026-12-18
+
+- Tag: **maintainer ruling (product direction)**. Related: #2235, MC-3370, AUD-090, `Agents/Findings-2026-12-18-always-on-assistant-review.md`, `Agents/Findings-2026-12-18-always-on-experiment.md`.
+
+**Answer, verbatim.** "Keep the self-hosted always-on assistant direction under independent architectural investigation. The Node server is a natural candidate for persistent execution, scheduled tasks, and remote assistant access. Existing data-integrity issues, including #2235, should be addressed before introducing additional storage writers that depend on their resolution. However, independent feasibility research and architecture planning may continue."
+
+**Decided.** Node always-on is an independent architectural investigation (records reading: it does not wait for the Android track). Additional storage writers that depend on the resolution of #2235 (or similar data-integrity issues) wait for it; research and architecture planning may proceed now.
+
+**Left open.** Whether and how MC-3370 ("Web and Node-hosted stay hidden until a later decision") is revisited; any server-side runner. MC-3370 and MC-9732 are not amended by this entry.
+
+### MC-13207 — Unattended access: tool-free first; explicitly authorized unattended read access is a supported direction; scoped, never unrestricted; deterministic pre-authorization is separate from an LLM approval judge; mutations evaluated separately, 2026-12-18
+
+- Tag: **maintainer ruling (product direction)**. Answers the MC-12892 "Not decided" item "unattended runs with read access (the 'allowed unattended' level)" as a direction, not a design. Related: MC-7980, MC-7197, MC-12540, MC-12894 (never auto-approve), D1 (`D1-DESIGN.md` section 15 and line 312).
+
+**Answer, verbatim.** "Tool-free scheduled execution is an acceptable first implementation stage. I also want explicitly authorized unattended read access as a supported product direction. Users should eventually be able to authorize scheduled tasks to read selected resources without providing the same approval on every execution. Evaluate scoped authorization for: Selected folders and documents. User-approved personal memory. Conversation history. Calendar and task information. Explicitly authorized tools. Future scoped file creation, organization and other mutations may be evaluated separately. Do not interpret this decision as unrestricted filesystem access, automatic approval of arbitrary model-generated actions, or permission to bypass existing security boundaries. Pre-authorized deterministic permissions and an LLM-based automatic approval judge are separate concepts."
+
+**Decided.** Tool-free scheduled runs are an acceptable first implementation stage (MC-12892's ruled scope), not the final scope. Scoped unattended read authorization is a supported direction for the five listed resource classes, to be evaluated.
+
+**Not decided.** Any authorization model, storage location, duration, revocation or UI. Mutations (create, organize, other) are a separate later evaluation. The inert auto-approve slot (MC-7980) and its kill switch (MC-7197) are not activated by this entry. Records reading: "pre-authorized deterministic permissions" means a scope the user sets in advance and the code enforces mechanically; "an LLM-based automatic approval judge" means a model deciding approvals; this entry approves evaluating the first and does not approve the second.
+
+**Still stands.** MC-12894 "never auto-approve"; existing security boundaries; D1 "Grants, claims and handles are never in the database, `.rtb` or `.bin`" (`D1-DESIGN.md:312`), so a schedule record never carries a grant, handle or approval, and any unattended authorization is designed separately (records reading of how the two fit; a design that needs to change the D1 rule asks the maintainer).
+
+### MC-13208 — Subagents inside the background architecture: delegation within approved scope without repeated foreground approval; no privilege expansion, 2026-12-18
+
+- Tag: **maintainer ruling (product direction)**. Related: MC-12893 (Q-S1 to Q-S4), #2193, `SUBAGENTS-RESEARCH.md` section 4.1.
+
+**Answer, verbatim.** "Subagents should be evaluated as part of the background execution architecture. A parent run should be able to delegate authorized subtasks without requiring repeated user intervention when those subtasks remain within an explicitly approved scope. Subagents must not independently expand permissions, bypass authorization boundaries, or obtain authority that the parent run cannot delegate. Evaluate shared execution budgets, cancellation, failure isolation, task ownership and recoverability. Do not assume every subagent operation requires a separate foreground approval merely because it is performed by a child run."
+
+**Effect.** Background designs evaluate sub-runs with shared budgets, cancellation, failure isolation, ownership and recoverability. A child never holds more authority than the parent can delegate. A child operation inside the parent's approved scope does not need its own foreground approval merely because a child performs it.
+
+**Still stands.** MC-12893 for the first sub-run slice (#2193): no grants for the child, child tokens count toward the parent's cap and 25 rounds, specialists with preset and model only. This entry does not widen S2.
+
+### MC-13209 — Assistant-initiated messages: an optional Hybrid feature under user-set limits; never when disabled, 2026-12-18
+
+- Tag: **maintainer ruling (product direction)**. Answers the MC-12892 "Not decided" item "assistant-initiated first messages" as a direction. Related: #2150.
+
+**Answer, verbatim.** "I want assistant-initiated messages as an optional Hybrid feature. The user should be able to explicitly enable proactive assistant behavior and define appropriate limits, including frequency, quiet hours, allowed triggers and resource usage. An assistant-initiated message within a previously authorized policy should be treated as a requested feature. This does not authorize unsolicited messages when the feature is disabled."
+
+**Decided.** Optional, Hybrid only, explicitly enabled by the user, with user-set limits (frequency, quiet hours, allowed triggers, resource usage). A message inside that policy counts as requested. With the feature disabled, no assistant-initiated message.
+
+**Left open.** The trigger list, defaults and delivery path; this needs a design (policy track).
+
+### MC-13210 — Resource limits and failure handling for background work, 2026-12-18
+
+- Tag: **maintainer ruling (product direction)**. Related: `SUBAGENTS-RESEARCH.md` sections 3 (B3) and 4.1, MC-12894.
+
+**Answer, verbatim.** "I support configurable execution budgets, cancellation, task history, notification controls and a global background-execution kill switch. Evaluate bounded retries for transient failures, particularly for read-only and tool-free operations. Prevent duplicate execution and unintended repeated mutations. If additional user approval is required, the task may pause and notify the user. Routine execution within an already authorized scope should not require unnecessary interaction."
+
+**Decided.** Configurable budgets, cancellation, task history, notification controls and one global kill switch for background execution. No duplicate execution and no unintended repeated mutations. A task that needs further approval may pause and notify. Routine execution inside an authorized scope avoids unnecessary interaction.
+
+**Refines a proposal (records reading).** The research proposal "a missed or failed run is reported once, never retried in a loop" (`SUBAGENTS-RESEARCH.md` B3) is refined: bounded retries for transient failures are to be evaluated, especially for read-only and tool-free work; unbounded retry loops stay excluded (records reading: "bounded" excludes a loop).
+
+**Left open.** The kill switch's default state; budget units and defaults; the retry bound; the missed-run (catch-up) rule.
+
+### MC-13211 — Spec lines 50 and 111 are not permanent prohibitions on authorized background execution; reconciled with MC-12892 and MC-12894, 2026-12-18
+
+- Tag: **maintainer ruling (product direction)** for the clarification; the per-line meaning below is the records session's reconciliation of that ruling with existing entries (labelled). Related: `Agents/RisuTanium-Hybrid-Assistant-v2.md:50` (SR-13) and `:111` (SR-27), `SPEC-RECONCILIATION.md`, MC-12892, MC-12894, MC-123, MC-12743, MC-12745, A3 (#2238).
+
+**Answer, verbatim.** "The following statements in the earlier third-party Hybrid Assistant v2 specification must not be treated as permanent prohibitions on explicitly authorized background execution: No background network services. No background consent or automatic execution on resume. Their original scope concerned unnecessary external dependencies and unintended execution during ordinary application startup or UI restoration. Explicitly configured scheduled tasks and authorized background execution are separate product behaviors. Reconcile those statements with MC-12892, MC-12894 and the current product direction."
+
+**What each line now means (records reconciliation).**
+
+- Line 50, "Do not add silent provider fallback, background network services or new cloud dependencies": an explicitly configured scheduled task or authorized background run may call the user's configured provider (BYOK) while the app is not in the foreground. What still stands: no silent provider fallback (MC-123); no hidden network service the user did not configure; no unnecessary new external dependency. A new external dependency or cloud delivery channel (for example a push service) is not approved by this direction and needs its own maintainer decision (MC-13200). The cloud-dependency part was already superseded in part for web search by MC-12745 and MC-12743.
+- Line 111, "No background consent or automatic execution on resume": what still stands: (1) no unintended execution during ordinary application startup, resume or UI restoration: restoring the UI never starts a turn on its own (A3, #2238, never auto-runs a model turn at launch). The catch-up of an explicitly configured schedule that comes due or was missed is scheduled-task behavior governed by its own rule (remaining question Q-R1 in `BACKGROUND-DIRECTION.md`), not by this line; (2) no consent given in the background: a model-generated action is never auto-approved (MC-12894 Q-B2); an LLM approval judge is a separate concept not approved by this direction (records reading, MC-13207). Not covered by the line: an explicitly configured scheduled task firing at its time, and work inside a scope the user authorized beforehand (MC-13207), both separate product behaviors.
+- Reconciliation with MC-12892: it said it "amends them only for tool-free scheduled runs and the reminder". Now: the lines yield to all explicitly authorized background execution in this direction (scheduled runs including future scoped read access, sub-runs inside approved scope, proactive messages inside an enabled policy). MC-12892's tool-free scheduled runs remain the first stage.
+- Reconciliation with MC-12894: it stands unchanged: keep-alive for the whole run; when approval is needed while hidden, release the keep-alive after a short bound, post a "needs you" notification, never auto-approve; Quick Chat inline reply only into a live process. That last item is not amended by this direction (records reading; a background reply without a live process stays "not decided", MC-12894).
+- Records reading: research proposals "a restored or imported schedule never fires until re-confirmed on this device" and "schedules cannot create schedules" are untouched by the direction and remain design defaults, not rulings.
+
+### MC-13212 — How a proposed restriction on background work must be argued; existing invariants preserved, 2026-12-18
+
+- Tag: **maintainer ruling (product direction)**; a review rule for background designs. Related: MC-12896 (governance section 2.1, "least restrictive alternative"), `BACKGROUND-DIRECTION.md` section 3.
+
+**Answer, verbatim.** "If a proposed restriction would prevent a legitimate assistant workflow, identify: 1. The concrete failure scenario. 2. Whether the limitation is imposed by the OS, the current architecture, or product policy. 3. Possible alternative mitigations. 4. The functionality and usability cost. 5. Whether the restriction is temporary or permanent. Preserve existing data-integrity and security invariants while investigating less restrictive ways to satisfy them."
+
+**Effect.** Every background design's Gate 1 packet states these five fields for each restriction it keeps or adds that would prevent a legitimate assistant workflow. Existing data-integrity and security invariants stay in force while less restrictive ways to meet them are investigated. The first table of this kind is `BACKGROUND-DIRECTION.md` section 3.
+
+### MC-13150 — Android folders ship read-only first, 2026-12-18
+
+Question: which slice of Android SAF folder workspaces ships first?
+Answer (maintainer): **Read-only first** (recommended). The first shippable stage (S2) gives Utility and Hybrid chats on Android `folder_list`, `folder_read` and `folder_search` over a picked folder; write, edit, move, delete and undo follow in S3. Full scope is kept, only ordered.
+
+### MC-13151 — Android overwrite: pre-image, in-place write, verify, 2026-12-18
+
+Question: SAF has no atomic replace (S0: rename never overwrites, `"w"` does not truncate). How does an AI overwrite work on Android?
+Answer (maintainer): **Pre-image, in-place, verify** (recommended). Save the undo copy first and refuse the write if it cannot be saved (MC-8008(3)), write in place with truncate (`"wt"`), sync, re-check size and hash. An interrupted write can leave a partial file; the approval card says so and Undo restores it. Rejected: temp + delete + rename; no writes on Android.
+
+### MC-13152 — Android binds local storage only for now, 2026-12-18
+
+Question: which storage providers may be bound? Only `externalstorage` was measured; cloud providers may stall or return stubs and nested-folder overlap cannot be checked there.
+Answer (maintainer): **Local storage now, the rest later** (recommended). Trees from any other provider authority are refused with "not supported yet"; a follow-up ticket with its own probe adds them. This is a deferral, not a permanent refusal (MC-8040 weighed; MC-8009(6) precedent noted).
+
+### MC-13153 — Android bind refusals: volume root only, 2026-12-18
+
+Question: Android 10's picker allows the whole internal storage and Download. Which picks are refused?
+Answer (maintainer): **Refuse the volume root only** (recommended; MC-8863 drive-root analogue). Download and its subfolders can be bound (MC-8040: warn rather than restrict). The floor-directory, app-own-directory and overlap refusals of MC-8008(1)/(4) and MC-8009(8) apply as on desktop.
+
+### MC-13154 — Android undo copy budget: same soft caps, 2026-12-18
+
+Question: undo copy budget on the phone?
+Answer (maintainer): **Same soft caps as MC-8001, remeasured after S3** (recommended): 50 ops, 5 MiB per copy, 50 MiB total, 30 days, device-wide.
+
+### MC-13155 — Android binding store: new Android-only file in the no-backup folder, 2026-12-18
+
+Question (persisted format, MC-350): where do Android folder bindings persist? The desktop roots and grants files reject any new field; Android Auto Backup is on (MC-3072). Correction (Gate 2 doc check): the grants file rejects a new field; the roots file ignores it on read and drops it on its next write. The answer is unaffected.
+Answer (maintainer): **New store in the no-backup folder** (recommended). An Android-only strict v1 file in the app's no-backup directory (MC-10273 precedent), plus an additive Android row form in the page's binding record; the desktop roots and grants files and their codecs are untouched. A new phone or a backup restore starts with no rows and shows "pick it on this device" (MC-8005). Rejected: the same file in backed-up app data; a v2 of the desktop files.
+
+### MC-13156 — Hybrid on Android uses the workspace folder, 2026-12-18
+
+Question: desktop Hybrid is moving to per-assistant grants (D1, desktop only, MC-12800). What folder access does Hybrid get on Android?
+Answer (maintainer): **The workspace's bound folder, with the difference stated in copy** (recommended). Android Hybrid uses the workspace binding as Utility does; D1 grant, handle and run commands keep answering `folder-unsupported` on Android (MC-12800 unchanged). D1-DESIGN invariant 13 ("Android/web: every folder command answers `folder-unsupported`") narrows to those grant-model commands. Rejected: no Hybrid folder tools on Android; a ticket to bring D1 grants to Android now.
+
+### MC-13157 — SAF same-name folder identity: accept and disclose, 2026-12-18
+
+Question: SAF gives no folder identity beyond its name; a folder deleted and recreated under the same name counts as the same folder and its old undo entries reappear.
+Answer (maintainer): **Accept and disclose** (recommended). The bind note states the limit; undo's check-all step with per-file conflicts (MC-8008(2)) stays the guard. Rejected: hiding undo entries after every revoke or re-pick.
+
+### MC-13158 — Android SAF error-behaviour defaults, 2026-12-18
+
+Question: four recommended defaults from the plan review, each accepted separately (multi-select).
+Answer (maintainer), all four accepted:
+1. **Page routes refuse tree-form URIs.** Once a tree grant exists, the existing page content-URI routes (`export_append::check_target` and the Android fs `open` verdict) would otherwise reach bound files without the folder gate, floor or prompt; they refuse `content://<authority>/tree/...` URIs for every authority. No existing workflow produces them. The picker result policy keeps accepting tree URIs.
+2. **No pick while the Android store is unreadable or newer:** the pick answers "Folders can't be saved on this phone right now. Use Forget all folders first" before any grant is taken.
+3. **Undo paused while access is removed:** when the OS grant is gone, Undo for that folder is disabled with "folder access was removed, pick it again to undo"; entries stay and return on re-pick (MC-8009(3)/(4) pattern).
+4. **SD-card folders allowed and marked untested:** local-storage trees on a secondary volume bind like internal ones; the bind note says SD cards are untested; a removed card answers "folder missing".
+5. **A pick whose link cannot be saved is refused** (asked separately after Gate 1 round 2, same date). On desktop a failed save keeps the folder working until the app closes; Android keeps no in-memory copy. So when the store write fails, the pick gives back the grant it took (a grant already held stays) and shows "Couldn't save the folder link. Free some space and pick it again."; the desktop "linked until the app closes" note is never shown on Android. Chosen over a per-process in-memory copy, which is more state for every check, overlap test, forget and sweep to honour.
+6. **Other local-storage volume ids are refused for now** (asked separately after Gate 1 round 2, same date). Only `primary` and the short `XXXX-XXXX` SD-card ids bind. The `home` (Documents) root and longer volume ids answer that this storage is not supported yet, pointing to Internal storage > Documents. These ids can't be tested on the pool phones, and `home` can overlap internal Documents in a way the overlap check can't see. Follow-up alongside the MC-13152 deferral.
+
+### MC-13159 — Undo journal after an Android backup restore stays inert, 2026-12-18
+
+Question: after an Auto Backup restore or device transfer the page's undo journal returns while the bindings (no-backup store, MC-13155) do not. What happens to those entries?
+Answer (maintainer): **Kept inert until the trim** (recommended): hidden like an unbound folder's entries (MC-8009(3)), shown again if the same folder is picked, removed by the 30-day and caps trim. Rejected: clearing them on first start.
+
+### MC-13100 — park2235: #2235 scope is the full fix, rescue included, 2026-12-18
+
+- Tag: maintainer ruling (AskUserQuestion, 2026-12-18). Related: #2235, `Agents/Findings-2026-12-18-always-on-experiment.md`, MC-3370.
+
+The scope check found that in production Utility and Hybrid run only in the desktop and Android apps (`utilityAvailable()`), which hold one live page per data folder, while the peer-save park and its automatic `.bin` rescue happen only on Node-hosted pages, where Utility is refused. The loss in the finding needs the experiment's relaxed gate; in the apps a page can still be parked by a native restore or import (not confirmed by a run). Offered a small guard, a full fix or a record-only close, the maintainer chose the full fix: count the Utility input as unsaved text, guard Send on a parked page, and give the Node rescue a way to keep or name the Utility turns, even though that rescue path is unreachable in production today.
+
+### MC-13101 — park2235: Utility/Hybrid Send on a parked page is blocked with a message, 2026-12-18
+
+- Tag: maintainer ruling (AskUserQuestion, 2026-12-18). Related: MC-13100, MC-8040.
+
+After "Keep reading (this tab cannot save)", Utility and Hybrid Send are refused with a message saying the tab cannot save and must be reloaded; the typed text stays in the input; nothing reaches the model and no workspace file is written. Chosen over a warn-and-allow confirm (the MC-8040 alternative), because a run on a parked page could write workspace files the page then cannot record.
+
+### MC-13102 — park2235: the Node rescue fixes its false claim only, 2026-12-18
+
+- Tag: maintainer ruling (AskUserQuestion, 2026-12-18, grilling answers). Related: MC-13100, MC-223, MC-774, MC-648.
+
+The automatic `.bin` rescue on a parked Node tab stays a `.bin`. The two park strings that say the backup includes the tab's unsaved changes are reworded so they no longer promise everything: they name other images, assets and inlays, text typed and not sent, and any data the export lists first. The export's existing leave-out confirm keeps naming Utility/Hybrid conversations and task presets. Chosen over spelling Utility out in every Node prompt and over an `.rtb`-shaped rescue (a new format producer for data Node pages cannot create today).
+
+### MC-13103 — park2235: a page that has stopped saving also refuses Utility/Hybrid runs, with its own message, 2026-12-18
+
+- Tag: maintainer ruling (AskUserQuestion, 2026-12-18). Related: MC-13101.
+
+When the save loop has stopped for good (too large, stored data unreadable), Utility and Hybrid Send, Continue, `/skill` and Compact are refused like a parked page, with a separate message that does not tell the person to reload, because a reload may meet the same unsavable data.
+
+### MC-13104 — park2235: a run live when the page parks or stops stops at its next tool call, 2026-12-18
+
+- Tag: maintainer ruling (AskUserQuestion, 2026-12-18). Related: MC-13101.
+
+No further tool or workspace call starts once the page cannot save; the reply received so far is kept and the turn carries its own message saying it was stopped because the tab can no longer save. A multi-step workspace change can be left part done; a call already dispatched completes. Chosen over letting the run finish as a known limitation.
+
+### MC-13105 — park2235: Compact now and /compact are refused on a page that cannot save, 2026-12-18
+
+- Tag: maintainer ruling (AskUserQuestion, 2026-12-18). Related: MC-13101, MC-13103.
+
+Compaction is a paid request whose result the page cannot save, so it is refused with the same message as Send; `/compact` keeps the typed text. Chosen over allowing it with an in-memory result lost on reload.
+
+### MC-13106 — park2235: gate dispositions, 2026-12-18
+
+- Tag: session disposition, not a maintainer ruling. Date: 2026-12-18. Related: MC-13100..13105, #2235.
+
+Scope check (investigator): Utility is Tauri-only in production and the peer-save park with its `.bin` rescue is Node-only, so the finding's loss needed the relaxed gate; parked (replaced/tree-replaced) and stopped pages remain reachable in the apps. Grilling (MC-778) raised four questions, answered as MC-13102..13105. Gate 1 (opus-reviewer): round 1 `[REJECT]` (F1 a call waiting on approval or the in-run cap question could still dispatch; F2 the pre-send cap was written before the refusal; F3 the in-flight stop's end state and display were unspecified), all accepted; round 2 `[EDITORIAL]` (N1-N5, applied: fail-closed `dispatchGateOf`, the stopped-flag order, the workspace-stdio re-check, known-limitation wording). The session read MC-13104 "no further call starts" as covering a call that waits for approval. Gate 2 (opus-reviewer): round 1 `[REJECT]` on two test-only findings (S1 a folder-write reproducer whose base red came from a mock gap; S2 the workspace-stdio check untested), both accepted and fixed with tests that fail on the base for a behavioral reason and kill their mutants; round 2 (fresh Sonnet re-check, tests only, no contract test weakened) `[APPROVE]`.
+### MC-13140 — #2193 sub-run: no card for children, pure-tools slice first, switch off, partial result at the round limit, 2026-12-18
+
+- Tag: **ruling** (four answers, each the recommended option). Related: MC-12893, MC-3375, MC-12891, #2193.
+
+1. **Child card (MC-3375 for children, the open item of MC-12893).** Asked: "Should the new delegate_task child (read-only, its cost counted in the parent's token cap and 25 rounds per MC-12893) also run with no card?" Answer: "No card (Recommended)". MC-3375 ("the nested AI call runs without a prompt") stays for children; the delegate tool is a no-prompt class.
+2. **Slice 1.** Asked whether to ship a workspace-free child (time, calculator, dice and unit tools only) now or hold #2193 until workspace reads can come with it. Answer: "Ship pure-tools child now (Recommended)". The workspace-read child is a later slice after the M1 provenance writer and the MC-12897(2) classifier change.
+3. **Switch default.** Answer: "Off by default (Recommended)": the Sub-tasks switch is opt-in, unlike the pure-tools switch.
+4. **Child at the round limit.** Asked what happens when a child uses up the shared 25-round budget. Answer: "Return partial, parent ends (Recommended)": the child's partial text returns as the tool result marked as stopped at the limit and the parent gets one final round to answer; the parent turn is not marked failed.
+
+### MC-13141 — #2194: a fire that comes due while the app is hidden waits until visible, 2026-12-18
+
+- Tag: **ruling** (recommended option). Related: MC-12894 Q-B1, #2194.
+
+Asked: Android refuses to start the keep-alive while the app is hidden, so a hidden fire cannot be protected as MC-12894 requires; what should a due fire do while hidden? Answer: "Wait until visible (Recommended)". A hidden fire waits and runs on return within the grace window (MC-13144), otherwise it counts as missed. MC-12894 Q-B1 holds unchanged; stage 1 runs only with the app in front.
+
+### MC-13142 — #2194: output lands as a marked user turn plus the reply, 2026-12-18
+
+- Tag: **ruling** (recommended option). Related: MC-12892 (assistant-initiated first messages not decided), #2194.
+
+Answer: "Marked user turn + reply (Recommended)". The schedule text is appended as a user turn labelled Scheduled, then the reply. Assistant-only turns stay undecided (MC-12892).
+
+**Addendum, same day (asked after Gate 1 round 1, no free ID left in the block).** Asked: the Utility screen keeps its last conversation open after you leave it, so a schedule on that chat would show due and then missed; what should happen? Answer: "Refresh view, then run (Recommended)": if the target conversation is open but idle (no reply in progress), the runner reloads the on-screen copy from storage and runs; only a conversation with a reply in progress defers.
+
+### MC-13143 — #2194: scheduled turns are memory sources like ordinary turns, 2026-12-18
+
+- Tag: **ruling** (recommended option). Related: MC-12897, M1 classifier, #2194.
+
+Asked whether the scheduled user turn and its reply should be long-term memory sources like ordinary Hybrid turns. Answer: "Eligible like normal turns (Recommended)". No new mark and no classifier change.
+
+### MC-13144 — #2194: missed fires get a 15-minute grace, then are shown once as missed, 2026-12-18
+
+- Tag: **ruling** (recommended option). Related: MC-12892 (amends spec line 111 for tool-free scheduled runs), #2194.
+
+Answer: "15-min grace, then missed (Recommended)". Within 15 minutes of its slot a fire still runs on open with no tap; older ones show once as missed with Run now. Nothing is retried on its own. This is how the design meets spec line 111 ("no automatic execution on resume") under MC-12892's amendment.
+
+### MC-13145 — #2192 and #2194 share one schedule list with an action member, 2026-12-18
+
+- Tag: **ruling** (recommended option). Related: #2192, #2194, MC-350.
+
+Asked whether reminders and scheduled runs keep one persisted list or two. Answer: "One list, action member (Recommended)": one schedules list with action remind or run; one MC-350, `.rtb` and `.bin` surface; whichever ticket lands first owns the writer. #2192's delivery shape stays undecided.
+
+### MC-13146 — #2194 stage 2: spike a service-hosted headless page first; exact alarms requested with inexact fallback; boot re-arm, 2026-12-18
+
+- Tag: **ruling** (three answers, each the recommended option). Related: MC-12892 (exact-alarm and boot permissions were not decided there), #2194.
+
+1. Direction: "Spike headless page first (Recommended)": a throwaway spike on a Note 9 plus an API 31+ device (never the Fold 7); if a service-owned WebView can boot store2 and unwrap the key, build it; if not, fall back to notify-to-run and return to the maintainer.
+2. Exact alarms: "Request it, fall back inexact (Recommended)": ask for SCHEDULE_EXACT_ALARM when scheduled runs are first enabled; if refused, use inexact alarms and say fires may be late or missed.
+3. Boot: "Add boot re-arm (Recommended)": declare RECEIVE_BOOT_COMPLETED only to re-arm confirmed schedules.
+
+**Addendum, same day (asked after Gate 1 round 2, no free ID left in the block).** Asked whether the maintainer's 2026-12-18 background direction (delays accepted for model runs; exact scheduling to be investigated for time-sensitive reminders) supersedes item 2 for scheduled model runs. Answer: "Inexact for runs (Recommended)": scheduled model runs use inexact scheduling with no exact-alarm prompt; exact scheduling is investigated only for time-sensitive reminders (#2192). Item 2 is superseded for model runs; item 3 (boot re-arm) stays.
+
+### MC-13147 — #2194: restore, import or a model change disarms schedules until confirmed again, 2026-12-18
+
+- Tag: **ruling** (recommended option). Related: MC-12540 (parity), MC-350, #2194.
+
+Answer: "Disarm, re-confirm (Recommended)": schedules stay listed as Needs confirmation and never fire until confirmed again; a renamed connection does not disarm, a model change does.
+
+**Addendum, same day (asked after Gate 1 round 1).** Asked whether a change of the reverse-proxy or custom endpoint URL disarms too. Answer: "Disarm on URL change (Recommended)": a changed endpoint URL or API format needs re-confirmation, like a model change. Gate 1 also showed that a routed model (OpenRouter, reverse proxy and similar database-wide model fields) is part of "the model" here (design reading).
+
+### MC-13148 — #2194: unattended spend caps are fixed defaults the user can change, 2026-12-18
+
+- Tag: **ruling** (a free-text answer, not one of the offered options). Related: #2194.
+
+Offered: fixed defaults (1,000 reply tokens per run, 5 minutes per run, 10 runs and 100k tokens per day, 20 schedules) (recommended), per-schedule user caps, or no daily cap. Answer, verbatim: "fixed default, configurable." Reading (design choice): the recommended defaults ship, and the user can change each device-wide cap in Settings; over-cap fires are skipped and reported once.
+
+**Addendum, same day (asked after Gate 1 round 2 as the product simplification of the failing retry edge case).** The direction asks to evaluate bounded retries for transient failures. Asked how far v1 goes, given that a failed request carries no HTTP status today. Answer: "Narrow retries now (Recommended)": v1 retries only on a network failure before any reply bytes or an existing provider overload signal (Anthropic, Google); other failures are reported once; a status-based retry (503 and 429, never 402) follows with Android stage 2; no change to provider request code now.
+
+### MC-13149 — #2194: workspace conversations excluded for now; stage 1 ships before the stage-2 spike, 2026-12-18
+
+- Tag: **ruling** (two answers, each the recommended option). Related: MC-12892 (unattended read access not decided), #2194.
+
+1. Workspace: "Excluded for now (Recommended)": schedules only in workspace-free conversations until an unattended-read ruling.
+2. Stage 1: "Ship stage 1 now (Recommended)": stage 1 (runs only while the app is open, on desktop only while the window is open) ships behind a default-off Scheduled runs switch whose confirm card says it runs only while the app is running; stage 2 follows the spike.
+
+### MC-13170 — D1-2 splits into D1-2a (#2246) and D1-2b (#2248), 2026-12-18
+
+Question: the D1-2 sizing came to about 11 to 14 source files and 35 tests across two critical contracts (the allow-set and grant lifecycle, and the `.bin` import clear order with seals). Split it?
+Answer (maintainer): **split** (recommended). #2246 (D1-2a) carries the boot retain reconcile of the native allow set (with Gate 1 advisory A4 of #2229: a root with no binding is cleared), the TS grant client, `folder_page_reset`, `folder_grants_revoke_all` in the `.rtb` restore clear, the boot subject reconcile, the A1 delete step and the `unverifiable` and `overlap` workspace texts. #2248 (D1-2b) carries the `.bin` import consent clears, their seal outcomes and the D-26, clear-failed and throw notices. Alternative offered: one PR.
+
+### MC-13171 — Deleting an assistant proceeds when its folder grant revoke is not saved, 2026-12-18
+
+Question: when an assistant is deleted and `folder_grants_revoke_subject` fails natively (`kept:false` or `io`), does the delete stop?
+Answer (maintainer): **the delete proceeds** (recommended). The grants are already revoked in memory; the step's `remove` does not throw, so the assistant is removed. A notice that the revoke may come back after a restart belongs to the delete UI, which does not exist yet. Alternative offered: block the delete and keep the assistant.
+
+### MC-13172 — A failed folder_page_reset fails grant use closed, 2026-12-18
+
+Question: on a desktop store2 page, if `folder_page_reset` fails, Session and Once grants from before a reload may still be honoured natively. What does grant use do for the rest of that page?
+Answer (maintainer): **fail closed** (recommended). Grant and run calls through the TS grant client refuse until a reset succeeds; the next grant call retries the reset. Workspace folders (bindings in `folderConsent`) are not affected. Alternative offered: warn and continue.
+
+### MC-13173 — Workspace texts for the unverifiable and overlap refusals, 2026-12-18
+
+Question: the specific workspace-pick texts owed since MC-13032.
+Answer (maintainer): **use the drafts**, refined by the ui-copy pass without a change of meaning. `unverifiable`: "Can't confirm which network folder this is. Check that the network location is reachable, then pick it again." `overlap`: "This folder overlaps a folder an assistant already has access to. Pick a different folder." Alternative offered: maintainer rewording.
+
+### MC-13110 — The Quick Chat shortcut opens the compact view of the current Hybrid chat, 2026-12-18
+2026-12-18, asked by the C2 session. Answer: "Current Hybrid chat". Pressing the shortcut shows the compact view of the Hybrid conversation already open; if none is open, it starts a new chat with the default assistant, and the existing confirmation for a live or unsaved chat applies. No press opens the assistant-selection UI. A repeated press only focuses the compact view that is already open.
+
+### MC-13111 — Dismissing the compact view restores the window, then minimizes it, 2026-12-18
+2026-12-18, asked by the C2 session. Answer: "Restore, then minimize". Escape or the compact close button returns the window to its earlier size, position, maximized state and full layout, then minimizes it. A running reply keeps generating.
+
+### MC-13112 — The compact window remembers its last bounds, about 420x640 the first time, 2026-12-18
+2026-12-18, asked by the C2 session. Answer: "Remember last, ~420x640". The first compact view is about 420x640, centered on the window's current monitor. After that it uses the size and position the user last left it at, clamped to the screen.
+
+### MC-13113 — Enter sends in the compact composer, Shift+Enter adds a newline, 2026-12-18
+2026-12-18, asked by the C2 session. Answer: "Enter sends, Shift+Enter newline". This applies to the compact view only; the full Hybrid composer keeps sending with the Send button only. Enter does nothing while IME composition is active, so a Korean syllable that is still being composed is never sent.
+
+### MC-13114 — A slash line in the compact composer is not sent; a note points to the full chat, 2026-12-18
+2026-12-18, asked by the C2 session. Answer: "Don't send, show a note". Enter on a slash-command line in the compact view keeps the text and shows that commands work in the full chat.
+
+### MC-13115 — With Hybrid hidden or Utility unavailable, the shortcut only reveals the window, 2026-12-18
+2026-12-18, asked by the C2 session. Answer: "Only reveal the window". The C1 behavior applies (unminimize, show, focus the full window); no compact view opens.
+
+### MC-13116 — With a blocking dialog open, the shortcut only reveals the window, 2026-12-18
+2026-12-18, asked by the C2 session. Answer: "Only reveal the window". If a confirm or alert is open when the shortcut is pressed, the full window is shown with the dialog so it can be answered; no compact view opens.
+
+### MC-13117 — Open full chat closes what was underneath and shows the Hybrid screen, 2026-12-18
+2026-12-18, asked by the C2 session. Answer: "Close it, show Hybrid". Open full chat closes Settings, Studio or the character grid and leaves an RP chat (it stays saved), then shows the Hybrid screen with the same conversation and draft. The question stated that Studio's own unsaved-change checks still apply; the implementation must keep them.
+### MC-13118 — During the welcome flow or the Custom GUI menu, the shortcut only reveals the window, 2026-12-18
+2026-12-18, asked by the C2 session. Answer: "Only reveal the window". Both replace the whole screen, so they are treated like "Utility unavailable" (MC-13115): the full window is unminimized and focused, and no compact view opens.
+### MC-13119 — The shortcut toggle label becomes "Open quick chat from any app", 2026-12-18
+2026-12-18, asked by the C2 session after Gate 2 noted the C1 label no longer describes the behavior. Answer: "Yes: Open quick chat from any app". The existing `quickChatShortcutToggle` label changes in en.ts and all 7 locales in the C2 PR.
+### MC-13230 — Charter D1: ruled fixed limits become adjustable defaults; amends MC-1010 (tool rounds per turn default 25, user-adjustable), 2026-12-18
+
+- Tag: **maintainer ruling** (option 1, the recommended option, with an explicit amendment of MC-1010).
+- **Supersedes MC-1010 in part.** Replaced scope: MC-1010's "a fixed budget of 25 rounds per turn, not a setting" for Utility and Hybrid. Kept: 25 as the value (now the default) and the shared parent and child budget (D1: "Preserve the shared parent and child budget"). Outside Utility and Hybrid (MC-1009's other tool loops, for example Iris and the general request path) MC-1010's fixed 25 still applies; D1 does not touch them. MC-1010 itself stays unedited in `Agents/Maintainer-Context.md` (append-only log, `docs/workflow/records.md`); this entry is its superseding link.
+- Related: MC-1010, MC-12893 (Q-S3, the child shares the parent's 25 rounds), MC-13140 item 4, MC-12895 item 2, MC-12925, MC-7202, MC-13144, MC-13148 (and addendum), #2193.
+
+**Asked (report section 6.1, D1).** "Charter v1.2 asks that meaningful limits be adjustable. Earlier rulings fixed some values, notably MC-1010 'Fixed 25 rounds' over a user setting. How should those rulings be treated?" Options: 1. "Defaults, adjustable when revised (Recommended)": each ruled value becomes the default; it becomes adjustable when its area is next revised, starting with the 25 rounds in the #2193 implementation; no standalone settings rewrite. 2. "Make rounds adjustable now". 3. "Keep ruled values fixed". **Answer: option 1.**
+
+**Maintainer's words (verbatim).**
+
+> Amend MC-1010. 25 is the default number of tool rounds per user turn in Utility and Hybrid. Users must be able to change it, including above 25. Preserve the shared parent and child budget. A child draws from the remaining configured budget for the originating turn. Starting a child does not grant another full allowance.
+>
+> Introduce the setting as part of #2193 implementation when authorized. Use 25 for existing configurations with no saved value. Persist the selected value and honor it in execution. Preserve the existing Continue behavior at the effective limit. Do not leave a second fixed ceiling of 25 in a child path.
+>
+> Apply option 1 to the other limits identified in section 4.1, PC-2, as their respective areas are next revised. Keep the existing values as defaults, including recall count 8, plan size 200, auto-compaction threshold 80% and missed-run grace 15 minutes. Preserve the scope of existing retry rules when exposing adjustable retry limits. This decision changes limit configurability only. It does not authorize new retry categories, repeated mutations or a standalone settings rewrite.
+
+**What is decided (maintainer).**
+1. Tool rounds per user turn in Utility and Hybrid: 25 is the default; users can change it, including above 25.
+2. The parent and child budget stays shared: a child draws from the remaining configured budget of the originating turn; starting a child grants no new full allowance; no child path keeps a second fixed ceiling of 25.
+3. The setting comes with the #2193 implementation, when that is authorized. Existing configurations with no saved value use 25. The chosen value is persisted and honored in execution. The existing Continue behavior is kept at the effective limit.
+4. The same treatment (existing value kept as the default, made adjustable) applies to the other PC-2 limits as their areas are next revised: recall count 8 (MC-12895 item 2), plan size 200 (MC-12925), auto-compaction threshold 80% (MC-7202) and missed-run grace 15 minutes (MC-13144). The report's PC-2 list also names the narrow scheduled-run retries (MC-13148 addendum); for retry limits the maintainer's rule is "Preserve the scope of existing retry rules when exposing adjustable retry limits."
+5. Out of scope, in the maintainer's words: "This decision changes limit configurability only. It does not authorize new retry categories, repeated mutations or a standalone settings rewrite."
+
+- Note (orchestrator, not the maintainer's words): no upper or lower bound for the round setting was stated; the bounds and the settings surface are #2193 implementation design items for its Gate 1. Until each PC-2 area is next revised, its existing value and behavior stay as implemented. The setting adds a persisted field with a `.bin` round trip (MC-1010's cost note; MC-175), so the #2193 implementation is reviewed as a persisted-format change.
+- Maintainer's acceptance check for this ruling (from the same message, "Suggested acceptance checks for Lane A", item 1): "Test tool-round settings below and above 25, including a child run. Verify persistence, the shared budget and the point where Continue appears."
+
+### MC-13231 — Charter D2: ask once about legacy Hybrid chats without file-context markers; nothing ingested until the user includes them, 2026-12-18
+
+- Tag: **maintainer ruling** (option 1, the recommended option).
+- Answers the question MC-12897 item 5 left OPEN (legacy unmarked chats; CAND-07, `SPEC-RECONCILIATION.md` QA-2). Related: MC-12897, MC-12701, MC-12780, MC-13232.
+
+**Asked (report section 6.1, D2).** "Hybrid chats saved before the file-context mark existed may hold file text that is not marked. When Hybrid memory is turned on, how should they count?" Options: 1. "Ask when memory is first enabled (Recommended)": one choice at enablement, so nothing is ingested by default. 2. "Treat as clean". 3. "Ineligible". **Answer: option 1.**
+
+**Maintainer's words (verbatim).**
+
+> When Hybrid memory is first enabled, ask whether eligible older chats without file-context markers may be used. Explain the possibility of unmarked file text. Until the user chooses inclusion, do not ingest these chats. Remember the choice. Inclusion remains subject to the normal assistant, project and source boundaries, including D3.
+
+**What is decided (maintainer).**
+1. One question, when Hybrid memory is first enabled, whether eligible older chats without file-context markers may be used; it explains that they may hold unmarked file text.
+2. Default: these chats are not ingested until the user chooses inclusion. The choice is remembered.
+3. Inclusion stays subject to the normal assistant, project and source boundaries, including MC-13232 (D3).
+
+### MC-13232 — Charter D3: unbound Hybrid chats neither read nor feed any assistant's cross-chat memory and are never assigned to the default assistant, 2026-12-18
+
+- Tag: **maintainer ruling** (option 1, the recommended option). Related: MC-12897, MC-12820 (default-assistant Set/Clear buttons left to a later slice), MC-13231; `M1-RESIZE.md` B1-5 (scope only `kind: 'bound'`).
+
+**Asked (report section 6.1, D3).** "Some Hybrid chats have no assistant (unbound or older). Whose memory may they feed?" Options: 1. "None (Recommended)": they recall nothing and are recalled by no assistant. 2. "The default assistant". 3. "Ask per chat". **Answer: option 1.**
+
+**Maintainer's words (verbatim).**
+
+> While a Hybrid chat is unbound, it neither queries any assistant's cross-chat memory nor contributes to it. Never assign it to the default assistant implicitly. Its own conversation history remains available in that chat.
+
+**What is decided (maintainer).**
+1. While a Hybrid chat is unbound it does not query any assistant's cross-chat memory and does not contribute to it.
+2. It is never assigned to the default assistant implicitly.
+3. Its own conversation history stays available in that chat.
+
+- Note (orchestrator): "while ... unbound" leaves binding a chat to an assistant possible; how a later binding affects memory was not asked and is not decided here.
+
+### MC-13233 — Charter D4: assistant-proposed reminders and schedules are created only through a confirmation card; scheduled executions cannot create schedules (Q-R2), 2026-12-18
+
+- Tag: **maintainer ruling** (option 1, the recommended option).
+- Answers `BACKGROUND-DIRECTION.md` section 6 Q-R2 (who may create a schedule), which was open. Related: MC-12892 (#2192 is a tool), MC-12894, MC-13209, #2192, #2194.
+
+**Asked (report section 6.1, D4).** "May the assistant create a reminder or schedule from a chat, or only you in a schedules screen?" Options: 1. "Assistant proposes, you confirm (Recommended)": the tool proposes and a confirm card creates it, never silently; schedules cannot create schedules. 2. "Only you, in Settings". 3. "Assistant creates directly". **Answer: option 1.**
+
+**Maintainer's words (verbatim).**
+
+> An assistant may propose a reminder or schedule in chat. The user confirms its creation through a confirmation card. Keep direct user creation available. Scheduled executions cannot create further schedules. Confirmation applies to creation. Do not require another tap at every due time for an already authorized run. Separate tool permissions still apply.
+
+**What is decided (maintainer).**
+1. An assistant may propose a reminder or schedule in chat; it is created only when the user confirms it on a confirmation card.
+2. Direct user creation stays available.
+3. Scheduled executions cannot create further schedules.
+4. Confirmation applies to creation: an already authorized run needs no further tap at each due time.
+5. Separate tool permissions still apply.
+
+### MC-13234 — Charter D5: the Shared Board comes after B1 core (B1a, B1b); B1 design accounts for authorship, audience-scoped retrieval and invalidation; handovers first, social interaction a distinct remaining outcome, 2026-12-18
+
+- Tag: **maintainer ruling** (option 1, the recommended option). Related: MC-12553, MC-774, MC-350, MC-13209; `CAMPAIGN-MAP.md` B1a, B1b.
+
+**Asked (report section 6.1, D5).** "The Shared Board needs storage, authorship and retrieval that do not exist yet. Hybrid memory (B1) needs similar parts. In what order?" Options: 1. "After B1 core (Recommended)": B1a/B1b first, so the board reuses their note store, invalidation and retrieval; B1's design reserves board needs; a handover-only board follows as the first board milestone. 2. "Handover board in parallel now". 3. "After background stage 2". **Answer: option 1.**
+
+**Maintainer's words (verbatim).**
+
+> Complete B1a and B1b first. During B1 design, account for authorship, audience-scoped retrieval and invalidation after edits or removals so the board can reuse this work. Keep assistant-private memory separate from shared notes.
+>
+> Deliver user-editable operational handovers first. Track opt-in social interaction as a distinct remaining outcome. The handover board need not wait for unattended execution.
+
+**What is decided (maintainer).**
+1. Order: B1a and B1b are completed before the Shared Board.
+2. The B1 design accounts for authorship, audience-scoped retrieval and invalidation after edits or removals, so the board can reuse that work.
+3. Assistant-private memory stays separate from shared notes.
+4. User-editable operational handovers are delivered first. Opt-in social interaction is tracked as a distinct remaining outcome (not closed by the handover board).
+5. The handover board need not wait for unattended execution.
+
+### MC-13235 — Charter D6: side conversation in the same Hybrid chat is a required behavior and acceptance criterion of the background-task capability, 2026-12-18
+
+- Tag: **maintainer ruling** (option 1, "side talk only", the recommended option, with the timing and behavior below).
+- Related: MC-12898 item k (per-turn boundary), MC-12920, MC-13208, MC-13210, #2193, N9; report section 2 item 5 (one live run per conversation today, `utilityRuns.svelte.ts`).
+
+**Asked (report section 6.1, D6).** "Today a Hybrid chat refuses a new message while a task runs (one live run per chat). When you keep chatting during a task, what should your new messages do?" Options: 1. "Side talk only (Recommended)": the task runs on with its original instructions; your messages get ordinary replies, the task reports back into the chat when done, and Stop cancels it. 2. "Can steer the task". 3. "Wait until it finishes". **Answer: option 1.**
+
+**Maintainer's words (verbatim).**
+
+> Adopt option 1, side conversation, as the required behavior once an assistant can launch a background task and wait for its result. Include this in the design and acceptance criteria of that capability. No separate immediate rewrite of the current foreground loop is requested.
+>
+> - Once the assistant dispatches authorized work, the waiting task must release the conversation for normal interaction. The user can send messages and receive ordinary replies from the same assistant in the same chat while the task remains pending.
+> - Side conversation preserves the assistant's identity and voice. It does not implicitly change, cancel, restart or reauthorize the task. Live task steering remains a separate future question.
+> - Keep the task identifiable and cancellable through its own Stop action. Distinguish stopping a foreground response from cancelling the background task.
+> - Return the outcome to the originating chat even if the conversation has moved on. Keep intervening messages intact and make the result attributable to the task. Report partial completion, failure or cancellation accurately.
+> - Enabling typing alone, queuing all messages until task completion or requiring a second chat falls short of D6. Scheduling model calls on a constrained provider may introduce latency. D6 does not require simultaneous model inference, separate models or concurrent database writers.
+
+**Maintainer's acceptance checks (verbatim, "Suggested acceptance checks for Lane A"; item 1 concerns MC-13230).**
+
+> 1. Test tool-round settings below and above 25, including a child run. Verify persistence, the shared budget and the point where Continue appears.
+> 2. Hold a background task pending on a controlled external wait. Ask an unrelated question in the same Hybrid chat. Verify an actual reply arrives before releasing the wait. Then complete the task and verify a single attributable result, intact intervening turns and unchanged original instructions.
+> 3. Repeat with task cancellation and with task completion during an ordinary reply. Verify that neither path overwrites the other turn or replays a completed side effect.
+
+**What is decided (maintainer).**
+1. Timing: side conversation is required once an assistant can launch a background task and wait for its result; it is part of that capability's design and acceptance criteria. No separate immediate rewrite of the current foreground loop is requested.
+2. Behavior: the bullets above, verbatim.
+3. Not required: simultaneous model inference, separate models or concurrent database writers. Falls short: typing alone, queuing all messages until completion, or a second chat.
+4. Left open: live task steering ("a separate future question").
+
+- Note (orchestrator): #2193 slice 1 (`delegate_task`, a synchronous child inside the parent's foreground turn) launches no background task, so this ruling adds no requirement to slice 1; it binds the background-task and delegation design that first lets an assistant dispatch work and wait for it (for example N9 or a detached task run). Which ticket that is stays lane A's to file.
+
+### MC-13270 — The Home run card takes the Home's mode; a Hybrid Home shows a live Hybrid run, 2026-12-18
+
+- Tag: **ticket-session implementation decision** under MC-12834 (Hybrid parity with Utility on Home). Related: MC-12830..MC-12837, MC-12894, MC-10639, #2219, #2150.
+
+`HomeRunCard` takes a required `mode` prop (`utility` or `hybrid`) and shows only a run (or send being prepared, or compaction) of the open conversation in that mode. `HomeUtility` passes `utility` and `HomeHybrid` mounts the card with `hybrid`. Test ids follow the mode (`hybrid-home-run-card`, `-open`, `-stop`); the Utility ids are unchanged. No new strings: status, step and Stop reuse the Utility copy. Stop calls the same `stopUtility`. A Hybrid question surfaced over Home would extend MC-10639 and is not done here.
+
+### MC-13330 — #2260 N5-Q1: Utility and Hybrid stay hidden on Node-hosted pages until a runner exists, 2026-12-18
+
+- Tag: maintainer ruling (AskUserQuestion, recommended option selected). Date: 2026-12-18. Related: MC-3370, `Agents/stages/2260/INVESTIGATION.md` section 8 (Q1).
+
+**Ruling.** Question: "Should Utility and Hybrid be offered on Node-hosted (browser) pages? Today MC-3370 hides them there." Selected: "Keep hidden until a runner exists (Recommended)": nothing changes for browser users; reopen when a server-side or headless runner is chosen. MC-3370 stands.
+
+**Open.** Which runner, if any, is chosen is not decided; the question is reopened when one is.
+
+### MC-13331 — #2260 N5-Q2: a headless Chromium on the server host counts as a page under MC-9732, 2026-12-18
+
+- Tag: maintainer ruling (AskUserQuestion, recommended option selected). Date: 2026-12-18. Related: MC-9732, `Agents/stages/2260/INVESTIGATION.md` section 8 (Q2).
+
+**Ruling.** Question: "If a headless Chromium runs on the server host as the runner, is that 'a page' or 'a server process' under MC-9732 (scripts run in the page's Worker, never in a server process)?" Selected: "Counts as a page (Recommended)": existing page code, script and key rules apply unchanged; the server only hosts the browser.
+
+**Open.** Whether a headless runner is built is not decided (see MC-13330).
+
+### MC-13332 — #2260 N5-Q3: unattended Node-hosted runs take model keys only from the enrolled page's saved settings, 2026-12-18
+
+- Tag: maintainer ruling (AskUserQuestion, recommended option selected). Date: 2026-12-18. Related: `Agents/stages/2260/INVESTIGATION.md` section 8 (Q3).
+
+**Ruling.** Question: "Where may an unattended Node-hosted run get its model keys? /api/env-secret currently returns RISU_*_KEY and _TOKEN to any enrolled client." Selected: "Keys from the enrolled page's own saved settings only (Recommended)": no new key store on the server; the runner uses what an enrolled client already holds.
+
+**Open.** Whether `/api/env-secret` itself changes is not decided here.
+
+### MC-13333 — #2260 N5-Q4: Raspberry Pi measurements for the Node runner wait until a runner design exists, 2026-12-18
+
+- Tag: maintainer ruling (AskUserQuestion, recommended option selected). Date: 2026-12-18. Related: `Agents/stages/2260/INVESTIGATION.md` section 8 (Q4).
+
+**Ruling.** Question: "Which hardware should the Raspberry Pi measurements for the Node runner use?" Selected: "Pi 4 class later, skip now (Recommended)": defer Pi measurement until a runner design exists; PC numbers are best-case lower bounds and say so.
+
+**Open.** The Pi hardware is not chosen beyond "Pi 4 class later".
+
+### MC-13334 — #2260 N5-Q5: #2235 counts as resolved for investigation; any second store2 writer is re-checked at its own Gate 1, 2026-12-18
+
+- Tag: maintainer ruling (AskUserQuestion, recommended option selected). Date: 2026-12-18. Related: MC-13206, `Agents/stages/2260/INVESTIGATION.md` section 8 (Q5).
+
+**Ruling.** Question: "#2235 merged with limits L1-L4 and one open item N1. Does that count as resolved for MC-13206 (no added storage writers until #2235 is resolved)?" Selected: "Resolved for investigation, re-check at implementation (Recommended)": design and spike work may proceed; any actual second store2 writer is re-checked against L1-L4 and N1 at its own Gate 1.
+
+**Open.** L1-L4 and N1 are not declared fixed or accepted by this ruling.
+
+### MC-13335 — #2263: a Hybrid question that waits for the user also appears over Home, as Utility's does, 2026-12-18
+
+- Tag: maintainer product ruling (AskUserQuestion, recommended option selected; extension of MC-10639). Date: 2026-12-18. Related: MC-10639, #2219 (PR #2261), follow-up ticket #2263.
+
+**Ruling.** Question: "Hybrid runs now show a Home run card (#2261). Should Hybrid questions that wait for you (a token-cap question or a tool approval) also appear over Home, as Utility's token-cap question does under MC-10639?" Selected: "Yes, same as Utility (Recommended)": a waiting Hybrid question appears over Home so a hidden run is not stuck unseen; Stop and answer stay available.
+
+**Open.** Implementation is the follow-up ticket #2263; nothing is built by this entry.
+
+### MC-13260 — Hybrid memory legacy-chat choice is one answer for the whole profile, 2026-12-18
+
+- Tag: **maintainer ruling** (recommended option). Refines MC-13231. Related: #2257.
+
+**Asked.** "the legacy-chat question ('may older chats without file-context markers be used?') is asked once and remembered. Is that one answer for the whole profile, or one per assistant?" Options: "Whole profile (Recommended)": asked at the first enablement of any assistant; later assistants use the same answer without asking. "Per assistant". **Answer: Whole profile.**
+
+### MC-13261 — "Older chat without markers" means any chat lacking the marker-era key, 2026-12-18
+
+- Tag: **maintainer ruling** (recommended option). Refines MC-13231. Related: D2-1, #2257.
+
+**Asked.** "no build writes file-context markers yet (D2-1 is unmerged), so today EVERY Hybrid chat counts as an 'older chat without markers'. Which definition should B1b use?" Options: "Any chat without marker (Recommended)": fail closed; until D2-1 ships, "Don't include" means notes-only recall and "Include" covers all chats; dialog wording settled in B1c copy. "Chats before enablement". **Answer: Any chat without marker.**
+
+### MC-13262 — Dismissing the legacy-chat question cancels enabling, 2026-12-18
+
+- Tag: **maintainer ruling** (recommended option). Refines MC-13231. Related: #2257.
+
+**Asked.** "if the user dismisses the legacy-chat question (neither Include nor Don't include), what happens?" Options: "Cancel enabling (Recommended)": memory stays off, nothing stored; the question comes back next time they turn memory on. "Enable, exclude for now". **Answer: Cancel enabling.**
+
+### MC-13263 — Assistant memory in backups: settings-only .rtb excludes notes; .bin warning names the notes only, 2026-12-18
+
+- Tag: **maintainer ruling** (recommended option). Applies MC-774 and the MC-12551 precedent. Related: #2257.
+
+**Asked.** "where do assistant memory notes go? (.bin always leaves them out with a pre-export warning, MC-774; full .rtb always keeps them.)" Options: "Recommended pair": settings-only .rtb excludes notes (like assistants, MC-12551); the .bin warning names the notes (count, unreadable count); the remembered legacy choice and recall count are dropped silently, so the user is asked again after a .bin round trip. "Include in settings-only". "Warn for whole container". **Answer: Recommended pair.**
+
+### MC-13264 — B1a and B1b ship dormant; switch, consent dialog and notes manager in B1c, 2026-12-18
+
+- Tag: **maintainer ruling** (recommended option). Related: #2257, B1c and assistant management UI (follow-ups).
+
+**Asked.** "B1a (notes store, backups) and B1b (recall in Hybrid requests) have no UI host: there is no assistant management UI yet. Should they ship dormant, with the enable switch, consent dialog and notes manager in a later B1c?" Options: "Ship dormant, B1c UI (Recommended)": nothing user-visible or user-testable until B1c and an assistant UI land (both unscheduled; filed as follow-ups). "Minimal switch in B1b". **Answer: Ship dormant, B1c UI.**
+
+### MC-13265 — Memory writes past a cap are refused with a reason; newer-build memory kept and inert, 2026-12-18
+
+- Tag: **maintainer ruling** (recommended option). Applies MC-350. Related: #2257.
+
+**Asked.** "when a memory note can't be saved (caps: 500 notes / 256 KiB per profile) or the stored memory comes from a newer build, what should happen?" Options: "Refuse and tell (Recommended)": write refused with a visible reason (surface owed by B1c); newer-build data kept untouched and memory inert (MC-350); caps are design defaults Gate 1 may tune. "Evict oldest". **Answer: Refuse and tell.**
+
+- Note (orchestrator): the cap numbers are design defaults, not part of the ruling.
+
+### MC-13266 — Duplicating an assistant copies the memory flag only, never notes, 2026-12-18
+
+- Tag: **maintainer ruling** (recommended option). Related: #2257, MC-13234.
+
+**Asked.** "duplicating an assistant that has memory on (no duplicate UI exists yet). What does the copy get?" Options: "Flag only, no notes (Recommended)": copy shows memory on (existing behaviour) but starts with no notes; private memory never crosses assistants. "Flag off, no notes". "Defer to F6". **Answer: Flag only, no notes.**
+
+### MC-13267 — Deleting an assistant also removes its memory notes this build cannot read, 2026-12-18
+
+- Tag: **maintainer ruling** (recommended option). Narrows MC-350 for this case; applies MC-12555. Related: #2257.
+
+**Asked.** "deleting an assistant. Some of its memory notes may be unreadable to this build (written by a newer build). MC-350 says unreadable data is kept; the assistant-delete contract (MC-12555) removes everything of that assistant. What should delete do with them?" Options: "Remove them too (Recommended)": the notes belong to an assistant that no longer exists; the delete confirmation says 'its memory notes' (no exact count when some are unreadable); nothing orphaned. "Keep them". **Answer: Remove them too.**
+
+### MC-13268 — A memory recall failure sends the Hybrid message without memory, 2026-12-18
+
+- Tag: **maintainer ruling** (recommended option). Related: MC-13265, #2257.
+
+**Asked.** "if memory recall itself fails (an unexpected error while building the memory block), what happens to the user's Hybrid message?" Options: "Send without memory (Recommended)": the message goes out as if memory were off; the failure is logged, no user-facing error. "Fail the send". **Answer: Send without memory.**
+
+### MC-13269 — .bin export drops memory suppressions without naming them, 2026-12-18
+
+- Tag: **maintainer ruling** (recommended option). Extends MC-13263. Related: MC-774, #2257.
+
+**Asked.** "besides notes, the memory container holds 'suppressions' (sources the user told memory to forget, e.g. after Continue). .bin drops them. Should the pre-export warning name them?" Options: "Drop silently (Recommended)": like the legacy choice and recall count (MC-13263); notes themselves are named. "Name them". **Answer: Drop silently.**
+### MC-13300 — Desktop tray icon exists only while close-to-tray is on (one setting), 2026-12-18
+
+- Tag: **maintainer ruling**. Related: MC-13205, #2259.
+
+**Question.** Should the tray icon be tied to the close setting? **Chosen option.** "One setting": the icon appears only while "closing keeps the app in the tray" is on. A separate "show tray icon" toggle and an always-shown icon were declined.
+
+### MC-13301 — The desktop close/tray preference is a Rust-owned device-local file, 2026-12-18
+
+- Tag: **maintainer ruling (persisted-format choice)**. Related: MC-350, MC-175, MC-13205, #2259.
+
+**Chosen option.** "Device-local file": a small JSON file in the app's local data folder, owned by the Rust shell, read before the page boots. It is not in the database, `.bin` or `.rtb`; it is per machine; an unreadable file reads as defaults and is never rewritten on read. localStorage (pushed to Rust after boot) was declined.
+
+### MC-13302 — Closing in exit mode becomes hide, finish saving, then exit (bounded), 2026-12-18
+
+- Tag: **maintainer ruling (behaviour change for every desktop user)**. Related: MC-13205, #2259.
+
+**Chosen option.** "Flush then exit": with close-to-tray off (the default), closing hides the window at once, waits for the save to commit (bounded, proposed 10 s), then exits. The prompt stated the cost: the process lingers until the commit, and a relaunch during that window is ignored. Keeping today's immediate best-effort exit was declined.
+
+### MC-13303 — No confirm when a reply is streaming at close or Quit, 2026-12-18
+
+- Tag: **maintainer ruling**. Related: MC-12894, #2259.
+
+**Chosen option.** "No confirm": save what has streamed so far and exit, as hiding does today; the unfinished reply stops. A "reply is still being written" confirm dialog was declined.
+
+### MC-13304 — Launch at login uses tauri-plugin-autostart, 2026-12-18
+
+- Tag: **maintainer ruling (dependency approval)**. Related: #2259 stage S3.
+
+**Chosen option.** tauri-plugin-autostart (~2.7.0, Tauri org, MIT/Apache-2.0), with the transitive additions named in the prompt: auto-launch 0.6.1 (MIT, single maintainer), dirs 6.x, smappservice-rs 0.1.3 on macOS; no npm package and no capability change (Rust-side only). Own OS entries and deferring launch at login were declined. Records reading: the approval covers the reviewed set; S3 still verifies the exact Cargo.lock additions and reports any difference before merging.
+
+### MC-13305 — Launch at login with close-to-tray off starts with the window shown, 2026-12-18
+
+- Tag: **maintainer ruling**. Related: MC-13300, MC-13304, #2259.
+
+**Chosen option.** "Window shown": a login start is a normal launch unless the tray is on; hidden start applies only with the tray on. Requiring tray residency for launch at login was declined.
+
+### MC-13306 — Tray: left click opens; context menu has Quit and shortcuts to Settings and each home, 2026-12-18
+
+- Tag: **maintainer ruling**. Related: MC-13205, #2239 (C2), #2194 (N4), #2259.
+
+**Answer, verbatim (typed, not a listed option).** "open on left click, quit and shotcut to settings/each home on context menu if possible."
+
+**Decided.** Left click on the tray icon opens the main window. The context menu holds Quit and shortcuts to Settings and to each home screen, where possible. **Records reading:** "each home" means the app's existing top-level home destinations; the design enumerates them from source and drops any it cannot reach safely ("if possible"). On Linux, where tray clicks raise no events, the menu also carries an Open item. The options offered (Open and Quit only; Quick Chat now) were not chosen as worded.
+
+### MC-13307 — Tray unavailable: inline note in the settings section, 2026-12-18
+
+- Tag: **maintainer ruling**. Related: MC-12854 (inline failure precedent), MC-13300, #2259.
+
+**Chosen option.** "Inline note in settings": when the tray setting is on but no tray can be created on this system (for example a Linux desktop without tray support), the settings section says the tray is unavailable and closing will exit. A silent fallback was declined.
+
+### MC-13308 — A hidden login start with an update pending waits for the first reveal (accept), 2026-12-18
+
+- Tag: **maintainer ruling**. Related: MC-13304, MC-13305, #2259 stage S3 (Gate 1 round 2 N3).
+
+**Question.** After a hidden start at login with an app update pending, the update offer is an in-page alert nobody sees, so boot completes only when the window is opened (the tray menu shows just Quit and Open until then; nothing is lost). **Chosen option.** "Accept": no new code; the update offer appears the first time the window is opened, and boot completes then. Skipping the update check on a hidden start until the first reveal was declined.
+### MC-13290 — Reminder notifications have their own switch, separate from reply notices; notification permission asked at first reminder creation, 2026-12-18
+
+- Tag: **maintainer ruling**. Related: #2192, #2040 (reply notifications), MC-13201.
+
+**Answer.** "Own switch (Recommended)". Option text: reminders have their own on/off, separate from reply notices; the Android notification permission is asked the first time a reminder is created; if declined, the in-app list still holds the reminder.
+
+**Effect.** Reminder posts do not depend on the reply-notification opt-in. A declined or revoked notification permission never loses a reminder: the in-app list stays the correct fallback (MC-13201).
+
+### MC-13291 — Restore or import disarms reminders until the user confirms, 2026-12-18
+
+- Tag: **maintainer ruling**. Related: #2192, MC-13147 (same rule for #2194 schedules), MC-13145 (one shared list).
+
+**Answer.** "Disarmed until confirmed (Recommended)". Option text: reminders stay in the list but do not notify until the user confirms re-arming them (same rule as MC-13147 for #2194 schedules); needs a this-device arm record.
+
+**Effect.** A profile-replacing restore or import keeps reminder entries but never arms native or in-page firing for them until the user confirms on this device. The arm state is device-local; records reading: being device-local, it is not part of `.rtb` or `.bin`.
+
+### MC-13292 — RECEIVE_BOOT_COMPLETED approved for reminder re-arm after reboot, 2026-12-18
+
+- Tag: **maintainer ruling** (permission approval under MC-13200 / MC-13201). Related: #2192, MC-13146(3).
+
+**Answer.** "Approve boot receiver (Recommended)". Option text: add RECEIVE_BOOT_COMPLETED and a receiver that only re-arms saved reminders; ships as its own stage after the alarm stage.
+
+**Effect.** The Android manifest may gain `RECEIVE_BOOT_COMPLETED` and one boot receiver whose only job is re-arming armed, future reminders from the native copy. It runs no model and creates nothing. No other permission (exact alarm included, see N2) is approved by this entry.
+
+### MC-13293 — Reminders v1 are one-shot; missed reminders stay in the list marked missed until dismissed; repeat is a follow-up, 2026-12-18
+
+- Tag: **maintainer ruling** (scope). Related: #2192, MC-13201, MC-13204.
+
+**Answer.** "One-shot, keep missed (Recommended)". Option text: v1 supports one-time reminders only; a reminder whose time passed without a notification stays in the list marked missed until dismissed; daily/weekly repeat becomes a follow-up item.
+
+**Effect.** The first version stores and fires one-time reminders. A reminder that was not delivered at its time (examples: phone off, force-stopped app, permission off, disarmed) shows as missed in the in-app list until the user dismisses it. Daily and weekly repeat is recorded as work with no ticket until filed.
+
+### MC-13294 — Reminder targets are Hybrid/Utility conversations only; on the Node-hosted page the assistant tool is hidden, 2026-12-18
+
+- Tag: **maintainer ruling** (scope). Related: #2192, MC-12891, MC-13206.
+
+**Answers.** "Hybrid/Utility only (Recommended)". Option text: the reminder tool exists only in Hybrid/Utility turns, so v1 reminders point to those conversations; character-chat targets become a follow-up item. And "Hide tool, note (Recommended)". Option text: the assistant does not offer reminders on Node; Settings > Reminders shows the list with a note that this host can't notify; manual creation still possible.
+
+**Effect.** v1 reminders target Hybrid/Utility conversations only; character-chat targets are work with no ticket. On the Node-hosted page the reminder tool is not advertised; the list, manual creation and a "this host can't notify" note remain.
+
+**Amendment, same day (Node part replaced).** The maintainer then asked whether the Node-hosted page could use browser notifications, and answered a follow-up question with "Browser notify when able (Recommended)". Option text: the Node page fires a browser notification while the tab is open and the page is secure; the assistant tool is offered only then; otherwise list-only with the "this host can't notify" note and the tool hidden; reminders missed while closed show as missed. Question context as shown: browser notifications work only while the tab is open and only over HTTPS or localhost (a plain http LAN-IP page cannot notify). This replaces the Node half of the Effect above; the target half stands.
+
+### MC-13295 — A reminder keeps its wall time when the time zone changes, 2026-12-18
+
+- Tag: **maintainer ruling**. Related: #2192.
+
+**Answer.** "Follows the zone (Recommended)". Option text: wall time: still fires at 09:00 local in the new zone; the card and list show the time and zone it was made for; the Android alarm is corrected when the app next opens (named limitation).
+
+**Effect.** Reminders store wall time; a zone change moves the instant. Until the page resyncs, the native alarm may fire at the old instant; this is an accepted, named limitation.
+
+### MC-13296 — Editing a disarmed reminder does not re-arm it; only "Turn on again" does, 2026-12-18
+
+- Tag: **maintainer ruling**. Related: #2192, MC-13291.
+
+**Answer.** "No, only Turn on (Recommended)". Option text: editing a disarmed reminder keeps it off; only an explicit "Turn on again" re-arms it; editing an armed reminder keeps it armed.
+
+### MC-13297 — At most 50 upcoming reminders; "Dismiss all" for missed; delivered reminders removed after 30 days, 2026-12-18
+
+- Tag: **maintainer ruling** (scope). Related: #2192, MC-13293.
+
+**Answer.** "Cap 50, cleanup (Recommended)". Option text: at most 50 upcoming reminders (plain refusal message past that); "Dismiss all" for missed ones; delivered reminders auto-removed after 30 days.
+
+**Effect.** Missed reminders still stay until dismissed (MC-13293); only delivered ones expire.
+
+### MC-13298 — The confirm card's outcome is saved with the message and reported to the model on the next turn, 2026-12-18
+
+- Tag: **maintainer ruling** (persisted format and model context). Related: #2192, MC-13233. The maintainer chose this over the recommended option ("Not fed back": outcome never reported, unanswered card kept in memory only).
+
+**Answer.** "Outcome saved". Option text: card outcome saved with the message and a short note fed to the next turn (new persisted member and model-context change).
+
+**Effect.** A proposal card and its outcome (pending, confirmed, dismissed) persist with the assistant message, so an unanswered card survives a reload, and the next model turn receives a short note of the outcome. This adds a persisted chat-message member (MC-350 forward compatibility, `.bin` round trip per MC-774/MC-223) and a model-context change; both are critical contracts at Gate 1. A confirm still happens only on the user's tap (MC-13233).
+
+### MC-13299 — Remaining #2192 reminder defaults accepted as a batch, 2026-12-18
+
+- Tag: **maintainer ruling**. Related: #2192, MC-13290, MC-13291, MC-13293.
+
+**Answer.** "Accept all (Recommended)" to a single question listing these defaults, restated from the question text:
+- No created-by provenance stored in v1.
+- Deleting a conversation keeps its reminders, listed as "Conversation deleted".
+- Notification title "Reminder", body cut at 500 characters, lock screen shows "Reminder" only.
+- The reminder switch (MC-13290) is device-local, default on, and kept across restore.
+- Confirm or Save with a past time refuses and asks for a new time; direct creation needs at least 1 minute ahead.
+- A duplicate gets a non-blocking "already have one" note.
+- Switching off only stops posting; future reminders resume when it is turned back on.
+- A late delivery shows the due time.
+- Android always posts, even when the app is open.
+- A missed item whose reason is notifications off links to the system notification settings.
+- Tapping a notification leaves the item's state unchanged.
+
+### MC-13340 — Hybrid questions that wait for the user appear over Home, same as Utility's, 2026-12-18
+
+- Tag: **maintainer product ruling** (AskUserQuestion, recommended option). Extends MC-10639. Related: MC-12894 (needs-you notice, never auto-approve), MC-12834, #2219, #2263, #2150. Source text: `C:\Users\yor42\AppData\Local\Temp\risu-b715\charter\n5-home-rulings.md` item 6.
+
+**Question, verbatim.** "Hybrid runs now show a Home run card (#2261). Should Hybrid questions that wait for you (a token-cap question or a tool approval) also appear over Home, as Utility's token-cap question does under MC-10639?" Selected: "Yes, same as Utility (Recommended)": a waiting Hybrid question appears over Home so a hidden run is not stuck unseen; Stop and answer stay available.
+
+**Effect.** A Hybrid token-cap question and a Hybrid tool approval reach the user while Home is shown. An unanswered prompt never enlarges authority and nothing is auto-approved; the MC-12894 needs-you notice stays.
+
+### MC-13341 — Hybrid and Utility waiting questions name the asking run; Home visibility needed no behaviour change, 2026-12-18
+
+- Tag: **ticket-session implementation decision** under MC-13340 and MC-10639. Related: MC-12894 (never auto-approve, needs-you notice), MC-175, MC-350, #2263.
+
+Utility and Hybrid share one engine, and `HomeShell` holds the Utility questions for its whole life in every Home mode, so a Hybrid token-cap question and a Hybrid tool approval (global alert queue) already reached Home; this PR proves that with compatibility guards (they pass on the base) and fixes the real defect: neither prompt said which run asks, and the approval card showed the raw `internal:workspace` server. A display-only label (conversation title, assistant name, workspace name, `Workspace: (not found)` for a deleted workspace) is built by the engine at ask time and shown above the cap text, above the approval card's server line and on the text-path approval. Names are untrusted text: collapsed to one line, invisible and bidi characters removed, clipped, quotes escaped (`consentLabelText`, `consentLabelLines` in `stdioSpec.ts`). No decision, grant, `offerServer`, audit, signal or auto-approve path changed; a throwing label never changes a decision. Four new keys (`utility.askingRun`, `askingAssistant`, `askingWorkspace`, `askingWorkspaceMissing`) in 8 locales.
+
+**Known limits.** With neither Home nor the Utility screen mounted (a roleplay chat open) the cap question is still answered No and the run stops (MC-10639, unchanged). The untitled fallback reads `Hybrid conversation "Untitled conversation"`. Invisible characters such as U+2061 to U+2064 and U+3164 still pass through the label, as in `quoteForConsent`.
+
+### MC-13360 — B1c memory UI is hosted by the F6 assistant management UI; no interim host, 2026-12-18
+
+- Tag: **maintainer ruling** (not the recommended option). Refines MC-13264. Related: #2268, F6 (assistant management UI, `Agents/stages/2257/PLAN.md` section 9).
+
+**Asked.** "no screen today names, picks, creates or deletes a Hybrid assistant (no F6 assistant management UI, and the Hybrid chat header shows no assistant). Where should the memory switch, legacy-chat question and notes manager live?" Options: "Settings section (Recommended)": a 'Hybrid assistants' section in Settings listing every assistant by name, each with its memory switch and a notes manager; create, rename, delete and default stay in F6. "Panel in the Hybrid chat": for that chat's bound assistant only. "Wait for F6": design B1c now but implement only after F6 (assistant management UI) is filed and built; B1c then adds rows to F6's screen. **Answer: Wait for F6.**
+
+- Note (orchestrator): B1c implementation is blocked on F6 being filed, designed and merged. The B1c design defines host-agnostic components and the slot F6 must provide.
+
+### MC-13361 — B1c adds the recall-count writer and the change-the-legacy-answer writer, 2026-12-18
+
+- Tag: **maintainer ruling** (recommended option). Extends the B1a writer set (`Agents/stages/2257/PLAN.md` section 2 B1a item 2) without changing B1a's approved scope. Related: MC-13260, MC-13263, MC-13265, #2266.
+
+**Asked.** "the follow-up list puts a recall-count control (1-32, default 8) and changing the remembered legacy-chat answer in B1c, but the B1a contract has no writer for either (recallCount is never written; the legacy answer is never overwritten). How should B1c handle them?" Options: "Add writers in B1c (Recommended)": a small B1c stage adds setRecallCount and a change-the-answer writer to memoryStore after B1a merges, with Opus review because it touches a persisted writer; B1a's scope stays as approved. "Defer both". **Answer: Add writers in B1c.**
+
+### MC-13362 — Recall-reason display and "forget this" are deferred to a follow-up after B1b, 2026-12-18
+
+- Tag: **maintainer ruling** (recommended option). Related: MC-13269, #2267.
+
+**Asked.** "showing why a note or older message was recalled, and a 'forget this' action that creates a suppression, both need B1b to report which items it recalled on each send (B1b today keeps that inside one send and stores nothing). What should B1c do?" Options: "Defer to follow-up (Recommended)": B1c lists existing suppressions with an undo action but has no recall-reason display or 'forget this' button; a follow-up ticket after B1b adds both, with its own B1b-side change; B1b scope stays as approved. "Include in B1c". **Answer: Defer to follow-up.**
+
+### MC-13363 — Hybrid memory recall and its UI work wherever Hybrid runs, including Android (QA-6b), 2026-12-18
+
+- Tag: **maintainer ruling** (recommended option). Answers QA-6b (`Agents/stages/hybrid-v2/SPEC-RECONCILIATION.md`). Related: #2268.
+
+**Asked.** "where should Hybrid cross-chat memory recall work?" Options: "Everywhere (Recommended)": wherever Hybrid runs, including Android; the UI is laid out Android-first and Android device rows join the checks. "Desktop only". **Answer: Everywhere.**
+
+### MC-13364 — Memory note deletes confirm; "Delete all" removes readable notes only, 2026-12-18
+
+- Tag: **maintainer ruling** (recommended option). Related: MC-13265, MC-13267, MC-13362, #2268. Raised by the MC-778 grilling step (`Agents/stages/2268/GRILL.md` Q1).
+
+**Asked.** "what should 'Delete all notes' and single-note delete do?" Options: "Confirm both (Recommended)": a confirm for one note and a stronger danger confirm for 'Delete all'; Delete all removes the readable notes only; notes written by a newer build stay (removed only with the assistant, MC-13267), and the 'left out of memory' list stays. "One note at once". "All also clears left-out". **Answer: Confirm both.**
+
+### MC-13365 — The notes manager works fully while an assistant's memory is off, 2026-12-18
+
+- Tag: **maintainer ruling** (recommended option). Applies charter v1.2 section 5 (inspect, correct, forget). Related: #2268 (GRILL Q2).
+
+**Asked.** "while an assistant's memory switch is Off, what can the user do in its notes manager?" Options: "Everything (Recommended)": view, edit, delete, delete all and add notes while Off; the status line says memory is off; forgetting never requires turning recall on. "No adding while off". "Hidden while off". **Answer: Everything.**
+
+### MC-13366 — Back keeps an unsaved memory-note draft until the notes manager closes, 2026-12-18
+
+- Tag: **maintainer ruling** (recommended option). Related: MC-13363, #2268 (GRILL Q3).
+
+**Asked.** "the user is typing a memory note (up to 2,000 characters) and presses Back or Escape. What happens to the draft?" Options: "Keep draft (Recommended)": Back closes the editor but the draft is kept until the notes manager closes; reopening that note (or Add) restores it; no extra dialog. "Discard silently". "Ask to discard". **Answer: Keep draft.**
+
+### MC-13367 — A cap refusal names the limit it hit and says the limit is shared by all assistants, 2026-12-18
+
+- Tag: **maintainer ruling** (recommended option). Refines the MC-13265 refusal surface. Related: #2268 (GRILL Q4).
+
+**Asked.** "a note can't be saved because profile memory is full (design caps: 500 notes or 256 KiB, shared by all assistants). What does the refusal say?" Options: "Name the limit (Recommended)": one message that names the limit it hit (for example 500 notes) and says the limit is shared by all assistants; the number comes from the code, not hard-coded copy; no permanent usage meter. "Generic message". "Usage meter too". **Answer: Name the limit.**
+
+### MC-13368 — The notes manager has text search and an All / Active / Turned off filter; no author filters yet, 2026-12-18
+
+- Tag: **maintainer ruling** (recommended option). Related: MC-13234, #2268 (GRILL Q6).
+
+**Asked.** "how much list filtering? (No current writer creates assistant-written notes, so author filters would be empty on real profiles.)" Options: "Search + 3 filters (Recommended)": text search plus All / Active / Turned off; author filters wait until assistant-written notes exist. "Search only". "Search + 5 filters". **Answer: Search + 3 filters.**
+
+### MC-13369 — Changing the older-chats answer to Include explains first; profile memory settings live once on the F6 list screen, 2026-12-18
+
+- Tag: **maintainer rulings** (two questions, recommended option each). Refines MC-13231, MC-13260, MC-13360, MC-13361. Related: #2268 (GRILL Q7, Q8; PLAN OPQ-1, OPQ-2).
+
+**Asked (1).** "the user earlier answered 'Don't include' for older Hybrid chats (one answer for the whole profile) and now wants to change it to Include. What happens?" Options: "Explain, then include (Recommended)": changing to Include shows the same unmarked-file-text explanation with Cancel (focused first) and 'Include older chats'; changing back to 'Don't include' takes effect at once with no dialog. "Both immediate". "Reuse 3-button dialog". **Answer: Explain, then include.**
+
+**Asked (2).** "where do the profile-wide memory settings (recall count 1-32, default 8; the older-chats answer) live, given they apply to every assistant?" Options: "List + link (Recommended)": one 'Memory for all assistants' section on the F6 assistant list screen; each assistant's memory block shows the current answer and links to that section; no second copy of the controls. "List screen only". "In every assistant". **Answer: List + link.**
+### MC-13280 — Tab S9 probe run for N1 approved, 2026-12-18
+
+- Tag: **maintainer approval (device use, MC-2776)**. Related: #2258, `docs/workflow/live-checks.md` (Tab S9 row), device-guard README (restricted serials, scope files).
+
+**Question (n1feas session, AskUserQuestion).** May the session run probe rows on the Tab S9 Ultra (Android 16): install a throwaway debug app "N1 Probe", arm alarms and workers for a few minutes each, swipe it away or kill it, read only its own log, no reboot, then uninstall it?
+
+**Answer.** "Yes, Tab S9 probe (Recommended)": install the probe on the Tab S9, about 30 to 60 minutes of timed rows, no reboot, uninstall at the end.
+
+**Effect.** One run on serial `R54WA00L3WH` with a guard scope file opening `install` and `am-start` only (`am start -n` of the probe's own components, no extras), adb reverse of own ports, and the probe's own log sent to a PC-side server over that reverse. The probe package is a `dev.risu.*` test package with no access to other apps' data. The guard's restricted mode has no uninstall class, so removal at the end is done by the maintainer by hand (or by a later approved scope). No other Tab S9 use is approved by this entry.
+
+### MC-13281 — E1 is the final Android behavior for tool-free scheduled runs, 2026-12-18
+
+- Tag: **maintainer product decision**. Related: #2258, MC-13202, MC-13207, Agents/stages/2258/FEASIBILITY.md (Q-N1, executor E1).
+
+**Question (n1feas session, AskUserQuestion).** For tool-free scheduled runs on Android, the recommended executor E1 runs the request unattended in a background job, stores the reply on the device and notifies at once; the reply enters the conversation the next time the app opens, and the prompt context is as of the last time the app was open. Final requirement or milestone?
+
+**Answer.** "Final for tool-free (Recommended)".
+
+**Effect.** E1 satisfies MC-13202 for tool-free scheduled runs on Android. A headless page (E2) or a Tauri patch (E3) is considered only if tool runs or FR-3 need them later; neither is required for the tool-free stage.
+
+### MC-13250 — Tool rounds per turn in Utility and Hybrid accept 3 to 250, 2026-12-18
+
+- Tag: **maintainer ruling**. Related: MC-13230, MC-13140 item 4, #2193.
+- Asked: "#2193 tool-rounds setting (MC-13230), bounds: what range should 'tool rounds per turn' in Utility and Hybrid accept? The floor has to be at least 3, because a sub-run needs room for a child round, a wind-down round and the parent's reserved round. Without a ceiling a typo such as 99999 means effectively unlimited tool spend, and only the token budget would stop it." Options: "3 to 100 (Recommended)", "3 to 250", "3 to 1000".
+- **Answer: "3 to 250".** The default stays 25 (MC-13230).
+- Note (orchestrator): a saved value outside 3..250 (a hand-edited or later-build value) is read clamped for execution and kept as stored, so data a build cannot use is not overwritten (MC-350).
+
+- **Amended by MC-13253:** the floor is 4, not 3; the range is 4 to 250.
+
+### MC-13251 — A fork-to-upstream .bin export names the tool-rounds setting among the data it leaves out, 2026-12-18
+
+- Tag: **maintainer ruling**. Related: MC-13230, MC-774, MC-223, #2193.
+- Asked: "#2193 tool-rounds setting: upstream has no equivalent field, so per MC-774 a fork-to-upstream .bin export leaves it out (the field stays in store2 and full .rtb, and a .bin import keeps this device's value). Should the export warning name it?" Options: "Name it in the warning (Recommended)", "Leave out silently".
+- **Answer: "Name it in the warning (Recommended)"**: listed in the existing left-out sheet, like the Utility history limits.
+
+### MC-13252 — A settings-only .rtb carries the tool-rounds setting, 2026-12-18
+
+- Tag: **maintainer ruling**. Related: MC-13230, #2193.
+- Asked: "#2193 tool-rounds setting: should a settings-only .rtb backup carry it? New database fields are excluded from settings-only .rtb until they are added to the SETTINGS_FIELDS allow-list. Full .rtb carries it either way." Options: "Include it (Recommended)", "Exclude it".
+- **Answer: "Include it (Recommended)"**: added to `SETTINGS_FIELDS`.
+
+### MC-13253 — The tool-rounds floor is 4, so a sub-task started in the parent's first round gets a tool round; amends MC-13250, 2026-12-18
+
+- Tag: **maintainer ruling**. Amends MC-13250 (floor only; the ceiling 250 and default 25 stand). Related: MC-13230, MC-13140 item 4, #2193.
+- Why asked again: the MC-13250 question stated that a floor of 3 leaves room for a child round. The designer found that the parent's own `delegate_task` call also uses a round, so at 3 a child gets only the wind-down round.
+- Asked: "#2193 correction to my earlier range question (MC-13250, 3 to 250). I said a floor of 3 leaves room for a child round. It doesn't: the parent's own delegate_task call also uses a round, so at a limit of 3 a sub-task gets no tool round. It goes straight to the wind-down and answers without tools, which is the same thing that already happens when a parent delegates late in a long turn. A limit of 4 is the smallest that gives a child one tool round. Which floor?" Options: "Keep 3 (Recommended)", "Raise floor to 4".
+- **Answer: "Raise floor to 4".** The range is 4 to 250.
+
+### MC-13320 — The cleared-stores notice shows on every refusal after the .bin import clears, 2026-12-18
+
+Question: D-26 rules on the incomplete-items question declined after the `.bin` import consent clears. Other refusals after the clears (page commit refused, boot import cancelled) also leave the stores cleared. Does the notice listing the cleared stores show there too?
+Answer (maintainer): **every refusal** (recommended). The notice shows on any page `refused` and boot `cancelled` end where at least one store was cleared; boot `reclassify`, `blocked` and `exit` get no new notice. Alternative offered: only on the incomplete-items decline.
+
+### MC-13321 — A boot .bin import that throws after the clears shows the off-until-restart notice, 2026-12-18
+
+Question: D1-DESIGN section 9 names the seals-kept notice for a throw on the page path only. Does a throw on the boot path show it too?
+Answer (maintainer): **show it** (recommended), the same notice as the page path. Alternative offered: no notice beyond the existing import-failure message.
+
+### MC-13322 — A landed .bin import reuses the stdio-approvals-not-cleared alert, 2026-12-18
+
+Question: an unreadable server-program approvals file is kept, not cleared (`ok:true` with `kept`). The `.rtb` restore tells the person with `alerts.mcpStdioApprovalsNotCleared`. Does a `.bin` import do the same?
+Answer (maintainer): **reuse the alert** (recommended) after a page import lands and after a boot install. Alternative offered: no notice.
+
+### MC-13323 — Notice texts for the .bin import consent clears, 2026-12-18
+
+Question: the English texts for the four store names, the not-cleared notices (page and boot wording), the D-26 cleared-stores notice and the off-until-restart notice.
+Answer (maintainer): **use the drafts**, refined by the ui-copy pass without a change of meaning. Store names "Workspace tool approvals", "Workspace server program approvals", "Workspace folder links", "Script approvals". Page: "These saved approvals couldn't be removed before the import: {items} They're off until the app restarts, which it does now. After that, they apply again." Boot ends "They're off until you restart the app. After that, they apply again." D-26: "The backup wasn't imported, and your data wasn't replaced. These were already removed and stay removed: {items}". Off until restart: "Saved approvals and folder links are off until you restart the app. Any that were already removed stay removed." Alternative offered: maintainer rewording.
+
+### MC-13390 — P0 pre-fix WM_CLOSE diagnostic is skipped for S1, 2026-12-18
+
+- Tag: **maintainer ruling**. Related: #2279, #2259 design (P0).
+
+**Question.** The design's pre-fix diagnostic P0 sends WM_CLOSE to the desktop build's own main window within 200 ms of an edit (10 reps) and needs the maintainer's OK for that window message. **Chosen option.** "Skip P0 (Recommended)": P0 is recorded as NOT RUN; the post-fix PC rows still run through the measure-build hook. Running P0 was declined.
+
+### MC-13392 — P0 runs after all (supersedes MC-13390), 2026-12-18
+
+- Tag: **maintainer ruling**. Related: MC-13390, #2279.
+
+**Context.** After MC-13390 the maintainer typed "GO AHEAD with the P0 diagnostic" to lane A, which relayed it. Asked directly which ruling stands, the maintainer chose "Run P0": build the pre-fix base for the synthetic sandbox profile and send WM_CLOSE only to the app's own main window within 200 ms of a synthetic edit, 10 reps. MC-13390 is superseded.
+
+### MC-13391 — The page's core tray commands stay granted (known limitation), 2026-12-18
+
+- Tag: **maintainer ruling (security choice)**. Related: #2279, Gate 2 round 1 F2.
+
+**Question.** The `tray-icon` feature makes Tauri's built-in `core:tray` commands reachable from page JavaScript through the existing `core:default` grant; the worst case is page code removing the shell's tray icon, after which close hides the window with no icon until a second launch or the chord. **Chosen option.** "Record as limitation (Recommended)": no capability change; the PR body names it as a known limitation. Explicit `core:tray` deny entries were declined.
+
+### MC-13370 — Presets and assistants get a standalone manager, separate from starting a chat, 2026-12-18
+
+- Tag: **maintainer direction**. Related: #2274, MC-12820, MC-13360.
+
+Today the preset editor (TaskPresetEditor) is a panel inside the chat screen reached from New Chat and Home entries, and assistants (the A1/A2 records) have no management UI. Each preset and each assistant, and its initial chat, gets its own editor window that is not tied to starting a chat, the way RP character management is separate from chats.
+
+### MC-13371 — A preset is the base unit: a saved full setup, character-like, 2026-12-18
+
+- Tag: **maintainer direction**. Related: MC-13370.
+
+A preset is a saved full setup: model, backend, prompt and tuned parameters. Utility mode ends up as a frontend where the user keeps a list of presets and switches between them per task.
+
+### MC-13372 — An assistant is preset plus memory plus folder grants, one record for Utility and Hybrid, 2026-12-18
+
+- Tag: **maintainer direction**. Related: MC-13371, MC-3370, MC-13234, #2266, #2267, #2248.
+
+One assistant record serves both Utility and Hybrid: the same stored format, the A1/A2 records reused, only the mode gate changes. Utility is closer to a coding harness (no persona, no social layer). Hybrid adds persona fields and, later, the social layer (the D5 Shared Board, MC-13234). This overturns the Hybrid-only assumptions for assistant records, B1 memory (B1a #2266, B1b #2267) and D1 folder grants (D1-2b #2248, D1-3); the #2274 plan reconciles each explicitly. MC-3370 (Utility and Hybrid hidden on Node pages) still stands.
+
+### MC-13373 — New Chat only picks a preset or assistant; all editing lives in the manager, 2026-12-18
+
+- Tag: **maintainer direction**. Related: MC-13370.
+
+### MC-13374 — B1c UI and the A3 default-assistant switch land in the manager, 2026-12-18
+
+- Tag: **maintainer direction**. Related: #2268, MC-12820, MC-13360.
+
+The B1c UI (#2268; `Agents/stages/2268/PLAN.md` section 1 gives the minimum shape of F6) and the A3 default-assistant switch (MC-12820, hidden until a default-assistant UI exists) land in this manager. MC-13360 stands: B1c implementation waits for the manager, with no interim host.
+
+**Source for MC-13375 to MC-13379.** The maintainer's answers to the #2274 session's AskUserQuestion prompts on 2026-12-18, asked after sizing (MC-778 step settles decision-critical behaviour before the plan). Each is tagged **maintainer ruling**. Option labels are the session's wording that the maintainer chose; the maintainer's own typed words are quoted verbatim and marked as such.
+
+### MC-13375 — A preset stores a connection reference and its own sampler values, 2026-12-18
+
+- Tag: **maintainer ruling (persisted-format choice)**. Related: MC-13371, MC-350, #2274.
+
+**Question.** Today a preset stores model, instructions, temperature, max tokens and persona; the connection and every other sampler value come from global settings. **Chosen option.** "Connection + full samplers": the preset gains a reference to a saved connection (keys stay in Connections) and its own sampler and thinking values; any value left unset falls back to global settings. New optional fields only, no migration; old presets behave as today. Declined: pointing at an RP chat preset; keeping today's fields.
+
+### MC-13376 — The assistant's own persona overrides its preset's persona, 2026-12-18
+
+- Tag: **maintainer ruling (persisted-format choice)**. Related: MC-13372, #2274.
+
+**Chosen option.** "Assistant persona overrides": the assistant gets its own persona fields; when they are empty the preset's persona is used. No data is rewritten; existing presets and unbound Hybrid chats keep working. Declined: persona only on the preset; moving persona to the assistant with a migration.
+
+### MC-13377 — "Initial chat" means an empty chat screen with the composer, not a first-message field, 2026-12-18
+
+- Tag: **maintainer ruling**. Related: MC-13370, MC-13373, #2274.
+
+**Question.** What "its initial chat" in MC-13370 meant; the options offered were an optional first message, the setup the chat starts from, or a first message plus starter prompts. **Answer (maintainer's own words, verbatim):** "I meant getting empty chat screen with composer. similar to how RP mode without first message looks." Reading: no first-message field is added; picking a preset or assistant in New Chat opens an empty chat with the composer, as an RP chat with no first message looks.
+
+### MC-13378 — Workspaces coexist with assistant folder grants and stay a per-chat pick, 2026-12-18
+
+- Tag: **maintainer ruling**. Related: MC-13372, #2248, #2274.
+
+**Chosen option.** "Coexist, workspace per chat": the assistant carries its folder grants; a workspace stays a separate pick per chat in New Chat, as today. No workspace data changes; the D1 chain proceeds as designed. Declined: an assistant remembering a default workspace; folding workspaces into assistants.
+
+### MC-13379 — The manager is its own full-screen surface; deleting an in-use preset warns with names, 2026-12-18
+
+- Tag: **maintainer ruling** (two answers; the block has one slot left). Related: MC-13370, MC-8040, #2274.
+
+**Location. Chosen option.** "Own full-screen surface": like character management, a list and an editor, one pane at a time on phone, opened from Home Utility/Hybrid, the drawer and a "Manage" link in New Chat; it needs a new theme area for packs. Declined: a Settings page.
+
+**Preset delete. Chosen option.** "Warn with names, then delete": the confirm names the assistants that use the preset; after the delete they show "choose a preset" in the manager and refuse to send until re-pointed. Same data behaviour as today, made visible. Declined: refusing the delete while the preset is in use.
+
+## Rulings past the block (IDs to be assigned by lane A at fold)
+
+The block MC-13370..13379 is used up. These maintainer rulings from the #2274 grilling step (MC-778) on 2026-12-18 are recorded here as MGR-R1 to MGR-R12 (MGR-R12 at the three-reject escalation; MGR-R10 and MGR-R11 after Gate 1 round 2; MGR-R6 asked after the designer's revision 1; MGR-R7 and MGR-R8 after Gate 1 round 1; MGR-R9 after revision 2); lane A gives them MC IDs when it folds this file. Source: the maintainer's answers to the session's AskUserQuestion prompts after the independent grilling report. Each is tagged **maintainer ruling**; option labels are the session's wording.
+
+### MC-13690 — An unresolved preset connection pin refuses the send, with a one-tap fix, 2026-12-18
+Also cited as MGR-R1 (id assigned by the records session from the reserved block MC-13690..MC-13699).
+
+- Tag: **maintainer ruling (security/privacy choice)**. Related: MC-13375, MC-8040.
+
+**Chosen option.** "Refuse, one-tap fix": when a preset's pinned connection no longer exists (deleted, or the pin dropped on a `.bin` import), the send is refused before any request, naming the preset and the missing connection, with a button to the manager. Declined: falling back to the global connection with a notice (the prompt could go to an account the user did not pick, and a notice cannot unsend it).
+
+### MC-13691 — Vertex presets use the global Vertex connection for now, 2026-12-18
+Also cited as MGR-R2 (id assigned by the records session from the reserved block MC-13690..MC-13699).
+
+- Tag: **maintainer ruling (narrows MC-13375 for Vertex)**. Related: MC-13375.
+
+**Chosen option.** "Global only for now": a Vertex model in a preset always uses the global Vertex connection, and the editor says "Global setting only". Declined for this stage: a per-connection Vertex token cache so Vertex presets can pin.
+
+### MC-13692 — Duplicating an assistant copies its setup only, and says so, 2026-12-18
+Also cited as MGR-R3 (id assigned by the records session from the reserved block MC-13690..MC-13699).
+
+- Tag: **maintainer ruling (security choice)**. Related: MC-13372, #2266.
+
+**Chosen option.** "Setup only, say so": Duplicate copies configuration (name as a copy, preset, persona, the memory switch); memory notes and folder access are never copied, and the duplicate dialog says so. Declined: also copying memory notes.
+
+### MC-13693 — A Hybrid start without a persona shows a disabled button with a reason, 2026-12-18
+Also cited as MGR-R4 (id assigned by the records session from the reserved block MC-13690..MC-13699).
+
+- Tag: **maintainer ruling**. Related: MC-13376, MC-13377.
+
+**Chosen option.** "Disabled with a reason": the manager's Hybrid "Start chat" button stays visible but disabled when neither the assistant nor its preset has a persona, with a reason to add one. Declined: hiding it.
+
+### MC-13694 — The startup-resume switch appears in the manager and stays in Settings, 2026-12-18
+Also cited as MGR-R5 (id assigned by the records session from the reserved block MC-13690..MC-13699).
+
+- Tag: **maintainer ruling**. Related: MC-13374, MC-12820.
+
+**Chosen option.** "Both places": the manager shows the A3 switch beside "Default assistant", and Settings keeps its copy; both read the same device preference. Declined: moving it to the manager only.
+
+### MC-13695 — One persona rule for every Hybrid start from an assistant, 2026-12-18
+Also cited as MGR-R6 (id assigned by the records session from the reserved block MC-13690..MC-13699).
+
+- Tag: **maintainer ruling**. Related: MGR-R4, MC-13376.
+
+**Question.** Today Home's Hybrid start accepts an assistant without a persona check (only presets need one). **Chosen option.** "One rule everywhere": Home's Hybrid start from an assistant also requires a persona on the assistant or its preset; a persona-less assistant shows disabled with the same reason as in the manager. Declined: the persona rule in the manager only.
+
+### MC-13696 — A preset's connection pin covers reverse-proxy and custom-endpoint connections only, 2026-12-18
+Also cited as MGR-R7 (id assigned by the records session from the reserved block MC-13690..MC-13699).
+
+- Tag: **maintainer ruling (narrows MC-13375)**. Related: MC-13375, MGR-R1, MGR-R2.
+
+**Question.** Gate 1 round 1 found that the Connections page allows one connection per provider; only reverse-proxy and custom-endpoint connections can exist several times (`providerCatalog.ts`, `allowsSeveral`). **Chosen option.** "Proxy/custom only": a preset picks among the user's reverse-proxy and custom-endpoint connections; other providers use their single connection, chosen by the model. No Connections-page change. Declined: lifting the one-per-provider rule so several accounts per provider can be saved and pinned.
+
+### MC-13697 — A pinned preset counts tokens with a local estimate, 2026-12-18
+Also cited as MGR-R8 (id assigned by the records session from the reserved block MC-13690..MC-13699).
+
+- Tag: **maintainer ruling (privacy choice)**. Related: MGR-R1, MGR-R7.
+
+**Question.** Utility's token counter uses the global RP model's tokenizer, which for Google models posts the prompt to the global Google account. **Chosen option.** "Local estimate": when the preset pins a connection, count with a local tokenizer (no network); the count may be slightly off for Google models, and the prompt only goes to the pinned account. Declined: keeping today's counter as a documented limitation.
+
+### MC-13698 — Quick Chat opens unbound when the default assistant has no persona, 2026-12-18
+Also cited as MGR-R9 (id assigned by the records session from the reserved block MC-13690..MC-13699).
+
+- Tag: **maintainer ruling**. Related: MGR-R6, MC-12820.
+
+**Question.** Quick Chat binds the default assistant to a new empty Hybrid chat with no persona check and no button to disable. **Chosen option.** "Open unbound": when neither the default assistant nor its preset has a persona, Quick Chat skips the binding and opens unbound with the user's preset choice; that chat does not reach the default's memory or folder access. Declined: binding anyway as an exception to MGR-R6.
+
+### MC-13699 — After two Gate 1 rejects, the pin keeps its scope but resolves once at request entry, 2026-12-18
+Also cited as MGR-R10 (id assigned by the records session from the reserved block MC-13690..MC-13699).
+
+- Tag: **maintainer ruling (mechanism simplification offered at the second reject, gates.md)**. Related: MGR-R1, MGR-R2, MGR-R7.
+
+**Question.** Gate 1 rejected the preset connection pin twice because the request code reads keys in many format-specific places. **Chosen option.** "Smaller mechanism, keep pin": keep MGR-R7's proxy/custom pin, resolve it once at request entry and treat its key as final; allow pins only for OpenAI-compatible, Anthropic and Google formats; Vertex-format custom models are refused (the session reads MGR-R2 as covering them). Declined: splitting the pin into a later ticket.
+
+### MC-13740 — Startup resume with a persona-less default behaves as if the switch were off, 2026-12-18
+Also cited as MGR-R11 (id granted by lane A from the block MC-13740..MC-13749).
+
+- Tag: **maintainer ruling**. Related: MGR-R6, MC-12820.
+
+**Chosen option.** "Act as if the switch is off": when the default assistant and its preset have no persona, there is no resume; the app boots normally and the usual last-character restore runs. Declined: claiming the launch and staying on Home.
+
+### MC-13741 — A preset pinned to a reverse proxy carries its own request model and format, 2026-12-18
+Also cited as MGR-R12 (id granted by lane A from the block MC-13740..MC-13749).
+
+- Tag: **maintainer ruling (persisted-format choice)**. Related: MC-13371, MC-13375, MGR-R7, MGR-R10.
+
+**Question.** Raised by the senior-advisor at the three-reject escalation: every proxy request uses the global proxy request-model name and API format, so a preset pinned to a second proxy would send the first proxy's model name in the first proxy's format; RP presets already carry both per preset. **Chosen option.** "Per-preset proxy model + format": the preset gains optional proxy request-model and format fields, used with its proxy pin; empty means global, as with the other fields. Declined: keeping both global as a documented limitation.
+
+### MC-13430 — M1 Gate 1 is the merged #2274 plan, 2026-12-18
+
+- Tag: **session decision (gate disposition)**. Related: #2286, MC-2746.
+
+The plan went through four Gate 1 rounds in #2274. Against the M1 base 3628f88cf the files the M1 section names are unchanged since the plan's base b832fc921 except `UtilityScreen.svelte` (2 lines, tool-rounds work) and the locale files, so no separate Gate 1 was run.
+
+### MC-13431 — The manager has no theme area in M1; it uses existing tokens, 2026-12-18
+
+- Tag: **session decision (scope)**. Related: MC-13379, MT.
+
+Markup uses `data-testid`, no `data-part`, no `declareSurface`; the MT ticket adds the `manager` area. `screenMasked` hides chat and home while the manager is open.
+
+### MC-13432 — Edit entries are removed from New Chat and Home; the old preset-editor landings open the manager, 2026-12-18
+
+- Tag: **session decision implementing MC-13373**. Related: MC-13377.
+
+`openTaskPresetEditor` and `openPersonaPresetEditor` keep their names and call `openManager`; `UtilityScreen` has no editor, no "Edit presets"; `TaskPresetEditor.svelte` and its tests are removed. `utility.editPresets` and `utility.doneEditing` locale keys are left without a call site for lane A or a later ticket to prune.
+
+### MC-13440 — "Each home" in the tray menu is each Home mode, offered as Home offers it, 2026-12-18
+
+- Tag: **records reading** (confirms the reading MC-13306 left open). Related: MC-13306, #2294.
+
+The menu lists Settings, then Home. One offered mode is a single Home item; several are a Home submenu with the mode names (Roleplay, Hybrid, Utility). The offered set is the modes Home shows (`shownModes`) that can run now (`availableHomeModes`); Roleplay stays when nothing else qualifies. The set is pushed again whenever it changes. Quit is last, Open first on Linux only.
+
+### MC-13441 — The Window and tray section sits on the Shortcuts page beside Quick Chat, 7 keys, 2026-12-18
+
+- Tag: **orchestrator delta**. Related: MC-13307, #2294.
+
+Desktop-only section "Window and tray" on the Shortcuts page, mounted under the same `isTauriDesktop` gate as the Quick Chat section (precedent: c1). It holds the close-to-tray checkbox, a "This device only." line, the MC-13307 note (shown only while the choice is on and no tray exists) and a failure line. Seven new keys in eight locales, not eight: the Settings, Home and mode names reuse existing keys.
+
+### MC-13442 — A tray item navigates only when the page can take it, 2026-12-18
+
+- Tag: **orchestrator delta**. Related: MC-13306, #2294.
+
+A click reveals the window first, then navigates. Alerts, Studio, the Custom GUI menu, the Hypa modal, the Quick Chat compact layer and an unfinished first setup only reveal; navigation never dismisses them. Navigation items exist only for a document that reported ready and supplied the menu; a page load removes them (Quit stays localized). Home also closes Settings, the Utility screen and the character grid and leaves the open character, through the same writes as the sidebar's Home button.
+
+### MC-13420 — A .bin import clears persisted undo and audit entries that name grant handles, 2026-12-18
+
+Question: D1-3 adds undo journal entries and audit records for writes through assistant folder grants. A `.bin` import clears the grants (D1-2b, `clearDeviceConsentForImport`). Do persisted undo and audit entries that name grant handles survive that import?
+Answer (maintainer): **cleared by the import**, in the same ordered step as the device consent clear. Recorded from the ticket brief dated 2026-12-18.
+
+### MC-13421 — Assistant folder grants stay mode-neutral, 2026-12-18
+
+Direction (maintainer, 2026-12-18; manager design MC-13372): one assistant record will later serve both Utility and Hybrid, so assistant folder grants do too. D1-3 takes the bound subject from the binding, keeps names, comments and tests mode-neutral ("assistant folder grants") and adds no Hybrid-only assumption beyond D1-DESIGN.
+
+### MC-13422 — D1-3 ships in three stages, 2026-12-18
+
+Question: D1-3 (#2284) sized at about 750 to 1200 source and 900 to 1500 test lines over 16 to 20 files, including a persisted undo-journal format change. One PR or staged PRs?
+Answer (maintainer): **three stages** (recommended). D1-3a: backend handle addressing, the TS grant wrappers (pick, create, narrow, revoke, run close, `openUndoRun`), the `ToolLoopGrants` type, the grant code mapping and the audit fields. D1-3b: gate and tools (alias and handle, binding gains alias and handle, TS right check first). D1-3c: undo (journal format) and the import and restore clears of grant history. Each stage has its own issue, PR, Gate 1 and Gate 2. Alternatives offered: two stages, one PR.
+
+### MC-13423 — The undo journal index moves to v2 for grant-owned entries, 2026-12-18
+
+Question: the undo journal index (`consent/folder-undo/index.json`) has a strict v1 decoder and a required workspace id; grant-owned entries need an owner tag and have none. Bump to v2 or add an optional key on v1?
+Answer (maintainer): **bump to v2** (recommended): the owner tag and a nullable workspace id; an older build reads v2 as `newer` and leaves it untouched; v1 is read forward. Alternative offered: additive key on v1 (an older build would read an index holding a grant entry as `unreadable`).
+
+### MC-13424 — The import clear removes only grant entries from the audit log, 2026-12-18
+
+Question: MC-13420 clears persisted undo and audit entries naming grants on a `.bin` import. The audit log also holds workspace and server approval history that restores keep by design. What does the clear remove from the audit log?
+Answer (maintainer): **grant entries only** (recommended): audit entries from grant runs and grant-owned journal entries with their blobs; workspace history stays. Alternative offered: empty the whole audit log.
+
+### MC-13425 — A full .rtb restore also clears grant history and stops on failure, 2026-12-18
+
+Question: MC-13420 names only the `.bin` import. Does a full `.rtb` restore also clear grant-owned undo and audit entries?
+Answer (maintainer): **yes, and a failure stops the restore** (recommended), placed in the `.rtb` clear sequence after the folder clear, like the other four clears. Alternative offered: `.bin` only, leaving entries to age out.
+
+### MC-13410 — Headless-page spike is evidence only; E1 first, 2026-12-18
+
+- Tag: **maintainer ruling** (relayed by lane A; confirmed by this session's prompt answer "E1 first, spike later"). Related: MC-13146 item 1, MC-13281, #2258, #2194.
+- Lane A relayed it as "Spike is evidence only". E1 (the native prepared-request executor plus outbox) stays final for tool-free Android runs (MC-13281). Any E2 headless-page spike comes after E1. It only informs the later decision on tool-bearing and live-context runs, together with the bounded-extraction comparison that is filed after the B-2 design. A spike that boots successfully never commits anyone to building E2.
+- Records reading: MC-13146 item 1 ("spike a headless page first") is satisfied for tool-free runs by E1 and no longer orders the work.
+
+### MC-13411 — Android scheduled runs use the same missed-run grace, 2026-12-18
+
+- Tag: **maintainer ruling**. Related: MC-13144, MC-13146 item 1, MC-13204, MC-13230.
+- Answer: "Same 15-min grace". The adjustable 15-minute grace (MC-13230) also applies on Android. A run that starts later than the grace shows once as missed with Run now (MC-13144). The UI says runs may be late, and history records the actual start time.
+
+### MC-13412 — A run that started within grace delivers its reply, 2026-12-18
+
+- Tag: **maintainer ruling**. Related: MC-13411, MC-13142.
+- Answer: "Merge it". Grace applies only to when a run starts. A run that started in time imports its reply exactly once, even when the reply finishes after the grace has ended.
+
+### MC-13413 — E1 supports key-based providers only, 2026-12-18
+
+- Tag: **maintainer ruling** (security surface). Related: MC-13281, MC-123.
+- Answer: "Key providers only". Unattended native runs support providers whose credential is a Bearer token, a named header or a URL query key. Confirming a schedule refuses the others with a named reason: Bedrock SigV4, Vertex OAuth, `${NAME}` environment references and rotated multi-key fields. No derived credential is ever written to a file.
+
+### MC-13414 — Android: the page runs visible schedules (Option S), 2026-12-18
+
+- Tag: **maintainer ruling**. Related: MC-13142 addendum, MC-13281.
+- Answer: "S: page runs when visible". After E1 ships, a schedule that comes due while the app is visible runs in the page and streams live into the open chat with live context, as stage 1 does. The native job runs it only while the app is hidden. Both take one shared native claim.
+
+### MC-13415 — #2277: both auto-No questions wait, 2026-12-18
+
+- Tag: **maintainer ruling**. Related: MC-13418, MC-10639.
+- Answer: "Both questions wait". In the hidden state, the token-cap question and the delete-oldest question both pause and wait, so nothing is deleted or stopped unasked. The tool-round cap keeps its current behavior: the turn ends with a Continue button. Tool approvals keep their current behavior: they already wait.
+
+### MC-13416 — #2277: a paused run has no timeout, 2026-12-18
+
+- Tag: **maintainer ruling**. Related: MC-12894, MC-13418.
+- Answer: "No timeout". A paused hidden run waits until it is answered, stopped or its process dies. It never continues on its own. If the process dies, the turn ends as interrupted. The wait lives in memory only.
+
+### MC-13417 — #2277: three notification surfaces, 2026-12-18
+
+- Tag: **maintainer ruling**. Related: MC-13418, MC-12894.
+- Answer, multi-select: "Home badge", "Desktop notification" and "Pill in roleplay chat". Every platform gets a badge on Home or its entry point, and the existing Android needs-you notice is kept. Desktop also shows a system notification, which asks for notification permission the first time. The roleplay chat header gets a small non-modal indicator, which is not a popup.
+
+### MC-13418 — #2277: a hidden Hybrid run waits instead of answering No, 2026-12-18
+
+- Tag: **maintainer ruling** (as quoted in issue #2277; it supersedes MC-10639's auto-No default for hidden runs). Related: MC-10639, MC-13340, MC-13341, #2263, PR #2272.
+- Quoted: "when a roleplay chat is open and no Home or Utility screen is mounted, a Hybrid run that reaches a tool-round cap or approval question pauses and waits, and the user is notified (notification or Home badge); no popup over roleplay."
+- Which questions this covers is settled by MC-13415.
+
+### MC-13400 — The `.bin` leave-out warning names the shared list "Reminders and scheduled runs", 2026-12-18
+
+**Maintainer ruling.** Asked what the `.bin` backup warning should call the one shared list that holds both #2192 reminders and #2194 scheduled runs, the maintainer chose "Reminders and scheduled runs (Recommended)": it names both things a user recognizes (for example "3 reminders and scheduled runs"), longer than "Schedules" but nobody has to guess. Applies to the leave-out sheet label, its count line and the export confirm; translations follow MC-058.
+
+### MC-13401 — Loading a local restore point disarms schedules like a backup restore, 2026-12-18
+
+**Maintainer ruling.** Asked whether loading one of the app's own local restore points (`loadStoreRestorePoint`) should disarm every reminder and scheduled run on this device as a backup restore does (MC-13291), the maintainer chose "Yes, disarm too (Recommended)": nothing fires that the person did not confirm again after the load, at the cost of tapping "Turn on again". Without it, an item deleted after the restore point could return still armed and fire unconfirmed. The schedule clear therefore also runs before a restore point replaces the profile, with the same fail-stop rule.
+
+### MC-13402 — Installing a saved version from the recovery screen disarms schedules too, 2026-12-18
+
+**Maintainer ruling.** Asked whether the recovery screen's install of a saved earlier version of this device's data (`installPick`) should disarm reminders and scheduled runs like a restore point (MC-13401), the maintainer chose "Yes, disarm there too (Recommended)": the same rule, done while nothing can be armed yet. If the disarm step fails, the install stops and shows the recovery screen's existing "install failed" notice with its retry.
+
+### MC-13460 — W-1 Gate 1 is the merged PLAN, 2026-12-19
+
+- Tag: **session ruling** (routine gate disposition). The PLAN section 7 serves as W-1's Gate 1: none of the files it names changed in `src` between its base `2dcc6f5a4` and `origin/main` `dd4015bcf` (`git diff --stat` over the named paths was empty).
+
+### MC-13461 — W-1 parks both pre-send questions and the in-run cap, 2026-12-19
+
+- Tag: **records reading** of MC-13415 and MC-13416. With no override and no holder, the token-cap question (pre-send and in-run) and the delete-oldest question wait in a memory-only registry with no timeout. Only a holder dialog's confirm returning true gives Yes; Stop, abort and a dismissed dialog give No. Overrides set through `setUtilityPrompts` keep winning, and a partial override still fills No. The tool-round cap and tool approvals are unchanged.
+
+### MC-13462 — W-1 drain is one loop, 2026-12-19
+
+- Tag: **session ruling** (implementation detail within PLAN 7.2). The drain is one module-level loop that asks the newest holder's dialog for one entry at a time, oldest first. A dialog that is never answered blocks later entries until it is answered or its run is stopped. This matches the app-level alert staying open.
+
+### MC-13490 — The manager theme area is shape and parts only, 2026-12-19
+
+- Tag: **maintainer ruling**. Related: MC-13379, MC-3638, #2287.
+
+**Question.** How far should the new manager theme area go for packs. **Chosen option.** "Shape/parts only": packs style the manager's `manager-*` parts under the same rules as popups, with no colour-role token family, no base stylesheet and no light proof. Declined: "Colour-ready like Home" (a manager token family, base CSS and dark/light base rows). Colour roles can follow as their own ticket.
+
+### MC-13491 — A pack that ships only `manager.css` counts as themeing a screen, 2026-12-19
+
+- Tag: **maintainer ruling**. Related: MC-3123, #2287.
+
+**Question.** Whether a manager-only pack satisfies the "at least one screen sheet" rule. **Chosen option.** "Yes, it counts": the manager is a full screen, so `manager` joins the screen areas like Home; a popups-only pack stays refused. Such a pack is always in shape mode (colours need the chat sheet's default scheme), and the install flow says its colours are held.
+
+### MC-13470 — The merged #2274 plan is M3's Gate 1, 2026-12-19
+
+- Tag: **session ruling (routine)**. Related: MC-13374, MC-13430.
+
+Every file the M3 section names is unchanged on `origin/main` 5b6ca3dbd since the plan's base b832fc921 (`git diff b832fc921 HEAD` over `assistants/`, `workspacePick.ts`, `startupResume.ts`), except `hybridEntry.ts` (M1: `closeManager()` in `openFullChat`, 18 lines, outside the Quick Chat bind M3 changes) and the M1 files M3 extends. The merged plan therefore stands as Gate 1 and no new Gate 1 runs. Gate 2 is an independent `opus-reviewer` for the assistant create, delete and default lifecycle and the startup-resume launch claim.
+
+### MC-13471 — Gate 2 closes with two substantive fixes and two accepted limitations, 2026-12-19
+
+- Tag: **session ruling (routine)**. Related: MC-13470, MGR-R5, MGR-R11.
+
+Round 1 (fresh `opus-reviewer`, named contracts: assistant create, delete and default lifecycle, and the startup-resume launch claim) found the critical contracts intact and rejected on two UI defects: a leftover preset-editor Back handler swallowed a Back press after a switch to the Assistants tab (F1), and the manager's startup-resume switch showed a stale value after Settings changed it over the manager (F2). Both were fixed with tests that fail without the fix; round 2 (fresh `adversarial-reviewer`, delta only) approved. Accepted known limitations: the reason line says "no persona" also when the default's preset is gone or the default is being deleted (the launch behaviour is correct, only the stated cause is wrong; a precise line needs a new key in 8 locales); `deleteFailed` names the raw delete-step key as T3.2 requires; the T3.6 "no grants for the copy" test shows it through a stand-in record because grants live in their own store keyed by the new id. Process note: the coder swapped repository files in place for mutants against `gates.md`; no residue found.
+
+### MC-13472 — The manager's startup-resume switch sits in the default assistant's detail, 2026-12-19
+
+- Tag: **session ruling (routine)**. Related: MGR-R5.
+
+The manager copy of the A3 switch shows in the detail of the assistant that is the default, beside its "Default" control, and reads and writes the same device preference as Settings (`startupResumePref`), re-reading it whenever Settings or Studio closes over the manager. The assistant list does not carry a switch.
+
+### MC-13500 — The grant write card names the folder by its alias in the summary, 2026-12-19
+
+Question: with several assistant folder grants in one run, the write approval card may not show which folder a change targets. How does the card name the granted folder?
+Answer (maintainer): **alias first in the card summary now** (recommended), with no new strings in D1-3b; D2-1, which builds the grant card UI and its locale keys, adds a dedicated line naming the folder by its label. Alternatives offered: a dedicated line now with an `en.ts` key and 7 locales; summary only, with no dedicated line later.
+
+### MC-13501 — The open-runs registry and the delete step's run close go to D2-1, 2026-12-19
+
+Question: the D1-3a handoff left a choice: build the open-runs registry and make assistant deletion close that assistant's open runs in D1-3b, or hand both to D2-1. Nothing opens a run before D2-1; grant authority already ends on delete (native revoke, plus a TS deletion barrier in D1-3b).
+Answer (maintainer): **hand both to D2-1** (recommended). D1-3b adds only the TS deletion barrier. D2-1 carries the acceptance row "deleting an assistant closes every open run of that assistant; a leaked run never survives a page reset". Alternative offered: build the registry and the delete-step close in D1-3b.
+
+### MC-13480 — A pinned request drops every stored `header::` additional-parameter line, 2026-12-19
+
+- Tag: **maintainer ruling (security)**. Related: #2288, MGR-R10, MGR-R12, MC-13375.
+- Asked by the senior-advisor challenge (Q1): global "additional parameters" lines starting with `header::` become request headers, so a token or cookie written for the main proxy would reach a pinned second connection.
+
+Ruling: a pinned request still sends the body lines of the global additional parameters but never their `header::` lines. The same rule applies to a pinned custom model's own parameter lines: their `header::` lines are dropped under a pin, their body lines are kept. No stored header reaches a host other than the one it was written for. No stored format changes. Options declined: send none of the global lines; send all and warn in the editor; keep the model's own header lines.
+
+### MC-13481 — M2 implemented on the Sonnet coder; the controller has no Opus implement route, 2026-12-19
+
+- Tag: **maintainer ruling (routing, this ticket)**. Related: #2288, MC-2748, #387.
+
+The staging brief named an Opus coder for this Tier 2 critical ticket. `workflow-control.mjs` registers the implement route only as `sonnet-coder` on Sonnet, and its hook refused an Opus coder ("Native role/model differs from registered route"). Asked, the maintainer chose the Sonnet coder over pausing for a policy change; Gate 2 stayed an opus-reviewer on both changed contracts. The policy file was not changed.
+
+### MC-13482 — M2 known limitations accepted at Gate 2, 2026-12-19
+
+- Tag: **session decision (gate disposition)**. Related: #2288, MGR-R1, MGR-R12, MC-3638.
+
+Recorded as leftovers, not fixed in this PR: a pinned GoogleCloud connection with an empty URL goes to Google's default host with the pinned key (2274 plan F4, invariant 7); a connection of the other kind refuses with the "removed or replaced" wording (Gate 2 F3); the request-entry safety refusal names no preset and has no button, while the resolver's send refusal does (F4); the new manager components carry no theme `data-part` (F6, needs `MANAGER_PART_NAMES`, `MANAGER_REACH` and their test to move together); a format-only mismatch still reads as the connection not fitting the model (R2-1); no test of the delete-warning composition (R2-2).
+
+### MC-13510 — The undo journal index is written as v2 only when it holds a grant-owned entry, 2026-12-19
+
+**Maintainer ruling.** Asked which version the new build writes (an older build reads v2 as `newer` and turns Undo off for every folder), the maintainer chose "v2 only with grant entries (Recommended)": a journal that holds only workspace entries stays v1, so an older build after a downgrade keeps workspace Undo; the file becomes v2 once an assistant-folder write is journaled. Refines MC-13423.
+
+### MC-13511 — D1-3c ships the grant undo engine and undo-run API, not the UI surfaces, 2026-12-19
+
+**Maintainer ruling.** Asked how far D1-3c goes, the maintainer chose "Engine + undo-run API (Recommended)": the journal, the grant undo engine, `folderUndoRun` opening and closing undo runs through `openUndoRun`, and availability. The step-list and folder-manager Undo for grant writes is wired by D2-1 (or D1-4) when runs become reachable.
+
+### MC-13512 — A grant-owned Undo waits while that assistant has a run in progress, 2026-12-19
+
+**Maintainer ruling.** Asked what blocks a grant-owned Undo (the workspace rule blocks while a reply of that workspace runs), the maintainer chose "Any live run of that assistant (Recommended)": Undo for a subject's folder changes waits while that subject has a run in progress, mirroring the workspace rule.
+
+### MC-13513 — An unreadable or newer journal or audit file stops the grant-history clear, 2026-12-19
+
+**Maintainer ruling.** Asked what happens when the undo journal or the audit file cannot be rewritten (unreadable or from a newer build, MC-350) during the grant-history clear, the maintainer chose "Stop the restore (Recommended)": it counts as a failed clear. A `.rtb` restore stops with nothing replaced and a notice; a `.bin` import lists it under "couldn't be removed".
+
+### MC-13514 — Utility-task grant writes are journaled like assistant grant writes, 2026-12-19
+
+**Maintainer ruling.** Asked whether utility-task subjects (`u:<id>`, page-lived, no delete step) journal their Session and Remember writes, the maintainer chose "Journal; trim/clears remove (Recommended)": the same rule as assistants (MC-13421). Their entries go inert when the grant ends and are removed by the 30-day trim, the caps or the `.bin`/`.rtb` clears; this is a named limitation.
+
+### MC-13515 — The script-clear failure text names the cleared grant history, reworded in D1-3c, 2026-12-19
+
+**Maintainer ruling.** The `.rtb` restore runs the new grant-history clear before the script-approvals clear, so `restoreScriptsClearFailed` no longer lists everything already cleared. The maintainer chose "Reword it in this PR (Recommended)": the English text also names the assistant folders' undo and log history as already cleared, and the translator updates all 7 locales.
+
+### MC-13570 — #2282 Q1: execution boundary direction is B now (incremental seams named after A's ports), no engine extraction now, 2026-12-19
+
+- Tag: **maintainer ruling (direction; evidence input only)**. Related: MC-697, MC-777, MC-13146 item 1 (MC-13410), MC-13281, MC-13414, #2282.
+- Ruling: the input to the later tool/live-context host decision is "B now": do not extract a run-parameterized engine with ports (option A) now. Continue small host-neutral seams, each named and typed after the A port it would become (approve, commit, transport/prepare, lease, notify), starting with an `approve` hook on `ToolLoopState` when the first unattended tool-approval design opens. Re-run the comparison when a flip condition F1 to F4 of REPORT.md section 7 is observed.
+- Evidence it rests on (REPORT.md sections 2 to 7): the tool loop recurses inside the four provider adapters, not in `toolLoop.ts`; E1 never enters the JS engine; the MC-13207 rule is a record-shape rule; an E2 headless WebView has a DOM.
+- Does not change: MC-13281 (E1 final for tool-free Android scheduled runs), MC-13414 (Option S), MC-13410 (E2 spike is evidence only, after E1), MC-13207, #2277 W-1.
+
+### MC-13571 — #2282 Q2: the durable pause (MC-13541) tests M-resume through the existing tool-call marker first; any adapter tool-loop change is decided at that ticket's Gate 1, 2026-12-19
+
+- Tag: **maintainer ruling (design order)**. Related: MC-13541, MC-2341, MC-350, #2282.
+- Ruling: when MC-13541's durable paused state is designed, it first spikes "M-resume": at resume, run the approved pending call, encode it with the existing `<tool_call>` marker and `side.mcp-tool-calls` channel (or a separate record, as the spike decides), and resend the extended transcript through the unchanged adapters. Changing the adapters' tool loop (lifting it out, "A-loop", or per-adapter resume) is not authorized now; it is decided with the maintainer at that ticket's Gate 1 and counted as a roleplay-path and upstream-port-surface cost, because the same loop serves the roleplay main send's MCP tools and is upstream code.
+- The spike's questions are REPORT.md F1 (a) to (d), including a park or resume that spans an `.rtb` restore (which clears and replaces the side store) and the silent drop of a marker whose entry is missing.
+
+### MC-13572 — #2282 Q3: in an unattended or parked run, the stdio spawn and MCP OAuth consent asks park like tool approvals; OAuth code entry stays page-only, 2026-12-19
+
+- Tag: **maintainer ruling (product behavior)**. Related: MC-13541, MC-12894, MC-13207, #2282.
+- Ruling: the stdio spawn consent and the MCP OAuth helper consent reached during an unattended or parked Hybrid run park through the same path as tool approvals: the run parks, sends a needs-you notice and waits for the user (MC-13541 as worded; no auto-approval). The OAuth authorization-code entry needs typed input a notification cannot provide, so it stays page-only: in a page-hosted run it parks with a needs-you notice and is answered in the app; in a host with no page it is refused with a named reason ("signing in needs the app open").
+- Reachability of these asks from a Hybrid run is INFERRED (SIZING.md Part 1 section 6, item 4), to be traced when the design that implements them opens.
+
+### MC-13573 — #2282 process record: Gate 1 took three rounds; no senior-advisor escalation was needed, 2026-12-19
+
+- Tag: **session record**. Related: MC-777, #2282.
+- Rounds 1 and 2 were [REJECT] with narrow factual findings (round 1: an existing tool-call channel omitted, A-loop's roleplay and upstream cost, a Q3 answer that narrowed MC-13541; round 2: the side store is cleared on `.rtb` restore). The orchestrator reconsidered the mechanism at the second rejection (its own judgement in this session, not recorded in a gate record): the recommendation was unchanged by both rounds, so revision continued. Round 3 [APPROVE] with no findings. Records: `Agents/stages/2282/g1-r1.md` to `g1-r3.md`, doc-verifier `dv-r0.md`.
+
+### MC-13520 — B-1a ships the engine only; the scheduled-runs surface moves to B-1b, 2026-12-19
+
+**Maintainer ruling.** Asked whether B-1a ships the user-facing surface that `Agents/stages/2193/DESIGN.md` B9 placed in it (the default-off "Scheduled runs" switch, the caps editor, the set-time confirmation card, the Settings list and locales) or only the engine named by `Agents/stages/2194/PLAN.md` section 10 row 3 and issue #2301, the maintainer chose "Engine only (Recommended)". B-1a ships the `run` rule, `requestTargetIdentity`, the ledger, day and caps data, the ledger owner, the claim port with its state-file implementation, the in-flight set and the `release()` conversion. It stays dormant and adds no `en.ts` keys. The switch, caps editor, card, Settings list and creation of a `run` schedule leave B-1a; MC-13521 says where they go.
+
+### MC-13521 — The scheduled-runs UI is a follow-up designed with the frontend-design skill, 2026-12-19
+
+**Maintainer ruling** (stated in the #2301 session, not an AskUserQuestion answer): "we have separate frontend design skill. so I think UI work could go into follow up with designer using that skill to create UI." The scheduled-runs surface that MC-13520 takes out of B-1a (switch, caps editor, set-time card, Settings list, creation of a `run` schedule, locales) goes to a follow-up whose UI the designer creates using the frontend-design skill; project theme tokens still apply. Records reading: the B-1a PR lists this follow-up as a leftover for lane A to file and order; whether it joins B-1b or is its own ticket is lane A's routing, not decided here.
+### MC-13522 — The scheduled-runs switch is `runs: {on: true}` in the device state file, 2026-12-19
+
+**Maintainer ruling.** Asked how the scheduled-runs on/off member (the kill switch every claim checks) is persisted, the maintainer chose "runs: {on: true} (Recommended)": a top-level member of `consent/schedule-state.json`, never in a backup. Absent or any other value reads off, so everything stays dormant until the UI follow-up (MC-13521) writes it. Claims check it inside the locked step.
+
+### MC-13523 — Weekly repeat days are integers 0-6 with 0 = Sunday, 2026-12-19
+
+**Maintainer ruling** (persisted format shared with reminders, R-1a #2314). Asked how weekly schedules store their days, the maintainer chose "Integers 0-6, 0 = Sunday (Recommended)": the JavaScript `Date.getDay()` numbering, in a distinct, non-empty array. Any other shape reads as made by a newer version (inert, Delete only).
+
+### MC-13524 — Malformed caps read defaults; a malformed day counter refuses claims and is kept, 2026-12-19
+
+**Maintainer ruling.** Asked what claims do when the device-local caps or day data is malformed, the maintainer chose "Defaults for caps, refuse on bad day (Recommended)": a missing or invalid cap reads the built-in default and values are clamped to range; a malformed day counter refuses every claim (`day-unreadable`) and is kept untouched (MC-350) until a later build or the UI's banner handles it.
+### MC-13560 — Ticket lanes build engines; screens come from separate frontend-design sessions; B1c is split, 2026-12-19
+
+- Tag: **maintainer rule** (stated in this session's brief). Refines MC-13360 (B1c UI waits for the manager, which now exists after M3 #2311) and supersedes the "keep the writers blocked until a caller exists" open item O4 of the #2268 plan for this slice only.
+
+**Ruled.** A ticket lane implements the engine behind a screen and no screens beyond what an engine test needs; the user-facing UI is built in separate sessions with the frontend-design skill. For #2268 this session builds the non-visual parts of B1c-1 (consent order: dialog request registry, refusal reason keys as data, the consent-ordered actions), B1c-3 (the `setRecallCount` and `changeLegacyChoice` writers, MC-13361) and the pure logic of B1c-2 (search and filter, `capHit`, Delete all through `clearAssistantNotes`, MC-13364). The dialog host, notes manager, settings section, `en.ts` keys and locales are held for the UI session.
+
+- Note (session): MC-13540 (a Quick Chat bound to the default assistant uses that assistant's memory under its own switch; an assistant without a persona leaves Quick Chat unbound) already holds in `hybridEntry.ts` and the recall gate; the slice adds only a compatibility guard of the recall flag gate (it does not exercise the Quick Chat binding).
+
+### MC-13580 — The `selectedCharID` read in the tool-call chain is located; 311 tool-related test files hit it zero times, 2026-12-19
+
+- Tag: **session decision (finding)**. Related: #2321, #2282 X3.
+
+Read site: `callMCPTool` -> `dispatchToClient` (mcp.ts, the `mcpURL` branch) -> `activityUrlsOf` -> `getModuleMcpEntries` -> `getModules` -> `moduleRefIdsOf` -> `getCurrentChat` -> `getCurrentCharacter` -> `get(selectedCharID)` (database.svelte.ts). A `stores.svelte` mock without that export makes `callMCPTool` reject, and it reports an `error` step first. In the #2282 X3 experiment the tool loop turned that rejection into a tool message and the turn still ended `done` (observed there; this branch's test pins only the rejection and the `error` step).
+
+Audit: a temporary probe in `getCurrentCharacter` (not kept) logged the test file of any failed read while the 311 files under `process/mcp`, `process/mcp/folder`, `process/utility`, `iris`, `nativeReply`, `process/request` and `lib/Utility` ran (6561 tests, all passed). No file logged one. The trap is latent: no existing test asserts on a tool step it silently broke. `src/ts/process/utility/tests/hybridSend.svelte.test.ts` mocks the request layer, so it never dispatches a tool.
+
+### MC-13581 — Mock-fidelity guard added: `storesMockFidelity.test.ts`, 2026-12-19
+
+- Tag: **session decision (test)**. Related: #2321, MC-13580.
+
+SF-1 (compatibility guard) runs `calculate` through the real `callMCPTool` with `selectedCharID` on the stores mock and asserts the result and a `ran` step. SF-2 (diagnostic) pins the failure shape without it: a rejection naming the export and an `error` step. No production code changed. A test of a tool step must assert the step outcome, not only the turn state (REPORT R-B4).
+
+### MC-13582 — The module `$effect` errors under real stores: root cause, not fixed, 2026-12-19
+
+- Tag: **session decision (diagnosis)**. Related: #2321, #2282 X2, #1219.
+
+Loading real `stores.svelte` in a vitest worker (happy-dom and jsdom alike; static or dynamic import) raises two unhandled errors that fail the run: `TypeError ... reading 'selId'` from the parser.svelte.ts asset-cache effect, and, when `parser.svelte` or `modules` is the first import, `ReferenceError: Cannot access '__vite_ssr_import_N__'` from the stores.svelte.ts module-rows effect. Cause: `stores.svelte` imports `process/modules`, which reaches `parser.svelte`, which imports `stores.svelte` back. Each module's first effect run is a microtask. The vitest module runner awaits between module bodies, so that microtask runs while the other end of the cycle has not assigned its exports; the shipped bundle evaluates the cycle synchronously and does not. The #1219 guard skips a first-run `ReferenceError` only; the runner's uninitialised member reads `undefined`, a `TypeError`.
+
+Not fixed: widening the production guard to `TypeError`, or guarding both effects, would change shipped code to suit the runner and could hide a real error. Tests that need real stores already avoid it by mocking `parser.svelte` (for example BookmarkList.parts). Breaking the import cycle is a refactor outside #2321.
+
+### MC-13530 — PC-4 is run now with the maintainer present; the Windows desktop toast row FAILED, Windows desktop stays Listed only, 2026-12-19
+
+**Maintainer ruling (the run) and measured result.** Asked whether to defer PC-4 or run it now, the maintainer chose "Run PC-4 now, I'm present". The run (`Agents/stages/2314/pc4-leg1.md`): a release desktop build of this tree with the Windows gate flipped in a disposable detached worktree, launched on the synthetic profile with CDP. On Save the WebView's `Notification.permission` went from `default` straight to `denied` with no prompt (the wry permission handler allows only clipboard, PLAN 13), so the reminder was recorded `missed: notifications off` at due plus 335 ms and no toast could be posted. The toast the maintainer saw during the row could not have come from this app (permission denied); they were unsure whether it was another Claude session. Result per PLAN RK8: `WINDOWS_PC4_PASSED` stays `false`, Windows desktop reads Listed only ("this app can't show notifications here"), no timer, tool hidden in R-1b. Leg 2 (behind another window) was not run: it cannot pass while the permission is denied. The path to Windows notifications is a native toast (N3 tray, MC-13205) or a wry permission change, both follow-ups.
+
+### MC-13531 — Orchestrator arbitration: Gate 1 closed on the reviewer's own prescriptions, 2026-12-19
+
+**Orchestrator decision.** Gate 1 delta review of PLAN rev 5 on main after R-1a1: [REJECT] (C1 stale scope, C2 no shared way to write the ledger and switch). The designer's PLAN-DELTA: round 2 [REJECT] (S1: the new state step wrote a whole object back). The orchestrator adopted the round 2 reviewer's prescription (a patch-shaped `updateScheduleState`, errata E1..E6) without a third Gate 1 round, because the errata are the reviewer's own wording; Gate 2 (opus-reviewer, two rounds: [REJECT] S1 tests, then [APPROVE]) checked the code against them.
+
+### MC-13532 — Orchestrator decisions inside R-1a (design choices for Gate 2, accepted at Gate 2), 2026-12-19
+
+- `canNotify()` reads the transport kind synchronously (the store kind lookup is async). A Node page whose store2 baseline is unknown treats the arm store as missing and creates the item unarmed.
+- E7: one fixed sentence (reminders and scheduled runs were turned off first and stay off until turned on again in Settings) goes into the five restore clear-failure texts. Residual L-R13: any other refusal text after the disarm that says nothing changed (`restoreNotHappenedNotice`, `internalBackupWriteFailed`, `internalBackupUnreadable`, `store2ImportReadFailed`, `store2RestoreListChanged`, `store2RestoreBulkMarker`, the `.bin` commit, `.rtb` staging and installPick refusals) is inexact once arms exist.
+- Known limitations accepted at Gate 2: an orphan arm after a failed create or Edit re-check stays (random id, harmless; an Edit torn there reads Needs confirmation); Node-store strings say "this device" where the store is the browser's; a closed-miss record is not re-checked against the arm inside its step (toast inaccuracy only); permission is asked at creation even where this build never posts (Windows).
+- Android "Open notification settings" link omitted (bridge absent, R-2).
+
+### MC-13533 — The B-1a hand-merge and its deviations, 2026-12-19
+
+**Orchestrator decision, Gate 2 delta [EDITORIAL] (`Agents/stages/2314/g2-merge.md`).** B-1a #2317 landed on main first, so R-1a hand-merged the shared schedule files (the reviewer attacked the composition). Two deviations are accepted: (1) the Node store module load starts before the state clear and is awaited after it (B-1a's synchronous-seal tests require the seal at the call), so a failed load answers `ok:false` after the state arms were cleared and the seal lifted (arms stay cleared, restore stops; fail-safe, practically unreachable, the text "could not be turned off" is then inexact); (2) our patch-shaped step is `patchScheduleState`, main's decision/refusals step stays `updateScheduleState`; two step APIs on one chain and one seal, to be consolidated by lane A if wanted. Open leftovers: the conversion on the Node-failure/load-failure path has no test row (reviewer mutant M2 survives); one doc-comment wording slip in `scheduleRestoreClear.ts` ("the state file stays cleared" over-generalises).
+
+### MC-13550 — A bound Utility chat gets the assistant's memory, and plugin interceptors are off whenever a chat is bound, 2026-12-19
+
+- Tag: **maintainer ruling (security/privacy choice)**. Related: MC-13372, MC-13376, MC-13540, #2267, #2290, plan item O-4.
+
+**Question.** M4 lets a Utility chat bind to an assistant. What should a bound Utility chat with no workspace get from the assistant's memory, and should plugin request interceptors still see its prompts? Today Hybrid chats get memory recall and always suppress plugin interceptors; unbound Utility chats with no workspace let plugin interceptors run.
+
+**Chosen option.** "Memory on, plugins off": a bound Utility chat behaves like a bound Hybrid chat. It gets memory recall and memory sources when the assistant's memory switch is on, and plugin interceptors are suppressed whenever the chat is bound, so plugins never see recalled notes or granted-folder content. Unbound Utility chats are unchanged.
+
+Declined: memory on with interceptors unchanged (plugins could see recalled notes); memory Hybrid-only with a follow-up ticket.
+
+This replaces the base plan's O-4 line that kept `memoryEligibility.ts` and `suppressesInterceptors` unchanged in M4.
+
+### MC-13551 — Switching an unlocked bound chat to Hybrid unbinds it when the assistant has no persona, 2026-12-19
+
+- Tag: **maintainer ruling**. Related: MGR-R6, MGR-R9, MC-13376, #2290, plan item OQ-1.
+
+**Question.** In a chat bound to an assistant but not yet locked, the user switches from Utility to Hybrid, and neither the assistant nor its preset has a persona. The persona rule covers starts and Quick Chat, not this mode switch.
+
+**Chosen option.** "Unbind, keep preset": as with Quick Chat and a persona-less default, the chat drops the binding and keeps the preset choice; the picker shows that assistant disabled with the "add a persona" reason.
+
+Declined: keep the binding (Hybrid with no persona); refuse the switch.
+
+### MC-13610 — The record-shape guard refuses on write and never strips; it judges member names only, 2026-12-19
+
+**Session decision.** A schedule record (a list entry at any depth, the state file including its ledger entries, run entries, arms and day) never carries a member whose name, lowercased with non-alphanumerics removed, contains `grant`, `handle`, `alias` or `approv`. The guard lives on the write paths and is a pure module (`scheduleRecordGuard.ts`, no imports, so the restore step's module graph stays clean). It judges names, never values, and not the ids that key `arms` and `ledger`. A write is refused when it introduces such a path that the stored value did not already have: `createSchedule` and `updateSchedule` answer `forbidden-member`; the state file's single write function throws before any byte is written, so every step answers its existing `failed`. A member a newer build stored stays as stored, is never stripped, and never blocks an unrelated write (MC-350). Reason for refuse over strip: stripping rewrites a newer build's data and hides the defect; a refusal is visible in tests and logs, and nothing writes such a member today.
+**Known limit.** A child added under a kept forbidden-named member is not itself judged (only names are). Recorded, not fixed: it needs a newer build that already stored such a member. Likewise a kept member that a write copies or moves to another path (a stranded claim copied into `prior`, an array index shift) counts as introduced and the write answers `failed`; the next resolve of the abandoned claim recovers. Member names containing `/` can collide in the path strings. All three need a newer build that already stored a forbidden-named member.
+
+### MC-13611 — The forbidden-name list is a substring match and is the place to extend, 2026-12-19
+
+**Session decision.** The four fragments are in `FORBIDDEN_FRAGMENTS`. A later run kind that needs a legitimate member containing one of them (for example `handler`) must rename it or ask the maintainer; widening the list is a one-line change with its mutant.
+
+### MC-13590 — B-1b surfaces run outcomes as engine events only, 2026-12-19
+
+**Maintainer ruling.** Asked how B-1b surfaces runner outcomes (skipped, missed, failed, interrupted, clock changed) under the 2026-12-19 rule that ticket lanes build engines and no screens, the maintainer chose "Engine event only (Recommended)". B-1b emits typed outcome events through the runner's injected notify seam, with no strings and no `en.ts` keys. The UI follow-up (MC-13521; #2318 or a later ticket) renders the toasts, the "Scheduled reply being written" strip with Stop, and the Settings rows, designed with the frontend-design skill.
+
+### MC-13591 — B-1b ships dormant; device rows DV-1..DV-6 move to the UI follow-up, 2026-12-19
+
+**Maintainer ruling.** Told that after B-1b no switch writer, arm writer or `run` creator exists (MC-13520..MC-13522), so the runner stays dormant and DV-1..DV-6 could only run by hand-seeding app state, the maintainer chose "Defer DV-1..6 (Recommended)". B-1b is accepted on hermetic Vitest coverage; DV-1..DV-6 are a leftover owned by the UI follow-up PR. No debug arming path is added.
+
+### MC-13620 — A test that wants a different module mock for one path swaps a factory input, never registers a second mock for that path
+
+Issue #2331 (main red on `launchTarget.resume.test.ts`, T3.11b persona-less). Vitest 4.1.12 resolves all consecutive pending `vi.doMock` registrations in parallel (`resolveMocks`, `Promise.all`) and registers each when its path resolves, so for two registrations of one path the one that finishes last wins, not the later call. The file registered the seam in `beforeEach` and the real plan again inside the test; when the first import in the test found both still pending, the seam could win and the real plan never ran. A scratch loop of two `doMock` calls on one path then one import returned the earlier factory 2 of 40 times. It is a timing race in the test harness, not a regression of MGR-R11 and not tied to any merge: the changed shard composition and load only moved the timing. The fix registers one factory and lets `useRealPlan` set `resume.realFactory`. Other tests with the same double-registration pattern are the same hazard.
+
+### MC-13600 — B-2a ships as one PR built in internal stages, 2026-12-19
+
+**Maintainer ruling.** Sizing put B-2a at about 1,750-2,250 lines of Kotlin plus about 200 of TS, against the 700-1,000 that `Agents/stages/2194/PLAN.md` section 10 row 5 estimated. The extra is a pure-Kotlin JSON codec (so JVM tests run with no new dependency and unknown members survive), the first whole-file atomic-rewrite store in Kotlin, and the job, alarm and bridge shell. Asked whether to ship it as one PR or split it into B-2a1 (pure core) and B-2a2 (platform, bridge, page), the maintainer chose "One PR, staged (Recommended)". #2303 stays one PR, built in four internal stages (pure core, platform shell, bridge, page), with one Gate 1 and one Gate 2 by opus-reviewer over the whole diff.
+
+### MC-13601 — The shared boot receiver also re-arms on MY_PACKAGE_REPLACED, 2026-12-19
+
+**Maintainer ruling.** MC-13146(3) and MC-13292 approved `RECEIVE_BOOT_COMPLETED` for re-arm at boot. Asked whether the shared receiver should also handle `MY_PACKAGE_REPLACED`, because nobody has verified that a pending alarm survives an app update (the queued entries are files and always survive), the maintainer chose "Add MY_PACKAGE_REPLACED (Recommended)". The shared receiver handles `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED` and calls the same re-arm for each. It posts nothing and starts no send. No new permission.
+
+### MC-13602 — A WebView without message-listener support disarms hidden scheduled runs, 2026-12-19
+
+**Maintainer ruling** (error behaviour). Asked what happens on a WebView without message-listener support (an old WebView, or the debug force-legacy flag), where the native schedule bridge would need a legacy JavaScript object that every frame can reach, the maintainer chose "Disarm hidden runs (Recommended)". On such a WebView hidden scheduled runs are unavailable: at page creation the host clears the native due copy, schedules run only while the app is visible, and no schedule bridge object is exposed to frames.
+
+### MC-13603 — A lost install.json or an unreadable or newer claims file refuses and keeps, 2026-12-19
+
+**Maintainer ruling** (error behaviour). Asked what the native store does when `install.json` in the native schedule folder is lost, or the claims file is unreadable or newer, the maintainer chose "Refuse and keep (Recommended)". Every sync and claim is refused and the files stay untouched, so no hidden run fires. A later build or the Settings follow-up (MC-13521) may offer a reset that moves them to `sched/kept/`. Analogous to MC-13524; consistent with MC-350.
+
+### MC-13604 — Native scheduled-run claims identify an occurrence per instant, as B-1a does, 2026-12-19
+
+**Maintainer ruling** (product behaviour, persisted format). The senior-advisor challenge (`Agents/stages/2303/ADVISOR.md` B2) found that the plan keyed native claims by `(id, slotKey)` only, while B-1a's page ledger compares instants (`Agents/stages/2193/DESIGN.md` slot rule; `scheduleLedger.ts` claim key includes `slotAt`). Asked which rule the native claims use, the maintainer chose "Per instant (B-1a parity)". The native claims map key and the record-key name include the slot instant; after a time-zone change the schedule runs again when its local time comes round, the same as page-hosted runs and desktop. Amends `Agents/stages/2194/PLAN.md` 5.4 and 5.6 (record key) accordingly.
+
+### MC-13605 — B-2a implementation runs on the Sonnet coder under Opus review, 2026-12-19
+
+**Orchestrator record** (not a maintainer ruling; recorded as the #2303 brief requires). The brief asked for an Opus coder if available. `workflow-control.mjs register` refused an implement dispatch with `model: opus` ("Dispatch does not match eligible policy route"; the policy's implement route is the native Sonnet `sonnet-coder`). B-2a is therefore implemented by the Sonnet coder in bounded stage dispatches, with Gate 2 by opus-reviewer over the whole diff, as the brief's fallback names.
+
+### MC-13630 — The #2333 sweep: a registration left pending by an afterEach or a helper is the earlier half of the race
+
+Issue #2333. A probe (a scratch setup file wrapping the mocker's `queueMock`, outside the repository) logged every `vi.doMock` or `vi.mock` of a path that already had a pending registration. Over the full suite (4564 files) it flagged 19 test files besides `launchTarget.resume.test.ts` (fixed by #2332). 15 of them register the same site twice, a `beforeEach` or `afterEach` that ran in two consecutive cases with no import between, and both registrations are one factory over module-level state, so whichever wins builds the same module: discarded as benign. Four files register two different sites for one path, so the earlier can overwrite the later and a case then runs against another case's stand-in:
+
+| file | path | earlier (pending) | later |
+|---|---|---|---|
+| `storage/tests/stage4Reproducers.test.ts` | `src/ts/platform` | afterEach default | Node snapshot case, `isNodeServer: true` |
+| `drive/tests/restorePointCard.svelte.test.ts` | `src/ts/platform` | afterEach default | SP-C2b case, `isTauri: true` |
+| `storage/tests/globalApi.saveStore2.viewState.svelte.test.ts` | `src/ts/parser/parser.svelte` | afterEach stand-in | TK-P case, the full-proxy stand-in |
+| `studio/history/tests/studioHistoryService.svelte.test.ts` | `studioStoreProxy`, `studioClaimLocks`, `studioStoreIdb` | afterEach adapter stand-ins | `failToLoad` throwing factory |
+
+A scratch loop (200 iterations per path, two `doMock` of one path then one import, run twice) returned the earlier factory 11 to 27 of 200 times for `src/ts/platform`, `parser.svelte`, `studioStoreProxy` and `studioClaimLocks`; the same loop with a `vi.doUnmock` between the two registrations returned the earlier factory 0 of 1600, because vitest resolves consecutive same-action registrations in parallel but the groups in order.
+
+The fix: a file that needs another stand-in for one case sets a field of a `vi.hoisted` holder that its single registration reads (platform in the first two files, the parser in the third), as #2332 did; where the case needs the module to throw on load, so a factory result cached by one registration cannot stand in, a `vi.doUnmock` of the path goes before the second `vi.doMock` (the fourth). Not added: a guard test. The pending-duplicate check cannot tell the benign same-site case from the real one without the factory's source, which vitest wraps, so any check would be neither exact nor cheap.
+
+### MC-13660 — The rtbBootRestore rig parks on a signal, not a 30 ms timer, 2026-12-19
+
+**Finding (not a maintainer ruling).** `rig().run()` in `src/ts/drive/tests/rtbBootRestore.test.ts` raced the restore against a 30 ms wall-clock timer standing for "never settles". When the restore ran slower than the timer (cold first test in isolation), PENDING won with a truncated log and the 'first life' order assertion failed. The race was in the rig; production code parks correctly (`rtbBootRestore.ts` ends in a never-resolving promise right after `reload`, or after the restart text when `release(true)` rejects). The rig now resolves PENDING when `reload` returns or throws, or when the restart text is shown; no assertion changed.
+
+**Evidence.** Pre-fix base, `node node_modules/vitest/vitest.mjs run src/ts/drive/tests/rtbBootRestore.test.ts -t "first life: the hold"` looped 10 times: 6 pass, 4 fail. After the fix, 50 looped runs: 50 pass; the full file: 70 of 70 pass.
+
+### MC-13680 — A memory-note draft survives a Presets-tab round trip, 2026-12-19
+
+- Tag: **maintainer ruling** (AskUserQuestion, recommended option). Refines MC-13366 ("Back keeps a draft until the notes manager closes").
+
+**Ruled.** If a note is being written in an assistant's notes view and the user switches to the Presets tab and back, the editor is still open with the typed text, matching the Assistants tab's "keeps its place" behaviour. The draft is dropped when the notes view closes, when it switches to another assistant, or when the manager closes.
+
+- Consequence (design, `Agents/stages/2268/DESIGN-UI.md` OI-7 option A): the drafts map lives on the manager's `AssistantNav`, not in the notes component; test row T-1e (6).
+
+### MC-13670 — The run switch ships locked; durable outcome reports (L2) are a separate engine ticket, 2026-12-19
+
+**Maintainer ruling.** Asked how the switch ships, given that the B-1b handoff requires durable outcome reports (leftover L2, including the CAS `ackReport` port op) no later than the switch writer (L5) and that #2318 excludes engine changes, the maintainer chose "Switch locked, L2 separate (Recommended)". #2318 builds every screen including the switch, but the switch stays disabled with a not-yet-available note, and nothing writes `runs.on`. Durable reports and enabling the switch go to a separate engine ticket. Records reading: B-1b leftover L1 (device rows DV-1..DV-6) needs runs that can fire, so it moves with that ticket.
+
+### MC-13671 — Scheduled runs share the Reminders page, renamed "Reminders and scheduled runs", 2026-12-19
+
+**Maintainer ruling.** Asked where the scheduled-runs list lives in Settings, the maintainer chose "Same page, renamed (Recommended)". The existing Reminders page and its navigation label become "Reminders and scheduled runs" (the name MC-13400 gave the shared list) in `en.ts` and the 7 locales, and the page gains a Scheduled runs section with the switch, the caps editor and the run list.
+
+### MC-13672 — A run is created from the Utility screen and uses the conversation's preset, 2026-12-19
+
+**Maintainer ruling.** Asked where a run is created and which preset it uses, the maintainer chose "Utility screen, its preset (Recommended)". A Schedule button beside "Remind me" on a saved Utility conversation opens the set-time card. The run uses the conversation's current preset, shown on the card with no picker. Settings handles edit, pause and delete; it has no create action.
+
+### MC-13673 — The caps editor shows all five caps and refuses out-of-range values, 2026-12-19
+
+**Maintainer ruling.** Asked how the caps editor behaves, the maintainer chose "All five, reject out of range (Recommended)". All five caps are shown with their allowed ranges. Saving refuses an out-of-range value with a message rather than clamping it. Invalid stored values show the defaults with a note (MC-13524), and a Reset to defaults action is included.
+
+### MC-13674 — Run now and Done (by you) stay out of #2318, 2026-12-19
+
+**Maintainer ruling.** Asked whether B-1b leftover L7 is in #2318, the maintainer chose "Leave out, new ticket (Recommended)". #2318 stays UI only. L7 is a follow-up for lane A to file, alongside the L2 engine work.
+
+### MC-13675 — An unreadable day counter gets a banner only, 2026-12-19
+
+**Maintainer ruling.** Asked what Settings does when the state file's day counter is unreadable (MC-13524: every run refuses and the counter is kept), the maintainer chose "Banner only (Recommended)". A banner says runs are paused because today's count can't be read. There is no reset action, and nothing is overwritten (MC-350).
+
+### MC-13676 — A Node server state file is a follow-up; Node's goal is its own always-on agents, 2026-12-19
+
+**Maintainer ruling** (typed answer, not an offered option). Asked how the scheduled-runs section appears on the Node server and in a plain browser, where the state file is Tauri only (MC-13206), the maintainer wrote: "file state file on node as follow up. final goal is node getting their own always on agents." A state file on the Node server is a follow-up ticket, and its direction is Node hosting its own always-on agents. Confirmed in a follow-up message ("read only is fine until always on ships"): until Node's always-on work ships, #2318 shows the list read-only off the app, with a reason line, and no Schedule button.
+
+### MC-13677 — Editing a run reuses the set-time card, and saving re-arms it, 2026-12-19
+
+**Maintainer ruling.** Asked how an edit that changes the confirmation hash is confirmed, the maintainer chose "Edit in the set-time card (Recommended)". Edit reopens the same card, and saving it is the new confirmation: it re-arms the run as a new one would.
+
+### MC-13678 — Hybrid conversations get Schedule; every stored run counts toward the run limit, 2026-12-19
+
+**Maintainer rulings** (two answers, recorded together because the block had two IDs left).
+- Asked whether Hybrid-mode saved conversations get the Schedule button, the maintainer chose "Yes, like Remind me (Recommended)": Schedule shows on saved Utility and Hybrid conversations.
+- Asked which stored runs count toward `maxSchedules` at creation (B-1b leftover L6), the maintainer chose "Every stored run (Recommended)": readable, paused and newer-version `run` entries all count. Reminders don't count.
+
+### MC-13679 — Restore notices stay as they are; a run row shows only the last outcome's state and time, 2026-12-19
+
+**Maintainer rulings** (two answers, recorded together).
+- Asked how the restore notices (`binImportConsent.clearedNotImported` and the four `.rtb` clear-failure texts, 2280 PLAN R5 and E7) stay exact once runs exist, the maintainer chose "Keep notices, 'Turn on again' (Recommended)". The five notices are unchanged. The run's needs-confirmation action is labelled "Turn on again", matching the reminders, so "turn them on again in Settings" stays exact.
+- Asked how detailed a run row's last outcome is, the maintainer chose "State and time only (Recommended)". Reason wording for the runner's codes ships with the L2 outcome ticket (MC-13670).
+
+**Session decisions under MC-13672** (no new ruling). A new run stores the conversation's `record.preset` id, or the bound assistant's preset when the conversation is bound. Edit and Turn on again refresh `run.presetId` to the conversation's current preset. A stored `caps` that is not an object is kept: Save and Reset refuse, and the editor shows the defaults with a note (MC-350).
+
+### MC-13541 — A tool-bearing unattended run that needs approval parks and notifies, 2026-12-19
+
+- Tag: **maintainer ruling** (relayed in the #2304 brief). Related: MC-13418, MC-13415, MC-13416.
+- An unattended scheduled run whose turn needs tool approval parks and notifies the user. A durable pause (one that survives the process) is built later, not in B-2b.
+
+### MC-13542 — The E1 key is the Keystore-wrapped envelope copy in the due copy, 2026-12-19
+
+- Tag: **maintainer ruling** (relayed in the #2304 brief; security surface). Related: MC-13281, MC-13413, MC-3074.
+- The credential an E1 native send uses is the Keystore-wrapped envelope copy carried in the due copy under `noBackupFilesDir`. Native code unwraps it at send time. Records reading (as B-2a built it): an envelope the Keystore can no longer decrypt fails closed; a key swap rewrites the due entry first.
+
+### MC-13650 — B-2b builds the engine and the hidden-run notice, no screens, 2026-12-19
+
+**Maintainer ruling.** Sizing found #2304's text lists Settings history and notifications while MC-13520/13521/13590 keep scheduled-runs tickets to the engine. Asked what B-2b includes, the maintainer chose "Engine + hidden notice (Recommended)": the engine, typed events and history data with no screens; it posts the hidden-run "reply ready" notification (one channel, short localized text) and adds the `.bin` leave-out warning keys that MC-223/774 require. The Settings history UI goes to the frontend-design follow-up (MC-13521).
+
+### MC-13651 — B-2b ships as two PRs: native, then page, 2026-12-19
+
+**Maintainer ruling.** Sizing put B-2b at about 3,200-3,900 prod and about 3,200 test lines against the plan's 1,600-2,400. Asked whether to ship it as two PRs or one PR with internal stages, the maintainer chose "Two PRs: native, then page (Recommended)". #2304's PR is B-2b1, the native part (Kotlin sender with Keystore unwrap, outbox, attempt verdict table, resolver, hidden-run notice, sender registration, bridge claim and outbox surface); it is inert in production because no page code syncs a due copy yet. B-2b2, the page part (`nativeClaimPort`, `pageScheduleOwner` on Android, boot selection, preparer with too-large surfacing, intake chain, `importScheduledPair`, switch/caps/cancel writers, export leave-out), is a new ticket for lane A to file. Each PR has its own Gate 1 and Gate 2. Records reading: E1 runs on the Kotlin route (K); 2194 PLAN 5.5 leaves R or K to B-2b's Gate 1, and the plan for B-2b1 records the reasons.
+
+### MC-13652 — The scheduled-run outbox uses the reply_store v1 shape, 2026-12-19
+
+**Maintainer ruling** (persisted format). Asked which shape the Kotlin-written outbox under `noBackupFilesDir/sched/` takes, the maintainer chose "reply_store v1 shape (Recommended)": the same ticket, body and end files and fields as the Rust reply_store v1, pinned by shared fixtures, so listing fields keep one meaning and a later Rust reader could read the records.
+
+### MC-13653 — B-2b's end-to-end device rows move to B-2c, 2026-12-19
+
+**Maintainer ruling.** No switch writer or schedule creator exists until the UI follow-up, so end-to-end device rows could only run on hand-seeded state. The maintainer chose "Defer to B-2c / UI (Recommended)": B-2b is accepted on JVM tests, Vitest and a local test HTTP server, with one Note 9 dormancy and no-crash row; end-to-end rows stay in B-2c after the UI exists. No debug arming path is added (as MC-13591).
+
+### MC-13654 — A scheduled run whose key cannot be decrypted is recorded, with no notice, 2026-12-19
+
+**Maintainer ruling.** Asked what the user gets when a hidden scheduled run cannot send because its Keystore-wrapped key can no longer be decrypted (2194 AS-2-8 said "one needs-you notice"; MC-13650 allows only the "reply ready" notice), the maintainer chose "No notice, recorded only (Recommended)": the run fails closed and is recorded as `key (invalidated)` in the run outcomes, which the later history UI shows. Only "reply ready" posts a notification. Amends 2194 AS-2-8 for B-2b.
+
+### MC-13655 — Scheduled runs to cleartext http:// endpoints are refused at setup, 2026-12-19
+
+**Maintainer ruling** (security). Release builds block cleartext traffic. The maintainer chose "Refuse at setup (Recommended)": B-2b2 refuses `http://` endpoints when a schedule is confirmed, with a clear reason, and the native send fails closed. The network security config is unchanged.
+
+### MC-13656 — The scheduled-runs notification channel strings ship in all 8 locales, 2026-12-19
+
+**Maintainer ruling.** The maintainer chose "All 8 locales (Recommended)": the channel name and description are Android resources in English plus the 7 app locales, written by the translator role (MC-058), although the existing reply channel has only English and Korean. Records reading: the question asked only about the channel strings; the notice titles stay as B-2a defined them, carried in the due entry (`notice.title`, `notice.publicTitle`) in the in-app language.
+
+### MC-13657 — The scheduled "reply ready" notice is not gated on the reply-notification opt-in, 2026-12-19
+
+**Maintainer ruling.** The maintainer chose "Don't gate on it (Recommended)": a hidden scheduled run always posts its "reply ready" notice when it finishes with a reply; users can mute the channel in Android settings.
+
+### MC-13658 — B-2b1 plan direction after three Gate 1 rejects; the stalled-body abort is pinned by source until B-2c, 2026-12-19
+
+**Orchestrator record** (not a maintainer ruling). Gate 1 rejected plan revisions 2, 3 and 4 (`Agents/stages/2304/g1-r1.md`..`g1-r3.md`), each on a stop or abort cell of the sender. The senior-advisor escalation (`ADVISOR-2.md`) kept HttpURLConnection, the stop record and the 1 s poll, and directed one stop table with a pure end decision, completeness by framing, and the stop logic tested across the transport seam against a fake transport. Only the cross-thread abort of a stalled body read is device-only. The Note 9 r3 profile rules out `app_process` tools (`docs/workflow/live-checks.md`), so an instrumented transport test has no guard-permitted route now; the orchestrator took the advisor's branch C: revision 5 proceeds on source, and the stalled-body device check is named as an open item that gates B-2c acceptance. This sits inside MC-13653, which already accepts B-2b1 without end-to-end device rows while the build stays inert.
+
+
+### MC-13659 — B-2b1 implementation ran on Sonnet coders under Opus review; channel strings applied by the orchestrator from the translator's draft, 2026-12-20
+
+**Orchestrator record** (not a maintainer ruling). The controller's implement route for this ticket is `sonnet-coder`, so stages S1-S4 were written by fresh Sonnet coders, each under an exact write grant revoked at stage end. Plan, Gate 1 and Gate 2 stayed on Opus roles (designer, opus-reviewer, senior-advisor), as MC-13605 recorded for B-2a. Implementation reports: `Agents/stages/2304/impl1.md`..`impl4.md`. The write-scope guard refuses Android `res/values-*` files to the translator role ("outside non-English locale scope"; its scope is `src/lang`). The translator therefore drafted the six new locale files and the Korean lines read-only (`Agents/stages/2304/tr1.md`), and the orchestrator applied them verbatim, keeping each file's line endings (MC-058 authorship kept). Follow-up for governance: extend the translator scope to Android string resources, or name this draft-and-apply route in `docs/workflow/ownership.md`.
+
+### MC-13540 — Quick Chat uses the default assistant's memory like any bound chat; an assistant with no persona leaves Quick Chat unbound, 2026-12-20
+
+- Tag: **maintainer ruling, recorded from a relayed statement (paraphrase by the 2026-12-20 records session; the original answer and its date were not located in the repository)**. Related: MC-13698 (MGR-R9), MC-13695 (MGR-R6), MC-13550, #2290.
+
+The statement the lane A brief of 2026-12-20 gave for MC-13540: a Quick Chat bound to the default assistant uses that assistant's memory exactly like any other bound chat, under the assistant's own memory switch; when the default assistant has no persona, Quick Chat stays unbound (MGR-R9). The id MC-13540 was cited before this entry existed (MC-13550's entry and the #2290 plan quote it); the #2290 plan marks the text as taken from the brief only. UNVERIFIED against the maintainer's original answer. Session notes in the b1ce record say the behaviour already holds in `hybridEntry.ts` and the recall gate.

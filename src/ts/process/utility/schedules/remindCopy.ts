@@ -1,4 +1,5 @@
 import { language } from 'src/lang'
+import type { CardFailureReason } from './remindCardCommands'
 import type { RemindFailure, RemindFailureReason } from './remindCommands'
 import type { RemindListedReason, RemindMissedCause } from './remindDue'
 import { REMIND_MISSED_REASONS } from './remindLedger'
@@ -35,6 +36,19 @@ const FAILURE_TEXT: Readonly<Record<RemindFailureReason, () => string>> = {
 export function failureText(failure: Pick<RemindFailure, 'reason'>): string {
     const text = FAILURE_TEXT[failure.reason]
     return text === undefined ? language.reminders.failGeneric : text()
+}
+
+/** The message of a refused card action: a card-only reason has its own words, every other reason is a command refusal. */
+export function cardFailureText(failure: { reason: CardFailureReason }): string {
+    switch (failure.reason) {
+        case 'in-flight': return language.reminders.cardFailBusy
+        case 'read-only': return language.reminders.cardFailReadOnly
+        case 'no-turn':
+        case 'no-card': return language.reminders.cardFailGone
+        case 'unreadable': return language.reminders.cardFailUnreadable
+        case 'not-pending': return language.reminders.cardFailAnswered
+        default: return failureText({ reason: failure.reason })
+    }
 }
 
 /** Why a reminder is only listed on this host. */

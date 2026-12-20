@@ -12,6 +12,9 @@ import type { SizedAssetKey } from '../storage/tauriAssetBatch'
  * (an unread stub, a module stub, a collector failure, a page that is not store2) selects every key, which is what the
  * export wrote before. Over-inclusion is the safe direction: a key left out of the file is lost from the file, never
  * from the device, because the export deletes nothing.
+ *
+ * A `.bin` carries no assistant record (the export leaves `utilityAssistants` out), so a key only an assistant names is
+ * not selected; a key another collector names stays held. The select-all fallbacks still write every listed key.
  */
 
 export type SelectAllReason = 'page-not-store2' | 'character-unread' | 'module-stub' | 'selection-error'
@@ -77,7 +80,7 @@ export function selectBinAssets(input: BinAssetSelectionInput): BinAssetSelectio
             }
             collectModuleAssets(collector, module)
         }
-        collectConfigAssets(collector, input.db, input.db.characterOrder, input.db.loadouts)
+        collectConfigAssets(collector, input.db, input.db.characterOrder, input.db.loadouts, 'without-assistants')
         stubs.addList(collector.toList())
         return { mode: 'filter', holds: (key) => stubs.holds(key), size: stubs.size }
     } catch {

@@ -21,7 +21,9 @@ import { startStore2, store2Boot, type Store2Kit } from 'src/ts/storage/tests/st
 import { FakeLockManagerCore, FakeTabLockManagerView } from 'src/ts/storage/tests/fakeWebLocks'
 import { assembleDatabase } from 'src/ts/storage/store2/codec'
 import { readTreeBytes } from 'src/ts/storage/store2/treeBytes'
-import { readUnit, UNIT_TYPE } from 'src/ts/storage/store2/format'
+import { keyOfTail, readUnit, UNIT_TYPE, type AssetList, type Manifest } from 'src/ts/storage/store2/format'
+import { listHolds } from 'src/ts/storage/tests/store2/listsFixtures'
+import { createListDerivation } from 'src/ts/storage/store2/lists'
 import { fakeLists, seededEnv } from 'src/ts/storage/tests/store2/codecFixtures'
 import { readerOver } from 'src/ts/storage/tests/store2/legacyFixtures'
 import type { Store2Session } from 'src/ts/storage/store2/session'
@@ -151,7 +153,7 @@ async function openPage(): Promise<Page> {
     const locks = new FakeLockManagerCore()
     Object.defineProperty(window.navigator, 'locks', { value: new FakeTabLockManagerView(locks, 'this'), configurable: true })
     h.db = makeDb('base', ['alpha', 'beta'])
-    const k = await startStore2({ db: h.db as unknown as Database })
+    const k = await startStore2({ db: h.db as unknown as Database, lists: createListDerivation() })
     const w = await worlds.startWorld({ kind: 'tauri', startLoop: false, boot: store2Boot(k) })
     const stores = await import('src/ts/stores.svelte')
     const { flushSync } = await import('svelte')
@@ -181,6 +183,21 @@ async function storedDatabase(page: Page): Promise<Entry> {
         throw new Error(`The stored tree reads ${read.status}.`)
     }
     return assembleDatabase(read.tree.manifest, read.tree.source) as unknown as Entry
+}
+
+/** The asset list the current manifest names for the config unit. */
+async function configAssetList(page: Page): Promise<AssetList> {
+    const entries = page.k.memory.snapshot()
+    const key = (await currentKey(page)) as string
+    const manifest = readUnit(entries.get(key) as Uint8Array, UNIT_TYPE.manifest)
+    if (manifest.status !== 'ok') {
+        throw new Error(`The current manifest is ${manifest.status}.`)
+    }
+    const list = readUnit(entries.get(keyOfTail((manifest.value.body as Manifest).fixed.configAl[0])) as Uint8Array, UNIT_TYPE.assetList)
+    if (list.status !== 'ok') {
+        throw new Error(`The config asset list is ${list.status}.`)
+    }
+    return list.value.body as AssetList
 }
 
 // ---- .bin construction ----
@@ -319,6 +336,22 @@ for (const arm of ['whole', 'stream'] as const) describe(`the Hybrid assistants 
         expect(stored.defaultUtilityAssistantId).toBe('page-1')
         expect(JSON.stringify(stored)).not.toContain('file-assistant-marker')
         expect(JSON.stringify(stored)).not.toContain('file-1')
+    })
+
+    test('T10 reproducer: an assistant with an icon and a state image survives the import, and the stored config list names both images', async () => {
+        const icon = `assets/${'4f'.repeat(32)}.png`
+        const state = `assets/${'5a'.repeat(32)}.gif`
+        const withImages = { ...pageEntry(), icon, states: { working: state } }
+        const page = await openPage()
+        await pageHolds(page, { utilityAssistants: [withImages], defaultUtilityAssistantId: 'page-1' })
+
+        await loadBin(page, await binWith(page, { utilityAssistants: [fileEntry()] }))
+
+        const stored = await storedDatabase(page)
+        expect(stored.utilityAssistants).toEqual([withImages])
+        const list = await configAssetList(page)
+        expect(listHolds(list, icon)).toBe(true)
+        expect(listHolds(list, state)).toBe(true)
     })
 
     test('T8 reproducer: a conversation bound to a page assistant still resolves after the import', async () => {

@@ -152,6 +152,8 @@ const INTERNAL_CAPABILITIES: Readonly<Record<string, ClassRows>> = {
     'internal:pure': rows('free', ['current_time', 'calculate', 'roll_dice', 'convert_units']),
     // The checklist of the conversation the run belongs to: it writes only that conversation's own record field.
     'internal:checklist': rows('free', ['update_checklist']),
+    // A reminder proposal: it only hands a card to the user; the user's Confirm tap is the only write.
+    'internal:remind': rows('free', ['propose_reminder']),
     // A sub-task of the turn: one child request that spends the turn's own rounds and budget, with only side-effect-free tools.
     'internal:delegate': rows('free', ['delegate_task']),
     'internal:workspace': {
