@@ -19,3 +19,4 @@ Refs #2396, #2111. MC-14140..MC-14143 in `Agents/mc/rtbaudible.md`; follow-up #2
 Changed: new `src/ts/android/restoreTone.ts` (counted holds, one shared element, Android-only, failures swallowed, pagehide releases); `busyActions.ts` (`backupLoad` takes the tone beside the screen hold, released in `end()` and the test reset). No copy, locale, write path or format change.
 Tests: `busyActions.restoreTone.test.ts`, `restoreTone.wiring.test.ts`; red on a no-op stub (assertions), green after.
 Gate 1: [EDITORIAL] (5 findings folded in). Device rows and Gate 2: see PR.
+Device rows (2026-12-21, Note 9 phone 2, build D = head 47476cb5): see `Agents/Findings-2026-12-21-2396-rtbaudible-device.md`. Writes never stopped hidden or screen-off; notification text, focus release and a `.bin` tone check read; no no-tone control on that phone.
