@@ -30,6 +30,45 @@ export function onUtilityRunEnded(listener: () => void): () => void {
     }
 }
 
+const startListeners = new Set<() => void>()
+
+/**
+ * Calls `listener` once for every run that starts, in a microtask after `startUtilityRun` so the starting code finishes first.
+ * A listener that throws is logged. Returns its unsubscribe.
+ */
+export function onUtilityRunStarted(listener: () => void): () => void {
+    startListeners.add(listener)
+    return () => {
+        startListeners.delete(listener)
+    }
+}
+
+function notifyRunStarted(): void {
+    if (startListeners.size === 0) {
+        return
+    }
+    queueMicrotask(() => {
+        for (const listener of [...startListeners]) {
+            try {
+                listener()
+            } catch (error) {
+                console.error('Utility: A run-start listener failed:', error)
+            }
+        }
+    })
+}
+
+/** The conversations that have a run neither ended nor aborted: the busy set the host is told about. */
+export function liveUtilityConversationIds(): string[] {
+    const ids = new Set<string>()
+    for (const live of liveRuns.values()) {
+        if (!live.controller.signal.aborted) {
+            ids.add(live.conversationId)
+        }
+    }
+    return [...ids]
+}
+
 function notifyRunEnded(): void {
     if (endListeners.size === 0) {
         return
@@ -57,6 +96,7 @@ export function startUtilityRun(conversationId: string): UtilityRun | null {
     const id = `utility-run-${nextRunNumber}`
     const controller = new AbortController()
     liveRuns.set(id, { conversationId, controller })
+    notifyRunStarted()
     return {
         id,
         signal: controller.signal,

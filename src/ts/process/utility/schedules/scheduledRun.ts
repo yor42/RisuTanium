@@ -32,6 +32,7 @@ import { scheduleArmHashInput } from './scheduleArmHash'
 import type { ScheduleClaimPort, ScheduleSnapshotRead } from './scheduleClaimPort'
 import type { ScheduleClaimTicket } from './scheduleClaimRegistry'
 import { dueSlot, readWallTrigger, type DueResult, type WallTrigger } from './scheduleDue'
+import { SCHEDULE_GRACE_MS } from './scheduleGrace'
 import type { ScheduleAbortCause, ScheduleCaps, ScheduleOutcomeReport, ScheduleRunEntry, ScheduleRunState } from './scheduleLedger'
 import { readSchedules, type ScheduleView } from './scheduleList'
 import { deliver, emitScheduleRunEvent, type ScheduleRunEvent } from './scheduleRunEvents'
@@ -53,7 +54,7 @@ import { scheduleStateSealed } from './scheduleState'
  * the reply streams, plugin providers are refused, and a Hybrid run suppresses plugin body interceptors like an attended one.
  */
 
-export const SCHEDULE_GRACE_MS = 15 * 60 * 1000
+export { SCHEDULE_GRACE_MS }
 const PASS_TIMER_MS = 60 * 1000
 const RETRY_DELAYS_MS: readonly number[] = [20_000, 60_000]
 const MAX_ATTEMPTS = 3
@@ -296,7 +297,8 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         const claim = await port.claim({
             id: item.id, slot: due.slot, slotAt: due.slotAt, armHash,
             abort: (cause) => {
-                ctx.cause = cause
+                // A restore always wins: a cancel mark arriving after it, or before it, never turns the interruption into a stop.
+                ctx.cause = cause === 'restore' ? 'restore' : (ctx.cause ?? cause)
                 ctx.settleWait.abort()
                 if (ctx.run !== null) {
                     abortUtilityRun(ctx.run.id)
@@ -338,7 +340,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             const skip = (reason: string): Verdict => ({ state: 'skipped', reason, tokens: 0 })
             const miss = (reason: string): Verdict => ({ state: 'missed', reason, tokens: 0 })
             if (ctx.cause !== null) {
-                return { state: 'failed', reason: 'interrupted', tokens: 0 }
+                return { state: 'failed', reason: ctx.cause === 'cancelled' ? 'stopped' : 'interrupted', tokens: 0 }
             }
             if (scheduleStateSealed()) {
                 return { state: 'failed', reason: 'interrupted', tokens: 0 }
@@ -443,7 +445,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             if (ctx.cause === 'restore' || scheduleStateSealed()) {
                 return 'interrupted'
             }
-            return run.signal.aborted ? 'stopped' : null
+            return ctx.cause === 'cancelled' || run.signal.aborted ? 'stopped' : null
         }
 
         const attemptOnce = async (): Promise<Attempt> => {
@@ -560,7 +562,9 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             if (note.ok === false) {
                 refused = note.reason === 'cap-tokens'
                     ? { state: 'failed', reason: 'cap-tokens', tokens: 0 }
-                    : { state: 'failed', reason: 'interrupted', tokens: 0 }
+                    : note.reason === 'cancelled' && note.cause !== 'restore'
+                        ? { state: 'failed', reason: 'stopped', tokens: 0 }
+                        : { state: 'failed', reason: 'interrupted', tokens: 0 }
                 break
             }
             // The note carried this attempt's tokens: nothing of it is left for the settle.
