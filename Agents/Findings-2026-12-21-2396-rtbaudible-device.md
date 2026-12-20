@@ -15,7 +15,7 @@ Refs #2396, #2111. Docs only. Build D is `claude/rtbaudible` head `47476cb5109c7
 
 | Row | Run | Observation |
 |---|---|---|
-| P1 Home (450k) | `runD`, T+30 s HOME to T+280 s | writes continued, 4.0 to 6.6 MiB/s per step; foreground service and audio focus present in snapshots |
+| P1 Home (450k) | `runD`, T+30 s HOME to T+280 s | writes continued, 4.0 to 8.3 MiB/s per step (falling through the arm); foreground service and audio focus present in snapshots |
 | P2 screen off (450k) | `runD`, T+330 s SLEEP to T+580 s WAKEUP | writes continued, 2.3 to 3.5 MiB/s per step; focus entry present at sleep120 |
 | front rate | `runD` | about 7 MiB/s after the Home arm, about 5.5 to 6 after wake, 3.7 to 2.5 later (the phone slowed down over the run; battery 31.7 to 37.3 C) |
 | B+G text | `runE` n1.png, n2.png | see section 1 item 4; looked at by the orchestrator |
