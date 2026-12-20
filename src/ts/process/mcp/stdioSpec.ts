@@ -147,6 +147,25 @@ export function consentViewOf(spec: WorkspaceStdioSpec): WorkspaceStdioConsentVi
 }
 
 /**
+ * The program's lines as the consent prompts show them (command, every argument, plain environment entries, then secret
+ * entries by name only), without the prompt's header and question. A module spec's environment is passed as `plainEnv` in
+ * its own entry order, because the module prompt shows its values in that order.
+ */
+export function programDetailLines(view: WorkspaceStdioConsentView): string[] {
+    const lines = [language.alerts.mcpStdioConsentCommand(quoteForConsent(view.command))];
+    view.args.forEach((arg, i) => {
+        lines.push(language.alerts.mcpStdioConsentArgument(i + 1, quoteForConsent(arg)));
+    });
+    for (const [key, value] of view.plainEnv) {
+        lines.push(language.alerts.mcpStdioConsentEnvironment(quoteForConsent(key), quoteForConsent(value)));
+    }
+    for (const key of view.secretNames) {
+        lines.push(language.alerts.mcpStdioConsentSecretEnvironment(quoteForConsent(key)));
+    }
+    return lines;
+}
+
+/**
  * The consent prompt of a workspace server: the workspace and the server, the program, every argument, each plain
  * environment entry with its value and each secret entry by name only. It receives no secret value.
  */
