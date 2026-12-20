@@ -64,6 +64,7 @@ import type { ScheduleClaimPort, ScheduleRunView, ScheduleSnapshotRead } from '.
 import type { ScheduleRunEntry } from '../scheduleLedger'
 import { createReconciler, type ReconcileDeps, type Reconciler } from '../scheduleReconcile'
 import { UNKNOWN, beginCommand, capsAreSent, recordContentSent, registerReconcile, resetScheduleRevokeForTests, revoke, sentToken } from '../scheduleRevoke'
+import { onRescanRequest } from '../remindRuntime'
 import { onScheduleRunEvent, resetScheduleRunEventsForTests, type ScheduleRunEvent } from '../scheduleRunEvents'
 import { scheduleRunModel } from '../scheduleRunTarget'
 import { clearScheduleArmsForRestore, patchScheduleState, resetScheduleStateForTests, writeScheduleArm } from '../scheduleState'
@@ -974,5 +975,66 @@ describe('the runner start', () => {
         expect(startRunner).toHaveBeenCalledTimes(1)
         await reconciler.reconcileContent('visible')
         expect(startRunner).toHaveBeenCalledTimes(1)
+    })
+})
+
+describe('a switch that reaches the host asks the page to read again', () => {
+    let rescans: number
+    let unlisten: () => void
+
+    beforeEach(() => {
+        rescans = 0
+        unlisten = onRescanRequest(() => { rescans += 1 })
+    })
+
+    afterEach(() => {
+        unlisten()
+    })
+
+    test('an accepted patch that carried the switch requests exactly one rescan', async () => {
+        putFile(world, { v: 1, runs: { on: true } })
+        await storeRun('A')
+        make()
+
+        await reconciler.reconcileContent('command')
+
+        expect(sent.some((patch) => patch.switch?.on === true)).toBe(true)
+        expect(rescans).toBe(1)
+    })
+
+    test('an accepted patch with entries but no switch requests none', async () => {
+        putFile(world, { v: 1, runs: { on: true } })
+        await storeRun('A')
+        recordContentSent({ switchOn: true }, new Map())
+        make()
+
+        await reconciler.reconcileContent('command')
+
+        expect(sent.filter((patch) => entryIds(patch).length > 0)).toHaveLength(1)
+        expect(sent.some((patch) => patch.switch !== undefined)).toBe(false)
+        expect(rescans).toBe(0)
+    })
+
+    test('a refused switch patch requests none', async () => {
+        putFile(world, { v: 1, runs: { on: true } })
+        await storeRun('A')
+        syncAnswers.push({ ok: false, code: 'io' })
+        make()
+
+        await reconciler.reconcileContent('command')
+
+        expect(sent.some((patch) => patch.switch?.on === true)).toBe(true)
+        expect(rescans).toBe(0)
+    })
+
+    test('a gated round requests none and sends nothing', async () => {
+        putFile(world, { v: 1, runs: { on: true } })
+        await storeRun('A')
+        make({ gate: () => false })
+
+        await reconciler.reconcileContent('command')
+
+        expect(sent).toEqual([])
+        expect(rescans).toBe(0)
     })
 })
