@@ -161,6 +161,21 @@ describe('the split layout', () => {
         flushSync()
         expect(get(managerOpen)).toBe(false)
     })
+
+    // jsdom computes no layout, so this pins the class: a scrolling pane that is not positioned leaves its visually hidden
+    // inputs positioned against the page, which then scrolls on Android when a field is brought above the soft keyboard.
+    test('every scrolling pane is the containing block of its positioned descendants', async () => {
+        width = 800
+        const root = await openAndMount({ focusPresetId: 'a' })
+        const panes = [byId(root, 'manager-list-pane')!, byId(root, 'manager-editor-pane')!]
+        byId(root, 'manager-tab-assistants')!.click()
+        flushSync()
+        panes.push(byId(root, 'manager-assistants-pane')!)
+        for (const pane of panes) {
+            expect(pane.classList.contains('overflow-y-auto'), pane.dataset.testid).toBe(true)
+            expect(pane.classList.contains('relative'), pane.dataset.testid).toBe(true)
+        }
+    })
 })
 
 describe('Back at a phone width (stacked)', () => {

@@ -194,6 +194,32 @@ describe('temperature and max tokens', () => {
         flushSync()
         expect(stored()[0].maxTokens).toBe(1)
     })
+
+    test('(R) both rows take the sampler row shape: label and "Use global" in one head, the accent rule only while overriding', () => {
+        const root = open({ maxTokens: 500 })
+        const generation = byId(root, 'manager-preset-generation')!
+        const rows = Array.from(generation.querySelectorAll<HTMLElement>(':scope > [data-part="manager-sampler"]'))
+        expect(rows).toHaveLength(2)
+        const [temperature, maxTokens] = rows
+
+        for (const [row, label, accessible] of [
+            [temperature, language.utility.editor.temperature, language.utility.editor.useGlobalTemperature],
+            [maxTokens, language.utility.editor.maxTokens, language.utility.editor.useGlobalMaxTokens],
+        ] as const) {
+            const head = row.querySelector<HTMLElement>(':scope > [data-part="manager-sampler-head"]')!
+            expect(head.querySelector('[data-part="manager-sampler-label"]')?.textContent?.trim()).toBe(label)
+            const box = head.querySelector<HTMLInputElement>('input[type="checkbox"]')!
+            expect(box.getAttribute('aria-label')).toBe(accessible)
+            expect(box.closest('label')?.textContent?.trim()).toBe(language.utility.manager.samplers.useGlobal)
+            expect(box.closest('label')?.classList.contains('min-h-11')).toBe(true)
+        }
+
+        // Temperature is on the global value, max tokens is the preset's own.
+        expect(temperature.classList.contains('border-transparent')).toBe(true)
+        expect(temperature.querySelector('input[type="number"]')).toBeNull()
+        expect(maxTokens.classList.contains('border-borderc')).toBe(true)
+        expect(maxTokens.querySelector<HTMLInputElement>('input[type="number"]')?.id).toMatch(/-max-tokens$/)
+    })
 })
 
 describe('notes and the damaged-preset notice', () => {
