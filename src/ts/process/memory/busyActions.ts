@@ -67,6 +67,10 @@ export const busyRefusalLine = writable<string | null>(null)
 // data action runs. The max age is a backstop for a stale entry (see above); the
 // write choke points are not mirrored.
 const BUSY_TOKEN_MAX_AGE_MS = 2 * 60 * 60 * 1000
+// A backup restore of a large library runs for hours, so its token outlives the common backstop: an expired token
+// would drop the foreground notice silently while the copy goes on. The system's own foreground-service limit still
+// applies and the keep-alive consumer reports it.
+const RESTORE_TOKEN_MAX_AGE_MS = 24 * 60 * 60 * 1000
 const inFlightTokens = new Map<BusyHandle, () => void>()
 // A backup restore keeps the Android screen on while its entry is open: the copy is page-driven, and a screen-off run stalled.
 const screenHolds = new Map<BusyHandle, () => void>()
@@ -129,7 +133,9 @@ export function beginBusy(kind: BusyKind): BusyHandle {
     entries.add(handle)
     startedAtByHandle.set(handle, Date.now())
     begunCount += 1
-    inFlightTokens.set(handle, beginInFlight('busy', { maxAgeMs: BUSY_TOKEN_MAX_AGE_MS }))
+    inFlightTokens.set(handle, kind === 'backupLoad'
+        ? beginInFlight('restore', { maxAgeMs: RESTORE_TOKEN_MAX_AGE_MS })
+        : beginInFlight('busy', { maxAgeMs: BUSY_TOKEN_MAX_AGE_MS }))
     if (kind === 'backupLoad') {
         screenHolds.set(handle, holdKeepScreenOn())
     }

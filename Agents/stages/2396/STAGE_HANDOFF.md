@@ -1,17 +1,15 @@
-# #2396 stage handoff: sizing packet (branch `claude/rtbguardsize`)
+# #2396 stage handoff
 
-Refs #2396, #2111 (no closing keyword). Docs only; no application code, no device touched. Base `origin/main` `c482f7915`.
+## Stage 1: sizing (PR #2400, merged)
+See SIZING.md, TRACE-js.md, TRACE-native.md. Key finding: the restore already started the foreground service (busy token) and a screen hold; whether the service ran in the measured stalls is UNMEASURED.
 
-## Completed
+## Stage 2: guard B+G (branch `claude/rtbguard`, Tier 1)
+Refs #2396, #2111 (no closing keyword; the Note 9 probe pass and any C/D decision follow). MC-14020..MC-14023 in `Agents/mc/rtbguard.md`.
 
-- `SIZING.md`: mechanism, options B to G with tiers, probe rows P1 to P8, six product questions. `TRACE-js.md`, `TRACE-native.md`: the two investigator traces (source-only).
+Changed: `inFlightWork.ts` (new `restore` kind), `busyActions.ts` (`backupLoad` takes a `restore` token, 24 h ceiling), `keepAliveService.ts` (restore title, hidden line on `visibilitychange`, limit line after the system timeout and the next show), `en.ts` + 7 locales (3 keys), tests `keepAliveService.test.ts` (new describe) and `busyActions.restoreToken.test.ts`. No native (Kotlin/Rust) change, no persisted state, `restoreKeepAppInFront` untouched.
 
-## Key finding
+Tests: red on the base, green after (restore-title, hidden line, limit line, token 2 h gap); localeParity 7/7. Mutants/pnpm check/Gate 2 and device rows: see PR.
 
-The restore already starts the keep-alive foreground service (busy token) and a screen-on hold (#2145). Whether the service ran in the measured Note 9 and Fold 7 stalls is UNMEASURED; the foreground service does not by itself keep a page running.
+Not done (by ruling): partial wake lock (C), audible page (D), resume cursor (E), native loop (F). Unresolved: P1+P2 on a leased Note 9 with this build; P3..P8 are the other session's.
 
-## Next stage (after the maintainer answers lane A's questions)
-
-1. Note 9 probe pass P1 to P5 (device session), then choose C or D from the evidence.
-2. Tier 1 ticket B+G (restore-specific notice, 2 h token gap, hidden-state line, 8 locales) can start without waiting for the probes.
-3. No MC rulings were made in this session; no `Agents/mc/rtbguardsize.md`.
+Gate 2 (fresh adversarial-reviewer, dispatch rtbguard-g2): [EDITORIAL], no substantive finding. E1 (vacuous test for the `includes('restore')` guard) fixed and killed by a mutant (unconditional `systemLimited = true` now fails it). E2 (the flag clears only when nothing is in flight, so a second restore overlapping a long reply after a time-limit event may show the limit line) accepted as a cosmetic limitation. Not tested: v1-host title, restore begun while hidden (by reading both work). cn/zh-Hant hidden line is slightly more definite than en; maintainer may edit.

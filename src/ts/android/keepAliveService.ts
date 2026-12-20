@@ -84,6 +84,8 @@ export interface KeepAliveLabels {
     /** Shown while only a hidden reply's save is pending, with no Stop action. */
     savePending: string
     stop: string
+    /** The title while a backup restore is in flight and nothing outranks it; falls back to the plain working title. */
+    restoring?: string
 }
 
 /** The titles of the contract-v2 states that v1 has no title for. */
@@ -106,6 +108,10 @@ export interface KeepAliveStateLabels {
     assistantWorking?: string
     /** The live count line, with a `{count}` placeholder; without it no count is shown. */
     characters?: string
+    /** The line under the restore title while the page is hidden; without it the card shows no line. */
+    restoreHidden?: string
+    /** The line under the restore title after the system ended the service on its time limit. */
+    restoreLimited?: string
 }
 
 /** The states a v2 notice can show; the last three are the closing notice that comes with the delayed stop. */
@@ -283,6 +289,11 @@ function onlySavePending(kinds: InFlightKind[]): boolean {
     return kinds.length > 0 && kinds.every((kind) => kind === 'save')
 }
 
+/** True when a backup restore is the work the card shows: no reply, speech, image or translation outranks it. */
+function restoreShown(kinds: InFlightKind[]): boolean {
+    return kinds.includes('restore') && stateOf(kinds) === 'working'
+}
+
 function noticeFor(kinds: InFlightKind[], labels: KeepAliveLabels): Notice {
     if (onlySavePending(kinds)) {
         return { title: labels.savePending, stopLabel: '' }
@@ -290,7 +301,7 @@ function noticeFor(kinds: InFlightKind[], labels: KeepAliveLabels): Notice {
     const chat = kinds.includes('chat')
     const stoppable = chat || kinds.includes('utility') || kinds.includes('tts')
     return {
-        title: chat ? labels.generating : labels.working,
+        title: chat ? labels.generating : restoreShown(kinds) ? labels.restoring ?? labels.working : labels.working,
         stopLabel: stoppable ? labels.stop : '',
     }
 }
@@ -326,6 +337,8 @@ export function createKeepAliveConsumer(deps: KeepAliveDeps): KeepAliveConsumer 
     let countTimer: ReturnType<typeof setInterval> | null = null
     // When the latest start or update went to the host; the stream-note pushes are spaced from it (MC-1499).
     let lastNoticeAt = 0
+    // Set when the system ended the service on its time limit while a restore ran; cleared once no work is in flight.
+    let systemLimited = false
     // Built on the first count that needs it, once: the constructor costs real time on the cold-start path.
     let numberFormatMemo: Intl.NumberFormat | null = null
     const numberFormat = {
@@ -469,7 +482,7 @@ export function createKeepAliveConsumer(deps: KeepAliveDeps): KeepAliveConsumer 
             case 'translating':
                 return v2Deps.since('translate')
             case 'working': {
-                const starts = (['request', 'embed', 'busy'] as const)
+                const starts = (['request', 'embed', 'busy', 'restore'] as const)
                     .map((kind) => v2Deps.since(kind))
                     .filter((start): start is number => start !== null)
                 return starts.length > 0 ? Math.min(...starts) : null
@@ -488,6 +501,22 @@ export function createKeepAliveConsumer(deps: KeepAliveDeps): KeepAliveConsumer 
         const label = v2Deps.labels().characters
         const count = record === null || label === undefined ? null : v2Deps.characters?.(record.target) ?? null
         return label === undefined || count === null ? '' : fillLang(label, { count: numberFormat.format(count) })
+    }
+
+    /**
+     * The line under a restore's title. The system's limit outranks the hidden line: once the service was ended it
+     * stays true until the work ends. A hidden page may stop running at once, so the line is sent when the page hides,
+     * before anything can freeze it.
+     */
+    const restoreText = (kinds: InFlightKind[], v2Deps: KeepAliveV2Deps): string => {
+        if (!restoreShown(kinds)) {
+            return ''
+        }
+        const labels = v2Deps.labels()
+        if (systemLimited) {
+            return labels.restoreLimited ?? ''
+        }
+        return v2Deps.pageHidden?.() === true ? labels.restoreHidden ?? '' : ''
     }
 
     /** The notice for work in flight. Only a reply state names a chat; image, translation and other work never do. */
@@ -511,7 +540,7 @@ export function createKeepAliveConsumer(deps: KeepAliveDeps): KeepAliveConsumer 
             speaking: stateLabels.speaking,
             image: stateLabels.image,
             translating: stateLabels.translating,
-            working: labels.working,
+            working: restoreShown(kinds) ? labels.restoring ?? labels.working : labels.working,
             savePending: labels.savePending,
             finishing: labels.finishing,
             stopped: stateLabels.stopped,
@@ -521,7 +550,7 @@ export function createKeepAliveConsumer(deps: KeepAliveDeps): KeepAliveConsumer 
             v: 2,
             state,
             title,
-            text: state === 'generating' && chatLive(kinds) ? countText(record, v2Deps) : '',
+            text: state === 'generating' && chatLive(kinds) ? countText(record, v2Deps) : restoreText(kinds, v2Deps),
             startedAt: startedAtOf(state, v2Deps),
             stopLabel: state === 'generating' || state === 'speaking' ? labels.stop : '',
             publicTitle: title,
@@ -633,6 +662,7 @@ export function createKeepAliveConsumer(deps: KeepAliveDeps): KeepAliveConsumer 
             trackChat(kinds, v2)
         }
         if (kinds.length === 0) {
+            systemLimited = false
             // Before the running check: an outcome that ends while the service is not running (after the
             // system's time limit) is discarded here, so a later unrelated save run cannot show it.
             const outcome = deps.v2?.takeRunOutcome() ?? null
@@ -741,6 +771,20 @@ export function createKeepAliveConsumer(deps: KeepAliveDeps): KeepAliveConsumer 
         running = false
         shown = null
         shownJson = null
+        // A restore goes on without the service; the notice returns, with the limit named, when the page next shows.
+        if (deps.kinds().includes('restore')) {
+            systemLimited = true
+        }
+    }
+    // A restore's notice depends on whether the page is hidden, and a limited one needs the service started again,
+    // which the system allows only while the app is in front.
+    const visibilityHook = (): void => {
+        if (deps.kinds().includes('restore')) {
+            sync()
+        }
+    }
+    if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', visibilityHook)
     }
     window.__risuTaniumKeepAliveStop = stopHook
     window.__risuTaniumKeepAliveTimeout = timeoutHook
@@ -757,6 +801,9 @@ export function createKeepAliveConsumer(deps: KeepAliveDeps): KeepAliveConsumer 
         dispose() {
             unsubscribe()
             unsubscribeChanges?.()
+            if (typeof document !== 'undefined') {
+                document.removeEventListener('visibilitychange', visibilityHook)
+            }
             cancelLinger()
             stopCounting()
             if (window.__risuTaniumKeepAliveStop === stopHook) {
@@ -820,6 +867,7 @@ export function startKeepAliveService(): KeepAliveConsumer | null {
         labels: () => ({
             generating: language.keepAliveGenerating,
             working: language.keepAliveWorking,
+            restoring: language.keepAliveRestoring,
             finishing: language.keepAliveFinishing,
             savePending: language.keepAliveSavePending,
             stop: language.keepAliveStop,
@@ -838,6 +886,8 @@ export function startKeepAliveService(): KeepAliveConsumer | null {
                 repliesStopped: language.keepAliveRepliesStopped,
                 assistantWorking: language.keepAliveAssistantWorking,
                 characters: language.keepAliveCharacters,
+                restoreHidden: language.keepAliveRestoreHidden,
+                restoreLimited: language.keepAliveRestoreLimited,
             }),
             takeRunOutcome,
             chatTarget: inFlightChatTarget,
