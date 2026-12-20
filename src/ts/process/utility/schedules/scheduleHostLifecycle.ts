@@ -13,8 +13,15 @@ import { liveUtilityConversationIds, onUtilityRunEnded, onUtilityRunStarted } fr
  * and starts nothing, whatever it was started with.
  */
 
-export type IntakeTrigger = 'boot' | 'visible'
-export type IntakeStart = (trigger: IntakeTrigger) => Promise<void>
+export type IntakeTrigger = 'boot' | 'visible' | 'export'
+/**
+ * What one finished pass found outside the database, in three disjoint sets: replies refused before any write (`held`), occurrences
+ * whose record is still being written or not yet settled (`deferred`), and records the page cannot read, strays included
+ * (`unreadable`).
+ */
+export interface IntakeCount { held: number, deferred: number, unreadable: number }
+/** Settles with the final pass's count, or null when that pass could not list the host. */
+export type IntakeStart = (trigger: IntakeTrigger) => Promise<IntakeCount | null>
 
 const visibleSubscribers = new Set<() => void>()
 const hiddenSubscribers = new Set<() => void>()
@@ -65,6 +72,22 @@ export async function runIntake(trigger: IntakeTrigger): Promise<void> {
         await intake(trigger)
     } catch (error) {
         console.error('Schedules: The intake pass failed:', error)
+    }
+}
+
+/**
+ * Runs the registered intake once and settles with its final pass's count: `'unregistered'` with no intake, null when the pass
+ * could not list the host or rejected (logged). A caller reads neither of the last two as "nothing is held".
+ */
+export async function runIntakeForCount(trigger: IntakeTrigger): Promise<IntakeCount | null | 'unregistered'> {
+    if (intake === null) {
+        return 'unregistered'
+    }
+    try {
+        return await intake(trigger)
+    } catch (error) {
+        console.error('Schedules: The intake pass failed:', error)
+        return null
     }
 }
 

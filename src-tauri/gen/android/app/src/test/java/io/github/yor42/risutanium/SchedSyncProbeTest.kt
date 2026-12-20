@@ -19,8 +19,8 @@ private class ProbeInlineWorker : SchedWorker {
 }
 
 // The page's probe reads the host's answer to `sync` with the text `probe`, which is not a JSON patch. An open host (a sender
-// registered and sync open) rejects it as `bad-patch` before it takes the lock and touches no file; a closed one answers
-// `dormant` before any file access. The page opens its claims on `bad-patch` only, so these answers are its whole premise.
+// registered and sync open, as in production) rejects it as `bad-patch` before it takes the lock and touches no file; a
+// closed one (no sender, or the `syncOpen = false` seam) answers `dormant` before any file access. The page opens its claims on `bad-patch` only, so these answers are its whole premise.
 class SchedSyncProbeTest {
   private lateinit var dir: File
   private val clock = TestClock(T_S1 + 1000)
@@ -55,7 +55,7 @@ class SchedSyncProbeTest {
     if (syncOpen) {
       SchedBridge({ current }, { ProbeInlineWorker() }, { events.add("rearm:$it") }, { events.add("afterClear") }, { logs.add(it) }, syncOpen = true)
     } else {
-      SchedBridge({ current }, { ProbeInlineWorker() }, { events.add("rearm:$it") }, { events.add("afterClear") }, { logs.add(it) })
+      SchedBridge({ current }, { ProbeInlineWorker() }, { events.add("rearm:$it") }, { events.add("afterClear") }, { logs.add(it) }, syncOpen = false)
     }
 
   private fun probe(bridge: SchedBridge, id: Int): String {
@@ -78,10 +78,20 @@ class SchedSyncProbeTest {
     nothingTouched()
   }
 
-  // The activity builds the bridge with sync closed: the same state answers dormant, whatever is registered.
+  // K-T7: the bridge the activity builds (default `syncOpen`) over the registered state answers bad-patch, so the
+  // page's probe opens its claims on the production host; no file is written.
+  @Test
+  fun theProductionBuiltBridgeAnswersBadPatchAndWritesNothing() {
+    val state = state()
+    assertTrue(state.runSender != null)
+    val production = SchedBridge({ state }, { ProbeInlineWorker() }, { events.add("rearm:$it") }, { events.add("afterClear") }, { logs.add(it) })
+    assertEquals("""{"id":6,"method":"sched.sync","ok":false,"code":"bad-patch"}""", probe(production, 6))
+    nothingTouched()
+  }
+
+  // The test seam closes sync explicitly: the same state answers dormant, whatever is registered.
   @Test
   fun aClosedHostAnswersDormantAndWritesNothing() {
-    assertFalse(SCHED_SYNC_OPEN)
     val state = state()
     assertTrue(state.runSender != null)
     assertEquals("""{"id":2,"method":"sched.sync","ok":false,"code":"dormant"}""", probe(bridge(state, false), 2))

@@ -9,6 +9,8 @@
  *    writes nothing, and after the writer opens no vault call is made (the section comes from that snapshot).
  *  - Saved Utility conversations that could not be read are named in one confirm right after the key confirm and before
  *    the seal derivation and the writer; a decline writes nothing, and with nothing to name nothing is asked.
+ *  - The scheduled replies this device holds outside the database are counted after one intake pass, before the key snapshot, and
+ *    named in one confirm after the conversation confirm and before the seal derivation and the writer; a decline writes nothing.
  *  - Every store2 unit read of the walk happens while this export's busy entry is registered, and before the
  *    first `s/`, `i/` or `a/` entry is written. The automatic collection pass neither starts nor continues
  *    past a batch while busy, so the walk never reads a unit a pass removed.
@@ -46,6 +48,7 @@ import { legacyInlayStore, listAppInlayKeys, withInlayLock } from '../process/fi
 import { ensureGestureForWriter, openWriterOutsideBusy, runExport, type ExportSession, type ExportShellCard } from './exportShell'
 import { liveRtbExportConversations, type RtbExportConversations } from './exportConversations'
 import { liveRtbExportKeys, type RtbExportKeys } from './exportKeys'
+import { liveRtbExportScheduledReplies, type RtbExportScheduledReplies } from './exportScheduledReplies'
 import { openInlay } from './inlayBackupExport'
 import type { ExportOmitted, ExportOutcome } from './operationEnd'
 import { CoalescingSink } from './rtb/coalescingSink'
@@ -126,6 +129,12 @@ export interface RtbExportDeps {
      * caller cannot drop the confirm by omission.
      */
     conversations: RtbExportConversations | null
+    /**
+     * The scheduled replies this device holds outside the database: one intake pass runs first (bounded, cancellable), then one
+     * confirm after the conversation confirm and before the seal derivation and the writer names them; a decline writes nothing.
+     * `null` only for a caller that has none to name; it is required so a new caller cannot drop the confirm by omission.
+     */
+    scheduledReplies: RtbExportScheduledReplies | null
     /**
      * The deflater of this export's store2 blocks and other local-form entries, built once the writer is about to run;
      * it is terminated on every exit. Without it the blocks deflate on the calling thread.
@@ -252,6 +261,8 @@ async function writeExport(deps: RtbExportDeps, options: RtbExportOptions, sessi
 
     emit({ phase: 'opening' })
     session.cancel.throwIfCancelled()
+    // The intake pass and its wait come first, so a reply it can import lands before the save and no wait sits between the last prompt and the writer.
+    const scheduledReplies = deps.scheduledReplies === null ? null : await deps.scheduledReplies.leftOut(session)
     // The wrapped keys are read and confirmed before the seal derivation and every writer step, so a decline writes nothing
     // and no vault call is needed once the writer is open.
     const keySnapshot = deps.keys === null ? null : await deps.keys.snapshot()
@@ -261,6 +272,9 @@ async function writeExport(deps: RtbExportDeps, options: RtbExportOptions, sessi
     // Unreadable saved conversations are left out of the file; one confirm names them before anything is written.
     const unreadableConversations = deps.conversations === null ? [] : deps.conversations.unreadable()
     if (deps.conversations !== null && unreadableConversations.length > 0 && !await deps.conversations.confirm(session, unreadableConversations)) {
+        return { status: 'declined', cause: 'incomplete-data-declined' }
+    }
+    if (deps.scheduledReplies !== null && scheduledReplies !== null && !await deps.scheduledReplies.confirm(session, scheduledReplies)) {
         return { status: 'declined', cause: 'incomplete-data-declined' }
     }
     session.cancel.throwIfCancelled()
@@ -570,6 +584,7 @@ export function liveRtbExportDeps(): RtbExportDeps {
         clock: Date.now,
         keys: liveRtbExportKeys(),
         conversations: liveRtbExportConversations(),
+        scheduledReplies: liveRtbExportScheduledReplies(),
         blockDeflater: liveBlockDeflater,
         native: liveRtbNativeDeps(async () => {
             try {

@@ -12,7 +12,7 @@ import { createHostChannelFake, type HostChannelFake } from 'src/ts/android/host
 import { nativeSyncState, resetSchedProbeForTests } from 'src/ts/android/schedHost'
 import { startUtilityRun } from '../../utilityRuns.svelte'
 import {
-    onHostHidden, onHostVisible, registerIntake, resetHostLifecycleForTests, runIntake, startHostLifecycle,
+    onHostHidden, onHostVisible, registerIntake, resetHostLifecycleForTests, runIntake, runIntakeForCount, startHostLifecycle,
 } from '../scheduleHostLifecycle'
 
 let fake: HostChannelFake
@@ -96,7 +96,7 @@ describe('A1-T17 the hub with the probe open', () => {
 
     test('visible runs the visible subscribers and then the intake with the visible trigger', async () => {
         const order: string[] = []
-        const intake = vi.fn(async (trigger: string) => { order.push(`intake:${trigger}`) })
+        const intake = vi.fn(async (trigger: string) => { order.push(`intake:${trigger}`); return null })
         registerIntake(intake)
         startHostLifecycle()
         onHostVisible(() => { order.push('subscriber') })
@@ -122,7 +122,7 @@ describe('A1-T17 the hub with the probe open', () => {
 
     test('runIntake waits for the intake pass to end', async () => {
         let release = (): void => { }
-        registerIntake(() => new Promise<void>((resolve) => { release = resolve }))
+        registerIntake(() => new Promise<null>((resolve) => { release = () => resolve(null) }))
         let done = false
         const pending = runIntake('boot').then(() => { done = true })
         await settle()
@@ -133,11 +133,35 @@ describe('A1-T17 the hub with the probe open', () => {
     })
 })
 
+describe('T-B6 runIntakeForCount', () => {
+    test('answers unregistered with no intake', async () => {
+        await expect(runIntakeForCount('export')).resolves.toBe('unregistered')
+    })
+
+    test('a rejecting intake answers null and is logged, never a count', async () => {
+        registerIntake(async () => { throw new Error('intake failed') })
+        await expect(runIntakeForCount('export')).resolves.toBeNull()
+        expect(console.error).toHaveBeenCalled()
+    })
+
+    test('passes the trigger through and answers the count the intake settled with', async () => {
+        const intake = vi.fn(async (_trigger: string) => ({ held: 2, deferred: 1, unreadable: 3 }))
+        registerIntake(intake)
+        await expect(runIntakeForCount('export')).resolves.toEqual({ held: 2, deferred: 1, unreadable: 3 })
+        expect(intake).toHaveBeenCalledWith('export')
+    })
+
+    test('an intake that settled with no count answers null', async () => {
+        registerIntake(async () => null)
+        await expect(runIntakeForCount('export')).resolves.toBeNull()
+    })
+})
+
 describe('A1-T17 the hub with a probe that is not open', () => {
     test.each(['dormant', 'other'])('a %s probe sends and runs nothing', async (code) => {
         syncCode = code
         await nativeSyncState()
-        const intake = vi.fn(async () => { })
+        const intake = vi.fn(async () => null)
         const hidden = vi.fn()
         registerIntake(intake)
         startHostLifecycle()

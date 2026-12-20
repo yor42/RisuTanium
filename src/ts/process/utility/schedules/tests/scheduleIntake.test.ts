@@ -627,3 +627,87 @@ describe('the chain, paging and the subscribers', () => {
         await expect(runPass()).resolves.toBeUndefined()
     })
 })
+
+describe('T-B1 the count a pass resolves with: replies held outside the database', () => {
+    const zero = { held: 0, deferred: 0, unreadable: 0 }
+    const refusedAnswer = { kind: 'refused', code: 'io' } as const
+
+    test.each([
+        ['a success record whose conversation is gone is held before any write', () => {
+            env.conversations.clear()
+            env.rows = [row('ck1')]
+            env.records = [record('k1')]
+        }, { held: 1, deferred: 0, unreadable: 0 }],
+        ['an unreadable record of an occurrence with a row is counted unreadable', () => {
+            env.rows = [row('ck1')]
+            env.records = [record(attemptKey(1), { blob: null, state: 'unreadable', outcome: null, status: null })]
+        }, { held: 0, deferred: 0, unreadable: 1 }],
+        ['a stray record is counted unreadable', () => {
+            env.records = [record('k1', { state: 'unreadable', blob: null, outcome: null, status: null })]
+        }, { held: 0, deferred: 0, unreadable: 1 }],
+        ['a readable record with no row is deferred', () => {
+            env.records = [record('k1')]
+        }, { held: 0, deferred: 1, unreadable: 0 }],
+        ['a live record beside a row is deferred', () => {
+            env.rows = [row('ck1')]
+            env.records = [record('k1', { state: 'live', outcome: null, status: null })]
+        }, { held: 0, deferred: 1, unreadable: 0 }],
+    ])('counted: %s', async (_name, arrange, expected) => {
+        arrange()
+        expect(await intake.start('boot')).toEqual(expected)
+    })
+
+    test.each([
+        ['the acknowledgement is refused after a covered import', () => {
+            env.ackAnswer = refusedAnswer
+            env.rows = [row('ck1')]
+            env.records = [record('k1')]
+        }],
+        ['the acknowledgement is refused on a record-less occurrence', () => {
+            env.ackAnswer = refusedAnswer
+            env.rows = [row('ck1', { state: 'skipped' })]
+        }],
+        ['the consume is refused after a covered import', () => {
+            env.consumeAnswer = refusedAnswer
+            env.rows = [row('ck1')]
+            env.records = [record('k1')]
+        }],
+        ['the consume is refused on a no-success occurrence', () => {
+            env.consumeAnswer = refusedAnswer
+            env.rows = [row('ck1', { state: 'failed', reason: 'http 500' })]
+            env.records = [record('k1', { outcome: 'done', status: 500 })]
+        }],
+        ['the import is written but no commit covers it', () => {
+            env.commit = false
+            env.rows = [row('ck1')]
+            env.records = [record('k1')]
+        }],
+    ])('not counted: %s', async (_name, arrange) => {
+        arrange()
+        expect(await intake.start('boot')).toEqual(zero)
+    })
+
+    test('a counted pass followed by a pass that cannot list resolves null, not the earlier count', async () => {
+        env.records = [record('k1')]
+        expect(await intake.start('boot')).toEqual({ held: 0, deferred: 1, unreadable: 0 })
+        env.listAnswer = 'refused'
+        expect(await intake.start('boot')).toBeNull()
+    })
+
+    test('a start during a running pass resolves with the count of the pass that re-ran', async () => {
+        env.rows = [row('ck1')]
+        env.records = [record('k1')]
+        let second: Promise<unknown> | null = null
+        env.onReplay = () => {
+            env.onReplay = () => { }
+            env.sealed = true
+            env.rows = []
+            env.records = []
+            second = intake.start('visible')
+        }
+        const first = await intake.start('boot')
+        expect(first).toEqual(zero)
+        expect(await second).toEqual(zero)
+        expect(intake.held()).toBe(0)
+    })
+})

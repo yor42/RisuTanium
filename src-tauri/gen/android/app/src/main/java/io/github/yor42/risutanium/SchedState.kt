@@ -15,7 +15,8 @@ import kotlin.concurrent.withLock
 //   - The run sender and the record-verdict resolver are registered through the same lazy initialisation
 //     (schedStateWith), never from an activity. Registering them touches no file and no Keystore: the
 //     vault is resolved when a send needs it. Whether the page may sync is a separate switch
-//     (SCHED_SYNC_OPEN): while it is closed no entry reaches the store, so no claim is granted and nothing
+//     (SCHED_SYNC_OPEN, open): `sync` answers `dormant` while no sender is registered, and a bridge built
+//     with `syncOpen = false` also keeps every entry out of the store, so no claim is granted and nothing
 //     is written, and an abandoned claim reads OTHER.
 
 // What a send reads and reports. `gate` is noteAttempt for this claim: it is called immediately before

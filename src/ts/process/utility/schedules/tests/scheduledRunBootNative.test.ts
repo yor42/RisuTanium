@@ -211,7 +211,7 @@ describe('A1-T12 and A1-T13 an unknown answer', () => {
 describe('A1-T14 dormancy end to end', () => {
     test('with a dormant probe the boot makes no host call but the probe, starts no hub and runs no intake', async () => {
         syncCode = 'dormant'
-        const intake = vi.fn(async () => { })
+        const intake = vi.fn(async () => null)
         const nativeSync = vi.fn(async () => { })
         registerIntake(intake)
         registerNativeSync(nativeSync)

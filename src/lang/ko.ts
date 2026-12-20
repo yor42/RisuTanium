@@ -4779,6 +4779,8 @@ export const languageKorean = {
     "backupConversationsConfirm": (what: string) => `.bin 백업에는 저장된 유틸리티 및 하이브리드 대화나 그 한도를 담을 자리가 없어서, 이 백업에서는 다음이 빠져요: ${what}. 이 기기에는 그대로 남아 있고, .rtb 백업에는 포함돼요. 이들 없이 백업을 만들까요?`,
     "backupAssistantsConfirm": (what: string, names: string[], more: number) => `.bin 백업에는 어시스턴트를 담을 자리가 없어서, 이 백업에서는 다음이 빠져요: ${what}. 이 기기에는 그대로 남아 있고, .rtb 백업에는 포함돼요. 이들 없이 백업을 만들까요?${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n...외 ${more}개` : ''}` : ''}`,
     "backupSchedulesConfirm": (what: string) => `.bin 백업에는 알림 및 예약 실행을 담을 자리가 없어서, 이 백업에서는 다음이 빠져요: ${what}. 이 기기에는 그대로 남아 있고, .rtb 백업에는 포함돼요. 이들 없이 백업을 만들까요?`,
+    "backupScheduledRepliesConfirm": (total: number, unreadable: number) => `이 기기에는 데이터 밖에 예약된 답장이 ${total}개 있어서, 이 백업에는 포함되지 않아요.${unreadable > 0 ? (total === 1 ? ' 이 답장은 읽을 수 없었어요.' : ` 그중 ${unreadable}개는 읽을 수 없었어요.`) : ''} 이들 없이 백업을 만들까요?`,
+    "backupScheduledRepliesUncheckedConfirm": `이 기기에는 데이터 밖에 예약된 답장이 있을 수 있는데, 지금은 확인할 수 없었어요. 이 백업에는 포함되지 않아요. 그래도 백업을 만들까요?`,
     "backupAssistantMemoryConfirm": (what: string) => `.bin 백업에는 어시스턴트 메모리 노트를 담을 자리가 없어서, 이 백업에서는 다음이 빠져요: ${what}. 이 기기에는 그대로 남아 있고, .rtb 백업에는 포함돼요. 이들 없이 백업을 만들까요?`,
     "backupSlashCommandsConfirm": (what: string, names: string[], more: number) => `.bin 백업에는 사용자 지정 슬래시 명령어를 담을 자리가 없어서, 이 백업에서는 다음이 빠져요: ${what}. 이 기기에는 그대로 남아 있고, .rtb 백업에는 포함돼요. 이들 없이 백업을 만들까요?${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n...외 ${more}개` : ''}` : ''}`,
     "backupMcpServersConfirm": (what: string, names: string[], more: number) => `.bin 백업에는 MCP 서버나 그 비밀 값을 담을 자리가 없어서, 이 백업에서는 다음이 빠져요: ${what}. 이 기기에는 그대로 남아 있고, .rtb 백업에는 포함돼요. 이들 없이 백업을 만들까요?${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n...외 ${more}개` : ''}` : ''}`,

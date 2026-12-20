@@ -165,6 +165,7 @@ async function exportKeys(): Promise<{ result: RtbExportResult, bytes: Uint8Arra
         },
         keys: liveRtbExportKeys(),
         conversations: null,
+        scheduledReplies: null,
     }
     const result = await runRtbExportGuarded(deps, { fileName: 'test.rtb' })
     return { result, bytes: built.writer.bytes(), opens }

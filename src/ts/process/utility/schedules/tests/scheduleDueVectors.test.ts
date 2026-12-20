@@ -174,6 +174,8 @@ function headerVectors(): unknown {
         { name: 'name-with-space', headers: { 'X Note': 'a' }, sendable: false },
         { name: 'name-with-colon', headers: { 'X:Note': 'a' }, sendable: false },
         { name: 'name-empty', headers: { '': 'a' }, sendable: false },
+        { name: 'name-non-ascii', headers: { 'Xé': 'a' }, sendable: false },
+        { name: 'name-with-nul', headers: { 'X\u0000': 'a' }, sendable: false },
         ...RESERVED_HEADER_NAMES.map((name) => ({ name: `reserved-${name}`, headers: { [name]: 'x' }, sendable: false })),
         { name: 'reserved-mixed-case', headers: { 'Content-LENGTH': '3' }, sendable: false },
     ]

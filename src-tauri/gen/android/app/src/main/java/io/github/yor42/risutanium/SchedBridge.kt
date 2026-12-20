@@ -8,9 +8,9 @@ package io.github.yor42.risutanium
 //     file or on a lock. A reply is handed to `deliver` from the worker; the caller posts it to the main thread.
 //   - Every request that carries an id gets exactly one answer: a Throwable on the worker, a missing store, a
 //     worker that cannot queue, and a malformed call all answer the fixed code `other`.
-//   - `sync` answers the fixed refusal `dormant` and touches no file while no RunSender is registered or
-//     SCHED_SYNC_OPEN is false, so no build ever creates a file under the sched directory before the page
-//     side exists (B1). The production bridge never passes `syncOpen`; the tests do.
+//   - `sync` answers the fixed refusal `dormant` and touches no file while no RunSender is registered, so a
+//     state without a sender never creates a file under the sched directory (B1). The production bridge
+//     relies on the default `syncOpen` (SCHED_SYNC_OPEN, open); a test passes `syncOpen = false` to close it.
 //   - The sender never runs on the worker (it has its own job thread), so `sync` and `clear` answer while a
 //     sender is blocked (B7).
 //   - Replies and logs carry fixed codes only: never an entry's text, a URL, a header or a prompt.
@@ -28,9 +28,10 @@ const val SCHED_CODE_OTHER = "other"
 const val SCHED_LOG_BRIDGE = "sched-bridge"
 const val SCHED_LOG_LEGACY = "sched-legacy"
 
-// Compile-time dormancy of `sync`. The sender is registered at build, but until the page side can claim and
-// read back its runs, no entry may reach the store. Flipping this is the one change that opens the path.
-const val SCHED_SYNC_OPEN = false
+// Compile-time switch for `sync`. It is open: the page side can claim and read back its runs, so an entry may
+// reach the store once a RunSender is registered. `sync` still answers `dormant` while none is, and the
+// `syncOpen` constructor parameter lets a test close it.
+const val SCHED_SYNC_OPEN = true
 
 // The most items one snapshot asks about.
 private const val SNAPSHOT_MAX_ITEMS = 256
@@ -42,7 +43,7 @@ class SchedBridge(
   private val rearm: (RearmReason) -> Unit,
   private val afterClear: () -> Unit,
   private val log: (String) -> Unit,
-  // A test seam. The production bridge uses the default.
+  // A test seam that can close sync. The production bridge uses the default.
   private val syncOpen: Boolean = SCHED_SYNC_OPEN
 ) {
   // Never throws. `deliver` is called once for a request with an id, from the worker (or from this thread when

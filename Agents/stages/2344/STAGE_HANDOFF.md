@@ -45,3 +45,24 @@ Gate 2 (opus-reviewer): `g2-a2-r1.md` [REJECT] F1 (caps order), F2 (seal re-chec
 3. Product: user-facing copy for refusals and the `native-refused` message (UI ticket); notice titles use existing keys.
 4. A Responses-format preset cannot be armed through the real path (`UTILITY_FORMATS`); its preparer branch is tested through the scripted preview only.
 5. One test-only `Record<string, any>` in `schedulePrepare.test.ts`.
+
+---
+
+# PR-B (export warning, native header backstop, flip), closes #2344
+
+Branch `claude/b2b2` from origin/main 812861511 (A1 #2362 and A2 #2380 merged). Carries `Closes #2344` and `Refs #2150`.
+
+## Completed
+- **B-S1:** `src/ts/drive/exportScheduledReplies.ts` runs one intake pass (bounded by `SCHED_HOST_TIMEOUT_MS` plus `EXPORT_INTAKE_CEILING_MS`, Cancel race is a defensive guard) and asks one confirm naming scheduled replies held outside the database before any `.bin` (full, partial) or `.rtb` export; a decline writes nothing. Counted set per Gate 1 (deferred only from pre-import branches; held only unreadable, refused-before-write, strays). `scheduleIntake.ts` and `scheduleHostLifecycle.ts` return the count; two new en.ts keys in all 7 locales (translator).
+- **B-S2:** `SchedHeaderRules` in `SchedSender.kt` (token names, reserved names, values with C0 or DEL refuse; failure `prepare (request)`, no retry), shared `header-control-vectors.json` (rows `name-non-ascii`, `name-with-nul` added). Non-ASCII narrowing dropped (MC-13805; R-B3 stays an UNVERIFIED follow-up).
+- **B-S3:** `SCHED_SYNC_OPEN = true`; `SchedBridgeTest`, `SchedClaimsBridgeOpsTest`, `SchedSyncProbeTest`, `SchedRegistrationTest` updated (production sync opens only with a registered sender).
+- Rulings MC-13802 (refused-for-good armed schedules stay as is), MC-13803 (R2 window accepted), MC-13804 (Wi-Fi window for D1/D3), MC-13805 (orchestrator decision) in `Agents/mc/b2b2b.md`.
+
+## Gates
+Gate 1: `g1b-r1.md` [REJECT] S1-S5, `g1b-r2.md` [EDITORIAL]. Plan: `PLANB2.md` plus `AMEND-B.md`. Gate 2 (opus-reviewer, three contracts): `g2b-r1.md` [EDITORIAL].
+
+## Leftovers
+1. Gate 2 non-blocking: two uncovered counted-held exits in T-B1 (stretch refusal, first parse hold), a vectors row with token punctuation in a header name, cn/zh-Hant singular pronoun.
+2. R-B3: whether Android's client sends non-ASCII header values (UNVERIFIED).
+3. Refusal copy, the typed `native-refused` message and notice titles for the UI ticket.
+4. Device rows (Note 9 phone 1, debug HEAD APK b4b8395a, base APK fd32271f at 812861511, Wi-Fi off; evidence in %TEMP%isu-b2b2dev1 and dev2): D6 schedule armed before the update stays armed with the same data after `install -r`, no crash lines, native per-id absence UNVERIFIED (the page does not expose the id; snapshot returns no entry text). D5: probe `bad-patch` (open), the `.bin` export asked its three fork-only confirms and no scheduled-replies confirm (nothing held) and reached the native save sheet in under 3 s; the sheet is the maintainer's to tap, so the write and the `.rtb` export are UNVERIFIED. After HOME at the save sheet and relaunch the page was alive but painted blank (undiagnosed, not reproduced). D2: three edits each reached the native arm (arm.at) within about 100 ms of the Save click, before HOME; CDP answered while hidden (R5: JS runs after hide); the hidden-landing path itself was not exercised. D1 and D3 (native run after the flip, Wi-Fi window MC-13804) NOT RUN: the master "Scheduled runs" switch is a disabled checkbox on this build ("can be set up, but they won't run until a later update"), so no schedule is switched on, no SCHED_RUN job or alarm is registered (dumpsys jobscheduler/alarm checked) and the native send path is unreachable until the UI ticket enables the switch. D4 (preview cost) NOT RUN. Native run behaviour after the flip therefore stays UNVERIFIED on a device; unit and mutant evidence only.

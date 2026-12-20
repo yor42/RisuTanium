@@ -4826,6 +4826,8 @@ export const languageChineseTraditional = {
     "backupConversationsConfirm": (what: string) => `.bin 備份中沒有存放已儲存的工具和混合對話或其限制的位置，因此此備份不會包含：${what}。它們仍保留在此裝置上，.rtb 備份則會包含它們。是否建立不含它們的備份？`,
     "backupAssistantsConfirm": (what: string, names: string[], more: number) => `.bin 備份中沒有存放助理的位置，因此此備份不會包含：${what}。它們仍保留在此裝置上，.rtb 備份則會包含它們。是否建立不含它們的備份？${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n……另有 ${more} 項` : ''}` : ''}`,
     "backupSchedulesConfirm": (what: string) => `.bin 備份中沒有存放提醒和排程執行的位置，因此此備份不會包含：${what}。它們仍保留在此裝置上，.rtb 備份則會包含它們。是否建立不含它們的備份？`,
+    "backupScheduledRepliesConfirm": (total: number, unreadable: number) => `此裝置上有 ${total} 則排程回覆存放在資料之外，因此此備份不會包含它們。${unreadable > 0 ? (total === 1 ? '該回覆無法讀取。' : `其中 ${unreadable} 則無法讀取。`) : ''}是否建立不含它們的備份？`,
+    "backupScheduledRepliesUncheckedConfirm": `此裝置上可能有存放在資料之外的排程回覆，但目前無法檢查。此備份不會包含它們。是否仍要建立備份？`,
     "backupAssistantMemoryConfirm": (what: string) => `.bin 備份中沒有存放助理記憶筆記的位置，因此此備份不會包含：${what}。它們仍保留在此裝置上，.rtb 備份則會包含它們。是否建立不含它們的備份？`,
     "backupSlashCommandsConfirm": (what: string, names: string[], more: number) => `.bin 備份中沒有存放自訂斜線指令的位置，因此此備份不會包含：${what}。它們仍保留在此裝置上，.rtb 備份則會包含它們。是否建立不含它們的備份？${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n……另有 ${more} 項` : ''}` : ''}`,
     "backupMcpServersConfirm": (what: string, names: string[], more: number) => `.bin 備份中沒有存放 MCP 伺服器或其機密值的位置，因此此備份不會包含：${what}。它們仍保留在此裝置上，.rtb 備份則會包含它們。是否建立不含它們的備份？${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n……另有 ${more} 項` : ''}` : ''}`,
