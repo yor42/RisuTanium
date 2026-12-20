@@ -1,0 +1,8 @@
+# #2377 stage handoff: Iris v2 sizing (docs only)
+
+- PR: branch `claude/irissize`, `Refs #2377`, `Refs #2374`, `Refs #2375`, `Refs #2376`, no closing keyword (the tickets stay open until their engine stages merge). Packet: `SIZING.md` here.
+- Governing ruling: MC-13883 (already recorded in `Agents/mc/voicerulings.md`); this session decided nothing and wrote no MC entries (block 13830..13839 unused).
+- Finding: an Iris engine already exists as a parallel stack (about 6.9k non-blank non-test LOC). Hybrid has no built-in app-data write tool. Recommended design: keep and re-bind the Iris propose/apply core (about 4.5k LOC) as the single write path, add typed read tools and a built-in assistant record to Hybrid, then delete the Iris session/history/prompt/modal shell (about 1.9k LOC) after parity.
+- Stages: E0 re-bind core to a target (T2), E1 read family (T2), E2 built-in record (T2), E3 proposal path in Hybrid runs (T2), E4 background HTML rules (T2), E5 create/delete character (T2), E6 wider write kinds, E7 history migration (T2), E8 retire shell; UI-1 and UI-2 are separate Opus frontend-design sessions.
+- Verification: doc-verifier checked 10 claim groups (4 verified, 6 corrected in the packet). Still [U]: per-result size cap, Iris propose audit entry, `.rtb` `side.iris` layout, asset GC with trashed characters, dirty-block dependencies of create/delete, callers of the 13 `internal:risuai` write tools.
+- Next: the grilling step (MC-778) and the 19 questions in SIZING.md Section 9, asked by the maintainer-facing session with AskUserQuestion; then designer for E0/E1. Starts only after the maintainer is asked.
