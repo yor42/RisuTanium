@@ -316,6 +316,19 @@ describe('U9 secrets (NM)', () => {
     })
 })
 
+describe('the program rights note (#2174)', () => {
+    test('a program server says it runs with the user\'s rights outside folder access; a URL server does not', () => {
+        const root = open(null)
+        expect(maybe(root, 'server-editor-program-rights')).toBeNull()
+        const kind = root.querySelector<HTMLSelectElement>('[data-testid="server-editor-kind"]')!
+        kind.value = 'stdio'
+        kind.dispatchEvent(new Event('change', { bubbles: true }))
+        flushSync()
+        expect(text.programRightsNote).toContain('not limited to the folders')
+        expect(maybe(root, 'server-editor-program-rights')?.textContent).toBe(text.programRightsNote)
+    })
+})
+
 describe('U10 rename of a record over today\'s limits (NM)', () => {
     test('a stdio record with more arguments than the writer allows is renamed', () => {
         // A newer build's larger limit: writer output plus a hand-extended argument list.

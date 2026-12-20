@@ -124,11 +124,14 @@ vi.mock('../../../stores.svelte', async () => {
 
 vi.mock('../../../alert', () => ({
     alertError: vi.fn(), alertToast: vi.fn(), alertInput: vi.fn(async () => ''), alertNormal: vi.fn(),
-    alertSelect: vi.fn(async (_options: string[], display?: string) => {
+    alertStdioConsent: vi.fn(async (view: { details: string, question: string }) => {
+        const display = `${view.details}
+
+${view.question}`
         h.prompts.push(display ?? '')
         h.onPrompt?.()
         const yes = h.auto !== null ? h.auto : await new Promise<boolean>((resolve) => { h.open.push(resolve) })
-        return yes ? '0' : '3'
+        return yes ? 'remember' : 'decline'
     }),
     alertConfirm: vi.fn(async (message: string) => {
         h.prompts.push(message)

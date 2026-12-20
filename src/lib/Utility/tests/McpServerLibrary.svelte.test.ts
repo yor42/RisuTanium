@@ -341,6 +341,13 @@ describe('U8 starters (NM)', () => {
         expect(copied.stdio.args).toEqual(['-y', `@modelcontextprotocol/server-filesystem@${FILESYSTEM_STARTER_VERSION}`, '/data/shared'])
     })
 
+    test('the Filesystem starter alone says the server runs with the user\'s rights outside folder access (#2174)', () => {
+        const root = open()
+        expect(page.folderRightsNote).toContain('not limited to the folders')
+        expect(starterRow(root, 'Filesystem').querySelector('[data-testid="server-starter-folder-rights"]')?.textContent).toBe(page.folderRightsNote)
+        expect(starterRow(root, 'DeepWiki').querySelector('[data-testid="server-starter-folder-rights"]')).toBeNull()
+    })
+
     test('off the desktop the Filesystem starter is marked desktop only and still copyable', () => {
         h.refusal = 'stdio MCPs are only supported in the desktop app'
         const root = open()

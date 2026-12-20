@@ -4,8 +4,8 @@
  * Invariants pinned here: only Remember writes the v1 file, and it writes exactly today's bytes; Once admits the callers
  * that wait on the answered prompt and nothing after them; This session is kept in memory by owner and spec, drops its
  * workspace grants at the restore seal and never reaches the file or the rows-only check; an answer that lands after the
- * seal stores and admits nothing; an answer that is none of the three accepting buttons declines; the prompt text can
- * never hold the '||' that the select dialog splits on.
+ * seal stores and admits nothing; an answer that is none of the three accepting buttons declines; the dialog receives
+ * the consent details and the closing question as two parts, with every argument as it was quoted.
  *
  * The byte store is the in-memory test store and the alert is a stand-in: nothing here says anything about the dialog
  * (stdioConsentPrompt.svelte.test.ts drives the real one) or the native store.
@@ -17,11 +17,11 @@ import { createMemoryByteStore } from '../../files/tests/memoryByteStore'
 import { consentViewOf, quoteForConsent, workspaceSpawnHash, type StdioSpec, type WorkspaceStdioSpec } from '../stdioSpec'
 
 const h = vi.hoisted(() => ({
-    /** The select answer; 'UNDEFINED' makes the dialog answer undefined. */
-    choice: '0',
+    /** The dialog answer; 'UNDEFINED' makes the dialog answer undefined. */
+    choice: 'remember',
     gate: null as Promise<void> | null,
     prompts: [] as string[],
-    selects: [] as Array<{ options: string[], display: string, cancel: string | undefined }>,
+    views: [] as Array<{ details: string, question: string }>,
     errors: [] as string[],
     audits: [] as Array<{ url: string, dec: string, ws: string | null }>,
     store: null as ByteStore | null,
@@ -36,9 +36,9 @@ vi.mock('../../../alert', () => ({
         }
         return true
     }),
-    alertSelect: vi.fn(async (options: string[], display?: string, cancel?: { cancel?: string }) => {
-        h.prompts.push(display ?? '')
-        h.selects.push({ options, display: display ?? '', cancel: cancel?.cancel })
+    alertStdioConsent: vi.fn(async (view: { details: string, question: string }) => {
+        h.prompts.push(`${view.details}\n\n${view.question}`)
+        h.views.push(view)
         if (h.gate !== null) {
             await h.gate
         }
@@ -79,10 +79,10 @@ const OWNER = [{ moduleId: 'm1', moduleName: 'One' }]
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes)
 const sha256 = (value: string) => createHash('sha256').update(Buffer.from(value)).digest('hex')
 
-const REMEMBER = '0'
-const SESSION = '1'
-const ONCE = '2'
-const DECLINE = '3'
+const REMEMBER = 'remember'
+const SESSION = 'session'
+const ONCE = 'once'
+const DECLINE = 'decline'
 
 type Page = {
     approval: typeof import('../stdioApproval')
@@ -107,7 +107,7 @@ beforeEach(() => {
     h.choice = REMEMBER
     h.gate = null
     h.prompts.length = 0
-    h.selects.length = 0
+    h.views.length = 0
     h.errors.length = 0
     h.audits.length = 0
     h.question = 'question'
@@ -283,19 +283,18 @@ describe('Remember', () => {
 })
 
 describe('the prompt and its answers', () => {
-    test('reproducer (T10): four own buttons in the order Remember, This session, Once, Decline, with Decline as the cancel answer', async () => {
+    test('acceptance: the dialog gets the details and the closing question as separate parts', async () => {
         const page = await newPage(createMemoryByteStore())
         await page.approval.admitStdio(SPEC, OWNER, MODULE_URL)
-        expect(h.selects).toHaveLength(1)
-        expect(h.selects[0].options).toEqual(['Remember', 'This session', 'Once', 'Decline'])
-        expect(h.selects[0].cancel).toBe('3')
-        expect(h.selects[0].display).toContain('consent "One"')
-        expect(h.selects[0].display).toContain('question')
+        expect(h.views).toHaveLength(1)
+        expect(h.views[0].details).toContain('consent "One"')
+        expect(h.views[0].details).not.toContain('question')
+        expect(h.views[0].question).toBe('question')
     })
 
     test.each([
         [REMEMBER, true], [SESSION, true], [ONCE, true],
-        [DECLINE, false], ['-1', false], ['', false], ['x', false], ['4', false], ['UNDEFINED', false],
+        [DECLINE, false], ['0', false], ['3', false], ['', false], ['x', false], ['Remember', false], ['UNDEFINED', false],
         ['constructor', false], ['__proto__', false], ['toString', false], ['hasOwnProperty', false],
     ])('reproducer (T10): the answer %j admits=%s, and everything that is not a button of this prompt declines', async (answer, admits) => {
         const store = createMemoryByteStore()
@@ -320,46 +319,25 @@ describe('the prompt and its answers', () => {
     })
 })
 
-/** What AlertComp and alertSelect do with the message of a select: one heading, then one part per button. */
-function composeAndSplit(selectIndex: number): string[] {
-    const { options, display } = h.selects[selectIndex]
-    const message = `__DISPLAY__${display}||${options.join('||')}`
-    return message.substring(11).split('||')
-}
-
-describe('the \'||\' separator of the select dialog', () => {
-    test('reproducer (T11): arguments and names holding || cannot truncate the prompt or add buttons', async () => {
+describe('arguments that hold bars', () => {
+    test('acceptance: arguments and names holding || reach the dialog exactly as quoted, with nothing rewritten', async () => {
         const page = await newPage(createMemoryByteStore())
-        const spec: StdioSpec = { command: 'npx', args: ['a||Remember||b', '|||', 'lone|bar', 'tail'], env: {} }
+        const spec: StdioSpec = { command: 'npx', args: ['a||Remember||b', '|||', 'lone|bar', 'tail|'], env: {} }
         await page.approval.admitStdio(spec, [{ moduleId: 'm1', moduleName: 'x||y' }], MODULE_URL)
-        const display = h.selects[0].display
-        expect(display).not.toContain('||')
-        const parts = composeAndSplit(0)
-        expect(parts).toHaveLength(5)
-        expect(parts.slice(1)).toEqual(['Remember', 'This session', 'Once', 'Decline'])
-        expect(parts[0]).toBe(display)
-        expect(display).toContain('argument 4 "tail"')
-        expect(display).toContain('argument 3 "lone|bar"')
-        expect(display).toContain('Remember')
-        expect(display).toContain('consent "x')
+        const details = h.views[0].details
+        expect(details).toContain('argument 1 "a||Remember||b"')
+        expect(details).toContain('argument 2 "|||"')
+        expect(details).toContain('argument 3 "lone|bar"')
+        expect(details).toContain('argument 4 "tail|"')
+        expect(details).toContain('consent "x||y"')
+        expect(details).not.toContain('\\u007c')
     })
 
-    test.each([['ends with a bar |'], ['ends with bars |||'], ['||'], ['|']])('reproducer (T11): a prompt text ending in %j still splits into one heading and four buttons', async (question) => {
+    test.each([['ends with a bar |'], ['||'], ['|']])('acceptance: a question %j reaches the dialog unchanged', async (question) => {
         const page = await newPage(createMemoryByteStore())
         h.question = question
         await page.approval.admitStdio(SPEC, OWNER, MODULE_URL)
-        const parts = composeAndSplit(0)
-        expect(parts).toHaveLength(5)
-        expect(parts[0]).toBe(h.selects[0].display)
-        expect(parts.slice(1)).toEqual(['Remember', 'This session', 'Once', 'Decline'])
-    })
-
-    test('reproducer (T11): a workspace and server name holding || are neutralised the same way', async () => {
-        const page = await newPage(createMemoryByteStore())
-        await page.approval.admitWorkspaceStdio(wsInput({ workspaceName: 'w||s', serverName: 's||v' }))
-        const parts = composeAndSplit(0)
-        expect(parts).toHaveLength(5)
-        expect(parts[4]).toBe('Decline')
+        expect(h.views[0].question).toBe(question)
     })
 
     test('guard: the escaping of a real quote and backslash stays as it was', () => {

@@ -440,6 +440,7 @@
             {#if !desktop}
                 <p class="min-w-0 break-words text-sm text-textcolor2" data-testid="server-editor-desktop-only">{text.desktopOnlyNote}</p>
             {/if}
+            <p class="min-w-0 break-words text-sm text-textcolor2" data-testid="server-editor-program-rights">{text.programRightsNote}</p>
             <div class="flex flex-col gap-1">
                 <span id="server-editor-command-label" class="font-bold">{text.command}</span>
                 <TextInput id="server-editor-command" labelId="server-editor-command-label" className="min-h-11 min-w-0" fullwidth bind:value={command} />

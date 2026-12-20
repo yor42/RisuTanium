@@ -1069,15 +1069,19 @@ export const languageJapanese = {
         mcpStdioConsentArgument: (index: number, argument: string) => `引数 ${index}：${argument}`,
         mcpStdioConsentEnvironment: (name: string, value: string) => `環境変数 ${name}：${value}`,
         mcpStdioConsentQuestion: "これらの引数でこのプログラムを開始しますか？このモジュールの提供元を信頼できる場合にのみ許可してください。開始されたプログラムはこのデバイス上のファイルを読み取り、変更することができます。このプログラムはあなた自身のユーザー権限で実行され、アクセスを許可したフォルダーに限定されません。",
+        mcpStdioConsentTitle: "プログラムを開始しますか？",
+        mcpStdioConsentDetails: "プログラムの詳細",
         mcpStdioConsentRemember: "記憶する",
         mcpStdioConsentSession: "このセッション",
+        mcpStdioConsentSessionHelp: "アプリを再起動するまで再確認しません。",
         mcpStdioConsentOnce: "1回のみ",
+        mcpStdioConsentOnceHelp: "次に必要になったときに再確認します。",
         mcpStdioConsentDecline: "拒否",
         mcpWorkspaceStdioConsent: (server: string, workspace: string) => `ワークスペース ${workspace} のサーバー ${server} が、MCP ツールを提供するためにこのデバイスでプログラムを開始しようとしています。`,
         mcpStdioConsentSecretEnvironment: (name: string) => `環境変数 ${name}：（シークレット）`,
         mcpWorkspaceStdioConsentQuestion: "これらの引数でこのプログラムを開始しますか？このサーバーを信頼できる場合にのみ許可してください。開始されたプログラムはこのデバイス上のファイルを読み取り、変更することができます。このプログラムはあなた自身のユーザー権限で実行され、アクセスを許可したフォルダーに限定されません。",
         mcpStdioApprovalsUnreadable: (location: string) =>
-            `保存されたMCPプログラムの承認情報を読み取れなかったため、変更せずそのまま保持されました。アプリを再起動するまで承認は保存されません。それまでは、プログラムごとに1回確認されます。場所：${location}`,
+            `保存されたMCPプログラムの承認情報を読み取れなかったため、変更せずそのまま保持されました。アプリを再起動するまで、「記憶する」はこのセッションの間のみ有効で、承認は保存されません。場所：${location}`,
         mcpStdioApprovalsNotCleared: (location: string) => `保存されたMCPプログラムの承認情報を読み取れなかったため、復元では変更せずそのまま保持されました。ワークスペースのサーバーは、プログラムを開始する前に再度確認します。場所：${location}`,
         workspaceToolGrantsUnreadable: (location: string) =>
             `ワークスペースツールの保存済みの「常に許可」の承認を読み取れなかったため、保存されたファイルは変更せずそのまま保持されました。今後行う承認はメモリ上にのみ保持され、アプリを再起動するまで有効ですが、保存はされません。場所：${location}`,
@@ -6827,6 +6831,7 @@ export const languageJapanese = {
                 folderLabel: "サーバーがアクセスできるフォルダー",
                 folderRequired: "フォルダーを入力してください。",
                 folderDash: "フォルダーのパスを \"-\" で始めることはできません。フォルダーのフルパスを入力してください。",
+                folderRightsNote: "このサーバーはあなた自身のユーザー権限で実行され、アクセスを許可したフォルダーに限定されません。",
                 starterAdded: (name: string) => `"${name}" を追加しました。`,
             },
             editor: {
@@ -6869,6 +6874,7 @@ export const languageJapanese = {
                 signOut: "サインアウト",
                 signedOut: (server: string) => `${server} からサインアウトしました。`,
                 desktopOnlyNote: "プログラムはデスクトップアプリでのみ実行されます。このデバイスではサーバーは一覧に表示されますが、ツールは提供されません。",
+                programRightsNote: "このプログラムはあなた自身のユーザー権限で実行され、アクセスを許可したフォルダーに限定されません。",
                 failed: "変更を適用できませんでした。",
             },
             refusal: {

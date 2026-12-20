@@ -78,6 +78,18 @@ export interface ToolApprovalView {
     folder?: ToolApprovalFolderCard
 }
 
+/**
+ * What a stdio consent prompt shows. `details` names who asks and the program, each argument and each environment entry,
+ * already quoted for consent; `question` is the closing question with the disclosure. Both render as text only.
+ */
+export interface StdioConsentView {
+    details: string
+    question: string
+}
+
+/** The answer to a stdio consent prompt. */
+export type StdioConsentAnswer = 'remember' | 'session' | 'once' | 'decline'
+
 /** What an update offer shows. Every field is untrusted remote text. */
 export interface UpdateOffer {
     currentVersion: string
@@ -92,7 +104,7 @@ export interface alertData{
             |'input'|'toast'|'wait2'|'markdown'|'select'
             |'tos'|'cardexport'|'requestdata'|'addchar'|'hypaV2'|'selectModule'
             |'chatOptions'|'branches'|'progress'|'requestlogs'
-            |'staleAccountNotice'|'peerConflicts'|'parkedReply'|'updateOffer'|'presetBundle'|'toolApproval',
+            |'staleAccountNotice'|'peerConflicts'|'parkedReply'|'updateOffer'|'presetBundle'|'toolApproval'|'stdioConsent',
     msg: string,
     submsg?: string
     datalist?: [string, string][],
@@ -104,6 +116,8 @@ export interface alertData{
     updateOffer?: UpdateOffer,
     /** The call a `toolApproval` prompt asks about. Its cancel answer is `deny`. */
     toolApproval?: ToolApprovalView,
+    /** The program a `stdioConsent` prompt asks about. Its cancel answer is `decline`. */
+    stdioConsent?: StdioConsentView,
     /** The rows of a `presetBundle` prompt and the preset names already in the list. Every string comes from a file and renders as text only. Its answer is `cancel` or the JSON of the ticked row indices. */
     presetBundle?: { rows: { name: string, folder: string | null, aiModel: string }[], existingNames: string[] },
     /** Set on a `markdown` alert whose `msg` is shown as literal text: no markdown, no chat rewrites, no HTML. */
@@ -419,6 +433,20 @@ export async function alertToolApproval(view: ToolApprovalView, options?: { sign
         return view.offerServer === true && view.offerRun !== true ? 'server' : 'deny'
     }
     return answer === 'always' && view.offerAlways ? 'always' : 'deny'
+}
+
+/**
+ * Asks whether a program may start for MCP tools. Any answer other than `remember`, `session` or `once`, including
+ * Escape, Back and a withdrawn prompt, is `decline`.
+ */
+export async function alertStdioConsent(view: StdioConsentView): Promise<StdioConsentAnswer>{
+    const answer = await askPrompt({
+        type: 'stdioConsent',
+        msg: '',
+        stdioConsent: view,
+        cancelAnswer: 'decline',
+    })
+    return answer === 'remember' || answer === 'session' || answer === 'once' ? answer : 'decline'
 }
 
 export async function alertErrorWait(msg:string){
