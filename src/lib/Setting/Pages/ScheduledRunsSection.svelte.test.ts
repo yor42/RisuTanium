@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
 /**
- * The scheduled runs section of the Reminders page: nothing until the first read answers; the locked switch; the off-app list
- * with no control; the banners of an unreadable state, an unreadable day and a restore; the empty line; the groups and their rows;
+ * The scheduled runs section of the Reminders page: nothing until the first read answers; the live switch and its platform
+ * confirm; the runner status line; the off-app list with no control; the banners of an unreadable state, an unreadable day and a restore; the empty line; the groups and their rows;
  * the actions that stay and go with the state read; Delete's confirmation; Turn on again through the set-time card; and the
  * refresh pattern (list change, rescan, stale answer).
  *
@@ -34,9 +34,15 @@ const mocks = vi.hoisted(() => ({
     prepareRun: vi.fn(),
     saveRunCaps: vi.fn(),
     resetRunCaps: vi.fn(),
+    setScheduleSwitch: vi.fn(),
+    isAndroid: vi.fn(() => false),
 }))
 
 vi.mock('../../../ts/alert', () => ({ alertConfirm: mocks.alertConfirm, alertToast: mocks.alertToast }))
+vi.mock('../../../ts/storage/tauriByteTransport', async (original) => ({
+    ...(await original<typeof import('../../../ts/storage/tauriByteTransport')>()),
+    isAndroidTransport: mocks.isAndroid,
+}))
 vi.mock('../../../ts/process/utility/schedules/runCommands', () => ({
     listRuns: mocks.listRuns,
     setRunPaused: mocks.setRunPaused,
@@ -46,11 +52,14 @@ vi.mock('../../../ts/process/utility/schedules/runCommands', () => ({
     prepareRun: mocks.prepareRun,
     saveRunCaps: mocks.saveRunCaps,
     resetRunCaps: mocks.resetRunCaps,
+    setScheduleSwitch: mocks.setScheduleSwitch,
 }))
 
 import { language } from '../../../lang'
 import { requestRescan, resetRemindRuntimeForTests } from '../../../ts/process/utility/schedules/remindRuntime'
 import { capsOf } from '../../../ts/process/utility/schedules/scheduleLedger'
+import { resetRunnerStatusForTests, setRunnerStatus } from '../../../ts/process/utility/schedules/scheduleRunnerStatus'
+import { resetPageStorageModeForTests, setPageStorageMode } from '../../../ts/storage/pageStorageMode'
 import { DBState } from '../../../ts/stores.svelte'
 import ScheduledRunsSection from './ScheduledRunsSection.svelte'
 
@@ -132,7 +141,11 @@ const unreadable = (): RunStateRead => ({ ok: false, reason: 'unreadable' })
 beforeEach(() => {
     vi.clearAllMocks()
     resetRemindRuntimeForTests()
+    resetRunnerStatusForTests()
+    resetPageStorageModeForTests()
     DBState.db = { utilitySchedules: [] } as unknown as Database
+    mocks.isAndroid.mockReturnValue(false)
+    mocks.setScheduleSwitch.mockResolvedValue({ ok: true })
     mocks.alertConfirm.mockResolvedValue(true)
     mocks.setRunPaused.mockReturnValue({ ok: true })
     mocks.deleteRun.mockResolvedValue({ ok: true })
@@ -161,18 +174,12 @@ describe('the state of the section', () => {
         expect(byId(target, 'scheduled-runs-section')).not.toBeNull()
     })
 
-    test('T-W2 the switch is disabled, shows the stored value, and a click writes nothing', async () => {
+    test('T-W2 the switch is live, shows the stored value, and has no locked note', async () => {
         const off = await render(listing([row('a1', 'active')]))
         const box = off.querySelector<HTMLInputElement>('input[type="checkbox"]')!
-        expect(box.disabled).toBe(true)
+        expect(box.disabled).toBe(false)
         expect(box.checked).toBe(false)
-        expect(byId(off, 'scheduled-runs-locked-note')?.textContent).toBe(text.switchLockedNote)
-        box.click()
-        await settle()
-        expect(box.checked).toBe(false)
-        for (const command of [mocks.setRunPaused, mocks.deleteRun, mocks.editRun, mocks.createRun, mocks.saveRunCaps, mocks.resetRunCaps]) {
-            expect(command).not.toHaveBeenCalled()
-        }
+        expect(byId(off, 'scheduled-runs-locked-note')).toBeNull()
         document.body.replaceChildren()
         const on = await render(listing([], okState({ switchOn: true })))
         expect(on.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(true)
@@ -184,6 +191,7 @@ describe('the state of the section', () => {
         expect(root.querySelector('input[type="checkbox"]')).toBeNull()
         expect(byId(root, 'scheduled-runs-limits')).toBeNull()
         expect(byId(root, 'scheduled-runs-locked-note')).toBeNull()
+        expect(byId(root, 'scheduled-runs-runner-status')).toBeNull()
         expect(labels(root)).toEqual([])
         expect(root.querySelectorAll('[data-testid="scheduled-run-item"]')).toHaveLength(3)
         expect(byId(root, 'scheduled-runs-group-needs-confirmation')).toBeNull()
@@ -199,7 +207,8 @@ describe('the state of the section', () => {
         const root = await render(listing([row('a1', 'active'), row('p2', 'paused')], unreadable()))
         expect(byId(root, 'scheduled-runs-state-banner')?.textContent).toBe(text.stateUnreadableBanner)
         expect(root.querySelector('input[type="checkbox"]')).toBeNull()
-        expect(byId(root, 'scheduled-runs-locked-note')).not.toBeNull()
+        expect(byId(root, 'scheduled-runs-locked-note')).toBeNull()
+        expect(byId(root, 'scheduled-runs-runner-status')).toBeNull()
         const inputs = [...root.querySelectorAll<HTMLInputElement>('[data-testid^="scheduled-runs-cap-"]')].filter((node) => node.tagName === 'INPUT')
         expect(inputs).toHaveLength(5)
         expect(inputs.every((input) => input.readOnly)).toBe(true)
@@ -449,11 +458,143 @@ describe('the refresh', () => {
         expect(target.querySelector('[data-testid="scheduled-run-item"]')).toBeNull()
     })
 
-    test('T-W2 nothing in the section writes the run switch', async () => {
+    test('T-W2 the section adds no themeable part and has exactly one switch', async () => {
         const root = await render(listing([row('a1', 'active')]))
-        const html = root.innerHTML
-        expect(html).not.toContain('data-part')
+        expect(root.innerHTML).not.toContain('data-part')
         expect(root.querySelectorAll('input[type="checkbox"]')).toHaveLength(1)
-        expect(root.querySelector<HTMLInputElement>('input[type="checkbox"]')!.disabled).toBe(true)
+    })
+})
+
+describe('the switch', () => {
+    const box = (root: ParentNode): HTMLInputElement => root.querySelector<HTMLInputElement>('input[type="checkbox"]')!
+
+    test('T1 cancelling the confirm leaves the box off and writes nothing; confirming writes true once', async () => {
+        const root = await render(listing([]))
+        mocks.alertConfirm.mockResolvedValueOnce(false)
+        box(root).click()
+        await settle()
+        expect(mocks.alertConfirm).toHaveBeenCalledTimes(1)
+        expect(mocks.setScheduleSwitch).not.toHaveBeenCalled()
+        expect(box(root).checked).toBe(false)
+        box(root).click()
+        await settle()
+        expect(mocks.setScheduleSwitch).toHaveBeenCalledTimes(1)
+        expect(mocks.setScheduleSwitch).toHaveBeenCalledWith(true)
+    })
+
+    test('T1b ON asks the Android text on Android and the desktop text elsewhere, and the two differ', async () => {
+        expect(text.switchConfirmAndroid).not.toBe(text.switchConfirmDesktop)
+        const desktop = await render(listing([]))
+        box(desktop).click()
+        await settle()
+        expect(mocks.alertConfirm).toHaveBeenLastCalledWith(text.switchConfirmDesktop)
+        document.body.replaceChildren()
+        mocks.isAndroid.mockReturnValue(true)
+        const android = await render(listing([]))
+        box(android).click()
+        await settle()
+        expect(mocks.alertConfirm).toHaveBeenLastCalledWith(text.switchConfirmAndroid)
+    })
+
+    test('T1c a refresh while the confirm is pending does not flip the box; the final refresh syncs it', async () => {
+        const root = await render(listing([]))
+        let answer: (ok: boolean) => void = () => { }
+        mocks.alertConfirm.mockReturnValueOnce(new Promise<boolean>((resolve) => { answer = resolve }))
+        box(root).click()
+        await settle()
+        expect(box(root).checked).toBe(true)
+        mocks.listRuns.mockResolvedValue(listing([], okState({ switchOn: false })))
+        requestRescan()
+        await settle()
+        expect(box(root).checked).toBe(true)
+        mocks.listRuns.mockResolvedValue(listing([], okState({ switchOn: true })))
+        answer(true)
+        await settle()
+        expect(mocks.setScheduleSwitch).toHaveBeenCalledWith(true)
+        expect(box(root).checked).toBe(true)
+    })
+
+    test('E-b a second toggle during the ON confirm starts no concurrent write', async () => {
+        const root = await render(listing([]))
+        let answer: (ok: boolean) => void = () => { }
+        mocks.alertConfirm.mockReturnValueOnce(new Promise<boolean>((resolve) => { answer = resolve }))
+        box(root).click()
+        await settle()
+        box(root).click()
+        await settle()
+        expect(mocks.setScheduleSwitch).not.toHaveBeenCalled()
+        answer(true)
+        await settle()
+        expect(mocks.setScheduleSwitch).toHaveBeenCalledTimes(1)
+        expect(mocks.setScheduleSwitch).toHaveBeenCalledWith(true)
+    })
+
+    test('T2 OFF writes false without asking, and a native refusal shows its own message', async () => {
+        mocks.setScheduleSwitch.mockResolvedValueOnce({ ok: false, reason: 'native-refused' })
+        const root = await render(listing([], okState({ switchOn: true })))
+        box(root).click()
+        await settle()
+        expect(mocks.alertConfirm).not.toHaveBeenCalled()
+        expect(mocks.setScheduleSwitch).toHaveBeenCalledWith(false)
+        expect(byId(root, 'scheduled-runs-action-error')?.textContent).toBe(text.failNativeRefused)
+    })
+
+    test('T-E3 the box is disabled while another command runs and live again afterwards', async () => {
+        let release: (value: { ok: true }) => void = () => { }
+        mocks.setRunPaused.mockReturnValue(new Promise((resolve) => { release = resolve }))
+        const root = await render(listing([row('a1', 'active')]))
+        press(root, text.pause)
+        await settle()
+        expect(box(root).disabled).toBe(true)
+        release({ ok: true })
+        await settle()
+        expect(box(root).disabled).toBe(false)
+    })
+})
+
+describe('the runner status line', () => {
+    const line = (root: ParentNode): HTMLElement | null => byId(root, 'scheduled-runs-runner-status')
+
+    test('T4 it shows for waiting and gave-up with the switch on, follows the status live, and is absent for running and no-host', async () => {
+        const root = await render(listing([], okState({ switchOn: true })))
+        expect(line(root)?.textContent).toBe(text.runnerWaiting)
+        expect(line(root)?.getAttribute('role')).toBe('status')
+        setRunnerStatus('gave-up')
+        await settle()
+        expect(line(root)?.textContent).toBe(text.runnerGaveUp)
+        expect(line(root)?.className).toContain('text-draculared')
+        setRunnerStatus('running')
+        await settle()
+        expect(line(root)).toBeNull()
+        setRunnerStatus('no-host')
+        await settle()
+        expect(line(root)).toBeNull()
+    })
+
+    test('T4 the switch off shows no line, whatever the status', async () => {
+        const root = await render(listing([], okState({ switchOn: false })))
+        expect(line(root)).toBeNull()
+        setRunnerStatus('gave-up')
+        await settle()
+        expect(line(root)).toBeNull()
+    })
+
+    test('T4 a status that changed before the section mounted is shown at mount', async () => {
+        setRunnerStatus('gave-up')
+        const root = await render(listing([], okState({ switchOn: true })))
+        expect(line(root)?.textContent).toBe(text.runnerGaveUp)
+    })
+
+    test('T4b a read-only page shows no line; a store2 page shows it', async () => {
+        setPageStorageMode({ kind: 'read-only', reason: 'backend-unavailable' })
+        setRunnerStatus('gave-up')
+        const root = await render(listing([], okState({ switchOn: true })))
+        expect(line(root)).toBeNull()
+        setRunnerStatus('waiting-for-host')
+        await settle()
+        expect(line(root)).toBeNull()
+        setPageStorageMode({ kind: 'store2' })
+        await settle()
+        expect(line(root)?.textContent).toBe(text.runnerWaiting)
     })
 })

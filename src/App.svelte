@@ -39,6 +39,7 @@
     import { installChatOnScreen } from './ts/process/chatOnScreen.svelte';
     import { installReplyNotifications } from './ts/android/replyNotifications.svelte';
     import { startVisibleChatWatcher } from './ts/process/mcp/serverChatGrants.svelte';
+    import { installRunNotices } from './ts/process/utility/schedules/runNotices';
     import ToastHost from './lib/Nexus/pattern/ToastHost.svelte';
     import './styles/overlay-roles.css';
     import './styles/overlay-pack-base.css';
@@ -53,6 +54,7 @@
     installChatOnScreen()
     installSettingsOrigin()
     installReplyNotifications()
+    installRunNotices()
     startVisibleChatWatcher()
 
     // The tracker lives as long as App, so the step survives a boot question covering the screen.

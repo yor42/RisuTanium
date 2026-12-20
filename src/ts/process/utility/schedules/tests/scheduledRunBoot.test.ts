@@ -35,6 +35,7 @@ import type { Database } from '../../../../storage/database.svelte'
 import { createStateFileClaimPort } from '../scheduleClaimPort'
 import { resetScheduleClaimsForTests } from '../scheduleClaimRegistry'
 import { onScheduleRunEvent, resetScheduleRunEventsForTests, type ScheduleRunEvent } from '../scheduleRunEvents'
+import { currentRunnerStatus, onRunnerStatus } from '../scheduleRunnerStatus'
 import { resetScheduledRunBootForTests, runnerStatus, scheduledRunsAtBoot, startScheduledRunsIfOn } from '../scheduledRunBoot'
 import { SCHEDULE_STATE_KEY, resetScheduleStateForTests } from '../scheduleState'
 
@@ -181,6 +182,18 @@ describe('scheduledRunsAtBoot', () => {
         await scheduledRunsAtBoot()
         expect(runnerStatus()).toBe('running')
         expect(events.filter((event) => event.kind === 'runner-status')).toEqual([{ kind: 'runner-status', status: 'running' }])
+    })
+
+    test('T5: the boot status is the shared runner status, so a screen that follows it sees every boot transition', async () => {
+        const seen: string[] = []
+        const off = onRunnerStatus((next) => { seen.push(next) })
+        expect(runnerStatus()).toBe(currentRunnerStatus())
+        put({ v: 1, runs: { on: false } })
+        await scheduledRunsAtBoot()
+        expect(runnerStatus()).toBe('running')
+        expect(currentRunnerStatus()).toBe('running')
+        expect(seen).toEqual(['running'])
+        off()
     })
 
     test('the start asked before boot did anything starts nothing', async () => {
