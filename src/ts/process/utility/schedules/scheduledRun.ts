@@ -10,7 +10,6 @@ import type { UsageSinkEntry } from '../../../usage/usageCapture'
 import { productionRunCommitDeps, saveAndWait, type RunCommitDeps } from '../../../pluginImport/commitWait'
 import type { OpenAIChat } from '../../index.svelte'
 import type { requestDataResponse } from '../../request/request'
-import type { PresetRequestRest } from '../../mcp/delegateSink'
 import { suppressInterceptorsFor } from '../../request/interceptorSuppression'
 import type { ToolLoopState } from '../../request/toolLoop'
 import { shouldAutoCompact } from '../conversations/compaction'
@@ -38,6 +37,7 @@ import { readSchedules, type ScheduleView } from './scheduleList'
 import { deliver, emitScheduleRunEvent, type ScheduleRunEvent } from './scheduleRunEvents'
 import { scheduleBoundAssistant, schedulePresetId, scheduleRunModel } from './scheduleRunTarget'
 import { scheduleStateSealed } from './scheduleState'
+import { scheduledRequestRest } from './scheduledRequestRest'
 
 /**
  * The page runner of scheduled runs: a due slot of an armed `run` item sends its text to the item's Utility conversation as an
@@ -456,25 +456,17 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 return { kind: 'failed', reason: 'conversation changed', transient: false, tokens: 0 }
             }
             const maxTokens = Math.min(copy.maxTokens ?? Number.POSITIVE_INFINITY, caps.replyTokens)
-            const rest: PresetRequestRest = {
+            const rest = scheduledRequestRest({
                 formated: promptMessages(copy, saved, null),
-                bias: {},
-                tools: [],
-                toolLoop,
-                noMultiGen: true,
-                useStreaming: true,
-                forceStreaming: true,
                 maxTokens,
-                temperatureOverride: copy.temperature,
-                extractJson: '',
-                noJsonSchema: true,
-                blockPlugins: true,
+                temperature: copy.temperature,
+                toolLoop,
                 usagePurpose: item.mode,
                 usageSink: (entry) => {
                     entries.push(entry)
                     addUsageTo(item.conversationId, entry)
                 },
-            }
+            })
             const done = (partial: { kind: 'text', text: string } | { kind: 'failed', reason: string, transient: boolean } | { kind: 'aborted' }): Attempt => {
                 return { ...partial, tokens: attemptTokens(entries) } as Attempt
             }
