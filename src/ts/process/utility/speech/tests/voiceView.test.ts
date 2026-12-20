@@ -17,7 +17,7 @@ vi.mock('src/ts/storage/store/appStore', () => {
 import { resetVoiceEventsForTests } from '../voiceEvents'
 import { getVoiceSnapshot, resetVoiceStoreForTests, setBinding, setDefaultProfile, upsertConnection, upsertProfile } from '../voiceStore'
 import {
-    actionLabel, dialogView, failureCopy, levelChoice, sectionView, silentCopy, storeNotice, unusableCopy,
+    actionLabel, dialogView, failureCopy, levelChoice, readRepliesChoice, sectionView, silentCopy, storeNotice, unusableCopy,
     type UnusableReason,
 } from '../voiceView'
 import type { SpeechFailureKind } from '../types'
@@ -124,6 +124,22 @@ describe('sectionView (T-V2)', () => {
         expect(sectionView(getVoiceSnapshot(), 'a2')).toMatchObject({ broken: false, showLanguage: false, showRate: false })
         await setBinding('a3', { selection: 'profile', mode: 'manual', quickChat: 'off', content: 'conversation' })
         expect(sectionView(getVoiceSnapshot(), 'a3').selection).toBe('missing')
+    })
+})
+
+describe('readRepliesChoice (T17)', () => {
+    it('maps each level for the Read replies select: After reply is its own choice, streaming stays kept', () => {
+        expect(readRepliesChoice('off')).toBe('off')
+        expect(readRepliesChoice('manual')).toBe('manual')
+        expect(readRepliesChoice('after-reply')).toBe('after-reply')
+        expect(readRepliesChoice('streaming')).toBe('kept')
+    })
+
+    it('the section view shows After reply under Read replies, and Quick Chat keeps it as a level it does not offer', async () => {
+        await setBinding('a1', { selection: 'profile', profileId: 'pdev', mode: 'after-reply', quickChat: 'after-reply', content: 'conversation' })
+        await setBinding('a2', { selection: 'profile', profileId: 'pdev', mode: 'streaming', quickChat: 'streaming', content: 'conversation' })
+        expect(sectionView(getVoiceSnapshot(), 'a1')).toMatchObject({ readReplies: 'after-reply', quickChat: 'kept' })
+        expect(sectionView(getVoiceSnapshot(), 'a2')).toMatchObject({ readReplies: 'kept', quickChat: 'kept' })
     })
 })
 

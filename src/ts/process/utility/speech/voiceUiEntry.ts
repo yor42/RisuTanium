@@ -1,6 +1,6 @@
 /**
  * The one lazy entry of the voice UI: the voice file's readers and writers, the events, the view model, the adapter registry,
- * the capability preview and the manual reader. A component imports it on first use, so the eager graph carries none of it. It
+ * the capability preview, the manual reader and the automatic reading. A component imports it on first use, so the eager graph carries none of it. It
  * imports no platform module, no assistant list and no legacy speech module; the caller injects the stop-everything function and
  * the assistant lookup.
  */
@@ -25,3 +25,5 @@ export {
     currentManualReading, sameReadingContext, stopAllSpeech, stopManualReading, stopReadingIfContextChanged, subscribeManualReading,
 } from './manualReader'
 export type { ManualReading, ReadingContext, ReadingEnd } from './manualReader'
+export { prepareAutoReading } from './autoRead'
+export type { AutoReadEnv, AutoReadInput, AutoReadResult } from './autoRead'

@@ -188,6 +188,13 @@ export function levelChoice(level: VoiceLevel): LevelChoice {
     return level === 'off' ? 'off' : level === 'manual' ? 'manual' : 'kept'
 }
 
+/** What the Read replies select shows: After reply is offered there only; streaming stays a kept level. */
+export type ReadRepliesChoice = 'off' | 'manual' | 'after-reply' | 'kept'
+
+export function readRepliesChoice(level: VoiceLevel): ReadRepliesChoice {
+    return level === 'after-reply' ? 'after-reply' : levelChoice(level)
+}
+
 export type SelectionState = 'unset' | 'off' | 'device-default' | 'profile' | 'missing'
 
 export interface SectionView {
@@ -197,7 +204,7 @@ export interface SectionView {
     profileId: string | null
     /** The profile that is reached but not readable (missing profile or connection). */
     broken: boolean
-    readReplies: LevelChoice
+    readReplies: ReadRepliesChoice
     quickChat: LevelChoice
     showLanguage: boolean
     language: string | null
@@ -237,7 +244,7 @@ export function sectionView(snapshot: VoiceSnapshot, assistantId: string): Secti
     } else {
         selection = 'missing'
     }
-    const view: SectionView = { ...blank, selection, profileId, readReplies: levelChoice(binding.mode), quickChat: levelChoice(binding.quickChat) }
+    const view: SectionView = { ...blank, selection, profileId, readReplies: readRepliesChoice(binding.mode), quickChat: levelChoice(binding.quickChat) }
     if (profileId === null) return view
     const found = profileOf(snapshot, profileId)
     if (found === null) return { ...view, broken: true }

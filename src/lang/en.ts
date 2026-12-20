@@ -6892,6 +6892,7 @@ export const languageEnglish = {
             readReplies: "Read replies",
             levelOff: "Off",
             levelManual: "On demand",
+            levelAfterReply: "After each reply",
             levelKept: "Another setting (kept until you change it)",
             quickChat: "Quick Chat",
             quickChatHelp: "Quick Chat never reads more than this assistant allows.",

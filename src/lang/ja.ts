@@ -6875,6 +6875,7 @@ export const languageJapanese = {
             readReplies: "返信の読み上げ",
             levelOff: "オフ",
             levelManual: "手動",
+            levelAfterReply: "返信のたびに",
             levelKept: "その他の設定 (変更するまで保持されます)",
             quickChat: "クイックチャット",
             quickChatHelp: "クイックチャットは、このアシスタントが許可する範囲を超えて読み上げません。",

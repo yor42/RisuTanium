@@ -302,11 +302,38 @@ describe('T-M4: the controls follow what the voice supports', () => {
     test('a stored level the section does not offer is shown as kept and nothing is written on render', async () => {
         await seedVoices()
         const id = makeAssistant('Xena')
-        await setBinding(id, { selection: 'profile', profileId: 'V', mode: 'after-reply' })
+        await setBinding(id, { selection: 'profile', profileId: 'V', mode: 'streaming' })
         const before = voiceWrites()
         const root = await openDetail(id)
         expect((byId(root, 'manager-voice-mode') as HTMLSelectElement).value).toBe('kept')
         expect(voiceWrites()).toBe(before)
+    })
+})
+
+describe('T18: After reply is offered under Read replies only', () => {
+    test('the Read replies select offers After reply and writes it; the Quick Chat select does not offer it', async () => {
+        await seedVoices()
+        const id = makeAssistant('Xena')
+        await setBinding(id, { selection: 'profile', profileId: 'V' })
+        const root = await openDetail(id)
+        const mode = byId(root, 'manager-voice-mode') as HTMLSelectElement
+        const quick = byId(root, 'manager-voice-quickchat') as HTMLSelectElement
+        expect(Array.from(mode.options).map((option) => option.value)).toContain('after-reply')
+        expect(Array.from(quick.options).map((option) => option.value)).not.toContain('after-reply')
+        expect(Array.from(mode.options).find((option) => option.value === 'after-reply')!.textContent).toBe(t.levelAfterReply)
+
+        await setValue(mode, 'after-reply')
+        await vi.waitFor(() => expect(fileJson().bindings[id].mode).toBe('after-reply'))
+        expect(mode.value).toBe('after-reply')
+        expect(fileJson().bindings[id].quickChat).not.toBe('after-reply')
+    })
+
+    test('a stored After reply shows as the chosen option, not as a kept level', async () => {
+        await seedVoices()
+        const id = makeAssistant('Xena')
+        await setBinding(id, { selection: 'profile', profileId: 'V', mode: 'after-reply' })
+        const root = await openDetail(id)
+        expect((byId(root, 'manager-voice-mode') as HTMLSelectElement).value).toBe('after-reply')
     })
 })
 

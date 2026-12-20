@@ -6736,6 +6736,7 @@ export const languageSpanish = {
             readReplies: "Leer respuestas",
             levelOff: "Desactivado",
             levelManual: "Bajo demanda",
+            levelAfterReply: "Después de cada respuesta",
             levelKept: "Otro ajuste (se conserva hasta que lo cambies)",
             quickChat: "Chat rápido",
             quickChatHelp: "El chat rápido nunca lee más de lo que permite este asistente.",
