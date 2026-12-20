@@ -1,22 +1,24 @@
-# #2366 stage handoff: create an assistant from a character (ENGINE stage)
+# #2366 stage handoff: create an assistant from a character
 
-Engine only. The Create-from-character screen and the character-menu entry are the next stage (Opus `frontend-design` session). Refs #2366, #2373. The UI stage closes #2366.
+Two stages. Engine: PR #2384 (merged). UI: branch `claude/createfromchar`, the last stage; its PR closes #2366 (Refs #2373).
 
-## Result
-- New `src/ts/process/utility/assistants/assistantFromCharacter.ts` (pure mapping), `assistantSnapshotCreate.ts` (atomic create) and an additive tail in `assistantStore.ts` (`AssistantDraft`, `precheckCreateAssistant`, `createAssistantRecord`). No record-format change: a snapshot is a normal v1 record `{v, id, presetId, name?, persona?, icon?, states?}` with its own uuid and no source id (MC-13871). Keep-set, dirty tracking, duplicate, delete, `.bin` and `.rtb` need no change (verified in the plan and at Gate 2).
-- Rulings: MC-13870 (what maps), MC-13871 (snapshot only; failed create leaves saved files unreferenced for the sweep), MC-13872 (route).
-- Tests: four new files under `assistants/tests/` (71 tests); 22 plan mutants killed plus 8 of 10 independent Gate 2 mutants (2 equivalent). Neighbouring suites (assistants, manager, drive, storage, utilityConversationNodeLoad, characterMetaRefs) green; `svelte-check` 0 errors.
-- Gate 1: two [REJECT] plan-text rounds (an equivalent mutant, the per-image order) revised in `PLAN.md` R1/R2; the R2 fix (drop an equivalent mutant) had no separate fresh re-check, Gate 2 ran the real mutants instead. Gate 2 (fresh opus-reviewer): [EDITORIAL], no substantive findings; four editorial items fixed in this PR.
+## UI stage result
+- The assistant manager's Create screen opens on a two-way start, "Blank" (the existing form, unchanged) or "From a character". The latter goes to a source step: the library list (live and archived characters, private licence included, groups and trashed characters left out) with search, or "Import a card file". Then a preview: name, preset (the blank form's select and New preset round trip, extracted into `ManagerAssistantPresetField.svelte`), five persona parts (toggle and plain-text edit, macros literal), the portrait as icon, and status images (first 16 usable emotion images on, assets off, at most 16, editable unique names, lazy image checks). Create opens the new assistant's detail, with a notice above it listing skipped images.
+- The library grid's menu offers "Create an assistant" for exactly one non-group character pick (`updatePick`); it opens the manager through `ManagerRequest.fromCharacterId`.
+- An archived character is read as a copy (`readColdCharacterCopy` + `applyCharacterDefaults`), never restored; a card file is read through `importCharacterFile({returnCharacter: true})` inside a one-item import batch and never added to the library.
+- New: `src/ts/manager/{assistantFromCharacterDraft,assistantCardSource,assistantFromCharacterText}.ts`, `src/lib/Manager/ManagerAssistant{Start,PresetField,Source,FromCharacter,Candidate,CreatedNotice}.svelte`, with tests. Edited: `assistantNav.svelte.ts` (create steps in `depth` and `back()`), `managerOpen.ts`, `ManagerScreen.svelte`, `ManagerAssistants.svelte`, `ManagerAssistantCreate.svelte` (extraction only), `GridCatalog.svelte`, `areaParts.ts`, `registries/manager.ts`, `en.ts` plus 7 locales. ManagerAssistantDetail and the Voice section are untouched (#2369 owns them). No record-format, store or engine change.
+- Rulings: MC-13970, MC-13971 (`Agents/mc/createfromchar.md`).
 
-## What the UI session must wire
-1. Source: pick a character from `DBState.db.characters`, or import a card with `importCharacterProcess({name, data, returnCharacter: true})` (`characterCards.ts`); a returned character's assets are already stored, but if the user cancels, they are unreferenced leftovers for the sweep.
-2. Preview: `mapCharacterToAssistant(character)` returns `{name, persona: PersonaPart[] (five parts, description and personality on), portrait, states: ImageCandidate[]}`; macro text is literal. Let the user toggle parts, edit text, edit the name, choose a preset (an existing task preset), choose up to 16 states and edit their names (`normalizeStateName` for input; names must be unique). Persona text = `composePersona(parts)` then user edits.
-3. Optional per-image status: `checkCharacterImage(key, 'icon'|'state', signal)` decodes, so call it for visible or selected images only.
-4. Create: `createAssistantFromCharacter({presetId, name, persona, icon: sourceKey|null, states: [{name, key: sourceKey}]}, signal)`; the result is `{ok:true, id, skipped[]}` (show skipped images with reasons) or `{ok:false, reason}` with reasons `container|limit|preset-gone|bad-name|state-limit|bad-key|save-failed|aborted`. `assistantImagePickText` words all of them; `aborted` shows nothing. Use `precheckCreateAssistant(presetId)` to refuse early.
-5. New copy needed (en.ts plus 7 locales, MC-058): skip reasons `missing`, `not-image`, `bad-key` shown as skips, labels for the persona parts, the preview and cancel actions. The engine adds no strings.
-6. The create screen runs no speech request and sets no memory, workspace or voice; a later ticket adds the voice step. Do not store a source id on the record.
-7. Theme parts for any new UI register in `MANAGER_PART_NAMES` and `MANAGER_REACH`.
+## Gates and tests
+- Plan: designer, R1 after the maintainer's rulings. Gate 1: fresh Sonnet adversarial reviewer, [EDITORIAL]; its three points were folded into the implementation.
+- Tests: red-before-green on the entry points (49 of 55 failed on base); plan mutants M1-M36 killed. Targeted suites after rebase on origin/main: 7202 passed; `pnpm check` 0 errors; localeParity green.
+- Gate 2: fresh opus-reviewer (asset-lifecycle contract) R1 [REJECT] on one test defect (T10 matched a short id inside random UUIDs, about 18% flaky); fixed with a non-hex source id. R2 (fresh Sonnet reviewer) [APPROVE].
+- Session copy pass (ui-copy): start help lines dropped, grid label "Create an assistant". The candidate tile's attribute is `data-picked`, not `data-selected`, because `data-selected` is a closed theme-pack state surface.
 
 ## Leftovers
-- Refresh/linked mode: not built (snapshot only); a later ticket decides what to store.
-- `bad-name`/`bad-key` refusals read as "save failed" in `assistantImagePickText`; the UI can word them better.
+- Note 9 device rows (maintainer chose to run them before merge): card-read progress card above the manager, a large archived character's read (busy state, stays archived), 24 thumbnails decoding. Results are recorded below when run.
+- Gate 2 F2 (editorial, accepted): a dev build logs Svelte `ownership_invalid_mutation` warnings because the preview's children mutate the `draft` prop; behaviour is correct and production is unaffected. A later touch can pass the draft with `bind:` or route edits through nav.
+- Refresh/linked mode stays unbuilt (MC-13871); a later ticket decides it.
+
+## Next stage
+None for #2366. The voice step of the create flow belongs to the Hybrid voice tickets under #2373.

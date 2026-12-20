@@ -16,6 +16,9 @@
     import { runBulkDuplicate, runBulkExport } from "../../ts/characterBulk";
     import { cardUpdateRefusalText, runCardUpdate } from "../../ts/cardUpdateFlow";
     import { selectFileByDom } from "../../ts/util";
+    import { openManager } from "../../ts/manager/managerOpen";
+    import { pageStorageModeStore } from "../../ts/storage/pageStorageMode";
+    import { utilityVisible } from "../Utility/utilityGate";
     import { charMetaEntry, charMetaIndex } from "../../ts/characterMeta";
     import { announceCharMetaUnreadable } from "../../ts/characterMetaNotice";
     import { clearLibraryThumbnail, pickLibraryThumbnail } from "../../ts/characterMetaThumb";
@@ -898,7 +901,7 @@
         // Update from file releases the guard before the native file chooser, as the folder menu does.
         let released = false
         try {
-            const actions: ('studio' | 'update' | 'memo' | 'log' | 'thumbSet' | 'thumbClear' | 'group' | 'move' | 'duplicate' | 'export' | 'trash' | 'cancel')[] = []
+            const actions: ('studio' | 'update' | 'assistant' | 'memo' | 'log' | 'thumbSet' | 'thumbClear' | 'group' | 'move' | 'duplicate' | 'export' | 'trash' | 'cancel')[] = []
             const labels: string[] = []
             const toStudio = studioPick()
             if (toStudio) {
@@ -909,6 +912,13 @@
             if (toUpdate) {
                 actions.push('update')
                 labels.push(language.cardUpdate.menuUpdate)
+            }
+            // Make an assistant: the same one-character pick as Update, on a page that offers Utility. An archived pick is
+            // read by the manager, so it is offered like a live one.
+            const toAssistant = utilityVisible(get(pageStorageModeStore)) ? updatePick() : null
+            if (toAssistant) {
+                actions.push('assistant')
+                labels.push(language.utility.manager.fromCharacter.gridMenu)
             }
             const toMeta = metaPick()
             const metaLabels = { memo: language.charMemoMenu, log: language.charLogMenu, thumbSet: language.charThumbSetMenu, thumbClear: language.charThumbClearMenu }
@@ -954,6 +964,9 @@
                         await runCardUpdate(toUpdate, files[0])
                     }
                 }
+            }
+            else if (chosen === 'assistant' && toAssistant) {
+                openManager({ tab: 'assistants', fromCharacterId: toAssistant.chaId })
             }
             else if (chosen === 'memo' && toMeta) {
                 if (DBState.db.characters.includes(toMeta)) {
