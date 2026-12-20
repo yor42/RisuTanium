@@ -5962,7 +5962,7 @@ export const languageKorean = {
         continue: "계속",
         limits: {
             outOfRange: (min: number, max: number) => `${min}부터 ${max}까지의 정수를 입력하세요.`,
-            needsOptIn: (max: number) => `${max}를 넘으려면 아래에서 "더 높은 Iris 한도 허용"을 켜세요.`,
+            needsOptIn: (max: number) => `${max}보다 크게 하려면 아래에서 "더 높은 Iris 한도 허용"을 켜세요.`,
             restoring: "복원이 진행 중이에요. 끝난 뒤 다시 시도하세요.",
             readOnly: "지금은 이 페이지에서 변경 사항을 저장할 수 없어요.",
         },

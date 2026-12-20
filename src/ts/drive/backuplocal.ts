@@ -929,7 +929,7 @@ export type { ExportDeclinedCause, ExportOutcome } from './operationEnd'
 export interface BackupExportOptions extends ExportCollectionOptions {
     limitBytes?: number
     /**
-     * Answers, in one question, what the eighteen per-kind fork-only prompts ask. Called at most once per export, where those
+     * Answers, in one question, what the per-kind fork-only prompts ask. Called at most once per export, where those
      * prompts are asked (after the size prompts, before the writer opens), and never with an empty list. `true` continues,
      * `false` declines with nothing written, and `null` means nobody answered: the per-kind prompts run instead, in their
      * usual order. Unset also runs the per-kind prompts. The answer never reaches the encode, so the file is the same either way.
@@ -1440,7 +1440,7 @@ async function confirmOmitTaskParameters(session: ExportSession, left: { lines: 
 }
 
 /**
- * The fork-only consent before the writer opens: the eighteen per-kind prompts, or one answer to `options.askLeaveOut` that
+ * The fork-only consent before the writer opens: the per-kind prompts, or one answer to `options.askLeaveOut` that
  * names every present kind. A summary with nothing in it asks nothing. An unanswered summary (`null`) falls back to the
  * per-kind prompts, so a sheet that could not be shown never turns the consent silent. `true` when the export may go on.
  */
