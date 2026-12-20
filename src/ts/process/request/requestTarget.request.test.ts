@@ -1,7 +1,7 @@
 /**
  * B-T4p: what the request path sends per route is what it sent before `requestTargetIdentity` fed it, and the same values are
  * the identity's. Drives the real `requestChatData` with the transports replaced by recorders; mocked transports say nothing
- * about a native backend. These are compatibility guards (the literal half passes on the base too), except the unknown-custom-model test (the send went to api.openai.com) and the Google/Vertex no-connection tests (the send went to Google's default host with the global credentials), which are regression reproducers that fail on the base. The mutants "the request
+ * about a native backend. These are compatibility guards (the literal half passes on the base too), except the unknown-custom-model test (the send went to api.openai.com) and the Google/Vertex no-connection tests (the send went to Google's default host with the global credentials) and the with-connection tests (the global Vertex token, or the global Gemini key for a blank connection key, went to the route's own host), which are regression reproducers that fail on the base. The mutants "the request
  * uses the model-info format for reverse_proxy" and "an unknown custom model gets '' as its url" turn them red.
  */
 import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -261,6 +261,30 @@ describe('requests per route match literals and the identity', () => {
         expect(calls.filter((c) => c.url.includes('oauth2.googleapis.com'))).toEqual([])
         for (const c of calls) {
             expect(c.headers['authorization'] ?? '').not.toContain('GLOBAL-VERTEX-TOKEN')
+        }
+    })
+
+    // Regression reproducer: on the base a Google- or Vertex-format route with a connection url and a blank connection key sent
+    // the global Gemini key as ?key= to its own host.
+    test.each<[string, number, string]>([
+        ['custom model', 5, 'xcustom:::k1'], ['custom model', 6, 'xcustom:::k1'],
+        ['reverse proxy', 5, 'reverse_proxy'], ['reverse proxy', 6, 'reverse_proxy'],
+    ])('a %s (format %i) with a blank connection key never sends the global Gemini key to its own host', async (_label, format, aiModel) => {
+        installDb({
+            vertexClientEmail: 'sa@proj.iam.gserviceaccount.com', vertexRegion: 'us-central1', google: { accessToken: '', projectId: 'proj' },
+            customAPIFormat: format, proxyConnectionId: 'c-k',
+            connections: [
+                { id: 'c-k', name: 'K', provider: aiModel === 'reverse_proxy' ? 'reverse_proxy' : 'custom', key: '', url: 'http://k.test/v1beta' },
+                { id: 'g-glob', name: 'G', provider: 'google', key: 'GLOBAL-GOOGLE-KEY', url: '' },
+                { id: 'v-glob', name: 'V', provider: 'vertex', key: PEM, url: '' },
+            ],
+            customModels: [{ id: 'xcustom:::k1', name: 'k1', internalId: 'k-model', format, connectionId: 'c-k', flags: [], tokenizer: 0, params: '' }],
+        })
+        const { calls } = await ask(aiModel)
+        expect(calls.filter((c) => c.url.startsWith('http://k.test/')).length).toBeGreaterThan(0)
+        expect(leaked(calls)).toEqual([])
+        for (const c of calls) {
+            expect(c.url).not.toContain('GLOBAL-GOOGLE-KEY')
         }
     })
 

@@ -495,7 +495,11 @@ export async function requestGoogleCloudVertex(arg:RequestDataArgumentExtended):
     // an unusable reference in the Gemini key must not fail it.
     const urlCarriesKey = !!arg.customURL || arg.modelInfo.format !== LLMFormat.VertexAIGemini
     let apiKey = urlCarriesKey
-        ? await sendPinnedOr(arg, async () => arg.key ? await sendArgKey(arg) : await sendKeyLine(arg, 'google.accessToken'))
+        ? await sendPinnedOr(arg, async () => arg.key
+            ? await sendArgKey(arg)
+            // A route with its own destination sends its own connection's key, empty when blank; the global Gemini
+            // key goes only to Google's own host.
+            : arg.customURL ? '' : await sendKeyLine(arg, 'google.accessToken'))
         : (arg.key || await readKeyField(db, 'google.accessToken'))
 
     if(arg.customURL){
