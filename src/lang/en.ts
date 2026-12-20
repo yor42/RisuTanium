@@ -1072,11 +1072,15 @@ export const languageEnglish = {
         mcpStdioConsentCommand: (command: string) => `Command: ${command}`,
         mcpStdioConsentArgument: (index: number, argument: string) => `Argument ${index}: ${argument}`,
         mcpStdioConsentEnvironment: (name: string, value: string) => `Environment ${name}: ${value}`,
-        mcpStdioConsentQuestion: "Start this program with these arguments? Only allow it if you trust where this module came from: a program you start can read and change files on this device.",
+        mcpStdioConsentQuestion: "Start this program with these arguments? Only allow it if you trust where this module came from: a program you start can read and change files on this device. It runs with your own user rights and is not limited to the folders you've granted access to.",
+        mcpStdioConsentRemember: "Remember",
+        mcpStdioConsentSession: "This session",
+        mcpStdioConsentOnce: "Once",
+        mcpStdioConsentDecline: "Decline",
         mcpWorkspaceStdioConsent: (server: string, workspace: string) =>
             `The server ${server} in the workspace ${workspace} wants to start a program on this device to provide MCP tools.`,
         mcpStdioConsentSecretEnvironment: (name: string) => `Environment ${name}: (secret)`,
-        mcpWorkspaceStdioConsentQuestion: "Start this program with these arguments? Only allow it if you trust this server: a program you start can read and change files on this device.",
+        mcpWorkspaceStdioConsentQuestion: "Start this program with these arguments? Only allow it if you trust this server: a program you start can read and change files on this device. It runs with your own user rights and is not limited to the folders you've granted access to.",
         mcpStdioApprovalsUnreadable: (location: string) =>
             `The saved approvals for MCP programs could not be read, so they were left untouched and no approval will be saved until the app is restarted. Each program will be asked about once until then. Location: ${location}`,
         mcpStdioApprovalsNotCleared: (location: string) =>
@@ -7569,6 +7573,7 @@ export const languageEnglish = {
             unnamedTool: "(no tool)",
             decision: {
                 once: "Allowed once",
+                session: "Allowed this session",
                 always: "Always allowed",
                 run: "Allowed for this reply",
                 server: "Server allowed",
