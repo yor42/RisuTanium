@@ -143,10 +143,13 @@ export interface UtilityTurn {
 /**
  * Whether this page can show a reminder notification, read from the platform probes once they have loaded. The probes load after
  * this module (they reach the window and the native plugins), so a page without them, or a send before they arrive, reads as unable:
- * the reminder tool is then not offered and a confirmed card reads listed only.
+ * the reminder tool is then not offered and a confirmed card reads listed only. A context with no window (the Node server, Node tests)
+ * never starts the load: the probes read the window as they load, and the rejected load would surface in whatever is running then.
  */
 let probeCanNotify: () => RemindCanNotify = () => ({ ok: false, reason: 'host' })
-void import('./schedules/pageCanNotify').then((probes) => { probeCanNotify = probes.canNotify }).catch(() => {})
+if (typeof window !== 'undefined') {
+    void import('./schedules/pageCanNotify').then((probes) => { probeCanNotify = probes.canNotify }).catch(() => {})
+}
 function canNotify(): RemindCanNotify {
     return probeCanNotify()
 }
