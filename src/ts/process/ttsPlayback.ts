@@ -1,10 +1,20 @@
 import { beginInFlight } from './inFlightWork'
 
-interface Clip {
+export interface Clip {
     context: AudioContext
     node: AudioBufferSourceNode | null
+    gainNode: GainNode | null
     /** Ends the in-flight token of a playing clip; set by `startClip`, called once by `releaseClip`. */
     endInFlight: (() => void) | null
+    /** A clip owns its context unless it plays through a shared output, which outlives it. */
+    ownsContext: boolean
+    /** Called once when the clip is released, whatever released it. */
+    onRelease: (() => void) | null
+}
+
+/** One AudioContext shared by the clips of a player session; closed once, by `releaseSharedOutput` or a cancel. */
+export interface SharedOutput {
+    context: AudioContext
 }
 
 // A clip that never reports `onended` is released from the in-flight registry
@@ -15,6 +25,7 @@ const CLIP_MAX_AGE_SLACK_MS = 10_000
 // is decoded and released when it ends or is stopped, so a Stop reaches clips
 // that have not started yet and every audio context is closed exactly once.
 const clips = new Set<Clip>()
+const sharedOutputs = new Set<SharedOutput>()
 let controller = new AbortController()
 
 /** The cancellation signal of the current playback era; `cancelTTSPlayback` aborts it and starts a new one. */
@@ -23,7 +34,38 @@ export function currentTTSSignal(): AbortSignal {
 }
 
 export function beginClip(context: AudioContext): Clip {
-    const clip: Clip = { context, node: null, endInFlight: null }
+    const clip: Clip = { context, node: null, gainNode: null, endInFlight: null, ownsContext: true, onRelease: null }
+    clips.add(clip)
+    return clip
+}
+
+function closeContext(context: AudioContext): void {
+    try {
+        const closing = context.close()
+        if (closing && typeof closing.catch === 'function') {
+            closing.catch(() => {})
+        }
+    } catch {
+        // closing an already-closed context is harmless
+    }
+}
+
+export function beginSharedOutput(context: AudioContext): SharedOutput {
+    const output: SharedOutput = { context }
+    sharedOutputs.add(output)
+    return output
+}
+
+/** Closes the shared context once; a second call, or a call after a cancel, does nothing. */
+export function releaseSharedOutput(output: SharedOutput): void {
+    if (!sharedOutputs.delete(output)) return
+    closeContext(output.context)
+}
+
+/** A clip that plays through `output` and leaves its context open; null once the output is released. */
+export function beginOutputClip(output: SharedOutput, onRelease: () => void): Clip | null {
+    if (!sharedOutputs.has(output)) return null
+    const clip: Clip = { context: output.context, node: null, gainNode: null, endInFlight: null, ownsContext: false, onRelease }
     clips.add(clip)
     return clip
 }
@@ -32,14 +74,36 @@ export function releaseClip(clip: Clip): void {
     if (!clips.delete(clip)) return
     clip.endInFlight?.()
     clip.endInFlight = null
-    try {
-        const closing = clip.context.close()
-        if (closing && typeof closing.catch === 'function') {
-            closing.catch(() => {})
+    if (clip.ownsContext) {
+        closeContext(clip.context)
+    } else {
+        for (const node of [clip.node, clip.gainNode]) {
+            try {
+                node?.disconnect()
+            } catch {
+                // a node that is already disconnected needs nothing more
+            }
         }
-    } catch {
-        // closing an already-closed context is harmless
     }
+    const onRelease = clip.onRelease
+    clip.onRelease = null
+    try {
+        onRelease?.()
+    } catch {
+        // a failing release callback must not stop the release of the other clips
+    }
+}
+
+/** Stops a started clip's node, then releases the clip. */
+export function stopClip(clip: Clip): void {
+    if (clip.node) {
+        try {
+            clip.node.stop()
+        } catch {
+            // a node that never started cannot be stopped
+        }
+    }
+    releaseClip(clip)
 }
 
 /**
@@ -58,6 +122,7 @@ export function startClip(clip: Clip, buffer: AudioBuffer, signal: AbortSignal, 
     } else {
         const gainNode = clip.context.createGain()
         gainNode.gain.value = gain
+        clip.gainNode = gainNode
         node.connect(gainNode)
         gainNode.connect(clip.context.destination)
     }
@@ -86,14 +151,6 @@ export function cancelTTSPlayback(): void {
     const old = controller
     controller = new AbortController()
     old.abort()
-    for (const clip of [...clips]) {
-        if (clip.node) {
-            try {
-                clip.node.stop()
-            } catch {
-                // a node that never started cannot be stopped
-            }
-        }
-        releaseClip(clip)
-    }
+    for (const clip of [...clips]) stopClip(clip)
+    for (const output of [...sharedOutputs]) releaseSharedOutput(output)
 }
