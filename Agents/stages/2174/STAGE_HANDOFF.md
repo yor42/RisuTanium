@@ -1,8 +1,10 @@
-# #2174 stage handoff: sizing
+# #2174 stage handoff: S1 docs + S2 engine (stdio consent Once / Session / Remember)
 
-- Completed: sizing packet `Agents/stages/2174/SIZING.md` (docs only, PR `claude/shellsize`, `Refs #2174`). No application code.
-- Decisions: none made. Ten questions in SIZING.md section 8 await the maintainer; Q1 (compromised-page scope) decides whether S5 exists.
-- Changed files: `Agents/stages/2174/SIZING.md`, `Agents/stages/2174/STAGE_HANDOFF.md`.
-- Tests: none (docs). CI skips this PR.
-- Unresolved: whether any script-injection path exists (not traced); whether the Advanced settings panel lists stdio approvals; `#2344`, `#2354`, `#2358` file lists (no PR yet).
-- Next stage: after the maintainer answers, S1 (copy and docs) can start at once; S2 needs a designer plan and Gate 1; S3-S5 only on explicit choice. The next stage starts only after the maintainer is asked (MC-3621, MC-3622).
+- Completed: PR `claude/stdioconsent` (`Refs #2174`): the stdio consent engine and a minimal four-button prompt, the one-sentence disclosure in both stdio prompts, and the wiki update (`docs/wiki/Utility-Mode.md`). Rulings are MC-13810..MC-13815 in `Agents/mc/stdioconsent.md`.
+- Engine (`src/ts/process/mcp/stdioApproval.ts`): `ask()` shows `alertSelect` [Remember, This session, Once, Decline] with cancel = Decline (Escape and Back decline; any other answer declines, own-property lookup via a Map). Remember writes today's v1 row. This session is an in-memory set, `ws:` grants dropped at the restore seal. Once stores nothing and is literal: every admission asks again (MC-13812). An answer after the restore seal admits and stores nothing. The `||` and a trailing `|` in consent text are neutralized because the select dialog splits on `||`. The audit log gained `session`.
+- Unchanged: hash functions and prefixes, the v1 file shape, `mcp.ts`, `workspaceStdio.ts`, `stdioSpawn.ts`, `stdioSpec.ts`. Existing approval rows admit silently.
+- Gates: Gate 1 APPROVE (3 editorial). Gate 2 (opus-reviewer) REJECT on one defect (prototype-named answers failed open), fixed; fresh re-check APPROVE. Doc claims verified; two corrections applied.
+- Tests: new `stdioConsentChoice.test.ts`, `stdioConsentPrompt.svelte.test.ts`; migrated harnesses; svelte-check 0 errors; localeParity green with 7 locales. CI is the full run.
+- Leftovers for the UI session (Opus frontend-design, after merge): a real default highlight for Remember (a select has none; Remember is the first button); wide dialog and scrolling; short help lines for This session and Once; consider a dedicated alert type (needs ALERT_BACK_ACTIONS, ALERT_ESCAPE_ACTIONS, ALERT_BRANCH, WIDE_TYPES, hotkey coverage) and then drop the `||` neutralizer; the Filesystem starter note and the stdio editor note (disclosure sentence: "It runs with your own user rights and is not limited to the folders you've granted access to."); the unreadable-approvals notice (`mcpStdioApprovalsUnreadable`) still says each program is asked about once, no longer true with Once.
+- Open product questions: after Once, a Decline on the next ask leaves the already-started program running (it is only not used); should Decline end it? A remembered-programs list (view and revoke) is a later ticket (MC-13814).
+- Next stage: the UI session, started only after the maintainer is asked (MC-3621, MC-3622). Close #2174 only when the maintainer confirms it complete after the UI stage.

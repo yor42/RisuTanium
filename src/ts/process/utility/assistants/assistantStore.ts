@@ -369,3 +369,81 @@ export function removeAssistantRecord(id: string): void {
 function carriesId(entry: unknown, id: string): boolean {
     return typeof entry === 'object' && entry !== null && (entry as { id?: unknown }).id === id
 }
+
+export interface AssistantDraft {
+    presetId: string
+    name?: string
+    persona?: string
+    icon?: string
+    states?: Readonly<Record<string, string>>
+}
+
+type CreateGate = { refusal: 'container' | 'limit' | 'preset-gone' } | { list: unknown[] }
+
+/** The checks every creation shares: a usable container, room in the list (unreadable entries count) and an existing preset. */
+function createGate(presetId: string): CreateGate {
+    const list = liveList()
+    if (list === null) {
+        return { refusal: 'container' }
+    }
+    if (list.length >= MAX_ASSISTANTS) {
+        return { refusal: 'limit' }
+    }
+    if (!presetExists(presetId)) {
+        return { refusal: 'preset-gone' }
+    }
+    return { list }
+}
+
+/** The refusal `createAssistantRecord` would give for the container, the limit or the preset now, or null. Writes nothing. */
+export function precheckCreateAssistant(presetId: string): 'container' | 'limit' | 'preset-gone' | null {
+    const gate = createGate(presetId)
+    return 'refusal' in gate ? gate.refusal : null
+}
+
+/**
+ * Creates an assistant from a draft in one write. The record is built from named fields only (`v`, `id`, `presetId` and the
+ * optional `name`, `persona`, `icon`, `states`), never `memory` and never anything else the draft carries. The live list and
+ * preset are read here, with no `await` before the assignment, so a creation or deletion made while the caller waited is honoured.
+ */
+export function createAssistantRecord(draft: AssistantDraft): AssistantImageWrite {
+    const gate = createGate(draft.presetId)
+    if ('refusal' in gate) {
+        return { ok: false, reason: gate.refusal }
+    }
+    if (draft.icon !== undefined && !isAssistantImageKey(draft.icon)) {
+        return { ok: false, reason: 'bad-key' }
+    }
+    const entries = Object.entries(draft.states ?? {})
+    for (const [stateName, key] of entries) {
+        if (!isAssistantStateName(stateName)) {
+            return { ok: false, reason: 'bad-name' }
+        }
+        if (!isAssistantImageKey(key)) {
+            return { ok: false, reason: 'bad-key' }
+        }
+    }
+    if (entries.length > MAX_ASSISTANT_STATE_IMAGES) {
+        return { ok: false, reason: 'state-limit' }
+    }
+    const record: UtilityAssistantRecord = { v: 1, id: uuidv4(), presetId: draft.presetId }
+    const name = draft.name?.trim() ?? ''
+    if (name !== '') {
+        record.name = name
+    }
+    if (typeof draft.persona === 'string' && draft.persona.trim() !== '') {
+        record.persona = draft.persona
+    }
+    if (draft.icon !== undefined) {
+        record.icon = draft.icon
+    }
+    if (entries.length > 0) {
+        const states: Record<string, string> = {}
+        for (const [stateName, key] of entries) {
+            states[stateName] = key
+        }
+        record.states = states
+    }
+    assign([...gate.list, record])
+    return { ok: true, id: record.id }
+}

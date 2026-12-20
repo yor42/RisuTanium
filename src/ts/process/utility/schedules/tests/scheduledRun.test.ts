@@ -337,10 +337,8 @@ describe('T18: the minutes cap', () => {
         try {
             rig.request.mockImplementation(async () => hang())
             const running = h.runner.trigger()
-            for (let i = 0; i < 200 && rig.request.mock.calls.length === 0; i++) {
-                await Promise.resolve()
-                await vi.advanceTimersByTimeAsync(1)
-            }
+            // The pass reaches the request through real store I/O; waitFor polls on real time and steps the fake clock.
+            await vi.waitFor(() => expect(rig.request).toHaveBeenCalledTimes(1), { timeout: 10_000, interval: 5 })
             expect(rig.request).toHaveBeenCalledTimes(1)
             await vi.advanceTimersByTimeAsync(60_000)
             await running

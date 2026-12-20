@@ -12,23 +12,29 @@ import { checkLeadTime, remindInstant } from './remindDue'
 import { isCalendarDate, isWallTime } from './remindRule'
 import { localZone, requestRescan } from './remindRuntime'
 import { isArmed, makeArm, scheduleArmHash } from './scheduleArmHash'
+import { abortScheduledRuns } from './scheduleClaimRegistry'
 import { dueSlot, readWallTrigger, type DueResult, type WallRepeat, type WallTrigger } from './scheduleDue'
 import {
     CAP_RANGES, capsOf, copyRecord, dayOf, isRecord, ledgerOf, ownMember, readRunEntry, setMember,
     type ScheduleCaps, type ScheduleRunEntry,
 } from './scheduleLedger'
 import { SCHEDULE_TEXT_MAX_CODE_POINTS, readSchedules, type ScheduleView } from './scheduleList'
+import { beginCommand, revoke } from './scheduleRevoke'
 import { scheduleBoundAssistant, schedulePresetId, scheduleRunModel } from './scheduleRunTarget'
 import { patchScheduleState, writeScheduleArm, type ScheduleArmWrite } from './scheduleState'
 import {
     createSchedule, deleteSchedule, setSchedulePaused, updateSchedule, type ScheduleRefusal, type ScheduleWrite,
 } from './scheduleStore'
+import { activeClaimPort, startScheduledRunsIfOn } from './scheduledRunBoot'
 
 /**
  * The scheduled-run commands: everything the person does to a `run` item and to the device's run limits. Each is one typed
  * result; a refusal carries a code the UI maps to its own copy, and nothing here shows text.
  *
- * Nothing here ever writes `runs` (the switch) or `day` (the counters): the switch ships locked and the counters belong to the
+ * Every command runs inside `beginCommand()`/`end()`. A command that takes something away from the host (edit, pause, delete,
+ * switch off, the limits, Stop) first sends its revocation and goes on only when `revoke` passes; otherwise it answers
+ * `native-refused` and changes neither the database nor the state file. The switch (`runs.on`) is written only by
+ * `setScheduleSwitch`; nothing here writes `day` (the counters), which belongs to the
  * runner's claim port. A write of the limits keeps every member of the state file it does not name, unknown members of `caps`
  * included. A run is confirmed by its arm: the arm is written first and the item in one synchronous step after re-checking, so
  * a failure between them leaves no new item (an orphan arm, harmless) or, for an edit, the old definition reading "Needs confirmation".
@@ -66,7 +72,7 @@ export type RunFailureReason =
     | 'empty-text' | 'text-too-long' | 'invalid-time' | 'invalid-days' | 'past' | 'too-soon'
     | 'conversation-gone' | 'no-preset' | 'assistant' | 'preset-refused' | 'no-model' | 'max-schedules'
     | 'state-unreadable' | 'sealed' | 'unsupported' | 'arm-failed'
-    | 'list-refused' | 'absent' | 'not-editable' | 'edit-failed' | 'caps-invalid' | 'caps-unreadable' | 'store-refused'
+    | 'list-refused' | 'absent' | 'not-editable' | 'edit-failed' | 'caps-invalid' | 'caps-unreadable' | 'store-refused' | 'native-refused'
 export type RunFailure = {
     ok: false
     reason: RunFailureReason
@@ -77,9 +83,11 @@ export type RunFailure = {
     fields?: (keyof ScheduleCaps)[]
     /** The run limit in force, for `max-schedules`. */
     max?: number
+    /** The host's fixed code, for `native-refused`. */
+    nativeCode?: string
 }
 
-function fail(reason: RunFailureReason, extra: { listReason?: ScheduleRefusal, presetText?: string, fields?: (keyof ScheduleCaps)[], max?: number } = {}): RunFailure {
+function fail(reason: RunFailureReason, extra: { listReason?: ScheduleRefusal, presetText?: string, fields?: (keyof ScheduleCaps)[], max?: number, nativeCode?: string } = {}): RunFailure {
     return { ok: false, reason, ...extra }
 }
 
@@ -438,6 +446,15 @@ export type RunDone = { ok: true } | RunFailure
  * the item in one synchronous step after re-checking the fields and the count of stored runs.
  */
 export async function createRun(input: CreateRunInput, partial?: Partial<RunDeps>): Promise<CreateRunResult> {
+    const command = beginCommand()
+    try {
+        return await createRunInner(input, partial)
+    } finally {
+        command.end()
+    }
+}
+
+async function createRunInner(input: CreateRunInput, partial?: Partial<RunDeps>): Promise<CreateRunResult> {
     const deps = depsOf(partial)
     const text = input.text.trim()
     const invalid = checkFields(text, input.h, input.m, input.repeat, deps.zone(), deps.now())
@@ -512,6 +529,15 @@ export async function createRun(input: CreateRunInput, partial?: Partial<RunDeps
  * the person did not confirm.
  */
 export async function editRun(view: ScheduleView, input: RunInput, partial?: Partial<RunDeps>): Promise<EditRunResult> {
+    const command = beginCommand()
+    try {
+        return await editRunInner(view, input, partial)
+    } finally {
+        command.end()
+    }
+}
+
+async function editRunInner(view: ScheduleView, input: RunInput, partial?: Partial<RunDeps>): Promise<EditRunResult> {
     const deps = depsOf(partial)
     const text = input.text.trim()
     const invalid = checkFields(text, input.h, input.m, input.repeat, deps.zone(), deps.now())
@@ -550,6 +576,10 @@ export async function editRun(view: ScheduleView, input: RunInput, partial?: Par
     if (pre.ok === false) {
         return pre
     }
+    const revoked = await revoke({ nulls: [fields.id] }, 'command')
+    if (revoked.ok === false) {
+        return fail('native-refused', { nativeCode: revoked.code })
+    }
     let armed = false
     if (pre.supported) {
         const written = await writeArm(fields.id, derived.hash, deps.now())
@@ -575,18 +605,44 @@ export async function editRun(view: ScheduleView, input: RunInput, partial?: Par
     return { ok: true, armed }
 }
 
-/** Pauses or resumes a run. The arm is untouched: the hash ignores `paused`. */
-export function setRunPaused(view: ScheduleView, paused: boolean): RunDone {
-    const written = setSchedulePaused(view, paused)
-    if (written.ok === false) {
-        return listFailure(written)
+/** Pauses or resumes a run. The arm is untouched: the hash ignores `paused`. A pause first revokes the host's entry. */
+export async function setRunPaused(view: ScheduleView, paused: boolean): Promise<RunDone> {
+    const command = beginCommand()
+    try {
+        if (paused && view.status !== 'unreadable') {
+            const revoked = await revoke({ nulls: [view.envelope.id] }, 'command')
+            if (revoked.ok === false) {
+                return fail('native-refused', { nativeCode: revoked.code })
+            }
+        }
+        const written = setSchedulePaused(view, paused)
+        if (written.ok === false) {
+            return listFailure(written)
+        }
+        requestRescan()
+        return { ok: true }
+    } finally {
+        command.end()
     }
-    requestRescan()
-    return { ok: true }
 }
 
-/** Deletes a run, then drops its arm best effort; its ledger entry is left (the claim port owns it). */
+/** Deletes a run, then drops its arm best effort; its ledger entry is left (the claim port owns it). The host's entry is revoked first. */
 export async function deleteRun(view: ScheduleView): Promise<RunDone> {
+    const command = beginCommand()
+    try {
+        return await deleteRunInner(view)
+    } finally {
+        command.end()
+    }
+}
+
+async function deleteRunInner(view: ScheduleView): Promise<RunDone> {
+    if (view.status !== 'unreadable') {
+        const revoked = await revoke({ nulls: [view.envelope.id] }, 'command')
+        if (revoked.ok === false) {
+            return fail('native-refused', { nativeCode: revoked.code })
+        }
+    }
     const written = deleteSchedule(view)
     if (written.ok === false) {
         return listFailure(written)
@@ -632,6 +688,15 @@ export async function prepareRun(conversationId: string): Promise<PrepareRunResu
 
 /** Writes the five limits after validating all of them: nothing is clamped, and a refusal writes nothing. */
 export async function saveRunCaps(values: ScheduleCaps): Promise<RunDone> {
+    const command = beginCommand()
+    try {
+        return await saveRunCapsInner(values)
+    } finally {
+        command.end()
+    }
+}
+
+async function saveRunCapsInner(values: ScheduleCaps): Promise<RunDone> {
     const bad = CAP_NAMES.filter((name) => {
         const value: unknown = values[name]
         const range = CAP_RANGES[name]
@@ -639,6 +704,10 @@ export async function saveRunCaps(values: ScheduleCaps): Promise<RunDone> {
     })
     if (bad.length > 0) {
         return fail('caps-invalid', { fields: bad })
+    }
+    const revoked = await revoke({ caps: values }, 'command')
+    if (revoked.ok === false) {
+        return fail('native-refused', { nativeCode: revoked.code })
     }
     const answer = await patchScheduleState<'ok' | 'caps-unreadable'>((state) => {
         if (state.caps !== undefined && !isRecord(state.caps)) {
@@ -658,6 +727,19 @@ export async function saveRunCaps(values: ScheduleCaps): Promise<RunDone> {
 
 /** Drops the five limits and keeps every other member of `caps`. An absent `caps` writes nothing, so Reset never creates the file. */
 export async function resetRunCaps(): Promise<RunDone> {
+    const command = beginCommand()
+    try {
+        return await resetRunCapsInner()
+    } finally {
+        command.end()
+    }
+}
+
+async function resetRunCapsInner(): Promise<RunDone> {
+    const revoked = await revoke({ caps: capsOf(undefined) }, 'command')
+    if (revoked.ok === false) {
+        return fail('native-refused', { nativeCode: revoked.code })
+    }
     const answer = await patchScheduleState<'ok' | 'caps-unreadable'>((state) => {
         if (state.caps === undefined) {
             return { patch: null, result: 'ok' }
@@ -675,6 +757,71 @@ export async function resetRunCaps(): Promise<RunDone> {
         return stateFailure(answer.reason)
     }
     return answer.result === 'ok' ? { ok: true } : fail('caps-unreadable')
+}
+
+// ---- The switch and Stop ----
+
+/**
+ * Turns the device switch (`runs.on`) off or on.
+ *
+ * Off: the host's revocation first, then the state write, then every run in flight is aborted `cancelled` on whichever port holds
+ * it. On: the state write, then, on a written state and in every probe state, the runner is started or asked for a pass. The
+ * start is not awaited (its first call waits for the runner's first pass). With the host's copy open its switch is still off, so
+ * that call answers false and the round at the end of this command sends the switch and starts the runner.
+ */
+export async function setScheduleSwitch(on: boolean): Promise<RunDone> {
+    const command = beginCommand()
+    try {
+        if (!on) {
+            const revoked = await revoke({ switchOn: false }, 'command')
+            if (revoked.ok === false) {
+                return fail('native-refused', { nativeCode: revoked.code })
+            }
+        }
+        const answer = await patchScheduleState<'ok' | 'runs-unreadable'>((state) => {
+            if (state.runs !== undefined && !isRecord(state.runs)) {
+                return { patch: null, result: 'runs-unreadable' }
+            }
+            const runs = isRecord(state.runs) ? state.runs : undefined
+            if (runs === undefined ? !on : runs.on === on) {
+                return { patch: null, result: 'ok' }
+            }
+            const next = copyRecord(runs)
+            setMember(next, 'on', on)
+            return { patch: { set: { runs: next } }, result: 'ok' }
+        })
+        if (answer.ok === false) {
+            return stateFailure(answer.reason)
+        }
+        if (answer.result !== 'ok') {
+            return fail('state-unreadable')
+        }
+        if (on) {
+            void startScheduledRunsIfOn().catch((error: unknown) => {
+                console.error('Scheduled runs: The runner did not start:', error)
+            })
+        } else {
+            abortScheduledRuns('cancelled')
+        }
+        return { ok: true }
+    } finally {
+        command.end()
+    }
+}
+
+/** Stops the live run of `id`: the host's cancel first, then the local abort, which is what stops a run on the state-file port. */
+export async function stopRun(id: string): Promise<RunDone> {
+    const command = beginCommand()
+    try {
+        const revoked = await revoke({ cancel: [id] }, 'command')
+        if (revoked.ok === false) {
+            return fail('native-refused', { nativeCode: revoked.code })
+        }
+        abortScheduledRuns('cancelled', [id])
+        return { ok: true }
+    } finally {
+        command.end()
+    }
 }
 
 // ---- The listing ----
@@ -700,6 +847,28 @@ export interface RunListing {
     /** The list is not an array: no entry is shown and every list write refuses. */
     listUnreadable: boolean
     entries: RunListEntry[]
+}
+
+/**
+ * With the host's claim port active, the switch, the limits and each view's ledger entry come from that port's snapshot (the
+ * host's newest row, merged with the state file's by the port). The arm stays the state file's: the port reads it from there too,
+ * so an id whose entry is still owed lists as `active`, never as `needs-confirmation`.
+ */
+async function withHostView(state: RunStateRead, items: readonly { id: string, armHash: string | null }[]): Promise<RunStateRead> {
+    const active = activeClaimPort()
+    if (state.ok === false || active === null || active.kind !== 'native') {
+        return state
+    }
+    const snapshot = await active.port.snapshot(items)
+    if (snapshot.ok === false) {
+        return state
+    }
+    const views = new Map<string, RunViewRead>()
+    for (const [id, view] of state.views) {
+        const host = snapshot.views.get(id)
+        views.set(id, { armAt: view.armAt, entry: host === undefined ? view.entry : host.entry })
+    }
+    return { ...state, switchOn: snapshot.switchOn, caps: snapshot.caps, views }
 }
 
 function nextOf(trigger: WallTrigger, zone: string, now: number, floorAt: number, entry: ScheduleRunEntry | null): number | null {
@@ -736,7 +905,8 @@ export async function listRuns(partial?: Partial<RunDeps>): Promise<RunListing> 
             found.push({ view, fields: readRunFields(view.raw), derived: await runArmHashOf(db, view.raw) })
         }
     }
-    const state = await readRunState(found.map(({ view, derived }) => ({ id: view.envelope.id, armHash: derived === null ? null : derived.hash })))
+    const readItems = found.map(({ view, derived }) => ({ id: view.envelope.id, armHash: derived === null ? null : derived.hash }))
+    const state = await withHostView(await readRunState(readItems), readItems)
     const now = deps.now()
     const zone = deps.zone()
     const entries: RunListEntry[] = []

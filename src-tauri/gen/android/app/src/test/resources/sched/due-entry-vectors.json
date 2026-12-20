@@ -1,0 +1,2527 @@
+{
+  "v": 1,
+  "graceMs": 900000,
+  "entries": [
+    {
+      "name": "openai",
+      "id": "r1",
+      "entry": {
+        "v": 1,
+        "kind": "run",
+        "exec": "e1",
+        "arm": {
+          "hv": 1,
+          "hash": "b3703ebd8fef135fa9e1f89fb8e399fa9cf702d3a3342b11f0ca204ddd06c492",
+          "at": 1797670800000
+        },
+        "stamp": null,
+        "conversationId": "c1",
+        "text": "good morning",
+        "preset": {
+          "id": "p1",
+          "name": "Fixer"
+        },
+        "prepAt": 1797681600000,
+        "slots": [
+          {
+            "key": "2026-12-19T11:55",
+            "at": 1797681300000
+          },
+          {
+            "key": "2026-12-20T11:55",
+            "at": 1797767700000
+          },
+          {
+            "key": "2026-12-21T11:55",
+            "at": 1797854100000
+          },
+          {
+            "key": "2026-12-22T11:55",
+            "at": 1797940500000
+          },
+          {
+            "key": "2026-12-23T11:55",
+            "at": 1798026900000
+          },
+          {
+            "key": "2026-12-24T11:55",
+            "at": 1798113300000
+          },
+          {
+            "key": "2026-12-25T11:55",
+            "at": 1798199700000
+          },
+          {
+            "key": "2026-12-26T11:55",
+            "at": 1798286100000
+          },
+          {
+            "key": "2026-12-27T11:55",
+            "at": 1798372500000
+          },
+          {
+            "key": "2026-12-28T11:55",
+            "at": 1798458900000
+          },
+          {
+            "key": "2026-12-29T11:55",
+            "at": 1798545300000
+          },
+          {
+            "key": "2026-12-30T11:55",
+            "at": 1798631700000
+          },
+          {
+            "key": "2026-12-31T11:55",
+            "at": 1798718100000
+          },
+          {
+            "key": "2027-01-01T11:55",
+            "at": 1798804500000
+          },
+          {
+            "key": "2027-01-02T11:55",
+            "at": 1798890900000
+          },
+          {
+            "key": "2027-01-03T11:55",
+            "at": 1798977300000
+          },
+          {
+            "key": "2027-01-04T11:55",
+            "at": 1799063700000
+          },
+          {
+            "key": "2027-01-05T11:55",
+            "at": 1799150100000
+          },
+          {
+            "key": "2027-01-06T11:55",
+            "at": 1799236500000
+          },
+          {
+            "key": "2027-01-07T11:55",
+            "at": 1799322900000
+          },
+          {
+            "key": "2027-01-08T11:55",
+            "at": 1799409300000
+          },
+          {
+            "key": "2027-01-09T11:55",
+            "at": 1799495700000
+          },
+          {
+            "key": "2027-01-10T11:55",
+            "at": 1799582100000
+          },
+          {
+            "key": "2027-01-11T11:55",
+            "at": 1799668500000
+          },
+          {
+            "key": "2027-01-12T11:55",
+            "at": 1799754900000
+          },
+          {
+            "key": "2027-01-13T11:55",
+            "at": 1799841300000
+          },
+          {
+            "key": "2027-01-14T11:55",
+            "at": 1799927700000
+          },
+          {
+            "key": "2027-01-15T11:55",
+            "at": 1800014100000
+          },
+          {
+            "key": "2027-01-16T11:55",
+            "at": 1800100500000
+          },
+          {
+            "key": "2027-01-17T11:55",
+            "at": 1800186900000
+          },
+          {
+            "key": "2027-01-18T11:55",
+            "at": 1800273300000
+          },
+          {
+            "key": "2027-01-19T11:55",
+            "at": 1800359700000
+          }
+        ],
+        "request": {
+          "format": "openai-chat-stream",
+          "readRule": {
+            "kind": "openai-chat-stream",
+            "deepSeekThinkingOutput": false,
+            "extractJson": null,
+            "jsonSchema": false,
+            "multiGen": false
+          },
+          "method": "POST",
+          "url": "https://api.example.invalid/v1/chat/completions",
+          "headers": {
+            "Authorization": "Bearer RISU_SCHED_KEY_PLACEHOLDER_V1",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"model\":\"synthetic\",\"messages\":[{\"role\":\"system\",\"content\":\"Do it.\"},{\"role\":\"user\",\"content\":\"earlier question\"},{\"role\":\"assistant\",\"content\":\"earlier answer\"},{\"role\":\"user\",\"content\":\"good morning\"}],\"stream\":true,\"max_tokens\":1000}"
+        },
+        "credential": {
+          "envelope": "AQEBAQEBAQEBBwcHBwcHBwcHBwcHc2stc3ludGhldGljLWtleS0xMjM0CQkJCQkJCQkJCQkJCQkJCQ==",
+          "placement": {
+            "kind": "bearer",
+            "name": "Authorization"
+          }
+        },
+        "maxTokens": 1000,
+        "promptTokensEstimate": 42,
+        "convAllowance": 10,
+        "notice": {
+          "title": "earlier",
+          "publicTitle": "New reply"
+        },
+        "rev": "3a92cb62dd888ecc0b4d1b1158e8b8f249d0918d9d3504ea8e8ac44755db3f9c"
+      },
+      "rev": "3a92cb62dd888ecc0b4d1b1158e8b8f249d0918d9d3504ea8e8ac44755db3f9c",
+      "armHash": "b3703ebd8fef135fa9e1f89fb8e399fa9cf702d3a3342b11f0ca204ddd06c492",
+      "slot": {
+        "key": "2026-12-19T11:55",
+        "at": 1797681300000
+      }
+    },
+    {
+      "name": "responses",
+      "id": "r1",
+      "entry": {
+        "v": 1,
+        "kind": "run",
+        "exec": "e1",
+        "arm": {
+          "hv": 1,
+          "hash": "b3703ebd8fef135fa9e1f89fb8e399fa9cf702d3a3342b11f0ca204ddd06c492",
+          "at": 1797670800000
+        },
+        "stamp": null,
+        "conversationId": "c1",
+        "text": "good morning",
+        "preset": {
+          "id": "p1",
+          "name": "Fixer"
+        },
+        "prepAt": 1797681600000,
+        "slots": [
+          {
+            "key": "2026-12-19T11:55",
+            "at": 1797681300000
+          },
+          {
+            "key": "2026-12-20T11:55",
+            "at": 1797767700000
+          },
+          {
+            "key": "2026-12-21T11:55",
+            "at": 1797854100000
+          },
+          {
+            "key": "2026-12-22T11:55",
+            "at": 1797940500000
+          },
+          {
+            "key": "2026-12-23T11:55",
+            "at": 1798026900000
+          },
+          {
+            "key": "2026-12-24T11:55",
+            "at": 1798113300000
+          },
+          {
+            "key": "2026-12-25T11:55",
+            "at": 1798199700000
+          },
+          {
+            "key": "2026-12-26T11:55",
+            "at": 1798286100000
+          },
+          {
+            "key": "2026-12-27T11:55",
+            "at": 1798372500000
+          },
+          {
+            "key": "2026-12-28T11:55",
+            "at": 1798458900000
+          },
+          {
+            "key": "2026-12-29T11:55",
+            "at": 1798545300000
+          },
+          {
+            "key": "2026-12-30T11:55",
+            "at": 1798631700000
+          },
+          {
+            "key": "2026-12-31T11:55",
+            "at": 1798718100000
+          },
+          {
+            "key": "2027-01-01T11:55",
+            "at": 1798804500000
+          },
+          {
+            "key": "2027-01-02T11:55",
+            "at": 1798890900000
+          },
+          {
+            "key": "2027-01-03T11:55",
+            "at": 1798977300000
+          },
+          {
+            "key": "2027-01-04T11:55",
+            "at": 1799063700000
+          },
+          {
+            "key": "2027-01-05T11:55",
+            "at": 1799150100000
+          },
+          {
+            "key": "2027-01-06T11:55",
+            "at": 1799236500000
+          },
+          {
+            "key": "2027-01-07T11:55",
+            "at": 1799322900000
+          },
+          {
+            "key": "2027-01-08T11:55",
+            "at": 1799409300000
+          },
+          {
+            "key": "2027-01-09T11:55",
+            "at": 1799495700000
+          },
+          {
+            "key": "2027-01-10T11:55",
+            "at": 1799582100000
+          },
+          {
+            "key": "2027-01-11T11:55",
+            "at": 1799668500000
+          },
+          {
+            "key": "2027-01-12T11:55",
+            "at": 1799754900000
+          },
+          {
+            "key": "2027-01-13T11:55",
+            "at": 1799841300000
+          },
+          {
+            "key": "2027-01-14T11:55",
+            "at": 1799927700000
+          },
+          {
+            "key": "2027-01-15T11:55",
+            "at": 1800014100000
+          },
+          {
+            "key": "2027-01-16T11:55",
+            "at": 1800100500000
+          },
+          {
+            "key": "2027-01-17T11:55",
+            "at": 1800186900000
+          },
+          {
+            "key": "2027-01-18T11:55",
+            "at": 1800273300000
+          },
+          {
+            "key": "2027-01-19T11:55",
+            "at": 1800359700000
+          }
+        ],
+        "request": {
+          "format": "openai-responses-stream",
+          "readRule": {
+            "kind": "openai-responses-stream",
+            "extractJson": null,
+            "jsonSchema": false
+          },
+          "method": "POST",
+          "url": "https://api.example.invalid/v1/responses",
+          "headers": {
+            "Authorization": "Bearer RISU_SCHED_KEY_PLACEHOLDER_V1",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"model\":\"synthetic\",\"input\":[{\"role\":\"system\",\"content\":\"Do it.\"},{\"role\":\"user\",\"content\":\"earlier question\"},{\"role\":\"assistant\",\"content\":\"earlier answer\"},{\"role\":\"user\",\"content\":\"good morning\"}],\"max_output_tokens\":1000,\"stream\":true}"
+        },
+        "credential": {
+          "envelope": "AQEBAQEBAQEBBwcHBwcHBwcHBwcHc2stc3ludGhldGljLWtleS0xMjM0CQkJCQkJCQkJCQkJCQkJCQ==",
+          "placement": {
+            "kind": "bearer",
+            "name": "Authorization"
+          }
+        },
+        "maxTokens": 1000,
+        "promptTokensEstimate": 42,
+        "convAllowance": 10,
+        "notice": {
+          "title": "earlier",
+          "publicTitle": "New reply"
+        },
+        "rev": "5509fff6237fe756654aec5e83fa7f736e43f86c74353b736ab58868a3718f9b"
+      },
+      "rev": "5509fff6237fe756654aec5e83fa7f736e43f86c74353b736ab58868a3718f9b",
+      "armHash": "b3703ebd8fef135fa9e1f89fb8e399fa9cf702d3a3342b11f0ca204ddd06c492",
+      "slot": {
+        "key": "2026-12-19T11:55",
+        "at": 1797681300000
+      }
+    },
+    {
+      "name": "anthropic",
+      "id": "r1",
+      "entry": {
+        "v": 1,
+        "kind": "run",
+        "exec": "e1",
+        "arm": {
+          "hv": 1,
+          "hash": "b3703ebd8fef135fa9e1f89fb8e399fa9cf702d3a3342b11f0ca204ddd06c492",
+          "at": 1797670800000
+        },
+        "stamp": null,
+        "conversationId": "c1",
+        "text": "good morning",
+        "preset": {
+          "id": "p1",
+          "name": "Fixer"
+        },
+        "prepAt": 1797681600000,
+        "slots": [
+          {
+            "key": "2026-12-19T11:55",
+            "at": 1797681300000
+          },
+          {
+            "key": "2026-12-20T11:55",
+            "at": 1797767700000
+          },
+          {
+            "key": "2026-12-21T11:55",
+            "at": 1797854100000
+          },
+          {
+            "key": "2026-12-22T11:55",
+            "at": 1797940500000
+          },
+          {
+            "key": "2026-12-23T11:55",
+            "at": 1798026900000
+          },
+          {
+            "key": "2026-12-24T11:55",
+            "at": 1798113300000
+          },
+          {
+            "key": "2026-12-25T11:55",
+            "at": 1798199700000
+          },
+          {
+            "key": "2026-12-26T11:55",
+            "at": 1798286100000
+          },
+          {
+            "key": "2026-12-27T11:55",
+            "at": 1798372500000
+          },
+          {
+            "key": "2026-12-28T11:55",
+            "at": 1798458900000
+          },
+          {
+            "key": "2026-12-29T11:55",
+            "at": 1798545300000
+          },
+          {
+            "key": "2026-12-30T11:55",
+            "at": 1798631700000
+          },
+          {
+            "key": "2026-12-31T11:55",
+            "at": 1798718100000
+          },
+          {
+            "key": "2027-01-01T11:55",
+            "at": 1798804500000
+          },
+          {
+            "key": "2027-01-02T11:55",
+            "at": 1798890900000
+          },
+          {
+            "key": "2027-01-03T11:55",
+            "at": 1798977300000
+          },
+          {
+            "key": "2027-01-04T11:55",
+            "at": 1799063700000
+          },
+          {
+            "key": "2027-01-05T11:55",
+            "at": 1799150100000
+          },
+          {
+            "key": "2027-01-06T11:55",
+            "at": 1799236500000
+          },
+          {
+            "key": "2027-01-07T11:55",
+            "at": 1799322900000
+          },
+          {
+            "key": "2027-01-08T11:55",
+            "at": 1799409300000
+          },
+          {
+            "key": "2027-01-09T11:55",
+            "at": 1799495700000
+          },
+          {
+            "key": "2027-01-10T11:55",
+            "at": 1799582100000
+          },
+          {
+            "key": "2027-01-11T11:55",
+            "at": 1799668500000
+          },
+          {
+            "key": "2027-01-12T11:55",
+            "at": 1799754900000
+          },
+          {
+            "key": "2027-01-13T11:55",
+            "at": 1799841300000
+          },
+          {
+            "key": "2027-01-14T11:55",
+            "at": 1799927700000
+          },
+          {
+            "key": "2027-01-15T11:55",
+            "at": 1800014100000
+          },
+          {
+            "key": "2027-01-16T11:55",
+            "at": 1800100500000
+          },
+          {
+            "key": "2027-01-17T11:55",
+            "at": 1800186900000
+          },
+          {
+            "key": "2027-01-18T11:55",
+            "at": 1800273300000
+          },
+          {
+            "key": "2027-01-19T11:55",
+            "at": 1800359700000
+          }
+        ],
+        "request": {
+          "format": "anthropic-stream",
+          "readRule": {
+            "kind": "anthropic-stream"
+          },
+          "method": "POST",
+          "url": "https://api.example.invalid/v1/messages",
+          "headers": {
+            "Content-Type": "application/json",
+            "x-api-key": "RISU_SCHED_KEY_PLACEHOLDER_V1",
+            "anthropic-version": "2023-06-01",
+            "accept": "application/json"
+          },
+          "body": "{\"model\":\"synthetic\",\"messages\":[{\"role\":\"system\",\"content\":\"Do it.\"},{\"role\":\"user\",\"content\":\"earlier question\"},{\"role\":\"assistant\",\"content\":\"earlier answer\"},{\"role\":\"user\",\"content\":\"good morning\"}],\"stream\":true,\"max_tokens\":1000}"
+        },
+        "credential": {
+          "envelope": "AQEBAQEBAQEBBwcHBwcHBwcHBwcHc2stc3ludGhldGljLWtleS0xMjM0CQkJCQkJCQkJCQkJCQkJCQ==",
+          "placement": {
+            "kind": "header",
+            "name": "x-api-key"
+          }
+        },
+        "maxTokens": 1000,
+        "promptTokensEstimate": 42,
+        "convAllowance": 10,
+        "notice": {
+          "title": "earlier",
+          "publicTitle": "New reply"
+        },
+        "rev": "2a5610de1597395c8ffcdf8c56fe7158ac76cb1bc70013be3c6d515697cf4d58"
+      },
+      "rev": "2a5610de1597395c8ffcdf8c56fe7158ac76cb1bc70013be3c6d515697cf4d58",
+      "armHash": "b3703ebd8fef135fa9e1f89fb8e399fa9cf702d3a3342b11f0ca204ddd06c492",
+      "slot": {
+        "key": "2026-12-19T11:55",
+        "at": 1797681300000
+      }
+    },
+    {
+      "name": "gemini",
+      "id": "r1",
+      "entry": {
+        "v": 1,
+        "kind": "run",
+        "exec": "e1",
+        "arm": {
+          "hv": 1,
+          "hash": "b3703ebd8fef135fa9e1f89fb8e399fa9cf702d3a3342b11f0ca204ddd06c492",
+          "at": 1797670800000
+        },
+        "stamp": null,
+        "conversationId": "c1",
+        "text": "good morning",
+        "preset": {
+          "id": "p1",
+          "name": "Fixer"
+        },
+        "prepAt": 1797681600000,
+        "slots": [
+          {
+            "key": "2026-12-19T11:55",
+            "at": 1797681300000
+          },
+          {
+            "key": "2026-12-20T11:55",
+            "at": 1797767700000
+          },
+          {
+            "key": "2026-12-21T11:55",
+            "at": 1797854100000
+          },
+          {
+            "key": "2026-12-22T11:55",
+            "at": 1797940500000
+          },
+          {
+            "key": "2026-12-23T11:55",
+            "at": 1798026900000
+          },
+          {
+            "key": "2026-12-24T11:55",
+            "at": 1798113300000
+          },
+          {
+            "key": "2026-12-25T11:55",
+            "at": 1798199700000
+          },
+          {
+            "key": "2026-12-26T11:55",
+            "at": 1798286100000
+          },
+          {
+            "key": "2026-12-27T11:55",
+            "at": 1798372500000
+          },
+          {
+            "key": "2026-12-28T11:55",
+            "at": 1798458900000
+          },
+          {
+            "key": "2026-12-29T11:55",
+            "at": 1798545300000
+          },
+          {
+            "key": "2026-12-30T11:55",
+            "at": 1798631700000
+          },
+          {
+            "key": "2026-12-31T11:55",
+            "at": 1798718100000
+          },
+          {
+            "key": "2027-01-01T11:55",
+            "at": 1798804500000
+          },
+          {
+            "key": "2027-01-02T11:55",
+            "at": 1798890900000
+          },
+          {
+            "key": "2027-01-03T11:55",
+            "at": 1798977300000
+          },
+          {
+            "key": "2027-01-04T11:55",
+            "at": 1799063700000
+          },
+          {
+            "key": "2027-01-05T11:55",
+            "at": 1799150100000
+          },
+          {
+            "key": "2027-01-06T11:55",
+            "at": 1799236500000
+          },
+          {
+            "key": "2027-01-07T11:55",
+            "at": 1799322900000
+          },
+          {
+            "key": "2027-01-08T11:55",
+            "at": 1799409300000
+          },
+          {
+            "key": "2027-01-09T11:55",
+            "at": 1799495700000
+          },
+          {
+            "key": "2027-01-10T11:55",
+            "at": 1799582100000
+          },
+          {
+            "key": "2027-01-11T11:55",
+            "at": 1799668500000
+          },
+          {
+            "key": "2027-01-12T11:55",
+            "at": 1799754900000
+          },
+          {
+            "key": "2027-01-13T11:55",
+            "at": 1799841300000
+          },
+          {
+            "key": "2027-01-14T11:55",
+            "at": 1799927700000
+          },
+          {
+            "key": "2027-01-15T11:55",
+            "at": 1800014100000
+          },
+          {
+            "key": "2027-01-16T11:55",
+            "at": 1800100500000
+          },
+          {
+            "key": "2027-01-17T11:55",
+            "at": 1800186900000
+          },
+          {
+            "key": "2027-01-18T11:55",
+            "at": 1800273300000
+          },
+          {
+            "key": "2027-01-19T11:55",
+            "at": 1800359700000
+          }
+        ],
+        "request": {
+          "format": "gemini-stream",
+          "readRule": {
+            "kind": "gemini-stream",
+            "extractJson": null,
+            "jsonSchema": false,
+            "streamThoughts": false,
+            "saveSignatures": false,
+            "signatureSource": "gemini-model",
+            "signatureFormat": 5
+          },
+          "method": "POST",
+          "url": "https://api.example.invalid/v1beta/models/synthetic:streamGenerateContent?key=RISU_SCHED_KEY_PLACEHOLDER_V1&alt=sse",
+          "headers": {
+            "Content-Type": "application/json"
+          },
+          "body": "{\"contents\":[{\"role\":\"system\",\"content\":\"Do it.\"},{\"role\":\"user\",\"content\":\"earlier question\"},{\"role\":\"assistant\",\"content\":\"earlier answer\"},{\"role\":\"user\",\"content\":\"good morning\"}]}"
+        },
+        "credential": {
+          "envelope": "AQEBAQEBAQEBBwcHBwcHBwcHBwcHc2stc3ludGhldGljLWtleS0xMjM0CQkJCQkJCQkJCQkJCQkJCQ==",
+          "placement": {
+            "kind": "query",
+            "name": "key"
+          }
+        },
+        "maxTokens": 1000,
+        "promptTokensEstimate": 42,
+        "convAllowance": 10,
+        "notice": {
+          "title": "earlier",
+          "publicTitle": "New reply"
+        },
+        "rev": "fb100a1019adee1458306c6749dbecfe306060511893893bedc1381717cdf4cd"
+      },
+      "rev": "fb100a1019adee1458306c6749dbecfe306060511893893bedc1381717cdf4cd",
+      "armHash": "b3703ebd8fef135fa9e1f89fb8e399fa9cf702d3a3342b11f0ca204ddd06c492",
+      "slot": {
+        "key": "2026-12-19T11:55",
+        "at": 1797681300000
+      }
+    }
+  ],
+  "beforeArm": {
+    "id": "r1",
+    "entry": {
+      "v": 1,
+      "kind": "run",
+      "exec": "e1",
+      "arm": {
+        "hv": 1,
+        "hash": "b3703ebd8fef135fa9e1f89fb8e399fa9cf702d3a3342b11f0ca204ddd06c492",
+        "at": 1797681300001
+      },
+      "stamp": null,
+      "conversationId": "c1",
+      "text": "good morning",
+      "preset": {
+        "id": "p1",
+        "name": "Fixer"
+      },
+      "prepAt": 1797681600000,
+      "slots": [
+        {
+          "key": "2026-12-19T11:55",
+          "at": 1797681300000
+        },
+        {
+          "key": "2026-12-20T11:55",
+          "at": 1797767700000
+        },
+        {
+          "key": "2026-12-21T11:55",
+          "at": 1797854100000
+        },
+        {
+          "key": "2026-12-22T11:55",
+          "at": 1797940500000
+        },
+        {
+          "key": "2026-12-23T11:55",
+          "at": 1798026900000
+        },
+        {
+          "key": "2026-12-24T11:55",
+          "at": 1798113300000
+        },
+        {
+          "key": "2026-12-25T11:55",
+          "at": 1798199700000
+        },
+        {
+          "key": "2026-12-26T11:55",
+          "at": 1798286100000
+        },
+        {
+          "key": "2026-12-27T11:55",
+          "at": 1798372500000
+        },
+        {
+          "key": "2026-12-28T11:55",
+          "at": 1798458900000
+        },
+        {
+          "key": "2026-12-29T11:55",
+          "at": 1798545300000
+        },
+        {
+          "key": "2026-12-30T11:55",
+          "at": 1798631700000
+        },
+        {
+          "key": "2026-12-31T11:55",
+          "at": 1798718100000
+        },
+        {
+          "key": "2027-01-01T11:55",
+          "at": 1798804500000
+        },
+        {
+          "key": "2027-01-02T11:55",
+          "at": 1798890900000
+        },
+        {
+          "key": "2027-01-03T11:55",
+          "at": 1798977300000
+        },
+        {
+          "key": "2027-01-04T11:55",
+          "at": 1799063700000
+        },
+        {
+          "key": "2027-01-05T11:55",
+          "at": 1799150100000
+        },
+        {
+          "key": "2027-01-06T11:55",
+          "at": 1799236500000
+        },
+        {
+          "key": "2027-01-07T11:55",
+          "at": 1799322900000
+        },
+        {
+          "key": "2027-01-08T11:55",
+          "at": 1799409300000
+        },
+        {
+          "key": "2027-01-09T11:55",
+          "at": 1799495700000
+        },
+        {
+          "key": "2027-01-10T11:55",
+          "at": 1799582100000
+        },
+        {
+          "key": "2027-01-11T11:55",
+          "at": 1799668500000
+        },
+        {
+          "key": "2027-01-12T11:55",
+          "at": 1799754900000
+        },
+        {
+          "key": "2027-01-13T11:55",
+          "at": 1799841300000
+        },
+        {
+          "key": "2027-01-14T11:55",
+          "at": 1799927700000
+        },
+        {
+          "key": "2027-01-15T11:55",
+          "at": 1800014100000
+        },
+        {
+          "key": "2027-01-16T11:55",
+          "at": 1800100500000
+        },
+        {
+          "key": "2027-01-17T11:55",
+          "at": 1800186900000
+        },
+        {
+          "key": "2027-01-18T11:55",
+          "at": 1800273300000
+        },
+        {
+          "key": "2027-01-19T11:55",
+          "at": 1800359700000
+        }
+      ],
+      "request": {
+        "format": "openai-chat-stream",
+        "readRule": {
+          "kind": "openai-chat-stream",
+          "deepSeekThinkingOutput": false,
+          "extractJson": null,
+          "jsonSchema": false,
+          "multiGen": false
+        },
+        "method": "POST",
+        "url": "https://api.example.invalid/v1/chat/completions",
+        "headers": {
+          "Authorization": "Bearer RISU_SCHED_KEY_PLACEHOLDER_V1",
+          "Content-Type": "application/json"
+        },
+        "body": "{\"model\":\"synthetic\",\"messages\":[{\"role\":\"system\",\"content\":\"Do it.\"},{\"role\":\"user\",\"content\":\"earlier question\"},{\"role\":\"assistant\",\"content\":\"earlier answer\"},{\"role\":\"user\",\"content\":\"good morning\"}],\"stream\":true,\"max_tokens\":1000}"
+      },
+      "credential": {
+        "envelope": "AQEBAQEBAQEBBwcHBwcHBwcHBwcHc2stc3ludGhldGljLWtleS0xMjM0CQkJCQkJCQkJCQkJCQkJCQ==",
+        "placement": {
+          "kind": "bearer",
+          "name": "Authorization"
+        }
+      },
+      "maxTokens": 1000,
+      "promptTokensEstimate": 42,
+      "convAllowance": 10,
+      "notice": {
+        "title": "earlier",
+        "publicTitle": "New reply"
+      },
+      "rev": "3a92cb62dd888ecc0b4d1b1158e8b8f249d0918d9d3504ea8e8ac44755db3f9c"
+    },
+    "rev": "3a92cb62dd888ecc0b4d1b1158e8b8f249d0918d9d3504ea8e8ac44755db3f9c",
+    "armHash": "b3703ebd8fef135fa9e1f89fb8e399fa9cf702d3a3342b11f0ca204ddd06c492",
+    "slot": {
+      "key": "2026-12-19T11:55",
+      "at": 1797681300000
+    }
+  },
+  "inert": [
+    {
+      "name": "slots-empty",
+      "entry": {
+        "v": 1,
+        "kind": "run",
+        "exec": "e1",
+        "arm": {
+          "hv": 1,
+          "hash": "b3703ebd8fef135fa9e1f89fb8e399fa9cf702d3a3342b11f0ca204ddd06c492",
+          "at": 1797670800000
+        },
+        "stamp": null,
+        "conversationId": "c1",
+        "text": "good morning",
+        "preset": {
+          "id": "p1",
+          "name": "Fixer"
+        },
+        "prepAt": 1797681600000,
+        "slots": [],
+        "request": {
+          "format": "openai-chat-stream",
+          "readRule": {
+            "kind": "openai-chat-stream",
+            "deepSeekThinkingOutput": false,
+            "extractJson": null,
+            "jsonSchema": false,
+            "multiGen": false
+          },
+          "method": "POST",
+          "url": "https://api.example.invalid/v1/chat/completions",
+          "headers": {
+            "Authorization": "Bearer RISU_SCHED_KEY_PLACEHOLDER_V1",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"model\":\"synthetic\",\"messages\":[{\"role\":\"system\",\"content\":\"Do it.\"},{\"role\":\"user\",\"content\":\"earlier question\"},{\"role\":\"assistant\",\"content\":\"earlier answer\"},{\"role\":\"user\",\"content\":\"good morning\"}],\"stream\":true,\"max_tokens\":1000}"
+        },
+        "credential": {
+          "envelope": "AQEBAQEBAQEBBwcHBwcHBwcHBwcHc2stc3ludGhldGljLWtleS0xMjM0CQkJCQkJCQkJCQkJCQkJCQ==",
+          "placement": {
+            "kind": "bearer",
+            "name": "Authorization"
+          }
+        },
+        "maxTokens": 1000,
+        "promptTokensEstimate": 42,
+        "convAllowance": 10,
+        "notice": {
+          "title": "earlier",
+          "publicTitle": "New reply"
+        },
+        "rev": "3a92cb62dd888ecc0b4d1b1158e8b8f249d0918d9d3504ea8e8ac44755db3f9c"
+      }
+    },
+    {
+      "name": "slots-not-increasing",
+      "entry": {
+        "v": 1,
+        "kind": "run",
+        "exec": "e1",
+        "arm": {
+          "hv": 1,
+          "hash": "b3703ebd8fef135fa9e1f89fb8e399fa9cf702d3a3342b11f0ca204ddd06c492",
+          "at": 1797670800000
+        },
+        "stamp": null,
+        "conversationId": "c1",
+        "text": "good morning",
+        "preset": {
+          "id": "p1",
+          "name": "Fixer"
+        },
+        "prepAt": 1797681600000,
+        "slots": [
+          {
+            "key": "2026-12-19T11:55",
+            "at": 1797681300000
+          },
+          {
+            "key": "2026-12-19T11:55",
+            "at": 1797681300000
+          }
+        ],
+        "request": {
+          "format": "openai-chat-stream",
+          "readRule": {
+            "kind": "openai-chat-stream",
+            "deepSeekThinkingOutput": false,
+            "extractJson": null,
+            "jsonSchema": false,
+            "multiGen": false
+          },
+          "method": "POST",
+          "url": "https://api.example.invalid/v1/chat/completions",
+          "headers": {
+            "Authorization": "Bearer RISU_SCHED_KEY_PLACEHOLDER_V1",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"model\":\"synthetic\",\"messages\":[{\"role\":\"system\",\"content\":\"Do it.\"},{\"role\":\"user\",\"content\":\"earlier question\"},{\"role\":\"assistant\",\"content\":\"earlier answer\"},{\"role\":\"user\",\"content\":\"good morning\"}],\"stream\":true,\"max_tokens\":1000}"
+        },
+        "credential": {
+          "envelope": "AQEBAQEBAQEBBwcHBwcHBwcHBwcHc2stc3ludGhldGljLWtleS0xMjM0CQkJCQkJCQkJCQkJCQkJCQ==",
+          "placement": {
+            "kind": "bearer",
+            "name": "Authorization"
+          }
+        },
+        "maxTokens": 1000,
+        "promptTokensEstimate": 42,
+        "convAllowance": 10,
+        "notice": {
+          "title": "earlier",
+          "publicTitle": "New reply"
+        },
+        "rev": "3a92cb62dd888ecc0b4d1b1158e8b8f249d0918d9d3504ea8e8ac44755db3f9c"
+      }
+    },
+    {
+      "name": "rev-empty",
+      "entry": {
+        "v": 1,
+        "kind": "run",
+        "exec": "e1",
+        "arm": {
+          "hv": 1,
+          "hash": "b3703ebd8fef135fa9e1f89fb8e399fa9cf702d3a3342b11f0ca204ddd06c492",
+          "at": 1797670800000
+        },
+        "stamp": null,
+        "conversationId": "c1",
+        "text": "good morning",
+        "preset": {
+          "id": "p1",
+          "name": "Fixer"
+        },
+        "prepAt": 1797681600000,
+        "slots": [
+          {
+            "key": "2026-12-19T11:55",
+            "at": 1797681300000
+          },
+          {
+            "key": "2026-12-20T11:55",
+            "at": 1797767700000
+          },
+          {
+            "key": "2026-12-21T11:55",
+            "at": 1797854100000
+          },
+          {
+            "key": "2026-12-22T11:55",
+            "at": 1797940500000
+          },
+          {
+            "key": "2026-12-23T11:55",
+            "at": 1798026900000
+          },
+          {
+            "key": "2026-12-24T11:55",
+            "at": 1798113300000
+          },
+          {
+            "key": "2026-12-25T11:55",
+            "at": 1798199700000
+          },
+          {
+            "key": "2026-12-26T11:55",
+            "at": 1798286100000
+          },
+          {
+            "key": "2026-12-27T11:55",
+            "at": 1798372500000
+          },
+          {
+            "key": "2026-12-28T11:55",
+            "at": 1798458900000
+          },
+          {
+            "key": "2026-12-29T11:55",
+            "at": 1798545300000
+          },
+          {
+            "key": "2026-12-30T11:55",
+            "at": 1798631700000
+          },
+          {
+            "key": "2026-12-31T11:55",
+            "at": 1798718100000
+          },
+          {
+            "key": "2027-01-01T11:55",
+            "at": 1798804500000
+          },
+          {
+            "key": "2027-01-02T11:55",
+            "at": 1798890900000
+          },
+          {
+            "key": "2027-01-03T11:55",
+            "at": 1798977300000
+          },
+          {
+            "key": "2027-01-04T11:55",
+            "at": 1799063700000
+          },
+          {
+            "key": "2027-01-05T11:55",
+            "at": 1799150100000
+          },
+          {
+            "key": "2027-01-06T11:55",
+            "at": 1799236500000
+          },
+          {
+            "key": "2027-01-07T11:55",
+            "at": 1799322900000
+          },
+          {
+            "key": "2027-01-08T11:55",
+            "at": 1799409300000
+          },
+          {
+            "key": "2027-01-09T11:55",
+            "at": 1799495700000
+          },
+          {
+            "key": "2027-01-10T11:55",
+            "at": 1799582100000
+          },
+          {
+            "key": "2027-01-11T11:55",
+            "at": 1799668500000
+          },
+          {
+            "key": "2027-01-12T11:55",
+            "at": 1799754900000
+          },
+          {
+            "key": "2027-01-13T11:55",
+            "at": 1799841300000
+          },
+          {
+            "key": "2027-01-14T11:55",
+            "at": 1799927700000
+          },
+          {
+            "key": "2027-01-15T11:55",
+            "at": 1800014100000
+          },
+          {
+            "key": "2027-01-16T11:55",
+            "at": 1800100500000
+          },
+          {
+            "key": "2027-01-17T11:55",
+            "at": 1800186900000
+          },
+          {
+            "key": "2027-01-18T11:55",
+            "at": 1800273300000
+          },
+          {
+            "key": "2027-01-19T11:55",
+            "at": 1800359700000
+          }
+        ],
+        "request": {
+          "format": "openai-chat-stream",
+          "readRule": {
+            "kind": "openai-chat-stream",
+            "deepSeekThinkingOutput": false,
+            "extractJson": null,
+            "jsonSchema": false,
+            "multiGen": false
+          },
+          "method": "POST",
+          "url": "https://api.example.invalid/v1/chat/completions",
+          "headers": {
+            "Authorization": "Bearer RISU_SCHED_KEY_PLACEHOLDER_V1",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"model\":\"synthetic\",\"messages\":[{\"role\":\"system\",\"content\":\"Do it.\"},{\"role\":\"user\",\"content\":\"earlier question\"},{\"role\":\"assistant\",\"content\":\"earlier answer\"},{\"role\":\"user\",\"content\":\"good morning\"}],\"stream\":true,\"max_tokens\":1000}"
+        },
+        "credential": {
+          "envelope": "AQEBAQEBAQEBBwcHBwcHBwcHBwcHc2stc3ludGhldGljLWtleS0xMjM0CQkJCQkJCQkJCQkJCQkJCQ==",
+          "placement": {
+            "kind": "bearer",
+            "name": "Authorization"
+          }
+        },
+        "maxTokens": 1000,
+        "promptTokensEstimate": 42,
+        "convAllowance": 10,
+        "notice": {
+          "title": "earlier",
+          "publicTitle": "New reply"
+        },
+        "rev": ""
+      }
+    },
+    {
+      "name": "envelope-not-base64",
+      "entry": {
+        "v": 1,
+        "kind": "run",
+        "exec": "e1",
+        "arm": {
+          "hv": 1,
+          "hash": "b3703ebd8fef135fa9e1f89fb8e399fa9cf702d3a3342b11f0ca204ddd06c492",
+          "at": 1797670800000
+        },
+        "stamp": null,
+        "conversationId": "c1",
+        "text": "good morning",
+        "preset": {
+          "id": "p1",
+          "name": "Fixer"
+        },
+        "prepAt": 1797681600000,
+        "slots": [
+          {
+            "key": "2026-12-19T11:55",
+            "at": 1797681300000
+          },
+          {
+            "key": "2026-12-20T11:55",
+            "at": 1797767700000
+          },
+          {
+            "key": "2026-12-21T11:55",
+            "at": 1797854100000
+          },
+          {
+            "key": "2026-12-22T11:55",
+            "at": 1797940500000
+          },
+          {
+            "key": "2026-12-23T11:55",
+            "at": 1798026900000
+          },
+          {
+            "key": "2026-12-24T11:55",
+            "at": 1798113300000
+          },
+          {
+            "key": "2026-12-25T11:55",
+            "at": 1798199700000
+          },
+          {
+            "key": "2026-12-26T11:55",
+            "at": 1798286100000
+          },
+          {
+            "key": "2026-12-27T11:55",
+            "at": 1798372500000
+          },
+          {
+            "key": "2026-12-28T11:55",
+            "at": 1798458900000
+          },
+          {
+            "key": "2026-12-29T11:55",
+            "at": 1798545300000
+          },
+          {
+            "key": "2026-12-30T11:55",
+            "at": 1798631700000
+          },
+          {
+            "key": "2026-12-31T11:55",
+            "at": 1798718100000
+          },
+          {
+            "key": "2027-01-01T11:55",
+            "at": 1798804500000
+          },
+          {
+            "key": "2027-01-02T11:55",
+            "at": 1798890900000
+          },
+          {
+            "key": "2027-01-03T11:55",
+            "at": 1798977300000
+          },
+          {
+            "key": "2027-01-04T11:55",
+            "at": 1799063700000
+          },
+          {
+            "key": "2027-01-05T11:55",
+            "at": 1799150100000
+          },
+          {
+            "key": "2027-01-06T11:55",
+            "at": 1799236500000
+          },
+          {
+            "key": "2027-01-07T11:55",
+            "at": 1799322900000
+          },
+          {
+            "key": "2027-01-08T11:55",
+            "at": 1799409300000
+          },
+          {
+            "key": "2027-01-09T11:55",
+            "at": 1799495700000
+          },
+          {
+            "key": "2027-01-10T11:55",
+            "at": 1799582100000
+          },
+          {
+            "key": "2027-01-11T11:55",
+            "at": 1799668500000
+          },
+          {
+            "key": "2027-01-12T11:55",
+            "at": 1799754900000
+          },
+          {
+            "key": "2027-01-13T11:55",
+            "at": 1799841300000
+          },
+          {
+            "key": "2027-01-14T11:55",
+            "at": 1799927700000
+          },
+          {
+            "key": "2027-01-15T11:55",
+            "at": 1800014100000
+          },
+          {
+            "key": "2027-01-16T11:55",
+            "at": 1800100500000
+          },
+          {
+            "key": "2027-01-17T11:55",
+            "at": 1800186900000
+          },
+          {
+            "key": "2027-01-18T11:55",
+            "at": 1800273300000
+          },
+          {
+            "key": "2027-01-19T11:55",
+            "at": 1800359700000
+          }
+        ],
+        "request": {
+          "format": "openai-chat-stream",
+          "readRule": {
+            "kind": "openai-chat-stream",
+            "deepSeekThinkingOutput": false,
+            "extractJson": null,
+            "jsonSchema": false,
+            "multiGen": false
+          },
+          "method": "POST",
+          "url": "https://api.example.invalid/v1/chat/completions",
+          "headers": {
+            "Authorization": "Bearer RISU_SCHED_KEY_PLACEHOLDER_V1",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"model\":\"synthetic\",\"messages\":[{\"role\":\"system\",\"content\":\"Do it.\"},{\"role\":\"user\",\"content\":\"earlier question\"},{\"role\":\"assistant\",\"content\":\"earlier answer\"},{\"role\":\"user\",\"content\":\"good morning\"}],\"stream\":true,\"max_tokens\":1000}"
+        },
+        "credential": {
+          "envelope": "***",
+          "placement": {
+            "kind": "bearer",
+            "name": "Authorization"
+          }
+        },
+        "maxTokens": 1000,
+        "promptTokensEstimate": 42,
+        "convAllowance": 10,
+        "notice": {
+          "title": "earlier",
+          "publicTitle": "New reply"
+        },
+        "rev": "3a92cb62dd888ecc0b4d1b1158e8b8f249d0918d9d3504ea8e8ac44755db3f9c"
+      }
+    },
+    {
+      "name": "envelope-too-short",
+      "entry": {
+        "v": 1,
+        "kind": "run",
+        "exec": "e1",
+        "arm": {
+          "hv": 1,
+          "hash": "b3703ebd8fef135fa9e1f89fb8e399fa9cf702d3a3342b11f0ca204ddd06c492",
+          "at": 1797670800000
+        },
+        "stamp": null,
+        "conversationId": "c1",
+        "text": "good morning",
+        "preset": {
+          "id": "p1",
+          "name": "Fixer"
+        },
+        "prepAt": 1797681600000,
+        "slots": [
+          {
+            "key": "2026-12-19T11:55",
+            "at": 1797681300000
+          },
+          {
+            "key": "2026-12-20T11:55",
+            "at": 1797767700000
+          },
+          {
+            "key": "2026-12-21T11:55",
+            "at": 1797854100000
+          },
+          {
+            "key": "2026-12-22T11:55",
+            "at": 1797940500000
+          },
+          {
+            "key": "2026-12-23T11:55",
+            "at": 1798026900000
+          },
+          {
+            "key": "2026-12-24T11:55",
+            "at": 1798113300000
+          },
+          {
+            "key": "2026-12-25T11:55",
+            "at": 1798199700000
+          },
+          {
+            "key": "2026-12-26T11:55",
+            "at": 1798286100000
+          },
+          {
+            "key": "2026-12-27T11:55",
+            "at": 1798372500000
+          },
+          {
+            "key": "2026-12-28T11:55",
+            "at": 1798458900000
+          },
+          {
+            "key": "2026-12-29T11:55",
+            "at": 1798545300000
+          },
+          {
+            "key": "2026-12-30T11:55",
+            "at": 1798631700000
+          },
+          {
+            "key": "2026-12-31T11:55",
+            "at": 1798718100000
+          },
+          {
+            "key": "2027-01-01T11:55",
+            "at": 1798804500000
+          },
+          {
+            "key": "2027-01-02T11:55",
+            "at": 1798890900000
+          },
+          {
+            "key": "2027-01-03T11:55",
+            "at": 1798977300000
+          },
+          {
+            "key": "2027-01-04T11:55",
+            "at": 1799063700000
+          },
+          {
+            "key": "2027-01-05T11:55",
+            "at": 1799150100000
+          },
+          {
+            "key": "2027-01-06T11:55",
+            "at": 1799236500000
+          },
+          {
+            "key": "2027-01-07T11:55",
+            "at": 1799322900000
+          },
+          {
+            "key": "2027-01-08T11:55",
+            "at": 1799409300000
+          },
+          {
+            "key": "2027-01-09T11:55",
+            "at": 1799495700000
+          },
+          {
+            "key": "2027-01-10T11:55",
+            "at": 1799582100000
+          },
+          {
+            "key": "2027-01-11T11:55",
+            "at": 1799668500000
+          },
+          {
+            "key": "2027-01-12T11:55",
+            "at": 1799754900000
+          },
+          {
+            "key": "2027-01-13T11:55",
+            "at": 1799841300000
+          },
+          {
+            "key": "2027-01-14T11:55",
+            "at": 1799927700000
+          },
+          {
+            "key": "2027-01-15T11:55",
+            "at": 1800014100000
+          },
+          {
+            "key": "2027-01-16T11:55",
+            "at": 1800100500000
+          },
+          {
+            "key": "2027-01-17T11:55",
+            "at": 1800186900000
+          },
+          {
+            "key": "2027-01-18T11:55",
+            "at": 1800273300000
+          },
+          {
+            "key": "2027-01-19T11:55",
+            "at": 1800359700000
+          }
+        ],
+        "request": {
+          "format": "openai-chat-stream",
+          "readRule": {
+            "kind": "openai-chat-stream",
+            "deepSeekThinkingOutput": false,
+            "extractJson": null,
+            "jsonSchema": false,
+            "multiGen": false
+          },
+          "method": "POST",
+          "url": "https://api.example.invalid/v1/chat/completions",
+          "headers": {
+            "Authorization": "Bearer RISU_SCHED_KEY_PLACEHOLDER_V1",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"model\":\"synthetic\",\"messages\":[{\"role\":\"system\",\"content\":\"Do it.\"},{\"role\":\"user\",\"content\":\"earlier question\"},{\"role\":\"assistant\",\"content\":\"earlier answer\"},{\"role\":\"user\",\"content\":\"good morning\"}],\"stream\":true,\"max_tokens\":1000}"
+        },
+        "credential": {
+          "envelope": "AAAA",
+          "placement": {
+            "kind": "bearer",
+            "name": "Authorization"
+          }
+        },
+        "maxTokens": 1000,
+        "promptTokensEstimate": 42,
+        "convAllowance": 10,
+        "notice": {
+          "title": "earlier",
+          "publicTitle": "New reply"
+        },
+        "rev": "3a92cb62dd888ecc0b4d1b1158e8b8f249d0918d9d3504ea8e8ac44755db3f9c"
+      }
+    },
+    {
+      "name": "placement-kind-unknown",
+      "entry": {
+        "v": 1,
+        "kind": "run",
+        "exec": "e1",
+        "arm": {
+          "hv": 1,
+          "hash": "b3703ebd8fef135fa9e1f89fb8e399fa9cf702d3a3342b11f0ca204ddd06c492",
+          "at": 1797670800000
+        },
+        "stamp": null,
+        "conversationId": "c1",
+        "text": "good morning",
+        "preset": {
+          "id": "p1",
+          "name": "Fixer"
+        },
+        "prepAt": 1797681600000,
+        "slots": [
+          {
+            "key": "2026-12-19T11:55",
+            "at": 1797681300000
+          },
+          {
+            "key": "2026-12-20T11:55",
+            "at": 1797767700000
+          },
+          {
+            "key": "2026-12-21T11:55",
+            "at": 1797854100000
+          },
+          {
+            "key": "2026-12-22T11:55",
+            "at": 1797940500000
+          },
+          {
+            "key": "2026-12-23T11:55",
+            "at": 1798026900000
+          },
+          {
+            "key": "2026-12-24T11:55",
+            "at": 1798113300000
+          },
+          {
+            "key": "2026-12-25T11:55",
+            "at": 1798199700000
+          },
+          {
+            "key": "2026-12-26T11:55",
+            "at": 1798286100000
+          },
+          {
+            "key": "2026-12-27T11:55",
+            "at": 1798372500000
+          },
+          {
+            "key": "2026-12-28T11:55",
+            "at": 1798458900000
+          },
+          {
+            "key": "2026-12-29T11:55",
+            "at": 1798545300000
+          },
+          {
+            "key": "2026-12-30T11:55",
+            "at": 1798631700000
+          },
+          {
+            "key": "2026-12-31T11:55",
+            "at": 1798718100000
+          },
+          {
+            "key": "2027-01-01T11:55",
+            "at": 1798804500000
+          },
+          {
+            "key": "2027-01-02T11:55",
+            "at": 1798890900000
+          },
+          {
+            "key": "2027-01-03T11:55",
+            "at": 1798977300000
+          },
+          {
+            "key": "2027-01-04T11:55",
+            "at": 1799063700000
+          },
+          {
+            "key": "2027-01-05T11:55",
+            "at": 1799150100000
+          },
+          {
+            "key": "2027-01-06T11:55",
+            "at": 1799236500000
+          },
+          {
+            "key": "2027-01-07T11:55",
+            "at": 1799322900000
+          },
+          {
+            "key": "2027-01-08T11:55",
+            "at": 1799409300000
+          },
+          {
+            "key": "2027-01-09T11:55",
+            "at": 1799495700000
+          },
+          {
+            "key": "2027-01-10T11:55",
+            "at": 1799582100000
+          },
+          {
+            "key": "2027-01-11T11:55",
+            "at": 1799668500000
+          },
+          {
+            "key": "2027-01-12T11:55",
+            "at": 1799754900000
+          },
+          {
+            "key": "2027-01-13T11:55",
+            "at": 1799841300000
+          },
+          {
+            "key": "2027-01-14T11:55",
+            "at": 1799927700000
+          },
+          {
+            "key": "2027-01-15T11:55",
+            "at": 1800014100000
+          },
+          {
+            "key": "2027-01-16T11:55",
+            "at": 1800100500000
+          },
+          {
+            "key": "2027-01-17T11:55",
+            "at": 1800186900000
+          },
+          {
+            "key": "2027-01-18T11:55",
+            "at": 1800273300000
+          },
+          {
+            "key": "2027-01-19T11:55",
+            "at": 1800359700000
+          }
+        ],
+        "request": {
+          "format": "openai-chat-stream",
+          "readRule": {
+            "kind": "openai-chat-stream",
+            "deepSeekThinkingOutput": false,
+            "extractJson": null,
+            "jsonSchema": false,
+            "multiGen": false
+          },
+          "method": "POST",
+          "url": "https://api.example.invalid/v1/chat/completions",
+          "headers": {
+            "Authorization": "Bearer RISU_SCHED_KEY_PLACEHOLDER_V1",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"model\":\"synthetic\",\"messages\":[{\"role\":\"system\",\"content\":\"Do it.\"},{\"role\":\"user\",\"content\":\"earlier question\"},{\"role\":\"assistant\",\"content\":\"earlier answer\"},{\"role\":\"user\",\"content\":\"good morning\"}],\"stream\":true,\"max_tokens\":1000}"
+        },
+        "credential": {
+          "envelope": "AQEBAQEBAQEBBwcHBwcHBwcHBwcHc2stc3ludGhldGljLWtleS0xMjM0CQkJCQkJCQkJCQkJCQkJCQ==",
+          "placement": {
+            "kind": "cookie",
+            "name": "Authorization"
+          }
+        },
+        "maxTokens": 1000,
+        "promptTokensEstimate": 42,
+        "convAllowance": 10,
+        "notice": {
+          "title": "earlier",
+          "publicTitle": "New reply"
+        },
+        "rev": "3a92cb62dd888ecc0b4d1b1158e8b8f249d0918d9d3504ea8e8ac44755db3f9c"
+      }
+    },
+    {
+      "name": "prepAt-fractional",
+      "entry": {
+        "v": 1,
+        "kind": "run",
+        "exec": "e1",
+        "arm": {
+          "hv": 1,
+          "hash": "b3703ebd8fef135fa9e1f89fb8e399fa9cf702d3a3342b11f0ca204ddd06c492",
+          "at": 1797670800000
+        },
+        "stamp": null,
+        "conversationId": "c1",
+        "text": "good morning",
+        "preset": {
+          "id": "p1",
+          "name": "Fixer"
+        },
+        "prepAt": 1.5,
+        "slots": [
+          {
+            "key": "2026-12-19T11:55",
+            "at": 1797681300000
+          },
+          {
+            "key": "2026-12-20T11:55",
+            "at": 1797767700000
+          },
+          {
+            "key": "2026-12-21T11:55",
+            "at": 1797854100000
+          },
+          {
+            "key": "2026-12-22T11:55",
+            "at": 1797940500000
+          },
+          {
+            "key": "2026-12-23T11:55",
+            "at": 1798026900000
+          },
+          {
+            "key": "2026-12-24T11:55",
+            "at": 1798113300000
+          },
+          {
+            "key": "2026-12-25T11:55",
+            "at": 1798199700000
+          },
+          {
+            "key": "2026-12-26T11:55",
+            "at": 1798286100000
+          },
+          {
+            "key": "2026-12-27T11:55",
+            "at": 1798372500000
+          },
+          {
+            "key": "2026-12-28T11:55",
+            "at": 1798458900000
+          },
+          {
+            "key": "2026-12-29T11:55",
+            "at": 1798545300000
+          },
+          {
+            "key": "2026-12-30T11:55",
+            "at": 1798631700000
+          },
+          {
+            "key": "2026-12-31T11:55",
+            "at": 1798718100000
+          },
+          {
+            "key": "2027-01-01T11:55",
+            "at": 1798804500000
+          },
+          {
+            "key": "2027-01-02T11:55",
+            "at": 1798890900000
+          },
+          {
+            "key": "2027-01-03T11:55",
+            "at": 1798977300000
+          },
+          {
+            "key": "2027-01-04T11:55",
+            "at": 1799063700000
+          },
+          {
+            "key": "2027-01-05T11:55",
+            "at": 1799150100000
+          },
+          {
+            "key": "2027-01-06T11:55",
+            "at": 1799236500000
+          },
+          {
+            "key": "2027-01-07T11:55",
+            "at": 1799322900000
+          },
+          {
+            "key": "2027-01-08T11:55",
+            "at": 1799409300000
+          },
+          {
+            "key": "2027-01-09T11:55",
+            "at": 1799495700000
+          },
+          {
+            "key": "2027-01-10T11:55",
+            "at": 1799582100000
+          },
+          {
+            "key": "2027-01-11T11:55",
+            "at": 1799668500000
+          },
+          {
+            "key": "2027-01-12T11:55",
+            "at": 1799754900000
+          },
+          {
+            "key": "2027-01-13T11:55",
+            "at": 1799841300000
+          },
+          {
+            "key": "2027-01-14T11:55",
+            "at": 1799927700000
+          },
+          {
+            "key": "2027-01-15T11:55",
+            "at": 1800014100000
+          },
+          {
+            "key": "2027-01-16T11:55",
+            "at": 1800100500000
+          },
+          {
+            "key": "2027-01-17T11:55",
+            "at": 1800186900000
+          },
+          {
+            "key": "2027-01-18T11:55",
+            "at": 1800273300000
+          },
+          {
+            "key": "2027-01-19T11:55",
+            "at": 1800359700000
+          }
+        ],
+        "request": {
+          "format": "openai-chat-stream",
+          "readRule": {
+            "kind": "openai-chat-stream",
+            "deepSeekThinkingOutput": false,
+            "extractJson": null,
+            "jsonSchema": false,
+            "multiGen": false
+          },
+          "method": "POST",
+          "url": "https://api.example.invalid/v1/chat/completions",
+          "headers": {
+            "Authorization": "Bearer RISU_SCHED_KEY_PLACEHOLDER_V1",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"model\":\"synthetic\",\"messages\":[{\"role\":\"system\",\"content\":\"Do it.\"},{\"role\":\"user\",\"content\":\"earlier question\"},{\"role\":\"assistant\",\"content\":\"earlier answer\"},{\"role\":\"user\",\"content\":\"good morning\"}],\"stream\":true,\"max_tokens\":1000}"
+        },
+        "credential": {
+          "envelope": "AQEBAQEBAQEBBwcHBwcHBwcHBwcHc2stc3ludGhldGljLWtleS0xMjM0CQkJCQkJCQkJCQkJCQkJCQ==",
+          "placement": {
+            "kind": "bearer",
+            "name": "Authorization"
+          }
+        },
+        "maxTokens": 1000,
+        "promptTokensEstimate": 42,
+        "convAllowance": 10,
+        "notice": {
+          "title": "earlier",
+          "publicTitle": "New reply"
+        },
+        "rev": "3a92cb62dd888ecc0b4d1b1158e8b8f249d0918d9d3504ea8e8ac44755db3f9c"
+      }
+    },
+    {
+      "name": "arm-hv-2",
+      "entry": {
+        "v": 1,
+        "kind": "run",
+        "exec": "e1",
+        "arm": {
+          "hv": 2,
+          "hash": "b3703ebd8fef135fa9e1f89fb8e399fa9cf702d3a3342b11f0ca204ddd06c492",
+          "at": 1797670800000
+        },
+        "stamp": null,
+        "conversationId": "c1",
+        "text": "good morning",
+        "preset": {
+          "id": "p1",
+          "name": "Fixer"
+        },
+        "prepAt": 1797681600000,
+        "slots": [
+          {
+            "key": "2026-12-19T11:55",
+            "at": 1797681300000
+          },
+          {
+            "key": "2026-12-20T11:55",
+            "at": 1797767700000
+          },
+          {
+            "key": "2026-12-21T11:55",
+            "at": 1797854100000
+          },
+          {
+            "key": "2026-12-22T11:55",
+            "at": 1797940500000
+          },
+          {
+            "key": "2026-12-23T11:55",
+            "at": 1798026900000
+          },
+          {
+            "key": "2026-12-24T11:55",
+            "at": 1798113300000
+          },
+          {
+            "key": "2026-12-25T11:55",
+            "at": 1798199700000
+          },
+          {
+            "key": "2026-12-26T11:55",
+            "at": 1798286100000
+          },
+          {
+            "key": "2026-12-27T11:55",
+            "at": 1798372500000
+          },
+          {
+            "key": "2026-12-28T11:55",
+            "at": 1798458900000
+          },
+          {
+            "key": "2026-12-29T11:55",
+            "at": 1798545300000
+          },
+          {
+            "key": "2026-12-30T11:55",
+            "at": 1798631700000
+          },
+          {
+            "key": "2026-12-31T11:55",
+            "at": 1798718100000
+          },
+          {
+            "key": "2027-01-01T11:55",
+            "at": 1798804500000
+          },
+          {
+            "key": "2027-01-02T11:55",
+            "at": 1798890900000
+          },
+          {
+            "key": "2027-01-03T11:55",
+            "at": 1798977300000
+          },
+          {
+            "key": "2027-01-04T11:55",
+            "at": 1799063700000
+          },
+          {
+            "key": "2027-01-05T11:55",
+            "at": 1799150100000
+          },
+          {
+            "key": "2027-01-06T11:55",
+            "at": 1799236500000
+          },
+          {
+            "key": "2027-01-07T11:55",
+            "at": 1799322900000
+          },
+          {
+            "key": "2027-01-08T11:55",
+            "at": 1799409300000
+          },
+          {
+            "key": "2027-01-09T11:55",
+            "at": 1799495700000
+          },
+          {
+            "key": "2027-01-10T11:55",
+            "at": 1799582100000
+          },
+          {
+            "key": "2027-01-11T11:55",
+            "at": 1799668500000
+          },
+          {
+            "key": "2027-01-12T11:55",
+            "at": 1799754900000
+          },
+          {
+            "key": "2027-01-13T11:55",
+            "at": 1799841300000
+          },
+          {
+            "key": "2027-01-14T11:55",
+            "at": 1799927700000
+          },
+          {
+            "key": "2027-01-15T11:55",
+            "at": 1800014100000
+          },
+          {
+            "key": "2027-01-16T11:55",
+            "at": 1800100500000
+          },
+          {
+            "key": "2027-01-17T11:55",
+            "at": 1800186900000
+          },
+          {
+            "key": "2027-01-18T11:55",
+            "at": 1800273300000
+          },
+          {
+            "key": "2027-01-19T11:55",
+            "at": 1800359700000
+          }
+        ],
+        "request": {
+          "format": "openai-chat-stream",
+          "readRule": {
+            "kind": "openai-chat-stream",
+            "deepSeekThinkingOutput": false,
+            "extractJson": null,
+            "jsonSchema": false,
+            "multiGen": false
+          },
+          "method": "POST",
+          "url": "https://api.example.invalid/v1/chat/completions",
+          "headers": {
+            "Authorization": "Bearer RISU_SCHED_KEY_PLACEHOLDER_V1",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"model\":\"synthetic\",\"messages\":[{\"role\":\"system\",\"content\":\"Do it.\"},{\"role\":\"user\",\"content\":\"earlier question\"},{\"role\":\"assistant\",\"content\":\"earlier answer\"},{\"role\":\"user\",\"content\":\"good morning\"}],\"stream\":true,\"max_tokens\":1000}"
+        },
+        "credential": {
+          "envelope": "AQEBAQEBAQEBBwcHBwcHBwcHBwcHc2stc3ludGhldGljLWtleS0xMjM0CQkJCQkJCQkJCQkJCQkJCQ==",
+          "placement": {
+            "kind": "bearer",
+            "name": "Authorization"
+          }
+        },
+        "maxTokens": 1000,
+        "promptTokensEstimate": 42,
+        "convAllowance": 10,
+        "notice": {
+          "title": "earlier",
+          "publicTitle": "New reply"
+        },
+        "rev": "3a92cb62dd888ecc0b4d1b1158e8b8f249d0918d9d3504ea8e8ac44755db3f9c"
+      }
+    },
+    {
+      "name": "notice-missing",
+      "entry": {
+        "v": 1,
+        "kind": "run",
+        "exec": "e1",
+        "arm": {
+          "hv": 1,
+          "hash": "b3703ebd8fef135fa9e1f89fb8e399fa9cf702d3a3342b11f0ca204ddd06c492",
+          "at": 1797670800000
+        },
+        "stamp": null,
+        "conversationId": "c1",
+        "text": "good morning",
+        "preset": {
+          "id": "p1",
+          "name": "Fixer"
+        },
+        "prepAt": 1797681600000,
+        "slots": [
+          {
+            "key": "2026-12-19T11:55",
+            "at": 1797681300000
+          },
+          {
+            "key": "2026-12-20T11:55",
+            "at": 1797767700000
+          },
+          {
+            "key": "2026-12-21T11:55",
+            "at": 1797854100000
+          },
+          {
+            "key": "2026-12-22T11:55",
+            "at": 1797940500000
+          },
+          {
+            "key": "2026-12-23T11:55",
+            "at": 1798026900000
+          },
+          {
+            "key": "2026-12-24T11:55",
+            "at": 1798113300000
+          },
+          {
+            "key": "2026-12-25T11:55",
+            "at": 1798199700000
+          },
+          {
+            "key": "2026-12-26T11:55",
+            "at": 1798286100000
+          },
+          {
+            "key": "2026-12-27T11:55",
+            "at": 1798372500000
+          },
+          {
+            "key": "2026-12-28T11:55",
+            "at": 1798458900000
+          },
+          {
+            "key": "2026-12-29T11:55",
+            "at": 1798545300000
+          },
+          {
+            "key": "2026-12-30T11:55",
+            "at": 1798631700000
+          },
+          {
+            "key": "2026-12-31T11:55",
+            "at": 1798718100000
+          },
+          {
+            "key": "2027-01-01T11:55",
+            "at": 1798804500000
+          },
+          {
+            "key": "2027-01-02T11:55",
+            "at": 1798890900000
+          },
+          {
+            "key": "2027-01-03T11:55",
+            "at": 1798977300000
+          },
+          {
+            "key": "2027-01-04T11:55",
+            "at": 1799063700000
+          },
+          {
+            "key": "2027-01-05T11:55",
+            "at": 1799150100000
+          },
+          {
+            "key": "2027-01-06T11:55",
+            "at": 1799236500000
+          },
+          {
+            "key": "2027-01-07T11:55",
+            "at": 1799322900000
+          },
+          {
+            "key": "2027-01-08T11:55",
+            "at": 1799409300000
+          },
+          {
+            "key": "2027-01-09T11:55",
+            "at": 1799495700000
+          },
+          {
+            "key": "2027-01-10T11:55",
+            "at": 1799582100000
+          },
+          {
+            "key": "2027-01-11T11:55",
+            "at": 1799668500000
+          },
+          {
+            "key": "2027-01-12T11:55",
+            "at": 1799754900000
+          },
+          {
+            "key": "2027-01-13T11:55",
+            "at": 1799841300000
+          },
+          {
+            "key": "2027-01-14T11:55",
+            "at": 1799927700000
+          },
+          {
+            "key": "2027-01-15T11:55",
+            "at": 1800014100000
+          },
+          {
+            "key": "2027-01-16T11:55",
+            "at": 1800100500000
+          },
+          {
+            "key": "2027-01-17T11:55",
+            "at": 1800186900000
+          },
+          {
+            "key": "2027-01-18T11:55",
+            "at": 1800273300000
+          },
+          {
+            "key": "2027-01-19T11:55",
+            "at": 1800359700000
+          }
+        ],
+        "request": {
+          "format": "openai-chat-stream",
+          "readRule": {
+            "kind": "openai-chat-stream",
+            "deepSeekThinkingOutput": false,
+            "extractJson": null,
+            "jsonSchema": false,
+            "multiGen": false
+          },
+          "method": "POST",
+          "url": "https://api.example.invalid/v1/chat/completions",
+          "headers": {
+            "Authorization": "Bearer RISU_SCHED_KEY_PLACEHOLDER_V1",
+            "Content-Type": "application/json"
+          },
+          "body": "{\"model\":\"synthetic\",\"messages\":[{\"role\":\"system\",\"content\":\"Do it.\"},{\"role\":\"user\",\"content\":\"earlier question\"},{\"role\":\"assistant\",\"content\":\"earlier answer\"},{\"role\":\"user\",\"content\":\"good morning\"}],\"stream\":true,\"max_tokens\":1000}"
+        },
+        "credential": {
+          "envelope": "AQEBAQEBAQEBBwcHBwcHBwcHBwcHc2stc3ludGhldGljLWtleS0xMjM0CQkJCQkJCQkJCQkJCQkJCQ==",
+          "placement": {
+            "kind": "bearer",
+            "name": "Authorization"
+          }
+        },
+        "maxTokens": 1000,
+        "promptTokensEstimate": 42,
+        "convAllowance": 10,
+        "rev": "3a92cb62dd888ecc0b4d1b1158e8b8f249d0918d9d3504ea8e8ac44755db3f9c"
+      }
+    },
+    {
+      "name": "request-headers-missing",
+      "entry": {
+        "v": 1,
+        "kind": "run",
+        "exec": "e1",
+        "arm": {
+          "hv": 1,
+          "hash": "b3703ebd8fef135fa9e1f89fb8e399fa9cf702d3a3342b11f0ca204ddd06c492",
+          "at": 1797670800000
+        },
+        "stamp": null,
+        "conversationId": "c1",
+        "text": "good morning",
+        "preset": {
+          "id": "p1",
+          "name": "Fixer"
+        },
+        "prepAt": 1797681600000,
+        "slots": [
+          {
+            "key": "2026-12-19T11:55",
+            "at": 1797681300000
+          },
+          {
+            "key": "2026-12-20T11:55",
+            "at": 1797767700000
+          },
+          {
+            "key": "2026-12-21T11:55",
+            "at": 1797854100000
+          },
+          {
+            "key": "2026-12-22T11:55",
+            "at": 1797940500000
+          },
+          {
+            "key": "2026-12-23T11:55",
+            "at": 1798026900000
+          },
+          {
+            "key": "2026-12-24T11:55",
+            "at": 1798113300000
+          },
+          {
+            "key": "2026-12-25T11:55",
+            "at": 1798199700000
+          },
+          {
+            "key": "2026-12-26T11:55",
+            "at": 1798286100000
+          },
+          {
+            "key": "2026-12-27T11:55",
+            "at": 1798372500000
+          },
+          {
+            "key": "2026-12-28T11:55",
+            "at": 1798458900000
+          },
+          {
+            "key": "2026-12-29T11:55",
+            "at": 1798545300000
+          },
+          {
+            "key": "2026-12-30T11:55",
+            "at": 1798631700000
+          },
+          {
+            "key": "2026-12-31T11:55",
+            "at": 1798718100000
+          },
+          {
+            "key": "2027-01-01T11:55",
+            "at": 1798804500000
+          },
+          {
+            "key": "2027-01-02T11:55",
+            "at": 1798890900000
+          },
+          {
+            "key": "2027-01-03T11:55",
+            "at": 1798977300000
+          },
+          {
+            "key": "2027-01-04T11:55",
+            "at": 1799063700000
+          },
+          {
+            "key": "2027-01-05T11:55",
+            "at": 1799150100000
+          },
+          {
+            "key": "2027-01-06T11:55",
+            "at": 1799236500000
+          },
+          {
+            "key": "2027-01-07T11:55",
+            "at": 1799322900000
+          },
+          {
+            "key": "2027-01-08T11:55",
+            "at": 1799409300000
+          },
+          {
+            "key": "2027-01-09T11:55",
+            "at": 1799495700000
+          },
+          {
+            "key": "2027-01-10T11:55",
+            "at": 1799582100000
+          },
+          {
+            "key": "2027-01-11T11:55",
+            "at": 1799668500000
+          },
+          {
+            "key": "2027-01-12T11:55",
+            "at": 1799754900000
+          },
+          {
+            "key": "2027-01-13T11:55",
+            "at": 1799841300000
+          },
+          {
+            "key": "2027-01-14T11:55",
+            "at": 1799927700000
+          },
+          {
+            "key": "2027-01-15T11:55",
+            "at": 1800014100000
+          },
+          {
+            "key": "2027-01-16T11:55",
+            "at": 1800100500000
+          },
+          {
+            "key": "2027-01-17T11:55",
+            "at": 1800186900000
+          },
+          {
+            "key": "2027-01-18T11:55",
+            "at": 1800273300000
+          },
+          {
+            "key": "2027-01-19T11:55",
+            "at": 1800359700000
+          }
+        ],
+        "request": {
+          "format": "openai-chat-stream",
+          "readRule": {
+            "kind": "openai-chat-stream",
+            "deepSeekThinkingOutput": false,
+            "extractJson": null,
+            "jsonSchema": false,
+            "multiGen": false
+          },
+          "method": "POST",
+          "url": "https://api.example.invalid/v1/chat/completions",
+          "body": "{\"model\":\"synthetic\",\"messages\":[{\"role\":\"system\",\"content\":\"Do it.\"},{\"role\":\"user\",\"content\":\"earlier question\"},{\"role\":\"assistant\",\"content\":\"earlier answer\"},{\"role\":\"user\",\"content\":\"good morning\"}],\"stream\":true,\"max_tokens\":1000}"
+        },
+        "credential": {
+          "envelope": "AQEBAQEBAQEBBwcHBwcHBwcHBwcHc2stc3ludGhldGljLWtleS0xMjM0CQkJCQkJCQkJCQkJCQkJCQ==",
+          "placement": {
+            "kind": "bearer",
+            "name": "Authorization"
+          }
+        },
+        "maxTokens": 1000,
+        "promptTokensEstimate": 42,
+        "convAllowance": 10,
+        "notice": {
+          "title": "earlier",
+          "publicTitle": "New reply"
+        },
+        "rev": "3a92cb62dd888ecc0b4d1b1158e8b8f249d0918d9d3504ea8e8ac44755db3f9c"
+      }
+    }
+  ]
+}

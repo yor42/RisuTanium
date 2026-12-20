@@ -20,3 +20,28 @@ Plan: designer revisions 1-5, Gate 1 `g1-r1..r4` [REJECT], `g1-r5` [EDITORIAL]; 
 3. Gate 2 non-blocking: a SHA-1 padding vector gap and a lone-surrogate id divergence in `scheduleRecordKey.ts` (theoretical); the reason label on a blob-less live listing.
 4. Governance: the sonnet-coder worktree auto-grant did not apply because the hook saw the main checkout as cwd; exact grants were registered per coder. MC block 13700..13709 is used up; more entries need a new block from lane A.
 5. The shared `node_modules` junction was created in the worktree (ignored).
+
+---
+
+# PR-A2 (preparer, revocation, content reconcile, commands), dormant
+
+Branch `claude/b2b2` from origin/main with A1 merged (PR #2362). `Refs #2344`, `Refs #2150`; no closing keyword (MC-13709 3).
+
+## Completed
+- **S2:** `schedulePrepare.ts` (`prepareDueEntry`), `scheduleTripwire.ts`, `scheduledRequestRest.ts`, slot window in `scheduleDue.ts`, `hasPendingConnectionKey`, due-entry vectors shared with Kotlin (`SchedDueVectorsTest.kt`, `due-entry-vectors.json`, `header-control-vectors.json`). Typed refusals only; http, Bedrock, Vertex, `${NAME}`, multi-line key, header control characters, tool-bearing (enabled MCP), too-large pre-bound, envelope-equals-placed-key checks.
+- **S3/S3w:** `scheduleRevoke.ts` (override-only native-first revocation), `scheduleReconcile.ts` (one epoch, `lastSent`, `owed` flag, backoff), `scheduleNativeSync.ts` (boot reconcile and triggers) with one awaited wiring line in `scheduledRunBoot.ts`, `runCommands.ts` writers (arm/edit, disarm/delete, pause, switch, caps, cancel, Stop). Switch-on starts the runner in every probe state; switch-off and Stop call `abortScheduledRuns('cancelled')`.
+- **Gate 2 remediation (`rem2.md`):** the first sync carries the new caps with entries prepared under them; the reconcile re-checks the seal before every native write.
+- No Kotlin production change; `SCHED_SYNC_OPEN` stays false.
+
+## Gates
+Gate 2 (opus-reviewer): `g2-a2-r1.md` [REJECT] F1 (caps order), F2 (seal re-check); `g2-a2-r2.md` [EDITORIAL], F1 and F2 closed. Coder reports `impl-a2s2.md`, `impl-a2s3.md`, `rem2.md`. Mutants: 51 (S2), 48 (S3), plus the touched ones in rem2, all killed in scratch copies. Records: MC-13800 (a refused native revoke shows `failGeneric`), MC-13801 (shell edits outside the write guard) in `Agents/mc/b2b2b.md`.
+
+## Tests
+`node node_modules/vitest/vitest.mjs run src/ts/process/utility src/ts/android src/ts/bootstrap src/ts/connections src/ts/storage/tests/store2 src/ts/pluginImport src/lib/Setting`: 910 files, 17,696 passed, 0 failed before the remediation; affected dirs 493 files, 7,300 passed after it (coder). svelte-check 0 errors. Kotlin `SchedDueVectorsTest` 7 tests passed in a scratch gradle copy (JDK 21). CI is the full run.
+
+## Leftovers
+1. Gate 2 round 2 editorials, non-blocking: the `maxSchedules` min() wording and direction, the E1 comment reason, two surviving fallback mutants, the "every native write" wording.
+2. PR-B: export warning with 8 locales, Kotlin F3 header backstop (share `header-control-vectors.json`), the `SCHED_SYNC_OPEN` flip and its tests (`SchedBridgeTest.kt:111`, `SchedClaimsBridgeOpsTest.kt:498`), flip-time handling of pre-flip Android arms and of schedules that become non-transiently refused (they record `missed`), the pick-to-claim window decision, device rows (hide with owed sync, R2).
+3. Product: user-facing copy for refusals and the `native-refused` message (UI ticket); notice titles use existing keys.
+4. A Responses-format preset cannot be armed through the real path (`UTILITY_FORMATS`); its preparer branch is tested through the scripted preview only.
+5. One test-only `Record<string, any>` in `schedulePrepare.test.ts`.

@@ -112,7 +112,7 @@ An MCP (Model Context Protocol) server gives the assistant extra tools. Utility 
 3. Choose the **Type**: **HTTP** or **Program (stdio)**. For HTTP enter the **URL**. For a program enter the **Command**, **Arguments** and **Environment variables**. Add **Secrets** if the server needs them. Choose **Save**.
 4. Back in the workspace choose **Add server from library** and **Add** the server.
 
-The library also has **Starters**, built-in entries that you copy with **Add**. There are two: DeepWiki (an HTTP server) and Filesystem (a program, desktop only). The Filesystem starter asks for the **Folder the server may access**.
+The library also has **Starters**, built-in entries that you copy with **Add**. There are two: DeepWiki (an HTTP server) and Filesystem (a program, desktop only). The Filesystem starter asks for the **Folder the server may access**. The folder is passed to the program as an argument. The app does not enforce it, because a program runs with your own user rights.
 
 A secret is sent as a **Header**, a **Bearer token** or an **Environment variable**. A server can also ask you to **Sign in**. The app then says "Sign in through your browser" and asks you to paste the address of the page that fails to load afterwards. Sign-in works only in the app, not in a browser.
 
@@ -125,7 +125,8 @@ A server's tool calls ask first. The answers include **Allow once**, **Allow thi
 | HTTP servers | Yes | Yes |
 | Program (stdio) servers | Yes | No. The server is listed but offers no tools ("Desktop app only"). |
 
-- The desktop app can start a program only through these commands: `node`, `npm`, `npx`, `docker` and `uvx`. A program you declined is not started on later runs until you choose **Ask again** in the workspace's servers.
+- The desktop app can start a program only through these commands: `node`, `npm`, `npx`, `docker` and `uvx`. The first time a program starts, the app asks and shows the command, every argument and each environment entry (a secret's value is not shown). The answers are **Remember**, **This session**, **Once** and **Decline**. **Remember** keeps the approval on this device for exactly that command, arguments and environment (and, for a workspace server, its secret values), so a change to any of them asks again. **This session** holds until the app reloads, and **Once** asks again at the next use. A program you declined is not started on later runs until you choose **Ask again** in the workspace's servers (or until the app reloads).
+- A program runs with your own user rights. It is not limited to the folders you have granted access to, and the app does not guarantee it stays within them. Start only programs you trust.
 - An HTTP address must start with `https://`. An `http://` address is accepted only for this device or a local network address. A local network address needs **Local network access** switched on for that server, after a warning that its requests and secrets go to that host.
 - A server that redirects to another address is refused. Enter its final URL in the server's settings.
 - A server has to answer within 20 seconds, or its tools are left out of that reply.

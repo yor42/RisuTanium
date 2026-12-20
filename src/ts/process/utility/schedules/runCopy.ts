@@ -36,6 +36,7 @@ const FAILURE_TEXT: Readonly<Record<RunFailureReason, (failure: FailureInput) =>
     'caps-invalid': () => language.scheduledRuns.failCapsInvalid,
     'caps-unreadable': () => language.scheduledRuns.failCapsUnreadable,
     'store-refused': () => language.scheduledRuns.failStoreRefused,
+    'native-refused': () => language.scheduledRuns.failGeneric,
 }
 
 /**
