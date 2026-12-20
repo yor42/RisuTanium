@@ -162,6 +162,8 @@ export const MANAGER_PART_NAMES: readonly string[] = [
     'manager-sampler', 'manager-sampler-head', 'manager-sampler-label', 'manager-samplers', 'manager-samplers-heading',
     'manager-screen', 'manager-section', 'manager-start', 'manager-start-mode', 'manager-start-reason',
     'manager-startup-resume', 'manager-startup-resume-help', 'manager-startup-resume-reason', 'manager-switch', 'manager-switch-thumb', 'manager-switch-track', 'manager-title',
+    'manager-voice', 'manager-voice-confirm', 'manager-voice-shared', 'manager-voice-status', 'manager-voice-test',
+    'manager-voices-dialog', 'manager-voices-form', 'manager-voices-list', 'manager-voices-row', 'manager-voices-used-by',
     ...MANAGER_MEMORY_PART_NAMES,
 ]
 

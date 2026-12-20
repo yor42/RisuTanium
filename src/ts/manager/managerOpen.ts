@@ -21,6 +21,8 @@ export interface ManagerRequest {
     focusPresetId?: string
     /** Selects this assistant's detail when it is readable; asks for the assistants tab. */
     focusAssistantId?: string
+    /** With `focusAssistantId`: focuses the Voice section's heading of that assistant once. */
+    focusVoice?: boolean
 }
 
 let pending: ManagerRequest | null = null

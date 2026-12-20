@@ -15,6 +15,7 @@
     import AssistantMemoryControls from '../Utility/memory/AssistantMemoryControls.svelte'
     import ManagerAssistantIcon from './ManagerAssistantIcon.svelte'
     import ManagerAssistantStatusImages from './ManagerAssistantStatusImages.svelte'
+    import ManagerAssistantVoice from './ManagerAssistantVoice.svelte'
     import ManagerStartupResume from './ManagerStartupResume.svelte'
 
     interface Props {
@@ -194,6 +195,8 @@
         </div>
 
         <ManagerAssistantStatusImages {view} disabled={imagesDisabled} {picking} notice={imageNotice} onpick={(name) => pickImage({ kind: 'state', name })} onremove={(name) => removeImage({ kind: 'state', name })} />
+
+        <ManagerAssistantVoice {nav} {id} />
 
         <div class="flex flex-col gap-2 border-t border-darkborderc pt-4" data-testid="manager-assistant-default" data-part="manager-assistant-default">
             <button

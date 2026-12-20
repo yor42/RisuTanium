@@ -14,6 +14,7 @@
     import ManagerDuplicateDialog from './ManagerDuplicateDialog.svelte'
     import ManagerPresetEditor from './ManagerPresetEditor.svelte'
     import ManagerPresetList from './ManagerPresetList.svelte'
+    import ManagerVoicesDialog from './ManagerVoicesDialog.svelte'
 
     // The entry that opened the manager may ask for a preset once; read at creation, so a remount asks for nothing.
     const request = takeManagerRequest()
@@ -51,6 +52,7 @@
     let tab = $state<ManagerTab>(request.tab === 'assistants' || request.focusAssistantId !== undefined ? 'assistants' : 'presets')
     if (request.focusAssistantId !== undefined && findAssistant(request.focusAssistantId) !== undefined) {
         assistantNav.openDetail(request.focusAssistantId)
+        assistantNav.voiceFocus = request.focusVoice === true
     }
 
     // The page roots a memory sheet makes inert: everything of the manager except the host itself.
@@ -186,6 +188,8 @@
     <div data-testid="manager-dialog-host">
         {#if assistantNav.dialog?.kind === 'duplicate'}
             <ManagerDuplicateDialog nav={assistantNav} id={assistantNav.dialog.id} />
+        {:else if assistantNav.dialog?.kind === 'voices'}
+            <ManagerVoicesDialog nav={assistantNav} from={assistantNav.dialog.from} background={sheetBackground} />
         {/if}
         <MemoryDialogHost background={sheetBackground} />
     </div>
