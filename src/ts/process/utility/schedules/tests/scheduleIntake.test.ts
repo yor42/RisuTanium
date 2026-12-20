@@ -30,6 +30,7 @@ import {
     createScheduleIntake, onIntakeSettled, onStaleScheduleIds, resetScheduleIntakeForTests, type IntakeSeams, type ScheduleIntake,
 } from '../scheduleIntake'
 import type { ScheduleOutcomeReport } from '../scheduleLedger'
+import { schedRecordKey } from '../scheduleRecordKey'
 import type { ScheduleRunEvent } from '../scheduleRunEvents'
 
 const SLOT = '2026-12-19T07:00'
@@ -66,6 +67,7 @@ interface Env {
     marks: number
     committed: number
     commit: boolean
+    loop: boolean
     ackAnswer: SchedAnswer<true>
     consumeAnswer: SchedAnswer<{ result: 'removed' | 'absent', flushed: boolean }>
     replayUsage: { input: number, output: number, cacheRead: number, cacheWrite: number } | null
@@ -91,13 +93,15 @@ const record = (key: string, over: Partial<FakeRecord> = {}): FakeRecord => ({
 const row = (claimKey: string, over: Partial<SchedOutcomeRow> = {}): SchedOutcomeRow => ({
     claimKey, id: 'r1', slot: SLOT, slotAt: SLOT_AT, state: 'done', at: SLOT_AT + 5, ...over,
 })
+/** The key the host gives the record of one attempt of the default occurrence. */
+const attemptKey = (attempt: number): string => schedRecordKey('r1', SLOT, SLOT_AT, attempt)
 const ok = <T,>(value: T): SchedAnswer<T> => ({ kind: 'ok', value })
 
 function freshEnv(): Env {
     return {
         rows: [], records: [], log: [], reports: [], events: [], usage: [], turns: [], sealed: false, restoring: false, cannotSave: null,
         root: {}, stamp: { known: true, stamp: 's1' }, runIds: new Set(['r1']), conversations: new Set(['c1']), readOnly: new Set(), busy: new Set(),
-        marks: 0, committed: 0, commit: true, ackAnswer: ok(true), consumeAnswer: ok({ result: 'removed', flushed: true }),
+        marks: 0, committed: 0, commit: true, loop: true, ackAnswer: ok(true), consumeAnswer: ok({ result: 'removed', flushed: true }),
         replayUsage: null, pageLimit: 64, onReplay: () => { }, listAnswer: 'ok',
     }
 }
@@ -107,7 +111,16 @@ function seams(): IntakeSeams {
         getMarkCount: () => env.marks,
         getCommittedMarkCount: () => env.committed,
         afterNextCommit: () => { },
-        requestSaveNow: () => { if (env.commit) { env.committed = env.marks } },
+        // Like the live loop, a request adds a mark before it commits; with no loop it does nothing at all.
+        requestSaveNow: () => {
+            if (!env.loop) {
+                return
+            }
+            env.marks += 1
+            if (env.commit) {
+                env.committed = env.marks
+            }
+        },
         isStopped: () => false,
         onStopped: () => () => { },
         setTimer: (callback) => setTimeout(callback, 0) as unknown as number,
@@ -279,6 +292,23 @@ describe('A1-T21 the save gate', () => {
         expect(consumed()).toEqual(['consume:k1'])
         expect(acked()).toEqual(['ack:ck1'])
         expect(intake.held()).toBe(0)
+    })
+})
+
+describe('A1-T21b the save gate without a live loop', () => {
+    test('an `exists` pair with no save loop (no-mark) is held not-saved: nothing consumed, nothing acknowledged', async () => {
+        env.loop = false
+        env.rows = [row('ck1')]
+        env.records = [record('k1')]
+        env.turns = [
+            { id: 'k1/u', role: 'user', content: 'ping', at: SLOT_AT, sched: { id: 'r1', slot: SLOT } },
+            { id: 'k1/a', role: 'assistant', content: 'pong', at: SLOT_AT, state: 'done' },
+        ]
+        await runPass()
+        expect(env.events).toMatchObject([{ kind: 'intake-held', reason: 'not-saved' }])
+        expect(consumed()).toEqual([])
+        expect(acked()).toEqual([])
+        expect(intake.held()).toBe(1)
     })
 })
 
@@ -494,7 +524,7 @@ describe('A1-T30 an unreadable record', () => {
     test('any unreadable record holds the occurrence: nothing consumed, nothing acknowledged, even beside a V1 record', async () => {
         env.rows = [row('ck1')]
         env.records = [
-            record('k1', { blob: blobText({ attempt: 1 }), state: 'unreadable', outcome: null, status: null }),
+            record(attemptKey(1), { blob: null, state: 'unreadable', outcome: null, status: null }),
             record('k2', { blob: blobText({ attempt: 2 }) }),
         ]
         await runPass()
@@ -502,6 +532,45 @@ describe('A1-T30 an unreadable record', () => {
         expect(consumed()).toEqual([])
         expect(acked()).toEqual([])
         expect(env.events).toMatchObject([{ kind: 'intake-held', reason: 'unreadable' }])
+        expect(intake.held()).toBe(1)
+    })
+
+    test('a done row whose V1 record is listed unreadable is held, then imported and acknowledged once when it reads', async () => {
+        env.rows = [row('ck1')]
+        const keyOne = attemptKey(1)
+        env.records = [record(keyOne, { blob: null, state: 'unreadable', outcome: null, status: null })]
+        await runPass()
+        expect(acked()).toEqual([])
+        expect(consumed()).toEqual([])
+        expect(env.turns).toEqual([])
+        expect(intake.held()).toBe(1)
+        env.records = [record(keyOne)]
+        await runPass()
+        expect(env.turns.map((turn) => turn.id)).toEqual([`${keyOne}/u`, `${keyOne}/a`])
+        expect(consumed()).toEqual([`consume:${keyOne}`])
+        expect(acked()).toEqual(['ack:ck1'])
+        expect(intake.held()).toBe(0)
+    })
+
+    test('a no-success occurrence beside an unreadable attempt is not acknowledged', async () => {
+        env.rows = [row('ck1', { state: 'failed', reason: 'http 500' })]
+        env.records = [
+            record('k1', { blob: blobText({ attempt: 1 }), outcome: 'done', status: 500 }),
+            record(attemptKey(2), { blob: null, state: 'unreadable', outcome: null, status: null }),
+        ]
+        await runPass()
+        expect(consumed()).toEqual([])
+        expect(acked()).toEqual([])
+        expect(env.reports).toEqual([])
+        expect(intake.held()).toBe(1)
+    })
+
+    test('an unreadable listing under no attempt key of any occurrence stays a stray and does not block a record-less row', async () => {
+        env.rows = [row('ck1', { state: 'skipped' })]
+        env.records = [record('not-a-record-key', { state: 'unreadable', blob: null, outcome: null, status: null })]
+        await runPass()
+        expect(acked()).toEqual(['ack:ck1'])
+        expect(consumed()).toEqual([])
         expect(intake.held()).toBe(1)
     })
 

@@ -119,6 +119,25 @@ describe('A1-T2 the contract over the native port', () => {
         }
     })
 
+    test('a seal set between the grant and the return gives sealed, leaves the ticket out of flight, and a release converts it', async () => {
+        let clearing: ReturnType<typeof clearScheduleArmsForRestore> | null = null
+        handlers.claim = () => {
+            clearing = clearScheduleArmsForRestore()
+            return { ok: true, claimKey: HOST_KEY, recordKey: 'rec-1' }
+        }
+        const result = await port.claim({ id: 'r1', slot: SLOT, slotAt: SLOT_AT, armHash: 'H' })
+        expect(result).toEqual({ ok: false, reason: 'sealed', reports: [] })
+        expect(isInFlight(ticketKey({ id: 'r1', slot: SLOT, slotAt: SLOT_AT }))).toBe(false)
+        const clear = await clearing!
+        handlers.settle = () => ({ ok: true })
+        setStrandedClaimConverter((stranded) => port.convertStranded(stranded))
+        if (clear.ok) {
+            clear.release()
+        }
+        await convertStrandedClaims()
+        expect(callsOf('settle')).toEqual([[HOST_KEY, OWNER.instance, 'failed', 'interrupted', 0]])
+    })
+
     test('noteAttempt sends the host key, the instance, n and the tokens', async () => {
         const ticket = await claimOne()
         handlers.noteAttempt = () => ({ ok: true })

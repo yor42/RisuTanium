@@ -25,7 +25,7 @@ export function recordBootBaseline(base: { stamp: string | null } | 'unknown'): 
     bootStamp = base === 'unknown' ? { known: false } : { known: true, stamp: base.stamp }
 }
 
-/** The stamp of the baseline the boot opened. {known:false} until openStored records one (a read-only legacy page or a recovery stop never does). */
+/** The stamp of the baseline the boot opened. {known:false} until openStored records one (a read-only legacy page never does; a stop inside openStored may already have recorded one, and the scheduled-run boot starts only after a completed boot). */
 export function bootBaselineStamp(): BaselineStamp {
     return bootStamp
 }

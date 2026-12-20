@@ -20,6 +20,7 @@ import type { ScheduleOutcomeReport, ScheduleRunState } from './scheduleLedger'
 import { readSchedules } from './scheduleList'
 import { deliver, emitScheduleRunEvent, type ScheduleRunEvent } from './scheduleRunEvents'
 import { scheduleStateSealed } from './scheduleState'
+import { schedRecordKey } from './scheduleRecordKey'
 import { attemptVerdict, type ListingState } from './scheduleVerdict'
 
 /**
@@ -162,7 +163,12 @@ interface Occurrence {
     slotAt: number
     rows: SchedOutcomeRow[]
     records: Array<{ listing: Listing, blob: SchedBlob }>
+    /** Listings with no readable blob whose record key is one of this occurrence's attempt keys. */
+    unreadable: Listing[]
 }
+
+/** The host runs at most three attempts; the page derives a few more keys so a changed cap cannot unattach a record. */
+const ATTEMPT_KEYS = 8
 
 const occurrenceKey = (id: string, slot: string, slotAt: number): string => JSON.stringify([id, slot, slotAt])
 
@@ -372,11 +378,12 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
         if ('reason' in stretch) {
             return hold(occurrence, stretch.reason)
         }
-        // After an `exists` the pair may already be committed, and a save request then adds no mark.
+        // After an `exists` the save request adds a mark of its own, so a commit past `count - 1` covers the earlier write too;
+        // `no-mark` (no live save loop) is never coverage. The target conversation is not re-checked for a skipped save item:
+        // only the page cap skips a conversation and the writer refuses that case before it writes.
         const before = stretch.wrote ? stretch.before : Math.max(0, deps.getMarkCount() - 1)
         const exit = await saveAndWait(deps, before, new AbortController().signal)
-        const covered = exit === 'covered' || (!stretch.wrote && exit === 'no-mark' && deps.getCommittedMarkCount() >= deps.getMarkCount())
-        if (!covered || seams.cannotSave() !== null) {
+        if (exit !== 'covered' || seams.cannotSave() !== null) {
             return hold(occurrence, 'not-saved')
         }
         if (!await consumeAll([...others, successKey])) {
@@ -397,7 +404,7 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
         if (verdicts.some((entry) => entry.listing.state === 'live')) {
             return { kind: 'deferred' }
         }
-        if (verdicts.some((entry) => entry.verdict.cls === 'held')) {
+        if (occurrence.unreadable.length > 0 || verdicts.some((entry) => entry.verdict.cls === 'held')) {
             return hold(occurrence, 'unreadable')
         }
         const success = verdicts.find((entry) => entry.verdict.cls === 'success')
@@ -448,7 +455,7 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
             const key = occurrenceKey(id, slot, slotAt)
             let occurrence = occurrences.get(key)
             if (occurrence === undefined) {
-                occurrence = { id, slot, slotAt, rows: [], records: [] }
+                occurrence = { id, slot, slotAt, rows: [], records: [], unreadable: [] }
                 occurrences.set(key, occurrence)
             }
             return occurrence
@@ -456,12 +463,25 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
         for (const row of outcomes.value) {
             place(row.id, row.slot, row.slotAt).rows.push(row)
         }
+        // The host lists an unreadable record with no blob, so its occurrence is found by the deterministic record key of each
+        // attempt of an occurrence that has rows. Such a record holds its occurrence; it is never read as record-less.
+        const attemptKeys = new Map<string, Occurrence>()
+        for (const occurrence of occurrences.values()) {
+            for (let attempt = 1; attempt <= ATTEMPT_KEYS; attempt++) {
+                attemptKeys.set(schedRecordKey(occurrence.id, occurrence.slot, occurrence.slotAt, attempt), occurrence)
+            }
+        }
         // A record whose blob names no occurrence can be neither imported nor consumed; it stays and counts as held.
         let strays = 0
         for (const listing of listings) {
             const blob = readBlob(listing.blob)
             if (blob === null) {
-                strays += 1
+                const owner = attemptKeys.get(listing.key)
+                if (owner === undefined) {
+                    strays += 1
+                } else {
+                    owner.unreadable.push(listing)
+                }
                 continue
             }
             place(blob.id, blob.slot, blob.slotAt).records.push({ listing, blob })
