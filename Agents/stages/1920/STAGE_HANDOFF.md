@@ -103,3 +103,40 @@ Date: 2026-12-18. Branch `claude/saf1920`, base `8b8335347`. PR: see the PR that
 - Start only after S1a has merged and the maintainer is asked (MC-3621, MC-3622).
 
 - Deviation from PLAN: `stat` and `open_read` (and `child_dir`) check the leaf against the parent's listing, not a single query, so a case variant is NotFound on case-insensitive storage (Gate 2 F1). The shared fixtures `saf-tree-v1/{errors.txt,encode.txt}` now exist under the Android test resources (Gate 2 F2). Persisted grants whose URI is unrepresentable are skipped by the sweep (accepted residual).
+
+---
+
+# S1b handoff (2026-12-20, branch claude/saf1b; the PR is named in the message to lane A)
+
+## Completed (host-verified by the session)
+
+- Plan: `S1B_PLAN.md` (designer r3). Gate 1 took three rounds (`S1B_GATE1.md`): two substantive [REJECT]s (a Kotlin rejection after a provider change was trusted as "not done"; the create listing check depended on a volume's name comparison), then [EDITORIAL]. Gate 2 (opus-reviewer, `S1B_GATE2.md`): [EDITORIAL], no substantive finding; F1-F3 applied, F4 and F5 below.
+- Rust `TreeIo` write half: `create_exact`, `open_write` (`wt`/`wa`/`rw`, never `w`), `write_all`, `sync`, `set_len` (exact or `Unsupported`), `sync_dir` no-op, `rename_exact`, `move_into`, `delete_file(expect_len)`, `free_bytes` (fstatvfs), `caps()`; `TreeErr::Changed`; `Exists`/`Changed` -> `Code::Changed`, `Unsupported` -> `Code::UnsupportedFs`. New `tree_write.rs`, `fake_provider.rs` (test), `tests_write.rs`, `selftest.rs` (feature `measure`, Android only; one handler line in `lib.rs`). MC-14130..14132 in `Agents/mc/saf1b.md`.
+- Kotlin verbs `createFile`, `openWrite`, `rename`, `move`, `deleteFile`, pure seams `deleteChecked`, `changedReply`, `decodeName`, `afterCall`, kinds `refused`/`is-directory`/`uncertain`.
+- Probes P-2 and P-4 measured on a Note 9 (MC-14132); the spike harness got `p2`/`p4` phases (its own commit).
+
+## Evidence
+
+- `cargo test --lib saf_tree`: 124 passed; with `--features measure`: 135 passed (Windows host; the session's own runs after the last edit). `cfg(unix)` rows (descriptor round trips, fstatvfs) are compiled out on the host: the PR's Linux `rust-check` is their evidence and must run green.
+- Local Gradle `:app:testUniversalDebugUnitTest` in a leased build slot: BUILD SUCCESSFUL, `SafTreePolicyTest` 21 tests, 0 failures (before the last comment-only Kotlin edit; CI re-runs it).
+- Mutants (scratch copies only): 24 of 26 Rust variants killed by the first run, the two survivors resolved (M90a killed by a new row, M71b equivalent: the leaf check is repeated in `uri::document_uri`), all 11 Kotlin mutants killed.
+
+## Deviations and known limits (also in the PR body)
+
+- `tests_plugin.rs` got three match arms (new `errors.txt` kinds), not named in the plan.
+- The R1 coder wrote code before tests, so T-B10 has no stub-first red run; scratch mutants (M76 and others) are the red evidence. T-B10 is labelled NC.
+- The selftest checks listing plus read-back rather than fstat for S05/S12 (Gate 2 F4); the host selftest call-count checks are vacuous because the host raw verb counts 0 (F5): they are real only on the device (D-8).
+- `deleteChecked` queries the MIME type then deletes: a file swapped for a directory by another actor between the two would be deleted recursively; SAF has no atomic alternative.
+- A case-only rename answers `Exists` on a case-insensitive provider (r4 known limitation); a failed create-then-delete leaves a 0-byte stray (r3 known limitation).
+- `move_into`'s `to_dir` leg compares an exact name (N5, accepted); its trigger, a non-externalstorage authority, is refused at pick.
+
+## Device rows
+
+- D-8 (selftest on a Note 9, measure build `io.github.yor42.risutanium.measure`): see the section "D-8 result" below, or the PR body if it is still owed.
+- P-3 (free space) and P-8 (descriptor after the provider's close path) are recorded by the selftest as diagnostics; P-7 and P-1 remain owed.
+
+## Next stage: S2 (read-only workspace), Tier 2
+
+- Start only after the maintainer is asked (MC-3621, MC-3622); S1b must have merged.
+- Read this section, PLAN.md r4 then r3 (the S2 row), SIZING.md section 8, `S1B_PLAN.md` (the TreeIo write half is now frozen: S3 consumes it), MC-13150..13159 in `Agents/Maintainer-Context.md` and the Gate 2 verdict.
+- S2 depends only on S1a; S3 needs S1b and S2. S3 must plan a directory create (`TreeIo` has none; MC-14131) and consume `TreeErr::Unknown` as "journal entry stays pending".
