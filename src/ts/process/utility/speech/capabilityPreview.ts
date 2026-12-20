@@ -16,9 +16,10 @@ export interface AdapterSnapshot {
     options: SpeechOptions
     /**
      * Whether the connection's private-network decision is enforced for this adapter: `native` in the app,
-     * `literal-only` in a browser page (`localhost` and literal loopback or private addresses are refused
-     * when the connection does not allow them; a name that resolves to one is not recognised), `none` when
-     * the adapter makes no network request.
+     * `literal-only` in a browser page (a literal private address, such as RFC 1918, 100.64/10,
+     * link-local or unique-local, is refused when the connection does not allow it, as in the app; loopback is
+     * always allowed; a name that resolves to a private address is not recognised), `none` when the adapter
+     * makes no network request.
      */
     privateEnforcement: 'native' | 'literal-only' | 'none'
 }

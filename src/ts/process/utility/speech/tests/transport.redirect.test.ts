@@ -89,7 +89,7 @@ afterEach(() => {
 
 const request = () => ({ headers: { 'Content-Type': 'application/json', Authorization: 'Bearer sk-SENTINEL-T6' }, body: '{"input":"secret text"}', signal: new AbortController().signal })
 
-const browserSpeechTransport = createBrowserSpeechTransport({ allowPrivate: true, keyed: true })
+const browserSpeechTransport = createBrowserSpeechTransport({ allowPrivate: false, keyed: true })
 
 describe('browser transport', () => {
     it.each(['/cross307', '/cross302', '/same307'])('refuses the redirect at %s and the second server sees no request', async (path) => {
@@ -141,51 +141,93 @@ describe('private-network decision on a page', () => {
         return built.adapter
     }
     const stopSignal = () => new AbortController().signal
+    const audioFetch = () => vi.fn(async () => new Response(new Uint8Array([1]), { status: 200, headers: { 'content-type': 'audio/mpeg' } }))
 
-    it('refuses a loopback literal without sending anything when the connection does not allow private hosts', async () => {
+    it('reaches a loopback server without the connection allowing private hosts, as the app does', async () => {
         const result = await build(a.origin, false).start({ text: 'secret text' }, stopSignal())
-        expect(!result.ok && result.failure.kind).toBe('blocked-private')
-        expect(a.hits).toHaveLength(0)
-    })
-
-    it('reaches a loopback literal when the connection allows private hosts', async () => {
-        const result = await build(a.origin, true).start({ text: 'secret text' }, stopSignal())
         expect(result.ok).toBe(true)
         expect(a.hits).toHaveLength(1)
     })
 
-    it('refuses a keyed http connection to a private literal without sending the key or the text', async () => {
+    it('sends a key over http to a loopback literal without allowPrivate', async () => {
         const result = await build(a.origin, false, async () => 'sk-SENTINEL-T6').start({ text: 'secret text' }, stopSignal())
-        expect(!result.ok && result.failure.kind).toBe('blocked-private')
-        expect(a.hits).toHaveLength(0)
+        expect(result.ok).toBe(true)
+        expect(a.hits[0].authorization).toBe('Bearer sk-SENTINEL-T6')
     })
 
-    it.each(['http://localhost:9/v1', 'http://[::1]:9/v1', 'http://192.168.1.5:9/v1', 'http://10.0.0.7/v1', 'http://[::ffff:10.0.0.7]/v1'])('refuses %s before any request', async (baseUrl) => {
-        const fetchSpy = vi.fn()
+    it.each([
+        'http://127.0.0.1:9/v1', 'http://127.5.5.5/v1', 'http://localhost:9/v1', 'http://localhost.:9/v1', 'http://foo.localhost:9/v1',
+        'http://0.0.0.0:9/v1', 'http://[::]:9/v1', 'http://[::1]:9/v1', 'https://tts.example.com/v1', 'https://8.8.8.8/v1',
+        'http://localhost.example.com/v1', 'http://100.63.255.255/v1', 'http://100.128.0.1/v1', 'http://172.15.0.1/v1', 'http://172.32.0.1/v1',
+        'http://223.255.255.255/v1', 'http://[2001:db8::1]/v1', 'http://[2606:4700::1111]/v1',
+    ])('allows %s without allowPrivate (loopback and public)', async (baseUrl) => {
+        const fetchSpy = audioFetch()
+        vi.stubGlobal('fetch', fetchSpy)
+        const result = await build(baseUrl, false).start({ text: 'Hi.' }, stopSignal())
+        expect(result.ok).toBe(true)
+        expect(fetchSpy).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([
+        ['RFC 1918 10/8', 'http://10.0.0.7/v1'],
+        ['RFC 1918 172.16/12', 'http://172.16.0.1/v1'],
+        ['RFC 1918 192.168/16', 'http://192.168.1.5/v1'],
+        ['link-local', 'http://169.254.10.10/v1'],
+        ['100.64/10 start', 'http://100.64.0.1/v1'],
+        ['100.64/10 overlay', 'http://100.100.100.100/v1'],
+        ['100.64/10 end', 'http://100.127.255.254/v1'],
+        ['0/8 other than 0.0.0.0', 'http://0.1.2.3/v1'],
+        ['multicast', 'http://224.0.0.1/v1'],
+        ['reserved and broadcast', 'http://255.255.255.255/v1'],
+        ['site-local fec0::/10', 'http://[fec0::1]/v1'],
+        ['unique-local fc00::/7', 'http://[fd00::1]/v1'],
+        ['link-local fe80::/10', 'http://[fe80::1]/v1'],
+        ['multicast ff00::/8', 'http://[ff02::1]/v1'],
+        ['Teredo', 'http://[2001:0:4136:e378::1]/v1'],
+        ['NAT64 local-use', 'http://[64:ff9b:1::1]/v1'],
+        ['IPv4-mapped private', 'http://[::ffff:10.0.0.7]/v1'],
+        ['IPv4-mapped CGNAT', 'http://[::ffff:100.64.0.1]/v1'],
+        ['SIIT of 192.168.1.5', 'http://[::ffff:0:c0a8:105]/v1'],
+        ['NAT64 of 192.168.1.5', 'http://[64:ff9b::c0a8:105]/v1'],
+        ['6to4 of 192.168.1.5', 'http://[2002:c0a8:105::1]/v1'],
+        ['IPv4-compatible of 192.168.1.5', 'http://[::192.168.1.5]/v1'],
+        ['IPv4-compatible of 10.0.0.1', 'http://[::a00:1]/v1'],
+    ])('refuses %s (%s) before any request without allowPrivate', async (_label, baseUrl) => {
+        const fetchSpy = audioFetch()
         vi.stubGlobal('fetch', fetchSpy)
         const result = await build(baseUrl, false).start({ text: 'Hi.' }, stopSignal())
         expect(!result.ok && result.failure.kind).toBe('blocked-private')
         expect(fetchSpy).not.toHaveBeenCalled()
     })
 
-    it('does not block a public host', async () => {
-        const fetchSpy = vi.fn(async () => new Response(new Uint8Array([1]), { status: 200, headers: { 'content-type': 'audio/mpeg' } }))
+    it('refuses a keyed https connection to a private literal without resolving past the request', async () => {
+        const fetchSpy = audioFetch()
         vi.stubGlobal('fetch', fetchSpy)
-        const result = await build('https://tts.example.com/v1', false).start({ text: 'Hi.' }, stopSignal())
+        const result = await build('https://100.64.0.1/v1', false, async () => 'sk-SENTINEL-T6').start({ text: 'Hi.' }, stopSignal())
+        expect(!result.ok && result.failure.kind).toBe('blocked-private')
+        expect(fetchSpy).not.toHaveBeenCalled()
+    })
+
+    it.each(['http://100.64.0.1/v1', 'http://192.168.1.5/v1', 'http://[fec0::1]/v1', 'http://224.0.0.1/v1', 'http://[::ffff:0:c0a8:105]/v1'])('reaches %s when the connection allows private hosts', async (baseUrl) => {
+        const fetchSpy = audioFetch()
+        vi.stubGlobal('fetch', fetchSpy)
+        const result = await build(baseUrl, true).start({ text: 'Hi.' }, stopSignal())
         expect(result.ok).toBe(true)
         expect(fetchSpy).toHaveBeenCalledTimes(1)
     })
 
     it('applies the connection decision through the page branch of selectTransport', async () => {
         vi.stubGlobal('window', {})
+        const fetchSpy = audioFetch()
+        vi.stubGlobal('fetch', fetchSpy)
         const selection = await selectTransport({ allowPrivate: false, keyed: false })
         if (!selection.ok) throw new Error('expected a transport')
-        await expect(selection.transport(`${a.origin}/audio/speech`, request())).rejects.toMatchObject({ failure: { kind: 'blocked-private' } })
-        expect(a.hits).toHaveLength(0)
+        await expect(selection.transport('http://100.64.0.1/audio/speech', request())).rejects.toMatchObject({ failure: { kind: 'blocked-private' } })
+        expect(fetchSpy).not.toHaveBeenCalled()
         const allowed = await selectTransport({ allowPrivate: true, keyed: false })
         if (!allowed.ok) throw new Error('expected a transport')
-        expect((await allowed.transport(`${a.origin}/audio/speech`, request())).status).toBe(200)
-        expect(a.hits).toHaveLength(1)
+        expect((await allowed.transport('http://100.64.0.1/audio/speech', request())).status).toBe(200)
+        expect(fetchSpy).toHaveBeenCalledTimes(1)
     })
 })
 

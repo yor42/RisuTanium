@@ -7,7 +7,7 @@
  * Node-safe at load: the platform and the native fetch are imported only inside the selection, so a
  * context without a window never loads them.
  */
-import { isPrivateOrLoopbackHost } from './clipPolicy'
+import { isPrivateNetworkHost } from './clipPolicy'
 import type { SpeechFailure } from './types'
 
 export interface SpeechTransportRequest {
@@ -42,12 +42,15 @@ export type TransportSelection =
 
 /**
  * Plain `fetch` that never follows a redirect: a 3xx or an opaque redirect is refused and its body dropped.
- * A page cannot resolve names, so the private-network decision is enforced on the literal host only: with
- * `allowPrivate` off, `localhost` and literal loopback or private addresses are refused before any request.
+ * A page cannot resolve names, so the private-network decision is enforced on the literal host only, with
+ * the classification the app's native policy uses: loopback (`localhost`, `*.localhost`, 127/8, 0.0.0.0, `::`,
+ * `::1`) and public hosts are always allowed; literal private addresses (RFC 1918, link-local, 100.64/10,
+ * unique-local, multicast and reserved, and IPv4 embedded in mapped, translated, NAT64, 6to4 and compatible
+ * forms) are refused before any request unless `allowPrivate` is on.
  */
 export function createBrowserSpeechTransport(policy: TransportPolicy): SpeechTransport {
     return async (url, request) => {
-        if (!policy.allowPrivate && isPrivateOrLoopbackHost(new URL(url).hostname)) {
+        if (!policy.allowPrivate && isPrivateNetworkHost(new URL(url).hostname)) {
             throw new SpeechTransportError({ kind: 'blocked-private' })
         }
         return browserFetch(url, request)

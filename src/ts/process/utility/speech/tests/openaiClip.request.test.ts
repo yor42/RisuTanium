@@ -190,6 +190,13 @@ describe('clip request', () => {
         }
     })
 
+    it.each([0.5, 1.5, 0])('falls back to the default for a fractional or zero count (%s)', async (bad) => {
+        const { transport } = capture()
+        const adapter = build({ limits: { maxAudioBytes: bad, maxInputCodePoints: bad } }, transport)
+        expect(adapter.capabilities().maxInput).toEqual({ value: 4096, unit: 'codePoints' })
+        expect((await adapter.start({ text: 'Hello.' }, live())).ok).toBe(true)
+    })
+
     it('keeps a finite positive limit and enforces it', async () => {
         const { transport } = capture(() => new Response(new Uint8Array(50), { status: 200, headers: { 'content-type': 'audio/mpeg' } }))
         const adapter = build({ limits: { maxAudioBytes: 10, maxInputCodePoints: 7 } }, transport)

@@ -183,6 +183,13 @@ describe('start prepares and play speaks', () => {
         expect(host.spoken).toHaveLength(0)
     })
 
+    it('does not fail when the caller passes no signal', async () => {
+        const host = fakeHost()
+        const adapter = createNativeSpeechAdapter({ voiceId: null }, { host: () => host })
+        const result = await adapter.start({ text: 'Hi.' }, undefined as unknown as AbortSignal)
+        expect(result.ok).toBe(true)
+    })
+
     it('refuses empty text and an already aborted signal without a handle', async () => {
         const adapter = createNativeSpeechAdapter({ voiceId: null }, { host: () => fakeHost() })
         expect((await adapter.start({ text: ' ' }, live()))).toMatchObject({ ok: false, failure: { kind: 'invalid-input' } })

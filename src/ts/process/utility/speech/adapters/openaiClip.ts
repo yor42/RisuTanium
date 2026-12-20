@@ -56,9 +56,10 @@ const FORMATS: readonly ClipFormat[] = ['mp3', 'opus', 'aac', 'flac', 'wav']
 // The longest delay a timer honours; a larger one fires at once.
 const MAX_TIMER_MS = 2 ** 31 - 1
 
-/** A limit must be a finite positive number within max; anything else is replaced by the default. */
-function clampLimit(value: number | undefined, fallback: number, max: number): number {
-    return typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= max ? value : fallback
+/** A limit must be a finite positive number within max (a whole number of at least 1 for counts); anything else is replaced by the default. */
+function clampLimit(value: number | undefined, fallback: number, max: number, whole = false): number {
+    return typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= max && (!whole || (Number.isInteger(value) && value >= 1))
+        ? value : fallback
 }
 
 function exceedsCodePoints(text: string, max: number): boolean {
@@ -87,8 +88,8 @@ export function createOpenAIClipAdapter(conn: ApprovedClipConnection, seams: Cli
     }
     const limits: ClipLimits = {
         timeoutMs: clampLimit(conn.limits?.timeoutMs, DEFAULT_LIMITS.timeoutMs, MAX_TIMER_MS),
-        maxAudioBytes: clampLimit(conn.limits?.maxAudioBytes, DEFAULT_LIMITS.maxAudioBytes, Number.MAX_SAFE_INTEGER),
-        maxInputCodePoints: clampLimit(conn.limits?.maxInputCodePoints, DEFAULT_LIMITS.maxInputCodePoints, Number.MAX_SAFE_INTEGER),
+        maxAudioBytes: clampLimit(conn.limits?.maxAudioBytes, DEFAULT_LIMITS.maxAudioBytes, Number.MAX_SAFE_INTEGER, true),
+        maxInputCodePoints: clampLimit(conn.limits?.maxInputCodePoints, DEFAULT_LIMITS.maxInputCodePoints, Number.MAX_SAFE_INTEGER, true),
     }
     const { url, hostname } = endpoint
     const locality = hostLocality(hostname)

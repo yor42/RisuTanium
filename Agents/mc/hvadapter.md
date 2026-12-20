@@ -43,3 +43,12 @@
 - Related: `MC-13852`.
 
 **What was decided (maintainer).** A keyed speech connection to plain http on 100.64.0.0/10 or a MagicDNS name keeps returning `insecure-transport`; a self-hoster on a VPN uses https or an anonymous connection.
+
+### MC-13854 — Ticket 2368 (HV-TTS-02), 2026-12-20: a page treats loopback like the app and refuses LAN and VPN literals without approval
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-20. Sweep ref: none.
+- Source: Gate 2 round 2 finding N1 and maintainer question for #2368; `src-tauri/src/net_policy.rs` classification.
+- Alternatives rejected: a page that also requires approval for loopback and for 0.0.0.0, `[::]`, `localhost.` and `*.localhost`.
+- Related: `MC-13850`, `MC-13853`.
+
+**What was decided (maintainer).** On a plain web or Node-hosted page, a loopback speech server works without private-network approval, as in the app. LAN, VPN and CGNAT literals (including 100.64.0.0/10 and the embedded-IPv4 forms the app refuses) need the connection's own `allowPrivate`. The keyed-cleartext rule of `MC-13853` is unchanged and separate.

@@ -8,6 +8,7 @@ export const SPEECH_PATH = '/audio/speech'
 export const MAX_DETAIL_CHARS = 200
 const ERROR_BODY_PREFIX_BYTES = 2048
 const MIN_PARTIAL_SECRET = 4
+const REDACTED = '[redacted]'
 // eslint-disable-next-line no-control-regex
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]+/g
 
@@ -79,6 +80,72 @@ export function isPrivateOrLoopbackHost(hostname: string): boolean {
     }
     if (groups.slice(0, 7).every((group) => group === 0) && groups[7] === 1) return true
     return (groups[0] & 0xfe00) === 0xfc00 || (groups[0] & 0xffc0) === 0xfe80
+}
+
+export type HostKind = 'loopback' | 'private' | 'public'
+
+function classifyV4(octets: number[]): HostKind {
+    const [a, b, c, d] = octets
+    // Exactly 0.0.0.0 is how clients name "this machine".
+    if (a === 0 && b === 0 && c === 0 && d === 0) return 'loopback'
+    if (a === 127) return 'loopback'
+    if (a === 0 || a === 10) return 'private'
+    if (a === 172 && b >= 16 && b <= 31) return 'private'
+    if (a === 192 && b === 168) return 'private'
+    if (a === 169 && b === 254) return 'private'
+    // 100.64.0.0/10: carrier-grade NAT, which VPN overlays use.
+    if (a === 100 && b >= 64 && b <= 127) return 'private'
+    // Multicast, reserved and the broadcast address.
+    if (a >= 224) return 'private'
+    return 'public'
+}
+
+function classifyV6(groups: number[]): HostKind {
+    const bytes = groups.flatMap((group) => [group >> 8, group & 255])
+    const zeroUntil = (end: number) => bytes.slice(0, end).every((byte) => byte === 0)
+    const embedded = (start: number) => classifyV4(bytes.slice(start, start + 4))
+    if (zeroUntil(16)) return 'loopback'
+    if (zeroUntil(15) && bytes[15] === 1) return 'loopback'
+    // ::ffff:0:0/96 (IPv4-mapped).
+    if (zeroUntil(10) && bytes[10] === 0xff && bytes[11] === 0xff) return embedded(12)
+    // ::ffff:0:0:0/96 (SIIT, IPv4-translated).
+    if (zeroUntil(8) && bytes[8] === 0xff && bytes[9] === 0xff && bytes[10] === 0 && bytes[11] === 0) return embedded(12)
+    // 64:ff9b::/96 (NAT64) and the local-use 64:ff9b:1::/48.
+    if (bytes[0] === 0x00 && bytes[1] === 0x64 && bytes[2] === 0xff && bytes[3] === 0x9b) {
+        if (bytes.slice(4, 12).every((byte) => byte === 0)) return embedded(12)
+        if (bytes[4] === 0 && bytes[5] === 1) return 'private'
+    }
+    // 2002::/16 (6to4).
+    if (bytes[0] === 0x20 && bytes[1] === 0x02) return embedded(2)
+    // 2001::/32 (Teredo).
+    if (bytes[0] === 0x20 && bytes[1] === 0x01 && bytes[2] === 0 && bytes[3] === 0) return 'private'
+    // ::/96 other than :: and ::1 (IPv4-compatible).
+    if (zeroUntil(12)) return embedded(12)
+    // fc00::/7 (unique local), fec0::/10 and fe80::/10 (site and link-local), ff00::/8 (multicast).
+    if ((bytes[0] & 0xfe) === 0xfc || bytes[0] === 0xff) return 'private'
+    if (bytes[0] === 0xfe && (bytes[1] & 0x80) === 0x80) return 'private'
+    return 'public'
+}
+
+/**
+ * The private-network class of a literal host, the same classification the app's native policy applies
+ * (`classify_v4` and `classify_v6` of the Rust net policy). Loopback is `localhost`, `*.localhost`, 127/8,
+ * 0.0.0.0, `::` and `::1`. Any other name is `public` here: a page cannot resolve it, so only the
+ * literal is judged. Kept apart from `isPrivateOrLoopbackHost`, which serves the narrower cleartext rule.
+ */
+export function classifyHost(hostname: string): HostKind {
+    const host = stripBrackets(hostname.toLowerCase())
+    const name = host.endsWith('.') ? host.slice(0, -1) : host
+    if (name === 'localhost' || name.endsWith('.localhost')) return 'loopback'
+    const v4 = ipv4Octets(host)
+    if (v4) return classifyV4(v4)
+    const groups = ipv6Groups(host)
+    return groups ? classifyV6(groups) : 'public'
+}
+
+/** True when the app's native policy refuses the host unless the connection allows private destinations. */
+export function isPrivateNetworkHost(hostname: string): boolean {
+    return classifyHost(hostname) === 'private'
 }
 
 /** `device` only for `localhost` and literal loopback addresses; everything else is reached over a network. */
@@ -250,7 +317,16 @@ export function redactDetail(text: string, secrets: readonly string[]): string {
             }
         }
     }
-    return result.length > MAX_DETAIL_CHARS ? result.slice(0, MAX_DETAIL_CHARS) : result
+    if (result.length <= MAX_DETAIL_CHARS) return result
+    // A cut inside the marker would leave a torn [reda; drop that partial marker.
+    let cut = result.slice(0, MAX_DETAIL_CHARS)
+    for (let length = REDACTED.length - 1; length >= 1; length -= 1) {
+        if (result.startsWith(REDACTED, MAX_DETAIL_CHARS - length)) {
+            cut = cut.slice(0, cut.length - length)
+            break
+        }
+    }
+    return cut
 }
 
 async function readPrefix(response: Response, maxBytes: number): Promise<string> {
