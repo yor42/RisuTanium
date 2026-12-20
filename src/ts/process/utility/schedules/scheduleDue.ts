@@ -188,6 +188,65 @@ export function readWallTrigger(value: unknown): WallTrigger | null {
     }
 }
 
+/** The first instant of the local day `now` falls in, in `zone`. */
+export function startOfLocalDay(now: number, zone: string): number {
+    const f = localFields(now, zone)
+    return localToInstant({ y: f.y, mo: f.mo, d: f.d }, 0, 0, zone)
+}
+
+/** The first instant of the local day after the one `now` falls in, in `zone`. */
+export function startOfNextLocalDay(now: number, zone: string): number {
+    const f = localFields(now, zone)
+    const next = addDays({ y: f.y, mo: f.mo, d: f.d }, 1)
+    return localToInstant(next, 0, 0, zone)
+}
+
+/** The last millisecond of the local day `now` falls in, in `zone`. */
+export function endOfLocalDay(now: number, zone: string): number {
+    return startOfNextLocalDay(now, zone) - 1
+}
+
+/** A slot of a wall trigger: its key and instant. */
+export type DueSlotEntry = { key: string, at: number }
+
+/**
+ * Every slot of `trigger` with `from <= at <= to`, earliest first, by instant. Both ends are inclusive; a caller that resolved a
+ * slot at `t` passes `t + 1` as `from`. The search covers the local days of both ends, one day further on each side, so a slot
+ * moved by a spring-forward gap or a fall-back overlap is not lost at an edge. An invalid `zone` throws `RangeError`.
+ */
+export function slotsWithin(trigger: WallTrigger, zone: string, from: number, to: number): DueSlotEntry[] {
+    if (!(from <= to)) {
+        return []
+    }
+    const repeat = trigger.repeat
+    const found: Slot[] = []
+    if (repeat.kind === 'once') {
+        const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(repeat.date)
+        if (match !== null) {
+            found.push(slotOn(trigger, { y: Number(match[1]), mo: Number(match[2]), d: Number(match[3]) }, zone))
+        }
+    } else {
+        const a = localFields(from, zone)
+        const b = localFields(to, zone)
+        const last = addDays({ y: b.y, mo: b.mo, d: b.d }, 1)
+        let date = addDays({ y: a.y, mo: a.mo, d: a.d }, -1)
+        // The loop is bounded by the span between the ends, which every caller keeps to about a month.
+        for (let guard = 0; guard < 400 && dateKey(date) <= dateKey(last); guard++) {
+            if (onDate(repeat, date)) {
+                found.push(slotOn(trigger, date, zone))
+            }
+            date = addDays(date, 1)
+        }
+    }
+    const out: Slot[] = []
+    for (const slot of found.sort((x, y) => x.at - y.at)) {
+        if (slot.at >= from && slot.at <= to && (out.length === 0 || out[out.length - 1].at < slot.at)) {
+            out.push(slot)
+        }
+    }
+    return out
+}
+
 export function dueSlot(input: DueInput): DueResult {
     const { trigger, zone, now, floorAt, last } = input
     const slots = slotsAround(trigger, zone, now)

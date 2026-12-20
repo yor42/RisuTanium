@@ -19,6 +19,12 @@ const GUARDED = [
     'src/lib/Setting/Pages/RemindersSettings.svelte',
 ]
 const RUNNER = /(^|\/)scheduledRun(Boot)?$/
+/**
+ * The run commands start the runner through the boot's startScheduledRunsIfOn (the switch-on command) and read its active
+ * port (the listing). The boot loads the runner module only on demand and only with the switch on, so the commands may import
+ * the boot, never the runner.
+ */
+const ALLOWED_BOOT: Readonly<Record<string, string>> = { 'src/ts/process/utility/schedules/runCommands.ts': './scheduledRunBoot' }
 
 /**
  * Every value import, re-export and dynamic import specifier of a source; `import type`, `export type` and comments are
@@ -36,11 +42,11 @@ function specifiers(code: string): string[] {
     return found
 }
 
-const runnerOf = (code: string): string[] => specifiers(code).filter((specifier) => RUNNER.test(specifier))
+const runnerOf = (code: string, allowed?: string): string[] => specifiers(code).filter((specifier) => RUNNER.test(specifier) && specifier !== allowed)
 
 describe('the runner stays dormant (I10)', () => {
     test.each(GUARDED)('T-G1 %s imports neither the runner nor its boot, statically, on demand or by re-export', (path) => {
-        expect(runnerOf(readFileSync(resolve(ROOT, path), 'utf8'))).toEqual([])
+        expect(runnerOf(readFileSync(resolve(ROOT, path), 'utf8'), ALLOWED_BOOT[path])).toEqual([])
     })
 
     test('T-G1 the scanned sources really have imports to scan', () => {
