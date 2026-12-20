@@ -1,6 +1,5 @@
 import { DBState } from '../../../stores.svelte'
-import { canNotify } from '../schedules/pageCanNotify'
-import { localZone } from '../schedules/remindRuntime'
+import type { RemindCanNotify } from '../schedules/remindDue'
 import { readSchedules, type ScheduleView } from '../schedules/scheduleList'
 import { getSavedConversation } from './conversationStore'
 import { readReminderCards, type ReminderCard } from './reminderCards'
@@ -22,6 +21,8 @@ export interface ReminderNoteSources {
     memoryCards: ReadonlyMap<string, readonly ReminderCard[]>
     /** The id of the last turn the summary covers, or null. */
     through: string | null
+    /** What this page can notify now; injected so this module never reaches the platform probes at load. */
+    canNotify: () => RemindCanNotify
     now?: number
     zone?: string
     views?: readonly ScheduleView[]
@@ -67,8 +68,8 @@ export function reminderNotes(sources: ReminderNoteSources): ReminderNotes {
     }
     const views = sources.views ?? liveViews()
     const now = sources.now ?? Date.now()
-    const zone = sources.zone ?? localZone()
-    const can = canNotify()
+    const zone = sources.zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
+    const can = sources.canNotify()
     const compacted: string[] = []
     for (const { id, index, cards } of withCards) {
         const lines = reminderNoteLines(cards.slice(0, COMPACTED_NOTE_MAX_LINES), views, now, zone, can)

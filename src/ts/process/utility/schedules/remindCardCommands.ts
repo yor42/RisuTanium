@@ -1,4 +1,3 @@
-import { requestSaveNow } from '../../../globalApi.svelte'
 import { getSavedConversation, writeReminderCardOutcome } from '../conversations/conversationStore'
 import { readOnlyReason } from '../conversations/conversationModel'
 import { readReminderCards, type ReminderCard } from '../conversations/reminderCards'
@@ -23,6 +22,13 @@ export type ConfirmCardResult =
     | { ok: true, id: string, armed: boolean, duplicate: boolean, outcomeWritten: boolean }
     | CardFailure
 export type DismissCardResult = { ok: true } | CardFailure
+
+/** Asks the save loop for a save. It loads on use, so these commands stay out of the save loop's import graph (as the rest of the schedules do). */
+function requestSaveLater(): void {
+    void import('../../../globalApi.svelte').then((api) => { api.requestSaveNow() }).catch((error: unknown) => {
+        console.error('Reminders: A save could not be requested:', error)
+    })
+}
 
 /** The reminders this page is confirming right now; a second tap on one of them is refused. */
 const inFlight = new Set<string>()
@@ -68,7 +74,7 @@ function storedCard(ref: CardRef): { ok: true, card: ReminderCard } | CardFailur
  */
 export async function confirmReminderCard(ref: CardRef, values?: CardValues, partial?: CardDeps): Promise<ConfirmCardResult> {
     const deps: RemindDeps = { ...defaultRemindDeps(), ...partial }
-    const requestSave = partial?.requestSave ?? requestSaveNow
+    const requestSave = partial?.requestSave ?? requestSaveLater
     const found = storedCard(ref)
     if (found.ok === false) {
         return found
@@ -148,7 +154,7 @@ export async function readCardView(card: ReminderCard, partial?: Partial<RemindD
 /** Dismisses a pending card: the outcome only, no item and no arm. Final. */
 export function dismissReminderCard(ref: CardRef, partial?: CardDeps): DismissCardResult {
     const deps: RemindDeps = { ...defaultRemindDeps(), ...partial }
-    const requestSave = partial?.requestSave ?? requestSaveNow
+    const requestSave = partial?.requestSave ?? requestSaveLater
     const found = storedCard(ref)
     if (found.ok === false) {
         return found

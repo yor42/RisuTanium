@@ -5,7 +5,6 @@ import type { RunSubject } from "../chatOrigin";
 import { reminderSinkOf } from "./reminderSink";
 import { checkLeadTime, remindInstant } from "../utility/schedules/remindDue";
 import { isCalendarDate, isWallTime } from "../utility/schedules/remindRule";
-import { localZone } from "../utility/schedules/remindRuntime";
 
 /** The client URL of the reminder tool. */
 export const REMIND_URL = 'internal:remind';
@@ -40,7 +39,7 @@ export interface RemindToolDeps {
 }
 
 function defaultDeps(): RemindToolDeps {
-    return { now: () => Date.now(), zone: localZone };
+    return { now: () => Date.now(), zone: () => Intl.DateTimeFormat().resolvedOptions().timeZone };
 }
 
 /**

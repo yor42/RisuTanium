@@ -55,7 +55,7 @@ import { registerChecklistSink } from '../mcp/checklistSink'
 import { createReminderSink, registerReminderSink, type ReminderSink } from '../mcp/reminderSink'
 import { REMINDER_CARDS_KEY, reminderCardsMember, type ReminderCard } from './conversations/reminderCards'
 import { reminderNotes } from './conversations/reminderNote'
-import { canNotify } from './schedules/pageCanNotify'
+import type { RemindCanNotify } from './schedules/remindDue'
 import { registerDelegateSink, type PresetRequestRest } from '../mcp/delegateSink'
 import { subTasksEnabled } from './subTasksPref.svelte'
 import { readToolRounds } from './toolRounds'
@@ -137,6 +137,17 @@ export interface UtilityTurn {
     capped?: 'rounds' | 'errors'
     /** Set on a stored assistant turn whose saved copy was shortened to fit its size bounds. */
     truncated?: boolean
+}
+
+/**
+ * Whether this page can show a reminder notification, read from the platform probes once they have loaded. The probes load after
+ * this module (they reach the window and the native plugins), so a page without them, or a send before they arrive, reads as unable:
+ * the reminder tool is then not offered and a confirmed card reads listed only.
+ */
+let probeCanNotify: () => RemindCanNotify = () => ({ ok: false, reason: 'host' })
+void import('./schedules/pageCanNotify').then((probes) => { probeCanNotify = probes.canNotify }).catch(() => {})
+function canNotify(): RemindCanNotify {
+    return probeCanNotify()
 }
 
 /** The stored identity of one shown turn, parallel to `turns`: its id and time, and the step log of an assistant turn. */
@@ -1941,7 +1952,7 @@ async function runSendWith(
                 }
             }
             const assemble = (memoryBlock = ''): OpenAIChat[] => {
-                const notes = reminderNotes({ conversationId, priorIds, memoryCards: priorCards, through })
+                const notes = reminderNotes({ conversationId, priorIds, memoryCards: priorCards, through, canNotify })
                 const noted = summary !== undefined && notes.afterSummary !== '' ? `${summary}\n\n${notes.afterSummary}` : summary
                 return assembleUtilityPrompt(preset, [...promptTurnsAfter(priorShown, priorIds, through, notes.byTurn), userMessage], instructions, noted, preset.persona, checklistBlock, memoryBlock)
             }

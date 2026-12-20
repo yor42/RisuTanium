@@ -29,7 +29,6 @@ vi.mock('src/ts/storage/store/appStore', () => {
     }
 })
 vi.mock('src/ts/stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
-vi.mock('../../../../globalApi.svelte', () => ({ requestSaveNow: vi.fn() }))
 vi.mock('../pageCanNotify', () => ({
     canNotify: () => rig.can,
     markNotificationThrew: () => { rig.can = { ok: false, reason: 'app' } },

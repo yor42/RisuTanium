@@ -5,7 +5,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 vi.mock('../../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
-vi.mock('../../schedules/pageCanNotify', () => ({ canNotify: () => ({ ok: true }) }))
 
 import { DBState } from '../../../../stores.svelte'
 import { readSchedules } from '../../schedules/scheduleList'
@@ -70,17 +69,17 @@ describe('reminderNotes sources', () => {
     test('a turn whose settle was refused uses its in-memory cards; a stored turn uses its stored cards, not the memory copy', () => {
         stored([{ id: 'u1', role: 'user', content: 'q', at: 1 }])
         const memory = new Map([['a1', [card(1)]]])
-        const refused = reminderNotes({ conversationId: 'c1', priorIds: ['u1', 'a1'], memoryCards: memory, through: null, now: NOW, zone: 'UTC', views: [] })
+        const refused = reminderNotes({ conversationId: 'c1', priorIds: ['u1', 'a1'], memoryCards: memory, through: null, canNotify: () => ({ ok: true }), now: NOW, zone: 'UTC', views: [] })
         expect(refused.byTurn.get('a1')).toBe('[Reminder card 1: pending, not answered yet]')
 
         stored([{ id: 'u1', role: 'user', content: 'q', at: 1 }, assistant('a1', { reminderCards: { v: 1, items: [card(1, { state: 'dismissed', decidedAt: 2 })] } })])
-        const settled = reminderNotes({ conversationId: 'c1', priorIds: ['u1', 'a1'], memoryCards: memory, through: null, now: NOW, zone: 'UTC', views: [] })
+        const settled = reminderNotes({ conversationId: 'c1', priorIds: ['u1', 'a1'], memoryCards: memory, through: null, canNotify: () => ({ ok: true }), now: NOW, zone: 'UTC', views: [] })
         expect(settled.byTurn.get('a1')).toBe('[Reminder card 1: dismissed by the user]')
     })
 
     test('no cards anywhere gives no notes; a newer member gives none', () => {
         stored([assistant('a1'), assistant('a2', { reminderCards: { v: 2, items: [] } })])
-        const none = reminderNotes({ conversationId: 'c1', priorIds: ['a1', 'a2'], memoryCards: new Map(), through: null, now: NOW, zone: 'UTC', views: [] })
+        const none = reminderNotes({ conversationId: 'c1', priorIds: ['a1', 'a2'], memoryCards: new Map(), through: null, canNotify: () => ({ ok: true }), now: NOW, zone: 'UTC', views: [] })
         expect(none.byTurn.size).toBe(0)
         expect(none.afterSummary).toBe('')
     })
@@ -91,7 +90,7 @@ describe('reminderNotes sources', () => {
             assistant('a2', { reminderCards: { v: 1, items: [card(1)] } }),
             assistant('a3', { reminderCards: { v: 1, items: [card(1, { state: 'dismissed', decidedAt: 1 })] } }),
         ])
-        const notes = reminderNotes({ conversationId: 'c1', priorIds: ['a1', 'a2', 'a3'], memoryCards: new Map(), through: 'a2', now: NOW, zone: 'UTC', views: [] })
+        const notes = reminderNotes({ conversationId: 'c1', priorIds: ['a1', 'a2', 'a3'], memoryCards: new Map(), through: 'a2', canNotify: () => ({ ok: true }), now: NOW, zone: 'UTC', views: [] })
         expect(notes.afterSummary.split('\n')).toEqual([
             '[Reminder card 2: pending, not answered yet]',
             '[Reminder card 3: pending, not answered yet]',
@@ -102,7 +101,7 @@ describe('reminderNotes sources', () => {
 
     test('a turn holding five readable cards gives a note of at most three lines', () => {
         stored([assistant('a1', { reminderCards: { v: 1, items: [1, 2, 3, 4, 5].map((n) => card(n)) } })])
-        const notes = reminderNotes({ conversationId: 'c1', priorIds: ['a1'], memoryCards: new Map(), through: null, now: NOW, zone: 'UTC', views: [] })
+        const notes = reminderNotes({ conversationId: 'c1', priorIds: ['a1'], memoryCards: new Map(), through: null, canNotify: () => ({ ok: true }), now: NOW, zone: 'UTC', views: [] })
         expect(notes.byTurn.get('a1')!.split('\n')).toEqual([
             '[Reminder card 1: pending, not answered yet]',
             '[Reminder card 2: pending, not answered yet]',
@@ -120,7 +119,7 @@ describe('reminderNotes sources', () => {
         const turn = assistant('a1', { reminderCards: { v: 1, items: [card(1, { state: 'confirmed', decidedAt: 1, ...bad })] } })
         stored([turn])
         expect(readReminderCards(turn)).toEqual({ kind: 'newer' })
-        const notes = reminderNotes({ conversationId: 'c1', priorIds: ['a1'], memoryCards: new Map(), through: null, now: NOW, zone: 'UTC', views: viewsOf(item) })
+        const notes = reminderNotes({ conversationId: 'c1', priorIds: ['a1'], memoryCards: new Map(), through: null, canNotify: () => ({ ok: true }), now: NOW, zone: 'UTC', views: viewsOf(item) })
         expect(notes.byTurn.size).toBe(0)
         expect(notes.afterSummary).toBe('')
     })
