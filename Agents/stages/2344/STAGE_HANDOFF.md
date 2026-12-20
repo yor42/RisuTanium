@@ -45,3 +45,24 @@ Gate 2 (opus-reviewer): `g2-a2-r1.md` [REJECT] F1 (caps order), F2 (seal re-chec
 3. Product: user-facing copy for refusals and the `native-refused` message (UI ticket); notice titles use existing keys.
 4. A Responses-format preset cannot be armed through the real path (`UTILITY_FORMATS`); its preparer branch is tested through the scripted preview only.
 5. One test-only `Record<string, any>` in `schedulePrepare.test.ts`.
+
+---
+
+# PR-B (export warning, native header backstop, flip), closes #2344
+
+Branch `claude/b2b2` from origin/main 812861511 (A1 #2362 and A2 #2380 merged). Carries `Closes #2344` and `Refs #2150`.
+
+## Completed
+- **B-S1:** `src/ts/drive/exportScheduledReplies.ts` runs one intake pass (bounded by `SCHED_HOST_TIMEOUT_MS` plus `EXPORT_INTAKE_CEILING_MS`, Cancel race is a defensive guard) and asks one confirm naming scheduled replies held outside the database before any `.bin` (full, partial) or `.rtb` export; a decline writes nothing. Counted set per Gate 1 (deferred only from pre-import branches; held only unreadable, refused-before-write, strays). `scheduleIntake.ts` and `scheduleHostLifecycle.ts` return the count; two new en.ts keys in all 7 locales (translator).
+- **B-S2:** `SchedHeaderRules` in `SchedSender.kt` (token names, reserved names, values with C0 or DEL refuse; failure `prepare (request)`, no retry), shared `header-control-vectors.json` (rows `name-non-ascii`, `name-with-nul` added). Non-ASCII narrowing dropped (MC-13805; R-B3 stays an UNVERIFIED follow-up).
+- **B-S3:** `SCHED_SYNC_OPEN = true`; `SchedBridgeTest`, `SchedClaimsBridgeOpsTest`, `SchedSyncProbeTest`, `SchedRegistrationTest` updated (production sync opens only with a registered sender).
+- Rulings MC-13802 (refused-for-good armed schedules stay as is), MC-13803 (R2 window accepted), MC-13804 (Wi-Fi window for D1/D3), MC-13805 (orchestrator decision) in `Agents/mc/b2b2b.md`.
+
+## Gates
+Gate 1: `g1b-r1.md` [REJECT] S1-S5, `g1b-r2.md` [EDITORIAL]. Plan: `PLANB2.md` plus `AMEND-B.md`. Gate 2 (opus-reviewer, three contracts): `g2b-r1.md` [EDITORIAL].
+
+## Leftovers
+1. Gate 2 non-blocking: two uncovered counted-held exits in T-B1 (stretch refusal, first parse hold), a vectors row with token punctuation in a header name, cn/zh-Hant singular pronoun.
+2. R-B3: whether Android's client sends non-ASCII header values (UNVERIFIED).
+3. Refusal copy, the typed `native-refused` message and notice titles for the UI ticket.
+4. Device rows: see the PR body for results and what stayed UNVERIFIED.
