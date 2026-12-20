@@ -20,6 +20,7 @@ export const MANAGER_REACH: string[] = ['manager-assistant-actions', 'manager-as
     'manager-preset-actions', 'manager-preset-editor', 'manager-preset-item', 'manager-preset-items', 'manager-preset-list', 'manager-preset-new', 'manager-preset-row',
     'manager-sampler', 'manager-sampler-head', 'manager-samplers',
     'manager-screen', 'manager-section', 'manager-start', 'manager-start-mode', 'manager-startup-resume', 'manager-switch',
+    'manager-voice', 'manager-voice-confirm', 'manager-voice-shared', 'manager-voice-test', 'manager-voices-dialog', 'manager-voices-form', 'manager-voices-list', 'manager-voices-row',
     ...MANAGER_MEMORY_REACH]
 // The parts a pack may style freely: every part that is not reach.
 export const MANAGER_SAFE: string[] = MANAGER_PART_NAMES.filter((name) => !MANAGER_REACH.includes(name))

@@ -2,8 +2,8 @@ import { SvelteSet } from 'svelte/reactivity'
 
 export type AssistantPane = 'list' | 'detail' | 'create'
 
-/** The dialogs the manager hosts at its root. Only the duplicate dialog exists in this stage. */
-export type AssistantDialog = { kind: 'duplicate', id: string }
+/** The dialogs the manager hosts at its root: the duplicate dialog, and the device voices dialog opened from one assistant's Voice section. */
+export type AssistantDialog = { kind: 'duplicate', id: string } | { kind: 'voices', from: string }
 
 /**
  * Where the assistants tab is. The manager screen owns one of these, so the place survives a switch to the presets tab and
@@ -25,6 +25,8 @@ export class AssistantNav {
     notesReturnFor = $state<string | null>(null)
     /** A request to scroll to and focus the profile-wide memory section on the list view; the section clears it. */
     profileFocus = $state(false)
+    /** A request to focus the Voice section's heading of the open assistant once; the section clears it. */
+    voiceFocus = $state(false)
     /** The preset the create view has chosen. */
     createPresetId = $state<string | null>(null)
     createName = $state('')

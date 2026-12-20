@@ -24,6 +24,41 @@ vi.mock('src/ts/storage/database.svelte', () => {
     return {}
 })
 
+vi.mock('src/ts/process/tts', () => {
+    loads.names.push('tts')
+    return {}
+})
+vi.mock('../playback', () => {
+    loads.names.push('playback')
+    return {}
+})
+vi.mock('src/ts/stores.svelte', () => {
+    loads.names.push('stores.svelte')
+    return {}
+})
+vi.mock('src/ts/storage/store/appStore', () => {
+    loads.names.push('appStore')
+    return {}
+})
+
+// The preview and read-aloud paths create no chat, conversation, memory item or run: none of those modules loads with the barrel.
+vi.mock('src/ts/process/utility/utilityConversation.svelte', () => {
+    loads.names.push('utilityConversation')
+    return {}
+})
+vi.mock('src/ts/process/utility/memory/memoryRecall', () => {
+    loads.names.push('memoryRecall')
+    return {}
+})
+vi.mock('src/ts/process/utility/memory/memorySources', () => {
+    loads.names.push('memorySources')
+    return {}
+})
+vi.mock('src/ts/process/utility/schedules/scheduledRun', () => {
+    loads.names.push('scheduledRun')
+    return {}
+})
+
 describe('speech modules in a context without a window', () => {
     it('loads every module and runs a request to its typed unavailable result without loading a lazy module', async () => {
         expect(typeof window).toBe('undefined')
@@ -58,6 +93,39 @@ describe('speech modules in a context without a window', () => {
         one.stop()
         player.resetSpeechPlayerForTest()
 
+        await vi.dynamicImportSettled()
+        expect(loads.names).toEqual([])
+    })
+})
+
+describe('the voice UI modules in a context without a window (T-N1)', () => {
+    it('loads the adapter registry, the reader, the read-aloud orchestration, the view and the barrel without a lazy module', async () => {
+        expect(typeof window).toBe('undefined')
+        const adapters = await import('../voiceAdapters')
+        const text = await import('../readAloudText')
+        const reader = await import('../manualReader')
+        const readAloud = await import('../readAloud')
+        const view = await import('../voiceView')
+        const entry = await import('../voiceUiEntry')
+        expect(adapters.buildVoiceAdapter).toBeTypeOf('function')
+        expect(text.projectReadAloudText).toBeTypeOf('function')
+        expect(reader.startManualReading).toBeTypeOf('function')
+        expect(readAloud.readAloudTurn).toBeTypeOf('function')
+        expect(view.sectionView).toBeTypeOf('function')
+        expect(entry.upsertProfile).toBeTypeOf('function')
+        expect(entry.readAloudTurn).toBe(readAloud.readAloudTurn)
+
+        // reading the speech globals happens only inside a method, and a reader with no reading is inert
+        expect(reader.currentManualReading()).toBeNull()
+        expect(reader.stopReadingIfContextChanged({ conversationId: null, assistantId: null, mode: 'hybrid' })).toBe(false)
+        const built = adapters.buildVoiceAdapter({ connectionId: 'c', voice: 'v' }, { adapter: 'device-speech' }, { inApp: false })
+        if (!built.ok) throw new Error('adapter refused')
+        expect(built.caps.availability).toBe('unavailable')
+
+        // the preview path of Test voice and the read-aloud path run end to end without those modules
+        const env = { inApp: false, refresh: async () => {}, snapshot: () => ({ loaded: true, raw: {} }), lookup: { find: () => 'unknown' as const }, currentContext: () => ({ conversationId: 'c', assistantId: 'a', mode: 'hybrid' as const }) }
+        expect((await readAloud.previewVoice({ profileId: 'p', text: 'Hi.' }, env)).kind).toBe('missing')
+        expect((await readAloud.readAloudTurn({ assistantId: 'a', content: 'Hi.', context: env.currentContext() }, env)).kind).toBe('silent')
         await vi.dynamicImportSettled()
         expect(loads.names).toEqual([])
     })
