@@ -66,3 +66,40 @@ Date: 2026-12-18. Branch `claude/saf1920`, base `8b8335347`. PR: see the PR that
   - the S1a part of the plan's required tests, regression reproducers first, at the base they name;
   - the mutants M-ids listed for S1a.
 - **Stage order:** S1a, then S1b and S2 (S2 is the first shippable), then S3, then S4. See SIZING.md §8.
+
+---
+
+# S1a handoff (2026-12-20, branch claude/saf1a; the PR is named in the message to lane A)
+
+## Completed (host-verified)
+
+- Page-route tree refusal: `fs_guard::android_path_segments` and `names_document_tree`, used by `export_append::check_target` and `android_verdict` (both `path` and `url.as_str()`). Regression reproducers T-A15, T-A16, T-A17b and T-A17c were red at c482f7915 and are green.
+- New Rust module `src-tauri/src/saf_tree/` (store, key, uri, refuse, tree_io, fake, authority, wire, plugin, tests).
+  - Store `.folder-roots.saf.json` v1 per amendments A1/A2: uniqueness over `(use,key)`, structural codec, frozen key derivation with golden vectors.
+  - A read failure answers `io` and writes nothing (MC-14010).
+  - Authority: one lock, refuse-before-take pick, `store-write-failed`, grant release by decoded identity (A3).
+- Kotlin adapter, policy-free: `SafTreePlugin.kt`, `SafTreeOps.kt`, `SafTreePolicy.kt`, `SafTreePolicyTest.kt` (read half only; write verbs are S1b).
+- Wire codes `root-revoked`, `provider-unsupported`, `store-write-failed` appended in `folder_fs::Code` and `folderBackend.ts`; `folderApproval.ts` tags them.
+- Senior-advisor challenge: `S1A_ADVISOR.md` (proceed with amendments; MC-14011). Maintainer ruling: MC-14010.
+
+## Not done in S1a (owed; the PR body repeats this)
+
+- Device rows and probes (P-1..P-10, D-1..D-7, D-4b, D-4c) have not run. D-4b and D-4c carry the F7 stop rule and must pass before merge.
+- Kotlin has had no Gradle compile locally. CI's `:app:testUniversalDebugUnitTest` is the first one.
+- `folder_pick` passes `replacing=None`; S2 wires `replacing` and the page side.
+- Release-build (R8) check; advisor probes N2, N3, N4, N6, N7.
+
+## Next stage: S1b (writes), Tier 2 critical
+
+- Read this section, PLAN.md r4 then r3 (S1b row, the `TreeIo` write half, T-B1..T-B6, M22-M27, M55) and S1A_ADVISOR.md A5.
+- Build:
+  - `create_exact` (compare the returned name, delete the stray, answer `Exists`);
+  - write modes `wt`/`wa`/`rw`, never `w`;
+  - `set_len`, `sync`, `rename_exact`;
+  - `move` (name compare and move-back);
+  - `delete_file` (directory refused, Kotlin MIME check);
+  - `free_bytes`;
+  - the Kotlin verbs and the Rust tests over the fake.
+- Start only after S1a has merged and the maintainer is asked (MC-3621, MC-3622).
+
+- Deviation from PLAN: `stat` and `open_read` (and `child_dir`) check the leaf against the parent's listing, not a single query, so a case variant is NotFound on case-insensitive storage (Gate 2 F1). The shared fixtures `saf-tree-v1/{errors.txt,encode.txt}` now exist under the Android test resources (Gate 2 F2). Persisted grants whose URI is unrepresentable are skipped by the sweep (accepted residual).

@@ -2295,3 +2295,30 @@ fn folder_r57_the_exit_release_frees_the_file_and_keeps_the_state_not_held() {
     assert!(matches!(reply, PickReply::Picked { kept: false, .. }), "a late command does not reopen: {reply:?}");
     assert_eq!(rig.file_bytes().unwrap(), before);
 }
+
+// ---------------------------------------------------------------------------
+// Android: the five root commands answer through the saf authority; handles stay unsupported
+// ---------------------------------------------------------------------------
+
+#[test]
+fn android_handle_calls_stay_unsupported() {
+    use super::commands::{android_pick_reply, android_root_of};
+    use crate::saf_tree::authority::PickReply as SafPickReply;
+
+    // A handle names a desktop grant: every spelling of it is refused, with or without a root.
+    for handle in ["0123456789abcdef0123456789abcdef", "bad", ""] {
+        assert_eq!(android_root_of(None, Some(handle)), Err(Code::FolderUnsupported), "{handle:?}");
+        assert_eq!(android_root_of(Some("saf:0123456789abcdef0123456789abcdef"), Some(handle)), Err(Code::FolderUnsupported));
+    }
+    assert_eq!(android_root_of(Some("saf:0123456789abcdef0123456789abcdef"), None), Ok("saf:0123456789abcdef0123456789abcdef"));
+    assert_eq!(android_root_of(None, None), Err(Code::Invalid));
+    // The grant, run and handle commands are gated off every non-desktop target.
+    assert_eq!(super::platform_gate(false), Err(Code::FolderUnsupported));
+
+    // An Android pick is never `kept:false`.
+    assert_eq!(android_pick_reply(SafPickReply::Cancelled), PickReply::Cancelled { cancelled: true });
+    assert_eq!(
+        android_pick_reply(SafPickReply::Picked { canon: "saf:abc".into(), label: "Notes".into() }),
+        PickReply::Picked { canon: "saf:abc".into(), label: "Notes".into(), kept: true }
+    );
+}

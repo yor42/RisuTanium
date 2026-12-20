@@ -107,6 +107,9 @@ use super::write::{
 };
 use super::write_record::{Fingerprint, WriteRecord, WriteReply, OUTCOME_UNKNOWN, WRITE_RECORD};
 use super::{platform_gate, Code, FResult, FolderFs, RealFs};
+#[cfg(target_os = "android")]
+use crate::saf_tree::plugin as saf;
+use crate::saf_tree::authority::PickReply as SafPickReply;
 use crate::durable_write::{decode_body, decode_key_header, FileOps, RealOps};
 
 /// The header that carries the arguments of `folder_write`.
@@ -276,16 +279,19 @@ impl<'a, F: FolderFs, O: FileOps> Ctx<'a, F, O> {
         }
     }
 
+    #[cfg_attr(target_os = "android", allow(dead_code))] // Android answers these through the saf authority
     pub(crate) fn retain(&self, keep: &[String]) -> RootsReply {
         let (roots, kept) = with_roots_ops(self.lock, self.roots_path, self.ops, |roots| roots.retain(keep, self.ops));
         RootsReply { roots, kept }
     }
 
+    #[cfg_attr(target_os = "android", allow(dead_code))] // Android answers these through the saf authority
     pub(crate) fn forget(&self, canon: &str) -> RootsReply {
         let (roots, kept) = with_roots_ops(self.lock, self.roots_path, self.ops, |roots| roots.forget(canon, self.ops));
         RootsReply { roots, kept }
     }
 
+    #[cfg_attr(target_os = "android", allow(dead_code))] // Android answers these through the saf authority
     pub(crate) fn forget_all(&self) -> FResult<EmptyReply> {
         with_roots_ops(self.lock, self.roots_path, self.ops, |roots| roots.forget_all(self.ops))?;
         Ok(EmptyReply {})
@@ -441,39 +447,96 @@ pub(crate) async fn pick_dialog(app: &AppHandle) -> Result<Option<PathBuf>, Stri
     }
 }
 
+/// What an Android pick answers: the tree is bound and its row is on disk, so the answer
+/// is never `kept:false`.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) fn android_pick_reply(reply: SafPickReply) -> PickReply {
+    match reply {
+        SafPickReply::Cancelled => PickReply::Cancelled { cancelled: true },
+        SafPickReply::Picked { canon, label } => PickReply::Picked { canon, label, kept: true },
+    }
+}
+
+/// The root of an Android `check_root`. A handle names a desktop grant, which Android
+/// does not have: it stays `folder-unsupported`, like every other handle call.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) fn android_root_of<'a>(root: Option<&'a str>, handle: Option<&'a str>) -> FResult<&'a str> {
+    match (root, handle) {
+        (_, Some(_)) => Err(Code::FolderUnsupported),
+        (Some(root), None) => Ok(root),
+        (None, None) => Err(Code::Invalid),
+    }
+}
+
 #[tauri::command]
 pub(crate) async fn folder_pick(app: AppHandle) -> Result<PickReply, String> {
-    platform_gate(cfg!(desktop)).map_err(code_text)?;
-    #[cfg(desktop)]
+    #[cfg(target_os = "android")]
     {
-        let chosen = pick_dialog(&app).await?;
-        run(app, move |ctx| ctx.pick(chosen, now_ms())).await
+        saf::pick(app).await.map(android_pick_reply).map_err(code_text)
     }
-    #[cfg(not(desktop))]
+    #[cfg(not(target_os = "android"))]
     {
-        let _ = app;
-        Err(code_text(Code::FolderUnsupported))
+        platform_gate(cfg!(desktop)).map_err(code_text)?;
+        #[cfg(desktop)]
+        {
+            let chosen = pick_dialog(&app).await?;
+            run(app, move |ctx| ctx.pick(chosen, now_ms())).await
+        }
+        #[cfg(not(desktop))]
+        {
+            let _ = app;
+            Err(code_text(Code::FolderUnsupported))
+        }
     }
 }
 
 #[tauri::command]
 pub(crate) async fn folder_retain(app: AppHandle, keep: Vec<String>) -> Result<RootsReply, String> {
-    run(app, move |ctx| Ok(ctx.retain(&keep))).await
+    #[cfg(target_os = "android")]
+    {
+        saf::retain(app, keep).await.map(|()| RootsReply { roots: 0, kept: true }).map_err(code_text)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        run(app, move |ctx| Ok(ctx.retain(&keep))).await
+    }
 }
 
 #[tauri::command]
 pub(crate) async fn folder_forget(app: AppHandle, canon: String) -> Result<RootsReply, String> {
-    run(app, move |ctx| Ok(ctx.forget(&canon))).await
+    #[cfg(target_os = "android")]
+    {
+        saf::forget(app, canon).await.map(|()| RootsReply { roots: 0, kept: true }).map_err(code_text)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        run(app, move |ctx| Ok(ctx.forget(&canon))).await
+    }
 }
 
 #[tauri::command]
 pub(crate) async fn folder_forget_all(app: AppHandle) -> Result<EmptyReply, String> {
-    run(app, |ctx| ctx.forget_all()).await
+    #[cfg(target_os = "android")]
+    {
+        saf::forget_all(app).await.map(|()| EmptyReply {}).map_err(code_text)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        run(app, |ctx| ctx.forget_all()).await
+    }
 }
 
 #[tauri::command]
 pub(crate) async fn folder_check_root(app: AppHandle, root: Option<String>, handle: Option<String>) -> Result<OkReply, String> {
-    run(app, move |ctx| ctx.check_root_at(&addr_of(root.as_deref(), handle.as_deref())?)).await
+    #[cfg(target_os = "android")]
+    {
+        let canon = android_root_of(root.as_deref(), handle.as_deref()).map_err(code_text)?.to_owned();
+        saf::check(app, canon).await.map(|_| OkReply { ok: true }).map_err(code_text)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        run(app, move |ctx| ctx.check_root_at(&addr_of(root.as_deref(), handle.as_deref())?)).await
+    }
 }
 
 #[tauri::command]

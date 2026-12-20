@@ -101,6 +101,9 @@ fn folder_codes_use_the_wire_strings() {
         "this-pc",
         "wsl-folder",
         "profile-share",
+        "root-revoked",
+        "provider-unsupported",
+        "store-write-failed",
     ];
     let have: Vec<&str> = Code::ALL.iter().map(|c| c.as_str()).collect();
     assert_eq!(have, wire);

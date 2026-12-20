@@ -33,6 +33,7 @@ mod native_import;
 mod native_measure;
 mod native_paths;
 mod rtb_native;
+mod saf_tree;
 mod net_policy;
 mod reply_notice;
 mod reply_store;
@@ -884,16 +885,22 @@ pub extern "system" fn Java_io_github_yor42_risutanium_NativeStreams_stageChunk(
 }
 
 /// The plugins every target registers, in registration order. This is the only place the fs plugin is registered: a
-/// later registration under the same name would replace it.
+/// later registration under the same name would replace it. Android adds the saf-tree plugin, which refuses every page
+/// invoke and carries the Rust side of the Kotlin document-tree verbs.
 pub fn app_plugins<R: tauri::Runtime>(builder: tauri::Builder<R>, target_os: &str) -> tauri::Builder<R> {
-    builder
+    let builder = builder
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_os::init())
-        .plugin(fs_guard::Guarded::new(tauri_plugin_fs::init::<R>(), fs_guard::for_os(target_os)))
+        .plugin(fs_guard::Guarded::new(tauri_plugin_fs::init::<R>(), fs_guard::for_os(target_os)));
+    if target_os == "android" {
+        builder.plugin(saf_tree::plugin::init::<R>())
+    } else {
+        builder
+    }
 }
 
 // A test binary that builds a mock app needs the common-controls manifest dependency on Windows, which the real
