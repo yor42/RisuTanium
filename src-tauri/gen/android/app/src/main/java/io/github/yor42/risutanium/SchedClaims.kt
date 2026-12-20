@@ -43,6 +43,12 @@ const val SCHED_CODE_NOT_OWNED = "not-owned"
 const val SCHED_CODE_CANCELLED = "cancelled"
 const val SCHED_CODE_STALE = "stale"
 const val SCHED_CODE_BAD_STATE = "bad-state"
+const val SCHED_CODE_ABSENT = "absent"
+const val SCHED_CODE_CHANGED = "changed"
+const val SCHED_CODE_BUSY = "busy"
+
+// The reason of a missed or skipped row the user ran by hand (Run now); the row's state becomes done.
+const val SCHED_REASON_BY_YOU = "by-you"
 
 const val SCHED_STATE_CLAIMED = "claimed"
 const val SCHED_STATE_DONE = "done"
@@ -144,6 +150,13 @@ class GateResult(val ok: Boolean, val code: String?, val cause: String? = null) 
     fun refused(code: String): GateResult = GateResult(false, code)
     fun cancelled(cause: String): GateResult = GateResult(false, SCHED_CODE_CANCELLED, cause)
   }
+}
+
+// The answer of resolveByYou: the row is now done by you, it already was, or a fixed refusal code (or io).
+sealed class ResolveByYouResult {
+  object Resolved : ResolveByYouResult()
+  object Already : ResolveByYouResult()
+  class Refused(val code: String) : ResolveByYouResult()
 }
 
 // What claimState reads for one owner: whether the owner holds the claim now (the row is claimed and
@@ -539,6 +552,44 @@ class SchedClaims(
       row["reason"] = JsonStr(reason)
       ready.rows[claimKeyOf(id, slotKey, slotAt)] = row
       if (!store.write(SCHED_CLAIMS_FILE, ready.doc).ok) GateResult.refused(SCHED_CODE_IO) else GateResult.OK
+    }
+
+  // Marks the newest row of `id` done by you (Run now) when it still is the missed or skipped outcome the
+  // page saw: same slot key and instant, state and reason as asked (null reason: no reason). Only runNow
+  // calls it; the op accepts any valid id. It never turns a claimed row into done (busy: the job's settle
+  // needs `claimed`), keeps the row's owner, other members and every other row, and drops `reported` so the
+  // page is told once more that the slot is finished. It reads no switch, due store or day and writes no
+  // counter. Checks in order: state missed or skipped and a valid id, slot key and instant (bad-state);
+  // install and claims readable; a row of the id with an unreadable or greater slotAt (resolved); no row of
+  // the occurrence (absent); done by you already (Already, nothing written); claimed (busy); state or reason
+  // differs (changed); the write (io). The row is on disk before this returns.
+  fun resolveByYou(id: String, slotKey: String, slotAt: Long, state: String, reason: String?, now: Long): ResolveByYouResult =
+    lock.withLock {
+      if (state != SCHED_STATE_SKIPPED && state != SCHED_STATE_MISSED) return ResolveByYouResult.Refused(SCHED_CODE_BAD_STATE)
+      if (!SchedDue.isValidId(id) || !SchedDue.isSlotKey(slotKey) || slotAt < 0 || slotAt > SCHED_MAX_AT) {
+        return ResolveByYouResult.Refused(SCHED_CODE_BAD_STATE)
+      }
+      val ready = when (val loaded = load(false)) {
+        is Load.Fail -> return ResolveByYouResult.Refused(loaded.code)
+        is Load.NoFile -> return ResolveByYouResult.Refused(SCHED_CODE_ABSENT)
+        is Load.Ready -> loaded
+      }
+      for ((_, value) in ready.rows.members) {
+        val other = value as? JsonObj ?: continue
+        if (other.str("id") != id) continue
+        val at = SchedDue.integerAt(other["slotAt"])
+        if (at == null || at > slotAt) return ResolveByYouResult.Refused(SCHED_CODE_RESOLVED)
+      }
+      val row = ready.rows[claimKeyOf(id, slotKey, slotAt)] as? JsonObj ?: return ResolveByYouResult.Refused(SCHED_CODE_ABSENT)
+      val current = row.str("state")
+      if (current == SCHED_STATE_DONE && row.str("reason") == SCHED_REASON_BY_YOU) return ResolveByYouResult.Already
+      if (current == SCHED_STATE_CLAIMED) return ResolveByYouResult.Refused(SCHED_CODE_BUSY)
+      if (current != state || row.str("reason") != reason) return ResolveByYouResult.Refused(SCHED_CODE_CHANGED)
+      row["state"] = JsonStr(SCHED_STATE_DONE)
+      row["reason"] = JsonStr(SCHED_REASON_BY_YOU)
+      row["at"] = JsonNum.of(now)
+      row.members.remove("reported")
+      if (store.write(SCHED_CLAIMS_FILE, ready.doc).ok) ResolveByYouResult.Resolved else ResolveByYouResult.Refused(SCHED_CODE_IO)
     }
 
   // Read-only: the switch, the caps and, for each asked id, the arm (its instant, only when the hash

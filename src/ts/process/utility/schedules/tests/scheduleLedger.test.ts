@@ -4,7 +4,8 @@
  */
 import { describe, expect, test } from 'vitest'
 import {
-    capsOf, claimKey, classifyClaim, dayOf, localDayKey, ownersEqual, readOwner, readRunEntry, rollDay, type ScheduleOwner,
+    BY_YOU_REASON, RUN_NOW_SKIP_REASONS, capsOf, claimKey, classifyClaim, dayOf, isDoneByYou, isRunNowOutcome, localDayKey, ownersEqual, readOwner,
+    readRunEntry, rollDay, type ScheduleOwner, type ScheduleRunEntry, type ScheduleRunState,
 } from '../scheduleLedger'
 
 const ME: ScheduleOwner = { host: 'desktop', incarnation: 'inc-1', instance: 'ins-1' }
@@ -160,5 +161,43 @@ describe('localDayKey, rollDay and claimKey', () => {
     test('the key separates id, slot and instant, so one local time read twice stays two keys', () => {
         expect(claimKey('a', '2026-11-01T01:30', 10)).not.toBe(claimKey('a', '2026-11-01T01:30', 3610))
         expect(claimKey('a|b', 'c', 1)).not.toBe(claimKey('a', 'b|c', 1))
+    })
+})
+
+/**
+ * T1 (new: fails only because the API is absent): the Run now allowlist. The mutants "a skipped reason outside the list is
+ * offered" and "`conversation` is offered" turn the table red.
+ */
+describe('the Run now allowlist and the by-you mark', () => {
+    const OFFERED: [ScheduleRunState, string | undefined][] = [
+        ['missed', undefined], ['missed', 'late'], ['missed', 'busy'],
+        ['skipped', 'paused'], ['skipped', 'needs-confirmation'], ['skipped', 'preset'], ['skipped', 'cap-runs'], ['skipped', 'cap-tokens'],
+        ['skipped', 'prompt-too-long'],
+    ]
+    const REFUSED: [ScheduleRunState, string | undefined][] = [
+        ['skipped', 'conversation'], ['skipped', 'saving-stopped'], ['skipped', 'conversation-full'], ['skipped', 'conversation-cap'],
+        ['skipped', 'assistant'], ['skipped', 'changed'], ['skipped', undefined], ['skipped', ''],
+        ['failed', 'interrupted'], ['failed', undefined], ['done', undefined], ['done', BY_YOU_REASON], ['claimed', undefined],
+    ]
+
+    test.each(OFFERED)('%s %s is offered', (state, reason) => {
+        expect(isRunNowOutcome(state, reason)).toBe(true)
+    })
+
+    test.each(REFUSED)('%s %s is not offered', (state, reason) => {
+        expect(isRunNowOutcome(state, reason)).toBe(false)
+    })
+
+    test('the list is the six reasons of the ruling', () => {
+        expect([...RUN_NOW_SKIP_REASONS].sort()).toEqual(['cap-runs', 'cap-tokens', 'needs-confirmation', 'paused', 'preset', 'prompt-too-long'])
+    })
+
+    test('only a done entry with the by-you reason is done by you', () => {
+        const base: ScheduleRunEntry = { slot: 's', slotAt: 1, state: 'done', reason: BY_YOU_REASON, at: 2, owner: null }
+        expect(isDoneByYou(base)).toBe(true)
+        expect(isDoneByYou({ ...base, reason: undefined })).toBe(false)
+        expect(isDoneByYou({ ...base, state: 'failed' })).toBe(false)
+        expect(isDoneByYou({ ...base, state: 'missed' })).toBe(false)
+        expect(isDoneByYou(null)).toBe(false)
     })
 })

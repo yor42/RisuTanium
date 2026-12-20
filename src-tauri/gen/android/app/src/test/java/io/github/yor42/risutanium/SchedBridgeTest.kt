@@ -402,7 +402,8 @@ class SchedBridgeTest {
     "resolveAbandoned" to emptyList(),
     "outboxList" to emptyList(),
     "outboxRead" to listOf("00000000-0000-4000-8000-000000000001", 0, 10),
-    "outboxConsume" to listOf("00000000-0000-4000-8000-000000000001")
+    "outboxConsume" to listOf("00000000-0000-4000-8000-000000000001"),
+    "resolveByYou" to listOf("p1", "a", T_K1, T_S1, "missed", null)
   )
 
   // K-T25 and AS-17 for the new operations: a bridge built as the activity builds it, over an absent install,
@@ -425,6 +426,7 @@ class SchedBridgeTest {
     assertTrue(answered[4], answered[4].contains("\"code\":\"switch-off\""))
     assertTrue(answered[5], answered[5].contains("\"switchOn\":false"))
     assertTrue(answered[9], answered[9].contains("\"code\":\"other\""))
+    assertTrue(answered[12], answered[12].contains("\"code\":\"absent\""))
     assertTrue(b.noFileWork())
     assertTrue(b.k.kit.fs.log.isEmpty())
     assertFalse(File(b.k.kit.state.store.dir).exists())

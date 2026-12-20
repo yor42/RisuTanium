@@ -146,6 +146,16 @@ sealed class BridgeCommand {
     val state: String,
     val reason: String
   ) : SchedCommand()
+  // Run now's marker; the page's runNow is its only caller, and the host accepts any valid id.
+  data class SchedResolveByYou(
+    val id: Int,
+    val instance: String,
+    val entryId: String,
+    val slot: String,
+    val slotAt: Long,
+    val state: String,
+    val reason: String?
+  ) : SchedCommand()
   data class SchedSnapshot(val id: Int, val json: String) : SchedCommand()
   data class SchedListOutcomes(val id: Int) : SchedCommand()
   data class SchedAck(val id: Int, val json: String) : SchedCommand()
@@ -209,7 +219,7 @@ const val SCHED_OUTBOX_PAGE_MAX = 64
 private fun schedCommand(method: String, args: List<Any?>, id: Any?): BridgeCommand? {
   val requestId = intArg(id)
   when (method) {
-    "claim", "noteAttempt", "claimState", "settle", "recordOutcome", "snapshot", "listOutcomes", "ack", "resolveAbandoned",
+    "claim", "noteAttempt", "claimState", "settle", "recordOutcome", "resolveByYou", "snapshot", "listOutcomes", "ack", "resolveAbandoned",
     "outboxList", "outboxRead", "outboxConsume" -> {
       if (requestId == null) return null
       return schedOpCommand(method, args, requestId) ?: BridgeCommand.SchedMalformed(requestId, method)
@@ -301,6 +311,20 @@ private fun schedOpCommand(method: String, args: List<Any?>, requestId: Int): Br
       val reason = args[5] as? String ?: return null
       if (reason.length > SCHED_REASON_MAX) return null
       BridgeCommand.SchedRecordOutcome(
+        requestId,
+        text(0, SCHED_INSTANCE_MAX) ?: return null,
+        text(1)?.takeIf { SchedDue.isValidId(it) } ?: return null,
+        text(2)?.takeIf { SchedDue.isSlotKey(it) } ?: return null,
+        whole(3, 0L, SCHED_MAX_AT) ?: return null,
+        text(4, 32) ?: return null,
+        reason
+      )
+    }
+    "resolveByYou" -> {
+      if (args.size != 6) return null
+      val (reasonOk, reason) = optionalText(5, SCHED_REASON_MAX)
+      if (!reasonOk) return null
+      BridgeCommand.SchedResolveByYou(
         requestId,
         text(0, SCHED_INSTANCE_MAX) ?: return null,
         text(1)?.takeIf { SchedDue.isValidId(it) } ?: return null,

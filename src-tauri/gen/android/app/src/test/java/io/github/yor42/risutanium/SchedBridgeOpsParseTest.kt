@@ -29,6 +29,8 @@ class SchedBridgeOpsParseTest {
     Triple("settle", listOf("k|1", "p1", "done", null, 0), BridgeCommand.SchedSettle(7, "k|1", "p1", "done", null, 0)),
     Triple("recordOutcome", listOf("p1", "a", slot, 1800000000000L, "skipped", "r"), BridgeCommand.SchedRecordOutcome(7, "p1", "a", slot, 1800000000000L, "skipped", "r")),
     Triple("recordOutcome", listOf("p1", "a", slot, 1800000000000L, "missed", ""), BridgeCommand.SchedRecordOutcome(7, "p1", "a", slot, 1800000000000L, "missed", "")),
+    Triple("resolveByYou", listOf("p1", "a", slot, 1800000000000L, "missed", null), BridgeCommand.SchedResolveByYou(7, "p1", "a", slot, 1800000000000L, "missed", null)),
+    Triple("resolveByYou", listOf("p1", "a", slot, 1800000000000L, "skipped", "paused"), BridgeCommand.SchedResolveByYou(7, "p1", "a", slot, 1800000000000L, "skipped", "paused")),
     Triple("snapshot", listOf("[]"), BridgeCommand.SchedSnapshot(7, "[]")),
     Triple("listOutcomes", emptyList(), BridgeCommand.SchedListOutcomes(7)),
     Triple("ack", listOf("[\"k\"]"), BridgeCommand.SchedAck(7, "[\"k\"]")),
@@ -83,7 +85,7 @@ class SchedBridgeOpsParseTest {
       if ((method == "claim" && args.size == 5) || (method == "outboxList" && args.isEmpty())) continue
       assertEquals(method, malformed(method), parse(method, args + "extra"))
     }
-    for (method in listOf("claim", "noteAttempt", "claimState", "settle", "recordOutcome", "snapshot", "ack", "outboxRead", "outboxConsume")) {
+    for (method in listOf("claim", "noteAttempt", "claimState", "settle", "recordOutcome", "resolveByYou", "snapshot", "ack", "outboxRead", "outboxConsume")) {
       assertEquals(method, malformed(method), parse(method, emptyList()))
     }
   }
@@ -136,6 +138,27 @@ class SchedBridgeOpsParseTest {
     assertEquals(malformed("snapshot"), parse("snapshot", listOf("x".repeat(SCHED_JSON_ARG_MAX + 1))))
     assertTrue(parse("snapshot", listOf("x".repeat(SCHED_JSON_ARG_MAX))) is BridgeCommand.SchedSnapshot)
     assertEquals(malformed("outboxList"), parse("outboxList", listOf(long)))
+  }
+
+  // K10: resolveByYou takes exactly six arguments; each position has its own bound, and the reason is the one
+  // optional argument. An owner, a host or an incarnation is a seventh argument, so it is malformed.
+  @Test
+  fun resolveByYouRowsAreBoundedPerPosition() {
+    val base = listOf<Any?>("p1", "a", slot, 1800000000000L, "missed", null)
+    fun changed(position: Int, value: Any?) = base.toMutableList().also { it[position] = value }
+    assertEquals(malformed("resolveByYou"), parse("resolveByYou", base.dropLast(1)))
+    assertEquals(malformed("resolveByYou"), parse("resolveByYou", base + "android-job"))
+    assertEquals(malformed("resolveByYou"), parse("resolveByYou", changed(0, "")))
+    assertEquals(malformed("resolveByYou"), parse("resolveByYou", changed(0, "x".repeat(SCHED_INSTANCE_MAX + 1))))
+    assertEquals(malformed("resolveByYou"), parse("resolveByYou", changed(1, "a|b")))
+    assertEquals(malformed("resolveByYou"), parse("resolveByYou", changed(2, "nope")))
+    assertEquals(malformed("resolveByYou"), parse("resolveByYou", changed(3, -1)))
+    assertEquals(malformed("resolveByYou"), parse("resolveByYou", changed(3, SCHED_MAX_AT + 1)))
+    assertEquals(malformed("resolveByYou"), parse("resolveByYou", changed(4, "")))
+    assertEquals(malformed("resolveByYou"), parse("resolveByYou", changed(4, "x".repeat(33))))
+    assertEquals(malformed("resolveByYou"), parse("resolveByYou", changed(5, "r".repeat(SCHED_REASON_MAX + 1))))
+    assertEquals(malformed("resolveByYou"), parse("resolveByYou", changed(5, 5)))
+    assertTrue(parse("resolveByYou", changed(5, "r".repeat(SCHED_REASON_MAX))) is BridgeCommand.SchedResolveByYou)
   }
 
   // The older sched methods keep their parse; unknown names are still not commands.

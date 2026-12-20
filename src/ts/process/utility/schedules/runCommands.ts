@@ -7,7 +7,7 @@ import { findAssistant } from '../assistants/assistantModel'
 import { codePointLength } from '../assistants/memoryModel'
 import { readAssistantBinding, type ConversationRecord } from '../conversations/conversationModel'
 import { getSavedConversation } from '../conversations/conversationStore'
-import { resolvePresetCopy, type UtilityMode } from '../utilityConversation.svelte'
+import { resolvePresetCopy, type SendResult, type UtilityMode } from '../utilityConversation.svelte'
 import { checkLeadTime, remindInstant } from './remindDue'
 import { isCalendarDate, isWallTime } from './remindRule'
 import { localZone, requestRescan } from './remindRuntime'
@@ -15,11 +15,12 @@ import { isArmed, makeArm, scheduleArmHash } from './scheduleArmHash'
 import { abortScheduledRuns } from './scheduleClaimRegistry'
 import { dueSlot, readWallTrigger, type DueResult, type WallRepeat, type WallTrigger } from './scheduleDue'
 import {
-    CAP_RANGES, capsOf, copyRecord, dayOf, isRecord, ledgerOf, ownMember, readRunEntry, setMember,
+    CAP_RANGES, capsOf, claimKey, copyRecord, dayOf, isDoneByYou, isRecord, ledgerOf, ownMember, readRunEntry, setMember,
     type ScheduleCaps, type ScheduleRunEntry,
 } from './scheduleLedger'
 import { SCHEDULE_TEXT_MAX_CODE_POINTS, readSchedules, type ScheduleView } from './scheduleList'
 import { beginCommand, revoke } from './scheduleRevoke'
+import type { RunNowRefusal, RunNowResult, RunNowTarget } from './scheduleRunNow'
 import { scheduleBoundAssistant, schedulePresetId, scheduleRunModel } from './scheduleRunTarget'
 import { patchScheduleState, writeScheduleArm, type ScheduleArmWrite } from './scheduleState'
 import {
@@ -821,6 +822,88 @@ export async function stopRun(id: string): Promise<RunDone> {
         return { ok: true }
     } finally {
         command.end()
+    }
+}
+
+// ---- Run now ----
+
+/** The slots a Run now is in flight for, by `claimKey`; a second tap on one of them is `pending`. */
+const runNowPending = new Set<string>()
+
+function snapshotRefusal(reason: 'sealed' | 'unsupported' | 'unreadable' | 'failed'): RunNowRefusal {
+    switch (reason) {
+        case 'sealed': return 'sealed'
+        case 'unsupported': return 'unsupported'
+        case 'unreadable': return 'state-unreadable'
+        case 'failed': return 'store-refused'
+    }
+}
+
+/**
+ * Runs the newest missed or skipped slot of one run now, as an ordinary attended send, and marks the slot done by you. It is not
+ * one of the commands above: it takes no `beginCommand`, claims nothing and revokes nothing, and it leaves the switch, the caps,
+ * `day`, the pause and the arm alone, so it works with Scheduled runs off and never counts toward a daily cap.
+ *
+ * The order is the contract. `id` must be a readable `run` item of `target.conversationId` (a reminder shares the ledger shape,
+ * so the ledger alone cannot tell them apart); the port must be active; a fresh read must still show the target's outcome as the
+ * newest entry; then `send`, which resolves `sent` once the person's message is stored, whatever becomes of the reply; and only
+ * then the record, so a refused or failed send leaves the run offered. A crash between the send and the record may offer it once
+ * more. This is the only caller of `resolveByYou` on the ports, which accept any valid id. Never rejects.
+ */
+export async function runNow(target: RunNowTarget, send: () => Promise<SendResult | null>): Promise<RunNowResult> {
+    const list = readSchedules(DBState.db.utilitySchedules)
+    const view = list.kind === 'list'
+        ? list.items.find((candidate) => candidate.status !== 'unreadable' && candidate.envelope.id === target.id)
+        : undefined
+    const fields = view !== undefined && view.status === 'readable' && view.envelope.action === 'run' ? readRunFields(view.raw) : null
+    if (fields === null || fields.conversationId !== target.conversationId) {
+        return { ok: false, sent: false, reason: 'absent' }
+    }
+    const active = activeClaimPort()
+    if (active === null) {
+        return { ok: false, sent: false, reason: 'not-ready' }
+    }
+    const key = claimKey(target.id, target.slot, target.slotAt)
+    if (runNowPending.has(key)) {
+        return { ok: false, sent: false, reason: 'pending' }
+    }
+    runNowPending.add(key)
+    try {
+        const snapshot = await active.port.snapshot([{ id: target.id, armHash: null }])
+        if (snapshot.ok === false) {
+            return { ok: false, sent: false, reason: snapshotRefusal(snapshot.reason) }
+        }
+        const entry = snapshot.views.get(target.id)?.entry ?? null
+        if (entry === null || entry === 'opaque') {
+            return { ok: false, sent: false, reason: 'changed' }
+        }
+        if (entry.slotAt > target.slotAt) {
+            return { ok: false, sent: false, reason: 'resolved' }
+        }
+        if (entry.slotAt !== target.slotAt || entry.slot !== target.slot) {
+            return { ok: false, sent: false, reason: 'changed' }
+        }
+        if (isDoneByYou(entry)) {
+            return { ok: false, sent: false, reason: 'already-done' }
+        }
+        if (entry.state !== target.state || (entry.reason ?? null) !== target.reason) {
+            return { ok: false, sent: false, reason: 'changed' }
+        }
+        let sent: SendResult | null
+        try {
+            sent = await send()
+        } catch (error) {
+            console.error('Scheduled runs: Run now did not send:', error)
+            return { ok: false, sent: false, reason: 'not-sent', send: null }
+        }
+        // A slot is marked done only when the person's message was stored; a send that stored no turn leaves the run offered.
+        if (sent === null || sent.status !== 'sent' || sent.saved === false) {
+            return { ok: false, sent: false, reason: 'not-sent', send: sent }
+        }
+        const recorded = await active.port.resolveByYou({ id: target.id, slot: target.slot, slotAt: target.slotAt, state: target.state, reason: target.reason })
+        return recorded.ok === false ? { ok: false, sent: true, reason: 'not-recorded', code: recorded.reason } : { ok: true, already: recorded.already }
+    } finally {
+        runNowPending.delete(key)
     }
 }
 
