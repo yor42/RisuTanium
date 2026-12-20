@@ -14,7 +14,7 @@ package io.github.yor42.risutanium
 //   - The sender never runs on the worker (it has its own job thread), so `sync` and `clear` answer while a
 //     sender is blocked (B7).
 //   - Replies and logs carry fixed codes only: never an entry's text, a URL, a header or a prompt.
-//   - The claims operations (claim, noteAttempt, claimState, settle, recordOutcome) build the owner here:
+//   - The claims operations (claim, noteAttempt, claimState, settle, recordOutcome, resolveByYou) build the owner here:
 //     host `page`, this incarnation and the instance the page registered. An instance that is not the
 //     registered one is refused `not-owned`, and a page can name no host or incarnation. Each runs in one
 //     store-lock hold with the owner check, so a registration cannot slip between the check and the write.
@@ -64,6 +64,7 @@ class SchedBridge(
       is BridgeCommand.SchedClaimState -> request(command.id, "claimState", deliver) { claimState(it, command) }
       is BridgeCommand.SchedSettle -> request(command.id, "settle", deliver) { settle(it, command) }
       is BridgeCommand.SchedRecordOutcome -> request(command.id, "recordOutcome", deliver) { recordOutcome(it, command) }
+      is BridgeCommand.SchedResolveByYou -> request(command.id, "resolveByYou", deliver) { resolveByYou(it, command) }
       is BridgeCommand.SchedSnapshot -> request(command.id, "snapshot", deliver) { snapshot(it, command.json) }
       is BridgeCommand.SchedListOutcomes -> request(command.id, "listOutcomes", deliver) { listOutcomes(it) }
       is BridgeCommand.SchedAck -> request(command.id, "ack", deliver) { ack(it, command.json) }
@@ -183,6 +184,17 @@ class SchedBridge(
   private fun recordOutcome(current: SchedState, c: BridgeCommand.SchedRecordOutcome): SchedResult = current.withStoreLock {
     val owner = current.claims.pageOwner(c.instance) ?: return@withStoreLock notOwned()
     gateReply(current.claims.recordOutcome(owner, c.entryId, c.slot, c.slotAt, c.state, c.reason, current.clock.now()))
+  }
+
+  // Run now's marker: the registered page instance only (not-owned otherwise), then one claims op in the same
+  // store-lock hold. Answers `already` for a row done by you before, or the op's refusal code.
+  private fun resolveByYou(current: SchedState, c: BridgeCommand.SchedResolveByYou): SchedResult = current.withStoreLock {
+    current.claims.pageOwner(c.instance) ?: return@withStoreLock notOwned()
+    when (val result = current.claims.resolveByYou(c.entryId, c.slot, c.slotAt, c.state, c.reason, current.clock.now())) {
+      is ResolveByYouResult.Resolved -> SchedResult.Fields("\"already\":false")
+      is ResolveByYouResult.Already -> SchedResult.Fields("\"already\":true")
+      is ResolveByYouResult.Refused -> SchedResult.Error(result.code)
+    }
   }
 
   // The asked items are a JSON array of {id, armHash}; a text that is not one answers `other`.

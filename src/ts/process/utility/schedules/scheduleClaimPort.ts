@@ -3,8 +3,8 @@ import {
     dropGranted, isInFlight, leaveInFlight, recordGrant, ticketKey, type ScheduleClaimTicket,
 } from './scheduleClaimRegistry'
 import {
-    capsOf, claimKey, classifyClaim, copyRecord, dayOf, dayRecord, interruptedRecord, interruptedReport, isMarked, isRecord, isReportable, ledgerOf, localDayKey,
-    outcomeReport, ownMember, ownerRecord, ownersEqual, readRunEntry, rollDay, setMember,
+    BY_YOU_REASON, capsOf, claimKey, classifyClaim, copyRecord, dayOf, dayRecord, interruptedRecord, interruptedReport, isDoneByYou, isMarked, isRecord, isReportable,
+    isRunNowOutcome, ledgerOf, localDayKey, outcomeReport, ownMember, ownerRecord, ownersEqual, readRunEntry, rollDay, setMember,
     type ScheduleAbortCause, type ScheduleCaps, type ScheduleOutcomeReport, type ScheduleOwner, type ScheduleRunEntry,
 } from './scheduleLedger'
 import { SCHEDULE_GRACE_MS } from './scheduleGrace'
@@ -45,6 +45,10 @@ export type ScheduleOutcomeResult =
     | { ok: true, reports: ScheduleOutcomeReport[] }
     | { ok: false, reason: OutcomeRefusal, reports: ScheduleOutcomeReport[] }
 export type ResolveAbandonedResult = { ok: true, reports: ScheduleOutcomeReport[] } | { ok: false, reason: ScheduleStateRefusal }
+/** The slot Run now resolves and the outcome it must still find there; `reason` is null for an outcome with none. */
+export type ResolveByYouArgs = { id: string, slot: string, slotAt: number, state: 'missed' | 'skipped', reason: string | null }
+export type ResolveByYouRefusal = ScheduleStateRefusal | 'not-offered' | 'absent' | 'resolved' | 'changed' | 'busy' | 'foreign'
+export type ResolveByYouResult = { ok: true, already: boolean } | { ok: false, reason: ResolveByYouRefusal }
 export type ScheduleCapsRead = { ok: true, caps: ScheduleCaps } | { ok: false, reason: ScheduleStateRefusal }
 /** What one requested item looks like in the state file: its arm when it confirms the given hash, and its ledger entry (`'opaque'` when it is not a run entry). */
 export type ScheduleRunView = { arm: { at: number } | null, entry: ScheduleRunEntry | 'opaque' | null }
@@ -59,6 +63,12 @@ export interface ScheduleClaimPort {
     settle(ticket: ScheduleClaimTicket, decide: (state: { sealed: boolean, owned: boolean }) => SettleDecision | null): Promise<SettleResult>
     recordOutcome(args: { id: string, slot: string, slotAt: number, state: 'skipped' | 'missed', reason: string }): Promise<ScheduleOutcomeResult>
     resolveAbandonedClaims(): Promise<ResolveAbandonedResult>
+    /**
+     * Marks the newest entry of `id` done by you (`done`, reason `by-you`) when it still is the missed or skipped outcome of that
+     * slot, in one step. Only `runNow` calls it, after the person's message is stored, and it guards that the id is a readable run;
+     * the port itself accepts any valid id. It keeps `prior`, writes no `day` counter and reads neither the switch nor the arm.
+     */
+    resolveByYou(args: ResolveByYouArgs): Promise<ResolveByYouResult>
     caps(): Promise<ScheduleCapsRead>
     /**
      * One read-only step: the switch, the caps and the view of each requested item. Only the requested ids are read, so another
@@ -180,6 +190,63 @@ function ownedEntry(view: Record<string, unknown>, ticket: ScheduleClaimTicket):
 
 function usedOf(tokens: number): number {
     return Number.isFinite(tokens) && tokens > 0 ? tokens : 0
+}
+
+/**
+ * The state-file side of `resolveByYou`, one step of the state chain. The entry is checked in this order and only the last check
+ * writes: a reason the ruling does not offer, a seal, an unreadable ledger or entry, a newer slot on the entry (`resolved`, which
+ * includes a target already moved to `prior`), an older or other slot (`absent`), a slot already done by you (`already`, no
+ * write), a live claim (`busy`) and an entry whose state or reason differs from the target's (`changed`). The write copies the
+ * stored entry, sets the new state, reason and time and drops the shown mark; `prior` and every other member stay. It never
+ * rebuilds the entry as a new outcome (that would move the missed entry to `prior` and report it again), and it writes no `day`
+ * counter, so a switch that is off and a spent cap do not matter. Only `runNow` calls it.
+ */
+export async function resolveByYouInStateFile(args: ResolveByYouArgs, now: () => number): Promise<ResolveByYouResult> {
+    const { id, slot, slotAt, state, reason } = args
+    if (!isRunNowOutcome(state, reason)) {
+        return { ok: false, reason: 'not-offered' }
+    }
+    const refuse = (why: ResolveByYouRefusal): { next: null, result: ResolveByYouResult } => ({ next: null, result: { ok: false, reason: why } })
+    return await updateScheduleState<ResolveByYouResult>((view, sealedNow) => {
+        if (sealedNow) {
+            return refuse('sealed')
+        }
+        const ledger = ledgerOf(view)
+        if (ledger === null) {
+            return refuse('unreadable')
+        }
+        const raw = ledger === undefined ? undefined : ownMember(ledger, id)
+        if (raw === undefined) {
+            return refuse('absent')
+        }
+        const read = readRunEntry(raw)
+        if (read.kind === 'opaque' || !isRecord(raw)) {
+            return refuse('unreadable')
+        }
+        const entry = read.entry
+        if (entry.slotAt > slotAt) {
+            return refuse('resolved')
+        }
+        if (entry.slotAt < slotAt || entry.slot !== slot) {
+            return refuse('absent')
+        }
+        if (isDoneByYou(entry)) {
+            return { next: null, result: { ok: true, already: true } }
+        }
+        if (entry.state === 'claimed') {
+            return refuse('busy')
+        }
+        if (entry.state !== state || (entry.reason ?? null) !== reason) {
+            return refuse('changed')
+        }
+        const done = copyRecord(raw)
+        delete done.reported
+        setMember(done, 'state', 'done')
+        setMember(done, 'reason', BY_YOU_REASON)
+        setMember(done, 'at', now())
+        withLedgerEntry(view, ledger, id, done)
+        return { next: view, result: { ok: true, already: false } }
+    }, stateRefusals((why) => ({ ok: false, reason: why })))
 }
 
 export function createStateFileClaimPort(options: ScheduleClaimPortOptions): ScheduleClaimPort {
@@ -394,6 +461,10 @@ export function createStateFileClaimPort(options: ScheduleClaimPortOptions): Sch
                 }
                 return result
             })
+        },
+
+        async resolveByYou(args) {
+            return await resolveByYouInStateFile(args, now)
         },
 
         async caps() {

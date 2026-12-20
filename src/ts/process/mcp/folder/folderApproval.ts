@@ -318,6 +318,7 @@ export function folderSharedCodeContent(name: string, code: FolderCode): RPCTool
         case 'folder-unsupported':
         case 'bad-handle':
         case 'grant-expired':
+        case 'root-revoked':
             return refusedToolContent(name)
         case 'no-right':
         case 'once-used':
@@ -350,6 +351,7 @@ export function folderCodeTag(code: FolderCode): StepTag {
         case 'folder-unsupported':
         case 'bad-handle':
         case 'grant-expired':
+        case 'root-revoked':
             return { outcome: 'refused', reason: 'no-folder' }
         case 'changed':
         case 'claim-gone':
@@ -360,6 +362,8 @@ export function folderCodeTag(code: FolderCode): StepTag {
         case 'this-pc':
         case 'wsl-folder':
         case 'profile-share':
+        case 'provider-unsupported':
+        case 'store-write-failed':
             return { outcome: 'refused' }
         default:
             return { outcome: 'error' }

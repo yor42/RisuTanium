@@ -15,6 +15,7 @@
     import ManagerDuplicateDialog from './ManagerDuplicateDialog.svelte'
     import ManagerPresetEditor from './ManagerPresetEditor.svelte'
     import ManagerPresetList from './ManagerPresetList.svelte'
+    import ManagerVoicesDialog from './ManagerVoicesDialog.svelte'
 
     // The entry that opened the manager may ask for a preset once; read at creation, so a remount asks for nothing.
     const request = takeManagerRequest()
@@ -52,6 +53,7 @@
     let tab = $state<ManagerTab>(request.tab === 'assistants' || request.focusAssistantId !== undefined || request.fromCharacterId !== undefined ? 'assistants' : 'presets')
     if (request.focusAssistantId !== undefined && findAssistant(request.focusAssistantId) !== undefined) {
         assistantNav.openDetail(request.focusAssistantId)
+        assistantNav.voiceFocus = request.focusVoice === true
     }
     // A grid entry for one library character: a live one opens its preview at once, an archived one is read by the source
     // step first, and one that is gone shows the source step with the reason.
@@ -203,6 +205,8 @@
     <div data-testid="manager-dialog-host">
         {#if assistantNav.dialog?.kind === 'duplicate'}
             <ManagerDuplicateDialog nav={assistantNav} id={assistantNav.dialog.id} />
+        {:else if assistantNav.dialog?.kind === 'voices'}
+            <ManagerVoicesDialog nav={assistantNav} from={assistantNav.dialog.from} background={sheetBackground} />
         {/if}
         <MemoryDialogHost background={sheetBackground} />
     </div>

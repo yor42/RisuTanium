@@ -42,6 +42,9 @@ pub fn check_target(uri: &str, own: &str) -> Result<url::Url, String> {
     if !crate::fs_guard::foreign_content_uri(uri, own) {
         return Err("refused-target: the target is not a content link of another app".to_string());
     }
+    if crate::fs_guard::names_document_tree(uri) {
+        return Err("refused-target: the target names a document tree".to_string());
+    }
     Ok(parsed)
 }
 

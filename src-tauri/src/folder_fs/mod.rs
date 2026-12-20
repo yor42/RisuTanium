@@ -87,11 +87,14 @@ pub(crate) enum Code {
     ThisPc,
     WslFolder,
     ProfileShare,
+    RootRevoked,
+    ProviderUnsupported,
+    StoreWriteFailed,
 }
 
 impl Code {
     #[cfg(test)]
-    pub(crate) const ALL: [Code; 33] = [
+    pub(crate) const ALL: [Code; 36] = [
         Code::NotConsented,
         Code::RootMissing,
         Code::AppData,
@@ -125,6 +128,9 @@ impl Code {
         Code::ThisPc,
         Code::WslFolder,
         Code::ProfileShare,
+        Code::RootRevoked,
+        Code::ProviderUnsupported,
+        Code::StoreWriteFailed,
     ];
 
     pub(crate) const fn as_str(self) -> &'static str {
@@ -162,6 +168,9 @@ impl Code {
             Code::ThisPc => "this-pc",
             Code::WslFolder => "wsl-folder",
             Code::ProfileShare => "profile-share",
+            Code::RootRevoked => "root-revoked",
+            Code::ProviderUnsupported => "provider-unsupported",
+            Code::StoreWriteFailed => "store-write-failed",
         }
     }
 }

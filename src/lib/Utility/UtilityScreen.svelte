@@ -86,6 +86,10 @@
     import BuiltinToolsToggle from './BuiltinToolsToggle.svelte'
     import ConversationLimits from './ConversationLimits.svelte'
     import ReminderCard from './ReminderCard.svelte'
+    import UtilityReadAloud from './UtilityReadAloud.svelte'
+    import UtilityReadingBar from './UtilityReadingBar.svelte'
+    import { stopOwnReading, watchReadingContext } from './readAloudState.svelte'
+    import type { ReadingContext } from 'src/ts/process/utility/speech/voiceUiEntry'
     import ReminderEditor from './ReminderEditor.svelte'
     import ScheduleRunCard from './ScheduleRunCard.svelte'
     import { runsSupported } from 'src/ts/process/utility/schedules/runCommands'
@@ -170,6 +174,13 @@
     const saved = $derived(isUtilityConversationSaved())
     // A reminder belongs to a saved conversation only; the editor closes when that conversation changes or is not saved.
     const conversationId = $derived(getUtilityConversationId())
+    // A reading belongs to the conversation, assistant and mode it was started in; a change of any of them ends it, and so does
+    // leaving the screen. The watcher does nothing until a reading has started.
+    function readingContext(): ReadingContext {
+        return { conversationId: getUtilityConversationId(), assistantId: utilityConversation.assistantId, mode: getUtilityMode() }
+    }
+    $effect(() => { watchReadingContext(readingContext()) })
+    $effect(() => stopOwnReading)
     let reminderFor = $state<string | null>(null)
     const reminderOpen = $derived(saved && reminderFor === conversationId)
     // A scheduled run needs the app's arm store; off the app the Schedule entry is absent. Same ownership rule as a reminder.
@@ -583,6 +594,14 @@
                     </div>
                     <!-- Reply text is shown as plain text only; it is never parsed as markup. -->
                     <div class="whitespace-pre-wrap break-words" data-testid="utility-turn-text">{turn.content}</div>
+                    {#if hybrid && boundAssistantId !== null && turn.role === 'assistant' && turn.state === 'done' && turn.content.trim() !== ''}
+                        <UtilityReadAloud
+                            turn={`${conversationId}:${utilityConversation.turnMeta[index]?.id || index}`}
+                            assistantId={boundAssistantId}
+                            content={turn.content}
+                            contextNow={readingContext}
+                        />
+                    {/if}
                     {#if turn.role === 'assistant' && turn.state !== 'streaming' && saved && (utilityConversation.turnMeta[index]?.id ?? '') !== ''}
                         <ReminderCard conversationId={conversationId} turnId={utilityConversation.turnMeta[index].id} refreshKey={utilityConversation.runId ?? ''} />
                     {/if}
@@ -749,4 +768,5 @@
         {/if}
     </div>
 </div>
+<UtilityReadingBar />
 </div>

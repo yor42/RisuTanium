@@ -205,6 +205,25 @@ export function isMarked(raw: unknown): boolean {
     return isRecord(raw) && raw.reported === true
 }
 
+/** The reason of a slot the person ran by hand (Run now): stored as `done` with this reason, so no new state value exists. */
+export const BY_YOU_REASON = 'by-you'
+
+/** The skipped reasons an ordinary send can honour, so Run now is offered for them; every other skipped reason is not offered. */
+export const RUN_NOW_SKIP_REASONS: readonly string[] = ['paused', 'needs-confirmation', 'preset', 'cap-runs', 'cap-tokens', 'prompt-too-long']
+
+/** Whether an entry is a slot the person ran by hand. */
+export function isDoneByYou(entry: ScheduleRunEntry | null): boolean {
+    return entry !== null && entry.state === 'done' && entry.reason === BY_YOU_REASON
+}
+
+/** Whether an outcome of this state and reason is one Run now is offered for: `missed`, or `skipped` with a listed reason. */
+export function isRunNowOutcome(state: ScheduleRunState, reason: string | undefined | null): boolean {
+    if (state === 'missed') {
+        return true
+    }
+    return state === 'skipped' && typeof reason === 'string' && RUN_NOW_SKIP_REASONS.includes(reason)
+}
+
 /** A stored entry set to `failed: interrupted`, every other member kept except the shown mark, which belongs to the state it replaces. */
 export function interruptedRecord(raw: Record<string, unknown>, at: number): Record<string, unknown> {
     const out = copyRecord(raw)

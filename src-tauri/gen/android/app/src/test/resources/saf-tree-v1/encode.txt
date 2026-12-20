@@ -1,0 +1,18 @@
+# saf-tree-v1 document URI encoding table, shared by the Rust test (saf_uri_builder_encoding_and_bad_segments)
+# and the on-device check P-10 (DocumentsContract.buildDocumentUriUsingTree must give the same string).
+# Lines starting with # are comments; blank lines are skipped. A row has three tab-separated columns:
+#   1. the tree document id (the granted root, raw)
+#   2. the names below the tree, raw, joined with "/" (empty for the tree root itself)
+#   3. the expected document URI for authority com.android.externalstorage.documents
+# The document id under test is column 1, then "/" and column 2 when column 2 is not empty.
+# The expected strings are written out by hand from Android's Uri.encode rule.
+primary:Download	plain.txt	content://com.android.externalstorage.documents/tree/primary%3ADownload/document/primary%3ADownload%2Fplain.txt
+primary:Download	a%b	content://com.android.externalstorage.documents/tree/primary%3ADownload/document/primary%3ADownload%2Fa%25b
+primary:Download	x%2F.ssh%2Fid_rsa	content://com.android.externalstorage.documents/tree/primary%3ADownload/document/primary%3ADownload%2Fx%252F.ssh%252Fid_rsa
+primary:Download	%25	content://com.android.externalstorage.documents/tree/primary%3ADownload/document/primary%3ADownload%2F%2525
+primary:Download	a#b.txt	content://com.android.externalstorage.documents/tree/primary%3ADownload/document/primary%3ADownload%2Fa%23b.txt
+primary:Download	a b.txt	content://com.android.externalstorage.documents/tree/primary%3ADownload/document/primary%3ADownload%2Fa%20b.txt
+primary:Download	é.txt	content://com.android.externalstorage.documents/tree/primary%3ADownload/document/primary%3ADownload%2F%C3%A9.txt
+primary:Download	日本.md	content://com.android.externalstorage.documents/tree/primary%3ADownload/document/primary%3ADownload%2F%E6%97%A5%E6%9C%AC.md
+primary:Documents/Sub	a/b c	content://com.android.externalstorage.documents/tree/primary%3ADocuments%2FSub/document/primary%3ADocuments%2FSub%2Fa%2Fb%20c
+1A2B-3C4D:		content://com.android.externalstorage.documents/tree/1A2B-3C4D%3A/document/1A2B-3C4D%3A

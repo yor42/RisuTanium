@@ -23,6 +23,8 @@ export interface ManagerRequest {
     focusAssistantId?: string
     /** Opens the create-from-a-character preview for this library character (live or archived); asks for the assistants tab. */
     fromCharacterId?: string
+    /** With `focusAssistantId`: focuses the Voice section's heading of that assistant once. */
+    focusVoice?: boolean
 }
 
 let pending: ManagerRequest | null = null

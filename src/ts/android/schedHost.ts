@@ -232,6 +232,14 @@ export function schedRecordOutcome(instance: string, id: string, slot: string, s
     return call('recordOutcome', [instance, id, slot, slotAt, state, reason], nothing)
 }
 
+/**
+ * Marks the host's row of one slot done by you (Run now) when it still is the missed or skipped outcome named by `state` and
+ * `reason`. `already` is true when the row was done by you before. Only `runNow` calls it; the host accepts any valid id.
+ */
+export function schedResolveByYou(instance: string, id: string, slot: string, slotAt: number, state: string, reason: string | null): Promise<SchedAnswer<{ already: boolean }>> {
+    return call('resolveByYou', [instance, id, slot, slotAt, state, reason], (reply) => typeof reply.already === 'boolean' ? { already: reply.already } : null)
+}
+
 export function schedSnapshot(items: readonly { id: string, armHash: string | null }[]): Promise<SchedAnswer<SchedSnapshot>> {
     return call('snapshot', [JSON.stringify(items)], (reply) => {
         if (typeof reply.switchOn !== 'boolean' || !isJsonRecord(reply.caps) || !Array.isArray(reply.views)) {

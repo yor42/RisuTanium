@@ -3091,6 +3091,8 @@ mod tests {
     const OWN: &str = "io.github.yor42.risutanium";
     const SAF_URI: &str = "content://com.android.externalstorage.documents/document/primary%3ADownload%2Frisu-backup.bin";
     const PICKER_URIS: &str = include_str!("../gen/android/app/src/test/resources/picker-result-v1/uris.txt");
+    /// The accept rows that name a document tree, listed by hand so this test never shares the predicate it checks.
+    const TREE_FORM_ROWS: [&str; 1] = ["content://com.android.externalstorage.documents/tree/primary%3ADownload"];
 
     /// An output that records when it is dropped and can report another kind.
     struct TrackedOut {
@@ -3242,12 +3244,21 @@ mod tests {
         let env = Env::new("r12-accept");
         let accepted = picker_rows(true);
         assert!(!accepted.is_empty(), "the shared fixture holds accept rows");
+        let unlisted: Vec<&String> = accepted
+            .iter()
+            .filter(|uri| uri.to_ascii_lowercase().contains("/tree/") && !TREE_FORM_ROWS.contains(&uri.as_str()))
+            .collect();
+        assert!(unlisted.is_empty(), "fixture rows naming a tree that TREE_FORM_ROWS lacks: {unlisted:?}");
         let mut wrong: Vec<String> = Vec::new();
         for uri in &accepted {
             let slot = Slot::new();
             let fake = FakeFs::default();
             let run = uri_run_with(&slot, &env, &fake, uri, false, Opener::Opens);
-            if run.reply["ok"] != true || run.calls != 1 {
+            if TREE_FORM_ROWS.contains(&uri.as_str()) {
+                if run.reply != refused_target() || run.calls != 0 {
+                    wrong.push(format!("{:?}: tree row not refused: {} after {} opener calls", uri, run.reply, run.calls));
+                }
+            } else if run.reply["ok"] != true || run.calls != 1 {
                 wrong.push(format!("{:?}: {} after {} opener calls", uri, run.reply, run.calls));
             }
         }
