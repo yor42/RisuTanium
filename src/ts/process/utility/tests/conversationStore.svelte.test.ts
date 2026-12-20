@@ -593,7 +593,7 @@ describe('M1: file-context marks through the writers (memory eligibility)', () =
     test('T13 guard: the writer exports are a closed list, so a new mutation needs its own mark guard', () => {
         expect(Object.keys(conversationStoreExports).sort()).toEqual([
             'appendUserTurn', 'canAddConversation', 'continueCapped', 'conversationBytes', 'createConversation', 'deleteAllConversations',
-            'deleteConversation', 'deleteOldest', 'deletionCandidates', 'entryGuardTripped', 'getSavedConversation', 'isConversationTombstoned',
+            'deleteConversation', 'deleteOldest', 'deletionCandidates', 'entryGuardTripped', 'getSavedConversation', 'importScheduledPair', 'isConversationTombstoned',
             'newConversationRecord', 'pagesFit', 'placeholderConversations', 'readableConversations', 'recordPresetOf', 'resetConversationWriter',
             'saveUnsavedWhole', 'scrubStoredError', 'setConversationHooks', 'setConversationWriterParams', 'settleAssistantTurn',
             'storedAssistantTurn', 'storedStep', 'titleOf', 'totalSavedBytes', 'writeChecklist', 'writeRecordField',

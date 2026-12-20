@@ -31,6 +31,9 @@ vi.mock('src/ts/storage/store/appStore', () => {
     }
 })
 vi.mock('src/ts/storage/tauriByteTransport', async (importOriginal) => ({ ...(await importOriginal<typeof import('src/ts/storage/tauriByteTransport')>()), transportKind: () => 'android' }))
+// The boot's own wiring statement registers the real intake's entry; here that entry delegates to a hook each test scripts.
+const intake = vi.hoisted(() => ({ run: vi.fn(async (_trigger: string) => { }) }))
+vi.mock('../scheduleIntake', () => ({ startScheduleIntake: (trigger: string) => intake.run(trigger) }))
 vi.mock('../scheduledRun', () => ({
     createPageScheduledRunner: (port: unknown) => {
         runner.created(port)
@@ -68,6 +71,8 @@ beforeEach(() => {
     runner.created.mockReset()
     runner.started.mockClear()
     runner.triggered.mockClear()
+    intake.run.mockReset()
+    intake.run.mockImplementation(async () => { })
     resetScheduleStateForTests()
     resetScheduleClaimsForTests()
     resetScheduleRunEventsForTests()
@@ -222,7 +227,7 @@ describe('A1-T34 the boot order and the boot gate', () => {
     test('the order is registration, abandoned sweep, boot sync, intake, then the runner', async () => {
         const order: string[] = []
         registerNativeSync(async () => { order.push('sync') })
-        registerIntake(async (trigger) => { order.push(`intake:${trigger}`) })
+        intake.run.mockImplementation(async (trigger) => { order.push(`intake:${trigger}`) })
         runner.created.mockImplementation(() => { order.push('runner') })
         handlers.registerPage = () => { order.push('registerPage'); return { ok: true } }
         handlers.resolveAbandoned = () => { order.push('resolveAbandoned'); return { ok: true, rows: [] } }
@@ -232,7 +237,7 @@ describe('A1-T34 the boot order and the boot gate', () => {
 
     test('a start asked while the first intake pass is held answers false; the boot call then starts the runner', async () => {
         let release = (): void => { }
-        registerIntake(() => new Promise<void>((resolve) => { release = resolve }))
+        intake.run.mockImplementation(() => new Promise<void>((resolve) => { release = resolve }))
         const booting = scheduledRunsAtBoot()
         await flush(200)
         expect(await startScheduledRunsIfOn()).toBe(false)
@@ -256,7 +261,7 @@ describe('A1-T34 the boot order and the boot gate', () => {
 
     test('a rejecting intake counts as settled and the runner still starts', async () => {
         vi.spyOn(console, 'error').mockImplementation(() => { })
-        registerIntake(async () => { throw new Error('intake failed') })
+        intake.run.mockImplementation(async () => { throw new Error('intake failed') })
         await scheduledRunsAtBoot()
         expect(runner.created).toHaveBeenCalledTimes(1)
     })

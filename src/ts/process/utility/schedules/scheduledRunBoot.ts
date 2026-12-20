@@ -4,7 +4,7 @@ import {
 import { createNativeClaimPort } from './nativeClaimPort'
 import { createStateFileClaimPort, type ScheduleClaimPort } from './scheduleClaimPort'
 import { pageScheduleOwner, setStrandedClaimConverter, setStrandedClaimListener } from './scheduleClaimRegistry'
-import { runIntake, startHostLifecycle } from './scheduleHostLifecycle'
+import { registerIntake, runIntake, startHostLifecycle } from './scheduleHostLifecycle'
 import type { ScheduleOwner } from './scheduleLedger'
 import { deliver, emitScheduleRunEvent } from './scheduleRunEvents'
 import type { ScheduledRunner } from './scheduledRun'
@@ -108,7 +108,8 @@ async function bootNative(owner: ScheduleOwner): Promise<void> {
     listenForStranded()
     await resolveAbandoned(native)
     startHostLifecycle()
-    // Intake registration is awaited here, before the boot sync and the intake's first pass.
+    // Intake registration is awaited here, before the boot sync and the intake's first pass; a rejected load fails the boot closed.
+    registerIntake((await import('./scheduleIntake')).startScheduleIntake)
     await nativeSyncStart('boot')
     await runIntake('boot')
     bootReady = true

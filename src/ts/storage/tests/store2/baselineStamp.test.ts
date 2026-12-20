@@ -39,7 +39,7 @@ vi.mock(import('src/ts/storage/store/appStore'), () => ({
 }) as unknown as typeof import('src/ts/storage/store/appStore'))
 
 import { activateStore2Save, resetStore2SaveForTest, type Store2SaveContext } from 'src/ts/storage/store2/saveActive'
-import { currentBaselineStamp } from 'src/ts/storage/store2/baselineStamp'
+import { bootBaselineStamp, currentBaselineStamp, recordBootBaseline, resetBootBaselineForTests } from 'src/ts/storage/store2/baselineStamp'
 import { isSaveLoopParked, isSaveLoopTreeReplaced } from 'src/ts/storage/store2/saveLoop'
 import { chars, parsedKey, until } from './lineFixtures'
 import { ffSetup, ffTeardown, mergeWorld, peerCommits, resolver } from './ffFixtures'
@@ -90,6 +90,27 @@ describe('currentBaselineStamp', () => {
         expect(currentBaselineStamp()).toEqual({ known: true, stamp: '{"kind":"import"}' })
         lineage.base = { line: 'l', stamp: '{"kind":"restore"}', seq: 4 }
         expect(currentBaselineStamp()).toEqual({ known: true, stamp: '{"kind":"restore"}' })
+    })
+})
+
+describe('bootBaselineStamp', () => {
+    afterEach(() => {
+        resetBootBaselineForTests()
+    })
+
+    test('starts unknown, and an unknown record stays unknown rather than a null stamp', () => {
+        expect(bootBaselineStamp()).toEqual({ known: false })
+        recordBootBaseline({ stamp: 'x' })
+        recordBootBaseline('unknown')
+        expect(bootBaselineStamp()).toEqual({ known: false })
+    })
+
+    test('a known baseline keeps its stamp, an unstamped one is known-null, and the live lineage does not move it', () => {
+        recordBootBaseline({ stamp: null })
+        expect(bootBaselineStamp()).toEqual({ known: true, stamp: null })
+        recordBootBaseline({ stamp: 's1' })
+        activateStore2Save(contextWith({ base: { line: 'l', stamp: 's2', seq: 1 } }))
+        expect(bootBaselineStamp()).toEqual({ known: true, stamp: 's1' })
     })
 })
 
