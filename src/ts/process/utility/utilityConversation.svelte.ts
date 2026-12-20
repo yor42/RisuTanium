@@ -29,6 +29,7 @@ import { capTextFor, newToolLoop, TOOL_LOOP_MAX_CONSECUTIVE_ERRORS, type ToolLoo
 import { assembleCompactionPrompt, assembleUtilityPrompt, type LabelledTurn, type UtilityPromptTurn } from './utilityPrompt'
 import { abortConversationRuns, abortUtilityRun, startUtilityRun, utilityRunLive, type UtilityRun } from './utilityRuns.svelte'
 import { createRunKeepAlive, type RunKeepAlive } from './runKeepAlive'
+import { beginRunActivity, countWaits, type ActivityHandle, type RunActivity } from './runActivity'
 import { cancelReplyNotification, notifyReply } from '../../android/replyNotifications.svelte'
 import { holdHiddenReplySave } from '../hiddenReplySaveGuard'
 import { beginInFlight } from '../inFlightWork'
@@ -142,10 +143,13 @@ export interface UtilityTurn {
 /**
  * Whether this page can show a reminder notification, read from the platform probes once they have loaded. The probes load after
  * this module (they reach the window and the native plugins), so a page without them, or a send before they arrive, reads as unable:
- * the reminder tool is then not offered and a confirmed card reads listed only.
+ * the reminder tool is then not offered and a confirmed card reads listed only. A context with no window (the Node server, Node tests)
+ * never starts the load: the probes read the window as they load, and the rejected load would surface in whatever is running then.
  */
 let probeCanNotify: () => RemindCanNotify = () => ({ ok: false, reason: 'host' })
-void import('./schedules/pageCanNotify').then((probes) => { probeCanNotify = probes.canNotify }).catch(() => {})
+if (typeof window !== 'undefined') {
+    void import('./schedules/pageCanNotify').then((probes) => { probeCanNotify = probes.canNotify }).catch(() => {})
+}
 function canNotify(): RemindCanNotify {
     return probeCanNotify()
 }
@@ -178,6 +182,8 @@ export interface UtilityConversationState {
     turns: UtilityTurn[]
     /** The id of the live run, or null. */
     runId: string | null
+    /** The open waits and tool calls of the current send, or null. Transient: runtime only, never persisted; written only through runActivity and the places that clear `runId`. */
+    activity: RunActivity | null
     /** The name of the preset the last send found, for the message when it is gone. */
     presetName: string | null
     /** The one workspace this conversation picked, or null for none (no workspace tools, streamed). */
@@ -241,6 +247,7 @@ export const utilityConversation: UtilityConversationState = $state({
     mode: 'utility',
     turns: [],
     runId: null,
+    activity: null,
     presetName: null,
     workspaceId: null,
     assistantId: null,
@@ -1086,6 +1093,7 @@ function clearOpenConversation(): void {
     utilityConversation.turns = []
     utilityConversation.turnMeta = []
     utilityConversation.runId = null
+    utilityConversation.activity = null
     utilityConversation.presetName = null
     utilityConversation.workspaceId = null
     utilityConversation.assistantId = null
@@ -1524,10 +1532,14 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
     const keepAlive = createPageRunKeepAlive()
     // Read at the end: `turn` exists only once the run is past its refusals, so the end must not need it.
     const shown: { turn: ShownTurn | null } = { turn: null }
+    let activity: ActivityHandle | null = null
     try {
-        return await runSendWith(presetId, text, again, keepAlive, shown)
+        // The first statement of the try, so nothing that can throw sits between the begin and the finally that ends it.
+        activity = beginRunActivity(utilityConversation, newId())
+        return await runSendWith(presetId, text, again, countWaits(keepAlive, activity), activity, shown)
     }
     finally {
+        activity?.end()
         keepAlive.finish(shown.turn?.state === 'stopped' ? 'stopped' : shown.turn?.state === 'failed' ? 'failed' : undefined)
     }
 }
@@ -1537,6 +1549,7 @@ async function runSendWith(
     text: string,
     again: { userTurnId: string, assistantTurnId: string } | null,
     keepAlive: RunKeepAlive,
+    activity: ActivityHandle,
     shown: { turn: ShownTurn | null },
 ): Promise<SendResult> {
     utilityConversation.preparing = true
@@ -1724,6 +1737,7 @@ async function runSendWith(
             // The reply's round limit is read once, here: a later change of the setting moves the next send, never this run.
             toolLoop.maxRounds = readToolRounds(db)
             toolLoop.onUserWait = keepAlive.wait
+            toolLoop.onToolCall = activity.toolCall
             allowanceState = toolLoop
             heldRun = { runId: run.id, state: toolLoop }
             toolLoop.conversation = { key: `${mode}:${conversationId}`, mode, label: () => askingRunLines(conversationId, mode, workspaceId, prepared.assistantId) }
@@ -2493,6 +2507,7 @@ export async function openUtilityConversation(id: string, confirmDiscard: () => 
     stopUtility()
     endHeldAllowance()
     utilityConversation.runId = null
+    utilityConversation.activity = null
     utilityConversation.conversationId = target.id
     // A server allowed for the old conversation ends with it; the opened one starts with none.
     noteActiveConversation(null)

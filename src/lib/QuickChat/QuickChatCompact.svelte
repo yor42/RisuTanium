@@ -11,11 +11,14 @@
         utilityConversation,
         utilitySelection,
     } from 'src/ts/process/utility/utilityConversation.svelte'
-    import { findAssistant } from 'src/ts/process/utility/assistants/assistantModel'
+    import { findAssistant, resolveAssistantImage } from 'src/ts/process/utility/assistants/assistantModel'
+    import { assistantRunStatus } from 'src/ts/process/utility/assistants/assistantStatus'
+    import { assistantStatusLabel } from 'src/ts/manager/assistantImageText'
     import { parseUtilityLine } from 'src/ts/process/utility/slashUtility'
     import { v4 } from 'uuid'
     import Button from '../UI/GUI/Button.svelte'
     import AllowanceChip from '../Utility/AllowanceChip.svelte'
+    import AssistantImage from '../Utility/AssistantImage.svelte'
     import { utilityDraft } from '../Utility/utilityDraft.svelte'
     import { holdUtilityQuestions } from '../Utility/utilityQuestions.svelte'
 
@@ -45,6 +48,13 @@
         const name = id === null ? null : findAssistant(id)?.name ?? null
         return name !== null && name !== '' ? name : language.utility.titleHybrid
     })
+    const runStatus = $derived(assistantRunStatus(utilityConversation))
+    const faceKey = $derived.by(() => {
+        const id = utilityConversation.assistantId
+        const view = id === null ? undefined : findAssistant(id)
+        return view?.readable ? resolveAssistantImage(view, runStatus) : null
+    })
+    let faceAvailable = $state(true)
     const turns = $derived(utilityConversation.turns.slice(-SHOWN_TURNS))
     const running = $derived(utilityConversation.runId !== null)
     const canSend = $derived(
@@ -125,9 +135,16 @@
         <h1 class="min-w-0 grow truncate text-lg font-bold" data-testid="quick-chat-compact-assistant">{assistantName}</h1>
         <AllowanceChip />
         <Button className="min-h-11" styled="outlined" onclick={onopenfull}>{language.quickChatOpenFull}</Button>
-        <button class="flex min-h-11 min-w-11 items-center justify-center text-textcolor2 hover:text-textcolor risu-focus-ring" aria-label={language.quickChatClose} data-testid="quick-chat-compact-close" onclick={onclose}>
-            <X />
-        </button>
+        <div class="flex shrink-0 items-center gap-2">
+            {#if faceKey !== null}
+                <div class="pointer-events-none flex h-16 w-16 items-center justify-center" class:hidden={!faceAvailable} data-part="quick-chat-compact-chibi" data-testid="quick-chat-compact-chibi">
+                    <AssistantImage imageKey={faceKey} mode="live" tier={2} fade size={64} alt={assistantStatusLabel(runStatus)} bind:available={faceAvailable} />
+                </div>
+            {/if}
+            <button class="flex min-h-11 min-w-11 items-center justify-center text-textcolor2 hover:text-textcolor risu-focus-ring" aria-label={language.quickChatClose} data-testid="quick-chat-compact-close" onclick={onclose}>
+                <X />
+            </button>
+        </div>
     </div>
     <div class="flex min-h-0 grow flex-col gap-3 overflow-y-auto p-3" data-part="quick-chat-compact-turns" data-testid="quick-chat-compact-turns" bind:this={turnsElement}>
         {#each turns as turn}
