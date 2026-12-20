@@ -47,6 +47,17 @@ describe('speech modules in a context without a window', () => {
         const result = await built.adapter.start({ text: 'Hi.' }, new AbortController().signal)
         expect(!result.ok && result.failure.kind).toBe('unavailable')
 
+        const player = await import('../player')
+        const model = await import('../playerModel')
+        expect(model.initial).toBeTypeOf('function')
+        const empty = player.startSpeechSession(built.adapter, [])
+        expect(empty.snapshot()).toEqual({ state: 'done', index: 0, count: 0 })
+        const one = player.startSpeechSession(built.adapter, [{ text: 'Hi.' }])
+        await vi.dynamicImportSettled()
+        expect(one.snapshot()).toMatchObject({ state: 'failed', index: 0, failure: { kind: 'unavailable' } })
+        one.stop()
+        player.resetSpeechPlayerForTest()
+
         await vi.dynamicImportSettled()
         expect(loads.names).toEqual([])
     })
