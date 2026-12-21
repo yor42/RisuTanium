@@ -69,7 +69,7 @@ describe('Utility send', () => {
             ...lazyStandIns(counts),
             '../process/request/request': () => ({ requestChatDataMain: request }),
             '../storage/tauriByteTransport': () => ({ isDesktopTransport: () => true }),
-            '../stores.svelte': () => ({ DBState: { db: {} } }),
+            '../stores.svelte': () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }),
             // The saved-conversation limits request a save through globalApi, whose import graph reads `window`.
             '../globalApi.svelte': () => ({ requestSaveNow: () => {} }),
             // The node environment has no window; the workspace server listing and its client teardown pull in platform and the character-card graph, and these sends carry no workspace.
@@ -97,7 +97,7 @@ describe('Utility send', () => {
         const request = vi.fn(async () => ({ type: 'success', result: 'fixed' }))
         const counts = { tokenized: 0 }
         // The one stores object the module under test and this test both see, whatever the module cache holds.
-        const stores = { DBState: { db: {} as never } }
+        const stores = { DBState: { db: {} as never }, selIdState: { selId: -1 } }
         const utility = await withMocks({
             ...lazyStandIns(counts),
             '../process/request/request': () => ({ requestChatDataMain: request }),
