@@ -38,7 +38,7 @@
     import { ColorSchemeTypeStore } from "src/ts/gui/colorscheme";
     import { getChatBranches } from "src/ts/gui/branches";
     import { branchMoveTarget, branchNodeKey, branchNodeName, branchNodeText, classifyBranchKey, placeBranchPreview, resolveBranchStop, type BranchNodeLike } from "src/ts/gui/branchNode";
-    import { getCurrentCharacter } from "src/ts/storage/database.svelte";
+    import { getCurrentCharacter, type PromptTokenSource } from "src/ts/storage/database.svelte";
     import { getDetailedOSLabel, getFallbackOSLabel, getRisuEnvironmentLabel } from "src/ts/platform";
     import versionData from "../../../version.json";
     import '../Nexus/pattern/pattern-dialog.css';
@@ -212,6 +212,27 @@
     let cardExportType2 = $state('')
     let cardLicense = $state('')
     let generationInfoMenuIndex = $state(0)
+    let tokenBreakdownOpen = $state(false)
+    // A newly opened generation info starts with the breakdown folded.
+    $effect(() => {
+        void $alertGenerationInfoStore
+        tokenBreakdownOpen = false
+    })
+    const tokenBreakdownSources:PromptTokenSource[] = ['prompt', 'description', 'persona', 'lorebook', 'authorNote', 'memory', 'chat', 'postEverything', 'other']
+
+    function getTokenSourceLabel(source:PromptTokenSource){
+        switch(source){
+            case 'prompt': return language.prompt
+            case 'description': return language.formating.description
+            case 'persona': return language.formating.personaPrompt
+            case 'lorebook': return language.formating.lorebook
+            case 'authorNote': return language.formating.authorNote
+            case 'memory': return language.tokenBreakdownMemory
+            case 'chat': return language.Chat
+            case 'postEverything': return language.formating.postEverything
+            case 'other': return language.tokenBreakdownOther
+        }
+    }
     // Second selection cue besides the bg-selected fill: an inset ring keeps layout stable.
     const tabSelectedCue = 'ring-2 ring-inset ring-textcolor'
     // The branch tree: pixels per cell, the offset of the first cell from the tree's edge, and the node's own size.
@@ -903,6 +924,8 @@
                     {@const info = $alertGenerationInfoStore.genInfo}
                     {@const shareInput = contextShare(info.inputTokens, info.maxContext)}
                     {@const shareOutput = Math.min(contextShare(info.outputTokens, info.maxContext), 1 - shareInput)}
+                    {@const breakdown = info.tokenBreakdown}
+                    {@const hasBreakdown = !!breakdown && tokenBreakdownSources.some((source) => (breakdown[source] ?? 0) > 0)}
                     <div data-part="pattern-alert-stack">
                         <!-- The legend carries the numbers; the meter is the picture of them. -->
                         <div data-part="pattern-alert-meter" aria-hidden="true" style:--p-in={shareInput} style:--p-out={shareOutput}>
@@ -910,7 +933,22 @@
                             <div data-part="pattern-alert-meter-output"></div>
                         </div>
                         <ul data-part="pattern-alert-legend">
-                            <li><span data-part="pattern-alert-swatch" data-kind="input" aria-hidden="true"></span><span>{language.inputTokens}</span><span>{info.inputTokens ?? '?'} {language.tokens}</span></li>
+                            {#if hasBreakdown}
+                                <li><span data-part="pattern-alert-swatch" data-kind="input" aria-hidden="true"></span><button type="button" data-part="pattern-alert-breakdown-toggle" aria-expanded={tokenBreakdownOpen} aria-controls="{uid}-breakdown" onclick={() => {tokenBreakdownOpen = !tokenBreakdownOpen}}>{language.inputTokens}<span data-part="pattern-alert-breakdown-chevron" aria-hidden="true"><ChevronRightIcon size={16} /></span></button><span>{info.inputTokens ?? '?'} {language.tokens}</span></li>
+                                {#if tokenBreakdownOpen}
+                                    <li id="{uid}-breakdown" data-part="pattern-alert-breakdown">
+                                        <ul data-part="pattern-alert-breakdown-list">
+                                            {#each tokenBreakdownSources as source}
+                                                {#if breakdown[source]}
+                                                    <li data-part="pattern-alert-breakdown-row" data-source={source}><span>{getTokenSourceLabel(source)}</span><span>{breakdown[source]} {language.tokens}</span></li>
+                                                {/if}
+                                            {/each}
+                                        </ul>
+                                    </li>
+                                {/if}
+                            {:else}
+                                <li><span data-part="pattern-alert-swatch" data-kind="input" aria-hidden="true"></span><span>{language.inputTokens}</span><span>{info.inputTokens ?? '?'} {language.tokens}</span></li>
+                            {/if}
                             <li><span data-part="pattern-alert-swatch" data-kind="output" aria-hidden="true"></span><span>{language.outputTokens}</span><span>{info.outputTokens ?? '?'} {language.tokens}</span></li>
                             <li><span data-part="pattern-alert-swatch" data-kind="max" aria-hidden="true"></span><span>{language.maxContextSize}</span><span>{info.maxContext ?? '?'} {language.tokens}</span></li>
                         </ul>

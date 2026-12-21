@@ -4161,6 +4161,8 @@ export const languageJapanese = {
     requestInfoInsideChat: "チャット内にリクエスト情報を表示",
     inputTokens: "入力トークン",
     outputTokens: "出力トークン",
+    tokenBreakdownOther: "その他",
+    tokenBreakdownMemory: "メモリ",
     tokenWarning: "トークン計算は不正確な場合があります。参考用として利用することをお勧めします。",
     log: "ログ",
     popularityLevelDesc: "人気度はダウンロード数などによって上昇します。目安として、人気度3.7はおよそ1回のダウンロードに相当します。",

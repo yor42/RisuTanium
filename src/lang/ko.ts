@@ -4025,6 +4025,8 @@ export const languageKorean = {
     "requestInfoInsideChat": "채팅 내부에서 요청 정보 보이기",
     "inputTokens": "입력 토큰",
     "outputTokens": "출력 토큰",
+    "tokenBreakdownOther": "기타",
+    "tokenBreakdownMemory": "메모리",
     "tokenWarning": "토큰 계산은 정확하지 않을 수 있습니다. 참고용으로만 사용해주세요.",
     "log": "로그",
     "popularityLevelDesc": "인기도는 다운로드 수 등에 따라 올라갑니다. 대략 인기도 3.7은 다운로드 1회에 해당합니다.",

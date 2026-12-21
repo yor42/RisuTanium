@@ -6,6 +6,10 @@ export interface RecheckResult {
     formated: OpenAIChat[]
     /** True when the last resort emptied this send's memory entries. */
     droppedMemory: boolean
+    /** Counted tokens of each returned entry; an entry emptied while trimming counts 0. */
+    entryTokens: number[]
+    /** Index in the input array of each returned entry. */
+    keptFrom: number[]
 }
 
 /**
@@ -46,7 +50,10 @@ export async function recheckToContext(args: {
             if (chat.memo === 'supaMemory' && (chat.content !== '' || (chat.multimodals && chat.multimodals.length > 0))) at.push(i)
         })
         for (const i of at) inputTokens -= counts[i]
-        for (const i of at) formated[i].content = ''
+        for (const i of at) {
+            formated[i].content = ''
+            counts[i] = 0
+        }
         if (at.length > 0) droppedMemory = true
     }
 
@@ -65,17 +72,27 @@ export async function recheckToContext(args: {
                     clearMemory()
                     if (!(inputTokens > maxContextTokens)) break
                 }
-                return { fits: false, inputTokens, formated, droppedMemory }
+                return { fits: false, inputTokens, formated, droppedMemory, entryTokens: counts, keptFrom: formated.map((_, i) => i) }
             }
             if (formated[pointer].removable) {
                 inputTokens -= await count(formated[pointer])
                 formated[pointer].content = ''
+                counts[pointer] = 0
             }
             pointer++
         }
-        formated = formated.filter((v) => {
-            return v.content !== '' || (v.multimodals && v.multimodals.length > 0)
+        const kept: number[] = []
+        formated.forEach((v, i) => {
+            if (v.content !== '' || (v.multimodals && v.multimodals.length > 0)) kept.push(i)
         })
+        return {
+            fits: true,
+            inputTokens,
+            formated: kept.map((i) => formated[i]),
+            droppedMemory,
+            entryTokens: kept.map((i) => counts[i]),
+            keptFrom: kept,
+        }
     }
-    return { fits: true, inputTokens, formated, droppedMemory }
+    return { fits: true, inputTokens, formated, droppedMemory, entryTokens: counts, keptFrom: formated.map((_, i) => i) }
 }

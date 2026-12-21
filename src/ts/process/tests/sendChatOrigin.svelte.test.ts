@@ -1299,7 +1299,7 @@ describe('an error line after a Branch', () => {
 })
 
 describe('guard: a send with no switch and no edit', () => {
-    const generationKeys = ['generationId', 'inputTokens', 'maxContext', 'model', 'outputTokens', 'stageTiming']
+    const generationKeys = ['generationId', 'inputTokens', 'maxContext', 'model', 'outputTokens', 'stageTiming', 'tokenBreakdown']
 
     test('a streamed reply carries the fields it always carried', async () => {
         installDb([makeCharacter('char-0', [makeChat('chat-origin', [msg('user', 'Hi')])])])
