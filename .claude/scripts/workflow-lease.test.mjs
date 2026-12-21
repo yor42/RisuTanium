@@ -8,6 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { resetStart, resetEnd, guardRunner, NOTE9 } from './workflow-device-reset.mjs';
 import { main, registerDispatch, validateDispatch, mutateState, loadState, selectRoute } from './workflow-control.mjs';
+import * as control from './workflow-control.mjs';
+// The Wi-Fi window exports are read from the namespace, so a controller without them fails the window tests one by one and not the whole file.
+const { wifiWindowOpen, wifiWindowCheck, wifiWindowFor, wifiWindowClear, wifiWindowTokenOk, WIFI_WINDOW_RELEASE_CHECK } = control;
 // The committed state snapshot is not the live state and may lag a policy revision; fixtures take the revision from the policy.
 const policyRevision = () => JSON.parse(fs.readFileSync(new URL('../workflow-policy.json', import.meta.url), 'utf8')).revision;
 const script = new URL('./workflow-control.mjs', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
@@ -558,4 +561,114 @@ test('R3 a guard without the needed verb, or a missing guard, fails early naming
   const stale = staleGuard(root);
   assert.throws(() => guardRunner(root, { verbs: ['apk-readback'] }), err => err.message.includes(path.resolve(stale)) && err.message.includes("'apk-readback'"));
   assert.doesNotThrow(() => guardRunner(undefined, { verbs: ['apk-readback'] }));
+});
+
+// ---- #2428: the Wi-Fi window record on the pool member. Leases come from lease-acquire; the record from the controller call the guard makes.
+const SERIAL1 = PHONE1.slice('device:'.length);
+const openWindow = (root, id, extra = {}) => wifiWindowOpen({ root, request: id, token: tok(id), serial: SERIAL1, prior: 'off', minutes: 30, ...extra });
+// A record in the shape the guard's open call stores, written under the state lock without the new exports, so the release tests also run on a controller that lacks them.
+const putWindow = (root, id, extra = {}) => mutateState(root, null, s => { const at = Date.now(); s.deviceLeases.members[PHONE1].wifiWindow = { request: id, serial: SERIAL1, prior: 'off', openedAt: at, endsAt: at + 1800000, ...extra }; });
+const dropWindow = root => mutateState(root, null, s => { delete s.deviceLeases.members[PHONE1].wifiWindow; });
+const kindOf = kind => err => err.kind === kind;
+test('C1 release while a Wi-Fi window is open throws, names the serial and the request, and leaves the lease granted', async t => {
+  const { root, evidence } = fixture(t);
+  await acquire(root, 'r1'); putWindow(root, 'r1');
+  const refusal = err => err.message.includes(`Wi-Fi window open on ${SERIAL1} (request r1)`) && /adbg wifi-window close/.test(err.message) && /restores Wi-Fi first/.test(err.message);
+  await assert.rejects(release(root, 'r1'), refusal);
+  await assert.rejects(release(root, 'r1', evidence('census.txt')), refusal);
+  assert.equal(leases(root).requests.r1.status, 'granted'); assert.equal(leases(root).members[PHONE1].wifiWindow.request, 'r1');
+  const view = await status(root); assert.equal(view.pools.note9.members.find(m => m.resource === PHONE1).wifiWindow.prior, 'off');
+  assert.equal(view.pools.note9.members.find(m => m.resource === PHONE2).wifiWindow, null);
+  // The guard opens a window only when it finds this marker in the lease root's controller text.
+  assert.equal(WIFI_WINDOW_RELEASE_CHECK, true);
+  assert.ok(fs.readFileSync(script, 'utf8').includes('WIFI_WINDOW_RELEASE_CHECK'));
+});
+test('C2 release works once the record is cleared, and a waiting request is still withdrawn while another holds a window', async t => {
+  const { root } = fixture(t);
+  await acquire(root, 'r1'); putWindow(root, 'r1'); dropWindow(root);
+  assert.equal((await release(root, 'r1')).status, 'released');
+  await acquire(root, 'r2');
+  mutateState(root, null, s => { const at = Date.now(); s.deviceLeases.members[PHONE2].wifiWindow = { request: 'r2', serial: PHONE2.slice(7), prior: 'off', openedAt: at, endsAt: at + 1800000 }; });
+  await acquire(root, 'w1'); await acquire(root, 'w2');
+  assert.equal((await release(root, 'w2')).status, 'withdrawn');
+});
+test('C3 open validates the token, the live lease, the serial, the owed reset, an existing record, the minutes and the prior state', async t => {
+  const { root } = fixture(t);
+  await acquire(root, 'r1'); await acquire(root, 'r2');
+  const open = (extra, id = 'r1') => openWindow(root, id, extra);
+  assert.throws(() => open({ request: 'nosuch', token: tok('nosuch') }), kindOf('lease'));
+  assert.throws(() => open({ token: tok('other') }), kindOf('lease'));
+  assert.throws(() => open({ serial: leases(root).requests.r2.member.slice(7) }), kindOf('lease'));
+  assert.throws(() => open({ request: 'bad id' }), kindOf('arg'));
+  for (const minutes of [0, 61, 1.5, -1, NaN, '30', undefined, null]) assert.throws(() => open({ minutes }), kindOf('arg'), String(minutes));
+  for (const prior of ['maybe', undefined, 'ON', true]) assert.throws(() => open({ prior }), kindOf('arg'), String(prior));
+  assert.equal(leases(root).members[PHONE1].wifiWindow, undefined);
+  assert.equal(open({ minutes: 60 }).endsAt - leases(root).members[PHONE1].wifiWindow.openedAt, 3600000);
+  assert.throws(() => open({}), kindOf('exists'));
+  assert.throws(() => wifiWindowCheck({ root, request: 'r1', token: tok('r1'), serial: SERIAL1 }), kindOf('exists'));
+  // A lapsed lease, a released lease and an owed reset each refuse.
+  expire(root, 'r2'); assert.throws(() => open({ serial: PHONE2.slice(7), request: 'r2', token: tok('r2') }, 'r2'), kindOf('lease'));
+  const second = fixture(t);
+  await acquire(second.root, 'a1'); await release(second.root, 'a1');
+  assert.throws(() => openWindow(second.root, 'a1'), kindOf('lease'));
+  await acquire(second.root, 'a2'); await acquire(second.root, 'a3'); expire(second.root, 'a2');
+  const owed = await acquire(second.root, 'a4'); assert.equal(owed.resetRequired, true);
+  assert.throws(() => openWindow(second.root, 'a4', { serial: owed.serial }), kindOf('lease'));
+});
+test('C4 the record survives a sweep of its lapsed lease and the next grant of the phone', async t => {
+  const { root } = fixture(t);
+  await acquire(root, 'r1'); await acquire(root, 'r2'); putWindow(root, 'r1'); const rec = { ...leases(root).members[PHONE1].wifiWindow };
+  expire(root, 'r1');
+  const g = await acquire(root, 'r3'); assert.deepEqual([g.member, g.resetRequired], [PHONE1, true]);
+  assert.deepEqual(leases(root).members[PHONE1].wifiWindow, rec);
+  assert.equal(leases(root).requests.r1.status, 'expired'); assert.equal(leases(root).members[PHONE1].needsReset, true);
+  await assert.rejects(release(root, 'r3'), /Wi-Fi window open on .* \(request r1\)/);
+  const read = wifiWindowFor({ root, serial: SERIAL1 }); assert.deepEqual([read.ended, read.lapsed, read.past], [true, true, false]);
+});
+test('C5 a stale compare-and-swap leaves a newer record alone; an absent record is reported, not an error', async t => {
+  const { root } = fixture(t);
+  await acquire(root, 'r1'); const first = openWindow(root, 'r1');
+  assert.equal(wifiWindowClear({ root, serial: SERIAL1, expect: { request: 'r1', openedAt: first.openedAt - 1 } }), 'different');
+  assert.equal(wifiWindowClear({ root, serial: SERIAL1, expect: { request: 'r2', openedAt: first.openedAt } }), 'different');
+  assert.deepEqual(leases(root).members[PHONE1].wifiWindow, first);
+  assert.equal(wifiWindowClear({ root, serial: SERIAL1, expect: { request: 'r1', openedAt: first.openedAt } }), 'cleared');
+  assert.equal(wifiWindowClear({ root, serial: SERIAL1, expect: { request: 'r1', openedAt: first.openedAt } }), 'absent');
+  const second = openWindow(root, 'r1', { prior: 'on', now: first.openedAt + 5 });
+  assert.equal(wifiWindowClear({ root, serial: SERIAL1, expect: { request: 'r1', openedAt: first.openedAt } }), 'different');
+  assert.deepEqual(leases(root).members[PHONE1].wifiWindow, second);
+});
+test('C6 reads: none, open, ended by time, ended by a lapse, and malformed records throw; the token check is the hash alone', async t => {
+  const { root } = fixture(t);
+  await acquire(root, 'r1'); await acquire(root, 'r2');
+  assert.equal(wifiWindowFor({ root, serial: SERIAL1 }), null);
+  const rec = openWindow(root, 'r1');
+  assert.deepEqual(Object.keys(rec).sort(), ['endsAt', 'openedAt', 'prior', 'request', 'serial']);
+  assert.deepEqual(wifiWindowFor({ root, serial: SERIAL1, now: rec.openedAt + 1000 }), { record: rec, ended: false, lapsed: false, past: false });
+  assert.equal(wifiWindowFor({ root, serial: PHONE2.slice(7) }), null);
+  const put = value => mutateState(root, null, s => { s.deviceLeases.members[PHONE1].wifiWindow = value; });
+  const good = { ...rec };
+  // Ended by time while the lease is still live: the record is moved back past its end, as the guard's own suite does.
+  put({ ...good, openedAt: good.openedAt - 31 * 60000, endsAt: good.endsAt - 31 * 60000 });
+  const late = wifiWindowFor({ root, serial: SERIAL1 }); assert.deepEqual([late.ended, late.past, late.lapsed], [true, true, false]);
+  for (const bad of [null, [], 'x', { ...good, endsAt: good.openedAt + 3600001 }, { ...good, endsAt: good.openedAt }, { ...good, extra: 1 }, { ...good, serial: PHONE2.slice(7) }, { ...good, prior: 'maybe' }, { ...good, request: 'bad id' }, { ...good, openedAt: String(good.openedAt) }, { request: 'r1', serial: SERIAL1 }]) {
+    put(bad); assert.throws(() => wifiWindowFor({ root, serial: SERIAL1 }), /Malformed/, JSON.stringify(bad));
+  }
+  put(good);
+  expire(root, 'r1');
+  const lapsed = wifiWindowFor({ root, serial: SERIAL1, now: Date.now() }); assert.deepEqual([lapsed.ended, lapsed.lapsed, lapsed.past], [true, true, false]);
+  assert.equal(wifiWindowTokenOk({ root, request: 'r1', serial: SERIAL1, token: tok('r1') }), true);
+  assert.equal(wifiWindowTokenOk({ root, request: 'r1', serial: SERIAL1, token: tok('other') }), false);
+  assert.equal(wifiWindowTokenOk({ root, request: 'r1', serial: PHONE2.slice(7), token: tok('r1') }), false);
+  assert.equal(wifiWindowTokenOk({ root, request: 'r2', serial: SERIAL1, token: tok('r2') }), false);
+  assert.equal(wifiWindowTokenOk({ root, request: 'nosuch', serial: SERIAL1, token: tok('r1') }), false);
+});
+test('C7 the reset helper end refuses to release over an open window: it throws and the lease stays granted', async t => {
+  const { root } = fixture(t);
+  await acquire(root, 'plain'); putWindow(root, 'plain');
+  const d = phone([...STANDING]);
+  assert.throws(() => resetEnd(hOpts(root, 'plain', d)), /Wi-Fi window open on/);
+  assert.equal(leases(root).requests.plain.status, 'granted');
+  dropWindow(root);
+  const out = resetEnd(hOpts(root, 'plain', d));
+  assert.deepEqual([out.status, out.released], ['ok', 'released']);
 });

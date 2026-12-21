@@ -64,6 +64,16 @@ Exits: 85 the tree was pressed and Allow was not (the guard has already sent its
 
 `net-status` (section 1) is the one verb outside the line above; it takes no `--` arguments (exit 2), works on the two Note 9 serials only and exits 4 when a field is unknown. Exit 4: stop and report.
 
+Wi-Fi window (only for a row that needs a network, such as a native run while hidden; MC-14170, at most 60 minutes, never inside a row that relies on Wi-Fi off as its network block): `wifi-window` is a guard verb of its own, not a `--` argument, and takes the lease's `<request>` and `<token>` on its command line (section 7: never print or record the token):
+
+```
+node <adbg> wifi-window open --serial <serial> --log <run>\adb-commands.log --lease <request> --token <token> --minutes <1-60>
+node <adbg> wifi-window close --serial <serial> --log <run>\adb-commands.log --lease <request> --token <token>
+node <adbg> wifi-window status --serial <serial> --log <run>\adb-commands.log
+```
+
+Inside an open window of this lease only, `shell svc wifi enable` and `shell svc wifi disable` pass with `--lease <request> --token <token>` before `--`; outside a window they are exit 89. Exit 86: a window is already open, none to close, or it was closed concurrently (Wi-Fi is back to the prior state). Exit 87: the lease, token or owed reset refuses it, or the lease root's controller lacks the release check (update that checkout). Exit 88: the guard cannot read or restore the window record; every call on that phone refuses until it is repaired: stop and hand back. Exit 4 on `open`: Wi-Fi did not read back on, the guard has already restored the prior state; stop and hand back.
+
 Anything else is not sent: stop and hand back.
 
 ## 3. No chained or combined commands
@@ -79,8 +89,8 @@ Always, in addition:
 - Synthetic data only.
 - Own ports only, from the lease (`<ports>`).
 - `reverse --list` at the start; report any reverse the run did not create and never use it.
-- At the end: `reverse --remove tcp:<p>` for every own port, then `reverse --list` and `net-status` again.
-- If `net-status` shows Wi-Fi on or associated: `svc wifi disable`, stop and report.
+- At the end: `wifi-window close` if a window is open (section 2), then `reverse --remove tcp:<p>` for every own port, then `reverse --list` and `net-status` again.
+- If `net-status` shows Wi-Fi on or associated and no window of this run is open: `svc wifi disable`, stop and report.
 
 ## 5. Allowed resets, nothing else
 
@@ -108,6 +118,7 @@ Report and hand back; never improvise a workaround.
 - Before every step, and at least every `heartbeatSeconds` (the grant carries it): `node <controller> lease-renew --request <request> --token <token>`. A refusal means the lease has lapsed: stop every adb call and hand back.
 - At every grant start, before any row, run the helper: `node <reset-helper> start --request <request> --token <token> --run <run>` (add `--stranded <name>` for a vendor preinstall per section 8, and `--apk <apk> --apk-sha256 <sha>` when this brief names the pinned APK). It does the census, the allowed resets (section 5) and `lease-reset-done` in one step. No row counts until it prints `"status": "ok"`; exit 3 is a STOP (section 8, step 3).
 - Pass `--lease <request> --token <token>` on every `device` claim: `node <controller> device --claim <id> --result pass|inconclusive|fail --required true --evidence <path> --lease <request> --token <token>`. It refuses while the lease is not live or the reset is unacknowledged.
+- Close any open Wi-Fi window (`wifi-window close`, section 2) before the end helper: the helper's release refuses while a window is open, and the first guard call after a window's end restores Wi-Fi first.
 - On every exit path, failure included, end with the helper: `node <reset-helper> end --request <request> --token <token> --run <run>`. It releases with `--clean` only when the end census equals the start baseline, otherwise without (the phone is then marked as needing a reset for the next holder). Never call `lease-release --clean` by hand: it is refused while a reset is still owed, and a hand-made end census is not compared with anything. If the helper itself fails, release without `--clean`.
 - The PR session releases again after the handback; the call is idempotent.
 

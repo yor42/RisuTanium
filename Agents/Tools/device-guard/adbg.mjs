@@ -98,7 +98,7 @@
 //     admin, lock credentials, anything that cuts adb off (adb_enabled, svc usb, user restrictions, switch-user); DZ-5 wipe,
 //     recovery, reboot with a target, shutdown; DZ-6 pm/cmd package removal, disable, hide, suspend or clear of anything but
 //     the test app (io.github.yor42.risutanium, whole command only, so send pm clear and pm uninstall as their own call);
-//     DZ-7 root, remount, verity, su, block devices; DZ-8 network on: svc wifi|data|bluetooth|nfc enable, cmd wifi, airplane
+//     DZ-7 root, remount, verity, su, block devices; DZ-8 network on: svc wifi|data|bluetooth|nfc enable (`svc wifi enable|disable` passes only inside an open Wi-Fi window, r25), cmd wifi, airplane
 //     off, the radio keys (wifi_on, mobile_data, airplane_mode_on, bluetooth_on ...) anywhere in the text, proxy, Private DNS,
 //     VPN and tether settings, ifconfig, ip, iptables, tcpip, usb, adb.tcp.port, android.bluetooth.adapter.action, and a
 //     com.android.settings/ component naming wifi, network, account, security or reset (the exact reads
@@ -219,6 +219,21 @@
 //     scope cut): coordinate taps (raw `input tap`, `locate-shot` or `locate-css` plus `tap` on a stale locate) on picker controls are not
 //     enforced by the guard. Tests: test/pick-saf-folder.test.ps1.
 //
+//   r25 (#2428, MC-14170, MC-14171, MC-14176; Wi-Fi window on a leased Note 9): `wifi-window open|close|status --serial <s> --log <log>`, the two Note 9
+//     serials only (restricted serials 95, emulator-5580 97, the Tab S9 stays 95). `open --lease <request> --token <token> --minutes <1-60>` needs a live
+//     lease of that request on this serial with the right token and no owed reset; it reads the prior Wi-Fi state, records {request, serial, prior,
+//     openedAt, endsAt} in the lease state, sends `svc wifi enable`, re-reads the record and reads Wi-Fi back as on within 15 s (else it restores and
+//     exits 4). `close --lease --token` restores the prior state, reads it back and clears the record; it still works after the lease lapsed (logged as
+//     close-after-lapse) or the window ended (close-after-end). `status` prints the window or `none`. Inside an unended window of the request, and only
+//     then, the exact plain call `shell svc wifi enable|disable` with `--lease` and `--token` passes DZ-8; everything else DZ-8 names stays 89.
+//     Every call on a playground serial first reads the record: one that has ended (time passed or lease not live any more) is restored to its prior
+//     state and cleared before the call runs, and a record that cannot be read or verified, or a restore that does not read back, exits 88 on every
+//     call. An idle serial writes no line and makes no adb call for this. The lease controller refuses `lease-release` while a record exists.
+//     Exit codes added: 86 a window already exists, none to close, or it was closed concurrently; 87 lease, token or transition refusal; 88 window state
+//     unavailable. The token is never logged, printed or sent to adb. Test seam, only under ADBG_FAKE_ADB_SCRIPT: ADBG_WORKFLOW_ROOT names another
+//     workflow root (never the live one); without it a fake run sees no record and refuses wifi-window and --lease/--token with exit 2.
+//     Tests: test/wifi-window.test.ps1, .claude/scripts/workflow-lease.test.mjs.
+//
 //   node adbg.mjs pick <common> --state <run>/guard-state.json --name <exact-name>
 //     MC-1438 picker helper. One device-side command dumps the UI to a device file, greps for the exact
 //     text, prints only the bounds, and deletes the dump by its exact name. Output: `match bounds=[l,t][r,b]`
@@ -301,12 +316,12 @@
 //   KEYCODE_BACK before any fresh locate. Exit codes added: 92 input lock, 93 own package not in front (pick --id: no system file picker in front; r19: a system file picker visible), 90 picker probe unreadable (r19, restricted serials), 7 file-chooser from Page.enable on (interception refused, tap failed, chooser not opened, file not set or not readable, interception off not acknowledged).
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, resolve } from 'node:path'
-import { lstatSync, readdirSync } from 'node:fs'
+import { lstatSync, readdirSync, statSync } from 'node:fs'
 
 const argv = process.argv.slice(2)
-const sub = ['pick', 'locate-css', 'locate-shot', 'offset', 'tap', 'tap-home', 'swipe', 'hold', 'proc-tasks', 'net-status', 'file-chooser', 'apk-readback'].includes(argv[0]) ? argv.shift() : 'adb'
+const sub = ['pick', 'locate-css', 'locate-shot', 'offset', 'tap', 'tap-home', 'swipe', 'hold', 'proc-tasks', 'net-status', 'file-chooser', 'apk-readback', 'wifi-window'].includes(argv[0]) ? argv.shift() : 'adb'
 const sep = argv.indexOf('--')
 const opts = sep < 0 ? argv : argv.slice(0, sep)
 const rest = sep < 0 ? [] : argv.slice(sep + 1)
@@ -332,7 +347,7 @@ const GUARD_ONLY_FLAGS = new Set([
   '--serial', '--log', '--state', '--out', '--own-package', '--own-ports', '--kit', '--scope-file', '--myfiles',
   '--name', '--x', '--y', '--dx', '--dy', '--to-x', '--to-y', '--delay-ms', '--duration-ms', '--max-age',
   '--png', '--label', '--box', '--port', '--selector', '--text', '--url-contains', '--timeout-s', '--expect-sha256',
-  '--confirm', '--folder', '--wait-s',
+  '--confirm', '--folder', '--wait-s', '--lease', '--token', '--minutes',
 ])
 if (sub === 'adb') {
   const misplaced = rest.map((arg) => arg.split('=', 1)[0]).find((flag) => GUARD_ONLY_FLAGS.has(flag))
@@ -1147,12 +1162,205 @@ function pickerRefusal(needOwnFront) {
 const requireNoPicker = (needOwnFront) => { const f = pickerRefusal(needOwnFront); if (f) die(f.code, f.msg) }
 
 if (restricted) {
-  if (sub === 'pick' || sub === 'proc-tasks' || sub === 'net-status') { needSerial(); refuseRestricted(sub) }
+  if (sub === 'pick' || sub === 'proc-tasks' || sub === 'net-status' || sub === 'wifi-window') { needSerial(); refuseRestricted(sub) }
   if (sub === 'tap') { needSerial(); if (!scopeAllows('tap')) refuseRestricted('tap') }
   // The chained tap-home verb is full-access only: no scope class opens it.
   if (sub === 'tap-home') { needSerial(); refuseRestricted('tap-home') }
   // swipe and hold are full-access only as well, even with a tap scope.
   if (sub === 'swipe' || sub === 'hold') { needSerial(); refuseRestricted(sub) }
+}
+
+// ---- Wi-Fi window (#2428; MC-14170, MC-14171, MC-14176) ----
+// A holder of a live lease on a Note 9 may switch the phone's Wi-Fi on for at most 60 minutes. The window is a record in the lease state (see
+// wifiWindowFor in .claude/scripts/workflow-control.mjs). Every call on a playground serial reads that record before anything else and restores the
+// prior Wi-Fi state first when the window has ended or its lease has lapsed, so a forgotten window cannot outlive the next guard call. The token
+// is only compared by the controller: it is never logged, printed, sent to adb or written to the state.
+// Root of the state: the controller's own default root. Only under ADBG_FAKE_ADB_SCRIPT can ADBG_WORKFLOW_ROOT name another directory, and
+// never the live one; a fake run without it never loads the controller and sees no record.
+const WW_FAKE = !!process.env.ADBG_FAKE_ADB_SCRIPT
+const WW_REQUEST_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}$/
+const WW_TOKEN_RE = /^[A-Za-z0-9-]{16,128}$/
+const WW_RELEASE_MARK = 'WIFI_WINDOW_RELEASE_CHECK'
+const WW_CONTROLLER_FUNCTIONS = ['wifiWindowFor', 'wifiWindowCheck', 'wifiWindowOpen', 'wifiWindowClear', 'wifiWindowTokenOk', 'canonicalRoot']
+const wwFlagged = opts.includes('--lease') || opts.includes('--token')
+let ww = null
+const wwSleep = (ms) => new Promise((res) => setTimeout(res, ms))
+// Exit 88 on every call for this serial while the controller or the record cannot be trusted (MC-14176.3).
+const wwUnavailable = (why) => die(88, `Wi-Fi window state is unavailable on ${serial} (${why}); every call on this serial is refused until it is repaired`)
+async function wwSetup() {
+  if (WW_FAKE && !process.env.ADBG_WORKFLOW_ROOT) return null
+  let ctl
+  try { ctl = await import(new URL('../../../.claude/scripts/workflow-control.mjs', import.meta.url).href) } catch (e) { wwUnavailable(`the lease controller did not load: ${e.code ?? e.name}`) }
+  for (const name of WW_CONTROLLER_FUNCTIONS) if (typeof ctl[name] !== 'function') wwUnavailable(`the lease controller has no ${name}`)
+  if (typeof ctl.defaultRoot !== 'string') wwUnavailable('the lease controller has no defaultRoot')
+  if (!WW_FAKE) return { ctl, root: ctl.defaultRoot }
+  // The test seam: an existing directory that is not the live root, compared by real path, without case on Windows, and by file identity.
+  const fold = (p) => process.platform === 'win32' ? p.toLowerCase() : p
+  let asked, live
+  try { asked = realpathSync.native(ctl.canonicalRoot(process.env.ADBG_WORKFLOW_ROOT)) } catch { die(2, 'ADBG_WORKFLOW_ROOT is not an existing directory') }
+  try { live = realpathSync.native(ctl.defaultRoot) } catch { wwUnavailable('the live workflow root cannot be resolved') }
+  let sameFile = false
+  try { const a = statSync(asked, { bigint: true }), b = statSync(live, { bigint: true }); sameFile = a.dev === b.dev && a.ino === b.ino && a.ino !== 0n } catch { wwUnavailable('the live workflow root cannot be inspected') }
+  if (sameFile || fold(asked) === fold(live)) die(2, 'ADBG_WORKFLOW_ROOT names the live workflow root; the test seam is refused there')
+  return { ctl, root: asked }
+}
+// null (no record) or {record, ended, lapsed, past}; a record that cannot be read or verified ends the call with 88.
+function wwRead() {
+  if (ww === null) return null
+  try { return ww.ctl.wifiWindowFor({ root: ww.root, serial, now: Date.now() }) } catch (e) { return wwUnavailable(`the record cannot be read or verified: ${e.code ?? e.message}`) }
+}
+const WW_PRIOR = new Map([['0', 'off'], ['1', 'on'], ['2', 'on'], ['3', 'off']])
+const WW_SETTLED = new Map([['0', 'off'], ['1', 'on']])
+function wwWifi(table) {
+  const r = runAdb(['shell', 'settings get global wifi_on'], true)
+  return r.code === 0 ? (table.get(r.out.trim()) ?? null) : null
+}
+// The read-back after a switch: up to 15 s at one-second steps (a test may shorten it, under the fake only).
+async function wwReadBack(want) {
+  const asked = WW_FAKE ? Number(process.env.ADBG_WIFI_READBACK_S) : NaN
+  const deadline = performance.now() + (Number.isInteger(asked) && asked >= 1 && asked <= 15 ? asked : 15) * 1000
+  for (;;) {
+    if (wwWifi(WW_SETTLED) === want) return true
+    if (performance.now() >= deadline) return false
+    await wwSleep(1000)
+  }
+}
+// Sends the switch that reaches `state` and reads it back.
+async function wwSwitch(state) {
+  runAdb(['shell', `svc wifi ${state === 'on' ? 'enable' : 'disable'}`], true)
+  return wwReadBack(state)
+}
+// Restores the record's prior state and clears the record by compare-and-swap. A cleared, absent or newer record all count as done once the
+// read-back matched; a failed read-back keeps the record and returns false.
+async function wwRestore(record, label) {
+  logLine(`WIFI-WINDOW ${label} request=${record.request} prior=${record.prior}`)
+  if (!(await wwSwitch(record.prior))) return false
+  let outcome
+  try { outcome = ww.ctl.wifiWindowClear({ root: ww.root, serial, expect: { request: record.request, openedAt: record.openedAt } }) } catch (e) { return wwUnavailable(`the record cannot be cleared: ${e.code ?? e.message}`) }
+  logLine(`WIFI-WINDOW restored request=${record.request} prior=${record.prior} record=${outcome}`)
+  return true
+}
+const wwRestoreFailed = (record) => die(88, `the Wi-Fi window on ${serial} could not be restored to ${record.prior}; the record is kept and every call on this serial is refused until Wi-Fi reads ${record.prior}`)
+// Runs before every verb on a playground serial. An idle serial costs one state read and writes nothing.
+async function wwPreflight() {
+  const w = wwRead()
+  if (w === null || !w.ended) return
+  if (!(await wwRestore(w.record, w.lapsed ? 'restore-after-lapse' : 'restore-after-end'))) wwRestoreFailed(w.record)
+}
+// After an enable: the record must still be ours. If a concurrent close removed or replaced it, put the prior state back from memory.
+async function wwStillOpen(record) {
+  const w = wwRead()
+  if (w !== null && w.record.request === record.request && w.record.openedAt === record.openedAt) return
+  logLine(`WIFI-WINDOW closed-concurrently request=${record.request} prior=${record.prior}`)
+  if (!(await wwSwitch(record.prior))) die(88, `the Wi-Fi window record on ${serial} is gone and Wi-Fi did not read back ${record.prior}; Wi-Fi may be on; stop and hand back`)
+  die(86, `the Wi-Fi window on ${serial} was closed concurrently; Wi-Fi is back to ${record.prior}`)
+}
+// svc wifi enable|disable as one exact printable-ASCII shell string, blanks collapsed; every other form is null.
+function wwSvcForm(args) {
+  if (args.length !== 2 || args[0] !== 'shell' || !/^[\x20-\x7e]*$/.test(args[1])) return null
+  const m = args[1].trim().replace(/ +/g, ' ').match(/^svc wifi (enable|disable)$/)
+  return m ? m[1] : null
+}
+// The only plain-call exception to DZ-8: the exact svc wifi form, with --lease and --token, inside an unended window of that request.
+function wwAuthorize() {
+  const lease = opt('--lease'), token = opt('--token')
+  if (lease === null || token === null) return { ok: false, why: '--lease and --token are both required' }
+  if (!WW_REQUEST_RE.test(lease) || !WW_TOKEN_RE.test(token)) return { ok: false, why: '--lease or --token is malformed' }
+  const w = wwRead()
+  if (w === null) return { ok: false, why: `no Wi-Fi window is open on ${serial}` }
+  if (w.ended) return { ok: false, why: 'the Wi-Fi window has ended' }
+  if (w.record.request !== lease) return { ok: false, why: 'the open window belongs to another request' }
+  let tokenOk
+  try { tokenOk = ww.ctl.wifiWindowTokenOk({ root: ww.root, request: lease, serial, token }) } catch (e) { return wwUnavailable(`the lease cannot be read: ${e.code ?? e.message}`) }
+  return tokenOk ? { ok: true, record: w.record } : { ok: false, why: 'the token does not match the lease' }
+}
+// The wifi-window verb: `wifi-window open|close|status` followed by --key value pairs, each key once, no `--` section.
+function wwWalk(allowed) {
+  if (sep >= 0) die(2, 'wifi-window takes no adb arguments after --')
+  const given = new Map()
+  const tail = opts.slice(1)
+  for (let i = 0; i < tail.length; i += 2) {
+    if (!allowed.includes(tail[i]) || given.has(tail[i]) || tail[i + 1] === undefined || tail[i + 1].startsWith('--')) die(2, `wifi-window: unexpected, duplicate or valueless option (allowed: ${allowed.join(' ')})`)
+    given.set(tail[i], tail[i + 1])
+  }
+  return given
+}
+function wwLeaseToken(given) {
+  const lease = given.get('--lease'), token = given.get('--token')
+  if (lease === undefined || !WW_REQUEST_RE.test(lease)) die(2, 'wifi-window needs --lease <request id>')
+  if (token === undefined || !WW_TOKEN_RE.test(token)) die(2, 'wifi-window needs --token <16-128 letters, digits or dashes>')
+  return { lease, token }
+}
+// Open fails: 87 for any lease or token refusal, 86 when a window already exists, 2 for a bad argument, 88 when the state cannot be written.
+function wwOpenFailed(e) {
+  if (e?.kind === 'lease') die(87, `wifi-window refused: ${e.message}`)
+  if (e?.kind === 'exists') die(86, `wifi-window refused: ${e.message}`)
+  if (e?.kind === 'arg') die(2, `wifi-window refused: ${e.message}`)
+  wwUnavailable(`the record cannot be written: ${e?.code ?? e?.message}`)
+}
+async function wwOpen() {
+  const given = wwWalk(['--serial', '--log', '--lease', '--token', '--minutes'])
+  const { lease, token } = wwLeaseToken(given)
+  const minutesText = given.get('--minutes')
+  if (minutesText === undefined || !/^[1-9]\d?$/.test(minutesText) || Number(minutesText) > 60) die(2, 'wifi-window open needs --minutes, an integer from 1 to 60')
+  const minutes = Number(minutesText)
+  // The lease root's own controller must refuse a release while a window is open; until it does, no window opens.
+  let markText = ''
+  try { markText = readFileSync(resolve(ww.root, '.claude/scripts/workflow-control.mjs'), 'utf8') } catch { /* an unreadable controller has no marker */ }
+  if (!markText.includes(WW_RELEASE_MARK)) die(87, 'wifi-window refused: the lease root\'s controller does not yet refuse a lease release over an open window; update that checkout first')
+  try { ww.ctl.wifiWindowCheck({ root: ww.root, request: lease, token, serial, now: Date.now() }) } catch (e) { wwOpenFailed(e) }
+  const prior = wwWifi(WW_PRIOR)
+  if (prior === null) die(4, `wifi-window open: the Wi-Fi state of ${serial} cannot be read; nothing was changed`)
+  let record
+  try { record = ww.ctl.wifiWindowOpen({ root: ww.root, request: lease, token, serial, prior, minutes, now: Date.now() }) } catch (e) { wwOpenFailed(e) }
+  logLine(`WIFI-WINDOW open request=${lease} prior=${prior} minutes=${minutes} endsAt=${new Date(record.endsAt).toISOString()}`)
+  runAdb(['shell', 'svc wifi enable'], true)
+  await wwStillOpen(record)
+  if (!(await wwReadBack('on'))) {
+    if (!(await wwRestore(record, 'restore-after-failed-enable'))) wwRestoreFailed(record)
+    die(4, `wifi-window open: Wi-Fi did not read back on for ${serial}; the prior state (${prior}) was restored`)
+  }
+  console.log(`wifi-window open serial=${serial} prior=${prior} endsAt=${new Date(record.endsAt).toISOString()}`)
+  process.exit(0)
+}
+async function wwClose() {
+  const { lease, token } = wwLeaseToken(wwWalk(['--serial', '--log', '--lease', '--token']))
+  const w = wwRead()
+  if (w === null) die(86, `wifi-window close: no Wi-Fi window is open on ${serial}`)
+  let tokenOk = false
+  try { tokenOk = w.record.request === lease && ww.ctl.wifiWindowTokenOk({ root: ww.root, request: lease, serial, token }) } catch (e) { wwUnavailable(`the lease cannot be read: ${e.code ?? e.message}`) }
+  if (!tokenOk) {
+    // A window that has ended is restored whoever asks; the refusal itself stays.
+    if (w.ended && !(await wwRestore(w.record, w.lapsed ? 'restore-after-lapse' : 'restore-after-end'))) wwRestoreFailed(w.record)
+    die(87, `wifi-window close refused: the request or token does not own the open window on ${serial}`)
+  }
+  if (!(await wwRestore(w.record, w.lapsed ? 'close-after-lapse' : w.past ? 'close-after-end' : 'close'))) wwRestoreFailed(w.record)
+  console.log(`wifi-window closed serial=${serial} prior=${w.record.prior}`)
+  process.exit(0)
+}
+function wwStatus() {
+  wwWalk(['--serial', '--log'])
+  const w = wwRead()
+  console.log(w === null ? `wifi-window none serial=${serial}` : `wifi-window open serial=${serial} prior=${w.record.prior} endsAt=${new Date(w.record.endsAt).toISOString()}`)
+  process.exit(0)
+}
+if (sub === 'wifi-window') {
+  needSerial()
+  if (!playground) die(97, 'wifi-window is allowed only on the playground serials')
+  if (!['open', 'close', 'status'].includes(opts[0])) die(2, 'wifi-window takes open, close or status first')
+}
+if (playground) {
+  if (wwFlagged && sub !== 'adb' && sub !== 'wifi-window') die(2, '--lease and --token belong to wifi-window and to svc wifi enable|disable inside an open window')
+  if (wwFlagged && sub === 'adb' && rest.length === 3 && rest[0] === 'exec-out' && rest[1] === 'screencap' && rest[2] === '-p') die(2, '--lease and --token belong to wifi-window and to svc wifi enable|disable inside an open window')
+  if (WW_FAKE && !process.env.ADBG_WORKFLOW_ROOT && (wwFlagged || sub === 'wifi-window')) die(2, 'fake adb needs ADBG_WORKFLOW_ROOT for Wi-Fi window calls')
+  ww = await wwSetup()
+  // close owns its record: it restores through its own path, and a refused close restores an ended window itself.
+  if (!(sub === 'wifi-window' && opts[0] === 'close')) await wwPreflight()
+  if (sub === 'wifi-window') {
+    if (opts[0] === 'open') await wwOpen()
+    if (opts[0] === 'close') await wwClose()
+    wwStatus()
+  }
 }
 
 // r17: --myfiles is the My Files mode of pick, tap and hold, on phone 1 only (restricted serials were refused above, exit 95).
@@ -1174,7 +1382,19 @@ if (sub === 'adb') {
   // below are not consulted on this profile.
   if (playground && !(rest.length === 3 && rest[0] === 'exec-out' && rest[1] === 'screencap' && rest[2] === '-p')) {
     const f = note9Refusal(rest)
-    if (f) die(f.code, f.msg)
+    // The one exception to DZ-8 (#2428): the exact svc wifi form with --lease and --token inside an unended window of that request. Any other
+    // call that carries --lease or --token is refused as the profile refuses it, or exits 2 when the profile would have let it through.
+    const svc = wwSvcForm(rest)
+    const via = wwFlagged && svc !== null ? wwAuthorize() : null
+    if (wwFlagged && !via?.ok && !f) die(2, '--lease and --token belong to wifi-window and to svc wifi enable|disable inside an open window')
+    if (f && !via?.ok) die(f.code, via === null || f.code !== 89 ? f.msg : `${f.msg} (Wi-Fi window: ${via.why})`)
+    if (via?.ok) {
+      logPlayground('extended', rest)
+      logLine(`WIFI-WINDOW svc wifi ${svc} request=${via.record.request}`)
+      const sent = runAdb(['shell', `svc wifi ${svc}`], false)
+      if (svc === 'enable') await wwStillOpen(via.record)
+      process.exit(sent.code)
+    }
     logPlayground(allowedPlain(rest) ? 'r11' : 'extended', rest)
     process.exit(runAdb(dlBinShell(rest) || rest, false).code)
   }
