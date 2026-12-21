@@ -15,8 +15,22 @@ object SafTreePolicy {
   const val EXTRA_INITIAL_URI = "android.provider.extra.INITIAL_URI"
 
   // The app accepts Internal storage only; a picker opened on the Downloads root returns a
-  // Downloads-provider tree that is refused.
-  const val INTERNAL_STORAGE_ROOT_URI = "content://com.android.externalstorage.documents/document/primary%3A"
+  // Downloads-provider tree that is refused. Every picker start is a document URI under this prefix.
+  const val INTERNAL_STORAGE_DOCUMENT_PREFIX = "content://com.android.externalstorage.documents/document/primary%3A"
+  const val INTERNAL_STORAGE_ROOT_URI = INTERNAL_STORAGE_DOCUMENT_PREFIX
+
+  private const val MAX_INITIAL_URI_CHARS = 512
+
+  // The picker's start location: the requested URI only when it is an Internal storage document URI of
+  // printable ASCII without '?' or '#' and of bounded length; anything else opens at the Internal
+  // storage root, so a caller can never aim the picker at another provider.
+  fun initialUriFor(requested: String?): String {
+    val acceptable = requested != null &&
+      requested.startsWith(INTERNAL_STORAGE_DOCUMENT_PREFIX) &&
+      requested.length <= MAX_INITIAL_URI_CHARS &&
+      requested.all { it.code in 0x21..0x7E && it != '?' && it != '#' }
+    return if (acceptable) requested!! else INTERNAL_STORAGE_ROOT_URI
+  }
 
   // A listing above this many rows is refused rather than cut short: a silently truncated listing would
   // read as a complete folder.

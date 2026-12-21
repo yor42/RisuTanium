@@ -33,3 +33,10 @@ On externalstorage, through a detached descriptor and `android.system.Os` calls:
 - Tag: picker behaviour. Source: issue #2446, the #2436 acceptance run on Note 9 phone 1.
 
 `folder_pick` passes `DocumentsContract.EXTRA_INITIAL_URI` set to the Internal storage root (`content://com.android.externalstorage.documents/document/primary%3A`) on every build, not only the measure build. The app accepts Internal storage only, so a picker that opens on the Downloads root leads a user to a folder that comes back through the Downloads provider and is refused as provider-unsupported; opening on Internal storage removes that dead end for people as well as for the scripted D-8 run. The extra is a hint: the user can still navigate elsewhere and the refusal stays the guard.
+
+### MC-14134 — S1b measure builds start the picker inside the self-test fixture, 2026-12-21
+
+- Kind: scope cut (decided only to let the scripted D-8 run reach the fixture; no product behaviour changes; the deferred part is a general scroll or enter-by-name route, which the guard session owns)
+- Tag: measure-only picker start. Source: lane A direction after guard PR #2520.
+
+A build with the Rust feature `measure` passes `initialUri = .../document/primary%3ARisuSafSelftest` to the `pick` verb, so the system tree picker opens inside the self-test fixture and the guard's `pick --confirm folder --folder RisuSafSelftest` can confirm it without scrolling. Every other build sends no start and the picker opens at the Internal storage root (MC-14133). Kotlin keeps only an Internal storage document URI of printable ASCII (no `?` or `#`, at most 512 characters) and otherwise opens at the root, so a caller cannot aim the picker at another provider.

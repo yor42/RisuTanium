@@ -39,7 +39,8 @@ class SafTreePlugin(activity: Activity) : Plugin(activity) {
           Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
           Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
       )
-      intent.putExtra(SafTreePolicy.EXTRA_INITIAL_URI, Uri.parse(SafTreePolicy.INTERNAL_STORAGE_ROOT_URI))
+      val requested = try { invoke.getArgs().getString("initialUri") } catch (_: Throwable) { null }
+      intent.putExtra(SafTreePolicy.EXTRA_INITIAL_URI, Uri.parse(SafTreePolicy.initialUriFor(requested)))
       startActivityForResult(invoke, intent, "pickResult")
     } catch (error: Throwable) {
       settle(invoke) { it.reject(SafTreePolicy.kindFor(error)) }

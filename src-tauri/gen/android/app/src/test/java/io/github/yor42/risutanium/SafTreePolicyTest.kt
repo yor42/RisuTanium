@@ -263,6 +263,22 @@ class SafTreePolicyTest {
   }
 
   @Test
+  fun initialUriKeepsOnlyAnInternalStorageDocumentUri() {
+    val root = SafTreePolicy.INTERNAL_STORAGE_ROOT_URI
+    val fixture = "content://com.android.externalstorage.documents/document/primary%3ARisuSafSelftest"
+    assertEquals(root, SafTreePolicy.initialUriFor(null))
+    assertEquals(root, SafTreePolicy.initialUriFor(""))
+    assertEquals(fixture, SafTreePolicy.initialUriFor(fixture))
+    assertEquals(root, SafTreePolicy.initialUriFor("content://com.android.providers.downloads.documents/tree/downloads"))
+    assertEquals(root, SafTreePolicy.initialUriFor(fixture + " x"))
+    assertEquals(root, SafTreePolicy.initialUriFor(fixture + "#frag"))
+    assertEquals(root, SafTreePolicy.initialUriFor(fixture + "?q=1"))
+    assertEquals(root, SafTreePolicy.initialUriFor(fixture + "\u00e9"))
+    assertEquals(root, SafTreePolicy.initialUriFor(root + "a".repeat(600)))
+    assertEquals(root, SafTreePolicy.initialUriFor(root + "a".repeat(512 - root.length + 1)))
+    assertEquals(root + "a".repeat(512 - root.length), SafTreePolicy.initialUriFor(root + "a".repeat(512 - root.length)))
+  }
+  @Test
   fun afterCallTagsEveryPostCallFailureUncertain() {
     val failures = listOf<Throwable>(
       java.io.IOException("io"),

@@ -632,6 +632,9 @@ fn map_invoke_error(error: tauri::plugin::mobile::PluginInvokeError) -> CallErro
     }
 }
 
+#[cfg(all(target_os = "android", feature = "measure"))]
+const MEASURE_PICKER_START: &str = "content://com.android.externalstorage.documents/document/primary%3ARisuSafSelftest";
+
 #[cfg(target_os = "android")]
 impl<R: Runtime> Transport for tauri::plugin::PluginHandle<R> {
     fn call(&self, verb: &str, args: Value) -> Result<Value, CallError> {
@@ -640,6 +643,12 @@ impl<R: Runtime> Transport for tauri::plugin::PluginHandle<R> {
 
     fn pick(&self) -> PickFuture {
         let handle = self.clone();
-        Box::pin(async move { handle.run_mobile_plugin_async::<Value>(wire::VERB_PICK, json!({})).await.map_err(map_invoke_error) })
+        // Measure builds start the picker inside the self-test fixture so a scripted run reaches it
+        // without scrolling; other builds start at the Internal storage root.
+        #[cfg(feature = "measure")]
+        let args = json!({ "initialUri": MEASURE_PICKER_START });
+        #[cfg(not(feature = "measure"))]
+        let args = json!({});
+        Box::pin(async move { handle.run_mobile_plugin_async::<Value>(wire::VERB_PICK, args).await.map_err(map_invoke_error) })
     }
 }
