@@ -5,7 +5,7 @@
 import type { Chat, character } from '../../../../storage/database.svelte'
 import { buildColdStub } from '../../../tests/coldStubFixture'
 import type { ColdCopyOutcome } from '../../../coldCharacterRestore'
-import { admitItem, loadAdmitted, type AdmittedSource, type AppDataPart, type Slot } from '../appDataAdmit'
+import { admitItem, loadAdmitted, type AdmittedCharacterSource, type AppDataPart, type Slot } from '../appDataAdmit'
 
 export const CONNECTION_KEY = 'sk-conn-0123456789abcdefKEY1'
 export const PRESET_KEY = 'sk-preset-0123456789abcdefKEY2'
@@ -94,7 +94,7 @@ export async function admittedSourceOf(
     part: AppDataPart = 'info',
     db: object = makeDb(),
     readCold?: (stub: Slot) => Promise<ColdCopyOutcome>,
-): Promise<AdmittedSource> {
+): Promise<AdmittedCharacterSource> {
     const item = admitItem(owner, [owner], new Set([owner.chaId]))
     if (!item) {
         throw new Error('fixture character is not admissible')

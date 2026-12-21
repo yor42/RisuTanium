@@ -1,5 +1,5 @@
 /**
- * The one reader of raw character field text. `partText` composes a part as fixed-order `label: value` lines and
+ * The one reader of raw character, module and preset field text. `partText` composes a part as fixed-order `label: value` lines and
  * redacts the whole composition, so every snippet, preview, range and search runs over text that holds no known key.
  * Search folds case per code point and maps each match back to a code point offset of the original text.
  */
@@ -40,72 +40,148 @@ function listOf(value: unknown): unknown[] {
 
 /** The number of entries of a list part, or null for a text part. */
 export function entryCount(source: AdmittedSource, part: AppDataPart): number | null {
-    const owner = source.character
-    switch (part) {
-        case 'greetings': return listOf(owner.alternateGreetings).length
-        case 'lorebook': return listOf(owner.globalLore).length
-        case 'regex': return listOf(owner.customscript).length
-        case 'scripts': return listOf(owner.triggerscript).length
-        case 'chat': return listOf(source.chat?.message).length
-        default: return null
+    switch (source.kind) {
+        case 'character': {
+            const owner = source.character
+            switch (part) {
+                case 'greetings': return listOf(owner.alternateGreetings).length
+                case 'lorebook': return listOf(owner.globalLore).length
+                case 'regex': return listOf(owner.customscript).length
+                case 'scripts': return listOf(owner.triggerscript).length
+                case 'chat': return listOf(source.chat?.message).length
+                default: return null
+            }
+        }
+        case 'module':
+            switch (part) {
+                case 'lorebook': return listOf(source.module.lorebook).length
+                case 'regex': return listOf(source.module.regex).length
+                case 'scripts': return listOf(source.module.trigger).length
+                default: return null
+            }
+        case 'preset':
+            switch (part) {
+                case 'prompt_template': return listOf(source.preset.promptTemplate).length
+                case 'regex': return listOf(source.preset.regex).length
+                default: return null
+            }
     }
 }
 
+function loreText(value: unknown): string {
+    const lore = recordOf(value)
+    return lines([
+        ['comment', lore.comment], ['key', lore.key], ['secondkey', lore.secondkey],
+        ['mode', lore.mode], ['alwaysActive', lore.alwaysActive], ['content', lore.content],
+    ])
+}
+
+function regexText(value: unknown): string {
+    const script = recordOf(value)
+    return lines([
+        ['comment', script.comment], ['type', script.type], ['in', script.in], ['out', script.out], ['flag', script.flag],
+    ])
+}
+
+function triggerText(value: unknown): string {
+    const row = recordOf(value)
+    return lines([
+        ['comment', row.comment], ['type', row.type], ['conditions', row.conditions], ['effect', row.effect],
+    ])
+}
+
+function promptText(value: unknown): string {
+    const item = recordOf(value)
+    return lines([
+        ['type', item.type], ['type2', item.type2], ['role', item.role], ['role2', item.role2], ['name', item.name], ['text', item.text],
+        ['innerFormat', item.innerFormat], ['defaultText', item.defaultText], ['rangeStart', item.rangeStart], ['rangeEnd', item.rangeEnd], ['depth', item.depth],
+    ])
+}
+
 function entryText(source: AdmittedSource, part: AppDataPart, index: number): string {
-    const owner = source.character
-    switch (part) {
-        case 'greetings':
-            return shown(listOf(owner.alternateGreetings)[index])
-        case 'lorebook': {
-            const lore = recordOf(listOf(owner.globalLore)[index])
-            return lines([
-                ['comment', lore.comment], ['key', lore.key], ['secondkey', lore.secondkey],
-                ['mode', lore.mode], ['alwaysActive', lore.alwaysActive], ['content', lore.content],
-            ])
+    switch (source.kind) {
+        case 'character': {
+            const owner = source.character
+            switch (part) {
+                case 'greetings': return shown(listOf(owner.alternateGreetings)[index])
+                case 'lorebook': return loreText(listOf(owner.globalLore)[index])
+                case 'regex': return regexText(listOf(owner.customscript)[index])
+                case 'scripts': return triggerText(listOf(owner.triggerscript)[index])
+                case 'chat': return shown(recordOf(listOf(source.chat?.message)[index]).data)
+                default: return ''
+            }
         }
-        case 'regex': {
-            const script = recordOf(listOf(owner.customscript)[index])
-            return lines([
-                ['comment', script.comment], ['type', script.type], ['in', script.in], ['out', script.out], ['flag', script.flag],
-            ])
+        case 'module':
+            switch (part) {
+                case 'lorebook': return loreText(listOf(source.module.lorebook)[index])
+                case 'regex': return regexText(listOf(source.module.regex)[index])
+                case 'scripts': return triggerText(listOf(source.module.trigger)[index])
+                default: return ''
+            }
+        case 'preset':
+            switch (part) {
+                case 'prompt_template': return promptText(listOf(source.preset.promptTemplate)[index])
+                case 'regex': return regexText(listOf(source.preset.regex)[index])
+                default: return ''
+            }
+    }
+}
+
+/** The fixed-order lines of a text part; a part the kind does not have is ''. */
+function textLines(source: AdmittedSource, part: AppDataPart): string {
+    switch (source.kind) {
+        case 'character': {
+            const owner = source.character
+            switch (part) {
+                case 'info':
+                    return lines([
+                        ['name', owner.name], ['chaId', owner.chaId], ['desc', owner.desc], ['personality', owner.personality],
+                        ['scenario', owner.scenario], ['firstMessage', owner.firstMessage], ['exampleMessage', owner.exampleMessage],
+                        ['systemPrompt', owner.systemPrompt], ['postHistoryInstructions', owner.postHistoryInstructions],
+                        ['replaceGlobalNote', owner.replaceGlobalNote], ['tags', owner.tags], ['creator', owner.creator],
+                        ['characterVersion', owner.characterVersion],
+                    ])
+                case 'creator_notes':
+                    return shown(owner.creatorNotes)
+                case 'background':
+                    return lines([['backgroundHTML', owner.backgroundHTML], ['backgroundCSS', owner.backgroundCSS]])
+                default:
+                    return ''
+            }
         }
-        case 'scripts': {
-            const row = recordOf(listOf(owner.triggerscript)[index])
+        case 'module':
+            switch (part) {
+                case 'info':
+                    return lines([['name', source.module.name], ['id', source.module.id], ['namespace', source.module.namespace], ['description', source.module.description]])
+                case 'background':
+                    return lines([['backgroundEmbedding', source.module.backgroundEmbedding]])
+                default:
+                    return ''
+            }
+        case 'preset':
+            if (part !== 'info') {
+                return ''
+            }
             return lines([
-                ['comment', row.comment], ['type', row.type], ['conditions', row.conditions], ['effect', row.effect],
+                ['name', source.preset.name], ['id', source.preset.id], ['temperature', source.preset.temperature], ['maxContext', source.preset.maxContext],
+                ['maxResponse', source.preset.maxResponse], ['frequencyPenalty', source.preset.frequencyPenalty], ['PresensePenalty', source.preset.PresensePenalty],
+                ['top_p', source.preset.top_p], ['top_k', source.preset.top_k], ['repetition_penalty', source.preset.repetition_penalty],
+                ['min_p', source.preset.min_p], ['top_a', source.preset.top_a], ['mainPrompt', source.preset.mainPrompt],
+                ['jailbreak', source.preset.jailbreak], ['globalNote', source.preset.globalNote],
             ])
-        }
-        case 'chat':
-            return shown(recordOf(listOf(source.chat?.message)[index]).data)
-        default:
-            return ''
     }
 }
 
 function wholeText(source: AdmittedSource, part: AppDataPart): string {
-    const owner = source.character
-    switch (part) {
-        case 'info':
-            return lines([
-                ['name', owner.name], ['chaId', owner.chaId], ['desc', owner.desc], ['personality', owner.personality],
-                ['scenario', owner.scenario], ['firstMessage', owner.firstMessage], ['exampleMessage', owner.exampleMessage],
-                ['systemPrompt', owner.systemPrompt], ['postHistoryInstructions', owner.postHistoryInstructions],
-                ['replaceGlobalNote', owner.replaceGlobalNote], ['tags', owner.tags], ['creator', owner.creator],
-                ['characterVersion', owner.characterVersion],
-            ])
-        case 'creator_notes':
-            return shown(owner.creatorNotes)
-        case 'background':
-            return lines([['backgroundHTML', owner.backgroundHTML], ['backgroundCSS', owner.backgroundCSS]])
-        default: {
-            const count = entryCount(source, part) ?? 0
-            const entries: string[] = []
-            for (let at = 0; at < count; at++) {
-                entries.push(entryText(source, part, at))
-            }
-            return entries.join(part === 'chat' ? '\n' : '\n\n')
-        }
+    if (isTextPart(part)) {
+        return textLines(source, part)
     }
+    const count = entryCount(source, part) ?? 0
+    const entries: string[] = []
+    for (let at = 0; at < count; at++) {
+        entries.push(entryText(source, part, at))
+    }
+    return entries.join(part === 'chat' ? '\n' : '\n\n')
 }
 
 /**

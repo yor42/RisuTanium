@@ -1,9 +1,10 @@
 /**
- * The app-data client: six read tools over the characters of the user's app, and one that moves the run's target. The
+ * The app-data client: read tools over the characters, modules and presets of the user's app, and one that moves the run's target. The
  * client lists no tools itself (`getToolList` is empty), so nothing advertises it until a later stage sets the
  * `appData` flag of `advertisedFor`. A call reads only through the run's registration (`registerAppDataRun`): a loop
  * with none, or one that does not skip plugin interceptors, or a call with no loop (the Playground), is refused before
- * any argument is read. Every character field reaches the model through `partText`, which takes only an admitted source.
+ * any argument is read. Every character, module and preset field reaches the model through `partText`, which takes only an
+ * admitted source. A module is readable only when the open character holds it; every module and preset with its own id is listed.
  */
 import { MCPClientLike } from '../internalmcp'
 import type { MCPTool, RPCToolCallContent } from '../mcplib'
@@ -14,16 +15,18 @@ import { irisTargetOf, registerIrisTarget, type IrisTarget } from '../../../iris
 import { DBState } from '../../../stores.svelte'
 import type { ColdCopyOutcome } from '../../coldCharacterRestore'
 import {
-    admitItem, listableItems, loadAdmitted, type AdmittedItem, type AdmittedSource, type AppDataPart, type LoadOptions, type LoadResult, type Slot,
+    admitItem, listableItems, listableModules, listablePresets, loadAdmitted, loadAdmittedModule, loadAdmittedPreset,
+    type AdmittedCharacterSource, type AdmittedItem, type AdmittedModule, type AdmittedSource, type AppDataPart, type LoadOptions, type LoadResult, type Slot,
 } from './appDataAdmit'
+import { moduleScopeOf } from './appDataModules'
 import { buildRedactor } from './appDataRedact'
 import { entryCount, isTextPart, partText, searchOffsets } from './appDataText'
 import {
     CLIP_ID_NAME_BYTES, CLIP_PREVIEW_BYTES, CLIP_SNIPPET_CODE_POINTS, PAGE_BUDGET, clipBytes, clipCodePoints, takeEntriesWithinBytes, takeWithinBytes,
 } from './appDataPage'
-import { resolveCharacter } from './appDataResolve'
+import { resolveCharacter, resolveModule, resolvePreset } from './appDataResolve'
 import {
-    APPDATA_URL, CHAT_NOT_LOADED, FAILED, NOT_LOADED, PRIVATE, REFUSAL, SCOPE, UNAVAILABLE,
+    APPDATA_URL, CHAT_NOT_LOADED, FAILED, MODULE_SCOPE, NOT_LOADED, PRIVATE, REFUSAL, SCOPE, UNAVAILABLE,
     askerOf, auditAppData, auditRefusalOnce, finishResult, grantOnce, initialTargetOf, isAppDataRun, refusal, scopeOf, targetChaIdOf,
 } from './appDataRun'
 
@@ -39,16 +42,23 @@ export const APPDATA_OPEN_TOOL = 'app_open_character'
 /** The tools whose class is `read`; opening a character only moves the run's target and is `free`. */
 export const APPDATA_READ_TOOLS: readonly string[] = [APPDATA_LIST_TOOL, APPDATA_SEARCH_TOOL, APPDATA_READ_TOOL, APPDATA_READ_CHAT_TOOL, APPDATA_READ_SETTINGS_TOOL]
 
-const READ_PARTS = ['info', 'greetings', 'creator_notes', 'background', 'lorebook', 'regex', 'scripts'] as const
-const SEARCH_PARTS: readonly AppDataPart[] = READ_PARTS
+const CHARACTER_PARTS = ['info', 'greetings', 'creator_notes', 'background', 'lorebook', 'regex', 'scripts'] as const
+const MODULE_PARTS = ['info', 'lorebook', 'regex', 'scripts', 'background'] as const
+const PRESET_PARTS = ['info', 'prompt_template', 'regex'] as const
+const READ_PARTS = [...CHARACTER_PARTS, 'prompt_template'] as const
+const SEARCH_PARTS: readonly AppDataPart[] = CHARACTER_PARTS
 
-const KIND_PROPERTY = { type: 'string', description: 'Always "character".' }
+type AppDataKind = 'character' | 'module' | 'preset'
+
+const PARTS_OF_KIND: Readonly<Record<AppDataKind, readonly string[]>> = { character: CHARACTER_PARTS, module: MODULE_PARTS, preset: PRESET_PARTS }
+
+const KIND_PROPERTY = { type: 'string', enum: ['character', 'module', 'preset'], description: 'What to list or read: "character", "module" or "preset".' }
 const OFFSET_PROPERTY = { type: 'integer', description: 'Where the page starts, as returned in "next" of the previous page.' }
 
 export const APPDATA_TOOLS: readonly MCPTool[] = [
     {
         name: APPDATA_LIST_TOOL,
-        description: 'List the characters of the app by name and id. Content is not shown.',
+        description: 'List the characters, modules or presets of the app by name and id. Content is not shown.',
         inputSchema: { type: 'object', properties: { kind: KIND_PROPERTY, query: { type: 'string', description: 'Only names containing this text.' }, offset: OFFSET_PROPERTY }, required: ['kind'] },
     },
     {
@@ -58,12 +68,12 @@ export const APPDATA_TOOLS: readonly MCPTool[] = [
     },
     {
         name: APPDATA_READ_TOOL,
-        description: 'Read one part of a character: info, greetings, creator_notes, background, lorebook, regex or scripts. A list part returns previews; give "index" for one entry.',
+        description: 'Read one part of a character, module or preset. A character has info, greetings, creator_notes, background, lorebook, regex and scripts; a module has info, lorebook, regex, scripts and background and is readable only when the open character holds it; a preset has info, prompt_template and regex. A list part returns previews; give "index" for one entry.',
         inputSchema: {
             type: 'object',
             properties: {
                 kind: KIND_PROPERTY,
-                id: { type: 'string', description: 'The id or name of the character.' },
+                id: { type: 'string', description: 'The id or name of the character, module or preset.' },
                 part: { type: 'string', enum: [...READ_PARTS] },
                 index: { type: 'integer', description: 'One entry of a list part.' },
                 offset: OFFSET_PROPERTY,
@@ -78,7 +88,7 @@ export const APPDATA_TOOLS: readonly MCPTool[] = [
     },
     {
         name: APPDATA_READ_SETTINGS_TOOL,
-        description: 'Read a few general settings of the app.',
+        description: 'Read a few general settings of the app, including the ids of the modules enabled for all chats.',
         inputSchema: { type: 'object', properties: {} },
     },
     {
@@ -94,8 +104,9 @@ const AMBIGUOUS_IDS_MAX = 20
 const AMBIGUOUS_ID_POINTS = 128
 const SEARCH_COLLECT_MAX = 1000
 const ENTRY_CANDIDATES_MAX = 256
+const ENABLED_MODULES_MAX = 100
 
-/** The values of the eleven settings the model may read; each has the one type below, anything else reads as absent. */
+/** The values of the eleven plain settings the model may read, besides the enabled module ids; each has the one type below, anything else reads as absent. */
 const SETTING_KEYS: ReadonlyArray<readonly [string, 'string' | 'number']> = [
     ['language', 'string'], ['theme', 'string'], ['textTheme', 'string'], ['zoomsize', 'number'], ['lineHeight', 'number'],
     ['temperature', 'number'], ['maxContext', 'number'], ['maxResponse', 'number'], ['frequencyPenalty', 'number'],
@@ -130,6 +141,10 @@ function pointsOf(text: string): number {
     return count
 }
 
+function kindOf(value: unknown): AppDataKind | null {
+    return value === 'character' || value === 'module' || value === 'preset' ? value : null
+}
+
 function loadFailure(status: Exclude<LoadResult['status'], 'ok'>): RPCToolCallContent[] {
     switch (status) {
         case 'private': return refusal(PRIVATE)
@@ -149,7 +164,7 @@ export class AppDataClient extends MCPClientLike {
         this.deps = deps
         this.serverInfo.serverInfo.name = 'App data'
         this.serverInfo.serverInfo.version = '1.0.0'
-        this.serverInfo.instructions = 'Read characters and general settings of the app.'
+        this.serverInfo.instructions = 'Read characters, modules, presets and general settings of the app.'
     }
 
     async getToolList(): Promise<MCPTool[]> {
@@ -205,16 +220,13 @@ export class AppDataClient extends MCPClientLike {
             case 'in-scope':
                 return { item: resolved.item }
             case 'ambiguous':
-            case 'ambiguous-listed': {
-                const names = buildRedactor(DBState.db, null)
-                const ids = resolved.ids.slice(0, AMBIGUOUS_IDS_MAX).map((id) => clipCodePoints(names(id), AMBIGUOUS_ID_POINTS).text)
-                return { answer: refusal(`Error: several characters match that name; use the id of one of: ${ids.join(', ')}`) }
-            }
+            case 'ambiguous-listed':
+                return { answer: this.ambiguous('characters', resolved.ids) }
             case 'out-of-scope': {
                 const listed = resolved.listed
                 const asker = askerOf(loop)
                 if (asker === undefined) {
-                    auditRefusalOnce(loop, tool, listed.chaId)
+                    auditRefusalOnce(loop, tool, { kind: 'character', id: listed.chaId })
                     return { answer: refusal(SCOPE) }
                 }
                 let granted = false
@@ -223,7 +235,7 @@ export class AppDataClient extends MCPClientLike {
                 } catch {
                     granted = false
                 }
-                auditAppData(loop, tool, listed.chaId, granted ? { dec: 'once', src: 'dialog' } : { dec: 'deny', src: 'dialog' })
+                auditAppData(loop, tool, { kind: 'character', id: listed.chaId }, granted ? { dec: 'once', src: 'dialog' } : { dec: 'deny', src: 'dialog' })
                 if (!granted) {
                     return { answer: refusal(SCOPE) }
                 }
@@ -234,7 +246,71 @@ export class AppDataClient extends MCPClientLike {
         }
     }
 
-    private async sourceOf(item: AdmittedItem, part: AppDataPart, chatOf?: LoadOptions['chatOf']): Promise<{ source: AdmittedSource } | { answer: RPCToolCallContent[] }> {
+    private ambiguous(what: string, candidates: readonly string[]): RPCToolCallContent[] {
+        const names = buildRedactor(DBState.db, null)
+        const ids = candidates.slice(0, AMBIGUOUS_IDS_MAX).map((id) => clipCodePoints(names(id), AMBIGUOUS_ID_POINTS).text)
+        return refusal(`Error: several ${what} match that name; use the id of one of: ${ids.join(', ')}`)
+    }
+
+    private moduleList(): readonly unknown[] {
+        const modules: unknown = DBState.db.modules
+        return Array.isArray(modules) ? modules : []
+    }
+
+    private presetList(): readonly unknown[] {
+        const presets: unknown = DBState.db.botPresets
+        return Array.isArray(presets) ? presets : []
+    }
+
+    /** The slot the working settings are saved into, or -1 when none is. */
+    private activePresetIndex(): number {
+        const at: unknown = DBState.db.botPresetsId
+        return typeof at === 'number' && Number.isInteger(at) ? at : -1
+    }
+
+    /** Resolves `given` over the listable modules and the module scope of the run's targets; an unattached module is refused, never asked about. */
+    private async moduleSourceOf(loop: ToolLoopState, tool: string, given: unknown): Promise<{ source: AdmittedSource } | { answer: RPCToolCallContent[] }> {
+        if (typeof given !== 'string' || given === '') {
+            return { answer: refusal(REFUSAL) }
+        }
+        const modules = this.moduleList()
+        const scope = await moduleScopeOf(loop, this.slots(), modules, this.loadOptions())
+        const resolved = resolveModule(given, modules, scope)
+        switch (resolved.status) {
+            case 'none':
+                return { answer: refusal(REFUSAL) }
+            case 'ambiguous':
+            case 'ambiguous-listed':
+                return { answer: this.ambiguous('modules', resolved.ids) }
+            case 'out-of-scope':
+                auditRefusalOnce(loop, tool, { kind: 'module', id: resolved.listed.id })
+                return { answer: refusal(MODULE_SCOPE) }
+            case 'in-scope': {
+                const loaded = loadAdmittedModule(resolved.item, this.loadOptions())
+                return loaded.status === 'ok' ? { source: loaded.source } : { answer: loadFailure(loaded.status) }
+            }
+        }
+    }
+
+    /** Every preset is readable; the active slot is composed from the working settings as a save would store them. */
+    private async presetSourceOf(given: unknown): Promise<{ source: AdmittedSource } | { answer: RPCToolCallContent[] }> {
+        if (typeof given !== 'string' || given === '') {
+            return { answer: refusal(REFUSAL) }
+        }
+        const resolved = resolvePreset(given, this.presetList(), this.activePresetIndex())
+        switch (resolved.status) {
+            case 'none':
+                return { answer: refusal(REFUSAL) }
+            case 'ambiguous':
+                return { answer: this.ambiguous('presets', resolved.ids) }
+            case 'one': {
+                const loaded = await loadAdmittedPreset(resolved.item, { db: DBState.db, working: resolved.item.active ? DBState.db : null })
+                return loaded.status === 'ok' ? { source: loaded.source } : { answer: loadFailure(loaded.status) }
+            }
+        }
+    }
+
+    private async sourceOf(item: AdmittedItem, part: AppDataPart, chatOf?: LoadOptions['chatOf']): Promise<{ source: AdmittedCharacterSource } | { answer: RPCToolCallContent[] }> {
         const loaded = await loadAdmitted(item, part, { ...this.loadOptions(), chatOf })
         return loaded.status === 'ok' ? { source: loaded.source } : { answer: loadFailure(loaded.status) }
     }
@@ -246,7 +322,8 @@ export class AppDataClient extends MCPClientLike {
     // ---- tools ----
 
     private list(args: Record<string, unknown>): RPCToolCallContent[] {
-        if (args.kind !== 'character') {
+        const kind = kindOf(args.kind)
+        if (kind === null) {
             return refusal(REFUSAL)
         }
         const query = args.query
@@ -256,18 +333,27 @@ export class AppDataClient extends MCPClientLike {
         }
         const names = buildRedactor(DBState.db, null)
         const wanted = typeof query === 'string' ? query.toLowerCase() : ''
-        const entries: Array<{ kind: 'character', id: string, name: string, truncated?: true }> = []
-        for (const item of listableItems(this.slots())) {
+        const entries: Array<{ kind: AppDataKind, id: string, name: string, truncated?: true }> = []
+        for (const item of this.listedOf(kind)) {
             const name = names(item.name)
             if (wanted !== '' && !name.toLowerCase().includes(wanted)) {
                 continue
             }
-            const id = this.clipped(names(item.chaId))
+            const id = this.clipped(names(item.id))
             const shown = this.clipped(name)
-            entries.push({ kind: 'character', id: id.text, name: shown.text, ...(id.truncated || shown.truncated ? { truncated: true as const } : {}) })
+            entries.push({ kind, id: id.text, name: shown.text, ...(id.truncated || shown.truncated ? { truncated: true as const } : {}) })
         }
         const page = takeEntriesWithinBytes(entries, offset.value ?? 0, PAGE_BUDGET)
         return finishResult({ items: page.taken, next: page.next })
+    }
+
+    /** Every listable item of `kind` by raw id and name, in database order, regardless of scope. */
+    private listedOf(kind: AppDataKind): Array<{ id: string, name: string }> {
+        switch (kind) {
+            case 'character': return listableItems(this.slots()).map((item) => ({ id: item.chaId, name: item.name }))
+            case 'module': return listableModules(this.moduleList()).map((item) => ({ id: item.id, name: item.name }))
+            case 'preset': return listablePresets(this.presetList(), this.activePresetIndex()).map((item) => ({ id: item.id, name: item.name }))
+        }
     }
 
     private async search(loop: ToolLoopState, args: Record<string, unknown>): Promise<RPCToolCallContent[]> {
@@ -341,21 +427,18 @@ export class AppDataClient extends MCPClientLike {
     }
 
     private async read(loop: ToolLoopState, args: Record<string, unknown>): Promise<RPCToolCallContent[]> {
-        if (args.kind !== 'character') {
+        const kind = kindOf(args.kind)
+        if (kind === null) {
             return refusal(REFUSAL)
         }
         const part = args.part
         const index = wholeNumber(args.index, undefined)
         const offset = wholeNumber(args.offset, 0)
-        if (typeof part !== 'string' || !(READ_PARTS as readonly string[]).includes(part) || !index.ok || !offset.ok) {
+        if (typeof part !== 'string' || !(READ_PARTS as readonly string[]).includes(part) || !PARTS_OF_KIND[kind].includes(part) || !index.ok || !offset.ok) {
             return refusal(BAD_ARGS)
         }
         const readPart = part as AppDataPart
-        const admitted = await this.admitGiven(loop, APPDATA_READ_TOOL, args.id)
-        if ('answer' in admitted) {
-            return admitted.answer
-        }
-        const sourced = await this.sourceOf(admitted.item, readPart)
+        const sourced = await this.readSourceOf(loop, kind, readPart, args.id)
         if ('answer' in sourced) {
             return sourced.answer
         }
@@ -379,6 +462,17 @@ export class AppDataClient extends MCPClientLike {
         const page = takeEntriesWithinBytes(previews, 0, PAGE_BUDGET)
         const next = first + page.taken.length < total ? first + page.taken.length : null
         return finishResult({ entries: page.taken, next, total })
+    }
+
+    private async readSourceOf(loop: ToolLoopState, kind: AppDataKind, part: AppDataPart, given: unknown): Promise<{ source: AdmittedSource } | { answer: RPCToolCallContent[] }> {
+        switch (kind) {
+            case 'module': return await this.moduleSourceOf(loop, APPDATA_READ_TOOL, given)
+            case 'preset': return await this.presetSourceOf(given)
+            case 'character': {
+                const admitted = await this.admitGiven(loop, APPDATA_READ_TOOL, given)
+                return 'answer' in admitted ? admitted : await this.sourceOf(admitted.item, part)
+            }
+        }
     }
 
     private async readChat(loop: ToolLoopState, args: Record<string, unknown>): Promise<RPCToolCallContent[]> {
@@ -440,13 +534,21 @@ export class AppDataClient extends MCPClientLike {
     private readSettings(): RPCToolCallContent[] {
         const db: Record<string, unknown> = DBState.db as unknown as Record<string, unknown>
         const names = buildRedactor(DBState.db, null)
-        const settings: Record<string, string | number> = {}
+        const settings: Record<string, string | number | boolean | string[]> = {}
         for (const [key, type] of SETTING_KEYS) {
             const value = db[key]
             if (type === 'string' && typeof value === 'string') {
                 settings[key] = clipBytes(names(value), CLIP_ID_NAME_BYTES).text
             } else if (type === 'number' && typeof value === 'number' && Number.isFinite(value)) {
                 settings[key] = value
+            }
+        }
+        const enabled: unknown = db.enabledModules
+        if (Array.isArray(enabled)) {
+            const ids = enabled.filter((id): id is string => typeof id === 'string')
+            settings.enabledModules = ids.slice(0, ENABLED_MODULES_MAX).map((id) => clipBytes(names(id), CLIP_ID_NAME_BYTES).text)
+            if (ids.length > ENABLED_MODULES_MAX) {
+                settings.enabledModulesTruncated = true
             }
         }
         return finishResult({ settings, next: null })
