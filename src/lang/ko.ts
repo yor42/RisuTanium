@@ -4930,6 +4930,7 @@ export const languageKorean = {
         "outcomeSkipped": "예약 실행 건너뜀",
         "outcomeMissed": "예약 실행 놓침",
         "outcomesSummary": (count: number) => `예약 실행 ${count}개를 완료하지 못했습니다`,
+        "outcomesNotKept": (count: number) => `이 예약 실행의 결과 ${count}개가 더 저장되지 않았습니다`,
         "prepareRefusedKey": "이 예약 실행은 해당 API 키를 사용할 수 없습니다",
         "prepareRefusedConnection": "이 연결은 예약 실행에 사용할 수 없습니다",
         "prepareRefusedTooLarge": "대화가 너무 길어 예약 실행을 할 수 없습니다",

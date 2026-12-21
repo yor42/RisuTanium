@@ -10,7 +10,7 @@
  * `newEntry` write that moves the entry to `prior` (M3b), no seal check at the start or after the read (M4), no busy refusal (M5),
  * no `already` answer (M6), no allowlist check or `conversation` offered (M7), a switch check or a `day` write (M8).
  */
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ByteStore } from 'src/ts/storage/store/contract'
 import { createMemoryByteStore, type MemoryByteStore } from '../../../files/tests/memoryByteStore'
 
@@ -33,6 +33,10 @@ import { resetScheduleClaimsForTests } from '../scheduleClaimRegistry'
 import { BY_YOU_REASON, readRunEntry, type ScheduleOwner } from '../scheduleLedger'
 import { createStateFileReportStore } from '../scheduleReportStore'
 import { SCHEDULE_STATE_KEY, clearScheduleArmsForRestore, resetScheduleStateForTests } from '../scheduleState'
+import { resetNodeScheduleForTests, setNodeScheduleTransportForTests } from '../scheduleStateNode'
+
+/** A Node page whose server has no schedule state: the Node backend answers `unsupported` and a Node restore clear has nothing to clear. */
+const NO_SCHEDULE_SERVER = { fetch: async () => new Response('{}', { status: 200 }), authHeader: async () => 'auth', sleep: async () => { } }
 
 const ME: ScheduleOwner = { host: 'desktop', incarnation: 'inc-1', instance: 'ins-1' }
 const NOW = new Date(2026, 11, 19, 12, 0, 0).getTime()
@@ -76,6 +80,10 @@ async function recorded(slotRef: { slot: string, slotAt: number }, state: 'misse
     }
 }
 
+afterEach(() => {
+    resetNodeScheduleForTests()
+})
+
 beforeEach(() => {
     store = createMemoryByteStore()
     const baseRead = store.read.bind(store)
@@ -91,6 +99,8 @@ beforeEach(() => {
     rig.store = store
     rig.kind = 'tauri'
     resetScheduleStateForTests()
+    resetNodeScheduleForTests()
+    setNodeScheduleTransportForTests(NO_SCHEDULE_SERVER)
     resetScheduleClaimsForTests()
     port = createStateFileClaimPort({ now: () => NOW, owner: ME })
     vi.spyOn(console, 'error').mockImplementation(() => { })

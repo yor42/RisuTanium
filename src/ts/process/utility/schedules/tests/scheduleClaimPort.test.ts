@@ -11,7 +11,7 @@
  * refusal that keeps the ticket in flight; a settle that adds no tokens, a refusal that drops them, a day rolled at claim time,
  * a sealed or unowned settle that adds tokens.
  */
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ByteStore } from 'src/ts/storage/store/contract'
 import { createMemoryByteStore, type MemoryByteStore } from '../../../files/tests/memoryByteStore'
 
@@ -33,6 +33,10 @@ import { isInFlight, resetScheduleClaimsForTests, setStrandedClaimListener, tick
 import { createStateFileClaimPort, type ScheduleClaimPort, type ScheduleClaimResult, type SettleDecision } from '../scheduleClaimPort'
 import type { ScheduleOutcomeReport, ScheduleOwner } from '../scheduleLedger'
 import { SCHEDULE_STATE_KEY, clearScheduleArmsForRestore, resetScheduleStateForTests, scheduleStateSealed } from '../scheduleState'
+import { resetNodeScheduleForTests, setNodeScheduleTransportForTests } from '../scheduleStateNode'
+
+/** A Node page whose server has no schedule state: the Node backend answers `unsupported` and a Node restore clear has nothing to clear. */
+const NO_SCHEDULE_SERVER = { fetch: async () => new Response('{}', { status: 200 }), authHeader: async () => 'auth', sleep: async () => { } }
 import { disarmSchedulesForRestore } from '../scheduleRestoreClear'
 
 const ME: ScheduleOwner = { host: 'desktop', incarnation: 'inc-1', instance: 'ins-1' }
@@ -81,6 +85,10 @@ const done = (tokens = 0): SettleDecision => ({ state: 'done', tokens })
 /** A microtask-free wait for work queued behind the chain. */
 const settleAll = async () => { for (let i = 0; i < 20; i++) { await Promise.resolve() } }
 
+afterEach(() => {
+    resetNodeScheduleForTests()
+})
+
 beforeEach(() => {
     store = createMemoryByteStore()
     const baseRead = store.read.bind(store)
@@ -107,6 +115,8 @@ beforeEach(() => {
     rig.kind = 'tauri'
     clock = NOW
     resetScheduleStateForTests()
+    resetNodeScheduleForTests()
+    setNodeScheduleTransportForTests(NO_SCHEDULE_SERVER)
     resetScheduleClaimsForTests()
     port = createStateFileClaimPort({ now: () => clock, owner: ME })
     vi.spyOn(console, 'error').mockImplementation(() => { })

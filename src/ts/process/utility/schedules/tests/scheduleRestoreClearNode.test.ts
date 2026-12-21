@@ -1,12 +1,16 @@
 // @vitest-environment happy-dom
 /**
- * R-T5r: the restore step composed with the Node arm store, over the real clear of both stores. The mutants "a Node failure
+ * R-T5r: the restore step composed with the Node arm store, over the real clear of both stores. On a Node page the state clear
+ * goes to the server's schedule file, here the real server modules behind a route-shaped transport. The mutants "a Node failure
  * keeps the seal", "a Node failure answers ok:true", "the Node clear runs before the state clear" and "the Node clear empties
  * the ledger or the switch" turn these red.
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createMemoryByteStore, type MemoryByteStore } from '../../../files/tests/memoryByteStore'
 import { FakeLockManagerCore, FakeTabLockManagerView } from '../../../../storage/tests/fakeWebLocks'
+import {
+    cleanupTempDirs, createStateRig, readStateText, stateModule, writeStateDoc, type StateRig,
+} from '../../../../storage/tests/scheduleTestHarness'
 
 const rig = vi.hoisted(() => ({ kind: 'node' as 'node' | 'tauri', store: null as unknown }))
 
@@ -33,6 +37,7 @@ vi.mock('src/ts/stores.svelte', async () => {
 import { REMIND_NODE_KEY, REMIND_NODE_LOCK } from '../remindArmsLocal'
 import { disarmSchedulesForRestore } from '../scheduleRestoreClear'
 import { SCHEDULE_STATE_KEY, resetScheduleStateForTests, scheduleStateSealed } from '../scheduleState'
+import { resetNodeScheduleForTests, setNodeScheduleTransportForTests } from '../scheduleStateNode'
 
 class FakeStorage {
     private map = new Map<string, string>()
@@ -68,6 +73,39 @@ const NODE_STORE = {
 
 let memory: FakeStorage
 let state: MemoryByteStore
+let server: StateRig
+/** What the transport does with a PUT: pass it to the real server module, or answer as a server held by another process. */
+let putMode: 'real' | 'locked'
+const puts: unknown[] = []
+
+function answer(status: number, body: unknown): Response {
+    return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+}
+
+/** A route-shaped fetch over the real server state module: what `server.cjs` does with these two routes, without a socket. */
+async function routeFetch(url: string, init: RequestInit): Promise<Response> {
+    const target = new URL(url, 'http://page.invalid')
+    if (target.pathname === '/api/caps') {
+        return answer(200, { scheduleState: 1 })
+    }
+    if (init.method === 'PUT') {
+        const body: unknown = JSON.parse(String(init.body))
+        puts.push(body)
+        if (putMode === 'locked') {
+            return answer(423, { error: 'schedule-lock', code: 'schedule-lock', kind: 'restore-clear', reason: 'not-holder' })
+        }
+        const parsed = stateModule.parsePutBody(body)
+        const result = 'ok' in parsed ? server.state.put(parsed.value) : parsed
+        return answer(result.status, result.body)
+    }
+    const query = stateModule.parseReadQuery(Object.fromEntries(target.searchParams))
+    const result = 'ok' in query ? server.state.read(query.value) : query
+    return answer(result.status, result.body)
+}
+
+function serverFile(): { rev: number, doc: Record<string, unknown> } {
+    return JSON.parse(readStateText(server.dir)) as { rev: number, doc: Record<string, unknown> }
+}
 
 function installLocks(value: unknown): void {
     Object.defineProperty(globalThis.navigator, 'locks', { value, configurable: true, writable: true })
@@ -89,13 +127,20 @@ beforeEach(async () => {
     rig.kind = 'node'
     state = createMemoryByteStore()
     rig.store = state
+    server = createStateRig()
+    putMode = 'real'
+    puts.length = 0
     installLocks(new FakeTabLockManagerView(new FakeLockManagerCore(), 'A'))
     resetScheduleStateForTests()
+    resetNodeScheduleForTests()
+    setNodeScheduleTransportForTests({ fetch: routeFetch, authHeader: async () => 'auth', sleep: async () => { } })
     await import('src/ts/storage/store/appStore')
 })
 
 afterEach(() => {
     resetScheduleStateForTests()
+    resetNodeScheduleForTests()
+    cleanupTempDirs()
     vi.restoreAllMocks()
     installLocks(undefined)
 })
@@ -103,13 +148,14 @@ afterEach(() => {
 describe('disarmSchedulesForRestore with a Node arm store', () => {
     test('it empties the arms of both stores, keeps the ledger, the switch and unknown members, and holds one seal until released', async () => {
         memory.setItem(REMIND_NODE_KEY, JSON.stringify(NODE_STORE))
-        state.files.set(SCHEDULE_STATE_KEY, new TextEncoder().encode(JSON.stringify({ v: 1, arms: { s: { hv: 1, hash: 'h', at: 1 } }, ledger: { s: 1 } })))
+        writeStateDoc(server.dir, 4, { v: 1, arms: { s: { hv: 1, hash: 'h', at: 1 } }, ledger: { s: 1 }, restoreGen: 2 })
 
         const result = await disarmSchedulesForRestore()
 
         expect(result.ok).toBe(true)
         expect(nodeStored()).toEqual({ ...NODE_STORE, arms: {} })
-        expect(stateFile()).toEqual({ v: 1, arms: {}, ledger: { s: 1 } })
+        expect(serverFile()).toMatchObject({ rev: 5, doc: { v: 1, arms: {}, ledger: { s: 1 }, restoreGen: 3 } })
+        expect(stateFile()).toBeUndefined()
         expect(scheduleStateSealed()).toBe(true)
         if (result.ok) {
             result.release()
@@ -138,7 +184,7 @@ describe('disarmSchedulesForRestore with a Node arm store', () => {
 
     test('a Node clear that fails answers ok:false with its detail, lifts the seal and leaves the state file cleared', async () => {
         memory.setItem(REMIND_NODE_KEY, JSON.stringify(NODE_STORE))
-        state.files.set(SCHEDULE_STATE_KEY, new TextEncoder().encode(JSON.stringify({ v: 1, arms: { s: { hv: 1, hash: 'h', at: 1 } } })))
+        writeStateDoc(server.dir, 1, { v: 1, arms: { s: { hv: 1, hash: 'h', at: 1 } } })
         installLocks({ request: async () => { throw new Error('lock refused') } })
         vi.spyOn(console, 'error').mockImplementation(() => { })
 
@@ -146,23 +192,42 @@ describe('disarmSchedulesForRestore with a Node arm store', () => {
 
         expect(result).toEqual({ ok: false, detail: 'lock refused' })
         expect(scheduleStateSealed()).toBe(false)
-        expect(stateFile()).toEqual({ v: 1, arms: {} })
+        expect(serverFile().doc).toEqual({ v: 1, arms: {}, restoreGen: 1 })
         expect(nodeStored()).toEqual(NODE_STORE)
     })
 
-    test('a state clear that fails answers ok:false and leaves the Node store untouched', async () => {
+    test('a state clear the server refuses answers ok:false with the lock detail and leaves the Node store untouched', async () => {
         memory.setItem(REMIND_NODE_KEY, JSON.stringify(NODE_STORE))
-        state.files.set(SCHEDULE_STATE_KEY, new TextEncoder().encode(JSON.stringify({ v: 1, arms: {} })))
-        state.failWrite = (key) => (key === SCHEDULE_STATE_KEY ? new Error('disk full') : null)
+        writeStateDoc(server.dir, 1, { v: 1, arms: { s: { hv: 1, hash: 'h', at: 1 } } })
+        putMode = 'locked'
         vi.spyOn(console, 'error').mockImplementation(() => { })
         const writesBefore = memory.sets.length
 
         const result = await disarmSchedulesForRestore()
 
-        expect(result).toEqual({ ok: false, detail: 'disk full' })
+        expect(result).toEqual({ ok: false, detail: 'schedule-lock' })
         expect(scheduleStateSealed()).toBe(false)
         expect(memory.sets.length).toBe(writesBefore)
         expect(nodeStored()).toEqual(NODE_STORE)
+        expect(serverFile().doc).toEqual({ v: 1, arms: { s: { hv: 1, hash: 'h', at: 1 } } })
+    })
+
+    test('with no server file the clear sends no PUT, answers ok and creates nothing', async () => {
+        const result = await disarmSchedulesForRestore()
+
+        expect(result.ok).toBe(true)
+        expect(puts).toEqual([])
+        expect(stateFile()).toBeUndefined()
+    })
+
+    test('a Node page never reads the byte-store key of the state file', async () => {
+        const reads: string[] = []
+        const read = state.read.bind(state)
+        state.read = async (key) => { reads.push(key); return await read(key) }
+
+        await disarmSchedulesForRestore()
+
+        expect(reads).not.toContain(SCHEDULE_STATE_KEY)
     })
 
     test('an unreadable Node store is kept byte for byte and the step still answers ok', async () => {

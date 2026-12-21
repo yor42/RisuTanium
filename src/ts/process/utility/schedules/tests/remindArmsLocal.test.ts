@@ -42,6 +42,10 @@ import {
     updateNodeRemind, writeNodeArm,
 } from '../remindArmsLocal'
 import { clearScheduleArmsForRestore, resetScheduleStateForTests } from '../scheduleState'
+import { resetNodeScheduleForTests, setNodeScheduleTransportForTests } from '../scheduleStateNode'
+
+/** A Node page whose server has no schedule state: the Node backend answers `unsupported` and a Node restore clear has nothing to clear. */
+const NO_SCHEDULE_SERVER = { fetch: async () => new Response('{}', { status: 200 }), authHeader: async () => 'auth', sleep: async () => { } }
 
 /** A localStorage that records and can refuse its writes (the browser's own object cannot be spied on reliably). */
 class FakeStorage {
@@ -107,11 +111,14 @@ beforeEach(async () => {
     core = new FakeLockManagerCore()
     installLocks(new FakeTabLockManagerView(core, 'A'))
     resetScheduleStateForTests()
+    resetNodeScheduleForTests()
+    setNodeScheduleTransportForTests(NO_SCHEDULE_SERVER)
     activate({ line: 'l', stamp: null, seq: 1 })
 })
 
 afterEach(() => {
     resetStore2SaveForTest()
+    resetNodeScheduleForTests()
     resetScheduleStateForTests()
     vi.restoreAllMocks()
     installLocks(undefined)

@@ -1,7 +1,7 @@
 import { DBState } from 'src/ts/stores.svelte'
 import { postToast, type PlainToastInit } from 'src/ts/toast/toastHost.svelte'
 import {
-    clockChangedSummary, clockChangedText, noticeName, outcomeHeadline, outcomesSummary, prepareGroupOf, prepareRefusedSummary,
+    clockChangedSummary, clockChangedText, noticeName, outcomeHeadline, outcomesNotKeptText, outcomesSummary, prepareGroupOf, prepareRefusedSummary,
     prepareRefusedText,
 } from './runCopy'
 import { readSchedules } from './scheduleList'
@@ -177,6 +177,12 @@ export function installRunNotices(overrides: Partial<RunNoticeDeps> = {}): () =>
                 hold(held.refusal, prepareRefusedText(group), event.id)
                 break
             }
+            case 'outcomes-not-kept':
+                if (event.count < 1) {
+                    return
+                }
+                hold(held.outcome, outcomesNotKeptText(event.count), event.id)
+                break
             case 'clock-changed':
                 hold(held.clock, clockChangedText(), event.id)
                 break

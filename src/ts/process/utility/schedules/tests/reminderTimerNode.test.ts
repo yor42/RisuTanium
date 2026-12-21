@@ -47,6 +47,9 @@ const at = (iso: string) => vi.setSystemTime(utc(iso))
 const stored = (): Record<string, unknown> => JSON.parse(memory.getItem(REMIND_NODE_KEY) ?? 'null') as Record<string, unknown>
 const ledger = (): Record<string, Record<string, unknown>> => (stored()?.ledger ?? {}) as Record<string, Record<string, unknown>>
 
+/** A Node page whose server has no schedule state: the Node backend answers `unsupported` and a Node restore clear has nothing to clear. */
+const NO_SCHEDULE_SERVER = { fetch: async () => new Response('{}', { status: 200 }), authHeader: async () => 'auth', sleep: async () => { } }
+
 async function loadTab(name: string, can: { value: Can } = { value: { ok: true } }) {
     vi.resetModules()
     // A fresh factory per tab: each tab holds its own list copy, as each browser tab holds its own page state.
@@ -63,6 +66,9 @@ async function loadTab(name: string, can: { value: Can } = { value: { ok: true }
     save.activateStore2Save({ session: { kind: 'node', committer: {} }, lineage: { base: { line: 'l', stamp: null, seq: 1 } } } as never)
     stores.DBState.db = {} as unknown as Database
     state.resetScheduleStateForTests()
+    // A fresh module set per tab: the Node backend's capability answer is this tab's own.
+    const nodeBackend = await import('../scheduleStateNode')
+    nodeBackend.setNodeScheduleTransportForTests(NO_SCHEDULE_SERVER)
     return {
         name, can, timer, commands, store, sched, state, arm, armHash, save, db: stores.DBState,
         deps: () => ({ canNotify: () => can.value, zone: () => 'UTC', isVisible: () => true, toast }),

@@ -4977,6 +4977,7 @@ export const languageChineseTraditional = {
         "outcomeSkipped": "排程執行已略過",
         "outcomeMissed": "排程執行已錯過",
         "outcomesSummary": (count: number) => `有 ${count} 個排程執行未完成`,
+        "outcomesNotKept": (count: number) => `有 ${count} 個此排程執行的結果未保留`,
         "prepareRefusedKey": "此排程執行無法使用其 API 金鑰",
         "prepareRefusedConnection": "此連線無法用於排程執行",
         "prepareRefusedTooLarge": "此對話過長，無法進行排程執行",
