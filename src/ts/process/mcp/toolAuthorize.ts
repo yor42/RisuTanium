@@ -8,18 +8,19 @@ import { baseCapability, capabilityFlags, classifyCapability, isSideEffectFree, 
 import { denyPathMatches, getWorkspacePolicyView, type WorkspacePolicyView } from '../utility/workspace/workspacePolicy'
 import { hookRefuses, hookToolAuditKey, hookWorkspaceIdOf, type HookToolRefusal } from '../utility/workspace/hookEngine'
 import { askToolApproval, TOOL_SUMMARY_LIMIT, type ToolApprovalRequest } from './toolApproval'
-import { addFolderTierGrant, addToolGrant, lookupFolderTierGrant, lookupToolGrant, toolGrantsOffered } from './toolGrants'
-import { ceilingAllows, folderTierAllowanceKey, folderTierEligible, FOLDER_TIER_KEY, readFolderChangeLimit, reserveFolderCover } from './folder/folderTier'
+import { addFolderTierGrant, addToolGrant, lookupFolderTierGrant, lookupToolGrant, toolGrantsOffered, type FolderTierSlot } from './toolGrants'
+import { ceilingAllows, folderTierAllowanceKey, folderTierEligible, FOLDER_DELETE_KEY, FOLDER_TIER_KEY, readFolderChangeLimit, reserveFolderCover } from './folder/folderTier'
+import { endFolderDeleteCover, folderDeleteAllowanceKey, folderDeleteEligible, folderDeleteSwitchGeneration, readFolderDeleteSwitch } from './folder/folderDeleteSwitch'
 import { isWorkspaceServerUrl, parseWorkspaceServerUrl } from './workspaceServerUrl'
 import { runWorkspaceOf, serverChangedInRun } from './runServerClients'
 import { denyPathArgs, WORKSPACE_DENY_PATH_ARGS } from './toolPathArgs'
 import { folderFloorRefuses, folderTargetCheck, folderTargetHolds, previewFolderWrite } from './folder/folderGate'
-import { FOLDER_GRANT_ARG, FOLDER_PATH_CLOSED_TEXT, FOLDER_PREVIEW_CHANGED_TEXT, FOLDER_SYNC_FOLDER_TEXT, FOLDER_WRITE_NAMES, folderArgsChangedText, folderArgsJson, folderCodeTag, folderGrantAuditOf, folderPlainContent, folderTargetOf, folderToolRightsAllow, folderWriteCodeContent, recordFolderApproval, type FolderPreviewStop, type FolderTarget } from './folder/folderApproval'
+import { FOLDER_GRANT_ARG, FOLDER_PATH_CLOSED_TEXT, FOLDER_PREVIEW_CHANGED_TEXT, FOLDER_SYNC_FOLDER_TEXT, FOLDER_WRITE_NAMES, folderArgsChangedText, folderArgsJson, folderCodeTag, folderGrantAuditOf, folderPlainContent, folderTargetOf, folderToolRightsAllow, folderWriteCodeContent, recordFolderApproval, type FolderBinding, type FolderPreviewStop, type FolderTarget } from './folder/folderApproval'
 import { appendAudit, appendAuditAwaited, appendAuditOnce, type AuditDecision, type AuditSource, type AuditWhy, type FolderGrantAudit } from './toolAudit'
 import { addServerChatGrant, addServerConversationGrant, chatKeyOf, hasServerChatGrant, hasServerConversationGrant, isActiveConversation, isVisibleChat } from './serverChatGrants.svelte'
 import type { ToolApprovalActionPart, ToolApprovalRunClass } from 'src/ts/alert'
 import { recordApproval } from './risuaccess/approvalBinding'
-import { allowanceKey, grantAllowance, hasAllowance } from './toolAllowance.svelte'
+import { allowanceKey, grantAllowance, hasAllowance, type AllowanceKey } from './toolAllowance.svelte'
 import { activeApprovalSlot, buildSlotDescriptor, consultApprovalSlot, NO_APPROVAL_SLOT, slotEligible, snapshotArgs } from './approvalSlot'
 
 /** What an authorization needs to know about the call. */
@@ -593,25 +594,53 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
         }
         return stopped() ? stoppedBefore(name, cap) : goVia(src, { dec: 'covered', src, why: null, cap, target: planTarget })
     }
-    // The file-changes tier of the workspace's folder (#2411): a saved row or this reply's permission covers an eligible change
-    // (an Undo copy kept, nothing runnable, not an instruction file) while the reply's count has room. The previewed binding is
-    // the one the cover records, so what runs is exactly what was previewed; the arguments are compared with it synchronously
-    // after every await and right before the cover is recorded or the card asked.
+    // The folder tiers of the workspace's folder: a saved row or this reply's permission covers an eligible change (#2411: an Undo
+    // copy kept, nothing runnable, not an instruction file) or, while the delete switch is on, an eligible delete (an Undo copy
+    // kept), and both share the reply's count. The previewed binding is the one the cover records, so what runs is exactly what
+    // was previewed; the arguments are compared with it synchronously after every await and right before the cover is recorded or
+    // the card asked.
     const tierLoop = info.toolLoop
-    const tier = folderPlan?.ok === true && tierLoop !== undefined && folderTarget?.kind === 'root' && folderTierEligible(folderTarget, cap, base, folderPlan.binding, tierLoop)
-        ? { binding: folderPlan.binding, ws: folderTarget.folder.workspaceId, loop: tierLoop, key: folderTierAllowanceKey(folderTarget.folder.workspaceId) }
+    const tierBase = folderPlan?.ok === true && tierLoop !== undefined && folderTarget?.kind === 'root'
+        ? { binding: folderPlan.binding, ws: folderTarget.folder.workspaceId, loop: tierLoop }
         : null
+    let tier: { slot: FolderTierSlot, binding: FolderBinding, ws: string, loop: ToolLoopState, key: AllowanceKey } | null = null
+    if(tierBase !== null && folderTarget !== null) {
+        if(folderTierEligible(folderTarget, cap, base, tierBase.binding, tierBase.loop)) {
+            tier = { ...tierBase, slot: FOLDER_TIER_KEY, key: folderTierAllowanceKey(tierBase.ws) }
+        } else if(folderDeleteEligible(folderTarget, cap, base, tierBase.binding, tierBase.loop)) {
+            tier = { ...tierBase, slot: FOLDER_DELETE_KEY, key: folderDeleteAllowanceKey(tierBase.ws) }
+        }
+    }
+    // The delete switch's count when this call began, taken before the first await and again right after its first read of the
+    // switch: an off, a restore or a seal after it ends the delete tier's cover and offers for this call. The file-changes tier
+    // has no switch. The epoch that first read returns is the one this call is covered and its "always" is stamped under.
+    let switchGen = folderDeleteSwitchGeneration()
+    let tierEpoch: string | null = null
+    const deleteTier = tier !== null && tier.slot === FOLDER_DELETE_KEY
+    const switchHolds = () => !deleteTier || (folderDeleteSwitchGeneration() === switchGen && toolGrantsOffered())
     let tierOffers = tier !== null
     let tierSpent = false
     let tierLimit = 0
     if(tier !== null) {
         // The limit is read before the row, so a revoke that lands between the two reads is seen by the second.
         tierLimit = await readFolderChangeLimit()
-        const row = await lookupFolderTierGrant(tier.ws, tier.binding.rootKey)
+        if(deleteTier) {
+            tierEpoch = toolGrantsOffered() ? await readFolderDeleteSwitch() : null
+            switchGen = folderDeleteSwitchGeneration()
+            if(tierEpoch === null) {
+                // Off now, possibly turned off by another window: the permissions held for a reply end and the card is the base card.
+                endFolderDeleteCover()
+                tier = null
+                tierOffers = false
+            }
+        }
+    }
+    if(tier !== null) {
+        const row = await lookupFolderTierGrant(tier.ws, tier.binding.rootKey, tier.slot, tierEpoch ?? undefined)
         if(row === 'stale') {
             // A stored row that is not honoured for this folder is reported once per launch.
             try {
-                appendAuditOnce(`${tier.ws}\n${url}\n${FOLDER_TIER_KEY}\nstale`, { dec: 'expired', src: 'grant', cap, tool: name, url, args, toolLoop: info.toolLoop })
+                appendAuditOnce(`${tier.ws}\n${url}\n${tier.slot}\nstale`, { dec: 'expired', src: 'grant', cap, tool: name, url, args, toolLoop: info.toolLoop })
             } catch (error) {
                 console.error(error)
             }
@@ -622,7 +651,7 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
             if(folderArgsJson(args) !== tier.binding.argsJson) {
                 return folderRefusal(refused(folderArgsChangedText(name)), cap)
             }
-            if(!ceilingAllows(tier.loop, { cap, url, ws: tier.ws })) {
+            if(!switchHolds() || !ceilingAllows(tier.loop, { cap, url, ws: tier.ws })) {
                 tierOffers = false
             } else if(!reserveFolderCover(tier.loop, tierLimit)) {
                 tierSpent = true
@@ -635,11 +664,24 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
                 if(!written) {
                     auditBroken = true
                 } else {
+                    // A delete reads the switch once more after its entry is written and must find the very epoch it was covered under,
+                    // so an off, or an off and on, made in another window meanwhile is honoured; nothing awaits between that read's
+                    // end, the checks below and the recording.
+                    const stillOn = !deleteTier || (toolGrantsOffered() && await readFolderDeleteSwitch() === tierEpoch)
+                    if(stopped()) {
+                        return stoppedBefore(name, cap)
+                    }
                     if(folderArgsJson(args) !== tier.binding.argsJson) {
                         return folderRefusal(refused(folderArgsChangedText(name)), cap)
                     }
-                    recordFolderApproval(args, tier.binding)
-                    return goVia(src)
+                    if(!stillOn) {
+                        endFolderDeleteCover()
+                    }
+                    if(stillOn && switchHolds()) {
+                        recordFolderApproval(args, tier.binding)
+                        return goVia(src)
+                    }
+                    tierOffers = false
                 }
             }
         }
@@ -725,14 +767,14 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
     if(folderPlan?.ok) {
         // The card shows one exact change. A widening answer is offered only for an eligible change while the reply's count has
         // room, and the ceiling is asked again here; an ineligible or spent card offers none, so "always" never seems to cover it.
-        const offers = tier !== null && tierOffers && !tierSpent && ceilingAllows(tier.loop, { cap, url, ws: tier.ws })
+        const offers = tier !== null && tierOffers && !tierSpent && switchHolds() && ceilingAllows(tier.loop, { cap, url, ws: tier.ws })
         request.view = {
             action: [],
             instructionTarget: cap === 'instruction-write',
             replacement: null,
             offerAlways: offers && toolGrantsOffered(),
             folder: folderPlan.card,
-            ...(offers ? { offerRun: true, runClass: 'folder-write' as const, changeLimit: tierLimit } : {}),
+            ...(offers && tier !== null ? { offerRun: true, runClass: tier.slot, changeLimit: tierLimit } : {}),
             ...(tierSpent ? { capReached: tierLimit } : {}),
         }
     } else if(wsmcp) {
@@ -806,14 +848,24 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
         // allowances it covered, and this answer, given after it, is a fresh one.
         grantAllowance(toolLoop, allowKey)
     }
-    if(decision === 'run' && tier !== null) {
+    // A delete answered after the switch went off (or a restore began) creates nothing and runs this delete once.
+    const tierHolds = switchHolds()
+    if(!tierHolds && (decision === 'run' || decision === 'always')) {
+        answered = 'once'
+    }
+    if(decision === 'run' && tier !== null && tierHolds) {
         grantAllowance(tier.loop, tier.key)
     }
-    if(decision === 'always' && tier !== null && folderPlan?.ok) {
+    if(decision === 'always' && tier !== null && tierHolds && folderPlan?.ok) {
         // The row is given for the folder this call previewed; a row that cannot be saved is a single approval, as for a workspace tool.
-        if(!(await addFolderTierGrant(tier.ws, tier.binding.rootKey))) {
+        if(!(await addFolderTierGrant(tier.ws, tier.binding.rootKey, tier.slot, tierEpoch ?? undefined))) {
             const { queueNotice } = await import('src/ts/alertPrompts')
             queueNotice(language.alerts.workspaceToolGrantNotSaved)
+            answered = 'once'
+        } else if(deleteTier && !(toolGrantsOffered() && await readFolderDeleteSwitch() === tierEpoch)) {
+            // The switch no longer reads the epoch the row was stamped with (another window): the row never covers a delete, and
+            // this answer is a single approval.
+            endFolderDeleteCover()
             answered = 'once'
         }
         if(stopped()) {

@@ -8,7 +8,9 @@
     import { readServerList } from "src/ts/process/mcp/library/mcpServerRecord";
     import { defHash } from "src/ts/process/mcp/library/mcpServerHash";
     import Button from "src/lib/UI/GUI/Button.svelte";
-    import { FOLDER_CHANGE_LIMIT_MAX, FOLDER_CHANGE_LIMIT_MIN, FOLDER_TIER_KEY, FOLDER_TIER_URL, readFolderChangeLimit, writeFolderChangeLimit } from "src/ts/process/mcp/folder/folderTier";
+    import CheckInput from "src/lib/UI/GUI/CheckInput.svelte";
+    import { FOLDER_CHANGE_LIMIT_MAX, FOLDER_CHANGE_LIMIT_MIN, FOLDER_DELETE_KEY, FOLDER_TIER_KEY, FOLDER_TIER_URL, readFolderChangeLimit, writeFolderChangeLimit } from "src/ts/process/mcp/folder/folderTier";
+    import { readFolderDeleteSwitch, setFolderDeleteSwitch } from "src/ts/process/mcp/folder/folderDeleteSwitch";
 
     const text = $derived(language.utility.toolGrants);
 
@@ -17,13 +19,27 @@
     // The root key of each workspace's folder now, so a saved file-changes row given for another folder reads "No longer applies".
     let folderRoots = $state<Record<string, string | null>>({});
     let changeLimit = $state<number>(20);
+    let deleteSwitch = $state(false);
+    // The epoch the stored switch reads now; a saved delete row given under another epoch covers nothing.
+    let deleteEpoch = $state<string | null>(null);
+    let switchRequest = 0;
+    let deleteSwitchFailed = $state(false);
 
     function isTierRow(row: ToolGrantRow): boolean {
-        return row.url === FOLDER_TIER_URL && row.tool === FOLDER_TIER_KEY;
+        return row.url === FOLDER_TIER_URL && (row.tool === FOLDER_TIER_KEY || row.tool === FOLDER_DELETE_KEY);
+    }
+
+    function isDeleteTierRow(row: ToolGrantRow): boolean {
+        return row.url === FOLDER_TIER_URL && row.tool === FOLDER_DELETE_KEY;
+    }
+
+    function tierClassText(row: ToolGrantRow): string {
+        return isDeleteTierRow(row) ? text.classFolderDeletes : text.classFolderChanges;
     }
 
     function tierNoLongerApplies(row: ToolGrantRow): boolean {
-        return isTierRow(row) && (row.root === undefined || row.root !== folderRoots[row.workspaceId]);
+        return isTierRow(row) && (row.root === undefined || row.root !== folderRoots[row.workspaceId])
+            || (isDeleteTierRow(row) && deleteEpoch !== null && row.epoch !== deleteEpoch);
     }
 
     const groups = $derived.by(() => {
@@ -60,6 +76,22 @@
 
     async function loadLimit() {
         changeLimit = await readFolderChangeLimit();
+    }
+
+    async function loadSwitch() {
+        deleteEpoch = await readFolderDeleteSwitch();
+        deleteSwitch = deleteEpoch !== null;
+    }
+
+    async function changeSwitch(next: boolean) {
+        const request = ++switchRequest;
+        const saved = await setFolderDeleteSwitch(next);
+        // Only the latest call shows its outcome, and the display is what the store reads after it, not what was asked.
+        if (request === switchRequest) {
+            deleteSwitchFailed = !saved;
+            await loadSwitch();
+        }
+        await refresh();
     }
 
     async function saveLimit(event: Event) {
@@ -134,6 +166,7 @@
 
     onMount(() => {
         void loadLimit();
+        void loadSwitch();
         void refresh();
     });
 </script>
@@ -161,6 +194,13 @@
         />
         <span id="tool-grants-change-limit-help" class="text-sm text-textcolor2">{text.changeLimitHelp}</span>
     </div>
+    <div class="flex flex-col gap-1" data-testid="tool-grants-delete-switch">
+        <CheckInput bind:check={deleteSwitch} name={text.deleteSwitchLabel} onChange={changeSwitch} />
+        <span class="text-sm text-textcolor2" data-testid="tool-grants-delete-switch-help">{text.deleteSwitchHelp}</span>
+        {#if deleteSwitchFailed}
+            <span class="text-sm text-draculared" role="alert" data-testid="tool-grants-delete-switch-failed">{text.deleteSwitchNotSaved}</span>
+        {/if}
+    </div>
     {#if groups.length === 0}
         <span class="text-textcolor2" data-testid="tool-grants-empty">{text.empty}</span>
     {:else}
@@ -178,10 +218,12 @@
                         <li class="flex flex-wrap items-center gap-2" data-testid="tool-grants-row">
                             <div class="flex min-w-0 flex-1 flex-col">
                                 {#if isTierRow(row)}
-                                    <span class="break-words" data-testid="tool-grants-tool">{text.classFolderChanges}</span>
+                                    <span class="break-words" data-testid="tool-grants-tool">{tierClassText(row)}</span>
                                     <span class="text-sm text-textcolor2" data-testid="tool-grants-folder-scope">{text.folderScope}</span>
                                     {#if tierNoLongerApplies(row)}
                                         <span class="text-sm text-draculared" data-testid="tool-grants-no-longer">{text.noLongerApplies}</span>
+                                    {:else if isDeleteTierRow(row) && !deleteSwitch}
+                                        <span class="text-sm text-textcolor2" data-testid="tool-grants-deletes-off">{text.deletesOff}</span>
                                     {/if}
                                 {:else}
                                     <bdi class="break-all" data-testid="tool-grants-tool">{row.tool}</bdi>
@@ -213,7 +255,7 @@
                             </div>
                             <Button className="min-h-11 min-w-11" styled="danger" onclick={() => revoke(row)}>
                                 <span aria-hidden="true">{text.revoke}</span>
-                                <span class="sr-only">{text.revokeLabel(isTierRow(row) ? text.classFolderChanges : row.tool, group.name ?? text.deletedWorkspace)}</span>
+                                <span class="sr-only">{text.revokeLabel(isTierRow(row) ? tierClassText(row) : row.tool, group.name ?? text.deletedWorkspace)}</span>
                             </Button>
                         </li>
                     {/each}

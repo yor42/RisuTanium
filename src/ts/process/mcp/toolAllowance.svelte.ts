@@ -15,7 +15,7 @@ const WORKSPACE_URL = 'internal:workspace'
  * One allowance as held: the epoch and the key generation it was granted at, and the parts of its key, so ending it can log
  * what it covered.
  */
-type HeldAllowance = { readonly at: number, readonly gen: number, readonly ws: string, readonly url: string, readonly cap: CapabilityClass }
+type HeldAllowance = { readonly at: number, readonly gen: number, readonly cgen: number, readonly ws: string, readonly url: string, readonly cap: CapabilityClass }
 
 /** What an allowance covers: one class of one workspace, and for a workspace server also that one server URL. */
 export type AllowanceKey = { readonly key: string, readonly ws: string, readonly url: string, readonly cap: CapabilityClass }
@@ -27,6 +27,16 @@ const generations = new Map<string, number>()
 
 function generationOf(key: string): number {
     return generations.get(key) ?? 0
+}
+// Bumped per client and class by `endAllowancesOfClass`: an allowance of that class in any workspace, granted earlier, no longer holds.
+const classGenerations = new Map<string, number>()
+
+function classKeyOf(url: string, cap: CapabilityClass): string {
+    return `${url}\n${cap}`
+}
+
+function classGenerationOf(url: string, cap: CapabilityClass): number {
+    return classGenerations.get(classKeyOf(url, cap)) ?? 0
 }
 // Read by the chip so it re-runs on every grant, end and bump.
 let version = $state(0)
@@ -46,13 +56,13 @@ export function grantAllowance(state: ToolLoopState, key: AllowanceKey): void {
         held = new Map<string, HeldAllowance>()
         allowances.set(state, held)
     }
-    held.set(key.key, { at: epoch, gen: generationOf(key.key), ws: key.ws, url: key.url, cap: key.cap })
+    held.set(key.key, { at: epoch, gen: generationOf(key.key), cgen: classGenerationOf(key.url, key.cap), ws: key.ws, url: key.url, cap: key.cap })
     version++
 }
 
-/** Whether `entry` was granted at the current epoch and the current generation of its key. */
+/** Whether `entry` was granted at the current epoch, the current generation of its key and the current generation of its class. */
 function live(key: string, entry: HeldAllowance | undefined): entry is HeldAllowance {
-    return entry !== undefined && entry.at === epoch && entry.gen === generationOf(key)
+    return entry !== undefined && entry.at === epoch && entry.gen === generationOf(key) && entry.cgen === classGenerationOf(entry.url, entry.cap)
 }
 
 /** Whether the run `state` holds an allowance for `key` that was granted at the current epoch and key generation. */
@@ -63,6 +73,12 @@ export function hasAllowance(state: ToolLoopState, key: AllowanceKey): boolean {
 /** Ends the allowance of `key` in every run at once, as a revoke of the saved row it sits beside does. A later grant is fresh. */
 export function endAllowancesFor(key: AllowanceKey): void {
     generations.set(key.key, generationOf(key.key) + 1)
+    version++
+}
+
+/** Ends the allowances of one class of one client in every workspace and every run at once. A later grant is fresh. */
+export function endAllowancesOfClass(url: string, cap: CapabilityClass): void {
+    classGenerations.set(classKeyOf(url, cap), classGenerationOf(url, cap) + 1)
     version++
 }
 
