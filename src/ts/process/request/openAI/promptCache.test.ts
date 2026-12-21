@@ -61,6 +61,11 @@ describe('OpenAI GPT-5.6 explicit prompt caching', () => {
         ])
     })
 
+    it('puts no breakpoint on a refusal part, which the chat reference gives no such field', () => {
+        const refusal = [{ type: 'refusal', refusal: 'no' }]
+        expect(applyGPT56ChatCachePoints([{ role: 'assistant', cachePoint: true, content: refusal }], 'gpt-5.6')[0].content).toEqual(refusal)
+    })
+
     it('places a Responses breakpoint on the final supported input block', () => {
         expect(addPromptCacheBreakpoint([
             { type: 'input_text', text: 'Stable instructions' },

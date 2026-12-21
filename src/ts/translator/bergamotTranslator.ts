@@ -1,4 +1,5 @@
 import { LatencyOptimisedTranslator, TranslatorBacking } from "@browsermt/bergamot-translator";
+import { assertSha256 } from "./modelHash";
 
 // Cache Translations Models
 class CacheDB {
@@ -85,7 +86,7 @@ interface ModelRelease {
 }
 
 // Mozilla Firefox Translations Models
-class FirefoxBacking extends TranslatorBacking {
+export class FirefoxBacking extends TranslatorBacking {
     declare registryUrl: string;
     private cache: CacheDB;
 
@@ -159,10 +160,12 @@ class FirefoxBacking extends TranslatorBacking {
         try {
             const cacheBuffer = await this.cache.load(url, checksum);
             if (cacheBuffer) {
+                // The cache key is the registry hash, not the bytes, so a stored entry is checked like a download.
+                await assertSha256(cacheBuffer, checksum, url);
                 return cacheBuffer;
             }
         } catch {
-            // Fall through to network fetch if IndexedDB cache is unavailable.
+            // Fall through to network fetch if IndexedDB cache is unavailable or the stored bytes fail their hash.
         }
 
         const init: RequestInit = {
@@ -178,6 +181,8 @@ class FirefoxBacking extends TranslatorBacking {
         }
 
         const buffer = await res.arrayBuffer();
+        // A file that fails its hash is neither returned nor cached: the hash is also the cache key.
+        await assertSha256(buffer, checksum, url);
         try {
             await this.cache.save(url, checksum, buffer);
         } catch {

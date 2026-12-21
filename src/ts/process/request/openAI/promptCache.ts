@@ -36,7 +36,6 @@ const chatCacheableContentTypes = new Set([
     'image_url',
     'input_audio',
     'file',
-    'refusal',
 ])
 
 export function applyGPT56ChatCachePoints<T extends {
