@@ -270,6 +270,32 @@ describe('T4.12b (REPRO, recall half): a Quick Chat bound to a default whose per
     })
 })
 
+describe('MC-14625 (GUARD, passes before and after): casual memory on does not move a Quick Chat out of its default assistant', () => {
+    test('the chat binds the default, recalls its memory, never a casual chat, and stores the assistant as the owner', async () => {
+        const id = makeAssistant(true)
+        expect(setDefaultAssistant(id).ok).toBe(true)
+        db().utilityMemory = { v: 1, legacyChats: include }
+        expect(setCasualMemory(true, 1)).toEqual({ ok: true })
+        seedChat({ assistantId: id })
+        seedChat({ assistantId: undefined }, 'CASUAL-QUICK-CANARY marmalade zebra recall')
+
+        await newUtilityConversation(async () => true)
+        expect(await enterQuickChatConversation()).toBe(true)
+        expect(utilityConversation.assistantId).toBe(id)
+        h.request.mockClear()
+        const sent = await sendUtility('p1', QUERY)
+        expect(sent.status).toBe('sent')
+
+        const formated = argOf(h.request.mock.calls[0]).formated
+        expect(blockOf(formated)?.content).toContain(FACT)
+        expect(JSON.stringify(formated)).not.toContain('CASUAL-QUICK-CANARY')
+        const reply = getSavedConversation(utilityConversation.conversationId)?.turns.at(-1)
+        const read = readUsedMemory(reply!)
+        expect(read.kind).toBe('list')
+        expect((read as { member: UsedMemoryMember }).member.owner).toEqual({ kind: 'assistant', assistantId: id })
+    })
+})
+
 describe('T-B4 (GUARD): memory never reaches a request it must not (each case has a positive control)', () => {
     async function control(): Promise<string> {
         const id = makeAssistant(true)
