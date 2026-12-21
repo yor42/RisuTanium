@@ -153,3 +153,13 @@ Two attempts on Note 9 phone 1 (2026-12-21): the run installed the measure build
 ### D-8 third attempt (scripted picker, 2026-12-21, lane A's instruction): still OWED
 
 Note 9 phone 1, same pinned artifact. Fixture moved under `/sdcard/Download/RisuSafSelftest/{a,b}` so the picker, which opens on Downloads, lists it. Measured: `pick --name RisuSafSelftest` exit 0 (`match bounds=[189,450][512,517]`) then `tap` exit 0 opened the folder (empty rows `a`, `b`). On that screen the confirm button is `android:id/button1` inside `com.android.documentsui:id/container_save`; there is no `com.android.documentsui` id for it. `pick --id android:id/button1` was refused by the guard, exit 4, "no save-screen filename field in the dump" (the r18 fail-closed proof applies only to the save sheet). The "Allow access" dialog step was not reached, `saf_selftest` did not run, and the run ended cleanly (fixture removed, census equal, lease released). Consequence for #2436: the guard needs a tree-pick form of `pick --id android:id/button1` (or the maintainer taps by hand); `pick --name` works for the folder row. One `Back` only went up one level, so the picker was still in front on Downloads when the run ended; the next holder's start step should check for it.
+
+### D-8 fourth to sixth attempts (scripted, 2026-12-21, after #2436 and #2446): still OWED
+
+Build `443b3a9cc` (merge of main with the guard picker half, plus the Internal-storage initial URI, MC-14133), measure APK `safd8/signed3/signed.apk` SHA-256 `CCCEA7D1B258A5EFDB5EFC9888315F2539D2006F045D339AE99970DEBC871228`, test key. Note 9 phone 1.
+
+- Run 5: fixture `/sdcard/RisuSafSelftest/{a,b}`. The picker opened at the root of Internal storage (the #2446 fix works). `pick --confirm folder --folder RisuSafSelftest` refused (exit 4, breadcrumb does not show RisuSafSelftest, nothing pressed): the folder must be entered first.
+- Run 6: `pick --name RisuSafSelftest` no-match (exit 3, PICK-LOCK): the folder row is below the visible rows of the root list and the guard cannot scroll.
+- Run 7: fixture `/sdcard/Download/RisuSafSelftest/{a,b}` so a visible row leads to it: `pick --name Download` no-match (exit 3, PICK-LOCK) although the row is visible in the screenshot (Korean-locale UI).
+
+No selftest was run; every end step ran and each lease ended clean. D-8 needs one of: a guard route that scrolls the picker list or enters a row that is not on the first screen, or a fixture name that is visible on the first screen and accepted by `saf_selftest` (MC-14131 fixes the name), or a human pick.
