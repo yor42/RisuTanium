@@ -6669,6 +6669,7 @@ export const languageChineseTraditional = {
             "startupResumeNeedsPersona": "預設助手及其預設集都沒有人設，因此啟動時應用程式會照常開啟。",
             "deleteAbsent": "此助手已被刪除。",
             "deleteBusy": "此助手正在刪除中。",
+            "deleteGrantsNotSaved": "助手已刪除。其資料夾存取權限未儲存為已移除，應用程式重新啟動後可能會恢復。",
             "deleteFailed": (step: string) => `未能完成助手的刪除（步驟：${step}）。助手已保留，但其部分資料可能已被移除。請重試。`,
             "refusalContainer": "已儲存的助手使用了此版本無法讀取的格式，因此無法變更。",
             "refusalAbsent": "此助手已不存在。",

@@ -119,7 +119,7 @@ describe('the grants step of an assistant delete', () => {
         reply = (cmd) => cmd === 'folder_grants_revoke_subject' ? answer() : defaultFolderReply(cmd)
         const id = make()
 
-        expect(await deleteAssistant(id, yes)).toEqual({ ok: true })
+        expect(await deleteAssistant(id, yes)).toEqual({ ok: true, notes: ['grants-not-saved'] })
 
         expect(fw.callsOf('folder_grants_revoke_subject')).toHaveLength(1)
         expect(findAssistant(id)).toBeUndefined()

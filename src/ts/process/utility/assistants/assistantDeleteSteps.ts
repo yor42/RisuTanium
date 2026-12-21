@@ -5,6 +5,9 @@ import type { AssistantView } from './assistantModel'
  * loading the lazily loaded Utility graph that the lifecycle pulls in. `assistantLifecycle` re-exports these names unchanged.
  */
 
+/** What a step's `remove` reports without failing the delete; the manager turns each into a notice after the assistant is gone. */
+export type AssistantDeleteNote = 'grants-not-saved'
+
 export interface AssistantDeleteStep {
     key: string
     order: number
@@ -12,8 +15,8 @@ export interface AssistantDeleteStep {
     describe: (view: AssistantView) => string | null
     /** Synchronous: from now on nothing may be started or written under this id. */
     invalidate: (id: string) => void
-    /** Removes this step's data of the assistant. A throw or a rejection stops the whole delete. */
-    remove: (id: string) => Promise<void> | void
+    /** Removes this step's data of the assistant. A throw or a rejection stops the whole delete; a returned note does not. */
+    remove: (id: string) => Promise<AssistantDeleteNote | void> | AssistantDeleteNote | void
 }
 
 const steps: AssistantDeleteStep[] = []

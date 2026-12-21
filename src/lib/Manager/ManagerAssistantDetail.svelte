@@ -1,5 +1,6 @@
 <script lang="ts">
     import { language } from 'src/lang'
+    import { alertNormal } from 'src/ts/alert'
     import { deleteFromManager } from 'src/ts/manager/assistantActions'
     import type { AssistantNav } from 'src/ts/manager/assistantNav.svelte'
     import { clearImage, defaultImagePickDeps, imageSlotKey, runImagePick, type ImageSlot, type ImagePickOutcome } from 'src/ts/manager/assistantImagePick'
@@ -115,6 +116,8 @@
     async function remove(): Promise<void> {
         const outcome = await deleteFromManager(id, nav.deleting)
         if (outcome.deleted) {
+            // The detail view closes with the delete, so a caveat of a successful delete is shown outside it.
+            if (outcome.notice !== null) alertNormal(outcome.notice)
             ondeleted()
             return
         }

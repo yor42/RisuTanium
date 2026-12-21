@@ -6658,6 +6658,7 @@ export const languageGerman = {
             "startupResumeNeedsPersona": "Der Standardassistent und seine Voreinstellung haben keine Persona, daher öffnet sich die App beim Start wie gewohnt.",
             "deleteAbsent": "Dieser Assistent wurde bereits gelöscht.",
             "deleteBusy": "Dieser Assistent wird bereits gelöscht.",
+            "deleteGrantsNotSaved": "Assistent gelöscht. Sein Ordnerzugriff wurde nicht als entfernt gespeichert und kann nach einem Neustart der App zurückkehren.",
             "deleteFailed": (step: string) => `Das Löschen des Assistenten konnte nicht abgeschlossen werden (Schritt: ${step}). Er bleibt erhalten, aber einige seiner Daten wurden möglicherweise bereits entfernt. Versuche es erneut.`,
             "refusalContainer": "Die gespeicherten Assistenten haben ein Format, das diese Version nicht lesen kann, daher können sie nicht geändert werden.",
             "refusalAbsent": "Dieser Assistent existiert nicht mehr.",
