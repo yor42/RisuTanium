@@ -282,6 +282,12 @@ export function schedListOutcomes(): Promise<SchedAnswer<SchedOutcomeRow[]>> {
     return call('listOutcomes', [], readRows)
 }
 
+/** The schedule ids of the runs the host is writing now. Read-only: it changes nothing on the host. */
+export function schedLiveRuns(): Promise<SchedAnswer<string[]>> {
+    return call('liveRuns', [], (reply) =>
+        Array.isArray(reply.ids) && (reply.ids as unknown[]).every((id) => typeof id === 'string') ? (reply.ids as string[]) : null)
+}
+
 /** Acknowledges terminal rows by claim key. Only the intake calls it. */
 export function schedAck(claimKeys: readonly string[]): Promise<SchedAnswer<true>> {
     return call('ack', [JSON.stringify(claimKeys)], nothing)

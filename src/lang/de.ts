@@ -4947,6 +4947,7 @@ export const languageGerman = {
         "clockChanged": "Die Uhr wurde zurückgestellt. Diese Ausführung wartet, bis die Zeit aufgeholt ist.",
         "clockChangedSummary": (count: number) => `Die Uhr wurde zurückgestellt. ${count} geplante Ausführungen warten, bis die Zeit aufgeholt ist.`,
         "offAppNote": "Geplante Ausführungen funktionieren nur in der App.",
+        "replyBeingWritten": "Geplante Antwort wird verfasst",
         "stateUnreadableBanner": "Die Einstellungen für geplante Ausführungen auf diesem Gerät können nicht gelesen werden. Bis dahin wird nichts ausgeführt.",
         "dayUnreadableBanner": "Die heutige Anzahl der Ausführungen kann nicht gelesen werden, daher sind geplante Ausführungen pausiert.",
         "sealedNote": "Eine Wiederherstellung läuft. Geplante Ausführungen sind erst nach Abschluss verfügbar.",

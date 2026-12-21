@@ -4987,6 +4987,7 @@ export const languageChineseTraditional = {
         "clockChanged": "時鐘被調回。此執行將等待，直到時間追上。",
         "clockChangedSummary": (count: number) => `時鐘被調回。${count} 個排程執行將等待，直到時間追上。`,
         "offAppNote": "排程執行僅在應用程式中可用。",
+        "replyBeingWritten": "正在撰寫排程回覆",
         "stateUnreadableBanner": "無法讀取此裝置上的排程執行設定。在可以讀取之前，不會執行任何內容。",
         "dayUnreadableBanner": "無法讀取今日執行次數，因此排程執行已暫停。",
         "sealedNote": "正在進行還原。完成前無法使用排程執行。",

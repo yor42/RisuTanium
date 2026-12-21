@@ -5081,6 +5081,7 @@ export const languageJapanese = {
         clockChanged: "時計が過去に戻されました。この実行は時刻が追いつくまで待機します。",
         clockChangedSummary: (count: number) => `時計が過去に戻されました。${count}件のスケジュール実行は時刻が追いつくまで待機します。`,
         offAppNote: "スケジュール実行はアプリでのみ動作します。",
+        replyBeingWritten: "スケジュール返信を作成中",
         stateUnreadableBanner: "このデバイスのスケジュール実行の設定を読み取れません。読み取れるようになるまで、何も実行されません。",
         dayUnreadableBanner: "今日の実行回数を読み取れないため、スケジュール実行は一時停止中です。",
         sealedNote: "復元の実行中です。完了するまでスケジュール実行は利用できません。",

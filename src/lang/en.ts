@@ -5088,6 +5088,7 @@ export const languageEnglish = {
         clockChanged: 'The clock was set back. This run waits until the time catches up.',
         clockChangedSummary: (count: number) => `The clock was set back. ${count} scheduled runs wait until the time catches up.`,
         offAppNote: 'Scheduled runs only work in the app.',
+        replyBeingWritten: 'Scheduled reply being written',
         stateUnreadableBanner: "The scheduled runs settings on this device can't be read. Nothing will run until they can.",
         dayUnreadableBanner: "Today's run count can't be read, so scheduled runs are paused.",
         sealedNote: 'A restore is running. Scheduled runs are unavailable until it has finished.',

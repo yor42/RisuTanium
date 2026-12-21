@@ -93,7 +93,10 @@
     import type { ReadingContext } from 'src/ts/process/utility/speech/voiceUiEntry'
     import ReminderEditor from './ReminderEditor.svelte'
     import ScheduleRunCard from './ScheduleRunCard.svelte'
-    import { runsSupported } from 'src/ts/process/utility/schedules/runCommands'
+    import { runsSupported, stopRun } from 'src/ts/process/utility/schedules/runCommands'
+    import { failureText as runFailureText } from 'src/ts/process/utility/schedules/runCopy'
+    import { followNativeRuns, nativeRunWatch } from 'src/ts/process/utility/schedules/scheduleNativeRunWatch.svelte'
+    import { pageRunIdsFor } from 'src/ts/process/utility/schedules/pageRunMirror.svelte'
     import { appDataReadingEntry, clearAppDataReading, readingChaId } from 'src/ts/process/utility/appDataReading.svelte'
     import AppDataReadingChip from './AppDataReadingChip.svelte'
     import ToolRoundsSetting from './ToolRoundsSetting.svelte'
@@ -204,6 +207,43 @@
         void runsSupported().then((supported) => { if (live) runsAvailable = supported })
         return () => { live = false }
     })
+    // The watcher follows the shown conversation only while it is saved; leaving the screen or the conversation ends it.
+    $effect(() => {
+        followNativeRuns(saved ? conversationId : null)
+        return () => followNativeRuns(null)
+    })
+    // The scheduled runs writing into this conversation: the host's native ones and the page's own. The page's own are left out
+    // while the user's send runs, whose Stop is the button below.
+    const writingIds = $derived.by(() => {
+        const ids = new Set<string>(nativeRunWatch.shownIds)
+        if (utilityConversation.runId === null && conversationId !== null) {
+            for (const id of pageRunIdsFor(conversationId)) {
+                ids.add(id)
+            }
+        }
+        return [...ids]
+    })
+    let stopping = $state<string[]>([])
+    // An id that left the shown set is free again.
+    $effect(() => {
+        const current = stopping.filter((id) => writingIds.includes(id))
+        if (current.length !== stopping.length) {
+            stopping = current
+        }
+    })
+    const writingStopDisabled = $derived(writingIds.every((id) => stopping.includes(id)))
+    async function stopWriting(): Promise<void> {
+        const ids = writingIds.filter((id) => !stopping.includes(id))
+        stopping = [...stopping, ...ids]
+        for (const id of ids) {
+            const result = await stopRun(id)
+            if (result.ok === false) {
+                stopping = stopping.filter((other) => other !== id)
+                notice = runFailureText(result)
+                noticeFix = null
+            }
+        }
+    }
     let scheduleFor = $state<string | null>(null)
     const scheduleOpen = $derived(runsAvailable && saved && scheduleFor === conversationId)
     const interrupted = $derived(isUtilityInterrupted())
@@ -213,6 +253,7 @@
         utilityConversation.turns.length > 0 && boundWorkspace !== null && !listWorkspaces().some((workspace) => workspace.id === boundWorkspace),
     )
     const readOnly = $derived(utilityConversation.readOnly !== null || workspaceGone)
+    const showWriting = $derived(writingIds.length > 0 && !readOnly)
     const canRun = $derived(!running && !utilityConversation.preparing && !readOnly && chosen !== undefined && chosenProblems.length === 0)
     const canSend = $derived(canRun && utilityDraft.text.trim() !== '')
 
@@ -755,6 +796,12 @@
             ></textarea>
         </div>
 
+        {#if showWriting}
+            <div class="flex flex-wrap items-center gap-2 text-sm text-textcolor2">
+                <span role="status" data-testid="utility-scheduled-writing">{language.scheduledRuns.replyBeingWritten}</span>
+                <Button className="min-h-11" styled="danger" disabled={writingStopDisabled} onclick={stopWriting}>{language.utility.stop}</Button>
+            </div>
+        {/if}
         <div class="flex flex-wrap items-center gap-2">
             {#if running}
                 <Button className="min-h-11" styled="danger" onclick={stopUtility}>{language.utility.stop}</Button>

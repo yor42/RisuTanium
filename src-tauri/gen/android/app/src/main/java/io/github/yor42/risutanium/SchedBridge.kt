@@ -51,6 +51,7 @@ class SchedBridge(
   fun run(command: BridgeCommand.SchedCommand, deliver: (String) -> Unit) {
     when (command) {
       is BridgeCommand.SchedIncarnation -> request(command.id, "incarnation", deliver) { SchedResult.Incarnation(it.incarnation) }
+      is BridgeCommand.SchedLiveRuns -> request(command.id, "liveRuns", deliver) { liveRuns(it) }
       is BridgeCommand.SchedSync -> request(command.id, "sync", deliver) { sync(it, command.json) }
       is BridgeCommand.SchedClear -> request(command.id, "clear", deliver) { clear(it) }
       is BridgeCommand.SchedRegisterPage -> request(command.id, "registerPage", deliver) { registerPage(it, command.instance) }
@@ -104,6 +105,13 @@ class SchedBridge(
     } catch (e: Throwable) {
       log(SCHED_LOG_BRIDGE)
     }
+  }
+
+  // The distinct schedule ids of the live claims, read from the in-memory live set under the store lock. A claim
+  // key is `<id>|<slotKey>|<slotAt>` and an id never contains `|`. Creates no file and needs no install.
+  private fun liveRuns(current: SchedState): SchedResult {
+    val ids = current.claims.liveKeys().map { it.substringBefore('|') }.distinct().sorted()
+    return SchedResult.Fields("\"ids\":" + ids.joinToString(",", "[", "]") { jsonString(it) })
   }
 
   private fun sync(current: SchedState, json: String): SchedResult {

@@ -116,6 +116,8 @@ sealed class BridgeCommand {
   // id that needs one has nobody to answer and is dropped. Rearm and busy work with or without an id.
   sealed class SchedCommand : BridgeCommand()
   data class SchedIncarnation(val id: Int) : SchedCommand()
+  // Read-only: the schedule ids of the runs this process is writing now.
+  data class SchedLiveRuns(val id: Int) : SchedCommand()
   data class SchedSync(val id: Int, val json: String) : SchedCommand()
   data class SchedClear(val id: Int) : SchedCommand()
   data class SchedRegisterPage(val id: Int, val instance: String) : SchedCommand()
@@ -306,11 +308,12 @@ private fun schedCommand(method: String, args: List<Any?>, id: Any?): BridgeComm
       if (requestId == null) return null
       return schedOpCommand(method, args, requestId) ?: BridgeCommand.SchedMalformed(requestId, method)
     }
-    "incarnation", "sync", "clear", "registerPage" -> {
+    "incarnation", "liveRuns", "sync", "clear", "registerPage" -> {
       if (requestId == null) return null
       val malformed = BridgeCommand.SchedMalformed(requestId, method)
       return when (method) {
         "incarnation" -> if (args.isEmpty()) BridgeCommand.SchedIncarnation(requestId) else malformed
+        "liveRuns" -> if (args.isEmpty()) BridgeCommand.SchedLiveRuns(requestId) else malformed
         "clear" -> if (args.isEmpty()) BridgeCommand.SchedClear(requestId) else malformed
         "sync" -> (args.singleOrNull() as? String)?.let { BridgeCommand.SchedSync(requestId, it) } ?: malformed
         else -> {

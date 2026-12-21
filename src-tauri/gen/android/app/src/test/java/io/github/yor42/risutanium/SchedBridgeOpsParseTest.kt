@@ -170,6 +170,16 @@ class SchedBridgeOpsParseTest {
     assertEquals(BridgeCommand.SchedIncarnation(7), parse("incarnation", emptyList()))
   }
 
+  // K3: liveRuns is read-only and takes no argument; an id is required, as for incarnation.
+  @Test
+  fun liveRunsTakesNoArgumentsAndNeedsAnId() {
+    assertEquals(BridgeCommand.SchedLiveRuns(7), parse("liveRuns", emptyList()))
+    assertEquals(malformed("liveRuns"), parse("liveRuns", listOf("a")))
+    assertEquals(malformed("liveRuns"), parse("liveRuns", listOf(null)))
+    assertNull(parse("liveRuns", emptyList(), null))
+    assertNull(parse("liveRuns", emptyList(), "7"))
+  }
+
   @Test
   fun theNewReplyShapesAreFixed() {
     assertEquals("""{"id":3,"method":"sched.claim","ok":true,"claimKey":"k","recordKey":"r"}""", encodeSchedReply(3, "claim", SchedResult.Fields("\"claimKey\":\"k\",\"recordKey\":\"r\"")))
