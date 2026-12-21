@@ -65,6 +65,7 @@ describe('T-B11: the memory modules import only the allowed set at runtime', () 
         resolve(UTILITY, 'conversations', 'conversationModel.ts'),
         resolve(UTILITY, 'conversations', 'conversationStore.ts'),
         resolve(UTILITY, 'conversations', 'memoryEligibility.ts'),
+        resolve(UTILITY, 'workspace', 'workspaceMemory.ts'),
         ...MEMORY_MODULES,
     ]
 

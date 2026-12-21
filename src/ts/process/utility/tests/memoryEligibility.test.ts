@@ -14,7 +14,7 @@ import {
     appendUserTurn, createConversation, getSavedConversation, newConversationRecord, resetConversationWriter, setConversationHooks,
     settleAssistantTurn, storedStep, writeRecordField,
 } from '../conversations/conversationStore'
-import { classifyTurns, fileContextBoundary, retrievalSources, type TurnClass } from '../conversations/memoryEligibility'
+import { classifyTurns, fileContextBoundary, placeOf, retrievalSources, type TurnClass } from '../conversations/memoryEligibility'
 
 const CANARY = 'CANARY-7f3a91'
 const CTX = { fileCtx: 'ctx' }
@@ -88,17 +88,16 @@ describe('T01 every rule, one fixture', () => {
     })
 })
 
-describe('T02 conversation exclusion beats every turn rule', () => {
+describe('T02 the classifier decides readability and marks, not whose memory a conversation feeds', () => {
     const marked: Spec[] = [['user', 'u0'], ['assistant', 'a1', CTX], ['user', 'u2'], ['assistant', 'a3']]
 
     test.each([
         ['an unbound Utility conversation', { mode: 'utility', assistantId: undefined }],
         ['a workspace-bound conversation', { workspaceId: 'w' }],
-    ])('%s: every turn, user turns included, is excluded', (_name, over) => {
+    ])('%s is classified like a bound Hybrid one: the owner and place rules belong to the source rules', (_name, over) => {
         const item = build('c1', marked, over as Partial<ConversationRecord>)
-        expect(item.turns.some(stored => stored.role === 'user')).toBe(true)
-        expect(classesOf(item)).toEqual(['excluded', 'excluded', 'excluded', 'excluded'])
-        expect(retrievalSources(item)).toEqual([])
+        expect(classesOf(item)).toEqual(['user', 'post-assistant', 'user', 'post-assistant'])
+        expect(indexesOf(item)).toEqual([0, 2])
     })
 
     test('a bound Utility conversation with no workspace is classified like a Hybrid one', () => {
@@ -179,18 +178,43 @@ describe('T05 older-writer shapes after the boundary', () => {
     })
 })
 
-describe('T06 conversations that are never eligible', () => {
+describe('T06 workspace conversations: replies are sources unless a mark says otherwise', () => {
+    test('assistant turns at or after the file-context boundary and unknown marks are excluded; user turns stay users; unmarked replies are sources', () => {
+        const item = build('c1', [
+            ['user', 'u0'],
+            ['assistant', 'unmarked reply'],
+            ['user', 'u2', CTX],
+            ['assistant', 'marked reply', CTX],
+            ['assistant', 'unmarked after the boundary'],
+            ['user', 'u5', { fileCtx: 'future' }],
+        ], { workspaceId: 'w' })
+        expect(classesOf(item)).toEqual(['user', 'pre-assistant', 'user', 'post-assistant', 'post-assistant', 'unknown-mark'])
+        expect(indexesOf(item)).toEqual([0, 1, 2])
+    })
+
+    test('an unmarked workspace reply that quotes file text is a source (MC-14498 item 7)', () => {
+        const item = build('c1', [['user', 'read my file'], ['assistant', `the file says ${CANARY}`]], { workspaceId: 'w' })
+        expect(retrievalSources(item)[1].text).toContain(CANARY)
+    })
+
+    test('placeOf: null is outside workspaces, a non-empty string is a workspace, anything else is unreadable', () => {
+        const place = (workspaceId: unknown) => placeOf({ ...newConversationRecord({ workspaceId: null, preset: null, firstText: 'x', at: 1 }), workspaceId: workspaceId as never })
+        expect(place(null)).toEqual({ kind: 'none' })
+        expect(place('w')).toEqual({ kind: 'workspace', id: 'w' })
+        for (const odd of ['', 0, 7, {}, [], false, undefined]) {
+            expect(place(odd)).toEqual({ kind: 'unreadable' })
+        }
+    })
+})
+
+describe('T07a conversations that are never eligible', () => {
     const spec: Spec[] = [['user', 'u0'], ['assistant', 'a1'], ['user', 'u2']]
 
     test.each<[string, Partial<ConversationRecord>]>([
-        ['an unbound Utility conversation', { mode: 'utility', assistantId: undefined }],
-        ['a Utility conversation with a number as its binding', { mode: 'utility', assistantId: 5 }],
-        ['a Utility conversation with an empty binding', { mode: 'utility', assistantId: '' }],
-        ['a bound Utility conversation with a workspace', { mode: 'utility', workspaceId: 'w' }],
         ['an unknown mode', { mode: 'future' }],
-        ['a workspace id', { workspaceId: 'w' }],
         ['an object workspace id', { workspaceId: {} as never }],
         ['a zero workspace id', { workspaceId: 0 as never }],
+        ['an empty workspace id', { workspaceId: '' }],
         ['a record needing a newer build', { req: ['future-token'] }],
     ])('%s: every turn is excluded and user turns are present', (_name, over) => {
         const item = build('c1', spec, over)

@@ -211,6 +211,31 @@ describe('saved Utility conversations against the real store2 loop', () => {
         expect(turns.some((turn) => cappedIds.includes(turn.id))).toBe(false)
     })
 
+    test('T62b: a reply settled with a used-memory member commits it and a reload of the committed tree reads it back unchanged', async () => {
+        const page = await startPage(buildSmall(4))
+        const { store, hide } = await modules()
+        const { readUsedMemory } = await import('src/ts/process/utility/conversations/usedMemory')
+        h.parked.add(page.w.id)
+        await sleepReal(200)
+        setVisibility('hidden')
+        const member = {
+            v: 1,
+            owner: { kind: 'assistant', assistantId: 'a-1' },
+            total: 3,
+            cross: 1,
+            items: [{ k: 'note', id: 'n1', h: 'h1' }, { k: 'turn', c: 'c9', t: 't9', h: 'h2', x: 1 }],
+        }
+        expect(store.createConversation({ id: 'kit-mem', record: store.newConversationRecord({ workspaceId: null, preset: null, firstText: 'q', at: 5 }), turns: [] }).ok).toBe(true)
+        expect(store.appendUserTurn('kit-mem', { id: 'u1', role: 'user', content: 'q', at: 6 }, null).ok).toBe(true)
+        expect(store.settleAssistantTurn('kit-mem', { id: 'a1', role: 'assistant', content: 'r', at: 7, state: 'done', usedMemory: member }, 0).ok).toBe(true)
+        hide.flushPageBeforeLeaving()
+        await until(async () => ((await savedConversations(page.k)).find((item) => item.id === 'kit-mem')?.turns.length ?? 0) === 2, 'the conversation to commit', 4000)
+
+        const turn = (await savedConversations(page.k)).find((item) => item.id === 'kit-mem')!.turns[1]
+        expect(turn.usedMemory).toEqual(member)
+        expect(readUsedMemory(turn)).toEqual({ kind: 'list', member })
+    })
+
     test('T32: a failed turn is stored with the real redactor and the Bearer rule applied before the cut', async () => {
         const page = await startPage(buildSmall(4))
         const secret = 'sk-KITSECRET0123456789abcdefghij'

@@ -40,7 +40,7 @@ import {
 import { assistantAcceptsWork, findAssistant, type AssistantView } from './assistants/assistantModel'
 import { canStartHybrid, sendPersonaOf } from './assistants/hybridPersona'
 import { DEFAULT_RECALL_LIMITS, recallMemory, renderMemoryBlock, revalidate, type RecalledItem } from './memory/memoryRecall'
-import type { MemoryScope } from './memory/memorySources'
+import { itemCrossesPlace, ownerReadsMemory, type MemoryReader } from './memory/memorySources'
 import {
     checkSummary, compactionTarget, COMPACT_NOW_MIN_TURNS, effectiveSummaryBytes, overWindow, shouldAutoCompact, summaryMaxTokens, uncoveredCount,
     type CompactionTarget,
@@ -58,6 +58,7 @@ import { appDataTargetOfEntry } from '../mcp/appdata/appDataTarget'
 import { createAppDataAsker } from './appDataAsker'
 import { createReminderSink, registerReminderSink, type ReminderSink } from '../mcp/reminderSink'
 import { REMINDER_CARDS_KEY, reminderCardsMember, type ReminderCard } from './conversations/reminderCards'
+import { readUsedMemory, USED_MEMORY_KEY, usedMemoryMember, withoutUsedMemory, type UsedMemoryMember } from './conversations/usedMemory'
 import { reminderNotes } from './conversations/reminderNote'
 import type { RemindCanNotify } from './schedules/remindDue'
 import { registerDelegateSink, type PresetRequestRest } from '../mcp/delegateSink'
@@ -164,6 +165,8 @@ export interface UtilityTurnMeta {
     steps?: Step[]
     /** The cards of a turn whose settle was refused, so the next request can still say what was proposed. */
     reminderCards?: ReminderCard[]
+    /** The memory the reply used: first as built for the request, then as the store holds it after a settle or a save of the whole conversation. */
+    usedMemory?: UsedMemoryMember
 }
 
 /** Why the open conversation cannot be continued: a reading tier of its record, its workspace is gone, or its assistant is gone or unreadable. */
@@ -1045,7 +1048,29 @@ function storedTurnAt(index: number, turnBytesLimit: number): Turn {
     if (meta?.steps !== undefined && meta.steps.length > 0) {
         base.steps = meta.steps
     }
+    if (meta?.usedMemory !== undefined) {
+        base[USED_MEMORY_KEY] = meta.usedMemory
+    }
     return storedAssistantTurn(base, turnBytesLimit)
+}
+
+/** After a save of the whole conversation, the shown replies hold the used-memory member the store kept, which a trim or a retry can have changed. */
+function adoptStoredUsedMemory(conversationId: string, count: number): void {
+    const stored = getSavedConversation(conversationId)
+    for (let index = 0; index < count; index++) {
+        const meta = utilityConversation.turnMeta[index]
+        const turn = stored?.turns[index]
+        if (meta === undefined || turn === undefined || turn.id !== meta.id || turn.role !== 'assistant') {
+            continue
+        }
+        const read = readUsedMemory(turn)
+        if (read.kind === 'list') {
+            meta.usedMemory = read.member
+        }
+        else {
+            delete meta.usedMemory
+        }
+    }
 }
 
 /**
@@ -1230,8 +1255,8 @@ interface GoSend {
     mode: UtilityMode
     /** The assistant this send is bound to (null when unbound), taken with the mode. */
     assistantId: string | null
-    /** The assistant memory this send may read, decided once when the send was prepared; null when it may read none. */
-    memoryScope: MemoryScope | null
+    /** The memory this send may read (whose, and from which place), decided once when the send was prepared; null when it may read none. */
+    memoryReader: MemoryReader | null
     userTurn: Turn
     preset: PresetCopy
     /** What the before-send rules add to this send's prompt, already capped; empty for a conversation with no workspace. */
@@ -1251,19 +1276,20 @@ interface GoSend {
 type Prepared = { kind: 'refused', result: SendResult } | GoSend
 
 /**
- * The assistant memory a send may read, or null. Only a send, in either mode, bound to an assistant that accepts work and
- * has memory switched on, with no workspace, reads it; an unbound or unreadable binding and a workspace chat never do, and
- * no default assistant stands in.
+ * The memory a send may read, or null. Only a send, in either mode, bound to an assistant that accepts work and has memory
+ * switched on reads it; an unbound or unreadable binding never does, and no default assistant stands in. A workspace send
+ * reads from its workspace's place: the workspace switches decide what else it reaches.
  */
-export function memoryScopeFor(input: { mode: string, assistantId: string | null, workspaceId: string | null, conversationId: string }): MemoryScope | null {
-    const { assistantId, workspaceId, conversationId } = input
-    if (assistantId === null || workspaceId !== null) {
+export function memoryReaderFor(input: { assistantId: string | null, workspaceId: string | null }): MemoryReader | null {
+    const { assistantId, workspaceId } = input
+    if (assistantId === null) {
         return null
     }
-    if (!assistantAcceptsWork(assistantId) || findAssistant(assistantId)?.memory !== true) {
-        return null
+    const reader: MemoryReader = {
+        owner: { kind: 'assistant', assistantId },
+        place: workspaceId === null ? { kind: 'none' } : { kind: 'workspace', id: workspaceId },
     }
-    return { assistantId, conversationId }
+    return ownerReadsMemory(reader.owner) ? reader : null
 }
 
 function hookLockMessage(lock: 'newer' | 'corrupt' | 'config'): string {
@@ -1368,12 +1394,12 @@ async function prepareSend(presetId: string, text: string, again: { userTurnId: 
     }
     utilityConversation.presetName = preset.name
     const saved = getSavedConversation(conversationId)
-    const memoryScope = memoryScopeFor({ mode, assistantId, workspaceId, conversationId })
+    const memoryReader = memoryReaderFor({ assistantId, workspaceId })
     const go = (extra: Partial<GoSend>): Prepared => ({
         kind: 'go',
         mode,
         assistantId,
-        memoryScope,
+        memoryReader,
         userTurn,
         preset,
         hookContext,
@@ -1421,7 +1447,9 @@ async function prepareSend(presetId: string, text: string, again: { userTurnId: 
     }
     // 6: the count and total prompt, or the page guard.
     if (saved === undefined) {
-        const candidate: Conversation = { id: conversationId, record: measured.record, turns: [...measured.turns, ...(again === null ? [userTurn] : [])] }
+        // The guards measure the chat without its used-memory members: the save of the whole conversation drops them before it
+        // refuses, so a chat that fits without them is saved, never left unsaved by the provenance alone.
+        const candidate: Conversation = { id: conversationId, record: measured.record, turns: [...measured.turns.map(withoutUsedMemory), ...(again === null ? [userTurn] : [])] }
         if (entryGuardTripped(candidate, 1)) {
             return go({ persist: false, notice: 'entry-full' })
         }
@@ -1752,6 +1780,7 @@ async function runSendWith(
             }
             else {
                 persistGathered(conversationId)
+                adoptStoredUsedMemory(conversationId, keepTurns)
             }
         }
     }
@@ -1781,6 +1810,8 @@ async function runSendWith(
     invalidateSpeech('new-send')
     shown.owner = { conversationId, turnId: assistantMeta.id, assistantId: prepared.assistantId, mode, epoch: speechEpoch }
     const runSteps: Step[] = []
+    // The memory this reply's request used, built in the same step as the request; null when the request carried none.
+    let usedMemory: UsedMemoryMember | null = null
     // The run's reminder proposals; set only for a run whose conversation is saved.
     let reminderSink: ReminderSink | null = null
 
@@ -1807,11 +1838,24 @@ async function runSendWith(
         if (proposed.length > 0) {
             stored[REMINDER_CARDS_KEY] = reminderCardsMember(proposed)
         }
+        if (usedMemory !== null) {
+            stored[USED_MEMORY_KEY] = usedMemory
+        }
         // The shown turn keeps its full text until the conversation is reloaded; the marker says the stored copy was cut.
         if (settleAssistantTurn(conversationId, stored, limits.turnBytes).ok) {
             const settled = getSavedConversation(conversationId)?.turns.at(-1)
-            if (settled?.id === assistantMeta.id && settled.truncated === true) {
-                turn.truncated = true
+            if (settled?.id === assistantMeta.id) {
+                if (settled.truncated === true) {
+                    turn.truncated = true
+                }
+                // The shown reply holds what the store holds: after a trim or a retry without the member, that is the stored one.
+                const read = readUsedMemory(settled)
+                if (read.kind === 'list') {
+                    assistantMeta.usedMemory = read.member
+                }
+                else {
+                    delete assistantMeta.usedMemory
+                }
             }
         }
         else if (proposed.length > 0) {
@@ -2166,12 +2210,12 @@ async function runSendWith(
             // Assistant memory: recalled after the compaction decision, which never sees the block. A failed recall sends the
             // request without memory and shows nothing to the user.
             let memoryItems: RecalledItem[] = []
-            if (prepared.memoryScope !== null && workspaceId === null) {
-                const memoryScope = prepared.memoryScope
+            if (prepared.memoryReader !== null) {
+                const memoryReader = prepared.memoryReader
                 try {
                     const earlier = priorShown.filter((shownTurn) => shownTurn.role === 'user' && shownTurn.content !== '').slice(-2).map((shownTurn) => shownTurn.content)
                     const recalled = await recallMemory({
-                        audience: { kind: 'private', assistantId: memoryScope.assistantId },
+                        reader: memoryReader,
                         askingConversationId: conversationId,
                         query: { newest: text, earlier },
                         limits: DEFAULT_RECALL_LIMITS,
@@ -2199,13 +2243,22 @@ async function runSendWith(
             // nothing deleted, disabled or switched off before it is sent can still be in it. A failure here follows the rule
             // of the recall: the request goes without memory and nothing is shown.
             let memoryBlock = ''
-            if (prepared.memoryScope !== null) {
+            if (prepared.memoryReader !== null) {
+                const memoryReader = prepared.memoryReader
                 try {
-                    memoryBlock = renderMemoryBlock(revalidate(prepared.memoryScope, memoryItems))
+                    const survivors = revalidate(memoryReader, conversationId, memoryItems)
+                    const block = renderMemoryBlock(survivors)
+                    const built = survivors.length > 0 ? usedMemoryMember(memoryReader, survivors, (item) => itemCrossesPlace(memoryReader, item)) : null
+                    memoryBlock = block
+                    usedMemory = built
+                    if (built !== null) {
+                        assistantMeta.usedMemory = built
+                    }
                 }
                 catch (error) {
                     console.error(error)
                     memoryBlock = ''
+                    usedMemory = null
                 }
             }
             memoryVaries = memoryBlock !== ''
@@ -2584,6 +2637,11 @@ export async function enterUtilityMode(mode: string, confirmDiscard: () => Promi
     return setUtilityMode(mode)
 }
 
+function usedMemoryMetaOf(turn: Turn): { usedMemory?: UsedMemoryMember } {
+    const read = readUsedMemory(turn)
+    return read.kind === 'list' ? { usedMemory: read.member } : {}
+}
+
 /** What the open state shows of a saved conversation: its start time, its turns and the stored identity of each turn. */
 function shownStateOf(target: Conversation): { createdAt: number, turns: UtilityTurn[], turnMeta: UtilityTurnMeta[] } {
     return {
@@ -2593,6 +2651,7 @@ function shownStateOf(target: Conversation): { createdAt: number, turns: Utility
             id: typeof turn.id === 'string' ? turn.id : '',
             at: typeof turn.at === 'number' ? turn.at : 0,
             ...(Array.isArray(turn.steps) ? { steps: turn.steps } : {}),
+            ...usedMemoryMetaOf(turn),
         })),
     }
 }

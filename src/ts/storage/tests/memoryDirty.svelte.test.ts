@@ -26,6 +26,8 @@ import {
     clearAssistantNotes, createNote, deleteNote, editNote, removeAssistantMemory, setLegacyChoice, setNoteDisabled, suppressSource,
     unsuppressSource,
 } from '../../process/utility/assistants/memoryStore'
+import { createConversation, resetConversationWriter, settleAssistantTurn } from '../../process/utility/conversations/conversationStore'
+import { setWorkspaceMemorySwitch } from '../../process/utility/workspace/workspaceConfig'
 
 function makeTracker(): toSaveType {
     return { character: [], chat: [], botPreset: false, modules: false, loadouts: false, plugins: false, pluginCustomStorage: false }
@@ -84,5 +86,25 @@ describe('T-A7: the memory writers mark the page dirty', () => {
         expect(marks(markChanged, () => { createNote(assistant, 'last') })).toBe(true)
         expect(marks(markChanged, () => { removeAssistantMemory(assistant) })).toBe(true)
         expect(DBState.db.utilityMemory?.notes).toEqual([])
+    })
+})
+
+describe('hybrid memory writers mark the page dirty', () => {
+    test('a workspace memory switch on and off, and a settled reply that carries a used-memory member', () => {
+        const markChanged = startEffects()
+        DBState.db.utilityWorkspaces = [{ id: 'w', name: 'W', createdAt: 1, files: [] }]
+        resetConversationWriter()
+        flushSync()
+
+        expect(marks(markChanged, () => { expect(setWorkspaceMemorySwitch('w', 'chatsOut', true)).toEqual({ ok: true }) })).toBe(true)
+        expect(marks(markChanged, () => { expect(setWorkspaceMemorySwitch('w', 'chatsOut', false)).toEqual({ ok: true }) })).toBe(true)
+
+        const record = { mode: 'hybrid', workspaceId: null, preset: null, title: 't', createdAt: 1, updatedAt: 1 }
+        expect(marks(markChanged, () => { expect(createConversation({ id: 'c', record, turns: [] }).ok).toBe(true) })).toBe(true)
+        const member = { v: 1, owner: { kind: 'assistant', assistantId: 'a' }, total: 1, items: [{ k: 'note', id: 'n', h: 'x' }] }
+        expect(marks(markChanged, () => {
+            expect(settleAssistantTurn('c', { id: 't1', role: 'assistant', content: 'r', at: 2, state: 'done', usedMemory: member }, 0).ok).toBe(true)
+        })).toBe(true)
+        expect(DBState.db.utilityConversations?.[0] && 'turns' in DBState.db.utilityConversations[0] ? DBState.db.utilityConversations[0].turns[0].usedMemory : null).toEqual(member)
     })
 })

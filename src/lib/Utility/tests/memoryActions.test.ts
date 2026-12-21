@@ -467,20 +467,20 @@ describe('setRecall and resetRecall', () => {
 })
 
 describe('recall flag gate (GUARD)', () => {
-    test("recall follows the flag of the scope's assistant: a compatibility guard of memoryRecall that passes before and after this slice", () => {
+    test("recall follows the flag of the reader's assistant: a compatibility guard of memoryRecall, migrated to the reader signature", () => {
         setAssistantMemory(A, true)
         const noteA = createNote(A, 'note of A') as { id: string }
         const noteB = createNote(B, 'note of B') as { id: string }
         const itemOf = (id: string, text: string) => ({ kind: 'note' as const, noteId: id, rawHash: rawHash(text), text })
         const itemA = itemOf(noteA.id, 'note of A')
         const itemB = itemOf(noteB.id, 'note of B')
-        const scopeA = { assistantId: A, conversationId: 'c' }
-        const scopeB = { assistantId: B, conversationId: 'c' }
-        expect(revalidate(scopeA, [itemA])).toEqual([itemA])
-        expect(revalidate(scopeB, [itemB])).toEqual([])
+        const scopeA = { owner: { kind: 'assistant' as const, assistantId: A }, place: { kind: 'none' as const } }
+        const scopeB = { owner: { kind: 'assistant' as const, assistantId: B }, place: { kind: 'none' as const } }
+        expect(revalidate(scopeA, 'c', [itemA])).toEqual([itemA])
+        expect(revalidate(scopeB, 'c', [itemB])).toEqual([])
         setAssistantMemory(B, true)
         setAssistantMemory(A, false)
-        expect(revalidate(scopeB, [itemB])).toEqual([itemB])
-        expect(revalidate(scopeA, [itemA])).toEqual([])
+        expect(revalidate(scopeB, 'c', [itemB])).toEqual([itemB])
+        expect(revalidate(scopeA, 'c', [itemA])).toEqual([])
     })
 })

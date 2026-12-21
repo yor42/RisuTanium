@@ -10,6 +10,7 @@ import {
 } from './conversationModel'
 import { checklistJson, readChecklist, type ChecklistItem } from './checklist'
 import { REMINDER_CARDS_KEY, readReminderCards } from './reminderCards'
+import { fitUsedMemory, readUsedMemory, USED_MEMORY_KEY, withoutUsedMemory } from './usedMemory'
 
 /**
  * The writer of saved Utility conversations: every change to `DBState.db.utilityConversations` goes through here.
@@ -266,7 +267,11 @@ export function scrubStoredError(text: string): string {
     return redacted.replace(/Bearer\s+\S+/g, 'Bearer [redacted]')
 }
 
-/** The assistant turn as it is stored: the error scrubbed and every size bound applied. `'streaming'` is never stored. */
+/**
+ * The assistant turn as it is stored: the error scrubbed and every size bound applied. `'streaming'` is never stored. The
+ * used-memory member is taken off first and fitted last, so the reply text is bounded exactly as it would be without it and
+ * only the member's items give way (MC-14498 item 6). A member this build reads as `newer` is an ordinary unknown key.
+ */
 export function storedAssistantTurn(turn: Turn, turnBytesLimit: number): Turn {
     const plain = plainTurn(turn)
     if (plain.state === 'streaming') {
@@ -275,7 +280,12 @@ export function storedAssistantTurn(turn: Turn, turnBytesLimit: number): Turn {
     if (typeof plain.error === 'string') {
         plain.error = scrubStoredError(plain.error)
     }
-    return boundAssistantTurn(plain, turnBytesLimit)
+    const carried = readUsedMemory(plain)
+    if (carried.kind !== 'list') {
+        return boundAssistantTurn(plain, turnBytesLimit)
+    }
+    delete plain[USED_MEMORY_KEY]
+    return fitUsedMemory(boundAssistantTurn(plain, turnBytesLimit), carried.member, turnBytesLimit)
 }
 
 // ---- Mutations ----
@@ -304,11 +314,19 @@ function addWhole(conversation: Conversation): WriteResult {
     if (currentList().some(item => item.id === conversation.id)) {
         return { ok: false, reason: 'exists' }
     }
-    const stored: Conversation = { id: conversation.id, record: { ...conversation.record }, turns: conversation.turns.map(plainTurn) }
+    let stored: Conversation = { id: conversation.id, record: { ...conversation.record }, turns: conversation.turns.map(plainTurn) }
+    let next = [...currentList(), stored]
+    if (entryGuardTripped(stored) || !pagesFit(next)) {
+        // A reply that stores without its used-memory member also stores with it: the member is dropped before the refusal.
+        if (!stored.turns.some(turn => readUsedMemory(turn).kind === 'list')) {
+            return entryGuardTripped(stored) ? { ok: false, reason: 'entry-full' } : { ok: false, reason: 'too-many-pages' }
+        }
+        stored = { ...stored, turns: stored.turns.map(withoutUsedMemory) }
+        next = [...currentList(), stored]
+    }
     if (entryGuardTripped(stored)) {
         return { ok: false, reason: 'entry-full' }
     }
-    const next = [...currentList(), stored]
     if (!pagesFit(next)) {
         return { ok: false, reason: 'too-many-pages' }
     }
@@ -360,21 +378,28 @@ export function settleAssistantTurn(id: string, turn: Turn, turnBytesLimit: numb
         return { ok: false, reason: 'absent' }
     }
     const held = currentList()[index] as Conversation
-    const next: Conversation = {
-        id: held.id,
-        record: { ...held.record, updatedAt: Date.now() },
-        turns: [...held.turns, storedAssistantTurn(turn, turnBytesLimit)],
+    const updatedAt = Date.now()
+    const attempt = (reply: Turn): WriteResult => {
+        const next: Conversation = { id: held.id, record: { ...held.record, updatedAt }, turns: [...held.turns, storedAssistantTurn(reply, turnBytesLimit)] }
+        if (entryGuardTripped(next)) {
+            return { ok: false, reason: 'entry-full' }
+        }
+        const list = replaceAt(index, next)
+        if (!pagesFit(list)) {
+            return { ok: false, reason: 'too-many-pages' }
+        }
+        assign(list)
+        return { ok: true }
     }
-    if (entryGuardTripped(next)) {
-        return { ok: false, reason: 'entry-full' }
+    // A reply that stores without its used-memory member also stores with it: a refusal is retried once without the member.
+    let result = attempt(turn)
+    if (!result.ok && readUsedMemory(turn).kind === 'list') {
+        result = attempt(withoutUsedMemory(turn))
     }
-    const list = replaceAt(index, next)
-    if (!pagesFit(list)) {
-        return { ok: false, reason: 'too-many-pages' }
+    if (result.ok) {
+        requestSaveNow()
     }
-    assign(list)
-    requestSaveNow()
-    return { ok: true }
+    return result
 }
 
 /**

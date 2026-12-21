@@ -21,6 +21,7 @@ import {
     classifyConfig, DENY_ENTRY_MAX, denyPathKey, isPlainObject, parseDenyPath, parseDenyTool, readDenyList,
     type ConfigUnreadableReason, type DenyListName, type DenyRead,
 } from './workspacePolicy'
+import { isV1WorkspaceMemory, WORKSPACE_MEMORY_KEY, type WorkspaceMemorySwitch } from './workspaceMemory'
 
 /**
  * The workspace config record (`UtilityWorkspace.config`): enabled library skills as references, the remembered task
@@ -30,7 +31,8 @@ import {
  * `hooks` block is typed in `hookRules.ts`, read through `readHooks` and written only by the hook mutators below, which
  * keep unknown, newer and blocking data verbatim. The reserved key `folder` holds only a display label of the folder used on
  * some device (`{v:1,label}`), read by `readWorkspaceFolderLabel` and written by `setWorkspaceFolderLabel`; it is never a
- * path and never grants anything. It and any unknown key survive every write because each mutator spreads the old object.
+ * path and never grants anything. The key `memory` holds the two memory switches (see `workspaceMemory.ts`), written by
+ * `setWorkspaceMemorySwitch`. They and any unknown key survive every write because each mutator spreads the old object.
  */
 
 export interface SkillRef {
@@ -663,6 +665,45 @@ export function setWorkspaceFolderLabel(workspaceId: string, label: string | nul
     }
     const extras = isV1Folder(existing) ? existing : {}
     return commitConfig(target, { ...baseOf(target), folder: { ...extras, v: 1, label: clipFolderLabel(label) } })
+}
+
+// ---- memory switches ----
+
+export type MemorySwitchResult = ConfigMutationResult | { ok: false, reason: 'memory-kept' }
+
+/**
+ * Turns one memory switch of a workspace on (`true`) or off. Off removes the field, and removes the `memory` key itself when
+ * neither a switch nor an extra member is left, so an off write never makes the config larger and the size cap never
+ * refuses it; off over an absent switch writes nothing. A `memory` value that is not v1-shaped (newer, another shape) is kept
+ * as it is and the write answers `memory-kept`. Extra members of a v1 value and every other config key survive.
+ */
+export function setWorkspaceMemorySwitch(workspaceId: string, which: WorkspaceMemorySwitch, on: boolean): MemorySwitchResult {
+    const target = liveTarget(workspaceId)
+    if (isRefusal(target)) {
+        return target
+    }
+    const stored = target.stored
+    const has = stored !== undefined && Object.hasOwn(stored, WORKSPACE_MEMORY_KEY)
+    const existing: unknown = has ? stored[WORKSPACE_MEMORY_KEY] : undefined
+    if (has && !isV1WorkspaceMemory(existing)) {
+        return { ok: false, reason: 'memory-kept' }
+    }
+    const held: Record<string, unknown> = isV1WorkspaceMemory(existing) ? existing : {}
+    if (!on) {
+        if (!Object.hasOwn(held, which)) {
+            return { ok: true }
+        }
+        const rest = { ...held }
+        delete rest[which]
+        const next = baseOf(target)
+        if (Object.keys(rest).every(key => key === 'v')) {
+            delete next[WORKSPACE_MEMORY_KEY]
+        } else {
+            next[WORKSPACE_MEMORY_KEY] = rest
+        }
+        return commitConfig(target, next)
+    }
+    return commitConfig(target, { ...baseOf(target), [WORKSPACE_MEMORY_KEY]: { ...held, v: 1, [which]: true } })
 }
 
 function denyField(list: DenyListName): 'denyTools' | 'denyPaths' {

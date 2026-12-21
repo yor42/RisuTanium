@@ -15,13 +15,13 @@ import { type Conversation, type Placeholder, type Turn } from '../conversations
 import {
     appendUserTurn, continueCapped, createConversation, deleteConversation, newConversationRecord, resetConversationWriter, setConversationHooks, settleAssistantTurn,
 } from '../conversations/conversationStore'
-import { memorySourceTurns, turnIsStillSource } from '../memory/memorySources'
+import { memorySourceTurns, turnIsStillSource, type MemoryReader } from '../memory/memorySources'
 
 type Db = { utilityConversations?: Array<Conversation | Placeholder>, utilityMemory?: unknown }
 const db = () => DBState.db as unknown as Db
 
 const A = 'assistant-a'
-const scope = { assistantId: A, conversationId: 'asking' }
+const reader: MemoryReader = { owner: { kind: 'assistant', assistantId: A }, place: { kind: 'none' } }
 const include = { v: 1, choice: 'include', at: 1 }
 
 function seed(id: string, record: Record<string, unknown> = {}, userText = `question of ${id}`, replyText = `answer of ${id}`): string {
@@ -33,7 +33,7 @@ function seed(id: string, record: Record<string, unknown> = {}, userText = `ques
     return id
 }
 
-const ids = () => [...new Set(memorySourceTurns(scope).map((source) => source.conversationId))]
+const ids = () => [...new Set(memorySourceTurns(reader, 'asking').map((source) => source.conversationId))]
 
 beforeEach(() => {
     ;(DBState as unknown as { db: Db }).db = { utilityMemory: { v: 1, legacyChats: include } }
@@ -46,7 +46,7 @@ describe('T-B1: the sources of an assistant', () => {
         seed('s1')
         seed('asking')
 
-        const sources = memorySourceTurns(scope)
+        const sources = memorySourceTurns(reader, 'asking')
 
         expect(sources.map((source) => [source.conversationId, source.role, source.text])).toEqual([['s1', 'user', 'question of s1'], ['s1', 'assistant', 'answer of s1']])
     })
@@ -74,7 +74,7 @@ describe('T-B1: the sources of an assistant', () => {
         seed('other-utility', { mode: 'utility', assistantId: 'assistant-b' })
 
         expect(ids()).toEqual(['hybrid', 'utility'])
-        expect(memorySourceTurns(scope).filter((source) => source.conversationId === 'utility').map((source) => source.role)).toEqual(['user', 'assistant'])
+        expect(memorySourceTurns(reader, 'asking').filter((source) => source.conversationId === 'utility').map((source) => source.role)).toEqual(['user', 'assistant'])
     })
 
     test('a read-only chat (unknown turn role) and a placeholder are not sources', () => {
@@ -103,7 +103,7 @@ describe('T-B1: the sources of an assistant', () => {
         const turns = list[0].turns
         turns[0] = { ...turns[0], fileCtx: 'task' }
 
-        const sources = memorySourceTurns(scope)
+        const sources = memorySourceTurns(reader, 'asking')
 
         expect(sources.map((source) => source.role)).toEqual(['user'])
     })
@@ -113,7 +113,7 @@ describe('T-B1: the legacy rule', () => {
     const present = (memory: unknown, record: Record<string, unknown>) => {
         db().utilityMemory = memory
         seed('s1', record)
-        return memorySourceTurns(scope).length > 0
+        return memorySourceTurns(reader, 'asking').length > 0
     }
 
     test('a chat with no era is a source only with a readable include', () => {
@@ -135,9 +135,9 @@ describe('T-B1: the legacy rule', () => {
 
     test.each([[2], ['1'], [true], [null]])('the era %s is unknown: legacy, so an excluding choice drops it and an include keeps it', (era) => {
         expect(present({ v: 1, legacyChats: { v: 1, choice: 'exclude', at: 1 } }, { markerEra: era })).toBe(false)
-        expect(memorySourceTurns(scope)).toEqual([])
+        expect(memorySourceTurns(reader, 'asking')).toEqual([])
         db().utilityMemory = { v: 1, legacyChats: include }
-        expect(memorySourceTurns(scope).length).toBeGreaterThan(0)
+        expect(memorySourceTurns(reader, 'asking').length).toBeGreaterThan(0)
     })
 
     test.each([
@@ -161,12 +161,12 @@ describe('T-B1: suppression', () => {
             legacyChats: include,
             suppressed: [{ v: 1, assistantId: A, conversationId: 's1', rawHash: rawHash('second question'), turnId: 's1-u2', at: 1 }],
         }
-        expect(memorySourceTurns(scope).map((source) => source.text)).not.toContain('second question')
+        expect(memorySourceTurns(reader, 'asking').map((source) => source.text)).not.toContain('second question')
 
         expect(continueCapped('s1', 's1-u2', 's1-f', { id: 's1-u3', role: 'user', content: 'second question', at: 6 }).ok).toBe(true)
 
-        expect(memorySourceTurns(scope).map((source) => source.text)).not.toContain('second question')
-        expect(memorySourceTurns(scope).map((source) => source.text)).toContain('question of s1')
+        expect(memorySourceTurns(reader, 'asking').map((source) => source.text)).not.toContain('second question')
+        expect(memorySourceTurns(reader, 'asking').map((source) => source.text)).toContain('question of s1')
     })
 
     test('another assistant, another conversation or another text is not suppressed', () => {
@@ -182,20 +182,20 @@ describe('T-B1: suppression', () => {
             ],
         }
 
-        expect(memorySourceTurns(scope).map((source) => source.text)).toContain('question of s1')
+        expect(memorySourceTurns(reader, 'asking').map((source) => source.text)).toContain('question of s1')
     })
 
     test('turnIsStillSource follows deletion, rebinding, text change and suppression', () => {
         seed('s1')
         const hash = rawHash('question of s1')
-        expect(turnIsStillSource(scope, 's1', 's1-u', hash)).toBe(true)
-        expect(turnIsStillSource(scope, 's1', 's1-u', rawHash('changed'))).toBe(false)
-        expect(turnIsStillSource(scope, 's1', 'missing', hash)).toBe(false)
-        expect(turnIsStillSource({ ...scope, assistantId: 'assistant-b' }, 's1', 's1-u', hash)).toBe(false)
+        expect(turnIsStillSource(reader, 'asking', 's1', 's1-u', hash)).toBe(true)
+        expect(turnIsStillSource(reader, 'asking', 's1', 's1-u', rawHash('changed'))).toBe(false)
+        expect(turnIsStillSource(reader, 'asking', 's1', 'missing', hash)).toBe(false)
+        expect(turnIsStillSource({ ...reader, owner: { kind: 'assistant', assistantId: 'assistant-b' } }, 'asking', 's1', 's1-u', hash)).toBe(false)
         db().utilityMemory = { v: 1, legacyChats: include, suppressed: [{ v: 1, assistantId: A, conversationId: 's1', rawHash: hash, at: 1 }] }
-        expect(turnIsStillSource(scope, 's1', 's1-u', hash)).toBe(false)
+        expect(turnIsStillSource(reader, 'asking', 's1', 's1-u', hash)).toBe(false)
         db().utilityMemory = { v: 1, legacyChats: include }
         expect(deleteConversation('s1')).toBe(true)
-        expect(turnIsStillSource(scope, 's1', 's1-u', hash)).toBe(false)
+        expect(turnIsStillSource(reader, 'asking', 's1', 's1-u', hash)).toBe(false)
     })
 })

@@ -34,3 +34,26 @@ Serialization: `memorySources.ts`, `utilityConversation.svelte.ts`, `UtilityScre
 ## Next stage
 
 S1 (#2406) starts only after the maintainer approves it (MC-3621, MC-3622). The next orchestrator reads this file, `PLAN.md`, `Agents/mc/hybridmem.md` and the source, not this session's transcript.
+
+## S1 (#2406): reader model, workspace recall, switches, provenance write (branch `claude/hybridmem-s1`)
+
+Session `hybridmem`, 2026-12-21, from origin/main 1d237a8b2. Refs #2406, #2150.
+
+- Built (Sonnet coder, PLAN.md S1):
+  - The reader model (`MemoryReader {owner, place}`) shared by recall and `revalidate` in `memory/memorySources.ts`, with `placeOf` in `conversations/memoryEligibility.ts`.
+  - Workspace switches stored in `UtilityWorkspace.config.memory` (`{v:1, personalIn?, chatsOut?}`; absent means off; off-writes remove the field, then the key). They are read and written in `workspace/workspaceMemory.ts` and `workspace/workspaceConfig.ts`. The UI is `WorkspaceMemory.svelte` in WorkspaceManager, and chats-out asks a confirm on turn-on (MC-14498 item 4).
+  - The `usedMemory` assistant-turn key (ids and hashes only) is written from the items that survive `revalidate`. It is in `conversations/usedMemory.ts`, and its fit and retry are in `conversationStore.ts`. When space runs short the reply text wins (MC-14498 item 6).
+  - 7 `utility.workspaces.memory*` en.ts keys, with all 7 locales done by the translator.
+- Gate 2: round 1 [REJECT] (F1: the save-whole retry was unreachable from the send path; F2: a deleted workspace had no test). Round 2, a fresh opus-reviewer: [APPROVE] with no findings. Both rejects are closed by execution: each new row fails under its mutant.
+- Evidence:
+  - 13 targeted files, 323 tests passed.
+  - svelte-check: 0 errors.
+  - 22 S1 mutants killed, plus F1 and RA. The reviewer ran 11 mutants of its own: 8 killed, 1 equivalent, and 2 that survived (N1, N6). N1 and N6 remove the update of the shown reply's member, which nothing reads in S1; S3 should cover it when the footer reads the member.
+- Known limitations:
+  - The S1 help copy names the casual-chat behaviour that ships in S2a (E5). Reopen it if S1 stays on main without S2a.
+  - Every reply with recall adds about 4 KB at most to `conversationBytes` (PLAN R5).
+  - All checks are scratch tests and mutants; there are no device rows.
+
+## Next stage
+
+S2a (#2413, casual pool) starts off current origin/main once lane A reports the S1 PR merged. It reads this file, `PLAN.md`, `Agents/mc/hybridmem.md` and the source. S3 must add a row that the footer reads the shown reply's member as the store kept it (reviewer note N1/N6).
