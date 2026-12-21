@@ -2,7 +2,7 @@
 /**
  * The approval slot never sees a folder write (#1269 T6-4 Part A): an armed slot with an advisor is replaced at the gate only,
  * and write, edit, move and delete, and the `changed`, floor and stop outcomes, reach neither the advisor nor
- * `consultApprovalSlot`. Every one asks the dialog, offers no always and no run, and is recorded with the dialog as source.
+ * `consultApprovalSlot`. Every one asks the dialog and is recorded with the dialog as source; a delete offers no always and no run.
  *
  * (CG) = the slot never reaches a folder write: on the base the write tools are unadvertised and refused earlier.
  */
@@ -112,12 +112,13 @@ afterEach(async () => {
 })
 
 describe('W20 the slot guard', () => {
-    test.each(CALLS)('(CG) %s asks the dialog, never the slot, and offers no always and no run', async (name, args) => {
+    test.each(CALLS)('(CG) %s asks the dialog and never the slot; only a delete offers no always and no run', async (name, args) => {
         await run(name, { ...args }, loopFor())
 
         expect(h.asked).toHaveLength(1)
-        expect(h.asked[0].view?.offerAlways ?? false).toBe(false)
-        expect(h.asked[0].view?.offerRun ?? false).toBe(false)
+        const offered = name !== 'folder_delete'
+        expect(h.asked[0].view?.offerAlways ?? false).toBe(offered)
+        expect(h.asked[0].view?.offerRun ?? false).toBe(offered)
         expect(h.asked[0].view?.folder).toBeDefined()
         expectSlotUntouched()
     })

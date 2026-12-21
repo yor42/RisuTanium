@@ -11,6 +11,7 @@
     // Both server classes read "server tools", listed once.
     function classWord(cap: string): string {
         if (cap === 'workspace-delete') return language.utility.allowance.deletes
+        if (cap === 'folder-write') return language.utility.allowance.folderChanges
         if (cap === 'network-mcp' || cap === 'stdio-call') return language.utility.allowance.servers
         return language.utility.allowance.writes
     }

@@ -194,6 +194,7 @@ async function previewWrite(
     let preHash = 'absent'
     let preImage: Uint8Array | null = new Uint8Array(0)
     let preSize: number | null = null
+    let preMode: number | null = null
     let afterBytes: Uint8Array | null = null
     let replacements: number | null = null
     let noCopy = false
@@ -257,6 +258,7 @@ async function previewWrite(
         }
         op = hashed.ok === true ? 'replace' : 'create'
         preSize = hashed.ok === true ? hashed.size : null
+        preMode = hashed.ok === true ? hashed.mode : null
     } else {
         op = name === 'folder_delete' ? 'delete' : 'move'
         const hashed = await backend.hash(at, rel)
@@ -265,6 +267,7 @@ async function previewWrite(
         }
         preHash = hashed.hash
         preSize = hashed.size
+        preMode = hashed.mode
         if (hashed.size <= copyMax) {
             const read = await readHashed(backend, at, rel, hashed.hash, copyMax)
             if (read.ok === false) {
@@ -300,6 +303,7 @@ async function previewWrite(
         preHash,
         preImage,
         preSize,
+        preMode,
         afterBytes,
         undo: target.kind === 'grant' ? folderGrantUndoMode(target.entry.duration, journalMode) : journalMode,
         replacements,

@@ -77,6 +77,8 @@ export type FolderBinding = {
     readonly preHash: string
     readonly preImage: Uint8Array | null
     readonly preSize: number | null
+    /** The permission bits of the file the change replaces or moves, as the preview hashed it; null where the file system has none or the file is new. Read by the gate only. */
+    readonly preMode?: number | null
     readonly afterBytes: Uint8Array | null
     readonly undo: FolderUndoMode
     /** The matches an edit replaces; null for every other tool. */

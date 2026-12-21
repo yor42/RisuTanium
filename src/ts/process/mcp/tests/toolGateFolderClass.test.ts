@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 /**
- * A real-folder write is asked every time and never remembered (#1265 S2a, TS-20). The capability table, the gate, the
- * flags table, the grants store and the folder consent are the real ones; the folder commands are answered at the invoke
- * wire.
+ * A real-folder write asks every time while nothing is allowed, and a delete asks every time and is never remembered (#1265 S2a,
+ * TS-20; the file-changes tier of #2411 is in toolGateFolderTier.test.ts). The capability table, the gate, the flags table, the
+ * grants store and the folder consent are the real ones; the folder commands are answered at the invoke wire.
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ByteStore } from 'src/ts/storage/store/contract'
@@ -70,11 +70,11 @@ afterEach(() => {
 })
 
 describe('folder-write', () => {
-    test('its flags allow no always, no elevation and no auto-approval', () => {
-        expect(capabilityFlags('folder-write')).toMatchObject({ prompt: true, always: false, elevate: false, autoApprove: false })
+    test('its flags allow always and this reply, never auto-approval, and require the log entry', () => {
+        expect(capabilityFlags('folder-write')).toMatchObject({ prompt: true, always: true, elevate: true, autoApprove: false, auditRequired: true })
     })
 
-    test('every call asks, and the dialog never offers always', async () => {
+    test('with nothing allowed every call asks and shows its card', async () => {
         const loop = folderLoop()
         for (let i = 0; i < 2; i++) {
             expect(await authorizeToolCall('folder_write', { path: 'a.txt', text: 'x' }, { mcpURL: 'internal:folder', toolLoop: loop })).toBeNull()
@@ -82,37 +82,37 @@ describe('folder-write', () => {
 
         expect(h.asked).toHaveLength(2)
         for (const request of h.asked) {
-            expect(request.view?.offerAlways ?? false).toBe(false)
             expect(request.view?.folder).toBeDefined()
         }
+        expect(store.writes).toEqual([])
     })
 
     test.each([
         ['folder_write', { path: 'a.txt', text: 'x' }],
         ['folder_edit', { path: 'a.txt', old_text: 'x', new_text: 'y' }],
         ['folder_move', { from: 'a.txt', to: 'b.txt' }],
-        ['folder_delete', { path: 'a.txt' }],
-    ])('(CG) %s asks every time, offers no always and answers always as a denial with no grant', async (name, args) => {
+    ])('(CG) %s asks every time while nothing is allowed', async (name, args) => {
         const loop = folderLoop()
         loop.advertised = new Set([advertisedToolKey(name, 'internal:folder')])
-        expect(await authorizeToolCall(name, args, { mcpURL: 'internal:folder', toolLoop: loop })).toBeNull()
-        expect(await authorizeToolCall(name, args, { mcpURL: 'internal:folder', toolLoop: loop })).toBeNull()
+        expect(await authorizeToolCall(name, { ...args }, { mcpURL: 'internal:folder', toolLoop: loop })).toBeNull()
+        expect(await authorizeToolCall(name, { ...args }, { mcpURL: 'internal:folder', toolLoop: loop })).toBeNull()
         expect(h.asked).toHaveLength(2)
-        expect(h.asked.every(request => !(request.view?.offerAlways ?? false))).toBe(true)
-
-        h.answer = 'always'
-        const result = await authorizeToolCall(name, args, { mcpURL: 'internal:folder', toolLoop: loop })
-        expect(result?.[0]).toMatchObject({ text: `Denied by the user: ${name}` })
-        expect(store.writes).toEqual([])
     })
 
-    test('an always answer is a denial and writes no grant', async () => {
+    test('(CG) folder_delete is not of the tier: flags, no offers and an always answer is a denial with no grant', async () => {
+        expect(capabilityFlags('folder-delete')).toMatchObject({ prompt: true, always: false, elevate: false, autoApprove: false })
+        const loop = folderLoop()
+        loop.advertised = new Set([advertisedToolKey('folder_delete', 'internal:folder')])
+        const args = { path: 'a.txt' }
+        expect(await authorizeToolCall('folder_delete', args, { mcpURL: 'internal:folder', toolLoop: loop })).toBeNull()
+        expect(await authorizeToolCall('folder_delete', args, { mcpURL: 'internal:folder', toolLoop: loop })).toBeNull()
+        expect(h.asked).toHaveLength(2)
+        expect(h.asked.every(request => !(request.view?.offerAlways ?? false) && !(request.view?.offerRun ?? false))).toBe(true)
+
         h.answer = 'always'
-
-        const result = await authorizeToolCall('folder_write', { path: 'a.txt', text: 'x' }, { mcpURL: 'internal:folder', toolLoop: folderLoop() })
-
-        expect(result?.[0]).toMatchObject({ text: 'Denied by the user: folder_write' })
-        expect(await hasGrant('ws1', 'internal:folder', 'folder_write', 'folder-write')).toBe(false)
+        const result = await authorizeToolCall('folder_delete', args, { mcpURL: 'internal:folder', toolLoop: loop })
+        expect(result?.[0]).toMatchObject({ text: 'Denied by the user: folder_delete' })
+        expect(await hasGrant('ws1', 'internal:folder', 'folder_delete', 'folder-delete')).toBe(false)
         expect(store.writes).toEqual([])
     })
 })

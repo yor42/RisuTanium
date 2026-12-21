@@ -382,23 +382,26 @@ describe('TS-20 flags', () => {
         expect(capabilityFlags('workspace-delete')).toEqual({ prompt: true, always: true, elevate: true, autoApprove: false, auditRequired: false })
     })
 
-    test('folder classes are never remembered, elevated or auto-approved', () => {
-        for(const cls of ['folder-write', 'folder-delete'] as const) {
-            const flags = capabilityFlags(cls)
-            expect(flags.prompt).toBe(true)
-            expect(flags.always).toBe(false)
-            expect(flags.elevate).toBe(false)
-            expect(flags.autoApprove).toBe(false)
-        }
+    test('folder-delete is never remembered, elevated or auto-approved, and folder-write is never auto-approved', () => {
+        const del = capabilityFlags('folder-delete')
+        expect(del.prompt).toBe(true)
+        expect(del.always).toBe(false)
+        expect(del.elevate).toBe(false)
+        expect(del.autoApprove).toBe(false)
+        const write = capabilityFlags('folder-write')
+        expect(write.prompt).toBe(true)
+        expect(write.always).toBe(true)
+        expect(write.elevate).toBe(true)
+        expect(write.autoApprove).toBe(false)
     })
 
-    test('no other class is ever remembered, and only the two server classes elevate', () => {
+    test('no other class is ever remembered, and only the two server classes and the folder file changes elevate', () => {
         for(const cls of CAPABILITY_CLASSES) {
             const flags = capabilityFlags(cls)
-            if(cls !== 'workspace-write' && cls !== 'workspace-delete' && cls !== 'network-mcp' && cls !== 'stdio-call') {
+            if(cls !== 'workspace-write' && cls !== 'workspace-delete' && cls !== 'folder-write' && cls !== 'network-mcp' && cls !== 'stdio-call') {
                 expect(flags.always, cls).toBe(false)
             }
-            if(cls !== 'workspace-write' && cls !== 'workspace-delete' && cls !== 'network-mcp' && cls !== 'stdio-call') {
+            if(cls !== 'workspace-write' && cls !== 'workspace-delete' && cls !== 'folder-write' && cls !== 'network-mcp' && cls !== 'stdio-call') {
                 expect(flags.elevate, cls).toBe(false)
             }
             if(cls !== 'workspace-write') {
