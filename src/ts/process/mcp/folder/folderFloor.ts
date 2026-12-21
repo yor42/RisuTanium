@@ -10,8 +10,29 @@ import { denyPathKey } from '../../utility/workspace/workspacePolicy'
 export type FolderFloorOp = 'read' | 'list' | 'walk' | 'write' | 'delete' | 'move'
 
 /** Directories whose whole content is floor. */
-const FLOOR_TREES: readonly string[] = ['.ssh', '.gnupg', '.aws']
-const FLOOR_EXTENSIONS: readonly string[] = ['.pem', '.key', '.p12', '.pfx', '.jks', '.keystore']
+const FLOOR_TREES: readonly string[] = [
+    '.ssh',
+    '.gnupg',
+    '.aws',
+    '.kube',
+    '.azure',
+    '.password-store',
+    '.mozilla',
+    'bravesoftware',
+    'google-chrome',
+    'microsoft-edge',
+    'microsoft edge',
+]
+/** Floor subtrees named by a contiguous run of segments (vendor layouts whose first segment alone is no floor). */
+const FLOOR_SHAPES: readonly (readonly string[])[] = [
+    ['google', 'chrome'],
+    ['microsoft', 'edge'],
+    ['firefox', 'profiles'],
+    ['.config', 'gcloud'],
+    ['roaming', 'gcloud'],
+    ['.config', 'mozilla'],
+]
+const FLOOR_EXTENSIONS: readonly string[] = ['.pem', '.key', '.p12', '.pfx', '.jks', '.keystore', '.kdbx', '.ppk']
 const FLOOR_PREFIXES: readonly string[] = ['id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519']
 const FLOOR_NAMES: readonly string[] = [
     'keystore.properties',
@@ -21,13 +42,27 @@ const FLOOR_NAMES: readonly string[] = [
     '.pypirc',
     '.git-credentials',
     'credentials.json',
+    '.pgpass',
+    'pgpass.conf',
 ]
 const ENV_TEMPLATES: readonly string[] = ['.env.example', '.env.sample', '.env.template']
+
+function hasShape(keys: readonly string[], shape: readonly string[]): boolean {
+    for (let start = 0; start + shape.length <= keys.length; start++) {
+        if (shape.every((part, offset) => keys[start + offset] === part)) {
+            return true
+        }
+    }
+    return false
+}
 
 /** Whether reading `segments` (a file, or a directory being listed or walked) is refused. No segments is the root and is never floor. */
 export function readFloor(segments: readonly string[]): boolean {
     const keys = segments.map(denyPathKey)
     if (keys.some((key) => FLOOR_TREES.includes(key))) {
+        return true
+    }
+    if (FLOOR_SHAPES.some((shape) => hasShape(keys, shape))) {
         return true
     }
     const leaf = keys[keys.length - 1]

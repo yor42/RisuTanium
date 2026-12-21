@@ -270,12 +270,33 @@ fn folder_r9_every_floor_fixture_row_gives_the_same_verdict() {
         };
         assert_eq!(refused, want, "{} {:?} -> {:?}", row.op, row.path, row.to);
     }
+}
+
+#[test]
+fn folder_r9_every_floor_dir_fixture_row_gives_the_same_verdict() {
+    let file = floor_fixture();
+    assert!(file.dirs.len() > 40);
     for row in &file.dirs {
         let path = segments(&row.path);
         let refused = floor::floor_dir(&path, row.insensitive);
         assert_eq!(refused, row.verdict == "floor-dir", "dir {:?} insensitive={}", row.path, row.insensitive);
         assert_eq!(floor::floor_dir_path(Path::new(&row.path), row.insensitive), refused);
     }
+}
+
+#[test]
+fn folder_r9_a_credential_tree_or_shape_is_floor_at_any_depth() {
+    // Trees match one segment anywhere; shapes match a contiguous run, so the
+    // order and adjacency of the segments count.
+    assert!(floor::read_floor(&["a", ".KUBE", "config"]));
+    assert!(floor::read_floor(&["AppData", "Local", "Google", "Chrome", "User Data", "x"]));
+    assert!(floor::read_floor(&["Google", "Chrome", ".env.example"]));
+    assert!(floor::write_floor(&["Firefox", "Profiles", "x", "prefs.js"]));
+    assert!(!floor::read_floor(&["Chrome", "Google", "notes.txt"]));
+    assert!(!floor::read_floor(&["Google", "Drive", "Chrome", "notes.txt"]));
+    assert!(!floor::read_floor(&["Google", "Chromebook", "x"]));
+    assert!(!floor::read_floor(&["myGoogle", "Chrome", "x"]));
+    assert!(!floor::read_floor(&["Profiles", "me.txt"]));
 }
 
 #[test]
@@ -662,6 +683,27 @@ fn folder_walk_budgets_report_truncated() {
         let by_time = walk::walk(&f, &canon(), "", WalkCaps { max_files: 10, max_bytes: 1000, ms: 0 }, false).unwrap();
         assert!(by_time.files.is_empty());
         assert!(by_time.truncated);
+    }
+}
+
+#[test]
+fn folder_list_and_walk_omit_a_browser_shape_and_keep_its_siblings() {
+    for mode in BOTH {
+        let f = fake(mode);
+        f.file("/proj/Google/Chrome/User Data/Default/Login Data", b"secret");
+        f.file("/proj/Google/Photos/a.jpg", b"jpg");
+        f.file("/proj/Google/note.txt", b"n");
+        let above = walk::list(&f, &canon(), "Google", 100, false).unwrap();
+        let names: Vec<&str> = above.entries.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, vec!["Photos", "note.txt"], "{mode:?} list omits Chrome");
+        assert_eq!(walk::list(&f, &canon(), "Google/Chrome", 100, false).err(), Some(Code::Floor), "{mode:?}");
+        let all = walk::walk(&f, &canon(), "", caps(100), false).unwrap();
+        let rels: Vec<&str> = all.files.iter().map(|x| x.rel.as_str()).collect();
+        assert_eq!(rels, vec!["Google/Photos/a.jpg", "Google/note.txt"], "{mode:?} walk opens nothing under Chrome");
+        assert_eq!(walk::walk(&f, &canon(), "Google/Chrome", caps(100), false).err(), Some(Code::Floor), "{mode:?}");
+        let read = read_fake(&f, &["Google/Chrome/User Data/Default/Login Data", "Google/Photos/a.jpg"]);
+        assert_eq!(code_at(&read, 0), Some(Code::Floor), "{mode:?}");
+        assert_eq!(bytes_at(&read, 1), Some(b"jpg".to_vec()), "{mode:?}");
     }
 }
 
