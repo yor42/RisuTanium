@@ -10,6 +10,7 @@ import { ColorSchemeTypeStore } from "./surfaceTone";
 import { packSafe } from "../themePack/packSafeFlag.svelte";
 import { ownColours } from "../themePack/ownColours.svelte";
 import { cr, over, parseConcrete, toHex, type Rgba } from "../themePack/colour";
+import { setHiddenImageColorsProvider } from "../parser/hideImages";
 
 export interface ColorScheme{
     bgcolor: string;
@@ -361,6 +362,9 @@ export function effectiveColorScheme(db: SchemeSource): ColorScheme{
     }
     return db.colorScheme ?? defaultColorScheme
 }
+
+// The hidden image placeholder is drawn in the painted scheme, which the saved copy does not always match.
+setHiddenImageColorsProvider(() => DBState.db ? effectiveColorScheme(DBState.db) : undefined)
 
 /**
  * Enters the theme-pack scheme: every value is computed first, then the snapshot (only when entering from another

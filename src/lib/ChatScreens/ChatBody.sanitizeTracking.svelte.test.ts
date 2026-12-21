@@ -172,7 +172,7 @@ describe('S4 a mounted body re-sanitizes when hideAllImages flips', () => {
 
         ;(DBState.db as unknown as { hideAllImages: boolean }).hideAllImages = true
         await sample(body.target)
-        expect(body.target.querySelector('img')?.getAttribute('src')).toBe('/none.webp')
+        expect(body.target.querySelector('img')?.getAttribute('src')?.startsWith('data:image/svg+xml,')).toBe(true)
 
         ;(DBState.db as unknown as { hideAllImages: boolean }).hideAllImages = false
         await sample(body.target)

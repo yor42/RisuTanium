@@ -243,7 +243,8 @@ describe('chat instances produce the same output as the default per-call path (T
       setHideAllImages(hide)
       try {
         for (const row of stringRows) {
-          expect(trimMarkdown(row), row).toBe(DOMPurify.sanitize(row, baselineConfig))
+          // The default instance never themes, so the comparison leaves the theming pass out.
+          expect(trimMarkdown(row, { themeHiddenImages: false }), row).toBe(DOMPurify.sanitize(row, baselineConfig))
         }
       }
       finally {
@@ -361,11 +362,12 @@ describe('hideAllImages is read at hook time (T5)', () => {
       setHideAllImages(true)
       const hidden = parse(trimMarkdown(body))
       const imgs = Array.from(hidden.querySelectorAll('img'))
-      expect(imgs[0].getAttribute('src')).toBe('/none.webp')
-      expect(imgs[0].getAttribute('alt')).toBe('?')
-      expect(imgs[0].hasAttribute('loading')).toBe(false)
+      expect(imgs[0].getAttribute('src')?.startsWith('data:image/svg+xml,')).toBe(true)
+      expect(imgs[0].getAttribute('alt')).toBe('')
+      expect(imgs[0].getAttribute('loading')).toBe('lazy')
       expect(imgs[1].getAttribute('src')).toContain('data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP')
-      expect(hidden.querySelector('p')?.getAttribute('style')).not.toContain('url')
+      expect(hidden.querySelector('p')?.getAttribute('style')).toContain('url("data:image/svg+xml')
+      expect(hidden.querySelector('p')?.getAttribute('style')).not.toContain('url(x)')
       expect(hidden.querySelector('p')?.getAttribute('style')).toContain('color:red')
 
       setHideAllImages(false)

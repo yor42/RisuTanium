@@ -177,9 +177,9 @@ describe('a memo hit equals a fresh sanitize and is safe', () => {
       safe: (out) => { expect(out).toContain('<\\/style'); expect(out).not.toContain('</style><b>') },
     },
     { name: 'svg', input: () => '<svg><circle r="4"/></svg><p>t6svg</p>', safe: (out) => { expect(out).toContain('<circle'); expect(out).toContain('t6svg') } },
-    { name: 'blob src', input: () => '<img src="blob:https://x.invalid/t6blob">', safe: (out, hideAll) => expect(out).toContain(hideAll ? '/none.webp' : 'blob:https://x.invalid/t6blob') },
-    { name: 'asset src', input: () => '<img src="asset://t6asset.png">', safe: (out, hideAll) => expect(out).toContain(hideAll ? '/none.webp' : 'asset://t6asset.png') },
-    { name: 'author deferred-src', input: () => '<img alt="t6d" data-risu-deferred-src="https://x.invalid/t6.png">', safe: (out) => expect(out).toContain('t6d') },
+    { name: 'blob src', input: () => '<img src="blob:https://x.invalid/t6blob">', safe: (out, hideAll) => expect(out).toContain(hideAll ? 'data:image/svg+xml,' : 'blob:https://x.invalid/t6blob') },
+    { name: 'asset src', input: () => '<img src="asset://t6asset.png">', safe: (out, hideAll) => expect(out).toContain(hideAll ? 'data:image/svg+xml,' : 'asset://t6asset.png') },
+    { name: 'author deferred-src', input: () => '<img alt="t6d" data-risu-deferred-src="https://x.invalid/t6.png">', safe: (out, hideAll) => expect(out).toContain(hideAll ? 'data-risu-hidden-image' : 't6d') },
   ]
 
   it('G T6: every corpus item and flag pair gives equal memo, memo and fresh outputs', async () => {
@@ -208,7 +208,24 @@ describe('what a stored output depends on changes the result', () => {
       db().hideAllImages = hideAll
       const out = memo(body)
       expect(out).toBe(fresh(body))
-      expect(out.includes('/none.webp')).toBe(hideAll)
+      expect(out.includes('data:image/svg+xml,')).toBe(hideAll)
+    }
+  })
+
+  it('G T7c: with hideAllImages on, the painted scheme is part of the key', () => {
+    const setScheme = (darkbg: string) => { (DBState.db as unknown as { colorScheme: { darkbg: string } }).colorScheme = { darkbg } }
+    const x = '<img src="https://example.invalid/t7c.png">'
+    db().hideAllImages = true
+    try {
+      setScheme('#112233')
+      expect(decodeURIComponent(memo(x))).toContain('#112233')
+      setScheme('#445566')
+      const out = memo(x)
+      expect(out).toBe(fresh(x))
+      expect(decodeURIComponent(out)).toContain('#445566')
+      expect(decodeURIComponent(out)).not.toContain('#112233')
+    } finally {
+      delete (DBState.db as unknown as { colorScheme?: unknown }).colorScheme
     }
   })
 

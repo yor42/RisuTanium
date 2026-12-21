@@ -33,6 +33,7 @@ import { sha256Hex } from '../assetHash'
 import { MEASURE } from '../process/memory/measureFlag'
 import { memoVerifyEnabled, noteMemoMismatch, noteSanitize, noteSanitizeSuperseded, type SanitizeSource } from './sanitizeMeasure'
 import { noteSanitizeMemoImpureSkip, sanitizeMemoLookup, sanitizeMemoStore } from './sanitizeMemo'
+import { applyHiddenImageTheme, hiddenImageColorsFromProvider, hiddenImageSrc, hiddenImageThemeKey, hideCssImageUrls, hideStyleSheetImages, isSpacerImage, type HiddenImageColors } from './hideImages'
 import { cbsCallerOf, noteCbsParse } from '../process/chatPhaseRing'
 import { dateTimeFormat } from './dateTimeFormat'
 import { ensureRenderer, loadedRenderer, rendererFailure, rendererVersion, RendererNotReadyError, type RendererModule } from './rendererChunk.svelte'
@@ -52,6 +53,54 @@ function getMarkdownRenderers() {
 
 type Purifier = typeof DOMPurify
 
+/**
+ * Swaps image sources on an element for the hidden image placeholder. Runs
+ * before the element's attributes are sanitized, so attribute-level sources
+ * are left to hideAttributeImage.
+ */
+function hideElementImages(node: Element, tagName: string){
+    const isImageInput = tagName === 'input' && node.getAttribute('type')?.toLowerCase() === 'image'
+    if(tagName === 'img' || isImageInput){
+        if(!isSpacerImage(node.getAttribute('src') ?? '') || node.hasAttribute('srcset')){
+            node.setAttribute('src', hiddenImageSrc)
+            node.setAttribute('alt', '')
+            // picked up by styles.css for a default size
+            node.setAttribute('data-risu-hidden-image', '')
+        }
+    }
+    else if(tagName === 'style'){
+        // Raw <style> blocks that skipped encodeStyle, e.g. <style type="text/css">
+        node.textContent = hideStyleSheetImages(node.textContent ?? '')
+    }
+}
+
+/** Returns true when the attribute was fully handled and needs no further processing. */
+function hideAttributeImage(node: Element, data: { attrName: string, attrValue: string, keepAttr: boolean }){
+    const tagName = node.nodeName.toLowerCase()
+    switch(data.attrName){
+        case 'style':
+            data.attrValue = hideCssImageUrls(data.attrValue)
+            return false
+        case 'srcset':
+        case 'imagesrcset':
+            // a srcset candidate always wins over the placeholder in src
+            data.keepAttr = false
+            return true
+        case 'poster':
+        case 'background':
+            data.attrValue = hiddenImageSrc
+            return true
+        case 'href':
+        case 'xlink:href':
+            if(tagName === 'image' || tagName === 'feimage'){
+                data.attrValue = hiddenImageSrc
+                return true
+            }
+            return false
+    }
+    return false
+}
+
 // The chat-body instances and the default instance share these hook functions and their registration order.
 const trimElementHook: UponSanitizeElementHook = (node: HTMLElement, data) => {
     if (data.tagName === "iframe") {
@@ -60,18 +109,10 @@ const trimElementHook: UponSanitizeElementHook = (node: HTMLElement, data) => {
           return node.parentNode.removeChild(node);
        }
     }
+    if(DBState.db?.hideAllImages){
+        hideElementImages(node, data.tagName)
+    }
     if(data.tagName === 'img'){
-        // Hide external images when hideAllImages is enabled
-        if(DBState.db?.hideAllImages){
-            const src = node.getAttribute("src") || "";
-            // Replace with placeholder if it's an external/loaded image
-            if(src && !src.startsWith('data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP')){
-                node.setAttribute("src", "/none.webp");
-                node.setAttribute("alt", "?");
-            }
-            return;
-        }
-        
         const loading = node.getAttribute("loading")
         if(!loading){
             node.setAttribute("loading","lazy")
@@ -119,17 +160,10 @@ const trimAttributeHook: UponSanitizeAttributeHook = (node, data) => {
         data.keepAttr = false
         return
     }
+    if(DBState.db?.hideAllImages && hideAttributeImage(node, data)){
+        return
+    }
     switch(data.attrName){
-        case 'style':{
-            // Remove background-image URLs when hideAllImages is enabled
-            if(DBState.db?.hideAllImages && data.attrValue){
-                // Remove background-image property from inline styles
-                data.attrValue = data.attrValue.replace(/background(-image)?:\s*url\([^)]*\);?/gi, '')
-                // Also remove background property if it contains url()
-                data.attrValue = data.attrValue.replace(/background:\s*[^;]*url\([^)]*\)[^;]*;?/gi, '')
-            }
-            break
-        }
         case 'class':{
             if(data.attrValue){
                 data.attrValue = data.attrValue.split(' ').map((v) => {
@@ -526,7 +560,7 @@ $effect.root(() => {
 // The rebuild is cheap while the module asset lists are unchanged: only the character layer is rebuilt.
 registerGuiReloadHook(() => untrack(rebuildSelectedAssetsCache))
 
-const imageCBS = ['img', 'image', 'emotion', 'asset', 'bg', 'raw', 'path']
+const imageCBS = ['img', 'image', 'emotion', 'asset', 'bg', 'raw', 'path', 'source']
 const videoExtensions = ['mp4', 'webm', 'avi', 'm4p', 'm4v']
 
 async function parseAdditionalAssets(data:string, char:simpleCharacterArgument|character, mode:'normal'|'back', arg:{ch:number}){
@@ -546,10 +580,21 @@ async function parseAdditionalAssets(data:string, char:simpleCharacterArgument|c
     data = await replaceAsync(data, assetRegex, async (full:string, type:string, name:string) => {
         name = name.toLocaleLowerCase()
 
-        // Skip image-related assets when hideAllImages is enabled
-        // raw and path are also included as they're used in CSS background-image
+        // Swap image-related assets for the hidden image placeholder when hideAllImages is enabled.
+        // raw, path and source are bare urls that end up in src attributes or CSS url()s
         if(DBState.db.hideAllImages && imageCBS.includes(type)){
-            return ''  // Hide the image asset
+            switch(type){
+                case 'raw':
+                case 'path':
+                case 'source':
+                    return hiddenImageSrc
+                case 'bg':
+                    return ''
+                case 'image':
+                    return `<div class="risu-inlay-image"><img src="${hiddenImageSrc}" alt="" style="${assetWidthString}"/></div>\n`
+                default:
+                    return `<img src="${hiddenImageSrc}" alt="" style="${assetWidthString} "/>`
+            }
         }
 
         if(type === 'emotion'){
@@ -809,7 +854,7 @@ async function parseInlayAssets(data:string){
                 case 'image':
                     // Hide inlay images when hideAllImages is enabled
                     if(DBState.db.hideAllImages){
-                        data = data.replace(inlay, '')
+                        data = data.replace(inlay, () => `${prefix}<img src="${hiddenImageSrc}" alt=""/>${postfix}`)
                         break
                     }
                     if(render.source === 'withheld'){
@@ -921,7 +966,9 @@ export async function ParseMarkdown(
         }
         return ''
     }
-    return trimMarkdown(data, { measureSource: 'parse', memo: mode === 'back' })
+    // pretranslate output is the LLM translation input and its cache key, so it keeps the short placeholder path.
+    // The display pass themes it afterwards.
+    return trimMarkdown(data, { measureSource: 'parse', memo: mode === 'back', themeHiddenImages: mode !== 'pretranslate' })
 }
 
 const trimPurifyConfig = {
@@ -970,8 +1017,19 @@ export function trimMarkdown(data:string, opts?: {
      * `hideAllImages`, so a reactive caller keeps that dependency on a hit. Without it nothing is memoized.
      */
     memo?: boolean
+    /**
+     * With `hideAllImages` on, redraws the hidden image placeholder in the painted color scheme (default true). Output
+     * that is translation input or a cache key passes false and keeps the neutral placeholder path.
+     */
+    themeHiddenImages?: boolean
 }){
     const measureStart = MEASURE ? performance.now() : 0
+    // Read on every call, hit or miss, so a reactive caller tracks the scheme as it tracks `hideAllImages`.
+    const hideAll = !!DBState.db?.hideAllImages
+    const colors = hideAll && opts?.themeHiddenImages !== false
+        ? (hiddenImageColorsFromProvider() ?? DBState.db?.colorScheme)
+        : null
+    const variant = colors ? hiddenImageThemeKey(colors) : ''
     const previous = deferLargeAssetImagesActive
     const previousPurity = sanitizePurity
     let memoHit = false
@@ -984,23 +1042,22 @@ export function trimMarkdown(data:string, opts?: {
             return ''
         }
         if(opts?.memo === true){
-            const hideAll = !!DBState.db?.hideAllImages
             if(typeof data === 'string' && data !== ''){
                 const defer = opts.deferLargeAssetImages === true
-                const stored = sanitizeMemoLookup(data, defer, hideAll)
+                const stored = sanitizeMemoLookup(data, defer, hideAll, variant)
                 if(stored !== undefined){
                     memoHit = true
                     if(MEASURE && memoVerifyEnabled()){
-                        verifyMemoHit(data, defer, stored, opts.measureSource ?? 'other')
+                        verifyMemoHit(data, defer, stored, opts.measureSource ?? 'other', colors)
                     }
                     return stored
                 }
                 const record: SanitizePurity = { pure: true }
                 sanitizePurity = record
                 deferLargeAssetImagesActive = defer
-                const output = sanitizeTrimmed(data)
+                const output = sanitizeTrimmed(data, colors)
                 if(record.pure){
-                    sanitizeMemoStore(data, defer, hideAll, output)
+                    sanitizeMemoStore(data, defer, hideAll, output, variant)
                 }
                 else{
                     noteSanitizeMemoImpureSkip()
@@ -1009,7 +1066,7 @@ export function trimMarkdown(data:string, opts?: {
             }
         }
         deferLargeAssetImagesActive = opts?.deferLargeAssetImages === true
-        return sanitizeTrimmed(data)
+        return sanitizeTrimmed(data, colors)
     }
     finally{
         deferLargeAssetImagesActive = previous
@@ -1022,13 +1079,13 @@ export function trimMarkdown(data:string, opts?: {
 
 // Measurement only: re-sanitizes a memo hit and reports a difference. It runs under its own purity record, so its hook
 // marks never reach an outer record, and it neither stores nor counts as a sanitize call.
-function verifyMemoHit(data: string, defer: boolean, stored: string, source: SanitizeSource){
+function verifyMemoHit(data: string, defer: boolean, stored: string, source: SanitizeSource, colors: HiddenImageColors | null){
     const outer = sanitizePurity
     const outerDefer = deferLargeAssetImagesActive
     sanitizePurity = { pure: true }
     deferLargeAssetImagesActive = defer
     try{
-        if(sanitizeTrimmed(data) !== stored){
+        if(sanitizeTrimmed(data, colors) !== stored){
             noteMemoMismatch(source)
         }
     }
@@ -1038,17 +1095,18 @@ function verifyMemoHit(data: string, defer: boolean, stored: string, source: San
     }
 }
 
-function sanitizeTrimmed(data:string){
+function sanitizeTrimmed(data:string, colors: HiddenImageColors | null){
 
     if(!data){
         return ''
     }
-    
-    // Without a <risu-style> there is nothing to decode, so the plain string
-    // result is already final. Note the tag itself is not trusted input:
-    // risu-style is in ADD_TAGS, so cards, model output and user scripts can
-    // author one directly. Only its position in the parsed tree is relied on.
-    if(!data.includes('<risu-style')){
+
+    // Without a <risu-style> to decode or placeholders to theme there is no DOM
+    // work left, so the plain string result is already final. Note the tag
+    // itself is not trusted input: risu-style is in ADD_TAGS, so cards, model
+    // output and user scripts can author one directly. Only its position in the
+    // parsed tree is relied on.
+    if(!data.includes('<risu-style') && !colors){
         return trimHtmlPurifier().sanitize(data)
     }
 
@@ -1081,6 +1139,10 @@ function sanitizeTrimmed(data:string){
         // parsed again ('\/' is still '/' inside CSS).
         style.textContent = decoded.css.replaceAll(/<\/(?=style)/gi, '<\\/')
         el.replaceWith(style)
+    }
+
+    if(colors){
+        applyHiddenImageTheme(root, colors)
     }
 
     return root.innerHTML
@@ -1209,7 +1271,7 @@ function encodeStyle(txt:string){
 
 export const STYLE_MEMO_MAX = 32
 export const STYLE_MEMO_MAX_KEY = 32768
-// Post-CBS style text to its scoped CSS. Only successful decodes are stored, so a parse failure is retried and
+// Post-CBS style text, prefixed by the hideAllImages flag, to its scoped CSS. Only successful decodes are stored, so a parse failure is retried and
 // `returnCSSError` is read on every failure.
 const styleDecodeMemo = new Map<string, string>()
 
@@ -1231,11 +1293,14 @@ function decodeStyleContent(hexText:string):{css?:string, fallback?:string}{
         }
         // CBS runs on every decode; the memo is keyed by its output, so a changed variable yields a new key.
         text = risuChatParser(text)
-        const memoized = styleDecodeMemo.get(text)
+        // The scoped CSS depends on `hideAllImages`, so the flag is part of the key.
+        const hideImages = !!DBState.db?.hideAllImages
+        const memoKey = (hideImages ? 'h' : 'v') + text
+        const memoized = styleDecodeMemo.get(memoKey)
         if(memoized !== undefined){
             return { css: memoized }
         }
-        const decoded = renderer.scopeStyleSheet(text)
+        const decoded = renderer.scopeStyleSheet(text, hideImages)
         if(text.length <= STYLE_MEMO_MAX_KEY){
             if(styleDecodeMemo.size >= STYLE_MEMO_MAX){
                 const oldest = styleDecodeMemo.keys().next()
@@ -1243,7 +1308,7 @@ function decodeStyleContent(hexText:string):{css?:string, fallback?:string}{
                     styleDecodeMemo.delete(oldest.value)
                 }
             }
-            styleDecodeMemo.set(text, decoded)
+            styleDecodeMemo.set(memoKey, decoded)
         }
         return { css: decoded }
     } catch (error) {

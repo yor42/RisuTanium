@@ -5,9 +5,10 @@ import css, { type CssAtRuleAST } from '@adobe/css-tools'
 import cssSelectorParser from 'postcss-selector-parser'
 import { language } from 'src/lang'
 import { sceneBreakPlugin } from './sceneBreak'
+import { hideStyleRuleImages } from './hideImages'
 
 // The third-party renderer stack. This module is a leaf: nothing eager imports it statically, it imports nothing from
-// the parser, and it is reached only through the renderer loader in rendererChunk.svelte.ts.
+// the parser except the import-free hideImages leaf, and it is reached only through the renderer loader in rendererChunk.svelte.ts.
 
 const markdownItOptions = {
     html: true,
@@ -318,13 +319,16 @@ function decodeStyleRule(rule:CssAtRuleAST){
     return rule
 }
 
-/** Scopes one stylesheet to the chat text. Throws on a CSS parse error. */
-export function scopeStyleSheet(text:string):string{
+/** Scopes one stylesheet to the chat text, hiding its image urls when `hideImages` is set. Throws on a CSS parse error. */
+export function scopeStyleSheet(text:string, hideImages:boolean):string{
     const ast = css.parse(text)
     const rules = ast?.stylesheet?.rules
     if(rules){
         for(let i=0;i<rules.length;i++){
             rules[i] = decodeStyleRule(rules[i])
+            if(hideImages){
+                hideStyleRuleImages(rules[i])
+            }
         }
         ast.stylesheet.rules = rules
     }

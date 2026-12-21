@@ -1,6 +1,8 @@
 /**
  * Bounded in-memory memo of `trimMarkdown` results, keyed by the full input string. Each entry holds up to four outputs,
- * one per `(deferLargeAssetImages, hideAllImages)` pair, so a stored output is a pure function of its key.
+ * one per `(deferLargeAssetImages, hideAllImages)` pair, so a stored output is a pure function of its key. Each slot also
+ * remembers the theme variant its output was drawn with (the hidden image placeholder follows the color scheme): a lookup
+ * hits only on an equal variant and a store overwrites the slot.
  * A caller stores only an output whose sanitize read no other state (see the purity record in `parser.svelte.ts`):
  * a hook that reads external state must mark that record impure or join the key, otherwise a hit could return markup
  * a fresh sanitize would not.
@@ -12,12 +14,13 @@
 
 type Entry = {
     outputs: (string | undefined)[]
+    variants: string[]
     size: number
 }
 
 export type SanitizeMemo = {
-    lookup: (data: string, defer: boolean, hideAll: boolean) => string | undefined
-    store: (data: string, defer: boolean, hideAll: boolean, output: string) => void
+    lookup: (data: string, defer: boolean, hideAll: boolean, variant?: string) => string | undefined
+    store: (data: string, defer: boolean, hideAll: boolean, output: string, variant?: string) => void
     clear: () => void
     stats: () => SanitizeMemoStats
 }
@@ -73,35 +76,39 @@ export function createSanitizeMemo(limits: { capacity: number, charBudget: numbe
     }
 
     const memo: SanitizeMemo = {
-        lookup(data, defer, hideAll) {
+        lookup(data, defer, hideAll, variant = '') {
             const entry = entries.get(data)
-            const output = entry?.outputs[slotOf(defer, hideAll)]
-            if (entry === undefined || output === undefined) {
+            const slot = slotOf(defer, hideAll)
+            const output = entry?.outputs[slot]
+            if (entry === undefined || output === undefined || entry.variants[slot] !== variant) {
                 return undefined
             }
             hits++
             touch(data, entry)
             return output
         },
-        store(data, defer, hideAll, output) {
+        store(data, defer, hideAll, output, variant = '') {
             const slot = slotOf(defer, hideAll)
             const entry = entries.get(data)
             if (entry === undefined) {
-                const size = data.length + output.length
+                const size = data.length + output.length + variant.length
                 if (size > entryCharLimit) {
                     return
                 }
                 const outputs: (string | undefined)[] = [undefined, undefined, undefined, undefined]
+                const variants = ['', '', '', '']
                 outputs[slot] = output
-                entries.set(data, { outputs, size })
+                variants[slot] = variant
+                entries.set(data, { outputs, variants, size })
                 chars += size
             } else {
                 const previous = entry.outputs[slot]
-                const delta = output.length - (previous?.length ?? 0)
+                const delta = output.length + variant.length - (previous === undefined ? 0 : previous.length + entry.variants[slot].length)
                 if (entry.size + delta > entryCharLimit) {
                     return
                 }
                 entry.outputs[slot] = output
+                entry.variants[slot] = variant
                 entry.size += delta
                 chars += delta
                 touch(data, entry)
