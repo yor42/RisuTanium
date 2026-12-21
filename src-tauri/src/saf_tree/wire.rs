@@ -31,6 +31,11 @@ pub(crate) const VERB_PERSISTED: &str = "persisted";
 pub(crate) const VERB_ROOT_INFO: &str = "rootInfo";
 pub(crate) const VERB_LIST: &str = "list";
 pub(crate) const VERB_OPEN_READ: &str = "openRead";
+pub(crate) const VERB_CREATE_FILE: &str = "createFile";
+pub(crate) const VERB_OPEN_WRITE: &str = "openWrite";
+pub(crate) const VERB_RENAME: &str = "rename";
+pub(crate) const VERB_MOVE: &str = "move";
+pub(crate) const VERB_DELETE_FILE: &str = "deleteFile";
 
 /// Why a plugin call gave no usable reply.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,6 +68,9 @@ pub(crate) fn kotlin_kind(message: Option<&str>) -> KotlinKind {
     match message {
         Some("security") => KotlinKind::Security,
         Some("not-found") => KotlinKind::FileNotFound,
+        Some("refused") => KotlinKind::Refused,
+        Some("is-directory") => KotlinKind::IsDirectory,
+        Some("uncertain") => KotlinKind::Uncertain,
         _ => KotlinKind::Io,
     }
 }
@@ -141,6 +149,40 @@ fn checked_uri(uri: &str) -> Decoded<&str> {
     }
 }
 
+/// The printable-ASCII form of a name argument: `Uri.encode`, which Kotlin decodes strictly.
+fn encoded_name(name: &str) -> String {
+    super::uri::encode_component(name)
+}
+
+/// `createFile`: the parent document and the requested name.
+pub(crate) fn args_create_file(parent_uri: &str, name: &str) -> Decoded<Value> {
+    Ok(json!({ "parentUri": checked_uri(parent_uri)?, "nameEnc": encoded_name(name) }))
+}
+
+/// `openWrite`: the document and the mode string.
+pub(crate) fn args_open_write(doc_uri: &str, mode: &str) -> Decoded<Value> {
+    Ok(json!({ "docUri": checked_uri(doc_uri)?, "mode": mode }))
+}
+
+/// `rename`: the document and its new name.
+pub(crate) fn args_rename(doc_uri: &str, name: &str) -> Decoded<Value> {
+    Ok(json!({ "docUri": checked_uri(doc_uri)?, "nameEnc": encoded_name(name) }))
+}
+
+/// `move`: the document, its parent and the target parent.
+pub(crate) fn args_move(doc_uri: &str, from_parent_uri: &str, to_parent_uri: &str) -> Decoded<Value> {
+    Ok(json!({
+        "docUri": checked_uri(doc_uri)?,
+        "fromParentUri": checked_uri(from_parent_uri)?,
+        "toParentUri": checked_uri(to_parent_uri)?,
+    }))
+}
+
+/// `deleteFile`: the document.
+pub(crate) fn args_delete_file(doc_uri: &str) -> Decoded<Value> {
+    args_query(doc_uri)
+}
+
 /// `takePersistable` and `releasePersistable`.
 pub(crate) fn args_uri(uri: &str) -> Decoded<Value> {
     Ok(json!({ "uri": checked_uri(uri)? }))
@@ -208,6 +250,22 @@ pub(crate) fn decode_empty(reply: &Value) -> Decoded<()> {
 pub(crate) fn decode_fd(reply: &Value) -> Decoded<i32> {
     let fd = field(reply, "fd")?.as_i64().ok_or(CallError::Malformed)?;
     i32::try_from(fd).ok().filter(|fd| *fd >= 0).ok_or(CallError::Malformed)
+}
+
+/// What `createFile`, `rename` and `move` answer: the id of the document the provider
+/// made or left, or the marker of an id that has no text form.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Changed {
+    Id(String),
+    Unrepresentable,
+}
+
+/// `createFile`, `rename` and `move`: `{id}` or `{unrepresentable:true}`.
+pub(crate) fn decode_changed(reply: &Value) -> Decoded<Changed> {
+    if is_unrepresentable(reply) {
+        return Ok(Changed::Unrepresentable);
+    }
+    Ok(Changed::Id(field_text(reply, "id")?))
 }
 
 /// The identity of a tree-form grant, `content://<authority>/tree/<treeDocId>` and

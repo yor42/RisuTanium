@@ -8,6 +8,9 @@
 //! - `tree_io`: the read verbs of a granted tree (`TreeIo`) and the Kotlin error map.
 //! - `refuse`: the pure refusals of a picked tree, run before anything is taken.
 //! - `authority`: pick, forget, retain, forget_all, sweep and check under one lock.
+//! - `tree_write`: the write verbs of a tree over the transport, and the one rule that
+//!   settles a mutating call that did not succeed.
+//! - `selftest` (measurement builds): the write verbs run on a scratch tree, with a pure verdict.
 //! - `wire`: the arguments and reply decoders of the Kotlin plugin, with no Tauri type.
 //! - `plugin`: the transport, the `tree_io` implementations over it and the `saf-tree`
 //!   Tauri plugin; the only module that names a Tauri type.
@@ -20,13 +23,18 @@ pub(crate) mod authority;
 pub(crate) mod key;
 pub(crate) mod plugin;
 pub(crate) mod refuse;
+#[cfg(feature = "measure")]
+pub(crate) mod selftest;
 pub(crate) mod store;
 pub(crate) mod tree_io;
+pub(crate) mod tree_write;
 pub(crate) mod uri;
 pub(crate) mod wire;
 
 #[cfg(test)]
 mod fake;
+#[cfg(test)]
+mod fake_provider;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -35,6 +43,8 @@ mod tests_authority;
 mod tests_plugin;
 #[cfg(test)]
 mod tests_refuse;
+#[cfg(test)]
+mod tests_write;
 
 /// The only authority whose trees are honoured: the device's own storage provider.
 pub(crate) const EXTERNAL_STORAGE_AUTHORITY: &str = "com.android.externalstorage.documents";

@@ -2,6 +2,7 @@ package io.github.yor42.risutanium
 
 import android.app.Activity
 import android.content.Intent
+import android.net.Uri
 import androidx.activity.result.ActivityResult
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
@@ -38,6 +39,8 @@ class SafTreePlugin(activity: Activity) : Plugin(activity) {
           Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
           Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
       )
+      val requested = try { invoke.getArgs().getString("initialUri") } catch (_: Throwable) { null }
+      intent.putExtra(SafTreePolicy.EXTRA_INITIAL_URI, Uri.parse(SafTreePolicy.initialUriFor(requested)))
       startActivityForResult(invoke, intent, "pickResult")
     } catch (error: Throwable) {
       settle(invoke) { it.reject(SafTreePolicy.kindFor(error)) }
@@ -83,6 +86,23 @@ class SafTreePlugin(activity: Activity) : Plugin(activity) {
 
   @Command
   fun openRead(invoke: Invoke) = onWorker(invoke, lost = { ops.closeDetached(it) }) { ops.openRead(it.getString("docUri")) }
+
+  @Command
+  fun createFile(invoke: Invoke) = onWorker(invoke) { ops.createFile(it.getString("parentUri"), it.getString("nameEnc")) }
+
+  @Command
+  fun openWrite(invoke: Invoke) = onWorker(invoke, lost = { ops.closeDetached(it) }) { ops.openWrite(it.getString("docUri"), it.getString("mode")) }
+
+  @Command
+  fun rename(invoke: Invoke) = onWorker(invoke) { ops.rename(it.getString("docUri"), it.getString("nameEnc")) }
+
+  @Command
+  fun move(invoke: Invoke) = onWorker(invoke) {
+    ops.move(it.getString("docUri"), it.getString("fromParentUri"), it.getString("toParentUri"))
+  }
+
+  @Command
+  fun deleteFile(invoke: Invoke) = onWorker(invoke) { ops.deleteFile(it.getString("docUri")) }
 
   private fun settle(invoke: Invoke, run: (Settler) -> Unit) {
     val settler = Settler({ invoke.resolve(JSObject(it)) }, { invoke.reject(it) })

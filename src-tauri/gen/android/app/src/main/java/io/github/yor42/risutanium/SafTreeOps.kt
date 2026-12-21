@@ -90,6 +90,61 @@ class SafTreeOps(private val context: Context) {
     return JSONObject().put("fd", descriptor.detachFd()).toString()
   }
 
+  // The mutating verbs. Each refuses a bad argument before the provider call (kind "refused"); once the
+  // call is issued every failure but a permission one is "uncertain". The reply names the document the
+  // provider made or left and never throws: Rust compares it with the name it asked for.
+  fun createFile(parentUri: String, nameEnc: String): String {
+    SafTreePolicy.refuseUnless(SafTreePolicy.isDocumentUriShape(parentUri))
+    val name = SafTreePolicy.refuseName(nameEnc)
+    val parent = Uri.parse(parentUri)
+    val created = SafTreePolicy.afterCall { DocumentsContract.createDocument(resolver, parent, CREATED_MIME, name) }
+    return SafTreePolicy.changedReply { DocumentsContract.getDocumentId(created) }
+  }
+
+  // Opens a writable descriptor and detaches it. Mode "r" goes through openRead and "w" is never allowed.
+  fun openWrite(docUri: String, mode: String): String {
+    SafTreePolicy.refuseUnless(SafTreePolicy.isDocumentUriShape(docUri))
+    SafTreePolicy.refuseUnless(SafTreePolicy.isWriteMode(mode))
+    val uri = Uri.parse(docUri)
+    val fd = SafTreePolicy.afterCall { resolver.openFileDescriptor(uri, mode)?.detachFd() }
+    return SafTreePolicy.fdReply(fd)
+  }
+
+  fun rename(docUri: String, nameEnc: String): String {
+    SafTreePolicy.refuseUnless(SafTreePolicy.isDocumentUriShape(docUri))
+    val name = SafTreePolicy.refuseName(nameEnc)
+    val uri = Uri.parse(docUri)
+    val renamed = SafTreePolicy.afterCall { DocumentsContract.renameDocument(resolver, uri, name) }
+    return SafTreePolicy.changedReply { DocumentsContract.getDocumentId(renamed) }
+  }
+
+  fun move(docUri: String, fromParentUri: String, toParentUri: String): String {
+    SafTreePolicy.refuseUnless(SafTreePolicy.isDocumentUriShape(docUri))
+    SafTreePolicy.refuseUnless(SafTreePolicy.isDocumentUriShape(fromParentUri))
+    SafTreePolicy.refuseUnless(SafTreePolicy.isDocumentUriShape(toParentUri))
+    val uri = Uri.parse(docUri)
+    val from = Uri.parse(fromParentUri)
+    val to = Uri.parse(toParentUri)
+    val moved = SafTreePolicy.afterCall { DocumentsContract.moveDocument(resolver, uri, from, to) }
+    return SafTreePolicy.changedReply { DocumentsContract.getDocumentId(moved) }
+  }
+
+  // Deletes one file. A directory is refused before the delete, because deleteDocument removes a whole tree.
+  fun deleteFile(docUri: String): String {
+    SafTreePolicy.refuseUnless(SafTreePolicy.isDocumentUriShape(docUri))
+    val uri = Uri.parse(docUri)
+    SafTreePolicy.deleteChecked({ mimeOf(uri) }, { DocumentsContract.deleteDocument(resolver, uri) })
+    return EMPTY
+  }
+
+  // The document's MIME type, or null when the provider has no row for it.
+  private fun mimeOf(uri: Uri): String? {
+    val cursor = resolver.query(uri, MIME_COLUMN, null, null, null) ?: return null
+    cursor.use {
+      return if (it.moveToFirst()) it.getString(0) else null
+    }
+  }
+
   // Closes a descriptor whose reply could not be delivered, so it does not outlive its caller.
   fun closeDetached(reply: String) {
     val fd = JSONObject(reply).optInt("fd", -1)
@@ -126,6 +181,10 @@ class SafTreeOps(private val context: Context) {
 
   companion object {
     private const val EMPTY = "{}"
+
+    // A generic type: a provider that knows the type may add an extension to the name.
+    private const val CREATED_MIME = "application/octet-stream"
+    private val MIME_COLUMN = arrayOf(DocumentsContract.Document.COLUMN_MIME_TYPE)
     private const val READ_WRITE = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
 
     // The order is the column index the row builder reads.

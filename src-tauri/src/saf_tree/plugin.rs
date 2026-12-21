@@ -36,7 +36,10 @@ use tauri::{AppHandle, Manager, Runtime};
 
 use super::authority::{Authority, CheckedTree, PickReply};
 use super::store::{self, Load};
-use super::tree_io::{Entry, Grant, Grants, Identity, Picker, PickerAnswer, TreeErr, TreeIo, TreeResult};
+use super::tree_io::{
+    Caps, Entry, Grant, Grants, Identity, Picker, PickerAnswer, Publish, TreeErr, TreeIo, TreeResult, WriteMode,
+};
+use super::tree_write::{SafWriteFile, SAF_FREE_BYTES, SAF_SET_LEN};
 use super::wire::{self, CallError, DocRow, RowReply};
 use crate::durable_write::RealOps;
 use crate::folder_fs::{Code, FResult};
@@ -110,7 +113,7 @@ impl Link {
         Link { transport, wait }
     }
 
-    fn call<T, D>(&self, verb: &'static str, args: Result<Value, CallError>, decode: D) -> Result<T, CallError>
+    pub(super) fn call<T, D>(&self, verb: &'static str, args: Result<Value, CallError>, decode: D) -> Result<T, CallError>
     where
         T: Send + 'static,
         D: FnOnce(Value) -> Result<T, CallError> + Send + 'static,
@@ -230,13 +233,15 @@ impl Grants for AndroidSaf {
 /// root; every document URI is built from it by `uri::document_uri` and no URI or id the
 /// provider returned is ever used to reach a document.
 pub(crate) struct AndroidTreeIo {
-    link: Link,
-    identity: Identity,
+    pub(super) link: Link,
+    pub(super) identity: Identity,
+    /// What this tree supports; `set_len` reads it, never the constants directly.
+    pub(super) caps: Caps,
 }
 
 /// Takes ownership of a detached descriptor. It runs on the worker, right after the
 /// blocking call returns.
-fn adopt_fd(fd: i32) -> Result<File, CallError> {
+pub(super) fn adopt_fd(fd: i32) -> Result<File, CallError> {
     #[cfg(unix)]
     {
         use std::os::fd::{FromRawFd, OwnedFd};
@@ -253,15 +258,29 @@ fn adopt_fd(fd: i32) -> Result<File, CallError> {
 
 impl AndroidTreeIo {
     pub(crate) fn new(link: Link, authority: &str, tree_doc_id: &str) -> AndroidTreeIo {
-        AndroidTreeIo { link, identity: (authority.to_owned(), tree_doc_id.to_owned()) }
+        let caps = Caps {
+            publish: Publish::None,
+            sync_dir: false,
+            set_len: SAF_SET_LEN,
+            read_at: true,
+            free_bytes: SAF_FREE_BYTES,
+        };
+        AndroidTreeIo { link, identity: (authority.to_owned(), tree_doc_id.to_owned()), caps }
     }
 
-    fn uris(&self, segments: &[String]) -> TreeResult<(String, String)> {
+    /// A tree whose capabilities are set by the test.
+    #[cfg(test)]
+    pub(crate) fn with_caps(mut self, caps: Caps) -> AndroidTreeIo {
+        self.caps = caps;
+        self
+    }
+
+    pub(super) fn uris(&self, segments: &[String]) -> TreeResult<(String, String)> {
         let refs: Vec<&str> = segments.iter().map(String::as_str).collect();
         wire::tree_and_document(&self.identity.0, &self.identity.1, &refs).map_err(|_| TreeErr::NotFound)
     }
 
-    fn fail(&self, error: CallError) -> TreeErr {
+    pub(super) fn fail(&self, error: CallError) -> TreeErr {
         self.link.err_for(&self.identity, error)
     }
 
@@ -269,7 +288,7 @@ impl AndroidTreeIo {
     /// its parent by exact name: a provider answers a single-document query for a case
     /// variant by echoing the request, so only the listing says which spellings exist.
     /// The row must also carry the document id the segments spell.
-    fn row_of(&self, segments: &[String]) -> TreeResult<DocRow> {
+    pub(super) fn row_of(&self, segments: &[String]) -> TreeResult<DocRow> {
         self.uris(segments)?;
         let Some((name, parent)) = segments.split_last() else {
             return Err(TreeErr::NotFound);
@@ -289,7 +308,7 @@ impl AndroidTreeIo {
     }
 }
 
-fn child(dir: &[String], name: &str) -> Vec<String> {
+pub(super) fn child(dir: &[String], name: &str) -> Vec<String> {
     let mut path = dir.to_vec();
     path.push(name.to_owned());
     path
@@ -298,6 +317,7 @@ fn child(dir: &[String], name: &str) -> Vec<String> {
 impl TreeIo for AndroidTreeIo {
     type Dir = Vec<String>;
     type File = File;
+    type WFile = SafWriteFile;
 
     fn root(&self) -> TreeResult<Vec<String>> {
         let grants = self.link.persisted().map_err(|error| self.fail(error))?;
@@ -367,6 +387,64 @@ impl TreeIo for AndroidTreeIo {
             let _ = (file, offset, buf);
             Err(TreeErr::Io)
         }
+    }
+
+    fn caps(&self) -> Caps {
+        self.caps
+    }
+
+    fn create_exact(&self, dir: &Vec<String>, name: &str) -> TreeResult<SafWriteFile> {
+        self.write_create_exact(dir, name)
+    }
+
+    fn open_write(&self, dir: &Vec<String>, name: &str, mode: WriteMode) -> TreeResult<SafWriteFile> {
+        self.write_open(dir, name, mode)
+    }
+
+    fn write_all(&self, file: &SafWriteFile, bytes: &[u8]) -> TreeResult<()> {
+        file.write_all(bytes)
+    }
+
+    fn sync(&self, file: &SafWriteFile) -> TreeResult<()> {
+        file.sync()
+    }
+
+    fn set_len(&self, file: &SafWriteFile, len: u64) -> TreeResult<()> {
+        file.set_len(self.caps().set_len, len)
+    }
+
+    fn sync_dir(&self, _dir: &Vec<String>) -> TreeResult<()> {
+        Ok(())
+    }
+
+    fn rename_exact(&self, dir: &Vec<String>, from: &str, to: &str) -> TreeResult<()> {
+        self.write_rename(dir, from, to)
+    }
+
+    fn move_into(&self, from_dir: &Vec<String>, name: &str, to_dir: &Vec<String>) -> TreeResult<()> {
+        self.write_move(from_dir, name, to_dir)
+    }
+
+    fn delete_file(&self, dir: &Vec<String>, name: &str, expect_len: Option<u64>) -> TreeResult<()> {
+        self.write_delete(dir, name, expect_len)
+    }
+
+    fn free_bytes(&self) -> Option<u64> {
+        None
+    }
+
+    fn free_bytes_at(&self, file: &SafWriteFile) -> Option<u64> {
+        file.free_bytes()
+    }
+
+    #[cfg(feature = "measure")]
+    fn fstat_len(&self, file: &SafWriteFile) -> Option<u64> {
+        file.fstat_len()
+    }
+
+    #[cfg(feature = "measure")]
+    fn pread_write_fd(&self, file: &SafWriteFile, offset: u64, buf: &mut [u8]) -> Option<usize> {
+        file.pread(offset, buf)
     }
 }
 
@@ -446,6 +524,12 @@ impl SafState {
 
 fn state_of<R: Runtime>(app: &AppHandle<R>) -> FResult<tauri::State<'_, SafState>> {
     app.try_state::<SafState>().ok_or(Code::FolderUnsupported)
+}
+
+/// The transport of the registered Kotlin class, for the measurement self-test.
+#[cfg(feature = "measure")]
+pub(super) fn transport_of<R: Runtime>(app: &AppHandle<R>) -> FResult<Arc<dyn Transport>> {
+    state_of(app)?.transport()
 }
 
 async fn blocking<R, T, B>(app: AppHandle<R>, body: B) -> FResult<T>
@@ -548,6 +632,9 @@ fn map_invoke_error(error: tauri::plugin::mobile::PluginInvokeError) -> CallErro
     }
 }
 
+#[cfg(all(target_os = "android", feature = "measure"))]
+const MEASURE_PICKER_START: &str = "content://com.android.externalstorage.documents/document/primary%3ARisuSafSelftest";
+
 #[cfg(target_os = "android")]
 impl<R: Runtime> Transport for tauri::plugin::PluginHandle<R> {
     fn call(&self, verb: &str, args: Value) -> Result<Value, CallError> {
@@ -556,6 +643,12 @@ impl<R: Runtime> Transport for tauri::plugin::PluginHandle<R> {
 
     fn pick(&self) -> PickFuture {
         let handle = self.clone();
-        Box::pin(async move { handle.run_mobile_plugin_async::<Value>(wire::VERB_PICK, json!({})).await.map_err(map_invoke_error) })
+        // Measure builds start the picker inside the self-test fixture so a scripted run reaches it
+        // without scrolling; other builds start at the Internal storage root.
+        #[cfg(feature = "measure")]
+        let args = json!({ "initialUri": MEASURE_PICKER_START });
+        #[cfg(not(feature = "measure"))]
+        let args = json!({});
+        Box::pin(async move { handle.run_mobile_plugin_async::<Value>(wire::VERB_PICK, args).await.map_err(map_invoke_error) })
     }
 }

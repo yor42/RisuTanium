@@ -103,3 +103,67 @@ Date: 2026-12-18. Branch `claude/saf1920`, base `8b8335347`. PR: see the PR that
 - Start only after S1a has merged and the maintainer is asked (MC-3621, MC-3622).
 
 - Deviation from PLAN: `stat` and `open_read` (and `child_dir`) check the leaf against the parent's listing, not a single query, so a case variant is NotFound on case-insensitive storage (Gate 2 F1). The shared fixtures `saf-tree-v1/{errors.txt,encode.txt}` now exist under the Android test resources (Gate 2 F2). Persisted grants whose URI is unrepresentable are skipped by the sweep (accepted residual).
+
+---
+
+# S1b handoff (2026-12-20, branch claude/saf1b; the PR is named in the message to lane A)
+
+## Completed (host-verified by the session)
+
+- Plan: `S1B_PLAN.md` (designer r3). Gate 1 took three rounds (`S1B_GATE1.md`): two substantive [REJECT]s (a Kotlin rejection after a provider change was trusted as "not done"; the create listing check depended on a volume's name comparison), then [EDITORIAL]. Gate 2 (opus-reviewer, `S1B_GATE2.md`): [EDITORIAL], no substantive finding; F1-F3 applied, F4 and F5 below.
+- Rust `TreeIo` write half: `create_exact`, `open_write` (`wt`/`wa`/`rw`, never `w`), `write_all`, `sync`, `set_len` (exact or `Unsupported`), `sync_dir` no-op, `rename_exact`, `move_into`, `delete_file(expect_len)`, `free_bytes` (fstatvfs), `caps()`; `TreeErr::Changed`; `Exists`/`Changed` -> `Code::Changed`, `Unsupported` -> `Code::UnsupportedFs`. New `tree_write.rs`, `fake_provider.rs` (test), `tests_write.rs`, `selftest.rs` (feature `measure`, Android only; one handler line in `lib.rs`). MC-14130..14132 in `Agents/mc/saf1b.md`.
+- Kotlin verbs `createFile`, `openWrite`, `rename`, `move`, `deleteFile`, pure seams `deleteChecked`, `changedReply`, `decodeName`, `afterCall`, kinds `refused`/`is-directory`/`uncertain`.
+- Probes P-2 and P-4 measured on a Note 9 (MC-14132); the spike harness got `p2`/`p4` phases (its own commit).
+
+## Evidence
+
+- `cargo test --lib saf_tree`: 124 passed; with `--features measure`: 135 passed (Windows host; the session's own runs after the last edit). `cfg(unix)` rows (descriptor round trips, fstatvfs) are compiled out on the host: the PR's Linux `rust-check` is their evidence and must run green.
+- Local Gradle `:app:testUniversalDebugUnitTest` in a leased build slot: BUILD SUCCESSFUL, `SafTreePolicyTest` 21 tests, 0 failures (before the last comment-only Kotlin edit; CI re-runs it).
+- Mutants (scratch copies only): 24 of 26 Rust variants killed by the first run, the two survivors resolved (M90a killed by a new row, M71b equivalent: the leaf check is repeated in `uri::document_uri`), all 11 Kotlin mutants killed.
+
+## Deviations and known limits (also in the PR body)
+
+- `tests_plugin.rs` got three match arms (new `errors.txt` kinds), not named in the plan.
+- The R1 coder wrote code before tests, so T-B10 has no stub-first red run; scratch mutants (M76 and others) are the red evidence. T-B10 is labelled NC.
+- The selftest checks listing plus read-back rather than fstat for S05/S12 (Gate 2 F4); the host selftest call-count checks are vacuous because the host raw verb counts 0 (F5): they are real only on the device (D-8).
+- `deleteChecked` queries the MIME type then deletes: a file swapped for a directory by another actor between the two would be deleted recursively; SAF has no atomic alternative.
+- A case-only rename answers `Exists` on a case-insensitive provider (r4 known limitation); a failed create-then-delete leaves a 0-byte stray (r3 known limitation).
+- `move_into`'s `to_dir` leg compares an exact name (N5, accepted); its trigger, a non-externalstorage authority, is refused at pick.
+
+## Device rows
+
+- D-8 (selftest on a Note 9, measure build `io.github.yor42.risutanium.measure`): see the section "D-8 result" below, or the PR body if it is still owed.
+- P-3 (free space) and P-8 (descriptor after the provider's close path) are recorded by the selftest as diagnostics; P-7 and P-1 remain owed.
+
+## Next stage: S2 (read-only workspace), Tier 2
+
+- Start only after the maintainer is asked (MC-3621, MC-3622); S1b must have merged.
+- Read this section, PLAN.md r4 then r3 (the S2 row), SIZING.md section 8, `S1B_PLAN.md` (the TreeIo write half is now frozen: S3 consumes it), MC-13150..13159 in `Agents/Maintainer-Context.md` and the Gate 2 verdict.
+- S2 depends only on S1a; S3 needs S1b and S2. S3 must plan a directory create (`TreeIo` has none; MC-14131) and consume `TreeErr::Unknown` as "journal entry stays pending".
+
+## D-8 result: OWED (not run to completion)
+
+Two attempts on Note 9 phone 1 (2026-12-21): the run installed the measure build, made the fixture and opened the system picker, but the maintainer's pick never came (about 20 and 25 minutes of waiting; the picker stayed open on Downloads), so `saf_selftest` never ran. Both runs cleaned up (census equal, lease released clean). Nothing about the primitive's device behaviour is measured beyond P-2 and P-4 (MC-14132). D-8 gates merge (plan r3, "Device rows and stop rules").
+
+- **Pinned artifact:** `signed.apk` SHA-256 `9F00E6F618CD6CD107D523861DBCFADE808A7F8498A5BFD97AD8A8EA9089D566`, measure build (`-Measure -MeasureFeature`, release package id `io.github.yor42.risutanium`), source `349cede09ae57a5b400398801cc68df4cd463627` (the S1b code commit; later commits are docs only), test key. Build worktree `%TEMP%\risu-b715\safd8\src`; the side-by-side `-MeasurePackage` variant cannot be installed through the guard (allowlist names only the release package).
+- **Recipe:** lease a Note 9; `workflow-device-reset.mjs start --apk ... --apk-sha256 ...`; make `/sdcard/RisuSafSelftest/{a,b}`; forward the WebView devtools port; `invoke('folder_pick')` from the page; the maintainer taps Internal storage > RisuSafSelftest > Use this folder > Allow; `invoke('saf_selftest',{canon})` twice; census before and after must be equal; pass rule and expected-outcome table in `S1B_PLAN.md` section 5; `invoke('saf_selftest',{canon:'saf:0000000000000000000000000000000f'})` must refuse with the fixture untouched; end with `folder_forget_all` and the helper's `end`.
+- **Stop rules if it runs:** a collision answered Ok, a suffixed stray in the listing, `a` or `b` missing or changed, a special-character name reaching another file or differing bytes, any `w` mode, an unexplained `Unknown`: no merge, plan-level finding.
+- Guard notes from the runs: `shell pidof io.github.yor42.risutanium` is allowed; `screencap` takes `--out <png>` before `--`; releasing a lease without `--clean` marks the phone as needing a reset (done once, no device touched).
+
+### D-8 third attempt (scripted picker, 2026-12-21, lane A's instruction): still OWED
+
+Note 9 phone 1, same pinned artifact. Fixture moved under `/sdcard/Download/RisuSafSelftest/{a,b}` so the picker, which opens on Downloads, lists it. Measured: `pick --name RisuSafSelftest` exit 0 (`match bounds=[189,450][512,517]`) then `tap` exit 0 opened the folder (empty rows `a`, `b`). On that screen the confirm button is `android:id/button1` inside `com.android.documentsui:id/container_save`; there is no `com.android.documentsui` id for it. `pick --id android:id/button1` was refused by the guard, exit 4, "no save-screen filename field in the dump" (the r18 fail-closed proof applies only to the save sheet). The "Allow access" dialog step was not reached, `saf_selftest` did not run, and the run ended cleanly (fixture removed, census equal, lease released). Consequence for #2436: the guard needs a tree-pick form of `pick --id android:id/button1` (or the maintainer taps by hand); `pick --name` works for the folder row. One `Back` only went up one level, so the picker was still in front on Downloads when the run ended; the next holder's start step should check for it.
+
+### D-8 fourth to sixth attempts (scripted, 2026-12-21, after #2436 and #2446): still OWED
+
+Build `443b3a9cc` (merge of main with the guard picker half, plus the Internal-storage initial URI, MC-14133), measure APK `safd8/signed3/signed.apk` SHA-256 `CCCEA7D1B258A5EFDB5EFC9888315F2539D2006F045D339AE99970DEBC871228`, test key. Note 9 phone 1.
+
+- Run 5: fixture `/sdcard/RisuSafSelftest/{a,b}`. The picker opened at the root of Internal storage (the #2446 fix works). `pick --confirm folder --folder RisuSafSelftest` refused (exit 4, breadcrumb does not show RisuSafSelftest, nothing pressed): the folder must be entered first.
+- Run 6: `pick --name RisuSafSelftest` no-match (exit 3, PICK-LOCK): the folder row is below the visible rows of the root list and the guard cannot scroll.
+- Run 7: fixture `/sdcard/Download/RisuSafSelftest/{a,b}` so a visible row leads to it: `pick --name Download` no-match (exit 3, PICK-LOCK) although the row is visible in the screenshot (Korean-locale UI).
+
+No selftest was run; every end step ran and each lease ended clean. D-8 needs one of: a guard route that scrolls the picker list or enters a row that is not on the first screen, or a fixture name that is visible on the first screen and accepted by `saf_selftest` (MC-14131 fixes the name), or a human pick.
+
+### D-8 result: PASSED (2026-12-21, run 8, Note 9 phone 1)
+
+Build `457b18562` (measure feature: the picker starts inside `RisuSafSelftest`, MC-14134), signed APK `safd8/signed4/signed.apk` SHA-256 `5D75E58C3EB9795DAF13CBD0C8AE33B20FAA90F1EE83648F0159026870F47EAE`, test key. Fully scripted: fixture `/sdcard/RisuSafSelftest/{a,b}`, `folder_pick`, then the guard `pick --confirm folder --folder RisuSafSelftest` (exit 0, "app-level grant only", MC-14174 grant comparison with a human pick stays owed to the maintainer, not blocking). `saf_selftest` run twice: `ok` true both times, `census_equal` true, every non-diag step matched its expected outcome (S11-diag `second:exists`, S23 free-space diagnostic 104801374208 then 104799006720 bytes, S24 fstat 64 / pread 8), the fixture listing after each run equal to before, and an unbound canon answered `{invalid:true,ok:false,reason:check}`. Caps: free_bytes true, publish None, read_at true, set_len true, sync_dir false. The run ended clean (reset helper end: baseline equal, lease released). Incident: one stray `adb version` guard call before the reset start (not an allowed form; harmless). Run folder `%TEMP%isu-b715\saf1bun8`.
