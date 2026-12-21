@@ -26,7 +26,7 @@
 //! somebody else replaced or grew.
 
 use crate::asset_batch::{addressable_violation, guarded_asset_path, lock};
-use crate::native_import::{self, meta_of, Kind, Meta, MEMORY_BOUND_BYTES};
+use crate::native_import::{meta_of, Kind, Meta, MEMORY_BOUND_BYTES};
 use crate::native_paths::{path_text_refusal, under_root_by};
 use serde_json::{json, Value};
 use std::fs;
@@ -1465,7 +1465,7 @@ pub async fn native_export_open_path<R: tauri::Runtime>(app: tauri::AppHandle<R>
     tauri::async_runtime::spawn_blocking(move || {
         use tauri_plugin_fs::FsExt;
         let scope = app.fs_scope();
-        let context = OpenContext { app_data: &data, app_roots: &roots, import_held: native_import::slot_holds_job() };
+        let context = OpenContext { app_data: &data, app_roots: &roots, import_held: crate::native_rtb_restore::asset_jobs_held() };
         open_path_with(slot(), &path, &context, |candidate| scope.is_allowed(candidate), Arc::new(RealFs))
     })
     .await
@@ -1486,7 +1486,7 @@ pub async fn native_export_open_uri<R: tauri::Runtime>(app: tauri::AppHandle<R>,
         return Ok(refused_open("open-failed", "none"));
     };
     tauri::async_runtime::spawn_blocking(move || {
-        let context = OpenContext { app_data: &data, app_roots: &[], import_held: native_import::slot_holds_job() };
+        let context = OpenContext { app_data: &data, app_roots: &[], import_held: crate::native_rtb_restore::asset_jobs_held() };
         open_uri_with(
             slot(),
             &uri,

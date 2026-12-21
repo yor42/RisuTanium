@@ -15,7 +15,7 @@
 use crate::asset_batch::{addressable_violation, guarded_asset_path};
 use crate::native_export::{self, parse_token, random_token, token_text, ExportFs, OutFile, ASSET_PREFIX};
 use crate::native_paths::path_text_refusal;
-use crate::native_import::{self, Kind};
+use crate::native_import::Kind;
 use base64::{engine::general_purpose, Engine as _};
 use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
 use serde::Deserialize;
@@ -288,8 +288,15 @@ pub(crate) struct Dos {
     date: u16,
 }
 
+impl Dos {
+    #[cfg(test)]
+    pub(crate) fn new(time: u16, date: u16) -> Dos {
+        Dos { time, date }
+    }
+}
+
 /// The local header of an entry whose CRC and size are known: stored, no extra.
-fn local_form_header(name: &[u8], offset: u64, dos: Dos, crc: u32, size: u32) -> Vec<u8> {
+pub(crate) fn local_form_header(name: &[u8], offset: u64, dos: Dos, crc: u32, size: u32) -> Vec<u8> {
     let mut out = Vec::with_capacity(LOCAL_FIXED + name.len());
     out.extend_from_slice(&SIG_LOCAL.to_le_bytes());
     out.extend_from_slice(&version_needed(false, offset).to_le_bytes());
@@ -307,7 +314,7 @@ fn local_form_header(name: &[u8], offset: u64, dos: Dos, crc: u32, size: u32) ->
 }
 
 /// The local header of an entry whose CRC and size follow the body: flag bit 3, sentinels, a 16-byte ZIP64 extra.
-fn descriptor_form_header(name: &[u8], offset: u64, dos: Dos) -> Vec<u8> {
+pub(crate) fn descriptor_form_header(name: &[u8], offset: u64, dos: Dos) -> Vec<u8> {
     let mut out = Vec::with_capacity(LOCAL_FIXED + name.len() + 20);
     out.extend_from_slice(&SIG_LOCAL.to_le_bytes());
     out.extend_from_slice(&version_needed(true, offset).to_le_bytes());
@@ -327,7 +334,7 @@ fn descriptor_form_header(name: &[u8], offset: u64, dos: Dos) -> Vec<u8> {
     out
 }
 
-fn descriptor_record(crc: u32, size: u64) -> Vec<u8> {
+pub(crate) fn descriptor_record(crc: u32, size: u64) -> Vec<u8> {
     let mut out = Vec::with_capacity(24);
     out.extend_from_slice(&SIG_DESCRIPTOR.to_le_bytes());
     out.extend_from_slice(&crc.to_le_bytes());
@@ -849,7 +856,7 @@ impl Ctx {
             // Android opens a `content://` document, desktop a picked path; every Tauri build is one of the two.
             platform_ok: true,
             export_busy: native_export::active_bytes() >= 0,
-            import_held: native_import::slot_holds_job(),
+            import_held: crate::native_rtb_restore::asset_jobs_held(),
         }
     }
 

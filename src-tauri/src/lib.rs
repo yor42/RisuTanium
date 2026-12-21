@@ -32,6 +32,7 @@ mod native_export;
 mod native_import;
 mod native_measure;
 mod native_paths;
+mod native_rtb_restore;
 mod rtb_native;
 mod saf_tree;
 mod net_policy;
@@ -580,7 +581,7 @@ async fn app_fs_sweep_write_temps(app: AppHandle, directories: Vec<String>) -> R
     // A `tauri::State` cannot move into the blocking closure, so the closure takes the state from the handle.
     // The slot is read on the worker: a job that opens after this point only writes temps newer than `arrival`.
     tauri::async_runtime::spawn_blocking(move || {
-        let hold_assets = native_import::slot_holds_job();
+        let hold_assets = native_rtb_restore::asset_jobs_held();
         app.state::<app_fs::StartupSweep>().take_or_walk_holding(&base, &directories, arrival, hold_assets)
     })
         .await
@@ -1063,6 +1064,12 @@ pub fn run() {
             native_import::native_import_copy,
             native_import::native_import_status,
             native_import::native_import_close,
+            native_rtb_restore::native_rtb_restore_open_uri,
+            native_rtb_restore::native_rtb_restore_plan,
+            native_rtb_restore::native_rtb_restore_start,
+            native_rtb_restore::native_rtb_restore_status,
+            native_rtb_restore::native_rtb_restore_abort,
+            native_rtb_restore::native_rtb_restore_close,
             native_export::native_export_open_path,
             native_export::native_export_open_uri,
             native_export::native_export_seal,

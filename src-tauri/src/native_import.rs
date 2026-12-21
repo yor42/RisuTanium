@@ -1530,6 +1530,7 @@ pub(crate) fn start_copy<O: FileOps + Send + Sync + 'static>(
 #[tauri::command]
 pub async fn native_import_open_uri(app: tauri::AppHandle, uri: String) -> Result<Value, String> {
     use tauri::Manager;
+    crate::native_rtb_restore::refuse_while_restoring()?;
     let own = app.config().identifier.clone();
     let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -1566,6 +1567,7 @@ pub async fn native_import_open_path<R: tauri::Runtime>(app: tauri::AppHandle<R>
     if cfg!(mobile) {
         return Err("refused-path: not on this platform".to_string());
     }
+    crate::native_rtb_restore::refuse_while_restoring()?;
     let (data, roots) = app_open_roots(&app)?;
     tauri::async_runtime::spawn_blocking(move || open_path_in(&app, slot(), &path, &data, &roots))
     .await
@@ -1598,7 +1600,7 @@ pub async fn native_import_plan(job: String, entries: Vec<PlanItem>) -> Result<V
 #[cfg(not(feature = "measure"))]
 #[tauri::command]
 pub async fn native_import_copy(job: String, workers: Option<u32>) -> Result<Value, String> {
-    start_copy(slot(), &job, workers, Arc::new(ImportOps))
+    crate::native_rtb_restore::with_import_claim(|| start_copy(slot(), &job, workers, Arc::new(ImportOps)))
 }
 
 /// Starts the copy on its own thread and returns at once. A measurement build
@@ -1611,7 +1613,9 @@ pub async fn native_import_copy(
     workers: Option<u32>,
     knobs: Option<crate::native_measure::Knobs>,
 ) -> Result<Value, String> {
-    start_copy(slot(), &job, workers, Arc::new(crate::native_measure::MeasuredOps::new(knobs.unwrap_or_default())))
+    crate::native_rtb_restore::with_import_claim(|| {
+        start_copy(slot(), &job, workers, Arc::new(crate::native_measure::MeasuredOps::new(knobs.unwrap_or_default())))
+    })
 }
 
 /// The state of the job, or of the slot when no job is named.
