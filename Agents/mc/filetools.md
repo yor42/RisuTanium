@@ -50,3 +50,21 @@ Kind: product ruling
 Kind: product ruling
 
 - Ruling (maintainer): the per-reply limit (default 20, adjustable 1 to 50) is stored device-locally in `consent/folder-change-limit.json` beside the saved "always" rows it limits. It is never in the database, .bin or .rtb. A restore leaves it (it grants no authority); older builds ignore it.
+
+### MC-14397 — #2465: turning the delete switch off removes saved delete "always" rows, 2026-12-21
+
+Kind: product ruling
+
+- Ruling (maintainer): turning the delete switch off deletes the saved delete rows, so turning it back on never revives an old "always"; the user grants it again.
+
+### MC-14398 — #2465: the delete switch is its own device-local file, 2026-12-21
+
+Kind: product ruling
+
+- Ruling (maintainer): the switch is stored in `consent/folder-delete-switch.json` `{v:1,on}`, device-local, never in the database, .bin or .rtb, reset together with tool approvals on a restore or import. Older builds ignore it.
+
+### MC-14399 — #2465: the delete switch carries a fresh epoch per turn-on and delete rows are stamped with it, 2026-12-21
+
+Kind: product ruling
+
+- Ruling (maintainer, after three Gate 2 rounds each found a new revival race and the advisor challenge): the switch file is `{v:1,on:true,epoch:<32 hex>}` when on and `{v:1,on:false}` when off (amends the file shape of MC-14398); every turn-on mints a fresh random epoch. A saved delete "always" row carries the epoch it was granted under and covers a delete only while it equals the current epoch, so an "always" from an earlier on-period never covers again, whatever the timing (MC-14397 holds by construction). Turning the switch off still removes the saved delete rows; a row that lands after an off may stay in the file inert until the next toggle. "This reply" delete allowances follow the epoch. Device-local, never in .bin or .rtb; older builds ignore the file and read the delete row as stale.

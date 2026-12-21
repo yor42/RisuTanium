@@ -28,6 +28,10 @@ import type { ScheduleOutcomeReport, ScheduleOwner } from '../scheduleLedger'
 import { createStateFileReportStore, drainStoredReports, type ScheduleReportStore } from '../scheduleReportStore'
 import { resetScheduleRunEventsForTests, showReport, type ScheduleRunEvent } from '../scheduleRunEvents'
 import { SCHEDULE_STATE_KEY, clearScheduleArmsForRestore, resetScheduleStateForTests } from '../scheduleState'
+import { resetNodeScheduleForTests, setNodeScheduleTransportForTests } from '../scheduleStateNode'
+
+/** A Node page whose server has no schedule state: the Node backend answers `unsupported` and a Node restore clear has nothing to clear. */
+const NO_SCHEDULE_SERVER = { fetch: async () => new Response('{}', { status: 200 }), authHeader: async () => 'auth', sleep: async () => { } }
 
 const ME: ScheduleOwner = { host: 'desktop', incarnation: 'inc-1', instance: 'ins-1' }
 const NOW = new Date(2026, 11, 19, 12, 0, 0).getTime()
@@ -71,6 +75,8 @@ beforeEach(() => {
     rig.kind = 'tauri'
     clock = NOW
     resetScheduleStateForTests()
+    resetNodeScheduleForTests()
+    setNodeScheduleTransportForTests(NO_SCHEDULE_SERVER)
     resetScheduleClaimsForTests()
     resetScheduleRunEventsForTests()
     port = createStateFileClaimPort({ now: () => clock, owner: ME })

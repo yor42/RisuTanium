@@ -22,7 +22,7 @@ import { SCHEDULE_TEXT_MAX_CODE_POINTS, readSchedules, type ScheduleView } from 
 import { beginCommand, revoke } from './scheduleRevoke'
 import type { RunNowRefusal, RunNowResult, RunNowTarget } from './scheduleRunNow'
 import { scheduleBoundAssistant, schedulePresetId, scheduleRunModel } from './scheduleRunTarget'
-import { patchScheduleState, writeScheduleArm, type ScheduleArmWrite } from './scheduleState'
+import { markScheduleStop, patchScheduleState, writeScheduleArm, type ScheduleArmWrite } from './scheduleState'
 import {
     createSchedule, deleteSchedule, setSchedulePaused, updateSchedule, type ScheduleRefusal, type ScheduleWrite,
 } from './scheduleStore'
@@ -129,8 +129,8 @@ export function readRunFields(raw: JsonObject): RunFields | null {
 }
 
 /**
- * Whether this page has an arm store: the answer `patchScheduleState` and `writeScheduleArm` give is `unsupported` exactly
- * when the store kind is not Tauri's, so this is the same predicate, never a platform guess.
+ * Whether this page has an arm store of its own (Tauri's byte store). The commands answer `unsupported` on a Node page while the
+ * Node command gate is closed, and this is the same predicate, never a platform guess.
  */
 export async function runsSupported(): Promise<boolean> {
     try {
@@ -819,6 +819,14 @@ export async function stopRun(id: string): Promise<RunDone> {
             return fail('native-refused', { nativeCode: revoked.code })
         }
         abortScheduledRuns('cancelled', [id])
+        // On a Node page the run belongs to the server's runner, which honours the mark; the write is refused as `unsupported`
+        // while the Node command gate is closed, which leaves Stop as it was.
+        if (!await runsSupported()) {
+            const marked = await markScheduleStop(id)
+            if (marked.ok === false && marked.reason !== 'unsupported') {
+                return stateFailure(marked.reason)
+            }
+        }
         return { ok: true }
     } finally {
         command.end()

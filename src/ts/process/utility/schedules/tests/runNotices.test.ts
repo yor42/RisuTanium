@@ -223,6 +223,33 @@ describe('refusals, the clock and ignored events', () => {
         expect(t.posts).toEqual([{ kind: 'info', text: text.clockChangedSummary(3) }])
     })
 
+    test('T2-13 results the server did not keep are held in the outcome bucket: one toast with the count and the name, and joined with outcomes into one summary', () => {
+        const t = rig({ a: 'Alpha' })
+        installRunNotices(t.deps)
+        emitScheduleRunEvent({ kind: 'outcomes-not-kept', id: 'a', count: 4 })
+        t.fire(400)
+        expect(t.posts).toEqual([{ kind: 'info', text: text.outcomesNotKept(4), sub: 'Alpha' }])
+        t.posts.length = 0
+        emitScheduleRunEvent({ kind: 'outcomes-not-kept', id: 'a', count: 1 })
+        t.fire(400)
+        expect(t.posts).toEqual([{ kind: 'info', text: text.outcomesNotKept(1), sub: 'Alpha' }])
+        t.posts.length = 0
+        emitScheduleRunEvent({ kind: 'outcomes-not-kept', id: 'a', count: 2 })
+        emitScheduleRunEvent(outcome('b', 'failed'))
+        emitScheduleRunEvent(outcome('c', 'missed'))
+        t.fire(400)
+        expect(t.posts).toEqual([{ kind: 'info', text: text.outcomesSummary(3) }])
+    })
+
+    test('a notice of a run missing from the list has no name, and a count below one is not told', () => {
+        const t = rig()
+        installRunNotices(t.deps)
+        emitScheduleRunEvent({ kind: 'outcomes-not-kept', id: 'gone', count: 2 })
+        emitScheduleRunEvent({ kind: 'outcomes-not-kept', id: 'gone', count: 0 })
+        t.fire(400)
+        expect(t.posts).toEqual([{ kind: 'info', text: text.outcomesNotKept(2) }])
+    })
+
     test('T8 intake, sync, probe and runner-status events are ignored', () => {
         const t = rig()
         installRunNotices(t.deps)

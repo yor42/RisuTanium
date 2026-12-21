@@ -21,6 +21,7 @@ export type ScheduleRunnerStatus = 'no-host' | 'waiting-for-host' | 'running' | 
 export type ScheduleRunEvent =
     | { kind: 'outcome', report: ScheduleOutcomeReport }
     | { kind: 'clock-changed', id: string, slotAt: number }
+    | { kind: 'outcomes-not-kept', id: string, count: number }
     | { kind: 'intake-held', id?: string, slot: string, slotAt: number, reason: string }
     | { kind: 'probe-unknown', attempt: number, cause: string }
     | { kind: 'probe-gave-up' }

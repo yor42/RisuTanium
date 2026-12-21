@@ -87,3 +87,49 @@ describe('T-ASK8 the run owner hears of the wait', () => {
         await expect(closing(question)).rejects.toThrow('card')
     })
 })
+describe('T-STOP7 the stop button of the card', () => {
+    test('R: with onStop every card carries a stop labelled "Stop reply" that runs onStop; a stop answer is false', async () => {
+        const onStop = vi.fn()
+        let seen: Parameters<AppDataConfirm>[1] | undefined
+        const ask = createAppDataAsker({
+            signal: new AbortController().signal,
+            onStop,
+            confirm: async (_text, options) => { seen = options; options.stop?.onStop(); return false },
+        })
+        expect(await ask(question)).toBe(false)
+        expect(await ask({ kind: 'private-character', id: 'c2', name: 'Bob' })).toBe(false)
+        expect(seen?.stop?.label).toBe('Stop reply')
+        expect(seen?.stop?.label).toBe(language.utility.appDataAskStop)
+        expect(onStop).toHaveBeenCalledTimes(2)
+    })
+
+    test('C: without onStop the card carries no stop', async () => {
+        let seen: Parameters<AppDataConfirm>[1] | undefined
+        const ask = createAppDataAsker({ signal: new AbortController().signal, confirm: async (_text, options) => { seen = options; return true } })
+        expect(await ask(question)).toBe(true)
+        expect(seen).not.toHaveProperty('stop')
+    })
+
+    test('C: a stop that aborts the run does not turn a late yes into a grant', async () => {
+        const controller = new AbortController()
+        const ask = createAppDataAsker({
+            signal: controller.signal,
+            onStop: () => controller.abort(),
+            confirm: async (_text, options) => { options.stop?.onStop(); return true },
+        })
+        expect(await ask(question)).toBe(false)
+    })
+
+    test('C: concurrent questions for one card share it, so a stop runs once', async () => {
+        const onStop = vi.fn()
+        let release: (answer: boolean) => void = () => {}
+        const confirm = vi.fn((_text: string, options: Parameters<AppDataConfirm>[1]) => new Promise<boolean>((resolve) => { release = (answer) => { options.stop?.onStop(); resolve(answer) } }))
+        const ask = createAppDataAsker({ signal: new AbortController().signal, onStop, confirm })
+        const first = ask(question)
+        const second = ask(question)
+        release(false)
+        expect(await Promise.all([first, second])).toEqual([false, false])
+        expect(confirm).toHaveBeenCalledTimes(1)
+        expect(onStop).toHaveBeenCalledTimes(1)
+    })
+})

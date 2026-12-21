@@ -1,12 +1,13 @@
 import { alertError, alertWait } from '../alert'
 import { language } from 'src/lang'
-import { noteAndSettleAssetWrite } from '../globalApi.svelte'
+import { noteAndSettleAssetWrite, noteAssetWrittenThisPage } from '../globalApi.svelte'
 import type { BusyHandle } from '../process/memory/busyActions'
 import { InlayUnreadableError, inlayAttachmentLimit, withInlayLock, writeAppInlay, type InlayAsset } from '../process/files/inlayStore'
 import { inlayMetaKey } from '../process/files/inlayKeys'
 import { createYieldBudget, yieldToEventLoop, type YieldBudget } from '../storage/saveYield'
 import { MEASURE } from '../process/memory/measureFlag'
 import { isAppStorageFull } from '../storage/appStorageFull'
+import { assetDeletionSettled } from '../storage/assetDeleteHold'
 import { getAppStore } from '../storage/store/appStore'
 import type { ByteStore, PieceWriter } from '../storage/store/contract'
 import { StoreInvalidKeyError, UploadCapacityError, UploadGoneError } from '../storage/store/errors'
@@ -14,8 +15,9 @@ import { NodeHttpError } from '../storage/store/nodeHttpStore'
 import { CHUNK_MAX } from '../storage/tauriByteTransport'
 import type { RestoreAssetPipeline } from './assetBatchPipeline'
 import { refuseBackupLoadWhileBusy } from './backupWorkGuard'
-import { createRestoreAssetPipeline } from './backuplocal'
+import { createRestoreAssetPipeline, restoreAssetPipelineMode } from './backuplocal'
 import type { InlayRestoreResult, InlaySkipped } from './inlayBackupImport'
+import { assetCopyRunning, runNativeRtbAssets, type NativeContentLink } from './nativeRtbRestore'
 import { unescAssetName } from './rtb/assetName'
 import { crc32Final, crc32Update, CRC32_INIT } from './rtb/crc32Running'
 import { decodeInlayMeta, type InlayPair } from './rtb/inlayEntries'
@@ -49,6 +51,9 @@ import type { RestorePlan } from './rtbRestorePlan'
  * - An entry's bytes reach their final key only after the entry's CRC-32 matched: the small path writes after `readEntry`
  *   returned `ok`, and the large path finishes its writer only then and aborts it otherwise.
  * - Nothing is written to the profile here, and no write of this stage is a commit.
+ * - No asset copy starts while either native slot is copying (rule 7, checked right after the busy check). On a plain content
+ *   link Rust may copy the assets (`runNativeRtbAssets`); the in-page copy takes over only when the job is proven gone, and
+ *   the asset pipeline is made after the native outcome, never before.
  * - The asset copy reads through at most one read-ahead source, made for that call (when the plan's source offers one) and
  *   dropped when it ends, so a window never serves bytes fetched for an earlier copy.
  */
@@ -74,7 +79,7 @@ export type CopyEnd =
     | { kind: 'stopped', outcome: 'nothing-replaced' | 'failed', cause: RtbCopyCause, facts: RtbInstallFacts, shown: boolean }
 
 /** The part of the plan this stage reads. */
-export type RtbCopyPlan = Pick<RestorePlan, 'source' | 'index' | 'assets' | 'inlays'>
+export type RtbCopyPlan = Pick<RestorePlan, 'source' | 'index' | 'assets' | 'inlays' | 'native'>
 export type RtbCopyHold = Pick<RestoreHold, 'busy'>
 export type RtbAssetPipeline = Pick<RestoreAssetPipeline, 'batchBytes' | 'failure' | 'add' | 'drain' | 'invalidAssets' | 'stopStreams'>
 
@@ -84,6 +89,10 @@ export interface RtbCopyDeps {
     createPipeline(): Promise<RtbAssetPipeline | null>
     noteAndSettle(key: string): Promise<void>
     refuseWhileBusy(own: BusyHandle): boolean
+    /** Whether an asset copy runs in either native slot (rule 7). Required: a copy that skips it cannot start. */
+    assetJobs(): Promise<boolean>
+    /** Whether this page offers the native copy at all (the asset pipeline mode is not `none`). Required for the same reason. */
+    nativeOffered(): Promise<boolean>
     inlayLimit(type: InlayAsset['type'] | undefined): number
     /** The largest entry compared by CRC-32 and, without a pipeline, written whole. */
     chunkMax: number
@@ -106,6 +115,8 @@ function realCopyDeps(): RtbCopyDeps {
         createPipeline: createRestoreAssetPipeline,
         noteAndSettle: noteAndSettleAssetWrite,
         refuseWhileBusy: (own) => refuseBackupLoadWhileBusy(own),
+        assetJobs: assetCopyRunning,
+        nativeOffered: async () => await restoreAssetPipelineMode() !== 'none',
         inlayLimit: (type) => inlayAttachmentLimit(type),
         chunkMax: CHUNK_MAX,
         yieldBudget: () => createYieldBudget({ budgetMs: RESTORE_YIELD_INTERVAL_MS, yieldFn: yieldToEventLoop }),
@@ -533,6 +544,83 @@ async function copyInlays(state: CopyState): Promise<Halt | null> {
     return null
 }
 
+/**
+ * The content link the native copy reads the file by, when every check of the decision holds, else null and the in-page copy
+ * runs with no native call: a content link, no Node asset limit, the page offers the native route, there is an asset to copy,
+ * and every asset to copy is stored (the native copy cannot inflate).
+ */
+async function nativeLinkOf(plan: RtbCopyPlan, all: RtbCopyDeps): Promise<NativeContentLink | null> {
+    const link = plan.native
+    if (link?.kind !== 'contentUri' || plan.assets.limit !== null) {
+        return null
+    }
+    if (!await all.nativeOffered()) {
+        return null
+    }
+    const { copy } = plan.assets
+    if (copy.length === 0) {
+        return null
+    }
+    for (let n = 0; n < copy.length; n++) {
+        const entry = plan.index.entry(copy[n])
+        if (entry.method !== 0 || entry.compressedSize !== entry.uncompressedSize) {
+            return null
+        }
+    }
+    return link
+}
+
+/**
+ * The asset half of the copy by Rust. `fallback`: `start` was never accepted and the job is gone, so the in-page copy may run
+ * over the same state. `done`: the counts and the invalid names are in the state and the job is closed. A `Halt` is a handled
+ * stop; a throw (a failed copy, a vanished job, a count that does not cover the plan, a page-side throw) reaches the copy's
+ * own catch, after the driver settled who owns the job.
+ */
+async function copyAssetsNative(state: CopyState, link: NativeContentLink): Promise<'fallback' | 'done' | Halt> {
+    const { plan, deps } = state
+    const total = plan.assets.copyBytes
+    let reported = 0
+    // The line moves by the bytes the driver reports beyond what it already moved; a repeated or smaller report moves nothing.
+    const reportTo = (bytes: number): void => {
+        const delta = Math.min(bytes, total) - reported
+        if (delta > 0) {
+            reported += delta
+            progress(state, delta)
+        }
+    }
+    const end = await runNativeRtbAssets(link, plan, plan.source.size, deps.chunkMax, {
+        onBytes: reportTo,
+        noteWritten: noteAssetWrittenThisPage,
+        deletionSettled: assetDeletionSettled,
+    })
+    if (end.kind === 'fallback') {
+        return 'fallback'
+    }
+    if (end.kind === 'busy') {
+        return { cause: 'busy', text: language.backupLoadWorkInProgress, kept: false }
+    }
+    if (end.state === 'changed' || end.state === 'sourceRead') {
+        return { cause: 'could-not-read', text: language.backupFileChangedWhileReading, kept: false }
+    }
+    if (end.state === 'corrupt') {
+        return { cause: 'corrupt-entry', text: language.rtbRestoreDamaged, kept: true }
+    }
+    state.submitted = end.status.counts.written
+    state.equal = end.status.counts.present
+    for (const row of end.invalid) {
+        const name = unescAssetName(plan.index.name(row.entry).slice(2))
+        if (name === null) {
+            throw new TypeError(`${plan.index.name(row.entry)} is not a canonical asset entry name.`)
+        }
+        state.skipped.push({ name, reason: 'invalidName' })
+    }
+    if (end.status.flushFailed) {
+        console.warn('The native restore could not flush the copied assets to disk.')
+    }
+    reportTo(total)
+    return 'done'
+}
+
 /** Where the copy's state is visible to the measurement recorder's timer; filled once the state exists. */
 interface CopyProgressBox {
     state: CopyState | null
@@ -599,15 +687,21 @@ async function copyRtbEntriesUnlogged(plan: RtbCopyPlan, hold: RtbCopyHold, deps
             // The refusal showed its own message.
             return stop('nothing-replaced', 'busy', '', true)
         }
+        // Rule 7: no asset copy starts while either native slot is copying, whoever started it.
+        if (await all.assetJobs()) {
+            return stop('nothing-replaced', 'busy', language.backupLoadWorkInProgress, null)
+        }
         const store = await all.store()
         const openWriter = store.openWriter
         if (openWriter === undefined) {
             return stop('nothing-replaced', 'no-writer', language.rtbRestoreNeedsStore2, null)
         }
+        const nativeLink = await nativeLinkOf(plan, all)
         state = {
             plan, deps: all, store,
             open: (key) => openWriter.call(store, key),
-            pipeline: await all.createPipeline(),
+            // The native route makes its pipeline only after its own outcome, so a refused or failed native copy leaves none behind.
+            pipeline: nativeLink === null ? await all.createPipeline() : null,
             isNode: plan.assets.limit !== null,
             ...freshCounts(),
             totalBytes: plan.assets.copyBytes + plan.inlays.copyBytes, doneBytes: 0, lastPercent: -1,
@@ -615,7 +709,19 @@ async function copyRtbEntriesUnlogged(plan: RtbCopyPlan, hold: RtbCopyHold, deps
         if (MEASURE && box !== undefined) {
             box.state = state
         }
-        const halt = await copyAssets(state) ?? await copyInlays(state)
+        let halt: Halt | null
+        if (nativeLink === null) {
+            halt = await copyAssets(state)
+        } else {
+            const native = await copyAssetsNative(state, nativeLink)
+            if (native === 'fallback' || native === 'done') {
+                state.pipeline = await all.createPipeline()
+                halt = native === 'fallback' ? await copyAssets(state) : null
+            } else {
+                halt = native
+            }
+        }
+        halt = halt ?? await copyInlays(state)
         if (halt !== null) {
             return stop('nothing-replaced', halt.cause, halt.kept ? withCopiedKept(halt.text) : halt.text, null)
         }

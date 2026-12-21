@@ -70,6 +70,7 @@ import {
     waitAlert,
 } from './alert'
 import { alertStore } from './stores.svelte'
+import { closeDialogForBack } from './alertBack'
 import { alertIdle, noticeShowing, noticesSettled, queueNotice, resetAlertPromptsForTests } from './alertPrompts'
 import { UPSTREAM_AGREEMENT_ACCEPT } from './upstreamAgreement'
 
@@ -1026,5 +1027,99 @@ describe('boot notices from the queue', () => {
             expect.soft(shownNotice(), 'the notice after its cover was cleared').toBe('N1')
             expect.soft(noticeShowing(), 'the notice is on screen').toBe(true)
         })
+    })
+})
+describe('a confirm that offers a stop button', () => {
+    const stopOf = () => {
+        const onStop = vi.fn()
+        return { onStop, stop: { label: 'Stop reply', onStop } }
+    }
+
+    test('R T-STOP1: the prompt carries the label; a stop answer past the guard resolves false and calls onStop once', async () => {
+        const { onStop, stop } = stopOf()
+        const confirm = track(alertConfirm('Read Bob?', { stop }))
+        expect.soft(shown(), 'the prompt on screen').toMatchObject({ type: 'ask', stopLabel: 'Stop reply' })
+        await passGuard()
+        answer('stop')
+        await settle()
+        expect.soft(confirm, 'the confirm after a stop answer').toMatchObject({ settled: true, value: false })
+        expect.soft(onStop).toHaveBeenCalledTimes(1)
+    })
+
+    test('a failing onStop still resolves false', async () => {
+        const stop = { label: 'Stop reply', onStop: () => { throw new Error('hook') } }
+        const confirm = track(alertConfirm('Read Bob?', { stop }))
+        await passGuard()
+        answer('stop')
+        await settle()
+        expect(confirm).toMatchObject({ settled: true, value: false })
+    })
+
+    test('C T-STOP3: a stop answer to a confirm with no stop option resolves false and calls nothing; yes still resolves true', async () => {
+        const plain = track(alertConfirm('Proceed?'))
+        expect.soft(shown(), 'the plain prompt has no label').not.toHaveProperty('stopLabel')
+        await passGuard()
+        answer('stop')
+        await settle()
+        expect(plain).toMatchObject({ settled: true, value: false })
+        const yes = track(alertConfirm('Proceed?'))
+        await passGuard()
+        answer('yes')
+        await settle()
+        expect(yes).toMatchObject({ settled: true, value: true })
+    })
+
+    test('C T-STOP4: no and yes never call onStop; Back answers no and does not call it; a withdrawn prompt does not either', async () => {
+        const { onStop, stop } = stopOf()
+        const refused = track(alertConfirm('Read Bob?', { stop }))
+        await passGuard()
+        answer('no')
+        await settle()
+        expect(refused).toMatchObject({ settled: true, value: false })
+
+        const backed = track(alertConfirm('Read Bob?', { stop }))
+        await passGuard()
+        closeDialogForBack()
+        await settle()
+        expect(backed).toMatchObject({ settled: true, value: false })
+
+        const accepted = track(alertConfirm('Read Bob?', { stop }))
+        await passGuard()
+        answer('yes')
+        await settle()
+        expect(accepted).toMatchObject({ settled: true, value: true })
+
+        const controller = new AbortController()
+        const withdrawn = track(alertConfirm('Read Bob?', { stop, signal: controller.signal }))
+        await passGuard()
+        controller.abort()
+        await settle()
+        expect(withdrawn).toMatchObject({ settled: true, value: false })
+
+        const front = track(alertConfirm('Front?'))
+        const dropped = track(alertConfirm('Read Bob?', { stop, stillWanted: () => false }))
+        await passGuard()
+        answer('no')
+        await settle()
+        expect(front).toMatchObject({ settled: true, value: false })
+        expect(dropped).toMatchObject({ settled: true, value: false })
+        expect(onStop).not.toHaveBeenCalled()
+    })
+
+    test('C T-STOP5: a stop answer inside the 400 ms guard is discarded; one after it counts', async () => {
+        const { onStop, stop } = stopOf()
+        const confirm = track(alertConfirm('Read Bob?', { stop }))
+        const asked = shown()
+        await vi.advanceTimersByTimeAsync(100)
+        answer('stop')
+        await settle()
+        expect.soft(confirm.settled, 'settled on an answer inside the guard').toBe(false)
+        expect.soft(onStop).not.toHaveBeenCalled()
+        expect.soft(shown(), 'the prompt stays up').toEqual(asked)
+        await passGuard()
+        answer('stop')
+        await settle()
+        expect(confirm).toMatchObject({ settled: true, value: false })
+        expect(onStop).toHaveBeenCalledTimes(1)
     })
 })

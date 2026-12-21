@@ -8,7 +8,7 @@ import {
     type ScheduleAbortCause, type ScheduleCaps, type ScheduleOutcomeReport, type ScheduleOwner, type ScheduleRunEntry,
 } from './scheduleLedger'
 import { SCHEDULE_GRACE_MS } from './scheduleGrace'
-import { updateScheduleState, type ScheduleStateRefusals } from './scheduleState'
+import { removeMatchingStopMark, updateScheduleState, type ScheduleStateRefusals } from './scheduleState'
 
 /**
  * The claim behind the scheduled-run runner, as a port. `createStateFileClaimPort` implements it over the device state file: each
@@ -259,6 +259,8 @@ export function createStateFileClaimPort(options: ScheduleClaimPortOptions): Sch
             const dropped: string[] = []
             const refuse = (reason: ClaimRefusal): { next: null, result: ScheduleClaimResult } => ({ next: null, result: { ok: false, reason, reports: [] } })
             return await updateScheduleState<ScheduleClaimResult>((view, sealedNow) => {
+                // The step may run again on a fresh read (the Node server file): what it collected before is stale.
+                dropped.length = 0
                 if (sealedNow) {
                     return refuse('sealed')
                 }
@@ -313,7 +315,7 @@ export function createStateFileClaimPort(options: ScheduleClaimPortOptions): Sch
                 }
                 recordGrant(result.ticket, !sealedAfterWrite, abort)
                 return sealedAfterWrite ? { ok: false, reason: 'sealed', reports: result.reports } : result
-            })
+            }, undefined, (result) => result.reports)
         },
 
         async noteAttempt(ticket, n, usedTokens) {
@@ -370,6 +372,7 @@ export function createStateFileClaimPort(options: ScheduleClaimPortOptions): Sch
                 }
                 setMember(done, 'at', at)
                 withLedgerEntry(view, ledgerOf(view) ?? undefined, ticket.id, done)
+                removeMatchingStopMark(view, ticket.id, ticket.slot, ticket.slotAt)
                 const dayRead = dayOf(view.day)
                 if (dayRead.kind !== 'unreadable') {
                     const rolled = rollDay(dayRead, localDayKey(at))
@@ -390,6 +393,7 @@ export function createStateFileClaimPort(options: ScheduleClaimPortOptions): Sch
             const dropped: string[] = []
             const refuse = (why: OutcomeRefusal): { next: null, result: ScheduleOutcomeResult } => ({ next: null, result: { ok: false, reason: why, reports: [] } })
             return await updateScheduleState<ScheduleOutcomeResult>((view, sealedNow) => {
+                dropped.length = 0
                 if (sealedNow) {
                     return refuse('sealed')
                 }
@@ -415,12 +419,13 @@ export function createStateFileClaimPort(options: ScheduleClaimPortOptions): Sch
                     }
                 }
                 return result
-            })
+            }, undefined, (result) => (result.ok ? result.reports : []))
         },
 
         async resolveAbandonedClaims() {
             const settled: string[] = []
             return await updateScheduleState<ResolveAbandonedResult>((view, sealedNow) => {
+                settled.length = 0
                 if (sealedNow) {
                     return { next: null, result: { ok: false, reason: 'sealed' } }
                 }
@@ -445,6 +450,7 @@ export function createStateFileClaimPort(options: ScheduleClaimPortOptions): Sch
                     if (kind === 'abandoned' || kind === 'own-stranded') {
                         setMember(next, id, interruptedRecord(raw, at))
                         reports.push(interruptedReport(id, read.entry, at))
+                        removeMatchingStopMark(view, id, read.entry.slot, read.entry.slotAt)
                         settled.push(key)
                     }
                 }

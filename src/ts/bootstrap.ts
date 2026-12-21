@@ -64,6 +64,7 @@ import { getActiveStore2Save } from "./storage/store2/saveActive";
 import { scheduleAfterFirstFrame } from "./storage/store2/afterFirstFrame";
 import { startStore2Maintenance } from "./storage/store2/maintenance";
 import { nativeImportAtBoot } from "./drive/nativeImport";
+import { nativeRtbRestoreAtBoot } from "./drive/nativeRtbRestore";
 import { nativeExportAtBoot } from "./drive/nativeExport";
 import { rtbNativeAtBoot } from "./drive/rtbNative";
 import { clearBootScreen } from "./storage/store2/ui/bootScreen.svelte";
@@ -650,6 +651,8 @@ export async function loadData() {
             // below look. It asks the native side for its status once, closes a job that never started copying, and never throws.
             if (isTauri) {
                 await nativeImportAtBoot()
+                // A native .rtb restore a previous page left copying is found next, for the same reason and before maintenance.
+                await nativeRtbRestoreAtBoot()
                 // The same rule for an export a previous page left writing: its flag keeps the asset sweep stopped.
                 await nativeExportAtBoot()
             }

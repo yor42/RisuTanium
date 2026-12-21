@@ -1,5 +1,8 @@
 import type { ByteStore } from 'src/ts/storage/store/contract'
 import type { ToolGrantsClear } from '../../mcp/toolGrants'
+import type { ScheduleOutcomeReport } from './scheduleLedger'
+import type { NodeStateKit, NodeStopMark } from './scheduleStateNode'
+import type { ScheduleRunEvent } from './scheduleRunEvents'
 import { ScheduleRecordGuardError, introducedForbidden } from './scheduleRecordGuard'
 
 /**
@@ -78,6 +81,11 @@ function decode(bytes: Uint8Array | null): Decoded {
     } catch {
         return { kind: 'unreadable', raw: null }
     }
+    return decodeValue(data)
+}
+
+/** Judges a parsed file: a v1 object whose `arms`, when present, is an object is loaded; anything else is unreadable. */
+function decodeValue(data: unknown): Decoded {
     if (!isRecord(data)) {
         return { kind: 'unreadable', raw: null }
     }
@@ -142,7 +150,7 @@ export async function readScheduleArms(): Promise<ScheduleArmsRead> {
 }
 
 /** The members of the file keyed by schedule id; the record-shape guard judges their values, not their keys. */
-const ID_KEYED_MEMBERS: readonly string[] = ['arms', 'ledger']
+const ID_KEYED_MEMBERS: readonly string[] = ['arms', 'ledger', 'cancels', 'notices']
 
 /**
  * Writes the file. `stored` is the file as read for this step (`null` when there was none). A write that adds a grant, handle,
@@ -162,8 +170,76 @@ async function putState(store: ByteStore, state: StateObject, stored: StateObjec
 }
 
 /**
- * Sets or removes (`null`) the arm of `id`, keeping every other member of the file. Only on Tauri: the Node server store
- * writes nothing here (MC-13206). An unreadable file is refused with its bytes untouched; an absent one is created.
+ * Whether the page's store is the Node server's. The restore clear asks only after `getAppStore()` has succeeded, so a kind that
+ * cannot be told is a store injected without one: the clear then takes the byte-store path, and a restore never fails because the
+ * kind is unknown.
+ */
+async function isNodeStore(module: typeof import('src/ts/storage/store/appStore')): Promise<boolean> {
+    try {
+        return await module.getAppStoreKind() === 'node' && await nodeAuthUsable(module)
+    } catch {
+        return false
+    }
+}
+
+/**
+ * Whether the Node backend can reach the schedule route: the page's store carries a request-auth producer. A Node-kind store
+ * injected without one answers as it did before the backend existed (`unsupported`; the restore clear takes the byte-store
+ * path). A store module that cannot answer is taken as having one.
+ */
+async function nodeAuthUsable(module: typeof import('src/ts/storage/store/appStore')): Promise<boolean> {
+    try {
+        return await module.nodeAuthAvailable()
+    } catch {
+        return true
+    }
+}
+
+/**
+ * Removes the stop mark of `id` from `view` when it names this slot and instant; a mark of another slot stays, and a doc without
+ * a `cancels` member is left untouched, so a Tauri file never gains or loses a byte. An emptied `cancels` is dropped.
+ */
+export function removeMatchingStopMark(view: Record<string, unknown>, id: string, slot: string, slotAt: number): void {
+    if (!isRecord(view.cancels) || !Object.hasOwn(view.cancels, id)) {
+        return
+    }
+    const mark = view.cancels[id]
+    if (!isRecord(mark) || mark.slot !== slot || mark.slotAt !== slotAt) {
+        return
+    }
+    const next = copyOwn(view.cancels)
+    delete next[id]
+    if (Object.keys(next).length === 0) {
+        delete view.cancels
+    } else {
+        setOwn(view, 'cancels', next)
+    }
+}
+
+/** The Node server backend, loaded on demand so the recovery screen's module graph never reaches its transport. */
+async function nodeBackendModule(): Promise<typeof import('./scheduleStateNode')> {
+    return await import('./scheduleStateNode')
+}
+
+/** What the Node backend needs from this module: the doc rules, the record guard (same rule as `putState`), the seal and the chain. */
+function nodeKit(): NodeStateKit {
+    return {
+        decodeValue,
+        guardWrite(stored, next) {
+            const introduced = introducedForbidden(stored, next, ID_KEYED_MEMBERS)
+            if (introduced.length > 0) {
+                throw new ScheduleRecordGuardError(introduced)
+            }
+        },
+        isSealed: () => sealed,
+        inChain,
+    }
+}
+
+/**
+ * Sets or removes (`null`) the arm of `id`, keeping every other member of the file. On a Node page the byte store writes
+ * nothing here (MC-13206); the arm goes to the server's file through the Node backend, behind its command gate. An unreadable
+ * file is refused with its bytes untouched; an absent one is created.
  */
 export async function writeScheduleArm(id: string, arm: ScheduleArm | null): Promise<ScheduleArmWrite> {
     if (sealed) {
@@ -175,7 +251,7 @@ export async function writeScheduleArm(id: string, arm: ScheduleArm | null): Pro
         }
         const module = await appStoreModule()
         if (await module.getAppStoreKind() !== 'tauri') {
-            return { ok: false, reason: 'unsupported' }
+            return await nodeAuthUsable(module) ? await writeArmOnNode(id, arm) : { ok: false, reason: 'unsupported' }
         }
         const store = await module.getAppStore()
         const decoded = decode((await store.read(SCHEDULE_STATE_KEY)).bytes)
@@ -195,6 +271,71 @@ export async function writeScheduleArm(id: string, arm: ScheduleArm | null): Pro
     }, { ok: false, reason: 'failed' })
 }
 
+/** The arm write on the Node server's file; a command, so it stays refused while the Node command gate is closed. */
+async function writeArmOnNode(id: string, arm: ScheduleArm | null): Promise<ScheduleArmWrite> {
+    const node = await nodeBackendModule()
+    const open = await node.openNodeBackend('command')
+    if (open !== 'open') {
+        return { ok: false, reason: open === 'unsupported' ? 'unsupported' : 'failed' }
+    }
+    const outcome = await node.commitNodeStep<ScheduleArmWrite>(nodeKit(), {
+        kind: 'change',
+        decide: (view, sealedNow) => {
+            if (sealedNow) {
+                return { next: null, result: { ok: false, reason: 'sealed' } }
+            }
+            const arms = isRecord(view.arms) ? copyOwn(view.arms) : emptyArms()
+            if (arm === null) {
+                delete arms[id]
+            } else {
+                setOwn(arms, id, arm)
+            }
+            setOwn(view, 'arms', arms)
+            return { next: view, result: { ok: true } }
+        },
+    })
+    return outcome.kind === 'done' ? outcome.result : { ok: false, reason: outcome.reason }
+}
+
+/** The patch step on the Node server's file, under the same gate as the arm write. */
+async function patchOnNode<T>(
+    step: (state: Readonly<ScheduleStateObject>) => { patch: ScheduleStatePatch | null, result: T },
+): Promise<ScheduleStateUpdate<T>> {
+    const node = await nodeBackendModule()
+    const open = await node.openNodeBackend('command')
+    if (open !== 'open') {
+        return { ok: false, reason: open === 'unsupported' ? 'unsupported' : 'failed' }
+    }
+    type Verdict = { kind: 'ok', result: T } | { kind: 'sealed' | 'failed' }
+    const outcome = await node.commitNodeStep<Verdict>(nodeKit(), {
+        kind: 'change',
+        decide: (view, sealedNow) => {
+            if (sealedNow) {
+                return { next: null, result: { kind: 'sealed' } }
+            }
+            const answer = step(copyOwn(view))
+            if (answer.patch === null) {
+                return { next: null, result: { kind: 'ok', result: answer.result } }
+            }
+            if (patchNamesReserved(answer.patch)) {
+                return { next: null, result: { kind: 'failed' } }
+            }
+            const next = copyOwn(view)
+            for (const key of Object.keys(answer.patch.set ?? {})) {
+                setOwn(next, key, (answer.patch.set ?? {})[key])
+            }
+            for (const key of answer.patch.remove ?? []) {
+                delete next[key]
+            }
+            return { next, result: { kind: 'ok', result: answer.result } }
+        },
+    })
+    if (outcome.kind === 'refused') {
+        return { ok: false, reason: outcome.reason }
+    }
+    return outcome.result.kind === 'ok' ? { ok: true, result: outcome.result.result } : { ok: false, reason: outcome.result.kind }
+}
+
 /** Whether a patch names a member only this module may write. */
 function patchNamesReserved(patch: ScheduleStatePatch): boolean {
     const names = [...Object.keys(patch.set ?? {}), ...(patch.remove ?? [])]
@@ -208,7 +349,7 @@ function patchNamesReserved(patch: ScheduleStatePatch): boolean {
  * `arms` and members of a newer build included, is kept by the module and never by the step. A patch of `null` writes nothing.
  *
  * Refused with nothing written: a sealed page (checked before the chain, first in the step and again right before the step
- * runs), a store that is not Tauri's, an unreadable file (its bytes stay and the step never runs), a step that throws, a patch
+ * runs), a Node page whose command gate is closed, an unreadable file (its bytes stay and the step never runs), a step that throws, a patch
  * naming `v` or `arms`, and a patched state that would not read back as a loaded file. A write that fails answers `failed`
  * after the step's own effects (a post) have happened, so a caller that posts keeps its own record of it. Never rejects.
  */
@@ -224,7 +365,7 @@ export async function patchScheduleState<T>(
         }
         const module = await appStoreModule()
         if (await module.getAppStoreKind() !== 'tauri') {
-            return { ok: false, reason: 'unsupported' }
+            return await nodeAuthUsable(module) ? await patchOnNode(step) : { ok: false, reason: 'unsupported' }
         }
         const store = await module.getAppStore()
         const decoded = decode((await store.read(SCHEDULE_STATE_KEY)).bytes)
@@ -263,8 +404,8 @@ export interface ScheduleStateDecision<T> { next: Record<string, unknown> | null
 
 /**
  * One locked step over the state file for a feature that keeps its own members in it. The step answers `refusals.sealed` while
- * a restore holds the seal, `refusals.unsupported` unless the store is the Tauri one (MC-13206) and `refusals.unreadable` for a
- * file this build cannot read, which is kept as stored. Otherwise `decide` runs synchronously right after the fresh read, with a
+ * a restore holds the seal, `refusals.unsupported` on a Node page whose server lacks the schedule state (MC-13206) and
+ * `refusals.unreadable` for a file this build cannot read, which is kept as stored. Otherwise `decide` runs synchronously right after the fresh read, with a
  * shallow copy of the file and whether the seal stands at that moment. Its `next` is written only when it is not null and no
  * seal stands; its `result` goes through `after` synchronously after the write, inside the step, with whether a seal stands then.
  * `onEnd` runs at the end of every step, whatever the answer. A throw anywhere is `refusals.failed`. Never rejects.
@@ -274,6 +415,7 @@ export async function updateScheduleState<T>(
     refusals: ScheduleStateRefusals<T>,
     after?: (result: T, sealedAfterWrite: boolean) => T,
     onEnd?: () => void,
+    displacedOf?: (result: T) => readonly ScheduleOutcomeReport[],
 ): Promise<T> {
     return await inChain(async (): Promise<T> => {
         try {
@@ -282,7 +424,22 @@ export async function updateScheduleState<T>(
             }
             const module = await appStoreModule()
             if (await module.getAppStoreKind() !== 'tauri') {
-                return refusals.unsupported
+                if (!await nodeAuthUsable(module)) {
+                    return refusals.unsupported
+                }
+                // On the Node server the step is an attempt loop: `decide` may run again on a fresh read, so it must start
+                // with every accumulator it keeps outside its return value empty. `after` runs once, and only on a confirmed
+                // or unneeded write; `displacedOf` names the reports whose notices join the same write.
+                const node = await nodeBackendModule()
+                const open = await node.openNodeBackend('run')
+                if (open !== 'open') {
+                    return open === 'unsupported' ? refusals.unsupported : refusals.failed
+                }
+                const outcome = await node.commitNodeStep<T>(nodeKit(), { kind: 'change', decide, displacedOf })
+                if (outcome.kind === 'refused') {
+                    return refusals[outcome.reason]
+                }
+                return after === undefined ? outcome.result : after(outcome.result, outcome.sealed)
             }
             const store = await module.getAppStore()
             const decoded = decode((await store.read(SCHEDULE_STATE_KEY)).bytes)
@@ -312,7 +469,8 @@ export async function updateScheduleState<T>(
  * everything else as a value. It never creates the file: no file means nothing is read into a write. A file that cannot be
  * read as v1 (damaged, another shape, a newer `v`) is replaced by an empty v1, which keeps a `remind` member that is a plain
  * object. `ok:true` keeps the seal until `release()`; `ok:false` releases it itself. A read that throws is a failure, never
- * an absent file; a page with no store holds no arms and clears nothing. Never rejects.
+ * an absent file; a page with no store holds no arms and clears nothing. On a Node page the clear goes to the server's file
+ * through the Node backend (the byte-store key is never read there). Never rejects.
  */
 export async function clearScheduleArmsForRestore(): Promise<ToolGrantsClear> {
     sealed = true
@@ -330,6 +488,11 @@ export async function clearScheduleArmsForRestore(): Promise<ToolGrantsClear> {
                     return { ok: true, release }
                 }
                 throw error
+            }
+            if (await isNodeStore(module)) {
+                const node = await nodeBackendModule()
+                const cleared = await node.nodeClear(nodeKit())
+                return cleared.ok === false ? { ok: false, detail: cleared.detail } : { ok: true, release }
             }
             const decoded = decode((await store.read(SCHEDULE_STATE_KEY)).bytes)
             if (decoded.kind === 'absent') {
@@ -353,6 +516,43 @@ export async function clearScheduleArmsForRestore(): Promise<ToolGrantsClear> {
         release()
     }
     return result
+}
+
+export type ScheduleStopMark = { ok: true, marked: boolean } | { ok: false, reason: 'sealed' | 'unreadable' | 'unsupported' | 'failed' }
+
+/**
+ * Marks `id` for Stop in the Node server's file, only while its ledger entry is `claimed` (`marked:false` otherwise, nothing
+ * written). A command: refused as `unsupported` on a Tauri page, which has no such member, and while the Node command gate is
+ * closed. A sealed page writes nothing. Never rejects.
+ */
+export async function markScheduleStop(id: string): Promise<ScheduleStopMark> {
+    if (sealed) {
+        return { ok: false, reason: 'sealed' }
+    }
+    return await inChain(async (): Promise<ScheduleStopMark> => {
+        if (sealed) {
+            return { ok: false, reason: 'sealed' }
+        }
+        const module = await appStoreModule()
+        if (await module.getAppStoreKind() === 'tauri') {
+            return { ok: false, reason: 'unsupported' }
+        }
+        const node = await nodeBackendModule()
+        const open = await node.openNodeBackend('command')
+        if (open !== 'open') {
+            return { ok: false, reason: open === 'unsupported' ? 'unsupported' : 'failed' }
+        }
+        const mark: NodeStopMark = await node.nodeMarkStop(nodeKit(), id)
+        return mark.kind === 'refused' ? { ok: false, reason: mark.reason } : { ok: true, marked: mark.kind === 'marked' }
+    }, { ok: false, reason: 'failed' })
+}
+
+/**
+ * The runner's `notify` seam over the Node server's file: it answers true for a `clock-changed` event only once its notice is
+ * confirmed written, so the caller never records a notice as sent early. Loads the backend on demand.
+ */
+export async function createNodeNoticeNotifier(): Promise<(event: ScheduleRunEvent) => boolean> {
+    return (await nodeBackendModule()).createNoticeNotifier(nodeKit())
 }
 
 /** Whether a restore holds the clear now (for the features that arm). */

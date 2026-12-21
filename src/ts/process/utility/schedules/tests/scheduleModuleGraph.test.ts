@@ -52,9 +52,25 @@ describe('the restore step module graph', () => {
         expect(dynamicImports('scheduleLedger.ts')).toEqual([])
     })
 
-    test('the state module reaches the store only on demand', () => {
+    test('the state module reaches the store and the Node backend only on demand', () => {
         expect(valueImports('scheduleState.ts')).toEqual(['./scheduleRecordGuard'])
-        expect(dynamicImports('scheduleState.ts')).toEqual(['src/ts/storage/store/appStore'])
+        expect(dynamicImports('scheduleState.ts')).toEqual(['./scheduleStateNode', 'src/ts/storage/store/appStore'])
+    })
+
+    test('the notice rules import nothing at run time', () => {
+        expect(valueImports('scheduleNotices.ts')).toEqual([])
+        expect(dynamicImports('scheduleNotices.ts')).toEqual([])
+    })
+
+    test('no schedule module value-imports the Node backend, so the restore step never reaches its transport', () => {
+        for (const name of readdirSync(DIR).filter((file) => file.endsWith('.ts'))) {
+            expect(valueImports(name), name).not.toContain('./scheduleStateNode')
+        }
+    })
+
+    test('the Node backend value-imports the ledger rules, the notice rules and the rate-limit helper only', () => {
+        expect(valueImports('scheduleStateNode.ts')).toEqual(['./scheduleLedger', './scheduleNotices', 'src/ts/storage/store/nodeHttpStore'])
+        expect(dynamicImports('scheduleStateNode.ts')).toEqual(['src/ts/storage/store/appStore'])
     })
 
     test('the restore step reaches neither the runner, its events nor the Utility conversation', () => {

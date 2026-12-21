@@ -23,6 +23,7 @@ import { planAssets, type AssetPlanDeps, type AssetsPlan, type CreatableRule, ty
 import { verifyRtb, type NewerItem, type RtbVerdict, type SidePlanItem, type Store2Plan, type VerifiedSettings, type VerifyOptions } from './rtb/rtbVerify'
 import { liveBlockInflater } from './rtbBlockClient'
 import type { ImportSource } from '../importSource'
+import type { NativeSource } from './nativeImport'
 import { nodePieceStore } from './assetPieces'
 import { ExportCancelledError } from '../exportCancel'
 import { refuseBackupLoadWhileBusy } from './backupWorkGuard'
@@ -55,6 +56,8 @@ export interface PickedRtb {
     size: number
     lastModified: number | null
     source: ImportSource
+    /** The content link or path the file was picked or opened from; null when a pick captured none. Only a content link of a plain file reaches the plan. */
+    native?: NativeSource | null
 }
 
 export type { BaseRead, RestoreHold }
@@ -95,6 +98,8 @@ export interface RestorePlan {
     /** Set when the newer-data warning was shown and accepted. */
     newer: NewerCheck | null
     notice: RestoreNoticeItems
+    /** The content link of a plain (not sealed) file; absent otherwise. */
+    native?: NativeSource
 }
 
 export type RtbPrepareCause =
@@ -279,6 +284,8 @@ export interface VerifiedRtb {
     side: readonly SidePlanItem[]
     newer: NewerCheck | null
     notice: RestoreNoticeItems
+    /** The content link of a plain (not sealed) file; absent otherwise. */
+    native?: NativeSource
 }
 
 export type RtbVerifyDeps = Pick<RtbPrepareDeps, 'verify' | 'password' | 'assetDeps' | 'confirmScale' | 'confirm' | 'error' | 'wait'>
@@ -440,6 +447,8 @@ export async function verifyAndConfirm(picked: PickedRtb, deps: RtbVerifyDeps, o
         }
     }
 
+    // Only a content link of a plain file may carry the native copy; a sealed file's bytes are decrypted by the page.
+    const link = picked.native?.kind === 'contentUri' && opened.sealed === null ? picked.native : null
     return {
         kind: 'ok',
         verified: {
@@ -454,6 +463,7 @@ export async function verifyAndConfirm(picked: PickedRtb, deps: RtbVerifyDeps, o
             side: verified.side,
             newer,
             notice: noticeOf(verified),
+            ...(link === null ? {} : { native: link }),
         },
     }
 }

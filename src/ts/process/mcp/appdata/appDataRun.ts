@@ -60,6 +60,11 @@ export interface AppDataRunInput {
     readonly asker?: AppDataAsker
     /** Whether the run may still read app data; a false or a throw revokes the run for good. */
     readonly allowed?: () => boolean
+    /**
+     * Set for a target that came from the screen's reading binding: whether that binding still stands. A false or a throw
+     * drops the initial target for the rest of the run, for good; it never adds one.
+     */
+    readonly targetHeld?: () => boolean
 }
 
 interface RunRecord {
@@ -69,7 +74,9 @@ interface RunRecord {
     readonly audited: Set<string>
     readonly asker: AppDataAsker | undefined
     readonly allowed: (() => boolean) | undefined
+    readonly targetHeld: (() => boolean) | undefined
     revoked: boolean
+    targetDropped: boolean
 }
 
 const runs = new WeakMap<ToolLoopState, RunRecord>()
@@ -80,7 +87,7 @@ const runs = new WeakMap<ToolLoopState, RunRecord>()
  */
 export function registerAppDataRun(loop: ToolLoopState, input: AppDataRunInput): void {
     runs.set(loop, {
-        initial: input.target, once: new Set(), privateOnce: new Set(), audited: new Set(), asker: input.asker, allowed: input.allowed, revoked: false,
+        initial: input.target, once: new Set(), privateOnce: new Set(), audited: new Set(), asker: input.asker, allowed: input.allowed, targetHeld: input.targetHeld, revoked: false, targetDropped: false,
     })
     registerIrisTarget(loop, input.target)
 }
@@ -128,6 +135,33 @@ export function targetChaIdOf(target: IrisTarget | null): string | null {
     return owner.chaId
 }
 
+/**
+ * Whether the run's initial target still stands. The first time its holder says no (or throws) the target is dropped for
+ * good: the initial target no longer counts, and the run's Iris target is cleared when it is still that initial target,
+ * never when the run has since moved to another character through `open`. A dropped card comes back only through a question.
+ */
+function initialTargetHeld(loop: ToolLoopState, record: RunRecord): boolean {
+    if (record.targetDropped) {
+        return false
+    }
+    if (record.targetHeld === undefined) {
+        return true
+    }
+    let held: boolean
+    try {
+        held = record.targetHeld() === true
+    } catch {
+        held = false
+    }
+    if (!held) {
+        record.targetDropped = true
+        if (record.initial !== null && irisTargetOf({ toolLoop: loop }) === record.initial) {
+            registerIrisTarget(loop, null)
+        }
+    }
+    return held
+}
+
 /** The chaIds of the run's initial target and current target now; never a character granted for this run only. */
 export function targetChaIdsOf(loop: ToolLoopState): ReadonlySet<string> {
     const record = runs.get(loop)
@@ -135,7 +169,8 @@ export function targetChaIdsOf(loop: ToolLoopState): ReadonlySet<string> {
     if (!record) {
         return chaIds
     }
-    for (const chaId of [targetChaIdOf(record.initial), targetChaIdOf(irisTargetOf({ toolLoop: loop }))]) {
+    const initial = initialTargetHeld(loop, record) ? record.initial : null
+    for (const chaId of [targetChaIdOf(initial), targetChaIdOf(irisTargetOf({ toolLoop: loop }))]) {
         if (chaId !== null) {
             chaIds.add(chaId)
         }
@@ -158,7 +193,8 @@ export function scopeOf(loop: ToolLoopState): ReadonlySet<string> {
 
 /** The initial target of the run, so re-opening it restores the subject-bound target. */
 export function initialTargetOf(loop: ToolLoopState): IrisTarget | null {
-    return runs.get(loop)?.initial ?? null
+    const record = runs.get(loop)
+    return record !== undefined && initialTargetHeld(loop, record) ? record.initial : null
 }
 
 export function askerOf(loop: ToolLoopState): AppDataAsker | undefined {

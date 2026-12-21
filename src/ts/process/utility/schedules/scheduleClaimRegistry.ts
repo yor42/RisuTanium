@@ -2,7 +2,7 @@ import {
     claimKey, interruptedRecord, interruptedReport, isRecord, ledgerOf, copyRecord, ownMember, ownersEqual, readRunEntry, setMember,
     type ScheduleAbortCause, type ScheduleOutcomeReport, type ScheduleOwner,
 } from './scheduleLedger'
-import { updateScheduleState } from './scheduleState'
+import { removeMatchingStopMark, updateScheduleState } from './scheduleState'
 
 /**
  * What this page life knows about the claims it made, kept outside the state file. A restore's release and the boot pass use it
@@ -123,6 +123,9 @@ export async function convertStrandedClaims(): Promise<void> {
     const reports: ScheduleOutcomeReport[] = []
     const settled: string[] = []
     await updateScheduleState<'done' | 'kept'>((view, sealedNow) => {
+        // The step may run again on a fresh read (the Node server file): what it collected before is stale.
+        reports.length = 0
+        settled.length = 0
         if (sealedNow) {
             return { next: null, result: 'kept' }
         }
@@ -146,6 +149,7 @@ export async function convertStrandedClaims(): Promise<void> {
                 const at = Date.now()
                 setMember(nextLedger, ticket.id, interruptedRecord(raw, at))
                 reports.push(interruptedReport(ticket.id, read.entry, at))
+                removeMatchingStopMark(view, ticket.id, read.entry.slot, read.entry.slotAt)
                 changed = true
             }
             settled.push(key)

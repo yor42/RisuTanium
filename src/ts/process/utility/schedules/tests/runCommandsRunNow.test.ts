@@ -59,6 +59,10 @@ import { runNowEligibility, type RunNowTarget } from '../scheduleRunNow'
 import { clearScheduleArmsForRestore, patchScheduleState, resetScheduleStateForTests } from '../scheduleState'
 import { createSchedule } from '../scheduleStore'
 import { NOW, buildWorld, fileOf, listOf, putFile, runRaw, stateWrites, type World } from './runCommandsFixture'
+import { resetNodeScheduleForTests, setNodeScheduleTransportForTests } from '../scheduleStateNode'
+
+/** A Node page whose server has no schedule state: the Node backend answers `unsupported` and a Node restore clear has nothing to clear. */
+const NO_SCHEDULE_SERVER = { fetch: async () => new Response('{}', { status: 200 }), authHeader: async () => 'auth', sleep: async () => { } }
 
 const OWNER: ScheduleOwner = { host: 'desktop', incarnation: 'inc-1', instance: 'ins-1' }
 const S1 = { slot: '2026-12-19T11:59', slotAt: NOW - 60_000 }
@@ -95,6 +99,8 @@ function gate(): { promise: Promise<void>, open: () => void } {
 beforeEach(async () => {
     world = buildWorld()
     ids = 0
+    resetNodeScheduleForTests()
+    setNodeScheduleTransportForTests(NO_SCHEDULE_SERVER)
     setPageStorageMode({ kind: 'store2' })
     vi.spyOn(console, 'error').mockImplementation(() => { })
     vi.spyOn(console, 'warn').mockImplementation(() => { })
@@ -106,6 +112,7 @@ beforeEach(async () => {
 
 afterEach(() => {
     boot.active = null
+    resetNodeScheduleForTests()
     resetScheduleStateForTests()
     vi.restoreAllMocks()
 })

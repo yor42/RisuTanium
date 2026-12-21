@@ -5,6 +5,7 @@ import { studioOpen } from '../../ts/studio/studioOpen'
 import { shownModes, type ModeState } from '../../ts/storage/homeModes'
 import type { PageStorageMode } from '../../ts/storage/pageStorageMode'
 import { closeManager, openManager } from '../../ts/manager/managerOpen'
+import { bindAppDataReading, clearAppDataReading } from '../../ts/process/utility/appDataReading.svelte'
 import { utilityOpen, utilityVisible } from './utilityGate'
 
 /** Where the Utility screen lands once when it mounts: its history panel. */
@@ -20,8 +21,13 @@ export function takeUtilityLanding(): UtilityLanding | null {
 }
 
 // The landing is set before the screen opens, so the screen reads it on mount; a plain open replaces a stale one with null.
+// An entry other than the plus-sheet bind drops a binding left by an earlier screen, but only while the screen is not open:
+// a re-entry onto the mounted screen keeps the binding and the target of a running reply.
 function openScreen(landing: UtilityLanding | null): void {
     pendingLanding = landing
+    if (!get(utilityOpen)) {
+        clearAppDataReading()
+    }
     utilityOpen.set(true)
 }
 
@@ -117,9 +123,17 @@ export async function openWaitingQuestions(): Promise<void> {
     await openFullChat()
 }
 
-/** Opens the Utility screen in Hybrid, with the same ask as `openUtilityEntry`. */
-export function openHybridEntry(): Promise<boolean> {
-    return openUtilityEntry('hybrid')
+/**
+ * Opens the Utility screen in Hybrid, with the same ask as `openUtilityEntry`. `readingChaId` is the open character the entry
+ * was made from; a granted entry keeps it as the screen's app-data target, a declined one changes nothing. It names a target
+ * only and grants no read.
+ */
+export async function openHybridEntry(options?: { readingChaId?: string }): Promise<boolean> {
+    const entered = await openUtilityEntry('hybrid')
+    if (entered) {
+        bindAppDataReading(options?.readingChaId ?? null)
+    }
+    return entered
 }
 
 /** Opens the Utility screen as it was, with no landing; a landing left untaken by an earlier entry is dropped. */

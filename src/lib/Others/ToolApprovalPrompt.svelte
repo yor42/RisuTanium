@@ -37,15 +37,21 @@
             : { text, clipped: false }
     }
 
-    // The this-reply button names what it allows: file deletes, a workspace server's tools, changes in the workspace's folder, or (otherwise) file writes.
+    // The this-reply button names what it allows: file deletes (of the workspace or of its folder), a workspace server's tools, changes in the workspace's folder, or (otherwise) file writes.
     const runLabel = $derived(
         view.runClass === 'workspace-delete' ? language.toolApprovalAllowRunDeletes
             : view.runClass === 'network-mcp' || view.runClass === 'stdio-call' ? language.toolApprovalAllowRunServer
                 : view.runClass === 'folder-write' ? language.toolApprovalAllowRunFileChanges
-                    : language.toolApprovalAllowRunWrites,
+                    : view.runClass === 'folder-delete' ? language.toolApprovalAllowRunDeletes
+                        : language.toolApprovalAllowRunWrites,
     )
-    // The always button of a folder card covers file changes in that folder, not one tool.
-    const alwaysLabel = $derived(view.runClass === 'folder-write' ? language.toolApprovalAllowAlwaysFileChanges : language.toolApprovalAllowAlways)
+    // The always button of a folder card covers file changes or deletes in that folder, not one tool.
+    const alwaysLabel = $derived(
+        view.runClass === 'folder-write' ? language.toolApprovalAllowAlwaysFileChanges
+            : view.runClass === 'folder-delete' ? language.toolApprovalAllowAlwaysFileDeletes
+                : language.toolApprovalAllowAlways,
+    )
+    const changesNote = $derived(view.changeLimit === undefined ? '' : view.runClass === 'folder-delete' ? language.toolApprovalFileDeletesNote(view.changeLimit) : language.toolApprovalFileChangesNote(view.changeLimit))
 
     // Run lines are untrusted names: each shows as one line even when a caller skipped the producer's normalising.
     const runLines = $derived(consentLabelLines(view.run))
@@ -111,7 +117,7 @@
     {#if view.capReached !== undefined}
         <div class="text-sm text-textcolor2" role="note" data-tool-approval-cap-reached>{language.toolApprovalFileChangesLimitReached(view.capReached)}</div>
     {:else if view.changeLimit !== undefined && (view.offerRun || view.offerAlways)}
-        <div class="text-sm text-textcolor2" role="note" data-tool-approval-file-changes-note>{language.toolApprovalFileChangesNote(view.changeLimit)}</div>
+        <div class="text-sm text-textcolor2" role="note" data-tool-approval-file-changes-note>{changesNote}</div>
     {/if}
     <div class="flex flex-col gap-2" data-tool-approval-actions>
         <button type="button" class="pattern-button w-full min-h-[44px]" data-variant="confirm" data-tool-approval-once onclick={() => onanswer('once')}>{language.toolApprovalAllowOnce}</button>

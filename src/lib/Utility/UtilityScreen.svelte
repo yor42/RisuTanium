@@ -97,6 +97,8 @@
     import { failureText as runFailureText } from 'src/ts/process/utility/schedules/runCopy'
     import { followNativeRuns, nativeRunWatch } from 'src/ts/process/utility/schedules/scheduleNativeRunWatch.svelte'
     import { pageRunIdsFor } from 'src/ts/process/utility/schedules/pageRunMirror.svelte'
+    import { appDataReadingEntry, clearAppDataReading, readingChaId } from 'src/ts/process/utility/appDataReading.svelte'
+    import AppDataReadingChip from './AppDataReadingChip.svelte'
     import ToolRoundsSetting from './ToolRoundsSetting.svelte'
     import InstructionSources from './InstructionSources.svelte'
     import { openManager } from 'src/ts/manager/managerOpen'
@@ -135,6 +137,15 @@
     // Back does what the screen's own controls do: each open panel closes like its toggle, then the screen like
     // its Back button. The screen's effect is declared first, so the panels registered after it run before it.
     $effect(() => registerBackHandler(backCloseHandler({ isOpen: () => get(utilityOpen), snapshot: () => get(utilityOpen), close: () => utilityOpen.set(false) })))
+    // The reading binding lives as long as this screen: leaving it drops the binding, and with it the target of a running reply.
+    $effect(() => () => clearAppDataReading())
+    // A binding whose card is gone, trashed, a group or no longer the only holder of its id is cleared for good, whether or not
+    // the chip shows, so a card that comes back later is not read again without the plus-sheet entry.
+    $effect(() => {
+        if (readingChaId() !== null && appDataReadingEntry() === null) {
+            clearAppDataReading()
+        }
+    })
     $effect(() => {
         if (!historyOpen) return
         return registerBackHandler(backCloseHandler({ isOpen: () => historyOpen, snapshot: () => historyOpen, close: () => { historyOpen = false } }))
@@ -743,6 +754,7 @@
         </div>
 
         <span id="utility-input-label" class="sr-only">{language.utility.messagePlaceholder}</span>
+        <AppDataReadingChip shown={boundView?.readsAppData === true} />
         {#if pinnedSkill !== null}
             <div class="flex items-center gap-2 text-sm text-textcolor2" data-testid="utility-skill-pin">
                 <span>{fillLang(language.utility.slash.skillChip, { name: pinnedSkill })}</span>

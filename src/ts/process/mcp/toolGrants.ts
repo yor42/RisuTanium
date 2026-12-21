@@ -3,7 +3,8 @@ import { baseCapability, capabilityFlags, classifiedInternalUrls, isCapabilityCl
 import { bumpAllowanceEpoch, endAllowancesFor } from './toolAllowance.svelte'
 import { clearServerConversationGrants } from './serverConversationGrants'
 import { parseWorkspaceServerUrl } from './workspaceServerUrl'
-import { FOLDER_TIER_KEY, FOLDER_TIER_URL, folderTierAllowanceKey } from './folder/folderTier'
+import { FOLDER_DELETE_KEY, FOLDER_TIER_KEY, FOLDER_TIER_URL, folderTierAllowanceKey, isFolderDeleteEpoch } from './folder/folderTier'
+import { folderDeleteAllowanceKey, noteFolderDeleteSwitchOff, writeFolderDeleteSwitchOff } from './folder/folderDeleteSwitch'
 
 /**
  * "Always for this workspace" grants (MC-3371, MC-3409, MC-7195): one mutating tool of one client in one workspace, keyed
@@ -14,10 +15,13 @@ import { FOLDER_TIER_KEY, FOLDER_TIER_URL, folderTierAllowanceKey } from './fold
  * written and `exp` an expiry in ms or null. The reader also accepts v1 (`{workspaceId:{tool:{at}}}`), whose entries
  * belong to `internal:workspace` and are stamped with the current base class; every write is v2.
  *
- * One more row lives here: the file-changes tier of a workspace folder (#2411), at `grants[workspaceId]['internal:folder']['folder-write']`
- * as `{at, cap:'folder-write', exp:null, root}`, `root` being the 64-hex key of the folder it was given for. No folder tool is
- * named `folder-write`, and the row has a key an older build does not know, so an older build reads it as a stale row, lists it
- * and never honours it. This build honours it only while the workspace's folder still has that root key.
+ * Two more rows live here: the file-changes tier of a workspace folder (#2411), at `grants[workspaceId]['internal:folder']['folder-write']`
+ * as `{at, cap:'folder-write', exp:null, root}`, `root` being the 64-hex key of the folder it was given for, and the delete tier
+ * beside it in the slot `folder-delete` with `cap:'folder-delete'` and one more key, `epoch` (32 hex digits, the epoch of the turn-on of
+ * the delete switch it was given under). No folder tool is named like a slot, and the row has a key an
+ * older build does not know, so an older build reads it as a stale row, lists it and never honours it. This build honours a row
+ * only while the workspace's folder still has that root key, and a delete row only while the delete switch is on under the very
+ * epoch the row carries.
  */
 export const WORKSPACE_TOOL_GRANTS_KEY = 'consent/workspace-tool-grants.json'
 
@@ -29,6 +33,13 @@ const LEGACY_URL = 'internal:workspace'
 const ENTRY_KEYS: readonly string[] = ['at', 'cap', 'exp']
 /** The keys of the folder tier's row: the ordinary ones and the root key of the folder it was given for. */
 const FOLDER_TIER_ENTRY_KEYS: readonly string[] = ['at', 'cap', 'exp', 'root']
+/** The keys of the delete tier's row: the folder tier's and the epoch of the turn-on of the delete switch it was given under. */
+const FOLDER_DELETE_ENTRY_KEYS: readonly string[] = ['at', 'cap', 'exp', 'root', 'epoch']
+/** The slots of the folder tier's rows under `internal:folder`: file changes and deletes. */
+const FOLDER_TIER_SLOTS: readonly string[] = [FOLDER_TIER_KEY, FOLDER_DELETE_KEY]
+
+/** A slot of the folder tier: the class its row carries and the class of the allowance beside it. */
+export type FolderTierSlot = typeof FOLDER_TIER_KEY | typeof FOLDER_DELETE_KEY
 
 /** The page's byte store, loaded on demand: a model-level importer of this file (the workspace model) must not pull in the storage layer. */
 async function getAppStore(): Promise<ByteStore> {
@@ -203,14 +214,17 @@ export type ToolGrantRow = {
     status: ToolGrantStatus
     /** The root key of the folder a folder tier row was given for; set only on that row, when it holds a well-formed one. */
     root?: string
+    /** The epoch of the delete switch's turn-on a delete row was given under; set only on that row, when it holds a well-formed one. */
+    epoch?: string
 }
 
-type EntryView = { at: number, cap: string | null, exp: number | null, status: ToolGrantStatus, root?: string }
+type EntryView = { at: number, cap: string | null, exp: number | null, status: ToolGrantStatus, root?: string, epoch?: string }
 
 /**
  * Reads one stored entry, argument-free. It is `active` only when it has no key this build does not know, its `cap` is a
  * known class equal to the tool's base class now, that class allows "always", and `exp` is null or still ahead. Under
- * `internal:folder` only the tier's own slot can be active, and only with a well-formed root key; a per-tool row there is stale.
+ * `internal:folder` only a tier slot can be active, only with the class of its own slot and a well-formed root key; a per-tool
+ * row there is stale.
  */
 function viewEntry(url: string, tool: string, entry: unknown, now: number): EntryView {
     if (!isRecord(entry)) {
@@ -222,15 +236,18 @@ function viewEntry(url: string, tool: string, entry: unknown, now: number): Entr
     const exp = typeof entry.exp === 'number' && Number.isFinite(entry.exp) ? entry.exp : null
     const expValid = expIsNull || exp !== null
     if (url === FOLDER_TIER_URL) {
-        const tier = tool === FOLDER_TIER_KEY
+        const tier = FOLDER_TIER_SLOTS.includes(tool)
         const root = tier && isRootKey(entry.root) ? entry.root : undefined
+        const deleteSlot = tool === FOLDER_DELETE_KEY
+        const epoch = deleteSlot && isFolderDeleteEpoch(entry.epoch) ? entry.epoch : undefined
         const tierActive = tier
-            && Object.keys(entry).every(key => FOLDER_TIER_ENTRY_KEYS.includes(key))
-            && cap === FOLDER_TIER_KEY
+            && Object.keys(entry).every(key => (deleteSlot ? FOLDER_DELETE_ENTRY_KEYS : FOLDER_TIER_ENTRY_KEYS).includes(key))
+            && cap === tool
             && root !== undefined
+            && (!deleteSlot || epoch !== undefined)
             && expValid
             && (exp === null || exp > now)
-        return { at, cap, exp, status: tierActive ? 'active' : 'stale', ...(root === undefined ? {} : { root }) }
+        return { at, cap, exp, status: tierActive ? 'active' : 'stale', ...(root === undefined ? {} : { root }), ...(epoch === undefined ? {} : { epoch }) }
     }
     const known = Object.keys(entry).every(key => ENTRY_KEYS.includes(key))
     const active = known
@@ -281,14 +298,15 @@ export async function lookupToolGrant(workspaceId: string, url: string, tool: st
 }
 
 /**
- * One fresh read of the file-changes tier's row of a workspace, held to the folder the caller's run holds: `active` when the
- * row is honoured and was given for exactly `rootKey`, `stale` when a row is stored but is not honoured now (another folder, a
- * malformed or unknown shape, expired), `none` when there is no row, the grants cannot be read, or a restore holds the seal.
- * Never throws.
+ * One fresh read of a folder tier row of a workspace (the file-changes slot unless `slot` names the delete slot), held to the
+ * folder the caller's run holds: `active` when the row is honoured and was given for exactly `rootKey` (and, for the delete slot,
+ * under exactly `epoch`, the current epoch of the delete switch), `stale` when a row is stored but is not honoured now (another
+ * folder or epoch, a malformed or unknown shape, expired), `none` when there is no row, the grants cannot be read, or a restore
+ * holds the seal. Never throws.
  */
-export async function lookupFolderTierGrant(workspaceId: string, rootKey: string): Promise<'active' | 'stale' | 'none'> {
+export async function lookupFolderTierGrant(workspaceId: string, rootKey: string, slot: FolderTierSlot = FOLDER_TIER_KEY, epoch?: string): Promise<'active' | 'stale' | 'none'> {
     try {
-        if (sealed || !validKey(workspaceId, FOLDER_TIER_URL, FOLDER_TIER_KEY)) {
+        if (sealed || !validKey(workspaceId, FOLDER_TIER_URL, slot)) {
             return 'none'
         }
         const state = await loadState()
@@ -297,11 +315,12 @@ export async function lookupFolderTierGrant(workspaceId: string, rootKey: string
             return 'none'
         }
         const tools = Object.hasOwn(grants, workspaceId) && Object.hasOwn(grants[workspaceId], FOLDER_TIER_URL) ? grants[workspaceId][FOLDER_TIER_URL] : undefined
-        if (tools === undefined || !Object.hasOwn(tools, FOLDER_TIER_KEY)) {
+        if (tools === undefined || !Object.hasOwn(tools, slot)) {
             return 'none'
         }
-        const view = viewEntry(FOLDER_TIER_URL, FOLDER_TIER_KEY, tools[FOLDER_TIER_KEY], Date.now())
-        return view.status === 'active' && view.root === rootKey ? 'active' : 'stale'
+        const view = viewEntry(FOLDER_TIER_URL, slot, tools[slot], Date.now())
+        const epochHolds = slot !== FOLDER_DELETE_KEY || (isFolderDeleteEpoch(epoch) && view.epoch === epoch)
+        return view.status === 'active' && view.root === rootKey && epochHolds ? 'active' : 'stale'
     } catch (error) {
         console.error(error)
         return 'none'
@@ -319,8 +338,8 @@ function logRevoked(fields: { workspaceId: string | null, url: string | null, to
         ws: fields.workspaceId,
         url: fields.url,
         tool: fields.tool,
-        cap: fields.url === FOLDER_TIER_URL && fields.tool === FOLDER_TIER_KEY
-            ? FOLDER_TIER_KEY
+        cap: fields.url === FOLDER_TIER_URL && (fields.tool === FOLDER_TIER_KEY || fields.tool === FOLDER_DELETE_KEY)
+            ? fields.tool
             : fields.url !== null && fields.tool !== null ? baseCapability(fields.url, fields.tool) : null,
     })).catch(() => { })
 }
@@ -417,32 +436,65 @@ export function addToolGrant(workspaceId: string, url: string, tool: string): Pr
  * row of the same slot is replaced. False, writing nothing, when the key is invalid, `rootKey` is not 64 hex digits, or a
  * restore holds the seal. Otherwise false when it was not recorded.
  */
-export function addFolderTierGrant(workspaceId: string, rootKey: string): Promise<boolean> {
-    if (!validKey(workspaceId, FOLDER_TIER_URL, FOLDER_TIER_KEY) || !isRootKey(rootKey)) {
+export function addFolderTierGrant(workspaceId: string, rootKey: string, slot: FolderTierSlot = FOLDER_TIER_KEY, epoch?: string): Promise<boolean> {
+    if (!validKey(workspaceId, FOLDER_TIER_URL, slot) || !isRootKey(rootKey)) {
+        return Promise.resolve(false)
+    }
+    // A delete row is stamped with the epoch of the switch it is given under, and is not written without one.
+    if (slot === FOLDER_DELETE_KEY && !isFolderDeleteEpoch(epoch)) {
         return Promise.resolve(false)
     }
     return applyDelta((grants) => {
         const urls = (grants[workspaceId] ??= emptyMap<Record<string, unknown>>())
         const tools = (urls[FOLDER_TIER_URL] ??= emptyMap<unknown>())
-        tools[FOLDER_TIER_KEY] = { at: Date.now(), cap: FOLDER_TIER_KEY, exp: null, root: rootKey }
+        tools[slot] = slot === FOLDER_DELETE_KEY
+            ? { at: Date.now(), cap: slot, exp: null, root: rootKey, epoch }
+            : { at: Date.now(), cap: slot, exp: null, root: rootKey }
     })
 }
 
 /**
- * Takes back the file-changes tier's row of one workspace, whether it was given for this folder or another, and ends the
- * permission held for a reply beside it at once, whatever the write's outcome.
+ * Takes back both folder tier rows (file changes and deletes) of one workspace, whether they were given for this folder or
+ * another, and ends the permissions held for a reply beside them at once, whatever the write's outcome.
  */
 export async function removeFolderTierGrant(workspaceId: string): Promise<boolean> {
     if (!validKey(workspaceId, FOLDER_TIER_URL, FOLDER_TIER_KEY)) {
         return false
     }
     endAllowancesFor(folderTierAllowanceKey(workspaceId))
+    endAllowancesFor(folderDeleteAllowanceKey(workspaceId))
     // A workspace with no row writes nothing; a store that cannot be read is written through the chain as any removal is.
     const held = await freshGrants(await loadState())
-    if (held !== null && !(Object.hasOwn(held, workspaceId) && Object.hasOwn(held[workspaceId], FOLDER_TIER_URL) && Object.hasOwn(held[workspaceId][FOLDER_TIER_URL], FOLDER_TIER_KEY))) {
+    if (held !== null && !FOLDER_TIER_SLOTS.some((slot) => Object.hasOwn(held, workspaceId) && Object.hasOwn(held[workspaceId], FOLDER_TIER_URL) && Object.hasOwn(held[workspaceId][FOLDER_TIER_URL], slot))) {
         return !sealed
     }
-    return await applyDelta(deleteSlot(workspaceId, FOLDER_TIER_URL, FOLDER_TIER_KEY))
+    const removeFileChanges = deleteSlot(workspaceId, FOLDER_TIER_URL, FOLDER_TIER_KEY)
+    const removeDeletes = deleteSlot(workspaceId, FOLDER_TIER_URL, FOLDER_DELETE_KEY)
+    return await applyDelta((grants) => {
+        removeFileChanges(grants)
+        removeDeletes(grants)
+    })
+}
+
+/**
+ * Takes back the saved delete rows of every workspace, except the rows given under `exceptEpoch` when one is named, and logs one
+ * revoke. A workspace with no such row writes nothing. False when a removal could not be saved. A row left behind never covers
+ * a delete: it carries an epoch the switch no longer has.
+ */
+export async function removeFolderDeleteGrants(exceptEpoch?: string): Promise<boolean> {
+    const taken = (entry: unknown) => !(exceptEpoch !== undefined && isRecord(entry) && entry.epoch === exceptEpoch)
+    const held = await freshGrants(await loadState())
+    if (held !== null && !Object.values(held).some((urls) => Object.hasOwn(urls, FOLDER_TIER_URL) && Object.hasOwn(urls[FOLDER_TIER_URL], FOLDER_DELETE_KEY) && taken(urls[FOLDER_TIER_URL][FOLDER_DELETE_KEY]))) {
+        return !sealed
+    }
+    return await revoked(applyDelta((grants) => {
+        for (const workspaceId of Object.keys(grants)) {
+            const tools = Object.hasOwn(grants[workspaceId], FOLDER_TIER_URL) ? grants[workspaceId][FOLDER_TIER_URL] : undefined
+            if (tools !== undefined && Object.hasOwn(tools, FOLDER_DELETE_KEY) && taken(tools[FOLDER_DELETE_KEY])) {
+                deleteSlot(workspaceId, FOLDER_TIER_URL, FOLDER_DELETE_KEY)(grants)
+            }
+        }
+    }), { workspaceId: null, url: FOLDER_TIER_URL, tool: FOLDER_DELETE_KEY })
 }
 
 /** The delta that removes one slot and the empty levels above it. */
@@ -472,6 +524,9 @@ export function revokeToolGrant(workspaceId: string, url: string, tool: string):
         // The permission held for a reply ends with the saved row it sits beside, in every run.
         endAllowancesFor(folderTierAllowanceKey(workspaceId))
     }
+    if (url === FOLDER_TIER_URL && tool === FOLDER_DELETE_KEY) {
+        endAllowancesFor(folderDeleteAllowanceKey(workspaceId))
+    }
     return revoked(applyDelta(deleteSlot(workspaceId, url, tool)), { workspaceId, url, tool })
 }
 
@@ -493,6 +548,7 @@ export function removeWorkspaceToolGrants(workspaceId: string): Promise<boolean>
         return Promise.resolve(false)
     }
     endAllowancesFor(folderTierAllowanceKey(workspaceId))
+    endAllowancesFor(folderDeleteAllowanceKey(workspaceId))
     return revoked(applyDelta((grants) => {
         delete grants[workspaceId]
     }), { workspaceId, url: null, tool: null })
@@ -537,7 +593,7 @@ function holdsToolEntry(grants: Grants): boolean {
 
 /**
  * The restore's clear (MC-3415). Seals the grants first, so nothing matches and no delta is accepted from this moment,
- * then writes an empty v2 file on the chain and waits for it, overwriting an unreadable file too. `ok:true` keeps the
+ * then writes the delete switch off and an empty v2 file on the chain and waits for them, overwriting an unreadable file too. `ok:true` keeps the
  * seal until `release()` (a stopped restore); a landed restore keeps it until the page reloads. `ok:false` releases the
  * seal itself and names the cause. Never rejects.
  *
@@ -551,6 +607,8 @@ export async function clearToolGrantsForRestore(options?: KeptSealedOptions): Pr
     const keepSealed = options !== undefined
     // All synchronous and first: from this moment no live allowance, sealed workspace grant or conversation server grant matches.
     bumpAllowanceEpoch()
+    // The delete switch is part of the tool approvals a restore ends: this page reads it off from here on, whatever the write does.
+    noteFolderDeleteSwitchOff()
     sealed = true
     clearServerConversationGrants()
     const release = () => { sealed = false }
@@ -567,6 +625,10 @@ export async function clearToolGrantsForRestore(options?: KeptSealedOptions): Pr
                 }
             }
             const store = await getAppStore()
+            // The switch goes off before the grants are replaced: a switch that cannot be saved stops here with the grants
+            // untouched, and a grants write that fails afterwards leaves the switch off.
+            const switchWasOn = await writeFolderDeleteSwitchOff(store)
+            removed = removed || switchWasOn
             await store.write(WORKSPACE_TOOL_GRANTS_KEY, encodeGrants(emptyMap()), 'unconditional')
             state.grants = emptyMap()
             state.mode = 'loaded'

@@ -102,17 +102,21 @@ export interface DurableInvokeOptions {
  * A stand-in for `invoke` from `@tauri-apps/api/core` that answers the
  * `write_durable` command the way the Rust command does when it succeeds: the
  * bytes land at the key (decoded from the `x-risu-key` header) in one step.
- * Every other command resolves to `undefined`. `write` receives the key, relative
- * to AppData, and the raw body.
+ * The two native job status commands answer the empty-slot reply `{ state: 'none' }`
+ * (a fresh object per call), as Rust does; every other command resolves to
+ * `undefined`. `write` receives the key, relative to AppData, and the raw body.
  */
 export function createDurableInvoke(write: (key: string, bytes: Uint8Array) => void | Promise<void>) {
-    return async (command: string, args?: unknown, options?: DurableInvokeOptions): Promise<undefined> => {
+    return async (command: string, args?: unknown, options?: DurableInvokeOptions): Promise<{ state: 'none' } | undefined> => {
         if (command === 'write_durable') {
             const header = options?.headers?.['x-risu-key']
             if (typeof header !== 'string' || !(args instanceof Uint8Array)) {
                 throw new Error('write_durable needs a key header and a raw body')
             }
             await write(decodeURIComponent(header), args.slice())
+        }
+        if (command === 'native_rtb_restore_status' || command === 'native_import_status') {
+            return { state: 'none' }
         }
         return undefined
     }

@@ -777,6 +777,16 @@ describe('the refusal fires before any write, wherever the marker sits and whate
             isTauri: true,
             isNodeServer: false,
         }) as unknown as typeof import('../../platform'))
+        // The restore's job-slot reads see an empty slot; every other native command rejects, as the unmocked bridge does outside a webview.
+        vi.doMock('@tauri-apps/api/core', async (importOriginal) => ({
+            ...(await importOriginal<typeof import('@tauri-apps/api/core')>()),
+            invoke: async (command: string) => {
+                if (command === 'native_rtb_restore_status' || command === 'native_import_status') {
+                    return { state: 'none' }
+                }
+                throw new Error(`invoke is not available under test: ${command}`)
+            },
+        }))
         const batchCommands = {
             writeAssetBatch: vi.fn(async () => []),
             writeAssetSingle: vi.fn(async () => ({ k: 'ok' })),
@@ -805,6 +815,7 @@ describe('the refusal fires before any write, wherever the marker sits and whate
         } finally {
             vi.doUnmock(import('../../platform'))
             vi.doUnmock(import('../../storage/tauriAssetBatch'))
+            vi.doUnmock('@tauri-apps/api/core')
             vi.resetModules()
         }
     })

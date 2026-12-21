@@ -34,6 +34,8 @@ import type { ScheduledRunner } from './scheduledRun'
  * On the native path the drain also asks the intake for a `report` pass, since a runner outcome of the host reaches the page only
  * through the intake; the state-file part of the drain covers the ledger the page wrote before the host took over.
  *
+ * A Node page takes the viewer boot (`bootNodeViewer`) instead: it never loads the runner or a claim port.
+ *
  * `runnerStatus()` is `waiting-for-host` until the boot ends or the probe answers; `no-host` without the Tauri store; `running`
  * once the boot ended with a port (a runner start that rejects afterwards leaves it, and is retried by the next start);
  * `gave-up` when the probe gave up, the host refused the page, or the boot rejected before it ended. Each change is an event.
@@ -45,6 +47,7 @@ let portKind: 'native' | 'state-file' | null = null
 let bootReady = false
 let continued = false
 let nativeSyncStart: (trigger: 'boot') => Promise<void> = async () => { }
+let stopViewer: (() => void) | null = null
 
 /** What the runner is doing now; see the header for the values. The state itself lives in `scheduleRunnerStatus`. */
 export function runnerStatus(): ScheduleRunnerStatus {
@@ -186,6 +189,26 @@ async function bootNative(owner: ScheduleOwner): Promise<void> {
     await startScheduledRunsIfOn()
 }
 
+/**
+ * A Node page is a viewer: the server owns the state and nothing runs on the page, so there is no claim port, no boot pass over
+ * claims and no runner. The drain shows the stored outcomes and the server's notices, and the poll asks for it when the doc
+ * moved. A server without the schedule state leaves the page as it was.
+ */
+async function bootNodeViewer(): Promise<void> {
+    setStatus('no-host')
+    const { openNodeBackend } = await import('./scheduleStateNode')
+    if (await openNodeBackend('run') === 'unsupported') {
+        return
+    }
+    const reports = stateFileDrain()
+    const viewer = await import('./scheduleNoticeViewer')
+    setReportDrain(async (ids) => {
+        await reports(ids)
+        await viewer.drainNotices()
+    })
+    stopViewer = viewer.startNoticeViewer()
+}
+
 async function continueBoot(state: NativeSyncAnswer, owner: ScheduleOwner): Promise<void> {
     if (state === 'open') {
         await bootNative(owner)
@@ -205,7 +228,12 @@ export async function scheduledRunsAtBoot(): Promise<void> {
 
 async function bootPage(): Promise<void> {
     const { getAppStoreKind } = await import('src/ts/storage/store/appStore')
-    if (await getAppStoreKind() !== 'tauri') {
+    const kind = await getAppStoreKind()
+    if (kind === 'node') {
+        await bootNodeViewer()
+        return
+    }
+    if (kind !== 'tauri') {
         setStatus('no-host')
         return
     }
@@ -242,6 +270,8 @@ async function bootPage(): Promise<void> {
 
 /** Forgets the page's port and runner between tests. */
 export function resetScheduledRunBootForTests(): void {
+    stopViewer?.()
+    stopViewer = null
     started = null
     port = null
     portKind = null

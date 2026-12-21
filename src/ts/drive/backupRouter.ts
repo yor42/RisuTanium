@@ -62,7 +62,8 @@ export interface PickedRoute {
     card?: true
     /**
      * The content link the host captured for this pick: a link when one was captured, null when the pick was armed and
-     * nothing was captured, undefined when no capture was armed. Only the `.bin` restore reads it.
+     * nothing was captured, undefined when no capture was armed. The `.bin` restore and the `.rtb` restore read it; a
+     * first-run `.rtb` restore ignores it.
      */
     native?: NativeSource | null
 }
@@ -99,9 +100,10 @@ function realRouterDeps(route: PickedRoute): RouterDeps {
                 if (route.card === true) {
                     run.card = true
                 }
-                return runRtbRestore(pickedRtbOf(file), {}, run)
+                // The Welcome first-run restore carries no link: it stays on the in-page copy.
+                return runRtbRestore(pickedRtbOf(file, route.firstRun === true ? undefined : route.native), {}, run)
             }
-            return runRtbRestore(pickedRtbOf(file))
+            return runRtbRestore(pickedRtbOf(file, route.native))
         },
     }
 }
@@ -286,7 +288,7 @@ function realOpenedRouterDeps(route: OpenedRoute): OpenedRouterDeps {
                 if (route.card === true) {
                     run.card = true
                 }
-                return runRtbRestore(pickedRtbOfSource(opened), {}, run)
+                return runRtbRestore(pickedRtbOfSource(route.firstRun === true ? { ...opened, native: undefined } : opened), {}, run)
             }
             return runRtbRestore(pickedRtbOfSource(opened))
         },

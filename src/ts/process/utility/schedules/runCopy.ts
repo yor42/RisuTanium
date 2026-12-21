@@ -147,6 +147,11 @@ export function outcomesSummary(count: number): string {
     return language.scheduledRuns.outcomesSummary(count)
 }
 
+/** The headline of a toast for results of a run that the server could not keep, so only their count is known. */
+export function outcomesNotKeptText(count: number): string {
+    return language.scheduledRuns.outcomesNotKept(count)
+}
+
 /** The groups of refusals to prepare a run that a person is told about; the silent ones (`none` below) are the person's own choice or a full day. */
 export type PrepareGroup = 'key' | 'connection' | 'too-large' | 'conversation' | 'generic'
 

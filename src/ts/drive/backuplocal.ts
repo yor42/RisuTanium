@@ -61,6 +61,7 @@ import { inlayAttachmentLimit } from "../process/files/inlayStore";
 import { parseInlayEntryName } from "./inlayBackupCodec";
 import { ExportReadError, nodePieceOpener, openFirstPiece, writeInlaysToBackup, type PieceOpener, type ReadPiece } from "./inlayBackupExport";
 import { createNativeImportPlanner } from "./nativeImportPlan";
+import { assetCopyRunning } from "./nativeRtbRestore";
 import { closeNativeJobQuietly, firstIndexDifference, nativeImportWorkers, openNativeImport, planNativeImport, readRoutingName, runNativeCopy, type NativeOpenResult, type NativePlanResult, type NativeSource } from "./nativeImport";
 import { chainHeldPieces, createHeldAssetJudge, type HeldAssetJudge, type HeldListingEntry, type HeldSource } from "./binAssetHeld";
 import { ANDROID_EXPORT_PIECE_BYTES, ANDROID_PIECE_SOURCE, DESKTOP_PIECE_SOURCE, desktopStreamingUsable, exportTauriPieceSource, nodeAssetPieceSource, nodePieceStore, type AssetPieceSource } from "./assetPieces";
@@ -3089,6 +3090,12 @@ function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | u
             }
 
             if (refuseBackupLoadWhileBusy(busy)) {
+                return refused('busy');
+            }
+
+            // A native asset copy of either kind may be running outside this page's busy entries (a previous page's job).
+            if (await assetCopyRunning()) {
+                alertError(language.backupLoadWorkInProgress);
                 return refused('busy');
             }
 

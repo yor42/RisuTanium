@@ -251,7 +251,7 @@ describe('the start-up .bin import never writes a cold-storage unit (Gate 1 C1)'
 
     // Guard for the installed store: the clears go through the page's app store, which is the one the boot installs into, and a
     // boot import never lists, sweeps or deletes a consent key. The consent bytes are planted before the import.
-    test('T-OB1 boot_bin_import_clears_reach_the_installed_store: the four consent keys are cleared, the folder undo journal and every other key are untouched', async () => {
+    test('T-OB1 boot_bin_import_clears_reach_the_installed_store: the consent keys are cleared and the delete switch is written off, the folder undo journal and every other key are untouched', async () => {
         const boot = await openBoot()
         const encode = (text: string) => new TextEncoder().encode(text)
         const planted = new Map<string, Uint8Array>([
@@ -260,7 +260,9 @@ describe('the start-up .bin import never writes a cold-storage unit (Gate 1 C1)'
             ['consent/folder-bindings.json', encode('{"v":1,"bindings":{"ws1":{"canon":"C:\\\\work\\\\x","at":1}}}')],
             ['consent/script-approvals.json', encode('{"v":1,"approvals":{"ws1":{"abcd1234":{"hash":"' + 'a'.repeat(64) + '","at":1}}}}')],
         ])
+        const SWITCH = 'consent/folder-delete-switch.json'
         const journal = encode('{"undo":"journal"}')
+        boot.w.store.plant(SWITCH, encode('{"v":1,"on":true,"epoch":"0123456789abcdef0123456789abcdef"}'))
         for (const [key, bytes] of planted) {
             boot.w.store.plant(key, bytes)
         }
@@ -276,10 +278,11 @@ describe('the start-up .bin import never writes a cold-storage unit (Gate 1 C1)'
         expect(JSON.parse(text('consent/mcp-stdio-approvals.json'))).toEqual({ v: 1, approvals: { m1: { h1: { at: 1 } } } })
         expect(JSON.parse(text('consent/folder-bindings.json'))).toEqual({ v: 1, bindings: {} })
         expect(JSON.parse(text('consent/script-approvals.json'))).toEqual({ v: 1, approvals: {} })
+        expect(text(SWITCH)).toBe('{"v":1,"on":false}')
         expect(boot.w.store.peek('consent/folder-undo/ws1.json')).toEqual(journal)
         const later = boot.w.store.ops.slice(opsBefore)
         expect(later.filter((op) => (op.kind === 'delete' || op.kind === 'deleteMany') && JSON.stringify(op).includes('consent/'))).toEqual([])
-        expect(later.filter((op) => op.kind === 'write' && op.key.startsWith('consent/')).map((op) => op.key).sort()).toEqual(Object.keys(Object.fromEntries(planted)).sort())
+        expect(later.filter((op) => op.kind === 'write' && op.key.startsWith('consent/')).map((op) => op.key).sort()).toEqual([...Object.keys(Object.fromEntries(planted)), SWITCH].sort())
     })
     test('new behaviour: dismissing the picker (the input\'s cancel event) ends the flow cancelled, so the boot can ask again', async () => {
         await openBoot()

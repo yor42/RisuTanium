@@ -8,6 +8,7 @@
  * rows in `assistantManage.svelte.test.ts`).
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { language } from 'src/lang'
 
 const h = vi.hoisted(() => ({
     request: vi.fn(),
@@ -31,17 +32,20 @@ vi.mock('../../../storage/tauriByteTransport', async (importOriginal) => ({ ...(
 vi.mock('../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
 vi.mock('src/ts/connections/keyVaultStore.svelte', () => ({ vaultKnownPlaintexts: () => [] }))
 
+import { openHybridEntry } from '../../../../lib/Utility/hybridEntry'
+import { utilityOpen } from '../../../../lib/Utility/utilityGate'
 import { LLMFormat } from '../../../model/types'
 import { setPageStorageMode } from '../../../storage/pageStorageMode'
 import { DBState, selIdState } from '../../../stores.svelte'
 import { AppDataClient } from '../../mcp/appdata/appDataClient'
-import { isAppDataRun, REFUSAL, SCOPE, UNAVAILABLE } from '../../mcp/appdata/appDataRun'
+import { isAppDataRun, PRIVATE, REFUSAL, SCOPE, UNAVAILABLE } from '../../mcp/appdata/appDataRun'
 import { makeCharacter } from '../../mcp/appdata/tests/fixtures'
 import { makePreset } from '../../mcp/appdata/tests/moduleFixtures'
 import { resetServerChatGrantsForTests } from '../../mcp/serverChatGrants.svelte'
 import type { ToolLoopState } from '../../request/toolLoop'
 import { createAssistant, removeAssistantRecord, setAssistantReadsAppData } from '../assistants/assistantStore'
 import { deleteConversation, resetConversationWriter, setConversationHooks } from '../conversations/conversationStore'
+import { appDataReadingEntry, bindAppDataReading, clearAppDataReading, readingChaId } from '../appDataReading.svelte'
 import { newUtilityConversation, sendUtility, setUtilityAssistant, setUtilityPrompts, setUtilityWorkspace, utilityConversation, utilitySelection, type DeleteOldestPrompt } from '../utilityConversation.svelte'
 
 type Arg = { tools: Array<{ name: string }>, toolLoop?: ToolLoopState }
@@ -102,6 +106,8 @@ afterEach(() => {
     setConversationHooks(null)
     resetConversationWriter()
     select(-1)
+    clearAppDataReading()
+    utilityOpen.set(false)
 })
 
 function makeAssistant(flag?: unknown): string {
@@ -279,5 +285,185 @@ describe('T-REV1 the switch or the assistant going away refuses the next call of
             after = await call(loop, 'app_read', { kind: 'character', id: alice.chaId, part: 'info' })
         })
         expect(after).toBe(UNAVAILABLE)
+    })
+})
+describe('T-BIND the screen binds the character it was opened from, as the target only', () => {
+    const readAlice = (loop: ToolLoopState) => call(loop, 'app_read', { kind: 'character', id: alice.chaId, part: 'info' })
+    const readBob = (loop: ToolLoopState) => call(loop, 'app_read', { kind: 'character', id: bob.chaId, part: 'info' })
+
+    test('R T-BIND1: the entry opened over Alice binds her; with no selection her card, chat and info are read unasked', async () => {
+        const id = makeAssistant(true)
+        select(0)
+        expect(await openHybridEntry({ readingChaId: alice.chaId })).toBe(true)
+        select(-1)
+        h.confirm.mockResolvedValue(false)
+        let info = ''
+        let chat = ''
+        await send(id, async (loop) => {
+            info = await readAlice(loop)
+            chat = await call(loop, 'app_read_chat', {})
+        })
+        expect(info).toContain('ALICE-DESC')
+        expect(chat).toContain('"entries"')
+        expect(h.confirm).not.toHaveBeenCalled()
+    })
+
+    test('C T-BIND2: the binding is a target, not a grant: Bob still asks once, and a no leaves him unread', async () => {
+        const id = makeAssistant(true)
+        bindAppDataReading(alice.chaId)
+        select(-1)
+        h.confirm.mockResolvedValue(false)
+        let bobText = ''
+        await send(id, async (loop) => {
+            bobText = await readBob(loop)
+        })
+        expect(bobText).toBe(SCOPE)
+        expect(h.confirm).toHaveBeenCalledTimes(1)
+        expect(h.confirm.mock.calls[0][0]).toContain('"Bob"')
+    })
+
+    test('C T-BIND3: a selection wins over the binding', async () => {
+        const id = makeAssistant(true)
+        bindAppDataReading(alice.chaId)
+        select(1)
+        h.confirm.mockResolvedValue(false)
+        let own = ''
+        let other = ''
+        await send(id, async (loop) => {
+            own = await readBob(loop)
+            other = await readAlice(loop)
+        })
+        expect(own).toContain('BOB-DESC')
+        expect(other).toBe(SCOPE)
+    })
+
+    test.each([
+        ['trashed', () => { (alice as unknown as { trashTime: number }).trashTime = 1 }],
+        ['deleted', () => { db().characters = [bob] }],
+        ['duplicated chaId', () => { db().characters.push({ ...alice }) }],
+        ['replaced by a group', () => { db().characters[0] = { ...alice, type: 'group' } }],
+    ] as const)('C T-BIND4: a binding whose card is %s gives no target, is cleared, and a restore does not revive it', async (_label, arrange) => {
+        const id = makeAssistant(true)
+        bindAppDataReading(alice.chaId)
+        select(-1)
+        arrange()
+        h.confirm.mockResolvedValue(false)
+        let info = ''
+        let chat = ''
+        await send(id, async (loop) => {
+            info = await readAlice(loop)
+            chat = await call(loop, 'app_read_chat', {})
+        })
+        expect(info).not.toContain('ALICE-DESC')
+        expect(chat).toBe(REFUSAL)
+        expect(readingChaId()).toBeNull()
+        // The card comes back: the binding does not.
+        db().characters = [alice, bob]
+        ;(alice as unknown as { trashTime?: number }).trashTime = 0
+        expect(appDataReadingEntry()).toBeNull()
+        h.confirm.mockClear()
+        let again = ''
+        await send(id, async (loop) => {
+            again = await readAlice(loop)
+        })
+        expect(again).toBe(SCOPE)
+        expect(h.confirm).toHaveBeenCalledTimes(1)
+    })
+
+    test('C T-BIND5: a private bound card still asks the private question; a no leaves it unread', async () => {
+        const id = makeAssistant(true)
+        ;(alice as unknown as { license: string }).license = 'private'
+        bindAppDataReading(alice.chaId)
+        select(-1)
+        h.confirm.mockResolvedValue(false)
+        let info = ''
+        await send(id, async (loop) => {
+            info = await readAlice(loop)
+        })
+        expect(info).toBe(PRIVATE)
+        expect(h.confirm).toHaveBeenCalledTimes(1)
+        expect(h.confirm.mock.calls[0][0]).toBe(language.utility.appDataAskPrivate('Alice'))
+    })
+
+    test('C T-BIND6: clearing the binding mid-run drops the target for good; rebinding the same card does not restore it', async () => {
+        const id = makeAssistant(true)
+        bindAppDataReading(alice.chaId)
+        select(-1)
+        h.confirm.mockResolvedValue(false)
+        const reads: string[] = []
+        await send(id, async (loop) => {
+            reads.push(await readAlice(loop))
+            clearAppDataReading()
+            bindAppDataReading(alice.chaId)
+            reads.push(await readAlice(loop))
+        })
+        expect(reads[0]).toContain('ALICE-DESC')
+        expect(reads[1]).toBe(SCOPE)
+        expect(h.confirm).toHaveBeenCalledTimes(1)
+        expect(h.confirm.mock.calls[0][0]).toContain('"Alice"')
+    })
+
+    test('C T-BIND6b: after the drop the chat of the dropped card is refused, Alice asks like any other, and a card opened later keeps working', async () => {
+        const id = makeAssistant(true)
+        bindAppDataReading(alice.chaId)
+        select(-1)
+        h.confirm.mockResolvedValue(false)
+        const seenTexts: Record<string, string> = {}
+        await send(id, async (loop) => {
+            clearAppDataReading()
+            seenTexts.chat = await call(loop, 'app_read_chat', {})
+            seenTexts.alice = await readAlice(loop)
+            seenTexts.open = await call(loop, 'app_open_character', { id: alice.chaId })
+            h.confirm.mockResolvedValue(true)
+            await call(loop, 'app_open_character', { id: bob.chaId })
+            seenTexts.bobChat = await call(loop, 'app_read_chat', {})
+        })
+        expect(seenTexts.chat).toBe(REFUSAL)
+        expect(seenTexts.alice).toBe(SCOPE)
+        expect(seenTexts.open).not.toContain('opened')
+        expect(seenTexts.bobChat).toContain('"entries"')
+        expect(h.confirm.mock.calls.some((call) => String(call[0]).includes('"Alice"'))).toBe(true)
+    })
+
+    test('C: a reply started with no binding and no selection has no target, whatever is bound later', async () => {
+        const id = makeAssistant(true)
+        select(-1)
+        h.confirm.mockResolvedValue(false)
+        let info = ''
+        await send(id, async (loop) => {
+            bindAppDataReading(alice.chaId)
+            info = await readAlice(loop)
+        })
+        expect(info).toBe(SCOPE)
+    })
+})
+
+describe('T-STOP6 the stop button of the app-data question', () => {
+    test('R: a stop answer aborts this reply, grants nothing and asks nothing more', async () => {
+        const id = makeAssistant(true)
+        const abortedAtCall: boolean[] = []
+        // As the real queue: a signal already aborted answers without showing the card.
+        h.confirm.mockImplementation(async (_text: string, options: { signal: AbortSignal, stop?: { label: string, onStop: () => void } }) => {
+            abortedAtCall.push(options.signal.aborted)
+            if (options.signal.aborted) {
+                return false
+            }
+            expect(options.stop?.label).toBe(language.utility.appDataAskStop)
+            options.stop?.onStop()
+            return false
+        })
+        const reads: string[] = []
+        await newUtilityConversation(async () => true)
+        utilityConversation.mode = 'hybrid'
+        expect(setUtilityAssistant(id)).toBe(true)
+        h.request.mockImplementation(async (arg: Arg) => {
+            reads.push(await call(arg.toolLoop!, 'app_read', { kind: 'character', id: bob.chaId, part: 'info' }))
+            reads.push(await call(arg.toolLoop!, 'app_read', { kind: 'character', id: bob.chaId, part: 'info' }))
+            return { type: 'success', result: 'reply' }
+        })
+        await sendUtility('p1', 'hello')
+        expect(reads).toEqual([SCOPE, SCOPE])
+        expect(abortedAtCall).toEqual([false, true])
+        expect(utilityConversation.turns[utilityConversation.turns.length - 1]?.state).toBe('stopped')
     })
 })
