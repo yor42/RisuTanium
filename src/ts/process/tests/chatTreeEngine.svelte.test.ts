@@ -757,12 +757,12 @@ describe('candidates of one generation', () => {
         expect(requestChatDataMock.mock.calls.length).toBe(calls + 1)
     })
 
-    test('TB14: a streamed answer with two chunk keys stores the other key as a sibling that restores the start state', async () => {
+    test('TB14: a streamed answer with two generation keys (finish reason excluded) stores the other key as a sibling that restores the start state', async () => {
         const chat = simpleChat({ scriptstate: { start: 1 }, lastMemory: 'u0' })
         const held = holdNextRequest()
         const running = reroll(source)
         await until(() => requestChatDataMock.mock.calls.length > 0, 'the request')
-        held.pushChunk({ one: 'first', two: 'second' })
+        held.pushChunk({ '0': 'first', '1': 'second', __finish_reason: 'stop' })
         await settle()
         held.close()
         await running
