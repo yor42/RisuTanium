@@ -23,6 +23,18 @@ describe('sanitize memo store', () => {
     expect(memo.lookup('k2', false, false)).toBeUndefined()
   })
 
+  it('G: a slot hits only for the theme variant it was stored with, and a store overwrites it', () => {
+    const memo = make()
+    memo.store('k1', false, true, out(3), 'a')
+    expect(memo.lookup('k1', false, true, 'b')).toBeUndefined()
+    expect(memo.lookup('k1', false, true)).toBeUndefined()
+    expect(memo.lookup('k1', false, true, 'a')).toBe(out(3))
+    memo.store('k1', false, true, out(4), 'b')
+    expect(memo.lookup('k1', false, true, 'a')).toBeUndefined()
+    expect(memo.lookup('k1', false, true, 'b')).toBe(out(4))
+    expect(memo.stats().chars).toBe(2 + 4 + 1)
+  })
+
   it('G: at most `capacity` entries, the oldest is evicted first', () => {
     const memo = make()
     for (const key of ['k1', 'k2', 'k3', 'k4']) {

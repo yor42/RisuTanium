@@ -105,7 +105,7 @@ describe('the first call stores and the second hits', () => {
     { name: 'plain', input: () => '<p>t6h plain</p>', purePairs: 4 },
     { name: 'style', input: () => styleInput('.t6h{color:red}'), purePairs: 4 },
     { name: 'img with src', input: () => '<img src="blob:https://x.invalid/t6h">', purePairs: 2 },
-    { name: 'author deferred-src, no src', input: () => '<img alt="t6h" data-risu-deferred-src="https://x.invalid/t6h.png">', purePairs: 4 },
+    { name: 'author deferred-src, no src', input: () => '<img alt="t6h" data-risu-deferred-src="https://x.invalid/t6h.png">', purePairs: 3 },
     { name: 'CBS style body', input: () => styleInput('.t6hc{color:{{getglobalvar::c}} }', '{{getglobalvar::c}}'), purePairs: 0 },
   ]
 
@@ -123,7 +123,7 @@ describe('the first call stores and the second hits', () => {
         }
       }
     }
-    expect(expected).toBe(14)
+    expect(expected).toBe(13)
     expect(stats().hits - before.hits).toBe(expected)
     expect(stats().stores - before.stores).toBe(expected)
   })

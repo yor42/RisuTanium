@@ -192,10 +192,28 @@ describe('a body shows a string that was already sanitized', () => {
 
         setHideAll(true)
         await sample(b.target)
-        expect(b.target.querySelector('img')?.getAttribute('src')).toBe('/none.webp')
+        expect(b.target.querySelector('img')?.getAttribute('src')?.startsWith('data:image/svg+xml,')).toBe(true)
+        expect(b.target.querySelector('img')?.hasAttribute('data-risu-hidden-image')).toBe(true)
 
         setHideAll(false)
         await sample(b.target)
         expect(b.target.querySelector('img')?.getAttribute('src')).toBe('x10.png')
+    })
+
+    test('G T10b: a body with hidden images re-sanitizes when the color scheme changes', async () => {
+        setDb()
+        const setScheme = (darkbg: string) => { (DBState.db as unknown as { colorScheme: { darkbg: string } }).colorScheme = { darkbg } }
+        setHideAll(true)
+        setScheme('#111111')
+        const a = mountBody('A-T10b')
+        await answerParse(0, '<img src="x10b.png">')
+        await sample(a.target)
+        expect(decodeURIComponent(a.target.querySelector('img')?.getAttribute('src') ?? '')).toContain('#111111')
+
+        setScheme('#222222')
+        await sample(a.target)
+        const src = decodeURIComponent(a.target.querySelector('img')?.getAttribute('src') ?? '')
+        expect(src).toContain('#222222')
+        expect(src).not.toContain('#111111')
     })
 })

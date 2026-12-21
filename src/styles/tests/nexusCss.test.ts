@@ -36,7 +36,8 @@ const S0_NEW_PATHS = [
 
 // Selectors of utilities that UI-S0 may add without a `nexus` class. Every entry needs a stated reason.
 // .risu-hover-on-borderc:hover and its data-attribute twin (for controls whose class list is pinned, #1046) are the hovered text of controls that fill with the scheme borderc (#969); it sits under the hover media query and reads only a scheme role, so it adds no Nexus surface.
-const S0_NEW_UTILITIES: string[] = ['.risu-hover-on-borderc:hover, [data-risu-hover-on-borderc]:hover']
+// The three :where(img[data-risu-hidden-image]...) rules size the Hide All Images placeholder (#2484): zero specificity, keyed on the marker attribute the sanitizer sets, and each width/height rule yields to a size the card set, so they add no Nexus surface and cannot override a card or theme pack.
+const S0_NEW_UTILITIES: string[] = ['.risu-hover-on-borderc:hover, [data-risu-hover-on-borderc]:hover', ':where(img[data-risu-hidden-image])', ':where(img[data-risu-hidden-image]:not([width]))', ':where(img[data-risu-hidden-image]:not([height]))']
 
 interface ScanSource { base: string, pattern: string, negated: boolean }
 interface TailwindCompiler {

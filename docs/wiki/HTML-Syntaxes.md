@@ -22,7 +22,7 @@ DOMPurify runs with its normal safe allow-list. It always removes `<script>`, `o
   <!-- src/ts/parser/parser.svelte.ts:113-119 -->
 - **Images**: If `loading` and `decoding` are not set, the app adds `loading="lazy" decoding="async"` to `<img>`.
   <!-- src/ts/parser/parser.svelte.ts:65-72 -->
-- **"Hide All Images" setting**: When this setting is on, the app replaces the source of `<img>` with a local placeholder (`/none.webp`). The exception is the tiny built-in transparent GIF. The app also removes the `background-image` property and the `background: url(...)` property from any inline `style`.
+- **"Hide All Images" setting**: When this setting is on, the app shows a placeholder frame, drawn in the current color scheme, in place of every image: `<img>` and `<input type="image">` sources (including `srcset`), `<video poster>`, `background` attributes, and SVG `<image>` and `<feImage>` links. It also replaces every `url(...)` and `image-set(...)` in inline `style` attributes and `<style>` blocks. The exceptions are the tiny built-in transparent GIF, `url(#id)` references to the same document, and `@font-face` and `@import` rules. Image assets and inlays from `{{img::...}}`, `{{asset::...}}` and similar functions show the placeholder too, and `{{bg::...}}` shows nothing.
   <!-- src/ts/parser/parser.svelte.ts:53-63,76-87; src/lang/en.ts:283,1031 -->
 
 All other markup follows the normal safe HTML rules of the browser. Standard tags such as `<div>`, `<span>`, `<img>`, `<video>`, `<audio>`, `<details>`/`<summary>`, and `<table>` are allowed. `<script>` and inline event handlers never survive.

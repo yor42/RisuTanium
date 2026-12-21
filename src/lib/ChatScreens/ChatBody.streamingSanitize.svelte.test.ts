@@ -491,7 +491,7 @@ describe('flags and teardown', () => {
 
         dbOf().hideAllImages = true
         await advance(125)
-        expect(body.target.querySelector('img')?.getAttribute('src')).toBe('/none.webp')
+        expect(body.target.querySelector('img')?.getAttribute('src')?.startsWith('data:image/svg+xml,')).toBe(true)
         dbOf().hideAllImages = false
         await advance(125)
         expect(body.target.querySelector('img')?.getAttribute('src')).toBe('x.png')
