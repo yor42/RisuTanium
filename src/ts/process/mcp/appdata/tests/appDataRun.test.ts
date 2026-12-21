@@ -23,7 +23,7 @@ describe('registerAppDataRun', () => {
         const loop = newToolLoop(new AbortController().signal)
         expect(isAppDataRun(loop)).toBe(false)
         const asker = async () => true
-        registerAppDataRun(loop, { subject, asker })
+        registerAppDataRun(loop, { target: irisTargetFromSubject(subject), asker })
         expect(isAppDataRun(loop)).toBe(true)
         expect(irisTargetOf({ toolLoop: loop })).toEqual({ kind: 'character', subject })
         expect(initialTargetOf(loop)).toBe(irisTargetOf({ toolLoop: loop }))
@@ -36,9 +36,21 @@ describe('registerAppDataRun', () => {
         install([a])
         const target = Object.freeze({ kind: 'character-id' as const, chaId: a.chaId })
         const loop = newToolLoop(null)
-        registerAppDataRun(loop, { subject: subjectOf(a), target })
+        registerAppDataRun(loop, { target })
         expect(irisTargetOf({ toolLoop: loop })).toBe(target)
         expect(scopeOf(loop)).toEqual(new Set([a.chaId]))
+    })
+
+    test('T-REG2 a run registered with no target has an empty scope, whatever else the input carries', () => {
+        const a = makeCharacter({ name: 'Alice' })
+        install([a])
+        // Not a literal: the extra `subject` must not stand in for the missing target.
+        const input = { subject: subjectOf(a), target: null }
+        const loop = newToolLoop(null)
+        registerAppDataRun(loop, input)
+        expect(irisTargetOf({ toolLoop: loop })).toBeNull()
+        expect(initialTargetOf(loop)).toBeNull()
+        expect(scopeOf(loop).size).toBe(0)
     })
 })
 

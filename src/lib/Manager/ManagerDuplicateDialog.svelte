@@ -61,6 +61,7 @@
                 <ul class="list-disc pl-6" data-testid="manager-duplicate-skips">
                     <li>{language.utility.manager.duplicateSkipsNotes}</li>
                     <li>{language.utility.manager.duplicateSkipsFolders}</li>
+                    <li>{language.utility.manager.duplicateSkipsReadsAppData}</li>
                 </ul>
             </div>
             {#if notice !== ''}

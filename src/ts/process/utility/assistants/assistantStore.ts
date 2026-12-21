@@ -122,7 +122,8 @@ export function setAssistantPreset(id: string, presetId: string): AssistantWrite
 
 /**
  * Copies an assistant under a new id. Only `v`, `presetId`, `name`, `memory`, a string `persona`, a non-empty key-form `icon` and
- * the key-form entries of `states` are copied: an unknown key may carry data scoped to the old identity. The copy shares the
+ * the key-form entries of `states` are copied: an unknown key may carry data scoped to the old identity, and the app-data
+ * switch is not copied, so a copy starts with no access to the user's app data. The copy shares the
  * image keys, which name content-addressed assets, so no asset is duplicated.
  */
 export function duplicateAssistant(id: string, name?: string): AssistantWrite {
@@ -327,6 +328,20 @@ export function setAssistantMemory(id: string, on: boolean): AssistantWrite {
         return { ok: false, reason: found.refusal }
     }
     assign(replaceAt(list, found.at, { ...found.record, memory: on }))
+    return { ok: true, id }
+}
+
+/** Turns the assistant's app-data reading on or off; the flag only. The identity and every other key stay. */
+export function setAssistantReadsAppData(id: string, on: boolean): AssistantWrite {
+    const list = liveList()
+    if (list === null) {
+        return { ok: false, reason: 'container' }
+    }
+    const found = target(list, id)
+    if ('refusal' in found) {
+        return { ok: false, reason: found.refusal }
+    }
+    assign(replaceAt(list, found.at, { ...found.record, readsAppData: on }))
     return { ok: true, id }
 }
 

@@ -8,7 +8,7 @@ import { DBState } from 'src/ts/stores.svelte'
 import { createRunSubject, originOf, type RunSubject } from 'src/ts/process/chatOrigin'
 import { newToolLoop, type ToolLoopState } from 'src/ts/process/request/toolLoop'
 import { suppressInterceptorsFor } from 'src/ts/process/request/interceptorSuppression'
-import type { IrisTarget } from 'src/ts/iris/irisTarget'
+import { irisTargetFromSubject, type IrisTarget } from 'src/ts/iris/irisTarget'
 import { registerAppDataRun, type AppDataAsker } from '../appDataRun'
 import { makeDb } from './fixtures'
 
@@ -31,12 +31,12 @@ export interface Started extends CallContext {
 }
 
 /** A registered app-data run whose initial target is `owner`'s subject, with the interceptor suppression a real run has. */
-export function startRun(owner: character, options: { asker?: AppDataAsker, chatIndex?: number, target?: IrisTarget } = {}): Started {
-    const controller = new AbortController()
+export function startRun(owner: character, options: { asker?: AppDataAsker, chatIndex?: number, target?: IrisTarget, allowed?: () => boolean, controller?: AbortController } = {}): Started {
+    const controller = options.controller ?? new AbortController()
     suppressInterceptorsFor(controller.signal)
     const toolLoop = newToolLoop(controller.signal)
     const subject = subjectOf(owner, options.chatIndex)
-    registerAppDataRun(toolLoop, { subject, asker: options.asker, target: options.target })
+    registerAppDataRun(toolLoop, { target: options.target ?? irisTargetFromSubject(subject), asker: options.asker, allowed: options.allowed })
     return { subject, toolLoop, signal: controller.signal }
 }
 

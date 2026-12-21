@@ -383,7 +383,7 @@ describe('the delete step (T6)', () => {
 
         const steps = assistantDeleteStepsInOrder()
         expect(steps.map((step) => [step.key, step.order])).toEqual([['grants', 100]])
-        expect(steps[0].describe({ raw: null, index: 0, readable: true, id: 'a1', presetId: 'p1', name: null, memory: false, persona: '', icon: '', states: new Map() })).toBeNull()
+        expect(steps[0].describe({ raw: null, index: 0, readable: true, id: 'a1', presetId: 'p1', name: null, memory: false, readsAppData: false, persona: '', icon: '', states: new Map() })).toBeNull()
 
         resetAssistantDeleteSteps()
         registerFolderGrantsDeleteStep()

@@ -7,7 +7,7 @@
     import { managerStartState, startFromManager, type ManagerStartMode } from 'src/ts/manager/managerStart'
     import { assistantLabel } from 'src/ts/process/utility/assistants/assistantLifecycle'
     import { findAssistant } from 'src/ts/process/utility/assistants/assistantModel'
-    import { clearDefaultAssistant, renameAssistant, setAssistantPreset, setAssistantPersona, setDefaultAssistant, type AssistantWrite } from 'src/ts/process/utility/assistants/assistantStore'
+    import { clearDefaultAssistant, renameAssistant, setAssistantPreset, setAssistantPersona, setAssistantReadsAppData, setDefaultAssistant, type AssistantWrite } from 'src/ts/process/utility/assistants/assistantStore'
     import { shownModes } from 'src/ts/storage/homeModes'
     import { DBState } from 'src/ts/stores.svelte'
     import Button from '../UI/GUI/Button.svelte'
@@ -91,6 +91,12 @@
         }
         else {
             report(setDefaultAssistant(id))
+        }
+    }
+
+    function toggleReadsAppData(): void {
+        if (view !== undefined) {
+            report(setAssistantReadsAppData(id, !view.readsAppData))
         }
     }
 
@@ -217,6 +223,25 @@
             {#if isDefault}
                 <ManagerStartupResume />
             {/if}
+        </div>
+
+        <div class="flex flex-col gap-2 border-t border-darkborderc pt-4" data-testid="manager-assistant-reads-app-data" data-part="manager-section">
+            <button
+                type="button"
+                role="switch"
+                class="risu-focus-ring flex min-h-11 w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left text-textcolor {view.readsAppData ? 'border-borderc bg-selected/30' : 'border-darkborderc bg-darkbg'}"
+                aria-checked={view.readsAppData}
+                disabled={busy}
+                data-testid="manager-reads-app-data-switch"
+                data-part="manager-switch"
+                onclick={toggleReadsAppData}
+            >
+                <span class="min-w-0 [overflow-wrap:anywhere]">{language.utility.manager.assistantReadsAppData}</span>
+                <span class="flex h-6 w-10 shrink-0 items-center rounded-full border border-borderc px-0.5 {view.readsAppData ? 'justify-end bg-selected' : ''}" aria-hidden="true" data-part="manager-switch-track">
+                    <span class="h-5 w-5 rounded-full bg-textcolor" data-part="manager-switch-thumb"></span>
+                </span>
+            </button>
+            <p class="text-sm text-textcolor2" data-testid="manager-reads-app-data-help" data-part="manager-reads-app-data-help">{language.utility.manager.assistantReadsAppDataHelp}</p>
         </div>
 
         <div data-testid="manager-assistant-memory" data-assistant-id={id}>

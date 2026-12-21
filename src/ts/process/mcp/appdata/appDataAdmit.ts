@@ -147,6 +147,8 @@ export interface LoadOptions {
     readCold?: (stub: Slot) => Promise<ColdCopyOutcome>
     /** The chat of the `chat` part in the loaded character; defaults to the page the character shows. */
     chatOf?: (loaded: character) => Chat | null
+    /** The chaIds of private characters the user confirmed for this run; matched by the admitted item's phase-1 chaId, never by the loaded copy's. */
+    privateGranted?: ReadonlySet<string>
 }
 
 export type LoadResult =
@@ -165,7 +167,7 @@ function shownChat(loaded: character): Chat | null {
 
 /**
  * Phase 2: the loaded copy of an admitted item. A cold stub is read as an independent copy (nothing is installed);
- * a live slot is read in place. A group or private character is refused whatever the part.
+ * a live slot is read in place. A group is refused whatever the part, and a private character unless `privateGranted` names it.
  */
 export async function loadAdmitted(item: AdmittedItem, part: AppDataPart, options: LoadOptions): Promise<LoadResult> {
     let source: Slot = item.slot
@@ -184,7 +186,7 @@ export async function loadAdmitted(item: AdmittedItem, part: AppDataPart, option
     if (source.type === 'group') {
         return { status: 'group' }
     }
-    if (source.license === 'private') {
+    if (source.license === 'private' && options.privateGranted?.has(item.chaId) !== true) {
         return { status: 'private' }
     }
     let chat: Chat | null = null

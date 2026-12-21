@@ -1,7 +1,7 @@
 /**
  * Hybrid assistants: stored as data in `DBState.db.utilityAssistants`, never as code.
  *
- * Format v1. The field is an array of open-JSON records `{v: 1, id, presetId, name?, memory?, persona?, icon?, states?}` and the default is the
+ * Format v1. The field is an array of open-JSON records `{v: 1, id, presetId, name?, memory?, readsAppData?, persona?, icon?, states?}` and the default is the
  * separate string `DBState.db.defaultUtilityAssistantId`:
  * - `id`: a UUID v4 made once at creation and never reissued. Every lookup is by this exact id; a name, a preset or a
  *   position never stands in for it.
@@ -9,6 +9,7 @@
  *   that no longer exists is repaired by pointing the assistant at another one; the identity does not change.
  * - `name`: optional, read only when it is a string.
  * - `memory`: reserved for the assistant memory; read as false unless it is a boolean.
+ * - `readsAppData`: whether the assistant's runs may read the user's app data; off unless it is the boolean `true`.
  * - `persona`: optional text a Hybrid chat of this assistant sends in place of its preset's persona. Absent reads as an
  *   empty string; a value that is not a string reads as null (unreadable), is never sent and is never rewritten.
  * - `icon`: optional asset key (`assets/<hash>.<ext>`) of the assistant's picture. Absent or `''` reads as `''`; any other
@@ -34,6 +35,7 @@ export interface UtilityAssistantRecord {
     presetId: string
     name?: string
     memory?: boolean
+    readsAppData?: boolean
     persona?: string
     icon?: string
     states?: Record<string, string>
@@ -78,6 +80,8 @@ export interface AssistantView {
     presetId: string | null
     name: string | null
     memory: boolean
+    /** Whether the assistant may read the user's app data in its runs: true only for a stored `true`, so a missing or non-boolean value is off. */
+    readsAppData: boolean
     /** The assistant's own persona text as stored, `''` when the key is absent, null when the stored value is not a string. */
     persona: string | null
     /** The assistant's icon key, `''` when the key is absent or `''`, null when the stored value is not an asset key. */
@@ -141,7 +145,7 @@ export function readAssistants(stored: unknown): AssistantView[] {
     const seen = new Set<string>()
     return stored.map((raw: unknown, index): AssistantView => {
         const record = isObject(raw) ? raw : null
-        const unreadable: AssistantView = { raw, index, readable: false, id: null, presetId: null, name: null, memory: false, persona: null, icon: null, states: null }
+        const unreadable: AssistantView = { raw, index, readable: false, id: null, presetId: null, name: null, memory: false, readsAppData: false, persona: null, icon: null, states: null }
         if (record === null || record.v !== 1 || !nonEmptyString(record.id) || !nonEmptyString(record.presetId) || seen.has(record.id)) {
             return unreadable
         }
@@ -154,6 +158,7 @@ export function readAssistants(stored: unknown): AssistantView[] {
             presetId: record.presetId,
             name: typeof record.name === 'string' ? record.name : null,
             memory: record.memory === true,
+            readsAppData: record.readsAppData === true,
             persona: record.persona === undefined ? '' : typeof record.persona === 'string' ? record.persona : null,
             icon: readIcon(record.icon),
             states: readStates(record.states),

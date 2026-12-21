@@ -5,7 +5,7 @@ import { CHECKLIST_TOOL, CHECKLIST_URL } from '../mcp/checklistclient'
 import { REMIND_TOOL, REMIND_URL } from '../mcp/remindclient'
 import { DELEGATE_TOOL, DELEGATE_URL } from '../mcp/delegateclient'
 import { FOLDER_READ_TOOLS, FOLDER_WRITE_TOOLS } from '../mcp/folderclient'
-import { APPDATA_TOOLS, APPDATA_URL } from '../mcp/appdata/appDataClient'
+import { APPDATA_READ_TOOLS, APPDATA_TOOLS, APPDATA_URL } from '../mcp/appdata/appDataClient'
 import type { RunSkill } from './library/runSkills'
 
 /** The client URL of the workspace tools. */
@@ -42,8 +42,11 @@ export function advertisedFor(input: { mode: 'utility' | 'hybrid', workspace: To
         return { tools: readOnlyTools, advertised: new Set(readOnlyTools.map((tool) => advertisedToolKey(tool.name, tool.mcpURL))) }
     }
     const checklistTools: AdvertisedTool[] = input.checklist === true ? [{ ...CHECKLIST_TOOL, mcpURL: CHECKLIST_URL }] : []
-    // `appData` (default off; nothing sets it yet) adds the app-data tools after the other tools of either kind of run, never in a read-only request.
-    const appDataTools: AdvertisedTool[] = input.appData === true ? APPDATA_TOOLS.map((tool) => ({ ...tool, mcpURL: APPDATA_URL })) : []
+    // `appData` (default off; only a run registered as an app-data run sets it) adds the five read tools after the other tools of either kind
+    // of run, never in a read-only request. `app_open_character` stays unadvertised, so a run cannot move its own target.
+    const appDataTools: AdvertisedTool[] = input.appData === true
+        ? APPDATA_TOOLS.filter((tool) => APPDATA_READ_TOOLS.includes(tool.name)).map((tool) => ({ ...tool, mcpURL: APPDATA_URL }))
+        : []
     if (input.workspace === null) {
         // `delegate` is offered only with the pure tools: a sub-task never holds a tool its parent could not be offered.
         const delegateTools: AdvertisedTool[] = input.delegate === true && input.pure === true ? [{ ...DELEGATE_TOOL, mcpURL: DELEGATE_URL }] : []

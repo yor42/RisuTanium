@@ -54,7 +54,7 @@ describe('T-REG1 a call needs a registered run that skips interceptors', () => {
         expect(textOf(await client.callTool(tool, args, { subject: subjectOf(a), toolLoop: unregistered }))).toBe(UNAVAILABLE)
         // Registered, but its signal was never marked: the plugin interceptors would still see its requests.
         const loop = newToolLoop(new AbortController().signal)
-        registerAppDataRun(loop, { subject: subjectOf(a) })
+        registerAppDataRun(loop, { target: irisTargetFromSubject(subjectOf(a)) })
         expect(textOf(await client.callTool(tool, args, { subject: subjectOf(a), toolLoop: loop }))).toBe(UNAVAILABLE)
         // The user's own call (the Playground) carries no loop at all.
         expect(textOf(await client.callTool(tool, args, { subject: subjectOf(a) }))).toBe(UNAVAILABLE)
@@ -62,7 +62,7 @@ describe('T-REG1 a call needs a registered run that skips interceptors', () => {
         expect(await client.callTool(tool, args, { subject: subjectOf(a), toolLoop: startRun(a).toolLoop })).not.toEqual([{ type: 'text', text: UNAVAILABLE }])
     })
 
-    test('the client lists no tool, so nothing advertises it', async () => {
+    test('the client lists no tool; a run offers them only through the flag of advertisedFor', async () => {
         expect(await client.getToolList()).toEqual([])
         expect(APPDATA_TOOLS.map((tool) => tool.name)).toEqual(['app_list', 'app_search', 'app_read', 'app_read_chat', 'app_read_settings', 'app_open_character'])
     })
@@ -234,20 +234,32 @@ describe('T-ADM1 admission at each call', () => {
 describe('T-PRIV1 and T-PRIV2 a private character is listable and openable and nothing more', () => {
     const PARTS = ['info', 'greetings', 'creator_notes', 'background', 'lorebook', 'regex', 'scripts']
 
-    test('T-PRIV1 live: every part and the chat are private for the target and for a granted character; the list shows it; open sets the target', async () => {
+    test('T-PRIV1 live: with no asker or a no, every part and the chat stay private for the target; the list shows it; open sets the target', async () => {
         const a = makeCharacter({ name: 'Alice', license: 'private', desc: 'PRIVATE-DESC' })
         const b = makeCharacter({ name: 'Bob', license: 'private', desc: 'PRIVATE-DESC-B' })
         install([a, b])
-        const run = startRun(a, { asker: async () => true })
-        for (const part of PARTS) {
-            expect(textOf(await client.callTool('app_read', { kind: 'character', id: a.chaId, part }, run)), part).toBe(PRIVATE)
-            expect(textOf(await client.callTool('app_read', { kind: 'character', id: b.chaId, part }, run)), part).toBe(PRIVATE)
+        for (const asker of [undefined, async () => false]) {
+            const run = startRun(a, { asker })
+            for (const part of PARTS) {
+                expect(textOf(await client.callTool('app_read', { kind: 'character', id: a.chaId, part }, run)), part).toBe(PRIVATE)
+            }
+            expect(textOf(await client.callTool('app_read_chat', {}, run))).toBe(PRIVATE)
+            expect((resultOf(await client.callTool('app_list', { kind: 'character' }, run)).items as unknown[]).length).toBe(2)
         }
-        expect(textOf(await client.callTool('app_read_chat', {}, run))).toBe(PRIVATE)
-        expect((resultOf(await client.callTool('app_list', { kind: 'character' }, run)).items as unknown[]).length).toBe(2)
-        expect(resultOf(await client.callTool('app_open_character', { id: b.chaId }, run)).opened).toMatchObject({ id: b.chaId, name: 'Bob' })
-        expect(irisTargetOf(run)).toEqual({ kind: 'character-id', chaId: b.chaId })
-        expect(textOf(await client.callTool('app_read_chat', {}, run))).toBe(PRIVATE)
+        const run = startRun(a, { asker: async () => false })
+        expect(textOf(await client.callTool('app_read', { kind: 'character', id: b.chaId, part: 'info' }, run))).toBe(SCOPE)
+        const opener = startRun(a, { asker: async (question) => question.kind === 'character' })
+        expect(resultOf(await client.callTool('app_open_character', { id: b.chaId }, opener)).opened).toMatchObject({ id: b.chaId, name: 'Bob' })
+        expect(irisTargetOf(opener)).toEqual({ kind: 'character-id', chaId: b.chaId })
+        expect(textOf(await client.callTool('app_read_chat', {}, opener))).toBe(PRIVATE)
+    })
+
+    test('T-PRIV1 yes: a confirmed private target reads its content and chat', async () => {
+        const a = makeCharacter({ name: 'Alice', license: 'private', desc: 'PRIVATE-DESC' })
+        install([a])
+        const run = startRun(a, { asker: async () => true })
+        expect(textOf(await client.callTool('app_read', { kind: 'character', id: a.chaId, part: 'info' }, run))).toContain('PRIVATE-DESC')
+        expect(resultOf(await client.callTool('app_read_chat', {}, run)).total).toBe(1)
     })
 
     test('T-PRIV1 cold: the licence of the loaded copy decides, since a stub carries none', async () => {
@@ -258,7 +270,7 @@ describe('T-PRIV1 and T-PRIV2 a private character is listable and openable and n
         install([a, stub])
         const reader = coldReader([full])
         const cold = new AppDataClient({ readCold: reader.read })
-        const run = startRun(a, { asker: async () => true })
+        const run = startRun(a, { asker: async (question) => question.kind === 'character' })
         expect(textOf(await cold.callTool('app_read', { kind: 'character', id: full.chaId, part: 'info' }, run))).toBe(PRIVATE)
         await cold.callTool('app_open_character', { id: full.chaId }, run)
         expect(textOf(await cold.callTool('app_read_chat', {}, run))).toBe(PRIVATE)
