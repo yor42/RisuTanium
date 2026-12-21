@@ -4,11 +4,14 @@
  * the same id (text and numbers compared by their text form), and a missing id
  * on either side leaves nothing to compare.
  *
+ * `databaseWriteProblem` refuses a `pluginV2` write that the save codec would
+ * refuse, whatever other keys the write carries.
+ *
  * Title labels: (R) marks a case that fails against a check that never refuses;
  * (G) marks a case that passes with or without the check.
  */
 import { describe, test, expect } from 'vitest'
-import { selectedCharacterMismatch } from '../characterWriteCheck'
+import { databaseWriteProblem, selectedCharacterMismatch } from '../characterWriteCheck'
 
 describe('selectedCharacterMismatch', () => {
     test('(R) two present ids that differ are a mismatch with a message', () => {
@@ -60,5 +63,51 @@ describe('selectedCharacterMismatch', () => {
     test('(R) the same unusable id held by the slot is accepted, another unusable id is a mismatch', () => {
         expect(selectedCharacterMismatch({ chaId: 'config' }, { chaId: 'config' })).toBeNull()
         expect(selectedCharacterMismatch({ chaId: 'preset' }, { chaId: 'config' })).not.toBeNull()
+    })
+})
+
+describe('databaseWriteProblem and pluginV2', () => {
+    const live = { characters: [] as unknown[] }
+
+    test.each<[string, unknown]>([
+        ['an object', {}],
+        ['a string', 'x'],
+        ['a list with a number entry', [1]],
+        ['a list with a Date entry', [new Date(0)]],
+        ['a list with a bigint entry', [1n]],
+        ['a list with a null entry', [null]],
+        ['a list with a list entry', [[]]],
+    ])('(R) a pluginV2 that is %s is refused with a reason naming pluginV2', (_label, pluginV2) => {
+        expect(databaseWriteProblem(live, { pluginV2 })).toEqual(expect.stringMatching(/pluginV2/))
+    })
+
+    test('(R) a cyclic pluginV2 entry is refused', () => {
+        const entry: Record<string, unknown> = { name: 'p' }
+        entry.self = entry
+        expect(databaseWriteProblem(live, { pluginV2: [entry] })).toEqual(expect.stringMatching(/pluginV2/))
+    })
+
+    test('(R) a pluginV2 that is not a list is refused when characters and modules ride along', () => {
+        expect(databaseWriteProblem(live, { characters: [], modules: [], pluginV2: {} })).toEqual(expect.stringMatching(/pluginV2/))
+    })
+
+    test('(R) a pluginV2 that is not a list is refused beside a modules list', () => {
+        expect(databaseWriteProblem(live, { modules: [], pluginV2: {} })).toEqual(expect.stringMatching(/pluginV2/))
+    })
+
+    test('(G) a modules value that is not a list is still refused whatever pluginV2 holds', () => {
+        expect(databaseWriteProblem(live, { modules: {}, pluginV2: [] })).toBe('modules must be a list.')
+    })
+
+    test.each<[string, Record<string, unknown>]>([
+        ['undefined', { pluginV2: undefined }],
+        ['null', { pluginV2: null }],
+        ['an empty list', { pluginV2: [] }],
+        ['a list of plugin objects', { pluginV2: [{ name: 'p', script: '' }] }],
+        ['a sparse list', { pluginV2: [, { name: 'p' }] }],
+        ['a modules list beside a valid list', { modules: [], pluginV2: [{ name: 'p' }] }],
+        ['no pluginV2 key', { modules: [] }],
+    ])('(G) %s is accepted, as the save codec accepts it', (_label, write) => {
+        expect(databaseWriteProblem(live, write)).toBeNull()
     })
 })

@@ -4767,6 +4767,7 @@ export const languageChineseTraditional = {
     "providerPermissionDenied": "使用者拒絕了外掛的模型供應商存取權限。",
     "inlayPermissionConsent": "外掛 {} 正在請求存取內嵌資源的權限，此操作可能允許它讀取、寫入或編輯內嵌資源。是否允許？",
     "sendChatConsent": "外掛 {} 正要求以您的名義送出對話訊息，這會觸發 AI 回應。要允許嗎？",
+    "embeddingConsent": "外掛 {} 正要求使用您的嵌入模型進行相似度搜尋，這可能會使用您的 API 金鑰將文字傳送到線上嵌入服務。要允許嗎？",
     "pluginV2Warning": "外掛 V2 被視為不安全，並會在未來版本停止運作。**請勿使用此版本的外掛。** 若您是此外掛的開發者，請儘快升級至 V3。",
     "createFolderOnBranch": "在分支上建立資料夾",
     "hamburgerButtonBottom": "將選單按鈕移至側邊欄底部",

@@ -593,7 +593,7 @@ describe('surface and outcomes', () => {
         '_removePluginStorage', '_removeSafeLocalStorage', '_setPluginStorage', '_setSafeLocalStorage',
         'addPluginChannelListener', 'addProvider', 'addRisuChatListener', 'addRisuReplacer', 'addRisuScriptHandler',
         'addTTSPostprocessor', 'addTTSPreprocessor', 'alert', 'alertConfirm', 'alertError', 'changeColorScheme',
-        'changeTextTheme', 'checkCharOrder', 'createInlay', 'createMutationObserver', 'getArg', 'getArgument',
+        'changeTextTheme', 'checkCharOrder', 'createEmbeddingIndex', 'createInlay', 'createMutationObserver', 'getArg', 'getArgument',
         'getChar', 'getCharacter', 'getCharacterFromIndex', 'getChatFromIndex', 'getColorScheme',
         'getCurrentCharacterIndex', 'getCurrentChatIndex', 'getCurrentLorebookEntries', 'getDatabase',
         'getFetchLogs', 'getLightCharacters', 'getLocalPluginStorage', 'getRootDocument', 'getRuntimeInfo',
@@ -603,7 +603,7 @@ describe('surface and outcomes', () => {
         'removeRisuReplacer', 'removeRisuScriptHandler', 'requestPluginPermission', 'risuFetch', 'runLLMModel',
         'saveAsset', 'saveSecretHeader', 'searchTranslationCache', 'sendChat', 'setArg', 'setArgument', 'setChar',
         'setCharacter', 'setCharacterToIndex', 'setChatPanel', 'setChatToIndex', 'setColorScheme',
-        'setCustomTextTheme', 'setDatabase', 'setDatabaseLite', 'showContainer', 'unregisterBodyIntercepter',
+        'setCustomTextTheme', 'setDatabase', 'setDatabaseLite', 'showContainer', 'similaritySearchScored', 'unregisterBodyIntercepter',
         'unregisterMCP', 'unregisterUIPart',
     ]
 

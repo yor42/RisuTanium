@@ -774,7 +774,7 @@ await Risuai.patchDatabase([
 ]);
 ```
 
-A malformed filter or patch throws before any permission prompt. Two operations of one patch may not write the same place or a place and a part of it. `__proto__`, `constructor` and `prototype` are not valid path segments, and `plugins` and the plugin storage index are read-only.
+A malformed filter or patch throws before any permission prompt. Two operations of one patch may not write the same place or a place and a part of it. `__proto__`, `constructor` and `prototype` are not valid path segments, and `plugins`, `pluginV2` and the plugin storage index are read-only. A write of `pluginV2` through `setDatabase()` or `setDatabaseLite()` is refused unless it is a list of plugin objects (or absent or null).
 
 **Filtered data is partial.** Do not send it back whole:
 
@@ -1274,6 +1274,35 @@ if (interceptor) {
 }
 ```
 
+### Embedding / Similarity Search
+
+Rank texts by how close they are to a query, using the user's own embedding model (the same setting Lua `similarity` uses). Both calls need the `'embedding'` permission:
+
+```javascript
+// One-shot: embeds the documents, then ranks them against the query
+const results = await Risuai.similaritySearchScored('cute cat', [
+  'A fluffy kitten playing with yarn',
+  'A large dog running in the park',
+  'A small cat sleeping on a windowsill'
+]);
+// [['A fluffy kitten...', 0.85], ['A small cat...', 0.82], ['A large dog...', 0.45]]
+
+// Repeated queries: build an index once
+const index = await Risuai.createEmbeddingIndex(); // null if the user denies
+if (index) {
+  await index.addText(['A fluffy kitten playing with yarn', 'A large dog running in the park']);
+  const ranked = await index.similaritySearchScored('cute cat');
+}
+```
+
+- A denied call resolves `[]` (`similaritySearchScored`) or `null` (`createEmbeddingIndex`), and a denied `index.addText()` does nothing. An index checks the permission on every call, so it stops working once the user answers no when it is asked again after 3 days.
+- Results are `[text, score]` pairs, highest score first. Duplicate documents and texts are embedded once.
+- The plugin cannot choose the model or the URL: the calls take no options, and extra arguments are ignored.
+
+**Fork-specific note (not upstream RisuAI):** a call with a malformed argument (a query that is not a string, a document list that is not an array of strings) throws before any permission prompt, even for a plugin the user has not allowed. Upstream asks first and returns `[]` or `null` for a denied plugin.
+
+**Fork-specific note (not upstream RisuAI):** `'embedding'` is its own permission and needs neither `'db'` nor `'dbWrite'`. The vectors of the texts a plugin embeds go into the same cache the app's other embedding features use, with no size limit, and stay there; backups carry that cache. An index keeps the custom embedding URL from when it was created, while the key is resolved on each call.
+
 ### Plugin Lifecycle
 
 #### Cleanup on Unload
@@ -1307,13 +1336,13 @@ if (granted) {
 }
 ```
 
-**Available permissions:** `'fetchLogs'`, `'db'`, `'dbWrite'`, `'mainDom'`, `'replacer'`, `'provider'`, `'sendChat'`, `'inlay'`
+**Available permissions:** `'fetchLogs'`, `'db'`, `'dbWrite'`, `'mainDom'`, `'replacer'`, `'provider'`, `'sendChat'`, `'embedding'`, `'inlay'`
 
 **Fork-specific note (not upstream RisuAI):** `'db'` covers `getDatabase()`, `setDatabase()`, `setDatabaseLite()`, `patchDatabase()`, `getCharacter()`, `setCharacter()`, `getChar()`, `setChar()`, `getCharacterFromIndex()`, `setCharacterToIndex()`, `getChatFromIndex()` and `setChatToIndex()`. `parseRisuChat()` and `getCurrentLorebookEntries()` read the selected character without it.
 
 **Fork-specific note (not upstream RisuAI):** `'dbWrite'` is also required by `setDatabase()`, `setDatabaseLite()`, `patchDatabase()`, `setCharacter()`, `setChar()`, `setCharacterToIndex()` and `setChatToIndex()`. If it is denied, the call rejects with an `Error` naming `'dbWrite'` and writes nothing. `parseRisuChat()` with `runVar: true` can change chat variables without either permission. `sendChat()` needs only `'sendChat'` to push a user message.
 
-**Fork-specific note (not upstream RisuAI):** `'db'`, `'dbWrite'`, `'replacer'`, `'provider'` and `'inlay'` are asked again when no grant from the last 3 days is stored, including through `requestPluginPermission()`. `'fetchLogs'`, `'mainDom'` and `'sendChat'` are remembered once granted. The grant is kept per plugin script, while the grant time is kept per plugin name.
+**Fork-specific note (not upstream RisuAI):** `'db'`, `'dbWrite'`, `'replacer'`, `'provider'`, `'embedding'` and `'inlay'` are asked again when no grant from the last 3 days is stored, including through `requestPluginPermission()`. `'fetchLogs'`, `'mainDom'` and `'sendChat'` are remembered once granted. The grant is kept per plugin script, while the grant time is kept per plugin name.
 
 ### Fetch Logs
 

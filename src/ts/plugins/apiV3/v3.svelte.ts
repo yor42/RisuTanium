@@ -57,6 +57,8 @@ import { loadRequestModule, loadSendModule, peekRequestModule, peekSendModule } 
 import { chatKeyOf, starterRefusalIn } from "src/ts/process/sendAdmission";
 import { beginWork } from "src/ts/process/chatOrigin";
 import { processScriptFull } from "src/ts/process/scripts";
+import { HypaProcesser } from "src/ts/process/memory/hypamemory";
+import { createEmbeddingApi } from "./pluginEmbedding";
 import { getModelInfo } from "src/ts/model/modellist";
 import type { ModelModeExtended } from "src/ts/process/request/shared";
 import { getModuleLorebooks } from "src/ts/process/modules";
@@ -100,6 +102,7 @@ const patchStaticReadOnlyPaths: DbPath[] = [
     ['plugins'],
     ['pluginCustomStorage', PLUGIN_STORAGE_INDEX_KEY],
     ['pluginCustomStorage', PLUGIN_STORAGE_LEGACY_MAP_KEY],
+    ['pluginV2'],
 ]
 
 const pluginChannel = new Map<string, Function>();
@@ -701,6 +704,7 @@ const permissionConsentTexts: Record<PluginPermission, () => string> = {
     replacer: () => language.replacerPermissionConsent,
     provider: () => language.providerPermissionConsent,
     sendChat: () => language.sendChatConsent,
+    embedding: () => language.embeddingConsent,
     inlay: () => language.inlayPermissionConsent,
 };
 const permissionReconfirm: Record<PluginPermission, boolean | 'periodically'> = {
@@ -711,6 +715,7 @@ const permissionReconfirm: Record<PluginPermission, boolean | 'periodically'> = 
     replacer: 'periodically',
     provider: 'periodically',
     sendChat: false,
+    embedding: 'periodically',
     inlay: 'periodically',
 };
 const isPluginPermission = (s: string): s is PluginPermission =>
@@ -2149,6 +2154,7 @@ export const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
                 usagePurpose: 'plugin',
             }, options.mode, options.abortSignal ?? null)
         },
+        ...createEmbeddingApi(() => getPermission('embedding'), () => new HypaProcesser()),
         sendChat: async (message: string) => {
             // CHORE-07 stage 7c-1: refuse before the permission prompt and
             // before `message` is ever pushed into the chat, so a plugin can

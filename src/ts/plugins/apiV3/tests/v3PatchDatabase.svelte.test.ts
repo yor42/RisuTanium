@@ -210,6 +210,7 @@ import { DBState, selectedCharID } from '../../../stores.svelte'
 import { decodeRisuSave } from '../../../storage/risuSave'
 import { RisuSaveEncoder } from '../../../storage/tests/risuSaveEncoder'
 import { installCharacterSaveMarks, resetCharacterSaveMarksForTest, WHOLE } from '../../../storage/characterSaveMarks'
+import { installDbWriteHook, uninstallDbWriteHook } from '../../../storage/dbWriteHook'
 import { MODULE_STUB_KEY, MODULE_STUB_VALUE } from '../../../storage/moduleStub'
 import { PLUGIN_STORAGE_INDEX_KEY, PLUGIN_STORAGE_LEGACY_MAP_KEY } from '../../../process/pluginStorageIndex'
 import { buildColdStub } from '../../../process/tests/coldStubFixture'
@@ -332,6 +333,19 @@ afterEach(() => {
     vi.restoreAllMocks()
 })
 
+/** `settingsMarked` stands in for the write hook, which is not installed here and marks a setter's settings write. */
+async function savedAfter(patch: (plugin: ReturnType<typeof api>) => Promise<unknown>, settingsMarked = false) {
+    const tracker = installMarks()
+    const encoder = new RisuSaveEncoder()
+    await encoder.init($state.snapshot(DBState.db) as Database, { compression: false })
+    // Mirrors saveDb()'s post-init trim.
+    tracker.character = tracker.character.length === 0 ? [] : [tracker.character[0]]
+    await patch(api())
+    flushSync()
+    tracker.pluginCustomStorage = tracker.pluginCustomStorage || settingsMarked
+    await encoder.set($state.snapshot(DBState.db) as Database, structuredClone(tracker) as toSaveType)
+    return await decodeRisuSave(new Uint8Array(encoder.encode()!))
+}
 async function expectRefused(operations: PatchOp[], message: RegExp): Promise<void> {
     const before = live()
     await expect(api().patchDatabase(operations)).rejects.toThrow(message)
@@ -541,19 +555,6 @@ describe('what is marked for save', () => {
 })
 
 describe('what is saved', () => {
-    /** `settingsMarked` stands in for the write hook, which is not installed here and marks a setter's settings write. */
-    async function savedAfter(patch: (plugin: ReturnType<typeof api>) => Promise<unknown>, settingsMarked = false) {
-        const tracker = installMarks()
-        const encoder = new RisuSaveEncoder()
-        await encoder.init($state.snapshot(DBState.db) as Database, { compression: false })
-        // Mirrors saveDb()'s post-init trim.
-        tracker.character = tracker.character.length === 0 ? [] : [tracker.character[0]]
-        await patch(api())
-        flushSync()
-        tracker.pluginCustomStorage = tracker.pluginCustomStorage || settingsMarked
-        await encoder.set($state.snapshot(DBState.db) as Database, structuredClone(tracker) as toSaveType)
-        return await decodeRisuSave(new Uint8Array(encoder.encode()!))
-    }
 
     test('guard P6: a message, a module name and a plugin storage field survive encode and decode, string and numeric ids alike', async () => {
         installDb([makeCharacter('a', 'Alpha'), makeCharacter(42, 'Numeric')], [makeModule('m1')], {})
@@ -594,6 +595,122 @@ describe('what is saved', () => {
         await expect(api().patchDatabase(operations)).resolves.toBe(true)
 
         expect(Object.keys(DBState.db.pluginCustomStorage ?? {})).toHaveLength(5000)
+    })
+})
+
+describe('one value written to two places', () => {
+    /** Installs the real write hook, so a write through `DBState.db` marks the character that owns the node. */
+    function installHookAndMarks(): toSaveType {
+        installDbWriteHook(DBState, { selectedChaId: () => undefined })
+        return installMarks()
+    }
+
+    afterEach(() => {
+        uninstallDbWriteHook()
+    })
+
+    test.each<[string, () => unknown, (character: Entry) => void]>([
+        ['object', () => ({ x: 1 }), (character) => { (character.extensions as { k: { x: number } }).k.x = 99 }],
+        ['array', () => [1, 2], (character) => { (character.extensions as { k: number[] }).k.push(3) }],
+    ])('guard D1: one %s value replaced into two characters is not shared after the patch', async (_label, makeValue, mutate) => {
+        const tracker = installHookAndMarks()
+        installDb([makeCharacter('a', 'Alpha', { extensions: { k: 0 } }), makeCharacter('b', 'Beta', { extensions: { k: 0 } })])
+        const shared = makeValue()
+
+        await api().patchDatabase([
+            { op: 'replace', path: ['characters', 0, 'extensions', 'k'], value: shared },
+            { op: 'replace', path: ['characters', 1, 'extensions', 'k'], value: shared },
+        ])
+        const before = $state.snapshot((DBState.db.characters[1] as unknown as Entry).extensions)
+        tracker.character.length = 0
+        mutate(DBState.db.characters[0] as unknown as Entry)
+
+        expect($state.snapshot((DBState.db.characters[1] as unknown as Entry).extensions)).toEqual(before)
+        expect(tracker.character).toEqual(['a'])
+    })
+})
+
+describe('pluginV2 stays a list the save codec accepts', () => {
+    /** A plugin whose db and dbWrite grants are already stored, so no prompt can precede a refusal. */
+    async function grantedApi() {
+        const plugin = makePlugin('v2-plugin')
+        for (const permission of ['db', 'dbWrite']) {
+            memStore.set(`hash:${plugin.script}_${permission}`, true)
+            memStore.set(`${plugin.name}_${permission}_lastGrantTime`, Date.now())
+        }
+        return makeRisuaiAPIV3({} as HTMLIFrameElement, plugin)
+    }
+
+    const lists = () => ({ characters: live().characters, modules: live().modules })
+
+    test.each(['setDatabase', 'setDatabaseLite'] as const)('reproducer F1: %s of a pluginV2 that is not a list is refused before any prompt, and the next encode succeeds', async (setter) => {
+        const plugin = await grantedApi()
+        const before = live()
+
+        const decoded = await savedAfter(async () => {
+            await expect((plugin as unknown as Record<string, (db: unknown) => Promise<unknown>>)[setter]({ pluginV2: {} })).rejects.toThrow(/pluginV2/)
+        })
+
+        expect(alertConfirmMock).not.toHaveBeenCalled()
+        expect(live()).toEqual(before)
+        expect(decoded.formatversion).toBe(5)
+    })
+
+    test.each<[string, unknown]>([
+        ['a number entry', [1]],
+        ['a Date entry', [new Date(0)]],
+    ])('reproducer F1: a pluginV2 list with %s is refused and nothing changes', async (_label, pluginV2) => {
+        const plugin = await grantedApi()
+        const before = live()
+
+        await expect(plugin.setDatabase({ pluginV2 } as never)).rejects.toThrow(/pluginV2/)
+
+        expect(live()).toEqual(before)
+        expect(alertConfirmMock).not.toHaveBeenCalled()
+    })
+
+    test('reproducer F1c: the producer shape (getDatabase, set pluginV2, setDatabase) is refused with characters and modules riding along', async () => {
+        const plugin = await grantedApi()
+        const db = await plugin.getDatabase() as Record<string, unknown>
+        expect(db.characters).toBeDefined()
+        expect(db.modules).toBeDefined()
+        db.pluginV2 = {}
+        const before = lists()
+
+        const decoded = await savedAfter(async () => {
+            await expect(plugin.setDatabase(db as never)).rejects.toThrow(/pluginV2/)
+        })
+
+        expect(lists()).toEqual(before)
+        expect(DBState.db.pluginV2).not.toEqual({})
+        expect(decoded.formatversion).toBe(5)
+    })
+
+    test.each<[string, () => unknown]>([
+        ['an empty list', () => []],
+        ['one valid entry', () => [{ name: 'legacy', script: '' }]],
+        ['undefined', () => undefined],
+        ['null', () => null],
+    ])('guard F1d: a round trip of getDatabase() with pluginV2 as %s resolves and the next encode decodes', async (_label, makeValue) => {
+        DBState.db.pluginV2 = [{ name: 'legacy', script: '' }] as never
+        const plugin = await grantedApi()
+        const db = await plugin.getDatabase() as Record<string, unknown>
+        db.pluginV2 = makeValue()
+
+        const decoded = await savedAfter(async () => {
+            await expect(plugin.setDatabase(db as never)).resolves.toBeTruthy()
+        }, true)
+
+        expect(decoded.formatversion).toBe(5)
+    })
+
+    test('reproducer F2: a replace of pluginV2 or anything under it is refused before any prompt; a test of it is allowed', async () => {
+        DBState.db.pluginV2 = [{ name: 'legacy', script: '' }] as never
+        await expectRefused([{ op: 'replace', path: ['pluginV2'], value: {} }], /read-only/)
+        await expectRefused([{ op: 'replace', path: ['pluginV2', 0, 'name'], value: 'x' }], /read-only/)
+        expect(alertConfirmMock).not.toHaveBeenCalled()
+
+        await expect(api().patchDatabase([{ op: 'test', path: ['pluginV2'], value: [{ name: 'legacy', script: '' }] }])).resolves.toBe(true)
     })
 })
 
