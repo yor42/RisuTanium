@@ -136,6 +136,8 @@ export interface alertData{
     link?: { label: string, open: () => void }
     /** Set on an alert raised by the persistence machinery whose choice can lose data not yet durably saved or restored. Only the host that renders the alert reads it. */
     ownScheme?: 'saveGuard'
+    /** Set on an `ask` prompt that offers a third button: its label. The button answers `stop`; Back and Escape still answer `no`. */
+    stopLabel?: string
 }
 
 type AlertGenerationInfoStoreData = {
@@ -541,13 +543,25 @@ export async function alertSelectChar(){
     })
 }
 
-export async function alertConfirm(msg:string, options?:{signal?:AbortSignal|null, ownScheme?:alertData['ownScheme'], stillWanted?:() => boolean}){
+/**
+ * Asks yes or no. With `stop`, the prompt also offers a third button: answering it runs `onStop` once and resolves false,
+ * so a stop never reads as a yes. Only that button calls `onStop`; Back, Escape, a withdrawn prompt and a dropped one never do.
+ */
+export async function alertConfirm(msg:string, options?:{signal?:AbortSignal|null, ownScheme?:alertData['ownScheme'], stillWanted?:() => boolean, stop?:{label:string, onStop:() => void}}){
 
-    return (await askPrompt({
+    const answer = await askPrompt({
         'type': 'ask',
         'msg': msg,
-        ...(options?.ownScheme !== undefined ? { 'ownScheme': options.ownScheme } : {})
-    }, options)) === 'yes'
+        ...(options?.ownScheme !== undefined ? { 'ownScheme': options.ownScheme } : {}),
+        ...(options?.stop !== undefined ? { 'stopLabel': options.stop.label } : {})
+    }, options)
+    if(answer === 'stop' && options?.stop !== undefined){
+        try{
+            options.stop.onStop()
+        }catch{ /* a failing stop hook never turns the answer into a yes */ }
+        return false
+    }
+    return answer === 'yes'
 }
 
 export async function alertCardExport(type:string = ''){

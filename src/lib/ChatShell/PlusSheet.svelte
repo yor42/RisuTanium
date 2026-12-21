@@ -48,6 +48,12 @@
     let lv = $derived(legacyEngineFields(DBState.db))
     const source: ComposerActionsSource = shellGenerationSource(() => onclose())
 
+    // The open character the Hybrid entry is made from, read when the item is tapped; a group, or nothing open, binds nothing.
+    function hybridReading(): { readingChaId?: string } {
+        const held = character
+        return held !== undefined && held.type !== 'group' && typeof held.chaId === 'string' && held.chaId !== '' ? { readingChaId: held.chaId } : {}
+    }
+
     function canContinue(): boolean {
         const messages = chat?.message ?? []
         return messages.length >= 2 && messages[messages.length - 1]?.role === 'char'
@@ -323,7 +329,7 @@
             <button data-part="chat-sheet-item" data-kind="button" role="menuitem" onclick={() => activate(() => { selectedCharID.set(-1); utilityOpen.set(true) })}>{language.chatShellUtility}</button>
         {/if}
         {#if hybridEntryVisible({ visibleModes: DBState.db.visibleModes, hideUnusedModes: DBState.db.hideUnusedModes }, $pageStorageModeStore)}
-            <button data-part="chat-sheet-item" data-kind="button" role="menuitem" onclick={() => activate(() => { void openHybridEntry().then((entered) => { if (entered) selectedCharID.set(-1) }) })}>{language.settingsShellModesNameHybrid}</button>
+            <button data-part="chat-sheet-item" data-kind="button" role="menuitem" onclick={() => activate(() => { void openHybridEntry(hybridReading()).then((entered) => { if (entered) selectedCharID.set(-1) }) })}>{language.settingsShellModesNameHybrid}</button>
         {/if}
         {#if ontoggles && !chipsLead}
             {@render togglesItem(false)}

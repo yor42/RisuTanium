@@ -8,10 +8,12 @@ import { language } from 'src/lang'
 import { consentLabelText } from '../mcp/consentLabel'
 import type { AppDataAsker, AppDataQuestion } from '../mcp/appdata/appDataRun'
 
-export type AppDataConfirm = (text: string, options: { signal: AbortSignal, stillWanted?: () => boolean }) => Promise<boolean>
+export type AppDataConfirm = (text: string, options: { signal: AbortSignal, stillWanted?: () => boolean, stop?: { label: string, onStop: () => void } }) => Promise<boolean>
 
 export interface AppDataAskerInput {
     readonly signal: AbortSignal
+    /** Stops the whole reply. Offered as a third button on every question; the answer is still no and grants nothing. */
+    readonly onStop?: () => void
     /** Called when a card opens; the function it returns is called when the card closes. */
     readonly onUserWait?: () => () => void
     /** A card still queued is never shown once this says false. */
@@ -20,7 +22,7 @@ export interface AppDataAskerInput {
     readonly confirm?: AppDataConfirm
 }
 
-async function pageConfirm(text: string, options: { signal: AbortSignal, stillWanted?: () => boolean }): Promise<boolean> {
+async function pageConfirm(text: string, options: { signal: AbortSignal, stillWanted?: () => boolean, stop?: { label: string, onStop: () => void } }): Promise<boolean> {
     const { alertConfirm } = await import('../../alert')
     return await alertConfirm(text, options)
 }
@@ -47,7 +49,11 @@ export function createAppDataAsker(input: AppDataAskerInput): AppDataAsker {
                 endWait = undefined
             }
             try {
-                const answer = await confirm(messageOf(question), { signal: input.signal, ...(input.stillWanted === undefined ? {} : { stillWanted: input.stillWanted }) })
+                const answer = await confirm(messageOf(question), {
+                    signal: input.signal,
+                    ...(input.stillWanted === undefined ? {} : { stillWanted: input.stillWanted }),
+                    ...(input.onStop === undefined ? {} : { stop: { label: language.utility.appDataAskStop, onStop: input.onStop } }),
+                })
                 return answer === true && !input.signal.aborted
             } finally {
                 open.delete(key)
