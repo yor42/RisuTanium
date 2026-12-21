@@ -46,6 +46,7 @@ import { isAndroidTransport } from "../storage/tauriByteTransport";
 import { getGenerationModelString } from "./models/modelString";
 import { runInlayScreen } from "./inlayScreen";
 import { addRerolls, renameContinuedMessage } from "./prereroll";
+import { isTruncatedFinishReason, stopReasonOf, streamCandidates } from "./request/finishReason";
 import { branchStateOf } from "./chatTree";
 import { effectiveJailbreak, effectiveMemory } from "../parser/chatToggleScope";
 import { getGlobalChatVar } from "../parser/chatVar.svelte";
@@ -3410,7 +3411,12 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
         // that goes missing later (a trigger rebuilding the chat without ids) does
         // not stop the steps that follow, which write nothing to it.
         if(!replyGone && resolveReply()){
-            addRerolls(generationId, Object.values(lastResponseChunk), { chaId: origin.chaId, chatId: origin.chatId }, candidateStartState)
+            const streamStopReason = stopReasonOf(lastResponseChunk)
+            if(streamStopReason){
+                generationInfo.stopReason = streamStopReason
+                generationInfo.truncated = isTruncatedFinishReason(streamStopReason)
+            }
+            addRerolls(generationId, streamCandidates(lastResponseChunk), { chaId: origin.chaId, chatId: origin.chatId }, candidateStartState)
 
             const parsedChat = runCurrentChatFunction()
             if(!parsedChat){
@@ -3455,6 +3461,10 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
         const msgs = (req.type === 'success') ? [['char',req.result]] as const 
                     : (req.type === 'multiline') ? req.result
                     : []
+        if(req.type === 'success' && req.finishReason){
+            generationInfo.stopReason = req.finishReason
+            generationInfo.truncated = isTruncatedFinishReason(req.finishReason)
+        }
         let mrerolls:string[] = []
         // Set once a pass is abandoned at the stop deadline; every later pass is then not started either.
         let outputAbandoned = false

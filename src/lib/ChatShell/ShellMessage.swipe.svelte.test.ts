@@ -1287,7 +1287,7 @@ describe('MC-1571 the swipe starts anywhere on the message except on interactive
             'chat-message-name-row', 'chat-message-meta', 'chat-message-name', 'chat-message-avatar', 'chat-message-badges',
             'chat-message-stage', 'chat-message-body', 'chat-streaming-view', 'chat-stream-finished', 'chat-stream-open', 'chat-stream-thinking', 'chat-stream-formatting', 'chat-stream-code', 'chat-stream-styles', 'chat-stream-image', 'chat-stream-placeholder',
             'chat-swipe-peek', 'chat-swipe-peek-chip', 'chat-swipe-peek-text', 'chat-swipe-meter', 'chat-swipe-arm', 'chat-swipe-commit-mark', 'chat-long-press-ring',
-            'chat-status-row', 'chat-message-delete-pending', 'chat-message-render-failed', 'chat-message-interrupted', 'chat-message-memory-limit', 'chat-message-divider',
+            'chat-status-row', 'chat-message-delete-pending', 'chat-message-render-failed', 'chat-message-interrupted', 'chat-message-truncated', 'chat-message-memory-limit', 'chat-message-divider',
         ])('a drag that starts on the row part %s takes the step', (partName) => {
             vi.useFakeTimers()
             show({ index: 2, count: 3 })

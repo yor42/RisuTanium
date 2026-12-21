@@ -4259,6 +4259,8 @@ export const languageKorean = {
     "translatorPrompt": "번역 프롬프트",
     "translateBeforeHTMLFormatting": "HTML 포맷 전 번역",
     "retranslate": "다시 번역",
+    "truncated": "잘림",
+    "truncatedMessage": "토큰 한도에서 잘렸습니다. 답변이 완전하지 않을 수 있습니다",
     "editTranslation": "번역 수정",
     "editTranslationSave": "번역 저장",
     "draftRestored": "저장하지 않은 수정 내용 복원됨",

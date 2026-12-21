@@ -26,6 +26,7 @@ export type OpenAIStreamParseContext = OpenAIChatReadRule & { kind: 'openai-chat
 
 interface OpenAIChoice {
     text?: string
+    finish_reason?: string | null
     reasoning_content?: string
     message?: {
         content?: string | null
@@ -40,7 +41,7 @@ export interface OpenAIChatBody {
 }
 
 export type ParsedOpenAIChatBody =
-    | { type: 'success', result: string }
+    | { type: 'success', result: string, finishReason?: string }
     | { type: 'multiline', result: ['char', string][] }
 
 /** The context a request reads its reply with, taken from the request argument and the database. */
@@ -130,8 +131,10 @@ export function parseOpenAIChatBody(dat: OpenAIChatBody, ctx: OpenAIParseContext
             result: dat.choices.map((v): ['char', string] => ['char', v.message.content ?? '']),
         }
     }
+    const finishReason = dat.choices?.[0]?.finish_reason
     return {
         type: 'success',
         result: processOpenAIChatText(dat, ctx, subject) ?? '',
+        ...(typeof finishReason === 'string' && finishReason !== '' ? { finishReason } : {}),
     }
 }

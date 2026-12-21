@@ -143,6 +143,8 @@ export type requestDataResponse = {
     // Set by the pin gate when it refused the request before any send: why the preset's connection pin was refused.
     pinRefusal?: PinRefusalReason
     failByServerError?: boolean
+    // Why the provider ended the generation (OpenAI-compatible non-streamed replies); the sender stores it on the reply.
+    finishReason?: string
     // The turn is over (its tool budget is spent, or it was stopped): no retry and no fallback model follows.
     endsTurn?: boolean
     // The provider answered 429 or 402 before streaming: the leased line of the field the request sent is limited, not the request.

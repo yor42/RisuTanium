@@ -4,6 +4,7 @@ import { parseOpenAIChatUsage } from '../../../usage/usageParse'
 import type { TokenUsage } from '../../../usage/usageTypes'
 import type { StreamResponseChunk } from '../request'
 import type { OpenAIChatReadRule } from './chatBodyParse'
+import { FINISH_REASON_KEY } from '../finishReason'
 
 /**
  * What the OpenAI-compatible chat stream transform reports to its caller besides the emissions. It is the whole input of
@@ -82,6 +83,9 @@ export function openAIChatStreamTransform(
             if(readed["__tool_calls"]){
                 chunk["__tool_calls"] = readed["__tool_calls"]
             }
+            if(readed[FINISH_REASON_KEY]){
+                chunk[FINISH_REASON_KEY] = readed[FINISH_REASON_KEY]
+            }
             control.enqueue(chunk)
         }
         else{
@@ -111,6 +115,10 @@ export function openAIChatStreamTransform(
                     state.usage = chunkUsage
                 }
                 for(const choice of choices){
+                    // First in the loop body: a final choice without a delta throws at the read below and must still report its reason.
+                    if(typeof choice?.finish_reason === 'string' && choice.finish_reason !== ''){
+                        readed[FINISH_REASON_KEY] = choice.finish_reason
+                    }
                     const chunk = choice.delta.content ?? choice.text
                     if(chunk){
                         if(rule.multiGen){

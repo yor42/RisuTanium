@@ -4396,6 +4396,8 @@ export const languageJapanese = {
     translatorPrompt: "翻訳プロンプト",
     translateBeforeHTMLFormatting: "HTMLフォーマット前に翻訳",
     retranslate: "再翻訳",
+    truncated: "途切れ",
+    truncatedMessage: "トークン上限で途切れました。返信が不完全な可能性があります",
     editTranslation: "翻訳を編集",
     editTranslationSave: "翻訳を保存",
     draftRestored: "未保存の編集内容を復元しました",

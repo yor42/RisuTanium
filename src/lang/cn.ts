@@ -4258,6 +4258,8 @@ export const languageChinese = {
     "translatorPrompt": "翻译提示词",
     "translateBeforeHTMLFormatting": "在 HTML 格式化前翻译",
     "retranslate": "重新翻译",
+    "truncated": "截断",
+    "truncatedMessage": "在 token 上限处被截断，回复可能不完整",
     "editTranslation": "编辑翻译",
     "editTranslationSave": "保存翻译",
     "draftRestored": "未保存的修改已恢复",

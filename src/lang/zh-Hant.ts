@@ -4305,6 +4305,8 @@ export const languageChineseTraditional = {
     "translatorPrompt": "翻譯提示詞",
     "translateBeforeHTMLFormatting": "在 HTML 格式化前翻譯",
     "retranslate": "重新翻譯",
+    "truncated": "截斷",
+    "truncatedMessage": "在 token 上限處被截斷，回覆可能不完整",
     "editTranslation": "編輯翻譯",
     "editTranslationSave": "儲存翻譯",
     "draftRestored": "尚未儲存的編輯已復原",

@@ -4264,6 +4264,8 @@ export const languageSpanish = {
     "translatorPrompt": "Prompt de Traducción",
     "translateBeforeHTMLFormatting": "Traducir Antes del Formateo HTML",
     "retranslate": "Retraducir",
+    "truncated": "Truncado",
+    "truncatedMessage": "Cortado en el límite de tokens: la respuesta puede estar incompleta",
     "editTranslation": "Editar traducción",
     "editTranslationSave": "Guardar traducción",
     "draftRestored": "Edición sin guardar restaurada",

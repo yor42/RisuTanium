@@ -1,0 +1,156 @@
+// @vitest-environment jsdom
+
+/**
+ * The truncated badge of the classic chat footer: shown when the message's generationInfo says the generation was cut off at
+ * the token limit, never otherwise. REAL: `Chat.svelte`, the language module. MOCKED: the module set of
+ * `Chat.messageTime.svelte.test.ts`.
+ */
+
+import { flushSync, mount, unmount } from 'svelte'
+import { writable } from 'svelte/store'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+
+//#region module mocks
+
+vi.mock(import('src/ts/stores.svelte'), () => {
+    const state = $state({ db: {} as unknown as Record<string, unknown> })
+    const selId = $state({ selId: 0 })
+    return {
+        DBState: state,
+        selIdState: selId,
+        selectedCharID: writable(-1),
+        ReloadGUIPointer: writable(0),
+        ReloadChatPointer: writable({} as Record<number, number>),
+        CurrentTriggerIdStore: writable(null),
+        popupStore: { children: null, mouseX: 0, mouseY: 0, openId: 0 },
+        HideIconStore: writable(false),
+        createSimpleCharacter: vi.fn(() => null),
+        bookmarkListOpen: writable(false),
+        ScrollToMessageStore: { value: -1 },
+    } as unknown as typeof import('src/ts/stores.svelte')
+})
+
+vi.mock(import('src/ts/globalApi.svelte'), () => ({
+    aiLawApplies: vi.fn(() => false),
+    aiWatermarkingLawApplies: vi.fn(() => false),
+    changeChatTo: vi.fn(),
+    foldChatToMessage: vi.fn(),
+    getFileSrc: vi.fn(async () => ''),
+    createChatCopyName: vi.fn((name: string) => `${name} Branch`),
+    downloadFile: vi.fn(),
+    fetchNative: vi.fn(),
+    readImage: vi.fn(),
+}) as unknown as typeof import('src/ts/globalApi.svelte'))
+
+vi.mock(import('src/ts/storage/database.svelte'), () => ({
+    appVer: '1234.5.67',
+    getCurrentCharacter: vi.fn(() => ({})),
+    getCurrentChat: vi.fn(() => null),
+    setCurrentChat: vi.fn(),
+    getDatabase: vi.fn(() => ({})),
+    setDatabase: vi.fn(),
+}) as unknown as typeof import('src/ts/storage/database.svelte'))
+
+vi.mock(import('src/ts/alert'), () => ({
+    alertClear: vi.fn(),
+    alertConfirm: vi.fn(async () => true),
+    alertNormal: vi.fn(),
+    alertWait: vi.fn(),
+    alertInput: vi.fn(async () => ''),
+    alertRequestData: vi.fn(),
+    alertSelect: vi.fn(async () => '1'),
+}) as unknown as typeof import('src/ts/alert'))
+
+vi.mock(import('src/ts/translator/translator'), () => ({
+    getLLMCache: vi.fn(async () => null),
+    setLLMCache: vi.fn(async () => {}),
+}) as unknown as typeof import('src/ts/translator/translator'))
+
+vi.mock(import('src/ts/process/scriptings'), () => ({
+    runLuaButtonTrigger: vi.fn(async () => null),
+}) as unknown as typeof import('src/ts/process/scriptings'))
+
+vi.mock(import('src/ts/process/triggers'), () => ({
+    runTrigger: vi.fn(async () => null),
+}) as unknown as typeof import('src/ts/process/triggers'))
+
+vi.mock(import('src/ts/process/tts'), () => ({
+    sayTTS: vi.fn(async () => {}),
+}) as unknown as typeof import('src/ts/process/tts'))
+
+vi.mock(import('src/ts/gui/colorscheme'), () => ({
+    ColorSchemeTypeStore: writable('dark'),
+}) as unknown as typeof import('src/ts/gui/colorscheme'))
+
+vi.mock(import('src/ts/characters'), () => ({
+    getCharImage: vi.fn(() => ''),
+}) as unknown as typeof import('src/ts/characters'))
+
+vi.mock('./ChatBody.svelte', () => ({
+    default: (_target: unknown) => ({ destroy: () => {} }),
+}))
+vi.mock('./PartialEditController.svelte', () => ({
+    default: (_target: unknown) => ({ destroy: () => {} }),
+}))
+//#endregion
+
+import { DBState, selIdState, selectedCharID } from 'src/ts/stores.svelte'
+import Chat from './Chat.svelte'
+
+import { language } from 'src/lang'
+
+const targets: HTMLElement[] = []
+const instances: unknown[] = []
+
+function mountChat(generationInfo: Record<string, unknown> | null): HTMLElement {
+    DBState.db = {
+        askRemoval: false, instantRemove: false, translatorType: 'none', translateBeforeHTMLFormatting: false, legacyTranslation: false,
+        requestInfoInsideChat: false, clickToEdit: true, zoomsize: 100, lineHeight: 1.25, enableBlockPartialEdit: false, enableDragPartialEdit: false,
+        useChatCopy: false, translator: '', swipe: false, showFirstMessagePages: false, enableBookmark: true, createFolderOnBranch: false,
+        iconsize: 100, memoryLimitThickness: 2, theme: '', guiHTML: '', roundIcons: false,
+    } as never
+    DBState.db.characters = [{
+        chaId: 'char-1', type: 'character', ttsMode: 'none', chatPage: 0,
+        chats: [{ id: 'chat-1', message: [{ role: 'char', data: 'hello', chatId: 'chat-id-1', time: 1700000000000 }], bookmarks: [], bookmarkNames: {} }],
+    }] as never
+    selIdState.selId = 0
+    const target = document.createElement('div')
+    document.body.appendChild(target)
+    targets.push(target)
+    instances.push(mount(Chat, { target, props: { idx: 0, message: 'hello', isLastMemory: false, role: 'char', messageGenerationInfo: generationInfo as never } }))
+    flushSync()
+    return target
+}
+
+const badgeOf = (target: HTMLElement): HTMLElement | undefined => Array.from(target.querySelectorAll<HTMLElement>('div')).filter((el) => el.textContent?.trim() === language.truncated).at(-1)
+
+beforeEach(() => {
+    window.innerWidth = 1024
+    selectedCharID.set(0)
+})
+
+afterEach(async () => {
+    for (const instance of instances.splice(0)) {
+        await unmount(instance as never).catch(() => {})
+    }
+    targets.splice(0).forEach((t) => t.remove())
+    document.body.replaceChildren()
+    vi.clearAllMocks()
+})
+
+describe('the truncated badge', () => {
+    test('shows with its explanation when the generation was cut off', () => {
+        const badge = badgeOf(mountChat({ model: 'm', truncated: true, stopReason: 'length' }))
+        expect(badge).toBeDefined()
+        expect(badge?.getAttribute('title')).toBe(language.truncatedMessage)
+    })
+
+    test('is absent when the generation finished', () => {
+        expect(badgeOf(mountChat({ model: 'm', truncated: false, stopReason: 'stop' }))).toBeUndefined()
+    })
+
+    test('is absent when no reason was recorded, or there is no generationInfo', () => {
+        expect(badgeOf(mountChat({ model: 'm' }))).toBeUndefined()
+        expect(badgeOf(mountChat(null))).toBeUndefined()
+    })
+})

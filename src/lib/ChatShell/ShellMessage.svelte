@@ -33,7 +33,7 @@
         'chat-message', 'chat-message-name-row', 'chat-message-meta', 'chat-message-name', 'chat-message-avatar', 'chat-message-badges',
         'chat-message-stage', 'chat-message-body', 'chat-streaming-view', 'chat-stream-finished', 'chat-stream-open', 'chat-stream-thinking', 'chat-stream-formatting', 'chat-stream-code', 'chat-stream-styles', 'chat-stream-image', 'chat-stream-placeholder',
         'chat-swipe-peek', 'chat-swipe-peek-chip', 'chat-swipe-peek-text', 'chat-swipe-meter', 'chat-swipe-arm', 'chat-swipe-commit-mark', 'chat-long-press-ring',
-        'chat-status-row', 'chat-message-delete-pending', 'chat-message-render-failed', 'chat-message-interrupted', 'chat-message-memory-limit', 'chat-message-divider',
+        'chat-status-row', 'chat-message-delete-pending', 'chat-message-render-failed', 'chat-message-interrupted', 'chat-message-truncated', 'chat-message-memory-limit', 'chat-message-divider',
     ])
     // Inside an allowed part these keep their own touch behaviour (taps, text entry, media controls, sliders, the pager and the end control).
     const DOUBLE_TAP_MS = 350
@@ -930,6 +930,7 @@
     {#if stopDeletePending}<div data-part="chat-message-delete-pending" role="status">{language.chatShellDeletePendingStop}</div>{/if}
     {#if renderFailed}<div data-part="chat-message-render-failed" role="note">{language.messageRenderFailed}</div>{/if}
     {#if interrupted && !streaming}<div data-part="chat-message-interrupted" role="note">{language.messageInterrupted}</div>{/if}
+    {#if (messageGenerationInfo ?? message.generationInfo)?.truncated && !streaming}<div data-part="chat-message-truncated" role="note">{language.truncatedMessage}</div>{/if}
     {#if replyRunning && !streaming}<div data-part="chat-message-interrupted" data-kind="running" role="status">{language.messageReplyRunning}</div>{/if}
     {#if isLastMemory}<div data-part="chat-message-memory-limit" style:border-top-width={`${DBState.db.memoryLimitThickness}px`}></div>{/if}
     {#if disabled}<div data-part="chat-message-divider" data-kind={disabled === 'allBefore' ? 'all-before' : 'disabled'}></div>{/if}
@@ -995,6 +996,7 @@
     :global(html[data-low-power]) [data-part="chat-swipe-commit-mark"], :global(html.nexus-low-power) [data-part="chat-swipe-commit-mark"] { animation-timing-function: steps(1, end); }
     @keyframes commit-mark { 0%, 50% { opacity: 1; } 100% { opacity: 0; } }
     [data-part="chat-message-interrupted"] { color: var(--nexus-text-secondary); font-style: italic; font-size: var(--font-size-xs); }
+    [data-part="chat-message-truncated"] { color: var(--nexus-text-secondary); font-style: italic; font-size: var(--font-size-xs); }
     [data-part="chat-stream-placeholder"] { color: var(--nexus-text-secondary); font-style: italic; font-size: var(--font-size-xs); }
     [data-part="chat-status-row"] { color: var(--nexus-text-secondary); font-size: var(--font-size-xs); }
     [data-part="chat-message-delete-pending"] { color: var(--nexus-text-secondary); font-style: italic; font-size: var(--font-size-xs); }

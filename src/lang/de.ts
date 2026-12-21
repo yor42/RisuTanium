@@ -4264,6 +4264,8 @@ export const languageGerman = {
     "translatorPrompt": "Übersetzungsanweisung",
     "translateBeforeHTMLFormatting": "Vor HTML-Formatierung übersetzen",
     "retranslate": "Neu übersetzen",
+    "truncated": "Abgeschnitten",
+    "truncatedMessage": "Am Token-Limit abgeschnitten – die Antwort ist möglicherweise unvollständig",
     "editTranslation": "Übersetzung bearbeiten",
     "editTranslationSave": "Übersetzung speichern",
     "draftRestored": "Nicht gespeicherte Bearbeitung wiederhergestellt",

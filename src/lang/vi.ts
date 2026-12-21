@@ -4258,6 +4258,8 @@ export const languageVietnamese = {
     "translatorPrompt": "Lời nhắc dịch",
     "translateBeforeHTMLFormatting": "Dịch trước khi định dạng HTML",
     "retranslate": "Dịch lại",
+    "truncated": "Bị cắt",
+    "truncatedMessage": "Bị cắt ở giới hạn token, phản hồi có thể chưa đầy đủ",
     "editTranslation": "Chỉnh sửa bản dịch",
     "editTranslationSave": "Lưu bản dịch",
     "draftRestored": "Đã khôi phục bản chỉnh sửa chưa lưu",

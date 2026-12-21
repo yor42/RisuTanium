@@ -102,6 +102,12 @@ const rows: Row[] = [
     { name: 'no [DONE], ends mid-line (partial body)', body: content('one') + content('two') + 'data: {"choices":[{"index":0,"delta":{"conte', rule: rule(), expected: 'onetwo' },
     { name: 'no [DONE], last line complete without a line feed', body: content('one') + content('two').trimEnd(), rule: rule(), expected: 'onetwo' },
     { name: 'deepSeek flag set, [DONE] before any content', body: DONE, rule: rule({ deepSeekThinkingOutput: true }), expected: '' },
+    {
+        name: 'a final length finish reason is not text',
+        body: content('Hello') + 'data: ' + JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'length' }] }) + '\n\n' + DONE,
+        rule: rule(),
+        expected: 'Hello',
+    },
 ]
 
 /** Feeds `parts` to the transform as separate reads while draining its readable, and returns the last emission. */

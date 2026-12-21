@@ -4402,6 +4402,8 @@ export const languageEnglish = {
     translatorPrompt: "Translation Prompt",
     translateBeforeHTMLFormatting: "Translate Before HTML Formatting",
     retranslate: "Retranslate",
+    truncated: "Truncated",
+    truncatedMessage: "Cut off at the token limit — the reply may be incomplete",
     editTranslation: "Edit Translation",
     editTranslationSave: "Save Translation",
     chatShellTranslationClose: "Close translation editor",
