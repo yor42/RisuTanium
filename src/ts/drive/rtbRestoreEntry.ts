@@ -1,6 +1,7 @@
 import { alertWait } from '../alert'
 import { language } from 'src/lang'
 import { importSourceOfFile, type ImportSource } from '../importSource'
+import type { NativeSource } from './nativeImport'
 import { beginBusy, type BusyHandle } from '../process/memory/busyActions'
 import { assetDeletionSettled } from '../storage/assetDeleteHold'
 import type { OperationOutcome } from './operationEnd'
@@ -30,13 +31,21 @@ import { saveFirst } from './storeRestore'
 export type RtbRestoreCause = RtbPrepareCause | RtbInstallCause
 
 /** The file as the restore reads it, whatever its name or extension. */
-export function pickedRtbOf(file: File): PickedRtb {
-    return { name: file.name, size: file.size, lastModified: file.lastModified, source: importSourceOfFile(file) }
+export function pickedRtbOf(file: File, native?: NativeSource | null): PickedRtb {
+    const picked: PickedRtb = { name: file.name, size: file.size, lastModified: file.lastModified, source: importSourceOfFile(file) }
+    if (native !== undefined) {
+        picked.native = native
+    }
+    return picked
 }
 
-/** A file another app opened, as the restore reads it: the caller's open source, its display name and modification time (0 when unknown). */
-export function pickedRtbOfSource(opened: { source: ImportSource, name: string, lastModified: number }): PickedRtb {
-    return { name: opened.name, size: opened.source.size, lastModified: opened.lastModified, source: opened.source }
+/** A file another app opened, as the restore reads it: the caller's open source, its display name and modification time (0 when unknown), and the link it was opened from. */
+export function pickedRtbOfSource(opened: { source: ImportSource, name: string, lastModified: number, native?: NativeSource | null }): PickedRtb {
+    const picked: PickedRtb = { name: opened.name, size: opened.source.size, lastModified: opened.lastModified, source: opened.source }
+    if (opened.native !== undefined) {
+        picked.native = opened.native
+    }
+    return picked
 }
 
 /** How a restore was started; the Welcome restore sets `firstRun`. */

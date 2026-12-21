@@ -171,6 +171,17 @@ vi.mock(import('src/ts/drive/nativeImport'), async (importOriginal) => ({
     }),
 }))
 
+// The native .rtb restore boot check is recorded in the same sequence: it must finish after the import check and before maintenance.
+vi.mock(import('src/ts/drive/nativeRtbRestore'), async (importOriginal) => ({
+    ...await importOriginal(),
+    nativeRtbRestoreAtBoot: vi.fn(async () => {
+        world.events.push('restore-boot-start')
+        // A timer, not a microtask: a boot that does not await this check reaches maintenance before it ends.
+        await new Promise<void>((resolve) => setTimeout(resolve, 20))
+        world.events.push('restore-boot-end')
+    }),
+}))
+
 // The rtb native boot runs over a seam whose command never answers: the page must not wait for it. The seam records whether
 // loadedStore was already true when the command left; the table it reads is set per test through rtbBoot.
 const rtbBoot = vi.hoisted(() => ({ on: false }))
@@ -342,6 +353,13 @@ describe('loadData(): the native import reattach', () => {
             .toEqual(['native-boot-start', 'native-boot-end', 'maintenance'])
     })
 
+    test('T23: the native .rtb restore boot check is awaited after the import check and before the maintenance step', async () => {
+        await bootOnce()
+
+        expect(world.events.filter((event) => event.startsWith('native-boot') || event.startsWith('restore-boot') || event === 'maintenance'))
+            .toEqual(['native-boot-start', 'native-boot-end', 'restore-boot-start', 'restore-boot-end', 'maintenance'])
+    })
+
     test('T11: a native rtb boot is issued before loadedStore is true and never held up by its answer', async () => {
         rtbBoot.on = true
         await bootOnce()
@@ -369,5 +387,6 @@ describe('loadData(): the native import reattach', () => {
         await bootOnce().catch(() => { })
 
         expect(world.events).not.toContain('native-boot-start')
+        expect(world.events).not.toContain('restore-boot-start')
     })
 })
