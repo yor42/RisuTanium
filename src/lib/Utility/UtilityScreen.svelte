@@ -63,6 +63,7 @@
         setUtilityMode,
         restoreUtilitySelection,
         stopUtility,
+        subscribeFinalReplies,
         utilityConversation,
         utilitySelection,
         type SendResult,
@@ -86,6 +87,10 @@
     import BuiltinToolsToggle from './BuiltinToolsToggle.svelte'
     import ConversationLimits from './ConversationLimits.svelte'
     import ReminderCard from './ReminderCard.svelte'
+    import UtilityReadAloud from './UtilityReadAloud.svelte'
+    import UtilityReadingBar from './UtilityReadingBar.svelte'
+    import { attachAutoReading, stopOwnReading, watchReadingContext } from './readAloudState.svelte'
+    import type { ReadingContext } from 'src/ts/process/utility/speech/voiceUiEntry'
     import ReminderEditor from './ReminderEditor.svelte'
     import ScheduleRunCard from './ScheduleRunCard.svelte'
     import { runsSupported } from 'src/ts/process/utility/schedules/runCommands'
@@ -170,6 +175,15 @@
     const saved = $derived(isUtilityConversationSaved())
     // A reminder belongs to a saved conversation only; the editor closes when that conversation changes or is not saved.
     const conversationId = $derived(getUtilityConversationId())
+    // A reading belongs to the conversation, assistant and mode it was started in; a change of any of them ends it, and so does
+    // leaving the screen. The watcher does nothing until a reading has started.
+    function readingContext(): ReadingContext {
+        return { conversationId: getUtilityConversationId(), assistantId: utilityConversation.assistantId, mode: getUtilityMode() }
+    }
+    $effect(() => { watchReadingContext(readingContext()) })
+    $effect(() => stopOwnReading)
+    // After reply reading belongs to this screen: it listens to the finished Hybrid replies only while mounted and ends with it.
+    $effect(() => attachAutoReading(subscribeFinalReplies))
     let reminderFor = $state<string | null>(null)
     const reminderOpen = $derived(saved && reminderFor === conversationId)
     // A scheduled run needs the app's arm store; off the app the Schedule entry is absent. Same ownership rule as a reminder.
@@ -291,7 +305,7 @@
             return
         }
         notice = ''
-        showResult(await continueUtility(utilitySelection.presetId))
+        showResult(await continueUtility(utilitySelection.presetId, { surface: 'hybrid' }))
     }
 
     /** A refusal says why and sends nothing; an unsaved run says why it is not saved. */
@@ -370,7 +384,7 @@
             return
         }
         notice = ''
-        const result = await sendUtility(utilitySelection.presetId, asked.text)
+        const result = await sendUtility(utilitySelection.presetId, asked.text, { surface: 'hybrid' })
         if (result.status === 'refused' && utilityDraft.text === '') {
             utilityDraft.text = typed
         }
@@ -389,7 +403,7 @@
         const text = utilityDraft.text
         utilityDraft.text = ''
         notice = ''
-        const result = await sendUtility(utilitySelection.presetId, text)
+        const result = await sendUtility(utilitySelection.presetId, text, { surface: 'hybrid' })
         // A refused send keeps the typed text, unless something new was typed meanwhile.
         if (result.status === 'refused' && utilityDraft.text === '') {
             utilityDraft.text = text
@@ -583,6 +597,14 @@
                     </div>
                     <!-- Reply text is shown as plain text only; it is never parsed as markup. -->
                     <div class="whitespace-pre-wrap break-words" data-testid="utility-turn-text">{turn.content}</div>
+                    {#if hybrid && boundAssistantId !== null && turn.role === 'assistant' && turn.state === 'done' && turn.content.trim() !== ''}
+                        <UtilityReadAloud
+                            turn={`${conversationId}:${utilityConversation.turnMeta[index]?.id || index}`}
+                            assistantId={boundAssistantId}
+                            content={turn.content}
+                            contextNow={readingContext}
+                        />
+                    {/if}
                     {#if turn.role === 'assistant' && turn.state !== 'streaming' && saved && (utilityConversation.turnMeta[index]?.id ?? '') !== ''}
                         <ReminderCard conversationId={conversationId} turnId={utilityConversation.turnMeta[index].id} refreshKey={utilityConversation.runId ?? ''} />
                     {/if}
@@ -749,4 +771,5 @@
         {/if}
     </div>
 </div>
+<UtilityReadingBar />
 </div>

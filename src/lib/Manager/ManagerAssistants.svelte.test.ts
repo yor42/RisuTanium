@@ -162,6 +162,7 @@ describe('the list and create', () => {
         expect(allById(root, 'manager-assistant-row')).toHaveLength(98)
 
         click(button(root, language.utility.manager.assistantNew))
+        click(button(root, language.utility.manager.fromCharacter.startBlank))
         const select = byId(root, 'manager-assistant-create-preset') as HTMLSelectElement
         select.value = 'p1'
         select.dispatchEvent(new Event('change', { bubbles: true }))
@@ -183,6 +184,7 @@ describe('the list and create', () => {
         db().taskPresets = []
         const root = await openAssistants()
         click(button(root, language.utility.manager.assistantNew))
+        click(button(root, language.utility.manager.fromCharacter.startBlank))
         expect(byId(root, 'manager-assistant-create-nopresets')).not.toBeNull()
 
         click(button(root, language.utility.manager.assistantNewPreset))
@@ -205,6 +207,7 @@ describe('the list and create', () => {
     test('T3.7: the header Back from the preset editor also returns to the create view', async () => {
         const root = await openAssistants()
         click(button(root, language.utility.manager.assistantNew))
+        click(button(root, language.utility.manager.fromCharacter.startBlank))
         click(button(root, language.utility.manager.assistantNewPreset))
 
         click(byId(root, 'manager-back'))
@@ -517,15 +520,20 @@ describe('one host and Back order', () => {
         expect(get(managerOpen)).toBe(false)
     })
 
-    test('F1: create, New preset, Back, Back, Back closes the manager on the third press', async () => {
+    test('F1: create, Blank, New preset, Back, Back, Back, Back closes the manager on the fourth press', async () => {
         const root = await openAssistants()
         click(button(root, language.utility.manager.assistantNew))
+        click(button(root, language.utility.manager.fromCharacter.startBlank))
         click(button(root, language.utility.manager.assistantNewPreset))
         expect(byId(root, 'manager-preset-editor')).not.toBeNull()
 
         expect(dispatchBack()).toBe(true)
         flushSync()
         expect(byId(root, 'manager-assistant-create')).not.toBeNull()
+
+        expect(dispatchBack()).toBe(true)
+        flushSync()
+        expect(byId(root, 'manager-assistant-start')).not.toBeNull()
 
         expect(dispatchBack()).toBe(true)
         flushSync()

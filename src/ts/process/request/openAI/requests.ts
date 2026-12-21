@@ -27,6 +27,7 @@ import { createStreamProbe, endOwnedRead, retireOwnedStream } from 'src/ts/nativ
 
 import { getLocalNetworkRequestOptions, type LocalNetworkRequestOptions } from './shared'
 import { leaseRequestKey, limitedField, sendArgKey, sendKeyLine, sendPinnedOr } from '../secretKey'
+import { inPageKey } from 'src/ts/secretRef'
 import { parseOpenAIChatUsage } from '../../../usage/usageParse'
 import { wantsStreamUsage } from '../../../usage/streamUsageHosts'
 import { openAIPromptCacheKey, openRouterReasoning, openRouterTakesCacheControl, withCacheControl } from '../providerOptions'
@@ -236,7 +237,8 @@ export async function requestOpenAI(arg:RequestDataArgumentExtended):Promise<req
 
     if(aiModel === 'openrouter' && db.openrouterRequestModel === 'risu/free'){
         // The model list swallows its own failures; resolving here first reports an unusable reference as such.
-        await leaseRequestKey(arg, 'openrouterKey')
+        // The model list is a bare fetch, so a Node page cannot have the server substitute a reference there.
+        inPageKey(await leaseRequestKey(arg, 'openrouterKey'))
         openrouterRequestModel = await getFreeOpenRouterModels()
     }
 

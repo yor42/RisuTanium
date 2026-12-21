@@ -102,6 +102,28 @@ describe('A2-T37 the revocation, reconcile and wiring modules', () => {
         }
     })
 
+    test('T11 the shared runner status value-imports the event door only', () => {
+        expect(valueImports('scheduleRunnerStatus.ts')).toEqual(['./scheduleRunEvents'])
+    })
+
+    test('T11 the report listener reaches neither the run commands, the runner nor its boot, however deep the relative imports go', () => {
+        const closure = new Set<string>()
+        const walk = (name: string): void => {
+            if (closure.has(name)) {
+                return
+            }
+            closure.add(name)
+            for (const specifier of [...valueImports(name), ...dynamicImports(name)].filter((found) => found.startsWith('./'))) {
+                walk(`${specifier.slice(2)}.ts`)
+            }
+        }
+        walk('runNotices.ts')
+        expect(closure.has('scheduleRunEvents.ts')).toBe(true)
+        for (const forbidden of ['runCommands.ts', 'scheduledRun.ts', 'scheduledRunBoot.ts']) {
+            expect(closure.has(forbidden), forbidden).toBe(false)
+        }
+    })
+
     test('the value imports among the schedule modules form no cycle', () => {
         const names = readdirSync(DIR).filter((file) => file.endsWith('.ts'))
         const edges = new Map(names.map((name) => [name, relative(name).filter((target) => names.includes(target))]))

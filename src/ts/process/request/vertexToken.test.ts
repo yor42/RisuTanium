@@ -13,12 +13,13 @@ import '../../polyfill'
 import { language } from '../../../lang'
 import { fillLang } from '../../../lang/fill'
 import { redactionToken } from '../../requestLogRedact'
-import { redactResolved, registerSensitive, resetSecretRefState } from '../../secretRef'
+import { redactResolved, registerSensitive, resetSecretRefState, SecretRefError } from '../../secretRef'
 import { invalidateVertexToken, resetVertexTokenStateForTest, vertexAccessToken, vertexTokenTicket } from './vertexToken'
 
 type Sent = { url: string, init: { method?: string, body?: string, headers?: Record<string, string>, logFetch?: boolean, signal?: unknown, nativeReply?: unknown } }
 
 const h = vi.hoisted(() => ({
+    node: false,
     calls: [] as Sent[],
     answer: null as null | (() => unknown),
     gate: null as null | Promise<void>,
@@ -28,7 +29,10 @@ const h = vi.hoisted(() => ({
     getDatabase: vi.fn(),
 }))
 
-vi.mock('src/ts/platform', () => ({ isTauri: false, isNodeServer: false }))
+vi.mock('src/ts/platform', () => ({
+    isTauri: false,
+    get isNodeServer() { return h.node },
+}))
 
 // Only `fetchNative` matters here. Any other export a lazily loaded module reads at its load time gets
 // an inert stub, so the real network layer is never loaded.
@@ -54,10 +58,14 @@ vi.mock('src/ts/globalApi.svelte', () => {
 
 vi.mock('src/ts/storage/database.svelte', () => ({ getDatabase: h.getDatabase, setDatabase: h.setDatabase }))
 
-vi.mock('src/ts/secretRef', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('src/ts/secretRef')>()),
-    resolveSecret: vi.fn(async (value: string) => h.refs[value] ?? value),
-}))
+// On a Node page (`h.node`) the real resolver answers, so the refusal of the page-side mint is the application's own.
+vi.mock('src/ts/secretRef', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('src/ts/secretRef')>()
+    return {
+        ...actual,
+        resolveSecret: vi.fn(async (value: string) => h.node ? await actual.resolveSecret(value) : h.refs[value] ?? value),
+    }
+})
 
 const EMAIL = 'sa@proj.iam.gserviceaccount.com'
 const OTHER_EMAIL = 'other@proj.iam.gserviceaccount.com'
@@ -112,6 +120,7 @@ const rejectionOf = (pending: Promise<unknown>) => pending.then(
 const assertionOf =(call: Sent) => new URLSearchParams(call.init.body ?? '').get('assertion') ?? ''
 
 beforeEach(() => {
+    h.node = false
     resetVertexTokenStateForTest()
     resetSecretRefState()
     h.calls.length = 0
@@ -486,5 +495,23 @@ describe('the plain branch and the transport', () => {
 
         await expect(mint(fields('nobody@example.com'), pemA)).rejects.toThrow(language.errors.vertexInvalidClientEmail)
         await expect(mint(fields(), 'not a pem')).rejects.toThrow(language.errors.vertexInvalidPrivateKey)
+    })
+})
+
+describe('a referenced private key on a Node page', () => {
+    test('the page-side mint answers unsupported and neither signs nor contacts the token endpoint', async () => {
+        h.node = true
+        const wire = vi.fn(async () => new Response(JSON.stringify({ value: pemA }), { status: 200 }))
+        vi.stubGlobal('fetch', wire)
+        try {
+            const error = await mint(fields(), REF_A).then(() => null, (e: unknown) => e)
+            expect(error).toBeInstanceOf(SecretRefError)
+            expect((error as SecretRefError).kind).toBe('unsupported')
+            expect((error as SecretRefError).variable).toBe('PEM_A')
+            expect(h.calls).toHaveLength(0)
+            expect(wire).not.toHaveBeenCalled()
+        } finally {
+            vi.unstubAllGlobals()
+        }
     })
 })

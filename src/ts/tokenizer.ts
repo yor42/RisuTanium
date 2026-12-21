@@ -6,7 +6,7 @@ import { globalFetch } from "./globalApi.svelte";
 import { getModelInfo, LLMTokenizer, type LLMModel } from "./model/modellist";
 import { pluginV2 } from "./plugins/plugins.svelte";
 import { LRUMap } from 'mnemonist';
-import { resolveSecret } from "./secretRef";
+import { resolveSecret, resolveSecretForProxy } from "./secretRef";
 import { currentKey } from "./process/request/secretKey";
 import { createTokenCountCache, tokenCountConfigKey } from "./tokenCountCache";
 import { createTokenizerEngines, type WebTokenizerType } from "./tokenizerEngines";
@@ -274,7 +274,7 @@ async function geminiTokenizer(text:string) {
     const db = getDatabase()
     let apiKey: string
     try {
-        apiKey = await resolveSecret(await currentKey('google.accessToken', db))
+        apiKey = await resolveSecretForProxy(await currentKey('google.accessToken', db))
     } catch (error) {
         // An unresolvable reference sends nothing; counting falls back to the local tokenizer like any failed request.
         console.error('Gemini token count key', error)

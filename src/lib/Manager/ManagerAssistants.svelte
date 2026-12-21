@@ -4,8 +4,12 @@
     import { assistantLabel, findAssistant } from 'src/ts/process/utility/assistants/assistantModel'
     import AssistantNotesManager from '../Utility/memory/AssistantNotesManager.svelte'
     import ManagerAssistantCreate from './ManagerAssistantCreate.svelte'
+    import ManagerAssistantCreatedNotice from './ManagerAssistantCreatedNotice.svelte'
     import ManagerAssistantDetail from './ManagerAssistantDetail.svelte'
+    import ManagerAssistantFromCharacter from './ManagerAssistantFromCharacter.svelte'
     import ManagerAssistantList from './ManagerAssistantList.svelte'
+    import ManagerAssistantSource from './ManagerAssistantSource.svelte'
+    import ManagerAssistantStart from './ManagerAssistantStart.svelte'
 
     interface Props {
         nav: AssistantNav
@@ -49,8 +53,19 @@
             {/if}
         </div>
     {:else if nav.view === 'create'}
-        <ManagerAssistantCreate {nav} {onnewpreset} />
+        {#if nav.createStep === 'start'}
+            <ManagerAssistantStart {nav} />
+        {:else if nav.createStep === 'blank'}
+            <ManagerAssistantCreate {nav} {onnewpreset} />
+        {:else if nav.createStep === 'preview' && nav.fromChar !== null}
+            <ManagerAssistantFromCharacter {nav} draft={nav.fromChar} {onnewpreset} />
+        {:else}
+            <ManagerAssistantSource {nav} />
+        {/if}
     {:else if nav.view === 'detail' && nav.selectedId !== null}
+        {#if nav.createdNotice !== null && nav.createdNotice.id === nav.selectedId}
+            <ManagerAssistantCreatedNotice {nav} />
+        {/if}
         {#key nav.selectedId}
             <ManagerAssistantDetail {nav} id={nav.selectedId} ondeleted={() => { nav.view = 'list' }} />
         {/key}

@@ -29,6 +29,8 @@ export type BinLeaveOutEntry =
     | { kind: 'taskParameters', presets: readonly string[], lines: readonly string[] }
     /** The Iris conversations: a `.bin` has no place for them, and they stay on this device. */
     | { kind: 'irisHistory', count: 1 }
+    /** The Iris limits a person set (`irisToolRounds`, `irisCardLimit`, `irisHigherLimits`): a `.bin` has no place for them, and they stay on this device. */
+    | { kind: 'irisLimits', count: 1 }
     /** Saved Utility conversations (readable and unreadable) and the limits field: a `.bin` has no place for them, and they stay on this device. */
     | { kind: 'utilityConversations', count: number, unreadable: number, limits: boolean }
     /** The tool rounds per reply a person set for Utility and Hybrid (`utilityToolRounds`): a `.bin` has no place for it, and it stays on this device. */
@@ -64,6 +66,8 @@ export interface BinLeaveOutInput {
     taskParameters: { presets: readonly string[], lines: readonly string[] }
     /** Whether the Iris store holds a conversation the user wrote in or an unreadable copy. */
     irisHistory: boolean
+    /** Whether any of the three Iris limit fields is stored, whatever its value; false means the entry is absent. */
+    irisLimits: boolean
     /** The saved Utility conversations a profile holds, unreadable ones included, and whether the limits field is present; all absent means the entry is absent. */
     utilityConversations: { count: number, unreadable: number, limits: boolean }
     /** Whether the tool rounds field is stored, whatever its value; false means the entry is absent. */
@@ -128,6 +132,9 @@ export function binLeaveOutSummary(input: BinLeaveOutInput): BinLeaveOutEntry[] 
     }
     if (input.irisHistory) {
         summary.push({ kind: 'irisHistory', count: 1 })
+    }
+    if (input.irisLimits) {
+        summary.push({ kind: 'irisLimits', count: 1 })
     }
     const conversations = input.utilityConversations
     if (conversations.count > 0 || conversations.unreadable > 0 || conversations.limits) {

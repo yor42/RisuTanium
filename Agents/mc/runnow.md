@@ -30,7 +30,7 @@ Kind: product ruling.
 
 **Maintainer ruling** (four options accepted together). Run now works with the Scheduled runs switch off and still records; it does not count toward the daily run or token caps; a paused or needs-confirmation schedule stays so afterwards (only the slot resolves); a stale missed slot stays offerable until a newer slot writes an entry; Node and a plain browser have no Run now (MC-13676).
 
-Kind: product ruling for the switch, caps, pause/arming and age-limit parts. Kind: scope cut for "Node and a plain browser have no Run now": decided only because they have no state file or runner yet (MC-13676); deferred to the Node state file follow-up (issue not yet filed; lane A to name it).
+Kind: product ruling for the switch, caps, pause/arming and age-limit parts. Kind: scope cut for "Node and a plain browser have no Run now": decided only because they have no state file or runner yet (MC-13676); deferred to the Node state file follow-up, #2395 (Node always-on D0; named by lane A, 2026-12-20).
 
 ### MC-14055 — A stored message with a failed reply still counts as sent, 2026-12-20
 

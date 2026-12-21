@@ -163,6 +163,11 @@ async function createMCPClient(mcp:string):Promise<MCPClientInstance | undefined
                 client = new IrisClient();
                 break;
             }
+            case 'internal:appdata':{
+                const { AppDataClient } = await import('./appdata/appDataClient');
+                client = new AppDataClient();
+                break;
+            }
             case 'internal:pure':{
                 const { PureClient } = await import('./pureclient');
                 client = new PureClient();

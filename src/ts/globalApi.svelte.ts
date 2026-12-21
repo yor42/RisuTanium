@@ -84,11 +84,9 @@ import { isLocalNetworkUrl } from "./network/localNetwork";
 import { decodeProxyJobWsChunk, formatProxyStreamErrorMessage, parseProxyJobWsEvent } from "./network/proxyJobWs";
 import { getNodeServerProxyAuth, NodeStorage } from "./storage/nodeStorage";
 import { peerCommitWake, startNodePeerFeed, type NodePeerFeed } from "./storage/store2/nodePeerFeed";
-import { assertNoSecretRef, redactResolved } from "./secretRef";
-import { compileKnownSecrets, redactLogField, REVEAL_MIN_LENGTH, type FetchLogField, type KnownSecrets } from "./requestLogRedact";
-import { secretFieldValues } from "./shareStrip";
-import { splitKeys } from "./process/request/keyRing";
-import { vaultKnownPlaintexts } from "./connections/keyVaultStore.svelte";
+import { assertNoSecretRef, redactResolved, restoreDeferred, SecretRefError, type DeferredRestore } from "./secretRef";
+import { compileKnownSecrets, redactLogField, type FetchLogField, type KnownSecrets } from "./requestLogRedact";
+import { knownSecretValues } from "./knownSecretValues";
 import { hasLocalDrafts } from "./localDrafts";
 import { beginChokePoint, busyKinds } from "./process/memory/busyActions";
 import { installNetHold } from "./storage/measureExportHold";
@@ -135,25 +133,7 @@ function currentKnownSecrets(): KnownSecrets {
         if (typeof db !== 'object' || db === null) {
             return NO_KNOWN_SECRETS
         }
-        const values = new Set<string>()
-        const fields = secretFieldValues(db, 'database', (entry) => entry.field !== 'additionalParams' && entry.field !== 'vertexPrivateKey')
-        for (const field of fields) {
-            for (const line of splitKeys(field)) {
-                const trimmed = line.trim()
-                if (trimmed.length >= REVEAL_MIN_LENGTH) {
-                    values.add(trimmed)
-                }
-            }
-        }
-        for (const plain of vaultKnownPlaintexts()) {
-            for (const line of splitKeys(plain)) {
-                const trimmed = line.trim()
-                if (trimmed.length >= REVEAL_MIN_LENGTH) {
-                    values.add(trimmed)
-                }
-            }
-        }
-        const list = [...values]
+        const list = knownSecretValues(db, (entry) => entry.field !== 'additionalParams' && entry.field !== 'vertexPrivateKey')
         const signature = list.join('\n')
         if (signature !== knownSecretsSignature) {
             knownSecretsMatcher = compileKnownSecrets(list)
@@ -1877,10 +1857,20 @@ export async function globalFetch(url: string, arg: GlobalFetchArgs = {}, intern
             arg.body = intercepted.value
         }
 
+        // A deferred token travels only the proxy route, as a copy that holds the reference for the server to
+        // substitute. A plugin wrapper (`internal`) is handed no restoration: what it sends is what it was given.
+        const deferred = internal ? null : restoreDeferredRequest(arg, url)
+        const proxiedRoute = !isTauri && (useLocalNetworkRoute || (!forcePlainFetch && !window.userScriptFetch))
+        if (deferred !== null && !proxiedRoute) {
+            throw new SecretRefError(firstDeferredName(deferred), 'unsupported')
+        }
+
         const timeoutSignal = buildTimeoutSignal(arg.abortSignal, arg.requestTimeoutMs)
         const requestArg = timeoutSignal.signal === arg.abortSignal
             ? arg
             : { ...arg, abortSignal: timeoutSignal.signal }
+        const proxyUrl = deferred === null ? url : deferred.url
+        const proxyArg = deferred === null ? requestArg : { ...requestArg, headers: deferred.headers }
 
         try {
             // An untrusted request is decided by the native destination policy alone: the plain-fetch,
@@ -1892,7 +1882,7 @@ export async function globalFetch(url: string, arg: GlobalFetchArgs = {}, intern
                 if (isTauri) {
                     return await fetchWithTauri(url, requestArg);
                 }
-                return await fetchWithProxy(url, requestArg);
+                return await fetchWithProxy(proxyUrl, proxyArg, deferred?.names);
             }
             if (forcePlainFetch) {
                 return await fetchWithPlainFetch(url, requestArg);
@@ -1904,7 +1894,7 @@ export async function globalFetch(url: string, arg: GlobalFetchArgs = {}, intern
             if (isTauri) {
                 return await fetchWithTauri(url, requestArg);
             }
-            return await fetchWithProxy(url, requestArg);
+            return await fetchWithProxy(proxyUrl, proxyArg, deferred?.names);
         } finally {
             timeoutSignal.cleanup();
         }
@@ -2104,14 +2094,59 @@ async function fetchWithNativeEventsLive(url: string, arg: GlobalFetchArgs, inte
     }
 }
 
+/** Set by the Node server on the 400 that refuses a request over a `${NAME}` reference it cannot substitute. */
+const SECRET_REF_ERROR_HEADER = 'risu-secret-ref-error';
+
+/**
+ * The refusal the server coded for a reference this request carried: status 400, the marker header and a
+ * body that names one of `carried`. Any other answer, including a coded one for a name this request did
+ * not carry, is an ordinary response and gets no special reading.
+ */
+function codedSecretRefRefusalOf(status: number, headers: Headers, text: string, carried: ReadonlySet<string> | undefined): SecretRefError | null {
+    if (carried === undefined || carried.size === 0 || status !== 400 || headers.get(SECRET_REF_ERROR_HEADER) === null) {
+        return null;
+    }
+    try {
+        const name = (JSON.parse(text) as { name?: unknown }).name;
+        return typeof name === 'string' && carried.has(name) ? new SecretRefError(name, 'unavailable') : null;
+    } catch {
+        return null;
+    }
+}
+
+async function codedSecretRefRefusal(response: Response, carried: ReadonlySet<string> | undefined): Promise<SecretRefError | null> {
+    if (carried === undefined || carried.size === 0 || response.status !== 400 || response.headers.get(SECRET_REF_ERROR_HEADER) === null) {
+        return null;
+    }
+    return codedSecretRefRefusalOf(response.status, response.headers, await response.clone().text(), carried);
+}
+
+/** The deferred-token restoration of one request; null when it carries no token. */
+function restoreDeferredRequest(arg: { headers?: { [key: string]: string }, body?: unknown }, url: string): DeferredRestore | null {
+    const restored = restoreDeferred(arg.headers, url, arg.body);
+    return restored.names.size === 0 ? null : restored;
+}
+
+function firstDeferredName(restored: DeferredRestore): string {
+    return restored.names.values().next().value ?? '';
+}
+
+/** A request the server refused over a reference did not stream; its log row says so instead of `Streamed Fetch`. */
+function markFetchLogRefused(entry: fetchLog | undefined, refusal: SecretRefError) {
+    if (entry) {
+        entry.success = false;
+        entry.response = refusal.message;
+    }
+}
+
 /**
  * Performs a fetch request using a proxy.
- * 
+ *
  * @param {string} url - The URL to fetch.
  * @param {GlobalFetchArgs} arg - The arguments for the fetch request.
  * @returns {Promise<GlobalFetchResult>} - The result of the fetch request.
  */
-async function fetchWithProxy(url: string, arg: GlobalFetchArgs): Promise<GlobalFetchResult> {
+async function fetchWithProxy(url: string, arg: GlobalFetchArgs, carried?: ReadonlySet<string>): Promise<GlobalFetchResult> {
     try {
         const furl = getProxy2Url();
         arg.headers ??= {};
@@ -2128,6 +2163,11 @@ async function fetchWithProxy(url: string, arg: GlobalFetchArgs): Promise<Global
         const body = arg.body instanceof URLSearchParams ? arg.body.toString() : JSON.stringify(arg.body);
 
         const response = await fetch(furl, { body, headers, method: arg.method ?? "POST", signal: arg.abortSignal });
+        const refusal = await codedSecretRefRefusal(response, carried);
+        if (refusal !== null) {
+            addFetchLogInGlobalFetch(refusal.message, false, url, arg, response.status);
+            return { ok: false, data: refusal.message, headers: {}, status: 400 };
+        }
         const isSuccess = response.ok && response.status >= 200 && response.status < 300;
 
         if (arg.rawResponse) {
@@ -2907,7 +2947,9 @@ async function fetchViaProxyJobWs(url: string, arg: {
     signal?: AbortSignal,
     requestTimeoutMs?: number,
     chatId?: string,
-    fetchLogEntry?: fetchLog | null
+    fetchLogEntry?: fetchLog | null,
+    /** The references the request carries; a coded refusal naming one of them throws instead of becoming a failed job. */
+    carried?: ReadonlySet<string>
 }): Promise<Response> {
     const auth = await getNodeServerProxyAuth();
 
@@ -2932,6 +2974,10 @@ async function fetchViaProxyJobWs(url: string, arg: {
 
     if (!createRes.ok) {
         const errText = await createRes.text();
+        const refusal = codedSecretRefRefusalOf(createRes.status, createRes.headers, errText, arg.carried);
+        if (refusal !== null) {
+            throw refusal;
+        }
         throw new Error(`Proxy stream job creation failed: ${createRes.status} ${errText}`);
     }
 
@@ -3127,6 +3173,16 @@ export async function fetchNative(url: string, arg: {
 
     let headers = arg.headers ?? {}
     let realBody: Uint8Array
+    // A deferred token travels only through the page's proxy, as a copy that holds the reference for the server to substitute.
+    // A plugin wrapper (`internal`) is handed no restoration: what it sends is what it was given.
+    const deferred = internal ? null : restoreDeferredRequest(arg, url)
+    if (deferred !== null) {
+        if (!isNodeServer || isTauri) {
+            throw new SecretRefError(firstDeferredName(deferred), 'unsupported')
+        }
+        headers = deferred.headers
+    }
+    const sendUrl = deferred === null ? url : deferred.url
 
     if (arg.method === 'GET' || arg.method === 'DELETE') {
         realBody = undefined
@@ -3165,6 +3221,9 @@ export async function fetchNative(url: string, arg: {
         else if (isTauri) {
             throughProxy = false
         }
+    }
+    if (deferred !== null) {
+        throughProxy = true
     }
     const timeoutSignal = buildTimeoutSignal(arg.signal, arg.requestTimeoutMs)
     const requestSignal = timeoutSignal.signal
@@ -3507,16 +3566,22 @@ export async function fetchNative(url: string, arg: {
 
         if (useProxyJobWs) {
             try {
-                return await fetchViaProxyJobWs(url, {
+                return await fetchViaProxyJobWs(sendUrl, {
                     body: realBody,
                     headers,
                     method: arg.method,
                     signal: requestSignal,
                     requestTimeoutMs: arg.requestTimeoutMs,
                     chatId: arg.chatId,
-                    fetchLogEntry: logEntry
+                    fetchLogEntry: logEntry,
+                    carried: deferred?.names
                 });
             } catch (wsErr) {
+                // A refused reference is final: the same request on /proxy2 would be refused the same way.
+                if (wsErr instanceof SecretRefError) {
+                    markFetchLogRefused(logEntry, wsErr);
+                    throw wsErr;
+                }
                 console.warn('[ProxyJobWS] fallback to /proxy2 due to error:', wsErr);
             }
         }
@@ -3525,7 +3590,7 @@ export async function fetchNative(url: string, arg: {
             body: realBody as any,
             headers: {
                 "risu-header": encodeURIComponent(JSON.stringify(headers)),
-                "risu-url": encodeURIComponent(url),
+                "risu-url": encodeURIComponent(sendUrl),
                 "Content-Type": "application/json",
                 ...(arg.requestTimeoutMs && { "risu-timeout-ms": Math.max(1, Math.floor(arg.requestTimeoutMs)).toString() }),
                 ...(nodeProxyAuth ? { "risu-auth": nodeProxyAuth } : {}),
@@ -3533,6 +3598,11 @@ export async function fetchNative(url: string, arg: {
             method: arg.method,
             signal: requestSignal
         })
+        const refusal = await codedSecretRefRefusal(r, deferred?.names);
+        if (refusal !== null) {
+            markFetchLogRefused(logEntry, refusal);
+            throw refusal;
+        }
 
         return new Response(r.body, {
             headers: r.headers,

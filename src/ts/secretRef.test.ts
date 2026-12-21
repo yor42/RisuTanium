@@ -25,10 +25,14 @@ import { invoke } from '@tauri-apps/api/core'
 import {
     assertNoSecretRef,
     blankSecretRef,
+    deferredSecretName,
+    inPageKey,
     isSecretRef,
     redactResolved,
     resetSecretRefState,
     resolveSecret,
+    resolveSecretForProxy,
+    restoreDeferred,
     secretRefName,
     SecretRefError,
 } from 'src/ts/secretRef'
@@ -94,17 +98,16 @@ describe('resolveSecret dispatch', () => {
         expect(invokeMock).toHaveBeenCalledWith('read_env_secret', { name: 'RISU_A_KEY' })
     })
 
-    test('the Node server is asked over POST /api/env-secret with the proxy auth header', async () => {
+    test('the Node server value is never read by the page: the resolver throws unsupported and asks no one', async () => {
         platform.isNodeServer = true
         const fetchMock = vi.fn(async () => nodeResponse(KEY_VALUE))
         vi.stubGlobal('fetch', fetchMock)
-        expect(await resolveSecret('${RISU_A_KEY}')).toBe(KEY_VALUE)
-        expect(fetchMock).toHaveBeenCalledTimes(1)
-        const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
-        expect(url).toBe('/api/env-secret')
-        expect(init.method).toBe('POST')
-        expect((init.headers as Record<string, string>)['risu-auth']).toBe('AUTH-HEADER')
-        expect(JSON.parse(init.body as string)).toEqual({ name: 'RISU_A_KEY' })
+        const error = await resolveSecret('${RISU_A_KEY}').catch((e) => e)
+        expect(error).toBeInstanceOf(SecretRefError)
+        expect(error.kind).toBe('unsupported')
+        expect(error.variable).toBe('RISU_A_KEY')
+        expect(fetchMock).not.toHaveBeenCalled()
+        expect(invokeMock).not.toHaveBeenCalled()
     })
 
     test('a platform with no server environment throws an unsupported error naming the variable', async () => {
@@ -114,18 +117,156 @@ describe('resolveSecret dispatch', () => {
         expect(error.variable).toBe('RISU_A_KEY')
         expect(error.message).toContain('RISU_A_KEY')
     })
+})
 
-    test('an unreachable or refusing Node server gives the unavailable error', async () => {
+describe('resolveSecretForProxy', () => {
+    const nonceOf = (token: string) => /^risu-deferred-([0-9a-f]{32})-/.exec(token)?.[1] ?? ''
+
+    test('on the Node server a reference becomes a deferred token that is no reference, with no lookup', async () => {
         platform.isNodeServer = true
-        vi.stubGlobal('fetch', vi.fn(async () => nodeResponse(null, 404)))
-        const refused = await resolveSecret('${RISU_A_KEY}').catch((e) => e)
-        expect(refused).toBeInstanceOf(SecretRefError)
-        expect(refused.kind).toBe('unavailable')
+        const fetchMock = vi.fn(async () => nodeResponse(KEY_VALUE))
+        vi.stubGlobal('fetch', fetchMock)
+        const token = await resolveSecretForProxy('${RISU_A_KEY}')
+        expect(token).toMatch(/^risu-deferred-[0-9a-f]{32}-RISU_A_KEY$/)
+        expect(isSecretRef(token)).toBe(false)
+        expect(deferredSecretName(token)).toBe('RISU_A_KEY')
+        expect(deferredSecretName(` ${token} `)).toBe('RISU_A_KEY')
+        expect(await resolveSecretForProxy(' ${RISU_A_KEY} ')).toBe(token)
+        expect(fetchMock).not.toHaveBeenCalled()
+        expect(invokeMock).not.toHaveBeenCalled()
+    })
 
-        vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('network down') }))
-        const unreachable = await resolveSecret('${RISU_B_KEY}').catch((e) => e)
-        expect(unreachable).toBeInstanceOf(SecretRefError)
-        expect(unreachable.kind).toBe('unavailable')
+    test('the nonce is per page session and different names share it', async () => {
+        platform.isNodeServer = true
+        const a = await resolveSecretForProxy('${RISU_A_KEY}')
+        const b = await resolveSecretForProxy('${RISU_B_KEY}')
+        expect(nonceOf(a)).not.toBe('')
+        expect(nonceOf(a)).toBe(nonceOf(b))
+    })
+
+    test('a value that is not a reference comes back unchanged, and a token is not a reference to resolve again', async () => {
+        platform.isNodeServer = true
+        for (const value of ['sk-plain', ' padded ', '${lower}', '']) {
+            expect(await resolveSecretForProxy(value)).toBe(value)
+        }
+        const token = await resolveSecretForProxy('${RISU_A_KEY}')
+        expect(await resolveSecretForProxy(token)).toBe(token)
+    })
+
+    test('a token is registered for redaction under its reference, and a forged one is not a token', async () => {
+        platform.isNodeServer = true
+        const token = await resolveSecretForProxy('${RISU_A_KEY}')
+        expect(redactResolved(`Authorization: Bearer ${token}`)).toBe('Authorization: Bearer ${RISU_A_KEY}')
+        expect(deferredSecretName('risu-deferred-' + '0'.repeat(32) + '-RISU_A_KEY')).toBeNull()
+        expect(deferredSecretName(token + 'x')).toBeNull()
+        expect(deferredSecretName(`Bearer ${token}`)).toBeNull()
+        expect(deferredSecretName(undefined as unknown as string)).toBeNull()
+    })
+
+    test('Tauri reads the variable through read_env_secret and returns the value, never a token', async () => {
+        platform.isTauri = true
+        invokeMock.mockResolvedValue(KEY_VALUE)
+        expect(await resolveSecretForProxy('${RISU_A_KEY}')).toBe(KEY_VALUE)
+        expect(invokeMock).toHaveBeenCalledWith('read_env_secret', { name: 'RISU_A_KEY' })
+        expect(deferredSecretName(KEY_VALUE)).toBeNull()
+    })
+
+    test('a plain web page throws unsupported from both resolvers', async () => {
+        for (const resolve of [resolveSecret, resolveSecretForProxy]) {
+            const error = await resolve('${RISU_A_KEY}').catch((e) => e)
+            expect(error).toBeInstanceOf(SecretRefError)
+            expect(error.kind).toBe('unsupported')
+        }
+    })
+})
+
+describe('inPageKey', () => {
+    test('a deferred token throws unsupported; every other value passes unchanged', async () => {
+        platform.isNodeServer = true
+        const token = await resolveSecretForProxy('${RISU_A_KEY}')
+        expect(() => inPageKey(token)).toThrow(SecretRefError)
+        try {
+            inPageKey(token)
+        } catch (error) {
+            expect((error as SecretRefError).kind).toBe('unsupported')
+            expect((error as SecretRefError).variable).toBe('RISU_A_KEY')
+        }
+        for (const value of ['sk-plain', '${RISU_A_KEY}', '', 'AKID:SECRET:us-east-1']) {
+            expect(inPageKey(value)).toBe(value)
+        }
+    })
+})
+
+describe('restoreDeferred', () => {
+    async function token(name = 'RISU_A_KEY') {
+        platform.isNodeServer = true
+        return await resolveSecretForProxy('${' + name + '}')
+    }
+
+    test('a whole header value, with or without an auth scheme, goes back to the reference on a copy', async () => {
+        const t = await token()
+        const headers = { Authorization: `Bearer ${t}`, 'x-api-key': t, 'x-plain': 'keep' }
+        const restored = restoreDeferred(headers, 'https://api.example.invalid/v1/chat')
+        expect(restored.headers.Authorization).toBe('Bearer ${RISU_A_KEY}')
+        expect(restored.headers['x-api-key']).toBe('${RISU_A_KEY}')
+        expect(restored.headers['x-plain']).toBe('keep')
+        expect(restored.names).toEqual(new Set(['RISU_A_KEY']))
+        expect(headers.Authorization).toBe(`Bearer ${t}`)
+        expect(restored.headers).not.toBe(headers)
+    })
+
+    test('a whole query value goes back to the reference and every other byte of the URL stays', async () => {
+        const t = await token()
+        const restored = restoreDeferred({}, `https://api.example.invalid/v1/models?alt=sse&key=${t}&x=%7E#frag`)
+        expect(restored.url).toBe('https://api.example.invalid/v1/models?alt=sse&key=${RISU_A_KEY}&x=%7E#frag')
+        const encoded = restoreDeferred({}, `https://api.example.invalid/v1/models?key=${encodeURIComponent(t)}`)
+        expect(encoded.url).toBe('https://api.example.invalid/v1/models?key=${RISU_A_KEY}')
+        const url = new URL('https://api.example.invalid/v1/models')
+        url.searchParams.set('key', t)
+        expect(restoreDeferred({}, url.toString()).url).toBe('https://api.example.invalid/v1/models?key=${RISU_A_KEY}')
+    })
+
+    test('a request with no token comes back equal and without names', async () => {
+        await token()
+        const restored = restoreDeferred({ a: 'b' }, 'https://x.invalid/?k=v', '{"a":1}')
+        expect(restored).toEqual({ headers: { a: 'b' }, url: 'https://x.invalid/?k=v', names: new Set() })
+    })
+
+    test('a token anywhere but a whole header or query value is refused as unsupported', async () => {
+        const t = await token()
+        const refusals: Array<[string, () => unknown]> = [
+            ['body', () => restoreDeferred({}, 'https://x.invalid/', `{"key":"${t}"}`)],
+            ['path', () => restoreDeferred({}, `https://x.invalid/${t}/v1`)],
+            ['partial header', () => restoreDeferred({ a: `prefix-${t}` }, 'https://x.invalid/')],
+            ['partial query', () => restoreDeferred({}, `https://x.invalid/?k=${t}x`)],
+            ['fragment', () => restoreDeferred({}, `https://x.invalid/#${t}`)],
+            ['header name', () => restoreDeferred({ [t]: 'v' }, 'https://x.invalid/')],
+        ]
+        for (const [label, run] of refusals) {
+            try {
+                run()
+            } catch (error) {
+                expect(error, label).toBeInstanceOf(SecretRefError)
+                expect((error as SecretRefError).kind, label).toBe('unsupported')
+                expect((error as SecretRefError).variable, label).toBe('RISU_A_KEY')
+                continue
+            }
+            throw new Error(`${label}: expected a refusal`)
+        }
+    })
+
+    test('a forged token or a token of another session is no token and passes verbatim', async () => {
+        await token()
+        const forged = 'risu-deferred-' + '0'.repeat(32) + '-RISU_A_KEY'
+        const restored = restoreDeferred({ Authorization: `Bearer ${forged}` }, `https://x.invalid/?k=${forged}`, forged)
+        expect(restored.headers.Authorization).toBe(`Bearer ${forged}`)
+        expect(restored.url).toBe(`https://x.invalid/?k=${forged}`)
+        expect(restored.names.size).toBe(0)
+    })
+
+    test('before any token was made nothing is scanned and nothing changes', () => {
+        const restored = restoreDeferred({ a: 'b' }, 'https://x.invalid/', 'body')
+        expect(restored).toEqual({ headers: { a: 'b' }, url: 'https://x.invalid/', names: new Set() })
     })
 })
 
@@ -239,6 +380,22 @@ describe('tripwire', () => {
     test('a URL query value that is a reference trips, encoded or not', () => {
         expect(() => assertNoSecretRef({}, 'https://x.invalid/v1/models?key=${RISU_A_KEY}')).toThrow(SecretRefError)
         expect(() => assertNoSecretRef({}, 'https://x.invalid/v1/models?key=%24%7BRISU_A_KEY%7D')).toThrow(SecretRefError)
+    })
+
+    test.each([
+        'http://exa mple.com/?key=${RISU_A_KEY}',
+        'http://[::1/?key=${RISU_A_KEY}',
+        '/v1?key=${RISU_A_KEY}',
+        'ht!tp://h/?key=${RISU_A_KEY}',
+        'http://[::1/?a=1&key=Bearer%20${RISU_A_KEY}#x',
+        'ht!tp://h/?key=%24%7BRISU_A_KEY%7D',
+        'ht!tp://h/?key=${RISU_A_KEY}\n',
+    ])('a URL that does not parse is still scanned by its raw query: %j', (url) => {
+        expect(() => assertNoSecretRef({}, url)).toThrow(SecretRefError)
+    })
+
+    test('guard: an unparseable URL without a reference in its query passes', () => {
+        expect(() => assertNoSecretRef({}, 'ht!tp://h/?key=plain&q=${RISU_A_KEY}x#${RISU_A_KEY}')).not.toThrow()
     })
 
     test('guard: plain keys, lowercase look-alikes and a reference inside a longer value pass', () => {

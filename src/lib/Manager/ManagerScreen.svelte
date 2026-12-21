@@ -2,6 +2,7 @@
     import { ArrowLeft } from '@lucide/svelte'
     import { language } from 'src/lang'
     import { backCloseHandler, registerBackHandler } from 'src/ts/backHandlers'
+    import { draftFromCharacter, findLibrarySource, isArchivedSource } from 'src/ts/manager/assistantFromCharacterDraft'
     import { managerLayoutOf } from 'src/ts/manager/managerLayout'
     import { createAssistantNav } from 'src/ts/manager/assistantNav.svelte'
     import { closeManager, takeManagerRequest, type ManagerTab } from 'src/ts/manager/managerOpen'
@@ -14,6 +15,7 @@
     import ManagerDuplicateDialog from './ManagerDuplicateDialog.svelte'
     import ManagerPresetEditor from './ManagerPresetEditor.svelte'
     import ManagerPresetList from './ManagerPresetList.svelte'
+    import ManagerVoicesDialog from './ManagerVoicesDialog.svelte'
 
     // The entry that opened the manager may ask for a preset once; read at creation, so a remount asks for nothing.
     const request = takeManagerRequest()
@@ -48,9 +50,26 @@
     // The assistants tab keeps its place here, so a switch to the presets tab and back (or the "New preset" round trip of the
     // create view) finds it as it was.
     const assistantNav = createAssistantNav()
-    let tab = $state<ManagerTab>(request.tab === 'assistants' || request.focusAssistantId !== undefined ? 'assistants' : 'presets')
+    let tab = $state<ManagerTab>(request.tab === 'assistants' || request.focusAssistantId !== undefined || request.fromCharacterId !== undefined ? 'assistants' : 'presets')
     if (request.focusAssistantId !== undefined && findAssistant(request.focusAssistantId) !== undefined) {
         assistantNav.openDetail(request.focusAssistantId)
+        assistantNav.voiceFocus = request.focusVoice === true
+    }
+    // A grid entry for one library character: a live one opens its preview at once, an archived one is read by the source
+    // step first, and one that is gone shows the source step with the reason.
+    if (request.fromCharacterId !== undefined) {
+        const source = findLibrarySource(request.fromCharacterId)
+        if (source === undefined) {
+            assistantNav.openCreate()
+            assistantNav.chooseFromCharacter()
+            assistantNav.sourceMessage = language.utility.manager.fromCharacter.sourceGone
+        }
+        else if (isArchivedSource(source)) {
+            assistantNav.openFromArchived(source.chaId)
+        }
+        else {
+            assistantNav.openFromCharacter(draftFromCharacter(source, 'grid'))
+        }
     }
 
     // The page roots a memory sheet makes inert: everything of the manager except the host itself.
@@ -186,6 +205,8 @@
     <div data-testid="manager-dialog-host">
         {#if assistantNav.dialog?.kind === 'duplicate'}
             <ManagerDuplicateDialog nav={assistantNav} id={assistantNav.dialog.id} />
+        {:else if assistantNav.dialog?.kind === 'voices'}
+            <ManagerVoicesDialog nav={assistantNav} from={assistantNav.dialog.from} background={sheetBackground} />
         {/if}
         <MemoryDialogHost background={sheetBackground} />
     </div>

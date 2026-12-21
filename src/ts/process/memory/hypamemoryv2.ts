@@ -9,7 +9,7 @@ import { globalFetch } from "src/ts/globalApi.svelte";
 import { getDatabase } from "src/ts/storage/database.svelte";
 import { appendLastPath } from "src/ts/util";
 import { isMobile } from "src/ts/platform";
-import { resolveSecret } from "src/ts/secretRef";
+import { resolveSecretForProxy } from "src/ts/secretRef";
 import { currentServiceKey } from "../request/secretKey";
 import { withInFlight } from "../inFlightWork";
 import { yieldByMessage } from "src/ts/storage/saveYield";
@@ -462,7 +462,7 @@ export class HypaProcessorV2<TMetadata> {
         : appendLastPath(this.options.customEmbeddingUrl, "embeddings");
 
       const customKey = (await currentServiceKey("hypaCustomSettings.key", db)).trim();
-      const resolvedCustomKey = customKey ? await resolveSecret(customKey) : "";
+      const resolvedCustomKey = customKey ? await resolveSecretForProxy(customKey) : "";
       const fetchArgs = {
         headers: {
           ...(customKey
@@ -488,7 +488,7 @@ export class HypaProcessorV2<TMetadata> {
       };
 
       const chosenKey = this.options.oaiKey?.trim() || (await currentServiceKey("supaMemoryKey", db)).trim();
-      const resolvedKey = chosenKey ? await resolveSecret(chosenKey) : chosenKey;
+      const resolvedKey = chosenKey ? await resolveSecretForProxy(chosenKey) : chosenKey;
       const fetchArgs = {
         headers: {
           Authorization: "Bearer " + resolvedKey,

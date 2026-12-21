@@ -43,7 +43,7 @@ vi.mock('src/ts/globalApi.svelte', () => ({
     loadAsset: async () => new Uint8Array(4),
     saveAsset: async () => '',
 }))
-vi.mock('src/ts/secretRef', () => ({ resolveSecret: async (secret: string) => secret }))
+vi.mock('src/ts/secretRef', () => ({ resolveSecret: async (secret: string) => secret, resolveSecretForProxy: async (secret: string) => secret }))
 // ts/util's import graph cycles back into the memory modules.
 vi.mock('src/ts/util', () => ({
     appendLastPath: (a: string, b: string) => `${a}/${b}`,

@@ -52,7 +52,7 @@ import { getSavedConversation } from '../../conversations/conversationStore'
 import { abortAllUtilityRuns } from '../../utilityRuns.svelte'
 import { prepareDueEntry } from '../schedulePrepare'
 import { isTransientRefusal, type PrepareRefusal } from '../scheduledRequestRest'
-import { ITEM_ID, NOW } from './scheduledRunHarness'
+import { ITEM_ID, NOW, SLOT, SLOT_AT } from './scheduledRunHarness'
 import { PLAIN, prepSetup, releaseVault, vaultState, type PrepOptions, type Prep } from './schedulePrepareHarness'
 import { SCHED_KEY_PLACEHOLDER } from '../scheduleTripwire'
 
@@ -362,6 +362,18 @@ describe('A2-T1 the refusals, one row each', () => {
 
     test('no-slots: the window is empty, never an entry with slots []', async () => {
         await ready({ itemExtra: { trigger: { kind: 'wall', time: { h: 11, m: 55 }, repeat: { kind: 'once', date: '2026-12-18' } } } })
+        expect(await prepare()).toEqual(final('no-slots'))
+    })
+
+    test('no-slots: a Once whose only slot the page itself claimed (guard: the input the claimed-revoke tests script)', async () => {
+        await ready({ itemExtra: { trigger: { kind: 'wall', time: { h: 11, m: 55 }, repeat: { kind: 'once', date: '2026-12-19' } } } })
+        expect((await prepare()).ok).toBe(true)
+        const arms = p.h.file().arms as Record<string, { hash: string }>
+
+        const claimed = await p.h.port.claim({ id: ITEM_ID, slot: SLOT, slotAt: SLOT_AT, armHash: arms[ITEM_ID].hash })
+
+        expect(claimed.ok).toBe(true)
+        expect(p.h.ledger()).toMatchObject({ state: 'claimed', slot: SLOT, slotAt: SLOT_AT })
         expect(await prepare()).toEqual(final('no-slots'))
     })
 })

@@ -29,6 +29,7 @@ const DRAFTS: BinLeaveOutEntry = { kind: 'chatDrafts', drafts: 3, hintChats: 2 }
 const LOCKS: BinLeaveOutEntry = { kind: 'presetLocks', ids: ['sampling', 'reasoning'] }
 const TASK_PARAMETERS: BinLeaveOutEntry = { kind: 'taskParameters', presets: ['Mix'], lines: ['Mix / emotion / thinking_tokens', 'Mix / otherAx / replaced block'] }
 const IRIS: BinLeaveOutEntry = { kind: 'irisHistory', count: 1 }
+const IRIS_LIMITS: BinLeaveOutEntry = { kind: 'irisLimits', count: 1 }
 const CONVERSATIONS: BinLeaveOutEntry = { kind: 'utilityConversations', count: 2, unreadable: 1, limits: true }
 const SKILL_LIBRARY: BinLeaveOutEntry = { kind: 'skillLibrary', count: 2, names: ['Writing helper', '#2'], limits: true }
 const MCP_SERVERS: BinLeaveOutEntry = { kind: 'mcpServers', count: 2, names: ['Docs server', '#2'] }
@@ -36,7 +37,7 @@ const SLASH_COMMANDS: BinLeaveOutEntry = { kind: 'slashCommands', count: 2, unre
 const ASSISTANTS: BinLeaveOutEntry = { kind: 'utilityAssistants', count: 2, unreadable: 1, names: ['Helper', '#2'] }
 const ASSISTANT_MEMORY: BinLeaveOutEntry = { kind: 'assistantMemory', count: 3, unreadable: 1 }
 const SCHEDULES: BinLeaveOutEntry = { kind: 'schedules', count: 3, unreadable: 1 }
-const ALL = [ALTERNATIVES, FORK_CHAT, PRESETS, WORKSPACES, PACKS, USAGE, CHRO, DRAFTS, LOCKS, TASK_PARAMETERS, IRIS, CONVERSATIONS, SKILL_LIBRARY, MCP_SERVERS, SLASH_COMMANDS, ASSISTANTS, ASSISTANT_MEMORY, SCHEDULES]
+const ALL = [ALTERNATIVES, FORK_CHAT, PRESETS, WORKSPACES, PACKS, USAGE, CHRO, DRAFTS, LOCKS, TASK_PARAMETERS, IRIS, IRIS_LIMITS, CONVERSATIONS, SKILL_LIBRARY, MCP_SERVERS, SLASH_COMMANDS, ASSISTANTS, ASSISTANT_MEMORY, SCHEDULES]
 
 /** The count text each entry must put on a shown line. */
 function countText(entry: BinLeaveOutEntry): string {
@@ -52,6 +53,7 @@ function countText(entry: BinLeaveOutEntry): string {
         case 'presetLocks': return language.settingsShellDataLeaveOutPresetLocks(entry.ids.length)
         case 'taskParameters': return language.settingsShellDataLeaveOutTaskParameters(entry.presets.length)
         case 'irisHistory': return language.settingsShellDataKindIrisHistory
+        case 'irisLimits': return language.settingsShellDataLeaveOutIrisLimits
         case 'utilityConversations': return language.settingsShellDataLeaveOutConversations(entry.count, entry.unreadable, entry.limits)
         case 'utilityToolRounds': return language.settingsShellDataLeaveOutToolRounds
         case 'skillLibrary': return language.settingsShellDataLeaveOutSkillLibrary(entry.count, entry.limits)
@@ -72,8 +74,8 @@ function subsets(): BinLeaveOutEntry[][] {
 }
 
 describe('leaveOutSheetDef', () => {
-    test('there are 262143 non-empty combinations of the eighteen kinds', () => {
-        expect(subsets()).toHaveLength(262143)
+    test('there are 524287 non-empty combinations of the nineteen kinds', () => {
+        expect(subsets()).toHaveLength(524287)
     })
 
     test('the assistant memory notes are one app item, name no list in the detail and are labelled in the result line', () => {
@@ -153,6 +155,11 @@ describe('leaveOutSheetDef', () => {
         const entry: BinLeaveOutEntry = { kind: 'utilityToolRounds', count: 1 }
         expect(leaveOutSheetDef([entry]).consequences).toEqual([language.settingsShellDataLeaveOutAppData(language.settingsShellDataLeaveOutToolRounds)])
         expect(leftOutKindLabels([entry])).toEqual([language.settingsShellDataKindToolRounds])
+    })
+
+    test('S-I11 the Iris limits are one app item and labelled in the result line', () => {
+        expect(leaveOutSheetDef([IRIS_LIMITS]).consequences).toEqual([language.settingsShellDataLeaveOutAppData(language.settingsShellDataLeaveOutIrisLimits)])
+        expect(leftOutKindLabels([IRIS_LIMITS])).toEqual([language.settingsShellDataKindIrisLimits])
     })
 
     test('T-X2 the Iris conversations are named on the app-data line and labelled in the result line', () => {
@@ -293,6 +300,7 @@ describe('leftOutKindLabels', () => {
             language.settingsShellDataKindPresetLocks,
             language.settingsShellDataKindTaskParameters,
             language.settingsShellDataKindIrisHistory,
+            language.settingsShellDataKindIrisLimits,
             language.settingsShellDataKindConversations,
             language.settingsShellDataKindSkillLibrary,
             language.settingsShellDataKindMcpServers,

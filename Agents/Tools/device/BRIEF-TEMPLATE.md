@@ -53,6 +53,15 @@ node <adbg> --serial <serial> --log <run>\adb-commands.log --own-ports <ports> -
 - `exec-out screencap -p --out <run>\<name>.png` (the guard writes the PNG to `--out`; on the Note 9 playground serials it runs no own-package pin or picker probe, those apply to restricted serials only, so check the frame yourself before relying on it)
 - the row's own forms, which the PR session lists here per row: `<row forms>`
 
+SAF picker rows (Note 9 only; live-checks, the SAF picker entry): the picker is pressed only by these guard routes, never by coordinates. List the ones the row needs under `<row forms>`.
+
+- `pick --name <row>` then `tap`
+- `pick --id android:id/button1` then `tap` (the save sheet)
+- `pick --id com.android.documentsui:id/<toolbar id>` then `tap` (no drawer)
+- `pick --confirm folder --folder <adbg-synth-... or RisuSafSelftest> [--wait-s n]` (presses "Use this folder" and Allow in one call)
+
+Exits: 85 the tree was pressed and Allow was not (the guard has already sent its one Back; when the abort line says the Allow tap was sent, the grant is unknown, so run the `folder_forget_all` cleanup too), 91 no picker in front within `--wait-s`, 94 the guard refused the press (the locate overlaps a picker button); 4 (unless this row names a recovery for it), 3, 93, 98 or any other refusal is the same. On 91 and 94 press Back once if a picker is in front; on every one run the sweep, stop, hand back the row as owed. Before the app opens the picker, pre-seed its location with `am start -a android.intent.action.OPEN_DOCUMENT_TREE --eu android.provider.extra.INITIAL_URI content://com.android.externalstorage.documents/document/primary%3A<path>`, then Back. Run the front-picker sweep (`pidof` both DocumentsUI packages, read `oom_score_adj`, Back while a pid reads 0, at most 5 Backs, record the count) at the start and at the end. Scripted SAF rows prove the app-level grant only (MC-14174). Raw `input tap`, `locate-shot` plus `tap`, and a `locate-css` or stale locate plus `tap` on picker controls stay forbidden; the guard does not enforce that yet (issue #2439).
+
 `net-status` (section 1) is the one verb outside the line above; it takes no `--` arguments (exit 2), works on the two Note 9 serials only and exits 4 when a field is unknown. Exit 4: stop and report.
 
 Anything else is not sent: stop and hand back.

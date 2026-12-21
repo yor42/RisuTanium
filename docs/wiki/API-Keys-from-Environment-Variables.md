@@ -2,7 +2,7 @@
 
 > **Fork-specific.** This feature exists in this fork only. Upstream RisuAI does not have it. See [Moving to or from upstream RisuAI](#moving-to-or-from-upstream-risuai).
 
-You can type a reference such as `${RISU_OPENAI_KEY}` instead of an API key in a settings field. When RisuAI needs the key, it reads the environment variable with that name. It reads the variable on the machine that runs the Node server or the desktop app.
+You can type a reference such as `${RISU_OPENAI_KEY}` instead of an API key in a settings field. When RisuAI needs the key, it uses the environment variable with that name. The desktop app reads the variable on its own machine. On the Node server, the page sends the reference to the server, and the server puts the value into the request. The page never receives the value.
 
 Reasons to use it:
 
@@ -14,8 +14,8 @@ Reasons to use it:
 
 Read this before you rely on the feature.
 
-- **It does not keep the key away from the browser.** The server or desktop app sends the value to the page. The page reuses it for 5 minutes before it asks again. But it keeps a copy in memory until you reload the page. That copy lets the request log show the reference instead of the value.
-- **On a shared Node server, anyone who can log in to the server can make it hand over any allowed variable.** This includes a login with the password, and a login that the server already trusts. "Allowed" means a name that fits the [name rule](#which-variables-can-be-read).
+- **On the desktop app, it does not keep the key away from the page.** The desktop app sends the value to the page. The page reuses it for 5 minutes before it asks again. But it keeps a copy in memory until you reload the page. That copy lets the request log show the reference instead of the value. On a Node server, the page never receives the value.
+- **On a shared Node server, anyone who can log in to the server can make it put any allowed variable into a request to an address that they choose.** The page never shows the value, but the host that receives the request sees it. This includes a login with the password, and a login that the server already trusts. "Allowed" means a name that fits the [name rule](#which-variables-can-be-read).
 - It does not work in every build. See the next section.
 
 ## Where it works
@@ -23,9 +23,28 @@ Read this before you rely on the feature.
 | Build | Works? |
 |---|---|
 | Desktop app | Yes |
-| Node server | Yes |
+| Node server | Yes, for requests that go through the server's proxy. See [What a Node server cannot do](#what-a-node-server-cannot-do). |
 
 Where it does not work, the app does not replace a reference. A request that needs it fails with an [error message](#error-messages).
+
+### What a Node server cannot do
+
+On a Node server, the server puts the value into a request only when the page sends that request through the server's proxy. Chat requests do, and so do most of the other fields in this list. These features send their request straight from the browser, or sign it or build a token in the page. They cannot use a reference on a Node server, and each fails with the "cannot be used for this feature on this platform" [error message](#error-messages) before it sends anything:
+
+- Vertex AI (the page builds the token from the private key).
+- AWS Bedrock (the page signs the request).
+- Stable Horde.
+- The NanoGPT balance, subscription and model lists.
+- The OpenRouter model lists, including the free list of the `risu/free` model.
+- Text to speech through ElevenLabs and Hugging Face, the ElevenLabs voice list and the fish-speech model list.
+- Stability image generation.
+- The Google tokenizer (the app counts with the local tokenizer instead) and the Playground subtitle.
+- DeepLX.
+- A request to a local address (for example `localhost`) and a request that a userscript sends. The server cannot put a value into a request that does not go through it.
+
+The desktop app has none of these limits. A request with a reference to a private-network address also fails when the server blocks that address. Set `RISU_PROXY_ALLOW_PRIVATE=1` on the server if you need it.
+
+The server puts a value only into a header value or a URL query value that is the whole reference. It does not touch a request body or a URL path. If the variable is not set, is not allowed, is empty, or has a line break, the server sends nothing and the request fails with the "is unavailable" message. A cross-origin redirect does not carry the value to the new host.
 
 ## Syntax
 
@@ -118,10 +137,10 @@ A Vertex AI private key (PEM) normally has several lines. So it needs special ca
 
 ## How long a change takes
 
-- RisuAI remembers a resolved value for **5 minutes** for each variable. A changed variable can take up to 5 minutes to apply. The app does not remember a failed lookup.
-- For Vertex AI, the app keeps the access token that it made from your key in memory for about **1 hour** (3500 seconds). A change of the variable does not replace the token until it expires or the page reloads.
-- A server or desktop app that runs does not see a variable that you changed after it started. Restart it first (see [Setting the variable](#setting-the-variable)). The page keeps the 5 minutes, not the server. So after a server restart, an open page can use the old value until its 5 minutes run out. If you reopen the desktop app, it starts fresh.
-- **A reload of the page clears both times. It also drops the copy of the value that the page keeps in memory.** Reload if you do not want to wait.
+- On the desktop app, RisuAI remembers a resolved value for **5 minutes** for each variable. A changed variable can take up to 5 minutes to apply. The app does not remember a failed lookup. A Node server page remembers no value: the server reads the variable for each request.
+- For Vertex AI (desktop app only), the app keeps the access token that it made from your key in memory for about **1 hour** (3500 seconds). A change of the variable does not replace the token until it expires or the page reloads.
+- A server or desktop app that runs does not see a variable that you changed after it started. Restart it first (see [Setting the variable](#setting-the-variable)). After a Node server restart, the next request uses the new value. If you reopen the desktop app, it starts fresh.
+- **On the desktop app, a reload of the page clears both times. It also drops the copy of the value that the page keeps in memory.** Reload if you do not want to wait.
 
 ## Hide API Keys and the Bot Settings note
 
@@ -209,7 +228,7 @@ See [[Settings Language]]. The page shows these two fields only when the transla
 | Message | What it means |
 |---|---|
 | `Environment variable ${NAME} is unavailable: it is not set, the server does not allow it, or the server refused the request.` | The variable is not set, is empty, has a line break, fails the [name rule](#which-variables-can-be-read), or the server refused the call. All of these look the same on purpose. |
-| `Environment variable ${NAME} cannot be used here: this platform has no access to the server's environment.` | The current platform cannot read server environment variables. |
+| `Environment variable ${NAME} cannot be used for this feature on this platform.` | The current platform or feature cannot use a reference. On a Node server this is the message for the features in [What a Node server cannot do](#what-a-node-server-cannot-do). The wording of this message can change. |
 | `Environment variable ${NAME} is only sent to its own provider, so it was not used for this request.` | OpenAI TTS only: The base URL is not the default OpenAI host. |
 | `A request still contains the environment variable reference ${NAME}. It was not sent.` | A reference reached a plain request, for example from a plugin or from the own TTS key field of a character. The app stopped the request. |
 
@@ -239,9 +258,9 @@ See also [[Migrating from upstream]].
 
 ## Plugins
 
-- **V3 plugins cannot resolve references.** They have no way to ask for an environment variable. Their requests go through the own fetch of the app, which never substitutes a reference. It refuses a request in which a header value, or a value in the URL query, is a whole reference. This also applies when the reference follows `Bearer`, `DeepL-Auth-Key`, `Key`, or `Token`. The app does not check a reference inside a request body. V3 plugins also cannot read the key fields that you typed.
-- **A V2.1 plugin that is already enabled runs inside the app page. It does not run in a sandbox like V3 plugins.** Only a rewrite on a best-effort basis restricts its code. The app itself describes that rewrite as possibly unsafe. The app does not stop such a plugin from asking the server or desktop app for any variable that passes the name rule. This includes `RISU_..._KEY` variables that you never typed into RisuAI. You can no longer install V2.1 plugins. But one that came in with an upstream backup can still be enabled.
+- **V3 plugins cannot resolve references.** They have no way to ask for an environment variable. Their requests go through the own fetch of the app, which never substitutes a reference. A script that can change where the app sends a request, or that can send an authorized raw request to the proxy, can still have the server put a value into that request. The server refuses a request in which a header value, or a value in the URL query, is a whole reference. This also applies when the reference follows `Bearer`, `DeepL-Auth-Key`, `Key`, or `Token`. The app does not check a reference inside a request body. V3 plugins also cannot read the key fields that you typed.
+- **V2 and V2.1 plugins no longer run.** A V2.1 plugin that came in with an upstream backup stays in your database and in the `.bin`, untouched, but the app does not execute it. So no plugin can ask for an environment variable.
 
-Advice: Keep only the variables that RisuAI needs in the form `RISU_<name>_KEY` or `_TOKEN`, or in `RISU_ALLOWED_ENV`. Do not enable V2.1 plugins on a machine whose environment holds keys that you do not want them to read. See [[Settings Plugins]] and [[Plugin Docs]].
+Advice: Keep only the variables that RisuAI needs in the form `RISU_<name>_KEY` or `_TOKEN`, or in `RISU_ALLOWED_ENV`. On a shared Node server, remember that every login can make the server send an allowed variable to a host of its choice. See [[Settings Plugins]] and [[Plugin Docs]].
 
 **For plugin authors:** Suppose a plugin sends `Authorization: Bearer ${FOO}` (a whole uppercase reference in a header value or a URL query value). Then `globalFetch` returns a failed result (`ok: false`, status 400, data that starts with `SecretRefError:`), and `fetchNative` rejects. The app sends lowercase or partial `${...}` text unchanged.

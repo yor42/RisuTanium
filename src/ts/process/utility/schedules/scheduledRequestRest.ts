@@ -59,7 +59,7 @@ export type PrepareContext = {
     estimate?: (messages: readonly OpenAIChat[], localOnly: boolean) => Promise<number>
 }
 
-/** Every reason a definition cannot be prepared. Typed events only; no copy exists for them. */
+/** Every reason a definition cannot be prepared. The event carries the reason; `runCopy` groups the reasons into the words a person reads. */
 export type PrepareRefusal =
     | 'unarmed' | 'paused' | 'conversation' | 'stamp-unknown'
     | 'format' | 'vertex' | 'bedrock' | 'http'

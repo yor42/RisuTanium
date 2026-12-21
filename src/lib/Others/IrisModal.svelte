@@ -506,7 +506,7 @@
             {#if irisSession.capped}
                 <div class="mt-2 flex items-center gap-2 text-sm text-textcolor2">
                     <span class="flex-1" data-part="modal-text">
-                        {fillLang(language.errors.toolLoopLimit, { rounds: TOOL_LOOP_MAX_ROUNDS })}
+                        {fillLang(language.errors.toolLoopLimit, { rounds: irisSession.capRounds ?? TOOL_LOOP_MAX_ROUNDS })}
                     </span>
                     <button
                         onclick={() => { void continueIris(); }}

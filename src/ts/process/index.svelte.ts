@@ -7,7 +7,7 @@ import { ChatTokenizer, tokenize } from "../tokenizer";
 import { emotionClassifierInput, emotionClassifierSchema, parseEmotionAnswer, recentEmotionHint } from "./emotionClassifier";
 import { DECISION_MODEL, runEmotionDecision, shouldNotify } from "./emotionDecision";
 import { currentKey } from "./request/secretKey";
-import { resolveSecret } from "../secretRef";
+import { resolveSecretForProxy } from "../secretRef";
 import { language } from "../../lang";
 import { fillLang } from "../../lang/fill";
 import { alertError, alertToast } from "../alert";
@@ -3775,7 +3775,7 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
                     state: classifierInput,
                     model: DECISION_MODEL,
                     readKey: () => currentKey('openrouterKey'),
-                    resolve: resolveSecret,
+                    resolve: resolveSecretForProxy,
                     fetch: globalFetch,
                     signal: abortSignal,
                     timeoutMs: 8000,

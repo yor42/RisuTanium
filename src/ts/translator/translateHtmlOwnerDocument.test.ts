@@ -42,6 +42,7 @@ vi.mock('../globalApi.svelte', async (importOriginal) => ({
 
 vi.mock('../secretRef', () => ({
   resolveSecret: async (value: string) => value,
+  resolveSecretForProxy: async (value: string) => value,
   SecretRefError: class SecretRefError extends Error {},
 }))
 

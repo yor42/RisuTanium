@@ -5,7 +5,8 @@ import { DBState, irisStore, selIdState } from '../stores.svelte'
 import type { character, groupChat } from '../storage/database.svelte'
 import { createRunSubject, originOf, type RunSubject } from '../process/chatOrigin'
 import { requestChatDataMain } from '../process/request/request'
-import { advertisedToolKey, newToolLoop, type ToolLoopState } from '../process/request/toolLoop'
+import { advertisedToolKey, newToolLoop, roundLimitOf, type ToolLoopState } from '../process/request/toolLoop'
+import { readIrisCardLimit, readIrisToolRounds } from './irisLimits'
 import { suppressInterceptorsFor } from '../process/request/interceptorSuppression'
 import { ensureCurrentModulesOrAlert } from '../process/moduleEnsure'
 import { hasModuleStubs } from '../process/moduleRefList'
@@ -75,7 +76,9 @@ export const irisSession = $state<{
     /** An Apply is in flight; Send and Continue wait for it. */
     applying: boolean
     capped: boolean
-}>({ key: null, status: 'loading', lines: [], running: false, applying: false, capped: false })
+    /** The round limit of the capped run, for the banner; null while nothing is capped. */
+    capRounds: number | null
+}>({ key: null, status: 'loading', lines: [], running: false, applying: false, capped: false, capRounds: null })
 
 /**
  * A suggestion of Iris waiting for, or showing the outcome of, the user's decision. Cards live in memory only: they
@@ -87,9 +90,6 @@ export type IrisCard = {
     state: 'pending' | 'applying' | 'applied' | 'refused'
     message: string
 }
-
-/** The most suggestions that can wait for a decision at once. */
-const MAX_UNDECIDED_CARDS = 3
 
 let cards = $state.raw<readonly IrisCard[]>([])
 
@@ -219,12 +219,14 @@ function resetView(): void {
     irisSession.status = 'loading'
     irisSession.lines = []
     irisSession.capped = false
+    irisSession.capRounds = null
     irisSession.running = false
 }
 
 function clearCapped(): void {
     cappedRun = null
     irisSession.capped = false
+    irisSession.capRounds = null
 }
 
 function endRun(finished: Run): void {
@@ -298,9 +300,12 @@ async function runRequest(current: Run): Promise<void> {
         }
         const tools = listed.map((tool) => ({ ...tool, mcpURL: IRIS_URL }))
         const loop = newToolLoop(signal)
+        // Send and Continue each read the limits once, when their own loop starts.
+        loop.maxRounds = readIrisToolRounds(DBState.db)
+        const cardLimit = readIrisCardLimit(DBState.db)
         loop.advertised = new Set(tools.map((tool) => advertisedToolKey(tool.name, IRIS_URL)))
         registerIrisProposalSink(loop, (proposal) => {
-            if (signal.aborted || run !== current || irisSession.key !== current.key || cards.filter(undecided).length >= MAX_UNDECIDED_CARDS) {
+            if (signal.aborted || run !== current || irisSession.key !== current.key || cards.filter(undecided).length >= cardLimit) {
                 return false
             }
             cards = [...cards, cardOf(proposal, 'pending', '')]
@@ -339,6 +344,7 @@ async function runRequest(current: Run): Promise<void> {
             enqueueSave(current.key)
         } else if (loop.capped) {
             cappedRun = current
+            irisSession.capRounds = roundLimitOf(loop)
             irisSession.capped = true
         } else {
             alertError(fillLang(language.errors.irisLlmFailed, { error: `${result.result}` }))

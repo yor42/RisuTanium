@@ -4,10 +4,10 @@
  * The content reconcile (A2-T18, T20 to T24, T27, T28, T30 to T32, T21). REAL: the reconcile, the revocation channel, the
  * commands, the list and state-file writers and the conversation engine over a memory byte store. FAKED: the host's `sync` and
  * the probe state (the answers are those the host encoder gives), the preparer (scripted per id, because its own suite covers
- * it), the claim port the round reads (a fixed snapshot), the timers and the runner start. Synthetic data only. The mutants
+ * it), the claim port the round reads (a map of merged ledger entries per requested id that records, and can fail, item reads), the timers and the runner start. Synthetic data only. The mutants
  * "a content patch nulls an id the round did not prepare", "a transient refusal revokes", "the discard check is removed", "no
  * bump at end()", "a failed sync schedules no backoff", "no runner start after a Gen", "the runner start is awaited inside the
- * round", "the sweep runs after the previews", "lastSent starts empty", "no owed event", "invalid-entry is not remembered" turn
+ * round", "the sweep runs after the previews", "lastSent starts empty", "no owed event", "invalid-entry is not remembered", "the reconcile nulls a claimed id", "a failed hold read revokes or drops the hold", "no release on an accepted patch", "a refused release clears the hold" turn
  * these red.
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -60,9 +60,11 @@ import { setPageStorageMode } from '../../../../storage/pageStorageMode'
 import { deleteConversation } from '../../conversations/conversationStore'
 import { deleteRun, setScheduleSwitch } from '../runCommands'
 import { makeArm, scheduleArmHash } from '../scheduleArmHash'
-import type { ScheduleClaimPort, ScheduleSnapshotRead } from '../scheduleClaimPort'
+import type { ScheduleClaimPort, ScheduleRunView, ScheduleSnapshotRead } from '../scheduleClaimPort'
+import type { ScheduleRunEntry } from '../scheduleLedger'
 import { createReconciler, type ReconcileDeps, type Reconciler } from '../scheduleReconcile'
 import { UNKNOWN, beginCommand, capsAreSent, recordContentSent, registerReconcile, resetScheduleRevokeForTests, revoke, sentToken } from '../scheduleRevoke'
+import { onRescanRequest } from '../remindRuntime'
 import { onScheduleRunEvent, resetScheduleRunEventsForTests, type ScheduleRunEvent } from '../scheduleRunEvents'
 import { scheduleRunModel } from '../scheduleRunTarget'
 import { clearScheduleArmsForRestore, patchScheduleState, resetScheduleStateForTests, writeScheduleArm } from '../scheduleState'
@@ -110,8 +112,30 @@ const prepare: PrepareDueEntry = async (item) => {
     return answers.get(item.id) ?? { ok: true, entry: { v: 1, kind: 'run', id: item.id, rev: `tok-${item.id}` }, token: `tok-${item.id}` }
 }
 
+/** The merged ledger entry the stand-in answers per requested id; an id with no entry here has none. */
+let ledgerViews: Map<string, ScheduleRunView['entry']>
+/** The id list of every snapshot call that asked for items. */
+let snapshotCalls: string[][]
+/** Makes every snapshot call that asks for items fail, as an unreadable ledger would. */
+let snapshotItemsFail: boolean
+
 const portStandIn: Pick<ScheduleClaimPort, 'snapshot'> = {
-    snapshot: async (): Promise<ScheduleSnapshotRead> => ({ ok: true, switchOn: false, caps: CAPS, views: new Map() }),
+    snapshot: async (items): Promise<ScheduleSnapshotRead> => {
+        if (items.length > 0) {
+            snapshotCalls.push(items.map(({ id }) => id))
+            if (snapshotItemsFail) {
+                return { ok: false, reason: 'failed' }
+            }
+        }
+        return { ok: true, switchOn: false, caps: CAPS, views: new Map(items.map(({ id }) => [id, { arm: null, entry: ledgerViews.get(id) ?? null }])) }
+    },
+}
+
+const runEntry = (state: ScheduleRunEntry['state']): ScheduleRunEntry => ({ slot: 'slot-1', slotAt: NOW - 1000, state, at: NOW - 1000, owner: null })
+const claimedNow = (...ids: string[]): void => {
+    for (const id of ids) {
+        ledgerViews.set(id, runEntry('claimed'))
+    }
 }
 
 function make(overrides: Partial<ReconcileDeps> = {}): Reconciler {
@@ -151,6 +175,9 @@ beforeEach(() => {
     prepareCalls = []
     hold = null
     marks = 0
+    ledgerViews = new Map()
+    snapshotCalls = []
+    snapshotItemsFail = false
     startRunner = vi.fn(async () => true)
     host.state = 'open'
     host.sync = async (patch) => {
@@ -674,6 +701,271 @@ describe('a restore that seals while a round previews', () => {
     })
 })
 
+/** A boot round that sends A (and B), then A becomes claimed and the preparer refuses it for good, as a past Once answers while its slot runs. */
+async function sentThenRefusedWhileClaimed(): Promise<void> {
+    putFile(world, { v: 1, runs: { on: true } })
+    await storeRun('A')
+    make()
+    await reconciler.reconcileContent('boot')
+    expect(sentToken('A')).toBe('tok-A')
+    sent.length = 0
+    claimedNow('A')
+    answers.set('A', { ok: false, reason: 'no-slots' })
+    marks += 1
+}
+const itemCalls = (): string[][] => snapshotCalls
+
+describe('a claimed id is never revoked by the content reconcile (#2424)', () => {
+    test('U1 a final refusal of a claimed id sends no null, stays owed and arms the backoff', async () => {
+        await sentThenRefusedWhileClaimed()
+
+        const result = await reconciler.reconcileContent('marks')
+
+        expect(nullCarrying()).toEqual([])
+        expect(sentToken('A')).toBe('tok-A')
+        expect(result.kind).toBe('empty')
+        expect(reconciler.owed()).toBe(true)
+        expect(liveTimers().map((timer) => timer.ms)).toEqual([30_000])
+    })
+
+    test('U2 the first round after the entry turns terminal sends the null once, from intake-settled', async () => {
+        await sentThenRefusedWhileClaimed()
+        await reconciler.reconcileContent('marks')
+        expect(nullCarrying()).toEqual([])
+
+        ledgerViews.set('A', runEntry('failed'))
+        await reconciler.reconcileContent('intake-settled')
+
+        expect(sent).toEqual([{ entries: { A: null } }])
+        expect(sentToken('A')).toBeUndefined()
+        expect(reconciler.owed()).toBe(false)
+        expect(liveTimers()).toEqual([])
+    })
+
+    test('U2 the backoff timer alone releases the null', async () => {
+        await sentThenRefusedWhileClaimed()
+        await reconciler.reconcileContent('marks')
+        expect(nullCarrying()).toEqual([])
+        const [timer] = liveTimers()
+
+        ledgerViews.set('A', runEntry('done'))
+        timer.fn()
+        timer.live = false
+        await settle()
+
+        expect(sent).toEqual([{ entries: { A: null } }])
+        expect(reconciler.owed()).toBe(false)
+    })
+
+    test.each<[string, ScheduleRunView['entry']]>([
+        ['terminal', runEntry('failed')],
+        ['absent', null],
+        ['opaque', 'opaque'],
+    ])('U3 guard: a final refusal of an id whose entry is %s is revoked in the same round', async (_name, entry) => {
+        await sentThenRefusedWhileClaimed()
+        ledgerViews.set('A', entry)
+
+        await reconciler.reconcileContent('marks')
+
+        expect(sent).toEqual([{ entries: { A: null } }])
+        expect(reconciler.owed()).toBe(false)
+    })
+
+    test('U4 a failed hold read sends no null and stays owed', async () => {
+        await sentThenRefusedWhileClaimed()
+        snapshotItemsFail = true
+
+        await reconciler.reconcileContent('marks')
+
+        expect(nullCarrying()).toEqual([])
+        expect(sentToken('A')).toBe('tok-A')
+        expect(reconciler.owed()).toBe(true)
+    })
+
+    test('U6 the hold read asks for exactly the candidate ids', async () => {
+        putFile(world, { v: 1, runs: { on: true } })
+        await storeRun('A')
+        await storeRun('B')
+        make()
+        await reconciler.reconcileContent('boot')
+        claimedNow('A')
+        answers.set('A', { ok: false, reason: 'no-slots' })
+        marks += 1
+
+        await reconciler.reconcileContent('marks')
+
+        expect(itemCalls()).toEqual([['A']])
+    })
+
+    test('U5 an invalid entry of a claimed Daily is held, reported once, not re-sent, and nulled once the entry is terminal', async () => {
+        putFile(world, { v: 1, runs: { on: true } })
+        await storeRun('A')
+        await storeRun('B')
+        claimedNow('A')
+        syncAnswers.push({ ok: false, code: 'invalid-entry', entry: 'A' })
+        make()
+
+        await reconciler.reconcileContent('boot')
+
+        expect(nullCarrying()).toEqual([])
+        expect(sent.map((patch) => JSON.stringify(Object.keys(patch.entries ?? {})))).toEqual(['["A","B"]', '["B"]'])
+        expect(sentToken('B')).toBe('tok-B')
+        expect(reconciler.owed()).toBe(true)
+        sent.length = 0
+
+        marks += 1
+        await reconciler.reconcileContent('marks')
+        expect(sent).toEqual([])
+        expect(reconciler.owed()).toBe(true)
+
+        ledgerViews.set('A', runEntry('failed'))
+        await reconciler.reconcileContent('intake-settled')
+        expect(sent).toEqual([{ entries: { A: null } }])
+        expect(reconciler.owed()).toBe(false)
+        expect(events.filter((event) => event.kind === 'prepare-refused' && event.id === 'A')).toEqual([{ kind: 'prepare-refused', id: 'A', reason: 'invalid-entry' }])
+    })
+
+    test('U8 a patch carrying the held id that the host accepts releases the hold: no null follows', async () => {
+        putFile(world, { v: 1, runs: { on: true } })
+        await storeRun('A')
+        claimedNow('A')
+        syncAnswers.push({ ok: false, code: 'invalid-entry', entry: 'A' })
+        make()
+        await reconciler.reconcileContent('boot')
+        expect(nullCarrying()).toEqual([])
+        expect(reconciler.owed()).toBe(true)
+        sent.length = 0
+
+        answers.set('A', { ok: true, entry: { v: 1, kind: 'run', id: 'A', rev: 'tok-A2' }, token: 'tok-A2' })
+        marks += 1
+        await reconciler.reconcileContent('marks')
+        expect(entryIds(sent[0])).toEqual(['A'])
+        sent.length = 0
+
+        ledgerViews.set('A', runEntry('failed'))
+        await reconciler.reconcileContent('intake-settled')
+
+        expect(nullCarrying()).toEqual([])
+        expect(sentToken('A')).toBe('tok-A2')
+    })
+
+    test('U9 guard: an invalid entry of an id that was never sent reads nothing and holds nothing', async () => {
+        putFile(world, { v: 1, runs: { on: true } })
+        make()
+        await reconciler.reconcileContent('boot')
+        await storeRun('A')
+        claimedNow('A')
+        syncAnswers.push({ ok: false, code: 'invalid-entry', entry: 'A' })
+        sent.length = 0
+
+        await reconciler.reconcileContent('marks')
+
+        expect(itemCalls()).toEqual([])
+        expect(nullCarrying()).toEqual([])
+        expect(reconciler.owed()).toBe(false)
+    })
+
+    test('U7 guard: the sweep still nulls a claimed id whose conversation was deleted, with no hold read', async () => {
+        putFile(world, { v: 1, runs: { on: true } })
+        await storeRun('A')
+        make()
+        await reconciler.reconcileContent('boot')
+        claimedNow('A')
+        sent.length = 0
+        expect(deleteConversation('c1')).toBe(true)
+
+        await reconciler.reconcileContent('visible')
+
+        expect(sent).toEqual([{ entries: { A: null } }])
+        expect(sentToken('A')).toBeUndefined()
+        expect(itemCalls()).toEqual([])
+    })
+
+    test('a failed hold read after an invalid entry sends no null and stays owed; the first readable round that shows the entry terminal nulls it once', async () => {
+        putFile(world, { v: 1, runs: { on: true } })
+        await storeRun('A')
+        claimedNow('A')
+        snapshotItemsFail = true
+        syncAnswers.push({ ok: false, code: 'invalid-entry', entry: 'A' })
+        make()
+
+        await reconciler.reconcileContent('boot')
+
+        expect(nullCarrying()).toEqual([])
+        expect(sentToken('A')).toBeDefined()
+        expect(reconciler.owed()).toBe(true)
+        sent.length = 0
+
+        snapshotItemsFail = false
+        ledgerViews.set('A', runEntry('failed'))
+        await reconciler.reconcileContent('intake-settled')
+
+        expect(sent).toEqual([{ entries: { A: null } }])
+        expect(reconciler.owed()).toBe(false)
+    })
+
+    test('a refused release of a held invalid entry keeps the hold: the next round sends the null again', async () => {
+        putFile(world, { v: 1, runs: { on: true } })
+        await storeRun('A')
+        claimedNow('A')
+        syncAnswers.push({ ok: false, code: 'invalid-entry', entry: 'A' })
+        make()
+        await reconciler.reconcileContent('boot')
+        expect(nullCarrying()).toEqual([])
+        sent.length = 0
+
+        ledgerViews.set('A', runEntry('failed'))
+        syncAnswers.push({ ok: false, code: 'other' })
+        await reconciler.reconcileContent('intake-settled')
+        expect(sent).toEqual([{ entries: { A: null } }])
+        expect(sentToken('A')).toBeDefined()
+        expect(reconciler.owed()).toBe(true)
+        sent.length = 0
+
+        await reconciler.reconcileContent('marks')
+        expect(sent).toEqual([{ entries: { A: null } }])
+        expect(sentToken('A')).toBeUndefined()
+        expect(reconciler.owed()).toBe(false)
+    })
+
+    test('a refused revocation of an invalid entry that was not claimed is retried by the next round', async () => {
+        putFile(world, { v: 1, runs: { on: true } })
+        await storeRun('A')
+        syncAnswers.push({ ok: false, code: 'invalid-entry', entry: 'A' }, { ok: false, code: 'other' })
+        make()
+        await reconciler.reconcileContent('boot')
+        expect(sentToken('A')).toBeDefined()
+        expect(reconciler.owed()).toBe(true)
+        sent.length = 0
+
+        await reconciler.reconcileContent('marks')
+
+        expect(sent).toEqual([{ entries: { A: null } }])
+        expect(sentToken('A')).toBeUndefined()
+        expect(reconciler.owed()).toBe(false)
+    })
+
+    test('N1 release path: a held id the sweep then removes is dropped from the hold, so nothing stays owed', async () => {
+        await sentThenRefusedWhileClaimed()
+        await reconciler.reconcileContent('marks')
+        expect(sentToken('A')).toBeDefined()
+        sent.length = 0
+        snapshotCalls.length = 0
+        expect(deleteConversation('c1')).toBe(true)
+
+        await reconciler.reconcileContent('visible')
+        expect(sent).toEqual([{ entries: { A: null } }])
+        expect(sentToken('A')).toBeUndefined()
+        sent.length = 0
+        snapshotCalls.length = 0
+
+        await reconciler.reconcileContent('visible')
+        expect(sent).toEqual([])
+        expect(itemCalls()).toEqual([])
+        expect(reconciler.owed()).toBe(false)
+    })
+})
+
 describe('the runner start', () => {
     test('a Gen starts the runner after the round released its serialization; an empty round does not', async () => {
         putFile(world, { v: 1, runs: { on: true } })
@@ -683,5 +975,66 @@ describe('the runner start', () => {
         expect(startRunner).toHaveBeenCalledTimes(1)
         await reconciler.reconcileContent('visible')
         expect(startRunner).toHaveBeenCalledTimes(1)
+    })
+})
+
+describe('a switch that reaches the host asks the page to read again', () => {
+    let rescans: number
+    let unlisten: () => void
+
+    beforeEach(() => {
+        rescans = 0
+        unlisten = onRescanRequest(() => { rescans += 1 })
+    })
+
+    afterEach(() => {
+        unlisten()
+    })
+
+    test('an accepted patch that carried the switch requests exactly one rescan', async () => {
+        putFile(world, { v: 1, runs: { on: true } })
+        await storeRun('A')
+        make()
+
+        await reconciler.reconcileContent('command')
+
+        expect(sent.some((patch) => patch.switch?.on === true)).toBe(true)
+        expect(rescans).toBe(1)
+    })
+
+    test('an accepted patch with entries but no switch requests none', async () => {
+        putFile(world, { v: 1, runs: { on: true } })
+        await storeRun('A')
+        recordContentSent({ switchOn: true }, new Map())
+        make()
+
+        await reconciler.reconcileContent('command')
+
+        expect(sent.filter((patch) => entryIds(patch).length > 0)).toHaveLength(1)
+        expect(sent.some((patch) => patch.switch !== undefined)).toBe(false)
+        expect(rescans).toBe(0)
+    })
+
+    test('a refused switch patch requests none', async () => {
+        putFile(world, { v: 1, runs: { on: true } })
+        await storeRun('A')
+        syncAnswers.push({ ok: false, code: 'io' })
+        make()
+
+        await reconciler.reconcileContent('command')
+
+        expect(sent.some((patch) => patch.switch?.on === true)).toBe(true)
+        expect(rescans).toBe(0)
+    })
+
+    test('a gated round requests none and sends nothing', async () => {
+        putFile(world, { v: 1, runs: { on: true } })
+        await storeRun('A')
+        make({ gate: () => false })
+
+        await reconciler.reconcileContent('command')
+
+        expect(sent).toEqual([])
+        expect(rescans).toBe(0)
     })
 })

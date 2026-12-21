@@ -9,6 +9,7 @@ import type { ScheduleOwner } from './scheduleLedger'
 import { runIdsOf } from './scheduleList'
 import { createStateFileReportStore, drainStoredReports } from './scheduleReportStore'
 import { emitScheduleRunEvent, requestReportDrain, setReportDrain, showReport, type ScheduleRunnerStatus } from './scheduleRunEvents'
+import { currentRunnerStatus, resetRunnerStatusForTests, setRunnerStatus } from './scheduleRunnerStatus'
 import type { ScheduledRunner } from './scheduledRun'
 
 /**
@@ -43,19 +44,15 @@ let port: ScheduleClaimPort | null = null
 let portKind: 'native' | 'state-file' | null = null
 let bootReady = false
 let continued = false
-let status: ScheduleRunnerStatus = 'waiting-for-host'
 let nativeSyncStart: (trigger: 'boot') => Promise<void> = async () => { }
 
-/** What the runner is doing now; see the header for the values. */
+/** What the runner is doing now; see the header for the values. The state itself lives in `scheduleRunnerStatus`. */
 export function runnerStatus(): ScheduleRunnerStatus {
-    return status
+    return currentRunnerStatus()
 }
 
 function setStatus(next: ScheduleRunnerStatus): void {
-    if (status !== next) {
-        status = next
-        emitScheduleRunEvent({ kind: 'runner-status', status })
-    }
+    setRunnerStatus(next)
 }
 
 /** A boot that rejects before it ended is a boot that gave up; the error is the caller's to log or rethrow. */
@@ -244,6 +241,6 @@ export function resetScheduledRunBootForTests(): void {
     portKind = null
     bootReady = false
     continued = false
-    status = 'waiting-for-host'
+    resetRunnerStatusForTests()
     nativeSyncStart = async () => { }
 }

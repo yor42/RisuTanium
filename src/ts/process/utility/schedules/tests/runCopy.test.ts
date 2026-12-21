@@ -7,8 +7,11 @@
 import { describe, expect, test } from 'vitest'
 import { language } from 'src/lang'
 import type { RunFailureReason } from '../runCommands'
+import type { PrepareRefusal } from '../scheduledRequestRest'
 import {
-    capLabel, failureText, formatRunDate, formatRunTime, groupTitle, lastLine, nextLine, repeatSummary, weekdayLabel,
+    capLabel, clockChangedSummary, clockChangedText, failureText, formatRunDate, formatRunTime, groupTitle, lastLine, nextLine,
+    noticeName, outcomeHeadline, outcomesSummary, prepareGroupOf, prepareRefusedSummary, prepareRefusedText, repeatSummary,
+    runnerStatusText, weekdayLabel,
 } from '../runCopy'
 
 const REASONS: Record<RunFailureReason, true> = {
@@ -17,8 +20,7 @@ const REASONS: Record<RunFailureReason, true> = {
     'state-unreadable': true, 'sealed': true, 'unsupported': true, 'arm-failed': true, 'list-refused': true, 'absent': true,
     'not-editable': true, 'edit-failed': true, 'caps-invalid': true, 'caps-unreadable': true, 'store-refused': true, 'native-refused': true,
 }
-/** `native-refused` has no copy of its own yet (a new line needs the maintainer's wording and all locales); it shows the generic one. */
-const ALL = (Object.keys(REASONS) as RunFailureReason[]).filter((reason) => reason !== 'native-refused')
+const ALL = Object.keys(REASONS) as RunFailureReason[]
 
 describe('refusal messages', () => {
     test.each(ALL)('%s has its own non-empty message', (reason) => {
@@ -44,12 +46,67 @@ describe('refusal messages', () => {
         expect(failureText({ reason: 'preset-refused' })).toBe(language.scheduledRuns.failPresetRefused)
     })
 
-    test('a refusal by the host\'s copy shows the generic message until it has its own copy', () => {
-        expect(failureText({ reason: 'native-refused' })).toBe(language.scheduledRuns.failGeneric)
+    test('T3 a refusal by the host\'s copy has its own message, not the generic one', () => {
+        expect(failureText({ reason: 'native-refused' })).toBe(language.scheduledRuns.failNativeRefused)
+        expect(failureText({ reason: 'native-refused' })).not.toBe(language.scheduledRuns.failGeneric)
     })
 
     test('an unknown code falls back to the generic message', () => {
         expect(failureText({ reason: 'from-a-newer-build' as RunFailureReason })).toBe(language.scheduledRuns.failGeneric)
+    })
+})
+
+const PREPARE_REASONS: Record<PrepareRefusal, string> = {
+    'secret-ref': 'key', 'key-unknown': 'key', 'key-not-wrapped': 'key', 'key-reentry': 'key', 'multi-line-key': 'key',
+    'key-mismatch': 'key', 'placement': 'key', 'tripwire': 'key',
+    'format': 'connection', 'vertex': 'connection', 'bedrock': 'connection', 'http': 'connection', 'needs-plugin': 'connection',
+    'needs-tools': 'connection', 'header-control': 'connection',
+    'too-large': 'too-large', 'conversation': 'conversation',
+    'stamp-unknown': 'generic', 'ledger-unreadable': 'generic', 'prepare-threw': 'generic', 'key-pending': 'generic',
+    'key-unavailable': 'generic', 'key-changed': 'generic',
+    'unarmed': 'none', 'paused': 'none', 'no-slots': 'none',
+}
+
+describe('notice copy', () => {
+    test.each(Object.entries(PREPARE_REASONS))('T8 the refusal %s is in the group %s', (reason, group) => {
+        expect(prepareGroupOf(reason)).toBe(group)
+    })
+
+    test('T8 a reason from a newer build, or an inherited property name, is generic', () => {
+        expect(prepareGroupOf('from-a-newer-build')).toBe('generic')
+        expect(prepareGroupOf('constructor')).toBe('generic')
+    })
+
+    test('T8 the five groups and the outcome states each have their own words', () => {
+        const groups = (['key', 'connection', 'too-large', 'conversation', 'generic'] as const).map(prepareRefusedText)
+        expect(new Set(groups).size).toBe(5)
+        const states = (['failed', 'skipped', 'missed'] as const).map(outcomeHeadline)
+        expect(new Set(states).size).toBe(3)
+        for (const message of [...groups, ...states, clockChangedText()]) {
+            expect(message.length).toBeGreaterThan(0)
+            expect(message).not.toContain('undefined')
+        }
+    })
+
+    test('the summaries name the count', () => {
+        for (const summary of [outcomesSummary(4), prepareRefusedSummary(4), clockChangedSummary(4)]) {
+            expect(summary).toContain('4')
+        }
+    })
+
+    test('the runner status line has words for waiting and gave-up only', () => {
+        expect(runnerStatusText('waiting-for-host')).toBe(language.scheduledRuns.runnerWaiting)
+        expect(runnerStatusText('gave-up')).toBe(language.scheduledRuns.runnerGaveUp)
+        expect(runnerStatusText('running')).toBeNull()
+        expect(runnerStatusText('no-host')).toBeNull()
+    })
+
+    test('a notice name is the first line, cut to 60 code points with an ellipsis', () => {
+        expect(noticeName('  Good morning \nsecond line')).toBe('Good morning')
+        expect(noticeName('a'.repeat(60))).toBe('a'.repeat(60))
+        expect(noticeName('a'.repeat(61))).toBe(`${'a'.repeat(60)}…`)
+        expect(noticeName('😀'.repeat(61))).toBe(`${'😀'.repeat(60)}…`)
+        expect(noticeName('')).toBe('')
     })
 })
 

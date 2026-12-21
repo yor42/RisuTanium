@@ -3,13 +3,18 @@
     import { language } from 'src/lang'
     import { alertConfirm } from 'src/ts/alert'
     import {
-        deleteRun, listRuns, setRunPaused,
+        deleteRun, listRuns, setRunPaused, setScheduleSwitch,
         type RunDone, type RunFields, type RunGroup, type RunListEntry, type RunListing,
     } from 'src/ts/process/utility/schedules/runCommands'
-    import { failureText, formatRunTime, groupTitle, lastLine, nextLine, repeatSummary } from 'src/ts/process/utility/schedules/runCopy'
+    import { failureText, formatRunTime, groupTitle, nextLine, repeatSummary, runnerStatusText } from 'src/ts/process/utility/schedules/runCopy'
     import { onRescanRequest } from 'src/ts/process/utility/schedules/remindRuntime'
+    import { lastRunLine, runNowAction } from 'src/ts/process/utility/schedules/runNowAction'
     import type { WallRepeat } from 'src/ts/process/utility/schedules/scheduleDue'
     import type { ScheduleView } from 'src/ts/process/utility/schedules/scheduleList'
+    import { runNowEligibility } from 'src/ts/process/utility/schedules/scheduleRunNow'
+    import { currentRunnerStatus, onRunnerStatus } from 'src/ts/process/utility/schedules/scheduleRunnerStatus'
+    import { pageStorageModeStore } from 'src/ts/storage/pageStorageMode'
+    import { isAndroidTransport } from 'src/ts/storage/tauriByteTransport'
     import { DBState } from 'src/ts/stores.svelte'
     import Button from 'src/lib/UI/GUI/Button.svelte'
     import CheckInput from 'src/lib/UI/GUI/CheckInput.svelte'
@@ -26,7 +31,14 @@
     let listing = $state<RunListing | null>(null)
     let editing = $state<{ view: ScheduleView, fields: RunFields } | null>(null)
     let actionError = $state('')
+    let actionNote = $state('')
+    // The run a Run now is in flight for. The command resolves only when the whole reply ends, so it does not hold the section-wide `busy`.
+    let runNowId = $state<string | null>(null)
     let busy = $state(false)
+    // The box shows the stored switch, except while the person's own ON confirm is open: a refresh then must not flip it.
+    let switchShown = $state(false)
+    let confirming = false
+    let runner = $state(currentRunnerStatus())
 
     // A refresh that finishes after a newer one started is dropped, so a slow read never shows an older list.
     let refreshes = 0
@@ -38,6 +50,9 @@
                 return
             }
             listing = next
+            if (!busy && !confirming) {
+                switchShown = next.state.ok === true && next.state.switchOn
+            }
         } catch (error) {
             console.error('Scheduled runs: The list could not be read:', error)
         }
@@ -51,9 +66,13 @@
     onMount(() => {
         const stop = onRescanRequest(() => { void refresh() })
         const tick = setInterval(() => { void refresh() }, TICK_MS)
+        const stopStatus = onRunnerStatus((next) => { runner = next })
+        // A change between the first read and the subscription is not lost.
+        runner = currentRunnerStatus()
         return () => {
             clearInterval(tick)
             stop()
+            stopStatus()
         }
     })
 
@@ -97,12 +116,40 @@
         return !offApp && entry.fields !== null && entry.group !== 'newer'
     }
 
+    function canRunNow(entry: RunListEntry): boolean {
+        return runner !== 'no-host' && $pageStorageModeStore.kind !== 'read-only' && runNowEligibility(entry).ok
+    }
+
+    async function onRunNow(entry: RunListEntry): Promise<void> {
+        if (busy || runNowId !== null || entry.fields === null) {
+            return
+        }
+        runNowId = entry.fields.id
+        actionError = ''
+        actionNote = ''
+        try {
+            const outcome = await runNowAction(entry)
+            if (outcome.kind === 'error') {
+                actionError = outcome.text
+            } else if (outcome.kind === 'note') {
+                actionNote = outcome.text
+            }
+        } catch (error) {
+            console.error('Scheduled runs: Run now failed:', error)
+            actionError = language.scheduledRuns.failGeneric
+        } finally {
+            runNowId = null
+            await refresh()
+        }
+    }
+
     async function run(action: () => RunDone | Promise<RunDone>): Promise<void> {
         if (busy) {
             return
         }
         busy = true
         actionError = ''
+        actionNote = ''
         try {
             const result = await action()
             if (result.ok === false) {
@@ -115,6 +162,32 @@
             busy = false
             await refresh()
         }
+    }
+
+    /** The box follows the stored switch again (a refused or ignored change leaves nothing to show but the stored value). */
+    function revertSwitch(): void {
+        switchShown = read !== null && read.ok === true && read.switchOn
+    }
+
+    async function onSwitch(on: boolean): Promise<void> {
+        if (busy || confirming) {
+            revertSwitch()
+            return
+        }
+        if (on) {
+            confirming = true
+            let ok: boolean
+            try {
+                ok = await alertConfirm(isAndroidTransport() ? language.scheduledRuns.switchConfirmAndroid : language.scheduledRuns.switchConfirmDesktop)
+            } finally {
+                confirming = false
+            }
+            if (!ok) {
+                revertSwitch()
+                return
+            }
+        }
+        await run(() => setScheduleSwitch(on))
     }
 
     async function onDelete(entry: RunListEntry): Promise<void> {
@@ -140,10 +213,12 @@
         {:else}
             {#if read.ok === true}
                 <div class="mb-1">
-                    <CheckInput check={read.switchOn} disabled name={language.scheduledRuns.switchLabel} />
+                    <CheckInput bind:check={switchShown} disabled={busy} onChange={(on) => { void onSwitch(on) }} name={language.scheduledRuns.switchLabel} />
                 </div>
+                {#if read.switchOn && $pageStorageModeStore.kind !== 'read-only' && runnerStatusText(runner) !== null}
+                    <p class="mb-4 text-sm {runner === 'gave-up' ? 'text-draculared' : 'text-textcolor2'}" role="status" data-testid="scheduled-runs-runner-status">{runnerStatusText(runner)}</p>
+                {/if}
             {/if}
-            <p class="mb-4 text-sm text-textcolor2" data-testid="scheduled-runs-locked-note">{language.scheduledRuns.switchLockedNote}</p>
         {/if}
 
         {#if read.ok === false && read.reason === 'unreadable'}
@@ -157,6 +232,9 @@
         {/if}
         {#if actionError !== '' || readFailure !== ''}
             <p class="mb-4 text-draculared" role="alert" data-testid="scheduled-runs-action-error">{actionError !== '' ? actionError : readFailure}</p>
+        {/if}
+        {#if actionNote !== ''}
+            <p class="mb-4 text-textcolor2" role="status" data-testid="scheduled-runs-action-note">{actionNote}</p>
         {/if}
 
         {#if !offApp}
@@ -200,7 +278,7 @@
                                         <p class="text-sm text-textcolor2" data-testid="scheduled-run-next">{nextLine(entry.nextAt)}</p>
                                     {/if}
                                     {#if entry.last !== null}
-                                        <p class="text-sm text-textcolor2" data-testid="scheduled-run-last">{lastLine(entry.last)}</p>
+                                        <p class="text-sm text-textcolor2" data-testid="scheduled-run-last">{lastRunLine(entry.last)}</p>
                                     {/if}
                                 {/if}
                             {/if}
@@ -211,16 +289,19 @@
                             {/if}
                             {#if !offApp}
                                 <div class="mt-2 flex flex-wrap gap-2">
+                                    {#if canRunNow(entry)}
+                                        <span class="contents" data-testid="scheduled-run-now"><Button className="min-h-11" styled="outlined" disabled={busy || runNowId !== null} onclick={() => { void onRunNow(entry) }}>{language.scheduledRuns.runNow}</Button></span>
+                                    {/if}
                                     {#if canEdit(entry)}
-                                        <Button className="min-h-11" styled="outlined" disabled={busy} onclick={() => { openCard(entry) }}>{language.scheduledRuns.edit}</Button>
+                                        <Button className="min-h-11" styled="outlined" disabled={busy || runNowId === entry.fields?.id} onclick={() => { openCard(entry) }}>{language.scheduledRuns.edit}</Button>
                                     {/if}
                                     {#if canEdit(entry) && entry.group === 'needs-confirmation'}
-                                        <Button className="min-h-11" styled="outlined" disabled={busy} onclick={() => { openCard(entry) }}>{language.scheduledRuns.turnOnAgain}</Button>
+                                        <Button className="min-h-11" styled="outlined" disabled={busy || runNowId === entry.fields?.id} onclick={() => { openCard(entry) }}>{language.scheduledRuns.turnOnAgain}</Button>
                                     {/if}
                                     {#if canPause(entry)}
-                                        <Button className="min-h-11" styled="outlined" disabled={busy} onclick={() => { void run(() => setRunPaused(entry.view, entry.group !== 'paused')) }}>{entry.group === 'paused' ? language.scheduledRuns.resume : language.scheduledRuns.pause}</Button>
+                                        <Button className="min-h-11" styled="outlined" disabled={busy || runNowId === entry.fields?.id} onclick={() => { void run(() => setRunPaused(entry.view, entry.group !== 'paused')) }}>{entry.group === 'paused' ? language.scheduledRuns.resume : language.scheduledRuns.pause}</Button>
                                     {/if}
-                                    <Button className="min-h-11" styled="outlined" disabled={busy} onclick={() => { void onDelete(entry) }}>{language.scheduledRuns.delete}</Button>
+                                    <Button className="min-h-11" styled="outlined" disabled={busy || runNowId === entry.fields?.id} onclick={() => { void onDelete(entry) }}>{language.scheduledRuns.delete}</Button>
                                 </div>
                             {/if}
                             {#if editing !== null && fields !== null && editing.view.raw === entry.view.raw}

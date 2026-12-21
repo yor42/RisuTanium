@@ -107,6 +107,7 @@ vi.mock('src/ts/globalApi.svelte', () => ({
 }))
 vi.mock('src/ts/secretRef', () => ({
     resolveSecret: async (value: string) => value,
+    resolveSecretForProxy: async (value: string) => value,
     SecretRefError: class SecretRefError extends Error {},
 }))
 vi.mock('localforage', () => ({

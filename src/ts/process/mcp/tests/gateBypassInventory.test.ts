@@ -46,6 +46,15 @@ describe('routes to an MCP client', () => {
         expect(gated.indexOf('authorizeToolCall(')).toBeLessThan(gated.indexOf('dispatchToClient('))
     })
 
+    test('the app-data family reaches no client method: no appdata source calls one, and it is built only by the registry case', () => {
+        const appdata = sources(join(ROOT, 'ts/process/mcp/appdata'))
+        expect(appdata.length).toBeGreaterThan(5)
+        for (const path of appdata) {
+            expect(readFileSync(path, 'utf8'), rel(path)).not.toMatch(/\.callTool\(/)
+        }
+        expect(callersOf(/\bnew AppDataClient\(/)).toEqual(['ts/process/mcp/mcp.ts'])
+    })
+
     test('only the Playground calls callMCPToolByUser', () => {
         expect(callersOf(/\bcallMCPToolByUser\(/)).toEqual(['lib/Playground/PlaygroundMCP.svelte', 'ts/process/mcp/mcp.ts'])
     })
