@@ -42,7 +42,8 @@ import {
     getUtilityMode, newUtilityConversation, sendUtility, setUtilityMode, setUtilityWorkspace, utilityConversation, utilitySelection,
 } from 'src/ts/process/utility/utilityConversation.svelte'
 import { DBState } from 'src/ts/stores.svelte'
-import { hybridEntryVisible, openHybridEntry, openUtilityEntry } from '../hybridEntry'
+import { bindAppDataReading, clearAppDataReading, readingChaId } from 'src/ts/process/utility/appDataReading.svelte'
+import { hybridEntryVisible, openHybridEntry, openUtilityEntry, openUtilityScreen, startHybridConversation, startUtilityConversation } from '../hybridEntry'
 import { utilityOpen } from '../utilityGate'
 
 const ALL: ModeState = { visibleModes: ['rp', 'hybrid', 'utility'], hideUnusedModes: false }
@@ -75,6 +76,7 @@ afterEach(() => {
     utilityConversation.mode = 'utility'
     utilityConversation.preparing = false
     utilityOpen.set(false)
+    clearAppDataReading()
     resetPageStorageModeForTests()
 })
 
@@ -240,5 +242,63 @@ describe('#1579 (RR): openUtilityEntry("utility")', () => {
         expect(h.confirm).not.toHaveBeenCalled()
         expect(utilityConversation.turns).toHaveLength(1)
         expect(get(utilityOpen)).toBe(true)
+    })
+})
+describe('the reading binding of the entries', () => {
+    test('R T-BIND7: a granted entry binds the chaId it was given; one with none, or a declined one, binds nothing', async () => {
+        expect(await openHybridEntry({ readingChaId: 'alice' })).toBe(true)
+        expect(readingChaId()).toBe('alice')
+
+        utilityOpen.set(false)
+        expect(await openHybridEntry()).toBe(true)
+        expect(readingChaId()).toBeNull()
+
+        utilityOpen.set(false)
+        clearAppDataReading()
+        utilityConversation.mode = 'utility'
+        utilityConversation.turns.push({ role: 'user', content: 'typed here' })
+        h.confirm.mockResolvedValueOnce(false)
+        expect(await openHybridEntry({ readingChaId: 'alice' })).toBe(false)
+        expect(readingChaId()).toBeNull()
+        expect(get(utilityOpen)).toBe(false)
+    })
+
+    test('C T-BIND7: a declined entry leaves an existing binding alone', async () => {
+        bindAppDataReading('alice')
+        utilityConversation.turns.push({ role: 'user', content: 'typed here' })
+        h.confirm.mockResolvedValueOnce(false)
+        expect(await openHybridEntry({ readingChaId: 'bob' })).toBe(false)
+        expect(readingChaId()).toBe('alice')
+    })
+
+    test('C T-BIND8: a new conversation on the same screen keeps the binding', async () => {
+        expect(await openHybridEntry({ readingChaId: 'alice' })).toBe(true)
+        expect(await newUtilityConversation(async () => true)).toBe(true)
+        expect(readingChaId()).toBe('alice')
+    })
+
+    test('C T-BIND8: every other entry onto a closed screen drops a binding left earlier', async () => {
+        const entries: Array<[string, () => Promise<unknown> | unknown]> = [
+            ['openUtilityScreen', () => openUtilityScreen()],
+            ['openUtilityEntry utility', () => openUtilityEntry('utility')],
+            ['startHybridConversation', () => startHybridConversation()],
+            ['startUtilityConversation', () => startUtilityConversation()],
+        ]
+        for (const [label, enter] of entries) {
+            utilityOpen.set(false)
+            bindAppDataReading('alice')
+            await enter()
+            expect(get(utilityOpen), label).toBe(true)
+            expect(readingChaId(), label).toBeNull()
+        }
+    })
+
+    test('C T-BIND8 N1: an entry onto the screen that is already open keeps the binding', async () => {
+        utilityOpen.set(true)
+        bindAppDataReading('alice')
+        openUtilityScreen()
+        expect(readingChaId()).toBe('alice')
+        expect(await startHybridConversation()).toBe(true)
+        expect(readingChaId()).toBe('alice')
     })
 })

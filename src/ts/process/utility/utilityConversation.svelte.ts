@@ -56,6 +56,7 @@ import { registerChecklistSink } from '../mcp/checklistSink'
 import { registerAppDataRun, type AppDataRunInput } from '../mcp/appdata/appDataRun'
 import { appDataTargetOfEntry } from '../mcp/appdata/appDataTarget'
 import { createAppDataAsker } from './appDataAsker'
+import { appDataReadingEntry, clearAppDataReading, readingChaId, readingEpoch } from './appDataReading.svelte'
 import { createReminderSink, registerReminderSink, type ReminderSink } from '../mcp/reminderSink'
 import { REMINDER_CARDS_KEY, reminderCardsMember, type ReminderCard } from './conversations/reminderCards'
 import { readUsedMemory, USED_MEMORY_KEY, usedMemoryMember, withoutUsedMemory, type UsedMemoryMember } from './conversations/usedMemory'
@@ -1733,7 +1734,22 @@ async function runSendWith(
     const checklistAtStart: ChecklistState = { items: utilityConversation.checklist.items.map((item) => ({ ...item })), ...(utilityConversation.checklist.unreadable === true ? { unreadable: true as const } : {}) }
     const checklistBlock = checklistPromptBlock(checklistAtStart)
     // The open character this reply starts from, read in the same stretch: a later selection changes the next send, never this run.
-    const appDataTargetAtStart = appDataTargetOfEntry(DBState.db.characters?.[selIdState.selId])
+    // With no selection (the Utility screen), the screen's reading binding names the target instead, resolved by chaId here;
+    // a binding that no longer resolves is cleared for good. The epoch read with it lets the run drop the target the moment the binding changes.
+    let appDataTargetAtStart: ReturnType<typeof appDataTargetOfEntry>
+    let readingEpochAtStart: number | null = null
+    if (selIdState.selId >= 0 || readingChaId() === null) {
+        appDataTargetAtStart = appDataTargetOfEntry(DBState.db.characters?.[selIdState.selId])
+    } else {
+        const reading = appDataReadingEntry()
+        if (reading === null) {
+            clearAppDataReading()
+            appDataTargetAtStart = null
+        } else {
+            appDataTargetAtStart = appDataTargetOfEntry(reading)
+            readingEpochAtStart = readingEpoch()
+        }
+    }
     const workspaceId = getUtilityWorkspace()
     const db = DBState.db
     // The pin belongs to this run alone: taken here, so it is gone however the run ends.
@@ -1978,8 +1994,9 @@ async function runSendWith(
             const appDataInput: AppDataRunInput | null = assistantId !== null && readsAppDataFor(assistantId)
                 ? {
                     target: appDataTargetAtStart,
-                    asker: createAppDataAsker({ signal: run.signal, onUserWait: keepAlive.wait, stillWanted: () => readsAppDataFor(assistantId) }),
+                    asker: createAppDataAsker({ signal: run.signal, onUserWait: keepAlive.wait, stillWanted: () => readsAppDataFor(assistantId), onStop: () => { abortUtilityRun(run.id) } }),
                     allowed: () => readsAppDataFor(assistantId),
+                    ...(readingEpochAtStart === null ? {} : { targetHeld: () => readingEpoch() === readingEpochAtStart }),
                 }
                 : null
             const scope = buildTurnScope({ mode, workspace: workspaceId === null ? null : { id: workspaceId }, folder: runFolder, skills, scripts: scriptTools, servers: serverTools, pure, checklist, remind, delegate, appData: appDataInput !== null })

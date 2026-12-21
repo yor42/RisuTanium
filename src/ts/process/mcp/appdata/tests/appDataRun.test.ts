@@ -10,7 +10,7 @@ vi.mock('src/ts/connections/keyVaultStore.svelte', () => ({ vaultKnownPlaintexts
 import { newToolLoop } from 'src/ts/process/request/toolLoop'
 import { irisTargetFromSubject, irisTargetOf, registerIrisTarget } from 'src/ts/iris/irisTarget'
 import {
-    APPDATA_NOTICE, askerOf, finishResult, grantOnce, initialTargetOf, isAppDataRun, registerAppDataRun, scopeOf, targetChaIdOf,
+    APPDATA_NOTICE, askerOf, finishResult, grantOnce, initialTargetOf, isAppDataRun, registerAppDataRun, scopeOf, targetChaIdOf, targetChaIdsOf,
 } from '../appDataRun'
 import { makeCharacter } from './fixtures'
 import { install, startRun, subjectOf, textOf } from './clientFixtures'
@@ -86,6 +86,59 @@ describe('scope', () => {
         expect(targetChaIdOf(target)).toBeNull()
         install([])
         expect(targetChaIdOf(target)).toBeNull()
+    })
+})
+
+describe('targetHeld (the reading binding of the screen)', () => {
+    function boundRun(held: () => boolean) {
+        const a = makeCharacter({ name: 'Alice' })
+        const b = makeCharacter({ name: 'Bob' })
+        install([a, b])
+        const target = irisTargetFromSubject(subjectOf(a))
+        const loop = newToolLoop(null)
+        registerAppDataRun(loop, { target, targetHeld: held })
+        return { a, b, loop, target }
+    }
+
+    test('R: while it holds the target counts; once it says no the target is dropped for good, in scope, initial target and Iris target', () => {
+        let held = true
+        const { a, loop, target } = boundRun(() => held)
+        expect(scopeOf(loop)).toEqual(new Set([a.chaId]))
+        expect(initialTargetOf(loop)).toBe(target)
+        held = false
+        expect(scopeOf(loop).size).toBe(0)
+        expect(initialTargetOf(loop)).toBeNull()
+        expect(irisTargetOf({ toolLoop: loop })).toBeNull()
+        // A later yes never restores it.
+        held = true
+        expect(scopeOf(loop).size).toBe(0)
+        expect(initialTargetOf(loop)).toBeNull()
+        expect(targetChaIdsOf(loop).size).toBe(0)
+    })
+
+    test('R: a holder that throws drops the target', () => {
+        const { loop } = boundRun(() => { throw new Error('gone') })
+        expect(scopeOf(loop).size).toBe(0)
+        expect(irisTargetOf({ toolLoop: loop })).toBeNull()
+    })
+
+    test('a target the run moved to through open survives the drop, with its grant', () => {
+        let held = true
+        const { b, loop } = boundRun(() => held)
+        grantOnce(loop, b.chaId)
+        registerIrisTarget(loop, Object.freeze({ kind: 'character-id' as const, chaId: b.chaId }))
+        held = false
+        expect(scopeOf(loop)).toEqual(new Set([b.chaId]))
+        expect(irisTargetOf({ toolLoop: loop })).toEqual({ kind: 'character-id', chaId: b.chaId })
+    })
+
+    test('C: a run with no targetHeld never drops its target', () => {
+        const a = makeCharacter({ name: 'Alice' })
+        install([a])
+        const loop = newToolLoop(null)
+        registerAppDataRun(loop, { target: irisTargetFromSubject(subjectOf(a)) })
+        expect(scopeOf(loop)).toEqual(new Set([a.chaId]))
+        expect(scopeOf(loop)).toEqual(new Set([a.chaId]))
     })
 })
 

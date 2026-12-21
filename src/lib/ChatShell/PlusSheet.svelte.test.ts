@@ -169,6 +169,36 @@ describe('PlusSheet', () => {
         })
     }
 
+    // T-WIRE1: the Hybrid entry is made from the open character; a group or nothing open passes no chaId.
+    for (const [label, arrange, expected] of [
+        ['a character', () => {}, { readingChaId: 'c' }],
+        ['a group', (db: { characters: Array<{ type: string }> }) => { db.characters[0].type = 'group' }, {}],
+        ['no character open', (_db: unknown, ids: { selId: number }) => { ids.selId = 9 }, {}],
+    ] as const) {
+        test(`T-WIRE1: the Hybrid item over ${label} calls openHybridEntry with ${JSON.stringify(expected)}`, async () => {
+            const { DBState, selIdState } = await import('../../ts/stores.svelte')
+            const utility = await import('../Utility/utilityGate')
+            const { openHybridEntry } = await import('../Utility/hybridEntry')
+            vi.mocked(utility.utilityVisible).mockReturnValue(true)
+            const db = DBState.db as unknown as { characters: Array<{ type: string }> }
+            const before = db.characters[0].type
+            const ids = selIdState as { selId: number }
+            arrange(db, ids)
+            const { default: PlusSheet } = await import('./PlusSheet.svelte')
+            const target = document.createElement('div')
+            document.body.appendChild(target)
+            const props = $state({ open: true, opener: null, background: [], onclose: () => { props.open = false }, onstickers: vi.fn(), onchatlist: vi.fn(), onmodules: vi.fn() })
+            const app = mount(PlusSheet, { target, props })
+            flushSync()
+            row(target, 'Hybrid')?.click()
+            await new Promise((resolve) => setTimeout(resolve, 0))
+            expect(openHybridEntry).toHaveBeenCalledExactlyOnceWith(expected)
+            db.characters[0].type = before
+            ids.selId = 0
+            await unmount(app)
+            target.remove()
+        })
+    }
     // U10 (RR for the Hybrid row, CG for the Utility row): the Hybrid item shows iff the Hybrid toggle is on and Utility is available.
     for (const [hide, visible, utilityOn, hybridOn] of [
         [false, ['rp', 'hybrid', 'utility'], true, true],
