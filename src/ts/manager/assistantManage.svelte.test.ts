@@ -241,7 +241,7 @@ describe('duplicate', () => {
 })
 
 describe('delete', () => {
-    function step(key: string, remove?: () => void | Promise<void>) {
+    function step(key: string, remove?: () => 'grants-not-saved' | void | Promise<void>) {
         return registerAssistantDeleteStep({
             key,
             order: 100,
@@ -283,6 +283,17 @@ describe('delete', () => {
         expect(deleting.has(id)).toBe(false)
         expect(findAssistant(id)).toBeUndefined()
         expect(h.removeRecord).toHaveBeenCalledTimes(1)
+    })
+
+    test('T3.3: a step that reports an unsaved grants revoke still deletes, and the outcome carries the restart notice', async () => {
+        step('grants', () => 'grants-not-saved')
+        const id = makeAssistant('p1', 'Alpha')
+
+        const outcome = await deleteFromManager(id, new Set())
+
+        expect(outcome).toEqual({ deleted: true, notice: language.utility.manager.deleteGrantsNotSaved })
+        expect(outcome.notice).toContain('restart')
+        expect(findAssistant(id)).toBeUndefined()
     })
 
     test('T3.2: a failing step names its key, keeps the assistant, and removes no record; absent and declined read differently', async () => {

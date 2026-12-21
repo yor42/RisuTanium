@@ -10,10 +10,10 @@ import {
 import { removeAssistantRecord } from './assistantStore'
 import { notifyAssistantDeleting, removeBindingAfterDelete } from '../speech/voiceStore'
 import {
-    assistantDeleteStepsInOrder, registerAssistantDeleteStep, resetAssistantDeleteSteps, type AssistantDeleteStep,
+    assistantDeleteStepsInOrder, registerAssistantDeleteStep, resetAssistantDeleteSteps, type AssistantDeleteNote, type AssistantDeleteStep,
 } from './assistantDeleteSteps'
 
-export { registerAssistantDeleteStep, resetAssistantDeleteSteps, type AssistantDeleteStep }
+export { registerAssistantDeleteStep, resetAssistantDeleteSteps, type AssistantDeleteNote, type AssistantDeleteStep }
 
 /**
  * The deletion of a Hybrid assistant, as an ordered contract other features join.
@@ -44,7 +44,7 @@ export interface AssistantDeleteInfo {
 }
 
 export type AssistantDeleteResult =
-    | { ok: true }
+    | { ok: true, notes?: AssistantDeleteNote[] }
     | { ok: false, reason: 'absent' | 'busy' | 'declined' }
     | { ok: false, reason: 'failed', failed: string }
 
@@ -138,9 +138,13 @@ export async function deleteAssistant(id: string, confirm: (info: AssistantDelet
         refreshAssistantTier(id)
         return { ok: false, reason: 'failed', failed: failedKey }
     }
+    const notes: AssistantDeleteNote[] = []
     for (const step of held) {
         try {
-            await step.remove(id)
+            const note = await step.remove(id)
+            if (typeof note === 'string') {
+                notes.push(note)
+            }
         }
         catch (error) {
             console.error(error)
@@ -155,5 +159,5 @@ export async function deleteAssistant(id: string, confirm: (info: AssistantDelet
     void removeBindingAfterDelete(id)
     clearAssistantDeleting(id)
     refreshAssistantTier(id)
-    return { ok: true }
+    return notes.length > 0 ? { ok: true, notes } : { ok: true }
 }

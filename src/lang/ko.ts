@@ -6625,6 +6625,7 @@ export const languageKorean = {
             startupResumeNeedsPersona: "기본 어시스턴트와 해당 프리셋에 페르소나가 없어 실행 시 앱이 평소처럼 열립니다.",
             deleteAbsent: "이 어시스턴트는 이미 삭제되었습니다.",
             deleteBusy: "이 어시스턴트는 이미 삭제하는 중입니다.",
+            deleteGrantsNotSaved: "어시스턴트를 삭제했습니다. 폴더 접근 권한 제거가 저장되지 않아 앱을 다시 시작하면 복원될 수 있습니다.",
             deleteFailed: (step: string) => `어시스턴트 삭제를 완료하지 못했습니다 (단계: ${step}). 어시스턴트는 유지되지만 일부 데이터는 이미 삭제되었을 수 있습니다. 다시 시도하세요.`,
             refusalContainer: "저장된 어시스턴트의 형식을 이 버전에서 읽을 수 없어 변경할 수 없습니다.",
             refusalAbsent: "이 어시스턴트는 더 이상 존재하지 않습니다.",

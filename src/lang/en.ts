@@ -6796,6 +6796,7 @@ export const languageEnglish = {
             startupResumeNeedsPersona: "The default assistant and its preset have no persona, so the app opens as usual at launch.",
             deleteAbsent: "This assistant was already deleted.",
             deleteBusy: "This assistant is already being deleted.",
+            deleteGrantsNotSaved: "Assistant deleted. Its folder access wasn't saved as removed and may come back after the app restarts.",
             deleteFailed: (step: string) => `Couldn't finish deleting the assistant (step: ${step}). It is kept, but some of its data may already be removed. Try again.`,
             refusalContainer: "The saved assistants have a format this version can't read, so they can't be changed.",
             refusalAbsent: "This assistant no longer exists.",

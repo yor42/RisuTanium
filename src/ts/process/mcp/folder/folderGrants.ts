@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { getPageStorageMode } from '../../../storage/pageStorageMode'
 import { isDesktopTransport } from '../../../storage/tauriByteTransport'
 import { DBState } from '../../../stores.svelte'
-import { assistantDeleteStepsInOrder, registerAssistantDeleteStep } from '../../utility/assistants/assistantDeleteSteps'
+import { assistantDeleteStepsInOrder, registerAssistantDeleteStep, type AssistantDeleteNote } from '../../utility/assistants/assistantDeleteSteps'
 import { assistantAcceptsWork, findAssistant, readAssistants } from '../../utility/assistants/assistantModel'
 import { FOLDER_CODES, failure, type FolderCode, type FolderResult } from './folderBackend'
 import type { FolderRight } from './folderRights'
@@ -511,8 +511,8 @@ const GRANTS_STEP_KEY = 'grants'
  * Adds the grants step to the assistant delete (order 100), unless the registry already holds it. `invalidate` is synchronous
  * and sends nothing: the barrier for new work is `assistantAcceptsWork`, which `deleteAssistant` makes false first and
  * `openFolderRun` checks. `remove` revokes the assistant's native grants, then drops the assistant's grant-owned undo entries
- * (and their copies), and never throws or rejects: a refused or unsaved revoke is logged and the delete goes on, since the
- * native memory is already revoked. The subject's barrier is already false once the delete starts, so an entry a live grant appends after the drop removes itself.
+ * (and their copies), and never throws or rejects: a refused or unsaved revoke is logged and reported as the `grants-not-saved` note, and the
+ * delete goes on, since the native memory is already revoked. The subject's barrier is already false once the delete starts, so an entry a live grant appends after the drop removes itself.
  */
 export function registerFolderGrantsDeleteStep(): void {
     if (assistantDeleteStepsInOrder().some((step) => step.key === GRANTS_STEP_KEY)) {
@@ -524,17 +524,21 @@ export function registerFolderGrantsDeleteStep(): void {
         describe: () => null,
         invalidate: () => undefined,
         remove: async (id) => {
+            let note: AssistantDeleteNote | undefined
             try {
                 if (grantsAvailable()) {
                     const result = await revokeFolderGrantsOfSubject({ kind: 'assistant', id })
                     if (result.ok === false) {
                         console.warn(`Folder: folder_grants_revoke_subject was refused (${result.code})`)
+                        note = 'grants-not-saved'
                     } else if (!result.kept) {
                         console.warn('Folder: folder_grants_revoke_subject was not saved')
+                        note = 'grants-not-saved'
                     }
                 }
             } catch {
                 console.warn('Folder: folder_grants_revoke_subject failed')
+                note = 'grants-not-saved'
             }
             try {
                 const { removeGrantFolderUndo } = await import('./folderUndo')
@@ -542,6 +546,7 @@ export function registerFolderGrantsDeleteStep(): void {
             } catch {
                 console.warn('Folder: the undo entries of a deleted assistant could not be removed')
             }
+            return note
         },
     })
 }

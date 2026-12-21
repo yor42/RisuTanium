@@ -6640,6 +6640,7 @@ export const languageSpanish = {
             startupResumeNeedsPersona: "El asistente predeterminado y su preset no tienen persona, así que la aplicación se abre de la forma habitual al iniciar.",
             deleteAbsent: "Este asistente ya se eliminó.",
             deleteBusy: "Este asistente ya se está eliminando.",
+            deleteGrantsNotSaved: "Asistente eliminado. No se guardó la eliminación de su acceso a carpetas, así que puede volver tras reiniciar la aplicación.",
             deleteFailed: (step: string) => `No se pudo terminar de eliminar el asistente (paso: ${step}). Se conserva, pero es posible que parte de sus datos ya se haya eliminado. Inténtalo de nuevo.`,
             refusalContainer: "Los asistentes guardados tienen un formato que esta versión no puede leer, por lo que no se pueden modificar.",
             refusalAbsent: "Este asistente ya no existe.",

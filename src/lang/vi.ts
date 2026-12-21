@@ -6624,6 +6624,7 @@ export const languageVietnamese = {
             startupResumeNeedsPersona: "Trợ lý mặc định và cài đặt trước của nó đều không có persona, nên khi khởi chạy ứng dụng mở như bình thường.",
             deleteAbsent: "Trợ lý này đã bị xóa.",
             deleteBusy: "Trợ lý này đang được xóa.",
+            deleteGrantsNotSaved: "Đã xóa trợ lý. Quyền truy cập thư mục của trợ lý chưa được lưu là đã gỡ và có thể xuất hiện lại sau khi khởi động lại ứng dụng.",
             deleteFailed: (step: string) => `Không thể hoàn tất việc xóa trợ lý (bước: ${step}). Trợ lý vẫn được giữ lại, nhưng một phần dữ liệu của nó có thể đã bị xóa. Hãy thử lại.`,
             refusalContainer: "Các trợ lý đã lưu có định dạng mà phiên bản này không đọc được, nên không thể thay đổi.",
             refusalAbsent: "Trợ lý này không còn tồn tại.",

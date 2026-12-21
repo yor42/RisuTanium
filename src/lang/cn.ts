@@ -6625,6 +6625,7 @@ export const languageChinese = {
             "startupResumeNeedsPersona": "默认助手及其预设都没有人设，因此启动时应用会照常打开。",
             "deleteAbsent": "此助手已被删除。",
             "deleteBusy": "此助手正在删除中。",
+            "deleteGrantsNotSaved": "助手已删除。其文件夹访问权限未保存为已移除，应用重启后可能会恢复。",
             "deleteFailed": (step: string) => `未能完成助手的删除（步骤：${step}）。助手已保留，但其部分数据可能已被移除。请重试。`,
             "refusalContainer": "已保存的助手使用了此版本无法读取的格式，因此无法更改。",
             "refusalAbsent": "此助手已不存在。",

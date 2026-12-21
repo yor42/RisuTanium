@@ -32,7 +32,7 @@ export function duplicateFromManager(id: string): DuplicateOutcome {
 
 export interface DeleteOutcome {
     deleted: boolean
-    /** What to tell the person; null when the delete went through or the person declined. */
+    /** What to tell the person: why nothing was deleted, or a caveat of a delete that went through; null when there is none or the person declined. */
     notice: string | null
 }
 
@@ -48,7 +48,7 @@ export async function deleteFromManager(id: string, deleting: Set<string>): Prom
     try {
         const result = await deleteAssistant(id, (info) => alertConfirm(assistantDeleteConfirmText(info)))
         if (!('reason' in result)) {
-            return { deleted: true, notice: null }
+            return { deleted: true, notice: result.notes?.includes('grants-not-saved') ? language.utility.manager.deleteGrantsNotSaved : null }
         }
         switch (result.reason) {
             case 'absent':
