@@ -1,6 +1,6 @@
 # Upstream triage #2448 rulings (2026-12-21)
 
-Source: maintainer AskUserQuestion answers in the #2448 ticket session, 2026-12-21. MC block 14270..14279 (14274..14279 unused).
+Source: maintainer AskUserQuestion answers in the #2448 ticket session, 2026-12-21. MC block 14270..14279 (14277..14279 unused).
 
 ### MC-14270 — Upstream sionyw account stack is skipped for good, 2026-12-21
 
@@ -33,3 +33,27 @@ Kind: scope cut
 - Tag: upstream, images. Question: scope of the images work.
 - Ruling (maintainer, "Hide-images leak fix with themed placeholder"): port upstream's final hide-images state (CSS url, srcset, poster, SVG, escaped function names, themed placeholder) as ticket T15. The inlay format/quality/metadata options (e496e3c30) are deferred: they need an Android-safe encode path, `.rtb` field registration and a parser for untrusted PNG metadata; no follow-up issue is filed by this triage.
 - Applies at: ticket T15 of Agents/stages/2448/TRIAGE.md and the `-s ours` merge record for `e496e3c30`.
+
+### MC-14274 — Google search custom address: port, https only, 2026-12-21
+
+Kind: product ruling
+
+- Tag: upstream, mcp. Question: port 4bed0d384 (Google search MCP can use another Custom Search address), and which schemes the address may use since it receives the API key.
+- Ruling (maintainer, relayed by lane A): port it, https only. Hand port over the fork's `GOOGLE_SEARCH_STORE` and localized prompts; one `en.ts` key plus 7 locales.
+- Applies at: T22 (#2491).
+
+### MC-14275 — CBS re-parse skip: port and accept the behaviour change, 2026-12-21
+
+Kind: product ruling
+
+- Tag: upstream, scripts. Question: port 4b004f54e and ae6e35a19 (skip CBS re-parse when a regex script does not change the text).
+- Ruling (maintainer, relayed by lane A): port; output no longer depends on how many non-matching scripts exist, and that change is accepted.
+- Applies at: T23 (#2492).
+
+### MC-14276 — Gemma vocab: keep the fork sentencepiece model, delete the unused tokenizer.json, 2026-12-21
+
+Kind: product ruling
+
+- Tag: upstream, tokenizer. Question: switch Gemini token counting to the Gemma 4 vocab as upstream did.
+- Ruling (maintainer, relayed by lane A): no; keep `gemma/tokenizer.model` and delete the unreferenced 18 MB `public/token/gemma/tokenizer.json`. The llama3 routing half of 97b9c8816 stays T8 (#2477).
+- Applies at: T24 (#2493).
