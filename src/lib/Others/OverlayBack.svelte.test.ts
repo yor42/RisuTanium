@@ -157,7 +157,7 @@ const surfaces: Surface[] = [
         component: BookmarkList as Component,
         open: () => bookmarkListOpen.set(true),
         isOpen: () => get(bookmarkListOpen),
-        clickX: (target) => (target.querySelectorAll('.ml-auto button')[1] as HTMLButtonElement).click(),
+        clickX: (target) => (target.querySelector(`.ml-auto button[aria-label="${language.uiCommon.close}"]`) as HTMLButtonElement).click(),
     },
     {
         name: 'easy panel',

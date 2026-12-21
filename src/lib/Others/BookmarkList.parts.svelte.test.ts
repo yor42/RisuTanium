@@ -124,17 +124,17 @@ describe('BookmarkList overlay parts', () => {
         expect(close.parentElement).toBe(controls)
     })
 
-    test('acceptance: each bookmark row, its label, its button group and its three buttons', () => {
+    test('acceptance: each bookmark row, its label, its button group and its two buttons', () => {
         const root = showList()
         const list = root.querySelector('h2')!.parentElement!.nextElementSibling as HTMLElement
         const found = rows(root)
         expect(found).toHaveLength(2)
-        const labels = ['first message text...', 'second message text...']
+        const labels = ['#0first message text', '#1second message text']
         found.forEach((row, index) => {
             expect(partOf(row)).toBe('modal-row')
             expect(partOf(row.parentElement)).toBeNull()
             expect(row.parentElement!.parentElement).toBe(list)
-            const label = row.querySelector('span') as HTMLElement
+            const label = row.querySelector('[data-part="modal-text"]') as HTMLElement
             expect(label.textContent).toBe(labels[index])
             expect(partOf(label)).toBe('modal-text')
             expect(label.parentElement).toBe(row)
@@ -142,10 +142,11 @@ describe('BookmarkList overlay parts', () => {
             expect(group.tagName).toBe('DIV')
             expect(partOf(group)).toBe('modal-controls')
             expect(group.parentElement).toBe(row)
-            for (const name of [language.goToChat, language.chatShellRename, language.remove]) {
+            for (const name of [language.goToChat, language.chatShellMoreActions]) {
                 const button = group.querySelector(`button[aria-label="${name}"]`) as HTMLElement
                 expect(partOf(button), name).toBe('modal-action')
-                expect(button.parentElement, name).toBe(group)
+                // The more button sits in an unnamed wrapper that also holds its menu.
+                expect(button.closest('[data-part="modal-controls"]'), name).toBe(group)
             }
         })
     })
@@ -156,12 +157,12 @@ describe('BookmarkList overlay parts', () => {
         expect(partOf(empty)).toBe('modal-text')
         expect(partOf(empty.parentElement)).toBe('modal-frame')
         expect(root.querySelector('[data-part="modal-list"]')).toBeNull()
-        expect(outline(root)).toBe('modal-bookmark-list(modal-frame(modal-header(modal-title modal-controls(modal-action modal-close)) modal-text))')
+        expect(outline(root)).toBe('modal-bookmark-list(modal-frame(modal-header(modal-title modal-controls(modal-action modal-action modal-close)) modal-text))')
     })
 
     test('acceptance: the whole nesting of the populated list', () => {
-        const row = 'modal-row(modal-text modal-controls(modal-action modal-action modal-action))'
-        expect(outline(showList())).toBe(`modal-bookmark-list(modal-frame(modal-header(modal-title modal-controls(modal-action modal-close)) modal-list(${row} ${row})))`)
+        const row = 'modal-row(modal-text modal-controls(modal-action modal-action))'
+        expect(outline(showList())).toBe(`modal-bookmark-list(modal-frame(modal-header(modal-title modal-controls(modal-action modal-action modal-close)) modal-list(${row} ${row})))`)
     })
 
     test('guard: the X closes the list and a row toggles from a click', () => {

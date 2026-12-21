@@ -1,6 +1,6 @@
 <script lang="ts">
     import { onMount, onDestroy } from "svelte";
-    import { XIcon, TrashIcon, PencilIcon, BookOpenCheckIcon, BookLockIcon, ArrowRightIcon } from "@lucide/svelte";
+    import { XIcon, TrashIcon, PencilIcon, BookOpenCheckIcon, BookLockIcon, ArrowRightIcon, MoreVerticalIcon, HistoryIcon, ListOrderedIcon } from "@lucide/svelte";
     import Chat from "../ChatScreens/Chat.svelte";
     import { useCharImageLookups } from "src/ts/media/charImageLookups";
     import { getUserName, getUserIcon } from "src/ts/util";
@@ -43,6 +43,8 @@
         return map;
     });
 
+    let sortByMessageOrder = $state(true);
+
     const bookmarkedMessages = $derived.by(() => {
         if (!chara) return [];
 
@@ -64,11 +66,16 @@
             })
             .filter(Boolean);
 
+        if (sortByMessageOrder) {
+            messages.sort((a, b) => a.originalIndex - b.originalIndex);
+        }
+
         return messages;
     });
 
     let expandedBookmarks = $state(new Set<string>());
     let expandAll = $state(false);
+    let openMenuId = $state<string | null>(null);
 
     onMount(() => {
         const handleKeydown = (event: KeyboardEvent) => {
@@ -76,14 +83,41 @@
                 return;
             }
             if (event.key === 'Escape') {
-                close();
+                if (openMenuId) {
+                    openMenuId = null;
+                } else {
+                    close();
+                }
             }
         };
+        const handleClick = () => openMenuId = null;
         window.addEventListener('keydown', handleKeydown);
+        window.addEventListener('click', handleClick);
         return () => {
             window.removeEventListener('keydown', handleKeydown);
+            window.removeEventListener('click', handleClick);
         };
     });
+
+    function getExcerpt(data: string) {
+        return data.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+    }
+
+    let menuStyle = $state('');
+
+    function toggleMenu(chatId: string, button: HTMLElement) {
+        if (openMenuId === chatId) {
+            openMenuId = null;
+            return;
+        }
+        // Fixed position so the menu is not clipped by the scrolling list
+        const rect = button.getBoundingClientRect();
+        const right = window.innerWidth - rect.right;
+        menuStyle = rect.bottom + 100 > window.innerHeight
+            ? `right: ${right}px; bottom: ${window.innerHeight - rect.top + 4}px;`
+            : `right: ${right}px; top: ${rect.bottom + 4}px;`;
+        openMenuId = chatId;
+    }
 
     function toggleExpand(chatId: string) {
         if (expandAll) {
@@ -160,10 +194,23 @@
         }
     }}
 >
-    <div data-part="modal-frame" class="bg-darkbg p-3 rounded-md flex flex-col max-w-4xl w-full max-h-[90%] overflow-y-auto">
+    <div data-part="modal-frame" class="bg-darkbg p-2 sm:p-3 rounded-md flex flex-col max-w-4xl w-full max-h-[90%] overflow-y-auto" onscroll={() => openMenuId = null}>
         <div data-part="modal-header" class="flex items-center text-textcolor mb-4">
             <h2 data-part="modal-title" class="text-xl font-bold">{language.bookmarks}</h2>
             <div data-part="modal-controls" class="ml-auto flex items-center gap-2">
+                <button
+                    data-part="modal-action"
+                    class="text-textcolor2 hover:text-textcolor"
+                    onclick={() => sortByMessageOrder = !sortByMessageOrder}
+                    title={sortByMessageOrder ? language.sortByAddedOrder : language.sortByMessageOrder}
+                    aria-label={sortByMessageOrder ? language.sortByAddedOrder : language.sortByMessageOrder}
+                >
+                    {#if sortByMessageOrder}
+                        <HistoryIcon size={20} aria-hidden="true" />
+                    {:else}
+                        <ListOrderedIcon size={20} aria-hidden="true" />
+                    {/if}
+                </button>
                 <button
                     data-part="modal-action"
                     class="text-textcolor2 hover:text-textcolor"
@@ -191,7 +238,7 @@
                     <div class="border border-darkborderc rounded-lg">
                         <div
                             data-part="modal-row"
-                            class="flex items-center p-3 cursor-pointer hover:bg-selected transition-colors"
+                            class="flex items-center px-2.5 py-2 sm:p-3 cursor-pointer hover:bg-selected transition-colors"
                             onclick={() => toggleExpand(msg.chatId)}
                             onkeydown={(e) => {
                                 if (e.target !== e.currentTarget) return;
@@ -204,17 +251,28 @@
                             tabindex="0"
                             aria-expanded={expandAll || expandedBookmarks.has(msg.chatId)}
                         >
-                            <span data-part="modal-text" class="grow text-left truncate">{chara.chats[chara.chatPage].bookmarkNames?.[msg.chatId] || msg.data.substring(0, 30) + '...'}</span>
-                            <div data-part="modal-controls" class="shrink-0 flex items-center gap-2 ml-2">
-                                <button data-part="modal-action" class="text-textcolor2 hover:text-textcolor" title={language.goToChat} aria-label={language.goToChat} onclick={(e) => { e.stopPropagation(); goToChat(msg.originalIndex); }}>
+                            <div data-part="modal-text" class="grow min-w-0 text-left line-clamp-2 wrap-break-word"><span class="mr-1.5 text-xs text-textcolor2 tabular-nums">#{msg.originalIndex}</span>{chara.chats[chara.chatPage].bookmarkNames?.[msg.chatId] || getExcerpt(msg.data)}</div>
+                            <div data-part="modal-controls" class="shrink-0 flex items-center gap-1 ml-2">
+                                <button data-part="modal-action" class="p-1 text-textcolor2 hover:text-textcolor" title={language.goToChat} aria-label={language.goToChat} onclick={(e) => { e.stopPropagation(); goToChat(msg.originalIndex); }}>
                                     <ArrowRightIcon size={20} aria-hidden="true" />
                                 </button>
-                                <button data-part="modal-action" class="text-textcolor2 hover:text-textcolor" aria-label={language.chatShellRename} onclick={(e) => { e.stopPropagation(); editName(msg.chatId); }}>
-                                    <PencilIcon size={16} aria-hidden="true" />
-                                </button>
-                                <button data-part="modal-action" class="text-textcolor2 hover:text-draculared" aria-label={language.remove} onclick={(e) => { e.stopPropagation(); removeBookmark(msg.chatId); }}>
-                                    <TrashIcon size={16} aria-hidden="true" />
-                                </button>
+                                <div>
+                                    <button data-part="modal-action" class="p-1 text-textcolor2 hover:text-textcolor" title={language.chatShellMoreActions} aria-label={language.chatShellMoreActions} aria-haspopup="menu" aria-expanded={openMenuId === msg.chatId} onclick={(e) => { e.stopPropagation(); toggleMenu(msg.chatId, e.currentTarget); }}>
+                                        <MoreVerticalIcon size={20} aria-hidden="true" />
+                                    </button>
+                                    {#if openMenuId === msg.chatId}
+                                        <div role="menu" class="fixed z-40 min-w-28 py-1 bg-darkbg border border-darkborderc rounded-md shadow-lg" style={menuStyle}>
+                                            <button data-part="modal-action" role="menuitem" class="w-full flex items-center gap-2 px-3 py-2 text-left text-textcolor hover:bg-selected" onclick={(e) => { e.stopPropagation(); openMenuId = null; editName(msg.chatId); }}>
+                                                <PencilIcon size={16} aria-hidden="true" />
+                                                <span>{language.chatShellRename}</span>
+                                            </button>
+                                            <button data-part="modal-action" role="menuitem" class="w-full flex items-center gap-2 px-3 py-2 text-left text-draculared hover:bg-selected" onclick={(e) => { e.stopPropagation(); openMenuId = null; removeBookmark(msg.chatId); }}>
+                                                <TrashIcon size={16} aria-hidden="true" />
+                                                <span>{language.remove}</span>
+                                            </button>
+                                        </div>
+                                    {/if}
+                                </div>
                             </div>
                         </div>
 
