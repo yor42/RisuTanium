@@ -18,6 +18,7 @@ import { markPickReturned, rememberPickOpener, returnFocusToPickOpener } from ".
 import { pageOpener } from "./alertOpener"
 import { openKeypairStoreDB } from "./storage/nodeKey"
 import { armPickedSource, registerPickedFiles } from "./storage/pickedNativeSource"
+import { replaceThoughtsBlocks } from "./parser/thoughts"
 const appWindow = isTauriDesktop ? getCurrentWebviewWindow() : null
 
 export interface Messagec extends Message{
@@ -994,7 +995,7 @@ Example: <img src="{{ele::{{chardisplayasset}}::0}}">
 
 export const jsonOutputTrimmer = (data:string) => {
     
-    data = data.replace(/<Thoughts>(.+?)<\/Thoughts>/gms, '').trim()
+    data = replaceThoughtsBlocks(data, () => '').trim()
     if(data.startsWith('```json') && data.endsWith('```')){
         data = data.slice(7, -3).trim()
     }

@@ -75,11 +75,11 @@ describe('applyMarkdownToNode', () => {
     expect((span as HTMLElement).style.color).toBe('red')
   })
 
-  it('wraps the rendered paragraph of plain text in a span', () => {
+  it('leaves plain text in its paragraph, with no nested paragraph', () => {
     const doc = new DOMParser().parseFromString('<p>plain text</p>', 'text/html')
 
     applyMarkdownToNode(doc.body)
 
-    expect(doc.body.innerHTML).toBe('<p><span><p>plain text</p>\n</span></p>')
+    expect(doc.body.innerHTML).toBe('<p>plain text</p>')
   })
 })

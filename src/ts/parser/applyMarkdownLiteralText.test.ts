@@ -62,10 +62,27 @@ beforeAll(async () => {
   await ensureRenderer()
 })
 
+describe('applyMarkdownToNode paragraph wrapper', () => {
+  it('reproducer: a text node inside a paragraph gains no nested paragraph', () => {
+    const body = render('**bold** text')
+    expect(body.querySelectorAll('p').length).toBe(1)
+    expect(body.querySelector('p strong')!.textContent).toBe('bold')
+  })
+
+  it('guard: several paragraphs in one text node stay separate blocks', () => {
+    const body = render('one\n\ntwo')
+    expect(body.querySelectorAll('p p').length).toBe(2)
+  })
+
+  it('guard: a list in a text node stays a list', () => {
+    expect(render('- a\n- b').querySelectorAll('li').length).toBe(2)
+  })
+})
+
 describe('applyMarkdownToNode literal text', () => {
   // Reproducers: fail when the markdown pass parses the text as HTML.
   it('reproducer: keeps an entity-looking sequence as written', () => {
-    expect(render('a &amp; b').textContent).toBe('a &amp; b\n')
+    expect(render('a &amp; b').textContent).toBe('a &amp; b')
   })
 
   it('reproducer: shows a raw tag as text, not an element', () => {

@@ -17,6 +17,7 @@ import { currentKey, currentServiceKey } from "./request/secretKey"
 import type { ServiceSlot } from "../connections/serviceKeys"
 import { canvasToBase64 } from "../media/canvasEncode"
 import { buildNAICharacterPrompts, naiEmphasis, type NAIImageGenOptions } from "./naiCharacterPrompts"
+import { replaceThoughtsBlocks } from "../parser/thoughts"
 
 /**
  * The credential to send for an image provider, or null after telling the user why it cannot be
@@ -109,7 +110,7 @@ export async function stableDiff(currentChar:character,prompt:string,subject?:Ru
         return false
     }
 
-    const r = rq.result.replace(/<Thoughts>[\s\S]*?<\/Thoughts>/g, '').trim()
+    const r = replaceThoughtsBlocks(rq.result, () => '').trim()
 
 
     const genPrompt = currentChar.newGenData.prompt.replaceAll('{{slot}}', r)

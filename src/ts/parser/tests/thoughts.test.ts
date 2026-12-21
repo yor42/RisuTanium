@@ -122,6 +122,19 @@ describe('replaceThoughtsBlocks', () => {
     expect(seen).toEqual(['one<Thoughts>x</Thoughts>', 'two'])
   })
 
+  test('stripTrailingNewlines consumes the newlines after each replaced closing tag only', () => {
+    expect(replaceThoughtsBlocks('<Thoughts>a</Thoughts>\n\n\nb<Thoughts>c</Thoughts> \nd', () => '', { stripTrailingNewlines: true }))
+      .toBe('b \nd')
+  })
+
+  test('without stripTrailingNewlines the newlines after a closing tag stay', () => {
+    expect(replaceThoughtsBlocks('<Thoughts>a</Thoughts>\n\nb', () => '')).toBe('\n\nb')
+  })
+
+  test('stripTrailingNewlines leaves the newlines after an unclosed block alone', () => {
+    expect(replaceThoughtsBlocks('<Thoughts>a\n\nb', () => '', { stripTrailingNewlines: true })).toBe('<Thoughts>a\n\nb')
+  })
+
   test('the replacer is not called when there is no closed block', () => {
     const replace = vi.fn(() => '')
     replaceThoughtsBlocks('a<Thoughts>open <thoughts>x</thoughts>', replace)

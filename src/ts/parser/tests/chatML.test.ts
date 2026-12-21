@@ -100,12 +100,21 @@ test.skip('parses ChatML without ending token', () => {
 })
 
 test('extracts thoughts', () => {
-  // FIXME: Empty thoughts leak <Thoughts> tag
+  // An empty block is removed from the content and adds no thought.
   expect(parseChatML('<|im_start|>assistant<|im_sep|><Thoughts></Thoughts> OK')).toEqual([
     {
       role: 'assistant',
-      content: '<Thoughts></Thoughts> OK',
+      content: ' OK',
       thoughts: [],
+    },
+  ])
+
+  // A nested block is one thought, removed whole.
+  expect(parseChatML('<|im_start|>assistant<|im_sep|>a<Thoughts>x<Thoughts>y</Thoughts>z</Thoughts>b')).toEqual([
+    {
+      role: 'assistant',
+      content: 'ab',
+      thoughts: ['x<Thoughts>y</Thoughts>z'],
     },
   ])
 

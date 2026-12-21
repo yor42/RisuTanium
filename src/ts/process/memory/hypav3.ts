@@ -29,6 +29,7 @@ import { inlayTokenRegex } from "src/ts/util/inlayTokens";
 
 import { type HypaV3Preset, type HypaV3Settings, createHypaV3Preset } from "./hypaV3Presets";
 import { rankByRecency, recencyLookup, weightedShuffle } from "./hypaRecency";
+import { replaceThoughtsBlocks } from "src/ts/parser/thoughts";
 
 export { type HypaV3Preset, type HypaV3Settings, createHypaV3Preset };
 
@@ -1798,8 +1799,7 @@ async function summarizeForSubject(oaiMessages: OpenAIChat[], isResummarize: boo
         }
 
         // Remove thoughts content for API
-        const thoughtsRegex = /<Thoughts>[\s\S]*?<\/Thoughts>/g;
-        const result = response.result.replace(thoughtsRegex, "").trim();
+        const result = replaceThoughtsBlocks(response.result, () => "").trim();
 
         if (result.length === 0) {
             throw new Error("Empty summary after removing thoughts content");
