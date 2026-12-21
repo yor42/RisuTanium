@@ -37,7 +37,7 @@
       { "provider": "openrouter", "model": "deepseek/deepseek-v4.1-flash", "effort": "medium" }
     ]
   },
-  "criticalContracts": ["save-format", "durability-commit-order", "dirty-dependencies", "persisted-read-write-gc", "asset-lifecycle", "migration", "security-boundary"],
+  "criticalContracts": ["save-format", "durability-commit-order", "dirty-dependencies", "persisted-read-write-gc", "asset-lifecycle", "migration", "security-boundary", "playback-cancel-lifecycle"],
   "nativeOnlyRoles": { "designer": "opus", "opus-reviewer": "opus", "deep-investigator": "opus", "senior-advisor": "fable" },
   "nativeModelChoices": { "designer": ["sonnet"] },
   "nativeFallbackRoles": {

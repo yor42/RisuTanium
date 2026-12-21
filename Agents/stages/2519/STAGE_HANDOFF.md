@@ -1,0 +1,8 @@
+# Stage handoff: smalltools batch 1 (#2519, #2404, `playback-cancel-lifecycle`)
+
+- **Branch / PR:** `claude/smalltools` (Closes #2519, Closes #2404; Refs #2150).
+- **Changes:** `StudioDetail.moduleAdvanced.svelte.test.ts` (T3-LORE `beforeAll` loads the lazy pane); `.claude/scripts/workflow-parallel.test.mjs` (legacy fixture uses the policy's `previousRevision`); `.claude/workflow-policy.json` (`playback-cancel-lifecycle`, no revision bump); `Agents/mc/smalltools.md` (MC-14500, MC-14501).
+- **Evidence:** T3-LORE failed on clean main in 2 of 3 local runs (toggle missing at the 1 s `waitFor`; 'Second entry' absent) and passed 8 of 8 runs after (the reviewer saw 5 of 5). `node --test` over every `.claude/scripts/*.test.mjs`: all pass, workflow-parallel 9 of 9 (was 8 of 9).
+- **Dropped (requested item 3, ci-relevance):** the premise is false. No JNI-name parity test reads `src-tauri/src/lib.rs`: the Android JVM tests and `tauriVersionParity.test.ts` do not, and the vitest readers of `lib.rs` (`tauriCapabilities`, `desktopRestart`, `nativeReplyCommands`, `rtbRestoreLog.scan`) already run on any non-docs change. Marking `lib.rs` android would only add a Gradle job per Rust PR. `ci-relevance` stays as on main; the F2 session should name its test if one exists.
+- **Known:** `validate-workflow.ps1` fails on clean main as well, on "Archive differs from normalized pinned original" (AGENTS.md, Live-State, Phase2-Handoff); not touched here.
+- **Unresolved:** whether CI should run `.claude/scripts/*.test.mjs` (needs a `ci.yml` edit; protected path, ask first). A Gate 2 effort side effect of the new contract is in MC-14500.

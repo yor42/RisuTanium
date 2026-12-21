@@ -5,7 +5,7 @@
  * is the real one on the memory doubles, over a reactive database with the real save-mark hook.
  */
 import { flushSync } from 'svelte'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 vi.mock('src/ts/globalApi.svelte', () => ({ getSaveMarkCount: () => 0, saveAsset: vi.fn(), getFileSrc: async (path: string, use: string) => `blob:${use}:${path}` }))
 // lorebookRepairNeed reads the module body alone; the loader's migration it sits beside pulls in the whole database layer.
@@ -629,6 +629,8 @@ describe('T14a: the first holder of an id that is another row\'s owner id', () =
 })
 
 describe('T3-LORE: the lorebook pane of a shared id', () => {
+    // The pane is a lazy chunk; a cold first transform can outlast waitFor's default 1 s, so load it before the tests run.
+    beforeAll(async () => { await import('./StudioLorePane.svelte') }, 60_000)
     const entry = (comment: string) => ({ key: 'k', secondkey: '', insertorder: 1, comment, content: 'c', mode: 'normal', alwaysActive: false, selective: false })
     const lorebookModules = () => [
         { ...residentModule('M1', { name: 'First' }), lorebook: [entry('First entry')] } as unknown as RisuModule,
