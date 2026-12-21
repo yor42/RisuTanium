@@ -903,6 +903,10 @@ export function createChunkedInvoke(fs: FakeTauriFs) {
                 const piece = readRange({ ...named, len: Math.min(numberArg(named, 'len'), TEXT_RANGE_MAX_BYTES) })
                 return Buffer.from(piece).toString('base64')
             }
+            // The empty-slot reply of both native job slots (`json!({ "state": "none" })` in Rust); a fresh object per call.
+            case 'native_rtb_restore_status':
+            case 'native_import_status':
+                return { state: 'none' }
             default:
                 return undefined
         }

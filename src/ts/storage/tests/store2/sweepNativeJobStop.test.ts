@@ -9,9 +9,10 @@ import type { AssetSweepEnv } from 'src/ts/storage/store2/sweep/run'
 import type { Store2Session } from 'src/ts/storage/store2/session'
 import type { ByteStore } from 'src/ts/storage/store/contract'
 
-const box = vi.hoisted(() => ({ jobActive: false, env: null as null | { shouldStop(): boolean } }))
+const box = vi.hoisted(() => ({ jobActive: false, restoreActive: false, env: null as null | { shouldStop(): boolean } }))
 
 vi.mock('src/ts/drive/nativeImport', () => ({ nativeImportJobActive: () => box.jobActive }))
+vi.mock('src/ts/drive/nativeRestoreFlag', () => ({ nativeRestoreJobActive: () => box.restoreActive }))
 vi.mock('src/ts/storage/pageStorageMode', () => ({ getPageStorageMode: () => ({ kind: 'store2' }) }))
 vi.mock('src/ts/storage/store2/sweep/run', () => ({
     runAssetSweep: vi.fn(async (env: AssetSweepEnv) => {
@@ -53,6 +54,7 @@ async function sweepStopReading(): Promise<(() => boolean)> {
 
 beforeEach(() => {
     box.jobActive = false
+    box.restoreActive = false
     resetMaintenanceForTests()
     resetBusyActionsForTest()
     vi.spyOn(console, 'info').mockImplementation(() => { })
@@ -65,6 +67,15 @@ describe('the asset sweep and a native import job', () => {
         box.jobActive = true
         expect(stopped()).toBe(true)
         box.jobActive = false
+        expect(stopped()).toBe(false)
+    })
+
+    test('T24: the sweep stops the moment the native .rtb restore flag is set and runs again once it is cleared', async () => {
+        const stopped = await sweepStopReading()
+        expect(stopped()).toBe(false)
+        box.restoreActive = true
+        expect(stopped()).toBe(true)
+        box.restoreActive = false
         expect(stopped()).toBe(false)
     })
 })

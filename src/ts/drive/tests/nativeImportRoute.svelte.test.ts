@@ -24,6 +24,8 @@ const platformBox = vi.hoisted(() => {
     return { isTauri: true }
 })
 const osBox = vi.hoisted(() => ({ os: 'android' }))
+/** Replaces the answer of the native .rtb restore status command, which the desktop fake otherwise answers as an empty slot. */
+const restoreStatusBox = vi.hoisted(() => ({ answer: null as null | (() => unknown) }))
 // A `.svelte.test.ts` module is compiled by Svelte, which does not take a top-level await, so the fakes are built in one
 // hoisted promise that the mock factories await and the file-level bindings below are taken from.
 const harness = vi.hoisted(() => Promise.all([
@@ -270,6 +272,9 @@ vi.mock('@tauri-apps/api/core', async () => {
         invoke: async (command: string, args?: unknown, options?: unknown) => {
             if (made.nativeFake.handles(command)) {
                 return made.nativeFake.invoke(command, (args ?? {}) as Record<string, unknown>)
+            }
+            if (command === 'native_rtb_restore_status' && restoreStatusBox.answer !== null) {
+                return restoreStatusBox.answer()
             }
             if (command === 'write_chunk' && wire.inBatch === 0) {
                 wire.chunkKeys.push((args as { key: string }).key)
@@ -696,6 +701,21 @@ function commandsCalled(): string[] {
     return nativeFake.calls.map((call) => call.command)
 }
 
+/** The rule-7 read of the import slot: the page asks it with no token before it opens a `.bin`, never as part of a copy. */
+function isRule7Read(call: { command: string, args: Record<string, unknown> }): boolean {
+    return call.command === 'native_import_status' && call.args.job === null && call.args.invalidFrom === null
+}
+
+/**
+ * The native commands the restore itself issued: `commandsCalled` without the one untokened import-status read the `.bin` gate
+ * makes. Only the first such read is dropped, so a second untokened read (a follower or boot read) stays in the list and fails
+ * the assertion. The restore-status read goes to the desktop fake and is not recorded here.
+ */
+function commandsCalledBesideRule7Read(): string[] {
+    const first = nativeFake.calls.findIndex(isRule7Read)
+    return nativeFake.calls.filter((_call, index) => index !== first).map((call) => call.command)
+}
+
 /** What the page posted on the host channel, and the order of the arm and the click. */
 const posts: { bridge: string, method: string, args: unknown[], id?: number }[] = []
 const order: string[] = []
@@ -769,6 +789,7 @@ beforeEach(() => {
     platformBox.isTauri = true
     osBox.os = 'android'
     desktop.reset()
+    restoreStatusBox.answer = null
     nativeFake.reset()
     openedBytes.clear()
     dialogBox.answer = null
@@ -1082,6 +1103,60 @@ describe('the refusals and the order of the native route', () => {
         expect(notes()).toContain('native route: busy')
     })
 
+    // T20: the `.bin` gate reads both native job slots before it opens a file natively and fails closed on anything but an empty or
+    // known-state slot. The refused rows are reproducers (no gate: the native open follows); the unavailable row is a guard.
+    describe('T20: the .bin gate reads both native job slots', () => {
+        async function refusedWithNoNativeOpen(): Promise<void> {
+            arrangeVectors()
+
+            await restoreOpenedBackup({ name: 'backup.bin', path: URI })
+
+            expect(alertErrorMock).toHaveBeenCalledWith(language.backupLoadWorkInProgress)
+            expect(commandsCalledBesideRule7Read()).toEqual([])
+            expect(shell.commits).toHaveLength(0)
+            expect(pageAssetWrites()).toBe(0)
+        }
+
+        test('a copying native import job refuses the restore as busy before the native open', async () => {
+            nativeFake.seedSlot({ state: 'copying', copyingPolls: 5 })
+            await refusedWithNoNativeOpen()
+        })
+
+        test('a copying native .rtb restore job refuses the restore as busy before the native open', async () => {
+            restoreStatusBox.answer = () => ({ state: 'copying' })
+            await refusedWithNoNativeOpen()
+        })
+
+        test('a failing .rtb restore status read refuses the restore as busy', async () => {
+            restoreStatusBox.answer = () => { throw 'transport lost' }
+            await refusedWithNoNativeOpen()
+        })
+
+        test('a failing import status read refuses the restore as busy', async () => {
+            nativeFake.ctl.refuse.set('native_import_status', 'internal')
+            await refusedWithNoNativeOpen()
+        })
+
+        test.each([
+            ['undefined', undefined],
+            ['a string', 'none'],
+        ])('a .rtb restore status reply of %s refuses the restore as busy', async (_label, reply) => {
+            restoreStatusBox.answer = () => reply
+            await refusedWithNoNativeOpen()
+        })
+
+        test('a .rtb restore status command that is not registered counts as an empty slot and the native open follows', async () => {
+            restoreStatusBox.answer = () => { throw 'Command native_rtb_restore_status not found' }
+            arrangeVectors()
+
+            await restoreOpenedBackup({ name: 'backup.bin', path: URI })
+
+            expect(alertErrorMock).not.toHaveBeenCalledWith(language.backupLoadWorkInProgress)
+            expect(commandsCalled()).toContain('native_import_open_uri')
+            expect(shell.commits).toHaveLength(1)
+        })
+    })
+
     test('a refusal before the copy falls back to the JS route over the same file and stores the same bytes', async () => {
         const vectors = arrangeVectors()
         nativeFake.ctl.sizeOverride = 1
@@ -1107,7 +1182,7 @@ describe('the refusals and the order of the native route', () => {
         await outcome
 
         expect(notes()).toContain('native source: none captured')
-        expect(commandsCalled()).toEqual([])
+        expect(commandsCalledBesideRule7Read()).toEqual([])
         expect(pageAssetWrites()).toBeGreaterThan(0)
         expect(shell.commits).toHaveLength(1)
     })
@@ -1120,7 +1195,7 @@ describe('the refusals and the order of the native route', () => {
         await outcome
 
         expect(order).toEqual(['click'])
-        expect(commandsCalled()).toEqual([])
+        expect(commandsCalledBesideRule7Read()).toEqual([])
         expect(notes()).not.toContain('native source: none captured')
         expect(shell.commits).toHaveLength(1)
     })
@@ -1147,9 +1222,9 @@ describe('the desktop dialog route', () => {
         expect.soft(dialogBox.calls).toHaveLength(1)
         expect.soft(pageAssetWrites()).toBe(0)
         expect(dialogBox.calls[0]).toEqual({ multiple: false, directory: false, filters: [{ name: 'bin, rtb', extensions: ['bin', 'rtb'] }] })
-        const commands = commandsCalled()
+        const commands = commandsCalledBesideRule7Read()
         expect(commands[0]).toBe('native_import_open_path')
-        expect(nativeFake.calls[0].args).toEqual({ path: DPATH })
+        expect(nativeFake.calls.filter((call) => !isRule7Read(call))[0].args).toEqual({ path: DPATH })
         expect(commands.indexOf('native_import_copy')).toBeGreaterThan(commands.indexOf('native_import_open_path'))
         expect(commands).not.toContain('native_import_open_uri')
         expect(order).not.toContain('click')
@@ -1222,7 +1297,7 @@ describe('the desktop dialog route', () => {
         expect(dialogBox.calls).toHaveLength(1)
         expect(order).toEqual(['click'])
         expect(sourceLog.opened).toEqual([])
-        expect(commandsCalled()).toEqual([])
+        expect(commandsCalledBesideRule7Read()).toEqual([])
         expect(end.outcome).toBe('committed')
         expect(pageAssetWrites()).toBeGreaterThan(0)
     })
@@ -1230,7 +1305,7 @@ describe('the desktop dialog route', () => {
     test('TD2e: onPicked runs once, after the dialog answered and before the native open', async () => {
         arrangeDesktopPick()
         const trace: string[] = []
-        nativeFake.ctl.before = (command) => { trace.push(command) }
+        nativeFake.ctl.before = (command, args) => { if (!isRule7Read({ command, args })) { trace.push(command) } }
         const original = dialogBox.answer!
         dialogBox.answer = async () => {
             trace.push('dialog')
@@ -1586,7 +1661,7 @@ describe('the native route without the page walk (#1045)', () => {
         const end = await loadBackupFromPicker({}, { card: true })
 
         expect(walkBox.count).toBe(0)
-        expect(commandsCalled()[0]).toBe('native_import_open_path')
+        expect(commandsCalledBesideRule7Read()[0]).toBe('native_import_open_path')
         expect(commandsCalled()).toContain('native_import_copy')
         expect(pageAssetWrites()).toBe(0)
         expect(storedHashes()).toEqual(vectors.json.expected.stored)
@@ -1894,7 +1969,7 @@ describe('the native route without the page walk (#1045)', () => {
         await restoreOpenedBackup({ name: 'backup.bin', path: DPATH })
 
         expect(walkBox.count).toBe(1)
-        expect(commandsCalled()).toEqual([])
+        expect(commandsCalledBesideRule7Read()).toEqual([])
         expect(Object.keys(storedHashes()).sort()).toEqual(Object.keys(vectors.json.expected.stored).sort())
     })
 
@@ -1911,7 +1986,7 @@ describe('the native route without the page walk (#1045)', () => {
         await outcome
 
         expect(walkBox.count).toBe(1)
-        expect(commandsCalled()).toEqual([])
+        expect(commandsCalledBesideRule7Read()).toEqual([])
         expect(shell.commits).toHaveLength(1)
     })
 
@@ -2083,7 +2158,7 @@ describe('the native route without the page walk (#1045)', () => {
         await restoreOpenedBackup({ name: 'backup.bin', path: URI })
 
         expect(alertErrorMock).toHaveBeenCalledWith(language.backupRestoreFailed)
-        expect(commandsCalled()).toEqual([])
+        expect(commandsCalledBesideRule7Read()).toEqual([])
         expect(pageAssetWrites()).toBe(0)
         expect(shell.commits).toHaveLength(0)
         expect(storedHashes()).toEqual(before)
