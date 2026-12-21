@@ -21,7 +21,7 @@ vi.mock(import('src/ts/stores.svelte'), () => {
 import { language } from 'src/lang'
 import { resetBackHandlersForTests } from 'src/ts/backHandlers'
 import { MAX_CONTAINER_BYTES, containerBytes } from 'src/ts/process/utility/assistants/memoryModel'
-import { setLegacyChoice } from 'src/ts/process/utility/assistants/memoryStore'
+import { setCasualMemory, setLegacyChoice } from 'src/ts/process/utility/assistants/memoryStore'
 import { DBState } from 'src/ts/stores.svelte'
 import MemoryDialogHost from '../memory/MemoryDialogHost.svelte'
 import ProfileMemorySettings from '../memory/ProfileMemorySettings.svelte'
@@ -251,5 +251,103 @@ describe('the focus request', () => {
     test('without a request the section is not focused', () => {
         const root = settings({ focusRequest: false })
         expect(document.activeElement).not.toBe(byId(root, 'manager-memory-profile'))
+    })
+})
+
+describe('the memory of chats without an assistant (T25)', () => {
+    const casualOn = () => (container()?.casualChats as { on: boolean } | undefined)?.on
+
+    test('the switch shows off by default, the help names Quick Chat, and nothing is written on mount', () => {
+        const root = settings()
+
+        expect(byId(root, 'manager-memory-casual-off')?.getAttribute('aria-pressed')).toBe('true')
+        expect(byId(root, 'manager-memory-casual-on')?.getAttribute('aria-pressed')).toBe('false')
+        expect(byId(root, 'manager-memory-casual-help')?.textContent).toBe(text.casualHelp)
+        expect(text.casualHelp).toContain('Quick Chat')
+        expect(container()).toBeUndefined()
+    })
+
+    test('On asks the older-chats question first; a dismissal writes nothing and shows no notice', async () => {
+        mountInto(MemoryDialogHost, { background: [] })
+        const root = settings()
+        const before = snapshot()
+
+        byId(root, 'manager-memory-casual-on')?.click()
+        await settle()
+        expect(dialog()).not.toBeNull()
+        sheetButton(language.cancel)?.click()
+        await settle()
+
+        expect(snapshot()).toBe(before)
+        expect(byId(root, 'manager-memory-profile-notice')?.textContent).toBe('')
+        expect(byId(root, 'manager-memory-casual-off')?.getAttribute('aria-pressed')).toBe('true')
+    })
+
+    test('an answer stores the choice and switches on; with Left out the status line shows, with Included it does not', async () => {
+        mountInto(MemoryDialogHost, { background: [] })
+        const root = settings()
+
+        byId(root, 'manager-memory-casual-on')?.click()
+        await settle()
+        sheetButton(text.legacyExclude)?.click()
+        await settle()
+
+        expect(casualOn()).toBe(true)
+        expect(byId(root, 'manager-memory-casual-on')?.getAttribute('aria-pressed')).toBe('true')
+        expect(byId(root, 'manager-memory-casual-legacy')?.textContent).toBe(text.casualLegacyExcluded)
+
+        byId(root, 'manager-memory-legacy-include')?.click()
+        await settle()
+        sheetButton(text.legacyInclude)?.click()
+        await settle()
+        expect(byId(root, 'manager-memory-casual-legacy')).toBeNull()
+    })
+
+    test('Off never asks and keeps the answer', async () => {
+        expect(setLegacyChoice('include').ok).toBe(true)
+        expect(setCasualMemory(true).ok).toBe(true)
+        const root = settings()
+
+        byId(root, 'manager-memory-casual-off')?.click()
+        await settle()
+
+        expect(dialog()).toBeNull()
+        expect(casualOn()).toBe(false)
+        expect((container()?.legacyChats as { choice: string }).choice).toBe('include')
+    })
+
+    test('an unreadable switch shows casualNewer, locks both buttons and keeps the value', async () => {
+        DBState.db.utilityMemory = { v: 1, casualChats: { v: 2, on: true, at: 1 } } as never
+        const root = settings()
+        const before = snapshot()
+
+        expect(byId(root, 'manager-memory-casual-newer')?.textContent).toBe(text.casualNewer)
+        expect((byId(root, 'manager-memory-casual-on') as HTMLButtonElement).disabled).toBe(true)
+        expect((byId(root, 'manager-memory-casual-off') as HTMLButtonElement).disabled).toBe(true)
+        expect(byId(root, 'manager-memory-casual-off')?.getAttribute('aria-pressed')).toBe('true')
+        byId(root, 'manager-memory-casual-on')?.click()
+        await settle()
+        expect(snapshot()).toBe(before)
+    })
+
+    test('a casual switch that turns unreadable between the click and the answer is refused with casualNewer and kept', async () => {
+        mountInto(MemoryDialogHost, { background: [] })
+        const root = settings()
+
+        byId(root, 'manager-memory-casual-on')?.click()
+        await settle()
+        DBState.db.utilityMemory = { v: 1, casualChats: { v: 2, on: true, at: 1 } } as never
+        sheetButton(text.legacyInclude)?.click()
+        await settle()
+
+        expect(byId(root, 'manager-memory-profile-notice')?.textContent).toBe(text.casualNewer)
+        expect(container()).toEqual({ v: 1, casualChats: { v: 2, on: true, at: 1 } })
+    })
+
+    test('the list of left-out chat messages is part of the section', () => {
+        DBState.db.utilityMemory = { v: 1, chatLeftOut: [{ v: 1, conversationId: 'gone', rawHash: 'h', at: 1 }] } as never
+        const root = settings()
+
+        expect(byId(root, 'manager-memory-casual-excluded-row')?.textContent).toContain(text.excludedRowGone)
     })
 })

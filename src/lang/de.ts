@@ -6523,6 +6523,12 @@ export const languageGerman = {
             "legacyIncluded": "Einbezogen",
             "legacyLeftOut": "Ausgeschlossen",
             "legacyNotAsked": "Noch nicht beantwortet. Sie werden gefragt, wenn Sie das Gedächtnis zum ersten Mal einschalten.",
+            "casualHeading": "Unterhaltungen ohne Assistent",
+            "casualLabel": "Gedächtnis über Unterhaltungen hinweg",
+            "casualHelp": "Unterhaltungen ohne Assistent können sich gegenseitig abrufen. Standardmäßig ruft eine Unterhaltung in einem Arbeitsbereich nur die Unterhaltungen dieses Arbeitsbereichs ab, und eine Unterhaltung außerhalb von Arbeitsbereichen nur Unterhaltungen außerhalb von Arbeitsbereichen; die Gedächtniseinstellungen jedes Arbeitsbereichs können mehr erlauben. Sie nutzen nie das Gedächtnis eines Assistenten. Der Schnellchat ist nicht enthalten.",
+            "casualLegacyExcluded": "Ältere Unterhaltungen sind ausgenommen, daher wird nichts abgerufen. Ändern Sie dies unter „Ältere Unterhaltungen“.",
+            "casualNewer": "Diese Einstellung wurde von einer neueren Version der App gespeichert und kann hier nicht geändert werden.",
+            "casualExcludedDeletedAssistant": "Unterhaltung eines gelöschten Assistenten",
         },
         "limits": {
             "heading": "Verlaufslimits",

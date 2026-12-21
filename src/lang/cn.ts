@@ -6490,6 +6490,12 @@ export const languageChinese = {
             "legacyIncluded": "已包含",
             "legacyLeftOut": "已排除",
             "legacyNotAsked": "尚未回答。首次开启记忆时会询问您。",
+            "casualHeading": "没有助手的对话",
+            "casualLabel": "跨对话记忆",
+            "casualHelp": "没有助手的对话之间可以互相回忆。默认情况下，工作区内的对话只回忆该工作区内的对话，工作区之外的对话只回忆工作区之外的对话；每个工作区的记忆设置可以允许更多。它们不会使用助手的记忆。不包括快速聊天。",
+            "casualLegacyExcluded": "旧对话已被排除，因此不会回忆任何内容。请在“旧对话”中更改。",
+            "casualNewer": "此设置由较新版本的应用保存，无法在此处更改。",
+            "casualExcludedDeletedAssistant": "已删除助手的对话",
         },
         "limits": {
             "heading": "历史记录上限",

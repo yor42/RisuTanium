@@ -3,8 +3,8 @@ import { DBState } from '../../../stores.svelte'
 import { findAssistant, isAssistantDeleting } from './assistantModel'
 import {
     MAX_CONTAINER_BYTES, MAX_NOTE_CODE_POINTS, MAX_NOTES, MAX_RECALL_COUNT, MAX_SUPPRESSIONS, MIN_RECALL_COUNT, codePointLength, containerBytes, entryCarriesAssistant,
-    readMemory, type LegacyChoiceValue, type MemoryAuthor, type MemoryNoteRecord, type MemoryNoteView, type MemorySuppressionRecord,
-    type MemoryState, type UtilityMemoryContainer,
+    readMemory, type LegacyChoiceValue, type MemoryAuthor, type MemoryLeftOutRecord, type MemoryNoteRecord, type MemoryNoteView,
+    type MemorySuppressionRecord, type MemoryState, type UtilityMemoryContainer,
 } from './memoryModel'
 
 /**
@@ -23,7 +23,9 @@ import {
  * a cap, so a container that is already over a cap (a later build's data, a restore) can always shrink. A refused write
  * changes nothing. A writer that names an assistant refuses an id whose deletion has begun or that is not a readable
  * assistant; `removeAssistantMemory`, called only by the delete step while the id is marked deleting, and `setLegacyChoice`,
- * which has no assistant, are exempt.
+ * which has no assistant, are exempt. The writers of the chat-keyed data (`setCasualMemory`, `leaveOutChatMessage`,
+ * `restoreChatMessage`) name no assistant: a left-out entry belongs to its chat, not to an owner, and is never removed with an
+ * assistant.
  */
 
 export type MemoryRefusal = 'container' | 'absent' | 'limit' | 'deleting' | 'unreadable'
@@ -240,6 +242,89 @@ export function unsuppressSource(assistantId: string, conversationId: string, ra
     )
     if (drop.size > 0) {
         assign({ ...state.raw, suppressed: state.rawSuppressed.filter((_, index) => !drop.has(index)) })
+    }
+    return { ok: true }
+}
+
+/**
+ * Turns the memory shared by chats without an assistant on or off. An inert container and a stored `casualChats` this build
+ * cannot read are refused (`container`, `unreadable`) and kept; an equal value, and off over an absent value, change nothing;
+ * the record is replaced with its unknown keys kept. Only the first write of the member checks the container cap: turning the
+ * switch off must never fail on a cap.
+ */
+export function setCasualMemory(on: boolean, now: number = Date.now()): MemoryWrite {
+    const state = readMemory(DBState.db.utilityMemory)
+    if (state.kind === 'inert') {
+        return { ok: false, reason: 'container' }
+    }
+    const usable = state.kind === 'usable' ? state : null
+    if (usable?.casual.state === 'unreadable') {
+        return { ok: false, reason: 'unreadable' }
+    }
+    const previous = usable?.casual.state === 'readable' ? usable.casual : null
+    if (previous === null ? !on : previous.on === on) {
+        return { ok: true }
+    }
+    const next: Record<string, unknown> = { ...(usable?.raw ?? { v: 1 }), casualChats: { ...previous?.record, v: 1, on, at: now } }
+    if (previous === null && containerBytes(next) > MAX_CONTAINER_BYTES) {
+        return { ok: false, reason: 'limit' }
+    }
+    assign(next)
+    return { ok: true }
+}
+
+function matchesLeftOut(record: MemoryLeftOutRecord, conversationId: string, rawHash: string): boolean {
+    return record.conversationId === conversationId && record.rawHash === rawHash
+}
+
+/**
+ * Tells every memory to forget one message of one chat; matched on the conversation and the raw hash, so the entry follows the
+ * chat when it is bound later. The refusals are those of `suppressSource` without an assistant: a repeat changes nothing, the
+ * readable list is capped at `MAX_SUPPRESSIONS` on its own, and the container cap is shared.
+ */
+export function leaveOutChatMessage(
+    source: { conversationId: string, rawHash: string, turnId?: string }, now: number = Date.now(),
+): MemoryWrite {
+    const state = readMemory(DBState.db.utilityMemory)
+    if (state.kind === 'inert') {
+        return { ok: false, reason: 'container' }
+    }
+    const usable = state.kind === 'usable' ? state : null
+    const held = usable?.leftOut.filter((view) => view.readable) ?? []
+    if (held.some((view) => matchesLeftOut(view.record as MemoryLeftOutRecord, source.conversationId, source.rawHash))) {
+        return { ok: true }
+    }
+    if (held.length >= MAX_SUPPRESSIONS) {
+        return { ok: false, reason: 'limit' }
+    }
+    const record: MemoryLeftOutRecord = { v: 1, conversationId: source.conversationId, rawHash: source.rawHash, at: now }
+    if (source.turnId !== undefined) {
+        record.turnId = source.turnId
+    }
+    const next: Record<string, unknown> = { ...(usable?.raw ?? { v: 1 }), chatLeftOut: [...(usable?.rawLeftOut ?? []), record] }
+    if (containerBytes(next) > MAX_CONTAINER_BYTES) {
+        return { ok: false, reason: 'limit' }
+    }
+    assign(next)
+    return { ok: true }
+}
+
+/** Lifts a left-out entry of a chat. Never checks a cap. */
+export function restoreChatMessage(conversationId: string, rawHash: string): MemoryWrite {
+    const state = readMemory(DBState.db.utilityMemory)
+    if (state.kind === 'inert') {
+        return { ok: false, reason: 'container' }
+    }
+    if (state.kind === 'absent') {
+        return { ok: true }
+    }
+    const drop = new Set(
+        state.leftOut
+            .filter((view) => view.readable && matchesLeftOut(view.record as MemoryLeftOutRecord, conversationId, rawHash))
+            .map((view) => view.index),
+    )
+    if (drop.size > 0) {
+        assign({ ...state.raw, chatLeftOut: state.rawLeftOut.filter((_, index) => !drop.has(index)) })
     }
     return { ok: true }
 }

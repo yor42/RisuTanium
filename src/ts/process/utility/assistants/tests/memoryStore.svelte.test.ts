@@ -15,8 +15,8 @@ import { clearAssistantDeleting, markAssistantDeleting } from '../assistantModel
 import { createAssistant } from '../assistantStore'
 import { MAX_CONTAINER_BYTES, MAX_NOTE_CODE_POINTS, MAX_NOTES, MAX_SUPPRESSIONS, readMemory } from '../memoryModel'
 import {
-    clearAssistantNotes, createNote, deleteNote, editNote, removeAssistantMemory, setLegacyChoice, setNoteDisabled, suppressSource,
-    unsuppressSource,
+    clearAssistantNotes, createNote, deleteNote, editNote, leaveOutChatMessage, removeAssistantMemory, restoreChatMessage, setCasualMemory,
+    setLegacyChoice, setNoteDisabled, suppressSource, unsuppressSource,
 } from '../memoryStore'
 
 let A = ''
@@ -336,5 +336,104 @@ describe('a container already over a cap can always shrink', () => {
         markAssistantDeleting(A)
         expect(removeAssistantMemory(A)).toEqual({ ok: true })
         expect(stored()).toEqual({ v: 1, notes: [], suppressed: [] })
+    })
+})
+
+describe('setCasualMemory', () => {
+    test('on writes a record on an absent container and off over it keeps the record with on false', () => {
+        expect(setCasualMemory(true, 5)).toEqual({ ok: true })
+        expect(stored()).toEqual({ v: 1, casualChats: { v: 1, on: true, at: 5 } })
+        expect(setCasualMemory(false, 6)).toEqual({ ok: true })
+        expect(stored()).toEqual({ v: 1, casualChats: { v: 1, on: false, at: 6 } })
+    })
+
+    test('off over an absent value and an equal value change nothing', () => {
+        expect(setCasualMemory(false)).toEqual({ ok: true })
+        expect(stored()).toBeUndefined()
+        seed({ v: 1, casualChats: { v: 1, on: true, at: 5 } })
+        const before = snapshot()
+        expect(setCasualMemory(true, 9)).toEqual({ ok: true })
+        expect(snapshot()).toBe(before)
+    })
+
+    test('an unreadable value and an inert container are refused and kept', () => {
+        seed({ v: 1, casualChats: { v: 2, on: true, at: 1 } })
+        const before = snapshot()
+        expect(setCasualMemory(true)).toEqual({ ok: false, reason: 'unreadable' })
+        expect(setCasualMemory(false)).toEqual({ ok: false, reason: 'unreadable' })
+        expect(snapshot()).toBe(before)
+        seed({ v: 1, chatLeftOut: 'x' })
+        const inert = snapshot()
+        expect(setCasualMemory(true)).toEqual({ ok: false, reason: 'container' })
+        expect(snapshot()).toBe(inert)
+    })
+
+    test('unknown keys of the container and of the record survive', () => {
+        seed({ v: 1, future: { a: 1 }, casualChats: { v: 1, on: false, at: 1, extra: 2 } })
+        expect(setCasualMemory(true, 7)).toEqual({ ok: true })
+        expect(stored()).toEqual({ v: 1, future: { a: 1 }, casualChats: { v: 1, on: true, at: 7, extra: 2 } })
+    })
+
+    test('turning off succeeds on a container over the byte cap', () => {
+        seed({ v: 1, notes: [note('n1', A, { text: 'q'.repeat(MAX_CONTAINER_BYTES) })], casualChats: { v: 1, on: true, at: 1 } })
+        expect(setCasualMemory(false)).toEqual({ ok: true })
+        expect((stored() as { casualChats: { on: boolean } }).casualChats.on).toBe(false)
+    })
+})
+
+describe('leaveOutChatMessage and restoreChatMessage', () => {
+    test('a first entry is stored with its optional turn id and a repeat is a no-op', () => {
+        expect(leaveOutChatMessage({ conversationId: 'c1', rawHash: 'h1', turnId: 't1' }, 5)).toEqual({ ok: true })
+        expect(stored()).toEqual({ v: 1, chatLeftOut: [{ v: 1, conversationId: 'c1', rawHash: 'h1', at: 5, turnId: 't1' }] })
+        const before = snapshot()
+        expect(leaveOutChatMessage({ conversationId: 'c1', rawHash: 'h1' }, 9)).toEqual({ ok: true })
+        expect(snapshot()).toBe(before)
+    })
+
+    test('the list is capped on its own: unreadable entries do not count, suppressions do not count', () => {
+        const entries = Array.from({ length: MAX_SUPPRESSIONS }, (_, index) => ({ v: 1, conversationId: 'c', rawHash: `h${index}`, at: 1 }))
+        seed({ v: 1, suppressed: [sup(A, 'c', 'x')], chatLeftOut: [...entries, 'junk'] })
+        const before = snapshot()
+        expect(leaveOutChatMessage({ conversationId: 'c', rawHash: 'new' })).toEqual({ ok: false, reason: 'limit' })
+        expect(snapshot()).toBe(before)
+        seed({ v: 1, chatLeftOut: [...entries.slice(1), 'junk'] })
+        expect(leaveOutChatMessage({ conversationId: 'c', rawHash: 'new' })).toEqual({ ok: true })
+        seed({ v: 1, suppressed: Array.from({ length: MAX_SUPPRESSIONS }, (_, index) => sup(A, 'c', `s${index}`)), chatLeftOut: [] })
+        expect(leaveOutChatMessage({ conversationId: 'c', rawHash: 'new' })).toEqual({ ok: true })
+    })
+
+    test('the shared container byte cap refuses a growing entry', () => {
+        seed({ v: 1, notes: [note('n1', A, { text: 'q'.repeat(MAX_CONTAINER_BYTES) })] })
+        expect(leaveOutChatMessage({ conversationId: 'c', rawHash: 'h' })).toEqual({ ok: false, reason: 'limit' })
+    })
+
+    test('an inert container is refused and kept', () => {
+        seed({ v: 1, chatLeftOut: {} })
+        const before = snapshot()
+        expect(leaveOutChatMessage({ conversationId: 'c', rawHash: 'h' })).toEqual({ ok: false, reason: 'container' })
+        expect(restoreChatMessage('c', 'h')).toEqual({ ok: false, reason: 'container' })
+        expect(snapshot()).toBe(before)
+    })
+
+    test('restore removes only the matching readable entry, keeps unreadable ones, and never refuses on a cap', () => {
+        const keep = { v: 1, conversationId: 'c2', rawHash: 'h1', at: 1 }
+        seed({
+            v: 1,
+            notes: [note('n1', A, { text: 'q'.repeat(MAX_CONTAINER_BYTES) })],
+            suppressed: [sup(A, 'c1', 'h1')],
+            chatLeftOut: [{ v: 1, conversationId: 'c1', rawHash: 'h1', at: 1 }, keep, 'junk', { v: 2, conversationId: 'c1', rawHash: 'h1', at: 1 }],
+        })
+        expect(restoreChatMessage('c1', 'h1')).toEqual({ ok: true })
+        const left = (stored() as { chatLeftOut: unknown[], suppressed: unknown[] })
+        expect(left.chatLeftOut).toEqual([keep, 'junk', { v: 2, conversationId: 'c1', rawHash: 'h1', at: 1 }])
+        expect(left.suppressed).toEqual([sup(A, 'c1', 'h1')])
+    })
+
+    test('removeAssistantMemory leaves the chat-keyed entries in place', () => {
+        const entry = { v: 1, conversationId: 'c1', rawHash: 'h1', at: 1 }
+        seed({ v: 1, suppressed: [sup(A, 'c1', 'h1')], chatLeftOut: [entry] })
+        markAssistantDeleting(A)
+        expect(removeAssistantMemory(A)).toEqual({ ok: true })
+        expect(stored()).toEqual({ v: 1, suppressed: [], chatLeftOut: [entry] })
     })
 })

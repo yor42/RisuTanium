@@ -1,11 +1,11 @@
 import { setAssistantMemory } from '../../../ts/process/utility/assistants/assistantStore'
-import { enableAssistantMemory, type MemoryAnswer } from '../../../ts/process/utility/assistants/memoryEnable'
+import { enableAssistantMemory, enableCasualMemory, type MemoryAnswer } from '../../../ts/process/utility/assistants/memoryEnable'
 import { DBState } from '../../../ts/stores.svelte'
 import {
     MAX_RECALL_COUNT, MIN_RECALL_COUNT, readMemory, type LegacyChoiceValue,
 } from '../../../ts/process/utility/assistants/memoryModel'
 import {
-    changeLegacyChoice, clearAssistantNotes, deleteNote as writeDeleteNote, setRecallCount, type MemoryWrite,
+    changeLegacyChoice, clearAssistantNotes, deleteNote as writeDeleteNote, setCasualMemory, setRecallCount, type MemoryWrite,
 } from '../../../ts/process/utility/assistants/memoryStore'
 import {
     beginMemoryBusy, endMemoryBusy, requestConfirm, requestInclude, requestLegacyAnswer,
@@ -89,6 +89,53 @@ export async function turnMemoryOn(assistantId: string, trigger: DialogTrigger =
     finally {
         endMemoryBusy(assistantId)
     }
+}
+
+/** The busy key of the casual-memory flow; no assistant id can equal it, so it never blocks an assistant's flow. */
+const CASUAL_BUSY = '\u0000casual'
+
+/**
+ * Turns the memory of chats without an assistant on, asking the first-enable question while it is unanswered. A dismissal
+ * (and a missing host) writes nothing and shows no notice, except that a missing host is a failure. One flow at a time.
+ */
+export async function turnCasualMemoryOn(trigger: DialogTrigger = null, options: { request?: () => Promise<LegacyAnswer> } = {}): Promise<ActionResult> {
+    if (!beginMemoryBusy(CASUAL_BUSY)) {
+        return IGNORED
+    }
+    let sawNoHost = false
+    const ask = async (): Promise<MemoryAnswer> => {
+        const answer = await (options.request === undefined ? requestLegacyAnswer(trigger) : options.request())
+        if (answer === 'include') {
+            return 'include'
+        }
+        if (answer === 'exclude') {
+            return 'exclude'
+        }
+        sawNoHost = answer === 'no-host'
+        return 'dismiss'
+    }
+    try {
+        const result = await enableCasualMemory(ask)
+        if (result.ok === true) {
+            return OK
+        }
+        if (result.reason === 'dismissed' && sawNoHost) {
+            return FAILED
+        }
+        return refused('enable-casual', result.reason)
+    }
+    catch (error) {
+        console.error('memoryActions: turning casual memory on failed', error)
+        return FAILED
+    }
+    finally {
+        endMemoryBusy(CASUAL_BUSY)
+    }
+}
+
+/** Turns the memory of chats without an assistant off: never asks, keeps the answer. */
+export function turnCasualMemoryOff(): ActionResult {
+    return fromWrite('set-casual', setCasualMemory(false), {})
 }
 
 /** Turns memory off: never asks, keeps the answer and the notes. */

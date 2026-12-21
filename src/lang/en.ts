@@ -6661,6 +6661,12 @@ export const languageEnglish = {
             legacyIncluded: "Included",
             legacyLeftOut: "Left out",
             legacyNotAsked: "Not answered yet. You're asked when you first turn on memory.",
+            casualHeading: "Chats without an assistant",
+            casualLabel: "Memory across chats",
+            casualHelp: "Chats without an assistant can recall each other. By default, a chat in a workspace recalls only that workspace's chats, and a chat outside workspaces recalls only chats outside workspaces; each workspace's memory settings can allow more. They never use an assistant's memory. Quick Chat isn't included.",
+            casualLegacyExcluded: "Older chats are left out, so nothing is recalled. Change this under Older chats.",
+            casualNewer: "This setting was saved by a newer version of the app and can't be changed here.",
+            casualExcludedDeletedAssistant: "Chat of a deleted assistant",
         },
         limits: {
             heading: "History limits",

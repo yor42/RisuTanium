@@ -6644,6 +6644,12 @@ export const languageJapanese = {
             legacyIncluded: "含む",
             legacyLeftOut: "含まない",
             legacyNotAsked: "まだ回答していません。メモリーを初めてオンにするときに確認されます。",
+            casualHeading: "アシスタントなしの会話",
+            casualLabel: "会話をまたぐメモリー",
+            casualHelp: "アシスタントなしの会話は互いに呼び出せます。既定では、ワークスペース内の会話は同じワークスペースの会話のみ、ワークスペース外の会話はワークスペース外の会話のみを呼び出します。各ワークスペースのメモリー設定でさらに許可できます。アシスタントのメモリーは使用しません。クイックチャットは含まれません。",
+            casualLegacyExcluded: "過去の会話は対象外のため、何も呼び出されません。「過去の会話」で変更できます。",
+            casualNewer: "この設定は新しいバージョンのアプリで保存されたため、ここでは変更できません。",
+            casualExcludedDeletedAssistant: "削除されたアシスタントの会話",
         },
         limits: {
             heading: "履歴の上限",

@@ -38,6 +38,7 @@ describe('memoryNoticeText', () => {
         const expected: Record<RefusalKey, string> = {
             newerContainer: text.newerContainer,
             newerLegacyChoice: text.newerLegacyChoice,
+            casualNewer: text.casualNewer,
             'refusal.deleting': text.refusal.deleting,
             'refusal.failed': text.refusal.failed,
             'refusal.assistantGone': text.refusal.assistantGone,

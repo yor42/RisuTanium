@@ -19,7 +19,7 @@ import { createNote, suppressSource } from '../../../ts/process/utility/assistan
 import { rawHash } from '../../../ts/process/memory/chroMemory/records'
 import { revalidate } from '../../../ts/process/utility/memory/memoryRecall'
 import {
-    changeAnswer, deleteAllNotes, deleteNote, resetRecall, setRecall, turnMemoryOff, turnMemoryOn,
+    changeAnswer, deleteAllNotes, deleteNote, resetRecall, setRecall, turnCasualMemoryOff, turnCasualMemoryOn, turnMemoryOff, turnMemoryOn,
 } from '../memory/memoryActions'
 import {
     answerRequest, memoryBusy, pendingRequest, registerHost,
@@ -232,6 +232,56 @@ describe('the dialog request carries the definition and the trigger', () => {
         expect(pendingRequest()).toMatchObject({ kind: 'include', trigger })
         answerRequest(host, 'cancel')
         await change
+    })
+})
+
+describe('turnCasualMemoryOn and turnCasualMemoryOff', () => {
+    test('On asks before anything is stored and writes the answer and the switch after it', async () => {
+        const open = gate<LegacyAnswer>()
+        const running = turnCasualMemoryOn(null, { request: open.seam })
+        await Promise.resolve()
+
+        expect(open.calls()).toBe(1)
+        expect(container()).toBeUndefined()
+        open.release('exclude')
+        expect(await running).toEqual({ ok: true })
+        expect(container()).toMatchObject({ legacyChats: { choice: 'exclude' }, casualChats: { v: 1, on: true } })
+    })
+
+    test('a dismissal writes nothing and shows no notice; no-host shows refusal.failed', async () => {
+        expect(await turnCasualMemoryOn(null, { request: async () => 'dismiss' })).toEqual({ ok: false, key: null })
+        expect(container()).toBeUndefined()
+        expect(await turnCasualMemoryOn(null, { request: async () => 'no-host' })).toEqual({ ok: false, key: 'refusal.failed' })
+        expect(container()).toBeUndefined()
+    })
+
+    test('a second press while the flow runs is ignored and does not block an assistant flow', async () => {
+        const open = gate<LegacyAnswer>()
+        const first = turnCasualMemoryOn(null, { request: open.seam })
+        expect(await turnCasualMemoryOn(null, { request: async () => 'include' })).toEqual({ ok: false, key: null })
+        expect(memoryBusy(A)).toBe(false)
+        open.release('include')
+        expect(await first).toEqual({ ok: true })
+        expect(await turnCasualMemoryOn(null, { request: async () => 'include' })).toEqual({ ok: true })
+    })
+
+    test('an unreadable switch is refused with casualNewer and no question', async () => {
+        seed({ v: 1, casualChats: { v: 2, on: true, at: 1 } })
+        const asked = counted<LegacyAnswer>('include')
+
+        expect(await turnCasualMemoryOn(null, { request: asked.seam })).toEqual({ ok: false, key: 'casualNewer' })
+        expect(asked.calls()).toBe(0)
+        expect(turnCasualMemoryOff()).toEqual({ ok: false, key: 'casualNewer' })
+    })
+
+    test('Off never asks, keeps the answer, and a thrown request clears the busy flag', async () => {
+        seed({ v: 1, legacyChats: { v: 1, choice: 'include', at: 1 }, casualChats: { v: 1, on: true, at: 1 } })
+
+        expect(turnCasualMemoryOff()).toEqual({ ok: true })
+        expect(container()).toMatchObject({ legacyChats: { choice: 'include' }, casualChats: { on: false } })
+        seed(undefined)
+        expect(await turnCasualMemoryOn(null, { request: async () => { throw new Error('boom') } })).toEqual({ ok: false, key: 'refusal.failed' })
+        expect(await turnCasualMemoryOn(null, { request: async () => 'include' })).toEqual({ ok: true })
     })
 })
 

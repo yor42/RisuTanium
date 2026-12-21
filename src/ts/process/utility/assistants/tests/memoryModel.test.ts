@@ -152,3 +152,47 @@ describe('memoryLeftOut', () => {
         expect(memoryLeftOut({ utilityMemory: stored })).toEqual({ count: 0, unreadable: 0 })
     })
 })
+
+describe('casualChats and chatLeftOut', () => {
+    const left = (extra: Record<string, unknown> = {}) => ({ v: 1, conversationId: 'c1', rawHash: 'h1', at: 3, ...extra })
+
+    test('absent keys read off and empty; a raw older container stays usable', () => {
+        const state = usable({ v: 1, notes: [note()], suppressed: [suppression()], legacyChats: { v: 1, choice: 'include', at: 1 } })
+        expect(state.casual).toEqual({ state: 'absent' })
+        expect(state.leftOut).toEqual([])
+        expect(state.rawLeftOut).toEqual([])
+    })
+
+    test('a readable casual record reads with its switch, and its unknown keys stay in the record', () => {
+        const record = { v: 1, on: true, at: 4, future: 1 }
+        expect(usable({ v: 1, casualChats: record }).casual).toEqual({ state: 'readable', on: true, record })
+    })
+
+    test.each([
+        ['another v', { v: 2, on: true, at: 1 }],
+        ['a string switch', { v: 1, on: 'yes', at: 1 }],
+        ['no timestamp', { v: 1, on: true }],
+        ['null', null],
+        ['an array', []],
+        ['a string', 'on'],
+    ])('a casual member with %s reads unreadable', (_label, stored) => {
+        expect(usable({ v: 1, casualChats: stored }).casual).toEqual({ state: 'unreadable' })
+    })
+
+    test('a non-array chatLeftOut makes the container inert', () => {
+        for (const stored of [{}, 'x', null, 7]) {
+            expect(readMemory({ v: 1, chatLeftOut: stored })).toEqual({ kind: 'inert' })
+        }
+    })
+
+    test('an unreadable chatLeftOut entry is viewed unreadable and kept in the raw list', () => {
+        const stored = { v: 1, chatLeftOut: [left(), left({ v: 2 }), 'junk', left({ conversationId: '' })] }
+        const state = usable(stored)
+        expect(state.leftOut.map((view) => view.readable)).toEqual([true, false, false, false])
+        expect(state.rawLeftOut).toBe(stored.chatLeftOut)
+    })
+
+    test('the left-out and casual members are not named by the .bin note summary', () => {
+        expect(memoryLeftOut({ utilityMemory: { v: 1, casualChats: { v: 1, on: true, at: 1 }, chatLeftOut: [left()] } })).toEqual({ count: 0, unreadable: 0 })
+    })
+})

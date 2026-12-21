@@ -444,6 +444,38 @@ describe('T-A10 a .bin export carries no assistant memory', () => {
     }, 120_000)
 })
 
+describe('S2a: the casual switch and the left-out list stay out of a .bin', () => {
+    test('guard: a container with casualChats and chatLeftOut is left out whole, the page keeps it and nothing is asked or named', async () => {
+        const container = {
+            v: 1,
+            casualChats: { v: 1, on: true, at: 1 },
+            chatLeftOut: [{ v: 1, conversationId: 'c-1', rawHash: 'h-1', at: 1 }, { v: 2, future: 'left-out-marker' }],
+        }
+        const db = page({ utilityMemory: structuredClone(container) })
+        let asked = 0
+
+        expect(await SaveLocalBackup({ askLeaveOut: async () => { asked++; return true } })).toMatchObject({ status: 'saved' })
+
+        const written = await decodedDatabase()
+        expect(Object.hasOwn(written, 'utilityMemory')).toBe(false)
+        expect(JSON.stringify(written)).not.toContain('left-out-marker')
+        expect(asked).toBe(0)
+        expect(memoryPrompts()).toEqual([])
+        expect((db as unknown as PageFields).utilityMemory).toEqual(container)
+    }, 120_000)
+
+    test('guard: a container with a non-array chatLeftOut (inert) is left out and kept as well', async () => {
+        const db = page({ utilityMemory: { v: 1, chatLeftOut: 'later-build-marker' } })
+
+        await SaveLocalBackup()
+
+        const written = await decodedDatabase()
+        expect(Object.hasOwn(written, 'utilityMemory')).toBe(false)
+        expect(JSON.stringify(written)).not.toContain('later-build-marker')
+        expect((db as unknown as PageFields).utilityMemory).toEqual({ v: 1, chatLeftOut: 'later-build-marker' })
+    }, 120_000)
+})
+
 describe('T-A10 the memory leave-out entry and prompt', () => {
     test('reproducer: the entry names the note count and the unreadable count, and comes after the assistants entry', async () => {
         const summary = await summaryOf({
@@ -465,6 +497,7 @@ describe('T-A10 the memory leave-out entry and prompt', () => {
         const containers = [
             { v: 1, legacyChats: { v: 1, choice: 'include', at: 1 } },
             { v: 1, recallCount: 4 },
+            { v: 1, casualChats: { v: 1, on: true, at: 1 }, chatLeftOut: [{ v: 1, conversationId: 'c', rawHash: 'h', at: 1 }] },
             { v: 1, suppressed: [{ v: 1, assistantId: 'a-1', conversationId: 'c', rawHash: 'h', at: 1 }] },
             { v: 1, notes: [] },
         ]

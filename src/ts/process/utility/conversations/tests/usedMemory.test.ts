@@ -86,6 +86,20 @@ describe('T19 the read rules', () => {
         expect(readUsedMemory(asTurn(good))).toEqual({ kind: 'list', member: good })
     })
 
+    test('a casual member reads as casual, not newer, and keeps its unknown item keys', () => {
+        const casual = { v: 1, owner: { kind: 'casual' }, total: 1, cross: 1, items: [{ k: 'turn', c: 'c', t: 't', h: 'h', x: 1 }] }
+
+        expect(readUsedMemory(asTurn(casual))).toEqual({ kind: 'list', member: casual })
+        expect(readUsedMemory(asTurn({ ...casual, owner: { kind: 'casual', extra: 1 } }))).toEqual({ kind: 'list', member: casual })
+    })
+
+    test('a casual reader builds a casual member', () => {
+        const member = usedMemoryMember({ owner: { kind: 'casual' }, place: { kind: 'none' } }, [{ kind: 'turn', conversationId: 'c', turnId: 't', role: 'user', rawHash: 'h', text: 'x' }], () => false)
+
+        expect(member.owner).toEqual({ kind: 'casual' })
+        expect(member.total).toBe(1)
+    })
+
     test('an item of an unknown kind is skipped and the member still reads as a list; unknown keys of a known item are kept', () => {
         const read = readUsedMemory(asTurn({
             ...good,

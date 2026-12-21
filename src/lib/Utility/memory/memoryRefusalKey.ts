@@ -19,6 +19,7 @@ import type { MemoryRefusal } from '../../../ts/process/utility/assistants/memor
 export type RefusalKey =
     | 'newerContainer'
     | 'newerLegacyChoice'
+    | 'casualNewer'
     | 'refusal.deleting'
     | 'refusal.failed'
     | 'refusal.assistantGone'
@@ -43,6 +44,8 @@ export type RefusalOperation =
     | 'clear-notes'
     | 'use-again'
     | 'set-recall'
+    | 'enable-casual'
+    | 'set-casual'
 
 /** A reason code of any writer, a dismissed question, a request with no host, or a thrown error. */
 export type RefusalReason = MemoryRefusal | AssistantRefusal | EnableRefusal | 'no-host' | 'failed'
@@ -69,7 +72,7 @@ function only(key: RefusalKey, params?: Record<string, number>): RefusalKeyResul
 const FAILED: RefusalKeyResult = { key: 'refusal.failed' }
 
 function limitKey(operation: RefusalOperation, cap: CapKind | undefined): RefusalKeyResult {
-    if (operation === 'enable' || operation === 'set-recall') {
+    if (operation === 'enable' || operation === 'enable-casual' || operation === 'set-recall') {
         return only('refusal.fullSize', { kb: MAX_CONTAINER_BYTES / 1024 })
     }
     if (operation === 'add-note' || operation === 'edit-note') {
@@ -89,6 +92,13 @@ function unreadableKey(operation: RefusalOperation): RefusalKeyResult {
         const state = readMemory(DBState.db.utilityMemory)
         return state.kind === 'usable' && state.choice.state === 'unreadable' ? only('newerLegacyChoice') : only('refusal.assistantNewer')
     }
+    if (operation === 'enable-casual') {
+        const state = readMemory(DBState.db.utilityMemory)
+        return state.kind === 'usable' && state.choice.state === 'unreadable' ? only('newerLegacyChoice') : only('casualNewer')
+    }
+    if (operation === 'set-casual') {
+        return only('casualNewer')
+    }
     if (operation === 'change-answer') {
         return only('newerLegacyChoice')
     }
@@ -106,7 +116,7 @@ function absentKey(operation: RefusalOperation, assistantId: string | undefined)
     if (NOTE_OPERATIONS.includes(operation)) {
         return assistantMissing ? only('refusal.assistantGone') : only('refusal.noteGone')
     }
-    return operation === 'set-recall' ? FAILED : only('refusal.assistantGone')
+    return operation === 'set-recall' || operation === 'enable-casual' || operation === 'set-casual' ? FAILED : only('refusal.assistantGone')
 }
 
 /** The notice for a refused `operation`, or null when the outcome needs none. */

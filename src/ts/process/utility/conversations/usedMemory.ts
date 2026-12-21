@@ -23,7 +23,7 @@ import { reminderCardReserve } from './reminderCards'
 
 export const USED_MEMORY_KEY = 'usedMemory'
 
-export type UsedMemoryOwner = { kind: 'assistant', assistantId: string }
+export type UsedMemoryOwner = { kind: 'assistant', assistantId: string } | { kind: 'casual' }
 
 export type UsedMemoryItem =
     | { k: 'note', id: string, h: string, x?: 1, [extra: string]: unknown }
@@ -48,6 +48,9 @@ function isCount(value: unknown): value is number {
 }
 
 function readOwner(value: unknown): UsedMemoryOwner | null {
+    if (isObject(value) && value.kind === 'casual') {
+        return { kind: 'casual' }
+    }
     if (isObject(value) && value.kind === 'assistant' && typeof value.assistantId === 'string' && value.assistantId !== '') {
         return { kind: 'assistant', assistantId: value.assistantId }
     }
@@ -116,7 +119,7 @@ export function usedMemoryMember(reader: MemoryReader, survivors: readonly Recal
     })
     return {
         v: 1,
-        owner: { kind: 'assistant', assistantId: reader.owner.assistantId },
+        owner: { ...reader.owner },
         total: survivors.length,
         ...(cross > 0 ? { cross } : {}),
         items,

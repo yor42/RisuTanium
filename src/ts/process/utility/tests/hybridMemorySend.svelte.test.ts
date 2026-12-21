@@ -58,6 +58,7 @@ import { enterQuickChatConversation } from '../../../../lib/Utility/hybridEntry'
 import { createAssistant, setAssistantMemory, setAssistantPersona, setDefaultAssistant } from '../assistants/assistantStore'
 import { turnBytes, type Conversation, type Turn } from '../conversations/conversationModel'
 import { readUsedMemory, USED_MEMORY_KEY, type UsedMemoryMember } from '../conversations/usedMemory'
+import { setCasualMemory } from '../assistants/memoryStore'
 import { setWorkspaceMemorySwitch } from '../workspace/workspaceConfig'
 import {
     appendUserTurn, createConversation, deleteConversation, getSavedConversation, newConversationRecord, resetConversationWriter, setConversationHooks, setConversationWriterParams,
@@ -1121,5 +1122,144 @@ describe('S1 used memory is stored with the reply (A5)', () => {
         expect(blockOf(formated)).toBeDefined()
         expect(JSON.stringify(formated)).not.toContain('LEAK-CANARY')
         expect(JSON.stringify(formated)).not.toContain(USED_MEMORY_KEY)
+    })
+})
+
+describe('S2a casual pool (A6): chats without an assistant recall each other by the place rules', () => {
+    const P_CANARY = 'CASUAL-PERSONAL-CANARY-11'
+    const W1_CANARY = 'CASUAL-W1-CANARY-22'
+    const W2_CANARY = 'CASUAL-W2-CANARY-33'
+    const BOUND_CANARY = 'CASUAL-BOUND-CANARY-44'
+    const CASUAL_HEADER_MARK = 'Shared chat memory.'
+
+    function addWorkspace(id: string): void {
+        ;(db().utilityWorkspaces as unknown[]).push({ id, name: id, createdAt: 1, files: [] })
+    }
+
+    /** Unbound chats in no workspace, in w1 and in w2, one chat and one note of a memory assistant; the casual switch is on. */
+    function world(on = true): string {
+        const assistant = makeAssistant(true)
+        addWorkspace('w2')
+        db().utilityMemory = {
+            v: 1,
+            legacyChats: include,
+            notes: [{ v: 1, id: 'n1', assistantId: assistant, audience: 'private', author: { kind: 'user' }, text: `Personal note: ${FACT} is liked.`, createdAt: 1, updatedAt: 1 }],
+        }
+        if (on) {
+            expect(setCasualMemory(true, 1)).toEqual({ ok: true })
+        }
+        seedChat({ assistantId: undefined }, `${SOURCE_USER} ${P_CANARY}`)
+        seedChat({ assistantId: undefined, workspaceId: 'w1' }, `${SOURCE_USER} ${W1_CANARY}`)
+        seedChat({ assistantId: undefined, workspaceId: 'w2' }, `${SOURCE_USER} ${W2_CANARY}`)
+        seedChat({ assistantId: assistant }, `${SOURCE_USER} ${BOUND_CANARY}`)
+        return assistant
+    }
+
+    const textOf = (formated: Chat[]) => blockOf(formated)?.content ?? ''
+
+    const armAfterRecall = (act: () => void) => {
+        let recalled = false
+        let fired = false
+        h.recallImpl = async (input, real) => {
+            const result = await real(input)
+            recalled = true
+            return result
+        }
+        h.onTokenize = () => {
+            if (recalled && !fired) {
+                fired = true
+                act()
+            }
+        }
+        h.limit.mockReturnValue(100_000)
+        return () => fired
+    }
+
+    test('T20: with the switch off an unbound chat gets no block; on, it recalls unbound chats in both modes, never bound chats or notes', async () => {
+        world(false)
+        expect(blockOf((await askAs(null)).formated)).toBeUndefined()
+
+        expect(setCasualMemory(true, 2)).toEqual({ ok: true })
+        for (const mode of ['hybrid', 'utility'] as const) {
+            const text = textOf((await askAs(null, QUERY, mode)).formated)
+
+            expect(text).toContain(P_CANARY)
+            expect(text).toContain(CASUAL_HEADER_MARK)
+            expect(text).not.toContain(BOUND_CANARY)
+            expect(text).not.toContain('[note]')
+            expect(text).not.toContain(W1_CANARY)
+        }
+    })
+
+    test('T21: an assistant never recalls an unbound chat', async () => {
+        const assistant = world()
+
+        const text = textOf((await askAs(assistant)).formated)
+
+        expect(text).toContain(BOUND_CANARY)
+        expect(text).not.toContain(P_CANARY)
+        expect(text).not.toContain(CASUAL_HEADER_MARK)
+    })
+
+    test('T22: an unbound workspace chat recalls only its workspace; personal-in adds the unbound personal chats; chats-out opens the workspace to personal recall', async () => {
+        world()
+
+        const inW1 = textOf((await askAs(null, QUERY, 'hybrid', 'w1')).formated)
+        expect(inW1).toContain(W1_CANARY)
+        expect(inW1).not.toContain(W2_CANARY)
+        expect(inW1).not.toContain(P_CANARY)
+
+        expect(setWorkspaceMemorySwitch('w1', 'personalIn', true)).toEqual({ ok: true })
+        const withPersonal = textOf((await askAs(null, QUERY, 'hybrid', 'w1')).formated)
+        expect(withPersonal).toContain(P_CANARY)
+        expect(withPersonal).toContain(W1_CANARY)
+        expect(withPersonal).not.toContain(W2_CANARY)
+        expect(withPersonal).not.toContain('[note]')
+
+        const personalOff = textOf((await askAs(null)).formated)
+        expect(personalOff).toContain(P_CANARY)
+        expect(personalOff).not.toContain(W1_CANARY)
+
+        expect(setWorkspaceMemorySwitch('w1', 'chatsOut', true)).toEqual({ ok: true })
+        const personalOut = textOf((await askAs(null)).formated)
+        expect(personalOut).toContain(W1_CANARY)
+        expect(personalOut).not.toContain(W2_CANARY)
+    })
+
+    test('T23: the switch turned off between recall and request drops the block', async () => {
+        world()
+        const fired = armAfterRecall(() => { expect(setCasualMemory(false, 3)).toEqual({ ok: true }) })
+
+        const { formated } = await askAs(null)
+
+        expect(fired()).toBe(true)
+        expect(h.request).toHaveBeenCalled()
+        expect(blockOf(formated)).toBeUndefined()
+        expect(JSON.stringify(formated)).not.toContain(P_CANARY)
+    })
+
+    test('T15: a casual reply stores the casual owner, marks a chats-out workspace chat as crossing and leaves a same-place chat unmarked', async () => {
+        world()
+        expect(setWorkspaceMemorySwitch('w1', 'chatsOut', true)).toEqual({ ok: true })
+
+        const { reply } = await askAs(null)
+
+        const read = readUsedMemory(reply!)
+        expect(read.kind).toBe('list')
+        const member = (read as { member: UsedMemoryMember }).member
+        expect(member.owner).toEqual({ kind: 'casual' })
+        expect(member.total).toBe(2)
+        expect(member.cross).toBe(1)
+        const crossing = member.items.filter((item) => item.x === 1)
+        expect(crossing).toHaveLength(1)
+        expect(member.items.filter((item) => item.x === undefined)).toHaveLength(1)
+        expect(JSON.stringify(member)).not.toContain(FACT)
+    })
+
+    test('memoryReaderFor: a null assistant reads casual memory only while its switch is on', () => {
+        world(false)
+        expect(memoryReaderFor({ assistantId: null, workspaceId: null })).toBeNull()
+        expect(setCasualMemory(true, 2)).toEqual({ ok: true })
+        expect(memoryReaderFor({ assistantId: null, workspaceId: 'w1' })).toEqual({ owner: { kind: 'casual' }, place: { kind: 'workspace', id: 'w1' } })
     })
 })

@@ -35,6 +35,8 @@ export function memoryNoticeText(notice: MemoryNotice): string {
             return text.newerContainer
         case 'newerLegacyChoice':
             return text.newerLegacyChoice
+        case 'casualNewer':
+            return text.casualNewer
         case 'refusal.deleting':
             return text.refusal.deleting
         case 'refusal.failed':

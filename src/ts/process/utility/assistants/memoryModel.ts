@@ -10,10 +10,16 @@
  * - `legacyChats`: the one profile-wide answer `{v: 1, choice: 'include' | 'exclude', at}` to whether chats without the
  *   marker-era key may be sources.
  * - `recallCount`: how many items a recall may return; an integer 1..32, anything else reads as 8 and is never rewritten.
+ * - `casualChats`: the profile-wide switch `{v: 1, on, at}` of the memory shared by chats without an assistant. Absent reads
+ *   off; any other shape reads off too, and the writer refuses it and keeps it.
+ * - `chatLeftOut`: records `{v: 1, conversationId, rawHash, turnId?, at}`, a message of one chat the user told the memory to
+ *   forget. An entry matches on `conversationId + rawHash` and applies to that chat whichever owner it has now, so it
+ *   follows the chat when the chat is bound later; nothing moves at bind. `suppressed` stays assistant-keyed.
  *
  * Nothing here throws on stored data of any shape, and nothing here writes while reading. A container that is not a plain
  * object, a `v` this version does not know, or a v1 container whose `notes` or `suppressed` member is present and not an
- * array is `inert`: it is kept untouched, reads give nothing and no writer changes it. An entry this version cannot read,
+ * array, or whose `chatLeftOut` member is present and not an array, is `inert`: it is kept untouched, reads give nothing and
+ * no writer changes it. An entry this version cannot read,
  * an entry's unknown keys and the container's unknown keys are kept as stored: lookups skip them and the writers
  * (`memoryStore.ts`) copy every other entry through untouched. There is no migration and no `req` token: a later build's
  * data is simply unreadable here.
@@ -47,6 +53,23 @@ export interface MemorySuppressionRecord {
     [extra: string]: unknown
 }
 
+/** One message of one chat the memory was told to forget; it applies to the chat whichever owner the chat has now. */
+export interface MemoryLeftOutRecord {
+    v: 1
+    conversationId: string
+    rawHash: string
+    turnId?: string
+    at: number
+    [extra: string]: unknown
+}
+
+export interface CasualChatsRecord {
+    v: 1
+    on: boolean
+    at: number
+    [extra: string]: unknown
+}
+
 export type LegacyChoiceValue = 'include' | 'exclude'
 
 export interface LegacyChoiceRecord {
@@ -62,6 +85,8 @@ export interface UtilityMemoryContainer {
     suppressed?: MemorySuppressionRecord[]
     legacyChats?: LegacyChoiceRecord
     recallCount?: number
+    casualChats?: CasualChatsRecord
+    chatLeftOut?: MemoryLeftOutRecord[]
     [extra: string]: unknown
 }
 
@@ -92,9 +117,22 @@ export interface MemorySuppressionView {
     record: MemorySuppressionRecord | null
 }
 
+export interface MemoryLeftOutView {
+    raw: unknown
+    index: number
+    readable: boolean
+    record: MemoryLeftOutRecord | null
+}
+
 export type LegacyChoiceView =
     | { state: 'absent' }
     | { state: 'readable', choice: LegacyChoiceValue, record: LegacyChoiceRecord }
+    | { state: 'unreadable' }
+
+/** The casual switch: absent and unreadable both read off; only a readable record can be on. */
+export type CasualChatsView =
+    | { state: 'absent' }
+    | { state: 'readable', on: boolean, record: CasualChatsRecord }
     | { state: 'unreadable' }
 
 export type MemoryState =
@@ -107,9 +145,12 @@ export type MemoryState =
         /** The stored `notes` array, or an empty list when the member is absent. */
         rawNotes: unknown[]
         rawSuppressed: unknown[]
+        rawLeftOut: unknown[]
         notes: MemoryNoteView[]
         suppressions: MemorySuppressionView[]
+        leftOut: MemoryLeftOutView[]
         choice: LegacyChoiceView
+        casual: CasualChatsView
         recallCount: number
     }
 
@@ -175,6 +216,31 @@ export function readSuppressions(stored: readonly unknown[]): MemorySuppressionV
     })
 }
 
+/** The left-out list read leniently: one view per entry, in stored order. */
+export function readLeftOut(stored: readonly unknown[]): MemoryLeftOutView[] {
+    return stored.map((raw: unknown, index): MemoryLeftOutView => {
+        const record = isObject(raw) ? raw : null
+        if (
+            record === null || record.v !== 1 || !nonEmptyString(record.conversationId) || !nonEmptyString(record.rawHash)
+            || !finiteNumber(record.at)
+        ) {
+            return { raw, index, readable: false, record: null }
+        }
+        return { raw, index, readable: true, record: record as MemoryLeftOutRecord }
+    })
+}
+
+function readCasual(container: Record<string, unknown>): CasualChatsView {
+    const stored = container.casualChats
+    if (stored === undefined) {
+        return { state: 'absent' }
+    }
+    if (isObject(stored) && stored.v === 1 && typeof stored.on === 'boolean' && finiteNumber(stored.at)) {
+        return { state: 'readable', on: stored.on, record: stored as CasualChatsRecord }
+    }
+    return { state: 'unreadable' }
+}
+
 function readChoice(container: Record<string, unknown>): LegacyChoiceView {
     const stored = container.legacyChats
     if (stored === undefined) {
@@ -203,19 +269,25 @@ export function readMemory(stored: unknown): MemoryState {
     }
     const notes = stored.notes
     const suppressed = stored.suppressed
-    if ((notes !== undefined && !Array.isArray(notes)) || (suppressed !== undefined && !Array.isArray(suppressed))) {
+    const leftOut = stored.chatLeftOut
+    if ((notes !== undefined && !Array.isArray(notes)) || (suppressed !== undefined && !Array.isArray(suppressed))
+        || (leftOut !== undefined && !Array.isArray(leftOut))) {
         return { kind: 'inert' }
     }
     const rawNotes: unknown[] = Array.isArray(notes) ? notes : []
     const rawSuppressed: unknown[] = Array.isArray(suppressed) ? suppressed : []
+    const rawLeftOut: unknown[] = Array.isArray(leftOut) ? leftOut : []
     return {
         kind: 'usable',
         raw: stored,
         rawNotes,
         rawSuppressed,
+        rawLeftOut,
         notes: readNotes(rawNotes),
         suppressions: readSuppressions(rawSuppressed),
+        leftOut: readLeftOut(rawLeftOut),
         choice: readChoice(stored),
+        casual: readCasual(stored),
         recallCount: readRecallCount(stored.recallCount),
     }
 }

@@ -1277,17 +1277,15 @@ interface GoSend {
 type Prepared = { kind: 'refused', result: SendResult } | GoSend
 
 /**
- * The memory a send may read, or null. Only a send, in either mode, bound to an assistant that accepts work and has memory
- * switched on reads it; an unbound or unreadable binding never does, and no default assistant stands in. A workspace send
- * reads from its workspace's place: the workspace switches decide what else it reaches.
+ * The memory a send may read, or null. A send, in either mode, bound to an assistant that accepts work and has memory switched
+ * on reads that assistant's memory. A send with no assistant (an unbound chat; a null assistant at send always means unbound,
+ * and no default assistant stands in) reads the casual memory when its switch is on. An unreadable binding never reaches a send.
+ * A workspace send reads from its workspace's place: the workspace switches decide what else it reaches.
  */
 export function memoryReaderFor(input: { assistantId: string | null, workspaceId: string | null }): MemoryReader | null {
     const { assistantId, workspaceId } = input
-    if (assistantId === null) {
-        return null
-    }
     const reader: MemoryReader = {
-        owner: { kind: 'assistant', assistantId },
+        owner: assistantId === null ? { kind: 'casual' } : { kind: 'assistant', assistantId },
         place: workspaceId === null ? { kind: 'none' } : { kind: 'workspace', id: workspaceId },
     }
     return ownerReadsMemory(reader.owner) ? reader : null
@@ -2264,7 +2262,7 @@ async function runSendWith(
                 const memoryReader = prepared.memoryReader
                 try {
                     const survivors = revalidate(memoryReader, conversationId, memoryItems)
-                    const block = renderMemoryBlock(survivors)
+                    const block = renderMemoryBlock(survivors, memoryReader.owner.kind)
                     const built = survivors.length > 0 ? usedMemoryMember(memoryReader, survivors, (item) => itemCrossesPlace(memoryReader, item)) : null
                     memoryBlock = block
                     usedMemory = built
