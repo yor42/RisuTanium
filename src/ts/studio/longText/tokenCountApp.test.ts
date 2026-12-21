@@ -49,7 +49,7 @@ describe('A2-u4 resolveTokenRoute', () => {
                 mistral: local('mistral'), llama: local('llama'), novelai: local('novelai'), claude: local('claude'),
                 novellist: local('novellist'), gemma: local('gemma'), cohere: local('cohere'), deepseek: local('deepseek'),
                 'deepseek-v4': local('deepseek-v4'), glm4: local('glm4'), glm5: local('glm5'),
-                llama3: local('llama'), tik: local('o200k_base'), '': local('o200k_base'), unknown: local('o200k_base'),
+                llama3: local('llama3'), tik: local('o200k_base'), '': local('o200k_base'), unknown: local('o200k_base'),
             }
             for (const [customTokenizer, route] of Object.entries(expected)) {
                 expect(resolveTokenRoute(input({ aiModel, customTokenizer, modelTokenizer: LLMTokenizer.Claude }))).toEqual(route)
@@ -62,7 +62,7 @@ describe('A2-u4 resolveTokenRoute', () => {
             mistral: local('mistral'), llama: local('llama'), novelai: local('novelai'), claude: local('claude'),
             novellist: local('novellist'), gemma: local('gemma'), cohere: local('cohere'), deepseek: local('deepseek'),
             'deepseek-v4': local('deepseek-v4'), glm4: local('glm4'), glm5: local('glm5'),
-            llama3: local('llama'), o200k_base: local('o200k_base'), cl100k_base: local('cl100k_base'),
+            llama3: local('llama3'), o200k_base: local('o200k_base'), cl100k_base: local('cl100k_base'),
             none: local('o200k_base'), whatever: local('o200k_base'),
         }
         for (const [pluginTokenizer, route] of Object.entries(expected)) {
