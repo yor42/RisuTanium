@@ -70,6 +70,9 @@ describe('rows', () => {
         expect(sepRow('reasoning_effort').visible(info(), {})).toBe(false)
     })
 
+    test('DeepSeek reasoning effort offers low, high and max', () => {
+        expect(sepRow('deepseek_reasoning_effort').options(info()).map((option) => option.value)).toEqual(['low', 'high', 'max'])
+    })
     test('reasoning effort options by parameter set', () => {
         const values = (parameters: LLMParameter[]) => sepRow('reasoning_effort').options(info(parameters)).map((option) => option.value)
         const label = (parameters: LLMParameter[]) => sepRow('reasoning_effort').options(info(parameters))[0].label

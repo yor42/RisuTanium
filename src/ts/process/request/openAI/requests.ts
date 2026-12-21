@@ -30,6 +30,7 @@ import { leaseRequestKey, limitedField, sendArgKey, sendKeyLine, sendPinnedOr } 
 import { inPageKey } from 'src/ts/secretRef'
 import { parseOpenAIChatUsage } from '../../../usage/usageParse'
 import { wantsStreamUsage } from '../../../usage/streamUsageHosts'
+import { applyGPT56ChatCachePoints } from './promptCache'
 import { openAIPromptCacheKey, openRouterReasoning, openRouterTakesCacheControl, withCacheControl } from '../providerOptions'
 export { requestOpenAIResponseAPI, __testResponsesAPI } from './responses'
 function isOfficialOpenAIURL(url: string): boolean {
@@ -179,7 +180,6 @@ export async function requestOpenAI(arg:RequestDataArgumentExtended):Promise<req
             if(formatedChat[i].cachePoint && formatedChat[i].role !== 'tool' && aiModel === 'openrouter' && openRouterTakesCacheControl(db.openrouterRequestModel)){
                 formatedChat[i] = withCacheControl(formatedChat[i])
             }
-            delete formatedChat[i].cachePoint
         }
         if(aiModel === 'reverse_proxy' && db.reverseProxyOobaMode && formatedChat[i].role === 'system'){
             const cont = formatedChat[i].content
@@ -418,6 +418,7 @@ export async function requestOpenAI(arg:RequestDataArgumentExtended):Promise<req
 
     })
 
+    body.messages = applyGPT56ChatCachePoints(body.messages, body.model)
 
     if(Object.keys(body.logit_bias).length === 0){
         delete body.logit_bias

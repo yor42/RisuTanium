@@ -264,7 +264,7 @@ export const PRESET_FIELDS: { readonly [P in PresetFieldPath]: PresetFieldSpec }
     presetDeepseekThinkingType: plain('deepseekThinkingType', 'text', { default: 'off' }, { options: ['off', 'enabled'] }),
     presetThinkingTokens: plain('thinkingTokens', 'number', 'notSet', { range: { min: -1, max: 64000, disableable: true }, unset: 'null' }),
     presetAdaptiveThinkingEffort: plain('adaptiveThinkingEffort', 'text', { default: 'high' }, { options: ADAPTIVE_EFFORTS }),
-    presetDeepseekReasoningEffort: plain('deepseekReasoningEffort', 'text', { default: 'high' }, { options: ['high', 'max'] }),
+    presetDeepseekReasoningEffort: plain('deepseekReasoningEffort', 'text', { default: 'high' }, { options: ['low', 'high', 'max'] }),
     presetTemperature: plain('temperature', 'number', 'keeps', { range: { min: 0, max: 200, disableable: true } }),
     presetTopK: plain('top_k', 'number', 'keeps', { range: { min: 0, max: 100, disableable: true } }),
     presetMinP: plain('min_p', 'number', 'notSet', { range: { min: 0, max: 1, disableable: true } }),

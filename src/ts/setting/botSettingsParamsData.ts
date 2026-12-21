@@ -206,6 +206,7 @@ export const modelSpecificParameterItems: SettingItem[] = [
             ctx.db.deepseekThinkingType === 'enabled',
         options: {
             segmentOptions: [
+                { value: 'low', label: 'Low', labelKey: 'optLow' },
                 { value: 'high', label: 'High', labelKey: 'optHigh' },
                 { value: 'max', label: 'Max', labelKey: 'max' },
             ]

@@ -48,7 +48,7 @@ vi.mock('./plugins/plugins.svelte', () => ({ pluginV2: { providerOptions: state.
 vi.mock('./secretRef', () => ({ resolveSecret: async (value: string) => value }))
 vi.mock('@mlc-ai/web-tokenizers', () => {
     // Each asset body names its tokenizer; the count is the text length plus an offset per tokenizer.
-    const offsets: Record<string, number> = { mistral: 7, gemma: 11, llama: 13 }
+    const offsets: Record<string, number> = { mistral: 7, gemma: 11, llama: 13, llama3: 17 }
     class StampedTokenizer {
         constructor(public source: string) { }
         encode(text: string) {
@@ -71,6 +71,7 @@ import { ChatTokenizer, encode, warmTokenCount } from './tokenizer'
 
 const sourceByAsset: Record<string, string> = {
     '/token/llama/llama.model': 'llama',
+    '/token/llama/llama3.json': 'llama3',
     '/token/mistral/tokenizer.model': 'mistral',
     '/token/gemma/tokenizer.model': 'gemma',
 }
@@ -292,6 +293,26 @@ describe('G-google and G-plugin: routes that are not a function of the text are 
         expect(await tok.tokenizeChat(chat(text))).toBe(3 + 1)
         expect(await tok.tokenizeChat(chat(text))).toBe(5 + 1)
         expect(await tok.tokenizeChat(chat(text))).toBe(8 + 1)
+    })
+})
+
+describe('G-llama3: the llama3 tokenizer names count with the Llama 3 vocab', () => {
+    const text = 'llama3 routing synthetic text'
+    const count = (tok: ChatTokenizer) => tok.tokenizeChat(chat(text))
+
+    test('a custom llama3 tokenizer uses the Llama 3 vocab and llama keeps the Llama 2 vocab', async () => {
+        const tok = new ChatTokenizer(0, 'name')
+        setConfig({ ...O200K, customTokenizer: 'llama3' })
+        expect(await count(tok)).toBe(text.length + 17)
+        setConfig({ ...O200K, customTokenizer: 'llama' })
+        expect(await count(tok)).toBe(text.length + 13)
+    })
+
+    test('a plugin llama3 tokenizer uses the Llama 3 vocab', async () => {
+        const tok = new ChatTokenizer(0, 'name')
+        setConfig({ aiModel: 'custom', customTokenizer: '', modelTokenizer: LLMTokenizer.Unknown })
+        state.providers.set('prov', { tokenizer: 'llama3' })
+        expect(await count(tok)).toBe(text.length + 17)
     })
 })
 
