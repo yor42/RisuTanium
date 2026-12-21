@@ -4,7 +4,7 @@
  * Assistant memory in the Hybrid request (#2267). REPRO: a preference stated in a bound chat reaches another chat of the same
  * assistant (red when the request carries no block). GUARD: every canary that must never reach a request. The canary assertions hold
  * before and after the feature. Most tests also carry a positive control (the same fixture carries the block once the excluding
- * condition is lifted) or call the new memoryScopeFor, and fail on a base without the feature; T-B5's negative cases, the suppression
+ * condition is lifted) or call the new memoryReaderFor, and fail on a base without the feature; T-B5's negative cases, the suppression
  * case and T-B6 assert absence only, pass on such a base and rely on the sibling positive controls. REPRO T-B13b: a failure of the
  * last check before the request sends without memory instead of failing the turn. REAL: the conversation engine, the
  * writer, the assistant store, the memory reader, the recall and its index. MOCKED: the model request, the context window,
@@ -56,12 +56,18 @@ import type { UsageSinkEntry } from '../../../usage/usageCapture'
 import { resetServerChatGrantsForTests } from '../../mcp/serverChatGrants.svelte'
 import { enterQuickChatConversation } from '../../../../lib/Utility/hybridEntry'
 import { createAssistant, setAssistantMemory, setAssistantPersona, setDefaultAssistant } from '../assistants/assistantStore'
-import { type Conversation, type Turn } from '../conversations/conversationModel'
+import { turnBytes, type Conversation, type Turn } from '../conversations/conversationModel'
+import { readUsedMemory, USED_MEMORY_KEY, type UsedMemoryMember } from '../conversations/usedMemory'
+import { setWorkspaceMemorySwitch } from '../workspace/workspaceConfig'
 import {
-    appendUserTurn, createConversation, deleteConversation, newConversationRecord, resetConversationWriter, setConversationHooks, settleAssistantTurn,
+    appendUserTurn, createConversation, deleteConversation, getSavedConversation, newConversationRecord, resetConversationWriter, setConversationHooks, setConversationWriterParams,
+    settleAssistantTurn, storedAssistantTurn,
 } from '../conversations/conversationStore'
+import { worstCaseEntry } from '../../../storage/store2/codec/conversations'
+import { utf8Length } from '../../../storage/store2/codec/normalize'
+import { canonicalJson } from '../../../storage/store2/format/canonicalJson'
 import {
-    memoryScopeFor, newUtilityConversation, sendUtility, setUtilityAssistant, setUtilityPrompts, setUtilityWorkspace, utilityConversation, utilitySelection, type DeleteOldestPrompt,
+    memoryReaderFor, newUtilityConversation, sendUtility, setUtilityAssistant, setUtilityPrompts, setUtilityWorkspace, utilityConversation, utilitySelection, type DeleteOldestPrompt,
 } from '../utilityConversation.svelte'
 
 type Chat = { role: string, content: string }
@@ -156,7 +162,7 @@ afterEach(() => {
 })
 
 /** Opens a new conversation of `mode` bound to `id` (or unbound), sends `text` and returns the main request's messages. */
-async function askAs(id: string | null, text = QUERY, mode: 'hybrid' | 'utility' = 'hybrid'): Promise<{ formated: Chat[], arg: Arg }> {
+async function askAs(id: string | null, text = QUERY, mode: 'hybrid' | 'utility' = 'hybrid', workspaceId: string | null = null): Promise<{ formated: Chat[], arg: Arg, reply: Turn | undefined }> {
     await newUtilityConversation(async () => true)
     utilityConversation.mode = mode
     if (id !== null && mode === 'hybrid') {
@@ -166,13 +172,17 @@ async function askAs(id: string | null, text = QUERY, mode: 'hybrid' | 'utility'
         // As state, so a base that refuses the setter in Utility still reaches the assertions of its rows.
         utilityConversation.assistantId = id
     }
+    if (workspaceId !== null) {
+        setUtilityWorkspace(workspaceId)
+    }
     h.request.mockClear()
     const result = await sendUtility('p1', text)
     expect(result.status).toBe('sent')
     const arg = argOf(h.request.mock.calls[0])
+    const reply = getSavedConversation(utilityConversation.conversationId)?.turns.at(-1)
     // The asking chat is itself a saved Hybrid chat of the assistant: removed so the next ask does not recall it.
     deleteConversation(utilityConversation.conversationId)
-    return { formated: arg.formated, arg }
+    return { formated: arg.formated, arg, reply }
 }
 
 const blockOf = (formated: Chat[]) => formated.find((message) => message.role === 'system' && message.content.includes(BLOCK_MARK))
@@ -301,7 +311,7 @@ describe('T-B4 (GUARD): memory never reaches a request it must not (each case ha
         expect(blockOf(formated)).toBeUndefined()
     })
 
-    test('a bound asking chat with a workspace gets a request byte-identical to memory off', async () => {
+    test('a bound asking chat with a workspace, personal-in off and no workspace source, gets a request byte-identical to memory off', async () => {
         const id = await control()
         const withMemory = async () => {
             await newUtilityConversation(async () => true)
@@ -330,18 +340,16 @@ describe('T-B4 (GUARD): memory never reaches a request it must not (each case ha
         expect(blockOf(formated)).toBeUndefined()
     })
 
-    test('memoryScopeFor gives a scope in either mode and is null without a binding and in a workspace', async () => {
+    test('memoryReaderFor gives a reader with the place of the chat, and is null without a binding, for an unknown assistant and with memory off', async () => {
         const id = makeAssistant(true)
-        const base = { mode: 'hybrid', assistantId: id, workspaceId: null, conversationId: 'c1' }
-        expect(memoryScopeFor(base)).toEqual({ assistantId: id, conversationId: 'c1' })
-        expect(memoryScopeFor({ ...base, mode: 'utility' })).toEqual({ assistantId: id, conversationId: 'c1' })
-        expect(memoryScopeFor({ ...base, mode: 'utility', assistantId: null })).toBeNull()
-        expect(memoryScopeFor({ ...base, mode: 'utility', workspaceId: 'w1' })).toBeNull()
-        expect(memoryScopeFor({ ...base, assistantId: null })).toBeNull()
-        expect(memoryScopeFor({ ...base, workspaceId: 'w1' })).toBeNull()
-        expect(memoryScopeFor({ ...base, assistantId: 'unknown' })).toBeNull()
+        const base = { assistantId: id, workspaceId: null }
+        expect(memoryReaderFor(base)).toEqual({ owner: { kind: 'assistant', assistantId: id }, place: { kind: 'none' } })
+        expect(memoryReaderFor({ ...base, workspaceId: 'w1' })).toEqual({ owner: { kind: 'assistant', assistantId: id }, place: { kind: 'workspace', id: 'w1' } })
+        expect(memoryReaderFor({ ...base, assistantId: null })).toBeNull()
+        expect(memoryReaderFor({ ...base, workspaceId: 'w1', assistantId: null })).toBeNull()
+        expect(memoryReaderFor({ ...base, assistantId: 'unknown' })).toBeNull()
         expect(setAssistantMemory(id, false).ok).toBe(true)
-        expect(memoryScopeFor(base)).toBeNull()
+        expect(memoryReaderFor(base)).toBeNull()
     })
 })
 
@@ -745,5 +753,373 @@ describe('T-B13b (REPRO): a failure of the last check sends the turn without mem
         const off = await askAs(id)
         expect(JSON.stringify(failed.formated)).toBe(JSON.stringify(off.formated))
         error.mockRestore()
+    })
+})
+
+describe('S1 workspace recall (A1, A2, A3): the place rules, the switches read live, replies included', () => {
+    const FILE_CANARY = 'FILE-TEXT-CANARY-9c1'
+    const W2_CANARY = 'W2-CANARY-4d2'
+    const PERSONAL_CANARY = 'PERSONAL-CANARY-7e3'
+    const NOTE_TEXT = `Personal note: ${FACT} is liked.`
+
+    function addWorkspace(id: string): void {
+        ;(db().utilityWorkspaces as unknown[]).push({ id, name: id, createdAt: 1, files: [] })
+    }
+
+    /** A chat B in w1 (its reply quotes file text), a chat C in w2, a personal chat D, and a personal note, all of one assistant. */
+    function world(): string {
+        const id = makeAssistant(true)
+        addWorkspace('w2')
+        db().utilityMemory = {
+            v: 1,
+            legacyChats: include,
+            notes: [{ v: 1, id: 'n1', assistantId: id, audience: 'private', author: { kind: 'user' }, text: NOTE_TEXT, createdAt: 1, updatedAt: 1 }],
+        }
+        seedChat({ assistantId: id, workspaceId: 'w1' }, SOURCE_USER, `The file says ${FACT} ${FILE_CANARY}`)
+        seedChat({ assistantId: id, workspaceId: 'w2' }, `${SOURCE_USER} ${W2_CANARY}`)
+        seedChat({ assistantId: id }, `${SOURCE_USER} ${PERSONAL_CANARY}`)
+        return id
+    }
+
+    const textOf = (formated: Chat[]) => blockOf(formated)?.content ?? ''
+
+    /** Runs `act` once, after `recallMemory` returned and before the request: the window the last check covers. */
+    const armAfterRecall = (act: () => void) => {
+        let recalled = false
+        let fired = false
+        h.recallImpl = async (input, real) => {
+            const result = await real(input)
+            recalled = true
+            return result
+        }
+        h.onTokenize = () => {
+            if (recalled && !fired) {
+                fired = true
+                act()
+            }
+        }
+        h.limit.mockReturnValue(100_000)
+        return () => fired
+    }
+
+    test('T1: a workspace chat recalls the same-owner chats of its workspace, replies included, and nothing from w2 or outside', async () => {
+        const id = world()
+
+        const text = textOf((await askAs(id, QUERY, 'hybrid', 'w1')).formated)
+
+        expect(text).toContain(FILE_CANARY)
+        expect(text).toContain('[earlier reply]')
+        expect(text).not.toContain(W2_CANARY)
+        expect(text).not.toContain(PERSONAL_CANARY)
+        expect(text).not.toContain('[note]')
+    })
+
+    test('T3: personal-in adds the notes and personal chats, never w2; turned off between recall and request it drops them again', async () => {
+        const id = world()
+        expect(setWorkspaceMemorySwitch('w1', 'personalIn', true)).toEqual({ ok: true })
+
+        const on = textOf((await askAs(id, QUERY, 'hybrid', 'w1')).formated)
+
+        expect(on).toContain('[note]')
+        expect(on).toContain(PERSONAL_CANARY)
+        expect(on).toContain(FILE_CANARY)
+        expect(on).not.toContain(W2_CANARY)
+
+        const fired = armAfterRecall(() => { expect(setWorkspaceMemorySwitch('w1', 'personalIn', false)).toEqual({ ok: true }) })
+        const dropped = textOf((await askAs(id, QUERY, 'hybrid', 'w1')).formated)
+
+        expect(fired()).toBe(true)
+        expect(dropped).not.toContain('[note]')
+        expect(dropped).not.toContain(PERSONAL_CANARY)
+        expect(dropped).toContain(FILE_CANARY)
+    })
+
+    test('T4: chats-out adds the workspace chats to personal recall, never to another workspace', async () => {
+        const id = world()
+
+        const off = textOf((await askAs(id)).formated)
+        expect(off).toContain(PERSONAL_CANARY)
+        expect(off).not.toContain(FILE_CANARY)
+
+        expect(setWorkspaceMemorySwitch('w1', 'chatsOut', true)).toEqual({ ok: true })
+        expect(setWorkspaceMemorySwitch('w2', 'chatsOut', true)).toEqual({ ok: true })
+        const on = textOf((await askAs(id)).formated)
+        expect(on).toContain(FILE_CANARY)
+        expect(on).toContain(W2_CANARY)
+        expect(on).toContain(PERSONAL_CANARY)
+
+        const inW2 = textOf((await askAs(id, QUERY, 'hybrid', 'w2')).formated)
+        expect(inW2).toContain(W2_CANARY)
+        expect(inW2).not.toContain(FILE_CANARY)
+    })
+
+    test('T5: a workspace deleted between recall and request drops its chats from personal recall', async () => {
+        const id = world()
+        expect(setWorkspaceMemorySwitch('w1', 'chatsOut', true)).toEqual({ ok: true })
+        const fired = armAfterRecall(() => { db().utilityWorkspaces = (db().utilityWorkspaces as Array<{ id: string }>).filter((workspace) => workspace.id !== 'w1') })
+
+        const text = textOf((await askAs(id)).formated)
+
+        expect(fired()).toBe(true)
+        expect(text).not.toContain(FILE_CANARY)
+        expect(text).toContain(PERSONAL_CANARY)
+    })
+
+    test('T5b: chats-out turned off between recall and request, the workspace still there, drops its chats', async () => {
+        const id = world()
+        expect(setWorkspaceMemorySwitch('w1', 'chatsOut', true)).toEqual({ ok: true })
+        const fired = armAfterRecall(() => { expect(setWorkspaceMemorySwitch('w1', 'chatsOut', false)).toEqual({ ok: true }) })
+
+        const text = textOf((await askAs(id)).formated)
+
+        expect(fired()).toBe(true)
+        expect(text).not.toContain(FILE_CANARY)
+        expect(text).toContain(PERSONAL_CANARY)
+    })
+
+    test('T5c: a workspace reader whose workspace is deleted between recall and request gets none of its chats; the control keeps them', async () => {
+        const OWN_CANARY = 'W-OWN-CANARY-55'
+        const id = makeAssistant(true)
+        db().utilityMemory = { v: 1, legacyChats: include }
+        seedChat({ assistantId: id, workspaceId: 'w1' }, `${SOURCE_USER} ${OWN_CANARY}`)
+
+        const control = textOf((await askAs(id, QUERY, 'hybrid', 'w1')).formated)
+        expect(control).toContain(OWN_CANARY)
+
+        const fired = armAfterRecall(() => { db().utilityWorkspaces = (db().utilityWorkspaces as Array<{ id: string }>).filter((workspace) => workspace.id !== 'w1') })
+        const dropped = await askAs(id, QUERY, 'hybrid', 'w1')
+
+        expect(fired()).toBe(true)
+        expect(h.request).toHaveBeenCalled()
+        expect(JSON.stringify(dropped.formated)).not.toContain(OWN_CANARY)
+        expect(blockOf(dropped.formated)).toBeUndefined()
+    })
+
+    test('T9: a note read in a workspace with personal-in off is dropped at the last check even when recall offered it', async () => {
+        const id = world()
+        expect(setWorkspaceMemorySwitch('w1', 'personalIn', true)).toEqual({ ok: true })
+        const fired = armAfterRecall(() => { expect(setWorkspaceMemorySwitch('w1', 'personalIn', false)).toEqual({ ok: true }) })
+
+        const text = textOf((await askAs(id, `${QUERY} personal note`, 'hybrid', 'w1')).formated)
+
+        expect(fired()).toBe(true)
+        expect(text).not.toContain('[note]')
+    })
+
+    test('A4: a bound request with no workspace and no workspace chat is byte-identical to one in a world with the workspaces removed', async () => {
+        const id = world()
+        const withWorkspaces = await askAs(id)
+        db().utilityWorkspaces = []
+        const without = await askAs(id)
+
+        expect(JSON.stringify(withWorkspaces.formated)).toBe(JSON.stringify(without.formated))
+    })
+})
+
+describe('S1 used memory is stored with the reply (A5)', () => {
+    const NOTE_TEXT = `Personal note: ${FACT} is liked.`
+
+    function addWorkspace(id: string): void {
+        ;(db().utilityWorkspaces as unknown[]).push({ id, name: id, createdAt: 1, files: [] })
+    }
+
+    function world(): string {
+        const id = makeAssistant(true)
+        db().utilityMemory = {
+            v: 1,
+            legacyChats: include,
+            notes: [{ v: 1, id: 'n1', assistantId: id, audience: 'private', author: { kind: 'user' }, text: NOTE_TEXT, createdAt: 1, updatedAt: 1 }],
+        }
+        return id
+    }
+
+    const memberOf = (reply: Turn | undefined): UsedMemoryMember => {
+        const read = readUsedMemory(reply!)
+        expect(read.kind).toBe('list')
+        return (read as { member: UsedMemoryMember }).member
+    }
+
+    test('T15: the survivors are stored in rank order with total, x on a crossing and cross; no recalled text is stored', async () => {
+        const id = world()
+        addWorkspace('w2')
+        const inW = seedChat({ assistantId: id, workspaceId: 'w1' }, `${SOURCE_USER} in-workspace`)
+        const personal = seedChat({ assistantId: id }, `${SOURCE_USER} personal`)
+        expect(setWorkspaceMemorySwitch('w1', 'personalIn', true)).toEqual({ ok: true })
+
+        const { reply } = await askAs(id, QUERY, 'hybrid', 'w1')
+
+        const member = memberOf(reply)
+        expect(member.owner).toEqual({ kind: 'assistant', assistantId: id })
+        expect(member.total).toBe(3)
+        expect(member.items).toHaveLength(3)
+        const byKey = new Map(member.items.map((item) => [item.k === 'note' ? `note:${item.id}` : `turn:${item.c}`, item]))
+        expect(byKey.get('note:n1')?.x).toBe(1)
+        expect(byKey.get(`turn:${personal}`)?.x).toBe(1)
+        expect(Object.hasOwn(byKey.get(`turn:${inW}`)!, 'x')).toBe(false)
+        expect(member.cross).toBe(2)
+        expect(JSON.stringify(member)).not.toContain(FACT)
+        expect(JSON.stringify(member)).not.toContain('personal')
+    })
+
+    test('T15: personal recall with chats-out marks the workspace chat as crossing; a same-place chat carries no mark and no cross', async () => {
+        const id = world()
+        const inW = seedChat({ assistantId: id, workspaceId: 'w1' })
+        expect(setWorkspaceMemorySwitch('w1', 'chatsOut', true)).toEqual({ ok: true })
+
+        const crossing = memberOf((await askAs(id)).reply)
+        expect(crossing.items.find((item) => item.k === 'turn' && item.c === inW)?.x).toBe(1)
+        expect(crossing.cross).toBe(1)
+
+        expect(setWorkspaceMemorySwitch('w1', 'chatsOut', false)).toEqual({ ok: true })
+        db().utilityConversations = db().utilityConversations!.filter((item) => item.id !== inW)
+        seedChat({ assistantId: id })
+        const same = memberOf((await askAs(id)).reply)
+        expect(same.items.every((item) => !Object.hasOwn(item, 'x'))).toBe(true)
+        expect(Object.hasOwn(same, 'cross')).toBe(false)
+    })
+
+    test('T15: the shown reply holds the member the store holds', async () => {
+        const id = world()
+        seedChat({ assistantId: id })
+
+        const { reply } = await askAs(id)
+
+        expect(utilityConversation.turnMeta.at(-1)?.usedMemory).toEqual(memberOf(reply))
+    })
+
+    test('T16: nothing is stored for an empty block, a block dropped at the last check, or a failed last check', async () => {
+        const id = world()
+        seedChat({ assistantId: id })
+
+        expect(Object.hasOwn((await askAs(id, 'nothing in common here at all')).reply!, USED_MEMORY_KEY)).toBe(false)
+
+        h.revalidateImpl = () => []
+        const dropped = await askAs(id)
+        expect(blockOf(dropped.formated)).toBeUndefined()
+        expect(Object.hasOwn(dropped.reply!, USED_MEMORY_KEY)).toBe(false)
+
+        h.revalidateImpl = () => { throw new Error('boom') }
+        const failed = await askAs(id)
+        expect(blockOf(failed.formated)).toBeUndefined()
+        expect(Object.hasOwn(failed.reply!, USED_MEMORY_KEY)).toBe(false)
+        expect(utilityConversation.turnMeta.at(-1)?.usedMemory).toBeUndefined()
+    })
+
+    test('T16: only the survivors are stored, not everything recall returned', async () => {
+        const id = world()
+        const source = seedChat({ assistantId: id })
+        h.revalidateImpl = () => {
+            const items = [{ kind: 'note' as const, noteId: 'n1', rawHash: 'x', text: 't' }]
+            expect(deleteConversation(source)).toBe(true)
+            return items
+        }
+
+        const { reply } = await askAs(id)
+
+        const member = memberOf(reply)
+        expect(member.total).toBe(1)
+        expect(member.items).toEqual([{ k: 'note', id: 'n1', h: 'x', x: undefined }].map(({ x: _x, ...rest }) => rest))
+    })
+
+    test('T18: at a tight turn limit the member is trimmed, the reply text stays whole, and the shown reply holds the stored member', async () => {
+        const id = world()
+        for (let index = 0; index < 5; index++) {
+            seedChat({ assistantId: id }, `${SOURCE_USER} variant ${index}`)
+        }
+        db().utilityHistoryLimits = { turnBytes: 16384 }
+        // The reply fills the turn budget except for a little room: the frame of the member and about one item.
+        const bare = turnBytes({ id: '0'.repeat(36), role: 'assistant', content: '', at: 1700000000000, state: 'done' })
+        const reply = 'x'.repeat(16384 - bare - 200)
+        h.request.mockImplementation(async () => ({ type: 'success', result: reply }))
+
+        const asked = await askAs(id)
+
+        expect(asked.reply!.content).toBe(reply)
+        expect(asked.reply!.truncated).toBeUndefined()
+        const member = memberOf(asked.reply)
+        expect(member.total).toBeGreaterThan(2)
+        expect(member.items.length).toBeLessThan(member.total)
+        expect(utilityConversation.turnMeta.at(-1)?.usedMemory).toEqual(member)
+    })
+
+    test('T18: an unsaved send holds the built member in its meta, and the save of the whole conversation stores it and re-reads it', async () => {
+        const id = world()
+        seedChat({ assistantId: id })
+        for (let index = 0; index < 199; index++) {
+            const filler = newConversationRecord({ mode: 'hybrid', workspaceId: null, preset: null, firstText: `filler ${index}`, at: 1 })
+            expect(createConversation({ id: `filler-${index}`, record: filler, turns: [{ id: `f${index}`, role: 'user', content: `filler ${index}`, at: 1 }] }).ok).toBe(true)
+        }
+        prompts.confirmDeleteOldest.mockResolvedValueOnce(false)
+        await newUtilityConversation(async () => true)
+        utilityConversation.mode = 'hybrid'
+        expect(setUtilityAssistant(id)).toBe(true)
+
+        expect(await sendUtility('p1', QUERY)).toMatchObject({ status: 'sent', saved: false })
+        const built = utilityConversation.turnMeta.at(-1)?.usedMemory
+        expect(built).toBeDefined()
+        expect(built!.total).toBeGreaterThan(0)
+
+        expect(await sendUtility('p1', QUERY)).toEqual({ status: 'sent', saved: true })
+
+        const stored = getSavedConversation(utilityConversation.conversationId)!.turns
+        expect(memberOf(stored[1])).toEqual(built)
+        expect(utilityConversation.turnMeta[1].usedMemory).toEqual(built)
+        expect(memberOf(stored[3]).total).toBeGreaterThan(0)
+    })
+
+    test('T18: a chat that fits the page limits without its members is saved whole, with the members dropped (step-6 guards agree with the save-whole retry)', async () => {
+        const run = async (dropMeta: boolean) => {
+            const id = world()
+            const source = seedChat({ assistantId: id })
+            setConversationWriterParams({ maxPages: 1, pageEntries: 1 })
+            await newUtilityConversation(async () => true)
+            utilityConversation.mode = 'hybrid'
+            expect(setUtilityAssistant(id)).toBe(true)
+            const first = await sendUtility('p1', QUERY)
+            expect(first).toMatchObject({ status: 'sent', saved: false })
+            const meta = utilityConversation.turnMeta
+            expect(meta[1].usedMemory).toBeDefined()
+            const chatId = utilityConversation.conversationId
+            const asked: Turn = { id: meta[0].id, role: 'user', content: QUERY, at: meta[0].at }
+            const reply = { id: meta[1].id, role: 'assistant', content: 'reply', at: meta[1].at, state: 'done' }
+            const bare = storedAssistantTurn(reply, 1_000_000)
+            const withMember = storedAssistantTurn({ ...reply, [USED_MEMORY_KEY]: meta[1].usedMemory }, 1_000_000)
+            // A chunk holds the three-turn candidate without the member and needs a second chunk with it; one more chunk needs a second page.
+            const cap = utf8Length(canonicalJson([asked, bare, asked])) + 8
+            expect(utf8Length(canonicalJson([asked, withMember, asked]))).toBeGreaterThan(cap)
+            const entries = [worstCaseEntry(source, 1), worstCaseEntry(chatId, 1)]
+            const body = 26 + entries.reduce((sum, entry) => sum + utf8Length(canonicalJson(entry)), 0) + 1
+            setConversationWriterParams({ chunkCapBytes: cap, pageEntries: 2, pageCapBytes: body, maxPages: 1 })
+            if (dropMeta) {
+                delete meta[1].usedMemory
+            }
+            const second = await sendUtility('p1', QUERY)
+            return { second, stored: getSavedConversation(chatId) }
+        }
+
+        const control = await run(true)
+        expect(control.second).toMatchObject({ status: 'sent', saved: true })
+
+        resetConversationWriter()
+        db().utilityConversations = []
+        const withMembers = await run(false)
+
+        expect(withMembers.second).toMatchObject({ status: 'sent', saved: true })
+        expect(withMembers.stored).toBeDefined()
+        expect(Object.hasOwn(withMembers.stored!.turns[1], USED_MEMORY_KEY)).toBe(false)
+    })
+
+    test('T19b: a hand-placed used-memory key on a source reply never reaches a request', async () => {
+        const id = world()
+        const source = seedChat({ assistantId: id })
+        const list = db().utilityConversations!
+        const held = list.find((item) => item.id === source)!
+        held.turns[1] = { ...held.turns[1], [USED_MEMORY_KEY]: { v: 1, owner: { kind: 'assistant', assistantId: id }, total: 1, items: [{ k: 'note', id: 'LEAK-CANARY', h: 'x' }] } }
+
+        const { formated } = await askAs(id)
+
+        expect(blockOf(formated)).toBeDefined()
+        expect(JSON.stringify(formated)).not.toContain('LEAK-CANARY')
+        expect(JSON.stringify(formated)).not.toContain(USED_MEMORY_KEY)
     })
 })

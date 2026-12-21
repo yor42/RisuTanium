@@ -1,13 +1,12 @@
 import { DBState } from '../../../stores.svelte'
 import { ChatUnitIndex, RARE_SHARE, recordKeysOf, type IndexedUnit } from '../../memory/chroMemory/chatIndex'
 import { rawHash, type MessageRecord } from '../../memory/chroMemory/records'
-import { assistantAcceptsWork, findAssistant } from '../assistants/assistantModel'
 import { DEFAULT_RECALL_COUNT, readMemory } from '../assistants/memoryModel'
-import { memorySourceTurns, turnIsStillSource, type MemoryScope } from './memorySources'
+import { memorySourceNotes, memorySourceTurns, noteIsSource, readerUsable, turnIsStillSource, type MemoryReader } from './memorySources'
 
 /**
- * Recall for assistant memory: the enabled notes of an audience and the eligible turns of that audience's past conversations,
- * ranked against the typed message and packed into one bounded block. The index is built inside each call and dropped at its
+ * Recall for assistant memory: the enabled notes of a reader's owner and the eligible turns of that owner's past conversations
+ * that the reader's place allows, ranked against the typed message and packed into one bounded block. The index is built inside each call and dropped at its
  * return, so a note or conversation changed between two sends can never be answered from an older build. `revalidate` is the
  * synchronous last check the caller runs in the same step as the request.
  */
@@ -22,12 +21,6 @@ export interface RecallLimits {
 }
 
 export const DEFAULT_RECALL_LIMITS: RecallLimits = { blockTokens: MEMORY_BLOCK_TOKENS, itemTokens: MEMORY_ITEM_TOKENS }
-
-/** Who may read the memory. Only the private audience of one assistant exists; any other kind reads nothing. */
-export interface MemoryAudience {
-    kind: string
-    assistantId: string
-}
 
 export interface RecallQuery {
     /** The typed message. */
@@ -47,7 +40,7 @@ export interface RecallResult {
 }
 
 export interface RecallInput {
-    audience: MemoryAudience
+    reader: MemoryReader
     askingConversationId: string
     query: RecallQuery
     limits: RecallLimits
@@ -98,34 +91,32 @@ async function fitToBudget(text: string, budget: number, countTokens: (text: str
 }
 
 /**
- * The items for one send and the block that carries them. An unknown audience kind or an inert container gives nothing.
+ * The items for one send and the block that carries them. A reader that cannot read memory now (an owner kind this build does
+ * not know, an assistant that is gone or has memory off, a workspace that no longer exists) or an inert container gives nothing.
  * Only units the ranker scored above zero are packed, best first, until the count (the container's recall count), the block
  * budget or the ranking runs out; the lowest ranks are the ones left out.
  */
 export async function recallMemory(input: RecallInput): Promise<RecallResult> {
     const none: RecallResult = { items: [], block: '' }
-    const { audience, askingConversationId, query, limits, countTokens } = input
-    if (audience.kind !== 'private') {
+    const { reader, askingConversationId, query, limits, countTokens } = input
+    if (!readerUsable(reader)) {
         return none
     }
     const state = readMemory(DBState.db.utilityMemory)
     if (state.kind === 'inert') {
         return none
     }
-    const scope: MemoryScope = { assistantId: audience.assistantId, conversationId: askingConversationId }
     const d0: MessageRecord[] = []
     const owners: RecalledItem[] = []
-    if (state.kind === 'usable') {
-        for (const view of state.notes) {
-            const record = view.record
-            if (view.readable && record !== null && !view.disabled && record.assistantId === scope.assistantId && record.text.trim() !== '') {
-                const hash = rawHash(record.text)
-                d0.push({ chatId: NOTE_CHAT_PREFIX + record.id, index: 0, role: 'user', name: '', rawHash: hash, preWrap: record.text })
-                owners.push({ kind: 'note', noteId: record.id, rawHash: hash, text: '' })
-            }
+    for (const view of memorySourceNotes(reader)) {
+        const record = view.record
+        if (record !== null) {
+            const hash = rawHash(record.text)
+            d0.push({ chatId: NOTE_CHAT_PREFIX + record.id, index: 0, role: 'user', name: '', rawHash: hash, preWrap: record.text })
+            owners.push({ kind: 'note', noteId: record.id, rawHash: hash, text: '' })
         }
     }
-    for (const source of memorySourceTurns(scope)) {
+    for (const source of memorySourceTurns(reader, askingConversationId)) {
         const hash = rawHash(source.text)
         d0.push({ chatId: source.conversationId, index: source.index, role: source.role === 'user' ? 'user' : 'char', name: '', rawHash: hash, preWrap: source.text })
         owners.push({ kind: 'turn', conversationId: source.conversationId, turnId: source.turnId, role: source.role, rawHash: hash, text: '' })
@@ -163,12 +154,13 @@ export async function recallMemory(input: RecallInput): Promise<RecallResult> {
 }
 
 /**
- * The items that are still valid right now, read from the live data: none when the assistant no longer accepts work or its
- * memory is off; otherwise each item whose note is no longer readable, enabled and identical, or whose source turn is gone,
- * rebound, suppressed or changed, is dropped. Synchronous, so it can run in the same step as the request.
+ * The items that are still valid right now, read from the live data: none when the reader can no longer read memory (the
+ * assistant no longer accepts work, its memory is off, or the reader's workspace is gone); otherwise each item whose note is
+ * no longer readable, enabled, identical and allowed in the reader's place, or whose source turn is gone, rebound, moved out
+ * of reach by a switch, suppressed or changed, is dropped. Synchronous, so it can run in the same step as the request.
  */
-export function revalidate(scope: MemoryScope, items: readonly RecalledItem[]): RecalledItem[] {
-    if (!assistantAcceptsWork(scope.assistantId) || findAssistant(scope.assistantId)?.memory !== true) {
+export function revalidate(reader: MemoryReader, askingConversationId: string, items: readonly RecalledItem[]): RecalledItem[] {
+    if (!readerUsable(reader)) {
         return []
     }
     const state = readMemory(DBState.db.utilityMemory)
@@ -177,13 +169,12 @@ export function revalidate(scope: MemoryScope, items: readonly RecalledItem[]): 
     }
     return items.filter((item) => {
         if (item.kind === 'turn') {
-            return turnIsStillSource(scope, item.conversationId, item.turnId, item.rawHash)
+            return turnIsStillSource(reader, askingConversationId, item.conversationId, item.turnId, item.rawHash)
         }
         if (state.kind !== 'usable') {
             return false
         }
         const view = state.notes.find((note) => note.readable && note.id === item.noteId)
-        return view !== undefined && view.record !== null && !view.disabled && view.assistantId === scope.assistantId
-            && rawHash(view.record.text) === item.rawHash
+        return view !== undefined && view.record !== null && noteIsSource(view, reader) && rawHash(view.record.text) === item.rawHash
     })
 }

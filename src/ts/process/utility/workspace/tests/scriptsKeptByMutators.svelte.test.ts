@@ -16,7 +16,7 @@ vi.mock('../../../../storage/pageStorageMode', () => ({ getPageStorageMode: () =
 vi.mock('../../../../skills/registry', () => ({ bundledFor: () => [] }))
 
 import { DBState } from '../../../../stores.svelte'
-import { addDenyEntry, addHookRule, enableSkill, setWorkspaceFolderLabel } from '../workspaceConfig'
+import { addDenyEntry, addHookRule, enableSkill, setWorkspaceFolderLabel, setWorkspaceMemorySwitch } from '../workspaceConfig'
 
 // Compatibility guard (passes on a build that has no script mutators): the existing mutators keep a `scripts` block and
 // its key order whole. This file imports no script module, so it runs against any build.
@@ -59,6 +59,7 @@ describe('the other config mutators keep the scripts block', () => {
         ['addDenyEntry', () => addDenyEntry('w', 'tools', 'write_file')],
         ['addHookRule', () => addHookRule('w', { label: 'Note', on: 'run-start', do: 'context', text: 'Be careful.' })],
         ['setWorkspaceFolderLabel', () => setWorkspaceFolderLabel('w', 'My folder')],
+        ['setWorkspaceMemorySwitch', () => setWorkspaceMemorySwitch('w', 'chatsOut', true)],
     ])('%s', (_name, mutate) => {
         expect(mutate()).toMatchObject({ ok: true })
         const scripts = configOf().scripts as Obj

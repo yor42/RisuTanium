@@ -59,6 +59,7 @@
     import LibrarySheet from './LibrarySheet.svelte'
     import McpServerSheet from './McpServerSheet.svelte'
     import WorkspaceHooks from './WorkspaceHooks.svelte'
+    import WorkspaceMemory from './WorkspaceMemory.svelte'
     import WorkspaceScripts from './WorkspaceScripts.svelte'
     import WorkspaceServers from './WorkspaceServers.svelte'
     import FolderUndoPanel from './FolderUndoPanel.svelte'
@@ -923,6 +924,8 @@
             {#if presetGone}
                 <p class="text-sm text-draculared" role="status" data-testid="workspace-preset-missing">{lib.preset.missing}</p>
             {/if}
+
+            <WorkspaceMemory workspaceId={selected.id} />
 
             <h3 class="font-bold">{lib.deny.heading}</h3>
             <p class="text-sm text-textcolor2">{lib.deny.intro}</p>

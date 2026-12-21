@@ -11,13 +11,14 @@ import { DBState } from '../../../stores.svelte'
 import { rawHash } from '../../memory/chroMemory/records'
 import { clearAssistantDeleting, markAssistantDeleting } from '../assistants/assistantModel'
 import { appendUserTurn, createConversation, deleteConversation, newConversationRecord, resetConversationWriter, setConversationHooks, settleAssistantTurn } from '../conversations/conversationStore'
+import type { MemoryReader } from '../memory/memorySources'
 import { DEFAULT_RECALL_LIMITS, MEMORY_BLOCK_TOKENS, MEMORY_ITEM_TOKENS, recallMemory, renderMemoryBlock, revalidate, type RecalledItem } from '../memory/memoryRecall'
 
 type Db = { utilityAssistants?: unknown[], utilityMemory?: unknown, utilityConversations?: unknown[] }
 const db = () => DBState.db as unknown as Db
 
 const A = 'assistant-a'
-const scope = { assistantId: A, conversationId: 'asking' }
+const reader: MemoryReader = { owner: { kind: 'assistant', assistantId: A }, place: { kind: 'none' } }
 const include = { v: 1, choice: 'include', at: 1 }
 const length = async (text: string) => text.length
 
@@ -34,7 +35,7 @@ function seedChat(id: string, userText: string): void {
 
 function recall(newest: string, overrides: Partial<Parameters<typeof recallMemory>[0]> = {}) {
     return recallMemory({
-        audience: { kind: 'private', assistantId: A },
+        reader,
         askingConversationId: 'asking',
         query: { newest, earlier: [] },
         limits: DEFAULT_RECALL_LIMITS,
@@ -77,9 +78,9 @@ describe('T-B2: recall', () => {
         expect(block).not.toContain('unreadable')
     })
 
-    test('an unknown audience kind and an inert container give nothing', async () => {
+    test('an unknown owner kind and an inert container give nothing', async () => {
         db().utilityMemory = { v: 1, notes: [note('n1', 'quokka snack')] }
-        expect(await recall('quokka', { audience: { kind: 'shared', assistantId: A } })).toEqual({ items: [], block: '' })
+        expect(await recall('quokka', { reader: { ...reader, owner: { kind: 'shared', assistantId: A } as unknown as MemoryReader['owner'] } })).toEqual({ items: [], block: '' })
         db().utilityMemory = { v: 2, notes: [note('n1', 'quokka snack')] }
         expect(await recall('quokka')).toEqual({ items: [], block: '' })
         db().utilityMemory = { v: 1, notes: {} }
@@ -205,20 +206,20 @@ describe('T-B2: revalidate', () => {
     test('unchanged data keeps every item', async () => {
         const items = await fixture()
 
-        expect(revalidate(scope, items)).toEqual(items)
+        expect(revalidate(reader, 'asking', items)).toEqual(items)
     })
 
     test('an assistant that is deleting, gone or has memory off gives nothing', async () => {
         const items = await fixture()
 
         markAssistantDeleting(A)
-        expect(revalidate(scope, items)).toEqual([])
+        expect(revalidate(reader, 'asking', items)).toEqual([])
         clearAssistantDeleting(A)
-        expect(revalidate({ ...scope, assistantId: 'unknown' }, items)).toEqual([])
+        expect(revalidate({ ...reader, owner: { kind: 'assistant', assistantId: 'unknown' } }, 'asking', items)).toEqual([])
         ;(db().utilityAssistants![0] as { memory: boolean }).memory = false
-        expect(revalidate(scope, items)).toEqual([])
+        expect(revalidate(reader, 'asking', items)).toEqual([])
         ;(db().utilityAssistants![0] as { memory: unknown }).memory = 'yes'
-        expect(revalidate(scope, items)).toEqual([])
+        expect(revalidate(reader, 'asking', items)).toEqual([])
     })
 
     test('a disabled, edited, removed or unreadable note is dropped; the others stay', async () => {
@@ -226,16 +227,16 @@ describe('T-B2: revalidate', () => {
         const container = db().utilityMemory as { notes: Array<Record<string, unknown>> }
 
         container.notes[0].disabled = true
-        expect(revalidate(scope, items).map((item) => item.kind)).toEqual(['turn'])
+        expect(revalidate(reader, 'asking', items).map((item) => item.kind)).toEqual(['turn'])
         delete container.notes[0].disabled
         container.notes[0].text = 'quokka snack edited'
-        expect(revalidate(scope, items).map((item) => item.kind)).toEqual(['turn'])
+        expect(revalidate(reader, 'asking', items).map((item) => item.kind)).toEqual(['turn'])
         container.notes[0].text = 'quokka snack'
-        expect(revalidate(scope, items)).toHaveLength(2)
+        expect(revalidate(reader, 'asking', items)).toHaveLength(2)
         container.notes[0].v = 2
-        expect(revalidate(scope, items).map((item) => item.kind)).toEqual(['turn'])
+        expect(revalidate(reader, 'asking', items).map((item) => item.kind)).toEqual(['turn'])
         container.notes.length = 0
-        expect(revalidate(scope, items).map((item) => item.kind)).toEqual(['turn'])
+        expect(revalidate(reader, 'asking', items).map((item) => item.kind)).toEqual(['turn'])
     })
 
     test('a deleted, suppressed or inert source is dropped', async () => {
@@ -243,12 +244,12 @@ describe('T-B2: revalidate', () => {
         const hash = rawHash('quokka river story')
 
         db().utilityMemory = { v: 1, legacyChats: include, notes: (db().utilityMemory as { notes: unknown[] }).notes, suppressed: [{ v: 1, assistantId: A, conversationId: 's1', rawHash: hash, at: 1 }] }
-        expect(revalidate(scope, items).filter((item) => item.kind === 'turn' && item.rawHash === hash)).toEqual([])
+        expect(revalidate(reader, 'asking', items).filter((item) => item.kind === 'turn' && item.rawHash === hash)).toEqual([])
         db().utilityMemory = { v: 1, legacyChats: include, notes: (db().utilityMemory as { notes: unknown[] }).notes }
-        expect(revalidate(scope, items)).toHaveLength(2)
+        expect(revalidate(reader, 'asking', items)).toHaveLength(2)
         expect(deleteConversation('s1')).toBe(true)
-        expect(revalidate(scope, items).map((item) => item.kind)).toEqual(['note'])
+        expect(revalidate(reader, 'asking', items).map((item) => item.kind)).toEqual(['note'])
         db().utilityMemory = { v: 2 }
-        expect(revalidate(scope, items)).toEqual([])
+        expect(revalidate(reader, 'asking', items)).toEqual([])
     })
 })
