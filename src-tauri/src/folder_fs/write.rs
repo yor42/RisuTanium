@@ -23,6 +23,7 @@ use sha2::{Digest, Sha256};
 use super::arming::ArmingFs;
 use super::commands::{addr_of, Ctx};
 use super::grants::{Need, Right};
+use super::sync_fence::Fence;
 use super::walk::{self, Ancestor, DirNode, Session, Want};
 use super::write_record::{Fingerprint, WriteReply};
 use super::{floor, grammar, is_link_refused, mark_of, Code, FResult, FolderWriteFs, Kind, OsMark};
@@ -366,17 +367,17 @@ impl<F: FolderWriteFs, O: FileOps> Ctx<'_, F, O> {
         let right = if args.expect_pre_hash == "absent" { Right::Create } else { Right::Modify };
         let mut target = self.address(&addr_of(root, handle)?, Need::Budgeted(right), Some(args.token()))?;
         let Some(arm) = target.arm.as_mut() else {
-            return self.write_in(&target.canon, args, body);
+            return self.write_in(&target.canon, &target.fence, args, body);
         };
         let result = {
             let fs = ArmingFs::new(self.fs, arm.flag());
-            self.sibling(&fs).write_in(&target.canon, args, body)
+            self.sibling(&fs).write_in(&target.canon, &target.fence, args, body)
         };
         arm.finish(result.is_ok());
         result
     }
 
-    fn write_in(&self, canon: &Path, args: &WriteArgs, body: &[u8]) -> FResult<WriteReply> {
+    fn write_in(&self, canon: &Path, fence: &Fence, args: &WriteArgs, body: &[u8]) -> FResult<WriteReply> {
         let create = args.expect_pre_hash == "absent";
         if !create && !is_hash(&args.expect_pre_hash) {
             return Err(Code::Invalid);
@@ -394,6 +395,9 @@ impl<F: FolderWriteFs, O: FileOps> Ctx<'_, F, O> {
         let leaf = file_leaf(&segments)?;
         if floor::write_floor(&segments) {
             return Err(Code::Floor);
+        }
+        if fence.covers(&segments, self.policy.fold) {
+            return Err(Code::SyncFolder);
         }
         if body.len() as u64 > WRITE_MAX {
             return Err(Code::TooLarge);
@@ -486,17 +490,17 @@ impl<F: FolderWriteFs, O: FileOps> Ctx<'_, F, O> {
         let (root, handle) = args.addr();
         let mut target = self.address(&addr_of(root, handle)?, Need::Budgeted(Right::Move), Some(args.token()))?;
         let Some(arm) = target.arm.as_mut() else {
-            return self.mv_in(&target.canon, args);
+            return self.mv_in(&target.canon, &target.fence, args);
         };
         let result = {
             let fs = ArmingFs::new(self.fs, arm.flag());
-            self.sibling(&fs).mv_in(&target.canon, args)
+            self.sibling(&fs).mv_in(&target.canon, &target.fence, args)
         };
         arm.finish(result.is_ok());
         result
     }
 
-    fn mv_in(&self, canon: &Path, args: &MoveArgs) -> FResult<WriteReply> {
+    fn mv_in(&self, canon: &Path, fence: &Fence, args: &MoveArgs) -> FResult<WriteReply> {
         if !is_hash(&args.expect_pre_hash) {
             return Err(Code::Invalid);
         }
@@ -509,6 +513,9 @@ impl<F: FolderWriteFs, O: FileOps> Ctx<'_, F, O> {
         }
         if floor::write_floor(&from) || floor::write_floor(&to) {
             return Err(Code::Floor);
+        }
+        if fence.covers(&from, self.policy.fold) || fence.covers(&to, self.policy.fold) {
+            return Err(Code::SyncFolder);
         }
         let (from_leaf, to_leaf) = (OsStr::new(from_leaf), OsStr::new(to_leaf));
         let mut session = Session::new(self.fs, canon, self.policy.fold, Code::Unverifiable);
@@ -542,17 +549,17 @@ impl<F: FolderWriteFs, O: FileOps> Ctx<'_, F, O> {
         let (root, handle) = args.addr();
         let mut target = self.address(&addr_of(root, handle)?, Need::Budgeted(Right::Delete), Some(args.token()))?;
         let Some(arm) = target.arm.as_mut() else {
-            return self.delete_in(&target.canon, args);
+            return self.delete_in(&target.canon, &target.fence, args);
         };
         let result = {
             let fs = ArmingFs::new(self.fs, arm.flag());
-            self.sibling(&fs).delete_in(&target.canon, args)
+            self.sibling(&fs).delete_in(&target.canon, &target.fence, args)
         };
         arm.finish(result.is_ok());
         result
     }
 
-    fn delete_in(&self, canon: &Path, args: &DeleteArgs) -> FResult<WriteReply> {
+    fn delete_in(&self, canon: &Path, fence: &Fence, args: &DeleteArgs) -> FResult<WriteReply> {
         if !is_hash(&args.expect_pre_hash) {
             return Err(Code::Invalid);
         }
@@ -560,6 +567,9 @@ impl<F: FolderWriteFs, O: FileOps> Ctx<'_, F, O> {
         let leaf = file_leaf(&segments)?;
         if floor::write_floor(&segments) {
             return Err(Code::Floor);
+        }
+        if fence.covers(&segments, self.policy.fold) {
+            return Err(Code::SyncFolder);
         }
         let leaf = OsStr::new(leaf);
         let mut session = Session::new(self.fs, canon, self.policy.fold, Code::Unverifiable);
@@ -584,6 +594,9 @@ impl<F: FolderWriteFs, O: FileOps> Ctx<'_, F, O> {
         whole.push(&args.tmp);
         if floor::write_floor(&whole) {
             return Err(Code::Floor);
+        }
+        if target.fence.covers(&whole, self.policy.fold) {
+            return Err(Code::SyncFolder);
         }
         let gone = Ok(WriteReply::Removed { removed: false, flushed: true });
         let tmp = OsStr::new(&args.tmp);

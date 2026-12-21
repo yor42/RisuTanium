@@ -104,6 +104,7 @@ fn folder_codes_use_the_wire_strings() {
         "root-revoked",
         "provider-unsupported",
         "store-write-failed",
+        "sync-folder",
     ];
     let have: Vec<&str> = Code::ALL.iter().map(|c| c.as_str()).collect();
     assert_eq!(have, wire);

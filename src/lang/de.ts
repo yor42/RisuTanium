@@ -7100,6 +7100,7 @@ export const languageGerman = {
             "folderRefusedDriveRoot": "Ein ganzes Laufwerk kann nicht verwendet werden. Wählen Sie einen Ordner darauf aus.",
             "folderRefusedProfileRoot": "Ihr Benutzerordner kann nicht verwendet werden. Wählen Sie einen Ordner darin aus.",
             "folderRefusedAppData": "Dieser Ordner enthält die eigenen Daten der App oder liegt darin und kann daher nicht verwendet werden.",
+            folderRefusedSyncFolder: "Dieser Ordner ist der Ordner, in den die App Backups synchronisiert, oder liegt darin und kann daher nicht verwendet werden.",
             "folderRefusedUnusable": "Dieser Ordner kann nicht verwendet werden.",
             "folderRefusedFloorDir": "Dieser Ordner ist ein Ordner für Schlüssel oder Zugangsdaten wie .ssh oder liegt darin und kann daher nicht verwendet werden.",
             "folderRefusedThisPc": "Dieser Ordner befindet sich auf diesem PC. Wählen Sie ihn über seinen Laufwerkspfad aus.",

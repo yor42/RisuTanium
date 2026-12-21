@@ -7221,6 +7221,7 @@ export const languageJapanese = {
             folderRefusedDriveRoot: "ドライブ全体は使用できません。ドライブ内のフォルダを選択してください。",
             folderRefusedProfileRoot: "ユーザーフォルダは使用できません。その中のフォルダを選択してください。",
             folderRefusedAppData: "このフォルダはアプリ自身のデータを含むか、その中にあるため、使用できません。",
+            folderRefusedSyncFolder: "このフォルダはアプリがバックアップを同期するフォルダであるか、その中にあるため、使用できません。",
             folderRefusedUnusable: "このフォルダは使用できません。",
             folderRefusedFloorDir: "このフォルダは .ssh などのキーや認証情報用のフォルダであるか、その中にあるため、使用できません。",
             folderRefusedThisPc: "このフォルダはこの PC 上にあります。ドライブのパスで選択してください。",

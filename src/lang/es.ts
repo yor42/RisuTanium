@@ -7082,6 +7082,7 @@ export const languageSpanish = {
             folderRefusedDriveRoot: "No se puede usar una unidad completa. Elige una carpeta dentro de ella.",
             folderRefusedProfileRoot: "No se puede usar tu carpeta de usuario. Elige una carpeta dentro de ella.",
             folderRefusedAppData: "Esta carpeta contiene los datos propios de la app o está dentro de ellos, por lo que no se puede usar.",
+            folderRefusedSyncFolder: "Esta carpeta es, o está dentro de, la carpeta con la que la app sincroniza las copias de seguridad, por lo que no se puede usar.",
             folderRefusedUnusable: "Esta carpeta no se puede usar.",
             folderRefusedFloorDir: "Esta carpeta es, o está dentro de, una carpeta de claves o credenciales como .ssh, por lo que no se puede usar.",
             folderRefusedThisPc: "Esta carpeta está en este PC. Elígela mediante su ruta de unidad.",

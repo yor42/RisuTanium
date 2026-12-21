@@ -7066,6 +7066,7 @@ export const languageVietnamese = {
             folderRefusedDriveRoot: "Không thể dùng cả ổ đĩa. Hãy chọn một thư mục trên đó.",
             folderRefusedProfileRoot: "Không thể dùng thư mục người dùng của bạn. Hãy chọn một thư mục bên trong nó.",
             folderRefusedAppData: "Thư mục này chứa hoặc nằm trong dữ liệu riêng của ứng dụng nên không thể dùng.",
+            folderRefusedSyncFolder: "Thư mục này là, hoặc nằm trong, thư mục mà ứng dụng đồng bộ bản sao lưu tới nên không thể dùng.",
             folderRefusedUnusable: "Không thể dùng thư mục này.",
             folderRefusedFloorDir: "Thư mục này là, hoặc nằm trong, thư mục chứa khóa hoặc thông tin xác thực như .ssh nên không thể dùng.",
             folderRefusedThisPc: "Thư mục này nằm trên PC này. Hãy chọn nó bằng đường dẫn ổ đĩa.",

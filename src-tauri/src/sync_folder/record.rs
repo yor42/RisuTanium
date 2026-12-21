@@ -353,6 +353,16 @@ impl SyncState {
         (read_record(ops, path), guard.run_held)
     }
 
+    /// The canonical path of the bound sync folder, read under the lock. Only an Ok
+    /// record that names a root answers `Some`; every other state, a read failure
+    /// included, is "no sync folder".
+    pub(crate) fn bound_canon<O: FileOps>(&self, ops: &O, path: &Path) -> Option<String> {
+        match self.observe(ops, path).0 {
+            RecordState::Ok(RecordV1 { root: Some(root), .. }) => Some(root.canon),
+            _ => None,
+        }
+    }
+
     #[cfg_attr(not(desktop), allow(dead_code))] // the commands that call it are desktop-gated
     pub(crate) fn running(&self) -> bool {
         lock(&self.inner).run_held

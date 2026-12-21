@@ -21,6 +21,7 @@ pub(crate) mod grants_file;
 pub(crate) mod held_file;
 pub(crate) mod ident;
 pub(crate) mod roots;
+pub(crate) mod sync_fence;
 pub(crate) mod walk;
 pub(crate) mod write;
 pub(crate) mod write_record;
@@ -39,6 +40,8 @@ mod grant_tests;
 #[cfg(test)]
 mod grants_file_tests;
 #[cfg(test)]
+mod sync_fence_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod write_tests;
@@ -50,7 +53,8 @@ pub(crate) use real_windows::RealFs;
 
 /// Every refusal a folder command can answer. The strings are the wire codes.
 /// InUse, ReadOnly and UnsupportedFs are answered by the write stage; BadHandle to
-/// RunLimit by the grant stage; the last four by the network share rules of both picks.
+/// RunLimit by the grant stage; the four network codes by the share rules of both picks;
+/// SyncFolder by the sync-folder fence of every folder command and both picks.
 #[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Code {
@@ -90,11 +94,12 @@ pub(crate) enum Code {
     RootRevoked,
     ProviderUnsupported,
     StoreWriteFailed,
+    SyncFolder,
 }
 
 impl Code {
     #[cfg(test)]
-    pub(crate) const ALL: [Code; 36] = [
+    pub(crate) const ALL: [Code; 37] = [
         Code::NotConsented,
         Code::RootMissing,
         Code::AppData,
@@ -131,6 +136,7 @@ impl Code {
         Code::RootRevoked,
         Code::ProviderUnsupported,
         Code::StoreWriteFailed,
+        Code::SyncFolder,
     ];
 
     pub(crate) const fn as_str(self) -> &'static str {
@@ -171,6 +177,7 @@ impl Code {
             Code::RootRevoked => "root-revoked",
             Code::ProviderUnsupported => "provider-unsupported",
             Code::StoreWriteFailed => "store-write-failed",
+            Code::SyncFolder => "sync-folder",
         }
     }
 }
