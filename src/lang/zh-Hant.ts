@@ -7108,6 +7108,7 @@ export const languageChineseTraditional = {
             "folderRefusedDriveRoot": "不能使用整個磁碟機。請選擇其中的一個資料夾。",
             "folderRefusedProfileRoot": "不能使用您的使用者資料夾。請選擇其中的一個資料夾。",
             "folderRefusedAppData": "此資料夾包含應用程式自身的資料或位於其中，因此無法使用。",
+            "folderRefusedSyncFolder": "此資料夾是應用程式同步備份的目標資料夾或位於其中，因此無法使用。",
             "folderRefusedUnusable": "無法使用此資料夾。",
             "folderRefusedFloorDir": "此資料夾是存放金鑰或憑證的資料夾（如 .ssh），或位於其中，因此無法使用。",
             "folderRefusedThisPc": "此資料夾位於這台電腦上。請透過磁碟機路徑選擇它。",

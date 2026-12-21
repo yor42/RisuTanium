@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
+use super::sync_fence::Fence;
 use super::{floor, grammar, is_link_refused, Code, FResult, FolderFs, Kind, Meta};
 
 pub(crate) const PER_FILE_MAX: u64 = 5 * 1024 * 1024;
@@ -365,13 +366,31 @@ pub(crate) struct ListReply {
     pub(crate) truncated: bool,
 }
 
+/// `list_fenced` over a root with no sync folder below it.
+#[cfg(test)]
 pub(crate) fn list<F: FolderFs>(fs: &F, canon: &Path, dir: &str, cap: usize, fold: bool) -> FResult<ListReply> {
+    list_fenced(fs, canon, dir, cap, fold, &Fence::Open)
+}
+
+/// A `dir` the fence covers is `sync-folder`, and a covered child is left out of the
+/// listing; both are judged on the requested names before the resolver opens anything.
+pub(crate) fn list_fenced<F: FolderFs>(
+    fs: &F,
+    canon: &Path,
+    dir: &str,
+    cap: usize,
+    fold: bool,
+    fence: &Fence,
+) -> FResult<ListReply> {
     if cap == 0 || cap > MAX_LIST_CAP {
         return Err(Code::Invalid);
     }
     let segments = grammar::parse_dir(dir)?;
     if floor::dir_listing_floor(&segments) {
         return Err(Code::Floor);
+    }
+    if fence.covers(&segments, fold) {
+        return Err(Code::SyncFolder);
     }
     let mut session = Session::new(fs, canon, fold, Code::Unverifiable);
     let node = session.resolve_dir(&segments)?;
@@ -384,6 +403,7 @@ pub(crate) fn list<F: FolderFs>(fs: &F, canon: &Path, dir: &str, cap: usize, fol
             let lossy = name.to_string_lossy();
             let mut child = segments.clone();
             child.push(&lossy);
+            // The fence names text only, so a name that is not text is never covered.
             if floor::read_floor(&child) {
                 continue;
             }
@@ -399,7 +419,7 @@ pub(crate) fn list<F: FolderFs>(fs: &F, canon: &Path, dir: &str, cap: usize, fol
         }
         let mut child = segments.clone();
         child.push(text);
-        if floor::read_floor(&child) {
+        if floor::read_floor(&child) || fence.covers(&child, fold) {
             continue;
         }
         // A name the grammar refuses cannot be asked for again either.
@@ -456,21 +476,41 @@ pub(crate) struct WalkReply {
     pub(crate) truncated: bool,
 }
 
-struct WalkState {
+struct WalkState<'a> {
     caps: WalkCaps,
     deadline: Instant,
     files: Vec<WalkFile>,
     bytes: u64,
     truncated: bool,
+    fence: &'a Fence,
+    fold: bool,
 }
 
+/// `walk_fenced` over a root with no sync folder below it.
+#[cfg(test)]
 pub(crate) fn walk<F: FolderFs>(fs: &F, canon: &Path, prefix: &str, caps: WalkCaps, fold: bool) -> FResult<WalkReply> {
+    walk_fenced(fs, canon, prefix, caps, fold, &Fence::Open)
+}
+
+/// A prefix the fence covers is `sync-folder`; a covered entry is never entered or
+/// listed.
+pub(crate) fn walk_fenced<F: FolderFs>(
+    fs: &F,
+    canon: &Path,
+    prefix: &str,
+    caps: WalkCaps,
+    fold: bool,
+    fence: &Fence,
+) -> FResult<WalkReply> {
     if caps.max_files > WALK_MAX_FILES || caps.max_bytes > WALK_MAX_BYTES || caps.ms > WALK_MAX_MS {
         return Err(Code::Invalid);
     }
     let segments = grammar::parse_dir(prefix)?;
     if floor::dir_listing_floor(&segments) {
         return Err(Code::Floor);
+    }
+    if fence.covers(&segments, fold) {
+        return Err(Code::SyncFolder);
     }
     let mut session = Session::new(fs, canon, fold, Code::Unverifiable);
     let node = session.resolve_dir(&segments)?;
@@ -480,6 +520,8 @@ pub(crate) fn walk<F: FolderFs>(fs: &F, canon: &Path, prefix: &str, caps: WalkCa
         files: Vec::new(),
         bytes: 0,
         truncated: false,
+        fence,
+        fold,
     };
     let mut rel: Vec<String> = segments.iter().map(|s| (*s).to_owned()).collect();
     walk_dir(&mut session, &node, &mut rel, &mut state)?;
@@ -490,7 +532,7 @@ fn walk_dir<F: FolderFs>(
     session: &mut Session<'_, F>,
     node: &DirNode<F::Dir>,
     rel: &mut Vec<String>,
-    state: &mut WalkState,
+    state: &mut WalkState<'_>,
 ) -> FResult<()> {
     let entries = session.list_verified(node)?;
     for (name, meta) in entries {
@@ -521,10 +563,10 @@ fn walk_entry<F: FolderFs>(
     name: &OsStr,
     meta: &Meta,
     rel: &mut Vec<String>,
-    state: &mut WalkState,
+    state: &mut WalkState<'_>,
 ) -> FResult<()> {
     let segments: Vec<&str> = rel.iter().map(String::as_str).collect();
-    if floor::read_floor(&segments) {
+    if floor::read_floor(&segments) || state.fence.covers(&segments, state.fold) {
         return Ok(());
     }
     match meta.kind {
@@ -587,12 +629,26 @@ pub(crate) struct ReadMany {
     pub(crate) truncated: bool,
 }
 
+/// `read_many_fenced` over a root with no sync folder below it.
+#[cfg(test)]
 pub(crate) fn read_many<F: FolderFs>(
     fs: &F,
     canon: &Path,
     rels: &[String],
     budget: ReadBudget,
     fold: bool,
+) -> FResult<ReadMany> {
+    read_many_fenced(fs, canon, rels, budget, fold, &Fence::Open)
+}
+
+/// A rel the fence covers answers `sync-folder` for that entry alone.
+pub(crate) fn read_many_fenced<F: FolderFs>(
+    fs: &F,
+    canon: &Path,
+    rels: &[String],
+    budget: ReadBudget,
+    fold: bool,
+    fence: &Fence,
 ) -> FResult<ReadMany> {
     if rels.len() > MAX_RELS || budget.per_file > PER_FILE_MAX || budget.total > TOTAL_MAX {
         return Err(Code::Invalid);
@@ -604,7 +660,7 @@ pub(crate) fn read_many<F: FolderFs>(
             Outcome::Failed(Code::TooLarge)
         } else {
             let remaining = budget.total - reply.bytes.len() as u64;
-            match read_one(&mut session, rel, budget.per_file, remaining) {
+            match read_one(&mut session, rel, budget.per_file, remaining, fence) {
                 Ok(Some(bytes)) => {
                     let offset = reply.bytes.len() as u64;
                     let outcome = Outcome::Bytes { size: bytes.len() as u64, sha256: sha256_hex(&bytes), offset };
@@ -632,10 +688,14 @@ fn read_one<F: FolderFs>(
     rel: &str,
     per_file: u64,
     remaining: u64,
+    fence: &Fence,
 ) -> FResult<Option<Vec<u8>>> {
     let segments = grammar::parse_rel(rel)?;
     if floor::read_floor(&segments) {
         return Err(Code::Floor);
+    }
+    if fence.covers(&segments, session.fold) {
+        return Err(Code::SyncFolder);
     }
     let (mut file, meta) = session.resolve_file(&segments)?;
     if meta.len > per_file {
@@ -732,11 +792,21 @@ pub(crate) fn hash_stream<F: FolderFs>(fs: &F, file: &mut F::File) -> FResult<(S
     Ok((hex(hasher.finalize().as_slice()), size))
 }
 
-/// Streams the file in 64 KiB chunks; there is no size bound.
+/// `hash_fenced` over a root with no sync folder below it.
+#[cfg(test)]
 pub(crate) fn hash<F: FolderFs>(fs: &F, canon: &Path, rel: &str, fold: bool) -> FResult<HashReply> {
+    hash_fenced(fs, canon, rel, fold, &Fence::Open)
+}
+
+/// Streams the file in 64 KiB chunks; there is no size bound. A rel the fence covers
+/// is `sync-folder`.
+pub(crate) fn hash_fenced<F: FolderFs>(fs: &F, canon: &Path, rel: &str, fold: bool, fence: &Fence) -> FResult<HashReply> {
     let segments = grammar::parse_rel(rel)?;
     if floor::read_floor(&segments) {
         return Err(Code::Floor);
+    }
+    if fence.covers(&segments, fold) {
+        return Err(Code::SyncFolder);
     }
     let mut session = Session::new(fs, canon, fold, Code::Unverifiable);
     let (mut file, meta) = session.resolve_file(&segments)?;

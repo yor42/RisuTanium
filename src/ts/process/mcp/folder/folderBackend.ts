@@ -44,6 +44,7 @@ export type FolderCode =
     | 'root-revoked'
     | 'provider-unsupported'
     | 'store-write-failed'
+    | 'sync-folder'
 
 /** Every native code, in the native order; the type below fails the check when a union member is missing. */
 export const FOLDER_CODES = [
@@ -52,7 +53,7 @@ export const FOLDER_CODES = [
     'too-large', 'io', 'folder-unsupported', 'bad-handle', 'grant-expired', 'no-right', 'once-used',
     'identity-changed', 'claim-gone', 'overlap', 'not-saved', 'run-limit',
     'other-share', 'this-pc', 'wsl-folder', 'profile-share',
-    'root-revoked', 'provider-unsupported', 'store-write-failed',
+    'root-revoked', 'provider-unsupported', 'store-write-failed', 'sync-folder',
 ] as const satisfies readonly FolderCode[]
 
 const allListed: [Exclude<FolderCode, typeof FOLDER_CODES[number]>] extends [never] ? true : never = true

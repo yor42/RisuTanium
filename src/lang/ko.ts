@@ -7064,6 +7064,7 @@ export const languageKorean = {
             folderRefusedDriveRoot: "드라이브 전체는 사용할 수 없습니다. 드라이브 안의 폴더를 선택하세요.",
             folderRefusedProfileRoot: "사용자 폴더는 사용할 수 없습니다. 그 안의 폴더를 선택하세요.",
             folderRefusedAppData: "이 폴더는 앱 자체 데이터를 포함하거나 그 안에 있어 사용할 수 없습니다.",
+            folderRefusedSyncFolder: "이 폴더는 앱이 백업을 동기화하는 폴더이거나 그 안에 있어 사용할 수 없습니다.",
             folderRefusedUnusable: "이 폴더는 사용할 수 없습니다.",
             folderRefusedFloorDir: "이 폴더는 .ssh 같은 키나 자격 증명 폴더이거나 그 안에 있어 사용할 수 없습니다.",
             folderRefusedThisPc: "이 폴더는 이 PC에 있습니다. 드라이브 경로로 선택하세요.",

@@ -7245,6 +7245,7 @@ export const languageEnglish = {
             folderRefusedProfileShareUnnamed: "Your user or app data folder is on a network share, so only network folders on that share can be used.",
             folderRefusedUnverifiable: "Can't confirm which network folder this is. Check that the network location is reachable, then choose it again.",
             folderRefusedOverlap: "An assistant already has access to this folder, or to a folder inside it or containing it. Choose a different folder.",
+            folderRefusedSyncFolder: "This folder is, or is inside, the folder the app syncs backups to, so it can't be used.",
             folderBindRestoring: "A restore is running. Try again when it has finished.",
             folderPickNotKept: "The folder is linked until the app closes, but the link could not be saved.",
             folderConsentUnwritable: "Saved folder links on this device can't be read, so none are used. A folder you choose now stays linked until the app closes.",

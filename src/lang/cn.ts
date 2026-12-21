@@ -7064,6 +7064,7 @@ export const languageChinese = {
             "folderRefusedDriveRoot": "不能使用整个驱动器。请选择其中的一个文件夹。",
             "folderRefusedProfileRoot": "不能使用您的用户文件夹。请选择其中的一个文件夹。",
             "folderRefusedAppData": "此文件夹包含应用自身的数据或位于其中，因此无法使用。",
+            "folderRefusedSyncFolder": "此文件夹是应用同步备份的目标文件夹或位于其中，因此无法使用。",
             "folderRefusedUnusable": "无法使用此文件夹。",
             "folderRefusedFloorDir": "此文件夹是存放密钥或凭据的文件夹（如 .ssh），或位于其中，因此无法使用。",
             "folderRefusedThisPc": "此文件夹位于这台电脑上。请通过驱动器路径选择它。",

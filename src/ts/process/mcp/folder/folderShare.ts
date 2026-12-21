@@ -19,6 +19,7 @@ export type WorkspacePickWords = {
     folderRefusedProfileShareUnnamed: string
     folderRefusedUnverifiable: string
     folderRefusedOverlap: string
+    folderRefusedSyncFolder: string
 }
 
 const VERBATIM_UNC = /^\\\\\?\\UNC\\([^\\]+)\\([^\\]+)/i
@@ -121,6 +122,7 @@ export function workspacePickRefusal(code: string, share: string | null, words: 
         case 'profile-share': return share === null ? words.folderRefusedProfileShareUnnamed : words.folderRefusedProfileShare(share)
         case 'unverifiable': return words.folderRefusedUnverifiable
         case 'overlap': return words.folderRefusedOverlap
+        case 'sync-folder': return words.folderRefusedSyncFolder
         default: return words.folderRefusedUnusable
     }
 }

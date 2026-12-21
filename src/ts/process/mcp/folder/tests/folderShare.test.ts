@@ -103,6 +103,13 @@ describe('T22 workspace_pick_refusal_texts', () => {
         expect(words.folderRefusedOverlap).not.toBe(words.folderRefusedUnusable)
     })
 
+    test('T37 workspace_pick_refusal_has_its_own_text_for_the_sync_folder', () => {
+        const literal = { ...words, folderRefusedUnusable: 'G', folderRefusedSyncFolder: 'S' }
+        expect(workspacePickRefusal('sync-folder', null, literal)).toBe('S')
+        expect(workspacePickRefusal('sync-folder', '\\\\nas\\s', words)).toBe(words.folderRefusedSyncFolder)
+        expect(words.folderRefusedSyncFolder).not.toBe(words.folderRefusedUnusable)
+    })
+
     test('unknown codes keep the generic text, and the existing codes are unchanged', () => {
         for (const code of ['unusable', 'io', 'nonsense']) {
             expect(workspacePickRefusal(code, '\\\\nas\\s', words), code).toBe(words.folderRefusedUnusable)

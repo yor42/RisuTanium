@@ -283,6 +283,7 @@ export const FOLDER_UNSUPPORTED_FS_TEXT = "This folder's file system cannot repl
 export const FOLDER_UNVERIFIABLE_WRITE_TEXT = 'The file could not be checked safely; nothing was done.'
 export const FOLDER_IO_WRITE_TEXT = 'The file could not be written; nothing was changed.'
 export const FOLDER_NOT_ALLOWED_TEXT = 'This folder access does not allow that; nothing was done.'
+export const FOLDER_SYNC_FOLDER_TEXT = 'This is the folder the app syncs backups to; it cannot be used by tools. Nothing was done.'
 export const FOLDER_COPY_FAILED_TEXT = 'A copy of the file for Undo could not be saved, so nothing was written.'
 export const FOLDER_UNKNOWN_TEXT = 'The folder did not answer, so the file may or may not have changed. Read it before trying again.'
 export const FOLDER_DESTINATION_EXISTS_TEXT = 'A file already exists at the destination; nothing was moved.'
@@ -323,6 +324,8 @@ export function folderSharedCodeContent(name: string, code: FolderCode): RPCTool
         case 'no-right':
         case 'once-used':
             return plain(FOLDER_NOT_ALLOWED_TEXT)
+        case 'sync-folder':
+            return plain(FOLDER_SYNC_FOLDER_TEXT)
         default:
             return null
     }
@@ -343,6 +346,7 @@ export function folderCodeTag(code: FolderCode): StepTag {
         case 'invalid':
         case 'no-right':
         case 'once-used':
+        case 'sync-folder':
             return { outcome: 'refused', reason: 'floor' }
         case 'root-missing':
         case 'identity-changed':

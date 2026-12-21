@@ -91,7 +91,7 @@ const PRE_GRANT_TAGS: [FolderCode, unknown][] = [
     ['changed', { outcome: 'refused' }],
     ...(['app-data', 'drive-root', 'profile-root', 'floor-dir', 'unusable', 'not-exact', 'not-found', 'in-use', 'read-only', 'unsupported-fs', 'unverifiable', 'too-large', 'io'] as FolderCode[]).map((code): [FolderCode, unknown] => [code, { outcome: 'error' }]),
 ]
-const GRANT_TOOL_CODES: FolderCode[] = ['bad-handle', 'grant-expired', 'no-right', 'once-used', 'identity-changed', 'root-revoked']
+const GRANT_TOOL_CODES: FolderCode[] = ['bad-handle', 'grant-expired', 'no-right', 'once-used', 'identity-changed', 'root-revoked', 'sync-folder']
 const PICK_TIME_CODES: FolderCode[] = ['claim-gone', 'overlap', 'not-saved', 'run-limit', 'other-share', 'this-pc', 'wsl-folder', 'profile-share', 'provider-unsupported', 'store-write-failed']
 const GRANT_ERA_CODES = FOLDER_CODES.slice(FOLDER_CODES.indexOf('bad-handle'))
 
@@ -103,6 +103,7 @@ describe('the grant-era codes (D1-3a)', () => {
             ['no-right', { outcome: 'refused', reason: 'floor' }, [{ type: 'text', text: 'This folder access does not allow that; nothing was done.' }]],
             ['once-used', { outcome: 'refused', reason: 'floor' }, [{ type: 'text', text: 'This folder access does not allow that; nothing was done.' }]],
             ['identity-changed', { outcome: 'refused', reason: 'folder-missing' }, folderMissingToolContent('folder_write')],
+            ['sync-folder', { outcome: 'refused', reason: 'floor' }, [{ type: 'text', text: 'This is the folder the app syncs backups to; it cannot be used by tools. Nothing was done.' }]],
         ]
         for (const [code, tag, content] of expected) {
             expect(folderCodeTag(code), code).toEqual(tag)
@@ -112,7 +113,7 @@ describe('the grant-era codes (D1-3a)', () => {
     })
 
     test('C3 grant_code_refusals_do_not_cap_the_run', () => {
-        expect(GRANT_ERA_CODES).toHaveLength(16)
+        expect(GRANT_ERA_CODES).toHaveLength(17)
         for (const code of GRANT_ERA_CODES) {
             const state = newToolLoop(null)
             state.maxConsecutiveErrors = 1

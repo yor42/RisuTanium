@@ -24,6 +24,7 @@ use super::commands::{prepare_args, prepare_write, settle_write, Ctx, PickReply,
 use super::fake::{logical, Calls, Fail, Fake, FinalMode, Hold, NodeKind, Op};
 use super::grants::{new_state as new_grants, GrantsLock};
 use super::roots::{new_state, roots_file_path, EnvInput, Policy, RawEnv, RootsLock};
+use super::sync_fence::SyncSource;
 use super::walk;
 use super::write::{DeleteArgs, MoveArgs, RemoveTempArgs, WriteArgs, WRITE_MAX};
 use super::write_record::{WriteRecord, WriteReply, OUTCOME_UNKNOWN};
@@ -90,6 +91,7 @@ impl<F: FolderWriteFs> Rig<F> {
             roots_path: &self.roots_path,
             env: &self.env,
             policy: self.policy,
+            sync: SyncSource::Off,
         }
     }
 
