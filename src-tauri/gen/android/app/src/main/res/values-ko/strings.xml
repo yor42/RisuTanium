@@ -11,4 +11,6 @@
     <string name="exit_record_title">충돌 기록</string>
     <string name="exit_record_copy">복사</string>
     <string name="exit_record_copied">복사됨</string>
+    <string name="keepalive_restore_percent">백업 복원 중: %1$d%%</string>
+    <string name="keepalive_restore">백업 복원 중</string>
 </resources>

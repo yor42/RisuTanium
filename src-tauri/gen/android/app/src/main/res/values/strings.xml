@@ -13,4 +13,6 @@
     <string name="exit_record_title">Crash record</string>
     <string name="exit_record_copy">Copy</string>
     <string name="exit_record_copied">Copied</string>
+    <string name="keepalive_restore_percent">Restoring backup: %1$d%%</string>
+    <string name="keepalive_restore">Restoring backup</string>
 </resources>

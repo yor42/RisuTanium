@@ -438,7 +438,6 @@ impl Slot {
     }
 
     /// The body bytes read and checked (counted before each piece is written) while a job is `copying`, else -1. No I/O, no lock.
-    #[allow(dead_code)] // F2's Android wake-lock counter is the only reader
     pub(crate) fn copied_bytes(&self) -> i64 {
         if self.copying.load(Ordering::SeqCst) {
             i64::try_from(self.progress.bytes.load(Ordering::SeqCst)).unwrap_or(i64::MAX)
@@ -448,7 +447,6 @@ impl Slot {
     }
 
     /// The sum of the queued sizes while a job is `copying`, else -1. No I/O, no lock.
-    #[allow(dead_code)] // F2's Android wake-lock counter is the only reader
     pub(crate) fn planned_bytes(&self) -> i64 {
         if self.copying.load(Ordering::SeqCst) {
             i64::try_from(self.progress.planned_bytes.load(Ordering::SeqCst)).unwrap_or(i64::MAX)
@@ -1255,13 +1253,15 @@ pub(crate) fn slot_holds_job() -> bool {
 }
 
 /// The body bytes read and checked (counted before each piece is written) while the process slot is `copying`, else -1.
-#[allow(dead_code)] // F2's Android wake-lock counter is the only reader
+/// The Android JNI readers are the callers; other targets never call it.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub(crate) fn copied_bytes() -> i64 {
     slot().copied_bytes()
 }
 
 /// The sum of the queued sizes while the process slot is `copying`, else -1.
-#[allow(dead_code)] // F2's Android wake-lock counter is the only reader
+/// The Android JNI readers are the callers; other targets never call it.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub(crate) fn planned_bytes() -> i64 {
     slot().planned_bytes()
 }
