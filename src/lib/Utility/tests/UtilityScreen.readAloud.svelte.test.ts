@@ -24,6 +24,8 @@ const rig = vi.hoisted(() => ({
     gate: null as Promise<void> | null,
     openManager: vi.fn(() => true),
     stopTTS: vi.fn(),
+    channel: false,
+    openSpeechSettings: vi.fn(async () => true),
 }))
 
 vi.mock(import('src/ts/stores.svelte'), () => {
@@ -44,6 +46,11 @@ vi.mock('src/ts/model/modellist', async () => {
 })
 vi.mock('../../UI/ModelList.svelte', () => ({ default: (_anchor: unknown) => {} }))
 vi.mock('src/ts/process/tts', () => ({ stopTTS: rig.stopTTS }))
+vi.mock('src/ts/android/ttsBridge', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('src/ts/android/ttsBridge')>()),
+    canOpenSpeechSettings: () => rig.channel,
+    openSpeechSettings: rig.openSpeechSettings,
+}))
 vi.mock('src/ts/manager/managerOpen', async (importOriginal) => ({
     ...(await importOriginal<typeof import('src/ts/manager/managerOpen')>()),
     openManager: rig.openManager,
@@ -197,6 +204,8 @@ beforeEach(async () => {
     rig.gate = null
     rig.openManager.mockClear()
     rig.stopTTS.mockClear()
+    rig.channel = false
+    rig.openSpeechSettings.mockClear()
     resetVoiceStoreForTests()
     resetVoiceEventsForTests()
     resetManualReaderForTests()
@@ -445,15 +454,47 @@ describe('T-U7: server failures', () => {
 })
 
 describe('T-U8: no speech engine', () => {
-    test('says the device voice is not available and never builds an utterance', async () => {
+    test('T4: says the device has no speech engine, offers Voice settings and never builds an utterance', async () => {
         const speech = installSpeech({ engine: false })
         await seedVoices()
         const id = makeAssistant('Xena')
         await setBinding(id, { selection: 'profile', profileId: 'V' })
         const root = open(id)
         await click(byId(root, 'utility-read-aloud'))
-        await vi.waitFor(() => expect(byId(root, 'utility-read-aloud-notice')?.textContent).toContain(t.failDevice))
+        await vi.waitFor(() => expect(byId(root, 'utility-read-aloud-notice')?.textContent).toContain(t.failNoDeviceSpeech))
+        expect(byId(root, 'utility-read-aloud-action')!.textContent?.trim()).toBe(t.voiceSettings)
         expect(speech.constructed.count).toBe(0)
+    })
+})
+
+describe('A3: no voice data for the language', () => {
+    async function languageFailure(): Promise<HTMLElement> {
+        const speech = installSpeech()
+        await seedVoices()
+        const id = makeAssistant('Xena')
+        await setBinding(id, { selection: 'profile', profileId: 'V' })
+        const root = open(id)
+        await click(byId(root, 'utility-read-aloud'))
+        await vi.waitFor(() => expect(speech.utterances).toHaveLength(1))
+        speech.utterances[0].onerror?.({ error: 'language-unavailable' })
+        await vi.waitFor(() => expect(byId(root, 'utility-read-aloud-notice')?.textContent).toContain(t.failLanguageData))
+        return root
+    }
+
+    test('T5: with a host channel the notice button opens the speech settings, not the Voice section', async () => {
+        rig.channel = true
+        const root = await languageFailure()
+        const action = byId(root, 'utility-read-aloud-action')!
+        expect(action.textContent?.trim()).toBe(t.openSpeechSettings)
+        await click(action)
+        expect(rig.openSpeechSettings).toHaveBeenCalledTimes(1)
+        expect(rig.openManager).not.toHaveBeenCalled()
+    })
+
+    test('T5b: without a host channel the notice has no button', async () => {
+        rig.channel = false
+        const root = await languageFailure()
+        expect(byId(root, 'utility-read-aloud-action')).toBeNull()
     })
 })
 

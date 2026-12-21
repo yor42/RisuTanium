@@ -6842,6 +6842,12 @@ export const languageSpanish = {
             failPrivate: "Este servidor está en tu red local. Permítelo en Voces de este dispositivo.",
             failUnplayable: "El servidor de voz envió audio que esta app no puede reproducir. Puedes seguir leyendo o reintentar.",
             failGeneric: "Voz no disponible. Puedes seguir leyendo o reintentar.",
+            failNoDeviceSpeech: "La voz del dispositivo no funciona en este momento. Comprueba que haya un motor de texto a voz activado en los ajustes de voz del dispositivo o elige otra voz.",
+            failLanguageData: "Este dispositivo no tiene datos de voz para este idioma. Instálalos en los ajustes de voz del dispositivo o elige otra voz.",
+            openSpeechSettings: "Ajustes de voz",
+            deviceVoiceOption: (name: string, language: string) => `${name} (${language})`,
+            deviceVoiceMissing: (name: string) => `${name} (no está en este dispositivo)`,
+            deviceVoicesNone: "No hay voces del dispositivo para elegir. Si este dispositivo tiene un motor de voz, se usa su voz predeterminada.",
         },
         servers: {
             unreachable: (server: string) => `No se pudo conectar con ${server}. Sus herramientas no están disponibles en esta respuesta.`,

@@ -19,7 +19,9 @@ vi.mock('../../../inFlightWork', async () => {
     }
 })
 
-import { createNativeSpeechAdapter, type NativeHost, type NativeUtterance, type NativeVoice } from '../adapters/nativeSpeech'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { createNativeSpeechAdapter, nativeFailureOf, type NativeHost, type NativeUtterance, type NativeVoice } from '../adapters/nativeSpeech'
 import type { NativeSpeechHandle, SpeechAdapter } from '../types'
 import { cancelTTSPlayback } from '../../../ttsPlayback'
 import { inFlightKinds, resetInFlightForTest } from '../../../inFlightWork'
@@ -360,5 +362,105 @@ describe('stop and abort', () => {
         expect(host.spoken).toHaveLength(1)
         host.spoken[0].onend?.()
         expect(await playing).toEqual({ ok: true })
+    })
+})
+
+describe('device engines behind the bridge: failure kinds, readiness and voices', () => {
+    const fixture = JSON.parse(readFileSync(resolve(__dirname, '../../../../../../src-tauri/gen/android/app/src/test/resources/tts-host-messages.json'), 'utf8')) as {
+        codes: { error: string[], stop: string[] }
+    }
+
+    it('T2: a host error of language-unavailable ends the play with that kind, and voice-unavailable and hidden keep their own', async () => {
+        const host = fakeHost()
+        const adapter = createNativeSpeechAdapter({ voiceId: null }, { host: () => host })
+        for (const kind of ['language-unavailable', 'voice-unavailable', 'hidden']) {
+            const playing = (await handleOf(adapter)).play()
+            host.spoken[host.spoken.length - 1].onerror?.({ error: kind })
+            const result = await playing
+            expect(!result.ok && result.failure.kind).toBe(kind)
+        }
+    })
+
+    it('T19: one table maps every native error code, every stop code and the Web Speech codes', () => {
+        const expected: Record<string, string> = {
+            'language-unavailable': 'language-unavailable', 'voice-unavailable': 'voice-unavailable', 'hidden': 'hidden',
+            'not-ready': 'engine-unavailable', 'service': 'engine-unavailable',
+            'focus-denied': 'synthesis-error', 'synthesis': 'synthesis-error', 'output': 'synthesis-error',
+            'network': 'synthesis-error', 'invalid': 'synthesis-error',
+        }
+        expect(Object.keys(expected).sort()).toEqual([...fixture.codes.error].sort())
+        for (const code of fixture.codes.error) expect(nativeFailureOf(code).kind).toBe(expected[code])
+        for (const code of fixture.codes.stop) expect(nativeFailureOf(code).kind).toBe(code === 'hidden' ? 'hidden' : 'stopped')
+        for (const code of ['interrupted', 'canceled']) expect(nativeFailureOf(code).kind).toBe('stopped')
+        for (const code of ['synthesis-failed', 'audio-busy', 'not-allowed']) expect(nativeFailureOf(code).kind).toBe('synthesis-error')
+        expect(nativeFailureOf(undefined).kind).toBe('synthesis-error')
+    })
+
+    it('T16: an engine that is not ready ends start as engine-unavailable and nothing is spoken', async () => {
+        const host = { ...fakeHost(), ready: vi.fn(async () => 'no-engine' as const) }
+        const adapter = createNativeSpeechAdapter({ voiceId: null }, { host: () => host })
+        const result = await adapter.start({ text: 'Hi.' }, live())
+        expect(!result.ok && result.failure.kind).toBe('engine-unavailable')
+        expect(host.ready).toHaveBeenCalledTimes(1)
+        expect(host.spoken).toHaveLength(0)
+        expect(await adapter.listVoices!(live())).toEqual([])
+    })
+
+    it('MC-14439: a hidden page ends start as hidden before the engine is asked, so a broken engine shows no notice', async () => {
+        const host = { ...fakeHost(), ready: vi.fn(async () => 'no-engine' as const), hidden: () => true }
+        const adapter = createNativeSpeechAdapter({ voiceId: null }, { host: () => host })
+        const result = await adapter.start({ text: 'Hi.' }, live())
+        expect(!result.ok && result.failure.kind).toBe('hidden')
+        expect(host.ready).not.toHaveBeenCalled()
+        expect(host.spoken).toHaveLength(0)
+        const visible = { ...host, hidden: () => false }
+        const shown = await createNativeSpeechAdapter({ voiceId: null }, { host: () => visible }).start({ text: 'Hi.' }, live())
+        expect(!shown.ok && shown.failure.kind).toBe('engine-unavailable')
+    })
+
+    it('start waits for the engine, hands it the caller signal, and speaks once it is ready; an abort during the wait ends aborted', async () => {
+        let release: (state: 'ready' | 'no-engine') => void = () => {}
+        const seen: AbortSignal[] = []
+        const host = {
+            ...fakeHost(),
+            ready: (signal: AbortSignal) => {
+                seen.push(signal)
+                return new Promise<'ready' | 'no-engine'>((resolve) => { release = resolve })
+            },
+        }
+        const adapter = createNativeSpeechAdapter({ voiceId: null }, { host: () => host })
+        const controller = new AbortController()
+        const starting = adapter.start({ text: 'Hi.' }, controller.signal)
+        expect(seen[0]).toBe(controller.signal)
+        controller.abort()
+        release('ready')
+        expect(await starting).toMatchObject({ ok: false, failure: { kind: 'aborted' } })
+        const second = adapter.start({ text: 'Hi.' }, live())
+        release('ready')
+        expect((await second).ok).toBe(true)
+    })
+
+    it('T6: the device voice list keeps installed, non-network voices only; a stored voice that is not usable is treated as missing', async () => {
+        const host = fakeHost([
+            { name: 'Local', voiceURI: 'local', lang: 'en-US', installed: true, network: false },
+            { name: 'Absent', voiceURI: 'absent', lang: 'en-US', installed: false, network: false },
+            { name: 'Cloud', voiceURI: 'cloud', lang: 'en-US', installed: true, network: true },
+            { name: 'Plain', voiceURI: 'plain', lang: 'ko-KR' },
+        ])
+        const adapter = createNativeSpeechAdapter({ voiceId: null }, { host: () => host })
+        expect((await adapter.listVoices!(live())).map((voice) => voice.id)).toEqual(['local', 'plain'])
+        for (const id of ['absent', 'cloud']) {
+            const result = await createNativeSpeechAdapter({ voiceId: id }, { host: () => host }).start({ text: 'Hi.' }, live())
+            expect(!result.ok && result.failure.kind).toBe('voice-unavailable')
+        }
+        expect((await createNativeSpeechAdapter({ voiceId: 'local' }, { host: () => host }).start({ text: 'Hi.' }, live())).ok).toBe(true)
+    })
+
+    it('capabilities report the host availability when the host knows it', () => {
+        const states = ['unknown', 'unavailable', 'available'] as const
+        for (const state of states) {
+            const host = { ...fakeHost(), availability: () => state }
+            expect(createNativeSpeechAdapter({ voiceId: null }, { host: () => host }).capabilities().availability).toBe(state)
+        }
     })
 })

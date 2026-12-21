@@ -165,6 +165,26 @@ sealed class BridgeCommand {
   data class SchedOutboxConsume(val id: Int, val key: String) : SchedCommand()
   // A known method with a wrong argument list and an id: answered with an `other` error.
   data class SchedMalformed(val id: Int, val method: String) : SchedCommand()
+
+  // The device-voice bridge. Every command carries the page nonce first; a request without an integer id
+  // has nobody to answer and is dropped, and so is any command with a wrong argument list.
+  sealed class TtsCommand : BridgeCommand() {
+    abstract val page: String
+  }
+  data class TtsPage(override val page: String) : TtsCommand()
+  data class TtsInit(override val page: String, val id: Int) : TtsCommand()
+  data class TtsVoices(override val page: String, val id: Int) : TtsCommand()
+  data class TtsOpenSettings(override val page: String, val id: Int) : TtsCommand()
+  data class TtsSpeak(
+    override val page: String,
+    val utterance: String,
+    val text: String,
+    val voice: String?,
+    val locale: String?,
+    val rate: Double?,
+    val pitch: Double?
+  ) : TtsCommand()
+  data class TtsStop(override val page: String, val utterance: String) : TtsCommand()
 }
 
 // Largest magnitude a double holds exactly as an integer.
@@ -200,7 +220,69 @@ fun toCommand(bridge: String, method: String, args: List<Any?>, id: Any?): Bridg
   "keyVault" -> keyVaultCommand(method, args, id)
   "appUpdate" -> appUpdateCommand(method, args, id)
   "sched" -> schedCommand(method, args, id)
+  "tts" -> ttsCommand(method, args, id)
   else -> null
+}
+
+// Bounds of the device-voice arguments: the page nonce and the utterance id, a voice name, a locale tag.
+private const val TTS_VOICE_MAX = 256
+private const val TTS_LOCALE_MAX = 64
+
+private fun isAsciiAlnum(char: Char): Boolean = char in 'a'..'z' || char in 'A'..'Z' || char in '0'..'9'
+
+// 16 to 64 letters and digits.
+fun isTtsPage(value: Any?): Boolean =
+  value is String && value.length in 16..64 && value.all { isAsciiAlnum(it) }
+
+// 1 to 64 letters, digits and hyphens.
+fun isTtsUtteranceId(value: Any?): Boolean =
+  value is String && value.length in 1..64 && value.all { isAsciiAlnum(it) || it == '-' }
+
+private fun finiteNumber(value: Any?): Double? = when (value) {
+  is Int, is Long, is Short, is Byte -> (value as Number).toDouble()
+  is Double -> value.takeIf { it.isFinite() }
+  is Float -> value.toDouble().takeIf { it.isFinite() }
+  else -> null
+}
+
+// A page nonce first in every command. Rate and pitch are finite and clamped; a voice or locale is null or a
+// bounded non-empty string. Anything else is dropped.
+private fun ttsCommand(method: String, args: List<Any?>, id: Any?): BridgeCommand? {
+  val page = args.getOrNull(0)
+  if (!isTtsPage(page)) return null
+  val nonce = page as String
+  fun request(make: (Int) -> BridgeCommand): BridgeCommand? {
+    if (args.size != 1) return null
+    return make(intArg(id) ?: return null)
+  }
+  return when (method) {
+    "page" -> if (args.size == 1) BridgeCommand.TtsPage(nonce) else null
+    "init" -> request { BridgeCommand.TtsInit(nonce, it) }
+    "voices" -> request { BridgeCommand.TtsVoices(nonce, it) }
+    "openSettings" -> request { BridgeCommand.TtsOpenSettings(nonce, it) }
+    "stop" -> if (args.size == 2 && isTtsUtteranceId(args[1])) BridgeCommand.TtsStop(nonce, args[1] as String) else null
+    "speak" -> {
+      if (args.size != 7 || !isTtsUtteranceId(args[1])) return null
+      val text = args[2] as? String ?: return null
+      if (text.isBlank() || text.length > TTS_TEXT_MAX) return null
+      fun optionalText(index: Int, max: Int): Pair<Boolean, String?> {
+        val value = args[index] ?: return Pair(true, null)
+        return if (value is String && value.isNotEmpty() && value.length <= max) Pair(true, value) else Pair(false, null)
+      }
+      fun optionalRate(index: Int): Pair<Boolean, Double?> {
+        val value = args[index] ?: return Pair(true, null)
+        val number = finiteNumber(value) ?: return Pair(false, null)
+        return Pair(true, number.coerceIn(TTS_RATE_MIN, TTS_RATE_MAX))
+      }
+      val (voiceOk, voice) = optionalText(3, TTS_VOICE_MAX)
+      val (localeOk, locale) = optionalText(4, TTS_LOCALE_MAX)
+      val (rateOk, rate) = optionalRate(5)
+      val (pitchOk, pitch) = optionalRate(6)
+      if (!voiceOk || !localeOk || !rateOk || !pitchOk) return null
+      BridgeCommand.TtsSpeak(nonce, args[1] as String, text, voice, locale, rate, pitch)
+    }
+    else -> null
+  }
 }
 
 // The longest page instance id the host accepts.

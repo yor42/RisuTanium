@@ -74,6 +74,12 @@ export type SpeechFailureKind =
     | 'unavailable'
     | 'voice-unavailable'
     | 'synthesis-error'
+    /** The device has no data for the language of the voice or the text. */
+    | 'language-unavailable'
+    /** The device has no speech engine, or it did not come up. */
+    | 'engine-unavailable'
+    /** The page was hidden, so nothing may speak; a reading that ends this way ends stopped, with no notice. */
+    | 'hidden'
 
 export interface SpeechFailure {
     kind: SpeechFailureKind

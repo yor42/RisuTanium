@@ -3,6 +3,7 @@ package io.github.yor42.risutanium
 import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.os.Build
+import android.util.Log
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -24,9 +25,14 @@ const val RENDERER_LOSS_LIMIT = 3
 // the process unless every WebView of the renderer handles its loss, so this client answers true
 // for each view it wraps. The delegate is immutable because shouldInterceptRequest runs off the
 // main thread. No override calls super: the delegate's result is the result.
+//
+// onPageStart runs before every main-frame document load is forwarded, so that the host learns of a new
+// document as early as the page-start callback allows. A throwing callback never blocks the forward. The default sits
+// before the trailing onGone so a call with the loss lambda last still compiles.
 @RequiresApi(Build.VERSION_CODES.O)
 class RendererLossClient(
   private val wry: WebViewClient,
+  private val onPageStart: (WebView?) -> Unit = {},
   private val onGone: (WebView?, Boolean) -> Boolean
 ) : WebViewClient() {
   override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? =
@@ -36,6 +42,15 @@ class RendererLossClient(
     wry.shouldOverrideUrlLoading(view, request)
 
   override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+    try {
+      onPageStart(view)
+    } catch (error: Exception) {
+      // The class name only: the exception text can quote a url. A failing log never blocks the forward either.
+      try {
+        Log.w("RendererLoss", "page start callback failed: ${error.javaClass.name}")
+      } catch (_: Exception) {
+      }
+    }
     wry.onPageStarted(view, url, favicon)
   }
 

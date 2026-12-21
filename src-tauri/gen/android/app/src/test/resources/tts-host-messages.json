@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "page": "0123456789abcdef0123456789abcdef",
+  "utterance": "0123456789abcdef0123456789abcdef-1",
+  "pageToHost": [
+    {"name": "page", "message": "{\"bridge\":\"tts\",\"method\":\"page\",\"args\":[\"0123456789abcdef0123456789abcdef\"]}"},
+    {"name": "init", "message": "{\"bridge\":\"tts\",\"method\":\"init\",\"args\":[\"0123456789abcdef0123456789abcdef\"],\"id\":7}"},
+    {"name": "voices", "message": "{\"bridge\":\"tts\",\"method\":\"voices\",\"args\":[\"0123456789abcdef0123456789abcdef\"],\"id\":8}"},
+    {"name": "openSettings", "message": "{\"bridge\":\"tts\",\"method\":\"openSettings\",\"args\":[\"0123456789abcdef0123456789abcdef\"],\"id\":9}"},
+    {"name": "speakNamedVoice", "message": "{\"bridge\":\"tts\",\"method\":\"speak\",\"args\":[\"0123456789abcdef0123456789abcdef\",\"0123456789abcdef0123456789abcdef-1\",\"Hello. 안녕하세요。\",\"en-us-x-sfg-local\",null,1,1.5]}"},
+    {"name": "speakLocale", "message": "{\"bridge\":\"tts\",\"method\":\"speak\",\"args\":[\"0123456789abcdef0123456789abcdef\",\"0123456789abcdef0123456789abcdef-2\",\"안녕\",null,\"ko-KR\",null,null]}"},
+    {"name": "stop", "message": "{\"bridge\":\"tts\",\"method\":\"stop\",\"args\":[\"0123456789abcdef0123456789abcdef\",\"0123456789abcdef0123456789abcdef-1\"]}"}
+  ],
+  "dropped": [
+    {"name": "pageTooShort", "message": "{\"bridge\":\"tts\",\"method\":\"page\",\"args\":[\"0123456789abcde\"]}"},
+    {"name": "pageHyphen", "message": "{\"bridge\":\"tts\",\"method\":\"page\",\"args\":[\"0123456789abcdef-123456789abcdef\"]}"},
+    {"name": "initWithoutId", "message": "{\"bridge\":\"tts\",\"method\":\"init\",\"args\":[\"0123456789abcdef0123456789abcdef\"]}"},
+    {"name": "initWrongArity", "message": "{\"bridge\":\"tts\",\"method\":\"init\",\"args\":[\"0123456789abcdef0123456789abcdef\",1],\"id\":7}"},
+    {"name": "speakBadId", "message": "{\"bridge\":\"tts\",\"method\":\"speak\",\"args\":[\"0123456789abcdef0123456789abcdef\",\"bad id\",\"x\",null,null,null,null]}"},
+    {"name": "speakBlankText", "message": "{\"bridge\":\"tts\",\"method\":\"speak\",\"args\":[\"0123456789abcdef0123456789abcdef\",\"0123456789abcdef0123456789abcdef-1\",\"  \",null,null,null,null]}"},
+    {"name": "speakWrongArity", "message": "{\"bridge\":\"tts\",\"method\":\"speak\",\"args\":[\"0123456789abcdef0123456789abcdef\",\"0123456789abcdef0123456789abcdef-1\",\"x\"]}"},
+    {"name": "speakStringRate", "message": "{\"bridge\":\"tts\",\"method\":\"speak\",\"args\":[\"0123456789abcdef0123456789abcdef\",\"0123456789abcdef0123456789abcdef-1\",\"x\",null,null,\"1\",null]}"},
+    {"name": "unknownMethod", "message": "{\"bridge\":\"tts\",\"method\":\"pause\",\"args\":[\"0123456789abcdef0123456789abcdef\"],\"id\":1}"}
+  ],
+  "hostToPage": [
+    {"name": "initOk", "json": "{\"id\":7,\"method\":\"tts.init\",\"ok\":true,\"voices\":[{\"name\":\"en-us-x-sfg-local\",\"lang\":\"en-US\",\"installed\":true,\"network\":false},{\"name\":\"ko-kr-x-ism-network\",\"lang\":\"ko-KR\",\"installed\":false,\"network\":true}],\"defaultVoice\":\"en-us-x-sfg-local\"}"},
+    {"name": "voicesNone", "json": "{\"id\":8,\"method\":\"tts.voices\",\"ok\":true,\"voices\":[],\"defaultVoice\":null}"},
+    {"name": "initEngineMissing", "json": "{\"id\":7,\"method\":\"tts.init\",\"ok\":false,\"code\":\"engine-missing\"}"},
+    {"name": "initTimeout", "json": "{\"id\":7,\"method\":\"tts.init\",\"ok\":false,\"code\":\"init-timeout\"}"},
+    {"name": "settingsOk", "json": "{\"id\":9,\"method\":\"tts.openSettings\",\"ok\":true}"},
+    {"name": "settingsNone", "json": "{\"id\":9,\"method\":\"tts.openSettings\",\"ok\":false}"},
+    {"name": "eventStart", "json": "{\"event\":\"tts\",\"id\":\"0123456789abcdef0123456789abcdef-1\",\"type\":\"start\"}"},
+    {"name": "eventDone", "json": "{\"event\":\"tts\",\"id\":\"0123456789abcdef0123456789abcdef-1\",\"type\":\"done\"}"},
+    {"name": "eventErrorLanguage", "json": "{\"event\":\"tts\",\"id\":\"0123456789abcdef0123456789abcdef-1\",\"type\":\"error\",\"code\":\"language-unavailable\"}"},
+    {"name": "eventStopHidden", "json": "{\"event\":\"tts\",\"id\":\"0123456789abcdef0123456789abcdef-1\",\"type\":\"stop\",\"code\":\"hidden\"}"}
+  ],
+  "codes": {
+    "initFailure": ["engine-missing", "init-failed", "init-timeout"],
+    "error": ["language-unavailable", "voice-unavailable", "focus-denied", "hidden", "not-ready", "synthesis", "service", "output", "network", "invalid"],
+    "stop": ["stopped", "superseded", "hidden", "focus-lost", "page"]
+  }
+}

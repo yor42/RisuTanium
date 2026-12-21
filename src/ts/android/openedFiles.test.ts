@@ -293,7 +293,7 @@ describe('androidOpenedFilesImport over the host channel', () => {
         androidOpenedFilesImport()
         await settle()
         await answer(0, [[{ uri: 'content://x/1', name: 'a.charx' }]], 1)
-        expect(order.filter((step) => step !== 'subscribe')).toEqual(['take', 'confirm', 'import'])
+        expect(order.filter((step) => step !== 'subscribe' && step !== 'page')).toEqual(['take', 'confirm', 'import'])
     })
 
     test('an empty reply imports nothing and confirms nothing', async () => {

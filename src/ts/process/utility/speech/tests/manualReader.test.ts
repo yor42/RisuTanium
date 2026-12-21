@@ -252,6 +252,19 @@ describe('device speech and the other outcomes', () => {
         expect(await second.ended).toEqual({ kind: 'failed', failure: { kind: 'synthesis-error' } })
     })
 
+    it('T21: a hidden failure, from the start or from the playing handle, ends stopped with no failure; other device failures still end failed', async () => {
+        expect(await startManualReading(failingAdapter({ kind: 'hidden' }), { text: 'x' }, CONTEXT).ended).toEqual({ kind: 'stopped' })
+        const native = fakeNative()
+        const reading = startManualReading(nativeAdapter(native), { text: 'x' }, CONTEXT)
+        await flush()
+        native.finish({ ok: false, failure: { kind: 'hidden' } })
+        expect(await reading.ended).toEqual({ kind: 'stopped' })
+        expect(await startManualReading(failingAdapter({ kind: 'language-unavailable' }), { text: 'x' }, CONTEXT).ended)
+            .toEqual({ kind: 'failed', failure: { kind: 'language-unavailable' } })
+        expect(await startManualReading(failingAdapter({ kind: 'engine-unavailable' }), { text: 'x' }, CONTEXT).ended)
+            .toEqual({ kind: 'failed', failure: { kind: 'engine-unavailable' } })
+    })
+
     it('a start that resolves after the reading was superseded never plays and stops its handle', async () => {
         let release: () => void = () => {}
         const held = new Promise<void>((resolve) => { release = resolve })

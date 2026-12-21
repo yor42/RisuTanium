@@ -22,6 +22,8 @@ const rig = vi.hoisted(() => ({
     store: null as unknown,
     node: false,
     refuseProfile: null as ((id: string) => boolean) | null,
+    channel: false,
+    openSpeechSettings: vi.fn(async () => true),
 }))
 
 vi.mock(import('src/ts/stores.svelte'), () => {
@@ -47,6 +49,11 @@ vi.mock('src/ts/platform', async (importOriginal) => {
     const original = await importOriginal<typeof import('src/ts/platform')>()
     return { ...original, get isNodeServer() { return rig.node } }
 })
+vi.mock('src/ts/android/ttsBridge', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('src/ts/android/ttsBridge')>()),
+    canOpenSpeechSettings: () => rig.channel,
+    openSpeechSettings: rig.openSpeechSettings,
+}))
 vi.mock('src/ts/process/utility/speech/voiceStore', async (importOriginal) => {
     const original = await importOriginal<typeof import('src/ts/process/utility/speech/voiceStore')>()
     return {
@@ -209,6 +216,8 @@ beforeEach(async () => {
     rig.store = store
     rig.node = false
     rig.refuseProfile = null
+    rig.channel = false
+    rig.openSpeechSettings.mockClear()
     resetVoiceStoreForTests()
     resetVoiceEventsForTests()
     resetManualReaderForTests()
@@ -514,15 +523,70 @@ describe('Test voice', () => {
         expect(speech.spoken).toHaveLength(1)
     })
 
-    test('T-U8 (Voice section): with no speech engine the test says so and never builds an utterance', async () => {
+    test('T-U8 (Voice section) and T4: with no speech engine the test says so and never builds an utterance', async () => {
         const speech = installSpeech({ engine: false })
         await seedVoices()
         const id = makeAssistant('Xena')
         await setBinding(id, { selection: 'profile', profileId: 'V' })
         const root = await openDetail(id)
         await click(byId(root, 'manager-voice-test-play'))
-        await vi.waitFor(() => expect(byId(root, 'manager-voice-test-notice')?.textContent).toContain(t.failDevice))
+        await vi.waitFor(() => expect(byId(root, 'manager-voice-test-notice')?.textContent).toContain(t.failNoDeviceSpeech))
         expect(speech.constructed.count).toBe(0)
+    })
+
+    /** A speech engine whose utterances the test can fail with an engine code. */
+    function installFailingSpeech(): Array<{ onerror: ((event: { error?: string }) => void) | null }> {
+        const utterances: Array<{ onerror: ((event: { error?: string }) => void) | null }> = []
+        class Utterance {
+            text: string
+            voice = null
+            lang = ''
+            rate = 1
+            pitch = 1
+            onend: (() => void) | null = null
+            onerror: ((event: { error?: string }) => void) | null = null
+            constructor(text: string) { this.text = text }
+        }
+        vi.stubGlobal('SpeechSynthesisUtterance', Utterance)
+        vi.stubGlobal('speechSynthesis', { getVoices: () => [], speak: (utterance: Utterance) => { utterances.push(utterance) }, cancel: vi.fn() })
+        return utterances
+    }
+
+    async function failedTest(code: string): Promise<HTMLElement> {
+        const utterances = installFailingSpeech()
+        await seedVoices()
+        const id = makeAssistant('Xena')
+        await setBinding(id, { selection: 'profile', profileId: 'V' })
+        const root = await openDetail(id)
+        await click(byId(root, 'manager-voice-test-play'))
+        await vi.waitFor(() => expect(utterances).toHaveLength(1))
+        utterances[0].onerror?.({ error: code })
+        await tick()
+        return root
+    }
+
+    test('T15: a language with no voice data shows the notice, and with a host channel a button that opens the speech settings', async () => {
+        rig.channel = true
+        const root = await failedTest('language-unavailable')
+        await vi.waitFor(() => expect(byId(root, 'manager-voice-test-notice')?.textContent).toContain(t.failLanguageData))
+        const action = byId(root, 'manager-voice-test-action')!
+        expect(action.textContent?.trim()).toBe(t.openSpeechSettings)
+        await click(action)
+        expect(rig.openSpeechSettings).toHaveBeenCalledTimes(1)
+    })
+
+    test('T15: without a host channel the language notice has no button', async () => {
+        rig.channel = false
+        const root = await failedTest('language-unavailable')
+        await vi.waitFor(() => expect(byId(root, 'manager-voice-test-notice')?.textContent).toContain(t.failLanguageData))
+        expect(byId(root, 'manager-voice-test-action')).toBeNull()
+    })
+
+    test('T21: a hidden page ends the test stopped, with no notice', async () => {
+        const root = await failedTest('hidden')
+        expect(byId(root, 'manager-voice-test-notice')).toBeNull()
+        expect((byId(root, 'manager-voice-test-play') as HTMLButtonElement).disabled).toBe(false)
+        expect((byId(root, 'manager-voice-test-stop') as HTMLButtonElement).disabled).toBe(true)
     })
 
     test('without a voice the test asks for one and does not start', async () => {
@@ -533,6 +597,105 @@ describe('Test voice', () => {
         expect(byId(root, 'manager-voice-test')!.textContent).toContain(t.testNeedsVoice)
         await click(byId(root, 'manager-voice-test-play'))
         expect(speech.spoken).toEqual([])
+    })
+})
+
+describe('T15: the voice field of a voice form follows its connection kind', () => {
+    interface FakeVoice { name: string, lang?: string, installed?: boolean, network?: boolean }
+    function installVoices(voices: FakeVoice[]): void {
+        class Utterance {
+            voice = null
+            lang = ''
+            rate = 1
+            pitch = 1
+            onend = null
+            onerror = null
+            constructor(public text: string) {}
+        }
+        vi.stubGlobal('SpeechSynthesisUtterance', Utterance)
+        vi.stubGlobal('speechSynthesis', { getVoices: () => voices, speak: () => {}, cancel: vi.fn() })
+    }
+
+    const DEVICE_VOICES: FakeVoice[] = [
+        { name: 'Zed', lang: 'en-US' },
+        { name: 'Amy', lang: 'en-US' },
+        { name: 'Minjun', lang: 'ko-KR' },
+        { name: 'Free' },
+        { name: 'Net', lang: 'en-GB', network: true },
+        { name: 'Nodata', lang: 'de-DE', installed: false },
+    ]
+
+    async function openForm(profileId: string | null, connectionId: string): Promise<{ root: HTMLElement, field: HTMLElement }> {
+        await seedVoices()
+        await upsertProfile('G', { connectionId: 'dev', label: 'Gone', voice: 'Gone voice' })
+        const id = makeAssistant('Xena')
+        const root = await openDetail(id)
+        await openDialog(root)
+        if (profileId === null) {
+            await click(byId(root, 'manager-voices-add-profile'))
+            await setValue(byId(root, 'manager-voices-prof-connection'), connectionId)
+        } else {
+            await click(byId(row(root, 'manager-voices-profile', 'profile-id', profileId), 'manager-voices-profile-edit'))
+        }
+        await tick()
+        return { root, field: byId(root, 'manager-voices-prof-voice')! }
+    }
+
+    test('a device connection offers a select: the default first, then installed voices grouped by language, network and data-less voices left out', async () => {
+        installVoices(DEVICE_VOICES)
+        const { root } = await openForm(null, 'dev')
+        await vi.waitFor(() => expect(byId(root, 'manager-voices-prof-voice')!.querySelectorAll('option').length).toBeGreaterThan(1))
+        const field = byId(root, 'manager-voices-prof-voice') as HTMLSelectElement
+        expect(field.tagName).toBe('SELECT')
+        const options = Array.from(field.querySelectorAll('option'))
+        expect(options.map((option) => option.value)).toEqual(['', 'Amy', 'Zed', 'Minjun', 'Free'])
+        expect(options[0].textContent?.trim()).toBe(t.profileVoiceDefault)
+        const groups = Array.from(field.querySelectorAll('optgroup'))
+        expect(groups.map((group) => Array.from(group.querySelectorAll('option')).map((option) => option.value))).toEqual([['Amy', 'Zed'], ['Minjun']])
+        expect(groups.every((group) => group.label.length > 0)).toBe(true)
+        expect(options[1].textContent?.trim()).toBe(t.deviceVoiceOption('Amy', 'en-US'))
+        expect(field.value).toBe('')
+    })
+
+    test('a server connection keeps the free text input for the voice name the server expects', async () => {
+        installVoices(DEVICE_VOICES)
+        const { field } = await openForm(null, 'srvB')
+        expect(field.tagName).toBe('INPUT')
+    })
+
+    test('a stored voice the device no longer lists is kept and shown as missing; saving another edit keeps it', async () => {
+        installVoices(DEVICE_VOICES)
+        const { root } = await openForm('G', 'dev')
+        await vi.waitFor(() => expect(byId(root, 'manager-voices-prof-voice')!.querySelectorAll('option').length).toBeGreaterThan(2))
+        const field = byId(root, 'manager-voices-prof-voice') as HTMLSelectElement
+        const missing = Array.from(field.querySelectorAll('option')).find((option) => option.value === 'Gone voice')
+        expect(missing?.textContent?.trim()).toBe(t.deviceVoiceMissing('Gone voice'))
+        expect(field.value).toBe('Gone voice')
+        const base = voiceWrites()
+        await setValue(byId(root, 'manager-voices-prof-name'), 'Renamed')
+        await click(byId(root, 'manager-voices-prof-save'))
+        await vi.waitFor(() => expect(voiceWrites()).toBe(base + 1))
+        expect(fileJson().profiles.G.voice).toBe('Gone voice')
+        expect(fileJson().profiles.G.label).toBe('Renamed')
+    })
+
+    test('a device with no listed voice says so and keeps the default choice', async () => {
+        installVoices([])
+        const { root } = await openForm(null, 'dev')
+        await vi.waitFor(() => expect(byId(root, 'manager-voices-prof-voice-none')).not.toBeNull())
+        expect(byId(root, 'manager-voices-prof-voice-none')!.textContent).toContain(t.deviceVoicesNone)
+        expect((byId(root, 'manager-voices-prof-voice') as HTMLSelectElement).value).toBe('')
+    })
+
+    test('picking a listed voice saves its id', async () => {
+        installVoices(DEVICE_VOICES)
+        const { root } = await openForm(null, 'dev')
+        await vi.waitFor(() => expect(byId(root, 'manager-voices-prof-voice')!.querySelectorAll('option').length).toBeGreaterThan(1))
+        await setValue(byId(root, 'manager-voices-prof-voice'), 'Minjun')
+        const base = voiceWrites()
+        await click(byId(root, 'manager-voices-prof-save'))
+        await vi.waitFor(() => expect(voiceWrites()).toBe(base + 1))
+        expect(Object.values(fileJson().profiles).filter((profile) => profile.voice === 'Minjun')).toHaveLength(1)
     })
 })
 

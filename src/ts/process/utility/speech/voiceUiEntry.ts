@@ -4,6 +4,8 @@
  * imports no platform module, no assistant list and no legacy speech module; the caller injects the stop-everything function and
  * the assistant lookup.
  */
+import { createNativeSpeechAdapter } from './adapters/nativeSpeech'
+import type { VoiceChoice } from './types'
 export {
     copyProfile, getVoiceSnapshot, refreshVoiceSnapshot, removeConnection, removeProfile, setBinding, setDefaultProfile,
     upsertConnection, upsertProfile,
@@ -27,3 +29,9 @@ export {
 export type { ManualReading, ReadingContext, ReadingEnd } from './manualReader'
 export { prepareAutoReading } from './autoRead'
 export type { AutoReadEnv, AutoReadInput, AutoReadResult } from './autoRead'
+export { canOpenSpeechSettings, openSpeechSettings } from '../../../android/ttsBridge'
+
+/** The voices the device offers for the device-speech connection: installed, non-network, with their language. Empty when there is no engine. */
+export async function listDeviceVoices(signal: AbortSignal): Promise<VoiceChoice[]> {
+    return (await createNativeSpeechAdapter({ voiceId: null }).listVoices?.(signal)) ?? []
+}

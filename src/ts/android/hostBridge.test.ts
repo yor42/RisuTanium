@@ -7,9 +7,11 @@
  * Tests starting `guard:` pass with or without the channel code (compatibility); every other test names a rule a mutation of
  * `hostBridge.ts` must break.
  */
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { createHostChannelFake } from './hostChannelFake'
-import { connectHostBridge, gestureInsetLeft, hasOpenedFilesHost, hostChannelPresent, hostIme, hostRequest, hostPost, hostTouchExploration, importPickArm, importPickTake, importPickTakeAll, IMPORT_PICK_MAX_URI_CHARS, IMPORT_PICK_MAX_URIS, IMPORT_PICK_TAKE_BOUND_MS, keepAliveHost, openedFilesTake, replyNotificationsHost, subscribeAppUpdateProgress, systemBarsHost } from './hostBridge'
+import { connectHostBridge, gestureInsetLeft, hasOpenedFilesHost, hostChannelPresent, hostIme, hostRequest, hostPost, hostTouchExploration, importPickArm, importPickTake, importPickTakeAll, IMPORT_PICK_MAX_URI_CHARS, IMPORT_PICK_MAX_URIS, IMPORT_PICK_TAKE_BOUND_MS, hostPageNonce, keepAliveHost, openedFilesTake, replyNotificationsHost, subscribeAppUpdateProgress, subscribeTtsEvents, systemBarsHost } from './hostBridge'
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
@@ -41,8 +43,34 @@ describe('binding the channel', () => {
             { bridge: 'gestureInset', method: 'subscribe', args: [] },
             { bridge: 'ime', method: 'subscribe', args: [] },
             { bridge: 'accessibility', method: 'subscribe', args: [] },
+            { bridge: 'tts', method: 'page', args: [hostPageNonce()] },
         ])
         expect(fake.listeners()).toBe(1)
+    })
+
+    test('T24: the hello carries one per-document nonce that matches the host rule, and a different channel object gets the same one', () => {
+        const first = createHostChannelFake()
+        window.__risuTaniumHost = first.channel
+        connectHostBridge()
+        const nonce = hostPageNonce()
+        expect(nonce).toMatch(/^[A-Za-z0-9]{16,64}$/)
+        expect(first.postedTo('tts', 'page')).toEqual([{ bridge: 'tts', method: 'page', args: [nonce] }])
+        const second = createHostChannelFake()
+        window.__risuTaniumHost = second.channel
+        connectHostBridge()
+        connectHostBridge()
+        expect(second.postedTo('tts', 'page')).toEqual([{ bridge: 'tts', method: 'page', args: [nonce] }])
+        expect(hostPageNonce()).toBe(nonce)
+    })
+
+    test('a hello that cannot be sent is swallowed and the other subscribes still went out', () => {
+        const fake = createHostChannelFake()
+        fake.channel.postMessage.mockImplementation((message: string) => {
+            if (message.includes('"bridge":"tts"')) throw new Error('host failed')
+        })
+        window.__risuTaniumHost = fake.channel
+        expect(() => connectHostBridge()).not.toThrow()
+        expect(fake.postedTo('accessibility', 'subscribe')).toHaveLength(1)
     })
 
     test('a different channel object is bound anew: the old listener is detached, the new one subscribed, the inset back to 0', () => {
@@ -954,5 +982,55 @@ describe('taking every captured pick link (HB1)', () => {
         connectHostBridge()
         fake.channel.postMessage.mockImplementationOnce(() => { throw new Error('host failed') })
         expect(await importPickTakeAll(token)).toEqual([])
+    })
+})
+
+describe('the text-to-speech events over the channel', () => {
+    const fixture = JSON.parse(readFileSync(resolve(__dirname, '../../../src-tauri/gen/android/app/src/test/resources/tts-host-messages.json'), 'utf8')) as {
+        utterance: string
+        hostToPage: Array<{ name: string, json: string }>
+    }
+    const bytes = (name: string): string => {
+        const entry = fixture.hostToPage.find((candidate) => candidate.name === name)
+        if (!entry) throw new Error(`fixture lacks ${name}`)
+        return entry.json
+    }
+
+    test('the host events of the fixture reach a listener parsed, and a bad event reaches nobody', () => {
+        const fake = createHostChannelFake()
+        window.__risuTaniumHost = fake.channel
+        const seen: Array<unknown> = []
+        subscribeTtsEvents((event) => seen.push(event))
+        for (const name of ['eventStart', 'eventDone', 'eventErrorLanguage', 'eventStopHidden']) fake.deliver(bytes(name))
+        fake.deliver('{"event":"tts","id":5,"type":"done"}')
+        fake.deliver('{"event":"tts","id":"x","type":"bogus"}')
+        fake.deliver('{"event":"tts","id":"x","type":"error","code":7}')
+        expect(seen).toEqual([
+            { id: fixture.utterance, type: 'start' },
+            { id: fixture.utterance, type: 'done' },
+            { id: fixture.utterance, type: 'error', code: 'language-unavailable' },
+            { id: fixture.utterance, type: 'stop', code: 'hidden' },
+        ])
+    })
+
+    test('the unsubscribe stops the delivery; releasing the channel tells each listener once with null and clears them', () => {
+        const fake = createHostChannelFake()
+        window.__risuTaniumHost = fake.channel
+        const kept = vi.fn()
+        const dropped = vi.fn()
+        subscribeTtsEvents(kept)
+        subscribeTtsEvents(dropped)()
+        fake.deliver(bytes('eventDone'))
+        expect(kept).toHaveBeenCalledTimes(1)
+        expect(dropped).not.toHaveBeenCalled()
+        delete window.__risuTaniumHost
+        connectHostBridge()
+        expect(kept).toHaveBeenLastCalledWith(null)
+        expect(kept).toHaveBeenCalledTimes(2)
+        const later = createHostChannelFake()
+        window.__risuTaniumHost = later.channel
+        connectHostBridge()
+        later.deliver(bytes('eventDone'))
+        expect(kept).toHaveBeenCalledTimes(2)
     })
 })

@@ -194,6 +194,42 @@ class RendererLossTest {
     assertFalse(refused.onRenderProcessGone(null, detail(true)))
   }
 
+  // K13 (client half): every main-frame document load reaches the page-start callback, and a callback that
+  // throws never blocks the forward to wry.
+  @Test
+  fun everyPageStartCallsTheCallbackOnceAndStillForwardsToWry() {
+    val delegate = RecordingClient(null, false)
+    val seen = mutableListOf<WebView?>()
+    val client = RendererLossClient(delegate, onPageStart = { seen.add(it) }) { _, _ -> true }
+    client.onPageStarted(null, "http://tauri.localhost/", null)
+    assertEquals(listOf<WebView?>(null), seen)
+    assertEquals(listOf("started"), delegate.calls.map { it[0] })
+    assertEquals("http://tauri.localhost/", delegate.calls[0][2])
+    client.onPageStarted(null, "http://tauri.localhost/#b", null)
+    assertEquals(2, seen.size)
+    assertEquals("http://tauri.localhost/#b", delegate.calls[1][2])
+  }
+
+  @Test
+  fun aThrowingPageStartCallbackStillForwardsTheUrl() {
+    val delegate = RecordingClient(null, false)
+    val client = RendererLossClient(delegate, onPageStart = { throw IllegalStateException("boom") }) { _, _ -> true }
+    client.onPageStarted(null, "http://tauri.localhost/", null)
+    assertEquals(listOf("started"), delegate.calls.map { it[0] })
+    assertEquals("http://tauri.localhost/", delegate.calls[0][2])
+  }
+
+  @Test
+  fun thePageStartCallbackIsNotCalledByTheOtherForwards() {
+    val delegate = RecordingClient(null, false)
+    val seen = mutableListOf<WebView?>()
+    val client = RendererLossClient(delegate, onPageStart = { seen.add(it) }) { _, _ -> true }
+    client.onPageFinished(null, "http://tauri.localhost/")
+    client.doUpdateVisitedHistory(null, "http://tauri.localhost/", false)
+    client.onRenderProcessGone(null, detail(true))
+    assertTrue(seen.isEmpty())
+  }
+
   // ---- runRendererLoss ----
 
   private class FakeEffects(

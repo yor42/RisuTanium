@@ -730,4 +730,127 @@ class BridgeScopeTest {
       encodeSchedReply(5, "sync", SchedResult.Error("invalid-entry", "a\"b"))
     )
   }
+
+  // K10: the device-voice parser against the frozen page messages.
+  private val ttsPage = "0123456789abcdef0123456789abcdef"
+  private val ttsUtterance = "$ttsPage-1"
+
+  private fun ttsFixture(): JsonObj =
+    SchedJson.parse(javaClass.getResourceAsStream("/tts-host-messages.json")!!.readBytes()) as JsonObj
+
+  private fun ttsEntries(section: String): Map<String, String> =
+    (ttsFixture()[section] as JsonArr).items.map { it as JsonObj }.associate { it.str("name")!! to it.str("message")!! }
+
+  private fun plain(value: JsonValue?): Any? = when (value) {
+    is JsonStr -> value.value
+    is JsonNum -> value.toLongOrNull() ?: value.toFiniteDoubleOrNull()
+    is JsonArr -> value.items.map { plain(it) }
+    else -> null
+  }
+
+  // The message as the listener reads it: bridge, method, argument list and id.
+  private fun parsed(message: String): BridgeCommand? {
+    val request = SchedJson.parseText(message) as JsonObj
+    @Suppress("UNCHECKED_CAST")
+    val args = plain(request["args"]) as List<Any?>
+    return toCommand(request.str("bridge")!!, request.str("method")!!, args, plain(request["id"]))
+  }
+
+  @Test
+  fun everyFrozenPageMessageParsesToItsCommand() {
+    val messages = ttsEntries("pageToHost")
+    assertEquals(7, messages.size)
+    assertEquals(BridgeCommand.TtsPage(ttsPage), parsed(messages["page"]!!))
+    assertEquals(BridgeCommand.TtsInit(ttsPage, 7), parsed(messages["init"]!!))
+    assertEquals(BridgeCommand.TtsVoices(ttsPage, 8), parsed(messages["voices"]!!))
+    assertEquals(BridgeCommand.TtsOpenSettings(ttsPage, 9), parsed(messages["openSettings"]!!))
+    assertEquals(
+      BridgeCommand.TtsSpeak(ttsPage, ttsUtterance, "Hello. 안녕하세요。", "en-us-x-sfg-local", null, 1.0, 1.5),
+      parsed(messages["speakNamedVoice"]!!)
+    )
+    assertEquals(
+      BridgeCommand.TtsSpeak(ttsPage, "$ttsPage-2", "안녕", null, "ko-KR", null, null),
+      parsed(messages["speakLocale"]!!)
+    )
+    assertEquals(BridgeCommand.TtsStop(ttsPage, ttsUtterance), parsed(messages["stop"]!!))
+  }
+
+  @Test
+  fun everyFrozenBadPageMessageIsDropped() {
+    val dropped = ttsEntries("dropped")
+    assertEquals(9, dropped.size)
+    for ((name, message) in dropped) assertNull(name, parsed(message))
+  }
+
+  @Test
+  fun aPageNonceIsSixteenToSixtyFourLettersAndDigits() {
+    fun page(value: String) = toCommand("tts", "page", listOf(value), null)
+    assertNull(page("a".repeat(15)))
+    assertEquals(BridgeCommand.TtsPage("a".repeat(16)), page("a".repeat(16)))
+    assertEquals(BridgeCommand.TtsPage("Z9".repeat(32)), page("Z9".repeat(32)))
+    assertNull(page("a".repeat(65)))
+    assertNull(page("a".repeat(15) + "-"))
+    assertNull(page("a".repeat(15) + " "))
+    assertNull(toCommand("tts", "page", listOf(5), null))
+    assertNull(toCommand("tts", "page", emptyList(), null))
+  }
+
+  @Test
+  fun anUtteranceIdIsOneToSixtyFourLettersDigitsAndHyphens() {
+    fun stop(id: Any?) = toCommand("tts", "stop", listOf(ttsPage, id), null)
+    assertEquals(BridgeCommand.TtsStop(ttsPage, "a"), stop("a"))
+    assertEquals(BridgeCommand.TtsStop(ttsPage, "-".repeat(64)), stop("-".repeat(64)))
+    assertNull(stop(""))
+    assertNull(stop("a".repeat(65)))
+    assertNull(stop("a#0"))
+    assertNull(stop(null))
+    assertNull(toCommand("tts", "stop", listOf(ttsPage), null))
+  }
+
+  private fun speakArgs(text: Any? = "hi", voice: Any? = null, locale: Any? = null, rate: Any? = null, pitch: Any? = null) =
+    listOf(ttsPage, ttsUtterance, text, voice, locale, rate, pitch)
+
+  @Test
+  fun textIsBoundedAndNonBlank() {
+    assertNull(toCommand("tts", "speak", speakArgs(text = ""), null))
+    assertNull(toCommand("tts", "speak", speakArgs(text = " \n\t"), null))
+    assertNull(toCommand("tts", "speak", speakArgs(text = 5), null))
+    assertNotNull(toCommand("tts", "speak", speakArgs(text = "x".repeat(TTS_TEXT_MAX)), null))
+    assertNull(toCommand("tts", "speak", speakArgs(text = "x".repeat(TTS_TEXT_MAX + 1)), null))
+  }
+
+  @Test
+  fun rateAndPitchAreFiniteAndClamped() {
+    val low = toCommand("tts", "speak", speakArgs(rate = 0.01, pitch = -3), null) as BridgeCommand.TtsSpeak
+    assertEquals(0.25, low.rate!!, 0.0)
+    assertEquals(0.25, low.pitch!!, 0.0)
+    val high = toCommand("tts", "speak", speakArgs(rate = 99, pitch = 4.5), null) as BridgeCommand.TtsSpeak
+    assertEquals(4.0, high.rate!!, 0.0)
+    assertEquals(4.0, high.pitch!!, 0.0)
+    assertNull(toCommand("tts", "speak", speakArgs(rate = Double.NaN), null))
+    assertNull(toCommand("tts", "speak", speakArgs(pitch = Double.POSITIVE_INFINITY), null))
+    assertNull(toCommand("tts", "speak", speakArgs(rate = "1"), null))
+    assertNull(toCommand("tts", "speak", speakArgs(rate = true), null))
+  }
+
+  @Test
+  fun voiceAndLocaleAreNullOrBoundedNonEmptyText() {
+    assertNull(toCommand("tts", "speak", speakArgs(voice = ""), null))
+    assertNull(toCommand("tts", "speak", speakArgs(voice = "v".repeat(257)), null))
+    assertNull(toCommand("tts", "speak", speakArgs(voice = 3), null))
+    assertNull(toCommand("tts", "speak", speakArgs(locale = "l".repeat(65)), null))
+    assertNotNull(toCommand("tts", "speak", speakArgs(voice = "v".repeat(256), locale = "l".repeat(64)), null))
+  }
+
+  @Test
+  fun aRequestNeedsAnIntegerIdAndExactlyThePageArgument() {
+    for (method in listOf("init", "voices", "openSettings")) {
+      assertNotNull(method, toCommand("tts", method, listOf(ttsPage), 1))
+      assertNull(method, toCommand("tts", method, listOf(ttsPage), null))
+      assertNull(method, toCommand("tts", method, listOf(ttsPage), "1"))
+      assertNull(method, toCommand("tts", method, listOf(ttsPage, 1), 1))
+      assertNull(method, toCommand("tts", method, emptyList(), 1))
+    }
+    assertNull(toCommand("tts", "speak", listOf(ttsPage, ttsUtterance, "hi"), null))
+  }
 }

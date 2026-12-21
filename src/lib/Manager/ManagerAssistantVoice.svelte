@@ -9,6 +9,7 @@
         BindingPatch, ManualReading, ProfilePatch, ReadAloudEnv, ReadingSource, VoiceStoreSnapshot, VoiceWriteResult,
     } from 'src/ts/process/utility/speech/voiceUiEntry'
     import type { AssistantLookup } from 'src/ts/process/utility/speech/voiceTypes'
+    import type { FailureKey } from 'src/ts/process/utility/speech/voiceView'
     import ManagerVoiceConfirm from './ManagerVoiceConfirm.svelte'
 
     interface Props {
@@ -50,6 +51,8 @@
     let testText = $state(language.utility.voice.testSample)
     let testPhase = $state<'idle' | 'starting' | 'playing'>('idle')
     let testNotice = $state('')
+    // The button beside the Test voice notice: the device's speech settings, only for a failure they can fix and a host that can open them.
+    let testAction = $state<'tts-settings' | null>(null)
     let testReading: ManualReading | null = null
     let testSource: ReadingSource | null = null
     // Set when the section is torn down, so a Test voice still preparing never starts speech afterwards.
@@ -303,18 +306,26 @@
         }
     }
 
-    function finishTest(reading: ManualReading, failedText: string | null): void {
+    function finishTest(reading: ManualReading, failedKey: FailureKey | null, loaded: VoiceApi): void {
         if (testReading !== reading) return
         testReading = null
         testSource = null
         testPhase = 'idle'
-        if (failedText !== null) testNotice = failedText
+        if (failedKey !== null) {
+            testNotice = text[failedKey]
+            testAction = failedKey === 'failLanguageData' && loaded.canOpenSpeechSettings() ? 'tts-settings' : null
+        }
+    }
+
+    function openTtsSettings(): void {
+        if (api !== null) void api.openSpeechSettings()
     }
 
     async function play(): Promise<void> {
         const loaded = api
         if (loaded === null || view === null || view.profileId === null || testPhase !== 'idle') return
         testNotice = ''
+        testAction = null
         testPhase = 'starting'
         const result = await loaded.previewVoice({ profileId: view.profileId, text: testText }, previewEnv(loaded))
         if (gone) {
@@ -326,13 +337,13 @@
             testReading = reading
             testSource = result.source
             testPhase = 'playing'
-            void reading.ended.then((end) => finishTest(reading, end.kind === 'failed' ? text[loaded.failureCopy(end.failure)] : null))
+            void reading.ended.then((end) => finishTest(reading, end.kind === 'failed' ? loaded.failureCopy(end.failure) : null, loaded))
             return
         }
         testPhase = 'idle'
         if (result.kind === 'missing') testNotice = text.silentRepair
         else if (result.kind === 'unusable') testNotice = text[loaded.unusableCopy(result.reason).key]
-        else if (result.kind === 'unavailable') testNotice = text.failDevice
+        else if (result.kind === 'unavailable') testNotice = text.failNoDeviceSpeech
     }
 
     function stopTest(): void {
@@ -441,6 +452,11 @@
             </div>
             {#if testNotice !== ''}
                 <p class="min-w-0 text-sm text-textcolor2 [overflow-wrap:anywhere]" role="status" data-testid="manager-voice-test-notice">{testNotice}</p>
+                {#if testAction !== null}
+                    <div class="flex">
+                        <button type="button" class={quietButtonClass} onclick={openTtsSettings} data-testid="manager-voice-test-action">{text.openSpeechSettings}</button>
+                    </div>
+                {/if}
             {/if}
         </div>
 

@@ -36,11 +36,17 @@
         'repair': 'fixVoice',
         'settings': 'voiceSettings',
         'retry': 'tryAgain',
-    } as const satisfies Record<Exclude<NoticeAction, null>, 'setUpVoice' | 'fixVoice' | 'voiceSettings' | 'tryAgain'>
+        'tts-settings': 'openSpeechSettings',
+    } as const satisfies Record<Exclude<NoticeAction, null>, 'setUpVoice' | 'fixVoice' | 'voiceSettings' | 'tryAgain' | 'openSpeechSettings'>
 
     function act(action: Exclude<NoticeAction, null>): void {
         if (action === 'retry') {
             read()
+            return
+        }
+        if (action === 'tts-settings') {
+            // The speech runtime is already loaded: the notice this button belongs to came from it.
+            void import('src/ts/process/utility/speech/voiceUiEntry').then((api) => api.openSpeechSettings()).catch(() => {})
             return
         }
         openManager({ tab: 'assistants', focusAssistantId: assistantId, mode: 'hybrid', focusVoice: true })

@@ -6827,6 +6827,12 @@ export const languageChinese = {
             "failPrivate": "此服务器位于你的局域网中。请在“此设备上的语音”中允许它。",
             "failUnplayable": "语音服务器发送了此应用无法播放的音频。你可以继续阅读，或重试。",
             "failGeneric": "语音不可用。你可以继续阅读，或重试。",
+            "failNoDeviceSpeech": "设备语音目前无法使用。请确认已在设备的语音设置中开启文字转语音引擎，或选择其他语音。",
+            "failLanguageData": "此设备上没有该语言的语音数据。请在设备的语音设置中安装，或选择其他语音。",
+            "openSpeechSettings": "语音设置",
+            "deviceVoiceOption": (name: string, language: string) => `${name}（${language}）`,
+            "deviceVoiceMissing": (name: string) => `${name}（不在此设备上）`,
+            "deviceVoicesNone": "没有列出可供选择的设备语音。如果此设备有语音引擎，将使用其默认语音。",
         },
         "servers": {
             "unreachable": (server: string) => `无法连接到 ${server}。其工具在本次回复中不可用。`,
