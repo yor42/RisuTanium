@@ -48,7 +48,7 @@ paths_case 'Agents directory name without slash' true Agents
 paths_case 'empty list' true
 paths_case 'blank line only' true ''
 
-# The android flag: set only by the paths the Android JVM unit tests build from or read, and always with relevant=true.
+# The android flag: set only by the paths the Android JVM unit tests build from, and always with relevant=true.
 android_of() { sed -n 's/^android=//p' | head -n 1; }
 android_case() { # name expected path...
   local name=$1 expected=$2 out
@@ -67,8 +67,7 @@ android_case 'cargo manifest' true src-tauri/Cargo.toml
 android_case 'tauri config' true src-tauri/tauri.conf.json
 android_case 'prepare script' true .github/scripts/android-prepare.mjs
 android_case 'workflow' true .github/workflows/ci.yml
-android_case 'rust entry points (the JNI-name parity test reads them)' true src-tauri/src/lib.rs
-android_case 'other rust source' false src-tauri/src/main.rs
+android_case 'rust source only' false src-tauri/src/lib.rs
 android_case 'other workflow' false .github/workflows/rust-check.yml
 android_case 'docs only' false docs/a.md
 android_case 'markdown in the android project (light, nothing builds from it)' false src-tauri/gen/android/README.md

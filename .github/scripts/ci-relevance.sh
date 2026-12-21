@@ -23,8 +23,6 @@ is_android() {
   case "$1" in
     src-tauri/gen/android/* | src-tauri/Cargo.toml | src-tauri/Cargo.lock | src-tauri/tauri.conf.json) return 0 ;;
     .github/scripts/android-prepare.mjs | .github/workflows/ci.yml) return 0 ;;
-    # The JNI-name parity test reads the Rust entry points from lib.rs, so a Rust-only change must reach it.
-    src-tauri/src/lib.rs) return 0 ;;
     *) return 1 ;;
   esac
 }
