@@ -171,9 +171,9 @@ const sourceTexts = loadSourceTexts()
 const render = renderSetOf()
 
 describe('the inert key list', () => {
-    test('G0 the list holds unique keys, the 74 derived ones plus the handler-time clickToEdit, and answers by name', () => {
+    test('G0 the list holds unique keys, the 77 derived ones plus the handler-time clickToEdit, and answers by name', () => {
         expect(new Set(ALL_KEYS).size).toBe(ALL_KEYS.length)
-        expect(ALL_KEYS.length).toBe(75)
+        expect(ALL_KEYS.length).toBe(78)
         expect(isChatRowInertKey('ollamaModelName')).toBe(true)
         expect(isChatRowInertKey(HANDLER_TIME_KEY)).toBe(true)
         expect(isChatRowInertKey('zoomsize')).toBe(false)

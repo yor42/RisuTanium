@@ -20,7 +20,7 @@ import type { Database } from '../../ts/storage/database.svelte'
 export const INERT_SETTING_KEYS: readonly (keyof Database)[] = [
     'apiType', 'cipherChat', 'loreBookPage', 'emotionPrompt', 'usageRetentionMonths', 'NAIREF', 'localNetworkMode',
     'localNetworkTimeoutSec', 'hypaMemoryKey', 'autoSuggestPrefix', 'usePlainFetch', 'proxyRequestModel',
-    'openrouterMiddleOut', 'nanogptRequestModel', 'nanogptRequestModelName', 'nanogptProvider',
+    'openrouterMiddleOut', 'nanogptRequestModel', 'nanogptRequestModelName', 'nanogptProvider', 'nanogptInputMode', 'openrouterRequestModelName', 'openrouterInputMode',
     'nanogptUseSubscriptionEndpoint', 'openrouterFallback', 'forceProxyAsOpenAI', 'saveTime', 'autofillRequestUrl',
     'generationSeed', 'newOAIHandle', 'gptVisionQuality', 'reverseProxyOobaMode', 'claudeAws',
     'lastPatchNoteCheckVersion', 'applyAdditionalParamsToAll', 'antiClaudeOverload', 'ollamaInputMode',

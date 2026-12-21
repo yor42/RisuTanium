@@ -39,6 +39,7 @@ export const PRESET_FIELD_CLASS = {
     bias: 'setting',
     proxyRequestModel: 'setting',
     openrouterRequestModel: 'setting',
+    openrouterRequestModelName: 'setting',
     proxyKey: 'secret',
     proxyConnectionId: 'destination',
     ooba: 'setting',

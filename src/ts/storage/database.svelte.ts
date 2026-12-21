@@ -450,9 +450,12 @@ export function prepareDatabase(data:StoredDatabase){
     data.ainconfig ??= safeStructuredClone(defaultAIN)
     data.openrouterKey ??= ''
     data.openrouterRequestModel ??= 'openai/gpt-3.5-turbo'
+    data.openrouterRequestModelName ??= ''
+    data.openrouterInputMode ??= 'list'
     data.nanogptKey ??= ''
     data.nanogptRequestModel ??= ''
     data.nanogptRequestModelName ??= ''
+    data.nanogptInputMode ??= data.nanogptRequestModel && !data.nanogptRequestModelName ? 'manual' : 'list'
     data.nanogptProvider ??= ''
     data.nanogptSubscriptionState ??= ''
     data.nanogptUseSubscriptionEndpoint ??= false
@@ -1149,9 +1152,12 @@ export interface Database{
     ainconfig: AINsettings
     personaPrompt:string
     openrouterRequestModel:string
+    openrouterRequestModelName:string
+    openrouterInputMode:'list'|'manual'
     openrouterMiddleOut:boolean
     nanogptRequestModel:string
     nanogptRequestModelName:string
+    nanogptInputMode:'list'|'manual'
     nanogptProvider:string
     nanogptSubscriptionState:string
     nanogptUseSubscriptionEndpoint:boolean
@@ -1947,6 +1953,7 @@ export interface botPreset{
     bias: [string, number][]
     proxyRequestModel?:string
     openrouterRequestModel?:string
+    openrouterRequestModelName?:string
     proxyKey?:string
     proxyConnectionId?:string
     ooba: OobaSettings
@@ -2520,6 +2527,7 @@ export function presetFromWorkingSettings(db:WorkingPresetSource, name:string, i
         ainconfig: safeStructuredClone(db.ainconfig),
         proxyRequestModel: db.proxyRequestModel,
         openrouterRequestModel: db.openrouterRequestModel,
+        openrouterRequestModelName: db.openrouterRequestModelName,
         NAISettings: safeStructuredClone(db.NAIsettings),
         promptTemplate: normalizePromptTemplate(db.promptTemplate) ?? null,
         NAIadventure: db.NAIadventure ?? false,
@@ -2810,7 +2818,11 @@ export function setPreset(db:Database, newPres: botPreset){
     db.proxyConnectionId = presetProxyRef(newPres) ?? db.proxyConnectionId
     db.ooba = safeStructuredClone(newPres.ooba ?? db.ooba)
     db.ainconfig = safeStructuredClone(newPres.ainconfig ?? db.ainconfig)
-    db.openrouterRequestModel = newPres.openrouterRequestModel ?? db.openrouterRequestModel
+    const nextOpenrouterModel = newPres.openrouterRequestModel ?? db.openrouterRequestModel
+    db.openrouterRequestModelName = newPres.openrouterRequestModel != null && newPres.openrouterRequestModelName != null
+        ? newPres.openrouterRequestModelName
+        : nextOpenrouterModel !== db.openrouterRequestModel ? '' : db.openrouterRequestModelName
+    db.openrouterRequestModel = nextOpenrouterModel
     db.proxyRequestModel = newPres.proxyRequestModel ?? db.proxyRequestModel
     db.NAIsettings = safeStructuredClone(newPres.NAISettings) ?? db.NAIsettings
     db.autoSuggestPrompt = newPres.autoSuggestPrompt ?? db.autoSuggestPrompt

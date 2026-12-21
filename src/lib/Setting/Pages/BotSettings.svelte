@@ -26,14 +26,10 @@
     import SelectInput from "src/lib/UI/GUI/SelectInput.svelte";
     import OptionInput from "src/lib/UI/GUI/OptionInput.svelte";
     import CheckInput from "src/lib/UI/GUI/CheckInput.svelte";
-    import SegmentedControl from "src/lib/UI/GUI/SegmentedControl.svelte";
-    import { getOpenRouterModels, toModelGridItem as orToGridItem } from "src/ts/model/openrouter";
-    import { getNanoGPTModels, getNanoGPTSubscriptionModels, toModelGridItem as ngToGridItem } from "src/ts/model/nanogpt";
-    import { getOllamaModels } from "src/ts/model/ollama";
     import { currentKeyForUi } from "src/ts/process/request/secretKey";
     import { invalidateVertexToken } from "src/ts/process/request/vertexToken";
     import { proxyUrlValue, setProxyUrl, slotEditorValue } from "src/ts/connections/slotEditor";
-    import ModelGrid from "src/lib/UI/ModelGrid.svelte";
+    import ModelGridPicker from "src/lib/UI/ModelGridPicker.svelte";
     import NanoGPTDashboard from "src/lib/UI/NanoGPTDashboard.svelte";
     import NanoGPTProviderPicker from "src/lib/UI/NanoGPTProviderPicker.svelte";
     import OobaSettings from "./OobaSettings.svelte";
@@ -48,7 +44,7 @@
     import { OOBA_PARAM_ROWS, oobaArgsInstructionMode, showsOobaArgs } from "src/ts/setting/oobaBlocks";
     import { AIN_ROWS, NAI_FLAG_ROWS, NAI_ROWS, showsAinParams, showsNaiFlags, showsNaiParams } from "src/ts/setting/novelBlocks";
     import { customFlagRowsFor } from "src/ts/setting/customFlagBlocks";
-    import { isHordeKoboldModel, isOobaParamsModel, isReverseProxyModel, openrouterPinnedItems, reverseProxyApiFormats, showsOpenrouterProviderLists, showsOpenrouterRequestModel } from "src/ts/setting/providerPlacement";
+    import { isHordeKoboldModel, isOobaParamsModel, isReverseProxyModel, reverseProxyApiFormats, showsOpenrouterProviderLists, showsOpenrouterRequestModel } from "src/ts/setting/providerPlacement";
     import { isLocked } from "src/ts/storage/presetLocks";
     import PresetLocksPanel from "../PresetLocksPanel.svelte";
     import RegexList from "src/lib/SideBars/Scripts/RegexList.svelte";
@@ -60,8 +56,6 @@
     import { createActivePresetAckHolder } from "src/ts/setting/activePresetAck.svelte";
     import { onDestroy } from "svelte";
     
-    const orPinnedItems = openrouterPinnedItems()
-
     // Reset model selection and display name when subscription mode toggles
     let _nanogptSubModeInitialized = false
     $effect(() => {
@@ -128,16 +122,6 @@
     let submenu = $state(DBState.db.useLegacyGUI ? -1 : 0)
     let modelInfo = $derived(getModelInfo(DBState.db.aiModel))
     let subModelInfo = $derived(getModelInfo(DBState.db.subModel))
-    let nanogptInputMode = $state<'list' | 'manual'>(DBState.db.nanogptRequestModel && !DBState.db.nanogptRequestModelName ? 'manual' : 'list')
-    // svelte-ignore state_referenced_locally
-    let prevNanogptInputMode = nanogptInputMode;
-    $effect(() => {
-        if (nanogptInputMode !== prevNanogptInputMode) {
-            DBState.db.nanogptRequestModel = '';
-            DBState.db.nanogptRequestModelName = '';
-            prevNanogptInputMode = nanogptInputMode;
-        }
-    });
 
     // A locked reasoning group keeps its value as it is: the request resolves the thinking type at use.
     $effect(() => {
@@ -272,35 +256,7 @@
         {/if}
 
         {#if usesOllamaCloud}
-        <span class="text-textcolor mt-4" id="{uid}-ollamaModel">Ollama {language.model}</span>
-        <SegmentedControl
-            bind:value={DBState.db.ollamaInputMode}
-            options={[
-                { value: 'list', label: language.nanoGPTSelectFromList },
-                { value: 'manual', label: language.nanoGPTManualInput }
-            ]}
-            size="md"
-        />
-
-        {#if DBState.db.ollamaInputMode === 'manual'}
-            <TextInput labelId="{uid}-ollamaModel" marginBottom={false} size={"sm"} bind:value={DBState.db.ollamaCloudModel} placeholder={language.model} oninput={() => DBState.db.ollamaCloudModelName = ''} />
-        {:else}
-            {#await getOllamaModels(DBState.db.ollamaURL, 'cloud', currentKeyForUi('ollamaApiKey', DBState.db))}
-                <ModelGrid bind:value={DBState.db.ollamaCloudModel} loading={true} />
-            {:then cloudModels}
-                <ModelGrid
-                    bind:value={DBState.db.ollamaCloudModel}
-                    items={cloudModels ?? []}
-                    selectedLabelOverride={DBState.db.ollamaCloudModel ? fillLang(language.settingsPage.cloudModelLabel, { name: DBState.db.ollamaCloudModelName || DBState.db.ollamaCloudModel }) : undefined}
-                    onselect={(_id, name) => {
-                        DBState.db.ollamaModelSource = 'cloud'
-                        DBState.db.ollamaCloudModelName = name
-                    }}
-                />
-            {:catch error}
-                <span class="text-draculared">{error instanceof Error ? error.message : String(error)}</span>
-            {/await}
-        {/if}
+        <ModelGridPicker source="ollama-cloud" />
 
             <span class="text-textcolor mt-4" id="{uid}-keyOllama">Ollama {language.apiKey}</span>
             <SlotKeyField keySlot={'ollamaApiKey'} labelId="{uid}-keyOllama" />
@@ -369,49 +325,20 @@
             </div>
         {/if}
 
-        <span class="text-textcolor mt-4" id="{uid}-nanoModel">NanoGPT {language.model}</span>
-        <SegmentedControl
-            bind:value={nanogptInputMode}
-            options={[
-                { value: 'list', label: language.nanoGPTSelectFromList },
-                { value: 'manual', label: language.nanoGPTManualInput }
-            ]}
-            size="md"
-        />
-
-        {#if nanogptInputMode === 'manual'}
-            <TextInput labelId="{uid}-nanoModel" marginBottom={false} size={"sm"} bind:value={DBState.db.nanogptRequestModel} placeholder={language.nanoGPTManualModelSelect} oninput={() => DBState.db.nanogptRequestModelName = ''}/>
-        {:else}
-            {#await Promise.all([getNanoGPTModels(), getNanoGPTSubscriptionModels(currentKeyForUi('nanogptKey', DBState.db))])}
-                <ModelGrid bind:value={DBState.db.nanogptRequestModel} loading={true} />
-            {:then [regular, sub]}
-                <ModelGrid
-                    bind:value={DBState.db.nanogptRequestModel}
-                    items={DBState.db.nanogptUseSubscriptionEndpoint ? (sub ?? []).map(ngToGridItem) : (regular ?? []).map(ngToGridItem)}
-                    showSubBadge={DBState.db.nanogptUseSubscriptionEndpoint}
-                    selectedLabelOverride={DBState.db.nanogptRequestModel && !DBState.db.nanogptRequestModelName ? DBState.db.nanogptRequestModel : undefined}
-                    onselect={(_id, name) => { DBState.db.nanogptRequestModelName = name }}
-                />
-                {#if !DBState.db.nanogptUseSubscriptionEndpoint}
-                    <NanoGPTProviderPicker
-                        apiKey={currentKeyForUi('nanogptKey', DBState.db)}
-                        modelId={DBState.db.nanogptRequestModel}
-                        bind:value={DBState.db.nanogptProvider}
-                    />
-                {/if}
-            {/await}
+        <ModelGridPicker source="nanogpt" />
+        {#if DBState.db.nanogptInputMode !== 'manual' && !DBState.db.nanogptUseSubscriptionEndpoint}
+            <NanoGPTProviderPicker
+                apiKey={currentKeyForUi('nanogptKey', DBState.db)}
+                modelId={DBState.db.nanogptRequestModel}
+                bind:value={DBState.db.nanogptProvider}
+            />
         {/if}
     {/if}
     {#if showsOpenrouterRequestModel(DBState.db.aiModel, DBState.db.subModel)}
         <span class="text-textcolor mt-4" id="{uid}-keyOpenRouter">OpenRouter {language.apiKey}</span>
         <SlotKeyField keySlot={'openrouterKey'} labelId="{uid}-keyOpenRouter" />
 
-        <span class="text-textcolor mt-4">OpenRouter {language.model}</span>
-        {#await getOpenRouterModels()}
-            <ModelGrid bind:value={DBState.db.openrouterRequestModel} pinnedItems={orPinnedItems} loading={true} />
-        {:then m}
-            <ModelGrid bind:value={DBState.db.openrouterRequestModel} items={(m ?? []).map(orToGridItem)} pinnedItems={orPinnedItems} />
-        {/await}
+        <ModelGridPicker source="openrouter" />
     {/if}
     {#if DBState.db.aiModel === 'openrouter' || DBState.db.aiModel === 'reverse_proxy'}
         <span class="text-textcolor" id="{uid}-tokenizer">{language.tokenizer}</span>

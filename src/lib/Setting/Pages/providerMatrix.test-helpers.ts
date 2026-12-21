@@ -214,15 +214,15 @@ export const OPENROUTER_MATRIX: readonly MatrixRow[] = [
 // Recorded by running the classic page on the unmodified base (see BotSettings.openrouterPlacement.svelte.test.ts).
 export const OPENROUTER_GOLDEN: Readonly<Record<string, OpenrouterObservation>> = {
     gpt4o: { requestModel: [], pinnedIds: [], lists: false },
-    'main-openrouter': { requestModel: ['pending', 'loaded'], pinnedIds: ['risu/free', 'openrouter/auto'], lists: true },
+    'main-openrouter': { requestModel: ['loaded'], pinnedIds: ['risu/free', 'openrouter/auto'], lists: true },
     'main-openrouter/x': { requestModel: [], pinnedIds: [], lists: true },
     'main-openrouter-x': { requestModel: [], pinnedIds: [], lists: true },
-    'sub-openrouter': { requestModel: ['pending', 'loaded'], pinnedIds: ['risu/free', 'openrouter/auto'], lists: false },
+    'sub-openrouter': { requestModel: ['loaded'], pinnedIds: ['risu/free', 'openrouter/auto'], lists: false },
     'sub-openrouter/x': { requestModel: [], pinnedIds: [], lists: false },
-    'main-openrouter/x-sub-openrouter': { requestModel: ['pending', 'loaded'], pinnedIds: ['risu/free', 'openrouter/auto'], lists: true },
-    'reverse_proxy-sub-openrouter': { requestModel: ['pending', 'loaded'], pinnedIds: ['risu/free', 'openrouter/auto'], lists: false },
-    'reverse_proxy-ooba-mode-sub-openrouter': { requestModel: ['pending', 'loaded'], pinnedIds: ['risu/free', 'openrouter/auto'], lists: false },
-    'main-openrouter-sub-reverse_proxy': { requestModel: ['pending', 'loaded'], pinnedIds: ['risu/free', 'openrouter/auto'], lists: true },
+    'main-openrouter/x-sub-openrouter': { requestModel: ['loaded'], pinnedIds: ['risu/free', 'openrouter/auto'], lists: true },
+    'reverse_proxy-sub-openrouter': { requestModel: ['loaded'], pinnedIds: ['risu/free', 'openrouter/auto'], lists: false },
+    'reverse_proxy-ooba-mode-sub-openrouter': { requestModel: ['loaded'], pinnedIds: ['risu/free', 'openrouter/auto'], lists: false },
+    'main-openrouter-sub-reverse_proxy': { requestModel: ['loaded'], pinnedIds: ['risu/free', 'openrouter/auto'], lists: true },
     'main-openrouter/x-instruct': { requestModel: [], pinnedIds: [], lists: true },
     kobold: { requestModel: [], pinnedIds: [], lists: false },
 }

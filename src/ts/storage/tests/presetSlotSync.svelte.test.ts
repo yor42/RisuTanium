@@ -331,7 +331,7 @@ const FIELD_EDITS: Record<PresetRecordField, unknown> = {
     temperature: 81, maxContext: 1234, maxResponse: 321, frequencyPenalty: 0.3, PresensePenalty: 0.4, formatingOrder: ['main', 'jailbreak'],
     aiModel: 'edited', subModel: 'edited', currentPluginProvider: 'edited', textgenWebUIStreamURL: 'edited', textgenWebUIBlockingURL: 'edited',
     promptPreprocess: true, bias: [['x', 1]], koboldURL: 'edited', proxyConnectionId: 'edited', ooba: { edited: true }, ainconfig: { edited: true },
-    openrouterRequestModel: 'edited', proxyRequestModel: 'edited', NAIsettings: { edited: true }, autoSuggestPrompt: 'edited',
+    openrouterRequestModel: 'edited', openrouterRequestModelName: 'edited', proxyRequestModel: 'edited', NAIsettings: { edited: true }, autoSuggestPrompt: 'edited',
     autoSuggestPrefix: 'edited', autoSuggestClean: true,
     promptTemplate: [{ type: 'plain', type2: 'main', text: 'edited', role: 'user' }], NAIadventure: true, NAIappendName: true,
     localStopStrings: ['edited'], customProxyRequestModel: 'edited', reverseProxyOobaArgs: { edited: true }, top_p: 0.5,

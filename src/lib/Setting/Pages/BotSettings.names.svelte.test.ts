@@ -177,6 +177,7 @@ function mountPage(aiModel: string, subModel: string, extra: Record<string, unkn
         nanogptKey: '',
         nanogptRequestModel: 'x',
         nanogptRequestModelName: '',
+        nanogptInputMode: 'manual',
         nanogptUseSubscriptionEndpoint: false,
         nanogptSubscriptionState: '',
         nanogptProvider: '',

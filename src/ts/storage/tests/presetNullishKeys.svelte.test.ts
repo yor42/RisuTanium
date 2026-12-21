@@ -55,7 +55,7 @@ function probe(n: 1 | 2): Plain {
         frequencyPenalty: 0.3 + n / 10, PresensePenalty: 0.4 + n / 10, formatingOrder: [`order${n}`], aiModel: `model${n}`,
         subModel: `sub${n}`, currentPluginProvider: `plugin${n}`, textgenWebUIStreamURL: `stream${n}`,
         textgenWebUIBlockingURL: `block${n}`, promptPreprocess: flag, bias: [[`bias${n}`, n]], koboldURL: `kobold${n}`,
-        proxyConnectionId: `p${n}`, ooba: { n }, ainconfig: { n }, openrouterRequestModel: `or${n}`, proxyRequestModel: `px${n}`,
+        proxyConnectionId: `p${n}`, ooba: { n }, ainconfig: { n }, openrouterRequestModel: `or${n}`, openrouterRequestModelName: `Or${n}`, proxyRequestModel: `px${n}`,
         NAIsettings: { topK: 3, cfg_scale: 1 + n, mirostat_tau: n, mirostat_lr: 2 + n },
         autoSuggestPrompt: `suggest${n}`, autoSuggestPrefix: `prefix${n}`, autoSuggestClean: flag,
         promptTemplate: [{ type: 'plain', type2: 'main', text: `t${n}`, role: 'system' }],
@@ -129,13 +129,24 @@ describe('an upstream-produced preset survives an unedited switch', () => {
         return slot
     }
 
-    test('T1 the NAI keys and proxyConnectionId are not added, and nothing else changes', () => {
+    test('T1 the NAI keys and proxyConnectionId are not added, and only the carried openrouterRequestModelName changes', () => {
         const seed = seedWith(upstreamNaiSlot())
         switchInAndOut()
         const after = snap(slotOf(1))
         expect(after.NAISettings).toEqual(seed.NAISettings)
         expect(has(after, 'proxyConnectionId')).toBe(false)
-        expect(omit(after, ['autoSuggestPrefix', 'autoSuggestClean'])).toEqual(seed)
+        // The OpenRouter model name is a carried key like the two auto-suggest keys: the preset model differs from the
+        // working one and the slot has no name, so the switch writes the cleared name.
+        expect(after.openrouterRequestModelName).toBe('')
+        expect(omit(after, ['autoSuggestPrefix', 'autoSuggestClean', 'openrouterRequestModelName'])).toEqual(seed)
+    })
+
+    test('T1(ii) an edited OpenRouter model name is stored on the switch away', () => {
+        seedWith(upstreamNaiSlot())
+        changeToPreset(1)
+        DBState.db.openrouterRequestModelName = 'Carried'
+        changeToPreset(0)
+        expect(slotOf(1).openrouterRequestModelName).toBe('Carried')
     })
 
     test('T1(iv) the keys the producer omits are written once the working copy holds them (carried, ruled residual)', () => {

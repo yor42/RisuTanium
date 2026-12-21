@@ -356,6 +356,7 @@ export function presetSourceOf(source: SettingsSource): WorkingPresetSource {
         ooba: source.get('ooba'),
         ainconfig: source.get('ainconfig'),
         openrouterRequestModel: source.get('openrouterRequestModel'),
+        openrouterRequestModelName: source.get('openrouterRequestModelName'),
         proxyRequestModel: source.get('proxyRequestModel'),
         NAIsettings: source.get('NAIsettings'),
         autoSuggestPrompt: source.get('autoSuggestPrompt'),
