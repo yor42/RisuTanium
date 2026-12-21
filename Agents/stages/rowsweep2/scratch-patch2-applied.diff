@@ -1,0 +1,99 @@
+diff --git a/src-tauri/gen/android/app/src/main/java/io/github/yor42/risutanium/SchedTransport.kt b/src-tauri/gen/android/app/src/main/java/io/github/yor42/risutanium/SchedTransport.kt
+index 95cb8564c..528eb201d 100644
+--- a/src-tauri/gen/android/app/src/main/java/io/github/yor42/risutanium/SchedTransport.kt
++++ b/src-tauri/gen/android/app/src/main/java/io/github/yor42/risutanium/SchedTransport.kt
+@@ -101,10 +101,35 @@ fun transportCode(e: Throwable): String = when (e) {
+ 
+ const val SCHED_CONNECT_TIMEOUT_MS = 30_000
+ 
++// ROWSWEEP SCRATCH BEGIN (not for commit): reach mock.test through adb reverse on loopback and trust the test CA.
++private const val ROWSWEEP_CA_B64 = "LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSURDVENDQWZHZ0F3SUJBZ0lVZjhmSi9VRE9iUStLUTQybUk5VDR5Z2VNL3lnd0RRWUpLb1pJaHZjTkFRRUwKQlFBd0d6RVpNQmNHQTFVRUF3d1FjbTkzYzNkbFpYQWdkR1Z6ZENCRFFUQWVGdzB5TmpFeU1qRXdNVFV3TVROYQpGdzB5TnpBeE1qQXdNVFV3TVROYU1Cc3hHVEFYQmdOVkJBTU1FSEp2ZDNOM1pXVndJSFJsYzNRZ1EwRXdnZ0VpCk1BMEdDU3FHU0liM0RRRUJBUVVBQTRJQkR3QXdnZ0VLQW9JQkFRQ3llendCZ3hBeHBkbTdPZktFek5KeEVCaEYKekR1bU1wSnhmby9nWXIySjBHQmQ4OWtPdytyNmhuMGhoMkpOVFk1Ky9nM016YlRId044ZWJOamNLUFFFeExGcwpGOXNTT1VKZUl4NXdLUGZqc1BCZ3lvVkFpOTlndHBRNVYwT0Q1U0xaNWh4MFZrM050NytaWkhuQnVjNHJHYTMwCnNzSmRJTURHS3YyRC9vRE9nZ3laQmZDbEJmSU1RbXF0SHVVK0FyRVhScDI1MTVodFZlQWp6WnRLNC9xWFpRQloKRThFMTFKc3M2dXdCbk4rcFRGa2NGWS9Rby92dGU0ZmVNd3Y4aGpWUFNiUjFvMUQySllHbXFpQ2ZzUjVUY2RkUAoweVRlTnFlWXh3ei82R2VqZ0RSaUZMUy90Um9aeXhWQngwRHA4Um5IZ3lDZnJQWnY1aFNUYW82MXBTREhBZ01CCkFBR2pSVEJETUJJR0ExVWRFd0VCL3dRSU1BWUJBZjhDQVFBd0RnWURWUjBQQVFIL0JBUURBZ0VHTUIwR0ExVWQKRGdRV0JCVEVrSG9wdWQrQ1ZGSUxEV1Q0MmRZOFNQZzhPakFOQmdrcWhraUc5dzBCQVFzRkFBT0NBUUVBQlBFZgpaYzJZQlR3cE01Qngxd3R1aEI5QnZUMldRZnZlcEJNSk1ha1htTy9FeVRYY3ZJTDZHUmdWTkUvb1hwQVd1WnZHCmFHQkdvV1hEOG41ZFBhOURJRzI3RnBGM0cvczNueFczVWZJVk5hTENOT0p4NWhhejRRNUZKQkVuOHdiYm1QbkoKeklSS3FDOVBpYVFaaHlBcmh2eDAwYm1sV0NYMXNwU3BuOVVlTStNZjhrZ21uL3JPSGpjbGxwQ1hIOGdSeVhXagp5VzNCbWNPUThsQ0JjRDV1VkNSc1FTMU5hSTlhV3JHOTNxclluYXBOY3BMT3cxSnhOc1dIaVVGcEJ0OWYvTEg2CkFkQW9RTHkrcURLZDU2TGluMWgva29VSVNLUWNOalUzVVpsbjVrWkRHNjJna1JubU1idDNseWV4NzVIVWlnY3oKTEVtSXpMbWpoV3NqcGpheTh3PT0KLS0tLS1FTkQgQ0VSVElGSUNBVEUtLS0tLQo="
++
++private val rowsweepSocketFactory: javax.net.ssl.SSLSocketFactory by lazy {
++  val pem = String(java.util.Base64.getDecoder().decode(ROWSWEEP_CA_B64), Charsets.US_ASCII)
++  val cert = java.security.cert.CertificateFactory.getInstance("X.509")
++    .generateCertificate(java.io.ByteArrayInputStream(pem.toByteArray(Charsets.US_ASCII)))
++  val store = java.security.KeyStore.getInstance(java.security.KeyStore.getDefaultType())
++  store.load(null, null)
++  store.setCertificateEntry("rowsweep", cert)
++  val tmf = javax.net.ssl.TrustManagerFactory.getInstance(javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm())
++  tmf.init(store)
++  val ctx = javax.net.ssl.SSLContext.getInstance("TLS")
++  ctx.init(null, tmf.trustManagers, null)
++  ctx.socketFactory
++}
++
++private fun rowsweepOpen(url: String): HttpURLConnection {
++  val parsed = URL(url)
++  if (!parsed.host.equals("mock.test", ignoreCase = true) && parsed.host != "127.0.0.1") return parsed.openConnection() as HttpURLConnection
++  val conn = URL(parsed.protocol, "127.0.0.1", parsed.port, parsed.file).openConnection() as HttpURLConnection
++  if (conn is javax.net.ssl.HttpsURLConnection) conn.sslSocketFactory = rowsweepSocketFactory
++  return conn
++}
++// ROWSWEEP SCRATCH END
+ // `opener` maps the request URL to a connection; production uses the URL's own handler. A test supplies
+ // its own to reach a loopback server, so the https check stays in the sender with no switch of its own.
+ class UrlConnectionTransport(
+-  private val opener: (String) -> HttpURLConnection = { url -> URL(url).openConnection() as HttpURLConnection }
++  private val opener: (String) -> HttpURLConnection = { url -> rowsweepOpen(url) }
+ ) : SchedTransport {
+   override fun open(request: TransportRequest, sink: BodySink, stop: StopView): TransportCall =
+     UrlConnectionCall(opener, request, sink, stop)
+diff --git a/src-tauri/src/rowsweep_ca.pem b/src-tauri/src/rowsweep_ca.pem
+new file mode 100644
+index 000000000..5fabee13f
+--- /dev/null
++++ b/src-tauri/src/rowsweep_ca.pem
+@@ -0,0 +1,19 @@
++-----BEGIN CERTIFICATE-----
++MIIDCTCCAfGgAwIBAgIUf8fJ/UDObQ+KQ42mI9T4ygeM/ygwDQYJKoZIhvcNAQEL
++BQAwGzEZMBcGA1UEAwwQcm93c3dlZXAgdGVzdCBDQTAeFw0yNjEyMjEwMTUwMTNa
++Fw0yNzAxMjAwMTUwMTNaMBsxGTAXBgNVBAMMEHJvd3N3ZWVwIHRlc3QgQ0EwggEi
++MA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQCyezwBgxAxpdm7OfKEzNJxEBhF
++zDumMpJxfo/gYr2J0GBd89kOw+r6hn0hh2JNTY5+/g3MzbTHwN8ebNjcKPQExLFs
++F9sSOUJeIx5wKPfjsPBgyoVAi99gtpQ5V0OD5SLZ5hx0Vk3Nt7+ZZHnBuc4rGa30
++ssJdIMDGKv2D/oDOggyZBfClBfIMQmqtHuU+ArEXRp2515htVeAjzZtK4/qXZQBZ
++E8E11Jss6uwBnN+pTFkcFY/Qo/vte4feMwv8hjVPSbR1o1D2JYGmqiCfsR5TcddP
++0yTeNqeYxwz/6GejgDRiFLS/tRoZyxVBx0Dp8RnHgyCfrPZv5hSTao61pSDHAgMB
++AAGjRTBDMBIGA1UdEwEB/wQIMAYBAf8CAQAwDgYDVR0PAQH/BAQDAgEGMB0GA1Ud
++DgQWBBTEkHopud+CVFILDWT42dY8SPg8OjANBgkqhkiG9w0BAQsFAAOCAQEABPEf
++Zc2YBTwpM5Bx1wtuhB9BvT2WQfvepBMJMakXmO/EyTXcvIL6GRgVNE/oXpAWuZvG
++aGBGoWXD8n5dPa9DIG27FpF3G/s3nxW3UfIVNaLCNOJx5haz4Q5FJBEn8wbbmPnJ
++zIRKqC9PiaQZhyArhvx00bmlWCX1spSpn9UeM+Mf8kgmn/rOHjcllpCXH8gRyXWj
++yW3BmcOQ8lCBcD5uVCRsQS1NaI9aWrG93qrYnapNcpLOw1JxNsWHiUFpBt9f/LH6
++AdAoQLy+qDKd56Lin1h/koUISKQcNjU3UZln5kZDG62gkRnmMbt3lyex75HUigcz
++LEmIzLmjhWsjpjay8w==
++-----END CERTIFICATE-----
+diff --git a/src-tauri/src/streamed_fetch.rs b/src-tauri/src/streamed_fetch.rs
+index caf13ea13..6b8eb5eb8 100644
+--- a/src-tauri/src/streamed_fetch.rs
++++ b/src-tauri/src/streamed_fetch.rs
+@@ -806,6 +806,16 @@ fn decode_body(body: &str) -> Result<Vec<u8>, String> {
+         .map_err(|e| e.to_string())
+ }
+ 
++// ROWSWEEP SCRATCH BEGIN (not for commit): trust the test CA and map mock.test to loopback.
++fn rowsweep_mock_tls(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
++    let builder = match reqwest::Certificate::from_pem(include_bytes!("rowsweep_ca.pem")) {
++        Ok(cert) => builder.add_root_certificate(cert),
++        Err(_) => builder,
++    };
++    builder.resolve("mock.test", std::net::SocketAddr::from(([127, 0, 0, 1], 0)))
++}
++// ROWSWEEP SCRATCH END
++
+ /// With a policy the client ignores system proxies (a proxy would resolve and
+ /// dial on its own), resolves names through the checking resolver and refuses
+ /// redirects to disallowed IP literals; without one it is the plain client.
+@@ -818,9 +828,9 @@ fn build_client(policy: Option<&NetPolicy>, lookup: Lookup, idle: Option<Duratio
+         None => builder,
+     };
+     let Some(policy) = policy.copied() else {
+-        return with_idle(reqwest::Client::builder()).build();
++        return rowsweep_mock_tls(with_idle(reqwest::Client::builder())).build();
+     };
+-    with_idle(reqwest::Client::builder())
++    rowsweep_mock_tls(with_idle(reqwest::Client::builder()))
+         .no_proxy()
+         .dns_resolver(Arc::new(CheckedResolver { policy, lookup }))
+         .redirect(reqwest::redirect::Policy::custom(move |attempt| {
