@@ -37,3 +37,15 @@ Kind: scope cut
 Kind: scope cut
 
 - "Not in this ticket, build later" (maintainer). The sizing packet found E does not fix the hidden stop. Deferred part: a resume cursor after a process kill (Tier 2 critical, new durable state, MC-350). Follow-up: #2463.
+
+### MC-14286 - Kind tags for six untagged rulings and the delete opt-in, 2026-12-21
+
+Kind: product ruling
+
+- Tag: kind-tags. Maintainer answers (AskUserQuestion, 2026-12-21), per MC-14060 item 1. From this entry on these rows carry the Kind below; none is cited against a later ticket except where marked product ruling.
+  - MC-13890 Q17 (scheduled and sub-task Iris runs never advertise app-data write tools): scope cut. Deferred part: unattended Iris writes, follow-up #2461 (MC-14282).
+  - MC-13892 Q5 (app-data writes never get "always", elevation or the auto-approve slot; every apply is a user tap) and Q10 (opening a character only sets the target): product ruling for attended Iris edits. Unattended is not covered here (MC-14282).
+  - MC-13891 Q2 (read scope is a per-assistant grant, once/session/remembered, starting with the open character): product ruling. MC-13891 Q3 (chat history readable only for the target character's current chat, capped, no message edits): scope cut; deferred part: reading other chats, follow-up in #2375 (UI-2) and later Iris stages.
+  - MC-12922 (modifications, moves and deletes keep their cards or a bounded plan, Remember never approves a modification): scope cut. It bounded the Create-only slice (CAND-14); the file-operations tier of MC-14241 replaces it for delegated grants. Follow-up: #2411.
+  - MC-7191 (real-folder deletes never get "always" or "this reply"): scope cut, with the condition that a delete class is locked behind its own opt-in, off by default, because deletion is risky (MC-14241). Follow-up: #2465.
+  - MC-12893 Q-S2 to Q-S4 (read-only sub-run first: the child gets no grants, shares the parent's cap and 25 rounds, specialists carry preset and model only): scope cut. Deferred part: grants for children and write-capable delegation (direction section 8, separate design and authorization). Follow-up: a later subagent stage under #2178/#2193 (no issue yet; file when a child needs reads beyond workspace read tools).
