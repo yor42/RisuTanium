@@ -281,6 +281,8 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
     let lastCount: IntakeCount | null = null
     let running: Promise<IntakeCount | null> | null = null
     let rerun = false
+    /** The holds of the running pass that waited for a busy conversation; reset at the start of each pass. */
+    let busyHolds = 0
 
     /** Why this occurrence's import is blocked right now, or null. Every check is synchronous, so the stretch can repeat it. */
     function blockedBy(blob: SchedBlob, root: unknown): { reason: string } | { conversationId: string, saved: Conversation } {
@@ -318,6 +320,9 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
 
     function hold(occurrence: Occurrence, reason: string, counted: 'held' | 'unreadable' | null = 'held'): Outcome {
         const key = occurrenceKey(occurrence.id, occurrence.slot, occurrence.slotAt)
+        if (reason === 'busy') {
+            busyHolds += 1
+        }
         if (!announced.has(key)) {
             announced.add(key)
             seams.emit({ kind: 'intake-held', id: occurrence.id, slot: occurrence.slot, slotAt: occurrence.slotAt, reason })
@@ -473,6 +478,7 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
     async function pass(): Promise<void> {
         // A pass that returns early leaves no count: the caller must not read the previous pass's count as this one's.
         lastCount = null
+        busyHolds = 0
         const outcomes = await seams.host.listOutcomes()
         if (outcomes.kind !== 'ok') {
             return
@@ -539,6 +545,9 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
             }
         }
         heldNow = heldKeys.size + strays
+        if (busyHolds > 0) {
+            count.busy = busyHolds
+        }
         lastCount = count
         if (stale.size > 0) {
             callAll(staleListeners, 'stale-id', [...stale])
@@ -574,6 +583,7 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
             lastCount = null
             running = null
             rerun = false
+            busyHolds = 0
         },
     }
 }

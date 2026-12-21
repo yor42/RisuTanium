@@ -13,13 +13,13 @@ import { liveUtilityConversationIds, onUtilityRunEnded, onUtilityRunStarted } fr
  * and starts nothing, whatever it was started with.
  */
 
-export type IntakeTrigger = 'boot' | 'visible' | 'export' | 'report'
+export type IntakeTrigger = 'boot' | 'visible' | 'export' | 'report' | 'run-ended'
 /**
  * What one finished pass found outside the database, in three disjoint sets: replies refused before any write (`held`), occurrences
  * whose record is still being written or not yet settled (`deferred`), and records the page cannot read, strays included
- * (`unreadable`).
+ * (`unreadable`). `busy` is present only when non-zero: the holds of `held` that waited for a conversation with a run of its own.
  */
-export interface IntakeCount { held: number, deferred: number, unreadable: number }
+export interface IntakeCount { held: number, deferred: number, unreadable: number, busy?: number }
 /** Settles with the final pass's count, or null when that pass could not list the host. */
 export type IntakeStart = (trigger: IntakeTrigger) => Promise<IntakeCount | null>
 
@@ -27,6 +27,23 @@ const visibleSubscribers = new Set<() => void>()
 const hiddenSubscribers = new Set<() => void>()
 let intake: IntakeStart | null = null
 let stops: Array<() => void> = []
+let busyPending = false
+
+/** Whether the last finished pass left a reply held for a busy conversation. A pass that could not list the host leaves it as it was. */
+export function intakeBusyPending(): boolean {
+    return busyPending
+}
+
+/** Clears the busy flag; the retry calls it first, and the retry's own pass count sets it again when a hold remains. */
+export function consumeIntakeBusy(): void {
+    busyPending = false
+}
+
+function noteCount(count: IntakeCount | null): void {
+    if (count !== null) {
+        busyPending = (count.busy ?? 0) > 0
+    }
+}
 
 function probeOpen(): boolean {
     return peekNativeSyncState() === 'open'
@@ -69,7 +86,7 @@ export async function runIntake(trigger: IntakeTrigger): Promise<void> {
         return
     }
     try {
-        await intake(trigger)
+        noteCount(await intake(trigger))
     } catch (error) {
         console.error('Schedules: The intake pass failed:', error)
     }
@@ -84,7 +101,9 @@ export async function runIntakeForCount(trigger: IntakeTrigger): Promise<IntakeC
         return 'unregistered'
     }
     try {
-        return await intake(trigger)
+        const count = await intake(trigger)
+        noteCount(count)
+        return count
     } catch (error) {
         console.error('Schedules: The intake pass failed:', error)
         return null
@@ -133,4 +152,5 @@ export function resetHostLifecycleForTests(): void {
     visibleSubscribers.clear()
     hiddenSubscribers.clear()
     intake = null
+    busyPending = false
 }

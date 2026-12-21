@@ -4938,6 +4938,7 @@ export const languageVietnamese = {
         "clockChanged": "Đồng hồ đã bị chỉnh lùi. Lượt chạy này sẽ chờ cho đến khi thời gian bắt kịp.",
         "clockChangedSummary": (count: number) => `Đồng hồ đã bị chỉnh lùi. ${count} lượt chạy theo lịch sẽ chờ cho đến khi thời gian bắt kịp.`,
         "offAppNote": "Lượt chạy theo lịch chỉ hoạt động trong ứng dụng.",
+        "replyBeingWritten": "Đang soạn phản hồi theo lịch",
         "stateUnreadableBanner": "Không đọc được cài đặt lượt chạy theo lịch trên thiết bị này. Sẽ không có gì chạy cho đến khi đọc được.",
         "dayUnreadableBanner": "Không đọc được số lượt chạy hôm nay nên các lượt chạy theo lịch đã bị tạm dừng.",
         "sealedNote": "Đang khôi phục. Lượt chạy theo lịch không khả dụng cho đến khi hoàn tất.",

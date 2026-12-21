@@ -4938,6 +4938,7 @@ export const languageChinese = {
         "clockChanged": "时钟被调回。此运行将等待，直到时间追上。",
         "clockChangedSummary": (count: number) => `时钟被调回。${count} 个定时运行将等待，直到时间追上。`,
         "offAppNote": "定时运行仅在应用中可用。",
+        "replyBeingWritten": "正在撰写定时回复",
         "stateUnreadableBanner": "无法读取此设备上的定时运行设置。在可以读取之前，不会运行任何内容。",
         "dayUnreadableBanner": "无法读取今日运行次数，因此定时运行已暂停。",
         "sealedNote": "正在进行恢复。完成前无法使用定时运行。",

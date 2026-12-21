@@ -173,6 +173,12 @@ async function bootNative(owner: ScheduleOwner): Promise<void> {
     startHostLifecycle()
     // Intake registration is awaited here, before the boot sync and the intake's first pass; a rejected load fails the boot closed.
     registerIntake((await import('./scheduleIntake')).startScheduleIntake)
+    // The watcher only shows a live run and asks for a pass when one ends; it is a view aid, so a failed load never stops the boot.
+    try {
+        (await import('./scheduleNativeRunWatch.svelte')).startNativeRunWatch()
+    } catch (error) {
+        console.error('Schedules: The native run watcher did not start:', error)
+    }
     await (await import('./scheduleNativeSync')).startNativeSync()
     await nativeSyncStart('boot')
     await runIntake('boot')

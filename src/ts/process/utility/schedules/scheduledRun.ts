@@ -34,6 +34,7 @@ import { dueSlot, readWallTrigger, type DueResult, type WallTrigger } from './sc
 import { SCHEDULE_GRACE_MS } from './scheduleGrace'
 import type { ScheduleAbortCause, ScheduleCaps, ScheduleOutcomeReport, ScheduleRunEntry, ScheduleRunState } from './scheduleLedger'
 import { readSchedules, type ScheduleView } from './scheduleList'
+import { notePageRun } from './pageRunMirror.svelte'
 import { emitScheduleRunEvent, reportOutcomes, type ScheduleRunEvent } from './scheduleRunEvents'
 import { scheduleBoundAssistant, schedulePresetId, scheduleRunModel } from './scheduleRunTarget'
 import { scheduleStateSealed } from './scheduleState'
@@ -338,6 +339,8 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             }
         }
         const db = DBState.db
+        // Set in the stretch once the turn is appended; released in the `finally` that ends the run, so every exit frees the mirror.
+        const pageRun: { release: (() => void) | null } = { release: null }
         // The synchronous stretch: nothing here awaits, so no other code runs between the re-checks and the append.
         const stretch = ((): Verdict | { run: UtilityRun, copy: PresetCopy } => {
             const skip = (reason: string): Verdict => ({ state: 'skipped', reason, tokens: 0 })
@@ -394,6 +397,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 return skip(appended.reason === 'absent' ? 'conversation' : 'conversation-full')
             }
             reloadOpenConversation(item.conversationId)
+            pageRun.release = notePageRun(item.conversationId, item.id)
             return { run, copy }
         })()
         if (!('run' in stretch)) {
@@ -418,6 +422,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             await settle(await produce(item, due, ticket, caps, ctx, run, copy, keepAlive, clearMinutes))
         } finally {
             run.end()
+            pageRun.release?.()
             clearMinutes()
             keepAlive.finish()
         }

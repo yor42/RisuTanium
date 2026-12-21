@@ -4937,6 +4937,7 @@ export const languageKorean = {
         "clockChanged": "시계가 과거로 되돌려졌습니다. 이 실행은 시간이 따라잡을 때까지 대기합니다.",
         "clockChangedSummary": (count: number) => `시계가 과거로 되돌려졌습니다. 예약 실행 ${count}개는 시간이 따라잡을 때까지 대기합니다.`,
         "offAppNote": "예약 실행은 앱에서만 작동합니다.",
+        "replyBeingWritten": "예약 답변 작성 중",
         "stateUnreadableBanner": "이 기기의 예약 실행 설정을 읽을 수 없습니다. 읽을 수 있을 때까지 아무것도 실행되지 않습니다.",
         "dayUnreadableBanner": "오늘의 실행 횟수를 읽을 수 없어 예약 실행이 일시중지되었습니다.",
         "sealedNote": "복원이 진행 중입니다. 끝날 때까지 예약 실행을 사용할 수 없습니다.",

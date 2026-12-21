@@ -4944,6 +4944,7 @@ export const languageSpanish = {
         "clockChanged": "El reloj se retrasó. Esta ejecución espera hasta que la hora lo alcance.",
         "clockChangedSummary": (count: number) => `El reloj se retrasó. ${count} ejecuciones programadas esperan hasta que la hora lo alcance.`,
         "offAppNote": "Las ejecuciones programadas solo funcionan en la app.",
+        "replyBeingWritten": "Redactando respuesta programada",
         "stateUnreadableBanner": "No se pueden leer los ajustes de ejecuciones programadas de este dispositivo. No se ejecutará nada hasta que se puedan leer.",
         "dayUnreadableBanner": "No se puede leer el número de ejecuciones de hoy, así que las ejecuciones programadas están en pausa.",
         "sealedNote": "Hay una restauración en curso. Las ejecuciones programadas no están disponibles hasta que termine.",

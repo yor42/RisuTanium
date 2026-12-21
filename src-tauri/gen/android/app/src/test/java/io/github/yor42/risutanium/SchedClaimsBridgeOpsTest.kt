@@ -212,6 +212,62 @@ class SchedClaimsBridgeOpsTest {
     assertTrue(isOk(ops.call("claim", "p1", "a", T_K1, T_S1, "r1", "h")))
   }
 
+  // ---- liveRuns (K1, K4) ----
+
+  private fun liveIds(reply: JsonObj): List<String> {
+    assertTrue(reply.toString(), isOk(reply))
+    return (reply["ids"] as JsonArr).items.map { (it as JsonStr).value }
+  }
+
+  // A job claim made on the bridge's own state, whose live set liveRuns reads (the kit's own state is another set).
+  private fun jobGrant(slotKey: String = T_K1, slotAt: Long = T_S1): ClaimResult.Granted {
+    ops.kit.clock.t = slotAt + 1000
+    return ops.state.claims.claim(ops.kit.job, "a", slotKey, slotAt, "r1", "h", ops.kit.clock.t) as ClaimResult.Granted
+  }
+
+  // K1: a live job claim lists its schedule id once, however many slots it holds, and the list is empty after
+  // the settle. A page-owned claim is never live, so it never appears.
+  @Test
+  fun liveRunsListsTheDistinctIdsOfLiveJobClaimsOnly() {
+    ops.kit.arm(slots = listOf(T_K1 to T_S1, T_K1B to T_S1B))
+    ops.register("p1")
+    assertEquals(emptyList<String>(), liveIds(ops.call("liveRuns")))
+    val granted = jobGrant()
+    assertEquals(listOf("a"), liveIds(ops.call("liveRuns")))
+    val second = jobGrant(T_K1B, T_S1B)
+    assertEquals(listOf("a"), liveIds(ops.call("liveRuns")))
+    assertTrue(ops.state.claims.settle(granted.claimKey, ops.kit.job, "done", null, 0).ok)
+    assertEquals(listOf("a"), liveIds(ops.call("liveRuns")))
+    assertTrue(ops.state.claims.settle(second.claimKey, ops.kit.job, "done", null, 0).ok)
+    assertEquals(emptyList<String>(), liveIds(ops.call("liveRuns")))
+  }
+
+  @Test
+  fun liveRunsNeverListsAPageOwnedClaim() {
+    ops.grantThroughBridge("p1")
+    assertEquals(emptyList<String>(), liveIds(ops.call("liveRuns")))
+  }
+
+  // A settle whose write fails drops the live key and leaves the row claimed; it is not listed.
+  @Test
+  fun liveRunsDoesNotListARunWhoseSettleWriteFailed() {
+    ops.kit.arm()
+    val granted = jobGrant()
+    assertEquals(listOf("a"), liveIds(ops.call("liveRuns")))
+    ops.kit.fs.failWrite = { it.endsWith("$SCHED_CLAIMS_FILE.tmp") }
+    ops.state.claims.settle(granted.claimKey, ops.kit.job, "done", null, 0)
+    ops.kit.fs.failWrite = null
+    assertEquals("claimed", ops.kit.row(granted.claimKey).str("state"))
+    assertEquals(emptyList<String>(), liveIds(ops.call("liveRuns")))
+  }
+
+  // K4: without an install the answer is an empty list and no file or directory is created.
+  @Test
+  fun liveRunsWithoutAnInstallAnswersEmptyAndCreatesNothing() {
+    assertEquals(emptyList<String>(), liveIds(ops.call("liveRuns")))
+    assertFalse(File(ops.kit.state.store.dir).exists())
+  }
+
   // A second page instance abandons the first one's claim: the first instance can no longer settle it.
   @Test
   fun aSecondRegisteredInstanceTakesTheAuthorityAway() {
