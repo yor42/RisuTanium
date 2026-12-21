@@ -1,0 +1,45 @@
+{
+  "generated": "2026-12-22T07:42:41.4109089+09:00",
+  "files": [
+    {
+      "name": "pilot",
+      "path": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\rowsweep3\\fx\\pilot.rtb",
+      "bytes": 313442579,
+      "sha256": "f7089cdc3d0d285afc3e25430ff1482de6f4848df3183c3f89cd89fb4dd86b94",
+      "assetEntries": 30000,
+      "assetStored": 30000,
+      "assetDeflated": 0,
+      "assetBytesTotal": 307178796,
+      "assetMinBytes": 4096,
+      "assetMaxBytes": 16384,
+      "zipEntries": 30029,
+      "verifyRtb": "ok",
+      "planRestore": {
+        "ok": true,
+        "newUnits": 93,
+        "frames": 93
+      }
+    },
+    {
+      "name": "long",
+      "path": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\rowsweep3\\fx\\long.rtb",
+      "bytes": 2089491008,
+      "sha256": "9ceec44d1ada6574190761977d48b8ad0357c663a42304e6e607a447d91a68df",
+      "assetEntries": 200000,
+      "assetStored": 200000,
+      "assetDeflated": 0,
+      "assetBytesTotal": 2047867207,
+      "assetMinBytes": 4096,
+      "assetMaxBytes": 16384,
+      "zipEntries": 200029,
+      "verifyRtb": "ok",
+      "planRestore": {
+        "ok": true,
+        "newUnits": 93,
+        "frames": 93
+      }
+    }
+  ],
+  "free_disk_gb_after": 1113.5
+}
+
