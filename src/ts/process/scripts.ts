@@ -535,7 +535,8 @@ async function runScriptPass(char:character|groupChat|simpleCharacterArgument, d
         }
     }
 
-    if(scripts.length === 0){
+    // Dynamic assets are matched after the script loop, so only a pass without them can stop here.
+    if(scripts.length === 0 && !dynamicAssetBlockCanRun){
         if(useCache){
             storePass(data)
         }
@@ -658,7 +659,11 @@ async function runScriptPass(char:character|groupChat|simpleCharacterArgument, d
                         }
                     }
                     else{
-                        data = risuChatParser(data.replace(reg, outScript), { chatID: chatID, cbsConditions, subject, promptView })
+                        const replaced = data.replace(reg, outScript)
+                        // A script that changed nothing leaves the text as parsed already.
+                        if(replaced !== data){
+                            data = risuChatParser(replaced, { chatID: chatID, cbsConditions, subject, promptView })
+                        }
                     }
                 }
                 else{
@@ -730,12 +735,12 @@ async function runScriptPass(char:character|groupChat|simpleCharacterArgument, d
                     }
                 }
             }
-            else if(rejected){
-                // No match: the replace would return `data` unchanged.
-                data = risuChatParser(data, { chatID: chatID, cbsConditions, subject, promptView })
-            }
-            else{
-                data = risuChatParser(data.replace(reg, outScript), { chatID: chatID, cbsConditions, subject, promptView })
+            else if(!rejected){
+                const replaced = data.replace(reg, outScript)
+                // A script that changed nothing leaves the text as parsed already.
+                if(replaced !== data){
+                    data = risuChatParser(replaced, { chatID: chatID, cbsConditions, subject, promptView })
+                }
             }
         }
     }
