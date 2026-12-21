@@ -103,6 +103,22 @@ describe('Ollama native chat options', () => {
     })
 })
 
+describe('OpenAI chat cache points', () => {
+    const proxied = (model: string) => { h.db.customProxyRequestModel = model; h.db.forceReplaceUrl = 'http://proxy.invalid/v1'; return oai('reverse_proxy', { modelInfo: { ...(getModelInfo('reverse_proxy') as LLMModel), internalID: '' } }) }
+    test('a GPT-5.6 request model turns the cache point into an explicit breakpoint and drops the flag', async () => {
+        const { body } = await proxied('gpt-5.6')
+        expect(body.messages[1].content).toEqual([{ type: 'text', text: 'hello', prompt_cache_breakpoint: { mode: 'explicit' } }])
+        expect(body.messages[0].content).toBe('sys')
+        expect(JSON.stringify(body)).not.toContain('cachePoint')
+    })
+    test('any other OpenAI model sends plain text and no cache point', async () => {
+        const { body } = await proxied('gpt-5.5')
+        expect(body.messages[1].content).toBe('hello')
+        expect(JSON.stringify(body)).not.toContain('prompt_cache_breakpoint')
+        expect(JSON.stringify(body)).not.toContain('cachePoint')
+    })
+})
+
 describe('OpenRouter', () => {
     test('known families get reasoning:{effort} from the slider and no flat reasoning_effort', async () => {
         const { body } = await oai('openrouter')

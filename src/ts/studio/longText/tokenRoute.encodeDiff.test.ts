@@ -226,7 +226,7 @@ describe('A2-d1 resolveTokenRoute equals what encode runs', () => {
     })
 
     test('the harness observed every kind of route', () => {
-        for (const id of ['o200k_base', 'cl100k_base', 'mistral', 'llama', 'novelai', 'claude', 'novellist', 'gemma', 'cohere',
+        for (const id of ['o200k_base', 'cl100k_base', 'mistral', 'llama', 'llama3', 'novelai', 'claude', 'novellist', 'gemma', 'cohere',
             'deepseek', 'deepseek-v4', 'glm4', 'glm5', 'plugin', 'online-only', 'unavailable']) {
             expect(seen.has(id), id).toBe(true)
         }

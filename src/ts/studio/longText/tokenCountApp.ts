@@ -22,11 +22,12 @@ export type TokenRouteInput = {
     googleClaudeTokenizing: boolean
 }
 
-/** The tokenizer ids shared by the proxy and plugin selectors; `llama3` runs the llama tokenizer. */
+/** The tokenizer ids shared by the proxy and plugin selectors; `llama3` runs the Llama 3 vocab, a separate route from `llama`. */
 function sharedSelectorTokenizer(selected: string): TokenizerId | null {
     switch (selected) {
         case 'mistral':
         case 'llama':
+        case 'llama3':
         case 'novelai':
         case 'claude':
         case 'novellist':
@@ -37,8 +38,6 @@ function sharedSelectorTokenizer(selected: string): TokenizerId | null {
         case 'glm4':
         case 'glm5':
             return selected
-        case 'llama3':
-            return 'llama'
         default:
             return null
     }
