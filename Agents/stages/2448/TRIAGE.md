@@ -8,7 +8,7 @@ Findings only. No application code, no ports. Refs #2150. Closes #2448 when this
 
 - Fork: `origin/main` `88847bcdc` (worktree `claude/triage2448`, clean). Upstream: `upstream/main` `95b12369d` (fetched 2026-12-21; read-only). Merge base `f7c9b759a`. `git rev-list --count HEAD..upstream/main` = 241: 143 non-merge commits and 98 merge commits (15 on the first-parent line, 2026-12-15 to 2026-12-20).
 - Most commits sit inside PR branches that upstream merged during 2026-12-15..20 (authored as early as 2026-03), not only the `sionyw-client` branch. Merge commits carry no content; they follow the feature they merge (see the table).
-- Method: per-group investigators (read-only, `git show`, fork source reads, `git apply --check` dry runs; reports in `%TEMP%\tri2448\rep-A..E.md`, summarized here), then an independent doc-verifier check (see the Verification section). Nothing was executed besides `git apply --check`; no tests, no builds, no network.
+- Method: per-group investigators (read-only, `git show`, fork source reads, `git apply --check` dry runs; reports in `%TEMP%\tri2448\rep-A..E.md`, summarized here), then an independent doc-verifier check (Verification section below). Nothing was executed besides `git apply --check`; no tests, no builds, no network.
 - Fork diverges heavily: `git apply --check` fails for nearly every code hunk, so every PORT below is a hand port against the fork's code, never a cherry-pick. A failed apply is not itself evidence of a disposition; each row rests on reading both sides.
 
 ## Result in numbers
@@ -26,7 +26,7 @@ Findings only. No application code, no ports. Refs #2150. Closes #2448 when this
 
 ## sionyw account stack: why SKIP, and what it means for the fork
 
-- The fork removed RisuAccount, Kei, the hub sign-in and Drive on purpose (commit `87b974e5c`; MC-080, MC-087 items 1 and 6, MC-092; `Upstream-Merges.md` records "account sync SKIPPED" and the deleted `drive.ts`, `accounter.ts`, `accountStorage.ts`). 13 of the 18 group A hashes touch only files the fork does not have (`sionyw.ts`, `accountStorage.ts`, `accounter.ts`, `drive.ts`, `RealmUpload.svelte`).
+- The fork removed RisuAccount, Kei, the hub sign-in and Drive on purpose (commit `87b974e5c`; MC-080, MC-087 item 6 (dead code including `RealmUpload.svelte` and the server-side Sionyw OAuth), MC-092; `Upstream-Merges.md` records "account sync SKIPPED" and the deleted `drive.ts`, `accounter.ts`, `accountStorage.ts`). 13 of the 18 group A hashes touch only files the fork does not have (`sionyw.ts`, `accountStorage.ts`, `accounter.ts`, `drive.ts`, `RealmUpload.svelte`).
 - Network rule: the stack registers a dynamic OAuth client ("Risuai Client") against `account.sionyw.com`, calls its userinfo, revoke and Drive endpoints, and sets a `risuailocal://sionyw/callback` redirect. That is an upstream-operated service on every login, against the network rule, and it sits next to MC-477 (never trick the domain). Not adopted.
 - Persisted shape: the only stored change is the optional `Database.account.sionyw` / `.name`. The fork has no `account` field, strips it on load (`database.svelte.ts` 97-100) and exports `account: undefined` (`backuplocal.ts` 338), so `.bin` upstream->fork and fork->upstream stay lossless (MC-175, MC-223). No sionyw commit touches character, preset or module shapes. `dabbd1029` (DPoPDB v2) is not needed: the fork uses only the `node` key in v1.
 - Refuted premises (found while reading): the fork still has `account.sionyw.com` strings in the MCP OAuth helper (`mcplib.ts:97`), ToS/Privacy links and the plugin fetch blocklist; it registers `risutaniumlocal` and `risuailocal` schemes (`tauri.conf.json:57`, `launch_inputs.rs:15`) for Realm card links only. A sionyw callback would collide with that handler, another reason not to adopt.
@@ -82,7 +82,11 @@ Each carries the investigators' evidence; none is decided here.
 
 ## What the later `-s ours` PR will list
 
-Target: `git merge -s ours upstream/main` at the sha triaged (not the moving ref; re-check `git log <sha>..upstream/main` is empty at merge time), tree unchanged, docs commit adding a dated section to `Agents/Upstream-Merges.md` with this table's dispositions mapped as PORTED (ticket and PR number) / SKIPPED / ALREADY COVERED / NOT APPLICABLE, persistence notes (above), follow-ups and the next-merge recipe. The version suffix (`appSubVer`, `version.json`) did not move in this range (verify at merge time; run `node util/checkVersionAgreement.mjs` if it does). The first-parent summary for the record: the 12 sionyw hashes SKIPPED (MC-14270); Svelte 5.61.0, MCP state check and SSE parse, the plugin work, hide-images and the selected UI features PORTED once their tickets merge; open questions that end in "no" become SKIPPED with the reason recorded.
+Target: `git merge -s ours upstream/main` at the sha triaged (not the moving ref; re-check `git log <sha>..upstream/main` is empty at merge time), tree unchanged, docs commit adding a dated section to `Agents/Upstream-Merges.md` with this table's dispositions mapped as PORTED (ticket and PR number) / SKIPPED / ALREADY COVERED / NOT APPLICABLE, persistence notes (above), follow-ups and the next-merge recipe. The version suffix (`appSubVer`, `version.json`) did not move in this range (verify at merge time; run `node util/checkVersionAgreement.mjs` if it does). The first-parent summary for the record: the sionyw hashes (10 account commits plus 3 branch-sync merges) SKIPPED (MC-14270); Svelte 5.61.0, MCP state check and SSE parse, the plugin work, hide-images and the selected UI features PORTED once their tickets merge; open questions that end in "no" become SKIPPED with the reason recorded.
+
+## Verification
+
+An independent doc-verifier (fresh, not the author) checked ten consequential claims against source: range and per-hash coverage by script (241 rows, no missing or extra hash), the deleted account files and `account` stripping, MC-080/087/092, the MCP helper state gap, the MC-477 non-applicability of `1d7768a28`, the CharConfigPanel defect, the plugin save-path claims, the tokenizer routing, the service-worker and CI claims, and ticket/table/MC consistency. Result: 8 confirmed, 2 confirmed with wording corrections (MC-087 item cited as 6 only; per-commit reasons on 13 NOT APPLICABLE rows), applied in this version. No disposition contradicted a ticket or ruling. Not verifiable without network: whether the live MCP helper returns `state`; `prompt_cache_breakpoint` semantics; that the old bergamot URLs are dead.
 
 ## Per-commit disposition (all 241 hashes)
 
@@ -157,9 +161,9 @@ Disposition meanings: PORT = hand-port by a ticket (or open question, "Q-open");
 | `e71ee6142` | fix: align spacing in advanced settings and request info (#1489) (merge) | NOT APPLICABLE | - | merge of PR #1489; follows 67225a14e |
 | `121de9f37` | fix: add popup editor accessibility labels (#1487) (merge) | ALREADY COVERED | - | merge of PR #1487; follows 142ac67e5 |
 | `d88c827ad` | Merge branch 'main' into sionyw-client (merge) | SKIP | MC-14270 | branch sync of the sionyw-client branch; no own content |
-| `18551a3c0` | fix(ui): fit the Aurora sidebar cards into the slide slot | NOT APPLICABLE | - | no Aurora CSS / macOS target / removed UI / reused key / upstream test of upstream saveDb |
+| `18551a3c0` | fix(ui): fit the Aurora sidebar cards into the slide slot | NOT APPLICABLE | - | Aurora sidebar cards: Aurora-only CSS and upstream Sidebar sizing var |
 | `acbc6ade6` | fix(ui): drop resting sidebar transforms that trap fixed overlays | ALREADY COVERED | - | fork already has the equivalent fix or its own code (see group C report) |
-| `c3208c04c` | fix(ui): improve sidebar transition and mobile overlay behavior | NOT APPLICABLE | - | no Aurora CSS / macOS target / removed UI / reused key / upstream test of upstream saveDb |
+| `c3208c04c` | fix(ui): improve sidebar transition and mobile overlay behavior | NOT APPLICABLE | - | upstream sidebar rewrite; the fork has its own Sidebar and SidebarRail |
 | `7875dad22` | fix: embed dynamic asset names only when a tag needs a new match | ALREADY COVERED | - | fork builds the processer lazily |
 | `bc5ea34b0` | fix: read escaped CSS function names when hiding image urls | PORT | T15 | Hide All Images leak fix and themed placeholder (MC-14273) |
 | `318163b80` | feat: getDatabase field filtering and patchDatabase for partial writes (#1309) (merge) | PORT | T16 | merge of PR #1309; follows 8a362f91f |
@@ -187,7 +191,7 @@ Disposition meanings: PORT = hand-port by a ticket (or open question, "Q-open");
 | `1d54e23ab` | i18n: rename ModelGrid keys to provider-neutral names | PORT | T20 | shared model picker (MC-14272); includes persisted fields and key renames |
 | `406b2e572` | refactor: add ModelGridSource, price helpers and model list cache | PORT | T20 | shared model picker (MC-14272); includes persisted fields and key renames |
 | `0bfd0fb19` | feat: let plugin providers skip request retries with noRetry | PORT | T3 | plugin V3 small fixes |
-| `42a055ca6` | feat: scale the Aurora theme's corner radii with the radius setting | NOT APPLICABLE | - | no Aurora CSS / macOS target / removed UI / reused key / upstream test of upstream saveDb |
+| `42a055ca6` | feat: scale the Aurora theme's corner radii with the radius setting | NOT APPLICABLE | - | Aurora radii: the fork has no html.risu-aurora CSS |
 | `36fdc0249` | i18n: extract hardcoded English strings to language keys across all locales | ALREADY COVERED | - | fork already has the equivalent fix or its own code (see group C report) |
 | `1c43ff1d9` | fix(ui): let slider tracks follow the corner roundness setting | SKIP | - | corner roundness slider and radius tokens: not selected, fork has pack radius tokens (MC-3128) |
 | `7e911a989` | feat(settings): add corner roundness slider | SKIP | - | corner roundness slider and radius tokens: not selected, fork has pack radius tokens (MC-3128) |
@@ -218,7 +222,7 @@ Disposition meanings: PORT = hand-port by a ticket (or open question, "Q-open");
 | `3909cac65` | feat: attach media files by dropping them on the chat input | PORT | Q-open | drop media: covered in shell composer, gap in classic chat screen; optional |
 | `6328e28f9` | feat: option to confirm before leaving the page | SKIP | - | folder dialog, message button layout, iOS 1px, confirm-on-leave, cosmetic, snapshot hygiene: not selected |
 | `764a9ca80` | fix: keep the document resting 1px down on iOS Safari so its stuck top layer clears | SKIP | - | folder dialog, message button layout, iOS 1px, confirm-on-leave, cosmetic, snapshot hygiene: not selected |
-| `34de63fae` | fix(server): pass bodyless upstream replies through the proxy | NOT APPLICABLE | - | 1d7768a28: fork refuses encrypted backups, no key fetch (MC-477); others target removed code |
+| `34de63fae` | fix(server): pass bodyless upstream replies through the proxy | NOT APPLICABLE | - | defect cannot occur: fork proxies a Node http stream, not a fetch Response |
 | `5127cfccc` | fix: send DeepSeek reasoning effort as a top-level field and add Low | PORT | T9 | DeepSeek reasoning effort Low option |
 | `e496e3c30` | feat: add inlay image format, quality, and metadata preservation options | SKIP | MC-14273 | inlay format/quality/metadata options: not selected |
 | `8af95da55` | Merge remote-tracking branch 'upstream/main' into fix/module-import-file-stream (merge) | ALREADY COVERED | - | branch sync; follows bed1de97e |
@@ -232,7 +236,7 @@ Disposition meanings: PORT = hand-port by a ticket (or open question, "Q-open");
 | `5de1c8563` | Merge branch 'main' into feat/storage-management (merge) | NOT APPLICABLE | - | branch sync (feat/storage-management); follows fce1cfc7f |
 | `fd5112632` | Merge branch 'main' into chore/remove-pyodide (merge) | SKIP | - | branch sync (chore/remove-pyodide); follows 0762cc51b |
 | `a5b7503c0` | Merge branch 'main' into feat/storage-management (merge) | NOT APPLICABLE | - | branch sync (feat/storage-management); follows fce1cfc7f |
-| `6e82440a7` | fix: name file association types on macOS | NOT APPLICABLE | - | no Aurora CSS / macOS target / removed UI / reused key / upstream test of upstream saveDb |
+| `6e82440a7` | fix: name file association types on macOS | NOT APPLICABLE | - | macOS file association names: no tauri.macos.conf.json in the fork |
 | `49217f05b` | fix: split HypaV3 embedding requests by token budget | PORT | T14 | Voyage Context 4 (+ token-budget batching, merge into fork embeddingBatch.ts) |
 | `a732db92c` | fix: require read permission for patch tests, speed up large patches | PORT | T16 | getDatabase filters + patchDatabase, ported as one Tier 2 feature (MC-14271) |
 | `347323243` | refactor: make patchDatabase path-based | PORT | T16 | getDatabase filters + patchDatabase, ported as one Tier 2 feature (MC-14271) |
@@ -251,7 +255,7 @@ Disposition meanings: PORT = hand-port by a ticket (or open question, "Q-open");
 | `bb3a697f6` | fix: use the user's embedding model for plugin similarity search | PORT | T17 | plugin embedding API with new permission (MC-14271) |
 | `582adb645` | fix: stop combine translation from adding empty paragraphs | PORT | T6 | combine translation: renderInline for text nodes |
 | `4f20ff207` | fix: keep V3 mutation batches when a record targets a text node | PORT | T3 | plugin V3 small fixes |
-| `1d7768a28` | fix: stop encrypted backup restore when key retrieval or decryption fails | NOT APPLICABLE | - | 1d7768a28: fork refuses encrypted backups, no key fetch (MC-477); others target removed code |
+| `1d7768a28` | fix: stop encrypted backup restore when key retrieval or decryption fails | NOT APPLICABLE | - | MC-477: the fork refuses encrypted backups up front and has no key fetch; must not be ported |
 | `4909a6cc5` | fix: dedupe embedding index texts and recheck permission per call | PORT | T17 | plugin embedding API with new permission (MC-14271) |
 | `7eaeb1ee8` | fix: drop customEmbeddingUrl option from plugin embedding API | PORT | T17 | plugin embedding API with new permission (MC-14271) |
 | `ceab09c1e` | Merge remote-tracking branch 'upstream/main' into pluginHypaprocessor (merge) | PORT | T17 | branch sync (pluginHypaprocessor); no own content |
@@ -259,15 +263,15 @@ Disposition meanings: PORT = hand-port by a ticket (or open question, "Q-open");
 | `98885b7fd` | fix: encode Node batch remove keys individually, chunk large batches, and await cold storage removal | ALREADY COVERED | - | fork has its own equivalent |
 | `a804c7097` | fix: validate all paths before removing and respond once in /api/remove | ALREADY COVERED | - | fork has its own equivalent |
 | `95217f9eb` | feat: surface truncated generations (finish_reason) on the message | PORT | T18 | truncated generation badge (MC-14272) |
-| `28180ba30` | fix: localize auto suggestion input tooltip in all supported languages | NOT APPLICABLE | - | no Aurora CSS / macOS target / removed UI / reused key / upstream test of upstream saveDb |
+| `28180ba30` | fix: localize auto suggestion input tooltip in all supported languages | NOT APPLICABLE | - | upstream tooltip key; the fork reuses suggestionToInput (follows open Q3 auto-suggest) |
 | `081431381` | fix: add tooltip to auto suggestion input action | PORT | Q-open | auto suggestion layout, optional cosmetic |
 | `29d224428` | fix: clarify auto suggestion input action icon | PORT | Q-open | auto suggestion layout, optional cosmetic |
 | `59ae78329` | fix: keep the last row before the list anchor when a drag ends | NOT APPLICABLE | - | PluginOrderModal absent in fork |
 | `127ba78c1` | feat: add message button layout settings | SKIP | - | folder dialog, message button layout, iOS 1px, confirm-on-leave, cosmetic, snapshot hygiene: not selected |
 | `899a8aef0` | fix: improve auto suggestion layout and quote styling | PORT | Q-open | auto suggestion layout, optional cosmetic |
 | `57f05097f` | Merge branch 'main' into chore/remove-pyodide (merge) | SKIP | - | branch sync (chore/remove-pyodide); follows 0762cc51b |
-| `1b3b262c6` | fix: Clarify browser storage usage results | NOT APPLICABLE | - | 1d7768a28: fork refuses encrypted backups, no key fetch (MC-477); others target removed code |
-| `fce1cfc7f` | feat: Show browser storage usage in account settings | NOT APPLICABLE | - | 1d7768a28: fork refuses encrypted backups, no key fetch (MC-477); others target removed code |
+| `1b3b262c6` | fix: Clarify browser storage usage results | NOT APPLICABLE | - | browser storage meter over OPFS/IndexedDB stores the fork removed |
+| `fce1cfc7f` | feat: Show browser storage usage in account settings | NOT APPLICABLE | - | browser storage meter over OPFS/IndexedDB stores the fork removed |
 | `f9309eba1` | fix: dim the end arrows by row position while dragging | NOT APPLICABLE | - | PluginOrderModal absent in fork |
 | `c9f1f7967` | feat: add a window to reorder plugin load order | ALREADY COVERED | - | fork has arrow reorder (PluginsShellPage); drag is an open product question |
 | `319552990` | fix(tts): use router.huggingface.co/hf-inference for Hugging Face TTS | ALREADY COVERED | - | fork has its own equivalent |
@@ -277,7 +281,7 @@ Disposition meanings: PORT = hand-port by a ticket (or open question, "Q-open");
 | `6696a0e5f` | fix: migrate existing users off the legacy English-only auto suggest prompt | PORT | Q-open | auto-suggest prompt follows language plus migration; product question |
 | `38ca749c7` | fix: make auto suggestions follow the conversation's language | PORT | Q-open | auto-suggest prompt follows language plus migration; product question |
 | `4c6a8209e` | feat: let Lua getCharacterFirstMessage return alternate greetings | PORT | Q-open | Lua getCharacterFirstMessage alternates; origin-aware hand port; optional |
-| `a0b599509` | fix: explain the secure context requirement for node server auth | NOT APPLICABLE | - | 1d7768a28: fork refuses encrypted backups, no key fetch (MC-477); others target removed code |
+| `a0b599509` | fix: explain the secure context requirement for node server auth | NOT APPLICABLE | - | fork has a software-key fallback for plain HTTP; the upstream throw would be wrong |
 | `97b9c8816` | fix: route Gemini and custom llama3 tokenizers to the correct vocab | PORT | T8 | llama3 tokenizer routing half; Gemma vocab half is an open question |
 | `84881b7c0` | Merge branch 'main' into chore/remove-pyodide (merge) | SKIP | - | branch sync (chore/remove-pyodide); follows 0762cc51b |
 | `40a682e95` | fix: run dynamic assets matching when no regex scripts exist | PORT | T5 | dynamic assets run with no regex scripts |
@@ -287,19 +291,19 @@ Disposition meanings: PORT = hand-port by a ticket (or open question, "Q-open");
 | `e00663524` | feat: improve bookmark list readability | PORT | T21 | bookmark list sort and layout (MC-14272) |
 | `0ff062f45` | fix: avoid full re-summarization when last summarized chat is deleted in HypaV3 | ALREADY COVERED | - | fork has its own equivalent |
 | `4025d59f8` | feat: show input token breakdown by prompt source | PORT | T19 | input token breakdown by prompt source (MC-14272) |
-| `71c628d27` | test: exercise lorebook deletion through database autosave | NOT APPLICABLE | - | no Aurora CSS / macOS target / removed UI / reused key / upstream test of upstream saveDb |
+| `71c628d27` | test: exercise lorebook deletion through database autosave | NOT APPLICABLE | - | tests upstream saveDb autosave; fork persistence is store2 and has its own lorebook tests |
 | `7b2169ce1` | feat(plugin-v3): accept abortSignal in runLLMModel | PORT | T3 | plugin V3 small fixes |
 | `394676065` | Merge branch 'main' into chore/remove-pyodide (merge) | SKIP | - | branch sync (chore/remove-pyodide); follows 0762cc51b |
 | `8b2b19c0c` | Merge remote-tracking branch 'upstream/main' into feat/getDatabase-field-filtering (merge) | PORT | T16 | branch sync (getDatabase field filtering); no own content |
 | `66be2b0f7` | Merge branch 'main' into chore/remove-pyodide (merge) | SKIP | - | branch sync (chore/remove-pyodide); follows 0762cc51b |
-| `53bc2eaf8` | Support macOS hotkey modifiers | NOT APPLICABLE | - | no Aurora CSS / macOS target / removed UI / reused key / upstream test of upstream saveDb |
+| `53bc2eaf8` | Support macOS hotkey modifiers | NOT APPLICABLE | - | macOS hotkey modifiers: the fork has no macOS build target |
 | `1379480f3` | fix: persist nested lorebook folder deletion | ALREADY COVERED | - | fork already has the equivalent fix or its own code (see group C report) |
-| `8443f15c1` | docs: clarify replaceThoughtBlocks complexity and newline stripping | NOT APPLICABLE | - | 1d7768a28: fork refuses encrypted backups, no key fetch (MC-477); others target removed code |
+| `8443f15c1` | docs: clarify replaceThoughtBlocks complexity and newline stripping | NOT APPLICABLE | - | comment-only change on upstream replaceThoughtBlocks; follows T12 (fork helper is replaceThoughtsBlocks) |
 | `00304f8f0` | Merge branch 'kwaroran:main' into thoughtsTagFix (merge) | PORT | T12 | branch sync; follows 6f7eb01ac |
 | `36d36dc5b` | Merge branch 'main' into chore/remove-pyodide (merge) | SKIP | - | branch sync (chore/remove-pyodide); follows 0762cc51b |
 | `8a2f8f693` | fix: default request location and segmented indicator entry animation | SKIP | - | folder dialog, message button layout, iOS 1px, confirm-on-leave, cosmetic, snapshot hygiene: not selected |
 | `b4b312515` | Merge branch 'main' into chore/remove-pyodide (merge) | SKIP | - | branch sync (chore/remove-pyodide); follows 0762cc51b |
-| `7f1943bd7` | test: cover OpenAI stream state accumulation | NOT APPLICABLE | - | 1d7768a28: fork refuses encrypted backups, no key fetch (MC-477); others target removed code |
+| `7f1943bd7` | test: cover OpenAI stream state accumulation | NOT APPLICABLE | - | tests upstream getTranStream export shape; the fork has its own stream transforms |
 | `04fe15a89` | fix: parse complete SSE events | SKIP | - | SSE multi-line data fields; optional follow-up, rare |
 | `b8985a69f` | fix: optimize Gemini stream parsing | ALREADY COVERED | - | fork has its own equivalent |
 | `095ac1348` | fix: optimize OpenAI stream parsing | ALREADY COVERED | - | fork has its own equivalent |
@@ -310,7 +314,7 @@ Disposition meanings: PORT = hand-port by a ticket (or open question, "Q-open");
 | `27977dfd8` | test: replace module handler snapshots with explicit assertions | SKIP | - | folder dialog, message button layout, iOS 1px, confirm-on-leave, cosmetic, snapshot hygiene: not selected |
 | `ba8f30cae` | fix: improve hotkey settings layout | ALREADY COVERED | - | fork already has the equivalent fix or its own code (see group C report) |
 | `b768356b4` | Fix auto-translation during streaming | ALREADY COVERED | - | fork has its own equivalent |
-| `67225a14e` | fix: align spacing in advanced settings and request info | NOT APPLICABLE | - | no Aurora CSS / macOS target / removed UI / reused key / upstream test of upstream saveDb |
+| `67225a14e` | fix: align spacing in advanced settings and request info | NOT APPLICABLE | - | spacing in UI blocks the fork removed (enableRemoteSaving, old request-data block) |
 | `142ac67e5` | fix: add popup editor accessibility labels | ALREADY COVERED | - | fork already has the equivalent fix or its own code (see group C report) |
 | `bd14d5cfa` | Merge branch 'main' into pluginHypaprocessor (merge) | PORT | T17 | branch sync (pluginHypaprocessor); no own content |
 | `1b8fc9975` | Merge branch 'main' into backupNonpng (merge) | ALREADY COVERED | - | branch sync; follows ee87384de |
