@@ -676,6 +676,44 @@ fn folder_r21_a_root_in_or_equal_to_a_floor_directory_is_floor_dir() {
 }
 
 #[test]
+fn folder_r21_credential_trees_and_straddling_shape_roots_are_floor_dir() {
+    let f = Fake::new(FinalMode::Some);
+    for dir in [
+        "/p/.kube",
+        "/p/.azure",
+        "/p/.password-store",
+        "/p/Google",
+        "/p/Google/Chrome/User Data",
+        "/p/.config",
+        "/p/Roaming/gcloud",
+        "/p/Google Drive",
+        "/p/Docs/Google/Photos",
+        "/p/Profiles",
+        "/p/Default",
+    ] {
+        f.dir(dir);
+    }
+    f.dir("/home/u").dir("/appdata/risu");
+    let env = env_of("/appdata/risu", "/appdata/risu", "/home/u");
+    for refused in [
+        "/p/.kube",
+        "/p/.azure",
+        "/p/.password-store",
+        "/p/Google",
+        "/p/Google/Chrome/User Data",
+        "/p/.config",
+        "/p/Roaming/gcloud",
+    ] {
+        assert_eq!(root_code(&f, &env, refused, false).err(), Some(Code::FloorDir), "{refused}");
+        assert_eq!(root_code(&f, &env, refused, true).err(), Some(Code::FloorDir), "{refused} folded");
+    }
+    for allowed in ["/p/Google Drive", "/p/Docs/Google/Photos", "/p/Profiles", "/p/Default"] {
+        assert!(root_code(&f, &env, allowed, false).is_ok(), "{allowed}");
+        assert!(root_code(&f, &env, allowed, true).is_ok(), "{allowed} folded");
+    }
+}
+
+#[test]
 fn folder_r29_a_mount_point_and_the_filesystem_root_are_drive_roots() {
     let f = Fake::new(FinalMode::Some);
     f.dir("/mnt/usb").dir("/work/proj").dir("/home/u").dir("/appdata/risu");

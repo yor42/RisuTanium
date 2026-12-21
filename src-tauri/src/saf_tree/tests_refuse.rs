@@ -123,6 +123,22 @@ fn saf_floor_dir_is_folded() {
 }
 
 #[test]
+fn saf_floor_dir_covers_credential_trees_and_straddling_shape_roots() {
+    for floor in [
+        "primary:Documents/.kube",
+        "primary:Download/Google",
+        "primary:Download/Google/Chrome",
+        "1A2B-3C4D:Home/.config",
+        "primary:Docs/.password-store",
+    ] {
+        assert_eq!(pick(floor).unwrap_err(), PickRefusal::FloorDir, "{floor}");
+    }
+    for ok in ["primary:Download/Google Photos", "primary:Docs/Google/Photos", "primary:Download/Profiles"] {
+        assert!(pick(ok).is_ok(), "{ok}");
+    }
+}
+
+#[test]
 fn saf_app_external_dir_equals_inside_or_contains() {
     for hit in [
         "primary:Android/data/io.github.yor42.risutanium",

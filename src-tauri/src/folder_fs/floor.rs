@@ -4,6 +4,7 @@
 //! pins every verdict and is shared with the TypeScript side.
 
 use std::path::Path;
+use std::sync::OnceLock;
 
 /// `denyPathKey` without the NFC step (names arrive NFC): lower case, then Greek
 /// final sigma to sigma, because `to_lowercase` applies the context-dependent
@@ -12,13 +13,38 @@ pub(crate) fn fold_key(s: &str) -> String {
     s.to_lowercase().replace('\u{3c2}', "\u{3c3}")
 }
 
-/// Directories whose whole content is floor.
-const FLOOR_TREES: [&str; 3] = [".ssh", ".gnupg", ".aws"];
-/// Directories a root may never sit in (bind time).
-const FLOOR_DIRS: [&str; 5] = [".ssh", ".gnupg", ".aws", ".git", ".docker"];
-const FLOOR_EXTENSIONS: [&str; 6] = [".pem", ".key", ".p12", ".pfx", ".jks", ".keystore"];
+/// Directories whose whole content is floor: a segment equal to one of these, at
+/// any depth, closes the path. Entries keep their real spelling; reads compare
+/// them folded, the bind check compares them folded only on a folding volume.
+const FLOOR_TREES: [&str; 11] = [
+    ".ssh",
+    ".gnupg",
+    ".aws",
+    ".kube",
+    ".azure",
+    ".password-store",
+    ".mozilla",
+    "BraveSoftware",
+    "google-chrome",
+    "microsoft-edge",
+    "Microsoft Edge",
+];
+/// Directories a root may never sit in (bind time) that stay listable: only
+/// their named files are floor.
+const BIND_ONLY_DIRS: [&str; 2] = [".git", ".docker"];
+/// Floor subtrees named by a contiguous run of segments (vendor layouts whose
+/// first segment alone, such as `Google`, is no floor).
+const FLOOR_SHAPES: [[&str; 2]; 6] = [
+    ["Google", "Chrome"],
+    ["Microsoft", "Edge"],
+    ["Firefox", "Profiles"],
+    [".config", "gcloud"],
+    ["Roaming", "gcloud"],
+    [".config", "mozilla"],
+];
+const FLOOR_EXTENSIONS: [&str; 8] = [".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".kdbx", ".ppk"];
 const FLOOR_PREFIXES: [&str; 4] = ["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"];
-const FLOOR_NAMES: [&str; 7] = [
+const FLOOR_NAMES: [&str; 9] = [
     "keystore.properties",
     ".netrc",
     "_netrc",
@@ -26,14 +52,54 @@ const FLOOR_NAMES: [&str; 7] = [
     ".pypirc",
     ".git-credentials",
     "credentials.json",
+    ".pgpass",
+    "pgpass.conf",
 ];
 const ENV_TEMPLATES: [&str; 3] = [".env.example", ".env.sample", ".env.template"];
+
+/// The directory tables in the form a comparison needs: folded, or as spelled.
+struct Tables {
+    trees: Vec<String>,
+    bind_only: Vec<String>,
+    shapes: Vec<Vec<String>>,
+}
+
+fn build_tables(fold: bool) -> Tables {
+    let key = |s: &str| if fold { fold_key(s) } else { s.to_owned() };
+    Tables {
+        trees: FLOOR_TREES.iter().map(|s| key(s)).collect(),
+        bind_only: BIND_ONLY_DIRS.iter().map(|s| key(s)).collect(),
+        shapes: FLOOR_SHAPES.iter().map(|shape| shape.iter().map(|s| key(s)).collect()).collect(),
+    }
+}
+
+/// The folded tables when `fold` is set, the spelled ones otherwise; built once.
+fn tables(fold: bool) -> &'static Tables {
+    static FOLDED: OnceLock<Tables> = OnceLock::new();
+    static SPELLED: OnceLock<Tables> = OnceLock::new();
+    if fold {
+        FOLDED.get_or_init(|| build_tables(true))
+    } else {
+        SPELLED.get_or_init(|| build_tables(false))
+    }
+}
+
+/// Whether `keys` contains `shape` as a contiguous run.
+fn has_shape(keys: &[String], shape: &[String]) -> bool {
+    keys.windows(shape.len()).any(|window| window == shape)
+}
 
 /// Whether reading `segments` (a file, or a directory being listed or walked) is
 /// refused. An empty path is the root and is never floor.
 pub(crate) fn read_floor(segments: &[&str]) -> bool {
     let keys: Vec<String> = segments.iter().map(|s| fold_key(s)).collect();
-    if keys.iter().any(|k| FLOOR_TREES.contains(&k.as_str())) {
+    let table = tables(true);
+    // The directory classes run before the leaf rules: the `.env.` branch below
+    // returns early.
+    if keys.iter().any(|k| table.trees.contains(k)) {
+        return true;
+    }
+    if table.shapes.iter().any(|shape| has_shape(&keys, shape)) {
         return true;
     }
     let Some(leaf) = keys.last() else {
@@ -79,17 +145,19 @@ pub(crate) fn write_floor(segments: &[&str]) -> bool {
     git_segment(segments) || read_floor(segments)
 }
 
-/// The bind-time check: a root equal to or inside one of the floor directories.
-/// `fold_case` is the volume's case rule (Windows and macOS fold), a parameter
-/// and never a `cfg!`.
+/// The bind-time check: a root equal to or inside one of the floor directories,
+/// inside a floor shape, or whose last component starts a floor shape (a root at
+/// `Google` would reach `Chrome` below it). `fold_case` is the volume's case rule
+/// (Windows and macOS fold), a parameter and never a `cfg!`.
 pub(crate) fn floor_dir(components: &[&str], fold_case: bool) -> bool {
-    components.iter().any(|component| {
-        if fold_case {
-            let key = fold_key(component);
-            FLOOR_DIRS.contains(&key.as_str())
-        } else {
-            FLOOR_DIRS.contains(component)
-        }
+    let table = tables(fold_case);
+    let keys: Vec<String> = components.iter().map(|c| if fold_case { fold_key(c) } else { (*c).to_owned() }).collect();
+    if keys.iter().any(|k| table.trees.contains(k) || table.bind_only.contains(k)) {
+        return true;
+    }
+    table.shapes.iter().any(|shape| {
+        has_shape(&keys, shape)
+            || (1..shape.len()).any(|len| keys.len() >= len && keys[keys.len() - len..] == shape[..len])
     })
 }
 
