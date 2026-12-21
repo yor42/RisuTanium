@@ -204,4 +204,14 @@ describe('DeepSeek effort placement', () => {
         expect(body.thinking).toEqual({ type: 'enabled' })
         expect(body.reasoning_effort).toBe('max')
     })
+    test('a Low effort is sent as the top-level reasoning_effort', async () => {
+        h.db.deepseekReasoningEffort = 'low'
+        const model: LLMModel = {
+            id: 'deepseek-x', name: 'x', provider: LLMProvider.DeepSeek, format: LLMFormat.OpenAICompatible,
+            flags: [LLMFlags.deepSeekThinkingToggle, LLMFlags.hasStreaming], parameters: ['temperature'], tokenizer: LLMTokenizer.tiktokenO200Base,
+        }
+        const { body } = await preview(requestOpenAI, { formated: chat, modelInfo: model, aiModel: 'deepseek-x', biasString: [], bias: {}, maxTokens: 100, previewBody: true, useStreaming: false, mode: 'model' })
+        expect(body.thinking).toEqual({ type: 'enabled' })
+        expect(body.reasoning_effort).toBe('low')
+    })
 })

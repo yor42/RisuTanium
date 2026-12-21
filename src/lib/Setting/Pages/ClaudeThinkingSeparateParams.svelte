@@ -41,6 +41,13 @@
     const deepseekThinking = sepRow('deepseek_thinking_type')
     const deepseekEffort = sepRow('deepseek_reasoning_effort')
 
+    // A select bound to an unset value writes its first option, which is now Low; the request default is High.
+    $effect.pre(() => {
+        if (deepseekEffort.visible(modelInfo, value) && value.deepseek_reasoning_effort === undefined) {
+            value.deepseek_reasoning_effort = 'high'
+        }
+    })
+
     $effect(() => {
         const next = clampAdaptiveEffort(value.adaptive_thinking_effort, hasXHighEffort)
         if (!Object.is(next, value.adaptive_thinking_effort)) {

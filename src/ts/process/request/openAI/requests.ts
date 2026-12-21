@@ -30,7 +30,9 @@ import { leaseRequestKey, limitedField, sendArgKey, sendKeyLine, sendPinnedOr } 
 import { inPageKey } from 'src/ts/secretRef'
 import { parseOpenAIChatUsage } from '../../../usage/usageParse'
 import { wantsStreamUsage } from '../../../usage/streamUsageHosts'
+import { applyGPT56ChatCachePoints } from './promptCache'
 import { openAIPromptCacheKey, openRouterReasoning, openRouterTakesCacheControl, withCacheControl } from '../providerOptions'
+import { replaceThoughtsBlocks } from '../../../parser/thoughts'
 export { requestOpenAIResponseAPI, __testResponsesAPI } from './responses'
 function isOfficialOpenAIURL(url: string): boolean {
     try {
@@ -179,7 +181,6 @@ export async function requestOpenAI(arg:RequestDataArgumentExtended):Promise<req
             if(formatedChat[i].cachePoint && formatedChat[i].role !== 'tool' && aiModel === 'openrouter' && openRouterTakesCacheControl(db.openrouterRequestModel)){
                 formatedChat[i] = withCacheControl(formatedChat[i])
             }
-            delete formatedChat[i].cachePoint
         }
         if(aiModel === 'reverse_proxy' && db.reverseProxyOobaMode && formatedChat[i].role === 'system'){
             const cont = formatedChat[i].content
@@ -418,6 +419,7 @@ export async function requestOpenAI(arg:RequestDataArgumentExtended):Promise<req
 
     })
 
+    body.messages = applyGPT56ChatCachePoints(body.messages, body.model)
 
     if(Object.keys(body.logit_bias).length === 0){
         delete body.logit_bias
@@ -1061,10 +1063,10 @@ function wrapToolStream(
 
             const extractThoughts = (text:string) => {
                 let reasoningContent = ''
-                const content = text.replace(/<Thoughts>\n?([\s\S]*?)\n?<\/Thoughts>\n*/g, (_, p1:string) => {
-                    reasoningContent += (reasoningContent ? '\n' : '') + p1
+                const content = replaceThoughtsBlocks(text, (inner) => {
+                    reasoningContent += (reasoningContent ? '\n' : '') + inner.replace(/^\n/, '').replace(/\n$/, '')
                     return ''
-                })
+                }, { stripTrailingNewlines: true })
                 return {
                     content,
                     reasoningContent

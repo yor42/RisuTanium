@@ -98,6 +98,7 @@ import { classifyReplyOutcome, noteUnitAlerted, noteUnitFailure, recordReplyOutc
 import { announceReply, nativeNoticeArmOf, noteReplySound } from "./replyNotice";
 import { replyChatLabel } from "./replyErrorLabel";
 import { raceAbort, raceUntil, createStopDeadline, STOPPED_PASS_GRACE_MS, STOPPED_UNIT_WATCHDOG_MS, type StopDeadline } from "./abortRace";
+import { replaceThoughtsBlocks } from "../parser/thoughts";
 
 export interface OpenAIChat{
     role: 'system'|'user'|'assistant'|'function'
@@ -2211,8 +2212,8 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
         }
         let thoughts:string[] = []
         const maxThoughtDepth = DBState.db.promptSettings?.maxThoughtTagDepth ?? -1
-        formatedChat = formatedChat.replace(/<Thoughts>(.+?)<\/Thoughts>/gms, (match, p1) => {
-            if(maxThoughtDepth === -1 || (maxThoughtDepth - ms.length) <= index){
+        formatedChat = replaceThoughtsBlocks(formatedChat, (p1) => {
+            if(p1 && (maxThoughtDepth === -1 || (maxThoughtDepth - ms.length) <= index)){
                 thoughts.push(p1)
             }
             return ''

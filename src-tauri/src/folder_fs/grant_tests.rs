@@ -26,6 +26,7 @@ use super::grants::{
 };
 use super::ident::{chain, classify_canon, DirIdent, DriveType, GrantClass, LocalVolume, NetView, CHAIN_MAX};
 use super::roots::{new_state as new_roots, roots_file_path, with_roots, EnvInput, Policy, RawEnv, RootsLock};
+use super::sync_fence::SyncSource;
 use super::walk::{self, PER_FILE_MAX, TOTAL_MAX, WALK_MAX_BYTES, WALK_MAX_MS};
 use super::write::{DeleteArgs, MoveArgs, RemoveTempArgs, WriteArgs};
 use super::write_record::{WriteRecord, WriteReply};
@@ -110,6 +111,7 @@ impl Rig {
             roots_path: &self.roots_path,
             env: &self.env,
             policy: Policy { fold: self.fold, mount_check: false },
+            sync: SyncSource::Off,
         }
     }
 
@@ -1282,6 +1284,7 @@ fn folder_grant_n17a_grant_root_check_runs_outside_both_locks() {
         roots_path: &rig.roots_path,
         env: &rig.env,
         policy: Policy { fold: false, mount_check: false },
+        sync: SyncSource::Off,
     };
     assert!(ctx.check_root_at(&Addr::Handle(&live.handle)).is_ok());
     assert!(ctx.list_at(&Addr::Handle(&live.handle), "", 10).is_ok());
@@ -1377,6 +1380,7 @@ fn folder_grant_n17b_workspace_pick_writes_roots_without_grants_lock() {
         roots_path: &rig.roots_path,
         env: &rig.env,
         policy: Policy { fold: false, mount_check: false },
+        sync: SyncSource::Off,
     };
     assert!(matches!(ctx.pick(Some(logical("/work/proj")), AT), Ok(PickReply::Picked { kept: true, .. })));
     let seen = probe.seen.borrow();
@@ -1641,6 +1645,7 @@ mod windows_real {
             roots_path: &roots_path,
             env: &env,
             policy: Policy::host(),
+            sync: SyncSource::Off,
         };
         // A canonical temp path is a verbatim disk path unless the temp directory is remote.
         if RealFs.grant_class(&canon) != GrantClass::Local {
@@ -1724,6 +1729,7 @@ mod windows_real {
             roots_path: &roots_path,
             env: &env,
             policy: Policy::host(),
+            sync: SyncSource::Off,
         };
         Some(ctx.pick(Some(spelling), AT).err())
     }
@@ -2094,6 +2100,7 @@ fn folder_grant_n17_no_probe_under_locks() {
         roots_path: &rig.roots_path,
         env: &rig.env,
         policy: Policy { fold: false, mount_check: false },
+        sync: SyncSource::Off,
     };
     assert!(ctx.grant_pick(Some(logical("/work/other")), NOW).is_ok());
     assert!(matches!(ctx.pick(Some(logical("/work/c1")), AT), Ok(PickReply::Picked { .. })));
@@ -2483,6 +2490,7 @@ fn folder_grant_n26v_a_seam_without_a_volume_source_is_unverifiable() {
         roots_path: &rig.roots_path,
         env: &rig.env,
         policy: Policy { fold: false, mount_check: false },
+        sync: SyncSource::Off,
     };
     assert_eq!(ctx.pick(Some(logical("/nas/s/a")), AT).err(), Some(Code::Unverifiable));
     assert!(ctx.pick(Some(logical("/work/other")), AT).is_ok());
@@ -2620,6 +2628,7 @@ fn folder_grant_n17_network_picks_and_create_hold_no_lock_across_io() {
         roots_path: &rig.roots_path,
         env: &rig.env,
         policy: Policy { fold: false, mount_check: false },
+        sync: SyncSource::Off,
     };
     let claim = match ctx.grant_pick(Some(logical("/nas/s/a")), NOW).expect("a network claim") {
         GrantPickReply::Picked { claim, .. } => claim,

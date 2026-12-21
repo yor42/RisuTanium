@@ -1,4 +1,5 @@
 import { risuChatParser } from './parser.svelte'
+import { replaceThoughtsBlocks } from './thoughts'
 import type { RunSubject } from '../process/chatOrigin'
 import type { PromptView } from '../cbs'
 
@@ -53,8 +54,10 @@ export function parseChatML(data: string, subject?: RunSubject, promptView?: Pro
       }
 
       let thoughts: string[] = []
-      v = v.replace(/<Thoughts>(.+?)<\/Thoughts>/gms, (_, p1) => {
-        thoughts.push(p1)
+      v = replaceThoughtsBlocks(v, (p1) => {
+        if(p1){
+          thoughts.push(p1)
+        }
         return ''
       })
 

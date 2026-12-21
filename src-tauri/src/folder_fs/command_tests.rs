@@ -21,6 +21,7 @@ use super::roots::{
     check_pick, check_root, is_roots_temp_name, new_state, roots_file_path, with_roots, EnvInput, FileState, FolderRoots,
     Policy, RawEnv, RootsLock,
 };
+use super::sync_fence::SyncSource;
 use super::walk::{self, WalkCaps, PER_FILE_MAX, TOTAL_MAX, WALK_MAX_BYTES, WALK_MAX_MS};
 use super::{Code, FolderFs, Kind, Meta, RealFs};
 use crate::durable_write::{FileOps, RealOps};
@@ -108,6 +109,7 @@ impl Rig {
             roots_path: &self.roots_path,
             env: &self.env,
             policy: policy(false),
+            sync: SyncSource::Off,
         }
     }
 
@@ -1464,7 +1466,7 @@ fn folder_r34_planted_files_at_the_old_spellings_are_never_loaded() {
     let lock = new_state();
     let grants = new_grants();
     let env: EnvInput = Ok(RawEnv { app_data, app_local_data: app_local, home: dirs.path().join("no-home") });
-    let ctx = Ctx { fs: &RealFs, ops: &RealOps, lock: &lock, grants: &grants, roots_path: &roots_path, env: &env, policy: Policy::host() };
+    let ctx = Ctx { fs: &RealFs, ops: &RealOps, lock: &lock, grants: &grants, roots_path: &roots_path, env: &env, policy: Policy::host(), sync: SyncSource::Off };
     let options = ReadOptions { per_file: PER_FILE_MAX, total: TOTAL_MAX };
     assert_eq!(ctx.read_many(&text, &["a.txt".to_owned()], &options).err(), Some(Code::NotConsented));
     assert_eq!(ctx.list(&text, "", 10).err(), Some(Code::NotConsented));
@@ -1536,7 +1538,7 @@ fn folder_r35_an_old_roots_file_is_never_read_and_never_touched() {
     let lock = new_state();
     let grants = new_grants();
     let env: EnvInput = Ok(RawEnv { app_data, app_local_data: app_local, home: dirs.path().join("no-home") });
-    let ctx = Ctx { fs: &RealFs, ops: &RealOps, lock: &lock, grants: &grants, roots_path: &roots_path, env: &env, policy: Policy::host() };
+    let ctx = Ctx { fs: &RealFs, ops: &RealOps, lock: &lock, grants: &grants, roots_path: &roots_path, env: &env, policy: Policy::host(), sync: SyncSource::Off };
     assert_eq!(ctx.list(&text, "", 10).err(), Some(Code::NotConsented));
     if cfg!(windows) {
         // The start creates the empty v1 file and holds it; the old file is not read.

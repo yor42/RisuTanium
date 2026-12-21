@@ -305,6 +305,12 @@
     });
 
     $effect.pre(() => {
+        if(licensed === 'private' && $CharConfigSubMenu !== 0 && $CharConfigSubMenu !== 6){
+            $CharConfigSubMenu = 0
+        }
+    });
+
+    $effect.pre(() => {
         if(DBState.db.characters[$selectedCharID].type === 'group' && ($CharConfigSubMenu === 4 || $CharConfigSubMenu === 5)){
             $CharConfigSubMenu = 0
         }
@@ -365,7 +371,16 @@
     <StudioEntryRow />
 {/if}
 
-{#if licensed !== 'private'}
+{#if licensed === 'private'}
+    <div class="flex mb-2" class:gap-2={iconButtonSize === 24} class:gap-1={iconButtonSize < 24}>
+        <button class={$CharConfigSubMenu === 0 ? 'text-textcolor ' : 'text-textcolor2'} aria-label={language.basicInfo} title={language.basicInfo} aria-current={$CharConfigSubMenu === 0 ? 'true' : undefined} onclick={() => {$CharConfigSubMenu = 0}}>
+            <UserIcon size={iconButtonSize} aria-hidden="true" />
+        </button>
+        <button class={$CharConfigSubMenu === 6 ? 'text-textcolor' : 'text-textcolor2'} aria-label={language.shareExport} title={language.shareExport} aria-current={$CharConfigSubMenu === 6 ? 'true' : undefined} onclick={() => {$CharConfigSubMenu = 6}}>
+            <Share2Icon size={iconButtonSize} aria-hidden="true" />
+        </button>
+    </div>
+{:else}
     <div class="flex mb-2" class:gap-2={iconButtonSize === 24} class:gap-1={iconButtonSize < 24}>
         <button class={$CharConfigSubMenu === 0 ? 'text-textcolor ' : 'text-textcolor2'} aria-label={language.basicInfo} title={language.basicInfo} aria-current={$CharConfigSubMenu === 0 ? 'true' : undefined} onclick={() => {$CharConfigSubMenu = 0}}>
             <UserIcon size={iconButtonSize} aria-hidden="true" />
@@ -481,11 +496,8 @@
             <Check bind:check={() => (DBState.db.characters[$selectedCharID] as groupChat).orderByOrder ?? false, (v) => (DBState.db.characters[$selectedCharID] as groupChat).orderByOrder = v} name={language.orderByOrder}/>
         </div>
     {/if}
-{:else if licensed === 'private'}
+{:else if licensed === 'private' && $CharConfigSubMenu !== 6}
     <span>{language.sidebarUi.notAllowed}</span>
-    {(() => {
-        $CharConfigSubMenu = 0
-    })()}
 {:else if $CharConfigSubMenu === 1}
     <h2 class="mb-2 text-2xl font-bold mt-2">{language.characterDisplay}</h2>
 
@@ -904,24 +916,26 @@
     {/if}
 {:else if $CharConfigSubMenu === 6}
 
-    {#if DBState.db.characters[$selectedCharID].license !== 'CC BY-NC-SA 4.0'
-    && DBState.db.characters[$selectedCharID].license !== 'CC BY-SA 4.0'
-    }
-        <Button size="lg" onclick={async () => {
-            await openRealmUpload('character')
-        }} className="mt-2">
-            {language.shareCloud}
-        </Button>
-    {/if}
-
-    {#if DBState.db.characters[$selectedCharID].license !== 'CC BY-NC-SA 4.0'
+    {#if licensed !== 'private'}
+        {#if DBState.db.characters[$selectedCharID].license !== 'CC BY-NC-SA 4.0'
         && DBState.db.characters[$selectedCharID].license !== 'CC BY-SA 4.0'
-        && DBState.db.characters[$selectedCharID].license !== 'CC BY-ND 4.0'
-        && DBState.db.characters[$selectedCharID].license !== 'CC BY-NC-ND 4.0'
         }
-        <Button size="sm" onclick={async () => {
-            const res = await exportChar($selectedCharID)
-        }} className="mt-2">{language.exportCharacter}</Button>
+            <Button size="lg" onclick={async () => {
+                await openRealmUpload('character')
+            }} className="mt-2">
+                {language.shareCloud}
+            </Button>
+        {/if}
+
+        {#if DBState.db.characters[$selectedCharID].license !== 'CC BY-NC-SA 4.0'
+            && DBState.db.characters[$selectedCharID].license !== 'CC BY-SA 4.0'
+            && DBState.db.characters[$selectedCharID].license !== 'CC BY-ND 4.0'
+            && DBState.db.characters[$selectedCharID].license !== 'CC BY-NC-ND 4.0'
+            }
+            <Button size="sm" onclick={async () => {
+                const res = await exportChar($selectedCharID)
+            }} className="mt-2">{language.exportCharacter}</Button>
+        {/if}
     {/if}
 
     <Button onclick={async () => {

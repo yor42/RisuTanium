@@ -306,6 +306,24 @@ describe('F26a and G-S1 the root check', () => {
         expect(h.asked).toHaveLength(0)
     })
 
+    test('(NR) T37 a root inside the sync folder is refused with its own text as a floor refusal, before any card', async () => {
+        fw.reply = (cmd) => cmd === 'folder_check_root' ? new RejectWith('sync-folder') : { ok: true }
+        const loop = loopFor()
+        const steps: ToolStep[] = []
+        loop.onStep = (step) => { steps.push(step) }
+
+        for (const [name, args] of [['folder_read', { path: 'a.txt' }], ['folder_write', { path: 'a.txt', text: 'x' }]] as const) {
+            expect(textOf(await call(name, args, loop))).toBe('This is the folder the app syncs backups to; it cannot be used by tools. Nothing was done.')
+        }
+
+        expect(steps.map((step) => [step.outcome, step.reason])).toEqual([['refused', 'floor'], ['refused', 'floor']])
+        expect(h.asked).toHaveLength(0)
+        expect(fw.callsOf('folder_read_many')).toEqual([])
+        expect(loop.capped).toBe(false)
+        await flushAudit()
+        expect((await listAudit()).map((entry) => entry.why)).toEqual(['floor', 'floor'])
+    })
+
     test.each([
         ['rejected with a value that is not a code', () => new RejectWith(new Error('boom'))],
         ['rejected with io', () => new RejectWith('io')],

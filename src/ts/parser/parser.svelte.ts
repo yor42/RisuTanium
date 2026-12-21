@@ -210,7 +210,7 @@ export function risuEscape(text:string){
     })
 }
 
-function renderMarkdown(md:markdownit, data:string, { literalText = false, forTranslation = false, fenceCapture = undefined as FenceCapture | undefined } = {}){
+function renderMarkdown(md:markdownit, data:string, { literalText = false, forTranslation = false, inlineParagraph = false, fenceCapture = undefined as FenceCapture | undefined } = {}){
     // Resolved before any span is rendered: a missing stack must not read as a KaTeX failure below.
     const renderer = requireRenderer()
     let quotes = ['“', '”', '‘', '’']
@@ -253,6 +253,15 @@ function renderMarkdown(md:markdownit, data:string, { literalText = false, forTr
     const omitMarkdownBreakNewline = forTranslation && db.combineTranslation &&
         db.translatorType !== 'llm' && !(db.translatorType === 'bergamot' && db.htmlTranslation)
     let text = risuUnescape(md.render(data.replace(/“|”/g, '"').replace(/‘|’/g, "'"), { omitMarkdownBreakNewline, fenceCapture }))
+
+    if(inlineParagraph){
+        // A lone paragraph is the text node's own content: its wrapper would split the paragraph the node sits in.
+        // Anything else keeps its blocks (a scene break, a list), which an inline render would drop.
+        const single = /^<p>([\s\S]*)<\/p>\n?$/.exec(text)
+        if(single && !single[1].includes('<p>')){
+            text = single[1]
+        }
+    }
 
     if(literalText){
         // Inside a tag (attribute values) the raw match is always escaped text.
@@ -2118,7 +2127,7 @@ export function applyMarkdownToNode(node: Node) {
     if (node.nodeType === Node.TEXT_NODE) {
         const text = node.textContent;
         if (text) {
-            let markdown = renderMarkdown(getMarkdownRenderers().mdLiteral, text, { literalText: true });
+            let markdown = renderMarkdown(getMarkdownRenderers().mdLiteral, text, { literalText: true, inlineParagraph: true });
             if (markdown !== text) {
                 const span = node.ownerDocument.createElement('span');
                 span.innerHTML = markdown;

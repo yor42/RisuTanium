@@ -1,4 +1,4 @@
-import { allowedDbKeys, customProviderStore, getV2PluginAPIs, handlePluginInstallViaPlugin, pluginV2, type PluginV2ProviderArgument, type PluginV2ProviderOptions, type RisuPlugin } from "../plugins.svelte";
+import { allowedDbKeys, customProviderStore, getV2PluginAPIs, handlePluginInstallViaPlugin, pluginV2, type PluginV2ProviderArgument, type PluginV2ProviderOptions, type PluginV2ProviderResult, type RisuPlugin } from "../plugins.svelte";
 import { SandboxHost } from "./factory";
 import { recordPluginsStarting, watchPluginFrame } from "../pluginBootGuard";
 import { copyCharactersWithoutAlt, markPlainResult, markPrivateCopy } from "./pluginCopy.svelte";
@@ -8,7 +8,10 @@ import { hasModuleStubs, unloadedModulesOf } from "src/ts/process/moduleRefList"
 import { createSendSubject, originOf, resolveOriginWithHint, type Origin, type OriginHint } from "src/ts/process/chatOrigin";
 import { createPluginScriptHashGetter, getPluginPermissionKey, PLUGIN_PERMISSION_RECONFIRM_MS, PluginPermissionSessionCache, runWithPluginPermission, type PluginPermission } from "./pluginPermissionCache";
 import { getCurrentCharacter, getCurrentChat, getDatabase, type Chat } from "src/ts/storage/database.svelte";
-import { markCharacterForSave } from "src/ts/storage/characterSaveMarks";
+import { markCharacterForSave, markDbWrite } from "src/ts/storage/characterSaveMarks";
+import { applyDatabasePatch, assertDatabasePatchShape, assertDbFieldFilter, dropFieldFilteredKeys, FIELD_FILTERED_KEYS_TAG, projectDbValue, type DatabasePatchOperation, type DbFieldFilter, type DbPath } from "./databaseFieldAccess";
+import { PLUGIN_STORAGE_INDEX_KEY, PLUGIN_STORAGE_LEGACY_MAP_KEY } from "src/ts/process/pluginStorageIndex";
+import { forkPatchRefusal, pluginStorageReadOnlyPaths } from "../patchGuards";
 import {
     fillMissingCharacterInstallIds,
     fillMissingChatSlotId,
@@ -36,7 +39,7 @@ import { setColdStorageItem, readColdStorageItem } from "src/ts/process/coldstor
 import { readArchivedCharacter, restoreArchivedForWrite } from "src/ts/process/coldCharacterAccess";
 import { captureChatAlt, keepCapturedChatAlt, keepLiveAlt, overwritesPlaceholder, placeholderAgainMessage, restoreArchivedTargets, withoutAlt, withoutAltChat, withoutAltIn } from "src/ts/plugins/chatAltBridge";
 import { keepLiveRetained } from "src/ts/plugins/retainedCarry";
-import { pluginCallGate } from "src/ts/plugins/pluginWriteTurns";
+import { pluginCallGate, withWriteTurn } from "src/ts/plugins/pluginWriteTurns";
 import { MEASURE } from "src/ts/process/memory/measureFlag";
 import { startPluginRecord, type PluginRecordBuilder } from "../pluginCostMeter";
 import { incomingCharacterRefusal } from "../stubDowngrade";
@@ -91,6 +94,13 @@ import {
         - Callback functions (only as parameters)
         - Note that Class or Callbacks inside arrays or objects are not supported
 */
+
+// The paths no patch writes whatever the database holds; the plugin storage units the current map names come on top.
+const patchStaticReadOnlyPaths: DbPath[] = [
+    ['plugins'],
+    ['pluginCustomStorage', PLUGIN_STORAGE_INDEX_KEY],
+    ['pluginCustomStorage', PLUGIN_STORAGE_LEGACY_MAP_KEY],
+]
 
 const pluginChannel = new Map<string, Function>();
 type TrackedEventListener = {
@@ -504,7 +514,13 @@ class SafeMutationObserver {
     __classType = 'REMOTE_REQUIRED' as const;
     constructor(callback: SafeMutationCallback) {
         this.#observer = new MutationObserver((mutations) => {
-            const safeMutations: SafeMutationRecordObject[] = mutations.map(mutation => {
+            const safeMutations: SafeMutationRecordObject[] = mutations.flatMap(mutation => {
+                const target = mutation.target.nodeType === Node.ELEMENT_NODE
+                    ? mutation.target
+                    : mutation.target.parentElement;
+                if(!target){
+                    return [];
+                }
 
                 const elementMapHelper = (nodeList: NodeList): SafeElement[] => {
                     const elements: SafeElement[] = [];
@@ -516,13 +532,13 @@ class SafeMutationObserver {
                     return elements;
                 }
 
-                return {
+                return [{
                     type: mutation.type,
-                    target: new SafeElement(mutation.target as HTMLElement),
+                    target: new SafeElement(target as HTMLElement),
                     addedNodes: elementMapHelper(mutation.addedNodes),
                     removedNodes: elementMapHelper(mutation.removedNodes)
-                    
-                }
+
+                }]
             })
 
             const safeClassed = new SafeClassArray<SafeMutationRecord>([]);
@@ -1093,6 +1109,15 @@ export const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
             throw new Error(`${apiName} needs the 'dbWrite' permission, which was not granted.`)
         }
     }
+    // A result of `getDatabase` that dropped fields names those keys in its tag. Writing such a key back would replace
+    // the whole value with the partial one, so the tagged keys and the tag are left out and the rest is written.
+    const withoutFieldFilteredKeys = (newDb:any, apiName:string) => {
+        const { db, dropped } = dropFieldFilteredKeys(newDb)
+        for(const key of dropped){
+            console.warn(`Plugin "${plugin.name}" attempted to write field-filtered "${key}" using ${apiName}. The change was ignored. Use patchDatabase for partial updates.`)
+        }
+        return db
+    }
     const getGatedChar = async () => {
         if(!await getPermission('db')){
             return null
@@ -1146,7 +1171,7 @@ export const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
         },
         getChar: getGatedChar,
         setChar: setGatedChar,
-        addProvider: (name: string, func: (arg: PluginV2ProviderArgument, abortSignal?: AbortSignal) => Promise<{ success: boolean, content: string | ReadableStream<string> }>, options?: PluginV3ProviderOptions) => {
+        addProvider: (name: string, func: (arg: PluginV2ProviderArgument, abortSignal?: AbortSignal) => Promise<PluginV2ProviderResult>, options?: PluginV3ProviderOptions) => {
             if(pluginUnloaded || unloadScope.closed){
                 return;
             }
@@ -1251,13 +1276,13 @@ export const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
         setDatabaseLite: async (newDb:any): Promise<LightWriteCounts> => {
             await requireDatabaseWritePermission('setDatabaseLite')
             const counts: LightWriteCounts = { lightKept: 0, lightLeftOut: 0 }
-            await oldApis.setDatabaseLite(newDb, plugin.name, counts)
+            await oldApis.setDatabaseLite(withoutFieldFilteredKeys(newDb, 'setDatabaseLite'), plugin.name, counts)
             return counts
         },
         setDatabase: async (newDb:any): Promise<LightWriteCounts> => {
             await requireDatabaseWritePermission('setDatabase')
             const counts: LightWriteCounts = { lightKept: 0, lightLeftOut: 0 }
-            await oldApis.setDatabase(newDb, plugin.name, counts)
+            await oldApis.setDatabase(withoutFieldFilteredKeys(newDb, 'setDatabase'), plugin.name, counts)
             return counts
         },
         // Fork-specific: the character list as light entries (no chats, lorebook, assets or messages), read from
@@ -1287,7 +1312,9 @@ export const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
         },
         saveAsset: (...args: Parameters<typeof oldApis.saveAsset>) => withHostSlot(saveAssetLimiter, () => oldApis.saveAsset(...args)),
         //Same functionality, but new implementation
-        getDatabase: async (includeOnly:string[]|'all' = 'all') => {
+        getDatabase: async (includeOnly:string[]|'all' = 'all', options?:DbFieldFilter) => {
+            // A malformed filter throws before any prompt, so the plugin author sees it.
+            assertDbFieldFilter(options, allowedDbKeys)
             const rec = MEASURE ? startPluginRecord('read') : null
             const conf = await getPermission('db');
             rec?.lap('permissionMs')
@@ -1305,18 +1332,30 @@ export const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
             try{
                 const db = DBState.db
                 let liteDB = {}
+                const fieldFilteredKeys: string[] = []
                 for(const key of allowedDbKeys){
                     if(includeOnly !== 'all' && !includeOnly.includes(key)){
                         continue;
                     }
-                    // The chats of the character list are copied without their
+                    // The field filter is applied to the live value before the copy, so a dropped field is never read,
+                    // the alternatives of a chat included. The stub bodies are already full modules, so those are
+                    // filtered after their copy. The chats of the character list are copied without their
                     // alternatives; the live ones stay.
+                    const moduleCopy = key === 'modules' && bodies !== null ? modulesCopyAt(db.modules, bodies) : null
+                    const stubBodiesCopied = moduleCopy !== null
+                    const projected = projectDbValue(key, stubBodiesCopied ? moduleCopy : (db as any)[key], options)
+                    if(projected.filtered){
+                        fieldFilteredKeys.push(key)
+                    }
                     (liteDB as any)[key] = key === 'characters'
-                        ? copyCharactersWithoutAlt((db as any)[key])
-                        : key === 'modules' && bodies !== null
-                            ? modulesCopyAt(db.modules, bodies)
-                            : $state.snapshot((db as any)[key]);
+                        ? copyCharactersWithoutAlt(projected.value)
+                        : stubBodiesCopied
+                            ? projected.value
+                            : $state.snapshot(projected.value);
                     rec?.lap('snapshotMs', key)
+                }
+                if(fieldFilteredKeys.length > 0){
+                    (liteDB as any)[FIELD_FILTERED_KEYS_TAG] = fieldFilteredKeys
                 }
                 // The chats of the copy lose their alternatives; the live ones stay.
                 const copiedCharacters = (liteDB as { characters?: unknown }).characters
@@ -1336,6 +1375,38 @@ export const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
             finally{
                 bodies?.release()
             }
+        },
+
+        // Path patches (`replace` and `test`) applied together or not at all. The shape is checked before any prompt;
+        // the write is one synchronous step in the plugin write queue, and every written character and settings key
+        // is marked for save explicitly.
+        patchDatabase: async (operations:unknown): Promise<boolean> => {
+            assertDatabasePatchShape(operations, allowedDbKeys, patchStaticReadOnlyPaths)
+            await requireDatabaseWritePermission('patchDatabase')
+            return withWriteTurn(plugin.name, async () => {
+                const db = DBState.db
+                // An absent plugin storage normalises to an empty one, so creating it changes nothing that is saved.
+                db.pluginCustomStorage ??= {}
+                const { characterIds } = applyDatabasePatch(db, operations, {
+                    allowedKeys: allowedDbKeys,
+                    readOnlyPaths: [...patchStaticReadOnlyPaths, ...pluginStorageReadOnlyPaths(db)],
+                    checkOperation: forkPatchRefusal,
+                })
+                // Whole-character marks: the patch may have written anywhere inside the character.
+                for(const chaId of characterIds){
+                    markCharacterForSave(chaId)
+                }
+                const settingKeys = new Set<string>()
+                for(const operation of operations as DatabasePatchOperation[]){
+                    if(operation.op === 'replace' && operation.path[0] !== 'characters'){
+                        settingKeys.add(String(operation.path[0]))
+                    }
+                }
+                for(const key of settingKeys){
+                    markDbWrite({ kind: 'setting', key })
+                }
+                return true
+            })
         },
 
         installPlugin: (plugins: RisuPlugin[]) => handlePluginInstallViaPlugin(plugins, plugin.name),
@@ -2059,6 +2130,7 @@ export const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
             messages: OpenAIChat[]
             staticModel?: string
             allowPlugins?: boolean
+            abortSignal?: AbortSignal
         }) => {
             const { requestChatDataMain } = peekRequestModule() ?? await loadRequestModule()
             return requestChatDataMain({
@@ -2075,7 +2147,7 @@ export const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
                 // for avoiding provider-to-provider call loops.
                 blockPlugins: !options.allowPlugins,
                 usagePurpose: 'plugin',
-            }, options.mode)
+            }, options.mode, options.abortSignal ?? null)
         },
         sendChat: async (message: string) => {
             // CHORE-07 stage 7c-1: refuse before the permission prompt and

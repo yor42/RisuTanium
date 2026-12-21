@@ -289,6 +289,11 @@ describe('coded replies give the model fixed texts', () => {
             ['no-right', notAllowed as RPCToolCallContent[], { outcome: 'refused', reason: 'floor' }],
             ['once-used', notAllowed as RPCToolCallContent[], { outcome: 'refused', reason: 'floor' }],
             ['identity-changed', folderMissingToolContent('folder_read'), { outcome: 'refused', reason: 'folder-missing' }],
+            [
+                'sync-folder',
+                [{ type: 'text', text: 'This is the folder the app syncs backups to; it cannot be used by tools. Nothing was done.' }] as RPCToolCallContent[],
+                { outcome: 'refused', reason: 'floor' },
+            ],
         ]
         for (const [code, content, tag] of expected) {
             expect(await readWith(code), code).toEqual(content)

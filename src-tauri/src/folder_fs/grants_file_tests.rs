@@ -27,6 +27,7 @@ use super::grants_file::{
 };
 use super::ident::DirIdent;
 use super::roots::{is_roots_temp_name, new_state as new_roots, roots_file_path, roots_temp_name, EnvInput, Policy, RawEnv, RootsLock};
+use super::sync_fence::SyncSource;
 use super::{Code, FResult};
 #[cfg(windows)]
 use super::RealFs;
@@ -250,6 +251,7 @@ impl FRig {
             roots_path: &self.roots_path,
             env: &self.env,
             policy: Policy { fold: false, mount_check: false },
+            sync: SyncSource::Off,
         }
     }
 
@@ -1042,6 +1044,7 @@ mod windows_real {
             roots_path: &rig.roots_path,
             env: &env,
             policy: Policy::host(),
+            sync: SyncSource::Off,
         };
         // A remote temp directory cannot be picked for a grant; any other refusal is a defect.
         if RealFs.grant_class(&canon) != GrantClass::Local {

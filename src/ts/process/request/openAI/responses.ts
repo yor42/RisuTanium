@@ -15,6 +15,7 @@ import { openAIPromptCacheKey } from '../providerOptions'
 
 import type { OpenAIChatExtra, ResponseFunctionCallItem, ResponseInputItem, ResponseItem, ResponseOutputItem } from './types'
 import { getLocalNetworkRequestOptions, type LocalNetworkRequestOptions } from './shared'
+import { addPromptCacheBreakpoint, isGPT56Model, responsesCacheableContentTypes } from './promptCache'
 import { limitedField, sendArgKey, sendKeyLine } from '../secretKey'
 import { beginToolRound, endStreamForGate, gateResult, toolBlockGate } from '../toolLoop'
 import { parseResponsesUsage } from '../../../usage/usageParse'
@@ -86,6 +87,7 @@ async function buildResponseInputItems(arg:RequestDataArgumentExtended):Promise<
     const items:ResponseItem[] = []
     const developerRole = arg.modelInfo.flags.includes(LLMFlags.DeveloperRole)
     const db = getDatabase()
+    const supportsExplicitPromptCaching = isGPT56Model(getResponsesRequestModel(arg))
 
     for(const content of arg.formated as OpenAIChatExtra[]){
         switch(content.role){
@@ -159,6 +161,9 @@ async function buildResponseInputItems(arg:RequestDataArgumentExtended):Promise<
                 }
 
                 if(item.content.length > 0){
+                    if(content.cachePoint && supportsExplicitPromptCaching){
+                        item.content = addPromptCacheBreakpoint(item.content, responsesCacheableContentTypes)
+                    }
                     items.push(item)
                 }
                 break

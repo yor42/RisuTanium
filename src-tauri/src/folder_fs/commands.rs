@@ -101,6 +101,7 @@ use super::roots::{
     check_pick, check_root, env_idents, env_net_keys, env_share_conflict, protected_by_identity, roots_file_path,
     with_roots_ops, EnvInput, EnvMode, Policy, RawEnv, RootsLock,
 };
+use super::sync_fence::{fence_for, relation_at_pick, Fence, SyncSource};
 use super::walk::{self, HashReply, ListReply, ReadBudget, WalkCaps, WalkReply};
 use super::write::{
     fingerprint, tmp_digits, valid_token, Addressed, DeleteArgs, MoveArgs, RemoveTempArgs, Tokened, WriteArgs,
@@ -111,6 +112,7 @@ use super::{platform_gate, Code, FResult, FolderFs, RealFs};
 use crate::saf_tree::plugin as saf;
 use crate::saf_tree::authority::PickReply as SafPickReply;
 use crate::durable_write::{decode_body, decode_key_header, FileOps, RealOps};
+use crate::sync_folder::record::{record_file_path, SyncState};
 
 /// The header that carries the arguments of `folder_write`.
 pub(crate) const WRITE_ARGS_HEADER: &str = "x-risu-folder-args";
@@ -163,6 +165,9 @@ pub(crate) struct Ctx<'a, F: FolderFs, O: FileOps> {
     pub(crate) roots_path: &'a Path,
     pub(crate) env: &'a EnvInput,
     pub(crate) policy: Policy,
+    /// The sync record every call reads again, so no folder command reaches into the
+    /// bound sync folder.
+    pub(crate) sync: SyncSource<'a>,
 }
 
 #[cfg_attr(not(desktop), allow(dead_code))] // the dialog exists on desktop only
@@ -187,10 +192,12 @@ pub(crate) fn addr_of<'a>(root: Option<&'a str>, handle: Option<&'a str>) -> FRe
     }
 }
 
-/// A resolved call target: the checked canonical root and, for a budgeted handle
-/// call on a Once grant, the arm that settles the budget when it drops.
+/// A resolved call target: the checked canonical root, the sync-folder fence its
+/// paths respect and, for a budgeted handle call on a Once grant, the arm that
+/// settles the budget when it drops.
 pub(crate) struct Target<'a> {
     pub(crate) canon: PathBuf,
+    pub(crate) fence: Fence,
     pub(crate) arm: Option<OnceArm<'a>>,
 }
 
@@ -211,6 +218,7 @@ impl<'a, F: FolderFs, O: FileOps> Ctx<'a, F, O> {
             return Ok(PickReply::Cancelled { cancelled: true });
         };
         let (canon, text) = check_pick(self.fs, self.env, &chosen, self.policy)?;
+        self.refuse_in_sync_folder(&canon)?;
         let view = self.fs.net_view();
         let class = view.class(&canon);
         if class == GrantClass::Unusable {
@@ -261,22 +269,39 @@ impl<'a, F: FolderFs, O: FileOps> Ctx<'a, F, O> {
             roots_path: self.roots_path,
             env: self.env,
             policy: self.policy,
+            sync: self.sync,
         }
     }
 
     /// Steps two to five of a call: by root, the allow set and the root check; by
     /// handle, step 4 under `GrantsLock` alone, then the root check outside every
     /// lock with the Once arm alive, so a refusal settles the budget by its flag and
-    /// an unwind consumes it.
+    /// an unwind consumes it. Last comes the sync-folder fence of the checked root: a
+    /// refusal there returns before a `Target` exists, so a Once arm drops unused.
     pub(super) fn address(&self, addr: &Addr<'_>, need: Need, token: Option<&str>) -> FResult<Target<'a>> {
         match addr {
-            Addr::Root(root) => Ok(Target { canon: self.allowed(root)?, arm: None }),
+            Addr::Root(root) => {
+                let canon = self.allowed(root)?;
+                let fence = self.fence_of(&canon)?;
+                Ok(Target { canon, fence, arm: None })
+            }
             Addr::Handle(handle) => {
                 let (text, arm) = grants::step4(self.grants, handle, need, token)?;
                 let canon = check_root(self.fs, self.env, &text, self.policy)?;
-                Ok(Target { canon, arm })
+                let fence = self.fence_of(&canon)?;
+                Ok(Target { canon, fence, arm })
             }
         }
+    }
+
+    fn fence_of(&self, canon: &Path) -> FResult<Fence> {
+        fence_for(self.fs, self.ops, self.sync, canon, self.policy.fold)
+    }
+
+    /// A pick of the sync folder or a folder inside it is refused; a folder around it
+    /// is allowed. Outside every lock.
+    pub(super) fn refuse_in_sync_folder(&self, canon: &Path) -> FResult<()> {
+        relation_at_pick(self.fs, self.ops, self.sync, canon, self.policy.fold)
     }
 
     #[cfg_attr(target_os = "android", allow(dead_code))] // Android answers these through the saf authority
@@ -339,25 +364,25 @@ impl<'a, F: FolderFs, O: FileOps> Ctx<'a, F, O> {
 
     pub(crate) fn list_at(&self, addr: &Addr<'_>, dir: &str, cap: usize) -> FResult<ListReply> {
         let target = self.address(addr, Need::One(Right::Discover), None)?;
-        walk::list(self.fs, &target.canon, dir, cap, self.policy.fold)
+        walk::list_fenced(self.fs, &target.canon, dir, cap, self.policy.fold, &target.fence)
     }
 
     pub(crate) fn walk_at(&self, addr: &Addr<'_>, prefix: &str, caps: &WalkCapsArg) -> FResult<WalkReply> {
         let target = self.address(addr, Need::One(Right::Discover), None)?;
         let caps = WalkCaps { max_files: caps.max_files, max_bytes: caps.max_bytes, ms: caps.ms };
-        walk::walk(self.fs, &target.canon, prefix, caps, self.policy.fold)
+        walk::walk_fenced(self.fs, &target.canon, prefix, caps, self.policy.fold, &target.fence)
     }
 
     pub(crate) fn read_many_at(&self, addr: &Addr<'_>, rels: &[String], options: &ReadOptions) -> FResult<Vec<u8>> {
         let target = self.address(addr, Need::One(Right::Read), None)?;
         let budget = ReadBudget { per_file: options.per_file, total: options.total };
-        let reply = walk::read_many(self.fs, &target.canon, rels, budget, self.policy.fold)?;
+        let reply = walk::read_many_fenced(self.fs, &target.canon, rels, budget, self.policy.fold, &target.fence)?;
         Ok(walk::encode_frame(&reply))
     }
 
     pub(crate) fn hash_at(&self, addr: &Addr<'_>, rel: &str) -> FResult<HashReply> {
         let target = self.address(addr, Need::One(Right::Read), None)?;
-        walk::hash(self.fs, &target.canon, rel, self.policy.fold)
+        walk::hash_fenced(self.fs, &target.canon, rel, self.policy.fold, &target.fence)
     }
 }
 
@@ -403,6 +428,11 @@ pub(crate) fn grants_path<R: Runtime>(resolver: &PathResolver<R>) -> FResult<Pat
     resolver.app_local_data_dir().map(|dir| grants_file_path(&dir)).map_err(|_| Code::Io)
 }
 
+/// Where the sync-folder record lives, beside the allow-set file.
+fn sync_record_path<R: Runtime>(resolver: &PathResolver<R>) -> FResult<PathBuf> {
+    resolver.app_local_data_dir().map(|dir| record_file_path(&dir)).map_err(|_| Code::Io)
+}
+
 /// Gate, then `body` on a blocking thread with the real file system.
 async fn run<T, B>(app: AppHandle, body: B) -> Result<T, String>
 where
@@ -410,25 +440,10 @@ where
     B: FnOnce(&Ctx<'_, RealFs, RealOps>) -> FResult<T> + Send + 'static,
 {
     platform_gate(cfg!(desktop)).map_err(code_text)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let roots_path = roots_path(app.path())?;
-        let env = raw_env(app.path());
-        let state = app.state::<RootsLock>();
-        let grants = app.state::<GrantsLock>();
-        let ctx = Ctx {
-            fs: &RealFs,
-            ops: &RealOps,
-            lock: &state,
-            grants: &grants,
-            roots_path: &roots_path,
-            env: &env,
-            policy: Policy::host(),
-        };
-        body(&ctx)
-    })
-    .await
-    .map_err(|_| code_text(Code::Io))?
-    .map_err(code_text)
+    tauri::async_runtime::spawn_blocking(move || with_ctx(&app, body))
+        .await
+        .map_err(|_| code_text(Code::Io))?
+        .map_err(code_text)
 }
 
 /// The native folder dialog; `None` is a cancel. The dialog is over before any lock
@@ -654,10 +669,22 @@ where
 /// The `Ctx` of `run()` without the gate, for a body already on a blocking thread.
 fn with_ctx<T>(app: &AppHandle, body: impl FnOnce(&Ctx<'_, RealFs, RealOps>) -> FResult<T>) -> FResult<T> {
     let roots_path = roots_path(app.path())?;
+    let record_path = sync_record_path(app.path())?;
     let env = raw_env(app.path());
     let state = app.state::<RootsLock>();
     let grants = app.state::<GrantsLock>();
-    let ctx = Ctx { fs: &RealFs, ops: &RealOps, lock: &state, grants: &grants, roots_path: &roots_path, env: &env, policy: Policy::host() };
+    let sync_state = app.state::<SyncState>();
+    let sync = SyncSource::Record { state: &sync_state, path: &record_path };
+    let ctx = Ctx {
+        fs: &RealFs,
+        ops: &RealOps,
+        lock: &state,
+        grants: &grants,
+        roots_path: &roots_path,
+        env: &env,
+        policy: Policy::host(),
+        sync,
+    };
     body(&ctx)
 }
 

@@ -140,3 +140,25 @@ describe('the login prompt', () => {
         expect((bodiesOf('/api/login') as Array<{ password: string }>).map((body) => body.password)).toEqual([sha256(' fixture-password')])
     }, 60_000)
 })
+
+describe('a password set by another tab between the check and the setup', () => {
+    test('the already-set refusal turns into the login prompt instead of a failed setup', async () => {
+        await startServer(true)
+        const stubbed = globalThis.fetch
+        let reportedUnset = false
+        vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+            if (input === '/api/test_auth' && !reportedUnset) {
+                reportedUnset = true
+                return new Response(JSON.stringify({ status: 'unset' }), { headers: { 'content-type': 'application/json' } })
+            }
+            return stubbed(input, init)
+        })
+        h.answers = ['anything', 'fixture-password']
+        const storage = new nodeStorage.NodeStorage()
+
+        await expect(storage.keys()).resolves.toEqual([])
+
+        expect(h.prompts).toEqual(['set password', 'input password'])
+        expect((bodiesOf('/api/login') as Array<{ password: string }>).map((body) => body.password)).toEqual([sha256('fixture-password')])
+    }, 60_000)
+})

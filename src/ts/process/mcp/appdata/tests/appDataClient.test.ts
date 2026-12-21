@@ -85,11 +85,11 @@ describe('T-LIST1 and T-KIND1', () => {
         expect(filtered.items).toEqual([{ kind: 'character', id: b.chaId, name: 'Bob' }])
     })
 
-    test('T-KIND1 a module or preset kind is refused with the single refusal on list and read', async () => {
+    test('T-KIND1 a kind that is not character, module or preset is refused with the single refusal on list and read', async () => {
         const a = makeCharacter({ name: 'Alice' })
         install([a], { modules: [{ id: 'mod-1', name: 'Mod' }], botPresets: [{ name: 'preset', id: 'p1' }] })
         const run = startRun(a)
-        for (const kind of ['module', 'preset', 'Character', '', 5, undefined]) {
+        for (const kind of ['Character', '', 5, undefined]) {
             expect(textOf(await client.callTool('app_list', { kind }, run)), String(kind)).toBe(REFUSAL)
             expect(textOf(await client.callTool('app_read', { kind, id: a.chaId, part: 'info' }, run)), String(kind)).toBe(REFUSAL)
         }

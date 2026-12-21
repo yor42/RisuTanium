@@ -633,7 +633,9 @@ describe('Chat.svelte main editor: BookmarkList repro -- typing on one row survi
         // causes `bookmarkedMessages` to recompute and mints a fresh item
         // object for A's surviving keyed block (same `chatId` key). This is a
         // survive-and-reuse event, not a destroy/remount.
-        const trashB = rows[1].querySelector<HTMLButtonElement>('.hover\\:text-draculared')!
+        rows[1].querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!.click()
+        flushSync()
+        const trashB = rows[1].querySelector<HTMLButtonElement>('[role="menuitem"].text-draculared')!
         trashB.click()
         flushSync()
         await tick()

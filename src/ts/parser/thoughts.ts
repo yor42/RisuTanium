@@ -7,8 +7,11 @@
  * closed block nested inside an unclosed outer one is still replaced. The chat
  * screen and the plain-copy path share this scan so they cannot disagree about
  * what counts as a thinking section.
+ *
+ * With `opts.stripTrailingNewlines`, the newlines directly after a replaced block's
+ * closing tag are consumed with it.
  */
-export function replaceThoughtsBlocks(data: string, replace: (inner: string) => string): string {
+export function replaceThoughtsBlocks(data: string, replace: (inner: string) => string, opts: { stripTrailingNewlines?: boolean } = {}): string {
     let result = '', i = 0
     while (i < data.length) {
         if (data.slice(i, i + 10) === '<Thoughts>') {
@@ -21,6 +24,9 @@ export function replaceThoughtsBlocks(data: string, replace: (inner: string) => 
             if (depth === 0) {
                 result += replace(data.substring(i + 10, j - 1))
                 i = j + 10
+                if (opts.stripTrailingNewlines) {
+                    while (i < data.length && data.charCodeAt(i) === 10) i++
+                }
                 continue
             }
         }

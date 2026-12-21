@@ -748,6 +748,48 @@ await Risuai.setDatabaseLite(db);
 
 `getDatabase()` returns `null` if the user has not granted database access consent.
 
+#### Partial reads and path patches
+
+`getDatabase(includeOnly, options)` takes an optional field filter, and `patchDatabase(operations)` changes a part of the database without writing a whole key back:
+
+```javascript
+// Read only the fields you need: include keeps them, exclude drops them. include wins when both name a key.
+// chaId and id are always kept for characters and modules, and coldstorage for characters.
+const db = await Risuai.getDatabase(['characters', 'modules'], {
+    include: { characters: ['chaId', 'coldstorage', 'name', 'modules'] },
+    exclude: { modules: ['lorebook', 'regex'] },
+});
+
+// A key that lost a field is named here. setDatabase()/setDatabaseLite() leave such keys out
+// when you hand the result back, with a console warning.
+console.log(db.__partialKeys); // ['characters', 'modules']
+
+// Change one part by path. Every test is checked on the state before the patch, then everything is
+// written, or nothing is.
+await Risuai.patchDatabase([
+    { op: 'test', path: ['characters', 0, 'chaId'], value: db.characters[0].chaId },
+    { op: 'test', path: ['characters', 0, 'coldstorage'], value: undefined },
+    { op: 'test', path: ['characters', 0, 'modules'], value: db.characters[0].modules },
+    { op: 'replace', path: ['characters', 0, 'modules'], value: ['my-module-id'] },
+]);
+```
+
+A malformed filter or patch throws before any permission prompt. Two operations of one patch may not write the same place or a place and a part of it. `__proto__`, `constructor` and `prototype` are not valid path segments, and `plugins` and the plugin storage index are read-only.
+
+**Filtered data is partial.** Do not send it back whole:
+
+- `setDatabase()` and `setDatabaseLite()` ignore filtered keys when you pass back the object `getDatabase()` returned, or a spread of it. A key is filtered when the filter removed at least one field from it. The returned object lists those keys in `__partialKeys`, and they stay ignored even if you assign full data to them afterwards.
+- That protection is lost once the filtered data leaves that object: building a new object (`setDatabase({ characters: db.characters })`) or copying filtered items into an unfiltered `getDatabase()` result. The partial data then replaces the full data, and everything you did not read (chats, lorebooks, other plugins' storage) is deleted.
+- `setCharacter()` and `setCharacterToIndex()` have no protection at all: a filtered character passed to them replaces the whole character. Use `patchDatabase()` to write single values.
+
+**Fork-specific note (not upstream RisuAI):** `patchDatabase()` needs both `'db'` and `'dbWrite'`, checked in that order, whether or not the patch holds a `test`. A denial rejects with an `Error` naming the permission and writes nothing, where upstream resolves `false` for a denied read permission. It resolves `true` when applied.
+
+**Fork-specific note (not upstream RisuAI):** a patch may not write where a setter carries or refuses something. The call rejects, writes nothing, and the message names the setter to use. Refused for `replace`: a whole `characters` or `modules` list or entry; `chaId`, `id`, `chatId`, `coldstorage`, `lightEntry`, `alt` and the asset-history field of an owner; a module's `assets`; a whole `chats` or `message` list, a whole chat or a whole single message; anything inside an archived character, an archived chat or a module stub; the plugin list and the plugin storage units. For `test`: a path whose value would hold chat alternatives (`characters`, a character, its `chats`, a chat, and anything at or under `alt`), and a module stub beyond its `id`, and on the whole `modules` list while any module is a stub. Leaf fields such as a character's `name` or a message's `data` are allowed. The refusal never depends on the operation's value.
+
+**Fork-specific note (not upstream RisuAI):** `getDatabase()` applies the filter to the live value before it copies, and the alternative replies of a chat are never part of the result. `modules` come back as full modules, so a filter drops fields of the full module.
+
+**Fork-specific note (not upstream RisuAI):** a patch runs in the plugin write queue, behind earlier `setDatabase()` calls. Every character it wrote is saved whole, which can cost more save work than the patch changed. The save of a patch can mark more of a character than the fields it wrote. A `Map`, `Set` or `Date` value is saved as JSON (`{}` for a `Map` or `Set`, an ISO string for a `Date`), as `setDatabase()` saves it; a `.bin` export carries it as the exporter encodes it, the same as upstream.
+
 **Fork-specific note (not upstream RisuAI):** a character can be archived. As upstream does, `getDatabase()` returns a placeholder for an archived character, not its data. A placeholder has `coldstorage` set (truthy). Every placeholder carries its real `name`, `image` and `chaId`, `coldstorage`, and one empty dummy chat. Placeholders built by this fork also carry `lastInteraction` and `trashTime` when they are set, a shortened description in `creatorNotes`, the real chat count in `coldChatCount`, a real `type`, a group's `characters`, and for a character its `tags` and `creator` (from placeholder version 3; an older placeholder may carry empty `tags` and `creator` from defaults, so empty does not mean the character has none). Placeholders made by upstream RisuAI, which a save brought over from upstream may contain, carry only the first set, plus internal fields (`chatPage`, `firstMsgIndex`, `coldStoragedChats`), and their `type` is `'character'`, even for a group, until the app rewrites the placeholder at startup (on a host that supports startup archiving, whether or not it is turned on). Do not rely on the fork-only fields being present. Treat any element with `coldstorage` set as a placeholder, and call `getCharacterFromIndex()` for its full data:
 
 ```javascript
@@ -843,6 +885,8 @@ await Risuai.setCharacter(character);
 
 **Fork-specific note (not upstream RisuAI):** `setCharacter()` and `setChar()` write only the currently selected character. They reject with an `Error`, and write nothing, when no character is selected, or when `character` has a `chaId` that differs from the selected character's (for example because the user switched characters after your `getCharacter()` call). A `character` with no `chaId` still replaces the selected character. Upstream writes into whatever is selected, or into an invalid slot when nothing is.
 
+`setCharacter()` replaces the whole character. Pass it only a character from `getCharacter()`, never one read with `getDatabase()` field filtering: the fields that were filtered out would be deleted. Use `patchDatabase()` for those.
+
 **Fork-specific note (not upstream RisuAI):** `getCharacter()` and `getChar()` need the `'db'` permission. The user is asked when no grant from the last 3 days is stored, and the answer holds for the rest of the session. When it is denied the promise resolves to `null`. `setCharacter()` and `setChar()` need both `'db'` and `'dbWrite'`, checked in that order. They write only after both checks and before their promises settle. If either is denied, the promise rejects with an `Error` naming that permission and nothing is written.
 
 **Fork-specific note (not upstream RisuAI):** `getArg()` and `setArg()` reach only your own plugin's arguments. A key that does not start with your plugin's name followed by `::` throws an `Error`; upstream let a plugin read and change another plugin's arguments. Use `getArgument()` / `setArgument()`.
@@ -876,6 +920,8 @@ await Risuai.setChatToIndex(charIndex, chatIndex, chat);
 `chat.id` and a character's `chaId` must be unique across the database, so a copy of a chat or character passed to any of the APIs above must drop or regenerate them rather than carry over the original's. Keep the original `chat.id` or `chaId` when you are replacing that same chat or character; an object installed without one gets a fresh id, so it is treated as a different chat or character from anything that already existed.
 
 **Fork-specific note (not upstream RisuAI):** `setChatToIndex()` refuses a write that would give a present `chat.id` to a second chat of the same character. That is the case when `chat.id` is set, differs from the id of the chat now at `chatIndex`, and is held by another chat of that character. The promise rejects with an `Error` naming the plugin and the indices, a warning is logged, and the refused call writes nothing. A chat with no id (it gets a fresh one), a new id, the id of the chat already at that index, and an id held only by a chat of another character are written as before. Upstream writes the duplicate. To reorder chats, write the whole character with `setCharacterToIndex()` or `setCharacter()`: a swap or sort made with one `setChatToIndex()` call per chat fails at its first colliding call. For an archived character, the character stays loaded after a refusal.
+
+`setCharacterToIndex()` replaces the whole character. Pass it only a character from `getCharacterFromIndex()`, never one read with `getDatabase()` field filtering: the fields that were filtered out would be deleted. Use `patchDatabase()` for those.
 
 **Fork-specific note (not upstream RisuAI):** `getCharacterFromIndex()` and `getChatFromIndex()` need the `'db'` permission. The user is asked when no grant from the last 3 days is stored, and the answer holds for the rest of the session. When it is denied the promise resolves to `null`. `setCharacterToIndex()` and `setChatToIndex()` need both `'db'` and `'dbWrite'`, checked in that order. They write only after both checks and before their promises settle. If either is denied, the promise rejects with an `Error` naming that permission and nothing is written.
 
@@ -1157,6 +1203,11 @@ await Risuai.addProvider(
 - `min_p`, `repetition_penalty`, `top_k`, `top_p`
 - `mode` — generation mode string
 
+**`ProviderResponse` fields:**
+- `success` — `false` reports a failure; `content` is then shown as the error message
+- `content` — generated text, or a `ReadableStream<string>` for streaming
+- `noRetry` — optional; set to `true` on a failure that a retry cannot fix (for example, the API rejected the request itself) so Risuai reports it once instead of retrying it up to the user's request retry count
+
 ### MCP Integration
 
 Register a custom [Model Context Protocol](https://modelcontextprotocol.io/) module to expose tools the AI can call:
@@ -1258,9 +1309,9 @@ if (granted) {
 
 **Available permissions:** `'fetchLogs'`, `'db'`, `'dbWrite'`, `'mainDom'`, `'replacer'`, `'provider'`, `'sendChat'`, `'inlay'`
 
-**Fork-specific note (not upstream RisuAI):** `'db'` covers `getDatabase()`, `setDatabase()`, `setDatabaseLite()`, `getCharacter()`, `setCharacter()`, `getChar()`, `setChar()`, `getCharacterFromIndex()`, `setCharacterToIndex()`, `getChatFromIndex()` and `setChatToIndex()`. `parseRisuChat()` and `getCurrentLorebookEntries()` read the selected character without it.
+**Fork-specific note (not upstream RisuAI):** `'db'` covers `getDatabase()`, `setDatabase()`, `setDatabaseLite()`, `patchDatabase()`, `getCharacter()`, `setCharacter()`, `getChar()`, `setChar()`, `getCharacterFromIndex()`, `setCharacterToIndex()`, `getChatFromIndex()` and `setChatToIndex()`. `parseRisuChat()` and `getCurrentLorebookEntries()` read the selected character without it.
 
-**Fork-specific note (not upstream RisuAI):** `'dbWrite'` is also required by `setDatabase()`, `setDatabaseLite()`, `setCharacter()`, `setChar()`, `setCharacterToIndex()` and `setChatToIndex()`. If it is denied, the call rejects with an `Error` naming `'dbWrite'` and writes nothing. `parseRisuChat()` with `runVar: true` can change chat variables without either permission. `sendChat()` needs only `'sendChat'` to push a user message.
+**Fork-specific note (not upstream RisuAI):** `'dbWrite'` is also required by `setDatabase()`, `setDatabaseLite()`, `patchDatabase()`, `setCharacter()`, `setChar()`, `setCharacterToIndex()` and `setChatToIndex()`. If it is denied, the call rejects with an `Error` naming `'dbWrite'` and writes nothing. `parseRisuChat()` with `runVar: true` can change chat variables without either permission. `sendChat()` needs only `'sendChat'` to push a user message.
 
 **Fork-specific note (not upstream RisuAI):** `'db'`, `'dbWrite'`, `'replacer'`, `'provider'` and `'inlay'` are asked again when no grant from the last 3 days is stored, including through `requestPluginPermission()`. `'fetchLogs'`, `'mainDom'` and `'sendChat'` are remembered once granted. The grant is kept per plugin script, while the grant time is kept per plugin name.
 

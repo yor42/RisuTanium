@@ -125,6 +125,7 @@ export const SEP_PARAM_ROWS: readonly SepRow[] = [
     {
         kind: 'select', key: 'deepseek_reasoning_effort', id: 'deepseekEffort', label: { literal: 'DeepSeek Reasoning Effort' },
         options: () => [
+            { value: 'low', label: { key: 'optLow' } },
             { value: 'high', label: { key: 'optHigh' } },
             { value: 'max', label: { key: 'max' } },
         ],

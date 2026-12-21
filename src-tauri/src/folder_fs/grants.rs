@@ -730,7 +730,8 @@ fn revalidate<F: FolderFs>(
 // ---------------------------------------------------------------------------
 
 impl<F: FolderFs, O: FileOps> Ctx<'_, F, O> {
-    /// The grant pick after the dialog: the pick check, the class, the identity of the
+    /// The grant pick after the dialog: the pick check, the sync-folder refusal
+    /// (`sync-folder` for the sync folder or a folder inside it), the class, the identity of the
     /// folder and its chain, and the protected-root identity check, all outside every
     /// lock, then the claim under `GrantsLock`. `None` is a cancelled dialog. An
     /// unusable class is refused. A local folder whose identity cannot be read, or an
@@ -745,6 +746,7 @@ impl<F: FolderFs, O: FileOps> Ctx<'_, F, O> {
             return Ok(GrantPickReply::Cancelled { cancelled: true });
         };
         let (canon, text) = check_pick(self.fs, self.env, &chosen, self.policy)?;
+        self.refuse_in_sync_folder(&canon)?;
         let view = self.fs.net_view();
         let class = view.class(&canon);
         if class == GrantClass::Unusable {
