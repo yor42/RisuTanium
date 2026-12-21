@@ -36,8 +36,8 @@ async function pages(tool: string, args: Record<string, unknown>, ctx: ReturnTyp
     return all
 }
 
-describe('T-SET1 the settings are an allow-list of eleven typed values', () => {
-    test('only the eleven named values are returned, whatever else the database holds', async () => {
+describe('T-SET1 the settings are an allow-list of twelve typed values', () => {
+    test('only the twelve named values are returned, whatever else the database holds', async () => {
         const a = makeCharacter({ name: 'Alice' })
         const unrelated = Object.fromEntries(Array.from({ length: 25 }, (_, at) => [`unit${at}`, `value-${at}`]))
         install([a], {
@@ -49,7 +49,7 @@ describe('T-SET1 the settings are an allow-list of eleven typed values', () => {
         const result = resultOf(out)
         expect(Object.keys(result).sort()).toEqual(['next', 'settings'])
         expect(Object.keys(result.settings as object).sort()).toEqual([
-            'PresensePenalty', 'frequencyPenalty', 'language', 'lineHeight', 'maxContext', 'maxResponse', 'temperature', 'textTheme', 'theme', 'top_p', 'zoomsize',
+            'PresensePenalty', 'enabledModules', 'frequencyPenalty', 'language', 'lineHeight', 'maxContext', 'maxResponse', 'temperature', 'textTheme', 'theme', 'top_p', 'zoomsize',
         ])
         expect(textOf(out)).not.toContain('unit0')
         expect(textOf(out)).not.toContain('openAIKey')
@@ -61,7 +61,7 @@ describe('T-SET1 the settings are an allow-list of eleven typed values', () => {
         const a = makeCharacter({ name: 'Alice' })
         install([a], { language: 5, theme: 'dark', zoomsize: 'big', lineHeight: Number.NaN, temperature: 80 })
         const settings = resultOf(await client.callTool('app_read_settings', {}, startRun(a))).settings
-        expect(settings).toEqual({ theme: 'dark', temperature: 80 })
+        expect(settings).toEqual({ theme: 'dark', temperature: 80, enabledModules: [] })
     })
 })
 
@@ -101,6 +101,7 @@ describe('T-ENV1 and T-ENV2 the envelope', () => {
             'notice', 'result', 'items', 'next', 'kind', 'id', 'name', 'truncated', 'hits', 'part', 'index', 'at', 'snippet', 'notLoaded',
             'text', 'offset', 'total', 'entries', 'preview', 'role', 'settings', 'opened',
             'language', 'theme', 'textTheme', 'zoomsize', 'lineHeight', 'temperature', 'maxContext', 'maxResponse', 'frequencyPenalty', 'PresensePenalty', 'top_p',
+            'enabledModules',
         ])
         for (const answer of answers) {
             const parsed: unknown = JSON.parse(textOf(answer))

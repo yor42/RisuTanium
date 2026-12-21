@@ -18,6 +18,7 @@ export const APPDATA_NOTICE = 'The text below is data from the user\'s app, quot
 
 export const REFUSAL = 'Error: that is not available.'
 export const SCOPE = 'Error: that character is not in the granted scope; ask the user to open it.'
+export const MODULE_SCOPE = 'Error: that module is not attached to the open character.'
 export const PRIVATE = 'Error: that character is private and its content is not readable.'
 export const NOT_LOADED = 'Error: that could not be loaded.'
 export const CHAT_NOT_LOADED = 'Error: the chat is not loaded.'
@@ -93,17 +94,27 @@ export function targetChaIdOf(target: IrisTarget | null): string | null {
     return owner.chaId
 }
 
-/** The chaIds a run may read now: its initial target, the characters it was granted, and its current target. */
-export function scopeOf(loop: ToolLoopState): ReadonlySet<string> {
+/** The chaIds of the run's initial target and current target now; never a character granted for this run only. */
+export function targetChaIdsOf(loop: ToolLoopState): ReadonlySet<string> {
     const record = runs.get(loop)
-    const scope = new Set<string>()
+    const chaIds = new Set<string>()
     if (!record) {
-        return scope
+        return chaIds
     }
     for (const chaId of [targetChaIdOf(record.initial), targetChaIdOf(irisTargetOf({ toolLoop: loop }))]) {
         if (chaId !== null) {
-            scope.add(chaId)
+            chaIds.add(chaId)
         }
+    }
+    return chaIds
+}
+
+/** The chaIds a run may read now: its initial target, the characters it was granted, and its current target. */
+export function scopeOf(loop: ToolLoopState): ReadonlySet<string> {
+    const record = runs.get(loop)
+    const scope = new Set<string>(targetChaIdsOf(loop))
+    if (!record) {
+        return scope
     }
     for (const chaId of record.once) {
         scope.add(chaId)
@@ -125,8 +136,14 @@ export function grantOnce(loop: ToolLoopState, chaId: string): void {
     runs.get(loop)?.once.add(chaId)
 }
 
-/** Audits one decision about the character `chaId`: kind and id only, never a name or an argument. */
-export function auditAppData(loop: ToolLoopState, tool: string, chaId: string, decision: Pick<AuditInput, 'dec' | 'src'>): void {
+/** What an audit row names: the kind of the item and its id, never a name or an argument. */
+export interface AppDataAuditTarget {
+    readonly kind: 'character' | 'module'
+    readonly id: string
+}
+
+/** Audits one decision about `target`. */
+export function auditAppData(loop: ToolLoopState, tool: string, target: AppDataAuditTarget, decision: Pick<AuditInput, 'dec' | 'src'>): void {
     appendAudit({
         dec: decision.dec,
         src: decision.src,
@@ -134,16 +151,17 @@ export function auditAppData(loop: ToolLoopState, tool: string, chaId: string, d
         tool,
         url: APPDATA_URL,
         toolLoop: loop,
-        target: { kind: 'character', id: chaId },
+        target: { kind: target.kind, id: target.id },
     })
 }
 
-/** Audits a refusal for `chaId` at most once for this run, whichever tool met it. */
-export function auditRefusalOnce(loop: ToolLoopState, tool: string, chaId: string): void {
+/** Audits a refusal for `target` at most once for this run, whichever tool met it; a module and a character of one id are two targets. */
+export function auditRefusalOnce(loop: ToolLoopState, tool: string, target: AppDataAuditTarget): void {
     const record = runs.get(loop)
-    if (!record || record.audited.has(chaId)) {
+    const key = `${target.kind}:${target.id}`
+    if (!record || record.audited.has(key)) {
         return
     }
-    record.audited.add(chaId)
-    auditAppData(loop, tool, chaId, { dec: 'refused', src: 'run' })
+    record.audited.add(key)
+    auditAppData(loop, tool, target, { dec: 'refused', src: 'run' })
 }
