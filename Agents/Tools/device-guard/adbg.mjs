@@ -207,6 +207,18 @@
 //     every other package and every other serial keep their refusal (DZ-6, 89; emulator-5580 97; restricted 95). The lease controller holds
 //     a copy of the same pattern; both are tested against the same hazard list. Tests: test/lease-reset.test.ps1.
 //
+//   r24 (#2436, MC-14172, MC-14177, MC-14179; SAF folder confirm on the two Note 9 serials): `pick --confirm folder --folder F [--wait-s n]`.
+//     F is adbg-synth-<a-z0-9-> or exactly RisuSafSelftest. One process proves the tree screen (breadcrumb F, the confirm button of the save
+//     bar labelled with F, no filename field, no dialog), presses "Use this folder", re-reads the screen up to 5 times, proves the Allow dialog
+//     and presses Allow, at most 15 s after the tree tap, with no foreign action line in the log in between. After the tree tap any failed
+//     check presses no Allow, sends one Back only while a picker is in front, logs an ABORTED line and exits 85 (the row is owed). Scripted
+//     rows prove the app-level grant only (MC-14174). Exit codes added: 85 abort after the tree tap, 91 `--wait-s` timeout (also on `pick --id`
+//     and `pick --name`), 94 a gesture refused by the protected-node rule. Every pick locate records the protected picker controls of its own dump;
+//     tap, tap-home, hold and swipe refuse (94) a locate that overlaps one or has no valid record. Only the r18 save locate is exempt.
+//     `tap --x/--y` on a `pick --id` locate exits 99, and `pick --name allow` exits 2. Named residual (deferred, issue #2439, alongside the OI-1
+//     scope cut): coordinate taps (raw `input tap`, `locate-shot` or `locate-css` plus `tap` on a stale locate) on picker controls are not
+//     enforced by the guard. Tests: test/pick-saf-folder.test.ps1.
+//
 //   node adbg.mjs pick <common> --state <run>/guard-state.json --name <exact-name>
 //     MC-1438 picker helper. One device-side command dumps the UI to a device file, greps for the exact
 //     text, prints only the bounds, and deletes the dump by its exact name. Output: `match bounds=[l,t][r,b]`
@@ -304,13 +316,23 @@ const serial = opt('--serial')
 const log = opt('--log')
 const statePath = opt('--state')
 const ownPorts = (opt('--own-ports') ?? '').split(',').filter((p) => /^\d{2,5}$/.test(p))
-const logLine = (text) => { if (log) appendFileSync(log, `${now()} ${text}\n`) }
+// ownLines collects the action lines this process writes once a confirm form starts tracking them (null otherwise). logLine returns the
+// line exactly as written, timestamp included, so a caller can find that very line in the log again.
+let ownLines = null
+const logLine = (text) => {
+  if (!log) return ''
+  const line = `${now()} ${text}`
+  appendFileSync(log, `${line}\n`)
+  if (ownLines !== null && ACTION_LINE.test(line)) ownLines.push(line)
+  return line
+}
 const die = (code, msg) => { logLine(`REFUSED/ERROR exit=${code}: ${JSON.stringify(msg)}`); console.error(`adbg: ${msg}`); process.exit(code) }
 // Guard-only options belong before `--`. Logcat also uses --pid, --file and --id.
 const GUARD_ONLY_FLAGS = new Set([
   '--serial', '--log', '--state', '--out', '--own-package', '--own-ports', '--kit', '--scope-file', '--myfiles',
   '--name', '--x', '--y', '--dx', '--dy', '--to-x', '--to-y', '--delay-ms', '--duration-ms', '--max-age',
   '--png', '--label', '--box', '--port', '--selector', '--text', '--url-contains', '--timeout-s', '--expect-sha256',
+  '--confirm', '--folder', '--wait-s',
 ])
 if (sub === 'adb') {
   const misplaced = rest.map((arg) => arg.split('=', 1)[0]).find((flag) => GUARD_ONLY_FLAGS.has(flag))
@@ -349,8 +371,8 @@ const runAdb = (args, capture) => {
   logLine(`intent: adb -s ${serial} ${JSON.stringify(args)}`)
   const r = spawnAdb(['-s', serial, ...args], { encoding: 'utf8', windowsHide: true, timeout: args[0] === 'push' ? PUSH_TIMEOUT_MS : 600000, stdio: capture ? ['ignore', 'pipe', 'pipe'] : ['ignore', 'inherit', 'inherit'] })
   const code = r.status ?? 1
-  logLine(`exit=${r.status ?? (r.error?.code === 'ETIMEDOUT' ? 'timeout' : `signal ${r.signal}`)}: adb -s ${serial} ${JSON.stringify(args)}`)
-  return { code, out: capture ? (r.stdout ?? '') : '' }
+  const exitLine = logLine(`exit=${r.status ?? (r.error?.code === 'ETIMEDOUT' ? 'timeout' : `signal ${r.signal}`)}: adb -s ${serial} ${JSON.stringify(args)}`)
+  return { code, out: capture ? (r.stdout ?? '') : '', exitLine }
 }
 const needSerial = () => { if (!serial || !/^[A-Za-z0-9._:-]+$/.test(serial)) die(2, 'need a valid --serial') }
 const needState = () => { if (!statePath) die(2, 'need --state') }
@@ -925,15 +947,97 @@ const RID = /^com\.android\.documentsui:id\/[a-z][a-z0-9_]{0,79}$/
 const SAVE_BUTTON_ID = 'android:id/button1'
 const SAVE_PROOF_PATTERN = ' resource-id="android:id/title"[^>]*class="android\\.widget\\.EditText"'
 const SAVE_PROOF_MISSING = 'ADBG-NO-SAVE-FIELD'
-const PICK_ID_KEYS = ['--serial', '--log', '--state', '--id', '--own-package', '--own-ports']
+const PICK_ID_KEYS = ['--serial', '--log', '--state', '--id', '--own-package', '--own-ports', '--wait-s']
 // Shared device command of both pick forms: dump, grep for the needle, print only bounds, delete the dump by name.
 // With saveProof the bounds are printed only if the same dump file also holds the proof node; else it prints a marker instead.
+const dumpWrap = (dump, body) => `uiautomator dump ${dump} >/dev/null 2>&1; d=$?; `
+  + `if [ $d -eq 0 ]; then ${body}; fi; `
+  + `rm -f ${dump}; [ -e ${dump} ] && echo ADBG-RM-FAILED; echo ADBG-DUMP=$d`
+// Every pick form also reports the protected picker nodes of the same dump (PNR): the guard's gestures refuse a locate that overlaps one.
 const pickScript = (dump, needle, saveProof = false) => {
   const boundsGrep = `grep -o '${needle}[^>]*bounds="\\[[0-9]*,[0-9]*\\]\\[[0-9]*,[0-9]*\\]"' ${dump} 2>/dev/null | head -n 2 | grep -o 'bounds="[^"]*"'`
   const body = saveProof ? `if grep -q '${SAVE_PROOF_PATTERN}' ${dump} 2>/dev/null; then ${boundsGrep}; else echo ${SAVE_PROOF_MISSING}; fi` : boundsGrep
-  return `uiautomator dump ${dump} >/dev/null 2>&1; d=$?; `
-    + `if [ $d -eq 0 ]; then ${body}; fi; `
-    + `rm -f ${dump}; [ -e ${dump} ] && echo ADBG-RM-FAILED; echo ADBG-DUMP=$d`
+  return dumpWrap(dump, `${body}; ${PNR_SPEC.map((k) => probeStatement(k, dump)).join('; ')}`)
+}
+
+// ---- SAF folder confirm and protected-node rule (MC-14172, MC-14177, MC-14179) ----
+// SAF_SOURCE: the needles below were measured on Note 9 phone 1 (DocumentsUI versionCode 29). Every needle escapes its dots and binds the
+// DocumentsUI package, because WebView exposes HTML ids as resource-id. The device prints only grep statuses and bounds; the host judges them.
+const SAF_P = String.raw`com\.android\.documentsui`
+const SAF_BOUNDS = String.raw`bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"`
+// Tree picker: the breadcrumb names the current folder, and the confirm button inside container_save carries the quoted upper-case name.
+const saf = {
+  t1: (n) => String.raw`resource-id="${SAF_P}:id/dropdown_breadcrumb" class="android\.widget\.Spinner" package="${SAF_P}"[^>]*"><node index="0" text="" resource-id="" class="android\.widget\.LinearLayout" package="${SAF_P}"[^>]*"><node index="0" text="${n}" resource-id="android:id/title" class="android\.widget\.TextView" package="${SAF_P}"`,
+  tb: (n) => String.raw`resource-id="${SAF_P}:id/container_save" class="android\.view\.ViewGroup" package="${SAF_P}"[^>]*"><node index="0" text="" resource-id="" class="android\.widget\.LinearLayout" package="${SAF_P}"[^>]*"><node index="0" text="'\''${n.toUpperCase()}'\''[^"]*" resource-id="android:id/button1" class="android\.widget\.Button" package="${SAF_P}"[^>]*${SAF_BOUNDS}`,
+  ab: String.raw`resource-id="${SAF_P}:id/buttonPanel" class="android\.widget\.ScrollView" package="${SAF_P}"[^>]*"><node index="0" text="" resource-id="" class="android\.widget\.LinearLayout" package="${SAF_P}"[^>]*"><node index="0" text="[^"]*" resource-id="android:id/button2" class="android\.widget\.Button" package="${SAF_P}"[^>]*" /><node index="1" text="[^"]*" resource-id="android:id/button1" class="android\.widget\.Button" package="${SAF_P}"[^>]*${SAF_BOUNDS}`,
+  at: String.raw`resource-id="${SAF_P}:id/alertTitle"`,
+  ms: 'resource-id="android:id/message"',
+  bc: String.raw`resource-id="${SAF_P}:id/dropdown_breadcrumb"`,
+  cs: String.raw`resource-id="${SAF_P}:id/container_save"`,
+  bp: String.raw`resource-id="${SAF_P}:id/buttonPanel"`,
+  title: String.raw`text="[^"]*" resource-id="${SAF_P}:id/alertTitle"`,
+  message: 'text="[^"]*" resource-id="android:id/message"',
+}
+// Protected-node rule: the picker's confirm and dialog buttons and their containers, over both picker packages. Protecting more fails closed.
+const PNR_P = String.raw`com\.[a-z.]*android\.documentsui`
+const PNR_SPEC = [
+  { key: 'pb', kind: 'b', pat: String.raw`resource-id="android:id/button[123]" class="[^"]*" package="${PNR_P}"[^>]*${SAF_BOUNDS}` },
+  { key: 'pc', kind: 'b', pat: String.raw`resource-id="${PNR_P}:id/container_save" class="[^"]*" package="${PNR_P}"[^>]*${SAF_BOUNDS}` },
+  { key: 'pp', kind: 'b', pat: String.raw`resource-id="${PNR_P}:id/buttonPanel" class="[^"]*" package="${PNR_P}"[^>]*${SAF_BOUNDS}` },
+]
+const PNR_MAX_RECTS = 64
+const SAF_FOLDER_OK = (n) => typeof n === 'string' && (/^adbg-synth-[a-z0-9][a-z0-9-]{0,39}$/.test(n) || n === 'RisuSafSelftest')
+// One device statement per key. g: a grep status. b: the status plus the bounds of every match (the last bounds of a match is its leaf).
+// x: the status plus the raw text attribute of every match, for the confirm-record line.
+const probeStatement = (k, dump) => {
+  if (k.kind === 'g') return `grep -q '${k.pat}' ${dump}; echo "ADBG-G ${k.key} $?"`
+  const tail = k.kind === 'b'
+    ? `sed 's/.*\\(bounds="[^"]*"\\)$/ADBG-B ${k.key} \\1/'`
+    : `sed 's/^text="\\(.*\\)" resource-id="[^"]*"$/ADBG-X ${k.key} \\1/'`
+  return `L=$(grep -o '${k.pat}' ${dump}); echo "ADBG-G ${k.key} $?"; printf '%s\\n' "$L" | ${tail}`
+}
+const PROBE_G = /^ADBG-G ([a-z0-9]+) (\d+)$/
+const PROBE_B = /^ADBG-B ([a-z0-9]+) bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"$/
+const PROBE_X = /^ADBG-X ([a-z0-9]+) (.*)$/
+// Host judgement of a probe's output. Every spec key must give exactly one status line, in spec order; a protocol line that is malformed, of an
+// unexpected key or kind, or a repeat is bad. A b or x key with status 0 needs at least one line (lenient keys are counted by the caller) and
+// with any other status none. Blank and non-protocol lines are ignored.
+const parseProbe = (out, spec, lenient = []) => {
+  const kinds = new Map(spec.map((k) => [k.key, k.kind]))
+  const status = {}, bounds = {}, vals = {}, order = []
+  for (const raw of String(out).split(/\r?\n/)) {
+    const line = raw.trimEnd()
+    if (!/^ADBG-[GBX] /.test(line)) continue
+    let m
+    if ((m = line.match(PROBE_G))) {
+      if (!kinds.has(m[1]) || m[1] in status) return { bad: `unexpected or repeated status line for ${m[1]}` }
+      status[m[1]] = Number(m[2]); order.push(m[1])
+    } else if ((m = line.match(PROBE_B))) {
+      if (kinds.get(m[1]) !== 'b') return { bad: `unexpected bounds line for ${m[1]}` }
+      ;(bounds[m[1]] ??= []).push({ l: +m[2], t: +m[3], r: +m[4], b: +m[5] })
+    } else if ((m = line.match(PROBE_X))) {
+      if (kinds.get(m[1]) !== 'x') return { bad: `unexpected record line for ${m[1]}` }
+      ;(vals[m[1]] ??= []).push(m[2])
+    } else return { bad: 'malformed protocol line' }
+  }
+  if (order.join(',') !== spec.map((k) => k.key).join(',')) return { bad: 'status lines missing or out of order' }
+  for (const k of spec) {
+    const n = (bounds[k.key] ?? vals[k.key] ?? []).length
+    if (k.kind === 'g') continue
+    if (status[k.key] === 0 ? (n === 0 && !lenient.includes(k.key)) : n !== 0) return { bad: `${k.key}: status ${status[k.key]} with ${n} lines` }
+  }
+  return { status, bounds, vals }
+}
+// The protected rects of a pick dump, or null when the PNR keys are not a clean answer.
+const pnrRects = (pr) => {
+  if (pr.bad) return null
+  const rects = []
+  for (const k of PNR_SPEC) {
+    if (pr.status[k.key] !== 0 && pr.status[k.key] !== 1) return null
+    rects.push(...(pr.bounds[k.key] ?? []))
+  }
+  if (rects.length > PNR_MAX_RECTS || !rects.every((q) => q.l < q.r && q.t < q.b)) return null
+  return rects
 }
 
 // ---- restricted serials ----
@@ -1157,6 +1261,187 @@ if (sub === 'adb') {
   process.exit(runAdb(sendArgs, false).code)
 }
 
+// --wait-s n (1-60): the pick forms poll the picker probe once a second until a DocumentsUI picker is in front or the host deadline passes.
+// Polls charge no error; a timeout charges one and exits 91 with no dump and no lock.
+const parseWaitS = () => {
+  if (!opts.includes('--wait-s')) return null
+  const v = opt('--wait-s')
+  if (v === null || !/^\d{1,2}$/.test(v) || Number(v) < 1 || Number(v) > 60) die(2, '--wait-s must be an integer from 1 to 60')
+  return Number(v)
+}
+const sleepMs = (ms) => new Promise((res) => setTimeout(res, ms))
+async function waitForPicker(n) {
+  logLine(`wait-start probe=picker-probe max=${n}s`)
+  const deadline = performance.now() + n * 1000
+  let polls = 0, front = false
+  for (;;) {
+    const v = probePickers()
+    polls++
+    if (!v.unknown && v.adj.includes(0)) { front = true; break }
+    const left = deadline - performance.now()
+    if (left <= 0) break
+    await sleepMs(Math.min(1000, left))
+  }
+  logLine(`wait-end polls=${polls} result=${front ? 'front' : 'timeout'}`)
+  return front
+}
+const waitTimedOut = (s, n) => {
+  s.pickErrors = (s.pickErrors ?? 0) + 1; saveState(s)
+  die(91, `no system file picker came to the front within ${n} s; press Back once if a picker is visible, stop, hand back the row as owed`)
+}
+
+// pick --confirm folder --folder F [--wait-s n]: one process presses "Use this folder" on a proved tree screen, re-reads the screen, proves the
+// Allow dialog and presses Allow (MC-14179 as read by the folding ruling). After the tree tap any failed check ends in ABORT: no Allow, at most one
+// Back while a picker is in front, exit 85.
+const CONFIRM_MAX_AGE_MS = 15000
+const CONFIRM_DIALOG_ATTEMPTS = 5
+const confirmEscape = (v) => v === null ? '<missing>' : v.slice(0, 200).replace(/[^\x20-\x7e]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
+if (sub === 'pick' && opts.includes('--confirm')) {
+  needSerial(); needState()
+  if (!playground) die(97, 'pick --confirm is allowed only on the playground serials')
+  if (sep >= 0) die(2, 'pick --confirm takes no adb arguments after --')
+  if (opts.includes('--id') || opts.includes('--name') || myFiles) die(2, 'pick --confirm folder cannot be combined with --id, --name or --myfiles')
+  const seenKeys = new Set()
+  for (let i = 0; i < opts.length; i += 2) {
+    const k = opts[i], v = opts[i + 1]
+    if (!['--serial', '--log', '--state', '--confirm', '--folder', '--wait-s', '--own-package', '--own-ports'].includes(k) || seenKeys.has(k) || v === undefined || v.startsWith('--')) die(2, 'pick --confirm: unexpected, duplicate or valueless option')
+    seenKeys.add(k)
+  }
+  if (opt('--confirm') !== 'folder') die(2, 'pick --confirm takes exactly folder')
+  const folder = opt('--folder')
+  if (!SAF_FOLDER_OK(folder)) die(2, 'pick --confirm folder --folder must be adbg-synth-<a-z0-9-> (at most 40 chars after the prefix) or exactly RisuSafSelftest')
+  const waitS = parseWaitS()
+  const s = loadState()
+  const logText = existsSync(log) ? readFileSync(log, 'utf8') : ''
+  if (s.pickLocked || /^\S+ PICK-LOCK pick /m.test(logText)) die(98, 'an earlier pick in this run had no match; stop and report')
+  if ((s.pickErrors ?? 0) >= 2) die(98, 'two pick errors already in this run; stop and report')
+  if (waitS !== null && !(await waitForPicker(waitS))) waitTimedOut(s, waitS)
+  const refuse = (code, msg) => { s.pickErrors = (s.pickErrors ?? 0) + 1; saveState(s); die(code, msg) }
+  const frontPicker = PG_FRONT_PICKERS.find(frontOf)
+  if (!frontPicker) refuse(93, 'pick --confirm refused: no system file picker is the foreground package')
+  logLine(`PLAYGROUND serial=${serial} front=${frontPicker} (system file picker, pick --confirm folder)`)
+  // One dump stage: a fresh dump file, one device command, the exit and rm outcome logged like the other pick forms.
+  const runStage = (what, spec) => {
+    const dump = `/sdcard/adbg-pick-${process.pid}-${Date.now()}.xml`
+    logLine(`intent: pick ${what} via one device command (dump, grep, rm ${dump})`)
+    const r = spawnAdb(['-s', serial, 'shell', dumpWrap(dump, spec.map((k) => probeStatement(k, dump)).join('; '))], { encoding: 'utf8', windowsHide: true, timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] })
+    const out = r.stdout ?? ''
+    const dumpOk = /ADBG-DUMP=0/.test(out)
+    const rmFailed = out.includes('ADBG-RM-FAILED')
+    const finished = r.status !== null && /ADBG-DUMP=\d+/.test(out)
+    const exitText = r.status ?? (r.error?.code === 'ETIMEDOUT' ? 'timeout' : `signal ${r.signal}`)
+    const rmText = !finished ? `unknown (${dump} may remain: tell the parent)` : rmFailed ? 'FAILED: tell the parent' : 'ok'
+    logLine(`exit=${exitText}: pick device command; dump=${dumpOk ? 'ok' : 'failed'}; rm=${rmText}`)
+    return { adbOk: r.status === 0, dumpOk, rmFailed, out, exitText, rmText }
+  }
+  const centre = (q) => ({ x: Math.floor((q.l + q.r) / 2), y: Math.floor((q.t + q.b) / 2) })
+  // ---- tree stage: nothing is pressed before every proof holds ----
+  const treeSpec = [
+    { key: 't1', kind: 'g', pat: saf.t1(folder) }, { key: 'tb', kind: 'b', pat: saf.tb(folder) }, { key: 'et', kind: 'g', pat: SAVE_PROOF_PATTERN },
+    { key: 'at', kind: 'g', pat: saf.at }, { key: 'bp', kind: 'g', pat: saf.bp },
+  ]
+  const tree = runStage(`confirm folder=${folder} tree`, treeSpec)
+  if (!tree.adbOk || !tree.dumpOk || tree.rmFailed) refuse(4, `pick --confirm error (adb exit ${tree.exitText}, dump ${tree.dumpOk ? 'ok' : 'failed'}, rm ${tree.rmText}); nothing was pressed`)
+  const tp = parseProbe(tree.out, treeSpec, ['tb'])
+  if (tp.bad) refuse(4, `pick --confirm refused: ${tp.bad}; nothing was pressed`)
+  if (tp.status.t1 !== 0) refuse(4, `pick --confirm refused: the breadcrumb does not show ${folder} (status ${tp.status.t1}); nothing was pressed`)
+  if (tp.status.tb !== 0) refuse(4, `pick --confirm refused: no "Use this folder" button for ${folder} inside the save bar (status ${tp.status.tb}); nothing was pressed`)
+  for (const k of ['et', 'at', 'bp']) if (tp.status[k] !== 1) refuse(4, `pick --confirm refused: the screen is not the plain tree picker (${k} status ${tp.status[k]}); nothing was pressed`)
+  const tbBounds = tp.bounds.tb ?? []
+  if (tbBounds.length !== 1) {
+    s.pickLocked = true; s.picks.push({ time: now(), name: `confirm-folder:${folder}`, result: 'no-match' }); saveState(s)
+    logLine(`PICK-LOCK pick confirm folder=${folder}: tree button bounds count ${tbBounds.length}`)
+    console.log('no-match')
+    process.exit(3)
+  }
+  const tb = tbBounds[0]
+  if (tb.r <= tb.l || tb.b <= tb.t) refuse(4, 'pick --confirm: zero-area bounds on the tree button; nothing was pressed')
+  if (!PG_FRONT_PICKERS.find(frontOf)) refuse(93, 'pick --confirm refused: no system file picker is the foreground package; nothing was pressed')
+  const tc = centre(tb)
+  // The record is written before the tap so a later gesture can never reuse the pick; typing and screenshot grants end here too.
+  s.locates.push({ id: s.locates.length + 1, time: Date.now(), label: `confirm-folder:${folder}`, bounds: tb, used: true, serial })
+  s.textGrant = null; s.lastShot = null
+  saveState(s)
+  logLine(`confirm folder=${folder} step=tree tap bounds=[${tb.l},${tb.t}][${tb.r},${tb.b}]`)
+  const t0 = performance.now()
+  // A throw while the tap's own exit line is logged is an internal abort too: the tap was already sent, so the dialog must get its Back.
+  let treeTap = null
+  try { treeTap = runAdb(['shell', 'input', 'tap', String(tc.x), String(tc.y)], false) } catch (e) { treeTap = null }
+  const tapExitLine = treeTap ? treeTap.exitLine : null
+  ownLines = []
+  const age = () => performance.now() - t0
+  // ---- post-tap stage: returns null after Allow was pressed, else the abort reason ----
+  const dialogSpec = [
+    { key: 'at', kind: 'g', pat: saf.at }, { key: 'ms', kind: 'g', pat: saf.ms }, { key: 'ab', kind: 'b', pat: saf.ab },
+    { key: 'bc', kind: 'g', pat: saf.bc }, { key: 'cs', kind: 'g', pat: saf.cs }, { key: 'et', kind: 'g', pat: SAVE_PROOF_PATTERN },
+    { key: 'title', kind: 'x', pat: saf.title }, { key: 'message', kind: 'x', pat: saf.message },
+  ]
+  let allowSent = false
+  const postTap = async () => {
+    if (treeTap === null) return 'internal'
+    if (treeTap.code !== 0) return 'tree-tap-exit'
+    let dialog = null
+    for (let attempt = 1; attempt <= CONFIRM_DIALOG_ATTEMPTS && dialog === null; attempt++) {
+      if (attempt > 1) await sleepMs(1000)
+      if (age() > CONFIRM_MAX_AGE_MS) return 'age'
+      const st = runStage(`confirm folder=${folder} dialog attempt ${attempt}`, dialogSpec)
+      if (st.rmFailed) return 'dialog-proof:rm'
+      if (!st.adbOk) return 'dialog-proof:adb'
+      // A failed uiautomator dump prints no status lines (the screen may be mid-transition): it counts as not up yet.
+      if (!st.dumpOk) continue
+      const dp = parseProbe(st.out, dialogSpec, ['ab'])
+      if (dp.bad) return 'dialog-proof:protocol'
+      if (dp.status.at === 1 || dp.status.ab === 1) continue
+      if (dp.status.at !== 0) return 'dialog-proof:at'
+      if (dp.status.ab !== 0) return 'dialog-proof:ab'
+      if (dp.status.ms !== 0) return 'dialog-proof:ms'
+      for (const k of ['bc', 'cs', 'et']) if (dp.status[k] !== 1) return `dialog-proof:${k}`
+      const ab = dp.bounds.ab ?? []
+      if (ab.length !== 1 || ab[0].r <= ab[0].l || ab[0].b <= ab[0].t) return 'dialog-proof:ab'
+      for (const k of ['title', 'message']) if (dp.status[k] !== 0 && dp.status[k] !== 1) return `dialog-proof:${k}`
+      if ((dp.vals.title ?? []).length > 1 || (dp.vals.message ?? []).length > 1) return 'dialog-ambiguous'
+      dialog = { ab: ab[0], title: dp.vals.title?.[0] ?? null, message: dp.vals.message?.[0] ?? null }
+    }
+    if (dialog === null) return 'dialog-not-shown'
+    if (!PG_FRONT_PICKERS.find(frontOf)) return 'front-lost'
+    // Every action line after the tree tap's exit line must be one this process wrote, in order and in full; a foreign line means another
+    // guard call acted on this log in between.
+    const lines = readFileSync(log, 'utf8').split(/\r?\n/)
+    const at = lines.indexOf(tapExitLine)
+    if (at < 0) return 'foreign-action'
+    const after = lines.slice(at + 1).filter((l) => ACTION_LINE.test(l))
+    if (after.length !== ownLines.length || after.some((l, i) => l !== ownLines[i])) return 'foreign-action'
+    if (age() > CONFIRM_MAX_AGE_MS) return 'age'
+    // The dialog text feeds a later tightening (MC-14179); it is logged only when Allow is about to be pressed.
+    logLine(`confirm-record title=${confirmEscape(dialog.title)} message=${confirmEscape(dialog.message)}`)
+    const ac = centre(dialog.ab)
+    logLine(`confirm folder=${folder} step=allow tap bounds=[${dialog.ab.l},${dialog.ab.t}][${dialog.ab.r},${dialog.ab.b}]`)
+    allowSent = true
+    const allowTap = runAdb(['shell', 'input', 'tap', String(ac.x), String(ac.y)], false)
+    return allowTap.code === 0 ? null : 'allow-tap-exit'
+  }
+  let reason
+  try { reason = await postTap() } catch (e) { reason = 'internal' }
+  ownLines = null
+  if (reason === null) {
+    const done = `confirm folder=${folder} done; app-level grant only (MC-14174)`
+    logLine(done)
+    console.log(done)
+    process.exit(0)
+  }
+  // ABORT: Allow stays unpressed. One Back only while a picker is in front, so the dialog or picker is not left open; then one error, no lock.
+  let backSent = false
+  try {
+    if (PG_FRONT_PICKERS.find(frontOf)) { runAdb(['shell', 'input', 'keyevent', 'KEYCODE_BACK'], false); backSent = true }
+    else logLine('back=not-sent (picker not in front)')
+  } catch { /* the abort line and exit 85 still follow */ }
+  // Each step is isolated: a log or state failure here must not turn the abort into another exit code.
+  try { logLine(`confirm folder=${folder} ABORTED after tree tap: ${reason}; back=${backSent ? 'sent' : 'not-sent'}; ${allowSent ? 'Allow tap sent, grant unknown' : 'Allow not pressed; no grant'}: app-level grant only (MC-14174), row owed`) } catch { /* see above */ }
+  try { const s2 = loadState(); s2.pickErrors = (s2.pickErrors ?? 0) + 1; saveState(s2) } catch { /* see above */ }
+  console.error(allowSent ? `adbg: the tree confirm and the Allow tap were sent, the grant is unknown (${reason}); run the front-picker sweep and the folder_forget_all cleanup, stop, hand back the row as owed` : `adbg: the tree confirm was pressed and Allow was not (${reason}); run the front-picker sweep, stop, hand back the row as owed`)
+  process.exit(85)
+}
+
 if (sub === 'pick') {
   needSerial(); needState()
   const idForm = opts.includes('--id')
@@ -1193,12 +1478,16 @@ if (sub === 'pick') {
   } else {
     name = opt('--name')
     if (!name || !/^[A-Za-z0-9._-]{3,80}$/.test(name)) die(2, 'pick --name must be an exact unique name of 3-80 chars [A-Za-z0-9._-]')
+    // The Allow button of the system dialog is pressed only by the confirm form, never by its label.
+    if (/^allow$/i.test(name)) die(2, 'pick --name refuses the label Allow: the Allow dialog is pressed only by pick --confirm folder')
   }
+  const waitS = parseWaitS()
   const what = idForm ? `id=${JSON.stringify(rid)}` : JSON.stringify(name)
   const s = loadState()
   const logText = existsSync(log) ? readFileSync(log, 'utf8') : ''
   if (s.pickLocked || /^\S+ PICK-LOCK pick /m.test(logText)) die(98, 'an earlier pick in this run had no match; stop and report')
   if ((s.pickErrors ?? 0) >= 2) die(98, 'two pick errors already in this run; stop and report')
+  if (waitS !== null && !(await waitForPicker(waitS))) waitTimedOut(s, waitS)
   if (idForm) {
     // A refusal here ran no dump: it is no no-match and sets no lock, but it counts toward the two-error cap.
     const pickerPkg = PG_FRONT_PICKERS.find(frontOf)
@@ -1234,6 +1523,12 @@ if (sub === 'pick') {
     s.pickErrors = (s.pickErrors ?? 0) + 1; saveState(s)
     die(4, `pick error (adb exit ${exitText}, dump ${dumpOk ? 'ok' : 'failed'}, rm ${rmText}); not a no-match`)
   }
+  // The protected-node answer of this very dump is recorded with the locate; an unclean answer is a pick error, not a no-match.
+  const prot = pnrRects(parseProbe(out, PNR_SPEC))
+  if (prot === null) {
+    s.pickErrors = (s.pickErrors ?? 0) + 1; saveState(s)
+    die(4, 'pick error: the protected-node answer of the dump is malformed; not a no-match')
+  }
   if (saveForm && out.includes(SAVE_PROOF_MISSING)) {
     // The dump ran and was removed, but it held no save-screen filename field: a replace dialog or another screen. No tap target
     // is reported; it is a pick error (no lock, counts toward the two-error cap), not a no-match.
@@ -1255,7 +1550,7 @@ if (sub === 'pick') {
   }
   const id = s.locates.length + 1
   s.picks.push(idForm ? { time: now(), resourceId: rid, result: 'match', bounds } : { time: now(), name, result: 'match', bounds })
-  s.locates.push({ id, time: Date.now(), label: idForm ? `pick-id:${rid}` : myFiles ? `pick-myfiles:${name}` : `pick:${name}`, bounds, used: false, serial, ...(myFiles ? { myFiles: true } : {}) })
+  s.locates.push({ id, time: Date.now(), label: idForm ? `pick-id:${rid}` : myFiles ? `pick-myfiles:${name}` : `pick:${name}`, bounds, used: false, serial, prot, protV: 1, ...(myFiles ? { myFiles: true } : {}) })
   saveState(s)
   logLine(`locate ${id} pick ${what}: match bounds=[${bounds.l},${bounds.t}][${bounds.r},${bounds.b}]`)
   console.log(`match bounds=[${bounds.l},${bounds.t}][${bounds.r},${bounds.b}]`)
@@ -1737,6 +2032,18 @@ if (sub === 'tap' || sub === 'tap-home' || sub === 'swipe' || sub === 'hold') {
   if (b.r <= b.l || b.b <= b.t) die(99, `locate record ${loc.id} has zero-area bounds`)
   // r17: a locate read by pick --myfiles is used only with --myfiles, which repeats the foreground check before the locate is consumed.
   if (loc.myFiles === true && !myFiles) die(99, `locate record ${loc.id} was read by pick --myfiles; use ${sub} --myfiles`)
+  // Hand-picked coordinates are never accepted on a pick-id locate: the press lands on the node's centre (MC-14173).
+  if (/^pick-id:/.test(loc.label ?? '') && (sub === 'tap' || sub === 'tap-home') && (opt('--x') !== null || opt('--y') !== null)) die(99, `${sub} --x/--y is not accepted on a pick --id locate; the press lands on the centre of the located node`)
+  // Protected-node rule: a gesture on any pick locate is refused when the located node overlaps a picker confirm or dialog control that the same
+  // dump showed, or when the locate carries no valid record of them. Only the r18 save locate (written after its filename-field proof) and the
+  // confirm form (which presses inside pick) are exempt. A refusal consumes the locate, sends nothing and charges no pick error.
+  if (/^(pick|pick-id|pick-myfiles):/.test(loc.label ?? '') && loc.label !== `pick-id:${SAVE_BUTTON_ID}`) {
+    const wellFormed = (q) => q !== null && typeof q === 'object' && [q.l, q.t, q.r, q.b].every(Number.isInteger) && q.l < q.r && q.t < q.b
+    const prot = loc.prot
+    const valid = loc.protV === 1 && Array.isArray(prot) && prot.length <= PNR_MAX_RECTS && prot.every(wellFormed)
+    if (!valid) { loc.used = true; saveState(s); die(94, `locate record ${loc.id} has no valid protected-node record; pick again`) }
+    if (prot.some((q) => b.l < q.r && q.l < b.r && b.t < q.b && q.t < b.b)) { loc.used = true; saveState(s); die(94, `locate record ${loc.id} overlaps a protected picker control (confirm or dialog button); nothing was sent`) }
+  }
   if (myFiles) {
     if (loc.myFiles !== true) die(99, `locate record ${loc.id} was not read by pick --myfiles`)
     if (!myFilesForeground(loc.label.slice('pick-myfiles:'.length))) die(93, `${sub} --myfiles refused: ${MYFILES_PACKAGE} is not the foreground package`)

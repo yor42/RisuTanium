@@ -6,35 +6,10 @@ $testDir = Join-Path ([IO.Path]::GetTempPath()) ('adbg-test-' + [guid]::NewGuid(
 New-Item -ItemType Directory -Path $testDir | Out-Null
 $fake = Join-Path $testDir 'fake.mjs'
 $calls = Join-Path $testDir 'calls.txt'
-# The fake adb records every call as one JSON array. FAKE_PIDS maps a package to its pid (a missing package makes pidof exit 1),
-# FAKE_ADJ maps a pid to its oom_score_adj (a missing pid reads 900). For the pick device command it runs the guard's own grep
-# pattern as a JS RegExp over the fixture named by FAKE_DUMP, keeps the first two hits (head -n 2) and prints only their bounds,
-# then ADBG-DUMP=<FAKE_DUMP_EXIT>. A pattern outside the BRE subset the guard uses makes it print FAKE-UNSUPPORTED and exit 1,
-# so no row can pass on a mis-emulated pattern.
-$fakeSource = @'
-import { appendFileSync, readFileSync } from "node:fs"
-const a = process.argv.slice(2)
-appendFileSync(process.env.FAKE_CALLS, JSON.stringify(a) + "\n")
-const j = a.slice(2).join(" ")
-const pids = JSON.parse(process.env.FAKE_PIDS ?? "{}")
-const adj = JSON.parse(process.env.FAKE_ADJ ?? "{}")
-let m
-if ((m = j.match(/^shell pidof (\S+)$/))) { if (pids[m[1]] === undefined) process.exit(1); process.stdout.write(String(pids[m[1]])) }
-else if ((m = j.match(/^shell cat \/proc\/(\d+)\/oom_score_adj$/))) process.stdout.write(String(adj[m[1]] ?? 900))
-else if (a[2] === "shell" && /^uiautomator dump /.test(a[3] ?? "") && a[3].includes("ADBG-DUMP")) {
-  const ex = Number(process.env.FAKE_DUMP_EXIT ?? "0")
-  let out = ""
-  if (ex === 0) {
-    const pat = a[3].match(/grep -o '([^']*)'/)[1]
-    if (!/^[A-Za-z0-9_:\/="\- ,]*$/.test(pat.replace(/\[\^>\]|\[0-9\]|\\\.|\\\[|\\\]|\*/g, ""))) { process.stdout.write("FAKE-UNSUPPORTED\n"); process.exit(1) }
-    const xml = readFileSync(process.env.FAKE_DUMP, "utf8")
-    for (const h of (xml.match(new RegExp(pat, "g")) ?? []).slice(0, 2)) out += h.match(/bounds="[^"]*"/)[0] + "\n"
-  }
-  process.stdout.write(out + "ADBG-DUMP=" + ex + "\n")
-}
-process.exit(0)
-'@
-Set-Content $fake $fakeSource
+# The fake adb is lib/fake-pick.mjs, shared by the pick suites: it records every call as one JSON array, answers pidof and oom_score_adj from
+# FAKE_PIDS and FAKE_ADJ, and runs the guard's own grep needles as JS RegExps over the fixture named by FAKE_DUMP for the pick device command.
+# A statement or pattern outside the subset the guard uses prints FAKE-UNSUPPORTED and exits 2, so no row can pass on a mis-emulated command.
+Copy-Item -LiteralPath (Join-Path (Join-Path $PSScriptRoot 'lib') 'fake-pick.mjs') -Destination $fake
 $env:ADBG_FAKE_ADB_SCRIPT = $fake
 $env:FAKE_CALLS = $calls
 # Every guard spawn goes through the stand-in adb; never run a case where it is not in place.
@@ -245,8 +220,16 @@ $r = Invoke-Pick $pg[0] @('--name', 'c850-card.png') @{} @{} $fxSel
 $got = Get-Calls
 Test-Result 'CG-N1 --name match, one call, no front check' ($r.rc -eq '0' -and $r.out -eq 'match bounds=[200,400][1200,480]' -and $got.Count -eq 1) ('-> ' + $r.rc + ' ' + $r.out + ' calls=' + $got.Count)
 # CG-N4: the --name device script is today's literal template (the dump name aside); the --id script uses the same template.
-$scriptTail = ' 2>/dev/null | head -n 2 | grep -o ''bounds="[^"]*"''; fi; rm -f <D>; [ -e <D> ] && echo ADBG-RM-FAILED; echo ADBG-DUMP=$d'
 $bounds = 'bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"'
+# Every pick form appends the protected-node statements (pb, pc, pp) to the same dump, in this order and shape.
+$pnrP = 'com\.[a-z.]*android\.documentsui'
+$pnrPats = [ordered]@{
+    pb = 'resource-id="android:id/button[123]" class="[^"]*" package="' + $pnrP + '"[^>]*' + $bounds
+    pc = 'resource-id="' + $pnrP + ':id/container_save" class="[^"]*" package="' + $pnrP + '"[^>]*' + $bounds
+    pp = 'resource-id="' + $pnrP + ':id/buttonPanel" class="[^"]*" package="' + $pnrP + '"[^>]*' + $bounds
+}
+$pnrStmts = ($pnrPats.Keys | ForEach-Object { 'L=$(grep -o ''' + $pnrPats[$_] + ''' <D>); echo "ADBG-G ' + $_ + ' $?"; printf ''%s\n'' "$L" | sed ''s/.*\(bounds="[^"]*"\)$/ADBG-B ' + $_ + ' \1/''' }) -join '; '
+$scriptTail = ' 2>/dev/null | head -n 2 | grep -o ''bounds="[^"]*"''; ' + $pnrStmts + '; fi; rm -f <D>; [ -e <D> ] && echo ADBG-RM-FAILED; echo ADBG-DUMP=$d'
 $dumpHead = 'uiautomator dump <D> >/dev/null 2>&1; d=$?; if [ $d -eq 0 ]; then grep -o '''
 $wantName = $dumpHead + 'text="c850-card\.png"[^>]*' + $bounds + ''' <D>' + $scriptTail
 $wantId = $dumpHead + ' resource-id="com\.android\.documentsui:id/action_menu_select"[^>]*' + $bounds + ''' <D>' + $scriptTail
