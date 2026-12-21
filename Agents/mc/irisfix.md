@@ -21,7 +21,7 @@ Kind: product ruling
 Kind: scope cut
 
 - Tag: decisions (session scope, derived from MC-14561). Date: 2026-12-21. Sweep ref: none.
-- Deferred: the same Stop-hidden-by-sheet gap for the token-cap question, delete-oldest question and tool-approval dialog is not fixed here; only the app-data read question gets the button. Follow-up: a new issue filed with the PR.
+- Deferred: the same Stop-hidden-by-sheet gap for the token-cap question, delete-oldest question and tool-approval dialog is not fixed here; only the app-data read question gets the button. Follow-up: #2560.
 - Related: `MC-14561`, `MC-14060`.
 
 ### MC-14563 — Iris E3 fix (#2551), 2026-12-22: clearing the reading chip or leaving the screen drops the running reply's target at once
