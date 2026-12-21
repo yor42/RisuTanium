@@ -13,6 +13,7 @@ const htmlparser = require('node-html-parser');
 const { existsSync, mkdirSync, readFileSync, writeFileSync, openSync, closeSync, fsyncSync, renameSync, unlinkSync, readdirSync, rmSync } = require('fs');
 const fs = require('fs/promises')
 const crypto = require('crypto')
+const os = require('os')
 const rateLimit = require('express-rate-limit');
 const { WebSocketServer } = require('ws');
 const { NODE_BODY_LIMIT_BYTES, NODE_PUBLIC_BODY_LIMIT_BYTES, NODE_ASSET_LIMIT_BYTES, NODE_UPLOAD_CHUNK_MAX_BYTES } = require('./bodyLimit.cjs');
@@ -20,6 +21,8 @@ const { hubTargetURL, hubRedirectTarget, hubRequestHeaders, hubResponseHeaders, 
 const { ASSET_READ_AUDIENCE, assetKeyFromHex, contentTypeForKey, sniffContentType, cacheControlForKey } = require('./assetRoute.cjs');
 const { store2KeyFromHex } = require('./store2Keys.cjs');
 const { createExportJobs } = require('./exportJob.cjs');
+const { resolvePeriods, createScheduleLease, installReleaseOnSignals } = require('./scheduleLease.cjs');
+const { STATE_LIMIT_BYTES, createScheduleState, parsePutBody, parseReadQuery } = require('./scheduleState.cjs');
 const { classifyAddress, isKindAllowed, redirectPolicy, literalHostKind, createCheckedLookup, blockedError, ProxyPolicyError, InvalidHeaderError, sanitizeOutboundHeaders } = require('./proxyPolicy.cjs');
 const { SECRET_REF_ERROR_HEADER, SecretRefUnavailableError, secretRefErrorBody, substituteReferences } = require('./envSecretRef.cjs');
 
@@ -340,6 +343,36 @@ const exportJobs = createExportJobs({
     env: process.env,
     log: (message) => console.error(`[Export] ${message}`),
 })
+
+// The schedule lease and state file are synchronous and start before the server
+// listens. Nothing here throws: a lock or state I/O error is logged and the
+// startup goes on. Both modules take the fs module object, not the promise API.
+const schedulePeriods = resolvePeriods({
+    refreshMs: positiveIntegerFromEnv('RISU_SCHEDULE_LOCK_REFRESH_MS', 60000),
+    staleMs: positiveIntegerFromEnv('RISU_SCHEDULE_LOCK_STALE_MS', 180000),
+    pollMs: positiveIntegerFromEnv('RISU_SCHEDULE_LOCK_POLL_MS', 30000),
+}, (message) => console.error(`[Schedule] ${message}`))
+const scheduleLease = createScheduleLease({
+    fs: require('fs'),
+    saveDir: savePath,
+    monoNow: () => performance.now(),
+    wallNow: Date.now,
+    randomBytes: crypto.randomBytes,
+    hostname: os.hostname(),
+    pid: process.pid,
+    periods: schedulePeriods,
+    timers: { setTimeout, clearTimeout },
+    log: (message) => console.error(`[Schedule] ${message}`),
+})
+const scheduleState = createScheduleState({
+    fs: require('fs'),
+    saveDir: savePath,
+    lease: scheduleLease,
+    limitBytes: STATE_LIMIT_BYTES,
+    log: (message) => console.error(`[Schedule] ${message}`),
+})
+scheduleLease.startIfTriggered()
+installReleaseOnSignals({ proc: process, lease: scheduleLease, exit: (code) => process.exit(code) })
 
 // Appends one record per key in `keys` (their current in-memory revisions) to
 // the revision log. Does NOT queue itself — callers must already be inside
@@ -707,6 +740,15 @@ const cryptoRouteLimiter = rateLimit({
     standardHeaders: true,
     legacyHeaders: false,
     message: { error: 'Too many attempts. Please wait and try again later.' }
+});
+// The schedule state routes are polled by every open page, so they draw on a
+// bucket of their own rather than the storage routes'.
+const scheduleRouteLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 600,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many requests. Please retry shortly.' }
 });
 function isHex(str) {
     return typeof str === 'string' && hexRegex.test(str);
@@ -2260,7 +2302,33 @@ app.get('/api/caps', storageRouteLimiter, asyncRoute(async (req, res, next) => {
     if(!await checkAuth(req, res)){
         return;
     }
-    res.send({ checkOnly: true, retire: true, pieces: true, listPrefix: true, privateProxy: PROXY_ALLOW_PRIVATE, ...exportJobs.caps(), now: Date.now() });
+    res.send({ checkOnly: true, retire: true, pieces: true, listPrefix: true, privateProxy: PROXY_ALLOW_PRIVATE, scheduleState: 1, scheduleLock: 1, scheduleRunner: false, ...exportJobs.caps(), now: Date.now() });
+}));
+
+// The server-owned schedule file. The module calls are synchronous and never
+// awaited: a read or write is one JS turn.
+app.get('/api/schedule/state', scheduleRouteLimiter, asyncRoute(async (req, res) => {
+    if(!await checkAuth(req, res)){
+        return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    const query = parseReadQuery(req.query);
+    if(!query.ok){
+        res.status(query.status).send(query.body);
+        return;
+    }
+    const answer = scheduleState.read(query.value);
+    res.status(answer.status).send(answer.body);
+}));
+app.put('/api/schedule/state', scheduleRouteLimiter, authBeforeBody(checkAuth), express.json({ limit: STATE_LIMIT_BYTES }), asyncRoute(async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const parsed = parsePutBody(req.body);
+    if(!parsed.ok){
+        res.status(parsed.status).send(parsed.body);
+        return;
+    }
+    const answer = scheduleState.put(parsed.value);
+    res.status(answer.status).send(answer.body);
 }));
 
 // Only whole, even-length hex names are keys. Everything else in the

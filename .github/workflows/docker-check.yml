@@ -47,5 +47,68 @@ jobs:
           context: .
           platforms: linux/amd64
           push: false
+          load: true
+          tags: risutanium:check
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      # D-1 (binding): `docker stop` reaches node as PID 1. The server must end on
+      # SIGTERM with exit status 143, inside the stop grace period, and remove its
+      # own schedule lock. The volume is seeded with a state file written by the
+      # image's own encoder, so the lock is taken at start.
+      - name: Stop check (node as PID 1)
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker volume create rt-save
+          docker run --rm -v rt-save:/app/save --entrypoint node risutanium:check -e "require('fs').writeFileSync('/app/save/__schedule-state.json', require('/app/server/node/scheduleState.cjs').encodeStateFile({rev: 1, doc: {}, extra: {}}))"
+          docker run -d --name rt -v rt-save:/app/save risutanium:check
+          ready=0
+          for _ in $(seq 1 60); do
+            if docker exec rt test -f /app/save/__schedule.lock; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" != 1 ]; then
+            docker logs rt || true
+            echo "The schedule lock never appeared." >&2
+            exit 1
+          fi
+          start=$(date +%s%N)
+          docker stop -t 20 rt
+          end=$(date +%s%N)
+          stop_ms=$(( (end - start) / 1000000 ))
+          exit_code=$(docker inspect -f '{{.State.ExitCode}}' rt)
+          lock_gone=1
+          docker run --rm -v rt-save:/app/save --entrypoint sh risutanium:check -c 'test ! -e /app/save/__schedule.lock' || lock_gone=0
+          echo "D-1 (node as PID 1): exit code ${exit_code}, stop time ${stop_ms} ms, lock removed: ${lock_gone}" | tee -a "$GITHUB_STEP_SUMMARY"
+          docker logs rt || true
+          [ "$exit_code" = 143 ]
+          [ "$stop_ms" -lt 10000 ]
+          [ "$lock_gone" = 1 ]
+
+      # D-2 (diagnostic): the same stop with `pnpm runserver` as the command, to
+      # record what the image did before its CMD ran node directly. Values go to
+      # the summary only.
+      - name: Stop check (pnpm runserver, diagnostic)
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -uo pipefail
+          docker volume create rt-save-pnpm
+          docker run --rm -v rt-save-pnpm:/app/save --entrypoint node risutanium:check -e "require('fs').writeFileSync('/app/save/__schedule-state.json', require('/app/server/node/scheduleState.cjs').encodeStateFile({rev: 1, doc: {}, extra: {}}))"
+          docker run -d --name rt-pnpm -v rt-save-pnpm:/app/save risutanium:check pnpm runserver
+          for _ in $(seq 1 60); do
+            if docker exec rt-pnpm test -f /app/save/__schedule.lock; then
+              break
+            fi
+            sleep 1
+          done
+          start=$(date +%s%N)
+          docker stop -t 20 rt-pnpm
+          end=$(date +%s%N)
+          stop_ms=$(( (end - start) / 1000000 ))
+          exit_code=$(docker inspect -f '{{.State.ExitCode}}' rt-pnpm)
+          echo "D-2 (pnpm runserver, diagnostic): exit code ${exit_code}, stop time ${stop_ms} ms" | tee -a "$GITHUB_STEP_SUMMARY"
