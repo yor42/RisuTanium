@@ -6984,6 +6984,12 @@ export const languageJapanese = {
             failPrivate: "このサーバーはローカルネットワーク上にあります。「このデバイスの音声」で許可してください。",
             failUnplayable: "音声サーバーが、このアプリで再生できない音声を送信しました。そのまま読み進めるか、もう一度お試しください。",
             failGeneric: "音声を利用できません。そのまま読み進めるか、もう一度お試しください。",
+            failNoDeviceSpeech: "デバイスの音声を現在使用できません。デバイスの音声設定でテキスト読み上げエンジンが有効になっているか確認するか、別の音声を選択してください。",
+            failLanguageData: "このデバイスにはこの言語の音声データがありません。デバイスの音声設定でインストールするか、別の音声を選択してください。",
+            openSpeechSettings: "音声設定",
+            deviceVoiceOption: (name: string, language: string) => `${name} (${language})`,
+            deviceVoiceMissing: (name: string) => `${name} (このデバイスにありません)`,
+            deviceVoicesNone: "選択できるデバイスの音声が一覧にありません。このデバイスに音声エンジンがある場合は、デフォルトの音声が使用されます。",
         },
         servers: {
             unreachable: (server: string) => `${server} に接続できませんでした。この返信ではそのツールを使用できません。`,

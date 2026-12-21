@@ -179,6 +179,7 @@ class MainActivity : TauriActivity() {
     // page reach it. Every onCreate attaches the launchers and counts as a process start, whatever
     // savedInstanceState holds; the sweep itself runs once per process.
     AppUpdateService.init(applicationContext)
+    TtsHost.shared.attach(applicationContext)
     AppUpdateService.shared.attach(updateLaunchers)
     AppUpdateService.shared.processStart()
     // The exit record is diagnostics: it starts before the WebView exists, and a failure in it never blocks the start.
@@ -365,6 +366,8 @@ class MainActivity : TauriActivity() {
     applyKeepScreenOn(false)
     // A new page life forgets the old page's pick arm and any link it captured.
     ImportPick.capture.newPage()
+    // A new page life ends the old page's device speech and retires the listener that served it.
+    TtsHost.shared.newPage()
     // Until the page paints, the WebView shows the loading screen's colour, so no white or black frame appears.
     webView.setBackgroundColor(ContextCompat.getColor(this, R.color.loading_background))
     val mode = bridgeMode()
@@ -383,7 +386,8 @@ class MainActivity : TauriActivity() {
         KeepAliveBridge(applicationContext, ::requestKeepAliveNotificationPermissionOnce, ::answerOpenTarget, ::answerLaunchOptions),
         newReplyNotificationsBridge(),
         OpenedFilesBridge(contentResolver),
-        newSchedBridge()
+        newSchedBridge(),
+        TtsHost.shared.generation
       )
       try {
         WebViewCompat.addWebMessageListener(webView, HOST_OBJECT_NAME, setOf(APP_ORIGIN), listener)
@@ -434,7 +438,12 @@ class MainActivity : TauriActivity() {
   private fun installRendererLossClient(webView: WebView) {
     val client = webView.webViewClient
     if (webView !== liveWebView || client is RendererLossClient) return
-    webView.webViewClient = RendererLossClient(client, ::onRendererGone)
+    // A new document in the live view ends the old page's device speech before any script of the new one runs.
+    webView.webViewClient = RendererLossClient(
+      client,
+      onPageStart = { view -> if (view != null && view === liveWebView) TtsHost.shared.pageStarted() },
+      onGone = ::onRendererGone
+    )
   }
 
   // Every wrapped view answers true: Chromium aborts the process unless all of them handle the
@@ -671,7 +680,21 @@ class MainActivity : TauriActivity() {
     }
     touchExplorationListener = null
     KeepAliveService.stop(applicationContext)
+    // The engine is released with the activity; a new activity creates it again on the page's first init.
+    TtsHost.shared.shutdown()
     super.onDestroy()
+  }
+
+  // Device speech runs only while the app is on screen: the page's speech stops and its focus is
+  // released when the activity stops, and nothing is spoken until it starts again.
+  override fun onStart() {
+    super.onStart()
+    TtsHost.shared.visible(true)
+  }
+
+  override fun onStop() {
+    TtsHost.shared.visible(false)
+    super.onStop()
   }
 
   // Asked once, on the first work, and only while the activity is resumed: the dialog needs a

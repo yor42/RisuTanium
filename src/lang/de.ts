@@ -6863,6 +6863,12 @@ export const languageGerman = {
             "failPrivate": "Dieser Server befindet sich in Ihrem lokalen Netzwerk. Erlauben Sie ihn unter „Stimmen auf diesem Gerät“.",
             "failUnplayable": "Der Sprachserver hat Audio gesendet, das diese App nicht abspielen kann. Sie können weiterlesen oder es erneut versuchen.",
             "failGeneric": "Stimme nicht verfügbar. Sie können weiterlesen oder es erneut versuchen.",
+            "failNoDeviceSpeech": "Die Gerätesprachausgabe funktioniert derzeit nicht. Stellen Sie sicher, dass in den Spracheinstellungen des Geräts eine Text-to-Speech-Engine aktiviert ist, oder wählen Sie eine andere Stimme.",
+            "failLanguageData": "Auf diesem Gerät sind keine Stimmdaten für diese Sprache vorhanden. Installieren Sie sie in den Spracheinstellungen des Geräts, oder wählen Sie eine andere Stimme.",
+            "openSpeechSettings": "Spracheinstellungen",
+            "deviceVoiceOption": (name: string, language: string) => `${name} (${language})`,
+            "deviceVoiceMissing": (name: string) => `${name} (nicht auf diesem Gerät)`,
+            "deviceVoicesNone": "Es sind keine Gerätestimmen zur Auswahl aufgelistet. Wenn dieses Gerät eine Sprach-Engine hat, wird dessen Standardstimme verwendet.",
         },
         "servers": {
             "unreachable": (server: string) => `Verbindung zu ${server} nicht möglich. Die Tools dieses Servers sind in dieser Antwort nicht verfügbar.`,

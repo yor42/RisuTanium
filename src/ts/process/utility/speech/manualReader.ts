@@ -93,7 +93,7 @@ function endReading(reading: Reading, end: ReadingEnd): boolean {
 }
 
 function endOfFailure(reason: SpeechFailure): ReadingEnd {
-    return reason.kind === 'aborted' || reason.kind === 'stopped' ? { kind: 'stopped' } : { kind: 'failed', failure: reason }
+    return reason.kind === 'aborted' || reason.kind === 'stopped' || reason.kind === 'hidden' ? { kind: 'stopped' } : { kind: 'failed', failure: reason }
 }
 
 type OwnedClip =

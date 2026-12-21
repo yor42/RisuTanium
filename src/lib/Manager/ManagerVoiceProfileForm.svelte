@@ -5,6 +5,7 @@
     import { confirmLines, nameList, profileEditConfirm, saveAsCopy, type VoiceApi } from 'src/ts/manager/voiceEdits'
     import { isTauri } from 'src/ts/platform'
     import type { ConnectionEntry, ProfileEntry, ProfilePatch, VoiceStoreSnapshot, VoiceWriteResult } from 'src/ts/process/utility/speech/voiceUiEntry'
+    import type { VoiceChoice } from 'src/ts/process/utility/speech/types'
     import ManagerVoiceConfirm from './ManagerVoiceConfirm.svelte'
 
     interface Props {
@@ -45,6 +46,40 @@
     let nameInput = $state<HTMLInputElement>()
 
     const kind = $derived(connections.find((entry) => entry.id === connectionId)?.kind ?? null)
+    // The installed device voices, listed once the form shows a device connection; null until the list has answered.
+    let deviceVoices = $state.raw<VoiceChoice[] | null>(null)
+    const deviceGroups = $derived(deviceVoices === null ? [] : api.deviceVoiceGroups(deviceVoices))
+    const languageNames = (() => {
+        try {
+            return new Intl.DisplayNames([], { type: 'language' })
+        } catch {
+            return null
+        }
+    })()
+
+    /** A language code as the reader's language names it; the code itself when the platform cannot name it. */
+    function languageName(code: string): string {
+        try {
+            return languageNames?.of(code) ?? code
+        } catch {
+            return code
+        }
+    }
+
+    $effect(() => {
+        if (kind !== 'device') return
+        let alive = true
+        const controller = new AbortController()
+        api.listDeviceVoices(controller.signal).then(
+            (list) => { if (alive) deviceVoices = list },
+            () => { if (alive) deviceVoices = [] },
+        )
+        return () => {
+            alive = false
+            controller.abort()
+        }
+    })
+
     const others = $derived(profile === null ? [] : profile.usedBy.filter((entry) => entry.assistantId !== from))
     const selfUses = $derived(profile !== null && profile.usedBy.some((entry) => entry.assistantId === from))
 
@@ -146,9 +181,34 @@
     </select>
 
     <label class="mt-2 text-textcolor2" for="{uid}-voice" data-part="manager-field-label">{kind === 'server' ? text.profileVoiceManual : text.profileVoice}</label>
-    <input id="{uid}-voice" class={fieldClass} type="text" maxlength="200" bind:value={voice} aria-describedby={kind === 'server' ? undefined : `${uid}-voice-help`} data-testid="manager-voices-prof-voice" data-part="manager-field" />
-    {#if kind !== 'server'}
-        <p id="{uid}-voice-help" class="text-sm text-textcolor2">{text.profileVoiceDefault}</p>
+    {#if kind === 'device'}
+        <select id="{uid}-voice" class={fieldClass} bind:value={voice} aria-describedby={deviceVoices !== null && deviceVoices.length === 0 ? `${uid}-voice-none` : undefined} data-testid="manager-voices-prof-voice" data-part="manager-field">
+            <option value="">{text.profileVoiceDefault}</option>
+            {#each deviceGroups as group (group.language ?? '')}
+                {#if group.language === null}
+                    {#each group.voices as choice (choice.id)}
+                        <option value={choice.id}>{choice.label}</option>
+                    {/each}
+                {:else}
+                    <optgroup label={languageName(group.language)}>
+                        {#each group.voices as choice (choice.id)}
+                            <option value={choice.id}>{text.deviceVoiceOption(choice.label, group.language)}</option>
+                        {/each}
+                    </optgroup>
+                {/if}
+            {/each}
+            {#if voice !== '' && (deviceVoices === null || !deviceVoices.some((choice) => choice.id === voice))}
+                <option value={voice}>{deviceVoices === null ? voice : text.deviceVoiceMissing(voice)}</option>
+            {/if}
+        </select>
+        {#if deviceVoices !== null && deviceVoices.length === 0}
+            <p id="{uid}-voice-none" class="text-sm text-textcolor2" data-testid="manager-voices-prof-voice-none">{text.deviceVoicesNone}</p>
+        {/if}
+    {:else}
+        <input id="{uid}-voice" class={fieldClass} type="text" maxlength="200" bind:value={voice} aria-describedby={kind === 'server' ? undefined : `${uid}-voice-help`} data-testid="manager-voices-prof-voice" data-part="manager-field" />
+        {#if kind !== 'server'}
+            <p id="{uid}-voice-help" class="text-sm text-textcolor2">{text.profileVoiceDefault}</p>
+        {/if}
     {/if}
 
     {#if kind === 'device'}

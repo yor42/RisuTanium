@@ -1,6 +1,6 @@
 /**
- * The device speech adapter over the browser's Web Speech API: no URL, key, HTTP request or decoded
- * clip. `start()` only prepares an utterance and returns a handle; nothing is spoken until `play()`,
+ * The device speech adapter over the Android text-to-speech bridge when the host injected a channel,
+ * else over the browser's Web Speech API: no URL, key, HTTP request or decoded clip. `start()` only prepares an utterance and returns a handle; nothing is spoken until `play()`,
  * which the player calls when it grants the slot. One utterance is the owner at a time, and every
  * event is checked against the owner, so a late event of a replaced utterance changes nothing.
  *
@@ -14,16 +14,21 @@
 import { beginInFlight } from '../../../inFlightWork'
 import { linkedAbort } from '../../../abortRace'
 import { currentTTSSignal } from '../../../ttsPlayback'
+import { androidTtsHost } from '../../../../android/ttsBridge'
 import { failure } from '../clipPolicy'
 import type {
-    NativeSpeechHandle, SpeechAdapter, SpeechCapabilities, SpeechFailure, SpeechOptions, SpeechPlayResult,
-    SpeechRequest, SpeechStartResult, VoiceChoice,
+    NativeSpeechHandle, SpeechAdapter, SpeechAvailability, SpeechCapabilities, SpeechFailure, SpeechFailureKind, SpeechOptions,
+    SpeechPlayResult, SpeechRequest, SpeechStartResult, VoiceChoice,
 } from '../types'
 
 export interface NativeVoice {
     name: string
     voiceURI?: string
     lang?: string
+    /** False for a voice the engine lists but has no data for. Absent where the engine does not say. */
+    installed?: boolean
+    /** True for a voice that needs a network connection. Absent where the engine does not say. */
+    network?: boolean
 }
 
 export interface NativeUtterance {
@@ -47,6 +52,12 @@ export interface NativeSynth {
 export interface NativeHost {
     synth: NativeSynth
     Utterance: new (text: string) => NativeUtterance
+    /** Resolves once the engine can speak, or 'no-engine' when it cannot (or the caller aborted). Absent where speech needs no preparation. */
+    ready?(signal: AbortSignal): Promise<'ready' | 'no-engine'>
+    /** What the host knows about speaking now; absent means available. */
+    availability?(): SpeechAvailability
+    /** True while nothing may speak because the page is hidden; absent means never. */
+    hidden?(): boolean
 }
 
 export interface NativeSpeechSeams {
@@ -72,6 +83,8 @@ interface Owner {
 let activeOwner: Owner | null = null
 
 function defaultHost(): NativeHost | null {
+    const bridge = androidTtsHost()
+    if (bridge) return bridge
     const scope = globalThis as unknown as { speechSynthesis?: NativeSynth, SpeechSynthesisUtterance?: NativeHost['Utterance'] }
     if (typeof scope.speechSynthesis === 'undefined' || typeof scope.SpeechSynthesisUtterance === 'undefined') return null
     return { synth: scope.speechSynthesis, Utterance: scope.SpeechSynthesisUtterance }
@@ -79,6 +92,26 @@ function defaultHost(): NativeHost | null {
 
 function voiceIdOf(voice: NativeVoice): string {
     return voice.voiceURI ? voice.voiceURI : voice.name
+}
+
+/** A voice that is offered and chosen: its data is on the device and it needs no network. */
+function usable(voice: NativeVoice): boolean {
+    return voice.installed !== false && voice.network !== true
+}
+
+const NATIVE_FAILURE_KINDS = new Map<string, SpeechFailureKind>([
+    ['interrupted', 'stopped'], ['canceled', 'stopped'],
+    ['stopped', 'stopped'], ['superseded', 'stopped'], ['focus-lost', 'stopped'], ['page', 'stopped'],
+    ['hidden', 'hidden'],
+    ['language-unavailable', 'language-unavailable'], ['voice-unavailable', 'voice-unavailable'],
+    ['not-ready', 'engine-unavailable'], ['service', 'engine-unavailable'],
+])
+
+/** The one table from an engine's error or stop code (Web Speech or the Android bridge) to a failure; an unknown code is a synthesis error that keeps it as detail. */
+export function nativeFailureOf(code: string | undefined): SpeechFailure {
+    const kind = code ? NATIVE_FAILURE_KINDS.get(code) : undefined
+    if (kind) return failure(kind)
+    return failure('synthesis-error', code ? { detail: String(code).slice(0, 200) } : {})
 }
 
 export function createNativeSpeechAdapter(config: NativeSpeechConfig, seams: NativeSpeechSeams = {}): SpeechAdapter {
@@ -93,6 +126,15 @@ export function createNativeSpeechAdapter(config: NativeSpeechConfig, seams: Nat
         }
     }
 
+    function availabilityOf(host: NativeHost | null): SpeechAvailability {
+        if (!host) return 'unavailable'
+        try {
+            return host.availability?.() ?? 'available'
+        } catch {
+            return 'unavailable'
+        }
+    }
+
     return {
         capabilities(): SpeechCapabilities {
             return {
@@ -100,7 +142,7 @@ export function createNativeSpeechAdapter(config: NativeSpeechConfig, seams: Nat
                 voices: 'discoverable',
                 locality: 'unknown',
                 features: new Set(['rate', 'pitch', 'locale']),
-                availability: lookupHost() ? 'available' : 'unavailable',
+                availability: availabilityOf(lookupHost()),
             }
         },
 
@@ -108,6 +150,7 @@ export function createNativeSpeechAdapter(config: NativeSpeechConfig, seams: Nat
             const host = lookupHost()
             if (!host) return []
             try {
+                if (host.ready && (await host.ready(signal)) === 'no-engine') return []
                 let voices = host.synth.getVoices()
                 if (voices.length === 0 && host.synth.addEventListener && host.synth.removeEventListener && !signal.aborted) {
                     const { synth } = host
@@ -124,7 +167,7 @@ export function createNativeSpeechAdapter(config: NativeSpeechConfig, seams: Nat
                     })
                     voices = host.synth.getVoices()
                 }
-                return voices.map((voice) => ({ id: voiceIdOf(voice), label: voice.name, ...(voice.lang ? { lang: voice.lang } : {}) }))
+                return voices.filter(usable).map((voice) => ({ id: voiceIdOf(voice), label: voice.name, ...(voice.lang ? { lang: voice.lang } : {}) }))
             } catch {
                 return []
             }
@@ -140,9 +183,18 @@ export function createNativeSpeechAdapter(config: NativeSpeechConfig, seams: Nat
                 if (typeof text !== 'string' || text.trim() === '') return { ok: false, failure: failure('invalid-input') }
                 if (signal.aborted) return { ok: false, failure: failure('aborted') }
                 if (era.aborted) return { ok: false, failure: failure('stopped') }
+                // A hidden page is a stop, not an engine fault: the engine is not asked and no notice follows.
+                if (host.hidden?.()) return { ok: false, failure: failure('hidden') }
+                if (host.ready) {
+                    const state = await host.ready(signal)
+                    if (signal.aborted) return { ok: false, failure: failure('aborted') }
+                    if (era.aborted) return { ok: false, failure: failure('stopped') }
+                    if (host.hidden?.()) return { ok: false, failure: failure('hidden') }
+                    if (state === 'no-engine') return { ok: false, failure: failure('engine-unavailable') }
+                }
                 let voice: NativeVoice | null = null
                 if (voiceId !== null) {
-                    voice = host.synth.getVoices().find((candidate) => voiceIdOf(candidate) === voiceId) ?? null
+                    voice = host.synth.getVoices().find((candidate) => voiceIdOf(candidate) === voiceId && usable(candidate)) ?? null
                     if (voice === null) return { ok: false, failure: failure('voice-unavailable') }
                 }
                 return { ok: true, output: { kind: 'native', handle: createHandle(host, text, voice, request.options, signal, era) } }
@@ -262,12 +314,7 @@ function createHandle(
             }
             utterance.onerror = (event) => {
                 if (activeOwner !== owner) return
-                const code = event?.error
-                if (code === 'interrupted' || code === 'canceled') {
-                    settle({ ok: false, failure: failure('stopped') })
-                } else {
-                    settle({ ok: false, failure: failure('synthesis-error', code ? { detail: String(code).slice(0, 200) } : {}) })
-                }
+                settle({ ok: false, failure: nativeFailureOf(event?.error) })
             }
             host.synth.speak(utterance)
         } catch (error) {

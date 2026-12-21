@@ -131,6 +131,30 @@ describe('the voice UI modules in a context without a window (T-N1)', () => {
     })
 })
 
+describe('the Android bridge modules in a context without a window (T12)', () => {
+    it('loads the host bridge, the page shim and the adapter without a window, and draws the page nonce only when asked for', async () => {
+        expect(typeof window).toBe('undefined')
+        const draws = vi.spyOn(globalThis.crypto, 'getRandomValues')
+        const hostBridge = await import('../../../../android/hostBridge')
+        const bridge = await import('../../../../android/ttsBridge')
+        const adapters = await import('../adapters/nativeSpeech')
+        const entry = await import('../voiceUiEntry')
+        const afterLoad = draws.mock.calls.length
+        expect(bridge.androidTtsHost()).toBeNull()
+        expect(bridge.canOpenSpeechSettings()).toBe(false)
+        expect(await bridge.openSpeechSettings()).toBe(false)
+        expect(adapters.createNativeSpeechAdapter({ voiceId: null }).capabilities().availability).toBe('unavailable')
+        expect(await entry.listDeviceVoices(new AbortController().signal)).toEqual([])
+        expect(hostBridge.hostChannelPresent()).toBe(false)
+        expect(draws.mock.calls.length).toBe(afterLoad)
+        expect(hostBridge.hostPageNonce()).toMatch(/^[A-Za-z0-9]{16,64}$/)
+        expect(draws.mock.calls.length).toBe(afterLoad + 1)
+        draws.mockRestore()
+        await vi.dynamicImportSettled()
+        expect(loads.names).toEqual([])
+    })
+})
+
 describe('the automatic reading module in a context without a window', () => {
     it('loads through the barrel and prepares a reply to its typed result without a lazy module', async () => {
         expect(typeof window).toBe('undefined')

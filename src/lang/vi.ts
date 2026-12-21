@@ -6829,6 +6829,12 @@ export const languageVietnamese = {
             failPrivate: "Máy chủ này nằm trong mạng cục bộ của bạn. Hãy cho phép nó trong Giọng nói trên thiết bị này.",
             failUnplayable: "Máy chủ giọng nói đã gửi âm thanh mà ứng dụng này không phát được. Bạn có thể tiếp tục đọc hoặc thử lại.",
             failGeneric: "Giọng nói không khả dụng. Bạn có thể tiếp tục đọc hoặc thử lại.",
+            failNoDeviceSpeech: "Giọng nói của thiết bị hiện không hoạt động. Hãy đảm bảo công cụ chuyển văn bản thành giọng nói đã được bật trong cài đặt giọng nói của thiết bị, hoặc chọn giọng khác.",
+            failLanguageData: "Thiết bị này không có dữ liệu giọng nói cho ngôn ngữ này. Hãy cài đặt trong cài đặt giọng nói của thiết bị, hoặc chọn giọng khác.",
+            openSpeechSettings: "Cài đặt giọng nói",
+            deviceVoiceOption: (name: string, language: string) => `${name} (${language})`,
+            deviceVoiceMissing: (name: string) => `${name} (không có trên thiết bị này)`,
+            deviceVoicesNone: "Không có giọng nào của thiết bị được liệt kê để chọn. Nếu thiết bị này có công cụ giọng nói, giọng mặc định của nó sẽ được dùng.",
         },
         servers: {
             unreachable: (server: string) => `Không thể kết nối với ${server}. Các công cụ của máy chủ này không khả dụng trong câu trả lời này.`,

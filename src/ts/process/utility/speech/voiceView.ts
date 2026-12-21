@@ -9,13 +9,15 @@ import { defaultProfileOf, entryOf, mapOf, readBinding, readConnection, readProf
 import type {
     VoiceAffected, VoiceConnection, VoiceLevel, VoiceProfile, VoiceRepair, VoiceSilentReason, VoiceStoreStatus,
 } from './voiceTypes'
-import type { SpeechFailure, SpeechFailureKind } from './types'
+import type { SpeechFailure, SpeechFailureKind, VoiceChoice } from './types'
 
 export type UnusableReason = 'unknown-adapter' | 'needs-key' | 'settings' | 'endpoint'
 
 export type SilentKey = 'silentSetUp' | 'silentRepair' | 'silentOff' | 'silentReadingOff' | 'silentAssistant'
 export type ActionKey = 'setUpVoice' | 'fixVoice'
-export type FailureKey = 'failDevice' | 'failPlayback' | 'failVoiceMissing' | 'failServer' | 'failPrivate' | 'failUnplayable' | 'failGeneric'
+export type FailureKey =
+    | 'failDevice' | 'failPlayback' | 'failVoiceMissing' | 'failServer' | 'failPrivate' | 'failUnplayable' | 'failGeneric'
+    | 'failNoDeviceSpeech' | 'failLanguageData'
 export type UnusableKey = 'unknownKind' | 'needsKey' | 'invalidAddress' | 'silentRepair'
 
 const SILENT: Record<VoiceSilentReason, SilentKey> = {
@@ -83,10 +85,39 @@ const FAILURE: Record<SpeechFailureKind, FailureKey> = {
     'unavailable': 'failPlayback',
     'voice-unavailable': 'failVoiceMissing',
     'synthesis-error': 'failDevice',
+    'language-unavailable': 'failLanguageData',
+    'engine-unavailable': 'failNoDeviceSpeech',
+    // A hidden reading ends stopped and shows no notice; the key only keeps the table total.
+    'hidden': 'failGeneric',
 }
 
 export function failureCopy(reason: SpeechFailure): FailureKey {
     return FAILURE[reason.kind] ?? 'failGeneric'
+}
+
+export interface DeviceVoiceGroup {
+    /** The language code the voices share, or null for the voices that name none (listed last). */
+    language: string | null
+    voices: VoiceChoice[]
+}
+
+/** The device voices grouped by language: groups in code order, the voices of a group by name, those with no language last. */
+export function deviceVoiceGroups(choices: readonly VoiceChoice[]): DeviceVoiceGroup[] {
+    const byLanguage = new Map<string | null, VoiceChoice[]>()
+    for (const choice of choices) {
+        const language = choice.lang ? choice.lang : null
+        const group = byLanguage.get(language)
+        if (group) group.push(choice)
+        else byLanguage.set(language, [choice])
+    }
+    const groups: DeviceVoiceGroup[] = []
+    for (const [language, voices] of byLanguage) {
+        groups.push({ language, voices: voices.slice().sort((a, b) => a.label.localeCompare(b.label)) })
+    }
+    return groups.sort((a, b) => {
+        if (a.language === null || b.language === null) return a.language === b.language ? 0 : a.language === null ? 1 : -1
+        return a.language.localeCompare(b.language)
+    })
 }
 
 export interface StoreNotice {

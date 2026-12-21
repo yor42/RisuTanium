@@ -17,8 +17,11 @@ import type { FinalReplyEvent } from 'src/ts/process/utility/utilityConversation
 type VoiceApi = typeof import('src/ts/process/utility/speech/voiceUiEntry')
 
 export type NoticeKey = SilentKey | UnusableKey | FailureKey | 'nothingToRead'
-/** What the notice's button does: open the Voice section ('set-up', 'repair', 'settings') or read the reply again ('retry'). */
-export type NoticeAction = 'set-up' | 'repair' | 'settings' | 'retry' | null
+/**
+ * What the notice's button does: open the Voice section ('set-up', 'repair', 'settings'), read the reply again ('retry') or open
+ * the device's text-to-speech settings ('tts-settings', offered only where the host can open them).
+ */
+export type NoticeAction = 'set-up' | 'repair' | 'settings' | 'retry' | 'tts-settings' | null
 
 export interface ReadAloudNotice {
     turn: string
@@ -162,8 +165,9 @@ function showNotice(turn: string, key: NoticeKey, action: NoticeAction): void {
     setNotice({ turn, key, action })
 }
 
-function actionOfFailure(key: FailureKey): NoticeAction {
-    return key === 'failVoiceMissing' || key === 'failPrivate' ? 'settings' : 'retry'
+function actionOfFailure(api: VoiceApi, key: FailureKey): NoticeAction {
+    if (key === 'failLanguageData') return api.canOpenSpeechSettings() ? 'tts-settings' : null
+    return key === 'failVoiceMissing' || key === 'failPrivate' || key === 'failNoDeviceSpeech' ? 'settings' : 'retry'
 }
 
 function finish(api: VoiceApi, reading: ManualReading, turn: string, end: ReadingEnd): void {
@@ -177,7 +181,7 @@ function finish(api: VoiceApi, reading: ManualReading, turn: string, end: Readin
     } else if (end.kind === 'failed') {
         goIdle('')
         const key = api.failureCopy(end.failure)
-        showNotice(turn, key, actionOfFailure(key))
+        showNotice(turn, key, actionOfFailure(api, key))
     } else {
         goIdle('')
     }
@@ -215,7 +219,7 @@ function settleStart(api: VoiceApi, turn: string, result: ReadAloudResult): void
     } else if (result.kind === 'unusable') {
         showNotice(turn, api.unusableCopy(result.reason).key, 'repair')
     } else if (result.kind === 'unavailable') {
-        showNotice(turn, 'failDevice', 'settings')
+        showNotice(turn, 'failNoDeviceSpeech', 'settings')
     } else if (result.kind === 'empty') {
         showNotice(turn, 'nothingToRead', null)
     }
@@ -310,9 +314,15 @@ function onAutoChange(api: VoiceApi, entry: AutoLive, snapshot: SpeechSessionSna
     } else if (snapshot.state === 'failed') {
         live = null
         entry.ended = true
+        // A hidden page is a stop, not a failure: the reading ends Stopped and leaves no notice.
+        if (snapshot.failure?.kind === 'hidden') {
+            goIdle('stopped')
+            entry.session?.stop()
+            return
+        }
         goIdle('')
         const key = snapshot.failure !== undefined ? api.failureCopy(snapshot.failure) : 'failGeneric'
-        showNotice(entry.turn, key, actionOfFailure(key))
+        showNotice(entry.turn, key, actionOfFailure(api, key))
         // The player keeps a failed session pending; the stop releases it, and its later stopped snapshot is not ours any more.
         entry.session?.stop()
     }
@@ -363,7 +373,7 @@ async function startAuto(event: FinalReply): Promise<void> {
             showNotice(turn, api.unusableCopy(prepared.reason).key, 'repair')
         } else if (prepared.kind === 'unavailable') {
             showLiveReading()
-            showNotice(turn, 'failDevice', 'settings')
+            showNotice(turn, 'failNoDeviceSpeech', 'settings')
         } else if (prepared.kind === 'error') {
             showLiveReading()
             showNotice(turn, 'failGeneric', 'retry')

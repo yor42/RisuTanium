@@ -6874,6 +6874,12 @@ export const languageChineseTraditional = {
             "failPrivate": "此伺服器位於你的區域網路中。請在「此裝置上的語音」中允許它。",
             "failUnplayable": "語音伺服器傳送了此應用程式無法播放的音訊。你可以繼續閱讀，或重試。",
             "failGeneric": "語音無法使用。你可以繼續閱讀，或重試。",
+            "failNoDeviceSpeech": "裝置語音目前無法使用。請確認已在裝置的語音設定中開啟文字轉語音引擎，或選擇其他語音。",
+            "failLanguageData": "此裝置上沒有該語言的語音資料。請在裝置的語音設定中安裝，或選擇其他語音。",
+            "openSpeechSettings": "語音設定",
+            "deviceVoiceOption": (name: string, language: string) => `${name}（${language}）`,
+            "deviceVoiceMissing": (name: string) => `${name}（不在此裝置上）`,
+            "deviceVoicesNone": "沒有列出可供選擇的裝置語音。如果此裝置有語音引擎，將使用其預設語音。",
         },
         "servers": {
             "unreachable": (server: string) => `無法連線到 ${server}。其工具在本次回覆中無法使用。`,

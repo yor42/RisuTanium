@@ -167,6 +167,26 @@ describe('prepareAutoReading: cannot-start classes once opted in (T14)', () => {
     })
 })
 
+describe('prepareAutoReading: a reply that finishes while the page is hidden (MC-14439)', () => {
+    it('a device engine that is broken is not an unavailable result while hidden: the reading starts and ends hidden, nothing is spoken', async () => {
+        await seed()
+        const spoken: FakeUtterance[] = []
+        const host: NativeHost = {
+            synth: { getVoices: () => [], speak: (utterance) => { spoken.push(utterance as FakeUtterance) }, cancel: () => {} },
+            Utterance: FakeUtterance,
+            ready: async () => 'no-engine',
+            availability: () => 'unknown',
+            hidden: () => true,
+        }
+        const { env } = makeEnv({ seams: { native: { host: () => host } } })
+        const result = ready(await prepareAutoReading({ assistantId: 'a1', text: 'Hello.', isCurrent: always }, env))
+        const session = result.start()
+        await vi.waitFor(() => expect(session.snapshot()).toMatchObject({ state: 'failed', failure: { kind: 'hidden' } }))
+        expect(spoken).toHaveLength(0)
+        session.stop()
+    })
+})
+
 describe('prepareAutoReading: items (T14)', () => {
     it('builds one request per sentence and never one with the whole reply', async () => {
         await seed()

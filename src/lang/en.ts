@@ -7001,6 +7001,12 @@ export const languageEnglish = {
             failPrivate: "This server is on your local network. Allow it in Voices on this device.",
             failUnplayable: "The voice server sent audio this app can't play. You can keep reading or try again.",
             failGeneric: "Voice unavailable. You can keep reading or try again.",
+            failNoDeviceSpeech: "Device speech isn't working right now. Make sure a text-to-speech engine is turned on in your device's speech settings, or choose another voice.",
+            failLanguageData: "This device has no voice data for this language. Install it in your device's speech settings, or choose another voice.",
+            openSpeechSettings: "Speech settings",
+            deviceVoiceOption: (name: string, language: string) => `${name} (${language})`,
+            deviceVoiceMissing: (name: string) => `${name} (not on this device)`,
+            deviceVoicesNone: "No device voices are listed to choose from. If this device has a speech engine, its default voice is used.",
         },
         servers: {
             unreachable: (server: string) => `Could not connect to ${server}. Its tools are unavailable in this reply.`,

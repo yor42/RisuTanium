@@ -131,6 +131,60 @@ export interface AppUpdateProgress {
 
 const appUpdateProgressListeners = new Set<(progress: AppUpdateProgress) => void>()
 
+/** One text-to-speech event of the host: `id` names the utterance, `code` the error or the stop reason. */
+export interface TtsHostEvent {
+    id: string
+    type: 'start' | 'done' | 'error' | 'stop'
+    code?: string
+}
+
+/** A listener hears each event, and `null` once when the channel is released, because no event can follow. */
+export type TtsEventListener = (event: TtsHostEvent | null) => void
+
+const ttsListeners = new Set<TtsEventListener>()
+
+/** The host's event for one utterance, or null unless it has a string id, a known type and a string or absent code. */
+function readTtsEvent(reply: Record<string, unknown>): TtsHostEvent | null {
+    const { id, type, code } = reply
+    if (typeof id !== 'string' || (type !== 'start' && type !== 'done' && type !== 'error' && type !== 'stop')) {
+        return null
+    }
+    if (code === undefined) {
+        return { id, type }
+    }
+    return typeof code === 'string' ? { id, type, code } : null
+}
+
+/** Listens for the host's text-to-speech events; the returned function stops the delivery. Cleared when the channel is released. */
+export function subscribeTtsEvents(listener: TtsEventListener): () => void {
+    bind()
+    ttsListeners.add(listener)
+    return () => {
+        ttsListeners.delete(listener)
+    }
+}
+
+let pageNonce: string | null = null
+
+/**
+ * The nonce of this document: 16 random bytes in hex, drawn at the first call and never at module load. The host keys a
+ * page's speech on it, so a command of an earlier document of this origin is told apart from this one's.
+ */
+export function hostPageNonce(): string {
+    if (pageNonce === null) {
+        const draw = new Uint8Array(16)
+        try {
+            globalThis.crypto.getRandomValues(draw)
+        } catch {
+            for (let index = 0; index < draw.length; index += 1) {
+                draw[index] = Math.floor(Math.random() * 256)
+            }
+        }
+        pageNonce = Array.from(draw, (byte) => byte.toString(16).padStart(2, '0')).join('')
+    }
+    return pageNonce
+}
+
 /** A progress report, or null unless both fields are integers with 0 <= received <= total. */
 function readAppUpdateProgress(received: unknown, total: unknown): AppUpdateProgress | null {
     if (typeof received !== 'number' || typeof total !== 'number' || !Number.isInteger(received) || !Number.isInteger(total)) {
@@ -204,6 +258,15 @@ function onHostMessage(event: HostMessageEvent): void {
         }
         return
     }
+    if (reply.event === 'tts') {
+        const event = readTtsEvent(reply)
+        if (event) {
+            for (const listener of [...ttsListeners]) {
+                listener(event)
+            }
+        }
+        return
+    }
     if (typeof reply.id !== 'number') {
         return
     }
@@ -250,6 +313,11 @@ function release(): void {
     for (const entry of stale) {
         entry.settle(null)
     }
+    const heard = [...ttsListeners]
+    ttsListeners.clear()
+    for (const listener of heard) {
+        listener(null)
+    }
 }
 
 /**
@@ -285,6 +353,11 @@ function bind(): HostChannel | null {
                 send(channel, { bridge: 'accessibility', method: 'subscribe', args: [] })
             } catch {
                 // Touch exploration stays unknown (never muted) until the host pushes one.
+            }
+            try {
+                send(channel, { bridge: 'tts', method: 'page', args: [hostPageNonce()] })
+            } catch {
+                // The host learns this document's nonce from its first text-to-speech command instead.
             }
         }
         return channel

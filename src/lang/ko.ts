@@ -6830,6 +6830,12 @@ export const languageKorean = {
             failPrivate: "이 서버는 로컬 네트워크에 있습니다. 이 기기의 음성에서 허용하세요.",
             failUnplayable: "음성 서버가 이 앱에서 재생할 수 없는 오디오를 보냈습니다. 계속 읽거나 다시 시도할 수 있습니다.",
             failGeneric: "음성을 사용할 수 없습니다. 계속 읽거나 다시 시도할 수 있습니다.",
+            failNoDeviceSpeech: "기기 음성을 지금 사용할 수 없습니다. 기기의 텍스트 음성 변환 설정에서 텍스트 음성 변환 엔진이 켜져 있는지 확인하거나 다른 음성을 선택하세요.",
+            failLanguageData: "이 기기에는 이 언어의 음성 데이터가 없습니다. 기기의 텍스트 음성 변환 설정에서 설치하거나 다른 음성을 선택하세요.",
+            openSpeechSettings: "텍스트 음성 변환 설정",
+            deviceVoiceOption: (name: string, language: string) => `${name} (${language})`,
+            deviceVoiceMissing: (name: string) => `${name} (이 기기에 없음)`,
+            deviceVoicesNone: "선택할 수 있는 기기 음성이 표시되지 않습니다. 이 기기에 음성 엔진이 있으면 기본 음성이 사용됩니다.",
         },
         servers: {
             unreachable: (server: string) => `${server}에 연결할 수 없습니다. 이 답변에서는 해당 서버의 도구를 사용할 수 없습니다.`,

@@ -17,7 +17,7 @@ vi.mock('src/ts/storage/store/appStore', () => {
 import { resetVoiceEventsForTests } from '../voiceEvents'
 import { getVoiceSnapshot, resetVoiceStoreForTests, setBinding, setDefaultProfile, upsertConnection, upsertProfile } from '../voiceStore'
 import {
-    actionLabel, dialogView, failureCopy, levelChoice, readRepliesChoice, sectionView, silentCopy, storeNotice, unusableCopy,
+    actionLabel, deviceVoiceGroups, dialogView, failureCopy, levelChoice, readRepliesChoice, sectionView, silentCopy, storeNotice, unusableCopy,
     type UnusableReason,
 } from '../voiceView'
 import type { SpeechFailureKind } from '../types'
@@ -64,6 +64,7 @@ describe('copy mapping (T-V1)', () => {
             'aborted', 'stopped', 'timeout', 'unauthorized', 'rejected', 'not-found', 'rate-limited', 'server', 'http',
             'wrong-content-type', 'oversized', 'malformed', 'redirect-refused', 'blocked-private', 'insecure-transport', 'network',
             'credential-unavailable', 'invalid-input', 'input-too-long', 'unavailable', 'voice-unavailable', 'synthesis-error',
+            'language-unavailable', 'engine-unavailable', 'hidden',
         ]
         for (const kind of kinds) expect(failureCopy({ kind })).toMatch(/^fail/)
         expect(failureCopy({ kind: 'blocked-private' })).toBe('failPrivate')
@@ -72,6 +73,30 @@ describe('copy mapping (T-V1)', () => {
         expect(failureCopy({ kind: 'network' })).toBe('failServer')
         expect(failureCopy({ kind: 'synthesis-error' })).toBe('failDevice')
         expect(failureCopy({ kind: 'unavailable' })).toBe('failPlayback')
+    })
+
+    it('T3: a language without data and a missing engine have their own copy; a clip failure keeps failPlayback', () => {
+        expect(failureCopy({ kind: 'language-unavailable' })).toBe('failLanguageData')
+        expect(failureCopy({ kind: 'engine-unavailable' })).toBe('failNoDeviceSpeech')
+        expect(failureCopy({ kind: 'hidden' })).toBe('failGeneric')
+        expect(failureCopy({ kind: 'unavailable' })).toBe('failPlayback')
+    })
+
+    it('T14: device voices group by language in code order, voices by label, voices without a language last', () => {
+        const groups = deviceVoiceGroups([
+            { id: 'z', label: 'Zed', lang: 'ko-KR' },
+            { id: 'plain', label: 'Plain' },
+            { id: 'b', label: 'Bea', lang: 'en-US' },
+            { id: 'a', label: 'Abe', lang: 'en-US' },
+            { id: 'gb', label: 'Gus', lang: 'en-GB' },
+        ])
+        expect(groups).toEqual([
+            { language: 'en-GB', voices: [{ id: 'gb', label: 'Gus', lang: 'en-GB' }] },
+            { language: 'en-US', voices: [{ id: 'a', label: 'Abe', lang: 'en-US' }, { id: 'b', label: 'Bea', lang: 'en-US' }] },
+            { language: 'ko-KR', voices: [{ id: 'z', label: 'Zed', lang: 'ko-KR' }] },
+            { language: null, voices: [{ id: 'plain', label: 'Plain' }] },
+        ])
+        expect(deviceVoiceGroups([])).toEqual([])
     })
 
     it('T-V2: every unusable reason names the repair copy and the repair action', () => {

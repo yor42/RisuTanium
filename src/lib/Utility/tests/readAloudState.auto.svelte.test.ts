@@ -21,6 +21,7 @@ const h = vi.hoisted(() => ({
     prepare: vi.fn(),
     stopManual: vi.fn(),
     readAloudTurn: vi.fn(),
+    canOpenSpeechSettings: vi.fn(() => false),
 }))
 
 const SOURCE = { assistantId: 'a', profileId: 'p', connectionId: 'c' }
@@ -37,6 +38,7 @@ function fakeApi(): Record<string, unknown> {
         refreshVoiceSnapshot: async () => {},
         getVoiceSnapshot: () => ({}),
         prepareAutoReading: h.prepare,
+        canOpenSpeechSettings: h.canOpenSpeechSettings,
         failureCopy,
         silentCopy,
         unusableCopy,
@@ -106,6 +108,8 @@ beforeEach(() => {
     h.prepare.mockReset()
     h.stopManual.mockReset()
     h.readAloudTurn.mockReset()
+    h.canOpenSpeechSettings.mockReset()
+    h.canOpenSpeechSettings.mockReturnValue(false)
     errors = vi.spyOn(console, 'error').mockImplementation(() => { })
 })
 
@@ -169,7 +173,7 @@ describe('T24: failures of the start', () => {
         const cases: Array<[Record<string, unknown>, string, string | null]> = [
             [{ kind: 'silent', reason: 'profile-missing', repair: 'repair', notify: true }, silentCopy('profile-missing', 'repair').key, 'repair'],
             [{ kind: 'unusable', reason: 'unknown-adapter' }, unusableCopy('unknown-adapter').key, 'repair'],
-            [{ kind: 'unavailable' }, 'failDevice', 'settings'],
+            [{ kind: 'unavailable' }, 'failNoDeviceSpeech', 'settings'],
         ]
         const { fire } = await attached()
         for (const [result, key, action] of cases) {
@@ -239,6 +243,63 @@ describe('the live session', () => {
         expect(ready.stop).toHaveBeenCalledTimes(1)
         ready.change(snap('stopped'))
         expect(state.readAloudUi.status).toBe('')
+    })
+
+    test('T4b: a failed snapshot of kind engine-unavailable shows the no-device-speech notice with the Voice settings action', async () => {
+        const { ready } = await playing()
+        ready.change(snap('running'))
+        ready.change(snap('failed', { failure: { kind: 'engine-unavailable' } }))
+        expect(state.readAloudUi.notice).toEqual({ turn: 'c1:t1', key: 'failNoDeviceSpeech', action: 'settings' })
+    })
+
+    test('T5: a failed snapshot of kind language-unavailable shows the language-data notice; its action opens the speech settings only with a host channel', async () => {
+        h.canOpenSpeechSettings.mockReturnValue(true)
+        const withChannel = await playing()
+        withChannel.ready.change(snap('running'))
+        withChannel.ready.change(snap('failed', { failure: { kind: 'language-unavailable' } }))
+        expect(state.readAloudUi.notice).toEqual({ turn: 'c1:t1', key: 'failLanguageData', action: 'tts-settings' })
+    })
+
+    test('T5b: without a host channel the language-data notice has no action', async () => {
+        h.canOpenSpeechSettings.mockReturnValue(false)
+        const { ready } = await playing()
+        ready.change(snap('running'))
+        ready.change(snap('failed', { failure: { kind: 'language-unavailable' } }))
+        expect(state.readAloudUi.notice).toEqual({ turn: 'c1:t1', key: 'failLanguageData', action: null })
+    })
+
+    test('T23: a reading that is not a device voice goes on while the page is hidden: the owner gates nothing on visibility', async () => {
+        const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+        try {
+            const { ready } = await playing()
+            ready.change(snap('running'))
+            expect(state.readAloudUi).toMatchObject({ turn: 'c1:t1', phase: 'playing', status: 'reading', notice: null })
+            expect(ready.stop).not.toHaveBeenCalled()
+            ready.change(snap('done'))
+            expect(state.readAloudUi).toMatchObject({ turn: null, phase: 'idle', status: '', notice: null })
+        } finally {
+            hidden.mockRestore()
+        }
+    })
+
+    test('T20: a failed snapshot of kind hidden, while running or at the first item, ends stopped with no notice and stops the session once', async () => {
+        const running = await playing()
+        running.ready.change(snap('running'))
+        running.ready.change(snap('failed', { failure: { kind: 'hidden' } }))
+        expect(state.readAloudUi).toMatchObject({ turn: null, phase: 'idle', status: 'stopped', notice: null })
+        expect(running.ready.stop).toHaveBeenCalledTimes(1)
+        running.ready.change(snap('stopped'))
+        expect(state.readAloudUi.status).toBe('stopped')
+
+        state.resetReadAloudForTests()
+        const first = readyResult()
+        h.prepare.mockResolvedValue(first.result)
+        const { fire } = await attached()
+        fire(finalEvent())
+        await settle()
+        first.change(snap('failed', { index: 0, failure: { kind: 'hidden' } }))
+        expect(state.readAloudUi).toMatchObject({ turn: null, phase: 'idle', status: 'stopped', notice: null })
+        expect(first.stop).toHaveBeenCalledTimes(1)
     })
 
     test('a cancel event stops the playing session and the stopped snapshot leaves the status stopped', async () => {
