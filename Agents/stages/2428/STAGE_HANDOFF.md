@@ -37,3 +37,14 @@ Start from origin/main after PR 1 merges, on a fresh `claude/<ticket>` branch. T
 - the r5 E-conditions.
 
 Implement it with a red-before-green test in `Agents/Tools/device-guard/test`, then run opus-reviewer Gate 2. Ask the maintainer before starting.
+
+## PR 1b (claude/guardscroll), 2026-12-21
+
+Lane A asked for a guard scroll so that #1920 D-8 could reach `RisuSafSelftest` at the picker's Internal storage root. A `pick --name --scroll` form was planned, built and reviewed (Gate 1 rounds 1-3, Gate 2), then dropped unshipped, because device measurements showed that the root list's dump misses rows even when it is stable (MC-14262; MC-14260 and MC-14261 are superseded). The diff is kept only in the session's scratch notes. PR 1b ships docs and records only:
+- the live-checks.md SAF note;
+- the BRIEF-TEMPLATE rule;
+- `Agents/mc/guardscroll.md`.
+
+D-8 route: the S1b measure build's `folder_pick` passes `EXTRA_INITIAL_URI` for `/sdcard/RisuSafSelftest` (#2446). Then `pick --confirm folder --folder RisuSafSelftest`.
+
+The next stage is still PR 2 (#2428), as above.
