@@ -26,6 +26,10 @@ Tier 0 and Tier 1 replace the old undefined "tiny low-risk carve-out". Derived f
 
 Routing is native first (MC-2748): a fresh native Sonnet reviewer or coder by default, Opus for critical contracts. Codex and Antigravity are opt-in only after a route-health check less than 7 days old; cheapag and OpenRouter are inactive. Do not invent results or start a parallel Claude investigation without a distinct unanswered decision-critical question.
 
+## Batches and sessions (MC-14550)
+
+A batch is one Gate 1, one implementation and one Gate 2 over tickets in the same area (shared files or mechanism), normally one PR; per-ticket commits inside it are fine. It is not one session working several tickets one after another: the earlier ticket's context rides along into the next, costs tokens, and a failure in the first spoils the rest. Tickets that do not share one gate round, and the stages of one design (S1, S2, S3, ...), each get their own fresh session, worktree, branch and PR, seeded from the stage handoff, the design documents and the repository, not the previous transcript. Lane A groups tickets into a batch only when they pass that test, and says so in the staging prompt; when unsure it stages separate sessions. Kind: product ruling (maintainer, 2026-12-21, Agents/mc/batchrule.md).
+
 ## Outcomes and remediation
 
 - `[REJECT]`: substantive design, logic, data-safety or test correction required.
