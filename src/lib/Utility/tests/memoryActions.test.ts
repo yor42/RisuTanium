@@ -14,12 +14,12 @@ import type { Database } from 'src/ts/storage/database.svelte'
 import { DBState } from '../../../ts/stores.svelte'
 import { clearAssistantDeleting, findAssistant, markAssistantDeleting } from '../../../ts/process/utility/assistants/assistantModel'
 import { createAssistant, setAssistantMemory } from '../../../ts/process/utility/assistants/assistantStore'
-import { MAX_CONTAINER_BYTES, containerBytes } from '../../../ts/process/utility/assistants/memoryModel'
+import { MAX_CONTAINER_BYTES, MAX_SUPPRESSIONS, containerBytes } from '../../../ts/process/utility/assistants/memoryModel'
 import { createNote, suppressSource } from '../../../ts/process/utility/assistants/memoryStore'
 import { rawHash } from '../../../ts/process/memory/chroMemory/records'
 import { revalidate } from '../../../ts/process/utility/memory/memoryRecall'
 import {
-    changeAnswer, deleteAllNotes, deleteNote, resetRecall, setRecall, turnCasualMemoryOff, turnCasualMemoryOn, turnMemoryOff, turnMemoryOn,
+    changeAnswer, deleteAllNotes, deleteNote, forgetRecalled, resetRecall, setRecall, turnCasualMemoryOff, turnCasualMemoryOn, turnMemoryOff, turnMemoryOn,
 } from '../memory/memoryActions'
 import {
     answerRequest, memoryBusy, pendingRequest, registerHost,
@@ -532,5 +532,85 @@ describe('recall flag gate (GUARD)', () => {
         setAssistantMemory(A, false)
         expect(revalidate(scopeB, 'c', [itemB])).toEqual([itemB])
         expect(revalidate(scopeA, 'c', [itemA])).toEqual([])
+    })
+})
+
+describe('forgetRecalled', () => {
+    const turn = { k: 'turn' as const, c: 'chat-1', t: 'turn-1', h: 'hash-1' }
+    const fullList = (extra: (index: number) => Record<string, unknown>) => Array.from({ length: MAX_SUPPRESSIONS }, (_, index) => ({ v: 1, conversationId: `other-${index}`, rawHash: 'h', at: 1, ...extra(index) }))
+
+    test('T42: a turn of an assistant owner is suppressed for that assistant, with the turn id, and nothing else is written', () => {
+        expect(forgetRecalled({ kind: 'assistant', assistantId: A }, turn)).toEqual({ ok: true })
+
+        expect(container()).toMatchObject({ suppressed: [{ v: 1, assistantId: A, conversationId: 'chat-1', rawHash: 'hash-1', turnId: 'turn-1' }] })
+        expect(container()?.chatLeftOut).toBeUndefined()
+    })
+
+    test('T42: a turn of the casual owner is left out of every memory, never suppressed for an assistant', () => {
+        expect(forgetRecalled({ kind: 'casual' }, turn)).toEqual({ ok: true })
+
+        expect(container()).toMatchObject({ chatLeftOut: [{ v: 1, conversationId: 'chat-1', rawHash: 'hash-1', turnId: 'turn-1' }] })
+        expect(container()?.suppressed).toBeUndefined()
+    })
+
+    test('T42: a note of an assistant is disabled, and revalidate then drops it', () => {
+        setAssistantMemory(A, true)
+        const made = createNote(A, 'note of A') as { id: string }
+        const scope = { owner: { kind: 'assistant' as const, assistantId: A }, place: { kind: 'none' as const } }
+        const item = { kind: 'note' as const, noteId: made.id, rawHash: rawHash('note of A'), text: 'note of A' }
+        expect(revalidate(scope, 'c', [item])).toEqual([item])
+
+        expect(forgetRecalled({ kind: 'assistant', assistantId: A }, { k: 'note', id: made.id, h: item.rawHash })).toEqual({ ok: true })
+
+        expect((container()?.notes as Array<Record<string, unknown>>)[0].disabled).toBe(true)
+        expect(revalidate(scope, 'c', [item])).toEqual([])
+    })
+
+    test('T42: a note under the casual owner is refused as a failure and writes nothing', () => {
+        const before = snapshot()
+
+        expect(forgetRecalled({ kind: 'casual' }, { k: 'note', id: 'n1', h: 'h' })).toEqual({ ok: false, key: 'refusal.failed' })
+
+        expect(snapshot()).toBe(before)
+    })
+
+    test('T42: a full suppression list refuses with refusal.fullLeftOut and the cap, and a full left-out list does too', () => {
+        seed({ v: 1, suppressed: fullList(() => ({ assistantId: A })) })
+        expect(forgetRecalled({ kind: 'assistant', assistantId: A }, turn)).toEqual({ ok: false, key: 'refusal.fullLeftOut', params: { max: MAX_SUPPRESSIONS } })
+
+        seed({ v: 1, chatLeftOut: fullList(() => ({})) })
+        expect(forgetRecalled({ kind: 'casual' }, turn)).toEqual({ ok: false, key: 'refusal.fullLeftOut', params: { max: MAX_SUPPRESSIONS } })
+    })
+
+    test('T42: a refusal by the container byte size with few entries is refusal.fullSize, for both owners', () => {
+        const full: Record<string, unknown> = { v: 1 }
+        full.pad = 'x'.repeat(MAX_CONTAINER_BYTES - containerBytes(full) - 5)
+        seed(full)
+        expect(forgetRecalled({ kind: 'assistant', assistantId: A }, turn)).toEqual({ ok: false, key: 'refusal.fullSize', params: { kb: MAX_CONTAINER_BYTES / 1024 } })
+        expect(forgetRecalled({ kind: 'casual' }, turn)).toEqual({ ok: false, key: 'refusal.fullSize', params: { kb: MAX_CONTAINER_BYTES / 1024 } })
+    })
+
+
+    test('T42: a suppression list filled by other assistants still counts toward the cap of this one', () => {
+        seed({ v: 1, suppressed: fullList((index) => ({ assistantId: `other-assistant-${index % 3}` })) })
+        expect(forgetRecalled({ kind: 'assistant', assistantId: A }, turn)).toEqual({ ok: false, key: 'refusal.fullLeftOut', params: { max: MAX_SUPPRESSIONS } })
+    })
+
+
+    test('T42: a repeat of a forgotten item changes nothing and answers ok', () => {
+        expect(forgetRecalled({ kind: 'assistant', assistantId: A }, turn)).toEqual({ ok: true })
+        const before = snapshot()
+
+        expect(forgetRecalled({ kind: 'assistant', assistantId: A }, turn)).toEqual({ ok: true })
+
+        expect(snapshot()).toBe(before)
+    })
+
+    test('T42: an assistant that is gone, and a newer container, refuse with their own notices', () => {
+        expect(forgetRecalled({ kind: 'assistant', assistantId: 'nobody' }, turn)).toEqual({ ok: false, key: 'refusal.assistantGone' })
+        expect(forgetRecalled({ kind: 'assistant', assistantId: 'nobody' }, { k: 'note', id: 'n1', h: 'h' })).toEqual({ ok: false, key: 'refusal.assistantGone' })
+        seed({ v: 2 })
+        expect(forgetRecalled({ kind: 'assistant', assistantId: A }, turn)).toEqual({ ok: false, key: 'newerContainer' })
+        expect(forgetRecalled({ kind: 'casual' }, turn)).toEqual({ ok: false, key: 'newerContainer' })
     })
 })

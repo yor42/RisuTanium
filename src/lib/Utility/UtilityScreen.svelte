@@ -87,6 +87,8 @@
     import BuiltinToolsToggle from './BuiltinToolsToggle.svelte'
     import ConversationLimits from './ConversationLimits.svelte'
     import ReminderCard from './ReminderCard.svelte'
+    import UsedMemory from './memory/UsedMemory.svelte'
+    import type { Place } from 'src/ts/process/utility/memory/memorySources'
     import UtilityReadAloud from './UtilityReadAloud.svelte'
     import UtilityReadingBar from './UtilityReadingBar.svelte'
     import { attachAutoReading, stopOwnReading, watchReadingContext } from './readAloudState.svelte'
@@ -253,6 +255,11 @@
         utilityConversation.turns.length > 0 && boundWorkspace !== null && !listWorkspaces().some((workspace) => workspace.id === boundWorkspace),
     )
     const readOnly = $derived(utilityConversation.readOnly !== null || workspaceGone)
+    const livePlace = (): Place => boundWorkspace === null ? { kind: 'none' } : { kind: 'workspace', id: boundWorkspace }
+    function askingTextBefore(index: number): string {
+        const before = utilityConversation.turns[index - 1]
+        return before !== undefined && before.role === 'user' ? before.content : ''
+    }
     const showWriting = $derived(writingIds.length > 0 && !readOnly)
     const canRun = $derived(!running && !utilityConversation.preparing && !readOnly && chosen !== undefined && chosenProblems.length === 0)
     const canSend = $derived(canRun && utilityDraft.text.trim() !== '')
@@ -659,6 +666,9 @@
                     {/if}
                     {#if turn.role === 'assistant' && turn.state !== 'streaming' && saved && (utilityConversation.turnMeta[index]?.id ?? '') !== ''}
                         <ReminderCard conversationId={conversationId} turnId={utilityConversation.turnMeta[index].id} refreshKey={utilityConversation.runId ?? ''} />
+                    {/if}
+                    {#if turn.role === 'assistant' && turn.state !== 'streaming' && utilityConversation.turnMeta[index]?.usedMemory !== undefined}
+                        <UsedMemory member={utilityConversation.turnMeta[index].usedMemory} askingText={askingTextBefore(index)} place={livePlace()} />
                     {/if}
                     {#if turn.truncated}
                         <div class="text-sm text-textcolor2" data-testid="utility-turn-truncated">{language.utility.savedCopyShortened}</div>

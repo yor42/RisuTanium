@@ -404,3 +404,33 @@ describe('server notices are rendered (NM, #1602)', () => {
         expect(root.querySelectorAll('[data-testid="utility-server-notice"]')).toHaveLength(2)
     })
 })
+
+describe('T41: the used-memory footer on a shown reply', () => {
+    const stored = {
+        v: 1 as const,
+        owner: { kind: 'casual' as const },
+        total: 9,
+        items: [{ k: 'turn' as const, c: 'c1', t: 't1', h: 'h1' }, { k: 'turn' as const, c: 'c1', t: 't2', h: 'h2' }],
+    }
+
+    test('a reply whose stored member holds two items shows the count of those items, and a user turn shows none', () => {
+        utilityConversation.turns = [
+            { role: 'user', content: 'Hello' },
+            { role: 'assistant', content: 'Hi', state: 'done' },
+        ]
+        utilityConversation.turnMeta = [{ id: 'u1', at: 1, usedMemory: stored }, { id: 'a1', at: 2, usedMemory: stored }]
+        const root = open()
+
+        const toggles = Array.from(root.querySelectorAll('[data-testid="used-memory-toggle"]'))
+        expect(toggles.map((node) => node.textContent)).toEqual([language.utility.memory.usedCount(2)])
+        expect(toggles[0].closest('[data-testid="utility-turns"] > div')?.textContent).toContain('Hi')
+    })
+
+    test('a reply with no stored member shows none', () => {
+        utilityConversation.turns = [{ role: 'user', content: 'Hello' }, { role: 'assistant', content: 'Hi', state: 'done' }]
+        utilityConversation.turnMeta = [{ id: 'u1', at: 1 }, { id: 'a1', at: 2 }]
+        const root = open()
+
+        expect(maybe(root, 'used-memory-toggle')).toBeNull()
+    })
+})

@@ -1,18 +1,19 @@
 import { setAssistantMemory } from '../../../ts/process/utility/assistants/assistantStore'
+import type { UsedMemoryItem, UsedMemoryOwner } from '../../../ts/process/utility/conversations/usedMemory'
 import { enableAssistantMemory, enableCasualMemory, type MemoryAnswer } from '../../../ts/process/utility/assistants/memoryEnable'
 import { DBState } from '../../../ts/stores.svelte'
 import {
-    MAX_RECALL_COUNT, MIN_RECALL_COUNT, readMemory, type LegacyChoiceValue,
+    MAX_RECALL_COUNT, MAX_SUPPRESSIONS, MIN_RECALL_COUNT, readMemory, type LegacyChoiceValue,
 } from '../../../ts/process/utility/assistants/memoryModel'
 import {
-    changeLegacyChoice, clearAssistantNotes, deleteNote as writeDeleteNote, setCasualMemory, setRecallCount, type MemoryWrite,
+    changeLegacyChoice, clearAssistantNotes, deleteNote as writeDeleteNote, leaveOutChatMessage, setCasualMemory, setNoteDisabled, setRecallCount, suppressSource, type MemoryWrite,
 } from '../../../ts/process/utility/assistants/memoryStore'
 import {
     beginMemoryBusy, endMemoryBusy, requestConfirm, requestInclude, requestLegacyAnswer,
     type ConfirmAnswer, type ConfirmDef, type DialogTrigger, type IncludeAnswer, type LegacyAnswer,
 } from './memoryDialogs.svelte'
 import {
-    RECALL_INVALID_PARAMS, refusalKey, type RefusalContext, type RefusalKey, type RefusalOperation, type RefusalReason,
+    RECALL_INVALID_PARAMS, refusalKey, type CapKind, type RefusalContext, type RefusalKey, type RefusalOperation, type RefusalReason,
 } from './memoryRefusalKey'
 
 export type { ConfirmDef }
@@ -228,4 +229,39 @@ export function setRecall(text: string): ActionResult {
 /** Removes the stored recall count so the default applies. The only caller that passes `null`. */
 export function resetRecall(): ActionResult {
     return fromWrite('set-recall', setRecallCount(null), {})
+}
+
+/** Which limit a refused forget hit: the entry cap when the readable list already holds `MAX_SUPPRESSIONS`, otherwise the shared container size. */
+function forgetCap(owner: UsedMemoryOwner): CapKind {
+    const state = readMemory(DBState.db.utilityMemory)
+    if (state.kind !== 'usable') {
+        return 'size'
+    }
+    // The writers cap the readable entries of the whole array, whichever assistant they belong to.
+    const held = (owner.kind === 'assistant' ? state.suppressions : state.leftOut).filter((view) => view.readable).length
+    return held >= MAX_SUPPRESSIONS ? 'entries' : 'size'
+}
+
+
+/**
+ * Tells the memory that recalled item to forget it, never asking: a turn of an assistant's memory is suppressed for that
+ * assistant, a turn of the casual owner is left out of every memory, and a note of an assistant is turned off. The casual owner
+ * has no notes, so a note under it is refused as a failure.
+ */
+export function forgetRecalled(owner: UsedMemoryOwner, item: UsedMemoryItem): ActionResult {
+    const ctx: RefusalContext = { item: item.k, ...(owner.kind === 'assistant' ? { assistantId: owner.assistantId } : {}) }
+    try {
+        if (item.k === 'note') {
+            return owner.kind === 'assistant'
+                ? fromWrite('forget', setNoteDisabled(owner.assistantId, item.id, true), ctx)
+                : refused('forget', 'failed', ctx)
+        }
+        const source = { conversationId: item.c, rawHash: item.h, turnId: item.t }
+        const written = owner.kind === 'assistant' ? suppressSource(owner.assistantId, source) : leaveOutChatMessage(source)
+        return fromWrite('forget', written, written.ok === false && written.reason === 'limit' ? { ...ctx, cap: forgetCap(owner) } : ctx)
+    }
+    catch (error) {
+        console.error('memoryActions: forgetting a recalled item failed', error)
+        return FAILED
+    }
 }

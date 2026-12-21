@@ -59,6 +59,10 @@ export function memoryNoticeText(notice: MemoryNotice): string {
             const kb = bound(notice, 'kb')
             return kb === null ? failed() : text.refusal.fullSize(kb)
         }
+        case 'refusal.fullLeftOut': {
+            const max = bound(notice, 'max')
+            return max === null ? failed() : text.refusal.fullLeftOut(max)
+        }
         case 'noteTooLong': {
             const max = bound(notice, 'max')
             return max === null ? failed() : text.noteTooLong(max)
