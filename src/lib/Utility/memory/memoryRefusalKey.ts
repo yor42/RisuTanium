@@ -3,7 +3,7 @@ import { findAssistant, isAssistantDeleting } from '../../../ts/process/utility/
 import type { AssistantRefusal } from '../../../ts/process/utility/assistants/assistantStore'
 import type { EnableRefusal } from '../../../ts/process/utility/assistants/memoryEnable'
 import {
-    DEFAULT_RECALL_COUNT, MAX_CONTAINER_BYTES, MAX_NOTE_CODE_POINTS, MAX_NOTES, MAX_RECALL_COUNT, MIN_RECALL_COUNT, readMemory,
+    DEFAULT_RECALL_COUNT, MAX_CONTAINER_BYTES, MAX_NOTE_CODE_POINTS, MAX_NOTES, MAX_RECALL_COUNT, MAX_SUPPRESSIONS, MIN_RECALL_COUNT, readMemory,
 } from '../../../ts/process/utility/assistants/memoryModel'
 import type { MemoryRefusal } from '../../../ts/process/utility/assistants/memoryStore'
 
@@ -28,6 +28,7 @@ export type RefusalKey =
     | 'refusal.noteNewer'
     | 'refusal.fullNotes'
     | 'refusal.fullSize'
+    | 'refusal.fullLeftOut'
     | 'noteTooLong'
     | 'recallNewer'
     | 'recallInvalid'
@@ -46,16 +47,19 @@ export type RefusalOperation =
     | 'set-recall'
     | 'enable-casual'
     | 'set-casual'
+    | 'forget'
 
 /** A reason code of any writer, a dismissed question, a request with no host, or a thrown error. */
 export type RefusalReason = MemoryRefusal | AssistantRefusal | EnableRefusal | 'no-host' | 'failed'
 
 /** Which limit a refused note write hit (see `capHit`): the note length, the note count or the container size. */
-export type CapKind = 'length' | 'notes' | 'size'
+export type CapKind = 'length' | 'notes' | 'size' | 'entries'
 
 export interface RefusalContext {
     assistantId?: string
     cap?: CapKind
+    /** What a `forget` was about: a recalled note or a recalled turn. */
+    item?: 'note' | 'turn'
 }
 
 export interface RefusalKeyResult {
@@ -75,6 +79,9 @@ function limitKey(operation: RefusalOperation, cap: CapKind | undefined): Refusa
     if (operation === 'enable' || operation === 'enable-casual' || operation === 'set-recall') {
         return only('refusal.fullSize', { kb: MAX_CONTAINER_BYTES / 1024 })
     }
+    if (operation === 'forget') {
+        return cap === 'entries' ? only('refusal.fullLeftOut', { max: MAX_SUPPRESSIONS }) : only('refusal.fullSize', { kb: MAX_CONTAINER_BYTES / 1024 })
+    }
     if (operation === 'add-note' || operation === 'edit-note') {
         if (cap === 'length') {
             return only('noteTooLong', { max: MAX_NOTE_CODE_POINTS })
@@ -84,7 +91,10 @@ function limitKey(operation: RefusalOperation, cap: CapKind | undefined): Refusa
     return FAILED
 }
 
-function unreadableKey(operation: RefusalOperation): RefusalKeyResult {
+function unreadableKey(operation: RefusalOperation, item: RefusalContext['item']): RefusalKeyResult {
+    if (operation === 'forget') {
+        return item === 'note' ? only('refusal.noteNewer') : only('refusal.assistantNewer')
+    }
     if (operation === 'set-flag') {
         return only('refusal.assistantNewer')
     }
@@ -108,11 +118,14 @@ function unreadableKey(operation: RefusalOperation): RefusalKeyResult {
     return NOTE_OPERATIONS.includes(operation) ? only('refusal.noteNewer') : FAILED
 }
 
-function absentKey(operation: RefusalOperation, assistantId: string | undefined): RefusalKeyResult {
+function absentKey(operation: RefusalOperation, assistantId: string | undefined, item: RefusalContext['item']): RefusalKeyResult {
     if (operation === 'change-answer') {
         return only('legacyNotAsked')
     }
     const assistantMissing = assistantId !== undefined && findAssistant(assistantId) === undefined
+    if (operation === 'forget') {
+        return item === 'note' && !assistantMissing ? only('refusal.noteGone') : only('refusal.assistantGone')
+    }
     if (NOTE_OPERATIONS.includes(operation)) {
         return assistantMissing ? only('refusal.assistantGone') : only('refusal.noteGone')
     }
@@ -135,9 +148,9 @@ export function refusalKey(operation: RefusalOperation, reason: RefusalReason, c
         case 'limit':
             return limitKey(operation, ctx.cap)
         case 'unreadable':
-            return unreadableKey(operation)
+            return unreadableKey(operation, ctx.item)
         case 'absent':
-            return absentKey(operation, ctx.assistantId)
+            return absentKey(operation, ctx.assistantId, ctx.item)
         default:
             return FAILED
     }

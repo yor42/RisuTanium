@@ -1068,6 +1068,39 @@ describe('S1 used memory is stored with the reply (A5)', () => {
         expect(memberOf(stored[3]).total).toBeGreaterThan(0)
     })
 
+    test('N1/N6: a member trimmed at store time is what the shown reply holds, on the settle path and on the unsaved save-whole path', async () => {
+        const id = world()
+        for (let index = 0; index < 5; index++) {
+            seedChat({ assistantId: id }, `${SOURCE_USER} variant ${index}`)
+        }
+        for (let index = 0; index < 195; index++) {
+            const filler = newConversationRecord({ mode: 'hybrid', workspaceId: null, preset: null, firstText: `filler ${index}`, at: 1 })
+            expect(createConversation({ id: `filler-${index}`, record: filler, turns: [{ id: `f${index}`, role: 'user', content: `filler ${index}`, at: 1 }] }).ok).toBe(true)
+        }
+        db().utilityHistoryLimits = { turnBytes: 16384 }
+        const bare = turnBytes({ id: '0'.repeat(36), role: 'assistant', content: '', at: 1700000000000, state: 'done' })
+        const reply = 'x'.repeat(16384 - bare - 200)
+        h.request.mockImplementation(async () => ({ type: 'success', result: reply }))
+        prompts.confirmDeleteOldest.mockResolvedValueOnce(false)
+        await newUtilityConversation(async () => true)
+        utilityConversation.mode = 'hybrid'
+        expect(setUtilityAssistant(id)).toBe(true)
+
+        expect(await sendUtility('p1', QUERY)).toMatchObject({ status: 'sent', saved: false })
+        const built = utilityConversation.turnMeta[1].usedMemory
+        expect(built!.items.length).toBe(built!.total)
+
+        expect(await sendUtility('p1', QUERY)).toEqual({ status: 'sent', saved: true })
+
+        const stored = getSavedConversation(utilityConversation.conversationId)!.turns
+        const wholeSaved = memberOf(stored[1])
+        expect(wholeSaved.items.length).toBeLessThan(wholeSaved.total)
+        expect(utilityConversation.turnMeta[1].usedMemory).toEqual(wholeSaved)
+        const settled = memberOf(stored[3])
+        expect(settled.items.length).toBeLessThan(settled.total)
+        expect(utilityConversation.turnMeta[3].usedMemory).toEqual(settled)
+    })
+
     test('T18: a chat that fits the page limits without its members is saved whole, with the members dropped (step-6 guards agree with the save-whole retry)', async () => {
         const run = async (dropMeta: boolean) => {
             const id = world()

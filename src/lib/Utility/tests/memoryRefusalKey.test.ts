@@ -13,7 +13,7 @@ import { DBState } from '../../../ts/stores.svelte'
 import { clearAssistantDeleting, markAssistantDeleting } from '../../../ts/process/utility/assistants/assistantModel'
 import { createAssistant } from '../../../ts/process/utility/assistants/assistantStore'
 import {
-    DEFAULT_RECALL_COUNT, MAX_CONTAINER_BYTES, MAX_NOTE_CODE_POINTS, MAX_NOTES, MAX_RECALL_COUNT, MIN_RECALL_COUNT,
+    DEFAULT_RECALL_COUNT, MAX_CONTAINER_BYTES, MAX_NOTE_CODE_POINTS, MAX_NOTES, MAX_RECALL_COUNT, MAX_SUPPRESSIONS, MIN_RECALL_COUNT,
 } from '../../../ts/process/utility/assistants/memoryModel'
 import { refusalKey, type RefusalOperation, type RefusalReason } from '../memory/memoryRefusalKey'
 
@@ -29,7 +29,7 @@ afterEach(() => {
 })
 
 const OPERATIONS: RefusalOperation[] = [
-    'set-flag', 'enable', 'change-answer', 'add-note', 'edit-note', 'delete-note', 'toggle-note', 'clear-notes', 'use-again', 'set-recall', 'enable-casual', 'set-casual',
+    'set-flag', 'enable', 'change-answer', 'add-note', 'edit-note', 'delete-note', 'toggle-note', 'clear-notes', 'use-again', 'set-recall', 'enable-casual', 'set-casual', 'forget',
 ]
 const REASONS: RefusalReason[] = [
     'container', 'absent', 'limit', 'deleting', 'unreadable', 'preset-gone', 'dismissed', 'no-host', 'failed',
@@ -175,6 +175,26 @@ describe('the other rows', () => {
         for (const operation of ['delete-note', 'enable', 'set-recall'] as RefusalOperation[]) {
             expect(refusalKey(operation, 'future-reason' as RefusalReason)).toEqual({ key: 'refusal.failed' })
         }
+    })
+
+    test('forget: a full list is refusal.fullLeftOut with the exported cap, and a newer container names the container', () => {
+        expect(refusalKey('forget', 'limit', { assistantId: A, item: 'turn', cap: 'entries' })).toEqual({ key: 'refusal.fullLeftOut', params: { max: MAX_SUPPRESSIONS } })
+        expect(refusalKey('forget', 'limit', { assistantId: A, item: 'turn', cap: 'size' })).toEqual({ key: 'refusal.fullSize', params: { kb: MAX_CONTAINER_BYTES / 1024 } })
+        expect(refusalKey('forget', 'limit', { assistantId: A, item: 'note' })).toEqual({ key: 'refusal.fullSize', params: { kb: MAX_CONTAINER_BYTES / 1024 } })
+        expect(refusalKey('forget', 'container', { assistantId: A, item: 'turn' })).toEqual({ key: 'newerContainer' })
+    })
+
+    test('forget: absent is noteGone for a note of a live assistant and assistantGone otherwise; unreadable is noteNewer for a note and assistantNewer for a turn', () => {
+        expect(refusalKey('forget', 'absent', { assistantId: A, item: 'note' })).toEqual({ key: 'refusal.noteGone' })
+        expect(refusalKey('forget', 'absent', { assistantId: 'nobody', item: 'note' })).toEqual({ key: 'refusal.assistantGone' })
+        expect(refusalKey('forget', 'absent', { assistantId: A, item: 'turn' })).toEqual({ key: 'refusal.assistantGone' })
+        expect(refusalKey('forget', 'unreadable', { assistantId: A, item: 'note' })).toEqual({ key: 'refusal.noteNewer' })
+        expect(refusalKey('forget', 'unreadable', { assistantId: A, item: 'turn' })).toEqual({ key: 'refusal.assistantNewer' })
+    })
+
+    test('forget: deleting is refusal.deleting while the assistant is being deleted', () => {
+        markAssistantDeleting(A)
+        expect(refusalKey('forget', 'deleting', { assistantId: A, item: 'turn' })).toEqual({ key: 'refusal.deleting' })
     })
 
     test('the recall range bounds are the exported ones', async () => {

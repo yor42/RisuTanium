@@ -1,7 +1,7 @@
 import { DBState } from '../../../stores.svelte'
 import { rawHash } from '../../memory/chroMemory/records'
 import { assistantAcceptsWork, findAssistant } from '../assistants/assistantModel'
-import { readMemory, type MemoryNoteView } from '../assistants/memoryModel'
+import { readMemory, type MemoryNoteRecord, type MemoryNoteView } from '../assistants/memoryModel'
 import { readAssistantBinding, readMarkerEra, type Conversation } from '../conversations/conversationModel'
 import { placeOf, retrievalSources, type SourceTurn } from '../conversations/memoryEligibility'
 import { getSavedConversation, isConversationTombstoned, readableConversations } from '../conversations/conversationStore'
@@ -232,6 +232,64 @@ export function turnIsStillSource(reader: MemoryReader, askingId: string, conver
     }
     const source = retrievalSources(item).find((candidate) => candidate.turnId === turnId)
     return source !== undefined && rawHash(source.text) === hash && !isSuppressed(policy, reader.owner, source)
+}
+
+/**
+ * Where a recalled turn stands now, for display only. `in` and `left-out` carry the live source turn and its conversation;
+ * `gone` carries nothing. Nothing here changes what is recalled.
+ */
+export type TurnStanding = { kind: 'in' | 'left-out', source: SourceTurn, conversation: Conversation } | { kind: 'gone' }
+
+/**
+ * The standing of one recalled turn under the same source rules as `turnIsStillSource`, except that the owner's own on/off and
+ * the asking conversation are not part of it. A turn is `left-out` only after every other rule passed; a conversation that
+ * no longer qualifies, a turn that changed, an inert container and a source workspace that no longer exists are `gone`.
+ */
+export function turnStandingNow(reader: MemoryReader, conversationId: string, turnId: string, hash: string): TurnStanding {
+    const gone: TurnStanding = { kind: 'gone' }
+    const policy = readPolicy()
+    if (policy === null) {
+        return gone
+    }
+    const conversation = readableConversations().find((candidate) => candidate.id === conversationId)
+    const cache: SwitchCache = new Map()
+    if (conversation === undefined || !conversationIsSource(conversation, reader, '', policy, cache)) {
+        return gone
+    }
+    const place = sourcePlaceOf(conversation)
+    if (place !== null && place.kind === 'workspace' && switchesOf(cache, place.id).kind === 'gone') {
+        return gone
+    }
+    const source = retrievalSources(conversation).find((candidate) => candidate.turnId === turnId)
+    if (source === undefined || rawHash(source.text) !== hash) {
+        return gone
+    }
+    return { kind: isSuppressed(policy, reader.owner, source) ? 'left-out' : 'in', source, conversation }
+}
+
+/** Where a recalled note stands now, for display only: `off` is a disabled note that is otherwise a source. */
+export type NoteStanding = { kind: 'in' | 'off', record: MemoryNoteRecord } | { kind: 'gone' }
+
+/**
+ * The standing of one recalled note: `gone` when it is missing or unreadable, belongs to another assistant, changed, is empty,
+ * or the reader's place does not reach it; `off` when it is disabled; otherwise `in`. The casual owner reads no notes.
+ */
+export function noteStandingNow(reader: MemoryReader, noteId: string, hash: string): NoteStanding {
+    const gone: NoteStanding = { kind: 'gone' }
+    const state = readMemory(DBState.db.utilityMemory)
+    if (state.kind !== 'usable' || reader.owner.kind !== 'assistant') {
+        return gone
+    }
+    const view = state.notes.find((note) => note.readable && note.id === noteId)
+    const record = view?.record ?? null
+    if (view === undefined || record === null || record.assistantId !== reader.owner.assistantId
+        || rawHash(record.text) !== hash || record.text.trim() === '') {
+        return gone
+    }
+    if (!noteIsSource({ ...view, disabled: false }, reader)) {
+        return gone
+    }
+    return { kind: view.disabled ? 'off' : 'in', record }
 }
 
 /**
