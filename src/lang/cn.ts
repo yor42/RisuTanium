@@ -4719,6 +4719,7 @@ export const languageChinese = {
     "providerPermissionDenied": "用户拒绝了插件的服务商访问权限。",
     "inlayPermissionConsent": "插件 {} 正在请求访问内嵌内容（Inlay）的权限，这可能允许其读取、写入或编辑内嵌内容。是否允许？",
     "sendChatConsent": "插件 {} 正在请求代表您发送聊天消息的权限，这将触发 AI 回应。是否允许？",
+    "embeddingConsent": "插件 {} 正在请求使用您的嵌入模型进行相似度搜索的权限，这可能会使用您的 API 密钥将文本发送到在线嵌入服务。是否允许？",
     "pluginV2Warning": "插件 V2 被认为是不安全的，将在未来版本中停止运作。**请勿使用此版本的插件。**如果您是该插件的开发者，请尽快更新至 V3。",
     "enableScrollToActiveChar": "启用滚动至当前角色",
     "trimStartNewChat": "在提示词中省略\"Start a new chat\"标记",

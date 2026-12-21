@@ -1,10 +1,13 @@
 import { isCharacterEntry, isMissingCharacterId, isUsableCharacterId } from '../storage/characterIds'
 import { isLightEntry, lightEntryRefusal, LIGHT_ENTRY_SINGLE_MESSAGE } from './lightCharacters'
+import { listOrEmpty, plainObject } from '../storage/store2/codec/normalize'
+import { CodecInputError } from '../storage/store2/codec/types'
 
 /**
  * What a plugin's write to the character list may not do: leave `characters`
- * or `modules` as something that is not a list, put an entry that is not a
- * character into the list, or introduce an id that cannot be saved. A missing
+ * or `modules` as something that is not a list, leave `pluginV2` as something
+ * the save codec refuses, put an entry that is not a character into the list,
+ * or introduce an id that cannot be saved. A missing
  * id is allowed (the install path fills it). An unusable id is allowed only
  * where the page already holds it, so a round trip (`setDatabase(getDatabase())`,
  * `setChar(getChar())`) keeps working while saving waits on such a character,
@@ -116,6 +119,23 @@ export function selectedCharacterMismatch(incoming: unknown, replaced: unknown):
     return 'The character passed is not the selected character (the selection may have changed). Nothing was written.'
 }
 
+/**
+ * Why a write of `pluginV2` is refused: the save codec's own predicate, so the write is refused exactly when the next save would throw.
+ * An absent or null list is empty, anything else must be a list, and every present entry must be a plain object once
+ * converted to JSON; holes in a sparse list are skipped.
+ */
+export function pluginV2Problem(incoming: unknown): string | null {
+    try {
+        listOrEmpty(incoming, 'pluginV2').forEach((entry) => plainObject(entry, 'pluginV2 entry'))
+    } catch (error) {
+        if (error instanceof CodecInputError) {
+            return 'pluginV2 must be a list of plugin objects.'
+        }
+        throw error
+    }
+    return null
+}
+
 /** Why a write of the keys of `newDb` is refused, given the page's database. */
 export function databaseWriteProblem(live: { characters?: readonly unknown[] }, newDb: Record<string, unknown>): string | null {
     if (Object.hasOwn(newDb, 'characters')) {
@@ -134,7 +154,13 @@ export function databaseWriteProblem(live: { characters?: readonly unknown[] }, 
         }
     }
     if (Object.hasOwn(newDb, 'modules')) {
-        return moduleListProblem(newDb.modules)
+        const problem = moduleListProblem(newDb.modules)
+        if (problem !== null) {
+            return problem
+        }
+    }
+    if (Object.hasOwn(newDb, 'pluginV2')) {
+        return pluginV2Problem(newDb.pluginV2)
     }
     return null
 }

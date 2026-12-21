@@ -4718,6 +4718,7 @@ export const languageVietnamese = {
     "providerPermissionDenied": "Người dùng đã từ chối quyền truy cập nhà cung cấp của plugin.",
     "inlayPermissionConsent": "Plugin {} đang yêu cầu quyền truy cập vào inlay, điều này có thể cho phép nó đọc, ghi hoặc chỉnh sửa nội dung inlay. Bạn có muốn cho phép điều này không?",
     "sendChatConsent": "Plugin {} đang yêu cầu quyền gửi tin nhắn trò chuyện thay mặt bạn, điều này sẽ kích hoạt phản hồi của AI. Bạn có muốn cho phép điều này không?",
+    "embeddingConsent": "Plugin {} đang yêu cầu quyền sử dụng mô hình embedding của bạn để tìm kiếm tương tự, điều này có thể gửi văn bản đến dịch vụ embedding trực tuyến bằng khóa API của bạn. Bạn có muốn cho phép điều này không?",
     "pluginV2Warning": "Plugin V2 được coi là không an toàn và sẽ ngừng hoạt động trong các phiên bản tương lai. **Vui lòng không sử dụng plugin phiên bản này.** Nếu bạn là nhà phát triển của plugin này, vui lòng cập nhật lên V3 càng sớm càng tốt.",
     "createFolderOnBranch": "Tạo Thư mục khi Rẽ nhánh",
     "enableScrollToActiveChar": "Bật cuộn đến nhân vật đang hoạt động",

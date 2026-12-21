@@ -4868,6 +4868,7 @@ export const languageEnglish = {
     providerPermissionDenied: "Plugin provider permission denied by user.",
     inlayPermissionConsent: "Plugin {} is requesting permission to access the inlay, which may allow it to read, write or edit the inlay content. Do you want to allow this?",
     sendChatConsent: "Plugin {} is requesting permission to send chat messages on your behalf, which will trigger AI responses. Do you want to allow this?",
+    embeddingConsent: "Plugin {} is requesting permission to use your embedding model for similarity search, which may send text to an online embedding service using your API key. Do you want to allow this?",
     pluginV2Warning: "Plugin V2 is considered unsafe and will stop working in future versions. **Do not use plugins of this version.** If you are the developer of this plugin, update it to V3 as soon as possible.",
     createFolderOnBranch: "Create Folder on Branch",
     hamburgerButtonBottom: "Move Menu Button to Bottom of Sidebar",
