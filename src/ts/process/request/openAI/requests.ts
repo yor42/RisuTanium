@@ -21,6 +21,7 @@ import { buildUserContents } from './chatContents'
 import type { OpenAIChatExtra, OpenAIChatFull, ToolCall } from './types'
 import { openAIParseContextOf, parseOpenAIChatBody, processOpenAIChatText, type OpenAIChatBody } from './chatBodyParse'
 import { openAIChatStreamTransform } from './chatStreamTransform'
+import { FINISH_REASON_KEY } from '../finishReason'
 import { bindGrant, bindStreamGrant } from 'src/ts/nativeReply/grant'
 import { isAnnouncedFailure, knowledgeOfStamp } from 'src/ts/nativeReply/ownedBody'
 import { createStreamProbe, endOwnedRead, retireOwnedStream } from 'src/ts/nativeReply/ownedStream'
@@ -349,7 +350,8 @@ export async function requestOpenAI(arg:RequestDataArgumentExtended):Promise<req
                 const msg:OpenAIChatFull = (dat.choices[0].message)
                 return {
                     type: 'success',
-                    result: msg.content ?? ''
+                    result: msg.content ?? '',
+                    finishReason: dat.choices[0]?.finish_reason
                 }
             } catch (error) {                    
                 return {
@@ -1253,6 +1255,10 @@ function wrapToolStream(
                     if(key !== '0' && /^\d+$/.test(key)){
                         chunk[key] = value[key]
                     }
+                }
+                // The last round's finish reason rides on the rebuilt chunk; it is metadata, not a generation.
+                if(value[FINISH_REASON_KEY]){
+                    chunk[FINISH_REASON_KEY] = value[FINISH_REASON_KEY]
                 }
                 controller.enqueue(chunk)
             }

@@ -1,0 +1,8 @@
+# Stage handoff: portE (T18 #2487 + T19 #2488, upstream batch E of triage #2448)
+
+- Branch `claude/portE`, one PR, three commits: T18 (upstream 95217f9eb, merge 7ac4704b1), T19 (upstream 4025d59f8, merge 907233c52), a guard amendment (chatTreeEngine TB14 to numeric generation keys).
+- Decisions: `Agents/mc/portE.md` (MC-14450 shell note row, MC-14451 "Memory" row label, MC-14452 and MC-14453 scope cuts).
+- Design: sendChat records `stopReason`/`truncated` and `tokenBreakdown` on `generationInfo` (all optional, upstream names). Stream reroll candidates are the numeric chunk keys only (`streamCandidates`), so `__finish_reason` never reaches `chat.alt`. Token attribution lives in a WeakSet, a Map and a parallel array; `formated` is unchanged. `recheckToContext` additionally returns `entryTokens` and `keptFrom`.
+- Gates: Gate 1 EDITORIAL (plans), Gate 2 opus-reviewer REJECT on one finding (TB14 failed because it pushed non-numeric chunk keys); fixed by amending TB14 and re-running it green; remaining findings EDITORIAL.
+- Unresolved: Anthropic, Gemini and Responses replies and native-recovered replies carry no stopReason (MC-14452). Multi-generation: the last non-null reason wins. A continue of a reply with no stored generationInfo gets no badge. The expander reset in AlertComp (`tokenBreakdownOpen = false` on another message) has no test. `getPromptTokenBreakdown` uses `tokenize()` and so bypasses the countTokens cache (upstream parity; soft perf bar). ja "メモリ" and de "Gedächtnis" are low-confidence labels for the translator to confirm.
+- Next stage: lane A merges (merge commit) and later records upstream in the `git merge -s ours` PR; this PR does not touch Agents/Upstream-Merges.md.

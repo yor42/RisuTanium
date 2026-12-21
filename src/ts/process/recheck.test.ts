@@ -177,3 +177,65 @@ describe('recheckToContext', () => {
         expect(got.formated.map((c) => c.content.length)).toEqual([60])
     })
 })
+
+describe('recheckToContext: per-entry counts for the token breakdown', () => {
+    const chat = (content: string, extra: Partial<OpenAIChat> = {}): OpenAIChat => ({ role: 'user', content, ...extra })
+    const sumOf = (xs: number[]): number => xs.reduce((a, b) => a + b, 0)
+
+    // Pre-fix: the result has neither field, so these fail on an undefined value.
+    test('T19-R2 a send under the limit reports every entry in place', async () => {
+        const formated = [chat('aaa'), chat('bb', { removable: true }), chat('c')]
+        const got = await recheckToContext({ formated, maxContextTokens: 100, count: countChat, memoryLastResort: false })
+        expect(got.entryTokens).toEqual([3, 2, 1])
+        expect(got.keptFrom).toEqual([0, 1, 2])
+        expect(got.inputTokens).toBe(6)
+    })
+
+    test('T19-R2 emptied entries leave the arrays and the rest stay aligned with the returned messages', async () => {
+        const formated = [chat('head'), chat('old1', { removable: true }), chat('old22', { removable: true }), chat('tail')]
+        const got = await recheckToContext({ formated, maxContextTokens: 9, count: countChat, memoryLastResort: false })
+        expect(got.formated.map((c) => c.content)).toEqual(['head', 'tail'])
+        expect(got.keptFrom).toEqual([0, 3])
+        expect(got.entryTokens).toEqual([4, 4])
+        expect(sumOf(got.entryTokens)).toBe(got.inputTokens)
+    })
+
+    test('T19-R2 an emptied entry kept for its image counts 0, and the entry after it keeps its own count', async () => {
+        const image = chat('', { removable: true, multimodals: [{ type: 'image', base64: 'AAAA' }] })
+        const formated = [image, chat('xx', { removable: true }), chat('kept')]
+        const got = await recheckToContext({ formated, maxContextTokens: 4, count: countChat, memoryLastResort: false })
+        expect(got.formated).toHaveLength(2)
+        expect(got.keptFrom).toEqual([0, 2])
+        expect(got.entryTokens).toEqual([0, 4])
+        expect(sumOf(got.entryTokens)).toBe(got.inputTokens)
+    })
+
+    test('T19-R2 the last resort empties the memory entries and they count 0', async () => {
+        const memory = chat('S'.repeat(60), { memo: 'supaMemory' })
+        const formated = [memory, chat('tail')]
+        const got = await recheckToContext({ formated, maxContextTokens: 10, count: countChat, memoryLastResort: true })
+        expect(got.droppedMemory).toBe(true)
+        expect(got.keptFrom).toEqual([1])
+        expect(got.entryTokens).toEqual([4])
+        expect(sumOf(got.entryTokens)).toBe(got.inputTokens)
+    })
+
+    // One object placed at two positions is one object: emptying it drops both positions, and the loop stops after
+    // the first position's recount, so the total still holds the second position's count. Display only.
+    test('T19-R2 (documented edge): an object placed twice leaves both positions, and the total keeps the second count', async () => {
+        const twice = chat('twice', { removable: true })
+        const formated = [twice, twice, chat('fixed-text')]
+        const got = await recheckToContext({ formated, maxContextTokens: 15, count: countChat, memoryLastResort: false })
+        expect(got.keptFrom).toEqual([2])
+        expect(got.entryTokens).toEqual([10])
+        expect(got.inputTokens - sumOf(got.entryTokens)).toBe(5)
+    })
+
+    test('T19-R2 an over-limit send that cannot fit hands back the unfiltered arrays', async () => {
+        const formated = [chat('aaaa'), chat('bbbb')]
+        const got = await recheckToContext({ formated, maxContextTokens: 3, count: countChat, memoryLastResort: false })
+        expect(got.fits).toBe(false)
+        expect(got.keptFrom).toEqual([0, 1])
+        expect(got.entryTokens).toEqual([4, 4])
+    })
+})

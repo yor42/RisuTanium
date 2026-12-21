@@ -1,6 +1,6 @@
 import { limitInMegabytes } from "src/lang/formatByteLimit";
 import { get, type Readable } from "svelte/store";
-import { type character, type groupChat, type ChatAltMemory, type MessageGenerationInfo, type Chat, type MessagePresetInfo, changeToPreset, type Message, type StreamingDisplayOptimizationMode } from "../storage/database.svelte";
+import { type character, type groupChat, type ChatAltMemory, type MessageGenerationInfo, type PromptTokenSource, type Chat, type MessagePresetInfo, changeToPreset, type Message, type StreamingDisplayOptimizationMode } from "../storage/database.svelte";
 import { DBState } from '../stores.svelte';
 import { CharEmotion, selectedCharID } from "../stores.svelte";
 import { ChatTokenizer, tokenize } from "../tokenizer";
@@ -46,6 +46,7 @@ import { isAndroidTransport } from "../storage/tauriByteTransport";
 import { getGenerationModelString } from "./models/modelString";
 import { runInlayScreen } from "./inlayScreen";
 import { addRerolls, renameContinuedMessage } from "./prereroll";
+import { isTruncatedFinishReason, stopReasonOf, streamCandidates } from "./request/finishReason";
 import { branchStateOf } from "./chatTree";
 import { effectiveJailbreak, effectiveMemory } from "../parser/chatToggleScope";
 import { getGlobalChatVar } from "../parser/chatVar.svelte";
@@ -66,6 +67,7 @@ import { readLtmSettings } from "./memory/chroMemory/settings";
 import { createLoreIndexStore, defaultLoreIndexScheduler } from "./memory/chroMemory/loreIndex";
 import { clearLoreRecallTrace, createLoreRecallStep, loreQueryOf, markLoreRecallTrimmed, type LoreRecallTap } from "./memory/chroMemory/loreRecall";
 import { recheckToContext } from "./recheck";
+import { FORMAT_ORDER_TOKEN_SOURCES, getPromptTokenBreakdown, matchSourcesAfterEdit, promptSourceOf, type PromptSourcePart } from "./tokenBreakdown";
 import { runLuaEditTrigger } from "./scriptings";
 import { getModelInfo, LLMFlags } from "../model/modellist";
 import { LLMTokenizer } from "../model/types";
@@ -1597,6 +1599,8 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
         clearLoreRecallTrace(loreChatKey)
     }
     const lorepmt = loreTap ? await loadLoreBookV3Prompt(subject, promptView, undefined, loreTap) : await loadLoreBookV3Prompt(subject, promptView)
+    // Lore entries placed outside the lorebook block, so the token breakdown still counts them as lorebook.
+    const lorebookChats = new WeakSet<OpenAIChat>()
 
     // `@@disable_ui_prompt` of a sent entry. The default send path builds these two parts above; a custom prompt template leaves both empty.
     const disabledUIPrompts = lorepmt.disabledUIPrompts ?? []
@@ -1666,10 +1670,11 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
     })
 
     for(const lorebook of descActives){
-        const c = {
+        const c:OpenAIChat = {
             role: lorebook.role,
             content: risuChatParser(resolvePosition(lorebook.prompt), {chara: currentChar, subject, promptView})
         }
+        lorebookChats.add(c)
         if(lorebook.pos === 'before_desc'){
             beforeDescriptionPrompts.unshift(c)
             unformated.description.unshift(c)
@@ -1710,10 +1715,12 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
         return v.pos === 'depth' && v.depth === 0 && v.role !== 'assistant'
     })
     for(const lorebook of postEverythingLorebooks){
-        unformated.postEverything.push({
+        const postLoreChat:OpenAIChat = {
             role: lorebook.role,
             content: risuChatParser(resolvePosition(lorebook.prompt), {chara: currentChar, subject, promptView})
-        })
+        }
+        lorebookChats.add(postLoreChat)
+        unformated.postEverything.push(postLoreChat)
     }
 
     //Since assistant needs to be prefill, we need to add assistant lorebooks after user/system lorebooks
@@ -1731,10 +1738,12 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
     }
     
     for(const lorebook of postEverythingAssistantLorebooks){
-        unformated.postEverything.push({
+        const postLoreChat:OpenAIChat = {
             role: lorebook.role,
             content: risuChatParser(resolvePosition(lorebook.prompt), {chara: currentChar, subject, promptView})
-        })
+        }
+        lorebookChats.add(postLoreChat)
+        unformated.postEverything.push(postLoreChat)
     }
 
     //await tokenize currernt
@@ -1789,10 +1798,16 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
     }
 
     function getDescriptionPrompts(role?: 'user'|'bot'|'system'){
+        const beforePrompts = safeStructuredClone(beforeDescriptionPrompts)
+        const afterPrompts = safeStructuredClone(afterDescriptionPrompts)
+        // clones lose identity, so tag the lore ones again for the token breakdown
+        for(const chat of [...beforePrompts, ...afterPrompts]){
+            lorebookChats.add(chat)
+        }
         const pmt = [
-            ...safeStructuredClone(beforeDescriptionPrompts),
+            ...beforePrompts,
             ...(baseDescriptionPrompt ? [safeStructuredClone(baseDescriptionPrompt)] : []),
-            ...safeStructuredClone(afterDescriptionPrompts)
+            ...afterPrompts
         ]
         if(baseDescriptionPrompt){
             applyPromptBlockRole([pmt[beforeDescriptionPrompts.length]], role)
@@ -2619,6 +2634,7 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
             role: depthPrompt.role,
             content: risuChatParser(resolvePosition(depthPrompt.prompt), {chara: currentChar, subject, promptView})
         }
+        lorebookChats.add(chat)
         if(depthPrompt.pos === 'depth'){
             forwardDepthEntries.push({depth: depthPrompt.depth, chat})
         }
@@ -2681,27 +2697,47 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
         })
     }
 
-    function pushPrompts(cha:OpenAIChat[]){
+    // Parallel to formated: which prompt blocks each message was built from, for the token breakdown.
+    // Attribution lives only here; no property is ever added to an OpenAIChat.
+    let formatedSources:PromptSourcePart[][] = []
+    // The same chat object can be pushed more than once, so every position shares one parts list.
+    const sourcePartsByChat = new Map<OpenAIChat, PromptSourcePart[]>()
+    function pushFormated(chat:OpenAIChat, sourcePart:PromptSourcePart){
+        formated.push(chat)
+        if(!sourcePartsByChat.has(chat)){
+            sourcePartsByChat.set(chat, [sourcePart])
+        }
+        formatedSources.push(sourcePartsByChat.get(chat))
+    }
+
+    function pushPrompts(cha:OpenAIChat[], source:PromptTokenSource){
         for(const chat of cha){
             if(!chat.content.trim() && !(chat.multimodals && chat.multimodals.length > 0)){
                 continue
             }
+            const sourcePart:PromptSourcePart = {source: promptSourceOf(chat, source, lorebookChats.has(chat)), content: chat.content}
             if(!(DBState.db.aiModel.startsWith('gpt') || DBState.db.aiModel.startsWith('claude') || DBState.db.aiModel === 'openrouter' || DBState.db.aiModel === 'reverse_proxy')){
-                formated.push(chat)
+                pushFormated(chat, sourcePart)
                 continue
             }
             if(chat.role === 'system'){
                 const endf = formated.at(-1)
                 if(endf && endf.role === 'system' && endf.memo === chat.memo && endf.name === chat.name){
                     formated[formated.length - 1].content += '\n\n' + chat.content
+                    // a chat pushed before may already hold merged blocks, so copy its parts instead of tagging it as one block
+                    const knownParts = sourcePartsByChat.get(chat)
+                    const mergedParts = formatedSources.at(-1)
+                    for(const part of knownParts ? knownParts.slice() : [sourcePart]){
+                        mergedParts.push(part)
+                    }
                 }
                 else{
-                    formated.push(chat)
+                    pushFormated(chat, sourcePart)
                 }
                 formated.at(-1).content += ''
             }
             else{
-                formated.push(chat)
+                pushFormated(chat, sourcePart)
             }
         }
     }
@@ -2741,7 +2777,7 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
                         }
                     }
 
-                    pushPrompts(pmt)
+                    pushPrompts(pmt, 'persona')
                     break
                 }
                 case 'description':{
@@ -2756,7 +2792,7 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
                         }
                     }
 
-                    pushPrompts(pmt)
+                    pushPrompts(pmt, 'description')
                     break
                 }
                 case 'authornote':{
@@ -2772,20 +2808,20 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
                         }
                     }
 
-                    pushPrompts(pmt)
+                    pushPrompts(pmt, 'authorNote')
                     break
                 }
                 case 'lorebook':{
-                    pushPrompts(unformated.lorebook)
+                    pushPrompts(unformated.lorebook, 'lorebook')
                     break
                 }
                 case 'postEverything':{
-                    pushPrompts(unformated.postEverything)
+                    pushPrompts(unformated.postEverything, 'postEverything')
                     if(usingPromptTemplate && DBState.db.promptSettings.postEndInnerFormat){
                         pushPrompts([{
                             role: 'system',
                             content: DBState.db.promptSettings.postEndInnerFormat
-                        }])
+                        }], 'postEverything')
                     }
                     break
                 }
@@ -2827,17 +2863,17 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
                         pushPromptInfoBody(prompt.role, prompt.content, promptBodyformatedForChatStore)
                     }
 
-                    pushPrompts([prompt])
+                    pushPrompts([prompt], 'prompt')
                     break
                 }
                 case 'chatML':{
                     let prompts = parseChatML(card.text, subject, promptView)
-                    pushPrompts(prompts)
+                    pushPrompts(prompts, 'prompt')
                     break
                 }
                 case 'chat':{
                     if(card === firstChatCard){
-                        pushPrompts(historyStart)
+                        pushPrompts(historyStart, 'chat')
                     }
                     let start = card.rangeStart
                     let end = (card.rangeEnd === 'end') ? unformated.chats.length : card.rangeEnd
@@ -2860,7 +2896,7 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
                     
                     if(start >= end){
                         if(card === lastChatCard){
-                            pushPrompts(historyEnd)
+                            pushPrompts(historyEnd, 'chat')
                         }
                         break
                     }
@@ -2869,9 +2905,9 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
                     if(usingPromptTemplate && DBState.db.promptSettings.sendChatAsSystem && (!card.chatAsOriginalOnSystem)){
                         chats = systemizeChat(chats)
                     }
-                    pushPrompts(chats)
+                    pushPrompts(chats, 'chat')
                     if(card === lastChatCard){
-                        pushPrompts(historyEnd)
+                        pushPrompts(historyEnd, 'chat')
                     }
 
                     if(DBState.db.automaticCachePoint && !hasCachePoint){
@@ -2903,7 +2939,7 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
                         }
                     }
 
-                    pushPrompts(pmt)
+                    pushPrompts(pmt, 'memory')
                     break
                 }
                 case 'cache':{
@@ -2927,7 +2963,7 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
     else{
         for(let i=0;i<formatOrder.length;i++){
             const cha = unformated[formatOrder[i]]
-            pushPrompts(cha)
+            pushPrompts(cha, FORMAT_ORDER_TOKEN_SOURCES[formatOrder[i]] ?? 'other')
         }
     }
 
@@ -2948,17 +2984,21 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
     if(currentChar.depth_prompt && currentChar.depth_prompt.prompt && currentChar.depth_prompt.prompt.length > 0){
         //depth_prompt
         const depthPrompt = currentChar.depth_prompt
-        formated.splice(formated.length - depthPrompt.depth, 0, {
+        const depthChat:OpenAIChat = {
             role: 'system',
             content: risuChatParser(depthPrompt.prompt, {chara: currentChar, subject, promptView})
-        })
+        }
+        formatedSources.splice(formated.length - depthPrompt.depth, 0, [{source: 'description', content: depthChat.content}])
+        formated.splice(formated.length - depthPrompt.depth, 0, depthChat)
     }
 
+    const formatedBeforeEdit = formated.map((v) => ({role: v.role, content: v.content}))
     const editRequestRaced = await raceAbort(abortSignal, (abandoned) => runLuaEditTrigger(currentChar, 'editRequest', formated, undefined, undefined, subject, abandoned), { label: 'The edit-request script' })
     if(!editRequestRaced.settled){
         return false
     }
     formated = editRequestRaced.value
+    formatedSources = matchSourcesAfterEdit(formatedBeforeEdit, formatedSources, formated)
 
     if(DBState.db.promptInfoInsideChat && DBState.db.promptTextInfoInsideChat){
         const textRaced = await raceAbort(abortSignal, (abandoned) => runLuaEditTrigger(currentChar, 'editRequest', promptBodyformatedForChatStore, undefined, undefined, subject, abandoned), { label: 'The edit-request script' })
@@ -2978,6 +3018,7 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
     })
     const inputTokens = rechecked.inputTokens
     formated = rechecked.formated
+    formatedSources = rechecked.keptFrom.map((i) => formatedSources[i])
     if(rechecked.droppedMemory && rechecked.fits){
         markChroMemoryDroppedAtRecheck(`${nowChatroom.chaId}:${currentChat.id ?? ''}`)
     }
@@ -2998,6 +3039,8 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
         noteLoreUse(generationId, lorepmt.used ?? [])
     }
     const generationModel = getGenerationModelString()
+    // A preview stores no reply, so it skips the extra tokenization the split can need.
+    const tokenBreakdown = (arg.preview || arg.previewPrompt) ? {} : await getPromptTokenBreakdown(formatedSources, rechecked.entryTokens)
 
     generationInfo = {
         model: generationModel,
@@ -3005,6 +3048,7 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
         inputTokens: inputTokens,
         outputTokens: outputTokens,
         maxContext: maxContextTokens,
+        ...(Object.keys(tokenBreakdown).length > 0 ? {tokenBreakdown} : {}),
         stageTiming: {
             stage1: stageTimings.stage1Duration,
             stage2: stageTimings.stage2Duration,
@@ -3410,7 +3454,12 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
         // that goes missing later (a trigger rebuilding the chat without ids) does
         // not stop the steps that follow, which write nothing to it.
         if(!replyGone && resolveReply()){
-            addRerolls(generationId, Object.values(lastResponseChunk), { chaId: origin.chaId, chatId: origin.chatId }, candidateStartState)
+            const streamStopReason = stopReasonOf(lastResponseChunk)
+            if(streamStopReason){
+                generationInfo.stopReason = streamStopReason
+                generationInfo.truncated = isTruncatedFinishReason(streamStopReason)
+            }
+            addRerolls(generationId, streamCandidates(lastResponseChunk), { chaId: origin.chaId, chatId: origin.chatId }, candidateStartState)
 
             const parsedChat = runCurrentChatFunction()
             if(!parsedChat){
@@ -3455,6 +3504,10 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
         const msgs = (req.type === 'success') ? [['char',req.result]] as const 
                     : (req.type === 'multiline') ? req.result
                     : []
+        if(req.type === 'success' && req.finishReason){
+            generationInfo.stopReason = req.finishReason
+            generationInfo.truncated = isTruncatedFinishReason(req.finishReason)
+        }
         let mrerolls:string[] = []
         // Set once a pass is abandoned at the stop deadline; every later pass is then not started either.
         let outputAbandoned = false

@@ -59,6 +59,18 @@ describe('parseOpenAIChatBody', () => {
         expect(parseOpenAIChatBody(body({ content: null }), plain)).toEqual({ type: 'success', result: '' })
         expect(() => parseOpenAIChatBody({} as never, plain)).toThrow()
     })
+
+    test('a non-empty finish_reason travels with the success; null or absent adds no key', () => {
+        expect(parseOpenAIChatBody(body({ content: 'x' }, { finish_reason: 'length' }), plain)).toEqual({ type: 'success', result: 'x', finishReason: 'length' })
+        expect(parseOpenAIChatBody(body({ content: 'x' }, { finish_reason: 'stop' }), plain)).toEqual({ type: 'success', result: 'x', finishReason: 'stop' })
+        expect(parseOpenAIChatBody(body({ content: 'x' }, { finish_reason: null }), plain)).toEqual({ type: 'success', result: 'x' })
+        expect(parseOpenAIChatBody(body({ content: 'x' }, { finish_reason: '' }), plain)).toEqual({ type: 'success', result: 'x' })
+    })
+
+    test('guard: several candidates stay without a finish reason', () => {
+        const dat = { choices: [{ message: { content: 'one' }, finish_reason: 'length' }, { message: { content: 'two' }, finish_reason: 'stop' }] }
+        expect(parseOpenAIChatBody(dat, { ...plain, multiGen: true })).toEqual({ type: 'multiline', result: [['char', 'one'], ['char', 'two']] })
+    })
 })
 
 describe('openAIParseContextOf', () => {
