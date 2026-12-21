@@ -104,6 +104,12 @@ export interface ConversationRecord {
     req?: string[]
     /** The assistant the conversation is bound to, in either mode; written once with the record and never changed. Read through `readAssistantBinding`. */
     assistantId?: unknown
+    /**
+     * Set only by a later bind (`bindConversationAssistant`): when the chat was given its assistant and the last turn it
+     * had then. Nothing interprets it yet. A later unbind must delete both `assistantId` and `boundLater`, never set
+     * either to null: a present non-string `assistantId` reads as unreadable.
+     */
+    boundLater?: { v: 1, at: number, afterTurn?: string }
     [extra: string]: unknown
 }
 

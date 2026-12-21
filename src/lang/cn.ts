@@ -6505,6 +6505,22 @@ export const languageChinese = {
             "casualNewer": "此设置由较新版本的应用保存，无法在此处更改。",
             "casualExcludedDeletedAssistant": "已删除助手的对话",
         },
+        "bind": {
+            "bindConfirmLead": (name: string) => `将此对话交给“${name}”？之后无法更改。`,
+            "bindMemoryOn": (name: string) => `此对话中较早的消息可在“${name}”的记忆中被回忆。`,
+            "bindMemoryOff": (name: string) => `如果为“${name}”开启记忆，此对话中较早的消息可被回忆。`,
+            "bindMemoryExcluded": "旧对话被排除期间，此对话中较早的消息不会被回忆。",
+            "bindPreset": (name: string) => `此后此对话将使用“${name}”的预设。`,
+            "bindDeleteReadOnly": (name: string) => `如果删除“${name}”，此对话将变为只读。`,
+            "bindSchedules": "其计划运行将暂停，直到您再次逐个确认。",
+            "bindUnavailable": {
+                "notSaved": "只有已保存的对话才能交给助手。",
+                "running": "回复完成后，您可以将此对话交给助手。",
+            },
+            "refusal": {
+                "runs": "无法暂停此对话的计划运行，因此未将其交给助手。",
+            },
+        },
         "limits": {
             "heading": "历史记录上限",
             "note": "降低上限不会删除任何已保存的对话。",

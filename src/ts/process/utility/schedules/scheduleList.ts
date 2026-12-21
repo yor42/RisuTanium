@@ -105,6 +105,20 @@ export function runIdsOf(db: { utilitySchedules?: unknown } | undefined): Readon
     return ids
 }
 
+/** The ids of the `run` items that target `conversationId`: every entry whose envelope is readable, inert ones included. */
+export function runIdsOfConversation(db: { utilitySchedules?: unknown } | undefined, conversationId: string): string[] {
+    const list = readSchedules(db?.utilitySchedules)
+    const ids: string[] = []
+    if (list.kind === 'list') {
+        for (const view of list.items) {
+            if (view.status !== 'unreadable' && view.envelope.action === 'run' && isPlainObject(view.raw.target) && view.raw.target.conversationId === conversationId) {
+                ids.push(view.envelope.id)
+            }
+        }
+    }
+    return ids
+}
+
 /**
  * What a `.bin` leaves out of the schedules: every entry. `unreadable` counts the entries this version cannot read or act on
  * (unreadable plus inert); a container that is not a list counts as one unreadable. An absent list names nothing.

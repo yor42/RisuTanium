@@ -6549,6 +6549,22 @@ export const languageChineseTraditional = {
             "casualNewer": "此設定由較新版本的應用程式儲存，無法在此處變更。",
             "casualExcludedDeletedAssistant": "已刪除助理的對話",
         },
+        "bind": {
+            "bindConfirmLead": (name: string) => `將此對話交給「${name}」？之後無法變更。`,
+            "bindMemoryOn": (name: string) => `此對話中較早的訊息可在「${name}」的記憶中被回憶。`,
+            "bindMemoryOff": (name: string) => `如果為「${name}」開啟記憶，此對話中較早的訊息可被回憶。`,
+            "bindMemoryExcluded": "舊對話被排除期間，此對話中較早的訊息不會被回憶。",
+            "bindPreset": (name: string) => `此後此對話將使用「${name}」的預設集。`,
+            "bindDeleteReadOnly": (name: string) => `如果刪除「${name}」，此對話將變為唯讀。`,
+            "bindSchedules": "其排程執行將暫停，直到您再次逐一確認。",
+            "bindUnavailable": {
+                "notSaved": "只有已儲存的對話才能交給助理。",
+                "running": "回覆完成後，您可以將此對話交給助理。",
+            },
+            "refusal": {
+                "runs": "無法暫停此對話的排程執行，因此未將其交給助理。",
+            },
+        },
         "limits": {
             "heading": "歷史記錄上限",
             "note": "降低上限不會刪除任何已儲存的對話。",

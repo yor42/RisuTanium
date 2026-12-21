@@ -18,6 +18,7 @@ const h = vi.hoisted(() => ({
     suppress: vi.fn(),
     onTokenize: null as null | ((text: string) => void),
     recallImpl: null as null | ((input: unknown, real: (input: unknown) => Promise<unknown>) => Promise<unknown>),
+    disarm: null as null | ((id: string) => Promise<{ ok: true }>),
     revalidateImpl: null as null | (() => unknown),
 }))
 
@@ -46,6 +47,10 @@ vi.mock('../memory/memoryRecall', async (importOriginal) => {
         revalidate: (...args: Parameters<typeof actual.revalidate>) => h.revalidateImpl === null ? actual.revalidate(...args) : h.revalidateImpl() as ReturnType<typeof actual.revalidate>,
     }
 })
+vi.mock('../schedules/runCommands', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../schedules/runCommands')>()
+    return { ...actual, disarmConversationRuns: (id: string) => h.disarm === null ? actual.disarmConversationRuns(id) : h.disarm(id) }
+})
 vi.mock('../../../storage/tauriByteTransport', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../storage/tauriByteTransport')>()), isDesktopTransport: () => true }))
 vi.mock('../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
 
@@ -58,17 +63,19 @@ import { enterQuickChatConversation } from '../../../../lib/Utility/hybridEntry'
 import { createAssistant, setAssistantMemory, setAssistantPersona, setDefaultAssistant } from '../assistants/assistantStore'
 import { turnBytes, type Conversation, type Turn } from '../conversations/conversationModel'
 import { readUsedMemory, USED_MEMORY_KEY, type UsedMemoryMember } from '../conversations/usedMemory'
-import { setCasualMemory } from '../assistants/memoryStore'
+import { leaveOutChatMessage, setCasualMemory } from '../assistants/memoryStore'
+import { rawHash } from '../../memory/chroMemory/records'
+import { memorySourceTurns, turnIsStillSource } from '../memory/memorySources'
 import { setWorkspaceMemorySwitch } from '../workspace/workspaceConfig'
 import {
-    appendUserTurn, createConversation, deleteConversation, getSavedConversation, newConversationRecord, resetConversationWriter, setConversationHooks, setConversationWriterParams,
+    appendUserTurn, bindConversationAssistant, createConversation, deleteConversation, getSavedConversation, newConversationRecord, resetConversationWriter, setConversationHooks, setConversationWriterParams,
     settleAssistantTurn, storedAssistantTurn,
 } from '../conversations/conversationStore'
 import { worstCaseEntry } from '../../../storage/store2/codec/conversations'
 import { utf8Length } from '../../../storage/store2/codec/normalize'
 import { canonicalJson } from '../../../storage/store2/format/canonicalJson'
 import {
-    memoryReaderFor, newUtilityConversation, sendUtility, setUtilityAssistant, setUtilityPrompts, setUtilityWorkspace, utilityConversation, utilitySelection, type DeleteOldestPrompt,
+    bindSavedConversation, memoryReaderFor, newUtilityConversation, sendUtility, setUtilityCap, setUtilityAssistant, setUtilityPrompts, setUtilityWorkspace, utilityConversation, utilitySelection, type DeleteOldestPrompt,
 } from '../utilityConversation.svelte'
 
 type Chat = { role: string, content: string }
@@ -140,6 +147,7 @@ beforeEach(async () => {
     h.onTokenize = null
     h.recallImpl = null
     h.revalidateImpl = null
+    h.disarm = null
     saveNow.mockReset()
     resetServerChatGrantsForTests()
     h.request.mockImplementation(async () => ({ type: 'success', result: 'reply' }))
@@ -1294,5 +1302,176 @@ describe('S2a casual pool (A6): chats without an assistant recall each other by 
         expect(memoryReaderFor({ assistantId: null, workspaceId: null })).toBeNull()
         expect(setCasualMemory(true, 2)).toEqual({ ok: true })
         expect(memoryReaderFor({ assistantId: null, workspaceId: 'w1' })).toEqual({ owner: { kind: 'casual' }, place: { kind: 'workspace', id: 'w1' } })
+    })
+})
+
+describe('S2b bind later (A9): a saved unbound chat is given an assistant', () => {
+    const CASUAL = { owner: { kind: 'casual' }, place: { kind: 'none' } } as const
+
+    const assistantReader = (assistantId: string) => ({ owner: { kind: 'assistant', assistantId }, place: { kind: 'none' } }) as const
+    const idsOf = (reader: Parameters<typeof memorySourceTurns>[0]) => new Set(memorySourceTurns(reader, 'asker').map((source) => source.conversationId))
+
+    /** Casual memory on, one assistant with memory on, and an open, saved, unbound chat of one exchange. */
+    async function openSavedChat(): Promise<{ assistant: string, chat: string }> {
+        const assistant = makeAssistant(true)
+        db().utilityMemory = { v: 1, legacyChats: include }
+        expect(setCasualMemory(true, 1)).toEqual({ ok: true })
+        await newUtilityConversation(async () => true)
+        expect((await sendUtility('p1', `${SOURCE_USER} first`)).status).toBe('sent')
+        const chat = utilityConversation.conversationId
+        expect(getSavedConversation(chat)).toBeDefined()
+        return { assistant, chat }
+    }
+
+    test('T64: the bind moves the chat from the casual to the assistant sources; a left-out message stays hidden; the open state follows', async () => {
+        const { assistant, chat } = await openSavedChat()
+        const saved = getSavedConversation(chat)!
+        const userTurn = saved.turns[0]
+        const replyTurn = saved.turns[1]
+        expect(leaveOutChatMessage({ conversationId: chat, rawHash: rawHash(userTurn.content) })).toEqual({ ok: true })
+        expect(idsOf(CASUAL).has(chat)).toBe(true)
+        expect(idsOf(assistantReader(assistant)).has(chat)).toBe(false)
+        const confirm = vi.fn(async (_text: string) => true)
+
+        expect(await bindSavedConversation(chat, assistant, confirm)).toEqual({ ok: true })
+
+        expect(confirm).toHaveBeenCalledTimes(1)
+        expect(confirm.mock.calls[0][0]).toContain('Give this chat to')
+        expect(idsOf(CASUAL).has(chat)).toBe(false)
+        const turnsOfA = memorySourceTurns(assistantReader(assistant), 'asker').filter((source) => source.conversationId === chat).map((source) => source.turnId)
+        expect(turnsOfA).toEqual([replyTurn.id])
+        expect(turnIsStillSource(assistantReader(assistant), 'asker', chat, userTurn.id, rawHash(userTurn.content))).toBe(false)
+        expect(utilityConversation.assistantId).toBe(assistant)
+        expect(utilitySelection.presetId).toBe('p1')
+        expect(getSavedConversation(chat)!.record.assistantId).toBe(assistant)
+    })
+
+    test('T64: a dismissed confirm writes nothing', async () => {
+        const { assistant, chat } = await openSavedChat()
+        saveNow.mockClear()
+        const before = getSavedConversation(chat)
+
+        expect(await bindSavedConversation(chat, assistant, async () => false)).toEqual({ ok: false, reason: 'declined' })
+
+        expect(getSavedConversation(chat)).toBe(before)
+        expect(getSavedConversation(chat)!.record.assistantId).toBeUndefined()
+        expect(getSavedConversation(chat)!.record.boundLater).toBeUndefined()
+        expect(utilityConversation.assistantId).toBeNull()
+        expect(saveNow).not.toHaveBeenCalled()
+    })
+
+    describe('T64b: a bind that lands while a send of the chat is held', () => {
+        /** A saved chat of another assistant that alone brings the total over the limit, so the next send must ask to delete it. */
+        function overTotal(other: string): string {
+            db().utilityHistoryLimits = { totalBytes: 1024 * 1024 }
+            const filler = seedChat({ assistantId: other }, 'filler '.repeat(160_000))
+            return filler
+        }
+
+        const held = <T,>() => {
+            let release: (value: T) => void = () => { }
+            const promise = new Promise<T>((resolve) => { release = resolve })
+            return { promise, release }
+        }
+
+        test('held at the delete-oldest question: the send answers stale, writes no turn and sends nothing', async () => {
+            const { assistant, chat } = await openSavedChat()
+            const other = makeAssistant(false)
+            const filler = overTotal(other)
+            const turnsBefore = getSavedConversation(chat)!.turns
+            const question = held<boolean>()
+            prompts.confirmDeleteOldest.mockImplementationOnce(() => question.promise)
+            h.request.mockClear()
+
+            const sending = sendUtility('p1', 'second')
+            await vi.waitFor(() => expect(prompts.confirmDeleteOldest).toHaveBeenCalled())
+            expect(bindConversationAssistant(chat, assistant, 5)).toEqual({ ok: true })
+            question.release(true)
+            const result = await sending
+
+            expect(result).toMatchObject({ status: 'refused', reason: 'stale' })
+            expect(h.request).not.toHaveBeenCalled()
+            expect(getSavedConversation(chat)!.turns).toBe(turnsBefore)
+            expect(getSavedConversation(filler)).toBeDefined()
+        })
+
+        test('held at the token-cap question: the same', async () => {
+            await newUtilityConversation(async () => true)
+            expect(setUtilityCap(500_000)).toBe(true)
+            h.request.mockImplementation(async (arg: Arg) => {
+                arg.usageSink!({ modelKey: 'm', reported: null, estimated: { input: 600_000, output: 5 } })
+                return { type: 'success', result: 'reply' }
+            })
+            const assistant = makeAssistant(true)
+            expect((await sendUtility('p1', 'first')).status).toBe('sent')
+            const chat = utilityConversation.conversationId
+            const turnsBefore = getSavedConversation(chat)!.turns
+            const question = held<boolean>()
+            prompts.confirmCap.mockImplementationOnce(() => question.promise)
+            h.request.mockClear()
+
+            const sending = sendUtility('p1', 'second')
+            await vi.waitFor(() => expect(prompts.confirmCap).toHaveBeenCalled())
+            expect(bindConversationAssistant(chat, assistant, 5)).toEqual({ ok: true })
+            question.release(true)
+            const result = await sending
+
+            expect(result).toMatchObject({ status: 'refused', reason: 'stale' })
+            expect(h.request).not.toHaveBeenCalled()
+            expect(getSavedConversation(chat)!.turns).toBe(turnsBefore)
+        })
+
+        test('the disarm window: a send that starts while the disarm is held makes the bind answer running, with nothing bound', async () => {
+            const { assistant, chat } = await openSavedChat()
+            const disarm = held<{ ok: true }>()
+            const disarmCalled = vi.fn()
+            h.disarm = (id) => { disarmCalled(id); return disarm.promise }
+            const reply = held<{ type: 'success', result: string }>()
+            h.request.mockImplementation(() => reply.promise)
+
+            const binding = bindSavedConversation(chat, assistant, async () => true)
+            await vi.waitFor(() => expect(disarmCalled).toHaveBeenCalledWith(chat))
+            const sending = sendUtility('p1', 'third')
+            await vi.waitFor(() => expect(utilityConversation.runId).not.toBeNull())
+            disarm.release({ ok: true })
+            const bound = await binding
+
+            expect(bound).toEqual({ ok: false, reason: 'running' })
+            expect(getSavedConversation(chat)!.record.assistantId).toBeUndefined()
+            expect(getSavedConversation(chat)!.record.boundLater).toBeUndefined()
+            expect(utilityConversation.assistantId).toBeNull()
+            reply.release({ type: 'success', result: 'late reply' })
+            expect((await sending).status).toBe('sent')
+        })
+    })
+
+    test('T65: a source chat bound between the casual recall and the request is dropped at revalidate', async () => {
+        const assistant = makeAssistant(true)
+        db().utilityMemory = { v: 1, legacyChats: include }
+        expect(setCasualMemory(true, 1)).toEqual({ ok: true })
+        const source = seedChat({ assistantId: undefined }, `${SOURCE_USER} BIND-LATER-CANARY`)
+        expect(blockOf((await askAs(null)).formated)?.content).toContain('BIND-LATER-CANARY')
+
+        let recalled = false
+        let fired = false
+        h.recallImpl = async (input, real) => {
+            const result = await real(input)
+            recalled = true
+            return result
+        }
+        h.onTokenize = () => {
+            if (recalled && !fired) {
+                fired = true
+                expect(bindConversationAssistant(source, assistant, 7)).toEqual({ ok: true })
+            }
+        }
+        h.limit.mockReturnValue(100_000)
+
+        const { formated } = await askAs(null)
+
+        expect(fired).toBe(true)
+        expect(h.request).toHaveBeenCalled()
+        expect(blockOf(formated)).toBeUndefined()
+        expect(JSON.stringify(formated)).not.toContain('BIND-LATER-CANARY')
     })
 })

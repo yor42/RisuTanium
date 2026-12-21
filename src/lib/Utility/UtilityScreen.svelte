@@ -40,6 +40,9 @@
     import { assistantStatusLabel } from 'src/ts/manager/assistantImageText'
     import { canStartHybrid, sendPersonaOf } from 'src/ts/process/utility/assistants/hybridPersona'
     import {
+        bindAvailability,
+        bindPickable,
+        bindSavedConversation,
         cannotSaveText,
         clearUtilityPin,
         compactUtilityNow,
@@ -64,6 +67,7 @@
         restoreUtilitySelection,
         stopUtility,
         subscribeFinalReplies,
+        utilityCannotSave,
         utilityConversation,
         utilitySelection,
         type SendResult,
@@ -264,23 +268,70 @@
     const canRun = $derived(!running && !utilityConversation.preparing && !readOnly && chosen !== undefined && chosenProblems.length === 0)
     const canSend = $derived(canRun && utilityDraft.text.trim() !== '')
 
-    // An assistant option is pickable only while the choice is still open, the assistant takes work, and, in Hybrid, a persona
-    // is on it or on its preset.
+    // Why a saved chat cannot be given an assistant now, or null. A saved chat that is bound already shows no reason; a chat that
+    // is not saved and already has turns can only be started again under an assistant once it is saved.
+    const bindReason = $derived.by(() => {
+        // The live-run registry is not reactive; the page-run mirror is released after a run ends, so reading it here
+        // re-evaluates the reason once a scheduled run of this chat is over.
+        void pageRunIdsFor(conversationId)
+        if (saved) {
+            const availability = bindAvailability(conversationId)
+            return availability === 'ok' || availability === 'bound' ? null : availability
+        }
+        return modeLocked && boundAssistantId === null ? 'not-saved' : null
+    })
+    const bindReasonText = $derived(
+        bindReason === null ? ''
+            : bindReason === 'not-saved' ? language.utility.bind.bindUnavailable.notSaved
+                : bindReason === 'running' ? language.utility.bind.bindUnavailable.running
+                    : bindReason === 'read-only' ? language.utility.refusalReadOnly
+                        : cannotSaveText(utilityCannotSave() ?? 'parked'),
+    )
+
+    // An assistant option of a saved chat is pickable only while the chat can be given an assistant and the assistant can be
+    // given to it; of an unsaved chat, while the choice is still open, the assistant takes work, and, in Hybrid, a persona is
+    // on it or on its preset.
     function assistantPickable(id: string): boolean {
+        if (saved) {
+            void pageRunIdsFor(conversationId)
+            return bindAvailability(conversationId) === 'ok' && bindPickable(conversationId, id)
+        }
         return !modeLocked && assistantAcceptsWork(id) && (!hybrid || canStartHybrid(id))
     }
 
-    // The picker's only writer of the selection and the binding. An assistant pick binds it and selects its preset; a preset
-    // pick unbinds first. A refusal or an unlisted value changes nothing.
+    async function bindPick(id: string): Promise<void> {
+        const result = await bindSavedConversation(conversationId, id, alertConfirm)
+        if (result.ok === false && result.reason !== 'declined') {
+            noticeFix = null
+            notice = result.reason === 'runs' ? language.utility.bind.refusal.runs
+                : result.reason === 'running' ? language.utility.bind.bindUnavailable.running
+                    : result.reason === 'read-only' ? language.utility.refusalReadOnly
+                        : result.reason === 'cannot-save' ? cannotSaveText(utilityCannotSave() ?? 'parked')
+                            : ''
+        }
+    }
+
+    // The picker's only writer of the selection and the binding. An assistant pick binds it and selects its preset (a saved
+    // chat is bound through `bindSavedConversation`, after a confirm); a preset pick unbinds first. A refusal or an unlisted
+    // value changes nothing.
     function pick(value: string): void {
         if (value === shownChoice) {
             return
         }
         if (value.startsWith(ASSISTANT_PREFIX)) {
             const view = findAssistant(value.slice(ASSISTANT_PREFIX.length))
-            if (view !== undefined && view.id !== null && view.presetId !== null && assistantPickable(view.id) && setUtilityAssistant(view.id)) {
+            if (view === undefined || view.id === null || view.presetId === null || !assistantPickable(view.id)) {
+                return
+            }
+            if (saved) {
+                void bindPick(view.id)
+            }
+            else if (setUtilityAssistant(view.id)) {
                 utilitySelection.presetId = view.presetId
             }
+            return
+        }
+        if (saved && boundAssistantId !== null) {
             return
         }
         if (presets.some((preset) => preset.id === value) && setUtilityAssistant(null)) {
@@ -558,7 +609,7 @@
                     {/if}
                     <optgroup label={language.utility.manager.tabPresets}>
                         {#each presets as preset (preset.id)}
-                            <option value={preset.id} disabled={boundAssistantId !== null && modeLocked}>
+                            <option value={preset.id} disabled={boundAssistantId !== null && (modeLocked || saved)}>
                                 {validateTaskPreset(preset).length > 0
                                     ? fillLang(language.utility.damagedOption, { name: preset.name })
                                     : preset.name || language.utility.editor.untitled}
@@ -576,6 +627,9 @@
                 {language.utility.manager.manage}
             </Button>
         </div>
+        {#if presets.length > 0 && assistants.length > 0 && bindReasonText !== ''}
+            <p class="text-sm text-textcolor2 [overflow-wrap:anywhere]" data-testid="utility-bind-reason">{bindReasonText}</p>
+        {/if}
 
         <div class="flex flex-wrap items-center gap-2">
             <WorkspacePicker />

@@ -18,7 +18,7 @@ import {
     CAP_RANGES, capsOf, claimKey, copyRecord, dayOf, isDoneByYou, isRecord, ledgerOf, ownMember, readRunEntry, setMember,
     type ScheduleCaps, type ScheduleRunEntry,
 } from './scheduleLedger'
-import { SCHEDULE_TEXT_MAX_CODE_POINTS, readSchedules, type ScheduleView } from './scheduleList'
+import { SCHEDULE_TEXT_MAX_CODE_POINTS, readSchedules, runIdsOfConversation, type ScheduleView } from './scheduleList'
 import { beginCommand, revoke } from './scheduleRevoke'
 import type { RunNowRefusal, RunNowResult, RunNowTarget } from './scheduleRunNow'
 import { scheduleBoundAssistant, schedulePresetId, scheduleRunModel } from './scheduleRunTarget'
@@ -657,6 +657,40 @@ async function deleteRunInner(view: ScheduleView): Promise<RunDone> {
     }
     requestRescan()
     return { ok: true }
+}
+
+/**
+ * Disarms every run of a conversation (a bind gives it another assistant and preset): the host's entries are revoked first,
+ * then each arm is dropped, so the page's runner refuses each run until it is confirmed again. A refused revoke or a failed
+ * arm write answers a failure and the caller must not bind. A disarm followed by a refused bind is the safe direction.
+ */
+export async function disarmConversationRuns(conversationId: string): Promise<RunDone> {
+    const command = beginCommand()
+    try {
+        const ids = runIdsOfConversation(DBState.db, conversationId)
+        if (ids.length === 0) {
+            return { ok: true }
+        }
+        const revoked = await revoke({ nulls: ids }, 'command')
+        if (revoked.ok === false) {
+            return fail('native-refused', { nativeCode: revoked.code })
+        }
+        if (await runsSupported()) {
+            for (const id of ids) {
+                const written = await writeScheduleArm(id, null)
+                if (written.ok === false) {
+                    const failure = armFailure(written)
+                    if (failure !== null) {
+                        return failure
+                    }
+                }
+            }
+        }
+        requestRescan()
+        return { ok: true }
+    } finally {
+        command.end()
+    }
 }
 
 // ---- The preview of the card ----

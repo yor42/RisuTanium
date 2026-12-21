@@ -6505,6 +6505,22 @@ export const languageKorean = {
             casualNewer: "이 설정은 더 최신 버전의 앱에서 저장되어 여기서는 변경할 수 없습니다.",
             casualExcludedDeletedAssistant: "삭제된 어시스턴트의 대화",
         },
+        bind: {
+            bindConfirmLead: (name: string) => `이 대화를 "${name}"에 지정할까요? 나중에 변경할 수 없습니다.`,
+            bindMemoryOn: (name: string) => `이 대화의 이전 메시지를 "${name}"의 메모리에서 불러올 수 있습니다.`,
+            bindMemoryOff: (name: string) => `"${name}"의 메모리를 켜면 이 대화의 이전 메시지를 불러올 수 있습니다.`,
+            bindMemoryExcluded: "이전 대화가 제외되어 있는 동안에는 이 대화의 이전 메시지를 불러오지 않습니다.",
+            bindPreset: (name: string) => `이제부터 이 대화는 "${name}"의 프리셋을 사용합니다.`,
+            bindDeleteReadOnly: (name: string) => `"${name}"을(를) 삭제하면 이 대화는 읽기 전용이 됩니다.`,
+            bindSchedules: "예약 실행은 하나씩 다시 확인할 때까지 일시 중지됩니다.",
+            bindUnavailable: {
+                notSaved: "저장된 대화에만 어시스턴트를 지정할 수 있습니다.",
+                running: "답변이 끝나면 이 대화에 어시스턴트를 지정할 수 있습니다.",
+            },
+            refusal: {
+                runs: "이 대화의 예약 실행을 일시 중지할 수 없어 어시스턴트를 지정하지 않았습니다.",
+            },
+        },
         limits: {
             heading: "기록 한도",
             note: "한도를 낮춰도 저장된 대화는 삭제되지 않습니다.",

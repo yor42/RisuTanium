@@ -33,7 +33,7 @@ import { DBState } from '../../../stores.svelte'
 import { resetServerChatGrantsForTests } from '../../mcp/serverChatGrants.svelte'
 import { createAssistant, renameAssistant, setAssistantPreset } from '../assistants/assistantStore'
 import { type Conversation, type Turn } from '../conversations/conversationModel'
-import { getSavedConversation, newConversationRecord, resetConversationWriter, setConversationHooks } from '../conversations/conversationStore'
+import { bindConversationAssistant, getSavedConversation, newConversationRecord, resetConversationWriter, setConversationHooks } from '../conversations/conversationStore'
 import {
     getUtilityAssistant, getUtilityReadOnly, newUtilityConversation, openUtilityConversation, sendUtility, setUtilityAssistant, setUtilityMode,
     setUtilityPrompts, utilityConversation, utilitySelection, type DeleteOldestPrompt,
@@ -283,6 +283,21 @@ describe('A5: an orphan, an unreadable binding and a same-named other assistant 
         expect(getUtilityAssistant()).toBeNull()
         await sendUtility('p1', 'more')
         expect(Object.hasOwn(getSavedConversation('old')!.record, 'assistantId')).toBe(false)
+    })
+
+    test('T60/T61: a chat bound later opens usable on the assistant, and a send keeps both bind keys', async () => {
+        const id = makeAssistant('p2')
+        db().utilityConversations = [saved('old', [turn('u1', 'user', 'ask'), turn('a1', 'assistant', 'answer')], 5000, { mode: 'hybrid' })]
+        expect(bindConversationAssistant('old', id, 9000)).toEqual({ ok: true })
+        await openUtilityConversation('old', async () => true)
+
+        expect(getUtilityReadOnly()).toBeNull()
+        expect(getUtilityAssistant()).toBe(id)
+        expect(await sendUtility('p1', 'more')).toMatchObject({ status: 'sent' })
+        const after = getSavedConversation('old')!.record
+        expect(after.assistantId).toBe(id)
+        expect(after.boundLater).toEqual({ v: 1, at: 9000, afterTurn: 'a1' })
+        expect(bindConversationAssistant('old', makeAssistant('p1'), 9100)).toEqual({ ok: false, reason: 'bound' })
     })
 })
 

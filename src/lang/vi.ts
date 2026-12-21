@@ -6504,6 +6504,22 @@ export const languageVietnamese = {
             casualNewer: "Cài đặt này được lưu bởi phiên bản mới hơn của ứng dụng và không thể thay đổi ở đây.",
             casualExcludedDeletedAssistant: "Cuộc trò chuyện của trợ lý đã xóa",
         },
+        bind: {
+            bindConfirmLead: (name: string) => `Giao cuộc trò chuyện này cho "${name}"? Không thể thay đổi sau này.`,
+            bindMemoryOn: (name: string) => `Các tin nhắn trước đó trong cuộc trò chuyện này có thể được nhớ lại trong bộ nhớ của "${name}".`,
+            bindMemoryOff: (name: string) => `Các tin nhắn trước đó trong cuộc trò chuyện này có thể được nhớ lại nếu bạn bật bộ nhớ cho "${name}".`,
+            bindMemoryExcluded: "Các tin nhắn trước đó trong cuộc trò chuyện này sẽ không được nhớ lại khi các cuộc trò chuyện cũ bị loại trừ.",
+            bindPreset: (name: string) => `Từ nay cuộc trò chuyện này dùng cài đặt sẵn của "${name}".`,
+            bindDeleteReadOnly: (name: string) => `Nếu "${name}" bị xóa, cuộc trò chuyện này sẽ chuyển sang chỉ đọc.`,
+            bindSchedules: "Các lần chạy theo lịch của nó sẽ tạm dừng cho đến khi bạn xác nhận lại từng lần.",
+            bindUnavailable: {
+                notSaved: "Chỉ có thể giao trợ lý cho các cuộc trò chuyện đã lưu.",
+                running: "Bạn có thể giao trợ lý cho cuộc trò chuyện này khi phản hồi hoàn tất.",
+            },
+            refusal: {
+                runs: "Không thể tạm dừng các lần chạy theo lịch của cuộc trò chuyện này nên chưa giao trợ lý cho nó.",
+            },
+        },
         limits: {
             heading: "Giới hạn lịch sử",
             note: "Hạ giới hạn không xóa bất kỳ cuộc trò chuyện đã lưu nào.",

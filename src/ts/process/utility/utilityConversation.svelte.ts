@@ -34,6 +34,8 @@ import { cancelReplyNotification, notifyReply } from '../../android/replyNotific
 import { holdHiddenReplySave } from '../hiddenReplySaveGuard'
 import { beginInFlight } from '../inFlightWork'
 import { readUtilityLimits, type UtilityLimits } from './conversations/conversationLimits'
+import { bindConfirmText } from './bindConfirm'
+import { disarmConversationRuns } from './schedules/runCommands'
 import {
     checkUserTurn, readAssistantBinding, readCompaction, readLastPrompt, readOnlyReason, RUNNABLE_MODES, TURN_STATES, type Compaction, type Conversation, type ReadOnlyReason, type Step, type Turn,
 } from './conversations/conversationModel'
@@ -47,7 +49,7 @@ import {
 } from './conversations/compaction'
 import { getModelContextLimit } from '../../model/modelData/modelDataService.svelte'
 import {
-    appendUserTurn, canAddConversation, continueCapped, conversationBytes, createConversation, deleteAllConversations, deleteConversation, deleteOldest,
+    appendUserTurn, bindConversationAssistant, canAddConversation, continueCapped, conversationBytes, createConversation, deleteAllConversations, deleteConversation, deleteOldest,
     deletionCandidates, entryGuardTripped, getSavedConversation, isConversationTombstoned, newConversationRecord, readableConversations, recordPresetOf, saveUnsavedWhole,
     settleAssistantTurn, storedAssistantTurn, storedStep, totalSavedBytes, writeChecklist, writeRecordField,
 } from './conversations/conversationStore'
@@ -1689,6 +1691,19 @@ function readsAppDataFor(assistantId: string): boolean {
     return assistantAcceptsWork(assistantId) && findAssistant(assistantId)?.readsAppData === true
 }
 
+/**
+ * Whether the saved record of `conversationId` carries another binding than the one a send was prepared with (`null` is
+ * none). A bind that landed while the send was preparing makes the send stale. An unsaved chat has no record to differ.
+ */
+function bindingMovedSince(conversationId: string, preparedAssistantId: string | null): boolean {
+    const saved = getSavedConversation(conversationId)
+    if (saved === undefined) {
+        return false
+    }
+    const live = readAssistantBinding(saved.record)
+    return preparedAssistantId === null ? live.kind !== 'none' : live.kind !== 'bound' || live.id !== preparedAssistantId
+}
+
 async function runSendWith(
     presetId: string,
     text: string,
@@ -1712,6 +1727,7 @@ async function runSendWith(
     const { userTurn, preset, limits, conversationId, mode } = prepared
     if (utilityConversation.conversationId !== conversationId || utilityConversation.turns.length !== prepared.turnCountAtStart
         || (getSavedConversation(conversationId) !== undefined) !== prepared.savedAtStart
+        || bindingMovedSince(conversationId, prepared.assistantId)
         || (prepared.assistantId !== null && !assistantAcceptsWork(prepared.assistantId))) {
         return refused('stale', '')
     }
@@ -2802,4 +2818,85 @@ export async function deleteAllSavedConversations(confirm: (info: { count: numbe
         }
     }
     return deleteAllConversations()
+}
+
+export type BindAvailability = 'ok' | 'not-saved' | 'read-only' | 'bound' | 'cannot-save' | 'running'
+
+/**
+ * Whether the saved conversation `id` can be given an assistant now: the first reason that applies, else 'ok'. Running is the
+ * codebase's busy rule: a live run of the conversation, or, for the open one, a send being prepared (a held question included)
+ * or a run of this module.
+ */
+export function bindAvailability(id: string): BindAvailability {
+    const saved = getSavedConversation(id)
+    if (saved === undefined) {
+        return 'not-saved'
+    }
+    const open = id === utilityConversation.conversationId
+    if (readOnlyReason(saved) !== null || (open && utilityConversation.readOnly !== null)) {
+        return 'read-only'
+    }
+    if (readAssistantBinding(saved.record).kind !== 'none') {
+        return 'bound'
+    }
+    if (utilityCannotSave() !== null) {
+        return 'cannot-save'
+    }
+    if (utilityRunLive(id) || (open && (utilityConversation.preparing || utilityConversation.runId !== null))) {
+        return 'running'
+    }
+    return 'ok'
+}
+
+/** Whether `assistantId` may be given to the saved conversation `id`: it takes work, has a preset, and starts Hybrid for a Hybrid chat. */
+export function bindPickable(id: string, assistantId: string): boolean {
+    const saved = getSavedConversation(id)
+    if (saved === undefined || !assistantAcceptsWork(assistantId) || findAssistant(assistantId)?.presetId == null) {
+        return false
+    }
+    return saved.record.mode !== 'hybrid' || canStartHybrid(assistantId)
+}
+
+export type BindResult =
+    | { ok: true }
+    | { ok: false, reason: 'declined' | 'runs' | 'unavailable' | Exclude<BindAvailability, 'ok'> }
+
+/**
+ * Gives the saved, unbound conversation `id` the assistant `assistantId`, once. Order: availability and pickability; the
+ * confirm text, awaited; the disarm of the conversation's scheduled runs (a failure binds nothing); the same checks again,
+ * running included; then, in one synchronous step, the store writer and, when the chat is open, the open state and the
+ * preset selection. Only the disarm runs inside the schedule command bracket.
+ */
+export async function bindSavedConversation(id: string, assistantId: string, confirm: (text: string) => Promise<boolean>): Promise<BindResult> {
+    const before = bindAvailability(id)
+    if (before !== 'ok') {
+        return { ok: false, reason: before }
+    }
+    if (!bindPickable(id, assistantId)) {
+        return { ok: false, reason: 'unavailable' }
+    }
+    if (!(await confirm(bindConfirmText(id, assistantId)))) {
+        return { ok: false, reason: 'declined' }
+    }
+    const disarmed = await disarmConversationRuns(id)
+    if (disarmed.ok === false) {
+        return { ok: false, reason: 'runs' }
+    }
+    const after = bindAvailability(id)
+    if (after !== 'ok') {
+        return { ok: false, reason: after }
+    }
+    const presetId = findAssistant(assistantId)?.presetId ?? null
+    if (!bindPickable(id, assistantId) || presetId === null) {
+        return { ok: false, reason: 'unavailable' }
+    }
+    const bound = bindConversationAssistant(id, assistantId, Date.now())
+    if (bound.ok === false) {
+        return { ok: false, reason: bound.reason === 'read-only' ? 'read-only' : bound.reason === 'bound' ? 'bound' : 'not-saved' }
+    }
+    if (utilityConversation.conversationId === id) {
+        utilityConversation.assistantId = assistantId
+        utilitySelection.presetId = presetId
+    }
+    return { ok: true }
 }

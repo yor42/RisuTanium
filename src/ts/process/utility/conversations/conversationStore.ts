@@ -5,7 +5,7 @@ import { canonicalJson } from '../../../storage/store2/format/canonicalJson'
 import { DBState } from '../../../stores.svelte'
 import { escapeBidiControls } from '../../mcp/bidiEscape'
 import {
-    boundAssistantTurn, canContinueCapped, cutToCodePoints, ENTRY_MAX_BYTES, isPlaceholder, PRESET_NAME_MAX, readOnlyReason, STEP_NAME_MAX, STEP_SUMMARY_MAX,
+    boundAssistantTurn, canContinueCapped, cutToCodePoints, ENTRY_MAX_BYTES, isPlaceholder, PRESET_NAME_MAX, readAssistantBinding, readOnlyReason, STEP_NAME_MAX, STEP_SUMMARY_MAX,
     TITLE_MAX, turnBytes, type Conversation, type ConversationRecord, type Placeholder, type RecordPreset, type SavedConversation, type Step, type Turn,
 } from './conversationModel'
 import { checklistJson, readChecklist, type ChecklistItem } from './checklist'
@@ -560,6 +560,33 @@ export function continueCapped(id: string, userTurnId: string, assistantTurnId: 
         return { ok: false, reason: 'too-many-pages' }
     }
     assign(list)
+    requestSaveNow()
+    return { ok: true }
+}
+
+export type BindRefusal = 'absent' | 'read-only' | 'bound'
+
+/**
+ * Mutation 15: a saved chat with no assistant is given one, once. Only `assistantId` and `boundLater` are added; the turns
+ * keep their identity and `updatedAt` is unchanged. `afterTurn` is the last turn the chat had and is omitted (never
+ * undefined) for a chat with no turns. A placeholder, deleted, read-only or already bound record (an unreadable binding
+ * included) is refused with nothing assigned. No `req` token is written, and a save is requested.
+ */
+export function bindConversationAssistant(id: string, assistantId: string, now: number): { ok: true } | { ok: false, reason: BindRefusal } {
+    const index = indexOfReadable(id)
+    if (index < 0) {
+        return { ok: false, reason: 'absent' }
+    }
+    const held = currentList()[index] as Conversation
+    if (readOnlyReason(held) !== null) {
+        return { ok: false, reason: 'read-only' }
+    }
+    if (readAssistantBinding(held.record).kind !== 'none') {
+        return { ok: false, reason: 'bound' }
+    }
+    const last = held.turns[held.turns.length - 1]
+    const boundLater = last === undefined ? { v: 1 as const, at: now } : { v: 1 as const, at: now, afterTurn: last.id }
+    assign(replaceAt(index, { id: held.id, record: { ...held.record, assistantId, boundLater }, turns: held.turns }))
     requestSaveNow()
     return { ok: true }
 }

@@ -17,7 +17,7 @@ import { createAssistant, setAssistantMemory } from '../assistants/assistantStor
 import { createNote, leaveOutChatMessage, setNoteDisabled, suppressSource } from '../assistants/memoryStore'
 import { type Conversation, type Turn } from '../conversations/conversationModel'
 import {
-    appendUserTurn, createConversation, deleteConversation, newConversationRecord, resetConversationWriter, setConversationHooks, settleAssistantTurn,
+    appendUserTurn, bindConversationAssistant, createConversation, deleteConversation, newConversationRecord, resetConversationWriter, setConversationHooks, settleAssistantTurn,
 } from '../conversations/conversationStore'
 import type { UsedMemoryItem, UsedMemoryMember, UsedMemoryOwner } from '../conversations/usedMemory'
 import type { Place } from '../memory/memorySources'
@@ -212,8 +212,8 @@ describe('T68: a member keeps the owner that recalled it', () => {
         seed('s1', { assistantId: undefined })
         const m = member({ kind: 'casual' }, turnItem('s1', 'question of s1'))
         expect(statusOf(m)).toEqual(['in'])
-        const list = db().utilityConversations as Conversation[]
-        list.find((item) => item.id === 's1')!.record.assistantId = A
+
+        expect(bindConversationAssistant('s1', A, 9)).toEqual({ ok: true })
 
         expect(statusOf(m)).toEqual(['gone'])
     })
