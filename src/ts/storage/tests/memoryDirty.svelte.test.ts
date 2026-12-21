@@ -23,8 +23,8 @@ vi.mock(import('../../stores.svelte'), () => {
 import { DBState } from '../../stores.svelte'
 import { createAssistant } from '../../process/utility/assistants/assistantStore'
 import {
-    clearAssistantNotes, createNote, deleteNote, editNote, removeAssistantMemory, setLegacyChoice, setNoteDisabled, suppressSource,
-    unsuppressSource,
+    clearAssistantNotes, createNote, deleteNote, editNote, leaveOutChatMessage, removeAssistantMemory, restoreChatMessage, setCasualMemory, setLegacyChoice,
+    setNoteDisabled, suppressSource, unsuppressSource,
 } from '../../process/utility/assistants/memoryStore'
 import { createConversation, resetConversationWriter, settleAssistantTurn } from '../../process/utility/conversations/conversationStore'
 import { setWorkspaceMemorySwitch } from '../../process/utility/workspace/workspaceConfig'
@@ -80,6 +80,10 @@ describe('T-A7: the memory writers mark the page dirty', () => {
         expect(marks(markChanged, () => { unsuppressSource(assistant, 'c', 'h') })).toBe(true)
         expect(marks(markChanged, () => { setLegacyChoice('include') })).toBe(true)
         expect(marks(markChanged, () => { setLegacyChoice('exclude') })).toBe(true)
+        expect(marks(markChanged, () => { expect(setCasualMemory(true)).toEqual({ ok: true }) })).toBe(true)
+        expect(marks(markChanged, () => { expect(setCasualMemory(false)).toEqual({ ok: true }) })).toBe(true)
+        expect(marks(markChanged, () => { expect(leaveOutChatMessage({ conversationId: 'c', rawHash: 'h' })).toEqual({ ok: true }) })).toBe(true)
+        expect(marks(markChanged, () => { expect(restoreChatMessage('c', 'h')).toEqual({ ok: true }) })).toBe(true)
         expect(marks(markChanged, () => { deleteNote(assistant, note) })).toBe(true)
         expect(marks(markChanged, () => { createNote(assistant, 'again') })).toBe(true)
         expect(marks(markChanged, () => { clearAssistantNotes(assistant) })).toBe(true)

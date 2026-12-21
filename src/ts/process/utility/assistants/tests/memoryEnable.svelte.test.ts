@@ -12,7 +12,7 @@ import type { Database } from 'src/ts/storage/database.svelte'
 import { DBState } from '../../../../stores.svelte'
 import { clearAssistantDeleting, findAssistant, markAssistantDeleting } from '../assistantModel'
 import { createAssistant, setAssistantMemory } from '../assistantStore'
-import { enableAssistantMemory, type MemoryAnswer } from '../memoryEnable'
+import { enableAssistantMemory, enableCasualMemory, type MemoryAnswer } from '../memoryEnable'
 
 let A = ''
 let B = ''
@@ -187,6 +187,63 @@ describe('the world changes during the question', () => {
         first.answer('dismiss')
         expect(await pending).toEqual({ ok: false, reason: 'dismissed' })
         expect(memoryOf(A)).toBe(false)
+        expect((DBState.db.utilityMemory as { legacyChats: { choice: string } }).legacyChats.choice).toBe('exclude')
+    })
+})
+
+describe('enableCasualMemory', () => {
+    const casual = () => (DBState.db.utilityMemory as { casualChats?: { on: boolean } } | undefined)?.casualChats
+
+    test('asks once while no answer is stored, stores it and switches on', async () => {
+        const question = answering('exclude')
+        expect(await enableCasualMemory(question.ask)).toEqual({ ok: true })
+        expect(question.asked()).toBe(1)
+        expect(DBState.db.utilityMemory).toMatchObject({ v: 1, legacyChats: { choice: 'exclude' } })
+        expect(casual()?.on).toBe(true)
+        const second = answering('include')
+        expect(await enableCasualMemory(second.ask)).toEqual({ ok: true })
+        expect(second.asked()).toBe(0)
+    })
+
+    test('a stored answer, from an assistant enable, is not asked again', async () => {
+        await enableAssistantMemory(A, answering('include').ask)
+        const question = answering('exclude')
+        expect(await enableCasualMemory(question.ask)).toEqual({ ok: true })
+        expect(question.asked()).toBe(0)
+    })
+
+    test('a dismissal writes nothing and asks again next time', async () => {
+        const before = snapshot()
+        expect(await enableCasualMemory(answering('dismiss').ask)).toEqual({ ok: false, reason: 'dismissed' })
+        expect(snapshot()).toBe(before)
+        const again = answering('include')
+        expect(await enableCasualMemory(again.ask)).toEqual({ ok: true })
+        expect(again.asked()).toBe(1)
+    })
+
+    test('an unreadable casual value is refused before and after the question, and kept', async () => {
+        DBState.db.utilityMemory = { v: 1, casualChats: { v: 2, on: true, at: 1 } } as never
+        const question = answering('include')
+        expect(await enableCasualMemory(question.ask)).toEqual({ ok: false, reason: 'unreadable' })
+        expect(question.asked()).toBe(0)
+        DBState.db.utilityMemory = { v: 1 } as never
+        const open = deferred()
+        const running = enableCasualMemory(open.ask)
+        DBState.db.utilityMemory = { v: 1, casualChats: { v: 2, on: true, at: 1 } } as never
+        open.answer('include')
+        expect(await running).toEqual({ ok: false, reason: 'unreadable' })
+        expect(DBState.db.utilityMemory).toEqual({ v: 1, casualChats: { v: 2, on: true, at: 1 } })
+    })
+
+    test('an inert container is refused and the first stored answer wins over a racing one', async () => {
+        DBState.db.utilityMemory = { v: 1, legacyChats: 'x' } as never
+        expect(await enableCasualMemory(answering('include').ask)).toEqual({ ok: false, reason: 'unreadable' })
+        DBState.db.utilityMemory = undefined
+        const open = deferred()
+        const running = enableCasualMemory(open.ask)
+        DBState.db.utilityMemory = { v: 1, legacyChats: { v: 1, choice: 'exclude', at: 1 } } as never
+        open.answer('include')
+        expect(await running).toEqual({ ok: true })
         expect((DBState.db.utilityMemory as { legacyChats: { choice: string } }).legacyChats.choice).toBe('exclude')
     })
 })

@@ -30,7 +30,7 @@ vi.mock('src/ts/process/utility/assistants/memoryStore', async (importOriginal) 
 import { language } from 'src/lang'
 import { clearAssistantDeleting, markAssistantDeleting } from 'src/ts/process/utility/assistants/assistantModel'
 import { createAssistant } from 'src/ts/process/utility/assistants/assistantStore'
-import { suppressSource } from 'src/ts/process/utility/assistants/memoryStore'
+import { leaveOutChatMessage, suppressSource } from 'src/ts/process/utility/assistants/memoryStore'
 import { createConversation, newConversationRecord, resetConversationWriter } from 'src/ts/process/utility/conversations/conversationStore'
 import { DBState } from 'src/ts/stores.svelte'
 import { formatWhen } from '../formatWhen'
@@ -171,5 +171,45 @@ describe('chat titles', () => {
         const label = rows(root)[0].querySelector('span')?.textContent
         expect(label).toBe(text.excludedRow('\\u202eevil'))
         expect(label).not.toContain(String.fromCharCode(0x202e))
+    })
+})
+
+describe('the chats bound to the assistant', () => {
+    const leftOutOf = () => (container() as { chatLeftOut?: Array<Record<string, unknown>> } | undefined)?.chatLeftOut
+
+    function saveBound(id: string, title: string, assistantId: string | undefined): void {
+        const record = newConversationRecord({ workspaceId: null, preset: null, firstText: title, at: 5000, ...(assistantId === undefined ? {} : { assistantId }) })
+        expect(createConversation({ id, record, turns: [] }).ok).toBe(true)
+    }
+
+    test('T29: its list holds the entries of the chats bound to it and its own suppressions, never an unbound or another assistant\'s chat', () => {
+        saveBound('mine', 'Mine', A)
+        saveBound('theirs', 'Theirs', B)
+        saveBound('free', 'Free', undefined)
+        suppressSource(A, { conversationId: 'chat-x', rawHash: 'h-s' }, 10)
+        leaveOutChatMessage({ conversationId: 'mine', rawHash: 'h-1' }, 20)
+        leaveOutChatMessage({ conversationId: 'theirs', rawHash: 'h-2' }, 30)
+        leaveOutChatMessage({ conversationId: 'free', rawHash: 'h-3' }, 40)
+        const root = mountExcluded(A)
+
+        expect(rows(root).map((row) => row.querySelector('span')?.textContent)).toEqual([text.excludedRow('Mine'), text.excludedRowGone])
+    })
+
+    test('Use again on a chat entry restores it and leaves the suppressed list alone; the entry follows the chat when it is bound', () => {
+        saveBound('mine', 'Mine', undefined)
+        leaveOutChatMessage({ conversationId: 'mine', rawHash: 'h-1' }, 20)
+        suppressSource(A, { conversationId: 'mine', rawHash: 'h-1' }, 10)
+        expect(rows(mountExcluded(A))).toHaveLength(1)
+        resetConversationWriter()
+        DBState.db.utilityConversations = []
+        saveBound('mine', 'Mine', A)
+        const root = mountExcluded(A)
+        expect(rows(root)).toHaveLength(2)
+
+        click(root.querySelectorAll<HTMLElement>('[data-testid="manager-memory-excluded-undo"]')[0])
+
+        expect(leftOutOf()).toEqual([])
+        expect(container()?.suppressed).toHaveLength(1)
+        expect(rows(root)).toHaveLength(1)
     })
 })

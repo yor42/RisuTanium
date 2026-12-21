@@ -6498,6 +6498,12 @@ export const languageSpanish = {
             legacyIncluded: "Incluidas",
             legacyLeftOut: "Excluidas",
             legacyNotAsked: "Aún sin respuesta. Se le preguntará la primera vez que active la memoria.",
+            casualHeading: "Conversaciones sin asistente",
+            casualLabel: "Memoria entre conversaciones",
+            casualHelp: "Las conversaciones sin asistente pueden recordarse entre sí. De forma predeterminada, una conversación dentro de un espacio de trabajo solo recuerda las conversaciones de ese espacio de trabajo, y una conversación fuera de los espacios de trabajo solo recuerda conversaciones fuera de los espacios de trabajo; los ajustes de memoria de cada espacio de trabajo pueden permitir más. Nunca usan la memoria de un asistente. El chat rápido no está incluido.",
+            casualLegacyExcluded: "Las conversaciones anteriores están excluidas, por lo que no se recuerda nada. Cámbielo en «Conversaciones anteriores».",
+            casualNewer: "Este ajuste lo guardó una versión más reciente de la app y no se puede cambiar aquí.",
+            casualExcludedDeletedAssistant: "Conversación de un asistente eliminado",
         },
         limits: {
             heading: "Límites del historial",

@@ -6527,6 +6527,12 @@ export const languageChineseTraditional = {
             "legacyIncluded": "已納入",
             "legacyLeftOut": "已排除",
             "legacyNotAsked": "尚未回答。首次開啟記憶時會詢問您。",
+            "casualHeading": "沒有助理的對話",
+            "casualLabel": "跨對話記憶",
+            "casualHelp": "沒有助理的對話之間可以互相回憶。預設情況下，工作區內的對話只回憶該工作區內的對話，工作區之外的對話只回憶工作區之外的對話；每個工作區的記憶設定可以允許更多。它們不會使用助理的記憶。不包括快速聊天。",
+            "casualLegacyExcluded": "舊對話已被排除，因此不會回憶任何內容。請在「舊對話」中變更。",
+            "casualNewer": "此設定由較新版本的應用程式儲存，無法在此處變更。",
+            "casualExcludedDeletedAssistant": "已刪除助理的對話",
         },
         "limits": {
             "heading": "歷史記錄上限",

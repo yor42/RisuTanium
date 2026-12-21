@@ -29,7 +29,7 @@ afterEach(() => {
 })
 
 const OPERATIONS: RefusalOperation[] = [
-    'set-flag', 'enable', 'change-answer', 'add-note', 'edit-note', 'delete-note', 'toggle-note', 'clear-notes', 'use-again', 'set-recall',
+    'set-flag', 'enable', 'change-answer', 'add-note', 'edit-note', 'delete-note', 'toggle-note', 'clear-notes', 'use-again', 'set-recall', 'enable-casual', 'set-casual',
 ]
 const REASONS: RefusalReason[] = [
     'container', 'absent', 'limit', 'deleting', 'unreadable', 'preset-gone', 'dismissed', 'no-host', 'failed',
@@ -83,6 +83,30 @@ describe('deleting', () => {
     test('differs from absent', () => {
         markAssistantDeleting(A)
         expect(refusalKey('set-flag', 'deleting', { assistantId: A })).not.toEqual(refusalKey('set-flag', 'absent', { assistantId: A }))
+    })
+})
+
+describe('the casual rules', () => {
+    test('an unreadable casual value is casualNewer for both operations', () => {
+        DBState.db.utilityMemory = { v: 1, casualChats: { v: 2, on: true, at: 1 } } as never
+        expect(refusalKey('set-casual', 'unreadable')).toEqual({ key: 'casualNewer' })
+        expect(refusalKey('enable-casual', 'unreadable')).toEqual({ key: 'casualNewer' })
+    })
+
+    test('enabling over an unreadable older-chats answer is newerLegacyChoice', () => {
+        DBState.db.utilityMemory = { v: 1, legacyChats: { v: 2, choice: 'include' } } as never
+        expect(refusalKey('enable-casual', 'unreadable')).toEqual({ key: 'newerLegacyChoice' })
+    })
+
+    test('container is newerContainer and the first write at the byte cap is refusal.fullSize; no assistant is named', () => {
+        expect(refusalKey('enable-casual', 'container')).toEqual({ key: 'newerContainer' })
+        expect(refusalKey('set-casual', 'container')).toEqual({ key: 'newerContainer' })
+        expect(refusalKey('enable-casual', 'limit')).toEqual({ key: 'refusal.fullSize', params: { kb: MAX_CONTAINER_BYTES / 1024 } })
+        expect(refusalKey('enable-casual', 'absent')).toEqual({ key: 'refusal.failed' })
+    })
+
+    test('a restore (use-again) of a chat entry refused on a newer container names the container', () => {
+        expect(refusalKey('use-again', 'container')).toEqual({ key: 'newerContainer' })
     })
 })
 

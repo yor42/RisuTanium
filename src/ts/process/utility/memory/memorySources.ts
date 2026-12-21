@@ -16,8 +16,11 @@ import { liveWorkspaceMemory, type WorkspaceMemoryRead } from '../workspace/work
  * Recall and `revalidate` share these rules, so a source that recall may offer is exactly one that the last check accepts.
  */
 
-/** Whose memory is read. Only an assistant's own memory exists; any other kind reads nothing. */
-export type MemoryOwner = { kind: 'assistant', assistantId: string }
+/**
+ * Whose memory is read: one assistant's own, or the memory shared by chats without an assistant (the casual owner, which
+ * reads no notes and no bound chat). Any other kind reads nothing.
+ */
+export type MemoryOwner = { kind: 'assistant', assistantId: string } | { kind: 'casual' }
 
 /** Where the asking conversation lives: outside every workspace, or in one workspace. */
 export type Place = { kind: 'none' } | { kind: 'workspace', id: string }
@@ -33,6 +36,8 @@ interface SourcePolicy {
     legacyIncluded: boolean
     /** `assistantId`, `conversationId` and `rawHash` of every readable suppression. */
     suppressed: ReadonlySet<string>
+    /** `conversationId` and `rawHash` of every readable left-out entry; it applies to the chat under whichever owner reads it. */
+    leftOut: ReadonlySet<string>
 }
 
 /** The workspace switch reads of one call, so a workspace is read once however many of its chats are candidates. */
@@ -42,6 +47,10 @@ const KEY_SEP = '\u0000'
 
 function suppressionKey(assistantId: string, conversationId: string, hash: string): string {
     return [assistantId, conversationId, hash].join(KEY_SEP)
+}
+
+function leftOutKey(conversationId: string, hash: string): string {
+    return [conversationId, hash].join(KEY_SEP)
 }
 
 function switchesOf(cache: SwitchCache, workspaceId: string): WorkspaceMemoryRead | { kind: 'gone' } {
@@ -58,8 +67,17 @@ function switchOn(cache: SwitchCache, workspaceId: string, which: 'personalIn' |
     return read.kind === 'switches' && read[which]
 }
 
+/** Whether the casual switch is on in the live container; an absent or unreadable switch reads off. */
+function casualMemoryOn(): boolean {
+    const state = readMemory(DBState.db.utilityMemory)
+    return state.kind === 'usable' && state.casual.state === 'readable' && state.casual.on
+}
+
 /** Whether the owner's memory is on right now. An unknown owner kind reads nothing. */
 export function ownerReadsMemory(owner: MemoryOwner): boolean {
+    if (owner.kind === 'casual') {
+        return casualMemoryOn()
+    }
     if (owner.kind !== 'assistant') {
         return false
     }
@@ -95,12 +113,18 @@ function sourcePlaceOf(item: Conversation): Place | null {
     return place.kind === 'unreadable' ? null : place
 }
 
-/** Whether the owner of the reader owns this conversation: the same bound assistant. An unreadable binding is not a binding. */
+/**
+ * Whether the owner of the reader owns this conversation: the same bound assistant, or, for the casual owner, no binding at all
+ * (in either mode). An unreadable binding is not a binding and belongs to nobody.
+ */
 function ownerMatches(owner: MemoryOwner, item: Conversation): boolean {
+    const binding = readAssistantBinding(item.record)
+    if (owner.kind === 'casual') {
+        return binding.kind === 'none'
+    }
     if (owner.kind !== 'assistant') {
         return false
     }
-    const binding = readAssistantBinding(item.record)
     return binding.kind === 'bound' && binding.id === owner.assistantId
 }
 
@@ -111,7 +135,7 @@ function readPolicy(): SourcePolicy | null {
         return null
     }
     if (state.kind === 'absent') {
-        return { legacyIncluded: false, suppressed: new Set() }
+        return { legacyIncluded: false, suppressed: new Set(), leftOut: new Set() }
     }
     const suppressed = new Set<string>()
     for (const view of state.suppressions) {
@@ -119,7 +143,13 @@ function readPolicy(): SourcePolicy | null {
             suppressed.add(suppressionKey(view.record.assistantId, view.record.conversationId, view.record.rawHash))
         }
     }
-    return { legacyIncluded: state.choice.state === 'readable' && state.choice.choice === 'include', suppressed }
+    const leftOut = new Set<string>()
+    for (const view of state.leftOut) {
+        if (view.record !== null) {
+            leftOut.add(leftOutKey(view.record.conversationId, view.record.rawHash))
+        }
+    }
+    return { legacyIncluded: state.choice.state === 'readable' && state.choice.choice === 'include', suppressed, leftOut }
 }
 
 /** Whether a saved conversation may be a source of this reader's memory for the asking conversation. */
@@ -147,8 +177,16 @@ export function noteIsSource(view: MemoryNoteView, reader: MemoryReader, cache: 
     return reader.place.kind === 'none' || switchOn(cache, reader.place.id, 'personalIn')
 }
 
+/**
+ * Whether the user told this owner's memory to forget the turn. A left-out entry applies to its chat whichever owner reads it
+ * (the chat already matched the owner); a suppression applies only to the assistant it names.
+ */
 function isSuppressed(policy: SourcePolicy, owner: MemoryOwner, source: SourceTurn): boolean {
-    return owner.kind === 'assistant' && policy.suppressed.has(suppressionKey(owner.assistantId, source.conversationId, rawHash(source.text)))
+    const hash = rawHash(source.text)
+    if (policy.leftOut.has(leftOutKey(source.conversationId, hash))) {
+        return true
+    }
+    return owner.kind === 'assistant' && policy.suppressed.has(suppressionKey(owner.assistantId, source.conversationId, hash))
 }
 
 /** The live notes that may be recalled by this reader. An inert or absent container gives none. */
@@ -210,4 +248,51 @@ export function itemCrossesPlace(reader: MemoryReader, item: { kind: 'note' } | 
         return false
     }
     return place.kind !== reader.place.kind || (place.kind === 'workspace' && reader.place.kind === 'workspace' && place.id !== reader.place.id)
+}
+
+/** Whose list a left-out row is shown in: one assistant's, or the profile's "chats without an assistant". */
+export type LeftOutScope = { kind: 'assistant', assistantId: string } | { kind: 'casual' }
+
+/** A left-out entry as a list shows it; `array` names the stored array that holds it, so an undo hits the right writer. */
+export interface LeftOutRow {
+    array: 'suppressed' | 'chatLeftOut'
+    conversationId: string
+    rawHash: string
+    at: number
+}
+
+/**
+ * The readable left-out entries a list shows, in stored order. An assistant's list holds its own `suppressed` entries and the
+ * `chatLeftOut` entries of the chats bound to it. The profile list holds every `chatLeftOut` entry whose chat is not bound to
+ * an assistant that exists: unbound chats, chats of a deleted assistant, chats with an unreadable binding and deleted chats.
+ * Nothing that counts toward the cap is left out of both lists.
+ */
+export function leftOutRows(scope: LeftOutScope): LeftOutRow[] {
+    const state = readMemory(DBState.db.utilityMemory)
+    if (state.kind !== 'usable') {
+        return []
+    }
+    const rows: LeftOutRow[] = []
+    if (scope.kind === 'assistant') {
+        for (const view of state.suppressions) {
+            if (view.record !== null && view.record.assistantId === scope.assistantId) {
+                rows.push({ array: 'suppressed', conversationId: view.record.conversationId, rawHash: view.record.rawHash, at: view.record.at })
+            }
+        }
+    }
+    const conversations = new Map(readableConversations().map((item) => [item.id, item]))
+    for (const view of state.leftOut) {
+        const record = view.record
+        if (record === null) {
+            continue
+        }
+        const item = conversations.get(record.conversationId)
+        const binding = item === undefined ? null : readAssistantBinding(item.record)
+        const boundTo = binding !== null && binding.kind === 'bound' && findAssistant(binding.id) !== undefined ? binding.id : null
+        const shownHere = scope.kind === 'assistant' ? boundTo === scope.assistantId : boundTo === null
+        if (shownHere) {
+            rows.push({ array: 'chatLeftOut', conversationId: record.conversationId, rawHash: record.rawHash, at: record.at })
+        }
+    }
+    return rows
 }

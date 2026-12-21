@@ -42,6 +42,8 @@ describe('a settings-only .rtb and the assistant memory', () => {
                 v: 1,
                 notes: [{ v: 1, id: 'n1', assistantId: 'a-1', audience: 'private', author: { kind: 'user' }, text: MARKER, createdAt: 1, updatedAt: 1 }],
                 legacyChats: { v: 1, choice: 'include', at: 1 },
+                casualChats: { v: 1, on: true, at: 1, marker: MARKER },
+                chatLeftOut: [{ v: 1, conversationId: 'c-1', rawHash: MARKER, at: 1 }],
             },
         })
         const reads: string[] = []

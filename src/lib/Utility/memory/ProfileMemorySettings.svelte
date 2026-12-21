@@ -2,11 +2,13 @@
     import { language } from '../../../lang'
     import { DBState } from '../../../ts/stores.svelte'
     import { DEFAULT_RECALL_COUNT, MAX_RECALL_COUNT, MIN_RECALL_COUNT, readMemory, type LegacyChoiceValue } from '../../../ts/process/utility/assistants/memoryModel'
-    import { changeAnswer, resetRecall, setRecall, type ActionResult } from './memoryActions'
+    import CasualExcluded from './CasualExcluded.svelte'
+    import { changeAnswer, resetRecall, setRecall, turnCasualMemoryOff, turnCasualMemoryOn, type ActionResult } from './memoryActions'
     import { memoryNoticeText } from './memoryNotice'
 
     /**
-     * The settings that every assistant shares: the number of recalled items and the answer about older chats. Both are read
+     * The settings that every assistant shares: the number of recalled items and the answer about older chats, and the memory of
+     * chats without an assistant (its switch and the messages left out of it). All are read
      * from the stored container (no local copy), so a refused or dismissed change leaves the controls showing what is stored.
      * `focusRequest` asks for one scroll and focus; `onfocusdone` clears the request.
      */
@@ -29,6 +31,9 @@
     const recallLocked = $derived(inert || recallUnreadable)
     const stored = $derived<LegacyChoiceValue | null>(memory.kind === 'usable' && memory.choice.state === 'readable' ? memory.choice.choice : null)
     const answerUnreadable = $derived(memory.kind === 'usable' && memory.choice.state === 'unreadable')
+    const casualNewer = $derived(memory.kind === 'usable' && memory.casual.state === 'unreadable')
+    const casualOn = $derived(memory.kind === 'usable' && memory.casual.state === 'readable' && memory.casual.on)
+    const casualLocked = $derived(inert || casualNewer)
 
     let notice = $state('')
     let section = $state<HTMLElement>()
@@ -60,6 +65,11 @@
     async function choose(event: MouseEvent & { currentTarget: HTMLButtonElement }, choice: LegacyChoiceValue): Promise<void> {
         notice = ''
         show(await changeAnswer(choice, event.currentTarget))
+    }
+
+    async function chooseCasual(event: MouseEvent & { currentTarget: HTMLButtonElement }, on: boolean): Promise<void> {
+        notice = ''
+        show(on ? await turnCasualMemoryOn(event.currentTarget) : turnCasualMemoryOff())
     }
 
     $effect(() => {
@@ -141,6 +151,31 @@
             </div>
         {/if}
     {/if}
+
+    <div class="flex flex-col gap-1 border-t border-darkborderc pt-3" data-testid="manager-memory-casual">
+        <h3 class="text-lg font-bold [overflow-wrap:anywhere]">{text.casualHeading}</h3>
+        <span id="{uid}-casual-label" class="text-textcolor2">{text.casualLabel}</span>
+        <div class="flex flex-wrap gap-2" role="group" aria-labelledby="{uid}-casual-label" aria-describedby="{uid}-casual-help">
+            {#each [true, false] as value (value)}
+                <button
+                    type="button"
+                    class="risu-focus-ring min-h-11 rounded-md border px-4 text-textcolor disabled:opacity-50 {casualOn === value ? 'border-borderc bg-selected/30' : 'border-darkborderc'}"
+                    aria-pressed={casualOn === value}
+                    disabled={casualLocked}
+                    data-testid="manager-memory-casual-{value ? 'on' : 'off'}"
+                    onclick={(event) => chooseCasual(event, value)}
+                >{value ? text.summaryOn : text.summaryOff}</button>
+            {/each}
+        </div>
+        <p id="{uid}-casual-help" class="text-sm text-textcolor2" data-testid="manager-memory-casual-help">{text.casualHelp}</p>
+        {#if casualNewer}
+            <p class="text-sm text-textcolor2" data-testid="manager-memory-casual-newer">{text.casualNewer}</p>
+        {/if}
+        {#if casualOn && stored === 'exclude'}
+            <p class="text-sm text-textcolor2" data-testid="manager-memory-casual-legacy">{text.casualLegacyExcluded}</p>
+        {/if}
+        <CasualExcluded />
+    </div>
 
     <p role="status" aria-live="polite" class="text-sm text-draculared" data-testid="manager-memory-profile-notice">{notice}</p>
 </section>

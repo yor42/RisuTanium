@@ -57,3 +57,68 @@ Session `hybridmem`, 2026-12-21, from origin/main 1d237a8b2. Refs #2406, #2150.
 ## Next stage
 
 S2a (#2413, casual pool) starts off current origin/main once lane A reports the S1 PR merged. It reads this file, `PLAN.md`, `Agents/mc/hybridmem.md` and the source. S3 must add a row that the footer reads the shown reply's member as the store kept it (reviewer note N1/N6).
+
+## S2a (#2413 part): casual pool, per-chat left-out list, casual switch (branch `claude/hybridmem-s2a`)
+
+Session `hybridmem`, 2026-12-21, from origin/main 208a5e621 (S1 merged as #2549). Refs #2413, #2150.
+
+- Built:
+  - New container keys `casualChats {v:1,on,at}` and `chatLeftOut[]`, read in `assistants/memoryModel.ts`. A non-array `chatLeftOut` makes the container inert.
+  - New writers in `memoryStore.ts`: `setCasualMemory`, `leaveOutChatMessage` and `restoreChatMessage`. They spread the raw container and keep unknown keys.
+  - `enableCasualMemory` in `memoryEnable.ts`.
+  - The casual owner in `memory/memorySources.ts`. It reads unbound chats only and no notes. `chatLeftOut` applies at recall and at revalidate.
+  - `memoryReaderFor` gives the casual reader to an unbound chat when the switch is on.
+  - The used-memory owner `{kind:'casual'}` in `conversations/usedMemory.ts`.
+  - UI in `ProfileMemorySettings.svelte` ("Chats without an assistant"), `ExcludedList.svelte` (new), `CasualExcluded.svelte` (new) and `AssistantExcluded.svelte`.
+  - 6 `utility.memory.casual*` keys, with all 7 locales done by the translator.
+- Gate 2: opus-reviewer, round 1 [EDITORIAL] (E1 to E4), no substantive findings.
+  - E1: `casualHelp` reworded and retranslated.
+  - E2: a cap case with one unreadable entry that answers `ok` was added to `memoryStore.svelte.test.ts`.
+  - E3 and E4: wording in the PR body.
+- Evidence:
+  - 18 targeted files: 409 passed; the 7 localeParity failures went once the locales were added.
+  - svelte-check: 0 errors.
+  - The implementer's 19 scratch mutants were all killed. The reviewer ran 11 of its own: RX2 survived until E2's case was added.
+  - The send-path R rows (T20, T22, T23, T15-casual) are red against MB1, which restores the base `memoryReaderFor`. T26 and T28b are red against M25 and M27. A true base run fails at import.
+- Help-copy condition from S1: met. S2a ships the casual behaviour that the S1 workspace-switch help names.
+- Known limitation (MC-14499, scope cut, follow-up #2531): Quick Chat is kept out of the pool only by its default-assistant preselection in `hybridEntry.ts` `enterQuickChatConversation`. A Quick Chat that opens or becomes unbound joins the pool when the switch is on. That happens when:
+  - the assistant is removed;
+  - there is no default assistant;
+  - the default cannot start Hybrid;
+  - the workspace is locked.
+
+## Next stages: fresh sessions (lane A stages S3 and S2b, one session each, after S2a merges)
+
+Each session branches off current origin/main and reads:
+- this file;
+- `PLAN.md` (the section named below, plus "Invariants and compatibility", "Required tests", "Mutants to kill", "UI copy" and the Gate 1 dispositions);
+- `Agents/mc/hybridmem.md`;
+- the source.
+
+Each is Tier 2 with an opus-reviewer Gate 2, and adds en.ts keys with all 7 locales done by the translator (MC-058). Rulings: MC-14490 to MC-14498 are product rulings; MC-14499 is a scope cut (background only).
+
+### S3 (#2408): "Used memory (N)" footer, resolve, forget this
+
+- Plan: `PLAN.md` "### S3: footer, resolve, forget" and "UI copy" S3.
+- Acceptance: A8. The footer count, rows by status, the `gone` row without a title, matched words, "Forget this" only on `in`, and recall stopping after a forget.
+- Tests: T40, T41, T42, T43 and T68. T68 is about a chat bound later, so it may need S2b's writer; if so, place its binding with `newConversationRecord({ assistantId })` or move it to S2b.
+- Mutants: M40 to M43.
+- Files: `memory/usedMemoryView.ts` (new), `src/lib/Utility/memory/UsedMemory.svelte` (new), `memoryActions.ts`, `memoryRefusalKey.ts`, `memoryNotice.ts`, `src/lib/Utility/UtilityScreen.svelte`, `src/lang/*`. Tests: `tests/usedMemoryView.svelte.test.ts` (new), `src/lib/Utility/tests/UsedMemory.svelte.test.ts` (new), `tests/hybridMemorySend.svelte.test.ts`.
+- Owed row (S1 Gate 2 reviewer, mutants N1 and N6): a test that the footer of the shown reply reads the `usedMemory` member as the store kept it, after `fitUsedMemory` trimmed it. The row must kill a mutant that removes the send path's update of the shown reply's member from the stored turn in `utilityConversation.svelte.ts`.
+- Owed copy: the `refusal.fullLeftOut` key and its `memoryNotice.ts` mapping, now that "Forget this" can reach the `chatLeftOut` cap (deferred from S2a).
+- Gate 2 contract: display only, plus the ui-copy review.
+- MC block: MC-14510 to MC-14514.
+
+### S2b (#2413 rest): bind a saved chat to an assistant later
+
+- Plan: `PLAN.md` "### S2b: bind-later", including the Gate 1 round 3 edits G1 to G5.
+- Acceptance: A9.
+- Tests: T60 to T67 (T64b with the `limits.totalBytes` fixture and the disarm-window case) and T65.
+- Mutants: M60 to M66.
+- Files: `conversations/conversationStore.ts`, `conversationModel.ts`, `schedules/scheduleList.ts`, `runCommands.ts`, `utilityConversation.svelte.ts`, `src/lib/Utility/UtilityScreen.svelte`, `src/lang/*`. Tests: `tests/conversationStore.svelte.test.ts`, `assistantBinding.svelte.test.ts`, `schedules/tests/runCommands.test.ts`, `saveOnHide.conversations.store2.svelte.test.ts`, `tests/hybridMemorySend.svelte.test.ts`, `tests/usedMemoryView.svelte.test.ts`, and `src/lib/Utility/tests/UtilityScreen.bind.svelte.test.ts` (new).
+- Rulings: MC-14490, and MC-14498 items 1, 2, 9 and 10. Binding disarms armed runs, and the confirm names the preset change and the scheduled runs.
+- Condition: `openFolderRun` has no production caller, so binding grants no folder authority. Recheck this before relying on it.
+- Gate 2 contract: binding mutation and arm consent.
+- MC block: MC-14515 to MC-14519.
+
+Order: S3 and S2b both change `utilityConversation.svelte.ts`, `UtilityScreen.svelte` and `src/lang/*`, so they run one after the other. The plan's order is S3 first. If S2b goes first, T68 moves with it.

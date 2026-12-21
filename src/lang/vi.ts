@@ -6482,6 +6482,12 @@ export const languageVietnamese = {
             legacyIncluded: "Đã đưa vào",
             legacyLeftOut: "Đã loại ra",
             legacyNotAsked: "Chưa trả lời. Bạn sẽ được hỏi khi bật bộ nhớ lần đầu.",
+            casualHeading: "Cuộc trò chuyện không có trợ lý",
+            casualLabel: "Bộ nhớ giữa các cuộc trò chuyện",
+            casualHelp: "Các cuộc trò chuyện không có trợ lý có thể nhớ lại lẫn nhau. Theo mặc định, cuộc trò chuyện trong một không gian làm việc chỉ nhớ lại các cuộc trò chuyện của không gian làm việc đó, còn cuộc trò chuyện ngoài các không gian làm việc chỉ nhớ lại các cuộc trò chuyện ngoài các không gian làm việc; cài đặt bộ nhớ của từng không gian làm việc có thể cho phép nhiều hơn. Chúng không bao giờ dùng bộ nhớ của trợ lý. Trò chuyện nhanh không được bao gồm.",
+            casualLegacyExcluded: "Các cuộc trò chuyện cũ bị loại trừ nên không có gì được nhớ lại. Hãy thay đổi trong mục Cuộc trò chuyện cũ.",
+            casualNewer: "Cài đặt này được lưu bởi phiên bản mới hơn của ứng dụng và không thể thay đổi ở đây.",
+            casualExcludedDeletedAssistant: "Cuộc trò chuyện của trợ lý đã xóa",
         },
         limits: {
             heading: "Giới hạn lịch sử",

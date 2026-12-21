@@ -192,6 +192,19 @@ describe('T-B2: recall', () => {
     test('an empty list renders an empty block', () => {
         expect(renderMemoryBlock([])).toBe('')
     })
+
+    const NL = String.fromCharCode(10)
+
+    test('the casual owner has its own header and the same tags; the assistant header never names it', () => {
+        const items: RecalledItem[] = [{ kind: 'turn', conversationId: 'c1', turnId: 't1', role: 'user', rawHash: 'h', text: 'a thing' }]
+        const casual = renderMemoryBlock(items, 'casual')
+        const assistant = renderMemoryBlock(items, 'assistant')
+
+        expect(casual.split(NL)[0]).toMatch(/^Shared chat memory\./)
+        expect(casual.split(NL).slice(1)).toEqual(assistant.split(NL).slice(1))
+        expect(assistant).toBe(renderMemoryBlock(items))
+        expect(assistant.split(NL)[0]).toMatch(/^Assistant memory\./)
+    })
 })
 
 describe('T-B2: revalidate', () => {

@@ -15,9 +15,11 @@ import { type Conversation, type Placeholder, type Turn } from '../conversations
 import {
     appendUserTurn, continueCapped, createConversation, deleteConversation, newConversationRecord, resetConversationWriter, setConversationHooks, settleAssistantTurn,
 } from '../conversations/conversationStore'
-import { memorySourceTurns, turnIsStillSource, type MemoryReader } from '../memory/memorySources'
+import { createAssistant } from '../assistants/assistantStore'
+import { leaveOutChatMessage } from '../assistants/memoryStore'
+import { leftOutRows, memorySourceTurns, ownerReadsMemory, turnIsStillSource, type MemoryReader } from '../memory/memorySources'
 
-type Db = { utilityConversations?: Array<Conversation | Placeholder>, utilityMemory?: unknown }
+type Db = { utilityConversations?: Array<Conversation | Placeholder>, utilityMemory?: unknown, taskPresets?: unknown[] }
 const db = () => DBState.db as unknown as Db
 
 const A = 'assistant-a'
@@ -197,5 +199,121 @@ describe('T-B1: suppression', () => {
         db().utilityMemory = { v: 1, legacyChats: include }
         expect(deleteConversation('s1')).toBe(true)
         expect(turnIsStillSource(reader, 'asking', 's1', 's1-u', hash)).toBe(false)
+    })
+})
+
+describe('S2a: the casual owner and the chat-keyed left-out list', () => {
+    const casualReader: MemoryReader = { owner: { kind: 'casual' }, place: { kind: 'none' } }
+    const casualOn = { v: 1, on: true, at: 1 }
+    const memory = (extra: Record<string, unknown> = {}) => ({ v: 1, legacyChats: include, casualChats: casualOn, ...extra })
+    const casualIds = () => [...new Set(memorySourceTurns(casualReader, 'asking').map((source) => source.conversationId))]
+
+    test('T20: casual off, absent or unreadable gives no reader; on reads unbound chats of both modes only', () => {
+        seed('unbound-hybrid', { assistantId: undefined })
+        seed('unbound-utility', { assistantId: undefined, mode: 'utility' })
+        seed('bound')
+        seed('unreadable-binding', { assistantId: 7 })
+        seed('empty-binding', { assistantId: '' })
+
+        for (const stored of [undefined, { v: 1, legacyChats: include }, memory({ casualChats: { v: 1, on: false, at: 1 } }), memory({ casualChats: { v: 2, on: true, at: 1 } }), memory({ casualChats: 'on' })]) {
+            db().utilityMemory = stored
+            expect(ownerReadsMemory(casualReader.owner)).toBe(false)
+        }
+        db().utilityMemory = memory()
+        expect(ownerReadsMemory(casualReader.owner)).toBe(true)
+        expect(casualIds()).toEqual(['unbound-hybrid', 'unbound-utility'])
+    })
+
+    test('T20: the casual owner reads no notes, and an assistant never reads an unbound chat', () => {
+        seed('unbound', { assistantId: undefined })
+        seed('bound')
+
+        expect(ids()).toEqual(['bound'])
+        db().utilityMemory = memory({ notes: [{ v: 1, id: 'n1', assistantId: A, audience: 'private', author: { kind: 'user' }, text: 'a note', createdAt: 1, updatedAt: 1 }] })
+        expect(memorySourceTurns(casualReader, 'asking').map((source) => source.conversationId)).toEqual(['unbound', 'unbound'])
+        expect(casualIds()).toEqual(['unbound'])
+    })
+
+    test('T20: the legacy gate and the asking chat apply to the casual owner', () => {
+        seed('legacy-era', { assistantId: undefined, markerEra: undefined })
+        seed('asking', { assistantId: undefined })
+        db().utilityMemory = memory({ legacyChats: { v: 1, choice: 'exclude', at: 1 } })
+
+        expect(casualIds()).toEqual([])
+        db().utilityMemory = memory()
+        expect(casualIds()).toEqual(['legacy-era'])
+    })
+
+    test('T28: a left-out entry hides the turn from the casual owner, and, once the chat carries A, from A', () => {
+        seed('s1', { assistantId: undefined })
+        const hash = rawHash('question of s1')
+        expect(leaveOutChatMessage({ conversationId: 's1', rawHash: hash })).toEqual({ ok: true })
+        db().utilityMemory = memory(db().utilityMemory as Record<string, unknown>)
+
+        expect(memorySourceTurns(casualReader, 'asking').map((source) => source.text)).toEqual(['answer of s1'])
+        seed('s2')
+        db().utilityMemory = memory({
+            chatLeftOut: [{ v: 1, conversationId: 's2', rawHash: rawHash('question of s2'), at: 1 }],
+        })
+        expect(memorySourceTurns(reader, 'asking').map((source) => source.text)).toEqual(['answer of s2'])
+    })
+
+    test('T28: a suppression for A never applies to the casual owner', () => {
+        seed('s1', { assistantId: undefined })
+        db().utilityMemory = memory({ suppressed: [{ v: 1, assistantId: A, conversationId: 's1', rawHash: rawHash('question of s1'), at: 1 }] })
+
+        expect(memorySourceTurns(casualReader, 'asking').map((source) => source.text)).toContain('question of s1')
+    })
+
+    test('T28b: an entry written after the recall drops the item at the last check, for a casual reader and an assistant reader', () => {
+        seed('unbound', { assistantId: undefined })
+        seed('bound')
+        db().utilityMemory = memory()
+        const unboundHash = rawHash('question of unbound')
+        const boundHash = rawHash('question of bound')
+        expect(turnIsStillSource(casualReader, 'asking', 'unbound', 'unbound-u', unboundHash)).toBe(true)
+        expect(turnIsStillSource(reader, 'asking', 'bound', 'bound-u', boundHash)).toBe(true)
+
+        db().utilityMemory = memory({
+            chatLeftOut: [
+                { v: 1, conversationId: 'unbound', rawHash: unboundHash, at: 1 },
+                { v: 1, conversationId: 'bound', rawHash: boundHash, at: 1 },
+            ],
+        })
+
+        expect(turnIsStillSource(casualReader, 'asking', 'unbound', 'unbound-u', unboundHash)).toBe(false)
+        expect(turnIsStillSource(reader, 'asking', 'bound', 'bound-u', boundHash)).toBe(false)
+    })
+
+    test('M32 guard: a chat bound after the recall is no longer a source of the casual owner', () => {
+        seed('s1', { assistantId: undefined })
+        db().utilityMemory = memory()
+        const hash = rawHash('question of s1')
+        expect(turnIsStillSource(casualReader, 'asking', 's1', 's1-u', hash)).toBe(true)
+        const list = db().utilityConversations as Conversation[]
+        list.find((item) => item.id === 's1')!.record.assistantId = A
+
+        expect(turnIsStillSource(casualReader, 'asking', 's1', 's1-u', hash)).toBe(false)
+    })
+
+    test('T29: the lists split the chat entries by the live owner of their chat; a suppression stays with its assistant', () => {
+        db().taskPresets = [{ id: 'p-1', name: 'One' }]
+        const live = (createAssistant({ presetId: 'p-1', name: 'live' }) as { id: string }).id
+        seed('mine', { assistantId: live })
+        seed('free', { assistantId: undefined })
+        seed('orphan', { assistantId: 'deleted-assistant' })
+        seed('broken', { assistantId: 7 })
+        const entry = (conversationId: string) => ({ v: 1, conversationId, rawHash: 'h', at: 1 })
+        db().utilityMemory = {
+            v: 1,
+            suppressed: [{ v: 1, assistantId: live, conversationId: 'mine', rawHash: 'own', at: 2 }, { v: 1, assistantId: 'other', conversationId: 'mine', rawHash: 'x', at: 2 }],
+            chatLeftOut: [entry('mine'), entry('free'), entry('orphan'), entry('broken'), entry('deleted-chat'), 'junk'],
+        }
+
+        expect(leftOutRows({ kind: 'assistant', assistantId: live }).map((row) => [row.array, row.conversationId])).toEqual([['suppressed', 'mine'], ['chatLeftOut', 'mine']])
+        expect(leftOutRows({ kind: 'casual' }).map((row) => row.conversationId)).toEqual(['free', 'orphan', 'broken', 'deleted-chat'])
+        expect(leftOutRows({ kind: 'assistant', assistantId: 'deleted-assistant' })).toEqual([])
+        db().utilityMemory = { v: 1, chatLeftOut: {} }
+        expect(leftOutRows({ kind: 'casual' })).toEqual([])
     })
 })
