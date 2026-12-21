@@ -2,6 +2,7 @@ package io.github.yor42.risutanium
 
 import android.app.Activity
 import android.content.Intent
+import android.net.Uri
 import androidx.activity.result.ActivityResult
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
@@ -38,6 +39,7 @@ class SafTreePlugin(activity: Activity) : Plugin(activity) {
           Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
           Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
       )
+      intent.putExtra(SafTreePolicy.EXTRA_INITIAL_URI, Uri.parse(SafTreePolicy.INTERNAL_STORAGE_ROOT_URI))
       startActivityForResult(invoke, intent, "pickResult")
     } catch (error: Throwable) {
       settle(invoke) { it.reject(SafTreePolicy.kindFor(error)) }

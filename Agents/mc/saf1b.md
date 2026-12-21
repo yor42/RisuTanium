@@ -26,3 +26,10 @@ The measure-only `saf_selftest` runs on a pre-made folder `RisuSafSelftest` hold
 - Tag: device measurement. Source: `Agents/Tools/saf-spike/` phases `p2` and `p4`, Note 9 phone 2, tree `home:saf1b-probe`.
 
 On externalstorage, through a detached descriptor and `android.system.Os` calls: `rw` ftruncate 100 to 40 to 160 gave fstat and provider sizes 40 and 160; a `wt` open then a 37-byte write and fsync gave size 37 with matching content, and a zero-byte `wt` open gave size 0. Zero fill on extension was not checked there; the selftest step repeats it through Rust's descriptor route. So `SAF_SET_LEN` stays true and the P-4 stop rule did not fire.
+
+### MC-14133 — S1b picker opens in Internal storage, 2026-12-21
+
+- Kind: product ruling (the maintainer ruled it on #2446 on 2026-12-21; the #1920 owner chose always, not only measure builds)
+- Tag: picker behaviour. Source: issue #2446, the #2436 acceptance run on Note 9 phone 1.
+
+`folder_pick` passes `DocumentsContract.EXTRA_INITIAL_URI` set to the Internal storage root (`content://com.android.externalstorage.documents/document/primary%3A`) on every build, not only the measure build. The app accepts Internal storage only, so a picker that opens on the Downloads root leads a user to a folder that comes back through the Downloads provider and is refused as provider-unsupported; opening on Internal storage removes that dead end for people as well as for the scripted D-8 run. The extra is a hint: the user can still navigate elsewhere and the refusal stays the guard.

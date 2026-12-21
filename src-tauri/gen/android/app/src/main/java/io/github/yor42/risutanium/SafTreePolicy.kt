@@ -11,6 +11,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 object SafTreePolicy {
   const val DIRECTORY_MIME = "vnd.android.document/directory"
 
+  // DocumentsContract.EXTRA_INITIAL_URI, kept as a literal so this file stays free of Android types.
+  const val EXTRA_INITIAL_URI = "android.provider.extra.INITIAL_URI"
+
+  // The app accepts Internal storage only; a picker opened on the Downloads root returns a
+  // Downloads-provider tree that is refused.
+  const val INTERNAL_STORAGE_ROOT_URI = "content://com.android.externalstorage.documents/document/primary%3A"
+
   // A listing above this many rows is refused rather than cut short: a silently truncated listing would
   // read as a complete folder.
   const val MAX_ROWS = 100_000

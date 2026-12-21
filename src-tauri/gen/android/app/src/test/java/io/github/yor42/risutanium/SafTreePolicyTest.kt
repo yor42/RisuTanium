@@ -254,6 +254,15 @@ class SafTreePolicyTest {
   }
 
   @Test
+  fun pickerOpensInInternalStorage() {
+    // The app accepts Internal storage only; a picker that opens on the Downloads root hands back a
+    // Downloads-provider tree the app refuses.
+    assertEquals("android.provider.extra.INITIAL_URI", SafTreePolicy.EXTRA_INITIAL_URI)
+    assertEquals(android.provider.DocumentsContract.EXTRA_INITIAL_URI, SafTreePolicy.EXTRA_INITIAL_URI)
+    assertEquals("content://com.android.externalstorage.documents/document/primary%3A", SafTreePolicy.INTERNAL_STORAGE_ROOT_URI)
+  }
+
+  @Test
   fun afterCallTagsEveryPostCallFailureUncertain() {
     val failures = listOf<Throwable>(
       java.io.IOException("io"),
