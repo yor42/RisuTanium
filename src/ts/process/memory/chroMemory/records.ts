@@ -1,4 +1,5 @@
 import type { OpenAIChat } from '../../index.svelte'
+import { replaceThoughtsBlocks } from '../../../parser/thoughts'
 
 export const FIRST_MESSAGE_ID = '#first'
 
@@ -77,12 +78,12 @@ export function rawHashOf(key: object, data: string): string {
     return hash
 }
 
-const THOUGHTS = /<Thoughts>(.+?)<\/Thoughts>/gms
 const ASSET_PROMPT = /\{\{asset_?prompt::(.+?)\}\}/gmsiu
 
 /** The message loop's text after its two later removals; the sent content minus the speaker wrap. */
 export function recordTextOf(preWrap: string): string {
-    return preWrap.replace(THOUGHTS, '').replace(ASSET_PROMPT, '')
+    // The same nesting-aware scan as the message loop, so a record never keeps a stray closing tag of a nested block.
+    return replaceThoughtsBlocks(preWrap, () => '', { stripTrailingNewlines: true }).replace(ASSET_PROMPT, '')
 }
 
 /** How many of the newest user messages feed the keyword rank (the newest plus the ones before it); the vector query always stays on the newest alone. */

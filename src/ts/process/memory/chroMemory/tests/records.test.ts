@@ -27,6 +27,15 @@ describe('recordTextOf', () => {
         expect(recordTextOf('a <Thoughts>secret\nmore</Thoughts>b {{asset_prompt::draw a cat}}c {{AssetPrompt::x}}d')).toBe('a b c d')
         expect(recordTextOf('plain *action* "speech" <b>tag</b>')).toBe('plain *action* "speech" <b>tag</b>')
     })
+
+    test('nested thoughts blocks are removed whole, as in the message loop', () => {
+        expect(recordTextOf('a <Thoughts>x <Thoughts>y</Thoughts> z</Thoughts>b')).toBe('a b')
+        expect(recordTextOf('a <Thoughts>x</Thoughts>\n\nb')).toBe('a b')
+    })
+
+    test('an unclosed outer block stays text and a closed block inside it is still removed', () => {
+        expect(recordTextOf('<Thoughts>open <Thoughts>y</Thoughts> tail')).toBe('<Thoughts>open  tail')
+    })
 })
 
 describe('createSendCapture', () => {

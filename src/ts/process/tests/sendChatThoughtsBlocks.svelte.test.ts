@@ -431,4 +431,11 @@ describe('a stored message with several <Thoughts> blocks', () => {
         expect(assistant.content).not.toContain('<Thoughts>')
         expect(assistant.thoughts).toHaveLength(0)
     })
+
+    test('reproducer: the newlines right after a removed block are not sent, and other whitespace stays', async () => {
+        const prompt = await sentPrompt('A <Thoughts>ONE</Thoughts>\n\nB <Thoughts>TWO</Thoughts>  \nC')
+        const assistant = assistantOf(prompt)
+
+        expect(assistant.content).toBe('A B   \nC')
+    })
 })
