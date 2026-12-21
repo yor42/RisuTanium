@@ -32,4 +32,4 @@
     }
 </script>
 
-<ExcludedList {rows} heading={text.excludedHeading} testid="manager-memory-excluded" part="manager-memory-excluded" {assistantId} {onfocusfallback} />
+<ExcludedList {rows} heading={text.excludedHeading} testid="manager-memory-excluded" {assistantId} {onfocusfallback} />

@@ -24,4 +24,4 @@
     }
 </script>
 
-<ExcludedList {rows} heading={text.excludedHeading} testid="manager-memory-casual-excluded" part="manager-memory-excluded" />
+<ExcludedList {rows} heading={text.excludedHeading} testid="manager-memory-casual-excluded" />

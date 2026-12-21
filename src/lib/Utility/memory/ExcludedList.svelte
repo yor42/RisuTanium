@@ -18,21 +18,20 @@
     /**
      * The rows of a list of messages left out of memory, each with a way to use it again. Nothing is shown while there are no
      * rows. A row undoes through the writer of the array that holds it: `unsuppressSource` for an assistant's own entry
-     * (`assistantId` names it), `restoreChatMessage` for a chat's entry. `testid` is the prefix of the test ids and `part` the
-     * theme part of the section.
+     * (`assistantId` names it), `restoreChatMessage` for a chat's entry. `testid` is the prefix of the test ids; the theme part
+     * is the literal `manager-memory-excluded`, which the manager part census requires.
      */
     interface Props {
         rows: readonly ExcludedRow[]
         heading: string
         testid: string
-        part: string
         /** The assistant of the `suppressed` rows; a list with none holds only chat entries. */
         assistantId?: string
         /** Called when the last row went away and focus has nowhere to go inside this list. */
         onfocusfallback?: () => void
     }
 
-    let { rows, heading, testid, part, assistantId, onfocusfallback }: Props = $props()
+    let { rows, heading, testid, assistantId, onfocusfallback }: Props = $props()
 
     const uid = $props.id()
     const text = $derived(language.utility.memory)
@@ -92,7 +91,7 @@
 </script>
 
 {#if rows.length > 0}
-    <section bind:this={root} class="flex flex-col gap-2 border-t border-darkborderc pt-4" aria-labelledby="{uid}-heading" data-testid={testid} data-part={part}>
+    <section bind:this={root} class="flex flex-col gap-2 border-t border-darkborderc pt-4" aria-labelledby="{uid}-heading" data-testid={testid} data-part="manager-memory-excluded">
         <h3 id="{uid}-heading" class="text-lg font-bold [overflow-wrap:anywhere]">{heading}</h3>
         <ul class="flex flex-col gap-2">
             {#each rows as row, index (keyOf(row))}
