@@ -393,7 +393,8 @@ export class NodeStorage{
             }
         })).json()
 
-        if(data.status === 'unset'){
+        let status = data.status
+        if(status === 'unset'){
             const digest = await digestPassword(await promptNonBlankPassword(language.setNodePassword))
             const set = await fetch('/api/set_password',{
                 method: "POST",
@@ -404,14 +405,19 @@ export class NodeStorage{
                     'content-type': 'application/json'
                 }
             })
-            if(set.status < 200 || set.status >= 300){
+            if(set.status >= 200 && set.status < 300){
+                // The server knows a key pair only after a login, so the password
+                // just set is used once more to register this browser's pair.
+                await this.login(digest)
+                return
+            }
+            if(set.status !== 400 || await set.text() !== 'already set'){
                 throw `Setting the password failed (${set.status})`
             }
-            // The server knows a key pair only after a login, so the password
-            // just set is used once more to register this browser's pair.
-            await this.login(digest)
+            // Another tab set the password first, so ask for it like on a new device.
+            status = 'incorrect'
         }
-        else if(data.status === 'incorrect'){
+        if(status === 'incorrect'){
             await this.login(await digestPassword(await promptNonBlankPassword(language.inputNodePassword)))
         }
     }

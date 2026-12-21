@@ -2,6 +2,7 @@ import { MCPClientLike } from "./internalmcp";
 import type { MCPTool, RPCToolCallContent } from "./mcplib";
 import { fetchNative } from "../../globalApi.svelte";
 import { alertInput } from "../../alert";
+import { ALERT_INPUT_CANCEL } from "../../alertCancel";
 import { language } from "src/lang";
 import localforage from "localforage";
 import { GOOGLE_SEARCH_STORE } from "../../drive/rtb/sideStoreConfig";
@@ -30,12 +31,41 @@ interface ImageSearchArgs {
 interface GoogleSearchCredentials {
     apiKey: string;
     searchEngineId: string;
+    baseUrl?: string;
+}
+
+export const DEFAULT_GOOGLE_SEARCH_BASE_URL = "https://customsearch.googleapis.com/customsearch/v1";
+
+/**
+ * The address the API key is sent to. Blank means Google. Anything else must be a plain https address
+ * (no credentials, query or fragment, since the key and engine ID are appended as the query), so the key
+ * never travels over http or to an address the URL parser reads differently from the check.
+ */
+export function resolveGoogleSearchBaseUrl(baseUrl?: string): string {
+    const trimmed = baseUrl?.trim();
+    if (!trimmed) {
+        return DEFAULT_GOOGLE_SEARCH_BASE_URL;
+    }
+    let parsed: URL;
+    try {
+        parsed = new URL(trimmed);
+    } catch {
+        throw new Error('Custom Search API address is not a valid address');
+    }
+    if (parsed.protocol !== 'https:') {
+        throw new Error('Custom Search API address must start with https://');
+    }
+    if (parsed.username || parsed.password || parsed.search || parsed.hash || parsed.href.includes('?') || parsed.href.includes('#')) {
+        throw new Error('Custom Search API address cannot contain a login, query or fragment');
+    }
+    return parsed.href;
 }
 
 export class GoogleSearchClient extends MCPClientLike {
     private initialized: boolean = false;
     private API_KEY = "";
     private SEARCH_ENGINE_ID = "";
+    private BASE_URL = DEFAULT_GOOGLE_SEARCH_BASE_URL;
     private credentialsStorage = localforage.createInstance(GOOGLE_SEARCH_STORE);
 
     constructor() {
@@ -59,6 +89,8 @@ export class GoogleSearchClient extends MCPClientLike {
         if (storedCredentials && storedCredentials.apiKey && storedCredentials.searchEngineId) {
             this.API_KEY = storedCredentials.apiKey;
             this.SEARCH_ENGINE_ID = storedCredentials.searchEngineId;
+            // A saved address is checked again on every load: one that is not https (a restored backup, a hand edit) is refused, never called.
+            this.BASE_URL = resolveGoogleSearchBaseUrl(storedCredentials.baseUrl);
             return;
         }
 
@@ -72,15 +104,24 @@ export class GoogleSearchClient extends MCPClientLike {
             throw new Error('Google Custom Search Engine ID is required');
         }
 
+        // A cleared field means Google; Cancel, Back and Escape end the setup with nothing saved.
+        const address = await alertInput(language.alerts.googleSearchEnterAddress, undefined, DEFAULT_GOOGLE_SEARCH_BASE_URL, { cancel: ALERT_INPUT_CANCEL });
+        if (address === ALERT_INPUT_CANCEL) {
+            throw new Error('Custom Search API address was cancelled');
+        }
+        const baseUrl = resolveGoogleSearchBaseUrl(address);
+
         const credentials: GoogleSearchCredentials = {
             apiKey: apiKey.trim(),
-            searchEngineId: searchEngineId.trim()
+            searchEngineId: searchEngineId.trim(),
+            baseUrl
         };
 
         await this.credentialsStorage.setItem('google-search-creds', credentials);
         
         this.API_KEY = credentials.apiKey;
         this.SEARCH_ENGINE_ID = credentials.searchEngineId;
+        this.BASE_URL = baseUrl;
     }
 
     async getToolList(): Promise<MCPTool[]> {
@@ -140,7 +181,7 @@ export class GoogleSearchClient extends MCPClientLike {
     }
 
     private buildSearchUrl(query: string, extraParams: Record<string, string>): string {
-        const baseUrl = "https://customsearch.googleapis.com/customsearch/v1";
+        const baseUrl = resolveGoogleSearchBaseUrl(this.BASE_URL);
         const params = new URLSearchParams({
             key: this.API_KEY,
             cx: this.SEARCH_ENGINE_ID,
@@ -283,5 +324,6 @@ export class GoogleSearchClient extends MCPClientLike {
         this.initialized = false;
         this.API_KEY = "";
         this.SEARCH_ENGINE_ID = "";
+        this.BASE_URL = DEFAULT_GOOGLE_SEARCH_BASE_URL;
     }
 }

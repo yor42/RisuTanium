@@ -10,7 +10,7 @@
  * modules and the parser; the stores and `src/ts/util` are the real ones.
  */
 import { flushSync, mount, unmount } from 'svelte'
-import { writable } from 'svelte/store'
+import { get, writable } from 'svelte/store'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
 vi.mock('../ChatScreens/Chat.svelte', () => ({
@@ -49,7 +49,7 @@ import BookmarkList from './BookmarkList.svelte'
 let target: HTMLElement | null = null
 let instance: ReturnType<typeof mount> | null = null
 
-function showList(): HTMLElement {
+function showList(bookmarks: string[] = ['m0', 'm1']): HTMLElement {
     DBState.db = {
         characters: [{
             chaId: 'c0', name: 'Char', type: 'character', chatPage: 0, image: '', largePortrait: false,
@@ -59,7 +59,7 @@ function showList(): HTMLElement {
                     { role: 'user', data: 'first message text', chatId: 'm0' },
                     { role: 'char', data: 'second message text', chatId: 'm1' },
                 ],
-                bookmarks: ['m0', 'm1'],
+                bookmarks,
                 bookmarkNames: {},
             }],
         }],
@@ -96,18 +96,61 @@ describe('BookmarkList accessible names', () => {
 
     test('regression reproducer: the controls carry the meaning-bearing names', () => {
         const root = showList()
-        expect(headerButtons(root).map(controlName)).toEqual([language.expandAll, language.uiCommon.close])
-        expect(nested(root, 0).map(controlName)).toEqual([language.goToChat, language.chatShellRename, language.remove])
+        expect(headerButtons(root).map(controlName)).toEqual([language.sortByAddedOrder, language.expandAll, language.uiCommon.close])
+        expect(nested(root, 0).map(controlName)).toEqual([language.goToChat, language.chatShellMoreActions])
     })
 
     test('regression reproducer: expand all renames its button to the next action and expands every row', () => {
         const root = showList()
         expect(rows(root).map((row) => row.getAttribute('aria-expanded'))).toEqual(['false', 'false'])
-        headerButtons(root)[0].click()
+        headerButtons(root)[1].click()
         flushSync()
-        expect(controlName(headerButtons(root)[0])).toBe(language.collapseAll)
+        expect(controlName(headerButtons(root)[1])).toBe(language.collapseAll)
         expect(rows(root).map((row) => row.getAttribute('aria-expanded'))).toEqual(['true', 'true'])
         expect(exposedIcons(root)).toEqual([])
+    })
+})
+
+describe('BookmarkList order and row menu', () => {
+    const rowTexts = (root: HTMLElement) => rows(root).map((row) => row.querySelector('[data-part="modal-text"]')?.textContent ?? '')
+
+    test('regression reproducer: rows follow message order by default and the header button switches to added order and back', () => {
+        const root = showList(['m1', 'm0'])
+        expect(rowTexts(root)).toEqual(['#0first message text', '#1second message text'])
+        headerButtons(root)[0].click()
+        flushSync()
+        expect(rowTexts(root)).toEqual(['#1second message text', '#0first message text'])
+        expect(controlName(headerButtons(root)[0])).toBe(language.sortByMessageOrder)
+        headerButtons(root)[0].click()
+        flushSync()
+        expect(rowTexts(root)).toEqual(['#0first message text', '#1second message text'])
+    })
+
+    test('regression reproducer: rename and remove sit in a menu the more button opens, and remove drops the bookmark', () => {
+        const root = showList()
+        expect(root.querySelector('[role="menu"]')).toBeNull()
+        nested(root, 0)[1].click()
+        flushSync()
+        const items = Array.from(root.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+        expect(items.map(controlName)).toEqual([language.chatShellRename, language.remove])
+        expect(nested(root, 0)[1].getAttribute('aria-expanded')).toBe('true')
+        items[1].click()
+        flushSync()
+        expect(rows(root)).toHaveLength(1)
+        expect(root.querySelector('[role="menu"]')).toBeNull()
+    })
+
+    test('regression reproducer: Escape closes an open menu first and the list only on the next press', () => {
+        const root = showList()
+        nested(root, 0)[1].click()
+        flushSync()
+        window.dispatchEvent(key('Escape'))
+        flushSync()
+        expect(root.querySelector('[role="menu"]')).toBeNull()
+        expect(get(bookmarkListOpen)).toBe(true)
+        window.dispatchEvent(key('Escape'))
+        flushSync()
+        expect(get(bookmarkListOpen)).toBe(false)
     })
 })
 
@@ -122,8 +165,8 @@ describe('BookmarkList keyboard', () => {
 
     test('regression reproducer: Enter on a control nested in the row does not toggle the row', () => {
         const root = showList()
-        const remove = nested(root, 0)[2]
-        remove.dispatchEvent(key('Enter'))
+        const more = nested(root, 0)[1]
+        more.dispatchEvent(key('Enter'))
         flushSync()
         expect(root.querySelectorAll('[data-part="chat-standin"]')).toHaveLength(0)
         expect(rows(root)[0].getAttribute('aria-expanded')).toBe('false')
@@ -131,16 +174,19 @@ describe('BookmarkList keyboard', () => {
 
     test('compatibility guard (passes before and after): Space on a nested control does not toggle the row', () => {
         const root = showList()
-        nested(root, 0)[2].dispatchEvent(key(' '))
+        nested(root, 0)[1].dispatchEvent(key(' '))
         flushSync()
         expect(root.querySelectorAll('[data-part="chat-standin"]')).toHaveLength(0)
     })
 })
 
 describe('BookmarkList colour', () => {
-    test('regression reproducer: only the scrim remains of the default palette and the remove button hovers to the danger token', () => {
+    test('regression reproducer: only the scrim remains of the default palette and the remove button is in the danger token in the menu', () => {
         const root = showList()
+        nested(root, 0)[1].click()
+        flushSync()
         expect(paletteClasses(root, { allow: [/^bg-black\/50$/] })).toEqual([])
-        expect(nested(root, 0)[2].classList.contains('hover:text-draculared')).toBe(true)
+        const items = Array.from(root.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+        expect(items[1].classList.contains('text-draculared')).toBe(true)
     })
 })

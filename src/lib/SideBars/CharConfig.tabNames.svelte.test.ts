@@ -11,7 +11,7 @@
  */
 
 import { flushSync, mount, tick, unmount } from 'svelte'
-import { writable } from 'svelte/store'
+import { get, writable } from 'svelte/store'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 //#region module mocks
@@ -138,12 +138,12 @@ const mountedInstances: unknown[] = []
 
 const subMenu = CharConfigSubMenu as ReturnType<typeof writable<number>>
 
-function install(type: 'character' | 'group'): void {
+function install(type: 'character' | 'group', license = ''): void {
     const base = {
         chaId: 'char-a',
         name: 'Alpha',
         type,
-        license: '',
+        license,
         chatPage: 0,
         chats: [{ id: 'chat-a', message: [], scriptstate: {}, note: '' }],
         emotionImages: [],
@@ -163,8 +163,8 @@ function install(type: 'character' | 'group'): void {
     DBState.db = { characters: [character], personas: [], modules: [] } as never
 }
 
-async function show(type: 'character' | 'group'): Promise<HTMLElement> {
-    install(type)
+async function show(type: 'character' | 'group', license = ''): Promise<HTMLElement> {
+    install(type, license)
     const target = document.createElement('div')
     document.body.appendChild(target)
     mountedTargets.push(target)
@@ -240,5 +240,32 @@ describe('CharConfig sub-menu tab names', () => {
         await tick()
         flushSync()
         expect(current()).toEqual([language.loreBook])
+    })
+
+    test('an edit-protected character shows only the basic and share tabs', async () => {
+        const buttons = tabs(await show('character', 'private'))
+        expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
+            language.basicInfo,
+            language.shareExport,
+        ])
+    })
+
+    test('an edit-protected character reaches the remove button and no share or export', async () => {
+        const target = await show('character', 'private')
+        tabs(target).find((b) => b.getAttribute('aria-label') === language.shareExport)!.click()
+        flushSync()
+        await tick()
+        flushSync()
+        const labels = Array.from(target.querySelectorAll('button')).map((b) => b.textContent?.trim())
+        expect(labels).toContain(language.removeCharacter)
+        expect(labels).not.toContain(language.shareCloud)
+        expect(labels).not.toContain(language.exportCharacter)
+    })
+
+    test('an open hidden page falls back to the basic tab when the character is edit-protected', async () => {
+        subMenu.set(3)
+        const target = await show('character', 'private')
+        expect(get(subMenu)).toBe(0)
+        expect(tabs(target).length).toBe(2)
     })
 })
