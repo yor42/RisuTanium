@@ -6,7 +6,8 @@
 #
 # Prints "relevant=true|false", "reason=<fixed text>" and "android=true|false"; the CI job appends all three to GITHUB_OUTPUT.
 # android=true (which implies relevant=true) means a path the Android JVM unit tests build from changed: the Android
-# project, the Rust manifest, lock and Tauri config that decide its generated files and crates, the prepare script and the
+# project, the Rust manifest, lock and Tauri config that decide its generated files and crates, src-tauri/src/lib.rs (which
+# NativeStreamsLinkageTest reads), the prepare script and the
 # workflow itself. Any doubt that makes relevant=true also makes android=true.
 # A change is light only when every changed path is Markdown, under Agents/, or under docs/ outside
 # docs/design/ (tests read its theme sheets, validator scripts and fixtures, so it stays relevant). Anything else, an
@@ -22,6 +23,7 @@ emit() {
 is_android() {
   case "$1" in
     src-tauri/gen/android/* | src-tauri/Cargo.toml | src-tauri/Cargo.lock | src-tauri/tauri.conf.json) return 0 ;;
+    src-tauri/src/lib.rs) return 0 ;;
     .github/scripts/android-prepare.mjs | .github/workflows/ci.yml) return 0 ;;
     *) return 1 ;;
   esac

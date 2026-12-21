@@ -67,7 +67,8 @@ android_case 'cargo manifest' true src-tauri/Cargo.toml
 android_case 'tauri config' true src-tauri/tauri.conf.json
 android_case 'prepare script' true .github/scripts/android-prepare.mjs
 android_case 'workflow' true .github/workflows/ci.yml
-android_case 'rust source only' false src-tauri/src/lib.rs
+android_case 'rust lib read by NativeStreamsLinkageTest' true src-tauri/src/lib.rs
+android_case 'other rust source' false src-tauri/src/main.rs
 android_case 'other workflow' false .github/workflows/rust-check.yml
 android_case 'docs only' false docs/a.md
 android_case 'markdown in the android project (light, nothing builds from it)' false src-tauri/gen/android/README.md
