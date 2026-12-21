@@ -261,7 +261,7 @@
                                         <MoreVerticalIcon size={20} aria-hidden="true" />
                                     </button>
                                     {#if openMenuId === msg.chatId}
-                                        <div data-part="modal-menu" role="menu" class="fixed z-40 min-w-28 py-1 bg-darkbg border border-darkborderc rounded-md shadow-lg" style={menuStyle}>
+                                        <div role="menu" class="fixed z-40 min-w-28 py-1 bg-darkbg border border-darkborderc rounded-md shadow-lg" style={menuStyle}>
                                             <button data-part="modal-action" role="menuitem" class="w-full flex items-center gap-2 px-3 py-2 text-left text-textcolor hover:bg-selected" onclick={(e) => { e.stopPropagation(); openMenuId = null; editName(msg.chatId); }}>
                                                 <PencilIcon size={16} aria-hidden="true" />
                                                 <span>{language.chatShellRename}</span>
