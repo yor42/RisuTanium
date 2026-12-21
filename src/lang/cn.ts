@@ -4925,6 +4925,7 @@ export const languageChinese = {
         "outcomeSkipped": "定时运行已跳过",
         "outcomeMissed": "定时运行已错过",
         "outcomesSummary": (count: number) => `有 ${count} 个定时运行未完成`,
+        "outcomesNotKept": (count: number) => `有 ${count} 个此定时运行的结果未保留`,
         "prepareRefusedKey": "此定时运行无法使用其 API 密钥",
         "prepareRefusedConnection": "此连接无法用于定时运行",
         "prepareRefusedTooLarge": "此对话过长，无法进行定时运行",

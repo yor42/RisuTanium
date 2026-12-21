@@ -38,8 +38,20 @@ import { onScheduleRunEvent, resetScheduleRunEventsForTests, type ScheduleRunEve
 import { currentRunnerStatus, onRunnerStatus } from '../scheduleRunnerStatus'
 import { resetScheduledRunBootForTests, runnerStatus, scheduledRunsAtBoot, startScheduledRunsIfOn } from '../scheduledRunBoot'
 import { SCHEDULE_STATE_KEY, resetScheduleStateForTests } from '../scheduleState'
+import { resetNodeScheduleForTests, setNodeScheduleTransportForTests } from '../scheduleStateNode'
 
 let store: MemoryByteStore
+const nodeRequests: string[] = []
+/** The Node page's capability answer: a server that does not offer the schedule state. */
+function useServerWithoutScheduleState(): void {
+    setNodeScheduleTransportForTests({
+        fetch: async (url) => {
+            nodeRequests.push(url)
+            return new Response(JSON.stringify({ checkOnly: true }), { status: 200 })
+        },
+        authHeader: async () => 'auth',
+    })
+}
 const put = (value: unknown) => store.files.set(SCHEDULE_STATE_KEY, new TextEncoder().encode(JSON.stringify(value)))
 const flush = async (times = 60): Promise<void> => {
     for (let i = 0; i < times; i++) {
@@ -63,6 +75,8 @@ beforeEach(() => {
     runner.started.mockReset()
     runner.started.mockImplementation(async () => { })
     runner.triggered.mockClear()
+    nodeRequests.length = 0
+    resetNodeScheduleForTests()
     resetScheduleStateForTests()
     resetScheduleClaimsForTests()
     resetScheduleRunEventsForTests()
@@ -74,13 +88,15 @@ afterEach(() => {
 })
 
 describe('scheduledRunsAtBoot', () => {
-    test('a Node store does nothing: no read of the state file, no write, no runner', async () => {
+    test('a Node store whose server has no schedule state does nothing: no read of the state file, no write, no runner, no request past the capability check', async () => {
         rig.kind = 'node'
+        useServerWithoutScheduleState()
         put({ v: 1, runs: { on: true } })
         await scheduledRunsAtBoot()
         expect(store.reads).toEqual([])
         expect(store.writes).toEqual([])
         expect(runner.created).not.toHaveBeenCalled()
+        expect(nodeRequests).toEqual(['/api/caps'])
     })
 
     test('an absent state file stays absent and the runner is never created', async () => {
@@ -171,6 +187,7 @@ describe('scheduledRunsAtBoot', () => {
         onScheduleRunEvent((event) => { events.push(event) })
         expect(runnerStatus()).toBe('waiting-for-host')
         rig.kind = 'node'
+        useServerWithoutScheduleState()
         await scheduledRunsAtBoot()
         expect(runnerStatus()).toBe('no-host')
         expect(events.filter((event) => event.kind === 'runner-status')).toEqual([{ kind: 'runner-status', status: 'no-host' }])

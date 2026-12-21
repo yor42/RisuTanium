@@ -5072,6 +5072,7 @@ export const languageEnglish = {
         outcomeSkipped: 'Scheduled run skipped',
         outcomeMissed: 'Scheduled run missed',
         outcomesSummary: (count: number) => `${count} scheduled runs didn't complete`,
+        outcomesNotKept: (count: number) => count === 1 ? "1 more result of this scheduled run wasn't kept" : `${count} more results of this scheduled run weren't kept`,
         prepareRefusedKey: "This scheduled run can't use its API key",
         prepareRefusedConnection: "This connection can't be used for scheduled runs",
         prepareRefusedTooLarge: 'This conversation is too long for a scheduled run',

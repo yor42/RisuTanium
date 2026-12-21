@@ -5065,6 +5065,7 @@ export const languageJapanese = {
         outcomeSkipped: "スケジュール実行をスキップしました",
         outcomeMissed: "スケジュール実行を見逃しました",
         outcomesSummary: (count: number) => `${count}件のスケジュール実行が完了しませんでした`,
+        outcomesNotKept: (count: number) => `このスケジュール実行の結果がさらに${count}件保持されませんでした`,
         prepareRefusedKey: "このスケジュール実行ではAPIキーを使用できません",
         prepareRefusedConnection: "この接続はスケジュール実行に使用できません",
         prepareRefusedTooLarge: "この会話は長すぎるため、スケジュール実行できません",

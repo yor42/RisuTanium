@@ -50,6 +50,8 @@ let injected: ByteStore | null = null
 let selection: Promise<ByteStore> | null = null
 /** Which store the last selection chose; `null` until a selection finished. */
 let selectedKind: AppStoreKind | null = null
+/** The `risu-auth` producer the Node selection built its store with; `null` off Node. */
+let selectedNodeAuth: (() => Promise<string>) | null = null
 
 function filePlatform(): FilePlatform {
     try {
@@ -73,6 +75,7 @@ async function selectStore(): Promise<ByteStore> {
         throw new StoreError('The Node server is in use but the storage object is not the Node client.')
     }
     selectedKind = 'node'
+    selectedNodeAuth = () => backend.authHeader()
     return createNodeHttpStore({
         authHeader: () => backend.authHeader(),
         assetToken: () => backend.assetReadToken(),
@@ -90,6 +93,28 @@ export async function getAppStoreKind(): Promise<AppStoreKind> {
         throw new StoreError('The page\'s store was injected without a kind.')
     }
     return selectedKind
+}
+
+/**
+ * The `risu-auth` producer of the Node selection, for the server routes that are not byte-store keys (the schedule state).
+ * Rejects when the page is not on the Node server, so no request is ever sent unauthenticated.
+ */
+export async function nodeRequestAuth(): Promise<() => Promise<string>> {
+    await getAppStore()
+    if (selectedKind !== 'node' || selectedNodeAuth === null) {
+        throw new StoreError('The page\'s store is not the Node server\'s.')
+    }
+    return selectedNodeAuth
+}
+
+/**
+ * Whether the page is on the Node server with a request-auth producer, which the real selection always sets. A store injected
+ * for a test as Node-kind has none: the schedule route is then out of reach, and the schedule state treats the page as before.
+ * Rejects as `getAppStore` does.
+ */
+export async function nodeAuthAvailable(): Promise<boolean> {
+    await getAppStore()
+    return selectedKind === 'node' && selectedNodeAuth !== null
 }
 
 /**
@@ -125,5 +150,6 @@ export function injectAppStore(store: ByteStore | null, kind: AppStoreKind | nul
     injected = store
     selection = null
     selectedKind = store === null ? null : kind
+    selectedNodeAuth = null
     noteSelectedStore(selectedKind, store)
 }

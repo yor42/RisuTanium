@@ -33,7 +33,8 @@ vi.mock('src/ts/storage/store/appStore', () => {
 })
 
 import {
-    SCHEDULE_STATE_KEY, clearScheduleArmsForRestore, readScheduleArms, resetScheduleStateForTests, scheduleStateSealed, writeScheduleArm,
+    SCHEDULE_STATE_KEY, clearScheduleArmsForRestore, patchScheduleState, readScheduleArms, resetScheduleStateForTests, scheduleStateSealed,
+    updateScheduleState, writeScheduleArm,
 } from '../scheduleState'
 
 let store: MemoryByteStore
@@ -245,5 +246,32 @@ describe('readScheduleArms', () => {
         rig.selection = 'store'
         store.failRead = () => new Error('disk')
         expect((await readScheduleArms()).mode).toBe('unreadable')
+    })
+})
+
+describe('T2-1b the Tauri path stays unconditional', () => {
+    test('every state-key write of the four writers, on a Tauri page, is an unconditional write and no request leaves the page', async () => {
+        const conditions: unknown[] = []
+        const write = store.write.bind(store)
+        store.write = async (key, bytes, condition) => {
+            conditions.push(condition)
+            return await write(key, bytes, condition)
+        }
+        const fetched = vi.fn()
+        vi.stubGlobal('fetch', fetched)
+        try {
+            expect(await writeScheduleArm('a', ARM)).toEqual({ ok: true })
+            expect(await patchScheduleState(() => ({ patch: { set: { remind: { k: 1 } } }, result: 'p' }))).toEqual({ ok: true, result: 'p' })
+            expect(await updateScheduleState(
+                (view) => ({ next: { ...view, ledger: { x: 1 } }, result: 'u' }),
+                { sealed: 'sealed', unsupported: 'unsupported', unreadable: 'unreadable', failed: 'failed' },
+            )).toBe('u')
+            expect((await clearScheduleArmsForRestore()).ok).toBe(true)
+        } finally {
+            vi.unstubAllGlobals()
+        }
+        expect(conditions).toEqual(['unconditional', 'unconditional', 'unconditional', 'unconditional'])
+        expect(fetched).not.toHaveBeenCalled()
+        expect(parsed()).toEqual({ v: 1, arms: {}, remind: { k: 1 }, ledger: { x: 1 } })
     })
 })

@@ -4931,6 +4931,7 @@ export const languageGerman = {
         "outcomeSkipped": "Geplante Ausführung übersprungen",
         "outcomeMissed": "Geplante Ausführung verpasst",
         "outcomesSummary": (count: number) => `${count} geplante Ausführungen wurden nicht abgeschlossen`,
+        "outcomesNotKept": (count: number) => count === 1 ? "1 weiteres Ergebnis dieser geplanten Ausführung wurde nicht gespeichert" : `${count} weitere Ergebnisse dieser geplanten Ausführung wurden nicht gespeichert`,
         "prepareRefusedKey": "Diese geplante Ausführung kann ihren API-Schlüssel nicht verwenden",
         "prepareRefusedConnection": "Diese Verbindung kann nicht für geplante Ausführungen verwendet werden",
         "prepareRefusedTooLarge": "Diese Unterhaltung ist für eine geplante Ausführung zu lang",

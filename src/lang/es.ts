@@ -4931,6 +4931,7 @@ export const languageSpanish = {
         "outcomeSkipped": "Ejecución programada omitida",
         "outcomeMissed": "Ejecución programada perdida",
         "outcomesSummary": (count: number) => `${count} ejecuciones programadas no se completaron`,
+        "outcomesNotKept": (count: number) => count === 1 ? "1 resultado más de esta ejecución programada no se conservó" : `${count} resultados más de esta ejecución programada no se conservaron`,
         "prepareRefusedKey": "Esta ejecución programada no puede usar su clave de API",
         "prepareRefusedConnection": "Esta conexión no se puede usar para ejecuciones programadas",
         "prepareRefusedTooLarge": "Esta conversación es demasiado larga para una ejecución programada",

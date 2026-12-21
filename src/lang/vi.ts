@@ -4925,6 +4925,7 @@ export const languageVietnamese = {
         "outcomeSkipped": "Đã bỏ qua lượt chạy theo lịch",
         "outcomeMissed": "Đã bỏ lỡ lượt chạy theo lịch",
         "outcomesSummary": (count: number) => `${count} lượt chạy theo lịch chưa hoàn tất`,
+        "outcomesNotKept": (count: number) => `${count} kết quả khác của lượt chạy theo lịch này không được giữ lại`,
         "prepareRefusedKey": "Lượt chạy theo lịch này không thể dùng khóa API của nó",
         "prepareRefusedConnection": "Không thể dùng kết nối này cho lượt chạy theo lịch",
         "prepareRefusedTooLarge": "Cuộc trò chuyện này quá dài cho một lượt chạy theo lịch",
