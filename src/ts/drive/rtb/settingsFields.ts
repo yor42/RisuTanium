@@ -72,7 +72,7 @@ const GENERATION_FIELDS = [
     'openAIFlexProcessing', 'antiClaudeOverload', 'antiServerOverloads', 'openrouterMiddleOut', 'openrouterFallback',
     'ollamaModel', 'ollamaModelSource', 'ollamaInputMode', 'ollamaRequestFormat', 'ollamaModelName',
     'ollamaCloudModel', 'ollamaCloudModelName', 'ollamaThinkingMode', 'nanogptRequestModel',
-    'nanogptRequestModelName', 'nanogptProvider', 'customTokenizer',
+    'nanogptRequestModelName', 'nanogptProvider', 'customTokenizer', 'openrouterInputMode', 'nanogptInputMode',
 ] as const satisfies readonly (keyof Database)[]
 
 const TRANSLATOR_FIELDS = [
@@ -143,7 +143,8 @@ export const SETTINGS_FIELD_RULES: Readonly<Record<SettingsField, FieldRule>> = 
     apiType: str, localNetworkMode: bool, localNetworkTimeoutSec: num, mainPrompt: str, jailbreak: str, globalNote: str,
     temperature: num, maxContext: num, maxResponse: num, frequencyPenalty: num, PresensePenalty: num,
     formatingOrder: arr, aiModel: str, subModel: str, promptPreprocess: bool, bias: arr, ooba: obj, ainconfig: obj,
-    openrouterRequestModel: str, proxyRequestModel: str, NAIsettings: obj, autoSuggestPrompt: str,
+    openrouterRequestModel: str, openrouterRequestModelName: str, proxyRequestModel: str, NAIsettings: obj,
+    autoSuggestPrompt: str,
     autoSuggestPrefix: str, autoSuggestClean: bool, promptTemplate: orNull(arr), NAIadventure: bool,
     NAIappendName: bool, localStopStrings: orNull(arr), customProxyRequestModel: str, top_p: num, reverseProxyOobaArgs: obj,
     promptSettings: obj, repetition_penalty: num, min_p: num, top_a: num, openrouterProvider: obj,
@@ -167,7 +168,8 @@ export const SETTINGS_FIELD_RULES: Readonly<Record<SettingsField, FieldRule>> = 
     antiClaudeOverload: bool, antiServerOverloads: bool, openrouterMiddleOut: bool, openrouterFallback: bool,
     ollamaModel: str, ollamaModelSource: str, ollamaInputMode: str, ollamaRequestFormat: num, ollamaModelName: str,
     ollamaCloudModel: str, ollamaCloudModelName: str, ollamaThinkingMode: str, nanogptRequestModel: str,
-    nanogptRequestModelName: str, nanogptProvider: str, customTokenizer: str,
+    nanogptRequestModelName: str, nanogptProvider: str, customTokenizer: str, openrouterInputMode: str,
+    nanogptInputMode: str,
     //#endregion
 
     //#region translator
@@ -268,7 +270,7 @@ export const PRESET_FIELD_RULE: { readonly [K in keyof botPreset]-?: FieldRule |
     jailbreak: str, globalNote: str, temperature: num, maxContext: num, maxResponse: num, frequencyPenalty: num,
     PresensePenalty: num, formatingOrder: arr, aiModel: str, subModel: str, currentPluginProvider: 'omit',
     textgenWebUIStreamURL: 'omit', textgenWebUIBlockingURL: 'omit', forceReplaceUrl: 'omit', forceReplaceUrl2: 'omit',
-    promptPreprocess: bool, bias: arr, proxyRequestModel: str, openrouterRequestModel: str, proxyKey: 'omit',
+    promptPreprocess: bool, bias: arr, proxyRequestModel: str, openrouterRequestModel: str, openrouterRequestModelName: str, proxyKey: 'omit',
     proxyConnectionId: 'omit', ooba: obj, ainconfig: obj, koboldURL: 'omit', NAISettings: obj, autoSuggestPrompt: str,
     autoSuggestPrefix: str, autoSuggestClean: bool, promptTemplate: orNull(arr), NAIadventure: bool, NAIappendName: bool,
     localStopStrings: orNull(arr), customProxyRequestModel: str, reverseProxyOobaArgs: orNull(obj), top_p: num,

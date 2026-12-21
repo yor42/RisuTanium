@@ -95,7 +95,7 @@ describe('misc field names', () => {
         const items = [{ id: 'a/b', displayName: 'B', providerName: 'A', description: '', context_length: 1000, sortPrice: 1, prices: [] }]
         const target = show(ModelGrid, { items })
         expect(fields(target)).toHaveLength(1)
-        expectNamed(fields(target)[0], language.openRouterSearchModel)
+        expectNamed(fields(target)[0], language.modelGridSearch)
         expect(unnamedControls(target, { fields: true })).toEqual([])
     })
 

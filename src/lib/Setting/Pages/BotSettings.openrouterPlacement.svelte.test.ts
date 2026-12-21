@@ -6,9 +6,10 @@
  * and after the OpenRouter predicates and pinned items move into `providerPlacement.ts`, because the golden was recorded
  * on the page as it was before the move; it fails only if the move changes what the classic page renders.
  *
- * MOCKED: the same modules as the chat format placement test; `ModelGrid` records the pinned ids and whether it was the
- * pending grid, the OpenRouter block records its mounts. The request-model grid is the one whose pinned items carry
- * `openrouter/auto`; the pending grid mounts first and the loaded grid replaces it once the model fetch settles.
+ * MOCKED: the same modules as the chat format placement test; `ModelGrid` records the pinned ids and its props, the
+ * OpenRouter block records its mounts. The request-model grid is the one whose pinned items carry `openrouter/auto`;
+ * the picker mounts it once and flips its `loading` prop when the model fetch settles, so the observation reads the
+ * final `loading` of each mount.
  */
 import { flushSync, mount, unmount } from 'svelte'
 import { writable } from 'svelte/store'
@@ -16,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Database } from 'src/ts/storage/database.svelte'
 
 const h = vi.hoisted(() => ({
-    grids: [] as Array<{ loading: boolean, pinnedIds: string[] }>,
+    grids: [] as Array<{ props: { loading?: boolean }, pinnedIds: string[] }>,
     openrouter: 0,
 }))
 
@@ -99,7 +100,7 @@ vi.mock('src/lib/UI/ModelList.svelte', () => ({ default: () => {} }))
 vi.mock('src/lib/SideBars/DropList.svelte', () => ({ default: () => {} }))
 vi.mock('src/lib/UI/ModelGrid.svelte', () => ({
     default: (_anchor: unknown, props: { loading?: boolean, pinnedItems?: Array<{ id: string }> }) => {
-        h.grids.push({ loading: props.loading === true, pinnedIds: (props.pinnedItems ?? []).map((item) => item.id) })
+        h.grids.push({ props, pinnedIds: (props.pinnedItems ?? []).map((item) => item.id) })
     },
 }))
 vi.mock('src/lib/UI/NanoGPTDashboard.svelte', () => ({ default: () => {} }))
@@ -177,7 +178,7 @@ async function observe(matrixRow: MatrixRow): Promise<OpenrouterObservation> {
     flushSync()
     const requestGrids = h.grids.filter((grid) => grid.pinnedIds.includes('openrouter/auto'))
     const result: OpenrouterObservation = {
-        requestModel: requestGrids.map((grid) => grid.loading ? 'pending' : 'loaded'),
+        requestModel: requestGrids.map((grid) => grid.props.loading === true ? 'pending' : 'loaded'),
         pinnedIds: requestGrids.length === 0 ? [] : requestGrids[0].pinnedIds,
         lists: h.openrouter > 0,
     }
