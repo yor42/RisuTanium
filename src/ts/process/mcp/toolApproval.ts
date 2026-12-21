@@ -27,7 +27,7 @@ export type ToolApprovalRequest = {
         offerAlways: boolean
         /** "Allow this server for the rest of this chat" is offered. */
         offerServer?: boolean
-        /** "Allow this class for this reply" is offered, naming `runClass` (a bound workspace's file write or delete, or a workspace server's class). */
+        /** "Allow this class for this reply" is offered, naming `runClass` (a bound workspace's file write or delete, a real folder's file changes or deletes, or a workspace server's class). */
         offerRun?: boolean
         runClass?: ToolApprovalRunClass
         /** Set for a write to a real folder: the card of what changes. */

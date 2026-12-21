@@ -12,6 +12,14 @@ import type { FolderBinding, FolderTarget } from './folderApproval'
 /** The class of the tier and the slot of its saved row under `internal:folder`; no folder tool is named like it. */
 export const FOLDER_TIER_KEY = 'folder-write' satisfies CapabilityClass
 
+/** The class and the slot of the delete tier's saved row (the opt-in for real-folder deletes), beside the file-changes slot. */
+export const FOLDER_DELETE_KEY = 'folder-delete' satisfies CapabilityClass
+
+/** Whether `value` is the epoch of a turn-on of the delete switch: 32 lower-case hex digits. */
+export function isFolderDeleteEpoch(value: unknown): value is string {
+    return typeof value === 'string' && /^[0-9a-f]{32}$/.test(value)
+}
+
 /** The client the tier belongs to. */
 export const FOLDER_TIER_URL = 'internal:folder'
 
@@ -98,7 +106,7 @@ export function folderTierEligible(target: FolderTarget, cap: CapabilityClass, b
 }
 
 /**
- * The covers each reply has used, keyed by the reply's own state: a new reply starts at none and nothing resets or refunds a
+ * The covers each reply has used (file changes and deletes share it), keyed by the reply's own state: a new reply starts at none and nothing resets or refunds a
  * count. Ending the permission held for the reply (the chip's End or a revoke) ends the covers but does not reset the count.
  */
 const covers = new WeakMap<ToolLoopState, number>()

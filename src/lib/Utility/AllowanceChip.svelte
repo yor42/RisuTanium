@@ -12,6 +12,7 @@
     function classWord(cap: string): string {
         if (cap === 'workspace-delete') return language.utility.allowance.deletes
         if (cap === 'folder-write') return language.utility.allowance.folderChanges
+        if (cap === 'folder-delete') return language.utility.allowance.folderDeletes
         if (cap === 'network-mcp' || cap === 'stdio-call') return language.utility.allowance.servers
         return language.utility.allowance.writes
     }

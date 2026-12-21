@@ -25,8 +25,8 @@ export interface ToolApprovalActionPart {
     path?: boolean
 }
 
-/** The classes "allow for this reply" can cover, the two workspace file classes, the file changes of a workspace folder and the two workspace server classes; the dialog words the button for the class. */
-export type ToolApprovalRunClass = 'workspace-write' | 'workspace-delete' | 'folder-write' | 'network-mcp' | 'stdio-call'
+/** The classes "allow for this reply" can cover, the two workspace file classes, the file changes and deletes of a workspace folder and the two workspace server classes; the dialog words the button for the class. */
+export type ToolApprovalRunClass = 'workspace-write' | 'workspace-delete' | 'folder-write' | 'folder-delete' | 'network-mcp' | 'stdio-call'
 
 /** What a folder write does, with the paths it names (normalized, escaped and cut); the dialog words the line from it. */
 export type ToolApprovalFolderAction =
