@@ -48,3 +48,36 @@ Lane A asked for a guard scroll so that #1920 D-8 could reach `RisuSafSelftest` 
 D-8 route: the S1b measure build's `folder_pick` passes `EXTRA_INITIAL_URI` for `/sdcard/RisuSafSelftest` (#2446). Then `pick --confirm folder --folder RisuSafSelftest`.
 
 The next stage is still PR 2 (#2428), as above.
+
+## PR 2 (claude/wifiwindow, #2428), 2026-12-21
+
+Completed: the Wi-Fi window, per plan r3 PR 2 with the r4 E-5..E-8 additions (Gate 1 r3 APPROVE) and MC-14170, MC-14171 and MC-14176. No new MC entries; no new maintainer decisions were needed.
+- Controller (`.claude/scripts/workflow-control.mjs`):
+  - adds the `wifiWindow` record on the lease member, with open, read and CAS-clear;
+  - `leaseRelease` refuses while a record exists;
+  - `leaseStatus` shows the record;
+  - exports the marker `WIFI_WINDOW_RELEASE_CHECK`.
+- Guard (`Agents/Tools/device-guard/adbg.mjs`):
+  - adds `wifi-window open|close|status`;
+  - adds a preflight restore on every call with a Note 9 serial;
+  - lets the exact `shell svc wifi enable|disable` through only inside a window, with `--lease`/`--token`;
+  - adds the fake-only `ADBG_WORKFLOW_ROOT` seam, which refuses the default root by path, case or file identity.
+- Docs: the guard README, `docs/workflow/live-checks.md` and `Agents/Tools/device/BRIEF-TEMPLATE.md`.
+- Tests:
+  - `test/wifi-window.test.ps1`, with `test/lib/fake-wifi.mjs` and `wifi-state.mjs`: 118 ok;
+  - `workflow-lease.test.mjs`: 52 pass;
+  - the other device-guard suites pass.
+- Mutants: every listed mutant is killed except M52/M52b, which are equivalent on Windows because `realpathSync.native` returns the on-disk case. M52e, the real case-sensitive variant, is killed.
+
+Gates:
+- Gate 2 round 1 (opus) gave [REJECT] on F1, a vacuous W28, plus four EDITORIAL findings.
+- After remediation, round 2 (fresh opus) gave [EDITORIAL]. The orchestrator fixed its nits: a test line break, a die() space, and the README's flag sentence, which is now scoped to Note 9 serials.
+
+W28 after PR 1's fold: an ended record is restored at the start of the merged confirm call, and then both taps follow with exit 0.
+
+Owed and known limits:
+- WA6 device row: open, then net-status on, then close, then `wifi_enabled=off`, on a leased Note 9. It runs after merge only: until then the main checkout's controller lacks the marker, so `open` exits 87.
+- The double fault: the holder closes concurrently and the disable does not read back. That gives 88 with "record is gone; Wi-Fi may be on; stop and hand back", and the end net-status rule catches it.
+- The pre-existing `workflow-parallel.test.mjs` "legacy registered and running records" failure also fails on origin/main. It is not touched here.
+
+Next: lane A merges. Then run WA6 on a leased Note 9.

@@ -399,6 +399,9 @@ export function leaseRelease({ root = defaultRoot, request, token, clean }) {
     const req = L.requests[request]; const iso = new Date(now).toISOString();
     if (req.status === 'waiting') { req.status = 'withdrawn'; req.endedAt = iso; return { request, status: 'withdrawn', member: null, needsReset: false }; }
     if (req.status !== 'granted') return { request, status: req.status, member: req.member, needsReset: L.members[req.member]?.needsReset === true };
+    // An open Wi-Fi window owes a restore of the phone's Wi-Fi state; the release waits for it (MC-14170).
+    const openWindow = isDeviceMember(req.member) ? memberState(L, req.member).wifiWindow : undefined;
+    if (openWindow !== undefined) throw Error(`Wi-Fi window open on ${req.member.slice('device:'.length)} (request ${openWindow?.request}): run adbg wifi-window close with that request's token; any guard call on ${req.member.slice('device:'.length)} after the window ends restores Wi-Fi first`);
     // A clean release cannot stand in for a reset the lease still owes: the obligation would survive it (the member stays
     // needsReset), so the holder is sent to the helper instead of finding out at the next grant.
     if (isDeviceMember(req.member) && req.resetRequired && clean !== undefined) throw Error('Reset still owed: run node .claude/scripts/workflow-device-reset.mjs start for this lease (it does the census and resets and calls lease-reset-done), then release with --clean; or release without --clean');
@@ -448,12 +451,92 @@ export function leaseStatus({ root = defaultRoot, pool, now = Date.now() }) {
     const members = poolMembers(dp).filter(m => m.pool === name).map(m => {
       const holder = Object.entries(s.deviceLeases.requests).find(([, r]) => leaseLive(r, p, now) && r.member === m.resource);
       const st = memberState(s.deviceLeases, m.resource);
-      return { resource: m.resource, busy: busy.has(m.resource), holder: holder?.[1].holder ?? null, ticket: holder?.[1].ticket ?? null, needsReset: st.needsReset, reason: st.reason, stranded: st.stranded };
+      return { resource: m.resource, busy: busy.has(m.resource), holder: holder?.[1].holder ?? null, ticket: holder?.[1].ticket ?? null, needsReset: st.needsReset, reason: st.reason, stranded: st.stranded, wifiWindow: st.wifiWindow ?? null };
     });
     const waiting = waitingQueue(s, p, name).map((id, i) => ({ request: id, position: i + 1, priority: s.deviceLeases.requests[id].priority, holder: s.deviceLeases.requests[id].holder }));
     out[name] = { members, waiting };
   }
   return { pools: out };
+}
+// ---- Wi-Fi window (#2428; MC-14170, MC-14176) ----
+// A holder of a live note9 lease may switch a phone's Wi-Fi on for at most 60 minutes. The record lives on the member
+// (deviceLeases.members['device:<serial>'].wifiWindow) and so survives sweep, grant and release; the device guard (adbg)
+// opens it, reads it on every call for that serial, restores the prior Wi-Fi state when it has ended and clears it by
+// compare-and-swap. The guard reads this module's text for WIFI_WINDOW_RELEASE_CHECK before it opens a window, so a
+// checkout whose release does not refuse over an open window never gets one.
+export const WIFI_WINDOW_RELEASE_CHECK = true;
+const WIFI_WINDOW_MAX_MS = 3600000;
+const wifiErr = (kind, message) => Object.assign(Error(message), { kind });
+const wifiKey = serial => `device:${serial}`;
+const wifiTransient = e => errCode(e, 'EBUSY', 'EPERM', 'EACCES');
+// Same shape the guard writes: exactly these keys, a bounded request id, the phone's own serial and a span of 1 ms to 60 min.
+function wifiWindowShape(r, serial) {
+  if (!r || typeof r !== 'object' || Array.isArray(r)) return false;
+  const keys = Object.keys(r).sort().join();
+  return keys === 'endsAt,openedAt,prior,request,serial' && typeof r.request === 'string' && ident.test(r.request) && r.serial === serial
+    && (r.prior === 'on' || r.prior === 'off') && Number.isSafeInteger(r.openedAt) && Number.isSafeInteger(r.endsAt) && r.endsAt > r.openedAt && r.endsAt - r.openedAt <= WIFI_WINDOW_MAX_MS;
+}
+// The state is read without the lock: writers replace the file atomically, and Windows may refuse a read while a rename lands.
+function wifiReadState(root) {
+  for (let attempt = 1; ; attempt++) {
+    try { return read(stateFile(root)); } catch (e) { if (!wifiTransient(e) || attempt >= 5) throw e; sleepSync(jitter(20, 100)); }
+  }
+}
+// The one admission test of open and of the guard's pre-checks: the right token, a live lease on this phone, no owed reset, no record yet.
+function wifiAdmit(s, p, { request, token, serial, now }) {
+  if (typeof request !== 'string' || !ident.test(request)) throw wifiErr('arg', 'Expected a bounded request ID');
+  const req = leaseRequests(s)[request];
+  if (!req || !tokenMatches(req, token)) throw wifiErr('lease', 'Request belongs to another holder');
+  if (!leaseLive(req, p, now)) throw wifiErr('lease', 'Lease is not live; stop using the device');
+  if (req.pool !== 'note9' || req.member !== wifiKey(serial)) throw wifiErr('lease', `The lease does not hold ${serial}`);
+  if (req.resetRequired === true) throw wifiErr('lease', 'The lease still owes its reset; no Wi-Fi window until it is done');
+  if (s.deviceLeases?.members?.[req.member]?.wifiWindow !== undefined) throw wifiErr('exists', `A Wi-Fi window is already open on ${serial}`);
+}
+export function wifiWindowCheck({ root = defaultRoot, request, token, serial, now = Date.now() }) {
+  const p = loadPolicy(root); devicePool(p);
+  wifiAdmit(wifiReadState(root), p, { request, token, serial, now });
+}
+export function wifiWindowOpen({ root = defaultRoot, request, token, serial, prior, minutes, now = Date.now() }) {
+  const p = loadPolicy(root); devicePool(p);
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 60) throw wifiErr('arg', 'Minutes must be an integer from 1 to 60');
+  if (prior !== 'on' && prior !== 'off') throw wifiErr('arg', 'The prior Wi-Fi state must be on or off');
+  return mutateState(root, null, s => {
+    const L = ensureLeases(s);
+    wifiAdmit(s, p, { request, token, serial, now });
+    const member = L.members[wifiKey(serial)] = memberState(L, wifiKey(serial));
+    member.wifiWindow = { request, serial, prior, openedAt: now, endsAt: now + minutes * 60000 };
+    return { ...member.wifiWindow };
+  });
+}
+// null: no record. Else the record and whether it has ended: its time passed (past) or its lease is not live any more (lapsed). A record that is not
+// well formed throws, so the guard refuses every call on that phone until it is repaired.
+export function wifiWindowFor({ root = defaultRoot, serial, now = Date.now() }) {
+  const s = wifiReadState(root);
+  const record = s.deviceLeases?.members?.[wifiKey(serial)]?.wifiWindow;
+  if (record === undefined) return null;
+  if (!wifiWindowShape(record, serial)) throw Error('Malformed Wi-Fi window record');
+  const req = leaseRequests(s)[record.request];
+  const lapsed = !leaseLive(req, loadPolicy(root), now) || req.member !== wifiKey(serial);
+  const past = now >= record.endsAt;
+  return { record: { ...record }, ended: lapsed || past, lapsed, past };
+}
+// Compares the token hash with the request's, nothing else: a close after the lease lapsed still works (MC-14176.1).
+export function wifiWindowTokenOk({ root = defaultRoot, request, serial, token }) {
+  if (typeof request !== 'string' || !ident.test(request)) return false;
+  const req = leaseRequests(wifiReadState(root))[request];
+  return !!req && req.member === wifiKey(serial) && tokenMatches(req, token);
+}
+// Compare-and-swap on the record's own request and openedAt: 'cleared' (ours), 'absent' (a concurrent restore cleared it) or 'different'
+// (a newer window), which is left untouched.
+export function wifiWindowClear({ root = defaultRoot, serial, expect }) {
+  return mutateState(root, null, s => {
+    const member = s.deviceLeases?.members?.[wifiKey(serial)];
+    const record = member?.wifiWindow;
+    if (record === undefined) return 'absent';
+    if (record?.request !== expect?.request || record?.openedAt !== expect?.openedAt) return 'different';
+    delete member.wifiWindow;
+    return 'cleared';
+  });
 }
 function resourceKey(resource) {
   const normalized = normalizeResource(resource);
