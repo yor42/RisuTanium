@@ -94,7 +94,7 @@ test('records has one slot and device the policy cap; builds reserve mutable sou
 });
 test('legacy registered and running records keep hashes/routes and do not occupy code slots', async t => {
   const { root, make } = fixture(t);
-  const old = { ...make('legacy'), provider: 'claude', model: 'sonnet', role: 'sonnet-coder', requestedRole: 'sonnet-coder', effort: 'medium', policyRevision: '2026-11-03.1', allowedWrites: ['Agents/Maintainer-Context.md', 'Agents/Live-State.md'] };
+  const old = { ...make('legacy'), provider: 'claude', model: 'sonnet', role: 'sonnet-coder', requestedRole: 'sonnet-coder', effort: 'medium', policyRevision: JSON.parse(fs.readFileSync(path.join(root, '.claude/workflow-policy.json'), 'utf8')).previousRevision, allowedWrites: ['Agents/Maintainer-Context.md', 'Agents/Live-State.md'] };
   const bytes = JSON.stringify(old); const hash = crypto.createHash('sha256').update(bytes).digest('hex');
   fs.mkdirSync(path.join(root, '.claude/scratch/dispatches'), { recursive: true }); fs.writeFileSync(path.join(root, '.claude/scratch/dispatches/legacy.json'), bytes);
   mutateState(root, null, s => {
